@@ -598,7 +598,14 @@ export function PolicyDecisionCard({
           )
         ) : hitlState.status === "EXECUTED" || hitlState.status === "APPROVED" ? (
           <div className="cp-pdc-result">
-            <span>{copy("已批准执行", "Executed")}{resultEntityId !== null ? ` #${resultEntityId}` : ""}</span>
+            <span>
+              {hitlState.result?.pending_execution === true
+                ? copy("已排队，等待电脑返回结果", "Queued, awaiting the device result")
+                : hitlState.result?.ok === false
+                  ? copy("未确认执行成功，请检查设备记录", "Execution unconfirmed. Check the device.")
+                  : copy("已批准执行", "Approved")}
+              {resultEntityId !== null ? ` #${resultEntityId}` : ""}
+            </span>
             {undoAuditId && !undone ? (
               <button
                 type="button"

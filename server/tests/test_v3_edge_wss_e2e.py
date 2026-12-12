@@ -7,7 +7,7 @@ over TCP WebSocket (`/api/v1/devices/ws`) to a live FastAPI `uvicorn.Server` ins
 - Privacy blocklist enforcement over WSS even in `global` mode
 - Real-time cross-device `Ask` permission bridge (`pending` -> `allow_once` unblocks RPC; `deny` -> `USER_DENIED_LOCAL_READ`)
 - Constant top-level `call_local_plugin` tool + `describe_capabilities` dynamic Tier-C disclosure + 0 bytes code in DB/RAM + cloud `enabled=False` / `approval_tier="ask"` overrides
-- WebSocket disconnect -> immediate `online=False` + `DEVICE_OFFLINE` (`fallback_mode="thick_evidence_pack"`) -> automatic exponential-backoff reconnect restoring `online=True`
+- WebSocket disconnect -> immediate `online=False` + `DEVICE_OFFLINE` -> automatic exponential-backoff reconnect restoring `online=True`
 - Public `/install.ps1` (real Windows PowerShell 5.1 AST verified) & `/install.sh`
 """
 from __future__ import annotations
@@ -531,7 +531,7 @@ async def test_edge_wss_full_e2e_pairing_300ms_lookup_ask_bridge_tier_c_plugin_a
                 ask_plug_res = await asyncio.wait_for(ask_plug_task, timeout=5.0)
                 assert ask_plug_res["ok"] is True
 
-                # 7. WebSocket disconnect -> immediate `online=False` + `DEVICE_OFFLINE` (`thick_evidence_pack`) -> reconnect restores `online=True`!
+                # 7. WebSocket disconnect -> immediate `online=False` + `DEVICE_OFFLINE` -> reconnect restores `online=True`!
                 await daemon.close()
                 await asyncio.wait_for(daemon_task, timeout=5.0)
 
@@ -553,7 +553,7 @@ async def test_edge_wss_full_e2e_pairing_300ms_lookup_ask_bridge_tier_c_plugin_a
                 off_body = r_rpc_off.json()
                 assert off_body["ok"] is False
                 assert off_body["error_code"] == "DEVICE_OFFLINE"
-                assert off_body["fallback_mode"] == "thick_evidence_pack"
+                assert "fallback_mode" not in off_body
 
                 # Now simulate mid-run drop while `run_forever` is active -> verify automatic reconnect restores `online=True`!
                 daemon2 = EdgeDaemonWsClient(
