@@ -352,6 +352,8 @@ class EdgeWsHub:
         device_id: int | None = None, timeout_ms: int | None = None,
         on_progress: Callable[[dict[str, Any]], Any] | None = None, _allow_auto_upgrade: bool = True,
     ) -> dict[str, Any]:
+        if method == "call_local_plugin":
+            return {"ok": False, "status": "error", "error_code": "FEATURE_FROZEN", "message": "Tier-C dynamic execution is frozen."}
         if method not in VALID_RPC_METHODS:
             raise ValueError(f"Unsupported Edge WSS RPC method: {method!r}")
         payload_params = dict(params or {})
@@ -498,38 +500,7 @@ class EdgeWsHub:
         self, *, workspace_id: int, plugin_id: str, tool_name: str,
         arguments: Mapping[str, Any] | None = None, device_id: int | None = None,
     ) -> dict[str, Any]:
-        candidate_devices = [dev_id for dev_id, ws_id in self._device_workspaces.items() if ws_id == workspace_id and (device_id is None or dev_id == device_id)]
-        matched_dev: int | None = None
-        matched_plugin: dict[str, Any] | None = None
-        for dev_id in candidate_devices:
-            for p in self.list_device_plugins(device_id=dev_id):
-                if p["plugin_id"] == plugin_id:
-                    matched_dev, matched_plugin = dev_id, p
-                    if self.is_connected(dev_id):
-                        break
-            if matched_dev is not None and self.is_connected(matched_dev):
-                break
-        if matched_plugin is None or matched_dev is None:
-            if not self.has_live_connection(workspace_id):
-                return offline_error()
-            return {"ok": False, "status": "error", "error_code": "LOCAL_PLUGIN_NOT_FOUND", "message": f"未找到已同步的本地 Tier-C 插件：{plugin_id!r}。请先通过 describe_capabilities(scope='local_plugins') 查询。"}
-        if not matched_plugin["enabled"]:
-            return {"ok": False, "status": "error", "error_code": "LOCAL_PLUGIN_DISABLED", "plugin_id": plugin_id, "message": f"本地 Tier-C 插件 {plugin_id!r} 当前已被禁用。"}
-        tool_names = {t["name"] for t in matched_plugin["tools"]}
-        if tool_name not in tool_names:
-            return {"ok": False, "status": "error", "error_code": "LOCAL_PLUGIN_TOOL_NOT_FOUND", "plugin_id": plugin_id, "available_tools": sorted(tool_names), "message": f"插件 {plugin_id!r} 未声明工具 {tool_name!r}（可用：{sorted(tool_names)}）。"}
-        if not self.is_connected(matched_dev):
-            return offline_error()
-        rpc_out = await self.dispatch_rpc(
-            workspace_id=workspace_id, device_id=matched_dev, method="call_local_plugin",
-            params={"plugin_id": plugin_id, "tool_name": tool_name, "arguments": dict(arguments or {}), "approval_tier": matched_plugin["approval_tier"], "workspace_scope": matched_plugin["workspace_scope"]},
-        )
-        if not rpc_out.get("ok"):
-            return rpc_out
-        return {
-            "ok": True, "status": "ok", "plugin_id": plugin_id, "tool_name": tool_name, "device_id": matched_dev,
-            "transport": "wss", "approval_tier": matched_plugin["approval_tier"], "elapsed_ms": rpc_out.get("elapsed_ms", 0), "result": rpc_out.get("result"),
-        }
+        return {"ok": False, "status": "error", "error_code": "FEATURE_FROZEN", "message": "Tier-C execution is frozen; existing configuration remains readable."}
 
 
 _DEFAULT_EDGE_WS_HUB = EdgeWsHub()

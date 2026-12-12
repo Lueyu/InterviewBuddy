@@ -1,5 +1,8 @@
 """Workspace-owned tutoring sessions. A committed turn survives a lost browser connection."""
 import json
+
+from app.platform.runtime.product_boundary import require_new_pack
+from app.ai.packs import resolve_pack_id_for_workspace
 from pathlib import Path
 import re
 import time
@@ -313,6 +316,7 @@ async def check_exam(session, workspace_id, exam_id):
 
 @router.post("", status_code=201)
 async def create(body: StartSession, session: Db, ws: Owner):
+    require_new_pack(resolve_pack_id_for_workspace(ws))
     if body.source_type != "free" and body.source_id is None:
         raise HTTPException(422, localized_message("errors.select_a_source_for_this_study_session"))
     await workspace_lock(session, ws)

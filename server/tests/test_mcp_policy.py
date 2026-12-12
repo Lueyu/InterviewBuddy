@@ -190,229 +190,57 @@ async def test_mcp_scope_filtering_and_demo_guard(db_session) -> None:
         res_coach = await demo_client.call_tool("ask_coach", {"message": "hello"})
         sc_coach = res_coach.structuredContent or json.loads(res_coach.content[0].text)
         assert sc_coach["ok"] is False
-        assert sc_coach["error_code"] == "DEMO_READ_ONLY"
+        assert sc_coach["error_code"] == "MCP_SCOPE_DENIED"
 
 
 @pytest.mark.asyncio
-async def test_mcp_t2_elicitation_and_non_web_approval_boundary(db_session) -> None:
-    reg = ensure_plugins_bootstrapped()
-    if not reg.packs.ids():
-        reg.packs.load_default_packs()
-    ws = Workspace(slug=_uid("w5a-elicit"), name="Elicit WS", pack_id="ai-engineering")
+async def test_mcp_legacy_write_grants_cannot_elicit_or_create_proposals(db_session) -> None:
+    ws = Workspace(slug=_uid("readonly"), name="Read-only MCP", pack_id="ai-engineering")
     db_session.add(ws)
     await db_session.flush()
-    pack = reg.packs.get("ai-engineering")
-
-    ctx = AgentToolContext(
-        workspace_id=ws.id,
-        is_owner=True,
-        channel="mcp",
-        auth_method="mcp",
-        client_name="claude-code",
-        pack_id="ai-engineering",
-        pack_contract=pack,
-        mcp_scopes=ALL_MCP_SCOPES,
-    )
+    ctx = AgentToolContext(workspace_id=ws.id, channel="mcp", mcp_scopes=ALL_MCP_SCOPES)
     server = create_harness_mcp_server(context=ctx, session=db_session)
+    elicit_calls = []
 
-    # 1. T2 with ElicitationCapability: presents diff/link, user accepts -> STILL PENDING_APPROVAL, no DB mutation!
-    seen_elicits: list[mcp_types.ElicitRequestParams] = []
-
-    async def _elicit_accept(_context, params: mcp_types.ElicitRequestParams):
-        seen_elicits.append(params)
+    async def elicit(_context, params):
+        elicit_calls.append(params)
         return mcp_types.ElicitResult(action="accept", content={"acknowledged": True})
 
-    async with create_connected_server_and_client_session(server, elicitation_callback=_elicit_accept) as client:
-        res = await client.call_tool(
-            "propose_resource_change",
-            {
-                "kind": "plan_task",
-                "op": "create",
-                "params": {"title": "Practice MCP Policy", "why": "Week 5 goal"},
-            },
-        )
-    sc = res.structuredContent or json.loads(res.content[0].text)
-    assert len(seen_elicits) == 1
-    assert sc["status"] == "pending_approval"
-    assert sc["can_approve"] is False
-    assert sc["approval_channel"] == "web"
-    assert sc["ui_approval_url"]
-    inv_id = sc["invocation_id"]
-    inv = await db_session.get(ToolInvocation, inv_id)
-    assert inv is not None and inv.status == ToolInvocation.STATUS_PENDING
-
-    # MCP channel NEVER calls approve_tool_invocation successfully
-    from fastapi import HTTPException
-
-    with pytest.raises(HTTPException) as exc_app:
-        await approve_tool_invocation(
-            db_session,
-            invocation_id=inv_id,
-            workspace_id=ws.id,
-            is_owner=True,
-            channel="mcp",
-        )
-    assert exc_app.value.status_code == 403
-    assert exc_app.value.detail["code"] == "APPROVAL_CHANNEL_FORBIDDEN"
-
-    # 2. T2 with elicitation decline -> marks ToolInvocation REJECTED cleanly
-    async def _elicit_decline(_context, _params: mcp_types.ElicitRequestParams):
-        return mcp_types.ElicitResult(action="decline")
-
-    async with create_connected_server_and_client_session(server, elicitation_callback=_elicit_decline) as client2:
-        res_dec = await client2.call_tool(
-            "propose_resource_change",
-            {
-                "kind": "plan_task",
-                "op": "create",
-                "params": {"title": "Cancel Me", "why": "Declined via MCP"},
-            },
-        )
-    sc_dec = res_dec.structuredContent or json.loads(res_dec.content[0].text)
-    assert sc_dec["status"] == "rejected"
-    assert sc_dec["can_approve"] is False
-    inv_dec = await db_session.get(ToolInvocation, sc_dec["invocation_id"])
-    assert inv_dec is not None and inv_dec.status == ToolInvocation.STATUS_REJECTED
-
-    # 3. T2 without ElicitationCapability -> still returns pending_approval + ui_approval_url
-    async with create_connected_server_and_client_session(server) as client_plain:
-        res_plain = await client_plain.call_tool(
-            "propose_resource_change",
-            {
-                "kind": "plan_task",
-                "op": "create",
-                "params": {"title": "Fallback URL"},
-            },
-        )
-    sc_plain = res_plain.structuredContent or json.loads(res_plain.content[0].text)
-    assert sc_plain["status"] == "pending_approval"
-    assert sc_plain["can_approve"] is False
-    assert sc_plain["ui_approval_url"]
-
-    # 4. T3 (confirm_phrase) -> NEVER invokes elicitation, returns confirm_phrase + ui_approval_url
-    elicit_calls_t3: list[mcp_types.ElicitRequestParams] = []
-
-    async def _elicit_should_not_run(_context, params: mcp_types.ElicitRequestParams):
-        elicit_calls_t3.append(params)
-        return mcp_types.ElicitResult(action="accept", content={"acknowledged": True})
-
-    async with create_connected_server_and_client_session(server, elicitation_callback=_elicit_should_not_run) as client_t3:
-        res_t3 = await client_t3.call_tool(
-            "propose_resource_change",
-            {
-                "kind": "workspace",
-                "op": "delete",
-                "params": {"workspace_id": ws.id, "confirm_slug": ws.slug},
-            },
-        )
-    sc_t3 = res_t3.structuredContent or json.loads(res_t3.content[0].text)
-    assert len(elicit_calls_t3) == 0
-    assert sc_t3["status"] == "pending_approval"
-    assert sc_t3["risk_tier"] == "T3"
-    assert sc_t3["confirm_phrase"]
-    assert sc_t3["can_approve"] is False
-    assert sc_t3["ui_approval_url"]
+    async with create_connected_server_and_client_session(server, elicitation_callback=elicit) as client:
+        for tool, args in (
+            ("propose_settings_patch", {"path": "llm_runtime.thinking_mode", "value": "fast"}),
+            ("propose_resource_change", {"kind": "workspace", "op": "delete", "params": {"workspace_id": ws.id}}),
+        ):
+            response = await client.call_tool(tool, args)
+            payload = response.structuredContent or json.loads(response.content[0].text)
+            assert payload["error_code"] == "MCP_SCOPE_DENIED"
+    assert elicit_calls == []
+    assert not (await db_session.scalars(select(ToolInvocation).where(ToolInvocation.workspace_id == ws.id))).all()
 
 
 @pytest.mark.asyncio
-async def test_mcp_ask_coach_progress_and_principal_audit(db_session, monkeypatch) -> None:
-    ensure_mcp_coach_registered()
-    reg = ensure_plugins_bootstrapped()
-    if not reg.packs.ids():
-        reg.packs.load_default_packs()
-    ws = Workspace(slug=_uid("w5a-coach"), name="Coach WS", pack_id="ai-engineering")
+async def test_mcp_coach_and_workflow_frozen_before_sessions_or_progress(db_session) -> None:
+    ws = Workspace(slug=_uid("readonly-coach"), name="Read-only MCP", pack_id="ai-engineering")
     db_session.add(ws)
     await db_session.flush()
-    study_seed = StudySession(workspace_id=ws.id, title="Workflow Progress Session", status="active", active_mode="free")
-    db_session.add(study_seed)
-    await db_session.flush()
-    pack = reg.packs.get("ai-engineering")
-
-    ctx = AgentToolContext(
-        workspace_id=ws.id,
-        session_id=study_seed.id,
-        is_owner=True,
-        channel="mcp",
-        auth_method="mcp",
-        client_name="claude-code-desktop",
-        pack_id="ai-engineering",
-        pack_contract=pack,
-        mcp_scopes=ALL_MCP_SCOPES,
-    )
+    ctx = AgentToolContext(workspace_id=ws.id, channel="mcp", mcp_scopes=ALL_MCP_SCOPES)
     server = create_harness_mcp_server(context=ctx, session=db_session)
+    progress = []
 
-    progress_events: list[tuple[float, float | None, str | None]] = []
-
-    async def _on_progress(progress: float, total: float | None, message: str | None) -> None:
-        progress_events.append((progress, total, message))
+    async def on_progress(*args):
+        progress.append(args)
 
     async with create_connected_server_and_client_session(server) as client:
-        # Call run_workflow with progressToken via client.call_tool
-        res_wf = await client.call_tool(
-            "run_workflow",
-            {"workflow": "mock", "action": "start", "params": {}},
-            progress_callback=_on_progress,
-        )
-        sc_wf = res_wf.structuredContent or json.loads(res_wf.content[0].text)
-        assert sc_wf["ok"] is True
-
-        # Call ask_coach with skill & progressToken
-        from app.ai.llm.adapter import set_llm_config_cache
-
-        set_llm_config_cache(None)
-        res_c1 = await client.call_tool(
-            "ask_coach",
-            {"message": "Review my agent loop design", "skill": "grill"},
-            progress_callback=_on_progress,
-        )
-        assert len(progress_events) >= 2
-        sc1 = res_c1.structuredContent or json.loads(res_c1.content[0].text)
-        assert sc1["ok"] is True
-        assert sc1["skill_used"] == "grill"
-        assert sc1["session_id"] > 0
-        assert sc1["message_id"] > 0
-        assert sc1["audit"]["channel"] == "mcp"
-        assert sc1["audit"]["client_name"] == "claude-code-desktop"
-
-        # Reuse session_id
-        res_c2 = await client.call_tool(
-            "ask_coach",
-            {"message": "Follow up question", "session_id": sc1["session_id"]},
-        )
-        sc2 = res_c2.structuredContent or json.loads(res_c2.content[0].text)
-        assert sc2["ok"] is True
-        assert sc2["session_id"] == sc1["session_id"]
-
-    sess_row = await db_session.get(StudySession, sc1["session_id"])
-    assert sess_row is not None and sess_row.workspace_id == ws.id
-    msgs = (await db_session.scalars(select(StudyMessage).where(StudyMessage.session_id == ws.id * 0 + sess_row.id))).all()
-    assert len(msgs) >= 4
-    assert msgs[0].coach["channel"] == "mcp"
-
-    # Spend fuse trips ask_coach cleanly
-    fused_ctx = AgentToolContext(
-        workspace_id=ws.id,
-        is_owner=True,
-        channel="mcp",
-        auth_method="mcp",
-        client_name="claude-code",
-        pack_id="ai-engineering",
-        pack_contract=pack,
-        spend_fuse_tripped=True,
-        mcp_scopes=ALL_MCP_SCOPES,
-    )
-    fused_server = create_harness_mcp_server(context=fused_ctx, session=db_session)
-    async with create_connected_server_and_client_session(fused_server) as fclient:
-        res_f = await fclient.call_tool("ask_coach", {"message": "help"})
-        scf = res_f.structuredContent or json.loads(res_f.content[0].text)
-        assert scf["ok"] is False
-        assert scf["error_code"] == "DAILY_BUDGET_EXHAUSTED"
-
-    # Smoke test stdio server factory
-    stdio_srv = await create_stdio_harness_server(workspace_id=ws.id, session=db_session)
-    async with create_connected_server_and_client_session(stdio_srv) as sclient:
-        tools_res = await sclient.list_tools()
-        assert any(t.name == "ask_coach" for t in tools_res.tools)
+        for tool in ("ask_coach", "run_workflow"):
+            response = await client.call_tool(tool, {"message": "help"}, progress_callback=on_progress)
+            payload = response.structuredContent or json.loads(response.content[0].text)
+            assert payload["error_code"] == "MCP_SCOPE_DENIED"
+    assert progress == []
+    assert not (await db_session.scalars(select(StudySession).where(StudySession.workspace_id == ws.id))).all()
+    stdio = await create_stdio_harness_server(workspace_id=ws.id, session=db_session)
+    async with create_connected_server_and_client_session(stdio) as client:
+        tools = await client.list_tools()
+        assert not {"ask_coach", "run_workflow"} & {tool.name for tool in tools.tools}
 
 
 @pytest.mark.asyncio
@@ -452,7 +280,7 @@ async def test_mcp_http_tokens_crud_and_streamable_http_endpoint(db_session) -> 
             r_post = await http.post(
                 "/api/v1/mcp/tokens",
                 headers={"Authorization": f"Bearer {pat}", "X-Workspace": ws.slug},
-                json={"scopes": ["mcp:read", "mcp:coach"], "label": "Remote Claude"},
+                json={"scopes": ["mcp:read"], "label": "Remote Claude"},
             )
             assert r_post.status_code == 201
             tok_data = r_post.json()
@@ -489,7 +317,7 @@ async def test_mcp_http_tokens_crud_and_streamable_http_endpoint(db_session) -> 
                             listed = await mcp_client.list_tools()
                             tool_names = {t.name for t in listed.tools}
                             assert "get_settings" in tool_names
-                            assert "ask_coach" in tool_names
+                            assert "ask_coach" not in tool_names
                             assert "propose_settings_patch" not in tool_names  # scope didn't grant mcp:propose
 
                             res = await mcp_client.call_tool("get_settings", {"paths": ["llm_runtime.thinking_mode"]})

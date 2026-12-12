@@ -1,5 +1,6 @@
 """Elastic 30-Min Voice Mock workflow, calibration grading, Battle Report & RETEST batch HITL (M2)."""
 from __future__ import annotations
+from app.platform.runtime.product_boundary import require_new_pack
 
 from collections.abc import Mapping
 import hashlib
@@ -383,6 +384,7 @@ async def _start_voice_mock(session: AsyncSession, ctx: Any, args: VoiceMockActi
     if ws is None:
         raise ValueError("Workspace not found")
     pack_id = getattr(ctx, "pack_id", None) or resolve_pack_id_for_workspace(ws)
+    require_new_pack(pack_id)
     loaded = _load_pack_spec(pack_id)
     blueprint = _default_blueprint(loaded)
     daily_limit = int((getattr(ctx, "settings_values", None) or {}).get("voice.daily_mock_limit") or DEFAULT_VOICE_DAILY_MOCK_LIMIT)

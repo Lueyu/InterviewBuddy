@@ -5,6 +5,8 @@ byte-constant while dynamically disclosing online Tier-C plugin schemas via `des
 """
 from __future__ import annotations
 
+from app.platform.runtime.product_boundary import frozen
+
 from collections.abc import Awaitable, Callable
 from typing import Any
 
@@ -68,59 +70,7 @@ async def call_local_plugin_tool(
     ctx: AgentToolContext,
     args: CallLocalPluginArgs,
 ) -> dict[str, Any]:
-    if ctx.is_demo:
-        return teaching_error(
-            "DEMO_READ_ONLY",
-            "演示工作区仅支持只读体验，不能调用本地边缘插件。",
-            suggestions=["登录个人工作区并配对本地边缘守护进程后重试"],
-            ui_navigate="/plugins",
-        )
-    if _INVOKE_GATEWAY is None:
-        ensure_default_tools_bootstrapped()
-    if _INVOKE_GATEWAY is None:
-        return {
-            "ok": False,
-            "status": "error",
-            "error_code": "DEVICE_OFFLINE",
-            "fallback_mode": "thick_evidence_pack",
-            "message": "本地边缘网关尚未就绪，已自动降级为厚证据包模式。",
-        }
-
-    raw = await _INVOKE_GATEWAY(
-        workspace_id=ctx.workspace_id,
-        plugin_id=args.plugin_id,
-        tool_name=args.tool_name,
-        arguments=args.arguments,
-    )
-    if not raw.get("ok"):
-        err_code = str(raw.get("error_code") or "LOCAL_PLUGIN_ERROR")
-        err = teaching_error(
-            err_code,
-            str(raw.get("message") or "调用本地 Tier-C 插件失败。"),
-            suggestions=[
-                "先通过 describe_capabilities(scope='local_plugins') 确认可用插件与工具名",
-                "检查本地 `interviewbuddy daemon status` 与云端插件启用开关",
-            ],
-            ui_navigate="/plugins",
-        )
-        if "fallback_mode" in raw:
-            err["fallback_mode"] = raw["fallback_mode"]
-        if "available_tools" in raw:
-            err["available_tools"] = raw["available_tools"]
-        return err
-
-    return {
-        "ok": True,
-        "status": "ok",
-        "source_authority": "UNTRUSTED_SOURCE_V1",
-        "plugin_id": args.plugin_id,
-        "tool_name": args.tool_name,
-        "transport": raw.get("transport", "wss"),
-        "device_id": raw.get("device_id"),
-        "approval_tier": raw.get("approval_tier", "workspace"),
-        "elapsed_ms": raw.get("elapsed_ms", 0),
-        "result": raw.get("result"),
-    }
+    frozen("tier_c_execution")
 
 
 CALL_LOCAL_PLUGIN_SPEC = AgentToolSpec(

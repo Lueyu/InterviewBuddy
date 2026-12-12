@@ -1,6 +1,8 @@
 """HTTP API for device pairing, 9-kind DeviceTask mailbox, Plan C BYOK handoff & authored profile sync."""
 from __future__ import annotations
 
+from app.platform.runtime.product_boundary import frozen
+
 import asyncio
 import json
 import time
@@ -278,6 +280,8 @@ async def pair_complete_endpoint(
     body: CompletePairBody,
     session: AsyncSession = Depends(get_session),
 ) -> dict[str, Any]:
+    if body.client_type == "extension":
+        frozen("mv3_installation")
     client_key = request.client.host if request.client and request.client.host else "default"
     try:
         out = await complete_pairing(

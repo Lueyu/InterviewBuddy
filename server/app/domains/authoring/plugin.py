@@ -1,6 +1,8 @@
 """Declarative Creation Mode CapabilityPlugin (`AUTHORING_PLUGIN`: `skill`, `pack`, `profile_doc`) + live workspace overlays."""
 from __future__ import annotations
 
+from app.platform.runtime.product_boundary import frozen
+
 from pathlib import PurePosixPath
 from typing import Any
 
@@ -315,11 +317,11 @@ async def _write_pack_op(session: AsyncSession, ctx: Any, params: Any, *, op_nam
 
 
 async def create_pack_op(session: AsyncSession, ctx: Any, params: Any) -> dict[str, Any]:
-    return await _write_pack_op(session, ctx, params, op_name="create")
+    frozen("custom_pack")
 
 
 async def update_pack_op(session: AsyncSession, ctx: Any, params: Any) -> dict[str, Any]:
-    return await _write_pack_op(session, ctx, params, op_name="update")
+    frozen("custom_pack")
 
 
 async def undo_pack_op(session: AsyncSession, ctx: Any, before: dict[str, Any]) -> dict[str, Any]:

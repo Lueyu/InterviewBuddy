@@ -20,6 +20,7 @@ from app.ai.harness.mcp import (
 from app.ai.harness.registry import ensure_plugins_bootstrapped
 from app.ai.harness.tools.registry import AgentToolContext, StrictToolArgs
 from app.ai.harness.tools.toolset import ToolsetComposer
+from app.ai.harness.mcp.gateway import MCP_READ_TOOL_NAMES
 from app.domains.study.mcp_coach import ensure_mcp_coach_registered
 from app.models import MemoryItem, Project, ProjectCard, User, Workspace
 from app.platform.workspace.authored_store import get_authored_store
@@ -71,7 +72,7 @@ async def test_mcp_tool_list_matches_toolset_composer_and_annotations(db_session
     assert pack is not None
 
     expected_specs = ToolsetComposer().compose_specs(runtime, registry=reg, pack=pack)
-    expected_map = {spec.name: spec for spec in expected_specs}
+    expected_map = {spec.name: spec for spec in expected_specs if spec.name in MCP_READ_TOOL_NAMES}
 
     ctx = AgentToolContext(
         workspace_id=ws.id,
@@ -93,7 +94,7 @@ async def test_mcp_tool_list_matches_toolset_composer_and_annotations(db_session
         listed = await client.list_tools()
 
     mcp_tools = {t.name: t for t in listed.tools}
-    assert set(mcp_tools.keys()) == set(expected_map.keys()) | {"ask_coach"}
+    assert set(mcp_tools.keys()) == set(expected_map.keys())
 
     for name, spec in expected_map.items():
         expected_fn = spec.to_openai_schema()["function"]
@@ -109,10 +110,7 @@ async def test_mcp_tool_list_matches_toolset_composer_and_annotations(db_session
     assert mcp_tools["get_settings"].annotations.readOnlyHint is True
     assert mcp_tools["get_settings"].annotations.idempotentHint is True
     assert mcp_tools["query_resources"].annotations.readOnlyHint is True
-    assert mcp_tools["propose_resource_change"].annotations.destructiveHint is True
-    assert mcp_tools["sandbox_run"].annotations.destructiveHint is True
-    assert mcp_tools["propose_settings_patch"].annotations.readOnlyHint is False
-    assert mcp_tools["ask_coach"].annotations.readOnlyHint is False
+    assert not {"propose_resource_change", "sandbox_run", "propose_settings_patch", "ask_coach"} & mcp_tools.keys()
 
     op_idem = OpSpec(
         name="upsert",
@@ -160,8 +158,8 @@ async def test_mcp_toolset_tracks_pack_filtering(db_session) -> None:
         listed = await client.list_tools()
 
     names = {t.name for t in listed.tools}
-    assert "ask_coach" in names
-    assert "run_workflow" in names
+    assert "ask_coach" not in names
+    assert "run_workflow" not in names
     assert "code_list_tree" not in names
     assert "sandbox_run" not in names
 

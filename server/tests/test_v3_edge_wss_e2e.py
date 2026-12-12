@@ -461,75 +461,22 @@ async def test_edge_wss_full_e2e_pairing_300ms_lookup_ask_bridge_tier_c_plugin_a
                 assert len(desc_out["local_plugins"]) == 1
                 assert desc_out["local_plugins"][0]["tools"][0]["name"] == "explain_query_plan"
 
-                # Execute `call_local_plugin` over WSS -> returns scrubbed result
-                plug_exec = await call_local_plugin_tool(
-                    db_session,
-                    tool_ctx,
-                    CallLocalPluginArgs(
-                        plugin_id="sqlite-profiler",
-                        tool_name="explain_query_plan",
-                        arguments={"sql": "SELECT * FROM items WHERE workspace_id = 1"},
-                    ),
-                )
-                assert plug_exec["ok"] is True
-                assert "SEARCH TABLE USING INDEX" in plug_exec["result"]["plan"]
-                assert "eyJ_local_secret_token" not in json.dumps(plug_exec)
-
-                # Disable plugin from cloud -> `call_local_plugin` blocked AND top-level toolset fingerprint unchanged!
-                r_disable = await api_client.patch(
-                    f"/api/v1/devices/{device_id}/plugins/sqlite-profiler",
-                    json={"enabled": False},
-                )
-                assert r_disable.status_code == 200 and r_disable.json()["enabled"] is False
-                tools_after_disable, fp_after_disable = composer.pin_session_toolset(sess_ctx, rt_v3)
-                assert fp_after_disable == fp_before
-                assert tools_after_disable == tools_before
-
-                blocked_call = await call_local_plugin_tool(
-                    db_session,
-                    tool_ctx,
-                    CallLocalPluginArgs(
-                        plugin_id="sqlite-profiler",
-                        tool_name="explain_query_plan",
-                        arguments={"sql": "SELECT 1"},
-                    ),
-                )
-                assert blocked_call["ok"] is False
-                assert blocked_call["error_code"] == "LOCAL_PLUGIN_DISABLED"
-
-                # Re-enable with `approval_tier="ask"` -> triggers cross-device Ask approval even in `workspace` mode!
-                r_ask_tier = await api_client.patch(
-                    f"/api/v1/devices/{device_id}/plugins/sqlite-profiler",
-                    json={"enabled": True, "approval_tier": "ask"},
-                )
-                assert r_ask_tier.status_code == 200 and r_ask_tier.json()["approval_tier"] == "ask"
-                await asyncio.sleep(0.05)
-
-                ask_plug_task = asyncio.create_task(
-                    call_local_plugin_tool(
-                        db_session,
-                        tool_ctx,
-                        CallLocalPluginArgs(
-                            plugin_id="sqlite-profiler",
-                            tool_name="explain_query_plan",
-                            arguments={"sql": "SELECT id FROM sessions"},
-                        ),
+                # D1A: metadata reads remain available, execution never reaches WSS.
+                from fastapi import HTTPException
+                with pytest.raises(HTTPException) as frozen_call:
+                    await call_local_plugin_tool(
+                        db_session, tool_ctx,
+                        CallLocalPluginArgs(plugin_id="sqlite-profiler", tool_name="explain_query_plan", arguments={}),
                     )
+                assert frozen_call.value.detail["code"] == "FEATURE_FROZEN"
+                direct = await get_edge_ws_hub().dispatch_rpc(
+                    workspace_id=test_workspace.id, method="call_local_plugin",
+                    params={"plugin_id": "sqlite-profiler", "tool_name": "explain_query_plan"},
                 )
-                plug_appr: dict[str, Any] | None = None
-                for _ in range(40):
-                    items = (await api_client.get("/api/v1/devices/approvals/pending")).json()["items"]
-                    if items:
-                        plug_appr = items[0]
-                        break
-                    await asyncio.sleep(0.03)
-                assert plug_appr is not None and plug_appr["action_kind"] == "call_local_plugin"
-                await api_client.post(
-                    f"/api/v1/devices/approvals/{plug_appr['approval_id']}/decide",
-                    json={"decision": "allow_once"},
-                )
-                ask_plug_res = await asyncio.wait_for(ask_plug_task, timeout=5.0)
-                assert ask_plug_res["ok"] is True
+                assert direct["error_code"] == "FEATURE_FROZEN"
+                tools_after_freeze, fp_after_freeze = composer.pin_session_toolset(sess_ctx, rt_v3)
+                assert fp_after_freeze == fp_before
+                assert tools_after_freeze == tools_before
 
                 # 7. WebSocket disconnect -> immediate `online=False` + `DEVICE_OFFLINE` (`thick_evidence_pack`) -> reconnect restores `online=True`!
                 await daemon.close()
