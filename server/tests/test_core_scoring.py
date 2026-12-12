@@ -310,6 +310,45 @@ async def test_report_uses_frozen_title_and_answer_after_question_changes(monkey
     assert result["skill_breakdown"][0]["max"] == 5
 
 
+def test_objective_rubric_summary_never_exposes_extra_answer_fields():
+    snapshot = exam_fixture().questions[0].frozen_snapshot
+    snapshot["rubric"].update(
+        schema_version=2, rubric_version="frozen-version",
+        criteria=[{"criterion_id": "answer", "title": "A: original correct"}],
+    )
+    assert exams._frozen_rubric_summary(snapshot) == {
+        "rubric_version": "frozen-version", "max_points": 5, "criteria": [],
+    }
+
+
+def test_interim_feedback_needs_current_success_and_a_valid_grade():
+    eq = exam_fixture("open").questions[0]
+    eq.answer.feedback = {"judge_reasoning": "Only for this result"}
+    eq.answer.verdict = "WRONG"
+    eq.answer.points = 0
+    assert exams._interim_feedback(eq, {2}) == {}
+    assert exams._interim_feedback(eq, {1}) == eq.answer.feedback
+    eq.answer.points = None
+    assert exams._interim_feedback(eq, {1}) == {}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("submitted, frozen", [(False, True), (True, False)])
+async def test_pending_report_never_reconstructs_frozen_rubric_from_creation_or_live_question(monkeypatch, submitted, frozen):
+    exam = exam_fixture()
+    exam.status, exam.summary = "SCORING_FAILED", {}
+    exam.submitted_at = dt.datetime.now(dt.timezone.utc) if submitted else None
+    eq = exam.questions[0]
+    eq.frozen_snapshot["rubric"]["rubric_version"] = "frozen-version"
+    eq.question.rubric["rubric_version"] = "live-version"
+    if not frozen:
+        eq.creation_snapshot, eq.frozen_snapshot = eq.frozen_snapshot, None
+    monkeypatch.setattr(exams, "_get_own_exam", AsyncMock(return_value=exam))
+    monkeypatch.setattr(exams, "_states_map", AsyncMock(return_value={}))
+    result = await exams._exam_report(QueueSession(), Workspace(id=1), 1)
+    assert result["questions"][0]["frozen_rubric_summary"] is None
+
+
 def test_failed_question_breakdown_does_not_invent_zero_score():
     exam = exam_fixture()
     exam.questions[0].answer.verdict = "SCORING_FAILED"
