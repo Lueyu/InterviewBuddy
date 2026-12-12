@@ -3,14 +3,13 @@ from __future__ import annotations
 
 import json
 from copy import deepcopy
-from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, create_autospec
 
 import pytest
 
 from app.ai.harness.workflow.mock_graph import VoiceMockTurnSignal, advance_voice_mock_director
 from app.ai.harness.workflow.voice_interviewer import interview_voice_turn
-from app.ai.llm.adapter import LLMCallResult
+from app.ai.llm.adapter import AgentAdapter, LLMCallResult
 from app.ai.llm.billing import BillingScope, BudgetPolicyError
 
 _CONFIG = {"provider": "openai", "model": "gpt-4o-mini", "api_key": "synthetic", "base_url": "https://example.invalid"}
@@ -54,10 +53,13 @@ def _response(**overrides):
 
 
 async def _run(state=None, *, response=None, elapsed=1, answer="用了多级缓存。", config=_CONFIG, hint=False):
-    complete = AsyncMock(return_value=response or _response(), side_effect=response if isinstance(response, Exception) else None)
+    adapter = create_autospec(AgentAdapter, instance=True, spec_set=True)
+    complete = adapter.complete
+    complete.return_value = response or _response()
+    complete.side_effect = response if isinstance(response, Exception) else None
     result = await interview_voice_turn(
         state or _state(), answer, elapsed_seconds=elapsed, blueprint=_BLUEPRINT,
-        habits=[{"id": "tradeoff", "title_zh": "代价"}], adapter=SimpleNamespace(complete=complete),
+        habits=[{"id": "tradeoff", "title_zh": "代价"}], adapter=adapter,
         llm_config=config, billing_scope=_SCOPE, hint=hint,
     )
     return result, complete
@@ -71,7 +73,8 @@ async def test_one_answer_grounded_turn_no_private_fields_and_no_hallucinated_ha
     complete.assert_awaited_once()
     sent = complete.call_args
     assert sent.kwargs["billing_scope"] == _SCOPE
-    assert sent.kwargs["cfg"] == _CONFIG
+    assert sent.kwargs["cfg"] == {**_CONFIG, "thinking": "disabled"}
+    assert "thinking" not in sent.kwargs
     prompt = sent.args[0][-1]["content"]
     assert "旧回答" in prompt and "用了多级缓存。" in prompt
     assert "NEVER_SEND" not in prompt and "synthetic" not in prompt

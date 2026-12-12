@@ -94,8 +94,8 @@ async def _suggest(
         result = await run_structured_completion(
             adapter,
             [{"role": "system", "content": _SYSTEM}, {"role": "user", "content": json.dumps(data, ensure_ascii=False)}],
-            _Suggestion, cfg=dict(llm_config), billing_scope=billing_scope,
-            timeout=15.0, thinking="disabled", max_tokens=512, inject_schema_hint=True,
+            _Suggestion, cfg={**llm_config, "thinking": "disabled"}, billing_scope=billing_scope,
+            timeout=15.0, max_tokens=512, inject_schema_hint=True,
         )
     except BudgetPolicyError as exc:
         return None, "quota" if exc.status_code == 429 else "upstream", (getattr(exc, "usage", None) or {}).get("total_tokens")
