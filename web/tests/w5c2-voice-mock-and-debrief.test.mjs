@@ -90,7 +90,7 @@ function setupBrowserEnv(t) {
   });
 }
 
-test("VoiceCallPod managed voice_mock flow handles start, extend +10m, stuck, finish -> transcript confirm -> battle report with cost & PolicyDecisionCard", async (t) => {
+test("VoiceCallPod managed voice_mock flow handles start, extend +10m, stuck, finish -> transcript confirm -> unscored practice report and unknown costs", async (t) => {
   setupBrowserEnv(t);
   setLocale("zh-CN");
   const apiCalls = [];
@@ -141,24 +141,13 @@ test("VoiceCallPod managed voice_mock flow handles start, extend +10m, stuck, fi
         battle_report: {
           exam_id: 401,
           session_id: 301,
-          jd_match: { score_pct: 78, summary: "结构拆解扎实，定量边界待加强" },
-          block_breakdown: [{ block_id: "case_with_exhibit", title: "Case 推演", turns: 4 }],
-          calibration_results: [{ order_no: 1, title: "标尺 Case 1", assisted: true, score: 4.0, max_points: 5.0, verdict: "CORRECT" }],
-          habit_hits: [{ habit_id: "no_top_down_conclusion", title_zh: "无顶层结论", quote: "我们来看一下表格" }],
-          scripts_90s: [{ title: "90秒结构化嘴替", script: "结论：先缩减高佣金外卖满减..." }],
-          cost_summary: { total_cost_cny: 0.14, llm_cost_cny: 0.11, asr_cost_cny: 0.02, tts_cost_cny: 0.01 },
-          retest_batch_proposal: {
-            invocation_id: 901,
-            tool_name: "voice_mock_retest_batch",
-            side_effect_level: "PROPOSAL_WRITE",
-            idempotency_key: "vm-retest-301",
-            status: "PENDING_APPROVAL",
-            risk_tier: "T2",
-            title: "批量排入 1/3/7 天复测任务",
-            summary: "将本次薄弱项排入 RETEST 计划",
-            diff_fields: [{ label: "1/3/7d RETEST", before: "无", after: "3 条复测任务" }],
-            revision: 1,
-          },
+          assessment_mode: "PRACTICE",
+          score: null,
+          jd_match: { score_pct: null, summary: "本场为语音练习，未做独立测评或岗位匹配评估。" },
+          calibration_results: [{ order_no: 1, title: "练习题 1", assisted: true, score: null, max_points: null }],
+          scripts_90s: [],
+          cost_summary: { total_cost_cny: null, llm_cost_cny: null, asr_cost_cny: null, tts_cost_cny: null },
+          retest_batch_proposal: null,
         },
       };
     }
@@ -215,7 +204,9 @@ test("VoiceCallPod managed voice_mock flow handles start, extend +10m, stuck, fi
     });
     assert.ok(apiCalls.some((c) => c.path === "/voice-mock/301/confirm-transcript"));
     const reportEl = view.root.findByProps({ "data-testid": "voice-pod-battle-report" });
-    assert.match(textOf(reportEl), /0\.14/);
+    assert.match(textOf(reportEl), /未做独立测评/);
+    assert.match(textOf(reportEl), /费用未知/);
+    assert.doesNotMatch(textOf(reportEl), /双评委|权威|岗位匹配度|¥0|嘴替/);
     assert.ok(view.root.findByProps({ "data-testid": "voice-pod-cost-summary" }));
   } finally {
     if (view) await act(async () => view.unmount());
