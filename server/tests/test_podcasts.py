@@ -22,7 +22,9 @@ MP3 = b"ID3\x04fixture"
 
 
 @pytest_asyncio.fixture(autouse=True)
-async def isolated_api_engine(monkeypatch):
+async def isolated_api_engine(monkeypatch, tmp_path):
+    monkeypatch.setenv("OBJECT_STORE_BACKEND", "local_disk")
+    monkeypatch.setenv("LOCAL_OBJECT_STORE_DIR", str(tmp_path / "objects"))
     from app import db, main
     from app.platform import tts
     from unittest.mock import AsyncMock
