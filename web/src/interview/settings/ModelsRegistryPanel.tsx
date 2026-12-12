@@ -771,8 +771,8 @@ function CloudAsrCard({ label, defaultOpen = false }: { label: Label; defaultOpe
           </div>
           <p>
             {label(
-              "按住说话将音频发往云端 ASR 转写为文字（默认硅基流动 SenseVoiceSmall，密钥采用 AES-GCM 加密存储）。",
-              "Hold-to-talk audio transcribes via Cloud ASR (defaults to SiliconFlow SenseVoiceSmall; keys are AES-GCM encrypted).",
+              "点击开始录音，说完后将录音上传至所选语音服务转写。也可以直接输入文字。",
+              "Tap to record. When you finish, audio uploads to the selected transcription service. You can also type.",
             )}
           </p>
         </div>

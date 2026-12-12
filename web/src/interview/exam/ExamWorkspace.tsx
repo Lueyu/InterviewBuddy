@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, Navigate, useLocation, useParams, useSearchParams } from 'react-router-dom';
+import { useLocale } from "../../i18n";
 import { api, normalizeError } from '../../api/client';
 import { ErrorNotice, type ErrorLike } from '../kit/ErrorNotice';
 import { ExamTuningForkDoodle } from '../kit/ConsoleArtwork';
@@ -25,11 +26,16 @@ type AttemptSummary = {
 function ConfigurationPage({ sessionId, topic }: { sessionId?: number; topic?: string }) {
   const copy = useCopy();
   const isMobile = useIsMobile();
+  const english = useLocale() === 'en';
   const [searchParams] = useSearchParams();
   const [attempts, setAttempts] = useState<AttemptSummary[]>();
   const [activeAttempt, setActiveAttempt] = useState<AttemptSummary | null>(null);
   const [error, setError] = useState<ErrorLike>(null);
   const [retry, setRetry] = useState(0);
+  const [voiceMinutes, setVoiceMinutes] = useState(() => {
+    const value = Number(searchParams.get("minutes"));
+    return [10, 15, 25, 30, 45].includes(value) ? value : 30;
+  });
   const [voicePodOpen, setVoicePodOpen] = useState(() => searchParams.get('voice') === '1');
   useEffect(() => {
     let ignore = false;
@@ -88,8 +94,8 @@ function ConfigurationPage({ sessionId, topic }: { sessionId?: number; topic?: s
     {voicePodOpen ? (
       <VoiceCallPod
         sessionId={sessionId}
-        voiceMockEnabled
-        packId="ai-engineering"
+        defaultDurationMinutes={voiceMinutes}
+        english={english}
         onClose={() => setVoicePodOpen(false)}
       />
     ) : null}
@@ -131,7 +137,7 @@ function ConfigurationPage({ sessionId, topic }: { sessionId?: number; topic?: s
     <ExamConfiguration
       sessionId={sessionId}
       topic={topic}
-      onOpenVoiceMock={() => setVoicePodOpen(true)}
+      onOpenVoiceMock={(minutes) => { setVoiceMinutes(minutes); setVoicePodOpen(true); }}
     />
     {(attempts?.length || error) ? <details className="ia-exam-card ia-exam-recent" open>
       <summary>{copy('最近的组卷记录', 'Recent papers')}</summary>

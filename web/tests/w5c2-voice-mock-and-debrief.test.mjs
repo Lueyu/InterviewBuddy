@@ -93,6 +93,9 @@ function setupBrowserEnv(t) {
 test("VoiceCallPod managed voice_mock flow handles start, extend +10m, stuck, finish -> transcript confirm -> unscored practice report and unknown costs", async (t) => {
   setupBrowserEnv(t);
   setLocale("zh-CN");
+  const base = { session_id: 301, status: "active",
+    state: { version: 0, hint: "", duration_minutes: 30, base_duration_minutes: 30, elapsed_seconds: 0, current_question_index: 0, question_count: 3 } };
+  t.mock.method(api, "get", async () => ({ ok: true, session_id: null }));
   const apiCalls = [];
 
   t.mock.method(api, "post", async (path, body) => {
@@ -100,7 +103,7 @@ test("VoiceCallPod managed voice_mock flow handles start, extend +10m, stuck, fi
     if (path === "/voice-mock/start") {
       return {
         ok: true,
-        session_id: 301,
+        ...base,
         exam_id: 401,
         duration_minutes: 30,
         interviewer_text: "请先拆解华东单店净利润下降 22% 的原因。",
@@ -113,15 +116,15 @@ test("VoiceCallPod managed voice_mock flow handles start, extend +10m, stuck, fi
       };
     }
     if (path === "/voice-mock/301/extend") {
-      return { ok: true, duration_minutes: 40 };
+      return { ok: true, ...base, state: { ...base.state, duration_minutes: 40 } };
     }
     if (path === "/voice-mock/301/stuck") {
-      return { ok: true, assisted: true, hint: "先看堂食与外卖的实收客单价与佣金差异。" };
+      return { ok: true, ...base, assisted: true, hint: "先看堂食与外卖的实收客单价与佣金差异。" };
     }
     if (path === "/voice-mock/301/finish") {
       return {
         ok: true,
-        status: "SUBMITTED",
+        ...base, status: "SUBMITTED",
         calibration_questions: [
           {
             order_no: 1,
@@ -137,7 +140,7 @@ test("VoiceCallPod managed voice_mock flow handles start, extend +10m, stuck, fi
     if (path === "/voice-mock/301/confirm-transcript") {
       return {
         ok: true,
-        status: "COMPLETED",
+        ...base, status: "COMPLETED",
         battle_report: {
           exam_id: 401,
           session_id: 301,
@@ -162,9 +165,7 @@ test("VoiceCallPod managed voice_mock flow handles start, extend +10m, stuck, fi
           MemoryRouter,
           null,
           h(VoiceCallPod, {
-            voiceMockEnabled: true,
-            packId: "management-consulting",
-            pressure: "normal",
+            pressure: "realistic",
           }),
         ),
       );
@@ -191,7 +192,7 @@ test("VoiceCallPod managed voice_mock flow handles start, extend +10m, stuck, fi
     });
     assert.ok(apiCalls.some((c) => c.path === "/voice-mock/301/stuck"));
 
-    // Finish -> Confirm Transcript UI -> Submit -> Battle Report w/ cost & PolicyDecisionCard
+    // Finish -> Confirm Transcript UI -> Submit -> unscored practice summary
     await act(async () => {
       view.root.findByProps({ "data-testid": "voice-pod-finish-btn" }).props.onClick();
       await new Promise((r) => setTimeout(r, 20));

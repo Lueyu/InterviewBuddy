@@ -468,7 +468,7 @@ test("Baseline #3 & #4: clicking outside dismisses Skill/AddContext/Model popove
         btn.props.onPointerDown({ button: 0, pointerType: "mouse", clientY: 100, preventDefault() {}, currentTarget: {} });
         await new Promise((r) => origSetTimeout(r, 10));
       });
-      const stopBtn = voiceView.root.findByProps({ "aria-label": "停止并转写" });
+      const stopBtn = voiceView.root.findByProps({ "aria-label": "说完，上传录音转写" });
       await act(async () => {
         stopBtn.props.onClick();
         await new Promise((r) => origSetTimeout(r, 20));
@@ -478,7 +478,7 @@ test("Baseline #3 & #4: clicking outside dismisses Skill/AddContext/Model popove
     // 1) Notice appears -> clicking outside dismisses it immediately
     await triggerVoice();
     assert.equal(voiceView.root.findAllByProps({ "data-testid": "voice-test-status" }).length, 1);
-    assert.match(textContent(voiceView.root.findByProps({ "data-testid": "voice-test-status" })), /未识别到清晰语音/);
+    assert.match(textContent(voiceView.root.findByProps({ "data-testid": "voice-test-status" })), /没有识别到语音/);
     assert.ok(timers.some((t) => t.ms === 5000), "Expected 5000ms auto-dismiss timer for transient voice notice");
 
     await act(async () => {
@@ -490,7 +490,7 @@ test("Baseline #3 & #4: clicking outside dismisses Skill/AddContext/Model popove
     timers.length = 0;
     await triggerVoice();
     assert.equal(voiceView.root.findAllByProps({ "data-testid": "voice-test-status" }).length, 1);
-    const fiveSecTimer = timers.find((t) => t.ms === 5000);
+    const fiveSecTimer = timers.findLast((t) => t.ms === 5000);
     assert.ok(fiveSecTimer);
     await act(async () => {
       fiveSecTimer.fn();
