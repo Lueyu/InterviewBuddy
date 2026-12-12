@@ -80,7 +80,6 @@ def bootstrap_all_plugins(
         set_device_lookup_hook(lookup_workspace_devices)
     hub = get_edge_ws_hub()
     register_local_plugin_gateway(
-        invoke_fn=hub.invoke_workspace_local_plugin,
         describe_fn=hub.describe_workspace_local_plugins,
     )
     register_exec_wss_gateway(

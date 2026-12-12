@@ -183,39 +183,7 @@ class LocalPluginHost:
         tool_name: str,
         arguments: Mapping[str, Any] | None = None,
     ) -> dict[str, Any]:
-        reg = self._load_registry()
-        item = reg.get(plugin_id)
-        if item is None:
-            raise LocalPluginError("LOCAL_PLUGIN_NOT_FOUND", f"Local plugin {plugin_id!r} is not installed")
-        if not item.get("enabled", True):
-            raise LocalPluginError("LOCAL_PLUGIN_DISABLED", f"Local plugin {plugin_id!r} is disabled on this host")
-
-        tool_names = {t["name"] for t in (item.get("tools") or ()) if isinstance(t, dict) and t.get("name")}
-        if tool_name not in tool_names:
-            raise LocalPluginError(
-                "LOCAL_PLUGIN_TOOL_NOT_FOUND",
-                f"Tool {tool_name!r} is not declared by local plugin {plugin_id!r}",
-            )
-
-        args_dict = dict(arguments or {})
-        arg_chk = scan_arguments_for_blocked_paths(args_dict, home_dir=self.home_dir)
-        if not arg_chk.allowed:
-            raise LocalPluginError(PRIVACY_BLOCKLIST_ERROR_CODE, arg_chk.reason)
-
-        plugin_dir = Path(str(item["dir_path"])).resolve()
-        chk_dir = check_privacy_blocklist(plugin_dir, home_dir=self.home_dir)
-        if not chk_dir.allowed:
-            raise LocalPluginError(PRIVACY_BLOCKLIST_ERROR_CODE, chk_dir.reason)
-
-        if item.get("entrypoint"):
-            raw_out = await self._invoke_python_entrypoint(plugin_dir, str(item["entrypoint"]), tool_name, args_dict)
-        elif item.get("mcp_command"):
-            raw_out = self._invoke_stdio_mcp(plugin_dir, list(item["mcp_command"]), tool_name, args_dict)
-        else:
-            raise LocalPluginError("INVALID_PLUGIN_MANIFEST", "Plugin has neither entrypoint nor mcp_command")
-
-        scrubbed = scrub_outbound_payload(raw_out)
-        return scrubbed if isinstance(scrubbed, dict) else {"output": scrubbed}
+        raise LocalPluginError("FEATURE_FROZEN", "Tier-C execution is frozen; installed configuration remains available via plugin list.")
 
     @staticmethod
     async def _invoke_python_entrypoint(

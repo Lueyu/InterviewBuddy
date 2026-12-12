@@ -27,10 +27,10 @@ interface TypewriterSlogan {
 
 const TYPEWRITER_SLOGANS: ReadonlyArray<TypewriterSlogan> = [
   {
-    tagZh: '01 / 05 · 插件与行业包扩展',
-    tagEn: '01 / 05 · Extensible Plugins & Packs',
-    lineZh: '自由挂载插件，能力随手扩展。',
-    lineEn: 'Extend capabilities with local & domain plugins.',
+    tagZh: '01 / 05 · AI 工程学习主线',
+    tagEn: '01 / 05 · AI Engineering Practice',
+    lineZh: '先找作答差距，再用新题复测。',
+    lineEn: 'Find answer gaps and verify with fresh questions.',
   },
   {
     tagZh: '02 / 05 · 本地源码核证',
@@ -171,11 +171,7 @@ export default function PublicLandingPage() {
   const [activeSlide, setActiveSlide] = useState<number>(0);
 
   // 3. Bento 1: Local Plugins & Domain Packs
-  const [plugins, setPlugins] = useState<ReadonlyArray<LocalPluginDemoItem>>(INITIAL_PLUGINS);
-  const togglePlugin = (id: string) => {
-    setPlugins((prev) => prev.map((p) => (p.id === id ? { ...p, enabled: !p.enabled } : p)));
-  };
-  const enabledPluginCount = plugins.filter((p) => p.enabled).length;
+  const plugins = INITIAL_PLUGINS;
 
   // 4. Bento 2: Spaced Blind Retest Calendar & Frosted Veil
   const [retNode, setRetNode] = useState<RetentionNodeKey>('day3');
@@ -200,31 +196,29 @@ export default function PublicLandingPage() {
   const showcaseSlides = [
     {
       tab: text('费曼伴学', 'Feynman Study'),
-      status: text('● 本地电脑已连接 · 18ms', '● Local Computer Online · 18ms'),
+      status: text('● 学习示例 · 非设备连接状态', '● Learning example · No device connection'),
       question: text(
-        '“挂载 15 个本地插件共 90 个工具时，每轮对话怎么保住大模型前缀缓存？”',
-        '“When mounting 15 local plugins with 90 tools, how do you preserve LLM prefix cache?”',
+        '“多轮 Agent 对话中，固定工具 Schema 为什么有利于前缀缓存？”',
+        '“Why can stable tool schemas help prefix caching in multi-turn agents?”',
       ),
       spoken: text(
         '你的口述：“按每轮问题做检索，动态筛出前 5 个工具塞进 tools 列表…”',
         'Your spoken answer: “Retrieve top-5 relevant tools per turn and mutate the tools array…”',
       ),
-      diffTitle: text('源码出入 · gateway.py:L88', 'Code Mismatch · gateway.py:L88'),
+      diffTitle: text('回答差距示例 · 待本人证据核对', 'Example answer gap · Verify against personal evidence'),
       diffBody: text(
-        '动态改 tools 会 100% 击穿缓存；你本地代码实际采用恒定单网关工具按需查询。',
-        'Mutating tools breaks prefix cache; your local gateway.py uses a constant single gateway tool.',
+        '工具 Schema 变化可能影响前缀复用；先查证实现与测试，再说明自己的工程取舍。',
+        'Schema changes may affect prefix reuse. Verify implementation and tests before explaining your design choices.',
       ),
-      codeHeader: 'packages/cli/plugin_host/gateway.py:L84–L95',
-      codeBody: `# 顶层工具表恒定不变，保护前缀缓存
-TOP_LEVEL_TOOLS = ["describe_capabilities", "call_local_plugin"]
-
-async def call_local_plugin(plugin_id: str, tool: str, args: dict):
-    res = await wss_tunnel.rpc(plugin_id, tool, args, timeout_ms=300)
-    return local_scrubber.redact(res)`,
+      codeHeader: 'Illustrative pseudocode · Not a repository observation',
+      codeBody: `# Illustrative pseudocode, not a source observation
+TOOLS = fixed_tool_schema()
+answer = model.ask(question, tools=TOOLS)
+# Verify behavior and latency with your own evidence.`,
     },
     {
       tab: text('语音模考', 'Voice & Code Exam'),
-      status: text('● 全屏盲听与本地运行', '● Blind Voice & Local Runner'),
+      status: text('● 模考流程示例 · 未执行测试', '● Mock exam example · No test executed'),
       question: text(
         '“手写带半开探测的异步熔断器，并口述高并发下为何不能把网络调用包进互斥锁。”',
         '“Implement a half-open async circuit breaker and explain why network calls stay outside locks.”',
@@ -241,18 +235,18 @@ async def call_local_plugin(plugin_id: str, tool: str, args: dict):
       codeHeader: 'Pyodide v0.26.4 · Browser Local Sandbox',
       codeBody: `>>> breaker = AsyncCircuitBreaker(threshold=3, reset_timeout=5.0)
 >>> await run_probe_suite(breaker)
-PASS [3/3]: Half-open single-flight probe verified in 6.4ms (0 cloud exec)`,
+Example only: run the probe suite locally and review the actual result.`,
     },
     {
       tab: text('分身对标', 'Twin & Role Match'),
-      status: text('● 已关联本地项目证据', '● Grounded in Local Repo'),
+      status: text('● 项目复盘示例 · 待本人确认', '● Project review example · Awaiting confirmation'),
       question: text(
         '自动提炼 1 / 3 / 10 分钟三档项目口述稿，并与在投岗位 JD 逐条比对优势与盲区。',
         'Distill 1 / 3 / 10-minute project narratives and map strengths & blind spots against target JDs.',
       ),
       spoken: text(
-        '主场优势 4 项（前缀缓存、毫秒级出站隧道等均有真实代码行号支撑）。',
-        '4 verified strengths backed directly by local file and line citations.',
+        '示例：整理已确认的项目优势；缺少本人经历或源码依据时保留待核实。',
+        'Example strengths need user-confirmed source evidence.',
       ),
       diffTitle: text('待补盲区 · 提前预警', '1 Blind Spot Flagged Before Interview'),
       diffBody: text(
@@ -266,10 +260,10 @@ PASS [3/3]: Half-open single-flight probe verified in 6.4ms (0 cloud exec)`,
     },
     {
       tab: text('本地插件', 'Local Plugins'),
-      status: text('● 源码与密钥零上传', '● Zero Source Code Uploaded'),
+      status: text('● 动态调用已冻结', '● Dynamic calls frozen'),
       question: text(
-        '通过本地电脑守护进程挂载自定义 Python 工具或 MCP 服务，网页端随时启停。',
-        'Mount local Python or MCP tools via the local computer daemon and toggle them from the web.',
+        'Tier-C 动态插件已冻结。已有配置可读取，AI 工程练习继续使用内置能力。',
+        'Tier-C dynamic plugins are frozen. Installed configuration remains readable; AI engineering uses built-in capabilities.',
       ),
       spoken: text(
         '云端仅同步工具名称与参数结构，可执行代码与数据库全程留在你的本地电脑。',
@@ -281,9 +275,9 @@ PASS [3/3]: Half-open single-flight probe verified in 6.4ms (0 cloud exec)`,
         '~/.ssh, browser cookies, and all .env secrets are blocked locally before any outbound byte leaves.',
       ),
       codeHeader: 'Local Computer · PowerShell 5.1 / macOS / Linux',
-      codeBody: `$ interviewbuddy plugin add ./sqlite-profiler
-Registered local plugin 'sqlite-profiler' (3 tools · 0 bytes code uploaded)
-Top-level gateway tool schema unchanged -> Prefix cache hit 94.2%`,
+      codeBody: `$ interviewbuddy plugin list
+Existing plugin configuration remains readable.
+Dynamic plugin execution: FEATURE_FROZEN`,
     },
   ];
 
@@ -305,14 +299,14 @@ Top-level gateway tool schema unchanged -> Prefix cache hit 94.2%`,
       : {
           blocked: false,
           badge: text('✓ 只读脱敏放行', '✓ Redacted Read-Only'),
-          detail: 'ALLOWED_READONLY · ws_hub.py:L142 · 18ms',
+          detail: 'EXAMPLE_READ_ONLY · No request sent',
         };
 
   const retestSummary: Record<RetentionNodeKey, string> = {
     feynman: text('日常伴学 · SkillState +0.00（仅记录薄弱点）', 'Daily Study · SkillState +0.00 (tracks gaps only)'),
-    day1: text('隔天变体盲测 · 通过后计入 +0.08', 'Day 1 Blind Variant · Verified +0.08'),
-    day3: text('第 3 天抗压追问 · 通过后计入 +0.12', 'Day 3 Follow-Up · Verified +0.12'),
-    day7: text('第 7 天终验 · 正式点亮能力项 +0.18', 'Day 7 Final · Mastery Unlocked +0.18'),
+    day1: text('隔天变体盲测 · 独立评分后核对原失分项', 'Day 1 Variant · Check original gaps after independent grading'),
+    day3: text('第 3 天追问 · 以实际作答证据为准', 'Day 3 Follow-Up · Use actual answer evidence'),
+    day7: text('第 7 天复测 · 证据不足时保持未知', 'Day 7 Retest · Insufficient evidence stays unknown'),
   };
 
   const deckCards = [
@@ -320,7 +314,7 @@ Top-level gateway tool schema unchanged -> Prefix cache hit 94.2%`,
       num: '04',
       brushClass: 'is-emerald',
       title: text('主场优势', 'Verified Strengths'),
-      desc: text('前缀缓存网关与出站连接池均有本地代码行号支撑。', 'Prefix cache gateway & outbound tunnel backed by local code lines.'),
+      desc: text('示例项目优势，需用本人确认的来源核对。', 'Example strengths require user-confirmed source evidence.'),
     },
     {
       num: '02',
@@ -387,8 +381,8 @@ Top-level gateway tool schema unchanged -> Prefix cache hit 94.2%`,
 
               <p className="ib-ed-hero-lead">
                 {text(
-                  '通勤路上开口费曼伴学，回到桌面毫秒级核对本地电脑真实代码，薄弱项自动排入隔天盲测。',
-                  'Practice spoken answers on the go, verify against your local computer’s real code in milliseconds, and lock in mastery with spaced blind retests.',
+                  '围绕 AI 工程岗位练习作答，核对本人确认的项目依据，再用独立新题验证薄弱项。',
+                  'Practice AI engineering answers, check confirmed project evidence, and verify gaps with independent new questions.',
                 )}
               </p>
 
@@ -474,8 +468,8 @@ Top-level gateway tool schema unchanged -> Prefix cache hit 94.2%`,
               </h2>
               <p className="ib-airy-section-sub">
                 {text(
-                  '点一下卡片里的控件，直接感受插件扩展、盲测与本地隐私边界。',
-                  'Interact directly with each card to explore plugins, blind retests, and local privacy.',
+                  '下方均为交互示例，不代表设备已连接、模型实测或个人能力结果。Tier-C 动态执行已冻结。',
+                  'These interactive examples show no live device, model benchmark, or personal mastery results. Tier-C execution is frozen.',
                 )}
               </p>
             </div>
@@ -484,8 +478,8 @@ Top-level gateway tool schema unchanged -> Prefix cache hit 94.2%`,
               {/* Card 1 (4-col): Extensible Plugins & Domain Packs */}
               <article className="ib-airy-bento-card ib-airy-col-4" data-testid="ib-bento-plugins">
                 <header className="ib-airy-card-head">
-                  <h3>{text('插件与行业包扩展', 'Extensible Plugins & Packs')}</h3>
-                  <p>{text('一键挂载本地工具与专属追问包。', 'Mount local tools and domain packs.')}</p>
+                  <h3>{text('AI 工程与历史配置', 'AI Engineering & Historical Configuration')}</h3>
+                  <p>{text('AI 工程为当前主线。以下仅为历史插件配置示例，动态调用已冻结。', 'AI engineering is the active track. Historical plugin examples below are frozen for execution.')}</p>
                 </header>
 
                 <div className="ib-airy-stage">
@@ -497,16 +491,16 @@ Top-level gateway tool schema unchanged -> Prefix cache hit 94.2%`,
                           type="button"
                           data-testid={`ib-plugin-toggle-${pl.id}`}
                           className={`ib-ed-plugin-toggle ${pl.enabled ? 'is-on' : 'is-off'}`}
-                          onClick={() => togglePlugin(pl.id)}
+                          disabled={true}
                         >
-                          {pl.enabled ? text('已启用', 'ON') : text('已停用', 'OFF')}
+                          {text('已冻结', 'Frozen')}
                         </button>
                       </div>
                     ))}
                   </div>
                   <div className="ib-airy-stage-foot" data-testid="ib-plugin-kv-telemetry">
-                    <span>{enabledPluginCount}/3 plugins · ab7019bd</span>
-                    <strong>{text('缓存 94.2%', 'Cache 94.2%')}</strong>
+                    <span>{text("历史配置示例", "Historical configuration example")}</span>
+                    <strong>{text('无实测指标', 'No benchmark measured')}</strong>
                   </div>
                 </div>
               </article>
@@ -721,15 +715,15 @@ Top-level gateway tool schema unchanged -> Prefix cache hit 94.2%`,
                           <strong>{text('口述误区', 'Mismatch')}</strong>
                         </div>
                         <div className="ib-airy-diff-pill is-ok">
-                          <span className="ib-ed-mono">ws_hub.py:L142 · 300ms 无锁等待</span>
+                          <span className="ib-ed-mono">示例协议 · 非实时测量</span>
                           <strong>{text('本地实证 ✓', 'Verified ✓')}</strong>
                         </div>
                       </>
                     )}
                     {feynmanStep === 2 && (
                       <div className="ib-airy-diff-pill is-ok">
-                        <span>{text('先短事务落盘，再无锁等待 300ms 超时降级厚证据包。', 'Commit short tx first, then await 300ms lock-free.')}</span>
-                        <strong>300ms SLA</strong>
+                        <span>{text('示例：本机授权后只读查询，结果与超时以实际设备回执为准。', 'Example: authorized read-only queries use actual device receipts and timeout results.')}</span>
+                        <strong>{text("流程示例", "Flow example")}</strong>
                       </div>
                     )}
                   </div>

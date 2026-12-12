@@ -4,6 +4,9 @@
 """
 from __future__ import annotations
 
+from app.platform.runtime.product_boundary import require_new_pack
+from app.ai.packs import resolve_pack_id_for_workspace
+
 import datetime as dt
 import html as _html
 import json as _json
@@ -208,6 +211,7 @@ async def issue_exam(
     interview_set=None,
     preselected_live_questions: list[Question] | None = None,
 ):
+    require_new_pack(resolve_pack_id_for_workspace(ws))
     config = req.interview_agent
     if config and (
         req.kind != Exam.KIND_BANK or req.question_ids or req.retest_task_id or req.skill_key

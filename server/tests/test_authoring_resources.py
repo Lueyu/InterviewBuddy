@@ -472,9 +472,13 @@ async def test_pack_and_profile_doc_hitl_hot_reload_isolation_and_undo(
     assert pack_prop["_ui_proposal_block"]["file_path"] == "packs/bytedance-ai/pack.json"
     await db_session.commit()
 
-    pack_approved = await approve_tool_invocation(db_session, ws1.id, pack_prop["invocation_id"], channel="web")
-    assert pack_approved["status"] == "EXECUTED"
-    pack_audit_id = int(pack_approved["result"]["audit_id"])
+    with pytest.raises(HTTPException) as frozen_pack:
+        await approve_tool_invocation(db_session, ws1.id, pack_prop["invocation_id"], channel="web")
+    assert frozen_pack.value.detail["code"] == "FEATURE_FROZEN"
+    assert await DbDocumentStore(db_session).get(ws1.id, "packs/bytedance-ai/pack.json") is None
+    # Seed a pre-D1A authored bundle to keep real historical loader/isolation/undo coverage.
+    from app.domains.authoring.plugin import _write_pack_op, undo_pack_op
+    legacy_pack = await _write_pack_op(db_session, ctx_ws1, {"pack_id": "bytedance-ai", "manifest": _valid_pack_manifest("bytedance-ai"), "files": {"skills/agent-loop.md": pack_skill_md}}, op_name="create")
 
     # Live PackRegistry overlay for ws1 ONLY
     ws1_pack = get_workspace_pack_registry(ws1.id).get("bytedance-ai")
@@ -491,7 +495,7 @@ async def test_pack_and_profile_doc_hitl_hot_reload_isolation_and_undo(
     assert "/agent-loop" not in _compact_skill_index_prompt("zh-CN", pack_id="bytedance-ai", workspace_id=ws2.id)
 
     # Undo pack creation cleans both AuthoredStore & PackRegistry overlay
-    await undo_config_audit(db_session, ws1, pack_audit_id)
+    await undo_pack_op(db_session, ctx_ws1, legacy_pack["before"])
     assert await DbDocumentStore(db_session).get(ws1.id, "packs/bytedance-ai/pack.json") is None
     assert get_workspace_pack_registry(ws1.id).get("bytedance-ai") is None
     assert (await load_skill_tool(db_session, ctx_ws1, LoadSkillArgs(name="agent-loop")))["ok"] is False
@@ -691,9 +695,15 @@ async def test_custom_authored_pack_hydrates_on_turn_load_and_http_gates_enforce
         cookies={SESSION_COOKIE_PLAIN: raw_sess_tok},
     ) as web_client:
         r_ok = await web_client.post(f"/api/v1/tool-invocations/{inv_id}/approve", json={})
-        assert r_ok.status_code == 200, r_ok.text
+        assert r_ok.status_code == 409, r_ok.text
+        assert r_ok.json()["detail"]["code"] == "FEATURE_FROZEN"
+        assert await DbDocumentStore(db_session).get(test_workspace.id, "packs/custom-consulting-lab/pack.json") is None
         r_http_ok = await web_client.post(f"/api/v1/tool-invocations/{http_inv_id}/approve", json={})
         assert r_http_ok.status_code == 200, r_http_ok.text
+
+    # Pre-D1A fixture only: preserve cold historical bundle hydration and prompt filtering.
+    from app.domains.authoring.plugin import _write_pack_op
+    await _write_pack_op(db_session, ctx, {"pack_id": "custom-consulting-lab", "manifest": pack_manifest}, op_name="create")
 
     # Activate custom pack on workspace whose legacy industry_key is "general" (ai-engineering alias)
     test_workspace.pack_id = "custom-consulting-lab"

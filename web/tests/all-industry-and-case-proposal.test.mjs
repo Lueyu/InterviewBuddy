@@ -100,7 +100,7 @@ async function withMockBrowser(fetchImpl, fn) {
   }
 }
 
-test("OnboardingWizard presents 2 supported industries, selects Management Consulting, and generates starter pack via LLM", async () => {
+test("OnboardingWizard offers only AI engineering for new practice and generates its starter pack", async () => {
   const savedPayloads = [];
   const statePayload = {
     onboarding: {
@@ -170,11 +170,11 @@ test("OnboardingWizard presents 2 supported industries, selects Management Consu
             {
               id: 501,
               short_code: "SP-FIN01",
-              title: "某消费医疗连锁并购尽调中的 EBITDA 口径调整与估值倍数测算",
-              qtype: "case_proposal",
-              format: "case_proposal",
+              title: "RAG 检索召回与独立评测设计",
+              qtype: "code",
+              format: "code",
               difficulty: 4,
-              skill_name: "财务三表与估值建模",
+              skill_name: "Agent 工程评测",
             },
           ],
         });
@@ -200,16 +200,17 @@ test("OnboardingWizard presents 2 supported industries, selects Management Consu
         .filter((b) => String(b.props["data-testid"] || "").startsWith("cp-industry-"));
       assert.deepEqual(
         industryCards.map((c) => c.props["data-testid"]),
-        ["cp-industry-tech_ai", "cp-industry-management_consulting"],
+        ["cp-industry-tech_ai"],
       );
 
       // Select Management Consulting card (`cp-industry-management_consulting`)
-      const mcCard = tree.root.findByProps({ "data-testid": "cp-industry-management_consulting" });
-      act(() => mcCard.props.onClick());
+      assert.equal(tree.root.findAllByProps({ "data-testid": "cp-industry-management_consulting" }).length, 0);
+      const engineeringCard = tree.root.findByProps({ "data-testid": "cp-industry-tech_ai" });
+      act(() => engineeringCard.props.onClick());
 
       // Add a custom learning direction
       const customInput = tree.root.findByProps({ "aria-label": "添加自定义学习方向" });
-      act(() => customInput.props.onChange({ target: { value: "并购协同效应测算" } }));
+      act(() => customInput.props.onChange({ target: { value: "RAG 独立评测" } }));
       act(() => customInput.props.onKeyDown({ key: "Enter", preventDefault() {} }));
 
       // Save Step 2 -> Step 3
@@ -218,9 +219,9 @@ test("OnboardingWizard presents 2 supported industries, selects Management Consu
         await cta2.props.onClick();
       });
       assert.equal(savedPayloads.length, 1);
-      assert.equal(savedPayloads[0].industry_key, "management_consulting");
-      assert.equal(savedPayloads[0].target_role, "管理咨询顾问");
-      assert.ok(savedPayloads[0].focus_domains.includes("并购协同效应测算"));
+      assert.equal(savedPayloads[0].industry_key, "tech_ai");
+      assert.equal(savedPayloads[0].target_role, "AI Agent 应用开发工程师");
+      assert.ok(savedPayloads[0].focus_domains.includes("RAG 独立评测"));
 
       // Step 3 -> Step 4 live starter pack generation
       const cta3 = tree.root.findAllByType("button").find((b) => String(b.props.className || "").includes("cp-ob-cta-btn"));
@@ -230,8 +231,8 @@ test("OnboardingWizard presents 2 supported industries, selects Management Consu
       await flush();
 
       const step4Text = collectText(tree.toJSON());
-      assert.match(step4Text, /EBITDA 口径调整/);
-      assert.match(step4Text, /案例推演/);
+      assert.match(step4Text, /RAG 检索召回/);
+      assert.match(step4Text, /代码/);
       act(() => tree.unmount());
     },
   );
@@ -300,7 +301,7 @@ test("case_proposal format renders structured 3-section studio and composes answ
   );
 });
 
-test("OnboardingWizard normalizes legacy finance_consulting industry_key cleanly to management_consulting", async () => {
+test("OnboardingWizard reads legacy consulting metadata without resaving or generating consulting practice", async () => {
   const savedPayloads = [];
   const statePayload = {
     onboarding: {
@@ -373,13 +374,15 @@ test("OnboardingWizard normalizes legacy finance_consulting industry_key cleanly
 
       const mcCard = tree.root.findByProps({ "data-testid": "cp-industry-management_consulting" });
       assert.equal(mcCard.props["aria-checked"], true);
+      assert.equal(mcCard.props.disabled, true);
+      assert.match(mcCard.props.title, /新建已冻结/);
 
       const cta2 = tree.root.findAllByType("button").find((b) => String(b.props.className || "").includes("cp-ob-cta-btn"));
       await act(async () => {
         await cta2.props.onClick();
       });
-      assert.equal(savedPayloads.length, 1);
-      assert.equal(savedPayloads[0].industry_key, "management_consulting");
+      assert.equal(savedPayloads.length, 0);
+      assert.equal(statePayload.workspace.industry_key, "finance_consulting");
       act(() => tree.unmount());
     },
   );

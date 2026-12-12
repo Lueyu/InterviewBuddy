@@ -1,5 +1,6 @@
 """Voice practice workflow; formal grading and evidence publication are frozen."""
 from __future__ import annotations
+from app.platform.runtime.product_boundary import require_new_pack
 
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
@@ -313,6 +314,7 @@ async def _start_voice_mock(session: AsyncSession, ctx: Any, args: VoiceMockActi
         if sess_row.context.get("voice_mock") or sess_row.context.get("interview_workflow"):
             sess_row = None
     pack_id = getattr(ctx, "pack_id", None) or resolve_pack_id_for_workspace(ws)
+    require_new_pack(pack_id)
     loaded = _load_pack_spec(pack_id)
     blueprint = _default_blueprint(loaded)
     daily_limit = int((getattr(ctx, "settings_values", None) or {}).get("voice.daily_mock_limit") or DEFAULT_VOICE_DAILY_MOCK_LIMIT)

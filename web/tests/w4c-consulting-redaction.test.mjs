@@ -196,7 +196,7 @@ test("PrivacyRedactionModal previews replacements and emits redaction_map JSON o
   await act(async () => tree.unmount());
 });
 
-test("OnboardingWizard switches Pack + Track, triggers PPTX redaction in Step 4, and auto-skips Step 5 when repo_scan === false", async (t) => {
+test("Historical consulting onboarding preserves PPTX redaction and no-device contract without rewriting frozen profiles", async (t) => {
   setupEnv(t, "/onboarding");
   const patchActions = [];
   const uploadCalls = [];
@@ -222,10 +222,10 @@ test("OnboardingWizard switches Pack + Track, triggers PPTX redaction in Step 4,
     id: 77,
     slug: "ws-mc",
     name: "Consulting Workspace",
-    industry_key: "tech_ai",
-    pack_id: "ai-engineering",
-    default_practical_format: "code",
-    show_repo_connector: true,
+    industry_key: "management_consulting",
+    pack_id: "management-consulting",
+    default_practical_format: "case_proposal",
+    show_repo_connector: false,
     target_role: "AI Agent 应用开发工程师",
     target_level: "senior_3_5",
     is_demo: false,
@@ -319,15 +319,10 @@ test("OnboardingWizard switches Pack + Track, triggers PPTX redaction in Step 4,
     await flush();
   });
 
-  // Select Management Consulting + tech_strategy_ba track
+  // Existing consulting metadata is shown, but cannot be newly selected or persisted.
   const mcBtn = renderer.root.findByProps({ "data-testid": "cp-industry-management_consulting" });
-  await act(async () => {
-    mcBtn.props.onClick();
-  });
-  const baTrackBtn = renderer.root.findByProps({ "data-testid": "cp-track-tech_strategy_ba" });
-  await act(async () => {
-    baTrackBtn.props.onClick();
-  });
+  assert.equal(mcBtn.props.disabled, true);
+  assert.equal(mcBtn.props["aria-checked"], true);
   assert.match(collectText(renderer.toJSON()), /\/ 4/);
   assert.equal(
     renderer.root.findAllByType("button").some((b) => collectText(b.props.children).includes("连接电脑")),
@@ -340,6 +335,8 @@ test("OnboardingWizard switches Pack + Track, triggers PPTX redaction in Step 4,
     await cta2.props.onClick();
     await flush();
   });
+
+  assert.equal(patchActions.some((p) => p.action === "save_profile"), false);
 
   // Step 3 -> Step 4
   const cta3 = renderer.root.findAllByProps({ className: "cp-ob-cta-btn" })[0];
@@ -480,10 +477,10 @@ test("AddContextPopover hides local folder code picker when repo_scan === false 
   await act(async () => view.unmount());
 });
 
-test("InterviewShell renders Pack switcher from /packs and switches Pack cleanly without 403", async (t) => {
+test("InterviewShell displays historical consulting read-only and explicitly switches back to engineering", async (t) => {
   setupEnv(t, "/chat");
   const patchedProfiles = [];
-  let activeIndustry = "tech_ai";
+  let activeIndustry = "management_consulting";
 
   globalThis.fetch = async (url, init = {}) => {
     const raw = String(url);
@@ -556,20 +553,24 @@ test("InterviewShell renders Pack switcher from /packs and switches Pack cleanly
   });
 
   const switcher = view.root.findByProps({ "data-testid": "shell-pack-switcher" });
-  assert.match(collectText(switcher), /AI 工程/);
+  assert.match(collectText(switcher), /管理咨询/);
 
   await act(async () => {
     switcher.props.onClick();
   });
   const mcOption = view.root.findByProps({ "data-testid": "shell-pack-option-management-consulting" });
+  assert.equal(mcOption.props.disabled, true);
+  assert.equal(patchedProfiles.length, 0);
+  const engineeringOption = view.root.findByProps({ "data-testid": "shell-pack-option-ai-engineering" });
+  assert.equal(engineeringOption.props.disabled, false);
   await act(async () => {
-    await mcOption.props.onClick();
+    await engineeringOption.props.onClick();
     await flush();
   });
 
   assert.equal(patchedProfiles.length, 1);
-  assert.equal(patchedProfiles[0].industry_key, "management_consulting");
-  assert.match(collectText(view.root.findByProps({ "data-testid": "shell-pack-switcher" })), /管理咨询/);
+  assert.equal(patchedProfiles[0].industry_key, "tech_ai");
+  assert.match(collectText(view.root.findByProps({ "data-testid": "shell-pack-switcher" })), /AI 工程/);
   await act(async () => view.unmount());
 });
 
