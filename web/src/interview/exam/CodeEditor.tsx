@@ -18,7 +18,13 @@ import {
   indentUnit,
   syntaxHighlighting,
 } from "@codemirror/language";
-import { defaultKeymap, history, historyKeymap, indentWithTab, toggleComment } from "@codemirror/commands";
+import {
+  defaultKeymap,
+  history,
+  historyKeymap,
+  indentWithTab,
+  toggleComment,
+} from "@codemirror/commands";
 import { closeBrackets, closeBracketsKeymap } from "@codemirror/autocomplete";
 import { python } from "@codemirror/lang-python";
 import { javascript } from "@codemirror/lang-javascript";
@@ -34,16 +40,13 @@ import { useIsMobile } from "../mobile/useMobileViewport";
 import { useCopy } from "./examState";
 
 export type SupportedCodeLang =
-  | "python"
-  | "typescript"
-  | "javascript"
-  | "go"
-  | "java"
-  | "sql"
-  | "json"
-  | "plaintext";
+  "python" | "typescript" | "javascript" | "go" | "java" | "sql" | "json" | "plaintext";
 
-export const CODE_LANGUAGE_OPTIONS: readonly { id: SupportedCodeLang; label: string; comment: string }[] = [
+export const CODE_LANGUAGE_OPTIONS: readonly {
+  id: SupportedCodeLang;
+  label: string;
+  comment: string;
+}[] = [
   { id: "python", label: "Python", comment: "#" },
   { id: "typescript", label: "TypeScript", comment: "//" },
   { id: "javascript", label: "JavaScript", comment: "//" },
@@ -65,15 +68,19 @@ export function inferCodeLanguage(
   if (norm === "js" || norm === "jsx" || norm === "javascript") return "javascript";
   if (norm === "go" || norm === "golang") return "go";
   if (norm === "java") return "java";
-  if (norm === "sql" || norm === "postgres" || norm === "postgresql" || norm === "mysql") return "sql";
+  if (norm === "sql" || norm === "postgres" || norm === "postgresql" || norm === "mysql")
+    return "sql";
   if (norm === "json") return "json";
   if (norm === "text" || norm === "plaintext") return "plaintext";
 
   const probe = `${title ?? ""}\n${snippet ?? ""}`.toLowerCase();
-  if (/\b(typescript|interface\s+\w+|:\s*promise<|readonly\s+\w+)\b/.test(probe)) return "typescript";
+  if (/\b(typescript|interface\s+\w+|:\s*promise<|readonly\s+\w+)\b/.test(probe))
+    return "typescript";
   if (/\b(func\s+\w+\(|package\s+\w+|goroutine|chan\s+|golang)\b/.test(probe)) return "go";
-  if (/\b(public\s+class|synchronized|completablefuture|concurrenthashmap)\b/.test(probe)) return "java";
-  if (/\b(select\s+.+\s+from\s+|create\s+table|group\s+by|window\s+function)\b/.test(probe)) return "sql";
+  if (/\b(public\s+class|synchronized|completablefuture|concurrenthashmap)\b/.test(probe))
+    return "java";
+  if (/\b(select\s+.+\s+from\s+|create\s+table|group\s+by|window\s+function)\b/.test(probe))
+    return "sql";
   if (/\b(javascript|const\s+\w+\s*=\s*\(|async\s+function)\b/.test(probe)) return "javascript";
   return "python";
 }
@@ -105,8 +112,14 @@ const obsidianSyntax = HighlightStyle.define([
   { tag: [tags.function(tags.variableName), tags.labelName], color: "#9dc5d8" },
   { tag: [tags.color, tags.constant(tags.name), tags.standard(tags.name)], color: "#d9a45b" },
   { tag: [tags.definition(tags.name), tags.separator], color: "#faf8f3" },
-  { tag: [tags.typeName, tags.className, tags.number, tags.changed, tags.annotation], color: "#5ec295" },
-  { tag: [tags.operator, tags.operatorKeyword, tags.url, tags.escape, tags.regexp], color: "#8bb8cc" },
+  {
+    tag: [tags.typeName, tags.className, tags.number, tags.changed, tags.annotation],
+    color: "#5ec295",
+  },
+  {
+    tag: [tags.operator, tags.operatorKeyword, tags.url, tags.escape, tags.regexp],
+    color: "#8bb8cc",
+  },
   { tag: [tags.meta, tags.comment], color: "#8f887c", fontStyle: "italic" },
   { tag: tags.string, color: "#e0b370" },
   { tag: tags.bool, color: "#e47c70" },
@@ -226,6 +239,12 @@ export function CodeEditor({
   const [cursorInfo, setCursorInfo] = useState({ line: 1, col: 1, lines: 1 });
   const [wasmRunning, setWasmRunning] = useState(false);
   const [wasmResult, setWasmResult] = useState<PyodideRunResult | null>(null);
+  const wasmAbort = useRef<AbortController | null>(null);
+  useEffect(() => () => wasmAbort.current?.abort(), []);
+  useEffect(() => {
+    wasmAbort.current?.abort();
+    setWasmResult(null);
+  }, [value, language]);
   const [mobileKeypoint, setMobileKeypoint] = useState("");
   const supportsCm = useMemo(() => !isStrictMobile && canMountCodeMirror(), [isStrictMobile]);
 
@@ -377,12 +396,19 @@ export function CodeEditor({
   }
 
   async function handleRunLocalWasm() {
-    if (disabled || wasmRunning || language !== "python") return;
+    if (disabled || wasmRunning || wasmAbort.current || language !== "python") return;
     setWasmRunning(true);
+    setWasmResult(null);
+    const controller = new AbortController();
+    wasmAbort.current = controller;
     try {
-      const res = await runPythonInBrowserWasm(valueRef.current, { english });
+      const res = await runPythonInBrowserWasm(valueRef.current, {
+        english,
+        signal: controller.signal,
+      });
       setWasmResult(res);
     } finally {
+      wasmAbort.current = null;
       setWasmRunning(false);
     }
   }
@@ -417,7 +443,10 @@ export function CodeEditor({
             className="ib-v5-plugin-scope-input"
             disabled={disabled}
             aria-label={copy("关键复杂度与边界摘要", "Key complexity & boundary note")}
-            placeholder={copy("补充复杂度或边界结论，如 O(N log N) + 幂等去重键…", "e.g. O(N log N) + idempotency key…")}
+            placeholder={copy(
+              "补充复杂度或边界结论，如 O(N log N) + 幂等去重键…",
+              "e.g. O(N log N) + idempotency key…",
+            )}
             value={mobileKeypoint}
             onChange={(ev) => setMobileKeypoint(ev.target.value)}
           />
@@ -488,7 +517,7 @@ export function CodeEditor({
               data-testid="pyodide-wasm-run-btn"
               onClick={() => void handleRunLocalWasm()}
               title={copy(
-                "在浏览器本地 Pyodide WebAssembly 运行验证（0 字节上云）",
+                "仅运行你信任的代码。单次本机 Python，最多 5 秒、65536 字符代码与 16 KiB 输出；不提供完整安全沙箱或第三方包联网安装。",
                 "Run locally in browser Pyodide WebAssembly (0 bytes uploaded)",
               )}
             >
@@ -498,6 +527,15 @@ export function CodeEditor({
                   ? copy("本地 WASM 运行中…", "Running WASM…")
                   : copy("▶ 浏览器本地 WASM 运行验证", "▶ Browser Local WASM Run")}
               </span>
+            </button>
+          ) : null}
+          {wasmRunning ? (
+            <button
+              type="button"
+              className="cp-mini-ide-tool-btn"
+              onClick={() => wasmAbort.current?.abort()}
+            >
+              {copy("停止本机运行", "Stop local run")}
             </button>
           ) : null}
           {extraToolbarSlot}
@@ -528,7 +566,11 @@ export function CodeEditor({
             data-testid="ide-fullscreen-btn"
             onClick={handleToggleFullscreen}
             aria-pressed={fullscreen}
-            title={fullscreen ? copy("退出全屏 (Esc)", "Exit fullscreen (Esc)") : copy("全屏编辑", "Fullscreen editor")}
+            title={
+              fullscreen
+                ? copy("退出全屏 (Esc)", "Exit fullscreen (Esc)")
+                : copy("全屏编辑", "Fullscreen editor")
+            }
           >
             {fullscreen ? (
               <Minimize2 size={13} aria-hidden="true" />
@@ -540,7 +582,11 @@ export function CodeEditor({
         </div>
       </div>
 
-      <div className="cp-mini-ide-surface" role="region" aria-label={ariaLabel || copy("代码编辑器", "Code editor")}>
+      <div
+        className="cp-mini-ide-surface"
+        role="region"
+        aria-label={ariaLabel || copy("代码编辑器", "Code editor")}
+      >
         {supportsCm ? (
           <div ref={hostRef} className="cp-mini-ide-cm-host" />
         ) : (
@@ -602,7 +648,7 @@ export function CodeEditor({
             <span className={`ib-v5-prov-badge ${wasmResult.ok ? "is-llm" : "is-oral"}`}>
               {wasmResult.mode === "pyodide_wasm"
                 ? copy("Pyodide WebAssembly · 0 字节上云", "Pyodide WebAssembly · 0 Bytes Uploaded")
-                : copy("浏览器本地离线语法核验 · 0 字节上云", "Local Browser Syntax Guard · 0 Bytes Uploaded")}
+                : copy("代码未执行", "Code not executed")}
             </span>
             <span className="cp-tabular">{wasmResult.summary}</span>
           </div>
@@ -622,8 +668,8 @@ export function CodeEditor({
       <footer className="cp-mini-ide-statusbar" data-testid="ide-status-bar">
         <span className="cp-mini-ide-honest-badge">
           {copy(
-            "服务端不执行代码 (NOT_EXECUTED) · 浏览器本地 Pyodide WASM 零上云验证",
-            "Server Static Rubric (NOT_EXECUTED) · Browser-Local Pyodide WASM Ready",
+            "服务端评分不执行代码 (NOT_EXECUTED) · 本机仅运行信任代码 · 5 秒上限 · 非完整安全沙箱",
+            "Server scoring: NOT_EXECUTED · Trusted local code only · 5-second limit · Not a full security sandbox",
           )}
         </span>
         <span className="cp-mini-ide-cursor cp-tabular">

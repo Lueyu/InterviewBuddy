@@ -751,16 +751,8 @@ export function runWave5WorkspaceSuite({ test, assert }: TestHarness): void {
       }
     });
 
-    // 5B: Desktop CodeEditor Pyodide WebAssembly runner sends 0 network bytes
+    // Component-only environments must report not executed, never fabricate a runtime pass.
     await withMockWorkspaceEnv({ mobile: false }, async ({ calls }) => {
-      (globalThis as { __ibPyodideLoader?: unknown }).__ibPyodideLoader = async () => ({
-        setStdout: ({ batched }: { batched: (m: string) => void }) => {
-          batched("sliding_window_ok=True");
-        },
-        setStderr: () => undefined,
-        runPythonAsync: async () => "42",
-      });
-
       let desktopEditor: ReactTestRenderer | undefined;
       try {
         await act(async () => {
@@ -783,9 +775,9 @@ export function runWave5WorkspaceSuite({ test, assert }: TestHarness): void {
 
         assert.equal(calls.length, callsBefore, "Pyodide WASM execution must send 0 bytes over HTTP");
         const wasmOut = desktopEditor!.root.findByProps({ "data-testid": "pyodide-wasm-output" });
-        assert.equal(wasmOut.props["data-wasm-mode"], "pyodide_wasm");
-        assert.match(collectText(wasmOut), /Pyodide WebAssembly · 0 字节上云/);
-        assert.match(collectText(wasmOut), /sliding_window_ok=True/);
+        assert.equal(wasmOut.props["data-wasm-mode"], "not_executed");
+        assert.match(collectText(wasmOut), /代码未执行/);
+        assert.doesNotMatch(collectText(wasmOut), /sliding_window_ok=True/);
       } finally {
         if (desktopEditor) await act(async () => desktopEditor!.unmount());
       }
