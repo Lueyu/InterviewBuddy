@@ -21,13 +21,18 @@ RpcMethod = Literal[
     "fast_search",
     "git_forensics",
     "list_tree",
+    "local_agent_run",
+    "local_diagnose",
+    "local_repair",
     "read_skeletons",
     "read_slices",
     "read_symbol_slice",
     "repo_resolve_or_fetch",
+    "run_local_command",
     "run_readonly_command",
     "sandbox_run",
     "search_text",
+    "self_upgrade",
 ]
 
 LEGACY_V1_RPC_METHODS: tuple[str, ...] = (
@@ -48,13 +53,18 @@ VALID_RPC_METHODS: frozenset[str] = frozenset(
         "fast_search",
         "git_forensics",
         "list_tree",
+        "local_agent_run",
+        "local_diagnose",
+        "local_repair",
         "read_skeletons",
         "read_slices",
         "read_symbol_slice",
         "repo_resolve_or_fetch",
+        "run_local_command",
         "run_readonly_command",
         "sandbox_run",
         "search_text",
+        "self_upgrade",
     }
 )
 FORBIDDEN_PLUGIN_CODE_KEYS: frozenset[str] = frozenset(
@@ -95,8 +105,11 @@ def daemon_upgrade_required_error(method: str, device_id: int) -> dict[str, Any]
         "ok": False,
         "status": "error",
         "error_code": "DAEMON_UPGRADE_REQUIRED",
-        "message": f"当前在线的本地边缘守护进程不支持 `{method}` RPC，请先升级本地 CLI 并重启守护进程。",
-        "suggestions": ["重新运行安装脚本升级本地 CLI，然后执行 `interviewbuddy daemon stop` 与 `interviewbuddy daemon start`"],
+        "message": f"当前在线的本地边缘守护进程不支持 `{method}` RPC（可能是旧版 v1 进程未重启），请先升级或重启本地守护进程。",
+        "suggestions": [
+            "若已装新版 CLI，直接执行 `interviewbuddy daemon restart`",
+            "或重跑一键安装脚本（现已支持升级后自动重启守护进程）",
+        ],
         "ui_navigate": "/settings?tab=devices",
         "device_id": device_id,
         "transport": "wss",
@@ -104,9 +117,11 @@ def daemon_upgrade_required_error(method: str, device_id: int) -> dict[str, Any]
 
 
 def default_rpc_timeout_ms(method: str) -> int:
-    if method in ("repo_resolve_or_fetch", "deep_research"):
+    if method in ("repo_resolve_or_fetch", "deep_research", "local_agent_run", "run_local_command"):
         return 90_000
-    if method == "sandbox_run":
+    if method == "self_upgrade":
+        return 60_000
+    if method in ("sandbox_run", "local_diagnose", "local_repair"):
         return 30_000
     return 15_000
 
@@ -233,6 +248,10 @@ class EdgeWsConnection:
     protocol_version: int = 1
     rpc_methods: list[str] = field(default_factory=list)
     managed_repos: list[str] = field(default_factory=list)
+    cli_fingerprint: str = ""
+    codekit_fingerprint: str = ""
+    combined_fingerprint: str = ""
+    auto_upgrade_enabled: bool = True
     rtt_ms: int | None = None
     connected_at: datetime = field(default_factory=utcnow)
     last_seen_at: datetime = field(default_factory=utcnow)

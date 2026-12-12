@@ -1,4 +1,4 @@
-"""InterviewBuddy v3 host-native 8-command CLI (`pair`, `daemon`, `policy`, `research`, `plugin`, `byok`, `mcp`, `selfhost`)."""
+"""InterviewBuddy v3 host-native CLI (`pair`, `daemon`, `agent`, `policy`, `research`, `plugin`, `byok`, `mcp`, `selfhost`)."""
 from __future__ import annotations
 
 import argparse
@@ -7,6 +7,7 @@ import getpass
 import json
 import os
 import socket
+import sys
 from pathlib import Path
 from typing import Any, Sequence
 
@@ -24,11 +25,14 @@ from interviewbuddy_cli.daemon_ws import (
     EdgeDaemonWsClient,
     install_daemon_autostart,
     read_daemon_state,
+    restart_daemon,
     start_daemon_background,
     stop_daemon,
 )
 from interviewbuddy_cli.grill import push_project_card, run_research
 from interviewbuddy_cli.keychain import KeychainStore
+from interviewbuddy_cli.local_agent import run_local_troubleshoot_agent
+from interviewbuddy_cli.local_agent_tools import LocalAgentContext
 from interviewbuddy_cli.local_policy import (
     PrivacyBlocklistError,
     add_policy_root,
@@ -38,6 +42,7 @@ from interviewbuddy_cli.local_policy import (
 )
 from interviewbuddy_cli.mcp_bridge import install_mcp_config, run_mcp_stdio_server
 from interviewbuddy_cli.plugin_host import LocalPluginError, LocalPluginHost
+from interviewbuddy_cli.runtime_upgrade import perform_same_origin_self_upgrade
 from interviewbuddy_cli.selfhost import run_selfhost_down, run_selfhost_status, run_selfhost_up
 from interviewbuddy_cli.state_db import (
     ensure_ib_layout,
@@ -48,9 +53,10 @@ from interviewbuddy_cli.state_db import (
 
 console = Console()
 
-EIGHT_COMMAND_GROUPS: tuple[str, ...] = (
+CLI_COMMAND_GROUPS: tuple[str, ...] = (
     "pair",
     "daemon",
+    "agent",
     "policy",
     "research",
     "plugin",
@@ -58,6 +64,7 @@ EIGHT_COMMAND_GROUPS: tuple[str, ...] = (
     "mcp",
     "selfhost",
 )
+EIGHT_COMMAND_GROUPS: tuple[str, ...] = CLI_COMMAND_GROUPS
 
 
 def _load_auth(ib_home: Path) -> tuple[str, str, KeychainStore]:
@@ -113,7 +120,7 @@ def _cmd_pair(args: argparse.Namespace, ib_home: Path, *, http_client: httpx.Cli
     return 0
 
 
-def _cmd_daemon(args: argparse.Namespace, ib_home: Path) -> int:
+def _cmd_daemon(args: argparse.Namespace, ib_home: Path, *, http_client: httpx.Client | None = None) -> int:
     act = args.daemon_action
     if act == "status":
         state = read_daemon_state(ib_home)
@@ -123,6 +130,29 @@ def _cmd_daemon(args: argparse.Namespace, ib_home: Path) -> int:
         state = stop_daemon(ib_home)
         console.print_json(data=state)
         return 0
+    if act == "restart":
+        server_url, tok, _kc = _load_auth(ib_home)
+        if not tok:
+            console.print("[red]Device not paired yet. Run `interviewbuddy pair <code>` first.[/red]")
+            return 2
+        del server_url
+        state = restart_daemon(ib_home)
+        console.print_json(data=state)
+        return 0
+    if act == "upgrade":
+        server_url, _tok, _kc = _load_auth(ib_home)
+        res = perform_same_origin_self_upgrade(
+            ib_home,
+            server_url=server_url or None,
+            force=bool(getattr(args, "force", False)),
+            http_client=http_client,
+        )
+        if res.get("ok") and res.get("needs_restart") and not getattr(args, "no_restart", False):
+            cur = read_daemon_state(ib_home)
+            if cur.get("running"):
+                res["daemon_state"] = restart_daemon(ib_home)
+        console.print_json(data=res)
+        return 0 if res.get("ok") else 1
     if act == "install-autostart":
         res = install_daemon_autostart(ib_home)
         console.print_json(data=res)
@@ -144,9 +174,57 @@ def _cmd_daemon(args: argparse.Namespace, ib_home: Path) -> int:
         except KeyboardInterrupt:
             pass
         return 0
-    state = start_daemon_background(ib_home)
+    state = start_daemon_background(ib_home, force_restart=bool(getattr(args, "restart", False)))
     console.print_json(data=state)
     return 0
+
+
+def _cmd_agent(args: argparse.Namespace, ib_home: Path, *, http_client: httpx.Client | None = None) -> int:
+    raw_query = " ".join(args.query or ()).strip()
+    is_doctor = raw_query.lower() == "doctor" or not raw_query
+    if is_doctor:
+        problem = "Inspect full local CLI, Edge WSS daemon, code fingerprint, network/server health, SQLite indexes, and repo state; report issues and fix them if repair is enabled."
+        allow_repair = bool(args.fix) and not bool(args.readonly)
+    else:
+        problem = raw_query
+        allow_repair = not bool(args.readonly)
+    allow_shell = allow_repair and not bool(args.no_shell)
+    auto_approve = bool(args.yes)
+    server_url, tok, _kc = _load_auth(ib_home)
+
+    async def _interactive_confirm(action_kind: str, summary: str, _scope: str) -> tuple[bool, str | None]:
+        if auto_approve:
+            return True, None
+        if not sys.stdin.isatty():
+            return False, "NON_INTERACTIVE_APPROVAL_REQUIRED"
+        console.print(f"[yellow][Approval Required · {action_kind}][/yellow] {summary}")
+        ans = input("Allow this local command? [y/N]: ").strip().lower()
+        return (ans in ("y", "yes")), (None if ans in ("y", "yes") else "USER_DENIED_COMMAND")
+
+    ctx = LocalAgentContext(
+        ib_home=ib_home,
+        server_url=server_url,
+        device_token=tok,
+        mode="local_cli",
+        allow_repair=allow_repair,
+        allow_shell=allow_shell,
+        auto_approve_local_shell=auto_approve,
+        approval_callback=_interactive_confirm,
+        http_client=http_client,
+    )
+    res = asyncio.run(
+        run_local_troubleshoot_agent(
+            ib_home,
+            problem,
+            ctx=ctx,
+            allow_repair=allow_repair,
+            allow_shell=allow_shell,
+            auto_approve_local_shell=auto_approve,
+            max_steps=max(2, min(int(args.max_steps), 12)),
+        )
+    )
+    console.print_json(data=res)
+    return 0 if (res.get("ok") or res.get("generation_mode") == "degraded_no_llm") else 1
 
 
 def _cmd_policy(args: argparse.Namespace, ib_home: Path) -> int:
@@ -370,12 +448,26 @@ def build_parser() -> argparse.ArgumentParser:
     # 2. daemon
     p_daemon = sub.add_parser("daemon", help="Manage outbound persistent Edge WebSocket daemon")
     daemon_sub = p_daemon.add_subparsers(dest="daemon_action", required=True)
-    p_d_start = daemon_sub.add_parser("start", help="Start outbound Edge WebSocket daemon")
+    p_d_start = daemon_sub.add_parser("start", help="Start outbound Edge WebSocket daemon (auto-restarts stale process)")
     p_d_start.add_argument("--foreground", action="store_true")
     p_d_start.add_argument("--once", action="store_true")
+    p_d_start.add_argument("--restart", action="store_true", help="Force restart if daemon is already running")
     daemon_sub.add_parser("stop", help="Stop background Edge WebSocket daemon")
+    daemon_sub.add_parser("restart", help="Stop and restart background Edge WebSocket daemon cleanly")
+    p_d_up = daemon_sub.add_parser("upgrade", help="Same-origin SHA-256 verified CLI+codekit self-upgrade")
+    p_d_up.add_argument("--force", action="store_true", help="Force reinstall even if fingerprints match or cooldown active")
+    p_d_up.add_argument("--no-restart", action="store_true", help="Skip automatic daemon restart after upgrade")
     daemon_sub.add_parser("status", help="Inspect Edge WebSocket daemon status")
     daemon_sub.add_parser("install-autostart", help="Generate user-level OS autostart script")
+
+    # 3. agent
+    p_agent = sub.add_parser("agent", help="Local ReAct self-diagnosis and self-repair Edge Agent (`doctor` or free-form goal)")
+    p_agent.add_argument("query", nargs="*", help="Problem description or `doctor` for full runtime health check")
+    p_agent.add_argument("--fix", action="store_true", help="Allow repairs during `doctor` inspection")
+    p_agent.add_argument("--readonly", action="store_true", help="Force read-only diagnosis (no Tier 1/2 repairs)")
+    p_agent.add_argument("--no-shell", action="store_true", help="Disable Tier 2 `run_local_command` escape hatch")
+    p_agent.add_argument("--yes", action="store_true", help="Auto-approve local Tier 2 commands in trusted terminal")
+    p_agent.add_argument("--max-steps", type=int, default=8, help="Maximum local ReAct reasoning steps (2-12)")
 
     # 3. policy
     p_pol = sub.add_parser("policy", help="Configure local-only host access policy (`ask | workspace | global`)")
@@ -524,7 +616,9 @@ def main(argv: Sequence[str] | None = None, *, http_client: httpx.Client | None 
     if cmd == "pair":
         return _cmd_pair(args, ib_home, http_client=http_client)
     if cmd == "daemon":
-        return _cmd_daemon(args, ib_home)
+        return _cmd_daemon(args, ib_home, http_client=http_client)
+    if cmd == "agent":
+        return _cmd_agent(args, ib_home, http_client=http_client)
     if cmd == "policy":
         return _cmd_policy(args, ib_home)
     if cmd == "research":
