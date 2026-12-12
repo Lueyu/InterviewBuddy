@@ -330,14 +330,18 @@ export function Projects({
     const trimmed = pasteText.trim();
     if (trimmed.length < 20 || scanAction.busy) return;
     setScanWarning("");
-    setScanStatus("正在拆解粘贴的项目/简历经历并同步长期记忆…");
+    setScanStatus("正在由服务器解析粘贴的经历（不调用外部模型）…");
     void scanAction.run(async () => {
       try {
         const res = await api.post<ProjectScanResponse>("/projects/import-text", {
           text: trimmed,
+        allow_external_model: false,
           source_platform: pastePlatform,
           split_multiple: pasteSplitMulti,
         });
+      if (res.imported !== true || ![res.project?.id, ...(res.projects || []).map((project) => project.id)].some((id) => typeof id === "number" && id > 0)) {
+        throw new Error("未收到已保存项目的回执，原输入已保留，请重试。");
+      }
         const count = res.projects?.length || (res.project ? 1 : 0);
         const memCount = res.memories_updated?.length ?? 0;
         const label =
@@ -369,6 +373,7 @@ export function Projects({
       try {
         const form = new FormData();
         form.append("file", payloadFile);
+        form.append("allow_external_model", "false");
         if (redactionMapJson && redactionMapJson !== "[]") {
           form.append("redaction_map", redactionMapJson);
         }

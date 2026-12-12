@@ -20,6 +20,7 @@ export interface PrivacyRedactionModalProps {
   fileName: string;
   previewText?: string | null;
   isBinaryDeck?: boolean;
+  binaryOriginalUpload?: boolean;
   initialRules?: RedactionRule[];
   onCancel: () => void;
   onConfirm: (payload: PrivacyRedactionConfirmPayload) => void;
@@ -42,6 +43,7 @@ export function PrivacyRedactionModal({
   fileName,
   previewText = null,
   isBinaryDeck = false,
+  binaryOriginalUpload = false,
   initialRules,
   onCancel,
   onConfirm,
@@ -99,8 +101,10 @@ export function PrivacyRedactionModal({
     });
   }
 
+  const originalUpload = isBinaryDeck && binaryOriginalUpload;
+
   function handleConfirm(skipRules = false) {
-    const finalRules = skipRules ? [] : activeRules;
+    const finalRules = skipRules || originalUpload ? [] : activeRules;
     const redactionMapJson = serializeRedactionMap(finalRules);
     const redactedText =
       previewText != null
@@ -135,7 +139,7 @@ export function PrivacyRedactionModal({
             <ShieldAlert size={18} aria-hidden="true" />
             <div>
               <h2 className="cp-dialog-title">
-                {text('上传前 NDA 隐私脱敏', 'Pre-Upload NDA Privacy Redaction')}
+                {originalUpload ? text('发送原件前隐私确认', 'Privacy confirmation before sending original') : text('上传前 NDA 隐私脱敏', 'Pre-Upload NDA Privacy Redaction')}
               </h2>
               <small className="cp-redaction-filename">{fileName}</small>
             </div>
@@ -153,15 +157,16 @@ export function PrivacyRedactionModal({
         <div className="cp-redaction-threat-banner">
           {isBinaryDeck
             ? text(
-                '二进制 PPTX/PDF 保护：规则映射表将随内存流发送，服务端在送入大模型与向量索引前于内存完成正文、表格与演讲者备注替换，原文件用后即焚。',
-                'Binary PPTX/PDF protection: replacement pairs are applied in RAM across slides, tables, and speaker notes before any LLM call or indexing; raw bytes are zeroed.',
+                originalUpload ? '浏览器无法本地解析或脱敏此二进制文档。确认后，完整原件将发送服务器解析，正文及内嵌元数据可能含敏感信息；仅由服务器解析，不调用外部模型，也不会发送原文件名或替换规则。若不能发送原件，请取消并在本机转换为文本后导入。' : '此文档无法在浏览器本地预览脱敏。原件与替换规则将发送服务器解析；规则不代表已完成本地脱敏。若不能发送原件，请取消并转换为文本。',
+                originalUpload ? 'This binary document cannot be parsed or redacted locally in the browser. Confirmation sends the complete original, including embedded metadata, to the server. It is parsed only on the server, without external-model processing, source filenames or replacement rules. Cancel and convert it to text locally if the original must stay private.' : 'This document cannot be redacted or previewed locally. The original and replacement rules will be sent to the server for parsing. Cancel and convert to text if the original must stay private.',
               )
             : text(
-                '纯文本前置保护：敏感词将在浏览器本地直接完成替换，未脱敏文本不会离开您的设备。',
-                'Client-side protection: sensitive terms are replaced directly in the browser before upload.',
+                binaryOriginalUpload ? '在浏览器本地预览和替换内容，确认后仅发送你选择的最终文本供服务器解析，不调用外部模型，不发送原文件名或替换规则。请核对预览中是否仍有敏感信息。' : '可在浏览器本地预览替换结果；请先确认当前上传流程发送的内容及规则。',
+                binaryOriginalUpload ? 'Review and replace content locally. Confirmation sends only the final text for server parsing, without external-model processing, source filenames or replacement rules. Check for remaining sensitive information.' : 'Preview replacements locally and check which content and rules this upload flow sends before confirming.',
               )}
         </div>
 
+        {!originalUpload && (<>
         <div className="cp-redaction-presets">
           <span className="cp-redaction-section-label">
             {text('常用 NDA 替换模板（点击填入）：', 'Quick NDA presets:')}
@@ -251,6 +256,8 @@ export function PrivacyRedactionModal({
           </div>
         </div>
 
+        </>)}
+
         {previewResult && (
           <div className="cp-redaction-preview-box" data-testid="privacy-redaction-preview">
             <div className="cp-redaction-preview-head">
@@ -263,7 +270,7 @@ export function PrivacyRedactionModal({
               </span>
             </div>
             <pre className="cp-redaction-preview-pre">
-              {previewResult.redactedText.slice(0, 1200)}
+              {previewResult.redactedText}
             </pre>
           </div>
         )}
@@ -277,6 +284,7 @@ export function PrivacyRedactionModal({
           >
             {text('取消', 'Cancel')}
           </button>
+          {!originalUpload && (
           <button
             type="button"
             className="ial-button"
@@ -285,13 +293,14 @@ export function PrivacyRedactionModal({
           >
             {text('无需脱敏直接上传', 'Upload without redaction')}
           </button>
+          )}
           <button
             type="button"
             className="ial-button ial-primary"
             data-testid="privacy-redaction-confirm"
             onClick={() => handleConfirm(false)}
           >
-            {text('确认脱敏并继续', 'Apply Redaction & Upload')}
+            {originalUpload ? text('确认将原件上传至服务器', 'Confirm sending original to server') : text('确认预览内容并继续', 'Confirm Preview & Upload')}
           </button>
         </footer>
       </section>

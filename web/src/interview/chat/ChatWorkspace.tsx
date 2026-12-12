@@ -1633,6 +1633,7 @@ function Conversation({
             } else {
               const form = new FormData();
               form.append("file", filesToSend[0]);
+              form.append("allow_external_model", "false");
               await api.upload("/projects/scan-ephemeral-upload", form);
             }
             remember(draftKeyBeforeSend, "");

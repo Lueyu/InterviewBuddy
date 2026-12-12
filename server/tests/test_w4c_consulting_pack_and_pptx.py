@@ -346,11 +346,13 @@ async def test_http_projects_and_knowledge_endpoints_apply_redaction_map(
             "/api/v1/projects/scan-ephemeral-upload",
             headers=headers,
             files={"file": ("星辰消费品集团.pptx", raw_pptx, "application/vnd.openxmlformats-officedocument.presentationml.presentation")},
-            data={"redaction_map": redaction_map, "split_multiple": "false"},
+            data={"redaction_map": redaction_map, "split_multiple": "false", "allow_external_model": "true"},
         )
         assert ok_proj.status_code == 200, ok_proj.text
         proj_body = ok_proj.json()
         assert proj_body["raw_file_persisted"] is False
+        assert proj_body["external_model_allowed"] is True
+        assert captured_llm_excerpts, "Explicitly authorized processing must exercise redacted model input"
         assert "某头部消费品客户A" in json.dumps(proj_body, ensure_ascii=False)
         for secret in ("星辰消费品集团", "18.5亿元", "新锐医疗", "4.2%"):
             assert secret not in json.dumps(proj_body, ensure_ascii=False)
