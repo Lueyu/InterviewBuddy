@@ -434,8 +434,11 @@ def get_object_store() -> ObjectStore:
             access_key_secret=ak_secret,
             prefix=os.environ.get("OSS_PREFIX") or "interviewbuddy",
         )
-    if backend == "oss" and os.environ.get("REQUIRE_OSS_OBJECT_STORE") == "1":
+    if backend == "oss":
         raise RuntimeError("OSS_ENDPOINT, OSS_BUCKET, OSS_ACCESS_KEY_ID, OSS_ACCESS_KEY_SECRET are required")
+
+    if backend not in {"local", "local_disk"}:
+        raise RuntimeError("Unsupported object store backend")
 
     local_dir = (os.environ.get("LOCAL_OBJECT_STORE_DIR") or "").strip()
     if not local_dir:

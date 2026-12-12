@@ -185,7 +185,10 @@ async def test_vision_extraction_passes_real_billing_reserve_with_kimi_k3(monkey
     monkeypatch.setattr(billing_mod, "SessionLocal", factory)
     monkeypatch.setattr(db_mod, "SessionLocal", factory)
 
-    settings = Settings(_env_file=None)
+    settings = Settings(_env_file=None, private_llm_prices=[{
+        "provider": "gateway", "base_url": "https://gateway.invalid/v1", "model": "kimi-k3.1-pro",
+        "input_cny_per_million": "2", "output_cny_per_million": "12",
+    }])
     monkeypatch.setattr(billing_mod, "get_settings", lambda: settings)
     monkeypatch.setattr(llm_mod, "get_settings", lambda: settings)
 

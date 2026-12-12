@@ -22,8 +22,13 @@ MP3 = b"ID3\x04fixture"
 
 
 @pytest_asyncio.fixture(autouse=True)
-async def isolated_api_engine(monkeypatch):
+async def isolated_api_engine(monkeypatch, tmp_path):
+    monkeypatch.setenv("OBJECT_STORE_BACKEND", "local_disk")
+    monkeypatch.setenv("LOCAL_OBJECT_STORE_DIR", str(tmp_path / "objects"))
     from app import db, main
+    from app.platform import tts
+    from unittest.mock import AsyncMock
+    monkeypatch.setattr(tts, "resolve_workspace_tts_config", AsyncMock(return_value={"api_key": "synthetic", "source": "workspace"}))
     from app.api.v1 import project_analysis, question_generation
     from app.domains.study import chat as study_chat
     from app.domains.podcast import jobs as podcast_jobs
@@ -48,7 +53,7 @@ def content(monkeypatch):
             scripts.append({"title": f"{title} continued", "script": "A second answer"})
         return scripts
 
-    async def synthesize_mp3(script):
+    async def synthesize_mp3(script, *, cfg=None):
         return MP3, 62.25
 
     module.make_scripts = make_scripts
@@ -353,7 +358,7 @@ async def test_series_partial_retry_playlist_audio_and_exposure(db_session, test
 
         attempts = []
 
-        async def synthesize(script):
+        async def synthesize(script, *, cfg=None):
             attempts.append(script)
             if script == "A second answer" and attempts.count(script) == 1:
                 raise RuntimeError("private provider error")
@@ -468,7 +473,7 @@ async def test_expired_claim_cannot_overwrite_successor_or_restore_deleted_audio
         resume.clear()
         entered.clear()
 
-        async def audio(script):
+        async def audio(script, *, cfg=None):
             entered.set()
             await resume.wait()
             return MP3, 60
@@ -622,7 +627,7 @@ async def test_languages_keep_frozen_versions_and_reach_jobs(db_session, test_wo
         scripted.append((language, answer))
         return [{"title": f"Generated {language}", "script": f"Spoken {language}"}]
 
-    async def synthesize_mp3(script, language="zh"):
+    async def synthesize_mp3(script, language="zh", *, cfg=None):
         synthesized.append((language, script))
         return MP3, 1.0
 

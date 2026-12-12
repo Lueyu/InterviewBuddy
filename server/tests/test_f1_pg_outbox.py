@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+from copy import deepcopy
 import os
 import subprocess
 import sys
@@ -13,6 +14,7 @@ from pathlib import Path
 from uuid import uuid4
 
 import pytest
+import pytest_asyncio
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
@@ -271,13 +273,68 @@ async def _async_tuple(config):
     return config, {}, {}
 
 
+@pytest_asyncio.fixture
+async def f1_owner_model(db_session, test_workspace, secrets_key, monkeypatch):
+    """Real owner + encrypted synthetic platform model shared by both OS workers."""
+    from app.models import AppSetting, User
+    from app.models.auth import AuthAccount
+    from app.ai.llm.model_registry import save_llm_registry
+    from sqlalchemy import delete
+
+    keys = ("llm", "llm_registry")
+    previous = {}
+    missing = object()
+    for key in keys:
+        row = await db_session.get(AppSetting, key)
+        previous[key] = deepcopy(row.value) if row is not None else missing
+    user = User(email="f1-" + uuid4().hex + "@fixture.invalid", display_name="F1 owner")
+    db_session.add(user)
+    await db_session.flush()
+    account = AuthAccount(username="f1-" + uuid4().hex[:20], display_name="F1 owner", user_id=user.id,
+                          password_hash="not-used", workspace_id=test_workspace.id, is_owner=True)
+    db_session.add(account)
+    await db_session.flush()
+    test_workspace.owner_account_id = account.id
+    await db_session.commit()
+    account_id, user_id = account.id, user.id
+
+    async def configure(base_url):
+        await save_llm_registry({"providers": [{"id": "f1-fixture", "provider": "openai",
+            "base_url": base_url, "api_key": "fixture-not-a-live-key",
+            "models": [{"model": "fixture-f1-model", "enabled": True}]}],
+            "default_model_id": "f1-fixture::fixture-f1-model"}, session=db_session)
+        monkeypatch.setenv("PRIVATE_LLM_PRICES", json.dumps([{"provider": "openai", "base_url": base_url,
+            "model": "fixture-f1-model", "input_cny_per_million": "2", "output_cny_per_million": "12"}]))
+        get_settings.cache_clear()
+
+    try:
+        yield configure
+    finally:
+        await db_session.rollback()
+        for key in keys:
+            row = await db_session.get(AppSetting, key)
+            if previous[key] is missing:
+                await db_session.execute(delete(AppSetting).where(AppSetting.key == key))
+            elif row is not None:
+                row.value = previous[key]
+            else:
+                db_session.add(AppSetting(key=key, value=previous[key]))
+        test_workspace.owner_account_id = None
+        await db_session.flush()
+        await db_session.execute(delete(AuthAccount).where(AuthAccount.id == account_id))
+        await db_session.execute(delete(User).where(User.id == user_id))
+        await db_session.commit()
+        get_settings.cache_clear()
+
+
 @pytest.mark.asyncio
-async def test_f1_real_subprocess_kill9_zero_double_pay(db_session, test_workspace, monkeypatch):
+async def test_f1_real_subprocess_kill9_zero_double_pay(db_session, test_workspace, monkeypatch, f1_owner_model):
     """Real OS process kill (-9/SIGKILL) after PG outbox write, taken over by clean Node B process."""
     import asyncio
     from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
     from sqlalchemy.pool import NullPool
 
+    workspace_id = test_workspace.id
     test_db_url = os.environ.get("INTERVIEWBUDDY_TEST_DATABASE_URL") or os.environ["DATABASE_URL"]
     monkeypatch.setenv("LLM_PROVIDER", "openai")
     monkeypatch.setenv("LLM_MODEL", "fixture-f1-model")
@@ -285,7 +342,9 @@ async def test_f1_real_subprocess_kill9_zero_double_pay(db_session, test_workspa
     monkeypatch.setenv("LLM_BASE_URL", "http://127.0.0.1:1/v1")
     get_settings.cache_clear()
 
+    await f1_owner_model("http://127.0.0.1:1/v1")
     cfg, _, _ = await runtime_config(db_session, test_workspace.id)
+    assert cfg["source"] == "owner_default" and cfg["model"] == "fixture-f1-model"
     _, run = await _prepare_fixture(db_session, test_workspace, cfg)
     step = await db_session.scalar(select(ScoringStep).where(ScoringStep.run_id == run.id))
     step_id = step.id
@@ -303,7 +362,7 @@ async def test_f1_real_subprocess_kill9_zero_double_pay(db_session, test_workspa
     try:
         monkeypatch.setenv("LLM_BASE_URL", base_url)
         monkeypatch.setenv("MODEL_LOCAL_ORIGINS", json.dumps([origin]))
-        get_settings.cache_clear()
+        await f1_owner_model(base_url)
         cfg, _, _ = await runtime_config(db_session, test_workspace.id)
         run_row = await db_session.get(ScoringRun, run.id)
         run_row.model_fingerprint = model_fingerprint(cfg)
@@ -425,6 +484,13 @@ async def test_f1_real_subprocess_kill9_zero_double_pay(db_session, test_workspa
         assert step_final.attempts[-1]["request_meta"]["recovered_from_pg_outbox"] is True
         assert step_final.attempts[-1]["outbox_identity"]["storage"] == "postgresql"
         assert calls["count"] == 1
+        from app.models.private_model import PrivateModelCall
+        charges = list((await db_session.scalars(select(PrivateModelCall).where(
+            PrivateModelCall.workspace_id == workspace_id))).all())
+        assert len(charges) == 1
+        assert charges[0].billing_mode == "metered" and charges[0].state == "SETTLED"
+        assert charges[0].charged_nano_cny == charges[0].actual_nano_cny > 0
+        assert (charges[0].prompt_tokens, charges[0].completion_tokens) == (120, 80)
     finally:
         server.shutdown()
         server.server_close()

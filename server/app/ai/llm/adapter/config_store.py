@@ -139,6 +139,8 @@ async def get_workspace_llm_config(
         reg_key = workspace_llm_registry_key(workspace_id)
         try:
             reg_row = await _read_setting_row(session, reg_key)
+            if reg_row is not None and not isinstance(reg_row.value, dict):
+                raise SecretStorageError()
             if reg_row and isinstance(reg_row.value, dict):
                 norm_reg = normalize_llm_registry_payload(
                     open_setting(_seal_context_key(reg_key), reg_row.value)
@@ -154,14 +156,18 @@ async def get_workspace_llm_config(
                         "api_key": prov["api_key"],
                         "source": "byok",
                     }
+                if norm_reg.get("providers"):
+                    raise SecretStorageError()
         except SecretStorageError:
             raise
         except Exception:
-            pass
+            raise SecretStorageError() from None
 
         key = workspace_llm_setting_key(workspace_id)
         try:
             row = await _read_setting_row(session, key)
+            if row is not None and not isinstance(row.value, dict):
+                raise SecretStorageError()
             if row and isinstance(row.value, dict):
                 opened = open_setting(key, row.value)
                 if opened.get("provider") and opened.get("api_key"):
@@ -172,10 +178,11 @@ async def get_workspace_llm_config(
                         "api_key": opened.get("api_key", ""),
                         "source": "byok",
                     }
+                raise SecretStorageError()
         except SecretStorageError:
             raise
         except Exception:
-            pass
+            raise SecretStorageError() from None
 
     try:
         global_cfg = await _pkg().get_llm_config(session=session, slot=slot)
