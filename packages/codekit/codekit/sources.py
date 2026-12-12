@@ -92,6 +92,27 @@ def classify_path(path: str, kind: str = "blob", mode: str | None = None) -> tup
     return True, category, "项目文本资料"
 
 
+_REDACT_PRIVATE_KEY_RE = re.compile(
+    r"-----BEGIN [^-]*PRIVATE KEY-----.*?-----END [^-]*PRIVATE KEY-----",
+    re.S,
+)
+_REDACT_TOKEN_RE = re.compile(
+    r"(?i)\b(?:sk-(?:ant-|proj-|svcacct-|live-|test-)?[a-z0-9_-]{16,}|"
+    r"gh[pousr]_[a-z0-9]{16,}|github_pat_[a-z0-9_]{16,}|"
+    r"AKIA[A-Z0-9]{16}|AIza[0-9A-Za-z_-]{20,}|LTAI[0-9A-Za-z]{12,24}|"
+    r"cp_dev_live_[A-Za-z0-9_-]{16,})\b"
+)
+_REDACT_JWT_RE = re.compile(r"\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9._-]{10,}\.[A-Za-z0-9._-]{10,}\b")
+_REDACT_BEARER_RE = re.compile(r"(?i)\bBearer\s+[A-Za-z0-9._\-]{16,}")
+_REDACT_URL_CRED_RE = re.compile(r"""(?i)([a-z][a-z0-9+.-]*://)[^\s/'"]+:[^\s/@'"]+@""")
+_REDACT_ASSIGN_HINT_RE = re.compile(
+    r"(?i)(?:api[_-]?key|access[_-]?key|client[_-]?secret|secret[_-]?key|password|passwd|token|authorization)"
+)
+_REDACT_ASSIGN_RE = re.compile(
+    r"""(?im)((?:["'][\w-]*|(?<![\w-])[\w-]*)(?:api[_-]?key|access[_-]?key|client[_-]?secret|secret[_-]?key|password|passwd|token|authorization)[\w-]*["']?\s*(?::[^=\n]{0,30})?\s*[:=]\s*)([^\n]+)"""
+)
+
+
 def _redacted_lines(match: re.Match[str]) -> str:
     return "[REDACTED]" + "\n" * match.group(0).count("\n")
 
@@ -100,28 +121,17 @@ def redact_source(text: str) -> str:
     """Best-effort credential filtering that preserves source line numbering."""
     if not text:
         return text
-    text = re.sub(
-        r"-----BEGIN [^-]*PRIVATE KEY-----.*?-----END [^-]*PRIVATE KEY-----",
-        _redacted_lines,
-        text,
-        flags=re.S,
-    )
-    text = re.sub(
-        r"(?i)\b(?:sk-(?:ant-|proj-|svcacct-|live-|test-)?[a-z0-9_-]{16,}|"
-        r"gh[pousr]_[a-z0-9]{16,}|github_pat_[a-z0-9_]{16,}|"
-        r"AKIA[A-Z0-9]{16}|AIza[0-9A-Za-z_-]{20,}|LTAI[0-9A-Za-z]{12,24}|"
-        r"cp_dev_live_[A-Za-z0-9_-]{16,})\b",
-        "[REDACTED]",
-        text,
-    )
-    text = re.sub(r"\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9._-]{10,}\.[A-Za-z0-9._-]{10,}\b", "[REDACTED]", text)
-    text = re.sub(r"(?i)\bBearer\s+[A-Za-z0-9._\-]{16,}", "Bearer [REDACTED]", text)
-    text = re.sub(r"(?i)([a-z][a-z0-9+.-]*://)[^\s/'\"]+:[^\s/@'\"]+@", r"\1[REDACTED]@", text)
-    text = re.sub(
-        r"""(?im)(["']?(?:[\w-]*(?:api[_-]?key|access[_-]?key|client[_-]?secret|secret[_-]?key|password|passwd|token|authorization)[\w-]*)["']?\s*(?::[^=\n]{0,30})?\s*[:=]\s*)([^\n]+)""",
-        lambda m: m.group(1) + '"[REDACTED]"',
-        text,
-    )
+    if "PRIVATE KEY-----" in text:
+        text = _REDACT_PRIVATE_KEY_RE.sub(_redacted_lines, text)
+    text = _REDACT_TOKEN_RE.sub("[REDACTED]", text)
+    if "eyJ" in text:
+        text = _REDACT_JWT_RE.sub("[REDACTED]", text)
+    if "bearer" in text.lower():
+        text = _REDACT_BEARER_RE.sub("Bearer [REDACTED]", text)
+    if "://" in text and "@" in text:
+        text = _REDACT_URL_CRED_RE.sub(r"\1[REDACTED]@", text)
+    if _REDACT_ASSIGN_HINT_RE.search(text):
+        text = _REDACT_ASSIGN_RE.sub(lambda m: m.group(1) + '"[REDACTED]"', text)
     return text
 
 
@@ -135,10 +145,7 @@ def redact_value(value: Any) -> Any:
         return {
             key: (
                 "[REDACTED]"
-                if re.search(
-                    r"(?i)(api[_-]?key|access[_-]?key|client[_-]?secret|secret[_-]?key|password|passwd|token|authorization)",
-                    str(key),
-                )
+                if _REDACT_ASSIGN_HINT_RE.search(str(key))
                 else redact_value(item)
             )
             for key, item in value.items()

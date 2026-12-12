@@ -206,7 +206,7 @@ async def edge_agent_self_heal_wf(_session: AsyncSession, ctx: Any, params: Any)
             "allow_shell": args.allow_shell,
             "max_steps": args.max_steps,
         },
-        timeout_ms=90_000,
+        timeout_ms=150_000,
     )
     if not rpc.get("ok"):
         return rpc
@@ -264,7 +264,7 @@ async def edge_agent_run_command_wf(_session: AsyncSession, ctx: Any, params: An
             "cwd": args.cwd or "",
             "timeout_seconds": args.timeout_seconds,
         },
-        timeout_ms=90_000,
+        timeout_ms=150_000,
     )
     if not rpc.get("ok"):
         return rpc
@@ -279,7 +279,7 @@ async def edge_agent_deep_research_wf(_session: AsyncSession, ctx: Any, params: 
         device_id=args.device_id,
         method="deep_research",
         params={"repo": args.repo or "", "deep": args.deep, "allow_excerpts": args.allow_excerpts},
-        timeout_ms=90_000,
+        timeout_ms=150_000,
     )
     if not rpc.get("ok"):
         return rpc

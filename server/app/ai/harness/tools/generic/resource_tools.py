@@ -380,5 +380,5 @@ PROPOSE_RESOURCE_CHANGE_SPEC = AgentToolSpec(
     args_model=ProposeResourceChangeArgs,
     side_effect_level="PROPOSAL_WRITE",
     handler=propose_resource_change_tool,
-    timeout_seconds=100.0,
+    timeout_seconds=165.0,
 )
