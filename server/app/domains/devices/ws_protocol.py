@@ -118,7 +118,7 @@ def daemon_upgrade_required_error(method: str, device_id: int) -> dict[str, Any]
 
 def default_rpc_timeout_ms(method: str) -> int:
     if method in ("repo_resolve_or_fetch", "deep_research", "local_agent_run", "run_local_command"):
-        return 90_000
+        return 150_000
     if method == "self_upgrade":
         return 60_000
     if method in ("sandbox_run", "local_diagnose", "local_repair"):

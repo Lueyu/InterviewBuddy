@@ -154,7 +154,7 @@ async def import_url_op(session: AsyncSession, ctx: Any, params: Any) -> dict[st
             workspace_id=ws.id,
             method="repo_resolve_or_fetch",
             params={"url": target_url, "branch": parsed.get("branch") or "", "name": args.name or ""},
-            timeout_ms=90_000,
+            timeout_ms=150_000,
         )
         if not rpc_res.get("ok"):
             return {

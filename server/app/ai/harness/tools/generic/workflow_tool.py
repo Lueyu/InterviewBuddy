@@ -157,5 +157,5 @@ RUN_WORKFLOW_SPEC = AgentToolSpec(
     args_model=RunWorkflowArgs,
     side_effect_level="PROPOSAL_WRITE",
     handler=run_workflow_tool,
-    timeout_seconds=100.0,
+    timeout_seconds=165.0,
 )

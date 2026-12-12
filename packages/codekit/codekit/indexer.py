@@ -31,6 +31,15 @@ _GO_FUNC_RE = re.compile(r"^\s*func\s+(?:\([^)]+\)\s*)?([A-Za-z_]\w*)\s*\(")
 _GO_TYPE_RE = re.compile(r"^\s*type\s+([A-Za-z_]\w*)\s+(?:struct|interface)\b")
 _GO_IMPORT_LINE_RE = re.compile(r'^\s*(?:[A-Za-z_.]\w*\s+)?"([^"]+)"')
 _CALL_RE = re.compile(r"\b([A-Za-z_]\w*)\s*\(")
+_INDEX_AUDIT_SECRET_RE = re.compile(
+    r"(?:-----BEGIN [^-]*PRIVATE KEY-----|"
+    r"\b(?:sk-(?:ant-|proj-|svcacct-|live-|test-)?[a-z0-9_-]{16,}|gh[pousr]_[a-z0-9]{16,}|"
+    r"github_pat_[a-z0-9_]{16,}|AKIA[A-Z0-9]{16}|AIza[0-9A-Za-z_-]{20,}|LTAI[0-9A-Za-z]{12,24}|"
+    r"cp_dev_live_[A-Za-z0-9_-]{16,})\b|"
+    r"\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9._-]{10,}\.[A-Za-z0-9._-]{10,}\b|"
+    r"\bBearer\s+[A-Za-z0-9._\-]{16,})",
+    re.I,
+)
 
 
 def _language_for(path: str) -> str:
@@ -394,21 +403,86 @@ class RepoStructuralIndex:
             if resolved:
                 self._conn.execute("UPDATE edges SET dst_path = ? WHERE id = ?", (resolved, row["id"]))
 
-    def build_full(self, root: Path | str, *, commit_sha: str = "", repo_key: str = "") -> dict[str, int]:
+    def build_full(self, root: Path | str, *, commit_sha: str = "", repo_key: str = "") -> dict[str, Any]:
         """Scan all safe files under `root` and build FTS5 + symbol/call graph from scratch."""
+        self._conn.execute("PRAGMA synchronous=NORMAL")
         self._conn.execute("DELETE FROM files")
         self._conn.execute("DELETE FROM files_fts")
         self._conn.execute("DELETE FROM symbols")
         self._conn.execute("DELETE FROM edges")
 
+        files_rows: list[tuple[Any, ...]] = []
+        fts_rows: list[tuple[Any, ...]] = []
+        sym_rows: list[tuple[Any, ...]] = []
+        edge_rows: list[tuple[Any, ...]] = []
         files_indexed = 0
-        symbols_indexed = 0
-        edges_indexed = 0
+        secrets_redacted_count = 0
+        patterns_matched: list[str] = []
+
         for rel, fpath in _iter_repo_files(Path(root)):
-            s_cnt, e_cnt = self._index_file(rel, fpath)
             files_indexed += 1
-            symbols_indexed += s_cnt
-            edges_indexed += e_cnt
+            try:
+                st = fpath.stat()
+                if st.st_size > MAX_FILE_READ_BYTES:
+                    continue
+                raw = fpath.read_bytes()
+            except OSError:
+                continue
+            if b"\x00" in raw:
+                continue
+            try:
+                decoded = raw.decode("utf-8")
+            except UnicodeDecodeError:
+                continue
+
+            text = redact_source(decoded)
+            added_redactions = max(0, text.count("[REDACTED]") - decoded.count("[REDACTED]"))
+            if added_redactions:
+                secrets_redacted_count += added_redactions
+                matched_any = False
+                for hit in _INDEX_AUDIT_SECRET_RE.finditer(decoded):
+                    token = hit.group(0)
+                    label = "private_key" if token[:8].lower().startswith("-----beg") else "secret_token"
+                    if label not in patterns_matched:
+                        patterns_matched.append(label)
+                    matched_any = True
+                if not matched_any and "key_assignment" not in patterns_matched:
+                    patterns_matched.append("key_assignment")
+
+            blob_sha = hashlib.sha256(raw).hexdigest()
+            lang = _language_for(rel)
+            line_count = len(text.splitlines())
+            symbols, edges = _extract_structure(rel, text)
+
+            files_rows.append((rel, blob_sha, lang, line_count, len(raw), float(st.st_mtime)))
+            for sym in symbols:
+                sym_rows.append((rel, sym["name"], sym["kind"], sym["line_start"], sym["line_end"], sym["signature"]))
+            for edge in edges:
+                edge_rows.append((rel, edge["src_symbol"], edge["dst_name"], None, edge["edge_kind"], edge["line"]))
+            sym_text = " ".join(s["name"] for s in symbols)
+            imp_text = " ".join(e["dst_name"] for e in edges if e["edge_kind"] == "import")
+            fts_rows.append((rel, sym_text, imp_text, text[:4000]))
+
+        if files_rows:
+            self._conn.executemany(
+                "INSERT INTO files(path, blob_sha, language, line_count, size_bytes, mtime) VALUES (?, ?, ?, ?, ?, ?)",
+                files_rows,
+            )
+        if sym_rows:
+            self._conn.executemany(
+                "INSERT INTO symbols(path, name, kind, line_start, line_end, signature) VALUES (?, ?, ?, ?, ?, ?)",
+                sym_rows,
+            )
+        if edge_rows:
+            self._conn.executemany(
+                "INSERT INTO edges(src_path, src_symbol, dst_name, dst_path, edge_kind, line) VALUES (?, ?, ?, ?, ?, ?)",
+                edge_rows,
+            )
+        if fts_rows:
+            self._conn.executemany(
+                "INSERT INTO files_fts(path, symbols_text, imports_text, content_excerpt) VALUES (?, ?, ?, ?)",
+                fts_rows,
+            )
 
         self._resolve_import_targets()
         now_iso = datetime.now(timezone.utc).isoformat()
@@ -417,7 +491,13 @@ class RepoStructuralIndex:
         self._set_meta("schema_version", "1")
         self._set_meta("updated_at", now_iso)
         self._conn.commit()
-        return {"files_indexed": files_indexed, "symbols_indexed": symbols_indexed, "edges_indexed": edges_indexed}
+        return {
+            "files_indexed": files_indexed,
+            "symbols_indexed": len(sym_rows),
+            "edges_indexed": len(edge_rows),
+            "secrets_redacted_count": secrets_redacted_count,
+            "patterns_matched": patterns_matched,
+        }
 
     def update_incremental(
         self,
