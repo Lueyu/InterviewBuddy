@@ -100,3 +100,13 @@ async def test_new_mcp_write_token_rejected_before_credential_lookup():
     with pytest.raises(HTTPException) as exc:
         await create_mcp_token_endpoint(McpTokenCreateRequest(scopes=['mcp:propose']), None, None, None)
     assert exc.value.detail['code'] == 'FEATURE_FROZEN'
+
+
+@pytest.mark.asyncio
+async def test_profile_document_cannot_bypass_pack_freeze():
+    from app.domains.authoring.plugin import create_profile_doc_op
+    session = AsyncMock()
+    with pytest.raises(HTTPException) as exc:
+        await create_profile_doc_op(session, SimpleNamespace(workspace_id=1), {'file_path': 'packs/custom.demo/pack.json', 'content': '{}'})
+    assert exc.value.detail['feature'] == 'custom_pack'
+    assert not session.mock_calls

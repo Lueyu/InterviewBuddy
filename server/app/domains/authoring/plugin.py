@@ -350,6 +350,8 @@ async def _write_profile_doc_op(session: AsyncSession, ctx: Any, params: Any, *,
     ws_id, store = _ws_id(ctx), get_authored_store(session)
     args = params if isinstance(params, ProfileDocWriteArgs) else ProfileDocWriteArgs.model_validate(params)
     norm_path, content = validate_profile_doc_payload(file_path=args.file_path, content=args.content)
+    if norm_path.startswith("packs/"):
+        frozen("custom_pack")
     existing = await store.get(ws_id, norm_path)
     if (op_name == "create" and existing is not None) or (op_name == "update" and existing is None):
         raise ValueError(f"Profile document {norm_path!r} state mismatch for op={op_name}")
