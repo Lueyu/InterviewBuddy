@@ -1,6 +1,5 @@
 """In-process Edge-Cloud Outbound WebSocket Hub (`/api/v1/devices/ws`)."""
 from __future__ import annotations
-
 import asyncio
 import time
 from collections.abc import Awaitable, Callable, Mapping, Sequence
@@ -9,6 +8,7 @@ from typing import Any
 from uuid import uuid4
 
 from fastapi import HTTPException
+from app.platform.runtime.source_policy import can_dispatch_source_rpc, requires_source_grant
 
 from app.domains.devices.task_kinds import scrub_payload_secrets
 from app.domains.devices.ws_protocol import REMOTE_LOCAL_ONLY_METHODS, local_action_required_error
@@ -26,7 +26,6 @@ from app.domains.devices.ws_protocol import (
     default_rpc_timeout_ms, ensure_no_plugin_code_keys, offline_error,
     sanitize_tier_c_plugins, snapshot_meta, utcnow,
 )
-
 
 class EdgeWsHub:
     """Central coordinator for outbound Edge Daemon WebSocket sessions & RPC dispatch."""
@@ -348,6 +347,8 @@ class EdgeWsHub:
         device_id: int | None = None, timeout_ms: int | None = None,
         on_progress: Callable[[dict[str, Any]], Any] | None = None, _allow_auto_upgrade: bool = True,
     ) -> dict[str, Any]:
+        if not can_dispatch_source_rpc(method, params or {}):
+            return {"ok": False, "status": "error", "error_code": "SOURCE_ANALYSIS_LOCAL_ONLY", "message": "Cloud accepts evidence cards only; source-bearing RPC requires a self-hosted session."}
         if method == "call_local_plugin":
             return {"ok": False, "status": "error", "error_code": "FEATURE_FROZEN", "message": "Tier-C dynamic execution is frozen."}
         if method in REMOTE_LOCAL_ONLY_METHODS:
@@ -358,7 +359,7 @@ class EdgeWsHub:
         conn = self._select_online_connection(workspace_id=workspace_id, device_id=device_id, repo_hint=str(payload_params.get("repo") or "") or None)
         if conn is None:
             return offline_error()
-        if conn.rpc_methods and method not in conn.rpc_methods:
+        if (requires_source_grant(method, payload_params) and "source_disclosure_v1" not in conn.capabilities) or (conn.rpc_methods and method not in conn.rpc_methods):
             return daemon_upgrade_required_error(method, conn.device_id)
 
         eff_ms = int(timeout_ms) if timeout_ms is not None else default_rpc_timeout_ms(method)

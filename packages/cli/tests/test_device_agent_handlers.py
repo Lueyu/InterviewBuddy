@@ -130,6 +130,9 @@ def test_device_agent_source_import_url_auth_ladder_and_card_upload(monkeypatch,
     cloned_repo = _init_git_repo(tmp_path / "cloned-src")
     pol = load_device_policy(ib_home)
     pol["repos"] = {}
+    pol['repository_import_grants'] = [{'url': 'https://github.com/org/cloned-src.git', 'transfer_scope': 'source', 'purpose': 'source_analysis', 'server_url': 'https://api.example.com'}]
+    from interviewbuddy_cli.state_db import save_device_policy
+    save_device_policy(ib_home, pol)
 
     attempts: list[str | None] = []
     progress_calls: list[dict] = []
@@ -197,7 +200,7 @@ def test_device_agent_source_import_url_auth_ladder_and_card_upload(monkeypatch,
         server_url="https://api.example.com",
         device_token="ib_dev_tok",
         client=client,
-        task={"id": "dt_imp_1", "lease_token": "lt_1", "fencing_token": 1},
+        task={"id": "dt_imp_1", "kind": "source.import_url", "params": {"url": "https://github.com/org/cloned-src.git"}, "lease_token": "lt_1", "fencing_token": 1},
     )
     decision = SimpleNamespace(allowed=True, allow_excerpts=False, scope_key="host:github.com")
     handler = device_agent.get_task_handler("source.import_url")

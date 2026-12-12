@@ -55,9 +55,11 @@ def _make_zip_bytes() -> bytes:
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize('profile',['cloud','self_hosted'])
 async def test_ephemeral_zip_and_markdown_upload_zero_disk_persistence_and_url_scan(
-    db_session, test_workspace, monkeypatch, tmp_path
+    db_session, test_workspace, monkeypatch, tmp_path, profile
 ):
+    monkeypatch.setenv('DEPLOYMENT_PROFILE',profile)
     app = _build_test_app(db_session, test_workspace)
     disk_writes: list[str] = []
 
@@ -79,15 +81,19 @@ async def test_ephemeral_zip_and_markdown_upload_zero_disk_persistence_and_url_s
             files={"file": ("hybrid-rag.zip", zip_payload, "application/zip")},
             data={"role_hint": "AI Agent 工程师"},
         )
-        assert resp_zip.status_code == 200, resp_zip.text
-        zdata = resp_zip.json()
-        assert zdata["raw_file_persisted"] is False
-        assert zdata["project"]["name"] == "HybridRAG Engine"
-        assert "FastAPI" in zdata["dossier"]["stack"]
-        assert "pgvector" in zdata["dossier"]["stack"]
-        assert zdata["dossier"]["interview_probes"]
-        assert len(zdata["memories_updated"]) >= 2
-        assert all(m["mtype"] == "ProjectUnderstanding" and m["status"] == "ACTIVE" for m in zdata["memories_updated"])
+        if profile=='cloud':
+            assert resp_zip.status_code==422 and 'CODE_ARCHIVE_LOCAL_ONLY' in resp_zip.text
+            assert (await db_session.scalars(select(Project).where(Project.workspace_id==test_workspace.id))).all()==[]
+        else:
+            assert resp_zip.status_code == 200, resp_zip.text
+            zdata = resp_zip.json()
+            assert zdata["raw_file_persisted"] is False
+            assert zdata["project"]["name"] == "HybridRAG Engine"
+            assert "FastAPI" in zdata["dossier"]["stack"]
+            assert "pgvector" in zdata["dossier"]["stack"]
+            assert zdata["dossier"]["interview_probes"]
+            assert len(zdata["memories_updated"]) >= 2
+            assert all(m["mtype"] == "ProjectUnderstanding" and m["status"] == "ACTIVE" for m in zdata["memories_updated"])
 
         # 2. Markdown resume upload strictly in RAM
         md_bytes = (
@@ -109,7 +115,7 @@ async def test_ephemeral_zip_and_markdown_upload_zero_disk_persistence_and_url_s
         # Verify zero temp writes and zero raw bytes persisted in Project.meta
         assert not disk_writes
         assert set(Path(tmp_path).rglob("*")) == before_tmp
-        saved_proj = await db_session.get(Project, zdata["project"]["id"])
+        saved_proj = await db_session.get(Project, (zdata if profile == "self_hosted" else mdata)["project"]["id"])
         assert saved_proj is not None
         assert saved_proj.meta.get("raw_file_persisted") is False
         assert "raw_bytes" not in saved_proj.meta
@@ -118,23 +124,28 @@ async def test_ephemeral_zip_and_markdown_upload_zero_disk_persistence_and_url_s
         bad_url = await client.post("/projects/scan-url", json={"url": "http://127.0.0.1:8000/internal"})
         assert bad_url.status_code == 422
 
-        # 4. Safe GitHub URL scan + resync (works cleanly with offline fallback)
-        ok_url = await client.post(
-            "/projects/scan-url",
-            json={"url": "https://github.com/example-org/agent-router", "role_hint": "AI Backend Engineer"},
-        )
-        assert ok_url.status_code == 200, ok_url.text
-        udata = ok_url.json()
-        assert udata["project"]["repo"] == "agent-router"
-        assert len(udata["memories_updated"]) >= 1
-
-        pid = udata["project"]["id"]
-        resync = await client.post(f"/projects/{pid}/resync")
-        assert resync.status_code == 403, resync.text
-        detail = resync.json().get("detail") or resync.json()
-        assert detail["code"] == "DEVICE_REQUIRED"
-        assert detail["ui_navigate"] == "/settings/devices"
-
+        # 4. Offline repository imports fail closed; no cloud fetch or placeholder project.
+        offline = await client.post('/projects/scan-url',json={'url':'https://github.com/example-org/agent-router','role_hint':'AI Backend Engineer'})
+        assert offline.status_code==403
+        assert offline.json()['detail']['code']=='DEVICE_REQUIRED'
+        assert (await db_session.scalars(select(Project).where(Project.workspace_id==test_workspace.id,Project.repo=='agent-router'))).all()==[]
+        from test_project_context import install_approved_repository_edge
+        from app.domains.project import repository_import
+        from types import SimpleNamespace
+        hub=install_approved_repository_edge(monkeypatch)
+        ok_url=await client.post('/projects/scan-url',json={'url':'https://github.com/example-org/agent-router','role_hint':'AI Backend Engineer'})
+        assert ok_url.status_code==200,ok_url.text
+        udata=ok_url.json()
+        assert udata['project']['repo']=='agent-router'
+        pid=udata['project']['id']
+        assert await db_session.scalar(select(func.count()).select_from(MemoryItem).where(MemoryItem.workspace_id==test_workspace.id,MemoryItem.meta['project_id'].as_integer()==pid)) >= 1
+        resync_ok=await client.post(f'/projects/{pid}/resync')
+        assert resync_ok.status_code==200 and resync_ok.json()['project']['id']==pid
+        monkeypatch.setattr(repository_import,'get_edge_ws_hub',lambda:SimpleNamespace(has_live_connection=lambda _:False))
+        resync=await client.post(f'/projects/{pid}/resync')
+        assert resync.status_code==403,resync.text
+        detail=resync.json()['detail']
+        assert detail['code']=='DEVICE_REQUIRED' and detail['ui_navigate']=='/settings?tab=devices'
 
 @pytest.mark.asyncio
 async def test_async_interview_notes_curation_and_rl_feedback_loop(db_session, test_workspace):

@@ -265,6 +265,10 @@ async def test_selection_excludes_canonical_variants_and_other_skills(db_session
 
 @pytest.mark.asyncio
 async def test_submit_updates_observation_same_transaction_and_duplicate_is_idempotent(db_session, test_workspace, monkeypatch, tmp_path):
+    monkeypatch.setenv("DEPLOYMENT_PROFILE", "cloud")
+    async def forbidden(*args, **kwargs):
+        pytest.fail("exam scoring requested project credentials")
+    monkeypatch.setattr("app.domains.project.runtime_cfg.repository_credentials", forbidden)
     skill, _ = await db_questions(db_session, test_workspace)
     monkeypatch.setattr(exams, "llm_adapter", NS(active=False, _effective=AsyncMock(return_value={})))
     detail = await exams.create_exam(exams.CreateExamReq(question_count=1, skill_key=skill.key), test_workspace, db_session)
@@ -510,3 +514,16 @@ async def test_fresh_profile_in_new_session_can_read_new_state_skill(db_session,
         assert domain["status"] == "UNKNOWN"
         assert domain["level"] is None
         assert domain["evidence"] == 0
+
+
+@pytest.mark.parametrize("source", ["none", "shared", "byok"])
+def test_judge_cannot_switch_to_an_unrelated_platform_key(source, monkeypatch):
+    settings = NS(study_strong_model="qualified")
+    monkeypatch.setattr("app.config.get_settings", lambda: settings)
+    cfg = {"source": source, "model": "chosen", "api_key": "" if source == "none" else "fixture"}
+    assert assessment_jobs.scoring_config(cfg, "default") == cfg
+    assert not assessment_jobs.scoring_config(cfg, "study_strong")["api_key"]
+    cfg["model"] = settings.study_strong_model
+    chosen = assessment_jobs.scoring_config(cfg, "study_strong")
+    assert chosen["api_key"] == cfg["api_key"]
+    assert chosen["model"] == ("" if source == "none" else "qualified")

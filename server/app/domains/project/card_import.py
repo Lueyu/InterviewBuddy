@@ -152,6 +152,14 @@ async def import_project_card(
 
     parsed = parse_project_card_v1(raw_card)
     card_dict = parsed.model_dump()
+    from app.platform.runtime.profile import get_profile_defaults
+    if not get_profile_defaults().can_transfer_source:
+        for decision in card_dict.get("decisions") or []:
+            if any(ref.get("excerpt") for ref in decision.get("citations") or []):
+                raise ValueError("SOURCE_EXCERPTS_LOCAL_ONLY: upload a card without source excerpts")
+        for point in card_dict.get("weak_points") or []:
+            if any(ref.get("excerpt") for ref in point.get("evidence") or []):
+                raise ValueError("SOURCE_EXCERPTS_LOCAL_ONLY: upload a card without source excerpts")
 
     detected_kinds: set[str] = set()
     scrubbed_card = _scrub_card_value(card_dict, detected_kinds)

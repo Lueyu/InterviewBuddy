@@ -43,7 +43,8 @@ async def test_old_and_new_devices_never_receive_maintenance(mode, legacy):
     assert (await hub.auto_upgrade_device_and_wait(workspace_id=1, device_id=1, force=True))["error_code"] == "LOCAL_ACTION_REQUIRED"
 
 @pytest.mark.asyncio
-async def test_safe_read_still_uses_wss():
+async def test_safe_read_still_uses_wss(monkeypatch):
+    monkeypatch.setenv("DEPLOYMENT_PROFILE", "self_hosted")
     hub = EdgeWsHub()
     async def send(frame):
         if frame.get("type") == "rpc_request":
@@ -53,7 +54,7 @@ async def test_safe_read_still_uses_wss():
         pass
     await hub.register_connection(device_id=1, workspace_id=1, account_id=1,
         device_name="read", send_json=send, close_ws=close)
-    await hub.handle_hello(1, {"protocol_version": 2, "rpc_methods": ["list_tree"]})
+    await hub.handle_hello(1, {"protocol_version": 2, "rpc_methods": ["list_tree"], "capabilities": ["source_disclosure_v1"]})
     result = await hub.dispatch_rpc(workspace_id=1, method="list_tree", params={"repo": "demo"})
     assert result["result"]["entries"] == [{"path": "demo.py"}]
 

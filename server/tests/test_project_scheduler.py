@@ -16,6 +16,7 @@ async def setup(session,ws):
     return s,p
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("self_hosted_source_runtime")
 async def test_unchanged_probe_does_not_enqueue_or_call_model(db_session,test_workspace,monkeypatch):
     s,p=await setup(db_session,test_workspace)
     async def probe(*args,**kwargs):return {'target_sha':'a'*40,'branch':'main'}
@@ -34,6 +35,7 @@ async def test_unchanged_probe_does_not_enqueue_or_call_model(db_session,test_wo
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("self_hosted_source_runtime")
 async def test_explicit_language_change_can_scan_same_revision(db_session, test_workspace, monkeypatch):
     from app.entrypoints.workers.project_worker import context_for
     from app.domains.project.sources import _ensure_codekit; _ensure_codekit()
@@ -74,6 +76,7 @@ async def test_explicit_language_change_can_scan_same_revision(db_session, test_
     assert (await scheduler.check_project(db_session, project.id, test_workspace.id))['status'] == 'UNCHANGED'
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("self_hosted_source_runtime")
 async def test_running_updates_coalesce_and_missing_consent_never_calls_source(db_session,test_workspace,monkeypatch):
     s,p=await setup(db_session,test_workspace)
     sha=['a'*40]
@@ -92,6 +95,7 @@ async def test_running_updates_coalesce_and_missing_consent_never_calls_source(d
     assert (await s.check_project(db_session,p.id,test_workspace.id))['status']=='CONSENT_REQUIRED'
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("self_hosted_source_runtime")
 async def test_changed_safety_policy_requires_analysis_even_when_commit_is_unchanged(db_session,test_workspace,monkeypatch):
     s,p=await setup(db_session,test_workspace)
     async def probe(*args,**kwargs):return {'target_sha':'a'*40,'branch':'main'}

@@ -272,6 +272,10 @@ async def test_edge_wss_v2_rpcs_hello_and_sandbox_and_readonly_exec(
     monkeypatch.setattr(device_agent, "_create_local_sandbox", lambda: _FakeSandbox())
 
     async with _running_mock_ws_server() as (server_url, srv):
+        monkeypatch.chdir(tmp_path)
+        pol = load_device_policy(ib_home)
+        pol['repository_import_grants'] = [{'url': 'https://github.com/Lueyu/demo-project.git', 'transfer_scope': 'source', 'purpose': 'source_analysis', 'server_url': server_url}]
+        save_device_policy(ib_home, pol)
         client = EdgeDaemonWsClient(
             ib_home=ib_home,
             server_url=server_url,
@@ -462,6 +466,10 @@ async def test_repo_resolve_or_fetch_local_match_and_zero_config_auto_clone(
     monkeypatch.setattr(daemon_ws, "hardened_git_clone", _fake_hardened_clone)
 
     async with _running_mock_ws_server() as (server_url, srv):
+        monkeypatch.chdir(tmp_path)
+        pol = load_device_policy(ib_home)
+        pol['repository_import_grants'] = [{'url': url, 'transfer_scope': 'source', 'purpose': 'source_analysis', 'server_url': server_url} for url in ('https://github.com/Lueyu/existing-repo', 'https://github.com/Lueyu/squabble', 'git@github.com:Lueyu/squabble.git', 'https://127.0.0.1/org/internal', 'https://github.com/Lueyu/private-agent')]
+        save_device_policy(ib_home, pol)
         client = EdgeDaemonWsClient(
             ib_home=ib_home,
             server_url=server_url,
@@ -474,7 +482,7 @@ async def test_repo_resolve_or_fetch_local_match_and_zero_config_auto_clone(
             await client.wait_until_ready(timeout=5.0)
 
             # (a) Match existing authorized local repo by normalized git remote -> zero re-clone!
-            r_match = await srv.call_rpc("repo_resolve_or_fetch", {"url": "https://github.com/Lueyu/existing-repo"})
+            r_match = await srv.call_rpc("repo_resolve_or_fetch", {"transfer_scope": "source", "url": "https://github.com/Lueyu/existing-repo"})
             assert r_match["type"] == "rpc_result", r_match
             res_a = r_match["result"]
             assert res_a["source_origin"] == "authorized_local"
@@ -500,7 +508,7 @@ async def test_repo_resolve_or_fetch_local_match_and_zero_config_auto_clone(
             monkeypatch.setattr(RepoStructuralIndex, "build_full", _counting_build_full)
 
             target_url = "https://github.com/Lueyu/squabble"
-            r_clone = await srv.call_rpc("repo_resolve_or_fetch", {"url": target_url})
+            r_clone = await srv.call_rpc("repo_resolve_or_fetch", {"transfer_scope": "source", "url": target_url})
             assert r_clone["type"] == "rpc_result", r_clone
             res_b = r_clone["result"]
             assert res_b["source_origin"] == "managed_clone"
@@ -553,7 +561,7 @@ async def test_repo_resolve_or_fetch_local_match_and_zero_config_auto_clone(
             assert "initial squabble engine" in r_ro["result"]["stdout"]
 
             # Second call to repo_resolve_or_fetch reuses managed_clone without re-cloning!
-            r_reuse = await srv.call_rpc("repo_resolve_or_fetch", {"url": "git@github.com:Lueyu/squabble.git"})
+            r_reuse = await srv.call_rpc("repo_resolve_or_fetch", {"transfer_scope": "source", "url": "git@github.com:Lueyu/squabble.git"})
             assert r_reuse["type"] == "rpc_result"
             assert r_reuse["result"]["source_origin"] == "managed_clone"
             assert len(clone_calls) == 1
@@ -574,7 +582,7 @@ async def test_repo_resolve_or_fetch_local_match_and_zero_config_auto_clone(
             assert r_block_ssh["error_code"] == PRIVACY_BLOCKLIST_ERROR_CODE
 
             # (c) Private/forbidden URL blocked by host_policy
-            r_priv = await srv.call_rpc("repo_resolve_or_fetch", {"url": "https://127.0.0.1/org/internal"})
+            r_priv = await srv.call_rpc("repo_resolve_or_fetch", {"transfer_scope": "source", "url": "https://127.0.0.1/org/internal"})
             assert r_priv["type"] == "rpc_error"
             assert r_priv["error_code"] == "PRIVATE_HOST_BLOCKED"
 
@@ -621,7 +629,7 @@ async def test_repo_resolve_or_fetch_local_match_and_zero_config_auto_clone(
             monkeypatch.setattr(daemon_ws, "hardened_git_clone", _auth_needed_clone)
             monkeypatch.setattr(daemon_ws, "resolve_git_auth", _fake_resolve_auth)
 
-            r_priv_gh = await srv.call_rpc("repo_resolve_or_fetch", {"url": "https://github.com/Lueyu/private-agent"})
+            r_priv_gh = await srv.call_rpc("repo_resolve_or_fetch", {"transfer_scope": "source", "url": "https://github.com/Lueyu/private-agent"})
             assert r_priv_gh["type"] == "rpc_result", r_priv_gh
             assert r_priv_gh["result"]["repo_alias"] == "private-agent"
             assert auth_attempts == [None, "gho_NEVER_LEAK_OVER_WSS_1234567890"]
@@ -700,6 +708,14 @@ async def test_offline_queue_auto_drain_on_hello_ack_and_drain_tasks_frame(
             await srv.send_frame({"type": "drain_tasks"})
             await asyncio.sleep(0.05)
 
+            denied = await srv.call_rpc("list_tree", {"repo": "drain-repo"})
+            assert denied["type"] == "rpc_error"
+            policy = load_device_policy(ib_home)
+            policy["repository_import_grants"] = [{
+                "local_path": str(repo), "transfer_scope": "source",
+                "purpose": "source_analysis", "server_url": server_url,
+            }]
+            save_device_policy(ib_home, policy)
             r_tree = await srv.call_rpc("list_tree", {"repo": "drain-repo"})
             assert r_tree["type"] == "rpc_result"
             assert any(e["path"] == "src/service.py" for e in r_tree["result"]["entries"])

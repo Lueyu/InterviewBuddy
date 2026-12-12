@@ -153,6 +153,7 @@ async def test_knowledge_links_idempotent_all_relations_and_tenant_isolation(db_
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("self_hosted_source_runtime")
 async def test_card_import_emits_evidences_and_about_project_links(db_session, test_workspace):
     card_payload = {
         "card_id": f"card-{uuid4().hex[:8]}",

@@ -506,6 +506,7 @@ async def _seed_project_b_clearing_ledger(session) -> tuple[Workspace, int, int]
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("self_hosted_source_runtime")
 async def test_all_6_modules_live_llm_grounding_and_counterfactual_sensitivity(db_session, secrets_key, monkeypatch) -> None:
     """Execute all 6 rewritten modules against live `deepseek-v4-flash` across Project A vs Project B."""
     from app.ai.memory.long_term import dreaming
@@ -674,6 +675,7 @@ async def test_all_6_modules_live_llm_grounding_and_counterfactual_sensitivity(d
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("self_hosted_source_runtime")
 async def test_keyless_no_silent_fallback_silent_dreaming_conflict_and_podcast_nl_workflow(
     db_session, secrets_key, monkeypatch
 ) -> None:

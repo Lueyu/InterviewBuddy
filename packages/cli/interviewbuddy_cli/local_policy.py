@@ -971,3 +971,61 @@ __all__ = [
     "scrub_outbound_payload",
     "set_policy_mode",
 ]
+
+
+def set_repository_import_grant(ib_home: Path, url: str, *, scope: str = 'evidence_card', revoke: bool = False, local_path: str | None = None) -> dict[str, Any]:
+    """A terminal-only local decision; never called by RPC or remote approvals."""
+    target = url.strip()
+    parsed = urlsplit(target)
+    if parsed.scheme not in {'https', 'http'} or not parsed.hostname or parsed.username or parsed.password:
+        raise ValueError('Use an HTTP(S) repository URL without credentials')
+    if scope not in {'evidence_card', 'source'}:
+        raise ValueError('Invalid transfer scope')
+    policy = load_device_policy(ib_home)
+    from interviewbuddy_cli.state_db import load_config
+    destination = str(load_config(ib_home).get('server_url') or 'http://127.0.0.1:8000').rstrip('/')
+    grants = [g for g in (policy.get('repository_import_grants') or []) if isinstance(g, dict) and not (g.get('url') == target and g.get('transfer_scope') == scope and g.get('server_url') == destination)]
+    if not revoke:
+        grant = {'url': target, 'transfer_scope': scope, 'server_url': destination, 'purpose': 'source_analysis' if scope == 'source' else 'repository_import'}
+        if local_path:
+            root = Path(local_path).expanduser().resolve()
+            check = check_privacy_blocklist(root)
+            if scope != 'source' or not root.is_dir() or not check.allowed:
+                raise ValueError('A source-only local path must be an existing permitted directory')
+            grant['local_path'] = str(root)
+        grants.append(grant)
+    policy['repository_import_grants'] = grants
+    save_device_policy(ib_home, policy)
+    return {'ok': True, 'url': target, 'transfer_scope': scope, 'server_url': destination, 'granted': not revoke}
+
+
+def source_disclosure_allowed(policy: Mapping[str, Any], repo_root: Path, *, server_url: str, ib_home: Path, home_dir: Path | None = None) -> bool:
+    """Re-evaluate the local source disclosure grant on every read, including cached indexes."""
+    target = repo_root.resolve(strict=False)
+    for grant in policy.get('repository_import_grants') or []:
+        if not isinstance(grant, Mapping) or grant.get('transfer_scope') != 'source' or grant.get('server_url') != server_url:
+            continue
+        if grant.get('purpose') != 'source_analysis':
+            continue
+        if grant.get('local_path') and Path(str(grant['local_path'])).resolve(strict=False) == target:
+            return True
+        matched = match_local_repo_for_url(policy, str(grant.get('url') or ''), ib_home=ib_home, home_dir=home_dir)
+        if matched is not None and matched[1].resolve(strict=False) == target:
+            return True
+    return False
+
+
+def mailbox_disclosure_allowed(task: Mapping[str, Any], policy: Mapping[str, Any], *, ib_home: Path, server_url: str, decision: LocalPolicyDecision | None = None) -> bool:
+    """Independent of cached task approvals: every host-data task needs a current local grant."""
+    kind = str(task.get('kind') or '')
+    params = task.get('params') or {}
+    if kind == 'sandbox.verify_code':
+        allowed = {'purpose', 'language', 'code', 'test_cases', 'read_only_files', 'files', 'timeout_seconds', 'stdin', 'exam_id', 'order_no'}
+        return not (set(params) - allowed) and isinstance(params.get('code'), str) and bool(params['code'].strip())
+    if kind == 'source.import_url':
+        return any(isinstance(g, Mapping) and g.get('url') == params.get('url') and g.get('transfer_scope') == 'source' and g.get('purpose') == 'source_analysis' and g.get('server_url') == server_url for g in policy.get('repository_import_grants') or [])
+    current = decision or evaluate_task_policy(task, policy=policy, ib_home=ib_home)
+    root = current.resolved_repo_path or current.resolved_library_path
+    if kind == 'profile.pull':
+        root = ib_home / 'profile'
+    return bool(current.allowed and root is not None and source_disclosure_allowed(policy, root, server_url=server_url, ib_home=ib_home))

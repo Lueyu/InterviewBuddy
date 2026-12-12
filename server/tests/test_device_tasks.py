@@ -214,8 +214,9 @@ async def test_pairing_scopes_card_import_revocation_and_byok_handoff(
 
 @pytest.mark.asyncio
 async def test_mailbox_lease_fencing_ttl_expiry_secret_scrub_and_multi_device_routing(
-    db_session, test_workspace, enrolled_default_owner
+    db_session, test_workspace, enrolled_default_owner, monkeypatch
 ) -> None:
+    monkeypatch.setenv('DEPLOYMENT_PROFILE', 'self_hosted')
     from app.domains.devices.service import expire_stale_tasks
     from app.main import app
     from app.models.device import Device, DeviceTask
@@ -230,14 +231,14 @@ async def test_mailbox_lease_fencing_ttl_expiry_secret_scrub_and_multi_device_ro
         dev_a = (
             await client.post(
                 "/api/v1/devices/pair/complete",
-                json={"code": c_a, "device_name": "DevA", "capabilities": ["codekit"], "repos": [{"alias": "repo-a"}]},
+                json={"code": c_a, "device_name": "DevA", "capabilities": ["codekit", "source_disclosure_v1"], "repos": [{"alias": "repo-a"}]},
             )
         ).json()
         c_b = (await client.post("/api/v1/devices/pair/start", json={})).json()["pairing_code"]
         dev_b = (
             await client.post(
                 "/api/v1/devices/pair/complete",
-                json={"code": c_b, "device_name": "DevB", "capabilities": ["codekit"], "repos": [{"alias": "repo-b"}]},
+                json={"code": c_b, "device_name": "DevB", "capabilities": ["codekit", "source_disclosure_v1"], "repos": [{"alias": "repo-b"}]},
             )
         ).json()
 
@@ -434,8 +435,9 @@ async def test_devices_plugin_policy_engine_and_authored_sync(
 
 @pytest.mark.asyncio
 async def test_offline_degradation_across_turn_loader_code_bridge_and_sandbox(
-    db_session, test_workspace, enrolled_default_owner
+    db_session, test_workspace, enrolled_default_owner, monkeypatch
 ) -> None:
+    monkeypatch.setenv('DEPLOYMENT_PROFILE', 'self_hosted')
     from app.domains.project.code_bridge import ProjectCodeSourceBridge
     from app.domains.study.chat import prompt_composer, turn_loader
     from app.main import app
@@ -499,7 +501,7 @@ async def test_offline_degradation_across_turn_loader_code_bridge_and_sandbox(
             device_id=dev_row.id, workspace_id=test_workspace.id, account_id=None,
             device_name=dev_row.name, send_json=_ws_send, close_ws=_ws_close,
         )
-        await hub.handle_hello(dev_row.id, {"protocol_version": 2, "rpc_methods": ["search_text", "list_tree", "sandbox_run"]})
+        await hub.handle_hello(dev_row.id, {"protocol_version": 2, "rpc_methods": ["search_text", "list_tree", "sandbox_run"], "capabilities": ["source_disclosure_v1"]})
         done = await client.post(endpoint, json=payload)
         assert done.status_code == 200 and done.json()["transport"] == "wss"
         assert done.json()["stdout"] == "123" and done.json()["test_results"] == []
@@ -625,8 +627,9 @@ async def test_replaced_connection_cannot_steal_newer_slot_or_complete_cancelled
         return await hub.register_connection(device_id=7, workspace_id=9, account_id=None,
                                              device_name="laptop", send_json=sent.put, close_ws=close)
 
+    snippet = {"task_kind": "sandbox.verify_code", "code": "print(1)", "purpose": "snippet_verify"}
     old = await connect(pause_close)
-    pending = asyncio.create_task(hub.dispatch_rpc(workspace_id=9, method="sandbox_run", device_id=7))
+    pending = asyncio.create_task(hub.dispatch_rpc(workspace_id=9, method="sandbox_run", device_id=7, params=snippet))
     old_frame = await asyncio.wait_for(sent.get(), timeout=2)
     replacing = asyncio.create_task(connect())
     await asyncio.wait_for(closing.wait(), timeout=2)
@@ -638,7 +641,7 @@ async def test_replaced_connection_cannot_steal_newer_slot_or_complete_cancelled
     assert not hub.is_connected(7, old.conn_token)
     assert not hub.unregister_connection(7, intermediate.conn_token)
     hub.handle_rpc_frame(7, {"type": "rpc_result", "request_id": old_frame["request_id"], "result": {}})
-    fresh = asyncio.create_task(hub.dispatch_rpc(workspace_id=9, method="sandbox_run", device_id=7))
+    fresh = asyncio.create_task(hub.dispatch_rpc(workspace_id=9, method="sandbox_run", device_id=7, params=snippet))
     frame = await asyncio.wait_for(sent.get(), timeout=2)
     fresh.cancel()
     with pytest.raises(asyncio.CancelledError):

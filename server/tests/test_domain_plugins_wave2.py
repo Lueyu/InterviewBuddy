@@ -320,6 +320,7 @@ async def test_study_and_config_plugins_db_mutations_and_undo(db_session, test_w
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("self_hosted_source_runtime")
 async def test_learning_bank_assessment_and_project_plugins(db_session, test_workspace) -> None:
     reg = capability_plugins.bootstrap_all_plugins(reset=True)
     skill = await db_session.scalar(select(Skill).where(Skill.key == "rag"))

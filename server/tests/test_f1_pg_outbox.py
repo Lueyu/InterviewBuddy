@@ -23,7 +23,8 @@ from app.domains.assessment import worker
 from app.ai.eval.rubric_contract import JUDGE_VERSION, AssessmentJudgeError
 from app.domains.assessment.versions import question_snapshot
 from app.platform.runtime.failure_signals import failure_snapshot
-from app.domains.project.runtime_cfg import model_fingerprint, runtime_config
+from app.domains.assessment.runtime_cfg import runtime_config
+from app.domains.project.runtime_cfg import model_fingerprint
 
 
 async def _prepare_fixture(session, workspace, cfg: dict):
@@ -284,7 +285,7 @@ async def test_f1_real_subprocess_kill9_zero_double_pay(db_session, test_workspa
     monkeypatch.setenv("LLM_BASE_URL", "http://127.0.0.1:1/v1")
     get_settings.cache_clear()
 
-    cfg, _, _ = await runtime_config(db_session, test_workspace.id, require_consent=False)
+    cfg, _, _ = await runtime_config(db_session, test_workspace.id)
     _, run = await _prepare_fixture(db_session, test_workspace, cfg)
     step = await db_session.scalar(select(ScoringStep).where(ScoringStep.run_id == run.id))
     step_id = step.id
@@ -303,7 +304,7 @@ async def test_f1_real_subprocess_kill9_zero_double_pay(db_session, test_workspa
         monkeypatch.setenv("LLM_BASE_URL", base_url)
         monkeypatch.setenv("MODEL_LOCAL_ORIGINS", json.dumps([origin]))
         get_settings.cache_clear()
-        cfg, _, _ = await runtime_config(db_session, test_workspace.id, require_consent=False)
+        cfg, _, _ = await runtime_config(db_session, test_workspace.id)
         run_row = await db_session.get(ScoringRun, run.id)
         run_row.model_fingerprint = model_fingerprint(cfg)
         await db_session.commit()
