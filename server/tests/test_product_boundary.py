@@ -110,3 +110,11 @@ async def test_profile_document_cannot_bypass_pack_freeze():
         await create_profile_doc_op(session, SimpleNamespace(workspace_id=1), {'file_path': 'packs/custom.demo/pack.json', 'content': '{}'})
     assert exc.value.detail['feature'] == 'custom_pack'
     assert not session.mock_calls
+
+
+@pytest.mark.asyncio
+async def test_historical_starter_generation_cannot_bypass_consulting_freeze():
+    from app.api.v1.onboarding import post_generate_starter_pack
+    with pytest.raises(HTTPException) as exc:
+        await post_generate_starter_pack(None, SimpleNamespace(pack_id='management-consulting', industry_key='management_consulting'), None, None)
+    assert exc.value.detail['code'] == 'PACK_CREATION_FROZEN'

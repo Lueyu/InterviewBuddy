@@ -401,6 +401,7 @@ async def post_generate_starter_pack(
     scope: AuthenticatedPrincipal = Depends(require_auth),
     session: AsyncSession = Depends(get_session),
 ) -> dict:
+    require_new_pack(resolve_pack_id_for_workspace(ws))
     req = body or StarterPackGenerateBody()
     return await generate_tailored_starter_pack(
         session,
