@@ -646,8 +646,8 @@ export function OnboardingWizard() {
               </h1>
               <p>
                 {text(
-                  '当前新建聚焦 AI 工程岗位；咨询保留历史资料与课程契约。能力画像以真实独立作答证据为准。',
-                  'New practice focuses on AI engineering. Consulting history and curriculum contracts remain available; mastery uses independent answer evidence.',
+                  '当前可新建 AI 工程岗位练习，已有的咨询资料仍可查看。只有独立作答才能证明掌握程度。',
+                  'New practice is available for AI engineering. You can still read past consulting materials. Mastery requires independent answers.',
                 )}
               </p>
             </div>
@@ -661,8 +661,8 @@ export function OnboardingWizard() {
                 <h2>{text('真实作答诊断', 'Real-Answer Diagnosis')}</h2>
                 <p>
                   {text(
-                    '支持单选、多选、填空、情境排错、自由问答、案例推演方案与代码设计 7 大实战题型，逐项 Rubric 定位差距。',
-                    '7 adaptive question formats including structured Case & Proposal writing and Code design with strict rubric scoring.',
+                    '从一道题开始。提交后，已评分的题目会显示原答和评分依据。',
+                    'Start with one question. Once scored, you can review your answer and the grading evidence.',
                   )}
                 </p>
               </article>
@@ -675,8 +675,8 @@ export function OnboardingWizard() {
                 <h2>{text('按失分项精学', 'Targeted Gap Study')}</h2>
                 <p>
                   {text(
-                    '针对失分条目召唤结构化拆解图、推演沙盘、对比矩阵与多轮苏格拉底追问，把核心方法论真正吃透。',
-                    'Turn every missed criterion into interactive visual frameworks, comparison matrices, and Socratic coaching.',
+                    '对照原答找出遗漏的要点，带着具体问题继续学习。',
+                    'Compare your answer with the missed criteria and focus your next study session on those gaps.',
                   )}
                 </p>
               </article>
@@ -689,8 +689,8 @@ export function OnboardingWizard() {
                 <h2>{text('同域新题复测', 'Fresh Domain Retest')}</h2>
                 <p>
                   {text(
-                    '学完自动安排同能力维度独立新题复测，交叉核验原失分项通过后才点亮本工作区能力雷达。',
-                    'Verify mastery with unseen questions in the same competency domain before updating your radar.',
+                    '学完后，独立回答考查同一能力的新题，检查自己能否补上原来的失分点。',
+                    'Try a new question on the same skill without help and check whether you covered what you missed.',
                   )}
                 </p>
               </article>
@@ -710,8 +710,8 @@ export function OnboardingWizard() {
                 </div>
                 <p>
                   {text(
-                    '每个求职工作区拥有完全独立的题库、经历材料与能力树，切换行业或新建目标岗位互不干扰。',
-                    'Each job workspace maintains strictly isolated questions, resume/case materials, and competency trees.',
+                    '作答和个人材料保存在当前工作区。公共题目可在不同工作区使用。',
+                    'Answers and personal materials belong to the current workspace. Public questions can appear in multiple workspaces.',
                   )}
                 </p>
               </div>
@@ -728,8 +728,8 @@ export function OnboardingWizard() {
               <h2>{text('选择所属行业赛道、目标岗位与学习内容方向', 'Select your industry, target role & study directions')}</h2>
               <p>
                 {text(
-                  '系统不混入任何无关行业的内置题库；AI 将完全依据你在此选定的行业、岗位与学习方向生成专属能力树和母题包。',
-                  'No generic static question packs are mixed in. Your competency radar and starter pack are tailored strictly to your selection.',
+                  '选择目标岗位和想练习的方向。之后可以在设置里重新调整。',
+                  'Choose a target role and the skills you want to practice. You can revisit this choice in settings.',
                 )}
               </p>
             </div>
@@ -1278,7 +1278,7 @@ export function OnboardingWizard() {
       <footer className={`cp-ob-footer${step > 1 ? ' is-narrow' : ''}`}>
         {step === 1 ? (
           <span className="cp-ob-footer-hint">
-            {text('全程可跳过，随时可在 ⌘K 或设置页切换行业、重跑向导与连接设备', 'Skippable anytime · Switch industries or pair devices anytime')}
+            {text('可以先跳过，稍后在设置里重新打开向导。', 'You can skip this guide and reopen it from settings.')}
           </span>
         ) : (
           <button
