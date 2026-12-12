@@ -688,49 +688,32 @@ export function runWave5WorkspaceSuite({ test, assert }: TestHarness): void {
   });
 
   test("5. VoiceCallPod opaque stage & blind veil, Pyodide WASM 0-byte runner, mobile 0-code-editor rule, and TwinProfile degraded_no_llm banner", async () => {
-    // 5A: Full-screen VoiceCallPod blind-listening veil toggle + spoken-only mobile (0 textarea, consulting chrome hidden in ai-engineering)
-    await withMockWorkspaceEnv({ mobile: true }, async () => {
+    // Mobile practice keeps captions readable by default. Hiding captions is opt-in.
+    await withMockWorkspaceEnv({ mobile: true, handleApi: ({ path }) => {
+      if (path.endsWith("/voice-mock/current")) return {
+        ok: true, session_id: 42, status: "active", interviewer_text: "请口述你如何实现幂等？",
+        state: { version: 0, duration_minutes: 15, elapsed_seconds: 0, current_question_index: 0, question_count: 3 },
+      };
+      return {};
+    } }, async () => {
       let podView: ReactTestRenderer | undefined;
       let mobileEditor: ReactTestRenderer | undefined;
       try {
         await act(async () => {
-          podView = create(
-            React.createElement(
-              MemoryRouter,
-              null,
-              React.createElement(VoiceCallPod, {
-                voiceMockEnabled: false,
-                packId: "ai-engineering",
-                interviewerText: "请口述你在高并发 Agent 网关中如何实现幂等与超时熔断？",
-                exhibit: {
-                  type: "table",
-                  title: "Consulting Exhibit Should Be Hidden",
-                  columns: ["A"],
-                  rows: [["1"]],
-                },
-              }),
-            ),
-          );
+          podView = create(React.createElement(MemoryRouter, null, React.createElement(VoiceCallPod)));
         });
         await flushMicrotasks();
-
         const podRoot = podView!.root.findByProps({ "data-testid": "voice-call-pod" });
-        assert.equal(podView!.root.findAllByType("textarea").length, 0, "Mobile VoiceCallPod must render 0 textareas");
-        assert.equal(
-          podView!.root.findAllByProps({ "data-testid": "voice-pod-exhibit-card" }).length,
-          0,
-          "Consulting exhibit chrome must be hidden by default in ai-engineering pack",
-        );
-        assert.match(collectText(podRoot), /口述算法\/架构思路、复杂度与边界追问模式/);
-
-        const veilBox = podView!.root.findByProps({ "data-testid": "voice-pod-subtitle-box" });
-        assert.equal(veilBox.props["data-blurred"], "true", "Blind-listening frosted veil is active by default");
-
+        assert.equal(podView!.root.findAllByType("textarea").length, 0);
+        assert.equal(podRoot.findAllByProps({ "data-testid": "voice-pod-exhibit-card" }).length, 0);
+        assert.match(collectText(podRoot), /如何实现幂等/);
+        const veil = podRoot.findByProps({ "data-testid": "voice-pod-subtitle-box" });
+        assert.equal(veil.props["data-blurred"], "false");
         await act(async () => {
-          veilBox.props.onClick();
+          podRoot.findByProps({ "data-testid": "voice-pod-veil-toggle" }).props.onClick();
         });
-        const unveiledBox = podView!.root.findByProps({ "data-testid": "voice-pod-subtitle-box" });
-        assert.equal(unveiledBox.props["data-blurred"], "false", "Clicking subtitle veil lifts frosted veil");
+        assert.equal(veil.props["data-blurred"], "true");
+        assert.doesNotMatch(collectText(veil), /如何实现幂等/);
 
         // Verify CodeEditor on <=768px mobile renders 0 textareas / 0 CodeMirror
         await act(async () => {

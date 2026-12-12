@@ -1,0 +1,51 @@
+.cp-voice-input {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.cp-voice-input .cp-voice-progress {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.cp-voice-input .cp-voice-mini-btn {
+  flex: none;
+  white-space: nowrap;
+  justify-content: center;
+}
+
+.cp-voice-input .cp-voice-toast {
+  box-sizing: border-box;
+  width: min(280px, calc(100vw - 24px));
+  min-width: 0;
+  right: auto;
+}
+
+@media (max-width: 768px), (pointer: coarse) {
+  .cp-exam-voice-row {
+    flex-wrap: wrap;
+  }
+
+  .cp-voice-input .cp-voice-trigger,
+  .cp-voice-input .cp-voice-toast-close,
+  .cp-voice-input .cp-voice-toast-btn,
+  .cp-voice-input .cp-voice-mini-btn {
+    touch-action: manipulation;
+    min-height: 44px;
+    min-width: 44px;
+  }
+
+  .cp-voice-input .cp-voice-progress {
+    flex-direction: column;
+    line-height: 1.35;
+  }
+
+  .cp-voice-input.cp-voice-live-bar {
+    border-radius: var(--cp-radius-xl);
+  }
+}

@@ -379,12 +379,12 @@ async function req<T = any>(method: string, path: string, body?: unknown, signal
 }
 
 /** multipart 上传(文件): 不设 Content-Type, 交给浏览器带 boundary。 */
-async function reqForm<T = any>(path: string, form: FormData): Promise<T> {
+async function reqForm<T = any>(path: string, form: FormData, signal?: AbortSignal): Promise<T> {
   const access = registeredAccess;
-  const res = await fetchNative(path, { method: 'POST', body: form }, access);
+  const res = await fetchNative(path, { method: 'POST', body: form, signal }, access);
   if (!res.ok) {
     const err = await parseApiErrorResponse(res);
-    emitApiError(err.structured, { path, method: 'POST' });
+    if (!signal?.aborted) emitApiError(err.structured, { path, method: 'POST' });
     throw err;
   }
   const result = await res.json();
@@ -394,11 +394,11 @@ async function reqForm<T = any>(path: string, form: FormData): Promise<T> {
 
 export const api = {
   get: <T = any>(path: string, signal?: AbortSignal) => req<T>('GET', path, undefined, signal),
-  post: <T = any>(path: string, body?: unknown) => req<T>('POST', path, body ?? {}),
+  post: <T = any>(path: string, body?: unknown, signal?: AbortSignal) => req<T>('POST', path, body ?? {}, signal),
   patch: <T = any>(path: string, body?: unknown, signal?: AbortSignal) => req<T>('PATCH', path, body ?? {}, signal),
   put: <T = any>(path: string, body?: unknown) => req<T>('PUT', path, body ?? {}),
   del: <T = any>(path: string, body?: unknown) => req<T>('DELETE', path, body),
-  upload: <T = any>(path: string, form: FormData) => reqForm<T>(path, form),
+  upload: <T = any>(path: string, form: FormData, signal?: AbortSignal) => reqForm<T>(path, form, signal),
 };
 
 export function fetchAudioCapabilities(

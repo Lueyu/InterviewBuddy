@@ -8,12 +8,13 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import get_workspace, get_workspace_principal
+from app.api.deps import get_workspace
 from app.db import get_session
 from app.domains.study.voice_mock_workflow import (
     build_voice_mock_battle_report,
     run_voice_mock_action,
 )
+from app.domains.study.voice_session import VoiceConflict, current_query
 from app.models import Exam, StudySession, Workspace
 
 Db = Annotated[AsyncSession, Depends(get_session)]
@@ -51,6 +52,8 @@ class VoiceMockStartBody(BaseModel):
 
 class VoiceMockTurnBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
+    turn_id: str = Field(min_length=1, max_length=96, pattern=r"^[a-zA-Z0-9_-]+$")
+    expected_version: int = Field(ge=0)
     transcript: str = Field(default="", max_length=12000)
     raw_transcript: str = Field(default="", max_length=12000)
     corrections: list[dict[str, Any]] = Field(default_factory=list)
@@ -77,10 +80,22 @@ async def _dispatch_with_http_errors(action: str, session: AsyncSession, ws: Wor
         res = await run_voice_mock_action(action, session, _build_ctx(ws), payload)
         await session.commit()
         return res
+    except VoiceConflict as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     except AssessmentJudgeError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except ValueError as exc:
-        raise HTTPException(status_code=422 if action == "confirm_transcript" else 404, detail=str(exc)) from exc
+        raise HTTPException(status_code=404 if "not found" in str(exc) else 422, detail=str(exc)) from exc
+
+
+@router.get("/current")
+async def current_voice_mock(ws: Owner, session: Db) -> dict[str, Any]:
+    if ws.is_demo or ws.slug == "demo":
+        return {"ok": True, "read_only": True, "session_id": None}
+    current = await session.scalar(current_query(ws.id))
+    if not current:
+        return {"ok": True, "session_id": None}
+    return await voice_mock_status(current.id, ws, session)
 
 
 @router.post("/start")
@@ -94,8 +109,8 @@ async def voice_mock_turn(session_id: int, body: VoiceMockTurnBody, ws: Owner, s
 
 
 @router.post("/{session_id}/stuck")
-async def voice_mock_stuck(session_id: int, ws: Owner, session: Db) -> dict[str, Any]:
-    return await _dispatch_with_http_errors("stuck", session, ws, {"session_id": session_id})
+async def voice_mock_stuck(session_id: int, body: VoiceMockTurnBody, ws: Owner, session: Db) -> dict[str, Any]:
+    return await _dispatch_with_http_errors("stuck", session, ws, {"session_id": session_id, **body.model_dump()})
 
 
 @router.post("/{session_id}/extend")

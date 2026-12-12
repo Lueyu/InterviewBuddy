@@ -266,6 +266,6 @@ test("HoldToTalkButton renders accessible cloud ASR trigger", async () => {
       ),
     );
   });
-  const btn = tree.root.findByProps({ "aria-label": "按住说话转文字（云端 ASR）" });
+  const btn = tree.root.findByProps({ "aria-label": "点击说，录音将上传至语音服务转写" });
   assert.ok(btn);
 });

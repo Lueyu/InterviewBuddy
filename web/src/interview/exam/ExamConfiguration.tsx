@@ -3,6 +3,7 @@ import { Link, useNavigate } from "react-router-dom";
 import {
   ApiError,
   api,
+  getWorkspace,
   normalizeError,
   workspaceStorageKey,
   type BackgroundTaskItem,
@@ -20,7 +21,6 @@ import { InlineExamTaskCard } from "../tasks/InlineExamTaskCard";
 import { useTaskCenter } from "../tasks/TaskCenterContext";
 import {
   CANONICAL_FORMATS,
-  chatHref,
   errorMessage,
   examHref,
   positiveId,
@@ -160,11 +160,12 @@ export function ExamConfiguration({
   embedded?: boolean;
   onDismiss?: () => void;
   onLiveExamStarted?: (task: BackgroundTaskItem) => void;
-  onOpenVoiceMock?: () => void;
+  onOpenVoiceMock?: (minutes: number) => void;
 }) {
   const copy = useCopy();
   const isMobile = useIsMobile();
   const navigate = useNavigate();
+  const [quickUnavailable, setQuickUnavailable] = useState(false);
   const [mobileVoiceMinutes, setMobileVoiceMinutes] = useState<10 | 15 | 25>(15);
   const { state: onboardingState } = useOnboarding();
   const defaultPracticalFmt = onboardingState?.workspace.default_practical_format ?? "code";
@@ -414,6 +415,7 @@ export function ExamConfiguration({
     setStarting(true);
     setError("");
     setLlmErrorCode(null);
+    setQuickUnavailable(false);
     const mobileBody = {
       kind: "bank_exam",
       question_count: 3,
@@ -437,7 +439,12 @@ export function ExamConfiguration({
       });
       navigate(examHref(attempt.id, attempt.status !== "ACTIVE"));
     } catch (failure) {
-      setError(normalizeError(failure, errorMessage(failure)));
+      const problem = normalizeError(failure, errorMessage(failure));
+      if (problem.status === 409 && problem.code === "CONFLICT") {
+        setQuickUnavailable(true);
+      } else {
+        setError(problem);
+      }
     } finally {
       activeRequest.current = false;
       setStarting(false);
@@ -450,7 +457,7 @@ export function ExamConfiguration({
         <div className="ib-v33-mob-exam-hero">
           <div>
             <h2>{copy("通勤碎片时间，开口验真章", "Commute Voice & Flashcard Check")}</h2>
-            <p>{copy("纯口述盲测与闪卡复测 · 免键盘零代码框", "Spoken blind mock & 3-card retest · zero code editor")}</p>
+            <p>{copy("口述练习与三题速测", "Voice practice and quick checks")}</p>
           </div>
           <ExamTuningForkDoodle />
         </div>
@@ -459,13 +466,13 @@ export function ExamConfiguration({
 
         <article className="ib-v33-mob-card" data-testid="mobile-voice-mock-card">
           <div className="ib-v33-mob-card-top">
-            <h3>{copy("全屏盲听语音模拟面", "Full-Screen Blind Voice Mock")}</h3>
-            <span className="ib-v33-mob-seal-tag">{copy("独立计分", "Scored")}</span>
+            <h3>{copy("口述模拟面试", "Voice interview practice")}</h3>
+            <span className="ib-v33-mob-seal-tag">{copy("练习不计分", "Unscored")}</span>
           </div>
           <p className="ib-v33-mob-card-desc">
             {copy(
-              "围绕你的真实项目架构连环追问 3 轮，盲听防偷看字幕，交卷即出双评委诊断。",
-              "3-round deep follow-ups anchored to your project architecture with blind-listening subtitles and Dual-Judge feedback.",
+              "点击说话，核对转写后发送。没有麦克风也可以打字回答。",
+              "Tap to speak and check your text before sending, or type your answer.",
             )}
           </p>
           <div
@@ -496,38 +503,48 @@ export function ExamConfiguration({
             data-testid="mobile-start-voice-mock-btn"
             onClick={() => {
               if (onOpenVoiceMock) {
-                onOpenVoiceMock();
+                onOpenVoiceMock(mobileVoiceMinutes);
               } else {
-                navigate("/exam?voice=1");
+                navigate("/exam?voice=1&minutes=" + mobileVoiceMinutes);
               }
             }}
           >
-            {copy("进入全屏盲听模考 →", "Start Blind Voice Mock →")}
+            {copy("进入口述练习 →", "Start voice practice →")}
           </button>
         </article>
 
         <article className="ib-v33-mob-card" data-testid="mobile-flashcard-retest-card">
           <div className="ib-v33-mob-card-top">
-            <h3>{copy("薄弱项变体闪卡速测", "Weak-Spot 3-Card Quick Check")}</h3>
-            <span className="ib-v33-mob-mono-tag">{copy("3 题 · 约 5 分钟", "3 Qs · ~5 min")}</span>
+            <h3>{copy("三题速测", "Quick check")}</h3>
+            <span className="ib-v33-mob-mono-tag">{copy("3 题 · 10 分钟", "3 Qs · 10 min")}</span>
           </div>
           <p className="ib-v33-mob-card-desc">
             {copy(
-              "抽取架构简答与情境排错变体题（零代码框），快速刷新独立能力坐标。",
-              "3 oral architecture & troubleshooting prompts (zero code boxes) to refresh verified mastery.",
+              "从题库抽取两道简答和一道排错题。",
+              "Two open questions and a troubleshooting exercise from the question bank.",
             )}
           </p>
           <button
             type="button"
             className="ib-v33-mob-cta"
             data-testid="mobile-start-flashcard-exam-btn"
-            disabled={starting}
+            disabled={starting || getWorkspace() === "demo"}
             onClick={() => void startMobileFlashcardRetest()}
           >
-            {starting
-              ? copy("正在抽取速测题…", "Preparing 3 cards…")
-              : copy("抽 3 题开口速测 →", "Draw 3 Quick Cards →")}
+            {getWorkspace() === "demo"
+              ? copy("演示模式仅可预览", "Preview only in demo mode")
+              : starting
+                ? copy("正在抽取速测题…", "Preparing 3 cards…")
+                : copy("抽 3 题开口速测 →", "Draw 3 Quick Cards →")}
           </button>
+          {quickUnavailable && (
+            <p role="status" className="ib-v33-mob-card-desc">
+              {copy(
+                "当前题库无法组成这份速测。可以先做上方的口述练习，或在电脑端调整选题条件。",
+                "This set is unavailable. Try voice practice above, or change the criteria on desktop.",
+              )}
+            </p>
+          )}
         </article>
 
         <div className="ib-v33-mob-desk-note" data-testid="mobile-desktop-exam-boundary-note">
