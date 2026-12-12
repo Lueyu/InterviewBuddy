@@ -170,8 +170,16 @@ async def get_spend_fuse_status(
             )
             if isinstance(raw_nano, (Decimal, int, float)) and not isinstance(raw_nano, bool):
                 spent_cny = round(float(raw_nano) / NANO_CNY, 6)
+            else:
+                manual_tripped = True
+                manual_reason = "billing_unavailable"
         except SQLAlchemyError:
-            pass
+            manual_tripped = True
+            manual_reason = "billing_unavailable"
+
+    if session is None or not hasattr(session, "scalar"):
+        manual_tripped = True
+        manual_reason = "billing_unavailable"
 
     budget_tripped = effective_limit is not None and (effective_limit <= 0 or spent_cny >= effective_limit)
     tripped = bool(manual_tripped or budget_tripped)
@@ -192,8 +200,6 @@ async def get_spend_fuse_status(
 
 
 async def is_spend_fuse_tripped(session: AsyncSession | None) -> bool:
-    if session is None:
-        return False
     status = await get_spend_fuse_status(session)
     return status.tripped
 
