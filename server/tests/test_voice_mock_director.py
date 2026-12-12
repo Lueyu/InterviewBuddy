@@ -302,13 +302,18 @@ async def test_consulting_voice_mock_exhibit_stuck_assisted_vs_independent_skill
 
     ctx = SimpleNamespace(workspace_id=ws.id, is_owner=True, is_demo=False, channel="web", pack_id="management-consulting")
 
+    # D1A rejects new consulting rooms. Prepare one pre-D1A room for the retained
+    # exhibit/assistance/history assertions below; the temporary bypass is fixture-only.
+    from fastapi import HTTPException
+    with pytest.raises(HTTPException) as frozen_start:
+        await vmw.run_voice_mock_action("start", db_session, ctx, {"duration_minutes": 30, "pressure": "realistic"})
+    assert frozen_start.value.detail["code"] == "PACK_CREATION_FROZEN"
+    with monkeypatch.context() as historical_fixture:
+        historical_fixture.setattr(vmw, "require_new_pack", lambda _pack: None)
+        historical_room = await vmw.run_voice_mock_action("start", db_session, ctx, {"duration_minutes": 30, "pressure": "realistic"})
+
     # 1. Start Consulting voice mock (should select pre-built Exhibit + answer_key Case questions)
-    started = await vmw.run_voice_mock_action(
-        "start",
-        db_session,
-        ctx,
-        {"duration_minutes": 30, "pressure": "realistic"},
-    )
+    started = historical_room
     assert started["ok"] is True
     sid = started["session_id"]
     exam_id = started["exam_id"]
