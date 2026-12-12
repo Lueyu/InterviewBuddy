@@ -24,7 +24,7 @@ from app.domains.devices.ws_protocol import (
     ApprovalDecision, ApprovalTier, EdgeWsConnection, PendingAskApproval, PendingRpc,
     PolicyMode, RpcMethod, clean_str_list, daemon_upgrade_required_error,
     default_rpc_timeout_ms, ensure_no_plugin_code_keys, offline_error,
-    sanitize_tier_c_plugins, utcnow,
+    sanitize_tier_c_plugins, snapshot_meta, utcnow,
 )
 
 
@@ -119,7 +119,7 @@ class EdgeWsHub:
         if conn is not None:
             return {
                 "online_wss": True, "transport": "wss", "rtt_ms": conn.rtt_ms if conn.rtt_ms is not None else 0,
-                "plugins_count": plugins_count, **self._snapshot_meta(conn),
+                "plugins_count": plugins_count, **snapshot_meta(conn),
             }
         cached = self._last_device_meta.get(device_id) or {}
         return {
@@ -170,25 +170,14 @@ class EdgeWsHub:
                 if not pending.future.done():
                     pending.future.set_result(offline_error(reason))
 
-    def _snapshot_meta(self, conn: EdgeWsConnection) -> dict[str, Any]:
-        return {
-            "policy_mode": conn.policy_mode, "authorized_roots": list(conn.authorized_roots),
-            "protocol_version": conn.protocol_version, "rpc_methods": list(conn.rpc_methods),
-            "managed_repos": list(conn.managed_repos),
-            "cli_fingerprint": conn.cli_fingerprint,
-            "codekit_fingerprint": conn.codekit_fingerprint,
-            "combined_fingerprint": conn.combined_fingerprint,
-            "auto_upgrade_enabled": conn.auto_upgrade_enabled,
-        }
-
     def unregister_connection(self, device_id: int, conn_token: str) -> bool:
         curr = self._connections.get(device_id)
         if curr is None or curr.conn_token != conn_token:
             return False
         self._connections.pop(device_id, None)
         self._ws_disconnected_ids.add(device_id)
-        self._last_device_meta[device_id] = self._snapshot_meta(curr)
-        self._fail_inflight_for_token(conn_token, "本地边缘守护进程连接已断开，自动切换至厚证据包降级模式。")
+        self._last_device_meta[device_id] = snapshot_meta(curr)
+        self._fail_inflight_for_token(conn_token, "电脑已断开连接，本次请求的结果未知。")
         for appr in self._approvals.values():
             if appr.device_id == device_id and appr.status == "pending":
                 appr.status = "expired"
@@ -264,12 +253,12 @@ class EdgeWsHub:
             ov = self._plugin_overrides.setdefault((device_id, pid), {"enabled": True, "workspace_scope": "*", "approval_tier": "workspace"})
             overrides_out.append({"plugin_id": pid, **ov})
         self._plugin_manifests[device_id] = manifest_map
-        self._last_device_meta[device_id] = self._snapshot_meta(conn)
+        self._last_device_meta[device_id] = snapshot_meta(conn)
         await conn.send_json(_build_hello_ack_frame(device_id=device_id, policy_mode=conn.policy_mode, plugins_count=len(manifest_map), plugin_policies=overrides_out))
         await self.send_ping(device_id)
         for ev in list(self._hello_waiters.get(device_id) or ()):
             ev.set()
-        return {**self._snapshot_meta(conn), "capabilities": list(conn.capabilities), "plugins_count": len(manifest_map)}
+        return {**snapshot_meta(conn), "capabilities": list(conn.capabilities), "plugins_count": len(manifest_map)}
 
     def handle_roots_sync(self, device_id: int, payload: Mapping[str, Any]) -> dict[str, Any]:
         conn = self._connections.get(device_id)
@@ -284,7 +273,7 @@ class EdgeWsHub:
             raw_mode = str(payload.get("policy_mode") or "").strip().lower()
             if raw_mode in VALID_POLICY_MODES:
                 conn.policy_mode = raw_mode  # type: ignore[assignment]
-        self._last_device_meta[device_id] = self._snapshot_meta(conn)
+        self._last_device_meta[device_id] = snapshot_meta(conn)
         return {"policy_mode": conn.policy_mode, "authorized_roots": list(conn.authorized_roots), "managed_repos": list(conn.managed_repos)}
 
     def handle_plugins_sync(self, device_id: int, raw_plugins: Sequence[Mapping[str, Any]] | None) -> int:

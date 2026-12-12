@@ -284,3 +284,15 @@ __all__ = [
     "sanitize_tier_c_plugins",
     "utcnow",
 ]
+
+
+def snapshot_meta(conn: EdgeWsConnection) -> dict[str, Any]:
+    return {
+        "policy_mode": conn.policy_mode, "authorized_roots": list(conn.authorized_roots),
+        "protocol_version": conn.protocol_version, "rpc_methods": list(conn.rpc_methods),
+        "managed_repos": list(conn.managed_repos),
+        "cli_fingerprint": conn.cli_fingerprint,
+        "codekit_fingerprint": conn.codekit_fingerprint,
+        "combined_fingerprint": conn.combined_fingerprint,
+        "auto_upgrade_enabled": conn.auto_upgrade_enabled,
+    }

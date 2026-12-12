@@ -336,7 +336,7 @@ async def test_sandbox_run_t2_hitl_policy_and_web_approval_dispatch(
                 {
                     "type": "rpc_result",
                     "request_id": frame["request_id"],
-                    "result": {"ok": True, "exit_code": 0, "stdout": "1 passed in 0.12s\n", "stderr": ""},
+                    "result": {"ok": True, "status": "passed", "exit_code": 0, "stdout": "1 passed in 0.12s\n", "stderr": ""},
                 },
             )
 

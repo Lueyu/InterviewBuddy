@@ -37,6 +37,7 @@ from app.domains.devices.task_kinds import (
     DeviceTaskKind,
     parse_task_kind,
     scrub_payload_secrets,
+    serialize_task,
     validate_and_scrub_task_result,
     validate_task_params,
 )
@@ -46,28 +47,6 @@ from app.platform.runtime.capabilities import resolve_runtime_capabilities
 
 TASK_LEASE_MINUTES = 10
 TASK_TTL_HOURS = 24
-
-
-def serialize_task(task: DeviceTask) -> dict[str, Any]:
-    return {
-        "id": task.id,
-        "workspace_id": task.workspace_id,
-        "account_id": task.account_id,
-        "device_id": task.device_id,
-        "kind": task.kind,
-        "params": dict(task.params_json or {}),
-        "status": task.status,
-        "attempt": int(task.attempt or 0),
-        "fencing_token": int(task.fencing_token or 0),
-        "lease_token": task.lease_token,
-        "lease_until": task.lease_until.isoformat() if task.lease_until else None,
-        "progress": task.progress_json,
-        "result": task.result_json,
-        "error_message": task.error_message,
-        "created_at": task.created_at.isoformat() if task.created_at else None,
-        "expires_at": task.expires_at.isoformat() if task.expires_at else None,
-        "updated_at": task.updated_at.isoformat() if task.updated_at else None,
-    }
 
 
 def _repo_matches_device(device: Device, repo_ref: str) -> bool:
