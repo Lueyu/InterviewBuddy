@@ -349,6 +349,8 @@ class EdgeWsHub:
     ) -> dict[str, Any]:
         if not can_dispatch_source_rpc(method, params or {}):
             return {"ok": False, "status": "error", "error_code": "SOURCE_ANALYSIS_LOCAL_ONLY", "message": "Cloud accepts evidence cards only; source-bearing RPC requires a self-hosted session."}
+        if method == "call_local_plugin":
+            return {"ok": False, "status": "error", "error_code": "FEATURE_FROZEN", "message": "Tier-C dynamic execution is frozen."}
         if method in REMOTE_LOCAL_ONLY_METHODS:
             return local_action_required_error()
         if method not in VALID_RPC_METHODS:
@@ -361,8 +363,7 @@ class EdgeWsHub:
             return daemon_upgrade_required_error(method, conn.device_id)
 
         eff_ms = int(timeout_ms) if timeout_ms is not None else default_rpc_timeout_ms(method)
-        plugin_ov = self._plugin_overrides.get((conn.device_id, str(payload_params.get("plugin_id") or "").strip())) if method == "call_local_plugin" else None
-        if method == "run_local_command" or conn.policy_mode == "ask" or payload_params.get("approval_tier") == "ask" or (plugin_ov is not None and plugin_ov.get("approval_tier") == "ask"):
+        if method == "run_local_command" or conn.policy_mode == "ask" or payload_params.get("approval_tier") == "ask":
             eff_ms = max(eff_ms, (ASK_APPROVAL_TTL_SECONDS + 5) * 1000)
 
         request_id = f"rpc_{uuid4().hex[:16]}"
@@ -493,42 +494,6 @@ class EdgeWsHub:
                 items.append({"device_id": dev_id, "device_name": conn.device_name if conn is not None else f"Device #{dev_id}", "online": conn is not None, **p})
         return items
 
-    async def invoke_workspace_local_plugin(
-        self, *, workspace_id: int, plugin_id: str, tool_name: str,
-        arguments: Mapping[str, Any] | None = None, device_id: int | None = None,
-    ) -> dict[str, Any]:
-        candidate_devices = [dev_id for dev_id, ws_id in self._device_workspaces.items() if ws_id == workspace_id and (device_id is None or dev_id == device_id)]
-        matched_dev: int | None = None
-        matched_plugin: dict[str, Any] | None = None
-        for dev_id in candidate_devices:
-            for p in self.list_device_plugins(device_id=dev_id):
-                if p["plugin_id"] == plugin_id:
-                    matched_dev, matched_plugin = dev_id, p
-                    if self.is_connected(dev_id):
-                        break
-            if matched_dev is not None and self.is_connected(matched_dev):
-                break
-        if matched_plugin is None or matched_dev is None:
-            if not self.has_live_connection(workspace_id):
-                return offline_error()
-            return {"ok": False, "status": "error", "error_code": "LOCAL_PLUGIN_NOT_FOUND", "message": f"未找到已同步的本地 Tier-C 插件：{plugin_id!r}。请先通过 describe_capabilities(scope='local_plugins') 查询。"}
-        if not matched_plugin["enabled"]:
-            return {"ok": False, "status": "error", "error_code": "LOCAL_PLUGIN_DISABLED", "plugin_id": plugin_id, "message": f"本地 Tier-C 插件 {plugin_id!r} 当前已被禁用。"}
-        tool_names = {t["name"] for t in matched_plugin["tools"]}
-        if tool_name not in tool_names:
-            return {"ok": False, "status": "error", "error_code": "LOCAL_PLUGIN_TOOL_NOT_FOUND", "plugin_id": plugin_id, "available_tools": sorted(tool_names), "message": f"插件 {plugin_id!r} 未声明工具 {tool_name!r}（可用：{sorted(tool_names)}）。"}
-        if not self.is_connected(matched_dev):
-            return offline_error()
-        rpc_out = await self.dispatch_rpc(
-            workspace_id=workspace_id, device_id=matched_dev, method="call_local_plugin",
-            params={"plugin_id": plugin_id, "tool_name": tool_name, "arguments": dict(arguments or {}), "approval_tier": matched_plugin["approval_tier"], "workspace_scope": matched_plugin["workspace_scope"]},
-        )
-        if not rpc_out.get("ok"):
-            return rpc_out
-        return {
-            "ok": True, "status": "ok", "plugin_id": plugin_id, "tool_name": tool_name, "device_id": matched_dev,
-            "transport": "wss", "approval_tier": matched_plugin["approval_tier"], "elapsed_ms": rpc_out.get("elapsed_ms", 0), "result": rpc_out.get("result"),
-        }
 
 
 _DEFAULT_EDGE_WS_HUB = EdgeWsHub()

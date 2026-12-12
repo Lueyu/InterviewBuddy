@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { createElement as h } from "react";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, useNavigate } from "react-router-dom";
 import { act, create } from "react-test-renderer";
 import { InterviewAppearance } from "../src/interview/appearance.tsx";
 import AccountForm from "../src/interview/auth/AccountForm.tsx";
@@ -1073,4 +1073,48 @@ test("AuthStage enables EvidenceGauge legend, renders mobile tagline, and auth.c
   const indexHtml = await readFile(new URL("../index.html", import.meta.url), "utf8");
   assert.match(indexHtml, /cp-theme/);
   assert.match(indexHtml, /prefers-color-scheme:\s*dark/);
+});
+
+
+test("read-only demo survives tab navigation without an authenticated cookie", async () => {
+  const { default: AuthGate } = await import("../src/interview/auth/AuthGate.tsx");
+  const { clearLocalSession, localWorkspace } = await import("../src/api/localTransport.ts");
+  const calls = [];
+  let go;
+  function Tabs() {
+    go = useNavigate();
+    return h("p", null, "demo-content");
+  }
+  await withMockBrowser(async (url) => {
+    const path = new URL(String(url)).pathname;
+    calls.push(path);
+    if (path.endsWith("/auth/providers")) return Response.json({ session_cookie_present: false });
+    if (path.endsWith("/auth/me")) return Response.json({
+      authenticated: false, demo_readonly: true,
+      workspace: { slug: "demo", is_demo: true, kind: "demo", name: "Demo" },
+    });
+    return Response.json({});
+  }, async () => {
+    let renderer;
+    try {
+      clearLocalSession();
+      await act(async () => {
+        renderer = create(h(MemoryRouter, { initialEntries: ["/chat?demo=1"] },
+          h(AuthGate, null, h(Tabs))));
+      });
+      await flush();
+      assert.match(collectText(renderer.toJSON()), /demo-content/);
+      await act(async () => go("/exam"));
+      await flush();
+      assert.equal(localWorkspace(), "demo");
+      assert.match(collectText(renderer.toJSON()), /demo-content/);
+      assert.ok(calls.some(path => path.endsWith("/auth/me")));
+      await act(async () => go("/login"));
+      await flush();
+      assert.doesNotMatch(collectText(renderer.toJSON()), /demo-content/);
+    } finally {
+      if (renderer) await act(async () => renderer.unmount());
+      clearLocalSession();
+    }
+  });
 });

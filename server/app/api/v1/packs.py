@@ -22,6 +22,8 @@ def serialize_pack_summary(pack: LoadedPack) -> dict[str, Any]:
     m = pack.manifest
     return {
         "id": m.id,
+        "creation_enabled": m.id == DEFAULT_PACK_ID,
+        "lifecycle": "active" if m.id == DEFAULT_PACK_ID else "historical",
         "version": m.version,
         "name_zh": m.name_zh,
         "name_en": m.name_en,

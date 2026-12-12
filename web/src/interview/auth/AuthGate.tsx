@@ -207,7 +207,12 @@ function AuthGateCore({
   const english = useLocale() === 'en';
   const text = (zh: string, en: string) => (english ? en : zh);
 
-  const wantsDemo = new URLSearchParams(nav.search).get('demo') === '1';
+  const isExplicitAuthRoute = nav.pathname === '/login' || nav.pathname === '/register';
+  // A tab change drops ?demo=1. Keep the selected read-only workspace through
+  // navigation, while explicit login and registration still open the auth flow.
+  const wantsDemo = !isExplicitAuthRoute && (
+    new URLSearchParams(nav.search).get('demo') === '1' || localWorkspace() === 'demo'
+  );
   if (wantsDemo && localWorkspace() !== 'demo') {
     try {
       switchLocalWorkspace('demo', { silent: true });
@@ -434,8 +439,6 @@ function AuthGateCore({
     Boolean(session?.workspace?.is_demo) ||
     session?.workspace?.kind === 'demo' ||
     activeWorkspace === 'demo';
-
-  const isExplicitAuthRoute = nav.pathname === '/login' || nav.pathname === '/register';
 
   if (ready && !pendingRecovery && !(isExplicitAuthRoute && session?.authenticated === false)) {
     return (

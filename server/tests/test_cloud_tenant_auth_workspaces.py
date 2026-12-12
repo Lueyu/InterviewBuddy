@@ -256,22 +256,25 @@ async def test_three_workspace_cap_switching_safe_active_delete_and_last_workspa
                 "industry_key": "finance",
             },
         )
+        assert c2.status_code == 409
+        assert c2.json()["detail"]["code"] == "PACK_CREATION_FROZEN"
+        c2 = await client.post("/api/v1/settings/workspaces", json={"name": "AI 工程冲刺", "industry_key": "tech_ai"})
         assert c2.status_code == 200, c2.text
         ws2 = c2.json()["workspace"]
         assert ws2["slug"].startswith("u-alice-ws-")
-        assert ws2["industry_key"] == "finance"
+        assert ws2["industry_key"] == "tech_ai"
         assert ws2["read_only"] is False
 
         # Create workspace 3 even with reserved-looking name "personal" -> safely auto-prefixed u-alice-ws-*
         c3 = await client.post(
             "/api/v1/settings/workspaces",
-            json={"name": "personal", "industry_key": "healthcare"},
+            json={"name": "personal", "industry_key": "tech_ai"},
         )
         assert c3.status_code == 200, c3.text
         ws3 = c3.json()["workspace"]
         assert ws3["slug"] != "personal"
         assert ws3["slug"].startswith("u-alice-ws-")
-        assert ws3["industry_key"] == "healthcare"
+        assert ws3["industry_key"] == "tech_ai"
 
         # Creating 4th workspace -> rejected with 409
         c4 = await client.post("/api/v1/settings/workspaces", json={"name": "第四个超额空间"})
