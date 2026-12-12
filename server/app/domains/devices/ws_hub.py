@@ -11,11 +11,12 @@ from uuid import uuid4
 from fastapi import HTTPException
 
 from app.domains.devices.task_kinds import scrub_payload_secrets
+from app.domains.devices.ws_protocol import REMOTE_LOCAL_ONLY_METHODS, local_action_required_error
 from app.domains.devices.ws_upgrade import (
     apply_hello_upgrade_meta as _apply_hello_upgrade_meta,
+    reject_unsafe_legacy_hello as _reject_unsafe_legacy_hello,
     auto_upgrade_device_and_wait as _auto_upgrade_device_and_wait,
     build_hello_ack_frame as _build_hello_ack_frame,
-    try_auto_upgrade_and_retry_rpc as _try_auto_upgrade_and_retry_rpc,
 )
 from app.domains.devices.ws_protocol import (
     ASK_APPROVAL_TTL_SECONDS, FORBIDDEN_PLUGIN_CODE_KEYS, LEGACY_V1_RPC_METHODS,
@@ -129,7 +130,7 @@ class EdgeWsHub:
             "rpc_methods": list(cached.get("rpc_methods") or ()),
             "cli_fingerprint": str(cached.get("cli_fingerprint") or ""),
             "combined_fingerprint": str(cached.get("combined_fingerprint") or ""),
-            "auto_upgrade_enabled": bool(cached.get("auto_upgrade_enabled", True)),
+            "auto_upgrade_enabled": False,
         }
 
     async def register_connection(
@@ -229,6 +230,9 @@ class EdgeWsHub:
         conn = self._connections.get(device_id)
         if conn is None:
             raise RuntimeError("Device WebSocket is not registered")
+        rejected = await _reject_unsafe_legacy_hello(self, conn, payload)
+        if rejected is not None:
+            return rejected
         conn.last_seen_at = utcnow()
         raw_mode = str(payload.get("policy_mode") or "workspace").strip().lower()
         conn.policy_mode = raw_mode if raw_mode in VALID_POLICY_MODES else "workspace"  # type: ignore[assignment]
@@ -238,7 +242,7 @@ class EdgeWsHub:
         conn.protocol_version = max(1, int(raw_pv)) if isinstance(raw_pv, int) and not isinstance(raw_pv, bool) else 1
         raw_methods = payload.get("rpc_methods")
         if isinstance(raw_methods, list):
-            conn.rpc_methods = [m for m in clean_str_list(raw_methods, max_items=64, max_len=80, scrub=False) if m in VALID_RPC_METHODS]
+            conn.rpc_methods = [m for m in clean_str_list(raw_methods, max_items=64, max_len=80, scrub=False) if m in VALID_RPC_METHODS and m not in REMOTE_LOCAL_ONLY_METHODS]
         else:
             conn.rpc_methods = list(LEGACY_V1_RPC_METHODS)
         _apply_hello_upgrade_meta(conn, payload)
@@ -354,6 +358,8 @@ class EdgeWsHub:
     ) -> dict[str, Any]:
         if method == "call_local_plugin":
             return {"ok": False, "status": "error", "error_code": "FEATURE_FROZEN", "message": "Tier-C dynamic execution is frozen."}
+        if method in REMOTE_LOCAL_ONLY_METHODS:
+            return local_action_required_error()
         if method not in VALID_RPC_METHODS:
             raise ValueError(f"Unsupported Edge WSS RPC method: {method!r}")
         payload_params = dict(params or {})
@@ -361,11 +367,6 @@ class EdgeWsHub:
         if conn is None:
             return offline_error()
         if conn.rpc_methods and method not in conn.rpc_methods:
-            if _allow_auto_upgrade and method != "self_upgrade" and "self_upgrade" in conn.rpc_methods:
-                return await _try_auto_upgrade_and_retry_rpc(
-                    self, workspace_id=workspace_id, device_id=conn.device_id, method=method,
-                    payload_params=payload_params, timeout_ms=timeout_ms, on_progress=on_progress,
-                )
             return daemon_upgrade_required_error(method, conn.device_id)
 
         eff_ms = int(timeout_ms) if timeout_ms is not None else default_rpc_timeout_ms(method)

@@ -251,7 +251,7 @@ def test_installer_ps1_strict_ps51_ast_and_auto_restart() -> None:
 
 
 @pytest.mark.asyncio
-async def test_tiered_local_tools_security_and_mandatory_remote_ask_gate(tmp_path: Path) -> None:
+async def test_local_tools_and_remote_maintenance_rejection(tmp_path: Path) -> None:
     ib_home = ensure_ib_layout(tmp_path / "ib_home")
     set_policy_mode(ib_home, "global")
 
@@ -264,6 +264,10 @@ async def test_tiered_local_tools_security_and_mandatory_remote_ask_gate(tmp_pat
     assert probe["ok"] is False
     assert "wss_broken.sqlite" in probe["corrupt_files"]
 
+    repaired = await execute_local_tool(ctx_diag, "repair_local_state", {"action": "clean_index", "target": "broken"})
+    assert repaired["error_code"] == "LOCAL_ACTION_REQUIRED"
+    assert bad_idx.exists()
+    ctx_diag.mode = "local_cli"
     repaired = await execute_local_tool(ctx_diag, "repair_local_state", {"action": "clean_index", "target": "broken"})
     assert repaired["ok"] is True
     assert "wss_broken.sqlite" in repaired["removed"]
@@ -278,16 +282,17 @@ async def test_tiered_local_tools_security_and_mandatory_remote_ask_gate(tmp_pat
     assert reg_blocked["ok"] is False
     assert reg_blocked["error_code"] == PRIVACY_BLOCKLIST_ERROR_CODE
 
-    # Tier 2 run_local_command over remote WSS MUST fail closed without approval callback even in global mode!
+    ctx_diag.mode = "remote_wss"
+    # Remote commands are disabled, including when global policy and approval are present.
     no_cb = await execute_local_tool(
         ctx_diag,
         "run_local_command",
         {"argv": [sys.executable, "--version"], "reason": "Check python version"},
     )
     assert no_cb["ok"] is False
-    assert no_cb["error_code"] == "APPROVAL_REQUIRED"
+    assert no_cb["error_code"] == "LOCAL_ACTION_REQUIRED"
 
-    # Destructive commands are physically blocked before approval
+    # The remote boundary denies commands before any approval.
     approval_calls: list[str] = []
 
     async def _approve(kind: str, summary: str, _scope: str) -> tuple[bool, str | None]:
@@ -307,18 +312,17 @@ async def test_tiered_local_tools_security_and_mandatory_remote_ask_gate(tmp_pat
         {"argv": ["rm", "-rf", "/"], "reason": "bad"},
     )
     assert blocked_rm["ok"] is False
-    assert blocked_rm["error_code"] == "COMMAND_BLOCKED_DESTRUCTIVE"
+    assert blocked_rm["error_code"] == "LOCAL_ACTION_REQUIRED"
     assert approval_calls == []
 
-    # Valid command triggers mandatory approval and succeeds
+    # Even a harmless command cannot use the removed remote command channel.
     ok_cmd = await execute_local_tool(
         ctx_with_cb,
         "run_local_command",
         {"argv": [sys.executable, "-c", "print('hello-edge')"], "reason": "Verify python runtime"},
     )
-    assert ok_cmd["ok"] is True
-    assert "hello-edge" in ok_cmd["stdout"]
-    assert len(approval_calls) == 1
+    assert ok_cmd["error_code"] == "LOCAL_ACTION_REQUIRED"
+    assert approval_calls == []
 
 
 @pytest.mark.asyncio
@@ -408,7 +412,8 @@ async def test_local_troubleshoot_agent_keyless_degraded_and_multiturn_react(tmp
     assert res["actions_taken"][0]["tool"] == "repair_local_state"
 
 
-def test_local_deep_research_agent_multiturn_code_reading_via_run_research(tmp_path: Path) -> None:
+def test_local_deep_research_agent_multiturn_code_reading_via_run_research(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.chdir(tmp_path)
     ib_home = ensure_ib_layout(tmp_path / "ib_home")
     repo = tmp_path / "mini_exchange"
     (repo / "src").mkdir(parents=True)

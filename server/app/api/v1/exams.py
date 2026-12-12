@@ -658,6 +658,8 @@ def _answer_excerpt(submitted: dict) -> str:
 
 async def _finalize_exam(session: AsyncSession, ws: Workspace, exam: Exam, trace, t0: float) -> None:
     """全部题评分成功后的收尾: COMPLETED + 报告小结 + 证据 + 重算能力 + 学习任务。"""
+    if exam.kind == Exam.KIND_VOICE_MOCK:
+        raise ValueError('语音练习不能发布正式评分证据')
     exam.status = Exam.STATUS_COMPLETED
     exam.completed_at = dt.datetime.now(dt.timezone.utc)
     exam.summary = {
@@ -784,6 +786,8 @@ async def submit_exam(
     from app.domains.assessment import jobs
     from app.domains.assessment.versions import save_revision
     exam=await _get_own_exam(session,ws,exam_id,lock=True)
+    if exam.kind == Exam.KIND_VOICE_MOCK:
+        raise HTTPException(409, '语音练习不能通过正式考试入口评分，请核对并保存练习记录。')
     if exam.status=='COMPLETED':
         await session.commit()
         return await _exam_report(session,ws,exam.id)

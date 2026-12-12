@@ -21,15 +21,10 @@ for pkg_rel in ("packages/cli", "packages/codekit"):
 async def test_edge_bundle_manifest_endpoint_and_hello_ack_advertisement() -> None:
     from app.domains.devices.install_scripts import get_edge_bundle_manifest
     from app.domains.devices.ws_hub import EdgeWsHub
-    from app.main import app
-
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-        r = await client.get("/downloads/edge-bundle-manifest.json")
-        assert r.status_code == 200
-        body = r.json()
-        assert body == get_edge_bundle_manifest()
-        assert len(body["combined_fingerprint"]) == 64
-        assert len(body["cli_tarball_sha256"]) == 64
+    # Manual local installs may still fetch the published manifest.
+    body = get_edge_bundle_manifest()
+    assert len(body["combined_fingerprint"]) == 64
+    assert len(body["cli_tarball_sha256"]) == 64
 
     hub = EdgeWsHub()
     sent: list[dict[str, Any]] = []
@@ -52,7 +47,7 @@ async def test_edge_bundle_manifest_endpoint_and_hello_ack_advertisement() -> No
         101,
         {
             "protocol_version": 2,
-            "rpc_methods": ["list_tree", "self_upgrade", "local_diagnose", "local_agent_run"],
+            "rpc_methods": ["list_tree", "local_diagnose"],
             "cli_fingerprint": "abc",
             "combined_fingerprint": "def",
             "auto_upgrade": True,
@@ -60,92 +55,24 @@ async def test_edge_bundle_manifest_endpoint_and_hello_ack_advertisement() -> No
     )
     ack = next(m for m in sent if m.get("type") == "hello_ack")
     assert ack["server_protocol_version"] == 2
-    assert ack["server_bundle"]["combined_fingerprint"] == body["combined_fingerprint"]
+    assert "server_bundle" not in ack
 
 
 @pytest.mark.asyncio
-async def test_dispatch_rpc_auto_upgrades_and_retries_missing_method_transparently() -> None:
+async def test_missing_method_requires_manual_upgrade_without_rpc() -> None:
     from app.domains.devices.ws_hub import EdgeWsHub
-
     hub = EdgeWsHub()
-    old_sent: list[dict[str, Any]] = []
-    new_sent: list[dict[str, Any]] = []
-
-    async def _close(_code: int, _reason: str) -> None:
+    sent = []
+    async def send(frame):
+        sent.append(frame)
+    async def close(*args):
         pass
-
-    async def _new_send(frame: dict[str, Any]) -> None:
-        new_sent.append(frame)
-        if frame.get("type") == "rpc_request" and frame.get("method") == "list_tree":
-            hub.handle_rpc_frame(
-                201,
-                {
-                    "type": "rpc_result",
-                    "request_id": frame["request_id"],
-                    "result": {"entries": [{"path": "src/app.py"}]},
-                },
-            )
-
-    async def _simulate_respawn() -> None:
-        await asyncio.sleep(0.05)
-        await hub.register_connection(
-            device_id=201,
-            workspace_id=1,
-            account_id=1,
-            device_name="Upgraded-Box",
-            send_json=_new_send,
-            close_ws=_close,
-        )
-        await hub.handle_hello(
-            201,
-            {
-                "protocol_version": 2,
-                "rpc_methods": ["self_upgrade", "list_tree", "repo_resolve_or_fetch"],
-            },
-        )
-
-    async def _old_send(frame: dict[str, Any]) -> None:
-        old_sent.append(frame)
-        if frame.get("type") == "rpc_request" and frame.get("method") == "self_upgrade":
-            hub.handle_rpc_frame(
-                201,
-                {
-                    "type": "rpc_result",
-                    "request_id": frame["request_id"],
-                    "result": {"ok": True, "upgraded": True, "needs_restart": True},
-                },
-            )
-            asyncio.create_task(_simulate_respawn())
-
-    await hub.register_connection(
-        device_id=201,
-        workspace_id=1,
-        account_id=1,
-        device_name="Old-V2-Box",
-        send_json=_old_send,
-        close_ws=_close,
-    )
-    # Connected daemon knows `self_upgrade` but lacks `list_tree`
-    await hub.handle_hello(
-        201,
-        {
-            "protocol_version": 2,
-            "rpc_methods": ["fast_search", "self_upgrade"],
-        },
-    )
-
-    progress_events: list[dict[str, Any]] = []
-    res = await hub.dispatch_rpc(
-        workspace_id=1,
-        method="list_tree",
-        params={"repo": "squabble"},
-        on_progress=progress_events.append,
-    )
-    assert res["ok"] is True
-    assert res["result"]["entries"] == [{"path": "src/app.py"}]
-    assert any(m.get("method") == "self_upgrade" for m in old_sent if m.get("type") == "rpc_request")
-    assert any(m.get("method") == "list_tree" for m in new_sent if m.get("type") == "rpc_request")
-    assert any(e.get("stage") == "auto_upgrading_daemon" for e in progress_events)
+    await hub.register_connection(device_id=201, workspace_id=1, account_id=1,
+        device_name="Legacy", send_json=send, close_ws=close)
+    await hub.handle_hello(201, {"protocol_version": 2, "rpc_methods": ["fast_search"]})
+    res = await hub.dispatch_rpc(workspace_id=1, method="list_tree", params={"repo": "demo"})
+    assert res["error_code"] == "DAEMON_UPGRADE_REQUIRED"
+    assert not any(m.get("type") == "rpc_request" for m in sent)
 
 
 @pytest.mark.asyncio
@@ -186,7 +113,7 @@ async def test_edge_agent_workflow_registered_in_harness_and_packs(db_session, t
     reg = bootstrap_all_plugins(reset=True)
     wf = reg.workflows.get("edge_agent")
     assert wf is not None
-    assert {"diagnose", "self_heal", "upgrade", "repair", "run_command", "deep_research"} <= set(wf.actions.keys())
+    assert set(wf.actions) == {"diagnose"}
 
     # Pack allowlist includes edge_agent
     pack_reg = PackRegistry()
@@ -246,7 +173,7 @@ async def test_edge_agent_workflow_registered_in_harness_and_packs(db_session, t
             301,
             {
                 "protocol_version": 2,
-                "rpc_methods": ["local_diagnose", "local_agent_run", "local_repair", "self_upgrade", "deep_research", "run_local_command"],
+                "rpc_methods": ["local_diagnose"],
             },
         )
         ctx = AgentToolContext(workspace_id=test_workspace.id, is_owner=True, channel="web", pack_id="ai-engineering")
@@ -263,10 +190,8 @@ async def test_edge_agent_workflow_registered_in_harness_and_packs(db_session, t
             ctx,
             RunWorkflowArgs(workflow="edge_agent", action="self_heal", params={"problem": "git clone failed with index.lock"}),
         )
-        assert heal["ok"] is True, f"heal failed: {heal}"
-        assert heal["generation_mode"] == "llm_react"
-        assert heal["verified"] is True
-        assert seen_methods == ["local_diagnose", "local_agent_run"]
+        assert heal["ok"] is False
+        assert seen_methods == ["local_diagnose"]
     finally:
         hub.clear()
 
@@ -277,7 +202,7 @@ def test_edge_rpc_and_tool_timeouts_exceed_local_clone_budget():
     from app.domains.devices.ws_protocol import default_rpc_timeout_ms
     from codekit.git_fetch import DEFAULT_CLONE_TIMEOUT_S
 
-    for method in ("repo_resolve_or_fetch", "deep_research", "local_agent_run", "run_local_command"):
+    for method in ("repo_resolve_or_fetch",):
         rpc_s = default_rpc_timeout_ms(method) / 1000.0
         assert rpc_s > DEFAULT_CLONE_TIMEOUT_S, f"{method} rpc timeout {rpc_s}s <= clone timeout {DEFAULT_CLONE_TIMEOUT_S}s"
         assert float(PROPOSE_RESOURCE_CHANGE_SPEC.timeout_seconds or 0.0) > rpc_s

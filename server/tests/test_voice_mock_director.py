@@ -393,8 +393,8 @@ async def test_consulting_voice_mock_exhibit_stuck_assisted_vs_independent_skill
     assert fin["calibration_questions"][0]["assisted"] is True
     assert fin["calibration_questions"][1]["assisted"] is False
 
-    # Confirm transcript -> TRANSCRIPT_CONFIRMED -> rubric_judge runs unmodified -> updates SkillState ONLY for unassisted!
-    # Re-assign calibration #1's skill to a distinct skill if needed, or verify exact evidence independence!
+    # Confirming voice practice preserves originals without calling a judge or publishing evidence.
+    # Assistance labels describe this practice only.
     conf = await vmw.run_voice_mock_action(
         "confirm_transcript",
         db_session,
@@ -408,43 +408,18 @@ async def test_consulting_voice_mock_exhibit_stuck_assisted_vs_independent_skill
         },
     )
     assert conf["ok"] is True
-    assert len(judge_calls) == 2
-
+    assert judge_calls == []
     await db_session.refresh(exam_row)
-    assert exam_row.status == Exam.STATUS_COMPLETED
-    eq1, eq2 = exam_row.questions[0], exam_row.questions[1]
-    assert (eq1.frozen_snapshot or {}).get("independence", {}).get("eligible_for_independent_verification") is False
-    assert (eq1.frozen_snapshot or {}).get("assistance", {}).get("used") is True
-    assert (eq2.frozen_snapshot or {}).get("independence", {}).get("eligible_for_independent_verification") is True
-
-    # Verify SkillState only updated from unassisted calibration question (eq2), NOT assisted eq1!
+    assert exam_row.status == Exam.STATUS_COMPLETED and exam_row.score is None
+    assert all(not eq.frozen_snapshot for eq in exam_row.questions)
     evs = (await db_session.scalars(select(Evidence).where(Evidence.workspace_id == ws.id, Evidence.source_ref.like(f"exam:{exam_id}#%")))).all()
-    assert len(evs) == 2
-    ev_by_ref = {e.source_ref: e for e in evs}
-    assert ev_by_ref[f"exam:{exam_id}#q1"].meta["independent"] is False
-    assert ev_by_ref[f"exam:{exam_id}#q2"].meta["independent"] is True
-
-    # Battle report includes real cost & 1 PolicyDecisionCard batch ToolInvocation for RETEST
+    assert evs == []
     report = conf["battle_report"]
-    assert "cost_summary" in report
-    assert "jd_match" in report
-    assert "block_breakdown" in report
-    assert "scripts_90s" in report
-    batch_prop = report.get("retest_batch_proposal")
-    assert batch_prop is not None and batch_prop["invocation_id"]
-    inv_row = await db_session.get(ToolInvocation, batch_prop["invocation_id"])
-    assert inv_row is not None and inv_row.status == ToolInvocation.STATUS_PENDING
-
-    # Approving batch proposal creates LearningTask + 1/3/7d RETEST
-    approved = await approve_tool_invocation(db_session, ws.id, inv_row.id, channel="web", is_owner=True)
-    assert approved["status"] == ToolInvocation.STATUS_EXECUTED
-    retests = (
-        await db_session.scalars(
-            select(LearningTask).where(LearningTask.workspace_id == ws.id, LearningTask.kind == LearningTask.KIND_RETEST)
-        )
-    ).all()
-    assert len(retests) >= 3  # 1, 3, 7 day RETEST chain
-
+    assert report["assessment_mode"] == "PRACTICE" and report["independent_coverage"] == 0
+    assert report["score"] is None and report["jd_match"]["score_pct"] is None
+    assert report["cost_summary"]["total_cost_cny"] is None
+    assert report["scripts_90s"] == [] and report["retest_batch_proposal"] is None
+    assert report["calibration_results"][0]["assisted"] is True
 
 @pytest.mark.asyncio
 async def test_assisted_only_calibration_never_updates_skill_state(monkeypatch, db_session, test_workspace) -> None:
@@ -622,9 +597,10 @@ async def test_daily_mock_limit_blocks_third_run_and_allows_byok_and_24h_pause_a
 
     resumed = await vmw.run_voice_mock_action("resume", db_session, ctx, {"session_id": sid})
     assert resumed["ok"] is True
-    assert resumed["auto_finished"] is True
+    assert resumed["auto_finished"] is False
+    assert resumed["confirmation_required"] is True
     assert resumed["reason"] == "paused_over_24h"
-    assert "battle_report" in resumed
+    assert "battle_report" not in resumed
 
 
 @pytest.mark.asyncio
@@ -782,7 +758,8 @@ async def test_voice_mock_owner_byok_frozen_snapshot_and_judge_error_422(db_sess
                     "reasoning": "Frozen snapshot verified",
                 }
 
-            monkeypatch.setattr(vmw, "judge_frozen_answer", _fake_judge)
+            monkeypatch.setattr(vmw, "judge_frozen_answer", _fake_judge, raising=False)
+            await client.post(f"/api/v1/voice-mock/{sid}/finish", json={})
             conf = await client.post(
                 f"/api/v1/voice-mock/{sid}/confirm-transcript",
                 json={"confirmations": [{"order_no": eq.order_no, "transcript": "使用幂等键防重放。"}]},
@@ -791,16 +768,17 @@ async def test_voice_mock_owner_byok_frozen_snapshot_and_judge_error_422(db_sess
             cal = conf.json()["battle_report"]["calibration_results"][0]
             assert cal["title"] == orig_title
 
-            # AssessmentJudgeError MUST map to 422 rather than 404!
+            # Repeated confirmation must not call a judge or replace the original receipt.
             async def _err_judge(*args, **kwargs):
                 raise AssessmentJudgeError("RUBRIC_INVALID", "Rubric contract mismatch")
 
-            monkeypatch.setattr(vmw, "judge_frozen_answer", _err_judge)
+            monkeypatch.setattr(vmw, "judge_frozen_answer", _err_judge, raising=False)
             bad = await client.post(
                 f"/api/v1/voice-mock/{sid}/confirm-transcript",
                 json={"confirmations": [{"order_no": eq.order_no, "transcript": "重评触发裁判异常。"}]},
             )
-            assert bad.status_code == 422
+            assert bad.status_code == 200
+            assert bad.json() == conf.json()  # Duplicate confirmation returns the original receipt.
     finally:
         for k, prev in (("llm", orig_llm_val), ("llm_sharing", orig_sharing_val)):
             cur = await db_session.get(AppSetting, k)

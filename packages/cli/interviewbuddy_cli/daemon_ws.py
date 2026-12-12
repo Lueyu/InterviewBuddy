@@ -80,26 +80,27 @@ from interviewbuddy_cli.state_db import ensure_ib_layout, load_config, load_devi
 
 logger = logging.getLogger(__name__)
 
+REMOTE_LOCAL_ONLY_METHODS = frozenset({"self_upgrade", "local_repair", "local_agent_run", "run_local_command", "deep_research"})
+
+def _local_action_required() -> dict[str, Any]:
+    return {"_rpc_error": True, "error_code": "LOCAL_ACTION_REQUIRED",
+            "message": "Start this action yourself in a trusted local terminal; remote approval and force cannot enable it."}
+
 PROTOCOL_VERSION = 2
 SUPPORTED_RPC_METHODS: frozenset[str] = frozenset(
     {
         "call_local_plugin",
-        "deep_research",
         "fast_search",
         "git_forensics",
         "list_tree",
-        "local_agent_run",
         "local_diagnose",
-        "local_repair",
         "read_skeletons",
         "read_slices",
         "read_symbol_slice",
         "repo_resolve_or_fetch",
-        "run_local_command",
         "run_readonly_command",
         "sandbox_run",
         "search_text",
-        "self_upgrade",
     }
 )
 _CLONE_SLUG_HASH_RE = re.compile(r"-[0-9a-fA-F]{10}$")
@@ -243,9 +244,7 @@ class EdgeDaemonWsClient:
         self._active_tasks: set[asyncio.Task[Any]] = set()
 
     def _is_auto_upgrade_active(self) -> bool:
-        if self._auto_upgrade_override is not None:
-            return bool(self._auto_upgrade_override)
-        return is_auto_upgrade_enabled(self.ib_home)
+        return False
 
     @property
     def is_connected(self) -> bool:
@@ -302,9 +301,7 @@ class EdgeDaemonWsClient:
                 "local_plugins",
                 "heterogeneous_docs",
                 "readonly_exec",
-                "local_agent",
-                "self_upgrade",
-            ],
+                    ],
             "plugins": self.plugin_host.export_public_manifests(),
         }
 
@@ -549,7 +546,7 @@ class EdgeDaemonWsClient:
                     self._cloud_plugin_policies[str(p_ov["plugin_id"])] = dict(p_ov)
             self._hello_ack_event.set()
             self._schedule_offline_drain()
-            self._schedule_handshake_self_heal(msg)
+            # Handshake is informational; never install or restart from cloud metadata.
             return
         if mtype == "drain_tasks":
             self._schedule_offline_drain()
@@ -637,6 +634,11 @@ class EdgeDaemonWsClient:
         request_id = str(frame.get("request_id") or "")
         method = str(frame.get("method") or "")
         params = frame.get("params") if isinstance(frame.get("params"), Mapping) else {}
+        if method in REMOTE_LOCAL_ONLY_METHODS:
+            error = _local_action_required()
+            await self._send_json({"type": "rpc_error", "request_id": request_id,
+                                   "error_code": error["error_code"], "message": error["message"]})
+            return
 
         try:
             arg_chk = scan_arguments_for_blocked_paths(params, home_dir=self.home_dir)
@@ -1569,37 +1571,7 @@ class EdgeDaemonWsClient:
         }
 
     async def _rpc_deep_research(self, request_id: str, params: Mapping[str, Any]) -> dict[str, Any]:
-        repo_root, _, err = await self._check_repo_policy_and_ask(
-            request_id=request_id,
-            action_kind="deep_research",
-            repo=str(params.get("repo") or "") or None,
-        )
-        if err is not None or repo_root is None:
-            return err or {"_rpc_error": True, "error_code": "REPO_NOT_FOUND", "message": "Repo missing"}
-
-        await self._send_json(
-            {"type": "rpc_progress", "request_id": request_id, "progress": {"stage": "indexing", "repo": repo_root.name}}
-        )
-        res = await asyncio.to_thread(
-            run_research,
-            repo_root,
-            ib_home=self.ib_home,
-            deep=bool(params.get("deep", True)),
-            allow_excerpts=bool(params.get("allow_excerpts", True)),
-            home_dir=self.home_dir,
-            llm_caller=self._local_agent_llm_caller,
-        )
-        return {
-            "repo": repo_root.name,
-            "generation_mode": res["generation_mode"],
-            "tokens_used": res["tokens_used"],
-            "llm_calls": int(res.get("llm_calls") or 0),
-            "agent_mode": str(res.get("agent_mode") or "local_react"),
-            "agent_steps": int(res.get("agent_steps") or 0),
-            "grounding": res["grounding"],
-            "preview": res["preview"],
-            "card": res["card"],
-        }
+        return _local_action_required()
 
     def _build_remote_agent_ctx(
         self,
@@ -1661,103 +1633,13 @@ class EdgeDaemonWsClient:
         return {"scheduled": True, "delay_seconds": delay_seconds}
 
     def _schedule_handshake_self_heal(self, hello_ack_msg: Mapping[str, Any]) -> None:
-        if not self._is_auto_upgrade_active() or self._respawn_scheduled:
-            return
-        task = asyncio.create_task(self._maybe_handshake_self_heal(dict(hello_ack_msg)))
-        self._active_tasks.add(task)
-        task.add_done_callback(self._active_tasks.discard)
+        return
 
     async def _maybe_handshake_self_heal(self, hello_ack_msg: Mapping[str, Any]) -> None:
-        async with self._upgrade_lock:
-            if self._stop_event.is_set() or self._respawn_scheduled:
-                return
-            # 1. Zero-download hot-restart if on-disk installed code already differs from boot-time code
-            drift = check_disk_code_drift()
-            if drift["drifted"]:
-                logger.info("Detected on-disk CLI code drift; scheduling zero-download hot respawn.")
-                self._schedule_clean_respawn(delay_seconds=0.25)
-                return
-
-            # 2. Same-origin SHA-256 verified auto-upgrade if server bundle fingerprint drifted
-            srv_bundle = hello_ack_msg.get("server_bundle")
-            if not isinstance(srv_bundle, Mapping):
-                return
-            srv_fp = str(srv_bundle.get("combined_fingerprint") or "").strip()
-            if not srv_fp or srv_fp == PROCESS_COMBINED_FINGERPRINT:
-                return
-
-            policy = load_device_policy(self.ib_home)
-            if get_policy_mode(policy) == "ask":
-                approved, _deny = await self._await_cross_device_ask_approval(
-                    request_id=f"auto_upgrade_{uuid4().hex[:10]}",
-                    action_kind="self_upgrade",
-                    target_summary=f"Auto-upgrade local CLI from pinned server {self.server_url} ({srv_fp[:12]})",
-                    scope_key="self_upgrade:same_origin",
-                )
-                if not approved:
-                    return
-
-            res = await asyncio.to_thread(
-                perform_same_origin_self_upgrade,
-                self.ib_home,
-                server_url=self.server_url,
-                expected_manifest=srv_bundle,
-                force=False,
-                http_client=self._upgrade_http_client,
-                pip_installer=self._upgrade_pip_installer,
-            )
-            if res.get("ok") and res.get("needs_restart"):
-                self._schedule_clean_respawn(delay_seconds=0.25)
+        return
 
     async def _rpc_self_upgrade(self, request_id: str, params: Mapping[str, Any]) -> dict[str, Any]:
-        # Strictly ignore any URL in params — ALWAYS pin to local `self.server_url`.
-        force = bool(params.get("force", False))
-        respawn = bool(params.get("respawn", True))
-        expected_manifest = params.get("server_bundle") if isinstance(params.get("server_bundle"), Mapping) else None
-
-        if not self._is_auto_upgrade_active() and not force:
-            return {
-                "_rpc_error": True,
-                "error_code": "AUTO_UPGRADE_DISABLED",
-                "message": "本地配置已关闭 `auto_upgrade`，请手动运行安装脚本或 `interviewbuddy daemon upgrade --force`。",
-            }
-
-        policy = load_device_policy(self.ib_home)
-        if get_policy_mode(policy) == "ask":
-            approved, deny_code = await self._await_cross_device_ask_approval(
-                request_id=request_id,
-                action_kind="self_upgrade",
-                target_summary=f"Upgrade local CLI from paired server {self.server_url}",
-                scope_key="self_upgrade:same_origin",
-            )
-            if not approved:
-                return {
-                    "_rpc_error": True,
-                    "error_code": deny_code or "USER_DENIED_UPGRADE",
-                    "message": "用户在跨端审批中拒绝了本次本地 CLI 自升级。",
-                }
-
-        async with self._upgrade_lock:
-            await self._send_progress(request_id, {"stage": "upgrading_cli", "server_url": self.server_url})
-            res = await asyncio.to_thread(
-                perform_same_origin_self_upgrade,
-                self.ib_home,
-                server_url=self.server_url,
-                expected_manifest=expected_manifest,
-                force=force,
-                http_client=self._upgrade_http_client,
-                pip_installer=self._upgrade_pip_installer,
-            )
-            if not res.get("ok"):
-                return {
-                    "_rpc_error": True,
-                    "error_code": str(res.get("error_code") or "SELF_UPGRADE_FAILED"),
-                    "message": str(res.get("message") or "Local CLI self-upgrade failed."),
-                }
-            if res.get("needs_restart") and respawn:
-                await self._send_progress(request_id, {"stage": "restarting_daemon"})
-                res["respawn"] = self._schedule_clean_respawn(delay_seconds=0.35)
-            return res
+        return _local_action_required()
 
     async def _rpc_local_diagnose(self, request_id: str, params: Mapping[str, Any]) -> dict[str, Any]:
         ctx = self._build_remote_agent_ctx(request_id, allow_repair=False, allow_shell=False)
@@ -1781,52 +1663,13 @@ class EdgeDaemonWsClient:
         return out
 
     async def _rpc_local_repair(self, request_id: str, params: Mapping[str, Any]) -> dict[str, Any]:
-        tool_name = str(params.get("tool") or "").strip()
-        allowed_repair_tools = {"self_upgrade_cli", "restart_daemon", "repair_local_state", "register_local_repo"}
-        if tool_name not in allowed_repair_tools:
-            return {
-                "_rpc_error": True,
-                "error_code": "INVALID_REPAIR_TOOL",
-                "message": f"Repair tool must be one of {sorted(allowed_repair_tools)}, got {tool_name!r}.",
-            }
-        tool_args = params.get("arguments") if isinstance(params.get("arguments"), Mapping) else {}
-        ctx = self._build_remote_agent_ctx(request_id, allow_repair=True, allow_shell=False)
-        res = await execute_local_tool(ctx, tool_name, tool_args)
-        if not res.get("ok"):
-            return {
-                "_rpc_error": True,
-                "error_code": str(res.get("error_code") or "LOCAL_REPAIR_FAILED"),
-                "message": str(res.get("message") or "Local repair action failed."),
-            }
-        return res
+        return _local_action_required()
 
     async def _rpc_local_agent_run(self, request_id: str, params: Mapping[str, Any]) -> dict[str, Any]:
-        problem = str(params.get("problem") or "Diagnose local daemon & repo environment health.").strip()
-        allow_repair = bool(params.get("allow_repair", True))
-        allow_shell = bool(params.get("allow_shell", True))
-        max_steps = max(2, min(int(params.get("max_steps") or 8), 12))
-        ctx = self._build_remote_agent_ctx(request_id, allow_repair=allow_repair, allow_shell=allow_shell)
-        return await run_local_troubleshoot_agent(
-            self.ib_home,
-            problem,
-            ctx=ctx,
-            allow_repair=allow_repair,
-            allow_shell=allow_shell,
-            auto_approve_local_shell=False,
-            max_steps=max_steps,
-            llm_caller=self._local_agent_llm_caller,
-        )
+        return _local_action_required()
 
     async def _rpc_run_local_command(self, request_id: str, params: Mapping[str, Any]) -> dict[str, Any]:
-        ctx = self._build_remote_agent_ctx(request_id, allow_repair=True, allow_shell=True)
-        res = await execute_local_tool(ctx, "run_local_command", params)
-        if not res.get("ok") and res.get("error_code"):
-            return {
-                "_rpc_error": True,
-                "error_code": str(res["error_code"]),
-                "message": str(res.get("message") or "Local command execution rejected or failed."),
-            }
-        return res
+        return _local_action_required()
 
     async def _rpc_call_local_plugin(self, request_id: str, params: Mapping[str, Any]) -> dict[str, Any]:
         plugin_id = str(params.get("plugin_id") or "").strip()

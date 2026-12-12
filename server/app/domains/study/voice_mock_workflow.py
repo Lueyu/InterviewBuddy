@@ -1,4 +1,4 @@
-"""Elastic 30-Min Voice Mock workflow, calibration grading, Battle Report & RETEST batch HITL (M2)."""
+"""Voice practice workflow; formal grading and evidence publication are frozen."""
 from __future__ import annotations
 from app.platform.runtime.product_boundary import require_new_pack
 
@@ -9,27 +9,21 @@ from types import SimpleNamespace
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.ai.eval.rubric_judge import judge_frozen_answer
 from app.ai.harness.contracts import OpSpec, WorkflowSpec
-from app.ai.harness.policy import PolicyEngine, PolicyTarget
 from app.ai.harness.workflow.mock_graph import advance_voice_mock_director, extract_voice_mock_signal
 from app.ai.llm.adapter import AgentAdapter
 from app.ai.llm.billing import BillingScope
 from app.ai.llm.model_registry import resolve_effective_llm_config
 from app.ai.packs import load_pack_dir, resolve_pack_id_for_workspace, resolve_packs_root
-from app.domains.assessment.competency import recompute_skill_states
-from app.domains.assessment.jobs import apply_result
-from app.domains.assessment.versions import digest, question_snapshot, save_revision
-from app.domains.assessment.worker.evaluator import rule_result
+from app.domains.assessment.versions import question_snapshot, save_revision
 from app.domains.bank.taxonomy import ensure_workspace_skills
-from app.models import Evidence, Exam, ExamAnswer, ExamQuestion, JdSource, LearningTask, PrivateModelCall, ProjectCard, Question, StudySession, Workspace
+from app.models import Exam, ExamQuestion, JdSource, ProjectCard, Question, StudySession, Workspace
 from app.platform.runtime.profile import get_profile_defaults
 
 LOCAL_TZ = timezone(timedelta(hours=8))
-ASR_COST_PER_MIN_CNY, TTS_COST_PER_1K_CHARS_CNY, NANO_CNY = 0.015, 0.02, 1_000_000_000
 DEFAULT_VOICE_DAILY_MOCK_LIMIT = 2
 
 
@@ -217,7 +211,7 @@ async def _save_eq_revision(session: AsyncSession, eq: ExamQuestion, text: str):
 
 async def _resolve_session_and_exam(session: AsyncSession, ws_id: int, sid: int | None) -> tuple[StudySession, Exam]:
     if not sid: raise ValueError("session_id is required")
-    sess_row = await session.get(StudySession, int(sid))
+    sess_row = await session.scalar(select(StudySession).where(StudySession.id == int(sid)).with_for_update())
     if sess_row is None or sess_row.workspace_id != ws_id: raise ValueError("Voice mock session not found")
     exam_row = await session.get(Exam, int(((sess_row.context or {}).get("voice_mock") or {}).get("exam_id") or 0))
     if exam_row is None or exam_row.workspace_id != ws_id: raise ValueError("Linked voice mock exam not found")
@@ -225,144 +219,66 @@ async def _resolve_session_and_exam(session: AsyncSession, ws_id: int, sid: int 
 
 
 async def _score_calibration_exam(
-    session: AsyncSession, ws: Workspace, exam_row: Exam, vm_state: dict[str, Any], confirmations: list[dict[str, Any]],
+    session: AsyncSession, ws: Workspace, exam_row: Exam, vm_state: dict[str, Any],
+    confirmations: list[dict[str, Any]],
 ) -> tuple[list[dict[str, Any]], int]:
-    now = datetime.now(timezone.utc)
-    conf_by_no = {int(c.get("order_no")): c for c in confirmations if c.get("order_no") is not None}
-    assisted_nos = {int(x) for x in (vm_state.get("assisted_order_nos") or [])}
-    cal_answers = vm_state.get("cal_answers") or {}
-    llm_cfg = await _resolve_llm_cfg_for_ws(session, ws.id)
-
-    adapter, eqs = AgentAdapter(), list(exam_row.questions or [])
-    total_pts, gained_pts, unassisted_count, cal_results = 0.0, 0.0, 0, []
-    exam_row.status = Exam.STATUS_TRANSCRIPT_CONFIRMED
-    await session.flush()
-
+    """Keep practice confirmation separate from the formal assessment kernel."""
+    eqs = list(exam_row.questions or [])
+    numbers = [c.get("order_no") for c in confirmations]
+    if any(type(n) is not int for n in numbers) or len(numbers) != len(set(numbers)) or set(numbers) != {e.order_no for e in eqs}:
+        raise ValueError("请逐题确认转写；题号不能缺失、重复或超出本场范围。")
+    by_no = {c["order_no"]: c for c in confirmations}
+    results = []
     for eq in eqs:
-        q = eq.question
-        saved, conf = cal_answers.get(str(eq.order_no)) or {}, conf_by_no.get(eq.order_no, {})
-        raw_txt = str(saved.get("raw_transcript") or (eq.answer.transcript if eq.answer else "") or "")
-        final_txt = str(conf.get("transcript") if conf.get("transcript") is not None else (saved.get("transcript") or raw_txt)).strip()
-        is_major = bool(conf.get("is_major_edit")) or (bool(conf.get("edit_reason")) and bool(raw_txt.strip()) and final_txt != raw_txt.strip())
-        was_stuck = eq.order_no in assisted_nos
-        assisted = was_stuck or is_major
-        assistance = ({"used": True, "hint_used": was_stuck, "ai_declared": is_major, "kind": "stuck_button" if was_stuck else "major_edit", "edit_reason": str(conf.get("edit_reason") or "")} if assisted else {})
-        if not assisted:
-            unassisted_count += 1
-        rev = await _save_eq_revision(session, eq, final_txt)
-        snap = dict(eq.creation_snapshot or {})
-        if not isinstance(snap.get("rubric"), dict) or not snap.get("question_version"):
-            assert q is not None
-            await session.refresh(q, ["skill"])
-            snap = {**question_snapshot(q, private_library_practice=True), **snap}
-        qtype = str(snap.get("qtype") or (q.qtype if q else "open"))
-        q_title = str(snap.get("title") or (q.title if q else f"Q{eq.order_no}"))
-        q_skill_id = snap.get("skill_id") if snap.get("skill_id") is not None else (q.skill_id if q else None)
-        q_skill = str(snap.get("skill_name") or (q.topic if q else ""))
-        canon_qid = snap.get("canonical_question_id") or (q.canonical_question_id if q else None) or eq.question_id
-        eq.frozen_snapshot = {
-            **snap, "submitted_answer": {"text_answer": final_txt, "transcript": final_txt},
-            "answer_revision_id": rev.id, "answer_revision": rev.revision, "answer_hash": digest(final_txt),
-            "assessment_mode": "OFFICIAL", "assistance": assistance,
-            "independence": {"eligible_for_independent_verification": not assisted, "canonical_question_id": canon_qid},
-        }
-        if not final_txt:
-            res = {"points": 0.0, "max_points": float(snap["rubric"].get("max_points", 5.0)), "verdict": "WRONG", "judge_version": "rule-v2", "validation_status": "VALID", "calibration_status": "CALIBRATED", "hit": [], "missing": [c["title"] for c in snap["rubric"].get("criteria", [])], "reasoning": "本题未录得有效作答文本。"}
-        elif qtype in ("mcq", "single_choice", "multi_choice", "fill_blank", "spot_bug"):
-            res = rule_result({**snap, "submitted_answer": {"text_answer": final_txt}})
-        else:
-            res = await judge_frozen_answer(
-                adapter, question_id=eq.question_id or (q.id if q else 0), answer_revision_id=rev.id, title=q_title,
-                skill_name=q_skill, rubric=snap["rubric"], text=final_txt, llm_config=llm_cfg,
-                session=session, billing_scope=BillingScope(ws.id, f"voice_mock:{exam_row.id}:q{eq.order_no}"),
-                question_version=snap.get("question_version"),
-            )
-        if eq.answer is None:
-            eq.answer = ExamAnswer(exam_question_id=eq.id, text_answer=final_txt, transcript=final_txt); session.add(eq.answer); await session.flush()
-        apply_result(eq.answer, res)
-        pts, mx, verdict = float(res.get("points") or 0.0), float(res.get("max_points") or 5.0), str(res.get("verdict") or "PARTIAL")
-        total_pts += mx; gained_pts += pts
-        support = {"CORRECT": 0.6, "PARTIAL": 0.15, "WRONG": -0.4}.get(verdict, 0.0)
-        grade = "VERIFIED" if verdict == "CORRECT" else ("MEDIUM" if verdict == "PARTIAL" else "LOW")
-        if res.get("judge_version") in ("judge-v2", "rule-v2") and (eq.answer.feedback or {}).get("calibration_status") not in ("CALIBRATED", "HUMAN_CALIBRATED"):
-            grade, support = "OBSERVED_UNCALIBRATED", 0.0
-        session.add(Evidence(
-            short_code=f"EV-X{exam_row.id}-{eq.order_no}", workspace_id=ws.id, skill_id=q_skill_id, kind="EXAM_ANSWER",
-            title=f"{exam_row.title} Q{eq.order_no}: {q_title[:50]}", detail=f"判定 {verdict}, 得分 {pts}/{mx}",
-            grade=grade, support=support, source_ref=f"exam:{exam_row.id}#q{eq.order_no}", occurred_at=now,
-            meta={
-                "assessed": True, "exam_id": exam_row.id, "exam_question_id": eq.id, "question_id": eq.question_id,
-                "canonical_question_id": canon_qid, "score": pts, "max_points": mx,
-                "judge_version": res.get("judge_version", "judge-v2"), "qtype": qtype, "missed_criteria": res.get("missing") or [],
-                "answer_excerpt": final_txt[:500], "reasoning": res.get("reasoning", ""), "answer_revision_id": rev.id,
-                "question_version": snap.get("question_version"), "rubric_version": snap["rubric"].get("rubric_version", "v2"),
-                "calibration_status": res.get("calibration_status", "CALIBRATED"), "validation_status": res.get("validation_status", "VALID"),
-                "assessment_mode": "OFFICIAL", "independent": not assisted, "assistance": assistance,
-            },
-        ))
-        cal_results.append({"order_no": eq.order_no, "question_id": eq.question_id, "skill_id": q_skill_id, "title": q_title, "assisted": assisted, "score": pts, "max_points": mx, "verdict": verdict, "missed": list(res.get("missing") or []), "reasoning": res.get("reasoning", "")})
-    exam_row.total_points, exam_row.gained_points, exam_row.score, exam_row.status, exam_row.completed_at = total_pts, gained_pts, (round((gained_pts / total_pts) * 100.0, 1) if total_pts > 0 else None), Exam.STATUS_COMPLETED, now
+        saved = (vm_state.get("cal_answers") or {}).get(str(eq.order_no)) or {}
+        conf = by_no[eq.order_no]
+        if not isinstance(conf.get("transcript"), str):
+            raise ValueError("请明确确认每题转写文本，空答也需确认。")
+        original = str(saved.get("raw_transcript") or (eq.answer.transcript if eq.answer else "") or "")
+        text = conf["transcript"].strip()
+        edited = text != str(saved.get("transcript") or original).strip()
+        assisted = eq.order_no in (vm_state.get("assisted_order_nos") or []) or bool(conf.get("is_major_edit")) or edited
+        results.append({"order_no": eq.order_no, "exam_question_id": eq.id, "question_id": eq.question_id,
+            "answer_revision_id": saved.get("answer_revision_id"),
+            "title": (eq.creation_snapshot or {}).get("title") or f"Q{eq.order_no}",
+            "raw_transcript": original, "transcript": text, "assisted": assisted, "edited": edited,
+            "empty": not bool(text), "score": None, "max_points": None,
+            "assessment_mode": "PRACTICE", "independent": False})
+    exam_row.total_points = 0.0  # Non-null storage field; no scoring scale is published.
+    exam_row.gained_points = exam_row.score = None
+    exam_row.status, exam_row.completed_at = Exam.STATUS_COMPLETED, datetime.now(timezone.utc)
     await session.flush()
-    if unassisted_count > 0: await recompute_skill_states(session, ws.id)
-    return cal_results, unassisted_count
+    return results, 0
 
-async def build_voice_mock_battle_report(session: AsyncSession, ws: Workspace, sess_row: StudySession, exam_row: Exam, cal_results: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+
+async def build_voice_mock_battle_report(
+    session: AsyncSession, ws: Workspace, sess_row: StudySession, exam_row: Exam,
+    cal_results: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
     vm = (sess_row.context or {}).get("voice_mock") or {}
-    cal_list = cal_results if cal_results is not None else vm.get("calibration_results") or []
-    started_at = exam_row.created_at or (datetime.now(timezone.utc) - timedelta(hours=1))
-    nano_sum = await session.scalar(select(func.coalesce(func.sum(PrivateModelCall.charged_nano_cny), 0)).where(PrivateModelCall.workspace_id == ws.id, PrivateModelCall.created_at >= started_at))
-    llm_cny, asr_sec, tts_chars = round(float(nano_sum or 0) / NANO_CNY, 4), float(vm.get("asr_seconds") or 0.0), int(vm.get("tts_chars") or 0)
-    asr_cny, tts_cny = round((asr_sec / 60.0) * ASR_COST_PER_MIN_CNY, 4), round((tts_chars / 1000.0) * TTS_COST_PER_1K_CHARS_CNY, 4)
-    cards = (await session.scalars(select(ProjectCard).where(ProjectCard.workspace_id == ws.id).limit(2))).all()
-    anchor = cards[0].summary if cards else "结合具体延迟/成本量化指标先给结论，再展开方案取舍。"
-    scripts_90s = [
-        {"title": f"90秒重构话术 · {it.get('title', '标尺题')}", "script": f"结论先行：{anchor}（重点补齐：{', '.join(it.get('missed') or ['量化指标与取舍边界'])}）", "evidence_ref": f"project_card:{cards[0].card_id}" if cards else None}
-        for it in cal_list if it.get("assisted") or it.get("missed") or it.get("verdict") != "CORRECT"
-    ] or [{"title": "90秒高分总结范式", "script": f"结论先行：{anchor}", "evidence_ref": None}]
-    blocks: dict[str, int] = {}
-    for t in vm.get("turn_logs") or []: blocks[str(t.get("block_id") or "general")] = blocks.get(str(t.get("block_id") or "general"), 0) + 1
-    score_pct = exam_row.score if exam_row.score is not None else round(min(92.0, 55.0 + 4.0 * int(vm.get("valid_qa_count") or 0)), 1)
-    return {
-        "exam_id": exam_row.id, "session_id": sess_row.id, "score": score_pct, "jd_match": {"score_pct": score_pct, "summary": "已完成结构化语音实战评估，请查看薄弱项与90秒嘴替话术。"},
-        "block_breakdown": [{"block_id": k, "title": k, "turns": v} for k, v in blocks.items()], "calibration_results": cal_list, "habit_hits": list(vm.get("habit_hits") or []), "scripts_90s": scripts_90s,
-        "cost_summary": {"total_cost_cny": round(llm_cny + asr_cny + tts_cny, 4), "llm_cost_cny": llm_cny, "asr_cost_cny": asr_cny, "tts_cost_cny": tts_cny, "asr_seconds": round(asr_sec, 1), "tts_chars": tts_chars},
-    }
+    practice_results = [{**item, "score": None, "max_points": None, "independent": False,
+                         "assessment_mode": "PRACTICE"}
+                        for item in (cal_results if cal_results is not None else vm.get("calibration_results") or [])]
+    blocks = {}
+    for turn in vm.get("turn_logs") or []:
+        key = str(turn.get("block_id") or "general")
+        blocks[key] = blocks.get(key, 0) + 1
+    return {"exam_id": exam_row.id, "session_id": sess_row.id, "assessment_mode": "PRACTICE",
+        "score": None, "independent_coverage": 0, "valid_answer_count": int(vm.get("valid_qa_count") or 0),
+        "jd_match": {"score_pct": None, "summary": "本场为语音练习，未做独立测评或岗位匹配评估。"},
+        "block_breakdown": [{"block_id": k, "title": k, "turns": v} for k, v in blocks.items()],
+        "calibration_results": practice_results,
+        "habit_hits": list(vm.get("habit_hits") or []), "scripts_90s": [], "retest_batch_proposal": None,
+        "cost_summary": {"total_cost_cny": None, "llm_cost_cny": None, "asr_cost_cny": None,
+            "tts_cost_cny": None, "asr_seconds": vm.get("asr_seconds"), "tts_chars": vm.get("tts_chars"),
+            "status": "UNKNOWN", "reason": "缺少按本场调用关联的完整计费账本。"}}
 
 async def build_retest_batch_proposal(session: AsyncSession, ctx: Any, sess_row: StudySession, exam_row: Exam, report: dict[str, Any]) -> dict[str, Any]:
-    from app.ai.harness.tools.generic.errors import build_policy_principal, build_runtime_capabilities, persist_policy_proposal, resolve_pack_contract
+    raise ValueError("语音练习未发布正式评分，不能生成正式复测计划。")
 
-    register_voice_mock_runtime_hooks()
-    ws_id = _ctx_ws_id(ctx); ws = await session.get(Workspace, ws_id); assert ws is not None
-    pack_id = resolve_pack_id_for_workspace(ws); tool_ctx = _tool_ctx(ctx, ws_id, sess_row.id, pack_id)
-    decision = PolicyEngine().decide(build_policy_principal(tool_ctx), build_runtime_capabilities(tool_ctx), resolve_pack_contract(tool_ctx), PolicyTarget(name="voice_mock_retest_batch", risk="T2", undo_supported=False))
-    weak_items = [{"title": r["title"], "skill_id": r.get("skill_id"), "criterion": (r.get("missed") or ["结构化与量化深度"])[0]} for r in (report.get("calibration_results") or []) if r.get("assisted") or r.get("missed") or r.get("verdict") != "CORRECT"] or [{"title": f"语音模拟复测：{exam_row.title}", "skill_id": None, "criterion": "独立复测保持状态"}]
-    res = await persist_policy_proposal(
-        session, ctx=tool_ctx, tool_name="voice_mock_retest_batch", decision=decision, title="批量生成 1/3/7 天遗忘曲线 RETEST 计划",
-        summary=f"根据语音模考战报，生成 {len(weak_items)} 个练习任务并自动排入 1/3/7 天延迟复测。",
-        arguments={"exam_id": exam_row.id, "session_id": sess_row.id, "items": weak_items}, diff_fields=[{"label": "RETEST 排期", "before": "0 条", "after": f"{len(weak_items)} 专项 + 1/3/7 天复测链"}],
-    )
-    block = dict(res.get("_ui_proposal_block") or {}); block["invocation_id"] = res["invocation_id"]; return block
 
 async def _commit_voice_mock_retest_batch(session: AsyncSession, invocation: Any, now: datetime) -> dict[str, Any]:
-    args, ws_id, today, practice_ids, retest_ids = dict(invocation.arguments_json or {}), invocation.workspace_id, now.astimezone(LOCAL_TZ).date(), [], []
-    for item in args.get("items") or []:
-        root = LearningTask(
-            workspace_id=ws_id, skill_id=item.get("skill_id"), source_exam_id=args.get("exam_id"),
-            title=str(item.get("title") or "语音模考薄弱项精练")[:180], kind=LearningTask.KIND_PRACTICE,
-            why=f"来自语音全真模考失分/辅助项：{item.get('criterion', '')}", source_criterion=str(item.get("criterion") or "")[:200],
-            status=LearningTask.STATUS_PENDING, due_date=today, est_minutes=20, acceptance="独立口述90秒重构版本并完成对应专项复测。",
-        )
-        session.add(root); await session.flush(); practice_ids.append(root.id)
-        for r_no, offset in enumerate((1, 3, 7), 1):
-            rt = LearningTask(
-                workspace_id=ws_id, skill_id=root.skill_id, source_exam_id=args.get("exam_id"), title=f"{offset}天后复测：{root.source_criterion or root.title}",
-                kind=LearningTask.KIND_RETEST, why="延迟间隔复测（1/3/7天），验证长期记忆与独立迁移能力。", source_criterion=root.source_criterion,
-                retest_of=root.id, retest_round=r_no, status=LearningTask.STATUS_PENDING, due_date=today + timedelta(days=offset),
-                est_minutes=15, acceptance="不看提示独立作答并提交评分。", content={"verification_mode": "delayed", "scheduled_delay_days": offset},
-            )
-            session.add(rt); await session.flush(); retest_ids.append(rt.id)
-    return {"ok": True, "practice_task_ids": practice_ids, "retest_task_ids": retest_ids, "client_effects": [{"type": "refresh_plan"}]}
-
+    raise ValueError("语音练习复测发布已冻结，旧提案不能执行。")
 
 def register_voice_mock_runtime_hooks() -> None:
     """Register M2 voice_mock HITL committer outside plugin import cycles."""
@@ -400,7 +316,7 @@ async def _start_voice_mock(session: AsyncSession, ctx: Any, args: VoiceMockActi
     cal_qs = await _select_calibration_questions(session, ws, loaded, cal_count, pack_id)
     exam_row = Exam(
         workspace_id=ws_id, title=f"{'8题极速' if args.fast_8q else '全真语音'}模拟面试 ({dur_min}m)",
-        kind=Exam.KIND_VOICE_MOCK, status=Exam.STATUS_ACTIVE, duration_minutes=dur_min, total_points=float(5 * len(cal_qs)),
+        kind=Exam.KIND_VOICE_MOCK, status=Exam.STATUS_ACTIVE, duration_minutes=dur_min, total_points=0.0,
         started_at=datetime.now(timezone.utc), interview_config={"duration_minutes": dur_min, "pressure": args.pressure, "pack_id": pack_id, "fast_8q": args.fast_8q},
     )
     session.add(exam_row); await session.flush()
@@ -418,7 +334,7 @@ async def _start_voice_mock(session: AsyncSession, ctx: Any, args: VoiceMockActi
     prefix_sha = hashlib.sha256(pinned_prefix.encode("utf-8")).hexdigest()
     agenda = _build_agenda_items(blueprint, eq_rows, list(cards), args.fast_8q)
     vm_state: dict[str, Any] = {
-        "status": "active", "exam_id": exam_row.id, "pack_id": pack_id, "pressure": args.pressure, "fast_8q": args.fast_8q,
+        "status": "active", "assessment_mode": "PRACTICE", "exam_id": exam_row.id, "pack_id": pack_id, "pressure": args.pressure, "fast_8q": args.fast_8q,
         "duration_minutes": dur_min, "base_duration_minutes": dur_min, "turns_count": 0, "valid_qa_count": 0,
         "current_block_index": 0, "current_question_index": 0, "current_question_probe_count": 0,
         "completed_blocks": [], "completed_calibration_count": 0, "total_calibration_count": len(eq_rows),
@@ -447,10 +363,17 @@ async def run_voice_mock_action(action: str, session: AsyncSession, ctx: Any, pa
     ws = await session.get(Workspace, ws_id); assert ws is not None
     sess_row, exam_row = await _resolve_session_and_exam(session, ws_id, args.session_id)
     vm = dict((sess_row.context or {}).get("voice_mock") or {})
+    if vm.get("status") == Exam.STATUS_COMPLETED and action not in ("status", "confirm_transcript"):
+        raise ValueError("本场练习已完成，请开启新练习。")
+    if vm.get("status") == Exam.STATUS_SUBMITTED and action not in ("status", "confirm_transcript", "finish"):
+        raise ValueError("本场练习已结束，请先确认转写。")
     loaded = _load_pack_spec(str(vm.get("pack_id") or resolve_pack_id_for_workspace(ws)))
     blueprint = _default_blueprint(loaded)
 
     if action == "status":
+        if vm.get("battle_report") or vm.get("calibration_results"):
+            report = await build_voice_mock_battle_report(session, ws, sess_row, exam_row)
+            vm = {**vm, "battle_report": report, "calibration_results": report["calibration_results"]}
         return {"ok": True, "session_id": sess_row.id, "exam_id": exam_row.id, "status": vm.get("status"), "state": vm}
     if action == "pause":
         vm["status"], vm["paused_at"] = "paused", datetime.now(timezone.utc).isoformat()
@@ -458,12 +381,11 @@ async def run_voice_mock_action(action: str, session: AsyncSession, ctx: Any, pa
         await _save_vm(session, sess_row, vm); return {"ok": True, "status": "paused", "session_id": sess_row.id}
     if action == "resume":
         if vm.get("paused_at") and (datetime.now(timezone.utc) - datetime.fromisoformat(str(vm["paused_at"]))) > timedelta(hours=24):
-            cal_res, _ = await _score_calibration_exam(session, ws, exam_row, vm, [])
-            report = await build_voice_mock_battle_report(session, ws, sess_row, exam_row, cal_res)
-            report["retest_batch_proposal"] = await build_retest_batch_proposal(session, ctx, sess_row, exam_row, report)
-            vm.update({"status": "completed", "battle_report": report, "calibration_results": cal_res})
-            await _save_vm(session, sess_row, vm, "free")
-            return {"ok": True, "auto_finished": True, "reason": "paused_over_24h", "status": Exam.STATUS_COMPLETED, "battle_report": report}
+            vm["status"] = exam_row.status = Exam.STATUS_SUBMITTED
+            exam_row.submitted_at = datetime.now(timezone.utc)
+            await _save_vm(session, sess_row, vm)
+            return {"ok": True, "auto_finished": False, "reason": "paused_over_24h", "confirmation_required": True,
+                    "status": Exam.STATUS_SUBMITTED, "session_id": sess_row.id, "exam_id": exam_row.id}
         vm["status"], vm["paused_at"] = "active", None
         await _save_vm(session, sess_row, vm); return {"ok": True, "auto_finished": False, "status": "active", "state": vm}
     if action == "extend":
@@ -488,9 +410,11 @@ async def run_voice_mock_action(action: str, session: AsyncSession, ctx: Any, pa
             ono = str(cur["order_no"])
             vm["cal_answers"] = {**(vm.get("cal_answers") or {}), ono: {"raw_transcript": raw_txt, "transcript": norm_txt, "corrections": list(args.corrections or [])}}
             eq = next((e for e in exam_row.questions if e.order_no == int(ono)), None)
-            if eq is not None: await _save_eq_revision(session, eq, norm_txt)
+            if eq is not None:
+                rev = await _save_eq_revision(session, eq, raw_txt)
+                vm["cal_answers"][ono]["answer_revision_id"] = rev.id
         vm["asr_seconds"] = float(vm.get("asr_seconds") or 0.0) + float(args.asr_seconds or 0.0)
-        vm["tts_chars"] = int(vm.get("tts_chars") or 0) + int(args.tts_chars or len(norm_txt))
+        vm["tts_chars"] = int(vm.get("tts_chars") or 0) + int(args.tts_chars or 0)
         vm["turn_logs"] = [*list(vm.get("turn_logs") or []), {"block_id": cur.get("block_id"), "title": cur.get("title"), "transcript": norm_txt}]
         turn_cfg = await _resolve_llm_cfg_for_ws(session, ws.id)
         sig, sig_src = await extract_voice_mock_signal(
@@ -525,12 +449,18 @@ async def run_voice_mock_action(action: str, session: AsyncSession, ctx: Any, pa
         } for eq in exam_row.questions]
         return {"ok": True, "status": Exam.STATUS_SUBMITTED, "session_id": sess_row.id, "exam_id": exam_row.id, "calibration_questions": cal_list}
     if action == "confirm_transcript":
+        if vm.get("confirmation_receipt") is not None:
+            return vm["confirmation_receipt"]
+        if vm.get("status") != Exam.STATUS_SUBMITTED:
+            raise ValueError("请先结束练习，再逐题确认转写。")
         cal_res, _ = await _score_calibration_exam(session, ws, exam_row, vm, args.confirmations)
         report = await build_voice_mock_battle_report(session, ws, sess_row, exam_row, cal_res)
-        report["retest_batch_proposal"] = await build_retest_batch_proposal(session, ctx, sess_row, exam_row, report)
+        report["retest_batch_proposal"] = None
         vm.update({"status": Exam.STATUS_COMPLETED, "calibration_results": cal_res, "battle_report": report})
+        receipt = {"ok": True, "status": Exam.STATUS_COMPLETED, "session_id": sess_row.id, "exam_id": exam_row.id, "battle_report": report}
+        vm["confirmation_receipt"] = receipt
         await _save_vm(session, sess_row, vm, "free")
-        return {"ok": True, "status": Exam.STATUS_COMPLETED, "session_id": sess_row.id, "exam_id": exam_row.id, "battle_report": report}
+        return receipt
     raise ValueError(f"Unsupported voice_mock action: {action}")
 
 
