@@ -847,6 +847,11 @@ export interface ExamReportData {
     blanks_count?: number;
     ai_live?: boolean;
     skill: string | null; skill_key?: string | null; reference_answer?: string | null; frozen?: any;
+    frozen_rubric_summary?: {
+      rubric_version?: string | null;
+      max_points?: number | null;
+      criteria?: { criterion_id?: string; title: string }[];
+    } | null;
     correct_choice_index?: number | null;
     correct_choice_indices?: number[] | null;
     correct_blanks?: { label?: string; accepted_keywords: string[] }[] | null;
@@ -857,6 +862,7 @@ export interface ExamReportData {
         hit_points?: (string | { title: string; keywords?: string[] })[];
         missed_points?: (string | { title: string; keywords?: string[] })[];
         advice?: string; next?: string; judge_reasoning?: string;
+        strengths?: string[];
         followups?: { kind: string; label: string; question: string; why: string }[];
         error?: string;
         criterion_scores?:CriterionScore[];
