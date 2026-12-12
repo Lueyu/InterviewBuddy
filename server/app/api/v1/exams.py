@@ -1256,6 +1256,55 @@ async def exam_report_deep(
     return {**deep, "coverage": coverage}
 
 
+def _frozen_rubric_summary(snapshot: dict | None) -> dict | None:
+    """Expose only frozen labels after submission, never objective answer keys or scoring anchors."""
+    if not isinstance(snapshot, dict):
+        return None
+    rubric = snapshot.get("rubric")
+    if not isinstance(rubric, dict):
+        return None
+    version, maximum = rubric.get("rubric_version"), rubric.get("max_points")
+    if not isinstance(version, str) or not version.strip():
+        return None
+    if type(maximum) not in (float, int) or not 0 < maximum <= 1000:
+        return None
+    summary = {"rubric_version": version, "max_points": maximum, "criteria": []}
+    if snapshot.get("qtype") not in ("open", "code", "case_proposal") or rubric.get("schema_version") != 2:
+        return summary
+
+    # A free-text criterion title must not echo a saved reference answer.
+    standard = rubric.get("reference_standard") or {}
+    if not isinstance(standard, dict) or not isinstance(rubric.get("criteria"), list):
+        return summary
+    references = [snapshot.get("answer_html"), standard.get("legacy_reference")]
+    sections = standard.get("sections")
+    if isinstance(sections, list):
+        references.extend(s.get("text") for s in sections if isinstance(s, dict))
+    answers = {_strip_html(ref).casefold() for ref in references if isinstance(ref, str)} - {""}
+    for criterion in rubric["criteria"]:
+        if not isinstance(criterion, dict):
+            continue
+        cid, title = criterion.get("criterion_id"), criterion.get("title")
+        if not isinstance(cid, str) or not cid.strip() or not isinstance(title, str) or not title.strip():
+            continue
+        label = _strip_html(title).casefold()
+        if label and not any(answer in label for answer in answers):
+            summary["criteria"].append({"criterion_id": cid, "title": title})
+    return summary
+
+
+def _interim_feedback(eq: ExamQuestion, succeeded: set[int]) -> dict:
+    answer = eq.answer
+    if (eq.order_no not in succeeded or answer.verdict not in ("CORRECT", "PARTIAL", "WRONG")
+            or answer.points is None or not answer.max_points or not 0 <= answer.points <= answer.max_points
+            or not answer.feedback or answer.feedback.get("error")):
+        return {}
+    if (eq.frozen_snapshot or {}).get("qtype") in ("open", "code", "case_proposal"):
+        return answer.feedback
+    # Objective hits and misses can contain the answer key or accepted keywords.
+    return {k: answer.feedback[k] for k in ("judge_reasoning", "advice") if k in answer.feedback}
+
+
 async def _exam_report(session: AsyncSession, ws: Workspace, exam_id: int) -> dict:
     exam = await _get_own_exam(session, ws, exam_id)
     summary = exam.summary or {}
@@ -1276,6 +1325,8 @@ async def _exam_report(session: AsyncSession, ws: Workspace, exam_id: int) -> di
     degraded = exam.status != Exam.STATUS_COMPLETED
     from app.domains.assessment.jobs import view as scoring_view
     scoring_task=await scoring_view(session,exam.active_scoring_run_id)
+    succeeded = {step["order_no"] for step in (scoring_task or {}).get("questions", [])
+                 if step["status"] == "SUCCEEDED"}
     breakdown = _skill_breakdown(exam.questions)
     states_map = await _states_map(session, ws, breakdown)
     experienced_practice = _is_experienced_practice(exam)
@@ -1318,6 +1369,10 @@ async def _exam_report(session: AsyncSession, ws: Workspace, exam_id: int) -> di
                 "skill": q.skill.name if q.skill else None,
                 "skill_key": q.skill.key if q.skill else None,
                 "reference_answer": None if degraded else q.answer_html,
+                "frozen_rubric_summary": (
+                    _frozen_rubric_summary(eq.frozen_snapshot)
+                    if degraded and exam.submitted_at is not None else None
+                ),
                 "answer_format": q.answer_format,
                 "correct_choice_index": q.rubric.get("answer_index") if q.qtype in ("mcq", "single_choice", "spot_bug") and not degraded else None,
                 "correct_choice_indices": q.rubric.get("answer_indices") if q.qtype == "multi_choice" and not degraded else None,
@@ -1351,8 +1406,8 @@ async def _exam_report(session: AsyncSession, ws: Workspace, exam_id: int) -> di
                         "max_points": eq.answer.max_points,
                         "verdict": eq.answer.verdict,
                         "judge_version": eq.answer.judge_version,
-                        "feedback": eq.answer.feedback,
-                        "evidence_refs": eq.answer.evidence_refs,
+                        "feedback": _interim_feedback(eq, succeeded) if degraded else eq.answer.feedback,
+                        "evidence_refs": None if degraded else eq.answer.evidence_refs,
                     }
                     if eq.answer
                     else None

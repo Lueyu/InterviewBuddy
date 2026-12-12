@@ -1,0 +1,172 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { createElement as h } from "react";
+import { act, create } from "react-test-renderer";
+import { MemoryRouter } from "react-router-dom";
+import { api } from "../src/api/client.ts";
+import { ExamReport } from "../src/interview/exam/ExamReport.tsx";
+import { ExamReviewPane } from "../src/interview/exam/ExamReviewPane.tsx";
+import { reviewQuestion } from "../src/interview/exam/reviewScoring.ts";
+
+const answer = {
+  text_answer: "my response",
+  points: 4,
+  max_points: 5,
+  verdict: "CORRECT",
+  feedback: { judge_reasoning: "old evaluation", hit_points: ["old hit"] },
+  evidence_refs: ["old evidence"],
+};
+const first = {
+  order_no: 1,
+  title: "First",
+  qtype: "open",
+  answer,
+  frozen_rubric_summary: {
+    rubric_version: "saved-v1",
+    max_points: 5,
+    criteria: [{ title: "Frozen title" }],
+  },
+};
+const pending = {
+  id: 81,
+  title: "Test attempt",
+  status: "SCORING",
+  kind: "bank_exam",
+  questions: [first],
+  score: 80,
+  gained_points: 4,
+  total_points: 5,
+  scoring_task: {
+    id: 11,
+    completed_count: 0,
+    total_count: 1,
+    questions: [{ order_no: 1, status: "QUEUED" }],
+  },
+  observations: [{ order_no: 1, independent: true, evidence_interpretation: "old interpretation" }],
+};
+const text = (node) =>
+  typeof node === "string"
+    ? node
+    : Array.isArray(node)
+      ? node.map(text).join("")
+      : text(node?.children ?? []);
+
+async function render(t, element) {
+  let view;
+  await act(async () => {
+    view = create(
+      h(
+        MemoryRouter,
+        { future: { v7_startTransition: true, v7_relativeSplatPath: true } },
+        element,
+      ),
+    );
+  });
+  t.after(async () => {
+    await act(async () => view.unmount());
+  });
+  return view;
+}
+
+test("the full report header counts current results without asserting calibration or independent evidence", async (t) => {
+  t.mock.method(api, "get", async () => pending);
+  const view = await render(t, h(ExamReport, { attempt: pending }));
+  const output = text(view.toJSON());
+  assert.match(output, /已评分 0\/1/);
+  assert.match(output, /等待评分 · —\/5/);
+  assert.doesNotMatch(output, /正式独立证据|盲测|盲评|校准|专项复盘|分屏 AI|80%|4\/5|old /);
+});
+
+test("mixed results use order numbers, preserve legacy blanks, and keep objective keys and actions hidden", async (t) => {
+  const second = {
+    order_no: 2,
+    title: "Second",
+    qtype: "fill_blank",
+    answer: {
+      ...answer,
+      text_answer: "alpha|beta",
+      points: 0,
+      verdict: "WRONG",
+      feedback: { judge_reasoning: "Rule result", missed_points: ["private keyword"] },
+    },
+    reference_answer: "private reference",
+  };
+  const mixed = {
+    ...pending,
+    status: "SCORING_FAILED",
+    questions: [first, second],
+    scoring_task: {
+      questions: [
+        { order_no: 2, status: "SUCCEEDED" },
+        { order_no: 1, status: "FAILED" },
+      ],
+    },
+  };
+  const view = await render(
+    t,
+    h(ExamReviewPane, { examId: mixed.id, initialReport: mixed, activeOrderNo: 1, compact: true }),
+  );
+  const output = text(view.toJSON());
+  assert.match(output, /Frozen title/);
+  assert.match(output, /saved-v1/);
+  assert.match(output, /my response/);
+  assert.match(output, /0\/5/);
+  assert.match(output, /Rule result/);
+  assert.doesNotMatch(output, /old |private |80%|4\/5|微复测|精讲|影子复评|已达标/);
+  const card = view.root.findByProps({ "data-testid": "review-question-card-2" });
+  await act(async () => card.findByProps({ role: "button" }).props.onClick());
+  assert.match(text(view.toJSON()), /空位 1: alpha\s+空位 2: beta/);
+  assert.doesNotMatch(text(view.toJSON()), /old |private |未作答/);
+});
+
+test("invalid, stale, and failed grades cannot become current even with a verdict", () => {
+  const completed = {
+    ...pending,
+    status: "COMPLETED",
+    scoring_task: { questions: [{ order_no: 1, status: "SUCCEEDED" }] },
+  };
+  for (const patch of [
+    { points: -1 },
+    { points: 6 },
+    { points: NaN },
+    { points: Infinity },
+    { points: "4" },
+    { max_points: 0 },
+    { max_points: Infinity },
+    { verdict: "UNKNOWN" },
+    { feedback: { error: "failed" } },
+  ]) {
+    const row = reviewQuestion(completed, { ...first, answer: { ...answer, ...patch } });
+    assert.equal(row.verdict, "UNKNOWN");
+    assert.equal(row.feedback, undefined);
+  }
+  for (const report of [
+    { ...completed, scoring_task: { questions: [] } },
+    { ...completed, scoring_task: {}, scoring_failed: [1] },
+    { ...completed, scoring_task: null, scoring_failed: [1] },
+    { ...pending, scoring_task: null },
+  ]) {
+    assert.equal(reviewQuestion(report, first).graded, false);
+  }
+});
+
+test("a full historical two-point criterion never gets the four-point partial label", async (t) => {
+  const graded = {
+    ...answer,
+    feedback: {
+      criterion_scores: [{ criterion_id: "a", title: "Legacy", score: 2, max_score: 2 }],
+    },
+  };
+  const report = {
+    ...pending,
+    status: "COMPLETED",
+    scoring_task: null,
+    questions: [{ ...first, answer: graded }],
+  };
+  const view = await render(
+    t,
+    h(ExamReviewPane, { examId: report.id, initialReport: report, activeOrderNo: 1 }),
+  );
+  assert.match(text(view.toJSON()), /Legacy/);
+  assert.doesNotMatch(text(view.toJSON()), /已有部分依据|尚未达标|校准|已计入画像/);
+});

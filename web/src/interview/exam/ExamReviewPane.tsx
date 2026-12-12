@@ -2,29 +2,28 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { api, normalizeError } from "../../api/client";
 import ShadowJudgePanel from "../../components/ShadowJudgePanel";
-import { sanitizeReviewAnswer } from "../../lib/sanitizeReviewAnswer";
 import { ErrorNotice, type ErrorLike } from "../kit/ErrorNotice";
 import { Icon } from "../kit/Icon";
 import { TactileButton } from "../kit/TactileControls";
 import { triggerTactile } from "../kit/tactileFeedback";
-import { CodeDiffView } from "./CodeDiffView";
+import { reviewEvidence } from "./reviewEvidence";
+import { reviewQuestion, statusLabel, verdictTier, type ReviewQuestion } from "./reviewScoring";
 import { MobileBottomSheet } from "../mobile/MobileBottomSheet";
 import { useIsMobile } from "../mobile/useMobileViewport";
 import "./exam.css";
 import {
-  answered,
   canonicalFormat,
-  chatHref,
   durationLabel,
   errorMessage,
   examHref,
   formatLabel,
   pendingStatuses,
+  reportStatuses,
   useCopy,
   type Report,
 } from "./examState";
 
-export type ReportQuestion = Report["questions"][number];
+export type { ReportQuestion } from "./reviewScoring";
 export type VerdictFilter = "ALL" | "WRONG" | "PARTIAL" | "CORRECT" | "UNKNOWN";
 
 export interface ExamReviewAskPayload {
@@ -48,98 +47,6 @@ export interface ExamReviewPaneProps {
   onClose?: () => void;
 }
 
-export function submittedValue(question: ReportQuestion) {
-  const ans = question.answer;
-  if (!ans) return undefined;
-  const fmt = canonicalFormat(question.answer_format ?? question.qtype);
-  if (fmt === "single_choice") return ans.choice_index;
-  if (fmt === "multi_choice" || fmt === "fill_blank" || fmt === "spot_bug" || fmt === "case_proposal") {
-    return ans.structured_answer ?? ans.text_answer ?? ans.choice_index;
-  }
-  return ans.text_answer;
-}
-
-export function verdictOf(question: ReportQuestion): string {
-  return answered(submittedValue(question))
-    ? (question.answer?.verdict ?? "UNKNOWN")
-    : "UNANSWERED";
-}
-
-export function verdictTier(verdict: string): "PASS" | "PARTIAL" | "WRONG" | "UNKNOWN" {
-  if (verdict === "CORRECT") return "PASS";
-  if (verdict === "PARTIAL") return "PARTIAL";
-  if (verdict === "WRONG" || verdict === "UNANSWERED") return "WRONG";
-  return "UNKNOWN";
-}
-
-function verdictLabel(verdict: string, copy: ReturnType<typeof useCopy>) {
-  switch (verdict) {
-    case "CORRECT":
-      return copy("完全达标 · PASS", "Pass");
-    case "PARTIAL":
-      return copy("部分覆盖 · PARTIAL", "Partial");
-    case "WRONG":
-      return copy("失分缺口 · WRONG", "Gap");
-    case "UNANSWERED":
-      return copy("未作答 · WRONG", "Unanswered");
-    default:
-      return copy("未评分 · UNKNOWN", "Unscored");
-  }
-}
-
-export function formatSubmittedDisplay(
-  question: ReportQuestion,
-  copy: ReturnType<typeof useCopy>,
-): string {
-  const fmt = canonicalFormat(question.answer_format ?? question.qtype);
-  const ans = question.answer;
-  if (!ans) return "";
-  if (fmt === "single_choice") {
-    const idx = ans.choice_index;
-    if (typeof idx === "number" && question.options?.[idx] !== undefined) {
-      return `${String.fromCharCode(65 + idx)}. ${question.options[idx]}`;
-    }
-    return "";
-  }
-  if (fmt === "multi_choice") {
-    const picks = ans.structured_answer?.choice_indices ?? [];
-    if (!picks.length) return "";
-    return picks
-      .map((i) => `${String.fromCharCode(65 + i)}. ${question.options?.[i] ?? ""}`)
-      .join("\n");
-  }
-  if (fmt === "fill_blank") {
-    const blanks = ans.structured_answer?.blanks ?? [];
-    if (!blanks.some((b) => b.trim())) return "";
-    return blanks
-      .map((b, idx) => `${copy(`空位 ${idx + 1}`, `Slot ${idx + 1}`)}: ${b || "—"}`)
-      .join("\n");
-  }
-  if (fmt === "spot_bug") {
-    const sa = ans.structured_answer;
-    const parts: string[] = [];
-    const idx = sa?.choice_index ?? ans.choice_index;
-    if (typeof idx === "number" && question.options?.[idx]) {
-      parts.push(`${String.fromCharCode(65 + idx)}. ${question.options[idx]}`);
-    }
-    const reason = (sa?.reason ?? ans.text_answer ?? "").trim();
-    if (reason) parts.push(reason);
-    return parts.join("\n");
-  }
-  if (fmt === "case_proposal" && ans.structured_answer?.sections?.length) {
-    return ans.structured_answer.sections
-      .map((sec) => `${sec.title}\n${sec.body}`)
-      .join("\n\n");
-  }
-  return ans.text_answer ?? "";
-}
-
-function storedReference(html: string) {
-  return sanitizeReviewAnswer(html)
-    .replace(/<a\b[^>]*>/gi, "<span>")
-    .replace(/<\/a\s*>/gi, "</span>");
-}
-
 function ratioTone(ratio: number | null): "pass" | "partial" | "wrong" | "unknown" {
   if (ratio == null) return "unknown";
   if (ratio >= 0.8) return "pass";
@@ -147,9 +54,13 @@ function ratioTone(ratio: number | null): "pass" | "partial" | "wrong" | "unknow
   return "wrong";
 }
 
-export function ExamReviewPane({
+export function ExamReviewPane(props: ExamReviewPaneProps) {
+  return <ReviewPane key={props.examId} {...props} />;
+}
+
+function ReviewPane({
   examId,
-  initialReport = null,
+  initialReport: initial,
   activeOrderNo = null,
   compact = false,
   originSessionId,
@@ -157,6 +68,7 @@ export function ExamReviewPane({
   onReportLoaded,
   onClose,
 }: ExamReviewPaneProps) {
+  const initialReport = initial?.id === examId ? initial : null;
   const copy = useCopy();
   const isMobile = useIsMobile();
   const navigate = useNavigate();
@@ -169,7 +81,6 @@ export function ExamReviewPane({
   const [skillFilter, setSkillFilter] = useState<string | null>(null);
   const [rescoring, setRescoring] = useState(false);
   const [retestingKey, setRetestingKey] = useState<string | null>(null);
-  const [retestError, setRetestError] = useState<ErrorLike>(null);
   const actionRef = useRef(false);
   const onReportLoadedRef = useRef(onReportLoaded);
   onReportLoadedRef.current = onReportLoaded;
@@ -188,7 +99,7 @@ export function ExamReviewPane({
   }, [activeOrderNo]);
 
   useEffect(() => {
-    if (initialReport) return;
+    if (initialReport && revision === 0) return;
     let ignore = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const load = async () => {
@@ -225,47 +136,51 @@ export function ExamReviewPane({
   const origin = report?.origin_session_id ?? originSessionId ?? undefined;
   const practice = (report?.kind ?? "") === "practice";
 
+  const rows = useMemo(() => report?.questions.map((q) => reviewQuestion(report, q)) ?? [], [report]);
+  const complete = status === "COMPLETED";
+  const showResults = complete && rows.length > 0 && rows.every((q) => q.graded);
   const counts = useMemo(() => {
-    const list = report?.questions ?? [];
+    const list = rows;
     let pass = 0;
     let partial = 0;
     let wrong = 0;
     let unknown = 0;
     for (const q of list) {
-      const tier = verdictTier(verdictOf(q));
+      const tier = verdictTier(q.verdict);
       if (tier === "PASS") pass += 1;
       else if (tier === "PARTIAL") partial += 1;
       else if (tier === "WRONG") wrong += 1;
       else unknown += 1;
     }
     return { total: list.length, pass, partial, wrong, unknown };
-  }, [report?.questions]);
+  }, [rows]);
 
   const sortedFilteredQuestions = useMemo(() => {
-    const list = [...(report?.questions ?? [])];
-    const rank = (q: ReportQuestion) => {
-      const tier = verdictTier(verdictOf(q));
+    const list = [...rows];
+    const rank = (q: ReviewQuestion) => {
+      const tier = verdictTier(q.verdict);
       if (tier === "WRONG") return 0;
       if (tier === "PARTIAL") return 1;
       if (tier === "UNKNOWN") return 2;
       return 3;
     };
-    list.sort((a, b) => rank(a) - rank(b) || a.order_no - b.order_no);
+    if (!complete) return list;
+    list.sort((a, b) => rank(a) - rank(b) || a.item.order_no - b.item.order_no);
     return list.filter((q) => {
       if (skillFilter) {
         const matchesSkill =
-          q.skill_key === skillFilter ||
-          q.skill === skillFilter;
+          q.item.skill_key === skillFilter ||
+          q.item.skill === skillFilter;
         if (!matchesSkill) return false;
       }
       if (filter === "ALL") return true;
-      const tier = verdictTier(verdictOf(q));
+      const tier = verdictTier(q.verdict);
       if (filter === "WRONG") return tier === "WRONG";
       if (filter === "PARTIAL") return tier === "PARTIAL";
       if (filter === "UNKNOWN") return tier === "UNKNOWN";
       return tier === "PASS";
     });
-  }, [report?.questions, filter, skillFilter]);
+  }, [rows, complete, filter, skillFilter]);
 
   const elapsed =
     (Date.parse(report?.submitted_at ?? "") - Date.parse(report?.started_at ?? "")) / 1000;
@@ -304,7 +219,6 @@ export function ExamReviewPane({
     const tag = skillKey || skillName || "priority";
     if (retestingKey) return;
     setRetestingKey(tag);
-    setRetestError(null);
     try {
       const created = await api.post<{ id: number }>("/exams", {
         kind: "focused",
@@ -347,8 +261,8 @@ export function ExamReviewPane({
             <div className="cp-review-pane-title-copy">
               <h2>{report?.title || copy(`考试报告 #${examId}`, `Exam Report #${examId}`)}</h2>
               <small className="cp-tabular">
-                {report?.score != null ? `${report.score}%` : "—"}
-                {report?.gained_points != null && report?.total_points != null
+                {showResults && Number.isFinite(report?.score) ? `${report?.score}%` : "—"}
+                {showResults && report?.gained_points != null && report?.total_points != null
                   ? ` · ${report.gained_points}/${report.total_points}`
                   : ""}
                 {Number.isFinite(elapsed) && elapsed >= 0 ? ` · ${durationLabel(elapsed)}` : ""}
@@ -356,7 +270,7 @@ export function ExamReviewPane({
             </div>
           </div>
           <div className="cp-review-pane-head-actions">
-            {status === "COMPLETED" && (
+            {showResults && (
               <button
                 type="button"
                 className="cp-btn cp-btn--secondary cp-btn--sm"
@@ -405,19 +319,17 @@ export function ExamReviewPane({
           </section>
         )}
 
-        {retestError && <ErrorNotice error={retestError} compact />}
-
         {report && pendingStatuses.has(status) && (
           <section className="ia-exam-card" role="status">
             <h3>{copy("原答已冻结，后台评分进行中", "Answers locked — scoring in progress")}</h3>
             <p>
               {status === "SCORING_RETRY_WAIT"
                 ? copy("评分暂时受阻，系统将自动重试。", "Scoring delayed — automatic retry scheduled.")
-                : copy("独立 Worker 正在逐题校验评分，完成后将自动刷新。", "Worker is grading each question.")}
+                : copy("正在逐题评分，完成后会自动刷新。", "Grading each question. Results will refresh automatically.")}
             </p>
             {report.scoring_task && (
               <progress
-                value={report.scoring_task.completed_count}
+                value={counts.total - counts.unknown}
                 max={report.scoring_task.total_count || 1}
                 aria-label={copy("评分进度", "Scoring progress")}
               />
@@ -428,13 +340,16 @@ export function ExamReviewPane({
         {report && (status === "SCORING_FAILED" || status === "NEEDS_REVIEW") && (
           <section className="ia-exam-card">
             <p role="status">
-              {report.scoring_task?.error?.message ||
-                copy("报告尚未生成，原答仍然保留。", "Report unavailable. Your answers are preserved.")}
+              {status === "NEEDS_REVIEW"
+                ? copy("评分结果需要人工复核，原答已保留。", "Your results need review. Your answers are saved.")
+                : report.scoring_task?.error?.code === "NOT_CONFIGURED"
+                  ? copy("未配置评分模型，需要模型的题目评分失败。原答已保留。", "Questions requiring a model could not be graded. Your answers are saved.")
+                  : copy("评分失败，原答已保留。", "Scoring failed. Your answers are saved.")}
+              {report.scoring_task?.error?.code !== "NOT_CONFIGURED" && report.scoring_task?.error?.message && ` ${report.scoring_task.error.message}`}
             </p>
             {report.scoring_task?.error?.code === "NOT_CONFIGURED" && (
               <p>
-                {copy("简答/代码评分需要在设置中配置可用模型。", "Written/code grading requires an LLM in Settings.")}{" "}
-                <Link to="/settings?testLlm=1">{copy("前往设置 →", "Go to Settings →")}</Link>
+                <Link to="/settings?testLlm=1">{copy("前往设置配置模型 →", "Configure a model in Settings →")}</Link>
               </p>
             )}
             {report.scoring_task?.can_retry !== false && (
@@ -450,53 +365,53 @@ export function ExamReviewPane({
           </section>
         )}
 
-        {report && status === "COMPLETED" && (
+        {report && complete && (
           <>
             <section
               className={`cp-report-kpis${compact ? " is-compact" : ""}`}
               aria-label={copy("四态诊断汇总", "Four-state summary")}
             >
               <article className="cp-kpi-card is-pass">
-                <span className="cp-kpi-label">{copy("达标通过 (PASS)", "PASS")}</span>
+                <span className="cp-kpi-label">{copy("达标", "PASS")}</span>
                 <strong className="cp-kpi-num cp-tabular">
                   {counts.pass} / {counts.total} {copy("题", "")}
                 </strong>
-                {!compact && <p>{copy("完整覆盖题目评分细则", "Fully meets rubric criteria")}</p>}
+                {!compact && <p>{copy("达到本题评分要求", "Meets the scoring threshold")}</p>}
               </article>
               <article className="cp-kpi-card is-partial">
-                <span className="cp-kpi-label">{copy("部分覆盖 (PARTIAL)", "PARTIAL")}</span>
+                <span className="cp-kpi-label">{copy("部分覆盖", "PARTIAL")}</span>
                 <strong className="cp-kpi-num cp-tabular">
                   {counts.partial} / {counts.total} {copy("题", "")}
                 </strong>
-                {!compact && <p>{copy("主思路正确，存在遗漏或边界缺口", "Core direction right, missing edge details")}</p>}
+                {!compact && <p>{copy("已覆盖部分评分要求", "Meets some of the scoring criteria")}</p>}
               </article>
               <article className="cp-kpi-card is-wrong">
-                <span className="cp-kpi-label">{copy("失分缺口 (WRONG)", "WRONG")}</span>
+                <span className="cp-kpi-label">{copy("失分", "WRONG")}</span>
                 <strong className="cp-kpi-num cp-tabular">
                   {counts.wrong} / {counts.total} {copy("题", "")}
                 </strong>
-                {!compact && <p>{copy("存在核心盲区，点击题目直接进入 AI 精讲", "Core gap — click to tutor in chat")}</p>}
+                {!compact && <p>{copy("可展开题目核对作答与依据", "Expand a question to review the evidence")}</p>}
               </article>
               {counts.unknown > 0 ? (
                 <article className="cp-kpi-card is-unknown" data-testid="kpi-unknown-card">
-                  <span className="cp-kpi-label">{copy("未评分 (UNKNOWN)", "UNKNOWN")}</span>
+                  <span className="cp-kpi-label">{copy("未评分", "UNKNOWN")}</span>
                   <strong className="cp-kpi-num cp-tabular">
                     {counts.unknown} / {counts.total} {copy("题", "")}
                   </strong>
-                  {!compact && <p>{copy("评分数据待补全，未误计为失分", "Unscored — honestly separated from WRONG")}</p>}
+                  {!compact && <p>{copy("未计入失分题数", "Excluded from the gap count")}</p>}
                 </article>
               ) : (
                 <article className="cp-kpi-card is-neutral">
                   <span className="cp-kpi-label">{copy("得分与耗时", "SCORE & TIME")}</span>
                   <strong className="cp-kpi-num cp-tabular">
-                    {report.score == null ? "—" : `${report.score}%`}
+                    {!showResults || !Number.isFinite(report.score) ? "—" : `${report.score}%`}
                     {Number.isFinite(elapsed) && elapsed >= 0 ? ` · ${durationLabel(elapsed)}` : ""}
                   </strong>
                   {!compact && (
                     <p>
                       {practice
                         ? copy("练习回顾模式（不更新画像）", "Practice only (profile unchanged)")
-                        : copy("符合条件的独立作答已计入画像", "Eligible independent evidence recorded")}
+                        : copy("本次考试成绩", "Score for this exam")}
                     </p>
                   )}
                 </article>
@@ -510,7 +425,7 @@ export function ExamReviewPane({
                 aria-label={copy("能力域得分拆解", "Skill domain breakdown")}
               >
                 <div className="cp-skill-breakdown-head">
-                  <h3>{copy("能力域掌握度（点击可筛选题目）", "Skill mastery breakdown (click to filter)")}</h3>
+                  <h3>{copy("本次分项得分（点击可筛选题目）", "Score by skill (click to filter)")}</h3>
                   {skillFilter && (
                     <button
                       type="button"
@@ -523,8 +438,10 @@ export function ExamReviewPane({
                 </div>
                 <div className="cp-skill-bars">
                   {report.skill_breakdown.map((sk) => {
-                    const pct = sk.ratio != null ? Math.round(sk.ratio * 100) : null;
-                    const tone = ratioTone(sk.ratio);
+                    const hasScore = showResults || (sk.order_nos?.length > 0 &&
+                      sk.order_nos.every((n) => rows.some((q) => q.item.order_no === n && q.graded)));
+                    const pct = hasScore && sk.ratio != null ? Math.round(sk.ratio * 100) : null;
+                    const tone = ratioTone(hasScore ? sk.ratio : null);
                     const isSelected = skillFilter === sk.skill_key || skillFilter === sk.skill_name;
                     return (
                       <div
@@ -553,7 +470,7 @@ export function ExamReviewPane({
                             />
                           </div>
                         </button>
-                        {(sk.ratio ?? 1) < 0.9 && (
+                        {hasScore && (sk.ratio ?? 1) < 0.9 && (
                           <button
                             type="button"
                             className="cp-skill-retest-btn"
@@ -571,7 +488,7 @@ export function ExamReviewPane({
               </section>
             )}
 
-            {report.overall?.priority?.advice && (
+            {showResults && report.overall?.priority?.advice && (
               <section className="cp-report-priority">
                 <Icon name="target" size={16} />
                 <div className="cp-report-priority-copy">
@@ -634,37 +551,28 @@ export function ExamReviewPane({
               ))}
             </div>
 
-            <ul className="cp-report-cards">
-              {sortedFilteredQuestions.map((item) => {
-                const verdict = verdictOf(item);
+          </>
+        )}
+
+        {report && reportStatuses.has(status) && (
+          <ul className="cp-report-cards">
+              {sortedFilteredQuestions.map((row) => {
+                const { item, verdict, graded, feedback: fb } = row;
                 const tier = verdictTier(verdict);
                 const fmt = canonicalFormat(item.answer_format ?? item.qtype);
-                const fb = item.answer?.feedback;
                 const isExpanded = expandedOrder === item.order_no;
                 const isFocused = activeOrderNo === item.order_no;
-                const original = formatSubmittedDisplay(item, copy);
                 const missedTitles = (fb?.missed_points ?? [])
                   .map((p) => (typeof p === "string" ? p : p.title))
                   .filter(Boolean);
-                const hitTitles = (fb?.hit_points ?? [])
-                  .map((p) => (typeof p === "string" ? p : p.title))
-                  .filter(Boolean);
-                const summaryLine =
-                  fb?.judge_reasoning ||
-                  fb?.advice ||
-                  (missedTitles.length
-                    ? copy(`缺失要点：${missedTitles.join("；")}`, `Missed: ${missedTitles.join("; ")}`)
-                    : copy("已完成逐项校验，点击展开原答、Rubric 与代码对照。", "Graded — expand for answer, rubric & diff."));
-                const observation = report.observations?.find((o) => o.order_no === item.order_no);
-                const correctSingle =
-                  item.correct_choice_index == null
-                    ? undefined
-                    : item.options?.[item.correct_choice_index];
-                const correctMulti = item.correct_choice_indices?.length
-                  ? item.correct_choice_indices
-                      .map((i) => `${String.fromCharCode(65 + i)}. ${item.options?.[i] ?? ""}`)
-                      .join("；")
-                  : undefined;
+                const summaryLine = !graded
+                  ? row.rubric
+                    ? copy("本题尚未有效评分，可查看原答和交卷时的评分标准。", "No valid score yet. View your answer and the saved rubric.")
+                    : copy("本题尚未有效评分，可查看原答。", "No valid score yet. View your answer.")
+                  : fb?.judge_reasoning || fb?.advice ||
+                    (missedTitles.length
+                      ? copy(`缺失要点：${missedTitles.join("；")}`, `Missed: ${missedTitles.join("; ")}`)
+                      : copy("展开查看本题作答。", "Expand to review your answer."));
 
                 return (
                   <li
@@ -702,16 +610,14 @@ export function ExamReviewPane({
                         <span className="cp-report-format-chip">{formatLabel(fmt, copy)}</span>
                         {isFocused && (
                           <span className="cp-review-focus-tag">
-                            {copy("AI 精讲中", "Tutoring")}
+                            {copy("当前题目", "Selected")}
                           </span>
                         )}
                         <h3>{item.title}</h3>
                       </div>
                       <span className={`cp-verdict-pill is-${tier.toLowerCase()} cp-tabular`}>
-                        {verdictLabel(verdict, copy)}
-                        {item.answer?.points != null
-                          ? ` · ${item.answer.points}/${item.answer.max_points}`
-                          : ""}
+                        {statusLabel(row, copy)}
+                        {row.score && ` · ${row.score}`}
                       </span>
                     </div>
 
@@ -723,7 +629,7 @@ export function ExamReviewPane({
                         {item.provenance?.ai_live ? ` · ${copy("AI 实时出卷", "AI Live")}` : ""}
                       </span>
                       <div className="cp-report-item-actions">
-                        <button
+                        {complete && graded && <button
                           type="button"
                           className={`cp-btn ${tier === "PASS" ? "cp-btn--secondary" : "cp-btn--primary"} cp-btn--sm`}
                           data-testid={`ask-question-btn-${item.order_no}`}
@@ -750,9 +656,9 @@ export function ExamReviewPane({
                           {tier === "PASS"
                             ? copy("深入追问 ›", "Deep dive ›")
                             : copy("进入 AI 精讲 →", "Tutor with AI →")}
-                        </button>
+                        </button>}
 
-                        {tier !== "PASS" && (
+                        {complete && graded && tier !== "PASS" && (
                           <button
                             type="button"
                             className="cp-btn cp-btn--secondary cp-btn--sm"
@@ -775,7 +681,7 @@ export function ExamReviewPane({
                           }}
                         >
                           {isMobile
-                            ? copy("查看逐题诊断 ›", "Open detail ›")
+                            ? copy("查看作答与依据 ›", "Open detail ›")
                             : isExpanded
                               ? copy("收起依据 ▴", "Hide evidence ▴")
                               : copy("展开作答与依据 ▾", "View answer & evidence ▾")}
@@ -788,176 +694,16 @@ export function ExamReviewPane({
                         className="cp-report-accordion-body"
                         data-testid={`review-question-accordion-${item.order_no}`}
                       >
-                        {fmt === "code" ? (
-                          <CodeDiffView
-                            myCode={original}
-                            referenceCode={item.reference_answer}
-                            language={item.code_language}
-                          />
-                        ) : (
-                          <>
-                            <div className="cp-accordion-block">
-                              <h4>{copy("我的原答", "My original answer")}</h4>
-                              <p className="ia-exam-original">
-                                {original.trim()
-                                  ? original
-                                  : copy("本题未作答。", "This question was unanswered.")}
-                              </p>
-                            </div>
-                            <div className="cp-accordion-block">
-                              <h4>{copy("标准答案对比", "Reference answer")}</h4>
-                              {correctSingle && (
-                                <p>
-                                  {copy("正确选项", "Correct option")} · {correctSingle}
-                                </p>
-                              )}
-                              {correctMulti && (
-                                <p>
-                                  {copy("正确选项集合", "Correct options")} · {correctMulti}
-                                </p>
-                              )}
-                              {item.correct_blanks && item.correct_blanks.length > 0 && (
-                                <ul>
-                                  {item.correct_blanks.map((slot, idx) => (
-                                    <li key={idx}>
-                                      <strong>{slot.label || copy(`空位 ${idx + 1}`, `Slot ${idx + 1}`)}</strong>:{" "}
-                                      {slot.accepted_keywords.join(" / ")}
-                                    </li>
-                                  ))}
-                                </ul>
-                              )}
-                              {item.reference_answer ? (
-                                <div
-                                  className="ia-exam-answer-html"
-                                  dangerouslySetInnerHTML={{ __html: storedReference(item.reference_answer) }}
-                                />
-                              ) : (
-                                !correctSingle &&
-                                !correctMulti &&
-                                !item.correct_blanks?.length && (
-                                  <p>{copy("此题暂无已保存的参考答案。", "No saved reference answer.")}</p>
-                                )
-                              )}
-                            </div>
-                          </>
-                        )}
-
-                        {(hitTitles.length > 0 || missedTitles.length > 0) && (
-                          <div className="cp-accordion-points">
-                            {hitTitles.length > 0 && (
-                              <div className="cp-point-box is-hit">
-                                <h4>{copy("已覆盖要点", "Covered")}</h4>
-                                <ul>
-                                  {hitTitles.map((pt, i) => (
-                                    <li key={i}>{pt}</li>
-                                  ))}
-                                </ul>
-                              </div>
-                            )}
-                            {missedTitles.length > 0 && (
-                              <div className="cp-point-box is-missed">
-                                <h4>{copy("缺失 / 待改进要点", "Missed / Needs work")}</h4>
-                                <ul>
-                                  {missedTitles.map((pt, i) => (
-                                    <li key={i}>{pt}</li>
-                                  ))}
-                                </ul>
-                              </div>
-                            )}
-                          </div>
-                        )}
-
-                        {fb?.criterion_scores && fb.criterion_scores.length > 0 && (
-                          <div className="cp-accordion-block">
-                            <h4>{copy("逐项 Rubric 评分细则", "Per-criterion rubric breakdown")}</h4>
-                            <ul className="cp-rubric-list">
-                              {fb.criterion_scores.map((criterion) => {
-                                const cTitle = criterion.title || criterion.criterion_id;
-                                const isFull = criterion.score >= criterion.max_score;
-                                return (
-                                  <li
-                                    key={criterion.criterion_id}
-                                    className={`cp-rubric-item${isFull ? " is-full" : " is-gap"}`}
-                                  >
-                                    <div className="cp-rubric-item-head">
-                                      <strong>{cTitle}</strong>
-                                      <span className="cp-tabular">
-                                        {criterion.score} / {criterion.max_score}
-                                      </span>
-                                      <button
-                                        type="button"
-                                        className="cp-rubric-ask-btn"
-                                        data-testid={`ask-rubric-${item.order_no}-${criterion.criterion_id}`}
-                                        onClick={() =>
-                                          dispatchAsk({
-                                            examId,
-                                            examTitle: report.title,
-                                            orderNo: item.order_no,
-                                            questionTitle: item.title,
-                                            verdict,
-                                            rubricCriterion: cTitle,
-                                            prompt: copy(
-                                              `针对考试 #${examId} 第 ${item.order_no} 题的评分项「${cTitle}」（当前得分 ${criterion.score}/${criterion.max_score}），请单独拆解我为什么没拿满分，以及怎么写/答才能拿满？`,
-                                              `For exam #${examId} Q${item.order_no}, rubric criterion "${cTitle}" (${criterion.score}/${criterion.max_score}): break down exactly what I missed and how to achieve full marks.`,
-                                            ),
-                                          })
-                                        }
-                                      >
-                                        {copy("针对此评分项问 AI →", "Ask AI on this criterion →")}
-                                      </button>
-                                    </div>
-                                    {criterion.reasoning_summary && <p>{criterion.reasoning_summary}</p>}
-                                    {criterion.why_not_higher && (
-                                      <p className="cp-rubric-why">{criterion.why_not_higher}</p>
-                                    )}
-                                    {criterion.answer_quotes?.map((qText, qi) => (
-                                      <blockquote key={qi}>{qText}</blockquote>
-                                    ))}
-                                  </li>
-                                );
-                              })}
-                            </ul>
-                          </div>
-                        )}
-
-                        {(observation?.evidence_interpretation ||
-                          item.answer?.evidence_refs?.length ||
-                          item.provenance?.question_version) && (
-                          <details className="cp-accordion-provenance">
-                            <summary>{copy("冻结版本与证据溯源", "Frozen version & provenance")}</summary>
-                            {observation?.independent === false && (
-                              <p>{copy("此作答未计为独立验证。", "Not counted as independent evidence.")}</p>
-                            )}
-                            {observation?.evidence_interpretation && (
-                              <p>{observation.evidence_interpretation}</p>
-                            )}
-                            {!!item.answer?.evidence_refs?.length && (
-                              <p className="cp-tabular">
-                                {copy("证据编号", "Evidence refs")} · {item.answer.evidence_refs.join(" · ")}
-                              </p>
-                            )}
-                            {item.provenance?.question_version && (
-                              <p className="cp-tabular">
-                                <code>{item.short_code}</code> · <code>{item.provenance.question_version}</code>
-                                {item.provenance.rubric_version
-                                  ? ` · rubric:${item.provenance.rubric_version}`
-                                  : ""}
-                              </p>
-                            )}
-                          </details>
-                        )}
+                        {reviewEvidence(report, row, copy, dispatchAsk)}
                       </div>
                     )}
                   </li>
                 );
               })}
-            </ul>
-          </>
+          </ul>
         )}
 
-        {report &&
-          !practice &&
-          ["COMPLETED", "SCORING_FAILED", "NEEDS_REVIEW", "FROZEN"].includes(status) && (
+        {showResults && !practice && (
             <ShadowJudgePanel examId={examId} />
           )}
       </div>
@@ -966,26 +712,12 @@ export function ExamReviewPane({
         mobileDetailOrder != null &&
         report &&
         (() => {
-          const item = report.questions.find((q) => q.order_no === mobileDetailOrder);
-          if (!item) return null;
-          const verdict = verdictOf(item);
+          const row = rows.find((q) => q.item.order_no === mobileDetailOrder);
+          if (!row) return null;
+          const { item, verdict } = row;
           const tier = verdictTier(verdict);
           const fmt = canonicalFormat(item.answer_format ?? item.qtype);
-          const original = formatSubmittedDisplay(item, copy);
-          const fb = item.answer?.feedback;
-          const hitTitles = (fb?.hit_points ?? [])
-            .map((p) => (typeof p === "string" ? p : p.title))
-            .filter(Boolean);
-          const missedTitles = (fb?.missed_points ?? [])
-            .map((p) => (typeof p === "string" ? p : p.title))
-            .filter(Boolean);
-          const correctSingle =
-            item.correct_choice_index == null ? undefined : item.options?.[item.correct_choice_index];
-          const correctMulti = item.correct_choice_indices?.length
-            ? item.correct_choice_indices
-                .map((i) => `${String.fromCharCode(65 + i)}. ${item.options?.[i] ?? ""}`)
-                .join("；")
-            : undefined;
+          const label = statusLabel(row, copy) + (row.score ? ` · ${row.score}` : "");
 
           return (
             <MobileBottomSheet
@@ -996,14 +728,10 @@ export function ExamReviewPane({
                 `第 ${item.order_no} / ${report.questions.length} 题 · 逐题诊断`,
                 `Q#${item.order_no} / ${report.questions.length} · Detail`,
               )}
-              subtitle={`${verdictLabel(verdict, copy)}${
-                item.answer?.points != null
-                  ? ` · ${item.answer.points}/${item.answer.max_points}`
-                  : ""
-              }${item.skill ? ` · ${item.skill}` : ""}`}
+              subtitle={label + (item.skill ? ` · ${item.skill}` : "")}
               testId={`mobile-question-detail-${item.order_no}`}
               closeLabel={copy("返回诊断报告", "Back to report")}
-              footer={
+              footer={complete && row.graded && (
                 <div className="cp-m-qdetail-foot">
                   <button
                     type="button"
@@ -1035,138 +763,21 @@ export function ExamReviewPane({
                       : copy("带此题聚焦进入 AI 精讲 →", "Tutor this question with AI →")}
                   </button>
                 </div>
-              }
+              )}
             >
               <div className="cp-m-qdetail-body">
                 <div className="cp-m-qdetail-head">
                   <span className={`cp-verdict-pill is-${tier.toLowerCase()} cp-tabular`}>
-                    {verdictLabel(verdict, copy)}
-                    {item.answer?.points != null
-                      ? ` · ${item.answer.points}/${item.answer.max_points}`
-                      : ""}
+                    {label}
                   </span>
                   <span className="cp-report-format-chip">{formatLabel(fmt, copy)}</span>
                 </div>
                 <h3 className="cp-m-qdetail-title">{item.title}</h3>
 
-                {fmt === "code" ? (
-                  <CodeDiffView
-                    myCode={original}
-                    referenceCode={item.reference_answer}
-                    language={item.code_language}
-                  />
-                ) : (
-                  <>
-                    <div className="cp-accordion-block">
-                      <h4>{copy("我的原答", "My original answer")}</h4>
-                      <p className="ia-exam-original">
-                        {original.trim()
-                          ? original
-                          : copy("本题未作答。", "This question was unanswered.")}
-                      </p>
-                    </div>
-                    <div className="cp-accordion-block">
-                      <h4>{copy("标准答案对比", "Reference answer")}</h4>
-                      {correctSingle && (
-                        <p>
-                          {copy("正确选项", "Correct option")} · {correctSingle}
-                        </p>
-                      )}
-                      {correctMulti && (
-                        <p>
-                          {copy("正确选项集合", "Correct options")} · {correctMulti}
-                        </p>
-                      )}
-                      {item.reference_answer ? (
-                        <div
-                          className="ia-exam-answer-html"
-                          dangerouslySetInnerHTML={{ __html: storedReference(item.reference_answer) }}
-                        />
-                      ) : (
-                        !correctSingle &&
-                        !correctMulti && (
-                          <p>{copy("此题暂无已保存的参考答案。", "No saved reference answer.")}</p>
-                        )
-                      )}
-                    </div>
-                  </>
-                )}
-
-                {(hitTitles.length > 0 || missedTitles.length > 0) && (
-                  <div className="cp-accordion-points">
-                    {hitTitles.length > 0 && (
-                      <div className="cp-point-box is-hit">
-                        <h4>{copy("已覆盖要点", "Covered")}</h4>
-                        <ul>
-                          {hitTitles.map((pt, i) => (
-                            <li key={i}>{pt}</li>
-                          ))}
-                        </ul>
-                      </div>
-                    )}
-                    {missedTitles.length > 0 && (
-                      <div className="cp-point-box is-missed">
-                        <h4>{copy("缺失 / 待改进要点", "Missed / Needs work")}</h4>
-                        <ul>
-                          {missedTitles.map((pt, i) => (
-                            <li key={i}>{pt}</li>
-                          ))}
-                        </ul>
-                      </div>
-                    )}
-                  </div>
-                )}
-
-                {fb?.criterion_scores && fb.criterion_scores.length > 0 && (
-                  <div className="cp-accordion-block">
-                    <h4>{copy("逐项 Rubric 评分细则", "Per-criterion rubric breakdown")}</h4>
-                    <ul className="cp-rubric-list">
-                      {fb.criterion_scores.map((criterion) => {
-                        const cTitle = criterion.title || criterion.criterion_id;
-                        const isFull = criterion.score >= criterion.max_score;
-                        return (
-                          <li
-                            key={criterion.criterion_id}
-                            className={`cp-rubric-item${isFull ? " is-full" : " is-gap"}`}
-                          >
-                            <div className="cp-rubric-item-head">
-                              <strong>{cTitle}</strong>
-                              <span className="cp-tabular">
-                                {criterion.score} / {criterion.max_score}
-                              </span>
-                              <button
-                                type="button"
-                                className="cp-rubric-ask-btn"
-                                data-testid={`mobile-ask-rubric-${item.order_no}-${criterion.criterion_id}`}
-                                onClick={() => {
-                                  setMobileDetailOrder(null);
-                                  dispatchAsk({
-                                    examId,
-                                    examTitle: report.title,
-                                    orderNo: item.order_no,
-                                    questionTitle: item.title,
-                                    verdict,
-                                    rubricCriterion: cTitle,
-                                    prompt: copy(
-                                      `针对考试 #${examId} 第 ${item.order_no} 题的评分项「${cTitle}」（当前得分 ${criterion.score}/${criterion.max_score}），请单独拆解我为什么没拿满分，以及怎么写/答才能拿满？`,
-                                      `For exam #${examId} Q${item.order_no}, rubric criterion "${cTitle}" (${criterion.score}/${criterion.max_score}): break down what I missed and how to get full marks.`,
-                                    ),
-                                  });
-                                }}
-                              >
-                                {copy("追问此项 →", "Ask AI →")}
-                              </button>
-                            </div>
-                            {criterion.reasoning_summary && <p>{criterion.reasoning_summary}</p>}
-                            {criterion.why_not_higher && (
-                              <p className="cp-rubric-why">{criterion.why_not_higher}</p>
-                            )}
-                          </li>
-                        );
-                      })}
-                    </ul>
-                  </div>
-                )}
+                {reviewEvidence(report, row, copy, (payload) => {
+                  setMobileDetailOrder(null);
+                  dispatchAsk(payload);
+                }, true)}
               </div>
             </MobileBottomSheet>
           );
