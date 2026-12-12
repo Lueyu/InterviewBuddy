@@ -8,6 +8,7 @@ import {
   type SandboxExecStatus,
   type SandboxStatusResponse,
 } from "../../api/sandbox";
+import { onlineTarget } from "./sandboxTarget";
 import { useLocale } from "../../i18n";
 import { clearSavedDraft, useExamDraft } from "../../lib/useExamDraft";
 import { ErrorNotice, type ErrorLike } from "../kit/ErrorNotice";
@@ -150,6 +151,10 @@ export function TimedExam({
   const [sandboxStatus, setSandboxStatus] = useState<SandboxStatusResponse | null>(null);
   const [sandboxResultsByOrder, setSandboxResultsByOrder] = useState<Record<number, RunExamCodeResponse>>({});
   const [selectedDevice, setSelectedDevice] = useState("");
+  const [probe, setProbe] = useState(0);
+  const [probeFailed, setProbeFailed] = useState(false);
+  const targetDevice = onlineTarget(sandboxStatus, selectedDevice);
+  const probing = sandboxStatus === null && !probeFailed;
   const [sandboxRunningOrder, setSandboxRunningOrder] = useState<number | null>(null);
   const [sandboxErrorByOrder, setSandboxErrorByOrder] = useState<Record<number, string | null>>({});
   const [mobileMatrixOpen, setMobileMatrixOpen] = useState(false);
@@ -211,7 +216,9 @@ export function TimedExam({
   }, [codeLangByOrder, question]);
 
   useEffect(() => {
-    if (!isCodingQuestion || sandboxStatus !== null) return;
+    if (!isCodingQuestion) return;
+    setSandboxStatus(null);
+    setProbeFailed(false);
     const controller = new AbortController();
     void sandboxApi
       .getStatus(controller.signal)
@@ -219,10 +226,10 @@ export function TimedExam({
         if (!controller.signal.aborted) setSandboxStatus(status);
       })
       .catch(() => {
-        /* Fail-open: sandbox status probe must never block exam taking */
+        if (!controller.signal.aborted) setProbeFailed(true);
       });
     return () => controller.abort();
-  }, [isCodingQuestion, sandboxStatus]);
+  }, [isCodingQuestion, probe]);
 
   // Pre-fill starter_code once if a code question is untouched and empty
   useEffect(() => {
@@ -362,7 +369,7 @@ export function TimedExam({
   }, []);
 
   const runSandboxCode = async () => {
-    if (!question || !isCodingQuestion || sandboxRunningOrder !== null) return;
+    if (!question || !isCodingQuestion || !targetDevice || sandboxRunningOrder !== null) return;
     const currentCode = typeof entry?.value === "string" ? entry.value : "";
     if (!currentCode.trim()) return;
     const targetOrder = question.order_no;
@@ -377,7 +384,8 @@ export function TimedExam({
       const res = await sandboxApi.runExamQuestionCode(attempt.id, targetOrder, {
         code: currentCode,
         language: "python",
-        ...(selectedDevice ? { device_id: Number(selectedDevice) } : {}),
+        device_id: targetDevice,
+        queue_if_offline: false,
       });
       if (!isExecutionResult(res)) {
         const message = res?.task_id
@@ -842,7 +850,7 @@ export function TimedExam({
                   >
                     <div className="ib-v5-wasm-head">
                       <div className="ib-v5-hub-toolbar">
-                        {(sandboxStatus?.paired_devices?.length ?? 0) > 1 && (
+                        {((sandboxStatus?.paired_devices?.length ?? 0) > 1 || !!selectedDevice) && (
                           <select
                             aria-label={copy("选择运行代码的电脑", "Choose a computer")}
                             value={selectedDevice}
@@ -851,7 +859,10 @@ export function TimedExam({
                           >
                             <option value="">{copy("选择电脑", "Choose a computer")}</option>
                             {sandboxStatus?.paired_devices?.map(id => (
-                              <option key={id} value={id}>{copy("设备", "Device")} {id}</option>
+                              <option key={id} value={id} disabled={!sandboxStatus?.online_devices?.includes(id)}>
+                                {copy("设备", "Device")} {id}
+                                {!sandboxStatus?.online_devices?.includes(id) && copy("（离线）", " (offline)")}
+                              </option>
                             ))}
                           </select>
                         )}
@@ -866,7 +877,7 @@ export function TimedExam({
                             working ||
                             checkSubmission ||
                             sandboxRunning ||
-                            ((sandboxStatus?.paired_devices?.length ?? 0) > 1 && !selectedDevice) ||
+                            !targetDevice ||
                             !currentCodeText.trim() ||
                             activeCodeLang !== "python"
                           }
@@ -876,18 +887,34 @@ export function TimedExam({
                             ? copy("沙箱运行中…", "Running in sandbox…")
                             : copy("在配对电脑上运行", "Run on paired computer")}
                         </TactileButton>
+                        {activeCodeLang === "python" && (
+                          <TactileButton
+                            type="button"
+                            variant="secondary"
+                            size="sm"
+                            disabled={probing || sandboxRunning}
+                            onClick={() => setProbe(n => n + 1)}
+                          >
+                            {probing ? copy("检查中…", "Checking…") : copy("检查电脑连接", "Check connection")}
+                          </TactileButton>
+                        )}
                         {activeCodeLang !== "python" ? (
                           <span className="ib-v5-section-sub">
                             {copy("电脑运行仅支持 Python", "Device execution supports Python only")}
                           </span>
-                        ) : sandboxStatus ? (
+                        ) : !probing ? (
                           <span
                             className="cp-exam-meta-pill cp-tabular"
                             data-testid="exam-sandbox-status-pill"
+                            role="status"
                           >
-                            {sandboxStatus.online_devices?.length
-                              ? copy("代码将经服务端发送至配对电脑", "Code travels via the server to your computer")
-                              : copy("运行前请连接电脑，也可以在上方浏览器中试跑", "Connect a computer or try the browser above")}
+                            {probeFailed
+                              ? copy("检查失败，请重试或在浏览器试跑", "Check failed. Retry or run in the browser.")
+                              : targetDevice
+                                ? copy("代码将经服务器发送至设备", "Code goes via the server to device") + " " + targetDevice
+                                : sandboxStatus?.online_devices?.length
+                                  ? copy("请选择在线电脑", "Choose a connected computer")
+                                  : copy("运行前请连接电脑，也可以在上方浏览器中试跑", "Connect a computer or try the browser above")}
                           </span>
                         ) : null}
                       </div>

@@ -647,7 +647,7 @@ export function CodeEditor({
           <div className="ib-v5-wasm-head">
             <span className={`ib-v5-prov-badge ${wasmResult.ok ? "is-llm" : "is-oral"}`}>
               {wasmResult.mode === "pyodide_wasm"
-                ? copy("Pyodide WebAssembly · 0 字节上云", "Pyodide WebAssembly · 0 Bytes Uploaded")
+                ? copy("本机 Python 运行结果", "Local Python output")
                 : copy("代码未执行", "Code not executed")}
             </span>
             <span className="cp-tabular">{wasmResult.summary}</span>
