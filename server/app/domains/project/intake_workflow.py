@@ -273,7 +273,7 @@ async def _intake_answer_with_bank(
         )
 
     bank = await generate_followup_bank_30(session, ws_id, proj.id, llm_adapter=adp, llm_config=cfg)
-    if latest_card is not None and approval_mode == "auto":
+    if latest_card is not None and approval_mode == "auto" and bank["answerability_rate"] is not None:
         latest_card.answerability_score = bank["answerability_rate"]
         latest_card.updated_at = now
     await session.flush()
