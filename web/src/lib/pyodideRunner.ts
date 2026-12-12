@@ -148,8 +148,8 @@ export async function runPythonInBrowserWasm(
         stderr: String(result.stderr || "").slice(0, 16384),
         summary: result.ok
           ? english
-            ? "Python executed locally; no code uploaded."
-            : "Python 已在本机执行，未上传代码。"
+            ? "Ran in the browser. Exam answers are saved separately to the server."
+            : "试跑在浏览器内完成。答卷会单独保存到服务器。"
           : running
             ? english
               ? "Python raised an exception."
