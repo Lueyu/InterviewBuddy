@@ -817,6 +817,7 @@ export function TimedExam({
                     }}
                     extraToolbarSlot={
                       <HoldToTalkButton
+                        key={`${attempt.id}-${order}`}
                         variant="compact"
                         english={english}
                         disabled={!entry || outOfTime || working || checkSubmission}
@@ -962,6 +963,7 @@ export function TimedExam({
                     )}
                   </p>
                   <HoldToTalkButton
+                    key={`${attempt.id}-${order}`}
                     variant="bar"
                     english={english}
                     disabled={!entry || outOfTime || working || checkSubmission}
@@ -1157,6 +1159,7 @@ export function TimedExam({
                   <div className="cp-exam-voice-row">
                     <span>{copy("根因与修复说明", "Root cause & fix")}</span>
                     <HoldToTalkButton
+                      key={`${attempt.id}-${order}`}
                       variant="compact"
                       english={english}
                       disabled={!entry || outOfTime || working || checkSubmission}
@@ -1372,8 +1375,9 @@ export function TimedExam({
               {fmt === "open" && (
                 <div className="cp-exam-open-wrap">
                   <div className="cp-exam-voice-row">
-                    <span>{copy("结构化作答（支持按住说话口述转文字）", "Structured answer (hold-to-talk supported)")}</span>
+                    <span>{copy("结构化作答（可点击口述转文字）", "Structured answer (tap to dictate)")}</span>
                     <HoldToTalkButton
+                      key={`${attempt.id}-${order}`}
                       variant="compact"
                       english={english}
                       disabled={!entry || outOfTime || working || checkSubmission}

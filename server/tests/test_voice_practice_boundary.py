@@ -1,12 +1,12 @@
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import pytest
-from unittest.mock import AsyncMock
 from sqlalchemy import func, select
 
 from app.domains.study import voice_mock_workflow as vmw
-from app.models import Evidence, Exam, ExamQuestion, Question, StudySession
+from app.models import AnswerRevision, Evidence, Exam, ExamQuestion, Question, StudySession
 
 
 @pytest.mark.asyncio
@@ -37,11 +37,16 @@ async def test_confirmation_keeps_original_and_never_publishes(db_session, test_
                       order_no=1, creation_snapshot={'title': '合成练习题'})
     db_session.add(eq)
     await db_session.flush()
+    first = await vmw._save_eq_revision(db_session, eq, '首版回答')
     rev = await vmw._save_eq_revision(db_session, eq, '原始回答')
+    assert isinstance(rev, AnswerRevision) and rev.id != first.id
+    assert rev.revision == 2 and rev.payload['transcript'] == '原始回答'
+    assert first.payload['transcript'] == '首版回答'
     await db_session.refresh(exam, ['questions'])
     vm = dict(sess.context['voice_mock'])
     vm['cal_answers'] = {'1': {'raw_transcript': '原始回答', 'transcript': '原始回答', 'answer_revision_id': rev.id}}
     sess.context = {**sess.context, 'voice_mock': vm}
+    await db_session.flush()
     await vmw.run_voice_mock_action('finish', db_session, ctx, {'session_id': sess.id})
     for confirmations in ([], [{'order_no': 1}], [{'order_no': 1, 'transcript': ''}] * 2):
         with pytest.raises(ValueError):
@@ -65,8 +70,8 @@ async def test_confirmation_keeps_original_and_never_publishes(db_session, test_
 
 @pytest.mark.asyncio
 async def test_generic_scoring_cannot_publish_voice_practice():
-    from app.domains.assessment.jobs import enqueue, resume
     from app.api.v1.exams import _finalize_exam
+    from app.domains.assessment.jobs import enqueue, resume
     exam = SimpleNamespace(workspace_id=1, kind=Exam.KIND_VOICE_MOCK)
     with pytest.raises(ValueError, match='语音练习'):
         await enqueue(None, SimpleNamespace(id=1), exam)
@@ -78,8 +83,8 @@ async def test_generic_scoring_cannot_publish_voice_practice():
 
 @pytest.mark.asyncio
 async def test_queued_legacy_voice_scoring_is_stopped_before_publication(monkeypatch):
-    from app.domains.assessment.worker import executor
     from app.domains.assessment import jobs
+    from app.domains.assessment.worker import executor
 
     run = SimpleNamespace(status='RUNNING', mode='OFFICIAL', trace_id=None,
                           meta={'publication': {'token': 'test-token', 'status': 'RUNNING',
@@ -102,6 +107,7 @@ async def test_expired_resume_requires_confirmation_and_no_fake_fast_score(db_se
     vm = dict(sess.context['voice_mock'])
     vm.update(status='paused', paused_at=(datetime.now(timezone.utc)-timedelta(hours=25)).isoformat(), valid_qa_count=8)
     sess.context = {**sess.context, 'voice_mock': vm}
+    await db_session.flush()
     result = await vmw.run_voice_mock_action('resume', db_session, ctx, {'session_id': sess.id})
     assert result['confirmation_required'] is True
     assert result['status'] == Exam.STATUS_SUBMITTED

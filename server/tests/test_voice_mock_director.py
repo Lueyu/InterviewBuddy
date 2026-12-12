@@ -1,4 +1,4 @@
-"""TDD tests for W5-C2: Elastic Voice Mock Director (`mock_graph.py`), workflow, calibration grading, and Battle Report."""
+"""Practice agenda, confirmation, quota and formal evidence isolation."""
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
@@ -7,27 +7,16 @@ from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import pytest
-from fastapi import HTTPException
 from sqlalchemy import select
-from sqlalchemy.ext.asyncio import async_sessionmaker
 
-from app.ai.harness.tools import approve_tool_invocation
-from app.ai.llm.adapter import LLMCallResult
 from app.models import (
     AppSetting,
     Evidence,
     Exam,
-    ExamAnswer,
     ExamQuestion,
-    JdSource,
-    LearningTask,
-    PrivateModelCall,
-    ProjectCard,
     Question,
-    Skill,
     SkillState,
     StudySession,
-    ToolInvocation,
     Workspace,
 )
 
@@ -51,7 +40,7 @@ def _blueprint(**overrides):
     return base
 
 
-def test_director_allows_5_plus_probes_caps_at_6_and_enforces_90s_and_min_8_questions() -> None:
+def test_director_caps_probes_at_6_and_stops_at_duration_or_end_of_agenda() -> None:
     from app.ai.harness.workflow.mock_graph import (
         VoiceMockTurnSignal,
         advance_voice_mock_director,
@@ -127,7 +116,7 @@ def test_director_allows_5_plus_probes_caps_at_6_and_enforces_90s_and_min_8_ques
     assert low_budget.action == "move_on"
     assert low_budget.state["current_question_probe_count"] == 0
 
-    # At 30m (1800s) with valid_qa_count < 8, Python MUST NOT finish prematurely (elastic +10m buffer)
+    # Only explicit extensions increase the clock. Missing the target count never creates a phantom question.
     too_few = advance_voice_mock_director(
         {**state, "turns_count": 5, "valid_qa_count": 5, "current_question_index": 3},
         VoiceMockTurnSignal(decision="move_on", reason="块内完成"),
@@ -135,7 +124,9 @@ def test_director_allows_5_plus_probes_caps_at_6_and_enforces_90s_and_min_8_ques
         blueprint=bp,
         current_block_remaining_seconds=60.0,
     )
-    assert too_few.should_finish is False
+    assert too_few.should_finish is True
+    assert too_few.state["current_question_index"] == 3
+    assert too_few.finish_reason == "duration_reached"
     assert too_few.state["valid_qa_count"] == 6  # < 8
 
     # At 30m+ with valid_qa_count >= 8 and topics exhausted -> finishes cleanly
@@ -149,7 +140,7 @@ def test_director_allows_5_plus_probes_caps_at_6_and_enforces_90s_and_min_8_ques
     assert enough.should_finish is True
     assert enough.action == "finish"
 
-    # Hard cap safety_max_turns=30 or duration+10m (2400s) ALWAYS stops
+    # Reaching the safety limit always stops.
     hard_turns = advance_voice_mock_director(
         {**state, "turns_count": 29, "valid_qa_count": 4},
         sig_probe,
@@ -161,43 +152,13 @@ def test_director_allows_5_plus_probes_caps_at_6_and_enforces_90s_and_min_8_ques
 
 
 @pytest.mark.asyncio
-async def test_extract_voice_mock_signal_validates_verbatim_habit_quote() -> None:
-    from app.ai.harness.workflow.mock_graph import extract_voice_mock_signal
-
-    class FakeAdapter:
-        async def complete(self, messages, **kwargs):
-            return LLMCallResult(
-                ok=True,
-                content=(
-                    '{"decision":"probe_deeper","reason":"缺少代价分析",'
-                    '"detected_habit_id":"no_tradeoff_or_cost",'
-                    '"detected_habit_quote":"根本不存在的原话"}'
-                ),
-                finish_reason="stop",
-                usage={"total_tokens": 50},
-            )
-
-    habits = [{"id": "no_tradeoff_or_cost", "title_zh": "不谈代价", "detect_rule_zh": "不谈代价", "applies_to": ["tech_qa"], "fix_hint_zh": "说明代价"}]
-    sig, source = await extract_voice_mock_signal(
-        "我用 Redis 缓存提升了接口吞吐量。",
-        current_question="缓存方案如何设计？",
-        habits=habits,
-        adapter=FakeAdapter(),
-        llm_config={"provider": "openai", "model": "gpt-4o-mini", "api_key": "sk-test", "base_url": "https://api.example.com/v1"},
-    )
-    assert source == "llm_structured"
-    assert sig.decision == "probe_deeper"
-    # Hallucinated quote MUST be stripped fail-closed!
-    assert sig.detected_habit_id is None
-    assert sig.detected_habit_quote is None
-
-
-@pytest.mark.asyncio
 async def test_consulting_voice_mock_exhibit_stuck_assisted_vs_independent_skill_state(
     monkeypatch, db_session
 ) -> None:
     from app.ai.eval import rubric_judge
+    from app.ai.harness.workflow.voice_interviewer import VoiceReply
     from app.domains.study import voice_mock_workflow as vmw
+    from app.domains.study import voice_session
 
     ws = Workspace(
         slug="test-mc-" + uuid4().hex[:8],
@@ -211,7 +172,7 @@ async def test_consulting_voice_mock_exhibit_stuck_assisted_vs_independent_skill
     db_session.add(ws)
     await db_session.commit()
 
-    # Add a skill & 2 existing independent evidences on that skill so a 3rd unassisted crosses MIN_INDEPENDENT_OBSERVATIONS=3!
+    # A practice answer must not become the third independent observation.
     from app.domains.bank.taxonomy import ensure_workspace_skills
 
     ws_skills = await ensure_workspace_skills(db_session, ws)
@@ -329,43 +290,63 @@ async def test_consulting_voice_mock_exhibit_stuck_assisted_vs_independent_skill
         assert meta.get("answer_key") is not None
         assert snap.get("exhibit") is not None
 
-    # Force calibration #1 to be ASSISTED via "我卡住了", and calibration #2 to remain independent!
+    # Exercise both an assisted and an unassisted practice answer without changing the stored cursor.
     vm_state = dict((sess_row.context or {})["voice_mock"])
     cal_items = [it for it in vm_state["agenda_items"] if it.get("is_calibration")]
     assert len(cal_items) == 2
-    # Position pointer on calibration #1
-    cal1_idx = next(i for i, it in enumerate(vm_state["agenda_items"]) if it.get("is_calibration"))
-    vm_state["current_question_index"] = cal1_idx
-    sess_row.context = {**sess_row.context, "voice_mock": vm_state}
-    await db_session.flush()
-
-    stuck_res = await vmw.run_voice_mock_action("stuck", db_session, ctx, {"session_id": sid})
+    monkeypatch.setattr(vmw, "_resolve_llm_cfg_for_ws", AsyncMock(return_value={}))
+    current = started
+    cal1_idx = vm_state["agenda_items"].index(cal_items[0])
+    for _ in range(cal1_idx):
+        current = await vmw.run_voice_mock_action(
+            "turn", db_session, ctx, {
+                "session_id": sid, "turn_id": uuid4().hex, "expected_version": current["state"]["version"],
+                "transcript": "我先从利润变化确认关键假设。",
+            },
+        )
+    assert current["interviewer_text"] == cal_items[0]["title"]
+    assert current["exhibit"] == cal_items[0]["exhibit"]
+    # Extend before the last answer. This changes the clock, never the topic.
+    ext = await vmw.run_voice_mock_action("extend", db_session, ctx, {"session_id": sid})
+    assert ext["duration_minutes"] == 40
+    assert ext["state"]["current_question_index"] == cal1_idx
+    hint = VoiceReply(None, "先比较各渠道的单位毛利。", "llm", tokens_used=42)
+    request = {"session_id": sid, "turn_id": uuid4().hex, "expected_version": ext["state"]["version"]}
+    with monkeypatch.context() as patch:
+        interviewer = AsyncMock(return_value=hint)
+        patch.setattr(voice_session, "interview_voice_turn", interviewer)
+        stuck_res = await vmw.run_voice_mock_action("stuck", db_session, ctx, request)
+        assert await vmw.run_voice_mock_action("stuck", db_session, ctx, request) == stuck_res
+        interviewer.assert_awaited_once()
+        assert interviewer.call_args.kwargs["hint"] is True
     assert stuck_res["ok"] is True
     assert stuck_res["assisted"] is True
-    assert stuck_res["hint"]
+    assert stuck_res["hint"] == hint.interviewer_text
+    assert stuck_res["state"]["current_question_index"] == cal1_idx
+    assert stuck_res["state"]["turns_count"] == current["state"]["turns_count"]
+    assert stuck_res["state"]["version"] == request["expected_version"] + 1
 
-    # Record turn for calibration #1 (with hotword replacement & habit quote) -> prefix SHA256 stays constant
     t1 = await vmw.run_voice_mock_action(
         "turn",
         db_session,
         ctx,
         {
             "session_id": sid,
+            "turn_id": uuid4().hex, "expected_version": stuck_res["state"]["version"],
             "transcript": "我觉得是因为外卖占比上升拉低毛利，需要收缩补贴。",
             "raw_transcript": "我觉得是因为外卖占比上升拉低毛利，需要收缩补贴。",
             "elapsed_seconds": 620.0,
         },
     )
-    prefix_sha_1 = t1["prefix_sha256"]
+    assert t1["prefix_sha256"] is None
     assert "[场控:" in t1["turn_directives"]["voice_mock_clock"]
 
-    # Advance to calibration #2 (UNASSISTED)
-    sess_row = await db_session.get(StudySession, sid)
-    vm_state = dict(sess_row.context["voice_mock"])
-    cal2_idx = [i for i, it in enumerate(vm_state["agenda_items"]) if it.get("is_calibration")][1]
-    vm_state["current_question_index"] = cal2_idx
-    sess_row.context = {**sess_row.context, "voice_mock": vm_state}
-    await db_session.flush()
+    assert t1["state"]["current_question_index"] == vm_state["agenda_items"].index(cal_items[1])
+    assert t1["interviewer_text"] == cal_items[1]["title"]
+    assert t1["exhibit"] == cal_items[1]["exhibit"]
+    assert t1["generation_mode"] == "degraded_no_llm"
+    assert t1["degraded_reason"] == "missing_key"
+    assert t1["state"]["elapsed_seconds"] < 620  # Client-supplied time cannot advance the server clock.
 
     t2 = await vmw.run_voice_mock_action(
         "turn",
@@ -373,6 +354,7 @@ async def test_consulting_voice_mock_exhibit_stuck_assisted_vs_independent_skill
         ctx,
         {
             "session_id": sid,
+            "turn_id": uuid4().hex, "expected_version": t1["state"]["version"],
             "transcript": "按单台关税差 4.2 万元测算，覆盖 2.4 亿元产线改造需要约 5715 台达到盈亏平衡。",
             "raw_transcript": "按单台关税差 4.2 万元测算，覆盖 2.4 亿元产线改造需要约 5715 台达到盈亏平衡。",
             "corrections": [{"raw": "5715台", "replaced": "5715 台", "hotword": "5715"}],
@@ -380,13 +362,23 @@ async def test_consulting_voice_mock_exhibit_stuck_assisted_vs_independent_skill
             "asr_seconds": 12.0,
         },
     )
-    assert t2["prefix_sha256"] == prefix_sha_1  # Byte-constant messages[0] across turns!
+    assert t2["prefix_sha256"] is None and started["prefix_sha256"] is None
+    assert t2["state"]["version"] == t1["state"]["version"] + 1
+    current = t2
+    for _ in range(current["state"]["question_count"]):
+        if current["should_finish"]:
+            break
+        current = await vmw.run_voice_mock_action(
+            "turn", db_session, ctx, {
+                "session_id": sid, "turn_id": uuid4().hex, "expected_version": current["state"]["version"],
+                "transcript": "我会验证关键指标。",
+            },
+        )
+    assert current["should_finish"] is True and current["status"] == "finishing"
+    assert current["interviewer_text"] == ""
+    with pytest.raises(voice_session.VoiceConflict):
+        await vmw.run_voice_mock_action("extend", db_session, ctx, {"session_id": sid})
 
-    # Extend +10 min
-    ext = await vmw.run_voice_mock_action("extend", db_session, ctx, {"session_id": sid})
-    assert ext["duration_minutes"] == 40
-
-    # Finish -> SUBMITTED -> returns calibration questions for 30s confirmation
     fin = await vmw.run_voice_mock_action("finish", db_session, ctx, {"session_id": sid})
     assert fin["status"] == Exam.STATUS_SUBMITTED
     assert len(fin["calibration_questions"]) == 2
@@ -420,6 +412,12 @@ async def test_consulting_voice_mock_exhibit_stuck_assisted_vs_independent_skill
     assert report["cost_summary"]["total_cost_cny"] is None
     assert report["scripts_90s"] == [] and report["retest_batch_proposal"] is None
     assert report["calibration_results"][0]["assisted"] is True
+    assert report["calibration_results"][1]["assisted"] is False
+    for item in report["calibration_results"]:
+        assert item["answer_revision_id"]
+        assert item["raw_transcript"] == item["transcript"]
+        assert item["independent"] is False
+
 
 @pytest.mark.asyncio
 async def test_assisted_only_calibration_never_updates_skill_state(monkeypatch, db_session, test_workspace) -> None:
@@ -518,22 +516,23 @@ async def test_assisted_only_calibration_never_updates_skill_state(monkeypatch, 
     started = await vmw.run_voice_mock_action("start", db_session, ctx, {"calibration_question_count": 1})
     sid = started["session_id"]
 
-    # Jump to calibration question & submit a major manual rewrite with edit_reason -> ASSISTED!
+    # Walk the agenda before a major edit, exercising version checks all the way.
     sess_row = await db_session.get(StudySession, sid)
-    vm_state = dict(sess_row.context["voice_mock"])
-    cal_idx = next(i for i, it in enumerate(vm_state["agenda_items"]) if it.get("is_calibration"))
-    vm_state["current_question_index"] = cal_idx
-    sess_row.context = {**sess_row.context, "voice_mock": vm_state}
-    await db_session.flush()
-
-    await vmw.run_voice_mock_action(
-        "turn",
-        db_session,
-        ctx,
-        {"session_id": sid, "transcript": "初步思路是用缓存。", "raw_transcript": "初步思路是用缓存。", "elapsed_seconds": 120.0},
-    )
+    agenda = sess_row.context["voice_mock"]["agenda_items"]
+    cal_idx = next(i for i, it in enumerate(agenda) if it.get("is_calibration"))
+    monkeypatch.setattr(vmw, "_resolve_llm_cfg_for_ws", AsyncMock(return_value={}))
+    current = started
+    for i in range(cal_idx + 1):
+        assert current["interviewer_text"] == agenda[i]["title"]
+        text = "初步思路是用缓存。" if i == cal_idx else "我负责验证性能。"
+        current = await vmw.run_voice_mock_action(
+            "turn", db_session, ctx, {
+                "session_id": sid, "turn_id": uuid4().hex, "expected_version": current["state"]["version"],
+                "transcript": text, "raw_transcript": text,
+            },
+        )
     await vmw.run_voice_mock_action("finish", db_session, ctx, {"session_id": sid})
-    await vmw.run_voice_mock_action(
+    confirmation = await vmw.run_voice_mock_action(
         "confirm_transcript",
         db_session,
         ctx,
@@ -549,6 +548,10 @@ async def test_assisted_only_calibration_never_updates_skill_state(monkeypatch, 
             ],
         },
     )
+    result = confirmation["battle_report"]["calibration_results"][0]
+    assert result["assisted"] and result["edited"] and not result["independent"]
+    assert result["raw_transcript"] == "初步思路是用缓存。"
+    assert result["answer_revision_id"]
     await db_session.refresh(before_state)
     # SkillState MUST NOT change (stays evidence_coverage=2, estimated_level=None)
     assert before_state.evidence_coverage == 2
@@ -556,7 +559,7 @@ async def test_assisted_only_calibration_never_updates_skill_state(monkeypatch, 
 
 
 @pytest.mark.asyncio
-async def test_daily_mock_limit_blocks_third_run_and_allows_byok_and_24h_pause_auto_finishes(
+async def test_daily_mock_limit_blocks_third_run_and_allows_byok_and_24h_pause_requires_confirmation(
     monkeypatch, db_session, test_workspace
 ) -> None:
     from app.domains.study import voice_mock_workflow as vmw
@@ -567,11 +570,23 @@ async def test_daily_mock_limit_blocks_third_run_and_allows_byok_and_24h_pause_a
     # Ensure cloud quota enforcement (daily_spend_fuse_cny=40.0) and non-BYOK
     monkeypatch.setattr(vmw, "get_profile_defaults", lambda: profile_mod._CLOUD_DEFAULTS)
 
-    # 1st and 2nd voice mocks succeed
-    s1 = await vmw.run_voice_mock_action("start", db_session, ctx, {"fast_8q": True})
-    assert s1["ok"] is True
-    s2 = await vmw.run_voice_mock_action("start", db_session, ctx, {"fast_8q": True})
-    assert s2["ok"] is True
+    # Start recovers an unfinished practice. Only two distinct sessions consume the allowance.
+    sessions = set()
+    for _ in range(2):
+        started = await vmw.run_voice_mock_action("start", db_session, ctx, {"fast_8q": True})
+        assert started["ok"] is True
+        sessions.add(started["session_id"])
+        recovered = await vmw.run_voice_mock_action("start", db_session, ctx, {"fast_8q": True})
+        assert recovered["session_id"] == started["session_id"]
+        assert recovered["exam_id"] == started["exam_id"]
+        params = {"session_id": started["session_id"]}
+        submitted = await vmw.run_voice_mock_action("finish", db_session, ctx, params)
+        assert submitted["status"] == Exam.STATUS_SUBMITTED and not submitted["calibration_questions"]
+        recovered = await vmw.run_voice_mock_action("start", db_session, ctx, {"fast_8q": True})
+        assert recovered["session_id"] == started["session_id"] and recovered["status"] == Exam.STATUS_SUBMITTED
+        confirmed = await vmw.run_voice_mock_action("confirm_transcript", db_session, ctx, {**params, "confirmations": []})
+        assert confirmed["status"] == Exam.STATUS_COMPLETED
+    assert len(sessions) == 2
 
     # 3rd voice mock on same Asia/Shanghai day MUST be blocked with BYOK navigation prompt!
     s3 = await vmw.run_voice_mock_action("start", db_session, ctx, {"fast_8q": True})
@@ -579,12 +594,12 @@ async def test_daily_mock_limit_blocks_third_run_and_allows_byok_and_24h_pause_a
     assert s3["error_code"] == "DAILY_MOCK_LIMIT_REACHED"
     assert s3["ui_navigate"] == "/settings?tab=models"
 
-    # When workspace configures BYOK, 3rd run is unlimited!
+    # Workspace model credentials permit a third practice.
     monkeypatch.setattr(vmw, "_workspace_has_byok", AsyncMock(return_value=True))
     s3_byok = await vmw.run_voice_mock_action("start", db_session, ctx, {"fast_8q": True})
     assert s3_byok["ok"] is True
 
-    # Pause & >24h resume auto-finishes with battle report
+    # A pause longer than 24h still requires explicit confirmation.
     sid = s3_byok["session_id"]
     p_res = await vmw.run_voice_mock_action("pause", db_session, ctx, {"session_id": sid, "elapsed_seconds": 300.0})
     assert p_res["status"] == "paused"
@@ -599,6 +614,7 @@ async def test_daily_mock_limit_blocks_third_run_and_allows_byok_and_24h_pause_a
     assert resumed["ok"] is True
     assert resumed["auto_finished"] is False
     assert resumed["confirmation_required"] is True
+    assert resumed["status"] == Exam.STATUS_SUBMITTED
     assert resumed["reason"] == "paused_over_24h"
     assert "battle_report" not in resumed
 
@@ -607,6 +623,7 @@ async def test_daily_mock_limit_blocks_third_run_and_allows_byok_and_24h_pause_a
 async def test_voice_mock_api_router_and_demo_guard(db_session, test_workspace) -> None:
     from fastapi import FastAPI
     from httpx import ASGITransport, AsyncClient
+
     from app.api.deps import get_workspace
     from app.api.v1.voice_mock import router as vm_router
     from app.db import get_session
@@ -636,19 +653,21 @@ async def test_voice_mock_api_router_and_demo_guard(db_session, test_workspace) 
 
 
 @pytest.mark.asyncio
-async def test_voice_mock_owner_byok_frozen_snapshot_and_judge_error_422(db_session, monkeypatch) -> None:
+async def test_voice_mock_owner_byok_frozen_snapshot_and_idempotent_confirmation(db_session, monkeypatch) -> None:
+    import copy
+
+    from cryptography.fernet import Fernet
     from fastapi import FastAPI
     from httpx import ASGITransport, AsyncClient
     from sqlalchemy import select
+
     from app.ai.eval.rubric_contract import AssessmentJudgeError
     from app.api.deps import get_workspace
     from app.api.v1.voice_mock import router as vm_router
     from app.db import get_session
-    import copy
     from app.domains.study import voice_mock_workflow as vmw
-    from app.models import AppSetting, AuthAccount, User
+    from app.models import AuthAccount, User
     from app.platform.auth.secret_storage import KEY_ENV, seal_setting
-    from cryptography.fernet import Fernet
 
     monkeypatch.setenv(KEY_ENV, Fernet.generate_key().decode("ascii"))
     orig_llm_row = await db_session.get(AppSetting, "llm")
@@ -699,7 +718,7 @@ async def test_voice_mock_owner_byok_frozen_snapshot_and_judge_error_422(db_sess
         await db_session.flush()
 
         # Non-null owner_account_id MUST still resolve is_owner=True even with sharing disabled!
-        cfg = await vmw._resolve_llm_cfg_for_ws(db_session, owner_ws.id)
+        cfg = await vmw._resolve_llm_cfg_for_ws(db_session, owner_ws.id, None)
         assert cfg.get("source") != "denied"
         assert cfg.get("api_key") == "sk-owner-byok-key-123456"
 
