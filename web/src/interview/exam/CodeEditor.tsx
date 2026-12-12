@@ -517,15 +517,15 @@ export function CodeEditor({
               data-testid="pyodide-wasm-run-btn"
               onClick={() => void handleRunLocalWasm()}
               title={copy(
-                "仅运行你信任的代码。单次本机 Python，最多 5 秒、65536 字符代码与 16 KiB 输出；不提供完整安全沙箱或第三方包联网安装。",
-                "Run locally in browser Pyodide WebAssembly (0 bytes uploaded)",
+                "仅运行可信代码。浏览器的隔离能力有限。每次最多运行 5 秒，代码上限 65536 个字符，输出上限 16 KiB。无法联网安装第三方包。",
+                "Run trusted code only. Browser isolation is limited. Each run allows 5 seconds, 65536 characters and 16 KiB of output. Online package installation is unavailable.",
               )}
             >
               <Play size={12} aria-hidden="true" />
               <span>
                 {wasmRunning
-                  ? copy("本地 WASM 运行中…", "Running WASM…")
-                  : copy("▶ 浏览器本地 WASM 运行验证", "▶ Browser Local WASM Run")}
+                  ? copy("本机运行中…", "Running locally…")
+                  : copy("在浏览器运行", "Run in browser")}
               </span>
             </button>
           ) : null}
@@ -668,8 +668,8 @@ export function CodeEditor({
       <footer className="cp-mini-ide-statusbar" data-testid="ide-status-bar">
         <span className="cp-mini-ide-honest-badge">
           {copy(
-            "服务端评分不执行代码 (NOT_EXECUTED) · 本机仅运行信任代码 · 5 秒上限 · 非完整安全沙箱",
-            "Server scoring: NOT_EXECUTED · Trusted local code only · 5-second limit · Not a full security sandbox",
+            "评分时不运行代码 · 本机仅运行可信代码 · 限时 5 秒 · 隔离能力有限",
+            "Grading does not run code · Trusted code only · 5 seconds · Limited isolation",
           )}
         </span>
         <span className="cp-mini-ide-cursor cp-tabular">

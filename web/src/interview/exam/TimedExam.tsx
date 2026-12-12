@@ -779,7 +779,7 @@ export function TimedExam({
                   ) : null}
                   <p className="cp-exam-code-guide">
                     {copy(
-                      "提示：请重点展示核心数据结构、边界处理与异常收敛逻辑。提交后由静态 Rubric 评分引擎逐项评审，不会执行代码。",
+                      "请写清数据结构、边界条件和异常处理。提交后按评分标准逐项检查，评分时不运行代码。",
                       "Tip: Focus on core data structures, edge cases, and error handling. Graded statically against the rubric (no code execution).",
                     )}
                   </p>
