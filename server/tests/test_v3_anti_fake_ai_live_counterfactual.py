@@ -59,6 +59,9 @@ def _try_load_live_gateway_api_key() -> str | None:
     env_override = str(os.environ.get("AI_GATEWAY_API_KEY") or "").strip()
     if len(env_override) >= 12:
         return env_override
+    # Ordinary local test runs must not discover a paid gateway implicitly.
+    if os.getenv("IB_LIVE_GATEWAY_FROM_CODEX_ENV") != "1":
+        return None
     env_path = Path.home() / ".codex" / ".env"
     if not env_path.is_file():
         return None
@@ -67,10 +70,23 @@ def _try_load_live_gateway_api_key() -> str | None:
     return key if len(key) >= 12 else None
 
 
+def test_live_gateway_key_is_never_discovered_without_opt_in(monkeypatch, tmp_path):
+    monkeypatch.delenv("AI_GATEWAY_API_KEY", raising=False)
+    monkeypatch.delenv("IB_LIVE_GATEWAY_FROM_CODEX_ENV", raising=False)
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    (tmp_path / ".codex").mkdir()
+    (tmp_path / ".codex" / ".env").write_text("AI_GATEWAY_API_KEY=synthetic-test-only", encoding="utf-8")
+    assert _try_load_live_gateway_api_key() is None
+    monkeypatch.setenv("IB_LIVE_GATEWAY_FROM_CODEX_ENV", "1")
+    assert _try_load_live_gateway_api_key() == "synthetic-test-only"
+    monkeypatch.setenv("AI_GATEWAY_API_KEY", "explicit-fixture")
+    assert _try_load_live_gateway_api_key() == "explicit-fixture"
+
+
 def _load_live_gateway_api_key() -> str:
     key = _try_load_live_gateway_api_key()
     if not key:
-        pytest.skip("Live AI_GATEWAY_API_KEY / ~/.codex/.env not configured in keyless CI environment")
+        pytest.skip("Set AI_GATEWAY_API_KEY or explicitly opt in with IB_LIVE_GATEWAY_FROM_CODEX_ENV=1 for this live test")
     return key
 
 
