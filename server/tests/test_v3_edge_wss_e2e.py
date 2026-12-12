@@ -182,7 +182,9 @@ async def test_edge_wss_full_e2e_pairing_300ms_lookup_ask_bridge_tier_c_plugin_a
     test_workspace,
     enrolled_default_owner,
     tmp_path: Path,
+    monkeypatch,
 ) -> None:
+    monkeypatch.setenv('DEPLOYMENT_PROFILE', 'self_hosted')
     from app.ai.harness.contracts import RuntimeCapabilities
     from app.ai.harness.tools import AgentToolContext
     from app.ai.harness.tools.generic import (
@@ -270,6 +272,9 @@ async def test_edge_wss_full_e2e_pairing_300ms_lookup_ask_bridge_tier_c_plugin_a
                     "byok_sync_enabled": False,
                 },
             )
+
+            from interviewbuddy_cli.local_policy import set_repository_import_grant
+            set_repository_import_grant(ib_home, 'https://example.invalid/edge-runtime', scope='source', local_path=str(repo_dir))
 
             daemon = EdgeDaemonWsClient(
                 ib_home=ib_home,

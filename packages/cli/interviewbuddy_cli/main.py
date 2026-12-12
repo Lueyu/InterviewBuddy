@@ -92,7 +92,7 @@ def _cmd_pair(args: argparse.Namespace, ib_home: Path, *, http_client: httpx.Cli
             json={
                 "code": code,
                 "device_name": dev_name,
-                "capabilities": ["codekit", "git", "wss", "local_plugins"],
+                "capabilities": ["codekit", "git", "wss", "local_plugins", "source_disclosure_v1"],
                 "repos": repos,
             },
         )

@@ -214,8 +214,9 @@ async def test_pairing_scopes_card_import_revocation_and_byok_handoff(
 
 @pytest.mark.asyncio
 async def test_mailbox_lease_fencing_ttl_expiry_secret_scrub_and_multi_device_routing(
-    db_session, test_workspace, enrolled_default_owner
+    db_session, test_workspace, enrolled_default_owner, monkeypatch
 ) -> None:
+    monkeypatch.setenv('DEPLOYMENT_PROFILE', 'self_hosted')
     from app.domains.devices.service import expire_stale_tasks
     from app.main import app
     from app.models.device import Device, DeviceTask
@@ -230,14 +231,14 @@ async def test_mailbox_lease_fencing_ttl_expiry_secret_scrub_and_multi_device_ro
         dev_a = (
             await client.post(
                 "/api/v1/devices/pair/complete",
-                json={"code": c_a, "device_name": "DevA", "capabilities": ["codekit"], "repos": [{"alias": "repo-a"}]},
+                json={"code": c_a, "device_name": "DevA", "capabilities": ["codekit", "source_disclosure_v1"], "repos": [{"alias": "repo-a"}]},
             )
         ).json()
         c_b = (await client.post("/api/v1/devices/pair/start", json={})).json()["pairing_code"]
         dev_b = (
             await client.post(
                 "/api/v1/devices/pair/complete",
-                json={"code": c_b, "device_name": "DevB", "capabilities": ["codekit"], "repos": [{"alias": "repo-b"}]},
+                json={"code": c_b, "device_name": "DevB", "capabilities": ["codekit", "source_disclosure_v1"], "repos": [{"alias": "repo-b"}]},
             )
         ).json()
 
@@ -434,8 +435,9 @@ async def test_devices_plugin_policy_engine_and_authored_sync(
 
 @pytest.mark.asyncio
 async def test_offline_degradation_across_turn_loader_code_bridge_and_sandbox(
-    db_session, test_workspace, enrolled_default_owner
+    db_session, test_workspace, enrolled_default_owner, monkeypatch
 ) -> None:
+    monkeypatch.setenv('DEPLOYMENT_PROFILE', 'self_hosted')
     from app.domains.project.code_bridge import ProjectCodeSourceBridge
     from app.domains.study.chat import prompt_composer, turn_loader
     from app.main import app
@@ -488,7 +490,7 @@ async def test_offline_degradation_across_turn_loader_code_bridge_and_sandbox(
             device_id=dev_row.id, workspace_id=test_workspace.id, account_id=None,
             device_name=dev_row.name, send_json=_ws_send, close_ws=_ws_close,
         )
-        await hub.handle_hello(dev_row.id, {"protocol_version": 2, "rpc_methods": ["search_text", "list_tree"]})
+        await hub.handle_hello(dev_row.id, {"protocol_version": 2, "rpc_methods": ["search_text", "list_tree"], "capabilities": ["source_disclosure_v1"]})
         cb_on = await bridge.search_text(db_session, ctx, repo="demo", query="main")
         assert cb_on["ok"] is True and cb_on["transport"] == "wss" and len(cb_on["matches"]) == 1
         hub.unregister_connection(dev_row.id, conn.conn_token)

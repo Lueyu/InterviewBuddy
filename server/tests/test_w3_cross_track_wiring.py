@@ -60,7 +60,8 @@ def test_fit_candidate_with_tools_propagates_device_capabilities_and_pins_sandbo
 
 
 @pytest.mark.asyncio
-async def test_exec_tools_enqueue_real_device_tasks_with_valid_params(db_session, test_workspace) -> None:
+async def test_exec_tools_enqueue_real_device_tasks_with_valid_params(db_session, test_workspace, monkeypatch) -> None:
+    monkeypatch.setenv('DEPLOYMENT_PROFILE', 'self_hosted')
     from app.ai.harness.tools.generic.exec_tools import (
         RunReadonlyCommandArgs,
         SandboxRunArgs,
@@ -75,7 +76,7 @@ async def test_exec_tools_enqueue_real_device_tasks_with_valid_params(db_session
         token_prefix=f"ib_dev_{uuid4().hex[:8]}",
         token_hash=uuid4().hex * 2,
         scopes_json=["tasks:poll", "cards:write"],
-        capabilities_json=["docker", "readonly_exec"],
+        capabilities_json=["docker", "readonly_exec", "source_disclosure_v1"],
         repos_json=[{"alias": "agent-interview", "path": "/Users/dev/agent-interview"}],
         last_seen_at=datetime.now(timezone.utc),
     )
@@ -121,7 +122,7 @@ async def test_exec_tools_enqueue_real_device_tasks_with_valid_params(db_session
             send_json=_send_json,
             close_ws=_noop_close,
         )
-        await hub.handle_hello(dev.id, {"protocol_version": 2, "rpc_methods": ["run_readonly_command", "sandbox_run"]})
+        await hub.handle_hello(dev.id, {"protocol_version": 2, "rpc_methods": ["run_readonly_command", "sandbox_run"], "capabilities": ["source_disclosure_v1"]})
         ro_res = await run_readonly_command_tool(
             db_session,
             ctx,

@@ -1013,3 +1013,19 @@ def source_disclosure_allowed(policy: Mapping[str, Any], repo_root: Path, *, ser
         if matched is not None and matched[1].resolve(strict=False) == target:
             return True
     return False
+
+
+def mailbox_disclosure_allowed(task: Mapping[str, Any], policy: Mapping[str, Any], *, ib_home: Path, server_url: str, decision: LocalPolicyDecision | None = None) -> bool:
+    """Independent of cached task approvals: every host-data task needs a current local grant."""
+    kind = str(task.get('kind') or '')
+    params = task.get('params') or {}
+    if kind == 'sandbox.verify_code':
+        allowed = {'purpose', 'language', 'code', 'test_cases', 'read_only_files', 'files', 'timeout_seconds', 'stdin', 'exam_id', 'order_no'}
+        return not (set(params) - allowed) and isinstance(params.get('code'), str) and bool(params['code'].strip())
+    if kind == 'source.import_url':
+        return any(isinstance(g, Mapping) and g.get('url') == params.get('url') and g.get('transfer_scope') == 'source' and g.get('purpose') == 'source_analysis' and g.get('server_url') == server_url for g in policy.get('repository_import_grants') or [])
+    current = decision or evaluate_task_policy(task, policy=policy, ib_home=ib_home)
+    root = current.resolved_repo_path or current.resolved_library_path
+    if kind == 'profile.pull':
+        root = ib_home / 'profile'
+    return bool(current.allowed and root is not None and source_disclosure_allowed(policy, root, server_url=server_url, ib_home=ib_home))

@@ -1,6 +1,5 @@
 """DeviceTask 9-kind mailbox lifecycle, 10m lease fencing, 24h TTL expiry & multi-device routing."""
 from __future__ import annotations
-
 import asyncio
 import secrets
 from collections.abc import Mapping, Sequence
@@ -11,6 +10,7 @@ from uuid import uuid4
 from fastapi import HTTPException
 from sqlalchemy import event, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from app.domains.devices.mailbox_policy import require_mailbox_admission, reject_old_source_tasks
 
 from app.domains.devices.pairing import (
     BASE_DEVICE_SCOPES,
@@ -189,6 +189,7 @@ async def enqueue_device_task(
 ) -> DeviceTask:
     parsed_kind = parse_task_kind(kind)
     clean_params = validate_task_params(parsed_kind, params)
+    require_mailbox_admission(parsed_kind.value, clean_params, new=True)
     now = utcnow()
     active_devices = (
         await session.scalars(
@@ -212,6 +213,7 @@ async def enqueue_device_task(
         explicit_device_id=device_id,
         now=now,
     )
+    require_mailbox_admission(parsed_kind.value, clean_params, device=target)
     row = DeviceTask(
         id=f"dt_{uuid4().hex[:24]}",
         account_id=account_id,
@@ -283,6 +285,7 @@ async def claim_next_task(session: AsyncSession, device: Device) -> dict[str, An
     dev_id = int(device.id)
     device.last_seen_at = now
     await expire_stale_tasks(session, workspace_id=ws_id, now=now)
+    await reject_old_source_tasks(session, ws_id, now, device)
     row = await session.scalar(
         select(DeviceTask)
         .where(
@@ -328,6 +331,7 @@ async def _load_fenced_task(
         raise HTTPException(status_code=404, detail="device task not found")
     if row.device_id != device.id:
         raise HTTPException(status_code=403, detail={"code": "TASK_DEVICE_MISMATCH", "message": "任务不属于当前设备。"})
+    require_mailbox_admission(row.kind, row.params_json or {}, device=device)
     exp = row.expires_at if row.expires_at.tzinfo else row.expires_at.replace(tzinfo=timezone.utc)
     if exp <= now or row.status == "expired":
         row.status = "expired"

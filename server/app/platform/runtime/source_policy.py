@@ -29,3 +29,10 @@ def can_dispatch_source_rpc(method: str, params: Mapping[str, Any]) -> bool:
 
 def requires_source_grant(method: str, params: Mapping[str, Any]) -> bool:
     return method in SOURCE_RPC_METHODS or (method == 'sandbox_run' and not explicit_snippet_only(params))
+
+
+def can_run_device_task(kind: str, params: Mapping[str, Any]) -> bool:
+    """Mailbox is not a second cloud source channel; old rows follow the same policy."""
+    if get_profile_defaults().can_transfer_source:
+        return True
+    return kind == 'sandbox.verify_code' and explicit_snippet_only({'task_kind': kind, **params})
