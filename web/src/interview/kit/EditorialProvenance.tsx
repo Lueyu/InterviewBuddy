@@ -3,7 +3,10 @@ import { Link, useInRouterContext } from "react-router-dom";
 import { useLocale } from "../../i18n";
 
 const ENUM_MAP_ZH: Record<string, string> = {
+  intern_grad: "实习 / 应届",
+  junior_1_3: "社招 1-3 年",
   senior_3_5: "社招 3-5 年",
+  lead_mgmt: "团队负责人",
   mid_1_3: "社招 1-3 年",
   junior_0_1: "校招 / 0-1 年",
   campus: "应届校招",
@@ -40,7 +43,10 @@ const ENUM_MAP_ZH: Record<string, string> = {
 };
 
 const ENUM_MAP_EN: Record<string, string> = {
+  intern_grad: "Intern / New grad",
+  junior_1_3: "Junior (1-3y)",
   senior_3_5: "Senior (3-5y)",
+  lead_mgmt: "Team lead",
   mid_1_3: "Mid-Level (1-3y)",
   junior_0_1: "Entry (0-1y)",
   campus: "Campus Grad",

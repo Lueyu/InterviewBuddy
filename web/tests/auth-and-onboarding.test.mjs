@@ -566,7 +566,7 @@ test("SpotlightTour advances through all 5 stops via keyboard and finishes clean
 test("GettingStartedChecklist renders progress and dismisses; FirstActionStarters triggers callbacks", async () => {
   const actions = [];
   const state = {
-    workspace: { slug: "personal", name: "Personal", target_role: "AI Engineer", target_level: "P6", focus_domains: [] },
+    workspace: { slug: "personal", name: "Personal", target_role: "AI Engineer", target_level: "senior_3_5", focus_domains: [] },
     onboarding: {
       version: 1,
       wizard_completed_at: "2026-12-02T00:00:00Z",
@@ -591,8 +591,8 @@ test("GettingStartedChecklist renders progress and dismisses; FirstActionStarter
     },
     checklist: {
       role_configured: true,
-      model_ready: true,
-      first_practice_done: false,
+      model_ready: false,
+      first_practice_done: true,
       material_or_competency_checked: false,
       completed_count: 2,
       total_count: 4,
@@ -638,6 +638,9 @@ test("GettingStartedChecklist renders progress and dismisses; FirstActionStarter
 
       const text = collectText(tree.toJSON());
       assert.match(text, /2 \/ 4/);
+      assert.match(text, /设定目标岗位 · 社招 3-5 年/);
+      assert.match(text, /配置 AI 模型/);
+      assert.doesNotMatch(text, /senior_3_5|AI 模型已就绪/);
       assert.match(text, /1 题快速摸底诊断/);
       assert.match(text, /定制一场 AI 模拟面试/);
 

@@ -2310,6 +2310,7 @@ function Conversation({
                   activeMode={session.active_mode}
                   workflowRun={run}
                   projectState={session.context?.project_subagent_state}
+                  projectReplyFailed={["failed", "interrupted"].includes(messages[messages.length - 1]?.status ?? "")}
                   liveConditional={session.conditional_workflow}
                   disabled={busy || !!generating || unavailable}
                   isDeveloper={isDeveloper}
@@ -2965,8 +2966,8 @@ function Conversation({
                       <details className="ia-chat-sources ib-v32-chat-sources">
                         <summary className="ib-v32-evidence-pill">
                           {label(
-                            `代码与口述依据 · ${citations.length} 处已核对 ▾`,
-                            `Code & Spoken Basis · ${citations.length} verified ▾`,
+                            `参考资料与范围说明 · ${citations.length} 条 ▾`,
+                            `References · ${citations.length} ▾`,
                           )}
                         </summary>
                         <ul>

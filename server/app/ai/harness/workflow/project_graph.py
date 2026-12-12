@@ -70,10 +70,10 @@ def evaluate_project_subagent_signals(
             ),
         )
     elif len(code_sources) == 0:
-        title_zh = "项目深挖 · 正在定位相关源码"
-        title_en = "Project Deep-Dive · Locating Relevant Code"
-        reason_zh = "将优先检索对应代码入口与核心实现片段，基于真实源码帮你展开分析。"
-        reason_en = "Inspecting repository symbols and file spans first so feedback stays grounded in actual code."
+        title_zh = "项目深挖 · 源码证据待补充"
+        title_en = "Project Deep-Dive · Code evidence needed"
+        reason_zh = "已关联项目材料，当前没有可引用的源码片段，无法核实实现。"
+        reason_en = "Project materials are linked. No source excerpts are available to check the implementation."
         ev = ProjectConditionalEval(
             transition="LOCATE_ENTRY_SYMBOLS",
             badge_code="INIT -> LOCATE_SYMBOLS",
@@ -94,10 +94,10 @@ def evaluate_project_subagent_signals(
             ),
         )
     elif action == "improve" or len(gap_sources) > 0:
-        title_zh = f"项目深挖 · 架构短板与优化建议（已对照 {len(code_sources)} 处源码）"
+        title_zh = f"项目深挖 · 架构短板与优化建议（含 {len(code_sources)} 条代码引用）"
         title_en = f"Project Deep-Dive · Improvement Plan ({len(code_sources)} code spans)"
-        reason_zh = "结合当前项目中的真实实现，为你拆解可落地的优化方向与面试应对要点。"
-        reason_en = "Grounding improvement suggestions and interview follow-ups directly in verified code spans."
+        reason_zh = "先看现有片段能说明什么，再列出还需验证的优化建议。"
+        reason_en = "Separate what the excerpts show from proposed improvements that still need testing."
         ev = ProjectConditionalEval(
             transition="PROPOSE_GAP_REMEDIATION",
             badge_code="GAPS -> REMEDIATE",
@@ -117,10 +117,10 @@ def evaluate_project_subagent_signals(
             ),
         )
     elif wants_chain or len(code_sources) < 2:
-        title_zh = f"项目深挖 · 执行链路梳理（已对照 {len(code_sources)} 处源码）"
+        title_zh = f"项目深挖 · 执行链路梳理（含 {len(code_sources)} 条代码引用）"
         title_en = f"Project Deep-Dive · Execution Path Walkthrough ({len(code_sources)} spans)"
-        reason_zh = "已定位核心入口片段，正在顺着上下游模块边界梳理完整执行链路。"
-        reason_en = "Entry span located — tracing caller-to-callee boundaries across verified repository files."
+        reason_zh = "可从入口函数开始，逐步核对上下游调用关系。"
+        reason_en = "Start at the entry point and check each call against the available source."
         ev = ProjectConditionalEval(
             transition="TRACE_CALL_CHAIN",
             badge_code="SPAN -> TRACE_CHAIN",
@@ -141,10 +141,10 @@ def evaluate_project_subagent_signals(
             ),
         )
     else:
-        title_zh = f"项目深挖 · STAR 面试表达打磨（已对照 {len(code_sources)} 处源码）"
+        title_zh = f"项目深挖 · STAR 面试表达打磨（含 {len(code_sources)} 条代码引用）"
         title_en = f"Project Deep-Dive · STAR Interview Narrative ({len(code_sources)} spans)"
-        reason_zh = "已汇总多处跨文件代码证据，区分代码事实与个人贡献，协助打磨面试答辩话术。"
-        reason_en = "Multi-file evidence verified — synthesizing an interview-ready STAR narrative with clear attribution."
+        reason_zh = "代码片段可以说明具体实现，个人贡献还需要你补充说明。"
+        reason_en = "Code excerpts can show how a feature works. Explain which parts you contributed."
         ev = ProjectConditionalEval(
             transition="SYNTHESIZE_STAR_DEFENSE",
             badge_code="VERIFIED -> STAR_DEFENSE",
