@@ -308,18 +308,11 @@ async def resolve_asr_config(session: AsyncSession, workspace_id: int) -> dict[s
                 "api_key": str(raw.get("api_key") or "").strip(),
                 "source": "workspace",
             }
-    global_row = await session.get(AppSetting, "asr")
-    if global_row is not None:
-        raw = open_setting("asr", global_row.value)
-        if isinstance(raw, dict) and raw.get("api_key"):
-            return {
-                "provider": str(raw.get("provider") or DEFAULT_ASR_PROVIDER),
-                "base_url": str(raw.get("base_url") or DEFAULT_ASR_BASE_URL).strip(),
-                "model": str(raw.get("model") or DEFAULT_ASR_MODEL).strip(),
-                "api_key": str(raw.get("api_key") or "").strip(),
-                "source": "global",
-            }
-    return _env_asr_config()
+    # Platform audio has no reservation/actual-price contract yet. Never
+    # silently spend an operator key on behalf of a workspace.
+    return {"provider": DEFAULT_ASR_PROVIDER, "base_url": DEFAULT_ASR_BASE_URL,
+            "model": DEFAULT_ASR_MODEL, "api_key": "", "source": "none"}
+
 
 
 async def serialize_asr_settings(session: AsyncSession, workspace_id: int) -> dict[str, Any]:

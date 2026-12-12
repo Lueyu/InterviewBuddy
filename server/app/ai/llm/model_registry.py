@@ -354,11 +354,26 @@ async def resolve_effective_llm_config(
         global_extra = {"daily_limit_cny": sharing["per_workspace_daily_limit_cny"]}
         return global_reg, global_source, global_extra
 
+    def _unavailable() -> dict[str, Any]:
+        return {
+            "provider": "", "provider_id": "", "base_url": "", "model": "", "model_id": None, "label": "", "api_key": "",
+            "capabilities": {"vision": False, "native_pdf": False, "reasoning": False},
+            "vision": False, "native_pdf": False, "reasoning": False, "slot": slot, "source": "none",
+        }
+
+    configured_byok = bool(ws_origin == "registry" and ws_reg and ws_reg.get("providers"))
     clean_override = str(override_model_id or "").strip() or None
     if clean_override:
         if ws_reg is not None:
             if (hit := _find_entry(ws_reg, clean_override, require_api_key=True)) is not None:
                 return _format_effective_config(hit[0], hit[1], slot=slot, source="byok")
+            if configured_byok:
+                # Selecting a model never grants permission to switch billing accounts.
+                if "::" in clean_override and _find_entry(ws_reg, clean_override, require_api_key=False) is None:
+                    hit = _find_entry(ws_reg, clean_override, require_api_key=True, allow_bare_fallback=True)
+                    if hit is not None:
+                        return _format_effective_config(hit[0], hit[1], slot=slot, source="byok")
+                return _unavailable()
         g_reg, g_src, g_extra = await _ensure_global()
         if g_reg is not None and g_src not in (None, "denied"):
             if (hit := _find_entry(g_reg, clean_override, require_api_key=True)) is not None:
@@ -387,6 +402,11 @@ async def resolve_effective_llm_config(
     if ws_reg is not None:
         if (hit := _extract_slot_tuple(ws_reg, slot=slot, override_model_id=None, require_api_key=True)) is not None:
             return _format_effective_config(hit[0], hit[1], slot=slot, source="byok")
+
+    # A configured BYOK registry with no usable credential is not permission
+    # to spend the platform key. Empty registries may use the sharing policy.
+    if configured_byok:
+        return _unavailable()
 
     g_reg, g_src, g_extra = await _ensure_global()
     if g_reg is not None and g_src not in (None, "denied"):

@@ -9,6 +9,8 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from fastapi.responses import Response
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
+from sqlalchemy.exc import SQLAlchemyError
+from app.platform.auth.secret_storage import SecretStorageError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.harness.registry import get_harness_registry
@@ -24,10 +26,18 @@ from app.platform.asr import (
     resolve_asr_config,
     transcribe_audio_bytes,
 )
-from app.platform.runtime.spend_fuse import SpendFuseTrippedError, require_spend_fuse_clear
-from app.platform.tts import TtsError, resolve_tts_config, synthesize_speech
+from app.platform.tts import TtsError, resolve_workspace_tts_config, synthesize_speech
 
 router = APIRouter(prefix="/audio", tags=["语音转写与合成"])
+
+async def _audio_config(session, workspace_id: int, *, tts: bool = False):
+    try:
+        if tts:
+            return await resolve_workspace_tts_config(session, workspace_id)
+        return await resolve_asr_config(session, workspace_id)
+    except (SQLAlchemyError, SecretStorageError):
+        raise HTTPException(503, {"code": "AUDIO_CONFIG_UNAVAILABLE", "message": "无法读取工作区语音配置，请稍后重试。"}) from None
+
 
 MAX_TTS_SPOKEN_CHARS = 1200
 
@@ -153,17 +163,20 @@ async def _collect_workspace_hotwords(session: AsyncSession, ws: Workspace) -> l
 async def get_audio_capabilities(
     ws: Workspace = Depends(get_workspace),
     session: AsyncSession = Depends(get_session),
-) -> dict[str, bool]:
+) -> dict:
     """Report whether server-side Cloud TTS / ASR are configured so browsers can fall back cleanly without 503s."""
     is_demo = bool(ws.is_demo or ws.slug == "demo")
-    tts_cfg = resolve_tts_config()
-    asr_cfg = await resolve_asr_config(session, ws.id)
+    tts_cfg = await _audio_config(session, ws.id, tts=True)
+    asr_cfg = await _audio_config(session, ws.id)
     tts_key = str((tts_cfg.get("api_key") if isinstance(tts_cfg, dict) else getattr(tts_cfg, "api_key", "")) or "").strip()
     asr_key = str((asr_cfg.get("api_key") if isinstance(asr_cfg, dict) else getattr(asr_cfg, "api_key", "")) or "").strip()
     return {
         "tts_configured": (not is_demo) and bool(tts_key),
         "asr_configured": (not is_demo) and bool(asr_key),
         "browser_fallback": True,
+        "tts_billing_source": "byok" if tts_key else "unavailable",
+        "asr_billing_source": "byok" if asr_key else "unavailable",
+        "platform_audio_enabled": False,
     }
 
 
@@ -175,6 +188,8 @@ async def transcribe_audio(
     session: AsyncSession = Depends(get_session),
 ):
     """Receive recorded audio (<=5MB) and transcribe via configured Cloud ASR + deterministic hotword normalization."""
+    if ws.is_demo or ws.slug == "demo":
+        raise HTTPException(403, {"code": "DEMO_READ_ONLY", "message": "演示工作区仅支持只读浏览。"})
     filename = Path(file.filename or "voice.webm").name[:120]
     ext = Path(filename).suffix.lower()
     raw_ct = (file.content_type or "audio/webm").split(";")[0].strip().lower()
@@ -205,10 +220,10 @@ async def transcribe_audio(
             {"code": "ASR_EMPTY_AUDIO", "message": "未采集到有效音频内容，请按住按钮说话后再松手。"},
         )
 
-    cfg = await resolve_asr_config(session, ws.id)
+    cfg = await _audio_config(session, ws.id)
     hotwords = await _collect_workspace_hotwords(session, ws)
     try:
-        return await transcribe_audio_bytes(
+        result = await transcribe_audio_bytes(
             cfg,
             filename=filename,
             content_type=raw_ct or "audio/webm",
@@ -216,6 +231,7 @@ async def transcribe_audio(
             language=language,
             hotwords=hotwords,
         )
+        return {**result, "billing_source": "byok", "cost_cny": None}
     except AsrError as exc:
         raise HTTPException(exc.status_code, {"code": exc.code, "message": exc.message}) from exc
 
@@ -248,22 +264,17 @@ async def synthesize_speech_audio(
             },
         )
 
-    try:
-        await require_spend_fuse_clear(session, operation="tts")
-    except SpendFuseTrippedError as exc:
-        raise HTTPException(
-            429,
-            {"code": "SPEND_FUSE_TRIPPED", "message": exc.message},
-        ) from exc
-
+    tts_cfg = await _audio_config(session, ws.id, tts=True)
+    if not tts_cfg.get("api_key"):
+        raise HTTPException(503, {"code": "TTS_UNCONFIGURED", "message": "请先配置工作区语音 Key。"})
     try:
         mp3_bytes = await synthesize_speech(
             spoken,
-            cfg=resolve_tts_config(),
+            cfg=tts_cfg,
             voice=body.voice,
             speed=body.speed,
         )
     except TtsError as exc:
         raise HTTPException(exc.status_code, {"code": exc.code, "message": exc.message}) from exc
 
-    return Response(content=mp3_bytes, media_type="audio/mpeg")
+    return Response(content=mp3_bytes, media_type="audio/mpeg", headers={"X-Billing-Source": "byok"})
