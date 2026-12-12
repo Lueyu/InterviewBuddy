@@ -40,6 +40,8 @@ def scoring_config(base, route):
 
 async def enqueue(session, ws, exam, *, mode='OFFICIAL'):
     if exam.workspace_id!=ws.id:raise ValueError('考试不属于当前工作空间')
+    if exam.kind == Exam.KIND_VOICE_MOCK:
+        raise ValueError('语音练习尚未接入统一正式评估，不能发布评分证据')
     if mode not in ('OFFICIAL', 'PRACTICE') or (mode == 'PRACTICE') != (exam.kind == 'practice'):
         raise ValueError('评分模式与答卷用途不一致')
     existing=await session.get(ScoringRun,exam.active_scoring_run_id) if exam.active_scoring_run_id else None
@@ -310,6 +312,8 @@ async def fail_step(session,claim,error):
 
 
 async def resume(session,ws,exam):
+    if exam.kind == Exam.KIND_VOICE_MOCK:
+        raise ValueError('语音练习尚未接入统一正式评估，不能恢复评分发布')
     if exam.workspace_id!=ws.id:raise ValueError('考试不属于当前工作空间')
     run,locked_exam=await lock_run(session,exam.active_scoring_run_id)
     if not run:return await enqueue(session,ws,exam)
