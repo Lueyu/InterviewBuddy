@@ -96,3 +96,39 @@ async def test_podcast_worker_checks_storage_before_spending(monkeypatch):
     with pytest.raises(RuntimeError, match="OSS required"):
         await jobs._generate_audio(object(), content)
     content.synthesize_mp3.assert_not_called()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("override", ["gpt-4o-mini", "example::gpt-4o-mini"])
+@pytest.mark.parametrize("owner", [True, False])
+async def test_model_override_cannot_switch_billing_account(monkeypatch, override, owner):
+    from app.ai.llm import model_registry as registry
+
+    async def load(_, workspace_id):
+        assert workspace_id == 17, "BYOK selection must not consult platform credentials"
+        return ({"providers": [{
+            "id": "example", "api_key": "", "models": [
+                {"id": "example::gpt-4o-mini", "model": "gpt-4o-mini", "enabled": True}
+            ],
+        }]}, "registry")
+    monkeypatch.setattr(registry, "_load_registry_from_session_with_origin", load)
+    config = await registry.resolve_effective_llm_config(
+        17, session=object(), is_owner=owner, override_model_id=override,
+    )
+    assert config["source"] == "none" and config["api_key"] == ""
+
+
+def test_tts_key_encrypted_and_bound_to_workspace(monkeypatch):
+    from cryptography.fernet import Fernet
+    from app.platform.auth.secret_storage import SecretStorageError, open_setting, seal_setting
+
+    monkeypatch.delenv("CAREERPILOT_SECRETS_KEY", raising=False)
+    monkeypatch.setenv("INTERVIEWBUDDY_SECRETS_KEY", Fernet.generate_key().decode())
+    original = {"api_key": "synthetic-tts-credential"}
+    sealed = seal_setting("tts:17", original)
+    assert "synthetic-tts-credential" not in str(sealed)
+    assert open_setting("tts:17", sealed) == original
+    with pytest.raises(SecretStorageError):
+        open_setting("tts:18", sealed)
+    with pytest.raises(SecretStorageError):
+        open_setting("tts:17", original)
