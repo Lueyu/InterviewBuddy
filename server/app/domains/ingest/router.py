@@ -20,7 +20,7 @@ FallbackLocation = Literal["shallow_cloud_card_plus_queue", "queue_only", "brows
 TargetResourceKind = Literal["project", "jd", "profile_experience"]
 
 _LW_FALLBACK = ["browser_extension", "screenshot_upload", "paste_text", "upload_resume"]
-_CODE_FALLBACK = ["device_import", "upload_zip", "paste_text"]
+_CODE_FALLBACK = ["device_import", "paste_text"]
 
 PLATFORM_META: dict[str, dict[str, Any]] = {
     "github": {"label_zh": "GitHub", "category": "code_repo", "guidance_zh": "GitHub 仓库由本地设备安全浅克隆分析；设备离线时可先生成云端 API 浅卡并排队。", "fallback_actions": _CODE_FALLBACK},
@@ -255,7 +255,7 @@ def _build_code_decision(
     else:
         link_type, owner, repo, branch, focus_path, focus_ref = _classify_code_path(provider, segs, "")
     meta = PLATFORM_META.get(provider, PLATFORM_META["git"])
-    cloud_ok = (not is_ssh) and (scheme in ("http", "https")) and (provider in _CLOUD_REACHABLE_CODE_PROVIDERS) and link_type != "code_archive"
+    cloud_ok = False  # Metadata and source require an online, locally authorized device.
     return IngestRouteDecision(
         url=url,
         origin_url=origin_url,
@@ -269,7 +269,7 @@ def _build_code_decision(
         provider=provider,
         platform_label=meta["label_zh"],
         execution_location="device",
-        fallback_location="shallow_cloud_card_plus_queue" if cloud_ok else "queue_only",
+        fallback_location="none",
         cloud_reachable=cloud_ok,
         owner=owner,
         repo=repo,
@@ -280,8 +280,8 @@ def _build_code_decision(
         target_resource_kind="project",
         profile_repo_limit=3,
         is_ssh=is_ssh,
-        guidance_zh=meta["guidance_zh"],
-        fallback_actions=tuple(meta["fallback_actions"]),
+        guidance_zh="请连接在线本地设备，并在本机确认仓库及脱敏证据卡传输范围后重试；云端不抓取仓库。",
+        fallback_actions=("device_import", "paste_text"),
     )
 
 

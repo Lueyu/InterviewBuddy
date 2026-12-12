@@ -121,7 +121,8 @@ async def run_shadow_exam_review(
     from app.models import Exam, ExamQuestion, ScoringRun
     from app.domains.assessment.versions import ensure_revision
     from app.domains.assessment.worker import evaluate
-    from app.domains.project.runtime_cfg import model_fingerprint, runtime_config
+    from app.domains.project.runtime_cfg import model_fingerprint
+    from app.domains.assessment.runtime_cfg import runtime_config
     from app.ai.telemetry.tracing import add_span, finish_trace, start_trace
 
     exam = await session.scalar(
@@ -144,11 +145,8 @@ async def run_shadow_exam_review(
     else:
         from app.domains.assessment.jobs import scoring_config
 
-        base_cfg, _, _ = await runtime_config(session, workspace.id, require_consent=False)
+        base_cfg, _, _ = await runtime_config(session, workspace.id)
         cfg = scoring_config(base_cfg, route)
-        if route == "study_strong" and not all(cfg.get(k) for k in ("provider", "model", "base_url", "api_key")):
-            cfg = dict(base_cfg)
-            route_effective = "default_fallback"
 
     run = (
         await session.get(ScoringRun, exam.active_scoring_run_id)

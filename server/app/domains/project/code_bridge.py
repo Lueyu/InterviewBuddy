@@ -21,6 +21,11 @@ from app.domains.study.authorized_folder import (
 from app.domains.study.project_evidence import Search, _allowed_path, _snapshot_files, _source_lines
 from app.models import Project, ProjectAnalysis
 from app.platform.runtime.capabilities import resolve_runtime_capabilities
+from app.platform.runtime.profile import get_profile_defaults
+
+
+def _source_transfer_denied(empty_key: str) -> dict[str, Any]:
+    return {"ok": False, "status": "error", "error_code": "SOURCE_ANALYSIS_LOCAL_ONLY", "message": "云端仅使用已授权的脱敏证据卡，不读取源码正文、骨架或搜索片段。请在自托管本地会话使用源码能力。", empty_key: []}
 
 
 def _norm_safe_path(raw: str) -> str:
@@ -124,6 +129,8 @@ async def _dispatch_via_device_wss(
     empty_key: str,
 ) -> dict[str, Any]:
     del fallback_error_code
+    if not get_profile_defaults().can_transfer_source:
+        return _source_transfer_denied(empty_key)
     ws_id = int(ctx.workspace_id)
     acct_id = getattr(ctx, "account_id", None)
     resolved_repo = _resolve_repo_alias(repo, proj)
@@ -285,6 +292,12 @@ class ProjectCodeSourceBridge:
         ws_id = int(ctx.workspace_id)
         sid = getattr(ctx, "session_id", None)
         cap = max(1, min(limit, 500))
+        if not get_profile_defaults().can_transfer_source:
+            tree = (proj.meta or {}).get("file_tree_sample", []) if proj is not None else []
+            paths = [p for p in tree if isinstance(p, str) and _allowed_path(p) and (not prefix or p.startswith(prefix))]
+            if paths:
+                return {"ok": True, "project_id": proj.id, "entries": [{"path": p} for p in paths[:cap]], "source": "evidence_card"}
+            return _source_transfer_denied("entries")
 
         if proj is not None and analysis is not None:
             fmap = await asyncio.to_thread(_load_snapshot_lines_map, analysis, proj)
@@ -327,6 +340,8 @@ class ProjectCodeSourceBridge:
         repo: str | None = None,
         paths: Sequence[str] = (),
     ) -> dict[str, Any]:
+        if not get_profile_defaults().can_transfer_source:
+            return _source_transfer_denied("skeletons")
         clean_paths = [_norm_safe_path(p) for p in paths][:20]
         proj, analysis = await _resolve_project_and_analysis(session, ctx, repo=repo)
         if proj is None or analysis is None:
@@ -355,6 +370,8 @@ class ProjectCodeSourceBridge:
         repo: str | None = None,
         slices: Sequence[Mapping[str, Any]] = (),
     ) -> dict[str, Any]:
+        if not get_profile_defaults().can_transfer_source:
+            return _source_transfer_denied("slices")
         validated: list[tuple[str, int, int]] = []
         for sl in slices[:12]:
             p = _norm_safe_path(str(sl.get("path") or ""))
@@ -408,6 +425,8 @@ class ProjectCodeSourceBridge:
         path_prefix: str = "",
         limit: int = 30,
     ) -> dict[str, Any]:
+        if not get_profile_defaults().can_transfer_source:
+            return _source_transfer_denied("matches")
         q = (query or "").strip()
         if not q:
             raise ValueError("search_text 需要非空 query。")

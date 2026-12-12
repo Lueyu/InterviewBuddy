@@ -358,26 +358,29 @@ async def test_b5_consent_gate_and_issue2_nl_project_disambiguation(
 
     try:
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-            # B5: Without explicit consent and with autopilot disabled -> no deep scan enqueued or consent forged
-            resp_no_consent = await client.post(
-                "/api/v1/projects/scan-url",
-                json={"url": "https://github.com/Lueyu/InterviewBuddy"},
-                headers=headers,
-            )
-            assert resp_no_consent.status_code == 200
-            d0 = resp_no_consent.json()
-            assert d0["deep_scan_run_id"] is None
-            assert d0["autopilot"]["consent_required"] is True
-
-            # B5 / Wave 3 Topology: Server-side repo resync is gated behind paired local device -> 403 DEVICE_REQUIRED
-            pid = d0["project"]["id"]
-            resp_resync_no = await client.post(f"/api/v1/projects/{pid}/resync", headers=headers)
-            assert resp_resync_no.status_code == 403
-            resync_detail = resp_resync_no.json().get("detail") or resp_resync_no.json()
-            assert resync_detail["code"] == "DEVICE_REQUIRED"
-            assert resync_detail["ui_navigate"] == "/settings/devices"
-            assert autopilot_config.CONSENT_VERSION == "source-analysis-v1"
-
+            # Pairing/URL registration alone cannot imply repository access or create a shell.
+            denied = await client.post('/api/v1/projects/scan-url',json={'url':'https://github.com/Lueyu/InterviewBuddy'},headers=headers)
+            assert denied.status_code == 403
+            assert denied.json()['detail']['code']=='DEVICE_REQUIRED'
+            assert (await db_session.scalars(select(Project).where(Project.workspace_id==test_workspace.id))).all()==[]
+            # An explicitly approved card can be imported without granting source/autopilot consent.
+            from test_project_context import install_approved_repository_edge
+            from app.domains.project import repository_import
+            install_approved_repository_edge(monkeypatch,name='InterviewBuddy',summary='AI interview preparation copilot',stack=['Python','FastAPI','React'])
+            resp_no_consent = await client.post('/api/v1/projects/scan-url',json={'url':'https://github.com/Lueyu/InterviewBuddy'},headers=headers)
+            assert resp_no_consent.status_code==200
+            d0=resp_no_consent.json()
+            assert d0['deep_scan_run_id'] is None and d0['autopilot'] is None
+            settings=await db_session.get(AppSetting,f'project-autopilot:{test_workspace.id}')
+            assert settings is None or not (settings.value or {}).get('enabled')
+            pid=d0['project']['id']
+            monkeypatch.setattr(repository_import,'get_edge_ws_hub',lambda:SimpleNamespace(has_live_connection=lambda _:False))
+            resp_resync_no=await client.post(f'/api/v1/projects/{pid}/resync',headers=headers)
+            assert resp_resync_no.status_code==403
+            resync_detail=resp_resync_no.json()['detail']
+            assert resync_detail['code']=='DEVICE_REQUIRED'
+            assert resync_detail['ui_navigate']=='/settings?tab=devices'
+            assert autopilot_config.CONSENT_VERSION=='source-analysis-v1'
         # Issue #2: Single unambiguous match binds
         res_one = await match_project_by_natural_language(db_session, test_workspace.id, "/grill InterviewBuddy")
         assert isinstance(res_one, NlProjectResolution)

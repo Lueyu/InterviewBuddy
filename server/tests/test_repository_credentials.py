@@ -54,6 +54,7 @@ class SettingsSession:
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize('require_consent', [True, False])
+@pytest.mark.usefixtures("self_hosted_source_runtime")
 async def test_scoped_runtime_credentials_default_to_anonymous(repository_settings, require_consent):
     repository_settings['project-autopilot:11'] = {'enabled': True, 'consent_version': CONSENT_VERSION}
     session = SettingsSession('scoped', repository_settings)
@@ -62,6 +63,7 @@ async def test_scoped_runtime_credentials_default_to_anonymous(repository_settin
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("self_hosted_source_runtime")
 async def test_scoped_runtime_uses_only_its_own_token(repository_settings):
     repository_settings['github:11'] = {'token': 'fixture-scoped-github'}
     repository_settings['gitcode:11'] = {'token': '   '}
@@ -72,6 +74,7 @@ async def test_scoped_runtime_uses_only_its_own_token(repository_settings):
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("self_hosted_source_runtime")
 async def test_personal_runtime_keeps_database_and_installation_fallbacks(repository_settings):
     session = SettingsSession('personal', repository_settings)
     _, credentials, _ = await runtime_config(session, 11, require_consent=False)
@@ -83,6 +86,7 @@ async def test_personal_runtime_keeps_database_and_installation_fallbacks(reposi
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize('slug', [None, 'other-local-workspace', 'personal'])
+@pytest.mark.usefixtures("self_hosted_source_runtime")
 async def test_runtime_requires_an_unscoped_personal_workspace_for_fallback(repository_settings, slug, monkeypatch):
     if slug == 'personal':
         repository_settings['_tenant_boundaries'] = {'personal'}
@@ -94,6 +98,7 @@ async def test_runtime_requires_an_unscoped_personal_workspace_for_fallback(repo
 @pytest.mark.asyncio
 @pytest.mark.parametrize('provider', ['github', 'gitcode'])
 @pytest.mark.parametrize('configured', [False, True])
+@pytest.mark.usefixtures("self_hosted_source_runtime")
 async def test_worker_repository_requests_use_workspace_credentials(
     repository_settings, monkeypatch, provider, configured, normal_recovery_for_session_double,
 ):

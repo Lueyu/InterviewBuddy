@@ -18,8 +18,8 @@ def test_classify_ingest_url_all_routes_and_security_blocks() -> None:
     assert gh_repo.link_type == "code_repo"
     assert gh_repo.provider == "github"
     assert gh_repo.execution_location == "device"
-    assert gh_repo.cloud_reachable is True
-    assert gh_repo.fallback_location == "shallow_cloud_card_plus_queue"
+    assert gh_repo.cloud_reachable is False
+    assert gh_repo.fallback_location == "none"
     assert gh_repo.owner == "Lueyu"
     assert gh_repo.repo == "CareerPilot"
 
@@ -33,7 +33,7 @@ def test_classify_ingest_url_all_routes_and_security_blocks() -> None:
     assert codeberg.provider == "codeberg"
     assert codeberg.execution_location == "device"
     assert codeberg.cloud_reachable is False
-    assert codeberg.fallback_location == "queue_only"
+    assert codeberg.fallback_location == "none"
 
     ssh_scp = classify_ingest_url("git@github.com:Lueyu/CareerPilot.git")
     assert ssh_scp.link_type == "code_repo"
@@ -345,43 +345,25 @@ async def test_ingest_plugin_resources_jd_profile_experience_and_workflow(db_ses
     assert static_res["card"]["stage"] == "done"
     assert static_res["resource_kind"] == "jd"
 
-    # 5. Workflow: code repo with real DB paired Device creates real DeviceTask(kind="source.import_url", id="dt_...")
-    dev = Device(
-        workspace_id=test_workspace.id,
-        name="ingest-mbp",
-        token_prefix=f"ib_dev_{uuid4().hex[:8]}",
-        token_hash=uuid4().hex * 2,
-        scopes_json=["tasks:poll", "cards:write"],
-        capabilities_json=["git"],
-        repos_json=[],
-        last_seen_at=datetime.now(timezone.utc),
-    )
+    # 5. A paired device without live WSS cannot create an old source.import_url task or project shell.
+    dev = Device(workspace_id=test_workspace.id,name='ingest-mbp',token_prefix=f'ib_dev_{uuid4().hex[:8]}',token_hash=uuid4().hex*2,scopes_json=['tasks:poll','cards:write'],capabilities_json=['git'],repos_json=[],last_seen_at=datetime.now(timezone.utc))
     db_session.add(dev)
     await db_session.flush()
-
-    code_res = await run_workflow_tool(
-        db_session,
-        ctx,
-        RunWorkflowArgs(
-            workflow="ingest",
-            action="start",
-            params={"url": "https://github.com/Lueyu/CareerPilot/blob/dev/server/app/main.py"},
-        ),
-    )
-    assert code_res["ok"] is True
-    real_task_id = code_res["task_id"]
-    assert isinstance(real_task_id, str) and real_task_id.startswith("dt_")
-    assert code_res["card"]["card_kind"] == "ingest_progress"
-    assert code_res["card"]["stage"] in ("analyzing_url", "cloning")
-    task_row = await db_session.get(DeviceTask, real_task_id)
-    assert task_row is not None
-    assert task_row.kind == "source.import_url"
-    assert task_row.params_json == {
-        "url": "https://github.com/Lueyu/CareerPilot/blob/dev/server/app/main.py",
-        "focus_path": "server/app/main.py",
-        "branch": "dev",
-    }
-
+    code_res = await run_workflow_tool(db_session,ctx,RunWorkflowArgs(workflow='ingest',action='start',params={'url':'https://github.com/Lueyu/CareerPilot/blob/dev/server/app/main.py'}))
+    assert code_res['ok'] is False and code_res['error_code']=='REPOSITORY_URL_REQUIRED'
+    assert (await db_session.scalars(select(DeviceTask).where(DeviceTask.workspace_id==test_workspace.id))).all()==[]
+    # A root repository instead completes synchronously through the locally approved v2 card route.
+    from test_project_context import install_approved_repository_edge
+    from app.domains.project import repository_import
+    hub=install_approved_repository_edge(monkeypatch)
+    code_res=await run_workflow_tool(db_session,ctx,RunWorkflowArgs(workflow='ingest',action='start',params={'url':'https://github.com/Lueyu/CareerPilot'}))
+    assert code_res['ok'] is True and code_res['source_ready'] is True
+    assert code_res['card']['stage']=='done'
+    assert code_res.get('task_id') is None
+    assert hub.dispatch_rpc.call_args.kwargs['method']=='repo_resolve_or_fetch_v2'
+    assert hub.dispatch_rpc.call_args.kwargs['params']['transfer_scope']=='evidence_card'
+    assert (await db_session.scalars(select(DeviceTask).where(DeviceTask.workspace_id==test_workspace.id))).all()==[]
+    monkeypatch.setattr(repository_import,'get_edge_ws_hub',lambda:SimpleNamespace(has_live_connection=lambda _:False))
     # 6. Offline code_repo MUST fail closed with ZERO cloud HTTP calls and ZERO Project rows persisted (Decision #2 / P0-2)
     from app.models import Project
 
@@ -414,104 +396,28 @@ async def test_ingest_plugin_resources_jd_profile_experience_and_workflow(db_ses
     ).all()
     assert demo_projs == []
 
-    # 7. Poll maps real DB DeviceTask awaiting_user_auth progress_json -> verification_uri + user_code
-    task_row.status = "awaiting_user_auth"
-    task_row.progress_json = {
-        "verification_uri": "https://github.com/login/device",
-        "user_code": "WDJB-MJHT",
-    }
+    # 7. Historical task progress remains readable; no new source task producer is used.
+    real_task_id='dt_'+uuid4().hex[:24]
+    task_row=DeviceTask(id=real_task_id,workspace_id=test_workspace.id,device_id=dev.id,kind='source.import_url',params_json={'url':'https://github.com/Lueyu/historical'},status='awaiting_user_auth',expires_at=datetime.now(timezone.utc)+timedelta(hours=1),progress_json={'verification_uri':'https://github.com/login/device','user_code':'WDJB-MJHT'})
+    db_session.add(task_row)
     await db_session.flush()
-    poll_res = await run_workflow_tool(
-        db_session,
-        ctx,
-        RunWorkflowArgs(workflow="ingest", action="poll", params={"task_id": real_task_id}),
-    )
-    assert poll_res["ok"] is True
-    assert poll_res["task_id"] == real_task_id
-    assert poll_res["card"]["stage"] == "awaiting_user_auth"
-    assert poll_res["card"]["user_code"] == "WDJB-MJHT"
-    assert poll_res["card"]["verification_uri"] == "https://github.com/login/device"
+    poll_res=await run_workflow_tool(db_session,ctx,RunWorkflowArgs(workflow='ingest',action='poll',params={'task_id':real_task_id}))
+    assert poll_res['ok'] is True and poll_res['task_id']==real_task_id
+    assert poll_res['card']['stage']=='awaiting_user_auth'
+    assert poll_res['card']['user_code']=='WDJB-MJHT'
+    assert poll_res['card']['verification_uri']=='https://github.com/login/device'
 
-    # 8. code_profile -> Top-3 repo choices -> select_repos dispatch
-    def _profile_handler(request: httpx.Request) -> httpx.Response:
-        if request.url.path == "/users/Lueyu":
-            return httpx.Response(200, json={"name": "Lueyu"})
-        if request.url.path == "/users/Lueyu/repos":
-            return httpx.Response(
-                200,
-                json=[
-                    {"full_name": "Lueyu/r1", "html_url": "https://github.com/Lueyu/r1", "language": "Python", "stargazers_count": 10},
-                    {"full_name": "Lueyu/r2", "html_url": "https://github.com/Lueyu/r2", "language": "TypeScript", "stargazers_count": 8},
-                    {"full_name": "Lueyu/r3", "html_url": "https://github.com/Lueyu/r3", "language": "Go", "stargazers_count": 5},
-                    {"full_name": "Lueyu/r4", "html_url": "https://github.com/Lueyu/r4", "language": "Rust", "stargazers_count": 1},
-                ],
-            )
-        if request.url.path == "/repos/Lueyu/r1":
-            return httpx.Response(200, json={"name": "r1", "description": "Repo 1", "language": "Python", "default_branch": "main"})
-        return httpx.Response(404)
-
-    monkeypatch.setattr(ingest_wf, "_TEST_TRANSPORT", httpx.MockTransport(_profile_handler), raising=False)
-    prof_res = await run_workflow_tool(
-        db_session,
-        ctx,
-        RunWorkflowArgs(workflow="ingest", action="start", params={"url": "https://github.com/Lueyu"}),
-    )
-    assert prof_res["ok"] is True
-    assert len(prof_res["card"]["repo_choices"]) == 3
-
-    from app.domains.devices.ws_hub import get_edge_ws_hub
-
-    hub = get_edge_ws_hub()
-    hub.clear()
-
-    async def _sel_send_json(frame: dict) -> None:
-        if frame.get("type") == "rpc_request" and frame.get("method") == "repo_resolve_or_fetch":
-            hub.handle_rpc_frame(
-                dev.id,
-                {
-                    "type": "rpc_result",
-                    "request_id": frame["request_id"],
-                    "result": {
-                        "repo_alias": "r1",
-                        "name": "r1",
-                        "branch": "main",
-                        "commit_sha": "abc1234",
-                        "file_tree": ["app.py"],
-                        "stack_hints": ["Python"],
-                        "summary": "Repo 1",
-                    },
-                },
-            )
-
-    async def _sel_close(_c: int, _r: str) -> None:
-        return None
-
-    try:
-        conn = await hub.register_connection(
-            device_id=dev.id,
-            workspace_id=test_workspace.id,
-            account_id=None,
-            device_name=dev.name,
-            send_json=_sel_send_json,
-            close_ws=_sel_close,
-        )
-        await hub.handle_hello(dev.id, {"protocol_version": 2, "rpc_methods": ["repo_resolve_or_fetch"]})
-        sel_res = await run_workflow_tool(
-            db_session,
-            ctx,
-            RunWorkflowArgs(
-                workflow="ingest",
-                action="select_repos",
-                params={"urls": ["https://github.com/Lueyu/r1"], "profile_url": "https://github.com/Lueyu"},
-            ),
-        )
-        assert sel_res["ok"] is True
-        assert len(sel_res["project_ids"]) == 1
-        assert sel_res["card"]["stage"] == "done"
-        hub.unregister_connection(dev.id, conn.conn_token)
-    finally:
-        hub.clear()
-
+    # 8. Code profiles cannot produce a cloud Top-3 card. Explicit repository selection uses WSS.
+    prof_res=await run_workflow_tool(db_session,ctx,RunWorkflowArgs(workflow='ingest',action='start',params={'url':'https://github.com/Lueyu'}))
+    assert prof_res['ok'] is False and prof_res['error_code']=='REPOSITORY_URL_REQUIRED'
+    assert gh_calls==0
+    approved=install_approved_repository_edge(monkeypatch)
+    sel_res=await run_workflow_tool(db_session,ctx,RunWorkflowArgs(workflow='ingest',action='select_repos',params={'urls':['https://github.com/Lueyu/r1'],'profile_url':'https://github.com/Lueyu'}))
+    assert sel_res['ok'] is True
+    assert len(sel_res['project_ids'])==1 and sel_res['task_ids']==[]
+    assert sel_res['card']['stage']=='done'
+    assert approved.dispatch_rpc.call_args.kwargs['method']=='repo_resolve_or_fetch_v2'
+    assert (await db_session.scalars(select(DeviceTask).where(DeviceTask.workspace_id==test_workspace.id))).all()==[task_row]
     # 9. Undo support for jd & profile_experience T1 create
     from app.domains.ingest.plugin import undo_create_jd, undo_create_profile_experience
 

@@ -250,6 +250,9 @@ def extract_text_from_upload_bytes(
         raise ValueError(f"Uploaded file exceeds maximum size ({MAX_UPLOAD_BYTES // (1024 * 1024)}MB)")
     safe_name = PurePosixPath(filename.replace("\\", "/")).name or "upload.txt"
     suffix = PurePosixPath(safe_name).suffix.lower()
+    from app.platform.runtime.profile import get_profile_defaults
+    if suffix in (".zip", ".tar", ".gz", ".tgz", ".7z", ".rar") and not get_profile_defaults().can_accept_code_archives:
+        raise ValueError("CODE_ARCHIVE_LOCAL_ONLY: use local device evidence cards; document uploads remain available")
     buf = bytearray(raw_bytes)
     streams: list[io.BytesIO] = []
     try:

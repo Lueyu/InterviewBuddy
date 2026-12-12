@@ -202,3 +202,9 @@ def normal_recovery_for_session_double(monkeypatch):
         return guard
 
     return allow
+
+
+@pytest.fixture
+def self_hosted_source_runtime(monkeypatch):
+    """Opt in only for tests exercising private source/credential processing."""
+    monkeypatch.setenv("DEPLOYMENT_PROFILE", "self_hosted")

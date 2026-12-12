@@ -44,6 +44,9 @@ async def settings_for(session, workspace_id: int) -> dict:
 
 
 async def runtime_config(session, workspace_id: int, require_consent: bool = True):
+    from app.platform.runtime.profile import get_profile_defaults
+    if not get_profile_defaults().can_transfer_source:
+        raise PermissionError("SOURCE_ANALYSIS_LOCAL_ONLY: cloud accepts evidence cards; run source analysis in a self-hosted session")
     from app.platform.runtime.recovery_control import require_normal
 
     await require_normal(session)

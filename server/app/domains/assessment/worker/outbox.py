@@ -30,7 +30,7 @@ from app.platform.runtime.lease_execution import ConfirmedLease, LostLease, run_
 from app.ai.llm.adapter import AgentAdapter
 from app.ai.eval.rubric_judge import judge_frozen_answer
 from app.ai.llm.billing import BillingScope
-from app.domains.project.runtime_cfg import model_fingerprint, runtime_config
+from app.domains.project.runtime_cfg import model_fingerprint
 
 
 def _pkg():
