@@ -155,7 +155,7 @@ export function OnboardingWizard() {
 
   const rawIndustries = state?.industries?.length ? state.industries : FALLBACK_INDUSTRIES;
   const supportedIndustries = rawIndustries.filter(
-    (ind) => ind.key === 'tech_ai' || ind.key === 'management_consulting',
+    (ind) => ind.key === 'tech_ai',
   );
   const industries = supportedIndustries.length > 0 ? supportedIndustries : FALLBACK_INDUSTRIES;
   const seniorityLevels = state?.seniority_levels?.length ? state.seniority_levels : FALLBACK_SENIORITY;

@@ -335,7 +335,7 @@ export function runPublicSiteAndDocsSuite({ test, assert }: TestHarness): void {
       act(() => step2.props.onClick());
       assert.match(
         collectText(renderer.root.findByProps({ 'data-testid': 'ib-feynman-panel' }).children),
-        /300ms/,
+        /流程示例/,
       );
       const audioBtn = renderer.root.findByProps({ 'data-testid': 'ib-feynman-audio-btn' });
       act(() => audioBtn.props.onClick());
@@ -375,17 +375,11 @@ export function runPublicSiteAndDocsSuite({ test, assert }: TestHarness): void {
       act(() => veilBox.props.onClick());
       assert.equal(renderer.root.findByProps({ 'data-testid': 'ib-blind-veil-box' }).props['data-unveiled'], 'true');
 
-      // Bento 5: Tier-C local plugin toggle preserves constant call_local_plugin hash ab7019bd & 94.2% KV cache
-      const beforeKv = collectText(renderer.root.findByProps({ 'data-testid': 'ib-plugin-kv-telemetry' }).children);
-      assert.match(beforeKv, /2\s*\/3 plugins/);
-      assert.match(beforeKv, /ab7019bd/);
-      assert.match(beforeKv, /94\.2%/);
-
-      act(() => renderer.root.findByProps({ 'data-testid': 'ib-plugin-toggle-pptx-arch-reader' }).props.onClick());
-      const afterKv = collectText(renderer.root.findByProps({ 'data-testid': 'ib-plugin-kv-telemetry' }).children);
-      assert.match(afterKv, /3\s*\/3 plugins/);
-      assert.match(afterKv, /ab7019bd/);
-      assert.match(afterKv, /94\.2%/);
+      // D1A: history-only examples must not claim measured cache or live plugins.
+      const frozenText = collectText(renderer.root.findByProps({ 'data-testid': 'ib-plugin-kv-telemetry' }).children);
+      assert.match(frozenText, /历史配置示例/);
+      assert.doesNotMatch(frozenText, /94\.2%|ab7019bd/);
+      assert.equal(renderer.root.findByProps({ 'data-testid': 'ib-plugin-toggle-pptx-arch-reader' }).props.disabled, true);
 
       act(() => renderer.unmount());
     });
