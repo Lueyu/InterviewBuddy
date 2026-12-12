@@ -2,42 +2,104 @@
 from __future__ import annotations
 
 from functools import lru_cache
+import gzip
+import hashlib
 import io
 from pathlib import Path
 import tarfile
+from typing import Any
 
 DEFAULT_PUBLIC_ORIGIN = "http://127.0.0.1:8000"
 _ALLOWED_SELFHOST_PACKAGES = {"codekit", "cli"}
+_PACKAGE_MODULE_SUBDIRS = {"codekit": "codekit", "cli": "interviewbuddy_cli"}
+_FINGERPRINT_EXCLUDED_DIRS = {"tests", "__pycache__", ".venv", ".pytest_cache", "build", "dist", ".git"}
+_FINGERPRINT_EXCLUDED_SUFFIXES = {".pyc", ".pyo", ".pyd", ".so", ".dll"}
 
 
-@lru_cache(maxsize=2)
-def build_local_package_tarball(package_name: str) -> bytes:
-    """Build an in-memory `.tar.gz` of `packages/<package_name>` for zero-PyPI self-hosted installation."""
+def _resolve_selfhost_package_root(package_name: str) -> Path:
     if package_name not in _ALLOWED_SELFHOST_PACKAGES:
         raise ValueError(f"Unsupported package tarball: {package_name}")
     repo_root = Path(__file__).resolve().parents[4]
     pkg_root = (repo_root / "packages" / package_name).resolve()
     if not (pkg_root / "pyproject.toml").is_file():
         raise FileNotFoundError(f"Package directory missing pyproject.toml: {pkg_root}")
+    return pkg_root
 
+
+@lru_cache(maxsize=2)
+def compute_package_source_fingerprint(package_name: str) -> str:
+    """Compute canonical LF-normalized SHA-256 over `packages/<pkg>/<module>` matching installed site-packages."""
+    pkg_root = _resolve_selfhost_package_root(package_name)
+    mod_root = (pkg_root / _PACKAGE_MODULE_SUBDIRS[package_name]).resolve()
+    if not mod_root.is_dir():
+        raise FileNotFoundError(f"Package module directory missing: {mod_root}")
+    h = hashlib.sha256()
+    for item in sorted(mod_root.rglob("*")):
+        rel = item.relative_to(mod_root)
+        if any(
+            part in _FINGERPRINT_EXCLUDED_DIRS or part.startswith(".") or part.endswith(".egg-info")
+            for part in rel.parts
+        ):
+            continue
+        if not item.is_file():
+            continue
+        if item.suffix.lower() in _FINGERPRINT_EXCLUDED_SUFFIXES or item.name.startswith(".env"):
+            continue
+        raw = item.read_bytes().replace(b"\r\n", b"\n")
+        rel_posix = "/".join(rel.parts)
+        h.update(rel_posix.encode("utf-8"))
+        h.update(b"\x00")
+        h.update(str(len(raw)).encode("ascii"))
+        h.update(b"\x00")
+        h.update(raw)
+        h.update(b"\n")
+    return h.hexdigest()
+
+
+@lru_cache(maxsize=2)
+def build_local_package_tarball(package_name: str) -> bytes:
+    """Build a deterministic in-memory `.tar.gz` of `packages/<package_name>` for zero-PyPI self-hosted installation."""
+    pkg_root = _resolve_selfhost_package_root(package_name)
     excluded_dirs = {"tests", "__pycache__", ".venv", ".pytest_cache", "build", "dist"}
     buf = io.BytesIO()
-    with tarfile.open(fileobj=buf, mode="w:gz") as tf:
-        for item in sorted(pkg_root.rglob("*")):
-            rel = item.relative_to(pkg_root)
-            if any(part in excluded_dirs or part.endswith(".egg-info") for part in rel.parts):
-                continue
-            if item.is_dir():
-                continue
-            if item.suffix in {".pyc", ".pyo"} or item.name.startswith(".env"):
-                continue
-            arcname = f"{package_name}/" + "/".join(rel.parts)
-            info = tarfile.TarInfo(name=arcname)
-            data = item.read_bytes()
-            info.size = len(data)
-            info.mode = 0o644
-            tf.addfile(info, io.BytesIO(data))
+    with gzip.GzipFile(filename="", mode="wb", fileobj=buf, mtime=0) as gz:
+        with tarfile.open(fileobj=gz, mode="w") as tf:
+            for item in sorted(pkg_root.rglob("*")):
+                rel = item.relative_to(pkg_root)
+                if any(part in excluded_dirs or part.endswith(".egg-info") for part in rel.parts):
+                    continue
+                if item.is_dir():
+                    continue
+                if item.suffix in {".pyc", ".pyo"} or item.name.startswith(".env"):
+                    continue
+                arcname = f"{package_name}/" + "/".join(rel.parts)
+                info = tarfile.TarInfo(name=arcname)
+                data = item.read_bytes()
+                info.size = len(data)
+                info.mode = 0o644
+                info.mtime = 0
+                tf.addfile(info, io.BytesIO(data))
     return buf.getvalue()
+
+
+@lru_cache(maxsize=1)
+def get_edge_bundle_manifest() -> dict[str, Any]:
+    """Return deterministic fingerprints and tarball SHA-256 digests for same-origin Edge CLI self-upgrade."""
+    ck_fp = compute_package_source_fingerprint("codekit")
+    cli_fp = compute_package_source_fingerprint("cli")
+    combined_fp = hashlib.sha256(f"codekit:{ck_fp}\ncli:{cli_fp}\n".encode("utf-8")).hexdigest()
+    ck_bytes = build_local_package_tarball("codekit")
+    cli_bytes = build_local_package_tarball("cli")
+    return {
+        "protocol_version": 2,
+        "codekit_fingerprint": ck_fp,
+        "cli_fingerprint": cli_fp,
+        "combined_fingerprint": combined_fp,
+        "codekit_tarball_sha256": hashlib.sha256(ck_bytes).hexdigest(),
+        "cli_tarball_sha256": hashlib.sha256(cli_bytes).hexdigest(),
+        "codekit_tarball_bytes": len(ck_bytes),
+        "cli_tarball_bytes": len(cli_bytes),
+    }
 
 
 def normalize_server_origin(raw_origin: str | None) -> str:
@@ -151,16 +213,41 @@ $VenvDllOk = ($LASTEXITCODE -eq 0)
 $ErrorActionPreference = $PrevEap
 
 if ($VenvDllOk) {{
-    $PipArgs = @('-m', 'pip', 'install', '--disable-pip-version-check', '--upgrade')
-    if ($env:IB_PIP_FIND_LINKS) {{
-        $PipArgs += @('--find-links', $env:IB_PIP_FIND_LINKS)
+    $DepsReady = $false
+    $PrevEap = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    & $VenvPython -c "import httpx, rich, pydantic, websockets" *> $null
+    if ($LASTEXITCODE -eq 0) {{
+        $DepsReady = $true
+    }}
+    $ErrorActionPreference = $PrevEap
+
+    $PipArgs = @('-m', 'pip', 'install', '--disable-pip-version-check')
+    if ($DepsReady -and -not $env:IB_PIP_FIND_LINKS) {{
+        $PipArgs += @('--no-deps', '--force-reinstall')
+    }} else {{
+        $PipArgs += @('--upgrade', '--force-reinstall')
+        if ($env:IB_PIP_FIND_LINKS) {{
+            $PipArgs += @('--find-links', $env:IB_PIP_FIND_LINKS)
+        }}
     }}
     if ($CodekitSpec) {{
         $PipArgs += @($CodekitSpec)
     }}
     $PipArgs += @($PackageSpec)
+    $PrevEap = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
     & $VenvPython @PipArgs
-    if ($LASTEXITCODE -eq 0) {{
+    $PipExit = $LASTEXITCODE
+    if ($PipExit -ne 0 -and $DepsReady) {{
+        $FallbackArgs = @('-m', 'pip', 'install', '--disable-pip-version-check', '--upgrade', '--force-reinstall')
+        if ($CodekitSpec) {{ $FallbackArgs += @($CodekitSpec) }}
+        $FallbackArgs += @($PackageSpec)
+        & $VenvPython @FallbackArgs
+        $PipExit = $LASTEXITCODE
+    }}
+    $ErrorActionPreference = $PrevEap
+    if ($PipExit -eq 0) {{
         $PipInstalled = $true
     }}
 }}
@@ -193,9 +280,18 @@ if ($env:IB_PAIR_CODE) {{
     if ($LASTEXITCODE -ne 0) {{
         throw 'Device pairing failed.'
     }}
-    & $ShimCmd daemon start
+    & $ShimCmd daemon restart
     if ($LASTEXITCODE -ne 0) {{
         throw 'Failed to start InterviewBuddy Edge daemon.'
+    }}
+}} else {{
+    $PrevEap = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    $StatusJson = (& $ShimCmd daemon status 2>$null) -join "`n"
+    $ErrorActionPreference = $PrevEap
+    if ($StatusJson -match '"running"\\s*:\\s*true') {{
+        Write-Host '[InterviewBuddy] Active daemon detected; restarting to apply updated CLI...' -ForegroundColor Cyan
+        & $ShimCmd daemon restart | Out-Null
     }}
 }}
 """
@@ -251,7 +347,12 @@ for name, tar_p in (("codekit", sys.argv[2]), ("cli", sys.argv[3])):
     dst = root / name
     if dst.exists(): shutil.rmtree(dst)
     with tarfile.open(tar_p, "r:gz") as tf: tf.extractall(root, filter="data")' "$PKGS_DIR" "$PKGS_DIR/interviewbuddy-codekit.tar.gz" "$PKGS_DIR/interviewbuddy-cli.tar.gz"
-    "$VENV_DIR/bin/python" -m pip install --disable-pip-version-check --upgrade "$PKGS_DIR/codekit" "$PKGS_DIR/cli"
+    if "$VENV_DIR/bin/python" -c "import httpx, rich, pydantic, websockets" >/dev/null 2>&1; then
+        "$VENV_DIR/bin/python" -m pip install --disable-pip-version-check --no-deps --force-reinstall "$PKGS_DIR/codekit" "$PKGS_DIR/cli" || \
+        "$VENV_DIR/bin/python" -m pip install --disable-pip-version-check --upgrade --force-reinstall "$PKGS_DIR/codekit" "$PKGS_DIR/cli"
+    else
+        "$VENV_DIR/bin/python" -m pip install --disable-pip-version-check --upgrade --force-reinstall "$PKGS_DIR/codekit" "$PKGS_DIR/cli"
+    fi
 fi
 
 ln -sf "$VENV_DIR/bin/interviewbuddy" "$BIN_DIR/interviewbuddy"
@@ -263,7 +364,12 @@ esac
 printf '[InterviewBuddy] Installed CLI -> %s/interviewbuddy (server: %s)\\n' "$BIN_DIR" "$SERVER_URL"
 
 if [ -n "${{IB_PAIR_CODE:-}}" ]; then
-    "$BIN_DIR/interviewbuddy" pair "$IB_PAIR_CODE" --server "$SERVER_URL" && "$BIN_DIR/interviewbuddy" daemon start
+    "$BIN_DIR/interviewbuddy" pair "$IB_PAIR_CODE" --server "$SERVER_URL" && "$BIN_DIR/interviewbuddy" daemon restart
+else
+    if "$BIN_DIR/interviewbuddy" daemon status 2>/dev/null | grep -Eq '"running"[[:space:]]*:[[:space:]]*true'; then
+        printf '[InterviewBuddy] Active daemon detected; restarting to apply updated CLI...\\n'
+        "$BIN_DIR/interviewbuddy" daemon restart >/dev/null 2>&1 || true
+    fi
 fi
 """
 
@@ -272,6 +378,8 @@ __all__ = [
     "DEFAULT_PUBLIC_ORIGIN",
     "build_local_package_tarball",
     "build_pairing_commands",
+    "compute_package_source_fingerprint",
+    "get_edge_bundle_manifest",
     "normalize_server_origin",
     "render_install_ps1",
     "render_install_sh",

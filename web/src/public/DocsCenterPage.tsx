@@ -90,11 +90,19 @@ export default function DocsCenterPage() {
       <PublicNavbar activeSection="docs" onOpenDocSearch={() => setSearchOpen(true)} />
 
       <div className="ib-docs-shell">
-        {/* Left Column: 240px Sticky Documentation Guide Sidebar */}
-        <aside className="ib-docs-sidebar" aria-label={text('工程文档目录', 'Documentation guides')}>
-          <div className="ib-docs-sidebar-group-title">
-            {text('InterviewBuddy v3 手册', 'InterviewBuddy v3 Manual')}
-          </div>
+        {/* Left Column: Sticky Documentation Guide Sidebar */}
+        <aside className="ib-docs-sidebar" aria-label={text('文档目录', 'Documentation guides')}>
+          <button
+            type="button"
+            className="ib-docs-rail-search"
+            data-testid="ib-docs-rail-search"
+            onClick={() => setSearchOpen(true)}
+          >
+            <SearchIcon size={13} />
+            <span>{text('搜索文档', 'Search docs')}</span>
+            <kbd>Ctrl+K</kbd>
+          </button>
+
           {DOC_GUIDES.map((guide) => {
             const active = guide.slug === activeGuide.slug;
             return (
@@ -104,7 +112,6 @@ export default function DocsCenterPage() {
                 data-testid={`ib-docs-nav-${guide.slug}`}
                 className={`ib-docs-nav-item ${active ? 'is-active' : ''}`}
               >
-                <span className="ib-docs-nav-num">CHAPTER {guide.order}</span>
                 <span>{pick(guide.shortTitle)}</span>
               </Link>
             );
@@ -122,8 +129,8 @@ export default function DocsCenterPage() {
           {/* Mobile / Tablet Compact Chapter Switcher + Search Pill */}
           <div className="ib-docs-mobile-bar">
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
-              <span className="ib-ed-bento-kicker">
-                /docs/{activeGuide.slug}
+              <span style={{ fontSize: '12.5px', fontWeight: 500, color: 'var(--text-muted)' }}>
+                {pick(activeGuide.shortTitle)}
               </span>
               <button
                 type="button"
@@ -148,9 +155,6 @@ export default function DocsCenterPage() {
             </div>
           </div>
 
-          <div className="ib-ed-bento-kicker">
-            ENGINEERING GUIDE {activeGuide.order} · /docs/{activeGuide.slug}
-          </div>
           <h1>{pick(activeGuide.title)}</h1>
           <p className="ib-docs-lead">{pick(activeGuide.lead)}</p>
 
@@ -290,8 +294,8 @@ export default function DocsCenterPage() {
                 data-testid="ib-docs-cmdk-input"
                 className="ib-cmdk-input"
                 placeholder={text(
-                  '搜索 CLI 命令、plugin.json、KV Cache、degraded_no_llm…',
-                  'Search CLI commands, plugin.json, KV Cache, degraded_no_llm…',
+                  '搜索 CLI 命令、本地插件、语音伴学、自托管…',
+                  'Search CLI commands, local plugins, voice study, self-hosting…',
                 )}
                 onChange={(e) => setQuery(e.target.value)}
               />

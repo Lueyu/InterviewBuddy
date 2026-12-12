@@ -27,13 +27,24 @@ import { TaskCenterDrawer } from "./tasks/TaskCenterDrawer";
 import { MobileBottomSheet } from "./mobile/MobileBottomSheet";
 import { useIsMobile, useMobileKeyboardOpen } from "./mobile/useMobileViewport";
 import { MoonIcon, SunIcon } from "../public/EditorialArtwork";
+import {
+  SidebarBrushMark,
+  SidebarPaperPlaneWatermark,
+  YunlongStationeryBackdrop,
+} from "./kit/ConsoleArtwork";
 
 const destinations = [
-  { to: "/chat", icon: "chat", zh: "费曼伴学台", mobileZh: "对话", en: "Feynman Companion", mobileEn: "Chat" },
-  { to: "/exam", icon: "target", zh: "严肃考核场", mobileZh: "考核", en: "Assessment Arena", mobileEn: "Exam" },
+  { to: "/chat", icon: "chat", zh: "费曼伴学台", mobileZh: "口述伴学", en: "Feynman Companion", mobileEn: "Companion" },
+  { to: "/exam", icon: "target", zh: "严肃考核场", mobileZh: "随身速测", en: "Assessment Arena", mobileEn: "Quick Test" },
   { to: "/twin", icon: "user", zh: "数字分身 & JD", mobileZh: "分身", en: "Digital Twin & JD", mobileEn: "Twin" },
-  { to: "/library", icon: "folder", zh: "题库 · 笔记 · 播客", mobileZh: "资料库", en: "Bank · Notes · Podcast", mobileEn: "Library" },
+  { to: "/library", icon: "folder", zh: "题库 · 笔记 · 播客", mobileZh: "防线·播客", en: "Bank · Notes · Podcast", mobileEn: "Defense" },
   { to: "/plugins", icon: "settings", zh: "插件与本地边缘", mobileZh: "插件", en: "Plugins & Edge", mobileEn: "Plugins" },
+] as const;
+
+const mobileCompanionDestinations = [
+  { to: "/chat", icon: "chat", zh: "费曼伴学", mobileZh: "口述伴学", en: "Voice Companion", mobileEn: "Companion", hubIndices: [0] },
+  { to: "/exam", icon: "target", zh: "随身速测", mobileZh: "随身速测", en: "Commute Quick Test", mobileEn: "Quick Test", hubIndices: [1] },
+  { to: "/library", icon: "audio", zh: "防线与播客", mobileZh: "防线·播客", en: "Defense & Podcast", mobileEn: "Defense", hubIndices: [2, 3] },
 ] as const;
 
 const FOCUSABLE_SELECTOR =
@@ -170,6 +181,7 @@ function SlidingSidebarNav({
       />
       <span
         className="ia-nav-active-bar"
+        data-brush-bar="true"
         aria-hidden="true"
         data-visible={activeIndex >= 0 ? "true" : "false"}
         data-active-index={activeIndex}
@@ -177,7 +189,9 @@ function SlidingSidebarNav({
           transform: `translate3d(0, ${activeBar.top}px, 0)`,
           height: `${activeBar.height}px`,
         }}
-      />
+      >
+        <SidebarBrushMark />
+      </span>
       {destinations.map((item, idx) => {
         const fullLabel = label(item.zh, item.en);
         const isMatched = idx === activeIndex;
@@ -312,14 +326,19 @@ function InterviewShellInner() {
 
   const matchedHubIdx = matchDestinationIndex(location.pathname);
   const page = matchedHubIdx >= 0 ? destinations[matchedHubIdx] : undefined;
+  const mobileMatchedPage = mobileCompanionDestinations.find((item) =>
+    (item.hubIndices as readonly number[]).includes(matchedHubIdx),
+  );
   const currentTitle =
     location.pathname === "/settings" || location.pathname === "/settings/account"
-      ? label("插件与系统设置", "Plugins & Settings")
+      ? label(isMobile ? "系统设置" : "插件与系统设置", isMobile ? "Settings" : "Plugins & Settings")
       : location.pathname === "/competency"
-        ? label("严肃考核场 · 能力雷达", "Assessment · Competency Radar")
-        : page
-          ? label(page.zh, page.en)
-          : label("费曼伴学台", "Feynman Companion");
+        ? label(isMobile ? "能力雷达" : "严肃考核场 · 能力雷达", isMobile ? "Radar" : "Assessment · Competency Radar")
+        : isMobile && mobileMatchedPage
+          ? label(mobileMatchedPage.mobileZh, mobileMatchedPage.mobileEn)
+          : page
+            ? label(page.zh, page.en)
+            : label(isMobile ? "口述伴学" : "费曼伴学台", isMobile ? "Companion" : "Feynman Companion");
   const isChat = matchedHubIdx === 0;
   const displayName =
     account?.display_name ||
@@ -657,13 +676,15 @@ function InterviewShellInner() {
     return (
       <nav
         className={className}
+        data-testid="mobile-tab-bar"
         data-tour-id={options?.tourId}
-        aria-label={label("工作区导航", "Workspace navigation")}
+        data-mobile-companion-dock="true"
+        aria-label={label("随身口述导航", "Mobile companion navigation")}
       >
-        {destinations.map((item, idx) => {
+        {mobileCompanionDestinations.map((item) => {
           const fullLabel = label(item.zh, item.en);
           const text = label(item.mobileZh, item.mobileEn);
-          const isMatched = idx === matchedHubIdx;
+          const isMatched = (item.hubIndices as readonly number[]).includes(matchedHubIdx);
           return (
             <NavLink
               key={item.to}
@@ -675,7 +696,10 @@ function InterviewShellInner() {
               onClick={options?.onNavigate}
             >
               <Icon name={item.icon} size={18} />
-              {!collapsed && <span>{text}</span>}
+              <span className="ib-v33-mob-nav-label">
+                {isMatched ? <i className="ib-v33-mob-nav-dot" aria-hidden="true" /> : null}
+                <span>{text}</span>
+              </span>
             </NavLink>
           );
         })}
@@ -739,24 +763,110 @@ function InterviewShellInner() {
         {!railCollapsed && <GettingStartedChecklist />}
 
         {!railCollapsed && (
-          <div className="ib-v5-rail-pack-card" data-testid="rail-active-pack-card">
-            <span className="ib-v5-rail-pack-kicker">ACTIVE PACK · TIER B</span>
-            <strong className="ib-v5-rail-pack-title">
-              {label("ai-engineering 官方旗舰包", "ai-engineering Flagship Pack")}
-            </strong>
-            <span className="ib-v5-rail-pack-sub">
-              {label(
-                "夜间记忆整理：静默自动整理记忆（仅重大事实/风格变更时提醒）",
-                "Nightly Dreaming: Silent memory consolidation active",
+          <div className="ib-v32-rail-craft-foot" data-testid="rail-active-pack-card">
+            <SidebarPaperPlaneWatermark />
+            <div className="cp-pack-switcher ib-v32-rail-pack-switcher" ref={packSwitcherRef}>
+              <button
+                type="button"
+                className={`ib-v32-rail-pack-pill${packMenuOpen ? " is-open" : ""}`}
+                data-testid="shell-pack-switcher"
+                aria-expanded={packMenuOpen}
+                aria-haspopup="menu"
+                aria-label={label("切换行业能力包", "Switch domain pack")}
+                title={
+                  isDemoWorkspace
+                    ? label("演示工作区为只读（不可切换能力包）", "Demo workspace is read-only")
+                    : label("切换行业能力包", "Switch Domain Pack")
+                }
+                disabled={switchingPack}
+                onClick={() => setPackMenuOpen((open) => !open)}
+              >
+                <span className="ib-v32-rail-pack-label">
+                  {displayName.replace(/\s*[（(].*[)）]\s*$/, "").trim() || displayName} ·{" "}
+                  {activePack.id === "ai-engineering"
+                    ? label("AI 工程包", "AI Engineering")
+                    : activePack.id === "management-consulting" ||
+                        activePack.industry_key === "management_consulting"
+                      ? label("管理咨询包", "Management Consulting")
+                      : english
+                        ? activePack.en_name || activePack.name
+                        : activePack.zh_name || activePack.name}
+                </span>
+                <span className="ib-v32-rail-pack-caret" aria-hidden="true">
+                  ▾
+                </span>
+              </button>
+              {packMenuOpen && (
+                <div
+                  className="cp-pack-menu ib-v32-rail-pack-menu"
+                  role="menu"
+                  data-testid="shell-pack-menu"
+                  aria-label={label("可用行业能力包", "Available domain packs")}
+                >
+                  {packCatalog.packs
+                    .filter(
+                      (pack) =>
+                        (pack as { promoted?: boolean }).promoted !== false ||
+                        pack.id === activePack.id,
+                    )
+                    .map((pack) => {
+                      const selected = pack.id === activePack.id;
+                      const capTag = pack.ui_capabilities.case_exhibit
+                        ? label("案例推演 · 本地脱敏", "Case · Local Redaction")
+                        : label("代码实证 · 本地插件", "Code Proof · Local Plugins");
+                      return (
+                        <button
+                          key={pack.id}
+                          type="button"
+                          role="menuitemradio"
+                          aria-checked={selected}
+                          disabled={isDemoWorkspace || switchingPack}
+                          data-testid={`shell-pack-option-${pack.id}`}
+                          className={`cp-pack-menu-item${selected ? " is-selected" : ""}`}
+                          onClick={() => void handleSelectPack(pack)}
+                        >
+                          <div className="cp-pack-menu-title">
+                            <strong>
+                              {english ? pack.en_name || pack.name : pack.zh_name || pack.name}
+                            </strong>
+                            {selected && <Icon name="check" size={13} />}
+                          </div>
+                          <small>{capTag}</small>
+                        </button>
+                      );
+                    })}
+                  {isDemoWorkspace && (
+                    <div className="cp-pack-menu-note">
+                      {label("演示工作区为只读，登录后可自由切换。", "Demo workspace is read-only.")}
+                    </div>
+                  )}
+                </div>
               )}
-            </span>
+            </div>
             <div className="ib-v5-rail-links">
               <Link to="/docs" className="ib-v5-rail-link" data-testid="rail-docs-link">
-                {label("架构文档 /docs", "Docs /docs")}
+                {label("架构文档", "Docs")}
               </Link>
               <Link to="/welcome" className="ib-v5-rail-link" data-testid="rail-welcome-link">
                 {label("产品首页", "Product Home")}
               </Link>
+              <FeedbackDialog
+                key={workspace}
+                triggerClassName="ib-v5-rail-link ib-v32-rail-feedback-btn"
+                triggerLabelClassName="ia-theme-label"
+                triggerTestId="shell-global-feedback-trigger"
+                send={
+                  workspaceApi
+                    ? (submission, signal) =>
+                        workspaceApi.send("/product-feedback", "POST", submission, {
+                          signal,
+                          mode: "same-origin",
+                          redirect: "error",
+                          expectedStatus: 200,
+                        })
+                    : sendLocalFeedback
+                }
+              />
             </div>
           </div>
         )}
@@ -831,78 +941,25 @@ function InterviewShellInner() {
             {overview?.workspace?.is_demo && (
               <span className="ia-demo">{label("演示数据", "Demo")}</span>
             )}
-            <div className="cp-pack-switcher" ref={packSwitcherRef}>
-              <button
-                type="button"
-                className={`cp-pack-pill${packMenuOpen ? " is-open" : ""}`}
-                data-testid="shell-pack-switcher"
-                aria-expanded={packMenuOpen}
-                aria-haspopup="menu"
-                aria-label={label("切换行业能力包", "Switch domain pack")}
-                title={
-                  isDemoWorkspace
-                    ? label("演示工作区为只读（不可切换能力包）", "Demo workspace is read-only")
-                    : label("切换行业能力包 (Domain Pack)", "Switch Domain Pack")
-                }
-                disabled={switchingPack}
-                onClick={() => setPackMenuOpen((open) => !open)}
-              >
-                <Icon name="layers" size={13} />
-                <span className="cp-pack-pill-label">
-                  {english
-                    ? activePack.en_name || activePack.name
-                    : activePack.zh_name || activePack.name}
-                </span>
-                <Icon name="chevron" size={12} />
-              </button>
-              {packMenuOpen && (
-                <div
-                  className="cp-pack-menu"
-                  role="menu"
-                  data-testid="shell-pack-menu"
-                  aria-label={label("可用行业能力包", "Available domain packs")}
-                >
-                  {packCatalog.packs
-                    .filter(
-                      (pack) =>
-                        (pack as { promoted?: boolean }).promoted !== false ||
-                        pack.id === activePack.id,
-                    )
-                    .map((pack) => {
-                    const selected = pack.id === activePack.id;
-                    const capTag = pack.ui_capabilities.case_exhibit
-                      ? label("Case · PPTX脱敏", "Case · NDA Redaction")
-                      : label("代码实证 · Edge-WSS", "Code Proof · Edge-WSS");
-                    return (
-                      <button
-                        key={pack.id}
-                        type="button"
-                        role="menuitemradio"
-                        aria-checked={selected}
-                        disabled={isDemoWorkspace || switchingPack}
-                        data-testid={`shell-pack-option-${pack.id}`}
-                        className={`cp-pack-menu-item${selected ? " is-selected" : ""}`}
-                        onClick={() => void handleSelectPack(pack)}
-                      >
-                        <div className="cp-pack-menu-title">
-                          <strong>{english ? pack.en_name || pack.name : pack.zh_name || pack.name}</strong>
-                          {selected && <Icon name="check" size={13} />}
-                        </div>
-                        <small>{capTag}</small>
-                      </button>
-                    );
-                  })}
-                  {isDemoWorkspace && (
-                    <div className="cp-pack-menu-note">
-                      {label("演示工作区为只读，登录后可自由切换。", "Demo workspace is read-only.")}
-                    </div>
-                  )}
-                </div>
-              )}
-            </div>
           </div>
           <div className="ia-top-tools">
             <EdgeStatusCapsule isDemo={isDemoWorkspace || workspace === "demo"} />
+            <button
+              type="button"
+              className="ia-cmdk-trigger"
+              data-tour-id="cmdk-trigger"
+              onClick={() => {
+                if (mobileDrawerOpen) drawerSkipFocusRestoreRef.current = true;
+                setMobileDrawerOpen(false);
+                setCmdOpen(true);
+              }}
+              aria-label={label("打开快捷命令面板 (⌘K)", "Open command palette (⌘K)")}
+              aria-keyshortcuts="Meta+K Control+K"
+            >
+              <Icon name="search" size={14} />
+              <span className="ia-cmdk-label">{label("搜索", "Search")}</span>
+              <Keycap aria-hidden="true">⌘K</Keycap>
+            </button>
             <div
               className="ib-v5-theme-pill"
               role="group"
@@ -933,7 +990,7 @@ function InterviewShellInner() {
             {canInspectPrompt && isChat && location.pathname !== "/chat/exam" && (
               <button
                 type="button"
-                className={`ia-theme ia-prompt-inspector-trigger${promptInspectorOpen ? " is-active" : ""}`}
+                className={`ia-prompt-inspector-trigger ib-v32-icon-pill${promptInspectorOpen ? " is-active" : ""}`}
                 data-testid="topbar-prompt-inspector-btn"
                 aria-pressed={promptInspectorOpen}
                 aria-label={label("打开 Prompt 透视与执行轨迹", "Toggle Prompt & Trace Inspector")}
@@ -948,27 +1005,8 @@ function InterviewShellInner() {
                 }}
               >
                 <Icon name="panel-right" size={15} />
-                <span className="ia-prompt-inspector-label">
-                  {label("Prompt 透视", "Prompt Inspector")}
-                </span>
               </button>
             )}
-            <button
-              type="button"
-              className="ia-cmdk-trigger"
-              data-tour-id="cmdk-trigger"
-              onClick={() => {
-                if (mobileDrawerOpen) drawerSkipFocusRestoreRef.current = true;
-                setMobileDrawerOpen(false);
-                setCmdOpen(true);
-              }}
-              aria-label={label("打开快捷命令面板 (⌘K)", "Open command palette (⌘K)")}
-              aria-keyshortcuts="Meta+K Control+K"
-            >
-              <Icon name="search" size={14} />
-              <span className="ia-cmdk-label">{label("搜索或跳转", "Search or jump")}</span>
-              <Keycap aria-hidden="true">⌘K</Keycap>
-            </button>
             <div data-tour-id="topbar-tasks-account" className="cp-topbar-tour-group">
               {isChat && (
                 <Link
@@ -995,23 +1033,25 @@ function InterviewShellInner() {
                   <Icon name="search" size={18} />
                 </button>
               )}
-              <FeedbackDialog
-                key={workspace}
-                triggerClassName="ia-theme ia-feedback-trigger"
-                triggerLabelClassName="ia-theme-label"
-                triggerTestId="shell-global-feedback-trigger"
-                send={
-                  workspaceApi
-                    ? (submission, signal) =>
-                        workspaceApi.send("/product-feedback", "POST", submission, {
-                          signal,
-                          mode: "same-origin",
-                          redirect: "error",
-                          expectedStatus: 200,
-                        })
-                    : sendLocalFeedback
-                }
-              />
+              {railCollapsed && (
+                <FeedbackDialog
+                  key={`${workspace}-collapsed`}
+                  triggerClassName="ib-v32-sr-feedback"
+                  triggerLabelClassName="ia-theme-label"
+                  triggerTestId="shell-global-feedback-trigger"
+                  send={
+                    workspaceApi
+                      ? (submission, signal) =>
+                          workspaceApi.send("/product-feedback", "POST", submission, {
+                            signal,
+                            mode: "same-origin",
+                            redirect: "error",
+                            expectedStatus: 200,
+                          })
+                      : sendLocalFeedback
+                  }
+                />
+              )}
               <TaskCenterTopbarButton
                 onBeforeOpen={() => {
                   if (mobileDrawerOpen) drawerSkipFocusRestoreRef.current = true;
@@ -1036,7 +1076,8 @@ function InterviewShellInner() {
             </div>
           </div>
         </header>
-        <main className="ia-stage" data-page={page?.icon}>
+        <main className="ia-stage ib-v32-paper-stage" data-page={page?.icon}>
+          <YunlongStationeryBackdrop />
           <Outlet />
         </main>
         {renderNav("ia-mobile-nav", { mobile: true, tourId: "mobile-nav" })}

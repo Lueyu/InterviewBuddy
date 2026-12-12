@@ -121,10 +121,9 @@ export default function AuthStage({ children }: { children: ReactNode }) {
         <section className="cp-auth-stage" aria-label={text('InterviewBuddy 产品介绍', 'InterviewBuddy overview')}>
           <div className="cp-auth-brand-row">
             <div className="cp-auth-brand-identity">
-              <EditorialBrandMark size={32} />
+              <EditorialBrandMark size={30} />
               <div className="cp-auth-brand-titles">
                 <span className="cp-auth-brand-name">InterviewBuddy</span>
-                <span className="cp-auth-brand-sub">EDGE-CLOUD FEYNMAN v3</span>
               </div>
             </div>
 
@@ -170,8 +169,8 @@ export default function AuthStage({ children }: { children: ReactNode }) {
                 </h1>
                 <p className="cp-auth-hero-tagline">
                   {text(
-                    '2C2G 随身云同步三层脱敏记忆 · 台式机 22ms 源码实证 · 新题防伪复测',
-                    '2C2G redacted 3-tier memory · 22ms desktop code proof · Verified retests',
+                    '通勤语音费曼伴学 · 本地电脑源码核对 · 隔天变体防伪复测',
+                    'Anywhere voice study · Local computer code proof · Spaced blind retests',
                   )}
                 </p>
               </div>
@@ -182,9 +181,8 @@ export default function AuthStage({ children }: { children: ReactNode }) {
               <div className="cp-auth-instrument-head">
                 <span className="cp-auth-live-title">
                   <span className="cp-auth-live-dot" aria-hidden="true" />
-                  {text('诚实证据校准闭环 · 伴学与计分严格隔离', 'Honest Evidence Loop · Study Never Inflates Mastery')}
+                  {text('真实证据闭环 · 伴学不虚增能力分', 'Honest Evidence Loop · Study Never Inflates Mastery')}
                 </span>
-                <span className="cp-auth-unknown-pill">UNKNOWN ≠ 0</span>
               </div>
 
               <div className="cp-auth-instrument-body">
@@ -223,7 +221,7 @@ export default function AuthStage({ children }: { children: ReactNode }) {
                     <div className="cp-auth-loop-copy">
                       <strong>{text('按失分项精学', 'Targeted Gap Study')}</strong>
                       <span>
-                        {text('费曼口述 × 台式机源码双源核验 · <=25行本人代码微教学', 'Feynman voice × desktop code audit · <=25-line micro-lesson')}
+                        {text('费曼口述 × 本地电脑源码核对 · 本人代码微教学', 'Feynman voice × local computer code audit · Micro-lesson')}
                       </span>
                     </div>
                     <span className="cp-auth-loop-tag is-partial">{text('靶向补齐', 'Focused')}</span>
@@ -247,12 +245,12 @@ export default function AuthStage({ children }: { children: ReactNode }) {
               <div className="cp-auth-edge-pairing-head">
                 <span className="cp-auth-edge-pairing-title">
                   {text(
-                    '配对家里常驻台式机（免 Docker · 60 秒建立出站 WebSocket 隧道）',
-                    'Pair Home Desktop (Zero Docker · 60s Outbound WebSocket Tunnel)',
+                    '连接本地电脑（免 Docker · 一行命令启动出站隧道）',
+                    'Connect Local Computer (Zero Docker · One-Liner Outbound Tunnel)',
                   )}
                 </span>
                 <span className="cp-auth-edge-seal-pill">
-                  {text('源码 0 字节上云', '0 Bytes Code Uploaded')}
+                  {text('源码留在本地', 'Code Stays Local')}
                 </span>
               </div>
 
@@ -261,13 +259,6 @@ export default function AuthStage({ children }: { children: ReactNode }) {
                 powershell={`irm {ORIGIN}/install.ps1 | iex; if ($?) { interviewbuddy pair <6位配对码> --server {ORIGIN}; if ($LASTEXITCODE -eq 0) { interviewbuddy daemon start } }`}
                 posix={`curl -fsSL {ORIGIN}/install.sh | sh && interviewbuddy pair <6-digit-code> --server {ORIGIN} && interviewbuddy daemon start`}
               />
-
-              <p className="cp-auth-edge-note">
-                {text(
-                  '隐私硬约束：三档权限（询问 / 项目内 / 全局）仅限本机 CLI 切档；底层硬编码物理封死 ~/.ssh、云凭据、浏览器 Cookie 与所有 .env 私钥。',
-                  'Privacy boundary: 3-tier policy is CLI-local only; ~/.ssh, cloud credentials, browser Cookies, and .env secrets are physically blocked.',
-                )}
-              </p>
             </div>
           </div>
         </section>
@@ -324,8 +315,8 @@ export default function AuthStage({ children }: { children: ReactNode }) {
 
           <p className="cp-auth-mobile-tagline">
             {text(
-              '真正懂你背景的个性化面试官 · 台式机源码实证 · 新题防伪复测',
-              'Your personal interviewer · Desktop code proof · Verified retests',
+              '真正懂你背景的个性化面试官 · 本地电脑源码核对 · 隔天变体复测',
+              'Your personal interviewer · Local computer code proof · Spaced retests',
             )}
           </p>
 

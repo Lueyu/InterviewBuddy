@@ -17,6 +17,8 @@ import {
 import { packsApi, type PackSummary } from "../../api/packs";
 import { canInspectPromptDiagnostics, useWorkspaceSession } from "../../components/WorkspaceLogin";
 import { TeachingLayoutComposer } from "../teaching/TeachingLayoutComposer";
+import { ChatFountainPenDoodle, WarmBrushHighlight } from "../kit/ConsoleArtwork";
+import { useIsMobile } from "../mobile/useMobileViewport";
 import { humanizeInternalEnum } from "../kit/EditorialProvenance";
 import { setLocale, useLocale, useT } from "../../i18n";
 import { useOptionalInterviewAppearance } from "../appearance";
@@ -282,6 +284,7 @@ function Conversation({
     activeWorkspace,
   });
   const english = locale === "en";
+  const isMobileViewport = useIsMobile();
   const label = (zh: string, en: string) => (english ? en : zh);
   const navigate = useNavigate();
   const { key: locationKey } = useLocation();
@@ -2212,7 +2215,11 @@ function Conversation({
             />
           </aside>
         )}
-        <div className="ia-chat-main" ref={mainRef}>
+        <div
+          className="ia-chat-main"
+          data-minimal-empty={isMinimalEmpty ? "true" : undefined}
+          ref={mainRef}
+        >
           {isSplitExamOpen && activeReportId && (
             <div className="ia-tutor-mode-bar" data-testid="exam-tutor-mode-bar">
               <div className="ia-tutor-bound-pill">
@@ -2259,73 +2266,66 @@ function Conversation({
             }}
           >
             <div className="ia-chat-content">
-              <div className="ib-v5-feynman-strip" data-testid="feynman-companion-strip">
-                <span className="ib-v5-feynman-rule" data-testid="feynman-grading-isolation-badge">
-                  <KitIcon name="sparkles" size={13} />
-                  <span>
-                    {label(
-                      "费曼伴学态 · 仅更新薄弱记忆权重，不直接调高能力雷达",
-                      "Feynman Companion · Updates memory weights only (radar isolated)",
-                    )}
-                  </span>
-                </span>
-                <div className="ib-v5-skill-pills">
-                  <button
-                    type="button"
-                    className="ib-v5-skill-pill"
-                    data-testid="feynman-pill-cold-start"
-                    onClick={() => {
-                      const intakeResolved = resolveSkillAlias("profile", availableSkills);
-                      const sk = intakeResolved.skill ?? getBuiltinSkill("grill", availableSkills);
-                      if (sk) {
-                        handleSelectSkill(sk, undefined, intakeResolved.defaultParams);
-                      } else {
+              {!isMinimalEmpty && (
+                <div className="ib-v5-feynman-strip is-compact" data-testid="feynman-companion-strip">
+                  <div className="ib-v5-skill-pills">
+                    <button
+                      type="button"
+                      className="ib-v5-skill-pill"
+                      data-testid="feynman-pill-cold-start"
+                      onClick={() => {
+                        const intakeResolved = resolveSkillAlias("profile", availableSkills);
+                        const sk = intakeResolved.skill ?? getBuiltinSkill("grill", availableSkills);
+                        if (sk) {
+                          handleSelectSkill(sk, undefined, intakeResolved.defaultParams);
+                        } else {
+                          put(
+                            label(
+                              "启动反向访谈冷启动建档：结合我的简历与代码库，帮我梳理核心架构亮点与 30 问防线。",
+                              "Start reverse-interview cold-start intake on my resume and repository.",
+                            ),
+                          );
+                        }
+                        composerTextareaRef.current?.focus?.();
+                      }}
+                    >
+                      <span>{label("项目建档", "Profile Intake")}</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="ib-v5-skill-pill"
+                      data-testid="feynman-pill-debrief"
+                      onClick={() => setDebriefOpen(true)}
+                    >
+                      <span>{label("考后口述复盘", "Debrief")}</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="ib-v5-skill-pill"
+                      data-testid="feynman-pill-podcast"
+                      onClick={() => {
                         put(
                           label(
-                            "启动反向访谈冷启动建档：结合我的简历与代码库，帮我梳理核心架构亮点与 30 问防线。",
-                            "Start reverse-interview cold-start intake on my resume and repository.",
+                            "请把本轮薄弱考点与项目证据合成为一期 8 分钟双人通勤播客（面试官追问 + 架构师拆解）。",
+                            "Synthesize my current weak spots and project evidence into an 8-minute dual-host commute podcast.",
                           ),
                         );
-                      }
-                      composerTextareaRef.current?.focus?.();
-                    }}
-                  >
-                    <span>{label("/反向访谈冷启动建档", "/Reverse-Interview Intake")}</span>
-                  </button>
-                  <button
-                    type="button"
-                    className="ib-v5-skill-pill"
-                    data-testid="feynman-pill-debrief"
-                    onClick={() => setDebriefOpen(true)}
-                  >
-                    <span>{label("/考后口述复盘", "/Post-Interview Debrief")}</span>
-                  </button>
-                  <button
-                    type="button"
-                    className="ib-v5-skill-pill"
-                    data-testid="feynman-pill-podcast"
-                    onClick={() => {
-                      put(
-                        label(
-                          "请把本轮薄弱考点与项目证据合成为一期 8 分钟双人通勤播客（面试官追问 + 架构师拆解）。",
-                          "Synthesize my current weak spots and project evidence into an 8-minute dual-host commute podcast.",
-                        ),
-                      );
-                      composerTextareaRef.current?.focus?.();
-                    }}
-                  >
-                    <span>{label("/生成双人通勤播客", "/Dual-Host Commute Podcast")}</span>
-                  </button>
-                  <button
-                    type="button"
-                    className="ib-v5-skill-pill is-accent"
-                    data-testid="feynman-pill-voice-mock"
-                    onClick={() => setVoiceCallOpen(true)}
-                  >
-                    <span>{label("开启全屏语音模拟面", "Full-Screen Voice Mock")}</span>
-                  </button>
+                        composerTextareaRef.current?.focus?.();
+                      }}
+                    >
+                      <span>{label("合成通勤播客", "Commute Podcast")}</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="ib-v5-skill-pill is-accent"
+                      data-testid="feynman-pill-voice-mock"
+                      onClick={() => setVoiceCallOpen(true)}
+                    >
+                      <span>{label("全屏语音面", "Voice Mock")}</span>
+                    </button>
+                  </div>
                 </div>
-              </div>
+              )}
 
               {!isMinimalEmpty && (
                 <header className="ia-chat-heading ia-chat-heading--minimal">
@@ -2450,49 +2450,94 @@ function Conversation({
                 const drillSkill = drillResolved.skill;
                 const featuredHeroSkills = availableSkills.filter((sk) => sk.featuredEmptyState);
                 const heroSkills = featuredHeroSkills.length ? featuredHeroSkills : FEATURED_EMPTY_SKILLS;
+                const mobileGrillSkill =
+                  availableSkills.find((sk) => sk.id === "grill") ??
+                  FEATURED_EMPTY_SKILLS.find((sk) => sk.id === "grill");
+                const mobileExamSkill =
+                  availableSkills.find((sk) => sk.id === "exam") ??
+                  FEATURED_EMPTY_SKILLS.find((sk) => sk.id === "exam");
                 return (
                   <section
-                    className="ia-minimal-hero cp-v5-empty-hero"
+                    className="ia-minimal-hero cp-v5-empty-hero ib-v32-airy-empty-hero"
                     data-testid="minimal-chat-hero"
                     data-hero-stage={isColdStart ? "cold_start" : "personalized"}
                     aria-label={label("开始对话", "Start conversation")}
                   >
-                    <h1>
-                      {isColdStart
-                        ? label("先建立你的专属面试档案", "Build your personal interview profile")
-                        : heroStage.targetRole
-                          ? label(
-                              `冲刺 ${humanizeInternalEnum(heroStage.targetRole, false)}${heroStage.targetLevel ? ` · ${humanizeInternalEnum(heroStage.targetLevel, false)}` : ""}`,
-                              `Prep for ${humanizeInternalEnum(heroStage.targetRole, true)}${heroStage.targetLevel ? ` · ${humanizeInternalEnum(heroStage.targetLevel, true)}` : ""}`,
-                            )
-                          : label("继续你的定向面试备战", "Continue your interview prep")}
-                    </h1>
-                    <p>
-                      {isColdStart
-                        ? label(
-                            "导入简历、GitHub 项目或目标 JD，InterviewBuddy 会立即生成针对你的追问与出卷基准。",
-                            "Import your resume, GitHub repo, or target JD so InterviewBuddy tailors every drill and interview.",
-                          )
-                        : label(
-                            "按 / 调出面试 Agent 技能，或按 @ 挂载项目、题库与外部链接开始训练。",
-                            "Type / for interview Agent skills, or @ to attach projects, questions & links.",
+                    <ChatFountainPenDoodle />
+                    <h1 className="ib-v32-empty-greeting">
+                      <span className="ib-v32-greeting-wrap">
+                        <WarmBrushHighlight />
+                        <span>
+                          {label(
+                            isMobileViewport ? "今天想练哪一段项目？" : "今天想练哪一段项目或追问？",
+                            isMobileViewport ? "Which project shall we drill aloud?" : "What project or follow-up shall we practice today?",
                           )}
-                    </p>
+                        </span>
+                      </span>
+                    </h1>
+                    {isMobileViewport ? (
+                      <>
+                        <p className="ib-v33-mob-empty-sub">
+                          {label(
+                            "通勤路上直接开口讲，实时核对本地真实源码",
+                            "Speak freely on the go — verified live against your local repo",
+                          )}
+                        </p>
+                        <div
+                          className="ib-v32-empty-pills ib-v33-mob-hero-pills"
+                          data-testid="empty-hero-core-skills"
+                        >
+                          {mobileGrillSkill && (
+                            <button
+                              type="button"
+                              className="ib-v32-quick-pill"
+                              data-testid="hero-skill-grill"
+                              onClick={() => handleSelectSkill(mobileGrillSkill)}
+                            >
+                              <span>{label("项目追问", "Project Grill")}</span>
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            className="ib-v32-quick-pill"
+                            data-testid="hero-voice-call-pod-btn"
+                            style={{
+                              background: "var(--bg-surface)",
+                              color: "var(--text-primary)",
+                              border: "1px solid var(--border-hairline)",
+                            }}
+                            onClick={() => setVoiceCallOpen(true)}
+                          >
+                            <span>{label("语音模考", "Voice Mock")}</span>
+                          </button>
+                          {mobileExamSkill && (
+                            <button
+                              type="button"
+                              className="ib-v32-quick-pill"
+                              data-testid="hero-skill-exam"
+                              onClick={() => navigate("/exam")}
+                            >
+                              <span>{label("闪卡抽查", "Quick Cards")}</span>
+                            </button>
+                          )}
+                        </div>
+                      </>
+                    ) : null}
 
                     {isColdStart ? (
                       <button
                         type="button"
-                        className="cp-hero-cold-cta"
+                        className="cp-hero-cold-cta ib-v32-subtle-intake-link"
                         data-testid="empty-hero-profile-cta"
                         onClick={() => {
                           if (profileSkill) handleSelectSkill(profileSkill, undefined, profileResolved.defaultParams);
                         }}
                       >
-                        <SkillIcon icon="folder-git" size={15} />
+                        <SkillIcon icon="folder-git" size={14} />
                         <span>
                           {label(
-                            `启动 ${profileSkill?.command ?? "/grill"} 背景与项目扫描 · 零表单建立档案 →`,
-                            `Launch ${profileSkill?.command ?? "/grill"} Scanner · Build profile with zero forms →`,
+                            "首次使用？一键扫描简历或代码建档 →",
+                            "First time here? Scan resume or code to build profile →",
                           )}
                         </span>
                       </button>
@@ -2500,7 +2545,7 @@ function Conversation({
                       (heroStage.todayTask || heroStage.topGap) && (
                         <button
                           type="button"
-                          className="cp-hero-prep-capsule"
+                          className="cp-hero-prep-capsule ib-v32-prep-capsule"
                           data-testid="empty-hero-prep-capsule"
                           onClick={() => {
                             if (heroStage.todayTask && planSkill) {
@@ -2522,11 +2567,6 @@ function Conversation({
                           }}
                         >
                           <span className="cp-hero-capsule-dot" aria-hidden="true" />
-                          <strong>
-                            {heroStage.todayTask
-                              ? label("今日备战计划", "Today's Plan")
-                              : label("优先短板攻坚", "Top Gap Focus")}
-                          </strong>
                           <span className="cp-hero-capsule-text">
                             {heroStage.todayTask
                               ? `${heroStage.todayTask.title}${heroStage.todayTask.est_minutes ? ` · ${heroStage.todayTask.est_minutes}m` : ""}`
@@ -2538,58 +2578,6 @@ function Conversation({
                         </button>
                       )
                     )}
-
-                    <div
-                      className="cp-hero-skills-grid"
-                      data-testid="empty-hero-core-skills"
-                    >
-                      {heroSkills.map((skill) => (
-                        <button
-                          key={skill.id}
-                          type="button"
-                          className="cp-hero-skill-bar"
-                          data-testid={`hero-skill-${skill.id}`}
-                          onClick={() => handleSelectSkill(skill)}
-                        >
-                          <span className="ia-minimal-tool-icon" aria-hidden="true">
-                            <SkillIcon icon={skill.icon} size={15} />
-                          </span>
-                          <span className="ia-minimal-tool-copy">
-                            <strong>{label(skill.titleZh, skill.titleEn)}</strong>
-                            <small>{label(skill.descriptionZh, skill.descriptionEn)}</small>
-                          </span>
-                          <code className="cp-skill-cmd-badge">{skill.command}</code>
-                        </button>
-                      ))}
-                    </div>
-                    <div className="cp-hero-cta-row">
-                      <button
-                        type="button"
-                        className="cp-voice-pod-launch-btn"
-                        data-testid="hero-voice-call-pod-btn"
-                        style={{
-                          background: "var(--bg-surface)",
-                          color: "var(--text-primary)",
-                          border: "1px solid var(--border-hairline)",
-                        }}
-                        onClick={() => setVoiceCallOpen(true)}
-                      >
-                        <span>{label("启动语音模拟面", "Start Voice Mock")}</span>
-                      </button>
-                      <button
-                        type="button"
-                        className="cp-voice-pod-launch-btn"
-                        data-testid="hero-debrief-panel-btn"
-                        style={{
-                          background: "var(--bg-surface)",
-                          color: "var(--text-primary)",
-                          border: "1px solid var(--border-hairline)",
-                        }}
-                        onClick={() => setDebriefOpen(true)}
-                      >
-                        <span>{label("真题复盘审核", "Interview Debrief")}</span>
-                      </button>
-                    </div>
                   </section>
                 );
               })()}
@@ -3019,9 +3007,12 @@ function Conversation({
                     )}
 
                     {!!citations?.length && (
-                      <details className="ia-chat-sources">
-                        <summary>
-                          {t("interview.message.sources", { count: citations.length })}
+                      <details className="ia-chat-sources ib-v32-chat-sources">
+                        <summary className="ib-v32-evidence-pill">
+                          {label(
+                            `代码与口述依据 · ${citations.length} 处已核对 ▾`,
+                            `Code & Spoken Basis · ${citations.length} verified ▾`,
+                          )}
                         </summary>
                         <ul>
                           {citations.map((source, sourceIndex) => (
@@ -3603,8 +3594,70 @@ function Conversation({
                   }
                 : undefined
             }
+            showPaperSwallow={isMinimalEmpty}
             textareaRef={composerTextareaRef}
           />
+          {isMinimalEmpty && !isMobileViewport && (() => {
+            const grillSkill =
+              availableSkills.find((sk) => sk.id === "grill") ??
+              FEATURED_EMPTY_SKILLS.find((sk) => sk.id === "grill");
+            const examSkill =
+              availableSkills.find((sk) => sk.id === "exam") ??
+              FEATURED_EMPTY_SKILLS.find((sk) => sk.id === "exam");
+            return (
+              <div
+                className="ib-v32-empty-pills ib-v32-below-composer-pills"
+                data-testid="empty-hero-core-skills"
+              >
+                {grillSkill && (
+                  <button
+                    type="button"
+                    className="ib-v32-quick-pill"
+                    data-testid="hero-skill-grill"
+                    onClick={() => handleSelectSkill(grillSkill)}
+                  >
+                    <span>{label("项目追问", "Project Grill")}</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="ib-v32-quick-pill"
+                  data-testid="hero-voice-call-pod-btn"
+                  style={{
+                    background: "var(--bg-surface)",
+                    color: "var(--text-primary)",
+                    border: "1px solid var(--border-hairline)",
+                  }}
+                  onClick={() => setVoiceCallOpen(true)}
+                >
+                  <span>{label("全屏语音面", "Voice Mock")}</span>
+                </button>
+                {examSkill && (
+                  <button
+                    type="button"
+                    className="ib-v32-quick-pill"
+                    data-testid="hero-skill-exam"
+                    onClick={() => handleSelectSkill(examSkill)}
+                  >
+                    <span>{label("实时出卷", "Live Exam")}</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="ib-v32-quick-pill"
+                  data-testid="hero-debrief-panel-btn"
+                  style={{
+                    background: "var(--bg-surface)",
+                    color: "var(--text-primary)",
+                    border: "1px solid var(--border-hairline)",
+                  }}
+                  onClick={() => setDebriefOpen(true)}
+                >
+                  <span>{label("考后口述复盘", "Debrief")}</span>
+                </button>
+              </div>
+            );
+          })()}
         </div>
 
         <ContextInspector

@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, Navigate, useLocation, useParams, useSearchParams } from 'react-router-dom';
 import { api, normalizeError } from '../../api/client';
 import { ErrorNotice, type ErrorLike } from '../kit/ErrorNotice';
+import { ExamTuningForkDoodle } from '../kit/ConsoleArtwork';
+import { useIsMobile } from '../mobile/useMobileViewport';
 import { VoiceCallPod } from '../voice/VoiceCallPod';
 import { ExamConfiguration } from './ExamConfiguration';
 import { ExamReport } from './ExamReport';
@@ -22,11 +24,13 @@ type AttemptSummary = {
 
 function ConfigurationPage({ sessionId, topic }: { sessionId?: number; topic?: string }) {
   const copy = useCopy();
+  const isMobile = useIsMobile();
+  const [searchParams] = useSearchParams();
   const [attempts, setAttempts] = useState<AttemptSummary[]>();
   const [activeAttempt, setActiveAttempt] = useState<AttemptSummary | null>(null);
   const [error, setError] = useState<ErrorLike>(null);
   const [retry, setRetry] = useState(0);
-  const [voicePodOpen, setVoicePodOpen] = useState(false);
+  const [voicePodOpen, setVoicePodOpen] = useState(() => searchParams.get('voice') === '1');
   useEffect(() => {
     let ignore = false;
     api.get<{ history: AttemptSummary[] }>('/exams').then(
@@ -55,38 +59,32 @@ function ConfigurationPage({ sessionId, topic }: { sessionId?: number; topic?: s
     );
     return () => { ignore = true; };
   }, [sessionId, retry]);
-  return <main className="ia-exam-page ia-exam-setup-page" data-testid="hub-exam-stage">
-    <header className="ib-v5-page-header">
-      <div className="ib-v5-page-title-block">
-        <span className="ib-v5-kicker">
-          {copy('HUB 02 · 严肃考核场 (20% 独立定级与压力盲测)', 'HUB 02 · FORMAL ASSESSMENT ROOM')}
-        </span>
-        <h1>{copy('模拟考试与全屏口述考核', 'Closed-Book Exam & Spoken Voice Assessment')}</h1>
-        <p>
-          {copy(
-            '只有闭卷独立考核与 1/3/7d 复测可正式调高能力雷达；桌面端代码题内置 Pyodide WebAssembly 零上云自验。',
-            'Only closed-book exams and 1/3/7d retests elevate your competency radar; desktop code runs locally via Pyodide WASM.',
-          )}
-        </p>
-      </div>
-      <div className="ib-v5-hub-toolbar">
-        <button
-          type="button"
-          className="ib-v5-btn ib-v5-btn--cinnabar"
-          data-testid="exam-open-voice-mock-btn"
-          onClick={() => setVoicePodOpen(true)}
-        >
-          {copy('开启全屏口述语音模拟面', 'Launch Full-Screen Voice Mock')}
-        </button>
-        <Link
-          to="/competency"
-          className="ib-v5-btn"
-          data-testid="exam-competency-tab-link"
-        >
-          {copy('能力雷达与岗位对标 →', 'Competency Radar →')}
-        </Link>
-      </div>
-    </header>
+  return <main className="ia-exam-page ia-exam-setup-page ib-v32-console-canvas" data-testid="hub-exam-stage">
+    {!isMobile && (
+      <header className="ib-v32-hub-head">
+        <div className="ib-v32-hub-head-left">
+          <h1 className="ib-v32-hub-title">{copy('模拟考核', 'Assessment Studio')}</h1>
+          <ExamTuningForkDoodle />
+        </div>
+        <div className="ib-v5-hub-toolbar">
+          <button
+            type="button"
+            className="ib-v32-cinnabar-pill"
+            data-testid="exam-open-voice-mock-btn"
+            onClick={() => setVoicePodOpen(true)}
+          >
+            <span>{copy('● 开启全屏口述模拟面', '● Full-Screen Voice Mock')}</span>
+          </button>
+          <Link
+            to="/competency"
+            className="ib-v5-btn"
+            data-testid="exam-competency-tab-link"
+          >
+            {copy('能力雷达 →', 'Competency Radar →')}
+          </Link>
+        </div>
+      </header>
+    )}
     {voicePodOpen ? (
       <VoiceCallPod
         sessionId={sessionId}
@@ -102,20 +100,20 @@ function ConfigurationPage({ sessionId, topic }: { sessionId?: number; topic?: s
         aria-label={copy('进行中的闭卷定级考', 'Active Frozen Exam')}
       >
         <div className="ib-v5-page-title-block">
-          <span className="ib-v5-kicker is-seal">
-            {copy('ACTIVE FROZEN EXAM · 进行中的闭卷定级考', 'ACTIVE FROZEN EXAM · RESUME NOW')}
+          <span className="ib-v5-prov-badge is-code">
+            {copy('进行中的答卷', 'In Progress')}
           </span>
           <h2 className="ib-v5-section-title">
             {activeAttempt.title} · #{activeAttempt.id}
           </h2>
           <p className="ib-v5-section-sub">
             {copy(
-              `当前工作区有一份尚未交卷的闭卷定级答卷${
+              `有一份尚未交卷的答卷${
                 activeAttempt.question_count ? `（共 ${activeAttempt.question_count} 题）` : ''
-              }，草稿已自动冻结保护，点击即可一键进入续答。`,
-              `An active closed-book paper${
+              }，草稿已自动保存。`,
+              `An active paper${
                 activeAttempt.question_count ? ` (${activeAttempt.question_count} questions)` : ''
-              } is in progress. Click to resume immediately.`,
+              } is saved and ready to resume.`,
             )}
           </p>
         </div>
@@ -130,7 +128,11 @@ function ConfigurationPage({ sessionId, topic }: { sessionId?: number; topic?: s
         </div>
       </section>
     ) : null}
-    <ExamConfiguration sessionId={sessionId} topic={topic} />
+    <ExamConfiguration
+      sessionId={sessionId}
+      topic={topic}
+      onOpenVoiceMock={() => setVoicePodOpen(true)}
+    />
     {(attempts?.length || error) ? <details className="ia-exam-card ia-exam-recent" open>
       <summary>{copy('最近的组卷记录', 'Recent papers')}</summary>
       {error && <ErrorNotice error={error} compact onRetry={() => setRetry(value => value + 1)} />}

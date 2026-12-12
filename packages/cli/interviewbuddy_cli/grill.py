@@ -1,11 +1,13 @@
 """Docker-free `interviewbuddy research` (with `grill` alias), heterogeneous doc streaming & ProjectCard push."""
 from __future__ import annotations
 
+import asyncio
 import json
 import re
 import shutil
 import time
 from collections.abc import Callable, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
@@ -18,6 +20,7 @@ from codekit.local_library import extract_heterogeneous_document
 from interviewbuddy_cli.byok_sync import NoModelKeyError, resolve_model_execution_plan
 from interviewbuddy_cli.host_policy import evaluate_host_policy
 from interviewbuddy_cli.keychain import KeychainStore
+from interviewbuddy_cli.local_agent import LocalLlmCaller, run_local_deep_research_agent
 from interviewbuddy_cli.privacy_guard import (
     PrivacyBlocklistError,
     check_privacy_blocklist,
@@ -71,6 +74,15 @@ def _verify_repo_evidence_refs(repo_root: Path, card: dict[str, Any], attached_n
     return {"verified_refs": verified, "dropped_hallucinated_refs": dropped}
 
 
+def _run_coro_sync(coro: Any) -> Any:
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        return asyncio.run(coro)
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        return pool.submit(asyncio.run, coro).result()
+
+
 def _synthesize_deep_report_via_byok(
     *,
     ib_home: Path,
@@ -78,127 +90,41 @@ def _synthesize_deep_report_via_byok(
     fast_card: dict[str, Any],
     attachments: list[dict[str, Any]],
     http_client: httpx.Client | None = None,
-) -> tuple[dict[str, Any] | None, str, int]:
-    """Run real OpenAI-compatible BYOK synthesis (`max_tokens >= 2048`), or explicitly return `degraded_no_llm`."""
-    kc = KeychainStore(fallback_path=ib_home / ".credentials")
-    try:
-        plan = resolve_model_execution_plan(ib_home, kc)
-    except NoModelKeyError:
-        return None, "degraded_no_llm", 0
+    home_dir: Path | None = None,
+    llm_caller: LocalLlmCaller | None = None,
+) -> tuple[dict[str, Any] | None, str, int, dict[str, Any]]:
+    """Run real multi-turn Local ReAct Code Analysis Agent via BYOK, or explicitly return `degraded_no_llm`."""
+    if llm_caller is None:
+        kc = KeychainStore(fallback_path=ib_home / ".credentials")
+        try:
+            plan = resolve_model_execution_plan(ib_home, kc)
+        except NoModelKeyError:
+            return None, "degraded_no_llm", 0, {"llm_calls": 0, "agent_steps": 0, "agent_trace": [], "agent_mode": "degraded_no_llm"}
+        if not plan.direct_vendor_call or not plan.api_key or not plan.base_url:
+            return None, "degraded_no_llm", 0, {"llm_calls": 0, "agent_steps": 0, "agent_trace": [], "agent_mode": "degraded_no_llm"}
 
-    if not plan.direct_vendor_call or not plan.api_key or not plan.base_url:
-        return None, "degraded_no_llm", 0
-
-    sample_files: list[dict[str, Any]] = []
-    for mod in (fast_card.get("modules") or [])[:6]:
-        for rel in (mod.get("paths") or [])[:3]:
-            fp = repo_root / rel
-            if fp.is_file():
-                lines = fp.read_text(encoding="utf-8", errors="ignore").splitlines()[:80]
-                sample_files.append(
-                    {
-                        "path": rel,
-                        "total_lines": len(lines),
-                        "numbered_head": "\n".join(f"{i}: {ln}" for i, ln in enumerate(lines[:40], start=1)),
-                    }
-                )
-            if len(sample_files) >= 8:
-                break
-
-    att_digest = [
-        {"name": a["name"], "format": a["format"], "preview": a["text"][:1500]}
-        for a in attachments[:5]
-    ]
-    prompt_payload = scrub_outbound_payload(
-        {
-            "repo": fast_card.get("repo"),
-            "files": sample_files,
-            "attachments": att_digest,
-        }
-    )
-    messages = [
-        {
-            "role": "system",
-            "content": (
-                "You are an AI systems architect auditing a real codebase for technical interviews. "
-                "Return strict JSON ONLY with keys: "
-                '{"summary": "...", "decisions": [{"title": "...", "rationale": "...", "tradeoff": "...", '
-                '"citations": [{"path": "existing/file.py", "line_start": 1, "line_end": 10}]}], '
-                '"issues": [{"title": "...", "detail": "...", "status": "observed", "followups": ["..."], '
-                '"evidence": [{"path": "existing/file.py", "line_start": 1, "line_end": 10}]}]}. '
-                "Cite ONLY real paths and line numbers present in the input."
-            ),
-        },
-        {"role": "user", "content": json.dumps(prompt_payload, ensure_ascii=False)},
-    ]
-
-    url = plan.base_url.rstrip("/") + "/chat/completions"
-    own_client = http_client is None
-    if http_client is not None:
-        client = http_client
-    else:
-        import urllib.parse
-        import urllib.request
-
-        host = (urllib.parse.urlsplit(url).hostname or "").lower()
-        raw_no = urllib.request.getproxies().get("no", "")
-        no_suffixes = tuple(
-            s.strip().lstrip("*.").lower()
-            for s in raw_no.replace(";", ",").split(",")
-            if s.strip()
-        ) + ("127.0.0.1", "localhost", "volceapi.com", "aliyuncs.com", "deepseek.com")
-        bypass_proxy = any(host == suf or host.endswith(f".{suf}") for suf in no_suffixes if suf)
-        client = httpx.Client(timeout=60.0, trust_env=not bypass_proxy)
-    try:
-        req_body: dict[str, Any] = {
-            "model": plan.model,
-            "messages": messages,
-            "temperature": 0.2,
-            "max_tokens": 8192,
-        }
-        if "deepseek" in (plan.model or "").lower() or "volceapi.com" in url.lower():
-            req_body["thinking"] = {"type": "disabled"}
-        resp = client.post(
-            url,
-            headers={"Authorization": f"Bearer {plan.api_key}", "Content-Type": "application/json"},
-            json=req_body,
+    agent_out = _run_coro_sync(
+        run_local_deep_research_agent(
+            ib_home=ib_home,
+            repo_root=repo_root,
+            attachments=attachments,
+            fast_card=fast_card,
+            home_dir=home_dir,
+            llm_caller=llm_caller,
+            llm_http_client=http_client,
         )
-        if resp.status_code == 400 and "thinking" in req_body:
-            req_body.pop("thinking", None)
-            resp = client.post(
-                url,
-                headers={"Authorization": f"Bearer {plan.api_key}", "Content-Type": "application/json"},
-                json=req_body,
-            )
-        resp.raise_for_status()
-        body = resp.json()
-        usage = body.get("usage") or {}
-        tokens = int(usage.get("total_tokens") or 0)
-        msg = ((body.get("choices") or [{}])[0].get("message") or {})
-        raw_content = str(msg.get("content") or "").strip()
-        raw_content = re.sub(r"^\s*<think>.*?</think>\s*", "", raw_content, flags=re.DOTALL | re.IGNORECASE).strip()
-        fenced = re.search(r"```(?:json)?\s*\n?(\{.*?\})\n?```", raw_content, flags=re.DOTALL | re.IGNORECASE)
-        candidates = ([fenced.group(1).strip()] if fenced else []) + [raw_content]
-        decoder = json.JSONDecoder()
-        for cand in candidates:
-            pos = 0
-            while True:
-                brace_idx = cand.find("{", pos)
-                if brace_idx < 0:
-                    break
-                try:
-                    parsed, _end = decoder.raw_decode(cand, brace_idx)
-                    if isinstance(parsed, dict) and ("summary" in parsed or "decisions" in parsed):
-                        return parsed, "llm", max(tokens, 1)
-                except ValueError:
-                    pass
-                pos = brace_idx + 1
-    except Exception:
-        return None, "degraded_no_llm", 0
-    finally:
-        if own_client:
-            client.close()
-    return None, "degraded_no_llm", 0
+    )
+    meta = {
+        "llm_calls": int(agent_out.get("llm_calls") or 0),
+        "agent_steps": int(agent_out.get("steps") or 0),
+        "agent_trace": list(agent_out.get("trace") or ()),
+        "agent_mode": "local_react",
+    }
+    report = agent_out.get("report")
+    if agent_out.get("ok") and isinstance(report, dict) and ("summary" in report or "decisions" in report):
+        tokens = max(int(agent_out.get("tokens_used") or 0), 1)
+        return report, "llm", tokens, meta
+    return None, "degraded_no_llm", 0, meta
 
 
 def run_research(
@@ -212,6 +138,7 @@ def run_research(
     index_db_path: Path | str | None = None,
     home_dir: Path | None = None,
     llm_http_client: httpx.Client | None = None,
+    llm_caller: LocalLlmCaller | None = None,
 ) -> dict[str, Any]:
     """Execute Docker-free host-native repository + heterogeneous document research."""
     started = time.perf_counter()
@@ -267,13 +194,16 @@ def run_research(
 
         generation_mode = "deterministic_fast"
         tokens_used = 0
+        agent_meta: dict[str, Any] = {"llm_calls": 0, "agent_steps": 0, "agent_trace": [], "agent_mode": "deterministic_fast"}
         if deep:
-            rep, generation_mode, tokens_used = _synthesize_deep_report_via_byok(
+            rep, generation_mode, tokens_used, agent_meta = _synthesize_deep_report_via_byok(
                 ib_home=resolved_ib,
                 repo_root=root,
                 fast_card=fast_card,
                 attachments=extracted_attachments,
                 http_client=llm_http_client,
+                home_dir=home_dir,
+                llm_caller=llm_caller,
             )
             card = build_deep_card(
                 root,
@@ -336,6 +266,10 @@ def run_research(
             "grounding": grounding,
             "generation_mode": generation_mode,
             "tokens_used": tokens_used,
+            "llm_calls": agent_meta["llm_calls"],
+            "agent_mode": agent_meta["agent_mode"],
+            "agent_steps": agent_meta["agent_steps"],
+            "agent_trace": agent_meta["agent_trace"],
             "scratch_dir": str(scratch_dir),
             "elapsed_ms": elapsed_ms,
         }

@@ -8,6 +8,7 @@ import {
   type BackgroundTaskItem,
 } from "../../api/client";
 import { ErrorNotice, type ErrorLike } from "../kit/ErrorNotice";
+import { ExamFormatMonolineGlyph, ExamTuningForkDoodle } from "../kit/ConsoleArtwork";
 import { Icon, type IconName } from "../kit/Icon";
 import { PrecisionStepper } from "../kit/PrecisionControls";
 import { MobileStepper } from "../mobile/MobileStepper";
@@ -152,16 +153,19 @@ export function ExamConfiguration({
   embedded = false,
   onDismiss,
   onLiveExamStarted,
+  onOpenVoiceMock,
 }: {
   sessionId?: number;
   topic?: string;
   embedded?: boolean;
   onDismiss?: () => void;
   onLiveExamStarted?: (task: BackgroundTaskItem) => void;
+  onOpenVoiceMock?: () => void;
 }) {
   const copy = useCopy();
   const isMobile = useIsMobile();
   const navigate = useNavigate();
+  const [mobileVoiceMinutes, setMobileVoiceMinutes] = useState<10 | 15 | 25>(15);
   const { state: onboardingState } = useOnboarding();
   const defaultPracticalFmt = onboardingState?.workspace.default_practical_format ?? "code";
   const { tasks, launchLiveExamTask, openDrawer } = useTaskCenter();
@@ -383,9 +387,9 @@ export function ExamConfiguration({
   const modeOptions = [
     {
       value: "test" as ExamMode,
-      label: copy("正式诊断考 · 计入画像", "Formal Test · Updates Profile"),
+      label: copy("正式定级", "Formal Test"),
     },
-    { value: "practice" as ExamMode, label: copy("自由练习卷", "Timed Practice") },
+    { value: "practice" as ExamMode, label: copy("自由练习", "Free Practice") },
   ] as const;
 
   const availableSources: { value: ExamSource; label: string; highlight?: boolean }[] = [
@@ -404,6 +408,138 @@ export function ExamConfiguration({
     ? tasks.find((item) => item.id === launchedTaskId) ?? launchedFallbackTask
     : null;
 
+  async function startMobileFlashcardRetest() {
+    if (activeRequest.current || starting) return;
+    activeRequest.current = true;
+    setStarting(true);
+    setError("");
+    setLlmErrorCode(null);
+    const mobileBody = {
+      kind: "bank_exam",
+      question_count: 3,
+      duration_minutes: 10,
+      interview_agent: {
+        mode: "test" as ExamMode,
+        source: "bank" as ExamSource,
+        question_types: ["open", "spot_bug"] as CanonicalQuestionFormat[],
+        question_mix: { open: 2, spot_bug: 1 } as Partial<Record<CanonicalQuestionFormat, number>>,
+        duration_minutes: 10,
+        difficulty: null,
+        origin_session_id: positiveId(sessionId) ?? null,
+        topic: query.trim(),
+        interview_set_id: null,
+      },
+    };
+    try {
+      const attempt = await api.post<Attempt>("/exams", {
+        ...mobileBody,
+        idempotency_key: crypto.randomUUID(),
+      });
+      navigate(examHref(attempt.id, attempt.status !== "ACTIVE"));
+    } catch (failure) {
+      setError(normalizeError(failure, errorMessage(failure)));
+    } finally {
+      activeRequest.current = false;
+      setStarting(false);
+    }
+  }
+
+  if (isMobile) {
+    return (
+      <section className="ib-v33-mob-exam-stage" data-testid="mobile-commute-exam-stage">
+        <div className="ib-v33-mob-exam-hero">
+          <div>
+            <h2>{copy("通勤碎片时间，开口验真章", "Commute Voice & Flashcard Check")}</h2>
+            <p>{copy("纯口述盲测与闪卡复测 · 免键盘零代码框", "Spoken blind mock & 3-card retest · zero code editor")}</p>
+          </div>
+          <ExamTuningForkDoodle />
+        </div>
+
+        <ErrorNotice error={error} />
+
+        <article className="ib-v33-mob-card" data-testid="mobile-voice-mock-card">
+          <div className="ib-v33-mob-card-top">
+            <h3>{copy("全屏盲听语音模拟面", "Full-Screen Blind Voice Mock")}</h3>
+            <span className="ib-v33-mob-seal-tag">{copy("独立计分", "Scored")}</span>
+          </div>
+          <p className="ib-v33-mob-card-desc">
+            {copy(
+              "围绕你的真实项目架构连环追问 3 轮，盲听防偷看字幕，交卷即出双评委诊断。",
+              "3-round deep follow-ups anchored to your project architecture with blind-listening subtitles and Dual-Judge feedback.",
+            )}
+          </p>
+          <div
+            className="ib-v33-mob-dur-row"
+            role="radiogroup"
+            aria-label={copy("语音模考时长", "Voice mock duration")}
+            data-testid="mobile-voice-duration-chips"
+          >
+            {([10, 15, 25] as const).map((m) => {
+              const active = mobileVoiceMinutes === m;
+              return (
+                <button
+                  key={m}
+                  type="button"
+                  role="radio"
+                  aria-checked={active}
+                  className={`ib-v33-mob-dur-chip${active ? " is-active" : ""}`}
+                  onClick={() => setMobileVoiceMinutes(m)}
+                >
+                  {copy(`${m} 分钟`, `${m} min`)}
+                </button>
+              );
+            })}
+          </div>
+          <button
+            type="button"
+            className="ib-v33-mob-cta is-primary"
+            data-testid="mobile-start-voice-mock-btn"
+            onClick={() => {
+              if (onOpenVoiceMock) {
+                onOpenVoiceMock();
+              } else {
+                navigate("/exam?voice=1");
+              }
+            }}
+          >
+            {copy("进入全屏盲听模考 →", "Start Blind Voice Mock →")}
+          </button>
+        </article>
+
+        <article className="ib-v33-mob-card" data-testid="mobile-flashcard-retest-card">
+          <div className="ib-v33-mob-card-top">
+            <h3>{copy("薄弱项变体闪卡速测", "Weak-Spot 3-Card Quick Check")}</h3>
+            <span className="ib-v33-mob-mono-tag">{copy("3 题 · 约 5 分钟", "3 Qs · ~5 min")}</span>
+          </div>
+          <p className="ib-v33-mob-card-desc">
+            {copy(
+              "抽取架构简答与情境排错变体题（零代码框），快速刷新独立能力坐标。",
+              "3 oral architecture & troubleshooting prompts (zero code boxes) to refresh verified mastery.",
+            )}
+          </p>
+          <button
+            type="button"
+            className="ib-v33-mob-cta"
+            data-testid="mobile-start-flashcard-exam-btn"
+            disabled={starting}
+            onClick={() => void startMobileFlashcardRetest()}
+          >
+            {starting
+              ? copy("正在抽取速测题…", "Preparing 3 cards…")
+              : copy("抽 3 题开口速测 →", "Draw 3 Quick Cards →")}
+          </button>
+        </article>
+
+        <div className="ib-v33-mob-desk-note" data-testid="mobile-desktop-exam-boundary-note">
+          {copy(
+            "代码手撕与多题型自定义长卷，请在电脑端打开工作台作答。",
+            "For live coding and custom multi-format written papers, open the workspace on your computer.",
+          )}
+        </div>
+      </section>
+    );
+  }
+
   return (
     <>
       {!onLiveExamStarted && activeLaunchedTask && (
@@ -418,122 +554,85 @@ export function ExamConfiguration({
         </div>
       )}
       <form
-        className={`ia-exam ia-exam-config ia-exam-card${embedded ? " is-embedded" : ""}`}
+        className={`ia-exam ia-exam-config ia-exam-card ib-v32-exam-studio${embedded ? " is-embedded" : ""}`}
         onSubmit={submit}
       >
-      <header className="cp-exam-pod-head">
-        <div className="cp-exam-pod-title">
-          <span className="cp-exam-pod-icon" aria-hidden="true">
-            <Icon name="sparkles" size={18} />
-          </span>
-          <div>
-            <h2>
-              {query.trim() ||
-                copy("面试官出卷舱 · 多题型自由组合", "Interviewer Exam Pod · 6-Format Mix")}
-            </h2>
-            <p>
-              {mode === "test"
-                ? copy(
-                    "支持全 AI 实时出卷并附带 Rubric 评分标准，正式考独立作答计入能力画像。",
-                    "Full AI Live Exam with strict rubric validation. Eligible formal test answers update your competency profile.",
-                  )
-                : copy(
-                    "自由练习卷保留相同计时与多题型评分体验，成绩仅用于个人复盘。",
-                    "Practice uses the same multi-format timer and scoring flow for review only.",
-                  )}
-            </p>
-          </div>
-        </div>
-        <LiquidSegmented<ExamMode>
-          value={mode}
-          options={modeOptions}
-          onChange={changeMode}
-          ariaLabel={copy("作答用途", "Assessment mode")}
-          size="sm"
-        />
-      </header>
-
-      <div className="cp-exam-pod-body">
+      <div className="cp-exam-pod-body ib-v32-exam-studio-body">
         <fieldset
-          className="cp-exam-mix-col"
+          className="cp-exam-mix-col ib-v32-swiss-mix-col"
           disabled={starting}
           aria-labelledby="cp-exam-mix-heading"
         >
-          <div className="cp-exam-section-bar">
+          <div className="ib-v32-swiss-head">
             <h3 id="cp-exam-mix-heading" className="cp-exam-mix-heading">
-              {copy(
-                "选择出题形式与题量（6 大题型自由组合）",
-                "Question formats & counts (6-format mix)",
-              )}
+              {copy("题型与题量", "Question Formats")}
             </h3>
-            <span className="cp-exam-mix-pill cp-tabular">
-              {copy(
-                `已选 ${selectedFormats.length} 种题型 · 共 ${totalCount} 题`,
-                `${selectedFormats.length} formats · ${totalCount} questions`,
-              )}
-            </span>
+            {onDismiss ? (
+              <TactileButton variant="ghost" size="sm" onClick={onDismiss}>
+                {copy("收起", "Close")}
+              </TactileButton>
+            ) : null}
           </div>
 
-          <div className="cp-exam-format-grid">
+          <div className="ib-v32-swiss-format-list">
             {FORMAT_CARDS.map((card) => {
               const qty = mix[card.key];
               const active = qty > 0;
+              const displayTitle =
+                card.key === "code"
+                  ? copy("代码实操 (浏览器本地运行)", "Code (Local Browser Run)")
+                  : copy(card.zhTag, card.enName);
               return (
                 <div
                   key={card.key}
-                  className={`cp-exam-format-card${active ? " is-active" : ""}`}
+                  className={`ib-v32-swiss-format-row${active ? " is-active" : ""}`}
                   data-format={card.key}
                 >
-                  <div className="cp-exam-format-top">
-                    <button
-                      type="button"
-                      className="cp-exam-format-toggle"
-                      aria-pressed={active}
-                      onClick={() => toggleFormat(card.key)}
-                    >
-                      <span className="cp-exam-format-icon" aria-hidden="true">
-                        <Icon name={card.icon} size={15} />
-                      </span>
-                      <span className="cp-exam-format-name">{copy(card.zhName, card.enName)}</span>
-                      <span
-                        className={`cp-exam-format-check${active ? " is-checked" : ""}`}
-                        aria-hidden="true"
-                      >
-                        {active ? <Icon name="check" size={12} /> : null}
-                      </span>
-                    </button>
-                  </div>
-                  <p className="cp-exam-format-desc">{copy(card.zhDesc, card.enDesc)}</p>
-                  <div className="cp-exam-format-foot">
-                    <span className="cp-exam-format-code">{copy(card.zhTag, card.enTag)}</span>
-                    <PrecisionStepper
-                      label={copy(`${card.zhName}数量`, `${card.enName} count`)}
-                      value={qty}
-                      min={0}
-                      max={Math.min(10, 20 - (totalCount - qty))}
-                      unit={copy("题", "")}
-                      disabled={starting}
-                      onChange={(v) => updateFormatCount(card.key, v)}
-                    />
-                  </div>
+                  <button
+                    type="button"
+                    className="ib-v32-swiss-format-label"
+                    aria-pressed={active}
+                    onClick={() => toggleFormat(card.key)}
+                  >
+                    <ExamFormatMonolineGlyph format={card.key} />
+                    <span>{displayTitle}</span>
+                  </button>
+                  <PrecisionStepper
+                    label={copy(`${card.zhName}数量`, `${card.enName} count`)}
+                    value={qty}
+                    min={0}
+                    max={Math.min(10, 20 - (totalCount - qty))}
+                    unit=""
+                    disabled={starting}
+                    onChange={(v) => updateFormatCount(card.key, v)}
+                  />
                 </div>
               );
             })}
           </div>
         </fieldset>
 
-        <fieldset className="cp-exam-side-col" disabled={starting}>
+        <fieldset className="cp-exam-side-col ib-v32-exam-side-col" disabled={starting}>
+          <div className="ib-v32-exam-side-card">
+          <LiquidSegmented<ExamMode>
+            value={mode}
+            options={modeOptions}
+            onChange={changeMode}
+            ariaLabel={copy("作答用途", "Assessment mode")}
+            size="sm"
+          />
+
           <div className="cp-exam-side-block">
             <label className="cp-exam-field-label" htmlFor="cp-exam-topic-input">
-              {copy("考察主题与知识点", "Topic & focus area")}
+              {copy("考察重点（选填）", "Focus topic (optional)")}
             </label>
             <input
               id="cp-exam-topic-input"
               type="search"
               maxLength={120}
               placeholder={copy(
-                "如：Agent 状态机幂等、KV Cache、RAG 评测…",
-                "e.g. Agent idempotency, KV Cache, RAG eval…",
+                "如：Agent 状态机、RAG 评测…",
+                "e.g. Agent state machine, RAG eval…",
               )}
               value={query}
               onChange={(event) => setQuery(event.target.value)}
@@ -687,6 +786,22 @@ export function ExamConfiguration({
               </div>
             )}
           </div>
+          <div className="ib-v32-exam-start-row">
+            <TactileButton
+              type="submit"
+              variant="primary"
+              size="md"
+              className="ib-v32-exam-submit-btn"
+              disabled={starting || totalCount < 1 || (source === "interview_set" && !selectedSet)}
+            >
+              {starting
+                ? source === "ai_live"
+                  ? copy("正在生成试卷…", "Generating paper…")
+                  : copy("正在组卷…", "Creating paper…")
+                : copy(`开始考核（共 ${totalCount} 题） →`, `Start Exam (${totalCount} Qs) →`)}
+            </TactileButton>
+          </div>
+          </div>
         </fieldset>
       </div>
 
@@ -714,44 +829,6 @@ export function ExamConfiguration({
           )}
         </div>
       )}
-
-      <footer className="cp-exam-pod-foot">
-        <p className="cp-exam-pod-note">
-          {source === "ai_live"
-            ? copy(
-                "AI 实时出卷将先校验每题标准答案与 Rubric 合法性；校验不通过将拒绝放行，绝不暗中替换题库。",
-                "AI Live Exam validates every answer key & rubric strictly before opening, and never silently substitutes bank questions.",
-              )
-            : copy(
-                "按所选来源与题型严格筛选具备评分标准的题目。",
-                "Selects scorable questions matching your format mix and source.",
-              )}
-        </p>
-        <div className="cp-exam-pod-actions">
-          {onDismiss ? (
-            <TactileButton variant="ghost" size="sm" onClick={onDismiss}>
-              {copy("收起出卷舱", "Collapse pod")}
-            </TactileButton>
-          ) : (
-            <Link className="cp-btn cp-btn--ghost cp-btn--sm" to={chatHref(sessionId)}>
-              {copy("返回聊天", "Back to chat")}
-            </Link>
-          )}
-          <TactileButton
-            type="submit"
-            variant="primary"
-            size="md"
-            disabled={starting || totalCount < 1 || (source === "interview_set" && !selectedSet)}
-            leadingIcon={<Icon name={source === "ai_live" ? "sparkles" : "play"} size={15} />}
-          >
-            {starting
-              ? source === "ai_live"
-                ? copy("正在发起后台流式出卷…", "Starting live stream…")
-                : copy("正在组卷…", "Creating paper…")
-              : copy(`生成 ${totalCount} 题并开考`, `Start ${totalCount}-question exam`)}
-          </TactileButton>
-        </div>
-      </footer>
     </form>
     </>
   );

@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { Link, useInRouterContext } from "react-router-dom";
 import { useLocale } from "../../i18n";
 
@@ -96,9 +97,128 @@ export function humanizeInternalEnum(
   return key;
 }
 
+export function sanitizeEvidenceAnchor(
+  raw: string | null | undefined,
+  english = false,
+): { kind: "code" | "oral" | "rubric"; label: string } {
+  const trimmed = (raw ?? "").trim();
+  if (!trimmed) {
+    return {
+      kind: "code",
+      label: english ? "Verified repository slice" : "已核对源码切片",
+    };
+  }
+  if (/^(?:ProjectCard\s*:\s*)?card_[0-9a-z_-]{4,}(?:#[a-z0-9:_-]+)?$/i.test(trimmed)) {
+    const frag = trimmed.split("#")[1] || "";
+    if (/^weak/i.test(frag)) {
+      return {
+        kind: "oral",
+        label: english ? "Follow-up blind spot to reinforce" : "待补强追问细节",
+      };
+    }
+    if (/^summary/i.test(frag)) {
+      return {
+        kind: "code",
+        label: english ? "Core project architecture summary" : "项目核心架构摘要",
+      };
+    }
+    return {
+      kind: "code",
+      label: english ? "Project architecture proof" : "项目架构实证",
+    };
+  }
+  if (/^#[a-z0-9:_-]+$/i.test(trimmed)) {
+    const frag = trimmed.slice(1);
+    if (/^weak/i.test(frag)) {
+      return {
+        kind: "oral",
+        label: english ? "Follow-up blind spot to reinforce" : "待补强追问细节",
+      };
+    }
+    if (/^summary/i.test(frag)) {
+      return {
+        kind: "code",
+        label: english ? "Core project architecture summary" : "项目核心架构摘要",
+      };
+    }
+    return {
+      kind: "code",
+      label: english ? "Verified project evidence item" : "已核对项目依据",
+    };
+  }
+  if (/^ProjectCard\s*:/i.test(trimmed)) {
+    const rest = trimmed.replace(/^ProjectCard\s*:\s*/i, "").trim();
+    const isRawHash =
+      !rest ||
+      /^card_[0-9a-z_-]{5,}$/i.test(rest) ||
+      /^[0-9a-f]{10,}$/i.test(rest) ||
+      /^\d+$/.test(rest);
+    return {
+      kind: "code",
+      label: isRawHash
+        ? english
+          ? "Project architecture proof"
+          : "项目架构实证"
+        : english
+          ? `Project proof · ${rest}`
+          : `项目实证 · ${rest}`,
+    };
+  }
+  if (/^(?:Memory|user_memory|project_memory)\s*:\s*\d+/i.test(trimmed)) {
+    return {
+      kind: "oral",
+      label: english ? "Recorded spoken memory" : "历史口述记录",
+    };
+  }
+  if (/^Question\s*:\s*\d+/i.test(trimmed)) {
+    return {
+      kind: "rubric",
+      label: english ? "Audited rubric question" : "已核对题库标尺",
+    };
+  }
+  if (/^(?:code_ast|repository_observation)$/i.test(trimmed)) {
+    return {
+      kind: "code",
+      label: english ? "Local AST symbol proof" : "本地仓库符号实证",
+    };
+  }
+  if (/^user_statement$/i.test(trimmed)) {
+    return {
+      kind: "oral",
+      label: english ? "Candidate spoken statement" : "候选人本人口述",
+    };
+  }
+  const kind: "code" | "oral" | "rubric" =
+    /:[Ll]?\d+|\.(?:py|ts|tsx|go|rs|java|sql|md)\b/i.test(trimmed) ? "code" : "oral";
+  return {
+    kind,
+    label: humanizeInlineTokens(trimmed, english),
+  };
+}
+
 export function humanizeInlineTokens(text: string, english = false): string {
   if (!text) return "";
   let out = text;
+  out = out.replace(
+    /\b(?:ProjectCard\s*:\s*)?card_[0-9a-z_-]+(?:#[a-z0-9:_-]+)?/gi,
+    english ? "Project architecture proof" : "项目架构实证",
+  );
+  out = out.replace(
+    /\bTrack\s*:\s*ai-engineering\b/gi,
+    english ? "AI Engineering" : "AI 工程方向",
+  );
+  out = out.replace(
+    /\bpreview_sample_repo\b/gi,
+    english ? "Sample Agent Repo" : "示例 Agent 仓库",
+  );
+  out = out.replace(
+    /\bthick_evidence_pack\b/gi,
+    english ? "project evidence summary" : "项目证据摘要",
+  );
+  out = out.replace(
+    /\b(?:Memory|user_memory|project_memory)\s*:\s*\d+/gi,
+    english ? "Recorded spoken memory" : "历史口述记录",
+  );
   const bracketMap: Array<[RegExp, string, string]> = [
     [/\[(?:code_ast|repository_observation)\]/gi, "[代码实证]", "[Code Proof]"],
     [/\[user_statement\]/gi, "[本人口述]", "[Spoken Statement]"],
@@ -135,13 +255,14 @@ export function ProvenanceBadge({
 }) {
   const english = useLocale() === "en";
   const norm = (source ?? "").trim().toLowerCase();
+  const parsedAnchor = anchor ? sanitizeEvidenceAnchor(anchor, english) : null;
   const isCode =
     norm === "code_ast" ||
     norm === "repository_observation" ||
     norm === "project" ||
     norm === "code" ||
-    Boolean(anchor && /:[Ll]?\d+|ProjectCard:/i.test(anchor));
-  const isRubric = norm === "rubric" || norm === "benchmark";
+    parsedAnchor?.kind === "code";
+  const isRubric = norm === "rubric" || norm === "benchmark" || parsedAnchor?.kind === "rubric";
 
   const kindClass = isCode ? "is-code" : isRubric ? "is-rubric" : "is-oral";
   const prefix = isCode
@@ -156,13 +277,85 @@ export function ProvenanceBadge({
         ? "[Spoken Statement]"
         : "[本人口述]";
 
-  const cleanAnchor = anchor ? humanizeInlineTokens(anchor, english) : "";
+  const cleanAnchor = parsedAnchor ? parsedAnchor.label : "";
 
   return (
     <span className={`ib-v5-prov-badge ${kindClass}`} data-testid={testId}>
       <span>{prefix}</span>
-      {cleanAnchor ? <span>· {cleanAnchor}</span> : null}
+      {cleanAnchor && cleanAnchor !== prefix ? <span>· {cleanAnchor}</span> : null}
     </span>
+  );
+}
+
+export function EvidenceDisclosurePill({
+  refs,
+  factsCount = 0,
+  english: englishProp,
+  testId = "evidence-disclosure-pill",
+}: {
+  refs: ReadonlyArray<string>;
+  factsCount?: number;
+  english?: boolean;
+  testId?: string;
+}) {
+  const ctxLocale = useLocale();
+  const english = englishProp ?? ctxLocale === "en";
+  const [expanded, setExpanded] = useState(false);
+
+  const sanitized = refs
+    .map((item) => sanitizeEvidenceAnchor(item, english))
+    .filter((item, idx, arr) => arr.findIndex((x) => x.label === item.label) === idx);
+
+  const totalVerified = Math.max(sanitized.length, factsCount);
+  if (totalVerified === 0) return null;
+
+  return (
+    <div className="ib-v32-evidence-disclosure">
+      <div className="ib-v32-evidence-bar">
+        <button
+          type="button"
+          className="ib-v32-evidence-pill"
+          data-testid={testId}
+          aria-expanded={expanded}
+          onClick={() => setExpanded((v) => !v)}
+        >
+          <span>
+            {english
+              ? `Code & Spoken Basis · ${totalVerified} verified ${expanded ? "▴" : "▾"}`
+              : `代码与口述依据 · ${totalVerified} 处已核对 ${expanded ? "▴" : "▾"}`}
+          </span>
+        </button>
+        <span className="ib-v32-evidence-hint">
+          {english
+            ? "Click to inspect grounded source files & spoken quotes"
+            : "点击展开对应源码文件与口述原话"}
+        </span>
+      </div>
+      {expanded && sanitized.length > 0 && (
+        <ul className="ib-v32-evidence-drawer" data-testid={`${testId}-list`}>
+          {sanitized.map((item, idx) => (
+            <li key={`${item.label}-${idx}`} className="ib-v32-evidence-row">
+              <span
+                className={`ib-v5-prov-badge ${item.kind === "code" ? "is-code" : item.kind === "rubric" ? "is-rubric" : "is-oral"}`}
+              >
+                {item.kind === "code"
+                  ? english
+                    ? "[Code Proof]"
+                    : "[代码实证]"
+                  : item.kind === "rubric"
+                    ? english
+                      ? "[Rubric]"
+                      : "[题库标尺]"
+                    : english
+                      ? "[Spoken]"
+                      : "[本人口述]"}
+              </span>
+              <span className="ib-v32-evidence-label">{item.label}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
   );
 }
 

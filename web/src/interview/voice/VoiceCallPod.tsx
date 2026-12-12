@@ -638,8 +638,8 @@ export function VoiceCallPod({
           </span>
           <span className="cp-voice-pod__pill" data-testid="voice-pod-wss-pill">
             {edgeOnline
-              ? label(`● 台式机 WSS ${edgeRttMs ?? 19}ms 源码实证`, `● Edge WSS ${edgeRttMs ?? 19}ms`)
-              : label("● 项目厚证据包实证校准", "● Thick Evidence Grounded")}
+              ? label(`● 本地电脑在线 · ${edgeRttMs ?? 19}ms`, `● Local Computer · ${edgeRttMs ?? 19}ms`)
+              : label("● 项目证据包校准", "● Evidence Grounded")}
           </span>
         </div>
 

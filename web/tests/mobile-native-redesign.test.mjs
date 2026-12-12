@@ -192,12 +192,34 @@ test("InterviewShell opens mobile contextual More sheet and exposes Search, Them
   }
 });
 
-test("ExamConfiguration replaces desktop RotaryKnob with MobileStepper on <=768px", async () => {
+test("ExamConfiguration on <=768px renders Role-Adapted Commute Quick-Test (Voice Mock + 3-Card Retest, zero code builder)", async () => {
   setLocale("zh-CN");
-  const env = setupMobileEnv({ mobile: true });
+  let postedExamBody = null;
+  const env = setupMobileEnv({
+    mobile: true,
+    fetchImpl: async (url, init) => {
+      const path = new URL(String(url), "http://localhost").pathname;
+      if (path.endsWith("/exams") && init?.method === "POST") {
+        postedExamBody = JSON.parse(String(init.body || "{}"));
+        return Response.json({ id: 99, status: "ACTIVE" });
+      }
+      return Response.json({});
+    },
+  });
+  let voiceOpened = 0;
   try {
     const router = createMemoryRouter(
-      [{ path: "/chat/exam", element: h(TaskCenterProvider, null, h(ExamConfiguration)) }],
+      [
+        {
+          path: "/chat/exam",
+          element: h(
+            TaskCenterProvider,
+            null,
+            h(ExamConfiguration, { onOpenVoiceMock: () => (voiceOpened += 1) }),
+          ),
+        },
+        { path: "/chat/exam/:examId", element: h("div", null, "Active Exam") },
+      ],
       { initialEntries: ["/chat/exam"] },
     );
     let view;
@@ -206,13 +228,21 @@ test("ExamConfiguration replaces desktop RotaryKnob with MobileStepper on <=768p
       await Promise.resolve();
     });
 
-    const stepper = view.root.findByProps({ "data-testid": "mobile-exam-duration-stepper" });
-    assert.ok(stepper, "Mobile ExamConfiguration must render MobileStepper instead of RotaryKnob");
-    const incBtn = view.root.findByProps({ "aria-label": "增加 5 分钟" });
+    const stage = view.root.findByProps({ "data-testid": "mobile-commute-exam-stage" });
+    assert.ok(stage, "Mobile ExamConfiguration must render commute quick-test stage");
+    const voiceBtn = view.root.findByProps({ "data-testid": "mobile-start-voice-mock-btn" });
     await act(async () => {
-      incBtn.props.onClick();
+      voiceBtn.props.onClick();
     });
-    assert.ok(JSON.stringify(stepper.toTree?.() ?? "").length > 0);
+    assert.equal(voiceOpened, 1, "Tapping voice mock CTA opens full-screen blind voice mock");
+
+    const flashBtn = view.root.findByProps({ "data-testid": "mobile-start-flashcard-exam-btn" });
+    await act(async () => {
+      await flashBtn.props.onClick();
+    });
+    assert.ok(postedExamBody, "Tapping 3-card quick retest posts an exam");
+    assert.equal(postedExamBody.question_count, 3);
+    assert.equal(postedExamBody.interview_agent.question_types.includes("code"), false, "Mobile flashcard retest must exclude code format");
   } finally {
     env.cleanup();
   }

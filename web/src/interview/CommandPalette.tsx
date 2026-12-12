@@ -284,9 +284,9 @@ export default function CommandPalette({
       {
         id: "cmd-hub-plugins",
         icon: "settings",
-        title: english ? "Open 3-Tier Plugins & Local Edge Console" : "打开三层插件与本地边缘管控台",
-        meta: english ? "Hub 5 · /plugins" : "插件与边缘 · /plugins",
-        keywords: "插件 plugins tier-c mcp edge 台式机 配对",
+        title: english ? "Open Plugins & Local Edge" : "打开能力包与本地插件",
+        meta: english ? "/plugins" : "本地插件 · /plugins",
+        keywords: "插件 plugins mcp edge 本地电脑 配对",
         run: () => navigate("/plugins"),
       },
       {

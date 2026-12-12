@@ -306,11 +306,23 @@ export function runPublicSiteAndDocsSuite({ test, assert }: TestHarness): void {
         );
       });
 
-      // Hero 4-slide workbench scrubber
-      const slide2Btn = renderer.root.findByProps({ 'data-testid': 'ib-scrubber-tab-2' });
-      act(() => slide2Btn.props.onClick());
+      // Hero 4-slide workbench scrubber & 5-slogan locked-height typewriter
+      const dot1 = renderer.root.findByProps({ 'data-testid': 'ib-typewriter-dot-1' });
+      act(() => dot1.props.onClick());
+      assert.match(
+        collectText(renderer.root.findByProps({ 'data-testid': 'ib-hero-typewriter' }).children),
+        /直连本地源码/,
+      );
+
+      const slide1Btn = renderer.root.findByProps({ 'data-testid': 'ib-scrubber-tab-1' });
+      act(() => slide1Btn.props.onClick());
       const scrubberText = collectText(renderer.root.findByProps({ 'data-testid': 'ib-scrubber-stage' }).children);
       assert.match(scrubberText, /Pyodide/);
+
+      // Anti-verbosity & terminology invariant: zero "台式机" & zero PRD layout eyebrows
+      const fullLandingText = collectText(renderer.toJSON());
+      assert.doesNotMatch(fullLandingText, /台式机/, 'Public landing must use 本地电脑 instead of 台式机');
+      assert.doesNotMatch(fullLandingText, /12-COL|LIVE SANDBOX/, 'Public landing must not leak PRD layout eyebrows');
 
       // Bento 1: Feynman spoken -> 22ms ws_hub.py:L142 -> <=25-line micro-lesson + audio toggle
       const step0 = renderer.root.findByProps({ 'data-testid': 'ib-feynman-step-0' });
@@ -496,6 +508,19 @@ export function runPublicSiteAndDocsSuite({ test, assert }: TestHarness): void {
       assert.equal(docsRoot.props['data-ib-theme'], 'night');
       assert.match(collectText(renderer.toJSON()), /Grading Isolation/);
       act(() => renderer.unmount());
+
+      // Switch back to zh-CN and verify zero "台式机" on /docs and /login
+      setLocale('zh-CN');
+      await act(async () => {
+        renderer = create(
+          <MemoryRouter initialEntries={['/docs/cli-edge']}>
+            <App />
+          </MemoryRouter>,
+        );
+      });
+      assert.doesNotMatch(collectText(renderer.toJSON()), /台式机/);
+      act(() => renderer.unmount());
+      setLocale('en');
 
       // Mount /login -> Editorial Paper & Ink AuthStage picks up persisted Pine-Soot Night & renders back/docs/demo links
       await act(async () => {

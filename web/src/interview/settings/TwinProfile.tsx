@@ -6,7 +6,13 @@ import { devicesApi } from "../../api/devices";
 import { useLocale } from "../../i18n";
 import { JdBattlegroundCard, type JdBattlegroundCardData } from "../chat/JdBattlegroundCard";
 import {
+  CarvedCodeProofSeal,
+  MetricWatercolorBrush,
+  TwinCompassDoodle,
+} from "../kit/ConsoleArtwork";
+import {
   DegradedNoLlmBanner,
+  EvidenceDisclosurePill,
   GenerationProvenancePill,
   ProvenanceBadge,
   humanizeInlineTokens,
@@ -263,21 +269,21 @@ export function TwinProfile({
       if (res.ok) {
         setDeepResearchStatus(
           isEn
-            ? `Edge desktop daemon completed DeepResearch (${res.rtt_ms ?? 18}ms). Evidence anchored.`
-            : `已远程唤醒台式机完成源码 DeepResearch（${res.rtt_ms ?? 18}ms），新增代码实证已同步至档案。`,
+            ? `Local computer completed DeepResearch (${res.rtt_ms ?? 18}ms). Evidence anchored.`
+            : `已唤醒本地电脑完成源码深挖（${res.rtt_ms ?? 18}ms），新增代码实证已同步至档案。`,
         );
       } else {
         setDeepResearchStatus(
           isEn
-            ? "Desktop daemon offline — using synced Thick Evidence Pack snapshot. Pair `interviewbuddy daemon` to run live AST DeepResearch."
-            : "台式机守护进程当前离线 · 已自动回退至厚证据包快照；配对启动 interviewbuddy daemon 即可远程唤醒本机源码深挖。",
+            ? "Local computer offline — using synced project summary. Pair `interviewbuddy daemon` for live AST DeepResearch."
+            : "本地电脑守护进程未连接 · 当前使用已同步项目摘要；启动 interviewbuddy daemon 即可实时深挖本机源码。",
         );
       }
     } catch {
       setDeepResearchStatus(
         isEn
-          ? "Desktop daemon offline — using synced Thick Evidence Pack snapshot. Pair `interviewbuddy daemon` to run live AST DeepResearch."
-          : "台式机守护进程当前离线 · 已自动回退至厚证据包快照；配对启动 interviewbuddy daemon 即可远程唤醒本机源码深挖。",
+          ? "Local computer offline — using synced project summary. Pair `interviewbuddy daemon` for live AST DeepResearch."
+          : "本地电脑守护进程未连接 · 当前使用已同步项目摘要；启动 interviewbuddy daemon 即可实时深挖本机源码。",
       );
     } finally {
       setDeepResearchBusy(false);
@@ -378,7 +384,11 @@ export function TwinProfile({
     }
   }
 
+  const [jdComposerOpen, setJdComposerOpen] = useState(false);
+
   const answerabilityPct = parseAnswerabilityRate(profile);
+  const readyQuestionsCount = Math.min(30, Math.max(0, Math.round((answerabilityPct / 100) * 30)));
+  const remainingQuestionsCount = Math.max(0, 30 - readyQuestionsCount);
   const gatePassed = answerabilityPct >= 90;
 
   const isDegraded =
@@ -402,15 +412,63 @@ export function TwinProfile({
   ];
 
   const fallbackEmpty = isEn
-    ? "Not yet known — supplement in Twin Profile."
-    : "尚未了解，可在『分身眼中的你』补充";
+    ? "Not yet recorded — supplement via chat or resume import."
+    : "暂未收录，可在对话或导入简历后自动补齐";
 
-  const reverseIntakeLabel = isEn
-    ? "Fill Gaps via /Reverse-Interview Intake →"
-    : "进入 /反向访谈冷启动 补齐证据缺口 →";
+  const reverseIntakeLabel =
+    remainingQuestionsCount > 0
+      ? isEn
+        ? `Complete remaining ${remainingQuestionsCount} Qs →`
+        : `补齐剩余 ${remainingQuestionsCount} 问 →`
+      : isEn
+        ? "Start Pressure Follow-Up →"
+        : "开启高压追问演练 →";
+
+  const subtitleLine = useMemo(() => {
+    const firstFocus = blocks.target_focus[0]
+      ? humanizeInlineTokens(blocks.target_focus[0], isEn)
+      : isEn
+        ? "AI Engineering Direction"
+        : "AI 工程方向";
+    const projLabel = effectiveNarratives.project_name
+      ? humanizeInlineTokens(effectiveNarratives.project_name, isEn)
+      : "";
+    return projLabel ? `${firstFocus} · ${projLabel}` : firstFocus;
+  }, [blocks.target_focus, effectiveNarratives.project_name, isEn]);
+
+  const homeCount = jdBattleground
+    ? jdBattleground.green_home.length
+    : Math.max(1, (blocks.combat_power.length || 0) + (blocks.project_chips.length || 0));
+  const transferCount = jdBattleground
+    ? jdBattleground.yellow_defense.length
+    : Math.max(1, blocks.target_focus.length || 2);
+  const gapCount = jdBattleground
+    ? jdBattleground.red_danger.length
+    : Math.max(remainingQuestionsCount > 0 ? 1 : 0, (profile?.habits?.length ?? 0) || 1);
+
+  const homeSummary =
+    jdBattleground?.green_home[0]?.requirement ||
+    (blocks.project_chips[0] ? humanizeInlineTokens(blocks.project_chips[0], isEn) : "") ||
+    (isEn
+      ? "Core architecture and repository slices backed by concrete evidence."
+      : "核心架构链路与状态机边界均有实测代码与量化指标支撑");
+  const transferSummary =
+    jdBattleground?.yellow_defense[0]?.requirement ||
+    (blocks.combat_power[0] ? humanizeInlineTokens(blocks.combat_power[0], isEn) : "") ||
+    (isEn
+      ? "Map single-node prototypes smoothly to multi-tenant production trade-offs."
+      : "将项目落地方案平滑迁移映射至高并发生产与多租户隔离追问");
+  const gapSummary =
+    jdBattleground?.red_danger[0]?.requirement ||
+    (profile?.habits?.[0]?.label
+      ? humanizeInlineTokens(profile.habits[0].label, isEn)
+      : "") ||
+    (isEn
+      ? "Edge-case recovery metrics not yet grounded; practice follow-ups first."
+      : "极端故障恢复与边界压测口径尚待补强，建议先练定向追问");
 
   return (
-    <div className="ia-twin-profile ib-v5-page" data-testid="hub-twin-profile">
+    <div className="ia-twin-profile ib-v5-page ib-v32-console-canvas" data-testid="hub-twin-profile">
       {isDegraded ? (
         <DegradedNoLlmBanner
           generationMode="degraded_no_llm"
@@ -422,202 +480,282 @@ export function TwinProfile({
         />
       ) : null}
 
-      <div className="ib-v5-card">
-        <div className="ib-v5-section-head">
-          <div>
-            <span className="ib-v5-kicker">
-              {isEn ? "HUB 03 · DIGITAL TWIN & JD BATTLEGROUND" : "HUB 03 · 数字分身档案与在投 JD 战场"}
-            </span>
-            <h2 className="ib-v5-section-title">{isEn ? "Digital Twin Profile" : "分身眼中的你"}</h2>
-            <div className="ib-v5-section-sub">
-              {isEn
-                ? `4-Block Grounded Dossier (${profile?.token_count ?? 0} / 1200 tokens)`
-                : `4 区块实证档案（${profile?.token_count ?? 0} / 1200 tokens · 严格区分代码实证与本人口述）`}
-            </div>
+      <header className="ib-v32-hub-head">
+        <div className="ib-v32-hub-head-left">
+          <div className="ib-v32-hub-title-stack">
+            <h1 className="ib-v32-hub-title">{isEn ? "Digital Twin" : "求职数字分身"}</h1>
+            <p className="ib-v32-hub-sub">{subtitleLine}</p>
           </div>
-          <div className="ib-v5-hub-toolbar">
-            <button
-              type="button"
-              className="ib-v5-btn ib-v5-btn--sm"
-              data-testid="twin-local-redact-upload-btn"
-              onClick={() => {
-                setUploadFileName("resume-or-deck.pdf");
-                if (!rawResumeText) {
-                  setRawResumeText(
-                    isEn
-                      ? "Paste resume / project summary text to redact client/company names locally before upload..."
-                      : "在此粘贴简历或项目复盘段落，先在浏览器本地完成公司/客户敏感词脱敏再入库…",
-                  );
-                }
-                setRedactionOpen(true);
-              }}
-            >
-              <FileUp size={13} aria-hidden="true" />
-              <span>{isEn ? "Local-Redacted Resume/PDF Import" : "本地脱敏导入简历 / PDF / PPTX"}</span>
-            </button>
-            <button
-              type="button"
-              className="ib-v5-btn ib-v5-btn--sm"
-              data-testid="twin-remote-deep-research-btn"
-              disabled={deepResearchBusy}
-              onClick={() => void handleTriggerRemoteDeepResearch()}
-            >
-              <Cpu size={13} aria-hidden="true" />
-              <span>
-                {deepResearchBusy
-                  ? isEn
-                    ? "Waking Desktop..."
-                    : "正在唤醒台式机…"
-                  : isEn
-                    ? "Wake Desktop for DeepResearch"
-                    : "远程唤醒台式机跑 DeepResearch"}
-              </span>
-            </button>
-            {profile?.needs_cold_start && (
-              <button
-                type="button"
-                className="ib-v5-btn ib-v5-btn--primary ib-v5-btn--sm"
-                onClick={() => void handleColdStart()}
-              >
-                {isEn ? "Start 15-min Cold Start" : "开始 15 分钟冷启动建档"}
-              </button>
-            )}
-          </div>
+          <TwinCompassDoodle />
         </div>
-        {deepResearchStatus ? (
-          <div className="ib-v5-section-sub" role="status" data-testid="twin-deep-research-status">
-            {deepResearchStatus}
-          </div>
-        ) : null}
-      </div>
+        <div className="ib-v5-hub-toolbar">
+          <button
+            type="button"
+            className="ib-v5-btn"
+            data-testid="twin-local-redact-upload-btn"
+            onClick={() => {
+              setUploadFileName("resume-or-deck.pdf");
+              if (!rawResumeText) {
+                setRawResumeText(
+                  isEn
+                    ? "Paste resume / project summary text to redact client/company names locally before upload..."
+                    : "在此粘贴简历或项目复盘段落，先在浏览器本地完成公司/客户敏感词脱敏再入库…",
+                );
+              }
+              setRedactionOpen(true);
+            }}
+          >
+            <FileUp size={14} aria-hidden="true" />
+            <span>{isEn ? "Import Resume" : "导入简历"}</span>
+          </button>
+          <button
+            type="button"
+            className="ib-v5-btn"
+            data-testid="twin-remote-deep-research-btn"
+            disabled={deepResearchBusy}
+            onClick={() => void handleTriggerRemoteDeepResearch()}
+          >
+            <Cpu size={14} aria-hidden="true" />
+            <span>
+              {deepResearchBusy
+                ? isEn
+                  ? "Scanning Local..."
+                  : "正在读取本地电脑…"
+                : isEn
+                  ? "Scan Local Code"
+                  : "同步本地源码"}
+            </span>
+          </button>
+          <button
+            type="button"
+            className="ib-v5-btn ib-v5-btn--primary"
+            data-testid="twin-toggle-jd-composer-btn"
+            onClick={() => setJdComposerOpen((v) => !v)}
+          >
+            <span>{isEn ? "Benchmark Target JD" : "对标新岗位 JD"}</span>
+          </button>
+          {profile?.needs_cold_start && (
+            <button
+              type="button"
+              className="ib-v5-btn ib-v5-btn--sm"
+              onClick={() => void handleColdStart()}
+            >
+              {isEn ? "Cold-Start Intake" : "冷启动建档"}
+            </button>
+          )}
+        </div>
+      </header>
+
+      {deepResearchStatus ? (
+        <div className="ib-v5-section-sub" role="status" data-testid="twin-deep-research-status">
+          {deepResearchStatus}
+        </div>
+      ) : null}
 
       {statusMsg && <div className="ib-v5-section-sub" role="status">{statusMsg}</div>}
 
-      {/* 30-Q Project Defense Readiness Gate */}
-      <section className="ib-v5-card" data-testid="twin-followup30-gate">
-        <div className="ib-v5-section-head">
-          <div>
-            <span className="ib-v5-kicker">
-              {isEn ? "30-QUESTION DEFENSE BANK GATE" : "30 问项目追问防线门禁"}
-            </span>
-            <h3 className="ib-v5-section-title">
-              {isEn
-                ? `Evidence Answerability: ${answerabilityPct}% (Target >= 90%)`
-                : `当前项目证据可答率：${answerabilityPct}%（达标门禁 ≥ 90%）`}
-            </h3>
-          </div>
-          <div className="ib-v5-hub-toolbar">
-            <span className={`ib-v5-prov-badge ${gatePassed ? "is-llm" : "is-oral"}`}>
-              {gatePassed
-                ? isEn
-                  ? "READY FOR PRESSURE GRILL (>=90%)"
-                  : "已达标 · 可开启高压追问面"
-                : isEn
-                  ? "EVIDENCE GAPS REMAIN (<90%)"
-                  : "存在口述盲区 · 建议补齐实证"}
-            </span>
-            {inRouter ? (
-              <Link
-                to="/chat?skill=profile"
-                className="ib-v5-btn ib-v5-btn--sm"
-                data-testid="twin-jump-reverse-intake-btn"
-              >
-                {reverseIntakeLabel}
-              </Link>
-            ) : (
-              <a
-                href="/chat?skill=profile"
-                className="ib-v5-btn ib-v5-btn--sm"
-                data-testid="twin-jump-reverse-intake-btn"
-              >
-                {reverseIntakeLabel}
-              </a>
-            )}
-          </div>
+      {/* Compact 1-Row 30-Q Project Defense Readiness Bar */}
+      <section className="ib-v32-defense-bar" data-testid="twin-followup30-gate">
+        <div className="ib-v32-defense-left">
+          <strong className="ib-v32-defense-title">
+            {isEn ? "30-Q Project Defense Line" : "30 问项目追问防线"}
+          </strong>
+          <span className={`ib-v32-status-chip ${gatePassed ? "is-ready" : "is-warn"}`}>
+            {isEn
+              ? `Ready ${readyQuestionsCount} / 30 (${answerabilityPct}%)`
+              : `已就绪 ${readyQuestionsCount} / 30`}
+          </span>
         </div>
-        <div className="ib-v5-meter-track" role="progressbar" aria-valuenow={answerabilityPct} aria-valuemin={0} aria-valuemax={100}>
-          <div
-            className={`ib-v5-meter-fill${gatePassed ? " is-pass" : ""}`}
-            style={{ width: `${Math.max(4, Math.min(100, answerabilityPct))}%` }}
-          />
-        </div>
+        {inRouter ? (
+          <Link
+            to="/chat?skill=profile"
+            className="ib-v32-quiet-action"
+            data-testid="twin-jump-reverse-intake-btn"
+          >
+            {reverseIntakeLabel}
+          </Link>
+        ) : (
+          <a
+            href="/chat?skill=profile"
+            className="ib-v32-quiet-action"
+            data-testid="twin-jump-reverse-intake-btn"
+          >
+            {reverseIntakeLabel}
+          </a>
+        )}
       </section>
 
-      {/* 1 / 3 / 10 Minute Spoken Narratives */}
-      <section className="ib-v5-card" data-testid="twin-narratives-panel">
-        <div className="ib-v5-section-head">
-          <div className="ib-v5-hub-toolbar">
-            <h3 className="ib-v5-section-title">
-              {isEn ? "1 / 3 / 10 Min Spoken Project Narratives" : "1 / 3 / 10 分钟三档口述项目叙事"}
-            </h3>
+      {/* 1 / 3 / 10 Minute Spoken Narratives with Carved Seal & Collapsed Disclosure */}
+      <section className="ib-v5-card ib-v32-narrative-card" data-testid="twin-narratives-panel">
+        <CarvedCodeProofSeal english={isEn} />
+        <div className="ib-v32-narrative-top">
+          <div className="ib-v32-narrative-tabs" role="tablist" aria-label={isEn ? "Spoken narrative tiers" : "三档项目讲述稿"}>
+            {(
+              [
+                { id: "1m" as const, zh: "1 分钟破冰", en: "1m Pitch" },
+                { id: "3m" as const, zh: "3 分钟主干", en: "3m Core" },
+                { id: "10m" as const, zh: "10 分钟深挖", en: "10m Deep Dive" },
+              ] as const
+            ).map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                aria-selected={narrativeTab === tab.id}
+                data-testid={`twin-narrative-tab-${tab.id}`}
+                className={`ib-v32-narrative-pill${narrativeTab === tab.id ? " is-active" : ""}`}
+                onClick={() => setNarrativeTab(tab.id)}
+              >
+                {isEn ? tab.en : tab.zh}
+              </button>
+            ))}
+          </div>
+          <div className="ib-v32-narrative-actions">
             <GenerationProvenancePill
               generationMode={effectiveNarratives.generation_mode ?? profile?.generation_mode}
               degraded={effectiveNarratives.degraded ?? profile?.degraded}
               modelId={effectiveNarratives.model_id ?? profile?.model_id}
               tokensUsed={effectiveNarratives.tokens_used ?? profile?.tokens_used}
             />
-          </div>
-          <div className="ib-v5-hub-toolbar">
-            {(
-              [
-                { id: "1m" as const, zh: "1 分钟破冰", en: "1m Pitch" },
-                { id: "3m" as const, zh: "3 分钟架构主干", en: "3m Core" },
-                { id: "10m" as const, zh: "10 分钟深挖防线", en: "10m Deep Dive" },
-              ] as const
-            ).map((tab) => (
-              <button
-                key={tab.id}
-                type="button"
-                data-testid={`twin-narrative-tab-${tab.id}`}
-                className={`ib-v5-btn ib-v5-btn--sm${narrativeTab === tab.id ? " ib-v5-btn--primary" : ""}`}
-                onClick={() => setNarrativeTab(tab.id)}
-              >
-                {isEn ? tab.en : tab.zh}
-              </button>
-            ))}
             <button
               type="button"
-              className="ib-v5-btn ib-v5-btn--sm"
+              className="ib-v32-tts-link"
               data-testid="twin-narrative-tts-btn"
               onClick={handleSpeakNarrative}
             >
-              <Volume2 size={13} aria-hidden="true" />
+              <Volume2 size={14} aria-hidden="true" />
               <span>
                 {speakingNarrative
                   ? isEn
                     ? "Stop Audio"
                     : "停止试听"
                   : isEn
-                    ? "Listen TTS"
-                    : "语音试听"}
+                    ? "▶ Listen Demo"
+                    : "▶ 试听口语示范"}
               </span>
             </button>
           </div>
         </div>
-        <p data-testid="twin-narrative-active-body">{activeNarrativeText}</p>
-        {(effectiveNarratives.evidence_refs ?? []).length > 0 ? (
-          <div className="ib-v5-hub-toolbar">
-            {(effectiveNarratives.evidence_refs ?? []).map((ref, idx) => (
-              <ProvenanceBadge key={idx} source="code_ast" anchor={ref} />
-            ))}
-          </div>
-        ) : null}
+
+        <p className="ib-v32-narrative-body" data-testid="twin-narrative-active-body">
+          {humanizeInlineTokens(activeNarrativeText, isEn)}
+        </p>
+
+        <EvidenceDisclosurePill
+          refs={effectiveNarratives.evidence_refs ?? []}
+          factsCount={(profile?.facts ?? []).length}
+          english={isEn}
+          testId="twin-evidence-disclosure-pill"
+        />
       </section>
 
-      {/* 4 Grounded Blocks */}
-      <div className="ib-v5-grid-2">
-        {blockDefs.map((b) => {
-          const items = blocks[b.key] || [];
-          return (
-            <div key={b.key} className="ib-v5-card">
-              <div className="ib-v5-section-title">{b.title}</div>
-              {items.length === 0 ? (
-                <div className="ib-v5-section-sub">{fallbackEmpty}</div>
-              ) : (
-                <ul className="ib-v5-hairline-list">
-                  {items.map((line, i) => (
-                    <li key={i} className="ib-v5-hairline-row">
-                      <span>{humanizeInlineTokens(line, isEn)}</span>
+      {/* 3 Airy JD Summary Cards with Watercolor Highlighter Brush Numerals */}
+      <section className="ib-v32-jd-trio" aria-label={isEn ? "JD Match Summary" : "岗位匹配三区概览"}>
+        <article className="ib-v5-card ib-v32-jd-mini-card">
+          <div className="ib-v32-jd-mini-head">
+            <strong>{isEn ? "Home Turf" : "主场优势"}</strong>
+            <MetricWatercolorBrush value={homeCount} tone="celadon" />
+          </div>
+          <p className="ib-v32-jd-mini-desc">{homeSummary}</p>
+        </article>
+        <article className="ib-v5-card ib-v32-jd-mini-card">
+          <div className="ib-v32-jd-mini-head">
+            <strong>{isEn ? "Transfer Framing" : "迁移话术"}</strong>
+            <MetricWatercolorBrush value={transferCount} tone="amber" />
+          </div>
+          <p className="ib-v32-jd-mini-desc">{transferSummary}</p>
+        </article>
+        <article className="ib-v5-card ib-v32-jd-mini-card">
+          <div className="ib-v32-jd-mini-head">
+            <strong>{isEn ? "Gaps to Drill" : "待补盲区"}</strong>
+            <MetricWatercolorBrush value={gapCount} tone="cinnabar" />
+          </div>
+          <p className="ib-v32-jd-mini-desc">{gapSummary}</p>
+        </article>
+      </section>
+
+      {/* JD Battleground Analyzer (Expanded when clicked or when battleground data is present) */}
+      {(jdComposerOpen || Boolean(jdBattleground)) && (
+        <div className="ib-v5-card" data-testid="twin-jd-battleground-section">
+          <div className="ib-v5-section-head">
+            <div>
+              <h3 className="ib-v5-section-title">
+                {isEn ? "Benchmark Target JD" : "对标目标岗位 JD"}
+              </h3>
+            </div>
+            <button
+              type="button"
+              className="ib-v5-btn ib-v5-btn--primary ib-v5-btn--sm"
+              data-testid="twin-analyze-jd-btn"
+              disabled={jdAnalyzing || !jdDraft.trim()}
+              onClick={() => void handleAnalyzeJd()}
+            >
+              {jdAnalyzing
+                ? isEn
+                  ? "Analyzing..."
+                  : "正在推演…"
+                : isEn
+                  ? "Generate Match Map"
+                  : "生成战况对标"}
+            </button>
+          </div>
+          {isStrictMobile ? (
+            <input
+              type="text"
+              className="ib-v5-plugin-scope-input"
+              aria-label={isEn ? "Paste target JD key requirements" : "粘贴目标岗位 JD 核心要求"}
+              placeholder={isEn ? "Paste JD summary..." : "粘贴目标岗位 JD 核心职责与技术要求…"}
+              value={jdDraft}
+              onChange={(e) => setJdDraft(e.target.value)}
+            />
+          ) : (
+            <textarea
+              rows={3}
+              className="cp-exam-textarea"
+              aria-label={isEn ? "Paste target JD" : "粘贴目标岗位 JD"}
+              placeholder={
+                isEn
+                  ? "Paste full target Job Description here..."
+                  : "粘贴完整目标岗位 JD，自动对齐你的代码与口述依据…"
+              }
+              value={jdDraft}
+              onChange={(e) => setJdDraft(e.target.value)}
+            />
+          )}
+          {jdBattleground ? (
+            <JdBattlegroundCard
+              block={jdBattleground}
+              language={isEn ? "en" : "zh-CN"}
+              onStartMock={(mins) => onStartVoiceMock?.(mins)}
+            />
+          ) : null}
+        </div>
+      )}
+
+      {/* Progressive Disclosure Fold for Detailed Dossier Blocks, Fact Corrections & agent.md */}
+      <details className="ib-v32-dossier-fold">
+        <summary className="ib-v32-dossier-summary">
+          <span>
+            {isEn
+              ? "Inspect & edit detailed facts, habits & explain preferences"
+              : "查看与修订详细事实、表达习惯与讲解偏好"}
+          </span>
+          <span aria-hidden="true">▾</span>
+        </summary>
+        <div className="ib-v32-dossier-body">
+          <div className="ib-v5-grid-2">
+            {blockDefs.map((b) => {
+              const items = blocks[b.key] || [];
+              return (
+                <div key={b.key} className="ib-v5-card">
+                  <div className="ib-v5-section-title">{b.title}</div>
+                  {items.length === 0 ? (
+                    <div className="ib-v5-section-sub">{fallbackEmpty}</div>
+                  ) : (
+                    <ul className="ib-v5-hairline-list">
+                      {items.map((line, i) => (
+                        <li key={i} className="ib-v5-hairline-row">
+                          <span>{humanizeInlineTokens(line, isEn)}</span>
                     </li>
                   ))}
                 </ul>
@@ -709,75 +847,14 @@ export function TwinProfile({
         )}
       </div>
 
-      {/* JD Battleground Analyzer & Map */}
-      <div className="ib-v5-card" data-testid="twin-jd-battleground-section">
-        <div className="ib-v5-section-head">
-          <div>
-            <h3 className="ib-v5-section-title">
-              {isEn ? "Target JD Three-Zone Battleground" : "在投岗位 JD 三色战况推演"}
-            </h3>
-            <p className="ib-v5-section-sub">
-              {isEn
-                ? "Cross-matches JD requirements against your grounded repository proof and spoken statements."
-                : "将目标 JD 逐项对齐你的 [代码实证] 与 [本人口述]，拆出主场优势、重点设防与高危盲区。"}
-            </p>
-          </div>
-          <button
-            type="button"
-            className="ib-v5-btn ib-v5-btn--primary ib-v5-btn--sm"
-            data-testid="twin-analyze-jd-btn"
-            disabled={jdAnalyzing || !jdDraft.trim()}
-            onClick={() => void handleAnalyzeJd()}
-          >
-            {jdAnalyzing
-              ? isEn
-                ? "Analyzing JD..."
-                : "正在推演战况…"
-              : isEn
-                ? "Generate Battleground Map"
-                : "生成三色战况图"}
-          </button>
-        </div>
-        {isStrictMobile ? (
-          <input
-            type="text"
-            className="ib-v5-plugin-scope-input"
-            aria-label={isEn ? "Paste target JD key requirements" : "粘贴目标岗位 JD 核心要求"}
-            placeholder={isEn ? "Paste JD summary..." : "粘贴目标岗位 JD 核心职责与技术要求…"}
-            value={jdDraft}
-            onChange={(e) => setJdDraft(e.target.value)}
-          />
-        ) : (
-          <textarea
-            rows={3}
-            className="cp-exam-textarea"
-            aria-label={isEn ? "Paste target JD" : "粘贴目标岗位 JD"}
-            placeholder={
-              isEn
-                ? "Paste full target Job Description here to compute Home Turf / Defense / High Risk zones..."
-                : "粘贴完整目标岗位 JD（如上海 AI Agent 社招 3-5 年），立即对齐你的项目实证生成三色战况图…"
-            }
-            value={jdDraft}
-            onChange={(e) => setJdDraft(e.target.value)}
-          />
-        )}
-        {jdBattleground ? (
-          <JdBattlegroundCard
-            block={jdBattleground}
-            language={isEn ? "en" : "zh-CN"}
-            onStartMock={(mins) => onStartVoiceMock?.(mins)}
-          />
-        ) : null}
-      </div>
-
       {/* Dual-Track Memory (agent.md) */}
       <div className="ib-v5-card">
         <div className="ib-v5-section-title">
-          {isEn ? "Dual-Track Memory (agent.md)" : "双轨偏好记忆 (agent.md)"}
+          {isEn ? "Speaking & Rubric Preferences" : "讲解与评分偏好"}
         </div>
         <div>
           <div className="ib-v5-section-sub">
-            {isEn ? "## Internal Explain Style (Editable)" : "## 对内讲解风格（可编辑）"}
+            {isEn ? "Internal Explain Style (Editable)" : "对内讲解风格（可编辑）"}
           </div>
           {isStrictMobile ? (
             <input
@@ -816,7 +893,7 @@ export function TwinProfile({
         </div>
         <div>
           <div className="ib-v5-section-sub">
-            {isEn ? "## External Exam Rubric (Locked to Benchmark)" : "## 对外考场标尺（按目标岗位锁定）"}
+            {isEn ? "External Exam Rubric (Locked to Benchmark)" : "对外考场标尺（按目标岗位锁定）"}
           </div>
           <ul className="ib-v5-hairline-list">
             {(profile?.agent_md?.exam_rubric || []).map((line, i) => (
@@ -827,6 +904,8 @@ export function TwinProfile({
           </ul>
         </div>
       </div>
+      </div>
+      </details>
 
       <PrivacyRedactionModal
         open={redactionOpen}

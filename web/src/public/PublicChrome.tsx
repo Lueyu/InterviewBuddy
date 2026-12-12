@@ -3,7 +3,6 @@ import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { switchLocalWorkspace } from '../api/localTransport';
 import { setLocale, useLocale } from '../i18n';
 import {
-  ArrowUpRightIcon,
   CheckIcon,
   CopyIcon,
   EditorialBrandMark,
@@ -89,7 +88,7 @@ export function OsCommandTerminal({
               setCopied(false);
             }}
           >
-            Windows PowerShell 5.1 (;)
+            PowerShell 5.1 (;)
           </button>
           <button
             type="button"
@@ -113,7 +112,7 @@ export function OsCommandTerminal({
           onClick={() => void handleCopy()}
         >
           {copied ? <CheckIcon size={12} /> : <CopyIcon size={12} />}
-          <span>{copied ? (english ? 'Copied' : '已复制') : english ? 'Copy' : '复制命令'}</span>
+          <span>{copied ? (english ? 'Copied' : '已复制') : english ? 'Copy' : '复制'}</span>
         </button>
       </div>
       <pre className="ib-os-terminal-pre" data-testid={`${testIdPrefix}-code`}>
@@ -134,6 +133,7 @@ export function PublicNavbar({
   const english = locale === 'en';
   const [theme, setTheme] = useEditorialTheme();
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [scrollHidden, setScrollHidden] = useState(false);
   const navigate = useNavigate();
   const location = useLocation();
 
@@ -145,46 +145,62 @@ export function PublicNavbar({
     setMobileOpen(false);
   }, [location.pathname, location.hash]);
 
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.addEventListener !== 'function') return;
+    let lastY = window.scrollY || 0;
+    const onScroll = () => {
+      const y = window.scrollY || 0;
+      const delta = y - lastY;
+      if (y < 72) {
+        setScrollHidden(false);
+      } else if (delta > 14 && !mobileOpen) {
+        setScrollHidden(true);
+      } else if (delta < -14) {
+        setScrollHidden(false);
+      }
+      lastY = y;
+    };
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, [mobileOpen]);
+
   const text = (zh: string, en: string) => (english ? en : zh);
   const isLanding = location.pathname === '/' || location.pathname === '/welcome';
   const anchorHref = (hash: string) => (isLanding ? hash : `/welcome${hash}`);
+  const homePath = hasStoredAuthSession() ? '/welcome' : '/';
 
   return (
-    <header className="ib-ed-navbar" data-testid="ib-public-navbar">
+    <header
+      className="ib-ed-navbar"
+      data-testid="ib-public-navbar"
+      data-scroll-hidden={scrollHidden ? 'true' : undefined}
+    >
       <div className="ib-ed-navbar-inner">
-        <Link to={hasStoredAuthSession() ? '/welcome' : '/'} className="ib-ed-brand-link ib-pub-brand">
-          <EditorialBrandMark size={27} />
-          <span className="ib-ed-brand-text">
-            <span className="ib-ed-brand-title">InterviewBuddy</span>
-            <span className="ib-ed-brand-sub">EDGE-CLOUD FEYNMAN v3</span>
+        <Link to={homePath} className="ib-ed-brand-link ib-pub-brand">
+          <EditorialBrandMark size={26} />
+          <span className="ib-ed-brand-title">
+            {activeSection === 'docs' ? text('InterviewBuddy 文档', 'InterviewBuddy Docs') : 'InterviewBuddy'}
           </span>
         </Link>
 
         <nav className="ib-ed-nav-links" aria-label={text('产品主导航', 'Primary navigation')}>
-          <a href={anchorHref('#architecture')} className="ib-ed-nav-link">
-            {text('功能架构', 'Architecture')}
-          </a>
           <a href={anchorHref('#bento')} className="ib-ed-nav-link">
-            {text('活体沙盒', 'Live Sandboxes')}
+            {text('功能', 'Features')}
           </a>
-          <a href={anchorHref('#plugins')} className="ib-ed-nav-link">
-            {text('三层插件', '3-Tier Plugins')}
-          </a>
-          <Link
-            to="/docs"
-            className={`ib-ed-nav-link ${activeSection === 'docs' ? 'is-active' : ''}`}
-          >
-            {text('文档中心 /docs', 'Docs /docs')}
-          </Link>
           <a
             href="https://agent-interview.icu/"
             target="_blank"
             rel="noopener noreferrer"
             className="ib-ed-nav-link"
           >
-            <span>{text('公开题库研习社', 'Question Commons')}</span>
-            <ArrowUpRightIcon size={11} />
+            {text('题库', 'Questions')}
           </a>
+          <Link
+            to="/docs"
+            className={`ib-ed-nav-link ${activeSection === 'docs' ? 'is-active' : ''}`}
+          >
+            {text('文档', 'Docs')}
+          </Link>
         </nav>
 
         <div className="ib-ed-nav-actions">
@@ -197,15 +213,14 @@ export function PublicNavbar({
               aria-label={text('搜索文档 (Ctrl+K)', 'Search docs (Ctrl+K)')}
             >
               <SearchIcon size={13} />
-              <span className="ib-ed-hide-mobile">{text('检索文档', 'Search')}</span>
               <span className="ib-ed-hide-mobile">Ctrl+K</span>
             </button>
           )}
 
           <div
-            className="ib-ed-theme-switch"
+            className="ib-ed-util-capsule"
             role="group"
-            aria-label={text('宣纸与松烟主题切换', 'Xuan-Paper Day & Pine-Soot Night theme switch')}
+            aria-label={text('主题与语言切换', 'Theme and language switch')}
           >
             <button
               type="button"
@@ -213,6 +228,7 @@ export function PublicNavbar({
               aria-pressed={theme === 'day'}
               className={`ib-ed-theme-btn ${theme === 'day' ? 'is-active' : ''}`}
               onClick={() => setTheme('day')}
+              aria-label={text('宣纸日间主题', 'Paper Day theme')}
             >
               <SunIcon size={12} />
               <span>{text('宣纸', 'Paper')}</span>
@@ -223,40 +239,41 @@ export function PublicNavbar({
               aria-pressed={theme === 'night'}
               className={`ib-ed-theme-btn ${theme === 'night' ? 'is-active' : ''}`}
               onClick={() => setTheme('night')}
+              aria-label={text('松烟夜间主题', 'Soot Night theme')}
             >
               <MoonIcon size={12} />
               <span>{text('松烟', 'Soot')}</span>
             </button>
+            <span className="ib-ed-util-sep" aria-hidden="true" />
+            <button
+              type="button"
+              data-testid="ib-locale-toggle"
+              className="ib-ed-util-lang-btn"
+              onClick={() => setLocale(english ? 'zh-CN' : 'en')}
+              aria-label={text('切换至英文 English', 'Switch to Simplified Chinese 简体中文')}
+            >
+              {english ? '中' : 'EN'}
+            </button>
           </div>
 
-          <button
-            type="button"
-            data-testid="ib-locale-toggle"
-            className="ib-ed-locale-btn ib-ed-nav-locale-inline"
-            onClick={() => setLocale(english ? 'zh-CN' : 'en')}
-            aria-label={text('切换至英文 English', 'Switch to Simplified Chinese 简体中文')}
-          >
-            {english ? '简体中文' : 'EN / 中'}
-          </button>
-
-          <button
-            type="button"
-            data-testid="ib-nav-demo-btn"
-            className="ib-ed-btn-ghost ib-ed-nav-demo-inline"
-            onClick={() => enterReadonlyDemo(navigate)}
-          >
-            {text('只读 Demo', 'Live Demo')}
-          </button>
-
-          <button
-            type="button"
-            data-testid="ib-nav-workspace-btn"
-            className="ib-ed-btn-primary ib-ed-nav-workspace-inline"
-            onClick={() => enterFeynmanWorkspace(navigate)}
-          >
-            <span>{text('进入费曼工作台', 'Open Workspace')}</span>
-            <span aria-hidden="true">→</span>
-          </button>
+          {activeSection === 'docs' ? (
+            <Link
+              to={homePath}
+              data-testid="ib-nav-workspace-btn"
+              className="ib-ed-btn-primary ib-ed-btn-pill ib-ed-nav-workspace-inline"
+            >
+              {text('回到官网', 'Product Home')}
+            </Link>
+          ) : (
+            <button
+              type="button"
+              data-testid="ib-nav-workspace-btn"
+              className="ib-ed-btn-primary ib-ed-btn-pill ib-ed-nav-workspace-inline"
+              onClick={() => enterFeynmanWorkspace(navigate)}
+            >
+              {text('进入工作台', 'Workspace')}
+            </button>
+          )}
 
           <button
             type="button"
@@ -273,43 +290,36 @@ export function PublicNavbar({
 
       <div className={`ib-ed-mobile-drawer ${mobileOpen ? 'is-open' : ''}`}>
         <div className="ib-ed-mobile-drawer-links">
-          <a href={anchorHref('#architecture')} className="ib-ed-nav-link">
-            {text('功能架构', 'Architecture')}
-          </a>
           <a href={anchorHref('#bento')} className="ib-ed-nav-link">
-            {text('活体沙盒', 'Live Sandboxes')}
+            {text('功能', 'Features')}
           </a>
-          <a href={anchorHref('#plugins')} className="ib-ed-nav-link">
-            {text('三层插件', '3-Tier Plugins')}
-          </a>
-          <Link to="/docs" className="ib-ed-nav-link">
-            {text('文档中心 /docs', 'Docs /docs')}
-          </Link>
           <a
             href="https://agent-interview.icu/"
             target="_blank"
             rel="noopener noreferrer"
             className="ib-ed-nav-link"
           >
-            {text('公开题库研习社 ↗', 'Question Commons ↗')}
+            {text('题库 ↗', 'Questions ↗')}
           </a>
+          <Link to="/docs" className="ib-ed-nav-link">
+            {text('文档', 'Docs')}
+          </Link>
         </div>
         <div className="ib-ed-mobile-drawer-actions">
           <button
             type="button"
             data-testid="ib-mobile-drawer-workspace-btn"
-            className="ib-ed-btn-primary"
+            className="ib-ed-btn-primary ib-ed-btn-pill"
             onClick={() => enterFeynmanWorkspace(navigate)}
           >
-            <span>{text('进入费曼工作台', 'Open Workspace')}</span>
-            <span aria-hidden="true">→</span>
+            {text('进入工作台', 'Workspace')}
           </button>
           <button
             type="button"
-            className="ib-ed-btn-ghost"
+            className="ib-ed-btn-ghost ib-ed-btn-pill"
             onClick={() => enterReadonlyDemo(navigate)}
           >
-            {text('免登录只读 Demo', 'Read-Only Demo')}
+            {text('试试免登录 Demo', 'Try Live Demo')}
           </button>
           <button
             type="button"
@@ -319,9 +329,6 @@ export function PublicNavbar({
           >
             {english ? '切换：简体中文' : 'Language: English'}
           </button>
-          <Link to="/login" className="ib-ed-btn-ghost">
-            {text('登录 / 注册账号', 'Sign In / Register')}
-          </Link>
         </div>
       </div>
     </header>

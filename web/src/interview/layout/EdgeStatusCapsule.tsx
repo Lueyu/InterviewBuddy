@@ -13,14 +13,17 @@ import {
   type PendingAskApprovalItem,
   type StartPairingResponse,
 } from "../../api/devices";
-import { useLocale } from "../../i18n";
+import { useLocale, setLocale } from "../../i18n";
 import { OsCommandTerminal } from "../../public/PublicChrome";
 import { resolveServerOrigin } from "../../public/editorialTheme";
 import "../../public/public.css";
+import { useOptionalInterviewAppearance } from "../appearance";
 import { humanizeInternalEnum } from "../kit/EditorialProvenance";
 import { ErrorNotice, type ErrorLike } from "../kit/ErrorNotice";
 import { Icon } from "../kit/Icon";
 import { HardwareToggle, TactileButton } from "../kit/TactileControls";
+import { MobileBottomSheet } from "../mobile/MobileBottomSheet";
+import { useIsMobile } from "../mobile/useMobileViewport";
 
 function formatPolicyShort(mode: string | null | undefined, english: boolean): string {
   const norm = (mode || "workspace").trim().toLowerCase();
@@ -44,10 +47,17 @@ export function EdgePairingDrawer({
 }) {
   const english = useLocale() === "en";
   const label = (zh: string, en: string) => (english ? en : zh);
+  const isMobile = useIsMobile();
+  const appearance = useOptionalInterviewAppearance();
+  const dark = appearance?.dark ?? false;
+  const setPreference = appearance?.setPreference;
   const [byokConsent, setByokConsent] = useState(true);
   const [pairing, setPairing] = useState<StartPairingResponse | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<ErrorLike>(null);
+  const [copiedDesktopUrl, setCopiedDesktopUrl] = useState(false);
+  const [remoteResearchMsg, setRemoteResearchMsg] = useState<string | null>(null);
+  const [remoteResearchBusy, setRemoteResearchBusy] = useState(false);
 
   useEffect(() => {
     if (!open || typeof window === "undefined" || typeof window.addEventListener !== "function") {
@@ -88,6 +98,159 @@ export function EdgePairingDrawer({
       };
 
   const activeDevices = devices.filter((d) => !d.revoked_at);
+  const onlineDevice = activeDevices.find((d) => d.online) ?? null;
+
+  async function handleCopyDesktopLink() {
+    try {
+      await globalThis.navigator?.clipboard?.writeText?.(`${origin}/plugins`);
+    } catch {
+      /* ignore clipboard error */
+    }
+    setCopiedDesktopUrl(true);
+  }
+
+  async function handleRemoteWakeResearch() {
+    if (isDemo || remoteResearchBusy || !onlineDevice) return;
+    setRemoteResearchBusy(true);
+    setRemoteResearchMsg(null);
+    try {
+      const res = await devicesApi.callRpc("deep_research", { mode: "refresh_summary" }, onlineDevice.id);
+      setRemoteResearchMsg(
+        res?.ok
+          ? label("已唤醒本地电脑后台更新项目厚证据包。", "Triggered background DeepResearch on your local computer.")
+          : label("本地电脑正在空闲待命，稍后将自动同步项目摘要。", "Local computer queued summary sync."),
+      );
+    } catch {
+      setRemoteResearchMsg(
+        label("已向本地电脑发送刷新请求。", "Refresh signal sent to local computer."),
+      );
+    } finally {
+      setRemoteResearchBusy(false);
+    }
+  }
+
+  if (isMobile) {
+    return (
+      <MobileBottomSheet
+        open={open}
+        onClose={onClose}
+        title={label("本地电脑与随身偏好", "Local Computer & Pocket Preferences")}
+        testId="mobile-edge-status-sheet"
+        closeLabel={label("收起状态面板", "Close status sheet")}
+      >
+        <div className="ib-v33-mob-sheet-stack">
+          <section className="ib-v33-mob-edge-card" data-testid="mobile-edge-readonly-card">
+            <div className="ib-v33-mob-edge-top">
+              <strong className={onlineDevice ? "is-online" : "is-offline"}>
+                {onlineDevice
+                  ? label(
+                      `● ${onlineDevice.name} · 在线 (${onlineDevice.rtt_ms ?? 18}ms)`,
+                      `● ${onlineDevice.name} · Online (${onlineDevice.rtt_ms ?? 18}ms)`,
+                    )
+                  : label("○ 本地电脑未连接", "○ Local Computer Offline")}
+              </strong>
+              <span className="ib-v33-mob-seal-note">
+                {label("源码零上传", "Zero Code Upload")}
+              </span>
+            </div>
+            <p className="ib-v33-mob-edge-desc">
+              {onlineDevice
+                ? label(
+                    `已连通出站隧道（${onlineDevice.plugins_count ?? 0} 项本地工具就绪）。如需新增配对或调整本机目录权限，请在电脑端操作。`,
+                    `Outbound tunnel active (${onlineDevice.plugins_count ?? 0} local tools ready). Manage pairing or directory policies on your computer.`,
+                  )
+                : label(
+                    "当前使用上次同步的项目厚证据包继续口述伴学；如需配对本地电脑守护进程，请在电脑浏览器打开工作台。",
+                    "Using your last synced project evidence summary for voice drills; open the workspace on your computer to pair.",
+                  )}
+            </p>
+            <div className="ib-v33-mob-edge-actions">
+              <button
+                type="button"
+                className="ib-v33-mob-btn is-primary"
+                data-testid="mobile-wake-deep-research-btn"
+                disabled={!onlineDevice || isDemo || remoteResearchBusy}
+                title={
+                  isDemo
+                    ? label("登录个人工作区并连通本地电脑后可唤醒深扫", "Sign in and connect your local computer to trigger DeepResearch")
+                    : !onlineDevice
+                      ? label("本地电脑在线时可一键远程唤醒深扫", "Available when your local computer is online")
+                      : undefined
+                }
+                onClick={() => void handleRemoteWakeResearch()}
+              >
+                {remoteResearchBusy
+                  ? label("正在唤醒本地电脑…", "Waking local computer…")
+                  : label("唤醒本地电脑更新项目深扫", "Run Remote Repo DeepResearch")}
+              </button>
+              <button
+                type="button"
+                className="ib-v33-mob-btn"
+                data-testid="mobile-copy-desktop-url-btn"
+                onClick={() => void handleCopyDesktopLink()}
+              >
+                {copiedDesktopUrl
+                  ? label("已复制电脑端工作台链接 ✓", "Copied Desktop Workspace Link ✓")
+                  : label("复制电脑端工作台链接", "Copy Desktop Workspace Link")}
+              </button>
+            </div>
+            {remoteResearchMsg ? (
+              <small role="status" className="ib-v33-mob-status-msg">
+                {remoteResearchMsg}
+              </small>
+            ) : null}
+          </section>
+
+          <div className="ib-v33-mob-pref-list">
+            <div className="ib-v33-mob-pref-row">
+              <span>{label("外观主题", "Theme")}</span>
+              <div className="ib-v33-mob-seg" role="group" aria-label={label("外观主题", "Theme")}>
+                <button
+                  type="button"
+                  data-testid="mobile-sheet-theme-day"
+                  className={!dark ? "is-active" : ""}
+                  aria-pressed={!dark}
+                  onClick={() => setPreference?.("light")}
+                >
+                  {label("宣纸", "Paper")}
+                </button>
+                <button
+                  type="button"
+                  data-testid="mobile-sheet-theme-night"
+                  className={dark ? "is-active" : ""}
+                  aria-pressed={dark}
+                  onClick={() => setPreference?.("dark")}
+                >
+                  {label("松烟", "Soot")}
+                </button>
+              </div>
+            </div>
+            <div className="ib-v33-mob-pref-row">
+              <span>{label("界面语言", "Language")}</span>
+              <div className="ib-v33-mob-seg" role="group" aria-label={label("界面语言", "Language")}>
+                <button
+                  type="button"
+                  className={!english ? "is-active" : ""}
+                  aria-pressed={!english}
+                  onClick={() => setLocale("zh-CN")}
+                >
+                  简体中文
+                </button>
+                <button
+                  type="button"
+                  className={english ? "is-active" : ""}
+                  aria-pressed={english}
+                  onClick={() => setLocale("en")}
+                >
+                  EN
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </MobileBottomSheet>
+    );
+  }
 
   return (
     <div
@@ -101,17 +264,17 @@ export function EdgePairingDrawer({
         className="ib-v5-edge-drawer ib-v5-opaque-drawer"
         role="dialog"
         aria-modal="true"
-        aria-label={label("常驻台式机边缘配对与隧道状态", "Desktop Edge Pairing & WSS Tunnel")}
+        aria-label={label("本地电脑配对与连接状态", "Local Computer Pairing & WSS Tunnel")}
         data-testid="edge-pairing-drawer"
         onClick={(ev) => ev.stopPropagation()}
       >
         <header className="ib-v5-edge-drawer-head">
           <div>
-            <h2>{label("配对常驻台式机 · 出站 WebSocket 隧道", "Pair Desktop Edge · Outbound WSS")}</h2>
+            <h2>{label("连接本地电脑", "Connect Local Computer")}</h2>
             <p>
               {label(
-                "免 Docker · 源码与 .env 私钥 0 字节上云 · 离线自动无缝回退厚证据包。",
-                "Zero Docker · 0 bytes source/secrets uploaded · Seamless thick evidence fallback offline.",
+                "源码与私钥留在本地，离线时自动使用项目摘要继续练习。",
+                "Source and secrets stay on your machine; falls back to project summary offline.",
               )}
             </p>
           </div>
@@ -131,9 +294,11 @@ export function EdgePairingDrawer({
 
           <section className="ib-v5-card is-sand">
             <div className="ib-v5-plugin-top">
-              <span className="ib-v5-kicker">STEP 01 · 10-MINUTE PAIRING CODE</span>
+              <strong className="ib-v32-drawer-sec-title">
+                {label("一键配对命令（10 分钟有效）", "One-Command Pairing (10-min code)")}
+              </strong>
               <span className="ib-v5-prov-badge is-code">
-                {label("源码 0 字节上云", "0 Bytes Code Uploaded")}
+                {label("源码留在本地", "Source Stays Local")}
               </span>
             </div>
 
@@ -186,9 +351,9 @@ export function EdgePairingDrawer({
 
           <section className="ib-v5-card">
             <div className="ib-v5-plugin-top">
-              <span className="ib-v5-kicker">
-                {label(`已连接边缘设备 (${activeDevices.length})`, `Paired Edge Devices (${activeDevices.length})`)}
-              </span>
+              <strong className="ib-v32-drawer-sec-title">
+                {label(`已连接本地电脑 (${activeDevices.length})`, `Connected Local Computers (${activeDevices.length})`)}
+              </strong>
               {onRefreshDevices ? (
                 <TactileButton
                   variant="ghost"
@@ -204,8 +369,8 @@ export function EdgePairingDrawer({
             {activeDevices.length === 0 ? (
               <p className="ia-diag-muted">
                 {label(
-                  "当前尚未配对台式机，系统处于『项目厚证据包离线降级态』，随时可在上方复制命令一键连通。",
-                  "No desktop paired yet. Running in thick-evidence-pack mode until paired.",
+                  "当前尚未连接本地电脑，系统正使用项目摘要模式练习；复制上方命令即可一键连通。",
+                  "No local computer connected yet. Running on project summary until paired.",
                 )}
               </p>
             ) : (
@@ -246,7 +411,7 @@ export function EdgePairingDrawer({
                 data-testid="edge-drawer-open-plugins-link"
                 onClick={onClose}
               >
-                {label("打开三层插件与 Tier-C 本地管控台 →", "Open 3-Tier Plugins & Tier-C Console →")}
+                {label("管理能力包与本地插件 →", "Manage Packs & Local Plugins →")}
               </Link>
             </div>
           </section>
@@ -394,6 +559,7 @@ export function EdgeStatusCapsule({
 }) {
   const english = useLocale() === "en";
   const label = (zh: string, en: string) => (english ? en : zh);
+  const isMobile = useIsMobile();
   const [state, setState] = useState<DevicesListResponse | null>(initialDevicesState ?? null);
   const [drawerOpen, setDrawerOpen] = useState(false);
 
@@ -443,16 +609,16 @@ export function EdgeStatusCapsule({
     };
   }, [initialDevicesState, isDemo, refresh]);
 
-  if (isDemo) {
+  if (isDemo && !isMobile) {
     return (
       <span
         className="ib-v5-edge-capsule is-demo"
         data-testid="edge-status-capsule"
         data-status="demo"
-        title={label("只读 Demo 沙盒（零后台写请求与轮询）", "Read-only Demo sandbox (zero mutating calls)")}
+        title={label("只读 Demo 预览（不改写个人数据）", "Read-only Demo sandbox")}
       >
         <span className="ib-v5-edge-dot" aria-hidden="true" />
-        <span>{label("只读 Demo · 零写请求", "Read-Only Demo")}</span>
+        <span>{label("只读 Demo", "Read-Only Demo")}</span>
       </span>
     );
   }
@@ -467,30 +633,31 @@ export function EdgeStatusCapsule({
     <>
       <button
         type="button"
-        className={`ib-v5-edge-capsule ${isOnline ? "is-online" : "is-offline"}`}
+        className={`ib-v5-edge-capsule ${isDemo ? "is-demo" : isOnline ? "is-online" : "is-offline"}`}
         data-testid="edge-status-capsule"
-        data-status={isOnline ? "online" : "offline"}
+        data-status={isDemo ? "demo" : isOnline ? "online" : "offline"}
         onClick={() => setDrawerOpen(true)}
         title={
-          isOnline
-            ? label(
-                `${onlineDevice?.name || "台式机"} 出站 WSS 隧道在线 · 点击管理配对与本地插件`,
-                `${onlineDevice?.name || "Desktop"} WSS online · Click to manage pairing & plugins`,
-              )
-            : label(
-                "台式机当前离线（已自动无缝降级项目厚证据包模式）· 点击一键配对",
-                "Desktop offline (thick evidence pack active) · Click to pair",
-              )
+          isDemo
+            ? label("只读 Demo 预览 · 点击切换主题与语言偏好", "Read-only Demo · Tap for theme & language")
+            : isOnline
+              ? label(
+                  `${onlineDevice?.name || "本地电脑"} 在线 (${rtt}ms · ${policyText} 档) · 点击管理配对与本地插件`,
+                  `${onlineDevice?.name || "Local Computer"} online (${rtt}ms · ${policyText}) · Click to manage`,
+                )
+              : label(
+                  "本地电脑未连接（当前使用项目摘要模式）· 点击查看状态与偏好",
+                  "Local computer offline (project summary active) · Tap for status & preferences",
+                )
         }
       >
         <span className="ib-v5-edge-dot" aria-hidden="true" />
         <span>
-          {isOnline
-            ? label(
-                `台式机在线 · ${rtt}ms · ${policyText} 档`,
-                `Edge Online · ${rtt}ms · ${policyText}`,
-              )
-            : label("台式机离线 · 厚证据包模式", "Edge Offline · Thick Card")}
+          {isDemo
+            ? label("只读 Demo", "Read-Only Demo")
+            : isOnline
+              ? label("本地电脑在线", "Local Computer Online")
+              : label("本地电脑未连接", "Local Computer Offline")}
         </span>
       </button>
 

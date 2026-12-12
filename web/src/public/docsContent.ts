@@ -58,11 +58,11 @@ export const DOC_GUIDES: ReadonlyArray<DocGuide> = [
       en: 'Edge-Cloud Overview & Quickstart',
     },
     title: {
-      zh: '2C2G 随身云 + 常驻台式机端云协同总览',
+      zh: '2C2G 随身云 + 本地电脑端云协同总览',
       en: '2C2G Pocket Cloud + Always-On Desktop Edge Architecture',
     },
     lead: {
-      zh: 'InterviewBuddy v3 以“云端零代码克隆、台式机零 Docker 负担、伴学零虚假刷分”为核心工程哲学，让 2C2G 轻量云实例与家里常驻台式机通过单条出站 WebSocket 隧道无缝协同。',
+      zh: 'InterviewBuddy v3 以“云端零代码克隆、本地电脑零 Docker 负担、伴学零虚假刷分”为核心工程哲学，让 2C2G 轻量云实例与本地电脑通过单条出站 WebSocket 隧道无缝协同。',
       en: 'InterviewBuddy v3 pairs a lightweight 2C2G cloud brain with your home desktop over a single outbound WebSocket tunnel — zero Docker, zero Electron, and zero private source-code cloning.',
     },
     sections: [
@@ -74,13 +74,13 @@ export const DOC_GUIDES: ReadonlyArray<DocGuide> = [
         },
         paragraphs: [
           {
-            zh: '传统云端 AI 面试工具要么只靠一页简历胡编八股追问，要么强迫开发者把私有代码仓整库上传云端跑重型容器。InterviewBuddy v3 将控制面与重算力彻底解耦：2C2G 随身云仅托管脱敏三层记忆、能力坐标与多端会话；家里常驻台式机主动拨号至 /api/v1/devices/ws，空闲态 0 数据库轮询。',
+            zh: '传统云端 AI 面试工具要么只靠一页简历胡编八股追问，要么强迫开发者把私有代码仓整库上传云端跑重型容器。InterviewBuddy v3 将控制面与重算力彻底解耦：2C2G 随身云仅托管脱敏三层记忆、能力坐标与多端会话；本地电脑主动拨号至 /api/v1/devices/ws，空闲态 0 数据库轮询。',
             en: 'Traditional AI interview tools either hallucinate generic questions from a 1-page resume or demand full cloud repo uploads. InterviewBuddy v3 decouples orchestration from local disk: 2C2G cloud stores redacted 3-tier memory, while your desktop dials outbound to /api/v1/devices/ws with zero idle DB polling.',
           },
         ],
         diagram: 'edge-cloud-arch',
         callout: {
-          zh: '离线厚证据包兜底：当家里台式机休眠或断网时，云端 RPC 自动返回 fallback_mode="thick_evidence_pack"，无缝降级至上次同步的 ProjectCard 厚证据包，通勤语音伴学绝不中断。',
+          zh: '离线厚证据包兜底：当本地电脑休眠或断网时，云端 RPC 自动返回 fallback_mode="thick_evidence_pack"，无缝降级至上次同步的 ProjectCard 厚证据包，通勤语音伴学绝不中断。',
           en: 'Thick Evidence Pack Fallback: When your desktop sleeps, cloud RPC cleanly degrades to fallback_mode="thick_evidence_pack" using your last synced ProjectCard without interrupting mobile voice coaching.',
         },
         keywords: ['2c2g', 'websocket', 'wss', 'devices/ws', 'thick_evidence_pack', 'docker', 'architecture'],
@@ -126,12 +126,12 @@ export const DOC_GUIDES: ReadonlyArray<DocGuide> = [
       {
         id: 'one-minute-pair',
         heading: {
-          zh: '60 秒完成台式机边缘守护进程接入',
+          zh: '60 秒完成本地电脑边缘守护进程接入',
           en: '60-Second Desktop Edge Daemon Pairing',
         },
         paragraphs: [
           {
-            zh: '在网页工作台右上角点击连接边缘节点获取 6 位一次性配对短码（10 分钟有效），随后在家里台式机终端粘贴以下一行命令即可完成安装、配对与后台常驻自启：',
+            zh: '在网页工作台右上角点击连接边缘节点获取 6 位一次性配对短码（10 分钟有效），随后在本地电脑终端粘贴以下一行命令即可完成安装、配对与后台常驻自启：',
             en: 'Generate a 6-digit pairing code (valid for 10 minutes) from the workspace Edge capsule, then run the verified one-liner on your home desktop:',
           },
         ],
@@ -258,7 +258,7 @@ export const DOC_GUIDES: ReadonlyArray<DocGuide> = [
         },
         paragraphs: [
           {
-            zh: '权限切档仅能通过台式机本地 CLI 执行，云端绝无远程修改 policy_mode 的接口。在 Ask 档下，每次跨目录只读切片都会向你的手机或网页端推送单次审批卡 (POST /api/v1/devices/approvals/{id}/decide)。更重要的是，以下高危路径在 privacy_guard.py 中被硬编码物理封死——即便切至 Global 档亦返回拒绝且 0 字节出站：',
+            zh: '权限切档仅能通过本地电脑本地 CLI 执行，云端绝无远程修改 policy_mode 的接口。在 Ask 档下，每次跨目录只读切片都会向你的手机或网页端推送单次审批卡 (POST /api/v1/devices/approvals/{id}/decide)。更重要的是，以下高危路径在 privacy_guard.py 中被硬编码物理封死——即便切至 Global 档亦返回拒绝且 0 字节出站：',
             en: 'Policy tiers can only be changed locally via CLI. In Ask mode, reads trigger live mobile/web approval cards. Regardless of mode — even in Global — privacy_guard.py physically blocks the following paths locally:',
           },
         ],
@@ -328,7 +328,7 @@ export const DOC_GUIDES: ReadonlyArray<DocGuide> = [
             en: '2. Spoken Intuition: Speak naturally with domain-calibrated ASR terminology normalization.',
           },
           {
-            zh: '③ 台式机双源核验：同时对照云端 Rubric 与 15~30ms WSS 拉取的本人真实源码行号切片，精准指出“口述与代码不一致”之处。',
+            zh: '③ 本地电脑双源核验：同时对照云端 Rubric 与 15~30ms WSS 拉取的本人真实源码行号切片，精准指出“口述与代码不一致”之处。',
             en: '3. Dual-Source Audit: Cross-checks your spoken claim against both cloud rubrics and live 15–30ms WSS source slices.',
           },
           {
@@ -422,7 +422,7 @@ export const DOC_GUIDES: ReadonlyArray<DocGuide> = [
         },
         paragraphs: [
           {
-            zh: '我们将领域知识包与可执行本地代码严格分层，既避免在 2C2G 云端运行不可信用户脚本的安全风险，又赋予本地台式机无限扩展能力：',
+            zh: '我们将领域知识包与可执行本地代码严格分层，既避免在 2C2G 云端运行不可信用户脚本的安全风险，又赋予本地本地电脑无限扩展能力：',
             en: 'Declarative rubrics and executable code are cleanly separated across three tiers so untrusted scripts never run on the cloud server:',
           },
         ],
@@ -436,7 +436,7 @@ export const DOC_GUIDES: ReadonlyArray<DocGuide> = [
             en: 'Tier B — NL Pack/Skill Creator: Author custom rubrics or coaching skills in plain language with side-by-side Diff preview and instant hot-reload.',
           },
           {
-            zh: 'Tier C — 本地零上云代码插件 (Zero-Cloud Local Plugins)：在台式机本地加载 Python 函数或 stdio MCP Server，源码与数据库 0 字节上云，云端若收到任何代码字段直接返回 403 CLOUD_PLUGIN_CODE_UPLOAD_FORBIDDEN。',
+            zh: 'Tier C — 本地零上云代码插件 (Zero-Cloud Local Plugins)：在本地电脑本地加载 Python 函数或 stdio MCP Server，源码与数据库 0 字节上云，云端若收到任何代码字段直接返回 403 CLOUD_PLUGIN_CODE_UPLOAD_FORBIDDEN。',
             en: 'Tier C — Zero-Cloud Local Plugins: Execute Python modules or stdio MCP servers strictly on your desktop; cloud rejects code keys with 403 CLOUD_PLUGIN_CODE_UPLOAD_FORBIDDEN.',
           },
         ],
@@ -450,7 +450,7 @@ export const DOC_GUIDES: ReadonlyArray<DocGuide> = [
         },
         paragraphs: [
           {
-            zh: '在台式机任意本地目录创建 plugin.json（支持 Python module:function entrypoint 或任意语言 stdio MCP Server mcp_command），执行 interviewbuddy plugin add 即可实时经 WSS 同步参数 Schema：',
+            zh: '在本地电脑任意本地目录创建 plugin.json（支持 Python module:function entrypoint 或任意语言 stdio MCP Server mcp_command），执行 interviewbuddy plugin add 即可实时经 WSS 同步参数 Schema：',
             en: 'Create a plugin.json in any local folder using either a Python module:func entrypoint or an mcp_command stdio JSON-RPC server, then register it via interviewbuddy plugin add:',
           },
         ],
@@ -544,7 +544,7 @@ export const DOC_GUIDES: ReadonlyArray<DocGuide> = [
         },
         paragraphs: [
           {
-            zh: '无论是台式机本地深度精读 (interviewbuddy research --deep) 还是工作区云端伴学，均可接入任意兼容 OpenAI /v1/chat/completions 协议的模型网关（如 DeepSeek、GLM、Volcengine Ark、vLLM 或 LiteLLM）。密钥默认写入操作系统原生钥匙串，绝不落盘明文配置文件：',
+            zh: '无论是本地电脑本地深度精读 (interviewbuddy research --deep) 还是工作区云端伴学，均可接入任意兼容 OpenAI /v1/chat/completions 协议的模型网关（如 DeepSeek、GLM、Volcengine Ark、vLLM 或 LiteLLM）。密钥默认写入操作系统原生钥匙串，绝不落盘明文配置文件：',
             en: 'Connect any OpenAI-compatible /v1/chat/completions endpoint (DeepSeek, GLM, Volcengine Ark, vLLM, LiteLLM) for both local deep research and workspace coaching. API keys are stored in your OS keychain, never in plaintext repo files:',
           },
         ],

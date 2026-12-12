@@ -11,10 +11,12 @@ from interviewbuddy_cli.byok_sync import (
     set_local_key,
     sync_cloud_byok,
 )
-from interviewbuddy_cli.daemon_ws import EdgeDaemonWsClient, derive_ws_url
+from interviewbuddy_cli.daemon_ws import EdgeDaemonWsClient, derive_ws_url, restart_daemon
 from interviewbuddy_cli.device_agent import DeviceAgentWorker, get_task_handler, register_task_handler
 from interviewbuddy_cli.grill import build_redaction_preview, push_project_card, run_grill, run_research
 from interviewbuddy_cli.keychain import CredentialsFileBackend, KeychainBackend, KeychainStore
+from interviewbuddy_cli.local_agent import run_local_deep_research_agent, run_local_troubleshoot_agent
+from interviewbuddy_cli.local_agent_tools import LOCAL_TOOL_REGISTRY, LocalAgentContext, execute_local_tool
 from interviewbuddy_cli.local_policy import (
     LocalPolicyDecision,
     PrivacyBlocklistError,
@@ -30,6 +32,12 @@ from interviewbuddy_cli.local_policy import (
 from interviewbuddy_cli.mcp_bridge import install_mcp_config, run_mcp_stdio_server
 from interviewbuddy_cli.plugin_host import LocalPluginError, LocalPluginHost
 from interviewbuddy_cli.profile_sync import ProfileConflictError, ProfileSecretError, pull_profile, push_profile
+from interviewbuddy_cli.runtime_upgrade import (
+    PROCESS_COMBINED_FINGERPRINT,
+    check_disk_code_drift,
+    compute_installed_bundle_fingerprints,
+    perform_same_origin_self_upgrade,
+)
 from interviewbuddy_cli.selfhost import run_selfhost_up
 from interviewbuddy_cli.state_db import (
     DeviceStateDB,

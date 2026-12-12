@@ -118,41 +118,28 @@ function renderMd(md, href) {
   return out.join('\n');
 }
 
-/* ---------- Bespoke Vector Art & Option A Fountain-Pen Doodles (Zero Emojis) ---------- */
-const SVG_BRAND_PORTAL = `<svg class="brand-emblem" width="26" height="26" viewBox="0 0 26 26" fill="none" aria-hidden="true">
-  <rect x="2.5" y="2.5" width="21" height="21" rx="5.5" stroke="currentColor" stroke-width="1.45"/>
-  <path d="M7.5 18C9.6 12.6 12.2 9.2 18.5 8" stroke="currentColor" stroke-width="1.45" stroke-linecap="round"/>
-  <circle cx="18.5" cy="8" r="2.2" fill="var(--text-seal)"/>
-  <circle cx="7.5" cy="18" r="1.9" stroke="var(--text-accent)" stroke-width="1.3"/>
+/* ---------- Bespoke Vector Art & v3.2 Monoline Doodles (Zero Emojis / Zero Scratch Lines) ---------- */
+const SVG_BRAND_PORTAL = `<svg class="brand-emblem" width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+  <path d="M4 5.5C4 4.7 4.7 4 5.5 4H11.5V19.5H5.5C4.7 19.5 4 18.8 4 18V5.5Z" stroke="var(--text-primary)" stroke-width="1.5"/>
+  <path d="M20 5.5C20 4.7 19.3 4 18.5 4H12.5V19.5H18.5C19.3 19.5 20 18.8 20 18V5.5Z" stroke="var(--text-primary)" stroke-width="1.5"/>
+  <path d="M7 8.5H9.5M14.5 8.5H17" stroke="var(--text-seal)" stroke-width="1.4" stroke-linecap="round"/>
 </svg>`;
 
-const SVG_CARVED_SEAL = (topText = '代码', botText = '实证') => `<svg class="carved-seal" width="52" height="52" viewBox="0 0 56 56" fill="none" aria-hidden="true">
-  <rect x="3" y="3" width="50" height="50" rx="3" stroke="var(--text-seal)" stroke-width="2.3" stroke-dasharray="18 2 32 1.8"/>
-  <rect x="7.5" y="7.5" width="41" height="41" rx="1.5" stroke="var(--text-seal)" stroke-width="1"/>
-  <text x="28" y="24" text-anchor="middle" fill="var(--text-seal)" font-family="var(--font-serif)" font-size="13" font-weight="700">${esc(topText)}</text>
-  <text x="28" y="42" text-anchor="middle" fill="var(--text-seal)" font-family="var(--font-serif)" font-size="13" font-weight="700">${esc(botText)}</text>
+const SVG_HERO_NOTEBOOK_DOODLE = `<svg class="hero-notebook-doodle" width="136" height="62" viewBox="0 0 136 62" fill="none" aria-hidden="true">
+  <path d="M18 46L52 42V14L18 18V46Z" stroke="var(--text-accent)" stroke-width="1.35" stroke-linejoin="round"/>
+  <path d="M86 46L52 42V14L86 18V46Z" stroke="var(--text-accent)" stroke-width="1.35" stroke-linejoin="round"/>
+  <path d="M25 26H44M25 33H41M60 26H78" stroke="var(--text-primary)" stroke-opacity="0.55" stroke-width="1.2" stroke-linecap="round"/>
+  <path d="M98 44L118 16L124 21L104 49L96 51L98 44Z" stroke="var(--text-primary)" stroke-width="1.35" stroke-linejoin="round"/>
+  <circle cx="72" cy="34" r="3" stroke="var(--text-seal)" stroke-width="1.3"/>
 </svg>`;
 
-const SVG_DOODLE_NOTEBOOK = `<svg class="spot-doodle" width="56" height="56" viewBox="0 0 76 76" fill="none" aria-hidden="true">
-  <path d="M12 22 C22 19, 32 21, 38 25 C44 21, 54 19, 64 22 V56 C54 53, 44 55, 38 59 C32 55, 22 53, 12 56 Z" stroke="var(--text-primary)" stroke-width="1.65" stroke-linejoin="round"/>
-  <path d="M38 25 V59" stroke="var(--text-primary)" stroke-width="1.35"/>
-  <path d="M18 31 H32 M18 38 H30 M18 45 H33 M44 32 H56 M44 39 H53" stroke="var(--text-muted)" stroke-width="1.2" stroke-linecap="round"/>
-  <path d="M46 52 L63 14 L67 17 L52 54 L45 58 Z" fill="var(--bg-paper)" stroke="var(--text-seal)" stroke-width="1.55" stroke-linejoin="round"/>
+const SVG_MARGIN_PEN_ICON = `<svg class="margin-pen-icon" width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+  <path d="M4 19L14 6L18 10L7 21L3 22L4 19Z" stroke="var(--text-seal)" stroke-width="1.4" stroke-linejoin="round"/>
+  <path d="M15 17C17 15 19 19 21 16" stroke="var(--text-accent)" stroke-width="1.4" stroke-linecap="round"/>
 </svg>`;
 
-const SVG_DOODLE_KEY = `<svg class="spot-doodle" width="56" height="56" viewBox="0 0 76 76" fill="none" aria-hidden="true">
-  <circle cx="24" cy="28" r="11" stroke="var(--text-primary)" stroke-width="1.7"/>
-  <circle cx="24" cy="28" r="4.5" stroke="var(--text-accent)" stroke-width="1.25"/>
-  <path d="M34 33 L62 49 M54 44 L50 51 M60 48 L55 56" stroke="var(--text-primary)" stroke-width="1.75" stroke-linecap="round"/>
-  <path d="M16 44 L22 38 M21 48 L27 42" stroke="var(--text-muted)" stroke-width="1.05" stroke-linecap="round"/>
-  <circle cx="53" cy="22" r="7.5" stroke="var(--text-seal)" stroke-width="1.5" stroke-dasharray="8 2"/>
-</svg>`;
-
-const SVG_DOODLE_FORK = `<svg class="spot-doodle" width="56" height="56" viewBox="0 0 76 76" fill="none" aria-hidden="true">
-  <path d="M16 20 C 10 29, 10 41, 16 50 M10 15 C 2 27, 2 43, 10 55 M60 20 C 66 29, 66 41, 60 50" stroke="var(--text-accent)" stroke-width="1.35" stroke-linecap="round" stroke-dasharray="4 3"/>
-  <path d="M29 14 V34 C29 41, 47 41, 47 34 V14 M38 40 V64 M33 64 H43" stroke="var(--text-primary)" stroke-width="1.75" stroke-linecap="round"/>
-  <path d="M31 20 L34 17 M45 24 L48 21 M36 52 L40 48" stroke="var(--text-muted)" stroke-width="1.05" stroke-linecap="round"/>
-  <circle cx="38" cy="14" r="2.6" fill="var(--text-seal)"/>
+const SVG_BOOKMARK_RIBBON = `<svg class="bookmark-ribbon-icon" width="14" height="16" viewBox="0 0 14 16" fill="none" aria-hidden="true">
+  <path d="M2 2H12V14L7 10.5L2 14V2Z" fill="var(--text-seal)"/>
 </svg>`;
 
 /* ---------- 导航与布局 ---------- */
@@ -165,9 +152,18 @@ const NAV = [
   ['about', '/about/'],
   ['search', '/search/'],
 ];
+const TOP_NAV = [
+  ['questions', '/questions/'],
+  ['paths', '/paths/'],
+  ['guides', '/guides/'],
+  ['search', '/search/'],
+];
 
 function transformAnswer(html) {
-  return html.replace(/<p><b>(\d+)\. ?([^<]+)<\/b><\/p>/g, '<div class="qa-h"><span class="qa-no">$1</span><span class="qa-t">$2</span></div>');
+  return html
+    .replace(/<a class="gl-term" href="#\/glossary">([\s\S]*?)<\/a>/g, '<span class="gl-term">$1</span>')
+    .replaceAll('⭐', '★')
+    .replace(/<p><b>(\d+)\. ?([^<]+)<\/b><\/p>/g, '<div class="qa-h"><span class="qa-no">$1</span><span class="qa-t">$2</span></div>');
 }
 
 const SD_MARKER_DEFS = '<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs><marker id="sd-arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--text-accent)"/></marker></defs></svg>';
@@ -188,6 +184,8 @@ const PORTAL_CSS = `
   --badge-accent-bg: #E6EFF2;
   --badge-seal-bg: #F7EAE7;
   --badge-online-bg: #E6F2EC;
+  --badge-warn-bg: #FBF0DD;
+  --text-warn: #9A5812;
   --text-primary: #1C1A17;
   --text-secondary: #57524A;
   --text-muted: #787166;
@@ -220,6 +218,8 @@ html[data-theme="night"], html[data-theme="dark"] {
   --badge-accent-bg: #1C2B33;
   --badge-seal-bg: #361F1C;
   --badge-online-bg: #172E24;
+  --badge-warn-bg: #302617;
+  --text-warn: #E5B96E;
   --text-primary: #F2EFE9;
   --text-secondary: #BAB3A7;
   --text-muted: #878074;
@@ -282,41 +282,32 @@ body {
 }
 a { color: var(--text-accent); text-decoration: none; }
 a:hover { text-decoration: underline; text-underline-offset: 3px; }
-.wrap { max-width: 1280px; margin: 0 auto; padding: 0 40px; }
+.wrap { max-width: 1240px; margin: 0 auto; padding: 0 32px; }
 
-/* Sticky Asymmetric Hysteresis Navbar (100% Opaque Surface — Zero Text Bleed) */
+/* Sticky 56px Minimalist Topbar (<= 5 Controls, 100% Opaque Surface — Zero Text Bleed) */
 header.site {
   position: sticky;
   top: 0;
   z-index: 60;
   background: var(--bg-paper);
+  border-bottom: 1px solid var(--border-hairline);
   transform: translateY(0);
   transition: transform 220ms var(--ease-enter), background-color 200ms linear;
 }
-header.site::after {
-  content: "";
-  position: absolute;
-  inset: auto 0 0;
-  height: 1px;
-  background: var(--border-hairline);
-  opacity: 0.65;
-  transition: opacity 200ms linear;
-}
-header.site[data-past-cover="true"]::after { opacity: 1; }
 header.site[data-scroll-hidden="true"] {
   transform: translateY(-100%);
   pointer-events: none;
   transition: transform 170ms var(--ease-exit);
 }
 header.site .wrap {
-  max-width: 1360px;
-  padding-inline: 28px;
+  max-width: 1240px;
+  padding-inline: 32px;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px 12px;
-  min-height: 70px;
-  padding-block: 10px;
+  gap: 12px 24px;
+  min-height: 56px;
+  padding-block: 8px;
   flex-wrap: nowrap;
 }
 .brand {
@@ -324,85 +315,122 @@ header.site .wrap {
   align-items: center;
   gap: 10px;
   color: var(--text-primary);
-  font-weight: 600;
+  font-weight: 500;
   font-size: 15px;
   white-space: nowrap;
   flex-shrink: 0;
   text-decoration: none !important;
 }
-.brand small {
-  display: block;
-  font: 500 10.5px/1.25 var(--font-mono);
-  color: var(--text-muted);
-  letter-spacing: 0.02em;
-}
 nav.main {
   display: flex;
   align-items: center;
-  gap: 2px;
+  gap: 32px;
   flex-wrap: nowrap;
   white-space: nowrap;
 }
 nav.main a {
   color: var(--text-secondary);
-  padding: 6px 8px;
-  border-radius: var(--radius-sm);
-  font-size: 12.8px;
-  font-weight: 500;
+  padding: 4px 2px;
+  font-size: 14px;
+  font-weight: 400;
   white-space: nowrap;
-  text-decoration: none;
-  transition: color 160ms ease, background-color 160ms ease;
+  text-decoration: none !important;
+  transition: color 150ms ease;
 }
-nav.main a:hover { color: var(--text-primary); background: var(--bg-subtle); }
-nav.main a.on { color: var(--text-primary); background: var(--bg-surface); box-shadow: inset 0 0 0 1px var(--border-hairline); }
+nav.main a:hover { color: var(--text-primary); }
+nav.main a.on { color: var(--text-primary); font-weight: 500; }
 
 .nav-actions {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 16px;
   flex-wrap: nowrap;
   white-space: nowrap;
   flex-shrink: 0;
 }
-.progress-readout {
-  font: 500 11.5px/1 var(--font-mono);
-  color: var(--text-muted);
-  font-variant-numeric: tabular-nums;
-}
-.theme-toggle {
+.util-pill {
   display: inline-flex;
   align-items: center;
-  gap: 2px;
-  padding: 3px;
+  gap: 6px;
+  padding: 4px 11px;
   border-radius: 999px;
-  background: var(--bg-subtle);
   border: 1px solid var(--border-hairline);
+  background: transparent;
+  color: var(--text-secondary);
+  font: 400 12px/1.2 var(--font-sans);
 }
-.theme-toggle button {
+.theme-cycle-btn {
   border: 0;
   background: transparent;
-  color: var(--text-muted);
-  font: 500 11.5px/1 var(--font-mono);
-  padding: 5px 10px;
-  border-radius: 999px;
+  color: var(--text-secondary);
+  font: 400 12px/1.2 var(--font-sans);
+  padding: 0;
   cursor: pointer;
-  transition: background-color 160ms ease, color 160ms ease;
+  transition: color 150ms ease;
 }
-.theme-toggle button[aria-pressed="true"] {
-  background: var(--bg-surface);
-  color: var(--text-primary);
-  box-shadow: inset 0 0 0 1px var(--border-hairline);
-}
+.theme-cycle-btn:hover { color: var(--text-primary); }
+.util-dot { color: var(--text-muted); user-select: none; }
 .language-switch {
+  color: var(--text-secondary);
+  font: 400 12px/1.2 var(--font-sans);
+  text-decoration: none !important;
+  transition: color 150ms ease;
+}
+.language-switch:hover { color: var(--text-primary); }
+.quiet-funnel-link {
+  color: var(--text-muted);
+  font: 400 13px/1.2 var(--font-sans);
+  text-decoration: none !important;
+  transition: color 150ms ease;
+}
+.quiet-funnel-link:hover { color: var(--text-primary); }
+
+/* Pure Dry-Goods Question Bank Hero (Figma 123:197) */
+.hero-drygoods {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 28px;
+  padding: 36px 0 22px;
+}
+.hero-drygoods-copy { min-width: 0; }
+.hero-drygoods h1 {
+  font: 400 clamp(26px, 2.55vw, 34px)/1.28 var(--font-serif);
+  letter-spacing: -0.015em;
+  margin: 0 0 8px;
+  color: var(--text-primary);
+}
+.hero-drygoods p {
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.62;
+  color: var(--text-secondary);
+}
+.hero-notebook-doodle { flex-shrink: 0; display: block; }
+
+.bank-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 18px;
+  flex-wrap: wrap;
+  margin-bottom: 18px;
+}
+.live-q-search {
+  width: 240px;
+  max-width: 100%;
+  height: 34px;
+  border-radius: 999px;
   border: 1px solid var(--border-hairline);
   background: var(--bg-surface);
-  color: var(--text-secondary);
-  border-radius: var(--radius-sm);
-  padding: 6px 10px;
-  font: 500 12px/1.2 var(--font-mono);
-  text-decoration: none !important;
+  color: var(--text-primary);
+  padding: 6px 14px;
+  font: 400 12.5px/1.3 var(--font-sans);
+  outline: none;
+  transition: border-color 150ms ease, box-shadow 150ms ease;
 }
-.language-switch:hover { color: var(--text-primary); border-color: var(--border-strong); }
+.live-q-search::placeholder { color: var(--text-muted); }
+.live-q-search:focus { border-color: var(--text-accent); }
 
 .btn {
   display: inline-flex;
@@ -617,7 +645,7 @@ section.block:last-child { border-bottom: 0; }
 .stage-card p { margin: 0; color: var(--text-secondary); font-size: 13.8px; line-height: 1.65; }
 .stage-foot { font: 500 11.5px/1.3 var(--font-mono); color: var(--text-accent); }
 
-/* Swiss De-Boxed Hairline Self-Test Question & Blog Directory */
+/* Swiss De-Boxed Hairline Question & Essay Directory (Figma 123:207..270) */
 .filter-pills {
   display: flex;
   gap: 8px;
@@ -627,9 +655,9 @@ section.block:last-child { border-bottom: 0; }
   border: 1px solid var(--border-hairline);
   background: var(--bg-surface);
   color: var(--text-secondary);
-  padding: 6px 15px;
+  padding: 6px 14px;
   border-radius: 999px;
-  font: 500 13px/1.3 var(--font-sans);
+  font: 400 12.5px/1.3 var(--font-sans);
   cursor: pointer;
   transition: background-color 160ms ease, color 160ms ease, border-color 160ms ease;
 }
@@ -638,23 +666,148 @@ section.block:last-child { border-bottom: 0; }
   background: var(--bg-cta-primary);
   color: var(--text-on-primary);
   border-color: var(--bg-cta-primary);
+  font-weight: 500;
 }
 .ghost-list-wrap {
   overflow-anchor: none;
-  transition: height 240ms var(--ease-enter);
 }
 .swiss-table {
-  border-top: 1px solid var(--border-hairline);
+  display: flex;
+  flex-direction: column;
 }
 .swiss-row {
-  display: grid;
-  grid-template-columns: 124px minmax(0, 1fr) auto;
-  gap: 20px 28px;
-  padding: 22px 0;
+  display: flex;
+  flex-direction: column;
+  padding: 18px 0;
   border-bottom: 1px solid var(--border-hairline);
-  align-items: start;
+  transition: background-color 180ms ease, border-color 180ms ease;
 }
 .swiss-row[hidden] { display: none !important; }
+.swiss-row.is-open {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-hairline);
+  border-radius: 16px;
+  padding: 22px 26px;
+  margin: 4px 0 12px;
+}
+.swiss-row-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+}
+.swiss-row-left {
+  display: flex;
+  align-items: baseline;
+  gap: 20px;
+  min-width: 0;
+  flex: 1;
+}
+.swiss-no {
+  font: 400 14.5px/1.3 var(--font-mono);
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+}
+.swiss-row.is-open .swiss-no {
+  font-weight: 500;
+  font-size: 15px;
+  color: var(--text-seal);
+}
+.swiss-title-stack {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.swiss-title-stack h3 {
+  font: 500 15.5px/1.42 var(--font-sans);
+  margin: 0;
+}
+.swiss-row.is-open .swiss-title-stack h3 {
+  font-size: 17px;
+}
+.swiss-title-stack h3 a {
+  color: var(--text-primary);
+  text-decoration: none;
+}
+.swiss-title-stack h3 a:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.swiss-sub {
+  margin: 0;
+  color: var(--text-secondary);
+  font: 400 13px/1.5 var(--font-sans);
+}
+.swiss-sub[hidden] { display: none !important; }
+.swiss-row-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+  flex-wrap: wrap;
+}
+.topic-meta {
+  font: 400 12.5px/1.3 var(--font-sans);
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+.swiss-row.is-open .topic-meta {
+  background: var(--bg-canvas);
+  color: var(--text-secondary);
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+}
+.status-pill-inline {
+  padding: 4px 10px;
+  border-radius: 999px;
+  font: 500 12px/1.25 var(--font-sans);
+  white-space: nowrap;
+}
+.status-pill-inline.is-retry {
+  background: var(--badge-warn-bg);
+  color: var(--text-warn);
+}
+.status-pill-inline.is-mastered {
+  background: var(--badge-online-bg);
+  color: var(--text-online);
+}
+.status-pill-inline[hidden] { display: none !important; }
+.mask-pill-btn {
+  border: 1px solid var(--border-hairline);
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  border-radius: 999px;
+  padding: 6px 14px;
+  font: 400 12.5px/1.25 var(--font-sans);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: border-color 150ms ease, background-color 150ms ease;
+}
+.mask-pill-btn:hover { border-color: var(--border-strong); }
+.weak-pill-btn, .mastered-pill-btn {
+  border: 1px solid var(--border-hairline);
+  background: var(--bg-canvas);
+  color: var(--text-secondary);
+  border-radius: 999px;
+  padding: 4px 12px;
+  font: 500 12px/1.25 var(--font-sans);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 150ms ease, color 150ms ease, border-color 150ms ease;
+}
+.weak-pill-btn[aria-pressed="true"] {
+  background: var(--badge-warn-bg);
+  color: var(--text-warn);
+  border-color: transparent;
+}
+.mastered-pill-btn[aria-pressed="true"] {
+  background: var(--badge-online-bg);
+  color: var(--text-online);
+  border-color: transparent;
+}
 .swiss-empty-hint {
   padding: 28px 18px;
   border-bottom: 1px solid var(--border-hairline);
@@ -663,19 +816,10 @@ section.block:last-child { border-bottom: 0; }
   text-align: center;
 }
 .swiss-empty-hint[hidden] { display: none !important; }
-.swiss-idx {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-.swiss-no {
-  font: 400 24px/1.15 var(--font-editorial);
-  color: var(--text-primary);
-  font-variant-numeric: tabular-nums;
-}
 .swiss-kicker {
-  font: italic 500 15px/1.2 var(--font-editorial);
-  color: var(--text-seal);
+  font: 400 13px/1.3 var(--font-mono);
+  color: var(--text-muted);
+  flex-shrink: 0;
 }
 .badge {
   display: inline-flex;
@@ -691,87 +835,117 @@ section.block:last-child { border-bottom: 0; }
 .badge.accent { background: var(--badge-accent-bg); color: var(--text-accent); }
 .badge.muted { background: var(--bg-subtle); color: var(--text-secondary); }
 
-.swiss-main h3 {
-  font: 500 20px/1.4 var(--font-serif);
-  margin: 0 0 8px;
-}
-.swiss-main h3 a {
-  color: var(--text-primary);
-  text-decoration: none;
-  background-image: linear-gradient(currentColor, currentColor);
-  background-position: 50% 100%;
-  background-repeat: no-repeat;
-  background-size: 0% 1px;
-  transition: background-size 200ms ease;
-}
-.swiss-main h3 a:hover { background-size: 100% 1px; }
-.swiss-desc {
-  margin: 0;
-  color: var(--text-secondary);
-  font-size: 13.5px;
-  line-height: 1.65;
-}
-
-/* Frosted Xuan-Paper Self-Test Answer Mask */
-.mask-preview-hint {
-  margin-top: 8px;
-  font-size: 13px;
-  color: var(--text-muted);
-}
+/* Unveiled Answer Breakdown & Xuan-Paper End-of-Answer Margin Note */
 .rubric-sheet {
   margin-top: 14px;
-  padding: 16px 20px;
-  background: var(--bg-surface);
-  border: 1px solid var(--border-hairline);
-  border-radius: var(--radius-md);
-  animation: sheetReveal 230ms var(--ease-enter);
-}
-@keyframes sheetReveal {
-  from { opacity: 0; transform: translateY(4px); filter: blur(5px); }
-  to { opacity: 1; transform: translateY(0); filter: blur(0); }
-}
-.rubric-sheet .rh {
-  font: 500 11.5px/1.4 var(--font-mono);
-  color: var(--text-accent);
-  margin-bottom: 8px;
-}
-.rubric-sheet ol {
-  margin: 0 0 14px;
-  padding-left: 18px;
-  color: var(--text-primary);
-  font-size: 13.8px;
-  line-height: 1.65;
-}
-.rubric-sheet li { margin-bottom: 5px; }
-.rubric-toolbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  flex-wrap: wrap;
-  padding-top: 12px;
-  border-top: 1px solid var(--border-subtle);
-}
-.mastery-btns { display: flex; gap: 8px; flex-wrap: wrap; }
-.funnel-inline {
-  margin-top: 12px;
-  padding: 10px 14px;
-  border-radius: var(--radius-sm);
-  background: var(--stage-celadon);
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  flex-wrap: wrap;
-  font-size: 13px;
-  color: var(--text-primary);
-}
-.swiss-side {
   display: flex;
   flex-direction: column;
-  align-items: flex-end;
-  gap: 8px;
+  gap: 12px;
+  animation: sheetReveal 200ms var(--ease-enter);
 }
+.rubric-sheet[hidden] { display: none !important; }
+@keyframes sheetReveal {
+  from { opacity: 0; transform: translateY(3px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.core-takeaway {
+  margin: 0;
+  font: 400 14px/1.72 var(--font-sans);
+  color: var(--text-secondary);
+}
+.core-takeaway strong {
+  color: var(--text-primary);
+  font-weight: 500;
+}
+.rubric-sheet ol {
+  margin: 0;
+  padding-left: 18px;
+  color: var(--text-primary);
+  font-size: 13.6px;
+  line-height: 1.65;
+}
+.rubric-sheet li { margin-bottom: 4px; }
+.rubric-actions-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 14px;
+  flex-wrap: wrap;
+}
+.mastery-btns { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.full-breakdown-link {
+  font: 400 12.5px/1.3 var(--font-sans);
+  color: var(--text-accent);
+  text-decoration: none;
+}
+.margin-funnel-note {
+  margin-top: 4px;
+  padding: 12px 18px;
+  border-radius: 12px;
+  background: var(--stage-amber);
+  border: 1px solid var(--border-hairline);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 18px;
+  flex-wrap: wrap;
+}
+.margin-funnel-left {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  flex: 1;
+  font: 400 13.5px/1.5 var(--font-sans);
+  color: var(--text-primary);
+}
+.margin-pen-icon { flex-shrink: 0; display: block; }
+.margin-funnel-cta {
+  font: 500 13px/1.3 var(--font-sans);
+  color: var(--text-seal);
+  white-space: nowrap;
+  text-decoration: none !important;
+}
+.margin-funnel-cta:hover { opacity: 0.85; }
+
+/* Dismissible >=3 Weak-Questions Bottom-Right Bookmark (Figma 123:271) */
+.weak-bookmark-toast {
+  position: fixed;
+  right: 28px;
+  bottom: 24px;
+  z-index: 85;
+  max-width: calc(100vw - 24px);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  padding: 10px 14px 10px 16px;
+  box-shadow: var(--shadow-sheet);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.weak-bookmark-toast[hidden] { display: none !important; }
+.bookmark-ribbon-icon { flex-shrink: 0; display: block; }
+.weak-bookmark-link {
+  font: 500 12.5px/1.35 var(--font-sans);
+  color: var(--text-primary);
+  text-decoration: none !important;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.weak-bookmark-link:hover { color: var(--text-seal); }
+.weak-bookmark-close {
+  border: 0;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 15px;
+  line-height: 1;
+  padding: 2px 4px;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.weak-bookmark-close:hover { color: var(--text-primary); }
 
 /* Section Cards & Funnel Banner */
 .grid3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px; }
@@ -1002,20 +1176,12 @@ article .doc blockquote, .bank-answer blockquote {
 .search-results li { padding: 16px 0; border-bottom: 1px solid var(--border-hairline); }
 .source-title, .source-language { color: var(--text-muted); font-size: 13px; }
 
-@media (max-width: 1320px) {
-  .progress-readout { display: none; }
-}
-@media (max-width: 1180px) {
-  header.site .wrap { flex-wrap: wrap; }
-  nav.main { order: 3; flex-basis: 100%; overflow-x: auto; scrollbar-width: none; -ms-overflow-style: none; }
-  nav.main::-webkit-scrollbar { display: none; }
-}
 @media (max-width: 980px) {
   .hero-grid, .roadmap-grid, .grid3 { grid-template-columns: minmax(0, 1fr); }
   article.page.with-toc { grid-template-columns: minmax(0, 1fr); }
   aside.toc { position: static; order: 0; }
-  .swiss-row { grid-template-columns: 84px minmax(0, 1fr); }
-  .swiss-side { grid-column: 2; align-items: flex-start; flex-direction: row; flex-wrap: wrap; }
+  .hero-drygoods { flex-direction: column; align-items: flex-start; gap: 16px; }
+  .hero-notebook-doodle { display: none; }
 }
 @media (max-width: 760px) {
   .md-table, .bank-answer table {
@@ -1026,21 +1192,32 @@ article .doc blockquote, .bank-answer blockquote {
     -webkit-overflow-scrolling: touch;
     scrollbar-width: thin;
   }
+  .live-q-search { width: 100%; }
+  .swiss-row-bar { flex-direction: column; align-items: flex-start; gap: 10px; }
+  .swiss-row-right { width: 100%; justify-content: flex-start; padding-left: 36px; }
+  .swiss-row.is-open { padding: 18px 16px; }
+  .swiss-row.is-open .swiss-row-right { padding-left: 0; }
 }
 @media (max-width: 640px) {
   .wrap, header.site .wrap { padding-inline: 16px; }
-  header.site .wrap { gap: 8px; }
-  .nav-actions { flex-wrap: wrap; flex-shrink: 1; min-width: 0; width: 100%; gap: 6px; }
-  .nav-actions .btn.sm { padding: 5px 10px; font-size: 11.8px; min-height: 30px; }
-  .theme-toggle button { padding: 4px 8px; font-size: 11px; }
-  .language-switch { padding: 4px 8px; font-size: 11px; }
-  nav.main { order: 3; flex-basis: 100%; min-width: 0; overflow-x: auto; flex-wrap: nowrap; padding-bottom: 2px; scrollbar-width: none; -ms-overflow-style: none; }
+  header.site .wrap { flex-wrap: wrap; gap: 6px 12px; padding-block: 8px; }
+  .nav-actions { gap: 10px; }
+  nav.main {
+    order: 3;
+    flex-basis: 100%;
+    min-width: 0;
+    gap: 18px;
+    overflow-x: auto;
+    flex-wrap: nowrap;
+    padding-bottom: 2px;
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+  }
   nav.main::-webkit-scrollbar { display: none; }
-  nav.main a { white-space: nowrap; }
-  .swiss-row { grid-template-columns: minmax(0, 1fr); gap: 10px; }
-  .swiss-idx { flex-direction: row; align-items: center; justify-content: space-between; }
-  .swiss-side { grid-column: 1; }
-  .cp-cta { padding: 24px 20px; }
+  nav.main a { white-space: nowrap; font-size: 13px; }
+  .swiss-row-left { gap: 12px; }
+  .swiss-row-right { padding-left: 0; }
+  .weak-bookmark-toast { right: 12px; left: 12px; bottom: 14px; justify-content: space-between; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
@@ -1055,7 +1232,9 @@ const PORTAL_RUNTIME_JS = `
 (function() {
   const THEME_KEY = 'ib-portal-theme-v3';
   const MASTERY_KEY = 'ib-portal-mastery-v3';
+  const DISMISS_KEY = 'ib-portal-weak-dismiss-v32';
   const root = document.documentElement;
+  let activeCat = 'all';
 
   function applyTheme(mode) {
     const clean = mode === 'night' ? 'night' : 'day';
@@ -1063,10 +1242,24 @@ const PORTAL_RUNTIME_JS = `
     document.querySelectorAll('[data-set-theme]').forEach(btn => {
       btn.setAttribute('aria-pressed', String(btn.getAttribute('data-set-theme') === clean));
     });
+    document.querySelectorAll('[data-cycle-theme]').forEach(btn => {
+      const lbl = clean === 'night' ? btn.getAttribute('data-night-label') : btn.getAttribute('data-day-label');
+      if (lbl) btn.textContent = lbl;
+      btn.setAttribute('aria-pressed', String(clean === 'night'));
+    });
   }
   applyTheme(root.getAttribute('data-theme') || 'day');
 
   document.addEventListener('click', (e) => {
+    const cBtn = e.target.closest('[data-cycle-theme]');
+    if (cBtn) {
+      const cur = root.getAttribute('data-theme') === 'night' ? 'night' : 'day';
+      const next = cur === 'night' ? 'day' : 'night';
+      try { localStorage.setItem(THEME_KEY, next); } catch {}
+      applyTheme(next);
+      return;
+    }
+
     const tBtn = e.target.closest('[data-set-theme]');
     if (tBtn) {
       const next = tBtn.getAttribute('data-set-theme');
@@ -1075,21 +1268,36 @@ const PORTAL_RUNTIME_JS = `
       return;
     }
 
+    const dismissBtn = e.target.closest('[data-dismiss-weak-bookmark]');
+    if (dismissBtn) {
+      const store = readMastery();
+      const retryCount = Object.values(store).filter(v => v === 'retry').length;
+      try { sessionStorage.setItem(DISMISS_KEY, String(retryCount)); } catch {}
+      const bm = document.getElementById('weakQuestionsBookmark');
+      if (bm) bm.setAttribute('hidden', '');
+      return;
+    }
+
     const unveilBtn = e.target.closest('[data-toggle-mask]');
     if (unveilBtn) {
       const qid = unveilBtn.getAttribute('data-toggle-mask');
       const sheet = document.getElementById('rubric-' + qid);
       const hint = document.getElementById('hint-' + qid);
+      const row = unveilBtn.closest('.swiss-row');
       if (sheet) {
         const opening = sheet.hasAttribute('hidden');
         if (opening) {
           sheet.removeAttribute('hidden');
           if (hint) hint.setAttribute('hidden', '');
+          if (row) row.classList.add('is-open');
           unveilBtn.textContent = unveilBtn.getAttribute('data-hide-label');
+          unveilBtn.setAttribute('aria-expanded', 'true');
         } else {
           sheet.setAttribute('hidden', '');
           if (hint) hint.removeAttribute('hidden');
+          if (row) row.classList.remove('is-open');
           unveilBtn.textContent = unveilBtn.getAttribute('data-show-label');
+          unveilBtn.setAttribute('aria-expanded', 'false');
         }
       }
       return;
@@ -1109,8 +1317,8 @@ const PORTAL_RUNTIME_JS = `
 
     const fBtn = e.target.closest('[data-filter-cat]');
     if (fBtn) {
-      const cat = fBtn.getAttribute('data-filter-cat');
-      filterSwissTable(cat);
+      activeCat = fBtn.getAttribute('data-filter-cat') || 'all';
+      applyBankFilters();
       return;
     }
 
@@ -1125,6 +1333,12 @@ const PORTAL_RUNTIME_JS = `
     }
   });
 
+  document.addEventListener('input', (e) => {
+    if (e.target && e.target.matches('[data-live-q-search]')) {
+      applyBankFilters();
+    }
+  });
+
   function readMastery() {
     try { return JSON.parse(localStorage.getItem(MASTERY_KEY) || '{}') || {}; }
     catch { return {}; }
@@ -1135,23 +1349,8 @@ const PORTAL_RUNTIME_JS = `
 
   function syncMasteryUI() {
     const store = readMastery();
-    const stageMap = window.__IB_Q_STAGES__ || {};
-    const allIds = Object.keys(stageMap);
     const rows = document.querySelectorAll('.swiss-row[data-qid]');
-    const stageCounts = { s1: [0, 0], s2: [0, 0], s3: [0, 0] };
-    let masteredTotal = 0;
-
-    if (allIds.length > 0) {
-      allIds.forEach(qid => {
-        const stg = stageMap[qid] || 's1';
-        const st = store[qid] || 'none';
-        if (stageCounts[stg]) {
-          stageCounts[stg][1] += 1;
-          if (st === 'mastered') stageCounts[stg][0] += 1;
-        }
-        if (st === 'mastered') masteredTotal += 1;
-      });
-    }
+    const retryCount = Object.values(store).filter(v => v === 'retry').length;
 
     rows.forEach(row => {
       const qid = row.getAttribute('data-qid');
@@ -1162,11 +1361,11 @@ const PORTAL_RUNTIME_JS = `
       if (pill) {
         if (st === 'mastered') {
           pill.hidden = false;
-          pill.className = 'badge online';
+          pill.className = 'status-pill-inline is-mastered';
           pill.textContent = pill.getAttribute('data-lbl-mastered');
         } else if (st === 'retry') {
           pill.hidden = false;
-          pill.className = 'badge seal';
+          pill.className = 'status-pill-inline is-retry';
           pill.textContent = pill.getAttribute('data-lbl-retry');
         } else {
           pill.hidden = true;
@@ -1177,47 +1376,63 @@ const PORTAL_RUNTIME_JS = `
     document.querySelectorAll('[data-mark-q]').forEach(btn => {
       const qid = btn.getAttribute('data-mark-q');
       const targetState = btn.getAttribute('data-mark-state');
-      btn.setAttribute('aria-pressed', String((store[qid] || 'none') === targetState));
+      const active = (store[qid] || 'none') === targetState;
+      btn.setAttribute('aria-pressed', String(active));
+      const activeLbl = btn.getAttribute('data-active-label');
+      const idleLbl = btn.getAttribute('data-idle-label');
+      if (activeLbl && idleLbl) btn.textContent = active ? activeLbl : idleLbl;
     });
 
-    const countToDisplay = allIds.length > 0
-      ? masteredTotal
-      : Object.values(store).filter(v => v === 'mastered').length;
-    document.querySelectorAll('[data-mastery-readout]').forEach(el => {
-      const tpl = el.getAttribute('data-tpl') || '{done}/64';
-      el.textContent = tpl.replace('{done}', String(countToDisplay));
-    });
-
-    Object.entries(stageCounts).forEach(([k, [done, tot]]) => {
-      const el = document.querySelector('[data-stage-stat="' + k + '"]');
-      if (el && tot > 0) {
-        el.textContent = (el.getAttribute('data-prefix') || '') + done + ' / ' + tot;
+    const bm = document.getElementById('weakQuestionsBookmark');
+    if (bm) {
+      let dismissedAt = 0;
+      try { dismissedAt = Number(sessionStorage.getItem(DISMISS_KEY) || '0') || 0; } catch {}
+      if (retryCount < 3) {
+        try { sessionStorage.removeItem(DISMISS_KEY); } catch {}
+        bm.setAttribute('hidden', '');
+      } else if (retryCount > dismissedAt) {
+        const link = bm.querySelector('[data-weak-bookmark-link]');
+        if (link) {
+          const tpl = link.getAttribute('data-tpl') || '';
+          link.textContent = tpl.replace('{count}', String(retryCount));
+          const baseHref = link.getAttribute('data-base-href') || 'https://interview-buddy.com/';
+          link.setAttribute('href', baseHref + '?from=portal_weak_bookmark&count=' + retryCount);
+        }
+        bm.removeAttribute('hidden');
+      } else {
+        bm.setAttribute('hidden', '');
       }
-    });
+    }
 
-    const activeRetry = document.querySelector('[data-filter-cat="retry"][aria-pressed="true"]');
-    if (activeRetry) filterSwissTable('retry');
+    if (activeCat === 'retry') applyBankFilters();
   }
 
-  function filterSwissTable(cat) {
+  function applyBankFilters() {
     document.querySelectorAll('[data-filter-cat]').forEach(b => {
-      b.setAttribute('aria-pressed', String(b.getAttribute('data-filter-cat') === cat));
+      b.setAttribute('aria-pressed', String(b.getAttribute('data-filter-cat') === activeCat));
     });
-    const wrap = document.querySelector('.ghost-list-wrap');
-    const table = wrap?.querySelector('.swiss-table');
-    if (!wrap || !table) return;
-    const startH = wrap.offsetHeight;
+    const searchInput = document.querySelector('[data-live-q-search]');
+    const query = (searchInput && searchInput.value ? searchInput.value : '').trim().toLowerCase();
+    const table = document.querySelector('[data-question-table]');
+    if (!table) return;
     const store = readMastery();
     let visibleCount = 0;
 
     table.querySelectorAll('.swiss-row').forEach(row => {
       const rCat = row.getAttribute('data-cat');
       const qid = row.getAttribute('data-qid');
-      let show = false;
-      if (cat === 'all') show = true;
-      else if (cat === 'retry') show = Boolean(qid && store[qid] === 'retry');
-      else show = rCat === cat;
-      if (show) {
+      let catMatch = false;
+      if (activeCat === 'all') catMatch = true;
+      else if (activeCat === 'retry') catMatch = Boolean(qid && store[qid] === 'retry');
+      else catMatch = rCat === activeCat;
+
+      let queryMatch = true;
+      if (query) {
+        const hay = (row.getAttribute('data-search') || row.textContent || '').toLowerCase();
+        queryMatch = query.split(/\\s+/).every(term => hay.includes(term));
+      }
+
+      if (catMatch && queryMatch) {
         row.removeAttribute('hidden');
         visibleCount += 1;
       } else {
@@ -1230,24 +1445,14 @@ const PORTAL_RUNTIME_JS = `
       if (visibleCount === 0) emptyHint.removeAttribute('hidden');
       else emptyHint.setAttribute('hidden', '');
     }
-
-    const endH = table.offsetHeight;
-    if (startH > 0 && Math.abs(startH - endH) > 4 && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      wrap.style.height = startH + 'px';
-      void wrap.offsetHeight;
-      wrap.style.height = endH + 'px';
-      setTimeout(() => { wrap.style.height = ''; }, 250);
-    }
   }
 
-  // Sticky hysteresis navbar + reading progress bar
   const header = document.querySelector('header.site');
   const progress = document.querySelector('.reading-progress');
   let lastY = window.scrollY;
   window.addEventListener('scroll', () => {
     const y = window.scrollY;
     if (header) {
-      header.setAttribute('data-past-cover', String(y > 56));
       if (y > 220 && y - lastY > 14) header.setAttribute('data-scroll-hidden', 'true');
       else if (lastY - y > 14 || y <= 120) header.setAttribute('data-scroll-hidden', 'false');
     }
@@ -1257,37 +1462,6 @@ const PORTAL_RUNTIME_JS = `
     }
     lastY = y;
   }, { passive: true });
-
-  // Interactive Mouse-Tracking -4deg Calibration Magnifier Lens (Atomic Single-Transform Sync)
-  const svg = document.getElementById('heroSketchSvg');
-  if (svg && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
-    const clip = document.getElementById('lensClipRect');
-    const group = document.getElementById('lensFrameGroup');
-    let tx = 156, ty = 64, cx = 156, cy = 64;
-    const W = 232, H = 192;
-
-    svg.addEventListener('pointermove', (e) => {
-      const ctm = svg.getScreenCTM();
-      if (!ctm) return;
-      const pt = svg.createSVGPoint();
-      pt.x = e.clientX; pt.y = e.clientY;
-      const loc = pt.matrixTransform(ctm.inverse());
-      tx = Math.max(18, Math.min(522 - W, loc.x - W / 2));
-      ty = Math.max(18, Math.min(318 - H, loc.y - H / 2));
-    });
-
-    function step() {
-      cx += (tx - cx) * 0.22;
-      cy += (ty - cy) * 0.22;
-      if (Math.abs(tx - cx) > 0.05 || Math.abs(ty - cy) > 0.05) {
-        const xf = 'translate(' + cx.toFixed(2) + ' ' + cy.toFixed(2) + ') rotate(-4 116 96)';
-        clip?.setAttribute('transform', xf);
-        group?.setAttribute('transform', xf);
-      }
-      requestAnimationFrame(step);
-    }
-    requestAnimationFrame(step);
-  }
 
   syncMasteryUI();
 })();
@@ -1318,22 +1492,29 @@ ${extraHead}
 <div class="paper-grain" aria-hidden="true"></div>
 ${showReadingBar ? '<div class="reading-progress" aria-hidden="true"></div>' : ''}
 <header class="site"><div class="wrap">
-  <a class="brand" href="${url('/')}">${SVG_BRAND_PORTAL}<span>${esc(copy.brandName)}<small>${esc(copy.brandTagline)}</small></span></a>
-  <nav class="main" aria-label="${esc(copy.navLabel)}">${NAV.map(([name, href]) => `<a href="${url(href)}"${activeNav === href ? ' class="on" aria-current="' + (page === href ? 'page' : 'location') + '"' : ''}>${esc(copy.sections[name])}</a>`).join('')}</nav>
+  <a class="brand" href="${url('/')}">${SVG_BRAND_PORTAL}<span>${esc(copy.brandName)}</span></a>
+  <nav class="main" aria-label="${esc(copy.navLabel)}">${TOP_NAV.map(([name, href]) => {
+    const isCurrent = activeNav === href || (page === '/' && href === '/questions/');
+    return `<a href="${url(href)}"${isCurrent ? ' class="on"' + (page === href ? ' aria-current="page"' : '') : ''}>${esc(copy.navSections[name] || copy.sections[name])}</a>`;
+  }).join('')}</nav>
   <div class="nav-actions">
-    <span class="progress-readout" data-mastery-readout data-tpl="${esc(copy.localProgressTemplate)}">${esc(fill(copy.localProgressTemplate, { done: '0' }))}</span>
-    <div class="theme-toggle" role="group" aria-label="${esc(copy.themeSwitchLabel)}">
-      <button type="button" data-set-theme="day" aria-pressed="true">☀ ${esc(copy.themeDayLabel)}</button>
-      <button type="button" data-set-theme="night" aria-pressed="false">☾ ${esc(copy.themeNightLabel)}</button>
+    <div class="util-pill">
+      <button type="button" class="theme-cycle-btn" data-cycle-theme data-day-label="${esc(copy.themeDayLabel)}" data-night-label="${esc(copy.themeNightLabel)}" aria-label="${esc(copy.themeSwitchLabel)}" aria-pressed="false">${esc(copy.themeDayLabel)}</button>
+      <span class="util-dot" aria-hidden="true">·</span>
+      <a class="language-switch" href="${localePath(other, page)}" lang="${other}" hreflang="${other}" aria-label="${esc(copy.languageSwitch)}">${esc(copy.otherLangShort)}</a>
     </div>
-    <a class="language-switch" href="${localePath(other, page)}" lang="${other}" hreflang="${other}" aria-label="${esc(copy.languageSwitch)}">${esc(copy.otherLanguageName)}</a>
-    <a class="btn primary sm" href="${copy.funnelUrl}?from=portal_nav" target="_blank" rel="noopener">${esc(copy.funnelCtaShort)}</a>
+    <a class="quiet-funnel-link" href="${copy.funnelUrl}?from=portal_nav" target="_blank" rel="noopener">${esc(copy.quietFunnelNav)}</a>
   </div>
 </div></header>
 <main>${body}</main>
+<div id="weakQuestionsBookmark" class="weak-bookmark-toast" role="region" aria-live="polite" hidden>
+  ${SVG_BOOKMARK_RIBBON}
+  <a class="weak-bookmark-link" data-weak-bookmark-link data-tpl="${esc(copy.weakBookmarkTpl)}" data-base-href="${copy.funnelUrl}" href="${copy.funnelUrl}?from=portal_weak_bookmark" target="_blank" rel="noopener">${esc(fill(copy.weakBookmarkTpl, { count: '3' }))}</a>
+  <button type="button" class="weak-bookmark-close" data-dismiss-weak-bookmark aria-label="${esc(copy.weakBookmarkDismissLabel)}">×</button>
+</div>
 <footer class="site"><div class="wrap">
   <span>${esc(copy.footerName)}</span>
-  <span>${esc(copy.footerLicense)} · <a href="${url('/about/')}">${esc(copy.footerAbout)}</a> · <a href="${FUNNEL_ORIGIN}/" target="_blank" rel="noopener">${esc(copy.footerCredit)}</a></span>
+  <span>${esc(copy.footerLicense)} · <a href="${url('/labs/')}">${esc(copy.sections.labs)}</a> · <a href="${url('/about/')}">${esc(copy.footerAbout)}</a> · <a href="${FUNNEL_ORIGIN}/?from=portal_footer" target="_blank" rel="noopener">${esc(copy.footerCredit)}</a></span>
 </div></footer>
 <script>window.__IB_Q_STAGES__=${JSON.stringify(Object.fromEntries(questions.map(q => [q.id, q.stageKey])))};</script>
 <script>${PORTAL_RUNTIME_JS}</script>
@@ -1375,35 +1556,50 @@ const docs = walk(CONTENT).map(path => {
 });
 
 /* ---------- Extract 64 Public Questions & Authentic Rubric Checkpoints ---------- */
+function extractQuestionDigest(question) {
+  let lead = '';
+  const fastMatch = question.html.match(/<div class="block fast">[\s\S]*?<p>([\s\S]*?)<\/p>/);
+  const noteMatch = question.html.match(/<div class="note">([\s\S]*?)<\/div>/);
+  if (fastMatch) {
+    lead = stripHtml(fastMatch[1]).replace(/^[“"']|[”"']$/g, '').trim();
+  } else if (noteMatch) {
+    lead = stripHtml(noteMatch[1]).replace(/^先说人话[:：]\s*/, '').trim();
+  }
+  const coreTakeaway = lead
+    ? (lead.length > 175 ? lead.slice(0, 174) + '…' : lead)
+    : question.title;
+  const firstClause = (noteMatch ? stripHtml(noteMatch[1]).replace(/^先说人话[:：]\s*/, '').trim() : lead)
+    .split(/[。！？；]/)[0]
+    .trim();
+  const oneLine = firstClause.length > 48 ? firstClause.slice(0, 47) + '…' : (firstClause || coreTakeaway.slice(0, 46));
+  return { oneLine, coreTakeaway };
+}
+
 function extractCheckpoints(question) {
   const pts = [];
-  const noteMatch = question.html.match(/<div class="note">([\s\S]*?)<\/div>/);
-  if (noteMatch) {
-    const cleanNote = stripHtml(noteMatch[1]).replace(/^先说人话[:：]\s*/, '').trim();
-    if (cleanNote) pts.push(cleanNote.slice(0, 140) + (cleanNote.length > 140 ? '…' : ''));
-  }
   const summaries = [...question.html.matchAll(/<summary[^>]*>([\s\S]*?)<\/summary>/g)]
     .map(m => stripHtml(m[1]).replace(/^Q[:：]\s*/, '').trim())
     .filter(Boolean);
   for (const s of summaries) {
-    if (pts.length >= 4) break;
-    pts.push('追问得分点：' + s);
+    if (pts.length >= 3) break;
+    pts.push(s);
   }
   if (pts.length < 3) {
     const bolds = [...question.html.matchAll(/<b>(\d+\.\s*[^<]{4,68})<\/b>/g)].map(m => stripHtml(m[1]));
     for (const b of bolds) {
-      if (pts.length >= 4) break;
+      if (pts.length >= 3) break;
       pts.push(b);
     }
   }
   if (pts.length === 0 && question.kw) {
-    pts.push('关键考察词：' + question.kw);
+    pts.push(question.kw);
   }
-  return pts.slice(0, 4);
+  return pts.slice(0, 3);
 }
 
 function mapFilterBucket(topic) {
-  if (['harness', 'infer', 'algo'].includes(topic)) return { cat: 'harness', stage: 's1' };
+  if (topic === 'harness') return { cat: 'harness', stage: 's1' };
+  if (['infer', 'algo'].includes(topic)) return { cat: 'infer', stage: 's1' };
   if (['rag', 'ctx'].includes(topic)) return { cat: 'rag', stage: 's2' };
   return { cat: 'eval', stage: 's3' };
 }
@@ -1417,11 +1613,14 @@ for (const question of bank) {
   if (seen.has(key)) continue;
   seen.add(key);
   const { cat, stage } = mapFilterBucket(question.topic);
+  const { oneLine, coreTakeaway } = extractQuestionDigest(question);
   questions.push({
     ...question,
     num: questions.length + 1,
     url: '/questions/q-' + (questions.length + 1) + '/',
     excerpt: stripHtml(question.html),
+    oneLine,
+    coreTakeaway,
     checkpoints: extractCheckpoints(question),
     filterCat: cat,
     stageKey: stage,
@@ -1476,42 +1675,55 @@ function sourceLanguageNotice(locale) {
   return locale.language === 'en' ? `<p class="source-language">${esc(locale.copy.sourceLanguage)}</p>` : '';
 }
 
+function renderMarginFunnelNote(locale, href, isDoc = false) {
+  const { copy } = locale;
+  const prompt = isDoc ? copy.docMarginFunnelCopy : copy.marginFunnelCopy;
+  const cta = isDoc ? copy.docMarginFunnelCta : copy.marginFunnelCta;
+  return `<div class="margin-funnel-note">
+    <div class="margin-funnel-left">${SVG_MARGIN_PEN_ICON}<span>${esc(prompt)}</span></div>
+    <a class="margin-funnel-cta" href="${href}" target="_blank" rel="noopener">${esc(cta)}</a>
+  </div>`;
+}
+
 function renderSwissQuestionRow(question, locale, defaultOpen = false) {
   const { copy, url } = locale;
-  const topic = copy.questionTopics[question.topic] || question.topic;
+  const shortTopic = copy.shortQuestionTopics[question.topic] || copy.questionTopics[question.topic] || question.topic;
+  const freq = question.difficulty >= 5 ? copy.freqHigh : (question.difficulty >= 4 ? copy.freqCore : copy.freqFrequent);
+  const topicMeta = `${shortTopic} · ${freq}`;
   const idxStr = String(question.num).padStart(2, '0');
   const qid = esc(question.id);
+  const openClass = defaultOpen ? ' is-open' : '';
   const openAttr = defaultOpen ? '' : ' hidden';
   const hintAttr = defaultOpen ? ' hidden' : '';
-  const btnText = defaultOpen ? copy.hideMaskBtn : copy.unveilBtn;
+  const btnText = defaultOpen ? copy.collapseBtnLabel : copy.maskBtnLabel;
+  const searchHay = esc([question.title, shortTopic, question.oneLine, question.coreTakeaway, ...question.checkpoints].join(' '));
 
-  return `<div class="swiss-row" data-qid="${qid}" data-cat="${question.filterCat}" data-stage="${question.stageKey}">
-    <div class="swiss-idx">
-      <span class="swiss-no">${idxStr}</span>
-      ${question.difficulty >= 4 ? `<span class="badge seal">P0 · ${'★'.repeat(Math.min(5, question.difficulty))}</span>` : `<span class="badge muted">${esc(topic)}</span>`}
-      <span class="badge online" data-status-badge data-lbl-mastered="${esc(copy.masteredBadge)}" data-lbl-retry="${esc(copy.retryBadge)}" hidden></span>
-    </div>
-    <div class="swiss-main">
-      <h3><a href="${url(question.url)}" lang="zh-CN">${esc(question.title)}</a></h3>
-      <p id="hint-${qid}" class="mask-preview-hint"${hintAttr}>${esc(topic)}${question.company ? ' · ' + esc(question.company) : ''} · ${locale.language === 'en' ? `${question.checkpoints.length} rubric checkpoints masked — formulate a 60s spoken answer before unveiling.` : `${question.checkpoints.length} 个必答得分点已遮罩隐藏，先自己组织 60 秒思路再点击揭开。`}</p>
-      <div id="rubric-${qid}" class="rubric-sheet"${openAttr}>
-        <div class="rh">${esc(copy.rubricHeading)}</div>
-        <ol lang="zh-CN">${question.checkpoints.map(pt => `<li>${esc(pt)}</li>`).join('')}</ol>
-        <div class="rubric-toolbar">
-          <div class="mastery-btns">
-            <button type="button" class="btn sm secondary" data-mark-q="${qid}" data-mark-state="mastered">${esc(copy.markMastered)}</button>
-            <button type="button" class="btn sm subtle" data-mark-q="${qid}" data-mark-state="retry">${esc(copy.markRetry)}</button>
-          </div>
-          <a class="btn sm ghost" href="${url(question.url)}">${esc(copy.readFullBreakdown)}</a>
-        </div>
-        <div class="funnel-inline">
-          <span>${esc(copy.inlineFunnelPrompt)}</span>
-          <a class="btn sm primary" href="${FUNNEL_ORIGIN}/?from=portal_q&amp;q=${encodeURIComponent(question.id)}" target="_blank" rel="noopener">${esc(copy.inlineFunnelBtn)}</a>
+  return `<div class="swiss-row${openClass}" data-qid="${qid}" data-cat="${question.filterCat}" data-stage="${question.stageKey}" data-search="${searchHay}">
+    <div class="swiss-row-bar">
+      <div class="swiss-row-left">
+        <span class="swiss-no">${idxStr}</span>
+        <div class="swiss-title-stack">
+          <h3><a href="${url(question.url)}" lang="zh-CN">${esc(question.title)}</a></h3>
+          <p id="hint-${qid}" class="swiss-sub" lang="zh-CN"${hintAttr}>${esc(question.oneLine)}</p>
         </div>
       </div>
+      <div class="swiss-row-right">
+        <span class="topic-meta">${esc(topicMeta)}</span>
+        <span class="status-pill-inline" data-status-badge data-lbl-mastered="${esc(copy.markedMasteredBadge)}" data-lbl-retry="${esc(copy.markedRetryBadge)}" hidden></span>
+        <button type="button" class="mask-pill-btn" data-toggle-mask="${qid}" data-show-label="${esc(copy.maskBtnLabel)}" data-hide-label="${esc(copy.collapseBtnLabel)}" aria-expanded="${defaultOpen ? 'true' : 'false'}">${esc(btnText)}</button>
+      </div>
     </div>
-    <div class="swiss-side">
-      <button type="button" class="btn sm secondary" data-toggle-mask="${qid}" data-show-label="${esc(copy.unveilBtn)}" data-hide-label="${esc(copy.hideMaskBtn)}">${esc(btnText)}</button>
+    <div id="rubric-${qid}" class="rubric-sheet"${openAttr}>
+      <p class="core-takeaway" lang="zh-CN"><strong>${esc(copy.coreTakeawayPrefix)}</strong>${esc(question.coreTakeaway)}</p>
+      ${question.checkpoints.length > 0 ? `<ol lang="zh-CN">${question.checkpoints.map(pt => `<li>${esc(pt)}</li>`).join('')}</ol>` : ''}
+      <div class="rubric-actions-row">
+        <div class="mastery-btns">
+          <button type="button" class="weak-pill-btn" data-mark-q="${qid}" data-mark-state="retry" data-idle-label="${esc(copy.markRetryShort)}" data-active-label="${esc(copy.markedRetryBadge)}" aria-pressed="false">${esc(copy.markRetryShort)}</button>
+          <button type="button" class="mastered-pill-btn" data-mark-q="${qid}" data-mark-state="mastered" data-idle-label="${esc(copy.markMasteredShort)}" data-active-label="${esc(copy.markedMasteredBadge)}" aria-pressed="false">${esc(copy.markMasteredShort)}</button>
+        </div>
+        <a class="full-breakdown-link" href="${url(question.url)}">${esc(copy.readFullBreakdown)}</a>
+      </div>
+      ${renderMarginFunnelNote(locale, `${FUNNEL_ORIGIN}/?from=portal_q&amp;q=${encodeURIComponent(question.id)}`)}
     </div>
   </div>`;
 }
@@ -1521,16 +1733,18 @@ function renderSwissEssayRow(doc, idx, locale) {
   const view = documentView(doc, locale);
   const minutes = fill(copy.readingTime, { minutes: number(doc.meta.estimated_reading_minutes || 10) });
   return `<div class="swiss-row" data-cat="essays">
-    <div class="swiss-idx">
-      <span class="swiss-kicker">Essay ${String(idx + 1).padStart(2, '0')}</span>
-      <span class="badge muted">${esc(minutes)}</span>
-    </div>
-    <div class="swiss-main">
-      <h3><a href="${url(doc.url)}">${esc(view.title)}</a></h3>
-      <p class="swiss-desc">${esc(view.description)}</p>
-    </div>
-    <div class="swiss-side">
-      <a class="btn sm ghost" href="${url(doc.url)}">${esc(copy.readEssay)}</a>
+    <div class="swiss-row-bar">
+      <div class="swiss-row-left">
+        <span class="swiss-kicker">${String(idx + 1).padStart(2, '0')}</span>
+        <div class="swiss-title-stack">
+          <h3><a href="${url(doc.url)}">${esc(view.title)}</a></h3>
+          <p class="swiss-sub">${esc(view.description)}</p>
+        </div>
+      </div>
+      <div class="swiss-row-right">
+        <span class="topic-meta">${esc(minutes)}</span>
+        <a class="mask-pill-btn" href="${url(doc.url)}">${esc(copy.readEssay)}</a>
+      </div>
     </div>
   </div>`;
 }
@@ -1539,7 +1753,7 @@ function interactiveEvalSandbox(locale) {
   const isEn = locale.language === 'en';
   return `<div class="interactive-fig">
     <div class="interactive-fig-head">
-      <span class="badge accent">${isEn ? 'INTERACTIVE FIGURE · COUNTERFACTUAL GATE' : '交互图解 · 点击对比『伪 AI 填空模板』与『反事实真调用门禁』'}</span>
+      <span class="badge accent">${isEn ? 'Counterfactual Evaluation Gate' : '交互对比 · 反事实真调用门禁'}</span>
       <div class="filter-pills">
         <button type="button" class="filter-pill" data-cf-tab="gate" aria-pressed="true">${isEn ? '✓ Counterfactual Gate' : '✓ 反事实真调用门禁'}</button>
         <button type="button" class="filter-pill" data-cf-tab="trap" aria-pressed="false">${isEn ? '✕ Fake-AI Template Trap' : '✕ 壳通脑假填空陷阱'}</button>
@@ -1586,7 +1800,7 @@ function docPage(doc, locale) {
     : (doc.url.includes('rag') || doc.url.includes('memory')) ? 'rag' : 'harness';
   const relatedQs = questions.filter(q => q.filterCat === targetBucket).slice(0, 2);
   const tocRelatedHtml = relatedQs.length > 0
-    ? `<div class="toc-rel"><div class="t">${isEn ? 'Masked Self-Test Qs' : '关联遮罩自测题'}</div>${relatedQs.map(q => `<a href="${url(q.url)}" lang="zh-CN">Q${String(q.num).padStart(2, '0')} · ${esc(q.title)}</a>`).join('')}</div>`
+    ? `<div class="toc-rel"><div class="t">${isEn ? 'Related Self-Test Qs' : '关联遮罩自测题'}</div>${relatedQs.map(q => `<a href="${url(q.url)}" lang="zh-CN">Q${String(q.num).padStart(2, '0')} · ${esc(q.title)}</a>`).join('')}</div>`
     : '';
 
   const body = `<div class="wrap"><article class="page${toc ? ' with-toc' : ''}">
@@ -1597,13 +1811,7 @@ function docPage(doc, locale) {
       ${sourceLanguageNotice(locale)}
       <div lang="zh-CN">${html}</div>
       ${extraSandbox}
-      <div class="cp-cta" style="margin-top:36px">
-        <div class="cp-cta-copy">
-          <h2>${esc(copy.careerTitle)}</h2>
-          <p>${esc(copy.careerDescription)}</p>
-        </div>
-        <a class="btn primary" href="${FUNNEL_ORIGIN}/?from=portal_doc" target="_blank" rel="noopener">${esc(copy.aboutInterviewBuddy)}</a>
-      </div>
+      <div style="margin-top:32px">${renderMarginFunnelNote(locale, `${FUNNEL_ORIGIN}/?from=portal_doc`, true)}</div>
       ${categoryPage ? `<p style="margin-top:24px"><a href="${url(categoryPage)}">${esc(fill(copy.backToSection, { section: category }))}</a></p>` : ''}
     </div>
   </article></div>`;
@@ -1616,182 +1824,61 @@ function docPage(doc, locale) {
   });
 }
 
-function renderHeroArtwork(locale) {
-  const { copy } = locale;
+function renderQuestionBankSection(locale) {
+  const { copy, number } = locale;
   const isEn = locale.language === 'en';
-  const rawCaption = isEn
-    ? 'raw spoken draft (uncalibrated thought sketch...)'
-    : 'raw spoken draft (未经校准的口述草稿线...)';
-  const leftSub = isEn ? 'Idempotent Retry ✓' : 'Schema 幂等重试 ✓';
-  const midSub = isEn ? 'KV Cache 94% Calibrated' : 'KV Cache 94% 校准';
-  const rightSub = isEn ? 'Dual-Judge κ=0.84' : '反事实敏感度 κ=0.84';
+  const emptyRetryText = isEn
+    ? 'No matching questions found — adjust your filter or mark questions as "Mark Weak" inside any unveiled card.'
+    : '暂无匹配的题目 — 请调整筛选词，或在展开题卡后点击「标为待重练」加入待攻克清单。';
 
-  return `<div class="art-stage">
-    <svg id="heroSketchSvg" class="hero-sketch-svg" viewBox="0 0 540 340" fill="none" role="img" aria-label="Fountain-pen thought sketch calibrated by an engineering magnifier lens">
-      <defs>
-        <clipPath id="heroCalibrationClip">
-          <rect id="lensClipRect" x="0" y="0" width="232" height="192" rx="14" transform="translate(156 64) rotate(-4 116 96)"/>
-        </clipPath>
-        <pattern id="heroMmGrid" width="18" height="18" patternUnits="userSpaceOnUse">
-          <path d="M 18 0 L 0 0 0 18" fill="none" stroke="var(--lens-grid)" stroke-width="0.9"/>
-        </pattern>
-      </defs>
-      <g opacity="0.9">
-        <path d="M58 242 L84 216 M68 248 L96 220 M78 252 L106 224 M90 254 L114 230 M402 98 L428 72 M414 102 L440 76 M426 104 L448 82" stroke="var(--text-muted)" stroke-width="1.1" stroke-linecap="round"/>
-        <path class="pen-sketch-path" pathLength="1" d="M 24 232 C 52 174, 36 112, 86 98 C 134 85, 148 158, 114 184 C 80 210, 70 142, 130 124 C 192 106, 174 52, 228 66 C 280 80, 220 178, 184 162 C 150 146, 208 94, 270 116 C 330 138, 300 226, 254 214 C 208 202, 264 142, 334 146 C 402 150, 384 84, 440 96 C 490 106, 468 188, 424 204 C 384 218, 430 258, 514 232" stroke="var(--text-primary)" stroke-width="1.75" stroke-linecap="round"/>
-        <path d="M 38 240 C 66 200, 92 230, 134 204 M 368 242 C 398 230, 424 252, 462 232" stroke="var(--text-muted)" stroke-width="1.15" stroke-dasharray="3 4" stroke-linecap="round"/>
-        <path d="M 52 58 L 108 42 L 78 80 L 72 65 Z M 72 65 L 108 42" stroke="var(--text-primary)" stroke-width="1.45" stroke-linejoin="round"/>
-        <path d="M 24 74 Q 36 68 46 64" stroke="var(--text-muted)" stroke-width="1.2" stroke-dasharray="3 4" stroke-linecap="round"/>
-        <text x="26" y="294" fill="var(--text-muted)" font-family="var(--font-editorial)" font-style="italic" font-size="13.5">${esc(rawCaption)}</text>
-      </g>
-      <g clip-path="url(#heroCalibrationClip)">
-        <rect x="-80" y="-80" width="700" height="500" fill="var(--lens-bg)"/>
-        <rect x="-80" y="-80" width="700" height="500" fill="url(#heroMmGrid)"/>
-        <path d="M 18 160 L 166 160 L 204 110 L 340 110 L 378 160 L 522 160" stroke="var(--text-accent)" stroke-width="2.2" stroke-linejoin="round"/>
-        <path d="M 26 160 L 56 206 L 154 206 L 166 160 M 166 160 L 204 206 L 340 206 L 378 160 M 378 160 L 402 110 L 508 110 L 522 160" stroke="var(--text-seal)" stroke-width="1.75" stroke-dasharray="5 3" stroke-linejoin="round"/>
-        <rect x="28" y="92" width="136" height="30" rx="6" fill="var(--bg-surface)" stroke="var(--text-accent)" stroke-width="1.35"/>
-        <text x="38" y="111" fill="var(--text-primary)" font-family="var(--font-mono)" font-size="10.8" font-weight="600">agent_loop.py:L42</text>
-        <rect x="28" y="191" width="136" height="28" rx="6" fill="var(--badge-online-bg)" stroke="var(--text-online)" stroke-width="1.25"/>
-        <text x="38" y="209" fill="var(--text-online)" font-family="var(--font-mono)" font-size="10.5" font-weight="600">${esc(leftSub)}</text>
-        <rect x="196" y="92" width="144" height="30" rx="6" fill="var(--bg-surface)" stroke="var(--text-accent)" stroke-width="1.4"/>
-        <text x="208" y="111" fill="var(--text-primary)" font-family="var(--font-mono)" font-size="11.2" font-weight="600">gateway.py:L88 ✓</text>
-        <rect x="196" y="191" width="150" height="28" rx="6" fill="var(--badge-seal-bg)" stroke="var(--text-seal)" stroke-width="1.3"/>
-        <text x="206" y="209" fill="var(--text-seal)" font-family="var(--font-mono)" font-size="10.8" font-weight="600">${esc(midSub)}</text>
-        <rect x="374" y="92" width="136" height="30" rx="6" fill="var(--bg-surface)" stroke="var(--text-accent)" stroke-width="1.35"/>
-        <text x="384" y="111" fill="var(--text-primary)" font-family="var(--font-mono)" font-size="10.8" font-weight="600">eval_gate.py:L119</text>
-        <rect x="374" y="191" width="138" height="28" rx="6" fill="var(--badge-seal-bg)" stroke="var(--text-seal)" stroke-width="1.25"/>
-        <text x="384" y="209" fill="var(--text-seal)" font-family="var(--font-mono)" font-size="10.5" font-weight="600">${esc(rightSub)}</text>
-        <circle cx="166" cy="160" r="4.6" fill="var(--text-online)"/>
-        <circle cx="378" cy="160" r="4.6" fill="var(--text-accent)"/>
-      </g>
-      <g id="lensFrameGroup" transform="translate(156 64) rotate(-4 116 96)">
-        <rect id="lensOuterRect" x="0" y="0" width="232" height="192" rx="14" stroke="var(--text-primary)" stroke-width="1.7"/>
-        <path id="lensVernierTicks" d="M20 0 V-6 M40 0 V-4 M60 0 V-6 M80 0 V-4 M100 0 V-8 M120 0 V-4 M140 0 V-6 M160 0 V-4 M180 0 V-6 M200 0 V-4" stroke="var(--text-accent)" stroke-width="1.3" stroke-linecap="round"/>
-        <text id="lensFollowLabel" x="12" y="179" fill="var(--text-accent)" font-family="var(--font-mono)" font-size="10.8">${esc(copy.lensHint)}</text>
-      </g>
-    </svg>
-    <div class="tape-collage-note">
-      <div class="tape-strip" aria-hidden="true"></div>
-      <span style="color:var(--text-seal)">●</span> ${esc(copy.tapeNote)}
+  return `<div class="bank-toolbar">
+    <div class="filter-pills" role="toolbar" aria-label="Question category filter">
+      <button type="button" class="filter-pill" data-filter-cat="all" aria-pressed="true">${esc(copy.filterAllV32)} (${number(questions.length)})</button>
+      <button type="button" class="filter-pill" data-filter-cat="harness" aria-pressed="false">${esc(copy.filterHarnessV32)}</button>
+      <button type="button" class="filter-pill" data-filter-cat="rag" aria-pressed="false">${esc(copy.filterRagV32)}</button>
+      <button type="button" class="filter-pill" data-filter-cat="infer" aria-pressed="false">${esc(copy.filterInferV32)}</button>
+      <button type="button" class="filter-pill" data-filter-cat="eval" aria-pressed="false">${esc(copy.filterEvalV32)}</button>
+      <button type="button" class="filter-pill" data-filter-cat="retry" aria-pressed="false">${esc(copy.filterRetryV32)}</button>
+    </div>
+    <input type="search" class="live-q-search" data-live-q-search placeholder="${esc(copy.liveSearchPlaceholder)}" aria-label="${esc(copy.liveSearchPlaceholder)}">
+  </div>
+  <div class="ghost-list-wrap">
+    <div class="swiss-table" data-question-table>
+      ${questions.map((q, idx) => renderSwissQuestionRow(q, locale, idx === 0)).join('\n')}
+      <div class="swiss-empty-hint" hidden>${esc(emptyRetryText)}</div>
     </div>
   </div>`;
 }
 
 function homePage(locale) {
-  const { copy, url, number } = locale;
-  const s1Count = questions.filter(q => q.stageKey === 's1').length;
-  const s2Count = questions.filter(q => q.stageKey === 's2').length;
-  const s3Count = questions.filter(q => q.stageKey === 's3').length;
-  const isEn = locale.language === 'en';
-  const homeEssays = essays.slice(0, 4);
-  const homeHarnessQs = questions.filter(q => q.filterCat === 'harness').slice(0, 5);
-  const homeRagQs = questions.filter(q => q.filterCat === 'rag').slice(0, 5);
-  const homeEvalQs = questions.filter(q => q.filterCat === 'eval').slice(0, 4);
-  const homeQuestions = [...homeRagQs.slice(0, 2), ...homeHarnessQs, ...homeRagQs.slice(2), ...homeEvalQs];
-  const emptyRetryText = isEn
-    ? 'No questions marked "Needs Retry" yet — unveil any question mask and click "↻ Needs Retry" to queue it here.'
-    : '当前暂无标记为「需重练」的题目 — 先揭开任意题目遮罩自测并点击「↻ 加入需重练」即可在此聚焦复盘。';
+  const { copy, url } = locale;
+  const pathDocs = docs.filter(d => d.category === 'paths');
+  const companionDocs = [...pathDocs, ...essays.slice(0, 5)];
 
-  const body = `<section class="hero-editorial"><div class="wrap hero-grid">
-  <div>
-    <p class="kicker">${esc(copy.heroKicker)}</p>
-    <h1>${esc(copy.heroLead)}<span class="red-loop-word">${esc(copy.heroAccent)}<svg class="red-loop-svg" viewBox="0 0 210 64" preserveAspectRatio="none" fill="none" aria-hidden="true"><path class="red-pen-stroke" pathLength="1" d="M12 34 C 8 12, 60 5, 112 7 C 166 9, 200 18, 196 35 C 192 52, 138 59, 86 57 C 34 55, 6 44, 15 27 C 23 14, 84 10, 145 13" stroke="var(--text-seal)" stroke-width="1.9" vector-effect="non-scaling-stroke" stroke-linecap="round"/></svg></span>${esc(copy.heroTail)}</h1>
-    <div class="mentor-note-row">
-      ${SVG_CARVED_SEAL(isEn ? 'CODE' : '代码', isEn ? 'PROOF' : '实证')}
-      <div class="mentor-note-copy">
-        <svg width="210" height="12" viewBox="0 0 220 14" fill="none" aria-hidden="true"><path class="red-pen-stroke" pathLength="1" d="M3 9 C 42 3, 98 11, 152 5 C 182 2, 204 8, 217 6 M 18 12 C 74 7, 148 12, 206 9" stroke="var(--text-seal)" stroke-width="1.65" stroke-linecap="round"/></svg>
-        <span>✒ ${esc(copy.heroRedNote)}</span>
-      </div>
+  const body = `<div class="wrap">
+  <section class="hero-drygoods">
+    <div class="hero-drygoods-copy">
+      <h1>${esc(copy.heroTitleV32)}</h1>
+      <p>${esc(copy.heroSubtitleV32)}</p>
     </div>
-    <p class="hero-lead">${esc(copy.heroDescription)}</p>
-    <div class="cta-row">
-      <a class="btn primary" href="#self-test-directory">${esc(copy.startPath)} <span class="arr">↓</span></a>
-      <a class="btn secondary" href="${url('/paths/ai-agent-engineer-0-1/')}">${esc(copy.browseGuides)}</a>
-    </div>
-    <div class="hero-stats">
-      <span>${esc(copy.heroStat1)}</span>
-      <span>${esc(copy.heroStat2)}</span>
-      <span class="seal-stat">${esc(copy.heroStat3)}</span>
-    </div>
-  </div>
-  ${renderHeroArtwork(locale)}
-</div></section>
-
-<div class="wrap">
-  <section class="block" id="roadmap-strip">
-    <div class="sec-head">
-      <h2>${esc(copy.roadmapTitle)}</h2>
-      <span class="sec-sub">${esc(copy.roadmapSub)}</span>
-    </div>
-    <div class="roadmap-grid">
-      <a class="stage-card s1" href="${url('/paths/ai-agent-engineer-0-1/')}">
-        <div>
-          <div class="stage-top"><span class="stage-tag">STAGE 01</span>${SVG_DOODLE_NOTEBOOK}</div>
-          <h3>${esc(copy.stage1Title)}</h3>
-          <p>${esc(copy.stage1Body)}</p>
-        </div>
-        <span class="stage-foot" data-stage-stat="s1" data-prefix="${isEn ? s1Count + ' Qs · Mastered ' : s1Count + ' 道核心题 · 本地已掌握 '}">${isEn ? `${s1Count} Qs · Mastered 0 / ${s1Count}` : `${s1Count} 道核心题 · 本地已掌握 0 / ${s1Count}`}</span>
-      </a>
-      <a class="stage-card s2" href="${url('/guides/rag-recall-debug/')}">
-        <div>
-          <div class="stage-top"><span class="stage-tag">STAGE 02</span>${SVG_DOODLE_KEY}</div>
-          <h3>${esc(copy.stage2Title)}</h3>
-          <p>${esc(copy.stage2Body)}</p>
-        </div>
-        <span class="stage-foot" data-stage-stat="s2" data-prefix="${isEn ? s2Count + ' Qs · Mastered ' : s2Count + ' 道核心题 · 本地已掌握 '}">${isEn ? `${s2Count} Qs · Mastered 0 / ${s2Count}` : `${s2Count} 道核心题 · 本地已掌握 0 / ${s2Count}`}</span>
-      </a>
-      <a class="stage-card s3" href="${url('/guides/anti-fake-ai-eval/')}">
-        <div>
-          <div class="stage-top"><span class="stage-tag">STAGE 03</span>${SVG_DOODLE_FORK}</div>
-          <h3>${esc(copy.stage3Title)}</h3>
-          <p>${esc(copy.stage3Body)}</p>
-        </div>
-        <span class="stage-foot" data-stage-stat="s3" data-prefix="${isEn ? s3Count + ' Qs · Mastered ' : s3Count + ' 道核心题 · 本地已掌握 '}">${isEn ? `${s3Count} Qs · Mastered 0 / ${s3Count}` : `${s3Count} 道核心题 · 本地已掌握 0 / ${s3Count}`}</span>
-      </a>
-    </div>
+    ${SVG_HERO_NOTEBOOK_DOODLE}
   </section>
 
-  <section class="block" id="self-test-directory">
-    <div class="sec-head">
-      <h2>${esc(copy.directoryTitle)}</h2>
-      <div class="filter-pills" role="toolbar" aria-label="Category filter">
-        <button type="button" class="filter-pill" data-filter-cat="all" aria-pressed="true">${esc(copy.filterAll)} (${number(homeQuestions.length + homeEssays.length)})</button>
-        <button type="button" class="filter-pill" data-filter-cat="harness" aria-pressed="false">${esc(copy.filterHarness)} (${number(homeHarnessQs.length)})</button>
-        <button type="button" class="filter-pill" data-filter-cat="rag" aria-pressed="false">${esc(copy.filterRag)} (${number(homeRagQs.length)})</button>
-        <button type="button" class="filter-pill" data-filter-cat="eval" aria-pressed="false">${esc(copy.filterEval)} (${number(homeEvalQs.length)})</button>
-        <button type="button" class="filter-pill" data-filter-cat="essays" aria-pressed="false">${esc(copy.filterEssays)} (${number(homeEssays.length)})</button>
-        <button type="button" class="filter-pill" data-filter-cat="retry" aria-pressed="false">${esc(copy.filterRetry)}</button>
-      </div>
-    </div>
-    <div class="ghost-list-wrap">
-      <div class="swiss-table">
-        ${homeEssays.map((doc, idx) => renderSwissEssayRow(doc, idx, locale)).join('\n')}
-        ${homeQuestions.map((q, idx) => renderSwissQuestionRow(q, locale, idx === 0)).join('\n')}
-        <div class="swiss-empty-hint" hidden>${esc(emptyRetryText)}</div>
-      </div>
-    </div>
-    <p style="margin-top:22px"><a class="btn secondary" href="${url('/questions/')}">${isEn ? `Browse All ${questions.length} Self-Test Questions →` : `进入完整 64 题遮罩自测题库 →`}</a></p>
+  <section class="block" id="self-test-directory" style="padding-top:8px">
+    ${renderQuestionBankSection(locale)}
   </section>
 
-  <section class="block">
+  <section class="block" id="companion-guides">
     <div class="sec-head">
-      <h2>${esc(copy.featured)}</h2>
-      <a class="btn sm ghost" href="${url('/guides/')}">${esc(copy.readEssay)}</a>
+      <h2>${esc(copy.companionSectionTitle)}</h2>
+      <a class="mask-pill-btn" href="${url('/guides/')}">${esc(copy.companionSectionLink)}</a>
     </div>
-    <div class="grid3">${essays.slice(0, 6).map(doc => documentCard(doc, locale)).join('')}</div>
-  </section>
-
-  <section class="block">
-    <div class="cp-cta">
-      <div class="cp-cta-copy">
-        <h2>${esc(copy.careerTitle)}</h2>
-        <p>${esc(copy.careerDescription)}</p>
-      </div>
-      <a class="btn primary" href="${FUNNEL_ORIGIN}/?from=portal_footer" target="_blank" rel="noopener">${esc(copy.aboutInterviewBuddy)}</a>
+    <div class="swiss-table">
+      ${companionDocs.map((doc, idx) => renderSwissEssayRow(doc, idx, locale)).join('\n')}
     </div>
   </section>
 </div>`;
-  writePage(locale, '/', { title: copy.sections.home, desc: copy.homeDescription, body, activeNav: '/' });
+  writePage(locale, '/', { title: copy.heroTitleV32, desc: copy.homeDescription, body, activeNav: '/questions/' });
 }
 
 function sectionPage(category, locale) {
@@ -1800,7 +1887,7 @@ function sectionPage(category, locale) {
   const title = copy.sections[category];
   const desc = copy.sectionDescriptions[category];
   const items = docs.filter(doc => doc.category === category);
-  const body = `<div class="wrap"><div class="list-head"><p class="kicker">agent-interview.icu · ${esc(category.toUpperCase())}</p><h1>${esc(title)}</h1><p>${esc(desc)}</p></div>
+  const body = `<div class="wrap"><div class="list-head"><h1>${esc(title)}</h1><p>${esc(desc)}</p></div>
   <section class="block"><div class="swiss-table">${items.map((doc, idx) => renderSwissEssayRow(doc, idx, locale)).join('\n')}</div></section></div>`;
   writePage(locale, page, { title, desc, body, activeNav: page });
 }
@@ -1813,34 +1900,17 @@ function questionDifficulty(question, locale) {
 function questionPages(locale) {
   const { copy, url, number } = locale;
   const topicName = question => copy.questionTopics[question.topic] || question.topic;
-  const s1Count = questions.filter(q => q.stageKey === 's1').length;
-  const s2Count = questions.filter(q => q.stageKey === 's2').length;
-  const s3Count = questions.filter(q => q.stageKey === 's3').length;
-
   const title = copy.sections.questions;
-  const count = fill(copy.publicQuestionCount, { count: number(questions.length), total: number(bank.length) });
   const body = `<div class="wrap">
-    <div class="list-head">
-      <p class="kicker">Frosted Xuan-Paper Self-Test Bank · localStorage Mastery</p>
-      <h1>${esc(title)}</h1>
-      <p>${esc(count)}</p>
-    </div>
-    <section class="block">
-      <div class="sec-head" style="margin-bottom:18px">
-        <div class="filter-pills" role="toolbar" aria-label="Question category filter">
-          <button type="button" class="filter-pill" data-filter-cat="all" aria-pressed="true">${esc(copy.filterAll)} (${number(questions.length)})</button>
-          <button type="button" class="filter-pill" data-filter-cat="harness" aria-pressed="false">${esc(copy.filterHarness)} (${number(s1Count)})</button>
-          <button type="button" class="filter-pill" data-filter-cat="rag" aria-pressed="false">${esc(copy.filterRag)} (${number(s2Count)})</button>
-          <button type="button" class="filter-pill" data-filter-cat="eval" aria-pressed="false">${esc(copy.filterEval)} (${number(s3Count)})</button>
-          <button type="button" class="filter-pill" data-filter-cat="retry" aria-pressed="false">${esc(copy.filterRetry)}</button>
-        </div>
+    <section class="hero-drygoods">
+      <div class="hero-drygoods-copy">
+        <h1>${esc(copy.heroTitleV32)}</h1>
+        <p>${esc(copy.heroSubtitleV32)}</p>
       </div>
-      <div class="ghost-list-wrap">
-        <div class="swiss-table">
-          ${questions.map((q, idx) => renderSwissQuestionRow(q, locale, idx === 0)).join('\n')}
-          <div class="swiss-empty-hint" hidden>${esc(locale.language === 'en' ? 'No questions marked "Needs Retry" yet — unveil any question mask and click "↻ Needs Retry" to queue it here.' : '当前暂无标记为「需重练」的题目 — 先揭开任意题目遮罩自测并点击「↻ 加入需重练」即可在此聚焦复盘。')}</div>
-        </div>
-      </div>
+      ${SVG_HERO_NOTEBOOK_DOODLE}
+    </section>
+    <section class="block" style="padding-top:8px">
+      ${renderQuestionBankSection(locale)}
     </section>
   </div>`;
   writePage(locale, '/questions/', { title, desc: copy.questionListDescription, body, activeNav: '/questions/' });
@@ -1852,15 +1922,13 @@ function questionPages(locale) {
       <h1 lang="zh-CN">${esc(question.title)}</h1>
       <div class="pmeta">${esc(copy.sections.questions)} · ${esc(topic)} · ${questionDifficulty(question, locale)}${question.company ? ' · ' + esc(question.company) : ''}</div>
       ${sourceLanguageNotice(locale)}
-      <div class="funnel-inline" style="margin-bottom:22px">
-        <div class="mastery-btns">
-          <button type="button" class="btn sm secondary" data-mark-q="${qid}" data-mark-state="mastered">${esc(copy.markMastered)}</button>
-          <button type="button" class="btn sm subtle" data-mark-q="${qid}" data-mark-state="retry">${esc(copy.markRetry)}</button>
-        </div>
-        <a class="btn sm primary" href="${FUNNEL_ORIGIN}/?from=portal_q_detail&amp;q=${encodeURIComponent(question.id)}" target="_blank" rel="noopener">${esc(copy.inlineFunnelBtn)}</a>
+      <div class="mastery-btns" style="margin-bottom:22px">
+        <button type="button" class="weak-pill-btn" data-mark-q="${qid}" data-mark-state="retry" data-idle-label="${esc(copy.markRetryShort)}" data-active-label="${esc(copy.markedRetryBadge)}" aria-pressed="false">${esc(copy.markRetryShort)}</button>
+        <button type="button" class="mastered-pill-btn" data-mark-q="${qid}" data-mark-state="mastered" data-idle-label="${esc(copy.markMasteredShort)}" data-active-label="${esc(copy.markedMasteredBadge)}" aria-pressed="false">${esc(copy.markMasteredShort)}</button>
       </div>
       <div class="bank-answer" lang="zh-CN">${SD_MARKER_DEFS}${transformAnswer(question.html)}</div>
       <p style="margin-top:26px"><a href="${url('/questions/')}">${esc(copy.backToQuestions)}</a></p>
+      <div style="margin-top:20px">${renderMarginFunnelNote(locale, `${FUNNEL_ORIGIN}/?from=portal_q_detail&amp;q=${encodeURIComponent(question.id)}`)}</div>
     </div></article></div>`;
     writePage(locale, question.url, {
       title: fill(copy.questionTitle, { number: number(i + 1), title: question.title }),
@@ -1898,7 +1966,7 @@ function searchPage(locale) {
     language, index: url('/search.json'), categories: copy.sections, loading: copy.searchLoading,
     empty: copy.searchNoResults, one: copy.searchOneResult, many: copy.searchManyResults, unavailable: copy.searchUnavailable,
   }).replace(/</g, '\\u003c');
-  const body = `<div class="wrap"><div class="list-head"><p class="kicker">Instant Local Full-Text Index</p><h1>${esc(copy.sections.search)}</h1>
+  const body = `<div class="wrap"><div class="list-head"><h1>${esc(copy.sections.search)}</h1>
     <p>${esc(copy.searchDescription)}</p>
     <form class="search-form" action="${url('/search/')}" role="search">
       <input name="q" type="search" required aria-label="${esc(copy.searchLabel)}" placeholder="${esc(copy.searchPlaceholder)}">
@@ -1993,10 +2061,9 @@ ${urls.flatMap(page => LANGUAGES.map(language => `  <url>
 write('robots.txt', `User-agent: *\nAllow: /\nSitemap: ${SITE}/sitemap.xml\n`);
 write('favicon.svg', `<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32" fill="none">
   <rect width="32" height="32" rx="7" fill="#F6F3EC"/>
-  <rect x="3" y="3" width="26" height="26" rx="6" stroke="#1C1A17" stroke-width="1.8"/>
-  <path d="M9 22.5C11.8 15.5 15.2 11 23 9.5" stroke="#1C1A17" stroke-width="1.8" stroke-linecap="round"/>
-  <circle cx="23" cy="9.5" r="2.8" fill="#A8382B"/>
-  <circle cx="9" cy="22.5" r="2.2" stroke="#2A5568" stroke-width="1.6"/>
+  <path d="M6 8.5C6 7.4 6.9 6.5 8 6.5H15.2V25H8C6.9 25 6 24.1 6 23V8.5Z" stroke="#1C1A17" stroke-width="1.8"/>
+  <path d="M26 8.5C26 7.4 25.1 6.5 24 6.5H16.8V25H24C25.1 25 26 24.1 26 23V8.5Z" stroke="#1C1A17" stroke-width="1.8"/>
+  <path d="M9.5 12H13M19 12H22.5" stroke="#A8382B" stroke-width="1.7" stroke-linecap="round"/>
 </svg>`);
 
 console.log(`[portal] ${urls.length} pages per language, ${docs.length} articles and ${questions.length} public questions → ${DIST}`);

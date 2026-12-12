@@ -97,6 +97,7 @@ def test_cli_exposes_exact_8_command_groups_and_retires_legacy_bloat() -> None:
     assert public_commands == EIGHT_COMMAND_GROUPS == (
         "pair",
         "daemon",
+        "agent",
         "policy",
         "research",
         "plugin",

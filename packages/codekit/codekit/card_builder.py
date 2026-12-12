@@ -422,11 +422,31 @@ def build_deep_card(
                 "provenance": "repository_observation",
             }
         )
+    if not decisions:
+        for d in rep.get("decisions") or ():
+            if not isinstance(d, Mapping):
+                continue
+            ev = _normalize_evidence(root, d.get("citations") or d.get("evidence") or (), allow_excerpts=allow_excerpts)
+            decisions.append(
+                {
+                    "title": str(d.get("title") or "Architecture decision"),
+                    "rationale": str(d.get("rationale") or d.get("text") or ""),
+                    "tradeoff": str(d.get("tradeoff")) if d.get("tradeoff") else None,
+                    "citations": ev,
+                    "provenance": "repository_observation",
+                }
+            )
 
     weak_points: list[dict[str, Any]] = []
     for issue in rep.get("issues") or ():
-        ev = _normalize_evidence(root, issue.get("citations") or (), allow_excerpts=allow_excerpts)
-        followups = [str(q) for q in (issue.get("interview_questions") or ()) if str(q).strip()] or [
+        if not isinstance(issue, Mapping):
+            continue
+        ev = _normalize_evidence(root, issue.get("citations") or issue.get("evidence") or (), allow_excerpts=allow_excerpts)
+        followups = [
+            str(q)
+            for q in (issue.get("interview_questions") or issue.get("followups") or ())
+            if str(q).strip()
+        ] or [
             f"针对问题「{issue.get('title', '')}」，你会如何验证与改进？"
         ]
         weak_points.append(

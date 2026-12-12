@@ -23,6 +23,7 @@ import {
   X,
 } from "lucide-react";
 import { useLocale, useT } from "../../i18n";
+import { ComposerSwallowDoodle } from "../kit/ConsoleArtwork";
 import { Icon as KitIcon } from "../kit/Icon";
 import { HoldToTalkButton } from "../voice/HoldToTalkButton";
 import { AddContextPopover } from "./AddContextPopover";
@@ -208,6 +209,7 @@ export default function Composer({
   onSelectModel,
   sessionId,
   sessionModelId,
+  showPaperSwallow = false,
 }: {
   input: string;
   put: (text: string) => void;
@@ -264,6 +266,7 @@ export default function Composer({
   onSelectModel?: (model: ModelOption | null) => void;
   sessionId?: number;
   sessionModelId?: string | null;
+  showPaperSwallow?: boolean;
 }) {
   const t = useT();
   const english = useLocale() === "en";
@@ -713,6 +716,7 @@ export default function Composer({
       <form
         data-tour-id="composer"
         className={`ia-chat-composer-box${mockMode?.active ? " is-mock-answer" : ""}${dragActive ? " is-drag-active" : ""}`}
+        data-airy-empty={showPaperSwallow ? "true" : undefined}
         onDragOver={handleDragOver}
         onDragLeave={handleDragLeave}
         onDrop={handleDrop}
@@ -721,6 +725,7 @@ export default function Composer({
           send();
         }}
       >
+        {showPaperSwallow ? <ComposerSwallowDoodle /> : null}
         {onAddFiles && (
           <input
             ref={(el) => {
@@ -1127,8 +1132,8 @@ export default function Composer({
                     `${activeSkills.map((s) => s.command).join(" + ")} ready: press Enter to launch, or add specifics…`,
                   )
                 : label(
-                    "直接提问，可自然提及项目名/GitHub 链接，或输入 / 组合多项面试技能…",
-                    "Ask anything, mention projects or GitHub URLs naturally, or type / to combine skills…",
+                    "输入项目细节、粘贴目标 JD，或直接开口讲思路…",
+                    "Share project details, paste a target JD, or hold to speak…",
                   ))
           }
         />
@@ -1154,7 +1159,7 @@ export default function Composer({
               }}
             >
               <KitIcon name="plus" size={14} />
-              <span className="ia-composer-toolbar-label">{label("添加上下文", "Add Context")}</span>
+              <span className="ia-composer-toolbar-label">{label("挂载简历或代码", "Attach Resume or Code")}</span>
             </button>
 
             <button

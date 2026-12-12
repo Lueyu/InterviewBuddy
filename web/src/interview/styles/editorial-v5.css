@@ -746,6 +746,7 @@
 .interview-app .ib-v5-page-title-block {
   display: flex;
   flex-direction: column;
+  align-items: flex-start;
   gap: 4px;
   min-width: 0;
   flex: 1 1 320px;
@@ -933,5 +934,982 @@
   .interview-app .ib-v5-input {
     font-size: 16px;
     min-height: 44px;
+  }
+}
+
+
+/* ==========================================================================
+ * InterviewBuddy v3.2 Slice 2 — "字少意浓 × 笔墨纸温" 5-Hub Console Craft
+ * Procedural Xuan-Paper Grain, Rectilinear Manuscript Corner Brackets,
+ * Sidebar Curved Cinnabar Brush Mark, Spot Doodles, Carved Seal & Swiss Hairlines
+ * ========================================================================== */
+
+.interview-app {
+  --ib-brush-amber: #efe1c4;
+  --ib-brush-celadon: #cbe6d8;
+  --ib-brush-cinnabar: #f4d3ce;
+}
+
+.interview-app[data-theme="dark"],
+.interview-app.is-dark,
+[data-editorial-theme="night"] .interview-app,
+[data-theme="dark"] .interview-app {
+  --ib-brush-amber: rgba(212, 162, 89, 0.24);
+  --ib-brush-celadon: rgba(94, 194, 149, 0.22);
+  --ib-brush-cinnabar: rgba(228, 124, 112, 0.24);
+}
+
+.interview-app .ib-v32-sr-only,
+.interview-app .ib-v32-sr-feedback {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* 1. Subtle Xuan-Paper Grain & Rectilinear Manuscript Corner Brackets */
+.interview-app .ib-v32-paper-stage {
+  position: relative;
+  background-color: var(--bg-paper, #f6f3ec);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.42 0 0 0 0 0.39 0 0 0 0 0.34 0 0 0 0.032 0'/%3E%3C/filter%3E%3Crect width='180' height='180' filter='url(%23g)'/%3E%3C/svg%3E");
+}
+
+.interview-app .ib-v32-stationery-backdrop {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+  z-index: 0;
+}
+
+.interview-app .ib-v32-stationery-corners {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* 2. Artistic Sidebar: Curved Cinnabar Brush Stroke, Watermark & 1-Line Pack Pill */
+.interview-app .ia-nav .ia-nav-active-bar[data-brush-bar="true"] {
+  background: transparent !important;
+  box-shadow: none !important;
+  width: 6px;
+  left: 5px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.interview-app .ib-v32-rail-craft-foot {
+  margin-top: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  padding-top: 6px;
+}
+
+.interview-app .ib-v32-rail-watermark {
+  display: block;
+  width: 184px;
+  max-width: 100%;
+  height: 54px;
+  margin: 0 auto -6px;
+  pointer-events: none;
+}
+
+.interview-app .ib-v32-rail-pack-switcher {
+  position: relative;
+  width: 100%;
+}
+
+.interview-app .ib-v32-rail-pack-pill {
+  width: 100%;
+  min-height: 36px;
+  padding: 6px 11px;
+  border-radius: 8px;
+  border: 1px solid var(--border-hairline, #ddd7c8);
+  background-color: var(--bg-surface, #fffefa);
+  color: var(--text-primary, #1c1a17);
+  font-size: 12.5px;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  cursor: pointer;
+  transition: border-color 140ms ease, background-color 140ms ease;
+}
+
+.interview-app .ib-v32-rail-pack-pill:hover:not(:disabled) {
+  border-color: var(--border-strong, #c5bda9);
+}
+
+.interview-app .ib-v32-rail-pack-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.interview-app .ib-v32-rail-pack-caret {
+  color: var(--text-muted, #787166);
+  font-size: 12px;
+  flex-shrink: 0;
+}
+
+.interview-app .ib-v32-rail-pack-menu {
+  bottom: calc(100% + 6px) !important;
+  top: auto !important;
+  left: 0 !important;
+  right: 0 !important;
+  min-width: 210px;
+  z-index: 65;
+  background-color: var(--bg-surface, #fffefa) !important;
+}
+
+.interview-app .ib-v32-rail-feedback-btn {
+  background: transparent;
+  border: 0;
+  border-bottom: 1px dashed var(--border-strong, #c5bda9);
+  padding: 0;
+  cursor: pointer;
+  font-family: inherit;
+}
+
+/* 3. Airy Topbar Diet (<= 5 Controls, Compact Idle Task Trigger) */
+.interview-app .ia-task-center-trigger:not(.has-active):not(.has-errors) .ia-tc-trigger-label {
+  display: none;
+}
+
+.interview-app .ib-v32-icon-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  border: 1px solid var(--border-hairline, #ddd7c8);
+  background-color: var(--bg-surface, #fffefa);
+  color: var(--text-secondary, #57524a);
+  cursor: pointer;
+}
+
+.interview-app .ib-v32-icon-pill.is-active {
+  border-color: var(--text-accent, #2a5568);
+  color: var(--text-accent, #2a5568);
+}
+
+.interview-app .ib-v32-drawer-sec-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary, #1c1a17);
+}
+
+/* 4. Hub 1 (/chat) Empty State: Fountain-Pen Doodle, Warm Brush & Paper Swallow */
+.interview-app .ib-v5-feynman-strip.is-compact {
+  justify-content: flex-end;
+  padding: 6px 14px;
+  background: transparent;
+}
+
+.interview-app .ib-v32-airy-empty-hero {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: 18px;
+  padding: 36px 16px 16px;
+  max-width: 720px;
+  margin: 0 auto;
+}
+
+.interview-app .ib-v32-spot-doodle {
+  flex-shrink: 0;
+  max-width: 100%;
+  height: auto;
+}
+
+.interview-app .ib-v32-empty-greeting {
+  margin: 0 !important;
+  font-family: var(--font-serif) !important;
+  font-size: clamp(24px, 2.5vw, 32px) !important;
+  font-weight: 500 !important;
+  line-height: 1.32 !important;
+  letter-spacing: -0.01em;
+  color: var(--text-primary, #1c1a17);
+}
+
+.interview-app .ib-v32-greeting-wrap {
+  position: relative;
+  display: inline-block;
+  padding: 0 4px;
+}
+
+.interview-app .ib-v32-greeting-brush {
+  position: absolute;
+  left: 50%;
+  bottom: 1px;
+  transform: translateX(-50%);
+  pointer-events: none;
+  z-index: 0;
+}
+
+.interview-app .ib-v32-greeting-wrap > span {
+  position: relative;
+  z-index: 1;
+}
+
+.interview-app .ib-v32-subtle-intake-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 14px;
+  border-radius: 999px;
+  border: 1px dashed var(--border-strong, #c5bda9);
+  background-color: var(--bg-canvas, #faf8f3);
+  color: var(--text-accent, #2a5568);
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.interview-app .ib-v32-empty-pills {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  max-width: 680px;
+}
+
+.interview-app .ib-v32-quick-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 16px;
+  border-radius: 999px;
+  border: 1px solid var(--border-hairline, #ddd7c8);
+  background-color: var(--bg-surface, #fffefa);
+  color: var(--text-secondary, #57524a);
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: border-color 140ms ease, color 140ms ease, transform 140ms ease;
+}
+
+.interview-app .ib-v32-quick-pill:hover {
+  border-color: var(--text-primary, #1c1a17);
+  color: var(--text-primary, #1c1a17);
+}
+
+.interview-app .ia-chat-composer-box[data-airy-empty="true"] {
+  position: relative;
+  overflow: visible;
+}
+
+.interview-app .ib-v32-composer-swallow {
+  position: absolute;
+  top: -18px;
+  right: 12px;
+  width: 46px;
+  height: 32px;
+  pointer-events: none;
+  z-index: 3;
+}
+
+/* 5. Console Canvas, Hub Headers, Defense Bar, Carved Seal & Disclosure Pill */
+.interview-app .ib-v32-console-canvas {
+  width: min(900px, calc(100% - 48px));
+  margin: 0 auto;
+  padding: 32px 0 56px;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  position: relative;
+}
+
+.interview-app .ib-v32-hub-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px 20px;
+  min-width: 0;
+}
+
+.interview-app .ib-v32-library-head {
+  margin-bottom: 14px;
+}
+
+.interview-app .ib-v32-hub-head-left {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 16px;
+  min-width: 0;
+}
+
+.interview-app .ib-v32-hub-title-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.interview-app .ib-v32-hub-title {
+  margin: 0;
+  font-family: var(--font-serif);
+  font-size: clamp(24px, 2.4vw, 28px);
+  font-weight: 500;
+  line-height: 1.25;
+  letter-spacing: -0.015em;
+  color: var(--text-primary, #1c1a17);
+}
+
+.interview-app .ib-v32-hub-sub {
+  margin: 0;
+  font-size: 13.5px;
+  color: var(--text-muted, #787166);
+}
+
+.interview-app .ib-v32-defense-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+  padding: 13px 20px;
+  border-radius: 14px;
+  border: 1px solid var(--border-hairline, #ddd7c8);
+  background-color: var(--bg-surface, #fffefa);
+}
+
+.interview-app .ib-v32-defense-left {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.interview-app .ib-v32-defense-title {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-primary, #1c1a17);
+}
+
+.interview-app .ib-v32-status-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.interview-app .ib-v32-status-chip.is-ready {
+  background-color: var(--text-online-bg, #e6f2ec);
+  color: var(--text-online, #216e4e);
+}
+
+.interview-app .ib-v32-status-chip.is-warn {
+  background-color: var(--text-amber-bg, #f6ecd8);
+  color: var(--text-amber, #7a4e14);
+}
+
+.interview-app .ib-v32-quiet-action {
+  color: var(--text-accent, #2a5568);
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.interview-app .ib-v32-quiet-action:hover {
+  text-decoration: underline;
+}
+
+.interview-app .ib-v32-narrative-card {
+  position: relative;
+  padding: 22px 24px;
+  border-radius: 16px;
+  gap: 16px;
+}
+
+.interview-app .ib-v32-carved-seal {
+  position: absolute;
+  top: 14px;
+  right: 18px;
+  width: 48px;
+  height: 48px;
+  transform: rotate(-6deg);
+  pointer-events: none;
+  opacity: 0.9;
+}
+
+.interview-app .ib-v32-narrative-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 14px;
+  padding-right: 60px;
+}
+
+.interview-app .ib-v32-narrative-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.interview-app .ib-v32-narrative-pill {
+  height: 32px;
+  padding: 0 13px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  background-color: var(--bg-canvas, #faf8f3);
+  color: var(--text-secondary, #57524a);
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.interview-app .ib-v32-narrative-pill.is-active {
+  background-color: var(--bg-cta-primary, #1c1a17);
+  color: var(--text-on-primary, #fffefa);
+  font-weight: 600;
+}
+
+.interview-app .ib-v32-narrative-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.interview-app .ib-v32-tts-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: 0;
+  background: transparent;
+  color: var(--text-accent, #2a5568);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  padding: 4px 6px;
+}
+
+.interview-app .ib-v32-narrative-body {
+  margin: 0;
+  font-size: 14.5px;
+  line-height: 1.78;
+  color: var(--text-primary, #1c1a17);
+  max-width: 78ch;
+}
+
+.interview-app .ib-v32-evidence-disclosure {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 100%;
+}
+
+.interview-app .ib-v32-evidence-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 14px;
+}
+
+.interview-app .ib-v32-evidence-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 13px;
+  border-radius: 999px;
+  border: 1px solid var(--border-hairline, #ddd7c8);
+  background-color: var(--bg-subtle, #e6e0d3);
+  color: var(--text-secondary, #57524a);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  list-style: none;
+}
+
+.interview-app .ib-v32-chat-sources > summary.ib-v32-evidence-pill::-webkit-details-marker {
+  display: none;
+}
+
+.interview-app .ib-v32-evidence-hint {
+  font-size: 12px;
+  color: var(--text-muted, #787166);
+}
+
+.interview-app .ib-v32-evidence-drawer {
+  margin: 0;
+  padding: 10px 14px;
+  list-style: none;
+  border-radius: 10px;
+  border: 1px solid var(--border-hairline, #ddd7c8);
+  background-color: var(--bg-canvas, #faf8f3);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.interview-app .ib-v32-evidence-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  color: var(--text-primary, #1c1a17);
+}
+
+.interview-app .ib-v32-evidence-label {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+/* 6. Three JD Summary Cards & Watercolor Numeral Highlights */
+.interview-app .ib-v32-jd-trio {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+  min-width: 0;
+}
+
+.interview-app .ib-v32-jd-mini-card {
+  padding: 16px 18px;
+  gap: 10px;
+}
+
+.interview-app .ib-v32-jd-mini-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.interview-app .ib-v32-jd-mini-head > strong {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-primary, #1c1a17);
+}
+
+.interview-app .ib-v32-jd-mini-desc {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--text-secondary, #57524a);
+}
+
+.interview-app .ib-v32-metric-brush {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 42px;
+  height: 26px;
+  flex-shrink: 0;
+}
+
+.interview-app .ib-v32-metric-brush > svg {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  pointer-events: none;
+}
+
+.interview-app .ib-v32-metric-brush > strong {
+  position: relative;
+  z-index: 1;
+  font-family: var(--font-serif);
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 1;
+}
+
+.interview-app .ib-v32-metric-brush.is-celadon > strong {
+  color: var(--text-online, #216e4e);
+}
+
+.interview-app .ib-v32-metric-brush.is-amber > strong {
+  color: var(--text-amber, #9a5812);
+}
+
+.interview-app .ib-v32-metric-brush.is-cinnabar > strong {
+  color: var(--text-seal, #a8382b);
+}
+
+.interview-app .ib-v32-dossier-fold {
+  border-radius: 14px;
+  border: 1px solid var(--border-hairline, #ddd7c8);
+  background-color: var(--bg-canvas, #faf8f3);
+  padding: 0 16px;
+}
+
+.interview-app .ib-v32-dossier-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 13px 2px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-secondary, #57524a);
+  cursor: pointer;
+  list-style: none;
+}
+
+.interview-app .ib-v32-dossier-summary::-webkit-details-marker {
+  display: none;
+}
+
+.interview-app .ib-v32-dossier-body {
+  padding: 4px 0 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+/* 7. Hub 2 (/exam) De-Boxed Swiss Horizontal Hairlines */
+.interview-app .ib-v32-cinnabar-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 15px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  background-color: var(--text-seal-bg, #f7eae7);
+  color: var(--text-seal, #a8382b);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.interview-app .ib-v32-exam-studio {
+  background-color: var(--bg-surface, #fffefa) !important;
+  border: 1px solid var(--border-hairline, #ddd7c8) !important;
+  border-radius: 18px !important;
+  padding: 24px 28px !important;
+  box-shadow: none !important;
+}
+
+.interview-app .ib-v32-exam-studio-body {
+  display: grid !important;
+  grid-template-columns: minmax(0, 1.18fr) minmax(308px, 0.96fr) !important;
+  gap: 28px !important;
+  margin-top: 0 !important;
+  align-items: start;
+}
+
+.interview-app .ib-v32-swiss-mix-col,
+.interview-app .ib-v32-exam-side-col {
+  background: transparent !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  min-width: 0 !important;
+}
+
+.interview-app .ib-v32-exam-side-card {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 20px 22px;
+  border-radius: 14px;
+  border: 1px solid var(--border-hairline, #ddd7c8);
+  background-color: var(--bg-canvas, #faf8f3);
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+}
+
+.interview-app .ib-v32-exam-side-card > .cp-segmented {
+  width: 100%;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  box-sizing: border-box;
+}
+
+.interview-app .ib-v32-exam-side-card > .cp-segmented .cp-segmented-option {
+  justify-content: center;
+  white-space: nowrap;
+}
+
+.interview-app .ib-v32-swiss-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 6px;
+}
+
+.interview-app .ib-v32-swiss-format-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.interview-app .ib-v32-swiss-format-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 11px 2px;
+  border-bottom: 1px solid var(--border-hairline, #ddd7c8);
+}
+
+.interview-app .ib-v32-swiss-format-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  border: 0;
+  background: transparent;
+  padding: 0;
+  color: var(--text-primary, #1c1a17);
+  font-size: 14px;
+  font-weight: 400;
+  text-align: left;
+  cursor: pointer;
+}
+
+.interview-app .ib-v32-swiss-format-row:not(.is-active) .ib-v32-swiss-format-label {
+  color: var(--text-muted, #787166);
+}
+
+.interview-app .ib-v32-exam-side-col {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.interview-app .ib-v32-exam-start-row {
+  padding-top: 4px;
+}
+
+.interview-app .ib-v32-exam-submit-btn {
+  width: 100%;
+  justify-content: center;
+}
+
+/* 8. Hub 5 (/plugins) Balanced Two-Card Layout & Collapsible CLI */
+.interview-app .ib-v32-pack-card {
+  padding: 22px 24px;
+  gap: 15px;
+}
+
+.interview-app .ib-v32-tag-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 5px 11px;
+  border-radius: 999px;
+  background-color: var(--bg-canvas, #faf8f3);
+  border: 1px solid var(--border-hairline, #ddd7c8);
+  color: var(--text-secondary, #57524a);
+  font-size: 12px;
+}
+
+.interview-app .ib-v32-nl-creator {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 4px;
+}
+
+.interview-app .ib-v32-nl-input-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px 6px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border-hairline, #ddd7c8);
+  background-color: var(--bg-canvas, #faf8f3);
+}
+
+.interview-app .ib-v32-nl-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-primary, #1c1a17);
+  font-size: 13px;
+  outline: none;
+}
+
+.interview-app .ib-v32-nl-meta-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
+.interview-app .ib-v32-quiet-toggle {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  color: var(--text-accent, #2a5568);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.interview-app .ib-v32-quiet-note {
+  font-size: 12px;
+  color: var(--text-muted, #787166);
+}
+
+.interview-app .ib-v32-cli-fold {
+  margin-top: 4px;
+}
+
+.interview-app .ib-v32-cli-summary {
+  color: var(--text-accent, #2a5568);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  list-style: none;
+}
+
+.interview-app .ib-v32-cli-summary::-webkit-details-marker {
+  display: none;
+}
+
+.interview-app .ib-v32-cli-body {
+  margin-top: 10px;
+}
+
+@media (max-width: 1080px) {
+  .interview-app .ib-v32-jd-trio,
+  .interview-app .ib-v32-exam-studio-body {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+}
+
+@media (max-width: 768px) {
+  .interview-app .ib-v32-stationery-backdrop,
+  .interview-app .ib-v32-composer-swallow {
+    display: none;
+  }
+
+  .interview-app .ib-v32-console-canvas {
+    width: calc(100% - 24px);
+    padding: 16px 0 36px;
+    gap: 14px;
+  }
+
+  .interview-app .ib-v32-exam-studio {
+    padding: 16px !important;
+  }
+
+  .interview-app .ib-v32-narrative-top {
+    padding-right: 48px;
+  }
+
+  .interview-app .ib-v32-carved-seal {
+    top: 10px;
+    right: 10px;
+    transform: rotate(-6deg) scale(0.84);
+  }
+}
+
+
+/* 9. Centered Desktop Empty Stage & Mobile Pill Override (Figma 122:296 & 132:150 Parity) */
+.interview-app .ia-topbar {
+  z-index: 30;
+  background-color: var(--bg-canvas, #faf8f3);
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  filter: none !important;
+  transform: none !important;
+  contain: none !important;
+}
+
+.cp-demo-readonly-banner ~ .interview-app,
+.cp-demo-readonly-banner ~ * .interview-app,
+:root:has(.cp-demo-readonly-banner) .interview-app {
+  --cp-demo-offset: 33px;
+}
+
+@media (min-width: 769px) {
+  .interview-app .ia-rail {
+    height: calc(100dvh - var(--cp-demo-offset, 0px));
+    padding: 14px 14px 12px;
+    gap: 11px;
+  }
+
+  .interview-app .ib-v32-rail-craft-foot .ib-v32-rail-watermark {
+    max-height: 36px;
+  }
+
+  .interview-app .ia-chat-main[data-minimal-empty="true"] {
+    justify-content: center;
+    padding-bottom: 36px;
+  }
+
+  .interview-app .ia-chat-main[data-minimal-empty="true"] > .ia-chat-scroll.is-minimal-empty {
+    flex: 0 1 auto !important;
+    overflow: visible;
+    padding-bottom: 4px;
+  }
+}
+
+.interview-app .ib-v32-below-composer-pills,
+.interview-app [data-testid="empty-hero-core-skills"].ib-v32-empty-pills {
+  display: flex !important;
+  flex-direction: row !important;
+  flex-wrap: wrap !important;
+  align-items: center !important;
+  justify-content: center !important;
+  gap: 10px !important;
+  width: min(680px, calc(100% - 24px)) !important;
+  margin: 14px auto 0 !important;
+  padding: 0 !important;
+}
+
+.interview-app [data-testid="empty-hero-core-skills"].ib-v32-empty-pills > button.ib-v32-quick-pill {
+  display: inline-flex !important;
+  flex: 0 0 auto !important;
+  width: auto !important;
+  max-width: 100% !important;
+  min-height: 36px !important;
+  height: 36px !important;
+  padding: 0 16px !important;
+  border-radius: 999px !important;
+  box-shadow: none !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+  white-space: nowrap !important;
+}
+
+@media (max-width: 768px) {
+  .interview-app .ib-v32-below-composer-pills,
+  .interview-app [data-testid="empty-hero-core-skills"].ib-v32-empty-pills {
+    gap: 8px !important;
+    margin: 8px auto 12px !important;
+  }
+
+  .interview-app [data-testid="empty-hero-core-skills"].ib-v32-empty-pills > button.ib-v32-quick-pill {
+    min-height: 34px !important;
+    height: 34px !important;
+    padding: 0 13px !important;
+    font-size: 12.5px !important;
   }
 }

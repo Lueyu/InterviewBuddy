@@ -1,5 +1,6 @@
 import { useState, type CSSProperties } from "react";
 import { useLocale } from "../../i18n";
+import { MetricWatercolorBrush } from "../kit/ConsoleArtwork";
 import {
   DegradedNoLlmBanner,
   GenerationProvenancePill,
@@ -67,28 +68,28 @@ export function JdBattlegroundCard({ block, language, onStartMock }: JdBattlegro
   const zones: Array<{
     key: string;
     title: string;
-    tag: string;
+    tone: "celadon" | "amber" | "cinnabar";
     items: JdBattlegroundItem[];
     accent: string;
   }> = [
     {
       key: "green",
-      title: isEn ? "Home Turf" : "主场优势（稳拿分）",
-      tag: "HOME",
+      title: isEn ? "Home Turf" : "主场优势",
+      tone: "celadon",
       items: block.green_home || [],
       accent: "var(--cp-status-pass-fg, #216E4E)",
     },
     {
       key: "yellow",
-      title: isEn ? "Defense Zone" : "防守设防（补深口径）",
-      tag: "DEFEND",
+      title: isEn ? "Defense Zone" : "防守设防",
+      tone: "amber",
       items: block.yellow_defense || [],
       accent: "var(--cp-status-partial-fg, #9A5B13)",
     },
     {
       key: "red",
-      title: isEn ? "High Risk" : "高危盲区（短板兜底）",
-      tag: "RISK",
+      title: isEn ? "High Risk" : "高危盲区",
+      tone: "cinnabar",
       items: block.red_danger || [],
       accent: "var(--cp-status-gap-fg, #A8382B)",
     },
@@ -138,10 +139,8 @@ export function JdBattlegroundCard({ block, language, onStartMock }: JdBattlegro
         {zones.map((z) => (
           <div key={z.key} style={{ ...ZONE_BOX_STYLE, borderTop: `3px solid ${z.accent}` }}>
             <div className="ib-v5-section-head">
-              <span className="ib-v5-section-title">
-                {z.title} ({z.items.length})
-              </span>
-              <span className="ib-v5-kicker">{z.tag}</span>
+              <span className="ib-v5-section-title">{z.title}</span>
+              <MetricWatercolorBrush value={z.items.length} tone={z.tone} />
             </div>
             {z.items.length === 0 ? (
               <div className="ib-v5-section-sub">{isEn ? "None" : "暂无条目"}</div>

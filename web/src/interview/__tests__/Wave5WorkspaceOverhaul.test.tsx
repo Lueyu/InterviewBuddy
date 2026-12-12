@@ -310,8 +310,16 @@ export function runWave5WorkspaceSuite({ test, assert }: TestHarness): void {
 
           const capsule = renderer!.root.findByProps({ "data-testid": "edge-status-capsule" });
           assert.equal(capsule.props["data-status"], "online");
-          assert.match(collectText(capsule), /18ms/);
-          assert.match(collectText(capsule), /Workspace 档/);
+          assert.match(collectText(capsule), /本地电脑在线/);
+          assert.doesNotMatch(shellText, /台式机|TIER B/);
+
+          await act(async () => {
+            capsule.props.onClick();
+          });
+          await flushMicrotasks();
+          const drawer = renderer!.root.findByProps({ "data-testid": "edge-pairing-drawer" });
+          assert.match(collectText(drawer), /18ms/);
+          assert.match(collectText(drawer), /Workspace 档/);
         } finally {
           if (renderer) await act(async () => renderer!.unmount());
         }
@@ -360,7 +368,8 @@ export function runWave5WorkspaceSuite({ test, assert }: TestHarness): void {
 
           const capsule = renderer!.root.findByProps({ "data-testid": "edge-status-capsule" });
           assert.equal(capsule.props["data-status"], "offline");
-          assert.match(collectText(capsule), /台式机离线 · 厚证据包模式/);
+          assert.match(collectText(capsule), /本地电脑未连接/);
+          assert.doesNotMatch(collectText(capsule), /台式机/);
         } finally {
           if (renderer) await act(async () => renderer!.unmount());
         }
@@ -655,7 +664,8 @@ export function runWave5WorkspaceSuite({ test, assert }: TestHarness): void {
           assert.match(fullText, /AI 工程与 Agent 架构求职旗舰包/);
           assert.doesNotMatch(fullText, /management-consulting/i, "Must not promote management-consulting in catalog");
           assert.match(collectText(consoleEl), /Local AST Symbol Slicer/);
-          assert.match(collectText(consoleEl), /0 Bytes Source Uploaded/);
+          assert.match(collectText(consoleEl), /源码留在本地/);
+          assert.doesNotMatch(fullText, /TIER B|TIER C|403 物理拒止|台式机/);
 
           // Switch approval_tier from workspace -> ask
           await act(async () => {
@@ -845,6 +855,87 @@ export function runWave5WorkspaceSuite({ test, assert }: TestHarness): void {
           collectText(twinView!.root.findByProps({ "data-testid": "twin-narrative-active-body" })),
           /3分钟主干/,
         );
+      } finally {
+        if (twinView) await act(async () => twinView!.unmount());
+      }
+    });
+  });
+
+  test("6. Slice 2 Airy Console Craft: hides raw ProjectCard/Memory hash IDs behind progressive disclosure, stamps carved seal & doodles, and enforces zero 台式机 / HUB / TIER labels", async () => {
+    await withMockWorkspaceEnv({ mobile: false }, async () => {
+      const groundedTwin: TwinProfileData = {
+        needs_cold_start: false,
+        token_count: 680,
+        generation_mode: "llm",
+        degraded: false,
+        model_id: "deepseek-v4-flash",
+        tokens_used: 412,
+        answerability_rate: 93,
+        narratives: {
+          project_name: "agent-harness",
+          pitch_1m: "1分钟破冰：单条出站 WebSocket 隧道按需读取本地符号切片。",
+          narrative_3m: "3分钟主干：顶层固定单一网关工具，长对话缓存命中率稳定在 94%。",
+          deep_dive_10m: "10分钟深挖：Outbox CAS 幂等与离线回退演进。",
+          evidence_refs: [
+            "ProjectCard:card_de167a9f1288",
+            "card_de167c3ea247414c#summary",
+            "card_de167c3ea247414c#weak",
+            "#weak:2",
+            "Memory:18",
+            "server/app/interview/ws_hub.py:L142",
+          ],
+          generation_mode: "llm",
+          degraded: false,
+        },
+        blocks: {
+          target_focus: ["目标岗位: ai_agent_engineer · senior_3_5 | Track: ai-engineering"],
+          project_chips: ["agent-harness: card_de167a9f1288#summary 实测支撑 [code_ast]"],
+          combat_power: ["Prefix KV Cache 94%"],
+          pinned_habits: [],
+        },
+        facts: [
+          { id: 1, content: "出站 WSS 往返延迟 18ms", source: "code_ast" },
+          { id: 2, content: "Memory:18 记录口述峰值并发", source: "user_statement" },
+        ],
+        habits: [],
+      };
+
+      let twinView: ReactTestRenderer | undefined;
+      try {
+        await act(async () => {
+          twinView = create(
+            React.createElement(
+              MemoryRouter,
+              null,
+              React.createElement(TwinProfile, { initialProfile: groundedTwin, language: "zh-CN" }),
+            ),
+          );
+        });
+        await flushMicrotasks();
+
+        const defaultText = collectText(twinView!.toJSON());
+        assert.doesNotMatch(defaultText, /card_de167|#weak|#summary/i, "Raw card hash IDs must never appear");
+        assert.doesNotMatch(defaultText, /\bMemory:18\b/i, "Raw Memory numeric IDs must never appear");
+        assert.doesNotMatch(defaultText, /HUB 03|台式机|Track:\s*ai-engineering/);
+        assert.ok(twinView!.root.findByProps({ "data-testid": "twin-compass-doodle" }));
+        assert.ok(twinView!.root.findByProps({ "data-testid": "twin-carved-code-seal" }));
+
+        const pill = twinView!.root.findByProps({ "data-testid": "twin-evidence-disclosure-pill" });
+        assert.match(collectText(pill), /代码与口述依据 · 5 处已核对/);
+
+        await act(async () => {
+          pill.props.onClick();
+        });
+        const expandedList = twinView!.root.findByProps({
+          "data-testid": "twin-evidence-disclosure-pill-list",
+        });
+        const expandedText = collectText(expandedList);
+        assert.match(expandedText, /项目架构实证/);
+        assert.match(expandedText, /项目核心架构摘要/);
+        assert.match(expandedText, /待补强追问细节/);
+        assert.match(expandedText, /历史口述记录/);
+        assert.match(expandedText, /ws_hub\.py:L142/);
+        assert.doesNotMatch(expandedText, /card_de167|#weak|#summary|Memory:18/i);
       } finally {
         if (twinView) await act(async () => twinView!.unmount());
       }

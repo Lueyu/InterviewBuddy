@@ -4,8 +4,10 @@ import { authApi } from "../../api/auth";
 import { api, getWorkspace, type ExamHistoryPage } from "../../api/client";
 import { podcastApi, type PodcastEpisode, type PodcastLibrary } from "../../api/podcasts";
 import { useLocale } from "../../i18n";
+import { LibraryReelWaveDoodle } from "../kit/ConsoleArtwork";
 import { DegradedNoLlmBanner } from "../kit/EditorialProvenance";
 import { LiveWaveform } from "../kit/MotionFeedback";
+import { useIsMobile } from "../mobile/useMobileViewport";
 import { useOnboarding } from "../onboarding/OnboardingContext";
 import Questions from "./Questions";
 import { History, Materials, Projects, type StudyNoteSummary } from "./Collections";
@@ -68,6 +70,7 @@ const sections = [
 
 function LibraryHome() {
   const english = useLocale() === "en";
+  const isMobile = useIsMobile();
   const { state: obState } = useOnboarding();
   const [generatingPack, setGeneratingPack] = useState(false);
   const [packMsg, setPackMsg] = useState<string | null>(null);
@@ -339,46 +342,205 @@ function LibraryHome() {
     }
   }
 
+  const mobileDefensePrompts = [
+    {
+      no: "01",
+      zh: "断网重连期间本地工具结果怎么防丢？",
+      en: "How do local tool outputs avoid loss across tunnel reconnects?",
+    },
+    {
+      no: "02",
+      zh: "动态挂载多插件如何保住前缀缓存？",
+      en: "How do dynamic plugins preserve LLM Prefix KV Cache?",
+    },
+    {
+      no: "03",
+      zh: "双评委盲评分差过大如何触发仲裁？",
+      en: "How does Dual-Judge blind scoring arbitrate >2pt divergence?",
+    },
+  ];
+
+  if (isMobile) {
+    return (
+      <section className="ib-v33-mob-defense-stage" data-testid="mobile-pocket-defense-stage">
+        <article className="ib-v33-mob-pod-card" data-testid="mobile-commute-podcast-card">
+          <div className="ib-v33-mob-card-top">
+            <span className="ib-v33-mob-pod-kicker">
+              {english ? "Commute Audio Review" : "通勤错题复盘播客"}
+            </span>
+            <span className="ib-v33-mob-mono-tag">
+              {episode && episode.duration_seconds > 0
+                ? `${duration(episode.duration_seconds)} · 1.25x`
+                : english
+                  ? "Dual-Host"
+                  : "双人电台"}
+            </span>
+          </div>
+          <h2 className="ib-v33-mob-pod-title">
+            {episode
+              ? episode.title
+              : english
+                ? "Synthesize a 5-min Dual-Host Commute Episode"
+                : "一键把近期薄弱项合成为双人通勤播客"}
+          </h2>
+          <div className="ib-v33-mob-pod-actions">
+            {episode ? (
+              episodeHasMp3 ? (
+                <Link
+                  to={`/library/podcasts?episode=${episode.id}`}
+                  className="ib-v33-mob-pill-cta is-primary"
+                >
+                  {english ? "▶ Resume Audio" : "▶ 继续收听"}
+                </Link>
+              ) : (
+                <button
+                  type="button"
+                  className="ib-v33-mob-pill-cta is-primary"
+                  onClick={() => void handleToggleScriptSpeech(episode)}
+                >
+                  {speakingEpisodeId === episode.id
+                    ? english
+                      ? "■ Stop Audio"
+                      : "■ 停止播报"
+                    : english
+                      ? "▶ Listen Now"
+                      : "▶ 立即试听"}
+                </button>
+              )
+            ) : (
+              <button
+                type="button"
+                className="ib-v33-mob-pill-cta is-primary"
+                disabled={synthesizingPodcast}
+                onClick={() => void handleSynthesizeCommutePodcast()}
+              >
+                {synthesizingPodcast
+                  ? english
+                    ? "Synthesizing…"
+                    : "正在合成…"
+                  : english
+                    ? "▶ Generate Podcast"
+                    : "▶ 合成通勤播客"}
+              </button>
+            )}
+            <Link to="/library/podcasts" className="ib-v33-mob-quiet-link">
+              {english
+                ? `All Episodes (${allEpisodes.length}) →`
+                : `全部 ${allEpisodes.length} 期音频 →`}
+            </Link>
+          </div>
+          {podcastStatus ? (
+            <small role="status" className="ib-v33-mob-status-msg">
+              {podcastStatus}
+            </small>
+          ) : null}
+        </article>
+
+        <article className="ib-v33-mob-card" data-testid="mobile-twin-digest-card">
+          <div className="ib-v33-mob-card-top">
+            <h3>{english ? "Digital Twin Evidence Digest" : "数字分身实证防线"}</h3>
+            <span className="ib-v33-mob-mono-tag">
+              {english
+                ? `Verified · ${counts.projects ?? 1} projects`
+                : `代码实证 · ${counts.projects ?? 1} 项经历`}
+            </span>
+          </div>
+          <p className="ib-v33-mob-card-desc">
+            {english
+              ? "Review 1/3/10m spoken pitch scripts and verified competency gaps anytime; full repo/JD editing runs on desktop."
+              : "随时速览 1/3/10 分钟项目讲述稿与能力雷达；重型简历上传与长表单编辑请在电脑端操作。"}
+          </p>
+          <div className="ib-v33-mob-pod-actions">
+            <Link to="/twin" className="ib-v33-mob-quiet-link">
+              {english ? "View 1/3/10m Pitch Scripts →" : "查看 1/3/10m 讲述稿与雷达 →"}
+            </Link>
+          </div>
+        </article>
+
+        <section className="ib-v33-mob-def-list" data-testid="mobile-30q-defense-list">
+          <div className="ib-v33-mob-def-head">
+            <h2>{english ? "30-Question Project Defense" : "30 问项目追问防线"}</h2>
+            <span>{english ? "Tap to drill aloud" : "点选即练"}</span>
+          </div>
+          {mobileDefensePrompts.map((item) => {
+            const qText = english ? item.en : item.zh;
+            return (
+              <div key={item.no} className="ib-v33-mob-def-row">
+                <div className="ib-v33-mob-def-left">
+                  <span className="ib-v33-mob-def-no">{item.no}</span>
+                  <span className="ib-v33-mob-def-title">{qText}</span>
+                </div>
+                <Link
+                  to={`/chat?prompt=${encodeURIComponent(qText)}`}
+                  className="ib-v33-mob-drill-pill"
+                >
+                  {english ? "Drill" : "开口练"}
+                </Link>
+              </div>
+            );
+          })}
+        </section>
+
+        <div className="ib-v33-mob-quick-grid">
+          <Link to="/library/questions" className="ib-v33-mob-mini-link">
+            <strong>{english ? "My Bank" : "我的题库"}</strong>
+            <span>{counts.questions ?? 0}</span>
+          </Link>
+          <Link to="/library/materials" className="ib-v33-mob-mini-link">
+            <strong>{english ? "Study Notes" : "复习笔记"}</strong>
+            <span>{counts.materials ?? 0}</span>
+          </Link>
+          <Link to="/library/history" className="ib-v33-mob-mini-link">
+            <strong>{english ? "Exam Reports" : "评测历史"}</strong>
+            <span>{counts.history ?? 0}</span>
+          </Link>
+        </div>
+      </section>
+    );
+  }
+
   return (
     <>
-      <PageTitle
-        title="资料库"
-        intro="六大独立知识与资产模块：长期记忆、零落盘项目库、题库、AI 自主筛选面经、学习资料与播客、评测历史。"
-      >
-        <button
-          type="button"
-          className="ial-button"
-          disabled={generatingPack}
-          onClick={() => void handleExpandStarterPack()}
-        >
-          {generatingPack ? "正在生成专属母题…" : "AI 生成岗位母题包"}
-        </button>
-        <ButtonLink to="/library/notes?import=1" primary>
-          <Icon name="paperclip" />
-          导入面经
-        </ButtonLink>
-      </PageTitle>
+      <header className="ib-v32-hub-head ib-v32-library-head">
+        <div className="ib-v32-hub-head-left">
+          <div className="ib-v32-hub-title-stack">
+            <h1 className="ib-v32-hub-title">{english ? "Bank & Podcast" : "题库与播客"}</h1>
+            <p className="ib-v32-hub-sub">
+              {english
+                ? "Questions, bi-directional notes, project proof & commute audio"
+                : "沉淀真题、双链错题切片、项目库与双人通勤播客"}
+            </p>
+          </div>
+          <LibraryReelWaveDoodle />
+        </div>
+        <div className="ib-v5-hub-toolbar">
+          <button
+            type="button"
+            className="ial-button"
+            disabled={generatingPack}
+            onClick={() => void handleExpandStarterPack()}
+          >
+            {generatingPack ? "正在生成…" : "生成岗位母题"}
+          </button>
+          <ButtonLink to="/library/notes?import=1" primary>
+            <Icon name="paperclip" />
+            导入面经
+          </ButtonLink>
+        </div>
+      </header>
       {packMsg && (
         <p className="ial-inset" role="status">
           {packMsg}
         </p>
       )}
-      <section className="ib-v5-card" data-testid="library-due-retest-card">
-        <div className="ib-v5-section-head">
-          <div>
-            <span className="ib-v5-kicker">SPACED REPETITION · 1 / 3 / 7 天独立复测</span>
-            <h2 className="ib-v5-section-title">今日待复测薄弱项 · 1 分钟语音/文字快测</h2>
-            <p className="ib-v5-section-sub">
-              费曼伴学仅更新记忆权重；<strong>通过独立复测可点亮能力雷达</strong>，验证隔天无提示真实留存。
-            </p>
-          </div>
-          <div className="ib-v5-hub-toolbar">
-            <span className="ib-v5-prov-badge is-llm">1d / 3d / 7d 艾宾浩斯队列</span>
-            <ButtonLink to="/exam" primary>
-              开启 1 分钟独立复测 →
-            </ButtonLink>
-          </div>
+      <section className="ib-v32-defense-bar" data-testid="library-due-retest-card">
+        <div className="ib-v32-defense-left">
+          <strong className="ib-v32-defense-title">今日待复测薄弱项</strong>
+          <span className="ib-v32-status-chip is-ready">1 / 3 / 7 天隔日快测</span>
         </div>
+        <ButtonLink to="/exam" primary>
+          开启 1 分钟复测 →
+        </ButtonLink>
       </section>
 
       <div className="ial-library-grid cp-lib-grid-6" data-testid="library-orthogonal-grid">

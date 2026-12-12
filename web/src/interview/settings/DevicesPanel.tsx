@@ -4,7 +4,6 @@ import {
   buildVerifiedPairingCommands,
   devicesApi,
   notifyDevicesChanged,
-  type DeviceTaskItem,
   type PairedDeviceItem,
   type StartPairingResponse,
 } from "../../api/devices";
@@ -22,7 +21,6 @@ export function DevicesPanel() {
   const label = (zh: string, en: string) => (english ? en : zh);
 
   const [devices, setDevices] = useState<PairedDeviceItem[]>([]);
-  const [tasks, setTasks] = useState<DeviceTaskItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [byokConsent, setByokConsent] = useState(true);
@@ -34,13 +32,9 @@ export function DevicesPanel() {
     setLoading(true);
     setError(null);
     try {
-      const [devRes, taskRes] = await Promise.all([
-        devicesApi.list(signal),
-        devicesApi.listTasks(signal),
-      ]);
+      const devRes = await devicesApi.list(signal);
       if (signal?.aborted) return;
       setDevices(devRes.items ?? []);
-      setTasks(taskRes.items ?? []);
     } catch (err) {
       if (!signal?.aborted) {
         setError(normalizeError(err));
@@ -100,20 +94,6 @@ export function DevicesPanel() {
     }
   }
 
-  async function handleCancelTask(taskId: string) {
-    setBusy(true);
-    setError(null);
-    try {
-      await devicesApi.cancelTask(taskId);
-      await loadAll();
-      notifyDevicesChanged();
-    } catch (err) {
-      setError(normalizeError(err));
-    } finally {
-      setBusy(false);
-    }
-  }
-
   const origin = resolveServerOrigin();
   const cmdPair = pairing ? buildVerifiedPairingCommands(pairing, origin) : null;
 
@@ -126,12 +106,12 @@ export function DevicesPanel() {
           </span>
           <div className="ia-settings-card-title">
             <div className="ia-settings-card-title-row">
-              <h2>{label("连接本地常驻台式机 (Edge-WSS 守护进程)", "Pair Local Edge Desktop (Outbound WSS)")}</h2>
+              <h2>{label("连接本地电脑 (出站 WebSocket 守护进程)", "Connect Local Computer (Outbound WSS)")}</h2>
             </div>
             <p>
               {label(
-                "免 Docker · 源码与 .env 私钥 0 字节上云；本机通过出站 WebSocket (/api/v1/devices/ws) 提供 <=300ms 源码实证与 Tier-C 插件网关。",
-                "Zero Docker · 0 bytes source/secrets uploaded; connects via outbound WebSocket (/api/v1/devices/ws) for <=300ms code proof and Tier-C local plugins.",
+                "免 Docker · 源码与 .env 私钥 0 字节上云；本机通过出站 WebSocket (/api/v1/devices/ws) 提供 <=300ms 源码实证与本地代码插件网关。",
+                "Zero Docker · 0 bytes source/secrets uploaded; connects via outbound WebSocket (/api/v1/devices/ws) for <=300ms code proof and local code plugins.",
               )}
             </p>
           </div>
@@ -246,13 +226,11 @@ export function DevicesPanel() {
                             : label("离线 · 厚证据包", "Offline · Thick Card")}
                       </span>
                       {dev.policy_mode && !revoked && (
-                        <span className="cp-device-cap-pill">
+                        <span
+                          className="cp-device-cap-pill"
+                          title={label("权限档位仅限在本机通过 interviewbuddy policy mode 切换", "Switch policy mode locally via interviewbuddy policy mode")}
+                        >
                           {humanizeInternalEnum(dev.policy_mode, english)}
-                        </span>
-                      )}
-                      {dev.queued_tasks_count > 0 && !revoked && (
-                        <span className="cp-device-queued cp-tabular">
-                          {label(`${dev.queued_tasks_count} 个排队任务`, `${dev.queued_tasks_count} queued`)}
                         </span>
                       )}
                     </div>
@@ -264,12 +242,17 @@ export function DevicesPanel() {
                       ))}
                       {typeof dev.plugins_count === "number" && dev.plugins_count > 0 && (
                         <span className="cp-device-cap-pill">
-                          {label(`${dev.plugins_count} 个 Tier-C 本地插件`, `${dev.plugins_count} Tier-C plugins`)}
+                          {label(`${dev.plugins_count} 个本地插件`, `${dev.plugins_count} local plugins`)}
                         </span>
                       )}
                       {dev.repos?.length > 0 && (
                         <span className="cp-device-cap-pill">
                           {label(`${dev.repos.length} 个仓库`, `${dev.repos.length} repos`)}
+                        </span>
+                      )}
+                      {!revoked && (
+                        <span className="cp-device-cap-pill">
+                          {label("权限仅限本机 CLI 切档", "Local CLI Policy Only")}
                         </span>
                       )}
                     </div>
@@ -319,44 +302,6 @@ export function DevicesPanel() {
           </ul>
         )}
       </section>
-
-      {tasks.length > 0 && (
-        <section className="ia-settings-card" data-section="device-tasks-list">
-          <header className="ia-settings-card-head">
-            <span className="ia-settings-icon" aria-hidden="true">
-              <Icon name="clock" size={18} />
-            </span>
-            <div className="ia-settings-card-title">
-              <div className="ia-settings-card-title-row">
-                <h2>{label("最近设备任务", "Recent Device Tasks")}</h2>
-              </div>
-              <p>{label("支持 24 小时 TTL 与离线排队，设备上线后自动续跑。", "Queued with 24h TTL and automatic execution on reconnect.")}</p>
-            </div>
-          </header>
-          <ul className="cp-device-task-list">
-            {tasks.slice(0, 15).map((task) => {
-              const active = ["queued", "leased", "awaiting_local_approval", "awaiting_user_auth"].includes(task.status);
-              return (
-                <li key={task.id} className="cp-device-task-row">
-                  <div className="cp-device-task-meta">
-                    <span className="cp-device-task-kind cp-tabular">{humanizeInternalEnum(task.kind, english)}</span>
-                    <span className="cp-device-task-status">{humanizeInternalEnum(task.status, english)}</span>
-                  </div>
-                  {active && (
-                    <TactileButton
-                      variant="ghost"
-                      disabled={busy}
-                      onClick={() => void handleCancelTask(task.id)}
-                    >
-                      {label("取消", "Cancel")}
-                    </TactileButton>
-                  )}
-                </li>
-              );
-            })}
-          </ul>
-        </section>
-      )}
     </div>
   );
 }

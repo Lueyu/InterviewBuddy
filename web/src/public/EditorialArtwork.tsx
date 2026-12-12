@@ -242,14 +242,18 @@ export function HeroCalibrationArtwork({ english = false }: { english?: boolean 
   return (
     <div className="ib-ed-hero-art-wrap" data-testid="ib-hero-calibration-art">
       <svg
-        viewBox="0 0 540 356"
+        viewBox="0 0 540 296"
         className="ib-ed-hero-svg"
         onPointerMove={handlePointerMove}
+        onClick={() => {
+          setDrawCycle((c) => c + 1);
+          setLensPos((prev) => (prev.x > 160 ? { x: 86, y: 68 } : { x: 174, y: 54 }));
+        }}
         role="img"
         aria-label={
           english
-            ? 'Fountain-pen tangled draft refracted by a -4 degree calibration magnifier lens into verified code paths'
-            : '手绘钢笔涂鸦草稿经 -4° 标尺校准透镜实时折射为代码实证拓扑'
+            ? 'Fountain-pen tangled draft refracted by a -4 degree calibration magnifier lens into verified local code paths'
+            : '手绘钢笔草稿经 -4° 校准透镜实时折射为本地电脑代码实证拓扑'
         }
       >
         <defs>
@@ -301,11 +305,6 @@ export function HeroCalibrationArtwork({ english = false }: { english?: boolean 
             strokeWidth="1.35"
             strokeLinejoin="round"
           />
-          <text x="36" y="284" fill="var(--text-muted)" className="ib-ed-hand-note" fontSize="12.5">
-            {english
-              ? 'raw spoken intuition (uncalibrated draft strokes...)'
-              : 'raw spoken intuition (未经校准的口述草稿线...)'}
-          </text>
         </g>
 
         {/* Layer 2: Refracted Crisp Engineered Circuit inside Tilted -4deg Calibration Lens */}
@@ -421,36 +420,24 @@ export function HeroCalibrationArtwork({ english = false }: { english?: boolean 
             y="178"
             fill="var(--text-accent)"
             fontFamily="var(--font-mono)"
-            fontSize="11"
-            fontWeight="600"
+            fontSize="10.5"
+            fontWeight="500"
           >
-            {english ? 'LENS · -4° WSS CALIBRATION' : 'LENS · -4° 源码标尺校准镜'}
+            SOURCE CALIBRATION LENS
           </text>
         </g>
       </svg>
+    </div>
+  );
+}
 
-      {/* Washi Masking-Tape Collage Note + Quick Lens Preset Buttons */}
-      <div className="ib-ed-washi-note">
-        <span className="ib-ed-washi-strip" aria-hidden="true" />
-        <div className="ib-ed-washi-row">
-          <span className="ib-ed-seal-dot" aria-hidden="true" />
-          <span>
-            {english
-              ? 'Move cursor across sketch to refract draft lines'
-              : '滑过草图：将凌乱口述实时折射为代码实证拓扑'}
-          </span>
-          <button
-            type="button"
-            className="ib-ed-ink-replay-btn"
-            onClick={() => {
-              setDrawCycle((c) => c + 1);
-              setLensPos((prev) => (prev.x > 160 ? { x: 82, y: 84 } : { x: 174, y: 66 }));
-            }}
-          >
-            {english ? 'Calibrate' : '校准重绘'}
-          </button>
-        </div>
-      </div>
+export function ManuscriptCornerMarks() {
+  return (
+    <div className="ib-ed-manuscript-corners" aria-hidden="true">
+      <span className="ib-ed-corner is-tl" />
+      <span className="ib-ed-corner is-tr" />
+      <span className="ib-ed-corner is-bl" />
+      <span className="ib-ed-corner is-br" />
     </div>
   );
 }
@@ -534,8 +521,8 @@ export function EdgeCloudArchDiagram({ english = false }: { english?: boolean })
         role="img"
         aria-label={
           english
-            ? '2C2G Pocket Cloud and Home Desktop Outbound WebSocket Architecture'
-            : '2C2G 随身云与常驻台式机出站 WebSocket 端云协同架构图'
+            ? '2C2G Pocket Cloud and Local Computer Outbound WebSocket Architecture'
+            : '2C2G 随身云与本地电脑出站 WebSocket 端云协同架构图'
         }
       >
         {/* Left: Mobile / Web Client */}
@@ -610,7 +597,7 @@ export function EdgeCloudArchDiagram({ english = false }: { english?: boolean })
           HOME EDGE · ZERO DOCKER
         </text>
         <text x="566" y="88" fill="var(--text-primary)" fontFamily="var(--font-serif)" fontSize="15" fontWeight="600">
-          {english ? 'Always-On Desktop' : '家里常驻台式机守护进程'}
+          {english ? 'Local Computer Daemon' : '本地电脑常驻守护进程'}
         </text>
         <text x="566" y="114" fill="var(--text-secondary)" fontFamily="var(--font-sans)" fontSize="12">
           {english ? '• 100k+ LOC & 1GB Docs' : '• 10w+ 行代码 & 1GB 大资料'}
