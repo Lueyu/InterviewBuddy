@@ -14,9 +14,24 @@ from app.models import KnowledgeLink, LearningTask, MemoryItem, ProjectCard, Que
 
 @pytest.mark.asyncio
 async def test_debrief_redaction_quick_notes_swap_speakers_three_color_audit_and_batch_commit(
-    db_session, test_workspace
+    db_session, test_workspace, monkeypatch
 ) -> None:
     from app.domains.project import debrief_workflow as dw
+
+    # Controlled structured transport; proves workflow contracts, not real model quality.
+    import json
+    from app.domains.project import debrief_audit as da
+    async def complete(messages, schema, **kwargs):
+        payload = json.loads(messages[-1]["content"])
+        refs = [e["ref"] for e in payload["grounded_workspace_evidence"]]
+        return SimpleNamespace(ok=True, usage={"total_tokens": 42}, parsed=schema(items=[
+            {"qa_id": q["qa_id"], "color": "yellow" if i == 0 else "red",
+             "reason": "受控模型夹具：此处需要核对项目事实和原始作答。", "cited_refs": refs[:1],
+             "script_90s": "建议核对项目材料后说明检索机制与实测边界，个人职责需要另行确认。"}
+            for i, q in enumerate(payload["qa_turns"])]))
+    async def resolve(*args, **kwargs):
+        return SimpleNamespace(active=True, adapter=SimpleNamespace(complete_structured=complete), model_id="controlled-fixture")
+    monkeypatch.setattr(da, "resolve_workspace_llm_adapter", resolve)
 
     # Seed verifiable workspace evidence: ProjectCard + MemoryItem
     card = ProjectCard(
