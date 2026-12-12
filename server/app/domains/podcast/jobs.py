@@ -154,6 +154,8 @@ async def _generate_scripts(claim, content):
 
 
 async def _generate_audio(claim, content):
+    # Configuration may have changed after admission; reject before TTS spends.
+    get_object_store()
     async with SessionLocal() as session:
         from app.platform.tts import resolve_workspace_tts_config, TtsError
         cfg = await resolve_workspace_tts_config(session, claim.workspace_id)

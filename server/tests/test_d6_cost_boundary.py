@@ -84,3 +84,15 @@ async def test_audio_config_failure_is_explicit_503(monkeypatch):
         await audio._audio_config(object(), 17)
     assert exc.value.status_code == 503
     assert exc.value.detail["code"] == "AUDIO_CONFIG_UNAVAILABLE"
+
+
+@pytest.mark.asyncio
+async def test_podcast_worker_checks_storage_before_spending(monkeypatch):
+    from app.domains.podcast import jobs
+    def unavailable():
+        raise RuntimeError("OSS required")
+    monkeypatch.setattr(jobs, "get_object_store", unavailable)
+    content = SimpleNamespace(synthesize_mp3=AsyncMock())
+    with pytest.raises(RuntimeError, match="OSS required"):
+        await jobs._generate_audio(object(), content)
+    content.synthesize_mp3.assert_not_called()
