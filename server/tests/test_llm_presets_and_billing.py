@@ -95,8 +95,11 @@ async def test_official_preset_and_token_only_end_to_end(db_session, test_worksp
     monkeypatch.setattr(llm, "get_settings", lambda: env)
     monkeypatch.setattr(settings_api, "get_settings", lambda: env)
 
+    requests = []
+
     def ok_client(base_url, **kwargs):
         def handler(request):
+            requests.append(request.url.path)
             return httpx.Response(
                 200,
                 json={
@@ -125,24 +128,27 @@ async def test_official_preset_and_token_only_end_to_end(db_session, test_worksp
     assert res.ok and res.meta["cost_basis"] == "configured_price"
     assert res.meta["cost_cny"] is not None and res.meta["cost_cny"] > 0
 
-    # 2. Unknown model (e.g. deepseek-v4.1-flash) smoothly falls back to auto_token_only without 503
+    # A missing platform price must fail before transport, even with a token-only override.
     unknown_cfg = {**deepseek_cfg, "model": "deepseek-v4.1-flash"}
-    auto_res = await llm.AgentAdapter().complete(
-        llm.prompt_messages("s", "u"),
-        cfg=unknown_cfg,
-        billing_scope=BillingScope(test_workspace.id, "test:unknown"),
-    )
-    assert auto_res.ok
-    assert auto_res.meta["cost_basis"] == "token_only"
-    assert auto_res.meta["cost_cny"] is None
+    assert len(requests) == 1
+    for override in (None, BillingOverride(billing_mode="token_only")):
+        with pytest.raises(BudgetPolicyError) as exc:
+            await llm.AgentAdapter().complete(
+                llm.prompt_messages("s", "u"),
+                cfg=unknown_cfg,
+                billing_scope=BillingScope(test_workspace.id, "test:unknown"),
+                billing_override=override,
+            )
+        assert exc.value.code == "MODEL_PRICE_REQUIRED"
+        assert len(requests) == 1
 
-    # 3. Same unknown model with explicit token_only succeeds honestly without faking ¥0 cost
+    # Token-only accounting is reserved for the workspace's own credentials.
     token_res = await llm.AgentAdapter().complete(
         llm.prompt_messages("s", "u"),
-        cfg=unknown_cfg,
+        cfg={**unknown_cfg, "source": "byok"},
         billing_scope=BillingScope(test_workspace.id, "test:token_only"),
-        billing_override=BillingOverride(billing_mode="token_only"),
     )
+    assert len(requests) == 2
     assert token_res.ok
     assert token_res.meta["cost_basis"] == "token_only"
     assert token_res.meta["cost_cny"] is None

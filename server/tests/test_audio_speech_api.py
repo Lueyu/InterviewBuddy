@@ -176,3 +176,8 @@ async def test_audio_speech_endpoint_guards_tts_and_spend_fuse(
             assert r_to.json()["detail"]["code"] == "TTS_TIMEOUT"
     finally:
         app.dependency_overrides.pop(get_session, None)
+        # This key belongs to a UUID-scoped fixture workspace. Do not leave its
+        # ciphertext behind after the per-test deployment key is restored.
+        await db_session.rollback()
+        await db_session.execute(__import__("sqlalchemy").delete(AppSetting).where(AppSetting.key == key))
+        await db_session.commit()

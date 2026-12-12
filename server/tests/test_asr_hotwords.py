@@ -157,6 +157,11 @@ async def test_audio_transcribe_applies_pack_and_project_card_hotwords_and_prese
         assert isinstance(data["corrections"], list) and len(data["corrections"]) >= 3
     finally:
         app.dependency_overrides.pop(get_session, None)
+        # This key belongs to a UUID-scoped fixture workspace. Do not leave its
+        # ciphertext behind after the per-test deployment key is restored.
+        await db_session.rollback()
+        await db_session.execute(__import__("sqlalchemy").delete(AppSetting).where(AppSetting.key == key))
+        await db_session.commit()
 
 
 def test_rubric_judge_contract_unmodified() -> None:

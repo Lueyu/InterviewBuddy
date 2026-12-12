@@ -154,10 +154,25 @@ async def test_spend_fuse_daily_cny_and_plan_b_relay_cap(db_session, test_worksp
         await db_session.commit()
 
 
+@pytest.fixture
+def podcast_workspace_audio(monkeypatch, test_workspace):
+    from app.platform import tts
+
+    async def configured_audio(session, workspace_id):
+        assert workspace_id == test_workspace.id
+        return {"api_key": "synthetic", "source": "workspace", "base_url": "https://tts.test/v1",
+                "model": "tts-1", "voice": "alloy"}
+
+    monkeypatch.setattr(tts, "resolve_workspace_tts_config", configured_audio)
+
+
 @pytest.mark.asyncio
-async def test_spend_fuse_degrades_rag_blocks_tts_and_blocks_web_search(
-    db_session, test_workspace, monkeypatch: pytest.MonkeyPatch, enrolled_default_owner
+async def test_spend_fuse_blocks_platform_tools_but_separates_byok_tts(
+    db_session, test_workspace, monkeypatch: pytest.MonkeyPatch, enrolled_default_owner,
+    podcast_workspace_audio, tmp_path: Path,
 ) -> None:
+    monkeypatch.setenv("OBJECT_STORE_BACKEND", "local_disk")
+    monkeypatch.setenv("LOCAL_OBJECT_STORE_DIR", str(tmp_path / "objects"))
     from app.ai.harness.tools.generic.search_tool import WebSearchArgs, web_search_tool
     from app.ai.harness.tools.registry import AgentToolContext
     from app.ai.harness.tools.toolset import ToolsetComposer
@@ -217,7 +232,7 @@ async def test_spend_fuse_degrades_rag_blocks_tts_and_blocks_web_search(
         assert ws_res["ok"] is False
         assert ws_res["error_code"] == "QUOTA_EXHAUSTED"
 
-        # 3. TTS synthesize endpoint blocks with 429 daily limit error
+        # 3. Only a workspace credential permits enqueueing. Platform spend stays blocked.
         q = Question(
             workspace_id=test_workspace.id,
             short_code="sf-" + uuid4().hex[:12],
@@ -256,9 +271,27 @@ async def test_spend_fuse_degrades_rag_blocks_tts_and_blocks_web_search(
             base_url="http://test",
             headers=_auth_headers(test_workspace.slug),
         ) as client:
-            resp = await client.post(f"/api/v1/podcasts/episodes/{ep.id}/synthesize")
-            assert resp.status_code == 429
-            assert resp.json()["code"] == "DAILY_BUDGET_EXHAUSTED"
+            from unittest.mock import AsyncMock
+            from app.platform import tts
+            from app.platform.runtime.spend_fuse import SpendFuseTrippedError, require_spend_fuse_clear
+
+            with pytest.raises(SpendFuseTrippedError) as blocked:
+                await require_spend_fuse_clear(db_session, operation="tts")
+            assert blocked.value.to_detail()["code"] == "DAILY_BUDGET_EXHAUSTED"
+            url = f"/api/v1/podcasts/episodes/{ep.id}/synthesize"
+            with monkeypatch.context() as missing:
+                missing.setattr(tts, "resolve_workspace_tts_config", AsyncMock(return_value={}))
+                denied = await client.post(url)
+                assert denied.status_code == 503
+                assert denied.json()["code"] == "TTS_UNCONFIGURED"
+            await db_session.refresh(ep)
+            assert ep.status == EpisodeStatus.DRAFT
+            resp = await client.post(url)
+            assert resp.status_code == 200
+            assert resp.json() == {"status": EpisodeStatus.SYNTHESIZING}
+            await db_session.refresh(ep)
+            assert ep.status == EpisodeStatus.SYNTHESIZING
+            assert ep.audio_object_key is None
     finally:
         await db_session.execute(delete(PrivateModelCall).where(PrivateModelCall.day == today))
         await db_session.commit()
@@ -586,7 +619,8 @@ async def test_podcast_model_drops_audio_column_and_halfvec_migration_idempotent
 
 @pytest.mark.asyncio
 async def test_podcast_expired_audio_410_and_streaming_regeneration(
-    db_session, test_workspace, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, enrolled_default_owner
+    db_session, test_workspace, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, enrolled_default_owner,
+    podcast_workspace_audio,
 ) -> None:
     from app.domains.podcast import voice
     from app.main import app
