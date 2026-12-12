@@ -1,5 +1,7 @@
 # ADR 0017: 作者层文件化（AuthoredStore）与夜间记忆整理（Memory Dreaming）
 
+> 部分决定已由 [ADR 0020](0020-ai-engineering-product-boundary.md) 取代。自动记忆整理在所有部署上均已关闭。保留历史报告和受控的手动入口。以下保留原始取舍。
+
 - 状态: `ACCEPTED`
 - 日期: 2026-12-11
 - 关联: [2026-12-10-generic-harness-and-plugin-packs-design.md](../superpowers/specs/2026-12-10-generic-harness-and-plugin-packs-design.md) §16–§17、[2026-12-11-digital-twin-and-voice-coach-design.md](../superpowers/specs/2026-12-11-digital-twin-and-voice-coach-design.md) §6.6–§6.7；`server/app/platform/workspace/authored_store.py`、`server/app/api/v1/{devices.py,dreaming.py,twin.py}`、`server/app/ai/memory/long_term/dreaming.py`、`server/app/domains/learning/{dream_report.py,agent_md_sections.py}`、`packages/cli/interviewbuddy_cli/profile_sync.py`

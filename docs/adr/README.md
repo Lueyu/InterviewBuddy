@@ -3,7 +3,7 @@
 本目录沉淀 InterviewBuddy 的「为什么这样设计」，与 [KNOWN_ISSUES.md](../../KNOWN_ISSUES.md) 的「还差什么」互补。
 
 - **事实源分工**：[KNOWN_ISSUES.md](../../KNOWN_ISSUES.md) 是短板清单与状态流转的唯一事实源；本目录只记录**已生效的架构取舍或明确接受代价的边界决定**，不替代短板状态更新。
-- **来源**：第 0 波 `I2` 建立编号化 ADR 骨架，吸收第 1 波已落地安全/计费/协议决策（`0001`–`0012`），并随着架构重整（Wave 1–6）增补通用 Harness、两级插件、全量 MCP、作者层与记忆整理、双拓扑与存储配额决策（`0013`–`0018`）。
+- **来源**：第 0 波 `I2` 建立编号化 ADR 骨架，吸收第 1 波已落地安全/计费/协议决策（`0001`–`0012`），并随着架构重整（Wave 1–6）增补通用 Harness、两级插件、全量 MCP、作者层与记忆整理、双拓扑与存储配额决策（`0013`–`0018`）。设备执行、产品冻结、口述练习和复盘生成边界见 `0019`–`0022`。
 - **演进约束**：一决策一页；历史决策被推翻或升级取代时，将旧 ADR 标为 `SUPERSEDED` 并在文件头注明取代项，不抹除历史演进脉络。
 
 ## 状态取值
@@ -17,7 +17,7 @@
 
 > 「记录既有决策」不等于「宣称没有缺口」——每篇 ADR 均须如实列出负面代价、已知短板与复核触发条件。
 
-## ADR 索引（`0001`–`0018`）
+## ADR 索引（`0001`–`0022`）
 
 | 编号与标题 | 状态 | 关联范围 | 一句话摘要 |
 |---|---|---|---|
@@ -35,11 +35,14 @@
 | [0012: 原生多轮消息网关契约与收敛状态验证工作流](0012-native-multiturn-gateway-and-focused-workflow-scope.md) | `ACCEPTED` | B3 / C7 / B7 | 移除单条 `user` JSON 打包反模式与 `self.last_*`，升级为无状态原生多轮 `messages`（`AgentAdapter.complete`），并仅保留有后端状态验证的 `mock` 工作流。 |
 | [0013: 两套部署拓扑（T1 云端+CLI / T2 完全自托管）、数据存储分工、配额与设备任务邮箱](0013-two-topologies-codekit-and-device-tasks.md) | `ACCEPTED` | Wave 3 / `DEPLOYMENT_PROFILE` | 禁止双模代码分叉，以 `DEPLOYMENT_PROFILE` 统一 T1/T2 代码底座；建立 PG 结构化边界、设备长轮询邮箱与服务端零代码执行铁律。 |
 | [0014: 通用 Agent Harness、恒定工具面与唯一 fail-closed 策略引擎](0014-generic-harness-and-policy-engine.md) | `ACCEPTED` | Wave 2 / Harness | 删除正则门控与逐轮工具插拔，以 ≤18 个通用工具 + 会话内字节恒定 `ToolsetComposer` + `PolicyEngine` 将通用完成率由 `41.67%` 提至 `96.0%`、越权归零。 |
-| [0015: 两级插件体系（Tier-A 一方插件 × Tier-B 纯声明式 Domain Pack × 创造模式）](0015-two-tier-plugins-declarative-packs-and-creation-mode.md) | `ACCEPTED` | Wave 4 / Packs & Authoring | 9 个可信仓内 Python 插件与纯声明式零代码 Domain Pack 物理分层，配合创造模式实现自扩展同时杜绝 RCE 风险。 |
-| [0016: 入口无关内核、全量 MCP 暴露与外部 Agent 角色隔离](0016-entry-agnostic-core-mcp-and-agent-roles.md) | `ACCEPTED` | Wave 5 / MCP | 同一 `HarnessRegistry` 通过 `stdio` 与 `/mcp` 暴露全部工具、`ask_coach`、资源与 Prompts；`ib_mcp_...` 令牌严禁自批 `T2/T3` 且评分只在内核产生。 |
-| [0017: 作者层文件化（AuthoredStore）与夜间记忆整理（Memory Dreaming）](0017-authored-layer-files-and-memory-dreaming.md) | `ACCEPTED` | Wave 5 / `AuthoredStore` & Dreaming | 区分作者层（T1 DB + CLI `profile pull/push` vs T2 `LocalFileStore`）、加密密钥层与只读证据层；Dreaming 限 `1M` Token/晚且云端默认关闭并强制 BYOK。 |
+| [0015: 两级插件体系（Tier-A 一方插件 × Tier-B 纯声明式 Domain Pack × 创造模式）](0015-two-tier-plugins-declarative-packs-and-creation-mode.md) | `ACCEPTED` | Wave 4 / Packs & Authoring | 保留仓内能力插件和声明式行业包。新建行业包和 Tier-C 执行范围已由 ADR 0020 限制。 |
+| [0016: 入口无关内核、全量 MCP 暴露与外部 Agent 角色隔离](0016-entry-agnostic-core-mcp-and-agent-roles.md) | `ACCEPTED` | Wave 5 / MCP | 保留注册表和传输协议。ADR 0020 已将对外权限收紧为只读。 |
+| [0017: 作者层文件化（AuthoredStore）与夜间记忆整理（Memory Dreaming）](0017-authored-layer-files-and-memory-dreaming.md) | `ACCEPTED` | Wave 5 / `AuthoredStore` & Dreaming | 保留个人材料、密钥与证据分层。ADR 0020 关闭所有部署的自动记忆整理。 |
 | [0018: 存储分层、300 MB 云端配额、半精度向量、全站熔断与 `ObjectStore`](0018-storage-split-quotas-and-object-store.md) | `ACCEPTED` | Wave 3 / Storage & Quotas | 延续 ADR 0013：PG 启用 `halfvec` 与 300 MB 云端配额、播客 MP3 迁出至 30 天 TTL `ObjectStore`（纯 httpx OSS / 本地磁盘）、`¥40/日` 熔断与 `codekit` 5 GB LRU 缓存。 |
 | [0019 设备连接与执行回执](0019-device-execution-and-transport.md) | `ACCEPTED` | 设备与考试 | 在线单进程请求、显式离线队列、租约隔离和本机手动维护。 |
+| [0020 AI 工程主线与冻结范围](0020-ai-engineering-product-boundary.md) | `ACCEPTED` | 产品入口、插件与后台 | AI 工程开放新建，保留历史材料。MCP 只读，自动记忆整理关闭。 |
+| [0021 口述练习的会话与题序](0021-voice-practice-turns.md) | `ACCEPTED` | Chat 与 Exam | 服务端保存题序和回答回执，练习不产生正式成绩。 |
+| [0022 复盘与分身生成边界](0022-accepted-grounded-debrief-generation.md) | `ACCEPTED` | 复盘、引用与审批 | 模型输出需要原始材料支撑。缺少可用结果时保留原答，明确提示未完成。 |
 
 ## 附：第 1 波专项实施细则归档
 
