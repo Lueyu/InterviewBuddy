@@ -81,7 +81,7 @@ def test_normalize_hotwords_cjk_homophones_ascii_variants_and_strict_allowlist()
 
 @pytest.mark.asyncio
 async def test_audio_transcribe_applies_pack_and_project_card_hotwords_and_preserves_backcompat(
-    db_session, enrolled_default_owner, monkeypatch: pytest.MonkeyPatch
+    db_session, enrolled_default_owner, secrets_key, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     ws = Workspace(
         slug=f"w4f-asr-{uuid4().hex[:8]}",
@@ -115,7 +115,11 @@ async def test_audio_transcribe_applies_pack_and_project_card_hotwords_and_prese
     db_session.add(card)
     await db_session.commit()
 
-    monkeypatch.setenv("ASR_API_KEY", "sk-asr-test-token")
+    from app.models import AppSetting
+    from app.platform.auth.secret_storage import seal_setting
+    key = f"asr:{ws.id}"
+    db_session.add(AppSetting(key=key, value=seal_setting(key, {"api_key": "sk-asr-test-token"})))
+    await db_session.commit()
 
     async def _allow_url(url: str):
         return None

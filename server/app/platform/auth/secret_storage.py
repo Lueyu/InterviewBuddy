@@ -11,7 +11,7 @@ from fastapi import HTTPException
 KEY_ENV = "INTERVIEWBUDDY_SECRETS_KEY"
 LEGACY_KEY_ENV = "CAREERPILOT_SECRETS_KEY"
 VERSION = "fernet-v1"
-_FAMILIES = frozenset({"llm", "github", "gitcode", "asr"})
+_FAMILIES = frozenset({"llm", "github", "gitcode", "asr", "tts"})
 
 
 class SecretStorageError(HTTPException):
