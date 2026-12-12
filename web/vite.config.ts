@@ -1,9 +1,10 @@
 import { fileURLToPath, URL } from "node:url";
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
+import { pythonRuntimeAssets } from './scripts/python-runtime.mjs';
 
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), pythonRuntimeAssets()],
   server: {
     host: true,
     port: 5173,
