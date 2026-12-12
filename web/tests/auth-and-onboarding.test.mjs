@@ -120,7 +120,7 @@ async function withMockBrowser(fetchImpl, fn) {
   }
 }
 
-test("AccountForm switches to register mode, renders isolated-workspace privacy banner, NIST soft meter, and dynamic OAuth visibility", async () => {
+test("AccountForm switches to register mode, explains workspace permissions, NIST soft meter, and dynamic OAuth visibility", async () => {
   await withMockBrowser(async () => Response.json({}), async () => {
     const providersWithOAuth = {
       registration_enabled: true,
@@ -157,7 +157,7 @@ test("AccountForm switches to register mode, renders isolated-workspace privacy 
     act(() => registerTab.props.onClick());
 
     const regText = collectText(tree.toJSON());
-    assert.match(regText, /每个新注册账号均分配独立加密求职工作区|Every new account gets an isolated private workspace/);
+    assert.match(regText, /注册后会为你创建求职工作区，按账号权限访问|Your new workspace uses account permissions/);
     assert.doesNotMatch(regText, /首个注册将自动成为管理员|automatically claim Owner/);
 
     // Complete Step 1 (Role + Username) -> Step 2 (Password + NIST meter)
@@ -421,6 +421,7 @@ test("OnboardingWizard steps through 1->2->3 with shared-LLM green-light and per
 
       // Step 1 highlights honest UNKNOWN boundary
       assert.match(collectText(tree.toJSON()), /待评估|Unassessed/i);
+      assert.doesNotMatch(collectText(tree.toJSON()), /完全独立的题库|切换行业|学完自动安排|strictly isolated questions|switch industries/i);
       assert.doesNotMatch(collectText(tree.toJSON()), /\bUNKNOWN\b/);
 
       // Advance Step 1 -> Step 2
