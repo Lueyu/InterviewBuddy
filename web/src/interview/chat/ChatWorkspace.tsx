@@ -111,11 +111,7 @@ import { setLastActiveTraceId } from "../../api/feedback";
 import { ExamReviewPane, type ExamReviewAskPayload } from "../exam/ExamReviewPane";
 import { HoldToTalkButton } from "../voice/HoldToTalkButton";
 import { useSentenceTts } from "../voice/useSentenceTts";
-import {
-  VoiceCallPod,
-  type VoiceCallPodExhibit,
-  type VoiceMockCheckpoint,
-} from "../voice/VoiceCallPod";
+import { VoiceCallPod } from "../voice/VoiceCallPod";
 import "../voice/voice.css";
 import {
   trackReportChatBounce,
@@ -2095,59 +2091,6 @@ function Conversation({
     void chatTts.speakOnce(spokenText);
   }
 
-  const latestAssistantMsg = [...messages].reverse().find((m) => m.role === "assistant");
-  const rawExhibitBlock = [...(latestAssistantMsg?.blocks ?? [])]
-    .reverse()
-    .find((b) => b.type === "table" || b.type === "chart" || b.type === "code_block");
-  const latestVoiceExhibit: VoiceCallPodExhibit | null = rawExhibitBlock
-    ? ({
-        type: rawExhibitBlock.type,
-        title: rawExhibitBlock.title,
-        summary: rawExhibitBlock.summary,
-        ...(rawExhibitBlock as unknown as Record<string, unknown>),
-      } as VoiceCallPodExhibit)
-    : null;
-
-  async function handleSendVoicePodTranscript(transcript: string) {
-    const clean = transcript.trim();
-    if (!clean || unavailable || generating) return;
-    if (run?.id === "mock" && run.status === "running") {
-      await sendMessage(clean, "interviewer", {
-        modelId: selectedModel?.id,
-        mock: { run, purpose: "mock_answer" },
-      });
-      return;
-    }
-    await sendMessage(clean, "interviewer", { modelId: selectedModel?.id });
-  }
-
-  function handleVoicePodStuck() {
-    if (unavailable || generating) return;
-    const hintPrompt = english
-      ? "I'm stuck. Give me a non-spoiler thinking hint without revealing the final answer."
-      : "我卡住了，请给我一条不剧透结论的思考提示。";
-    if (run?.id === "mock" && run.status === "running") {
-      void sendMessage(hintPrompt, "interviewer", {
-        modelId: selectedModel?.id,
-        mock: { run, purpose: "mock_answer" },
-      });
-      return;
-    }
-    void sendMessage(hintPrompt, "interviewer", { modelId: selectedModel?.id });
-  }
-
-  function handleVoicePodFinish() {
-    setVoiceCallOpen(false);
-    if (run?.id === "mock" && run.status === "running") {
-      void updateWorkflow({ operation: "converge" });
-    }
-  }
-
-  function handleSaveVoiceCheckpoint(checkpoint: VoiceMockCheckpoint) {
-    if (!sessionId) return;
-    void api.patch(sessionPath(sessionId), { voice_mock_checkpoint: checkpoint }).catch(() => {});
-  }
-
   async function handleToggleCoachFeedback() {
     const nextMuted = !coachFeedbackMuted;
     setCoachFeedbackMuted(nextMuted);
@@ -2161,9 +2104,15 @@ function Conversation({
     }
   }
 
+  function openVoicePractice() {
+    chatTts.bargeInStop();
+    setSpeakingMessageId(null);
+    setVoiceCallOpen(true);
+  }
+
   function handleStartBattlegroundMock(duration: 15 | 30 | 45) {
     setVoiceMockDuration(duration);
-    setVoiceCallOpen(true);
+    openVoicePractice();
   }
 
   const isSplitExamOpen = Boolean(activeReportId);
@@ -2319,7 +2268,7 @@ function Conversation({
                       type="button"
                       className="ib-v5-skill-pill is-accent"
                       data-testid="feynman-pill-voice-mock"
-                      onClick={() => setVoiceCallOpen(true)}
+                      onClick={openVoicePractice}
                     >
                       <span>{label("全屏语音面", "Voice Mock")}</span>
                     </button>
@@ -2344,7 +2293,7 @@ function Conversation({
                       type="button"
                       className="cp-voice-pod-launch-btn"
                       data-testid="open-voice-call-pod-btn"
-                      onClick={() => setVoiceCallOpen(true)}
+                      onClick={openVoicePractice}
                     >
                       <KitIcon name="audio" size={14} />
                       <span>{label("语音模拟面", "Voice Mock")}</span>
@@ -2353,7 +2302,7 @@ function Conversation({
                 </header>
               )}
 
-              {session?.active_mode && session.active_mode !== "free" && (
+              {session?.active_mode && session.active_mode !== "free" && session.active_mode !== "voice_mock" && (
                 <ConditionalWorkflowBanner
                   activeMode={session.active_mode}
                   workflowRun={run}
@@ -2479,8 +2428,8 @@ function Conversation({
                       <>
                         <p className="ib-v33-mob-empty-sub">
                           {label(
-                            "通勤路上直接开口讲，实时核对本地真实源码",
-                            "Speak freely on the go — verified live against your local repo",
+                            "口述项目经历，也可以打字练习",
+                            "Practice project answers by voice or text",
                           )}
                         </p>
                         <div
@@ -2506,7 +2455,7 @@ function Conversation({
                               color: "var(--text-primary)",
                               border: "1px solid var(--border-hairline)",
                             }}
-                            onClick={() => setVoiceCallOpen(true)}
+                            onClick={openVoicePractice}
                           >
                             <span>{label("语音模考", "Voice Mock")}</span>
                           </button>
@@ -2677,8 +2626,11 @@ function Conversation({
                   user?.agent_role &&
                   parsePrompt(user.content, user.agent_role).intent;
                 const role = roles.find((item) => item.id === message.agent_role);
-                const roleTitle =
-                  (role && t("interview.role." + role.id)) ?? t("interview.assistant");
+                const roleTitle = message.voice_generation
+                  ? (message.voice_generation === "llm"
+                      ? label("口述练习 · 面试官", "Practice interviewer")
+                      : label("口述练习 · 题单", "Practice questions"))
+                  : (role && t("interview.role." + role.id)) ?? t("interview.assistant");
                 const inventory = message.library_inventory;
                 const citations = inventory
                   ? message.sources?.filter(({ kind }) => kind !== "library_summary")
@@ -3479,7 +3431,12 @@ function Conversation({
             </div>
           </div>
 
-          <Composer
+          {session?.active_mode === "voice_mock" ? (
+            <button className="cp-voice-pod-launch-btn" type="button" onClick={openVoicePractice}>
+              {label("继续口述练习 · 可打字回答", "Resume practice · voice or text")}
+            </button>
+          ) : <Composer
+            key={sessionId ?? "new"}
             input={input}
             put={put}
             role={selectedRole}
@@ -3551,10 +3508,10 @@ function Conversation({
                 : activeExamFocus
                   ? label(
                       activeExamFocus.orderNo
-                        ? `针对考试 #${activeExamFocus.examId} 第 ${activeExamFocus.orderNo} 题继续追问，或按住说话…`
+                        ? `针对考试 #${activeExamFocus.examId} 第 ${activeExamFocus.orderNo} 题继续追问，或使用语音…`
                         : `直接问整场考试 #${activeExamFocus.examId} 的复盘问题，或点击左侧任意题目精讲…`,
                       activeExamFocus.orderNo
-                        ? `Ask follow-ups on Exam #${activeExamFocus.examId} Q#${activeExamFocus.orderNo}, or hold to talk…`
+                        ? `Ask follow-ups on Exam #${activeExamFocus.examId} Q#${activeExamFocus.orderNo}, or use voice…`
                         : `Ask about Exam #${activeExamFocus.examId}, or click any question on the left…`,
                     )
                   : undefined
@@ -3596,7 +3553,7 @@ function Conversation({
             }
             showPaperSwallow={isMinimalEmpty}
             textareaRef={composerTextareaRef}
-          />
+          />}
           {isMinimalEmpty && !isMobileViewport && (() => {
             const grillSkill =
               availableSkills.find((sk) => sk.id === "grill") ??
@@ -3628,7 +3585,7 @@ function Conversation({
                     color: "var(--text-primary)",
                     border: "1px solid var(--border-hairline)",
                   }}
-                  onClick={() => setVoiceCallOpen(true)}
+                  onClick={openVoicePractice}
                 >
                   <span>{label("全屏语音面", "Voice Mock")}</span>
                 </button>
@@ -3676,30 +3633,13 @@ function Conversation({
       {voiceCallOpen && (
         <VoiceCallPod
           sessionId={sessionId}
-          voiceMockEnabled={true}
           defaultDurationMinutes={voiceMockDuration}
           pressure={pressure}
-          packId={activePack?.id}
-          packCapabilities={activePack?.ui_capabilities}
-          exhibit={latestVoiceExhibit}
-          interviewerText={
-            latestAssistantMsg
-              ? stripDsmlMarkup(
-                  latestAssistantMsg.content.split(/(?:^|\n)```study-blocks\s*(?:\n|$)/, 1)[0],
-                ).trim()
-              : ""
-          }
-          interviewerTurnId={latestAssistantMsg?.id ?? null}
-          interviewerStreaming={Boolean(generating)}
-          busy={busy || unavailable}
           english={english}
-          onSendTranscript={handleSendVoicePodTranscript}
-          onStuck={handleVoicePodStuck}
-          onFinish={handleVoicePodFinish}
-          onClose={() => setVoiceCallOpen(false)}
-          onSaveCheckpoint={handleSaveVoiceCheckpoint}
-          onReportReady={() => {
-            if (sessionId) void refresh().catch(() => {});
+          busy={busy || unavailable || !!generating}
+          onClose={(acceptedId) => {
+            setVoiceCallOpen(false);
+            if (acceptedId) void moveTo(acceptedId);
           }}
         />
       )}

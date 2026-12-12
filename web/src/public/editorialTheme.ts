@@ -140,7 +140,10 @@ export function usePersistedOsTab(): [OsCommandTab, (next: OsCommandTab) => void
 
 export function resolveServerOrigin(): string {
   try {
-    const origin = globalThis.window?.location?.origin;
+    const configured = import.meta.env?.VITE_API_BASE;
+    const origin = configured && /^https?:\/\//i.test(configured)
+      ? new URL(configured).origin
+      : globalThis.window?.location?.origin;
     if (origin && origin !== 'null' && /^https?:\/\//i.test(origin)) {
       return origin.replace(/\/+$/, '');
     }

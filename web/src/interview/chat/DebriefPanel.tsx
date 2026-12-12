@@ -24,7 +24,7 @@ export interface DebriefEvidenceLink {
 
 export interface DebriefAuditItem {
   id: string;
-  color: "green" | "yellow" | "red";
+  color: "green" | "yellow" | "red" | null;
   status: string;
   question: string;
   answer: string;
@@ -94,7 +94,7 @@ export function DebriefPanel({ sessionId, english = false, onCommitted }: Debrie
         round_label: roundLabel,
       })) as { ok?: boolean; error_code?: string; message?: string; debrief_id?: number; turns?: DebriefTurn[] };
       if (res.ok === false) {
-        setErrorMsg(res.message || res.error_code || label("导入失败", "Import failed"));
+        setErrorMsg(res.message || label("导入失败", "Import failed"));
         return;
       }
       if (res.debrief_id) setDebriefId(res.debrief_id);
@@ -120,7 +120,7 @@ export function DebriefPanel({ sessionId, english = false, onCommitted }: Debrie
         round_label: roundLabel,
       })) as { ok?: boolean; error_code?: string; message?: string; debrief_id?: number; turns?: DebriefTurn[] };
       if (res.ok === false) {
-        setErrorMsg(res.message || res.error_code || label("速记导入失败", "Quick-note import failed"));
+        setErrorMsg(res.message || label("速记导入失败", "Quick-note import failed"));
         return;
       }
       if (res.debrief_id) setDebriefId(res.debrief_id);
@@ -156,7 +156,7 @@ export function DebriefPanel({ sessionId, english = false, onCommitted }: Debrie
       };
       const list = res.audit_items ?? [];
       setAuditItems(list);
-      setSelectedIds(list.map((it) => it.id));
+      setSelectedIds(list.filter((it) => it.color != null).map((it) => it.id));
       setAuditProvenance({
         generation_mode: res.generation_mode,
         degraded: res.degraded,
@@ -182,7 +182,8 @@ export function DebriefPanel({ sessionId, english = false, onCommitted }: Debrie
         company,
         role,
         round_label: roundLabel,
-      })) as ToolProposalBlock & { tool_proposal?: ToolProposalBlock };
+      })) as ToolProposalBlock & { tool_proposal?: ToolProposalBlock; ok?: boolean; message?: string };
+      if (res.ok === false) { setErrorMsg(res.message || label("请先完成模型审计", "Run the model audit first")); return; }
       setCommitProposal(res.tool_proposal ?? res);
     } finally {
       setBusy(false);
@@ -190,7 +191,7 @@ export function DebriefPanel({ sessionId, english = false, onCommitted }: Debrie
   }
 
   const colorBadge = (color: DebriefAuditItem["color"]) =>
-    color === "green"
+    color == null ? label("尚未审计", "Not assessed") : color === "green"
       ? label("扎实掌握", "Solid")
       : color === "yellow"
         ? label("Missed Flex（有证据未讲）", "Missed Flex")
@@ -333,6 +334,7 @@ export function DebriefPanel({ sessionId, english = false, onCommitted }: Debrie
                   <header>
                     <input
                       type="checkbox"
+                      disabled={item.color == null}
                       checked={selectedIds.includes(item.id)}
                       onChange={(e) =>
                         setSelectedIds((prev) =>
@@ -347,11 +349,11 @@ export function DebriefPanel({ sessionId, english = false, onCommitted }: Debrie
                   {item.evidence_links.length > 0 && (
                     <ul>
                       {item.evidence_links.map((lnk, li) => (
-                        <li key={li}>{lnk.ref} · {lnk.title}: {lnk.excerpt}</li>
+                        <li key={li}>{lnk.kind === "memory" ? label("历史记录", "Recorded memory") : label("项目卡摘要", "Project card summary")} · {lnk.title}: {lnk.excerpt}</li>
                       ))}
                     </ul>
                   )}
-                  {item.script_90s && <p><strong>{label("90秒重构话术", "90s Script")}: </strong>{item.script_90s}</p>}
+                  {item.script_90s && <p><strong>{label("答题建议（需本人核对归因与指标）", "Suggested answer (verify ownership and metrics)")}: </strong>{item.script_90s}</p>}
                   <div>
                     <button
                       type="button"
