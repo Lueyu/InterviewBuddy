@@ -725,6 +725,7 @@ export interface ProjectImportPayload {
 }
 
 export interface Message {
+  voice_generation?: "agenda" | "llm" | "degraded_no_llm";
   workflow?: WorkflowMessageScope;
   feedback?: MessageFeedbackData | null;
   created_at?: string;

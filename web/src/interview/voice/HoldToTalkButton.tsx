@@ -1,8 +1,10 @@
-import { useEffect, useRef, type PointerEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, type PointerEvent } from "react";
 import { Link } from "react-router-dom";
 import { Mic, Square, X } from "lucide-react";
+import { getWorkspace } from "../../api/client";
 import { useVoiceRecorder } from "./useVoiceRecorder";
 import "./voice.css";
+import "./voiceInput.css";
 
 interface HoldToTalkButtonProps {
   onTranscript: (text: string) => void;
@@ -14,14 +16,8 @@ interface HoldToTalkButtonProps {
   testId?: string;
 }
 
-const SLIDE_CANCEL_PX = 48;
-const HOLD_THRESHOLD_MS = 240;
-
 function formatMmSs(sec: number): string {
-  const whole = Math.max(0, Math.floor(sec));
-  const mm = String(Math.floor(whole / 60)).padStart(2, "0");
-  const ss = String(whole % 60).padStart(2, "0");
-  return `${mm}:${ss}`;
+  return [Math.floor(sec / 60), sec % 60].map((n) => String(n).padStart(2, "0")).join(":");
 }
 
 export function HoldToTalkButton({
@@ -34,289 +30,256 @@ export function HoldToTalkButton({
   testId = "voice-hold-to-talk",
 }: HoldToTalkButtonProps) {
   const label = (zh: string, en: string) => (english ? en : zh);
-  const recorder = useVoiceRecorder({
-    maxSeconds: 60,
-    onTranscript: (text) => onTranscript(text),
-    english,
-  });
+  const unavailable = disabled || getWorkspace() === "demo";
+  const recorder = useVoiceRecorder({ maxSeconds: 60, onTranscript, english });
+  const {
+    phase,
+    retryTranscription,
+    cancelRecording,
+    clearFeedback,
+    startRecording,
+    stopAndTranscribe,
+  } = recorder;
+  const recording = phase === "recording" || phase === "cancelling";
+  const browser = phase === "fallback_listening";
+  const active = recording || browser || phase === "requesting";
+  const busy = phase === "transcribing";
+  const hotkey = useRef(false);
+  const hold = useRef<{ time: number; y: number; cancel: boolean } | null>(null);
+  const suppressClick = useRef(false);
+  const toast = useRef<HTMLDivElement>(null);
 
-  const pointerDownAtRef = useRef<number>(0);
-  const startYRef = useRef<number>(0);
-  const cancellingRef = useRef<boolean>(false);
-  const holdModeRef = useRef<boolean>(false);
-  const hotkeyActiveRef = useRef<boolean>(false);
-  const toastRef = useRef<HTMLDivElement>(null);
-
-  const hasFeedback = Boolean(recorder.error || recorder.notice);
-
-  // Baseline #4: click anywhere outside .cp-voice-toast immediately dismisses voice feedback
-  useEffect(() => {
-    if (
-      !hasFeedback ||
-      typeof document === "undefined" ||
-      typeof document.addEventListener !== "function"
-    ) {
-      return;
-    }
-    const onPointerDown = (event: Event) => {
-      const target = event.target as Node | null;
-      const toast = toastRef.current;
-      if (
-        toast &&
-        target &&
-        (toast === target || (typeof toast.contains === "function" && toast.contains(target)))
-      ) {
-        return;
-      }
-      recorder.clearFeedback();
+  useLayoutEffect(() => {
+    const node = toast.current;
+    const anchor = node?.parentElement;
+    if (!node || !anchor) return;
+    const place = () => {
+      const rect = anchor.getBoundingClientRect();
+      const below = rect.top < node.offsetHeight + 16;
+      node.style.bottom = below ? "auto" : "calc(100% + 8px)";
+      node.style.top = below ? "calc(100% + 8px)" : "auto";
+      node.style.left = Math.max(8 - rect.left, rect.width - node.offsetWidth) + "px";
     };
-    document.addEventListener("pointerdown", onPointerDown);
-    return () => document.removeEventListener("pointerdown", onPointerDown);
-  }, [hasFeedback, recorder.clearFeedback]);
-
-  // Baseline #4: auto-dismiss non-actionable transient errors/notices after 5000ms
-  useEffect(() => {
-    if (!hasFeedback || recorder.needsAsrConfig) return;
-    const timer = setTimeout(() => {
-      recorder.clearFeedback();
-    }, 5000);
-    return () => clearTimeout(timer);
-  }, [hasFeedback, recorder.error, recorder.notice, recorder.needsAsrConfig, recorder.clearFeedback]);
-
-  // Optional Alt+Space hold-to-talk shortcut for desktop chat composer
-  useEffect(() => {
-    if (!enableHotkey || disabled || typeof window === "undefined") return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.altKey && event.code === "Space" && !event.repeat) {
-        event.preventDefault();
-        if (!hotkeyActiveRef.current && recorder.phase === "idle") {
-          hotkeyActiveRef.current = true;
-          void recorder.startRecording();
-        }
-      }
-    };
-    const onKeyUp = (event: KeyboardEvent) => {
-      if (hotkeyActiveRef.current && (event.code === "Space" || event.key === "Alt")) {
-        hotkeyActiveRef.current = false;
-        if (recorder.phase === "recording") {
-          recorder.stopAndTranscribe();
-        } else if (recorder.phase === "cancelling") {
-          recorder.cancelRecording();
-        }
-      }
-    };
-    window.addEventListener("keydown", onKeyDown);
-    window.addEventListener("keyup", onKeyUp);
+    place();
+    window.addEventListener("resize", place);
+    window.addEventListener("scroll", place, true);
     return () => {
-      window.removeEventListener("keydown", onKeyDown);
-      window.removeEventListener("keyup", onKeyUp);
+      window.removeEventListener("resize", place);
+      window.removeEventListener("scroll", place, true);
     };
-  }, [disabled, enableHotkey, recorder]);
-
-  const isRecording = recorder.phase === "recording" || recorder.phase === "cancelling";
-  const isTranscribing = recorder.phase === "transcribing";
-  const isFallbackListening = recorder.phase === "fallback_listening";
+  }, [recorder.error, recorder.needsAsrConfig]);
 
   useEffect(() => {
-    const active = isRecording || isFallbackListening;
+    if (unavailable) {
+      hotkey.current = false;
+      hold.current = null;
+      cancelRecording();
+    }
+  }, [unavailable, cancelRecording]);
+
+  useEffect(() => {
+    if (!recorder.error || !globalThis.document?.addEventListener) return;
+    const dismiss = (event: Event) => {
+      if (!toast.current?.contains(event.target as Node)) clearFeedback();
+    };
+    // Retain a failed upload in memory until the user retries or explicitly discards it.
+    if (retryTranscription) return;
+    document.addEventListener("pointerdown", dismiss);
+    const timer = recorder.needsAsrConfig ? undefined : setTimeout(clearFeedback, 5000);
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener("pointerdown", dismiss);
+    };
+  }, [recorder.error, recorder.needsAsrConfig, retryTranscription, clearFeedback]);
+
+  useEffect(() => {
+    if (!enableHotkey || unavailable || typeof window === "undefined") return;
+    const down = (event: KeyboardEvent) => {
+      if (!event.altKey || event.code !== "Space" || event.repeat) return;
+      event.preventDefault();
+      if (hotkey.current || phase !== "idle") return;
+      hotkey.current = true;
+      void startRecording();
+    };
+    const up = (event: KeyboardEvent) => {
+      if (!hotkey.current || (event.code !== "Space" && event.key !== "Alt")) return;
+      hotkey.current = false;
+      stopAndTranscribe();
+    };
+    window.addEventListener("keydown", down);
+    window.addEventListener("keyup", up);
+    return () => {
+      window.removeEventListener("keydown", down);
+      window.removeEventListener("keyup", up);
+    };
+  }, [unavailable, enableHotkey, phase, startRecording, stopAndTranscribe]);
+
+  useEffect(() => {
     onRecordingChange?.(active);
-    if (typeof document !== "undefined" && document.documentElement) {
-      if (active) document.documentElement.dataset.cpMobileRecording = "true";
-      else delete document.documentElement.dataset.cpMobileRecording;
-    }
+    if (!active || !globalThis.document?.documentElement) return;
+    document.documentElement.dataset.cpMobileRecording = "true";
     return () => {
-      if (typeof document !== "undefined" && document.documentElement) {
-        delete document.documentElement.dataset.cpMobileRecording;
-      }
+      delete document.documentElement.dataset.cpMobileRecording;
     };
-  }, [isRecording, isFallbackListening, onRecordingChange]);
+  }, [active, onRecordingChange]);
 
-  function handlePointerDown(event: PointerEvent<HTMLButtonElement>) {
-    if (disabled || isTranscribing) return;
-    if (event.button !== 0 && event.pointerType === "mouse") return;
-    if (isFallbackListening) {
-      recorder.stopBrowserFallback();
+  // Keep the original button mounted through permission prompts so pointer capture survives.
+  function pointerDown(event: PointerEvent<HTMLButtonElement>) {
+    suppressClick.current = false;
+    if (event.pointerType !== "mouse" || event.button !== 0 || unavailable || active || busy)
       return;
-    }
-    if (isRecording) {
-      // Tap-to-stop when in toggled recording mode
-      recorder.stopAndTranscribe();
-      return;
-    }
     event.preventDefault();
-    try {
-      event.currentTarget.setPointerCapture?.(event.pointerId);
-    } catch {
-      /* ignore capture errors in headless tests */
-    }
-    pointerDownAtRef.current = Date.now();
-    startYRef.current = event.clientY;
-    cancellingRef.current = false;
-    holdModeRef.current = true;
-    void recorder.startRecording();
+    event.currentTarget.setPointerCapture?.(event.pointerId);
+    hold.current = { time: Date.now(), y: event.clientY, cancel: false };
+    suppressClick.current = true;
+    void startRecording();
   }
 
-  function handlePointerMove(event: PointerEvent<HTMLButtonElement>) {
-    if (!holdModeRef.current || !isRecording) return;
-    const deltaY = startYRef.current - event.clientY;
-    const shouldCancel = deltaY >= SLIDE_CANCEL_PX;
-    if (shouldCancel !== cancellingRef.current) {
-      cancellingRef.current = shouldCancel;
-      recorder.setCancelling(shouldCancel);
-    }
+  function move(event: PointerEvent<HTMLButtonElement>) {
+    const gesture = hold.current;
+    if (!gesture || !recording) return;
+    const cancel = gesture.y - event.clientY >= 48;
+    if (cancel === gesture.cancel) return;
+    gesture.cancel = cancel;
+    recorder.setCancelling(cancel);
   }
 
-  function handlePointerUp() {
-    if (!holdModeRef.current) return;
-    holdModeRef.current = false;
-    const heldMs = Date.now() - pointerDownAtRef.current;
-    if (cancellingRef.current) {
-      cancellingRef.current = false;
-      recorder.cancelRecording();
-      return;
-    }
-    // Press-and-hold (>=240ms) stops and transcribes on release; quick tap stays recording until stopped
-    if (heldMs >= HOLD_THRESHOLD_MS) {
-      recorder.stopAndTranscribe();
-    }
+  function release() {
+    const gesture = hold.current;
+    hold.current = null;
+    if (!gesture) return;
+    if (gesture.cancel) cancelRecording();
+    else if (Date.now() - gesture.time >= 240) stopAndTranscribe();
   }
 
-  function handlePointerCancel() {
-    if (!holdModeRef.current) return;
-    holdModeRef.current = false;
-    cancellingRef.current = false;
-    recorder.cancelRecording();
-  }
+  const name = busy
+    ? label("语音转写中", "Transcribing voice")
+    : phase === "requesting"
+      ? label("取消麦克风请求", "Cancel microphone request")
+      : browser
+        ? label("停止浏览器听写", "Stop dictation")
+        : recording
+          ? label("说完，上传录音转写", "Done, upload for transcription")
+          : label(
+              "点击说，录音将上传至语音服务转写",
+              "Tap to speak. Audio uploads to the transcription service.",
+            );
 
   return (
     <div
-      className={`cp-voice-wrap cp-voice-wrap--${variant}${isRecording ? " is-recording" : ""}${recorder.phase === "cancelling" ? " is-cancelling" : ""}`}
+      className={`cp-voice-wrap cp-voice-wrap--${variant} cp-voice-input${active ? " cp-voice-live-bar is-recording" : ""}${phase === "cancelling" ? " is-cancelling" : ""}`}
       data-testid={testId}
     >
-      {isRecording ? (
-        <div
-          className={`cp-voice-live-bar${recorder.phase === "cancelling" ? " is-cancelling" : ""}`}
-          role="status"
-          aria-live="polite"
-        >
-          <span className="cp-voice-rec-dot" aria-hidden="true" />
-          <span className="cp-voice-waveform" aria-hidden="true">
-            {recorder.levels.map((lv, idx) => (
-              <span
-                key={idx}
-                className="cp-voice-bar"
-                style={{ height: `${Math.round(4 + lv * 14)}px` }}
-              />
-            ))}
+      <button
+        type="button"
+        className={
+          active
+            ? "cp-voice-mini-btn is-stop"
+            : `cp-voice-trigger cp-voice-trigger--${variant}${busy ? " is-transcribing" : ""}`
+        }
+        disabled={unavailable || busy}
+        aria-label={name}
+        title={
+          name +
+          (enableHotkey && !active ? label("（也可按住 Alt+空格）", " (or hold Alt+Space)") : "")
+        }
+        onPointerDown={pointerDown}
+        onPointerMove={move}
+        onPointerUp={release}
+        onPointerCancel={() => {
+          if (hold.current) cancelRecording();
+          hold.current = null;
+        }}
+        onClick={(event) => {
+          if (suppressClick.current && event?.detail > 0) return;
+          if (browser) recorder.stopBrowserFallback();
+          else if (active) stopAndTranscribe();
+          else void startRecording();
+        }}
+      >
+        {active ? <Square size={12} aria-hidden="true" /> : <Mic size={15} aria-hidden="true" />}
+        {active || variant === "bar" || busy ? (
+          <span>
+            {phase === "requesting"
+              ? label("取消", "Cancel")
+              : active
+                ? label("说完", "Done")
+                : busy
+                  ? label("转写中…", "Transcribing…")
+                  : label("点击说", "Tap to speak")}
           </span>
-          <span className="cp-voice-timer cp-tabular">
-            {formatMmSs(recorder.elapsedSeconds)} / {formatMmSs(recorder.maxSeconds)}
-          </span>
-          <span className="cp-voice-hint">
-            {recorder.phase === "cancelling"
-              ? label("松手取消录音", "Release to cancel")
-              : label("松手转写 · 上滑取消", "Release to transcribe · slide up to cancel")}
-          </span>
-          <button
-            type="button"
-            className="cp-voice-mini-btn is-stop"
-            onClick={() => recorder.stopAndTranscribe()}
-            aria-label={label("停止并转写", "Stop and transcribe")}
-          >
-            <Square size={11} aria-hidden="true" />
-            <span>{label("转写", "Done")}</span>
-          </button>
-          <button
-            type="button"
-            className="cp-voice-mini-btn is-cancel"
-            onClick={() => recorder.cancelRecording()}
-            aria-label={label("取消录音", "Cancel recording")}
-          >
-            <X size={12} aria-hidden="true" />
-          </button>
-        </div>
-      ) : isFallbackListening ? (
-        <div className="cp-voice-live-bar is-fallback" role="status" aria-live="polite">
-          <span className="cp-voice-rec-dot" aria-hidden="true" />
-          <span className="cp-voice-hint">
-            {recorder.browserInterim
-              ? recorder.browserInterim
-              : label("浏览器语音识别中…", "Browser listening…")}
-          </span>
-          <button
-            type="button"
-            className="cp-voice-mini-btn is-stop"
-            onClick={() => recorder.stopBrowserFallback()}
-          >
-            <Square size={11} aria-hidden="true" />
-            <span>{label("停止", "Stop")}</span>
-          </button>
-        </div>
-      ) : (
+        ) : null}
+      </button>
+      {active && (
+        <span className="cp-voice-progress" role="status">
+          {phase === "requesting" ? (
+            label("等待麦克风权限", "Waiting for microphone")
+          ) : browser ? (
+            recorder.browserInterim || label("浏览器听写中", "Dictating")
+          ) : (
+            <>
+              <span className="cp-voice-timer cp-tabular">
+                {formatMmSs(recorder.elapsedSeconds)} / {formatMmSs(recorder.maxSeconds)}
+              </span>
+              <span>
+                {phase === "cancelling"
+                  ? label("松手取消", "Release to cancel")
+                  : label("结束后上传到语音服务转写", "Audio uploads for transcription when done")}
+              </span>
+            </>
+          )}
+        </span>
+      )}
+      {recording && (
         <button
           type="button"
-          className={`cp-voice-trigger cp-voice-trigger--${variant}${isTranscribing ? " is-transcribing" : ""}`}
-          disabled={disabled || isTranscribing}
-          aria-label={
-            isTranscribing
-              ? label("语音转写中", "Transcribing voice")
-              : label("按住说话转文字（云端 ASR）", "Hold to talk (Cloud ASR)")
-          }
-          title={
-            enableHotkey
-              ? label("按住说话转文字（也可按住 Alt+Space 或单击开始/结束）", "Hold to talk (or Alt+Space / click to toggle)")
-              : label("按住说话转文字（或单击开始/结束）", "Hold to talk (or click to toggle)")
-          }
-          onPointerDown={handlePointerDown}
-          onPointerMove={handlePointerMove}
-          onPointerUp={handlePointerUp}
-          onPointerCancel={handlePointerCancel}
+          className="cp-voice-mini-btn is-cancel"
+          onClick={cancelRecording}
+          aria-label={label("取消录音", "Cancel recording")}
         >
-          <Mic size={variant === "compact" ? 13 : 14} aria-hidden="true" />
-          {variant === "bar" && (
-            <span>
-              {isTranscribing
-                ? label("SenseVoice 转写中…", "Transcribing…")
-                : label("按住说话", "Hold to talk")}
-            </span>
-          )}
-          {variant === "compact" && isTranscribing && (
-            <span>{label("转写中…", "…")}</span>
-          )}
+          <X size={16} aria-hidden="true" />
         </button>
       )}
-
-      {hasFeedback && (
+      {recorder.error && (
         <div
-          ref={toastRef}
-          className={`cp-voice-toast${recorder.error ? " is-error" : ""}`}
+          ref={toast}
+          className="cp-voice-toast is-error"
           role="status"
-          data-testid={`${testId}-status`}
+          data-testid={testId + "-status"}
         >
-          <span>{recorder.error || recorder.notice}</span>
+          <span>{recorder.error}</span>
+          {retryTranscription && (
+            <button type="button" className="cp-voice-toast-btn" onClick={retryTranscription}>
+              {label("重试转写", "Retry transcription")}
+            </button>
+          )}
           {recorder.needsAsrConfig && (
-            <span className="cp-voice-toast-actions">
+            <>
               <Link to="/settings#asr" className="cp-voice-toast-link">
-                {label("去设置配置 ASR", "Configure ASR")}
+                {label("配置语音转写", "Set up transcription")}
               </Link>
               {recorder.canUseBrowserFallback && (
                 <button
                   type="button"
                   className="cp-voice-toast-btn"
-                  onClick={() => recorder.startBrowserFallback()}
+                  onClick={recorder.startBrowserFallback}
                 >
-                  {label("改用浏览器语音", "Use browser speech")}
+                  {label("改用浏览器语音服务", "Use browser dictation")}
                 </button>
               )}
-            </span>
+            </>
           )}
           <button
             type="button"
             className="cp-voice-toast-close"
-            onClick={() => recorder.clearFeedback()}
-            aria-label={label("关闭提示", "Dismiss")}
+            onClick={clearFeedback}
+            aria-label={
+              retryTranscription
+                ? label("丢弃录音", "Discard recording")
+                : label("关闭提示", "Dismiss")
+            }
           >
-            <X size={11} aria-hidden="true" />
+            <X size={14} aria-hidden="true" />
           </button>
         </div>
       )}

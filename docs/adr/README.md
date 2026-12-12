@@ -39,6 +39,7 @@
 | [0016: 入口无关内核、全量 MCP 暴露与外部 Agent 角色隔离](0016-entry-agnostic-core-mcp-and-agent-roles.md) | `ACCEPTED` | Wave 5 / MCP | 同一 `HarnessRegistry` 通过 `stdio` 与 `/mcp` 暴露全部工具、`ask_coach`、资源与 Prompts；`ib_mcp_...` 令牌严禁自批 `T2/T3` 且评分只在内核产生。 |
 | [0017: 作者层文件化（AuthoredStore）与夜间记忆整理（Memory Dreaming）](0017-authored-layer-files-and-memory-dreaming.md) | `ACCEPTED` | Wave 5 / `AuthoredStore` & Dreaming | 区分作者层（T1 DB + CLI `profile pull/push` vs T2 `LocalFileStore`）、加密密钥层与只读证据层；Dreaming 限 `1M` Token/晚且云端默认关闭并强制 BYOK。 |
 | [0018: 存储分层、300 MB 云端配额、半精度向量、全站熔断与 `ObjectStore`](0018-storage-split-quotas-and-object-store.md) | `ACCEPTED` | Wave 3 / Storage & Quotas | 延续 ADR 0013：PG 启用 `halfvec` 与 300 MB 云端配额、播客 MP3 迁出至 30 天 TTL `ObjectStore`（纯 httpx OSS / 本地磁盘）、`¥40/日` 熔断与 `codekit` 5 GB LRU 缓存。 |
+| [0019 设备连接与执行回执](0019-device-execution-and-transport.md) | `ACCEPTED` | 设备与考试 | 在线单进程请求、显式离线队列、租约隔离和本机手动维护。 |
 
 ## 附：第 1 波专项实施细则归档
 

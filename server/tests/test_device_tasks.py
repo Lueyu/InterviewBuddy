@@ -456,11 +456,11 @@ async def test_offline_degradation_across_turn_loader_code_bridge_and_sandbox(
         dev_row = await db_session.get(Device, dev["device_id"])
         assert dev_row is not None
 
-        # 1. Online device dispatches /sandbox/verify to DeviceTask(sandbox.verify_code)
-        r_verify_on = await client.post("/api/v1/sandbox/verify", json={"purpose": "snippet_verify", "code": "print(123)"})
-        assert r_verify_on.status_code in {200, 202}, r_verify_on.text
-        v_body = r_verify_on.json()
-        assert v_body["kind"] == "sandbox.verify_code" and v_body["task_id"]
+        # A recent heartbeat is not an interactive connection. Never queue implicitly.
+        payload = {"purpose": "snippet_verify", "code": "print(123)"}
+        endpoint = "/api/v1/sandbox/verify"
+        stale = await client.post(endpoint, json=payload)
+        assert stale.status_code == 403 and stale.json()["code"] == "DEVICE_OFFLINE"
 
         # CodeSourceBridge routes over live WSS only (no silent mailbox ok=True lie without live WSS)
         from app.domains.devices.ws_hub import get_edge_ws_hub
@@ -470,7 +470,18 @@ async def test_offline_degradation_across_turn_loader_code_bridge_and_sandbox(
         bridge = ProjectCodeSourceBridge()
         ctx = SimpleNamespace(workspace_id=test_workspace.id, session_id=None, project_id=None, account_id=None)
 
+        dispatched = []
         async def _ws_send(frame: dict) -> None:
+            if frame.get("type") == "rpc_request" and frame.get("method") == "sandbox_run":
+                dispatched.append(frame)
+                result = {
+                    "ok": True, "status": "passed", "test_results": [], "exit_code": 0,
+                    "stdout": "123", "stderr": "", "duration_ms": 23, "passed_count": 1,
+                    "total_count": 1, "cleaned_up": True,
+                } if len(dispatched) == 1 else {}
+                hub.handle_rpc_frame(dev_row.id, {
+                    "type": "rpc_result", "request_id": frame["request_id"], "result": result,
+                })
             if frame.get("type") == "rpc_request" and frame.get("method") == "search_text":
                 hub.handle_rpc_frame(
                     dev_row.id,
@@ -488,7 +499,21 @@ async def test_offline_degradation_across_turn_loader_code_bridge_and_sandbox(
             device_id=dev_row.id, workspace_id=test_workspace.id, account_id=None,
             device_name=dev_row.name, send_json=_ws_send, close_ws=_ws_close,
         )
-        await hub.handle_hello(dev_row.id, {"protocol_version": 2, "rpc_methods": ["search_text", "list_tree"]})
+        await hub.handle_hello(dev_row.id, {"protocol_version": 2, "rpc_methods": ["search_text", "list_tree", "sandbox_run"]})
+        done = await client.post(endpoint, json=payload)
+        assert done.status_code == 200 and done.json()["transport"] == "wss"
+        assert done.json()["stdout"] == "123" and done.json()["test_results"] == []
+        assert done.json()["status"] == "no_test_cases" and done.json()["total_count"] == 0
+        assert dispatched[0]["params"]["task_kind"] == "sandbox.verify_code"
+        assert dispatched[0]["params"]["purpose"] == "snippet_verify"
+        assert set(dispatched[0]["params"]) <= {
+            "task_kind", "purpose", "language", "code", "test_cases", "timeout_seconds", "stdin", "read_only_files",
+        }
+        partial = await client.post(endpoint, json={**payload, "queue_if_offline": True})
+        assert partial.status_code == 502 and partial.json()["status"] == "unknown"
+        assert len(dispatched) == 2
+        wrong = await client.post(endpoint, json={**payload, "device_id": dev_row.id + 1})
+        assert wrong.status_code == 403 and len(dispatched) == 2
         cb_on = await bridge.search_text(db_session, ctx, repo="demo", query="main")
         assert cb_on["ok"] is True and cb_on["transport"] == "wss" and len(cb_on["matches"]) == 1
         hub.unregister_connection(dev_row.id, conn.conn_token)
@@ -509,6 +534,9 @@ async def test_offline_degradation_across_turn_loader_code_bridge_and_sandbox(
             json={"purpose": "snippet_verify", "code": "print(123)", "queue_if_offline": True},
         )
         assert r_verify_q.status_code == 202 and r_verify_q.json()["queued"] is True
+        receipt = r_verify_q.json()
+        assert receipt["ok"] is False and receipt["pending_execution"] is True
+        assert (await client.get(receipt["status_url"])).json()["id"] == receipt["task_id"]
 
         # CodeSourceBridge offline -> strict fail-closed DEVICE_OFFLINE
         cb_off = await bridge.list_tree(db_session, ctx, repo="demo")
@@ -559,3 +587,60 @@ async def test_offline_degradation_across_turn_loader_code_bridge_and_sandbox(
         prompt_composer._compose_request(turn_on, trace_on, "zh-CN")
         assert turn_on["instruction"] == prefix_off
         assert turn_on["request_data"]["device_status"]["online"] is True
+
+        device_headers = {"Authorization": f"Bearer {dev['device_token']}"}
+        assert (await client.get("/api/v1/devices/tasks/next?wait=25", headers=device_headers)).status_code == 422
+        claimed = (await client.get("/api/v1/devices/tasks/next", headers=device_headers)).json()["task"]
+        row = await db_session.get(DeviceTask, claimed["id"])
+        row.lease_until = datetime.now(timezone.utc) - timedelta(seconds=1)
+        await db_session.commit()
+        late = await client.post(
+            f"{receipt['status_url']}/complete", headers=device_headers,
+            json={"lease_token": claimed["lease_token"], "fencing_token": claimed["fencing_token"], "result": {}},
+        )
+        assert late.status_code == 409
+        assert (await client.get("/api/v1/devices/tasks/next", headers=device_headers)).json()["task"] is None
+        final = (await client.get(receipt["status_url"])).json()
+        assert final["status"] == "failed" and final["result"]["status"] == "unknown"
+
+
+@pytest.mark.asyncio
+async def test_replaced_connection_cannot_steal_newer_slot_or_complete_cancelled_call():
+    import asyncio
+    from app.domains.devices.ws_hub import EdgeWsHub
+
+    hub = EdgeWsHub()
+    closing = asyncio.Event()
+    release = asyncio.Event()
+    sent = asyncio.Queue()
+
+    async def pause_close(*_):
+        closing.set()
+        await release.wait()
+
+    async def noop(*_):
+        pass
+
+    async def connect(close=noop):
+        return await hub.register_connection(device_id=7, workspace_id=9, account_id=None,
+                                             device_name="laptop", send_json=sent.put, close_ws=close)
+
+    old = await connect(pause_close)
+    pending = asyncio.create_task(hub.dispatch_rpc(workspace_id=9, method="sandbox_run", device_id=7))
+    old_frame = await asyncio.wait_for(sent.get(), timeout=2)
+    replacing = asyncio.create_task(connect())
+    await asyncio.wait_for(closing.wait(), timeout=2)
+    current = await connect()
+    release.set()
+    intermediate = await replacing
+    assert (await pending)["ok"] is False
+    assert hub.is_connected(7, current.conn_token)
+    assert not hub.is_connected(7, old.conn_token)
+    assert not hub.unregister_connection(7, intermediate.conn_token)
+    hub.handle_rpc_frame(7, {"type": "rpc_result", "request_id": old_frame["request_id"], "result": {}})
+    fresh = asyncio.create_task(hub.dispatch_rpc(workspace_id=9, method="sandbox_run", device_id=7))
+    frame = await asyncio.wait_for(sent.get(), timeout=2)
+    fresh.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await fresh
+    assert frame["request_id"] not in hub._pending_rpcs

@@ -6,6 +6,7 @@ import { act, create } from "react-test-renderer";
 
 import { api } from "../src/api/client.ts";
 import { setLocale } from "../src/i18n.ts";
+import { TwinProfile } from "../src/interview/settings/TwinProfile.tsx";
 import { DebriefPanel } from "../src/interview/chat/DebriefPanel.tsx";
 import { VoiceCallPod } from "../src/interview/voice/VoiceCallPod.tsx";
 
@@ -93,6 +94,9 @@ function setupBrowserEnv(t) {
 test("VoiceCallPod managed voice_mock flow handles start, extend +10m, stuck, finish -> transcript confirm -> unscored practice report and unknown costs", async (t) => {
   setupBrowserEnv(t);
   setLocale("zh-CN");
+  const base = { session_id: 301, status: "active",
+    state: { version: 0, hint: "", duration_minutes: 30, base_duration_minutes: 30, elapsed_seconds: 0, current_question_index: 0, question_count: 3 } };
+  t.mock.method(api, "get", async () => ({ ok: true, session_id: null }));
   const apiCalls = [];
 
   t.mock.method(api, "post", async (path, body) => {
@@ -100,7 +104,7 @@ test("VoiceCallPod managed voice_mock flow handles start, extend +10m, stuck, fi
     if (path === "/voice-mock/start") {
       return {
         ok: true,
-        session_id: 301,
+        ...base,
         exam_id: 401,
         duration_minutes: 30,
         interviewer_text: "请先拆解华东单店净利润下降 22% 的原因。",
@@ -113,15 +117,15 @@ test("VoiceCallPod managed voice_mock flow handles start, extend +10m, stuck, fi
       };
     }
     if (path === "/voice-mock/301/extend") {
-      return { ok: true, duration_minutes: 40 };
+      return { ok: true, ...base, state: { ...base.state, duration_minutes: 40 } };
     }
     if (path === "/voice-mock/301/stuck") {
-      return { ok: true, assisted: true, hint: "先看堂食与外卖的实收客单价与佣金差异。" };
+      return { ok: true, ...base, assisted: true, hint: "先看堂食与外卖的实收客单价与佣金差异。" };
     }
     if (path === "/voice-mock/301/finish") {
       return {
         ok: true,
-        status: "SUBMITTED",
+        ...base, status: "SUBMITTED",
         calibration_questions: [
           {
             order_no: 1,
@@ -137,7 +141,7 @@ test("VoiceCallPod managed voice_mock flow handles start, extend +10m, stuck, fi
     if (path === "/voice-mock/301/confirm-transcript") {
       return {
         ok: true,
-        status: "COMPLETED",
+        ...base, status: "COMPLETED",
         battle_report: {
           exam_id: 401,
           session_id: 301,
@@ -162,9 +166,7 @@ test("VoiceCallPod managed voice_mock flow handles start, extend +10m, stuck, fi
           MemoryRouter,
           null,
           h(VoiceCallPod, {
-            voiceMockEnabled: true,
-            packId: "management-consulting",
-            pressure: "normal",
+            pressure: "realistic",
           }),
         ),
       );
@@ -191,7 +193,7 @@ test("VoiceCallPod managed voice_mock flow handles start, extend +10m, stuck, fi
     });
     assert.ok(apiCalls.some((c) => c.path === "/voice-mock/301/stuck"));
 
-    // Finish -> Confirm Transcript UI -> Submit -> Battle Report w/ cost & PolicyDecisionCard
+    // Finish -> Confirm Transcript UI -> Submit -> unscored practice summary
     await act(async () => {
       view.root.findByProps({ "data-testid": "voice-pod-finish-btn" }).props.onClick();
       await new Promise((r) => setTimeout(r, 20));
@@ -360,4 +362,40 @@ test("DebriefPanel shows compliance disclaimer, redacts via PrivacyRedactionModa
   } finally {
     if (view) await act(async () => view.unmount());
   }
+});
+
+
+test("DebriefPanel retains keyless source answers without colors, scripts or commit permission", async (t) => {
+  setupBrowserEnv(t);
+  setLocale("zh-CN");
+  t.mock.method(api, "post", async (path) => path === "/debrief/import"
+    ? { ok: true, debrief_id: 900, turns: [{ turn_index: 0, speaker: "candidate", text: "我不知道" }] }
+    : { generation_mode: "degraded_no_llm", degraded: true, degraded_reason: "NO_ACTIVE_LLM_CREDENTIALS",
+        audit_items: [{ id: "q1", color: null, status: "unassessed", question: "如何实现", answer: "我不知道", reason: "尚未完成模型审计", evidence_links: [], script_90s: "" }] });
+  let view;
+  try {
+    await act(async () => { view = create(h(MemoryRouter, null, h(DebriefPanel))); });
+    await act(async () => view.root.findByProps({ "data-testid": "debrief-transcript-input" }).props.onChange({ target: { value: "我：我不知道" } }));
+    await act(async () => view.root.findByProps({ "data-testid": "debrief-open-redaction-btn" }).props.onClick());
+    await act(async () => view.root.findByProps({ "data-testid": "privacy-redaction-confirm" }).props.onClick());
+    await act(async () => view.root.findByProps({ "data-testid": "debrief-run-audit-btn" }).props.onClick());
+    assert.match(textOf(view.toJSON()), /尚未审计/);
+    assert.doesNotMatch(textOf(view.toJSON()), /扎实掌握|卡壳 \/ 风险点|unassessed|degraded_no_llm|90秒/);
+    assert.equal(view.root.findByProps({ "data-testid": "debrief-commit-btn" }).props.disabled, true);
+  } finally { if (view) await act(async () => view.unmount()); }
+});
+
+
+test("Twin source sync explains unsupported capability without a device RPC", async (t) => {
+  setupBrowserEnv(t);
+  t.mock.method(api, "post", async () => { throw new Error("must not call device RPC"); });
+  let view;
+  try {
+    await act(async () => { view = create(h(MemoryRouter, null, h(TwinProfile, {
+      initialProfile: { blocks: { target_focus: [], project_chips: [], combat_power: [], pinned_habits: [] } }, language: "zh-CN",
+    }))); });
+    await act(async () => view.root.findByProps({ "data-testid": "twin-remote-deep-research-btn" }).props.onClick());
+    assert.match(textOf(view.toJSON()), /此页面暂不支持源码同步/);
+    assert.equal(api.post.mock.calls.length, 0);
+  } finally { if (view) await act(async () => view.unmount()); }
 });

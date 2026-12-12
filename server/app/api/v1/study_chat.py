@@ -1,9 +1,9 @@
 """Workspace-owned tutoring sessions. A committed turn survives a lost browser connection."""
 import json
-from pathlib import Path
 import re
 import time
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, BackgroundTasks, Body, Depends, File, Form, Header, HTTPException, Query, UploadFile
@@ -12,26 +12,44 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.ai.llm.billing import BillingScope
+from app.ai.memory.long_term import build_memory_context
+from app.ai.telemetry.http_middleware import current_correlation_id, current_trace_id
 from app.api.deps import get_workspace, get_workspace_principal
 from app.db import SessionLocal, get_session
-from app.platform.auth.local_credentials import AuthenticatedPrincipal
-from app.platform.i18n.core import message as localized_message
-from app.platform.i18n.core import negotiated_language, request_language
-from app.models import Exam, Workspace
-from app.models.project import Project
-from app.models.study_chat import StudyMessage, StudySession
-from app.ai.llm.billing import BillingScope
-from app.ai.telemetry.http_middleware import current_correlation_id, current_trace_id
+from app.domains.learning.exposure import record_reference_exposure
 from app.domains.study import mock_interview
 from app.domains.study.answer_guides import example_for
 from app.domains.study.answer_guides import for_question as teaching_guide_for
-from app.domains.study.interview_workflow import AgentRole, WorkflowChange, change_workflow, normalize_workflow
-from app.domains.learning.exposure import record_reference_exposure
-from app.domains.study.chat import expire_generations, generate_reply, interrupt_content, lease_deadline, message_stream, notify_stream, teaching_action
+from app.domains.study.chat import (
+    expire_generations,
+    generate_reply,
+    interrupt_content,
+    lease_deadline,
+    message_stream,
+    notify_stream,
+    teaching_action,
+)
 from app.domains.study.chat.capacity import admit_generation, generation_event, interrupted_coach
-from app.ai.memory.long_term import build_memory_context
-from app.domains.study.context_snapshot import current_skill_sources, entry_context, excerpt, inventory_reply, is_library_inventory, library_sources, project_sources, topic_skills, visible_question
+from app.domains.study.context_snapshot import (
+    current_skill_sources,
+    entry_context,
+    excerpt,
+    inventory_reply,
+    is_library_inventory,
+    library_sources,
+    project_sources,
+    topic_skills,
+    visible_question,
+)
 from app.domains.study.conversation_questions import InterviewQuestionResult, generate_question, saved_result
+from app.domains.study.interview_workflow import AgentRole, WorkflowChange, change_workflow, normalize_workflow
+from app.models import Exam, Workspace
+from app.models.project import Project
+from app.models.study_chat import StudyMessage, StudySession
+from app.platform.auth.local_credentials import AuthenticatedPrincipal
+from app.platform.i18n.core import message as localized_message
+from app.platform.i18n.core import negotiated_language, request_language
 
 __all__ = ["router", "project_sources", "build_memory_context"]
 
@@ -70,7 +88,6 @@ class EditSession(Input):
     status: Literal["active", "ended"] | None = None
     active_exam_id: PositiveId | None = None
     active_question_order: PositiveId | None = None
-    voice_mock_checkpoint: dict[str, Any] | None = None
 
 
 class InterviewQuestionRequest(Input):
@@ -167,6 +184,9 @@ def session_item(row, *, is_developer: bool = True):
     from app.ai.harness.workflow import sanitize_conditional_state_for_audience
 
     ctx = dict(row.context or {})
+    ctx.pop("voice_mock_checkpoint", None)
+    if "voice_mock" in ctx:
+        ctx["voice_mock"] = {k: ctx["voice_mock"].get(k) for k in ("status", "version", "duration_minutes")}
     if "interview_workflow" in ctx:
         wf = normalize_workflow(ctx.get("interview_workflow"))
         if wf is None:
@@ -252,6 +272,8 @@ def message_item(
     )
     coach_data = row.coach or {}
     item.update({k: v for k, v in coach_data.items() if k in allowed_coach_keys})
+    if row.role == "assistant" and str(row.request_id).startswith("voice:"):
+        item["voice_generation"] = (coach_data.get("voice_receipt") or {}).get("generation_mode", "agenda")
     if is_developer:
         if "trace" in coach_data:
             item["trace"] = coach_data["trace"]
@@ -289,6 +311,11 @@ async def owned(session, workspace_id, session_id, *, lock=False):
     if row is None or row.hidden_at:
         raise HTTPException(404, localized_message("errors.study_session_not_found"))
     return row
+
+
+def _guard_voice_session(row: StudySession) -> None:
+    if ((row.context or {}).get("voice_mock") or {}).get("status") in ("active", "paused", "finishing", "SUBMITTED"):
+        raise HTTPException(409, "请在口述练习里作答或先结束练习。")
 
 
 async def workspace_lock(session, ws):
@@ -420,8 +447,8 @@ async def detail(
         .order_by(Exam.id.desc())
         .limit(3)
     )
-    from app.models.tool_invocation import ToolInvocation
     from app.ai.harness.tools import serialize_invocation
+    from app.models.tool_invocation import ToolInvocation
 
     inv_rows = (
         await session.scalars(
@@ -500,6 +527,10 @@ async def edit(
         row.context = {**row.context, "active_question_order": body.active_question_order}
     if body.mode:
         row.context = {**row.context, "mode": body.mode}
+    if body.active_mode == "voice_mock":
+        raise HTTPException(409, "请从口述练习入口开始。")
+    if body.active_mode is not None or body.status is not None:
+        _guard_voice_session(row)
     if body.active_mode is not None:
         wf = normalize_workflow((row.context or {}).get("interview_workflow"))
         if body.active_mode == "mock" and not (wf and wf.get("status") == "running"):
@@ -519,8 +550,6 @@ async def edit(
         row.title = body.title
     if body.status is not None:
         row.status = body.status
-    if body.voice_mock_checkpoint is not None:
-        row.context = {**row.context, "voice_mock_checkpoint": body.voice_mock_checkpoint}
     if body.coach_feedback is not None:
         from app.ai.harness.contracts.specs import PolicyPrincipal, RuntimeCapabilities
         from app.ai.harness.policy import PolicyEngine, PolicyTarget
@@ -575,6 +604,7 @@ async def edit_interview_workflow(
 ):
     principal = principal if isinstance(principal, AuthenticatedPrincipal) else getattr(ws, "_auth_principal", None)
     row = await owned(session, ws.id, session_id, lock=True)
+    _guard_voice_session(row)
     await expire_generations(session, row.id)
     if row.status != "active":
         raise HTTPException(409, localized_message("errors.resume_the_study_session_before_continuing"))
@@ -760,11 +790,14 @@ async def send(session_id: int, body: NewMessage, tasks: BackgroundTasks, sessio
     submitted_at = time.monotonic()
     await workspace_lock(session, ws)
     row = await owned(session, ws.id, session_id, lock=True)
+    _guard_voice_session(row)
     await expire_generations(session, row.id)
     messages = select(StudyMessage).where(StudyMessage.session_id == row.id)
     existing = (await session.scalars(messages.where(StudyMessage.request_id == body.request_id)
                                       .order_by(StudyMessage.id))).all()
     if existing:
+        if len(existing) != 2 or body.request_id.startswith("voice:"):
+            raise HTTPException(409, "请使用新的消息编号。")
         user, reply = existing
         signature = (user.coach or {}).get("request")
         same = signature == body.model_dump(exclude_none=True) if signature else (
@@ -1136,6 +1169,7 @@ async def retry(
     submitted_at = time.monotonic()
     await workspace_lock(session, ws)
     row = await owned(session, ws.id, session_id, lock=True)
+    _guard_voice_session(row)
     await expire_generations(session, row.id)
     user_id, reply = await owned_reply(session, row, message_id)
     if reply.status in ("completed", "generating"):
@@ -1700,6 +1734,7 @@ async def import_chat_materials(
     then runs parsing + LLM/rule question extraction + first AI reply asynchronously in BackgroundTasks.
     """
     from uuid import uuid4
+
     from app.domains.study.import_staging import MAX_CHAT_IMPORT_FILES
     from app.platform.documents.policy import IMAGE_SUFFIXES
 
@@ -1759,6 +1794,7 @@ async def import_chat_materials(
             parsed_skill_params = {}
 
     row = await owned(session, ws.id, session_id, lock=True)
+    _guard_voice_session(row)
     await expire_generations(session, row.id)
     if row.status != "active":
         raise HTTPException(409, localized_message("errors.resume_the_study_session_before_continuing"))

@@ -201,6 +201,8 @@ async def _commit_debrief_batch(session: AsyncSession, invocation: Any, now: dat
     ws_id, debrief_id = invocation.workspace_id, args.get("debrief_id")
     ws = await session.get(Workspace, ws_id)
     assert ws is not None
+    if args.get("audit_contract") != "grounded_v2":
+        raise ValueError("历史复盘审批仅供查看，请重新运行模型审计后提交")
     ws_skills = await ensure_workspace_skills(session, ws)
     default_skill = ws_skills[0].skill if ws_skills else None
     company = str(args.get("company") or "未知公司")[:100]
@@ -341,6 +343,8 @@ async def run_debrief_action(
         return {"ok": True, "debrief_id": sess_row.id, "audit_items": audit_items, **prov}
 
     if action == "feedback":
+        if (state.get("audit_provenance") or {}).get("audit_contract") != "grounded_v2":
+            return {"ok": False, "message": "历史复盘记录仅供查看。"}
         items = list(state.get("audit_items") or [])
         updated = False
         for it in items:
@@ -361,6 +365,9 @@ async def run_debrief_action(
         return {"ok": True, "debrief_id": sess_row.id, "item_id": args.item_id, "rating": args.rating}
 
     if action == "commit":
+        provenance = state.get("audit_provenance") or {}
+        if provenance.get("audit_contract") != "grounded_v2" or provenance.get("degraded") is not False:
+            return {"ok": False, "message": "请先完成新的模型审计；历史及未审计记录仅供查看。"}
         all_items = list(state.get("audit_items") or [])
         sel_set = set(args.selected_item_ids or [it["id"] for it in all_items])
         chosen = [it for it in all_items if it["id"] in sel_set]
@@ -385,7 +392,7 @@ async def run_debrief_action(
             session, ctx=tool_ctx, tool_name="debrief_batch_commit", decision=decision,
             title="批量入库面经真题并排入 1/3/7d RETEST",
             summary=f"将 {len(chosen)} 条真实面试题目写入个人题库（{company}/{round_label}）、建立 asked_in 知识关联并排入 RETEST。",
-            arguments={"debrief_id": sess_row.id, "company": company, "role": role, "round_label": round_label, "selected_items": chosen},
+            arguments={"audit_contract": "grounded_v2", "debrief_id": sess_row.id, "company": company, "role": role, "round_label": round_label, "selected_items": chosen},
             diff_fields=[{"label": "面经真题入库", "before": "0 条", "after": f"{len(chosen)} 题 + asked_in + RETEST"}],
         )
         block = dict(res.get("_ui_proposal_block") or {})

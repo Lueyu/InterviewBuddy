@@ -3,6 +3,7 @@ import { Link, useNavigate } from "react-router-dom";
 import { api, ApiError, normalizeError, workspaceStorageKey, type StructuredExamAnswer } from "../../api/client";
 import {
   sandboxApi,
+  isExecutionResult,
   type RunExamCodeResponse,
   type SandboxExecStatus,
   type SandboxStatusResponse,
@@ -148,6 +149,7 @@ export function TimedExam({
   const [codeLangByOrder, setCodeLangByOrder] = useState<Record<number, SupportedCodeLang>>({});
   const [sandboxStatus, setSandboxStatus] = useState<SandboxStatusResponse | null>(null);
   const [sandboxResultsByOrder, setSandboxResultsByOrder] = useState<Record<number, RunExamCodeResponse>>({});
+  const [selectedDevice, setSelectedDevice] = useState("");
   const [sandboxRunningOrder, setSandboxRunningOrder] = useState<number | null>(null);
   const [sandboxErrorByOrder, setSandboxErrorByOrder] = useState<Record<number, string | null>>({});
   const [mobileMatrixOpen, setMobileMatrixOpen] = useState(false);
@@ -365,12 +367,25 @@ export function TimedExam({
     if (!currentCode.trim()) return;
     const targetOrder = question.order_no;
     setSandboxRunningOrder(targetOrder);
+    setSandboxResultsByOrder(prev => {
+      const next = { ...prev };
+      delete next[targetOrder];
+      return next;
+    });
     setSandboxErrorByOrder((prev) => ({ ...prev, [targetOrder]: null }));
     try {
       const res = await sandboxApi.runExamQuestionCode(attempt.id, targetOrder, {
         code: currentCode,
         language: "python",
+        ...(selectedDevice ? { device_id: Number(selectedDevice) } : {}),
       });
+      if (!isExecutionResult(res)) {
+        const message = res?.task_id
+          ? copy("仅收到任务回执，请在设备任务中查看进度。", "Request recorded. Check device tasks for progress.")
+          : copy("未确认执行结果，请先在电脑上检查运行记录。", "Result unknown. Check the computer before retrying.");
+        setSandboxErrorByOrder(prev => ({ ...prev, [targetOrder]: message }));
+        return;
+      }
       setSandboxResultsByOrder((prev) => ({ ...prev, [targetOrder]: res }));
     } catch (failure) {
       const msg = normalizeError(failure, copy("沙箱运行失败。", "Sandbox execution failed.")).message;
@@ -383,21 +398,21 @@ export function TimedExam({
   const sandboxStatusLabel = (status: SandboxExecStatus): string => {
     switch (status) {
       case "passed":
-        return copy("用例通过 (passed)", "Passed");
+        return copy("用例通过", "Passed");
       case "failed":
-        return copy("用例未通过 (failed)", "Failed");
+        return copy("用例未通过", "Failed");
       case "no_test_cases":
         return copy("语法/运行完成 (无预设用例)", "Ran (no test cases)");
       case "timeout":
-        return copy("执行超时已强杀 (timeout)", "Timeout");
+        return copy("执行超时", "Timeout");
       case "resource_exceeded":
-        return copy("资源超限已拦截 (resource_exceeded)", "Resource exceeded");
+        return copy("资源超限", "Resource exceeded");
       case "security_blocked":
-        return copy("安全策略拦截 (security_blocked)", "Security blocked");
+        return copy("安全策略拦截", "Security blocked");
       case "unavailable":
-        return copy("沙箱暂不可用 (unavailable)", "Sandbox unavailable");
+        return copy("设备暂不可用", "Sandbox unavailable");
       default:
-        return copy("运行异常 (error)", "Error");
+        return copy("运行异常", "Error");
     }
   };
 
@@ -802,6 +817,7 @@ export function TimedExam({
                     }}
                     extraToolbarSlot={
                       <HoldToTalkButton
+                        key={`${attempt.id}-${order}`}
                         variant="compact"
                         english={english}
                         disabled={!entry || outOfTime || working || checkSubmission}
@@ -826,6 +842,19 @@ export function TimedExam({
                   >
                     <div className="ib-v5-wasm-head">
                       <div className="ib-v5-hub-toolbar">
+                        {(sandboxStatus?.paired_devices?.length ?? 0) > 1 && (
+                          <select
+                            aria-label={copy("选择运行代码的电脑", "Choose a computer")}
+                            value={selectedDevice}
+                            disabled={sandboxRunning}
+                            onChange={event => setSelectedDevice(event.target.value)}
+                          >
+                            <option value="">{copy("选择电脑", "Choose a computer")}</option>
+                            {sandboxStatus?.paired_devices?.map(id => (
+                              <option key={id} value={id}>{copy("设备", "Device")} {id}</option>
+                            ))}
+                          </select>
+                        )}
                         <TactileButton
                           type="button"
                           variant="secondary"
@@ -837,6 +866,7 @@ export function TimedExam({
                             working ||
                             checkSubmission ||
                             sandboxRunning ||
+                            ((sandboxStatus?.paired_devices?.length ?? 0) > 1 && !selectedDevice) ||
                             !currentCodeText.trim() ||
                             activeCodeLang !== "python"
                           }
@@ -844,23 +874,20 @@ export function TimedExam({
                         >
                           {sandboxRunning
                             ? copy("沙箱运行中…", "Running in sandbox…")
-                            : copy("运行服务端预设用例 (可选沙箱)", "Run Preset Test Cases (Optional Sandbox)")}
+                            : copy("在配对电脑上运行", "Run on paired computer")}
                         </TactileButton>
                         {activeCodeLang !== "python" ? (
                           <span className="ib-v5-section-sub">
-                            {copy("预设用例当前仅支持 Python", "Preset test cases support Python only")}
+                            {copy("电脑运行仅支持 Python", "Device execution supports Python only")}
                           </span>
                         ) : sandboxStatus ? (
                           <span
                             className="cp-exam-meta-pill cp-tabular"
                             data-testid="exam-sandbox-status-pill"
                           >
-                            {sandboxStatus.enabled && sandboxStatus.docker_available
-                              ? copy(
-                                  `本地沙箱就绪 · 预热池 ${sandboxStatus.pool_ready}/${sandboxStatus.warm_pool_size}`,
-                                  `Local sandbox ready · Pool ${sandboxStatus.pool_ready}/${sandboxStatus.warm_pool_size}`,
-                                )
-                              : copy("优先使用上方浏览器本地 Pyodide WASM 零上云验证", "Use Browser-Local Pyodide WASM above (0 cloud bytes)")}
+                            {sandboxStatus.online_devices?.length
+                              ? copy("代码将经服务端发送至配对电脑", "Code travels via the server to your computer")
+                              : copy("运行前请连接电脑，也可以在上方浏览器中试跑", "Connect a computer or try the browser above")}
                           </span>
                         ) : null}
                       </div>
@@ -872,8 +899,10 @@ export function TimedExam({
                           data-testid="exam-sandbox-result-status"
                         >
                           {sandboxStatusLabel(currentSandboxResult.status)} ·{" "}
-                          {currentSandboxResult.passed_count}/{currentSandboxResult.total_count} ·{" "}
-                          {Math.round(currentSandboxResult.duration_ms)}ms ({currentSandboxResult.exec_mode})
+                          {currentSandboxResult.total_count > 0 && (
+                            <>{currentSandboxResult.passed_count}/{currentSandboxResult.total_count} ·{" "}</>
+                          )}
+                          {Math.round(currentSandboxResult.duration_ms)} ms
                         </span>
                       )}
                     </div>
@@ -934,6 +963,7 @@ export function TimedExam({
                     )}
                   </p>
                   <HoldToTalkButton
+                    key={`${attempt.id}-${order}`}
                     variant="bar"
                     english={english}
                     disabled={!entry || outOfTime || working || checkSubmission}
@@ -1129,6 +1159,7 @@ export function TimedExam({
                   <div className="cp-exam-voice-row">
                     <span>{copy("根因与修复说明", "Root cause & fix")}</span>
                     <HoldToTalkButton
+                      key={`${attempt.id}-${order}`}
                       variant="compact"
                       english={english}
                       disabled={!entry || outOfTime || working || checkSubmission}
@@ -1344,8 +1375,9 @@ export function TimedExam({
               {fmt === "open" && (
                 <div className="cp-exam-open-wrap">
                   <div className="cp-exam-voice-row">
-                    <span>{copy("结构化作答（支持按住说话口述转文字）", "Structured answer (hold-to-talk supported)")}</span>
+                    <span>{copy("结构化作答（可点击口述转文字）", "Structured answer (tap to dictate)")}</span>
                     <HoldToTalkButton
+                      key={`${attempt.id}-${order}`}
                       variant="compact"
                       english={english}
                       disabled={!entry || outOfTime || working || checkSubmission}
