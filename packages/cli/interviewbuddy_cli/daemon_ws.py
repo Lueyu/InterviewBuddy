@@ -351,6 +351,7 @@ class EdgeDaemonWsClient:
         if not self.enable_offline_drain:
             return 0
         total_drained = 0
+        batch_size = 10
         async with self._drain_lock:
             while not self._stop_event.is_set():
                 self._drain_pending = False
@@ -363,7 +364,7 @@ class EdgeDaemonWsClient:
                     )
                     drained = 0
                     try:
-                        for _ in range(10):
+                        for _ in range(batch_size):
                             if self._stop_event.is_set():
                                 break
                             if not worker.poll_once(wait=0):
@@ -375,14 +376,15 @@ class EdgeDaemonWsClient:
                     return drained
 
                 try:
-                    total_drained += await asyncio.to_thread(_poll_batch)
+                    batch = await asyncio.to_thread(_poll_batch)
+                    total_drained += batch
                 except asyncio.CancelledError:
                     raise
                 except Exception as exc:
                     logger.debug("Offline mailbox auto-drain skipped/failed: %s", exc)
                     break
 
-                if not self._drain_pending:
+                if batch < batch_size and not self._drain_pending:
                     break
         return total_drained
 

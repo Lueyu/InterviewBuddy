@@ -505,6 +505,10 @@ async def test_offline_degradation_across_turn_loader_code_bridge_and_sandbox(
         assert done.json()["stdout"] == "123" and done.json()["test_results"] == []
         assert done.json()["status"] == "no_test_cases" and done.json()["total_count"] == 0
         assert dispatched[0]["params"]["task_kind"] == "sandbox.verify_code"
+        assert dispatched[0]["params"]["purpose"] == "snippet_verify"
+        assert set(dispatched[0]["params"]) <= {
+            "task_kind", "purpose", "language", "code", "test_cases", "timeout_seconds", "stdin", "read_only_files",
+        }
         partial = await client.post(endpoint, json={**payload, "queue_if_offline": True})
         assert partial.status_code == 502 and partial.json()["status"] == "unknown"
         assert len(dispatched) == 2

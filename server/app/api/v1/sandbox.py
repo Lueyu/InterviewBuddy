@@ -176,6 +176,12 @@ async def _dispatch_sandbox_verify_task(
     device_id = req.device_id or int(caps.paired_devices[0])
     if str(device_id) not in caps.paired_devices:
         return _device_required_response("所选设备不属于当前空间或配对已解除。")
+    # Only send user-provided snippet inputs. Exam identifiers stay in the API.
+    params = {
+        "purpose": "snippet_verify",
+        **{key: params[key] for key in ("language", "code", "test_cases", "timeout_seconds", "stdin", "read_only_files")
+           if key in params},
+    }
     hub = get_edge_ws_hub()
     if hub.is_connected(device_id):
         rpc = await hub.dispatch_rpc(
@@ -286,14 +292,11 @@ async def run_exam_question_code(
         )
 
     params = {
-        "purpose": "coding_question",
         "language": req.language,
         "code": req.code,
         "test_cases": [tc.model_dump(mode="json") for tc in (req.test_cases or ())],
         "timeout_seconds": req.timeout_seconds,
         "stdin": req.stdin,
-        "exam_id": exam_id,
-        "order_no": order_no,
     }
     return await _dispatch_sandbox_verify_task(
         session, ws=ws, principal=principal, params=params, req=req
@@ -325,7 +328,6 @@ async def verify_code_sandbox(
         )
 
     params = {
-        "purpose": req.purpose,
         "language": req.language,
         "code": req.code,
         "test_cases": [tc.model_dump(mode="json") for tc in req.test_cases],

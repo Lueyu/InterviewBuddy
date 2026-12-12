@@ -257,7 +257,7 @@ async def _dispatch_sandbox_exec(
         rpc_res = await dispatch_rpc(
             workspace_id=ctx.workspace_id,
             method="sandbox_run",
-            params={"task_kind": task_kind, **task_payload},
+            params={"task_kind": task_kind, **_to_device_task_params(task_kind, task_payload)},
             device_id=target_dev_id,
             timeout_ms=30_000,
         )
