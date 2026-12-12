@@ -246,6 +246,7 @@ class EdgeDaemonWsClient:
     def _is_auto_upgrade_active(self) -> bool:
         return False
 
+    @property
     def is_connected(self) -> bool:
         return self._connected_event.is_set()
 

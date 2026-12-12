@@ -68,6 +68,7 @@ async def test_daemon_rejects_legacy_cloud_requests_and_handshake(tmp_path, monk
     ib_home = ensure_ib_layout(tmp_path / "home")
     set_policy_mode(ib_home, mode)
     client = EdgeDaemonWsClient(ib_home=ib_home, server_url="http://127.0.0.1:9", device_token="test", enable_auto_upgrade=enabled)
+    assert client.is_connected is False
     sent = []
     async def send(frame):
         sent.append(frame)
