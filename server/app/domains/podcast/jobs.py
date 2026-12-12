@@ -155,10 +155,10 @@ async def _generate_scripts(claim, content):
 
 async def _generate_audio(claim, content):
     async with SessionLocal() as session:
-        try:
-            await require_spend_fuse_clear(session, operation="tts")
-        except SpendFuseTrippedError:
-            raise BudgetPolicyError("DAILY_BUDGET_EXHAUSTED", status=429) from None
+        from app.platform.tts import resolve_workspace_tts_config, TtsError
+        cfg = await resolve_workspace_tts_config(session, claim.workspace_id)
+        if not cfg.get("api_key"):
+            raise TtsError("TTS_UNCONFIGURED", "请先配置工作区语音 Key。", 503)
         episode = (
             await session.execute(
                 select(PodcastEpisode.script, PodcastSource.language)
@@ -170,13 +170,15 @@ async def _generate_audio(claim, content):
         return None
 
     audio, seconds = await content.synthesize_mp3(
-        episode.script, **({"language": episode.language} if episode.language != "zh" else {})
+        episode.script, cfg=cfg, **({"language": episode.language} if episode.language != "zh" else {})
     )
     if not isinstance(audio, bytes) or not 0 < len(audio) <= MAX_AUDIO_BYTES:
         raise ValueError("Invalid podcast audio data")
     if not math.isfinite(seconds) or seconds <= 0:
         raise ValueError("Invalid podcast audio duration")
-    tts_meta = estimate_tts_metadata(episode.script, language=episode.language)
+    tts_meta = estimate_tts_metadata(episode.script, language=episode.language, cfg=cfg)
+    tts_meta["cost_cny"] = None
+    tts_meta["tts_params_json"]["billing_source"] = "byok"
     return audio, seconds, tts_meta
 
 

@@ -79,7 +79,10 @@ async def test_audio_speech_endpoint_guards_tts_and_spend_fuse(
     from app.api.v1 import audio as audio_api
 
     monkeypatch.setattr(audio_api, "synthesize_speech", _fake_synth)
-    monkeypatch.setenv("TTS_API_KEY", "sk-tts-test-key")
+    from app.platform.auth.secret_storage import seal_setting
+    key = f"tts:{ws.id}"
+    db_session.add(AppSetting(key=key, value=seal_setting(key, {"api_key": "sk-tts-test-key"})))
+    await db_session.commit()
 
     headers = {"Authorization": f"Bearer {enrolled_default_owner}", "X-Workspace": ws.slug}
     demo_headers = {"Authorization": f"Bearer {enrolled_default_owner}", "X-Workspace": "demo"}
@@ -95,12 +98,15 @@ async def test_audio_speech_endpoint_guards_tts_and_spend_fuse(
             assert r_cap_demo.status_code == 200
             assert r_cap_demo.json()["tts_configured"] is False
 
+            await db_session.execute(__import__("sqlalchemy").delete(AppSetting).where(AppSetting.key == key))
+            await db_session.commit()
             monkeypatch.delenv("TTS_API_KEY", raising=False)
             monkeypatch.delenv("SILICONFLOW_API_KEY", raising=False)
             r_cap_off = await client.get("/api/v1/audio/capabilities", headers=headers)
             assert r_cap_off.status_code == 200
             assert r_cap_off.json()["tts_configured"] is False
-            monkeypatch.setenv("TTS_API_KEY", "sk-tts-test-key")
+            db_session.add(AppSetting(key=key, value=seal_setting(key, {"api_key": "sk-tts-test-key"})))
+            await db_session.commit()
 
             # 1. Demo workspace blocked with 403 (both HTTP dependency & endpoint DEMO_READ_ONLY guard)
             r_demo = await client.post("/api/v1/audio/speech", json={"text": "你好"}, headers=demo_headers)
@@ -144,7 +150,7 @@ async def test_audio_speech_endpoint_guards_tts_and_spend_fuse(
             assert "https://" not in captured[0]["text"]
             assert "[1]" not in captured[0]["text"]
 
-            # 5. Spend fuse tripped returns 429 SPEND_FUSE_TRIPPED
+            # 5. BYOK speech is independent of platform spend
             db_session.add(
                 AppSetting(
                     key=SPEND_FUSE_SETTING_KEY,
@@ -153,8 +159,7 @@ async def test_audio_speech_endpoint_guards_tts_and_spend_fuse(
             )
             await db_session.commit()
             r_fuse = await client.post("/api/v1/audio/speech", json={"text": "继续面试"}, headers=headers)
-            assert r_fuse.status_code == 429
-            assert r_fuse.json()["detail"]["code"] == "SPEND_FUSE_TRIPPED"
+            assert r_fuse.status_code == 200
 
             await db_session.execute(
                 __import__("sqlalchemy").delete(AppSetting).where(AppSetting.key == SPEND_FUSE_SETTING_KEY)

@@ -60,13 +60,35 @@ class TtsError(RuntimeError):
 def resolve_tts_config(overrides: dict[str, Any] | None = None) -> dict[str, str]:
     """Resolve effective remote TTS config from explicit overrides or environment variables."""
     ov = overrides or {}
-    api_key = str(ov.get("api_key") or os.environ.get("TTS_API_KEY") or os.environ.get("SILICONFLOW_API_KEY") or "").strip()
-    base_url = str(ov.get("base_url") or os.environ.get("TTS_BASE_URL") or DEFAULT_TTS_BASE_URL).strip()
-    model = str(ov.get("model") or os.environ.get("TTS_MODEL") or DEFAULT_TTS_MODEL).strip() or DEFAULT_TTS_MODEL
-    provider = str(ov.get("provider") or os.environ.get("TTS_PROVIDER") or DEFAULT_TTS_PROVIDER).strip() or DEFAULT_TTS_PROVIDER
+    # An explicit empty credential must never fall through to an operator key.
+    env = os.environ if overrides is None else {}
+    api_key = str(ov.get("api_key") or env.get("TTS_API_KEY") or env.get("SILICONFLOW_API_KEY") or "").strip()
+    base_url = str(ov.get("base_url") or env.get("TTS_BASE_URL") or DEFAULT_TTS_BASE_URL).strip()
+    model = str(ov.get("model") or env.get("TTS_MODEL") or DEFAULT_TTS_MODEL).strip() or DEFAULT_TTS_MODEL
+    provider = str(ov.get("provider") or env.get("TTS_PROVIDER") or DEFAULT_TTS_PROVIDER).strip() or DEFAULT_TTS_PROVIDER
     default_voice = DEFAULT_TTS_VOICE if "cosyvoice" in model.lower() else "alloy"
-    voice = str(ov.get("voice") or os.environ.get("TTS_VOICE") or default_voice).strip() or default_voice
+    voice = str(ov.get("voice") or env.get("TTS_VOICE") or default_voice).strip() or default_voice
     return {"provider": provider, "base_url": base_url, "model": model, "voice": voice, "api_key": api_key}
+
+
+async def resolve_workspace_tts_config(session, workspace_id: int) -> dict[str, Any]:
+    """Use encrypted workspace speech settings only; platform audio is unavailable."""
+    from app.models import AppSetting
+    from app.platform.auth.secret_storage import open_setting
+    key = f"tts:{workspace_id}"
+    row = await session.get(AppSetting, key)
+    if row is not None:
+        cfg = resolve_tts_config(open_setting(key, row.value))
+        return {**cfg, "source": "workspace"}
+    # The workspace's SiliconFlow speech credential covers both SenseVoice and
+    # CosyVoice. Do not reuse arbitrary endpoints or keys across providers.
+    from app.platform.asr import resolve_asr_config
+    asr = await resolve_asr_config(session, workspace_id)
+    if asr.get("source") == "workspace" and asr.get("provider") == "siliconflow" and asr.get("base_url", "").rstrip("/") in {
+        "https://api.siliconflow.cn/v1", "https://api.siliconflow.cn/v1/audio/transcriptions"
+    }:
+        return {**resolve_tts_config({"api_key": asr["api_key"]}), "source": "workspace"}
+    return {**resolve_tts_config({}), "source": "none"}
 
 
 def _normalize_speech_url(raw_url: str) -> str:

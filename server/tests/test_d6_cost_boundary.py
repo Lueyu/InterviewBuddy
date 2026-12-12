@@ -1,0 +1,86 @@
+"""D6A negative boundaries; all credentials and transports are synthetic."""
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
+import pytest
+from sqlalchemy.exc import SQLAlchemyError
+from app.platform.runtime.spend_fuse import get_spend_fuse_status
+from app.platform.storage.object_store import get_object_store
+from app.platform.tts import resolve_tts_config, resolve_workspace_tts_config
+from app.platform.asr import resolve_asr_config
+
+@pytest.mark.asyncio
+async def test_unreadable_ledger_is_closed():
+    db = SimpleNamespace(get=AsyncMock(side_effect=SQLAlchemyError()), scalar=AsyncMock())
+    status = await get_spend_fuse_status(db)
+    assert status.tripped and status.reason == "billing_unavailable"
+    assert (await get_spend_fuse_status(None)).tripped
+
+def test_oss_missing_configuration_never_falls_back(monkeypatch):
+    monkeypatch.setenv("OBJECT_STORE_BACKEND", "oss")
+    for key in ("OSS_ENDPOINT", "OSS_BUCKET", "OSS_ACCESS_KEY_ID", "OSS_ACCESS_KEY_SECRET"):
+        monkeypatch.delenv(key, raising=False)
+    with pytest.raises(RuntimeError, match="required"):
+        get_object_store()
+
+def test_explicit_empty_tts_never_spends_operator_key(monkeypatch):
+    monkeypatch.setenv("TTS_API_KEY", "operator-synthetic")
+    assert resolve_tts_config({})["api_key"] == ""
+
+@pytest.mark.asyncio
+async def test_workspace_audio_does_not_fall_back_to_platform(monkeypatch):
+    monkeypatch.setenv("SILICONFLOW_API_KEY", "operator-synthetic")
+    db = SimpleNamespace(get=AsyncMock(return_value=None))
+    assert (await resolve_asr_config(db, 17))["api_key"] == ""
+    assert (await resolve_workspace_tts_config(db, 17))["api_key"] == ""
+
+
+@pytest.mark.asyncio
+async def test_workspace_config_read_failure_never_falls_back(monkeypatch):
+    from app.ai.llm.adapter import config_store
+    from app.platform.auth.secret_storage import SecretStorageError
+    fallback = AsyncMock()
+    monkeypatch.setattr(config_store, "_read_setting_row", AsyncMock(side_effect=SQLAlchemyError()))
+    monkeypatch.setattr(config_store._pkg(), "get_llm_config", fallback)
+    with pytest.raises(SecretStorageError):
+        await config_store.get_workspace_llm_config(17)
+    fallback.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_asr_workspace_key_supplies_same_provider_tts(monkeypatch):
+    from app.platform import asr
+    monkeypatch.setattr(asr, "open_setting", lambda key, value: value)
+    async def read(model, key):
+        if key == "asr:17":
+            return SimpleNamespace(value={"api_key": "workspace-synthetic", "provider": "siliconflow"})
+        return None
+    db = SimpleNamespace(get=read)
+    cfg = await resolve_workspace_tts_config(db, 17)
+    assert cfg["api_key"] == "workspace-synthetic" and cfg["source"] == "workspace"
+    assert cfg["model"] == "FunAudioLLM/CosyVoice2-0.5B"
+
+
+@pytest.mark.asyncio
+async def test_unkeyed_workspace_registry_never_uses_platform(monkeypatch):
+    from app.ai.llm import model_registry as registry
+    loader = AsyncMock(return_value=({"providers": [{"api_key": "", "models": []}]}, "registry"))
+    monkeypatch.setattr(registry, "_load_registry_from_session_with_origin", loader)
+    cfg = await registry.resolve_effective_llm_config(17, session=object(), is_owner=True)
+    assert cfg["api_key"] == "" and cfg["source"] == "none"
+    assert loader.await_count == 1
+
+
+@pytest.mark.parametrize("value", ["NaN", "Infinity", "garbage", -1])
+def test_invalid_platform_limit_does_not_disable_fuse(value):
+    from app.platform.runtime.spend_fuse import _parse_optional_limit
+    assert _parse_optional_limit(value) == 0
+
+@pytest.mark.asyncio
+async def test_audio_config_failure_is_explicit_503(monkeypatch):
+    from app.api.v1 import audio
+    from fastapi import HTTPException
+    monkeypatch.setattr(audio, "resolve_asr_config", AsyncMock(side_effect=SQLAlchemyError()))
+    with pytest.raises(HTTPException) as exc:
+        await audio._audio_config(object(), 17)
+    assert exc.value.status_code == 503
+    assert exc.value.detail["code"] == "AUDIO_CONFIG_UNAVAILABLE"
