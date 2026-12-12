@@ -1,8 +1,8 @@
 # InterviewBuddy 架构与模块说明
 
-> 架构决策索引见 [docs/adr/README.md](docs/adr/README.md)（`0001`–`0018`）；已知短板与波次追踪见 [KNOWN_ISSUES.md](KNOWN_ISSUES.md)。
+> [架构决策索引](docs/adr/README.md) 覆盖 0001–0022。[已知短板](KNOWN_ISSUES.md) 记录尚待验证的事项。
 
-InterviewBuddy 是一个**领域能力包（Domain Pack）驱动、入口无关的 AI 面试教练与通用 Agent Harness**。系统在严格保持评估证据链确定性与 fail-closed 安全边界的前提下，将通用 Agent 编排内核（`server/app/ai/harness/`）、纯声明式行业包（`packs/`）、数字分身与语音模拟面（M1/M2/M3）、以及宿主机原生设备工具包（`packages/codekit/` + `packages/cli/`）解耦并统一运行于同一套代码底座上。
+InterviewBuddy 帮助 AI 工程师用独立作答定位失分点，再通过新题检查学习效果。聊天和口述练习用于学习，正式评分需要独立的作答和评分证据。当前可新建 AI 工程练习，其他行业保留历史资料与契约。产品开放范围以 [ADR 0020](docs/adr/0020-ai-engineering-product-boundary.md) 为准。
 
 ---
 
@@ -74,14 +74,15 @@ flowchart TB
 
 ---
 
-## 3. 两级插件、Domain Pack 与创造模式
+## 3. 能力插件、行业包与个人技能
 
 | 层级 | 形态与信任级别 | 能力范围 | 校验与装配 |
 |---|---|---|---|
 | **Tier A 一方能力插件** | 仓内 Python `CapabilityPlugin`（9 个） | 注册 Setting、Resource、Workflow、Visual、Builtin Skill 与 CodeSourceBridge | `entrypoints/capability_plugins.py` 显式列表启动装配 |
 | **Tier B Domain Pack** | `packs/<id>/` 纯 JSON + Markdown，**零可执行代码** | 裁剪 `allowed_tools` / `workflows` / `ui_capabilities`、定义 `tracks` / `competencies` / `rubrics` / `grill_trees` / `starter_bank` / `skills/*.md` / `twin_coaching` | [`server/app/ai/packs/schema.py`](server/app/ai/packs/schema.py) Pydantic v2（`extra="forbid"`）+ [`loader.py`](server/app/ai/packs/loader.py) 扩展名/符号链接/密钥扫描，通过 `/api/v1/packs` 暴露 |
-| **工作区创造模式** | 工作区 `AuthoredStore` 声明式资产（`skill` / `pack` / `profile_doc`） | 用户通过自然语言让 Agent 创建/更新自定义技能与草稿 Pack | [`server/app/domains/authoring/validators.py`](server/app/domains/authoring/validators.py) 校验 + 纠错提示 → Web UI `T2` Diff 审批 → [`authoring/plugin.py`](server/app/domains/authoring/plugin.py) 工作区热覆盖 |
+| **工作区创作** | 已有 `AuthoredStore` 资产 | 保留个人技能、历史读取与回滚。禁止自由创建或更新完整行业包 | [校验与审批](server/app/domains/authoring/validators.py) |
 
+Tier-C 本地动态执行已冻结。已有插件清单可读，服务端和本地均应拒绝执行。
 ---
 
 ## 4. 数字分身、语音模拟面与考后复盘（M1 / M2 / M3）
@@ -93,11 +94,11 @@ flowchart TB
   - **表达病灶与双轨 `agent.md`**：[`delivery_habits.py`](server/app/domains/learning/delivery_habits.py) 按「有机会场次（`applies_to`）」驱动 `ObservedOnce → PinnedActive → MasteredRetired` 状态机；[`agent_md_sections.py`](server/app/domains/learning/agent_md_sections.py) 维护固定上限（每区 ≤ 8 条、总 ≤ 600 字）的「对内讲解风格」与「对外考场标尺」。
   - **知识关联**：`knowledge_links` 表存储跨实体证据边（`evidences`、`contradicts`、`asked_in` 等），并在 [`server/app/ai/rag/pipeline.py`](server/app/ai/rag/pipeline.py) 中进行一跳扩展。
 - **M2 语音模拟面**：
-  - **ASR 与热词纠偏**：前端 Opus 录音上传（≤ `5 MB`）至 `/api/v1/audio/transcribe`，[`server/app/platform/asr.py`](server/app/platform/asr.py) 基于 `Pack 热词表 ∪ ProjectCard 标识符` 做确定性拼音/词典纠偏（不改 `rubric_judge`）。
-  - **前端分句 TTS 与通话舱**：[`VoiceCallPod.tsx`](web/src/interview/voice/VoiceCallPod.tsx) 订阅实时响应快照按句切分，并发调用 `POST /api/v1/audio/speech`（[`server/app/platform/tts.py`](server/app/platform/tts.py)）；超时、未配置或触及 `spend_fuse` 时无缝降级至浏览器 `window.speechSynthesis`。
-  - **弹性 30 分钟模拟面与 JD 攻防沙盘**：[`voice_mock_workflow.py`](server/app/domains/study/voice_mock_workflow.py)（`/api/v1/voice-mock/*`）以 `StudySession` 承载多轮追问（LLM 输出语义信号，Python 按时间预算与 `per_question_probe_safety_cap` 场控），并关联 `Exam(kind="voice_mock")` 仅对经 `TRANSCRIPT_CONFIRMED` 的未提示标尺母题更新 `SkillState`；JD 导入后可生成 `jd_battleground_card`。
+  - 手机点击开始和结束录音，默认先核对转写。[通话界面](web/src/interview/voice/VoiceCallPod.tsx) 按工作区能力显示录音和朗读。没有转写或播放条件时，用户可以键入答案、阅读字幕。浏览器只维护一个播放器。
+  - 聊天和考试共用 [口述会话](server/app/domains/study/voice_session.py)。服务器保存题序、时间、草稿修订和回执。追问由模型基于本轮文字生成。缺少可用模型时明确标记 `degraded_no_llm`，仍可按题单练习。
+  - [ADR 0021](docs/adr/0021-voice-practice-turns.md) 将口述练习与正式成绩分开。确认转写只确认文字，不产生正式分数、掌握度、JD 覆盖率或自动复测。
 - **M3 考后复盘**：
-  - [`web/src/lib/privacyRedactor.ts`](web/src/lib/privacyRedactor.ts) 在浏览器端对真实姓名、客户代号、金额给出脱敏建议后上传；[`debrief_workflow.py`](server/app/domains/project/debrief_workflow.py)（`/api/v1/debrief/*`）完成说话人对齐、三色对账（答稳 / Missed Flex / 盲区）与批量回流 `RETEST` + `knowledge_links`。
+  - [复盘流程](server/app/domains/project/debrief_workflow.py) 保留原始问答。审计和分身话术需要有效模型结果与真实材料。无结果时不补写结论，进入正式题库仍需审批。详见 [ADR 0022](docs/adr/0022-accepted-grounded-debrief-generation.md)。
 
 ---
 
@@ -106,27 +107,27 @@ flowchart TB
 - **AuthoredStore 双后端适配器**（[`server/app/platform/workspace/authored_store.py`](server/app/platform/workspace/authored_store.py)）：
   - **T1 云端**：`DbDocumentStore`（PostgreSQL `authored_documents` 表），本地可通过 `interviewbuddy profile pull / push`（[`profile_sync.py`](packages/cli/interviewbuddy_cli/profile_sync.py)）经 `/api/v1/authored` 与 `/api/v1/authored/{doc_path:path}`（[`server/app/api/v1/devices.py`](server/app/api/v1/devices.py)）拉取到本地 `<IB_HOME>/profile/` 编辑并携带 `base_version` 乐观并发推回（其中 `profile_doc` 进入 `PolicyEngine` T2 审批，`skills/*` 与 `packs/*` 必须在 Web 聊天创作流审批）。
   - **T2 自托管**：`LocalFileStore` 直接以工作区 `profile/` 文件为事实源，按 `mtime` 零依赖热加载并在校验失败时保留上一份合法缓存；**所有通道严禁写入原始密钥**（`ensure_no_authored_secrets`）。
-- **夜间 Memory Dreaming**（[`server/app/ai/memory/long_term/dreaming.py`](server/app/ai/memory/long_term/dreaming.py) & [`server/app/domains/learning/dream_report.py`](server/app/domains/learning/dream_report.py)）：
-  - 由 `project_worker` / `dream_jobs.py` 或 `/api/v1/memory/dream/run` 触发（`/api/v1/memory/dream-reports/latest` 查看报告），执行 5 阶段离线整理（去重/TTL/NLI 冲突归并 → 失分点提取 → 明日复测与播客预制 → `agent.md` 与习惯归纳 → 晨报生成）。
-  - **硬约束**：空闲 ≥ 2 小时且每日幂等一次；单人每晚默认预算 `1,000,000` tokens；**`cloud` 默认关闭且强制要求用户自备 BYOK，`self_hosted` 默认开启**；**只读**证据表，全部写入经 `PolicyEngine` 审批（受 Web-only 的 `memory.edit_approval` T2 开关控制）。
+- **记忆整理**
+  - 云端和自托管均关闭自动整理。历史偏好不能恢复定时扫描，后台不主动生成次日材料。
+  - 仍可查看历史报告、手动纠错，以及显式调用 `/api/v1/memory/dream/run`。手动流程沿用模型权限、预算和审批约束。
 
 ---
 
-## 6. 入口无关核心与全量 MCP
+## 6. MCP 只读访问
 
-[`server/app/ai/harness/mcp/`](server/app/ai/harness/mcp/) 将同一 `HarnessRegistry` 映射到 MCP 原语：
+[MCP 入口](server/app/ai/harness/mcp/) 复用注册表，实际权限由只读策略限制。
 - **双传输**：本地 `stdio`（[`server/app/entrypoints/mcp_stdio.py`](server/app/entrypoints/mcp_stdio.py)）与远程 Streamable HTTP `/mcp`（[`server/app/api/v1/mcp_http.py`](server/app/api/v1/mcp_http.py)）。
-- **H1 作用域令牌**：`/api/v1/mcp/tokens` 签发 `ib_mcp_...`（SHA-256 存 `local_credentials`），细粒度校验 `mcp:read`、`mcp:propose`、`mcp:coach`。
-- **完整原语**：自动生成与 `ToolsetComposer` 同源的工具集（带 `readOnlyHint` / `destructiveHint` / `idempotentHint` 注解）、专家子 Agent 入口 `ask_coach`（[`mcp_coach.py`](server/app/domains/study/mcp_coach.py)）、5 类 `interviewbuddy://*` 资源及模板、以及 Core + Pack + Authored 技能 Prompts。
-- **角色与审批隔离**：外部 Agent 作为不可信通道（`channel="mcp"`）**永远不能批准 `T2`/`T3`**（支持客户端时通过 `elicitation.py` 预览，仍需返回 `ui_approval_url` 在 Web UI 批准）；评分与能力画像永远只在服务端内核通过 `run_workflow("exam")` + `rubric_judge` 产生。
+- 只开放 `mcp:read`。旧令牌的 `propose`、`coach` 授权不能继续触发写入或模型调用。
+- 资源读取继续按工作区、字段和脱敏规则过滤。注册表中有实现，不代表 MCP 客户端可调用。
+- 外部客户端不能代批高风险操作，也不能直接写入成绩或能力画像。
 
 ---
 
-## 7. 两套拓扑、设备任务邮箱、`codekit` 与存储配额边界
+## 7. 部署、设备执行、源码与存储
 
 ### 7.1 `DEPLOYMENT_PROFILE` 与 `APP_SECURITY_PROFILE`
 仅在 [`server/app/platform/runtime/`](server/app/platform/runtime/) 内读取拓扑配置（详见 [ADR 0013](docs/adr/0013-two-topologies-codekit-and-device-tasks.md)），业务与 API 层严格禁止环境双模分叉：
-- **`DEPLOYMENT_PROFILE=cloud | self_hosted`**：控制配置默认值（`cloud`：300 MB 配额、OSS 对象存储、¥40 日熔断、强账户体系、Dreaming 默认关且须 BYOK、Plan B 中转限 1 仓/日；`self_hosted`：配额与日熔断默认不限、本地磁盘对象存储、Dreaming 默认开）。
+- `DEPLOYMENT_PROFILE` 提供默认配置。云端默认使用 OSS、300 MB 内容配额和每日 40 元平台消费上限。自托管默认使用本地磁盘，不设置这两个上限。部分配置仍保留早期字段，自动记忆整理按 ADR 0020 关闭。
 - **`APP_SECURITY_PROFILE=oss_local | hardened`**：`cloud` 强制锁定 `hardened`；`self_hosted` 默认 `oss_local`（允许空 `recovery_control` 表在回环自托管首次启动时幂等自动建档，**但绝不覆盖已有的 `RESTORE` 隔离态或显式 `--hardened` 门禁**）。
 
 ### 7.2 单进程实时请求与可恢复任务
@@ -141,12 +142,12 @@ flowchart TB
 
 ### 7.3 `packages/codekit` 与 `packages/extension`
 - **`packages/codekit/`**：唯一源码索引与沙箱实现。构建**三层代码知识**：① 源码浅克隆（`git_fetch.py` 禁 `file://`/`ext::` 与 LFS smudge）；② 结构索引 `RepoStructuralIndex`（SQLite FTS5 BM25 + 符号/调用图）；③ `ArtifactSemanticIndex`（**只对分析产物做向量化，不对全量源码切块嵌入**，5 GB LRU 淘汰）。只读执行严格限定 `{git, rg}` 白名单子命令（[`exec_readonly.py`](packages/codekit/codekit/exec_readonly.py)），动态运行走无网只读 `DockerSandbox` / `DockerWarmPool`（[`sandbox.py`](packages/codekit/codekit/sandbox.py)），最终输出遵循 [`docs/schemas/project-card.v1.json`](docs/schemas/project-card.v1.json)（≤ 256 KB，默认关闭代码摘录）的脱敏卡片。服务端仅通过 `EphemeralUploadProvider` 在内存中扫描无设备纯网页用户上传的小型归档，**永不持久化克隆仓库或运行 Docker**。
-- **`packages/extension/`**：Chrome/Edge MV3 扩展，仅在用户触发或指定 `capture_id` 下按需申请 `optional_host_permissions`，提取登录墙网页正文后经 `/api/v1/captures`（`capture:write` 令牌）入库。
+- **设备和浏览器边界**。MV3 扩展暂停新设备配对，保留历史资料。仓库读取与片段传输需要本机授权。云端仅接收获准的项目材料。浏览器在独立 Worker 内试跑可信 Python 代码，单次最多 5 秒，隔离能力有限。正式评分不运行代码。
 
 ### 7.4 存储分工、配额与对象存储（[ADR 0018](docs/adr/0018-storage-split-quotas-and-object-store.md)）
-- **PostgreSQL 16（结构化事实源）**：启用 `halfvec(512)` / `halfvec(1024)`（[`20261210_halfvec_and_podcast_object_store.sql`](server/migrations/20261210_halfvec_and_podcast_object_store.sql)）；云端按 6 大类目核算 **300 MB/工作区配额**（[`storage_quota.py`](server/app/platform/runtime/storage_quota.py)），超限返回 `413 STORAGE_QUOTA_EXCEEDED` 并提供删大文件、转本地资料集合或归档旧会话（保留摘要与长期记忆）指引。
-- **`ObjectStore`（[`object_store.py`](server/app/platform/storage/object_store.py)）**：播客音频迁出 PG `BYTEA`，T1 使用纯 `httpx` HMAC-SHA1 阿里云 `OssObjectStore`（遵循 ADR 0003 无官方 SDK），T2 使用带 `.meta.json` 边车的 `LocalDiskObjectStore`；统一 **30 天 TTL**，过期返回 `410 PODCAST_AUDIO_EXPIRED` 并支持分段并发首段即播的流式重生成。
-- **全站日熔断（[`spend_fuse.py`](server/app/platform/runtime/spend_fuse.py)）**：云端默认 `¥40/日`（UTC+8 统计 `private_model_calls`），触发后自动将 RAG 降级为 `bm25_only` 并拦截 TTS、`web_search` 与 Plan B 中转。
+- [PostgreSQL 配额](server/app/platform/runtime/storage_quota.py) 估算工作区内容字节，排除音频对象、索引及数据库自身开销。云端默认上限 300 MB。向量检索依赖部署环境已启用相应扩展。
+- [播客存储](server/app/platform/storage/object_store.py) 使用 OSS 或本地磁盘。缺少必需配置时拒绝合成。30 天后旧对象不可读，实际物理回收还需验证存储服务的生命周期策略。
+- [平台消费](server/app/platform/runtime/spend_fuse.py) 按北京时间统计。平台付费调用须有价格、预留和结算，账本不可读时拒绝新消费。转写和朗读只使用工作区凭据，自备密钥费用单列。供应商费用未知时不显示为免费。
 
 ---
 

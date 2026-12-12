@@ -1,5 +1,7 @@
 # ADR 0015: 两级插件体系（Tier-A 一方插件 × Tier-B 纯声明式 Domain Pack × 创造模式）
 
+> 部分决定已由 [ADR 0020](0020-ai-engineering-product-boundary.md) 取代。完整行业包创作与 Tier-C 执行已冻结，个人技能和历史读取保留。以下保留原始取舍。
+
 - 状态: `ACCEPTED`
 - 日期: 2026-12-10
 - 关联: [2026-12-10-generic-harness-and-plugin-packs-design.md](../superpowers/specs/2026-12-10-generic-harness-and-plugin-packs-design.md) §9, §18；`server/app/entrypoints/capability_plugins.py`、`server/app/ai/packs/{schema.py,loader.py,registry.py,resolver.py}`、`server/app/domains/authoring/{plugin.py,validators.py}`、`packs/{ai-engineering,management-consulting}/`
