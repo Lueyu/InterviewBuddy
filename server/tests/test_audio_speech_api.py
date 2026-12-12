@@ -53,7 +53,7 @@ def test_strip_for_speech_removes_code_tables_citations_urls_and_untrusted_tags(
 
 @pytest.mark.asyncio
 async def test_audio_speech_endpoint_guards_tts_and_spend_fuse(
-    db_session, enrolled_default_owner, monkeypatch: pytest.MonkeyPatch
+    db_session, enrolled_default_owner, secrets_key, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     ws = Workspace(slug=f"w4f-tts-{uuid4().hex[:8]}", name="TTS WS", is_demo=False)
     demo_ws = Workspace(slug="demo", name="Demo WS", is_demo=True)
