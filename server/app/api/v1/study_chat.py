@@ -12,6 +12,8 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.ai.packs import resolve_pack_id_for_workspace
+from app.platform.runtime.product_boundary import require_new_pack
 from app.ai.llm.billing import BillingScope
 from app.ai.memory.long_term import build_memory_context
 from app.ai.telemetry.http_middleware import current_correlation_id, current_trace_id
@@ -340,6 +342,7 @@ async def check_exam(session, workspace_id, exam_id):
 
 @router.post("", status_code=201)
 async def create(body: StartSession, session: Db, ws: Owner):
+    require_new_pack(resolve_pack_id_for_workspace(ws))
     if body.source_type != "free" and body.source_id is None:
         raise HTTPException(422, localized_message("errors.select_a_source_for_this_study_session"))
     await workspace_lock(session, ws)
@@ -2018,7 +2021,6 @@ async def commit_chat_import_staging(
 @router.get("/study/skills")
 async def list_builtin_skills(ws: Workspace = Depends(get_workspace)):
     """Return built-in Core + workspace Pack Interview Agent Skills catalog for the chat '/' launcher."""
-    from app.ai.packs import resolve_pack_id_for_workspace
     from app.domains.study.builtin_skills import serialize_skill_catalog
 
     return {"items": serialize_skill_catalog(pack_id=resolve_pack_id_for_workspace(ws))}

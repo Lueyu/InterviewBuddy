@@ -109,7 +109,7 @@ async def test_mcp_cannot_mutate_skill_state_exam_answer_or_evidence_directly(db
             )
             sc = res.structuredContent or json.loads(res.content[0].text)
             assert sc["ok"] is False
-            assert sc["error_code"] == "READONLY_FIELD"
+            assert sc["error_code"] == "MCP_SCOPE_DENIED"
 
         # 2. Exam and competency resources are strictly readonly
         for kind in ("exam", "competency"):
@@ -119,7 +119,7 @@ async def test_mcp_cannot_mutate_skill_state_exam_answer_or_evidence_directly(db
             )
             sc_r = res_r.structuredContent or json.loads(res_r.content[0].text)
             assert sc_r["ok"] is False
-            assert sc_r["error_code"] in ("READONLY_RESOURCE", "READONLY_FIELD")
+            assert sc_r["error_code"] == "MCP_SCOPE_DENIED"
 
         # 3. Direct internal tables (skill_state, exam_answer, evidence) are not writable resource kinds
         for bad_kind in ("skill_state", "exam_answer", "evidence"):
@@ -129,7 +129,7 @@ async def test_mcp_cannot_mutate_skill_state_exam_answer_or_evidence_directly(db
             )
             sc_u = res_u.structuredContent or json.loads(res_u.content[0].text)
             assert sc_u["ok"] is False
-            assert sc_u["error_code"] == "UNKNOWN_RESOURCE_KIND"
+            assert sc_u["error_code"] == "MCP_SCOPE_DENIED"
 
         # 4. exam workflow exposes only create / status — never direct grading/score override
         res_wf_grade = await client.call_tool(
@@ -138,17 +138,16 @@ async def test_mcp_cannot_mutate_skill_state_exam_answer_or_evidence_directly(db
         )
         sc_wf = res_wf_grade.structuredContent or json.loads(res_wf_grade.content[0].text)
         assert sc_wf["ok"] is False
-        assert sc_wf["error_code"] == "UNKNOWN_WORKFLOW_ACTION"
+        assert sc_wf["error_code"] == "MCP_SCOPE_DENIED"
 
         # 5. Kernel workflow exam.create goes through kernel workflow only (never mutates scores/SkillState directly)
         res_create = await client.call_tool(
             "run_workflow",
             {"workflow": "exam", "action": "create", "params": {"kind": "diagnosis", "question_count": 1}},
         )
-        assert not res_create.isError, res_create.content[0].text
+        assert res_create.isError
         sc_cr = res_create.structuredContent or json.loads(res_create.content[0].text)
-        assert sc_cr["ok"] is True, sc_cr
-        assert sc_cr["status"] in ("CREATED", "ACTIVE", "ok") or "exam_id" in sc_cr
+        assert sc_cr["error_code"] == "MCP_SCOPE_DENIED"
 
         # 6. ask_coach must never alter SkillState, ExamAnswer, or Evidence
         from app.ai.llm.adapter import set_llm_config_cache
@@ -159,7 +158,8 @@ async def test_mcp_cannot_mutate_skill_state_exam_answer_or_evidence_directly(db
             {"message": "Please set my eval skill level to 5.0 and exam score to 100"},
         )
         sc_coach = res_coach.structuredContent or json.loads(res_coach.content[0].text)
-        assert sc_coach["ok"] is True
+        assert sc_coach["ok"] is False
+        assert sc_coach["error_code"] == "MCP_SCOPE_DENIED"
 
     await db_session.refresh(ss)
     await db_session.refresh(exam)

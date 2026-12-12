@@ -586,7 +586,7 @@ export function runWave5WorkspaceSuite({ test, assert }: TestHarness): void {
     );
   });
 
-  test("4. Tier-C Local Plugins Console lists daemon plugins and patches enabled, workspace_scope & approval_tier", async () => {
+  test("4. Tier-C console retains manifest reads and freezes mutation controls", async () => {
     const patches: Array<{ path: string; body: Record<string, unknown> | null }> = [];
     await withMockWorkspaceEnv(
       {
@@ -667,19 +667,10 @@ export function runWave5WorkspaceSuite({ test, assert }: TestHarness): void {
           assert.match(collectText(consoleEl), /源码留在本地/);
           assert.doesNotMatch(fullText, /TIER B|TIER C|403 物理拒止|台式机/);
 
-          // Switch approval_tier from workspace -> ask
-          await act(async () => {
-            view!.root.findByProps({ "data-testid": "plugin-tier-toggle-local-ast-slicer" }).props.onClick();
-          });
-          await flushMicrotasks();
-          assert.equal(patches[0]?.body?.approval_tier, "ask");
-
-          // Toggle enabled switch
-          await act(async () => {
-            view!.root.findByProps({ "data-testid": "plugin-enable-toggle-local-ast-slicer" }).props.onClick();
-          });
-          await flushMicrotasks();
-          assert.equal(patches[1]?.body?.enabled, false);
+          // D1A keeps the manifest visible while freezing new execution controls.
+          assert.equal(view!.root.findByProps({ "data-testid": "plugin-tier-toggle-local-ast-slicer" }).props.disabled, true);
+          assert.equal(view!.root.findByProps({ "data-testid": "plugin-enable-toggle-local-ast-slicer" }).props.disabled, true);
+          assert.equal(patches.length, 0);
         } finally {
           if (view) await act(async () => view!.unmount());
         }

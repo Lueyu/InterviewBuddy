@@ -350,6 +350,10 @@ export function OnboardingWizard() {
   }
 
   async function handleStep2Next() {
+    if (activePack.id !== "ai-engineering") {
+      setStep(3); // Preserve historical profile without rewriting a frozen industry.
+      return;
+    }
     setSavingStep2(true);
     try {
       const fallbackRole = english
@@ -417,6 +421,7 @@ export function OnboardingWizard() {
   const llmConfigured = Boolean(state?.llm?.configured || (state?.llm as { ready?: boolean } | undefined)?.ready);
 
   async function triggerStarterPackGeneration(force = false) {
+    if (activePack.id !== "ai-engineering") return;
     setGeneratingPack(true);
     setPackError(null);
     try {
@@ -436,6 +441,10 @@ export function OnboardingWizard() {
   useEffect(() => {
     if (step !== 4) return;
     if (starterPack || generatingPack) return;
+    if (activePack.id !== "ai-engineering") {
+      void authApi.starterPack().then(setStarterPack).catch(() => setStarterPack({ status: "llm_unconfigured", generated_count: 0, items: [], message: text("咨询新建已冻结；已有资料仍可读取。", "Consulting creation is frozen; existing materials remain readable.") }));
+      return;
+    }
     if (llmConfigured) {
       void triggerStarterPackGeneration(false);
     } else {
@@ -637,8 +646,8 @@ export function OnboardingWizard() {
               </h1>
               <p>
                 {text(
-                  '无论是技术研发 / AI 还是管理咨询赛道，每一分能力坐标都建立在真实作答证据之上。',
-                  'Whether preparing for Tech & AI Engineering or Management Consulting — every competency score is backed by verifiable answer evidence.',
+                  '当前新建聚焦 AI 工程岗位；咨询保留历史资料与课程契约。能力画像以真实独立作答证据为准。',
+                  'New practice focuses on AI engineering. Consulting history and curriculum contracts remain available; mastery uses independent answer evidence.',
                 )}
               </p>
             </div>
@@ -728,7 +737,7 @@ export function OnboardingWizard() {
             <div className="cp-ob-section">
               <span className="cp-ob-section-label">{text('1. 选择行业赛道', '1. Choose industry vertical')}</span>
               <div className="cp-ob-industry-grid" role="radiogroup" aria-label={text('行业赛道', 'Industry sector')}>
-                {industries.map((ind) => {
+                {industries.filter((ind) => ind.key === "tech_ai" || ind.key === industryKey).map((ind) => {
                   const active = ind.key === industryKey;
                   return (
                     <button
@@ -738,6 +747,8 @@ export function OnboardingWizard() {
                       aria-checked={active}
                       data-testid={`cp-industry-${ind.key}`}
                       className={`cp-ob-industry-card${active ? ' is-active' : ''}`}
+                      disabled={ind.key !== "tech_ai"}
+                      title={ind.key !== "tech_ai" ? text("历史行业（新建已冻结）", "Historical industry (creation frozen)") : undefined}
                       onClick={() => handleSelectIndustry(ind)}
                     >
                       <div className="cp-ob-industry-top">

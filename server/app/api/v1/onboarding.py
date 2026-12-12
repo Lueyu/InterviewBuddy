@@ -1,6 +1,8 @@
 """Onboarding wizard, 5-step Spotlight Tour, and 4-item status-driven Checklist API."""
 from __future__ import annotations
 
+from app.platform.runtime.product_boundary import require_new_pack
+
 from datetime import datetime, timezone
 from typing import Literal
 
@@ -311,10 +313,13 @@ async def patch_onboarding_state(
             packs_reg.load_default_packs()
         if body.pack_id is not None and body.pack_id.strip():
             clean_pack_id = body.pack_id.strip()
-            ws.pack_id = clean_pack_id
+            require_new_pack(clean_pack_id)
             synced_industry = body.industry_key.strip() if (body.industry_key and body.industry_key.strip()) else industry_key_for_pack(clean_pack_id, registry=packs_reg)
+            require_new_pack(pack_id_for_industry(normalize_industry_key(synced_industry), registry=packs_reg))
+            ws.pack_id = clean_pack_id
             ws.industry_key = normalize_industry_key(synced_industry)
         elif body.industry_key is not None and body.industry_key.strip():
+            require_new_pack(pack_id_for_industry(normalize_industry_key(body.industry_key), registry=packs_reg))
             ws.industry_key = normalize_industry_key(body.industry_key)
             ws.pack_id = pack_id_for_industry(ws.industry_key, registry=packs_reg)
         if body.target_role is not None and body.target_role.strip():
@@ -410,6 +415,7 @@ async def post_generate_starter_pack(
     scope: AuthenticatedPrincipal = Depends(require_auth),
     session: AsyncSession = Depends(get_session),
 ) -> dict:
+    require_new_pack(resolve_pack_id_for_workspace(ws))
     req = body or StarterPackGenerateBody()
     return await generate_tailored_starter_pack(
         session,
