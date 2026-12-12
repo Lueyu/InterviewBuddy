@@ -81,6 +81,7 @@ class RunReadonlyCommandArgs(StrictToolArgs):
 
 
 class SandboxRunArgs(StrictToolArgs):
+    queue_if_offline: bool = Field(default=False, description="Propose deferred execution if offline. Requires explicit user approval.")
     language: Literal["python"] = Field(default="python", description="Sandbox execution language (python only).")
     files: dict[str, str] = Field(default_factory=dict, description="Optional relative read-only files mounted into the networkless container.")
     command: list[str] | None = Field(default=None, max_length=20, description="Optional command argv to execute inside the networkless sandbox.")
@@ -230,14 +231,14 @@ async def _dispatch_device_task(
     task_id = res.get("id") or res.get("task_id") if isinstance(res, dict) else None
     mailbox_status = str(res.get("status") or "queued") if isinstance(res, dict) else "queued"
     out: dict[str, Any] = {
-        "ok": True, "status": mailbox_status, "pending_execution": True,
-        "transport": "device_mailbox_offline", "dispatched_to_device": True, "server_exec": False,
-        "device_id": device_id, "task_kind": task_kind, "task_payload": task_payload,
+        "ok": False, "status": mailbox_status, "pending_execution": True, "queued": True,
+        "transport": "device_mailbox_offline", "dispatched_to_device": False, "server_exec": False,
+        "message": "任务已排队，尚未收到执行结果。", "device_id": device_id, "task_kind": task_kind,
         "source_authority": "UNTRUSTED_SOURCE_V1",
     }
-    if task_id is not None:
-        out["task_id"] = task_id
-    return out
+    if not task_id:
+        return {"ok": False, "status": "unknown", "message": "未取得任务编号，请在设备记录中核对。"}
+    return {**out, "task_id": task_id, "status_url": f"/api/v1/devices/tasks/{task_id}"}
 
 
 async def _dispatch_sandbox_exec(
@@ -247,6 +248,7 @@ async def _dispatch_sandbox_exec(
     task_kind: str,
     task_payload: dict[str, Any],
     device_id: Any,
+    approved_queue: bool = False,
 ) -> dict[str, Any]:
     dispatch_rpc, has_live = _ensure_exec_wss_gateway()
     if dispatch_rpc is not None and has_live is not None and has_live(ctx.workspace_id):
@@ -268,12 +270,16 @@ async def _dispatch_sandbox_exec(
                 "ui_navigate": str(rpc_res.get("ui_navigate") or "/settings?tab=devices"),
             }
         body = rpc_res.get("result") if isinstance(rpc_res.get("result"), dict) else {}
-        cmd_ok = bool(body.get("ok", True))
+        if not isinstance(body.get("ok"), bool) or not body.get("status"):
+            return {"ok": False, "status": "unknown", "message": "设备未返回完整结果，请先检查本机记录。"}
         return {
-            "ok": cmd_ok, "status": "ok" if cmd_ok else "error", "transport": "wss",
-            "server_exec": False, "network": False, "device_id": rpc_res.get("device_id"),
-            "task_kind": task_kind, "source_authority": "UNTRUSTED_SOURCE_V1", **body,
+            **body, "transport": "wss", "server_exec": False, "network": False,
+            "device_id": rpc_res.get("device_id"), "task_kind": task_kind,
+            "source_authority": "UNTRUSTED_SOURCE_V1",
         }
+    if not approved_queue:
+        return {"ok": False, "status": "error", "error_code": "DEVICE_OFFLINE",
+                "message": "电脑未连接，本次没有排队。请连接电脑后再运行。", "server_exec": False}
     res = await _dispatch_device_task(
         session, ctx, task_kind=task_kind, task_payload=task_payload,
         device_id=str(device_id) if device_id is not None else None,
@@ -441,10 +447,11 @@ async def sandbox_run_tool(
             ctx=ctx,
             tool_name="sandbox_run",
             decision=decision,
-            title="本地 Docker 沙箱执行（sandbox_run）",
+            title="在配对电脑上运行代码",
             summary=(
-                f"在本地设备 {device_id or 'paired'} 的断网 Docker 沙箱中执行 {task_kind}"
-                + (f"（repo={args.repo}）" if args.repo else "")
+                f"在配对电脑 {device_id or ''} 的断网环境中运行代码"
+                + (f"（仓库 {args.repo}）" if args.repo else "")
+                + ("。离线时保存任务，电脑重新连接后自动运行。" if args.queue_if_offline else "。离线时不排队。")
             ),
             arguments=dumped,
             diff_fields=diff_fields,
@@ -486,6 +493,7 @@ async def _commit_sandbox_run_proposal(
         task_kind=task_kind,
         task_payload=args_dict,
         device_id=summary.get("device_id"),
+        approved_queue=args_dict.get("queue_if_offline") is True,
     )
 
 

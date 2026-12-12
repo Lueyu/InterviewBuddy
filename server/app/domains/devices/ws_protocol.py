@@ -95,8 +95,7 @@ def offline_error(message: str | None = None) -> dict[str, Any]:
         "ok": False,
         "status": "error",
         "error_code": "DEVICE_OFFLINE",
-        "fallback_mode": "thick_evidence_pack",
-        "message": message or "配对的本地边缘守护进程当前离线，已自动降级为最近同步的 ProjectCard 厚证据包模式。",
+        "message": message or "配对的电脑已断开，未取得本次请求的结果。请检查设备连接。",
     }
 
 

@@ -82,8 +82,7 @@ async def call_local_plugin_tool(
             "ok": False,
             "status": "error",
             "error_code": "DEVICE_OFFLINE",
-            "fallback_mode": "thick_evidence_pack",
-            "message": "本地边缘网关尚未就绪，已自动降级为厚证据包模式。",
+            "message": "本地设备未连接，未取得插件执行结果。",
         }
 
     raw = await _INVOKE_GATEWAY(

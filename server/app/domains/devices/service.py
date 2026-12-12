@@ -123,7 +123,10 @@ async def expire_stale_tasks(
     now: datetime | None = None,
 ) -> int:
     ref = now or utcnow()
-    stmt = select(DeviceTask).where(DeviceTask.status.in_(ACTIVE_TASK_STATUSES))
+    stmt = select(DeviceTask).where(
+        DeviceTask.status.in_(ACTIVE_TASK_STATUSES),
+        or_(DeviceTask.expires_at <= ref, DeviceTask.lease_until <= ref),
+    ).with_for_update(skip_locked=True).execution_options(populate_existing=True)
     if workspace_id is not None:
         stmt = stmt.where(DeviceTask.workspace_id == workspace_id)
     rows = (await session.scalars(stmt)).all()
@@ -140,7 +143,13 @@ async def expire_stale_tasks(
         if row.status in ("leased", "awaiting_local_approval", "awaiting_user_auth") and row.lease_until is not None:
             lu = row.lease_until if row.lease_until.tzinfo else row.lease_until.replace(tzinfo=timezone.utc)
             if lu <= ref:
-                row.status = "queued"
+                if row.kind in {"sandbox.verify_code", "sandbox.run_repo_tests"}:
+                    # The host may have run the code before losing connectivity.
+                    row.status = "failed"
+                    row.error_message = "设备连接中断，执行结果未知。请先核对本机记录，不会自动重跑。"
+                    row.result_json = {"ok": False, "status": "unknown", "code": "LEASE_EXPIRED"}
+                else:
+                    row.status = "queued"
                 row.lease_token = None
                 row.lease_until = None
                 row.updated_at = ref
@@ -337,7 +346,8 @@ async def _load_fenced_task(
         raise HTTPException(status_code=410, detail={"code": "TASK_EXPIRED", "message": "设备任务已过期。"})
     if row.status not in ("leased", "awaiting_local_approval", "awaiting_user_auth"):
         raise HTTPException(status_code=409, detail={"code": "TASK_NOT_LEASED", "message": f"任务状态为 {row.status}，无法上报。"})
-    if row.lease_token != lease_token or int(row.fencing_token or 0) != int(fencing_token):
+    if (row.lease_until is None or row.lease_until <= now or row.lease_token != lease_token
+            or int(row.fencing_token or 0) != int(fencing_token)):
         raise HTTPException(
             status_code=409,
             detail={"code": "STALE_FENCING_TOKEN", "message": "租约令牌或围栏版本已过期，请放弃旧租约。"},

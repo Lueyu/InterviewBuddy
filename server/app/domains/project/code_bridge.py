@@ -135,7 +135,6 @@ async def _dispatch_via_device_wss(
                 "ok": False,
                 "status": "error",
                 "error_code": "DEVICE_OFFLINE",
-                "fallback_mode": "thick_evidence_pack",
                 "message": "已配对的本地设备当前未建立实时 WSS 连接，无法读取本地源码；请在本地终端启动守护进程后重试。",
                 "paired_devices": list(caps.paired_devices),
                 "suggestions": ["在本地终端运行 `interviewbuddy daemon start`", "或前往 `/settings?tab=devices` 检查设备在线状态"],
