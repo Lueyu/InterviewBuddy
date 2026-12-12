@@ -391,7 +391,11 @@ async def resolve_effective_llm_config(
     # A configured BYOK registry with no usable credential is not permission
     # to spend the platform key. Empty registries may use the sharing policy.
     if ws_origin == "registry" and ws_reg and ws_reg.get("providers"):
-        return {"provider": "", "base_url": "", "model": "", "api_key": "", "source": "none"}
+        return {
+            "provider": "", "provider_id": "", "base_url": "", "model": "", "model_id": None, "label": "", "api_key": "",
+            "capabilities": {"vision": False, "native_pdf": False, "reasoning": False},
+            "vision": False, "native_pdf": False, "reasoning": False, "slot": slot, "source": "none",
+        }
 
     g_reg, g_src, g_extra = await _ensure_global()
     if g_reg is not None and g_src not in (None, "denied"):
