@@ -25,7 +25,10 @@ async def upsert_scanned_project_and_memories(
     repo: str = "",
     kind: str = "ephemeral_upload",
     name_override: str | None = None,
+    commit: bool = True,
 ) -> tuple[Project, list[dict]]:
+    if dossier.get("fetch_status") and dossier["fetch_status"] not in {"live", "live_edge"}:
+        raise ValueError("FETCH_FAILED: unsuccessful imports cannot replace projects or create memories")
     now = datetime.now(timezone.utc)
     project_name = (name_override or "").strip() or dossier["name"]
     p: Project | None = None
@@ -206,7 +209,8 @@ async def upsert_scanned_project_and_memories(
             "content": mem_row.content,
             "status": mem_row.status,
         })
-    await session.commit()
+    if commit:
+        await session.commit()
     return p, memories_updated
 
 

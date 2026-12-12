@@ -173,6 +173,8 @@ async def fetch_external_source_bundle(
     is_owner: bool = False,
 ) -> dict[str, Any]:
     """Fetch cloud-reachable codehost API bundles or static webpages; never scrape login-wall sites."""
+    if str(parsed.get("category") or "").startswith("code"):
+        raise ValueError("DEVICE_REQUIRED: repository URLs require online Edge WSS; run interviewbuddy daemon start and open /settings?tab=devices")
     provider = str(parsed.get("provider") or "portfolio")
     category = str(parsed.get("category") or "")
 

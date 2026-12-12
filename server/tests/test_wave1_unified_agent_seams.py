@@ -117,6 +117,7 @@ async def _register_mock_ws_device(
         close_ws=_close_ws,
     )
     hello_payload: dict[str, Any] = {
+        "capabilities": ["source_disclosure_v1"],
         "protocol_version": protocol_version,
         "policy_mode": "workspace",
         "authorized_roots": authorized_roots if authorized_roots is not None else ["/repos/demo"],
@@ -332,8 +333,9 @@ async def test_import_url_online_wss_and_same_turn_react_auto_binds_project(
 
 @pytest.mark.asyncio
 async def test_code_bridge_empty_file_tree_sample_never_short_circuits_and_routes_exact_rpcs(
-    db_session, test_workspace
+    db_session, test_workspace, monkeypatch
 ) -> None:
+    monkeypatch.setenv('DEPLOYMENT_PROFILE', 'self_hosted')
     hub = get_edge_ws_hub()
     hub.clear()
 
@@ -816,8 +818,9 @@ async def test_p0_3_import_url_attaches_card_without_duplicate_project_and_savep
 
 @pytest.mark.asyncio
 async def test_p0_5_p1_2_p1_4_dotfile_filter_invalid_code_path_mid_session_wss_and_sandbox_repo_cmd(
-    db_session, test_workspace
+    db_session, test_workspace, monkeypatch
 ) -> None:
+    monkeypatch.setenv('DEPLOYMENT_PROFILE', 'self_hosted')
     bootstrap_all_plugins(reset=True)
     hub = get_edge_ws_hub()
     hub.clear()

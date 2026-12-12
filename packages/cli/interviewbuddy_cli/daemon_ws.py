@@ -56,6 +56,7 @@ from interviewbuddy_cli.local_policy import (
     get_policy_status,
     list_managed_repos,
     match_local_repo_for_url,
+    source_disclosure_allowed,
 )
 from interviewbuddy_cli.local_agent import LocalLlmCaller, run_local_troubleshoot_agent
 from interviewbuddy_cli.local_agent_tools import LocalAgentContext, execute_local_tool
@@ -98,6 +99,7 @@ SUPPORTED_RPC_METHODS: frozenset[str] = frozenset(
         "read_slices",
         "read_symbol_slice",
         "repo_resolve_or_fetch",
+        "repo_resolve_or_fetch_v2",
         "run_readonly_command",
         "sandbox_run",
         "search_text",
@@ -301,7 +303,8 @@ class EdgeDaemonWsClient:
                 "local_plugins",
                 "heterogeneous_docs",
                 "readonly_exec",
-                    ],
+                "source_disclosure_v1",
+            ],
             "plugins": self.plugin_host.export_public_manifests(),
         }
 
@@ -673,7 +676,7 @@ class EdgeDaemonWsClient:
                 result = await self._rpc_run_readonly_command(request_id, params)
             elif method == "sandbox_run":
                 result = await self._rpc_sandbox_run(request_id, params)
-            elif method == "repo_resolve_or_fetch":
+            elif method in {"repo_resolve_or_fetch", "repo_resolve_or_fetch_v2"}:
                 result = await self._rpc_repo_resolve_or_fetch(request_id, params)
             elif method == "deep_research":
                 result = await self._rpc_deep_research(request_id, params)
@@ -762,6 +765,8 @@ class EdgeDaemonWsClient:
                 "message": repo_dec.message,
             }
         repo_root = repo_dec.resolved_path
+        if not source_disclosure_allowed(policy, repo_root, server_url=self.server_url, ib_home=self.ib_home, home_dir=self.home_dir):
+            return None, None, {"_rpc_error": True, "error_code": "SOURCE_DISCLOSURE_NOT_AUTHORIZED", "message": "本机未授权向此服务器披露该仓库源码。卡片授权及路径授权不包含源码读取；请在自托管会话对应的本机终端执行 policy grant-repository URL --scope source --yes。撤销后每次读取立即拒绝。"}
         target_file: Path | None = None
         scope_key = repo_dec.scope_key
         if rel_path:
@@ -1150,11 +1155,8 @@ class EdgeDaemonWsClient:
         raw_kind = str(params.get("task_kind") or params.get("kind") or params.get("mode") or "").strip().lower()
         if raw_kind in ("sandbox.run_repo_tests", "run_repo_tests", "repo_tests"):
             kind = "sandbox.run_repo_tests"
-        elif raw_kind in ("", "sandbox.verify_code", "verify_code", "snippet_verify"):
-            if not raw_kind and (params.get("command_key") or (params.get("repo") and not params.get("code"))):
-                kind = "sandbox.run_repo_tests"
-            else:
-                kind = "sandbox.verify_code"
+        elif raw_kind in ("sandbox.verify_code", "verify_code", "snippet_verify"):
+            kind = "sandbox.verify_code"
         else:
             return {
                 "_rpc_error": True,
@@ -1164,6 +1166,10 @@ class EdgeDaemonWsClient:
 
         norm_params = dict(params)
         if kind == "sandbox.verify_code":
+            allowed = {"task_kind", "kind", "mode", "purpose", "language", "code", "test_cases", "timeout_seconds", "stdin", "files", "read_only_files"}
+            kinds = [params[k] for k in ("task_kind", "kind", "mode") if k in params]
+            if set(params) - allowed or any(not isinstance(k, str) or k not in {"sandbox.verify_code", "verify_code", "snippet_verify"} for k in kinds):
+                return {"_rpc_error": True, "error_code": "INVALID_SNIPPET_SCOPE", "message": "Snippet verification cannot include repository, command or host mount parameters."}
             if "read_only_files" not in norm_params and isinstance(norm_params.get("files"), Mapping) and norm_params["files"]:
                 norm_params["read_only_files"] = dict(norm_params["files"])
         else:
@@ -1182,6 +1188,8 @@ class EdgeDaemonWsClient:
                 "message": decision.message,
             }
         if decision.resolved_repo_path is not None:
+            if not source_disclosure_allowed(policy, decision.resolved_repo_path, server_url=self.server_url, ib_home=self.ib_home, home_dir=self.home_dir):
+                return {"_rpc_error": True, "error_code": "SOURCE_DISCLOSURE_NOT_AUTHORIZED", "message": "Sandbox output requires a local source_analysis disclosure grant for this repository and server."}
             chk = check_privacy_blocklist(decision.resolved_repo_path, home_dir=self.home_dir)
             if not chk.allowed:
                 return {"_rpc_error": True, "error_code": PRIVACY_BLOCKLIST_ERROR_CODE, "message": chk.reason}
@@ -1225,6 +1233,15 @@ class EdgeDaemonWsClient:
         force_refresh = bool(params.get("force_refresh", False))
 
         policy = load_device_policy(self.ib_home)
+        transfer_scope = str(params.get("transfer_scope") or "evidence_card")
+        if transfer_scope not in {"evidence_card", "source"}:
+            return {"_rpc_error": True, "error_code": "INVALID_TRANSFER_SCOPE", "message": "Unknown repository transfer scope."}
+        # A cloud request or an existing pairing is never a local disclosure grant.
+        grants = policy.get("repository_import_grants") or []
+        purpose = "source_analysis" if transfer_scope == "source" else "repository_import"
+        granted = any(isinstance(grant, dict) and grant.get("url") == url and grant.get("transfer_scope") == transfer_scope and grant.get("server_url") == self.server_url and grant.get("purpose") == purpose for grant in grants)
+        if not granted:
+            return {"_rpc_error": True, "error_code": "LOCAL_REPOSITORY_CONSENT_REQUIRED", "message": f"On this computer run: interviewbuddy policy grant-repository {url} --scope {transfer_scope} --yes . Revoke with policy revoke-repository and the same URL/scope. Pairing and cloud approval do not grant source access."}
         cfg_path = self.ib_home / "device.yaml"
         trusted_pub = list(policy.get("trusted_public_hosts") or ()) + list(policy.get("trusted_hosts") or ())
         trusted_priv = list(policy.get("trusted_private_hosts") or ())
@@ -1367,8 +1384,8 @@ class EdgeDaemonWsClient:
 
         def _index_and_summarize() -> tuple[dict[str, Any], dict[str, Any]]:
             # Single full-repo structural index build inside `build_fast_card` into `wss_<name>.sqlite`
-            card_out = build_fast_card(repo_root, allow_excerpts=True, index_db_path=idx_wss_path)
-            tree_out = LocalRepoSourceProvider(repo_root, allow_excerpts=True).list_tree(max_depth=4, limit=200)
+            card_out = build_fast_card(repo_root, allow_excerpts=transfer_scope == "source", index_db_path=idx_wss_path)
+            tree_out = LocalRepoSourceProvider(repo_root, allow_excerpts=False).list_tree(max_depth=4, limit=200)
             return card_out, tree_out
 
         card, tree_res = await asyncio.to_thread(_index_and_summarize)
@@ -1394,7 +1411,8 @@ class EdgeDaemonWsClient:
             "stack_hints": list((card.get("repo") or {}).get("languages") or []),
             "summary": str(card.get("summary") or ""),
             "project_card": card,
-            "excerpts_allowed": True,
+            "excerpts_allowed": transfer_scope == "source",
+            "transfer_scope": transfer_scope,
         }
         return scrub_outbound_payload(payload)
 

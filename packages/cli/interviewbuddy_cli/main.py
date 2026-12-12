@@ -230,6 +230,13 @@ def _cmd_agent(args: argparse.Namespace, ib_home: Path, *, http_client: httpx.Cl
 def _cmd_policy(args: argparse.Namespace, ib_home: Path) -> int:
     act = args.policy_action
     try:
+        if act in {"grant-repository", "revoke-repository"}:
+            from interviewbuddy_cli.local_policy import set_repository_import_grant
+            if act == "grant-repository" and not args.yes:
+                console.print("Confirm local repository access and transmission to this paired server with --yes. Default scope is an evidence card without source excerpts; source scope permits source transfer in self-hosted sessions.")
+                return 1
+            console.print_json(data=set_repository_import_grant(ib_home, args.url, scope=args.scope, revoke=act == "revoke-repository", local_path=args.path))
+            return 0
         if act == "status":
             console.print_json(data=get_policy_status(ib_home))
             return 0
@@ -480,6 +487,12 @@ def build_parser() -> argparse.ArgumentParser:
     p_pol_rm = pol_sub.add_parser("remove", help="Remove an authorized workspace root or alias")
     p_pol_rm.add_argument("target")
     pol_sub.add_parser("status", help="Display current local policy mode and authorized roots")
+    for action in ("grant-repository", "revoke-repository"):
+        grant = pol_sub.add_parser(action, help="Locally grant/revoke one repository URL and disclosure scope")
+        grant.add_argument("url")
+        grant.add_argument("--scope", choices=["evidence_card", "source"], default="evidence_card")
+        grant.add_argument("--path", default=None, help="Pin source disclosure to this local directory (for local projects without Git origin)")
+        grant.add_argument("--yes", action="store_true", help="Confirm local access and disclosure to the paired server")
 
     # 4. research
     p_res = sub.add_parser("research", help="Docker-free fast/deep repository & heterogeneous document research")

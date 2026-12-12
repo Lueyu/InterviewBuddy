@@ -187,16 +187,8 @@ async def create_project(
         owner, repo, provider = "", "", "manual"
     else:
         provider, owner, repo = _parse_repo_url(body)
-        # 去重仅针对仓库项目，手工项目没有虚构的仓库地址。
-        dup = (
-            await session.execute(
-                select(Project).where(Project.workspace_id == ws.id, Project.owner == owner, Project.repo == repo,
-                    Project.archived_at.is_(None), func.coalesce(Project.meta['kind'].as_string(),'github')==provider,
-                    (Project.branch==body.branch.strip()) if body.branch else True)
-            )
-        ).scalar_one_or_none()
-        if dup:
-            raise HTTPException(status_code=409, detail=f"仓库 {owner}/{repo} 已导入(project {dup.id})")
+        imported = await _import_repository_url(session, ws, body.repo_url or f"{_PROVIDERS[provider]['home']}/{owner}/{repo}", name=body.name or repo)
+        return {**imported["project"], "run_id": None, "run_status": None}
     p = Project(
         workspace_id=ws.id,
         name=body.name.strip() or repo,
@@ -211,16 +203,6 @@ async def create_project(
     session.add(p)
     await session.flush()
     run = None
-    if provider != 'manual':
-        from app.domains.project.runtime_cfg import CONSENT_VERSION, has_paired_device, model_fingerprint, runtime_config
-        from app.domains.project.jobs import enqueue
-        from app.domains.project.scheduler import versions
-        if await has_paired_device(session, ws.id):
-            config, _, settings = await runtime_config(session, ws.id, require_consent=False)
-            if settings['enabled'] and settings['consent_version'] == CONSENT_VERSION:
-                pipeline, prompt = versions()
-                run = await enqueue(session, p, uuid4().hex, budget=settings['budget'],
-                    model_config_fingerprint=model_fingerprint(config),pipeline_version=pipeline,prompt_bundle_version=prompt)
     await session.commit()
     return {**_project_view(p), 'run_id':run.id if run else None, 'run_status':run.status if run else None}
 
@@ -530,12 +512,30 @@ async def import_project_text(
     }
 
 
+async def _import_repository_url(session, ws, url, *, name=None, role_hint=None, project_id=None):
+    from types import SimpleNamespace
+    from app.domains.project.plugin import import_url_op
+    result = await import_url_op(session, SimpleNamespace(workspace_id=ws.id, target_import_project_id=project_id), {"url": url, "name": name, "role_hint": role_hint})
+    if not result.get("ok"):
+        raise HTTPException(status_code=409, detail=result)
+    project = await _get_project(session, ws, int(result["project_id"]))
+    view = _project_view(project)
+    await session.commit()
+    return {"imported": True, "project": view, "projects": [view], "dossier": result, "memories_updated": [], "deep_scan_run_id": None, "autopilot": None, "fetch_status": "live_edge"}
+
 @router.post("/projects/scan-url")
 async def scan_project_url(
     body: ProjectScanUrlIn,
     ws: Workspace = Depends(get_workspace),
     session: AsyncSession = Depends(get_session),
 ):
+    from app.domains.project.source_ingest import classify_project_source_url
+    try:
+        parsed = classify_project_source_url(body.url)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if str(parsed.get("category") or "").startswith("code"):
+        return await _import_repository_url(session, ws, body.url, name=body.name, role_hint=body.role_hint)
     try:
         dossier = await scan_external_project_url(
             body.url,
@@ -550,7 +550,7 @@ async def scan_project_url(
     fetch_status = str(dossier.get("fetch_status") or ("live" if dossier.get("fetch_mode") == "live" else "fetch_failed"))
 
     # Never pollute the workspace with fake empty records when LinkedIn / CN job sites hit auth-wall or anti-bot WAF.
-    if fetch_status in ("auth_required", "anti_bot_blocked") and category != "code_repo":
+    if fetch_status != "live":
         return {
             "imported": False,
             "project": None,
@@ -618,11 +618,12 @@ async def resync_project(
     from app.domains.project.runtime_cfg import DEVICE_REQUIRED_DETAIL, has_paired_device
 
     p = await _get_project(session, ws, project_id)
-    if not await has_paired_device(session, ws.id):
-        raise HTTPException(status_code=403, detail=DEVICE_REQUIRED_DETAIL)
     source_url = (p.repo_url or (p.meta or {}).get("source_url") or "").strip()
     if not source_url:
         raise HTTPException(status_code=422, detail="该项目未绑定在线链接，无法执行同步")
+    from app.domains.project.source_ingest import classify_project_source_url
+    if str(classify_project_source_url(source_url).get("category") or "").startswith("code"):
+        return await _import_repository_url(session, ws, source_url, name=p.name, role_hint=ws.target_role, project_id=p.id)
     try:
         dossier = await scan_external_project_url(
             source_url,
@@ -643,6 +644,9 @@ async def resync_project(
             workspace_id=ws.id,
             role_hint=ws.target_role,
         )
+
+    if fetch_status != "live":
+        raise HTTPException(status_code=422, detail={"code": "FETCH_FAILED", "message": str(dossier.get("fetch_warning") or "同步失败，保留已有项目和记忆")})
 
     project, memories_updated = await _upsert_scanned_project_and_memories(
         session,
