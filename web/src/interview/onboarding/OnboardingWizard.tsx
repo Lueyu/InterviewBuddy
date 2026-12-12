@@ -13,6 +13,8 @@ import {
   type StarterPackPayload,
 } from '../../api/auth';
 import { api } from '../../api/client';
+import { buildVerifiedPairingCommands } from '../../api/devices';
+import { OsCommandTerminal } from '../../public/PublicChrome';
 import { useLocale } from '../../i18n';
 import {
   buildRedactedTextFile,
@@ -174,6 +176,11 @@ export function OnboardingWizard() {
   } | null>(null);
   const obFileInputRef = useRef<HTMLInputElement | null>(null);
   const [pairingLoading, setPairingLoading] = useState(false);
+  const [pairingFailure, setPairingFailure] = useState(false);
+  const pairing = state?.onboarding?.pairing;
+  const commands = pairing?.server_url && /^\d{6}$/.test(pairing.pairing_code)
+    ? buildVerifiedPairingCommands(pairing)
+    : null;
   const [industryKey, setIndustryKey] = useState<string>('tech_ai');
   const [targetRole, setTargetRole] = useState('AI Agent 应用开发工程师');
   const [targetLevel, setTargetLevel] = useState('senior_3_5');
@@ -526,22 +533,16 @@ export function OnboardingWizard() {
       return;
     }
     setStep(5);
-    if (!state?.onboarding?.pairing_code) {
-      setPairingLoading(true);
-      try {
-        await initDevicePair();
-      } catch {
-        /* non-blocking */
-      } finally {
-        setPairingLoading(false);
-      }
-    }
+    await handleRefreshPairingCode();
   }
 
   async function handleRefreshPairingCode() {
     setPairingLoading(true);
+    setPairingFailure(false);
     try {
       await initDevicePair();
+    } catch {
+      setPairingFailure(true);
     } finally {
       setPairingLoading(false);
     }
@@ -701,11 +702,11 @@ export function OnboardingWizard() {
                 <div className="cp-ob-honest-title">
                   <span>
                     {text(
-                      '诚实边界原则：零内置灌水题库，证据不足永远显示 UNKNOWN（绝不折算为 0 分）',
-                      'Honesty First: Zero canned filler banks; unassessed domains stay UNKNOWN — never 0',
+                      '以下为示例。没有独立作答证据时显示待评估。',
+                      'Example only. Unassessed areas need an independent answer.',
                     )}
                   </span>
-                  <span className="cp-auth-unknown-pill">• UNKNOWN</span>
+                  <span className="cp-auth-unknown-pill">{text('待评估', 'Unassessed')}</span>
                 </div>
                 <p>
                   {text(
@@ -1240,10 +1241,10 @@ export function OnboardingWizard() {
               <span className="cp-ob-step-tag">
                 {text('Step 5 / 5 · 可选连接电脑（可跳过）', 'Step 5 / 5 · Connect Computer (Optional)')}
               </span>
-              <h2>{text('可选连接你的本地电脑（解锁真代码执行与私有目录索引）', 'Optionally connect your local computer')}</h2>
+              <h2>{text('连接本地电脑（可选）', 'Optionally connect your local computer')}</h2>
               <p>
                 {text(
-                  '云端不直接运行用户不可信代码，也不上传整仓源码；在本地终端运行下方 CLI 命令并输入 6 位配对码即可双向授权。没有本地电脑现在也能直接开始答题诊断。',
+                  '在自己的电脑上运行下方命令。配对码仅可使用一次，过期后请刷新。配对不会授权上传源码或同步模型密钥。也可以跳过，直接开始练习。',
                   'Code runs only on your paired local machine. Run the CLI command below with the 6-digit pairing code, or skip straight to your first diagnosis.',
                 )}
               </p>
@@ -1253,7 +1254,7 @@ export function OnboardingWizard() {
               <div className="cp-ob-pairing-code-row">
                 <span className="cp-ob-section-label">{text('6 位一次性配对码', '6-digit pairing code')}</span>
                 <strong className="cp-ob-pairing-code" data-testid="cp-ob-pairing-code">
-                  {pairingLoading ? '......' : state?.onboarding?.pairing_code || '------'}
+                  {pairingLoading ? '......' : pairingFailure ? '------' : pairing?.pairing_code || '------'}
                 </strong>
                 <button
                   type="button"
@@ -1264,11 +1265,11 @@ export function OnboardingWizard() {
                   {text('刷新配对码', 'Refresh code')}
                 </button>
               </div>
-              <pre className="cp-ob-cli-cmd">
-                <code>
-                  {`pip install interviewbuddy-cli && interviewbuddy pair --code ${state?.onboarding?.pairing_code || '<6位配对码>'}`}
-                </code>
-              </pre>
+              {!pairingLoading && (commands && !pairingFailure ? (
+                <OsCommandTerminal testIdPrefix="onboarding-device" {...commands} />
+              ) : (
+                <p role="alert">{text('未取得有效配对码，请刷新或跳过连接。', 'Could not get a pairing code. Refresh or skip this step.')}</p>
+              ))}
             </div>
           </section>
         )}

@@ -351,7 +351,10 @@ test("5-step OnboardingWizard walks Account -> Track -> Model -> Experience -> O
       } else if (body.action === "mark_experience_imported") {
         onboardingState = { ...onboardingState, experience_imported: true };
       } else if (body.action === "init_device_pair") {
-        onboardingState = { ...onboardingState, pairing_code: "482910" };
+        onboardingState = { ...onboardingState, pairing_code: "482910", pairing: {
+          pairing_code: "482910", expires_in_seconds: 600, byok_sync_consented: false,
+          server_url: "https://training.example", cli_command: "interviewbuddy pair 482910 --server https://training.example",
+        } };
       } else if (body.action === "skip_device_pair") {
         onboardingState = { ...onboardingState, device_paired: false };
       } else if (body.action === "complete_wizard") {
@@ -448,6 +451,9 @@ test("5-step OnboardingWizard walks Account -> Track -> Model -> Experience -> O
   // Step 5: Optional Device Connection with 6-digit code & CLI command
   assert.match(textContent(renderer.toJSON()), /5 \/ 5/);
   assert.match(textContent(renderer.toJSON()), /482910/);
+  assert.match(textContent(renderer.toJSON()), /interviewbuddy pair 482910 --server https:\/\/training\.example/);
+  assert.match(textContent(renderer.toJSON()), /interviewbuddy daemon start/);
+  assert.doesNotMatch(textContent(renderer.toJSON()), /pip install interviewbuddy-cli/);
   assert.match(textContent(renderer.toJSON()), /interviewbuddy/);
 
   const cta5 = renderer.root.findAllByProps({ className: "cp-ob-cta-btn" })[0];

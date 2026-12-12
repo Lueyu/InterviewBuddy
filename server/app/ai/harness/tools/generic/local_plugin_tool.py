@@ -7,13 +7,12 @@ from __future__ import annotations
 
 from app.platform.runtime.product_boundary import frozen
 
-from collections.abc import Awaitable, Callable
+from collections.abc import Callable
 from typing import Any
 
 from pydantic import Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.ai.harness.tools.generic.errors import teaching_error
 from app.ai.harness.tools.registry import (
     AgentToolContext,
     AgentToolSpec,
@@ -21,21 +20,17 @@ from app.ai.harness.tools.registry import (
     ensure_default_tools_bootstrapped,
 )
 
-LocalPluginInvokeFn = Callable[..., Awaitable[dict[str, Any]]]
 LocalPluginDescribeFn = Callable[..., list[dict[str, Any]]]
 
-_INVOKE_GATEWAY: LocalPluginInvokeFn | None = None
 _DESCRIBE_GATEWAY: LocalPluginDescribeFn | None = None
 
 
 def register_local_plugin_gateway(
     *,
-    invoke_fn: LocalPluginInvokeFn,
     describe_fn: LocalPluginDescribeFn,
 ) -> None:
-    """Register domain-layer EdgeWsHub Tier-C plugin callbacks without violating ai->domains DAG."""
-    global _INVOKE_GATEWAY, _DESCRIBE_GATEWAY
-    _INVOKE_GATEWAY = invoke_fn
+    """Register only the historical manifest reader; executable plugin gateways are retired."""
+    global _DESCRIBE_GATEWAY
     _DESCRIBE_GATEWAY = describe_fn
 
 

@@ -54,6 +54,7 @@ export interface OAuthProviderOption {
 }
 
 export interface AuthProvidersResponse {
+  session_cookie_present?: boolean;
   registration_enabled: boolean;
   has_any_account: boolean;
   require_account?: boolean;
@@ -187,6 +188,7 @@ export interface OnboardingStatePayload {
     experience_imported?: boolean;
     device_paired?: boolean;
     pairing_code?: string | null;
+    pairing?: import('./devices').StartPairingResponse;
   };
   workspace: {
     id: number;

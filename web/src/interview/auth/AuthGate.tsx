@@ -314,6 +314,17 @@ function AuthGateCore({
     }
     void (async () => {
       try {
+        if (!initialReady && !wantsDemo) {
+          const prov = await authApi.providers();
+          if (!active) return;
+          setProviders(prov);
+          if (prov.session_cookie_present === false) {
+            clearLocalSession();
+            setSession(null);
+            setReady(false);
+            return;
+          }
+        }
         const me = await authApi.me();
         if (!active) return;
         syncWorkspaceAndPodcast(me);

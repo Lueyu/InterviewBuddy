@@ -2,17 +2,14 @@ import { useEffect, useMemo, useState } from "react";
 import { Link, useInRouterContext } from "react-router-dom";
 import { Cpu, FileUp, ShieldCheck, Volume2 } from "lucide-react";
 import { api } from "../../api/client";
-import { devicesApi } from "../../api/devices";
 import { useLocale } from "../../i18n";
 import { JdBattlegroundCard, type JdBattlegroundCardData } from "../chat/JdBattlegroundCard";
 import {
-  CarvedCodeProofSeal,
   MetricWatercolorBrush,
   TwinCompassDoodle,
 } from "../kit/ConsoleArtwork";
 import {
   DegradedNoLlmBanner,
-  EvidenceDisclosurePill,
   GenerationProvenancePill,
   ProvenanceBadge,
   humanizeInlineTokens,
@@ -109,23 +106,6 @@ interface TwinProfileProps {
   onStartVoiceMock?: (durationMinutes: 15 | 30 | 45) => void;
 }
 
-function parseAnswerabilityRate(profile: TwinProfileData | null): number {
-  if (!profile) return 0;
-  if (typeof profile.followup_gate?.answerability_rate === "number") {
-    const raw = profile.followup_gate.answerability_rate;
-    return raw <= 1 ? Math.round(raw * 100) : Math.round(raw);
-  }
-  if (typeof profile.answerability_rate === "number") {
-    const raw = profile.answerability_rate;
-    return raw <= 1 ? Math.round(raw * 100) : Math.round(raw);
-  }
-  for (const chip of profile.blocks?.project_chips ?? []) {
-    const m = /answerability\s+(\d{1,3})%/i.exec(chip);
-    if (m?.[1]) return Math.min(100, Number(m[1]));
-  }
-  return (profile.blocks?.project_chips?.length ?? 0) > 0 ? 84 : 0;
-}
-
 export function TwinProfile({
   initialProfile,
   initialNarratives = null,
@@ -163,7 +143,6 @@ export function TwinProfile({
   const [rawResumeText, setRawResumeText] = useState("");
   const [uploadFileName, setUploadFileName] = useState("resume-evidence.md");
   const [deepResearchStatus, setDeepResearchStatus] = useState<string | null>(null);
-  const [deepResearchBusy, setDeepResearchBusy] = useState(false);
 
   const [jdDraft, setJdDraft] = useState("");
   const [jdAnalyzing, setJdAnalyzing] = useState(false);
@@ -258,36 +237,10 @@ export function TwinProfile({
     }
   }
 
-  async function handleTriggerRemoteDeepResearch() {
-    if (deepResearchBusy) return;
-    setDeepResearchBusy(true);
-    setDeepResearchStatus(null);
-    try {
-      const res = await devicesApi.callRpc("deep_research", {
-        focus: "architecture_evidence_and_concurrency",
-      });
-      if (res.ok) {
-        setDeepResearchStatus(
-          isEn
-            ? `Local computer completed DeepResearch (${res.rtt_ms ?? 18}ms). Evidence anchored.`
-            : `已唤醒本地电脑完成源码深挖（${res.rtt_ms ?? 18}ms），新增代码实证已同步至档案。`,
-        );
-      } else {
-        setDeepResearchStatus(
-          isEn
-            ? "Local computer offline — using synced project summary. Pair `interviewbuddy daemon` for live AST DeepResearch."
-            : "本地电脑守护进程未连接 · 当前使用已同步项目摘要；启动 interviewbuddy daemon 即可实时深挖本机源码。",
-        );
-      }
-    } catch {
-      setDeepResearchStatus(
-        isEn
-          ? "Local computer offline — using synced project summary. Pair `interviewbuddy daemon` for live AST DeepResearch."
-          : "本地电脑守护进程未连接 · 当前使用已同步项目摘要；启动 interviewbuddy daemon 即可实时深挖本机源码。",
-      );
-    } finally {
-      setDeepResearchBusy(false);
-    }
+  function handleTriggerRemoteDeepResearch() {
+    setDeepResearchStatus(isEn
+      ? "Code sync is not available from this page. Import an approved project card in Library. Existing records remain readable."
+      : "此页面暂不支持源码同步。请在资料库导入已授权的项目卡；已有记录仍可查看。");
   }
 
   async function handleAnalyzeJd() {
@@ -334,23 +287,11 @@ export function TwinProfile({
         : isEn
           ? "Primary Engineering Project"
           : "核心代表作项目",
-      pitch_1m: firstChip
-        ? humanizeInlineTokens(firstChip, isEn)
-        : isEn
-          ? "Import a project or run reverse-interview intake to synthesize your 1-minute spoken pitch."
-          : "完成项目导入或 15 分钟反向访谈冷启动后，将在此生成锚定源码行号的 1 分钟电梯口述稿。",
-      narrative_3m: isEn
-        ? "Covers problem bottleneck, trade-off matrix, core state-machine boundary, and quantified production P99 impact."
-        : "围绕业务瓶颈、方案取舍矩阵、核心状态机与故障兜底边界、以及压测/生产量化收益展开 3 分钟结构化深讲。",
-      deep_dive_10m: isEn
-        ? "10-minute whiteboard walkthrough: architecture evolution, failure postmortem, concurrency race mitigation, and cost governance."
-        : "10 分钟架构演进白板稿：覆盖第一版踩坑复盘、并发竞态治理、灰度回滚与 Token 成本护栏。",
-      evidence_refs: firstChip ? ["code_ast"] : [],
-      generation_mode: profile?.generation_mode,
-      degraded: profile?.degraded,
-      degraded_reason: profile?.degraded_reason,
-      model_id: profile?.model_id,
-      tokens_used: profile?.tokens_used,
+      pitch_1m: isEn ? "No narrative generated yet." : "尚未生成口述稿。",
+      narrative_3m: isEn ? "No narrative generated yet." : "尚未生成口述稿。",
+      deep_dive_10m: isEn ? "No narrative generated yet." : "尚未生成口述稿。",
+      evidence_refs: [],
+
     };
   }, [isEn, narratives, profile]);
 
@@ -386,11 +327,6 @@ export function TwinProfile({
 
   const [jdComposerOpen, setJdComposerOpen] = useState(false);
 
-  const answerabilityPct = parseAnswerabilityRate(profile);
-  const readyQuestionsCount = Math.min(30, Math.max(0, Math.round((answerabilityPct / 100) * 30)));
-  const remainingQuestionsCount = Math.max(0, 30 - readyQuestionsCount);
-  const gatePassed = answerabilityPct >= 90;
-
   const isDegraded =
     profile?.generation_mode === "degraded_no_llm" ||
     profile?.degraded === true ||
@@ -415,14 +351,7 @@ export function TwinProfile({
     ? "Not yet recorded — supplement via chat or resume import."
     : "暂未收录，可在对话或导入简历后自动补齐";
 
-  const reverseIntakeLabel =
-    remainingQuestionsCount > 0
-      ? isEn
-        ? `Complete remaining ${remainingQuestionsCount} Qs →`
-        : `补齐剩余 ${remainingQuestionsCount} 问 →`
-      : isEn
-        ? "Start Pressure Follow-Up →"
-        : "开启高压追问演练 →";
+  const reverseIntakeLabel = isEn ? "Add project context →" : "补充项目事实 →";
 
   const subtitleLine = useMemo(() => {
     const firstFocus = blocks.target_focus[0]
@@ -436,36 +365,13 @@ export function TwinProfile({
     return projLabel ? `${firstFocus} · ${projLabel}` : firstFocus;
   }, [blocks.target_focus, effectiveNarratives.project_name, isEn]);
 
-  const homeCount = jdBattleground
-    ? jdBattleground.green_home.length
-    : Math.max(1, (blocks.combat_power.length || 0) + (blocks.project_chips.length || 0));
-  const transferCount = jdBattleground
-    ? jdBattleground.yellow_defense.length
-    : Math.max(1, blocks.target_focus.length || 2);
-  const gapCount = jdBattleground
-    ? jdBattleground.red_danger.length
-    : Math.max(remainingQuestionsCount > 0 ? 1 : 0, (profile?.habits?.length ?? 0) || 1);
-
-  const homeSummary =
-    jdBattleground?.green_home[0]?.requirement ||
-    (blocks.project_chips[0] ? humanizeInlineTokens(blocks.project_chips[0], isEn) : "") ||
-    (isEn
-      ? "Core architecture and repository slices backed by concrete evidence."
-      : "核心架构链路与状态机边界均有实测代码与量化指标支撑");
-  const transferSummary =
-    jdBattleground?.yellow_defense[0]?.requirement ||
-    (blocks.combat_power[0] ? humanizeInlineTokens(blocks.combat_power[0], isEn) : "") ||
-    (isEn
-      ? "Map single-node prototypes smoothly to multi-tenant production trade-offs."
-      : "将项目落地方案平滑迁移映射至高并发生产与多租户隔离追问");
-  const gapSummary =
-    jdBattleground?.red_danger[0]?.requirement ||
-    (profile?.habits?.[0]?.label
-      ? humanizeInlineTokens(profile.habits[0].label, isEn)
-      : "") ||
-    (isEn
-      ? "Edge-case recovery metrics not yet grounded; practice follow-ups first."
-      : "极端故障恢复与边界压测口径尚待补强，建议先练定向追问");
+  const homeCount = jdBattleground ? jdBattleground.green_home.length : null;
+  const transferCount = jdBattleground ? jdBattleground.yellow_defense.length : null;
+  const gapCount = jdBattleground ? jdBattleground.red_danger.length : null;
+  const unknownSummary = isEn ? "No analysis available." : "尚无分析结果。";
+  const homeSummary = jdBattleground?.green_home[0]?.requirement || unknownSummary;
+  const transferSummary = jdBattleground?.yellow_defense[0]?.requirement || unknownSummary;
+  const gapSummary = jdBattleground?.red_danger[0]?.requirement || unknownSummary;
 
   return (
     <div className="ia-twin-profile ib-v5-page ib-v32-console-canvas" data-testid="hub-twin-profile">
@@ -512,18 +418,11 @@ export function TwinProfile({
             type="button"
             className="ib-v5-btn"
             data-testid="twin-remote-deep-research-btn"
-            disabled={deepResearchBusy}
             onClick={() => void handleTriggerRemoteDeepResearch()}
           >
             <Cpu size={14} aria-hidden="true" />
             <span>
-              {deepResearchBusy
-                ? isEn
-                  ? "Scanning Local..."
-                  : "正在读取本地电脑…"
-                : isEn
-                  ? "Scan Local Code"
-                  : "同步本地源码"}
+              {isEn ? "Code sync availability" : "查看源码同步说明"}
             </span>
           </button>
           <button
@@ -560,10 +459,8 @@ export function TwinProfile({
           <strong className="ib-v32-defense-title">
             {isEn ? "30-Q Project Defense Line" : "30 问项目追问防线"}
           </strong>
-          <span className={`ib-v32-status-chip ${gatePassed ? "is-ready" : "is-warn"}`}>
-            {isEn
-              ? `Ready ${readyQuestionsCount} / 30 (${answerabilityPct}%)`
-              : `已就绪 ${readyQuestionsCount} / 30`}
+          <span className={`ib-v32-status-chip is-warn`}>
+            {isEn ? "Readiness not assessed" : "答题就绪情况未验证"}
           </span>
         </div>
         {inRouter ? (
@@ -587,7 +484,7 @@ export function TwinProfile({
 
       {/* 1 / 3 / 10 Minute Spoken Narratives with Carved Seal & Collapsed Disclosure */}
       <section className="ib-v5-card ib-v32-narrative-card" data-testid="twin-narratives-panel">
-        <CarvedCodeProofSeal english={isEn} />
+        <span>{isEn ? "Project materials · source requires verification" : "项目材料 · 来源需核对"}</span>
         <div className="ib-v32-narrative-top">
           <div className="ib-v32-narrative-tabs" role="tablist" aria-label={isEn ? "Spoken narrative tiers" : "三档项目讲述稿"}>
             {(
@@ -612,15 +509,16 @@ export function TwinProfile({
           </div>
           <div className="ib-v32-narrative-actions">
             <GenerationProvenancePill
-              generationMode={effectiveNarratives.generation_mode ?? profile?.generation_mode}
-              degraded={effectiveNarratives.degraded ?? profile?.degraded}
-              modelId={effectiveNarratives.model_id ?? profile?.model_id}
-              tokensUsed={effectiveNarratives.tokens_used ?? profile?.tokens_used}
+              generationMode={effectiveNarratives.generation_mode}
+              degraded={effectiveNarratives.degraded}
+              modelId={effectiveNarratives.model_id}
+              tokensUsed={effectiveNarratives.tokens_used}
             />
             <button
               type="button"
               className="ib-v32-tts-link"
               data-testid="twin-narrative-tts-btn"
+              disabled={!narratives}
               onClick={handleSpeakNarrative}
             >
               <Volume2 size={14} aria-hidden="true" />
@@ -641,12 +539,15 @@ export function TwinProfile({
           {humanizeInlineTokens(activeNarrativeText, isEn)}
         </p>
 
-        <EvidenceDisclosurePill
-          refs={effectiveNarratives.evidence_refs ?? []}
-          factsCount={(profile?.facts ?? []).length}
-          english={isEn}
-          testId="twin-evidence-disclosure-pill"
-        />
+        {(effectiveNarratives.evidence_refs ?? []).length > 0 ? (
+          <details data-testid="twin-evidence-disclosure-pill">
+            <summary>{isEn ? "Recorded source references (not independently verified)" : "记录的来源引用（未经独立核实）"}</summary>
+            <ul data-testid="twin-evidence-disclosure-pill-list">{effectiveNarratives.evidence_refs?.map((ref, index) => (
+              <li key={`${ref}-${index}`}>{ref === "code_ast" ? (isEn ? "Legacy source label; location unknown" : "历史来源标签，具体位置未知") : /^(?:ProjectCard:|card_|#)/i.test(ref) ? (isEn ? `Project card material ${index + 1}` : `项目卡材料 ${index + 1}`) : /^Memory:/i.test(ref) ? (isEn ? "Recorded memory" : "历史记忆记录") : ref}</li>
+            ))}</ul>
+          </details>
+        ) : <p>{isEn ? "No traceable source recorded." : "尚无可追溯来源。"}</p>}
+
       </section>
 
       {/* 3 Airy JD Summary Cards with Watercolor Highlighter Brush Numerals */}
@@ -654,21 +555,21 @@ export function TwinProfile({
         <article className="ib-v5-card ib-v32-jd-mini-card">
           <div className="ib-v32-jd-mini-head">
             <strong>{isEn ? "Home Turf" : "主场优势"}</strong>
-            <MetricWatercolorBrush value={homeCount} tone="celadon" />
+            {homeCount == null ? <span>{isEn ? "Unknown" : "未知"}</span> : <MetricWatercolorBrush value={homeCount} tone="celadon" />}
           </div>
           <p className="ib-v32-jd-mini-desc">{homeSummary}</p>
         </article>
         <article className="ib-v5-card ib-v32-jd-mini-card">
           <div className="ib-v32-jd-mini-head">
             <strong>{isEn ? "Transfer Framing" : "迁移话术"}</strong>
-            <MetricWatercolorBrush value={transferCount} tone="amber" />
+            {transferCount == null ? <span>{isEn ? "Unknown" : "未知"}</span> : <MetricWatercolorBrush value={transferCount} tone="amber" />}
           </div>
           <p className="ib-v32-jd-mini-desc">{transferSummary}</p>
         </article>
         <article className="ib-v5-card ib-v32-jd-mini-card">
           <div className="ib-v32-jd-mini-head">
             <strong>{isEn ? "Gaps to Drill" : "待补盲区"}</strong>
-            <MetricWatercolorBrush value={gapCount} tone="cinnabar" />
+            {gapCount == null ? <span>{isEn ? "Unknown" : "未知"}</span> : <MetricWatercolorBrush value={gapCount} tone="cinnabar" />}
           </div>
           <p className="ib-v32-jd-mini-desc">{gapSummary}</p>
         </article>

@@ -24,7 +24,7 @@ from app.domains.devices.ws_protocol import (
     ApprovalDecision, ApprovalTier, EdgeWsConnection, PendingAskApproval, PendingRpc,
     PolicyMode, RpcMethod, clean_str_list, daemon_upgrade_required_error,
     default_rpc_timeout_ms, ensure_no_plugin_code_keys, offline_error,
-    sanitize_tier_c_plugins, utcnow,
+    sanitize_tier_c_plugins, snapshot_meta, utcnow,
 )
 
 
@@ -60,8 +60,9 @@ class EdgeWsHub:
         self._hello_waiters.clear()
         self._upgrade_locks.clear()
 
-    def is_connected(self, device_id: int) -> bool:
-        return device_id in self._connections
+    def is_connected(self, device_id: int, conn_token: str | None = None) -> bool:
+        current = self._connections.get(device_id)
+        return current is not None and (conn_token is None or current.conn_token == conn_token)
 
     def has_live_connection(self, workspace_id: int) -> bool:
         return any(c.workspace_id == workspace_id for c in self._connections.values())
@@ -118,7 +119,7 @@ class EdgeWsHub:
         if conn is not None:
             return {
                 "online_wss": True, "transport": "wss", "rtt_ms": conn.rtt_ms if conn.rtt_ms is not None else 0,
-                "plugins_count": plugins_count, **self._snapshot_meta(conn),
+                "plugins_count": plugins_count, **snapshot_meta(conn),
             }
         cached = self._last_device_meta.get(device_id) or {}
         return {
@@ -138,13 +139,7 @@ class EdgeWsHub:
         capabilities: Sequence[str] = (), send_json: Callable[[dict[str, Any]], Awaitable[None]],
         close_ws: Callable[[int, str], Awaitable[None]],
     ) -> EdgeWsConnection:
-        prev = self._connections.pop(device_id, None)
-        if prev is not None:
-            self._fail_inflight_for_token(prev.conn_token, "Superseded by newer daemon WebSocket connection.")
-            try:
-                await prev.close_ws(1012, "Replaced by newer connection")
-            except Exception:
-                pass
+        prev = self._connections.get(device_id)
         cached = self._last_device_meta.get(device_id) or {}
         conn = EdgeWsConnection(
             conn_token=f"ws_{uuid4().hex[:16]}", device_id=device_id, workspace_id=workspace_id,
@@ -159,6 +154,13 @@ class EdgeWsHub:
         self._connections[device_id] = conn
         self._device_workspaces[device_id] = workspace_id
         self._ws_disconnected_ids.discard(device_id)
+        # Publish first. A third concurrent reconnect must supersede this one.
+        if prev is not None:
+            self._fail_inflight_for_token(prev.conn_token, "Superseded by newer daemon WebSocket connection.")
+            try:
+                await prev.close_ws(1012, "Replaced by newer connection")
+            except Exception:
+                pass
         return conn
 
     def _fail_inflight_for_token(self, conn_token: str, reason: str) -> None:
@@ -168,25 +170,14 @@ class EdgeWsHub:
                 if not pending.future.done():
                     pending.future.set_result(offline_error(reason))
 
-    def _snapshot_meta(self, conn: EdgeWsConnection) -> dict[str, Any]:
-        return {
-            "policy_mode": conn.policy_mode, "authorized_roots": list(conn.authorized_roots),
-            "protocol_version": conn.protocol_version, "rpc_methods": list(conn.rpc_methods),
-            "managed_repos": list(conn.managed_repos),
-            "cli_fingerprint": conn.cli_fingerprint,
-            "codekit_fingerprint": conn.codekit_fingerprint,
-            "combined_fingerprint": conn.combined_fingerprint,
-            "auto_upgrade_enabled": conn.auto_upgrade_enabled,
-        }
-
     def unregister_connection(self, device_id: int, conn_token: str) -> bool:
         curr = self._connections.get(device_id)
         if curr is None or curr.conn_token != conn_token:
             return False
         self._connections.pop(device_id, None)
         self._ws_disconnected_ids.add(device_id)
-        self._last_device_meta[device_id] = self._snapshot_meta(curr)
-        self._fail_inflight_for_token(conn_token, "本地边缘守护进程连接已断开，自动切换至厚证据包降级模式。")
+        self._last_device_meta[device_id] = snapshot_meta(curr)
+        self._fail_inflight_for_token(conn_token, "电脑已断开连接，本次请求的结果未知。")
         for appr in self._approvals.values():
             if appr.device_id == device_id and appr.status == "pending":
                 appr.status = "expired"
@@ -262,12 +253,12 @@ class EdgeWsHub:
             ov = self._plugin_overrides.setdefault((device_id, pid), {"enabled": True, "workspace_scope": "*", "approval_tier": "workspace"})
             overrides_out.append({"plugin_id": pid, **ov})
         self._plugin_manifests[device_id] = manifest_map
-        self._last_device_meta[device_id] = self._snapshot_meta(conn)
+        self._last_device_meta[device_id] = snapshot_meta(conn)
         await conn.send_json(_build_hello_ack_frame(device_id=device_id, policy_mode=conn.policy_mode, plugins_count=len(manifest_map), plugin_policies=overrides_out))
         await self.send_ping(device_id)
         for ev in list(self._hello_waiters.get(device_id) or ()):
             ev.set()
-        return {**self._snapshot_meta(conn), "capabilities": list(conn.capabilities), "plugins_count": len(manifest_map)}
+        return {**snapshot_meta(conn), "capabilities": list(conn.capabilities), "plugins_count": len(manifest_map)}
 
     def handle_roots_sync(self, device_id: int, payload: Mapping[str, Any]) -> dict[str, Any]:
         conn = self._connections.get(device_id)
@@ -282,7 +273,7 @@ class EdgeWsHub:
             raw_mode = str(payload.get("policy_mode") or "").strip().lower()
             if raw_mode in VALID_POLICY_MODES:
                 conn.policy_mode = raw_mode  # type: ignore[assignment]
-        self._last_device_meta[device_id] = self._snapshot_meta(conn)
+        self._last_device_meta[device_id] = snapshot_meta(conn)
         return {"policy_mode": conn.policy_mode, "authorized_roots": list(conn.authorized_roots), "managed_repos": list(conn.managed_repos)}
 
     def handle_plugins_sync(self, device_id: int, raw_plugins: Sequence[Mapping[str, Any]] | None) -> int:
@@ -301,7 +292,8 @@ class EdgeWsHub:
             conn.last_seen_at = utcnow()
         req_id = str(frame.get("request_id") or "")
         pending = self._pending_rpcs.get(req_id)
-        if pending is None or pending.device_id != device_id:
+        if (pending is None or pending.device_id != device_id or conn is None
+                or pending.conn_token != conn.conn_token):
             return
         ftype = str(frame.get("type") or "")
         if ftype == "rpc_progress":
@@ -370,8 +362,7 @@ class EdgeWsHub:
             return daemon_upgrade_required_error(method, conn.device_id)
 
         eff_ms = int(timeout_ms) if timeout_ms is not None else default_rpc_timeout_ms(method)
-        plugin_ov = self._plugin_overrides.get((conn.device_id, str(payload_params.get("plugin_id") or "").strip())) if method == "call_local_plugin" else None
-        if method == "run_local_command" or conn.policy_mode == "ask" or payload_params.get("approval_tier") == "ask" or (plugin_ov is not None and plugin_ov.get("approval_tier") == "ask"):
+        if method == "run_local_command" or conn.policy_mode == "ask" or payload_params.get("approval_tier") == "ask":
             eff_ms = max(eff_ms, (ASK_APPROVAL_TTL_SECONDS + 5) * 1000)
 
         request_id = f"rpc_{uuid4().hex[:16]}"
@@ -380,6 +371,9 @@ class EdgeWsHub:
         started = time.perf_counter()
         try:
             await conn.send_json({"type": "rpc_request", "request_id": request_id, "method": method, "params": payload_params, "timeout_ms": eff_ms})
+        except asyncio.CancelledError:
+            self._pending_rpcs.pop(request_id, None)
+            raise
         except Exception:
             self._pending_rpcs.pop(request_id, None)
             self.unregister_connection(conn.device_id, conn.conn_token)
@@ -390,8 +384,10 @@ class EdgeWsHub:
             elapsed_ms = max(0, int(round((time.perf_counter() - started) * 1000)))
             return {**outcome, "request_id": request_id, "elapsed_ms": elapsed_ms, "rtt_ms": conn.rtt_ms}
         except asyncio.TimeoutError:
-            self._pending_rpcs.pop(request_id, None)
             return {"ok": False, "status": "error", "error_code": "EDGE_RPC_TIMEOUT", "request_id": request_id, "device_id": conn.device_id, "message": f"本地边缘节点响应超时（>{eff_ms}ms）。"}
+
+        finally:
+            self._pending_rpcs.pop(request_id, None)
 
     def register_ask_approval(self, device_id: int, payload: Mapping[str, Any]) -> PendingAskApproval | None:
         conn = self._connections.get(device_id)
@@ -497,11 +493,6 @@ class EdgeWsHub:
                 items.append({"device_id": dev_id, "device_name": conn.device_name if conn is not None else f"Device #{dev_id}", "online": conn is not None, **p})
         return items
 
-    async def invoke_workspace_local_plugin(
-        self, *, workspace_id: int, plugin_id: str, tool_name: str,
-        arguments: Mapping[str, Any] | None = None, device_id: int | None = None,
-    ) -> dict[str, Any]:
-        return {"ok": False, "status": "error", "error_code": "FEATURE_FROZEN", "message": "Tier-C execution is frozen; existing configuration remains readable."}
 
 
 _DEFAULT_EDGE_WS_HUB = EdgeWsHub()

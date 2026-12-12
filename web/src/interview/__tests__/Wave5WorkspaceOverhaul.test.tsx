@@ -909,22 +909,17 @@ export function runWave5WorkspaceSuite({ test, assert }: TestHarness): void {
         assert.doesNotMatch(defaultText, /\bMemory:18\b/i, "Raw Memory numeric IDs must never appear");
         assert.doesNotMatch(defaultText, /HUB 03|台式机|Track:\s*ai-engineering/);
         assert.ok(twinView!.root.findByProps({ "data-testid": "twin-compass-doodle" }));
-        assert.ok(twinView!.root.findByProps({ "data-testid": "twin-carved-code-seal" }));
+        assert.equal(twinView!.root.findAllByProps({ "data-testid": "twin-carved-code-seal" }).length, 0);
 
         const pill = twinView!.root.findByProps({ "data-testid": "twin-evidence-disclosure-pill" });
-        assert.match(collectText(pill), /代码与口述依据 · 5 处已核对/);
+        assert.match(collectText(pill), /记录的来源引用（未经独立核实）/);
 
-        await act(async () => {
-          pill.props.onClick();
-        });
         const expandedList = twinView!.root.findByProps({
           "data-testid": "twin-evidence-disclosure-pill-list",
         });
         const expandedText = collectText(expandedList);
-        assert.match(expandedText, /项目架构实证/);
-        assert.match(expandedText, /项目核心架构摘要/);
-        assert.match(expandedText, /待补强追问细节/);
-        assert.match(expandedText, /历史口述记录/);
+        assert.match(expandedText, /项目卡材料/);
+        assert.match(expandedText, /历史记忆记录/);
         assert.match(expandedText, /ws_hub\.py:L142/);
         assert.doesNotMatch(expandedText, /card_de167|#weak|#summary|Memory:18/i);
       } finally {

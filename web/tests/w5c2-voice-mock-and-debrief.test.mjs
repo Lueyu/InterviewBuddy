@@ -6,6 +6,7 @@ import { act, create } from "react-test-renderer";
 
 import { api } from "../src/api/client.ts";
 import { setLocale } from "../src/i18n.ts";
+import { TwinProfile } from "../src/interview/settings/TwinProfile.tsx";
 import { DebriefPanel } from "../src/interview/chat/DebriefPanel.tsx";
 import { VoiceCallPod } from "../src/interview/voice/VoiceCallPod.tsx";
 
@@ -360,4 +361,40 @@ test("DebriefPanel shows compliance disclaimer, redacts via PrivacyRedactionModa
   } finally {
     if (view) await act(async () => view.unmount());
   }
+});
+
+
+test("DebriefPanel retains keyless source answers without colors, scripts or commit permission", async (t) => {
+  setupBrowserEnv(t);
+  setLocale("zh-CN");
+  t.mock.method(api, "post", async (path) => path === "/debrief/import"
+    ? { ok: true, debrief_id: 900, turns: [{ turn_index: 0, speaker: "candidate", text: "我不知道" }] }
+    : { generation_mode: "degraded_no_llm", degraded: true, degraded_reason: "NO_ACTIVE_LLM_CREDENTIALS",
+        audit_items: [{ id: "q1", color: null, status: "unassessed", question: "如何实现", answer: "我不知道", reason: "尚未完成模型审计", evidence_links: [], script_90s: "" }] });
+  let view;
+  try {
+    await act(async () => { view = create(h(MemoryRouter, null, h(DebriefPanel))); });
+    await act(async () => view.root.findByProps({ "data-testid": "debrief-transcript-input" }).props.onChange({ target: { value: "我：我不知道" } }));
+    await act(async () => view.root.findByProps({ "data-testid": "debrief-open-redaction-btn" }).props.onClick());
+    await act(async () => view.root.findByProps({ "data-testid": "privacy-redaction-confirm" }).props.onClick());
+    await act(async () => view.root.findByProps({ "data-testid": "debrief-run-audit-btn" }).props.onClick());
+    assert.match(textOf(view.toJSON()), /尚未审计/);
+    assert.doesNotMatch(textOf(view.toJSON()), /扎实掌握|卡壳 \/ 风险点|unassessed|degraded_no_llm|90秒/);
+    assert.equal(view.root.findByProps({ "data-testid": "debrief-commit-btn" }).props.disabled, true);
+  } finally { if (view) await act(async () => view.unmount()); }
+});
+
+
+test("Twin source sync explains unsupported capability without a device RPC", async (t) => {
+  setupBrowserEnv(t);
+  t.mock.method(api, "post", async () => { throw new Error("must not call device RPC"); });
+  let view;
+  try {
+    await act(async () => { view = create(h(MemoryRouter, null, h(TwinProfile, {
+      initialProfile: { blocks: { target_focus: [], project_chips: [], combat_power: [], pinned_habits: [] } }, language: "zh-CN",
+    }))); });
+    await act(async () => view.root.findByProps({ "data-testid": "twin-remote-deep-research-btn" }).props.onClick());
+    assert.match(textOf(view.toJSON()), /此页面暂不支持源码同步/);
+    assert.equal(api.post.mock.calls.length, 0);
+  } finally { if (view) await act(async () => view.unmount()); }
 });

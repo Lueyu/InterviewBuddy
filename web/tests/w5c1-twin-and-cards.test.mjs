@@ -152,3 +152,15 @@ test("TwinProfile renders 4 blocks, correction/dismiss/agent.md sections, and co
   assert.match(html, /对外考场标尺/);
   assert.match(html, /冷启动/);
 });
+
+
+test("TwinProfile does not invent readiness, metrics or narrative evidence from project chips", () => {
+  const html = renderToStaticMarkup(React.createElement(TwinProfile, {
+    initialProfile: { blocks: { target_focus: [], project_chips: ["Demo project"], combat_power: [], pinned_habits: [] }, facts: [], habits: [] },
+    language: "zh-CN",
+  }));
+  assert.match(html, /答题就绪情况未验证/);
+  assert.match(html, /尚未生成口述稿/);
+  assert.match(html, /尚无分析结果/);
+  assert.doesNotMatch(html, /84%|生产量化收益|均有实测代码|代码实证/);
+});
