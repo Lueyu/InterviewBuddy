@@ -375,6 +375,7 @@ export function PolicyDecisionCard({
       }
       const target = card?.upload_target || "knowledge_document";
       if (target === "ephemeral_project_upload") {
+        form.append("allow_external_model", "false");
         await api.upload("/projects/scan-ephemeral-upload", form);
         setStatusMsg(copy("已解析上传的临时项目文件。", "Project upload analyzed."));
       } else if (target === "interview_notes") {
