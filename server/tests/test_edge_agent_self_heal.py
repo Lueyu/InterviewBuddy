@@ -269,3 +269,16 @@ async def test_edge_agent_workflow_registered_in_harness_and_packs(db_session, t
         assert seen_methods == ["local_diagnose", "local_agent_run"]
     finally:
         hub.clear()
+
+
+def test_edge_rpc_and_tool_timeouts_exceed_local_clone_budget():
+    from app.ai.harness.tools.generic.resource_tools import PROPOSE_RESOURCE_CHANGE_SPEC
+    from app.ai.harness.tools.generic.workflow_tool import RUN_WORKFLOW_SPEC
+    from app.domains.devices.ws_protocol import default_rpc_timeout_ms
+    from codekit.git_fetch import DEFAULT_CLONE_TIMEOUT_S
+
+    for method in ("repo_resolve_or_fetch", "deep_research", "local_agent_run", "run_local_command"):
+        rpc_s = default_rpc_timeout_ms(method) / 1000.0
+        assert rpc_s > DEFAULT_CLONE_TIMEOUT_S, f"{method} rpc timeout {rpc_s}s <= clone timeout {DEFAULT_CLONE_TIMEOUT_S}s"
+        assert float(PROPOSE_RESOURCE_CHANGE_SPEC.timeout_seconds or 0.0) > rpc_s
+        assert float(RUN_WORKFLOW_SPEC.timeout_seconds or 0.0) > rpc_s

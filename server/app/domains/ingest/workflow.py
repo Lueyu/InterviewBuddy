@@ -280,7 +280,7 @@ async def _handle_code_ingest(
             method="repo_resolve_or_fetch",
             params={"url": decision.url, "branch": decision.branch or "", "name": name_override or ""},
             device_id=target_dev_id,
-            timeout_ms=90_000,
+            timeout_ms=150_000,
         )
         if not rpc_res.get("ok"):
             err_msg = str(rpc_res.get("message") or "本地边缘设备拉取仓库失败。")

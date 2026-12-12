@@ -238,7 +238,6 @@ def build_fast_card(
     try:
         build_stats = indexer.build_full(root, commit_sha=commit_sha, repo_key=root.name)
         idx_stats = indexer.stats()
-        raw_texts: list[str] = []
         modules_by_dir: dict[str, list[str]] = {}
         weak_points: list[dict[str, Any]] = []
         claims: list[dict[str, Any]] = []
@@ -247,11 +246,6 @@ def build_fast_card(
             parts = rel.split("/")
             mod_name = parts[0] if len(parts) > 1 else "root"
             modules_by_dir.setdefault(mod_name, []).append(rel)
-            try:
-                raw_text = (root / rel).read_text(encoding="utf-8", errors="ignore")
-                raw_texts.append(raw_text)
-            except OSError:
-                continue
 
         symbols_sample = [
             dict(r)
@@ -320,7 +314,8 @@ def build_fast_card(
         authorship=authorship,
     )
     langs = sorted({l for p in included_paths if (l := _language_from_path(p))})
-    secret_count, patterns_matched = _scan_secret_patterns(raw_texts)
+    secret_count = int(build_stats.get("secrets_redacted_count") or 0)
+    patterns_matched = list(build_stats.get("patterns_matched") or ())
     resolved_id = card_id or ("card_" + hashlib.sha256(f"{root.name}:{commit_sha}".encode("utf-8")).hexdigest()[:16])
     max_ex_lines = 0
     if allow_excerpts:

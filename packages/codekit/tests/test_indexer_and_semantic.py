@@ -169,3 +169,32 @@ def test_semantic_index_only_embeds_artifacts_and_auto_reindexes_on_model_change
     assert meta2["embedding_model_id"] == "embed-v2"
     assert meta2["dim"] == 4
     sem.close()
+
+
+def test_build_full_single_pass_redaction_and_batch_index(tmp_path: Path):
+    repo = tmp_path / "repo_redact"
+    repo.mkdir()
+    (repo / "cfg.py").write_text(
+        'API_KEY = "sk-test1234567890abcdef123456"\n'
+        'URL = "https://alice:supersecret@example.com/repo"\n'
+        "def load_cfg() -> str:\n"
+        "    return API_KEY\n",
+        encoding="utf-8",
+    )
+    (repo / "clean.py").write_text("def add(a: int, b: int) -> int:\n    return a + b\n", encoding="utf-8")
+    db_path = tmp_path / "batch.sqlite"
+    idx = RepoStructuralIndex(db_path)
+    try:
+        stats = idx.build_full(repo, commit_sha="c" * 40, repo_key="repo_redact")
+        assert stats["files_indexed"] == 2
+        assert stats["symbols_indexed"] == 2
+        assert stats["secrets_redacted_count"] >= 2
+        assert "secret_token" in stats["patterns_matched"]
+        hits = idx.search("load_cfg")
+        assert any(h["path"] == "cfg.py" for h in hits)
+        row = idx._conn.execute("SELECT content_excerpt FROM files_fts WHERE path = ?", ("cfg.py",)).fetchone()
+        assert row is not None
+        assert "sk-test1234567890abcdef123456" not in row["content_excerpt"]
+        assert "supersecret" not in row["content_excerpt"]
+    finally:
+        idx.close()
