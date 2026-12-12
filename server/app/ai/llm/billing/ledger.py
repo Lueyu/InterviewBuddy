@@ -15,7 +15,6 @@ from sqlalchemy.exc import SQLAlchemyError
 from app.ai.llm.billing.pricing import (
     BILLING_SETTING_KEY,
     CHINA,
-    NANO_CNY,
     BillingOverride,
     BillingScope,
     BudgetPolicyError,
@@ -40,6 +39,8 @@ async def _load_ui_billing(db) -> dict[str, Any] | None:
 
 
 async def billing_today_spent_cny(db) -> float:
+    from app.platform.runtime.spend_fuse import spend_total_cny
+
     day = _pkg().now().astimezone(CHINA).date()
     spent = await db.scalar(
         select(func.coalesce(func.sum(PrivateModelCall.charged_nano_cny), 0)).where(
@@ -47,9 +48,10 @@ async def billing_today_spent_cny(db) -> float:
             PrivateModelCall.is_eval.is_(False),
         )
     )
-    if not isinstance(spent, (int, float)) or isinstance(spent, bool):
+    total = spend_total_cny(spent)
+    if total is None:
         raise BudgetPolicyError("BILLING_UNAVAILABLE", status=503)
-    return round(int(spent) / NANO_CNY, 6)
+    return total
 
 
 async def _lock(db):

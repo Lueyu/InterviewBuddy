@@ -1,4 +1,5 @@
 """D6A negative boundaries; all credentials and transports are synthetic."""
+from decimal import Decimal
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 import pytest
@@ -7,6 +8,31 @@ from app.platform.runtime.spend_fuse import get_spend_fuse_status
 from app.platform.storage.object_store import get_object_store
 from app.platform.tts import resolve_tts_config, resolve_workspace_tts_config
 from app.platform.asr import resolve_asr_config
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("raw", [Decimal("1234567000"), 1234567000, 1234567000.0])
+async def test_spend_readers_agree_on_postgres_sum(raw):
+    from app.ai.llm.billing.ledger import billing_today_spent_cny
+
+    db = SimpleNamespace(get=AsyncMock(return_value=None), scalar=AsyncMock(return_value=raw))
+    status = await get_spend_fuse_status(db, daily_limit_cny=10)
+    assert not status.tripped
+    assert status.spent_cny == await billing_today_spent_cny(db) == 1.234567
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("raw", [None, True, "0", -1, 0.5, Decimal("NaN"), float("inf")])
+async def test_spend_readers_reject_invalid_totals(raw):
+    from app.ai.llm.billing.ledger import billing_today_spent_cny
+    from app.ai.llm.billing.pricing import BudgetPolicyError
+
+    db = SimpleNamespace(get=AsyncMock(return_value=None), scalar=AsyncMock(return_value=raw))
+    status = await get_spend_fuse_status(db, daily_limit_cny=10)
+    assert status.tripped and status.reason == "billing_unavailable"
+    with pytest.raises(BudgetPolicyError) as exc:
+        await billing_today_spent_cny(db)
+    assert exc.value.code == "BILLING_UNAVAILABLE"
+
 
 @pytest.mark.asyncio
 async def test_unreadable_ledger_is_closed():

@@ -127,6 +127,18 @@ def _parse_optional_limit(raw: Any) -> float | None:
     return val if math.isfinite(val) and val >= 0 else 0.0
 
 
+def spend_total_cny(raw_nano: object) -> float | None:
+    """PostgreSQL SUM(bigint) returns Decimal. Only whole, nonnegative nano-CNY are valid."""
+    if isinstance(raw_nano, bool) or not isinstance(raw_nano, (Decimal, int, float)):
+        return None
+    try:
+        if not math.isfinite(raw_nano) or raw_nano < 0 or raw_nano != int(raw_nano):
+            return None
+        return round(int(raw_nano) / NANO_CNY, 6)
+    except (OverflowError, ValueError):
+        return None
+
+
 async def get_spend_fuse_status(
     session: AsyncSession | None,
     *,
@@ -169,8 +181,9 @@ async def get_spend_fuse_status(
                     PrivateModelCall.is_eval.is_(False),
                 )
             )
-            if isinstance(raw_nano, (Decimal, int, float)) and not isinstance(raw_nano, bool) and math.isfinite(float(raw_nano)) and raw_nano >= 0:
-                spent_cny = round(float(raw_nano) / NANO_CNY, 6)
+            total = spend_total_cny(raw_nano)
+            if total is not None:
+                spent_cny = total
             else:
                 manual_tripped = True
                 manual_reason = "billing_unavailable"
