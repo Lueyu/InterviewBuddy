@@ -1,5 +1,7 @@
 # ADR 0016: 入口无关内核、全量 MCP 暴露与外部 Agent 角色隔离
 
+> 部分决定已由 [ADR 0020](0020-ai-engineering-product-boundary.md) 取代。只保留读取权限，旧令牌不能恢复提案、教练调用或写入。以下保留原始取舍。
+
 - 状态: `ACCEPTED`
 - 日期: 2026-12-11
 - 关联: [2026-12-10-generic-harness-and-plugin-packs-design.md](../superpowers/specs/2026-12-10-generic-harness-and-plugin-packs-design.md) §15；`server/app/ai/harness/mcp/{server.py,auth.py,tools_bridge.py,resources_bridge.py,prompts_bridge.py,elicitation.py,gateway.py}`、`server/app/api/v1/mcp_http.py`、`server/app/entrypoints/mcp_stdio.py`、`server/app/domains/study/mcp_coach.py`、`docs/mcp/claude-code-setup.md`
