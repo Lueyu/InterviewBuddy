@@ -512,6 +512,8 @@ async def device_outbound_ws_endpoint(websocket: WebSocket) -> None:
             if mtype == "hello":
                 try:
                     meta = await hub.handle_hello(dev_id, msg)
+                    if meta.get("ok") is False:
+                        break
                 except HTTPException as exc:
                     await _send_json(
                         {

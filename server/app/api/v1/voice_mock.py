@@ -11,7 +11,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.deps import get_workspace, get_workspace_principal
 from app.db import get_session
 from app.domains.study.voice_mock_workflow import (
-    build_retest_batch_proposal,
     build_voice_mock_battle_report,
     run_voice_mock_action,
 )
@@ -81,7 +80,7 @@ async def _dispatch_with_http_errors(action: str, session: AsyncSession, ws: Wor
     except AssessmentJudgeError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except ValueError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
+        raise HTTPException(status_code=422 if action == "confirm_transcript" else 404, detail=str(exc)) from exc
 
 
 @router.post("/start")
@@ -144,8 +143,6 @@ async def voice_mock_report(session_id: int, ws: Owner, session: Db) -> dict[str
     if sess_row is None or sess_row.workspace_id != ws.id:
         raise HTTPException(status_code=404, detail="Voice mock session not found")
     vm = (sess_row.context or {}).get("voice_mock") or {}
-    if isinstance(vm.get("battle_report"), dict):
-        return {"ok": True, "battle_report": vm["battle_report"]}
     exam_row = await session.get(Exam, int(vm.get("exam_id") or 0))
     if exam_row is None or exam_row.workspace_id != ws.id:
         raise HTTPException(status_code=404, detail="Linked voice mock exam not found")
@@ -156,14 +153,4 @@ async def voice_mock_report(session_id: int, ws: Owner, session: Db) -> dict[str
 @router.post("/{session_id}/retest-batch")
 async def voice_mock_retest_batch(session_id: int, ws: Owner, session: Db) -> dict[str, Any]:
     _guard_mutating(ws)
-    sess_row = await session.get(StudySession, session_id)
-    if sess_row is None or sess_row.workspace_id != ws.id:
-        raise HTTPException(status_code=404, detail="Voice mock session not found")
-    vm = (sess_row.context or {}).get("voice_mock") or {}
-    exam_row = await session.get(Exam, int(vm.get("exam_id") or 0))
-    if exam_row is None or exam_row.workspace_id != ws.id:
-        raise HTTPException(status_code=404, detail="Linked voice mock exam not found")
-    report = vm.get("battle_report") or await build_voice_mock_battle_report(session, ws, sess_row, exam_row)
-    proposal = report.get("retest_batch_proposal") or await build_retest_batch_proposal(session, _build_ctx(ws), sess_row, exam_row, report)
-    await session.commit()
-    return {"ok": True, "retest_batch_proposal": proposal}
+    raise HTTPException(status_code=409, detail="语音练习未发布正式评分，不能生成正式复测计划。")

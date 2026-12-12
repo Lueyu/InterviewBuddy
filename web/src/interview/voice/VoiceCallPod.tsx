@@ -98,23 +98,27 @@ export interface VoiceMockCalibrationItem {
 export interface VoiceMockBattleReport {
   exam_id: number;
   session_id: number;
-  jd_match?: { score_pct?: number; summary?: string };
+  assessment_mode?: "PRACTICE";
+  score?: number | null;
+  independent_coverage?: number;
+  valid_answer_count?: number;
+  jd_match?: { score_pct?: number | null; summary?: string };
   block_breakdown?: Array<{ block_id: string; title: string; turns: number }>;
   calibration_results?: Array<{
     order_no: number;
     title: string;
     assisted?: boolean;
-    score: number;
-    max_points: number;
-    verdict: string;
+    score: number | null;
+    max_points: number | null;
+    verdict?: string;
   }>;
   habit_hits?: Array<{ habit_id: string; title_zh?: string; quote: string }>;
   scripts_90s?: Array<{ title: string; script: string }>;
   cost_summary?: {
-    total_cost_cny: number;
-    llm_cost_cny: number;
-    asr_cost_cny: number;
-    tts_cost_cny: number;
+    total_cost_cny: number | null;
+    llm_cost_cny: number | null;
+    asr_cost_cny: number | null;
+    tts_cost_cny: number | null;
   };
   retest_batch_proposal?: ToolProposalBlock | null;
 }
@@ -427,8 +431,16 @@ export function VoiceCallPod({
         if (callPhase === "paused" && activeSid) {
           const res = (await api.post(`/voice-mock/${activeSid}/resume`, {})) as {
             auto_finished?: boolean;
+            confirmation_required?: boolean;
             battle_report?: VoiceMockBattleReport;
           };
+          if (res.confirmation_required) {
+            const finished = (await api.post(`/voice-mock/${activeSid}/finish`, {})) as {
+              calibration_questions?: VoiceMockCalibrationItem[];
+            };
+            setConfirmItems(finished.calibration_questions ?? []);
+            return;
+          }
           if (res.auto_finished && res.battle_report) {
             setBattleReport(res.battle_report);
             onReportReady?.(res.battle_report);
@@ -631,7 +643,7 @@ export function VoiceCallPod({
             {formatMmSs(elapsedSeconds)}
           </span>
           <span className="cp-voice-pod__pill is-emerald">
-            {label("零提示考核 · 点亮雷达", "Zero-Hint · Updates Radar")}
+            {label("语音练习 · 不更新能力画像", "Voice Practice · No Competency Update")}
           </span>
           <span className="cp-voice-pod__pill" data-testid="voice-pod-speed-badge">
             {`${pressure === "stress" ? label("高压追问", "Stress") : label("实战常速", "Realistic")} · ${speed.toFixed(2).replace(/\.00$/, ".0")}x`}
@@ -639,7 +651,7 @@ export function VoiceCallPod({
           <span className="cp-voice-pod__pill" data-testid="voice-pod-wss-pill">
             {edgeOnline
               ? label(`● 本地电脑在线 · ${edgeRttMs ?? 19}ms`, `● Local Computer · ${edgeRttMs ?? 19}ms`)
-              : label("● 项目证据包校准", "● Evidence Grounded")}
+              : label("● 项目讨论练习", "● Project Discussion Practice")}
           </span>
         </div>
 
@@ -805,7 +817,7 @@ export function VoiceCallPod({
                   : callPhase === "paused"
                     ? label("面试已暂停 · 检查点已本地保存", "Interview paused · checkpoint saved")
                     : callPhase === "expired_24h"
-                      ? label("暂停已超过 24 小时，建议结束并生成校准战报", "Paused >24h; finish to generate battle report")
+                      ? label("暂停已超过 24 小时，请核对转写后保存练习", "Paused >24h; confirm transcripts to save practice")
                       : callPhase === "ready"
                         ? label("戴上耳机，准备进入全屏盲听架构模拟面", "Headphones on — ready for blind-listening voice mock")
                         : label("正在倾听你的口述（最长 180 秒 · 支持免提锁定）", "Listening to your spoken response (up to 180s)")}
@@ -889,7 +901,7 @@ export function VoiceCallPod({
 
         {confirmItems && (
           <section className="cp-voice-pod__review-tray" data-testid="voice-pod-confirm-panel">
-            <h4>{label("30 秒标尺题口述转写核对（确认后触发 Judge-v2 双评委评分）", "Confirm calibration transcripts before Judge-v2 grading")}</h4>
+            <h4>{label("练习转写核对（仅保存记录，不发布正式评分）", "Confirm practice transcripts; no formal assessment")}</h4>
             {confirmItems.map((it, idx) => (
               <div key={it.order_no} className="cp-voice-pod__confirm-item">
                 <p>
@@ -897,7 +909,7 @@ export function VoiceCallPod({
                     Q{it.order_no}: {it.title}
                   </strong>
                   {it.assisted ? (
-                    <span> · {label("已用卡住换角度提示（记入盲区，不虚抬雷达分）", "Assisted")}</span>
+                    <span> · {label("本题使用过提示，仅记录本次练习方式", "Hint used during this practice")}</span>
                   ) : null}
                 </p>
                 {it.corrections && it.corrections.length > 0 && (
@@ -949,7 +961,7 @@ export function VoiceCallPod({
                 disabled={effectiveBusy}
                 onClick={handleSubmitConfirmTranscript}
               >
-                <span>{label("确认无误并生成双评委校准战报", "Confirm & generate calibration report")}</span>
+                <span>{label("确认转写并保存练习记录", "Confirm transcript & save practice")}</span>
               </button>
             </div>
           </section>
@@ -960,10 +972,10 @@ export function VoiceCallPod({
             <div className="cp-voice-pod__battle-head">
               <div>
                 <span className="cp-voice-pod__battle-kicker">
-                  JUDGE-V2 DUAL-JUDGE REPORT · {label("双评委盲测校准", "BLIND CALIBRATION")}
+                  {label("语音练习记录 · 未做独立测评", "VOICE PRACTICE · NOT INDEPENDENTLY ASSESSED")}
                 </span>
                 <h3 className="cp-voice-pod__battle-title">
-                  {label("考后权威校准战报", "Calibration Battle Report")}
+                  {label("本次语音练习", "Voice Practice Summary")}
                   {battleReport.jd_match?.score_pct != null
                     ? ` · ${label("岗位匹配度", "JD Match")} ${battleReport.jd_match.score_pct}%`
                     : ""}
@@ -975,8 +987,8 @@ export function VoiceCallPod({
               <CarvedCinnabarSeal
                 english={english}
                 size={52}
-                topText={english ? "BLIND" : "盲测"}
-                bottomText={english ? "AUDIT" : "核验"}
+                topText={english ? "VOICE" : "语音"}
+                bottomText={english ? "PRACTICE" : "练习"}
               />
             </div>
 
@@ -993,7 +1005,9 @@ export function VoiceCallPod({
                     </strong>
                     <span className="cp-tabular">
                       {" "}
-                      — {cr.score} / {cr.max_points}
+                      {cr.score != null && cr.max_points != null
+                        ? `— ${cr.score} / ${cr.max_points}`
+                        : label("— 仅练习，未评分", "— Practice only, unscored")}
                     </span>
                   </li>
                 ))}
@@ -1028,10 +1042,12 @@ export function VoiceCallPod({
             {battleReport.cost_summary && (
               <div className="cp-voice-pod__cost-line" data-testid="voice-pod-cost-summary">
                 <span>
-                  {label("本次真实成本", "Actual Cost")}: ¥{battleReport.cost_summary.total_cost_cny}{" "}
+                  {battleReport.cost_summary.total_cost_cny == null
+                    ? label("本场费用未知：缺少完整关联账本。", "Session cost unknown: linked billing records are incomplete.")
+                    : <>{label("本场已记录费用", "Recorded session cost")}: ¥{battleReport.cost_summary.total_cost_cny}{" "}
                   （LLM ¥{battleReport.cost_summary.llm_cost_cny} / ASR ¥
                   {battleReport.cost_summary.asr_cost_cny} / TTS ¥
-                  {battleReport.cost_summary.tts_cost_cny}）
+                  {battleReport.cost_summary.tts_cost_cny}）</>}
                 </span>
               </div>
             )}
@@ -1156,7 +1172,7 @@ export function VoiceCallPod({
               data-testid="voice-pod-finish-btn"
               onClick={handleFinishCall}
             >
-              {label("结束并生成校准战报", "Finish & report")}
+              {label("结束并核对练习记录", "Finish & report")}
             </button>
           </div>
         ) : callPhase === "expired_24h" ? (
@@ -1166,7 +1182,7 @@ export function VoiceCallPod({
             data-testid="voice-pod-finish-btn"
             onClick={handleFinishCall}
           >
-            {label("结束并生成校准战报", "Finish & report")}
+            {label("结束并核对练习记录", "Finish & report")}
           </button>
         ) : (
           <>
@@ -1271,7 +1287,7 @@ export function VoiceCallPod({
                 data-testid="voice-pod-finish-btn"
                 onClick={handleFinishCall}
               >
-                {label("结束并生成校准战报", "Finish & report")}
+                {label("结束并核对练习记录", "Finish & report")}
               </button>
             </div>
           </>

@@ -20,7 +20,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from app.platform.i18n.generation import generation_message, saved_language
 from app.platform.i18n.core import message as localized_message
-from app.models import AssessmentStepOutbox, CompetencySnapshot, ScoringRun, ScoringStep, SkillState, Trace, Workspace
+from app.models import AssessmentStepOutbox, CompetencySnapshot, Exam, ScoringRun, ScoringStep, SkillState, Trace, Workspace
 from app.ai.telemetry.http_middleware import bind_correlation_context, current_correlation_id, current_trace_id, get_logger
 from app.domains.assessment import jobs
 from app.ai.eval.rubric_contract import JUDGE_VERSION, AssessmentJudgeError, Judgement, validate_judgement
@@ -241,7 +241,7 @@ async def _publish(factory,run_id,token):
         publication=_publication_state(run)
         if (publication.get('token')!=token or publication.get('status')!='RUNNING'
                 or datetime.fromisoformat(publication['lease_expires_at'])<=jobs.now()):return
-        if run.mode not in ('OFFICIAL', 'PRACTICE'):
+        if run.mode not in ('OFFICIAL', 'PRACTICE') or exam.kind == Exam.KIND_VOICE_MOCK:
             run.status='NEEDS_REVIEW';run.error_category='NON_OFFICIAL_PUBLICATION'
             run.error=localized_message('errors.non_official_publication_no_auto_publish')
             await _finalize_non_success_trace(session, run, fail_reason=run.error);await session.commit();return
