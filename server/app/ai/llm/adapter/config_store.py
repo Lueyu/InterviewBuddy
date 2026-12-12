@@ -156,7 +156,8 @@ async def get_workspace_llm_config(
                         "api_key": prov["api_key"],
                         "source": "byok",
                     }
-                raise SecretStorageError()
+                if norm_reg.get("providers"):
+                    raise SecretStorageError()
         except SecretStorageError:
             raise
         except Exception:

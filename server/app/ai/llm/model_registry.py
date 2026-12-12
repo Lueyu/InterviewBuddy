@@ -388,6 +388,11 @@ async def resolve_effective_llm_config(
         if (hit := _extract_slot_tuple(ws_reg, slot=slot, override_model_id=None, require_api_key=True)) is not None:
             return _format_effective_config(hit[0], hit[1], slot=slot, source="byok")
 
+    # A configured BYOK registry with no usable credential is not permission
+    # to spend the platform key. Empty registries may use the sharing policy.
+    if ws_origin == "registry" and ws_reg and ws_reg.get("providers"):
+        return {"provider": "", "base_url": "", "model": "", "api_key": "", "source": "none"}
+
     g_reg, g_src, g_extra = await _ensure_global()
     if g_reg is not None and g_src not in (None, "denied"):
         if (hit := _extract_slot_tuple(g_reg, slot=slot, override_model_id=None, require_api_key=True)) is not None:
