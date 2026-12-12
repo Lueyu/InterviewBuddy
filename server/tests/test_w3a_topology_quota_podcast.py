@@ -378,7 +378,7 @@ async def test_storage_quota_breakdown_archive_and_knowledge_413(
         await enforce_storage_quota(db_session, test_workspace.id, incoming_bytes=5000, quota_bytes_override=4096)
     detail = exc_info.value.to_detail()
     assert detail["code"] == "STORAGE_QUOTA_EXCEEDED"
-    assert len(detail["guidance"]) >= 2
+    assert [item["ui_navigate"] for item in detail["guidance"]] == ["/library"]
 
     # Archive excess sessions keeps 1 recent session, deletes old session messages, preserves summary & memories
     arch = await archive_excess_sessions(db_session, test_workspace.id, keep_recent_sessions=1)
