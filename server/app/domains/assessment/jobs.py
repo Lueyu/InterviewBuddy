@@ -14,7 +14,8 @@ from app.ai.eval.rubric_contract import JUDGE_VERSION
 from app.domains.assessment.versions import digest, ensure_revision, question_snapshot
 from app.domains.bank.practice import is_bank_practice_snapshot
 from app.ai.eval.rubric_judge import JUDGE_PROMPT_VERSION
-from app.domains.project.runtime_cfg import model_fingerprint, runtime_config
+from app.domains.project.runtime_cfg import model_fingerprint
+from app.domains.assessment.runtime_cfg import runtime_config
 from app.ai.telemetry.tracing import emit_event, start_trace
 
 ACTIVE=('QUEUED','RUNNING','RETRY_WAIT')
@@ -32,6 +33,14 @@ def scoring_route(inputs):
 def scoring_config(base, route):
     if route != 'study_strong':
         return base
+    if base.get('source') in ('byok', 'none', 'shared'):
+        from app.config import get_settings
+        selected = get_settings().study_strong_model
+        # Never send a tenant's key to a different provider or use an unqualified
+        # primary model as the strong judge for independent retests.
+        if selected and base.get('source') != 'none' and base.get('model') == selected:
+            return base
+        return {'provider': '', 'model': '', 'base_url': '', 'api_key': ''}
     from app.domains.study.routing_policy import profile
     # A missing deep model fails through the normal NOT_CONFIGURED worker path.
     # No silent substitution of a lower-quality judge on an evidence-producing run.
@@ -48,7 +57,7 @@ async def enqueue(session, ws, exam, *, mode='OFFICIAL'):
     if existing:
         if existing.workspace_id!=ws.id or existing.exam_id!=exam.id:raise ValueError('任务作用域不匹配')
         return existing
-    cfg,_,_=await runtime_config(session,ws.id,require_consent=False)
+    cfg,_,_=await runtime_config(session,ws.id)
     language = request_language()
     inputs=[]
     for eq in exam.questions:
@@ -322,7 +331,7 @@ async def resume(session,ws,exam):
     if run.status in ACTIVE:return run
     if run.status=='COMPLETED':return run
     if run.status=='CANCELLED':raise ValueError('已取消的任务不能恢复')
-    cfg,_,_=await runtime_config(session,ws.id,require_consent=False)
+    cfg,_,_=await runtime_config(session,ws.id)
     cfg=scoring_config(cfg,(run.meta or {}).get('scoring_route','default'))
     if model_fingerprint(cfg)!=run.model_fingerprint or run.judge_version!=JUDGE_VERSION:
         raise ValueError(localized_message('errors.scoring_config_changed_shadow_review'))

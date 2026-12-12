@@ -31,7 +31,7 @@ from app.platform.runtime.lease_execution import ConfirmedLease, LostLease, run_
 from app.ai.llm.adapter import AgentAdapter
 from app.ai.eval.rubric_judge import judge_frozen_answer
 from app.ai.llm.billing import BillingScope
-from app.domains.project.runtime_cfg import model_fingerprint, runtime_config
+from app.domains.project.runtime_cfg import model_fingerprint
 
 from app.domains.assessment.worker.evaluator import cached_result
 from app.domains.assessment.worker.outbox import (
@@ -58,7 +58,7 @@ async def execute_claim(claim,worker_id,factory,lease_seconds=45,heartbeat_secon
         corr_id = getattr(claim, 'correlation_id', '') or run_meta.get('correlation_id') or current_correlation_id()
         trace_hdr = getattr(claim, 'trace_id', '') or run_meta.get('trace_id') or current_trace_id()
         with bind_correlation_context(corr_id, trace_hdr):
-            cfg,_,_=await _pkg().runtime_config(session,claim.workspace_id,require_consent=False)
+            cfg,_,_=await _pkg().runtime_config(session,claim.workspace_id)
             cfg = jobs.scoring_config(cfg, run_meta.get('scoring_route', 'default'))
             if run.model_fingerprint!=model_fingerprint(cfg) or run.judge_version!=JUDGE_VERSION:
                 await jobs.fail_step(session,claim,AssessmentJudgeError('CONFIG_CHANGED',localized_message('errors.scoring_config_changed_shadow_review')))
