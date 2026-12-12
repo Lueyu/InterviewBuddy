@@ -16,7 +16,7 @@ def _has_source_body(value: Any) -> bool:
         return any((key in {"content", "raw_excerpt", "excerpt", "source", "source_text", "readme"} and bool(item)) or _has_source_body(item) for key, item in value.items())
     return isinstance(value, list) and any(_has_source_body(item) for item in value)
 
-async def import_repository(session: AsyncSession, ctx: Any, ws: Workspace, args: Any, parsed: dict, target_url: str, serialize: Any) -> dict:
+async def import_repository(session: AsyncSession, ctx: Any, ws: Workspace, args: Any, parsed: dict, target_url: str, serialize: Any, *, commit: bool = True) -> dict:
     if parsed.get("category") == "code_repo":
         hub = get_edge_ws_hub()
         if not hub.has_live_connection(ws.id):
@@ -164,7 +164,8 @@ async def import_repository(session: AsyncSession, ctx: Any, ws: Workspace, args
                 }
                 await session.flush()
 
-        await session.commit()
+        if commit:
+            await session.commit()
         return {
             "ok": True,
             "project_id": proj_id,

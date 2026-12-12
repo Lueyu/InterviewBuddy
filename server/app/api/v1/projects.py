@@ -187,7 +187,17 @@ async def create_project(
         owner, repo, provider = "", "", "manual"
     else:
         provider, owner, repo = _parse_repo_url(body)
-        imported = await _import_repository_url(session, ws, body.repo_url or f"{_PROVIDERS[provider]['home']}/{owner}/{repo}", name=body.name or repo)
+        duplicate = await session.scalar(select(Project.id).where(
+            Project.workspace_id == ws.id, Project.owner == owner, Project.repo == repo,
+            Project.archived_at.is_(None), func.coalesce(Project.meta['kind'].as_string(), 'github') == provider,
+            (Project.branch == body.branch.strip()) if body.branch else True,
+        ).limit(1))
+        if duplicate is not None:
+            raise HTTPException(409, detail=f"仓库 {owner}/{repo} 已导入(project {duplicate})")
+        imported = await _import_repository_url(
+            session, ws, body.repo_url or f"{_PROVIDERS[provider]['home']}/{owner}/{repo}",
+            name=body.name or repo, creation=body,
+        )
         return {**imported["project"], "run_id": None, "run_status": None}
     p = Project(
         workspace_id=ws.id,
@@ -512,13 +522,19 @@ async def import_project_text(
     }
 
 
-async def _import_repository_url(session, ws, url, *, name=None, role_hint=None, project_id=None):
+async def _import_repository_url(session, ws, url, *, name=None, role_hint=None, project_id=None, creation: ProjectIn | None = None):
     from types import SimpleNamespace
     from app.domains.project.plugin import import_url_op
-    result = await import_url_op(session, SimpleNamespace(workspace_id=ws.id, target_import_project_id=project_id), {"url": url, "name": name, "role_hint": role_hint})
+    result = await import_url_op(session, SimpleNamespace(workspace_id=ws.id, target_import_project_id=project_id), {"url": url, "name": name, "role_hint": role_hint}, commit=False)
     if not result.get("ok"):
-        raise HTTPException(status_code=409, detail=result)
+        code = str(result.get("error_code") or "IMPORT_FAILED")
+        raise HTTPException(status_code=403 if code == "DEVICE_REQUIRED" else 409, detail={**result, "code": code})
     project = await _get_project(session, ws, int(result["project_id"]))
+    if creation is not None:
+        profile = {**project_profile(project), **creation.profile.model_dump(exclude_unset=True)}
+        project.meta = {**(project.meta or {}), "profile": profile}
+        if creation.description is not None:
+            project.meta = {**project.meta, "description": creation.description}
     view = _project_view(project)
     await session.commit()
     return {"imported": True, "project": view, "projects": [view], "dossier": result, "memories_updated": [], "deep_scan_run_id": None, "autopilot": None, "fetch_status": "live_edge"}

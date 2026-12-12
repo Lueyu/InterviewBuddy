@@ -121,7 +121,8 @@ def test_terminal_grant_revoke_flow(tmp_path):
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize('card_save_fails', [False, True])
-async def test_valid_card_updates_same_project_atomically(monkeypatch, card_save_fails):
+@pytest.mark.parametrize("commit", [True, False])
+async def test_valid_card_updates_same_project_atomically(monkeypatch, card_save_fails, commit):
     from contextlib import asynccontextmanager
     from test_project_card_import import _make_valid_card
     card = _make_valid_card()
@@ -137,7 +138,7 @@ async def test_valid_card_updates_same_project_atomically(monkeypatch, card_save
     monkeypatch.setattr(repository_import, 'upsert_scanned_project_and_memories', persist)
     monkeypatch.setattr(repository_import, 'import_project_card', AsyncMock(side_effect=RuntimeError('storage unavailable') if card_save_fails else None))
     monkeypatch.setenv('DEPLOYMENT_PROFILE', 'cloud')
-    result = await repository_import.import_repository(session, SimpleNamespace(target_import_project_id=42), ws, SimpleNamespace(name=None), {'category': 'code_repo', 'provider': 'github', 'repo': 'repo'}, 'https://github.com/example/repo', lambda p: {'id': p.id})
+    result = await repository_import.import_repository(session, SimpleNamespace(target_import_project_id=42), ws, SimpleNamespace(name=None), {'category': 'code_repo', 'provider': 'github', 'repo': 'repo'}, 'https://github.com/example/repo', lambda p: {'id': p.id}, commit=commit)
     assert result['ok'] is (not card_save_fails)
     assert persist.call_args.kwargs['project_id'] == 42
     assert persist.call_args.kwargs['commit'] is False
@@ -146,8 +147,10 @@ async def test_valid_card_updates_same_project_atomically(monkeypatch, card_save
     if card_save_fails:
         session.rollback.assert_awaited_once()
         session.commit.assert_not_called()
-    else:
+    elif commit:
         session.commit.assert_awaited_once()
+    else:
+        session.commit.assert_not_called()
 
 @pytest.mark.asyncio
 async def test_direct_cloud_card_import_rejects_excerpt_before_db(monkeypatch):
@@ -205,7 +208,7 @@ async def test_v2_hub_dispatch_reaches_local_consent_gate(monkeypatch, tmp_path)
 @pytest.mark.asyncio
 async def test_legacy_create_repository_offline_cannot_register_shell(monkeypatch):
     ws = SimpleNamespace(id=71, target_role='engineer')
-    session = SimpleNamespace(get=AsyncMock(return_value=ws))
+    session = SimpleNamespace(get=AsyncMock(return_value=ws), scalar=AsyncMock(return_value=None))
     monkeypatch.setattr(repository_import, 'get_edge_ws_hub', lambda: SimpleNamespace(has_live_connection=lambda _: False))
     monkeypatch.setattr(repository_import, 'resolve_runtime_capabilities', AsyncMock(return_value=SimpleNamespace(paired_devices=[])))
     with pytest.raises(HTTPException) as error:

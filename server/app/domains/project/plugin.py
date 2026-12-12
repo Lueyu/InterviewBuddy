@@ -117,7 +117,7 @@ async def get_project_res(session: AsyncSession, ctx: Any, resource_id: Any) -> 
     return _serialize_project(row) if row is not None else None
 
 
-async def import_url_op(session: AsyncSession, ctx: Any, params: Any) -> dict[str, Any]:
+async def import_url_op(session: AsyncSession, ctx: Any, params: Any, *, commit: bool = True) -> dict[str, Any]:
     args = params if isinstance(params, ProjectImportUrlArgs) else ProjectImportUrlArgs.model_validate(params)
     ws = await session.get(Workspace, _ws_id(ctx))
     if ws is None:
@@ -129,7 +129,7 @@ async def import_url_op(session: AsyncSession, ctx: Any, params: Any) -> dict[st
         return {"ok": False, "status": "error", "error_code": "REPOSITORY_URL_REQUIRED", "message": "请提供仓库根链接，再通过本地设备授权导入。", "source_ready": False}
     if parsed.get("category") == "code_repo":
         from app.domains.project.repository_import import import_repository
-        return await import_repository(session, ctx, ws, args, parsed, target_url, _serialize_project)
+        return await import_repository(session, ctx, ws, args, parsed, target_url, _serialize_project, commit=commit)
     dossier = await scan_external_project_url(
         target_url,
         role_hint=(args.role_hint or ws.target_role),
