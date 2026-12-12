@@ -17,9 +17,7 @@ import { buildVerifiedPairingCommands } from '../../api/devices';
 import { OsCommandTerminal } from '../../public/PublicChrome';
 import { useLocale } from '../../i18n';
 import {
-  buildRedactedTextFile,
   isPlainTextUploadFile,
-  serializeRedactionMap,
 } from '../../lib/privacyRedactor';
 import { WorkspaceSessionContext } from '../auth/AuthGate';
 import { BrandEmblem } from '../kit/BrandEmblem';
@@ -167,12 +165,14 @@ export function OnboardingWizard() {
   const [selectedTrackId, setSelectedTrackId] = useState<string>('ai_agent');
   const [experienceDraft, setExperienceDraft] = useState('');
   const [experienceSaved, setExperienceSaved] = useState(false);
+  const [savedExperienceDraft, setSavedExperienceDraft] = useState<string | null>(null);
   const [experienceUploadStatus, setExperienceUploadStatus] = useState<string | null>(null);
   const [uploadingExperienceFile, setUploadingExperienceFile] = useState(false);
   const [pendingUploadFile, setPendingUploadFile] = useState<{
     file: File;
     previewText: string | null;
     isBinaryDeck: boolean;
+    source: "file" | "paste";
   } | null>(null);
   const obFileInputRef = useRef<HTMLInputElement | null>(null);
   const [pairingLoading, setPairingLoading] = useState(false);
@@ -289,7 +289,6 @@ export function OnboardingWizard() {
     showRepoConnector: activeIndustry.show_repo_connector,
   });
   const repoScanEnabled = activePack.ui_capabilities.repo_scan !== false;
-  const pptxRedactionEnabled = Boolean(activePack.ui_capabilities.pptx_redaction);
   const deviceAlreadyPaired = Boolean(state?.onboarding?.device_paired);
   const showDeviceStep = repoScanEnabled && !deviceAlreadyPaired;
   const totalSteps = showDeviceStep ? 5 : 4;
@@ -456,41 +455,40 @@ export function OnboardingWizard() {
     }
   }, [step, llmConfigured]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  async function uploadExperienceFile(
-    file: File,
-    redactionMapJson: string,
-    redactedText?: string,
-  ) {
+  async function uploadExperienceFile(file: File, redactedText?: string, source: 'file' | 'paste' = 'file'): Promise<boolean> {
+    if (state?.workspace?.is_demo) {
+      setExperienceUploadStatus(text('演示工作区只读，未上传或保存经历。', 'Demo is read-only. No experience was uploaded or saved.'));
+      return false;
+    }
     setUploadingExperienceFile(true);
     setExperienceUploadStatus(null);
     try {
-      const payloadFile =
-        redactedText !== undefined && isPlainTextUploadFile(file)
-          ? buildRedactedTextFile(file, redactedText)
-          : file;
+      // Only confirmed text leaves the browser. Never send the source filename or rule map.
+      const suffix = /\.(pptx|pdf|docx)$/i.exec(file.name)?.[0].toLowerCase() || '.bin';
+      const uploadName = `confirmed-experience-${crypto.randomUUID()}`;
+      const payloadFile = redactedText !== undefined
+        ? new File([redactedText], `${uploadName}.txt`, { type: 'text/plain;charset=utf-8' })
+        : new File([file], `${uploadName}${suffix}`, { type: file.type });
       const form = new FormData();
       form.append('file', payloadFile);
-      if (redactionMapJson && redactionMapJson !== '[]') {
-        form.append('redaction_map', redactionMapJson);
+      const result = await api.upload<{ imported?: boolean; project?: { id?: number }; projects?: { id?: number }[] }>('/projects/scan-ephemeral-upload', form);
+      const projectIds = [result.project?.id, ...(result.projects || []).map((project) => project.id)];
+      if (result.imported !== true || !projectIds.some((id) => typeof id === 'number' && id > 0)) {
+        throw new Error(text('服务器未返回已保存资料的回执，经历尚未标记完成。', 'No persisted material receipt was returned. Experience is not marked complete.'));
       }
-      if (targetRole.trim()) {
-        form.append('role_hint', targetRole.trim());
-      }
-      await api.upload('/projects/scan-ephemeral-upload', form);
       await markExperienceImported();
+      if (source === 'paste' && redactedText !== undefined) {
+        setExperienceDraft(redactedText);
+        setSavedExperienceDraft(redactedText);
+      }
       setExperienceSaved(true);
-      setExperienceUploadStatus(
-        text(
-          `已安全解析「${file.name}」（原文件零落盘）`,
-          `Redacted & parsed "${file.name}" in RAM`,
-        ),
-      );
+      setExperienceUploadStatus(redactedText !== undefined
+        ? text('已保存确认后的文本；未发送原文件名或替换规则。', 'Confirmed text saved; source filename and replacement rules were not sent.')
+        : text('已按确认将原件上传服务器并保存解析资料；未声称本地脱敏。', 'Original file sent to the server as confirmed, and parsed material saved. No local redaction was claimed.'));
+      return true;
     } catch (err) {
-      setExperienceUploadStatus(
-        err instanceof Error
-          ? err.message
-          : text('文件解析失败，请检查格式后重试。', 'Upload failed; please retry.'),
-      );
+      setExperienceUploadStatus(err instanceof Error ? err.message : text('未能确认资料保存，请重试。', 'Could not confirm material persistence. Please retry.'));
+      return false;
     } finally {
       setUploadingExperienceFile(false);
       if (obFileInputRef.current) obFileInputRef.current.value = '';
@@ -500,27 +498,32 @@ export function OnboardingWizard() {
   async function handleStep4FilePick(files: FileList | null) {
     const file = files?.[0];
     if (!file || uploadingExperienceFile) return;
-    if (pptxRedactionEnabled) {
-      if (isPlainTextUploadFile(file)) {
-        const rawText = await file.text();
-        setPendingUploadFile({ file, previewText: rawText, isBinaryDeck: false });
-      } else {
-        setPendingUploadFile({ file, previewText: null, isBinaryDeck: true });
-      }
+    if (state?.workspace?.is_demo) {
+      setExperienceUploadStatus(text('演示工作区只读，未上传或保存经历。', 'Demo is read-only. No experience was uploaded or saved.'));
       return;
     }
-    await uploadExperienceFile(file, serializeRedactionMap([]));
+    try {
+      const isText = isPlainTextUploadFile(file);
+      setPendingUploadFile({ file, previewText: isText ? await file.text() : null, isBinaryDeck: !isText, source: 'file' });
+    } catch {
+      setExperienceUploadStatus(text('无法在本地读取文本；未上传文件，请转换为可读文本后重试。', 'Could not read text locally. Nothing was uploaded; convert it to readable text and retry.'));
+    }
   }
 
   async function handleStep4Next(skipExperience = false) {
-    if (!skipExperience && experienceDraft.trim()) {
-      try {
-        await markExperienceImported();
-        setExperienceSaved(true);
-      } catch {
-        /* non-blocking */
+    if (uploadingExperienceFile || pendingUploadFile) return;
+    if (!skipExperience && experienceDraft.trim() && experienceDraft !== savedExperienceDraft) {
+      if (state?.workspace?.is_demo) {
+        setExperienceUploadStatus(text('演示工作区只读，未上传或保存经历。', 'Demo is read-only. No experience was uploaded or saved.'));
+        return;
       }
+      setPendingUploadFile({ file: new File([experienceDraft], 'pasted-experience.txt', { type: 'text/plain' }), previewText: experienceDraft, isBinaryDeck: false, source: 'paste' });
+      return;
     }
+    await advanceAfterExperience();
+  }
+
+  async function advanceAfterExperience() {
     if (!showDeviceStep) {
       if (!repoScanEnabled) {
         try {
@@ -1169,7 +1172,7 @@ export function OnboardingWizard() {
                 className="cp-auth-input"
                 rows={3}
                 value={experienceDraft}
-                onChange={(e) => setExperienceDraft(e.target.value)}
+                onChange={(e) => { setExperienceDraft(e.target.value); setExperienceSaved(false); }}
                 placeholder={
                   repoScanEnabled
                     ? text(
@@ -1202,9 +1205,7 @@ export function OnboardingWizard() {
                   <span>
                     {uploadingExperienceFile
                       ? text('正在解析…', 'Parsing…')
-                      : pptxRedactionEnabled
-                        ? text('上传 PPTX / PDF（上传前脱敏）', 'Upload PPTX / PDF (NDA Redaction)')
-                        : text('上传简历 PDF / DOCX / MD', 'Upload Resume PDF / DOCX / MD')}
+                      : text('上传材料（先检查隐私）', 'Upload material (review privacy first)')}
                   </span>
                 </button>
                 {experienceUploadStatus && (
@@ -1325,7 +1326,7 @@ export function OnboardingWizard() {
               <button
                 type="button"
                 className="cp-auth-secondary-btn"
-                disabled={generatingPack || finishing}
+                disabled={generatingPack || finishing || uploadingExperienceFile || Boolean(pendingUploadFile)}
                 onClick={() => void handleStep4Next(true)}
               >
                 {showDeviceStep
@@ -1335,7 +1336,7 @@ export function OnboardingWizard() {
               <button
                 type="button"
                 className="cp-ob-cta-btn"
-                disabled={generatingPack || finishing}
+                disabled={generatingPack || finishing || uploadingExperienceFile || Boolean(pendingUploadFile)}
                 onClick={() => void handleStep4Next(false)}
               >
                 {showDeviceStep
@@ -1385,15 +1386,19 @@ export function OnboardingWizard() {
         fileName={pendingUploadFile?.file.name ?? ''}
         previewText={pendingUploadFile?.previewText ?? null}
         isBinaryDeck={Boolean(pendingUploadFile?.isBinaryDeck)}
+        binaryOriginalUpload={true}
         onCancel={() => {
           setPendingUploadFile(null);
           if (obFileInputRef.current) obFileInputRef.current.value = '';
         }}
-        onConfirm={({ redactionMapJson, redactedText }) => {
+        onConfirm={({ redactedText }) => {
           const target = pendingUploadFile;
           setPendingUploadFile(null);
           if (target) {
-            void uploadExperienceFile(target.file, redactionMapJson, redactedText);
+            void (async () => {
+              const saved = await uploadExperienceFile(target.file, redactedText, target.source);
+              if (saved && target.source === "paste") await advanceAfterExperience();
+            })();
           }
         }}
       />

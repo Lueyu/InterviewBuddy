@@ -196,10 +196,13 @@ test("PrivacyRedactionModal previews replacements and emits redaction_map JSON o
   await act(async () => tree.unmount());
 });
 
-test("Historical consulting onboarding preserves PPTX redaction and no-device contract without rewriting frozen profiles", async (t) => {
+for (const variant of ["historical", "engineering", "demo"]) {
+const historical = variant === "historical", demo = variant === "demo";
+test(`${demo ? "Read-only demo" : historical ? "Historical consulting" : "Active AI engineering"} onboarding confirms privacy before upload and preserves the device contract`, async (t) => {
   setupEnv(t, "/onboarding");
   const patchActions = [];
   const uploadCalls = [];
+  let receiptValid = true;
 
   let onboardingState = {
     version: 5,
@@ -222,13 +225,13 @@ test("Historical consulting onboarding preserves PPTX redaction and no-device co
     id: 77,
     slug: "ws-mc",
     name: "Consulting Workspace",
-    industry_key: "management_consulting",
-    pack_id: "management-consulting",
-    default_practical_format: "case_proposal",
-    show_repo_connector: false,
+    industry_key: historical ? "management_consulting" : "tech_ai",
+    pack_id: historical ? "management-consulting" : "ai-engineering",
+    default_practical_format: historical ? "case_proposal" : "code",
+    show_repo_connector: !historical,
     target_role: "AI Agent 应用开发工程师",
     target_level: "senior_3_5",
-    is_demo: false,
+    is_demo: demo,
     has_existing_profile: false,
   };
 
@@ -267,7 +270,7 @@ test("Historical consulting onboarding preserves PPTX redaction and no-device co
     }
     if (raw.includes("/projects/scan-ephemeral-upload") && method === "POST") {
       uploadCalls.push(init.body);
-      return Response.json({ imported: true, project: { id: 9, name: "脱敏案例" }, raw_file_persisted: false });
+      return Response.json({ imported: receiptValid, project: { id: 9, name: "脱敏案例" }, raw_file_persisted: false });
     }
     return Response.json({});
   };
@@ -319,16 +322,15 @@ test("Historical consulting onboarding preserves PPTX redaction and no-device co
     await flush();
   });
 
-  // Existing consulting metadata is shown, but cannot be newly selected or persisted.
-  const mcBtn = renderer.root.findByProps({ "data-testid": "cp-industry-management_consulting" });
-  assert.equal(mcBtn.props.disabled, true);
-  assert.equal(mcBtn.props["aria-checked"], true);
-  assert.match(collectText(renderer.toJSON()), /\/ 4/);
-  assert.equal(
-    renderer.root.findAllByType("button").some((b) => collectText(b.props.children).includes("连接电脑")),
-    false,
-    "Step 5 Connect PC pill must be hidden when repo_scan === false",
-  );
+  if (historical) {
+    const mcBtn = renderer.root.findByProps({ "data-testid": "cp-industry-management_consulting" });
+    assert.equal(mcBtn.props.disabled, true);
+    assert.equal(mcBtn.props["aria-checked"], true);
+  } else {
+    assert.equal(renderer.root.findAllByProps({ "data-testid": "cp-industry-management_consulting" }).length, 0);
+  }
+  assert.match(collectText(renderer.toJSON()), historical ? /\/ 4/ : /\/ 5/);
+  assert.equal(renderer.root.findAllByType("button").some((b) => collectText(b).includes("连接电脑")), !historical);
 
   const cta2 = renderer.root.findAllByProps({ className: "cp-ob-cta-btn" })[0];
   await act(async () => {
@@ -336,7 +338,7 @@ test("Historical consulting onboarding preserves PPTX redaction and no-device co
     await flush();
   });
 
-  assert.equal(patchActions.some((p) => p.action === "save_profile"), false);
+  assert.equal(patchActions.some((p) => p.action === "save_profile"), !historical);
 
   // Step 3 -> Step 4
   const cta3 = renderer.root.findAllByProps({ className: "cp-ob-cta-btn" })[0];
@@ -344,6 +346,35 @@ test("Historical consulting onboarding preserves PPTX redaction and no-device co
     cta3.props.onClick();
     await flush();
   });
+
+  if (demo) {
+    const input = renderer.root.findByProps({ "data-testid": "cp-ob-file-input" });
+    await act(async () => { input.props.onChange({ target: { files: [new File(["DEMO_SECRET"], "demo.md", {type:"text/markdown"})] } }); await flush(); });
+    assert.equal(uploadCalls.length, 0);
+    assert.equal(renderer.root.findAllByProps({ "data-testid": "privacy-redaction-modal" }).length, 0);
+    assert.match(collectText(renderer.toJSON()), /演示工作区只读/);
+    assert.equal(patchActions.some((p) => p.action === "mark_experience_imported"), false);
+    await act(async () => renderer.unmount());
+    return;
+  }
+
+  const textFile = new File(["CLIENT_SECRET unique project work"], "CLIENT_SECRET.md", { type: "text/markdown" });
+  const input = renderer.root.findByProps({ "data-testid": "cp-ob-file-input" });
+  await act(async () => { input.props.onChange({ target: { files: [textFile] } }); await flush(); });
+  assert.equal(uploadCalls.length, 0);
+  assert.match(collectText(renderer.root.findByProps({ "data-testid": "privacy-redaction-preview" })), /CLIENT_SECRET/);
+  await act(async () => { renderer.root.findByProps({ "data-testid": "privacy-redaction-cancel" }).props.onClick(); await flush(); });
+  assert.equal(uploadCalls.length, 0);
+  assert.equal(patchActions.some((p) => p.action === "mark_experience_imported"), false);
+  await act(async () => { input.props.onChange({ target: { files: [textFile] } }); await flush(); });
+  await act(async () => { renderer.root.findByProps({ "data-testid": "privacy-rule-find-0" }).props.onChange({ target: { value: "CLIENT_SECRET" } }); });
+  await act(async () => { renderer.root.findByProps({ "data-testid": "privacy-rule-replace-0" }).props.onChange({ target: { value: "Client A" } }); });
+  await act(async () => { renderer.root.findByProps({ "data-testid": "privacy-redaction-confirm" }).props.onClick(); await flush(); });
+  assert.equal(uploadCalls.length, 1);
+  assert.match(uploadCalls[0].get("file").name, /^confirmed-experience-[a-f0-9-]+\.txt$/);
+  assert.equal(await uploadCalls[0].get("file").text(), "Client A unique project work");
+  assert.equal(uploadCalls[0].has("redaction_map"), false);
+  assert.equal(patchActions.some((p) => p.action === "mark_experience_imported"), true);
 
   // Step 4: upload .pptx opens PrivacyRedactionModal
   const fileInput = renderer.root.findByProps({ "data-testid": "cp-ob-file-input" });
@@ -356,26 +387,45 @@ test("Historical consulting onboarding preserves PPTX redaction and no-device co
   });
 
   const modal = renderer.root.findByProps({ "data-testid": "privacy-redaction-modal" });
-  assert.ok(modal, "PrivacyRedactionModal must open for PPTX in consulting pack");
+  assert.ok(modal, "Every track must require explicit original-file transmission confirmation");
+  assert.match(collectText(modal), /完整原件将发送服务器/);
+  assert.equal(renderer.root.findAllByProps({ "data-testid": "privacy-redaction-skip" }).length, 0);
+  assert.equal(uploadCalls.length, 1);
   const confirmModalBtn = renderer.root.findByProps({ "data-testid": "privacy-redaction-confirm" });
   await act(async () => {
     await confirmModalBtn.props.onClick();
     await flush();
   });
-  assert.equal(uploadCalls.length, 1);
+  assert.equal(uploadCalls.length, 2);
+  assert.match(uploadCalls[1].get("file").name, /^confirmed-experience-[a-f0-9-]+\.pptx$/);
+  assert.equal(uploadCalls[1].has("redaction_map"), false);
 
-  // Step 4 CTA skips Step 5 directly to complete_wizard + /chat/exam
-  const cta4 = renderer.root.findAllByProps({ className: "cp-ob-cta-btn" })[0];
-  await act(async () => {
-    await cta4.props.onClick();
-    await flush();
-  });
+  // Pasted text must persist a confirmed artifact before advancing or marking complete.
+  const draft = renderer.root.findByProps({ id: "cp-ob-exp-input" });
+  await act(async () => { draft.props.onChange({target:{value:"PASTE_SECRET independently evaluated RAG project"}}); });
+  const marksBefore = patchActions.filter((p) => p.action === "mark_experience_imported").length;
+  await act(async () => { renderer.root.findAllByProps({className:"cp-ob-cta-btn"})[0].props.onClick(); await flush(); });
+  receiptValid = false;
+  await act(async () => { renderer.root.findByProps({"data-testid":"privacy-redaction-confirm"}).props.onClick(); await flush(); });
+  assert.equal(patchActions.filter((p) => p.action === "mark_experience_imported").length, marksBefore);
+  assert.ok(renderer.root.findByProps({id:"cp-ob-exp-input"}));
+  assert.match(collectText(renderer.toJSON()), /未返回已保存资料的回执/);
+  receiptValid = true;
+  await act(async () => { renderer.root.findAllByProps({className:"cp-ob-cta-btn"})[0].props.onClick(); await flush(); });
+  await act(async () => { renderer.root.findByProps({"data-testid":"privacy-rule-find-0"}).props.onChange({target:{value:"PASTE_SECRET"}}); });
+  await act(async () => { renderer.root.findByProps({"data-testid":"privacy-rule-replace-0"}).props.onChange({target:{value:"Project A"}}); });
+  await act(async () => { renderer.root.findByProps({"data-testid":"privacy-redaction-confirm"}).props.onClick(); await flush(); });
+  assert.equal(await uploadCalls.at(-1).get("file").text(), "Project A independently evaluated RAG project");
+  assert.equal(uploadCalls.at(-1).has("redaction_map"), false);
+  assert.equal(patchActions.filter((p) => p.action === "mark_experience_imported").length, marksBefore + 1);
 
-  assert.equal(patchActions.some((p) => p.action === "init_device_pair"), false);
-  assert.ok(patchActions.some((p) => p.action === "complete_wizard"));
-  assert.ok(renderer.root.findByProps({ "data-testid": "exam-dest" }));
+  assert.equal(patchActions.some((p) => p.action === "init_device_pair"), !historical);
+  assert.equal(patchActions.some((p) => p.action === "complete_wizard"), historical);
+  assert.ok(renderer.root.findByProps({ "data-testid": historical ? "exam-dest" : "cp-ob-device-step" }));
   await act(async () => renderer.unmount());
 });
+
+}
 
 test("Collections hides GitHub repo scanner and opens PrivacyRedactionModal for consulting PPTX upload", async (t) => {
   setupEnv(t, "/library/projects");
