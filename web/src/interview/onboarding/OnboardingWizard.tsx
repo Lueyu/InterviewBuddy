@@ -471,6 +471,7 @@ export function OnboardingWizard() {
         : new File([file], `${uploadName}${suffix}`, { type: file.type });
       const form = new FormData();
       form.append('file', payloadFile);
+      form.append('allow_external_model', 'false');
       const result = await api.upload<{ imported?: boolean; project?: { id?: number }; projects?: { id?: number }[] }>('/projects/scan-ephemeral-upload', form);
       const projectIds = [result.project?.id, ...(result.projects || []).map((project) => project.id)];
       if (result.imported !== true || !projectIds.some((id) => typeof id === 'number' && id > 0)) {
@@ -483,8 +484,8 @@ export function OnboardingWizard() {
       }
       setExperienceSaved(true);
       setExperienceUploadStatus(redactedText !== undefined
-        ? text('已保存确认后的文本；未发送原文件名或替换规则。', 'Confirmed text saved; source filename and replacement rules were not sent.')
-        : text('已按确认将原件上传服务器并保存解析资料；未声称本地脱敏。', 'Original file sent to the server as confirmed, and parsed material saved. No local redaction was claimed.'));
+        ? text('已保存确认后的文本；仅服务器解析，不调用外部模型，未发送原文件名或替换规则。', 'Confirmed text saved with server parsing only, without external-model processing, source filenames or replacement rules.')
+        : text('已按确认将原件上传服务器解析保存，不调用外部模型；未声称本地脱敏。', 'Original file sent to the server as confirmed, parsed and saved without external-model processing. No local redaction was claimed.'));
       return true;
     } catch (err) {
       setExperienceUploadStatus(err instanceof Error ? err.message : text('未能确认资料保存，请重试。', 'Could not confirm material persistence. Please retry.'));

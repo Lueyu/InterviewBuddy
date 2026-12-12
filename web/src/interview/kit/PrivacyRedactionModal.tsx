@@ -157,12 +157,12 @@ export function PrivacyRedactionModal({
         <div className="cp-redaction-threat-banner">
           {isBinaryDeck
             ? text(
-                originalUpload ? '浏览器无法本地解析或脱敏此二进制文档。确认后，完整原件将发送服务器解析，正文及内嵌元数据可能含敏感信息；不会发送原文件名或替换规则。若不能发送原件，请取消并在本机转换为文本后导入。' : '此文档无法在浏览器本地预览脱敏。原件与替换规则将发送服务器解析；规则不代表已完成本地脱敏。若不能发送原件，请取消并转换为文本。',
-                originalUpload ? 'This binary document cannot be parsed or redacted locally in the browser. Confirmation sends the complete original, including embedded metadata, to the server. The source filename and replacement rules are not sent. Cancel and convert it to text locally if the original must stay private.' : 'This document cannot be redacted or previewed locally. The original and replacement rules will be sent to the server for parsing. Cancel and convert to text if the original must stay private.',
+                originalUpload ? '浏览器无法本地解析或脱敏此二进制文档。确认后，完整原件将发送服务器解析，正文及内嵌元数据可能含敏感信息；仅由服务器解析，不调用外部模型，也不会发送原文件名或替换规则。若不能发送原件，请取消并在本机转换为文本后导入。' : '此文档无法在浏览器本地预览脱敏。原件与替换规则将发送服务器解析；规则不代表已完成本地脱敏。若不能发送原件，请取消并转换为文本。',
+                originalUpload ? 'This binary document cannot be parsed or redacted locally in the browser. Confirmation sends the complete original, including embedded metadata, to the server. It is parsed only on the server, without external-model processing, source filenames or replacement rules. Cancel and convert it to text locally if the original must stay private.' : 'This document cannot be redacted or previewed locally. The original and replacement rules will be sent to the server for parsing. Cancel and convert to text if the original must stay private.',
               )
             : text(
-                binaryOriginalUpload ? '在浏览器本地预览和替换内容，确认后仅发送你选择的最终文本，不发送原文件名或替换规则。请核对预览中是否仍有敏感信息。' : '可在浏览器本地预览替换结果；请先确认当前上传流程发送的内容及规则。',
-                binaryOriginalUpload ? 'Review and replace content locally. Confirmation sends only the final text, without the source filename or replacement rules. Check for remaining sensitive information.' : 'Preview replacements locally and check which content and rules this upload flow sends before confirming.',
+                binaryOriginalUpload ? '在浏览器本地预览和替换内容，确认后仅发送你选择的最终文本供服务器解析，不调用外部模型，不发送原文件名或替换规则。请核对预览中是否仍有敏感信息。' : '可在浏览器本地预览替换结果；请先确认当前上传流程发送的内容及规则。',
+                binaryOriginalUpload ? 'Review and replace content locally. Confirmation sends only the final text for server parsing, without external-model processing, source filenames or replacement rules. Check for remaining sensitive information.' : 'Preview replacements locally and check which content and rules this upload flow sends before confirming.',
               )}
         </div>
 

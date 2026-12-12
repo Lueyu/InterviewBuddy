@@ -374,6 +374,7 @@ test(`${demo ? "Read-only demo" : historical ? "Historical consulting" : "Active
   assert.match(uploadCalls[0].get("file").name, /^confirmed-experience-[a-f0-9-]+\.txt$/);
   assert.equal(await uploadCalls[0].get("file").text(), "Client A unique project work");
   assert.equal(uploadCalls[0].has("redaction_map"), false);
+  assert.equal(uploadCalls[0].get("allow_external_model"), "false");
   assert.equal(patchActions.some((p) => p.action === "mark_experience_imported"), true);
 
   // Step 4: upload .pptx opens PrivacyRedactionModal
@@ -399,6 +400,7 @@ test(`${demo ? "Read-only demo" : historical ? "Historical consulting" : "Active
   assert.equal(uploadCalls.length, 2);
   assert.match(uploadCalls[1].get("file").name, /^confirmed-experience-[a-f0-9-]+\.pptx$/);
   assert.equal(uploadCalls[1].has("redaction_map"), false);
+  assert.equal(uploadCalls[1].get("allow_external_model"), "false");
 
   // Pasted text must persist a confirmed artifact before advancing or marking complete.
   const draft = renderer.root.findByProps({ id: "cp-ob-exp-input" });
@@ -417,6 +419,7 @@ test(`${demo ? "Read-only demo" : historical ? "Historical consulting" : "Active
   await act(async () => { renderer.root.findByProps({"data-testid":"privacy-redaction-confirm"}).props.onClick(); await flush(); });
   assert.equal(await uploadCalls.at(-1).get("file").text(), "Project A independently evaluated RAG project");
   assert.equal(uploadCalls.at(-1).has("redaction_map"), false);
+  assert.equal(uploadCalls.at(-1).get("allow_external_model"), "false");
   assert.equal(patchActions.filter((p) => p.action === "mark_experience_imported").length, marksBefore + 1);
 
   assert.equal(patchActions.some((p) => p.action === "init_device_pair"), !historical);

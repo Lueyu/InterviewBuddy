@@ -73,10 +73,14 @@ export function ProjectImportCard({
     try {
       const res = await api.post<ImportResponse>("/projects/import-text", {
         text: trimmed,
+        allow_external_model: false,
         source_platform: platform,
         source_url: localPayload.source_url || undefined,
         split_multiple: true,
       });
+      if (res.imported !== true || ![res.project?.id, ...(res.projects || []).map((project) => project.id)].some((id) => typeof id === "number" && id > 0)) {
+        throw new Error("未收到已保存项目的回执，原输入已保留，请重试。");
+      }
       const list = (res.projects?.length ? res.projects : res.project ? [res.project] : []).map(
         (p): ProjectImportItem => ({
           id: p.id,
@@ -102,7 +106,7 @@ export function ProjectImportCard({
         consent_required: false,
       });
       setPasteText("");
-      setStatusMsg(`已从粘贴文本导入 ${list.length} 个项目档案并同步长期记忆。`);
+      setStatusMsg(`已从粘贴文本导入 ${list.length} 个项目档案并同步长期记忆（仅服务器解析，不调用外部模型）。`);
       window.dispatchEvent(new Event("interview-context-changed"));
       onImported?.();
     } catch (err) {
@@ -120,6 +124,7 @@ export function ProjectImportCard({
     try {
       const form = new FormData();
       form.append("file", file);
+      form.append("allow_external_model", "false");
       form.append("source_platform", platform);
       const res = await api.upload<ImportResponse>("/projects/scan-ephemeral-upload", form);
       const list = (res.projects?.length ? res.projects : res.project ? [res.project] : []).map(

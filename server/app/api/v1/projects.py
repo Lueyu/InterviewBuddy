@@ -293,6 +293,7 @@ class ProjectImportTextIn(BaseModel):
     name: str | None = Field(default=None, max_length=120)
     source_url: str | None = Field(default=None, max_length=2048)
     split_multiple: bool = True
+    allow_external_model: bool = Field(default=False, strict=True)
 
 
 class ProjectResyncIn(BaseModel):
@@ -358,9 +359,12 @@ async def scan_ephemeral_upload(
     source_platform: str | None = Form(default=None),
     split_multiple: bool = Form(default=True),
     redaction_map: str | None = Form(default=None),
+    allow_external_model: bool = Form(default=False),
     ws: Workspace = Depends(get_workspace),
     session: AsyncSession = Depends(get_session),
 ):
+    # Server parsing and external-model processing are separate per-request grants.
+    external_allowed = allow_external_model is True
     try:
         redaction_rules = parse_redaction_map_json(redaction_map)
     except ValueError as exc:
@@ -420,7 +424,7 @@ async def scan_ephemeral_upload(
                     source_platform=(source_platform or "resume"),
                     role_hint=eff_role,
                     split_multiple=True,
-                )
+                ) if external_allowed else candidate_dossiers
         except ValueError:
             multi_dossiers = []
 
@@ -447,11 +451,13 @@ async def scan_ephemeral_upload(
             "dossiers": multi_dossiers,
             "memories_updated": all_memories,
             "raw_file_persisted": False,
+            "external_model_allowed": external_allowed,
         }
 
-    dossier = await enrich_dossier_with_llm(
-        dossier, excerpt_for_llm, workspace_id=ws.id, role_hint=eff_role
-    )
+    if external_allowed:
+        dossier = await enrich_dossier_with_llm(
+            dossier, excerpt_for_llm, workspace_id=ws.id, role_hint=eff_role
+        )
     if source_platform:
         dossier["provider"] = source_platform
     project, memories_updated = await _upsert_scanned_project_and_memories(
@@ -466,6 +472,7 @@ async def scan_ephemeral_upload(
         "dossiers": [dossier],
         "memories_updated": memories_updated,
         "raw_file_persisted": False,
+        "external_model_allowed": external_allowed,
     }
 
 
@@ -496,7 +503,9 @@ async def import_project_text(
         role_hint=eff_role,
         source_url=(body.source_url or "").strip() or None,
         split_multiple=body.split_multiple and not (body.name or "").strip(),
-    )
+    ) if body.allow_external_model else base_dossiers
+    if not dossiers:
+        raise HTTPException(status_code=422, detail="No project material was parsed; nothing was saved.")
     imported_projects: list[dict] = []
     all_memories: list[dict] = []
     for item_dossier in dossiers:
@@ -514,6 +523,7 @@ async def import_project_text(
     return {
         "imported": True,
         "source_platform": body.source_platform,
+        "external_model_allowed": body.allow_external_model,
         "project": imported_projects[0],
         "projects": imported_projects,
         "dossier": dossiers[0],
