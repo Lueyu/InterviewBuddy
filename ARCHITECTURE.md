@@ -129,8 +129,12 @@ flowchart TB
 - **`DEPLOYMENT_PROFILE=cloud | self_hosted`**：控制配置默认值（`cloud`：300 MB 配额、OSS 对象存储、¥40 日熔断、强账户体系、Dreaming 默认关且须 BYOK、Plan B 中转限 1 仓/日；`self_hosted`：配额与日熔断默认不限、本地磁盘对象存储、Dreaming 默认开）。
 - **`APP_SECURITY_PROFILE=oss_local | hardened`**：`cloud` 强制锁定 `hardened`；`self_hosted` 默认 `oss_local`（允许空 `recovery_control` 表在回环自托管首次启动时幂等自动建档，**但绝不覆盖已有的 `RESTORE` 隔离态或显式 `--hardened` 门禁**）。
 
-### 7.2 宿主机原生设备 Agent 与 9 类 `DeviceTask` 邮箱
-设备 Agent 是直接运行在用户本机的宿主机原生 CLI 进程（[`packages/cli/interviewbuddy_cli/device_agent.py`](packages/cli/interviewbuddy_cli/device_agent.py)），以便复用本机 Git 凭据、系统钥匙串与 Docker，通过 `GET /api/v1/devices/tasks/next?wait=25` 出站长轮询领取带 10 分钟租约与 fencing token 的任务（TTL 24h，在线判定 `DEVICE_ONLINE_WINDOW_SECONDS = 60`）：
+### 7.2 单进程实时请求与可恢复任务
+
+完整应用只运行一个 API 进程。用户本机通过 `interviewbuddy daemon start` 发起出站连接。内存连接按工作区和设备选择，最近心跳仅供展示。读码和即时运行代码须有实时连接，服务重启或断线后由设备重连。飞行中的请求没有完整回执时，结果未知，调用方不得自动改成离线任务。多进程部署需要先提供跨进程路由。
+
+只有显式提交或批准的延迟任务才写入 PostgreSQL。事务提交后由 WSS 唤醒设备，重连时也会检查积压任务。设备以 `GET /api/v1/devices/tasks/next?wait=0` 非阻塞领取，正等待值已停用。任务有效期 24 小时，每次领取生成 10 分钟租约和递增版本。过期租约不能上报，沙箱任务在失联后不自动重跑。HTTP 202 表示排队，可通过返回的 `status_url` 查询。设备本地当前按次启动 Docker，不承诺预热。
+
 - **9 类强类型任务**（[`server/app/domains/devices/task_kinds.py`](server/app/domains/devices/task_kinds.py)）：`project.scan`、`project.refresh_card`、`project.deep_dive`、`project.git_digest`、`sandbox.verify_code`、`sandbox.run_repo_tests`、`profile.pull`、`source.import_url`、`knowledge.search`。
 - **本地存储 `<IB_HOME>`**（[`state_db.py`](packages/cli/interviewbuddy_cli/state_db.py)）：`config.toml`（严禁存密钥）、`device.yaml`（仓库别名、信任主机、任务审批策略、`allow_excerpts`、预登记测试命令）、`device.sqlite`（WAL 任务镜像与分析检查点）、系统钥匙串（或 `0600` `.credentials`）、`repos/`、`index/<repo>@<sha>.sqlite`、`library-index/`、`profile/`。
 - **BYOK 三路模型路由**（[`byok_handoff.py`](server/app/domains/devices/byok_handoff.py) & [`byok_sync.py`](packages/cli/interviewbuddy_cli/byok_sync.py)）：默认方案 C（云端加密同步给设备，设备直连模型不经云端）、方案 A（CLI 本地钥匙串覆写优先级更高）、方案 B（云端中转兜底，限 1 仓库/日/人）。

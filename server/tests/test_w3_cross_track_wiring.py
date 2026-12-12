@@ -136,11 +136,17 @@ async def test_exec_tools_enqueue_real_device_tasks_with_valid_params(db_session
     finally:
         hub.clear()
 
-    # With WSS offline, approved sandbox_run enqueues into real DB DeviceTask offline mailbox
+    # Ordinary approval cannot grant delayed execution after a disconnect.
+    immediate = await sandbox_run_tool(db_session, ctx, SandboxRunArgs(code="print(456)"))
+    immediate_id = immediate["_ui_proposal_block"]["invocation_id"]
+    await db_session.commit()
+    refused = await approve_tool_invocation(db_session, test_workspace.id, immediate_id, channel="web")
+    assert refused["result"]["error_code"] == "DEVICE_OFFLINE"
+    # An explicitly deferred proposal can enqueue a durable task.
     prop = await sandbox_run_tool(
         db_session,
         ctx,
-        SandboxRunArgs(code="print(123)", files={"helper.py": "X = 2\n"}),
+        SandboxRunArgs(code="print(123)", queue_if_offline=True, files={"helper.py": "X = 2\n"}),
     )
     assert prop["ok"] is True
     inv_id = prop["_ui_proposal_block"]["invocation_id"]
@@ -151,6 +157,7 @@ async def test_exec_tools_enqueue_real_device_tasks_with_valid_params(db_session
     res = approved["result"]
     assert res["status"] == "queued"
     assert res["pending_execution"] is True
+    assert res["ok"] is False and res["dispatched_to_device"] is False
     assert res["transport"] == "device_mailbox_offline"
     assert isinstance(res.get("task_id"), str) and res["task_id"].startswith("dt_")
 
@@ -163,7 +170,7 @@ async def test_exec_tools_enqueue_real_device_tasks_with_valid_params(db_session
     prop_repo = await sandbox_run_tool(
         db_session,
         ctx,
-        SandboxRunArgs(repo="agent-interview", command_key="unit"),
+        SandboxRunArgs(repo="agent-interview", command_key="unit", queue_if_offline=True),
     )
     assert prop_repo["ok"] is True
     repo_inv_id = prop_repo["_ui_proposal_block"]["invocation_id"]

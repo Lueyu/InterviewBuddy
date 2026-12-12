@@ -92,8 +92,7 @@ def offline_error(message: str | None = None) -> dict[str, Any]:
         "ok": False,
         "status": "error",
         "error_code": "DEVICE_OFFLINE",
-        "fallback_mode": "thick_evidence_pack",
-        "message": message or "配对的本地边缘守护进程当前离线，已自动降级为最近同步的 ProjectCard 厚证据包模式。",
+        "message": message or "配对的电脑已断开，未取得本次请求的结果。请检查设备连接。",
     }
 
 
@@ -285,3 +284,15 @@ __all__ = [
     "sanitize_tier_c_plugins",
     "utcnow",
 ]
+
+
+def snapshot_meta(conn: EdgeWsConnection) -> dict[str, Any]:
+    return {
+        "policy_mode": conn.policy_mode, "authorized_roots": list(conn.authorized_roots),
+        "protocol_version": conn.protocol_version, "rpc_methods": list(conn.rpc_methods),
+        "managed_repos": list(conn.managed_repos),
+        "cli_fingerprint": conn.cli_fingerprint,
+        "codekit_fingerprint": conn.codekit_fingerprint,
+        "combined_fingerprint": conn.combined_fingerprint,
+        "auto_upgrade_enabled": conn.auto_upgrade_enabled,
+    }

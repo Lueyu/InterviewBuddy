@@ -1,4 +1,4 @@
-"""Outbound long-poll device agent worker with lease renewal, local policy gate, and task handler registry."""
+"""Daemon worker for explicit durable tasks with lease renewal, local policy gate, and task handler registry."""
 from __future__ import annotations
 
 import asyncio
@@ -420,7 +420,7 @@ _install_default_handlers()
 
 
 class DeviceAgentWorker:
-    """Outbound long-polling device agent enforcing local policy & fencing leases."""
+    """Daemon-triggered task consumer enforcing local policy & fencing leases."""
 
     def __init__(
         self,
@@ -449,7 +449,9 @@ class DeviceAgentWorker:
     def _headers(self) -> dict[str, str]:
         return {"Authorization": f"Bearer {self.device_token}"}
 
-    def poll_once(self, *, wait: int = 25) -> bool:
+    def poll_once(self, *, wait: int = 0) -> bool:
+        if wait != 0:
+            raise ValueError("Device tasks are drained on daemon wake-up; long polling is retired.")
         resp = self.client.get("/api/v1/devices/tasks/next", params={"wait": wait}, headers=self._headers())
         if resp.status_code in (401, 403):
             raise PermissionError(f"Device token rejected (HTTP {resp.status_code})")
@@ -563,16 +565,6 @@ class DeviceAgentWorker:
             stop_hb.set()
             hb_thread.join(timeout=1.0)
         return True
-
-    def run_forever(self, *, wait: int = 25, stop_event: threading.Event | None = None) -> None:
-        stop = stop_event or threading.Event()
-        while not stop.is_set():
-            try:
-                self.poll_once(wait=wait)
-            except PermissionError:
-                raise
-            except Exception:
-                stop.wait(2.0)
 
 
 __all__ = [
