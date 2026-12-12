@@ -146,6 +146,7 @@ async def _seed_rich_project(db_session, ws):
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("self_hosted_source_runtime")
 async def test_project_intake_workflow_questions_approval_governance_links_and_style(db_session, test_workspace):
     assert set(PROJECT_INTAKE_WORKFLOW_SPEC.actions.keys()) >= {"start", "answer", "cold_start", "status"}
     proj_id, _ = await _seed_rich_project(db_session, test_workspace)
@@ -211,6 +212,7 @@ async def test_project_intake_workflow_questions_approval_governance_links_and_s
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("self_hosted_source_runtime")
 async def test_cold_start_and_evidence_anchored_narratives_plus_30q_bank(db_session, test_workspace):
     test_workspace.target_role = "ai_agent_engineer"
     test_workspace.target_level = "P7"

@@ -97,6 +97,7 @@ def test_exec_tool_schemas_are_strict_and_network_false() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("self_hosted_source_runtime")
 async def test_run_readonly_command_dispatch_device_checks_and_defensive_argv(
     db_session, test_workspace, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -202,6 +203,7 @@ async def test_run_readonly_command_dispatch_device_checks_and_defensive_argv(
                 "policy_mode": "workspace",
                 "authorized_roots": ["/tmp/agent-interview"],
                 "rpc_methods": ["run_readonly_command", "sandbox_run", "list_tree"],
+                "capabilities": ["source_disclosure_v1"],
             },
         )
         ok_res = await run_readonly_command_tool(
@@ -222,6 +224,7 @@ async def test_run_readonly_command_dispatch_device_checks_and_defensive_argv(
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("self_hosted_source_runtime")
 async def test_sandbox_run_t2_hitl_policy_and_web_approval_dispatch(
     db_session, test_workspace, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -352,7 +355,7 @@ async def test_sandbox_run_t2_hitl_policy_and_web_approval_dispatch(
             send_json=_sbx_send_json,
             close_ws=_noop_close,
         )
-        await hub.handle_hello(77, {"protocol_version": 2, "rpc_methods": ["sandbox_run"]})
+        await hub.handle_hello(77, {"protocol_version": 2, "rpc_methods": ["sandbox_run"], "capabilities": ["source_disclosure_v1"]})
         approved = await approve_tool_invocation(db_session, test_workspace.id, inv_id, channel="web")
         assert approved["status"] == "EXECUTED"
         result_payload = approved["result"]

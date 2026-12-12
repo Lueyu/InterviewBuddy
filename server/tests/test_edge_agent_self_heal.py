@@ -59,6 +59,7 @@ async def test_edge_bundle_manifest_endpoint_and_hello_ack_advertisement() -> No
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("self_hosted_source_runtime")
 async def test_missing_method_requires_manual_upgrade_without_rpc() -> None:
     from app.domains.devices.ws_hub import EdgeWsHub
     hub = EdgeWsHub()
