@@ -11,6 +11,12 @@ from uuid import uuid4
 from fastapi import HTTPException
 
 from app.domains.devices.task_kinds import scrub_payload_secrets
+from app.domains.devices.ws_upgrade import (
+    apply_hello_upgrade_meta as _apply_hello_upgrade_meta,
+    auto_upgrade_device_and_wait as _auto_upgrade_device_and_wait,
+    build_hello_ack_frame as _build_hello_ack_frame,
+    try_auto_upgrade_and_retry_rpc as _try_auto_upgrade_and_retry_rpc,
+)
 from app.domains.devices.ws_protocol import (
     ASK_APPROVAL_TTL_SECONDS, FORBIDDEN_PLUGIN_CODE_KEYS, LEGACY_V1_RPC_METHODS,
     VALID_APPROVAL_DECISIONS, VALID_APPROVAL_TIERS, VALID_POLICY_MODES, VALID_RPC_METHODS,
@@ -33,6 +39,8 @@ class EdgeWsHub:
         self._device_workspaces: dict[int, int] = {}
         self._pending_rpcs: dict[str, PendingRpc] = {}
         self._approvals: dict[str, PendingAskApproval] = {}
+        self._hello_waiters: dict[int, list[asyncio.Event]] = {}
+        self._upgrade_locks: dict[int, asyncio.Lock] = {}
 
     def clear(self) -> None:
         for rpc in list(self._pending_rpcs.values()):
@@ -46,6 +54,10 @@ class EdgeWsHub:
         self._device_workspaces.clear()
         self._pending_rpcs.clear()
         self._approvals.clear()
+        for ev in [e for evs in self._hello_waiters.values() for e in evs]:
+            ev.set()
+        self._hello_waiters.clear()
+        self._upgrade_locks.clear()
 
     def is_connected(self, device_id: int) -> bool:
         return device_id in self._connections
@@ -104,20 +116,20 @@ class EdgeWsHub:
         plugins_count = len(self._plugin_manifests.get(device_id) or {})
         if conn is not None:
             return {
-                "online_wss": True, "transport": "wss",
-                "rtt_ms": conn.rtt_ms if conn.rtt_ms is not None else 0,
-                "policy_mode": conn.policy_mode, "authorized_roots": list(conn.authorized_roots),
-                "managed_repos": list(conn.managed_repos), "protocol_version": conn.protocol_version,
-                "rpc_methods": list(conn.rpc_methods), "plugins_count": plugins_count,
+                "online_wss": True, "transport": "wss", "rtt_ms": conn.rtt_ms if conn.rtt_ms is not None else 0,
+                "plugins_count": plugins_count, **self._snapshot_meta(conn),
             }
         cached = self._last_device_meta.get(device_id) or {}
         return {
-            "online_wss": False, "transport": "offline", "rtt_ms": None,
+            "online_wss": False, "transport": "offline", "rtt_ms": None, "plugins_count": plugins_count,
             "policy_mode": str(cached.get("policy_mode") or "workspace"),
             "authorized_roots": list(cached.get("authorized_roots") or ()),
             "managed_repos": list(cached.get("managed_repos") or ()),
             "protocol_version": int(cached.get("protocol_version") or 1),
-            "rpc_methods": list(cached.get("rpc_methods") or ()), "plugins_count": plugins_count,
+            "rpc_methods": list(cached.get("rpc_methods") or ()),
+            "cli_fingerprint": str(cached.get("cli_fingerprint") or ""),
+            "combined_fingerprint": str(cached.get("combined_fingerprint") or ""),
+            "auto_upgrade_enabled": bool(cached.get("auto_upgrade_enabled", True)),
         }
 
     async def register_connection(
@@ -160,6 +172,10 @@ class EdgeWsHub:
             "policy_mode": conn.policy_mode, "authorized_roots": list(conn.authorized_roots),
             "protocol_version": conn.protocol_version, "rpc_methods": list(conn.rpc_methods),
             "managed_repos": list(conn.managed_repos),
+            "cli_fingerprint": conn.cli_fingerprint,
+            "codekit_fingerprint": conn.codekit_fingerprint,
+            "combined_fingerprint": conn.combined_fingerprint,
+            "auto_upgrade_enabled": conn.auto_upgrade_enabled,
         }
 
     def unregister_connection(self, device_id: int, conn_token: str) -> bool:
@@ -225,6 +241,7 @@ class EdgeWsHub:
             conn.rpc_methods = [m for m in clean_str_list(raw_methods, max_items=64, max_len=80, scrub=False) if m in VALID_RPC_METHODS]
         else:
             conn.rpc_methods = list(LEGACY_V1_RPC_METHODS)
+        _apply_hello_upgrade_meta(conn, payload)
         raw_caps = payload.get("capabilities") or conn.capabilities
         caps = sorted({str(c).strip()[:64] for c in (raw_caps if isinstance(raw_caps, list) else []) if str(c).strip()})
         for builtin in ("codekit", "wss", "local_plugins"):
@@ -242,8 +259,10 @@ class EdgeWsHub:
             overrides_out.append({"plugin_id": pid, **ov})
         self._plugin_manifests[device_id] = manifest_map
         self._last_device_meta[device_id] = self._snapshot_meta(conn)
-        await conn.send_json({"type": "hello_ack", "device_id": device_id, "policy_mode": conn.policy_mode, "plugins_count": len(manifest_map), "plugin_policies": overrides_out})
+        await conn.send_json(_build_hello_ack_frame(device_id=device_id, policy_mode=conn.policy_mode, plugins_count=len(manifest_map), plugin_policies=overrides_out))
         await self.send_ping(device_id)
+        for ev in list(self._hello_waiters.get(device_id) or ()):
+            ev.set()
         return {**self._snapshot_meta(conn), "capabilities": list(conn.capabilities), "plugins_count": len(manifest_map)}
 
     def handle_roots_sync(self, device_id: int, payload: Mapping[str, Any]) -> dict[str, Any]:
@@ -318,10 +337,20 @@ class EdgeWsHub:
         candidates.sort(key=lambda c: c.last_seen_at, reverse=True)
         return candidates[0]
 
+    async def auto_upgrade_device_and_wait(
+        self, *, workspace_id: int, device_id: int, required_method: str | None = None,
+        force: bool = False, wait_reconnect_s: float = 35.0,
+        on_progress: Callable[[dict[str, Any]], Any] | None = None,
+    ) -> dict[str, Any]:
+        return await _auto_upgrade_device_and_wait(
+            self, workspace_id=workspace_id, device_id=device_id, required_method=required_method,
+            force=force, wait_reconnect_s=wait_reconnect_s, on_progress=on_progress,
+        )
+
     async def dispatch_rpc(
         self, *, workspace_id: int, method: RpcMethod, params: Mapping[str, Any] | None = None,
         device_id: int | None = None, timeout_ms: int | None = None,
-        on_progress: Callable[[dict[str, Any]], Any] | None = None,
+        on_progress: Callable[[dict[str, Any]], Any] | None = None, _allow_auto_upgrade: bool = True,
     ) -> dict[str, Any]:
         if method not in VALID_RPC_METHODS:
             raise ValueError(f"Unsupported Edge WSS RPC method: {method!r}")
@@ -330,11 +359,16 @@ class EdgeWsHub:
         if conn is None:
             return offline_error()
         if conn.rpc_methods and method not in conn.rpc_methods:
+            if _allow_auto_upgrade and method != "self_upgrade" and "self_upgrade" in conn.rpc_methods:
+                return await _try_auto_upgrade_and_retry_rpc(
+                    self, workspace_id=workspace_id, device_id=conn.device_id, method=method,
+                    payload_params=payload_params, timeout_ms=timeout_ms, on_progress=on_progress,
+                )
             return daemon_upgrade_required_error(method, conn.device_id)
 
         eff_ms = int(timeout_ms) if timeout_ms is not None else default_rpc_timeout_ms(method)
         plugin_ov = self._plugin_overrides.get((conn.device_id, str(payload_params.get("plugin_id") or "").strip())) if method == "call_local_plugin" else None
-        if conn.policy_mode == "ask" or payload_params.get("approval_tier") == "ask" or (plugin_ov is not None and plugin_ov.get("approval_tier") == "ask"):
+        if method == "run_local_command" or conn.policy_mode == "ask" or payload_params.get("approval_tier") == "ask" or (plugin_ov is not None and plugin_ov.get("approval_tier") == "ask"):
             eff_ms = max(eff_ms, (ASK_APPROVAL_TTL_SECONDS + 5) * 1000)
 
         request_id = f"rpc_{uuid4().hex[:16]}"

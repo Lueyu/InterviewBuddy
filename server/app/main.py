@@ -86,6 +86,7 @@ from app.domains.assessment.live_tasks import recover_interrupted as recover_liv
 from app.domains.assessment.live_tasks import shutdown_active_tasks as shutdown_live_exam_tasks
 from app.domains.devices.install_scripts import (
     build_local_package_tarball,
+    get_edge_bundle_manifest,
     render_install_ps1,
     render_install_sh,
 )
@@ -321,6 +322,11 @@ async def get_cli_tarball() -> Response:
         content=build_local_package_tarball("cli"),
         media_type="application/gzip",
     )
+
+
+@app.get("/downloads/edge-bundle-manifest.json", include_in_schema=False)
+async def get_edge_bundle_manifest_endpoint() -> dict[str, object]:
+    return get_edge_bundle_manifest()
 
 
 # 可选静态托管（生产部署：STATIC_DIR 指向前端构建产物目录，如 web/dist）。

@@ -65,6 +65,7 @@
     "import",
     "ingest",
     "project_deep_dive",
+    "edge_agent",
     "project_intake",
     "voice_mock",
     "interview_debrief",
