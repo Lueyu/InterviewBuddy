@@ -1208,7 +1208,9 @@ function Conversation({
           ? "critique"
           : details.actionOverride ?? studyAction(role, content, details.questionId),
       mode: "auto",
-      project_id: details.projectId ?? urlProjectId ?? session?.context?.project_id,
+      project_id: details.projectId ?? positiveId(String(details.contextAttachments?.find(
+        (item) => item.kind === "project",
+      )?.ref_id ?? "")) ?? urlProjectId ?? session?.context?.project_id,
       agent_question_id: details.questionId,
       ...(effectiveModelId ? { model_id: effectiveModelId } : {}),
       ...(details.activeSkill ? { active_skill: details.activeSkill } : {}),
