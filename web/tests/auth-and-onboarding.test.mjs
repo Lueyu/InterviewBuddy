@@ -420,7 +420,8 @@ test("OnboardingWizard steps through 1->2->3 with shared-LLM green-light and per
       await flush();
 
       // Step 1 highlights honest UNKNOWN boundary
-      assert.match(collectText(tree.toJSON()), /UNKNOWN/);
+      assert.match(collectText(tree.toJSON()), /待评估|Unassessed/i);
+      assert.doesNotMatch(collectText(tree.toJSON()), /\bUNKNOWN\b/);
 
       // Advance Step 1 -> Step 2
       const next1 = tree.root
