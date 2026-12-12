@@ -3263,6 +3263,42 @@
   color: var(--cp-text-secondary);
 }
 
+.interview-app .cp-redaction-modal .ial-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 40px;
+  padding: 8px 13px;
+  border: 1px solid var(--cp-border-control);
+  border-radius: 10px;
+  background: var(--cp-bg-surface);
+  color: var(--cp-text-secondary);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.45;
+  cursor: pointer;
+}
+
+.interview-app .cp-redaction-modal .ial-button:hover {
+  color: var(--cp-text-primary);
+  border-color: var(--cp-border-control-hover);
+  background: var(--cp-surface-active);
+}
+
+.interview-app .cp-redaction-modal .ial-button.ial-primary {
+  background: var(--cp-accent-gradient);
+  border-color: transparent;
+  color: var(--cp-text-on-accent);
+  font-weight: 700;
+}
+
+.interview-app .cp-redaction-modal .ial-button:focus-visible {
+  outline: 2px solid var(--cp-accent-text);
+  outline-offset: 2px;
+}
+
 .interview-app .cp-redaction-actions {
   display: flex;
   flex-wrap: wrap;
@@ -3271,8 +3307,40 @@
 }
 
 @media (max-width: 768px) {
+  .interview-app .cp-redaction-modal .ial-button {
+    min-height: 44px;
+  }
+
+  .interview-app .cp-redaction-actions {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  .interview-app .cp-redaction-actions .ial-primary,
+  .interview-app .cp-redaction-actions button:first-child:nth-last-child(2) {
+    grid-column: 1 / -1;
+  }
+
   .interview-app .cp-redaction-rule-row {
-    grid-template-columns: minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr) auto;
+    padding-block: 4px;
+  }
+
+  .interview-app .cp-redaction-rule-row .cp-auth-input {
+    grid-column: 1;
+  }
+
+  .interview-app .cp-redaction-rule-row .cp-redaction-match-pill {
+    grid-column: 2;
+    grid-row: 1;
+    justify-self: center;
+  }
+
+  .interview-app .cp-redaction-rule-row .cp-dialog-close {
+    grid-column: 2;
+    grid-row: 2;
+    width: 44px;
+    height: 44px;
   }
 
   .interview-app .cp-redaction-arrow {
