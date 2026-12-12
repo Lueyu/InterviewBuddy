@@ -801,3 +801,134 @@ test("Dynamic Empty-State Hero adapts between cold-start /profile CTA and person
   );
   assert.equal(Buffer.compare(feSpec, beSpec), 0, "intent_routing_v1.json must stay byte-identical to backend spec");
 });
+
+test("Standalone @ selects an actual workspace project and sends its ID; email and composing text stay inert", async () => {
+  const env = setupEnv();
+  const posted = [];
+  globalThis.fetch = async (url, options = {}) => {
+    const u = new URL(String(url), "http://localhost");
+    const method = (options.method || "GET").toUpperCase();
+    if (u.pathname.endsWith("/settings/models")) return Response.json(MODELS_REGISTRY_FIXTURE);
+    if (u.pathname.endsWith("/projects"))
+      return Response.json({ items: [{ id: 42, name: "合成上下文项目" }] });
+    if (u.pathname.endsWith("/study/sessions/92") && method === "GET")
+      return Response.json({
+        id: 92,
+        title: "Mention",
+        status: "active",
+        context: { project_id: 99 },
+        messages: [],
+      });
+    if (u.pathname.endsWith("/study/sessions/92/messages") && method === "POST") {
+      posted.push(JSON.parse(String(options.body)));
+      return Response.json({ status: "completed", assistant_message_id: 901 });
+    }
+    return Response.json({ items: [] });
+  };
+  const router = createMemoryRouter([{ path: "/chat/:sessionId", element: h(ChatWorkspace) }], {
+    initialEntries: ["/chat/92"],
+  });
+  let view;
+  try {
+    await act(async () => {
+      view = create(h(RouterProvider, { router }));
+      await new Promise((r) => setTimeout(r, 25));
+    });
+    const input = () => view.root.findByProps({ "aria-label": "聊天输入" });
+    await act(async () =>
+      input().props.onChange({ target: { value: "name@example.com", selectionStart: 16 } }),
+    );
+    assert.equal(
+      view.root.findAllByProps({ "data-testid": "composer-add-context-popover" }).length,
+      0,
+    );
+    await act(async () => {
+      input().props.onCompositionStart();
+      input().props.onChange({ target: { value: "@", selectionStart: 1 } });
+    });
+    assert.equal(
+      view.root.findAllByProps({ "data-testid": "composer-add-context-popover" }).length,
+      0,
+    );
+    await act(async () => {
+      input().props.onCompositionEnd({ currentTarget: { value: "项目", selectionStart: 2 } });
+      input().props.onChange({ target: { value: "@", selectionStart: 1 } });
+      await new Promise((r) => setTimeout(r, 25));
+    });
+    await act(async () =>
+      view.root.findByProps({ "data-testid": "ctx-project-42" }).props.onClick(),
+    );
+    assert.equal(input().props.value, "");
+    assert.match(
+      textContent(view.root.findByProps({ "data-testid": "composer-context-chip-project-42" })),
+      /合成上下文项目/,
+    );
+    await act(async () => {
+      input().props.onChange({ target: { value: "分析失败恢复", selectionStart: 6 } });
+    });
+    await act(async () => {
+      input().props.onKeyDown({ key: "Enter", nativeEvent: {}, preventDefault() {} });
+      await new Promise((r) => setTimeout(r, 30));
+    });
+    assert.equal(posted.length, 1);
+    assert.equal(posted[0].project_id, 42, "explicit choice overrides prior session project");
+    assert.deepEqual(posted[0].context_attachments, [
+      { kind: "project", ref_id: 42, label: "合成上下文项目", pinned: false },
+    ]);
+  } finally {
+    if (view) await act(async () => view.unmount());
+    router.dispose();
+    env.cleanup();
+  }
+});
+
+test("Project picker guides empty libraries and never offers a Demo write", async () => {
+  const { AddContextPopover } = await import("../src/interview/chat/AddContextPopover.tsx");
+  for (const demo of [false, true]) {
+    const env = setupEnv({ initialStorage: demo ? { "cp-workspace": "demo" } : {} });
+    let view;
+    const added = [];
+    let projectReads = 0;
+    globalThis.fetch = async (url) => {
+      if (String(url).includes("/projects")) projectReads++;
+      return Response.json({ items: [] });
+    };
+    try {
+      await act(async () => {
+        view = create(
+          h(
+            MemoryRouter,
+            null,
+            h(AddContextPopover, {
+              open: true,
+              selectedModel: null,
+              repoScanEnabled: true,
+              pptxRedactionEnabled: false,
+              caseExhibitEnabled: false,
+              onPickDocFiles() {},
+              onPickFolder() {},
+              onPickImageFiles() {},
+              onClose() {},
+              onAddContext: (item) => added.push(item),
+            }),
+          ),
+        );
+        await new Promise((r) => setTimeout(r, 20));
+      });
+      assert.match(
+        textContent(view.root.findByProps({ "data-testid": "ctx-existing-projects" })),
+        demo ? /演示空间只读/ : /还没有项目/,
+      );
+      assert.equal(
+        view.root.findAll((n) => String(n.props?.["data-testid"] ?? "").startsWith("ctx-project-"))
+          .length,
+        0,
+      );
+      assert.equal(projectReads, demo ? 0 : 1);
+      assert.equal(added.length, 0);
+    } finally {
+      if (view) await act(async () => view.unmount());
+      env.cleanup();
+    }
+  }
+});
