@@ -11,6 +11,7 @@ interface ConditionalWorkflowBannerProps {
   activeMode?: SessionActiveMode;
   workflowRun?: WorkflowRun;
   projectState?: ProjectSubagentState;
+  projectReplyFailed?: boolean;
   liveConditional?: (MockConditionalState | ProjectSubagentState) | null;
   disabled?: boolean;
   isDeveloper?: boolean;
@@ -65,6 +66,7 @@ export function ConditionalWorkflowBanner({
   activeMode = "free",
   workflowRun,
   projectState,
+  projectReplyFailed = false,
   liveConditional,
   disabled = false,
   isDeveloper = false,
@@ -136,18 +138,23 @@ export function ConditionalWorkflowBanner({
         : undefined) ?? projectState;
     devState = ps;
     const rev = ps?.revision ?? 1;
-    const defaultTitle = copy("结合项目源码梳理表达", "Project Code Walkthrough");
-    const defaultReason = copy(
-      "对照你的项目文件与实际实现，帮助你打磨面试讲法与追问应对。",
-      "Grounds your interview narrative in verified repository files and implementation details.",
-    );
+    const spans = ps?.signals?.code_span_count ?? ps?._debug?.signals?.code_span_count;
+    const hasCode = typeof spans === "number" && Number.isSafeInteger(spans) && spans > 0;
     pillLabel = copy("项目深挖", "Project Deep-Dive");
-    title = ps
-      ? cleanCoachCopy(en ? ps.coach_title_en ?? ps.title_en : ps.coach_title_zh ?? ps.title_zh, defaultTitle)
-      : defaultTitle;
-    reason = ps
-      ? cleanCoachCopy(en ? ps.coach_reason_en ?? ps.reason_en : ps.coach_reason_zh ?? ps.reason_zh, defaultReason)
-      : defaultReason;
+    // A stored workflow step describes intent. It cannot certify an active tool call or verified code.
+    if (projectReplyFailed) {
+      title = copy("本轮回复未完成", "Reply incomplete");
+      reason = copy("请查看下方提示后重试。", "Check the message below before retrying.");
+    } else if (hasCode) {
+      title = copy(`记录中含 ${spans} 条代码引用`, `Recorded code references: ${spans}`);
+      reason = copy("可以对照引用讨论实现，个人贡献还需单独说明。", "Use the references to discuss the implementation and describe your own contribution separately.");
+    } else if (ps?.transition === "LOCATE_ENTRY_SYMBOLS" || ps?.signals?.project_bound === true) {
+      title = copy("源码证据待补充", "Code evidence needed");
+      reason = copy("当前没有可引用的源码片段，无法核实实现。", "No source excerpts are available to check the implementation.");
+    } else {
+      title = copy("梳理项目经历", "Discuss your project");
+      reason = copy("可以从你的职责、关键取舍和验证结果说起。", "Start with your role, key trade-offs and how you verified the outcome.");
+    }
     badgeText = `${ps?._debug?.badge_code ?? ps?.badge_code ?? "INIT -> LOCATE"} (rev=${rev})`;
     exitLabel = copy("退出项目深挖", "Exit project");
   }
@@ -170,7 +177,7 @@ export function ConditionalWorkflowBanner({
       <div className="cp-cond-banner__main">
         <strong className="cp-cond-banner__title">{title}</strong>
         <span className="cp-cond-banner__reason">{reason}</span>
-        {isDeveloper && devSummary && (
+        {isDeveloper && (
           <details
             data-testid="dev-lens-signals"
             style={{
@@ -186,8 +193,7 @@ export function ConditionalWorkflowBanner({
                 fontFamily: "var(--cp-font-mono, monospace)",
               }}
             >
-              {copy("开发者语义信号", "Developer Signals")} · {devSummary.source}
-              {devSummary.transition ? ` · ${devSummary.transition}` : ""}
+              {copy("查看开发者诊断", "Developer diagnostics")}
             </summary>
             <div
               style={{
@@ -203,7 +209,11 @@ export function ConditionalWorkflowBanner({
                 gap: "6px 12px",
               }}
             >
-              {devSummary.items.map(([k, v]) => (
+              <code className="cp-cond-banner__code cp-tabular" data-testid="dev-lens-badge">
+                {badgeText}
+              </code>
+              {devSummary && <span>{devSummary.source} {devSummary.transition}</span>}
+              {devSummary?.items.map(([k, v]) => (
                 <span key={k}>
                   <span style={{ color: "#94a3b8" }}>{k}=</span>
                   <span>{v}</span>
@@ -215,19 +225,6 @@ export function ConditionalWorkflowBanner({
       </div>
 
       <div className="cp-cond-banner__meta">
-        {isDeveloper && (
-          <code
-            className="cp-cond-banner__code cp-tabular"
-            data-testid="dev-lens-badge"
-            style={{
-              background: "#0f172a",
-              color: "#e2e8f0",
-              borderColor: "#334155",
-            }}
-          >
-            {badgeText}
-          </code>
-        )}
         {onExitMode && (
           <button
             type="button"

@@ -650,6 +650,12 @@ def test_b3_b9_deterministic_evaluators_honest_cap_clarify_limit_and_project_sub
         project_id=7, sources=[], question="梳理我的项目", action="project"
     )
     assert ev_locate.transition == "LOCATE_ENTRY_SYMBOLS"
+    assert "没有可引用的源码片段" in ev_locate.coach_reason_zh
+    ev_gap, _ = evaluate_project_subagent_signals(
+        project_id=7, sources=[{"kind": "scope_gap"}], question="梳理我的项目", action="project"
+    )
+    assert ev_gap.signals["code_span_count"] == 0
+    assert ev_gap.coach_title_zh == ev_locate.coach_title_zh
 
     ev_chain, _ = evaluate_project_subagent_signals(
         project_id=7,
@@ -658,6 +664,8 @@ def test_b3_b9_deterministic_evaluators_honest_cap_clarify_limit_and_project_sub
         action="project",
     )
     assert ev_chain.transition == "TRACE_CALL_CHAIN"
+    assert "含 1 条代码引用" in ev_chain.coach_title_zh
+    assert "verified" not in ev_chain.coach_reason_en
 
     ev_remed, _ = evaluate_project_subagent_signals(
         project_id=7,
