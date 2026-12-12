@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 import hashlib
+import math
 import os
 from typing import Any
 
@@ -122,8 +123,8 @@ def _parse_optional_limit(raw: Any) -> float | None:
     try:
         val = float(raw)
     except (TypeError, ValueError):
-        return None
-    return val if val >= 0 else None
+        return 0.0
+    return val if math.isfinite(val) and val >= 0 else 0.0
 
 
 async def get_spend_fuse_status(
@@ -168,7 +169,7 @@ async def get_spend_fuse_status(
                     PrivateModelCall.is_eval.is_(False),
                 )
             )
-            if isinstance(raw_nano, (Decimal, int, float)) and not isinstance(raw_nano, bool):
+            if isinstance(raw_nano, (Decimal, int, float)) and not isinstance(raw_nano, bool) and math.isfinite(float(raw_nano)) and raw_nano >= 0:
                 spent_cny = round(float(raw_nano) / NANO_CNY, 6)
             else:
                 manual_tripped = True
