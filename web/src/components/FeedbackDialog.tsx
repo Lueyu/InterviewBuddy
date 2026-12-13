@@ -29,11 +29,15 @@ export default function FeedbackDialog({
   triggerClassName = 'btn feedback-entry',
   triggerLabelClassName,
   triggerTestId,
+  hideTrigger = false,
+  openSignal = 0,
 }: {
   send: SendFeedback;
   triggerClassName?: string;
   triggerLabelClassName?: string;
   triggerTestId?: string;
+  hideTrigger?: boolean;
+  openSignal?: number;
 }) {
   const t = useT();
   const id = useId();
@@ -71,6 +75,15 @@ export default function FeedbackDialog({
       request.current?.abort();
     };
   }, [clearPrivateState]);
+
+  useEffect(() => {
+    if (!openSignal) return;
+    if (dialog.current && !dialog.current.open) {
+      dialog.current.showModal?.();
+    }
+    setOpen(true);
+    tabButtons.current[0]?.focus();
+  }, [openSignal]);
 
   const message = draft.trim();
   const length = Array.from(message).length;
@@ -137,15 +150,17 @@ export default function FeedbackDialog({
   }
 
   return <>
-    <button ref={trigger} className={triggerClassName} type="button" aria-haspopup="dialog"
-      data-testid={triggerTestId}
-      title={t('shell.feedback')}
-      aria-label={t('shell.feedback')}
-      aria-controls={id} aria-expanded={open} onClick={() => {
-        dialog.current?.showModal();
-        setOpen(true);
-        tabButtons.current[0]?.focus();
-      }}>{triggerLabelClassName ? <span className={triggerLabelClassName}>{t('shell.feedback')}</span> : t('shell.feedback')}<span className={triggerLabelClassName ? undefined : 'feedback-entry-icon'} aria-hidden="true">✉</span></button>
+    {!hideTrigger && (
+      <button ref={trigger} className={triggerClassName} type="button" aria-haspopup="dialog"
+        data-testid={triggerTestId}
+        title={t('shell.feedback')}
+        aria-label={t('shell.feedback')}
+        aria-controls={id} aria-expanded={open} onClick={() => {
+          dialog.current?.showModal();
+          setOpen(true);
+          tabButtons.current[0]?.focus();
+        }}>{triggerLabelClassName ? <span className={triggerLabelClassName}>{t('shell.feedback')}</span> : t('shell.feedback')}<span className={triggerLabelClassName ? undefined : 'feedback-entry-icon'} aria-hidden="true">✉</span></button>
+    )}
     <dialog ref={dialog} className="feedback-dialog" id={id} aria-labelledby={id + '-title'}
       onClose={() => {
         setOpen(false);

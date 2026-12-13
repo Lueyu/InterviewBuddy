@@ -1659,3 +1659,96 @@ async def test_asr_settings(
         return await test_asr_connection(cfg)
     except AsrError as exc:
         raise HTTPException(exc.status_code, {"code": exc.code, "message": exc.message}) from exc
+
+
+class TtsUpdate(BaseModel):
+    provider: str = "minimax"
+    base_url: str = "https://api.minimaxi.com/v1/t2a_v2"
+    model: str = "speech-2.6-hd"
+    voice: str = "male-qn-jingying"
+    voice_secondary: str = "female-shaonv"
+    instructions: str = ""
+    api_key: str | None = None
+    sample_text: str | None = None
+
+
+@router.get("/settings/tts")
+async def get_tts_settings(
+    ws: Workspace = Depends(get_workspace),
+    session: AsyncSession = Depends(get_session),
+):
+    from app.platform.tts import serialize_tts_settings
+
+    return await serialize_tts_settings(session, ws.id)
+
+
+@router.put("/settings/tts")
+async def update_tts_settings(
+    body: TtsUpdate,
+    ws: Workspace = Depends(get_workspace),
+    session: AsyncSession = Depends(get_session),
+):
+    if ws.is_demo or ws.slug == "demo":
+        raise HTTPException(403, {"code": "DEMO_READ_ONLY", "message": "演示工作区仅支持只读浏览。"})
+    from app.platform.tts import TtsError, save_workspace_tts_settings
+
+    try:
+        return await save_workspace_tts_settings(
+            session,
+            ws.id,
+            provider=body.provider,
+            base_url=body.base_url,
+            model=body.model,
+            voice=body.voice,
+            voice_secondary=body.voice_secondary,
+            instructions=body.instructions,
+            api_key=body.api_key,
+        )
+    except TtsError as exc:
+        raise HTTPException(exc.status_code, {"code": exc.code, "message": exc.message}) from exc
+
+
+@router.delete("/settings/tts")
+async def reset_tts_settings(
+    ws: Workspace = Depends(get_workspace),
+    session: AsyncSession = Depends(get_session),
+):
+    if ws.is_demo or ws.slug == "demo":
+        raise HTTPException(403, {"code": "DEMO_READ_ONLY", "message": "演示工作区仅支持只读浏览。"})
+    from app.platform.tts import reset_workspace_tts_settings
+
+    return await reset_workspace_tts_settings(session, ws.id)
+
+
+@router.post("/settings/tts/test")
+async def test_tts_settings(
+    body: TtsUpdate | None = Body(default=None),
+    ws: Workspace = Depends(get_workspace),
+    session: AsyncSession = Depends(get_session),
+):
+    if ws.is_demo or ws.slug == "demo":
+        raise HTTPException(403, {"code": "DEMO_READ_ONLY", "message": "演示工作区不支持试听或外部调用。"})
+    from app.platform.tts import TtsError, resolve_workspace_tts_config, test_tts_connection
+
+    cfg = await resolve_workspace_tts_config(session, ws.id)
+    sample_text = "你好，这是 InterviewBuddy 真人播客音色试听，祝你面试顺利。"
+    voice_override: str | None = None
+    if body is not None:
+        cfg = {
+            **cfg,
+            "provider": body.provider or cfg.get("provider"),
+            "base_url": body.base_url or cfg.get("base_url"),
+            "model": body.model or cfg.get("model"),
+            "voice": body.voice or cfg.get("voice"),
+            "voice_secondary": body.voice_secondary or cfg.get("voice_secondary"),
+            "instructions": body.instructions if body.instructions is not None else cfg.get("instructions", ""),
+            "api_key": (body.api_key or "").strip() or cfg.get("api_key"),
+        }
+        if body.sample_text and body.sample_text.strip():
+            sample_text = body.sample_text.strip()[:120]
+        if body.voice and body.voice.strip():
+            voice_override = body.voice.strip()
+    try:
+        return await test_tts_connection(cfg, sample_text=sample_text, voice=voice_override)
+    except TtsError as exc:
+        raise HTTPException(exc.status_code, {"code": exc.code, "message": exc.message}) from exc

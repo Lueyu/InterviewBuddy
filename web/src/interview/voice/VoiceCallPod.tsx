@@ -58,22 +58,46 @@ const time = (n: number) => [Math.floor(n / 60), n % 60].map((v) => String(v).pa
 const primary = "cp-voice-pod__primary-btn";
 
 function Exhibit({ item }: { item: NonNullable<Practice["exhibit"]> }) {
-  return <details data-testid="voice-pod-exhibit-card" open>
-    <summary>{item.title}</summary>
-    {item.summary && <p>{item.summary}</p>}
-    {item.rows && <div className="vp-table"><table>
-      <thead><tr>{item.columns?.map((col, i) => <th key={i}>{col}</th>)}</tr></thead>
-      <tbody>{item.rows.map((row, i) => <tr key={i}>{row.map((cell, j) => <td key={j}>{cell}</td>)}</tr>)}</tbody>
-    </table></div>}
-    {item.lines && <pre>{item.lines.map((l) => l.code).join("\n")}</pre>}
-    {item.points?.map((point, i) => <p key={i}>
-      {Array.isArray(point) ? point.join(" · ") : [point.label, point.value, item.unit, point.delta].filter(v => v != null).join(" ")}
-    </p>)}
-  </details>;
+  return (
+    <details className="vp-exhibit" data-testid="voice-pod-exhibit-card" open>
+      <summary>{item.title}</summary>
+      {item.summary && <p>{item.summary}</p>}
+      {item.rows && (
+        <div className="vp-table">
+          <table>
+            <thead>
+              <tr>
+                {item.columns?.map((col, i) => (
+                  <th key={i}>{col}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {item.rows.map((row, i) => (
+                <tr key={i}>
+                  {row.map((cell, j) => (
+                    <td key={j}>{cell}</td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {item.lines && <pre>{item.lines.map((l) => l.code).join("\n")}</pre>}
+      {item.points?.map((point, i) => (
+        <p key={i}>
+          {Array.isArray(point)
+            ? point.join(" · ")
+            : [point.label, point.value, item.unit, point.delta].filter((v) => v != null).join(" ")}
+        </p>
+      ))}
+    </details>
+  );
 }
 
 export function VoiceCallPod({ sessionId, defaultDurationMinutes = 30, pressure, busy, english = false, onClose }: Props) {
-  const label = (zh: string, en: string) => english ? en : zh;
+  const label = (zh: string, en: string) => (english ? en : zh);
   const session = usePracticeSession(english);
   const { room, caps, demo, draft, edit, send, control, error, setError, pending, stale } = session;
   const [minutes, setMinutes] = useState(defaultDurationMinutes);
@@ -94,6 +118,7 @@ export function VoiceCallPod({ sessionId, defaultDurationMinutes = 30, pressure,
   const captureId = useRef(0);
   const interrupted = useRef(false);
   const textArea = useRef<HTMLTextAreaElement>(null);
+
   const active = room?.status === "active";
   const state = room?.state;
   const remaining = Math.max(0, (state?.duration_minutes ?? minutes) * 60 - session.seconds);
@@ -104,6 +129,16 @@ export function VoiceCallPod({ sessionId, defaultDurationMinutes = 30, pressure,
   const editing = typing || !!draft.transcript || !!pending || stale;
   const subtitle = room?.interviewer_text || "";
   const degraded = room?.generation_mode === "degraded_no_llm";
+  const orbState = recording
+    ? "recording"
+    : capture === "transcribing" || capture === "asking" || session.busy
+      ? "thinking"
+      : playing
+        ? "speaking"
+        : active
+          ? "ready"
+          : "setup";
+
   const reasons: Record<string, string> = {
     unconfirmed: label("上次调用结果未知，已保留作答且未再次请求模型", "Previous call unconfirmed. Answer saved without another model request"),
     missing_key: label("未配置面试模型", "No interview model configured"),
@@ -117,30 +152,37 @@ export function VoiceCallPod({ sessionId, defaultDurationMinutes = 30, pressure,
     playId.current++;
     player.stop();
   }, [player]);
+
   const stop = useCallback(() => {
     cancelPlayback();
     setPlaying(false);
   }, [cancelPlayback]);
-  const play = useCallback(async (room: Practice, gesture = false) => {
-    if (!room.interviewer_text || document.visibilityState === "hidden") return;
-    const id = ++playId.current;
-    setPlaying(true);
-    setError("");
-    try {
-      if (gesture && !(await player.unlock())) throw new VoiceMediaError("blocked");
-      if (playId.current !== id) return;
-      await player.play(signal => speakText(room.interviewer_text, signal),
-        [room.session_id, room.state.version, room.interviewer_text].join("/"));
-    } catch (e) {
-      if (playId.current === id) {
-        setError(voiceErrorMessage(e, english));
-        setAutoPlay(false);
-        setHidden(false);
+
+  const play = useCallback(
+    async (targetRoom: Practice, gesture = false) => {
+      if (!targetRoom.interviewer_text || document.visibilityState === "hidden") return;
+      const id = ++playId.current;
+      setPlaying(true);
+      setError("");
+      try {
+        if (gesture && !(await player.unlock())) throw new VoiceMediaError("blocked");
+        if (playId.current !== id) return;
+        await player.play(
+          (signal) => speakText(targetRoom.interviewer_text, signal),
+          [targetRoom.session_id, targetRoom.state.version, targetRoom.interviewer_text].join("/"),
+        );
+      } catch (e) {
+        if (playId.current === id) {
+          setError(voiceErrorMessage(e, english));
+          setAutoPlay(false);
+          setHidden(false);
+        }
+      } finally {
+        if (playId.current === id) setPlaying(false);
       }
-    } finally {
-      if (playId.current === id) setPlaying(false);
-    }
-  }, [english, player, setError]);
+    },
+    [english, player, setError],
+  );
 
   useEffect(() => {
     const node = dialog.current;
@@ -151,7 +193,7 @@ export function VoiceCallPod({ sessionId, defaultDurationMinutes = 30, pressure,
       setHidden(false);
       interrupted.current = true;
       recorder.stop();
-      setCapture(current => current === "asking" ? "idle" : current);
+      setCapture((current) => (current === "asking" ? "idle" : current));
     }
     document.addEventListener("visibilitychange", interrupt);
     return () => {
@@ -162,6 +204,7 @@ export function VoiceCallPod({ sessionId, defaultDurationMinutes = 30, pressure,
       node?.close?.();
     };
   }, [cancelPlayback, recorder, stop]);
+
   useEffect(() => {
     setChecks(room?.calibration_questions ?? []);
     setHidden(false);
@@ -174,7 +217,7 @@ export function VoiceCallPod({ sessionId, defaultDurationMinutes = 30, pressure,
     if (accepted) {
       setTyping(false);
       setClip(undefined);
-      if (autoPlay) void play(accepted);
+      if (autoPlay && caps?.tts_configured) void play(accepted);
     }
   }
 
@@ -187,7 +230,11 @@ export function VoiceCallPod({ sessionId, defaultDurationMinutes = 30, pressure,
     try {
       const result = await transcribeClip(file, task.signal, english);
       if (task.signal.aborted) return;
-      const answer = { transcript: result.text, raw_transcript: result.raw_transcript || result.text, corrections: result.corrections };
+      const answer = {
+        transcript: result.text,
+        raw_transcript: result.raw_transcript || result.text,
+        corrections: result.corrections,
+      };
       setClip(undefined);
       if (review || interrupted.current || document.visibilityState === "hidden") {
         edit(answer);
@@ -205,17 +252,22 @@ export function VoiceCallPod({ sessionId, defaultDurationMinutes = 30, pressure,
   async function mic() {
     if (recording) return recorder.stop();
     if (capturing || locked || stale) return;
+    // Barge-in: tapping mic while interviewer is speaking immediately interrupts playback
     stop();
     const id = ++captureId.current;
     interrupted.current = false;
     setCapture("asking");
     setError("");
-    const ok = await recorder.start(file => void transcribe(file), e => {
-      setCapture("idle");
-      setError(voiceErrorMessage(e, english));
-    }, Math.min(180, remaining));
+    const ok = await recorder.start(
+      (file) => void transcribe(file),
+      (e) => {
+        setCapture("idle");
+        setError(voiceErrorMessage(e, english));
+      },
+      Math.min(180, remaining),
+    );
     if (ok) setStartedAt(Date.now());
-    if (id === captureId.current) setCapture(c => c === "asking" ? (ok ? "recording" : "idle") : c);
+    if (id === captureId.current) setCapture((c) => (c === "asking" ? (ok ? "recording" : "idle") : c));
   }
 
   function cancel() {
@@ -228,11 +280,27 @@ export function VoiceCallPod({ sessionId, defaultDurationMinutes = 30, pressure,
 
   async function transition(op: string) {
     stop();
-    const result = await control(op, op === "start" ? {
-      session_id: sessionId, duration_minutes: minutes,
-      pressure: pressure === "stress" ? "realistic" : pressure === "gentle" ? "gentle" : "normal",
-    } : {});
-    if (result && (op === "start" || op === "resume") && autoPlay) void play(result);
+    let shouldSpeak = autoPlay;
+    if ((op === "start" || op === "resume") && caps?.tts_configured && !autoPlay) {
+      const unlocked = await player.unlock().catch(() => false);
+      if (unlocked) {
+        setAutoPlay(true);
+        shouldSpeak = true;
+      }
+    }
+    const result = await control(
+      op,
+      op === "start"
+        ? {
+            session_id: sessionId,
+            duration_minutes: minutes,
+            pressure: pressure === "stress" ? "realistic" : pressure === "gentle" ? "gentle" : "normal",
+          }
+        : {},
+    );
+    if (result && (op === "start" || op === "resume") && shouldSpeak && caps?.tts_configured) {
+      void play(result);
+    }
   }
 
   function exit() {
@@ -242,143 +310,486 @@ export function VoiceCallPod({ sessionId, defaultDurationMinutes = 30, pressure,
     onClose?.(room?.session_id);
   }
 
-  const durations = [10, 25].includes(defaultDurationMinutes) ? [10, 15, 25] : [15, 30, 45];
-  const prompt = label("口述练习", "Voice practice");
-  return <dialog ref={dialog} className="cp-voice-pod" data-testid="voice-call-pod" aria-label={prompt}
-    onCancel={event => { event.preventDefault(); exit(); }}>
-    <div className="vp-content">
-      <header className="vp-head">
-        <span>{prompt}</span>
-        <span data-testid="voice-pod-clock">{room ? time(remaining) : label("不计分", "Unscored")}</span>
-        <button type="button" disabled={capturing || session.busy} onClick={exit} data-testid="voice-pod-close-btn">{label("退出", "Exit")}</button>
-      </header>
-      {!room && <section className="vp-question">
-        <small>{label("模拟面试  /  练习", "Mock interview  /  Practice")}</small>
-        <h2>{label("把想法说清楚。", "Talk it through.")}</h2>
-        <p>{demo ? label("演示空间仅供浏览，登录后即可练习。", "Sign in to practice outside the read-only demo.")
-          : label("可用语音或文字回答。练习不会计入正式成绩。", "Speak or type. Practice does not count towards your scores.")}</p>
-      </section>}
-      {room && state && <section className="vp-question" aria-live="polite">
-        {room.status === "SUBMITTED" ? <section data-testid="voice-pod-confirm-panel">
-          <h2>{label("核对练习记录", "Review practice")}</h2>
-          <p>{label("确认后仅保存练习记录。空白题会标为未回答。", "This saves practice only. Empty answers remain unanswered.")}</p>
-          {checks.map((check, i) => <label key={check.order_no}>{check.title}
-            <textarea data-testid={"voice-pod-confirm-input-" + check.order_no} value={check.transcript} disabled={locked}
-              onChange={event => setChecks(checks.map((c, j) => i === j ? { ...c, transcript: event.target.value } : c))} />
-          </label>)}
-          <button type="button" className={primary} data-testid="voice-pod-confirm-submit-btn" disabled={locked}
-            onClick={() => void control("confirm-transcript", { confirmations: checks.map(({ order_no, transcript }) => ({ order_no, transcript })) })}>
-            {label("确认练习记录", "Confirm practice")}
+  const durations = [10, 15, 25].includes(defaultDurationMinutes) ? [10, 15, 25] : [15, 30, 45];
+  const prompt = label("真人语音面", "Voice Studio");
+  const statusLine =
+    orbState === "recording"
+      ? label("正在收音 · 说完再点一次", "Listening · tap again when done")
+      : orbState === "speaking"
+        ? label("面试官正在提问 · 点麦克风可随时打断", "Interviewer speaking · tap mic to interrupt")
+        : orbState === "thinking"
+          ? capture === "transcribing"
+            ? label("正在转写口述…", "Transcribing…")
+            : label("面试官思考追问中…", "Thinking…")
+          : active
+            ? label("轮到你作答", "Your turn")
+            : "";
+
+  const audioNotReady = !demo && caps && (!caps.tts_configured || !caps.asr_configured);
+
+  return (
+    <dialog
+      ref={dialog}
+      className="cp-voice-pod"
+      data-testid="voice-call-pod"
+      data-orb-state={orbState}
+      aria-label={prompt}
+      onCancel={(event) => {
+        event.preventDefault();
+        exit();
+      }}
+    >
+      <div className="vp-content">
+        <header className="vp-head">
+          <span className="vp-head-title">
+            <i className={`vp-status-dot is-${orbState}`} aria-hidden="true" />
+            <span>{prompt}</span>
+          </span>
+          <span className="vp-head-clock" data-testid="voice-pod-clock">
+            {room ? time(remaining) : label("不计分", "Unscored")}
+          </span>
+          <button
+            type="button"
+            disabled={capturing || session.busy}
+            onClick={exit}
+            data-testid="voice-pod-close-btn"
+          >
+            {label("退出", "Exit")}
           </button>
-        </section> : room.status === "COMPLETED" ? <section data-testid="voice-pod-battle-report">
-          <h2>{label("练习已完成", "Practice complete")}</h2>
-          <p>{label("本场为练习，未做独立测评，不更新能力画像。", "Practice only. No score or skills update.")}</p>
-          <p>
-            {label("有效作答轮次", "Answered turns")} · {room.battle_report?.valid_answer_count ?? 0}
-            {(room.battle_report?.calibration_results?.length ?? 0) > 0 &&
-              (room.battle_report?.calibration_results?.length ?? 0) !== (room.battle_report?.valid_answer_count ?? 0)
-              ? label(
-                  `（含开场与追问；已核对结构化题 ${room.battle_report?.calibration_results?.length ?? 0} 题）`,
-                  ` (incl. opening/follow-ups; ${room.battle_report?.calibration_results?.length ?? 0} structured items confirmed)`,
-                )
-              : ""}
-          </p>
-          {room.battle_report?.calibration_results?.map(q => <details key={q.order_no}>
-            <summary>{q.title}</summary><p>{q.transcript || label("未回答", "Unanswered")}</p>
-          </details>)}
-          <p data-testid="voice-pod-cost-summary">{label("本场费用未知", "Cost unknown")}</p>
-        </section> : <>
-          {room.status !== "finishing" && <small>{label("第 " + (state.current_question_index + 1) + " 题", "Question " + (state.current_question_index + 1))} / {state.question_count}</small>}
-          <h2 data-testid="voice-pod-subtitle-box" data-blurred={String(hidden)}>
-            {hidden ? label("字幕已隐藏", "Subtitles hidden") : renderFormattedSubtitle(subtitle || label("题单已答完", "All questions answered"))}
-          </h2>
-          {active && <div className="vp-row">
-            {caps?.tts_configured && <button type="button" data-testid="voice-pod-play-btn" disabled={capturing || locked}
-              onClick={() => { if (playing) stop(); else void play(room, true); }}>
-              {playing ? label("停止播放", "Stop") : label("播放题目", "Play question")}
-            </button>}
-            <button type="button" data-testid="voice-pod-veil-toggle" onClick={() => setHidden(!hidden)}>{hidden ? label("显示字幕", "Show") : label("隐藏字幕", "Hide")}</button>
-            <button type="button" disabled={locked || capturing || stale || state.hint_requested || remaining === 0}
-              data-testid="voice-pod-stuck-btn" onClick={() => { stop(); void send(emptyAnswer, true); }}>
-              {label("给我提示", "Hint")}
+        </header>
+
+        {!room && (
+          <section className="vp-question vp-setup-stage">
+            <div
+              className="vp-orb-stage is-setup"
+              data-testid="voice-pod-acoustic-orb"
+              data-state="setup"
+              role="img"
+              aria-label={prompt}
+            >
+              <span className="vp-orb-ring vp-orb-ring--outer" />
+              <span className="vp-orb-ring vp-orb-ring--inner" />
+              <span className="vp-orb-core">
+                <span className="vp-orb-bars" aria-hidden="true">
+                  <i /><i /><i /><i /><i />
+                </span>
+              </span>
+            </div>
+            <small>{label("模拟面试 · 通话级练习", "Live Voice Practice")}</small>
+            <h2>{label("把想法说清楚。", "Talk it through.")}</h2>
+            <p className="vp-setup-sub">
+              {demo
+                ? label("演示空间仅供浏览，切回个人工作台即可开始语音面。", "Switch to your personal workspace to practice.")
+                : label("逐轮口述追问，随时开口打断，不计入正式成绩。", "Natural follow-ups with instant barge-in. Unscored practice.")}
+            </p>
+            {audioNotReady && (
+              <a
+                className="vp-setup-link"
+                href="/settings?tab=models&focus=tts"
+                data-testid="voice-pod-setup-audio-link"
+              >
+                {label("配置真人音色与语音转写 →", "Configure natural voice & ASR →")}
+              </a>
+            )}
+          </section>
+        )}
+
+        {room && state && (
+          <section className="vp-question" aria-live="polite">
+            {room.status === "SUBMITTED" ? (
+              <section data-testid="voice-pod-confirm-panel">
+                <h2>{label("核对练习记录", "Review practice")}</h2>
+                <p>{label("确认后仅保存练习记录，空白题标为未回答。", "Saves practice notes only. Empty items stay unanswered.")}</p>
+                {checks.map((check, i) => (
+                  <label key={check.order_no}>
+                    {check.title}
+                    <textarea
+                      data-testid={"voice-pod-confirm-input-" + check.order_no}
+                      value={check.transcript}
+                      disabled={locked}
+                      onChange={(event) =>
+                        setChecks(checks.map((c, j) => (i === j ? { ...c, transcript: event.target.value } : c)))
+                      }
+                    />
+                  </label>
+                ))}
+                <button
+                  type="button"
+                  className={primary}
+                  data-testid="voice-pod-confirm-submit-btn"
+                  disabled={locked}
+                  onClick={() =>
+                    void control("confirm-transcript", {
+                      confirmations: checks.map(({ order_no, transcript }) => ({ order_no, transcript })),
+                    })
+                  }
+                >
+                  {label("确认练习记录", "Confirm practice")}
+                </button>
+              </section>
+            ) : room.status === "COMPLETED" ? (
+              <section data-testid="voice-pod-battle-report">
+                <h2>{label("练习已完成", "Practice complete")}</h2>
+                <p>{label("本场为练习，未做独立测评，不更新能力画像。", "Practice only. No score or skills update.")}</p>
+                <p>
+                  {label("有效作答轮次", "Answered turns")} · {room.battle_report?.valid_answer_count ?? 0}
+                  {(room.battle_report?.calibration_results?.length ?? 0) > 0 &&
+                  (room.battle_report?.calibration_results?.length ?? 0) !== (room.battle_report?.valid_answer_count ?? 0)
+                    ? label(
+                        `（含开场与追问；已核对结构化题 ${room.battle_report?.calibration_results?.length ?? 0} 题）`,
+                        ` (incl. opening/follow-ups; ${room.battle_report?.calibration_results?.length ?? 0} structured items confirmed)`,
+                      )
+                    : ""}
+                </p>
+                {room.battle_report?.calibration_results?.map((q) => (
+                  <details key={q.order_no}>
+                    <summary>{q.title}</summary>
+                    <p>{q.transcript || label("未回答", "Unanswered")}</p>
+                  </details>
+                ))}
+                <p className="vp-cost-footnote" data-testid="voice-pod-cost-summary">
+                  {label("本场费用未知", "Cost unknown")}
+                </p>
+              </section>
+            ) : (
+              <>
+                <div className="vp-call-hero">
+                  <div
+                    className={`vp-orb-stage is-${orbState}`}
+                    data-testid="voice-pod-acoustic-orb"
+                    data-state={orbState}
+                    role="img"
+                    aria-label={statusLine || prompt}
+                  >
+                    <span className="vp-orb-ring vp-orb-ring--outer" />
+                    <span className="vp-orb-ring vp-orb-ring--inner" />
+                    <span className="vp-orb-core">
+                      <span className="vp-orb-bars" aria-hidden="true">
+                        <i /><i /><i /><i /><i />
+                      </span>
+                    </span>
+                  </div>
+                  <div className="vp-call-meta">
+                    {room.status !== "finishing" && (
+                      <small className="vp-q-counter">
+                        {label("第 " + (state.current_question_index + 1) + " 题", "Q" + (state.current_question_index + 1))} / {state.question_count}
+                      </small>
+                    )}
+                    {statusLine && <span className="vp-call-status-pill">{statusLine}</span>}
+                  </div>
+                </div>
+
+                <div className="vp-subtitle-card">
+                  <h2 data-testid="voice-pod-subtitle-box" data-blurred={String(hidden)}>
+                    {hidden
+                      ? label("字幕已收起，专注倾听", "Subtitles hidden")
+                      : renderFormattedSubtitle(subtitle || label("题单已答完", "All questions answered"))}
+                  </h2>
+
+                  {active && (
+                    <div className="vp-row vp-sub-tools">
+                      {caps?.tts_configured && (
+                        <button
+                          type="button"
+                          data-testid="voice-pod-play-btn"
+                          disabled={capturing || locked}
+                          onClick={() => {
+                            if (playing) stop();
+                            else void play(room, true);
+                          }}
+                        >
+                          {playing ? label("停止播报", "Stop") : label("重听题目", "Replay")}
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        data-testid="voice-pod-veil-toggle"
+                        onClick={() => setHidden(!hidden)}
+                      >
+                        {hidden ? label("显示字幕", "Show") : label("隐藏字幕", "Hide")}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={locked || capturing || stale || state.hint_requested || remaining === 0}
+                        data-testid="voice-pod-stuck-btn"
+                        onClick={() => {
+                          stop();
+                          void send(emptyAnswer, true);
+                        }}
+                      >
+                        {label("给我提示", "Hint")}
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                {room.status !== "finishing" && room.exhibit && <Exhibit item={room.exhibit} />}
+                {state.hint && (
+                  <p className="vp-hint-box" data-testid="voice-pod-stuck-hint">
+                    {state.hint}
+                  </p>
+                )}
+                {degraded && (
+                  <p data-testid="voice-pod-degrade-badge">
+                    {reasons[room.degraded_reason ?? ""] || reasons.upstream}
+                    {label("，可按题单继续练习。", ". Continue with the question list.")}
+                  </p>
+                )}
+                {room.status === "paused" && <p>{label("已暂停，计时已停止。", "Paused. Clock stopped.")}</p>}
+                {active && !remaining && <p>{label("时间已到。", "Time is up.")}</p>}
+              </>
+            )}
+          </section>
+        )}
+
+        <div className="vp-actions">
+          {error && <p role="alert">{error}</p>}
+          {!demo && !session.ready && !session.busy && (
+            <button type="button" className={primary} onClick={session.reload}>
+              {label("重新同步", "Reconnect")}
             </button>
-          </div>}
-          {room.status !== "finishing" && room.exhibit && <Exhibit item={room.exhibit} />}
-          {state.hint && <p data-testid="voice-pod-stuck-hint">{state.hint}</p>}
-          {degraded && <p data-testid="voice-pod-degrade-badge">
-            {reasons[room.degraded_reason ?? ""] || reasons.upstream}{label("，可按题单继续练习。", ". Continue with the question list.")}
-          </p>}
-          {room.status === "paused" && <p>{label("已暂停，计时已停止。", "Paused. The clock is stopped.")}</p>}
-          {active && !remaining && <p>{label("时间已到。", "Time is up.")}</p>}
-        </>}
-      </section>}
-      <div className="vp-actions">
-        {error && <p role="alert">{error}</p>}
-        {!demo && !session.ready && !session.busy && <button type="button" className={primary} onClick={session.reload}>
-          {label("重新同步", "Reconnect")}
-        </button>}
-        {pending && !session.busy && <button type="button" className={primary} data-testid="voice-pod-retry-turn"
-          onClick={() => void session.retry()?.then(result => { if (result) setTyping(false); })}>{label("重试本轮", "Retry this turn")}</button>}
-        {!room && !demo && session.ready && <>
-          <div className="vp-row">{durations.map(m => <button key={m} type="button" aria-pressed={minutes === m} disabled={locked}
-            data-testid={"voice-pod-duration-" + m} onClick={() => setMinutes(m)}>{m}{label(" 分钟", " min")}</button>)}</div>
-          <button className={primary} type="button" data-testid="voice-pod-start-btn" disabled={locked || busy} onClick={() => void transition("start")}>
-            {label("开始练习", "Start practice")}
-          </button>
-          <p>{label("录音由语音服务转写，文字用于生成追问。开启播报会将题目发给语音服务。", "Audio is sent for transcription and text for follow-ups. Playback sends the question to the speech provider.")}</p>
-        </>}
-        {room && state && (active || room.status === "paused" || room.status === "finishing") && <>
-          {stale && <p role="alert">{label("题目已更新。请先复制旧草稿，再清除。", "Question changed. Copy the previous draft before clearing it.")}</p>}
-          {active && editing && <textarea aria-label={label("我的回答", "My answer")} ref={textArea}
-            data-testid="voice-pod-review-textarea" value={draft.transcript} readOnly={locked || capturing || stale}
-            placeholder={label("输入回答，确认后发送", "Type your answer")} maxLength={12000}
-            onChange={e => edit({ ...draft, transcript: e.target.value })} />}
-          {active && !locked && !stale && (remaining > 0 || capturing) && <>
-            {clip && !capturing && !editing && <button type="button" data-testid="voice-pod-retry-asr" onClick={() => void transcribe(clip)}>
-              {label("重试转写", "Retry transcription")}
-            </button>}
-            {!editing && !capturing && <div className="vp-row">
-              {caps?.asr_configured && <button type="button" data-testid="voice-pod-review-toggle" aria-pressed={review} onClick={() => setReview(!review)}>
-                {review ? label("发送前确认", "Review first") : label("说完直接发", "Send directly")}
-              </button>}
-              {caps?.tts_configured && <button type="button" aria-pressed={autoPlay} onClick={() => {
-                if (autoPlay) { stop(); setAutoPlay(false); }
-                else void player.unlock().then(ok => {
-                  if (ok) setAutoPlay(true);
-                  else setError(voiceErrorMessage(new VoiceMediaError("blocked"), english));
-                });
-              }}>{autoPlay ? label("自动播报", "Auto-play") : label("仅看字幕", "Text only")}</button>}
-            </div>}
-            {capturing || (!editing && caps?.asr_configured) ? <button type="button" className={primary} data-testid="voice-pod-mic-btn"
-              disabled={capturing && !recording} onClick={() => void mic()}>
-              {recording ? label("说完", "Done") + " · " + time(Math.max(0, Math.floor((Date.now() - startedAt) / 1000))) : capture === "asking" ? label("等待麦克风…", "Waiting…") :
-                capture === "transcribing" ? label("正在转写…", "Transcribing…") : label("点击说", "Tap to speak")}
-            </button> : editing ? <button type="button" className={primary} data-testid="voice-pod-confirm-send-btn"
-              disabled={!draft.transcript.trim()} onClick={() => void submit(draft)}>{label("确认发送", "Send answer")}</button>
-              : <p>{label("转写暂不可用，请打字回答。", "Transcription unavailable. Type your answer.")}</p>}
-          </>}
-          {room.status === "paused" && <button type="button" data-testid="voice-pod-resume-btn" className={primary} disabled={locked}
-            onClick={() => void transition("resume")}>{label("继续练习", "Resume")}</button>}
-          <div className="vp-row">
-            {capturing ? <button type="button" onClick={cancel}>{label("取消录音", "Cancel")}</button> : <>
-              {active && !editing && <button type="button" data-testid="voice-pod-type-btn" disabled={locked || !remaining}
-                className={!caps?.asr_configured ? primary : ""} onClick={() => {
-                  stop(); setTyping(true); window.requestAnimationFrame?.(() => textArea.current?.focus());
-                }}>{label("打字回答", "Type answer")}</button>}
-              {active && editing && <button type="button" disabled={locked} onClick={() => { edit(emptyAnswer); setTyping(false); }}>
-                {label("清除草稿", "Clear draft")}
-              </button>}
-              {active && <button type="button" data-testid="voice-pod-pause-btn" disabled={locked} onClick={() => void transition("pause")}>{label("暂停", "Pause")}</button>}
-              {active && canExtend && <button type="button" data-testid="voice-pod-extend-btn" disabled={locked} onClick={() => void transition("extend")}>{label("延长 10 分钟", "+10 min")}</button>}
-              <button type="button" data-testid="voice-pod-finish-btn" disabled={locked} onClick={() => {
-                if ((draft.transcript || clip) && !window.confirm(label("还有未发送的内容，仍要结束吗？", "Finish without sending your draft?"))) return;
-                void transition("finish");
-              }}>{label("结束", "Finish")}</button>
-            </>}
-          </div>
-        </>}
-        {session.busy && <p role="status">{label("正在同步练习记录…", "Syncing practice…")}</p>}
+          )}
+          {pending && !session.busy && (
+            <button
+              type="button"
+              className={primary}
+              data-testid="voice-pod-retry-turn"
+              onClick={() =>
+                void session.retry()?.then((result) => {
+                  if (result) setTyping(false);
+                })
+              }
+            >
+              {label("重试本轮", "Retry this turn")}
+            </button>
+          )}
+
+          {!room && !demo && session.ready && (
+            <>
+              <div className="vp-row vp-duration-strip">
+                {durations.map((m) => (
+                  <button
+                    key={m}
+                    type="button"
+                    aria-pressed={minutes === m}
+                    disabled={locked}
+                    data-testid={"voice-pod-duration-" + m}
+                    onClick={() => setMinutes(m)}
+                  >
+                    {m}
+                    {label(" 分钟", " min")}
+                  </button>
+                ))}
+              </div>
+              <button
+                className={primary}
+                type="button"
+                data-testid="voice-pod-start-btn"
+                disabled={locked || busy}
+                onClick={() => void transition("start")}
+              >
+                {label("开始语音面试", "Start voice interview")}
+              </button>
+            </>
+          )}
+
+          {room && state && (active || room.status === "paused" || room.status === "finishing") && (
+            <>
+              {stale && (
+                <p role="alert">
+                  {label("题目已更新，请先复制旧草稿再清除。", "Question changed. Copy previous draft before clearing.")}
+                </p>
+              )}
+              {active && editing && (
+                <textarea
+                  aria-label={label("我的回答", "My answer")}
+                  ref={textArea}
+                  data-testid="voice-pod-review-textarea"
+                  value={draft.transcript}
+                  readOnly={locked || capturing || stale}
+                  placeholder={label("输入回答，确认后发送", "Type your answer")}
+                  maxLength={12000}
+                  onChange={(e) => edit({ ...draft, transcript: e.target.value })}
+                />
+              )}
+              {active && !locked && !stale && (remaining > 0 || capturing) && (
+                <>
+                  {clip && !capturing && !editing && (
+                    <button type="button" data-testid="voice-pod-retry-asr" onClick={() => void transcribe(clip)}>
+                      {label("重试转写", "Retry transcription")}
+                    </button>
+                  )}
+                  {!editing && !capturing && (
+                    <div className="vp-row vp-pref-pills">
+                      {caps?.asr_configured && (
+                        <button
+                          type="button"
+                          data-testid="voice-pod-review-toggle"
+                          aria-pressed={review}
+                          onClick={() => setReview(!review)}
+                        >
+                          {review ? label("发送前确认", "Review first") : label("说完直接发", "Auto-send")}
+                        </button>
+                      )}
+                      {caps?.tts_configured && (
+                        <button
+                          type="button"
+                          aria-pressed={autoPlay}
+                          onClick={() => {
+                            if (autoPlay) {
+                              stop();
+                              setAutoPlay(false);
+                            } else {
+                              void player.unlock().then((ok) => {
+                                if (ok) setAutoPlay(true);
+                                else setError(voiceErrorMessage(new VoiceMediaError("blocked"), english));
+                              });
+                            }
+                          }}
+                        >
+                          {autoPlay ? label("自动播报：开", "Auto-play: On") : label("自动播报：关", "Auto-play: Off")}
+                        </button>
+                      )}
+                    </div>
+                  )}
+
+                  {capturing || (!editing && caps?.asr_configured) ? (
+                    <button
+                      type="button"
+                      className={`${primary} vp-mic-cta${recording ? " is-recording" : ""}${playing ? " is-bargein" : ""}`}
+                      data-testid="voice-pod-mic-btn"
+                      disabled={capturing && !recording}
+                      onClick={() => void mic()}
+                    >
+                      {recording
+                        ? label("说完发送", "Done") + " · " + time(Math.max(0, Math.floor((Date.now() - startedAt) / 1000)))
+                        : capture === "asking"
+                          ? label("正在开启麦克风…", "Opening mic…")
+                          : capture === "transcribing"
+                            ? label("正在整理口述…", "Transcribing…")
+                            : playing
+                              ? label("点击打断并开口", "Tap to interrupt & speak")
+                              : label("点击开始回答", "Tap to speak")}
+                    </button>
+                  ) : editing ? (
+                    <button
+                      type="button"
+                      className={primary}
+                      data-testid="voice-pod-confirm-send-btn"
+                      disabled={!draft.transcript.trim()}
+                      onClick={() => void submit(draft)}
+                    >
+                      {label("确认发送", "Send answer")}
+                    </button>
+                  ) : (
+                    <div className="vp-no-asr-hint">
+                      <a href="/settings?tab=models&focus=tts" className="vp-setup-link">
+                        {label("未配置云端语音 · 去配置或直接打字 →", "Voice not configured · Setup or type →")}
+                      </a>
+                      <button
+                        type="button"
+                        data-testid="voice-pod-type-btn"
+                        disabled={locked || !remaining}
+                        className={primary}
+                        onClick={() => {
+                          stop();
+                          setTyping(true);
+                          window.requestAnimationFrame?.(() => textArea.current?.focus());
+                        }}
+                      >
+                        {label("打字回答", "Type answer")}
+                      </button>
+                    </div>
+                  )}
+                </>
+              )}
+
+              {room.status === "paused" && (
+                <button
+                  type="button"
+                  data-testid="voice-pod-resume-btn"
+                  className={primary}
+                  disabled={locked}
+                  onClick={() => void transition("resume")}
+                >
+                  {label("继续练习", "Resume")}
+                </button>
+              )}
+
+              <div className="vp-row vp-bottom-controls">
+                {capturing ? (
+                  <button type="button" onClick={cancel}>
+                    {label("取消录音", "Cancel")}
+                  </button>
+                ) : (
+                  <>
+                    {active && !editing && caps?.asr_configured && (
+                      <button
+                        type="button"
+                        data-testid="voice-pod-type-btn"
+                        disabled={locked || !remaining}
+                        onClick={() => {
+                          stop();
+                          setTyping(true);
+                          window.requestAnimationFrame?.(() => textArea.current?.focus());
+                        }}
+                      >
+                        {label("打字回答", "Type")}
+                      </button>
+                    )}
+                    {active && editing && (
+                      <button
+                        type="button"
+                        disabled={locked}
+                        onClick={() => {
+                          edit(emptyAnswer);
+                          setTyping(false);
+                        }}
+                      >
+                        {label("清除草稿", "Clear")}
+                      </button>
+                    )}
+                    {active && (
+                      <button
+                        type="button"
+                        data-testid="voice-pod-pause-btn"
+                        disabled={locked}
+                        onClick={() => void transition("pause")}
+                      >
+                        {label("暂停", "Pause")}
+                      </button>
+                    )}
+                    {active && canExtend && (
+                      <button
+                        type="button"
+                        data-testid="voice-pod-extend-btn"
+                        disabled={locked}
+                        onClick={() => void transition("extend")}
+                      >
+                        {label("+10 分钟", "+10m")}
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      data-testid="voice-pod-finish-btn"
+                      disabled={locked}
+                      onClick={() => {
+                        if ((draft.transcript || clip) && !window.confirm(label("还有未发送的内容，仍要结束吗？", "Finish without sending your draft?"))) {
+                          return;
+                        }
+                        void transition("finish");
+                      }}
+                    >
+                      {label("结束", "Finish")}
+                    </button>
+                  </>
+                )}
+              </div>
+            </>
+          )}
+          {session.busy && <p role="status">{label("正在同步…", "Syncing…")}</p>}
+        </div>
       </div>
-    </div>
-  </dialog>;
+    </dialog>
+  );
 }

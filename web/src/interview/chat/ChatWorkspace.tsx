@@ -118,6 +118,7 @@ import { ExamReviewPane, type ExamReviewAskPayload } from "../exam/ExamReviewPan
 import { HoldToTalkButton } from "../voice/HoldToTalkButton";
 import { useSentenceTts } from "../voice/useSentenceTts";
 import { VoiceCallPod } from "../voice/VoiceCallPod";
+import { SwipeCardDeck } from "../mobile/SwipeCardDeck";
 import "../voice/voice.css";
 import {
   trackReportChatBounce,
@@ -145,6 +146,7 @@ interface HeroStageSummary {
   targetLevel: string;
   hasProjects: boolean;
   hasJd: boolean;
+  hasHistory: boolean;
   evidenceTotal: number;
   todayTask: { id: number; title: string; est_minutes?: number } | null;
   topGap: { name: string; level: number | null; target_level: number | null } | null;
@@ -435,6 +437,7 @@ function Conversation({
     targetLevel: "",
     hasProjects: false,
     hasJd: false,
+    hasHistory: false,
     evidenceTotal: 0,
     todayTask: null,
     topGap: null,
@@ -694,9 +697,11 @@ function Conversation({
     Promise.all([
       api.get<DashboardHeroResponse>("/dashboard", ctrl?.signal).catch(() => null),
       api.get<{ items?: unknown[] }>("/projects", ctrl?.signal).catch(() => null),
-    ]).then(([dash, proj]) => {
+      api.get<{ items?: unknown[] }>(`${sessionsPath}?limit=1`, ctrl?.signal).catch(() => null),
+    ]).then(([dash, proj, sessList]) => {
       if (!current) return;
       const projectsCount = Array.isArray(proj?.items) ? proj.items.length : 0;
+      const sessionsCount = Array.isArray(sessList?.items) ? sessList.items.length : 0;
       const domains = Array.isArray(dash?.domains) ? dash.domains : [];
       const belowTarget = domains
         .filter((d) => d.status === "BELOW_TARGET" || (typeof d.level === "number" && typeof d.target_level === "number" && d.level < d.target_level))
@@ -717,6 +722,7 @@ function Conversation({
         targetLevel,
         hasProjects: projectsCount > 0,
         hasJd: Boolean(targetRole || domains.length > 0),
+        hasHistory: sessionsCount > 0,
         evidenceTotal: dash?.stats?.evidence_total ?? 0,
         todayTask: firstTask,
         topGap: topGapRaw?.name
@@ -2392,18 +2398,20 @@ function Conversation({
               ) : null}
 
               {isMinimalEmpty && (() => {
+                const isDemoWs = activeWorkspace === "demo" || getWorkspace() === "demo";
                 const isColdStart =
+                  heroStage.loaded &&
+                  !isDemoWs &&
                   !heroStage.hasProjects &&
                   !heroStage.hasJd &&
                   !heroStage.todayTask &&
+                  !heroStage.hasHistory &&
                   heroStage.evidenceTotal === 0;
                 const profileResolved = resolveSkillAlias("profile", availableSkills);
                 const profileSkill = profileResolved.skill ?? getBuiltinSkill("grill", availableSkills);
                 const planSkill = getBuiltinSkill("plan", availableSkills);
                 const drillResolved = resolveSkillAlias("drill", availableSkills);
                 const drillSkill = drillResolved.skill;
-                const featuredHeroSkills = availableSkills.filter((sk) => sk.featuredEmptyState);
-                const heroSkills = featuredHeroSkills.length ? featuredHeroSkills : FEATURED_EMPTY_SKILLS;
                 const mobileGrillSkill =
                   availableSkills.find((sk) => sk.id === "grill") ??
                   FEATURED_EMPTY_SKILLS.find((sk) => sk.id === "grill");
@@ -2414,7 +2422,7 @@ function Conversation({
                   <section
                     className="ia-minimal-hero cp-v5-empty-hero ib-v32-airy-empty-hero"
                     data-testid="minimal-chat-hero"
-                    data-hero-stage={isColdStart ? "cold_start" : "personalized"}
+                    data-hero-stage={!heroStage.loaded ? "loading" : isColdStart ? "cold_start" : "personalized"}
                     aria-label={label("开始对话", "Start conversation")}
                   >
                     <ChatFountainPenDoodle />
@@ -2433,48 +2441,10 @@ function Conversation({
                       <>
                         <p className="ib-v33-mob-empty-sub">
                           {label(
-                            "口述项目经历，也可以打字练习",
-                            "Practice project answers by voice or text",
+                            "直接开口讲，或滑选下方一张练习卡",
+                            "Speak aloud, or swipe a practice card below",
                           )}
                         </p>
-                        <div
-                          className="ib-v32-empty-pills ib-v33-mob-hero-pills"
-                          data-testid="empty-hero-core-skills"
-                        >
-                          {mobileGrillSkill && (
-                            <button
-                              type="button"
-                              className="ib-v32-quick-pill"
-                              data-testid="hero-skill-grill"
-                              onClick={() => handleSelectSkill(mobileGrillSkill)}
-                            >
-                              <span>{label("项目追问", "Project Grill")}</span>
-                            </button>
-                          )}
-                          <button
-                            type="button"
-                            className="ib-v32-quick-pill"
-                            data-testid="hero-voice-call-pod-btn"
-                            style={{
-                              background: "var(--bg-surface)",
-                              color: "var(--text-primary)",
-                              border: "1px solid var(--border-hairline)",
-                            }}
-                            onClick={openVoicePractice}
-                          >
-                            <span>{label("语音模考", "Voice Mock")}</span>
-                          </button>
-                          {mobileExamSkill && (
-                            <button
-                              type="button"
-                              className="ib-v32-quick-pill"
-                              data-testid="hero-skill-exam"
-                              onClick={() => navigate("/exam")}
-                            >
-                              <span>{label("闪卡抽查", "Quick Cards")}</span>
-                            </button>
-                          )}
-                        </div>
                       </>
                     ) : null}
 
@@ -2490,8 +2460,8 @@ function Conversation({
                         <SkillIcon icon="folder-git" size={14} />
                         <span>
                           {label(
-                            "首次使用？一键扫描简历或代码建档 →",
-                            "First time here? Scan resume or code to build profile →",
+                            "粘贴简历或选一个目标岗位，30 秒建档 →",
+                            "Paste a resume or pick a role to build your profile →",
                           )}
                         </span>
                       </button>
@@ -2531,6 +2501,71 @@ function Conversation({
                           <span className="cp-hero-capsule-arrow" aria-hidden="true">→</span>
                         </button>
                       )
+                    )}
+
+                    {isMobileViewport && (
+                      <div className="cp-m-chat-deck-wrap" data-testid="empty-hero-core-skills">
+                        <SwipeCardDeck
+                          count={3}
+                          heading={label("滑动选练", "Swipe to start")}
+                          ariaLabel={label("滑动选练卡片", "Quick practice cards")}
+                          testId="mobile-chat-starter-deck"
+                          showDots={false}
+                        >
+                          <button
+                            type="button"
+                            className="cp-m-swipe-card cp-m-starter-card is-primary"
+                            data-testid="hero-skill-grill"
+                            onClick={() => {
+                              if (mobileGrillSkill) handleSelectSkill(mobileGrillSkill);
+                            }}
+                          >
+                            <span className="cp-m-card-badge is-seal">{label("项目深挖", "Deep Grill")}</span>
+                            <strong className="cp-m-card-title">
+                              {label("压力追问我的核心项目", "Grill my flagship project")}
+                            </strong>
+                            <p className="cp-m-card-sub">
+                              {label("逐轮反问指标、边界与故障兜底", "Probe metrics, edge cases & recovery")}
+                            </p>
+                            <span className="cp-m-card-cta is-seal">{label("立即开聊 →", "Start drill →")}</span>
+                          </button>
+
+                          <button
+                            type="button"
+                            className="cp-m-swipe-card cp-m-starter-card"
+                            data-testid="hero-voice-call-pod-btn"
+                            onClick={openVoicePractice}
+                          >
+                            <span className="cp-m-card-badge">{label("语音模考", "Voice Mock")}</span>
+                            <strong className="cp-m-card-title">
+                              {label("15 分钟真人语音模拟面", "15-min voice mock interview")}
+                            </strong>
+                            <p className="cp-m-card-sub">
+                              {label("开口作答，支持随时打断与转写", "Speak aloud with live follow-ups")}
+                            </p>
+                            <span className="cp-m-card-cta">{label("进入语音面 →", "Open voice studio →")}</span>
+                          </button>
+
+                          <button
+                            type="button"
+                            className="cp-m-swipe-card cp-m-starter-card"
+                            data-testid="hero-skill-exam"
+                            onClick={() => {
+                              if (mobileExamSkill) navigate("/exam");
+                              else navigate("/exam");
+                            }}
+                          >
+                            <span className="cp-m-card-badge">{label("随身速测", "Quick Cards")}</span>
+                            <strong className="cp-m-card-title">
+                              {label("薄弱项三题滑卡速测", "3-card weakness check")}
+                            </strong>
+                            <p className="cp-m-card-sub">
+                              {label("8 分钟抽查核心概念与情境排错", "8-min focused drill & rubric check")}
+                            </p>
+                            <span className="cp-m-card-cta">{label("去刷速测卡 →", "Open quick test →")}</span>
+                          </button>
+                        </SwipeCardDeck>
+                      </div>
                     )}
                     </section>
                 );

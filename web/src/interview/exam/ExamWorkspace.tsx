@@ -77,7 +77,7 @@ function ConfigurationPage({ sessionId, topic }: { sessionId?: number; topic?: s
     );
     return () => { ignore = true; };
   }, [sessionId, retry]);
-  return <main className="ia-exam-page ia-exam-setup-page ib-v32-console-canvas" data-testid="hub-exam-stage">
+  return <div className="ia-exam-page ia-exam-setup-page ib-v32-console-canvas" data-testid="hub-exam-stage">
     {!isMobile && (
       <header className="ib-v32-hub-head">
         <div className="ib-v32-hub-head-left">
@@ -183,17 +183,47 @@ function ConfigurationPage({ sessionId, topic }: { sessionId?: number; topic?: s
       topic={topic}
       onOpenVoiceMock={(minutes) => { setVoiceMinutes(minutes); setVoicePodOpen(true); }}
     />
-    {(attempts?.length || error) ? <details className="ia-exam-card ia-exam-recent" open>
-      <summary>{copy('最近的组卷记录', 'Recent papers')}</summary>
-      {error && <ErrorNotice error={error} compact onRetry={() => setRetry(value => value + 1)} />}
-      <ul>{attempts?.map(attempt => <li key={attempt.id}>
-        <span>{attempt.title} · #{attempt.id}</span>
-        <Link className="ia-exam-text-button" to={examHref(attempt.id, attempt.status !== 'ACTIVE')}>
-          {attempt.status === 'ACTIVE' ? copy('打开答卷', 'Open paper') : copy('查看结果', 'View result')}
-        </Link>
-      </li>)}</ul>
-    </details> : null}
-  </main>;
+    {isMobile ? (
+      <section className="cp-m-exam-recent-wrap" data-testid="mobile-recent-exams-section">
+        <div className="cp-m-exam-recent-head">
+          <span>{copy('最近速测', 'Recent tests')}</span>
+          <Link to="/competency" className="cp-m-inline-link" data-testid="exam-competency-tab-link">
+            {copy('能力雷达 →', 'Competency Radar →')}
+          </Link>
+        </div>
+        {error && <ErrorNotice error={error} compact onRetry={() => setRetry(value => value + 1)} />}
+        {attempts?.length ? (
+          <ul className="cp-m-hairline-list">
+            {attempts.slice(0, 4).map((attempt) => (
+              <li key={attempt.id} className="cp-m-hairline-row">
+                <Link className="cp-m-hairline-link" to={examHref(attempt.id, attempt.status !== 'ACTIVE')}>
+                  <span className="cp-m-hairline-title">{attempt.title}</span>
+                  <span className="cp-m-hairline-meta cp-tabular">
+                    {attempt.status === 'ACTIVE' ? copy('继续作答 →', 'Resume →') : copy('查看报告 →', 'Report →')}
+                  </span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        ) : !error ? (
+          <p className="cp-m-empty-hint">
+            {copy('完成首套速测后，成绩与复盘记录会展示在这里。', 'Completed quick tests appear here.')}
+          </p>
+        ) : null}
+      </section>
+    ) : (attempts?.length || error) ? (
+      <details className="ia-exam-card ia-exam-recent" open>
+        <summary>{copy('最近的组卷记录', 'Recent papers')}</summary>
+        {error && <ErrorNotice error={error} compact onRetry={() => setRetry(value => value + 1)} />}
+        <ul>{attempts?.map(attempt => <li key={attempt.id}>
+          <span>{attempt.title} · #{attempt.id}</span>
+          <Link className="ia-exam-text-button" to={examHref(attempt.id, attempt.status !== 'ACTIVE')}>
+            {attempt.status === 'ACTIVE' ? copy('打开答卷', 'Open paper') : copy('查看结果', 'View result')}
+          </Link>
+        </li>)}</ul>
+      </details>
+    ) : null}
+  </div>;
 }
 
 type LoadState = { kind: 'loading' } | { kind: 'error'; error: ErrorLike } | { kind: 'ready'; attempt: Attempt; receivedAt: number };

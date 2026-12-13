@@ -33,6 +33,19 @@ _OUTPUT_TOO_LARGE = "语音合成的音频超过大小限制。"
 _MPEG1_L3_BITRATES = (0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320, 0)
 _MPEG2_L3_BITRATES = (0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160, 0)
 
+# Dual-host dialogue line prefix matcher: e.g. "主播 A：", "嘉宾 B：", "面试官老陈：", "Host A:", "[主持人]"
+_SPEAKER_PREFIX_RE = re.compile(
+    r"^\s*(?:[\[\(【（]\s*)?"
+    r"(主播\s*[A-Za-z12]?|嘉宾\s*[A-Za-z12]?|主持人|面试官[^\s：:]{0,6}|架构教练[^\s：:]{0,6}|教练[^\s：:]{0,6}|"
+    r"Host\s*[A-Za-z12]?|Guest\s*[A-Za-z12]?|Interviewer|Coach|考场示范回答|面试示范回答)"
+    r"(?:\s*[\]\)】）])?\s*[:：]\s*(.+)$",
+    re.IGNORECASE,
+)
+
+# Valid MPEG1 Layer3 128kbps 44.1kHz silent frame (417 bytes ≈ 26.1ms); 12 frames ≈ 313ms pause
+_SILENT_MP3_FRAME_128K = b"\xff\xfb\x90\x00" + (b"\x00" * 413)
+_TURN_PAUSE_MP3 = _SILENT_MP3_FRAME_128K * 12
+
 
 class PodcastAudioError(ValueError):
     """A safe message the episode job can expose to the user."""
@@ -161,6 +174,79 @@ def _mp3_duration(audio: bytes | bytearray) -> float:
     return payload_bytes * 8 / (kbps * 1000)
 
 
+def _parse_dialogue_turns(text: str) -> list[tuple[int, str]] | None:
+    """Detect dual-host scripts (2+ alternating speakers) and strip speaker labels before speaking.
+
+    Returns a list of `(speaker_slot, clean_turn_text)` where `speaker_slot` is 0 (primary host)
+    or 1 (secondary co-host), or None when the script is single-narrator prose.
+    """
+    raw_turns: list[tuple[str, str]] = []
+    for raw_line in text.splitlines():
+        line = raw_line.strip()
+        if not line:
+            continue
+        match = _SPEAKER_PREFIX_RE.match(line)
+        if match:
+            speaker = re.sub(r"\s+", "", match.group(1)).lower()
+            body = match.group(2).strip()
+            if body:
+                raw_turns.append((speaker, body))
+        elif raw_turns:
+            prev_speaker, prev_body = raw_turns[-1]
+            raw_turns[-1] = (prev_speaker, f"{prev_body} {line}".strip())
+        else:
+            return None
+
+    unique_speakers: list[str] = []
+    for spk, _ in raw_turns:
+        if spk not in unique_speakers:
+            unique_speakers.append(spk)
+    if len(unique_speakers) < 2:
+        return None
+
+    slot_by_speaker: dict[str, int] = {}
+    for idx, spk in enumerate(unique_speakers):
+        if any(tag in spk for tag in ("嘉宾", "教练", "guest", "coach", "hostb", "主播b", "示范回答")):
+            slot_by_speaker[spk] = 1
+        elif any(tag in spk for tag in ("面试官", "主持", "主播a", "hosta", "interviewer")):
+            slot_by_speaker[spk] = 0
+        else:
+            slot_by_speaker[spk] = idx % 2
+
+    if len(set(slot_by_speaker.values())) < 2:
+        # Guarantee two distinct voice slots if both speakers matched the same heuristic
+        slot_by_speaker[unique_speakers[1]] = 1 - slot_by_speaker[unique_speakers[0]]
+
+    return [(slot_by_speaker[spk], body) for spk, body in raw_turns]
+
+
+def _group_tts_segments_with_speakers(
+    text: str,
+    language: str,
+    *,
+    max_chars: int = _MAX_TTS_SEGMENT_CHARS,
+) -> tuple[list[tuple[str, str, int]], bool]:
+    """Return `(segments_of_(text, spoken_lang, speaker_slot), is_dual_host)`."""
+    turns = _parse_dialogue_turns(text)
+    if turns is None:
+        base = _group_tts_segments(text, language, max_chars=max_chars)
+        return [(seg_text, spoken_lang, 0) for seg_text, spoken_lang in base], False
+
+    segments: list[tuple[str, str, int]] = []
+    for speaker_slot, turn_text in turns:
+        for seg_text, spoken_lang in _group_tts_segments(turn_text, language, max_chars=max_chars):
+            segments.append((seg_text, spoken_lang, speaker_slot))
+    return segments, True
+
+
+def _voice_for_segment(spoken_language: str, resolved_cfg: dict[str, str], speaker_slot: int = 0) -> str:
+    if speaker_slot == 1:
+        secondary = (resolved_cfg.get("voice_secondary") or "").strip()
+        if secondary and secondary != resolved_cfg.get("voice"):
+            return secondary
+    return _voice_for_language(spoken_language, resolved_cfg)
+
+
 def _voice_for_language(spoken_language: str, resolved_cfg: dict[str, str]) -> str:
     env_key = "TTS_VOICE_EN" if spoken_language == "en" else "TTS_VOICE_ZH"
     override = os.environ.get(env_key, "").strip()
@@ -211,9 +297,9 @@ async def synthesize_segments_streaming(
     speed: float = 1.0,
     synthesize_fn: Callable[..., Awaitable[bytes]] | None = None,
 ) -> AsyncIterator[bytes]:
-    """Synthesize script segments with bounded concurrency, yielding segment 0 ASAP as clean MP3."""
+    """Synthesize script segments with bounded concurrency, supporting dual-host voices & turn pauses."""
     _validate_request(text, language)
-    segments = _group_tts_segments(text, language)
+    segments, is_dual_host = _group_tts_segments_with_speakers(text, language)
     if not segments:
         raise PodcastAudioError("讲稿没有可朗读的文字。")
 
@@ -222,8 +308,8 @@ async def synthesize_segments_streaming(
     sem = asyncio.Semaphore(max(1, min(int(max_concurrency), 4)))
     synth = synthesize_fn or synthesize_speech
 
-    async def _run_seg(seg_text: str, spoken_lang: str) -> bytes:
-        seg_voice = _voice_for_language(spoken_lang, resolved_cfg)
+    async def _run_seg(seg_text: str, spoken_lang: str, speaker_slot: int) -> bytes:
+        seg_voice = _voice_for_segment(spoken_lang, resolved_cfg, speaker_slot)
         async with sem:
             return await synth(
                 seg_text,
@@ -235,15 +321,20 @@ async def synthesize_segments_streaming(
 
     tasks: list[asyncio.Task[bytes]] = []
     total_bytes = 0
+    prev_speaker: int | None = None
     try:
         async with asyncio.timeout(deadline):
-            for seg_text, spoken_lang in segments:
-                tasks.append(asyncio.create_task(_run_seg(seg_text, spoken_lang)))
+            for seg_text, spoken_lang, speaker_slot in segments:
+                tasks.append(asyncio.create_task(_run_seg(seg_text, spoken_lang, speaker_slot)))
             for idx, task in enumerate(tasks):
                 raw_chunk = await task
                 chunk = strip_secondary_id3v2(idx, raw_chunk)
                 if idx == 0 and not _has_mp3_frame(chunk):
                     raise PodcastAudioError("云端语音服务未返回可播放的 MP3 音频，请重试。")
+                cur_speaker = segments[idx][2]
+                if is_dual_host and prev_speaker is not None and cur_speaker != prev_speaker:
+                    chunk = _TURN_PAUSE_MP3 + chunk
+                prev_speaker = cur_speaker
                 total_bytes += len(chunk)
                 if total_bytes > _MAX_MP3_BYTES:
                     raise PodcastAudioError(_OUTPUT_TOO_LARGE)
@@ -268,20 +359,21 @@ async def render_mp3_in_worker(
     *,
     cfg: dict[str, Any] | None = None,
 ) -> tuple[bytes, float]:
-    """Synthesize podcast MP3 audio via remote OpenAI-compatible HTTP TTS (`app.platform.tts`)."""
+    """Synthesize podcast MP3 audio via remote HTTP TTS (`app.platform.tts`), with dual-host voice switching."""
     _validate_request(text, language)
-    segments = _group_tts_segments(text, language)
+    segments, is_dual_host = _group_tts_segments_with_speakers(text, language)
     if not segments:
         raise PodcastAudioError("讲稿没有可朗读的文字。")
 
     resolved_cfg = resolve_tts_config(cfg)
     deadline = min(_MAX_SYNTHESIS_TIMEOUT, _SYNTHESIS_TIMEOUT + max(0, len(segments) - 1) * 45.0)
     audio = bytearray()
+    prev_speaker: int | None = None
 
     try:
         async with asyncio.timeout(deadline):
-            for idx, (seg_text, spoken_lang) in enumerate(segments):
-                seg_voice = _voice_for_language(spoken_lang, resolved_cfg)
+            for idx, (seg_text, spoken_lang, speaker_slot) in enumerate(segments):
+                seg_voice = _voice_for_segment(spoken_lang, resolved_cfg, speaker_slot)
                 chunk = await synthesize_speech(
                     seg_text,
                     cfg=resolved_cfg,
@@ -292,6 +384,10 @@ async def render_mp3_in_worker(
                     strip_len = _id3v2_header_size(chunk)
                     if strip_len:
                         chunk = chunk[strip_len:]
+                if is_dual_host and prev_speaker is not None and speaker_slot != prev_speaker:
+                    if len(audio) + len(_TURN_PAUSE_MP3) <= _MAX_MP3_BYTES:
+                        audio.extend(_TURN_PAUSE_MP3)
+                prev_speaker = speaker_slot
                 if len(audio) + len(chunk) > _MAX_MP3_BYTES:
                     raise PodcastAudioError(_OUTPUT_TOO_LARGE)
                 audio.extend(chunk)
