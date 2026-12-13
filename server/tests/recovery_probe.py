@@ -12,7 +12,6 @@ from sqlalchemy.engine import make_url
 
 from app.api.deps import require_auth
 from app.db import SessionLocal, engine
-from app.domains.public import model_gateway as public_model
 from app.ai.llm import adapter as llm
 from app.platform.repos import github_write as github_publish
 from app.ai.llm.billing import reserve
@@ -35,7 +34,6 @@ async def main():
     from app.config import get_settings
     await refused(require_auth(authorization='Bearer ' + get_settings().api_token, x_api_token=None))
     await refused(reserve(None, {}, [], 1))
-    await refused(public_model._claim(1, 'synthetic', 1, 1))
     await refused(llm.get_llm_config())
     await refused(github_publish.get_github_token())
     from app.entrypoints.workers import project_worker
@@ -69,7 +67,6 @@ async def main():
 
     from app import main as private_entry
     from app.main import app
-    from app.public_main import app as registered
     private_entry.question_generation.recover_interrupted = AsyncMock(side_effect=AssertionError('must not resume'))
     private_entry.project_analysis.recover_interrupted = AsyncMock(side_effect=AssertionError('must not resume'))
     private_entry.recover_study_chat = AsyncMock(side_effect=AssertionError('must not resume'))
@@ -77,7 +74,7 @@ async def main():
     async with private_entry.lifespan(app):
         assert private_entry.run_podcast_worker.call_count == 0
         assert private_entry.recover_study_chat.call_count == 0
-    for application in [app, registered]:
+    for application in [app]:
         async with httpx.AsyncClient(transport=httpx.ASGITransport(app=application), base_url='http://localhost') as client:
             for path in ['/api/v1/settings/llm', '/api/v1/auth/login', '/api/v1/auth/recover']:
                 assert (await client.post(path, json={})).status_code == 503

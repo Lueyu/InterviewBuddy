@@ -7,8 +7,6 @@ from pydantic import ValidationError
 
 from app.api.v1.bank import ApproveItemReq, StartImportReq
 from app.api.v1.learning_feedback import SubmissionIn
-from app.api.v1.learning_projects import ProjectSubmitIn
-from app.api.v1.public_content import RuleIn
 from app.api.v1.telemetry import TelemetryItem
 
 
@@ -25,15 +23,10 @@ from app.api.v1.telemetry import TelemetryItem
     (SubmissionIn, {'payload': {'text_answer': 'ok', 'project_contract': {}}, 'request_key': 'a', 'expected_activity_revision': 1}),
     (SubmissionIn, {'payload': {'text_answer': 'ok', 'assistance': {'ai_assisted': 1}}, 'request_key': 'a', 'expected_activity_revision': 1}),
     (SubmissionIn, {'payload': {'text_answer': 3}, 'request_key': 'a', 'expected_activity_revision': 1}),
-    (ProjectSubmitIn, {'snapshot_id': 1, 'request_key': 'a', 'expected_activity_revision': 1, 'assistance': {'ai_declared': 'false'}}),
-    (ProjectSubmitIn, {'snapshot_id': 1, 'request_key': 'a', 'expected_activity_revision': 1, 'assistance': {'independent': True}}),
     (TelemetryItem, {'name': 'ok', 'props': {'nested': [[[[[[[[[1]]]]]]]]]}}),
     (TelemetryItem, {'name': 'ok', 'props': {'value': float('inf')}}),
     (TelemetryItem, {'name': 'ok', 'props': {'x' * 129: 1}}),
     (TelemetryItem, {'name': 'ok', 'props': {'x': 'x' * 8193}}),
-    (RuleIn, {'key': 'custom', 'value': {'x': [0] * 129}}),
-    (RuleIn, {'key': 'custom', 'value': {'x': float('nan')}}),
-    (RuleIn, {'key': 'x' * 129, 'is_enabled': 1}),
 ])
 def test_invalid_inputs_are_rejected(model, body):
     with pytest.raises(ValidationError):
@@ -53,7 +46,6 @@ def test_old_shapes_preserve_absence_null_aliases_and_json_keys():
                     {'text_answer': 'ok', 'assistance': None}):
         body = SubmissionIn(payload=payload, request_key='stable', expected_activity_revision=1)
         assert body.payload.model_dump(exclude_unset=True) == payload
-    assert ProjectSubmitIn(snapshot_id=1, request_key='a', expected_activity_revision=1).assistance.model_dump(exclude_unset=True) == {}
 
 
 @pytest.mark.parametrize('value', [False, True, 0, 1, 'true', 'false', None])
@@ -73,7 +65,7 @@ def test_every_assistance_alias_is_a_strict_boolean(alias, value):
     {'n': float('-inf')}, {'bad': object()},
 ])
 def test_json_container_and_total_node_limits(props):
-    for model, body in ((TelemetryItem, {'name': 'ok', 'props': props}), (RuleIn, {'key': 'custom', 'value': props})):
+    for model, body in ((TelemetryItem, {'name': 'ok', 'props': props}),):
         with pytest.raises(ValidationError):
             model.model_validate(body)
 
@@ -128,8 +120,6 @@ async def test_actual_received_chunks_reject_before_app_or_unbounded_tail(header
     ('POST', '/api/v1/bank/imports', 2 * 1024 * 1024),
     ('POST', '/api/v1/bank/imports/+123/approve', 2 * 1024 * 1024),
     ('POST', '/api/v1/learning/activities/-1/submissions', 512 * 1024),
-    ('POST', '/api/v1/learning/activities/123/project-submit/', 512 * 1024),
-    ('PUT', '/api/v1/public-content/rules', 512 * 1024),
 ])
 async def test_all_scoped_json_routes_are_received_byte_bounded(method, path, cap):
     from app.api.input_boundary import JsonInputBoundary

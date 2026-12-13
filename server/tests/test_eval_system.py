@@ -415,97 +415,6 @@ def test_migration_and_public_main_is_eval_ddl_idempotency(eval_env):
 
     asyncio.run(_check_main_schema())
 
-    # Verify public_main.initialize_public_database() + mounted routers on a fresh isolated *_test DB
-    from app import public_main
-
-    base_url = make_url(eval_env["test_url"])
-    pub_db_name = f"careerpilot_pub_eval_{uuid4().hex[:8]}_test"
-    # public_main rejects password in {"careerpilot_dev", "postgres"}; ensure synthetic strong password only if needed
-    pub_url = base_url.set(database=pub_db_name)
-    if (pub_url.password or "") in {"", "careerpilot_dev", "postgres"}:
-        pytest.skip("Public DB test requires non-default DB password in test URL.")
-
-    pub_url_str = pub_url.render_as_string(hide_password=False)
-    admin_dsn = base_url.set(database="postgres").render_as_string(hide_password=False).replace("+asyncpg", "")
-
-    async def _check_public_ddl():
-        conn = await asyncpg.connect(admin_dsn)
-        try:
-            await conn.execute(f'CREATE DATABASE "{pub_db_name}"')
-        finally:
-            await conn.close()
-
-        orig_pub_engine = public_main.engine
-        orig_env_db_url = os.environ.get("DATABASE_URL")
-        pub_engine = create_async_engine(pub_url_str, poolclass=NullPool)
-        try:
-            public_main.engine = pub_engine
-            os.environ["DATABASE_URL"] = pub_url_str
-            # Run initialize_public_database twice to assert idempotency
-            await public_main.initialize_public_database()
-            await public_main.initialize_public_database()
-
-            async with pub_engine.connect() as c:
-                for tbl in (
-                    "workspaces",
-                    "agent_metrics",
-                    "traces",
-                    "system_diagnostics",
-                    "message_feedback",
-                    "rsi_eval_jobs",
-                    "rsi_online_evals",
-                    "private_model_calls",
-                    "telemetry_events",
-                ):
-                    col = await c.scalar(
-                        text(
-                            "SELECT column_name FROM information_schema.columns "
-                            "WHERE table_schema = 'public' AND table_name = :t AND column_name = 'is_eval'"
-                        ),
-                        {"t": tbl},
-                    )
-                    assert col == "is_eval", f"public_main missing is_eval on {tbl}"
-        finally:
-            await pub_engine.dispose()
-            public_main.engine = orig_pub_engine
-            if orig_env_db_url is None:
-                os.environ.pop("DATABASE_URL", None)
-            else:
-                os.environ["DATABASE_URL"] = orig_env_db_url
-            drop_conn = await asyncpg.connect(admin_dsn)
-            try:
-                await drop_conn.execute(
-                    "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = $1 AND pid <> pg_backend_pid()",
-                    pub_db_name,
-                )
-                await drop_conn.execute(f'DROP DATABASE IF EXISTS "{pub_db_name}"')
-            finally:
-                await drop_conn.close()
-
-    asyncio.run(_check_public_ddl())
-
-    # Confirm ops_eval and feedback_snapshot routes are mounted on public_main.app in a fresh process
-    # so prior tests in the full suite that mutate app.public_main cannot pollute this check.
-    proc = subprocess.run(
-        [
-            sys.executable,
-            "-c",
-            (
-                "from app import public_main; "
-                "paths = {getattr(c, 'path', '') for r in public_main.app.routes "
-                "for c in (r.effective_route_contexts() if hasattr(r, 'effective_route_contexts') else [r])}; "
-                "assert '/api/v1/ops/eval/overview' in paths, sorted(paths); "
-                "assert '/api/v1/feedback/snapshot' in paths, sorted(paths)"
-            ),
-        ],
-        cwd=str(SERVER_ROOT),
-        env={**os.environ, "PYTHONUTF8": "1"},
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    assert proc.returncode == 0, f"public_main route check failed: {proc.stdout}\n{proc.stderr}"
-
 
 # ---------------------------------------------------------------------------
 # 2. Eval Golden Workspace Reset, Seed, Canary, ONNX Resilience & Boundary Safety
@@ -1448,7 +1357,6 @@ def test_ops_eval_auth_and_end_to_end_lifecycle(eval_env):
 # ---------------------------------------------------------------------------
 
 def test_feedback_snapshot_main_public_and_study_chat_compat(eval_env):
-    from app.api.public_feedback import public_feedback_snapshot
     from app.api.v1.feedback_snapshot import FeedbackSnapshotInput
     from app.models import EvalFeedbackSnapshot, MessageFeedback, StudyMessage, StudySession, Workspace
 
@@ -1550,26 +1458,7 @@ def test_feedback_snapshot_main_public_and_study_chat_compat(eval_env):
                 assert chat_snap["trace_id"] == "abcdef1234567890abcdef1234567890"
                 assert chat_snap["viewport"] == "1440x900"
 
-            # 8d. Public hosted route compatibility (`public_feedback.public_feedback_snapshot`)
             async with eval_env["SessionLocal"]() as s:
-                ws = await s.get(Workspace, eval_env["tenant_ws_id"])
-                assert ws is not None
-                pub_res = await public_feedback_snapshot(
-                    FeedbackSnapshotInput(
-                        source_kind="exam_ambiguity",
-                        route="/chat/exam",
-                        viewport="1440x900",
-                        reason_tag="RUBRIC_AMBIGUITY",
-                        note="Public route snapshot check",
-                        context_summary={"examId": 5, "questionId": 12},
-                    ),
-                    db=s,
-                    workspace=ws,
-                )
-                assert pub_res["status"] == "NEW"
-                created_snap_ids.append(pub_res["id"])
-                saved_pub = await s.get(EvalFeedbackSnapshot, pub_res["id"])
-                assert saved_pub is not None and saved_pub.source_kind == "exam_ambiguity"
                 mf = await s.scalar(select(MessageFeedback).where(MessageFeedback.message_id == reply_id))
                 assert mf is not None and mf.rating == "down" and mf.is_eval is False
         finally:

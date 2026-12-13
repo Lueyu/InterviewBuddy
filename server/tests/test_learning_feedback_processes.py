@@ -64,49 +64,6 @@ def seed_factory(monkeypatch, *, second_queued=True):
     return seed
 
 
-def project_seed_factory(monkeypatch):
-    async def seed(session):
-        from app.api.v1.learning_projects import (
-            PreviewIn,
-            ProjectActivityIn,
-            ProjectSubmitIn,
-            create_project_activity,
-            preview_project,
-            project_options,
-            submit_project,
-        )
-        from app.models import Project, ProjectAnalysis
-        ids=await seed_factory(monkeypatch,second_queued=False)(session)
-        workspace=await session.get(Workspace,ids['workspace_id'])
-        project=Project(workspace_id=workspace.id,name='Explicit source snapshot fixture',owner='fixture',repo='learning',
-            repo_url='https://github.com/fixture/learning',branch='main',meta={'kind':'github'})
-        session.add(project);await session.flush()
-        analysis=ProjectAnalysis(project_id=project.id,workspace_id=workspace.id,request_key='fixture-baseline',
-            status='COMPLETED',report_status='VALID',coverage_status='COMPLETE',source_revision='a'*40,
-            snapshot={'files':[{'path':'app.py','content':'def total(a, b):\n    return a - b\n'}],
-                'manifest':{'entries':[{'path':'app.py'}]}},
-            report={'issues':[{'id':'I1','title':'核对加法结果','detail':'本测试夹具返回减法结果',
-                'citations':[{'path':'app.py','start_line':1,'end_line':2}]}]})
-        session.add(analysis);await session.flush();project.latest_valid_analysis_id=analysis.id
-        await session.commit()
-        choices=await project_options(ids['goal_id'],ws=workspace,session=session)
-        made=await create_project_activity(ids['goal_id'],ProjectActivityIn(project_id=project.id,analysis_id=analysis.id,
-            option_id=choices['projects'][0]['options'][0]['id'],additional_paths=['test_app.py']),ws=workspace,session=session)
-        preview=await preview_project(made['activity_id'],PreviewIn(source_kind='files',base_revision='a'*40,
-            files=[{'path':'app.py','content':'def total(a, b):\n    return a + b\n'},
-                {'path':'test_app.py','content':'assert total(1, 2) == 3\n'}],
-            explanation='显式测试夹具：变更实现并提供断言，未执行项目代码。'),ws=workspace,session=session)
-        submitted=await submit_project(made['activity_id'],ProjectSubmitIn(snapshot_id=preview['snapshot_id'],
-            request_key='project-restore-fixture',expected_activity_revision=made['version'],assistance={'ai_assisted':True}),
-            ws=workspace,session=session)
-        step=await session.scalar(select(ScoringStep.id).where(ScoringStep.run_id==submitted['run_id']))
-        return {**ids,'activity_id':made['activity_id'],'activity_version':made['version'],
-            'project_id':project.id,'analysis_id':analysis.id,'project_snapshot_id':preview['snapshot_id'],
-            'submission_id':submitted['submission_id'],'exam_id':submitted['exam_id'],
-            'run_id':submitted['run_id'],'slow_step_id':step}
-    return seed
-
-
 async def durable_feedback(fixture,submission_id):
     from app.models.learning_feedback import LearningSubmission
     async with fixture.factory() as session:
@@ -258,12 +215,12 @@ async def learning_relations(factory):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize('with_project',[False,True],ids=['concept','project-snapshot'])
+@pytest.mark.parametrize('with_project',[False],ids=['concept'])
 async def test_practice_chain_dump_restore_and_real_worker_resume(tmp_path,monkeypatch,with_project):
     from credential_fixtures import enroll_token
 
     from app.platform.runtime.recovery_control import RecoveryBlocked, require_normal
-    seed=project_seed_factory(monkeypatch) if with_project else seed_factory(monkeypatch)
+    seed=seed_factory(monkeypatch)
     async with isolated_learning_processes(tmp_path,seed) as (fixture,ids):
         baseline=await competence_snapshot(fixture)
         (tmp_path/'slow-step-id.txt').write_text(str(ids['slow_step_id']),encoding='ascii')

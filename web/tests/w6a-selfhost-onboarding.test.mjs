@@ -125,13 +125,13 @@ function buildWizardRouter() {
         ),
       },
       { path: "/chat", element: h("div", { "data-testid": "chat-dest" }, "CHAT_DEST") },
-      { path: "/chat/exam", element: h("div", { "data-testid": "exam-dest" }, "EXAM_DEST") },
+      { path: "/exam", element: h("div", { "data-testid": "exam-dest" }, "EXAM_DEST") },
     ],
     { initialEntries: ["/onboarding"] },
   );
 }
 
-test("OnboardingWizard auto-skips Step 5 when device_paired is true and navigates directly to /chat/exam", async (t) => {
+test("OnboardingWizard auto-skips Step 5 when device_paired is true and navigates directly to /exam", async (t) => {
   setupBrowserEnv(t, "/onboarding");
 
   const patchActions = [];

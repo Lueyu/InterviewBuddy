@@ -103,7 +103,7 @@ def _device_required_response(message: str) -> JSONResponse:
             "device_required": True,
             "server_exec": False,
             "message": message,
-            "ui_navigate": "/settings?tab=devices",
+            "ui_navigate": "/plugins",
         },
     )
 
@@ -119,7 +119,7 @@ def _device_offline_response(message: str) -> JSONResponse:
             "queue_supported": True,
             "server_exec": False,
             "message": message,
-            "ui_navigate": "/settings?tab=devices",
+            "ui_navigate": "/plugins",
         },
     )
 

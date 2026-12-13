@@ -235,7 +235,7 @@ function setupShellEnv({
     { path: "/chat/:sessionId", element: h(Observer) },
     { path: "/library", element: h(Observer) },
     { path: "/library/:section", element: h(Observer) },
-    { path: "/competency", element: h(Observer) },
+    { path: "/twin", element: h(Observer) },
     { path: "/settings", element: h(Observer) },
     ...routeExtra,
   ];

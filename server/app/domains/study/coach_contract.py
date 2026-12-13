@@ -438,12 +438,12 @@ def apply_device_status_context(turn: dict[str, Any], request_data: dict[str, An
     elif paired_devices:
         turn_directives["device_status_notice"] = (
             f"Paired local devices are OFFLINE (paired={len(paired_devices)}, online_wss=False, queued_tasks={queued_cnt}). "
-            "Code repository import and local code/exec tools will fail closed with DEVICE_OFFLINE; ask the user to run `interviewbuddy daemon start` or check `/settings?tab=devices`."
+            "Code repository import and local code/exec tools will fail closed with DEVICE_OFFLINE; ask the user to run `interviewbuddy daemon start` or check `/plugins`."
         )
     else:
         turn_directives["device_status_notice"] = (
             "No local Edge WSS device is paired yet (paired=0, online_wss=False). "
-            "Code repository import and local source reading require pairing a device at `/settings?tab=devices` and running `interviewbuddy daemon start`."
+            "Code repository import and local source reading require pairing a device at `/plugins` and running `interviewbuddy daemon start`."
         )
 
 

@@ -24,7 +24,7 @@ SOURCE_NOTICE = (
 DEVICE_REQUIRED_DETAIL = {
     "code": "DEVICE_REQUIRED",
     "message": "源码深度分析在本地设备运行，请先在设置页配对本地设备或使用 CLI 上传项目卡。",
-    "ui_navigate": "/settings/devices",
+    "ui_navigate": "/plugins",
 }
 
 

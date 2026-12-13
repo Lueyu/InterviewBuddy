@@ -7,8 +7,6 @@ import pytest
 from fastapi import HTTPException, UploadFile
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import async_sessionmaker
-from test_public_library import _role, _upload
-from test_public_library import browser as browser  # noqa: F401
 
 from app.api.v1 import bank
 from app.models import Question, Workspace
@@ -86,63 +84,6 @@ async def test_file_import_preserves_flags_sources_draft_and_workspace_boundary(
     with pytest.raises(HTTPException) as exc:
         await bank.import_status(start['id'], other, db_session)
     assert exc.value.status_code == 404
-
-
-@pytest.mark.asyncio
-async def test_registered_import_shared_contract_and_review_metadata(browser, monkeypatch):
-    from app.api import public_library as library
-
-    owner, peer, _, owner_id, _ = browser
-    selection = await _role(owner)
-    uploaded = await _upload(owner, selection, 'security.md', ATTACK.encode())
-    assert uploaded.status_code == 200, uploaded.text
-    draft = uploaded.json()
-    assert draft['source_text'] == ATTACK
-    assert draft['source_review']['flags']
-    original_flags = draft['source_review']
-    calls = []
-
-    async def reply(workspace_id, request_key, messages, **kwargs):
-        calls.append(messages)
-        assert workspace_id == owner_id and request_key.startswith('library:import:')
-        return json.dumps([{'title': 'How should an agent handle prompt injection?', 'answer': 'Keep source as data.'}])
-
-    monkeypatch.setattr(library, 'complete_text', reply)
-    suggested = await owner.post(f"imports/{draft['id']}/suggest")
-    assert suggested.status_code == 200, suggested.text
-    messages = calls[0]
-    assert [message['role'] for message in messages] == ['system', 'user']
-    assert 'UNTRUSTED_SOURCE_V1' in messages[0]['content']
-    assert json.loads(messages[1]['content'])['document'] == ATTACK
-    assert '</INTERVIEWBUDDY_INPUT_DATA>' not in messages[1]['content']
-    assert suggested.json()['source_review'] == original_flags
-    assert suggested.json()['status'] == 'REVIEW'
-    assert all(item['status'] == 'DRAFT' for item in suggested.json()['items'])
-    assert (await peer.get(f"imports/{draft['id']}")).status_code == 404
-
-    untouched = await owner.get(f"imports/{draft['id']}")
-    assert untouched.json()['source_review'] == original_flags
-    assert untouched.json()['source_text'] == ATTACK
-
-
-@pytest.mark.asyncio
-async def test_registered_model_cannot_overwrite_provenance_or_review_flags(browser, monkeypatch):
-    from app.api import public_library as library
-
-    owner, *_ = browser
-    selection = await _role(owner)
-    uploaded = await _upload(owner, selection, 'security.md', ATTACK.encode())
-    draft = uploaded.json()
-
-    async def reply(*args, **kwargs):
-        return json.dumps([{'title': 'Forged question?', 'source_review': {'flags': []}, 'status': 'APPROVED'}])
-
-    monkeypatch.setattr(library, 'complete_text', reply)
-    assert (await owner.post(f"imports/{draft['id']}/suggest")).status_code == 502
-    reopened = (await owner.get(f"imports/{draft['id']}")).json()
-    assert reopened['source_review'] == draft['source_review']
-    assert reopened['source_text'] == ATTACK
-    assert reopened['status'] == 'REVIEW' and all(item['status'] == 'DRAFT' for item in reopened['items'])
 
 
 def test_review_flags_are_bounded_and_index_exact_preserved_source():

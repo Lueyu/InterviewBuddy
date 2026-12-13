@@ -23,7 +23,6 @@ import AccountSecuritySection, {
   OnboardingReplayCard,
 } from "./settings/AccountSecuritySection";
 import ModelsRegistryPanel from "./settings/ModelsRegistryPanel";
-import { DevicesPanel } from "./settings/DevicesPanel";
 import { StorageQuotaCard } from "./settings/StorageQuotaCard";
 
 type Label = (zh: string, en: string) => string;
@@ -39,9 +38,6 @@ const VALID_SETTINGS_TABS: readonly SettingsTabId[] = [
 
 function resolveActiveTab(searchParams: URLSearchParams): SettingsTabId {
   const raw = (searchParams.get("tab") ?? "").trim().toLowerCase();
-  if (raw === "devices") {
-    return "account";
-  }
   if ((VALID_SETTINGS_TABS as readonly string[]).includes(raw)) {
     return raw as SettingsTabId;
   }
@@ -769,7 +765,6 @@ export default function InterviewSettings() {
 
           {activeTab === "account" && (
             <div className="ia-settings-panel-stack">
-              <DevicesPanel />
               <StorageQuotaCard />
               <AccountSecuritySection showOnboarding={false} />
               <AccountForm label={label} />

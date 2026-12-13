@@ -75,45 +75,6 @@ async def test_confirmed_context_excludes_candidate_stale_and_deleted(db_session
 
 
 @pytest.mark.asyncio
-async def test_memory_review_version_and_workspace_guards(db_session, test_workspace):
-    from app.api.v1.learning_memory import MemoryReviewIn, review_memories
-    goal, _ = await goal_fixture(db_session, test_workspace)
-    row = MemoryItem(workspace_id=test_workspace.id, mtype='LearningObservation', content='本次观察',
-        status='CANDIDATE', meta={'goal_id':goal.id}, revision=1, freshness='CURRENT')
-    db_session.add(row); await db_session.commit()
-    result = await review_memories(goal.id, MemoryReviewIn(items=[{'candidate_id':row.id,
-        'expected_revision':1,'action':'confirm','edited_content':'本次范围有限的观察'}]), ws=test_workspace, session=db_session)
-    assert result['results'][0]['status'] == 'CONFIRMED'
-    assert row.confirmed_at and row.content == '本次范围有限的观察'
-    second = await review_memories(goal.id, MemoryReviewIn(items=[{'candidate_id':row.id,
-        'expected_revision':1,'action':'confirm'}]), ws=test_workspace, session=db_session)
-    assert second['results'][0]['status'] == 'CONFLICT'
-    with pytest.raises(HTTPException) as error:
-        await review_memories(goal.id, MemoryReviewIn(items=[]), ws=SimpleNamespace(id=-99), session=db_session)
-    assert error.value.status_code == 404
-
-
-@pytest.mark.asyncio
-async def test_shorten_preserves_started_work_and_does_not_infer_weakness(db_session, test_workspace):
-    from app.api.v1.learning_memory import AdjustIn, adjust_goal
-    goal, started = await goal_fixture(db_session, test_workspace)
-    ready = []
-    for i in range(3):
-        row = LearningActivity(workspace_id=test_workspace.id, goal_id=goal.id, kind='CONCEPT', title=f'fixture-{i}',
-            content_version=uuid4().hex, snapshot={}, status='READY', position=i+1)
-        db_session.add(row); ready.append(row)
-    await db_session.commit()
-    result = await adjust_goal(goal.id, AdjustIn(action='shorten',reason='今天只有十分钟',expected_plan_revision=1),
-        ws=test_workspace, session=db_session)
-    assert started.status == 'NEEDS_REVISION'
-    assert sum(r.status=='DEFERRED' for r in ready) >= 1
-    assert goal.plan_revision == 2
-    assert goal.verification['understanding'] == 'UNVERIFIED'
-    assert result['mastery_updated'] is False
-    assert await db_session.scalar(select(func.count(EvolutionCandidate.id)).where(EvolutionCandidate.workspace_id==test_workspace.id)) == 0
-
-
-@pytest.mark.asyncio
 async def test_generic_confirmation_cannot_bypass_learning_version_review(db_session, test_workspace):
     from app.api.v1.memory import confirm_memory
     goal, _ = await goal_fixture(db_session, test_workspace)

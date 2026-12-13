@@ -379,7 +379,7 @@ async def test_b5_consent_gate_and_issue2_nl_project_disambiguation(
             assert resp_resync_no.status_code==403
             resync_detail=resp_resync_no.json()['detail']
             assert resync_detail['code']=='DEVICE_REQUIRED'
-            assert resync_detail['ui_navigate']=='/settings?tab=devices'
+            assert resync_detail['ui_navigate']=='/plugins'
             assert autopilot_config.CONSENT_VERSION=='source-analysis-v1'
         # Issue #2: Single unambiguous match binds
         res_one = await match_project_by_natural_language(db_session, test_workspace.id, "/grill InterviewBuddy")

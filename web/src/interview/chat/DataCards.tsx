@@ -135,7 +135,7 @@ export function BenchmarkCard() {
                 {standard.role} ·{" "}
                 {standard.note || (standard.is_seed ? "种子标准" : standard.level)}
               </small>
-              <Link to="/competency">查看对标 →</Link>
+              <Link to="/twin">查看数字分身 →</Link>
             </div>
           </>
         );
@@ -470,7 +470,7 @@ export function ReportCard({ id, close }: { id: number; close: () => void }) {
         path={"/exams/" + id + "/report"}
         title="考试结果"
         render={(report) => {
-          const open = "/chat/exam/" + id + "/report";
+          const open = "/exam/" + id + "/report";
           const low = report.questions?.filter(
             (row) =>
               row.answer?.points != null &&

@@ -12,21 +12,17 @@ from app.ai.harness.tools.registry import AgentToolContext, AgentToolSpec, Stric
 
 _ALLOWED_ROUTE_PREFIXES: tuple[str, ...] = (
     "/chat",
-    "/settings",
-    "/competency",
+    "/exam",
+    "/twin",
     "/library",
-    "/bank",
-    "/exams",
-    "/plan",
-    "/projects",
-    "/diagnostics",
-    "/memory",
-    "/notes",
-    "/profile",
-    "/review",
+    "/plugins",
+    "/settings",
+    "/dev/telemetry",
     "/onboarding",
+    "/docs",
+    "/welcome",
 )
-_GUARDED_PREFIXES: tuple[str, ...] = ("/settings/admin", "/diagnostics")
+_GUARDED_PREFIXES: tuple[str, ...] = ("/dev/telemetry", "/settings/admin")
 _UNSAFE_CHARS_RE = re.compile(r"[\s\x00-\x1f\\]")
 
 
@@ -51,7 +47,7 @@ class UiNavigateArgs(StrictToolArgs):
     target: str = Field(
         min_length=1,
         max_length=240,
-        description="Safe internal app route (e.g. /settings?tab=models, /competency, /library/projects, /diagnostics).",
+        description="Safe internal app route (e.g. /settings?tab=models, /twin, /exam, /library/projects, /plugins, /dev/telemetry).",
     )
     highlight: str | None = Field(
         default=None,
@@ -77,10 +73,12 @@ async def ui_navigate_tool(
             suggestions=[
                 "/settings",
                 "/settings?tab=models",
-                "/settings?tab=asr",
-                "/competency",
+                "/settings?tab=account",
+                "/twin",
+                "/exam",
+                "/plugins",
                 "/library/projects",
-                "/diagnostics",
+                "/dev/telemetry",
             ],
         )
 
@@ -114,7 +112,7 @@ async def ui_navigate_tool(
 
 UI_NAVIGATE_SPEC = AgentToolSpec(
     name="ui_navigate",
-    description="Guide the user to an in-app page/tab with optional highlight anchor (e.g. /settings?tab=asr, /competency, /diagnostics).",
+    description="Guide the user to an in-app page/tab with optional highlight anchor (e.g. /settings?tab=models, /twin, /plugins, /exam).",
     args_model=UiNavigateArgs,
     side_effect_level="READ_ONLY",
     handler=ui_navigate_tool,

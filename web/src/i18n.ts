@@ -2,12 +2,8 @@ import bankZh from './locales/zh-CN/bank.json' with { type: 'json' };
 import bankEn from './locales/en/bank.json' with { type: 'json' };
 import studyZh from './locales/zh-CN/study.json' with { type: 'json' };
 import studyEn from './locales/en/study.json' with { type: 'json' };
-import projectsZh from './locales/zh-CN/projects.json' with { type: 'json' };
-import projectsEn from './locales/en/projects.json' with { type: 'json' };
 import progressZh from './locales/zh-CN/progress.json' with { type: 'json' };
 import progressEn from './locales/en/progress.json' with { type: 'json' };
-import registeredZh from './locales/zh-CN/registered.json' with { type: 'json' };
-import registeredEn from './locales/en/registered.json' with { type: 'json' };
 import shellZh from './locales/zh-CN/shell.json' with { type: 'json' };
 import shellEn from './locales/en/shell.json' with { type: 'json' };
 import coreZh from './locales/zh-CN/core.json' with { type: 'json' };
@@ -20,8 +16,8 @@ export type Locale = 'zh-CN' | 'en';
 type Catalog = Record<string, Record<string, string>>;
 type Values = Readonly<Record<string, string | number>>;
 const catalogs: Record<Locale, Catalog> = {
-  'zh-CN': { bank: bankZh, study: studyZh, projects: projectsZh, progress: progressZh, registered: registeredZh, shell: shellZh, core: coreZh, interview: interviewZh },
-  en: { bank: bankEn, study: studyEn, projects: projectsEn, progress: progressEn, registered: registeredEn, shell: shellEn, core: coreEn, interview: interviewEn },
+  'zh-CN': { bank: bankZh, study: studyZh, progress: progressZh, shell: shellZh, core: coreZh, interview: interviewZh },
+  en: { bank: bankEn, study: studyEn, progress: progressEn, shell: shellEn, core: coreEn, interview: interviewEn },
 };
 const preferenceKey = 'interviewbuddy.locale';
 const legacyPreferenceKey = 'careerpilot.locale';

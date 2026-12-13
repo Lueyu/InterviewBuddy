@@ -314,7 +314,7 @@ export function chatPromptLink(
 }
 
 export function examLink(topic?: string) {
-  return topic ? "/chat/exam?" + new URLSearchParams({ topic }) : "/chat/exam";
+  return topic ? "/exam?" + new URLSearchParams({ topic }) : "/exam";
 }
 
 export function reveal(element: HTMLElement | null) {

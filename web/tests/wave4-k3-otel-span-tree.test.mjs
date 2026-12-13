@@ -8,7 +8,6 @@ import GenAISpanTree, {
   formatCnyCost,
 } from "../src/components/observability/GenAISpanTree.tsx";
 import ContextInspector from "../src/interview/chat/ContextInspector.tsx";
-import Sidebar from "../src/components/Sidebar.tsx";
 import { WorkspaceSessionProviderForTest } from "../src/interview/auth/AuthGate.tsx";
 import { getLocale, setLocale } from "../src/i18n.ts";
 
@@ -318,42 +317,9 @@ test("K5 dual-role gating hides trace inspector tab and /observatory nav link fr
     const devRadios = devTree.root.findAllByProps({ role: "radio" }).map((el) => textOf(el));
     assert.ok(devRadios.some((lbl) => /Trace|轨迹/.test(lbl)), "Developer account must see Trace tab");
     assert.equal(devTree.root.findAllByProps({ "data-testid": "genai-span-tree" }).length, 1);
-
-    // 3. Sidebar hides /observatory for standard accounts and shows /observatory for developers
-    const personalWs = { kind: "personal", label: "Workspace", name: "demo", openSwitcher: () => {} };
-    await act(async () => {
-      stdSide = create(
-        React.createElement(
-          MemoryRouter,
-          { future: { v7_startTransition: true, v7_relativeSplatPath: true } },
-          React.createElement(
-            WorkspaceSessionProviderForTest,
-            { isOwner: false, isDeveloper: false, accountTier: "standard" },
-            React.createElement(Sidebar, { workspace: personalWs }),
-          ),
-        ),
-      );
-      devSide = create(
-        React.createElement(
-          MemoryRouter,
-          { future: { v7_startTransition: true, v7_relativeSplatPath: true } },
-          React.createElement(
-            WorkspaceSessionProviderForTest,
-            { isOwner: false, isDeveloper: true, accountTier: "developer" },
-            React.createElement(Sidebar, { workspace: personalWs }),
-          ),
-        ),
-      );
-    });
-    const stdLinks = stdSide.root.findAllByType("a").map((a) => a.props.href);
-    const devLinks = devSide.root.findAllByType("a").map((a) => a.props.href);
-    assert.equal(stdLinks.includes("/observatory"), false, "Standard account must NOT see /observatory nav link");
-    assert.equal(devLinks.includes("/observatory"), true, "Developer account must see /observatory nav link");
   } finally {
     if (stdTree) await act(async () => stdTree.unmount());
     if (devTree) await act(async () => devTree.unmount());
-    if (stdSide) await act(async () => stdSide.unmount());
-    if (devSide) await act(async () => devSide.unmount());
     globalThis.fetch = prevFetch;
     setLocale(prevLocale);
   }

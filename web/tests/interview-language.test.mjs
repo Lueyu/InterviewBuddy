@@ -9,7 +9,6 @@ import InterviewShell from '../src/interview/InterviewShell.tsx';
 import InterviewSettings from '../src/interview/InterviewSettings.tsx';
 import ChatWorkspace from '../src/interview/chat/ChatWorkspace.tsx';
 import { api } from '../src/api/client.ts';
-import { createWorkspaceApi } from '../src/api/workspaceContext.ts';
 import { getLocale, setLocale } from '../src/i18n.ts';
 
 test('header and settings switch chat controls immediately and preserve drafts and saved messages', async () => {
@@ -87,29 +86,5 @@ test('header and settings switch chat controls immediately and preserve drafts a
     router.dispose();
     setLocale(previousLocale);
     Object.assign(globalThis, original);
-  }
-});
-
-test('registered native transport keeps the selected language on fresh requests', async () => {
-  const previousLocale = getLocale();
-  const originalFetch = globalThis.fetch;
-  const calls = [];
-  const owner = createWorkspaceApi(31, () => assert.fail('unexpected session invalidation'));
-  globalThis.fetch = async (_url, options) => {
-    calls.push(options);
-    return Response.json({});
-  };
-  try {
-    for (const language of ['en', 'zh-CN', 'en']) {
-      setLocale(language);
-      await owner.request('/native/language-fixture');
-      assert.equal(calls.at(-1).headers.get('Accept-Language'), language);
-      assert.equal(calls.at(-1).headers.get('X-Expected-Workspace'), '31');
-      assert.equal(calls.at(-1).credentials, 'same-origin');
-    }
-  } finally {
-    owner.close();
-    globalThis.fetch = originalFetch;
-    setLocale(previousLocale);
   }
 });

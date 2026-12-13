@@ -1,3 +1,5 @@
+@import './terminal.css';
+
 /* ==========================================================================
  * InterviewBuddy v3 — Warm Xuan-Paper & Pine-Soot Chalk Editorial System
  * Shared tokens & reusable utilities for Site 2 Public Landing, /docs/*,
@@ -1557,78 +1559,7 @@
   white-space: nowrap;
 }
 
-/* Persisted OS Command Tabs (PowerShell 5.1 vs POSIX) */
-.ib-os-terminal {
-  margin: 14px 0;
-  border-radius: 12px;
-  background-color: var(--bg-code);
-  border: 1px solid var(--border-hairline);
-  color: #F2EFE9;
-  overflow: hidden;
-  max-width: 100%;
-}
-
-.ib-os-terminal-bar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 8px 12px;
-  background-color: rgba(255, 255, 255, 0.04);
-  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
-}
-
-.ib-os-tabs {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-}
-
-.ib-os-tab-btn {
-  padding: 4px 10px;
-  border-radius: 6px;
-  border: 1px solid transparent;
-  background: transparent;
-  color: #A7A095;
-  font-family: var(--font-mono);
-  font-size: 11.5px;
-  cursor: pointer;
-}
-
-.ib-os-tab-btn.is-active {
-  background-color: rgba(255, 255, 255, 0.11);
-  border-color: rgba(255, 255, 255, 0.2);
-  color: #FFFEFA;
-  font-weight: 600;
-}
-
-.ib-os-copy-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 4px 10px;
-  border-radius: 6px;
-  border: 1px solid rgba(255, 255, 255, 0.18);
-  background-color: rgba(255, 255, 255, 0.06);
-  color: #F2EFE9;
-  font-family: var(--font-mono);
-  font-size: 11.5px;
-  cursor: pointer;
-}
-
-.ib-os-terminal-pre {
-  margin: 0;
-  padding: 13px 15px;
-  font-family: var(--font-mono);
-  font-size: 12px;
-  line-height: 1.65;
-  overflow-x: auto;
-  max-width: 100%;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  color: #F2EFE9;
-}
+/* Persisted OS Command Tabs styles live in ./terminal.css */
 
 /* ==================== 100% OPAQUE CMD/CTRL+K SEARCH MODAL ==================== */
 .ib-cmdk-scrim {

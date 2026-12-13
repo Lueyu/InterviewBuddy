@@ -1,7 +1,6 @@
 import { useT } from '../i18n';
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { ApiError } from '../api/client';
-import { SeedApiError } from '../api/workspaceContext';
 import {
   createFeedbackId,
   currentFeedbackRoute,
@@ -138,11 +137,7 @@ export default function FeedbackDialog({
       }).catch(() => {});
     } catch (error) {
       if (controller.signal.aborted) return;
-      if (error instanceof SeedApiError && error.status === 409 && error.code === 'workspace_changed') {
-        clearPrivateState();
-        return;
-      }
-      const status = error instanceof ApiError || error instanceof SeedApiError ? error.status : 0;
+      const status = error instanceof ApiError ? error.status : 0;
       setState({ kind: 'error', status });
     } finally {
       if (request.current === controller) request.current = null;

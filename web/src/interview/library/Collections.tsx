@@ -6,7 +6,21 @@ import {
   type PackUiCapabilities,
 } from "../../api/auth";
 import { api, type ExamHistoryPage, type ExamsData } from "../../api/client";
-import type { ProjectProfile, ProjectRecord } from "../../lib/questionWorkshop";
+
+type ProjectProfile = Partial<
+  Record<
+    "background" | "role" | "responsibilities" | "stack" | "decisions" | "challenges" | "outcomes" | "boundaries",
+    string
+  >
+>;
+interface ProjectRecord {
+  id: number;
+  name: string;
+  kind?: string;
+  profile?: ProjectProfile;
+  meta?: { kind?: string; profile?: ProjectProfile };
+  repo_url?: string;
+}
 import { PrivacyRedactionModal } from "../kit/PrivacyRedactionModal";
 import {
   buildSafeEphemeralUploadForm,
@@ -1119,8 +1133,8 @@ export function History() {
             <option value="score">已加载记录按得分</option>
           </select>
           <span className="ial-spacer" />
-          <ButtonLink to="/chat/exam" primary>
-            去聊天组卷
+          <ButtonLink to="/exam" primary>
+            去组卷考核
           </ButtonLink>
         </div>
         <QueryState
@@ -1151,10 +1165,10 @@ export function History() {
               }
             >
               {reportable.has(row.status) && (
-                <ButtonLink to={`/chat/exam/${row.id}/report`}>查看报告</ButtonLink>
+                <ButtonLink to={`/exam/${row.id}/report`}>查看报告</ButtonLink>
               )}
               {resumable.has(row.status) && (
-                <ButtonLink to={`/chat/exam/${row.id}`}>继续考试</ButtonLink>
+                <ButtonLink to={`/exam/${row.id}`}>继续考试</ButtonLink>
               )}
             </Row>
           ))}
