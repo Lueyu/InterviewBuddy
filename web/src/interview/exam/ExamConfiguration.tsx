@@ -423,8 +423,8 @@ export function ExamConfiguration({
       interview_agent: {
         mode: "test" as ExamMode,
         source: "bank" as ExamSource,
-        question_types: ["open", "spot_bug"] as CanonicalQuestionFormat[],
-        question_mix: { open: 2, spot_bug: 1 } as Partial<Record<CanonicalQuestionFormat, number>>,
+        question_types: ["open", "spot_bug", "single_choice"] as CanonicalQuestionFormat[],
+        question_mix: null,
         duration_minutes: 10,
         difficulty: null,
         origin_session_id: positiveId(sessionId) ?? null,

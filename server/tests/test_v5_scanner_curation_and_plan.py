@@ -335,7 +335,8 @@ async def test_benchmark_auto_synthesizes_target_jd_and_allows_user_override(db_
         assert res.status_code == 200, res.text
         payload = res.json()
         tjd = payload["target_jd"]
-        assert tjd["origin"] == "ai_synthesized"
+        assert tjd["origin"] == "rule_baseline"
+        assert tjd["generation_mode"] == "degraded_no_llm"
         assert tjd["role"] == "AI Agent 应用开发工程师"
         assert len(tjd["requirements"]) >= 4
         assert len(tjd["text"]) >= 60
@@ -345,7 +346,7 @@ async def test_benchmark_auto_synthesizes_target_jd_and_allows_user_override(db_
 
         jds_res = await client.get("/benchmark/jds")
         assert jds_res.status_code == 200
-        assert jds_res.json()["target_jd"]["origin"] == "ai_synthesized"
+        assert jds_res.json()["target_jd"]["origin"] == "rule_baseline"
 
         # User overwrites via POST /benchmark/jd
         save_res = await client.post(

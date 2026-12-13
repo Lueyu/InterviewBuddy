@@ -7,12 +7,12 @@ import {
 } from "../../api/auth";
 import { api, type ExamHistoryPage, type ExamsData } from "../../api/client";
 import type { ProjectProfile, ProjectRecord } from "../../lib/questionWorkshop";
-import {
-  buildRedactedTextFile,
-  isPlainTextUploadFile,
-  serializeRedactionMap,
-} from "../../lib/privacyRedactor";
 import { PrivacyRedactionModal } from "../kit/PrivacyRedactionModal";
+import {
+  buildSafeEphemeralUploadForm,
+  preparePendingSafeUpload,
+  type PendingSafeUpload,
+} from "../kit/safeMaterialUpload";
 import { UnifiedProse } from "../kit/UnifiedProse";
 import KnowledgeBaseWorkspace from "./KnowledgeBaseWorkspace";
 import Podcasts from "./Podcasts";
@@ -54,6 +54,8 @@ type ProjectDossierMeta = {
   platform_guidance?: string | null;
   needs_manual_supplement?: boolean;
   raw_file_persisted?: boolean;
+  deep_synthesized?: boolean;
+  generation_mode?: string | null;
   profile_updated_at?: string | null;
 };
 
@@ -360,30 +362,24 @@ export function Projects({
 
   function performEphemeralUpload(
     file: File,
-    redactionMapJson: string,
     redactedText?: string,
   ) {
-    const payloadFile =
-      redactedText !== undefined && isPlainTextUploadFile(file)
-        ? buildRedactedTextFile(file, redactedText)
-        : file;
     setScanWarning("");
-    setScanStatus(`正在内存流瞬时分析「${file.name}」，不落盘原文件…`);
+    setScanStatus(
+      redactedText !== undefined
+        ? "正在内存流解析已脱敏文本（不落盘原文件、不发送原文件名与替换规则）…"
+        : "正在按确认解析已上传原件（仅服务器解析、不调用外部模型、不落盘原文件）…",
+    );
     void scanAction.run(async () => {
       try {
-        const form = new FormData();
-        form.append("file", payloadFile);
-        form.append("allow_external_model", "false");
-        if (redactionMapJson && redactionMapJson !== "[]") {
-          form.append("redaction_map", redactionMapJson);
-        }
+        const form = buildSafeEphemeralUploadForm(file, { redactedText });
         const res = await api.upload<ProjectScanResponse>("/projects/scan-ephemeral-upload", form);
         const memCount = res.memories_updated?.length ?? 0;
         const count = res.projects?.length || (res.project ? 1 : 0);
         setScanStatus(
           count > 1
-            ? `已从「${file.name}」自动拆出 ${count} 个项目档案并同步 ${memCount} 条长期记忆（原文件未落盘）。`
-            : `已瞬时解析「${res.project?.name || file.name}」并同步 ${memCount} 条长期记忆（原文件未落盘）。`,
+            ? `已自动拆出 ${count} 个项目档案并同步 ${memCount} 条项目记忆（仅服务器解析，原文件未落盘）。`
+            : `已解析「${res.project?.name || "项目档案"}」并同步 ${memCount} 条项目记忆（仅服务器解析，原文件未落盘）。`,
         );
         resource.reload();
       } catch (err) {
@@ -398,22 +394,13 @@ export function Projects({
   function handleEphemeralUpload(fileList: FileList | null) {
     const file = fileList?.[0];
     if (!file || scanAction.busy) return;
-    if (pptxRedactionEnabled) {
-      if (isPlainTextUploadFile(file)) {
-        void file
-          .text()
-          .then((txt) => {
-            setPendingRedaction({ file, previewText: txt, isBinaryDeck: false });
-          })
-          .catch(() => {
-            setPendingRedaction({ file, previewText: null, isBinaryDeck: true });
-          });
-      } else {
+    void preparePendingSafeUpload(file)
+      .then((pending: PendingSafeUpload) => {
+        setPendingRedaction(pending);
+      })
+      .catch(() => {
         setPendingRedaction({ file, previewText: null, isBinaryDeck: true });
-      }
-      return;
-    }
-    performEphemeralUpload(file, serializeRedactionMap([]));
+      });
   }
 
   function handleResync(project: EnrichedProject) {
@@ -817,7 +804,9 @@ export function Projects({
 
                       {probes.length > 0 && (
                         <p className="cp-proj-probe-hint">
-                          <strong>高频追问：</strong>
+                          <strong>
+                            {project.meta?.deep_synthesized ? "高频追问：" : "自检要点（规则提取）："}
+                          </strong>
                           {probes[0]}
                         </p>
                       )}
@@ -1041,15 +1030,16 @@ export function Projects({
         fileName={pendingRedaction?.file.name ?? ""}
         previewText={pendingRedaction?.previewText ?? null}
         isBinaryDeck={Boolean(pendingRedaction?.isBinaryDeck)}
+        binaryOriginalUpload
         onCancel={() => {
           setPendingRedaction(null);
           if (fileInputRef.current) fileInputRef.current.value = "";
         }}
-        onConfirm={({ redactionMapJson, redactedText }) => {
+        onConfirm={({ redactedText }) => {
           const target = pendingRedaction;
           setPendingRedaction(null);
           if (target) {
-            performEphemeralUpload(target.file, redactionMapJson, redactedText);
+            performEphemeralUpload(target.file, redactedText);
           }
         }}
       />

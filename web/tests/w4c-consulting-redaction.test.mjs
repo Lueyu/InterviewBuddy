@@ -480,12 +480,6 @@ test("Collections hides GitHub repo scanner and opens PrivacyRedactionModal for 
   });
 
   assert.ok(view.root.findByProps({ "data-testid": "privacy-redaction-modal" }));
-  const findInput = view.root.findByProps({ "data-testid": "privacy-rule-find-0" });
-  const replaceInput = view.root.findByProps({ "data-testid": "privacy-rule-replace-0" });
-  await act(async () => {
-    findInput.props.onChange({ target: { value: "秘密客户" } });
-    replaceInput.props.onChange({ target: { value: "客户A" } });
-  });
   await act(async () => {
     view.root.findByProps({ "data-testid": "privacy-redaction-confirm" }).props.onClick();
     await flush();
@@ -493,9 +487,9 @@ test("Collections hides GitHub repo scanner and opens PrivacyRedactionModal for 
 
   assert.equal(uploadPayloads.length, 1);
   assert.equal(uploadPayloads[0].path, "/projects/scan-ephemeral-upload");
-  const sentMap = JSON.parse(String(uploadPayloads[0].form.get("redaction_map")));
-  assert.equal(sentMap[0].find, "秘密客户");
-  assert.equal(sentMap[0].replace, "客户A");
+  assert.equal(uploadPayloads[0].form.has("redaction_map"), false);
+  assert.equal(uploadPayloads[0].form.get("allow_external_model"), "false");
+  assert.notEqual(uploadPayloads[0].form.get("file")?.name, "秘密客户战略.pptx");
   await act(async () => view.unmount());
 });
 

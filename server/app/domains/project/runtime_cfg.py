@@ -53,18 +53,28 @@ async def runtime_config(session, workspace_id: int, require_consent: bool = Tru
     consent = await settings_for(session, workspace_id)
     if require_consent and (not consent["enabled"] or consent["consent_version"] != CONSENT_VERSION):
         raise PermissionError("请先确认将此项目的必要源码片段发送给模型服务")
+    from app.ai.llm.adapter.config_store import get_llm_sharing_config
+    from app.domains.study.chat.turn_model_config import resolve_workspace_is_owner
+
+    is_owner = await resolve_workspace_is_owner(session, workspace_id)
+    sharing_enabled = False if is_owner else bool((await get_llm_sharing_config()).get("enabled"))
     env = get_settings()
     key = f"llm:{workspace_id}"
     row = await session.get(AppSetting, key)
-    if row is None:
+    if row is None and (is_owner or sharing_enabled):
         key = "llm"
         row = await session.get(AppSetting, key)
-    config = resolve_llm_config(env, open_setting(key, row.value) if row else None)
+    if is_owner or sharing_enabled:
+        config = resolve_llm_config(env, open_setting(key, row.value) if row else None)
+    else:
+        config = open_setting(key, row.value) if row else {}
+        if not isinstance(config, dict):
+            config = {}
     if not config.get("api_key"):
         try:
             from app.ai.llm.model_registry import resolve_effective_llm_config
 
-            v5_cfg = await resolve_effective_llm_config(workspace_id, is_owner=True, session=session)
+            v5_cfg = await resolve_effective_llm_config(workspace_id, is_owner=is_owner, session=session)
             if isinstance(v5_cfg, dict) and v5_cfg.get("api_key") and v5_cfg.get("model"):
                 config = {**config, **{k: v for k, v in v5_cfg.items() if v is not None}}
         except Exception:

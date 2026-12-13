@@ -381,7 +381,8 @@ def _distill_dossier(
         "name": name, "source_kind": source_kind, "source_filename": source_filename, "file_kind": file_kind,
         "stack": stack, "summary": summary, "profile": profile, "key_highlights": highlights,
         "interview_probes": probes[:5], "file_tree_sample": file_tree[:40], "memories": memories,
-        "raw_file_persisted": False, **(extra or {}),
+        "raw_file_persisted": False, "deep_synthesized": False, "generation_mode": "degraded_no_llm",
+        **(extra or {}),
     }
 
 
@@ -487,7 +488,7 @@ async def enrich_dossier_with_llm(
 
     Gracefully returns the deterministic dossier unchanged if no LLM is configured or on any failure.
     """
-    fallback = {**dossier, "deep_synthesized": False}
+    fallback = {**dossier, "deep_synthesized": False, "generation_mode": "degraded_no_llm"}
     excerpt = (raw_excerpt or "").strip()[:10000]
     if len(excerpt) < 80:
         return fallback
@@ -495,8 +496,17 @@ async def enrich_dossier_with_llm(
         from app.ai.llm.adapter import AgentAdapter, prompt_messages
         from app.ai.llm.billing import BillingScope
         from app.ai.llm.model_registry import resolve_effective_llm_config
+        from app.db import SessionLocal
+        from app.domains.study.chat.turn_model_config import resolve_workspace_is_owner
 
-        cfg = await resolve_effective_llm_config(workspace_id, is_owner=True)
+        is_owner = False
+        if workspace_id is not None:
+            try:
+                async with SessionLocal() as owner_session:
+                    is_owner = await resolve_workspace_is_owner(owner_session, workspace_id)
+            except Exception:
+                is_owner = False
+        cfg = await resolve_effective_llm_config(workspace_id, is_owner=is_owner)
         if not (isinstance(cfg, dict) and cfg.get("api_key") and cfg.get("model") and cfg.get("base_url")):
             return fallback
         sys_prompt = (
@@ -541,7 +551,7 @@ async def enrich_dossier_with_llm(
             st = list(dict.fromkeys([*(updated.get("stack") or []), *(str(x).strip()[:40] for x in parsed["stack"] if str(x).strip())]))[:12]
             if st:
                 updated["stack"], profile["stack"] = st, ", ".join(st)
-        return {**updated, "profile": profile, "deep_synthesized": True}
+        return {**updated, "profile": profile, "deep_synthesized": True, "generation_mode": "llm"}
     except Exception:
         logger.debug("ephemeral_dossier_llm_enrich_failed", exc_info=True)
         return fallback

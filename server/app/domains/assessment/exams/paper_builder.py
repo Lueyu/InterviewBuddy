@@ -384,8 +384,16 @@ async def select_interview_paper(
     elif config.source == "library":
         source = bank_list_question_clause(workspace_id, mine=True)
     else:
+        from app.models.question import SOURCE_PUBLIC
+
+        public_curated_exam_clause = (
+            Question.workspace_id.is_(None)
+            & Question.canonical_question_id.is_(None)
+            & Question.is_demo.is_(False)
+            & (Question.source_type == SOURCE_PUBLIC)
+        )
         source = (
-            bank_list_question_clause(workspace_id)
+            (bank_list_question_clause(workspace_id) | public_curated_exam_clause)
             & (Question.generation_meta["assessment_use"].as_string().is_distinct_from("PRACTICE_ONLY"))
             & Question.skill_id.is_not(None)
         )

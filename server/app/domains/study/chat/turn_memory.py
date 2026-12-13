@@ -40,8 +40,12 @@ async def _resolve_turn_hybrid_routing(turn, trace, settings):
         and initial.tier_used not in ("deterministic_rule", "explicit_skill", "regex_rule", "vector_prototype")
     ):
         async def _load_flash_cfg():
-            cfg = dict(await _pkg().get_llm_config() or {})
-            if not (cfg.get("provider") and cfg.get("api_key") and cfg.get("base_url")):
+            is_owner_ws = bool(turn.get("is_owner_ws", row.workspace_id is None))
+            if is_owner_ws:
+                cfg = dict(await _pkg().get_llm_config() or {})
+                if not (cfg.get("provider") and cfg.get("api_key") and cfg.get("base_url")):
+                    cfg = dict(await _pkg().AgentAdapter()._effective_for_workspace(row.workspace_id) or {})
+            else:
                 cfg = dict(await _pkg().AgentAdapter()._effective_for_workspace(row.workspace_id) or {})
             if settings.study_flash_model:
                 cfg["model"] = settings.study_flash_model

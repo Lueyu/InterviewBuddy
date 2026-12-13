@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useInRouterContext } from "react-router-dom";
 import { Cpu, FileUp, ShieldCheck, Volume2 } from "lucide-react";
-import { api } from "../../api/client";
+import { api, normalizeError } from "../../api/client";
 import { useLocale } from "../../i18n";
 import { JdBattlegroundCard, type JdBattlegroundCardData } from "../chat/JdBattlegroundCard";
 import {
@@ -16,6 +16,7 @@ import {
   humanizeInternalEnum,
 } from "../kit/EditorialProvenance";
 import { PrivacyRedactionModal } from "../kit/PrivacyRedactionModal";
+import { buildSafeEphemeralUploadForm } from "../kit/safeMaterialUpload";
 import { useIsMobile } from "../mobile/useMobileViewport";
 
 export interface TwinFactItem {
@@ -812,28 +813,44 @@ export function TwinProfile({
         open={redactionOpen}
         fileName={uploadFileName}
         previewText={rawResumeText}
+        binaryOriginalUpload
         onCancel={() => setRedactionOpen(false)}
-        onConfirm={({ redactedText, redactionMapJson }) => {
+        onConfirm={({ redactedText }) => {
           setRedactionOpen(false);
+          const confirmedText = (redactedText ?? rawResumeText).trim();
+          if (!confirmedText) {
+            setStatusMsg(isEn ? "Nothing to import." : "没有可导入的文本内容。");
+            return;
+          }
+          const syntheticFile = new File([confirmedText], "confirmed-resume.txt", {
+            type: "text/plain;charset=utf-8",
+          });
+          const form = buildSafeEphemeralUploadForm(syntheticFile, {
+            redactedText: confirmedText,
+            sourcePlatform: "resume",
+          });
           void api
-            .post("/twin/import-redacted", {
-              file_name: uploadFileName,
-              content: redactedText ?? rawResumeText,
-              redaction_map_json: redactionMapJson,
-            })
-            .then(() => {
+            .upload<{ imported?: boolean }>("/projects/scan-ephemeral-upload", form)
+            .then((res) => {
+              if (res?.imported !== true) {
+                throw new Error(isEn ? "Server did not confirm persistence." : "服务器未返回持久化确认。");
+              }
               setStatusMsg(
                 isEn
-                  ? "Local-redacted resume evidence imported."
-                  : "已在浏览器本地完成敏感词脱敏并导入分身证据库（0 原始敏感字上云）。",
+                  ? "Local-redacted resume text imported (0 raw sensitive terms or rule maps uploaded)."
+                  : "已在浏览器本地完成脱敏并保存至分身证据库（未上传原始敏感字、原文件名或替换规则）。",
               );
+              if (typeof window !== "undefined" && typeof window.dispatchEvent === "function") {
+                window.dispatchEvent(new Event("interview-context-changed"));
+              }
               return refresh();
             })
-            .catch(() => {
+            .catch((err) => {
+              const detail = normalizeError(err).message || (isEn ? "Request failed." : "请求失败");
               setStatusMsg(
                 isEn
-                  ? "Redacted locally in browser; ready to paste into Reverse-Interview Intake."
-                  : "已在浏览器本地完成脱敏替换（0 原始敏感字离开本机）。",
+                  ? `Resume import failed (not saved): ${detail}`
+                  : `简历导入失败（未保存）：${detail}`,
               );
             });
         }}
