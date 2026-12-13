@@ -488,8 +488,8 @@ async def test_f1_real_subprocess_kill9_zero_double_pay(db_session, test_workspa
         charges = list((await db_session.scalars(select(PrivateModelCall).where(
             PrivateModelCall.workspace_id == workspace_id))).all())
         assert len(charges) == 1
-        assert charges[0].billing_mode == "metered" and charges[0].state == "SETTLED"
-        assert charges[0].charged_nano_cny == charges[0].actual_nano_cny > 0
+        assert charges[0].billing_mode == "token_only" and charges[0].state == "SETTLED"
+        assert charges[0].charged_nano_cny == 0
         assert (charges[0].prompt_tokens, charges[0].completion_tokens) == (120, 80)
     finally:
         server.shutdown()

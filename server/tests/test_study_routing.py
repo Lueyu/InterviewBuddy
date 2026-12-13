@@ -8,7 +8,6 @@ from uuid import uuid4
 
 import httpx
 import pytest
-pytestmark = pytest.mark.usefixtures("self_hosted_source_runtime")
 from fastapi import BackgroundTasks
 from sqlalchemy.ext.asyncio import async_sessionmaker
 from test_llm_stream_transport import CONFIG, DONE, Body, frame, install
@@ -558,4 +557,4 @@ def test_b2_prompt_hygiene_neutral_domain_user_override_and_memory_header():
     assert "<session_memory>" in sys_text
 
 
-pytestmark = pytest.mark.usefixtures("mock_private_billing")
+pytestmark = [pytest.mark.usefixtures("mock_private_billing"), pytest.mark.usefixtures("self_hosted_source_runtime")]
