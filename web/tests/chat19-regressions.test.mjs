@@ -179,7 +179,7 @@ test("inferModelCapabilities and ModelPickerButton recognize kimi-k3.1-pro visio
     });
     const menuText = textContent(view.toJSON());
     assert.match(menuText, /Kimi K3\.1 Pro/);
-    assert.match(menuText, /👁️/);
+    assert.match(menuText, /视觉/);
 
     const kimiItem = view.root.findByProps({ "data-testid": "model-option-gateway::kimi-k3.1-pro" });
     await act(async () => {

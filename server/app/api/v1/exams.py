@@ -811,6 +811,9 @@ async def submit_exam(
             await save_revision(session,by_order[item.order_no],item)
     run=await jobs.enqueue(session,ws,exam,mode='PRACTICE' if _is_bank_practice(exam) else 'OFFICIAL')
     await session.commit()
+    from app.domains.assessment.local_runner import schedule_ephemeral_local_grading
+
+    schedule_ephemeral_local_grading(run.id, run.meta)
     return jobs.ack(run)
 
 
@@ -854,6 +857,9 @@ async def rescore_exam(
     try:run=await jobs.resume(session,ws,exam)
     except ValueError as exc:raise HTTPException(409,str(exc)) from None
     await session.commit()
+    from app.domains.assessment.local_runner import schedule_ephemeral_local_grading
+
+    schedule_ephemeral_local_grading(run.id, run.meta)
     return jobs.ack(run)
 
 

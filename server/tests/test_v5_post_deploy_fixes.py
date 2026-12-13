@@ -233,6 +233,7 @@ def test_authorized_folder_security_redaction_ttl_and_shared_filters(tmp_path, m
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("self_hosted_source_runtime")
 async def test_b1_cloud_asr_in_families_fail_closed_migration_and_aad(db_session, test_workspace, monkeypatch):
     monkeypatch.delenv("CAREERPILOT_SECRETS_KEY", raising=False)
     monkeypatch.setenv("INTERVIEWBUDDY_SECRETS_KEY", Fernet.generate_key().decode())

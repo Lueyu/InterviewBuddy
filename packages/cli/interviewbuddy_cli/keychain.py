@@ -2,8 +2,6 @@
 from __future__ import annotations
 
 import base64
-import ctypes
-from ctypes import wintypes
 import hashlib
 import json
 import os
@@ -179,14 +177,16 @@ class _SecretToolBackend:
         )
 
 
-class _DataBlob(ctypes.Structure):
-    _fields_ = [("cbData", wintypes.DWORD), ("pbData", ctypes.POINTER(ctypes.c_byte))]
-
-
 def _win_dpapi_protect(raw: bytes) -> str | None:
     if sys.platform != "win32":
         return None
     try:
+        import ctypes
+        from ctypes import wintypes
+
+        class _DataBlob(ctypes.Structure):
+            _fields_ = [("cbData", wintypes.DWORD), ("pbData", ctypes.POINTER(ctypes.c_byte))]
+
         crypt32 = ctypes.windll.crypt32
         kernel32 = ctypes.windll.kernel32
         buf = ctypes.create_string_buffer(raw, len(raw))
@@ -207,6 +207,12 @@ def _win_dpapi_unprotect(token: str) -> str | None:
     if sys.platform != "win32" or not token.startswith("dpapi:"):
         return None
     try:
+        import ctypes
+        from ctypes import wintypes
+
+        class _DataBlob(ctypes.Structure):
+            _fields_ = [("cbData", wintypes.DWORD), ("pbData", ctypes.POINTER(ctypes.c_byte))]
+
         raw = base64.b64decode(token[6:])
         crypt32 = ctypes.windll.crypt32
         kernel32 = ctypes.windll.kernel32

@@ -23,7 +23,24 @@ from app.platform.auth.secret_storage import open_setting
 def test_provider_presets_include_all_seven_with_anthropic():
     presets = serialize_presets()
     ids = [p["id"] for p in presets]
-    assert ids == ["deepseek", "openai", "anthropic", "qwen", "zhipu", "gemini", "custom"]
+    assert ids == [
+        "deepseek",
+        "openai",
+        "anthropic",
+        "siliconflow",
+        "kimi",
+        "qwen",
+        "zhipu",
+        "gemini",
+        "openrouter",
+        "ollama",
+        "custom",
+    ]
+    # Serialized presets expose zero monetary pricing clutter
+    for p in presets:
+        for m in p.get("models", []):
+            assert "input_cny_per_million" not in m
+            assert "output_cny_per_million" not in m
 
     anthropic = next(p for p in presets if p["id"] == "anthropic")
     assert anthropic["base_url"] == "https://api.anthropic.com/v1"
@@ -113,7 +130,7 @@ async def test_official_preset_and_token_only_end_to_end(db_session, test_worksp
 
     monkeypatch.setattr(llm, "model_client", ok_client)
 
-    # 1. Official preset (DeepSeek deepseek-chat) works with empty PRIVATE_LLM_PRICES
+    # 1. Official preset (DeepSeek deepseek-chat) works with zero monetary billing enforcement (token_only)
     deepseek_cfg = {
         "provider": "deepseek",
         "base_url": "https://api.deepseek.com",
@@ -125,27 +142,15 @@ async def test_official_preset_and_token_only_end_to_end(db_session, test_worksp
         cfg=deepseek_cfg,
         billing_scope=BillingScope(test_workspace.id, "test:preset"),
     )
-    assert res.ok and res.meta["cost_basis"] == "configured_price"
-    assert res.meta["cost_cny"] is not None and res.meta["cost_cny"] > 0
+    assert res.ok and res.meta["cost_basis"] == "token_only"
+    assert res.meta["cost_cny"] is None
 
-    # A missing platform price must fail before transport, even with a token-only override.
+    # 2. Unlisted custom models NEVER fail with MODEL_PRICE_REQUIRED; they run cleanly in token_only mode
     unknown_cfg = {**deepseek_cfg, "model": "deepseek-v4.1-flash"}
     assert len(requests) == 1
-    for override in (None, BillingOverride(billing_mode="token_only")):
-        with pytest.raises(BudgetPolicyError) as exc:
-            await llm.AgentAdapter().complete(
-                llm.prompt_messages("s", "u"),
-                cfg=unknown_cfg,
-                billing_scope=BillingScope(test_workspace.id, "test:unknown"),
-                billing_override=override,
-            )
-        assert exc.value.code == "MODEL_PRICE_REQUIRED"
-        assert len(requests) == 1
-
-    # Token-only accounting is reserved for the workspace's own credentials.
     token_res = await llm.AgentAdapter().complete(
         llm.prompt_messages("s", "u"),
-        cfg={**unknown_cfg, "source": "byok"},
+        cfg=unknown_cfg,
         billing_scope=BillingScope(test_workspace.id, "test:token_only"),
     )
     assert len(requests) == 2
@@ -171,6 +176,7 @@ async def test_settings_test_and_connect_atomic_save_and_reset(
     from app.db import SessionLocal
     from app.platform.security import outbound as model_outbound
 
+    monkeypatch.setenv("DEPLOYMENT_PROFILE", "self_hosted")
     monkeypatch.setattr(model_outbound, "_resolve", AsyncMock(return_value=("93.184.216.34",)))
 
     env = Settings(_env_file=None, private_llm_daily_budget_cny="10", private_llm_prices=[])
@@ -194,7 +200,7 @@ async def test_settings_test_and_connect_atomic_save_and_reset(
 
     monkeypatch.setattr(llm, "model_client", ok_client)
 
-    # Test & Connect with Anthropic preset (only needs key + preset fields, zero .env price setup)
+    # Test & Connect with Anthropic preset (self_hosted DB mode, zero billing setup)
     probe = await settings_api.test_llm(
         settings_api.LlmTest(
             provider="anthropic",
@@ -202,7 +208,6 @@ async def test_settings_test_and_connect_atomic_save_and_reset(
             model="claude-sonnet-4-6",
             api_key="sk-ant-synthetic-key",
             save_on_success=True,
-            billing=settings_api.LlmBillingInput(daily_budget_cny="20"),
         ),
         ws=test_workspace,
         session=db_session,
@@ -210,14 +215,11 @@ async def test_settings_test_and_connect_atomic_save_and_reset(
     assert probe["ok"] is True and probe["saved"] is True
     assert probe["config"]["active"] is True
     assert probe["config"]["preset_id"] == "anthropic"
-    assert probe["config"]["billing"]["daily_budget_cny"] == "20"
-    assert probe["config"]["billing"]["price_source"] == "preset"
+    assert "billing" not in probe["config"]
 
     async with SessionLocal() as check_db:
         llm_row = await check_db.get(AppSetting, "llm")
-        billing_row = await check_db.get(AppSetting, BILLING_SETTING_KEY)
         assert llm_row is not None and open_setting("llm", llm_row.value)["api_key"] == "sk-ant-synthetic-key"
-        assert billing_row is not None and billing_row.value["daily_budget_cny"] == "20"
 
     # Upstream auth error does NOT overwrite saved config and returns structured error_detail
     def auth_fail_client(base_url, **kwargs):
@@ -244,8 +246,7 @@ async def test_settings_test_and_connect_atomic_save_and_reset(
     current = await settings_api.get_llm()
     assert current["provider"] == "anthropic"
 
-    # Reset clears both llm and llm_billing
+    # Reset clears llm setting
     await settings_api.reset_llm(session=db_session)
     async with SessionLocal() as check_db:
         assert await check_db.get(AppSetting, "llm") is None
-        assert await check_db.get(AppSetting, BILLING_SETTING_KEY) is None

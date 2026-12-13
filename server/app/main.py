@@ -206,6 +206,8 @@ app = FastAPI(
 )
 
 install_error_handlers(app)
+from app.platform.runtime.local_byok import LocalByokMiddleware
+app.add_middleware(LocalByokMiddleware)
 app.add_middleware(JsonInputBoundary)
 app.add_middleware(ApiRateLimitMiddleware)
 app.add_middleware(RecoveryGuardMiddleware)

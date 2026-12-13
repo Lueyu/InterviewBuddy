@@ -6,6 +6,7 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.llm.adapter.config_store import get_llm_sharing_config
@@ -19,8 +20,11 @@ from app.ai.llm.model_registry import (
 from app.ai.llm.presets import normalize_base_url
 from app.api.deps import get_workspace, require_auth
 from app.db import get_session
-from app.models import Workspace
+from app.models import AppSetting, Workspace
 from app.platform.auth.local_credentials import AuthenticatedPrincipal
+from app.platform.runtime.edge_llm_bridge import get_edge_daemon_models
+from app.platform.runtime.local_byok import list_local_byok_models_masked
+from app.platform.runtime.profile import get_profile_defaults
 from app.platform.security.outbound import validate_model_url
 
 router = APIRouter()
@@ -70,6 +74,29 @@ def _target_scope_id(ws: Workspace, scope: AuthenticatedPrincipal) -> int | None
     return None if scope.is_owner else ws.id
 
 
+def _assert_db_byok_allowed(ws: Workspace) -> None:
+    if getattr(ws, "is_eval", False):
+        return
+    if not get_profile_defaults().allows_cloud_byok_persistence:
+        raise HTTPException(
+            status_code=400,
+            detail={
+                "code": "CLOUD_BYOK_STORAGE_DISABLED",
+                "message": "云端不存储个人 API Key，请在本机浏览器或本机守护进程（interviewbuddy model setup）中配置模型。",
+            },
+        )
+
+
+async def _has_legacy_cloud_byok_keys(session: AsyncSession, ws_id: int, *, is_owner: bool) -> bool:
+    if get_profile_defaults().allows_cloud_byok_persistence:
+        return False
+    keys = [f"ws:{ws_id}:llm", f"ws:{ws_id}:llm_registry", f"asr:{ws_id}", f"tts:{ws_id}"]
+    if is_owner:
+        keys.extend(["llm", "llm_registry", "llm_billing"])
+    row = await session.scalar(select(AppSetting.key).where(AppSetting.key.in_(keys)).limit(1))
+    return row is not None
+
+
 @router.get("/settings/models")
 async def get_models_registry(
     ws: Workspace = Depends(get_workspace),
@@ -90,7 +117,39 @@ async def get_models_registry(
             masked["default_model_id"] = global_masked["default_model_id"]
             masked["fast_model_id"] = global_masked["fast_model_id"]
 
-    return {**masked, "scope": "global" if target_ws_id is None else "workspace"}
+    browser_models = list_local_byok_models_masked()
+    edge_models = get_edge_daemon_models(ws.id)
+    server_models = list(masked["models"])
+    combined: list[dict[str, Any]] = []
+    seen_ids: set[str] = set()
+    for bucket in (browser_models, edge_models, server_models):
+        for item in bucket:
+            mid = str(item.get("id") or "")
+            if mid and mid not in seen_ids:
+                seen_ids.add(mid)
+                combined.append(item)
+
+    default_id = (
+        (browser_models[0]["id"] if browser_models else None)
+        or (next((m["id"] for m in edge_models if m.get("is_default")), edge_models[0]["id"]) if edge_models else None)
+        or masked["default_model_id"]
+    )
+    fast_id = masked["fast_model_id"] or default_id
+    local_only = not get_profile_defaults().allows_cloud_byok_persistence
+    has_legacy_cloud = await _has_legacy_cloud_byok_keys(session, ws.id, is_owner=scope.is_owner)
+
+    return {
+        **masked,
+        "default_model_id": default_id,
+        "fast_model_id": fast_id,
+        "models": combined,
+        "browser_models": browser_models,
+        "edge_models": edge_models,
+        "server_models": server_models,
+        "local_byok_only": local_only,
+        "has_legacy_cloud_keys": has_legacy_cloud,
+        "scope": "workspace" if getattr(ws, "is_eval", False) else ("local" if local_only else ("global" if target_ws_id is None else "workspace")),
+    }
 
 
 @router.put("/settings/models/providers/{provider_id}")
@@ -103,6 +162,7 @@ async def upsert_model_provider(
 ):
     if ws.is_demo and not scope.is_owner:
         raise HTTPException(status_code=403, detail="演示工作区不支持修改模型配置。")
+    _assert_db_byok_allowed(ws)
     pid = _validate_provider_id(provider_id)
     target_ws_id = _target_scope_id(ws, scope)
 
@@ -130,8 +190,6 @@ async def upsert_model_provider(
                 "label": item.label,
                 "enabled": item.enabled,
                 "capabilities": caps_dict,
-                "input_cny_per_million": item.input_cny_per_million,
-                "output_cny_per_million": item.output_cny_per_million,
             }
         )
     if not models_payload and existing:
@@ -169,6 +227,7 @@ async def delete_model_provider(
 ):
     if ws.is_demo and not scope.is_owner:
         raise HTTPException(status_code=403, detail="演示工作区不支持修改模型配置。")
+    _assert_db_byok_allowed(ws)
     pid = _validate_provider_id(provider_id)
     target_ws_id = _target_scope_id(ws, scope)
 
@@ -196,6 +255,7 @@ async def update_model_routing(
 ):
     if ws.is_demo and not scope.is_owner:
         raise HTTPException(status_code=403, detail="演示工作区不支持修改模型配置。")
+    _assert_db_byok_allowed(ws)
     target_ws_id = _target_scope_id(ws, scope)
     current = normalize_llm_registry_payload(
         await get_llm_registry(workspace_id=target_ws_id, session=session)

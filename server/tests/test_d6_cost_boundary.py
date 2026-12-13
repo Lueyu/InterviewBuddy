@@ -13,11 +13,12 @@ from app.platform.asr import resolve_asr_config
 @pytest.mark.parametrize("raw", [Decimal("1234567000"), 1234567000, 1234567000.0])
 async def test_spend_readers_agree_on_postgres_sum(raw):
     from app.ai.llm.billing.ledger import billing_today_spent_cny
+    from app.platform.runtime.spend_fuse import spend_total_cny
 
     db = SimpleNamespace(get=AsyncMock(return_value=None), scalar=AsyncMock(return_value=raw))
     status = await get_spend_fuse_status(db, daily_limit_cny=10)
     assert not status.tripped
-    assert status.spent_cny == await billing_today_spent_cny(db) == 1.234567
+    assert spend_total_cny(raw) == await billing_today_spent_cny(db) == 1.234567
 
 
 @pytest.mark.asyncio
@@ -25,21 +26,21 @@ async def test_spend_readers_agree_on_postgres_sum(raw):
 async def test_spend_readers_reject_invalid_totals(raw):
     from app.ai.llm.billing.ledger import billing_today_spent_cny
     from app.ai.llm.billing.pricing import BudgetPolicyError
+    from app.platform.runtime.spend_fuse import spend_total_cny
 
     db = SimpleNamespace(get=AsyncMock(return_value=None), scalar=AsyncMock(return_value=raw))
-    status = await get_spend_fuse_status(db, daily_limit_cny=10)
-    assert status.tripped and status.reason == "billing_unavailable"
+    assert spend_total_cny(raw) is None
     with pytest.raises(BudgetPolicyError) as exc:
         await billing_today_spent_cny(db)
     assert exc.value.code == "BILLING_UNAVAILABLE"
 
 
 @pytest.mark.asyncio
-async def test_unreadable_ledger_is_closed():
+async def test_spend_fuse_disabled_under_zero_billing():
     db = SimpleNamespace(get=AsyncMock(side_effect=SQLAlchemyError()), scalar=AsyncMock())
     status = await get_spend_fuse_status(db)
-    assert status.tripped and status.reason == "billing_unavailable"
-    assert (await get_spend_fuse_status(None)).tripped
+    assert status.tripped is False and status.daily_limit_cny is None
+    assert (await get_spend_fuse_status(None)).tripped is False
 
 def test_oss_missing_configuration_never_falls_back(monkeypatch):
     monkeypatch.setenv("OBJECT_STORE_BACKEND", "oss")
@@ -62,6 +63,7 @@ async def test_workspace_audio_does_not_fall_back_to_platform(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_workspace_config_read_failure_never_falls_back(monkeypatch):
+    monkeypatch.setenv("DEPLOYMENT_PROFILE", "self_hosted")
     from app.ai.llm.adapter import config_store
     from app.platform.auth.secret_storage import SecretStorageError
     fallback = AsyncMock()
@@ -74,6 +76,7 @@ async def test_workspace_config_read_failure_never_falls_back(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_asr_workspace_key_supplies_same_provider_tts(monkeypatch):
+    monkeypatch.setenv("DEPLOYMENT_PROFILE", "self_hosted")
     from app.platform import asr
     monkeypatch.setattr(asr, "open_setting", lambda key, value: value)
     async def read(model, key):

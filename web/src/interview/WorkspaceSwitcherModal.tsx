@@ -19,11 +19,6 @@ type WorkspaceItem = {
 type WorkspaceQuota = {
   max_workspaces: number | null;
   used_workspaces: number;
-  shared_llm?: {
-    enabled: boolean;
-    daily_limit_cny: string;
-    used_today_cny: string;
-  };
 };
 
 type WorkspacesResponse = {
@@ -200,11 +195,6 @@ export function WorkspaceSwitcher() {
 
   if (!wsOpen) return null;
 
-  const sharedLlm = quota?.shared_llm;
-  const poolLimitNum = sharedLlm ? Math.max(0.01, Number.parseFloat(sharedLlm.daily_limit_cny) || 1) : 1;
-  const poolUsedNum = sharedLlm ? Math.max(0, Number.parseFloat(sharedLlm.used_today_cny) || 0) : 0;
-  const poolPct = Math.min(100, Math.round((poolUsedNum / poolLimitNum) * 100));
-
   return (
     <div
       className="ib-ws-mask"
@@ -248,35 +238,6 @@ export function WorkspaceSwitcher() {
         </header>
 
         <div className="ib-ws-body">
-          {sharedLlm?.enabled && (
-            <div className="ib-ws-card" data-testid="cp-shared-llm-pool">
-              <div className="ib-ws-row-between">
-                <strong>{label('账号级共享模型日预算池', 'Account Shared LLM Daily Pool')}</strong>
-                <span className="cp-tabular ib-ws-pool-num">
-                  {`¥${sharedLlm.used_today_cny} / ¥${sharedLlm.daily_limit_cny}`}
-                </span>
-              </div>
-              <div
-                className="ib-ws-progress"
-                role="progressbar"
-                aria-valuenow={poolPct}
-                aria-valuemin={0}
-                aria-valuemax={100}
-              >
-                <div
-                  className={`ib-ws-progress-fill${poolPct >= 90 ? ' is-warn' : ''}`}
-                  style={{ width: `${poolPct}%` }}
-                />
-              </div>
-              <p className="ib-ws-sub">
-                {label(
-                  '跨子空间汇总计算，绑定私有 BYOK 不占共享池',
-                  'Aggregated across all owned workspaces; private BYOK keys bypass shared pool',
-                )}
-              </p>
-            </div>
-          )}
-
           {loading && <p className="ib-ws-sub">{t('shell.loadingWorkspaces')}</p>}
           {error && (
             <p className="ib-ws-error" role="alert">

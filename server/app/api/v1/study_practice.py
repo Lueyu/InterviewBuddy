@@ -65,9 +65,18 @@ async def answer(practice_id: int, body: Answer, ws: Workspace = Depends(get_wor
                  session: AsyncSession = Depends(get_session)):
     row = await service.owned_practice(session, ws.id, practice_id)
     activity = await session.get(LearningActivity, row.id)
-    await learning.submit_activity(session, ws, activity, {'text_answer': body.text_answer},
+    submission = await learning.submit_activity(session, ws, activity, {'text_answer': body.text_answer},
                                    body.request_key, activity.version, body.parent_submission_id)
+    run_id = getattr(submission, 'scoring_run_id', None)
+    run_meta = None
+    if run_id:
+        from app.models import ScoringRun
+        run_row = await session.get(ScoringRun, run_id)
+        run_meta = (run_row.meta or {}) if run_row is not None else None
     await session.commit()
+    from app.domains.assessment.local_runner import schedule_ephemeral_local_grading
+
+    schedule_ephemeral_local_grading(run_id, run_meta)
     return await service.practice_view(session, ws, row, mark_seen=True)
 
 

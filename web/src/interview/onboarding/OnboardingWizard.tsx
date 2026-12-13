@@ -24,6 +24,7 @@ import { BrandEmblem } from '../kit/BrandEmblem';
 import { EvidenceGauge, type GaugeDomain } from '../kit/EvidenceGauge';
 import { Icon } from '../kit/Icon';
 import { PrivacyRedactionModal } from '../kit/PrivacyRedactionModal';
+import { LocalModelSetupPanel } from '../settings/ModelsRegistryPanel';
 import { useOnboarding } from './OnboardingContext';
 
 const HONEST_PREVIEW: ReadonlyArray<GaugeDomain> = [
@@ -417,7 +418,12 @@ export function OnboardingWizard() {
     }
   }
 
-  const llmConfigured = Boolean(state?.llm?.configured || (state?.llm as { ready?: boolean } | undefined)?.ready);
+  const [localModelReady, setLocalModelReady] = useState(false);
+  const llmConfigured = Boolean(
+    localModelReady ||
+      state?.llm?.configured ||
+      (state?.llm as { ready?: boolean } | undefined)?.ready,
+  );
 
   async function triggerStarterPackGeneration(force = false) {
     if (activePack.id !== "ai-engineering") return;
@@ -564,17 +570,17 @@ export function OnboardingWizard() {
   const llmSourceLabel =
     state?.llm?.source === 'shared'
       ? text(
-          `来源：实例共享默认模型（${state.llm?.model || state.llm?.provider}）· 账号每日共享额度 ¥${state.llm?.daily_limit_cny || '10.00'}`,
-          `Source: Shared default (${state.llm?.model || state.llm?.provider}) · Account daily budget ¥${state.llm?.daily_limit_cny || '10.00'}`,
+          `来源：服务端默认模型（${state.llm?.model || state.llm?.provider}）`,
+          `Source: Server default (${state.llm?.model || state.llm?.provider})`,
         )
-      : state?.llm?.source === 'byok'
+      : state?.llm?.source === 'edge_daemon'
         ? text(
-            `来源：工作区专属 BYOK（${state.llm?.model || state.llm?.provider}）· Fernet 路径加密`,
-            `Source: Workspace BYOK (${state.llm?.model || state.llm?.provider}) · Fernet encrypted`,
+            `来源：本机守护进程 Keychain（${state.llm?.model || state.llm?.provider}）`,
+            `Source: Local daemon Keychain (${state.llm?.model || state.llm?.provider})`,
           )
         : text(
-            `来源：已有全局模型配置（${state?.llm?.model || state?.llm?.provider || 'ready'}）`,
-            `Source: Existing owner model (${state?.llm?.model || state?.llm?.provider || 'ready'})`,
+            `来源：本机模型配置（${state?.llm?.model || state?.llm?.provider || '已就绪'}）`,
+            `Source: Local model (${state?.llm?.model || state?.llm?.provider || 'ready'})`,
           );
 
   const candidateDirections = activeIndustry.focus_directions.map((d) =>
@@ -954,17 +960,17 @@ export function OnboardingWizard() {
               <h2>
                 {llmConfigured
                   ? text('AI 模型已就绪，下一步导入经历与生成专属母题包', 'AI model ready — next import experience & generate starter pack')
-                  : text('连接你的 AI 模型密钥，开启专属母题生成与实时面试官', 'Connect your AI model key to unlock live starter pack generation')}
+                  : text('30 秒配好你的本地 AI 模型，开启专属母题生成与实时面试官', 'Connect your local AI model in 30s')}
               </h2>
               <p>
                 {text(
-                  '密钥采用工作区绑定 Fernet 加密存储，绝不明文回显，也不会向任何其他账号或工作区共享。',
-                  'Keys are sealed with workspace-bound Fernet encryption, never echoed in plaintext, and strictly isolated.',
+                  'API Key 仅保存在你的本机（浏览器或本机守护进程），绝不写入云端数据库，零计费门槛。',
+                  'Your API key stays strictly local on this device — never persisted to cloud DB, zero billing friction.',
                 )}
               </p>
             </div>
 
-            {llmConfigured && (
+            {llmConfigured && llmSourceLabel ? (
               <div className="cp-ob-ready-banner" role="status">
                 <span className="cp-ob-ready-icon">
                   <Icon name="shield-check" size={14} />
@@ -979,103 +985,17 @@ export function OnboardingWizard() {
                   <span>{llmSourceLabel}</span>
                 </div>
               </div>
-            )}
+            ) : null}
 
-            {llmConfigured && !showOverrideForm ? (
-              <button
-                type="button"
-                className="cp-auth-secondary-btn"
-                onClick={() => setShowOverrideForm(true)}
-              >
-                {text('想改用当前工作区独立 API Key (BYOK)？展开配置 ▾', 'Prefer a dedicated workspace API key (BYOK)? Configure ▾')}
-              </button>
-            ) : (
-              <div className="cp-ob-section">
-                <span className="cp-ob-section-label">{text('选择模型服务商预设', 'Select provider preset')}</span>
-                <div className="cp-ob-chip-row">
-                  {presets.map((p) => {
-                    const displayLabel = english
-                      ? p.name_en || p.name || p.label || p.id
-                      : p.name || p.label || p.id;
-                    return (
-                      <button
-                        key={p.id}
-                        type="button"
-                        className={`cp-ob-chip${selectedPreset === p.id ? ' is-active' : ''}`}
-                        onClick={() => handlePresetSelect(p)}
-                      >
-                        {displayLabel}
-                      </button>
-                    );
-                  })}
-                </div>
-
-                <div className="cp-ob-key-row">
-                  <input
-                    type="password"
-                    aria-label="API Key"
-                    className="cp-auth-input is-mono"
-                    style={{ flex: 1 }}
-                    value={apiKey}
-                    onChange={(e) => setApiKey(e.target.value)}
-                    placeholder={
-                      presets.find((p) => p.id === selectedPreset)?.key_placeholder ||
-                      'sk-••••••••••••••••••••••••'
-                    }
-                  />
-                  <button
-                    type="button"
-                    className="cp-auth-secondary-btn"
-                    disabled={testing}
-                    onClick={() => void handleTestAndSaveByok()}
-                  >
-                    <Icon name="sparkles" size={14} />
-                    <span>{testing ? text('测通中…', 'Testing…') : text('一键测通并保存', 'Test & save')}</span>
-                  </button>
-                </div>
-
-                <button
-                  type="button"
-                  className="cp-auth-link-btn"
-                  style={{ alignSelf: 'flex-start' }}
-                  onClick={() => setShowAdvanced((v) => !v)}
-                >
-                  {showAdvanced
-                    ? text('收起 Base URL 与模型名 ▴', 'Hide Base URL & model ▴')
-                    : text('展开自定义 Base URL / 模型名 ▾', 'Customize Base URL / model ▾')}
-                </button>
-
-                {showAdvanced && (
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-                    <input
-                      type="url"
-                      className="cp-auth-input is-mono"
-                      aria-label="Base URL"
-                      value={baseUrl}
-                      onChange={(e) => setBaseUrl(e.target.value)}
-                      placeholder="https://api.deepseek.com/v1"
-                    />
-                    <input
-                      type="text"
-                      className="cp-auth-input is-mono"
-                      aria-label={text('模型名称', 'Model name')}
-                      value={modelName}
-                      onChange={(e) => setModelName(e.target.value)}
-                      placeholder="deepseek-chat"
-                    />
-                  </div>
-                )}
-
-                {testResult && (
-                  <div
-                    role={testResult.ok ? 'status' : 'alert'}
-                    className={testResult.ok ? 'cp-ob-prefill-banner' : 'cp-auth-alert'}
-                  >
-                    <span>{testResult.message}</span>
-                  </div>
-                )}
-              </div>
-            )}
+            <LocalModelSetupPanel
+              compact
+              onModelReady={(ready) => {
+                setLocalModelReady((prev) => {
+                  if (ready && !prev) void refresh();
+                  return ready;
+                });
+              }}
+            />
           </section>
         )}
 

@@ -1,6 +1,8 @@
 import { useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import { api, normalizeError } from "../../api/client";
+import { findPresetById } from "../settings/modelPresets";
+import { makeLocalModelId, saveLocalAsr, saveLocalLlm } from "../settings/localByokVault";
 import { useLocale } from "../../i18n";
 import { PrivacyRedactionModal } from "../kit/PrivacyRedactionModal";
 import {
@@ -310,20 +312,28 @@ export function PolicyDecisionCard({
         await api.put("/settings/gitcode", { token: cleaned });
         setStatusMsg(copy("GitCode Token 已加密保存。", "GitCode Token saved."));
       } else if (secretTarget === "asr_provider") {
-        await api.put("/settings/asr", {
+        saveLocalAsr({
           provider: asrProvider,
-          base_url: baseUrl.trim() || undefined,
-          model: model.trim() || undefined,
+          base_url: baseUrl.trim() || "https://api.siliconflow.cn/v1/audio/transcriptions",
+          model: model.trim() || "FunAudioLLM/SenseVoiceSmall",
           api_key: cleaned,
         });
-        setStatusMsg(copy("语音识别密钥已加密保存。", "ASR credentials saved."));
+        setStatusMsg(copy("语音识别密钥已保存到本机浏览器（不写入云端）。", "ASR key saved locally in browser."));
       } else {
-        await api.put(`/settings/models/providers/${encodeURIComponent(preset)}`, {
+        const presetMeta = findPresetById(preset);
+        const effUrl = baseUrl.trim() || presetMeta.baseUrl;
+        const effModel = model.trim() || presetMeta.defaultModel || "deepseek-chat";
+        saveLocalLlm({
+          provider: presetMeta.provider,
+          provider_id: presetMeta.id,
+          label: `${presetMeta.name} · ${effModel}`,
+          base_url: effUrl,
+          model: effModel,
+          model_id: makeLocalModelId(presetMeta.id, effModel),
           api_key: cleaned,
-          base_url: baseUrl.trim() || undefined,
-          model: model.trim() || undefined,
+          capabilities: { vision: false, native_pdf: false, reasoning: false },
         });
-        setStatusMsg(copy("模型供应商密钥已加密保存。", "Provider API key saved."));
+        setStatusMsg(copy("模型密钥已保存到本机浏览器（不写入云端）。", "Model API key saved locally in browser."));
       }
       setSecretValue("");
       if (typeof window !== "undefined" && typeof window.dispatchEvent === "function") {

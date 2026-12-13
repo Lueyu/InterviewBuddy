@@ -4,6 +4,7 @@ import { AlertTriangle, Check, ChevronDown, Cpu } from "lucide-react";
 import { authApi } from "../../api/auth";
 import { api, workspaceStorageKey } from "../../api/client";
 import { useWorkspaceSession } from "../../components/WorkspaceLogin";
+import { subscribeLocalByok } from "../settings/localByokVault";
 import { useLocale } from "../../i18n";
 import type { ModelCapabilities, ModelOption } from "./model";
 
@@ -140,10 +141,10 @@ function normalizeModelList(data: RawModelsRegistryResponse | null | undefined):
 function formatCapabilityBadges(caps?: ModelCapabilities | null): string {
   if (!caps) return "";
   const badges: string[] = [];
-  if (caps.vision) badges.push("👁️");
-  if (caps.native_pdf) badges.push("📄");
-  if (caps.reasoning) badges.push("🧠");
-  return badges.join("");
+  if (caps.vision) badges.push("视觉");
+  if (caps.native_pdf) badges.push("PDF");
+  if (caps.reasoning) badges.push("思考");
+  return badges.join(" · ");
 }
 
 function readStoredModel(key: string): string {
@@ -201,9 +202,11 @@ export function ModelPickerButton({
     };
     window.addEventListener("interview-context-changed", onContextChanged);
     window.addEventListener("cp-chat-model-updated", onModelUpdated);
+    const unsubByok = subscribeLocalByok(onContextChanged);
     return () => {
       window.removeEventListener("interview-context-changed", onContextChanged);
       window.removeEventListener("cp-chat-model-updated", onModelUpdated);
+      unsubByok();
     };
   }, [storageKey]);
 
@@ -380,7 +383,7 @@ export function ModelPickerButton({
         >
           <div className="cp-model-picker-menu-head">
             <span>{label("选择当前对话模型", "Select session model")}</span>
-            <small>{label("👁️视觉 · 📄PDF · 🧠推理", "👁️Vision · 📄PDF · 🧠Reason")}</small>
+            <small>{label("视觉 · PDF · 思考", "Vision · PDF · Reason")}</small>
           </div>
 
           {models.length === 0 ? (

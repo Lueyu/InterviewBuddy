@@ -8,6 +8,7 @@ from uuid import uuid4
 
 import httpx
 import pytest
+pytestmark = pytest.mark.usefixtures("self_hosted_source_runtime")
 from httpx import ASGITransport, AsyncClient
 from pydantic import TypeAdapter, ValidationError
 
@@ -35,6 +36,7 @@ class _DummyAsrClient:
     async def post(self, url, **kwargs):
         del url, kwargs
         return httpx.Response(200, json=self._payload)
+
 
 
 def test_normalize_hotwords_cjk_homophones_ascii_variants_and_strict_allowlist() -> None:

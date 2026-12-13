@@ -58,7 +58,16 @@ async def submit(activity_id: int, body: SubmissionIn, ws: Workspace = Depends(g
     if activity.kind == 'PROJECT': raise HTTPException(409, localized_message("errors.use_the_scope_preview_and_snapshot_flow_to_submit"))
     submission = await service.submit_activity(session, ws, activity, body.payload.model_dump(exclude_unset=True), body.request_key,
         body.expected_activity_revision, body.parent_submission_id)
+    run_id = getattr(submission, 'scoring_run_id', None)
+    run_meta = None
+    if run_id:
+        from app.models import ScoringRun
+        run_row = await session.get(ScoringRun, run_id)
+        run_meta = (run_row.meta or {}) if run_row is not None else None
     await session.commit()
+    from app.domains.assessment.local_runner import schedule_ephemeral_local_grading
+
+    schedule_ephemeral_local_grading(run_id, run_meta)
     return ack(submission)
 
 
@@ -83,4 +92,7 @@ async def retry(submission_id: int, ws: Workspace = Depends(get_workspace), sess
         raise HTTPException(409, str(error)) from None
     submission.status = run.status
     await session.commit()
+    from app.domains.assessment.local_runner import schedule_ephemeral_local_grading
+
+    schedule_ephemeral_local_grading(run.id, run.meta)
     return ack(submission)

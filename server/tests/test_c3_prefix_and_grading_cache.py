@@ -176,23 +176,21 @@ async def test_prefix_cache_usage_collection_billing_and_ops_summary(
     assert res.ok
     assert res.meta["cached_tokens"] == expected_cached
     assert res.meta["cache_hit_rate"] == pytest.approx(0.8, rel=1e-4)
-    assert res.meta["cost_cny"] == pytest.approx(expected_cost, rel=1e-6)
-    assert res.meta["cache_savings_cny"] == pytest.approx(round(0.014 - expected_cost, 9), rel=1e-6)
+    assert res.meta["cost_basis"] == "token_only"
+    assert res.meta["cost_cny"] is None
 
     async with factory() as db:
         metric = await db.scalar(select(AgentMetric).where(AgentMetric.billing_call_id == res.meta["billing_call_id"]))
         assert metric is not None
         assert metric.cached_tokens == expected_cached
         assert metric.cache_hit_rate == pytest.approx(0.8, rel=1e-4)
-        assert metric.cache_savings_cny == pytest.approx(round(0.014 - expected_cost, 9), rel=1e-6)
         call = await db.get(PrivateModelCall, res.meta["billing_call_id"])
         assert call is not None and call.state == "SETTLED"
-        assert call.actual_nano_cny == round(expected_cost * 1_000_000_000)
+        assert call.billing_mode == "token_only" and call.charged_nano_cny == 0
 
         summary = await ops._agent_block(db, days=7)
         assert set(summary["tokens"].keys()) == {"prompt", "completion", "total"}
         assert summary["cache"]["cached_tokens"] >= expected_cached
-        assert summary["cache_savings_cny"] >= round(0.014 - expected_cost, 9) - 1e-9
         assert summary["cache_hit_rate"] is not None and summary["cache_hit_rate"] > 0
 
 

@@ -158,19 +158,25 @@ def resolve_tts_config(overrides: dict[str, Any] | None = None) -> dict[str, str
 
 
 async def resolve_workspace_tts_config(session: AsyncSession, workspace_id: int) -> dict[str, Any]:
-    """Use encrypted workspace speech settings only; platform audio is unavailable."""
-    key = f"tts:{workspace_id}"
-    row = await session.get(AppSetting, key)
-    if row is not None:
-        cfg = resolve_tts_config(open_setting(key, row.value))
-        return {**cfg, "source": "workspace"}
-    # The workspace's SiliconFlow speech credential covers both SenseVoice and
-    # CosyVoice. Do not reuse arbitrary endpoints or keys across providers.
+    """Use browser-local BYOK first, then local self-hosted workspace settings; never store BYOK on cloud DB."""
+    from app.platform.runtime.local_byok import resolve_local_byok_tts
+    from app.platform.runtime.profile import get_profile_defaults
+
+    local_tts = resolve_local_byok_tts()
+    if local_tts is not None:
+        return {**resolve_tts_config(local_tts), "source": "local_byok"}
+
+    if get_profile_defaults().allows_cloud_byok_persistence:
+        key = f"tts:{workspace_id}"
+        row = await session.get(AppSetting, key)
+        if row is not None:
+            cfg = resolve_tts_config(open_setting(key, row.value))
+            return {**cfg, "source": "workspace"}
     from app.platform.asr import resolve_asr_config
 
     asr = await resolve_asr_config(session, workspace_id)
     if (
-        asr.get("source") == "workspace"
+        asr.get("source") in ("workspace", "local_byok")
         and asr.get("provider") == "siliconflow"
         and asr.get("base_url", "").rstrip("/")
         in {
@@ -178,7 +184,7 @@ async def resolve_workspace_tts_config(session: AsyncSession, workspace_id: int)
             "https://api.siliconflow.cn/v1/audio/transcriptions",
         }
     ):
-        return {**resolve_tts_config({"api_key": asr["api_key"]}), "source": "workspace"}
+        return {**resolve_tts_config({"api_key": asr["api_key"]}), "source": asr["source"]}
     return {**resolve_tts_config({}), "source": "none"}
 
 

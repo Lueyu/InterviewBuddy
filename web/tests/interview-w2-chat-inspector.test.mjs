@@ -406,8 +406,8 @@ test("ContextInspector renders pure 2-tab Prompt Assembly & Execution Trace, evi
     assert.match(traceText, /gpt-4\.1-mini/);
     assert.match(traceText, /Retrieve context/);
     assert.match(traceText, /1\.42s|1420/);
-    const settingsLink = view.root.findAllByType("a").find((a) => String(a.props.href ?? "") === "/settings");
-    assert.ok(settingsLink, "Trace tab must link to /settings Runtime Diagnostics & OTel Trace");
+    const settingsLink = view.root.findAllByType("a").find((a) => String(a.props.href ?? "") === "/settings?tab=diagnostics");
+    assert.ok(settingsLink, "Trace tab must link to /settings?tab=diagnostics Runtime Diagnostics & OTel Trace");
 
     // Bilingual en mode has zero CJK
     await act(async () => {

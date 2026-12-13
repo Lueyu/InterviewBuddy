@@ -30,6 +30,7 @@ class ProviderPreset:
     models: tuple[PresetModel, ...] = ()
     alt_base_urls: tuple[str, ...] = ()
     custom: bool = False
+    region: str = "cn"  # "cn" | "global" | "local"
 
 
 PROVIDER_PRESETS: tuple[ProviderPreset, ...] = (
@@ -65,6 +66,7 @@ PROVIDER_PRESETS: tuple[ProviderPreset, ...] = (
             PresetModel("gpt-5-mini", "GPT-5 mini", "2", "15", vision=True, native_pdf=True, reasoning=True),
             PresetModel("gpt-5", "GPT-5", "9", "72", vision=True, native_pdf=True, reasoning=True),
         ),
+        region="global",
     ),
     ProviderPreset(
         id="anthropic",
@@ -83,6 +85,39 @@ PROVIDER_PRESETS: tuple[ProviderPreset, ...] = (
             PresetModel("claude-haiku-4-5", "Claude Haiku 4.5", "7.5", "37.5", vision=True, native_pdf=True),
             PresetModel("claude-opus-4-6", "Claude Opus 4.6", "110", "550", vision=True, native_pdf=True, reasoning=True),
         ),
+        region="global",
+    ),
+    ProviderPreset(
+        id="siliconflow",
+        name="硅基流动",
+        name_en="SiliconFlow",
+        provider="siliconflow",
+        base_url="https://api.siliconflow.cn/v1",
+        default_model="deepseek-ai/DeepSeek-V3",
+        key_placeholder="sk-...",
+        docs_url="https://cloud.siliconflow.cn/account/ak",
+        models=(
+            PresetModel("deepseek-ai/DeepSeek-V3", "DeepSeek-V3 (硅基流动)", "0", "0", recommended=True),
+            PresetModel("deepseek-ai/DeepSeek-R1", "DeepSeek-R1 (硅基流动)", "0", "0", reasoning=True),
+            PresetModel("Qwen/Qwen2.5-72B-Instruct", "Qwen 2.5 72B", "0", "0"),
+        ),
+        region="cn",
+    ),
+    ProviderPreset(
+        id="kimi",
+        name="Kimi (Moonshot)",
+        name_en="Kimi (Moonshot)",
+        provider="kimi",
+        base_url="https://api.moonshot.cn/v1",
+        default_model="kimi-k2-0905-preview",
+        key_placeholder="sk-...",
+        docs_url="https://platform.moonshot.cn/console/api-keys",
+        models=(
+            PresetModel("kimi-k2-0905-preview", "Kimi K2", "0", "0", recommended=True),
+            PresetModel("kimi-k2.5", "Kimi K2.5 (视觉+思考)", "0", "0", vision=True, reasoning=True),
+            PresetModel("moonshot-v1-auto", "Moonshot v1 Auto", "0", "0"),
+        ),
+        region="cn",
     ),
     ProviderPreset(
         id="qwen",
@@ -130,6 +165,38 @@ PROVIDER_PRESETS: tuple[ProviderPreset, ...] = (
             PresetModel("gemini-2.5-pro", "Gemini 2.5 Pro", "9.5", "72", vision=True, native_pdf=True, reasoning=True),
             PresetModel("gemini-2.5-flash-lite", "Gemini 2.5 Flash-Lite", "0.75", "3", vision=True, native_pdf=True),
         ),
+        region="global",
+    ),
+    ProviderPreset(
+        id="openrouter",
+        name="OpenRouter",
+        name_en="OpenRouter",
+        provider="openrouter",
+        base_url="https://openrouter.ai/api/v1",
+        default_model="anthropic/claude-sonnet-4",
+        key_placeholder="sk-or-...",
+        docs_url="https://openrouter.ai/keys",
+        models=(
+            PresetModel("anthropic/claude-sonnet-4", "Claude Sonnet 4", "0", "0", recommended=True, vision=True, reasoning=True),
+            PresetModel("openai/gpt-4.1-mini", "GPT-4.1 mini", "0", "0", vision=True),
+            PresetModel("deepseek/deepseek-chat-v3-0324", "DeepSeek V3", "0", "0"),
+        ),
+        region="global",
+    ),
+    ProviderPreset(
+        id="ollama",
+        name="Ollama 本机模型",
+        name_en="Ollama (Local)",
+        provider="ollama",
+        base_url="http://127.0.0.1:11434/v1",
+        default_model="qwen2.5:14b",
+        key_placeholder="ollama",
+        docs_url="https://ollama.com/",
+        models=(
+            PresetModel("qwen2.5:14b", "Qwen 2.5 14B", "0", "0", recommended=True),
+            PresetModel("deepseek-r1:14b", "DeepSeek R1 14B", "0", "0", reasoning=True),
+        ),
+        region="local",
     ),
     ProviderPreset(
         id="custom",
@@ -138,9 +205,10 @@ PROVIDER_PRESETS: tuple[ProviderPreset, ...] = (
         provider="custom",
         base_url="",
         default_model="",
-        key_placeholder="API Key",
+        key_placeholder="sk-...",
         docs_url="",
         custom=True,
+        region="cn",
     ),
 )
 
@@ -150,7 +218,11 @@ _PROVIDER_ALIASES: dict[str, set[str]] = {
     "anthropic": {"anthropic", "claude"},
     "qwen": {"qwen", "dashscope", "aliyun", "tongyi"},
     "zhipu": {"zhipu", "glm", "bigmodel"},
+    "siliconflow": {"siliconflow", "sf"},
+    "kimi": {"kimi", "moonshot"},
     "gemini": {"gemini", "google"},
+    "openrouter": {"openrouter"},
+    "ollama": {"ollama"},
     "custom": {"custom", "openai_compatible", "openai-compatible", "litellm"},
 }
 
@@ -317,12 +389,11 @@ def serialize_presets() -> list[dict[str, Any]]:
             "key_placeholder": p.key_placeholder,
             "docs_url": p.docs_url,
             "custom": p.custom,
+            "region": p.region,
             "models": [
                 {
                     "id": m.id,
                     "label": m.label,
-                    "input_cny_per_million": m.input_cny_per_million,
-                    "output_cny_per_million": m.output_cny_per_million,
                     "recommended": m.recommended,
                     "vision": m.vision,
                     "native_pdf": m.native_pdf,

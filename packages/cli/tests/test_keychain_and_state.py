@@ -118,29 +118,9 @@ def test_byok_plan_c_a_b_precedence_and_revocation_cleanup(tmp_path: Path) -> No
 
     ib_home = ensure_ib_layout(tmp_path / "ib")
     keychain = KeychainStore(backend=CredentialsFileBackend(tmp_path / "creds"))
-    revoked = False
 
     def _handler(request: httpx.Request) -> httpx.Response:
-        if request.url.path == "/api/v1/devices/byok":
-            if revoked:
-                return httpx.Response(403, json={"detail": {"code": "DEVICE_REVOKED"}})
-            return httpx.Response(
-                200,
-                json={
-                    "sync_enabled": True,
-                    "default_model_id": "deepseek::deepseek-chat",
-                    "providers": [
-                        {
-                            "id": "deepseek",
-                            "provider": "deepseek",
-                            "base_url": "https://api.deepseek.com/v1",
-                            "api_key": "sk-cloud-byok-plan-c-key-123456",
-                            "models": [{"id": "deepseek::deepseek-chat", "model": "deepseek-chat", "enabled": True}],
-                        }
-                    ],
-                },
-            )
-        return httpx.Response(404)
+        return httpx.Response(410, json={"detail": {"code": "CLOUD_BYOK_STORAGE_DISABLED"}})
 
     client = httpx.Client(transport=httpx.MockTransport(_handler), base_url="https://api.example.com")
 
@@ -148,29 +128,24 @@ def test_byok_plan_c_a_b_precedence_and_revocation_cleanup(tmp_path: Path) -> No
     with pytest.raises(NoModelKeyError):
         resolve_model_execution_plan(ib_home, keychain)
 
-    # 2. Plan C cloud BYOK sync -> stored in keychain, direct vendor calls
+    # 2. Legacy Plan C cloud BYOK sync is disabled/deprecated & clears any stale cached cloud keys
     sync_res = sync_cloud_byok(client, device_token="ib_dev_123", keychain=keychain)
-    assert sync_res["synced"] is True
-    plan_c = resolve_model_execution_plan(ib_home, keychain)
-    assert plan_c.plan == "C" and plan_c.direct_vendor_call is True
-    assert plan_c.api_key == "sk-cloud-byok-plan-c-key-123456"
+    assert sync_res["synced"] is False
+    assert sync_res["deprecated"] is True
+    assert sync_res["cleared"] is True
 
-    # 3. Plan A local CLI key override takes precedence over Plan C
+    # 3. Local-only Keychain key (Plan A) resolves directly without cloud round-trip
     set_local_key(keychain, provider="deepseek", api_key="sk-local-plan-a-override-999", base_url="https://api.deepseek.com/v1", model="deepseek-chat")
     plan_a = resolve_model_execution_plan(ib_home, keychain)
     assert plan_a.plan == "A" and plan_a.direct_vendor_call is True
     assert plan_a.api_key == "sk-local-plan-a-override-999"
 
-    # Clear Plan A -> falls back to Plan C
+    # Clear Plan A -> no keys left -> raises NoModelKeyError
     clear_local_key(keychain, provider="deepseek")
-    assert resolve_model_execution_plan(ib_home, keychain).plan == "C"
+    with pytest.raises(NoModelKeyError):
+        resolve_model_execution_plan(ib_home, keychain)
 
-    # 4. Device revoked -> clears Plan C synced keys immediately!
-    revoked = True
-    sync_after_revoke = sync_cloud_byok(client, device_token="ib_dev_123", keychain=keychain)
-    assert sync_after_revoke["cleared"] is True
-
-    # 5. Plan B explicit cloud relay flag emits explicit warning
+    # 4. Plan B explicit cloud relay flag emits explicit warning
     save_config(ib_home, {"server_url": "https://api.example.com", "plan_b_cloud_relay": True})
     plan_b = resolve_model_execution_plan(ib_home, keychain)
     assert plan_b.plan == "B" and plan_b.direct_vendor_call is False

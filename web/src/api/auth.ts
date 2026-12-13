@@ -252,7 +252,7 @@ export interface WorkspaceLlmTestResponse {
 
 export interface LlmSharingPayload {
   enabled: boolean;
-  per_workspace_daily_limit_cny: string;
+  per_workspace_daily_limit_cny?: string;
 }
 
 export class AuthRequestError extends Error {

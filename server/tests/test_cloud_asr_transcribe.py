@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import httpx
 import pytest
+pytestmark = pytest.mark.usefixtures("self_hosted_source_runtime")
 from httpx import ASGITransport, AsyncClient
 
 from app.db import get_session
@@ -28,6 +29,7 @@ class _DummyClient:
 
 
 @pytest.mark.asyncio
+
 async def test_cloud_asr_settings_and_transcription(
     db_session, test_workspace, enrolled_default_owner, secrets_key, monkeypatch
 ):

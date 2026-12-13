@@ -51,7 +51,6 @@ export function EdgePairingDrawer({
   const appearance = useOptionalInterviewAppearance();
   const dark = appearance?.dark ?? false;
   const setPreference = appearance?.setPreference;
-  const [byokConsent, setByokConsent] = useState(true);
   const [pairing, setPairing] = useState<StartPairingResponse | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<ErrorLike>(null);
@@ -80,7 +79,7 @@ export function EdgePairingDrawer({
     setBusy(true);
     setError(null);
     try {
-      const res = await devicesApi.startPairing(byokConsent);
+      const res = await devicesApi.startPairing(false);
       setPairing(res);
     } catch (err) {
       setError(normalizeError(err));
@@ -293,24 +292,16 @@ export function EdgePairingDrawer({
 
             <div className="cp-tactile-pref-row">
               <div className="cp-tactile-pref-copy">
-                <label htmlFor="ib-edge-drawer-byok">
-                  {label("同步工作区 BYOK 模型网关凭据至本机", "Sync workspace BYOK gateway credentials")}
-                </label>
+                <strong>
+                  {label("模型密钥仅存本机 · 零上传云端", "Local-Only Model Keys · Zero Cloud Storage")}
+                </strong>
                 <p>
                   {label(
-                    "开启后本机 DeepResearch 直连模型网关，吊销设备立即失效。",
-                    "Allows local DeepResearch to call your BYOK gateway directly.",
+                    "配对后可在本机终端执行 `interviewbuddy model setup` 把模型 Key 存在系统 Keychain。",
+                    "After pairing, run `interviewbuddy model setup` locally to save model keys in your OS Keychain.",
                   )}
                 </p>
               </div>
-              <HardwareToggle
-                id="ib-edge-drawer-byok"
-                checked={byokConsent}
-                onChange={setByokConsent}
-                tactile={false}
-                disabled={isDemo}
-                label={label("同步 BYOK 凭据", "Sync BYOK")}
-              />
             </div>
 
             <div className="ib-v5-plugin-top">

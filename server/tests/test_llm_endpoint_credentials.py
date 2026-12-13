@@ -47,6 +47,7 @@ def isolated(monkeypatch, secrets_key):
     {"provider": "other"},
     {"base_url": "https://new.invalid/v1", "api_key": "  "},
 ])
+@pytest.mark.usefixtures("self_hosted_source_runtime")
 async def test_endpoint_change_requires_key(isolated, change):
     _, session, _ = isolated
     with pytest.raises(HTTPException, match="API 密钥") as save:
@@ -60,6 +61,7 @@ async def test_endpoint_change_requires_key(isolated, change):
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("self_hosted_source_runtime")
 async def test_same_endpoint_edits_and_explicit_key_switch(isolated):
     env, session, selected = isolated
     assert (await settings.get_llm())["source"] == "env"

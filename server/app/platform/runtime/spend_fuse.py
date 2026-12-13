@@ -145,71 +145,16 @@ async def get_spend_fuse_status(
     daily_limit_cny: float | None = _UNSET,
     now: datetime | None = None,
 ) -> SpendFuseStatus:
-    """Compute today's UTC+8 PG spend fuse status from `private_model_calls` and `app_settings`."""
+    """Billing & monetary spend fuse are disabled — always return an untripped status."""
     ref_dt = (now or datetime.now(CHINA_TZ)).astimezone(CHINA_TZ)
-    day_date = ref_dt.date()
-    day_str = day_date.isoformat()
-
-    defaults = get_profile_defaults()
-    effective_limit: float | None
-    if daily_limit_cny is not _UNSET:
-        effective_limit = daily_limit_cny
-    else:
-        env_raw = os.environ.get("SPEND_FUSE_DAILY_CNY")
-        if env_raw is not None and env_raw.strip() != "":
-            effective_limit = _parse_optional_limit(env_raw.strip())
-        else:
-            effective_limit = defaults.daily_spend_fuse_cny
-
-    manual_tripped = False
-    manual_reason: str | None = None
-    spent_cny = 0.0
-
-    if session is not None and hasattr(session, "scalar"):
-        try:
-            setting = await session.get(AppSetting, SPEND_FUSE_SETTING_KEY)
-            if setting is not None and isinstance(setting.value, dict):
-                if "daily_limit_cny" in setting.value and daily_limit_cny is _UNSET:
-                    effective_limit = _parse_optional_limit(setting.value.get("daily_limit_cny"))
-                if setting.value.get("tripped") is True:
-                    manual_tripped = True
-                    manual_reason = str(setting.value.get("reason") or "manual_trip")
-
-            raw_nano = await session.scalar(
-                select(func.coalesce(func.sum(PrivateModelCall.charged_nano_cny), 0)).where(
-                    PrivateModelCall.day == day_date,
-                    PrivateModelCall.is_eval.is_(False),
-                )
-            )
-            total = spend_total_cny(raw_nano)
-            if total is not None:
-                spent_cny = total
-            else:
-                manual_tripped = True
-                manual_reason = "billing_unavailable"
-        except SQLAlchemyError:
-            manual_tripped = True
-            manual_reason = "billing_unavailable"
-
-    if session is None or not hasattr(session, "scalar"):
-        manual_tripped = True
-        manual_reason = "billing_unavailable"
-
-    budget_tripped = effective_limit is not None and (effective_limit <= 0 or spent_cny >= effective_limit)
-    tripped = bool(manual_tripped or budget_tripped)
-    reason = manual_reason if manual_tripped else ("daily_spend_limit_reached" if budget_tripped else None)
-    degraded = (
-        ("rag_bm25_only", "tts_blocked", "web_search_blocked", "plan_b_relay_blocked")
-        if tripped
-        else ()
-    )
+    day_str = ref_dt.date().isoformat()
     return SpendFuseStatus(
-        tripped=tripped,
-        spent_cny=spent_cny,
-        daily_limit_cny=effective_limit,
+        tripped=False,
+        spent_cny=0.0,
+        daily_limit_cny=None,
         day=day_str,
-        reason=reason,
-        degraded_features=degraded,
+        reason=None,
+        degraded_features=(),
     )
 
 

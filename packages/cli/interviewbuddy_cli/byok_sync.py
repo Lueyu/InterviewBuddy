@@ -52,19 +52,14 @@ def sync_cloud_byok(
     device_token: str,
     keychain: KeychainStore,
 ) -> dict[str, Any]:
-    """Fetch Plan C BYOK bundle from `/api/v1/devices/byok` or clear immediately if revoked/unconsented."""
-    resp = client.get("/api/v1/devices/byok", headers={"Authorization": f"Bearer {device_token}"})
-    if resp.status_code in (401, 403):
-        clear_cloud_byok(keychain)
-        return {"synced": False, "cleared": True, "status_code": resp.status_code}
-    resp.raise_for_status()
-    payload = resp.json()
-    providers = payload.get("providers") or []
-    if not payload.get("sync_enabled") or not providers:
-        clear_cloud_byok(keychain)
-        return {"synced": False, "cleared": True, "providers_count": 0}
-    keychain.set_secret(CLOUD_BYOK_KEY, json.dumps(payload, ensure_ascii=False))
-    return {"synced": True, "cleared": False, "providers_count": len(providers)}
+    """Deprecated: BYOK keys live strictly locally and are never synced from cloud."""
+    clear_cloud_byok(keychain)
+    return {
+        "synced": False,
+        "cleared": True,
+        "deprecated": True,
+        "message": "BYOK 密钥仅存于本机，请使用 `interviewbuddy model setup` 在本地配置。",
+    }
 
 
 def set_local_key(
@@ -103,19 +98,33 @@ def clear_local_key(keychain: KeychainStore, *, provider: str | None = None) -> 
 def _default_base_url(provider: str) -> str:
     return {
         "deepseek": "https://api.deepseek.com/v1",
+        "qwen": "https://dashscope.aliyuncs.com/compatible-mode/v1",
+        "zhipu": "https://open.bigmodel.cn/api/paas/v4",
+        "siliconflow": "https://api.siliconflow.cn/v1",
+        "kimi": "https://api.moonshot.cn/v1",
         "openai": "https://api.openai.com/v1",
         "openai_compatible": "https://api.openai.com/v1",
         "anthropic": "https://api.anthropic.com/v1",
+        "gemini": "https://generativelanguage.googleapis.com/v1beta/openai",
+        "openrouter": "https://openrouter.ai/api/v1",
+        "ollama": "http://127.0.0.1:11434/v1",
     }.get(provider.lower(), "https://api.openai.com/v1")
 
 
 def _default_model(provider: str) -> str:
     return {
         "deepseek": "deepseek-chat",
-        "openai": "gpt-4o-mini",
-        "openai_compatible": "deepseek-v4-flash",
-        "anthropic": "claude-3-5-sonnet-latest",
-    }.get(provider.lower(), "gpt-4o-mini")
+        "qwen": "qwen-plus",
+        "zhipu": "glm-4.5-air",
+        "siliconflow": "deepseek-ai/DeepSeek-V3",
+        "kimi": "kimi-k2-0905-preview",
+        "openai": "gpt-4.1-mini",
+        "openai_compatible": "deepseek-chat",
+        "anthropic": "claude-sonnet-4-6",
+        "gemini": "gemini-2.5-flash",
+        "openrouter": "anthropic/claude-sonnet-4",
+        "ollama": "qwen2.5:14b",
+    }.get(provider.lower(), "deepseek-chat")
 
 
 def resolve_model_execution_plan(
@@ -179,7 +188,7 @@ def resolve_model_execution_plan(
         )
 
     raise NoModelKeyError(
-        "未配置可用模型 Key：请在设置页配置并同步云端 BYOK（方案 C），执行 `interviewbuddy byok set <provider>`（方案 A），或显式开启方案 B。"
+        "本机尚未配置模型 Key：请运行 `interviewbuddy model setup` 在本机完成配置（密钥仅存本机 OS Keychain，不上传云端）。"
     )
 
 
