@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import os
 import sys
 from contextlib import asynccontextmanager, suppress
 from pathlib import Path
@@ -199,10 +200,14 @@ async def lifespan(app: FastAPI):
             loop.set_exception_handler(prior_loop_exception_handler)
 
 
+_enable_openapi = os.environ.get("INTERVIEWBUDDY_ENABLE_OPENAPI", "").strip().lower() in ("1", "true", "yes")
 app = FastAPI(
     title="InterviewBuddy API",
     version="0.1.0",
     description="Evidence-driven career growth platform for AI engineers",
+    docs_url="/api/docs" if _enable_openapi else None,
+    redoc_url="/api/redoc" if _enable_openapi else None,
+    openapi_url="/api/openapi.json" if _enable_openapi else None,
     lifespan=lifespan,
 )
 
@@ -292,7 +297,7 @@ def _installer_origin(request: Request) -> str:
     return configured or str(request.base_url).rstrip("/")
 
 
-@app.get("/install.ps1", response_class=PlainTextResponse)
+@app.api_route("/install.ps1", methods=["GET", "HEAD"], response_class=PlainTextResponse)
 async def get_install_ps1(request: Request) -> PlainTextResponse:
     return PlainTextResponse(
         content=render_install_ps1(server_origin=_installer_origin(request)),
@@ -300,7 +305,7 @@ async def get_install_ps1(request: Request) -> PlainTextResponse:
     )
 
 
-@app.get("/install.sh", response_class=PlainTextResponse)
+@app.api_route("/install.sh", methods=["GET", "HEAD"], response_class=PlainTextResponse)
 async def get_install_sh(request: Request) -> PlainTextResponse:
     return PlainTextResponse(
         content=render_install_sh(server_origin=_installer_origin(request)),
@@ -308,7 +313,7 @@ async def get_install_sh(request: Request) -> PlainTextResponse:
     )
 
 
-@app.get("/downloads/interviewbuddy-codekit.tar.gz", include_in_schema=False)
+@app.api_route("/downloads/interviewbuddy-codekit.tar.gz", methods=["GET", "HEAD"], include_in_schema=False)
 async def get_codekit_tarball() -> Response:
     return Response(
         content=build_local_package_tarball("codekit"),
@@ -316,7 +321,7 @@ async def get_codekit_tarball() -> Response:
     )
 
 
-@app.get("/downloads/interviewbuddy-cli.tar.gz", include_in_schema=False)
+@app.api_route("/downloads/interviewbuddy-cli.tar.gz", methods=["GET", "HEAD"], include_in_schema=False)
 async def get_cli_tarball() -> Response:
     return Response(
         content=build_local_package_tarball("cli"),
@@ -324,7 +329,7 @@ async def get_cli_tarball() -> Response:
     )
 
 
-@app.get("/downloads/edge-bundle-manifest.json", include_in_schema=False)
+@app.api_route("/downloads/edge-bundle-manifest.json", methods=["GET", "HEAD"], include_in_schema=False)
 async def get_edge_bundle_manifest_endpoint() -> dict[str, object]:
     return get_edge_bundle_manifest()
 
@@ -343,7 +348,7 @@ if static_dir:
     async def spa_fallback(request: Request, full_path: str):
         normalized = full_path.strip("/")
         namespace = normalized.partition("/")[0]
-        if namespace == "api":
+        if namespace in ("api", "downloads") or normalized in ("install.ps1", "install.sh", "openapi.json"):
             raise HTTPException(status_code=404, detail="Not Found")
 
         if normalized in _SPA_PUBLIC_EXACT or normalized.startswith("docs/"):

@@ -52,7 +52,7 @@ async def _resolve_llm_cfg_for_ws(session: AsyncSession, ws_id: int, model: str 
 
 async def _workspace_has_byok(session: AsyncSession, ws: Workspace) -> bool:
     try:
-        cfg = await resolve_effective_llm_config(ws.id, is_owner=True, session=session)
+        cfg = await resolve_effective_llm_config(ws.id, is_owner=False, session=session)
         return str((cfg or {}).get("source") or "") == "byok" and bool(str((cfg or {}).get("api_key") or "").strip())
     except Exception: return False
 

@@ -168,11 +168,15 @@ async def upsert_scanned_project_and_memories(
                     ).limit(1)
                 )
             ).scalar_one_or_none()
+        is_llm_synthesized = bool(dossier.get("deep_synthesized"))
+        gen_mode = str(dossier.get("generation_mode") or ("llm" if is_llm_synthesized else "degraded_no_llm"))
         mem_meta = {
             "project_id": p.id,
             "project_name": p.name,
             "source_kind": dossier.get("source_kind"),
             "raw_file_persisted": False,
+            "deep_synthesized": is_llm_synthesized,
+            "generation_mode": gen_mode,
         }
         if existing_mem is not None:
             existing_mem.content = content
@@ -192,7 +196,7 @@ async def upsert_scanned_project_and_memories(
                 tier=MemoryItem.TIER_LONG_TERM,
                 slot_key=slot_key,
                 importance=float(entry.get("importance") or 0.85),
-                source="AI_AUTO",
+                source="AI_AUTO" if is_llm_synthesized else "RULE_EXTRACT",
                 source_ref=f"project-scan:{p.id}",
                 status=MemoryItem.STATUS_ACTIVE,
                 confirmed_at=now,

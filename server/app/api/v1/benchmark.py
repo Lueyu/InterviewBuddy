@@ -117,7 +117,7 @@ async def _resolve_target_jd(
     stack_phrase = "、".join(stacks[:6])
     goal_mem = next((m.content.strip() for m in memories if m.mtype in ("CareerGoal", "Identity", "ProjectUnderstanding") and m.content), "")
 
-    title = f"{role_label}（{level_label}）· AI 预生成目标 JD" if level_label else f"{role_label} · AI 预生成目标 JD"
+    title = f"{role_label}（{level_label}）· 默认岗位基线 JD" if level_label else f"{role_label} · 默认岗位基线 JD"
     summary_parts = [f"面向「{role_label}」{f'（{level_label}）' if level_label else ''}岗位的初始能力基线，重点考察 {domain_phrase}。"]
     if stack_phrase:
         summary_parts.append(f"结合你现有项目的技术栈（{stack_phrase}）定制核心深挖与系统权衡标准。")
@@ -152,7 +152,8 @@ async def _resolve_target_jd(
 
     return {
         "id": None,
-        "origin": "ai_synthesized",
+        "origin": "rule_baseline",
+        "generation_mode": "degraded_no_llm",
         "title": title,
         "company": None,
         "role": role_label,
@@ -162,7 +163,7 @@ async def _resolve_target_jd(
         "keywords": keywords,
         "skill_hits": list(parsed.get("skill_hits") or []),
         "text": jd_text,
-        "status": "SYNTHESIZED",
+        "status": "BASELINE",
         "synthesized_from": {
             "projects_count": len(projects),
             "memories_count": len(memories),

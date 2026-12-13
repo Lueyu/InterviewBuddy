@@ -101,6 +101,13 @@ class AgentAdapter:
                     cfg = await self._effective()
                 if replay_transport is None and isinstance(cfg, Mapping):
                     replay_transport = cfg.get("_replay_transport") or current_replay_transport()
+        elif isinstance(cfg, Mapping) and billing_scope is not None and billing_scope.workspace_id is not None:
+            cfg_source = str(cfg.get("source") or "").strip().lower()
+            effective_fn = getattr(self._effective, "__func__", self._effective)
+            if cfg_source in ("owner_default", "db", "env", "global") and effective_fn is _DEFAULT_ADAPTER_EFFECTIVE:
+                ws_eff = await self._effective_for_workspace(billing_scope.workspace_id, session=session)
+                if str((ws_eff or {}).get("source") or "") == "none" or not str((ws_eff or {}).get("api_key") or "").strip():
+                    cfg = dict(ws_eff or {"source": "none", "api_key": ""})
         try:
             wire_messages = normalize_messages(messages)
         except ValueError:

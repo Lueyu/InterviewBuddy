@@ -183,8 +183,8 @@ function JobForm({
         />
       </label>
       <small>
-        {targetJd?.origin === "ai_synthesized"
-          ? "已为你预填 AI 合成的目标岗位 JD，可直接微调后保存，或整段替换为目标公司的真实 JD（至少 30 字）。"
+        {targetJd?.origin === "rule_baseline" || targetJd?.origin === "ai_synthesized"
+          ? "已为你预填基于目标岗位生成的默认基线 JD（未调用模型），可直接微调后保存，或整段替换为目标公司的真实 JD（至少 30 字）。"
           : latest
             ? "更新会基于粘贴的原文生成新版岗位标准。请确认完整 JD（至少 30 字）。"
             : "粘贴至少 30 字岗位描述，用于更新岗位要求。"}
@@ -248,7 +248,7 @@ function WorkspaceCompetency() {
   const standard = benchmark.data?.standard;
   const latest = jobs.data?.items.find((job) => job.status === "APPLIED") ?? jobs.data?.items[0];
   const targetJd = benchmark.data?.target_jd ?? jobs.data?.target_jd ?? null;
-  const isAiSynthesizedJd = targetJd?.origin === "ai_synthesized";
+  const isAiSynthesizedJd = targetJd?.origin === "rule_baseline" || targetJd?.origin === "ai_synthesized";
 
   const domains: Domain[] = standard
     ? (benchmark.data?.rows ?? []).flatMap((row) => {
@@ -319,7 +319,7 @@ function WorkspaceCompetency() {
     <div className="ial-page">
       <PageTitle
         title="能力对标"
-        intro="AI 预生成目标岗位 JD、动态日程看板与诚实能力雷达，精准闭环每一次备战。"
+        intro="基于目标岗位基线或真实 JD、动态日程看板与诚实能力雷达，精准闭环每一次备战。"
       />
 
       <section
@@ -331,7 +331,7 @@ function WorkspaceCompetency() {
           title={targetJd?.title || standard?.role || "目标岗位"}
           detail={
             isAiSynthesizedJd
-              ? "AI 自动合成初始对标 JD"
+              ? "默认岗位基线 JD"
               : targetJd?.origin === "user_saved"
                 ? "已应用用户真实 JD"
                 : standard?.is_seed
@@ -344,7 +344,7 @@ function WorkspaceCompetency() {
 
         {isAiSynthesizedJd && (
           <div className="cp-ai-jd-badge" data-testid="ai-synthesized-jd-badge">
-            ✨ AI 基于你的长期记忆与项目库自动生成 · 告别空白表单
+            基于目标岗位与已有资料生成的默认对标基线（未调用模型）· 可随时编辑或粘贴真实 JD
           </div>
         )}
 

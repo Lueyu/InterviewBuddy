@@ -573,14 +573,22 @@ test("Projects removes manual ProjectForm modal and supports URL scan, ephemeral
     { url: "https://github.com/example/agentops", acknowledge_source_transfer: false },
   ]);
 
-  // Ephemeral upload
+  // Ephemeral upload now requires explicit PrivacyRedactionModal confirmation
   const fileInput = view.root.findByProps({ "data-testid": "project-ephemeral-file" });
   const fakeZip = new File(["PK"], "portfolio.zip", { type: "application/zip" });
   await act(async () => {
     fileInput.props.onChange({ target: { files: [fakeZip] } });
     await flush();
   });
+  assert.equal(calls.upload.length, 0);
+  assert.ok(view.root.findByProps({ "data-testid": "privacy-redaction-modal" }));
+  await act(async () => {
+    view.root.findByProps({ "data-testid": "privacy-redaction-confirm" }).props.onClick();
+    await flush();
+  });
   assert.equal(calls.upload[0][0], "/projects/scan-ephemeral-upload");
+  assert.equal(calls.upload[0][1].has("redaction_map"), false);
+  assert.notEqual(calls.upload[0][1].get("file")?.name, "portfolio.zip");
 
   // Resync button on URL-backed project
   await act(async () => {
@@ -846,8 +854,9 @@ test("Competency renders AI pre-generated Target JD card, pre-fills JobForm with
         ],
         target_jd: {
           id: null,
-          origin: "ai_synthesized",
-          title: "AI Agent 应用开发工程师（P6）· AI 预生成目标 JD",
+          origin: "rule_baseline",
+          generation_mode: "degraded_no_llm",
+          title: "AI Agent 应用开发工程师（P6）· 默认岗位基线 JD",
           role: "AI Agent 应用开发工程师",
           level: "P6",
           summary: "面向 AI Agent P6 的初始能力基线，结合 FastAPI 与 pgvector 项目背景定制。",
@@ -884,10 +893,10 @@ test("Competency renders AI pre-generated Target JD card, pre-fills JobForm with
   const view = await mountView(t, h(Competency), { route: "/competency" });
   const text = collectText(view.toJSON());
 
-  // AI pre-generated Target JD badge & details
+  // Honest rule-baseline Target JD badge & details
   const aiBadge = view.root.findByProps({ "data-testid": "ai-synthesized-jd-badge" });
-  assert.match(collectText(aiBadge), /✨ AI 基于你的长期记忆与项目库自动生成 · 告别空白表单/);
-  assert.match(text, /AI Agent 应用开发工程师（P6）· AI 预生成目标 JD/);
+  assert.match(collectText(aiBadge), /默认对标基线（未调用模型）/);
+  assert.match(text, /AI Agent 应用开发工程师（P6）· 默认岗位基线 JD/);
   assert.match(text, /💬 用 \/jd 校准/);
   assert.match(text, /FastAPI/);
 
@@ -899,7 +908,7 @@ test("Competency renders AI pre-generated Target JD card, pre-fills JobForm with
   const jdTextarea = view.root.findByProps({ "aria-label": "岗位描述" });
   assert.match(jdTextarea.props.value, /多智能体编排/);
   const jdTitleInput = view.root.findByProps({ "aria-label": "JD 标题" });
-  assert.match(jdTitleInput.props.value, /AI 预生成目标 JD/);
+  assert.match(jdTitleInput.props.value, /默认岗位基线 JD/);
 
   // StudyPlanCalendarBoard KPI, cards, view toggle, reschedule, and /plan natural prompt
   assert.match(collectText(view.root.findByProps({ "data-testid": "plan-countdown" })), /距目标一面 21 天/);

@@ -24,6 +24,12 @@ import { setLocale, useLocale, useT } from "../../i18n";
 import { useOptionalInterviewAppearance } from "../appearance";
 import { setTactileSoundEnabled } from "../kit/tactileFeedback";
 import { PolicyDecisionCard } from "./PolicyDecisionCard";
+import { PrivacyRedactionModal } from "../kit/PrivacyRedactionModal";
+import {
+  buildSafeEphemeralUploadForm,
+  preparePendingSafeUpload,
+  type PendingSafeUpload,
+} from "../kit/safeMaterialUpload";
 import { applyClientEffects, detectDirectUploadIntent } from "./clientEffects";
 import { useScrollbarGutter } from "../../lib/useScrollbarGutter";
 import { ErrorNotice, type ErrorLike } from "../kit/ErrorNotice";
@@ -457,6 +463,11 @@ function Conversation({
   const [copiedMessageId, setCopiedMessageId] = useState<number | null>(null);
   const [moreMenuMessageId, setMoreMenuMessageId] = useState<number | null>(null);
   const [pendingFiles, setPendingFiles] = useState<File[]>([]);
+  const [pendingEphemeralRedaction, setPendingEphemeralRedaction] = useState<{
+    pending: PendingSafeUpload;
+    raw: string;
+    draftKeyBeforeSend: string;
+  } | null>(null);
   const [stagingOverride, setStagingOverride] = useState<ImportStagingState | undefined>(undefined);
   const [commitCardOpen, setCommitCardOpen] = useState(false);
   const [uploadingImport, setUploadingImport] = useState(false);
@@ -1622,20 +1633,26 @@ function Conversation({
       const filesToSend = [...pendingFiles];
       const draftKeyBeforeSend = activeDraftKey;
       const directTarget = detectDirectUploadIntent(raw);
-      if (directTarget === "knowledge_document" || directTarget === "ephemeral_project_upload") {
+      if (directTarget === "ephemeral_project_upload") {
+        try {
+          const pending = await preparePendingSafeUpload(filesToSend[0]);
+          setPendingEphemeralRedaction({ pending, raw, draftKeyBeforeSend });
+        } catch {
+          setPendingEphemeralRedaction({
+            pending: { file: filesToSend[0], previewText: null, isBinaryDeck: true },
+            raw,
+            draftKeyBeforeSend,
+          });
+        }
+        return;
+      }
+      if (directTarget === "knowledge_document") {
         await perform(async () => {
           setUploadingImport(true);
           try {
-            if (directTarget === "knowledge_document") {
-              const form = new FormData();
-              for (const f of filesToSend) form.append("files", f);
-              await api.upload("/knowledge/documents", form);
-            } else {
-              const form = new FormData();
-              form.append("file", filesToSend[0]);
-              form.append("allow_external_model", "false");
-              await api.upload("/projects/scan-ephemeral-upload", form);
-            }
+            const form = new FormData();
+            for (const f of filesToSend) form.append("files", f);
+            await api.upload("/knowledge/documents", form);
             remember(draftKeyBeforeSend, "");
             if (active.current) {
               setPendingFiles([]);
@@ -2531,7 +2548,7 @@ function Conversation({
                         </button>
                       )
                     )}
-                  </section>
+                    </section>
                 );
               })()}
 
@@ -3676,6 +3693,37 @@ function Conversation({
           </div>
         </div>
       )}
+      <PrivacyRedactionModal
+        open={Boolean(pendingEphemeralRedaction)}
+        fileName={pendingEphemeralRedaction?.pending.file.name ?? ""}
+        previewText={pendingEphemeralRedaction?.pending.previewText ?? null}
+        isBinaryDeck={Boolean(pendingEphemeralRedaction?.pending.isBinaryDeck)}
+        binaryOriginalUpload
+        onCancel={() => setPendingEphemeralRedaction(null)}
+        onConfirm={({ redactedText }) => {
+          const item = pendingEphemeralRedaction;
+          setPendingEphemeralRedaction(null);
+          if (!item) return;
+          void perform(async () => {
+            setUploadingImport(true);
+            try {
+              const form = buildSafeEphemeralUploadForm(item.pending.file, { redactedText });
+              await api.upload("/projects/scan-ephemeral-upload", form);
+              remember(item.draftKeyBeforeSend, "");
+              if (active.current) {
+                setPendingFiles([]);
+                if (activeDraftKeyRef.current === item.draftKeyBeforeSend) setInput("");
+              }
+              window.dispatchEvent(new Event("interview-context-changed"));
+              const id = await ensureSession(item.raw || "项目经历导入");
+              await moveTo(id);
+              await refresh().catch(() => {});
+            } finally {
+              if (active.current) setUploadingImport(false);
+            }
+          });
+        }}
+      />
     </section>
   );
 }
