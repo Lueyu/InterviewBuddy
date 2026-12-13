@@ -4,11 +4,120 @@ import { api, getWorkspace, workspaceStorageKey, type AsrHotwordCorrection } fro
 export type Answer = { transcript: string; raw_transcript: string; corrections?: AsrHotwordCorrection[] };
 type Pending = { path: string; body: Answer & { expected_version: number; turn_id: string } };
 export type Check = { order_no: number; title: string; transcript: string; raw_transcript: string; assisted?: boolean };
+
+export type VoiceDimensionScore = {
+  key: string;
+  label: string;
+  score: number;
+  evidence_quote?: string;
+  analysis: string;
+};
+
+export type VoiceSkillAssessment = {
+  skill_key: string;
+  skill_name: string;
+  observed_level: number;
+  verdict: "STRONG" | "PARTIAL" | "WEAK" | string;
+  strengths?: string[];
+  gaps?: string[];
+  evidence_quote?: string;
+};
+
+export type VoiceQuestionReview = {
+  turn_index: number;
+  question: string;
+  user_answer_summary?: string;
+  score_10: number;
+  verdict: "PASS" | "PARTIAL" | "WEAK" | string;
+  what_worked?: string[];
+  missing_points?: string[];
+  interviewer_insight?: string;
+  improved_answer_90s?: string;
+  evidence_anchors?: string[];
+};
+
+export type VoiceRagReference = {
+  doc_id: number;
+  title: string;
+  snippet?: string;
+  score?: number;
+};
+
+export type VoiceCoachingPlanItem = {
+  priority: number;
+  title: string;
+  skill_key?: string;
+  why: string;
+  action_type: string;
+  suggested_chat_prompt: string;
+  linked_doc_titles?: string[];
+};
+
+export type VoiceAgentSync = {
+  synced: boolean;
+  synced_at?: string;
+  reason?: string;
+  memories_synced?: number;
+  skills_evaluated?: number;
+  rag_docs_linked?: number;
+  projects_linked?: number;
+  tasks_created?: number;
+  habits_recorded?: number;
+};
+
+export type VoiceBattleReport = {
+  exam_id?: number;
+  session_id?: number;
+  assessment_mode?: string;
+  generation_mode?: "llm" | "degraded_no_llm" | string;
+  degraded?: boolean;
+  degraded_reason?: string | null;
+  model_id?: string | null;
+  tokens_used?: number;
+  score?: number | null;
+  overall_score?: number | null;
+  readiness_level?: "ready" | "almost_ready" | "needs_work" | "foundational" | string | null;
+  executive_summary?: string;
+  valid_answer_count: number;
+  dimension_scores?: VoiceDimensionScore[];
+  skill_assessments?: VoiceSkillAssessment[];
+  question_reviews?: VoiceQuestionReview[];
+  jd_match?: {
+    score_pct?: number | null;
+    summary?: string;
+    matched_points?: string[];
+    gap_points?: string[];
+  };
+  calibration_results?: Check[];
+  delivery_feedback?: { issue: string; quote?: string; fix: string }[];
+  scripts_90s?: { turn_index?: number; question?: string; script?: string; evidence_anchors?: string[] }[];
+  rag_references?: VoiceRagReference[];
+  project_alignment?: { id?: number; name: string; weak_point?: string }[];
+  coaching_plan?: VoiceCoachingPlanItem[];
+  agent_sync?: VoiceAgentSync | null;
+  cost_summary?: {
+    total_cost_cny?: number | null;
+    llm_cost_cny?: number | null;
+    status?: string;
+    reason?: string;
+  };
+};
+
+export type VoiceGroundingSnapshot = {
+  target_role?: string;
+  target_level?: string;
+  jd_title?: string;
+  project_names?: string[];
+  weak_skill_names?: string[];
+  rag_doc_titles?: string[];
+};
+
 export type Practice = {
   ok: boolean;
   message?: string;
   read_only?: boolean;
   session_id: number;
+  exam_id?: number;
   status: "active" | "paused" | "finishing" | "SUBMITTED" | "COMPLETED";
   state: {
     version: number; last_turn_id?: string; duration_minutes: number; base_duration_minutes: number;
@@ -18,9 +127,10 @@ export type Practice = {
   interviewer_text: string;
   generation_mode?: "llm" | "agenda" | "degraded_no_llm";
   degraded_reason?: string;
+  grounding?: VoiceGroundingSnapshot | null;
   exhibit?: { title?: string; summary?: string; columns?: string[]; rows?: string[][]; lines?: { code: string }[]; unit?: string; points?: ({label: string; value: number; delta?: string} | [string, number])[] };
   calibration_questions?: Check[];
-  battle_report?: { valid_answer_count: number; calibration_results?: Check[] };
+  battle_report?: VoiceBattleReport;
 };
 type Capabilities = { asr_configured: boolean; tts_configured: boolean };
 type Saved = { draft: Answer; version: number; pending?: Pending };
@@ -130,7 +240,8 @@ export function usePracticeSession(english: boolean) {
     setBusy(true);
     setError("");
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 60000);
+    const isReportCall = path.endsWith("/confirm-transcript") || path.endsWith("/regenerate-report");
+    const timer = setTimeout(() => controller.abort(), isReportCall ? 90000 : 60000);
     try {
       const result = await api.post<Practice>(path, body, controller.signal);
       if (!mounted.current) return;

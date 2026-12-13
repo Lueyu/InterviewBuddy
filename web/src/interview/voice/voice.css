@@ -607,3 +607,440 @@ body:has(.cp-voice-pod[open]) { overflow: hidden; }
   .cp-voice-pod .vp-question { padding: 12px 0; }
   .cp-voice-pod .vp-question h2 { font-size: 21px; margin: 10px 0; }
 }
+
+/* ============================================================================
+ * Voice Battle Report & Agent Capability Sync (Warm Xuan-Paper & Pine-Soot Dark)
+ * ============================================================================ */
+.vp-report-page-wrap {
+  max-width: 1248px;
+  margin: 0 auto;
+  padding: 28px 24px 56px;
+}
+
+.vp-report {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+  color: var(--text-primary);
+  text-align: left;
+}
+
+.vp-report--page {
+  display: grid;
+  grid-template-columns: minmax(0, 1.55fr) minmax(300px, 1fr);
+  gap: 36px;
+  align-items: start;
+}
+
+@media (max-width: 960px) {
+  .vp-report--page {
+    grid-template-columns: 1fr;
+    gap: 22px;
+  }
+  .vp-report-page-wrap {
+    padding: 18px 16px 40px;
+  }
+}
+
+.vp-report-main-col,
+.vp-report-side-col {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  min-width: 0;
+}
+
+.vp-report-hero,
+.vp-side-card {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-hairline);
+  border-radius: 16px;
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.vp-score-row {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.vp-score-num {
+  font: 500 46px/1.02 var(--font-serif, "Noto Serif SC", Georgia, serif);
+  letter-spacing: -0.02em;
+  color: var(--text-primary);
+}
+
+.vp-score-denom {
+  font: 400 15px/1.2 var(--font-mono, monospace);
+  color: var(--text-muted);
+}
+
+.vp-report-summary,
+.vp-side-copy {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 14px;
+  line-height: 1.68;
+}
+
+.vp-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 10px;
+  border-radius: 7px;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.25;
+  white-space: nowrap;
+}
+
+.vp-pill.is-pass {
+  color: var(--text-online);
+  background: var(--text-online-bg);
+}
+
+.vp-pill.is-amber {
+  color: var(--text-amber);
+  background: var(--text-amber-bg);
+}
+
+.vp-pill.is-seal {
+  color: var(--text-seal);
+  background: var(--text-seal-bg);
+}
+
+.vp-sync-strip {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--text-online-bg);
+}
+
+.vp-sync-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-online);
+}
+
+.vp-sync-meta {
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
+.vp-report-block {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.vp-report-heading,
+.vp-side-card h3 {
+  margin: 0;
+  font: 500 18px/1.35 var(--font-serif, "Noto Serif SC", Georgia, serif);
+  color: var(--text-primary);
+}
+
+.vp-dim-list,
+.vp-skill-list,
+.vp-plan-list,
+.vp-delivery-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.vp-dim-row,
+.vp-skill-row,
+.vp-plan-item,
+.vp-delivery-list li {
+  padding: 14px 0;
+  border-bottom: 1px solid var(--border-hairline);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.vp-dim-row:last-child,
+.vp-skill-row:last-child,
+.vp-plan-item:last-child,
+.vp-delivery-list li:last-child {
+  border-bottom: 0;
+  padding-bottom: 0;
+}
+
+.vp-dim-head,
+.vp-skill-head,
+.vp-side-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+}
+
+.vp-dim-label {
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--text-primary);
+}
+
+.vp-dim-score,
+.vp-mono-lvl {
+  font: 500 12.5px/1.2 var(--font-mono, monospace);
+}
+
+.vp-dim-score.is-pass { color: var(--text-online); }
+.vp-dim-score.is-amber { color: var(--text-amber); }
+.vp-dim-score.is-seal { color: var(--text-seal); }
+
+.vp-bar-track {
+  width: 100%;
+  height: 5px;
+  border-radius: 3px;
+  background: var(--bg-subtle);
+  overflow: hidden;
+}
+
+.vp-bar-fill {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+}
+
+.vp-bar-fill.is-pass { background: var(--text-online); }
+.vp-bar-fill.is-amber { background: var(--text-amber); }
+.vp-bar-fill.is-seal { background: var(--text-seal); }
+
+.vp-dim-analysis,
+.vp-skill-gap,
+.vp-skill-strength,
+.vp-plan-why,
+.vp-plan-docs,
+.vp-rag-snippet {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.58;
+  color: var(--text-secondary);
+}
+
+.vp-skill-gap { color: var(--text-seal); }
+.vp-skill-strength { color: var(--text-online); }
+
+.vp-quote {
+  margin: 2px 0 0;
+  padding: 6px 10px;
+  border-left: 2px solid var(--border-strong);
+  color: var(--text-muted);
+  font-size: 12.5px;
+  line-height: 1.55;
+}
+
+.vp-skill-badges {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.vp-q-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.vp-q-card {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-hairline);
+  border-radius: 14px;
+  padding: 14px 16px;
+}
+
+.vp-q-summary {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 10px;
+  cursor: pointer;
+  list-style: none;
+  color: var(--text-primary);
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.5;
+}
+
+.vp-q-body {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border-hairline);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.vp-q-line {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.6;
+  color: var(--text-secondary);
+}
+
+.vp-q-line.is-gap {
+  color: var(--text-seal);
+}
+
+.vp-script-box {
+  background: var(--bg-subtle);
+  border-radius: 10px;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.vp-script-label {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-accent);
+}
+
+.vp-script-text {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.68;
+  color: var(--text-primary);
+}
+
+.vp-rag-card {
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: var(--text-accent-bg);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.vp-rag-title {
+  font-size: 13px;
+  color: var(--text-accent);
+}
+
+.vp-proj-chip {
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--bg-subtle);
+  font-size: 13px;
+  color: var(--text-primary);
+}
+
+.vp-proj-chip p {
+  margin: 4px 0 0;
+  font-size: 12.5px;
+  color: var(--text-secondary);
+}
+
+.vp-plan-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 14px;
+  color: var(--text-primary);
+}
+
+.vp-plan-num {
+  font: 500 12px/1 var(--font-mono, monospace);
+  color: var(--text-muted);
+}
+
+.vp-inline-coach-btn,
+.vp-inline-link,
+.vp-secondary-link {
+  display: inline-flex;
+  align-items: center;
+  color: var(--text-accent);
+  font-size: 13px;
+  font-weight: 500;
+  text-decoration: none;
+  margin-top: 2px;
+}
+
+.vp-inline-coach-btn:hover,
+.vp-inline-link:hover,
+.vp-secondary-link:hover {
+  text-decoration: underline;
+}
+
+.vp-cta-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.vp-coach-cta {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: 48px;
+  padding: 12px 18px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--bg-cta-primary) !important;
+  color: var(--text-on-primary) !important;
+  font-size: 14.5px;
+  font-weight: 500;
+  text-decoration: none;
+  cursor: pointer;
+  box-sizing: border-box;
+  text-align: center;
+}
+
+.vp-cta-subrow {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+}
+
+.vp-quiet-btn {
+  background: transparent;
+  border: 0;
+  color: var(--text-muted);
+  font-size: 12.5px;
+  cursor: pointer;
+  padding: 4px 8px;
+}
+
+.vp-report-recovery-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.vp-twin-voice-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.vp-twin-voice-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.vp-twin-skill-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}

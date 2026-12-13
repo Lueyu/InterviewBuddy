@@ -124,6 +124,7 @@ async def interview_voice_turn(
     state: Mapping[str, Any], user_text: str, *, elapsed_seconds: float, blueprint: Mapping[str, Any],
     habits: Sequence[Mapping[str, Any]], adapter: AgentAdapter, llm_config: Mapping[str, Any] | None,
     billing_scope: BillingScope, hint: bool = False,
+    candidate_context: Mapping[str, Any] | None = None,
 ) -> VoiceReply:
     """Never send a previous raw transcript, private notes, rubric or answer key to the model."""
     finish, can_probe = voice_turn_limits(state, elapsed_seconds=elapsed_seconds, blueprint=blueprint)
@@ -145,7 +146,7 @@ async def interview_voice_turn(
         for habit in habits if habit.get("id")
     ]
     history = state.get("turn_logs") or []
-    data = {
+    data: dict[str, Any] = {
         "task": "hint" if hint else "answer",
         "can_probe": can_probe and not hint,
         "pressure": state.get("pressure", "normal"),
@@ -158,6 +159,14 @@ async def interview_voice_turn(
         ],
         "habit_catalog": [] if hint else catalog,
     }
+    if candidate_context:
+        safe_ctx = {
+            k: candidate_context[k]
+            for k in ("target_role", "jd_focus", "projects", "weak_skills", "recent_gaps", "study_materials")
+            if candidate_context.get(k)
+        }
+        if safe_ctx:
+            data["candidate_brief"] = safe_ctx
     proposal, failure, tokens = await _suggest(data, adapter, llm_config, billing_scope)
     if proposal and any(proposal.interviewer_text in (row.get("question"), row.get("interviewer_text")) for row in history):
         proposal, failure = None, "invalid_output"

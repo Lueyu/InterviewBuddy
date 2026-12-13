@@ -165,6 +165,41 @@ async def voice_mock_report(session_id: int, ws: Owner, session: Db) -> dict[str
     return {"ok": True, "battle_report": report}
 
 
+@router.get("/by-exam/{exam_id}/report")
+async def voice_mock_report_by_exam(exam_id: int, ws: Owner, session: Db) -> dict[str, Any]:
+    from sqlalchemy import select
+
+    exam_row = await session.get(Exam, exam_id)
+    if exam_row is None or exam_row.workspace_id != ws.id or exam_row.kind != Exam.KIND_VOICE_MOCK:
+        raise HTTPException(status_code=404, detail="Voice mock exam not found")
+    cfg = exam_row.interview_config if isinstance(exam_row.interview_config, dict) else {}
+    summary = exam_row.summary if isinstance(exam_row.summary, dict) else {}
+    sid = cfg.get("voice_session_id") or summary.get("session_id")
+    sess_row = await session.get(StudySession, int(sid)) if sid else None
+    if sess_row is None or sess_row.workspace_id != ws.id:
+        sess_row = await session.scalar(
+            select(StudySession)
+            .where(
+                StudySession.workspace_id == ws.id,
+                StudySession.context["voice_mock"]["exam_id"].astext == str(exam_row.id),
+            )
+            .order_by(StudySession.id.desc())
+            .limit(1)
+        )
+    if sess_row is not None:
+        report = await build_voice_mock_battle_report(session, ws, sess_row, exam_row)
+        return {"ok": True, "session_id": sess_row.id, "exam_id": exam_row.id, "battle_report": report}
+    saved = summary.get("voice_battle_report") if isinstance(summary.get("voice_battle_report"), dict) else None
+    if saved is not None:
+        return {"ok": True, "session_id": saved.get("session_id"), "exam_id": exam_row.id, "battle_report": saved}
+    raise HTTPException(status_code=404, detail="Voice mock report not found")
+
+
+@router.post("/{session_id}/regenerate-report")
+async def voice_mock_regenerate_report(session_id: int, ws: Owner, session: Db) -> dict[str, Any]:
+    return await _dispatch_with_http_errors("regenerate_report", session, ws, {"session_id": session_id})
+
+
 @router.post("/{session_id}/retest-batch")
 async def voice_mock_retest_batch(session_id: int, ws: Owner, session: Db) -> dict[str, Any]:
     _guard_mutating(ws)

@@ -37,6 +37,7 @@ _LOCALE_COPY: dict[str, dict[str, Any]] = {
         "target_line": "目标方向: {role} | 职级: {level} | Track: {pack}", "active_jd": "在投JD({name}): ",
         "rate": "可答率", "chip": "  底牌: ", "weak": "  短板: ",
         "strengths": "已验证强项: ", "misses": "近期独立失分: ", "retests": "到期复测: ",
+        "voice_diag": "语音模拟诊断: ",
         "habit": "{label} (原话「{quote}」, 连续达标 {streak}/3)",
     },
     "en": {
@@ -44,6 +45,7 @@ _LOCALE_COPY: dict[str, dict[str, Any]] = {
         "target_line": "Target Role: {role} | Level: {level} | Track: {pack}", "active_jd": "Active JD ({name}): ",
         "rate": "Answerability", "chip": "  Highlights: ", "weak": "  Weakness: ",
         "strengths": "Verified strengths: ", "misses": "Recent independent misses: ", "retests": "Due retests: ",
+        "voice_diag": "Voice mock diagnostics: ",
         "habit": "{label} (quote '{quote}', clean streak {streak}/3)",
     },
 }
@@ -304,6 +306,38 @@ async def _load_combat_power(session: AsyncSession, workspace_id: int, language:
     ).all()
     if due_retests:
         lines.append(c["retests"] + sep.join(str(t.title or "")[:36] for t in due_retests))
+
+    # Synced Voice Mock diagnostics (transparently labeled, separate from closed-book exam scores)
+    voice_mems = (
+        await session.scalars(
+            select(MemoryItem)
+            .where(
+                MemoryItem.workspace_id == workspace_id,
+                MemoryItem.status == MemoryItem.STATUS_ACTIVE,
+                MemoryItem.source == "voice_mock_report",
+            )
+            .order_by(desc(MemoryItem.updated_at), desc(MemoryItem.id))
+            .limit(6)
+        )
+    ).all()
+    if voice_mems:
+        readiness = next((m for m in voice_mems if m.slot_key == "voice_readiness:latest"), None)
+        gaps = [m for m in voice_mems if m.mtype == "KnowledgeGapSignal"][:3]
+        bits: list[str] = []
+        if readiness is not None:
+            sc = (readiness.meta or {}).get("overall_score") if isinstance(readiness.meta, dict) else None
+            if sc is not None:
+                bits.append(f"{sc}/100")
+        for gm in gaps:
+            gm_meta = gm.meta if isinstance(gm.meta, dict) else {}
+            sname = str(gm_meta.get("skill_name") or gm_meta.get("skill_key") or "").strip()
+            lvl = gm_meta.get("observed_level")
+            if sname:
+                bits.append(f"{sname}({lvl}/5)" if lvl is not None else sname)
+            else:
+                bits.append(str(gm.content or "")[:40])
+        if bits:
+            lines.append(c["voice_diag"] + sep.join(bits[:4]))
     return lines
 
 

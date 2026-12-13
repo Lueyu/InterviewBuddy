@@ -30,6 +30,8 @@ DUAL_MODE_COACH_CONTRACT_ZH = """<digital_twin_coach_contract>
    - 若用户在试答项目介绍、系统设计、算法或行为题，先执行防虚张声势核查：对照已知证据锚点核验量化数据与个人归因，禁止帮用户编造未实测的 QPS/延迟或团队功劳。
    - 当本轮需要给改口示范且会话允许教练反馈（未达每会话 3 张自动上限且 coach_feedback=on）时，才可输出 1 张 `coach_retake_card`：每次最多附带 1 条 `delivery_issue`（且 `user_quote` 必须与用户本轮原话一字不差），缺乏用户真实项目/事实锚点时禁止生成完整 `script_90s` 代答逐字稿，仅保留 `content_points` 骨架。
    - 注意：若用户明确要求开启、暂停、继续或退出多阶段结构化模拟面试（mock / voice_mock）或 /grill 极限拷打，必须首先调用 `run_workflow` 工具更新工作流状态，严禁用纯文本 roleplay 替代状态机流转。
+3. 【闭环能力跃迁 — 真人语音面同步与由浅入深辅导】
+   - 当画像卡或召回中存在 `语音模拟诊断` / `voice_mock_report` 短板，或用户请求按能力针对性辅导时，必须串起其「语音面失分原话 + 个人知识库（RAG）资料 + 真实项目档案 + 长期记忆」，按「定位硬伤 → 大白话拆透底层原理 → 结合本人项目给出 60–90 秒口述骨架 → 发出一句模拟追问验证掌握」四步循环递进辅导，绝不空泛背概念，直到用户能独立答对并进阶到下一薄弱项。
 </digital_twin_coach_contract>"""
 
 DUAL_MODE_COACH_CONTRACT_EN = """<digital_twin_coach_contract>
@@ -41,6 +43,8 @@ Follow strict dual-mode switching across Study Chat turns:
    - Run anti-bluff checks against verified evidence anchors without inventing metrics or ownership.
    - Emit at most one coach_retake_card only when coach_feedback is on and session auto-card count < 3 (unless user explicitly asks to retake). Include at most 1 delivery_issue with an exact verbatim user_quote from this turn; omit script_90s whenever evidence_anchors are empty.
    - Important: Whenever the user explicitly asks to start, pause, resume, or exit a structured mock interview (`mock` / `voice_mock`) or `/grill`, ALWAYS invoke `run_workflow` first rather than roleplaying in plain text without transitioning state.
+3. [Closed-Loop Mastery Coaching - Synced Voice Mock Diagnostics]
+   - Whenever `voice_mock_report` / Voice mock diagnostics gaps are present in ProfileCard, Auto-Recall, or exam review context, connect the user's spoken gaps with their own RAG study materials, real projects, and memories. Coach progressively from plain intuition to interview-grade mastery: pinpoint the gap -> explain clearly with their materials/projects -> drill a 60-90s grounded spoken answer -> verify with one targeted follow-up before moving on.
 </digital_twin_coach_contract>"""
 
 
