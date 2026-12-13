@@ -289,19 +289,24 @@ async def build_turn_auto_recall(
     for mem in active_mems:
         meta = mem.meta if isinstance(mem.meta, dict) else {}
         prov = str(meta.get("provenance") or mem.source or "memory")
-        if session_created_at is not None and mem.created_at is not None and mem.created_at >= session_created_at:
-            if meta.get("corrected") or mem.source == "user_statement" or mem.supersedes_id is not None:
+        mem_ts = mem.updated_at or mem.created_at
+        if session_created_at is not None and mem_ts is not None and mem_ts >= session_created_at:
+            if (
+                meta.get("corrected")
+                or mem.source in ("user_statement", "voice_mock_report")
+                or mem.supersedes_id is not None
+            ):
                 mid_session_updates.append(
                     {
                         "id": mem.id,
-                        "kind": "memory_update",
+                        "kind": "voice_mock_sync" if mem.source == "voice_mock_report" else "memory_update",
                         "provenance": prov,
                         "content": str(mem.content or "")[:200],
                     }
                 )
         lex = _score_text(str(mem.content or ""), tokens)
         imp = float(mem.importance or 0.7)
-        bonus = 0.15 if prov == "user_statement" else 0.0
+        bonus = 0.15 if prov == "user_statement" else (0.12 if prov == "voice_mock_report" else 0.0)
         scored.append((lex, lex * 2.0 + imp * 0.4 + bonus, mem))
 
     scored.sort(key=lambda pair: (pair[1], pair[2].id), reverse=True)

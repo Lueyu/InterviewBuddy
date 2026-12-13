@@ -18,6 +18,7 @@ import {
 import { PrivacyRedactionModal } from "../kit/PrivacyRedactionModal";
 import { buildSafeEphemeralUploadForm } from "../kit/safeMaterialUpload";
 import { useIsMobile } from "../mobile/useMobileViewport";
+import "../voice/voice.css";
 
 export interface TwinFactItem {
   id: number;
@@ -83,6 +84,18 @@ export interface TwinProfileData {
   narratives?: TwinSpokenNarratives | null;
   followup_gate?: TwinFollowupGateSummary | null;
   jd_battleground?: JdBattlegroundCardData | null;
+  latest_voice_report?: {
+    exam_id: number;
+    session_id?: number | null;
+    title?: string;
+    generation_mode?: string | null;
+    overall_score?: number | null;
+    readiness_level?: string | null;
+    executive_summary?: string | null;
+    skill_assessments?: { skill_key: string; skill_name: string; observed_level: number; verdict: string }[];
+    agent_sync?: { synced?: boolean; memories_synced?: number; rag_docs_linked?: number; tasks_created?: number } | null;
+    completed_at?: string | null;
+  } | null;
   blocks: {
     target_focus: string[];
     project_chips: string[];
@@ -482,6 +495,64 @@ export function TwinProfile({
           </a>
         )}
       </section>
+
+      {profile?.latest_voice_report && profile.latest_voice_report.generation_mode === "llm" ? (
+        <section className="ib-v5-card vp-twin-voice-card" data-testid="twin-latest-voice-report">
+          <div className="vp-twin-voice-head">
+            <div>
+              <span className="vp-pill is-pass">
+                {isEn ? "✓ Voice Mock Synced to Agent" : "✓ 真人语音面能力已同步至 Agent"}
+              </span>
+              <h2 className="ib-v5-section-title" style={{ marginTop: 8 }}>
+                {profile.latest_voice_report.title || (isEn ? "Latest Voice Interview" : "最近一次真人语音面")}
+                {typeof profile.latest_voice_report.overall_score === "number" ? (
+                  <span className="cp-tabular" style={{ marginLeft: 10 }}>
+                    {profile.latest_voice_report.overall_score} / 100
+                  </span>
+                ) : null}
+              </h2>
+            </div>
+            <div className="ib-v5-hub-toolbar">
+              {inRouter ? (
+                <>
+                  <Link className="ib-v5-btn" to={`/exam/${profile.latest_voice_report.exam_id}/report`}>
+                    {isEn ? "View full report" : "查看完整战报"}
+                  </Link>
+                  <Link
+                    className="ib-v5-btn ib-v5-btn--primary"
+                    to={`/chat?report=${profile.latest_voice_report.exam_id}&prompt=${encodeURIComponent(
+                      isEn
+                        ? "Coach me on the weak skills synced from my latest voice interview using my study materials and projects."
+                        : "请基于我最近一次真人语音面同步的能力短板，结合我的知识库资料和项目档案，由浅入深一对一辅导我。",
+                    )}`}
+                  >
+                    {isEn ? "Coach weak spots →" : "让 Agent 针对辅导 →"}
+                  </Link>
+                </>
+              ) : (
+                <a className="ib-v5-btn" href={`/exam/${profile.latest_voice_report.exam_id}/report`}>
+                  {isEn ? "View full report" : "查看完整战报"}
+                </a>
+              )}
+            </div>
+          </div>
+          {profile.latest_voice_report.executive_summary ? (
+            <p className="ib-v5-section-sub">{profile.latest_voice_report.executive_summary}</p>
+          ) : null}
+          {profile.latest_voice_report.skill_assessments && profile.latest_voice_report.skill_assessments.length > 0 ? (
+            <div className="vp-twin-skill-pills">
+              {profile.latest_voice_report.skill_assessments.slice(0, 5).map((sa) => (
+                <span
+                  key={sa.skill_key}
+                  className={`vp-pill is-${sa.verdict === "STRONG" ? "pass" : sa.verdict === "WEAK" ? "seal" : "amber"}`}
+                >
+                  {sa.skill_name} · {Number(sa.observed_level).toFixed(1)}/5
+                </span>
+              ))}
+            </div>
+          ) : null}
+        </section>
+      ) : null}
 
       {/* 1 / 3 / 10 Minute Spoken Narratives with Carved Seal & Collapsed Disclosure */}
       <section className="ib-v5-card ib-v32-narrative-card" data-testid="twin-narratives-panel">

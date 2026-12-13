@@ -218,6 +218,136 @@ def build_question_detail_dict(eq: ExamQuestion, skill_names: dict[int, str]) ->
     }
 
 
+async def resolve_fallback_exam_review_id(
+    session: AsyncSession,
+    workspace_id: int,
+    session_id: int,
+    question: str,
+) -> int | None:
+    """Resolve an implicit exam or latest completed voice-mock report when user asks for coaching/review."""
+    if not re.search(
+        r"复盘|考试|考卷|错题|成绩|得分|语音面|真人面|薄弱|针对性辅导|能力.*辅导|report|exam|review|voice\s*mock|coach\s*me",
+        question,
+        re.I,
+    ):
+        return None
+    linked_id = await session.scalar(
+        select(Exam.id)
+        .where(
+            Exam.workspace_id == workspace_id,
+            Exam.status == Exam.STATUS_COMPLETED,
+            Exam.interview_config["origin_session_id"].as_integer() == session_id,
+        )
+        .order_by(Exam.completed_at.desc(), Exam.id.desc())
+        .limit(1)
+    )
+    if linked_id is not None:
+        return int(linked_id)
+    if re.search(r"语音面|真人面|薄弱|针对性辅导|能力|复盘|辅导|voice\s*mock|coach|weak", question, re.I):
+        latest_voice = await session.scalar(
+            select(Exam.id)
+            .where(
+                Exam.workspace_id == workspace_id,
+                Exam.kind == Exam.KIND_VOICE_MOCK,
+                Exam.status == Exam.STATUS_COMPLETED,
+            )
+            .order_by(Exam.completed_at.desc(), Exam.id.desc())
+            .limit(1)
+        )
+        if latest_voice is not None:
+            return int(latest_voice)
+    return None
+
+
+async def _load_voice_mock_review_sources(
+    session: AsyncSession,
+    workspace_id: int,
+    exam: Exam,
+) -> list[dict[str, Any]]:
+    from app.ai.rag.knowledge_v2 import retrieve_knowledge_v2
+    from app.models import StudySession
+
+    summary = exam.summary if isinstance(exam.summary, dict) else {}
+    report = summary.get("voice_battle_report") if isinstance(summary.get("voice_battle_report"), dict) else None
+    if report is None:
+        cfg = exam.interview_config if isinstance(exam.interview_config, dict) else {}
+        sid = cfg.get("voice_session_id") or summary.get("session_id")
+        if sid:
+            srow = await session.get(StudySession, int(sid))
+            if srow is not None and srow.workspace_id == workspace_id:
+                vm = (srow.context or {}).get("voice_mock") or {}
+                if isinstance(vm.get("battle_report"), dict):
+                    report = vm["battle_report"]
+    if not isinstance(report, dict):
+        return []
+
+    sources: list[dict[str, Any]] = [
+        excerpt(
+            "exam_report",
+            exam.id,
+            f"真人语音模拟面试 #{exam.id} 诊断战报：{exam.title}",
+            {
+                "exam_id": exam.id,
+                "kind": exam.kind,
+                "generation_mode": report.get("generation_mode"),
+                "overall_score": report.get("overall_score"),
+                "readiness_level": report.get("readiness_level"),
+                "executive_summary": report.get("executive_summary"),
+                "dimension_scores": (report.get("dimension_scores") or [])[:6],
+                "skill_assessments": (report.get("skill_assessments") or [])[:8],
+                "jd_match": report.get("jd_match"),
+                "delivery_feedback": (report.get("delivery_feedback") or [])[:4],
+                "coaching_plan": (report.get("coaching_plan") or [])[:5],
+            },
+            "voice_mock_report",
+        )
+    ]
+    q_reviews = report.get("question_reviews") or []
+    if q_reviews:
+        sources.append(
+            excerpt(
+                "exam_question_assessment",
+                exam.id,
+                f"真人语音面 #{exam.id} 逐题表现、失分点与 90 秒改口示范",
+                q_reviews[:8],
+                "voice_mock_report",
+            )
+        )
+    rag_refs = list(report.get("rag_references") or [])
+    weak_names = [
+        str(s.get("skill_name") or s.get("skill_key") or "")
+        for s in (report.get("skill_assessments") or [])
+        if str(s.get("verdict") or "") in ("WEAK", "PARTIAL")
+    ]
+    if weak_names and not rag_refs:
+        try:
+            rag_out = await retrieve_knowledge_v2(
+                session, workspace_id=workspace_id, query=" ".join(weak_names[:4]),
+                include_public=False, top_k_docs=3, allow_llm_rewrite=False,
+            )
+            rag_refs = [
+                {
+                    "doc_id": r.get("document_id") or r.get("doc_id") or r.get("source_id"),
+                    "title": r.get("title"),
+                    "snippet": str(r.get("excerpt") or r.get("text") or "")[:240],
+                }
+                for r in (rag_out.get("results") or [])[:3]
+            ]
+        except Exception:
+            rag_refs = []
+    if rag_refs:
+        sources.append(
+            excerpt(
+                "voice_rag_materials",
+                exam.id,
+                f"与语音面薄弱项匹配的个人知识库资料 ({len(rag_refs)} 份)",
+                rag_refs[:4],
+                "knowledge_base_rag",
+            )
+        )
+    return sources
+
+
 async def load_exam_review_sources(
     session: AsyncSession,
     workspace_id: int,
@@ -230,6 +360,10 @@ async def load_exam_review_sources(
     exam, skill_names = await load_exam_with_questions(session, workspace_id, exam_id)
     if exam is None:
         return []
+    if exam.kind == Exam.KIND_VOICE_MOCK:
+        voice_sources = await _load_voice_mock_review_sources(session, workspace_id, exam)
+        if voice_sources:
+            return voice_sources
 
     sources: list[dict[str, Any]] = []
     overview = build_exam_overview_dict(exam, skill_names)

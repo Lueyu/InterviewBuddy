@@ -16,6 +16,13 @@ from app.ai.packs import load_pack_dir, resolve_pack_id_for_workspace, resolve_p
 from app.domains.assessment.versions import ensure_revision, question_snapshot, save_revision
 from app.domains.bank.taxonomy import ensure_workspace_skills
 from app.domains.study import voice_session as practice
+from app.domains.study.voice_mock_grounding import (
+    VoiceGroundingBundle,
+    load_voice_grounding_bundle,
+    personalize_agenda_prompt,
+)
+from app.domains.study.voice_mock_report import generate_voice_mock_battle_report
+from app.domains.study.voice_mock_sync import sync_voice_mock_to_agent
 from app.models import Exam, ExamQuestion, Question, StudyMessage, StudySession, Workspace
 from app.platform.runtime.profile import get_profile_defaults
 
@@ -98,11 +105,13 @@ async def _count_today_voice_mocks(session: AsyncSession, ws_id: int) -> int:
 
 async def _select_calibration_questions(
     session: AsyncSession, ws: Workspace, loaded_pack: Any, count: int, pack_id: str,
+    weak_skill_keys: list[str] | None = None,
 ) -> list[Question]:
     if count <= 0:
         return []
     ws_skills = await ensure_workspace_skills(session, ws)
     skill_by_key = {row.skill.key: row.skill for row in ws_skills if row.skill}
+    weak_skill_ids = [skill_by_key[k].id for k in (weak_skill_keys or []) if k in skill_by_key]
     default_skill = ws_skills[0].skill if ws_skills else None
     require_exhibit = pack_id == "management-consulting"
 
@@ -110,6 +119,9 @@ async def _select_calibration_questions(
         select(Question).where((Question.workspace_id == ws.id) | (Question.workspace_id.is_(None)))
         .order_by(Question.workspace_id.desc().nullslast(), Question.id.asc())
     )).all()
+    if weak_skill_ids:
+        rank_map = {sid: idx for idx, sid in enumerate(weak_skill_ids)}
+        existing = sorted(existing, key=lambda q: (rank_map.get(q.skill_id, 999), 0 if q.workspace_id == ws.id else 1, q.id))
     selected: list[Question] = []
     seen_ids: set[int] = set()
     for q in existing:
@@ -176,7 +188,10 @@ _PROMPTS = {
 }
 
 
-def _build_agenda_items(blueprint: dict, cal_eqs: list[ExamQuestion], fast: bool) -> list[dict]:
+def _build_agenda_items(
+    blueprint: dict, cal_eqs: list[ExamQuestion], fast: bool,
+    grounding: VoiceGroundingBundle | None = None,
+) -> list[dict]:
     items = []
     remaining = list(cal_eqs)
     for block in blueprint.get("agenda_blocks") or []:
@@ -185,7 +200,8 @@ def _build_agenda_items(blueprint: dict, cal_eqs: list[ExamQuestion], fast: bool
             items.extend(_cal_item(eq, bid) for eq in remaining)
             remaining.clear()
         else:
-            items.append({"block_id": bid, "title": _PROMPTS.get(bid) or block["title_zh"]})
+            raw_title = _PROMPTS.get(bid) or block["title_zh"]
+            items.append({"block_id": bid, "title": personalize_agenda_prompt(bid, raw_title, grounding)})
     items.extend(_cal_item(eq, "jd_calibration") for eq in remaining)
     if fast:
         prompts = [
@@ -252,6 +268,13 @@ async def build_voice_mock_battle_report(
     cal_results: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     vm = (sess_row.context or {}).get("voice_mock") or {}
+    saved_report = vm.get("battle_report")
+    if isinstance(saved_report, dict) and saved_report.get("generation_mode") == "llm":
+        return dict(saved_report)
+    exam_summary = getattr(exam_row, "summary", None)
+    if isinstance(exam_summary, dict) and isinstance(exam_summary.get("voice_battle_report"), dict):
+        if exam_summary["voice_battle_report"].get("generation_mode") == "llm":
+            return dict(exam_summary["voice_battle_report"])
     practice_results = [{**item, "score": None, "max_points": None, "independent": False,
                          "assessment_mode": "PRACTICE"}
                         for item in (cal_results if cal_results is not None else vm.get("calibration_results") or [])]
@@ -260,11 +283,18 @@ async def build_voice_mock_battle_report(
         key = str(turn.get("block_id") or "general")
         blocks[key] = blocks.get(key, 0) + 1
     return {"exam_id": exam_row.id, "session_id": sess_row.id, "assessment_mode": "PRACTICE",
-        "score": None, "independent_coverage": 0, "valid_answer_count": int(vm.get("valid_qa_count") or 0),
+        "generation_mode": "degraded_no_llm", "degraded": True,
+        "degraded_reason": (saved_report or {}).get("degraded_reason") if isinstance(saved_report, dict) else "unscored_practice",
+        "score": None, "overall_score": None, "independent_coverage": 0,
+        "valid_answer_count": int(vm.get("valid_qa_count") or 0),
+        "dimension_scores": [], "skill_assessments": [], "question_reviews": [],
         "jd_match": {"score_pct": None, "summary": "本场为语音练习，未做独立测评或岗位匹配评估。"},
         "block_breakdown": [{"block_id": k, "title": k, "turns": v} for k, v in blocks.items()],
         "calibration_results": practice_results,
-        "habit_hits": list(vm.get("habit_hits") or []), "scripts_90s": [], "retest_batch_proposal": None,
+        "habit_hits": list(vm.get("habit_hits") or []), "delivery_feedback": [], "scripts_90s": [],
+        "rag_references": list((saved_report or {}).get("rag_references") or []) if isinstance(saved_report, dict) else [],
+        "project_alignment": list((saved_report or {}).get("project_alignment") or []) if isinstance(saved_report, dict) else [],
+        "coaching_plan": [], "agent_sync": None, "retest_batch_proposal": None,
         "cost_summary": {"total_cost_cny": None, "llm_cost_cny": None, "asr_cost_cny": None,
             "tts_cost_cny": None, "asr_seconds": vm.get("asr_seconds"), "tts_chars": vm.get("tts_chars"),
             "status": "UNKNOWN", "reason": "缺少按本场调用关联的完整计费账本。"}}
@@ -325,13 +355,16 @@ async def _start_voice_mock(session: AsyncSession, ctx: Any, args: VoiceMockActi
             "message": f"今日平台额度语音模考已达上限（{daily_limit} 次/天）。可明天再试，或检查个人模型配置。",
             "daily_limit": daily_limit, "used_today": used_today,
         }
+    grounding = await load_voice_grounding_bundle(session, ws)
     cal_count = 0 if args.fast_8q else int(args.calibration_question_count if args.calibration_question_count is not None else blueprint.get("calibration_question_count", 2))
     dur_min = int(args.duration_minutes or (15 if args.fast_8q else blueprint.get("default_duration_minutes", 30)))
-    cal_qs = await _select_calibration_questions(session, ws, loaded, cal_count, pack_id)
+    cal_qs = await _select_calibration_questions(session, ws, loaded, cal_count, pack_id, weak_skill_keys=grounding.weak_skill_keys)
     exam_row = Exam(
-        workspace_id=ws_id, title=f"{'8题极速' if args.fast_8q else '口述练习'}模拟面试 ({dur_min}m)",
+        workspace_id=ws_id, title=f"{'8题极速' if args.fast_8q else '真人语音'}模拟面试 ({dur_min}m)",
         kind=Exam.KIND_VOICE_MOCK, status=Exam.STATUS_ACTIVE, duration_minutes=dur_min, total_points=0.0,
-        started_at=datetime.now(timezone.utc), interview_config={"duration_minutes": dur_min, "pressure": args.pressure, "pack_id": pack_id, "fast_8q": args.fast_8q},
+        started_at=datetime.now(timezone.utc),
+        interview_config={"duration_minutes": dur_min, "pressure": args.pressure, "pack_id": pack_id, "fast_8q": args.fast_8q,
+                          "origin_session_id": sess_row.id if sess_row is not None else None},
     )
     session.add(exam_row); await session.flush()
     eq_rows = []
@@ -342,15 +375,16 @@ async def _start_voice_mock(session: AsyncSession, ctx: Any, args: VoiceMockActi
         eq = ExamQuestion(exam_id=exam_row.id, question_id=q.id, order_no=idx, creation_snapshot=cs)
         session.add(eq); eq_rows.append(eq)
     await session.flush()
-    agenda = _build_agenda_items(blueprint, eq_rows, args.fast_8q)
+    agenda = _build_agenda_items(blueprint, eq_rows, args.fast_8q, grounding=grounding)
     if not agenda:
         raise ValueError("当前没有可用的练习题。")
     vm_state: dict[str, Any] = {
-        "status": "active", "assessment_mode": "PRACTICE", "exam_id": exam_row.id, "pack_id": pack_id, "pressure": args.pressure, "fast_8q": args.fast_8q,
+        "status": "active", "assessment_mode": "VOICE_MOCK", "exam_id": exam_row.id, "pack_id": pack_id, "pressure": args.pressure, "fast_8q": args.fast_8q,
         "duration_minutes": dur_min, "base_duration_minutes": dur_min, "turns_count": 0, "valid_qa_count": 0,
         "current_block_index": 0, "current_question_index": 0, "current_question_probe_count": 0,
         "completed_blocks": [], "completed_calibration_count": 0, "total_calibration_count": len(eq_rows),
         "agenda_items": agenda, "assisted_order_nos": [], "cal_answers": {}, "turn_logs": [], "habit_hits": [],
+        "candidate_context": grounding.to_interviewer_context(), "grounding_snapshot": grounding.to_snapshot(),
         "generation_mode": "agenda", "interviewer_text": agenda[0]["title"],
         "version": 0, "elapsed_seconds": 0, "running_since": datetime.now(timezone.utc).isoformat(),
     }
@@ -358,6 +392,8 @@ async def _start_voice_mock(session: AsyncSession, ctx: Any, args: VoiceMockActi
         sess_row = StudySession(workspace_id=ws_id, title=exam_row.title, active_mode="voice_mock", context={"voice_mock": vm_state}); session.add(sess_row); await session.flush()
     else:
         await _save_vm(session, sess_row, vm_state, "voice_mock")
+    exam_row.interview_config = {**(exam_row.interview_config or {}), "voice_session_id": sess_row.id,
+                                 "origin_session_id": (exam_row.interview_config or {}).get("origin_session_id") or sess_row.id}
     session.add(StudyMessage(session_id=sess_row.id, request_id=f"voice:start:{exam_row.id}",
                              role="assistant", action="interview", status="completed", content=agenda[0]["title"]))
     await session.flush()
@@ -419,7 +455,7 @@ async def run_voice_mock_action(action: str, session: AsyncSession, ctx: Any, pa
             blueprint=_default_blueprint(loaded), habits=_pack_habits(loaded), save_revision=_save_eq_revision,
         )
 
-    if status == Exam.STATUS_COMPLETED and action != "confirm_transcript":
+    if status == Exam.STATUS_COMPLETED and action not in ("confirm_transcript", "regenerate_report"):
         raise practice.VoiceConflict("本场练习已完成。")
     if status in (Exam.STATUS_SUBMITTED, "finishing") and action not in ("finish", "confirm_transcript"):
         raise practice.VoiceConflict("本场练习已结束，请先确认转写。")
@@ -454,12 +490,43 @@ async def run_voice_mock_action(action: str, session: AsyncSession, ctx: Any, pa
         if vm.get("status") != Exam.STATUS_SUBMITTED:
             raise ValueError("请先结束练习，再逐题确认转写。")
         cal_res, _ = await _score_calibration_exam(session, ws, exam_row, vm, args.confirmations)
-        report = await build_voice_mock_battle_report(session, ws, sess_row, exam_row, cal_res)
+        cfg = await _resolve_llm_cfg_for_ws(session, ws.id, sess_row.context.get("active_model_id"))
+        report, grounding, rag_matches = await generate_voice_mock_battle_report(
+            session, ws, sess_row, exam_row, cal_results=cal_res, llm_config=cfg,
+        )
+        if report.get("generation_mode") == "llm":
+            sync_res = await sync_voice_mock_to_agent(
+                session, ws, sess_row, exam_row, report, grounding=grounding, rag_matches=rag_matches,
+            )
+            report["agent_sync"] = sync_res
+            exam_row.score = float(report["overall_score"]) if report.get("overall_score") is not None else None
+        exam_row.summary = {"voice_battle_report": report, "agent_sync": report.get("agent_sync"), "session_id": sess_row.id}
         report["retest_batch_proposal"] = None
         vm.update({"status": Exam.STATUS_COMPLETED, "calibration_results": cal_res, "battle_report": report})
         receipt = {**practice.snapshot(sess_row, vm), "battle_report": report}
         vm["confirmation_receipt"] = receipt
         await _save_vm(session, sess_row, vm, "free")
+        return receipt
+
+    if action == "regenerate_report":
+        if vm.get("status") != Exam.STATUS_COMPLETED:
+            raise ValueError("仅支持对已完成的语音面试重新生成深度报告。")
+        cal_res = list(vm.get("calibration_results") or [])
+        cfg = await _resolve_llm_cfg_for_ws(session, ws.id, sess_row.context.get("active_model_id"))
+        report, grounding, rag_matches = await generate_voice_mock_battle_report(
+            session, ws, sess_row, exam_row, cal_results=cal_res, llm_config=cfg,
+        )
+        if report.get("generation_mode") == "llm":
+            sync_res = await sync_voice_mock_to_agent(
+                session, ws, sess_row, exam_row, report, grounding=grounding, rag_matches=rag_matches,
+            )
+            report["agent_sync"] = sync_res
+            exam_row.score = float(report["overall_score"]) if report.get("overall_score") is not None else None
+        exam_row.summary = {"voice_battle_report": report, "agent_sync": report.get("agent_sync"), "session_id": sess_row.id}
+        vm["battle_report"] = report
+        receipt = {**practice.snapshot(sess_row, vm), "battle_report": report}
+        vm["confirmation_receipt"] = receipt
+        await _save_vm(session, sess_row, vm)
         return receipt
     raise ValueError(f"Unsupported voice_mock action: {action}")
 

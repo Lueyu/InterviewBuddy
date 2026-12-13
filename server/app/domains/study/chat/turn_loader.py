@@ -276,26 +276,14 @@ async def _load_turn(session, message_id, attempt, coach, trace):
                 "review_mode": "direct",
                 "rubric_criterion": None,
             }
-    if not exam_review and re.search(r"复盘|考试|考卷|错题|成绩|得分|report|exam|review", question, re.I):
-        from app.models import Exam
+    if not exam_review:
+        from app.domains.study.exam_context import resolve_fallback_exam_review_id
 
-        linked_exam_id = await session.scalar(
-            select(Exam.id)
-            .where(
-                Exam.workspace_id == row.workspace_id,
-                Exam.status == Exam.STATUS_COMPLETED,
-                Exam.interview_config["origin_session_id"].as_integer() == row.id,
-            )
-            .order_by(Exam.completed_at.desc(), Exam.id.desc())
-            .limit(1)
-        )
+        linked_exam_id = await resolve_fallback_exam_review_id(session, row.workspace_id, row.id, question)
         if linked_exam_id is not None:
-            exam_review = {
-                "exam_id": int(linked_exam_id),
-                "order_no": None,
-                "review_mode": "direct",
-                "rubric_criterion": None,
-            }
+            exam_review = {"exam_id": linked_exam_id, "order_no": None, "review_mode": "direct", "rubric_criterion": None}
+    if exam_review and has_unarchived_projects and not nl_ambiguous_projects:
+        project_relevant = True
     grill_state = await resolve_turn_grill_state(
         session, row=row, coach=coach, question=question, existing_grill=existing_grill,
         explicit_grill_invoked=explicit_grill_invoked, resolved_project_id=resolved_project_id,

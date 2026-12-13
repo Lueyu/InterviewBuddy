@@ -1,13 +1,111 @@
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
+import { api, normalizeError } from "../../api/client";
+import { useLocale } from "../../i18n";
+import { ErrorNotice, type ErrorLike } from "../kit/ErrorNotice";
 import { Icon } from "../kit/Icon";
+import { VoiceBattleReportView } from "../voice/VoiceBattleReportView";
+import type { VoiceBattleReport } from "../voice/usePracticeSession";
 import { ExamReviewPane } from "./ExamReviewPane";
 import { reviewQuestion, verdictTier } from "./reviewScoring";
-import { chatHref, useCopy, type Attempt, type Report } from "./examState";
+import { chatHref, errorMessage, useCopy, type Attempt, type Report } from "./examState";
+
+function VoiceExamReport({ attempt, origin }: { attempt: Attempt; origin?: number }) {
+  const copy = useCopy();
+  const english = useLocale() === "en";
+  const [report, setReport] = useState<VoiceBattleReport | null>(null);
+  const [voiceSessionId, setVoiceSessionId] = useState<number | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [regenerating, setRegenerating] = useState(false);
+  const [error, setError] = useState<ErrorLike>(null);
+
+  const loadReport = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await api.get<{ ok: boolean; session_id?: number; battle_report?: VoiceBattleReport }>(
+        `/voice-mock/by-exam/${attempt.id}/report`,
+      );
+      if (res.battle_report) {
+        setReport(res.battle_report);
+        setVoiceSessionId(res.session_id ?? res.battle_report.session_id ?? null);
+      }
+    } catch (err) {
+      setError(normalizeError(err, errorMessage(err)));
+    } finally {
+      setLoading(false);
+    }
+  }, [attempt.id]);
+
+  useEffect(() => {
+    void loadReport();
+  }, [loadReport]);
+
+  const handleRegenerate = async () => {
+    const sid = voiceSessionId ?? report?.session_id;
+    if (!sid || regenerating) return;
+    setRegenerating(true);
+    setError(null);
+    try {
+      const res = await api.post<{ ok: boolean; battle_report?: VoiceBattleReport }>(
+        `/voice-mock/${sid}/regenerate-report`,
+        {},
+      );
+      if (res.battle_report) setReport(res.battle_report);
+    } catch (err) {
+      setError(normalizeError(err, errorMessage(err)));
+    } finally {
+      setRegenerating(false);
+    }
+  };
+
+  return (
+    <div className="cp-exam-report-shell" data-testid="voice-exam-report-page">
+      <header className="cp-report-topbar">
+        <div className="cp-report-top-left">
+          <Link className="cp-btn cp-btn--ghost cp-btn--sm" to="/exam">
+            <Icon name="arrow-left" size={15} />
+            <span>{copy("返回模拟考核", "Back to exams")}</span>
+          </Link>
+          <h1 className="cp-report-top-title">
+            {attempt.title} <span className="cp-tabular">(#{attempt.id})</span>
+          </h1>
+          <span className="cp-report-provenance">
+            {copy("真人语音面战报", "Voice Mock Report")}
+          </span>
+        </div>
+        <div className="cp-report-top-actions">
+          <Link className="cp-btn cp-btn--secondary cp-btn--sm" to={chatHref(origin, attempt.id)}>
+            {copy("进入 Agent 复盘对话", "Open Agent review")}
+          </Link>
+        </div>
+      </header>
+      <main className="cp-report-main vp-report-page-wrap">
+        {error ? <ErrorNotice error={error} onRetry={() => void loadReport()} /> : null}
+        {loading ? (
+          <p role="status">{copy("正在读取语音模拟战报…", "Loading voice interview report…")}</p>
+        ) : report ? (
+          <VoiceBattleReportView
+            report={report}
+            english={english}
+            layout="page"
+            regenerating={regenerating}
+            onRegenerate={voiceSessionId ? () => void handleRegenerate() : undefined}
+          />
+        ) : null}
+      </main>
+    </div>
+  );
+}
 
 export function ExamReport({ attempt, routeSession }: { attempt: Attempt; routeSession?: number }) {
   const copy = useCopy();
   const [loaded, setLoadedReport] = useState<Report | null>(null);
+
+  if (attempt.kind === "voice_mock") {
+    return <VoiceExamReport attempt={attempt} origin={attempt.origin_session_id ?? routeSession} />;
+  }
+
   const loadedReport = loaded?.id === attempt.id ? loaded : null;
 
   const origin = loadedReport?.origin_session_id ?? attempt.origin_session_id ?? routeSession;
