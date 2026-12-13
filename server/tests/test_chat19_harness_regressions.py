@@ -915,6 +915,7 @@ def test_m4_fast_extraction_cfg_and_vision_notes_parsing():
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("self_hosted_source_runtime")
 async def test_m4_import_staging_uses_session_vision_model_and_preserves_notes(
     monkeypatch, db_session, test_workspace, secrets_key, mock_private_billing
 ):

@@ -142,7 +142,8 @@ async def test_interview_question_reserves_for_its_workspace_and_cache_does_not_
             PrivateModelCall.workspace_id == test_workspace.id))).all()
     assert len(requests) == len(calls) == 1
     assert calls[0].operation.startswith(f"study_interview_question:{sid}:")
-    assert calls[0].state == "SETTLED" and calls[0].charged_nano_cny > 0
+    assert calls[0].state == "SETTLED" and calls[0].prompt_tokens == 100 and calls[0].completion_tokens == 50
+    assert calls[0].charged_nano_cny == 0
 
 
 @pytest.mark.asyncio

@@ -646,6 +646,7 @@ async def test_voice_mock_api_router_and_demo_guard(db_session, test_workspace) 
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("self_hosted_source_runtime")
 async def test_voice_mock_owner_byok_frozen_snapshot_and_idempotent_confirmation(db_session, monkeypatch) -> None:
     import copy
 

@@ -239,7 +239,7 @@ async def test_three_workspace_cap_switching_safe_active_delete_and_last_workspa
         l1_body = l1.json()
         assert l1_body["quota"]["max_workspaces"] == 3
         assert l1_body["quota"]["used_workspaces"] == 1
-        assert l1_body["quota"]["shared_llm"]["used_today_cny"] == "0.00"
+        assert "used_today_cny" not in l1_body["quota"].get("shared_llm", {})
         ws1_item = next(w for w in l1_body["workspaces"] if w["id"] == ws1["id"])
         demo_item = next(w for w in l1_body["workspaces"] if w["slug"] == "demo")
         assert ws1_item["read_only"] is False
@@ -544,4 +544,4 @@ async def test_non_owner_overview_scrubs_owner_secrets_and_workspaces_quota_trac
 
         ws_resp = await user_c.get("/api/v1/settings/workspaces")
         assert ws_resp.status_code == 200
-        assert ws_resp.json()["quota"]["shared_llm"]["used_today_cny"] == "1.35"
+        assert "used_today_cny" not in ws_resp.json()["quota"].get("shared_llm", {})

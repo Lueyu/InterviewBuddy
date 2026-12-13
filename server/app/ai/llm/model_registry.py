@@ -198,12 +198,21 @@ def _extract_slot_tuple(
     return None
 
 
+async def _is_eval_workspace(session: AsyncSession, workspace_id: int | None) -> bool:
+    if workspace_id is None:
+        return False
+    from app.models.workspace import Workspace
+
+    val = await session.scalar(select(Workspace.is_eval).where(Workspace.id == workspace_id))
+    return bool(val)
+
+
 async def _load_registry_from_session_with_origin(
     session: AsyncSession, workspace_id: int | None
 ) -> tuple[dict[str, Any], Literal["registry", "legacy", "env", "empty"]]:
     from app.models import AppSetting
 
-    if not get_profile_defaults().allows_cloud_byok_persistence:
+    if not get_profile_defaults().allows_cloud_byok_persistence and not await _is_eval_workspace(session, workspace_id):
         if workspace_id is None:
             env_cfg = resolve_llm_config(get_settings())
             if env_cfg.get("provider") and (env_cfg.get("api_key") or env_cfg.get("model")):
@@ -252,7 +261,7 @@ async def get_llm_registry(workspace_id: int | None = None, *, session: AsyncSes
 async def _persist_registry_with_session(session: AsyncSession, normalized: dict[str, Any], *, workspace_id: int | None) -> None:
     from app.models import AppSetting
 
-    if not get_profile_defaults().allows_cloud_byok_persistence:
+    if not get_profile_defaults().allows_cloud_byok_persistence and not await _is_eval_workspace(session, workspace_id):
         return
 
     storage_key = LLM_REGISTRY_SETTING_KEY if workspace_id is None else workspace_llm_registry_key(workspace_id)

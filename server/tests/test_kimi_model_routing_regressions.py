@@ -9,6 +9,7 @@ from uuid import uuid4
 from fastapi import BackgroundTasks, UploadFile
 import httpx
 import pytest
+pytestmark = pytest.mark.usefixtures("self_hosted_source_runtime")
 from sqlalchemy import delete
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
@@ -27,6 +28,7 @@ from test_llm_stream_transport import Body, DONE, frame, install
 TINY_PNG = base64.b64decode(
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII="
 )
+
 
 
 def _stream_ok(text: str = "这是 Kimi 的真实回复。") -> httpx.Response:

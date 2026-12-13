@@ -8,6 +8,7 @@ from uuid import uuid4
 
 import httpx
 import pytest
+pytestmark = pytest.mark.usefixtures("self_hosted_source_runtime")
 from fastapi import BackgroundTasks
 from sqlalchemy.ext.asyncio import async_sessionmaker
 from test_llm_stream_transport import CONFIG, DONE, Body, frame, install
@@ -70,6 +71,7 @@ def response(content):
 @pytest.mark.asyncio
 @pytest.mark.parametrize("language", ["en", "zh-CN"])
 @pytest.mark.parametrize("path", ["transport_failover", "artifact_repair", "manual_retry"])
+
 async def test_native_chat_envelope_uses_the_admitted_language_on_every_call(
     study, monkeypatch, db_session, test_workspace, language, path,
 ):

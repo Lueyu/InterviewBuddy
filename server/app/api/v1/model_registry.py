@@ -148,7 +148,7 @@ async def get_models_registry(
         "server_models": server_models,
         "local_byok_only": local_only,
         "has_legacy_cloud_keys": has_legacy_cloud,
-        "scope": "local" if local_only else ("global" if target_ws_id is None else "workspace"),
+        "scope": "workspace" if getattr(ws, "is_eval", False) else ("local" if local_only else ("global" if target_ws_id is None else "workspace")),
     }
 
 

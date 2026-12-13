@@ -46,6 +46,14 @@ async def get_llm_config(*, session: AsyncSession | None = None, slot: Literal["
     cfg = _pkg().get_settings()
     merged = _pkg().resolve_llm_config(cfg)
     if not get_profile_defaults().allows_cloud_byok_persistence:
+        from app.db import SessionLocal
+        from app.platform.runtime.recovery_control import require_normal
+
+        if session is not None:
+            await require_normal(session)
+        else:
+            async with SessionLocal() as owned:
+                await require_normal(owned)
         set_llm_config_cache(merged)
         return merged
     try:

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import httpx
 import pytest
+pytestmark = pytest.mark.usefixtures("self_hosted_source_runtime")
 from sqlalchemy import delete, select
 
 from types import SimpleNamespace
@@ -17,6 +18,7 @@ from app.models import AppSetting, Question, User, Workspace
 from app.models.auth import AuthAccount, AuthSession, AuthThrottle
 from app.domains.assessment.exams import LiveExamPaperSchema, LiveExamQuestionSchema, LiveRubricPoint
 from app.platform.auth.secret_storage import seal_setting
+
 
 
 def _client() -> httpx.AsyncClient:

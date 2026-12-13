@@ -120,7 +120,6 @@ async def execute_transport_call(
     try:
         if str(cfg.get("transport") or "") == "edge_daemon":
             from app.platform.runtime.edge_llm_bridge import dispatch_edge_llm_complete
-            from app.ai.llm.dialect import extract_usage_metrics
 
             ws_id_val = cfg.get("workspace_id") or call_meta.get("workspace_id")
             edge_res = await dispatch_edge_llm_complete(

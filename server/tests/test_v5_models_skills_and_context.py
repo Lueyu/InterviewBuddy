@@ -45,7 +45,19 @@ def test_model_capabilities_and_legacy_registry_migration():
     assert model_capabilities_for("gemini::gemini-2.5-pro")["native_pdf"] is True
 
     presets = serialize_presets()
-    assert [p["id"] for p in presets] == ["deepseek", "openai", "anthropic", "qwen", "zhipu", "gemini", "custom"]
+    assert [p["id"] for p in presets] == [
+        "deepseek",
+        "openai",
+        "anthropic",
+        "siliconflow",
+        "kimi",
+        "qwen",
+        "zhipu",
+        "gemini",
+        "openrouter",
+        "ollama",
+        "custom",
+    ]
 
     legacy = {
         "provider": "deepseek",
