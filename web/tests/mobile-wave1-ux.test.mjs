@@ -1,0 +1,294 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { createElement as h } from "react";
+import { act, create } from "react-test-renderer";
+import { createMemoryRouter, RouterProvider, useLocation } from "react-router-dom";
+import { AppStateProvider } from "../src/components/AppState.tsx";
+import { InterviewAppearance } from "../src/interview/appearance.tsx";
+import AuthGate, { useWorkspaceSession } from "../src/interview/auth/AuthGate.tsx";
+import InterviewShell from "../src/interview/InterviewShell.tsx";
+import { EdgeStatusCapsule } from "../src/interview/layout/EdgeStatusCapsule.tsx";
+import { SwipeCardDeck } from "../src/interview/mobile/SwipeCardDeck.tsx";
+import { clearLocalSession, localWorkspace } from "../src/api/localTransport.ts";
+import { setLocale } from "../src/i18n.ts";
+
+function createMemoryStorage(initial = {}) {
+  const map = new Map(Object.entries(initial));
+  return {
+    getItem: (k) => (map.has(k) ? map.get(k) : null),
+    setItem: (k, v) => map.set(k, String(v)),
+    removeItem: (k) => map.delete(k),
+    clear: () => map.clear(),
+  };
+}
+
+function setupEnv({ mobile = true, fetchImpl } = {}) {
+  const prev = {
+    window: Object.getOwnPropertyDescriptor(globalThis, "window"),
+    document: Object.getOwnPropertyDescriptor(globalThis, "document"),
+    localStorage: Object.getOwnPropertyDescriptor(globalThis, "localStorage"),
+    sessionStorage: Object.getOwnPropertyDescriptor(globalThis, "sessionStorage"),
+    fetch: Object.getOwnPropertyDescriptor(globalThis, "fetch"),
+  };
+
+  const localStorage = createMemoryStorage();
+  const sessionStorage = createMemoryStorage();
+  const docEl = { dataset: {} };
+  const viewport = Object.assign(new EventTarget(), {
+    innerWidth: mobile ? 390 : 1280,
+    innerHeight: mobile ? 844 : 900,
+    localStorage,
+    sessionStorage,
+    navigator: { language: "zh-CN", languages: ["zh-CN"] },
+    setTimeout: globalThis.setTimeout.bind(globalThis),
+    clearTimeout: globalThis.clearTimeout.bind(globalThis),
+    matchMedia: (query) => ({
+      media: query,
+      matches: query.includes("max-width: 768px") ? mobile : query.includes("min-width: 769px") ? !mobile : false,
+      addEventListener() {},
+      removeEventListener() {},
+    }),
+  });
+
+  Object.defineProperty(globalThis, "window", { value: viewport, configurable: true, writable: true });
+  Object.defineProperty(globalThis, "localStorage", { value: localStorage, configurable: true, writable: true });
+  Object.defineProperty(globalThis, "sessionStorage", { value: sessionStorage, configurable: true, writable: true });
+  Object.defineProperty(globalThis, "document", {
+    value: Object.assign(new EventTarget(), {
+      activeElement: null,
+      documentElement: docEl,
+      querySelector: () => null,
+    }),
+    configurable: true,
+    writable: true,
+  });
+
+  globalThis.fetch =
+    fetchImpl ??
+    (async () => Response.json({}));
+
+  return {
+    viewport,
+    localStorage,
+    sessionStorage,
+    cleanup() {
+      try {
+        clearLocalSession();
+      } catch {
+        /* ignore */
+      }
+      for (const [k, desc] of Object.entries(prev)) {
+        if (desc) Object.defineProperty(globalThis, k, desc);
+        else delete globalThis[k];
+      }
+    },
+  };
+}
+
+test("EdgeStatusCapsule on <=768px hides offline pill and only renders compact pill when desktop is online", async () => {
+  setLocale("zh-CN");
+  const env = setupEnv({ mobile: true });
+  try {
+    let view;
+    await act(async () => {
+      view = create(
+        h(EdgeStatusCapsule, {
+          isDemo: false,
+          initialDevicesState: { total_count: 0, online_count: 0, queued_tasks_count: 0, items: [] },
+          initialApprovals: [],
+        }),
+      );
+    });
+    assert.equal(
+      view.root.findAllByProps({ "data-testid": "edge-status-capsule" }).length,
+      0,
+      "Mobile topbar must NOT show alarming offline Local Computer pill",
+    );
+
+    await act(async () => {
+      view.update(
+        h(EdgeStatusCapsule, {
+          isDemo: false,
+          initialDevicesState: {
+            total_count: 1,
+            online_count: 1,
+            queued_tasks_count: 0,
+            items: [
+              {
+                id: 7,
+                name: "Lueyu-PC",
+                platform: "win32",
+                online: true,
+                rtt_ms: 14,
+                plugins_count: 3,
+                policy_mode: "workspace",
+                revoked_at: null,
+              },
+            ],
+          },
+          initialApprovals: [],
+        }),
+      );
+    });
+    const pill = view.root.findByProps({ "data-testid": "edge-status-capsule" });
+    assert.equal(pill.props["data-status"], "online");
+  } finally {
+    env.cleanup();
+  }
+});
+
+test("SwipeCardDeck renders mono counter and updates active index when clicking dots", async () => {
+  const env = setupEnv({ mobile: true });
+  let selected = -1;
+  try {
+    let view;
+    await act(async () => {
+      view = create(
+        h(
+          SwipeCardDeck,
+          {
+            count: 3,
+            heading: "滑动挑一套开刷",
+            ariaLabel: "速测滑卡",
+            testId: "test-deck",
+            onIndexChange: (i) => (selected = i),
+          },
+          h("div", { key: 1 }, "Card 1"),
+          h("div", { key: 2 }, "Card 2"),
+          h("div", { key: 3 }, "Card 3"),
+        ),
+      );
+    });
+
+    const counter = view.root.findByProps({ "data-testid": "test-deck-counter" });
+    assert.equal(counter.children.join(""), "01 / 03");
+
+    const dots = view.root.findAllByProps({ role: "tab" });
+    assert.equal(dots.length, 3);
+    await act(async () => {
+      dots[2].props.onClick();
+    });
+    assert.equal(selected, 2);
+    assert.equal(view.root.findByProps({ "data-testid": "test-deck-counter" }).children.join(""), "03 / 03");
+  } finally {
+    env.cleanup();
+  }
+});
+
+test("AuthGate switching from ?demo=1 back to personal strips demo query and switches activeWorkspace", async () => {
+  setLocale("zh-CN");
+  let meHeaders = [];
+  const env = setupEnv({
+    mobile: true,
+    fetchImpl: async (url, init) => {
+      const path = new URL(String(url), "http://localhost").pathname;
+      const ws = init?.headers?.["X-Workspace"] || init?.headers?.get?.("X-Workspace") || localWorkspace();
+      if (path.endsWith("/auth/me")) {
+        meHeaders.push(ws);
+        if (ws === "demo") {
+          return Response.json({
+            authenticated: true,
+            account: { id: 1, display_name: "Lueyu", email: "lueyu@example.com" },
+            workspace: { id: 99, slug: "demo", name: "Demo", is_demo: true, kind: "demo" },
+            demo_readonly: true,
+          });
+        }
+        return Response.json({
+          authenticated: true,
+          account: { id: 1, display_name: "Lueyu", email: "lueyu@example.com" },
+          workspace: { id: 1, slug: "personal", name: "Personal", is_demo: false, kind: "personal" },
+          demo_readonly: false,
+        });
+      }
+      if (path.endsWith("/auth/providers")) {
+        return Response.json({ session_cookie_present: true, providers: [] });
+      }
+      return Response.json({});
+    },
+  });
+
+  function Probe() {
+    const loc = useLocation();
+    const { activeWorkspace } = useWorkspaceSession();
+    return h("div", {
+      "data-testid": "auth-probe",
+      "data-ws": activeWorkspace,
+      "data-search": loc.search,
+    });
+  }
+
+  try {
+    env.sessionStorage.setItem("cp-last-personal-ws", "personal");
+    const router = createMemoryRouter(
+      [{ path: "/chat", element: h(AuthGate, { hideTopSignOut: true }, h(Probe)) }],
+      { initialEntries: ["/chat?demo=1"] },
+    );
+
+    let view;
+    await act(async () => {
+      view = create(h(RouterProvider, { router }));
+      await new Promise((r) => setTimeout(r, 30));
+    });
+
+    assert.equal(view.root.findByProps({ "data-testid": "auth-probe" }).props["data-ws"], "demo");
+    const returnBtn = view.root.findByProps({ "data-testid": "demo-return-personal-btn" });
+    await act(async () => {
+      returnBtn.props.onClick();
+      await new Promise((r) => setTimeout(r, 30));
+    });
+
+    const probe = view.root.findByProps({ "data-testid": "auth-probe" });
+    assert.equal(probe.props["data-ws"], "personal", "Must switch activeWorkspace back to personal");
+    assert.equal(probe.props["data-search"], "", "Must strip ?demo=1 from URL");
+    assert.equal(localWorkspace(), "personal", "localWorkspace must stay personal");
+    assert.ok(meHeaders.includes("personal"), "Must refresh /auth/me under personal workspace");
+  } finally {
+    env.cleanup();
+  }
+});
+
+test("InterviewShell mobile Quick Tools sheet exposes functional workspace switch, audio setup, edge sync, and root FeedbackDialog", async () => {
+  setLocale("zh-CN");
+  const env = setupEnv({
+    mobile: true,
+    fetchImpl: async (url) => {
+      const path = new URL(String(url), "http://localhost").pathname;
+      if (path.endsWith("/settings/overview")) {
+        return Response.json({
+          account: { display_name: "Lueyu", email: "lueyu@example.com" },
+          workspace: { id: 1, name: "Personal", slug: "personal", is_demo: false },
+          counts: { memory: 2 },
+        });
+      }
+      if (path.endsWith("/study/sessions")) return Response.json({ items: [] });
+      if (path.endsWith("/devices")) return Response.json({ total_count: 0, online_count: 0, queued_tasks_count: 0, items: [] });
+      return Response.json({});
+    },
+  });
+  try {
+    const router = createMemoryRouter(
+      [{ path: "/", element: h(InterviewShell), children: [{ path: "chat", element: h("div", null, "Chat") }] }],
+      { initialEntries: ["/chat"] },
+    );
+    let view;
+    await act(async () => {
+      view = create(h(AppStateProvider, null, h(InterviewAppearance, null, h(RouterProvider, { router }))));
+      await new Promise((r) => setTimeout(r, 20));
+    });
+
+    const moreBtn = view.root.findByProps({ "data-testid": "mobile-topbar-more-trigger" });
+    await act(async () => {
+      moreBtn.props.onClick();
+    });
+
+    assert.ok(view.root.findByProps({ "data-testid": "mobile-more-workspace-card" }));
+    assert.ok(view.root.findByProps({ "data-testid": "mobile-quick-switch-personal" }));
+    assert.ok(view.root.findByProps({ "data-testid": "mobile-quick-switch-demo" }));
+    assert.ok(view.root.findByProps({ "data-testid": "mobile-more-tts" }));
+    assert.ok(view.root.findByProps({ "data-testid": "mobile-more-settings" }));
+    assert.ok(view.root.findByProps({ "data-testid": "mobile-more-edge" }));
+    assert.ok(view.root.findByProps({ "data-testid": "mobile-more-feedback" }));
+  } finally {
+    env.cleanup();
+  }
+});

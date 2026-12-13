@@ -21,7 +21,7 @@
 .cp-m-sheet-backdrop {
   position: fixed;
   inset: 0;
-  z-index: 85;
+  z-index: 120;
   display: flex;
   flex-direction: column;
   justify-content: flex-end;
@@ -638,6 +638,15 @@
     padding: max(4px, env(safe-area-inset-top, 0px)) 8px 4px 6px;
     gap: 6px;
     border-bottom: 1px solid var(--cp-border-subtle);
+    background-color: var(--bg-canvas, var(--cp-bg-canvas));
+    color: var(--text-primary, var(--cp-text-primary));
+  }
+
+  .interview-app[data-interview-theme="dark"] .ia-topbar,
+  html[data-theme="dark"] .interview-app .ia-topbar {
+    background-color: #181714 !important;
+    color: #f2efe9 !important;
+    border-bottom-color: #35312a;
   }
 
   .interview-app .ia-mobile-menu-btn {
@@ -846,20 +855,30 @@
     padding: 12px 14px 16px;
   }
 
-  /* Empty Hero: 2x2 starter cards */
-  .interview-app [data-testid="empty-hero-core-skills"] {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 10px;
-    width: 100%;
+  /* Mobile scrollbar hygiene: avoid ~15px Windows scrollbar gutter stealing 390px canvas width */
+  html,
+  body,
+  .interview-app,
+  .interview-app .ia-stage {
+    scrollbar-width: none;
   }
 
-  .interview-app [data-testid="empty-hero-core-skills"] > button {
-    min-height: 92px;
-    padding: 12px;
-    border-radius: var(--cp-radius-lg);
-    align-items: flex-start;
-    text-align: left;
+  html::-webkit-scrollbar,
+  body::-webkit-scrollbar,
+  .interview-app::-webkit-scrollbar,
+  .interview-app .ia-stage::-webkit-scrollbar {
+    display: none;
+    width: 0;
+    height: 0;
+  }
+
+  /* Empty Hero: full-width SwipeCardDeck container (replaces legacy 2x2 grid) */
+  .interview-app [data-testid="empty-hero-core-skills"] {
+    display: block;
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
   }
 
   /* Chat Exam Split Review segmented bar */
@@ -1361,13 +1380,43 @@
     min-width: 48px;
   }
 
+  .interview-app .cp-exam-stage {
+    display: flex;
+    flex-direction: column;
+    min-height: calc(100dvh - 74px);
+    gap: 12px;
+  }
+
   .interview-app .cp-exam-stage-foot {
     position: sticky;
     bottom: 0;
     z-index: 14;
+    margin-top: auto;
+    display: flex;
+    flex-wrap: nowrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
     padding: 10px 12px calc(10px + env(safe-area-inset-bottom, 0px));
-    background: var(--cp-bg-surface);
-    border-top: 1px solid var(--cp-border-subtle);
+    background: var(--bg-canvas, var(--cp-bg-surface));
+    border-top: 1px solid var(--border-hairline, var(--cp-border-subtle));
+    border-radius: 14px 14px 0 0;
+    box-sizing: border-box;
+  }
+
+  .interview-app .cp-exam-stage-right {
+    display: flex;
+    flex-wrap: nowrap;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+  }
+
+  .interview-app .cp-exam-stage-foot button {
+    white-space: nowrap;
+    min-height: 40px;
+    padding-inline: 12px;
+    font-size: 13px;
   }
 
   /* Exam Diagnostic Report 2x2 KPI Grid & Single-Column Diff */
@@ -1524,9 +1573,8 @@
   }
 
   .interview-app.interview-app .ia-settings-nav {
-    position: sticky;
-    top: 0;
-    z-index: 15;
+    position: static;
+    z-index: auto;
     background: var(--cp-bg-canvas);
     padding: 6px 0 8px;
     margin: 0;
@@ -2122,5 +2170,689 @@
     background: var(--bg-surface, var(--cp-bg-elevated));
     color: var(--cp-text-primary);
     font-weight: 600;
+  }
+
+  /* --- J. v4 Mobile Companion Swipe Decks, Quick Tools, Flashcards & Podcasts (Figma M1-M6, M8, M11) --- */
+  .cp-m-more-sheet-body {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+
+  .cp-m-more-ws-card {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 13px 14px;
+    border-radius: 16px;
+    background: var(--bg-paper, var(--cp-bg-canvas));
+    border: 1px solid var(--border-hairline, var(--cp-border-default));
+  }
+
+  .cp-m-more-ws-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .cp-m-more-ws-label {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text-muted, var(--cp-text-muted));
+  }
+
+  .cp-m-more-ws-pill {
+    padding: 3px 9px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 600;
+    background: var(--text-online-bg, var(--cp-status-pass-bg));
+    color: var(--text-online, var(--cp-status-pass-fg));
+  }
+
+  .cp-m-more-ws-pill.is-demo {
+    background: var(--text-accent-bg, var(--cp-accent-tint));
+    color: var(--text-accent, var(--cp-accent-text));
+  }
+
+  .cp-m-more-ws-seg {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .cp-m-more-ws-btn {
+    min-height: 40px;
+    padding: 8px 10px;
+    border-radius: 10px;
+    border: 1px solid var(--border-hairline, var(--cp-border-default));
+    background: var(--bg-surface, var(--cp-bg-elevated));
+    color: var(--text-secondary, var(--cp-text-secondary));
+    font-size: 12.5px;
+    font-weight: 600;
+    cursor: pointer;
+    text-align: center;
+  }
+
+  .cp-m-more-ws-btn.is-active {
+    background: var(--bg-cta-primary, var(--cp-accent-solid));
+    border-color: var(--bg-cta-primary, var(--cp-accent-solid));
+    color: var(--text-on-primary, var(--cp-text-on-accent));
+  }
+
+  .cp-m-more-hairline-list {
+    gap: 0;
+  }
+
+  .cp-m-more-hairline-list .cp-m-more-row {
+    border-radius: 0;
+    border: 0;
+    border-top: 1px solid var(--border-hairline, var(--cp-border-default));
+    background: transparent;
+    padding: 13px 2px;
+    min-height: 48px;
+  }
+
+  .cp-m-more-hairline-list .cp-m-more-row:first-child {
+    border-top: 0;
+  }
+
+  .cp-m-more-row-right {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--text-muted, var(--cp-text-muted));
+  }
+
+  .cp-m-more-pref-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    padding-top: 4px;
+  }
+
+  .cp-m-more-pref-chip {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    padding: 7px 8px 7px 11px;
+    border-radius: 12px;
+    background: var(--bg-paper, var(--cp-bg-canvas));
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--text-secondary, var(--cp-text-secondary));
+  }
+
+  .cp-m-more-pref-seg {
+    display: inline-flex;
+    gap: 2px;
+  }
+
+  .cp-m-more-pref-seg button {
+    min-height: 28px;
+    padding: 3px 8px;
+    border: 1px solid transparent;
+    border-radius: 999px;
+    background: transparent;
+    color: var(--text-muted, var(--cp-text-muted));
+    font-size: 11.5px;
+    font-weight: 500;
+    cursor: pointer;
+  }
+
+  .cp-m-more-pref-seg button.is-active {
+    background: var(--bg-surface, var(--cp-bg-elevated));
+    border-color: var(--border-hairline, var(--cp-border-default));
+    color: var(--text-primary, var(--cp-text-primary));
+    font-weight: 600;
+  }
+
+  /* Reusable Native Scroll-Snap SwipeCardDeck (Anthropic right-edge peek geometry) */
+  .cp-m-swipe-deck {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    width: 100%;
+    min-width: 0;
+  }
+
+  .cp-m-swipe-deck-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .cp-m-swipe-deck-title {
+    font-family: var(--font-serif, "Noto Serif SC", Georgia, serif);
+    font-size: 18px;
+    font-weight: 600;
+    color: var(--text-primary, var(--cp-text-primary));
+  }
+
+  .cp-m-chat-deck-wrap .cp-m-swipe-deck-title {
+    font-family: var(--font-sans);
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text-muted, var(--cp-text-muted));
+  }
+
+  .cp-m-swipe-counter {
+    font-family: var(--cp-font-mono);
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text-seal, #a8382b);
+  }
+
+  .cp-m-swipe-deck {
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    align-self: stretch;
+  }
+
+  .cp-m-swipe-track {
+    display: flex;
+    gap: 12px;
+    overflow-x: auto;
+    scroll-snap-type: x mandatory;
+    scroll-padding-left: 2px;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    padding: 2px 14% 4px 2px;
+    width: 100%;
+    box-sizing: border-box;
+  }
+
+  .cp-m-swipe-track::-webkit-scrollbar {
+    display: none;
+  }
+
+  .cp-m-swipe-card {
+    flex: 0 0 82%;
+    min-width: 256px;
+    max-width: 310px;
+    scroll-snap-align: start;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 18px;
+    border-radius: 20px;
+    background: var(--bg-subtle, var(--cp-bg-subtle));
+    border: 1px solid var(--border-hairline, var(--cp-border-default));
+    color: var(--text-primary, var(--cp-text-primary));
+    text-align: left;
+    box-sizing: border-box;
+    cursor: pointer;
+    transition: transform 150ms var(--cp-ease-out), border-color 150ms ease;
+  }
+
+  .cp-m-swipe-card.is-primary {
+    background: var(--bg-surface, var(--cp-bg-elevated));
+    border-color: var(--border-strong, var(--cp-border-strong));
+  }
+
+  .cp-m-swipe-track.is-single .cp-m-swipe-card,
+  .cp-m-swipe-card.is-single-card {
+    flex: 1 0 100%;
+    max-width: 100%;
+  }
+
+  .cp-m-swipe-dots {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    padding-top: 2px;
+  }
+
+  .cp-m-swipe-dot {
+    width: 6px;
+    height: 5px;
+    min-width: 6px;
+    min-height: 5px;
+    padding: 0;
+    border: 0;
+    border-radius: 999px;
+    background: var(--border-strong, var(--cp-border-strong));
+    cursor: pointer;
+    transition: width 180ms var(--cp-ease-out), background-color 180ms ease;
+  }
+
+  .cp-m-swipe-dot.is-active {
+    width: 18px;
+    background: var(--bg-cta-primary, var(--cp-accent-solid));
+  }
+
+  .cp-m-card-top {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .cp-m-card-badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 3px 9px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 600;
+    background: var(--bg-surface, var(--cp-bg-elevated));
+    color: var(--text-secondary, var(--cp-text-secondary));
+    width: fit-content;
+  }
+
+  .cp-m-card-badge.is-seal {
+    background: var(--text-seal-bg, #f7eae7);
+    color: var(--text-seal, #a8382b);
+  }
+
+  .cp-m-card-badge.is-online {
+    background: var(--text-online-bg, #e6f2ec);
+    color: var(--text-online, #216e4e);
+  }
+
+  .cp-m-card-mono {
+    font-family: var(--cp-font-mono);
+    font-size: 11.5px;
+    color: var(--text-muted, var(--cp-text-muted));
+  }
+
+  .cp-m-chat-deck-wrap {
+    width: 100%;
+    margin-top: 12px;
+    text-align: left;
+  }
+
+  .cp-m-starter-card {
+    min-height: 146px;
+  }
+
+  .cp-m-card-title {
+    font-family: var(--font-serif, "Noto Serif SC", Georgia, serif);
+    font-size: 17px;
+    font-weight: 600;
+    line-height: 1.35;
+    color: var(--text-primary, var(--cp-text-primary));
+  }
+
+  .cp-m-card-sub {
+    margin: 0;
+    font-size: 12.5px;
+    line-height: 1.48;
+    color: var(--text-secondary, var(--cp-text-secondary));
+  }
+
+  .cp-m-card-cta {
+    margin-top: auto;
+    font-size: 12.5px;
+    font-weight: 700;
+    color: var(--text-primary, var(--cp-text-primary));
+  }
+
+  .cp-m-card-cta.is-seal {
+    color: var(--text-seal, #a8382b);
+  }
+
+  /* Quick Test Segmented Switcher & Deck Cards (M3 / M4) */
+  .cp-m-seg-control {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 4px;
+    padding: 4px;
+    border-radius: 14px;
+    background: var(--bg-subtle, var(--cp-bg-subtle));
+  }
+
+  .cp-m-seg-btn {
+    min-height: 38px;
+    padding: 7px 10px;
+    border: 0;
+    border-radius: 11px;
+    background: transparent;
+    color: var(--text-secondary, var(--cp-text-secondary));
+    font-size: 13.5px;
+    font-weight: 500;
+    cursor: pointer;
+  }
+
+  .cp-m-seg-btn.is-active {
+    background: var(--bg-surface, var(--cp-bg-elevated));
+    color: var(--text-primary, var(--cp-text-primary));
+    font-weight: 700;
+    box-shadow: var(--cp-shadow-sm);
+  }
+
+  .cp-m-exam-deck-card {
+    min-height: 256px;
+    padding: 20px;
+    cursor: default;
+  }
+
+  .cp-m-deck-title {
+    margin: 2px 0 0;
+    font-family: var(--font-serif, "Noto Serif SC", Georgia, serif);
+    font-size: 21px;
+    font-weight: 600;
+    line-height: 1.3;
+    color: var(--text-primary, var(--cp-text-primary));
+  }
+
+  .cp-m-deck-points {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    flex: 1;
+  }
+
+  .cp-m-deck-points li {
+    font-size: 13px;
+    line-height: 1.45;
+    color: var(--text-secondary, var(--cp-text-secondary));
+  }
+
+  .cp-m-deck-points li::before {
+    content: "· ";
+    color: var(--text-muted, var(--cp-text-muted));
+  }
+
+  .cp-m-voice-setup-head {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .cp-m-exam-recent-wrap {
+    padding: 0 16px 24px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .cp-m-exam-recent-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--text-muted, var(--cp-text-muted));
+  }
+
+  .cp-m-inline-link {
+    border: 0;
+    background: transparent;
+    padding: 0;
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--text-accent, var(--cp-accent-text));
+    text-decoration: none;
+    cursor: pointer;
+  }
+
+  .cp-m-hairline-list {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .cp-m-hairline-row {
+    border-top: 1px solid var(--border-hairline, var(--cp-border-default));
+  }
+
+  .cp-m-hairline-row:first-child {
+    border-top: 0;
+  }
+
+  .cp-m-hairline-link {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 12px 0;
+    text-decoration: none;
+    color: var(--text-primary, var(--cp-text-primary));
+  }
+
+  .cp-m-hairline-title {
+    font-size: 14px;
+    font-weight: 500;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .cp-m-hairline-meta {
+    flex-shrink: 0;
+    font-family: var(--cp-font-mono);
+    font-size: 12px;
+    color: var(--text-accent, var(--cp-accent-text));
+  }
+
+  .cp-m-empty-hint {
+    margin: 0;
+    font-size: 12.5px;
+    color: var(--text-muted, var(--cp-text-muted));
+  }
+
+  /* Active Flashcard Segmented Progress Bar (M4) */
+  .cp-m-flashcard-progress {
+    display: flex;
+    gap: 6px;
+    padding: 0 2px 10px;
+  }
+
+  .cp-m-flashcard-seg {
+    flex: 1;
+    height: 4px;
+    border-radius: 999px;
+    background: var(--bg-subtle, var(--cp-bg-subtle));
+    transition: background-color 180ms ease;
+  }
+
+  .cp-m-flashcard-seg.is-done {
+    background: var(--text-online, #216e4e);
+  }
+
+  .cp-m-flashcard-seg.is-current {
+    background: var(--text-seal, #a8382b);
+  }
+
+  .cp-m-swipe-hint {
+    font-size: 11.5px;
+    color: var(--text-muted, var(--cp-text-muted));
+  }
+
+  /* Commute Podcast Hub Deck & Transcript Sheet (M5 / M6) */
+  .cp-m-pod-hub-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+
+  .cp-m-pod-hub-count {
+    font-family: var(--cp-font-mono);
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text-muted, var(--cp-text-muted));
+  }
+
+  .cp-m-pod-gen-btn {
+    min-height: 34px;
+    padding: 6px 13px;
+    border-radius: 999px;
+    border: 0;
+    background: var(--bg-cta-primary, var(--cp-accent-solid));
+    color: var(--text-on-primary, var(--cp-text-on-accent));
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  .cp-m-pod-deck-card {
+    min-height: 196px;
+    cursor: default;
+  }
+
+  .cp-m-pod-deck-title {
+    margin: 0;
+    font-family: var(--font-serif, "Noto Serif SC", Georgia, serif);
+    font-size: 18px;
+    font-weight: 600;
+    line-height: 1.38;
+    color: var(--text-primary, var(--cp-text-primary));
+  }
+
+  .cp-m-pod-deck-meta {
+    margin: 0;
+    font-size: 12.5px;
+    color: var(--text-secondary, var(--cp-text-secondary));
+  }
+
+  .cp-m-pod-deck-foot {
+    width: 100%;
+    margin-top: auto;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding-top: 6px;
+  }
+
+  .cp-m-script-sheet-body {
+    min-height: 200px;
+    max-height: 62dvh;
+    overflow-y: auto;
+  }
+
+  .cp-m-script-pre {
+    margin: 0;
+    white-space: pre-wrap;
+    word-break: break-word;
+    font-family: var(--font-sans);
+    font-size: 14px;
+    line-height: 1.7;
+    color: var(--text-primary, var(--cp-text-primary));
+  }
+
+  .cp-m-pod-queue-details {
+    margin-top: 10px;
+    border-top: 1px solid var(--border-hairline, var(--cp-border-default));
+    padding-top: 10px;
+  }
+
+  .cp-m-pod-queue-details summary {
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--text-secondary, var(--cp-text-secondary));
+    cursor: pointer;
+  }
+
+  .cp-pod-fam-toggle.is-familiar {
+    background: var(--text-online-bg, #e6f2ec);
+    color: var(--text-online, #216e4e);
+    border-color: var(--cp-status-pass-border);
+  }
+}
+
+/* Global Demo Read-Only Banner with 1-Tap Return to Personal Workspace (M11) */
+.cp-demo-readonly-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 7px 14px;
+  background: var(--text-accent-bg, #e6eff2);
+  color: var(--text-accent, #2a5568);
+  border-bottom: 1px solid var(--border-hairline, #ddd7c8);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.cp-demo-readonly-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cp-demo-return-btn {
+  flex-shrink: 0;
+  min-height: 28px;
+  padding: 4px 11px;
+  border-radius: 999px;
+  border: 0;
+  background: var(--bg-cta-primary, #1c1a17);
+  color: var(--text-on-primary, #fffefa);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+[data-interview-theme="dark"] .cp-demo-readonly-banner {
+  background: #1c2b33;
+  color: #7ab0c7;
+  border-bottom-color: #35312a;
+}
+
+[data-interview-theme="dark"] .cp-demo-return-btn {
+  background: #f2efe9;
+  color: #141311;
+}
+
+/* Wave 2 Cloud TTS Dual-Host Settings Grid & Audio Preview (S1 / S2) */
+.cp-tts-voice-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.cp-tts-voice-grid select {
+  width: 100%;
+  min-height: 40px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--cp-border-default);
+  background: var(--cp-bg-elevated, var(--bg-surface));
+  color: var(--cp-text-primary);
+  font-size: 14px;
+}
+
+.cp-tts-preview-receipt {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 4px;
+}
+
+.cp-tts-preview-audio {
+  width: 100%;
+  max-width: 380px;
+  height: 36px;
+}
+
+@media (max-width: 768px) {
+  .cp-tts-voice-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+  }
+
+  .cp-tts-voice-grid select {
+    font-size: 16px;
+    min-height: 44px;
   }
 }

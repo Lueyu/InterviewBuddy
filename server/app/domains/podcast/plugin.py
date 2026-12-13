@@ -279,10 +279,32 @@ async def synthesize_commute_podcast_handler(
     existing_ep = await session.scalar(
         select(PodcastEpisode).where(PodcastEpisode.source_id == src.id, PodcastEpisode.part == 1)
     )
+
+    # Check whether workspace TTS + object store are configured so commute podcasts
+    # automatically enter MP3 synthesis instead of sitting forever in DRAFT without explanation.
+    tts_configured = False
+    store_available = False
+    try:
+        from app.platform.storage import get_object_store
+        from app.platform.tts import resolve_workspace_tts_config
+
+        tts_cfg = await resolve_workspace_tts_config(session, ws_id)
+        tts_configured = bool(str(tts_cfg.get("api_key") or "").strip())
+        if tts_configured:
+            get_object_store()
+            store_available = True
+    except Exception:
+        store_available = False
+
+    can_auto_synthesize = tts_configured and store_available
+    next_status = EpisodeStatus.SYNTHESIZING if can_auto_synthesize else EpisodeStatus.DRAFT
+    audio_status = "synthesizing" if can_auto_synthesize else "tts_unconfigured"
+
     tts_meta = {
         "host_mode": params.host_mode,
         "generation_mode": prov["generation_mode"],
         "synthesized_via": "commute_podcast_workflow",
+        "audio_status": audio_status,
     }
     if existing_ep is None:
         ep = PodcastEpisode(
@@ -290,7 +312,7 @@ async def synthesize_commute_podcast_handler(
             workspace_id=ws_id,
             part=1,
             title=ep_title,
-            status=EpisodeStatus.DRAFT,
+            status=next_status,
             script=script_text,
             tts_params_json=tts_meta,
         )
@@ -300,6 +322,8 @@ async def synthesize_commute_podcast_handler(
         ep = existing_ep
         ep.title = ep_title
         ep.script = script_text
+        if ep.status != EpisodeStatus.READY and can_auto_synthesize:
+            ep.status = EpisodeStatus.SYNTHESIZING
         ep.tts_params_json = tts_meta
         await session.flush()
 
@@ -313,6 +337,8 @@ async def synthesize_commute_podcast_handler(
         "host_mode": params.host_mode,
         "language": lang,
         "status": ep.status,
+        "tts_configured": tts_configured,
+        "audio_status": audio_status,
         "script_preview": script_text[:360],
         "script": script_text,
         "ui_navigate": "/library",

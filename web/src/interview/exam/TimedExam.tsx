@@ -159,6 +159,7 @@ export function TimedExam({
   const [sandboxErrorByOrder, setSandboxErrorByOrder] = useState<Record<number, string | null>>({});
   const [mobileMatrixOpen, setMobileMatrixOpen] = useState(false);
   const [mobileCodeTab, setMobileCodeTab] = useState<"stem" | "code" | "voice">("stem");
+  const swipeTouchStartRef = useRef<{ x: number; y: number } | null>(null);
   const seededStarterOrdersRef = useRef<Set<number>>(new Set());
   const ideStatsRef = useRef<{
     orderNo: number;
@@ -594,7 +595,7 @@ export function TimedExam({
         </div>
       </header>
 
-      <main className={`cp-exam-layout${fmt === "code" ? " is-code-mode" : ""}`}>
+      <div className={`cp-exam-layout${fmt === "code" ? " is-code-mode" : ""}`}>
         <aside
           className="cp-exam-console"
           aria-label={copy("考试仪表与题目矩阵", "Exam console and question matrix")}
@@ -703,7 +704,55 @@ export function TimedExam({
         </aside>
 
         <section className="cp-exam-stage">
-          <div className={`cp-exam-question-card${fmt === "code" ? " is-code-split" : ""}`}>
+          {isMobile && questions.length > 1 && (
+            <div
+              className="cp-m-flashcard-progress"
+              data-testid="mobile-flashcard-progress-bar"
+              role="progressbar"
+              aria-valuemin={1}
+              aria-valuemax={questions.length}
+              aria-valuenow={index + 1}
+              aria-label={copy(`答题进度 ${index + 1} / ${questions.length}`, `Progress ${index + 1} / ${questions.length}`)}
+            >
+              {questions.map((item, offset) => {
+                const isDone = answered(draft.entries[offset]?.value);
+                const isCurrent = offset === index;
+                return (
+                  <span
+                    key={item.order_no}
+                    className={`cp-m-flashcard-seg${isCurrent ? " is-current" : isDone ? " is-done" : ""}`}
+                  />
+                );
+              })}
+            </div>
+          )}
+          <div
+            className={`cp-exam-question-card${fmt === "code" ? " is-code-split" : ""}`}
+            onTouchStart={(event) => {
+              if (!isMobile || fmt === "code" || questions.length <= 1) return;
+              if (isTextEditableElement(event.target)) return;
+              const touch = event.touches?.[0];
+              if (!touch) return;
+              swipeTouchStartRef.current = { x: touch.clientX, y: touch.clientY };
+            }}
+            onTouchEnd={(event) => {
+              const start = swipeTouchStartRef.current;
+              swipeTouchStartRef.current = null;
+              if (!start || !isMobile || fmt === "code") return;
+              const touch = event.changedTouches?.[0];
+              if (!touch) return;
+              const dx = touch.clientX - start.x;
+              const dy = touch.clientY - start.y;
+              if (Math.abs(dx) < 64 || Math.abs(dx) < Math.abs(dy) * 1.4) return;
+              if (dx < 0 && index < questions.length - 1) {
+                triggerTactile("tick");
+                select(questions[index + 1].order_no);
+              } else if (dx > 0 && index > 0) {
+                triggerTactile("tick");
+                select(questions[index - 1].order_no);
+              }
+            }}
+          >
             <header className="cp-exam-q-head">
               <div className="cp-exam-q-badges">
                 <span className="cp-exam-q-badge cp-tabular">
@@ -713,6 +762,11 @@ export function TimedExam({
                   )}{" "}
                   · {formatLabel(fmt, copy)}
                 </span>
+                {isMobile && questions.length > 1 && fmt !== "code" ? (
+                  <span className="cp-m-swipe-hint">
+                    {copy("左右滑切换题目", "Swipe to switch")}
+                  </span>
+                ) : null}
                 {fmt === "multi_choice" ? (
                   <span className="cp-exam-q-rule">
                     {copy(
@@ -1473,7 +1527,7 @@ export function TimedExam({
               leadingIcon={<Icon name="arrow-left" size={15} />}
               onClick={() => select(questions[index - 1].order_no)}
             >
-              {copy("上一题", "Previous")}
+              {isMobile ? copy("上题", "Prev") : copy("上一题", "Previous")}
             </TactileButton>
 
             <div className="cp-exam-stage-right">
@@ -1484,7 +1538,13 @@ export function TimedExam({
                 leadingIcon={<Icon name="bookmark" size={15} />}
                 onClick={toggleMark}
               >
-                {marked ? copy("已标星复查", "Flagged") : copy("标星复查", "Flag")}
+                {marked
+                  ? isMobile
+                    ? copy("已标", "Saved")
+                    : copy("已标星复查", "Flagged")
+                  : isMobile
+                    ? copy("标星", "Flag")
+                    : copy("标星复查", "Flag")}
               </TactileButton>
               {index < questions.length - 1 ? (
                 <TactileButton
@@ -1492,7 +1552,7 @@ export function TimedExam({
                   size="md"
                   onClick={() => select(questions[index + 1].order_no)}
                 >
-                  {copy("下一题 →", "Next →")}
+                  {isMobile ? copy("下一题 →", "Next →") : copy("下一题 →", "Next →")}
                 </TactileButton>
               ) : (
                 <TactileButton
@@ -1501,13 +1561,13 @@ export function TimedExam({
                   disabled={outOfTime || working || hasConflict || checkSubmission}
                   onClick={() => setConfirmation("submit")}
                 >
-                  {copy("交卷并生成报告", "Submit & grade")}
+                  {isMobile ? copy("交卷", "Submit") : copy("交卷并生成报告", "Submit & grade")}
                 </TactileButton>
               )}
             </div>
           </footer>
         </section>
-      </main>
+      </div>
 
       <MobileBottomSheet
         open={mobileMatrixOpen}

@@ -9,11 +9,12 @@ import {
   type PacksCatalogResult,
 } from "../api/auth";
 import { api, getWorkspace, sendLocalFeedback, workspaceStorageKey, type SettingsOverview } from "../api/client";
+import { openEdgePairingDrawer } from "../api/devices";
 import { useAppState } from "../components/AppState";
 import FeedbackDialog from "../components/FeedbackDialog";
 import { canInspectPromptDiagnostics, useWorkspaceSession } from "../components/WorkspaceLogin";
 import { WorkspaceApiContext } from "../api/workspaceContext";
-import { useLocale, useT } from "../i18n";
+import { setLocale, useLocale, useT } from "../i18n";
 import CommandPalette from "./CommandPalette";
 import { useInterviewAppearance } from "./appearance";
 import { BrandEmblem } from "./kit/BrandEmblem";
@@ -42,9 +43,9 @@ const destinations = [
 ] as const;
 
 const mobileCompanionDestinations = [
-  { to: "/chat", icon: "chat", zh: "费曼伴学", mobileZh: "口述伴学", en: "Voice Companion", mobileEn: "Companion", hubIndices: [0] },
-  { to: "/exam", icon: "target", zh: "随身速测", mobileZh: "随身速测", en: "Commute Quick Test", mobileEn: "Quick Test", hubIndices: [1] },
-  { to: "/library", icon: "audio", zh: "防线与播客", mobileZh: "防线·播客", en: "Defense & Podcast", mobileEn: "Defense", hubIndices: [2, 3] },
+  { to: "/chat", icon: "chat", zh: "口述伴学", mobileZh: "伴学", en: "Voice Companion", mobileEn: "Chat", hubIndices: [0] },
+  { to: "/exam", icon: "target", zh: "随身速测", mobileZh: "速测", en: "Quick Test", mobileEn: "Test", hubIndices: [1] },
+  { to: "/library", icon: "audio", zh: "通勤播客", mobileZh: "播客", en: "Podcasts", mobileEn: "Audio", hubIndices: [2, 3] },
 ] as const;
 
 const FOCUSABLE_SELECTOR =
@@ -274,7 +275,7 @@ export default function InterviewShell() {
 function InterviewShellInner() {
   const { dark, setPreference } = useInterviewAppearance();
   const { wsOpen, setWsOpen } = useAppState();
-  const { canSignOut, signOut, account, isOwner, isDeveloper, accountTier, activeWorkspace } = useWorkspaceSession();
+  const { canSignOut, signOut, account, isOwner, isDeveloper, accountTier, activeWorkspace, switchWorkspace } = useWorkspaceSession();
   const {
     state: onboardingState,
     refresh: refreshOnboarding,
@@ -303,6 +304,7 @@ function InterviewShellInner() {
   const [cmdOpen, setCmdOpen] = useState(false);
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
   const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
+  const [mobileFeedbackSignal, setMobileFeedbackSignal] = useState(0);
   const [promptInspectorOpen, setPromptInspectorOpen] = useState(false);
   const isMobile = useIsMobile();
   useMobileKeyboardOpen(isMobile);
@@ -335,7 +337,7 @@ function InterviewShellInner() {
       : location.pathname === "/competency"
         ? label(isMobile ? "能力雷达" : "严肃考核场 · 能力雷达", isMobile ? "Radar" : "Assessment · Competency Radar")
         : isMobile && mobileMatchedPage
-          ? label(mobileMatchedPage.mobileZh, mobileMatchedPage.mobileEn)
+          ? label(mobileMatchedPage.zh, mobileMatchedPage.en)
           : page
             ? label(page.zh, page.en)
             : label(isMobile ? "口述伴学" : "费曼伴学台", isMobile ? "Companion" : "Feynman Companion");
@@ -692,7 +694,7 @@ function InterviewShellInner() {
               className={({ isActive }) => (isActive || isMatched ? "active" : undefined)}
               data-testid={`mobile-hub-nav-${item.to.slice(1)}`}
               title={fullLabel}
-              aria-label={text}
+              aria-label={fullLabel}
               onClick={options?.onNavigate}
             >
               <Icon name={item.icon} size={18} />
@@ -1231,156 +1233,244 @@ function InterviewShellInner() {
       <MobileBottomSheet
         open={mobileMoreOpen}
         onClose={() => setMobileMoreOpen(false)}
-        title={label("快捷操作与工具", "Quick Actions & Tools")}
+        title={label("快捷工具", "Quick Tools")}
         testId="mobile-topbar-more-sheet"
-        closeLabel={label("关闭更多操作", "Close more actions")}
+        closeLabel={label("关闭快捷工具", "Close quick tools")}
       >
-        <div className="cp-m-more-list">
-          <button
-            type="button"
-            className="cp-m-more-row"
-            data-testid="mobile-more-search"
-            onClick={() => {
-              setMobileMoreOpen(false);
-              setCmdOpen(true);
-            }}
-          >
-            <span className="cp-m-more-row-left">
-              <Icon name="search" size={18} />
-              <span>{label("全局搜索与跳转", "Global search & jump")}</span>
-            </span>
-            <span className="cp-m-more-tag cp-tabular">⌘K</span>
-          </button>
+        <div className="cp-m-more-sheet-body">
+          <section className="cp-m-more-ws-card" data-testid="mobile-more-workspace-card">
+            <div className="cp-m-more-ws-top">
+              <span className="cp-m-more-ws-label">{label("当前工作台", "Workspace")}</span>
+              <span className={`cp-m-more-ws-pill${isDemoWorkspace || workspace === "demo" ? " is-demo" : " is-live"}`}>
+                {isDemoWorkspace || workspace === "demo"
+                  ? label("只读 Demo", "Read-Only Demo")
+                  : label("个人空间 · 已同步", "Personal · Synced")}
+              </span>
+            </div>
+            <div className="cp-m-more-ws-seg" role="group" aria-label={label("快速切换工作台", "Quick workspace switch")}>
+              <button
+                type="button"
+                className={`cp-m-more-ws-btn${!(isDemoWorkspace || workspace === "demo") ? " is-active" : ""}`}
+                data-testid="mobile-quick-switch-personal"
+                onClick={() => {
+                  setMobileMoreOpen(false);
+                  let targetSlug = "personal";
+                  try {
+                    const saved = globalThis.sessionStorage?.getItem?.("cp-last-personal-ws");
+                    if (saved && saved !== "demo") targetSlug = saved;
+                  } catch {
+                    /* ignore */
+                  }
+                  if (workspace === "demo" || isDemoWorkspace) {
+                    switchWorkspace(targetSlug);
+                  }
+                }}
+              >
+                {label("我的求职工作台", "My Workspace")}
+              </button>
+              <button
+                type="button"
+                className={`cp-m-more-ws-btn${isDemoWorkspace || workspace === "demo" ? " is-active" : ""}`}
+                data-testid="mobile-quick-switch-demo"
+                onClick={() => {
+                  setMobileMoreOpen(false);
+                  if (workspace !== "demo") {
+                    switchWorkspace("demo");
+                  }
+                }}
+              >
+                {label("只读 Demo 体验", "Read-Only Demo")}
+              </button>
+            </div>
+          </section>
 
-          {canInspectPrompt && isChat && location.pathname !== "/chat/exam" && (
+          <div className="cp-m-more-list cp-m-more-hairline-list">
             <button
               type="button"
-              className={`cp-m-more-row${promptInspectorOpen ? " is-active" : ""}`}
-              data-testid="mobile-more-prompt-inspector"
-              aria-pressed={promptInspectorOpen}
+              className="cp-m-more-row"
+              data-testid="mobile-more-search"
               onClick={() => {
                 setMobileMoreOpen(false);
-                window.dispatchEvent(new CustomEvent("interview-prompt-inspector-toggle"));
+                setCmdOpen(true);
               }}
             >
               <span className="cp-m-more-row-left">
-                <Icon name="panel-right" size={18} />
-                <span>{label("Prompt 透视与执行轨迹", "Prompt & Trace Inspector")}</span>
+                <Icon name="search" size={17} />
+                <span>{label("全局搜索与跳转", "Search & jump")}</span>
               </span>
-              <span className="cp-m-more-tag">
-                {promptInspectorOpen ? label("已开", "On") : label("关闭", "Off")}
-              </span>
+              <Icon name="chevron-right" size={15} />
             </button>
-          )}
 
-          <button
-            type="button"
-            className="cp-m-more-row"
-            data-testid="mobile-more-feedback"
-            onClick={() => {
-              setMobileMoreOpen(false);
-              const trigger = document.querySelector<HTMLButtonElement>(
-                '[data-testid="shell-global-feedback-trigger"]',
-              );
-              trigger?.click();
-            }}
-          >
-            <span className="cp-m-more-row-left">
-              <Icon name="chat" size={18} />
-              <span>{label("意见反馈与问题上报", "Send feedback")}</span>
-            </span>
-          </button>
-
-          <button
-            type="button"
-            className="cp-m-more-row"
-            data-testid="mobile-more-theme"
-            onClick={() => {
-              toggleTheme();
-              setMobileMoreOpen(false);
-            }}
-          >
-            <span className="cp-m-more-row-left">
-              <Icon name={dark ? "sun" : "moon"} size={18} />
-              <span>
-                {dark
-                  ? label("切换宣纸日间主题 (Warm Xuan-Paper)", "Switch to Warm Xuan-Paper Day")
-                  : label("切换松烟夜间主题 (Pine-Soot Chalk)", "Switch to Pine-Soot Chalk Night")}
-              </span>
-            </span>
-          </button>
-
-          <button
-            type="button"
-            className="cp-m-more-row"
-            data-testid="mobile-more-workspace"
-            onClick={() => {
-              setMobileMoreOpen(false);
-              setWsOpen(true);
-            }}
-          >
-            <span className="cp-m-more-row-left">
-              <Icon name="user" size={18} />
-              <span>{label("切换工作区", "Switch workspace")}</span>
-            </span>
-            <span className="cp-m-more-tag">{displayName}</span>
-          </button>
-
-          <button
-            type="button"
-            className="cp-m-more-row"
-            data-testid="mobile-more-tour"
-            onClick={() => {
-              setMobileMoreOpen(false);
-              void replayTour();
-            }}
-          >
-            <span className="cp-m-more-row-left">
-              <Icon name="sparkles" size={18} />
-              <span>{label("重播界面导览", "Replay product tour")}</span>
-            </span>
-          </button>
-
-          <Link
-            to="/docs"
-            className="cp-m-more-row"
-            data-testid="mobile-more-docs"
-            onClick={() => setMobileMoreOpen(false)}
-          >
-            <span className="cp-m-more-row-left">
-              <Icon name="book" size={18} />
-              <span>{label("架构与 CLI 文档中心 (/docs)", "Architecture & CLI Docs (/docs)")}</span>
-            </span>
-          </Link>
-
-          <Link
-            to="/welcome"
-            className="cp-m-more-row"
-            data-testid="mobile-more-welcome"
-            onClick={() => setMobileMoreOpen(false)}
-          >
-            <span className="cp-m-more-row-left">
-              <Icon name="globe" size={18} />
-              <span>{label("返回产品介绍首页 (/welcome)", "Product Landing (/welcome)")}</span>
-            </span>
-          </Link>
-
-          {isOwner && (
-            <Link
-              to="/dev/telemetry"
+            <button
+              type="button"
               className="cp-m-more-row"
-              data-testid="mobile-more-dev"
-              onClick={() => setMobileMoreOpen(false)}
+              data-testid="mobile-more-tts"
+              onClick={() => {
+                setMobileMoreOpen(false);
+                navigate("/settings?tab=models&focus=tts");
+              }}
             >
               <span className="cp-m-more-row-left">
-                <Icon name="layers" size={18} />
-                <span>{label("开发者遥测控制台", "Dev Telemetry Console")}</span>
+                <Icon name="audio" size={17} />
+                <span>{label("语音与播客音色", "Voice & podcast audio")}</span>
               </span>
-              <Icon name="chevron-right" size={16} />
-            </Link>
-          )}
+              <span className="cp-m-more-row-right">
+                <span className="cp-m-more-tag">{label("配置", "Setup")}</span>
+                <Icon name="chevron-right" size={15} />
+              </span>
+            </button>
+
+            <button
+              type="button"
+              className="cp-m-more-row"
+              data-testid="mobile-more-workspace"
+              onClick={() => {
+                setMobileMoreOpen(false);
+                setWsOpen(true);
+              }}
+            >
+              <span className="cp-m-more-row-left">
+                <Icon name="user" size={17} />
+                <span>{label("管理全部工作区", "Manage workspaces")}</span>
+              </span>
+              <span className="cp-m-more-row-right">
+                <span className="cp-m-more-tag">{displayName}</span>
+                <Icon name="chevron-right" size={15} />
+              </span>
+            </button>
+
+            <button
+              type="button"
+              className="cp-m-more-row"
+              data-testid="mobile-more-settings"
+              onClick={() => {
+                setMobileMoreOpen(false);
+                navigate("/settings");
+              }}
+            >
+              <span className="cp-m-more-row-left">
+                <Icon name="settings" size={17} />
+                <span>{label("全部设置与账号", "Settings & account")}</span>
+              </span>
+              <Icon name="chevron-right" size={15} />
+            </button>
+
+            <button
+              type="button"
+              className="cp-m-more-row"
+              data-testid="mobile-more-edge"
+              onClick={() => {
+                setMobileMoreOpen(false);
+                openEdgePairingDrawer();
+              }}
+            >
+              <span className="cp-m-more-row-left">
+                <Icon name="terminal" size={17} />
+                <span>{label("电脑端代码协同（可选）", "Desktop code sync (optional)")}</span>
+              </span>
+              <span className="cp-m-more-row-right">
+                <span className="cp-m-more-tag">{label("云端已同步", "Cloud synced")}</span>
+                <Icon name="chevron-right" size={15} />
+              </span>
+            </button>
+
+            <button
+              type="button"
+              className="cp-m-more-row"
+              data-testid="mobile-more-feedback"
+              onClick={() => {
+                setMobileMoreOpen(false);
+                setMobileFeedbackSignal((n) => n + 1);
+              }}
+            >
+              <span className="cp-m-more-row-left">
+                <Icon name="chat" size={17} />
+                <span>{label("意见反馈", "Send feedback")}</span>
+              </span>
+              <Icon name="chevron-right" size={15} />
+            </button>
+
+            {isOwner && (
+              <Link
+                to="/dev/telemetry"
+                className="cp-m-more-row"
+                data-testid="mobile-more-dev"
+                onClick={() => setMobileMoreOpen(false)}
+              >
+                <span className="cp-m-more-row-left">
+                  <Icon name="layers" size={17} />
+                  <span>{label("开发者控制台", "Dev Telemetry")}</span>
+                </span>
+                <Icon name="chevron-right" size={15} />
+              </Link>
+            )}
+          </div>
+
+          <div className="cp-m-more-pref-grid">
+            <div className="cp-m-more-pref-chip">
+              <span>{label("外观", "Theme")}</span>
+              <div className="cp-m-more-pref-seg" role="group" aria-label={label("外观主题", "Theme")}>
+                <button
+                  type="button"
+                  data-testid="mobile-more-theme"
+                  className={!dark ? "is-active" : ""}
+                  aria-pressed={!dark}
+                  onClick={() => setPreference("light")}
+                >
+                  {label("宣纸", "Paper")}
+                </button>
+                <button
+                  type="button"
+                  data-testid="mobile-more-theme-dark"
+                  className={dark ? "is-active" : ""}
+                  aria-pressed={dark}
+                  onClick={() => setPreference("dark")}
+                >
+                  {label("松烟", "Soot")}
+                </button>
+              </div>
+            </div>
+            <div className="cp-m-more-pref-chip">
+              <span>{label("语言", "Lang")}</span>
+              <div className="cp-m-more-pref-seg" role="group" aria-label={label("界面语言", "Language")}>
+                <button
+                  type="button"
+                  className={!english ? "is-active" : ""}
+                  aria-pressed={!english}
+                  onClick={() => setLocale("zh-CN")}
+                >
+                  中文
+                </button>
+                <button
+                  type="button"
+                  className={english ? "is-active" : ""}
+                  aria-pressed={english}
+                  onClick={() => setLocale("en")}
+                >
+                  EN
+                </button>
+              </div>
+            </div>
+          </div>
         </div>
       </MobileBottomSheet>
+
+      <FeedbackDialog
+        key={`${workspace}-mobile-root`}
+        hideTrigger
+        openSignal={mobileFeedbackSignal}
+        send={
+          workspaceApi
+            ? (submission, signal) =>
+                workspaceApi.send("/product-feedback", "POST", submission, {
+                  signal,
+                  mode: "same-origin",
+                  redirect: "error",
+                  expectedStatus: 200,
+                })
+            : sendLocalFeedback
+        }
+      />
 
       <CommandPalette
         open={cmdOpen}

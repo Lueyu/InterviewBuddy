@@ -13,10 +13,11 @@ const InterviewWorkspace = lazy(() => import('./interview/InterviewWorkspace'));
 
 function SessionScopedWorkspace() {
   const { sessionNamespaceKey, activeWorkspace } = useWorkspaceSession();
+  const scopeKey = `${sessionNamespaceKey}:${activeWorkspace}`;
   return (
-    <React.Fragment key={sessionNamespaceKey}>
+    <React.Fragment key={scopeKey}>
       <AppStateProvider>
-        <WorkspacePodcastPlayer key={`${sessionNamespaceKey}:${activeWorkspace}`}>
+        <WorkspacePodcastPlayer key={scopeKey}>
           <Suspense fallback={<p role="status">正在打开工作区…</p>}>
             <InterviewWorkspace />
           </Suspense>

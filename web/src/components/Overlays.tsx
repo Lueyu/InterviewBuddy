@@ -1,6 +1,6 @@
 import { useLocale, useT } from '../i18n';
 import React, { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { useAppState } from './AppState';
 import { Modal } from './ui';
 import { useWorkspaceSession } from './WorkspaceLogin';
@@ -289,6 +289,8 @@ export function WorkspaceSwitcher() {
   const t = useT();
   const english = useLocale() === 'en';
   const label = (zh: string, en: string) => (english ? en : zh);
+  const location = useLocation();
+  const navigate = useNavigate();
   const { wsOpen, setWsOpen } = useAppState();
   const { isOwner, activeWorkspace, switchWorkspace: switchSessionWorkspace } = useWorkspaceSession();
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
@@ -333,6 +335,14 @@ export function WorkspaceSwitcher() {
   }, [wsOpen, load]);
 
   const select = (workspace: Workspace) => {
+    if (!workspace.is_demo && workspace.slug !== 'demo') {
+      const params = new URLSearchParams(location.search);
+      if (params.has('demo')) {
+        params.delete('demo');
+        const qs = params.toString();
+        navigate(`${location.pathname}${qs ? `?${qs}` : ''}`, { replace: true });
+      }
+    }
     selectWorkspace(workspace.slug);
     switchWorkspace(workspace.slug);
     switchSessionWorkspace(workspace.slug);

@@ -25,6 +25,8 @@ import { Icon } from "../kit/Icon";
 import { ConfirmDialog } from "../kit/MotionFeedback";
 import { HardwareToggle, TactileButton } from "../kit/TactileControls";
 
+import { CloudTtsCard } from "./CloudTtsCard";
+
 type Label = (zh: string, en: string) => string;
 type LlmConfigSource = "db" | "env" | "none" | "byok" | "shared";
 
@@ -937,11 +939,13 @@ function CloudAsrCard({ label, defaultOpen = false }: { label: Label; defaultOpe
 export interface ModelsRegistryPanelProps {
   highlightTest?: boolean;
   asrDefaultOpen?: boolean;
+  ttsDefaultOpen?: boolean;
 }
 
 export default function ModelsRegistryPanel({
   highlightTest = false,
   asrDefaultOpen = false,
+  ttsDefaultOpen = false,
 }: ModelsRegistryPanelProps) {
   const english = useLocale() === "en";
   const label: Label = (zh, en) => (english ? en : zh);
@@ -2106,8 +2110,9 @@ export default function ModelsRegistryPanel({
         </section>
       )}
 
-      {/* 4. Cloud ASR (SenseVoiceSmall) Collapsible Card */}
-      {isOwner && <CloudAsrCard label={label} defaultOpen={asrDefaultOpen} />}
+      {/* 4. Natural Cloud TTS (MiniMax / OpenAI / SiliconFlow) & Cloud ASR BYOK Cards */}
+      <CloudTtsCard label={label} defaultOpen={ttsDefaultOpen} />
+      <CloudAsrCard label={label} defaultOpen={asrDefaultOpen} />
 
       <ConfirmDialog
         open={removeTarget !== null}
