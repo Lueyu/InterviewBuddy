@@ -31,9 +31,10 @@ async def profile(
     ).scalars().all()
     voice_by_skill: dict[int, dict] = {}
     for ev in evidence:
-        if ev.kind == "VOICE_MOCK_ASSESSMENT" and ev.skill_id and ev.skill_id not in voice_by_skill:
+        ev_sid = getattr(ev, "skill_id", None)
+        if getattr(ev, "kind", None) == "VOICE_MOCK_ASSESSMENT" and ev_sid and ev_sid not in voice_by_skill:
             m = ev.meta if isinstance(ev.meta, dict) else {}
-            voice_by_skill[ev.skill_id] = {
+            voice_by_skill[ev_sid] = {
                 "observed_level": m.get("observed_level"),
                 "verdict": m.get("verdict"),
                 "gaps": list(m.get("gaps") or [])[:3],
@@ -68,7 +69,7 @@ async def profile(
                 "confidence": s.confidence,
                 "evidence": s.evidence_coverage,
                 "dimension_scores": s.dimension_scores,
-                "voice_signal": voice_by_skill.get(s.skill_id),
+                "voice_signal": voice_by_skill.get(getattr(s, "skill_id", None)),
                 "last_assessed_at": s.last_assessed_at.isoformat() if s.last_assessed_at else None,
             }
             for s in states
