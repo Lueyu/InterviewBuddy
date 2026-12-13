@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { api, normalizeError } from "../../api/client";
+import { normalizeError } from "../../api/client";
 import {
   DEVICES_CHANGED_EVENT,
   devicesApi,
@@ -117,14 +117,6 @@ export function PluginsAndEdgeCenter({
   const [mutatingPluginId, setMutatingPluginId] = useState<string | null>(null);
   const [pluginNotice, setPluginNotice] = useState<string>("");
   const [pluginError, setPluginError] = useState<ErrorLike>(null);
-
-  // OpenAI-Compatible Quick BYOK Gateway Form
-  const [byokBaseUrl, setByokBaseUrl] = useState("https://api.openai.com/v1");
-  const [byokModelId, setByokModelId] = useState("deepseek-v4-flash");
-  const [byokApiKey, setByokApiKey] = useState("");
-  const [byokBusy, setByokBusy] = useState(false);
-  const [byokMessage, setByokMessage] = useState("");
-  const [byokError, setByokError] = useState<ErrorLike>(null);
 
   const loadDevicesAndPlugins = useCallback(async (signal?: AbortSignal) => {
     if (isDemo) {
@@ -306,54 +298,6 @@ export function PluginsAndEdgeCenter({
       setPluginError(normalizeError(err));
     } finally {
       setMutatingPluginId(null);
-    }
-  }
-
-  async function handleSaveQuickOpenAiByok(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (isDemo || byokBusy) return;
-    const cleanUrl = byokBaseUrl.trim();
-    const cleanModel = byokModelId.trim();
-    if (!cleanUrl || !cleanModel) return;
-
-    setByokBusy(true);
-    setByokError(null);
-    setByokMessage("");
-    try {
-      const compositeId = `custom::${cleanModel}`;
-      await api.put("/settings/models/providers/custom", {
-        provider: "custom",
-        label: english ? "Custom OpenAI-Compatible Gateway" : "自定义 OpenAI 兼容网关",
-        base_url: cleanUrl,
-        ...(byokApiKey.trim() ? { api_key: byokApiKey.trim() } : {}),
-        models: [
-          {
-            id: compositeId,
-            model: cleanModel,
-            label: cleanModel,
-            enabled: true,
-            capabilities: { vision: false, native_pdf: false, reasoning: true },
-          },
-        ],
-      });
-      await api.put("/settings/models/routing", {
-        default_model_id: compositeId,
-        fast_model_id: compositeId,
-      });
-      setByokApiKey("");
-      setByokMessage(
-        label(
-          `已激活 OpenAI 兼容端点 (${cleanModel})，全站 6 大 AI 模块已解锁真模型推理。`,
-          `Activated OpenAI-compatible endpoint (${cleanModel}) across all AI flows.`,
-        ),
-      );
-      if (typeof window !== "undefined") {
-        window.dispatchEvent(new Event("interview-context-changed"));
-      }
-    } catch (err) {
-      setByokError(normalizeError(err));
-    } finally {
-      setByokBusy(false);
     }
   }
 
@@ -736,77 +680,28 @@ export function PluginsAndEdgeCenter({
           <span aria-hidden="true">▾</span>
         </summary>
         <div className="ib-v5-split-grid ib-v32-dossier-body">
-          {/* Bottom-Left: Effortless OpenAI-Compatible BYOK Gateway Quick Setup */}
+          {/* Bottom-Left: Unified Local BYOK Model Setup Entry */}
           <section className="ib-v5-card" data-testid="openai-byok-quick-card">
             <div className="ib-v5-plugin-top">
               <h2 className="ib-v5-card-title">
-                {label("接入 OpenAI 兼容模型网关", "OpenAI-Compatible Model Endpoint")}
+                {label("本机模型配置（零云端存 Key）", "Local-Only Model Setup")}
               </h2>
               <Link to="/settings?tab=models" className="ib-v5-rail-link">
-                {label("高级多模型池 →", "All Models →")}
+                {label("前往配置模型 →", "Configure Models →")}
               </Link>
             </div>
             <p className="ia-diag-muted">
               {label(
-                "支持 DeepSeek / 火山方舟 / 硅基流动 / OpenRouter / vLLM 自建网关，密钥加密存储。",
-                "Connect any OpenAI-compatible /v1 endpoint with encrypted key storage.",
+                "BYOK 密钥统一在本机浏览器或本机守护进程 Keychain 中配置（终端可执行 interviewbuddy model setup），不再写入云端数据库。",
+                "Configure BYOK strictly locally in your browser or via `interviewbuddy model setup` in OS Keychain — never stored in cloud DB.",
               )}
             </p>
-
-          <ErrorNotice error={byokError} />
-          <form className="ia-settings-form" onSubmit={(ev) => void handleSaveQuickOpenAiByok(ev)}>
-            <label>
-              {label("Custom OpenAI-Compatible Base URL", "Custom OpenAI-Compatible Base URL")}
-              <input
-                type="url"
-                data-testid="quick-byok-baseurl-input"
-                value={byokBaseUrl}
-                onChange={(ev) => setByokBaseUrl(ev.target.value)}
-                placeholder="https://api.deepseek.com/v1"
-                required
-              />
-            </label>
-            <label>
-              {label("Model ID（例如 deepseek-v4-flash / glm-5.3-flash）", "Model ID (e.g. deepseek-v4-flash)")}
-              <input
-                type="text"
-                data-testid="quick-byok-model-input"
-                value={byokModelId}
-                onChange={(ev) => setByokModelId(ev.target.value)}
-                placeholder="deepseek-v4-flash"
-                required
-              />
-            </label>
-            <label>
-              {label("API Key（留空则保留已存加密密钥）", "API Key (leave blank to keep saved key)")}
-              <input
-                type="password"
-                data-testid="quick-byok-apikey-input"
-                value={byokApiKey}
-                onChange={(ev) => setByokApiKey(ev.target.value)}
-                placeholder="sk-..."
-                autoComplete="off"
-              />
-            </label>
             <div className="ia-settings-actions">
-              <TactileButton
-                type="submit"
-                variant="primary"
-                data-testid="quick-byok-save-btn"
-                disabled={byokBusy || isDemo}
-              >
-                {byokBusy
-                  ? label("正在加密保存…", "Saving…")
-                  : label("保存并设为默认主对话与轻量模型", "Save & Activate OpenAI-Compatible Model")}
-              </TactileButton>
+              <Link to="/settings?tab=models" className="ib-v5-btn-primary">
+                {label("打开 30 秒模型向导 →", "Open 30s Model Setup →")}
+              </Link>
             </div>
-            {byokMessage ? (
-              <p role="status" className="ia-settings-inline-status" data-testid="quick-byok-status">
-                {byokMessage}
-              </p>
-            ) : null}
-          </form>
-        </section>
+          </section>
 
         {/* Bottom-Right: Silent Nightly Dreaming Status Card */}
         <section className="ib-v5-card" data-testid="silent-dreaming-card">

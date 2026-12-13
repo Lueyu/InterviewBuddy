@@ -64,11 +64,11 @@ def test_profile_defaults_cloud_vs_self_hosted(monkeypatch: pytest.MonkeyPatch) 
     assert cloud.storage_quota_bytes == 300 * 1024 * 1024
     assert cloud.object_store_backend == "oss"
     assert cloud.security_tier == "hardened"
-    assert cloud.daily_spend_fuse_cny == 40.0
+    assert cloud.daily_spend_fuse_cny is None
     assert cloud.require_account is True
     assert cloud.demo_readonly is True
     assert cloud.dreaming_default_enabled is False
-    assert cloud.device_relay_repo_daily_limit == 1
+    assert cloud.device_relay_repo_daily_limit is None
 
     monkeypatch.setenv("DEPLOYMENT_PROFILE", "self_hosted")
     self_hosted = get_profile_defaults()
@@ -102,24 +102,19 @@ async def test_spend_fuse_daily_cny_and_plan_b_relay_cap(db_session, test_worksp
 
     st0 = await get_spend_fuse_status(db_session)
     assert st0.tripped is False
-    assert st0.daily_limit_cny == 40.0
+    assert st0.daily_limit_cny is None
 
-    # Plan B 1-repo/day cap in cloud: same repo allowed twice, distinct 2nd repo blocked
+    # Zero-billing policy: Plan B repo limit and CNY spend fuse are disabled
     q1 = await consume_plan_b_relay_quota(
         db_session, account_id=None, workspace_id=test_workspace.id, repo_key="github.com/org/repo-a"
     )
-    assert q1.used_repos == 1
-    q1_repeat = await consume_plan_b_relay_quota(
-        db_session, account_id=None, workspace_id=test_workspace.id, repo_key="github.com/org/repo-a"
+    assert q1.daily_limit is None
+    q2 = await consume_plan_b_relay_quota(
+        db_session, account_id=None, workspace_id=test_workspace.id, repo_key="github.com/org/repo-b"
     )
-    assert q1_repeat.used_repos == 1
-    with pytest.raises(PlanBRepoLimitError) as exc_info:
-        await consume_plan_b_relay_quota(
-            db_session, account_id=None, workspace_id=test_workspace.id, repo_key="github.com/org/repo-b"
-        )
-    assert exc_info.value.code == "PLAN_B_DAILY_REPO_LIMIT_EXCEEDED"
+    assert q2.daily_limit is None
 
-    # Insert >= ¥40 PrivateModelCall spend -> trips spend fuse
+    # Historical PrivateModelCall rows never trip a monetary spend fuse
     try:
         db_session.add(
             PrivateModelCall(
@@ -130,13 +125,13 @@ async def test_spend_fuse_daily_cny_and_plan_b_relay_cap(db_session, test_worksp
                 provider="deepseek",
                 endpoint="https://api.deepseek.com/v1",
                 model="deepseek-chat",
-                input_price_nano_per_million=1000,
-                output_price_nano_per_million=2000,
-                daily_limit_nano_cny=100_000_000_000,
+                input_price_nano_per_million=0,
+                output_price_nano_per_million=0,
+                daily_limit_nano_cny=0,
                 input_ceiling=100,
                 max_tokens=100,
-                reserved_nano_cny=41_000_000_000,
-                charged_nano_cny=41_000_000_000,
+                reserved_nano_cny=0,
+                charged_nano_cny=0,
                 state="SETTLED",
                 is_eval=False,
             )
@@ -144,10 +139,9 @@ async def test_spend_fuse_daily_cny_and_plan_b_relay_cap(db_session, test_worksp
         await db_session.commit()
 
         st1 = await get_spend_fuse_status(db_session)
-        assert st1.tripped is True
-        assert st1.spent_cny >= 41.0
-        with pytest.raises(SpendFuseTrippedError):
-            await require_spend_fuse_clear(db_session, operation="tts")
+        assert st1.tripped is False
+        assert st1.daily_limit_cny is None
+        await require_spend_fuse_clear(db_session, operation="tts")
     finally:
         await db_session.execute(delete(PrivateModelCall).where(PrivateModelCall.day == today))
         await db_session.execute(delete(AppSetting).where(AppSetting.key.like("plan_b:%")))
@@ -205,7 +199,7 @@ async def test_spend_fuse_blocks_platform_tools_but_separates_byok_tts(
         )
         await db_session.commit()
 
-        # 1. RAG pipeline falls back to BM25 when spend_fuse is tripped
+        # 1. With monetary spend fuse removed, RAG stays in normal hybrid mode (no forced BM25 downgrade)
         observed_modes: list[str | None] = []
 
         async def _fake_retrieve(session, *, workspace_id, query, mode=None, **kwargs):
@@ -216,10 +210,10 @@ async def test_spend_fuse_blocks_platform_tools_but_separates_byok_tts(
         rag_out = await rag_pipeline.retrieve_library_hybrid(
             db_session, test_workspace.id, "什么是 HNSW iterative_scan", include_public=False
         )
-        assert observed_modes == ["bm25_only"]
-        assert rag_out.get("spend_fuse_tripped") is True
+        assert observed_modes == [None]
+        assert rag_out.get("spend_fuse_tripped") is not True
 
-        # 2. web_search schema stays in ToolsetComposer while execution returns deny(QUOTA_EXHAUSTED)
+        # 2. web_search schema stays in ToolsetComposer while explicit spend_fuse_tripped flag still guards tool execution
         tools = ToolsetComposer().compose(HarnessRuntimeCaps(web_search_enabled=True, spend_fuse_tripped=True))
         tool_names = [t["function"]["name"] for t in tools]
         assert "web_search" in tool_names
@@ -273,11 +267,10 @@ async def test_spend_fuse_blocks_platform_tools_but_separates_byok_tts(
         ) as client:
             from unittest.mock import AsyncMock
             from app.platform import tts
-            from app.platform.runtime.spend_fuse import SpendFuseTrippedError, require_spend_fuse_clear
+            from app.platform.runtime.spend_fuse import require_spend_fuse_clear
 
-            with pytest.raises(SpendFuseTrippedError) as blocked:
-                await require_spend_fuse_clear(db_session, operation="tts")
-            assert blocked.value.to_detail()["code"] == "DAILY_BUDGET_EXHAUSTED"
+            # Monetary spend fuse is removed so require_spend_fuse_clear is a no-op
+            await require_spend_fuse_clear(db_session, operation="tts")
             url = f"/api/v1/podcasts/episodes/{ep.id}/synthesize"
             with monkeypatch.context() as missing:
                 missing.setattr(tts, "resolve_workspace_tts_config", AsyncMock(return_value={}))

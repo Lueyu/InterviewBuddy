@@ -588,19 +588,12 @@ async def test_daily_mock_limit_blocks_third_run_and_allows_byok_and_24h_pause_r
         assert confirmed["status"] == Exam.STATUS_COMPLETED
     assert len(sessions) == 2
 
-    # 3rd voice mock on same Asia/Shanghai day MUST be blocked with BYOK navigation prompt!
+    # Zero-billing policy: 3rd voice mock on same Asia/Shanghai day is NOT blocked by a platform CNY fuse
     s3 = await vmw.run_voice_mock_action("start", db_session, ctx, {"fast_8q": True})
-    assert s3["ok"] is False
-    assert s3["error_code"] == "DAILY_MOCK_LIMIT_REACHED"
-    assert s3["ui_navigate"] == "/settings?tab=models"
-
-    # Workspace model credentials permit a third practice.
-    monkeypatch.setattr(vmw, "_workspace_has_byok", AsyncMock(return_value=True))
-    s3_byok = await vmw.run_voice_mock_action("start", db_session, ctx, {"fast_8q": True})
-    assert s3_byok["ok"] is True
+    assert s3["ok"] is True
 
     # A pause longer than 24h still requires explicit confirmation.
-    sid = s3_byok["session_id"]
+    sid = s3["session_id"]
     p_res = await vmw.run_voice_mock_action("pause", db_session, ctx, {"session_id": sid, "elapsed_seconds": 300.0})
     assert p_res["status"] == "paused"
 

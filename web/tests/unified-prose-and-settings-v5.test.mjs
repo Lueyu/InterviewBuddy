@@ -254,59 +254,50 @@ test("UnifiedProse renders H2, semantic callouts, IDE code header with copy, tab
 // 2. Settings v5 4-Tab IA, OAuth & Memory Deletion, Multi-Model Provider Pool
 // ============================================================================
 
-test("InterviewSettings v5 renders 4-tab left secondary navigation synced to ?tab=, removes OAuth and Memory Review card, and manages Multi-Model Provider Pool", async () => {
+test("InterviewSettings v5 renders 4-tab left secondary navigation synced to ?tab=, removes OAuth and Memory Review card, and manages guided local-only BYOK setup", async () => {
   const env = setupBrowserEnv();
   setLocale("zh-CN");
   const requests = [];
 
-  let registryState = {
-    version: 2,
-    default_model_id: "gemini::gemini-2.5-pro",
-    fast_model_id: "gemini::gemini-2.5-flash",
-    source: "db",
-    providers: [
+  const modelsPayload = {
+    default_model_id: "server::deepseek::deepseek-chat",
+    fast_model_id: "server::deepseek::deepseek-chat",
+    models: [
       {
-        id: "gemini",
-        provider: "gemini",
-        label: "Google Gemini",
-        base_url: "https://generativelanguage.googleapis.com/v1beta/openai",
-        api_key_set: true,
-        source: "db",
-        models: [
-          {
-            id: "gemini::gemini-2.5-pro",
-            model: "gemini-2.5-pro",
-            label: "Gemini 2.5 Pro",
-            enabled: true,
-            capabilities: { vision: true, native_pdf: true, reasoning: true },
-          },
-          {
-            id: "gemini::gemini-2.5-flash",
-            model: "gemini-2.5-flash",
-            label: "Gemini 2.5 Flash",
-            enabled: true,
-            capabilities: { vision: true, native_pdf: true, reasoning: false },
-          },
-        ],
-      },
-      {
-        id: "deepseek",
+        id: "server::deepseek::deepseek-chat",
         provider: "deepseek",
-        label: "DeepSeek",
-        base_url: "https://api.deepseek.com",
-        api_key_set: true,
-        source: "db",
-        models: [
-          {
-            id: "deepseek::deepseek-chat",
-            model: "deepseek-chat",
-            label: "DeepSeek Chat (V3)",
-            enabled: true,
-            capabilities: { vision: false, native_pdf: false, reasoning: false },
-          },
-        ],
+        provider_name: "DeepSeek",
+        model: "deepseek-chat",
+        storage: "server_env",
+        is_default: true,
       },
     ],
+    browser_models: [],
+    edge_models: [
+      {
+        id: "edge::openai::gpt-4.1-mini",
+        provider: "openai",
+        provider_name: "OpenAI",
+        model: "gpt-4.1-mini",
+        base_url_host: "api.openai.com",
+        device_name: "Lueyu-Laptop",
+        storage: "edge_daemon",
+        transport: "edge_daemon",
+        is_default: true,
+      },
+    ],
+    server_models: [
+      {
+        id: "server::deepseek::deepseek-chat",
+        provider: "deepseek",
+        provider_name: "DeepSeek",
+        model: "deepseek-chat",
+        storage: "server_env",
+        is_default: true,
+      },
+    ],
+    local_byok_only: true,
+    has_legacy_cloud_keys: false,
   };
 
   globalThis.fetch = async (url, options = {}) => {
@@ -316,48 +307,13 @@ test("InterviewSettings v5 renders 4-tab left secondary navigation synced to ?ta
     requests.push({ path, method, body });
 
     if (path.endsWith("/settings/models") && method === "GET") {
-      return Response.json(registryState);
+      return Response.json(modelsPayload);
     }
-    if (path.endsWith("/settings/models/routing") && method === "PUT") {
-      registryState = {
-        ...registryState,
-        default_model_id: body.default_model_id,
-        fast_model_id: body.fast_model_id,
-      };
-      return Response.json(registryState);
-    }
-    if (path.includes("/settings/models/providers/") && method === "PUT") {
-      const pid = decodeURIComponent(path.split("/").pop());
-      const updatedProvider = {
-        id: pid,
-        provider: body.provider,
-        label: body.label,
-        base_url: body.base_url,
-        api_key_set: Boolean(body.api_key) || true,
-        source: "db",
-        models: body.models,
-      };
-      const exists = registryState.providers.some((p) => p.id === pid);
-      registryState = {
-        ...registryState,
-        providers: exists
-          ? registryState.providers.map((p) => (p.id === pid ? updatedProvider : p))
-          : [...registryState.providers, updatedProvider],
-      };
-      return Response.json(registryState);
+    if (path.endsWith("/settings/local-byok/test") && method === "POST") {
+      return Response.json({ ok: true, latency_ms: 92, model: body.model || "deepseek-chat", storage: body.transport });
     }
     if (path.endsWith("/settings/llm-sharing") && method === "GET") {
-      return Response.json({ enabled: true, per_workspace_daily_limit_cny: "5.00" });
-    }
-    if (path.endsWith("/settings/asr") && method === "GET") {
-      return Response.json({
-        active: false,
-        provider: "siliconflow",
-        base_url: "https://api.siliconflow.cn/v1/audio/transcriptions",
-        model: "FunAudioLLM/SenseVoiceSmall",
-        api_key_set: false,
-        source: "none",
-      });
+      return Response.json({ enabled: true });
     }
     if (path.endsWith("/settings/overview")) {
       return Response.json({
@@ -370,7 +326,7 @@ test("InterviewSettings v5 renders 4-tab left secondary navigation synced to ?ta
       return Response.json({
         ok: true,
         database: true,
-        llm: { configured: true, model: "gemini-2.5-pro" },
+        llm: { configured: true, model: "deepseek-chat" },
         worker: { alive: true, age_seconds: 5 },
       });
     }
@@ -409,65 +365,44 @@ test("InterviewSettings v5 renders 4-tab left secondary navigation synced to ?ta
     );
     assert.equal(tabs[0].props["aria-selected"], true);
 
-    // 2. Verify Models tab renders Dual-Slot Routing + Multi-Provider Pool + Capability Pills + ASR + Sharing
+    // 2. Verify Models tab renders guided local-BYOK setup (zero CNY billing clutter)
     const modelsText = textContent(view.toJSON());
-    assert.match(modelsText, /默认主对话模型/);
-    assert.match(modelsText, /后台轻量模型/);
-    assert.match(modelsText, /Google Gemini/);
-    assert.match(modelsText, /DeepSeek/);
-    assert.match(modelsText, /视觉 Vision/);
-    assert.match(modelsText, /原生 PDF/);
-    assert.match(modelsText, /深度思考/);
-    assert.match(modelsText, /云端语音转写/);
-    assert.match(modelsText, /多用户共享默认模型策略/);
+    assert.match(modelsText, /30 秒配好你的 AI 模型/);
+    assert.match(modelsText, /本机守护进程 Keychain/);
+    assert.match(modelsText, /语音模型/);
+    assert.equal(/每日预算|日预算|元\/百万/.test(modelsText), false);
 
-    // Update dual-slot routing and submit PUT /settings/models/routing
-    const fastSelect = view.root.findByProps({ "data-testid": "fast-model-select" });
+    // Switch to Browser Local mode -> select DeepSeek -> paste key -> test & enable locally
     await act(async () => {
-      fastSelect.props.onChange({ target: { value: "deepseek::deepseek-chat" } });
+      view.root.findByProps({ "data-testid": "mode-browser-local" }).props.onClick();
     });
-    const routingForm = view.root
-      .findByProps({ "data-testid": "models-routing-card" })
-      .findByType("form");
     await act(async () => {
-      await routingForm.props.onSubmit({ preventDefault() {} });
+      view.root.findByProps({ "data-testid": "preset-chip-deepseek" }).props.onClick();
     });
-    const routingReq = requests.find((r) => r.path.endsWith("/settings/models/routing"));
-    assert.deepEqual(routingReq?.body, {
-      default_model_id: "gemini::gemini-2.5-pro",
-      fast_model_id: "deepseek::deepseek-chat",
-    });
-
-    // Toggle capability pill on gemini-2.5-flash and save via PUT /settings/models/providers/gemini
-    const reasoningPill = view.root.findByProps({
-      "data-testid": "cap-reasoning-gemini-gemini-2.5-flash",
-    });
-    assert.equal(reasoningPill.props["aria-pressed"], false);
     await act(async () => {
-      reasoningPill.props.onClick();
+      view.root.findByProps({ "data-testid": "local-byok-key-input" }).props.onChange({
+        target: { value: "sk-local-v5-test" },
+      });
     });
-    assert.equal(
-      view.root.findByProps({ "data-testid": "cap-reasoning-gemini-gemini-2.5-flash" }).props[
-        "aria-pressed"
-      ],
-      true,
+    await act(async () => {
+      await view.root.findByProps({ "data-testid": "local-byok-test-enable-btn" }).props.onClick();
+    });
+    assert.ok(
+      requests.some((r) => r.path.endsWith("/settings/local-byok/test") && r.method === "POST"),
+      "Expected POST /settings/local-byok/test",
     );
-    const geminiForm = view.root
-      .findByProps({ "data-testid": "provider-pool-card-gemini" })
-      .findByType("form");
-    await act(async () => {
-      await geminiForm.props.onSubmit({ preventDefault() {} });
-    });
-    const providerPut = requests.find((r) => r.path.endsWith("/settings/models/providers/gemini"));
-    assert.ok(providerPut, "Expected PUT /settings/models/providers/gemini");
-    const savedFlash = providerPut.body.models.find((m) => m.model === "gemini-2.5-flash");
-    assert.equal(savedFlash.capabilities.reasoning, true);
+    assert.equal(
+      requests.some((r) => r.method === "PUT" && r.path.includes("/settings/models")),
+      false,
+      "Local BYOK must not PUT keys into cloud registry",
+    );
 
-    // Add Anthropic provider from catalog
+    // Expand progressive disclosures (Voice + Advanced)
     await act(async () => {
-      view.root.findByProps({ "data-testid": "add-provider-anthropic" }).props.onClick();
+      view.root.findByProps({ "data-testid": "toggle-voice-section" }).props.onClick();
+      view.root.findByProps({ "data-testid": "toggle-advanced-section" }).props.onClick();
     });
-    assert.ok(view.root.findByProps({ "data-testid": "provider-pool-card-anthropic" }));
+    assert.ok(view.root.findByProps({ "data-testid": "advanced-local-options" }));
 
     // 3. Switch to Appearance tab -> syncs ?tab=appearance, shows theme + onboarding replay
     await act(async () => {

@@ -11,6 +11,7 @@ from fastapi import HTTPException
 from app.platform.runtime.source_policy import can_dispatch_source_rpc, requires_source_grant
 
 from app.domains.devices.task_kinds import scrub_payload_secrets
+from app.domains.devices.ws_llm_dispatch import register_hub_with_llm_bridge, sanitize_edge_local_models
 from app.domains.devices.ws_protocol import REMOTE_LOCAL_ONLY_METHODS, local_action_required_error
 from app.domains.devices.ws_upgrade import (
     apply_hello_upgrade_meta as _apply_hello_upgrade_meta,
@@ -252,6 +253,8 @@ class EdgeWsHub:
             ov = self._plugin_overrides.setdefault((device_id, pid), {"enabled": True, "workspace_scope": "*", "approval_tier": "workspace"})
             overrides_out.append({"plugin_id": pid, **ov})
         self._plugin_manifests[device_id] = manifest_map
+        if isinstance(payload.get("local_models"), list):
+            conn.local_models = sanitize_edge_local_models(payload.get("local_models"), device_id=device_id, device_name=conn.device_name)
         self._last_device_meta[device_id] = snapshot_meta(conn)
         await conn.send_json(_build_hello_ack_frame(device_id=device_id, policy_mode=conn.policy_mode, plugins_count=len(manifest_map), plugin_policies=overrides_out))
         await self.send_ping(device_id)
@@ -285,6 +288,14 @@ class EdgeWsHub:
         self._plugin_manifests[device_id] = manifest_map
         return len(manifest_map)
 
+    def handle_models_sync(self, device_id: int, raw_models: Sequence[Mapping[str, Any]] | None) -> int:
+        conn = self._connections.get(device_id)
+        if conn is None:
+            return 0
+        conn.last_seen_at = utcnow()
+        conn.local_models = sanitize_edge_local_models(raw_models, device_id=device_id, device_name=conn.device_name)
+        return len(conn.local_models)
+
     def handle_rpc_frame(self, device_id: int, frame: Mapping[str, Any]) -> None:
         conn = self._connections.get(device_id)
         if conn is not None:
@@ -295,6 +306,14 @@ class EdgeWsHub:
                 or pending.conn_token != conn.conn_token):
             return
         ftype = str(frame.get("type") or "")
+        if ftype == "rpc_stream":
+            if pending.on_stream is not None:
+                try:
+                    delta = frame.get("delta")
+                    pending.on_stream(delta if isinstance(delta, dict) else {})
+                except Exception:
+                    pass
+            return
         if ftype == "rpc_progress":
             if pending.on_progress is not None:
                 try:
@@ -497,6 +516,7 @@ class EdgeWsHub:
 
 
 _DEFAULT_EDGE_WS_HUB = EdgeWsHub()
+register_hub_with_llm_bridge(_DEFAULT_EDGE_WS_HUB)
 
 
 def get_edge_ws_hub() -> EdgeWsHub:

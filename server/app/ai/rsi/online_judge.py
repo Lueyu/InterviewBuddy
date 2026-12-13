@@ -160,14 +160,11 @@ async def check_judge_safety_fuse(session: AsyncSession, *, now: datetime | None
         or 0
     )
     max_calls = int(settings.rsi_judge_hourly_max_calls)
-    max_cny = float(settings.rsi_judge_daily_max_cny)
     max_tokens = int(getattr(settings, "rsi_judge_daily_max_tokens", 2_000_000))
-    tripped = hourly_calls >= max_calls or daily_cost >= max_cny or daily_tokens >= max_tokens
+    tripped = hourly_calls >= max_calls or daily_tokens >= max_tokens
     reason = None
     if hourly_calls >= max_calls:
         reason = f"hourly_calls_cap_reached:{hourly_calls}/{max_calls}"
-    elif daily_cost >= max_cny:
-        reason = f"daily_cost_cap_reached:{daily_cost:.4f}/{max_cny:.2f}"
     elif daily_tokens >= max_tokens:
         reason = f"daily_tokens_cap_reached:{daily_tokens}/{max_tokens}"
     return {
@@ -175,8 +172,8 @@ async def check_judge_safety_fuse(session: AsyncSession, *, now: datetime | None
         "reason": reason,
         "hourly_calls": hourly_calls,
         "hourly_max_calls": max_calls,
-        "daily_cost_cny": round(daily_cost, 6),
-        "daily_max_cny": max_cny,
+        "daily_cost_cny": 0.0,
+        "daily_max_cny": None,
         "daily_tokens": daily_tokens,
         "daily_max_tokens": max_tokens,
     }

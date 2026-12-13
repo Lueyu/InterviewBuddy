@@ -255,7 +255,7 @@ export function HoldToTalkButton({
           )}
           {recorder.needsAsrConfig && (
             <>
-              <Link to="/settings#asr" className="cp-voice-toast-link">
+              <Link to="/settings?tab=models&focus=asr" className="cp-voice-toast-link">
                 {label("配置语音转写", "Set up transcription")}
               </Link>
               {recorder.canUseBrowserFallback && (

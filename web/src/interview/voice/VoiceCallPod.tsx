@@ -1,4 +1,5 @@
 import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { Link, useInRouterContext } from "react-router-dom";
 import type { InterviewerPressure } from "../chat/model";
 import { VoiceMediaError, VoicePlayer, VoiceRecorder, speakText, transcribeClip, voiceErrorMessage } from "./voiceMedia";
 import { emptyAnswer, usePracticeSession, type Answer, type Check, type Practice } from "./usePracticeSession";
@@ -97,6 +98,7 @@ function Exhibit({ item }: { item: NonNullable<Practice["exhibit"]> }) {
 }
 
 export function VoiceCallPod({ sessionId, defaultDurationMinutes = 30, pressure, busy, english = false, onClose }: Props) {
+  const inRouter = useInRouterContext();
   const label = (zh: string, en: string) => (english ? en : zh);
   const session = usePracticeSession(english);
   const { room, caps, demo, draft, edit, send, control, error, setError, pending, stale } = session;
@@ -382,15 +384,24 @@ export function VoiceCallPod({ sessionId, defaultDurationMinutes = 30, pressure,
                 ? label("演示空间仅供浏览，切回个人工作台即可开始语音面。", "Switch to your personal workspace to practice.")
                 : label("逐轮口述追问，随时开口打断，不计入正式成绩。", "Natural follow-ups with instant barge-in. Unscored practice.")}
             </p>
-            {audioNotReady && (
-              <a
-                className="vp-setup-link"
-                href="/settings?tab=models&focus=tts"
-                data-testid="voice-pod-setup-audio-link"
-              >
-                {label("配置真人音色与语音转写 →", "Configure natural voice & ASR →")}
-              </a>
-            )}
+            {audioNotReady &&
+              (inRouter ? (
+                <Link
+                  className="vp-setup-link"
+                  to="/settings?tab=models&focus=tts"
+                  data-testid="voice-pod-setup-audio-link"
+                >
+                  {label("配置真人音色与语音转写 →", "Configure natural voice & ASR →")}
+                </Link>
+              ) : (
+                <a
+                  className="vp-setup-link"
+                  href="/settings?tab=models&focus=tts"
+                  data-testid="voice-pod-setup-audio-link"
+                >
+                  {label("配置真人音色与语音转写 →", "Configure natural voice & ASR →")}
+                </a>
+              ))}
           </section>
         )}
 
@@ -447,9 +458,6 @@ export function VoiceCallPod({ sessionId, defaultDurationMinutes = 30, pressure,
                     <p>{q.transcript || label("未回答", "Unanswered")}</p>
                   </details>
                 ))}
-                <p className="vp-cost-footnote" data-testid="voice-pod-cost-summary">
-                  {label("本场费用未知", "Cost unknown")}
-                </p>
               </section>
             ) : (
               <>
@@ -683,9 +691,15 @@ export function VoiceCallPod({ sessionId, defaultDurationMinutes = 30, pressure,
                     </button>
                   ) : (
                     <div className="vp-no-asr-hint">
-                      <a href="/settings?tab=models&focus=tts" className="vp-setup-link">
-                        {label("未配置云端语音 · 去配置或直接打字 →", "Voice not configured · Setup or type →")}
-                      </a>
+                      {inRouter ? (
+                        <Link to="/settings?tab=models&focus=asr" className="vp-setup-link">
+                          {label("未配置语音转写 · 去本机配置或直接打字 →", "ASR not configured · Setup locally or type →")}
+                        </Link>
+                      ) : (
+                        <a href="/settings?tab=models&focus=asr" className="vp-setup-link">
+                          {label("未配置语音转写 · 去本机配置或直接打字 →", "ASR not configured · Setup locally or type →")}
+                        </a>
+                      )}
                       <button
                         type="button"
                         data-testid="voice-pod-type-btn"

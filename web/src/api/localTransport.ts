@@ -1,4 +1,5 @@
 import { getLocale } from '../i18n';
+import { encodeLocalByokHeader, LOCAL_BYOK_HEADER_NAME } from '../interview/settings/localByokVault';
 
 function resolveDefaultApiBase(): string {
   const configured = import.meta.env?.VITE_API_BASE;
@@ -129,6 +130,8 @@ export function localFetch(path: string, options: RequestInit = {}) {
       ? {}
       : { 'X-Api-Token': rawToken };
 
+  const localByokHeader = ws === 'demo' ? null : encodeLocalByokHeader();
+
   return fetch(resolveDefaultApiBase() + path, {
     credentials: 'include',
     ...options,
@@ -136,6 +139,7 @@ export function localFetch(path: string, options: RequestInit = {}) {
       ...tokenHeader,
       'X-Workspace': ws,
       'Accept-Language': getLocale(),
+      ...(localByokHeader ? { [LOCAL_BYOK_HEADER_NAME]: localByokHeader } : {}),
       ...options.headers,
     },
   });

@@ -64,8 +64,9 @@ def test_model_capabilities_and_legacy_registry_migration():
 
 @pytest.mark.asyncio
 async def test_model_registry_encrypted_persistence_routing_and_api(
-    db_session, test_workspace, secrets_key, synthetic_model_dns
+    db_session, test_workspace, secrets_key, synthetic_model_dns, monkeypatch
 ):
+    monkeypatch.setenv("DEPLOYMENT_PROFILE", "self_hosted")
     await db_session.execute(delete(AppSetting).where(AppSetting.key.in_(["llm", "llm_registry"])))
     await db_session.commit()
 

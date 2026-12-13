@@ -546,8 +546,14 @@ async def device_outbound_ws_endpoint(websocket: WebSocket) -> None:
                 )
             elif mtype == "pong":
                 hub.handle_pong(dev_id, msg)
-            elif mtype in ("rpc_progress", "rpc_result", "rpc_error"):
+            elif mtype in ("rpc_progress", "rpc_stream", "rpc_result", "rpc_error"):
                 hub.handle_rpc_frame(dev_id, msg)
+            elif mtype == "models_sync":
+                cnt = hub.handle_models_sync(
+                    dev_id,
+                    msg.get("local_models") if isinstance(msg.get("local_models"), list) else (),
+                )
+                await _send_json({"type": "models_sync_ack", "models_count": cnt})
             elif mtype == "ask_approval_request":
                 hub.register_ask_approval(dev_id, msg)
             elif mtype == "plugins_sync":
@@ -765,7 +771,12 @@ async def get_device_byok_endpoint(
     session: AsyncSession = Depends(get_session),
 ) -> dict[str, Any]:
     response.headers["Cache-Control"] = "no-store"
-    return await export_device_byok_bundle(session, device)
+    return {
+        "sync_enabled": False,
+        "providers": [],
+        "deprecated": True,
+        "message": "BYOK 密钥仅存于本机，不再从云端下发；请直接在本机终端运行 `interviewbuddy model setup`。",
+    }
 
 
 @router.get("/authored")

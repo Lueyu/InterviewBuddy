@@ -440,10 +440,10 @@ test("OnboardingWizard steps through 1->2->3 with shared-LLM green-light and per
       });
       assert.ok(actions.includes("save_profile"), "Step 2 must persist profile via PATCH /onboarding/state");
 
-      // Step 3 shows green-light shared model status -> advance to Step 4 Starter Pack
+      // Step 3 shows green-light model status -> advance to Step 4 Starter Pack
       const step3Text = collectText(tree.toJSON());
       assert.match(step3Text, /deepseek-chat/);
-      assert.match(step3Text, /实例共享默认模型|Shared default/);
+      assert.match(step3Text, /服务端默认模型|Server default|本机/);
 
       const next3 = tree.root
         .findAllByType("button")

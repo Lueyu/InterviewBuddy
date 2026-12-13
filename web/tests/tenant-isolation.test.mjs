@@ -304,9 +304,8 @@ test("WorkspaceSwitcher renders 2 / 3 quota, shared LLM pool bar, creates 3rd wo
       const text1 = collectText(tree.toJSON());
       // Quota badge 2 / 3
       assert.match(text1, /已创建\s*2\s*\/\s*3\s*个空间|2\s*\/\s*3\s*workspaces/);
-      // Shared LLM account pool bar
-      assert.match(text1, /¥3\.50\s*\/\s*¥10\.00/);
-      assert.match(text1, /跨子空间汇总计算，绑定私有 BYOK 不占共享池/);
+      // Zero monetary billing / CNY daily pool clutter
+      assert.doesNotMatch(text1, /¥3\.50|日预算池/);
       // Demo workspace READ-ONLY pill
       assert.match(text1, /READ-ONLY|只读演示/);
 

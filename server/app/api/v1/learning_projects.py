@@ -198,7 +198,16 @@ async def submit_project(activity_id: int, body: ProjectSubmitIn, ws=Depends(get
          'project_snapshot_hash': row.content_hash, 'project_contract': activity.snapshot['project_contract'],
          'test_evidence': row.snapshot['test_evidence'], 'assistance': body.assistance.model_dump(exclude_unset=True)},
         body.request_key, body.expected_activity_revision, body.parent_submission_id)
+    run_id = None if isinstance(result, dict) else getattr(result, 'scoring_run_id', None)
+    run_meta = None
+    if run_id:
+        from app.models import ScoringRun
+        run_row = await session.get(ScoringRun, run_id)
+        run_meta = (run_row.meta or {}) if run_row is not None else None
     await session.commit()
+    from app.domains.assessment.local_runner import schedule_ephemeral_local_grading
+
+    schedule_ephemeral_local_grading(run_id, run_meta)
     if isinstance(result, dict):
         return result
     return {'submission_id': result.id, 'run_id': result.scoring_run_id, 'status': result.status,

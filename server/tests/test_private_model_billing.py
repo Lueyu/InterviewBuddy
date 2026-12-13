@@ -28,13 +28,13 @@ REAL_MODEL_TRANSPORT = model_outbound.PinnedModelTransport
 
 
 @pytest.mark.asyncio
-async def test_budget_denial_performs_zero_dns_and_tcp(metered, monkeypatch):
+async def test_scope_denial_performs_zero_dns_and_tcp(metered, monkeypatch):
     resolver, dial = AsyncMock(), AsyncMock()
     monkeypatch.setattr(model_outbound, "_resolve", resolver)
     monkeypatch.setattr(model_outbound.AnyIOBackend, "connect_tcp", dial)
-    metered.settings.private_llm_daily_budget_cny = "0"
-    with pytest.raises(BudgetPolicyError):
-        await AgentAdapter().complete(prompt_messages("s", "u"), cfg=CONFIG, billing_scope=metered.scope)
+    with pytest.raises(BudgetPolicyError) as exc:
+        await AgentAdapter().complete(prompt_messages("s", "u"), cfg=CONFIG, billing_scope=None)
+    assert exc.value.code == "BILLING_SCOPE_REQUIRED"
     resolver.assert_not_called()
     dial.assert_not_called()
     assert not await metered.rows()
@@ -82,7 +82,7 @@ async def test_cancelled_dns_keeps_reservation_and_does_not_later_dial(metered, 
     dial.assert_not_called()
     record = (await metered.rows())[0]
     assert record.endpoint == CONFIG["base_url"] and record.state == "UNKNOWN"
-    assert record.charged_nano_cny == record.reserved_nano_cny > 0
+    assert record.billing_mode == "token_only" and record.charged_nano_cny == 0
     assert meta.get("error") == {"kind": "cancelled"}
 
 
@@ -129,33 +129,32 @@ def response(usage=None, content="ok"):
 
 
 @pytest.mark.asyncio
-async def test_real_reserve_network_settle_separate_prices_and_metric(metered):
+async def test_real_reserve_network_settle_token_only_and_metric(metered):
     metered.transport(lambda r: response({"prompt_tokens": 5000, "completion_tokens": 500, "total_tokens": 5500}))
     adapter = AgentAdapter()
-    # 4616 + 384 template bytes reserve 5000 input tokens; only synthetic examples.
     result = await adapter.complete(prompt_messages("", "a" * 4616), cfg={**CONFIG, "output_limit": 2000}, billing_scope=metered.scope)
     assert result.ok and result.content == "ok"
     call = (await metered.rows())[-1]
-    assert call.reserved_nano_cny == 26_000_000
-    assert call.actual_nano_cny == call.charged_nano_cny == 14_000_000
+    assert call.billing_mode == "token_only"
+    assert call.charged_nano_cny == 0 and call.actual_nano_cny is None
+    assert call.prompt_tokens == 5000 and call.completion_tokens == 500
     assert call.state == "SETTLED" and call.operation == metered.scope.operation
     assert call.endpoint == CONFIG["base_url"] and call.max_tokens == metered.calls[0]["max_tokens"] == 2000
-    assert result.meta["cost_basis"] == "configured_price"
-    assert result.meta["cost_cny"] == 0.014
+    assert result.meta["cost_basis"] == "token_only"
+    assert result.meta["cost_cny"] is None
     from app.models import AgentMetric
     async with metered.factory() as db:
         metric = await db.scalar(select(AgentMetric).where(AgentMetric.billing_call_id == call.id))
-        assert metric.workspace_id == metered.scope.workspace_id and metric.cost_cny == 0.014
-        assert metric.cost_basis == "configured_price"
+        assert metric.workspace_id == metered.scope.workspace_id and metric.cost_cny is None
+        assert metric.cost_basis == "token_only"
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("fault,code", [("budget", "DAILY_BUDGET_REQUIRED"),
+@pytest.mark.parametrize("fault,code", [
     ("scope", "BILLING_SCOPE_REQUIRED"), ("limit", "OUTPUT_LIMIT_REQUIRED")])
 async def test_missing_policy_denies_zero_network(metered, fault, code):
     metered.transport(lambda r: response())
     cfg, scope = dict(CONFIG), metered.scope
-    if fault == "budget": metered.settings.private_llm_daily_budget_cny = "0"
     if fault == "scope": scope = None
     if fault == "limit": cfg["output_limit"] = 0
     with pytest.raises(BudgetPolicyError) as exc:
@@ -179,47 +178,33 @@ async def test_unpriced_byok_is_separately_token_metered(metered, fault):
 
 
 @pytest.mark.asyncio
-async def test_concurrent_last_budget_race_denied_before_network(metered):
-    metered.settings.private_llm_daily_budget_cny = "0.026"
-    arrived, release = asyncio.Event(), asyncio.Event()
-    async def handler(request):
-        arrived.set()
-        await release.wait()
-        return response()  # unknown usage retains the full reservation
-    metered.transport(handler)
+async def test_concurrent_calls_all_succeed_without_monetary_cap(metered):
+    metered.transport(lambda r: response({"prompt_tokens": 10, "completion_tokens": 5}))
     async def run(scope=None):
-        return await AgentAdapter().complete(prompt_messages("", "a" * 4616), cfg={**CONFIG, "output_limit": 2000}, billing_scope=scope or metered.scope)
-    first = asyncio.create_task(run())
-    await asyncio.wait_for(arrived.wait(), 3)
-    competitors = await asyncio.gather(*(run(BillingScope(metered.scope.workspace_id + i + 1000, "other:workspace")) for i in range(8)), return_exceptions=True)
-    assert all(isinstance(e, BudgetPolicyError) and e.status_code == 429 for e in competitors)
-    assert all(int(e.headers["Retry-After"]) > 0 for e in competitors)
-    assert len(metered.calls) == 1
-    release.set()
-    await first
-    relevant = [r for r in await metered.rows() if r.workspace_id == metered.scope.workspace_id]
-    assert len(relevant) == 1 and relevant[0].charged_nano_cny == 26_000_000
+        return await AgentAdapter().complete(prompt_messages("", "a" * 64), cfg={**CONFIG, "output_limit": 200}, billing_scope=scope or metered.scope)
+    results = await asyncio.gather(*(run(BillingScope(metered.scope.workspace_id + i + 1000, "other:workspace")) for i in range(4)))
+    assert all(r.ok for r in results)
+    assert len(metered.calls) == 4
 
 
 @pytest.mark.asyncio
-async def test_frozen_prices_idempotent_settlement_and_original_china_day(metered, monkeypatch):
+async def test_idempotent_settlement_and_original_china_day(metered, monkeypatch):
     monkeypatch.setattr(billing, "now", lambda: datetime(2026, 11, 28, 23, 59, 59, tzinfo=billing.CHINA))
     call_id = await billing.reserve(metered.scope, CONFIG, prompt_messages("", "a" * 4616), 2000)
-    metered.settings.private_llm_prices[0]["input_cny_per_million"] = "200"
-    metered.settings.private_llm_prices[0]["output_cny_per_million"] = "800"
     monkeypatch.setattr(billing, "now", lambda: datetime(2026, 11, 29, 0, 1, tzinfo=billing.CHINA))
     results = await asyncio.gather(*(billing.settle(call_id, {"prompt_tokens": 5000, "completion_tokens": 500}) for _ in range(5)))
-    assert {r.actual_nano_cny for r in results} == {14_000_000}
+    assert {r.state for r in results} == {"SETTLED"}
+    assert {r.charged_nano_cny for r in results} == {0}
     again = await billing.settle(call_id, {"prompt_tokens": 1, "completion_tokens": 1})
-    assert again.actual_nano_cny == 14_000_000
+    assert again.state == "SETTLED"
     call = next(r for r in await metered.rows() if r.id == call_id)
     assert str(call.day) == "2026-11-28"
-    assert call.input_price_nano_per_million == 2_000_000_000
-    assert call.output_price_nano_per_million == 8_000_000_000
+    assert call.prompt_tokens == 5000 and call.completion_tokens == 500
+    assert call.billing_mode == "token_only"
 
 
 @pytest.mark.asyncio
-async def test_business_rollback_cannot_erase_charge_or_block_on_trace(metered):
+async def test_business_rollback_cannot_erase_ledger_or_block_on_trace(metered):
     metered.transport(lambda r: response({"prompt_tokens": 5, "completion_tokens": 7}))
     async with metered.factory() as business:
         # An uncommitted business row with no financial FK must not block reserve.
@@ -228,7 +213,7 @@ async def test_business_rollback_cannot_erase_charge_or_block_on_trace(metered):
         await asyncio.wait_for(AgentAdapter().complete(prompt_messages("s", "u"), cfg=CONFIG, trace=trace, session=business), 5)
         await business.rollback()
     relevant = [r for r in await metered.rows() if r.workspace_id == metered.scope.workspace_id]
-    assert relevant[0].state == "SETTLED" and relevant[0].charged_nano_cny == 66_000
+    assert relevant[0].state == "SETTLED" and relevant[0].prompt_tokens == 5 and relevant[0].completion_tokens == 7
     async with metered.factory() as db:
         assert await db.get(AppSetting, "synthetic-business-rollback") is None
 
@@ -239,15 +224,14 @@ async def test_business_rollback_cannot_erase_charge_or_block_on_trace(metered):
     {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0},
     {"prompt_tokens": 2, "completion_tokens": 0},
     {"prompt_tokens": 2, "completion_tokens": 3, "total_tokens": True}])
-async def test_unknown_usage_keeps_reserve_forever_no_ttl_refund(metered, monkeypatch, usage):
+async def test_unknown_usage_stays_unknown_and_idempotent(metered, monkeypatch, usage):
     metered.transport(lambda r: response(usage))
     await AgentAdapter().complete(prompt_messages("s", "u"), cfg=CONFIG, billing_scope=metered.scope)
     call = (await metered.rows())[-1]
-    assert call.state == "UNKNOWN" and call.actual_nano_cny is None
-    assert call.charged_nano_cny == call.reserved_nano_cny > 0
+    assert call.state == "UNKNOWN" and call.actual_nano_cny is None and call.charged_nano_cny == 0
     monkeypatch.setattr(billing, "now", lambda: datetime(2030, 1, 1, tzinfo=billing.CHINA))
     repeat = await billing.settle(call.id, {"prompt_tokens": 0, "completion_tokens": 0})
-    assert repeat.state == "UNKNOWN" and repeat.charged_nano_cny == call.reserved_nano_cny
+    assert repeat.state == "UNKNOWN" and repeat.charged_nano_cny == 0
 
 
 class Body(httpx.AsyncByteStream):
@@ -289,53 +273,20 @@ async def test_failed_or_cancelled_stream_retains_usage_and_financial_truth(mete
         observed_usage = res.usage
     call = (await metered.rows())[-1]
     assert call.state == ("SETTLED" if has_usage else "UNKNOWN")
-    assert call.charged_nano_cny == (38_000 if has_usage else call.reserved_nano_cny)
+    assert call.charged_nano_cny == 0
     assert (observed_usage or {}).get("total_tokens") == (7 if has_usage else None)
 
 
 @pytest.mark.asyncio
-async def test_actual_usage_over_reservation_is_truth_and_blocks_next_call(metered):
+async def test_large_token_usage_records_tokens_without_blocking_next_call(metered):
     metered.settings.private_llm_daily_budget_cny = "0.001"
     metered.transport(lambda r: response({"prompt_tokens": 5000, "completion_tokens": 500}))
     cfg = {**CONFIG, "output_limit": 1}
     await AgentAdapter().complete(prompt_messages("s", "u"), cfg=cfg, billing_scope=metered.scope)
     call = (await metered.rows())[-1]
-    assert call.actual_nano_cny == 14_000_000 > call.reserved_nano_cny
-    with pytest.raises(BudgetPolicyError) as exc:
-        await AgentAdapter().complete(prompt_messages("s", "u"), cfg=cfg, billing_scope=BillingScope(metered.scope.workspace_id + 1, "another:workspace"))
-    assert exc.value.status_code == 429 and len(metered.calls) == 1
-
-
-@pytest.mark.asyncio
-async def test_small_overrun_settles_truthfully_records_diagnostic_and_allows_next_call(metered, monkeypatch):
-    from app.models.system_diagnostic import SystemDiagnostic
-
-    metered.settings.private_llm_daily_budget_cny = "10"
-    monkeypatch.setattr(billing, "now", lambda: datetime(2026, 11, 28, 12, tzinfo=billing.CHINA))
-    # Input ceiling is 386; actual prompt is 400. Actual cost is only 0.000808 CNY (well below 10 CNY cap).
-    metered.transport(lambda r: response({"prompt_tokens": 400, "completion_tokens": 1}))
-    cfg = {**CONFIG, "output_limit": 1}
-    await AgentAdapter().complete(prompt_messages("s", "u"), cfg=cfg, billing_scope=metered.scope)
-    record = (await metered.rows())[-1]
-    assert record.reserved_nano_cny < record.actual_nano_cny < billing.money("10")
-    assert record.charged_nano_cny == record.actual_nano_cny
-
-    # ADR 0008 (2026-12-02 revision): small overrun does NOT circuit-break subsequent calls within daily cap
-    next_res = await AgentAdapter().complete(
-        prompt_messages("s", "u"), cfg=cfg, billing_scope=BillingScope(999_991, "another:workspace")
-    )
+    assert call.prompt_tokens == 5000 and call.completion_tokens == 500 and call.charged_nano_cny == 0
+    next_res = await AgentAdapter().complete(prompt_messages("s", "u"), cfg=cfg, billing_scope=BillingScope(metered.scope.workspace_id + 1, "another:workspace"))
     assert next_res.ok and len(metered.calls) == 2
-
-    # Diagnostic row is recorded in system_diagnostics for /dev/telemetry calibration
-    async with metered.factory() as db:
-        diag = await db.scalar(
-            select(SystemDiagnostic).where(
-                SystemDiagnostic.category == "billing_overrun",
-                SystemDiagnostic.source_task_id == record.id,
-            )
-        )
-        assert diag is not None and diag.outcome == "overrun"
-        assert diag.summary["actual_nano_cny"] == record.actual_nano_cny
 
 
 @pytest.mark.asyncio
@@ -349,7 +300,7 @@ async def test_each_fallback_and_repair_has_distinct_real_reservation(metered):
         await generate_response("repair", billing_scope=metered.scope)
     calls = [r for r in await metered.rows() if r.workspace_id == metered.scope.workspace_id]
     assert len(calls) == len(metered.calls) == 2 and len({r.id for r in calls}) == 2
-    assert all(r.state == "SETTLED" and r.charged_nano_cny == 38_000 for r in calls)
+    assert all(r.state == "SETTLED" and r.billing_mode == "token_only" and r.charged_nano_cny == 0 for r in calls)
 
 
 @pytest.mark.asyncio
@@ -365,33 +316,7 @@ async def test_legacy_empty_project_budget_merges_enforced_fields(metered):
 
 
 @pytest.mark.asyncio
-async def test_workspace_deleted_charge_still_blocks_entire_deployment(metered):
-    from app.models import Workspace
-    metered.settings.private_llm_daily_budget_cny = "0.026"
-    metered.transport(lambda r: response())
-    await AgentAdapter().complete(prompt_messages("", "a" * 4616), cfg={**CONFIG, "output_limit": 2000}, billing_scope=metered.scope)
-    async with metered.factory.begin() as db:
-        await db.execute(delete(Workspace).where(Workspace.id == metered.scope.workspace_id))
-    records = await metered.rows()
-    assert len(records) == 1 and records[0].charged_nano_cny == 26_000_000
-    with pytest.raises(BudgetPolicyError) as exc:
-        await AgentAdapter().complete(prompt_messages("s", "u"), cfg=CONFIG, billing_scope=BillingScope(999_998, "new:workspace"))
-    assert exc.value.status_code == 429 and len(metered.calls) == 1
-
-
-@pytest.mark.asyncio
-async def test_explicit_zero_price_is_configured_and_differs_from_invalid_zero_usage(metered):
-    metered.settings.private_llm_prices[0].update(input_cny_per_million="0", output_cny_per_million="0")
-    metered.transport(lambda r: response({"prompt_tokens": 5, "completion_tokens": 3}))
-    adapter = AgentAdapter()
-    res = await adapter.complete(prompt_messages("s", "u"), cfg=CONFIG, billing_scope=metered.scope)
-    call = (await metered.rows())[-1]
-    assert call.state == "SETTLED" and call.actual_nano_cny == 0
-    assert res.meta["cost_basis"] == "configured_price"
-
-
-@pytest.mark.asyncio
-async def test_connection_test_surface_429_retry_after_and_trusted_workspace(metered, monkeypatch, test_workspace):
+async def test_connection_test_succeeds_without_daily_budget_block(metered, monkeypatch, test_workspace):
     from unittest.mock import AsyncMock
 
     from fastapi import FastAPI
@@ -404,12 +329,12 @@ async def test_connection_test_surface_429_retry_after_and_trusted_workspace(met
     app.dependency_overrides[require_local_owner] = lambda: None
     monkeypatch.setattr(settings, "get_llm_config", AsyncMock(return_value=CONFIG))
     metered.settings.private_llm_daily_budget_cny = "0.0001"
-    metered.transport(lambda r: response())
+    metered.transport(lambda r: response({"prompt_tokens": 5, "completion_tokens": 2}))
     async with REAL_CLIENT(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
         result = await client.post("/settings/llm/test", json={})
-    assert result.status_code == 429 and int(result.headers["Retry-After"]) > 0
-    assert result.json()["detail"]["code"] == "DAILY_BUDGET_EXHAUSTED"
-    assert not metered.calls
+    assert result.status_code == 200
+    assert result.json()["ok"] is True
+    assert len(metered.calls) == 1
 
 
 @pytest.mark.asyncio
@@ -510,7 +435,7 @@ async def test_paid_service_paths_reach_real_gate_with_trusted_scope(metered, mo
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("flow", ["artifact_repair", "provider_fallback", "policy_denial", "settlement_failure", "outbound_denial"])
+@pytest.mark.parametrize("flow", ["artifact_repair", "provider_fallback", "settlement_failure", "outbound_denial"])
 async def test_chat_actual_repair_fallback_and_policy_terminal(metered, monkeypatch, test_workspace, flow):
     from unittest.mock import AsyncMock
 
@@ -601,7 +526,7 @@ async def test_settlement_failure_preserves_committed_reservation(metered, monke
     assert exc.value.code == "BILLING_UNAVAILABLE" and len(metered.calls) == 1
     assert exc.value.phase == "settlement" and exc.value.billing_call_id
     call = (await metered.rows())[-1]
-    assert call.state == "RESERVED" and call.charged_nano_cny == call.reserved_nano_cny > 0
+    assert call.state == "RESERVED" and call.billing_mode == "token_only"
 
 
 @pytest.mark.asyncio
@@ -678,15 +603,15 @@ async def test_multiturn_tool_calls_and_tools_schema_increment_real_reservation_
     )
     assert rich_res.ok
     rich_row = (await metered.rows())[-1]
-    assert rich_row.reserved_nano_cny > bare_row.reserved_nano_cny
+    assert rich_row.input_ceiling > bare_row.input_ceiling
     assert rich_row.state == "SETTLED"
 
 
 
 @pytest.mark.asyncio
-async def test_unpriced_platform_denies_zero_network(metered):
+async def test_unpriced_platform_succeeds_in_token_only_mode(metered):
     metered.settings.private_llm_prices = []
-    metered.transport(lambda r: response())
-    with pytest.raises(BudgetPolicyError, match="MODEL_PRICE_REQUIRED"):
-        await AgentAdapter().complete(prompt_messages("s", "u"), cfg=CONFIG, billing_scope=metered.scope)
-    assert not metered.calls
+    metered.transport(lambda r: response({"prompt_tokens": 9, "completion_tokens": 4}))
+    res = await AgentAdapter().complete(prompt_messages("s", "u"), cfg=CONFIG, billing_scope=metered.scope)
+    assert res.ok and res.meta["cost_basis"] == "token_only"
+    assert len(metered.calls) == 1

@@ -58,7 +58,7 @@ export function ProjectActions({projectId,run,allowedActions,onChanged,onHistory
       {run && allowed('cancel') && <button className="btn btn-outline btn-sm" disabled={busy} onClick={()=>perform('cancel')}>{t('projects.cancelRun')}</button>}
       {onHistory && <button className="btn btn-outline btn-sm" disabled={busy} onClick={onHistory}>{t('projects.analysisHistory')}</button>}
       {onRemove && allowed('remove') && <button className="btn btn-ghost btn-sm" disabled={busy} onClick={onRemove}>{t('projects.removeProject')}</button>}
-      <Link className="btn btn-ghost btn-sm" to="/settings?tab=rules">{t('projects.autopilotSettings')}</Link>
+      <Link className="btn btn-ghost btn-sm" to="/settings?tab=models">{t('projects.autopilotSettings')}</Link>
     </div></details>
     {error && <p role="alert">{t('projects.actionFailed', {error})}</p>}
   </div>;

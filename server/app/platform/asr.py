@@ -295,21 +295,32 @@ def _mask_key(key: str) -> str:
 
 
 async def resolve_asr_config(session: AsyncSession, workspace_id: int) -> dict[str, Any]:
-    """Load effective ASR config: workspace AppSetting -> global AppSetting -> env vars."""
-    ws_key = f"asr:{workspace_id}"
-    row = await session.get(AppSetting, ws_key)
-    if row is not None:
-        raw = open_setting(ws_key, row.value)
-        if isinstance(raw, dict) and raw.get("api_key"):
-            return {
-                "provider": str(raw.get("provider") or DEFAULT_ASR_PROVIDER),
-                "base_url": str(raw.get("base_url") or DEFAULT_ASR_BASE_URL).strip(),
-                "model": str(raw.get("model") or DEFAULT_ASR_MODEL).strip(),
-                "api_key": str(raw.get("api_key") or "").strip(),
-                "source": "workspace",
-            }
-    # Platform audio has no reservation/actual-price contract yet. Never
-    # silently spend an operator key on behalf of a workspace.
+    """Load effective ASR config: browser-local BYOK first, then local self-hosted DB only."""
+    from app.platform.runtime.local_byok import resolve_local_byok_asr
+    from app.platform.runtime.profile import get_profile_defaults
+
+    local_asr = resolve_local_byok_asr()
+    if local_asr is not None:
+        return {
+            "provider": str(local_asr.get("provider") or DEFAULT_ASR_PROVIDER),
+            "base_url": str(local_asr.get("base_url") or DEFAULT_ASR_BASE_URL).strip(),
+            "model": str(local_asr.get("model") or DEFAULT_ASR_MODEL).strip(),
+            "api_key": str(local_asr.get("api_key") or "").strip(),
+            "source": "local_byok",
+        }
+    if get_profile_defaults().allows_cloud_byok_persistence:
+        ws_key = f"asr:{workspace_id}"
+        row = await session.get(AppSetting, ws_key)
+        if row is not None:
+            raw = open_setting(ws_key, row.value)
+            if isinstance(raw, dict) and raw.get("api_key"):
+                return {
+                    "provider": str(raw.get("provider") or DEFAULT_ASR_PROVIDER),
+                    "base_url": str(raw.get("base_url") or DEFAULT_ASR_BASE_URL).strip(),
+                    "model": str(raw.get("model") or DEFAULT_ASR_MODEL).strip(),
+                    "api_key": str(raw.get("api_key") or "").strip(),
+                    "source": "workspace",
+                }
     return {"provider": DEFAULT_ASR_PROVIDER, "base_url": DEFAULT_ASR_BASE_URL,
             "model": DEFAULT_ASR_MODEL, "api_key": "", "source": "none"}
 

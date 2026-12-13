@@ -140,14 +140,34 @@ test("InterviewSettings renders LiquidSegmented theme switcher, LanguageSelector
   const env = setupBrowserEnv();
   globalThis.fetch = async (url) => {
     const path = new URL(String(url), "http://localhost").pathname;
-    if (path.endsWith("/settings/llm")) {
+    if (path.endsWith("/settings/models")) {
       return Response.json({
-        active: true,
-        provider: "openai",
-        base_url: "https://api.openai.com/v1",
-        model: "gpt-4.1-mini",
-        api_key_set: true,
-        source: "env",
+        default_model_id: "server::openai::gpt-4.1-mini",
+        fast_model_id: null,
+        models: [
+          {
+            id: "server::openai::gpt-4.1-mini",
+            provider: "openai",
+            provider_name: "OpenAI",
+            model: "gpt-4.1-mini",
+            storage: "server_env",
+            is_default: true,
+          },
+        ],
+        browser_models: [],
+        edge_models: [],
+        server_models: [
+          {
+            id: "server::openai::gpt-4.1-mini",
+            provider: "openai",
+            provider_name: "OpenAI",
+            model: "gpt-4.1-mini",
+            storage: "server_env",
+            is_default: true,
+          },
+        ],
+        local_byok_only: true,
+        has_legacy_cloud_keys: false,
       });
     }
     if (path.endsWith("/settings/overview")) {
@@ -190,8 +210,8 @@ test("InterviewSettings renders LiquidSegmented theme switcher, LanguageSelector
 
     const settingsRoot = view.root.findByProps({ className: "ia-settings" });
     // Default tab is models: verify Chinese labels first
-    assert.match(textContent(settingsRoot), /测试并连接/);
-    assert.match(textContent(settingsRoot), /环境变量/);
+    assert.match(textContent(settingsRoot), /测试连接并启用/);
+    assert.match(textContent(settingsRoot), /服务端默认内置模型/);
 
     // Switch to Appearance tab via 2-level left secondary navigation
     const appearanceTab = settingsRoot.findByProps({ "data-testid": "settings-tab-appearance" });
@@ -238,8 +258,8 @@ test("InterviewSettings renders LiquidSegmented theme switcher, LanguageSelector
       settingsRoot.findByProps({ "data-testid": "settings-tab-models" }).props.onClick();
     });
     const enModelsText = textContent(view.toJSON());
-    assert.match(enModelsText, /Test & connect/);
-    assert.match(enModelsText, /Environment/);
+    assert.match(enModelsText, /Test & Enable/);
+    assert.match(enModelsText, /Deployment built-in/);
     assert.equal(
       /[\u4e00-\u9fff]/.test(enModelsText),
       false,
@@ -252,7 +272,7 @@ test("InterviewSettings renders LiquidSegmented theme switcher, LanguageSelector
   }
 });
 
-test("InterviewSettings LLM connectivity test handles success, failure payload, network error, and unsaved edits", async () => {
+test("InterviewSettings local BYOK connectivity test handles success, failure payload, network error, and local save", async () => {
   const env = setupBrowserEnv();
   const requests = [];
   let testMode = "ok";
@@ -263,19 +283,21 @@ test("InterviewSettings LLM connectivity test handles success, failure payload, 
     const body = options.body ? JSON.parse(String(options.body)) : undefined;
     requests.push({ path, method, body });
 
-    if (path.endsWith("/settings/llm") && method === "GET") {
+    if (path.endsWith("/settings/models") && method === "GET") {
       return Response.json({
-        active: true,
-        provider: "openai",
-        base_url: "https://api.openai.com/v1",
-        model: "gpt-4o-mini",
-        api_key_set: true,
-        source: "db",
+        default_model_id: null,
+        fast_model_id: null,
+        models: [],
+        browser_models: [],
+        edge_models: [],
+        server_models: [],
+        local_byok_only: true,
+        has_legacy_cloud_keys: false,
       });
     }
-    if (path.endsWith("/settings/llm/test") && method === "POST") {
+    if (path.endsWith("/settings/local-byok/test") && method === "POST") {
       if (testMode === "ok") {
-        return Response.json({ ok: true, latency_ms: 142, model: "gpt-4.1-mini" });
+        return Response.json({ ok: true, latency_ms: 142, model: body.model, provider: body.provider, storage: "browser_local" });
       }
       if (testMode === "fail") {
         return Response.json({ ok: false, error: "Unauthorized" });
@@ -314,50 +336,48 @@ test("InterviewSettings LLM connectivity test handles success, failure payload, 
       view = create(h(RouterProvider, { router }));
     });
 
-    assert.match(textContent(view.toJSON()), /DB override/);
-
-    // Switch enabled model from gpt-4o-mini to gpt-4.1-mini without saving; leave API key blank (omitted)
-    const mini4oCheck = view.root
-      .findByProps({ "data-testid": "model-row-openai-gpt-4o-mini" })
-      .findByType("input");
-    const mini41Check = view.root
-      .findByProps({ "data-testid": "model-row-openai-gpt-4.1-mini" })
-      .findByType("input");
+    // Select OpenAI preset, enter API key, choose gpt-4.1-mini, test & enable
     await act(async () => {
-      mini4oCheck.props.onChange({ target: { checked: false } });
-      mini41Check.props.onChange({ target: { checked: true } });
+      view.root.findByProps({ "data-testid": "preset-chip-openai" }).props.onClick();
+    });
+    await act(async () => {
+      view.root.findByProps({ "data-testid": "local-byok-key-input" }).props.onChange({
+        target: { value: "sk-good-local-key" },
+      });
     });
 
-    const testBtn = view.root.findByProps({ "data-testid": "llm-test-btn" });
-    assert.ok(testBtn, "Expected Test & connect button");
+    const testBtn = view.root.findByProps({ "data-testid": "local-byok-test-enable-btn" });
+    assert.ok(testBtn, "Expected Test & Enable button");
     await act(async () => {
-      testBtn.props.onClick();
+      await testBtn.props.onClick();
     });
 
-    const firstTestReq = requests.filter((r) => r.path.endsWith("/settings/llm/test"))[0];
+    const firstTestReq = requests.filter((r) => r.path.endsWith("/settings/local-byok/test"))[0];
     assert.deepEqual(firstTestReq.body, {
+      kind: "llm",
+      transport: "browser_local",
       provider: "openai",
       base_url: "https://api.openai.com/v1",
       model: "gpt-4.1-mini",
-      save_on_success: true,
+      api_key: "sk-good-local-key",
     });
-    assert.equal("api_key" in firstTestReq.body, false, "Untouched empty api_key should be omitted");
 
     const okText = textContent(view.toJSON());
     assert.match(okText, /142\s*ms/);
     assert.match(okText, /gpt-4\.1-mini/);
 
-    // Now provide a new api_key and simulate { ok: false, error: "Unauthorized" }
+    // Now provide a bad api_key and simulate { ok: false, error: "Unauthorized" }
     testMode = "fail";
-    const keyInput = findInputByLabel(view.root, /API key/);
     await act(async () => {
-      keyInput.props.onChange({ target: { value: "sk-bad-key" } });
+      view.root.findByProps({ "data-testid": "local-byok-key-input" }).props.onChange({
+        target: { value: "sk-bad-key" },
+      });
     });
     await act(async () => {
-      view.root.findByProps({ "data-testid": "llm-test-btn" }).props.onClick();
+      await view.root.findByProps({ "data-testid": "local-byok-test-enable-btn" }).props.onClick();
     });
 
-    const secondTestReq = requests.filter((r) => r.path.endsWith("/settings/llm/test"))[1];
+    const secondTestReq = requests.filter((r) => r.path.endsWith("/settings/local-byok/test"))[1];
     assert.equal(secondTestReq.body.api_key, "sk-bad-key");
     const alerts = view.root.findAllByProps({ role: "alert" });
     assert.ok(alerts.some((a) => textContent(a).includes("Unauthorized")), "Expected Unauthorized in role=alert");
@@ -365,7 +385,7 @@ test("InterviewSettings LLM connectivity test handles success, failure payload, 
     // Simulate HTTP 502 error rejection
     testMode = "http_error";
     await act(async () => {
-      view.root.findByProps({ "data-testid": "llm-test-btn" }).props.onClick();
+      await view.root.findByProps({ "data-testid": "local-byok-test-enable-btn" }).props.onClick();
     });
     const alertsAfter = view.root.findAllByProps({ role: "alert" });
     assert.ok(
@@ -379,20 +399,24 @@ test("InterviewSettings LLM connectivity test handles success, failure payload, 
   }
 });
 
-test("InterviewSettings ?testLlm=1 highlights LLM card and focuses Test connection button", async () => {
+test("InterviewSettings ?testLlm=1 highlights Test & Enable button and focuses it", async () => {
   const env = setupBrowserEnv();
   const testBtnMock = new FocusableElement();
 
   globalThis.fetch = async (url) => {
     const path = new URL(String(url), "http://localhost").pathname;
-    if (path.endsWith("/settings/llm")) {
+    if (path.endsWith("/settings/models")) {
       return Response.json({
-        active: true,
-        provider: "openai",
-        base_url: "https://api.openai.com/v1",
-        model: "gpt-4.1-mini",
-        api_key_set: true,
-        source: "env",
+        default_model_id: "server::openai::gpt-4.1-mini",
+        fast_model_id: null,
+        models: [],
+        browser_models: [],
+        edge_models: [],
+        server_models: [
+          { id: "server::openai::gpt-4.1-mini", provider: "openai", model: "gpt-4.1-mini", storage: "server_env" },
+        ],
+        local_byok_only: true,
+        has_legacy_cloud_keys: false,
       });
     }
     if (path.endsWith("/settings/overview")) {
@@ -420,7 +444,7 @@ test("InterviewSettings ?testLlm=1 highlights LLM card and focuses Test connecti
     await act(async () => {
       view = create(h(RouterProvider, { router }), {
         createNodeMock: (node) => {
-          if (node.type === "button" && node.props?.["data-testid"] === "llm-test-btn") {
+          if (node.type === "button" && node.props?.["data-testid"] === "local-byok-test-enable-btn") {
             return testBtnMock;
           }
           return null;
@@ -430,7 +454,7 @@ test("InterviewSettings ?testLlm=1 highlights LLM card and focuses Test connecti
 
     const highlighted = view.root.findAllByProps({ "data-highlight": "true" });
     assert.ok(highlighted.length >= 1, "Expected data-highlight='true' when ?testLlm=1 is present");
-    assert.equal(testBtnMock.focused, true, "Expected Test connection button to receive focus");
+    assert.equal(testBtnMock.focused, true, "Expected Test & Enable button to receive focus");
   } finally {
     if (view) await act(async () => view.unmount());
     router.dispose();
@@ -438,39 +462,54 @@ test("InterviewSettings ?testLlm=1 highlights LLM card and focuses Test connecti
   }
 });
 
-test("InterviewSettings resets DB LLM override via ConfirmDialog (zero window.confirm) and dispatches context event", async () => {
+test("InterviewSettings clears browser-local BYOK vault and dispatches interview-context-changed event", async () => {
   const env = setupBrowserEnv();
-  const requests = [];
-  let sourceState = "db";
   let contextEvents = 0;
   env.viewport.addEventListener("interview-context-changed", () => {
     contextEvents += 1;
   });
 
-  globalThis.fetch = async (url, options = {}) => {
-    const path = new URL(String(url), "http://localhost").pathname;
-    const method = options.method ?? "GET";
-    requests.push({ path, method });
+  // Pre-seed browser local vault
+  globalThis.localStorage.setItem(
+    "ib.local_byok.v1",
+    JSON.stringify({
+      version: 1,
+      llm: {
+        provider: "deepseek",
+        provider_id: "deepseek",
+        label: "DeepSeek Chat (V3)",
+        base_url: "https://api.deepseek.com/v1",
+        model: "deepseek-chat",
+        model_id: "local::deepseek::deepseek-chat",
+        api_key: "sk-local-clear-me",
+        capabilities: { vision: false, native_pdf: false, reasoning: false },
+      },
+      fast_llm: null,
+      extra_models: [],
+      tts: null,
+      asr: null,
+    }),
+  );
 
-    if (path.endsWith("/settings/llm") && method === "GET") {
+  globalThis.fetch = async (url) => {
+    const path = new URL(String(url), "http://localhost").pathname;
+    if (path.endsWith("/settings/models")) {
       return Response.json({
-        active: true,
-        provider: sourceState === "db" ? "custom" : "openai",
-        base_url: "https://api.example.com/v1",
-        model: sourceState === "db" ? "custom-model" : "env-default-model",
-        api_key_set: true,
-        source: sourceState,
+        default_model_id: null,
+        fast_model_id: null,
+        models: [],
+        browser_models: [],
+        edge_models: [],
+        server_models: [],
+        local_byok_only: true,
+        has_legacy_cloud_keys: false,
       });
-    }
-    if (path.endsWith("/settings/llm") && method === "DELETE") {
-      sourceState = "env";
-      return Response.json({ reset: true });
     }
     if (path.endsWith("/settings/overview")) {
       return Response.json({ account: { display_name: "Alice" }, counts: { memory: 0 } });
     }
     if (path.endsWith("/ops/health")) {
-      return Response.json({ ok: true, database: true, llm: { configured: true }, worker: { alive: true } });
+      return Response.json({ ok: true, database: true, llm: { configured: false }, worker: { alive: true } });
     }
     return Response.json({ items: [] });
   };
@@ -492,45 +531,17 @@ test("InterviewSettings resets DB LLM override via ConfirmDialog (zero window.co
       view = create(h(RouterProvider, { router }));
     });
 
-    const resetBtn = findButtonByText(view.root, /Reset to environment defaults/);
-    assert.ok(resetBtn, "Expected Reset button when source === 'db'");
-
-    // Open ConfirmDialog
+    assert.match(textContent(view.toJSON()), /Browser local storage/);
     await act(async () => {
-      resetBtn.props.onClick();
+      view.root.findByProps({ "data-testid": "toggle-advanced-section" }).props.onClick();
+    });
+    await act(async () => {
+      view.root.findByProps({ "data-testid": "clear-local-byok-btn" }).props.onClick();
     });
 
-    const dialog = view.root.findByProps({ role: "dialog" });
-    assert.equal(dialog.props["aria-modal"], "true");
-
-    // Cancel closes dialog without calling DELETE
-    const cancelBtn = findButtonByText(dialog, /^Cancel$/);
-    await act(async () => {
-      cancelBtn.props.onClick();
-    });
-    assert.equal(view.root.findAllByProps({ role: "dialog" }).length, 0);
-    assert.equal(requests.some((r) => r.method === "DELETE"), false);
-
-    // Reopen and confirm
-    await act(async () => {
-      findButtonByText(view.root, /Reset to environment defaults/).props.onClick();
-    });
-    const dialog2 = view.root.findByProps({ role: "dialog" });
-    const confirmBtn = findButtonByText(dialog2, /Reset defaults|Confirm/);
-    assert.ok(confirmBtn, "Expected confirm button in ConfirmDialog");
-    await act(async () => {
-      await confirmBtn.props.onClick();
-    });
-
-    assert.equal(view.root.findAllByProps({ role: "dialog" }).length, 0);
-    assert.equal(requests.filter((r) => r.path.endsWith("/settings/llm") && r.method === "DELETE").length, 1);
-    assert.ok(
-      requests.filter((r) => r.path.endsWith("/settings/llm") && r.method === "GET").length >= 2,
-      "Expected GET /settings/llm reload after reset",
-    );
-    assert.equal(contextEvents, 1);
-    assert.match(textContent(view.toJSON()), /Environment/);
-    assert.equal(findButtonByText(view.root, /Reset to environment defaults/), undefined);
+    assert.equal(globalThis.localStorage.getItem("ib.local_byok.v1"), null);
+    assert.ok(contextEvents >= 1, "Expected interview-context-changed event when clearing local BYOK");
+    assert.match(textContent(view.toJSON()), /Cleared all locally stored keys/);
   } finally {
     if (view) await act(async () => view.unmount());
     router.dispose();
@@ -1427,12 +1438,10 @@ test("MemoryPanel surfaces error and reloads if general candidate confirm succee
   }
 });
 
-test("InterviewSettings PUT /settings/llm save flow, confirmReset double-click guard, and reload failure after DELETE", async () => {
+test("InterviewSettings validates empty local API key before calling backend and supports legacy cloud BYOK one-click cleanup", async () => {
   const env = setupBrowserEnv();
   const requests = [];
-  let deleteCalls = 0;
-  let resolveDelete;
-  let failNextGetLlm = false;
+  let hasLegacy = true;
 
   globalThis.fetch = async (url, options = {}) => {
     const path = new URL(String(url), "http://localhost").pathname;
@@ -1440,38 +1449,21 @@ test("InterviewSettings PUT /settings/llm save flow, confirmReset double-click g
     const body = options.body ? JSON.parse(String(options.body)) : undefined;
     requests.push({ path, method, body });
 
-    if (path.endsWith("/settings/llm") && method === "GET") {
-      if (failNextGetLlm) {
-        return new Response(JSON.stringify({ detail: "Failed to reload config" }), {
-          status: 500,
-          headers: { "Content-Type": "application/json" },
-        });
-      }
+    if (path.endsWith("/settings/models") && method === "GET") {
       return Response.json({
-        active: true,
-        provider: "openai",
-        base_url: "https://api.openai.com/v1",
-        model: "gpt-4o-mini",
-        api_key_set: true,
-        source: "db",
+        default_model_id: null,
+        fast_model_id: null,
+        models: [],
+        browser_models: [],
+        edge_models: [],
+        server_models: [],
+        local_byok_only: true,
+        has_legacy_cloud_keys: hasLegacy,
       });
     }
-    if (path.endsWith("/settings/llm") && method === "PUT") {
-      return Response.json({
-        active: true,
-        provider: body.provider,
-        base_url: body.base_url,
-        model: body.model,
-        api_key_set: true,
-        source: "db",
-      });
-    }
-    if (path.endsWith("/settings/llm") && method === "DELETE") {
-      deleteCalls += 1;
-      await new Promise((resolve) => {
-        resolveDelete = resolve;
-      });
-      return Response.json({ reset: true });
+    if (path.endsWith("/settings/cloud-byok-cleanup") && method === "DELETE") {
+      hasLegacy = false;
+      return Response.json({ cleaned_count: 2 });
     }
     if (path.endsWith("/settings/overview")) {
       return Response.json({ account: { display_name: "Alice" }, counts: { memory: 0 } });
@@ -1499,71 +1491,25 @@ test("InterviewSettings PUT /settings/llm save flow, confirmReset double-click g
       view = create(h(RouterProvider, { router }));
     });
 
-    // Save flow: disabling all models is rejected client-side before PUT
-    const mini4oCheck = view.root
-      .findByProps({ "data-testid": "model-row-openai-gpt-4o-mini" })
-      .findByType("input");
-    const providerCard = view.root.findByProps({ "data-testid": "provider-pool-card-openai" });
-    const providerForm = providerCard.findByType("form");
+    // Empty API key rejected client-side before POST /settings/local-byok/test
     await act(async () => {
-      mini4oCheck.props.onChange({ target: { checked: false } });
+      await view.root.findByProps({ "data-testid": "local-byok-test-enable-btn" }).props.onClick();
     });
-    await act(async () => {
-      await providerForm.props.onSubmit({ preventDefault() {} });
-    });
-    assert.equal(requests.some((r) => r.method === "PUT"), false);
+    assert.equal(requests.some((r) => r.path.endsWith("/settings/local-byok/test")), false);
     assert.ok(view.root.findAllByProps({ role: "alert" }).length >= 1);
 
-    // Valid PUT /settings/llm succeeds, shows Saved, then clears notice on subsequent edit
-    const gpt41Check = view.root
-      .findByProps({ "data-testid": "model-row-openai-gpt-4.1" })
-      .findByType("input");
+    // Legacy cloud keys banner renders and one-click cleanup invokes DELETE /settings/cloud-byok-cleanup
+    const legacyBanner = view.root.findByProps({ "data-testid": "legacy-cloud-key-banner" });
+    const cleanupBtn = legacyBanner.findByType("button");
     await act(async () => {
-      gpt41Check.props.onChange({ target: { checked: true } });
+      await cleanupBtn.props.onClick();
     });
-    await act(async () => {
-      await view.root
-        .findByProps({ "data-testid": "provider-pool-card-openai" })
-        .findByType("form")
-        .props.onSubmit({ preventDefault() {} });
-    });
-    const putReq = requests.find((r) => r.path.endsWith("/settings/llm") && r.method === "PUT");
-    assert.deepEqual(putReq.body, {
-      provider: "openai",
-      base_url: "https://api.openai.com/v1",
-      model: "gpt-4.1",
-    });
-    assert.match(textContent(view.toJSON()), /Saved/);
-    await act(async () => {
-      view.root
-        .findByProps({ "data-testid": "model-row-openai-gpt-4.1-mini" })
-        .findByType("input")
-        .props.onChange({ target: { checked: true } });
-    });
-    assert.equal(textContent(view.toJSON()).includes("Saved"), false, "Editing input should clear stale Saved notice");
-
-    // Reset dialog: rapid double-click fires only 1 DELETE; reload failure suppresses green success notice
-    await act(async () => {
-      findButtonByText(view.root, /Reset to environment defaults/).props.onClick();
-    });
-    const dialog = view.root.findByProps({ role: "dialog" });
-    const confirmBtn = findButtonByText(dialog, /Reset defaults/);
-    failNextGetLlm = true;
-    await act(async () => {
-      const p1 = confirmBtn.props.onClick();
-      const p2 = confirmBtn.props.onClick();
-      resolveDelete();
-      await Promise.all([p1, p2]);
-    });
-
-    assert.equal(deleteCalls, 1, "Rapid double-click must only issue one DELETE /settings/llm");
-    const alerts = view.root.findAllByProps({ role: "alert" });
-    assert.ok(alerts.some((a) => textContent(a).includes("Failed to reload config")));
     assert.equal(
-      view.root.findAllByProps({ className: "ia-settings-inline-status" }).length,
-      0,
-      "Must not display green reset success notice when reload fails",
+      requests.filter((r) => r.path.endsWith("/settings/cloud-byok-cleanup") && r.method === "DELETE").length,
+      1,
     );
+    assert.match(textContent(view.toJSON()), /Removed 2 legacy cloud key/);
+    assert.equal(view.root.findAllByProps({ "data-testid": "legacy-cloud-key-banner" }).length, 0);
   } finally {
     if (view) await act(async () => view.unmount());
     router.dispose();

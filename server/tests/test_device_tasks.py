@@ -154,13 +154,15 @@ async def test_pairing_scopes_card_import_revocation_and_byok_handoff(
         )
         assert r_reuse.status_code in {400, 403, 404, 410}
 
-        # 3. Device token fetches BYOK bundle (Plan C)
+        # 3. Cloud BYOK push (Plan C) is deprecated/disabled — keys stay strictly local
         dev_headers = {"Authorization": f"Bearer {dev_token}"}
         r_byok = await client.get("/api/v1/devices/byok", headers=dev_headers)
         assert r_byok.status_code == 200, r_byok.text
         byok_body = r_byok.json()
-        assert byok_body["sync_enabled"] is True
-        assert byok_body["providers"][0]["api_key"] == "sk-byok-workspace-test-secret-123456"
+        assert byok_body["sync_enabled"] is False
+        assert byok_body["deprecated"] is True
+        assert byok_body["providers"] == []
+        assert "sk-byok-workspace-test-secret-123456" not in r_byok.text
 
         # 4. Device token can push ProjectCard v1 via `cards:write` scope
         card_payload = {

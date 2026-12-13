@@ -439,11 +439,6 @@ export function WorkspaceSwitcher() {
 
   if (!wsOpen) return null;
 
-  const sharedLlm = quota?.shared_llm;
-  const poolLimitNum = sharedLlm ? Math.max(0.01, Number.parseFloat(sharedLlm.daily_limit_cny) || 1) : 1;
-  const poolUsedNum = sharedLlm ? Math.max(0, Number.parseFloat(sharedLlm.used_today_cny) || 0) : 0;
-  const poolPct = Math.min(100, Math.round((poolUsedNum / poolLimitNum) * 100));
-
   return (
     <Modal title={t('shell.switchWorkspace')} onClose={() => setWsOpen(false)} size="lg">
       <div
@@ -464,51 +459,6 @@ export function WorkspaceSwitcher() {
           </span>
         )}
       </div>
-
-      {sharedLlm?.enabled && (
-        <div
-          className="card"
-          data-testid="cp-shared-llm-pool"
-          style={{ padding: 12, marginBottom: 12 }}
-        >
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
-            <strong style={{ fontSize: 13 }}>
-              {label('账号级共享模型日预算池', 'Account Shared LLM Daily Pool')}
-            </strong>
-            <span style={{ fontSize: 13, fontVariantNumeric: 'tabular-nums', fontWeight: 600 }}>
-              {`¥${sharedLlm.used_today_cny} / ¥${sharedLlm.daily_limit_cny}`}
-            </span>
-          </div>
-          <div
-            role="progressbar"
-            aria-valuenow={poolPct}
-            aria-valuemin={0}
-            aria-valuemax={100}
-            style={{
-              height: 6,
-              borderRadius: 999,
-              background: 'rgba(148, 163, 184, 0.25)',
-              overflow: 'hidden',
-              marginBottom: 6,
-            }}
-          >
-            <div
-              style={{
-                width: `${poolPct}%`,
-                height: '100%',
-                background: poolPct >= 90 ? '#ef4444' : '#6366f1',
-                transition: 'width 160ms ease',
-              }}
-            />
-          </div>
-          <div className="pop-item-sub">
-            {label(
-              '跨子空间汇总计算，绑定私有 BYOK 不占共享池',
-              'Aggregated across all owned workspaces; private BYOK keys bypass shared pool',
-            )}
-          </div>
-        </div>
-      )}
 
       {loading && <p>{t('shell.loadingWorkspaces')}</p>}
       {error && <p role="alert">{error}</p>}

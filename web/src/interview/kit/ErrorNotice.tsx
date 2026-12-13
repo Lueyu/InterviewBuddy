@@ -32,7 +32,7 @@ const FOCUSABLE_SELECTOR =
 
 function categoryLabel(category: string, english: boolean): string {
   const map: Record<string, [string, string]> = {
-    billing: ["计费与预算", "Billing & Budget"],
+    billing: ["模型调用策略", "Model Policy"],
     llm: ["模型连接与调用", "Model Connection"],
     llm_upstream: ["模型上游服务", "LLM Upstream"],
     model_config: ["模型配置", "Model Config"],
@@ -85,7 +85,6 @@ function buildDetailRows(err: StructuredError, english: boolean): DetailRow[] {
         : d.phase,
     false,
   );
-  push("daily_budget_cny", "日预算上限 (CNY)", "Daily budget (CNY)", d.daily_budget_cny);
   push("upstream_status", "上游状态码", "Upstream HTTP status", d.upstream_status);
   push("upstream_code", "上游错误码", "Upstream code", d.upstream_code);
   push("upstream_type", "上游错误类型", "Upstream type", d.upstream_type);
@@ -122,7 +121,6 @@ function buildDetailRows(err: StructuredError, english: boolean): DetailRow[] {
       false,
     );
   }
-  push("billing_call_id", "账本流水 ID", "Billing call ID", d.billing_call_id);
   return rows;
 }
 

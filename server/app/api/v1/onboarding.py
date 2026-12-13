@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from app.platform.runtime.product_boundary import require_new_pack
+from app.platform.runtime.profile import get_profile_defaults
 
 from datetime import datetime, timezone
 from typing import Literal
@@ -241,10 +242,11 @@ async def _build_state_payload(
         "llm": {
             "configured": llm_ready,
             "source": str(llm_cfg.get("source", "none")),
+            "storage": str(llm_cfg.get("storage") or llm_cfg.get("source", "none")),
             "provider": llm_cfg.get("provider") or None,
             "base_url": llm_cfg.get("base_url") or None,
             "model": llm_cfg.get("model") or None,
-            "daily_limit_cny": llm_cfg.get("daily_limit_cny"),
+            "local_byok_only": not get_profile_defaults().allows_cloud_byok_persistence,
             "preset_id": detect_preset_id(llm_cfg.get("provider"), llm_cfg.get("base_url")),
             "presets": serialize_presets(),
         },

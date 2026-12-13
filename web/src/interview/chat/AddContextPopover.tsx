@@ -147,16 +147,16 @@ export function AddContextPopover({
         <span>
           {visionSupported
             ? label(
-                `🟢 ${zhModelPrefix} 支持多模态视觉理解（可上传图表/Exhibit 截图与文档）`,
-                `🟢 ${enModelPrefix} supports multimodal vision (charts, exhibits, docs ready)`,
+                `${zhModelPrefix} 支持多模态视觉理解（可上传图表/Exhibit 截图与文档）`,
+                `${enModelPrefix} supports multimodal vision (charts, exhibits, docs ready)`,
               )
             : label(
                 effectiveRepoScan
-                  ? `🟡 ${zhModelPrefix} 仅支持纯文本：文档/压缩包/文件夹可用，图片视觉理解不可用`
-                  : `🟡 ${zhModelPrefix} 仅支持纯文本：PPTX/PDF 案例文档可用，Exhibit 图片视觉理解不可用`,
+                  ? `${zhModelPrefix} 仅支持纯文本：文档/压缩包/文件夹可用，图片视觉理解不可用`
+                  : `${zhModelPrefix} 仅支持纯文本：PPTX/PDF 案例文档可用，Exhibit 图片视觉理解不可用`,
                 effectiveRepoScan
-                  ? `🟡 ${enModelPrefix} is text-only: docs/archives/folders work; image vision unavailable`
-                  : `🟡 ${enModelPrefix} is text-only: PPTX/PDF decks work; exhibit image vision unavailable`,
+                  ? `${enModelPrefix} is text-only: docs/archives/folders work; image vision unavailable`
+                  : `${enModelPrefix} is text-only: PPTX/PDF decks work; exhibit image vision unavailable`,
               )}
         </span>
         {!visionSupported && (

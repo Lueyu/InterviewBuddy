@@ -347,10 +347,10 @@ test("desktop rail collapse toggles data-rail-collapsed, persists to localStorag
       0,
       "Collapsed rail should hide recent chats section",
     );
-    // Keep BrandEmblem and 5 converged primary nav links accessible in collapsed rail
+    // Keep BrandEmblem and 6 primary nav links (including direct /settings) accessible in collapsed rail
     assert.ok(view.root.findAllByProps({ "data-testid": "cp-brand-emblem" }).length >= 1);
     const railNavLinks = view.root.findByProps({ className: "ia-nav" }).findAllByType("a");
-    assert.equal(railNavLinks.length, 5);
+    assert.equal(railNavLinks.length, 6);
     for (const link of railNavLinks) {
       assert.ok(link.props.title, "Collapsed nav link must retain tooltip title");
       assert.ok(link.props["aria-label"], "Collapsed nav link must retain aria-label");

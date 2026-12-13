@@ -110,14 +110,9 @@ function spanPillText(span: OTelSpanNode, tone: VisualTone, isEn: boolean): stri
   }
   const cached = numAttr(attrs, det, "gen_ai.usage.cached_tokens", "cached_tokens");
   const prompt = numAttr(attrs, det, "gen_ai.usage.input_tokens", "prompt_tokens");
-  const savings = numAttr(attrs, det, "cache_savings_cny");
   if (tone === "cache-hit" && cached != null) {
     const pct = prompt && prompt > 0 ? Math.round((cached / prompt) * 100) : null;
-    const pctPart = pct != null ? `CACHE HIT ${pct}%` : `CACHED ${formatTok(cached)}`;
-    if (savings != null && savings > 0) {
-      return `${pctPart} · -¥${savings.toFixed(4)}`;
-    }
-    return pctPart;
+    return pct != null ? `CACHE HIT ${pct}%` : `CACHED ${formatTok(cached)}`;
   }
   const totalTok = numAttr(attrs, det, "gen_ai.usage.total_tokens", "total_tokens");
   if (totalTok != null && totalTok > 0) {
@@ -292,14 +287,8 @@ function GenAISpanTree({
           {cacheHitRate != null && (
             <span className="cp-otel-pill is-pass cp-tabular">
               {L(`缓存命中 ${Math.round(cacheHitRate * 100)}%`, `Cache ${Math.round(cacheHitRate * 100)}%`)}
-              {cacheSavingsCny != null && cacheSavingsCny > 0
-                ? L(` · 省 ¥${cacheSavingsCny.toFixed(4)}`, ` · -¥${cacheSavingsCny.toFixed(4)}`)
-                : ""}
             </span>
           )}
-          <span className="cp-otel-pill is-teal cp-tabular">
-            {formatCnyCost(totalCostCny, L("费用未知", "Cost unknown"))}
-          </span>
         </div>
       </div>
 
@@ -396,15 +385,6 @@ function GenAISpanTree({
                 {selInputTok != null || selCachedTok != null
                   ? `${selInputTok?.toLocaleString() ?? "—"} / ${selCachedTok?.toLocaleString() ?? "0"} tok`
                   : "—"}
-              </strong>
-            </div>
-            <div className="cp-otel-attr-cell">
-              <span className="cp-otel-attr-k">cost_cny</span>
-              <strong className="cp-otel-attr-v cp-tabular">
-                {formatCnyCost(selected.cost_cny, L("未知", "Unknown"))}
-                {selSavings != null && selSavings > 0
-                  ? L(` (省 ¥${selSavings.toFixed(4)})`, ` (saved ¥${selSavings.toFixed(4)})`)
-                  : ""}
               </strong>
             </div>
           </div>
