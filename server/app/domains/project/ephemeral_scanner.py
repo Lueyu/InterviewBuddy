@@ -478,16 +478,9 @@ async def scan_external_project_url(
 
 
 async def enrich_dossier_with_llm(
-    dossier: dict[str, Any],
-    raw_excerpt: str,
-    *,
-    workspace_id: int | None = None,
-    role_hint: str | None = None,
+    dossier: dict[str, Any], raw_excerpt: str, *, workspace_id: int | None = None, role_hint: str | None = None,
 ) -> dict[str, Any]:
-    """Optional deep LLM synthesis for ephemeral ZIP/resume uploads or non-repo URLs.
-
-    Gracefully returns the deterministic dossier unchanged if no LLM is configured or on any failure.
-    """
+    """Optional deep LLM synthesis for ephemeral uploads or non-repo URLs; fails closed when keyless."""
     fallback = {**dossier, "deep_synthesized": False, "generation_mode": "degraded_no_llm"}
     excerpt = (raw_excerpt or "").strip()[:10000]
     if len(excerpt) < 80:
