@@ -849,7 +849,7 @@ export function IngestProgressCard({
                   disabled={disabled || busy}
                   onClick={() => void handleCommitPreview()}
                 >
-                  {copy("确认保存到工作区", "Save to Workspace")}
+                  {copy("确认保存到个人资料库", "Save to Library")}
                 </button>
                 <button
                   type="button"
@@ -865,7 +865,7 @@ export function IngestProgressCard({
 
           {committed ? (
             <p className="cp-ingest-card__hint">
-              {copy("已脱敏保存至工作区，可在上下文面板随时查看。", "Saved cleanly to workspace.")}
+              {copy("已脱敏保存至个人资料库，可在上下文面板随时查看。", "Saved cleanly to your library.")}
             </p>
           ) : null}
         </div>

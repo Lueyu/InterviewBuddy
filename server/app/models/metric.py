@@ -28,6 +28,7 @@ class AgentMetric(Base):
     kind: Mapped[str] = mapped_column(String(48), default="llm")
     provider: Mapped[str | None] = mapped_column(String(48), nullable=True)
     model: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    transport: Mapped[str | None] = mapped_column(String(32), nullable=True)
     duration_ms: Mapped[int] = mapped_column(Integer, default=0)
     ttft_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)  # 首字节/首 token 延迟
     prompt_tokens: Mapped[int | None] = mapped_column(Integer, nullable=True)

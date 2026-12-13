@@ -529,7 +529,7 @@ export function runPublicSiteAndDocsSuite({ test, assert }: TestHarness): void {
       assert.equal(authStage.props['data-ib-theme'], 'night');
       assert.ok(renderer.root.findByProps({ 'data-testid': 'cp-auth-back-home' }));
       assert.ok(renderer.root.findByProps({ 'data-testid': 'cp-auth-open-docs' }));
-      assert.ok(renderer.root.findByProps({ 'data-testid': 'cp-auth-enter-demo' }));
+      assert.equal(renderer.root.findAllByProps({ 'data-testid': 'cp-auth-enter-demo' }).length, 0);
       assert.ok(renderer.root.findByProps({ 'data-testid': 'cp-auth-edge-pairing' }));
       act(() => renderer.unmount());
     });

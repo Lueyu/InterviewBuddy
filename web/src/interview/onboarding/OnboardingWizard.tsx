@@ -400,8 +400,8 @@ export function OnboardingWizard() {
           ok: true,
           latencyMs: res.latency_ms,
           message: text(
-            `连通验证成功 · ${res.model || modelName} · 首响延迟 ${res.latency_ms} ms · 已加密保存至当前工作区`,
-            `Connected · ${res.model || modelName} · ${res.latency_ms} ms · Encrypted & saved`,
+            `连通验证成功 · ${res.model || modelName} · 首响延迟 ${res.latency_ms} ms · 已保存`,
+            `Connected · ${res.model || modelName} · ${res.latency_ms} ms · Saved`,
           ),
         });
         await refresh();
@@ -462,10 +462,6 @@ export function OnboardingWizard() {
   }, [step, llmConfigured]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function uploadExperienceFile(file: File, redactedText?: string, source: 'file' | 'paste' = 'file'): Promise<boolean> {
-    if (state?.workspace?.is_demo) {
-      setExperienceUploadStatus(text('演示工作区只读，未上传或保存经历。', 'Demo is read-only. No experience was uploaded or saved.'));
-      return false;
-    }
     setUploadingExperienceFile(true);
     setExperienceUploadStatus(null);
     try {
@@ -505,10 +501,6 @@ export function OnboardingWizard() {
   async function handleStep4FilePick(files: FileList | null) {
     const file = files?.[0];
     if (!file || uploadingExperienceFile) return;
-    if (state?.workspace?.is_demo) {
-      setExperienceUploadStatus(text('演示工作区只读，未上传或保存经历。', 'Demo is read-only. No experience was uploaded or saved.'));
-      return;
-    }
     try {
       const isText = isPlainTextUploadFile(file);
       setPendingUploadFile({ file, previewText: isText ? await file.text() : null, isBinaryDeck: !isText, source: 'file' });
@@ -520,10 +512,6 @@ export function OnboardingWizard() {
   async function handleStep4Next(skipExperience = false) {
     if (uploadingExperienceFile || pendingUploadFile) return;
     if (!skipExperience && experienceDraft.trim() && experienceDraft !== savedExperienceDraft) {
-      if (state?.workspace?.is_demo) {
-        setExperienceUploadStatus(text('演示工作区只读，未上传或保存经历。', 'Demo is read-only. No experience was uploaded or saved.'));
-        return;
-      }
       setPendingUploadFile({ file: new File([experienceDraft], 'pasted-experience.txt', { type: 'text/plain' }), previewText: experienceDraft, isBinaryDeck: false, source: 'paste' });
       return;
     }
@@ -633,17 +621,17 @@ export function OnboardingWizard() {
               <span>
                 {session.account
                   ? text(
-                      `当前账号：${session.account.display_name || session.account.username} · 隔离工作区 ${session.activeWorkspace}`,
-                      `Account: ${session.account.display_name || session.account.username} · Workspace ${session.activeWorkspace}`,
+                      `当前账号：${session.account.display_name || session.account.username} · 个人独立档案`,
+                      `Account: ${session.account.display_name || session.account.username} · Private profile`,
                     )
                   : session.requireAccount
                     ? text(
-                        '云端账号已就绪检查 · Demo 工作区支持只读浏览，注册后可保存个人诊断档案与邀请码激活',
-                        'Cloud account check · Browse Demo read-only or register with optional invite code',
+                        '云端账号已就绪 · 登录后自动保存个人诊断档案与实证记录',
+                        'Cloud account ready · Sign in to persist your private evidence & progress',
                       )
                     : text(
-                        `当前工作区：${session.activeWorkspace}（本地自部署无需注册，可直接继续）`,
-                        `Workspace: ${session.activeWorkspace} (self-hosted local mode)`,
+                        '本地自部署模式 · 无需注册即可保存个人数据，直接继续',
+                        'Self-hosted local mode · No registration required, continue directly',
                       )}
               </span>
             </div>
@@ -720,8 +708,8 @@ export function OnboardingWizard() {
                 </div>
                 <p>
                   {text(
-                    '作答和个人材料保存在当前工作区。公共题目可在不同工作区使用。',
-                    'Answers and personal materials belong to the current workspace. Public questions can appear in multiple workspaces.',
+                    '你的作答和个人材料仅保存在个人账号下，默认隔离保护。',
+                    'Your answers and personal materials stay strictly isolated under your account.',
                   )}
                 </p>
               </div>
@@ -888,7 +876,7 @@ export function OnboardingWizard() {
 
             <div className="cp-ob-section">
               <span className="cp-ob-section-label">
-                {text('4. 要重点学习与考核的内容方向（多选或自定义，将直接生成工作区能力树与母题）', '4. Learning & assessment directions (multi-select or add custom)')}
+                {text('4. 要重点学习与考核的内容方向（多选或自定义，将直接生成专属能力树与母题）', '4. Learning & assessment directions (multi-select or add custom)')}
               </span>
               <div className="cp-ob-domain-grid">
                 {candidateDirections.map((label) => {
@@ -1020,8 +1008,8 @@ export function OnboardingWizard() {
               </h2>
               <p>
                 {text(
-                  '所有母题均经严格结构化 Schema 与逐项评分标准校验，仅保存在你当前的私有工作区题库中。',
-                  'Every question is validated against strict rubric schemas and saved exclusively in your private workspace.',
+                  '所有母题均经严格结构化 Schema 与逐项评分标准校验，仅保存在你当前的个人题库中。',
+                  'Every question is validated against strict rubric schemas and saved exclusively in your private question bank.',
                 )}
               </p>
             </div>
@@ -1057,8 +1045,8 @@ export function OnboardingWizard() {
                 <span>
                   {starterPack.message ||
                     text(
-                      '当前工作区暂未配置可用模型，因此保持纯净空题库（不塞入无关静态题）。进入工作台连接模型后，可在资料库一键生成专属母题包。',
-                      'No LLM is configured yet, so your workspace stays clean with zero unrelated static questions. Connect a model anytime in Settings to generate your starter pack.',
+                      '暂未配置可用模型，因此保持纯净空题库（不塞入无关静态题）。进入工作台连接本地模型后，可在资料库一键生成专属母题包。',
+                      'No local model is configured yet, so your bank stays clean with zero unrelated static questions. Connect a model anytime in Settings to generate your starter pack.',
                     )}
                 </span>
               </div>

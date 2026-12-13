@@ -8,7 +8,6 @@ import {
 } from './EditorialArtwork';
 import {
   enterFeynmanWorkspace,
-  enterReadonlyDemo,
   PublicNavbar,
 } from './PublicChrome';
 import { useEditorialTheme } from './editorialTheme';
@@ -396,15 +395,12 @@ Dynamic plugin execution is currently frozen (read-only).`,
                   <span>{text('开始免费伴学', 'Start Free Study')}</span>
                   <span aria-hidden="true">→</span>
                 </button>
-
-                <button
-                  type="button"
-                  data-testid="ib-hero-demo-btn"
+                <Link
+                  to="/docs"
                   className="ib-ed-btn-ghost ib-ed-btn-lg ib-ed-btn-pill"
-                  onClick={() => enterReadonlyDemo(navigate)}
                 >
-                  {text('试试免登录 Demo', 'Try Live Demo')}
-                </button>
+                  {text('阅读使用文档', 'Read Docs')}
+                </Link>
               </div>
             </div>
 

@@ -318,8 +318,8 @@ def _build_degraded_report(
             "tts_cost_cny": None,
             "asr_seconds": vm.get("asr_seconds"),
             "tts_chars": vm.get("tts_chars"),
-            "status": "UNKNOWN",
-            "reason": "缺少按本场调用关联的完整计费账本。",
+            "status": "TOKEN_ONLY",
+            "reason": "当前采用纯 Token 统计，无计费扣费。",
         },
     }
 
@@ -397,6 +397,29 @@ async def generate_voice_mock_battle_report(
 
     sys_prompt = _REPORT_SYSTEM_EN if language == "en" else _REPORT_SYSTEM_ZH
     llm_adapter = adapter or AgentAdapter()
+    async def _diag_degraded(reason_code: str, detail_msg: str = "") -> None:
+        try:
+            from app.ai.telemetry.diagnostics import record_diagnostic
+            from app.models.system_diagnostic import SystemDiagnostic
+
+            await record_diagnostic(
+                category="voice_mock",
+                severity="warning",
+                outcome=SystemDiagnostic.OUTCOME_FAILED,
+                error_code=f"VOICE_REPORT_{reason_code.upper()}"[:64],
+                workspace_id=ws.id,
+                model=str(llm_config.get("model") or "")[:120] or None,
+                summary={
+                    "headline": f"语音战报降级（{reason_code}）",
+                    "exam_id": exam_row.id,
+                    "session_id": sess_row.id,
+                    "reason": reason_code,
+                    "detail": detail_msg[:180],
+                },
+            )
+        except Exception:
+            pass
+
     try:
         result = await run_structured_completion(
             llm_adapter,
@@ -407,6 +430,8 @@ async def generate_voice_mock_battle_report(
             VoiceReportEval,
             cfg={**llm_config, "thinking": "disabled"},
             billing_scope=BillingScope(ws.id, f"voice_mock:{exam_row.id}:report"),
+            span_name="voice.battle_report",
+            prompt_bundle="voice.battle_report.v1",
             timeout=45.0,
             max_tokens=3200,
             inject_schema_hint=True,
@@ -414,33 +439,15 @@ async def generate_voice_mock_battle_report(
         )
     except BudgetPolicyError as exc:
         reason = "quota" if exc.status_code == 429 else "upstream"
-        return (
-            _build_degraded_report(
-                exam_row=exam_row, sess_row=sess_row, vm=vm, cal_results=cal_results,
-                degraded_reason=reason, rag_matches=rag_matches, grounding=grounding,
-            ),
-            grounding,
-            rag_matches,
-        )
+        await _diag_degraded(reason, type(exc).__name__)
+        return (_build_degraded_report(exam_row=exam_row, sess_row=sess_row, vm=vm, cal_results=cal_results, degraded_reason=reason, rag_matches=rag_matches, grounding=grounding), grounding, rag_matches)
     except OutboundPolicyError:
-        return (
-            _build_degraded_report(
-                exam_row=exam_row, sess_row=sess_row, vm=vm, cal_results=cal_results,
-                degraded_reason="denied", rag_matches=rag_matches, grounding=grounding,
-            ),
-            grounding,
-            rag_matches,
-        )
+        await _diag_degraded("denied", "OutboundPolicyError")
+        return (_build_degraded_report(exam_row=exam_row, sess_row=sess_row, vm=vm, cal_results=cal_results, degraded_reason="denied", rag_matches=rag_matches, grounding=grounding), grounding, rag_matches)
     except Exception as exc:
         _log.warning("Voice mock report LLM failed (%s)", type(exc).__name__)
-        return (
-            _build_degraded_report(
-                exam_row=exam_row, sess_row=sess_row, vm=vm, cal_results=cal_results,
-                degraded_reason="upstream", rag_matches=rag_matches, grounding=grounding,
-            ),
-            grounding,
-            rag_matches,
-        )
+        await _diag_degraded("upstream", type(exc).__name__)
+        return (_build_degraded_report(exam_row=exam_row, sess_row=sess_row, vm=vm, cal_results=cal_results, degraded_reason="upstream", rag_matches=rag_matches, grounding=grounding), grounding, rag_matches)
 
     if not result.ok or result.parsed is None:
         error = getattr(result.last_result, "error", None) or {}
@@ -451,14 +458,8 @@ async def generate_voice_mock_battle_report(
             reason = "quota"
         else:
             reason = "invalid_output" if result.validation_errors else "upstream"
-        return (
-            _build_degraded_report(
-                exam_row=exam_row, sess_row=sess_row, vm=vm, cal_results=cal_results,
-                degraded_reason=reason, rag_matches=rag_matches, grounding=grounding,
-            ),
-            grounding,
-            rag_matches,
-        )
+        await _diag_degraded(reason, str(code or ""))
+        return (_build_degraded_report(exam_row=exam_row, sess_row=sess_row, vm=vm, cal_results=cal_results, degraded_reason=reason, rag_matches=rag_matches, grounding=grounding), grounding, rag_matches)
 
     ev: VoiceReportEval = result.parsed
     usage = result.usage or getattr(result.last_result, "usage", None) or {}
@@ -518,14 +519,18 @@ async def generate_voice_mock_battle_report(
         "agent_sync": None,
         "retest_batch_proposal": None,
         "cost_summary": {
-            "total_cost_cny": round(llm_cost, 6) if llm_cost is not None else None,
-            "llm_cost_cny": round(llm_cost, 6) if llm_cost is not None else None,
-            "asr_cost_cny": None,
-            "tts_cost_cny": None,
-            "asr_seconds": vm.get("asr_seconds"),
-            "tts_chars": vm.get("tts_chars"),
-            "status": "PARTIAL" if llm_cost is not None else "UNKNOWN",
-            "reason": "仅记录评估模型 Token 计费。" if llm_cost is not None else "缺少按本场调用关联的完整计费账本。",
+            "total_cost_cny": None, "llm_cost_cny": None, "asr_cost_cny": None, "tts_cost_cny": None,
+            "asr_seconds": vm.get("asr_seconds"), "tts_chars": vm.get("tts_chars"),
+            "status": "TOKEN_ONLY", "reason": f"纯 Token 统计（{tokens_used} tokens，无计费）。",
         },
     }
+    try:
+        from app.ai.rsi.online_judge import enqueue_rsi_eval_job
+        await enqueue_rsi_eval_job(
+            target_kind="voice_report", target_id=f"voice_exam:{exam_row.id}", workspace_id=ws.id,
+            payload_snapshot={"exam_id": exam_row.id, "model": report["model_id"], "score": report["score"], "summary": report["executive_summary"][:600], "turns": len(answered_turns)},
+            session=session,
+        )
+    except Exception:
+        pass
     return report, grounding, rag_matches

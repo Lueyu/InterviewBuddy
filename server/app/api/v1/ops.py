@@ -205,38 +205,80 @@ async def _agent_block(session: AsyncSession, days: int = 14) -> dict:
     out["cache_hit_rate"] = hit_rate
     out["cache_savings_cny"] = savings_cny
     out["configured_cost_cny"] = round(sum(float(m.cost_cny or 0) for m in metrics if m.cost_basis == "configured_price"), 9)
-    out["unknown_cost_calls"] = sum(m.cost_basis != "configured_price" for m in metrics)
-    out["cost_basis"] = "unknown" if out["unknown_cost_calls"] else "configured_price"
-    out["cost_estimate_cny"] = None if out["unknown_cost_calls"] else out["configured_cost_cny"]
+    out["unknown_cost_calls"] = sum(m.cost_basis not in ("configured_price", "token_only") for m in metrics)
+    token_only_count = sum(m.cost_basis == "token_only" for m in metrics)
+    if out["unknown_cost_calls"]:
+        out["cost_basis"] = "unknown"
+    elif token_only_count and out["configured_cost_cny"] == 0:
+        out["cost_basis"] = "token_only"
+    else:
+        out["cost_basis"] = "configured_price"
+    out["cost_estimate_cny"] = None if (out["unknown_cost_calls"] or out["cost_basis"] == "token_only") else out["configured_cost_cny"]
     out["finish_reasons"] = [
         {"name": name, "count": int(count)}
         for name, count in Counter(m.finish_reason for m in metrics if m.finish_reason).most_common(8)
     ]
     out["stream_share"] = round(100.0 * sum(1 for m in metrics if m.stream) / total, 1)
-    by_model: dict = defaultdict(lambda: {"calls": 0, "errors": 0, "total_ms": 0, "tokens": 0, "cost": 0.0, "unknown_cost_calls": 0})
+    by_model: dict = defaultdict(lambda: {"calls": 0, "errors": 0, "total_ms": 0, "ttfts": [], "tokens": 0, "prompt_tokens": 0, "cached_tokens": 0, "transports": Counter(), "cost": 0.0, "unknown_cost_calls": 0})
+    by_transport: dict = defaultdict(lambda: {"calls": 0, "errors": 0, "total_ms": 0, "ttfts": [], "tokens": 0, "prompt_tokens": 0, "cached_tokens": 0})
     for m in metrics:
+        tr = getattr(m, "transport", None) or "server_env"
         bucket = by_model[m.model or "unknown"]
         bucket["calls"] += 1
         if not m.ok:
             bucket["errors"] += 1
         bucket["total_ms"] += int(m.duration_ms or 0)
+        if m.ttft_ms is not None:
+            bucket["ttfts"].append(int(m.ttft_ms))
         bucket["tokens"] += int(m.total_tokens or 0)
+        bucket["prompt_tokens"] += int(m.prompt_tokens or 0)
+        bucket["cached_tokens"] += int(getattr(m, "cached_tokens", 0) or 0)
+        bucket["transports"][tr] += 1
         if m.cost_basis == "configured_price":
             bucket["cost"] += float(m.cost_cny or 0)
-        else:
+        elif m.cost_basis != "token_only":
             bucket["unknown_cost_calls"] += 1
+
+        tb = by_transport[tr]
+        tb["calls"] += 1
+        if not m.ok:
+            tb["errors"] += 1
+        tb["total_ms"] += int(m.duration_ms or 0)
+        if m.ttft_ms is not None:
+            tb["ttfts"].append(int(m.ttft_ms))
+        tb["tokens"] += int(m.total_tokens or 0)
+        tb["prompt_tokens"] += int(m.prompt_tokens or 0)
+        tb["cached_tokens"] += int(getattr(m, "cached_tokens", 0) or 0)
     out["by_model"] = [
         {
             "model": name,
             "calls": b["calls"],
             "errors": b["errors"],
             "avg_ms": int(b["total_ms"] / b["calls"]) if b["calls"] else 0,
+            "p95_ttft_ms": _percentile(b["ttfts"], 0.95) if b["ttfts"] else None,
             "tokens": b["tokens"],
-            "cost_cny": round(b["cost"], 9) if not b["unknown_cost_calls"] else None,
+            "avg_tokens": int(b["tokens"] / b["calls"]) if b["calls"] else 0,
+            "cache_hit_rate": round(b["cached_tokens"] / b["prompt_tokens"], 4) if b["prompt_tokens"] > 0 else None,
+            "primary_transport": b["transports"].most_common(1)[0][0] if b["transports"] else "server_env",
+            "cost_cny": round(b["cost"], 9) if (not b["unknown_cost_calls"] and b["cost"] > 0) else None,
             "configured_cost_cny": round(b["cost"], 9), "unknown_cost_calls": b["unknown_cost_calls"],
         }
         for name, b in sorted(by_model.items(), key=lambda kv: -kv[1]["calls"])
     ][:10]
+    out["by_transport"] = [
+        {
+            "transport": tr_name,
+            "calls": tb["calls"],
+            "errors": tb["errors"],
+            "ok_rate": round(100.0 * (tb["calls"] - tb["errors"]) / tb["calls"], 1) if tb["calls"] else None,
+            "avg_ms": int(tb["total_ms"] / tb["calls"]) if tb["calls"] else 0,
+            "p95_ttft_ms": _percentile(tb["ttfts"], 0.95) if tb["ttfts"] else None,
+            "tokens": tb["tokens"],
+            "avg_tokens": int(tb["tokens"] / tb["calls"]) if tb["calls"] else 0,
+            "cache_hit_rate": round(tb["cached_tokens"] / tb["prompt_tokens"], 4) if tb["prompt_tokens"] > 0 else None,
+        }
+        for tr_name, tb in sorted(by_transport.items(), key=lambda kv: -kv[1]["calls"])
+    ]
 
     by_prompt: dict[str, dict] = defaultdict(lambda: {
         "calls": 0, "ok": 0, "durations": [], "ttfts": [], "prompt_tokens": 0, "cached_tokens": 0, "cost": 0.0,
@@ -393,7 +435,7 @@ async def _trend_block(session: AsyncSession, days: int = 14) -> list[dict]:
                         _DAY.label("day"),
                         func.count(AgentMetric.id),
                         func.sum(AgentMetric.cost_cny).filter(AgentMetric.cost_basis == "configured_price"),
-                        func.count(AgentMetric.id).filter(AgentMetric.cost_basis != "configured_price"),
+                        func.count(AgentMetric.id).filter(AgentMetric.cost_basis.not_in(("configured_price", "token_only", "replay_frozen"))),
                     )
                     .where(
                         AgentMetric.is_eval.is_(False),
@@ -709,6 +751,7 @@ async def ops_recent(
                 "kind": m.kind,
                 "model": m.model,
                 "provider": m.provider,
+                "transport": getattr(m, "transport", None) or "server_env",
                 "duration_ms": m.duration_ms,
                 "ttft_ms": m.ttft_ms,
                 "total_tokens": m.total_tokens,
@@ -718,6 +761,7 @@ async def ops_recent(
                 "error_kind": m.error_kind,
                 "finish_reason": m.finish_reason,
                 "stream": m.stream,
+                "trace_id": m.trace_id,
                 "created_at": m.created_at.isoformat() if m.created_at else None,
             }
             for m in rows
@@ -754,16 +798,58 @@ async def ops_health(
                 worker = {"last_seen": seen.isoformat(), "age_seconds": age, "alive": age < 120}
     except Exception:
         record_failure(FailureCode.OPS_WORKER)
-    llm = {"configured": False, "model": None}
+    llm = {"configured": False, "model": None, "source": "none", "byok_mode": "local_only"}
     try:
         from app.ai.llm.adapter import get_llm_config
+        from app.platform.runtime.profile import get_profile_defaults
 
+        defaults = get_profile_defaults()
         cfg = await get_llm_config()
-        llm = {"configured": bool(cfg), "model": (cfg or {}).get("model")}
+        has_key = bool(cfg and str(cfg.get("api_key") or "").strip() and str(cfg.get("source") or "none") != "none")
+        llm = {
+            "configured": has_key,
+            "model": (cfg or {}).get("model") if has_key else None,
+            "source": str((cfg or {}).get("source") or "none") if has_key else "none",
+            "byok_mode": "self_hosted_db" if defaults.allows_cloud_byok_persistence else "local_only",
+        }
     except Exception:
         record_failure(FailureCode.OPS_CONFIG)
-    return {"ok": db_ok, "database": db_ok, "llm": llm, "worker": worker,
-            "failure_signals": failure_snapshot()}
+
+    edge_fleet: dict = {"online_devices": 0, "total_local_models": 0, "avg_rtt_ms": None, "pending_rpcs": 0, "devices": []}
+    try:
+        from app.domains.devices.ws_hub import get_edge_ws_hub
+        from app.domains.devices.ws_telemetry import build_edge_fleet_summary
+
+        edge_fleet = build_edge_fleet_summary(get_edge_ws_hub())
+    except Exception:
+        pass
+
+    rsi_judge: dict = {"configured": False, "source": "none", "tripped": False, "daily_tokens": 0, "daily_max_tokens": 2_000_000, "skipped_no_key_jobs": 0}
+    try:
+        from app.ai.rsi.online_judge import check_judge_safety_fuse
+
+        fuse = await check_judge_safety_fuse(session)
+        rsi_judge = {
+            "configured": bool(fuse.get("judge_configured")),
+            "source": str(fuse.get("judge_source") or "none"),
+            "tripped": bool(fuse.get("tripped")),
+            "reason": fuse.get("reason"),
+            "daily_tokens": int(fuse.get("daily_tokens") or 0),
+            "daily_max_tokens": int(fuse.get("daily_max_tokens") or 2_000_000),
+            "skipped_no_key_jobs": int(fuse.get("skipped_no_key_jobs") or 0),
+        }
+    except Exception:
+        pass
+
+    return {
+        "ok": db_ok,
+        "database": db_ok,
+        "llm": llm,
+        "worker": worker,
+        "edge_fleet": edge_fleet,
+        "rsi_judge": rsi_judge,
+        "failure_signals": failure_snapshot(),
+    }
 
 
 @router.get("/ops/http-errors")
@@ -922,7 +1008,9 @@ class RsiExperimentCreate(BaseModel):
 
     slug: str = PydanticField(min_length=3, max_length=96, pattern=r"^[a-z0-9][a-z0-9._-]{2,95}$")
     tier: TypingLiteral["tier1_config", "tier2_release"] = "tier1_config"
-    target_domain: TypingLiteral["prompt", "react", "rag", "routing", "workflow", "scoring"]
+    target_domain: TypingLiteral[
+        "prompt", "react", "rag", "routing", "workflow", "scoring", "voice", "edge", "bugfix", "feedback"
+    ]
     hypothesis: str = PydanticField(min_length=5, max_length=2000)
     ledger_run_id: str | None = PydanticField(default=None, max_length=64)
     override_payload: dict = PydanticField(default_factory=dict)
@@ -974,6 +1062,106 @@ async def ops_rsi_overview(
     from app.ai.rsi.attribution import build_rsi_overview
 
     return await build_rsi_overview(session, days=days)
+
+
+@router.get("/ops/rsi/ledger")
+async def ops_rsi_ledger(
+    limit: int = Query(30, ge=1, le=100),
+    _owner=Depends(require_local_owner),
+):
+    """Owner-only read of the Git RSI dual-ledger (`docs/rsi/ledger.jsonl`) and per-domain cooldown status."""
+    import json
+    from pathlib import Path
+
+    repo_root = Path(__file__).resolve().parents[4]
+    ledger_path = repo_root / "docs" / "rsi" / "ledger.jsonl"
+    entries: list[dict] = []
+    if ledger_path.is_file():
+        for raw_line in ledger_path.read_text(encoding="utf-8", errors="replace").splitlines():
+            line = raw_line.strip()
+            if not line:
+                continue
+            try:
+                obj = json.loads(line)
+                if isinstance(obj, dict):
+                    entries.append(obj)
+            except Exception:
+                continue
+
+    now_utc = datetime.now(timezone.utc)
+    by_domain: dict[str, list[dict]] = defaultdict(list)
+    normalized_entries: list[dict] = []
+    for e in entries:
+        dom = str(e.get("target_domain") or e.get("domain") or "unknown")
+        verdict_val = str(e.get("verdict") or e.get("status") or "UNKNOWN").upper()
+        delta_text = str(e.get("metric_delta") or e.get("delta") or "").strip()
+        if not delta_text:
+            notes_str = str(e.get("notes") or "").strip()
+            if notes_str:
+                delta_text = notes_str[:160]
+            elif isinstance(e.get("metrics"), dict) and e["metrics"]:
+                parts = [
+                    f"{k}={v}"
+                    for k, v in list(e["metrics"].items())[:4]
+                    if k != "cost_cny"
+                ]
+                delta_text = " · ".join(parts)
+        norm = {
+            **e,
+            "domain": dom,
+            "target_domain": dom,
+            "verdict": verdict_val,
+            "metric_delta": delta_text or "--",
+        }
+        normalized_entries.append(norm)
+        by_domain[dom].append(norm)
+
+    domain_cooldowns: list[dict] = []
+    for dom, d_runs in sorted(by_domain.items()):
+        last = d_runs[-1]
+        last_status = str(last.get("verdict") or "").upper()
+        prev_status = str(d_runs[-2].get("verdict") or "").upper() if len(d_runs) >= 2 else ""
+        raw_until = last.get("cooldown_until")
+        cooldown_active = False
+        if raw_until:
+            try:
+                until_dt = datetime.fromisoformat(str(raw_until).replace("Z", "+00:00"))
+                if until_dt.tzinfo is None:
+                    until_dt = until_dt.replace(tzinfo=timezone.utc)
+                cooldown_active = until_dt > now_utc
+            except Exception:
+                cooldown_active = False
+        else:
+            cooldown_active = last_status == "ROLLED_BACK" or (
+                last_status == "DISCARDED" and prev_status == "DISCARDED"
+            )
+        domain_cooldowns.append({
+            "domain": dom,
+            "total_runs": len(d_runs),
+            "keep_count": sum(1 for r in d_runs if str(r.get("verdict") or "").upper() == "KEEP"),
+            "last_run_id": str(last.get("run_id") or ""),
+            "last_verdict": last_status or "UNKNOWN",
+            "in_cooldown": cooldown_active,
+            "cooldown_until": raw_until,
+        })
+
+    keep_total = sum(1 for r in normalized_entries if r["verdict"] == "KEEP")
+    discarded_total = sum(1 for r in normalized_entries if r["verdict"] == "DISCARDED")
+    rolled_back_total = sum(1 for r in normalized_entries if r["verdict"] == "ROLLED_BACK")
+    recent_runs = list(reversed(normalized_entries))[:limit]
+    return {
+        "exists": ledger_path.is_file(),
+        "total": len(normalized_entries),
+        "summary": {
+            "total": len(normalized_entries),
+            "keep": keep_total,
+            "discarded": discarded_total,
+            "rolled_back": rolled_back_total,
+            "cooldown_domains": sum(1 for d in domain_cooldowns if d["in_cooldown"]),
+        },
+        "domain_cooldowns": domain_cooldowns,
+        "runs": recent_runs,
+    }
 
 
 @router.get("/ops/rsi/experiments")
@@ -1113,3 +1301,52 @@ async def ops_rsi_pull(
         days=days,
         limit=limit,
     )
+
+
+@router.get("/ops/traces/{trace_ref}")
+async def ops_trace_detail(
+    trace_ref: str,
+    session: AsyncSession = Depends(get_session),
+    _owner=Depends(require_local_owner),
+):
+    """Owner-only cross-account OTel Trace lookup by numeric Trace.id, otel_trace_id, or short_code."""
+    from app.ai.telemetry.tracing import build_span_tree, derive_otel_trace_id, serialize_span_node
+
+    ref = trace_ref.strip()
+    if not ref:
+        raise HTTPException(404, detail="trace not found")
+    stmt = select(Trace).where(
+        (Trace.otel_trace_id == ref) | (Trace.short_code == ref)
+    )
+    if ref.isdigit():
+        stmt = select(Trace).where(
+            (Trace.id == int(ref)) | (Trace.otel_trace_id == ref) | (Trace.short_code == ref)
+        )
+    t = (await session.execute(stmt.order_by(Trace.id.desc()).limit(1))).scalar_one_or_none()
+    if t is None:
+        raise HTTPException(404, detail="trace not found")
+    redact = t.kind == "project_autopilot"
+    trace_hex = getattr(t, "otel_trace_id", None) or derive_otel_trace_id(t.id or t.short_code)
+    nodes = build_span_tree(
+        [
+            serialize_span_node(
+                s,
+                trace_started_at=t.started_at,
+                fallback_trace_id=trace_hex,
+                redact_cost=redact,
+            )
+            for s in sorted(t.spans, key=lambda x: x.id or 0)
+        ]
+    )
+    return {
+        "id": t.id,
+        "short_code": t.short_code,
+        "otel_trace_id": trace_hex,
+        "kind": t.kind,
+        "title": t.title,
+        "status": t.status,
+        "duration_ms": t.duration_ms,
+        "started_at": t.started_at.isoformat() if t.started_at else None,
+        "finished_at": t.finished_at.isoformat() if t.finished_at else None,
+        "spans": nodes,
+    }

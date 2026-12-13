@@ -332,6 +332,17 @@ export const evalTelemetryApi = {
       })}`,
     ),
 
+  patchFeedbackSnapshot: (
+    snapshotId: number,
+    payload: {
+      status: 'NEW' | 'TRIAGED' | 'IN_PROGRESS' | 'RESOLVED' | 'PROMOTED' | 'DISMISSED';
+      resolved_run_id?: string | null;
+      resolved_branch?: string | null;
+      resolved_note?: string | null;
+    },
+  ) =>
+    api.patch<EvalFeedbackSnapshot>(`/ops/eval/feedback-snapshots/${snapshotId}`, payload),
+
   resetWorkspace: (payload?: { seed_version?: string; confirm?: boolean; target_model?: string | null }) =>
     api.post<EvalWorkspaceResetResult>('/ops/eval/workspace/reset', {
       seed_version: payload?.seed_version ?? 'v1',

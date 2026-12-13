@@ -149,7 +149,12 @@ async def get_workspace_llm_config(
     edge_hit = resolve_edge_daemon_llm(workspace_id, slot=slot)
     if edge_hit is not None:
         return edge_hit
-    if workspace_id is not None and get_profile_defaults().allows_cloud_byok_persistence:
+    allow_db_byok = get_profile_defaults().allows_cloud_byok_persistence
+    if not allow_db_byok and workspace_id is not None:
+        from app.ai.llm.model_registry import _is_eval_workspace
+
+        allow_db_byok = await _is_eval_workspace(workspace_id, session=session)
+    if workspace_id is not None and allow_db_byok:
         reg_key = workspace_llm_registry_key(workspace_id)
         try:
             reg_row = await _read_setting_row(session, reg_key)

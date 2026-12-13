@@ -465,7 +465,6 @@ export function ExamConfiguration({
   }
 
   if (isMobile) {
-    const isDemoWs = getWorkspace() === "demo";
     const triggerVoiceMock = () => {
       if (onOpenVoiceMock) {
         onOpenVoiceMock(mobileVoiceMinutes);
@@ -595,7 +594,7 @@ export function ExamConfiguration({
             >
               {quickDecks.map((deck) => {
                 const busyThis = starting && startingDeckId === deck.id;
-                const disabled = deck.kind === "exam" && (starting || isDemoWs);
+                const disabled = deck.kind === "exam" && starting;
                 return (
                   <article
                     key={deck.id}
@@ -632,11 +631,9 @@ export function ExamConfiguration({
                         }
                       }}
                     >
-                      {deck.kind === "exam" && isDemoWs
-                        ? copy("演示模式仅可预览", "Demo preview only")
-                        : busyThis
-                          ? copy("正在抽题…", "Preparing…")
-                          : deck.cta}
+                      {busyThis
+                        ? copy("正在抽题…", "Preparing…")
+                        : deck.cta}
                     </button>
                   </article>
                 );

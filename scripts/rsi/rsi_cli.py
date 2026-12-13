@@ -290,6 +290,11 @@ _USER_CONFIG_ERROR_CODES = frozenset({
     "DEV_TOKEN_UNBOUND",
     "DEVELOPER_TIER_REQUIRED",
     "WORKSPACE_READ_ONLY",
+    "DEVICE_OFFLINE",
+    "DEVICE_REQUIRED",
+    "DAEMON_UPGRADE_REQUIRED",
+    "CLOUD_BYOK_STORAGE_DISABLED",
+    "SINGLE_WORKSPACE_ONLY",
 })
 
 _EXTERNAL_NOISE_ERROR_CODES = frozenset({
@@ -308,6 +313,7 @@ _EXTERNAL_NOISE_ERROR_CODES = frozenset({
     "NETWORK_ERROR",
     "NETWORK_OFFLINE",
     "TASK_INTERRUPTED_BY_RESTART",
+    "EDGE_RPC_TIMEOUT",
 })
 
 _REAL_BUG_INTERNAL_CODES = frozenset({
@@ -323,6 +329,9 @@ _REAL_BUG_INTERNAL_CODES = frozenset({
     "PROJECT_ANALYSIS_CONFIG_CHANGED",
     "PROJECT_ANALYSIS_VALIDATION_FAILED",
     "PROJECT_ANALYSIS_INTERNAL_ERROR",
+    "EDGE_LLM_ERROR",
+    "EDGE_RPC_ERROR",
+    "VOICE_REPORT_INVALID_OUTPUT",
 })
 
 _SEVERITY_WEIGHT = {"critical": 4.0, "error": 3.0, "warning": 1.5, "info": 1.0}
@@ -486,12 +495,12 @@ def classify_error_cluster(
             "reason": f"Deterministic server/frontend/worker failure (`{code}`, status={http_status}, severity={severity}).",
         }
 
-    # 5. Cross-user 4xx contract mismatch (e.g. broken frontend payload causing 422/400 across >=2 workspaces)
-    if http_status in {400, 404, 409, 422} and ws_cnt >= 2:
+    # 5. Repeated 4xx contract mismatch (cross-user OR >=3 occurrences in single-workspace mode)
+    if http_status in {400, 404, 409, 422} and (ws_cnt >= 2 or occ >= 3):
         return {
             "verdict_class": "REAL_BUG_CANDIDATE",
             "is_real_bug": True,
-            "reason": f"HTTP {http_status} (`{code}`) reproduced across {ws_cnt} distinct workspaces ({occ}x) — likely API/UI contract bug.",
+            "reason": f"HTTP {http_status} (`{code}`) reproduced {occ}x (workspaces={ws_cnt}) — likely API/UI contract bug.",
         }
 
     # 6. Unknown error-severity failure in backend worker or client
@@ -503,6 +512,8 @@ def classify_error_cluster(
         "exam_generation",
         "exam_scoring",
         "study_chat",
+        "voice_mock",
+        "edge_daemon",
     }:
         return {
             "verdict_class": "REAL_BUG_CANDIDATE",

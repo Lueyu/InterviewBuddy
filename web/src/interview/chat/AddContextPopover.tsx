@@ -51,7 +51,7 @@ export function AddContextPopover({
   const [projects, setProjects] = useState<Array<{ id: number; name: string }>>([]);
   const [projectQuery, setProjectQuery] = useState("");
   const [projectStatus, setProjectStatus] = useState<"loading" | "ready" | "error">("loading");
-  const readOnly = getWorkspace() === "demo";
+  const readOnly = false;
   const canAttach = Boolean(onAddContext);
 
   useEffect(() => {

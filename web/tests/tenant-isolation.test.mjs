@@ -4,7 +4,6 @@ import { createElement as h, useEffect } from "react";
 import { MemoryRouter } from "react-router-dom";
 import { act, create } from "react-test-renderer";
 import { AppStateProvider, useAppState } from "../src/components/AppState.tsx";
-import { WorkspaceSwitcher } from "../src/interview/WorkspaceSwitcherModal.tsx";
 import WorkspaceLogin from "../src/components/WorkspaceLogin.tsx";
 import {
   getSessionNamespaceKey,
@@ -155,11 +154,11 @@ test("beginCookieWorkspace wipes stale PAT so localFetch omits X-Api-Token and s
       return Response.json({ ok: true });
     },
     async ({ sessionStorage }) => {
-      // Legacy PAT session keeps backward-compatible storage keys
+      // Legacy PAT session keeps backward-compatible storage keys; demo coerces to personal
       beginLocalSession("personal", "pat-dev-token");
       assert.equal(workspaceStorageKey("draft"), "draft");
       switchWorkspace("demo");
-      assert.equal(workspaceStorageKey("draft"), "draft:demo");
+      assert.equal(workspaceStorageKey("draft"), "draft");
 
       // Cookie login for account 101 immediately wipes stale PAT token
       sessionStorage.setItem("cp-login-token", "leftover-pat-secret");
@@ -177,188 +176,29 @@ test("beginCookieWorkspace wipes stale PAT so localFetch omits X-Api-Token and s
       await localFetch("/settings/overview", {});
       assert.equal("X-Api-Token" in seenHeaders.at(-1), false);
 
-      // Account 101 vs Account 202 never share storage keys even on the same "demo" workspace
+      // Account 101 vs Account 202 never share storage keys even on the same workspace slug; "demo" coerces to "personal"
       switchWorkspace("demo");
-      assert.equal(getWorkspace(), "demo");
-      assert.equal(workspaceStorageKey("draft"), "cp:u:101:ws:demo:draft");
-      assert.equal(getSessionNamespaceKey(), "101:demo");
+      assert.equal(getWorkspace(), "personal");
+      assert.equal(workspaceStorageKey("draft"), "cp:u:101:ws:personal:draft");
+      assert.equal(getSessionNamespaceKey(), "101:personal");
 
       beginCookieWorkspace("u-bob", 202);
       switchWorkspace("demo");
-      assert.equal(workspaceStorageKey("draft"), "cp:u:202:ws:demo:draft");
-      assert.equal(getSessionNamespaceKey(), "202:demo");
-      assert.notEqual("cp:u:101:ws:demo:draft", workspaceStorageKey("draft"));
+      assert.equal(workspaceStorageKey("draft"), "cp:u:202:ws:personal:draft");
+      assert.equal(getSessionNamespaceKey(), "202:personal");
+      assert.notEqual("cp:u:101:ws:personal:draft", workspaceStorageKey("draft"));
     },
   );
 });
 
-test("WorkspaceSwitcher renders 2 / 3 quota, shared LLM pool bar, creates 3rd workspace via SPA switch, and locks at 3 / 3", async () => {
-  let workspacesState = [
-    { id: 11, name: "腾讯 · AI 产品经理", slug: "u-alice", is_demo: false, target_role: "AI 产品经理", target_level: "P6" },
-    { id: 12, name: "阿里 · 商业化策略", slug: "ws-ali", is_demo: false, target_role: "策略产品", target_level: "P6" },
-    { id: 2, name: "官方演示空间", slug: "demo", is_demo: true, read_only: true, target_role: "AI Agent 工程师" },
-  ];
-  let quotaState = {
-    max_workspaces: 3,
-    used_workspaces: 2,
-    shared_llm: {
-      enabled: true,
-      daily_limit_cny: "10.00",
-      used_today_cny: "3.50",
-    },
-  };
-  const apiCalls = [];
-  let assignedUrl = null;
-
+test("Single-workspace architecture: demo slug auto-coerces to personal and WorkspaceSwitcher modal is retired", async () => {
   await withMockBrowser(
-    async (url, init = {}) => {
-      const path = new URL(url).pathname;
-      const method = init.method || "GET";
-      apiCalls.push({ method, path, body: init.body ? JSON.parse(init.body) : null });
-
-      if (path.endsWith("/auth/me")) {
-        return Response.json({
-          authenticated: true,
-          auth_method: "password",
-          is_owner: false,
-          account: {
-            id: 101,
-            username: "alice",
-            display_name: "Alice",
-            is_owner: false,
-            account_tier: "standard",
-            has_password: true,
-            workspace_id: 11,
-            workspace_slug: "u-alice",
-            workspace_name: "腾讯 · AI 产品经理",
-          },
-          workspace: { id: 11, slug: "u-alice", name: "腾讯 · AI 产品经理", is_demo: false },
-          identities: [],
-        });
-      }
-
-      if (path.endsWith("/settings/workspaces") && method === "GET") {
-        return Response.json({
-          workspaces: workspacesState,
-          default_slug: "u-alice",
-          quota: quotaState,
-        });
-      }
-
-      if (path.endsWith("/settings/workspaces") && method === "POST") {
-        const body = JSON.parse(init.body);
-        const created = {
-          id: 13,
-          name: body.name,
-          slug: "ws-bytedance",
-          is_demo: false,
-          target_role: body.target_role || null,
-          target_level: body.target_level || null,
-        };
-        workspacesState = [
-          workspacesState[0],
-          workspacesState[1],
-          created,
-          workspacesState[2],
-        ];
-        quotaState = { ...quotaState, used_workspaces: 3 };
-        return Response.json({ workspace: created });
-      }
-
-      if (path.includes("/settings/workspaces/") && method === "DELETE") {
-        const id = Number(path.split("/").pop());
-        workspacesState = workspacesState.filter((w) => w.id !== id);
-        quotaState = { ...quotaState, used_workspaces: workspacesState.filter((w) => !w.is_demo).length };
-        return Response.json({ deleted: "ws-ali" });
-      }
-
-      return Response.json({});
-    },
-    async ({ mockWindow }) => {
-      mockWindow.location.assign = (to) => {
-        assignedUrl = to;
-      };
-
-      let appStateApi = null;
-      function OpenHelper() {
-        const st = useAppState();
-        appStateApi = st;
-        useEffect(() => {
-          st.setWsOpen(true);
-        }, []);
-        return h(WorkspaceSwitcher);
-      }
-
-      let tree;
-      act(() => {
-        tree = create(
-          h(
-            MemoryRouter,
-            { initialEntries: ["/chat"] },
-            h(WorkspaceLogin, { hideTopSignOut: true }, h(AppStateProvider, null, h(OpenHelper))),
-          ),
-        );
-      });
-      await flush();
-
-      const text1 = collectText(tree.toJSON());
-      // Quota badge 2 / 3
-      assert.match(text1, /已创建\s*2\s*\/\s*3\s*个空间|2\s*\/\s*3\s*workspaces/);
-      // Zero monetary billing / CNY daily pool clutter
-      assert.doesNotMatch(text1, /¥3\.50|日预算池/);
-      // Demo workspace READ-ONLY pill
-      assert.match(text1, /READ-ONLY|只读演示/);
-
-      // Fill & submit inline create form to create 3rd workspace
-      const createForm = tree.root.findByProps({ "data-testid": "cp-create-workspace-form" });
-      assert.ok(createForm);
-      const nameInput = tree.root.findByProps({ "data-testid": "cp-new-ws-name" });
-      const roleInput = tree.root.findByProps({ "data-testid": "cp-new-ws-role" });
-      act(() => {
-        nameInput.props.onChange({ target: { value: "字节跳动 · 商业化产品经理" } });
-        roleInput.props.onChange({ target: { value: "商业化产品经理" } });
-      });
-
-      const createBtn = tree.root.findByProps({ "data-testid": "cp-create-workspace-submit" });
-      assert.equal(createBtn.props.disabled, false);
-      await act(async () => {
-        await createBtn.props.onClick();
-      });
-      await flush();
-
-      // Switched cleanly via SPA without window.location.assign hard reload!
-      assert.equal(assignedUrl, null);
-      assert.equal(localWorkspace(), "ws-bytedance");
-      assert.ok(
-        apiCalls.some(
-          (c) =>
-            c.method === "POST" &&
-            c.path.endsWith("/settings/workspaces") &&
-            c.body?.name === "字节跳动 · 商业化产品经理" &&
-            c.body?.target_role === "商业化产品经理",
-        ),
-      );
-
-      // Re-open switcher at 3 / 3 and verify creation is disabled
-      await act(async () => {
-        appStateApi.setWsOpen(true);
-      });
-      await flush();
-
-      const text2 = collectText(tree.toJSON());
-      assert.match(text2, /已创建\s*3\s*\/\s*3\s*个空间|3\s*\/\s*3\s*workspaces/);
-      const lockedBtn = tree.root.findByProps({ "data-testid": "cp-create-workspace-submit" });
-      assert.equal(lockedBtn.props.disabled, true);
-
-      // Delete ws-ali and verify DELETE /settings/workspaces/12 is called
-      const deleteAliBtn = tree.root.findByProps({ "data-testid": "cp-delete-workspace-ws-ali" });
-      await act(async () => {
-        await deleteAliBtn.props.onClick();
-      });
-      await flush();
-      assert.ok(apiCalls.some((c) => c.method === "DELETE" && c.path.endsWith("/settings/workspaces/12")));
-
-      act(() => tree.unmount());
+    async () => Response.json({}),
+    async () => {
+      beginCookieWorkspace("u-alice", 101);
+      assert.equal(localWorkspace(), "u-alice");
+      switchWorkspace("demo");
+      assert.equal(localWorkspace(), "personal", "Demo slug must coerce to personal");
     },
   );
 });
@@ -498,8 +338,8 @@ test("AccountSecuritySection renders tier badge and explicit API_TOKEN Owner cla
       const beforeText = collectText(tree.toJSON());
       assert.match(beforeText, /开发者 Developer|Developer/);
       const summary = tree.root.findByProps({ "data-testid": "cp-tenant-isolation-summary" });
-      assert.match(summary.props.children, /u-alice/);
-      assert.match(summary.props.children, /非管理员账号最多可拥有 3|non-admin accounts can own up to 3/i);
+      assert.match(summary.props.children, /单账号独享专属学习档案|private profile per account/i);
+      assert.doesNotMatch(summary.props.children, /u-alice|最多可拥有 3/);
       assert.doesNotMatch(beforeText, /物理隔离|physical tenant isolation/i);
       assert.match(beforeText, /实例管理员（Owner）显式认领门禁|Explicit Instance Owner Claim Gate/);
 
@@ -519,7 +359,7 @@ test("AccountSecuritySection renders tier badge and explicit API_TOKEN Owner cla
 
       const afterText = collectText(tree.toJSON());
       assert.match(afterText, /实例管理员 Owner|Instance Owner/);
-      assert.match(afterText, /已成功认领|claimed Owner/i);
+      assert.match(afterText, /已成功升级为站点管理员|已成功认领|claimed Owner/i);
 
       act(() => tree.unmount());
     },
@@ -615,10 +455,11 @@ test("InterviewShell exposes cp-workspace-switcher-trigger with current workspac
       });
       await flush();
 
-      const trigger = tree.root.findByProps({ "data-testid": "cp-workspace-switcher-trigger" });
-      assert.match(collectText(trigger), /字节跳动 · 商业化PM/);
-      act(() => trigger.props.onClick());
-      assert.equal(stateRef.wsOpen, true);
+      assert.equal(tree.root.findAllByProps({ "data-testid": "cp-workspace-switcher-trigger" }).length, 0, "Workspace switcher trigger must not exist in single-space shell");
+      const accountBtn = tree.root.findByProps({ "data-testid": "cp-account-profile-trigger" });
+      assert.match(collectText(accountBtn), /Alice/);
+      act(() => accountBtn.props.onClick());
+      assert.equal(stateRef.wsOpen, false);
 
       act(() => tree.unmount());
     },

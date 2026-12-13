@@ -193,12 +193,25 @@ async def _resolve_effective_replay_cfg(
         eff = dict(cfg_override)
     else:
         from app.ai.llm.adapter.config_store import get_workspace_llm_config
+        from app.platform.runtime.edge_llm_bridge import resolve_edge_daemon_llm
+        from app.platform.runtime.local_byok import resolve_local_byok_llm
 
-        try:
-            eff = dict(await get_workspace_llm_config(workspace_id, is_owner=True))
-        except Exception:
-            eff = {}
-    if model_override:
+        eff = {}
+        if model_override:
+            if model_override.startswith("edge::"):
+                edge_hit = resolve_edge_daemon_llm(workspace_id, override_model_id=model_override)
+                if edge_hit is not None:
+                    eff = dict(edge_hit)
+            if not eff:
+                local_hit = resolve_local_byok_llm(override_model_id=model_override)
+                if local_hit is not None:
+                    eff = dict(local_hit)
+        if not eff:
+            try:
+                eff = dict(await get_workspace_llm_config(workspace_id, is_owner=True))
+            except Exception:
+                eff = {}
+    if model_override and not str(model_override).startswith("edge::"):
         eff["model"] = model_override
     elif not eff.get("model") and parent.model:
         eff["model"] = parent.model

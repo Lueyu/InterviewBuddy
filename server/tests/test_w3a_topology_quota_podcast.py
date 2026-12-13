@@ -66,7 +66,7 @@ def test_profile_defaults_cloud_vs_self_hosted(monkeypatch: pytest.MonkeyPatch) 
     assert cloud.security_tier == "hardened"
     assert cloud.daily_spend_fuse_cny is None
     assert cloud.require_account is True
-    assert cloud.demo_readonly is True
+    assert cloud.demo_readonly is False
     assert cloud.dreaming_default_enabled is False
     assert cloud.device_relay_repo_daily_limit is None
 
@@ -77,7 +77,7 @@ def test_profile_defaults_cloud_vs_self_hosted(monkeypatch: pytest.MonkeyPatch) 
     assert self_hosted.security_tier == "oss_local"
     assert self_hosted.daily_spend_fuse_cny is None
     assert self_hosted.require_account is False
-    assert self_hosted.demo_readonly is True
+    assert self_hosted.demo_readonly is False
     assert self_hosted.dreaming_default_enabled is True
     assert self_hosted.device_relay_repo_daily_limit is None
 
@@ -768,19 +768,19 @@ async def test_sandbox_device_required_demo_readonly_and_auth_onboarding_metadat
         assert ver.status_code == 403
         assert ver.json()["code"] == "DEVICE_REQUIRED"
 
-        # Demo read-only blocks archive-sessions
+        # Demo workspace is disabled & unreachable (404)
         demo_arch = await client.post(
             "/api/v1/runtime/storage-quota/archive-sessions",
             headers=_auth_headers("demo"),
             json={},
         )
-        assert demo_arch.status_code == 403
+        assert demo_arch.status_code == 404
 
-        # Auth providers expose T1 cloud require_account metadata
+        # Auth providers expose T1 cloud require_account metadata (demo_readonly disabled)
         prov = await client.get("/api/v1/auth/providers")
         assert prov.status_code == 200
         assert prov.json()["require_account"] is True
-        assert prov.json()["demo_readonly"] is True
+        assert prov.json()["demo_readonly"] is False
 
         # Invite code enforcement when configured in AppSetting
         db_session.add(

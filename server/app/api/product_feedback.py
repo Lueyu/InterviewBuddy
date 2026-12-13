@@ -153,6 +153,30 @@ async def submit(request: Request, db: AsyncSession, workspace_id: int) -> dict[
         row.status = "unknown"
     else:
         row.status = "sent"
+        delivery_mode = "smtp"
+        try:
+            from app.models.workspace import Workspace
+
+            ws = await db.get(Workspace, workspace_id)
+            if ws is not None:
+                snap = await persist_feedback_snapshot(
+                    db,
+                    workspace=ws,
+                    payload=FeedbackSnapshotInput(
+                        source_kind="global_feedback",
+                        route=_extract_referer_route(request),
+                        viewport="unknown",
+                        note=body.message,
+                        context_summary={
+                            "submission_id": str(body.submission_id),
+                            "delivery": "smtp",
+                        },
+                    ),
+                    commit=False,
+                )
+                snapshot_id = snap.id
+        except Exception:
+            pass
 
     status = row.status
     try:

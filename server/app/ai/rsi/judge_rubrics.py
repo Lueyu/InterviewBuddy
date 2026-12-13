@@ -8,6 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field
 RUBRIC_VERSION_CHAT = "rsi-chat-judge-v1"
 RUBRIC_VERSION_EXAM_GEN = "rsi-examgen-judge-v1"
 RUBRIC_VERSION_EXAM_SCORING = "rsi-scoring-judge-v1"
+RUBRIC_VERSION_VOICE_REPORT = "rsi-voice-report-judge-v1"
 
 ChatFailureTag = Literal[
     "hallucination",
@@ -33,6 +34,14 @@ ExamScoringFailureTag = Literal[
     "over_strict",
     "over_lenient",
     "verdict_mismatch",
+]
+
+VoiceReportFailureTag = Literal[
+    "ungrounded_claim",
+    "missing_code_evidence",
+    "generic_advice",
+    "score_mismatch",
+    "format_broken",
 ]
 
 
@@ -63,6 +72,16 @@ class ExamScoringJudgeResult(BaseModel):
     evidence_alignment: int = Field(ge=1, le=5)
     calibration_consistency: int = Field(ge=1, le=5)
     failure_tags: list[ExamScoringFailureTag] = Field(default_factory=list, max_length=5)
+    rationale: str = Field(min_length=1, max_length=600)
+
+
+class VoiceReportJudgeResult(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    transcript_grounding: int = Field(ge=1, le=5)
+    actionable_coaching: int = Field(ge=1, le=5)
+    diagnostic_depth: int = Field(ge=1, le=5)
+    failure_tags: list[VoiceReportFailureTag] = Field(default_factory=list, max_length=5)
     rationale: str = Field(min_length=1, max_length=600)
 
 
@@ -136,4 +155,12 @@ _EXAM_SCORING_JUDGE_SYSTEM = (
     "against question rubrics and evaluate evidence_alignment (scores justified by answer quotes) "
     "and calibration_consistency (1-5 integer scale). Keep rationale concise (<=300 chars). "
     "Return ONLY valid JSON matching the schema."
+)
+
+_VOICE_REPORT_JUDGE_SYSTEM = (
+    "You are an independent strict mock-interview battle-report auditor. Evaluate the generated voice "
+    "interview report across 3 dimensions (1-5 integer scale): transcript_grounding (grounded in real "
+    "candidate quotes and project/KB evidence without fabrication), actionable_coaching (concrete drills "
+    "and follow-up fixes), and diagnostic_depth (pinpoints engineering root gaps). Keep rationale "
+    "concise (<=300 chars). Return ONLY valid JSON matching the schema."
 )

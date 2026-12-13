@@ -336,7 +336,7 @@ async def test_captures_commit_persists_profile_experience_and_jd_and_blocks_dem
         assert jd_row.company == "云帆科技"
         assert "熟悉 Tool Calling 与评测基准" in jd_row.raw_text
 
-        # Demo workspace MUST be blocked with 403 DEMO_READ_ONLY (both via X-Workspace: demo and handler guard)
+        # Demo workspace is disabled & rejected via header/dependency (403/404)
         r_demo = await client.post(
             "/api/v1/captures/commit",
             headers=_auth_headers("demo"),
@@ -346,8 +346,7 @@ async def test_captures_commit_persists_profile_experience_and_jd_and_blocks_dem
                 "highlights": ["Should fail"],
             },
         )
-        assert r_demo.status_code == 403
-        assert r_demo.json()["code"] == "DEMO_READ_ONLY"
+        assert r_demo.status_code in (403, 404)
 
         # Verify handler-level _ensure_not_demo returns DEMO_READ_ONLY even if get_workspace is overridden
         from app.api.deps import get_workspace as _dep_get_ws

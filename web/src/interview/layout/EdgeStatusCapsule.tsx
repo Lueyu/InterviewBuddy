@@ -585,20 +585,6 @@ export function EdgeStatusCapsule({
     };
   }, [initialDevicesState, isDemo, refresh]);
 
-  if (isDemo && !isMobile) {
-    return (
-      <span
-        className="ib-v5-edge-capsule is-demo"
-        data-testid="edge-status-capsule"
-        data-status="demo"
-        title={label("只读 Demo 预览（不改写个人数据）", "Read-only Demo sandbox")}
-      >
-        <span className="ib-v5-edge-dot" aria-hidden="true" />
-        <span>{label("只读 Demo", "Read-Only Demo")}</span>
-      </span>
-    );
-  }
-
   const activeDevices = (state?.items ?? []).filter((d) => !d.revoked_at);
   const onlineDevice = activeDevices.find((d) => d.online);
   const isOnline = Boolean(onlineDevice);

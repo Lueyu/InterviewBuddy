@@ -118,7 +118,7 @@ test("localFetch attaches X-IB-Local-Model-Config for real workspaces and omits 
     captured.push({
       url: String(url),
       localByok: headers.get(LOCAL_BYOK_HEADER_NAME),
-      workspace: headers.get("X-Workspace-Id"),
+      workspace: headers.get("X-Workspace"),
     });
     return Response.json({ ok: true });
   };
@@ -142,7 +142,8 @@ test("localFetch attaches X-IB-Local-Model-Config for real workspaces and omits 
 
     switchLocalWorkspace("demo", { silent: true });
     await localFetch("/settings/models");
-    assert.equal(captured[1].localByok, null, "Must NEVER send user local BYOK keys in demo workspace");
+    assert.equal(captured[1].workspace, "personal", "Demo mode is removed: demo workspace coerces cleanly to personal");
+    assert.ok(captured[1].localByok, "Coerced personal workspace retains local BYOK config");
   } finally {
     switchLocalWorkspace("personal", { silent: true });
     clearLocalByokVault();

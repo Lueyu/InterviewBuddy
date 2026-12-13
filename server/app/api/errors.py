@@ -211,8 +211,9 @@ class ErrorCounts:
 
     def snapshot(self):
         with self._lock:
+            counts = dict(self._counts)
             return {"scope": "application_process", "pid": os.getpid(), "started_at": self.started_at,
-                    "reset": "process restart", "durable": False, "counts": dict(self._counts)}
+                    "reset": "process restart", "durable": False, "total": sum(counts.values()), "counts": counts}
 
 
 class ResponsePhase(Enum):

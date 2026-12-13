@@ -27,10 +27,13 @@ from app.ai.rsi.judge_rubrics import (
     RUBRIC_VERSION_CHAT,
     RUBRIC_VERSION_EXAM_GEN,
     RUBRIC_VERSION_EXAM_SCORING,
+    RUBRIC_VERSION_VOICE_REPORT,
     StudyChatJudgeResult,
+    VoiceReportJudgeResult,
     _CHAT_JUDGE_SYSTEM,
     _EXAM_GEN_JUDGE_SYSTEM,
     _EXAM_SCORING_JUDGE_SYSTEM,
+    _VOICE_REPORT_JUDGE_SYSTEM,
     infer_model_family,
     is_same_model_family,
 )
@@ -58,7 +61,7 @@ def _utc8_day_start(now: datetime | None = None) -> datetime:
 
 async def enqueue_rsi_eval_job(
     *,
-    target_kind: Literal["study_chat", "exam_generation", "exam_scoring"],
+    target_kind: Literal["study_chat", "exam_generation", "exam_scoring", "voice_report"],
     target_id: str | int,
     workspace_id: int | None,
     payload_snapshot: Mapping[str, Any],
@@ -120,7 +123,7 @@ async def enqueue_rsi_eval_job(
 
 
 async def check_judge_safety_fuse(session: AsyncSession, *, now: datetime | None = None) -> dict[str, Any]:
-    """Check hourly call volume, UTC+8 daily CNY cap, and daily token cap against runaway loops."""
+    """Check hourly call volume, daily token cap, and Judge credential availability."""
     settings = get_settings()
     cur = now or _utc_now()
     hour_ago = cur - timedelta(hours=1)
@@ -137,17 +140,6 @@ async def check_judge_safety_fuse(session: AsyncSession, *, now: datetime | None
         )
         or 0
     )
-    daily_cost = float(
-        (
-            await session.scalar(
-                select(func.coalesce(func.sum(RsiOnlineEval.cost_cny), 0.0)).where(
-                    RsiOnlineEval.is_eval.is_(False),
-                    RsiOnlineEval.created_at >= day_start,
-                )
-            )
-        )
-        or 0.0
-    )
     daily_tokens = int(
         (
             await session.scalar(
@@ -158,6 +150,25 @@ async def check_judge_safety_fuse(session: AsyncSession, *, now: datetime | None
             )
         )
         or 0
+    )
+    skipped_no_key_jobs = int(
+        (
+            await session.scalar(
+                select(func.count(RsiEvalJob.id)).where(
+                    RsiEvalJob.is_eval.is_(False),
+                    RsiEvalJob.status == RsiEvalJob.STATUS_SKIPPED_NO_KEY,
+                    RsiEvalJob.created_at >= day_start,
+                )
+            )
+        )
+        or 0
+    )
+    judge_cfg, _ = await resolve_judge_llm_config()
+    judge_configured = bool(judge_cfg and judge_cfg.get("api_key"))
+    judge_source = (
+        "dedicated_env"
+        if (settings.rsi_judge_model and settings.rsi_judge_api_key and settings.rsi_judge_base_url)
+        else ("server_fallback" if judge_configured else "none")
     )
     max_calls = int(settings.rsi_judge_hourly_max_calls)
     max_tokens = int(getattr(settings, "rsi_judge_daily_max_tokens", 2_000_000))
@@ -176,6 +187,9 @@ async def check_judge_safety_fuse(session: AsyncSession, *, now: datetime | None
         "daily_max_cny": None,
         "daily_tokens": daily_tokens,
         "daily_max_tokens": max_tokens,
+        "judge_configured": judge_configured,
+        "judge_source": judge_source,
+        "skipped_no_key_jobs": skipped_no_key_jobs,
     }
 
 
@@ -248,6 +262,8 @@ def _rubric_spec_for_kind(target_kind: str) -> tuple[str, str, type[BaseModel]]:
         return RUBRIC_VERSION_EXAM_GEN, _EXAM_GEN_JUDGE_SYSTEM, ExamGenJudgeResult
     if target_kind == "exam_scoring":
         return RUBRIC_VERSION_EXAM_SCORING, _EXAM_SCORING_JUDGE_SYSTEM, ExamScoringJudgeResult
+    if target_kind == "voice_report":
+        return RUBRIC_VERSION_VOICE_REPORT, _VOICE_REPORT_JUDGE_SYSTEM, VoiceReportJudgeResult
     return RUBRIC_VERSION_CHAT, _CHAT_JUDGE_SYSTEM, StudyChatJudgeResult
 
 
@@ -282,6 +298,19 @@ def _compute_scores(target_kind: str, parsed: BaseModel) -> tuple[float, dict[st
         }
         overall = round((dims["evidence_alignment"] + dims["calibration_consistency"]) / 2.0, 2)
         return overall, dims
+    if isinstance(parsed, VoiceReportJudgeResult):
+        dims = {
+            "transcript_grounding": int(parsed.transcript_grounding),
+            "actionable_coaching": int(parsed.actionable_coaching),
+            "diagnostic_depth": int(parsed.diagnostic_depth),
+        }
+        overall = round(
+            0.40 * dims["transcript_grounding"]
+            + 0.30 * dims["actionable_coaching"]
+            + 0.30 * dims["diagnostic_depth"],
+            2,
+        )
+        return overall, dims
     return 3.0, {}
 
 
@@ -314,9 +343,9 @@ async def evaluate_rsi_job(
         cfg, same_family = await resolve_judge_llm_config(target_model=target_model)
 
     if not cfg:
-        # No LLM available; keep QUEUED (requeue without burning attempts) so configured setups can process later.
-        job.status = RsiEvalJob.STATUS_QUEUED
-        job.attempts = max(0, int(job.attempts or 1) - 1)
+        # Explicit terminal status instead of infinite QUEUED spin when cloud has no server-side Judge key.
+        job.status = RsiEvalJob.STATUS_SKIPPED_NO_KEY
+        job.error_message = "NO_JUDGE_CREDENTIALS"
         job.lease_owner = None
         job.lease_until = None
         job.updated_at = now
@@ -400,19 +429,7 @@ async def evaluate_rsi_job(
         if isinstance(usage, Mapping)
         else 0
     )
-    cost_cny = float(getattr(structured, "cost_cny", None) or 0.0)
-    if cost_cny <= 0.0:
-        last_res = getattr(structured, "last_result", None)
-        last_meta = getattr(last_res, "meta", None) if last_res is not None else None
-        if isinstance(last_meta, Mapping) and isinstance(last_meta.get("cost_cny"), (int, float)):
-            cost_cny = float(last_meta["cost_cny"])
-    if cost_cny <= 0.0 and (prompt_tokens > 0 or completion_tokens > 0):
-        settings = get_settings()
-        in_p = float(getattr(settings, "rsi_judge_input_price_cny_per_million", 0.0) or 0.0)
-        out_p = float(getattr(settings, "rsi_judge_output_price_cny_per_million", 0.0) or 0.0)
-        if in_p > 0.0 or out_p > 0.0:
-            cost_cny = (prompt_tokens * in_p + completion_tokens * out_p) / 1_000_000.0
-    cost_cny = round(max(0.0, cost_cny), 9)
+    cost_cny = 0.0
 
     ev = RsiOnlineEval(
         job_id=job.id,

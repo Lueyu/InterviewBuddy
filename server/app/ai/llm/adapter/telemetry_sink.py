@@ -42,11 +42,30 @@ async def resolve_workspace_is_eval(workspace_id: int | None, session: Any | Non
         return False
 
 
+def resolve_metric_transport(cfg: dict[str, Any] | None) -> str:
+    """Classify the credential/transport path (`browser_local`, `edge_daemon`, `self_hosted_db`, `server_env`)."""
+    if not isinstance(cfg, dict):
+        return "server_env"
+    explicit = str(cfg.get("transport") or "").strip().lower()
+    if explicit == "edge_daemon":
+        return "edge_daemon"
+    storage = str(cfg.get("storage") or "").strip().lower()
+    source = str(cfg.get("source") or "").strip().lower()
+    if storage == "browser_local" or source == "local_byok":
+        return "browser_local"
+    if storage == "local_keychain" or source == "edge_daemon":
+        return "edge_daemon"
+    if source == "byok":
+        return "self_hosted_db"
+    return "server_env"
+
+
 async def write_agent_metric(
     *,
     kind: str,
     provider: str | None,
     model: str | None,
+    transport: str | None = None,
     duration_ms: int,
     ttft_ms: int | None,
     usage: dict[str, int],
@@ -99,6 +118,7 @@ async def write_agent_metric(
         kind=(kind or "llm")[:48],
         provider=(provider or "")[:48] or None,
         model=(model or "")[:120] or None,
+        transport=(transport or "")[:32] or None,
         duration_ms=int(duration_ms),
         ttft_ms=int(ttft_ms) if ttft_ms is not None else None,
         prompt_tokens=usage.get("prompt_tokens"),

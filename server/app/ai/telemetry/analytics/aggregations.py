@@ -262,7 +262,7 @@ async def build_diagnostics_analytics(
             ),
             "evidence_tag": f"finish_reason=length ({length_trunc_n})",
             "filter_hint": {"category": "exam_generation"},
-            "related_files": ["server/app/services/live_exam_tasks.py"],
+            "related_files": ["server/app/domains/assessment/jobs.py"],
         })
 
     if top_failing_fields:
@@ -280,8 +280,8 @@ async def build_diagnostics_analytics(
                 "evidence_tag": f"{top_f['field']} × {top_f['count']}",
                 "filter_hint": {"category": "exam_generation", "search": top_f["field"].split(":")[0]},
                 "related_files": [
-                    "server/app/services/interview_exam.py",
-                    "server/app/services/prompt_registry.py",
+                    "server/app/domains/assessment/exams/generator.py",
+                    "server/app/ai/prompts/registry.py",
                 ],
             })
 
@@ -298,7 +298,7 @@ async def build_diagnostics_analytics(
             ),
             "evidence_tag": f"bank_fallback_pass={bank_pass}",
             "filter_hint": {"category": "exam_generation", "outcome": "bank_fallback_pass"},
-            "related_files": ["server/app/services/interview_exam.py", "server/app/services/live_exam_tasks.py"],
+            "related_files": ["server/app/domains/assessment/exams/generator.py", "server/app/domains/assessment/jobs.py"],
         })
 
     if billing_overruns["count"] > 0:
@@ -313,7 +313,7 @@ async def build_diagnostics_analytics(
             ),
             "evidence_tag": f"billing_overrun × {billing_overruns['count']}",
             "filter_hint": {"category": "billing_overrun"},
-            "related_files": ["server/app/services/private_model_billing.py"],
+            "related_files": ["server/app/ai/llm/billing/ledger.py"],
         })
 
     if top_repairs_applied:
@@ -329,7 +329,7 @@ async def build_diagnostics_analytics(
             ),
             "evidence_tag": f"{top_r['repair']} × {top_r['count']}",
             "filter_hint": {"category": "exam_generation"},
-            "related_files": ["server/app/services/interview_exam.py"],
+            "related_files": ["server/app/domains/assessment/exams/generator.py"],
         })
 
     if not any(i["severity"] in ("critical", "warning") for i in auto_insights):
@@ -348,7 +348,7 @@ async def build_diagnostics_analytics(
             ),
             "evidence_tag": f"window={days}d",
             "filter_hint": {},
-            "related_files": ["server/app/services/diagnostics.py"],
+            "related_files": ["server/app/ai/telemetry/diagnostics.py"],
         })
 
     available_models = sorted({r.model for r in rows if r.model})

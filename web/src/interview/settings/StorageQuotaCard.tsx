@@ -38,7 +38,7 @@ export function StorageQuotaCard() {
       }
     } catch (err) {
       if (!signal?.aborted) {
-        setError(err instanceof Error ? err.message : "无法获取工作区存储配额");
+        setError(err instanceof Error ? err.message : "无法获取账号存储配额");
       }
     } finally {
       if (!signal?.aborted) {
@@ -94,7 +94,7 @@ export function StorageQuotaCard() {
           <p style={{ margin: "4px 0 0", fontSize: "12px", opacity: 0.75 }}>
             {quota
               ? quotaMb !== null
-                ? `当前工作区已用 ${formatBytes(quota.used_bytes)} / ${quotaMb} MB（${pct}%）`
+                ? `当前已用 ${formatBytes(quota.used_bytes)} / ${quotaMb} MB（${pct}%）`
                 : `本地模式不限配额 · 当前已用 ${formatBytes(quota.used_bytes)}`
               : loading
                 ? "正在读取存储占用..."

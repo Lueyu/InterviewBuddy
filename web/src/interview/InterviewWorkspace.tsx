@@ -1,6 +1,5 @@
 import { lazy, Suspense } from "react";
 import { Navigate, Route, Routes } from "react-router-dom";
-import { WorkspaceSwitcher } from "./WorkspaceSwitcherModal";
 import { getWorkspace } from "../api/client";
 import { useLocale } from "../i18n";
 import ChatWorkspace from "./chat/ChatWorkspace";
@@ -38,7 +37,7 @@ export default function InterviewWorkspace() {
             <div
               className="cp-workspace-suspense"
               role="status"
-              aria-label={english ? "Loading workspace…" : "正在打开工作区…"}
+              aria-label={english ? "Loading workbench…" : "正在打开工作台…"}
             >
               <SkeletonCard lines={3} />
             </div>
@@ -92,7 +91,6 @@ export default function InterviewWorkspace() {
           </OnboardingProvider>
         </Suspense>
       </ErrorBoundary>
-      <WorkspaceSwitcher />
     </InterviewAppearance>
   );
 }

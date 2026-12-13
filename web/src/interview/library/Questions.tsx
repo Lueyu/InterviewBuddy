@@ -378,7 +378,7 @@ export default function Questions() {
                 {(
                   [
                     { id: "all", label: "全部" },
-                    { id: "mine", label: "工作区" },
+                    { id: "mine", label: "我的题目" },
                     { id: "favorites", label: "已收藏" },
                   ] as const
                 ).map((s) => (
@@ -428,7 +428,7 @@ export default function Questions() {
                 }}
               >
                 <option value="all">全部题目</option>
-                <option value="mine">工作区题目</option>
+                <option value="mine">我的题目</option>
                 <option value="favorites">此浏览器收藏</option>
               </select>
               <select

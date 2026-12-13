@@ -21,9 +21,10 @@ test("Wave 6C zero-defect closure: dynamic telemetry origin + demo skip, non-ove
   assert.match(telemetryTs, /apiBaseUrl\(\)/);
   assert.match(telemetryTs, /isReadonlyDemoActive\(\)/);
 
-  // 2. AuthGate switches synchronously to demo workspace before firing authApi.me()
-  assert.match(authGateTsx, /new URLSearchParams\(nav\.search\)\.get\('demo'\)\s*===\s*'1'/);
-  assert.match(authGateTsx, /switchLocalWorkspace\('demo'/);
+  // 2. AuthGate removes read-only demo bypass and auto-heals stale demo workspace to personal
+  assert.doesNotMatch(authGateTsx, /new URLSearchParams\(nav\.search\)\.get\('demo'\)\s*===\s*'1'/);
+  assert.doesNotMatch(authGateTsx, /switchLocalWorkspace\('demo'/);
+  assert.match(authGateTsx, /cur === 'demo' \? 'personal' : cur/);
 
   // 3. InterviewShell removes duplicate legacy DeviceStatusBar and duplicate far-right .ia-theme toggle
   assert.doesNotMatch(shellTsx, /<DeviceStatusBar\s*\/>/);

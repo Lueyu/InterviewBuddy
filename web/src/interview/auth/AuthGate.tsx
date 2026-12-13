@@ -208,18 +208,6 @@ function AuthGateCore({
   const text = (zh: string, en: string) => (english ? en : zh);
 
   const isExplicitAuthRoute = nav.pathname === '/login' || nav.pathname === '/register';
-  // A tab change drops ?demo=1. Keep the selected read-only workspace through
-  // navigation, while explicit login and registration still open the auth flow.
-  const wantsDemo = !isExplicitAuthRoute && (
-    new URLSearchParams(nav.search).get('demo') === '1' || localWorkspace() === 'demo'
-  );
-  if (wantsDemo && localWorkspace() !== 'demo') {
-    try {
-      switchLocalWorkspace('demo', { silent: true });
-    } catch {
-      /* ignore storage errors */
-    }
-  }
 
   const initialReady = !requiresLocalLogin || hasStoredPatSession();
   const [ready, setReady] = useState(initialReady);
@@ -233,18 +221,21 @@ function AuthGateCore({
     isReset: boolean;
   } | null>(null);
   const [wechatOpen, setWechatOpen] = useState(false);
-  const [activeWorkspace, setActiveWorkspace] = useState<string>(() => localWorkspace());
+  const [activeWorkspace, setActiveWorkspace] = useState<string>(() => {
+    const cur = localWorkspace();
+    return cur === 'demo' ? 'personal' : cur;
+  });
   const [accountScope, setAccountScope] = useState<string>(() => localAccountScope());
 
   useEffect(() => {
-    if (activeWorkspace && activeWorkspace !== 'demo') {
+    if (localWorkspace() === 'demo') {
       try {
-        globalThis.sessionStorage?.setItem?.('cp-last-personal-ws', activeWorkspace);
+        switchLocalWorkspace('personal', { silent: true });
       } catch {
         /* storage optional */
       }
     }
-  }, [activeWorkspace]);
+  }, []);
 
   useEffect(() => {
     if (typeof window === 'undefined' || typeof window.addEventListener !== 'function') return;
@@ -284,79 +275,12 @@ function AuthGateCore({
   const switchWorkspace = useCallback(
     (slug: string) => {
       const nextSlug = slug.trim();
-      if (!nextSlug) return;
-
-      const wasDemo =
-        activeWorkspace === 'demo' ||
-        localWorkspace() === 'demo' ||
-        Boolean(session?.workspace?.is_demo) ||
-        session?.authenticated === false;
-
-      // Clear sticky ?demo=1 from URL whenever leaving demo so RoutedAppSwitch
-      // and AuthGate never snap the user back to the read-only demo workspace.
-      const params = new URLSearchParams(nav.search);
-      if (nextSlug !== 'demo' && params.has('demo')) {
-        params.delete('demo');
-        const qs = params.toString();
-        nav.go(`${nav.pathname}${qs ? `?${qs}` : ''}`, true);
-      }
-
+      if (!nextSlug || nextSlug === 'demo') return;
       switchLocalWorkspace(nextSlug);
       setActiveWorkspace(nextSlug);
       setAccountScope(localAccountScope());
-
-      // Optimistically update session metadata so WorkspaceApi & demo banners
-      // switch immediately without leaving stale demo_readonly flags behind.
-      setSession((prev) => {
-        if (!prev?.workspace) return prev;
-        return {
-          ...prev,
-          demo_readonly: nextSlug === 'demo' ? true : false,
-          workspace: {
-            ...prev.workspace,
-            slug: nextSlug,
-            is_demo: nextSlug === 'demo',
-            kind: nextSlug === 'demo' ? 'demo' : 'personal',
-          },
-        };
-      });
-
-      // Only re-probe /auth/me when exiting demo (to verify auth and resolve the
-      // account's real default workspace if 'personal' was passed). Never clobber
-      // explicit switches between authenticated multi-workspaces.
-      if (!requiresLocalLogin || !wasDemo || nextSlug === 'demo') return;
-      void (async () => {
-        try {
-          const me = await authApi.me();
-          if (localWorkspace() !== nextSlug) return;
-          if (me.authenticated === false) {
-            clearLocalSession();
-            setSession(null);
-            setReady(false);
-            return;
-          }
-          const resolvedSlug =
-            nextSlug === 'personal' && me.workspace?.slug && me.workspace.slug !== 'demo'
-              ? me.workspace.slug
-              : nextSlug;
-          const nextSession: AuthSessionResponse = {
-            ...me,
-            demo_readonly: false,
-            workspace: me.workspace
-              ? { ...me.workspace, slug: resolvedSlug, is_demo: false }
-              : me.workspace,
-          };
-          syncWorkspaceAndPodcast(nextSession);
-          setSession(nextSession);
-          setReady(true);
-        } catch {
-          if (localWorkspace() !== nextSlug) return;
-          setSession(null);
-          setReady(false);
-        }
-      })();
     },
-    [activeWorkspace, nav, session, syncWorkspaceAndPodcast],
+    [],
   );
 
   const refreshSession = useCallback(async () => {
@@ -372,9 +296,6 @@ function AuthGateCore({
   }, [syncWorkspaceAndPodcast]);
 
   useEffect(() => {
-    if (wantsDemo) {
-      setActiveWorkspace((prev) => (prev === 'demo' ? prev : 'demo'));
-    }
     let active = true;
     if (!requiresLocalLogin) {
       setChecking(false);
@@ -386,7 +307,7 @@ function AuthGateCore({
           ]);
           if (!active) return;
           if (prov) setProviders(prov);
-          if (me && (me.workspace || me.account || me.demo_readonly !== undefined)) {
+          if (me && (me.workspace || me.account)) {
             setSession(me);
           }
         } catch {
@@ -399,7 +320,7 @@ function AuthGateCore({
     }
     void (async () => {
       try {
-        if (!initialReady && !wantsDemo) {
+        if (!initialReady) {
           const prov = await authApi.providers();
           if (!active) return;
           setProviders(prov);
@@ -418,12 +339,10 @@ function AuthGateCore({
       } catch {
         if (!active) return;
         if (!initialReady) {
-          if (!wantsDemo) {
-            try {
-              clearLocalSession();
-            } catch {
-              /* ignore storage errors */
-            }
+          try {
+            clearLocalSession();
+          } catch {
+            /* ignore storage errors */
           }
           setSession(null);
           setReady(false);
@@ -441,7 +360,7 @@ function AuthGateCore({
     return () => {
       active = false;
     };
-  }, [initialReady, syncWorkspaceAndPodcast, wantsDemo]);
+  }, [initialReady, syncWorkspaceAndPodcast]);
 
   const signOut = useCallback(() => {
     if (!requiresLocalLogin) return;
@@ -460,7 +379,7 @@ function AuthGateCore({
 
   const acct = session?.account ?? null;
   const accountTier: AccountTier = acct?.account_tier === 'developer' ? 'developer' : 'standard';
-  const isDeveloper = acct ? accountTier === 'developer' : Boolean(session?.is_owner);
+  const isDeveloper = Boolean(session?.is_owner) || accountTier === 'developer';
 
   const sessionNamespaceKey = useMemo(() => {
     const who =
@@ -470,7 +389,7 @@ function AuthGateCore({
   }, [accountScope, session?.account?.id, session?.auth_method, activeWorkspace]);
 
   const requireAccount = Boolean(session?.require_account ?? providers?.require_account ?? false);
-  const demoReadonly = Boolean(session?.demo_readonly ?? providers?.demo_readonly ?? false);
+  const demoReadonly = false;
 
   const contextValue = useMemo<WorkspaceSessionValue>(
     () => ({
@@ -509,52 +428,15 @@ function AuthGateCore({
       <InterviewAppearance>
         <div className="cp-auth-splash" role="status" aria-live="polite">
           <BrandEmblem size={42} />
-          <span>{text('正在恢复安全工作区会话…', 'Restoring secure workspace session…')}</span>
+          <span>{text('正在恢复安全登录会话…', 'Restoring secure session…')}</span>
         </div>
       </InterviewAppearance>
     );
   }
 
-  const isDemoWorkspace =
-    Boolean(session?.workspace?.is_demo) ||
-    session?.workspace?.kind === 'demo' ||
-    activeWorkspace === 'demo';
-
   if (ready && !pendingRecovery && !(isExplicitAuthRoute && session?.authenticated === false)) {
     return (
       <WorkspaceSessionContext.Provider value={contextValue}>
-        {isDemoWorkspace && (
-          <div
-            className="cp-demo-readonly-banner"
-            data-testid="demo-readonly-banner"
-            role="status"
-          >
-            <span className="cp-demo-readonly-text">
-              {session?.authenticated
-                ? text('只读体验 Demo · 与个人数据隔离', 'Read-only Demo · isolated from personal data')
-                : text('只读体验 Demo · 登录后保存记录', 'Read-only Demo · sign in to save progress')}
-            </span>
-            <button
-              type="button"
-              className="cp-demo-return-btn"
-              data-testid="demo-return-personal-btn"
-              onClick={() => {
-                let targetSlug = 'personal';
-                try {
-                  const saved = globalThis.sessionStorage?.getItem?.('cp-last-personal-ws');
-                  if (saved && saved !== 'demo') targetSlug = saved;
-                } catch {
-                  /* fallback to personal */
-                }
-                switchWorkspace(targetSlug);
-              }}
-            >
-              {session?.authenticated
-                ? text('切回我的工作台 →', 'Back to my workspace →')
-                : text('登录个人工作台 →', 'Sign in →')}
-            </button>
-          </div>
-        )}
         {requiresLocalLogin && !hideTopSignOut && (
           <button type="button" className="btn btn-outline" onClick={signOut}>
             {t('shell.signOutWorkspace')}

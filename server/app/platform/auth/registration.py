@@ -269,8 +269,8 @@ async def claim_owner_with_api_token(
     prev_ws_id = account.workspace_id
     if prev_ws_id and prev_ws_id != personal.id:
         prev_ws = await session.get(Workspace, prev_ws_id)
-        if prev_ws is not None and not prev_ws.is_demo:
-            prev_ws.owner_account_id = account.id
+        if prev_ws is not None and prev_ws.owner_account_id == account.id:
+            prev_ws.owner_account_id = None
 
     personal.owner_account_id = account.id
     member = await session.get(WorkspaceMember, (personal.id, account.user_id))

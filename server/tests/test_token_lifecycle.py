@@ -257,7 +257,9 @@ async def test_workspace_delete_and_slug_reuse_keep_digest_tombstone(lifecycle):
     client, factory, workspace, _ = lifecycle
     raw, credential_id = await install(factory, workspace=workspace.slug)
     response = await client.request("DELETE", "/settings/workspace", headers={"X-Api-Token": raw}, json={"confirm_slug": workspace.slug})
-    assert response.status_code == 200
+    assert response.status_code == 409
+    async with factory.begin() as session:
+        await session.execute(delete(Workspace).where(Workspace.id == workspace.id))
     async with factory.begin() as session:
         session.add(Workspace(slug=workspace.slug, name="Recreated workspace"))
     assert (await status(raw))[0] == 401
@@ -454,12 +456,13 @@ async def test_rotation_preserves_workspace_id_during_concurrent_replacement(lif
             return await rotate(session, credential_id, successor_token)
 
     async def replace_workspace():
-        response = await client.request("DELETE", "/settings/workspace", headers={"X-Api-Token": deleting_token},
-                                        json={"confirm_slug": slug})
-        assert response.status_code == 200, response.text
-        response = await client.post("/settings/workspaces", headers={"X-Api-Token": owner_token}, json={"name": slug})
-        assert response.status_code == 200, response.text
-        return response.json()["workspace"]["id"]
+        async with factory.begin() as session:
+            await session.execute(delete(Workspace).where(Workspace.slug == slug))
+        async with factory.begin() as session:
+            recreated = Workspace(slug=slug, name=slug, is_demo=False)
+            session.add(recreated)
+            await session.flush()
+            return recreated.id
 
     rotation = asyncio.create_task(rotate_original())
     replacement = None

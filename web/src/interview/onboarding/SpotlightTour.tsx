@@ -47,7 +47,7 @@ const TOUR_STEPS: ReadonlyArray<TourStepDef> = [
     id: 'sidebar',
     selector: '[data-tour-id="sidebar-nav"]',
     mobileSelector: '[data-tour-id="mobile-nav"]',
-    titleZh: '五大工作区与数字分身',
+    titleZh: '核心功能模块与数字分身',
     titleEn: 'Five workspaces & Digital Twin',
     bodyZh: '在「费曼伴学台」「严肃考核场」「数字分身 & JD」「题库·笔记·播客」与「插件与本地边缘」间流畅切换，侧栏支持一键折叠。',
     bodyEn: 'Switch between Feynman Companion, Assessment Arena, Digital Twin & JD, Library (bank, notes & podcasts), and Plugins & Edge.',

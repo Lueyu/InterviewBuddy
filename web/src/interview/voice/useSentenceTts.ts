@@ -6,7 +6,6 @@ const serverTtsCapCache = new Map<string, Promise<boolean>>();
 
 function probeServerTtsAvailable(): Promise<boolean> {
   const ws = getWorkspace();
-  if (ws === "demo") return Promise.resolve(false);
   if (lastProbedFetch !== globalThis.fetch) {
     serverTtsCapCache.clear();
     lastProbedFetch = globalThis.fetch;
@@ -381,10 +380,6 @@ export class SentenceTtsController {
   private startSynthesis(index: number, item: QueueItem, myEpoch: number): void {
     if (this.state.degradedToBrowser) {
       item.status = "fallback";
-      return;
-    }
-    if (this.usesDefaultServerTts && getWorkspace() === "demo") {
-      this.degradeAllPendingToBrowser("DEMO_BROWSER_TTS", myEpoch);
       return;
     }
     item.status = "fetching";

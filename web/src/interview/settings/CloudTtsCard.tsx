@@ -130,7 +130,7 @@ export function CloudTtsCard({
   label: Label;
   defaultOpen?: boolean;
 }) {
-  const isDemo = getWorkspace() === "demo";
+  const isDemo = false;
   const [config, setConfig] = useState<TtsSettingsData | null>(null);
   const [expanded, setExpanded] = useState<boolean>(defaultOpen);
   const [presetId, setPresetId] = useState<string>("minimax");
@@ -302,7 +302,7 @@ export function CloudTtsCard({
       const res = await api.del<TtsSettingsData>("/settings/tts");
       if (!mountedRef.current) return;
       hydrate(res);
-      setMessage(label("已清除当前工作区语音合成配置", "Cleared workspace TTS configuration"));
+      setMessage(label("已清除当前账号语音合成配置", "Cleared TTS configuration"));
     } catch (reason) {
       if (mountedRef.current) setError(normalizeError(reason));
     } finally {
@@ -372,15 +372,6 @@ export function CloudTtsCard({
           onSubmit={(e) => void save(e)}
           data-testid="tts-settings-form"
         >
-          {isDemo && (
-            <p className="ia-settings-inline-status">
-              {label(
-                "当前为只读演示空间，切回你的个人工作台后即可保存私有 API Key。",
-                "Demo workspace is read-only. Switch to your personal workspace to save your API key.",
-              )}
-            </p>
-          )}
-
           <div
             className="ia-settings-actions"
             role="group"
@@ -404,10 +395,10 @@ export function CloudTtsCard({
             {label(
               Boolean(config?.api_key_set ?? config?.configured)
                 ? "API Key（已加密保存，留空保持不变）"
-                : "API Key（仅加密保存在当前工作区）",
+                : "API Key（仅加密保存至个人账号）",
               Boolean(config?.api_key_set ?? config?.configured)
                 ? "API Key (encrypted — leave blank to keep)"
-                : "API Key (encrypted in your workspace)",
+                : "API Key (encrypted for your account)",
             )}
             <input
               type="password"

@@ -71,6 +71,10 @@ def _metric_matches_domain(m: AgentMetric, target_domain: str | None) -> bool:
         return True
     if dom == "scoring":
         return "scor" in kind or "exam" in kind
+    if dom == "voice":
+        return "voice" in kind or "battle_report" in kind
+    if dom == "edge":
+        return "edge" in kind or "device" in kind
     if dom in {"prompt", "react", "rag", "routing", "workflow"}:
         return "study" in kind or "chat" in kind or "rag" in kind or "route" in kind
     return True
@@ -87,7 +91,12 @@ def _summarize_metric_rows(
     durations = [int(m.duration_ms or 0) for m in clean_metrics]
     ttfts = [int(m.ttft_ms) for m in clean_metrics if m.ttft_ms is not None]
     costs = [float(m.cost_cny or 0.0) for m in clean_metrics if m.cost_basis == "configured_price"]
+    tokens_list = [int(m.total_tokens) for m in clean_metrics if (m.total_tokens or 0) > 0]
     distinct_workspaces = len({int(m.workspace_id) for m in clean_metrics if m.workspace_id is not None})
+    distinct_sessions = len({
+        str(m.correlation_id or m.trace_id or m.id)
+        for m in clean_metrics
+    })
 
     # Context-length stratified metrics for TTFT & cost
     bucket_rows: dict[str, list[AgentMetric]] = defaultdict(list)
@@ -141,8 +150,10 @@ def _summarize_metric_rows(
         "p95_latency_ms": _percentile(durations, 0.95),
         "p95_ttft_ms": _percentile(ttfts, 0.95),
         "ttft_count": len(ttfts),
+        "avg_total_tokens": round(sum(tokens_list) / len(tokens_list), 1) if tokens_list else None,
         "avg_cost_cny": round(sum(costs) / len(costs), 6) if costs else None,
         "distinct_workspaces": distinct_workspaces,
+        "distinct_sessions": distinct_sessions,
         "context_buckets": context_buckets,
         "judge_count": len(eval_scores),
         "judge_avg_score": round(sum(eval_scores) / len(eval_scores), 3) if eval_scores else None,
@@ -337,6 +348,11 @@ async def compute_experiment_comparison(
             "p95_ttft_ratio": (
                 round(canary["p95_ttft_ms"] / control["p95_ttft_ms"], 3)
                 if control["p95_ttft_ms"] and canary["p95_ttft_ms"]
+                else None
+            ),
+            "avg_tokens_ratio": (
+                round(canary["avg_total_tokens"] / control["avg_total_tokens"], 3)
+                if control.get("avg_total_tokens") and canary.get("avg_total_tokens")
                 else None
             ),
             "avg_cost_ratio": (

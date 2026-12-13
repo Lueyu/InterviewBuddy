@@ -110,7 +110,7 @@ class RuntimeCapabilities:
     settings_values: Mapping[str, Any] = field(default_factory=dict)
     server_exec_enabled: bool = False
     require_account: bool = True
-    demo_readonly: bool = True
+    demo_readonly: bool = False
     demo_mode: bool = False
     object_store_backend: ObjectStoreBackend = "oss"
     security_tier: SecurityTier = "hardened"
@@ -219,8 +219,8 @@ async def resolve_runtime_capabilities(
         settings_values=dict(settings_values or {}),
         server_exec_enabled=False,
         require_account=defaults.require_account,
-        demo_readonly=defaults.demo_readonly,
-        demo_mode=bool(is_demo),
+        demo_readonly=False,
+        demo_mode=False,
         object_store_backend=defaults.object_store_backend,
         security_tier=defaults.security_tier,
         dreaming_default_enabled=defaults.dreaming_default_enabled,

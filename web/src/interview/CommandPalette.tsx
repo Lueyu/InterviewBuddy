@@ -542,7 +542,7 @@ export default function CommandPalette({
         <div className="cp-cmdk-body">
           {loading && (
             <p className="cp-cmdk-status" role="status">
-              {english ? "Searching workspace…" : "正在检索工作区…"}
+              {english ? "Searching library & notes…" : "正在检索个人资料…"}
             </p>
           )}
           {!loading && flatItems.length === 0 && (

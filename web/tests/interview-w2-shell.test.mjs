@@ -680,15 +680,15 @@ test("mobile slide-out drawer exposes New Chat, recent chats, Demo badge, Worksp
     const drawerJson = textContent(drawer);
     assert.ok(drawerJson.includes("新对话"), "Drawer must include New Chat");
     assert.ok(drawerJson.includes("RAG 架构追问复盘"), "Drawer must include recent chat history");
-    assert.ok(drawerJson.includes("演示数据"), "Drawer must include Demo badge when workspace is demo");
-    assert.ok(drawerJson.includes("退出当前工作空间"), "Drawer must include Sign Out when authenticated");
+    assert.ok(!drawerJson.includes("演示数据"), "Demo badge must never render after demo mode removal");
+    assert.ok(drawerJson.includes("退出登录"), "Drawer must include Sign Out when authenticated");
 
-    // Trigger Workspace Switcher from drawer footer
-    const wsBtn = drawer.findByProps({ className: "ia-account-switch" });
+    // Account profile trigger closes drawer and navigates cleanly without opening Workspace Switcher
+    const accountBtn = drawer.findByProps({ className: "ia-account-switch" });
     await act(async () => {
-      wsBtn.props.onClick();
+      accountBtn.props.onClick();
     });
-    assert.equal(env.getAppState().wsOpen, true);
+    assert.equal(env.getAppState().wsOpen, false);
     assert.equal(view.root.findAllByProps({ className: "ia-drawer" }).length, 0);
 
     // Reopen drawer and close with Escape
@@ -1183,7 +1183,7 @@ test("shell rail, topbar, drawer, and command palette support full zh-CN / en bi
     });
     const drawerEn = textContent(view.root.findByProps({ className: "ia-drawer" }));
     assert.ok(drawerEn.includes("New conversation"));
-    assert.ok(drawerEn.includes("Demo workspace"));
+    assert.ok(!drawerEn.includes("Demo workspace"), "Demo workspace label must never appear");
 
     // Open CommandPalette in EN
     await act(async () => {

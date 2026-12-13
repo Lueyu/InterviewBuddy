@@ -1,6 +1,5 @@
 import type { ReactNode } from 'react';
 import { useInRouterContext, useNavigate } from 'react-router-dom';
-import { switchLocalWorkspace } from '../../api/localTransport';
 import { setLocale, useLocale } from '../../i18n';
 import {
   CarvedCinnabarSeal,
@@ -141,20 +140,6 @@ export default function AuthStage({ children }: { children: ReactNode }) {
                 className="cp-auth-nav-link"
               >
                 {text('阅读文档 /docs', 'Read Docs /docs')}
-              </SafeAuthLink>
-              <SafeAuthLink
-                to="/chat?demo=1"
-                testId="cp-auth-enter-demo"
-                className="cp-auth-nav-link"
-                onBeforeNavigate={() => {
-                  try {
-                    switchLocalWorkspace('demo');
-                  } catch {
-                    /* ignore storage errors */
-                  }
-                }}
-              >
-                {text('免登录体验只读 Demo', 'Read-Only Demo')}
               </SafeAuthLink>
             </nav>
           </div>
@@ -326,19 +311,6 @@ export default function AuthStage({ children }: { children: ReactNode }) {
             </SafeAuthLink>
             <SafeAuthLink to="/docs" className="cp-auth-nav-link">
               {text('文档 /docs', 'Docs /docs')}
-            </SafeAuthLink>
-            <SafeAuthLink
-              to="/chat?demo=1"
-              className="cp-auth-nav-link"
-              onBeforeNavigate={() => {
-                try {
-                  switchLocalWorkspace('demo');
-                } catch {
-                  /* ignore storage errors */
-                }
-              }}
-            >
-              {text('只读 Demo', 'Live Demo')}
             </SafeAuthLink>
           </div>
 
