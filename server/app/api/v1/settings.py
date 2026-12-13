@@ -10,6 +10,8 @@
 """
 from __future__ import annotations
 
+from app.platform.runtime.product_boundary import require_new_pack
+
 import json
 import re
 import time
@@ -256,9 +258,12 @@ def _sync_workspace_pack_and_industry(
             if (industry_key and industry_key.strip())
             else industry_key_for_pack(clean_pack, registry=packs_reg)
         )
+        require_new_pack(clean_pack)
+        require_new_pack(pack_id_for_industry(resolved_industry, registry=packs_reg))
         return clean_pack, resolved_industry
     raw_ind = (industry_key or "").strip() or fallback_industry
     resolved_pack = pack_id_for_industry(raw_ind, registry=packs_reg)
+    require_new_pack(resolved_pack)
     return resolved_pack, raw_ind
 
 

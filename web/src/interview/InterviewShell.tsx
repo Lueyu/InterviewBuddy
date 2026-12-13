@@ -806,7 +806,7 @@ function InterviewShellInner() {
                   {packCatalog.packs
                     .filter(
                       (pack) =>
-                        (pack as { promoted?: boolean }).promoted !== false ||
+                        pack.id === "ai-engineering" ||
                         pack.id === activePack.id,
                     )
                     .map((pack) => {
@@ -820,7 +820,7 @@ function InterviewShellInner() {
                           type="button"
                           role="menuitemradio"
                           aria-checked={selected}
-                          disabled={isDemoWorkspace || switchingPack}
+                          disabled={isDemoWorkspace || switchingPack || pack.id !== "ai-engineering"}
                           data-testid={`shell-pack-option-${pack.id}`}
                           className={`cp-pack-menu-item${selected ? " is-selected" : ""}`}
                           onClick={() => void handleSelectPack(pack)}

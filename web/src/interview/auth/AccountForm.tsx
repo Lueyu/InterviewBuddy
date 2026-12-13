@@ -619,8 +619,8 @@ export default function AccountForm({
                     <span className="cp-auth-owner-dot" aria-hidden="true" />
                     <span>
                       {text(
-                        '每个新注册账号均分配独立加密求职工作区，数据 100% 物理隔离',
-                        'Every new account gets an isolated private workspace',
+                        '注册后会为你创建求职工作区，按账号权限访问。',
+                        'Your new workspace uses account permissions to control access.',
                       )}
                     </span>
                   </div>

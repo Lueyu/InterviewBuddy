@@ -120,8 +120,7 @@ def workspace_dreaming_config(workspace: Workspace) -> dict[str, Any]:
     prefs = workspace.preferences if isinstance(workspace.preferences, Mapping) else {}
     dream_pref = prefs.get("dreaming") if isinstance(prefs.get("dreaming"), Mapping) else {}
     mem_pref = prefs.get("memory") if isinstance(prefs.get("memory"), Mapping) else {}
-    raw_enabled = dream_pref.get("enabled")
-    enabled = bool(raw_enabled) if isinstance(raw_enabled, bool) else bool(defaults.dreaming_default_enabled)
+    enabled = False  # D1A: automatic Dreaming frozen, including historical opt-ins.
     approval = "auto" if str(mem_pref.get("edit_approval") or "required").strip().lower() == "auto" else "required"
     return {
         "enabled": enabled, "nightly_token_budget": _clamp_budget(dream_pref.get("nightly_token_budget", DEFAULT_NIGHTLY_TOKEN_BUDGET)),

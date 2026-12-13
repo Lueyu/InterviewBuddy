@@ -202,7 +202,7 @@ export default function Composer({
   onRevokeFolder,
   folderAuthorizing = false,
   contextAttachments = [],
-  onAddContext: _onAddContext,
+  onAddContext,
   onRemoveContext,
   onTogglePinContext,
   selectedModel: controlledModel,
@@ -281,6 +281,8 @@ export default function Composer({
   const plusTriggerRef = useRef<HTMLButtonElement>(null);
   const optionRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const prevPaletteRef = useRef(palette);
+  const composingRef = useRef(false);
+  const mentionRange = useRef<{ start: number; end: number } | null>(null);
 
   const [activeIndex, setActiveIndex] = useState(0);
   const [navigated, setNavigated] = useState(false);
@@ -537,6 +539,27 @@ export default function Composer({
     setAddContextOpen(false);
   }
 
+  function updateMention(value: string, cursor: number | null) {
+    if (composingRef.current || cursor == null || !onAddContext) return;
+    // A command token at a whitespace boundary, never the @ inside an email.
+    if (value[cursor - 1] !== "@" || (cursor > 1 && !/\s/.test(value[cursor - 2]))) return;
+    if (cursor < value.length && !/\s/.test(value[cursor])) return;
+    mentionRange.current = { start: cursor - 1, end: cursor };
+    togglePalette(false);
+    setAddContextOpen(true);
+  }
+
+  function mountProject(item: ContextAttachment) {
+    onAddContext?.(item);
+    const range = mentionRange.current;
+    if (range && input.slice(range.start, range.end) === "@") {
+      put(input.slice(0, range.start) + input.slice(range.end));
+    }
+    mentionRange.current = null;
+    closeContextPopover();
+    focusTextarea();
+  }
+
   function mountSkill(skill: BuiltinSkillSpec) {
     if (slash) {
       put("");
@@ -711,6 +734,7 @@ export default function Composer({
         onClose={closeContextPopover}
         disabled={disabled || running || folderAuthorizing}
         popoverRef={addContextPopoverRef}
+        onAddContext={onAddContext ? mountProject : undefined}
       />
 
       <form
@@ -1115,9 +1139,15 @@ export default function Composer({
           maxLength={8000}
           onKeyDown={inputKey}
           onPaste={handlePaste}
+          onCompositionStart={() => { composingRef.current = true; }}
+          onCompositionEnd={(event) => {
+            composingRef.current = false;
+            updateMention(event.currentTarget.value, event.currentTarget.selectionStart);
+          }}
           onChange={(event) => {
             setSlashDismissed(false);
             put(event.target.value);
+            updateMention(event.target.value, event.target.selectionStart);
           }}
           placeholder={
             placeholderOverride ||
@@ -1150,6 +1180,7 @@ export default function Composer({
               title={label("添加本地文件 / 授权文件夹 / 图片", "Add local files, folder, or images")}
               disabled={disabled || running}
               onClick={() => {
+                mentionRange.current = null;
                 const next = !contextOpen;
                 if (next) {
                   togglePalette(false);

@@ -166,7 +166,8 @@ async def resolve_capture_llm_cfg(
                 if _is_callable_cfg(cfg) and (not prefer_vision or model_supports_vision(cfg)):
                     return cfg
             if prefer_vision:
-                for reg_ws_id in (workspace_id, None):
+                reg_targets = (workspace_id, None) if is_owner else (workspace_id,)
+                for reg_ws_id in reg_targets:
                     reg = await get_llm_registry(workspace_id=reg_ws_id, session=session)
                     if not isinstance(reg, dict):
                         continue
@@ -193,12 +194,13 @@ async def resolve_capture_llm_cfg(
                                 return cand_cfg
         except Exception:
             pass
-    try:
-        env_cfg = await get_llm_config()
-        if _is_callable_cfg(env_cfg) and (not prefer_vision or model_supports_vision(env_cfg)):
-            return env_cfg
-    except Exception:
-        pass
+    if workspace_id is None or is_owner:
+        try:
+            env_cfg = await get_llm_config()
+            if _is_callable_cfg(env_cfg) and (not prefer_vision or model_supports_vision(env_cfg)):
+                return env_cfg
+        except Exception:
+            pass
     return None
 
 

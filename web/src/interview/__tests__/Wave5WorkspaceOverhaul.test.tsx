@@ -586,7 +586,7 @@ export function runWave5WorkspaceSuite({ test, assert }: TestHarness): void {
     );
   });
 
-  test("4. Tier-C Local Plugins Console lists daemon plugins and patches enabled, workspace_scope & approval_tier", async () => {
+  test("4. Tier-C console retains manifest reads and freezes mutation controls", async () => {
     const patches: Array<{ path: string; body: Record<string, unknown> | null }> = [];
     await withMockWorkspaceEnv(
       {
@@ -667,19 +667,10 @@ export function runWave5WorkspaceSuite({ test, assert }: TestHarness): void {
           assert.match(collectText(consoleEl), /源码留在本地/);
           assert.doesNotMatch(fullText, /TIER B|TIER C|403 物理拒止|台式机/);
 
-          // Switch approval_tier from workspace -> ask
-          await act(async () => {
-            view!.root.findByProps({ "data-testid": "plugin-tier-toggle-local-ast-slicer" }).props.onClick();
-          });
-          await flushMicrotasks();
-          assert.equal(patches[0]?.body?.approval_tier, "ask");
-
-          // Toggle enabled switch
-          await act(async () => {
-            view!.root.findByProps({ "data-testid": "plugin-enable-toggle-local-ast-slicer" }).props.onClick();
-          });
-          await flushMicrotasks();
-          assert.equal(patches[1]?.body?.enabled, false);
+          // D1A keeps the manifest visible while freezing new execution controls.
+          assert.equal(view!.root.findByProps({ "data-testid": "plugin-tier-toggle-local-ast-slicer" }).props.disabled, true);
+          assert.equal(view!.root.findByProps({ "data-testid": "plugin-enable-toggle-local-ast-slicer" }).props.disabled, true);
+          assert.equal(patches.length, 0);
         } finally {
           if (view) await act(async () => view!.unmount());
         }
@@ -688,49 +679,32 @@ export function runWave5WorkspaceSuite({ test, assert }: TestHarness): void {
   });
 
   test("5. VoiceCallPod opaque stage & blind veil, Pyodide WASM 0-byte runner, mobile 0-code-editor rule, and TwinProfile degraded_no_llm banner", async () => {
-    // 5A: Full-screen VoiceCallPod blind-listening veil toggle + spoken-only mobile (0 textarea, consulting chrome hidden in ai-engineering)
-    await withMockWorkspaceEnv({ mobile: true }, async () => {
+    // Mobile practice keeps captions readable by default. Hiding captions is opt-in.
+    await withMockWorkspaceEnv({ mobile: true, handleApi: ({ path }) => {
+      if (path.endsWith("/voice-mock/current")) return {
+        ok: true, session_id: 42, status: "active", interviewer_text: "请口述你如何实现幂等？",
+        state: { version: 0, duration_minutes: 15, elapsed_seconds: 0, current_question_index: 0, question_count: 3 },
+      };
+      return {};
+    } }, async () => {
       let podView: ReactTestRenderer | undefined;
       let mobileEditor: ReactTestRenderer | undefined;
       try {
         await act(async () => {
-          podView = create(
-            React.createElement(
-              MemoryRouter,
-              null,
-              React.createElement(VoiceCallPod, {
-                voiceMockEnabled: false,
-                packId: "ai-engineering",
-                interviewerText: "请口述你在高并发 Agent 网关中如何实现幂等与超时熔断？",
-                exhibit: {
-                  type: "table",
-                  title: "Consulting Exhibit Should Be Hidden",
-                  columns: ["A"],
-                  rows: [["1"]],
-                },
-              }),
-            ),
-          );
+          podView = create(React.createElement(MemoryRouter, null, React.createElement(VoiceCallPod)));
         });
         await flushMicrotasks();
-
         const podRoot = podView!.root.findByProps({ "data-testid": "voice-call-pod" });
-        assert.equal(podView!.root.findAllByType("textarea").length, 0, "Mobile VoiceCallPod must render 0 textareas");
-        assert.equal(
-          podView!.root.findAllByProps({ "data-testid": "voice-pod-exhibit-card" }).length,
-          0,
-          "Consulting exhibit chrome must be hidden by default in ai-engineering pack",
-        );
-        assert.match(collectText(podRoot), /口述算法\/架构思路、复杂度与边界追问模式/);
-
-        const veilBox = podView!.root.findByProps({ "data-testid": "voice-pod-subtitle-box" });
-        assert.equal(veilBox.props["data-blurred"], "true", "Blind-listening frosted veil is active by default");
-
+        assert.equal(podView!.root.findAllByType("textarea").length, 0);
+        assert.equal(podRoot.findAllByProps({ "data-testid": "voice-pod-exhibit-card" }).length, 0);
+        assert.match(collectText(podRoot), /如何实现幂等/);
+        const veil = podRoot.findByProps({ "data-testid": "voice-pod-subtitle-box" });
+        assert.equal(veil.props["data-blurred"], "false");
         await act(async () => {
-          veilBox.props.onClick();
+          podRoot.findByProps({ "data-testid": "voice-pod-veil-toggle" }).props.onClick();
         });
-        const unveiledBox = podView!.root.findByProps({ "data-testid": "voice-pod-subtitle-box" });
-        assert.equal(unveiledBox.props["data-blurred"], "false", "Clicking subtitle veil lifts frosted veil");
+        assert.equal(veil.props["data-blurred"], "true");
+        assert.doesNotMatch(collectText(veil), /如何实现幂等/);
 
         // Verify CodeEditor on <=768px mobile renders 0 textareas / 0 CodeMirror
         await act(async () => {
@@ -751,16 +725,8 @@ export function runWave5WorkspaceSuite({ test, assert }: TestHarness): void {
       }
     });
 
-    // 5B: Desktop CodeEditor Pyodide WebAssembly runner sends 0 network bytes
+    // Component-only environments must report not executed, never fabricate a runtime pass.
     await withMockWorkspaceEnv({ mobile: false }, async ({ calls }) => {
-      (globalThis as { __ibPyodideLoader?: unknown }).__ibPyodideLoader = async () => ({
-        setStdout: ({ batched }: { batched: (m: string) => void }) => {
-          batched("sliding_window_ok=True");
-        },
-        setStderr: () => undefined,
-        runPythonAsync: async () => "42",
-      });
-
       let desktopEditor: ReactTestRenderer | undefined;
       try {
         await act(async () => {
@@ -783,9 +749,9 @@ export function runWave5WorkspaceSuite({ test, assert }: TestHarness): void {
 
         assert.equal(calls.length, callsBefore, "Pyodide WASM execution must send 0 bytes over HTTP");
         const wasmOut = desktopEditor!.root.findByProps({ "data-testid": "pyodide-wasm-output" });
-        assert.equal(wasmOut.props["data-wasm-mode"], "pyodide_wasm");
-        assert.match(collectText(wasmOut), /Pyodide WebAssembly · 0 字节上云/);
-        assert.match(collectText(wasmOut), /sliding_window_ok=True/);
+        assert.equal(wasmOut.props["data-wasm-mode"], "not_executed");
+        assert.match(collectText(wasmOut), /代码未执行/);
+        assert.doesNotMatch(collectText(wasmOut), /sliding_window_ok=True/);
       } finally {
         if (desktopEditor) await act(async () => desktopEditor!.unmount());
       }
@@ -918,22 +884,17 @@ export function runWave5WorkspaceSuite({ test, assert }: TestHarness): void {
         assert.doesNotMatch(defaultText, /\bMemory:18\b/i, "Raw Memory numeric IDs must never appear");
         assert.doesNotMatch(defaultText, /HUB 03|台式机|Track:\s*ai-engineering/);
         assert.ok(twinView!.root.findByProps({ "data-testid": "twin-compass-doodle" }));
-        assert.ok(twinView!.root.findByProps({ "data-testid": "twin-carved-code-seal" }));
+        assert.equal(twinView!.root.findAllByProps({ "data-testid": "twin-carved-code-seal" }).length, 0);
 
         const pill = twinView!.root.findByProps({ "data-testid": "twin-evidence-disclosure-pill" });
-        assert.match(collectText(pill), /代码与口述依据 · 5 处已核对/);
+        assert.match(collectText(pill), /记录的来源引用（未经独立核实）/);
 
-        await act(async () => {
-          pill.props.onClick();
-        });
         const expandedList = twinView!.root.findByProps({
           "data-testid": "twin-evidence-disclosure-pill-list",
         });
         const expandedText = collectText(expandedList);
-        assert.match(expandedText, /项目架构实证/);
-        assert.match(expandedText, /项目核心架构摘要/);
-        assert.match(expandedText, /待补强追问细节/);
-        assert.match(expandedText, /历史口述记录/);
+        assert.match(expandedText, /项目卡材料/);
+        assert.match(expandedText, /历史记忆记录/);
         assert.match(expandedText, /ws_hub\.py:L142/);
         assert.doesNotMatch(expandedText, /card_de167|#weak|#summary|Memory:18/i);
       } finally {

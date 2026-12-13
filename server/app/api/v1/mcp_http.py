@@ -96,6 +96,9 @@ async def create_mcp_token_endpoint(
     except ValueError as exc:
         raise HTTPException(status_code=422, detail={"code": "INVALID_MCP_SCOPES", "message": str(exc)}) from exc
 
+    if set(scopes) - {"mcp:read"}:
+        raise HTTPException(409, detail={"code": "FEATURE_FROZEN", "message": "MCP currently supports read-only access."})
+
     cred_row = await session.get(LocalCredential, auth.credential_id)
     account_id = getattr(cred_row, "account_id", None) if cred_row is not None else None
     if account_id is None:

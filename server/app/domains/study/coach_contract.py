@@ -427,8 +427,8 @@ def apply_device_status_context(turn: dict[str, Any], request_data: dict[str, An
             f"authorized_roots={len(authorized_roots)}, managed_repos={managed_repos[:8]}, "
             f"rpc_methods={len(rpc_methods)}, local_plugins={len(local_plugins)}, queued_tasks={queued_cnt}). "
             "You can import repos via `propose_resource_change(kind='project', op='import_url', ...)`, inspect source with `code_*` / `run_readonly_command`, "
-            "delegate local deep research via `run_workflow('edge_agent', action='deep_research', ...)`, "
-            "and autonomously diagnose/repair local edge failures via `run_workflow('edge_agent', action='self_heal'|'diagnose'|'repair'|'upgrade', ...)`."
+            "read local diagnostics via `run_workflow('edge_agent', action='diagnose', ...)`. "
+            "Maintenance, upgrades and deep research must be started by the user in a trusted local terminal."
         )
     elif paired_devices and is_dev_online:
         turn_directives["device_status_notice"] = (

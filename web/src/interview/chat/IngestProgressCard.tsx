@@ -653,10 +653,10 @@ export function IngestProgressCard({
             <button
               type="button"
               className="cp-cfg-card__ghost"
-              disabled={disabled || busy}
+              disabled={true}
               onClick={() => setShowExtGuide((v) => !v)}
             >
-              {copy("安装与配对引导", "Install & Pair Guide")}
+              {copy("扩展新装已冻结", "New extension installation frozen")}
             </button>
             <label className="cp-ingest-card__upload-label">
               <span>{copy("手机截图多图提取", "Upload Screenshots")}</span>
@@ -674,8 +674,8 @@ export function IngestProgressCard({
             <div className="cp-ingest-card__guide">
               <p className="cp-ingest-card__hint">
                 {copy(
-                  "1. 在浏览器扩展管理加载 InterviewBuddy MV3 插件（packages/extension）；2. 填入插件 ID 并保存；3. 获取 6 位配对码并在插件弹窗完成绑定（仅授予 capture:write 权限，不读取本地仓库或密钥）。",
-                  "1. Load InterviewBuddy MV3 extension; 2. Save Extension ID; 3. Generate a 6-digit pairing code and pair inside the extension popup (capture:write only).",
+                  "扩展新装与新配对已冻结。已有资料仍可读取和导出，请使用主动粘贴或截图导入。",
+                  "New extension installation and pairing are frozen. Existing materials remain readable and exportable; use pasted text or screenshots.",
                 )}
               </p>
               <div className="cp-ingest-card__guide-row">

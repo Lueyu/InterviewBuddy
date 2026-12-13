@@ -1,5 +1,6 @@
 import { useNavigate } from 'react-router-dom';
 import { useLocale } from '../../i18n';
+import { humanizeInternalEnum } from '../kit/EditorialProvenance';
 import { Icon } from '../kit/Icon';
 import { useOnboarding } from './OnboardingContext';
 
@@ -16,20 +17,20 @@ export default function GettingStartedChecklist() {
     ? Math.round((checklist.completed_count / checklist.total_count) * 100)
     : 0;
 
+  const level = humanizeInternalEnum(workspace.target_level, english);
   const items = [
     {
       id: 'role',
       done: checklist.role_configured,
-      label: text(
-        `设定目标岗位 · ${workspace.target_level || 'P6'}`,
-        `Target role · ${workspace.target_level || 'P6'}`,
-      ),
+      label: text('设定目标岗位', 'Target role') + (level ? ` · ${level}` : ''),
       onClick: () => void replayWizard(),
     },
     {
       id: 'model',
       done: checklist.model_ready,
-      label: text('AI 模型已就绪', 'AI model ready'),
+      label: checklist.model_ready
+        ? text('AI 模型已就绪', 'AI model ready')
+        : text('配置 AI 模型', 'Set up an AI model'),
       onClick: () => navigate('/settings'),
     },
     {

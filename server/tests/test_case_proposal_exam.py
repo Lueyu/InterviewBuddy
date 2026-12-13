@@ -13,7 +13,7 @@ import pytest
 from sqlalchemy import delete
 
 from app.main import app
-from app.models import Exam, Question, Skill, Workspace
+from app.models import Exam, ExamQuestion, Question, Skill, Workspace
 from app.domains.assessment.versions import question_snapshot
 from app.domains.assessment.exams import CANONICAL_FORMATS, InterviewExamConfig, LiveExamQuestionSchema, LiveRubricPoint, answer_format, validate_and_build_live_question
 from app.ai.llm.prompts import PROMPT_REGISTRY, diff_manifests
@@ -110,25 +110,19 @@ async def test_case_proposal_exam_saves_structured_sections_and_synthesizes_text
 
     headers = {"Authorization": f"Bearer {enrolled_default_owner}", "X-Workspace": ws.slug}
     async with _client() as c:
-        create_res = await c.post(
-            "/api/v1/exams",
-            headers=headers,
-            json={
-                "kind": "bank_exam",
-                "question_count": 1,
-                "duration_minutes": 30,
-                "interview_agent": {
-                    "mode": "practice",
-                    "source": "bank",
-                    "question_types": ["case_proposal"],
-                    "question_mix": {"case_proposal": 1},
-                    "duration_minutes": 30,
-                },
-            },
-        )
-        assert create_res.status_code in (200, 201), create_res.text
-        exam_id = create_res.json()["id"]
-        q_item = create_res.json()["questions"][0]
+        # D1 freezes new consulting papers; preserve the existing paper contract.
+        # This is historical fixture data, not a bypass of the creation API.
+        exam = Exam(workspace_id=ws.id, title="历史咨询案例试卷", kind=Exam.KIND_BANK,
+                    status=Exam.STATUS_ACTIVE, duration_minutes=30)
+        db_session.add(exam)
+        await db_session.flush()
+        db_session.add(ExamQuestion(exam_id=exam.id, question_id=q.id, order_no=1,
+                                    creation_snapshot={**question_snapshot(q), "answer_format": answer_format(q)}))
+        await db_session.commit()
+        exam_id = exam.id
+        original = await c.get(f"/api/v1/exams/{exam_id}", headers=headers)
+        assert original.status_code == 200
+        q_item = original.json()["questions"][0]
         assert q_item["answer_format"] == "case_proposal"
 
         # Save structured case proposal sections without manually duplicating `text_answer`

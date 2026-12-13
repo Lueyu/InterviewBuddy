@@ -101,6 +101,45 @@ class AgentAdapter:
                     cfg = await self._effective()
                 if replay_transport is None and isinstance(cfg, Mapping):
                     replay_transport = cfg.get("_replay_transport") or current_replay_transport()
+        elif isinstance(cfg, Mapping) and billing_scope is not None and billing_scope.workspace_id is not None:
+            cfg_source = str(cfg.get("source") or "").strip().lower()
+            effective_fn = getattr(self._effective, "__func__", self._effective)
+            if cfg_source in ("owner_default", "db", "env", "global") and effective_fn is _DEFAULT_ADAPTER_EFFECTIVE:
+                from app.ai.llm.adapter.config_store import get_llm_sharing_config
+                from app.ai.llm.workspace_resolver import resolve_workspace_owner_context
+                from app.db import SessionLocal as _client_session_factory
+                from app.models.workspace import Workspace as _Workspace
+                from app.platform.auth.local_credentials import tenant_workspace_ids as _tenant_ws_ids
+
+                default_slug = getattr(_pkg().get_settings(), "default_workspace_slug", "personal")
+                is_owner_ws, acct_id = await resolve_workspace_owner_context(
+                    session, billing_scope.workspace_id, default_slug=default_slug
+                )
+                is_unowned_local_custom = False
+                if not is_owner_ws and acct_id is None:
+                    async def _is_unowned_local(db):
+                        ws_row = await db.get(_Workspace, billing_scope.workspace_id)
+                        if ws_row is None or ws_row.is_demo or (ws_row.slug or "").startswith("u-") or ws_row.owner_account_id is not None:
+                            return False
+                        isolated = await db.scalar(
+                            select(_Workspace.id).where(
+                                _Workspace.id == billing_scope.workspace_id,
+                                _Workspace.id.in_(_tenant_ws_ids()),
+                            )
+                        )
+                        return isolated is None
+                    if session is not None:
+                        is_unowned_local_custom = await _is_unowned_local(session)
+                    else:
+                        async with _client_session_factory() as _chk_sess:
+                            is_unowned_local_custom = await _is_unowned_local(_chk_sess)
+                if not is_owner_ws and not is_unowned_local_custom:
+                    try:
+                        sharing_ok = bool((await get_llm_sharing_config()).get("enabled"))
+                    except Exception:
+                        sharing_ok = False
+                    if not sharing_ok:
+                        cfg = {"source": "none", "api_key": ""}
         try:
             wire_messages = normalize_messages(messages)
         except ValueError:

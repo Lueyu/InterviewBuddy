@@ -202,8 +202,15 @@ async def test_non_ai_workspace_gets_isolated_custom_competency_tree_without_pol
                 "focus_domains": ["MECE 商业案例拆解", "财务三表与估值建模", "市场规模测算 (Sizing)"],
             },
         )
-        assert p1.status_code == 200
-        assert p1.json()["workspace"]["industry_key"] == "management_consulting"
+        assert p1.status_code == 409
+        assert p1.json()["detail"]["code"] == "PACK_CREATION_FROZEN"
+        # Seed legacy profile dimensions rather than creating a frozen industry through HTTP.
+        from app.domains.bank.taxonomy import sync_workspace_skills_from_profile
+        legacy_fin = await db_session.scalar(select(Workspace).where(Workspace.slug == fin_slug))
+        legacy_fin.industry_key = "management_consulting"
+        legacy_fin.pack_id = "management-consulting"
+        await sync_workspace_skills_from_profile(db_session, legacy_fin, focus_domains=["MECE 商业案例拆解", "财务三表与估值建模", "市场规模测算 (Sizing)"])
+        await db_session.commit()
 
         r2 = await edu_c.post(
             "/api/v1/auth/register",
@@ -211,7 +218,7 @@ async def test_non_ai_workspace_gets_isolated_custom_competency_tree_without_pol
         )
         assert r2.status_code == 201
         edu_slug = r2.json()["workspace"]["slug"]
-        await edu_c.patch(
+        frozen_edu = await edu_c.patch(
             "/api/v1/onboarding/state",
             headers={"X-Workspace": edu_slug},
             json={
@@ -222,6 +229,13 @@ async def test_non_ai_workspace_gets_isolated_custom_competency_tree_without_pol
                 "focus_domains": ["申论对策与公文写作", "组织协调与应急处突"],
             },
         )
+
+        assert frozen_edu.status_code == 409
+        legacy_edu = await db_session.scalar(select(Workspace).where(Workspace.slug == edu_slug))
+        legacy_edu.industry_key = "management_consulting"
+        legacy_edu.pack_id = "management-consulting"
+        await sync_workspace_skills_from_profile(db_session, legacy_edu, focus_domains=["申论对策与公文写作", "组织协调与应急处突"])
+        await db_session.commit()
 
         # Verify benchmark & profile for Finance candidate ONLY show Finance competency tree (sum weights = 100)
         bench_fin = await fin_c.get("/api/v1/benchmark", headers={"X-Workspace": fin_slug})

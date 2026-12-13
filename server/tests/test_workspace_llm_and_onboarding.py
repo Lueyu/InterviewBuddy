@@ -144,6 +144,16 @@ async def test_onboarding_wizard_tour_and_checklist_lifecycle(db_session, clean_
         assert s_pair.status_code == 200
         pair_code = s_pair.json()["onboarding"]["pairing_code"]
         assert isinstance(pair_code, str) and len(pair_code) == 6 and pair_code.isdigit()
+        issued = s_pair.json()["onboarding"]["pairing"]
+        assert issued["byok_sync_consented"] is False
+        assert f"pair {pair_code} --server" in issued["cli_command_powershell"]
+        assert issued["expires_in_seconds"] > 0
+        state = (await client.get("/api/v1/onboarding/state")).json()["onboarding"]
+        assert state["pairing_code"] is None and "pairing" not in state
+        body = {"code": pair_code, "device_name": "Onboarding test", "capabilities": ["codekit"]}
+        paired = await client.post("/api/v1/devices/pair/complete", json=body)
+        assert paired.status_code == 200 and paired.json()["device_id"]
+        assert (await client.post("/api/v1/devices/pair/complete", json=body)).status_code >= 400
 
         s_skip_dev = await client.patch("/api/v1/onboarding/state", json={"action": "skip_device_pair"})
         assert s_skip_dev.status_code == 200

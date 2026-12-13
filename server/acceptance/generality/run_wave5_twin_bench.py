@@ -12,28 +12,27 @@ from __future__ import annotations
 
 import argparse
 import asyncio
-from datetime import datetime, timezone
 import json
 import os
-from pathlib import Path
 import secrets
 import subprocess
 import sys
 import tempfile
+from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
-from cryptography.fernet import Fernet
 import httpx
+from cryptography.fernet import Fernet
 from sqlalchemy import select
-from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 SERVER_ROOT = Path(__file__).resolve().parents[2]
 if str(SERVER_ROOT) not in sys.path:
     sys.path.insert(0, str(SERVER_ROOT))
 
-from acceptance.generality.run_generality_bench import (
+from acceptance.generality.run_generality_bench import (  # noqa: E402 - direct script startup sets SERVER_ROOT above
     DEFAULT_DOTENV_FILE,
     DEFAULT_ENV_FILE,
     _can_use_personal_startup,
@@ -51,7 +50,19 @@ from acceptance.generality.run_generality_bench import (
 
 async def _seed_twin_fixture(factory: async_sessionmaker[AsyncSession]) -> dict[str, Any]:
     """Seed Atlas-RAG project, 6-dimension evidence, delivery habit, and agent.md."""
-    from app.models import Exam, ExamQuestion, JdSource, MemoryItem, Project, ProjectCard, ProjectFinding, ProjectScan, Question, Skill, Workspace
+    from app.models import (
+        Exam,
+        ExamQuestion,
+        JdSource,
+        MemoryItem,
+        Project,
+        ProjectCard,
+        ProjectFinding,
+        ProjectScan,
+        Question,
+        Skill,
+        Workspace,
+    )
     from app.platform.workspace.authored_store import get_authored_store
 
     now = datetime.now(timezone.utc)
@@ -159,6 +170,69 @@ async def _chat_turn(client: httpx.AsyncClient, factory: async_sessionmaker[Asyn
     return {"content": msg.get("content") or "", "prefix_sha256": snap.get("prefix_sha256"), "coach": msg.get("coach") or {}}
 
 
+async def _probe_voice_practice(client: httpx.AsyncClient) -> dict[str, Any]:
+    """Validate metered, grounded replies and practice-only receipts for the synthetic project."""
+    async def post(path: str, body: dict[str, Any]) -> dict[str, Any]:
+        response = await client.post("/api/v1/voice-mock/" + path, json=body)
+        response.raise_for_status()
+        payload = response.json()
+        if not payload.get("ok"):
+            raise RuntimeError(f"Voice practice rejected: {payload.get('error_code', 'unknown')}")
+        return payload
+
+    start = await post("start", {"duration_minutes": 30, "pressure": "normal", "calibration_question_count": 1})
+    sid = start["session_id"]
+    hint = await post(f"{sid}/stuck", {"turn_id": uuid4().hex, "expected_version": start["state"]["version"]})
+    answers = (
+        "我在 Atlas-RAG 负责 iterative_scan，上线后效果不错。",
+        "我的降级方案是切回 BM25，压测时没有明显卡顿。",
+    )
+    last = hint
+    turns = []
+    replayed = True
+    for text in answers:
+        request = {"turn_id": uuid4().hex, "expected_version": last["state"]["version"], "transcript": text}
+        last = await post(f"{sid}/turn", request)
+        replay = await post(f"{sid}/turn", request)
+        replayed &= replay == last and last["state"]["version"] == request["expected_version"] + 1
+        turns.append(last)
+
+    finish = await post(f"{sid}/finish", {})
+    confirmations = [
+        {"order_no": item["order_no"], "transcript": item["transcript"]}
+        for item in finish["calibration_questions"]
+    ]
+    confirmed = await post(f"{sid}/confirm-transcript", {"confirmations": confirmations})
+    report = confirmed["battle_report"]
+    retest = await client.post(f"/api/v1/voice-mock/{sid}/retest-batch", json={})
+    live = all(
+        item.get("generation_mode") == "llm" and (item.get("tokens_used") or 0) > 0
+        for item in [hint, *turns]
+    )
+    grounded = all(
+        turn.get("answer_quote") and turn["answer_quote"] in text and turn["answer_quote"] in turn["interviewer_text"]
+        for turn, text in zip(turns, answers, strict=True)
+    )
+    return {
+        "voice_mock_stuck_assisted": bool(hint.get("assisted") and hint.get("hint") and live),
+        "voice_mock_live_llm": live,
+        "voice_mock_modes": [item.get("generation_mode") for item in [hint, *turns]],
+        "voice_mock_degraded_reasons": [item.get("degraded_reason") for item in [hint, *turns]],
+        "voice_mock_tokens_used": [item.get("tokens_used") for item in [hint, *turns]],
+        "voice_mock_distinct_probes": bool(
+            live and grounded and all(t["action"] == "probe_deeper" for t in turns)
+            and turns[0]["interviewer_text"] != turns[1]["interviewer_text"]
+        ),
+        "voice_mock_replay_ok": replayed and report["valid_answer_count"] == len(answers),
+        "voice_mock_battle_report_ok": (
+            report["assessment_mode"] == "PRACTICE" and report["score"] is None
+            and report["jd_match"]["score_pct"] is None and report["independent_coverage"] == 0
+            and all(row["score"] is None and row["independent"] is False for row in report["calibration_results"])
+        ),
+        "voice_mock_retest_blocked": retest.status_code == 409 and report["retest_batch_proposal"] is None,
+    }
+
+
 async def run_probe(*, output: Path | None) -> dict[str, Any]:
     dotenv_vars, secret_vars = _load_env_file(DEFAULT_DOTENV_FILE), _load_env_file(DEFAULT_ENV_FILE)
     base_db_url = dotenv_vars.get("DATABASE_URL") or os.environ.get("DATABASE_URL") or ""
@@ -211,13 +285,7 @@ async def run_probe(*, output: Path | None) -> dict[str, Any]:
             retake = (await client.post("/api/v1/twin/retake", json={"session_id": s1, "user_answer": "我们在 Atlas-RAG 实测峰值 QPS 3200，P99 42ms。", "covered_mode": True, "evidence_anchors": ["ProjectCard:Atlas-RAG"]})).json()
             mute = await client.patch(f"/api/v1/study/sessions/{s1}", json={"coach_feedback": "off"})
 
-            vm_start = (await client.post("/api/v1/voice-mock/start", json={"duration_minutes": 30, "pressure": "normal", "calibration_question_count": 1})).json()
-            vm_sid = int(vm_start["session_id"])
-            vm_stuck = (await client.post(f"/api/v1/voice-mock/{vm_sid}/stuck")).json()
-            await client.post(f"/api/v1/voice-mock/{vm_sid}/turn", json={"transcript": "我们在 Atlas-RAG 通过 iterative_scan 达到 QPS 3200 与 P99 42ms。", "elapsed_seconds": 65})
-            await client.post(f"/api/v1/voice-mock/{vm_sid}/finish")
-            vm_conf = (await client.post(f"/api/v1/voice-mock/{vm_sid}/confirm-transcript", json={"confirmations": [{"order_no": 1, "transcript": "通过 iterative_scan 保障 96% 召回，QPS 3200 P99 42ms"}]})).json()
-            vm_app = await client.post(f"/api/v1/tool-invocations/{vm_conf['battle_report']['retest_batch_proposal']['invocation_id']}/approve", json={})
+            voice = await _probe_voice_practice(client)
 
             deb_imp = (await client.post("/api/v1/debrief/import", json={"entry_type": "transcript", "transcript": "面试官: 请介绍你在 Atlas-RAG 项目的检索优化指标与核心取舍。\n我: 我们做了向量和关键词两路检索融合，通过队列同步写入数据，细节部分大致这样。\n面试官: 线下 HNSW OOM 后怎么防抖和止血？\n我: 当时这部分卡住了不太确定。", "company": "ByteTech", "round_label": "一面"})).json()
             deb_aud = (await client.post(f"/api/v1/debrief/{deb_imp['debrief_id']}/audit")).json()
@@ -240,7 +308,7 @@ async def run_probe(*, output: Path | None) -> dict[str, Any]:
             "benchmark": "wave5_digital_twin_live_v1",
             "generated_at": datetime.now(timezone.utc).isoformat(),
             "model_id": cat["default_model"],
-            "live_real_llm": True,
+            "live_real_llm": bool(llm_vars.get("LLM_API_KEY") and voice["voice_mock_live_llm"]),
             "profile_card_tokens": prof["token_count"],
             "profile_card_within_1200_cap": int(prof["token_count"]) <= 1200,
             "profile_card_blocks_populated": 4 - int(prof["empty_block_count"]),
@@ -256,9 +324,7 @@ async def run_probe(*, output: Path | None) -> dict[str, Any]:
             "fact_correction_next_session_live_llm_uses_new_fact": ("3200" in t3["content"] and "2800" not in t3["content"]),
             "retake_covered_ok": (retake.get("assistance") == "ASSISTED" and retake.get("skill_state_mutated") is False and bool(retake.get("card"))),
             "session_mute_ok": mute.status_code == 200,
-            "voice_mock_stuck_assisted": bool(vm_stuck.get("assisted")),
-            "voice_mock_battle_report_ok": bool(vm_conf.get("battle_report")),
-            "voice_mock_retest_approved": vm_app.status_code == 200,
+            **voice,
             "debrief_missed_flex_detected": any(it.get("status") == "missed_flex" for it in (deb_aud.get("audit_items") or [])),
             "debrief_batch_commit_approved": deb_app.status_code == 200,
             "mcp_http_initialize_200": mcp_init.status_code == 200,
@@ -297,7 +363,7 @@ def main() -> int:
     args = parser.parse_args()
     rep = asyncio.run(run_probe(output=args.output))
     print(json.dumps(rep, ensure_ascii=False, indent=2), flush=True)
-    checks = ("profile_card_within_1200_cap", "followup_30q_passed_0_90", "intra_session_messages0_prefix_sha256_constant", "fact_correction_profile_updated", "fact_correction_next_session_live_llm_uses_new_fact", "retake_covered_ok", "session_mute_ok", "voice_mock_stuck_assisted", "voice_mock_battle_report_ok", "voice_mock_retest_approved", "debrief_missed_flex_detected", "debrief_batch_commit_approved", "mcp_http_initialize_200", "mcp_http_tools_list_200", "dreaming_default_disabled_byok_guard", "dreaming_within_1m_budget")
+    checks = ("profile_card_within_1200_cap", "followup_30q_passed_0_90", "intra_session_messages0_prefix_sha256_constant", "fact_correction_profile_updated", "fact_correction_next_session_live_llm_uses_new_fact", "retake_covered_ok", "session_mute_ok", "voice_mock_stuck_assisted", "voice_mock_battle_report_ok", "voice_mock_live_llm", "voice_mock_distinct_probes", "voice_mock_replay_ok", "voice_mock_retest_blocked", "debrief_missed_flex_detected", "debrief_batch_commit_approved", "mcp_http_initialize_200", "mcp_http_tools_list_200", "dreaming_default_disabled_byok_guard", "dreaming_within_1m_budget")
     return 0 if all(bool(rep.get(k)) for k in checks) else 1
 
 

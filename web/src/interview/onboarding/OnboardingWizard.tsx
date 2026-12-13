@@ -13,11 +13,11 @@ import {
   type StarterPackPayload,
 } from '../../api/auth';
 import { api } from '../../api/client';
+import { buildVerifiedPairingCommands } from '../../api/devices';
+import { OsCommandTerminal } from '../../public/PublicChrome';
 import { useLocale } from '../../i18n';
 import {
-  buildRedactedTextFile,
   isPlainTextUploadFile,
-  serializeRedactionMap,
 } from '../../lib/privacyRedactor';
 import { WorkspaceSessionContext } from '../auth/AuthGate';
 import { BrandEmblem } from '../kit/BrandEmblem';
@@ -165,15 +165,22 @@ export function OnboardingWizard() {
   const [selectedTrackId, setSelectedTrackId] = useState<string>('ai_agent');
   const [experienceDraft, setExperienceDraft] = useState('');
   const [experienceSaved, setExperienceSaved] = useState(false);
+  const [savedExperienceDraft, setSavedExperienceDraft] = useState<string | null>(null);
   const [experienceUploadStatus, setExperienceUploadStatus] = useState<string | null>(null);
   const [uploadingExperienceFile, setUploadingExperienceFile] = useState(false);
   const [pendingUploadFile, setPendingUploadFile] = useState<{
     file: File;
     previewText: string | null;
     isBinaryDeck: boolean;
+    source: "file" | "paste";
   } | null>(null);
   const obFileInputRef = useRef<HTMLInputElement | null>(null);
   const [pairingLoading, setPairingLoading] = useState(false);
+  const [pairingFailure, setPairingFailure] = useState(false);
+  const pairing = state?.onboarding?.pairing;
+  const commands = pairing?.server_url && /^\d{6}$/.test(pairing.pairing_code)
+    ? buildVerifiedPairingCommands(pairing)
+    : null;
   const [industryKey, setIndustryKey] = useState<string>('tech_ai');
   const [targetRole, setTargetRole] = useState('AI Agent 应用开发工程师');
   const [targetLevel, setTargetLevel] = useState('senior_3_5');
@@ -282,7 +289,6 @@ export function OnboardingWizard() {
     showRepoConnector: activeIndustry.show_repo_connector,
   });
   const repoScanEnabled = activePack.ui_capabilities.repo_scan !== false;
-  const pptxRedactionEnabled = Boolean(activePack.ui_capabilities.pptx_redaction);
   const deviceAlreadyPaired = Boolean(state?.onboarding?.device_paired);
   const showDeviceStep = repoScanEnabled && !deviceAlreadyPaired;
   const totalSteps = showDeviceStep ? 5 : 4;
@@ -343,6 +349,10 @@ export function OnboardingWizard() {
   }
 
   async function handleStep2Next() {
+    if (activePack.id !== "ai-engineering") {
+      setStep(3); // Preserve historical profile without rewriting a frozen industry.
+      return;
+    }
     setSavingStep2(true);
     try {
       const fallbackRole = english
@@ -410,6 +420,7 @@ export function OnboardingWizard() {
   const llmConfigured = Boolean(state?.llm?.configured || (state?.llm as { ready?: boolean } | undefined)?.ready);
 
   async function triggerStarterPackGeneration(force = false) {
+    if (activePack.id !== "ai-engineering") return;
     setGeneratingPack(true);
     setPackError(null);
     try {
@@ -429,6 +440,10 @@ export function OnboardingWizard() {
   useEffect(() => {
     if (step !== 4) return;
     if (starterPack || generatingPack) return;
+    if (activePack.id !== "ai-engineering") {
+      void authApi.starterPack().then(setStarterPack).catch(() => setStarterPack({ status: "llm_unconfigured", generated_count: 0, items: [], message: text("咨询新建已冻结；已有资料仍可读取。", "Consulting creation is frozen; existing materials remain readable.") }));
+      return;
+    }
     if (llmConfigured) {
       void triggerStarterPackGeneration(false);
     } else {
@@ -440,41 +455,41 @@ export function OnboardingWizard() {
     }
   }, [step, llmConfigured]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  async function uploadExperienceFile(
-    file: File,
-    redactionMapJson: string,
-    redactedText?: string,
-  ) {
+  async function uploadExperienceFile(file: File, redactedText?: string, source: 'file' | 'paste' = 'file'): Promise<boolean> {
+    if (state?.workspace?.is_demo) {
+      setExperienceUploadStatus(text('演示工作区只读，未上传或保存经历。', 'Demo is read-only. No experience was uploaded or saved.'));
+      return false;
+    }
     setUploadingExperienceFile(true);
     setExperienceUploadStatus(null);
     try {
-      const payloadFile =
-        redactedText !== undefined && isPlainTextUploadFile(file)
-          ? buildRedactedTextFile(file, redactedText)
-          : file;
+      // Only confirmed text leaves the browser. Never send the source filename or rule map.
+      const suffix = /\.(pptx|pdf|docx)$/i.exec(file.name)?.[0].toLowerCase() || '.bin';
+      const uploadName = `confirmed-experience-${crypto.randomUUID()}`;
+      const payloadFile = redactedText !== undefined
+        ? new File([redactedText], `${uploadName}.txt`, { type: 'text/plain;charset=utf-8' })
+        : new File([file], `${uploadName}${suffix}`, { type: file.type });
       const form = new FormData();
       form.append('file', payloadFile);
-      if (redactionMapJson && redactionMapJson !== '[]') {
-        form.append('redaction_map', redactionMapJson);
+      form.append('allow_external_model', 'false');
+      const result = await api.upload<{ imported?: boolean; project?: { id?: number }; projects?: { id?: number }[] }>('/projects/scan-ephemeral-upload', form);
+      const projectIds = [result.project?.id, ...(result.projects || []).map((project) => project.id)];
+      if (result.imported !== true || !projectIds.some((id) => typeof id === 'number' && id > 0)) {
+        throw new Error(text('服务器未返回已保存资料的回执，经历尚未标记完成。', 'No persisted material receipt was returned. Experience is not marked complete.'));
       }
-      if (targetRole.trim()) {
-        form.append('role_hint', targetRole.trim());
-      }
-      await api.upload('/projects/scan-ephemeral-upload', form);
       await markExperienceImported();
+      if (source === 'paste' && redactedText !== undefined) {
+        setExperienceDraft(redactedText);
+        setSavedExperienceDraft(redactedText);
+      }
       setExperienceSaved(true);
-      setExperienceUploadStatus(
-        text(
-          `已安全解析「${file.name}」（原文件零落盘）`,
-          `Redacted & parsed "${file.name}" in RAM`,
-        ),
-      );
+      setExperienceUploadStatus(redactedText !== undefined
+        ? text('已保存确认后的文本；仅服务器解析，不调用外部模型，未发送原文件名或替换规则。', 'Confirmed text saved with server parsing only, without external-model processing, source filenames or replacement rules.')
+        : text('已按确认将原件上传服务器解析保存，不调用外部模型；未声称本地脱敏。', 'Original file sent to the server as confirmed, parsed and saved without external-model processing. No local redaction was claimed.'));
+      return true;
     } catch (err) {
-      setExperienceUploadStatus(
-        err instanceof Error
-          ? err.message
-          : text('文件解析失败，请检查格式后重试。', 'Upload failed; please retry.'),
-      );
+      setExperienceUploadStatus(err instanceof Error ? err.message : text('未能确认资料保存，请重试。', 'Could not confirm material persistence. Please retry.'));
+      return false;
     } finally {
       setUploadingExperienceFile(false);
       if (obFileInputRef.current) obFileInputRef.current.value = '';
@@ -484,27 +499,32 @@ export function OnboardingWizard() {
   async function handleStep4FilePick(files: FileList | null) {
     const file = files?.[0];
     if (!file || uploadingExperienceFile) return;
-    if (pptxRedactionEnabled) {
-      if (isPlainTextUploadFile(file)) {
-        const rawText = await file.text();
-        setPendingUploadFile({ file, previewText: rawText, isBinaryDeck: false });
-      } else {
-        setPendingUploadFile({ file, previewText: null, isBinaryDeck: true });
-      }
+    if (state?.workspace?.is_demo) {
+      setExperienceUploadStatus(text('演示工作区只读，未上传或保存经历。', 'Demo is read-only. No experience was uploaded or saved.'));
       return;
     }
-    await uploadExperienceFile(file, serializeRedactionMap([]));
+    try {
+      const isText = isPlainTextUploadFile(file);
+      setPendingUploadFile({ file, previewText: isText ? await file.text() : null, isBinaryDeck: !isText, source: 'file' });
+    } catch {
+      setExperienceUploadStatus(text('无法在本地读取文本；未上传文件，请转换为可读文本后重试。', 'Could not read text locally. Nothing was uploaded; convert it to readable text and retry.'));
+    }
   }
 
   async function handleStep4Next(skipExperience = false) {
-    if (!skipExperience && experienceDraft.trim()) {
-      try {
-        await markExperienceImported();
-        setExperienceSaved(true);
-      } catch {
-        /* non-blocking */
+    if (uploadingExperienceFile || pendingUploadFile) return;
+    if (!skipExperience && experienceDraft.trim() && experienceDraft !== savedExperienceDraft) {
+      if (state?.workspace?.is_demo) {
+        setExperienceUploadStatus(text('演示工作区只读，未上传或保存经历。', 'Demo is read-only. No experience was uploaded or saved.'));
+        return;
       }
+      setPendingUploadFile({ file: new File([experienceDraft], 'pasted-experience.txt', { type: 'text/plain' }), previewText: experienceDraft, isBinaryDeck: false, source: 'paste' });
+      return;
     }
+    await advanceAfterExperience();
+  }
+
+  async function advanceAfterExperience() {
     if (!showDeviceStep) {
       if (!repoScanEnabled) {
         try {
@@ -517,22 +537,16 @@ export function OnboardingWizard() {
       return;
     }
     setStep(5);
-    if (!state?.onboarding?.pairing_code) {
-      setPairingLoading(true);
-      try {
-        await initDevicePair();
-      } catch {
-        /* non-blocking */
-      } finally {
-        setPairingLoading(false);
-      }
-    }
+    await handleRefreshPairingCode();
   }
 
   async function handleRefreshPairingCode() {
     setPairingLoading(true);
+    setPairingFailure(false);
     try {
       await initDevicePair();
+    } catch {
+      setPairingFailure(true);
     } finally {
       setPairingLoading(false);
     }
@@ -636,8 +650,8 @@ export function OnboardingWizard() {
               </h1>
               <p>
                 {text(
-                  '无论是技术研发 / AI 还是管理咨询赛道，每一分能力坐标都建立在真实作答证据之上。',
-                  'Whether preparing for Tech & AI Engineering or Management Consulting — every competency score is backed by verifiable answer evidence.',
+                  '当前可新建 AI 工程岗位练习，已有的咨询资料仍可查看。只有独立作答才能证明掌握程度。',
+                  'New practice is available for AI engineering. You can still read past consulting materials. Mastery requires independent answers.',
                 )}
               </p>
             </div>
@@ -651,8 +665,8 @@ export function OnboardingWizard() {
                 <h2>{text('真实作答诊断', 'Real-Answer Diagnosis')}</h2>
                 <p>
                   {text(
-                    '支持单选、多选、填空、情境排错、自由问答、案例推演方案与代码设计 7 大实战题型，逐项 Rubric 定位差距。',
-                    '7 adaptive question formats including structured Case & Proposal writing and Code design with strict rubric scoring.',
+                    '从一道题开始。提交后，已评分的题目会显示原答和评分依据。',
+                    'Start with one question. Once scored, you can review your answer and the grading evidence.',
                   )}
                 </p>
               </article>
@@ -665,8 +679,8 @@ export function OnboardingWizard() {
                 <h2>{text('按失分项精学', 'Targeted Gap Study')}</h2>
                 <p>
                   {text(
-                    '针对失分条目召唤结构化拆解图、推演沙盘、对比矩阵与多轮苏格拉底追问，把核心方法论真正吃透。',
-                    'Turn every missed criterion into interactive visual frameworks, comparison matrices, and Socratic coaching.',
+                    '对照原答找出遗漏的要点，带着具体问题继续学习。',
+                    'Compare your answer with the missed criteria and focus your next study session on those gaps.',
                   )}
                 </p>
               </article>
@@ -679,8 +693,8 @@ export function OnboardingWizard() {
                 <h2>{text('同域新题复测', 'Fresh Domain Retest')}</h2>
                 <p>
                   {text(
-                    '学完自动安排同能力维度独立新题复测，交叉核验原失分项通过后才点亮本工作区能力雷达。',
-                    'Verify mastery with unseen questions in the same competency domain before updating your radar.',
+                    '学完后，独立回答考查同一能力的新题，检查自己能否补上原来的失分点。',
+                    'Try a new question on the same skill without help and check whether you covered what you missed.',
                   )}
                 </p>
               </article>
@@ -692,16 +706,16 @@ export function OnboardingWizard() {
                 <div className="cp-ob-honest-title">
                   <span>
                     {text(
-                      '诚实边界原则：零内置灌水题库，证据不足永远显示 UNKNOWN（绝不折算为 0 分）',
-                      'Honesty First: Zero canned filler banks; unassessed domains stay UNKNOWN — never 0',
+                      '以下为示例。没有独立作答证据时显示待评估。',
+                      'Example only. Unassessed areas need an independent answer.',
                     )}
                   </span>
-                  <span className="cp-auth-unknown-pill">• UNKNOWN</span>
+                  <span className="cp-auth-unknown-pill">{text('待评估', 'Unassessed')}</span>
                 </div>
                 <p>
                   {text(
-                    '每个求职工作区拥有完全独立的题库、经历材料与能力树，切换行业或新建目标岗位互不干扰。',
-                    'Each job workspace maintains strictly isolated questions, resume/case materials, and competency trees.',
+                    '作答和个人材料保存在当前工作区。公共题目可在不同工作区使用。',
+                    'Answers and personal materials belong to the current workspace. Public questions can appear in multiple workspaces.',
                   )}
                 </p>
               </div>
@@ -718,8 +732,8 @@ export function OnboardingWizard() {
               <h2>{text('选择所属行业赛道、目标岗位与学习内容方向', 'Select your industry, target role & study directions')}</h2>
               <p>
                 {text(
-                  '系统不混入任何无关行业的内置题库；AI 将完全依据你在此选定的行业、岗位与学习方向生成专属能力树和母题包。',
-                  'No generic static question packs are mixed in. Your competency radar and starter pack are tailored strictly to your selection.',
+                  '选择目标岗位和想练习的方向。之后可以在设置里重新调整。',
+                  'Choose a target role and the skills you want to practice. You can revisit this choice in settings.',
                 )}
               </p>
             </div>
@@ -727,7 +741,7 @@ export function OnboardingWizard() {
             <div className="cp-ob-section">
               <span className="cp-ob-section-label">{text('1. 选择行业赛道', '1. Choose industry vertical')}</span>
               <div className="cp-ob-industry-grid" role="radiogroup" aria-label={text('行业赛道', 'Industry sector')}>
-                {industries.map((ind) => {
+                {industries.filter((ind) => ind.key === "tech_ai" || ind.key === industryKey).map((ind) => {
                   const active = ind.key === industryKey;
                   return (
                     <button
@@ -737,6 +751,8 @@ export function OnboardingWizard() {
                       aria-checked={active}
                       data-testid={`cp-industry-${ind.key}`}
                       className={`cp-ob-industry-card${active ? ' is-active' : ''}`}
+                      disabled={ind.key !== "tech_ai"}
+                      title={ind.key !== "tech_ai" ? text("历史行业（新建已冻结）", "Historical industry (creation frozen)") : undefined}
                       onClick={() => handleSelectIndustry(ind)}
                     >
                       <div className="cp-ob-industry-top">
@@ -1157,7 +1173,7 @@ export function OnboardingWizard() {
                 className="cp-auth-input"
                 rows={3}
                 value={experienceDraft}
-                onChange={(e) => setExperienceDraft(e.target.value)}
+                onChange={(e) => { setExperienceDraft(e.target.value); setExperienceSaved(false); }}
                 placeholder={
                   repoScanEnabled
                     ? text(
@@ -1190,9 +1206,7 @@ export function OnboardingWizard() {
                   <span>
                     {uploadingExperienceFile
                       ? text('正在解析…', 'Parsing…')
-                      : pptxRedactionEnabled
-                        ? text('上传 PPTX / PDF（上传前脱敏）', 'Upload PPTX / PDF (NDA Redaction)')
-                        : text('上传简历 PDF / DOCX / MD', 'Upload Resume PDF / DOCX / MD')}
+                      : text('上传材料（先检查隐私）', 'Upload material (review privacy first)')}
                   </span>
                 </button>
                 {experienceUploadStatus && (
@@ -1229,10 +1243,10 @@ export function OnboardingWizard() {
               <span className="cp-ob-step-tag">
                 {text('Step 5 / 5 · 可选连接电脑（可跳过）', 'Step 5 / 5 · Connect Computer (Optional)')}
               </span>
-              <h2>{text('可选连接你的本地电脑（解锁真代码执行与私有目录索引）', 'Optionally connect your local computer')}</h2>
+              <h2>{text('连接本地电脑（可选）', 'Optionally connect your local computer')}</h2>
               <p>
                 {text(
-                  '云端不直接运行用户不可信代码，也不上传整仓源码；在本地终端运行下方 CLI 命令并输入 6 位配对码即可双向授权。没有本地电脑现在也能直接开始答题诊断。',
+                  '在自己的电脑上运行下方命令。配对码仅可使用一次，过期后请刷新。配对不会授权上传源码或同步模型密钥。也可以跳过，直接开始练习。',
                   'Code runs only on your paired local machine. Run the CLI command below with the 6-digit pairing code, or skip straight to your first diagnosis.',
                 )}
               </p>
@@ -1242,7 +1256,7 @@ export function OnboardingWizard() {
               <div className="cp-ob-pairing-code-row">
                 <span className="cp-ob-section-label">{text('6 位一次性配对码', '6-digit pairing code')}</span>
                 <strong className="cp-ob-pairing-code" data-testid="cp-ob-pairing-code">
-                  {pairingLoading ? '......' : state?.onboarding?.pairing_code || '------'}
+                  {pairingLoading ? '......' : pairingFailure ? '------' : pairing?.pairing_code || '------'}
                 </strong>
                 <button
                   type="button"
@@ -1253,11 +1267,11 @@ export function OnboardingWizard() {
                   {text('刷新配对码', 'Refresh code')}
                 </button>
               </div>
-              <pre className="cp-ob-cli-cmd">
-                <code>
-                  {`pip install interviewbuddy-cli && interviewbuddy pair --code ${state?.onboarding?.pairing_code || '<6位配对码>'}`}
-                </code>
-              </pre>
+              {!pairingLoading && (commands && !pairingFailure ? (
+                <OsCommandTerminal testIdPrefix="onboarding-device" {...commands} />
+              ) : (
+                <p role="alert">{text('未取得有效配对码，请刷新或跳过连接。', 'Could not get a pairing code. Refresh or skip this step.')}</p>
+              ))}
             </div>
           </section>
         )}
@@ -1266,7 +1280,7 @@ export function OnboardingWizard() {
       <footer className={`cp-ob-footer${step > 1 ? ' is-narrow' : ''}`}>
         {step === 1 ? (
           <span className="cp-ob-footer-hint">
-            {text('全程可跳过，随时可在 ⌘K 或设置页切换行业、重跑向导与连接设备', 'Skippable anytime · Switch industries or pair devices anytime')}
+            {text('可以先跳过，稍后在设置里重新打开向导。', 'You can skip this guide and reopen it from settings.')}
           </span>
         ) : (
           <button
@@ -1313,7 +1327,7 @@ export function OnboardingWizard() {
               <button
                 type="button"
                 className="cp-auth-secondary-btn"
-                disabled={generatingPack || finishing}
+                disabled={generatingPack || finishing || uploadingExperienceFile || Boolean(pendingUploadFile)}
                 onClick={() => void handleStep4Next(true)}
               >
                 {showDeviceStep
@@ -1323,7 +1337,7 @@ export function OnboardingWizard() {
               <button
                 type="button"
                 className="cp-ob-cta-btn"
-                disabled={generatingPack || finishing}
+                disabled={generatingPack || finishing || uploadingExperienceFile || Boolean(pendingUploadFile)}
                 onClick={() => void handleStep4Next(false)}
               >
                 {showDeviceStep
@@ -1373,15 +1387,19 @@ export function OnboardingWizard() {
         fileName={pendingUploadFile?.file.name ?? ''}
         previewText={pendingUploadFile?.previewText ?? null}
         isBinaryDeck={Boolean(pendingUploadFile?.isBinaryDeck)}
+        binaryOriginalUpload={true}
         onCancel={() => {
           setPendingUploadFile(null);
           if (obFileInputRef.current) obFileInputRef.current.value = '';
         }}
-        onConfirm={({ redactionMapJson, redactedText }) => {
+        onConfirm={({ redactedText }) => {
           const target = pendingUploadFile;
           setPendingUploadFile(null);
           if (target) {
-            void uploadExperienceFile(target.file, redactionMapJson, redactedText);
+            void (async () => {
+              const saved = await uploadExperienceFile(target.file, redactedText, target.source);
+              if (saved && target.source === "paste") await advanceAfterExperience();
+            })();
           }
         }}
       />

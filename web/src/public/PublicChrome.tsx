@@ -50,6 +50,7 @@ export function OsCommandTerminal({
   const english = useLocale() === 'en';
   const [osTab, setOsTab] = usePersistedOsTab();
   const [copied, setCopied] = useState(false);
+  const [copyFailed, setCopyFailed] = useState(false);
   const [lastCopiedText, setLastCopiedText] = useState('');
 
   const origin = resolveServerOrigin();
@@ -58,14 +59,18 @@ export function OsCommandTerminal({
   const activeCommand = osTab === 'powershell' ? resolvedPs : resolvedPosix;
 
   const handleCopy = async () => {
-    setLastCopiedText(activeCommand);
-    setCopied(true);
+    setCopyFailed(false);
+    setCopied(false);
     try {
-      await globalThis.navigator?.clipboard?.writeText?.(activeCommand);
+      const clipboard = globalThis.navigator?.clipboard;
+      if (!clipboard?.writeText) throw new Error('Clipboard unavailable');
+      await clipboard.writeText(activeCommand);
+      setLastCopiedText(activeCommand);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1800);
     } catch {
-      /* headless / non-HTTPS fallback still shows copied feedback */
+      setCopyFailed(true);
     }
-    setTimeout(() => setCopied(false), 1800);
   };
 
   return (
@@ -112,7 +117,9 @@ export function OsCommandTerminal({
           onClick={() => void handleCopy()}
         >
           {copied ? <CheckIcon size={12} /> : <CopyIcon size={12} />}
-          <span>{copied ? (english ? 'Copied' : '已复制') : english ? 'Copy' : '复制'}</span>
+          <span aria-live="polite">{copyFailed
+            ? (english ? 'Copy manually' : '请手动复制')
+            : copied && lastCopiedText === activeCommand ? (english ? 'Copied' : '已复制') : english ? 'Copy' : '复制'}</span>
         </button>
       </div>
       <pre className="ib-os-terminal-pre" data-testid={`${testIdPrefix}-code`}>

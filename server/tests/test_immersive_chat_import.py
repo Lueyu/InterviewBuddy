@@ -180,7 +180,7 @@ async def test_guided_import_staging_injected_into_chat_prompt(monkeypatch, db_s
     monkeypatch.setattr(chat_worker, "SessionLocal", factory)
 
     async def _cfg():
-        return CONFIG
+        return {**CONFIG, "source": "byok"}
 
     async def _noop_help(*_args, **_kwargs):
         return None
@@ -188,42 +188,28 @@ async def test_guided_import_staging_injected_into_chat_prompt(monkeypatch, db_s
     monkeypatch.setattr(chat_worker, "get_llm_config", _cfg)
     monkeypatch.setattr(chat_api, "mark_help", _noop_help)
 
-    captured = install(
-        monkeypatch,
-        None,
-        handler=lambda _req: httpx.Response(
-            200,
-            headers={"content-type": "text/event-stream"},
-            stream=_sse_body("好的，我们先精讲第 1 题！"),
-        ),
-    )
-
     sid = (await chat_api.create(chat_api.StartSession(), db_session, test_workspace))["id"]
     study_row = await db_session.scalar(select(StudySession).where(StudySession.id == sid))
-    monkeypatch.setattr("app.ai.llm.adapter.AgentAdapter.active", property(lambda self: False))
-    await parse_and_stage_chat_materials(
-        db_session,
-        test_workspace,
-        study_row,
-        raw_items=[],
-        pasted_text="1. 解释 pgvector HNSW 的 iterative_scan 原理\n2. 为什么需要两阶段 HITL 审批？",
-        llm_cfg=None,
-    )
-    await db_session.commit()
-    monkeypatch.undo()
-    # Re-wire after undo for the chat LLM call
-    monkeypatch.setattr(chat_worker, "SessionLocal", factory)
-    monkeypatch.setattr(chat_worker, "get_llm_config", _cfg)
-    monkeypatch.setattr(chat_api, "mark_help", _noop_help)
-    captured = install(
-        monkeypatch,
-        None,
-        handler=lambda _req: httpx.Response(
+    with monkeypatch.context() as staging:
+        staging.setattr("app.ai.llm.adapter.AgentAdapter.active", property(lambda self: False))
+        await parse_and_stage_chat_materials(
+            db_session,
+            test_workspace,
+            study_row,
+            raw_items=[],
+            pasted_text="1. 解释 pgvector HNSW 的 iterative_scan 原理\n2. 为什么需要两阶段 HITL 审批？",
+            llm_cfg=None,
+        )
+        await db_session.commit()
+
+    async def reply(_req):
+        return httpx.Response(
             200,
             headers={"content-type": "text/event-stream"},
             stream=_sse_body("好的，我们先精讲第 1 题！"),
-        ),
-    )
+        )
+
+    captured = install(monkeypatch, None, handler=reply)
 
     ticket = await chat_api.send(
         sid,
@@ -234,6 +220,7 @@ async def test_guided_import_staging_injected_into_chat_prompt(monkeypatch, db_s
     )
     await chat_worker.generate_reply(ticket["assistant_message_id"], ticket["attempt"])
 
+    assert captured, "the guided request must reach the synthetic model transport"
     last_user_content = captured[-1]["messages"][-1]["content"]
     assert "interview_import_staging" in last_user_content
     assert "iterative_scan" in last_user_content

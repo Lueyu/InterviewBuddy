@@ -498,6 +498,10 @@ test("AccountSecuritySection renders tier badge and explicit API_TOKEN Owner cla
 
       const beforeText = collectText(tree.toJSON());
       assert.match(beforeText, /开发者 Developer|Developer/);
+      const summary = tree.root.findByProps({ "data-testid": "cp-tenant-isolation-summary" });
+      assert.match(summary.props.children, /u-alice/);
+      assert.match(summary.props.children, /非管理员账号最多可拥有 3|non-admin accounts can own up to 3/i);
+      assert.doesNotMatch(beforeText, /物理隔离|physical tenant isolation/i);
       assert.match(beforeText, /实例管理员（Owner）显式认领门禁|Explicit Instance Owner Claim Gate/);
 
       const tokenInput = tree.root.findByProps({ "data-testid": "cp-claim-owner-input" });

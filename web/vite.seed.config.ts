@@ -1,9 +1,10 @@
 import { fileURLToPath, URL } from 'node:url';
 import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vite';
+import { pythonRuntimeAssets } from './scripts/python-runtime.mjs';
 
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), pythonRuntimeAssets()],
   define: { "import.meta.env.VITE_REGISTERED": JSON.stringify(true) },
   resolve: {
     alias: [

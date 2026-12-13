@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 import hashlib
+import math
 import os
 from typing import Any
 
@@ -122,8 +123,20 @@ def _parse_optional_limit(raw: Any) -> float | None:
     try:
         val = float(raw)
     except (TypeError, ValueError):
+        return 0.0
+    return val if math.isfinite(val) and val >= 0 else 0.0
+
+
+def spend_total_cny(raw_nano: object) -> float | None:
+    """PostgreSQL SUM(bigint) returns Decimal. Only whole, nonnegative nano-CNY are valid."""
+    if isinstance(raw_nano, bool) or not isinstance(raw_nano, (Decimal, int, float)):
         return None
-    return val if val >= 0 else None
+    try:
+        if not math.isfinite(raw_nano) or raw_nano < 0 or raw_nano != int(raw_nano):
+            return None
+        return round(int(raw_nano) / NANO_CNY, 6)
+    except (OverflowError, ValueError):
+        return None
 
 
 async def get_spend_fuse_status(
@@ -168,10 +181,19 @@ async def get_spend_fuse_status(
                     PrivateModelCall.is_eval.is_(False),
                 )
             )
-            if isinstance(raw_nano, (Decimal, int, float)) and not isinstance(raw_nano, bool):
-                spent_cny = round(float(raw_nano) / NANO_CNY, 6)
+            total = spend_total_cny(raw_nano)
+            if total is not None:
+                spent_cny = total
+            else:
+                manual_tripped = True
+                manual_reason = "billing_unavailable"
         except SQLAlchemyError:
-            pass
+            manual_tripped = True
+            manual_reason = "billing_unavailable"
+
+    if session is None or not hasattr(session, "scalar"):
+        manual_tripped = True
+        manual_reason = "billing_unavailable"
 
     budget_tripped = effective_limit is not None and (effective_limit <= 0 or spent_cny >= effective_limit)
     tripped = bool(manual_tripped or budget_tripped)
@@ -192,8 +214,6 @@ async def get_spend_fuse_status(
 
 
 async def is_spend_fuse_tripped(session: AsyncSession | None) -> bool:
-    if session is None:
-        return False
     status = await get_spend_fuse_status(session)
     return status.tripped
 

@@ -95,6 +95,7 @@ async def test_same_endpoint_edits_and_explicit_key_switch(isolated):
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("self_hosted_source_runtime")
 async def test_existing_keyless_override_cannot_inherit_env_key(isolated, monkeypatch):
     env, session, selected = isolated
     override = SimpleNamespace(value={"base_url": "https://new.invalid/v1"})

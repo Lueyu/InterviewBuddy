@@ -5,7 +5,7 @@ import React from 'react';
 import TestRenderer, { act } from 'react-test-renderer';
 
 import { trajectoriesApi } from '../src/api/trajectories.ts';
-import { sandboxApi } from '../src/api/sandbox.ts';
+import { isExecutionResult, sandboxApi } from '../src/api/sandbox.ts';
 import { TrajectoryReplayTab } from '../src/interview/dev/TrajectoryReplayTab.tsx';
 
 function installMockFetch(handler) {
@@ -307,4 +307,18 @@ test('R1 & R2 UI integration is wired into DevTelemetryPage and TimedExam', () =
   assert.match(timedExam, /runExamQuestionCode/);
   assert.match(timedExam, /exam-sandbox-result-status/);
   assert.match(timedExam, /exam-sandbox-case-/);
+});
+
+test('only a structured execution may render test results', () => {
+  const completed = {
+    status: 'no_test_cases', ok: true, duration_ms: 23, exit_code: 0,
+    stdout: '123', stderr: '', cleaned_up: true,
+    passed_count: 0, total_count: 0, test_results: [],
+  };
+  assert.equal(isExecutionResult(completed), true);
+  assert.equal(isExecutionResult({ task_id: 'dt_1', queued: true, ok: true }), false);
+  assert.equal(isExecutionResult({ ...completed, task_id: 'dt_2' }), false);
+  assert.equal(isExecutionResult({ ...completed, duration_ms: NaN }), false);
+  assert.equal(isExecutionResult({ ...completed, test_results: [null] }), false);
+  assert.equal(isExecutionResult({ ...completed, status: 'unknown' }), false);
 });

@@ -223,7 +223,7 @@ export const DOC_GUIDES: ReadonlyArray<DocGuide> = [
             [
               { zh: 'plugin', en: 'plugin' },
               { zh: 'add <dir> | remove | list | enable | disable', en: 'add <dir> | remove | list | enable | disable' },
-              { zh: '挂载 Tier-C 本地 Python / stdio MCP 插件，仅同步参数 Schema 上云', en: 'Register Tier-C local Python / stdio MCP plugins (0 bytes code uploaded)' },
+              { zh: 'Tier-C 动态执行已冻结；仅保留已有配置读取', en: 'Tier-C execution frozen; installed configuration remains readable' },
             ],
             [
               { zh: 'byok', en: 'byok' },
@@ -406,8 +406,8 @@ export const DOC_GUIDES: ReadonlyArray<DocGuide> = [
       en: '3-Tier Plugins & MCP Bridge',
     },
     title: {
-      zh: '三层插件架构（ai-engineering 旗舰包、NL 创造模式与 Tier-C 零上云代码插件）',
-      en: '3-Tier Plugin Architecture: Flagship Pack, NL Creator & Tier-C Zero-Cloud Plugins',
+      zh: 'AI 工程能力与历史插件契约（动态执行已冻结）',
+      en: 'AI Engineering and Historical Plugin Contracts (Execution Frozen)',
     },
     lead: {
       zh: '兼顾开箱即用的 AI 工程深度题库、零代码自然语言定制与高阶开发者的本地私有 Python / MCP 扩展，同时保持大模型 Prefix KV Cache 字节级恒定。',
@@ -445,13 +445,13 @@ export const DOC_GUIDES: ReadonlyArray<DocGuide> = [
       {
         id: 'plugin-json-contract',
         heading: {
-          zh: '编写并挂载 Tier-C 本地 plugin.json 插件',
-          en: 'Authoring & Mounting a Tier-C Local plugin.json',
+          zh: '历史 plugin.json 配置格式（仅供读取和导出）',
+          en: 'Historical plugin.json Format (Read and Export Only)',
         },
         paragraphs: [
           {
-            zh: '在本地电脑任意本地目录创建 plugin.json（支持 Python module:function entrypoint 或任意语言 stdio MCP Server mcp_command），执行 interviewbuddy plugin add 即可实时经 WSS 同步参数 Schema：',
-            en: 'Create a plugin.json in any local folder using either a Python module:func entrypoint or an mcp_command stdio JSON-RPC server, then register it via interviewbuddy plugin add:',
+            zh: '在本地电脑任意本地目录创建 plugin.json（支持 Python module:function entrypoint 或任意语言 stdio MCP Server mcp_command），此历史格式仅供导出和兼容性参考；动态调用与新建推广已冻结：',
+            en: 'Create a plugin.json in any local folder using either a Python module:func entrypoint or an mcp_command stdio JSON-RPC server, this historical format is for configuration export only; execution and installation promotion are frozen:',
           },
         ],
         codeBlock: {
@@ -478,9 +478,9 @@ export const DOC_GUIDES: ReadonlyArray<DocGuide> = [
         },
         command: {
           id: 'plugin-add-and-mcp',
-          title: { zh: '挂载本地 Tier-C 插件并桥接至 Claude Code / Cursor', en: 'Mount Tier-C plugin & install IDE MCP bridge' },
-          powershell: `interviewbuddy plugin add .\\my-plugins\\sqlite-profiler; if ($LASTEXITCODE -eq 0) { interviewbuddy plugin list; interviewbuddy mcp install }`,
-          posix: `interviewbuddy plugin add ./my-plugins/sqlite-profiler && interviewbuddy plugin list && interviewbuddy mcp install`,
+          title: { zh: '读取已有本地插件配置（执行已冻结）', en: 'Read installed configuration (execution frozen)' },
+          powershell: `interviewbuddy plugin list`,
+          posix: `interviewbuddy plugin list`,
         },
         keywords: ['plugin.json', 'entrypoint', 'mcp_command', 'plugin add', 'mcp install', 'cursor', 'claude code'],
       },

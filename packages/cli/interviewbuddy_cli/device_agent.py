@@ -1,4 +1,4 @@
-"""Outbound long-poll device agent worker with lease renewal, local policy gate, and task handler registry."""
+"""Daemon worker for explicit durable tasks with lease renewal, local policy gate, and task handler registry."""
 from __future__ import annotations
 
 import asyncio
@@ -35,7 +35,7 @@ import httpx
 from interviewbuddy_cli.auth_ladder import resolve_git_auth
 from interviewbuddy_cli.host_policy import evaluate_host_policy
 from interviewbuddy_cli.keychain import KeychainStore
-from interviewbuddy_cli.local_policy import LocalPolicyDecision, evaluate_task_policy
+from interviewbuddy_cli.local_policy import LocalPolicyDecision, evaluate_task_policy, mailbox_disclosure_allowed
 from interviewbuddy_cli.profile_sync import list_local_profile_docs
 from interviewbuddy_cli.state_db import (
     DeviceStateDB,
@@ -62,6 +62,8 @@ class DeviceTaskContext:
         status: str | None = None,
         progress: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
+        if not mailbox_disclosure_allowed(self.task, load_device_policy(self.ib_home), ib_home=self.ib_home, server_url=self.server_url):
+            raise PermissionError("SOURCE_DISCLOSURE_NOT_AUTHORIZED: local grant was revoked")
         payload: dict[str, Any] = {
             "lease_token": self.task["lease_token"],
             "fencing_token": self.task["fencing_token"],
@@ -309,6 +311,8 @@ def _extract_host_for_url(url: str) -> str:
 
 
 def _handle_source_import_url(task: dict[str, Any], decision: LocalPolicyDecision, ctx: DeviceTaskContext) -> dict[str, Any]:
+    if not mailbox_disclosure_allowed(task, load_device_policy(ctx.ib_home), ib_home=ctx.ib_home, server_url=ctx.server_url):
+        raise PermissionError("SOURCE_DISCLOSURE_NOT_AUTHORIZED: old repository import needs a fresh local grant")
     params = task.get("params") or {}
     url = str(params.get("url") or "").strip()
     branch = str(params.get("branch") or "").strip() or None
@@ -331,7 +335,7 @@ def _handle_source_import_url(task: dict[str, Any], decision: LocalPolicyDecisio
 
     dest_dir = ctx.ib_home / "repos" / _safe_clone_slug(url)
     is_archive = urlsplit(url).path.lower().endswith((".zip", ".tar.gz", ".tgz"))
-    cred_path = Path.home() / ".interviewbuddy" / "credentials"
+    cred_path = ctx.ib_home / "credentials"
 
     def _do_fetch(token: str | None) -> Any:
         if is_archive:
@@ -378,6 +382,8 @@ def _handle_source_import_url(task: dict[str, Any], decision: LocalPolicyDecisio
         index_db_path=idx_path,
     )
     if ctx.server_url and ctx.device_token:
+        if not mailbox_disclosure_allowed(task, load_device_policy(ctx.ib_home), ib_home=ctx.ib_home, server_url=ctx.server_url):
+            raise PermissionError("SOURCE_DISCLOSURE_NOT_AUTHORIZED: local grant was revoked")
         try:
             ctx.client.post(
                 "/api/v1/project-cards/import",
@@ -414,7 +420,7 @@ _install_default_handlers()
 
 
 class DeviceAgentWorker:
-    """Outbound long-polling device agent enforcing local policy & fencing leases."""
+    """Daemon-triggered task consumer enforcing local policy & fencing leases."""
 
     def __init__(
         self,
@@ -443,7 +449,9 @@ class DeviceAgentWorker:
     def _headers(self) -> dict[str, str]:
         return {"Authorization": f"Bearer {self.device_token}"}
 
-    def poll_once(self, *, wait: int = 25) -> bool:
+    def poll_once(self, *, wait: int = 0) -> bool:
+        if wait != 0:
+            raise ValueError("Device tasks are drained on daemon wake-up; long polling is retired.")
         resp = self.client.get("/api/v1/devices/tasks/next", params={"wait": wait}, headers=self._headers())
         if resp.status_code in (401, 403):
             raise PermissionError(f"Device token rejected (HTTP {resp.status_code})")
@@ -494,6 +502,13 @@ class DeviceAgentWorker:
         return self._execute_task(task, decision, policy)
 
     def _execute_task(self, task: dict[str, Any], decision: LocalPolicyDecision, policy: dict[str, Any]) -> bool:
+        policy = load_device_policy(self.ib_home)
+        decision = evaluate_task_policy(task, policy=policy, state_db=self.state_db, ib_home=self.ib_home)
+        if not decision.allowed or decision.action != "execute" or not mailbox_disclosure_allowed(task, policy, ib_home=self.ib_home, server_url=self.server_url, decision=decision):
+            reason = "SOURCE_DISCLOSURE_NOT_AUTHORIZED: fresh local policy, purpose and destination grant required"
+            self.client.post(f"/api/v1/devices/tasks/{task['id']}/reject", headers=self._headers(), json={"lease_token": task["lease_token"], "fencing_token": task["fencing_token"], "reason": reason})
+            self.state_db.upsert_task_mirror({**task, "status": "rejected", "error_message": reason})
+            return True
         handler = get_task_handler(task["kind"])
         lease_body = {"lease_token": task["lease_token"], "fencing_token": task["fencing_token"]}
         if handler is None:
@@ -527,15 +542,18 @@ class DeviceAgentWorker:
         hb_thread.start()
         try:
             result = handler(task, decision, ctx)
-            self.client.post(
+            if not mailbox_disclosure_allowed(task, load_device_policy(self.ib_home), ib_home=self.ib_home, server_url=self.server_url):
+                raise PermissionError("SOURCE_DISCLOSURE_NOT_AUTHORIZED: local grant revoked before result upload")
+            response = self.client.post(
                 f"/api/v1/devices/tasks/{task['id']}/complete",
                 headers=self._headers(),
                 json={**lease_body, "result": result},
             )
+            response.raise_for_status()
             self.state_db.upsert_task_mirror({**task, "status": "done", "result": result})
             self.state_db.append_job_log(task["id"], "info", "Completed")
         except Exception as exc:
-            err = f"{type(exc).__name__}: {exc}"
+            err = f"{type(exc).__name__}: {exc}" if mailbox_disclosure_allowed(task, load_device_policy(self.ib_home), ib_home=self.ib_home, server_url=self.server_url) else "SOURCE_DISCLOSURE_NOT_AUTHORIZED: local grant revoked"
             self.client.post(
                 f"/api/v1/devices/tasks/{task['id']}/fail",
                 headers=self._headers(),
@@ -547,16 +565,6 @@ class DeviceAgentWorker:
             stop_hb.set()
             hb_thread.join(timeout=1.0)
         return True
-
-    def run_forever(self, *, wait: int = 25, stop_event: threading.Event | None = None) -> None:
-        stop = stop_event or threading.Event()
-        while not stop.is_set():
-            try:
-                self.poll_once(wait=wait)
-            except PermissionError:
-                raise
-            except Exception:
-                stop.wait(2.0)
 
 
 __all__ = [

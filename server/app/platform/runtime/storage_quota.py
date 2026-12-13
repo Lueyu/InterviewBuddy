@@ -37,26 +37,12 @@ _UNSET: Any = object()
 
 
 def _guidance_items() -> list[dict[str, str]]:
-    return [
-        {
-            "action": "delete_large_documents",
-            "title": "删除不再需要的大型资料或播客讲稿",
-            "description": "在资料库中删除大文件（同时清理其分块与向量）或清理已完成的播客集数。",
-            "ui_navigate": "/library",
-        },
-        {
-            "action": "convert_to_local_collection",
-            "title": "改为「本地资料集合」（原地索引不复制）",
-            "description": "连接本地设备后，使用本地资料集合原地索引大文件，云端只按需检索片段而不占用云端存储配额。",
-            "ui_navigate": "/settings/devices",
-        },
-        {
-            "action": "archive_excess_sessions",
-            "title": "归档历史会话原始消息（保留摘要与长期记忆）",
-            "description": "清理较早学习会话中的原始长消息，自动保留会话摘要与全部长期记忆。",
-            "ui_navigate": "/settings?tab=account",
-        },
-    ]
+    # Only advertise an existing user-facing deletion path. Archiving and local
+    # collection migration have no complete account settings entry yet.
+    return [{"action": "delete_large_documents", "title": "删除不再需要的资料或播客",
+             "description": "在资料库中检查并删除不再需要的内容。",
+             "ui_navigate": "/library"}]
+
 
 
 @dataclass(frozen=True)
@@ -72,6 +58,8 @@ class StorageQuotaReport:
 
     def to_dict(self) -> dict[str, Any]:
         return {
+            "measurement": "postgres_content_bytes",
+            "excludes": ["object_store_audio", "indexes", "database_overhead"],
             "workspace_id": self.workspace_id,
             "quota_bytes": self.quota_bytes,
             "used_bytes": self.used_bytes,
@@ -328,7 +316,7 @@ async def get_workspace_storage_quota(
             )
             proj_bytes += int(card_bytes or 0)
     except SQLAlchemyError:
-        pass
+        raise  # Do not admit writes based on a partial/unknown quota report.
 
     breakdown = {
         "knowledge_documents": kb_bytes,

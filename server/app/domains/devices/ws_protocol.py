@@ -17,27 +17,22 @@ ApprovalTier = Literal["workspace", "ask"]
 ApprovalDecision = Literal["allow_once", "deny"]
 RpcMethod = Literal[
     "call_local_plugin",
-    "deep_research",
     "fast_search",
     "git_forensics",
     "list_tree",
-    "local_agent_run",
     "local_diagnose",
-    "local_repair",
     "read_skeletons",
     "read_slices",
     "read_symbol_slice",
     "repo_resolve_or_fetch",
-    "run_local_command",
+    "repo_resolve_or_fetch_v2",
     "run_readonly_command",
     "sandbox_run",
     "search_text",
-    "self_upgrade",
 ]
 
 LEGACY_V1_RPC_METHODS: tuple[str, ...] = (
     "call_local_plugin",
-    "deep_research",
     "fast_search",
     "git_forensics",
     "read_symbol_slice",
@@ -49,24 +44,26 @@ VALID_APPROVAL_DECISIONS: frozenset[str] = frozenset({"allow_once", "deny"})
 VALID_RPC_METHODS: frozenset[str] = frozenset(
     {
         "call_local_plugin",
-        "deep_research",
         "fast_search",
         "git_forensics",
         "list_tree",
-        "local_agent_run",
         "local_diagnose",
-        "local_repair",
         "read_skeletons",
         "read_slices",
         "read_symbol_slice",
         "repo_resolve_or_fetch",
-        "run_local_command",
+        "repo_resolve_or_fetch_v2",
         "run_readonly_command",
         "sandbox_run",
         "search_text",
-        "self_upgrade",
     }
 )
+REMOTE_LOCAL_ONLY_METHODS = frozenset({"self_upgrade", "local_repair", "local_agent_run", "run_local_command", "deep_research"})
+
+def local_action_required_error() -> dict[str, Any]:
+    return {"ok": False, "status": "error", "error_code": "LOCAL_ACTION_REQUIRED",
+            "message": "This action must be started by the user in a trusted local terminal. Remote requests cannot authorize host changes or deep research."}
+
 FORBIDDEN_PLUGIN_CODE_KEYS: frozenset[str] = frozenset(
     {
         "code",
@@ -95,8 +92,7 @@ def offline_error(message: str | None = None) -> dict[str, Any]:
         "ok": False,
         "status": "error",
         "error_code": "DEVICE_OFFLINE",
-        "fallback_mode": "thick_evidence_pack",
-        "message": message or "配对的本地边缘守护进程当前离线，已自动降级为最近同步的 ProjectCard 厚证据包模式。",
+        "message": message or "配对的电脑已断开，未取得本次请求的结果。请检查设备连接。",
     }
 
 
@@ -117,11 +113,9 @@ def daemon_upgrade_required_error(method: str, device_id: int) -> dict[str, Any]
 
 
 def default_rpc_timeout_ms(method: str) -> int:
-    if method in ("repo_resolve_or_fetch", "deep_research", "local_agent_run", "run_local_command"):
+    if method in ("repo_resolve_or_fetch", "repo_resolve_or_fetch_v2"):
         return 150_000
-    if method == "self_upgrade":
-        return 60_000
-    if method in ("sandbox_run", "local_diagnose", "local_repair"):
+    if method in ("sandbox_run", "local_diagnose"):
         return 30_000
     return 15_000
 
@@ -251,7 +245,7 @@ class EdgeWsConnection:
     cli_fingerprint: str = ""
     codekit_fingerprint: str = ""
     combined_fingerprint: str = ""
-    auto_upgrade_enabled: bool = True
+    auto_upgrade_enabled: bool = False
     rtt_ms: int | None = None
     connected_at: datetime = field(default_factory=utcnow)
     last_seen_at: datetime = field(default_factory=utcnow)
@@ -290,3 +284,15 @@ __all__ = [
     "sanitize_tier_c_plugins",
     "utcnow",
 ]
+
+
+def snapshot_meta(conn: EdgeWsConnection) -> dict[str, Any]:
+    return {
+        "policy_mode": conn.policy_mode, "authorized_roots": list(conn.authorized_roots),
+        "protocol_version": conn.protocol_version, "rpc_methods": list(conn.rpc_methods),
+        "managed_repos": list(conn.managed_repos),
+        "cli_fingerprint": conn.cli_fingerprint,
+        "codekit_fingerprint": conn.codekit_fingerprint,
+        "combined_fingerprint": conn.combined_fingerprint,
+        "auto_upgrade_enabled": conn.auto_upgrade_enabled,
+    }

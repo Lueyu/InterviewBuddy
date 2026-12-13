@@ -4,7 +4,7 @@ import { createElement as h } from "react";
 import { createMemoryRouter, RouterProvider } from "react-router-dom";
 import { act, create } from "react-test-renderer";
 
-import { ApiError } from "../src/api/client.ts";
+import { api, ApiError } from "../src/api/client.ts";
 import { setLocale } from "../src/i18n.ts";
 import ChatWorkspace from "../src/interview/chat/ChatWorkspace.tsx";
 import {
@@ -91,6 +91,8 @@ function setupBrowserEnv(t, { innerWidth = 390 } = {}) {
   }
 
   class FakeAudio {
+    load() {}
+    removeAttribute() {}
     src = "";
     playbackRate = 1.0;
     paused = true;
@@ -292,7 +294,7 @@ test("SentenceTtsController supports double-buffered prefetch, <=150ms barge-in 
   assert.equal(slowCtrl.getState().degradedToBrowser, true);
 });
 
-test("useVoiceRecorder configures 24kbps mono Opus, supports up to 180s hands-free lock, and captures raw_transcript + corrections", async (t) => {
+test("useVoiceRecorder configures 24kbps mono Opus, supports up to 180s, and captures raw_transcript + corrections", async (t) => {
   setupBrowserEnv(t);
   const recorderOptionsSeen = [];
   const gUMConstraintsSeen = [];
@@ -379,10 +381,7 @@ test("useVoiceRecorder configures 24kbps mono Opus, supports up to 180s hands-fr
   assert.equal(recorderOptionsSeen[0].audioBitsPerSecond, 24_000);
   assert.equal(lastRecInstance.state, "recording");
 
-  act(() => {
-    handle.lockHandsFree();
-  });
-  assert.equal(handle.locked, true);
+  assert.equal(handle.phase, "recording");
 
   await act(async () => {
     handle.stopAndTranscribe();
@@ -396,100 +395,98 @@ test("useVoiceRecorder configures 24kbps mono Opus, supports up to 180s hands-fr
   await act(async () => view.unmount());
 });
 
-test("VoiceCallPod renders 390px call UI with AudioContext unlock, blind-listening blur, exhibit projection, checkpoint pause/resume, and review-before-send", async (t) => {
-  const env = setupBrowserEnv(t, { innerWidth: 390 });
-  globalThis.fetch = async (url) => {
-    if (String(url).includes("/audio/speech")) {
-      return new Response(new Uint8Array([0xff, 0xfb, 0x90, 0x00]), {
-        status: 200,
-        headers: { "content-type": "audio/mpeg" },
-      });
-    }
-    return Response.json({});
+function voiceFixture(status = "active", version = 0) {
+  return {
+    ok: true, session_id: 88, status, interviewer_text: version ? "下一道题" : "请分析单店利润。",
+    state: { version, duration_minutes: 15, base_duration_minutes: 15, elapsed_seconds: 35, current_question_index: version, question_count: 4 },
+    exhibit: { title: "单店利润对比", columns: ["本期"], rows: [["31,200 元"]] },
   };
-  const sent = [];
-  let stuckCalls = 0;
-  let finishCalls = 0;
-  const savedCheckpoints = [];
+}
 
+test("VoiceCallPod reconnects in place without creating a new session", async (t) => {
+  setupBrowserEnv(t);
+  setLocale("zh-CN");
+  let reads = 0;
+  t.mock.method(api, "get", async path => {
+    if (path !== "/voice-mock/current") return {};
+    if (++reads === 1) throw new Error("connection lost");
+    return voiceFixture("active", 1);
+  });
+  const post = t.mock.method(api, "post", async () => assert.fail("must resume without writing"));
   let view;
   try {
-    await act(async () => {
-      view = create(
-        h(VoiceCallPod, {
-          sessionId: 88,
-          pressure: "stress",
-          packCapabilities: { case_exhibit: true, repo_scan: false },
-          exhibit: {
-            type: "table",
-            title: "Exhibit 1：单店利润对比",
-            columns: ["指标", "基期", "本期"],
-            rows: [["单店净利润", "40,000 元", "31,200 元"]],
-          },
-          interviewerText: "请分析本期单店净利润下降 22% 的主要原因。",
-          onSendTranscript: async (text) => {
-            sent.push(text);
-          },
-          onStuck: () => {
-            stuckCalls += 1;
-          },
-          onFinish: () => {
-            finishCalls += 1;
-          },
-          onSaveCheckpoint: (cp) => {
-            savedCheckpoints.push(cp);
-          },
-          onClose: () => {},
-        }),
-      );
-    });
+    await act(async () => { view = create(h(VoiceCallPod)); });
+    const retry = view.root.findAllByType("button").find(button => textOf(button) === "重新同步");
+    assert.ok(retry);
+    await act(async () => retry.props.onClick());
+    assert.equal(reads, 2);
+    assert.equal(post.mock.callCount(), 0);
+    assert.match(textOf(view.root.findByProps({ "data-testid": "voice-pod-subtitle-box" })), /下一道题/);
+  } finally {
+    if (view) await act(async () => view.unmount());
+  }
+});
 
-    // 1. Pre-start unlocks AudioContext on "开始语音面试" click
-    const startBtn = view.root.findByProps({ "data-testid": "voice-pod-start-btn" });
-    await act(async () => {
-      startBtn.props.onClick();
-    });
-    assert.ok(env.getAudioCtxResumeCalls() >= 1);
+test("VoiceCallPod keeps a stale answer read-only after another tab advances the question", async (t) => {
+  setupBrowserEnv(t);
+  t.mock.method(api, "get", async path => path.endsWith("/status") ? voiceFixture("active", 1) :
+    path.endsWith("/current") ? voiceFixture() : {});
+  const send = t.mock.method(api, "post", async () => { throw new ApiError(409, "进度已更新"); });
+  let view;
+  const find = name => view.root.findByProps({ "data-testid": "voice-pod-" + name });
+  try {
+    await act(async () => { view = create(h(VoiceCallPod)); });
+    await act(async () => { find("type-btn").props.onClick(); });
+    await act(async () => { find("review-textarea").props.onChange({ target: { value: "只适用于上题的回答" } }); });
+    await act(async () => { find("confirm-send-btn").props.onClick(); });
+    assert.equal(send.mock.callCount(), 1);
+    assert.match(textOf(find("subtitle-box")), /下一道题/);
+    assert.equal(find("review-textarea").props.readOnly, true);
+    assert.equal(find("review-textarea").props.value, "只适用于上题的回答");
+    assert.equal(view.root.findAllByProps({ "data-testid": "voice-pod-retry-turn" }).length, 0);
+  } finally {
+    if (view) await act(async () => view.unmount());
+  }
+});
 
-    // 2. Pressure speed badge reflects 1.12x for stress
-    assert.match(textOf(view.root.findByProps({ "data-testid": "voice-pod-speed-badge" })), /1\.12x/);
-
-    // 3. Blind-listening subtitle is blurred by default and toggles on tap
-    const subtitleBox = view.root.findByProps({ "data-testid": "voice-pod-subtitle-box" });
-    assert.equal(subtitleBox.props["data-blurred"], "true");
-    await act(async () => {
-      subtitleBox.props.onClick();
-    });
-    assert.equal(view.root.findByProps({ "data-testid": "voice-pod-subtitle-box" }).props["data-blurred"], "false");
-
-    // 4. Exhibit projection card renders table cleanly
-    const exhibitCard = view.root.findByProps({ "data-testid": "voice-pod-exhibit-card" });
-    assert.match(textOf(exhibitCard), /Exhibit 1/);
-
-    // 5. visibilitychange hidden pauses & persists checkpoint, showing "继续面试"
-    await act(async () => {
-      env.emitVisibility("hidden");
-    });
-    assert.ok(savedCheckpoints.length >= 1);
-    const resumeBtn = view.root.findByProps({ "data-testid": "voice-pod-resume-btn" });
-    assert.match(textOf(resumeBtn), /继续面试/);
-    await act(async () => {
-      resumeBtn.props.onClick();
-    });
-
-    // 6. Toggle "先看转写再发送", verify stuck & finish buttons work
-    const reviewToggle = view.root.findByProps({ "data-testid": "voice-pod-review-toggle" });
-    await act(async () => {
-      reviewToggle.props.onClick();
-    });
-    assert.equal(view.root.findByProps({ "data-testid": "voice-pod-review-toggle" }).props["aria-pressed"], true);
-
-    await act(async () => {
-      view.root.findByProps({ "data-testid": "voice-pod-stuck-btn" }).props.onClick();
-      view.root.findByProps({ "data-testid": "voice-pod-finish-btn" }).props.onClick();
-    });
-    assert.equal(stuckCalls, 1);
-    assert.equal(finishCalls, 1);
+test("VoiceCallPod uses the server cursor and replays the exact request after losing a turn response", async (t) => {
+  setupBrowserEnv(t);
+  const calls = [];
+  t.mock.method(api, "get", async path => path === "/voice-mock/current" ? { ok: true } : { asr_configured: true });
+  t.mock.method(api, "post", async (path, body) => {
+    calls.push({path, body});
+    if (path === "/voice-mock/start") return voiceFixture();
+    if (path.endsWith("/pause")) return voiceFixture("paused");
+    if (path.endsWith("/resume")) return voiceFixture();
+    if (calls.filter(c => c.path.endsWith("/turn")).length === 1) throw new Error("disconnect");
+    return voiceFixture("active", 1);
+  });
+  let view;
+  const find = name => view.root.findByProps({ "data-testid": "voice-pod-" + name });
+  const click = name => act(async () => { find(name).props.onClick(); });
+  try {
+    await act(async () => { view = create(h(VoiceCallPod, { sessionId: 88, defaultDurationMinutes: 15, pressure: "stress" })); });
+    await click("start-btn");
+    assert.deepEqual(calls[0].body, { session_id: 88, duration_minutes: 15, pressure: "realistic" });
+    assert.match(textOf(find("exhibit-card")), /单店利润/);
+    assert.equal(textOf(find("clock")), "14:25");
+    await click("pause-btn");
+    await click("resume-btn");
+    assert.equal(find("review-toggle").props["aria-pressed"], true);
+    await click("review-toggle");
+    assert.equal(find("review-toggle").props["aria-pressed"], false);
+    await act(async () => { find("type-btn").props.onClick(); });
+    await act(async () => { find("review-textarea").props.onChange({ target: { value: "我会拆分成本" } }); });
+    await click("confirm-send-btn");
+    assert.equal(find("review-textarea").props.value, "我会拆分成本");
+    await click("retry-turn");
+    const turns = calls.filter(c => c.path.endsWith("/turn"));
+    assert.equal(turns.length, 2);
+    assert.equal(turns[0].body.expected_version, 0);
+    assert.ok(turns[0].body.turn_id);
+    assert.deepEqual(turns[0], turns[1]);
+    assert.match(textOf(find("subtitle-box")), /下一道题/);
+    assert.equal(view.root.findAllByType("textarea").length, 0);
   } finally {
     if (view) await act(async () => view.unmount());
   }
@@ -575,42 +572,21 @@ test("ChatWorkspace renders muted-by-default '🔊 听口语要点' button and o
   }
 });
 
-test("VoiceCallPod auto-unblurs subtitles when /audio/speech hits spend_fuse and stops TTS on mic press", async (t) => {
-  const env = setupBrowserEnv(t, { innerWidth: 390 });
-  globalThis.fetch = async (url) => {
-    if (String(url).includes("/audio/speech")) {
-      return Response.json(
-        { code: "SPEND_FUSE_TRIPPED", message: "Daily spend fuse reached" },
-        { status: 429 },
-      );
-    }
-    return Response.json({});
-  };
-
+test("VoiceCallPod reveals subtitles if playback exhausts its budget and does not route text elsewhere", async (t) => {
+  const env = setupBrowserEnv(t);
+  t.mock.method(api, "get", async path => path === "/voice-mock/current" ? voiceFixture() : { tts_configured: true });
+  globalThis.fetch = async () => Response.json({ code: "SPEND_FUSE_TRIPPED", message: "Daily spend fuse reached" }, { status: 429 });
   let view;
   try {
+    await act(async () => { view = create(h(VoiceCallPod)); });
+    await act(async () => { view.root.findByProps({ "data-testid": "voice-pod-veil-toggle" }).props.onClick(); });
     await act(async () => {
-      view = create(
-        h(VoiceCallPod, {
-          sessionId: 99,
-          pressure: "normal",
-          interviewerText: "请介绍你最有代表性的分布式系统项目。",
-          onSendTranscript: () => {},
-          onStuck: () => {},
-          onFinish: () => {},
-        }),
-      );
+      view.root.findByProps({ "data-testid": "voice-pod-play-btn" }).props.onClick();
+      await new Promise(r => setTimeout(r, 40));
     });
-
-    await act(async () => {
-      view.root.findByProps({ "data-testid": "voice-pod-start-btn" }).props.onClick();
-      await new Promise((r) => setTimeout(r, 40));
-    });
-
-    const subtitleBox = view.root.findByProps({ "data-testid": "voice-pod-subtitle-box" });
-    assert.equal(subtitleBox.props["data-blurred"], "false");
-    assert.ok(view.root.findByProps({ "data-testid": "voice-pod-degrade-badge" }));
-    assert.ok(env.spokenUtterances.length >= 1);
+    assert.equal(view.root.findByProps({ "data-testid": "voice-pod-subtitle-box" }).props["data-blurred"], "false");
+    assert.match(textOf(view.root.findByProps({ role: "alert" })), /额度|频繁/);
+    assert.equal(env.spokenUtterances.length, 0);
   } finally {
     if (view) await act(async () => view.unmount());
   }

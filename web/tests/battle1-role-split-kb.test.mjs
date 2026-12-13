@@ -48,6 +48,8 @@ test('Registration form classifies Standard vs Developer accounts and gates deve
   try {
     const stdOut = renderJsonText(tree);
     assert.match(stdOut, /普通用户/);
+    assert.match(stdOut, /工作区/);
+    assert.doesNotMatch(stdOut, /物理隔离|独立加密|physically isolated/i);
     assert.match(stdOut, /开发者/);
     // Standard tier is default -> developer token input is NOT shown yet
     assert.doesNotMatch(stdOut, /cp_dev_live_/);

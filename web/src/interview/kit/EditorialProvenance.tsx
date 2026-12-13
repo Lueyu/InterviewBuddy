@@ -3,7 +3,10 @@ import { Link, useInRouterContext } from "react-router-dom";
 import { useLocale } from "../../i18n";
 
 const ENUM_MAP_ZH: Record<string, string> = {
+  intern_grad: "实习 / 应届",
+  junior_1_3: "社招 1-3 年",
   senior_3_5: "社招 3-5 年",
+  lead_mgmt: "团队负责人",
   mid_1_3: "社招 1-3 年",
   junior_0_1: "校招 / 0-1 年",
   campus: "应届校招",
@@ -40,7 +43,10 @@ const ENUM_MAP_ZH: Record<string, string> = {
 };
 
 const ENUM_MAP_EN: Record<string, string> = {
+  intern_grad: "Intern / New grad",
+  junior_1_3: "Junior (1-3y)",
   senior_3_5: "Senior (3-5y)",
+  lead_mgmt: "Team lead",
   mid_1_3: "Mid-Level (1-3y)",
   junior_0_1: "Entry (0-1y)",
   campus: "Campus Grad",
@@ -375,7 +381,7 @@ export function GenerationProvenancePill({
   if (isDegraded) {
     return (
       <span className="ib-v5-prov-badge is-oral" data-testid="generation-mode-degraded-pill">
-        {english ? "Offline Skeleton (No Active LLM)" : "离线结构骨架 (未配模型凭据)"}
+        {english ? "Generation unavailable" : "生成暂不可用"}
       </span>
     );
   }
@@ -412,9 +418,13 @@ export function DegradedNoLlmBanner({
       ? english
         ? "Configured LLM gateway was temporarily unreachable."
         : "已配置的模型网关暂时不可达或额度受限。"
-      : english
+      : degradedReason === "LLM_INVALID_AUDIT_EVIDENCE"
+        ? english ? "Model output did not match the source questions or evidence. No assessment was accepted." : "模型结果与原始问答或引用不一致，本次未采纳审计结论。"
+        : degradedReason && degradedReason !== "NO_ACTIVE_LLM_CREDENTIALS"
+          ? english ? "Generation was not completed. Source records remain available." : "本次生成未完成，原始记录仍可查看。"
+          : english
         ? "No active LLM API credentials configured in this workspace."
-        : "当前未配置可用模型凭据，以下为结构化离线骨架 — 前往配置 OpenAI 兼容 BYOK 解锁真大模型推理。";
+        : "当前未配置可用模型凭据，尚未生成分析或审计结论。可前往模型设置配置。";
 
   const linkText = english ? "Configure OpenAI BYOK →" : "配置 OpenAI 兼容 BYOK →";
 
@@ -423,8 +433,8 @@ export function DegradedNoLlmBanner({
       <div className="ib-v5-degraded-copy">
         <span className="ib-v5-degraded-tag">
           {english
-            ? "NO SILENT FALLBACK · STRUCTURED OFFLINE SKELETON"
-            : "反壳通脑假显式披露 · 绝不静默伪装 AI 产出"}
+            ? "GENERATION NOT COMPLETED"
+            : "本次生成未完成"}
         </span>
         <span>
           {english

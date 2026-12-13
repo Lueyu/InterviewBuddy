@@ -191,6 +191,10 @@ def test_all_8_cli_command_groups_end_to_end(tmp_path: Path, monkeypatch: pytest
     xlsx_fixture = EVAL_KB_DIR / "benchmark_latency_cost.xlsx"
     pdf_fixture = EVAL_KB_DIR / "distributed_payment_spec.pdf"
     assert pptx_fixture.is_file() and xlsx_fixture.is_file() and pdf_fixture.is_file()
+    # Authorized fixture inputs live outside the protected Codex checkout.
+    pptx_fixture = Path(shutil.copy2(pptx_fixture, tmp_path / pptx_fixture.name))
+    xlsx_fixture = Path(shutil.copy2(xlsx_fixture, tmp_path / xlsx_fixture.name))
+    pdf_fixture = Path(shutil.copy2(pdf_fixture, tmp_path / pdf_fixture.name))
 
     ipynb_file = tmp_path / "ablation.ipynb"
     ipynb_file.write_text(
@@ -417,7 +421,7 @@ async def test_hardcoded_privacy_blocklist_in_global_mode_and_outbound_secret_re
     host.add_plugin(plugin_dir)
     with pytest.raises(Exception) as exc_info:
         await host.execute_plugin_tool("trace-inspector", "summarize_trace", {"trace_id": "~/.ssh/id_rsa"})
-    assert getattr(exc_info.value, "error_code", "") == PRIVACY_BLOCKLIST_ERROR_CODE
+    assert getattr(exc_info.value, "error_code", "") == "FEATURE_FROZEN"
 
     # Outbound secret redaction scrubs OpenAI, Bearer, AWS, GitHub, InterviewBuddy tokens & PEM keys
     dirty = {

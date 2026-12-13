@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { createElement as h } from "react";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, useNavigate } from "react-router-dom";
 import { act, create } from "react-test-renderer";
 import { InterviewAppearance } from "../src/interview/appearance.tsx";
 import AccountForm from "../src/interview/auth/AccountForm.tsx";
@@ -120,7 +120,7 @@ async function withMockBrowser(fetchImpl, fn) {
   }
 }
 
-test("AccountForm switches to register mode, renders isolated-workspace privacy banner, NIST soft meter, and dynamic OAuth visibility", async () => {
+test("AccountForm switches to register mode, explains workspace permissions, NIST soft meter, and dynamic OAuth visibility", async () => {
   await withMockBrowser(async () => Response.json({}), async () => {
     const providersWithOAuth = {
       registration_enabled: true,
@@ -157,7 +157,7 @@ test("AccountForm switches to register mode, renders isolated-workspace privacy 
     act(() => registerTab.props.onClick());
 
     const regText = collectText(tree.toJSON());
-    assert.match(regText, /每个新注册账号均分配独立加密求职工作区|Every new account gets an isolated private workspace/);
+    assert.match(regText, /注册后会为你创建求职工作区，按账号权限访问|Your new workspace uses account permissions/);
     assert.doesNotMatch(regText, /首个注册将自动成为管理员|automatically claim Owner/);
 
     // Complete Step 1 (Role + Username) -> Step 2 (Password + NIST meter)
@@ -420,7 +420,9 @@ test("OnboardingWizard steps through 1->2->3 with shared-LLM green-light and per
       await flush();
 
       // Step 1 highlights honest UNKNOWN boundary
-      assert.match(collectText(tree.toJSON()), /UNKNOWN/);
+      assert.match(collectText(tree.toJSON()), /待评估|Unassessed/i);
+      assert.doesNotMatch(collectText(tree.toJSON()), /完全独立的题库|切换行业|学完自动安排|strictly isolated questions|switch industries/i);
+      assert.doesNotMatch(collectText(tree.toJSON()), /\bUNKNOWN\b/);
 
       // Advance Step 1 -> Step 2
       const next1 = tree.root
@@ -564,7 +566,7 @@ test("SpotlightTour advances through all 5 stops via keyboard and finishes clean
 test("GettingStartedChecklist renders progress and dismisses; FirstActionStarters triggers callbacks", async () => {
   const actions = [];
   const state = {
-    workspace: { slug: "personal", name: "Personal", target_role: "AI Engineer", target_level: "P6", focus_domains: [] },
+    workspace: { slug: "personal", name: "Personal", target_role: "AI Engineer", target_level: "senior_3_5", focus_domains: [] },
     onboarding: {
       version: 1,
       wizard_completed_at: "2026-12-02T00:00:00Z",
@@ -589,8 +591,8 @@ test("GettingStartedChecklist renders progress and dismisses; FirstActionStarter
     },
     checklist: {
       role_configured: true,
-      model_ready: true,
-      first_practice_done: false,
+      model_ready: false,
+      first_practice_done: true,
       material_or_competency_checked: false,
       completed_count: 2,
       total_count: 4,
@@ -636,6 +638,9 @@ test("GettingStartedChecklist renders progress and dismisses; FirstActionStarter
 
       const text = collectText(tree.toJSON());
       assert.match(text, /2 \/ 4/);
+      assert.match(text, /设定目标岗位 · 社招 3-5 年/);
+      assert.match(text, /配置 AI 模型/);
+      assert.doesNotMatch(text, /senior_3_5|AI 模型已就绪/);
       assert.match(text, /1 题快速摸底诊断/);
       assert.match(text, /定制一场 AI 模拟面试/);
 
@@ -1072,4 +1077,48 @@ test("AuthStage enables EvidenceGauge legend, renders mobile tagline, and auth.c
   const indexHtml = await readFile(new URL("../index.html", import.meta.url), "utf8");
   assert.match(indexHtml, /cp-theme/);
   assert.match(indexHtml, /prefers-color-scheme:\s*dark/);
+});
+
+
+test("read-only demo survives tab navigation without an authenticated cookie", async () => {
+  const { default: AuthGate } = await import("../src/interview/auth/AuthGate.tsx");
+  const { clearLocalSession, localWorkspace } = await import("../src/api/localTransport.ts");
+  const calls = [];
+  let go;
+  function Tabs() {
+    go = useNavigate();
+    return h("p", null, "demo-content");
+  }
+  await withMockBrowser(async (url) => {
+    const path = new URL(String(url)).pathname;
+    calls.push(path);
+    if (path.endsWith("/auth/providers")) return Response.json({ session_cookie_present: false });
+    if (path.endsWith("/auth/me")) return Response.json({
+      authenticated: false, demo_readonly: true,
+      workspace: { slug: "demo", is_demo: true, kind: "demo", name: "Demo" },
+    });
+    return Response.json({});
+  }, async () => {
+    let renderer;
+    try {
+      clearLocalSession();
+      await act(async () => {
+        renderer = create(h(MemoryRouter, { initialEntries: ["/chat?demo=1"] },
+          h(AuthGate, null, h(Tabs))));
+      });
+      await flush();
+      assert.match(collectText(renderer.toJSON()), /demo-content/);
+      await act(async () => go("/exam"));
+      await flush();
+      assert.equal(localWorkspace(), "demo");
+      assert.match(collectText(renderer.toJSON()), /demo-content/);
+      assert.ok(calls.some(path => path.endsWith("/auth/me")));
+      await act(async () => go("/login"));
+      await flush();
+      assert.doesNotMatch(collectText(renderer.toJSON()), /demo-content/);
+    } finally {
+      if (renderer) await act(async () => renderer.unmount());
+      clearLocalSession();
+    }
+  });
 });

@@ -115,11 +115,20 @@ async def resolve_turn_llm_config(pkg, turn, deadline: float):
     override_id = raw_override.strip() if isinstance(raw_override, str) and raw_override.strip() else None
     trace = coach.get("trace") if isinstance(coach.get("trace"), dict) else None
     ws_id = getattr(row, "workspace_id", None)
-    is_owner = bool(turn.get("is_owner_ws", True))
-
     session_factory = getattr(pkg, "SessionLocal", None)
     if session_factory is None:
         from app.db import SessionLocal as session_factory
+
+    if "is_owner_ws" in turn:
+        is_owner = bool(turn.get("is_owner_ws"))
+    elif ws_id is None:
+        is_owner = True
+    else:
+        try:
+            async with session_factory() as owner_sess:
+                is_owner = await resolve_workspace_is_owner(owner_sess, ws_id)
+        except Exception:
+            is_owner = False
 
     if override_id:
         override_short = override_id.split("::", 1)[1] if "::" in override_id else override_id
@@ -190,4 +199,14 @@ async def resolve_turn_llm_config(pkg, turn, deadline: float):
         except Exception:
             pass
 
-    return await asyncio.wait_for(pkg.get_llm_config(), max(0, deadline - time.monotonic()))
+    if ws_id is None or is_owner:
+        return await asyncio.wait_for(pkg.get_llm_config(), max(0, deadline - time.monotonic()))
+
+    adapter_cls = getattr(pkg, "AgentAdapter", None)
+    if adapter_cls is None:
+        from app.ai.llm.adapter import AgentAdapter as adapter_cls
+    ws_eff = await asyncio.wait_for(
+        adapter_cls()._effective_for_workspace(ws_id),
+        max(0, deadline - time.monotonic()),
+    )
+    return dict(ws_eff or {"source": "none", "api_key": ""})

@@ -109,6 +109,7 @@ async def test_unpaired_workspace_scan_endpoints_return_403_device_required_and_
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("self_hosted_source_runtime")
 async def test_paired_device_handoff_and_run_control_lifecycle(db_session, test_workspace, monkeypatch):
     from app.api.v1 import project_autopilot
     from app.domains.project import jobs as project_jobs
@@ -153,6 +154,7 @@ async def test_paired_device_handoff_and_run_control_lifecycle(db_session, test_
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("self_hosted_source_runtime")
 async def test_enable_requires_explicit_transfer_consent_without_queueing_when_unpaired(db_session, test_workspace):
     p = await project(db_session, test_workspace)
     await project(db_session, test_workspace, meta={"kind": "manual"})
@@ -173,6 +175,7 @@ async def test_enable_requires_explicit_transfer_consent_without_queueing_when_u
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("self_hosted_source_runtime")
 async def test_run_detail_never_exposes_raw_stage_payload_and_control_lifecycle(db_session, test_workspace):
     from app.domains.project import jobs as project_jobs
     from app.domains.project.runtime_cfg import model_fingerprint, runtime_config

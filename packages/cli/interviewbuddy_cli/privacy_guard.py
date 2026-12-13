@@ -161,7 +161,7 @@ def _candidate_segment_lists(raw_path: Path | str, *, home_dir: Path | None = No
     candidates: list[Path] = [p_raw]
     try:
         resolved = p_raw.resolve(strict=False)
-        if resolved != p_raw:
+        if p_raw.is_absolute() and resolved != p_raw:
             candidates.append(resolved)
     except OSError:
         pass
@@ -270,7 +270,11 @@ def enforce_privacy_blocklist(target_path: Path | str, *, home_dir: Path | None 
     if home_dir is not None and (raw_str == "~" or raw_str.startswith(("~/", "~\\"))):
         suffix = raw_str[2:] if len(raw_str) > 1 else ""
         return (home_dir.resolve() / suffix).resolve(strict=False)
-    return Path(target_path).expanduser().resolve(strict=False)
+    resolved = Path(target_path).expanduser().resolve(strict=False)
+    check = check_privacy_blocklist(resolved, home_dir=home_dir)
+    if not check.allowed:
+        raise PrivacyBlocklistError(check.reason, rule=check.matched_rule or "privacy_blocklist")
+    return resolved
 
 
 def scrub_outbound_text(text: str) -> str:

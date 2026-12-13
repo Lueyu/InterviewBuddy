@@ -39,6 +39,7 @@ async def issue_batch(session, ws, row, run, title, source_id=None):
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("self_hosted_source_runtime")
 async def test_same_title_general_question_cannot_discard_project_issue_answer(db_session, test_workspace):
     row = await project(db_session, test_workspace)
     run = await finish(db_session, test_workspace, row)
@@ -66,6 +67,7 @@ async def test_same_title_general_question_cannot_discard_project_issue_answer(d
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("self_hosted_source_runtime")
 async def test_merged_same_context_batches_do_not_claim_each_others_exams(db_session, test_workspace):
     row = await project(db_session, test_workspace)
     run = await finish(db_session, test_workspace, row)
@@ -91,6 +93,7 @@ async def test_merged_same_context_batches_do_not_claim_each_others_exams(db_ses
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("self_hosted_source_runtime")
 async def test_changed_personal_responsibility_is_not_merged_into_old_project_answer(db_session, test_workspace):
     from app.api.v1 import projects
     row = await project(db_session, test_workspace)
@@ -123,6 +126,7 @@ async def test_pre_upgrade_generation_request_keeps_idempotency(db_session, test
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("self_hosted_source_runtime")
 async def test_generation_freezes_consistent_issue_refs_during_memory_correction(db_session, test_workspace, monkeypatch):
     row = await project(db_session, test_workspace)
     run = await finish(db_session, test_workspace, row)

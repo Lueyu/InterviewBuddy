@@ -71,6 +71,7 @@ async def finish(session, ws, row, revision='a' * 40):
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("self_hosted_source_runtime")
 async def test_analysis_create_idempotency_ownership_and_no_evidence(db_session, test_workspace):
     api = api_module()
     row = await project(db_session, test_workspace)
@@ -88,6 +89,7 @@ async def test_analysis_create_idempotency_ownership_and_no_evidence(db_session,
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("self_hosted_source_runtime")
 async def test_analysis_versions_publish_scoped_memory_not_mastery(db_session, test_workspace):
     row = await project(db_session, test_workspace)
     first = await finish(db_session, test_workspace, row)
@@ -104,6 +106,7 @@ async def test_analysis_versions_publish_scoped_memory_not_mastery(db_session, t
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("self_hosted_source_runtime")
 async def test_memory_correction_keeps_provenance_and_dismissal_removes_prompt_context(db_session, test_workspace):
     row = await project(db_session, test_workspace)
     run = await finish(db_session, test_workspace, row)
@@ -125,6 +128,7 @@ async def test_memory_correction_keeps_provenance_and_dismissal_removes_prompt_c
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("self_hosted_source_runtime")
 async def test_issue_bound_generation_freezes_memory_and_rejects_dismissed_or_foreign_source(db_session, test_workspace):
     row = await project(db_session, test_workspace)
     run = await finish(db_session, test_workspace, row)
@@ -153,6 +157,7 @@ async def test_issue_bound_generation_freezes_memory_and_rejects_dismissed_or_fo
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("self_hosted_source_runtime")
 async def test_failed_or_recovered_run_cannot_publish_memory(db_session, test_workspace):
     api = api_module()
     row = await project(db_session, test_workspace)
@@ -166,6 +171,7 @@ async def test_failed_or_recovered_run_cannot_publish_memory(db_session, test_wo
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("self_hosted_source_runtime")
 async def test_deleting_project_archives_active_project_memories(db_session, test_workspace):
     from app.api.v1 import projects
     row = await project(db_session, test_workspace)
@@ -177,6 +183,7 @@ async def test_deleting_project_archives_active_project_memories(db_session, tes
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("self_hosted_source_runtime")
 async def test_legacy_failure_and_restart_keep_last_confirmed_memory(db_session, test_workspace, monkeypatch):
     from sqlalchemy.ext.asyncio import async_sessionmaker
 
@@ -208,6 +215,7 @@ async def test_legacy_failure_and_restart_keep_last_confirmed_memory(db_session,
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("self_hosted_source_runtime")
 async def test_issue_question_review_and_actual_answer_are_the_only_personal_evidence(db_session, test_workspace, monkeypatch, tmp_path):
     import json
 

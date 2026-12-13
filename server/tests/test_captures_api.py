@@ -49,7 +49,7 @@ def _build_test_app() -> FastAPI:
 async def test_extension_pairing_issues_capture_write_scope_only_and_blocks_cli_endpoints(
     db_session, test_workspace, enrolled_default_owner
 ) -> None:
-    from app.domains.devices.pairing import CAPTURE_WRITE_SCOPE, lookup_workspace_devices
+    from app.domains.devices.pairing import CAPTURE_WRITE_SCOPE, lookup_workspace_devices, complete_pairing
 
     app = _build_test_app()
     async with AsyncClient(
@@ -71,8 +71,11 @@ async def test_extension_pairing_issues_capture_write_scope_only_and_blocks_cli_
                 "capabilities": ["browser_extension"],
             },
         )
-        assert r_comp.status_code == 200, r_comp.text
-        dev = r_comp.json()
+        assert r_comp.status_code == 409, r_comp.text
+        assert r_comp.json()["detail"]["feature"] == "mv3_installation"
+        # Seed pre-D1A device identity; all historical token scope and revoke checks remain real.
+        dev = await complete_pairing(db_session, code=code, device_name="Legacy Chrome MV3", client_type="extension", capabilities=["browser_extension"])
+        await db_session.commit()
         ext_token = dev["device_token"]
         assert ext_token.startswith("ib_dev_")
         assert dev["scopes"] == [CAPTURE_WRITE_SCOPE]
@@ -118,12 +121,10 @@ async def test_captures_create_stages_preview_scrubs_secrets_and_enforces_512kb(
         headers=_auth_headers(test_workspace.slug),
     ) as client:
         code = (await client.post("/api/v1/devices/pair/start", json={})).json()["pairing_code"]
-        ext_tok = (
-            await client.post(
-                "/api/v1/devices/pair/complete",
-                json={"code": code, "device_name": "Edge Ext", "client_type": "extension"},
-            )
-        ).json()["device_token"]
+        from app.domains.devices.pairing import complete_pairing
+        legacy = await complete_pairing(db_session, code=code, device_name="Legacy Edge Ext", client_type="extension")
+        await db_session.commit()
+        ext_tok = legacy["device_token"]
         ext_headers = {"Authorization": f"Bearer {ext_tok}"}
 
         # Missing/empty capture_id rejected for extension token

@@ -130,7 +130,7 @@ function Read-ChangePatch($Path) {
 
 $caseNames = @(
     'test_frozen_question_rubric_and_answer_control_scoring'
-    'test_open_question_fails_closed_without_model_and_warms_configuration'
+    'test_open_question_fails_closed_without_model'
     'test_one_zero_score_is_visible_observation_but_domain_stays_unknown'
     'test_repeated_canonical_question_does_not_inflate_coverage_or_confidence'
     'test_legacy_claim_import_project_are_not_assessed_mastery'
@@ -143,13 +143,6 @@ $mappingCases = @(
 $checks = @(
     [ordered]@{ name = 'scoring-and-evidence'; suite = 'server/tests/test_core_scoring.py'; runtime = 'python'; cases = $caseNames }
     [ordered]@{ name = 'exam-submission-and-offline-data'; suite = 'web/tests/core-loop.test.mjs'; runtime = 'node'; required_cases = @(
-        'Dashboard never substitutes demo evidence while real data is unavailable'
-        'Profile never substitutes demo evidence while real data is unavailable'
-        'ProfileDetail never substitutes demo evidence while real data is unavailable'
-        'ExamCenter never substitutes demo evidence while real data is unavailable'
-        'DiagnosisReport never substitutes demo evidence while real data is unavailable'
-        'Learning never substitutes demo evidence while real data is unavailable'
-        'LearningTask never substitutes demo evidence while real data is unavailable'
         'API requests default to the personal workspace'
         'workspace export shares the selected workspace with JSON requests'
         'unknown values remain unknown instead of a numeric zero'
@@ -170,11 +163,19 @@ $checks = @(
         'a genuinely completed historical result retains its historical evidence limitation'
         'partial criterion credit shows saved positive evidence without calling it a passing anchor or rounding the total'
     ) }
-    [ordered]@{ name = 'reference-exposure-and-retest-review'; suite = 'web/tests/learning-bank-exposure.test.mjs'; runtime = 'node'; required_cases = @(
+    [ordered]@{ name = 'current-entry-evidence-safety'; suite = 'web/tests/current-entry-evidence-safety.test.mjs'; runtime = 'node'; required_cases = @(
+        'Dashboard never substitutes demo evidence while real data is unavailable'
+        'Profile never substitutes demo evidence while real data is unavailable'
+        'ProfileDetail never substitutes demo evidence while real data is unavailable'
+        'ExamCenter never substitutes demo evidence while real data is unavailable'
+        'DiagnosisReport never substitutes demo evidence while real data is unavailable'
+        'Learning never substitutes demo evidence while real data is unavailable'
+        'LearningTask never substitutes demo evidence while real data is unavailable'
         'a failed reference exposure write cannot reveal a bundled answer'
         'starting a question with its server numeric id never fetches reference material'
         'a successful reference read explains its effect on independent verification'
     ) }
+    [ordered]@{ name = 'retest-mapping-review'; suite = 'web/tests/retest-mapping-review.test.mjs'; runtime = 'node'; required_cases = $mappingCases }
 )
 foreach ($check in $checks) {
     $check.status = 'blocked'
@@ -265,19 +266,7 @@ try {
         }
     }
 
-    $coverageBase = if ($BaseCommit) { $report.patch_base } else { $before.checked_commit }
-    $mappingFeature = 'web/src/components/RetestMappingReview.tsx'
-    $mappingCheck = $checks | Where-Object { $_.name -eq 'reference-exposure-and-retest-review' }
-    $baselinePaths = (Read-Git @('ls-tree', '-r', '--name-only', '-z', $coverageBase, '--', $mappingFeature, $mappingCheck.suite)) -split "`0"
-    $mappingRequired = [IO.File]::Exists((Join-Path $root $mappingFeature)) -or $mappingFeature -cin $baselinePaths
-    if (!$mappingRequired -and $mappingCheck.suite -cin $baselinePaths) {
-        $baselineSuite = Read-Git @('show', "${coverageBase}:$($mappingCheck.suite)")
-        $mappingRequired = @($mappingCases | Where-Object {
-            $baselineSuite -cmatch ('(?m)^[ \t]*(?:test|it)(?:\.\w+)?\(\s*([''"\x60]){0}\1' -f [regex]::Escape($_))
-        }).Count -gt 0
-    }
-    $report.coverage_scope = if ($mappingRequired) { 'shared-and-retest-mapping-review' } else { 'shared' }
-    if ($mappingRequired) { $mappingCheck.required_cases += $mappingCases }
+    $report.coverage_scope = 'current-core-review-and-entry-equivalence'
     $report.required_case_count = $caseNames.Count + ($checks.required_cases | Measure-Object).Count
 
     $python = Join-Path $root 'server/.venv/Scripts/python.exe'
@@ -293,6 +282,7 @@ try {
     $pythonEnv = $localEnv + @{
         PYTEST_DISABLE_PLUGIN_AUTOLOAD = '1'; PYTEST_ADDOPTS = $null; PYTEST_PLUGINS = $null
         CAREERPILOT_TEST_DATABASE_URL = 'postgresql+asyncpg://pilot:pilot@127.0.0.1:1/careerpilot_pilot_test'
+        INTERVIEWBUDDY_TEST_DATABASE_URL = 'postgresql+asyncpg://pilot:pilot@127.0.0.1:1/careerpilot_pilot_test'
         LLM_PROVIDER = ''; LLM_API_KEY = ''; GITHUB_TOKEN = ''; GITCODE_TOKEN = ''
     }
     $nodeEnv = $localEnv + @{ NODE_OPTIONS = $null; NODE_PATH = $null; NODE_V8_COVERAGE = $null; FORCE_COLOR = $null }

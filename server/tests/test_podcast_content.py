@@ -130,7 +130,7 @@ async def test_language_selects_prompt_validation_and_synthesis(configured, monk
     spoken = worker.await_args.args[0]
     assert spoken.startswith(draft["opening"])
     assert _SOURCE_URL not in spoken
-    worker.assert_awaited_once_with(spoken, language=language)
+    worker.assert_awaited_once_with(spoken, language=language, cfg=None)
 
     draft["interview_answer"] = (
         _ENGLISH_ANSWER + "中文" if language == "en" else "会用 idempotency key，避免 duplicate side effects。"
@@ -322,7 +322,7 @@ async def test_synthesis_sends_only_spoken_text_to_worker(monkeypatch):
     monkeypatch.setattr(podcast_content, "render_mp3_in_worker", render)
     spoken = "请先查补偿单，然后决定要不要重试。"
     assert await synthesize_mp3(spoken + "\n\n参考资料（不朗读）\n" + _SOURCE_URL) == (b"audio", 1.0)
-    render.assert_awaited_once_with(spoken)
+    render.assert_awaited_once_with(spoken, cfg=None)
 
 
 @pytest.mark.asyncio

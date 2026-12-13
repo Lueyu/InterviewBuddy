@@ -1,4 +1,4 @@
-"""Edge WSS daemon self-upgrade coordination & reconnect waiters (extracted from ws_hub.py)."""
+"""Passive device version metadata and fail-closed legacy maintenance shims."""
 from __future__ import annotations
 
 import asyncio
@@ -9,8 +9,8 @@ from typing import TYPE_CHECKING, Any
 from app.domains.devices.install_scripts import get_edge_bundle_manifest
 from app.domains.devices.ws_protocol import (
     EdgeWsConnection,
+    local_action_required_error,
     daemon_upgrade_required_error,
-    offline_error,
 )
 
 if TYPE_CHECKING:
@@ -28,8 +28,21 @@ def apply_hello_upgrade_meta(conn: EdgeWsConnection, payload: Mapping[str, Any])
     conn.cli_fingerprint = str(payload.get("cli_fingerprint") or "").strip()[:80]
     conn.codekit_fingerprint = str(payload.get("codekit_fingerprint") or "").strip()[:80]
     conn.combined_fingerprint = str(payload.get("combined_fingerprint") or "").strip()[:80]
-    if "auto_upgrade" in payload:
-        conn.auto_upgrade_enabled = bool(payload.get("auto_upgrade"))
+    conn.auto_upgrade_enabled = False
+
+
+async def reject_unsafe_legacy_hello(hub: EdgeWsHub, conn: EdgeWsConnection, payload: Mapping[str, Any]) -> dict[str, Any] | None:
+    # #259 clients restart on any hello_ack, even without bundle metadata.
+    # Reject before ACK; only a user-run local upgrade can replace them.
+    advertised = list(payload.get("rpc_methods") or ()) + list(payload.get("capabilities") or ())
+    if "self_upgrade" not in advertised:
+        return None
+    error = {**local_action_required_error(), "type": "error",
+             "message": "This daemon supports unsafe remote maintenance. Run `interviewbuddy daemon stop` locally, then run `interviewbuddy daemon upgrade --force` in a trusted local terminal and restart it. Automatic reconnect cannot upgrade this client.",
+             "capabilities": []}
+    await conn.send_json(error)
+    await hub.disconnect_device(conn.device_id, reason="LOCAL_ACTION_REQUIRED: upgrade manually in a trusted local terminal")
+    return error
 
 
 def build_hello_ack_frame(
@@ -47,9 +60,7 @@ def build_hello_ack_frame(
         "plugin_policies": plugin_policies,
         "server_protocol_version": 2,
     }
-    bundle = safe_server_bundle_manifest()
-    if bundle is not None:
-        ack["server_bundle"] = bundle
+    # No update metadata: legacy daemons must never receive an installation trigger.
     return ack
 
 
@@ -97,57 +108,7 @@ async def auto_upgrade_device_and_wait(
     wait_reconnect_s: float = 35.0,
     on_progress: Callable[[dict[str, Any]], Any] | None = None,
 ) -> dict[str, Any]:
-    lock = hub._upgrade_locks.setdefault(device_id, asyncio.Lock())
-    async with lock:
-        conn = hub._connections.get(device_id)
-        if conn is None or conn.workspace_id != workspace_id:
-            return offline_error()
-        if required_method and (not conn.rpc_methods or required_method in conn.rpc_methods):
-            return {"ok": True, "already_supported": True, "device_id": device_id}
-        if conn.rpc_methods and "self_upgrade" not in conn.rpc_methods:
-            return daemon_upgrade_required_error(required_method or "self_upgrade", device_id)
-
-        prev_token = conn.conn_token
-        if on_progress is not None:
-            try:
-                on_progress({"stage": "auto_upgrading_daemon", "device_id": device_id, "required_method": required_method})
-            except Exception:
-                pass
-        server_bundle = safe_server_bundle_manifest()
-        upgrade_params: dict[str, Any] = {"force": force, "respawn": True}
-        if server_bundle is not None:
-            upgrade_params["server_bundle"] = server_bundle
-        up_res = await hub.dispatch_rpc(
-            workspace_id=workspace_id,
-            device_id=device_id,
-            method="self_upgrade",
-            params=upgrade_params,
-            timeout_ms=60_000,
-            on_progress=on_progress,
-            _allow_auto_upgrade=False,
-        )
-        if not up_res.get("ok"):
-            return up_res
-        res_body = up_res.get("result") if isinstance(up_res.get("result"), Mapping) else {}
-        if not res_body.get("needs_restart"):
-            return {"ok": True, "upgraded": bool(res_body.get("upgraded")), "reconnected": False, "result": dict(res_body)}
-        reconn = await wait_for_reconnected_hello(
-            hub,
-            device_id=device_id,
-            prev_conn_token=prev_token,
-            required_method=required_method,
-            timeout_s=wait_reconnect_s,
-        )
-        if reconn is None:
-            return {
-                "ok": False,
-                "status": "error",
-                "error_code": "DAEMON_UPGRADE_RECONNECT_TIMEOUT",
-                "device_id": device_id,
-                "message": "本地守护进程已完成自升级并触发重启，但等待新进程重连超时；请稍候几秒后重试或运行 `interviewbuddy daemon status`。",
-                "ui_navigate": "/settings?tab=devices",
-            }
-        return {"ok": True, "upgraded": True, "reconnected": True, "device_id": device_id, "result": dict(res_body)}
+    return local_action_required_error()
 
 
 async def try_auto_upgrade_and_retry_rpc(
@@ -160,24 +121,7 @@ async def try_auto_upgrade_and_retry_rpc(
     timeout_ms: int | None,
     on_progress: Callable[[dict[str, Any]], Any] | None,
 ) -> dict[str, Any]:
-    heal = await auto_upgrade_device_and_wait(
-        hub,
-        workspace_id=workspace_id,
-        device_id=device_id,
-        required_method=method,
-        on_progress=on_progress,
-    )
-    if heal.get("ok"):
-        return await hub.dispatch_rpc(
-            workspace_id=workspace_id,
-            method=method,  # type: ignore[arg-type]
-            params=payload_params,
-            device_id=device_id,
-            timeout_ms=timeout_ms,
-            on_progress=on_progress,
-            _allow_auto_upgrade=False,
-        )
-    return heal
+    return daemon_upgrade_required_error(method, device_id)
 
 
 __all__ = [

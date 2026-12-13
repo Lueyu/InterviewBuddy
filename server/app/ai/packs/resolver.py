@@ -83,22 +83,22 @@ def resolve_pack_id_for_workspace(
 ) -> str:
     reg = _active_pack_registry(registry)
     if isinstance(ws, str):
-        raw_pack = ws.strip()
-        raw_ind = industry_key
-    else:
-        raw_pack = str(getattr(ws, "pack_id", "") or "").strip()
-        raw_ind = industry_key if industry_key is not None else getattr(ws, "industry_key", None)
+        # A supplied pack ID is an explicit binding, not a legacy workspace
+        # whose schema supplied the AI default while retaining its old industry.
+        return ws.strip() or pack_id_for_industry(industry_key, registry=reg)
 
+    raw_pack = str(getattr(ws, "pack_id", "") or "").strip()
+    raw_ind = industry_key if industry_key is not None else getattr(ws, "industry_key", None)
     if raw_pack:
-        loaded = reg.get_loaded(raw_pack)
-        if loaded is not None:
-            return loaded.manifest.id
-        # When industry_key explicitly points to consulting while pack_id is still default, honor industry
-        ind_clean = str(raw_ind or "").strip().lower()
-        if raw_pack == DEFAULT_PACK_ID and ind_clean and pack_id_for_industry(ind_clean, registry=reg) != DEFAULT_PACK_ID:
-            return pack_id_for_industry(ind_clean, registry=reg)
+        if raw_pack == DEFAULT_PACK_ID:
+            # The existing pack migration uses this same legacy mapping. Resolve
+            # it before registry lookup so warming/clearing a cache cannot change
+            # a workspace's product boundary. Explicit AI selection already
+            # synchronizes industry_key to tech_ai in settings/onboarding.
+            legacy = _LEGACY_INDUSTRY_TO_PACK.get(str(raw_ind or "").strip().lower())
+            if legacy is not None:
+                return legacy
         return raw_pack
-
     return pack_id_for_industry(str(raw_ind or ""), registry=reg)
 
 

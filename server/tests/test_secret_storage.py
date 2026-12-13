@@ -96,6 +96,7 @@ async def test_llm_keep_delete_connection_and_raw_sql(storage, monkeypatch):
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("self_hosted_source_runtime")
 async def test_workspace_credentials_and_all_nested_variants(storage, test_workspace, monkeypatch):
     session, _ = storage
     ws = test_workspace
@@ -153,6 +154,7 @@ def test_envelope_binds_row_field_and_list_position(monkeypatch):
 @pytest.mark.parametrize("fault", ["legacy", "missing", "wrong", "tamper", "version", "row", "field"])
 @pytest.mark.parametrize("caller", ["llm", "connection", "runtime", "runtime_workspace", "podcast", "podcast_workspace",
                                     "github", "publisher", "repository", "repository_gitcode", "gitcode", "gitcode_status"])
+@pytest.mark.usefixtures("self_hosted_source_runtime")
 async def test_actual_callers_fail_closed_before_network(storage, test_workspace, monkeypatch, caplog, fault, caller):
     session, _ = storage
     ws = test_workspace
@@ -353,6 +355,7 @@ async def test_successful_read_caches_only_readiness_booleans(storage):
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("self_hosted_source_runtime")
 async def test_migration_covers_every_persisted_family(storage, test_workspace, monkeypatch):
     session, factory = storage
     ws = test_workspace

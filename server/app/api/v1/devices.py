@@ -1,6 +1,8 @@
 """HTTP API for device pairing, 9-kind DeviceTask mailbox, Plan C BYOK handoff & authored profile sync."""
 from __future__ import annotations
 
+from app.platform.runtime.product_boundary import frozen
+
 import asyncio
 import json
 import time
@@ -57,7 +59,6 @@ from app.platform.workspace.authored_store import (
 )
 
 router = APIRouter(tags=["devices"])
-_POLL_STEP_SECONDS = 2.0
 
 
 def _ensure_not_demo(ws: Workspace) -> None:
@@ -278,6 +279,8 @@ async def pair_complete_endpoint(
     body: CompletePairBody,
     session: AsyncSession = Depends(get_session),
 ) -> dict[str, Any]:
+    if body.client_type == "extension":
+        frozen("mv3_installation")
     client_key = request.client.host if request.client and request.client.host else "default"
     try:
         out = await complete_pairing(
@@ -496,6 +499,8 @@ async def device_outbound_ws_endpoint(websocket: WebSocket) -> None:
 
         while True:
             raw_text = await websocket.receive_text()
+            if not hub.is_connected(dev_id, conn.conn_token):
+                break
             if len(raw_text) > 1_048_576:
                 await _send_json({"type": "error", "error_code": "FRAME_TOO_LARGE"})
                 continue
@@ -511,6 +516,8 @@ async def device_outbound_ws_endpoint(websocket: WebSocket) -> None:
             if mtype == "hello":
                 try:
                     meta = await hub.handle_hello(dev_id, msg)
+                    if meta.get("ok") is False:
+                        break
                 except HTTPException as exc:
                     await _send_json(
                         {
@@ -625,32 +632,13 @@ async def create_device_task_endpoint(
 
 @router.get("/devices/tasks/next")
 async def poll_next_device_task_endpoint(
-    wait: int = Query(default=25, ge=0, le=25),
+    wait: int = Query(default=0, ge=0, le=0),
     device: Device = Depends(_require_device_pull),
     session: AsyncSession = Depends(get_session),
 ) -> dict[str, Any]:
     task = await claim_next_task(session, device)
     await session.commit()
-    if task is not None or wait <= 0:
-        return {"task": task}
-
-    deadline = time.monotonic() + float(wait)
-    device_id = device.id
-    while True:
-        rem = deadline - time.monotonic()
-        if rem <= 0:
-            return {"task": None}
-        await asyncio.sleep(min(_POLL_STEP_SECONDS, rem))
-        async with db.SessionLocal() as poll_session:
-            fresh_dev = await poll_session.scalar(
-                select(Device).where(Device.id == device_id, Device.revoked_at.is_(None))
-            )
-            if fresh_dev is None:
-                return {"task": None}
-            claimed = await claim_next_task(poll_session, fresh_dev)
-            await poll_session.commit()
-            if claimed is not None:
-                return {"task": claimed}
+    return {"task": task}
 
 
 @router.get("/devices/tasks/{task_id}")

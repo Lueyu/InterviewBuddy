@@ -37,15 +37,15 @@ def seed_factory(monkeypatch, *, second_queued=True):
         session.add(workspace);await session.flush()
         # Real API submission resolves its configuration from this DB, unlike
         # the parent's explicitly patched fixture preparation function.
-        key = f'llm:{workspace.id}'
+        key = f'ws:{workspace.id}:llm'
         session.add(AppSetting(key=key, value=seal_setting(key, deepcopy(CONFIG))))
         await session.flush()
         task=await task_with_valid_origin(session,workspace,monkeypatch)
         # The seed helper stubs the origin exam. Queue practice submissions with
         # the same stored configuration the separate API and worker will read.
         from app.domains.assessment import jobs as assessment_jobs
-        from app.domains.project import runtime_cfg as project_autopilot_config
-        monkeypatch.setattr(assessment_jobs, 'runtime_config', project_autopilot_config.runtime_config)
+        from app.domains.assessment import runtime_cfg as assessment_config
+        monkeypatch.setattr(assessment_jobs, 'runtime_config', assessment_config.runtime_config)
         path=await prepare_path(session,workspace,task.id)
         activities=[await session.get(LearningActivity,row['id']) for row in path['activities'][:2]]
         first=await submit_activity(session,workspace,activities[0],

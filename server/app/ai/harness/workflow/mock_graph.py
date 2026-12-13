@@ -1,14 +1,13 @@
 """模拟面试语义信号驱动的确定性条件工作流状态图（B3/B9）。"""
 from __future__ import annotations
 
-import json
-import logging
+import math
 import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict
 
 from app.ai.harness.workflow.semantic_signals import (
     MockAnswerSemanticSignals,
@@ -21,11 +20,6 @@ from app.ai.harness.workflow.session_mode import (
     MockTransition,
     english_stage_name,
 )
-from app.ai.llm.adapter import AgentAdapter
-from app.ai.llm.billing import BillingScope
-from app.ai.llm.structured_output import run_structured_completion
-
-logger = logging.getLogger(__name__)
 
 _INTERNAL_COPY_SCRUB_RE = re.compile(
     r"\s*[\(（]\s*(?:条件分支|Branch|条件状态机就绪|Conditional Graph Active)[^\)）]*[\)）]"
@@ -412,50 +406,6 @@ class VoiceMockDirectorResult:
     tail_clock_directive: str
 
 
-def fallback_voice_mock_signal(user_text: str) -> VoiceMockTurnSignal:
-    """Deterministic fail-closed fallback when structured director LLM is unavailable."""
-    cleaned = str(user_text or "").strip()
-    if not cleaned or any(k in cleaned for k in ("下一题", "换一题", "下一个问题")):
-        return VoiceMockTurnSignal(decision="move_on", reason="候选人请求切换或跳过当前问题。")
-    if len(cleaned) < 40 or any(k in cleaned for k in ("大概", "记不清", "我觉得")):
-        return VoiceMockTurnSignal(decision="probe_deeper", reason="回答缺少关键数据、机制或权衡边界，需继续追问。")
-    return VoiceMockTurnSignal(decision="bottom_reached", reason="核心点已覆盖，可自然推进至下一议题。")
-
-
-async def extract_voice_mock_signal(
-    user_text: str, *, current_question: str, habits: Sequence[Mapping[str, Any]] | None = None,
-    adapter: AgentAdapter | None = None, llm_config: Mapping[str, Any] | None = None,
-    billing_scope: BillingScope | None = None,
-) -> tuple[VoiceMockTurnSignal, str]:
-    """Classify turn depth & verify verbatim delivery-habit quote fail-closed."""
-    if adapter is None or not isinstance(llm_config, Mapping) or not str(llm_config.get("api_key") or "").strip():
-        return fallback_voice_mock_signal(user_text), "deterministic"
-    habit_specs = [dict(h) for h in (habits or []) if isinstance(h, Mapping) and h.get("id")]
-    valid_ids = {str(h["id"]) for h in habit_specs}
-    catalog = "\n".join(f"- {h['id']}: {h.get('title_zh', '')} ({h.get('detect_rule_zh', '')})" for h in habit_specs) or "(none)"
-    messages = [
-        {"role": "system", "content": (
-            "你是资深面试场控判别器，只输出 JSON。decision 取 probe_deeper/bottom_reached/move_on；"
-            "若命中不良表达习惯，detected_habit_quote 必须是候选人原话的逐字连续子串，否则两字段必须为 null。"
-        )},
-        {"role": "user", "content": f"当前问题：{current_question}\n习惯目录：\n{catalog}\n候选人原话：\n{user_text}"},
-    ]
-    try:
-        res = await run_structured_completion(
-            adapter, messages, VoiceMockTurnSignal, cfg=dict(llm_config),
-            billing_scope=billing_scope, thinking="disabled", timeout=15.0,
-        )
-        if res.ok and res.parsed is not None:
-            sig = res.parsed
-            hid, quote = sig.detected_habit_id, (sig.detected_habit_quote or "").strip()
-            if not hid or hid not in valid_ids or not quote or quote not in user_text:
-                sig = sig.model_copy(update={"detected_habit_id": None, "detected_habit_quote": None})
-            return sig, "llm_structured"
-    except Exception as exc:
-        logger.debug("voice_mock signal extraction fallback: %s", exc)
-    return fallback_voice_mock_signal(user_text), "deterministic_fallback"
-
-
 def build_voice_mock_tail_directive(state: Mapping[str, Any], *, elapsed_seconds: float, blueprint: Mapping[str, Any]) -> str:
     """Format tail clock directive strictly for turn_directives (never messages[0])."""
     duration_min = int(state.get("duration_minutes") or blueprint.get("default_duration_minutes") or 30)
@@ -463,7 +413,7 @@ def build_voice_mock_tail_directive(state: Mapping[str, Any], *, elapsed_seconds
     valid_qa = int(state.get("valid_qa_count") or 0)
     min_q = int(blueprint.get("min_questions") or 8)
     done_cal = int(state.get("completed_calibration_count") or 0)
-    total_cal = int(state.get("total_calibration_count") or blueprint.get("calibration_question_count") or 0)
+    total_cal = int(state.get("total_calibration_count", blueprint.get("calibration_question_count")) or 0)
     done_ids = {str(x) for x in (state.get("completed_blocks") or [])}
     blocks = [b for b in (blueprint.get("agenda_blocks") or []) if isinstance(b, Mapping)]
     done_txt = "、".join(str(b.get("title_zh") or b.get("id")) for b in blocks if str(b.get("id")) in done_ids) or "无"
@@ -474,64 +424,81 @@ def build_voice_mock_tail_directive(state: Mapping[str, Any], *, elapsed_seconds
     )
 
 
+def voice_turn_limits(
+    state: Mapping[str, Any], *, elapsed_seconds: float, blueprint: Mapping[str, Any],
+    current_block_remaining_seconds: float | None = None,
+) -> tuple[str | None, bool]:
+    """Return forced stop reason and probe eligibility before making a billable request."""
+    agenda = state.get("agenda_items") or []
+    index = int(state.get("current_question_index") or 0)
+    if state.get("status") != "active" or state.get("should_finish") or not 0 <= index < len(agenda):
+        raise ValueError("当前没有可作答的语音练习题。")
+    duration = int(state.get("duration_minutes") or blueprint.get("default_duration_minutes") or 30)
+    if not math.isfinite(elapsed_seconds) or elapsed_seconds < 0:
+        raise ValueError("练习时间异常。")
+    remaining = duration * 60 - elapsed_seconds
+    if remaining <= 0:
+        return "duration_reached", False
+    if int(state.get("turns_count") or 0) + 1 >= int(blueprint.get("safety_max_turns") or 30):
+        return "safety_max_turns", False
+    if index + 1 == len(agenda):
+        return "completed_agenda", False
+
+    block_id = agenda[index].get("block_id")
+    blocks = blueprint.get("agenda_blocks") or []
+    block = next((b for b in blocks if b.get("id") == block_id), {})
+    if block.get("target_minutes"):
+        block_start = float(state.get("block_started_seconds") or 0)
+        remaining = min(remaining, float(block["target_minutes"]) * 60 - max(0.0, elapsed_seconds - block_start))
+    if current_block_remaining_seconds is not None:
+        remaining = min(remaining, current_block_remaining_seconds)
+    probes = int(state.get("current_question_probe_count") or 0)
+    return None, remaining > 90 and probes < int(blueprint.get("per_question_probe_safety_cap", 6))
+
+
 def advance_voice_mock_director(
     state: Mapping[str, Any], signal: VoiceMockTurnSignal, *, elapsed_seconds: float,
-    blueprint: Mapping[str, Any], current_block_remaining_seconds: float,
+    blueprint: Mapping[str, Any], current_block_remaining_seconds: float | None = None,
 ) -> VoiceMockDirectorResult:
-    """Deterministic Python clock & topic state machine for 30-min Voice Mock."""
-    nxt: dict[str, Any] = {k: v for k, v in state.items()}
-    turns, valid_qa = int(state.get("turns_count") or 0) + 1, int(state.get("valid_qa_count") or 0) + 1
-    cur_probe, cur_q_idx = int(state.get("current_question_probe_count") or 0), int(state.get("current_question_index") or 0)
-    agenda = [dict(it) for it in (state.get("agenda_items") or []) if isinstance(it, Mapping)]
-    completed_blocks = [str(b) for b in (state.get("completed_blocks") or [])]
-    completed_cal = int(state.get("completed_calibration_count") or 0)
-    total_cal = int(state.get("total_calibration_count") or blueprint.get("calibration_question_count") or 0)
-    probe_cap = int(blueprint.get("per_question_probe_safety_cap") or 6)
-    min_q = int(blueprint.get("min_questions") or 8)
-    max_turns = int(blueprint.get("safety_max_turns") or 30)
-    duration_min = int(state.get("duration_minutes") or blueprint.get("default_duration_minutes") or 30)
-    hard_cap_sec = float((duration_min + 10) * 60)
-
-    nxt["turns_count"], nxt["valid_qa_count"] = turns, valid_qa
+    """Apply exactly one accepted answer. The model cannot choose an index or extend time."""
+    finish_reason, can_probe = voice_turn_limits(
+        state, elapsed_seconds=elapsed_seconds, blueprint=blueprint,
+        current_block_remaining_seconds=current_block_remaining_seconds,
+    )
+    turns = int(state.get("turns_count") or 0) + 1
+    nxt = {**state, "turns_count": turns, "valid_qa_count": int(state.get("valid_qa_count") or 0) + 1}
     if signal.detected_habit_id and signal.detected_habit_quote:
-        nxt["habit_hits"] = [*list(nxt.get("habit_hits") or []), {
+        nxt["habit_hits"] = [*(state.get("habit_hits") or []), {
             "habit_id": signal.detected_habit_id, "quote": signal.detected_habit_quote, "turn": turns,
         }]
 
     action: Literal["probe_deeper", "move_on", "finish"]
-    should_finish, finish_reason = False, None
-    if turns >= max_turns or float(elapsed_seconds) >= hard_cap_sec:
-        action, should_finish = "finish", True
-        finish_reason = "safety_max_turns" if turns >= max_turns else "hard_time_cap"
-    elif signal.decision == "probe_deeper" and float(current_block_remaining_seconds) > 90.0 and cur_probe < probe_cap:
-        action, nxt["current_question_probe_count"] = "probe_deeper", cur_probe + 1
+    if can_probe and signal.decision == "probe_deeper":
+        action = "probe_deeper"
+        nxt["current_question_probe_count"] = int(state.get("current_question_probe_count") or 0) + 1
     else:
+        agenda = list(state["agenda_items"])
+        index = int(state.get("current_question_index") or 0)
+        current = agenda[index]
         nxt["current_question_probe_count"] = 0
-        nxt_q_idx = cur_q_idx + 1
-        if 0 <= cur_q_idx < len(agenda):
-            cur_item = agenda[cur_q_idx]
-            if cur_item.get("is_calibration") and not cur_item.get("calibration_counted"):
-                cur_item["calibration_counted"] = True
-                agenda[cur_q_idx] = cur_item
-                completed_cal += 1
-            cur_block = str(cur_item.get("block_id") or "")
-            nxt_block = str(agenda[nxt_q_idx].get("block_id") or "") if nxt_q_idx < len(agenda) else ""
-            if cur_block and cur_block != nxt_block and cur_block not in completed_blocks:
-                completed_blocks.append(cur_block)
-        topics_done = nxt_q_idx >= len(agenda) if agenda else False
-        time_reached = float(elapsed_seconds) >= float(duration_min * 60)
-        if valid_qa >= min_q and completed_cal >= total_cal and (topics_done or time_reached):
-            action, should_finish = "finish", True
-            finish_reason = "completed_agenda" if topics_done else "duration_reached"
+        if current.get("is_calibration") and not current.get("calibration_counted"):
+            agenda[index] = {**current, "calibration_counted": True}
+            nxt["agenda_items"] = agenda
+            nxt["completed_calibration_count"] = int(state.get("completed_calibration_count") or 0) + 1
+        block_id = current.get("block_id")
+        next_block = agenda[index + 1].get("block_id") if index + 1 < len(agenda) else None
+        if block_id and block_id != next_block and block_id not in (state.get("completed_blocks") or []):
+            nxt["completed_blocks"] = [*(state.get("completed_blocks") or []), block_id]
+        if finish_reason:
+            action = "finish"
+            nxt.update(status="finishing", finish_reason=finish_reason)
         else:
-            action, nxt["current_question_index"] = "move_on", nxt_q_idx
-            blocks = [b for b in (blueprint.get("agenda_blocks") or []) if isinstance(b, Mapping)]
-            if nxt_q_idx < len(agenda) and blocks:
-                bid = str(agenda[nxt_q_idx].get("block_id") or "")
-                nxt["current_block_index"] = next((i for i, b in enumerate(blocks) if str(b.get("id")) == bid), nxt.get("current_block_index", 0))
+            action = "move_on"
+            nxt["current_question_index"] = index + 1
+            if block_id != next_block:
+                nxt["block_started_seconds"] = elapsed_seconds
+            blocks = blueprint.get("agenda_blocks") or []
+            nxt["current_block_index"] = next((i for i, b in enumerate(blocks) if b.get("id") == next_block), 0)
 
-    nxt.update({"agenda_items": agenda, "completed_blocks": completed_blocks, "completed_calibration_count": completed_cal})
-    if should_finish:
-        nxt["status"], nxt["finish_reason"] = "finishing", finish_reason
-    tail_dir = build_voice_mock_tail_directive(nxt, elapsed_seconds=elapsed_seconds, blueprint=blueprint)
-    return VoiceMockDirectorResult(action=action, should_finish=should_finish, finish_reason=finish_reason, state=nxt, tail_clock_directive=tail_dir)
+    clock = build_voice_mock_tail_directive(nxt, elapsed_seconds=elapsed_seconds, blueprint=blueprint)
+    return VoiceMockDirectorResult(action, action == "finish", finish_reason, nxt, clock)

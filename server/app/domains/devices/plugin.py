@@ -16,6 +16,7 @@ from app.domains.devices.service import (
 )
 from app.domains.devices.task_kinds import DeviceTaskKind, validate_task_params
 from app.domains.devices.ws_hub import get_edge_ws_hub
+from app.domains.devices.ws_protocol import local_action_required_error
 
 
 class DeviceTaskItemModel(BaseModel):
@@ -194,101 +195,28 @@ async def edge_agent_diagnose_wf(_session: AsyncSession, ctx: Any, params: Any) 
 
 
 async def edge_agent_self_heal_wf(_session: AsyncSession, ctx: Any, params: Any) -> dict[str, Any]:
-    args = params if isinstance(params, EdgeAgentSelfHealArgs) else EdgeAgentSelfHealArgs.model_validate(params)
-    hub = get_edge_ws_hub()
-    rpc = await hub.dispatch_rpc(
-        workspace_id=_ws_id(ctx),
-        device_id=args.device_id,
-        method="local_agent_run",
-        params={
-            "problem": args.problem,
-            "allow_repair": args.allow_repair,
-            "allow_shell": args.allow_shell,
-            "max_steps": args.max_steps,
-        },
-        timeout_ms=150_000,
-    )
-    if not rpc.get("ok"):
-        return rpc
-    res = rpc.get("result") if isinstance(rpc.get("result"), dict) else {}
-    return {
-        "ok": bool(res.get("ok") or res.get("generation_mode") == "degraded_no_llm"),
-        "transport": "wss",
-        "device_id": rpc.get("device_id"),
-        **res,
-    }
+    return local_action_required_error()
 
 
 async def edge_agent_upgrade_wf(_session: AsyncSession, ctx: Any, params: Any) -> dict[str, Any]:
-    args = params if isinstance(params, EdgeAgentUpgradeArgs) else EdgeAgentUpgradeArgs.model_validate(params)
-    hub = get_edge_ws_hub()
-    ws_id = _ws_id(ctx)
-    telem = hub.get_workspace_live_telemetry(ws_id)
-    target_dev = args.device_id
-    if target_dev is None and telem.get("online_device_ids"):
-        target_dev = int(telem["online_device_ids"][0])
-    if target_dev is None:
-        return await hub.dispatch_rpc(workspace_id=ws_id, method="self_upgrade", params={"force": args.force})
-    return await hub.auto_upgrade_device_and_wait(
-        workspace_id=ws_id,
-        device_id=target_dev,
-        force=args.force,
-    )
+    return local_action_required_error()
 
 
 async def edge_agent_repair_wf(_session: AsyncSession, ctx: Any, params: Any) -> dict[str, Any]:
-    args = params if isinstance(params, EdgeAgentRepairArgs) else EdgeAgentRepairArgs.model_validate(params)
-    hub = get_edge_ws_hub()
-    rpc = await hub.dispatch_rpc(
-        workspace_id=_ws_id(ctx),
-        device_id=args.device_id,
-        method="local_repair",
-        params={"tool": args.tool, "arguments": dict(args.arguments)},
-        timeout_ms=60_000,
-    )
-    if not rpc.get("ok"):
-        return rpc
-    return {"ok": True, "transport": "wss", "device_id": rpc.get("device_id"), "result": rpc.get("result") or {}}
+    return local_action_required_error()
 
 
 async def edge_agent_run_command_wf(_session: AsyncSession, ctx: Any, params: Any) -> dict[str, Any]:
-    args = params if isinstance(params, EdgeAgentRunCommandArgs) else EdgeAgentRunCommandArgs.model_validate(params)
-    hub = get_edge_ws_hub()
-    rpc = await hub.dispatch_rpc(
-        workspace_id=_ws_id(ctx),
-        device_id=args.device_id,
-        method="run_local_command",
-        params={
-            "argv": list(args.argv),
-            "reason": args.reason,
-            "cwd": args.cwd or "",
-            "timeout_seconds": args.timeout_seconds,
-        },
-        timeout_ms=150_000,
-    )
-    if not rpc.get("ok"):
-        return rpc
-    return {"ok": True, "transport": "wss", "device_id": rpc.get("device_id"), "result": rpc.get("result") or {}}
+    return local_action_required_error()
 
 
 async def edge_agent_deep_research_wf(_session: AsyncSession, ctx: Any, params: Any) -> dict[str, Any]:
-    args = params if isinstance(params, EdgeAgentDeepResearchArgs) else EdgeAgentDeepResearchArgs.model_validate(params)
-    hub = get_edge_ws_hub()
-    rpc = await hub.dispatch_rpc(
-        workspace_id=_ws_id(ctx),
-        device_id=args.device_id,
-        method="deep_research",
-        params={"repo": args.repo or "", "deep": args.deep, "allow_excerpts": args.allow_excerpts},
-        timeout_ms=150_000,
-    )
-    if not rpc.get("ok"):
-        return rpc
-    return {"ok": True, "transport": "wss", "device_id": rpc.get("device_id"), **(rpc.get("result") or {})}
+    return local_action_required_error()
 
 
 DEVICES_PLUGIN = CapabilityPlugin(
     id="devices",
-    description="Paired local device registry, 9-kind DeviceTask mailbox, and Local Edge Agent self-healing / deep-research workflows.",
+    description="Paired local device registry, 9-kind DeviceTask mailbox, and read-only local device diagnostics.",
     resources=(
         ResourceKind(
             kind="device_task",
@@ -320,7 +248,7 @@ DEVICES_PLUGIN = CapabilityPlugin(
     workflows=(
         WorkflowSpec(
             name="edge_agent",
-            description="本地边缘 ReAct Agent 自主诊断、自愈修复、同源校验升级与本地深度代码分析工作流（diagnose | self_heal | upgrade | repair | run_command | deep_research）。",
+            description="本地设备只读诊断；维护、升级与深度研究须由用户在本机终端主动发起。",
             actions={
                 "diagnose": OpSpec(
                     name="diagnose",
@@ -329,46 +257,6 @@ DEVICES_PLUGIN = CapabilityPlugin(
                     handler=edge_agent_diagnose_wf,
                     ui_navigate="/settings?tab=devices",
                     description="只读采集本地边缘守护进程状态、代码指纹漂移、日志尾部、索引健康与仓库查找诊断快照。",
-                ),
-                "self_heal": OpSpec(
-                    name="self_heal",
-                    args_model=EdgeAgentSelfHealArgs,
-                    risk="T1",
-                    handler=edge_agent_self_heal_wf,
-                    ui_navigate="/settings?tab=devices",
-                    description="委派本地 ReAct Agent 自主定位并修复守护进程/Git/仓库/索引/依赖异常（无本地 BYOK 时返回诊断快照由云端继续驱动修复）。",
-                ),
-                "upgrade": OpSpec(
-                    name="upgrade",
-                    args_model=EdgeAgentUpgradeArgs,
-                    risk="T1",
-                    handler=edge_agent_upgrade_wf,
-                    ui_navigate="/settings?tab=devices",
-                    description="触发本地 CLI 同源 SHA-256 校验自升级并等待新守护进程重连。",
-                ),
-                "repair": OpSpec(
-                    name="repair",
-                    args_model=EdgeAgentRepairArgs,
-                    risk="T1",
-                    handler=edge_agent_repair_wf,
-                    ui_navigate="/settings?tab=devices",
-                    description="直接执行受控 Tier 1 本地修复原语（self_upgrade_cli / restart_daemon / repair_local_state / register_local_repo）。",
-                ),
-                "run_command": OpSpec(
-                    name="run_command",
-                    args_model=EdgeAgentRunCommandArgs,
-                    risk="T1",
-                    handler=edge_agent_run_command_wf,
-                    ui_navigate="/settings?tab=devices",
-                    description="在本地执行有界排障命令（安全红线：远程触发无论何种策略模式一律强制跨端 Ask 审批弹窗确认）。",
-                ),
-                "deep_research": OpSpec(
-                    name="deep_research",
-                    args_model=EdgeAgentDeepResearchArgs,
-                    risk="T1",
-                    handler=edge_agent_deep_research_wf,
-                    ui_navigate="/settings?tab=devices",
-                    description="委派本地 ReAct 深度代码分析 Agent 在本机完成多轮源码研读并返回零源码离机的结构化 ProjectCard 证据。",
                 ),
             },
         ),

@@ -22,7 +22,7 @@ from uuid import uuid4
 
 import httpx
 import pytest
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from app.ai.harness.contracts import PackContract, RuntimeCapabilities
@@ -65,7 +65,7 @@ from app.domains.project.import_persistence import upsert_scanned_project_and_me
 from app.domains.project.plugin import ProjectImportUrlArgs, import_url_op
 from app.domains.study.coach_contract import apply_device_status_context
 from app.entrypoints.capability_plugins import bootstrap_all_plugins
-from app.models import ConfigAuditLog, Device, Project, StudySession
+from app.models import ConfigAuditLog, Device, MemoryItem, Project, StudySession
 
 
 async def _register_mock_ws_device(
@@ -117,6 +117,7 @@ async def _register_mock_ws_device(
         close_ws=_close_ws,
     )
     hello_payload: dict[str, Any] = {
+        "capabilities": ["source_disclosure_v1"],
         "protocol_version": protocol_version,
         "policy_mode": "workspace",
         "authorized_roots": authorized_roots if authorized_roots is not None else ["/repos/demo"],
@@ -191,9 +192,15 @@ async def test_import_url_code_repo_offline_fail_closed_zero_cloud_fetch(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize('deployment_profile', ['self_hosted', 'cloud'])
 async def test_import_url_online_wss_and_same_turn_react_auto_binds_project(
-    db_session, test_workspace
+    db_session, test_workspace, monkeypatch, deployment_profile
 ) -> None:
+    monkeypatch.setenv('DEPLOYMENT_PROFILE', deployment_profile)
+    from test_project_card_import import _make_valid_card
+    card = _make_valid_card(card_id='cold-start-card', commit_sha='deadbeef12345678')
+    card['repo']['name'] = 'careerpilot-demo'
+    card['summary'] = 'FastAPI agent runtime with WSS bridge.'
     bootstrap_all_plugins(reset=True)
     hub = get_edge_ws_hub()
     hub.clear()
@@ -207,8 +214,11 @@ async def test_import_url_online_wss_and_same_turn_react_auto_binds_project(
 
     def _rpc_handler(method: str, params: dict[str, Any]) -> dict[str, Any]:
         rpc_calls.append((method, params))
-        if method == "repo_resolve_or_fetch":
+        if method == "repo_resolve_or_fetch_v2":
+            assert params["transfer_scope"] == ("source" if deployment_profile == "self_hosted" else "evidence_card")
             return {
+                "transfer_scope": params["transfer_scope"],
+                "project_card": card,
                 "repo_alias": "careerpilot-demo",
                 "name": "careerpilot-demo",
                 "branch": "main",
@@ -290,7 +300,7 @@ async def test_import_url_online_wss_and_same_turn_react_auto_binds_project(
                 )
             return LLMCallResult(
                 ok=True,
-                content="已导入 careerpilot-demo 并读取 app/main.py:1-2。",
+                content="已导入 careerpilot-demo 并读取 app/main.py:1-2。" if deployment_profile == "self_hosted" else "已导入脱敏证据卡，源码片段仅限自托管会话。",
                 tool_calls=(),
                 finish_reason="stop",
                 usage={"total_tokens": 100},
@@ -306,7 +316,11 @@ async def test_import_url_online_wss_and_same_turn_react_auto_binds_project(
             budget=BoundedReActBudget(),
         )
         assert outcome.stop_reason == "completed"
-        assert [m for m, _p in rpc_calls] == ["repo_resolve_or_fetch", "list_tree", "read_slices"]
+        assert [m for m, _p in rpc_calls] == (["repo_resolve_or_fetch_v2", "list_tree", "read_slices"] if deployment_profile == "self_hosted" else ["repo_resolve_or_fetch_v2"])
+        if deployment_profile == "cloud":
+            assert outcome.steps[-1].error_code == "SOURCE_ANALYSIS_LOCAL_ONLY"
+        else:
+            assert all(step.status != "error" for step in outcome.steps)
         assert outcome.steps[0].imported_project_id is not None
 
         imported_pid = outcome.steps[0].imported_project_id
@@ -332,8 +346,9 @@ async def test_import_url_online_wss_and_same_turn_react_auto_binds_project(
 
 @pytest.mark.asyncio
 async def test_code_bridge_empty_file_tree_sample_never_short_circuits_and_routes_exact_rpcs(
-    db_session, test_workspace
+    db_session, test_workspace, monkeypatch
 ) -> None:
+    monkeypatch.setenv('DEPLOYMENT_PROFILE', 'self_hosted')
     hub = get_edge_ws_hub()
     hub.clear()
 
@@ -440,7 +455,8 @@ async def test_code_bridge_empty_file_tree_sample_never_short_circuits_and_route
 
 
 @pytest.mark.asyncio
-async def test_edge_ws_roots_sync_drain_tasks_and_live_telemetry_tail(db_session, test_workspace) -> None:
+async def test_edge_ws_roots_sync_drain_tasks_and_live_telemetry_tail(db_session, test_workspace, monkeypatch) -> None:
+    monkeypatch.setenv('DEPLOYMENT_PROFILE', 'self_hosted')
     hub = get_edge_ws_hub()
     hub.clear()
 
@@ -450,7 +466,7 @@ async def test_edge_ws_roots_sync_drain_tasks_and_live_telemetry_tail(db_session
         token_prefix=f"ib_dev_{uuid4().hex[:8]}",
         token_hash=uuid4().hex * 2,
         scopes_json=["tasks:pull", "tasks:report"],
-        capabilities_json=["codekit", "wss"],
+        capabilities_json=["codekit", "wss", "source_disclosure_v1"],
     )
     db_session.add(dev)
     await db_session.flush()
@@ -513,7 +529,7 @@ async def test_edge_ws_roots_sync_drain_tasks_and_live_telemetry_tail(db_session
         assert str(dev_id) in dev_ctx["online_devices"]
         assert dev_ctx["policy_mode"] == "global"
         assert dev_ctx["managed_repos"] == ["alpha", "beta"]
-        assert "repo_resolve_or_fetch" in dev_ctx["rpc_methods"]
+        assert "repo_resolve_or_fetch_v2" in dev_ctx["rpc_methods"]
 
         req_data: dict[str, Any] = {}
         directives: dict[str, Any] = {}
@@ -610,22 +626,17 @@ async def test_timeout_alignment_exception_message_scrubbing_and_honest_persiste
     assert "Upstream rejected token" in obs["message"]
     assert "sk-proj-SecretKeyValue1234567890abcdef" not in obs["message"]
 
-    # 3. `upsert_scanned_project_and_memories` NEVER sets status="SUCCESS" on failed fetch_status
-    proj, _ = await upsert_scanned_project_and_memories(
-        db_session,
-        test_workspace,
-        {
-            "name": "FailedPage",
-            "fetch_status": "fetch_failed",
-            "fetch_warning": "HTTP 502",
-            "source_kind": "url_scan",
-            "summary": "",
-        },
-        repo_url="https://example.com/down",
-        kind="portfolio",
-    )
-    assert proj.status == "FAILED"
-
+    # 3. Failed fetches cannot create projects or update existing project/memory evidence.
+    before_projects = await db_session.scalar(select(func.count()).select_from(Project).where(Project.workspace_id == test_workspace.id))
+    before_memories = await db_session.scalar(select(func.count()).select_from(MemoryItem).where(MemoryItem.workspace_id == test_workspace.id))
+    with pytest.raises(ValueError, match='FETCH_FAILED'):
+        await upsert_scanned_project_and_memories(
+            db_session, test_workspace,
+            {'name': 'FailedPage', 'fetch_status': 'fetch_failed', 'fetch_warning': 'HTTP 502', 'source_kind': 'url_scan', 'summary': '', 'memories': [{'content': 'must not become a fact'}]},
+            repo_url='https://example.com/down', kind='portfolio',
+        )
+    assert await db_session.scalar(select(func.count()).select_from(Project).where(Project.workspace_id == test_workspace.id)) == before_projects
+    assert await db_session.scalar(select(func.count()).select_from(MemoryItem).where(MemoryItem.workspace_id == test_workspace.id)) == before_memories
 
 def test_zero_stale_interviewbuddy_agent_strings_in_server_app() -> None:
     app_root = Path(__file__).resolve().parent.parent / "app"
@@ -709,6 +720,7 @@ async def test_p0_2_ingest_workflow_code_repo_offline_fail_closed(
 async def test_p0_3_import_url_attaches_card_without_duplicate_project_and_savepoint_protects_project(
     db_session, test_workspace
 ) -> None:
+    # This mock edge has locally approved card-only disclosure; source grants are tested by the real CLI suite.
     from app.models import ProjectCard
 
     bootstrap_all_plugins(reset=True)
@@ -753,8 +765,8 @@ async def test_p0_3_import_url_attaches_card_without_duplicate_project_and_savep
         "redaction_report": {
             "secrets_redacted_count": 0,
             "patterns_matched": [],
-            "excerpts_included": True,
-            "max_excerpt_lines": 12,
+            "excerpts_included": False,
+            "max_excerpt_lines": 0,
             "byte_size": 512,
         },
         "provenance": "repository_observation",
@@ -763,8 +775,10 @@ async def test_p0_3_import_url_attaches_card_without_duplicate_project_and_savep
     card_payload_ref: list[dict[str, Any]] = [valid_card]
 
     def _rpc_handler(method: str, _params: dict[str, Any]) -> dict[str, Any]:
-        assert method == "repo_resolve_or_fetch"
+        assert method == "repo_resolve_or_fetch_v2"
+        assert _params["transfer_scope"] == "evidence_card"
         return {
+            "transfer_scope": "evidence_card",
             "repo_alias": "squabble-a1b2c3d4",
             "name": "squabble",
             "branch": "main",
@@ -800,15 +814,22 @@ async def test_p0_3_import_url_attaches_card_without_duplicate_project_and_savep
         cards = (await db_session.scalars(select(ProjectCard).where(ProjectCard.workspace_id == ws_id))).all()
         assert len(cards) == 1 and cards[0].project_id == proj.id
 
-        # 2. Malformed ProjectCard fails inside savepoint ONLY; outer Project row remains intact!
-        card_payload_ref[0] = {"schema_version": "invalid", "bad": True}
-        res_bad_card = await import_url_op(
-            db_session, ctx, ProjectImportUrlArgs(url="https://github.com/Lueyu/squabble-two")
-        )
-        assert res_bad_card["ok"] is True
-        await db_session.commit()
-        proj2 = await db_session.get(Project, res_bad_card["project_id"])
-        assert proj2 is not None and proj2.status == "SUCCESS"
+        # 2. An invalid card cannot replace good evidence, nor create a successful shell.
+        existing_id = proj.id
+        before_meta = dict(proj.meta)
+        before_memories = await db_session.scalar(select(func.count()).select_from(MemoryItem).where(MemoryItem.workspace_id == ws_id))
+        card_payload_ref[0] = {'schema_version': 'invalid', 'bad': True}
+        for url in ('https://github.com/Lueyu/squabble', 'https://github.com/Lueyu/squabble-two'):
+            res_bad_card = await import_url_op(db_session, ctx, ProjectImportUrlArgs(url=url))
+            assert res_bad_card['ok'] is False
+            assert res_bad_card['error_code'] == 'EVIDENCE_CARD_REQUIRED'
+        await db_session.refresh(proj)
+        assert proj.id == existing_id and proj.status == 'SUCCESS'
+        assert proj.meta == before_meta
+        assert proj.last_commit_sha == 'abcdef1234567890'
+        assert await db_session.scalar(select(func.count()).select_from(Project).where(Project.workspace_id == ws_id)) == 1
+        assert await db_session.scalar(select(func.count()).select_from(ProjectCard).where(ProjectCard.workspace_id == ws_id)) == 1
+        assert await db_session.scalar(select(func.count()).select_from(MemoryItem).where(MemoryItem.workspace_id == ws_id)) == before_memories
         hub.unregister_connection(701, conn.conn_token)
     finally:
         hub.clear()
@@ -816,8 +837,9 @@ async def test_p0_3_import_url_attaches_card_without_duplicate_project_and_savep
 
 @pytest.mark.asyncio
 async def test_p0_5_p1_2_p1_4_dotfile_filter_invalid_code_path_mid_session_wss_and_sandbox_repo_cmd(
-    db_session, test_workspace
+    db_session, test_workspace, monkeypatch
 ) -> None:
+    monkeypatch.setenv('DEPLOYMENT_PROFILE', 'self_hosted')
     bootstrap_all_plugins(reset=True)
     hub = get_edge_ws_hub()
     hub.clear()

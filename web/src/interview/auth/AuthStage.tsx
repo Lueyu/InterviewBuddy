@@ -191,7 +191,7 @@ export default function AuthStage({ children }: { children: ReactNode }) {
                     domains={PREVIEW_DOMAINS}
                     size={126}
                     subtitle={text('有独立证据', 'evidenced')}
-                    unknownLabel={text('2 域 UNKNOWN', '2 UNKNOWN')}
+                    unknownLabel={text('示例 · 2 项待评估', 'Example · 2 unassessed')}
                     showLegend
                     legendLabels={{
                       pass: text('达标', 'Pass'),
@@ -211,7 +211,7 @@ export default function AuthStage({ children }: { children: ReactNode }) {
                     <div className="cp-auth-loop-copy">
                       <strong>{text('真实作答诊断', 'Real-Answer Diagnosis')}</strong>
                       <span>
-                        {text('全屏盲听模拟面与闭卷笔试 · Judge-v2 双评委盲评', 'Blind-listening voice mock & WASM exam · Judge-v2 rubric')}
+                        {text('语音用于练习，独立作答后再评估', 'Practise by voice, then answer independently for assessment')}
                       </span>
                     </div>
                     <span className="cp-auth-loop-tag is-score">{text('独立评分', 'Scored')}</span>
@@ -245,19 +245,19 @@ export default function AuthStage({ children }: { children: ReactNode }) {
               <div className="cp-auth-edge-pairing-head">
                 <span className="cp-auth-edge-pairing-title">
                   {text(
-                    '连接本地电脑（免 Docker · 一行命令启动出站隧道）',
-                    'Connect Local Computer (Zero Docker · One-Liner Outbound Tunnel)',
+                    '安装电脑端，登录后获取配对码',
+                    'Install the CLI, then sign in for a pairing code',
                   )}
                 </span>
                 <span className="cp-auth-edge-seal-pill">
-                  {text('源码留在本地', 'Code Stays Local')}
+                  {text('配对后另行授权', 'Separate permission required')}
                 </span>
               </div>
 
               <OsCommandTerminal
                 testIdPrefix="cp-auth-os-cmd"
-                powershell={`irm {ORIGIN}/install.ps1 | iex; if ($?) { interviewbuddy pair <6位配对码> --server {ORIGIN}; if ($LASTEXITCODE -eq 0) { interviewbuddy daemon start } }`}
-                posix={`curl -fsSL {ORIGIN}/install.sh | sh && interviewbuddy pair <6-digit-code> --server {ORIGIN} && interviewbuddy daemon start`}
+                powershell={`irm {ORIGIN}/install.ps1 | iex`}
+                posix={`curl -fsSL {ORIGIN}/install.sh | sh`}
               />
             </div>
           </div>

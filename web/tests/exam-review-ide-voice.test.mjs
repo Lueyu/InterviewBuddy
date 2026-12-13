@@ -229,7 +229,10 @@ test("CodeEditor infers languages, inserts 4 spaces on Tab, resets template, and
   });
 
   const statusBar = tree.root.findByProps({ "data-testid": "ide-status-bar" });
-  assert.match(textOf(statusBar), /NOT_EXECUTED/);
+  assert.match(textOf(statusBar), /评分时不运行代码|Grading does not run code/);
+  assert.match(textOf(statusBar), /5 秒|5 seconds/);
+  assert.match(textOf(statusBar), /仅运行可信代码|trusted code only/i);
+  assert.doesNotMatch(textOf(statusBar), /NOT_EXECUTED|Rubric/);
 
   // Fallback textarea in Node test runner handles Tab = 4 spaces
   const ta = tree.root.findByType("textarea");
@@ -266,6 +269,6 @@ test("HoldToTalkButton renders accessible cloud ASR trigger", async () => {
       ),
     );
   });
-  const btn = tree.root.findByProps({ "aria-label": "按住说话转文字（云端 ASR）" });
+  const btn = tree.root.findByProps({ "aria-label": "点击说，录音将上传至语音服务转写" });
   assert.ok(btn);
 });

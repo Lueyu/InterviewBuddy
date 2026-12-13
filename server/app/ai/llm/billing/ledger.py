@@ -15,7 +15,6 @@ from sqlalchemy.exc import SQLAlchemyError
 from app.ai.llm.billing.pricing import (
     BILLING_SETTING_KEY,
     CHINA,
-    NANO_CNY,
     BillingOverride,
     BillingScope,
     BudgetPolicyError,
@@ -40,6 +39,8 @@ async def _load_ui_billing(db) -> dict[str, Any] | None:
 
 
 async def billing_today_spent_cny(db) -> float:
+    from app.platform.runtime.spend_fuse import spend_total_cny
+
     day = _pkg().now().astimezone(CHINA).date()
     spent = await db.scalar(
         select(func.coalesce(func.sum(PrivateModelCall.charged_nano_cny), 0)).where(
@@ -47,9 +48,10 @@ async def billing_today_spent_cny(db) -> float:
             PrivateModelCall.is_eval.is_(False),
         )
     )
-    if not isinstance(spent, (int, float)) or isinstance(spent, bool):
-        return 0.0
-    return round(int(spent) / NANO_CNY, 6)
+    total = spend_total_cny(spent)
+    if total is None:
+        raise BudgetPolicyError("BILLING_UNAVAILABLE", status=503)
+    return total
 
 
 async def _lock(db):
@@ -123,7 +125,9 @@ async def reserve(
             effective_output_price = resolved.output_cny_per_million
             effective_daily_budget_cny = resolved.daily_budget_cny
 
-            if ws_is_eval:
+            if cfg.get("source") == "byok":
+                effective_billing_mode = "token_only"
+            elif ws_is_eval:
                 eval_budget = (os.environ.get("EVAL_DAILY_BUDGET_CNY") or "300").strip() or "300"
                 if not (billing_override and isinstance(billing_override.daily_budget_cny, str) and billing_override.daily_budget_cny.strip()):
                     effective_daily_budget_cny = eval_budget
@@ -132,7 +136,7 @@ async def reserve(
                     effective_billing_mode = "metered"
                     effective_input_price = eval_ref["input_cny_per_million"]
                     effective_output_price = eval_ref["output_cny_per_million"]
-            elif resolved.price_source == "missing":
+            elif resolved.price_source == "missing" or effective_billing_mode == "token_only":
                 raise BudgetPolicyError("MODEL_PRICE_REQUIRED", status=503, context=model_ctx)
 
             eff_account_id: int | None = (
@@ -187,6 +191,14 @@ async def reserve(
                     PrivateModelCall.is_eval.is_(ws_is_eval),
                 )
             )
+            if not ws_is_eval:
+                from app.platform.runtime.spend_fuse import get_spend_fuse_status
+                fuse = await get_spend_fuse_status(db)
+                if fuse.reason == "billing_unavailable":
+                    raise BudgetPolicyError("BILLING_UNAVAILABLE", status=503, context=model_ctx)
+                if fuse.tripped or (fuse.daily_limit_cny is not None and
+                        spent + reserved > money(str(fuse.daily_limit_cny))):
+                    raise BudgetPolicyError("DAILY_BUDGET_EXHAUSTED", retry_after=retry_after, context=model_ctx)
             if spent + reserved > daily_limit:
                 raise BudgetPolicyError(
                     "DAILY_BUDGET_EXHAUSTED",

@@ -6891,9 +6891,9 @@
   max-height: 90vh;
   overflow-y: auto;
   border-radius: 14px;
-  background: var(--cp-surface, #ffffff);
-  color: var(--cp-text, #0f172a);
-  border: 1px solid var(--cp-border, rgba(148, 163, 184, 0.35));
+  background: var(--cp-bg-elevated);
+  color: var(--cp-text-primary);
+  border: 1px solid var(--cp-border-default);
   padding: 16px;
   display: flex;
   flex-direction: column;
@@ -6906,4 +6906,54 @@
   align-items: center;
   justify-content: space-between;
   gap: 12px;
+}
+
+
+/* Debrief is a themed dialog; native global controls do not inherit readable ink. */
+.interview-app .cp-debrief-panel input:not([type="checkbox"]),
+.interview-app .cp-debrief-panel textarea {
+  background: var(--cp-bg-well);
+  color: var(--cp-text-primary);
+  border: 1px solid var(--cp-border-control);
+}
+
+.interview-app .cp-debrief-panel input::placeholder,
+.interview-app .cp-debrief-panel textarea::placeholder {
+  color: var(--cp-text-placeholder);
+  opacity: 1;
+}
+
+.interview-app .cp-debrief-panel button {
+  background: var(--cp-bg-well);
+  color: var(--cp-text-primary);
+  border: 1px solid var(--cp-border-control);
+}
+
+.interview-app .cp-debrief-panel button:not(:disabled):hover {
+  background: var(--cp-bg-subtle);
+  color: var(--cp-text-primary);
+}
+
+.interview-app .cp-debrief-panel .cp-debrief-panel__tabs button.is-active {
+  background: var(--cp-accent-tint);
+  color: var(--cp-accent-text);
+  border-color: var(--cp-accent-text);
+}
+
+.interview-app .cp-debrief-modal-head button {
+  background: var(--cp-bg-elevated);
+  color: var(--cp-text-secondary);
+}
+
+.interview-app .cp-debrief-panel button:disabled {
+  background: var(--cp-bg-well);
+  color: var(--cp-text-secondary);
+  opacity: 1;
+  cursor: not-allowed;
+}
+
+.interview-app .cp-debrief-panel :is(button, input, textarea):focus-visible,
+.interview-app .cp-debrief-modal-head button:focus-visible {
+  outline: 2px solid var(--cp-focus-ring);
+  outline-offset: 2px;
 }

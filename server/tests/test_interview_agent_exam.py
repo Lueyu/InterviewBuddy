@@ -66,6 +66,7 @@ async def test_scored_report_keeps_origin_reference_and_evidence_boundary(db_ses
         assert created["kind"] == ("practice" if mode == "practice" else "bank_exam")
         assert datetime.fromisoformat(created["deadline_at"]) - datetime.fromisoformat(created["started_at"]) == timedelta(minutes=7)
         assert "reference_answer" not in created["questions"][0]
+        assert "frozen_rubric_summary" not in created["questions"][0]
         assert (await http.get(f"exams/{exam_id}/report")).status_code == 409
         replay = (await http.post("exams", json=body)).raise_for_status().json()
         assert replay["id"] == exam_id and replay["deadline_at"] == created["deadline_at"]
@@ -87,7 +88,16 @@ async def test_scored_report_keeps_origin_reference_and_evidence_boundary(db_ses
         assert pending["scoring_task"]["id"] == queued["task_id"]
         claim = await jobs.claim_step(db_session, "synthetic-exam")
         assert claim.run_id == queued["task_id"]
+        assert pending["questions"][0]["frozen_rubric_summary"] == {
+            "rubric_version": claim.payload["rubric"]["rubric_version"], "max_points": 5, "criteria": [],
+        }
         await jobs.complete_step(db_session, claim, await worker.evaluate(claim, {}))
+        interim = (await http.get(f"exams/{exam_id}/report")).raise_for_status().json()
+        interim_answer = interim["questions"][0]["answer"]
+        assert interim_answer["points"] == 5
+        assert interim_answer["feedback"]["judge_reasoning"]
+        assert set(interim_answer["feedback"]) <= {"judge_reasoning", "advice"}
+        assert interim["questions"][0]["correct_choice_index"] is None
         await worker.reconcile(factory)
         report = (await http.get(f"exams/{exam_id}/report")).raise_for_status().json()
         assert report["origin_session_id"] == study.id and report["score"] == 100
@@ -111,7 +121,10 @@ async def test_configuration_and_exact_expiry(db_session, test_workspace, factor
     foreign_study = StudySession(workspace_id=other.id, title="Foreign fixture")
     tagged = Question(workspace_id=test_workspace.id, title="Synthetic-tail code", topic="fixture",
                       short_code=uuid4().hex, qtype="open", difficulty=4, tags=["编程题"],
-                      rubric={"max_points": 5, "points": [{"title": "Explain behavior"}]},
+                      rubric={"max_points": 5, "points": [
+                          {"title": "Explain behavior", "detail": "Private grading detail"},
+                          {"title": "Private reference answer"},
+                      ]}, answer_html="<p>Private reference answer</p>",
                       generation_meta={"assessment_use": "PRACTICE_ONLY", "interview_set_id": "sample-set", "source_item_id": 29})
     ordinary = Question(workspace_id=test_workspace.id, title="Synthetic-tail prose", topic="fixture",
                         short_code=uuid4().hex, qtype="open", difficulty=3,
@@ -148,6 +161,16 @@ async def test_configuration_and_exact_expiry(db_session, test_workspace, factor
         failed = (await http.get(f"exams/{exam_id}/report")).raise_for_status().json()
         assert failed["status"] == "SCORING_FAILED" and failed["score"] is None
         assert failed["scoring_task"]["error"]["code"] == "NOT_CONFIGURED"
+        reviewed, = failed["questions"]
+        assert reviewed["frozen_rubric_summary"] == {
+            "rubric_version": claim.payload["rubric"]["rubric_version"],
+            "max_points": 5,
+            "criteria": [{"criterion_id": "c1", "title": "Explain behavior"}],
+        }
+        assert reviewed["reference_answer"] is None
+        assert "rubric" not in reviewed["frozen"] and "answer_html" not in reviewed["frozen"]
+        assert "Private grading detail" not in str(reviewed)
+        assert "Private reference answer" not in str(reviewed)
 
         prose = (await http.post("exams", json=request_body(None, source="library", types=("open",), difficulty=3))).raise_for_status().json()
         exam_id = prose["id"]

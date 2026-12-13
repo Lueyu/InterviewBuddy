@@ -2,6 +2,12 @@ import { useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import { api, normalizeError } from "../../api/client";
 import { useLocale } from "../../i18n";
+import { PrivacyRedactionModal } from "../kit/PrivacyRedactionModal";
+import {
+  buildSafeEphemeralUploadForm,
+  preparePendingSafeUpload,
+  type PendingSafeUpload,
+} from "../kit/safeMaterialUpload";
 import { IngestProgressCard, type IngestProgressCardPayload } from "./IngestProgressCard";
 import type {
   ClientEffect,
@@ -161,6 +167,7 @@ export function PolicyDecisionCard({
   const [busy, setBusy] = useState(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(card?.error ?? null);
+  const [pendingRedaction, setPendingRedaction] = useState<PendingSafeUpload | null>(null);
 
   // Secret form state
   const secretTarget = resolveSecretTarget(card);
@@ -363,8 +370,40 @@ export function PolicyDecisionCard({
     }
   }
 
+  async function submitConfirmedEphemeralUpload(file: File, redactedText?: string) {
+    setBusy(true);
+    setErrorMsg(null);
+    setStatusMsg(null);
+    try {
+      const form = buildSafeEphemeralUploadForm(file, { redactedText });
+      await api.upload("/projects/scan-ephemeral-upload", form);
+      setStatusMsg(
+        redactedText !== undefined
+          ? copy("已保存脱敏后的项目文本（不发送原文件名或替换规则）。", "Redacted project text imported.")
+          : copy("已按确认解析原件（仅服务器解析，不调用外部模型）。", "Original file analyzed on server without external models."),
+      );
+      if (typeof window !== "undefined" && typeof window.dispatchEvent === "function") {
+        window.dispatchEvent(new Event("interview-context-changed"));
+      }
+      onMutated?.();
+    } catch (err) {
+      setErrorMsg(normalizeError(err).message || copy("文件上传失败。", "Upload failed."));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function handleUploadFiles(files: FileList | null) {
     if (!files || files.length === 0 || busy || disabled) return;
+    const target = card?.upload_target || "knowledge_document";
+    if (target === "ephemeral_project_upload") {
+      try {
+        setPendingRedaction(await preparePendingSafeUpload(files[0]));
+      } catch {
+        setPendingRedaction({ file: files[0], previewText: null, isBinaryDeck: true });
+      }
+      return;
+    }
     setBusy(true);
     setErrorMsg(null);
     setStatusMsg(null);
@@ -373,11 +412,7 @@ export function PolicyDecisionCard({
       for (let i = 0; i < files.length; i += 1) {
         form.append("file", files[i]);
       }
-      const target = card?.upload_target || "knowledge_document";
-      if (target === "ephemeral_project_upload") {
-        await api.upload("/projects/scan-ephemeral-upload", form);
-        setStatusMsg(copy("已解析上传的临时项目文件。", "Project upload analyzed."));
-      } else if (target === "interview_notes") {
+      if (target === "interview_notes") {
         await api.upload("/tasks/import-interview-notes", form);
         setStatusMsg(copy("已导入面经文件。", "Interview notes imported."));
       } else {
@@ -598,7 +633,14 @@ export function PolicyDecisionCard({
           )
         ) : hitlState.status === "EXECUTED" || hitlState.status === "APPROVED" ? (
           <div className="cp-pdc-result">
-            <span>{copy("已批准执行", "Executed")}{resultEntityId !== null ? ` #${resultEntityId}` : ""}</span>
+            <span>
+              {hitlState.result?.pending_execution === true
+                ? copy("已排队，等待电脑返回结果", "Queued, awaiting the device result")
+                : hitlState.result?.ok === false
+                  ? copy("未确认执行成功，请检查设备记录", "Execution unconfirmed. Check the device.")
+                  : copy("已批准执行", "Approved")}
+              {resultEntityId !== null ? ` #${resultEntityId}` : ""}
+            </span>
             {undoAuditId && !undone ? (
               <button
                 type="button"
@@ -750,6 +792,21 @@ export function PolicyDecisionCard({
 
       {statusMsg ? <p className="cp-pdc-status">{statusMsg}</p> : null}
       {errorMsg ? <p className="cp-pdc-error" role="alert">{errorMsg}</p> : null}
+      <PrivacyRedactionModal
+        open={Boolean(pendingRedaction)}
+        fileName={pendingRedaction?.file.name ?? ""}
+        previewText={pendingRedaction?.previewText ?? null}
+        isBinaryDeck={Boolean(pendingRedaction?.isBinaryDeck)}
+        binaryOriginalUpload
+        onCancel={() => setPendingRedaction(null)}
+        onConfirm={({ redactedText }) => {
+          const targetFile = pendingRedaction?.file;
+          setPendingRedaction(null);
+          if (targetFile) {
+            void submitConfirmedEphemeralUpload(targetFile, redactedText);
+          }
+        }}
+      />
     </section>
   );
 }

@@ -270,7 +270,11 @@ async def _execute_reply(message_id: int, attempt: int, *, submitted_at=None, ac
                         ]
                         if len(raw_turns) >= 12:
                             try:
-                                summary_cfg = await _pkg().get_llm_config()
+                                if is_owner_ws:
+                                    summary_cfg = await _pkg().get_llm_config()
+                                else:
+                                    ws_eff = await _pkg().AgentAdapter()._effective_for_workspace(turn["row"].workspace_id)
+                                    summary_cfg = ws_eff if isinstance(ws_eff, dict) and ws_eff.get("api_key") else None
                             except Exception:
                                 summary_cfg = None
                             scope_billing = BillingScope(

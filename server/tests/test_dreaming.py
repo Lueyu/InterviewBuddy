@@ -174,7 +174,7 @@ async def test_dreaming_settings_defaults_and_byok_gate(db_session, test_workspa
     assert await dream_report.get_dreaming_nightly_token_budget(db_session, ctx) == 1_000_000
 
     # Cloud requires BYOK when enabling dreaming.enabled
-    with pytest.raises(ValueError, match="BYOK"):
+    with pytest.raises(ValueError, match="FEATURE_FROZEN"):
         await dream_report.set_dreaming_enabled(db_session, ctx, True)
 
     # Budget validation bounds (10,000 .. 5,000,000)
@@ -193,8 +193,9 @@ async def test_dreaming_settings_defaults_and_byok_gate(db_session, test_workspa
     # Adding BYOK allows enabling and passes gate
     _enable_byok(db_session, test_workspace.id)
     await db_session.flush()
-    await dream_report.set_dreaming_enabled(db_session, ctx, True)
-    assert await dream_report.get_dreaming_enabled(db_session, ctx) is True
+    with pytest.raises(ValueError, match="FEATURE_FROZEN"):
+        await dream_report.set_dreaming_enabled(db_session, ctx, True)
+    assert await dream_report.get_dreaming_enabled(db_session, ctx) is False
 
     # Self-hosted defaults dreaming.enabled = True without requiring BYOK
     ws2 = Workspace(slug=f"sh-{uuid4().hex[:8]}", name="SelfHosted", is_demo=False)
@@ -202,7 +203,7 @@ async def test_dreaming_settings_defaults_and_byok_gate(db_session, test_workspa
     await db_session.flush()
     monkeypatch.setattr(dreaming, "get_profile_defaults", _self_hosted_defaults)
     monkeypatch.setattr(dream_report, "get_profile_defaults", _self_hosted_defaults)
-    assert await dream_report.get_dreaming_enabled(db_session, SimpleNamespace(workspace_id=ws2.id)) is True
+    assert await dream_report.get_dreaming_enabled(db_session, SimpleNamespace(workspace_id=ws2.id)) is False
 
 
 @pytest.mark.asyncio
@@ -236,21 +237,21 @@ async def test_dreaming_idle_idempotency_and_spend_fuse_gates(db_session, test_w
 
     not_idle = await dreaming.run_workspace_dream(db_session, test_workspace, force=False, now=now)
     assert not_idle["status"] == "skipped"
-    assert not_idle["reason_code"] == "NOT_IDLE_ENOUGH"
+    assert not_idle["reason_code"] == "DREAMING_DISABLED"
 
     # Make activity 3 hours old -> eligible
     sess.updated_at = now - timedelta(hours=3)
     msg.created_at = now - timedelta(hours=3)
     await db_session.flush()
 
-    ok_res = await dreaming.run_workspace_dream(db_session, test_workspace, force=False, now=now)
+    ok_res = await dreaming.run_workspace_dream(db_session, test_workspace, force=True, now=now)
     assert ok_res["status"] == "completed"
     assert ok_res["date_shanghai"] == "2026-12-12"
 
     # Same-day (Asia/Shanghai) idempotency skips second run unless force=True
     dup_res = await dreaming.run_workspace_dream(db_session, test_workspace, force=False, now=now + timedelta(hours=3))
     assert dup_res["status"] == "skipped"
-    assert dup_res["reason_code"] == "ALREADY_RAN_TODAY"
+    assert dup_res["reason_code"] == "DREAMING_DISABLED"
 
     forced_res = await dreaming.run_workspace_dream(db_session, test_workspace, force=True, now=now + timedelta(hours=3))
     assert forced_res["status"] == "completed"
@@ -612,7 +613,7 @@ async def test_dream_worker_and_api_endpoints(db_session, test_workspace, monkey
     from app import db
 
     ran = await process_next_dream_job(db.SessionLocal, "dream-worker-1", now=now)
-    assert ran is True
+    assert ran is False
 
     # Idempotent: second poll on same day does nothing
     ran_again = await process_next_dream_job(db.SessionLocal, "dream-worker-1", now=now)
@@ -642,10 +643,8 @@ async def test_dream_worker_and_api_endpoints(db_session, test_workspace, monkey
         latest_resp = await client.get("/api/v1/memory/dream-reports/latest")
         assert latest_resp.status_code == 200
         payload = latest_resp.json()
-        assert payload["status"] == "completed"
-        assert payload["nightly_token_budget"] == 1_000_000
-        assert payload["tool_invocation_id"] is not None
-        assert payload["tool_proposal"]["status"] == "PENDING_APPROVAL"
+        assert payload["status"] == "empty"
+        assert payload["config"]["enabled"] is False
 
         # Force re-run via API
         run_resp = await client.post("/api/v1/memory/dream/run", json={"force": True})

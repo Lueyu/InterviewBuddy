@@ -5,11 +5,37 @@ from collections.abc import Mapping
 from enum import Enum
 from pathlib import PurePosixPath
 import re
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from app.platform.security.chat_secret_guard import scrub_chat_secrets
+
+if TYPE_CHECKING:
+    from app.models.device import DeviceTask
+
+
+def serialize_task(task: DeviceTask) -> dict[str, Any]:
+    return {
+        "id": task.id,
+        "workspace_id": task.workspace_id,
+        "account_id": task.account_id,
+        "device_id": task.device_id,
+        "kind": task.kind,
+        "params": dict(task.params_json or {}),
+        "status": task.status,
+        "attempt": int(task.attempt or 0),
+        "fencing_token": int(task.fencing_token or 0),
+        "lease_token": task.lease_token,
+        "lease_until": task.lease_until.isoformat() if task.lease_until else None,
+        "progress": task.progress_json,
+        "result": task.result_json,
+        "error_message": task.error_message,
+        "created_at": task.created_at.isoformat() if task.created_at else None,
+        "expires_at": task.expires_at.isoformat() if task.expires_at else None,
+        "updated_at": task.updated_at.isoformat() if task.updated_at else None,
+    }
+
 
 _REPO_ALIAS_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/@:-]{0,119}$")
 _COMMAND_KEY_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")

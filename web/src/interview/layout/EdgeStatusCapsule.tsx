@@ -90,13 +90,7 @@ export function EdgePairingDrawer({
   }
 
   const origin = resolveServerOrigin();
-  const cmdPair = pairing
-    ? buildVerifiedPairingCommands(pairing, origin)
-    : {
-        powershell: `irm ${origin}/install.ps1 | iex; if ($?) { interviewbuddy pair <6位配对码> --server ${origin}; if ($LASTEXITCODE -eq 0) { interviewbuddy daemon start } }`,
-        posix: `curl -fsSL ${origin}/install.sh | sh && interviewbuddy pair <6-digit-code> --server ${origin} && interviewbuddy daemon start`,
-      };
-
+  const cmdPair = pairing ? buildVerifiedPairingCommands(pairing, origin) : null;
   const activeDevices = devices.filter((d) => !d.revoked_at);
   const onlineDevice = activeDevices.find((d) => d.online) ?? null;
 
@@ -342,11 +336,7 @@ export function EdgePairingDrawer({
               ) : null}
             </div>
 
-            <OsCommandTerminal
-              testIdPrefix="edge-drawer-os-cmd"
-              powershell={cmdPair.powershell}
-              posix={cmdPair.posix}
-            />
+            {cmdPair && <OsCommandTerminal testIdPrefix="edge-drawer-os-cmd" {...cmdPair} />}
           </section>
 
           <section className="ib-v5-card">

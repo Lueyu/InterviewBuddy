@@ -6,7 +6,7 @@ from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -15,6 +15,7 @@ from app.config import get_settings
 from app.db import get_session
 from app.domains.devices.service import enqueue_device_task
 from app.domains.devices.task_kinds import DeviceTaskKind
+from app.domains.devices.ws_hub import get_edge_ws_hub
 from app.models import Exam, Workspace
 from app.platform.auth.local_credentials import AuthenticatedPrincipal
 from app.platform.runtime.capabilities import resolve_runtime_capabilities
@@ -55,6 +56,7 @@ class RunExamCodeReq(BaseModel):
     test_cases: list[CodeTestCaseIn] | None = Field(default=None, max_length=20)
     timeout_seconds: float | None = Field(default=None, ge=0.5, le=15.0)
     queue_if_offline: bool = False
+    device_id: int | None = Field(default=None, gt=0)
 
 
 class SandboxVerifyReq(BaseModel):
@@ -68,6 +70,7 @@ class SandboxVerifyReq(BaseModel):
     timeout_seconds: float | None = Field(default=None, ge=0.5, le=15.0)
     stdin: str | None = Field(default=None, max_length=16_000)
     queue_if_offline: bool = False
+    device_id: int | None = Field(default=None, gt=0)
 
 
 def _is_coding_question(eq: Any) -> bool:
@@ -121,37 +124,112 @@ def _device_offline_response(message: str) -> JSONResponse:
     )
 
 
+class _CaseResult(BaseModel):
+    model_config = ConfigDict(strict=True)
+    name: str
+    passed: bool
+    stdout: str | None = None
+    stderr: str | None = None
+    error: str | None = None
+
+
+class _ExecutionResult(BaseModel):
+    model_config = ConfigDict(strict=True, allow_inf_nan=False)
+    ok: bool
+    status: Literal["passed", "failed", "no_test_cases", "timeout", "resource_exceeded",
+                    "security_blocked", "unavailable", "error"]
+    exit_code: int | None
+    stdout: str
+    stderr: str
+    duration_ms: float = Field(ge=0)
+    passed_count: int = Field(ge=0)
+    total_count: int = Field(ge=0)
+    cleaned_up: bool
+    test_results: list[_CaseResult]
+
+
+def _unknown_result() -> JSONResponse:
+    return JSONResponse(status_code=502, content={
+        "ok": False, "status": "unknown", "code": "EXECUTION_UNCONFIRMED", "server_exec": False,
+        "message": "未收到设备的完整执行结果，代码可能已经运行。请先检查本机记录，系统不会自动重试。",
+    })
+
+
 async def _dispatch_sandbox_verify_task(
     session: AsyncSession,
     *,
     ws: Workspace,
     principal: AuthenticatedPrincipal,
     params: dict[str, Any],
-    online: bool,
+    req: RunExamCodeReq | SandboxVerifyReq,
 ) -> JSONResponse:
+    caps = await resolve_runtime_capabilities(
+        session, workspace_id=ws.id, account_id=principal.account_id, is_demo=bool(ws.is_demo),
+    )
+    if ws.is_demo or not caps.paired_devices:
+        return _device_required_response("请在个人空间配对本地设备，在已授权的电脑上运行代码。")
+    if req.device_id is None and len(caps.paired_devices) != 1:
+        return JSONResponse(status_code=409, content={
+            "ok": False, "code": "DEVICE_SELECTION_REQUIRED",
+            "message": "已配对多台设备，请选择运行代码的电脑。",
+        })
+    device_id = req.device_id or int(caps.paired_devices[0])
+    if str(device_id) not in caps.paired_devices:
+        return _device_required_response("所选设备不属于当前空间或配对已解除。")
+    # Only send user-provided snippet inputs. Exam identifiers stay in the API.
+    params = {
+        "purpose": "snippet_verify",
+        **{key: params[key] for key in ("language", "code", "test_cases", "timeout_seconds", "stdin", "read_only_files")
+           if key in params},
+    }
+    hub = get_edge_ws_hub()
+    if hub.is_connected(device_id):
+        rpc = await hub.dispatch_rpc(
+            workspace_id=ws.id, device_id=device_id, method="sandbox_run",
+            params={"task_kind": "sandbox.verify_code", **params}, timeout_ms=30_000,
+        )
+        if not rpc.get("ok"):
+            if rpc.get("error_code") in {"USER_DENIED_LOCAL_READ", "DAEMON_UPGRADE_REQUIRED",
+                                        "LOCAL_ACTION_REQUIRED", "LOCAL_POLICY_DENIED"}:
+                return JSONResponse(status_code=409, content={
+                    "ok": False, "code": rpc["error_code"], "message": "设备未批准运行，请检查本机授权与版本。",
+                })
+            return _unknown_result()
+        try:
+            result = _ExecutionResult.model_validate(rpc.get("result"))
+        except ValidationError:
+            return _unknown_result()
+        case_count = len(params.get("test_cases") or ())
+        if not case_count and not result.test_results:
+            # The CLI counts one plain process exit as a test. It proves no assertions.
+            if result.status == "passed":
+                result.status = "no_test_cases"
+            result.passed_count = result.total_count = 0
+        if ((result.status == "no_test_cases" and (case_count or result.test_results))
+                or result.passed_count > result.total_count
+                or result.ok != (result.status in {"passed", "no_test_cases"})
+                or (result.status == "passed" and (
+                    not case_count or result.total_count != case_count or result.total_count != result.passed_count
+                    or len(result.test_results) != result.total_count
+                    or not all(t.passed for t in result.test_results)
+                ))):
+            return _unknown_result()
+        return JSONResponse(content={
+            **result.model_dump(), "transport": "wss", "server_exec": False, "device_id": device_id,
+        })
+    if not req.queue_if_offline:
+        return _device_offline_response("设备未连接，请先在电脑上启动 interviewbuddy daemon start。未排队。")
     task = await enqueue_device_task(
-        session,
-        workspace_id=ws.id,
-        account_id=principal.account_id,
-        kind=DeviceTaskKind.SANDBOX_VERIFY_CODE,
-        params=params,
+        session, workspace_id=ws.id, account_id=principal.account_id, device_id=device_id,
+        kind=DeviceTaskKind.SANDBOX_VERIFY_CODE, params=params,
     )
     await session.commit()
-    return JSONResponse(
-        status_code=202,
-        content={
-            "ok": True,
-            "dispatched": online,
-            "queued": not online,
-            "device_offline": not online,
-            "status": task.status,
-            "task_id": task.id,
-            "kind": task.kind,
-            "device_id": task.device_id,
-            "transport": "device_mailbox",
-            "server_exec": False,
-        },
-    )
+    return JSONResponse(status_code=202, content={
+        "ok": False, "pending_execution": True, "dispatched": False, "queued": True,
+        "device_offline": True, "status": task.status, "task_id": task.id, "kind": task.kind,
+        "device_id": task.device_id, "status_url": f"/api/v1/devices/tasks/{task.id}",
+        "transport": "device_mailbox", "server_exec": False,
+    })
 
 
 @router.get("/sandbox/status")
@@ -167,15 +245,17 @@ async def get_sandbox_status(
         account_id=principal.account_id,
         is_demo=bool(ws.is_demo),
     )
-    device_docker = bool(caps.online_devices and "docker" in caps.device_capabilities)
+    hub = get_edge_ws_hub()
+    connected = [device for device in caps.paired_devices if hub.is_connected(int(device))]
+    device_docker = bool(connected and "docker" in caps.device_capabilities)
     return {
         "enabled": False,
         "server_exec": False,
         "device_required": True,
         "paired_devices": list(caps.paired_devices),
-        "online_devices": list(caps.online_devices or ()),
+        "online_devices": connected,
         "docker_available": device_docker,
-        "transport": "device_mailbox" if caps.paired_devices else "device_required",
+        "transport": "wss" if connected else "device_mailbox" if caps.paired_devices else "device_required",
         "server_version": None,
         "image": get_settings().sandbox_docker_image,
         "image_available": False,
@@ -194,7 +274,7 @@ async def run_exam_question_code(
     principal: AuthenticatedPrincipal = Depends(require_auth),
     session: AsyncSession = Depends(get_session),
 ) -> Any:
-    """Validate coding question ownership and dispatch to paired device sandbox via DeviceTask mailbox."""
+    """Validate exam ownership before dispatching to the chosen local device."""
     exam = (
         await session.execute(select(Exam).where(Exam.id == exam_id, Exam.workspace_id == ws.id))
     ).scalar_one_or_none()
@@ -211,33 +291,15 @@ async def run_exam_question_code(
             detail="Only coding questions support sandbox code execution",
         )
 
-    caps = await resolve_runtime_capabilities(
-        session,
-        workspace_id=ws.id,
-        account_id=principal.account_id,
-        is_demo=bool(ws.is_demo),
-    )
-    if not caps.paired_devices:
-        return _device_required_response(
-            "服务端不直接执行用户代码；请先配对并启动本地设备后，在本地 Docker 沙箱中运行。"
-        )
-    online = bool(caps.online_devices)
-    if not online and not req.queue_if_offline:
-        return _device_offline_response(
-            "已配对的本地设备当前离线，可启动本地守护进程（interviewbuddy daemon start）或勾选「离线排队」等待上线后执行。"
-        )
     params = {
-        "purpose": "coding_question",
         "language": req.language,
         "code": req.code,
         "test_cases": [tc.model_dump(mode="json") for tc in (req.test_cases or ())],
         "timeout_seconds": req.timeout_seconds,
         "stdin": req.stdin,
-        "exam_id": exam_id,
-        "order_no": order_no,
     }
     return await _dispatch_sandbox_verify_task(
-        session, ws=ws, principal=principal, params=params, online=online
+        session, ws=ws, principal=principal, params=params, req=req
     )
 
 
@@ -265,23 +327,7 @@ async def verify_code_sandbox(
             },
         )
 
-    caps = await resolve_runtime_capabilities(
-        session,
-        workspace_id=ws.id,
-        account_id=principal.account_id,
-        is_demo=bool(ws.is_demo),
-    )
-    if not caps.paired_devices:
-        return _device_required_response(
-            "服务端不运行 Docker 代码沙箱；请配对并保持本地设备在线后在本地沙箱运行。"
-        )
-    online = bool(caps.online_devices)
-    if not online and not req.queue_if_offline:
-        return _device_offline_response(
-            "已配对的本地设备当前离线，可启动本地守护进程（interviewbuddy daemon start）或勾选「离线排队」等待上线后执行验证。"
-        )
     params = {
-        "purpose": req.purpose,
         "language": req.language,
         "code": req.code,
         "test_cases": [tc.model_dump(mode="json") for tc in req.test_cases],
@@ -290,5 +336,5 @@ async def verify_code_sandbox(
         "stdin": req.stdin,
     }
     return await _dispatch_sandbox_verify_task(
-        session, ws=ws, principal=principal, params=params, online=online
+        session, ws=ws, principal=principal, params=params, req=req
     )

@@ -487,7 +487,7 @@ export function PluginsAndEdgeCenter({
                 variant="primary"
                 size="sm"
                 data-testid="nl-skill-apply-btn"
-                disabled={isDemo}
+                disabled={true}
                 onClick={() => setAppliedSkillId(nlPreview.skillId)}
               >
                 {appliedSkillId === nlPreview.skillId
@@ -539,6 +539,7 @@ export function PluginsAndEdgeCenter({
 
         {/* Right Column: Connected Local Plugins Console */}
         <section className="ib-v5-card ib-v32-pack-card" data-testid="tier-c-plugins-console">
+          <p role="status">{label("Tier-C 动态调用已冻结；已有配置可读取。", "Tier-C calls are frozen; installed configuration remains readable.")}</p>
           <div className="ib-v5-plugin-top">
             <h2 className="ib-v5-card-title">
               {label(
@@ -622,7 +623,7 @@ export function PluginsAndEdgeCenter({
                       <HardwareToggle
                         id={`ib-plugin-enable-${plugin.plugin_id}`}
                         checked={plugin.enabled}
-                        disabled={isMutating || isDemo}
+                        disabled={true}
                         tactile={false}
                         onChange={(next) => void handleTogglePluginEnabled(plugin, next)}
                         label={label(`启用插件 ${plugin.plugin_id}`, `Enable ${plugin.plugin_id}`)}
@@ -653,7 +654,7 @@ export function PluginsAndEdgeCenter({
                         type="button"
                         className="ib-v5-tab-pill"
                         data-testid={`plugin-enable-toggle-${plugin.plugin_id}`}
-                        disabled={isMutating || isDemo}
+                        disabled={true}
                         onClick={() => void handleTogglePluginEnabled(plugin, !plugin.enabled)}
                       >
                         {plugin.enabled
@@ -665,7 +666,7 @@ export function PluginsAndEdgeCenter({
                         type="button"
                         className={`ib-v5-tab-pill ${plugin.approval_tier === "ask" ? "is-active" : ""}`}
                         data-testid={`plugin-tier-toggle-${plugin.plugin_id}`}
-                        disabled={isMutating || isDemo}
+                        disabled={true}
                         onClick={() =>
                           void handleToggleApprovalTier(
                             plugin,
@@ -684,7 +685,7 @@ export function PluginsAndEdgeCenter({
                         data-testid={`plugin-scope-input-${plugin.plugin_id}`}
                         aria-label={label(`${plugin.plugin_id} 工作区绑定范围`, `${plugin.plugin_id} workspace scope`)}
                         value={scopeVal}
-                        disabled={isMutating || isDemo}
+                        disabled={true}
                         onChange={(ev) =>
                           setScopeDrafts((prev) => ({
                             ...prev,
@@ -697,7 +698,7 @@ export function PluginsAndEdgeCenter({
                         variant="secondary"
                         size="sm"
                         data-testid={`plugin-scope-save-${plugin.plugin_id}`}
-                        disabled={isMutating || isDemo}
+                        disabled={true}
                         onClick={() => void handleSaveWorkspaceScope(plugin)}
                       >
                         {label("保存范围", "Save Scope")}
@@ -711,13 +712,13 @@ export function PluginsAndEdgeCenter({
 
           <details className="ib-v32-cli-fold">
             <summary className="ib-v32-cli-summary">
-              {label("+ 查看终端挂载命令 ▾", "+ View terminal mount command ▾")}
+              {label("查看已有配置 ▾", "View installed configuration ▾")}
             </summary>
             <div className="ib-v32-cli-body">
               <OsCommandTerminal
                 testIdPrefix="tier-c-cli-cmd"
-                powershell="interviewbuddy plugin add .\my-plugin; if ($LASTEXITCODE -eq 0) { interviewbuddy plugin list }"
-                posix="interviewbuddy plugin add ./my-plugin && interviewbuddy plugin list"
+                powershell="interviewbuddy plugin list"
+                posix="interviewbuddy plugin list"
               />
             </div>
           </details>
@@ -809,13 +810,13 @@ export function PluginsAndEdgeCenter({
               {label("夜间记忆自动整理", "Nightly Memory Consolidation")}
             </h2>
             <span className="ib-v5-prov-badge is-oral">
-              {label("免打扰运行", "Silent")}
+              {label("自动运行已冻结", "Automatic runs frozen")}
             </span>
           </div>
           <p className="ia-diag-muted">
             {label(
-              "错题去重、表达习惯追踪与次日复测清单自动在后台完成，仅在重大事实变更时提示确认。",
-              "Routine deduplication, habit tracking, and next-day retest queues run quietly in the background.",
+              "自动记忆整理已冻结。历史报告仍可读取；手动纠错保留。",
+              "Automatic memory consolidation is frozen. Historical reports and manual corrections remain available.",
             )}
           </p>
           <DreamReportCard disabled={isDemo} />

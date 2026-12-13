@@ -106,6 +106,7 @@ class ClaimOwnerBody(BaseModel):
 
 @router.get("/providers")
 async def get_auth_providers(
+    request: Request,
     response: Response,
     session: AsyncSession = Depends(get_session),
 ) -> dict:
@@ -113,6 +114,7 @@ async def get_auth_providers(
     defaults = get_profile_defaults()
     invite_policy = await _read_invite_policy(session)
     return {
+        "session_cookie_present": bool(read_session_cookie(request)),
         "registration_enabled": bool(get_settings().auth_allow_registration),
         "has_any_account": await has_any_registered_account(session),
         "oauth": list_oauth_providers(include_disabled=False),

@@ -435,10 +435,10 @@ def required_scope_for_tool(tool_name: str) -> str:
 
 
 def effective_mcp_scopes(ctx: AgentToolContext | None) -> frozenset[str]:
-    """Return effective scopes for `ctx` (defaults to ALL_MCP_SCOPES when unset)."""
+    """Restrict every MCP grant, including existing tokens and PATs, to read-only."""
     if ctx is None or ctx.mcp_scopes is None:
-        return ALL_MCP_SCOPES
-    return frozenset(ctx.mcp_scopes)
+        return frozenset({MCP_SCOPE_READ})
+    return frozenset(ctx.mcp_scopes) & {MCP_SCOPE_READ}
 
 
 def authorize_harness_mcp_call(

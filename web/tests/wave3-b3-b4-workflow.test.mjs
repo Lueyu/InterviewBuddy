@@ -155,6 +155,28 @@ test("ConditionalWorkflowBanner renders clean Coach UI for standard users and De
     renderEl(h(ConditionalWorkflowBanner, { activeMode: "project", projectState: projState, isDeveloper: false })).toJSON(),
   );
   assert.match(stdProjJson, /项目深挖/);
+  assert.match(stdProjJson, /记录中含 2 条代码引用/);
+  assert.doesNotMatch(stdProjJson, /已对照|已定位/);
+  const manual = renderEl(h(ConditionalWorkflowBanner, {
+    activeMode: "project", projectState: { ...projState, transition: "LOCATE_ENTRY_SYMBOLS",
+      title_zh: "正在定位相关源码", signals: {code_span_count: 0, scope_gap_count: 1} },
+  }));
+  assert.match(JSON.stringify(manual.toJSON()), /没有可引用的源码片段/);
+  assert.doesNotMatch(JSON.stringify(manual.toJSON()), /正在定位|已核对/);
+  for (const signals of [undefined, {code_span_count: 0}, {code_span_count: "unknown"}]) {
+    const empty = renderEl(h(ConditionalWorkflowBanner, {
+      activeMode: "project", projectState: { ...projState, signals },
+    }));
+    assert.doesNotMatch(JSON.stringify(empty.toJSON()), /源码|正在|已定位/);
+  }
+  const failed = renderEl(h(ConditionalWorkflowBanner, {
+    activeMode: "project", projectState: projState, isDeveloper: true, projectReplyFailed: true,
+  }));
+  assert.match(JSON.stringify(failed.toJSON()), /本轮回复未完成/);
+  assert.doesNotMatch(JSON.stringify(failed.toJSON()), /已对照|已定位/);
+  const diagnostics = failed.root.findByType("details");
+  assert.equal(!!diagnostics.props.open, false);
+  assert.doesNotMatch(diagnostics.findByType("summary").children.join(""), /TRACE_CHAIN|deterministic_repo_evidence/);
   assert.doesNotMatch(stdProjJson, /PROJECT SUBAGENT|SPAN -> TRACE_CHAIN|\(rev=3\)|dev-lens-badge/);
 
   const devProjJson = JSON.stringify(

@@ -6,13 +6,14 @@ import os
 import secrets
 import sys
 from datetime import timedelta
+from types import SimpleNamespace
 from uuid import uuid4
 
 import httpx
 import pytest
 import pytest_asyncio
 from fastapi import HTTPException
-from sqlalchemy import delete, func, select, text, update
+from sqlalchemy import delete, func, literal, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.config import get_settings
@@ -52,13 +53,20 @@ async def status(raw):
         return exc.status_code, exc
 
 
-async def peer(factory, raw, *, http=False, forwarded="203.0.113.1", attempts=1, startup=False):
+async def peer(factory, raw, *, http=False, forwarded="203.0.113.1", attempts=1, startup=False, auth_time=None):
     program = '''
 import asyncio,json,os
 from contextlib import AsyncExitStack
 from fastapi import HTTPException
 from app.db import engine
 from app.platform.auth.local_credentials import authenticate
+if os.environ.get('H1_AUTH_TIME'):
+    from datetime import datetime
+    from types import SimpleNamespace
+    from sqlalchemy import literal
+    from app.platform.auth import local_credentials
+    now = datetime.fromisoformat(os.environ['H1_AUTH_TIME'])
+    local_credentials.func = SimpleNamespace(clock_timestamp=lambda: literal(now))
 async def main():
     if os.environ['H1_HTTP']=='1':
         import httpx
@@ -86,6 +94,9 @@ asyncio.run(main())
     env = {**os.environ, "DATABASE_URL": factory.kw["bind"].url.render_as_string(hide_password=False),
            "H1_RAW": raw, "H1_HTTP": str(int(http)), "H1_FORWARDED": forwarded, "H1_ATTEMPTS": str(attempts),
            "H1_STARTUP": str(int(startup))}
+    env.pop("H1_AUTH_TIME", None)
+    if auth_time is not None:
+        env["H1_AUTH_TIME"] = auth_time.isoformat()
     if startup:
         env["API_TOKEN"] = raw
     process = await asyncio.create_subprocess_exec(sys.executable, "-c", program, env=env,
@@ -259,21 +270,33 @@ async def test_workspace_delete_and_slug_reuse_keep_digest_tombstone(lifecycle):
 
 
 @pytest.mark.asyncio
-async def test_failed_auth_commits_and_cannot_reset_by_token_forwarded_ip_or_process(lifecycle):
+async def test_failed_auth_commits_and_cannot_reset_by_token_forwarded_ip_or_process(lifecycle, monkeypatch):
     client, factory, workspace, _ = lifecycle
     valid, _ = await install(factory, workspace=workspace.slug)
+    # The real token bucket refills once per six seconds. Process startup latency
+    # must not replenish it while this test checks shared persistence/identity.
+    # Freeze only the authentication clock; SQL, locking and commits stay real.
+    from app.platform.auth import local_credentials
+    async with factory() as session:
+        auth_time = await session.scalar(select(func.clock_timestamp()))
+    monkeypatch.setattr(local_credentials, "func", SimpleNamespace(clock_timestamp=lambda: literal(auth_time)))
     # Mix dependency and actual middleware boundaries. Ten failures consume the one allowance.
     for _ in range(8):
         assert (await status(secrets.token_urlsafe(32)))[0] == 401
-    peers = await asyncio.gather(*(peer(factory, secrets.token_urlsafe(32), http=True, forwarded=f"192.0.2.{i}", attempts=6) for i in range(2)))
+    peers = await asyncio.gather(*(peer(factory, secrets.token_urlsafe(32), http=True, forwarded=f"192.0.2.{i}", attempts=6, auth_time=auth_time) for i in range(2)))
     assert all(result["status"] == 429 for result in peers)
-    blocked = await peer(factory, secrets.token_urlsafe(32), http=True, forwarded="10.1.2.3", attempts=6)
+    blocked = await peer(factory, secrets.token_urlsafe(32), http=True, forwarded="10.1.2.3", attempts=6, auth_time=auth_time)
     assert blocked["status"] == 429 and int(blocked["retry"]) > 0
     direct, exc = await status("another-forged-token")
     assert direct == 429 and int(exc.headers["Retry-After"]) > 0
     async with factory() as session:
         assert await session.scalar(select(func.count()).select_from(ApiRateBucket).where(ApiRateBucket.subject == f"workspace:{workspace.id}")) == 0
     assert (await client.get("/settings/workspaces", headers={"X-Api-Token": valid})).status_code == 200
+    # One real refill interval permits exactly one more failed authentication.
+    auth_time += timedelta(seconds=6)
+    assert (await status("refilled-forged-token"))[0] == 401
+    exhausted, exc = await status("refill-already-consumed")
+    assert exhausted == 429 and int(exc.headers["Retry-After"]) > 0
 
 
 @pytest.mark.asyncio

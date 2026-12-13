@@ -56,8 +56,8 @@ async def test_starter_pack_gracefully_degrades_when_llm_unconfigured_and_genera
             headers={"X-Workspace": ws_slug},
             json={
                 "action": "save_profile",
-                "industry_key": "product_design",
-                "target_role": "B端商业化产品经理",
+                "industry_key": "tech_ai",
+                "target_role": "AI 工程师",
                 "target_level": "senior_3_5",
                 "focus_domains": ["指标体系与 A/B 实验", "商业模式与增长漏斗"],
             },
@@ -172,7 +172,7 @@ async def test_starter_pack_gracefully_degrades_when_llm_unconfigured_and_genera
         assert body["generated_count"] == 4
         formats = {it["format"] for it in body["items"]}
         assert "case_proposal" in formats
-        assert any("B端商业化产品经理" in p for p in captured_prompts)
+        assert any("AI 工程师" in p for p in captured_prompts)
 
         # Verify all 4 starter questions belong strictly to `ws_id`
         q_rows = (await db_session.scalars(select(Question).where(Question.workspace_id == ws_id))).all()

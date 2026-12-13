@@ -1,17 +1,20 @@
 """Onboarding wizard, 5-step Spotlight Tour, and 4-item status-driven Checklist API."""
 from __future__ import annotations
 
+from app.platform.runtime.product_boundary import require_new_pack
+
 from datetime import datetime, timezone
-import secrets
 from typing import Literal
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_workspace, require_auth
+from app.config import get_settings
 from app.db import get_session
+from app.domains.devices.pairing import start_pairing
 from app.models import (
     CompetencySnapshot,
     Exam,
@@ -197,7 +200,7 @@ async def _build_state_payload(
             "device_paired": device_paired,
             "device_online": bool(runtime_caps.online_devices),
             "paired_devices": list(runtime_caps.paired_devices),
-            "pairing_code": ob.get("pairing_code"),
+            "pairing_code": None,
             "device_step_skipped_at": ob.get("device_step_skipped_at"),
             "first_diagnosis_ready": bool(first_practice_done or starter_items),
             "steps_status": {
@@ -296,6 +299,7 @@ async def get_onboarding_state(
 @router.patch("/state")
 async def patch_onboarding_state(
     body: OnboardingPatchBody,
+    request: Request,
     ws: Workspace = Depends(get_workspace),
     scope: AuthenticatedPrincipal = Depends(require_auth),
     session: AsyncSession = Depends(get_session),
@@ -309,10 +313,13 @@ async def patch_onboarding_state(
             packs_reg.load_default_packs()
         if body.pack_id is not None and body.pack_id.strip():
             clean_pack_id = body.pack_id.strip()
-            ws.pack_id = clean_pack_id
+            require_new_pack(clean_pack_id)
             synced_industry = body.industry_key.strip() if (body.industry_key and body.industry_key.strip()) else industry_key_for_pack(clean_pack_id, registry=packs_reg)
+            require_new_pack(pack_id_for_industry(normalize_industry_key(synced_industry), registry=packs_reg))
+            ws.pack_id = clean_pack_id
             ws.industry_key = normalize_industry_key(synced_industry)
         elif body.industry_key is not None and body.industry_key.strip():
+            require_new_pack(pack_id_for_industry(normalize_industry_key(body.industry_key), registry=packs_reg))
             ws.industry_key = normalize_industry_key(body.industry_key)
             ws.pack_id = pack_id_for_industry(ws.industry_key, registry=packs_reg)
         if body.target_role is not None and body.target_role.strip():
@@ -350,8 +357,20 @@ async def patch_onboarding_state(
         if body.experience_summary is not None:
             ob["experience_summary"] = body.experience_summary.strip()[:500] or None
     elif body.action == "init_device_pair":
-        if not ob.get("pairing_code"):
-            ob["pairing_code"] = f"{secrets.randbelow(900000) + 100000}"
+        if ws.is_demo:
+            raise HTTPException(status_code=403, detail="演示空间不能配对设备。")
+        # A code is a short-lived credential. Only return it to the issuing request.
+        pairing = await start_pairing(
+            session, workspace_id=ws.id, account_id=scope.account_id, byok_sync_consented=False,
+            server_origin=get_settings().auth_public_origin or str(request.base_url),
+        )
+        ob.pop("pairing_code", None)
+        _write_onboarding_prefs(ws, ob)
+        await session.commit()
+        await session.refresh(ws)
+        payload = await _build_state_payload(session, ws, scope)
+        payload["onboarding"].update(pairing_code=pairing["pairing_code"], pairing=pairing)
+        return payload
     elif body.action == "skip_device_pair":
         ob["device_step_skipped_at"] = now
     elif body.action == "replay_wizard":
@@ -396,6 +415,7 @@ async def post_generate_starter_pack(
     scope: AuthenticatedPrincipal = Depends(require_auth),
     session: AsyncSession = Depends(get_session),
 ) -> dict:
+    require_new_pack(resolve_pack_id_for_workspace(ws))
     req = body or StarterPackGenerateBody()
     return await generate_tailored_starter_pack(
         session,

@@ -353,8 +353,8 @@ export default function AccountSecuritySection({
             </p>
             <p className="cp-sec-tenant-summary" data-testid="cp-tenant-isolation-summary">
               {text(
-                `租户物理隔离已启用 · 当前激活空间：${currentWorkspace}（单账号最多 3 个自有空间，跨账号 100% 物理隔离）`,
-                `Physical tenant isolation active · Workspace: ${currentWorkspace} (up to 3 private workspaces per account)`,
+                `当前工作区为 ${currentWorkspace}。资料按工作区权限访问。非管理员账号最多可拥有 3 个工作区。`,
+                `You are in ${currentWorkspace}. Workspace permissions control access. Non-admin accounts can own up to 3 workspaces.`,
               )}
             </p>
           </div>

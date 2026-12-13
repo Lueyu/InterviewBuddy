@@ -165,9 +165,10 @@ async def test_missing_policy_denies_zero_network(metered, fault, code):
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("fault", ["price", "endpoint", "fixture"])
-async def test_unpriced_model_smoothly_falls_back_to_token_only(metered, fault):
+async def test_unpriced_byok_is_separately_token_metered(metered, fault):
     metered.transport(lambda r: response({"prompt_tokens": 120, "completion_tokens": 30}))
     cfg = dict(CONFIG)
+    cfg["source"] = "byok"
     if fault == "price": metered.settings.private_llm_prices = []
     if fault == "endpoint": cfg["base_url"] = "https://another.invalid/v1"
     if fault == "fixture": cfg["provider"] = "fixture"
@@ -680,3 +681,12 @@ async def test_multiturn_tool_calls_and_tools_schema_increment_real_reservation_
     assert rich_row.reserved_nano_cny > bare_row.reserved_nano_cny
     assert rich_row.state == "SETTLED"
 
+
+
+@pytest.mark.asyncio
+async def test_unpriced_platform_denies_zero_network(metered):
+    metered.settings.private_llm_prices = []
+    metered.transport(lambda r: response())
+    with pytest.raises(BudgetPolicyError, match="MODEL_PRICE_REQUIRED"):
+        await AgentAdapter().complete(prompt_messages("s", "u"), cfg=CONFIG, billing_scope=metered.scope)
+    assert not metered.calls

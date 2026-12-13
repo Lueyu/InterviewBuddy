@@ -38,7 +38,7 @@ from app.domains.assessment.worker.outbox import (
     sweep_outbox,
     sweep_pg_outbox,
 )
-from app.domains.project.runtime_cfg import runtime_config
+from app.domains.assessment.runtime_cfg import runtime_config
 from app.platform.runtime.lease_execution import LostLease
 
 OUTBOX_ROOT = _DEFAULT_OUTBOX_ROOT

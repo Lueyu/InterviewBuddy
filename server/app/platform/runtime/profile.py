@@ -32,6 +32,14 @@ class ProfileDefaults:
     device_relay_repo_daily_limit: int | None
 
     @property
+    def can_accept_code_archives(self) -> bool:
+        return self.topology == "self_hosted"
+
+    @property
+    def can_transfer_source(self) -> bool:
+        return self.topology == "self_hosted"
+
+    @property
     def storage_quota_mb(self) -> int | None:
         if self.storage_quota_bytes is None:
             return None

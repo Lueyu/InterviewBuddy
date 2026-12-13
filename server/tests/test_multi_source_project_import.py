@@ -67,6 +67,7 @@ async def test_safe_fetch_blocks_ssrf_redirect_to_private_ip(monkeypatch):
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures('self_hosted_source_runtime')
 async def test_scan_github_repo_fetches_readme_languages_tree_and_manifest(monkeypatch):
     from app.domains.project import ephemeral_scanner, source_ingest
 
@@ -130,7 +131,7 @@ async def test_scan_github_repo_fetches_readme_languages_tree_and_manifest(monke
         return httpx.Response(404)
 
     transport = httpx.MockTransport(_handler)
-    dossier = await ephemeral_scanner.scan_external_project_url(
+    dossier = await _scan_local_adapter(
         "https://github.com/Lueyu/lueyu.github.io",
         role_hint="AI Agent 应用开发工程师",
         transport=transport,
@@ -147,6 +148,7 @@ async def test_scan_github_repo_fetches_readme_languages_tree_and_manifest(monke
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures('self_hosted_source_runtime')
 async def test_scan_gitee_and_gitlab_live_api(monkeypatch):
     from app.domains.project import ephemeral_scanner, source_ingest
 
@@ -176,13 +178,13 @@ async def test_scan_gitee_and_gitlab_live_api(monkeypatch):
         return httpx.Response(404)
 
     transport = httpx.MockTransport(_handler)
-    gitee_d = await ephemeral_scanner.scan_external_project_url("https://gitee.com/acme/rag-hub", transport=transport)
+    gitee_d = await _scan_local_adapter("https://gitee.com/acme/rag-hub", transport=transport)
     assert gitee_d["fetch_status"] == "live"
     assert gitee_d["provider"] == "gitee"
     assert "FastAPI" in gitee_d["stack"]
     assert "pgvector" in gitee_d["stack"]
 
-    gitlab_d = await ephemeral_scanner.scan_external_project_url("https://gitlab.com/team/order-gateway", transport=transport)
+    gitlab_d = await _scan_local_adapter("https://gitlab.com/team/order-gateway", transport=transport)
     assert gitlab_d["fetch_status"] == "live"
     assert gitlab_d["provider"] == "gitlab"
     assert "gRPC" in gitlab_d["stack"]
@@ -289,3 +291,29 @@ def test_extract_json_resume_and_html_upload_in_memory():
     assert len(dossiers) == 2
     assert dossiers[0]["name"] == "VectorSearch Pro"
     assert dossiers[1]["name"] == "EvalBench Studio"
+
+
+async def _scan_local_adapter(url, *, role_hint=None, transport=None):
+    """Exercise legacy local parsing adapters without routing a repository through the server ingress gate."""
+    from app.domains.project import ephemeral_scanner, source_ingest, source_codehosts
+    parsed = source_ingest.classify_project_source_url(url)
+    fetch = {'github':source_codehosts._fetch_github_bundle,'gitee':source_codehosts._fetch_gitee_bundle,'gitlab':source_codehosts._fetch_gitlab_bundle}[parsed['provider']]
+    bundle = await fetch(parsed, transport=transport)
+    dossier = ephemeral_scanner._distill_dossier(name=parsed['repo'],text=bundle['text'],file_tree=bundle['file_tree'],source_kind='local_adapter_unit',role_hint=role_hint,extra={'provider':parsed['provider'],'fetch_status':bundle['fetch_status'],'fetch_mode':bundle['fetch_mode'],'default_branch':bundle['default_branch']})
+    dossier['stack'] = list(dict.fromkeys([*dossier['stack'],*bundle.get('stack_hints',[])]))
+    return dossier
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('profile',['cloud','self_hosted'])
+@pytest.mark.parametrize('url',['https://github.com/acme/repo','https://gitee.com/acme/repo','https://gitlab.com/acme/repo'])
+async def test_repository_url_server_ingress_never_calls_local_adapter(monkeypatch,profile,url):
+    from app.domains.project import ephemeral_scanner
+    monkeypatch.setenv('DEPLOYMENT_PROFILE',profile)
+    calls=[]
+    def forbidden(request):
+        calls.append(request)
+        raise AssertionError('server URL ingress must use consent-aware WSS, not code host HTTP')
+    with pytest.raises(ValueError,match='DEVICE_REQUIRED'):
+        await ephemeral_scanner.scan_external_project_url(url,transport=httpx.MockTransport(forbidden))
+    assert calls==[]

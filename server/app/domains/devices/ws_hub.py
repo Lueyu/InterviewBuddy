@@ -1,6 +1,5 @@
 """In-process Edge-Cloud Outbound WebSocket Hub (`/api/v1/devices/ws`)."""
 from __future__ import annotations
-
 import asyncio
 import time
 from collections.abc import Awaitable, Callable, Mapping, Sequence
@@ -9,13 +8,15 @@ from typing import Any
 from uuid import uuid4
 
 from fastapi import HTTPException
+from app.platform.runtime.source_policy import can_dispatch_source_rpc, requires_source_grant
 
 from app.domains.devices.task_kinds import scrub_payload_secrets
+from app.domains.devices.ws_protocol import REMOTE_LOCAL_ONLY_METHODS, local_action_required_error
 from app.domains.devices.ws_upgrade import (
     apply_hello_upgrade_meta as _apply_hello_upgrade_meta,
+    reject_unsafe_legacy_hello as _reject_unsafe_legacy_hello,
     auto_upgrade_device_and_wait as _auto_upgrade_device_and_wait,
     build_hello_ack_frame as _build_hello_ack_frame,
-    try_auto_upgrade_and_retry_rpc as _try_auto_upgrade_and_retry_rpc,
 )
 from app.domains.devices.ws_protocol import (
     ASK_APPROVAL_TTL_SECONDS, FORBIDDEN_PLUGIN_CODE_KEYS, LEGACY_V1_RPC_METHODS,
@@ -23,9 +24,8 @@ from app.domains.devices.ws_protocol import (
     ApprovalDecision, ApprovalTier, EdgeWsConnection, PendingAskApproval, PendingRpc,
     PolicyMode, RpcMethod, clean_str_list, daemon_upgrade_required_error,
     default_rpc_timeout_ms, ensure_no_plugin_code_keys, offline_error,
-    sanitize_tier_c_plugins, utcnow,
+    sanitize_tier_c_plugins, snapshot_meta, utcnow,
 )
-
 
 class EdgeWsHub:
     """Central coordinator for outbound Edge Daemon WebSocket sessions & RPC dispatch."""
@@ -59,8 +59,9 @@ class EdgeWsHub:
         self._hello_waiters.clear()
         self._upgrade_locks.clear()
 
-    def is_connected(self, device_id: int) -> bool:
-        return device_id in self._connections
+    def is_connected(self, device_id: int, conn_token: str | None = None) -> bool:
+        current = self._connections.get(device_id)
+        return current is not None and (conn_token is None or current.conn_token == conn_token)
 
     def has_live_connection(self, workspace_id: int) -> bool:
         return any(c.workspace_id == workspace_id for c in self._connections.values())
@@ -117,7 +118,7 @@ class EdgeWsHub:
         if conn is not None:
             return {
                 "online_wss": True, "transport": "wss", "rtt_ms": conn.rtt_ms if conn.rtt_ms is not None else 0,
-                "plugins_count": plugins_count, **self._snapshot_meta(conn),
+                "plugins_count": plugins_count, **snapshot_meta(conn),
             }
         cached = self._last_device_meta.get(device_id) or {}
         return {
@@ -129,7 +130,7 @@ class EdgeWsHub:
             "rpc_methods": list(cached.get("rpc_methods") or ()),
             "cli_fingerprint": str(cached.get("cli_fingerprint") or ""),
             "combined_fingerprint": str(cached.get("combined_fingerprint") or ""),
-            "auto_upgrade_enabled": bool(cached.get("auto_upgrade_enabled", True)),
+            "auto_upgrade_enabled": False,
         }
 
     async def register_connection(
@@ -137,13 +138,7 @@ class EdgeWsHub:
         capabilities: Sequence[str] = (), send_json: Callable[[dict[str, Any]], Awaitable[None]],
         close_ws: Callable[[int, str], Awaitable[None]],
     ) -> EdgeWsConnection:
-        prev = self._connections.pop(device_id, None)
-        if prev is not None:
-            self._fail_inflight_for_token(prev.conn_token, "Superseded by newer daemon WebSocket connection.")
-            try:
-                await prev.close_ws(1012, "Replaced by newer connection")
-            except Exception:
-                pass
+        prev = self._connections.get(device_id)
         cached = self._last_device_meta.get(device_id) or {}
         conn = EdgeWsConnection(
             conn_token=f"ws_{uuid4().hex[:16]}", device_id=device_id, workspace_id=workspace_id,
@@ -158,6 +153,13 @@ class EdgeWsHub:
         self._connections[device_id] = conn
         self._device_workspaces[device_id] = workspace_id
         self._ws_disconnected_ids.discard(device_id)
+        # Publish first. A third concurrent reconnect must supersede this one.
+        if prev is not None:
+            self._fail_inflight_for_token(prev.conn_token, "Superseded by newer daemon WebSocket connection.")
+            try:
+                await prev.close_ws(1012, "Replaced by newer connection")
+            except Exception:
+                pass
         return conn
 
     def _fail_inflight_for_token(self, conn_token: str, reason: str) -> None:
@@ -167,25 +169,14 @@ class EdgeWsHub:
                 if not pending.future.done():
                     pending.future.set_result(offline_error(reason))
 
-    def _snapshot_meta(self, conn: EdgeWsConnection) -> dict[str, Any]:
-        return {
-            "policy_mode": conn.policy_mode, "authorized_roots": list(conn.authorized_roots),
-            "protocol_version": conn.protocol_version, "rpc_methods": list(conn.rpc_methods),
-            "managed_repos": list(conn.managed_repos),
-            "cli_fingerprint": conn.cli_fingerprint,
-            "codekit_fingerprint": conn.codekit_fingerprint,
-            "combined_fingerprint": conn.combined_fingerprint,
-            "auto_upgrade_enabled": conn.auto_upgrade_enabled,
-        }
-
     def unregister_connection(self, device_id: int, conn_token: str) -> bool:
         curr = self._connections.get(device_id)
         if curr is None or curr.conn_token != conn_token:
             return False
         self._connections.pop(device_id, None)
         self._ws_disconnected_ids.add(device_id)
-        self._last_device_meta[device_id] = self._snapshot_meta(curr)
-        self._fail_inflight_for_token(conn_token, "本地边缘守护进程连接已断开，自动切换至厚证据包降级模式。")
+        self._last_device_meta[device_id] = snapshot_meta(curr)
+        self._fail_inflight_for_token(conn_token, "电脑已断开连接，本次请求的结果未知。")
         for appr in self._approvals.values():
             if appr.device_id == device_id and appr.status == "pending":
                 appr.status = "expired"
@@ -229,6 +220,9 @@ class EdgeWsHub:
         conn = self._connections.get(device_id)
         if conn is None:
             raise RuntimeError("Device WebSocket is not registered")
+        rejected = await _reject_unsafe_legacy_hello(self, conn, payload)
+        if rejected is not None:
+            return rejected
         conn.last_seen_at = utcnow()
         raw_mode = str(payload.get("policy_mode") or "workspace").strip().lower()
         conn.policy_mode = raw_mode if raw_mode in VALID_POLICY_MODES else "workspace"  # type: ignore[assignment]
@@ -238,7 +232,7 @@ class EdgeWsHub:
         conn.protocol_version = max(1, int(raw_pv)) if isinstance(raw_pv, int) and not isinstance(raw_pv, bool) else 1
         raw_methods = payload.get("rpc_methods")
         if isinstance(raw_methods, list):
-            conn.rpc_methods = [m for m in clean_str_list(raw_methods, max_items=64, max_len=80, scrub=False) if m in VALID_RPC_METHODS]
+            conn.rpc_methods = [m for m in clean_str_list(raw_methods, max_items=64, max_len=80, scrub=False) if m in VALID_RPC_METHODS and m not in REMOTE_LOCAL_ONLY_METHODS]
         else:
             conn.rpc_methods = list(LEGACY_V1_RPC_METHODS)
         _apply_hello_upgrade_meta(conn, payload)
@@ -258,12 +252,12 @@ class EdgeWsHub:
             ov = self._plugin_overrides.setdefault((device_id, pid), {"enabled": True, "workspace_scope": "*", "approval_tier": "workspace"})
             overrides_out.append({"plugin_id": pid, **ov})
         self._plugin_manifests[device_id] = manifest_map
-        self._last_device_meta[device_id] = self._snapshot_meta(conn)
+        self._last_device_meta[device_id] = snapshot_meta(conn)
         await conn.send_json(_build_hello_ack_frame(device_id=device_id, policy_mode=conn.policy_mode, plugins_count=len(manifest_map), plugin_policies=overrides_out))
         await self.send_ping(device_id)
         for ev in list(self._hello_waiters.get(device_id) or ()):
             ev.set()
-        return {**self._snapshot_meta(conn), "capabilities": list(conn.capabilities), "plugins_count": len(manifest_map)}
+        return {**snapshot_meta(conn), "capabilities": list(conn.capabilities), "plugins_count": len(manifest_map)}
 
     def handle_roots_sync(self, device_id: int, payload: Mapping[str, Any]) -> dict[str, Any]:
         conn = self._connections.get(device_id)
@@ -278,7 +272,7 @@ class EdgeWsHub:
             raw_mode = str(payload.get("policy_mode") or "").strip().lower()
             if raw_mode in VALID_POLICY_MODES:
                 conn.policy_mode = raw_mode  # type: ignore[assignment]
-        self._last_device_meta[device_id] = self._snapshot_meta(conn)
+        self._last_device_meta[device_id] = snapshot_meta(conn)
         return {"policy_mode": conn.policy_mode, "authorized_roots": list(conn.authorized_roots), "managed_repos": list(conn.managed_repos)}
 
     def handle_plugins_sync(self, device_id: int, raw_plugins: Sequence[Mapping[str, Any]] | None) -> int:
@@ -297,7 +291,8 @@ class EdgeWsHub:
             conn.last_seen_at = utcnow()
         req_id = str(frame.get("request_id") or "")
         pending = self._pending_rpcs.get(req_id)
-        if pending is None or pending.device_id != device_id:
+        if (pending is None or pending.device_id != device_id or conn is None
+                or pending.conn_token != conn.conn_token):
             return
         ftype = str(frame.get("type") or "")
         if ftype == "rpc_progress":
@@ -352,23 +347,23 @@ class EdgeWsHub:
         device_id: int | None = None, timeout_ms: int | None = None,
         on_progress: Callable[[dict[str, Any]], Any] | None = None, _allow_auto_upgrade: bool = True,
     ) -> dict[str, Any]:
+        if not can_dispatch_source_rpc(method, params or {}):
+            return {"ok": False, "status": "error", "error_code": "SOURCE_ANALYSIS_LOCAL_ONLY", "message": "Cloud accepts evidence cards only; source-bearing RPC requires a self-hosted session."}
+        if method == "call_local_plugin":
+            return {"ok": False, "status": "error", "error_code": "FEATURE_FROZEN", "message": "Tier-C dynamic execution is frozen."}
+        if method in REMOTE_LOCAL_ONLY_METHODS:
+            return local_action_required_error()
         if method not in VALID_RPC_METHODS:
             raise ValueError(f"Unsupported Edge WSS RPC method: {method!r}")
         payload_params = dict(params or {})
         conn = self._select_online_connection(workspace_id=workspace_id, device_id=device_id, repo_hint=str(payload_params.get("repo") or "") or None)
         if conn is None:
             return offline_error()
-        if conn.rpc_methods and method not in conn.rpc_methods:
-            if _allow_auto_upgrade and method != "self_upgrade" and "self_upgrade" in conn.rpc_methods:
-                return await _try_auto_upgrade_and_retry_rpc(
-                    self, workspace_id=workspace_id, device_id=conn.device_id, method=method,
-                    payload_params=payload_params, timeout_ms=timeout_ms, on_progress=on_progress,
-                )
+        if (requires_source_grant(method, payload_params) and "source_disclosure_v1" not in conn.capabilities) or (conn.rpc_methods and method not in conn.rpc_methods):
             return daemon_upgrade_required_error(method, conn.device_id)
 
         eff_ms = int(timeout_ms) if timeout_ms is not None else default_rpc_timeout_ms(method)
-        plugin_ov = self._plugin_overrides.get((conn.device_id, str(payload_params.get("plugin_id") or "").strip())) if method == "call_local_plugin" else None
-        if method == "run_local_command" or conn.policy_mode == "ask" or payload_params.get("approval_tier") == "ask" or (plugin_ov is not None and plugin_ov.get("approval_tier") == "ask"):
+        if method == "run_local_command" or conn.policy_mode == "ask" or payload_params.get("approval_tier") == "ask":
             eff_ms = max(eff_ms, (ASK_APPROVAL_TTL_SECONDS + 5) * 1000)
 
         request_id = f"rpc_{uuid4().hex[:16]}"
@@ -377,6 +372,9 @@ class EdgeWsHub:
         started = time.perf_counter()
         try:
             await conn.send_json({"type": "rpc_request", "request_id": request_id, "method": method, "params": payload_params, "timeout_ms": eff_ms})
+        except asyncio.CancelledError:
+            self._pending_rpcs.pop(request_id, None)
+            raise
         except Exception:
             self._pending_rpcs.pop(request_id, None)
             self.unregister_connection(conn.device_id, conn.conn_token)
@@ -387,8 +385,10 @@ class EdgeWsHub:
             elapsed_ms = max(0, int(round((time.perf_counter() - started) * 1000)))
             return {**outcome, "request_id": request_id, "elapsed_ms": elapsed_ms, "rtt_ms": conn.rtt_ms}
         except asyncio.TimeoutError:
-            self._pending_rpcs.pop(request_id, None)
             return {"ok": False, "status": "error", "error_code": "EDGE_RPC_TIMEOUT", "request_id": request_id, "device_id": conn.device_id, "message": f"本地边缘节点响应超时（>{eff_ms}ms）。"}
+
+        finally:
+            self._pending_rpcs.pop(request_id, None)
 
     def register_ask_approval(self, device_id: int, payload: Mapping[str, Any]) -> PendingAskApproval | None:
         conn = self._connections.get(device_id)
@@ -494,42 +494,6 @@ class EdgeWsHub:
                 items.append({"device_id": dev_id, "device_name": conn.device_name if conn is not None else f"Device #{dev_id}", "online": conn is not None, **p})
         return items
 
-    async def invoke_workspace_local_plugin(
-        self, *, workspace_id: int, plugin_id: str, tool_name: str,
-        arguments: Mapping[str, Any] | None = None, device_id: int | None = None,
-    ) -> dict[str, Any]:
-        candidate_devices = [dev_id for dev_id, ws_id in self._device_workspaces.items() if ws_id == workspace_id and (device_id is None or dev_id == device_id)]
-        matched_dev: int | None = None
-        matched_plugin: dict[str, Any] | None = None
-        for dev_id in candidate_devices:
-            for p in self.list_device_plugins(device_id=dev_id):
-                if p["plugin_id"] == plugin_id:
-                    matched_dev, matched_plugin = dev_id, p
-                    if self.is_connected(dev_id):
-                        break
-            if matched_dev is not None and self.is_connected(matched_dev):
-                break
-        if matched_plugin is None or matched_dev is None:
-            if not self.has_live_connection(workspace_id):
-                return offline_error()
-            return {"ok": False, "status": "error", "error_code": "LOCAL_PLUGIN_NOT_FOUND", "message": f"未找到已同步的本地 Tier-C 插件：{plugin_id!r}。请先通过 describe_capabilities(scope='local_plugins') 查询。"}
-        if not matched_plugin["enabled"]:
-            return {"ok": False, "status": "error", "error_code": "LOCAL_PLUGIN_DISABLED", "plugin_id": plugin_id, "message": f"本地 Tier-C 插件 {plugin_id!r} 当前已被禁用。"}
-        tool_names = {t["name"] for t in matched_plugin["tools"]}
-        if tool_name not in tool_names:
-            return {"ok": False, "status": "error", "error_code": "LOCAL_PLUGIN_TOOL_NOT_FOUND", "plugin_id": plugin_id, "available_tools": sorted(tool_names), "message": f"插件 {plugin_id!r} 未声明工具 {tool_name!r}（可用：{sorted(tool_names)}）。"}
-        if not self.is_connected(matched_dev):
-            return offline_error()
-        rpc_out = await self.dispatch_rpc(
-            workspace_id=workspace_id, device_id=matched_dev, method="call_local_plugin",
-            params={"plugin_id": plugin_id, "tool_name": tool_name, "arguments": dict(arguments or {}), "approval_tier": matched_plugin["approval_tier"], "workspace_scope": matched_plugin["workspace_scope"]},
-        )
-        if not rpc_out.get("ok"):
-            return rpc_out
-        return {
-            "ok": True, "status": "ok", "plugin_id": plugin_id, "tool_name": tool_name, "device_id": matched_dev,
-            "transport": "wss", "approval_tier": matched_plugin["approval_tier"], "elapsed_ms": rpc_out.get("elapsed_ms", 0), "result": rpc_out.get("result"),
-        }
 
 
 _DEFAULT_EDGE_WS_HUB = EdgeWsHub()

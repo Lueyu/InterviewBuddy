@@ -35,15 +35,8 @@ def _resolve_ws_id(ctx: Any) -> int:
 
 
 async def get_dreaming_enabled(session: AsyncSession, ctx: Any) -> bool:
-    """SettingSpec getter for `dreaming.enabled` (cloud default False, self_hosted default True)."""
-    ws = await session.get(Workspace, _resolve_ws_id(ctx))
-    defaults = get_profile_defaults()
-    if ws is None or not isinstance(ws.preferences, Mapping):
-        return bool(defaults.dreaming_default_enabled)
-    dream_pref = ws.preferences.get("dreaming")
-    if isinstance(dream_pref, Mapping) and isinstance(dream_pref.get("enabled"), bool):
-        return bool(dream_pref["enabled"])
-    return bool(defaults.dreaming_default_enabled)
+    """Automatic generation stays off, including historical preferences."""
+    return False
 
 
 async def set_dreaming_enabled(session: AsyncSession, ctx: Any, value: Any) -> dict[str, Any]:
@@ -54,9 +47,8 @@ async def set_dreaming_enabled(session: AsyncSession, ctx: Any, value: Any) -> d
     if ws is None:
         raise ValueError("工作区不存在。")
     prev = await get_dreaming_enabled(session, ctx)
-    defaults = get_profile_defaults()
-    if value and defaults.dreaming_requires_byok and not await workspace_has_byok(session, ws):
-        raise ValueError("云端开启夜间记忆整理（Dreaming）须先配置工作区专属模型 Key（BYOK_REQUIRED）。")
+    if value:
+        raise ValueError("FEATURE_FROZEN: 自动 Dreaming 已冻结，历史报告仍可读取。")
     prefs = dict(ws.preferences or {})
     dream_pref = dict(prefs.get("dreaming") or {})
     dream_pref["enabled"] = bool(value)

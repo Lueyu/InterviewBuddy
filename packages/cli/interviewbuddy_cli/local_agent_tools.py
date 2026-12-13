@@ -1120,6 +1120,10 @@ async def execute_local_tool(
     if spec is None:
         return {"ok": False, "error_code": "UNKNOWN_LOCAL_TOOL", "message": f"Unknown local tool: {tool_name!r}"}
 
+    if ctx.mode == "remote_wss" and spec.tier != "T0":
+        return {"ok": False, "error_code": "LOCAL_ACTION_REQUIRED",
+                "message": "Host maintenance requires a user action in a trusted local terminal."}
+
     args = dict(arguments or {})
     arg_chk = scan_arguments_for_blocked_paths(args, home_dir=ctx.home_dir)
     if not arg_chk.allowed:

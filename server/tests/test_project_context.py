@@ -33,7 +33,8 @@ async def test_manual_projects_have_no_fake_repository_and_persist_profile(db_se
 
 
 @pytest.mark.asyncio
-async def test_github_creation_remains_compatible_and_duplicate_scoped(db_session, test_workspace):
+async def test_github_creation_remains_compatible_and_duplicate_scoped(db_session, test_workspace, monkeypatch):
+    install_approved_repository_edge(monkeypatch)
     body = projects.ProjectIn(name="GitHub project", repo_url="https://github.com/example/knowledge.git")
     result = await projects.create_project(body, ws=test_workspace, session=db_session)
     assert result["kind"] == "github"
@@ -44,7 +45,8 @@ async def test_github_creation_remains_compatible_and_duplicate_scoped(db_sessio
 
 
 @pytest.mark.asyncio
-async def test_profile_patch_preserves_repository_meta_and_updates_real_data(db_session, test_workspace):
+async def test_profile_patch_preserves_repository_meta_and_updates_real_data(db_session, test_workspace, monkeypatch):
+    install_approved_repository_edge(monkeypatch)
     patch = getattr(projects, "update_project_profile", None)
     assert callable(patch), "project profile must have a persistent edit endpoint"
     result = await projects.create_project(projects.ProjectIn(name="Repository", owner="example", repo="repo", description="repo description"), ws=test_workspace, session=db_session)
@@ -167,7 +169,8 @@ async def test_scan_id_cannot_read_findings_from_a_different_project(db_session,
 
 
 @pytest.mark.asyncio
-async def test_import_registers_without_scanning_and_preserves_personal_profile(db_session, test_workspace):
+async def test_import_registers_without_scanning_and_preserves_personal_profile(db_session, test_workspace, monkeypatch):
+    install_approved_repository_edge(monkeypatch)
     result = await projects.create_project(projects.ProjectIn(
         name="Repository", owner="example", repo="scan-fixture",
         profile={"role": "后端开发", "responsibilities": "实现鉴权"},
@@ -177,3 +180,46 @@ async def test_import_registers_without_scanning_and_preserves_personal_profile(
     updated = await projects.get_project(result["id"], ws=test_workspace, session=db_session)
     assert updated["profile"]["responsibilities"] == "实现鉴权"
     assert updated["latest_scan"] is None
+
+
+def install_approved_repository_edge(monkeypatch, *, name=None, summary='Approved local repository evidence', stack=None):
+    """Controlled consent-aware WSS fixture; real CLI grant checks have independent regressions."""
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+    from app.domains.project import repository_import
+    from app.domains.project.source_ingest import classify_project_source_url
+    from test_project_card_import import _make_valid_card
+    async def dispatch(**kwargs):
+        assert kwargs['method'] == 'repo_resolve_or_fetch_v2'
+        args = kwargs['params']
+        parsed = classify_project_source_url(args['url'])
+        card = _make_valid_card(card_id='card-' + parsed['repo'], commit_sha='a'*40)
+        card['repo']['name'] = name or parsed['repo']
+        card['summary'] = summary
+        card['repo']['languages'] = stack or ['Python']
+        return {'ok': True, 'device_id': None, 'result': {'transfer_scope': args['transfer_scope'], 'commit_sha': 'a'*40, 'project_card': card, 'repo_alias': parsed['repo'], 'name': name or parsed['repo'], 'summary': summary, 'file_tree': ['src/main.py'], 'stack_hints': stack or ['Python']}}
+    hub = SimpleNamespace(has_live_connection=lambda _:True, get_workspace_live_telemetry=lambda _: {'online_device_ids':[1]}, get_device_telemetry=lambda _: {'rpc_methods':['repo_resolve_or_fetch_v2']}, dispatch_rpc=AsyncMock(side_effect=dispatch))
+    monkeypatch.setattr(repository_import, 'get_edge_ws_hub', lambda:hub)
+    return hub
+
+
+@pytest.mark.asyncio
+async def test_new_repository_metadata_failure_rolls_back_approved_card(db_session, test_workspace, monkeypatch):
+    from sqlalchemy import select
+
+    install_approved_repository_edge(monkeypatch)
+    ws_id = test_workspace.id
+    # An error after the device returns a verified card must not leave a project
+    # committed separately from its user-supplied metadata.
+    def fail_profile(*_args):
+        raise RuntimeError("metadata preparation failed")
+
+    monkeypatch.setattr(projects, "project_profile", fail_profile)
+    body = projects.ProjectIn(name="Atomic", repo_url="https://github.com/example/atomic-create",
+                              description="local fixture", profile={"role": "owner"})
+    with pytest.raises(RuntimeError, match="metadata preparation failed"):
+        await projects.create_project(body, ws=test_workspace, session=db_session)
+    await db_session.rollback()
+    assert await db_session.scalar(select(Project.id).where(
+        Project.workspace_id == ws_id, Project.repo == "atomic-create",
+    )) is None

@@ -125,7 +125,7 @@ async def run_post_turn_memory_consolidation(
                     }
             except Exception:
                 consolidator_cfg = None
-            if consolidator_cfg is None:
+            if consolidator_cfg is None and is_owner_ws:
                 try:
                     base_cfg = await pkg.get_llm_config()
                     if isinstance(base_cfg, dict) and base_cfg.get("api_key") and base_cfg.get("model"):

@@ -295,8 +295,17 @@ async def enrich_multi_projects_with_llm(
         from app.ai.llm.adapter import AgentAdapter, prompt_messages
         from app.ai.llm.billing import BillingScope
         from app.ai.llm.model_registry import resolve_effective_llm_config
+        from app.db import SessionLocal
+        from app.domains.study.chat.turn_model_config import resolve_workspace_is_owner
 
-        cfg = await resolve_effective_llm_config(workspace_id, is_owner=True)
+        is_owner = False
+        if workspace_id is not None:
+            try:
+                async with SessionLocal() as owner_session:
+                    is_owner = await resolve_workspace_is_owner(owner_session, workspace_id)
+            except Exception:
+                is_owner = False
+        cfg = await resolve_effective_llm_config(workspace_id, is_owner=is_owner)
         if not (isinstance(cfg, dict) and cfg.get("api_key") and cfg.get("model") and cfg.get("base_url")):
             return fallback_dossiers
 
@@ -368,6 +377,7 @@ async def enrich_multi_projects_with_llm(
                     "fallback_actions": [],
                     "needs_manual_supplement": False,
                     "deep_synthesized": True,
+                    "generation_mode": "llm",
                 },
             )
             if summary:

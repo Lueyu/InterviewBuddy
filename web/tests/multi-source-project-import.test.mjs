@@ -49,6 +49,7 @@ async function flush() {
 test("Projects auto-switches to pasted-text mode with guidance when LinkedIn URL hits auth-wall and imports multi-project text", async (t) => {
   setupEnv(t);
   const calls = { post: [] };
+  let rejectFirstSave = true;
   t.mock.method(api, "get", async (path) => {
     if (path === "/projects") return { items: [] };
     return {};
@@ -68,6 +69,7 @@ test("Projects auto-switches to pasted-text mode with guidance when LinkedIn URL
       };
     }
     if (path === "/projects/import-text") {
+      if (rejectFirstSave) { rejectFirstSave = false; return { imported: false, projects: [] }; }
       return {
         imported: true,
         project: { id: 41, name: "智能客服 Agent 平台" },
@@ -125,6 +127,13 @@ test("Projects auto-switches to pasted-text mode with guidance when LinkedIn URL
   assert.equal(calls.post[1][0], "/projects/import-text");
   assert.equal(calls.post[1][1].source_platform, "linkedin");
   assert.equal(calls.post[1][1].split_multiple, true);
+  assert.equal(calls.post[1][1].allow_external_model, false);
+  assert.ok(view.root.findByProps({ "data-testid": "project-paste-textarea" }).props.value.length > 20, "Failed saves retain the original local draft");
+  assert.match(collectText(view.toJSON()), /未收到已保存项目的回执/);
+  await act(async () => { view.root.findByProps({ "data-testid": "project-paste-submit" }).props.onClick(); await flush(); });
+  assert.equal(calls.post[2][1].allow_external_model, false);
+  assert.equal(view.root.findByProps({ "data-testid": "project-paste-textarea" }).props.value, "");
+
 
   await act(async () => {
     view.unmount();
@@ -134,10 +143,12 @@ test("Projects auto-switches to pasted-text mode with guidance when LinkedIn URL
 test("ProjectImportCard triggers 9-stage deep scan for GitHub imports and supports inline paste fallback for Boss直聘 auth-wall", async (t) => {
   setupEnv(t);
   const calls = [];
+  let rejectFirstSave = true;
   t.mock.method(api, "post", async (path, body) => {
     calls.push([path, body]);
     if (path.endsWith("/ai-scan")) return { run: { id: 88 } };
     if (path === "/projects/import-text") {
+      if (rejectFirstSave) { rejectFirstSave = false; return { imported: false, projects: [] }; }
       return {
         imported: true,
         projects: [{ id: 55, name: "电商推荐检索平台", meta: { stack: ["Python", "Redis"], description: "混合召回架构" } }],
@@ -219,6 +230,12 @@ test("ProjectImportCard triggers 9-stage deep scan for GitHub imports and suppor
   });
   assert.equal(calls[1][0], "/projects/import-text");
   assert.equal(calls[1][1].source_platform, "zhipin");
+  assert.equal(calls[1][1].allow_external_model, false);
+  assert.ok(zpView.root.findByProps({ "data-testid": "chat-import-fallback-textarea" }).props.value.length > 20);
+  assert.match(collectText(zpView.toJSON()), /未收到已保存项目的回执/);
+  await act(async () => { zpView.root.findByProps({ "data-testid": "chat-import-fallback-submit" }).props.onClick(); await flush(); });
+  assert.equal(calls[2][1].allow_external_model, false);
+
   assert.match(collectText(zpView.toJSON()), /电商推荐检索平台/);
   await act(async () => {
     zpView.unmount();

@@ -1,6 +1,8 @@
 """Declarative Creation Mode CapabilityPlugin (`AUTHORING_PLUGIN`: `skill`, `pack`, `profile_doc`) + live workspace overlays."""
 from __future__ import annotations
 
+from app.platform.runtime.product_boundary import frozen
+
 from pathlib import PurePosixPath
 from typing import Any
 
@@ -315,11 +317,11 @@ async def _write_pack_op(session: AsyncSession, ctx: Any, params: Any, *, op_nam
 
 
 async def create_pack_op(session: AsyncSession, ctx: Any, params: Any) -> dict[str, Any]:
-    return await _write_pack_op(session, ctx, params, op_name="create")
+    frozen("custom_pack")
 
 
 async def update_pack_op(session: AsyncSession, ctx: Any, params: Any) -> dict[str, Any]:
-    return await _write_pack_op(session, ctx, params, op_name="update")
+    frozen("custom_pack")
 
 
 async def undo_pack_op(session: AsyncSession, ctx: Any, before: dict[str, Any]) -> dict[str, Any]:
@@ -348,6 +350,8 @@ async def _write_profile_doc_op(session: AsyncSession, ctx: Any, params: Any, *,
     ws_id, store = _ws_id(ctx), get_authored_store(session)
     args = params if isinstance(params, ProfileDocWriteArgs) else ProfileDocWriteArgs.model_validate(params)
     norm_path, content = validate_profile_doc_payload(file_path=args.file_path, content=args.content)
+    if norm_path.startswith("packs/"):
+        frozen("custom_pack")
     existing = await store.get(ws_id, norm_path)
     if (op_name == "create" and existing is not None) or (op_name == "update" and existing is None):
         raise ValueError(f"Profile document {norm_path!r} state mismatch for op={op_name}")

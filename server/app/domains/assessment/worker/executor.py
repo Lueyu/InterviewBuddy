@@ -20,7 +20,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from app.platform.i18n.generation import generation_message, saved_language
 from app.platform.i18n.core import message as localized_message
-from app.models import AssessmentStepOutbox, CompetencySnapshot, ScoringRun, ScoringStep, SkillState, Trace, Workspace
+from app.models import AssessmentStepOutbox, CompetencySnapshot, Exam, ScoringRun, ScoringStep, SkillState, Trace, Workspace
 from app.ai.telemetry.http_middleware import bind_correlation_context, current_correlation_id, current_trace_id, get_logger
 from app.domains.assessment import jobs
 from app.ai.eval.rubric_contract import JUDGE_VERSION, AssessmentJudgeError, Judgement, validate_judgement
@@ -31,7 +31,7 @@ from app.platform.runtime.lease_execution import ConfirmedLease, LostLease, run_
 from app.ai.llm.adapter import AgentAdapter
 from app.ai.eval.rubric_judge import judge_frozen_answer
 from app.ai.llm.billing import BillingScope
-from app.domains.project.runtime_cfg import model_fingerprint, runtime_config
+from app.domains.project.runtime_cfg import model_fingerprint
 
 from app.domains.assessment.worker.evaluator import cached_result
 from app.domains.assessment.worker.outbox import (
@@ -58,7 +58,7 @@ async def execute_claim(claim,worker_id,factory,lease_seconds=45,heartbeat_secon
         corr_id = getattr(claim, 'correlation_id', '') or run_meta.get('correlation_id') or current_correlation_id()
         trace_hdr = getattr(claim, 'trace_id', '') or run_meta.get('trace_id') or current_trace_id()
         with bind_correlation_context(corr_id, trace_hdr):
-            cfg,_,_=await _pkg().runtime_config(session,claim.workspace_id,require_consent=False)
+            cfg,_,_=await _pkg().runtime_config(session,claim.workspace_id)
             cfg = jobs.scoring_config(cfg, run_meta.get('scoring_route', 'default'))
             if run.model_fingerprint!=model_fingerprint(cfg) or run.judge_version!=JUDGE_VERSION:
                 await jobs.fail_step(session,claim,AssessmentJudgeError('CONFIG_CHANGED',localized_message('errors.scoring_config_changed_shadow_review')))
@@ -241,7 +241,7 @@ async def _publish(factory,run_id,token):
         publication=_publication_state(run)
         if (publication.get('token')!=token or publication.get('status')!='RUNNING'
                 or datetime.fromisoformat(publication['lease_expires_at'])<=jobs.now()):return
-        if run.mode not in ('OFFICIAL', 'PRACTICE'):
+        if run.mode not in ('OFFICIAL', 'PRACTICE') or exam.kind == Exam.KIND_VOICE_MOCK:
             run.status='NEEDS_REVIEW';run.error_category='NON_OFFICIAL_PUBLICATION'
             run.error=localized_message('errors.non_official_publication_no_auto_publish')
             await _finalize_non_success_trace(session, run, fail_reason=run.error);await session.commit();return

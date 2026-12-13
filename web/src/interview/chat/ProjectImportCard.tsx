@@ -1,6 +1,12 @@
 import { useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../../api/client";
+import { PrivacyRedactionModal } from "../kit/PrivacyRedactionModal";
+import {
+  buildSafeEphemeralUploadForm,
+  preparePendingSafeUpload,
+  type PendingSafeUpload,
+} from "../kit/safeMaterialUpload";
 import type { ProjectImportItem, ProjectImportPayload } from "./model";
 
 const PLATFORM_OPTIONS: Array<{ value: string; label: string }> = [
@@ -73,10 +79,14 @@ export function ProjectImportCard({
     try {
       const res = await api.post<ImportResponse>("/projects/import-text", {
         text: trimmed,
+        allow_external_model: false,
         source_platform: platform,
         source_url: localPayload.source_url || undefined,
         split_multiple: true,
       });
+      if (res.imported !== true || ![res.project?.id, ...(res.projects || []).map((project) => project.id)].some((id) => typeof id === "number" && id > 0)) {
+        throw new Error("未收到已保存项目的回执，原输入已保留，请重试。");
+      }
       const list = (res.projects?.length ? res.projects : res.project ? [res.project] : []).map(
         (p): ProjectImportItem => ({
           id: p.id,
@@ -102,7 +112,7 @@ export function ProjectImportCard({
         consent_required: false,
       });
       setPasteText("");
-      setStatusMsg(`已从粘贴文本导入 ${list.length} 个项目档案并同步长期记忆。`);
+      setStatusMsg(`已从粘贴文本导入 ${list.length} 个项目档案并同步长期记忆（仅服务器解析，不调用外部模型）。`);
       window.dispatchEvent(new Event("interview-context-changed"));
       onImported?.();
     } catch (err) {
@@ -112,15 +122,16 @@ export function ProjectImportCard({
     }
   }
 
-  async function handleFallbackUpload(files: FileList | null) {
-    const file = files?.[0];
-    if (!file || busy) return;
+  const [pendingRedaction, setPendingRedaction] = useState<PendingSafeUpload | null>(null);
+
+  async function submitConfirmedFallbackUpload(file: File, redactedText?: string) {
     setBusy(true);
     setErrMsg("");
     try {
-      const form = new FormData();
-      form.append("file", file);
-      form.append("source_platform", platform);
+      const form = buildSafeEphemeralUploadForm(file, {
+        redactedText,
+        sourcePlatform: platform,
+      });
       const res = await api.upload<ImportResponse>("/projects/scan-ephemeral-upload", form);
       const list = (res.projects?.length ? res.projects : res.project ? [res.project] : []).map(
         (p): ProjectImportItem => ({
@@ -143,7 +154,11 @@ export function ProjectImportCard({
         memories_count: res.memories_updated?.length ?? 0,
         consent_required: false,
       });
-      setStatusMsg(`已零落盘解析「${file.name}」，导入 ${list.length} 个项目档案。`);
+      setStatusMsg(
+        redactedText !== undefined
+          ? `已脱敏解析并导入 ${list.length} 个项目档案（未发送原文件名或替换规则）。`
+          : `已按确认解析原件并导入 ${list.length} 个项目档案（仅服务器解析，不调用外部模型）。`,
+      );
       window.dispatchEvent(new Event("interview-context-changed"));
       onImported?.();
     } catch (err) {
@@ -151,6 +166,16 @@ export function ProjectImportCard({
     } finally {
       setBusy(false);
       if (fileRef.current) fileRef.current.value = "";
+    }
+  }
+
+  async function handleFallbackUpload(files: FileList | null) {
+    const file = files?.[0];
+    if (!file || busy) return;
+    try {
+      setPendingRedaction(await preparePendingSafeUpload(file));
+    } catch {
+      setPendingRedaction({ file, previewText: null, isBinaryDeck: true });
     }
   }
 
@@ -315,6 +340,24 @@ export function ProjectImportCard({
           {errMsg}
         </p>
       ) : null}
+      <PrivacyRedactionModal
+        open={Boolean(pendingRedaction)}
+        fileName={pendingRedaction?.file.name ?? ""}
+        previewText={pendingRedaction?.previewText ?? null}
+        isBinaryDeck={Boolean(pendingRedaction?.isBinaryDeck)}
+        binaryOriginalUpload
+        onCancel={() => {
+          setPendingRedaction(null);
+          if (fileRef.current) fileRef.current.value = "";
+        }}
+        onConfirm={({ redactedText }) => {
+          const targetFile = pendingRedaction?.file;
+          setPendingRedaction(null);
+          if (targetFile) {
+            void submitConfirmedFallbackUpload(targetFile, redactedText);
+          }
+        }}
+      />
     </section>
   );
 }

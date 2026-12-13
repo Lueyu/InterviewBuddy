@@ -8,6 +8,8 @@ from fastapi import APIRouter, Depends, HTTPException, Path, Query, Response
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field, StringConstraints
 from sqlalchemy import delete, func, select, update
+from sqlalchemy.exc import SQLAlchemyError
+from app.platform.auth.secret_storage import SecretStorageError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import load_only, raiseload
 
@@ -27,7 +29,6 @@ from app.domains.podcast import library, voice
 from app.domains.podcast.plugin import CommutePodcastSynthesizeArgs, synthesize_commute_podcast_handler
 from app.domains.bank.practice import visible_question_workspace_clause
 from app.domains.learning.exposure import record_reference_exposure
-from app.platform.runtime.spend_fuse import SpendFuseTrippedError, require_spend_fuse_clear
 from app.platform.storage import DEFAULT_PODCAST_TTL_DAYS, get_object_store, podcast_audio_object_key
 
 router = APIRouter(prefix="/podcasts")
@@ -40,6 +41,23 @@ PlaylistName = Annotated[
     str, StringConstraints(strip_whitespace=True, min_length=1, max_length=160, pattern=r"^[^\x00]+$")
 ]
 PRIVATE_HEADERS = {"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"}
+
+
+async def _workspace_audio_config(session, ws):
+    from app.platform.tts import resolve_workspace_tts_config
+    if ws.is_demo or ws.slug == "demo":
+        raise HTTPException(403, {"code": "DEMO_READ_ONLY", "message": "演示工作区仅支持只读浏览。"})
+    try:
+        cfg = await resolve_workspace_tts_config(session, ws.id)
+    except (SQLAlchemyError, SecretStorageError):
+        raise HTTPException(503, {"code": "AUDIO_CONFIG_UNAVAILABLE", "message": "无法读取工作区语音配置。"}) from None
+    if not cfg.get("api_key"):
+        raise HTTPException(503, {"code": "TTS_UNCONFIGURED", "message": "请先配置工作区语音 Key。"})
+    try:
+        get_object_store()
+    except (RuntimeError, ValueError):
+        raise HTTPException(503, {"code": "OBJECT_STORE_UNCONFIGURED", "message": "音频存储尚未配置。"}) from None
+    return cfg
 
 
 class ImportRequest(BaseModel):
@@ -206,7 +224,10 @@ async def get_audio(episode_id: ResourceId, ws: WorkspaceDep, session: SessionDe
                 "message": "播客音频已过期（30 天生命周期），请点击一键重新生成。",
             },
         )
-    audio = await get_object_store().get(ep.audio_object_key)
+    try:
+        audio = await get_object_store().get(ep.audio_object_key)
+    except (RuntimeError, ValueError):
+        raise HTTPException(503, {"code": "OBJECT_STORE_UNAVAILABLE", "message": "音频存储暂不可用。"}) from None
     if not audio:
         raise HTTPException(
             410,
@@ -222,10 +243,7 @@ async def get_audio(episode_id: ResourceId, ws: WorkspaceDep, session: SessionDe
 
 @router.post("/episodes/{episode_id}/regenerate-stream")
 async def regenerate_audio_stream(episode_id: ResourceId, ws: WorkspaceDep, session: SessionDep):
-    try:
-        await require_spend_fuse_clear(session, operation="tts")
-    except SpendFuseTrippedError as exc:
-        raise HTTPException(429, detail=exc.to_detail()) from None
+    tts_cfg = await _workspace_audio_config(session, ws)
 
     if await library.lock_workspace(session, ws.id) is None:
         raise HTTPException(404, "Workspace not found")
@@ -277,6 +295,7 @@ async def regenerate_audio_stream(episode_id: ResourceId, ws: WorkspaceDep, sess
             async for seg in voice.synthesize_segments_streaming(
                 script_text,
                 language=language,
+                cfg=tts_cfg,
                 speed=tts_speed,
             ):
                 chunks.append(seg)
@@ -293,7 +312,7 @@ async def regenerate_audio_stream(episode_id: ResourceId, ws: WorkspaceDep, sess
             content_type="audio/mpeg",
             ttl_days=DEFAULT_PODCAST_TTL_DAYS,
         )
-        tts_meta = voice.estimate_tts_metadata(script_text, language=language, speed=tts_speed)
+        tts_meta = voice.estimate_tts_metadata(script_text, language=language, speed=tts_speed, cfg=tts_cfg)
         async with app_db.SessionLocal.begin() as persist_session:
             await persist_session.execute(
                 update(PodcastEpisode)
@@ -310,7 +329,7 @@ async def regenerate_audio_stream(episode_id: ResourceId, ws: WorkspaceDep, sess
                     tts_voice=tts_meta["tts_voice"],
                     tts_speed=tts_meta["tts_speed"],
                     tts_params_json=tts_meta["tts_params_json"],
-                    cost_cny=tts_meta["cost_cny"],
+                    cost_cny=None,
                     generated_at=datetime.now(timezone.utc),
                 )
             )
@@ -347,10 +366,7 @@ async def _queue_episode(session, workspace_id, episode_id, transitions, intact)
 
 @router.post("/episodes/{episode_id}/synthesize")
 async def synthesize(episode_id: ResourceId, ws: WorkspaceDep, session: SessionDep):
-    try:
-        await require_spend_fuse_clear(session, operation="tts")
-    except SpendFuseTrippedError as exc:
-        raise HTTPException(429, detail=exc.to_detail()) from None
+    tts_cfg = await _workspace_audio_config(session, ws)
     status = EpisodeStatus
     return await _queue_episode(
         session,

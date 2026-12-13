@@ -1102,6 +1102,7 @@
 }
 
 .interview-app .cp-report-item {
+  overflow-wrap: anywhere;
   padding: 16px 18px;
   border-radius: var(--cp-radius-md);
   border: 1px solid var(--cp-border-default);
@@ -1597,6 +1598,14 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
+}
+
+.cp-review-pane-body > .ia-exam-card + .cp-report-cards {
+  margin-top: 12px;
+}
+
+.cp-m-qdetail-body {
+  overflow-wrap: anywhere;
 }
 
 .cp-review-pane.is-compact .cp-review-pane-body {

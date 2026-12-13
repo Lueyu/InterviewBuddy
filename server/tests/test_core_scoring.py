@@ -265,6 +265,10 @@ async def test_selection_excludes_canonical_variants_and_other_skills(db_session
 
 @pytest.mark.asyncio
 async def test_submit_updates_observation_same_transaction_and_duplicate_is_idempotent(db_session, test_workspace, monkeypatch, tmp_path):
+    monkeypatch.setenv("DEPLOYMENT_PROFILE", "cloud")
+    async def forbidden(*args, **kwargs):
+        pytest.fail("exam scoring requested project credentials")
+    monkeypatch.setattr("app.domains.project.runtime_cfg.repository_credentials", forbidden)
     skill, _ = await db_questions(db_session, test_workspace)
     monkeypatch.setattr(exams, "llm_adapter", NS(active=False, _effective=AsyncMock(return_value={})))
     detail = await exams.create_exam(exams.CreateExamReq(question_count=1, skill_key=skill.key), test_workspace, db_session)
@@ -308,6 +312,45 @@ async def test_report_uses_frozen_title_and_answer_after_question_changes(monkey
     assert result["questions"][0]["title"] == "Original question"
     assert result["questions"][0]["answer"]["text_answer"] == "original answer"
     assert result["skill_breakdown"][0]["max"] == 5
+
+
+def test_objective_rubric_summary_never_exposes_extra_answer_fields():
+    snapshot = exam_fixture().questions[0].frozen_snapshot
+    snapshot["rubric"].update(
+        schema_version=2, rubric_version="frozen-version",
+        criteria=[{"criterion_id": "answer", "title": "A: original correct"}],
+    )
+    assert exams._frozen_rubric_summary(snapshot) == {
+        "rubric_version": "frozen-version", "max_points": 5, "criteria": [],
+    }
+
+
+def test_interim_feedback_needs_current_success_and_a_valid_grade():
+    eq = exam_fixture("open").questions[0]
+    eq.answer.feedback = {"judge_reasoning": "Only for this result"}
+    eq.answer.verdict = "WRONG"
+    eq.answer.points = 0
+    assert exams._interim_feedback(eq, {2}) == {}
+    assert exams._interim_feedback(eq, {1}) == eq.answer.feedback
+    eq.answer.points = None
+    assert exams._interim_feedback(eq, {1}) == {}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("submitted, frozen", [(False, True), (True, False)])
+async def test_pending_report_never_reconstructs_frozen_rubric_from_creation_or_live_question(monkeypatch, submitted, frozen):
+    exam = exam_fixture()
+    exam.status, exam.summary = "SCORING_FAILED", {}
+    exam.submitted_at = dt.datetime.now(dt.timezone.utc) if submitted else None
+    eq = exam.questions[0]
+    eq.frozen_snapshot["rubric"]["rubric_version"] = "frozen-version"
+    eq.question.rubric["rubric_version"] = "live-version"
+    if not frozen:
+        eq.creation_snapshot, eq.frozen_snapshot = eq.frozen_snapshot, None
+    monkeypatch.setattr(exams, "_get_own_exam", AsyncMock(return_value=exam))
+    monkeypatch.setattr(exams, "_states_map", AsyncMock(return_value={}))
+    result = await exams._exam_report(QueueSession(), Workspace(id=1), 1)
+    assert result["questions"][0]["frozen_rubric_summary"] is None
 
 
 def test_failed_question_breakdown_does_not_invent_zero_score():
@@ -471,3 +514,16 @@ async def test_fresh_profile_in_new_session_can_read_new_state_skill(db_session,
         assert domain["status"] == "UNKNOWN"
         assert domain["level"] is None
         assert domain["evidence"] == 0
+
+
+@pytest.mark.parametrize("source", ["none", "shared", "byok"])
+def test_judge_cannot_switch_to_an_unrelated_platform_key(source, monkeypatch):
+    settings = NS(study_strong_model="qualified")
+    monkeypatch.setattr("app.config.get_settings", lambda: settings)
+    cfg = {"source": source, "model": "chosen", "api_key": "" if source == "none" else "fixture"}
+    assert assessment_jobs.scoring_config(cfg, "default") == cfg
+    assert not assessment_jobs.scoring_config(cfg, "study_strong")["api_key"]
+    cfg["model"] = settings.study_strong_model
+    chosen = assessment_jobs.scoring_config(cfg, "study_strong")
+    assert chosen["api_key"] == cfg["api_key"]
+    assert chosen["model"] == ("" if source == "none" else "qualified")

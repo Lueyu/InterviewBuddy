@@ -174,6 +174,9 @@ function QuestionReference({ question }: { question: Question }) {
       {answer.data && (
         <>
           <h3>参考讲解</h3>
+          {(answer.data.answer_html || answer.data.rubric) && (
+            <p role="note">已读取参考或评分要点；该题族不再用于未辅助独立复测。此记录只表示材料已提供，不证明你已阅读。</p>
+          )}
           {answer.data.options?.length ? (
             <ol>
               {answer.data.options.map((value, index) => (

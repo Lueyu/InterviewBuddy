@@ -446,18 +446,18 @@ async def make_scripts(
     return _read_drafts(result.content, series, links, language)
 
 
-async def synthesize_mp3(script: str, language: PodcastLanguage = "zh") -> tuple[bytes, float]:
+async def synthesize_mp3(script: str, language: PodcastLanguage = "zh", *, cfg: dict | None = None) -> tuple[bytes, float]:
     text = script.partition(_SOURCE_HEADING)[0].partition(_ENGLISH_SOURCE_HEADING)[0].strip()
     if len(text) > _MAX_SCRIPT or "\x00" in text:
         raise PodcastAudioError("请确认讲稿长度不超过两万四千字且包含有效内容。")
     if language == "zh":
         if not _HAN.search(text):
             raise PodcastAudioError("请确认讲稿包含有效的中文。")
-        return await render_mp3_in_worker(text)
+        return await render_mp3_in_worker(text, cfg=cfg)
     if language == "en":
         valid = not _HAN.search(text) and _is_english_prose(text, 3)
     else:
         valid = _HAN.search(text) and _has_english_answer(text)
     if not valid:
         raise PodcastAudioError("请确认讲稿包含所选语言的有效内容。")
-    return await render_mp3_in_worker(text, language=language)
+    return await render_mp3_in_worker(text, language=language, cfg=cfg)
