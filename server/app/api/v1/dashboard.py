@@ -29,14 +29,14 @@ async def dashboard(
     session: AsyncSession = Depends(get_session),
 ):
     # 重算能力状态(保证一致性; 规则引擎开销极小)
-    active_states = await recompute_skill_states(session, ws.id)
+    states = await recompute_skill_states(session, ws.id)
 
     evidence_count = (
         await session.execute(select(func.count(Evidence.id)).where(Evidence.workspace_id == ws.id))
     ).scalar_one()
 
     pending_skills = sum(
-        1 for s in active_states if s.status in (SkillState.STATUS_UNKNOWN, SkillState.STATUS_NEEDS_VALIDATION)
+        1 for s in states if s.status in (SkillState.STATUS_UNKNOWN, SkillState.STATUS_NEEDS_VALIDATION)
     )
 
     today_tasks = (
@@ -91,7 +91,7 @@ async def dashboard(
 
     # 加权差距 = Σ weight×(target-current)/100
     target_map = {s.skill_id: s for s in states}
-    standard = tenant or (
+    standard = (
         await session.execute(
             select(JobStandard).where(JobStandard.is_seed.is_(True),
                 JobStandard.role == 'AI Agent 应用开发工程师').order_by(JobStandard.id.desc()).limit(1)

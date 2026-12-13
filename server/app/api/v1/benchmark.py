@@ -340,8 +340,8 @@ async def import_jd(
                 ).scalar_one_or_none()
                 if exists is None:
                     std = JobStandard(
-                        role=base.role if tenant else (body.role or base.role),
-                        level=base.level if tenant else (body.level or base.level),
+                        role=body.role or base.role,
+                        level=body.level or base.level,
                         version=version,
                         jd_sample_count=base.jd_sample_count + 1,
                         is_seed=False,

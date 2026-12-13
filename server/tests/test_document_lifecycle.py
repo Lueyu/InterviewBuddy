@@ -170,7 +170,7 @@ async def test_shared_admission_and_cancelled_waiter(monkeypatch, tmp_path):
             break
         await asyncio.sleep(0.01)
     assert len(created) == runner.MAX_CHILDREN
-    waiter = asyncio.create_task(_parse_document(".md", b"waiting"))
+    waiter = asyncio.create_task(extract_many_async([("waiting.md", b"waiting")]))
     await asyncio.sleep(0.1)
     waiter.cancel()
     with pytest.raises(asyncio.CancelledError):
