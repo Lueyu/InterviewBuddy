@@ -26,7 +26,7 @@ from app.domains.learning.profile_card import build_profile_card
 from app.domains.project.intake_workflow import IntakeAnswerItem, run_cold_start_flow
 from app.domains.project.narratives import generate_followup_bank_30, generate_project_narratives
 from app.domains.study.coach_contract import build_jd_battleground_card, validate_coach_retake_card
-from app.models import AppSetting, JdSource, MemoryItem, StudyMessage, StudySession, Workspace
+from app.models import AppSetting, Exam, JdSource, MemoryItem, StudyMessage, StudySession, Workspace
 from app.platform.auth.local_credentials import AuthenticatedPrincipal
 from app.platform.workspace.authored_store import (
     AuthoredSecretRejectedError,
@@ -214,12 +214,40 @@ async def get_twin_profile(
                 }
             )
 
+    latest_voice_exam = await session.scalar(
+        select(Exam)
+        .where(
+            Exam.workspace_id == ws.id,
+            Exam.kind == Exam.KIND_VOICE_MOCK,
+            Exam.status == Exam.STATUS_COMPLETED,
+        )
+        .order_by(Exam.completed_at.desc(), Exam.id.desc())
+        .limit(1)
+    )
+    latest_voice_report: dict[str, Any] | None = None
+    if latest_voice_exam is not None and isinstance(latest_voice_exam.summary, dict):
+        vbr = latest_voice_exam.summary.get("voice_battle_report")
+        if isinstance(vbr, dict):
+            latest_voice_report = {
+                "exam_id": latest_voice_exam.id,
+                "session_id": vbr.get("session_id"),
+                "title": latest_voice_exam.title,
+                "generation_mode": vbr.get("generation_mode"),
+                "overall_score": vbr.get("overall_score"),
+                "readiness_level": vbr.get("readiness_level"),
+                "executive_summary": vbr.get("executive_summary"),
+                "skill_assessments": list(vbr.get("skill_assessments") or [])[:6],
+                "agent_sync": vbr.get("agent_sync"),
+                "completed_at": latest_voice_exam.completed_at.isoformat() if latest_voice_exam.completed_at else None,
+            }
+
     return {
         **card.to_dict(),
         **extra_provenance,
         "narratives": narratives_view,
         "followup_gate": followup_gate,
         "jd_battleground": cached_bg,
+        "latest_voice_report": latest_voice_report,
         "facts": [
             {
                 "id": m.id,

@@ -19,6 +19,7 @@ type AttemptSummary = {
   title: string;
   kind?: string;
   status: string;
+  score?: number | null;
   question_count?: number;
   origin_session_id?: number | null;
   interview_agent?: boolean;
@@ -65,11 +66,11 @@ function ConfigurationPage({ sessionId, topic }: { sessionId?: number; topic?: s
           history
             .filter(
               attempt =>
-                attempt.kind !== 'voice_mock' &&
-                (attempt.interview_agent || attempt.status === 'ACTIVE') &&
-                (!sessionId || attempt.origin_session_id === sessionId),
+                ((attempt.kind === 'voice_mock' && attempt.status === 'COMPLETED') ||
+                  (attempt.kind !== 'voice_mock' && (attempt.interview_agent || attempt.status === 'ACTIVE'))) &&
+                (!sessionId || attempt.origin_session_id === sessionId || attempt.kind === 'voice_mock'),
             )
-            .slice(0, 8),
+            .slice(0, 10),
         );
         setError(null);
       },
@@ -108,7 +109,10 @@ function ConfigurationPage({ sessionId, topic }: { sessionId?: number; topic?: s
         sessionId={sessionId}
         defaultDurationMinutes={voiceMinutes}
         english={english}
-        onClose={() => setVoicePodOpen(false)}
+        onClose={() => {
+          setVoicePodOpen(false);
+          setRetry(value => value + 1);
+        }}
       />
     ) : null}
     {activeVoiceAttempt ? (
@@ -186,7 +190,7 @@ function ConfigurationPage({ sessionId, topic }: { sessionId?: number; topic?: s
     {isMobile ? (
       <section className="cp-m-exam-recent-wrap" data-testid="mobile-recent-exams-section">
         <div className="cp-m-exam-recent-head">
-          <span>{copy('最近速测', 'Recent tests')}</span>
+          <span>{copy('最近模拟与速测', 'Recent mocks & tests')}</span>
           <Link to="/twin" className="cp-m-inline-link" data-testid="exam-competency-tab-link">
             {copy('数字分身 & JD →', 'Digital Twin & JD →')}
           </Link>
@@ -194,12 +198,15 @@ function ConfigurationPage({ sessionId, topic }: { sessionId?: number; topic?: s
         {error && <ErrorNotice error={error} compact onRetry={() => setRetry(value => value + 1)} />}
         {attempts?.length ? (
           <ul className="cp-m-hairline-list">
-            {attempts.slice(0, 4).map((attempt) => (
+            {attempts.slice(0, 6).map((attempt) => (
               <li key={attempt.id} className="cp-m-hairline-row">
                 <Link className="cp-m-hairline-link" to={examHref(attempt.id, attempt.status !== 'ACTIVE')}>
-                  <span className="cp-m-hairline-title">{attempt.title}</span>
+                  <span className="cp-m-hairline-title">
+                    {attempt.title}
+                    {typeof attempt.score === 'number' ? ` · ${Math.round(attempt.score)}分` : ''}
+                  </span>
                   <span className="cp-m-hairline-meta cp-tabular">
-                    {attempt.status === 'ACTIVE' ? copy('继续作答 →', 'Resume →') : copy('查看报告 →', 'Report →')}
+                    {attempt.status === 'ACTIVE' ? copy('继续作答 →', 'Resume →') : copy('查看战报 →', 'Report →')}
                   </span>
                 </Link>
               </li>
@@ -213,12 +220,15 @@ function ConfigurationPage({ sessionId, topic }: { sessionId?: number; topic?: s
       </section>
     ) : (attempts?.length || error) ? (
       <details className="ia-exam-card ia-exam-recent" open>
-        <summary>{copy('最近的组卷记录', 'Recent papers')}</summary>
+        <summary>{copy('最近的考核与语音面战报', 'Recent papers & voice reports')}</summary>
         {error && <ErrorNotice error={error} compact onRetry={() => setRetry(value => value + 1)} />}
         <ul>{attempts?.map(attempt => <li key={attempt.id}>
-          <span>{attempt.title} · #{attempt.id}</span>
+          <span>
+            {attempt.title} · #{attempt.id}
+            {typeof attempt.score === 'number' ? ` · ${Math.round(attempt.score)}分` : ''}
+          </span>
           <Link className="ia-exam-text-button" to={examHref(attempt.id, attempt.status !== 'ACTIVE')}>
-            {attempt.status === 'ACTIVE' ? copy('打开答卷', 'Open paper') : copy('查看结果', 'View result')}
+            {attempt.status === 'ACTIVE' ? copy('打开答卷', 'Open paper') : copy('查看战报', 'View report')}
           </Link>
         </li>)}</ul>
       </details>

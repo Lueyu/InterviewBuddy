@@ -26,9 +26,22 @@ async def profile(
         states.sort(key=lambda s: order_idx.get(s.skill_id, 999))
     evidence = (
         await session.execute(
-            select(Evidence).where(Evidence.workspace_id == ws.id).order_by(Evidence.id.desc()).limit(20)
+            select(Evidence).where(Evidence.workspace_id == ws.id).order_by(Evidence.id.desc()).limit(30)
         )
     ).scalars().all()
+    voice_by_skill: dict[int, dict] = {}
+    for ev in evidence:
+        ev_sid = getattr(ev, "skill_id", None)
+        if getattr(ev, "kind", None) == "VOICE_MOCK_ASSESSMENT" and ev_sid and ev_sid not in voice_by_skill:
+            m = ev.meta if isinstance(ev.meta, dict) else {}
+            voice_by_skill[ev_sid] = {
+                "observed_level": m.get("observed_level"),
+                "verdict": m.get("verdict"),
+                "gaps": list(m.get("gaps") or [])[:3],
+                "exam_id": m.get("exam_id"),
+                "session_id": m.get("session_id"),
+                "assessed_at": (ev.occurred_at or ev.created_at).isoformat(),
+            }
 
     # 整体估计: 证据加权平均(展示用), 找证据最多的域做焦点
     focus = max(states, key=lambda s: s.evidence_coverage, default=None)
@@ -56,6 +69,7 @@ async def profile(
                 "confidence": s.confidence,
                 "evidence": s.evidence_coverage,
                 "dimension_scores": s.dimension_scores,
+                "voice_signal": voice_by_skill.get(getattr(s, "skill_id", None)),
                 "last_assessed_at": s.last_assessed_at.isoformat() if s.last_assessed_at else None,
             }
             for s in states
