@@ -17,6 +17,7 @@ export { ExamConfiguration } from './ExamConfiguration';
 type AttemptSummary = {
   id: number;
   title: string;
+  kind?: string;
   status: string;
   question_count?: number;
   origin_session_id?: number | null;
@@ -30,6 +31,7 @@ function ConfigurationPage({ sessionId, topic }: { sessionId?: number; topic?: s
   const [searchParams] = useSearchParams();
   const [attempts, setAttempts] = useState<AttemptSummary[]>();
   const [activeAttempt, setActiveAttempt] = useState<AttemptSummary | null>(null);
+  const [activeVoiceAttempt, setActiveVoiceAttempt] = useState<AttemptSummary | null>(null);
   const [error, setError] = useState<ErrorLike>(null);
   const [retry, setRetry] = useState(0);
   const [voiceMinutes, setVoiceMinutes] = useState(() => {
@@ -43,17 +45,27 @@ function ConfigurationPage({ sessionId, topic }: { sessionId?: number; topic?: s
       data => {
         if (ignore) return;
         const history = data.history ?? [];
-        const activeMatch =
+        const activeWritten =
           history.find(
             attempt =>
               attempt.status === 'ACTIVE' &&
+              attempt.kind !== 'voice_mock' &&
               (!sessionId || attempt.origin_session_id === sessionId),
           ) ?? null;
-        setActiveAttempt(activeMatch);
+        const activeVoice =
+          history.find(
+            attempt =>
+              attempt.status === 'ACTIVE' &&
+              attempt.kind === 'voice_mock' &&
+              (!sessionId || attempt.origin_session_id === sessionId),
+          ) ?? null;
+        setActiveAttempt(activeWritten);
+        setActiveVoiceAttempt(activeVoice);
         setAttempts(
           history
             .filter(
               attempt =>
+                attempt.kind !== 'voice_mock' &&
                 (attempt.interview_agent || attempt.status === 'ACTIVE') &&
                 (!sessionId || attempt.origin_session_id === sessionId),
             )
@@ -98,6 +110,38 @@ function ConfigurationPage({ sessionId, topic }: { sessionId?: number; topic?: s
         english={english}
         onClose={() => setVoicePodOpen(false)}
       />
+    ) : null}
+    {activeVoiceAttempt ? (
+      <section
+        className="cp-active-frozen-exam-card"
+        data-testid="active-voice-mock-card"
+        aria-label={copy('进行中的口述模拟面', 'Active Voice Mock')}
+      >
+        <div className="ib-v5-page-title-block">
+          <span className="ib-v5-prov-badge is-code">
+            {copy('进行中的口述模拟', 'Voice Mock In Progress')}
+          </span>
+          <h2 className="ib-v5-section-title">
+            {activeVoiceAttempt.title} · #{activeVoiceAttempt.id}
+          </h2>
+          <p className="ib-v5-section-sub">
+            {copy(
+              '有一场尚未结束的全屏口述模拟练习，可随时恢复继续作答（不计入正式笔试成绩）。',
+              'An active voice mock practice session is ready to resume (unscored practice).',
+            )}
+          </p>
+        </div>
+        <div className="ib-v5-hub-toolbar">
+          <button
+            type="button"
+            className="ib-v5-btn ib-v5-btn--primary"
+            data-testid="resume-active-voice-mock-btn"
+            onClick={() => setVoicePodOpen(true)}
+          >
+            {copy('继续口述模拟 →', 'Resume Voice Mock →')}
+          </button>
+        </div>
+      </section>
     ) : null}
     {activeAttempt ? (
       <section

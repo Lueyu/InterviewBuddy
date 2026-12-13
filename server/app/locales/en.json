@@ -409,7 +409,7 @@
   "coach.error.failed": "The model could not finish the reply. Try again.",
   "study.error.budget": "This turn exceeds the configured budget. Narrow the question and try again.",
   "study.error.capability": "This tier does not support streaming text. Check its configuration.",
-  "study.error.unavailable": "There is no model available for this tier. Change the mode and try again.",
+  "study.error.unavailable": "No AI model is configured for this workspace yet. Add an API key in Settings → Models first.",
   "study.error.diagram": "Diagram validation failed. Your text reply was saved. You can retry.",
   "study.error.interrupted": "Generation was interrupted. You can retry.",
   "study.error.failed": "Generation failed. You can retry.",

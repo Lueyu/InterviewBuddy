@@ -615,7 +615,7 @@ test("InterviewSettings Diagnostics & OTel Trace card displays health/traces, re
     assert.match(text, /TR-101/);
     assert.match(text, /Diagnosis scoring run/);
     assert.match(text, /328\s*ms/);
-    assert.match(text, /K3/);
+    assert.match(text, /OpenTelemetry/);
 
     // Switch /ops/health to 403 and click Refresh diagnostics
     healthStatus = 403;

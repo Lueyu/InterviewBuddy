@@ -177,8 +177,9 @@ async def _dispatch_sandbox_verify_task(
     if str(device_id) not in caps.paired_devices:
         return _device_required_response("所选设备不属于当前空间或配对已解除。")
     # Only send user-provided snippet inputs. Exam identifiers stay in the API.
+    purpose = getattr(req, "purpose", None) or params.get("purpose") or "snippet_verify"
     params = {
-        "purpose": "snippet_verify",
+        "purpose": purpose,
         **{key: params[key] for key in ("language", "code", "test_cases", "timeout_seconds", "stdin", "read_only_files")
            if key in params},
     }
@@ -247,7 +248,14 @@ async def get_sandbox_status(
     )
     hub = get_edge_ws_hub()
     connected = [device for device in caps.paired_devices if hub.is_connected(int(device))]
-    device_docker = bool(connected and "docker" in caps.device_capabilities)
+    if caps.devices:
+        connected_set = set(connected)
+        device_docker = any(
+            str(dev.get("id")) in connected_set and "docker" in (dev.get("capabilities") or ())
+            for dev in caps.devices
+        )
+    else:
+        device_docker = bool(connected and "docker" in caps.device_capabilities)
     return {
         "enabled": False,
         "server_exec": False,

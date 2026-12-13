@@ -226,3 +226,84 @@ async def test_r2_coding_snapshot_and_sandbox_http_endpoints(db_session) -> None
         )
         assert r_verify.status_code == 403
         assert r_verify.json()["code"] == "DEVICE_REQUIRED"
+
+
+@pytest.mark.asyncio
+async def test_sandbox_status_checks_only_online_device_docker_capability(monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.api.v1 import sandbox as sandbox_api
+    from app.platform.runtime.capabilities import RuntimeCapabilities
+
+    caps = RuntimeCapabilities(
+        paired_devices=("101", "102"),
+        online_devices=("101",),
+        device_capabilities=frozenset({"docker"}),
+        devices=(
+            {"id": 101, "name": "online-no-docker", "online": True, "capabilities": ["repo_read"]},
+            {"id": 102, "name": "offline-with-docker", "online": False, "capabilities": ["docker"]},
+        ),
+    )
+
+    async def _fake_caps(*_args, **_kwargs):
+        return caps
+
+    class _FakeHub:
+        def is_connected(self, device_id: int) -> bool:
+            return device_id == 101
+
+    monkeypatch.setattr(sandbox_api, "resolve_runtime_capabilities", _fake_caps)
+    monkeypatch.setattr(sandbox_api, "get_edge_ws_hub", lambda: _FakeHub())
+
+    ws = types.SimpleNamespace(id=1, is_demo=False)
+    principal = types.SimpleNamespace(account_id=1)
+    status = await sandbox_api.get_sandbox_status(ws=ws, principal=principal, session=None)  # type: ignore[arg-type]
+    assert status["online_devices"] == ["101"]
+    assert status["docker_available"] is False
+
+
+@pytest.mark.asyncio
+async def test_sandbox_verify_preserves_readonly_unittest_purpose(monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.api.v1 import sandbox as sandbox_api
+    from app.platform.runtime.capabilities import RuntimeCapabilities
+
+    caps = RuntimeCapabilities(
+        paired_devices=("101",),
+        online_devices=("101",),
+        device_capabilities=frozenset({"docker"}),
+        devices=({"id": 101, "name": "studio", "online": True, "capabilities": ["docker"]},),
+    )
+    captured: dict = {}
+
+    async def _fake_caps(*_args, **_kwargs):
+        return caps
+
+    class _FakeHub:
+        def is_connected(self, device_id: int) -> bool:
+            return device_id == 101
+
+        async def dispatch_rpc(self, **kwargs):
+            captured.update(kwargs)
+            return {
+                "ok": True,
+                "result": {
+                    "ok": True,
+                    "status": "no_test_cases",
+                    "exit_code": 0,
+                    "stdout": "ok",
+                    "stderr": "",
+                    "duration_ms": 12.0,
+                    "passed_count": 0,
+                    "total_count": 0,
+                    "cleaned_up": True,
+                    "test_results": [],
+                },
+            }
+
+    monkeypatch.setattr(sandbox_api, "resolve_runtime_capabilities", _fake_caps)
+    monkeypatch.setattr(sandbox_api, "get_edge_ws_hub", lambda: _FakeHub())
+
+    ws = types.SimpleNamespace(id=1, is_demo=False)
+    principal = types.SimpleNamespace(account_id=1)
+    req = sandbox_api.SandboxVerifyReq(purpose="readonly_unittest", code="assert 1 == 1")
+    resp = await sandbox_api.verify_code_sandbox(req=req, ws=ws, principal=principal, session=None)  # type: ignore[arg-type]
+    assert resp.status_code == 200
+    assert captured["params"]["purpose"] == "readonly_unittest"

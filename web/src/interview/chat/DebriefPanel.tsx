@@ -101,6 +101,8 @@ export function DebriefPanel({ sessionId, english = false, onCommitted }: Debrie
       setTurns(res.turns ?? []);
       setAuditItems([]);
       setCommitProposal(null);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : label("导入失败，请稍后重试", "Import failed, please retry"));
     } finally {
       setBusy(false);
     }
@@ -127,6 +129,8 @@ export function DebriefPanel({ sessionId, english = false, onCommitted }: Debrie
       setTurns(res.turns ?? []);
       setAuditItems([]);
       setCommitProposal(null);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : label("速记导入失败，请稍后重试", "Quick-note import failed, please retry"));
     } finally {
       setBusy(false);
     }
@@ -135,10 +139,13 @@ export function DebriefPanel({ sessionId, english = false, onCommitted }: Debrie
   async function handleSwapSpeakers() {
     if (!debriefId) return;
     setBusy(true);
+    setErrorMsg("");
     try {
       const res = (await api.post(`/debrief/${debriefId}/swap-speakers`, {})) as { turns?: DebriefTurn[] };
       setTurns(res.turns ?? []);
       setAuditItems([]);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : label("切换角色失败，请重试", "Swap speakers failed, please retry"));
     } finally {
       setBusy(false);
     }
@@ -147,6 +154,7 @@ export function DebriefPanel({ sessionId, english = false, onCommitted }: Debrie
   async function handleRunAudit() {
     if (!debriefId) return;
     setBusy(true);
+    setErrorMsg("");
     try {
       const res = (await api.post(`/debrief/${debriefId}/audit`, {})) as {
         audit_items?: DebriefAuditItem[];
@@ -162,6 +170,8 @@ export function DebriefPanel({ sessionId, english = false, onCommitted }: Debrie
         degraded: res.degraded,
         degraded_reason: res.degraded_reason,
       });
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : label("三色审计失败，请检查模型配置后重试", "Audit failed, check model settings and retry"));
     } finally {
       setBusy(false);
     }
@@ -169,13 +179,19 @@ export function DebriefPanel({ sessionId, english = false, onCommitted }: Debrie
 
   async function handleFeedback(itemId: string, rating: "accurate" | "inaccurate") {
     if (!debriefId) return;
-    await api.post(`/debrief/${debriefId}/feedback`, { item_id: itemId, rating });
-    setAuditItems((prev) => prev.map((it) => (it.id === itemId ? { ...it, feedback: rating } : it)));
+    setErrorMsg("");
+    try {
+      await api.post(`/debrief/${debriefId}/feedback`, { item_id: itemId, rating });
+      setAuditItems((prev) => prev.map((it) => (it.id === itemId ? { ...it, feedback: rating } : it)));
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : label("提交反馈失败，请重试", "Feedback submission failed"));
+    }
   }
 
   async function handleCommitBatch() {
     if (!debriefId || !selectedIds.length) return;
     setBusy(true);
+    setErrorMsg("");
     try {
       const res = (await api.post(`/debrief/${debriefId}/commit`, {
         selected_item_ids: selectedIds,
@@ -185,6 +201,8 @@ export function DebriefPanel({ sessionId, english = false, onCommitted }: Debrie
       })) as ToolProposalBlock & { tool_proposal?: ToolProposalBlock; ok?: boolean; message?: string };
       if (res.ok === false) { setErrorMsg(res.message || label("请先完成模型审计", "Run the model audit first")); return; }
       setCommitProposal(res.tool_proposal ?? res);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : label("生成入库提案失败，请重试", "Commit proposal failed, please retry"));
     } finally {
       setBusy(false);
     }
@@ -236,14 +254,14 @@ export function DebriefPanel({ sessionId, english = false, onCommitted }: Debrie
           className={entryMode === "transcript" ? "is-active" : ""}
           onClick={() => setEntryMode("transcript")}
         >
-          {label("入口 A：粘贴外部转写（先本地脱敏）", "Entry A: Paste transcript")}
+          {label("方式 1：粘贴外部转写（先本地脱敏）", "Option 1: Paste transcript")}
         </button>
         <button
           type="button"
           className={entryMode === "quick_notes" ? "is-active" : ""}
           onClick={() => setEntryMode("quick_notes")}
         >
-          {label("入口 C：会后语音速记（≤3m）", "Entry C: Voice quick-note (<=3m)")}
+          {label("方式 2：会后语音速记（≤3 分钟）", "Option 2: Voice quick-note (<=3m)")}
         </button>
       </div>
 

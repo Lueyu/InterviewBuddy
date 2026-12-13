@@ -273,7 +273,16 @@ export function VoiceCallPod({ sessionId, defaultDurationMinutes = 30, pressure,
         </section> : room.status === "COMPLETED" ? <section data-testid="voice-pod-battle-report">
           <h2>{label("练习已完成", "Practice complete")}</h2>
           <p>{label("本场为练习，未做独立测评，不更新能力画像。", "Practice only. No score or skills update.")}</p>
-          <p>{label("已回答", "Answers")} · {room.battle_report?.valid_answer_count ?? 0}</p>
+          <p>
+            {label("有效作答轮次", "Answered turns")} · {room.battle_report?.valid_answer_count ?? 0}
+            {(room.battle_report?.calibration_results?.length ?? 0) > 0 &&
+              (room.battle_report?.calibration_results?.length ?? 0) !== (room.battle_report?.valid_answer_count ?? 0)
+              ? label(
+                  `（含开场与追问；已核对结构化题 ${room.battle_report?.calibration_results?.length ?? 0} 题）`,
+                  ` (incl. opening/follow-ups; ${room.battle_report?.calibration_results?.length ?? 0} structured items confirmed)`,
+                )
+              : ""}
+          </p>
           {room.battle_report?.calibration_results?.map(q => <details key={q.order_no}>
             <summary>{q.title}</summary><p>{q.transcript || label("未回答", "Unanswered")}</p>
           </details>)}

@@ -223,7 +223,7 @@ export const DOC_GUIDES: ReadonlyArray<DocGuide> = [
             [
               { zh: 'plugin', en: 'plugin' },
               { zh: 'add <dir> | remove | list | enable | disable', en: 'add <dir> | remove | list | enable | disable' },
-              { zh: 'Tier-C 动态执行已冻结；仅保留已有配置读取', en: 'Tier-C execution frozen; installed configuration remains readable' },
+              { zh: '本地动态插件执行已冻结；仅保留已有配置读取', en: 'Dynamic local plugin execution is frozen; installed configuration remains readable' },
             ],
             [
               { zh: 'byok', en: 'byok' },
@@ -402,8 +402,8 @@ export const DOC_GUIDES: ReadonlyArray<DocGuide> = [
     slug: 'local-plugins',
     order: '04',
     shortTitle: {
-      zh: '三层插件架构 & MCP 桥接',
-      en: '3-Tier Plugins & MCP Bridge',
+      zh: '能力包、历史插件与 MCP 桥接',
+      en: 'Packs, Historical Plugins & MCP',
     },
     title: {
       zh: 'AI 工程能力与历史插件契约（动态执行已冻结）',
@@ -417,27 +417,27 @@ export const DOC_GUIDES: ReadonlyArray<DocGuide> = [
       {
         id: 'three-tiers',
         heading: {
-          zh: 'Tier A / B / C 三层能力边界',
-          en: 'Tier A / B / C Capability Architecture',
+          zh: '能力边界与本地隔离设计',
+          en: 'Capability Boundaries & Local Isolation',
         },
         paragraphs: [
           {
-            zh: '我们将领域知识包与可执行本地代码严格分层，既避免在 2C2G 云端运行不可信用户脚本的安全风险，又赋予本地本地电脑无限扩展能力：',
-            en: 'Declarative rubrics and executable code are cleanly separated across three tiers so untrusted scripts never run on the cloud server:',
+            zh: '我们将领域知识包与本地执行能力严格分层，既避免在 2C2G 云端运行不可信用户脚本的安全风险，又确保私有源码与凭据全程留在本地电脑：',
+            en: 'Declarative rubrics and local execution boundaries are strictly separated so untrusted scripts never run on the cloud server:',
           },
         ],
         bullets: [
           {
-            zh: 'Tier A — 官方旗舰包 (ai-engineering)：聚焦 LLM Harness、RAG 检索校准、Agent 状态机容错、防伪评测与推理缓存优化的深度工业级评分量表。',
-            en: 'Tier A — Flagship Pack (ai-engineering): Production rubrics covering Agent Harness, RAG grounding, fault-tolerant state machines, and KV-cache economics.',
+            zh: '官方旗舰包 (ai-engineering)：聚焦 LLM Harness、RAG 检索校准、Agent 状态机容错、防伪评测与推理缓存优化的深度工业级评分量表。',
+            en: 'Flagship Pack (ai-engineering): Production rubrics covering Agent Harness, RAG grounding, fault-tolerant state machines, and KV-cache economics.',
           },
           {
-            zh: 'Tier B — 自然语言创造模式 (NL Pack/Skill Creator)：在网页端用一句自然语言生成追问风格或岗位专项包，提供并排 Diff 预览与热加载回滚。',
-            en: 'Tier B — NL Pack/Skill Creator: Author custom rubrics or coaching skills in plain language with side-by-side Diff preview and instant hot-reload.',
+            zh: '自然语言定制 (NL Pack/Skill Creator)：在网页端用一句自然语言生成追问风格或岗位专项包，提供并排 Diff 预览与导出。',
+            en: 'NL Pack/Skill Creator: Author custom rubrics or coaching skills in plain language with side-by-side Diff preview and export.',
           },
           {
-            zh: 'Tier C — 本地零上云代码插件 (Zero-Cloud Local Plugins)：在本地电脑本地加载 Python 函数或 stdio MCP Server，源码与数据库 0 字节上云，云端若收到任何代码字段直接返回 403 CLOUD_PLUGIN_CODE_UPLOAD_FORBIDDEN。',
-            en: 'Tier C — Zero-Cloud Local Plugins: Execute Python modules or stdio MCP servers strictly on your desktop; cloud rejects code keys with 403 CLOUD_PLUGIN_CODE_UPLOAD_FORBIDDEN.',
+            zh: '历史本地插件契约（动态执行已冻结）：已有本地配置可读取，源码与数据库 0 字节上云，云端拒收任何可执行代码上传。',
+            en: 'Historical Local Plugin Contract (execution frozen): Existing local manifests remain readable with zero cloud code upload.',
           },
         ],
         keywords: ['ai-engineering', 'tier-a', 'tier-b', 'tier-c', 'CLOUD_PLUGIN_CODE_UPLOAD_FORBIDDEN'],
@@ -487,13 +487,13 @@ export const DOC_GUIDES: ReadonlyArray<DocGuide> = [
       {
         id: 'constant-gateway-kv-cache',
         heading: {
-          zh: '恒定单网关工具 call_local_plugin 与 94% Prefix KV Cache 保护',
-          en: 'Constant call_local_plugin Gateway & 94% Prefix KV-Cache Stability',
+          zh: '恒定单网关工具与 Prefix KV Cache 稳定复用',
+          en: 'Constant Tool Gateway & Prefix KV-Cache Stability',
         },
         paragraphs: [
           {
-            zh: '如果把用户随时启停的几十个本地 MCP 工具直接注入顶层 LLM tools 数组，每次插拔都会改变 System+Tools 前缀字节流，导致推理网关 Prefix KV Cache 100% 失效。InterviewBuddy 在顶层工具表永远只暴露唯一恒定工具 call_local_plugin(plugin_id, tool_name, arguments)（Schema SHA-256 锁定 ab7019bd...），并通过 describe_capabilities 在对话中按需懒披露在线插件签名，兼顾动态热插拔与 >90% 缓存命中率。',
-            en: 'Injecting dynamic local tools directly into the top-level LLM tools array invalidates Prefix KV Cache whenever plugins toggle. InterviewBuddy freezes a single top-level gateway tool call_local_plugin(plugin_id, tool_name, arguments) (frozen schema hash ab7019bd) and discloses online schemas lazily via describe_capabilities.',
+            zh: '如果把用户随时启停的几十个本地工具直接注入顶层 LLM tools 数组，每次变更都会破坏 System+Tools 前缀字节流，导致推理网关 Prefix KV Cache 失效。InterviewBuddy 在顶层保持恒定单网关工具 call_local_plugin 并按需懒披露在线能力描述，兼顾能力扩展与稳定的前缀缓存复用。',
+            en: 'Injecting dynamic local tools directly into the top-level LLM tools array invalidates Prefix KV Cache whenever tools toggle. InterviewBuddy keeps a constant top-level gateway tool call_local_plugin and discloses active capabilities lazily to preserve prefix cache reuse.',
           },
         ],
         keywords: ['call_local_plugin', 'describe_capabilities', 'kv cache', 'ab7019bd', 'prefix'],
