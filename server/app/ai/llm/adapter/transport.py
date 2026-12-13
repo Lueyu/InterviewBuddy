@@ -118,6 +118,58 @@ async def execute_transport_call(
     upstream_error_info: dict[str, str] | None = None
     outbound_reason_code: str | None = None
     try:
+        if str(cfg.get("transport") or "") == "edge_daemon":
+            from app.platform.runtime.edge_llm_bridge import dispatch_edge_llm_complete
+
+            ws_id_val = cfg.get("workspace_id") or call_meta.get("workspace_id")
+            edge_res = await dispatch_edge_llm_complete(
+                workspace_id=int(ws_id_val) if ws_id_val is not None else 0,
+                device_id=cfg.get("device_id"),
+                provider=str(cfg.get("provider") or "openai_compatible"),
+                model=str(cfg.get("model") or ""),
+                payload=payload,
+                stream=stream,
+                timeout=timeout if total_timeout is None else total_timeout,
+                on_content=on_content,
+                on_reasoning=on_reasoning,
+            )
+            if edge_res.get("ok"):
+                ok = True
+                content_out = edge_res.get("content") or ""
+                raw_tcs = edge_res.get("tool_calls") or []
+                if isinstance(raw_tcs, list) and raw_tcs:
+                    tool_calls_out = tuple(
+                        ToolCallItem(
+                            id=str(tc.get("id") or f"call_{idx}"),
+                            name=str((tc.get("function") or {}).get("name") or tc.get("name") or ""),
+                            arguments=str((tc.get("function") or {}).get("arguments") or tc.get("arguments") or "{}"),
+                        )
+                        for idx, tc in enumerate(raw_tcs)
+                        if isinstance(tc, Mapping)
+                    )
+                raw_usage = edge_res.get("usage")
+                if isinstance(raw_usage, Mapping):
+                    b_usage, s_usage, parsed_cache = extract_usage_metrics(raw_usage)
+                    billing_usage = b_usage
+                    validated_usage = s_usage
+                    cache_info = parsed_cache
+            else:
+                error_info = {
+                    "kind": "edge_daemon_error",
+                    "code": str(edge_res.get("error_code") or "DEVICE_OFFLINE"),
+                    "message": str(edge_res.get("message") or "本机守护进程模型调用失败"),
+                }
+            return {
+                "ok": ok,
+                "content_out": content_out,
+                "tool_calls_out": tool_calls_out,
+                "validated_usage": validated_usage,
+                "billing_usage": billing_usage,
+                "cache_info": cache_info,
+                "error_info": error_info,
+                "upstream_error_info": upstream_error_info,
+                "outbound_reason_code": outbound_reason_code,
+            }
         if stream:
             reader = ChatCompletionStream(
                 call_meta,

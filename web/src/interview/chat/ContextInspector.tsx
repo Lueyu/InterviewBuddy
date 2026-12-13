@@ -1295,7 +1295,7 @@ export function ContextInspector({
               )}
 
               <footer className="ia-inspector-foot">
-                <Link to="/settings" className="ia-inspector-link">
+                <Link to="/settings?tab=diagnostics" className="ia-inspector-link">
                   <Icon name="settings" size={14} />
                   <span>
                     {label("前往运行诊断与 OTel 链路", "Runtime Diagnostics & OTel Trace")}

@@ -180,6 +180,12 @@ async def resolve_turn_llm_config(pkg, turn, deadline: float):
     else:
         try:
             from app.ai.llm.model_registry import resolve_effective_llm_config
+            from app.platform.runtime.edge_llm_bridge import resolve_edge_daemon_llm
+            from app.platform.runtime.local_byok import resolve_local_byok_llm
+
+            local_direct = resolve_local_byok_llm(slot="primary") or resolve_edge_daemon_llm(ws_id, slot="primary")
+            if isinstance(local_direct, dict) and local_direct.get("api_key") and local_direct.get("model"):
+                return {**local_direct, "override_applied": True}
 
             async def _resolve_explicit_registry():
                 async with session_factory() as reg_session:

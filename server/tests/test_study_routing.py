@@ -70,6 +70,7 @@ def response(content):
 @pytest.mark.asyncio
 @pytest.mark.parametrize("language", ["en", "zh-CN"])
 @pytest.mark.parametrize("path", ["transport_failover", "artifact_repair", "manual_retry"])
+
 async def test_native_chat_envelope_uses_the_admitted_language_on_every_call(
     study, monkeypatch, db_session, test_workspace, language, path,
 ):
@@ -556,4 +557,4 @@ def test_b2_prompt_hygiene_neutral_domain_user_override_and_memory_header():
     assert "<session_memory>" in sys_text
 
 
-pytestmark = pytest.mark.usefixtures("mock_private_billing")
+pytestmark = [pytest.mark.usefixtures("mock_private_billing"), pytest.mark.usefixtures("self_hosted_source_runtime")]

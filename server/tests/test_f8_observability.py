@@ -54,6 +54,7 @@ async def test_span_and_metric_failure_preserve_response_and_charge(metered, mon
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize('storage_error',[True,False])
+@pytest.mark.usefixtures("self_hosted_source_runtime")
 async def test_config_failure_denies_env_fallback(monkeypatch, caplog, storage_error):
     from app import db
 

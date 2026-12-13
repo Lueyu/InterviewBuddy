@@ -131,23 +131,16 @@ export function DevicesPanel() {
 
         <div className="cp-tactile-pref-row">
           <div className="cp-tactile-pref-copy">
-            <label htmlFor="cp-device-byok-toggle">
-              {label("配对时同步我的云端 BYOK 模型密钥", "Sync workspace BYOK keys to device keychain")}
-            </label>
+            <strong>
+              {label("本机密钥零上云 · 终端直接配模型", "Local-Only Keys · Configure Models on Device")}
+            </strong>
             <p>
               {label(
-                "开启后设备可读取工作区模型配置并直连 OpenAI 兼容模型网关，分析源码不经云端中转；吊销设备后立即失效。",
-                "Allows your paired device to read workspace model settings and call your OpenAI-compatible gateway directly; revoked immediately on device removal.",
+                "配对后直接在本机终端运行 `interviewbuddy model setup` 将模型密钥写入系统 Keychain，密钥永不上传云端，并自动支持海外模型与本机 Ollama。",
+                "After pairing, run `interviewbuddy model setup` locally to store keys strictly in your OS Keychain — zero cloud storage, supports overseas & Ollama models.",
               )}
             </p>
           </div>
-          <HardwareToggle
-            id="cp-device-byok-toggle"
-            checked={byokConsent}
-            onChange={setByokConsent}
-            tactile={false}
-            label={label("同步云端 BYOK 密钥", "Sync workspace BYOK keys")}
-          />
         </div>
 
         {pairing && cmdPair && (
@@ -259,13 +252,6 @@ export function DevicesPanel() {
                   </div>
                   {!revoked && (
                     <div className="cp-device-item-actions">
-                      <HardwareToggle
-                        id={`cp-dev-byok-${dev.id}`}
-                        checked={dev.byok_sync_consented}
-                        onChange={(next) => void handleToggleByok(dev, next)}
-                        tactile={false}
-                        label={label("BYOK 同步", "BYOK sync")}
-                      />
                       {pendingRevokeId === dev.id ? (
                         <div className="cp-device-confirm-row">
                           <TactileButton

@@ -389,7 +389,7 @@ async def make_scripts(
             if (
                 isinstance(v5_cfg, dict)
                 and all(str(v5_cfg.get(field) or "").strip() for field in ("provider", "api_key", "base_url", "model"))
-                and (v5_source == "byok" or is_owner_workspace or allow_owner_llm)
+                and (v5_source in ("byok", "local_byok", "edge_daemon") or is_owner_workspace or allow_owner_llm)
             ):
                 config = {**config, **{k: v for k, v in v5_cfg.items() if v is not None}}
                 if not is_owner_workspace and v5_source != "byok" and shared_limit_cny is not None:

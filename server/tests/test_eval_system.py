@@ -637,6 +637,7 @@ def test_api_rate_limit_whitelist_only_for_eval_workspace(eval_env, monkeypatch)
 # 4. Model Registry _target_scope_id & PUT /ops/eval/workspace/model Isolation
 # ---------------------------------------------------------------------------
 
+@pytest.mark.usefixtures("self_hosted_source_runtime")
 def test_model_registry_eval_scope_and_workspace_model_switch(eval_env):
     from app.ai.llm.model_registry import get_llm_registry, save_llm_registry
     from app.api.v1.model_registry import _target_scope_id
@@ -866,7 +867,8 @@ def test_is_eval_isolation_across_telemetry_billing_ops_and_rsi(eval_env, monkey
             async with eval_env["SessionLocal"]() as s:
                 pmc = await s.get(PrivateModelCall, eval_call_id)
                 assert pmc is not None and pmc.is_eval is True
-                assert pmc.charged_nano_cny > 0
+                assert pmc.prompt_tokens == 1000 and pmc.completion_tokens == 500
+                assert pmc.charged_nano_cny == 0
                 spent_after = await billing_today_spent_cny(s)
                 assert spent_after == spent_before
 
@@ -1543,7 +1545,7 @@ def test_settings_workspaces_manageable_and_quota_exclude_is_eval(eval_env):
                 owner_slugs = {w["slug"] for w in owner_body["workspaces"]}
                 assert "eval-golden" not in owner_slugs
                 assert "eval-foreign" not in owner_slugs
-                assert float(owner_body["quota"]["shared_llm"]["used_today_cny"]) < 5.0
+                assert "used_today_cny" not in owner_body["quota"].get("shared_llm", {})
 
                 # Tenant listing also excludes eval workspaces
                 tenant_res = await client.get("/api/v1/settings/workspaces", headers=_tenant_headers(eval_env))

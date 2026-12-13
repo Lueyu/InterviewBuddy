@@ -41,6 +41,12 @@ from interviewbuddy_cli.local_policy import (
     set_policy_mode,
 )
 from interviewbuddy_cli.mcp_bridge import install_mcp_config, run_mcp_stdio_server
+from interviewbuddy_cli.model_setup import (
+    run_model_list,
+    run_model_remove,
+    run_model_setup_wizard,
+    run_model_test,
+)
 from interviewbuddy_cli.plugin_host import LocalPluginError, LocalPluginHost
 from interviewbuddy_cli.runtime_upgrade import perform_same_origin_self_upgrade
 from interviewbuddy_cli.selfhost import run_selfhost_down, run_selfhost_status, run_selfhost_up
@@ -51,11 +57,12 @@ from interviewbuddy_cli.state_db import (
     save_config,
 )
 
-console = Console()
+console = Console(legacy_windows=False)
 
 CLI_COMMAND_GROUPS: tuple[str, ...] = (
     "pair",
     "daemon",
+    "model",
     "agent",
     "policy",
     "research",
@@ -385,6 +392,30 @@ def _cmd_byok(args: argparse.Namespace, ib_home: Path, *, http_client: httpx.Cli
     return 0
 
 
+def _cmd_model(args: argparse.Namespace, ib_home: Path, *, http_client: httpx.Client | None = None) -> int:
+    _srv, _tok, kc = _load_auth(ib_home)
+    act = args.model_action
+    if act == "setup":
+        return run_model_setup_wizard(
+            ib_home,
+            kc,
+            console=console,
+            provider=args.provider,
+            api_key=args.api_key,
+            base_url=args.base_url,
+            model=args.model,
+            skip_test=bool(args.no_test),
+            http_client=http_client,
+        )
+    if act == "list":
+        return run_model_list(kc, console=console)
+    if act == "test":
+        return run_model_test(kc, console=console, provider=args.provider, http_client=http_client)
+    if act == "remove":
+        return run_model_remove(kc, console=console, provider=args.provider)
+    return 1
+
+
 def _cmd_mcp(args: argparse.Namespace, ib_home: Path) -> int:
     if args.mcp_action == "install":
         res = install_mcp_config(ib_home=ib_home, client=args.client, target_dir=args.target)
@@ -466,6 +497,21 @@ def build_parser() -> argparse.ArgumentParser:
     p_d_up.add_argument("--no-restart", action="store_true", help="Skip automatic daemon restart after upgrade")
     daemon_sub.add_parser("status", help="Inspect Edge WebSocket daemon status")
     daemon_sub.add_parser("install-autostart", help="Generate user-level OS autostart script")
+
+    # 2b. model (guided local-only model setup)
+    p_model = sub.add_parser("model", help="Guided local-only AI model setup (OS Keychain, never uploaded to cloud)")
+    model_sub = p_model.add_subparsers(dest="model_action", required=True)
+    p_m_setup = model_sub.add_parser("setup", help="Interactive 3-step guided model setup")
+    p_m_setup.add_argument("--provider", default=None)
+    p_m_setup.add_argument("--api-key", dest="api_key", default=None)
+    p_m_setup.add_argument("--base-url", dest="base_url", default=None)
+    p_m_setup.add_argument("--model", default=None)
+    p_m_setup.add_argument("--no-test", dest="no_test", action="store_true")
+    model_sub.add_parser("list", help="List locally configured models")
+    p_m_test = model_sub.add_parser("test", help="Test a locally configured model connection")
+    p_m_test.add_argument("--provider", default=None)
+    p_m_rm = model_sub.add_parser("remove", help="Remove a locally configured model (or all if omitted)")
+    p_m_rm.add_argument("provider", nargs="?", default=None)
 
     # 3. agent
     p_agent = sub.add_parser("agent", help="Local ReAct self-diagnosis and self-repair Edge Agent (`doctor` or free-form goal)")
@@ -630,6 +676,8 @@ def main(argv: Sequence[str] | None = None, *, http_client: httpx.Client | None 
         return _cmd_pair(args, ib_home, http_client=http_client)
     if cmd == "daemon":
         return _cmd_daemon(args, ib_home, http_client=http_client)
+    if cmd == "model":
+        return _cmd_model(args, ib_home, http_client=http_client)
     if cmd == "agent":
         return _cmd_agent(args, ib_home, http_client=http_client)
     if cmd == "policy":

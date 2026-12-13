@@ -19,6 +19,9 @@ from app.ai.llm.presets import (
 )
 from app.config import get_settings
 from app.platform.auth.secret_storage import SecretStorageError, open_setting, seal_setting
+from app.platform.runtime.edge_llm_bridge import resolve_edge_daemon_llm
+from app.platform.runtime.local_byok import resolve_local_byok_llm
+from app.platform.runtime.profile import get_profile_defaults
 
 LLM_REGISTRY_VERSION = 2
 LLM_REGISTRY_SETTING_KEY = "llm_registry"
@@ -80,15 +83,12 @@ def _normalize_model_entry(
     if not model_name:
         return None
     pinfo = preset_models.get(model_name, {})
-    price = find_preset_price(provider, base_url, model_name) or {}
     return {
         "id": make_model_entry_id(provider_id, model_name),
         "model": model_name,
         "label": str(raw_model.get("label") or pinfo.get("label") or model_name).strip(),
         "enabled": bool(raw_model.get("enabled", True)),
         "capabilities": _normalize_capabilities(model_name, raw_model.get("capabilities")),
-        "input_cny_per_million": str(raw_model.get("input_cny_per_million") or raw_model.get("input_cny") or pinfo.get("input_cny_per_million") or price.get("input_cny_per_million") or "").strip(),
-        "output_cny_per_million": str(raw_model.get("output_cny_per_million") or raw_model.get("output_cny") or pinfo.get("output_cny_per_million") or price.get("output_cny_per_million") or "").strip(),
     }
 
 
@@ -198,10 +198,26 @@ def _extract_slot_tuple(
     return None
 
 
+async def _is_eval_workspace(session: AsyncSession, workspace_id: int | None) -> bool:
+    if workspace_id is None:
+        return False
+    from app.models.workspace import Workspace
+
+    val = await session.scalar(select(Workspace.is_eval).where(Workspace.id == workspace_id))
+    return bool(val)
+
+
 async def _load_registry_from_session_with_origin(
     session: AsyncSession, workspace_id: int | None
 ) -> tuple[dict[str, Any], Literal["registry", "legacy", "env", "empty"]]:
     from app.models import AppSetting
+
+    if not get_profile_defaults().allows_cloud_byok_persistence and not await _is_eval_workspace(session, workspace_id):
+        if workspace_id is None:
+            env_cfg = resolve_llm_config(get_settings())
+            if env_cfg.get("provider") and (env_cfg.get("api_key") or env_cfg.get("model")):
+                return normalize_llm_registry_payload(env_cfg), "env"
+        return normalize_llm_registry_payload(None), "empty"
 
     storage_key = LLM_REGISTRY_SETTING_KEY if workspace_id is None else workspace_llm_registry_key(workspace_id)
     row = (await session.execute(select(AppSetting).where(AppSetting.key == storage_key))).scalar_one_or_none()
@@ -244,6 +260,9 @@ async def get_llm_registry(workspace_id: int | None = None, *, session: AsyncSes
 
 async def _persist_registry_with_session(session: AsyncSession, normalized: dict[str, Any], *, workspace_id: int | None) -> None:
     from app.models import AppSetting
+
+    if not get_profile_defaults().allows_cloud_byok_persistence and not await _is_eval_workspace(session, workspace_id):
+        return
 
     storage_key = LLM_REGISTRY_SETTING_KEY if workspace_id is None else workspace_llm_registry_key(workspace_id)
     sealed_reg = seal_setting(_seal_context_key(storage_key), normalized)
@@ -307,6 +326,20 @@ async def resolve_effective_llm_config(
     workspace_id: int | None = None, *, slot: Literal["primary", "fast"] = "primary", override_model_id: str | None = None, is_owner: bool = True, session: AsyncSession | None = None
 ) -> dict[str, Any]:
     """Resolve effective LLM credentials + capabilities for primary/fast slot or per-turn override."""
+    clean_override = str(override_model_id or "").strip() or None
+    if clean_override and clean_override.startswith("edge::"):
+        edge_explicit = resolve_edge_daemon_llm(workspace_id, slot=slot, override_model_id=clean_override)
+        if edge_explicit is not None:
+            return edge_explicit
+    if clean_override and clean_override.startswith("local::"):
+        local_explicit = resolve_local_byok_llm(slot=slot, override_model_id=clean_override)
+        if local_explicit is not None:
+            return local_explicit
+    if (local_hit := resolve_local_byok_llm(slot=slot, override_model_id=clean_override)) is not None:
+        return local_hit
+    if (edge_hit := resolve_edge_daemon_llm(workspace_id, slot=slot, override_model_id=clean_override)) is not None:
+        return edge_hit
+
     ws_reg: dict[str, Any] | None = None
     ws_origin: Literal["registry", "legacy", "env", "empty"] = "empty"
     if workspace_id is not None:
@@ -351,7 +384,7 @@ async def resolve_effective_llm_config(
             async with SessionLocal() as owned:
                 global_reg, global_origin = await _load_registry_from_session_with_origin(owned, None)
         global_source = "shared"
-        global_extra = {"daily_limit_cny": sharing["per_workspace_daily_limit_cny"]}
+        global_extra = None
         return global_reg, global_source, global_extra
 
     def _unavailable() -> dict[str, Any]:

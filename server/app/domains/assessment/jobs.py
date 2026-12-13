@@ -33,17 +33,15 @@ def scoring_route(inputs):
 def scoring_config(base, route):
     if route != 'study_strong':
         return base
+    if base.get('source') in ('local_byok', 'edge_daemon'):
+        return base if base.get('model') and base.get('api_key') else {'provider': '', 'model': '', 'base_url': '', 'api_key': ''}
     if base.get('source') in ('byok', 'none', 'shared'):
         from app.config import get_settings
         selected = get_settings().study_strong_model
-        # Never send a tenant's key to a different provider or use an unqualified
-        # primary model as the strong judge for independent retests.
         if selected and base.get('source') != 'none' and base.get('model') == selected:
             return base
         return {'provider': '', 'model': '', 'base_url': '', 'api_key': ''}
     from app.domains.study.routing_policy import profile
-    # A missing deep model fails through the normal NOT_CONFIGURED worker path.
-    # No silent substitution of a lower-quality judge on an evidence-producing run.
     return profile(base, 'strong') or {'provider': '', 'model': '', 'base_url': '', 'api_key': ''}
 
 
@@ -104,12 +102,14 @@ async def enqueue(session, ws, exam, *, mode='OFFICIAL'):
     cfg = scoring_config(cfg, route)
     exam.scoring_generation=(exam.scoring_generation or 0)+1
     trace=await start_trace(session,ws.id,'assessment_scoring',f'评分：{exam.title}',trigger='user',trigger_ref=f'exam:{exam.id}')
+    from app.platform.runtime.local_byok import get_request_local_byok
     run_meta = {'scoring_route':route,'model':cfg.get('model'),'provider':cfg.get('provider'),'cost_known':False,
                 'raw_response_visibility':'private_database_only','prompt_version':JUDGE_PROMPT_VERSION,
                 'version_semantics':{
                     'question_version':'outer immutable question snapshot fingerprint, including rubric and question metadata',
                     'rubric.question_version':'question material identity bound by the rubric author/compiler; not the outer snapshot hash'},
-                'question_count':len(inputs)}
+                'question_count':len(inputs),
+                'ephemeral_local_byok': bool(cfg.get('source') == 'local_byok' and get_request_local_byok() is not None)}
     if corr_id := current_correlation_id():
         run_meta['correlation_id'] = corr_id
     if trace_hdr := current_trace_id():
@@ -173,19 +173,24 @@ async def lock_run(session, run_id, *, skip_locked=False):
     return run,exam
 
 
-async def claim_step(session, owner, lease_seconds=45, at=None):
+async def claim_step(session, owner, lease_seconds=45, at=None, *, only_run_id: int | None = None):
     at=at or now()
     await session.execute(text('SELECT pg_advisory_xact_lock(20261117, 0)'))
-    for model in (ScoringStep,AnalysisStep):
-        if await session.scalar(select(model.id).where(model.status=='RUNNING',model.lease_expires_at>at).limit(1)):
-            await session.commit();return None
-    rows=(await session.execute(select(ScoringStep.id,ScoringRun.id).join(ScoringRun).where(
+    if only_run_id is None:
+        for model in (ScoringStep,AnalysisStep):
+            if await session.scalar(select(model.id).where(model.status=='RUNNING',model.lease_expires_at>at).limit(1)):
+                await session.commit();return None
+    q = select(ScoringStep.id,ScoringRun.id).join(ScoringRun).where(
         ScoringRun.status.in_(ACTIVE),ScoringStep.status.in_(('QUEUED','RETRY_WAIT','RUNNING')))
-        .order_by(ScoringRun.id,ScoringStep.order_no))).all()
+    if only_run_id is not None:
+        q = q.where(ScoringRun.id == only_run_id)
+    rows=(await session.execute(q.order_by(ScoringRun.id,ScoringStep.order_no))).all()
     for step_id,run_id in rows:
         run,exam=await lock_run(session,run_id,skip_locked=True)
         if not run or run.status not in ACTIVE or exam.active_scoring_run_id!=run.id or \
             exam.scoring_generation!=run.generation or exam.status in ('ABORTED','COMPLETED'):continue
+        if only_run_id is None and (run.meta or {}).get('ephemeral_local_byok'):
+            continue
         step=await session.scalar(select(ScoringStep).where(ScoringStep.id==step_id,ScoringStep.run_id==run.id)
             .with_for_update(skip_locked=True).execution_options(populate_existing=True))
         if not step or step.status not in ('QUEUED','RETRY_WAIT','RUNNING') or step.next_retry_at and step.next_retry_at>at:continue

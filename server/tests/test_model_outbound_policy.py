@@ -236,6 +236,7 @@ async def test_real_tls_verifies_original_hostname_and_rejects_wrong_certificate
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("self_hosted_source_runtime")
 async def test_http_settings_refuses_request_side_exception_and_sanitizes_dns_error(monkeypatch, db_session, secrets_key):
     from fastapi import FastAPI
 
@@ -412,6 +413,7 @@ async def test_redirect_does_not_forward_key(monkeypatch, stream):
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("self_hosted_source_runtime")
 async def test_settings_save_and_test_errors_are_safe_and_have_no_write(monkeypatch, db_session, secrets_key):
     from app.api.v1 import settings as api
     from app.ai.llm import adapter as llm

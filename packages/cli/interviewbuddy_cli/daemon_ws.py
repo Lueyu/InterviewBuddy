@@ -8,7 +8,6 @@ and Tier-C zero-cloud local plugin execution.
 from __future__ import annotations
 
 import asyncio
-import ctypes
 import inspect
 import json
 import logging
@@ -46,6 +45,7 @@ from interviewbuddy_cli.auth_ladder import resolve_git_auth
 from interviewbuddy_cli.device_agent import DeviceAgentWorker, _safe_clone_slug
 from interviewbuddy_cli.grill import run_research
 from interviewbuddy_cli.host_policy import evaluate_host_policy
+from interviewbuddy_cli.daemon_llm_proxy import execute_local_llm_rpc, list_local_model_descriptors
 from interviewbuddy_cli.keychain import KeychainStore
 from interviewbuddy_cli.local_policy import (
     MANAGED_REPOS_DIR_NAME,
@@ -94,6 +94,7 @@ SUPPORTED_RPC_METHODS: frozenset[str] = frozenset(
         "fast_search",
         "git_forensics",
         "list_tree",
+        "llm_complete",
         "local_diagnose",
         "read_skeletons",
         "read_slices",
@@ -141,6 +142,8 @@ def _is_pid_running(pid: int | None) -> bool:
         return False
     if sys.platform == "win32":
         try:
+            import ctypes
+
             kernel32 = ctypes.windll.kernel32
             process_query_limited_information = 0x1000
             still_active = 259
@@ -213,6 +216,7 @@ class EdgeDaemonWsClient:
         self.server_url = (server_url or str(cfg.get("server_url") or "http://127.0.0.1:8000")).rstrip("/")
         self.ws_url = derive_ws_url(self.server_url)
         kc = KeychainStore(fallback_path=self.ib_home / ".credentials")
+        self.keychain = kc
         self.device_token = (device_token or kc.get_secret("device_token") or "").strip()
         if not self.device_token:
             raise RuntimeError("Device is not paired (`device_token` missing). Run `interviewbuddy pair <code>`.")
@@ -301,11 +305,13 @@ class EdgeDaemonWsClient:
                 "git",
                 "wss",
                 "local_plugins",
+                "local_llm_proxy",
                 "heterogeneous_docs",
                 "readonly_exec",
                 "source_disclosure_v1",
             ],
             "plugins": self.plugin_host.export_public_manifests(),
+            "local_models": list_local_model_descriptors(self.keychain),
         }
 
     async def _send_roots_sync(self) -> None:
@@ -568,10 +574,25 @@ class EdgeDaemonWsClient:
             if fut is not None and not fut.done():
                 fut.set_result(decision)
             return
+        if mtype == "rpc_cancel":
+            cancel_id = str(msg.get("request_id") or "")
+            pending_task = self._rpc_tasks.pop(cancel_id, None) if hasattr(self, "_rpc_tasks") else None
+            if pending_task is not None and not pending_task.done():
+                pending_task.cancel()
+            return
         if mtype == "rpc_request":
+            req_id = str(msg.get("request_id") or "")
             task = asyncio.create_task(self._handle_rpc_request(msg))
             self._active_tasks.add(task)
-            task.add_done_callback(self._active_tasks.discard)
+            if not hasattr(self, "_rpc_tasks"):
+                self._rpc_tasks: dict[str, asyncio.Task[Any]] = {}
+            if req_id:
+                self._rpc_tasks[req_id] = task
+            def _cleanup(done_task: asyncio.Task[Any], rid: str = req_id) -> None:
+                self._active_tasks.discard(done_task)
+                if rid and getattr(self, "_rpc_tasks", {}).get(rid) is done_task:
+                    self._rpc_tasks.pop(rid, None)
+            task.add_done_callback(_cleanup)
 
     async def _await_cross_device_ask_approval(
         self,
@@ -646,6 +667,30 @@ class EdgeDaemonWsClient:
             return
 
         try:
+            if method == "llm_complete":
+                async def _emit_delta(delta: dict[str, Any]) -> None:
+                    await self._send_json({"type": "rpc_stream", "request_id": request_id, "delta": delta})
+
+                timeout_s = max(10.0, float(frame.get("timeout_ms") or 150_000) / 1000.0)
+                llm_res = await execute_local_llm_rpc(
+                    self.keychain,
+                    params=params,
+                    send_stream_delta=_emit_delta,
+                    timeout=timeout_s,
+                )
+                if llm_res.get("_rpc_error"):
+                    await self._send_json(
+                        {
+                            "type": "rpc_error",
+                            "request_id": request_id,
+                            "error_code": str(llm_res.get("error_code") or "LOCAL_LLM_ERROR"),
+                            "message": str(llm_res.get("message") or "本机模型调用失败。"),
+                        }
+                    )
+                else:
+                    await self._send_json({"type": "rpc_result", "request_id": request_id, "result": llm_res})
+                return
+
             arg_chk = scan_arguments_for_blocked_paths(params, home_dir=self.home_dir)
             if not arg_chk.allowed:
                 await self._send_json(

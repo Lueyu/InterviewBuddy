@@ -117,9 +117,9 @@ test("ConfigCard submits masked LLM API key directly to encrypted settings endpo
   await act(async () => {
     await form.props.onSubmit({ preventDefault() {} });
   });
-  assert.equal(putCalls.length, 1);
-  assert.equal(putCalls[0][0], "/settings/models/providers/deepseek");
-  assert.equal(putCalls[0][1].api_key, "sk-test-1234567890abcdef");
+  assert.equal(putCalls.length, 0, "LLM API key must NEVER be pushed to cloud DB");
+  const savedLocalRaw = globalThis.localStorage.getItem("ib.local_byok.v1");
+  assert.ok(savedLocalRaw && savedLocalRaw.includes("sk-test-1234567890abcdef"), "LLM API key must be stored strictly in local browser vault");
 
   // 2. Audit receipt Undo button
   const receivedEffects = [];

@@ -38,7 +38,8 @@ const destinations = [
   { to: "/exam", icon: "target", zh: "严肃考核场", mobileZh: "随身速测", en: "Assessment Arena", mobileEn: "Quick Test" },
   { to: "/twin", icon: "user", zh: "数字分身 & JD", mobileZh: "分身", en: "Digital Twin & JD", mobileEn: "Twin" },
   { to: "/library", icon: "folder", zh: "题库 · 笔记 · 播客", mobileZh: "防线·播客", en: "Bank · Notes · Podcast", mobileEn: "Defense" },
-  { to: "/plugins", icon: "settings", zh: "插件与本地边缘", mobileZh: "插件", en: "Plugins & Edge", mobileEn: "Plugins" },
+  { to: "/plugins", icon: "terminal", zh: "插件与本地边缘", mobileZh: "插件", en: "Plugins & Edge", mobileEn: "Plugins" },
+  { to: "/settings", icon: "settings", zh: "模型与设置", mobileZh: "设置", en: "Models & Settings", mobileEn: "Settings" },
 ] as const;
 
 const mobileCompanionDestinations = [
@@ -77,13 +78,11 @@ function matchDestinationIndex(pathname: string): number {
   if (pathname === "/library" || pathname.startsWith("/library/")) {
     return 3;
   }
-  if (
-    pathname === "/plugins" ||
-    pathname.startsWith("/plugins/") ||
-    pathname === "/settings" ||
-    pathname.startsWith("/settings/")
-  ) {
+  if (pathname === "/plugins" || pathname.startsWith("/plugins/")) {
     return 4;
+  }
+  if (pathname === "/settings" || pathname.startsWith("/settings/")) {
+    return 5;
   }
   if (pathname === "/chat" || pathname.startsWith("/chat/")) {
     return 0;

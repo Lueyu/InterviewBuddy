@@ -1,0 +1,219 @@
+"""Edge WSS streaming LLM proxy dispatch and non-secret local model discovery."""
+from __future__ import annotations
+
+import asyncio
+from collections.abc import Awaitable, Callable, Mapping, Sequence
+import inspect
+import time
+from typing import Any
+from uuid import uuid4
+
+from app.domains.devices.ws_protocol import EdgeWsConnection, PendingRpc, offline_error
+from app.platform.runtime.edge_llm_bridge import register_edge_llm_provider
+
+_FORBIDDEN_MODEL_SECRET_KEYS = frozenset({"api_key", "key", "secret", "token", "password", "authorization"})
+
+
+def sanitize_edge_local_models(
+    raw_models: Sequence[Mapping[str, Any]] | None,
+    *,
+    device_id: int,
+    device_name: str,
+) -> list[dict[str, Any]]:
+    """Strip any secret keys and normalize local model descriptors announced by Edge Daemon."""
+    cleaned: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for raw in (raw_models or ())[:32]:
+        if not isinstance(raw, Mapping):
+            continue
+        provider = str(raw.get("provider") or "openai_compatible").strip().lower()[:64]
+        model = str(raw.get("model") or "").strip()[:160]
+        if not provider or not model:
+            continue
+        entry_id = f"edge::{device_id}::{provider}::{model}"
+        if entry_id in seen:
+            continue
+        seen.add(entry_id)
+        caps = raw.get("capabilities") if isinstance(raw.get("capabilities"), Mapping) else {}
+        cleaned.append(
+            {
+                "id": entry_id,
+                "provider": provider,
+                "provider_id": f"edge-{provider}",
+                "provider_name": str(raw.get("provider_name") or provider)[:80],
+                "model": model,
+                "label": str(raw.get("label") or f"{provider} / {model}")[:160],
+                "base_url_host": str(raw.get("base_url_host") or "")[:200],
+                "enabled": True,
+                "has_key": True,
+                "is_default": bool(raw.get("is_default", False)),
+                "is_fast": bool(raw.get("is_fast", False)),
+                "capabilities": {
+                    "vision": bool(caps.get("vision", False)),
+                    "native_pdf": bool(caps.get("native_pdf", False)),
+                    "reasoning": bool(caps.get("reasoning", False)),
+                },
+                "storage": "local_keychain",
+                "transport": "edge_daemon",
+                "device_id": device_id,
+                "device_name": device_name,
+            }
+        )
+    if cleaned and not any(m["is_default"] for m in cleaned):
+        cleaned[0]["is_default"] = True
+    return cleaned
+
+
+def list_workspace_edge_models(hub: Any, workspace_id: int) -> list[dict[str, Any]]:
+    conns: list[EdgeWsConnection] = sorted(
+        (c for c in hub._connections.values() if c.workspace_id == workspace_id),
+        key=lambda c: c.last_seen_at,
+        reverse=True,
+    )
+    out: list[dict[str, Any]] = []
+    for conn in conns:
+        if conn.rpc_methods and "llm_complete" not in conn.rpc_methods:
+            continue
+        out.extend(list(conn.local_models))
+    return out
+
+
+async def dispatch_edge_llm_via_hub(
+    hub: Any,
+    *,
+    workspace_id: int,
+    device_id: int | None = None,
+    provider: str,
+    model: str,
+    payload: Mapping[str, Any],
+    stream: bool = False,
+    timeout: float = 120.0,
+    on_content: Callable[[str], Awaitable[None] | None] | None = None,
+    on_reasoning: Callable[[str], Awaitable[None] | None] | None = None,
+) -> dict[str, Any]:
+    conn: EdgeWsConnection | None = hub._select_online_connection(
+        workspace_id=workspace_id,
+        device_id=device_id,
+    )
+    if conn is None:
+        return offline_error("本机守护进程未在线，请先在终端运行 `interviewbuddy daemon start`。")
+    if conn.rpc_methods and "llm_complete" not in conn.rpc_methods:
+        return {
+            "ok": False,
+            "error_code": "DAEMON_UPGRADE_REQUIRED",
+            "message": "当前本机守护进程版本较旧，不支持本地模型代理，请升级并重启：`interviewbuddy daemon upgrade`。",
+        }
+
+    eff_ms = max(5_000, int(min(timeout, 300.0) * 1000))
+    request_id = f"rpc_{uuid4().hex[:16]}"
+    loop = asyncio.get_running_loop()
+    fut: asyncio.Future[dict[str, Any]] = loop.create_future()
+    delta_queue: asyncio.Queue[dict[str, Any] | None] = asyncio.Queue()
+
+    def _on_stream(delta: dict[str, Any]) -> None:
+        try:
+            delta_queue.put_nowait(delta)
+        except Exception:
+            pass
+
+    hub._pending_rpcs[request_id] = PendingRpc(
+        request_id=request_id,
+        conn_token=conn.conn_token,
+        device_id=conn.device_id,
+        future=fut,
+        on_stream=_on_stream,
+    )
+
+    async def _drain_deltas() -> None:
+        while True:
+            item = await delta_queue.get()
+            if item is None:
+                return
+            content_chunk = item.get("content")
+            reasoning_chunk = item.get("reasoning")
+            if isinstance(content_chunk, str) and content_chunk and on_content is not None:
+                res = on_content(content_chunk)
+                if inspect.isawaitable(res):
+                    await res
+            if isinstance(reasoning_chunk, str) and reasoning_chunk and on_reasoning is not None:
+                res = on_reasoning(reasoning_chunk)
+                if inspect.isawaitable(res):
+                    await res
+
+    drain_task = asyncio.create_task(_drain_deltas())
+    rpc_params = {
+        "provider": provider,
+        "model": model,
+        "payload": dict(payload),
+        "stream": bool(stream),
+    }
+    started = time.perf_counter()
+    try:
+        await conn.send_json(
+            {
+                "type": "rpc_request",
+                "request_id": request_id,
+                "method": "llm_complete",
+                "params": rpc_params,
+                "timeout_ms": eff_ms,
+            }
+        )
+    except Exception:
+        hub._pending_rpcs.pop(request_id, None)
+        delta_queue.put_nowait(None)
+        await drain_task
+        hub.unregister_connection(conn.device_id, conn.conn_token)
+        return offline_error("本机守护进程连接已中断，请确认 `interviewbuddy daemon status`。")
+
+    try:
+        outcome = await asyncio.wait_for(fut, timeout=eff_ms / 1000.0)
+    except (asyncio.TimeoutError, asyncio.CancelledError):
+        try:
+            await conn.send_json({"type": "rpc_cancel", "request_id": request_id})
+        except Exception:
+            pass
+        if isinstance(asyncio.current_task(), asyncio.Task) and asyncio.current_task().cancelling():  # type: ignore[union-attr]
+            raise
+        return {
+            "ok": False,
+            "error_code": "EDGE_RPC_TIMEOUT",
+            "message": f"本机守护进程调用模型超时（>{int(timeout)}s），请检查本机网络或模型代理设置。",
+        }
+    finally:
+        hub._pending_rpcs.pop(request_id, None)
+        delta_queue.put_nowait(None)
+        try:
+            await drain_task
+        except Exception:
+            pass
+
+    if not outcome.get("ok"):
+        return {
+            "ok": False,
+            "error_code": str(outcome.get("error_code") or "EDGE_LLM_ERROR"),
+            "message": str(outcome.get("message") or "本机守护进程模型调用失败。"),
+            "elapsed_ms": int((time.perf_counter() - started) * 1000),
+        }
+    res = outcome.get("result") if isinstance(outcome.get("result"), dict) else {}
+    return {
+        "ok": True,
+        "content": str(res.get("content") or ""),
+        "tool_calls": res.get("tool_calls") or [],
+        "usage": res.get("usage"),
+        "elapsed_ms": int((time.perf_counter() - started) * 1000),
+    }
+
+
+def register_hub_with_llm_bridge(hub: Any) -> None:
+    register_edge_llm_provider(
+        list_models=lambda ws_id: list_workspace_edge_models(hub, ws_id),
+        stream_complete=lambda **kwargs: dispatch_edge_llm_via_hub(hub, **kwargs),
+    )
+
+
+__all__ = [
+    "dispatch_edge_llm_via_hub",
+    "list_workspace_edge_models",
+    "register_hub_with_llm_bridge",
+    "sanitize_edge_local_models",
+]

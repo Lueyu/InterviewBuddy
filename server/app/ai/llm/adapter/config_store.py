@@ -20,6 +20,9 @@ from app.ai.llm.model_registry import (
     workspace_llm_registry_key,
 )
 from app.platform.auth.secret_storage import SecretStorageError, open_setting
+from app.platform.runtime.edge_llm_bridge import resolve_edge_daemon_llm
+from app.platform.runtime.local_byok import resolve_local_byok_llm
+from app.platform.runtime.profile import get_profile_defaults
 
 def _pkg():
     return sys.modules[__package__]
@@ -36,9 +39,23 @@ async def _read_setting_row(session: AsyncSession | None, key: str):
 
 
 async def get_llm_config(*, session: AsyncSession | None = None, slot: Literal["primary", "fast"] = "primary") -> dict[str, Any]:
-    """返回 {provider, api_key, base_url, model, source}; source ∈ db|env|none。"""
+    """返回 {provider, api_key, base_url, model, source}; 优先请求级本机 BYOK，其次仅在 self_hosted 读库，否则读部署 .env。"""
+    local_hit = resolve_local_byok_llm(slot=slot)
+    if local_hit is not None:
+        return local_hit
     cfg = _pkg().get_settings()
     merged = _pkg().resolve_llm_config(cfg)
+    if not get_profile_defaults().allows_cloud_byok_persistence:
+        from app.db import SessionLocal
+        from app.platform.runtime.recovery_control import require_normal
+
+        if session is not None:
+            await require_normal(session)
+        else:
+            async with SessionLocal() as owned:
+                await require_normal(owned)
+        set_llm_config_cache(merged)
+        return merged
     try:
         from app.db import SessionLocal
         from app.models import AppSetting
@@ -107,21 +124,12 @@ def workspace_llm_setting_key(workspace_id: int) -> str:
 
 
 async def get_llm_sharing_config(*, session: AsyncSession | None = None) -> dict[str, Any]:
-    """Return owner-controlled sharing policy for non-owner registered workspaces."""
-    cfg = _pkg().get_settings()
-    default = {
-        "enabled": False,
-        "per_workspace_daily_limit_cny": str(cfg.private_llm_daily_budget_cny or "100"),
-    }
+    """Return owner-controlled sharing policy for non-owner registered workspaces (no monetary caps)."""
+    default = {"enabled": False}
     try:
         row = await _read_setting_row(session, LLM_SHARING_SETTING_KEY)
         if row and isinstance(row.value, dict):
-            return {
-                "enabled": bool(row.value.get("enabled", False)),
-                "per_workspace_daily_limit_cny": str(
-                    row.value.get("per_workspace_daily_limit_cny") or default["per_workspace_daily_limit_cny"]
-                ),
-            }
+            return {"enabled": bool(row.value.get("enabled", False))}
     except Exception:
         return default
     return default
@@ -134,8 +142,14 @@ async def get_workspace_llm_config(
     session: AsyncSession | None = None,
     slot: Literal["primary", "fast"] = "primary",
 ) -> dict[str, Any]:
-    """Resolve effective LLM config for a workspace: BYOK (`llm_registry` / `llm`) -> Owner/Shared default -> none."""
-    if workspace_id is not None:
+    """Resolve effective LLM config: Browser-Local BYOK -> Edge Daemon Local Keychain -> (self_hosted DB) -> Owner/Shared .env -> none."""
+    local_hit = resolve_local_byok_llm(slot=slot)
+    if local_hit is not None:
+        return local_hit
+    edge_hit = resolve_edge_daemon_llm(workspace_id, slot=slot)
+    if edge_hit is not None:
+        return edge_hit
+    if workspace_id is not None and get_profile_defaults().allows_cloud_byok_persistence:
         reg_key = workspace_llm_registry_key(workspace_id)
         try:
             reg_row = await _read_setting_row(session, reg_key)
@@ -197,7 +211,6 @@ async def get_workspace_llm_config(
             return {
                 **global_cfg,
                 "source": "shared",
-                "daily_limit_cny": sharing["per_workspace_daily_limit_cny"],
             }
 
     return {"provider": "", "base_url": "", "model": "", "api_key": "", "source": "none"}

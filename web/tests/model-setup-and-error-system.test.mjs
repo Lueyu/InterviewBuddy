@@ -187,7 +187,7 @@ test("ErrorNotice renders minimalist alert and opens ErrorDetailModal with copya
   }
 });
 
-test("InterviewSettings 7 provider cards (including Anthropic), paste-key connect, and MODEL_PRICE_REQUIRED billing jump", async () => {
+test("InterviewSettings guided local BYOK setup renders provider chips (including Anthropic/Gemini/DeepSeek), tests via /settings/local-byok/test, and persists strictly locally", async () => {
   const env = setupBrowserEnv();
   setLocale("zh-CN");
   const requests = [];
@@ -199,68 +199,33 @@ test("InterviewSettings 7 provider cards (including Anthropic), paste-key connec
     const body = options.body ? JSON.parse(String(options.body)) : undefined;
     requests.push({ path, method, body });
 
-    if (path.endsWith("/settings/llm") && method === "GET") {
+    if (path.endsWith("/settings/models") && method === "GET") {
       return Response.json({
-        active: false,
-        provider: null,
-        base_url: null,
-        model: null,
-        api_key_set: false,
-        source: "none",
-        preset_id: "deepseek",
-        billing: {
-          daily_budget_cny: "10",
-          spent_today_cny: 0,
-          billing_mode: "metered",
-          price_source: "preset",
-          input_cny_per_million: "2",
-          output_cny_per_million: "8",
-        },
+        default_model_id: null,
+        fast_model_id: null,
+        models: [],
+        browser_models: [],
+        edge_models: [],
+        server_models: [],
+        local_byok_only: true,
+        has_legacy_cloud_keys: false,
       });
     }
-    if (path.endsWith("/settings/llm/test") && method === "POST") {
+    if (path.endsWith("/settings/local-byok/test") && method === "POST") {
       if (testScenario === "anthropic_ok") {
         return Response.json({
           ok: true,
-          saved: true,
           latency_ms: 88,
           model: body.model,
-          config: {
-            active: true,
-            provider: body.provider,
-            base_url: body.base_url,
-            model: body.model,
-            api_key_set: true,
-            source: "db",
-            preset_id: "anthropic",
-          },
+          provider: body.provider,
+          storage: "browser_local",
         });
       }
-      if (testScenario === "price_required") {
-        return new Response(
-          JSON.stringify({
-            detail: { code: "MODEL_PRICE_REQUIRED", message: "模型 deepseek-v4.1-flash 尚未配置单价，无法启动计费调用。" },
-            code: "MODEL_PRICE_REQUIRED",
-            message: "模型 deepseek-v4.1-flash 尚未配置单价，无法启动计费调用。",
-            request_id: "feedface0123456789abcdef01234567",
-            error: {
-              code: "MODEL_PRICE_REQUIRED",
-              category: "billing",
-              title: "缺少模型单价配置",
-              message: "模型 deepseek-v4.1-flash 尚未配置单价，无法启动计费调用。",
-              hint: "请在模型高级设置中填写输入/输出单价，或勾选“仅统计 token，不设金额上限”后再试。",
-              action: { type: "open_billing_config", label: "配置单价 / 开启仅统计 Token" },
-              retryable: false,
-              retry_after: null,
-              status: 503,
-              details: { provider: "deepseek", model: "deepseek-v4.1-flash", base_url: "https://api.deepseek.com" },
-              request_id: "feedface0123456789abcdef01234567",
-            },
-          }),
-          { status: 503, headers: { "Content-Type": "application/json" } },
-        );
-      }
-      return Response.json({ ok: true, saved: true, latency_ms: 95, model: body.model });
+      return Response.json({
+        ok: false,
+        error: "Anthropic 密钥鉴权失败",
+        hint: "请检查密钥或切换至本机守护进程。",
+      });
     }
     if (path.endsWith("/settings/overview")) {
       return Response.json({ account: { display_name: "Lueyu", email: "lueyu@example.com" }, counts: { memory: 0 } });
@@ -287,46 +252,48 @@ test("InterviewSettings 7 provider cards (including Anthropic), paste-key connec
       view = create(h(RouterProvider, { router }));
     });
 
-    // Verify v5 multi-provider registry renders add-provider options (including Anthropic & Gemini)
-    assert.ok(view.root.findByProps({ "data-testid": "models-registry-panel" }));
-    assert.ok(view.root.findByProps({ "data-testid": "models-provider-pool" }));
-    for (const id of ["deepseek", "openai", "anthropic", "gemini", "custom"]) {
-      const hasCard = view.root.findAllByProps({ "data-testid": `provider-pool-card-${id}` }).length > 0;
-      const hasAdd = view.root.findAllByProps({ "data-testid": `add-provider-${id}` }).length > 0;
-      assert.ok(hasCard || hasAdd, `Missing provider ${id}`);
+    // Verify guided local BYOK setup renders CN + Global + Custom provider chips
+    assert.ok(view.root.findByProps({ "data-testid": "local-model-setup-panel" }));
+    for (const id of ["deepseek", "qwen", "zhipu", "siliconflow", "kimi", "openai", "anthropic", "gemini", "custom"]) {
+      assert.ok(
+        view.root.findAllByProps({ "data-testid": `preset-chip-${id}` }).length > 0,
+        `Missing provider chip ${id}`,
+      );
     }
 
-    // Add Anthropic provider -> paste API Key -> Test & Connect
-    const addAnthropic = view.root.findAllByProps({ "data-testid": "add-provider-anthropic" })[0];
-    if (addAnthropic) {
-      await act(async () => {
-        addAnthropic.props.onClick();
-      });
-    }
-    const anthropicCard = view.root.findByProps({ "data-testid": "provider-pool-card-anthropic" });
-    const keyInput = anthropicCard.findByProps({ type: "password" });
+    // Select Anthropic -> paste API Key -> Test & Enable (saved to localStorage, NEVER PUT to cloud DB)
+    await act(async () => {
+      view.root.findByProps({ "data-testid": "preset-chip-anthropic" }).props.onClick();
+    });
+    const keyInput = view.root.findByProps({ "data-testid": "local-byok-key-input" });
     await act(async () => {
       keyInput.props.onChange({ target: { value: "sk-ant-demo-key" } });
     });
-    const testBtn =
-      anthropicCard.findAllByProps({ "data-testid": "provider-test-btn-anthropic" })[0] ||
-      anthropicCard.findByProps({ "data-testid": "llm-test-btn" });
+    const testBtn = view.root.findByProps({ "data-testid": "local-byok-test-enable-btn" });
     await act(async () => {
-      testBtn.props.onClick();
+      await testBtn.props.onClick();
     });
 
-    const firstTest = requests.find((r) => r.path.endsWith("/settings/llm/test"));
+    const firstTest = requests.find((r) => r.path.endsWith("/settings/local-byok/test"));
     assert.equal(firstTest.body.provider, "anthropic");
     assert.equal(firstTest.body.api_key, "sk-ant-demo-key");
-    assert.equal(firstTest.body.save_on_success, true);
-    assert.match(textContent(view.toJSON()), /已连接|88 ms/);
+    assert.equal(firstTest.body.transport, "browser_local");
+    assert.equal(
+      requests.some((r) => r.method === "PUT" && r.path.includes("/settings/")),
+      false,
+      "Browser-local BYOK must never PUT keys to cloud DB",
+    );
+    assert.match(textContent(view.toJSON()), /连接成功|88 ms/);
+    assert.match(String(globalThis.localStorage.getItem("ib.local_byok.v1") || ""), /sk-ant-demo-key/);
 
-    // Trigger MODEL_PRICE_REQUIRED error notice on retry
-    testScenario = "price_required";
+    // Error state displays actionable error + hint without billing clutter
+    testScenario = "auth_fail";
     await act(async () => {
-      testBtn.props.onClick();
+      await view.root.findByProps({ "data-testid": "local-byok-test-enable-btn" }).props.onClick();
     });
-    assert.match(textContent(view.toJSON()), /deepseek-v4\.1-flash/);
+    const txt = textContent(view.toJSON());
+    assert.match(txt, /Anthropic 密钥鉴权失败/);
+    assert.equal(/MODEL_PRICE_REQUIRED|DAILY_BUDGET_EXHAUSTED/.test(txt), false);
   } finally {
     if (view) await act(async () => view.unmount());
     router.dispose();

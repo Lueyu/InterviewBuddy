@@ -180,26 +180,6 @@ async def list_workspaces(
     owned_ws_ids = [ws.id for ws in rows if not ws.is_demo and ws.slug != "demo"]
     owned_count = len(owned_ws_ids)
     sharing = await get_llm_sharing_config()
-    today_china = datetime.now(CHINA).date()
-    spend_conds = []
-    if scope.account_id is not None:
-        spend_conds.append(PrivateModelCall.account_id == scope.account_id)
-    if owned_ws_ids:
-        spend_conds.append(PrivateModelCall.workspace_id.in_(owned_ws_ids))
-    if spend_conds:
-        spent_nano = (
-            await session.scalar(
-                select(func.coalesce(func.sum(PrivateModelCall.charged_nano_cny), 0)).where(
-                    PrivateModelCall.day == today_china,
-                    PrivateModelCall.is_eval.is_(False),
-                    or_(*spend_conds),
-                )
-            )
-            or 0
-        )
-    else:
-        spent_nano = 0
-    used_today_cny_str = f"{(Decimal(int(spent_nano)) / Decimal(NANO_CNY)):.2f}"
 
     return {
         "workspaces": [_workspace_view(ws) for ws in rows],
@@ -209,8 +189,6 @@ async def list_workspaces(
             "used_workspaces": owned_count,
             "shared_llm": {
                 "enabled": bool(sharing["enabled"]),
-                "daily_limit_cny": sharing["per_workspace_daily_limit_cny"],
-                "used_today_cny": used_today_cny_str,
             },
         },
     }
@@ -578,43 +556,28 @@ async def settings_overview(
         "publications": await count(select(func.count(ContentPublication.id)).where(ContentPublication.workspace_id == ws.id)),
     }
 
-    if scope.is_owner:
-        connections = {
-            "llm": {
-                "active": bool(cfg.llm_provider and cfg.llm_api_key),
-                "provider": cfg.llm_provider or None,
-                "model": cfg.llm_model or None,
-            },
-            "github_publish": {
-                "active": False,
-                "writes_enabled": cfg.public_writes_enabled,
-                "target_repo": cfg.portal_target_repo,
-                "base_branch": cfg.portal_base_branch,
-                "content_dir": cfg.portal_content_dir,
-                "auto_merge_default": False,
-            },
-        }
-    else:
-        try:
-            eff = await get_workspace_llm_config(ws.id, is_owner=False)
-        except Exception:
-            eff = {"source": "none", "provider": "", "model": ""}
-        has_eff = eff.get("source", "none") != "none"
-        connections = {
-            "llm": {
-                "active": bool(has_eff),
-                "provider": (eff.get("provider") or None) if has_eff else None,
-                "model": (eff.get("model") or None) if has_eff else None,
-            },
-            "github_publish": {
-                "active": False,
-                "writes_enabled": False,
-                "target_repo": None,
-                "base_branch": cfg.portal_base_branch,
-                "content_dir": cfg.portal_content_dir,
-                "auto_merge_default": False,
-            },
-        }
+    try:
+        eff = await get_workspace_llm_config(ws.id, is_owner=scope.is_owner)
+    except Exception:
+        eff = {"source": "none", "provider": "", "model": ""}
+    has_eff = eff.get("source", "none") != "none" and bool(eff.get("provider") and eff.get("api_key"))
+    connections = {
+        "llm": {
+            "active": bool(has_eff),
+            "provider": (eff.get("provider") or None) if has_eff else None,
+            "model": (eff.get("model") or None) if has_eff else None,
+            "source": eff.get("source", "none"),
+            "storage": eff.get("storage") or eff.get("source", "none"),
+        },
+        "github_publish": {
+            "active": False,
+            "writes_enabled": cfg.public_writes_enabled if scope.is_owner else False,
+            "target_repo": cfg.portal_target_repo if scope.is_owner else None,
+            "base_branch": cfg.portal_base_branch,
+            "content_dir": cfg.portal_content_dir,
+            "auto_merge_default": False,
+        },
+    }
 
     return {
         "account": {
@@ -1058,6 +1021,8 @@ async def _load_billing_snapshot(cfgv: dict) -> dict:
 
 
 async def _llm_payload() -> dict:
+    from app.platform.runtime.profile import get_profile_defaults
+
     cfgv = await get_llm_config()
     return {
         "active": _llm_configured(cfgv),
@@ -1066,9 +1031,10 @@ async def _llm_payload() -> dict:
         "model": cfgv.get("model") or None,
         "api_key_set": bool(cfgv.get("api_key")),
         "source": cfgv.get("source", "none"),
+        "storage": cfgv.get("storage") or cfgv.get("source", "none"),
+        "local_byok_only": not get_profile_defaults().allows_cloud_byok_persistence,
         "preset_id": detect_preset_id(cfgv.get("provider"), cfgv.get("base_url")),
         "presets": serialize_presets(),
-        "billing": await _load_billing_snapshot(cfgv),
     }
 
 
@@ -1137,12 +1103,21 @@ async def update_llm(
     body: LlmUpdate,
     session: AsyncSession = Depends(get_session),
 ):
+    from app.platform.runtime.profile import get_profile_defaults
+
+    if not get_profile_defaults().allows_cloud_byok_persistence:
+        raise HTTPException(
+            status_code=400,
+            detail={
+                "code": "CLOUD_BYOK_STORAGE_DISABLED",
+                "message": "云端不存储个人 API Key，请在本机浏览器或本机守护进程中配置模型。",
+            },
+        )
     raw = body.model_dump(exclude_none=True)
-    billing_in = body.billing
     raw.pop("billing", None)
-    if not raw and billing_in is None:
+    if not raw:
         raise HTTPException(status_code=422, detail=localized_message("errors.there_are_no_fields_to_update"))
-    await _persist_llm_and_billing(session, conn_data=raw, billing_in=billing_in)
+    await _persist_llm_and_billing(session, conn_data=raw, billing_in=None)
     return await _llm_payload()
 
 
@@ -1241,14 +1216,16 @@ async def test_llm(
 
     saved = False
     config_payload = None
-    if body.save_on_success:
+    from app.platform.runtime.profile import get_profile_defaults
+
+    if body.save_on_success and get_profile_defaults().allows_cloud_byok_persistence:
         if isinstance(session, AsyncSession):
-            await _persist_llm_and_billing(session, conn_data=save_fields, billing_in=body.billing)
+            await _persist_llm_and_billing(session, conn_data=save_fields, billing_in=None)
         else:
             from app.db import SessionLocal
 
             async with SessionLocal() as own_session:
-                await _persist_llm_and_billing(own_session, conn_data=save_fields, billing_in=body.billing)
+                await _persist_llm_and_billing(own_session, conn_data=save_fields, billing_in=None)
         saved = True
         config_payload = await _llm_payload()
 
@@ -1288,23 +1265,28 @@ class WorkspaceLlmTest(BaseModel):
 
 async def _workspace_llm_payload(ws: Workspace, *, is_owner: bool) -> dict:
     from app.ai.llm.adapter import get_llm_sharing_config, get_workspace_llm_config, workspace_llm_setting_key
+    from app.platform.runtime.profile import get_profile_defaults
 
     effective = await get_workspace_llm_config(ws.id, is_owner=is_owner)
     sharing = await get_llm_sharing_config()
-    key = workspace_llm_setting_key(ws.id)
-    has_byok = False
-    try:
-        from app.db import SessionLocal
+    local_only = not get_profile_defaults().allows_cloud_byok_persistence
+    has_byok = effective.get("source") in ("local_byok", "edge_daemon", "byok")
+    if not has_byok and not local_only:
+        key = workspace_llm_setting_key(ws.id)
+        try:
+            from app.db import SessionLocal
 
-        async with SessionLocal() as s:
-            row = (await s.execute(select(AppSetting).where(AppSetting.key == key))).scalar_one_or_none()
-        has_byok = bool(row and isinstance(row.value, dict) and open_setting(key, row.value).get("api_key"))
-    except Exception:
-        has_byok = False
+            async with SessionLocal() as s:
+                row = (await s.execute(select(AppSetting).where(AppSetting.key == key))).scalar_one_or_none()
+            has_byok = bool(row and isinstance(row.value, dict) and open_setting(key, row.value).get("api_key"))
+        except Exception:
+            has_byok = False
 
     return {
         "active": _llm_configured(effective),
         "source": effective.get("source", "none"),
+        "storage": effective.get("storage") or effective.get("source", "none"),
+        "local_byok_only": local_only,
         "has_byok": has_byok,
         "provider": effective.get("provider") or None,
         "base_url": effective.get("base_url") or None,
@@ -1313,7 +1295,6 @@ async def _workspace_llm_payload(ws: Workspace, *, is_owner: bool) -> dict:
         "preset_id": detect_preset_id(effective.get("provider"), effective.get("base_url")),
         "presets": serialize_presets(),
         "sharing_enabled": bool(sharing["enabled"]),
-        "daily_limit_cny": sharing["per_workspace_daily_limit_cny"],
     }
 
 
@@ -1329,18 +1310,9 @@ async def update_llm_sharing(
     body: LlmSharingUpdate,
     session: AsyncSession = Depends(get_session),
 ):
-    from app.ai.llm.adapter import LLM_SHARING_SETTING_KEY, get_llm_sharing_config
+    from app.ai.llm.adapter import LLM_SHARING_SETTING_KEY
 
-    current = await get_llm_sharing_config()
-    limit_raw = (body.per_workspace_daily_limit_cny or current["per_workspace_daily_limit_cny"]).strip()
-    try:
-        limit_val = float(limit_raw)
-        if limit_val <= 0 or limit_val > 10000:
-            raise ValueError
-    except ValueError:
-        raise HTTPException(status_code=422, detail="单工作区日预算上限需为 0 到 10000 之间的正数。") from None
-
-    payload = {"enabled": bool(body.enabled), "per_workspace_daily_limit_cny": f"{limit_val:.2f}"}
+    payload = {"enabled": bool(body.enabled)}
     row = (
         await session.execute(select(AppSetting).where(AppSetting.key == LLM_SHARING_SETTING_KEY).with_for_update())
     ).scalar_one_or_none()
@@ -1368,9 +1340,18 @@ async def update_workspace_llm(
     session: AsyncSession = Depends(get_session),
 ):
     from app.ai.llm.adapter import workspace_llm_setting_key
+    from app.platform.runtime.profile import get_profile_defaults
 
     if ws.is_demo:
         raise HTTPException(status_code=403, detail="演示工作区不支持写入模型密钥。")
+    if not get_profile_defaults().allows_cloud_byok_persistence:
+        raise HTTPException(
+            status_code=400,
+            detail={
+                "code": "CLOUD_BYOK_STORAGE_DISABLED",
+                "message": "云端不存储个人 API Key，请在本机浏览器或本机守护进程中配置模型。",
+            },
+        )
     key = workspace_llm_setting_key(ws.id)
     row = (await session.execute(select(AppSetting).where(AppSetting.key == key).with_for_update())).scalar_one_or_none()
     existing = open_setting(key, row.value) if row and isinstance(row.value, dict) else {}
@@ -1471,7 +1452,9 @@ async def test_workspace_llm(
         }
 
     saved = False
-    if body.save_on_success and not ws.is_demo:
+    from app.platform.runtime.profile import get_profile_defaults
+
+    if body.save_on_success and not ws.is_demo and get_profile_defaults().allows_cloud_byok_persistence:
         key = workspace_llm_setting_key(ws.id)
         to_save = {
             "provider": cfgv["provider"],
@@ -1615,6 +1598,18 @@ async def update_asr_settings(
     session: AsyncSession = Depends(get_session),
 ):
     from app.platform.asr import AsrError, save_workspace_asr_settings
+    from app.platform.runtime.profile import get_profile_defaults
+
+    if ws.is_demo or ws.slug == "demo":
+        raise HTTPException(403, {"code": "DEMO_READ_ONLY", "message": "演示工作区仅支持只读浏览。"})
+    if not get_profile_defaults().allows_cloud_byok_persistence:
+        raise HTTPException(
+            status_code=400,
+            detail={
+                "code": "CLOUD_BYOK_STORAGE_DISABLED",
+                "message": "云端不存储个人语音 API Key，请在本机浏览器中保存语音模型配置。",
+            },
+        )
 
     try:
         return await save_workspace_asr_settings(
@@ -1688,8 +1683,18 @@ async def update_tts_settings(
     ws: Workspace = Depends(get_workspace),
     session: AsyncSession = Depends(get_session),
 ):
+    from app.platform.runtime.profile import get_profile_defaults
+
     if ws.is_demo or ws.slug == "demo":
         raise HTTPException(403, {"code": "DEMO_READ_ONLY", "message": "演示工作区仅支持只读浏览。"})
+    if not get_profile_defaults().allows_cloud_byok_persistence:
+        raise HTTPException(
+            status_code=400,
+            detail={
+                "code": "CLOUD_BYOK_STORAGE_DISABLED",
+                "message": "云端不存储个人语音 API Key，请在本机浏览器中保存语音模型配置。",
+            },
+        )
     from app.platform.tts import TtsError, save_workspace_tts_settings
 
     try:
@@ -1752,3 +1757,185 @@ async def test_tts_settings(
         return await test_tts_connection(cfg, sample_text=sample_text, voice=voice_override)
     except TtsError as exc:
         raise HTTPException(exc.status_code, {"code": exc.code, "message": exc.message}) from exc
+
+
+class LocalByokTestBody(BaseModel):
+    kind: Literal["llm", "tts", "asr"] = "llm"
+    transport: Literal["browser_local", "edge_daemon"] = "browser_local"
+    provider: str | None = None
+    base_url: str | None = None
+    model: str | None = None
+    model_id: str | None = None
+    api_key: str | None = None
+    voice: str | None = None
+    voice_secondary: str | None = None
+    instructions: str | None = None
+    sample_text: str | None = None
+
+
+_OVERSEAS_HOSTS = ("api.openai.com", "api.anthropic.com", "generativelanguage.googleapis.com", "openrouter.ai")
+
+
+def _friendly_connectivity_hint(err_code: str, base_url: str, transport: str) -> str:
+    low_url = (base_url or "").lower()
+    is_overseas = any(h in low_url for h in _OVERSEAS_HOSTS)
+    if err_code in ("LLM_AUTH_FAILED", "UNAUTHORIZED"):
+        return "API Key 无效或已过期，请核对控制台复制的完整密钥（注意不要多复制空格）。"
+    if err_code in ("LLM_MODEL_NOT_FOUND", "NOT_FOUND"):
+        return "服务商提示找不到该模型名称，请检查模型 ID 拼写或切换预设列表中的模型。"
+    if err_code in ("LLM_RATE_LIMITED", "LLM_INSUFFICIENT_BALANCE"):
+        return "模型服务商账户余额不足或触发限流，请前往对应服务商控制台检查额度。"
+    if transport == "edge_daemon":
+        return "本机守护进程未在线或本地模型调用失败，请确认终端已运行 `interviewbuddy daemon start`。"
+    if is_overseas:
+        return "国内云端服务器直连海外模型接口容易超时。推荐换用国内直连模型（DeepSeek / 通义千问 / 智谱 / 硅基流动），或切换「本机守护进程」走你电脑的网络直连。"
+    return "连接模型接口失败，请检查接口地址（Base URL）是否完整有效，或稍后重试。"
+
+
+@router.post("/settings/local-byok/test")
+async def test_local_byok_ephemeral(
+    body: LocalByokTestBody,
+    ws: Workspace = Depends(get_workspace),
+    scope: AuthenticatedPrincipal = Depends(require_auth),
+    request: Request = None,
+    session: AsyncSession = Depends(get_session),
+):
+    """Ephemeral live test for local BYOK (LLM / TTS / ASR). Never writes credentials to DB and skips all billing."""
+    if ws.is_demo and not scope.is_owner:
+        raise HTTPException(403, {"code": "DEMO_READ_ONLY", "message": "演示工作区不支持测试外部密钥。"})
+    lang = negotiated_language(request.headers.get("accept-language", "")) if isinstance(request, Request) else "zh-CN"
+    req_id = getattr(getattr(request, "state", None), "request_id", None) or current_correlation_id()
+
+    if body.kind == "tts":
+        from app.platform.tts import TtsError, resolve_workspace_tts_config, test_tts_connection
+
+        base = await resolve_workspace_tts_config(session, ws.id)
+        cfg = {
+            **base,
+            "provider": (body.provider or base.get("provider") or "minimax").strip(),
+            "base_url": (body.base_url or base.get("base_url") or "").strip(),
+            "model": (body.model or base.get("model") or "").strip(),
+            "voice": (body.voice or base.get("voice") or "").strip(),
+            "voice_secondary": (body.voice_secondary or base.get("voice_secondary") or "").strip(),
+            "instructions": body.instructions if body.instructions is not None else base.get("instructions", ""),
+            "api_key": (body.api_key or "").strip() or base.get("api_key", ""),
+        }
+        try:
+            res = await test_tts_connection(
+                cfg,
+                sample_text=(body.sample_text or "你好，这是 InterviewBuddy 语音连接测试。").strip()[:120],
+                voice=(body.voice or "").strip() or None,
+            )
+            return {**res, "saved_to_cloud": False, "storage": "browser_local"}
+        except TtsError as exc:
+            return {"ok": False, "saved_to_cloud": False, "error": exc.message, "code": exc.code}
+
+    if body.kind == "asr":
+        from app.platform.asr import AsrError, resolve_asr_config, test_asr_connection
+
+        base = await resolve_asr_config(session, ws.id)
+        cfg = {
+            **base,
+            "provider": (body.provider or base.get("provider") or "siliconflow").strip(),
+            "base_url": (body.base_url or base.get("base_url") or "").strip(),
+            "model": (body.model or base.get("model") or "").strip(),
+            "api_key": (body.api_key or "").strip() or base.get("api_key", ""),
+        }
+        try:
+            res = await test_asr_connection(cfg)
+            return {**res, "saved_to_cloud": False, "storage": "browser_local"}
+        except AsrError as exc:
+            return {"ok": False, "saved_to_cloud": False, "error": exc.message, "code": exc.code}
+
+    # kind == "llm"
+    from app.ai.llm.adapter import prompt_messages
+    from app.platform.runtime.edge_llm_bridge import resolve_edge_daemon_llm
+
+    if body.transport == "edge_daemon":
+        cfgv = resolve_edge_daemon_llm(ws.id, override_model_id=body.model_id or body.model)
+        if cfgv is None:
+            return {
+                "ok": False,
+                "saved_to_cloud": False,
+                "latency_ms": 0,
+                "model": body.model or body.model_id,
+                "error": "未检测到在线的本机守护进程模型，请先运行 `interviewbuddy model setup` 与 `interviewbuddy daemon start`。",
+                "hint": _friendly_connectivity_hint("DEVICE_OFFLINE", "", "edge_daemon"),
+            }
+    else:
+        provider = (body.provider or "").strip().lower()
+        base_url = (body.base_url or "").strip().rstrip("/")
+        model = (body.model or "").strip()
+        api_key = (body.api_key or "").strip()
+        if not (provider and base_url and model and api_key):
+            return {
+                "ok": False,
+                "saved_to_cloud": False,
+                "latency_ms": 0,
+                "model": model or None,
+                "error": "请完整填写服务商、接口地址、模型名称与 API Key。",
+                "hint": "选择预设服务商会自动填好接口地址和默认模型，只需粘贴 API Key 即可。",
+            }
+        await validate_model_url(base_url)
+        cfgv = {
+            "provider": provider,
+            "base_url": base_url,
+            "model": model,
+            "api_key": api_key,
+            "source": "local_byok",
+            "storage": "browser_local",
+        }
+
+    t0 = time.monotonic()
+    result = await adapter.complete(
+        prompt_messages("你是连接测试助手。", "请只回复两个字符: OK"),
+        cfg=cfgv,
+        timeout=25.0,
+        max_tokens=32,
+        billing_scope=BillingScope(ws.id, "settings:local_byok_test"),
+    )
+    latency_ms = int((time.monotonic() - t0) * 1000)
+    if not result.ok:
+        err_code, err_ctx, err_retry = classify_llm_error(
+            result.error,
+            cfg=cfgv,
+            upstream_error=result.upstream_error,
+            stream_error=(result.meta or {}).get("stream_error"),
+        )
+        err_obj = build_error_object(err_code, lang=lang, context=err_ctx, retry_after=err_retry, request_id=req_id)
+        return {
+            "ok": False,
+            "saved_to_cloud": False,
+            "latency_ms": latency_ms,
+            "model": cfgv.get("model"),
+            "error": err_obj["message"],
+            "hint": _friendly_connectivity_hint(err_code, str(cfgv.get("base_url") or ""), body.transport),
+            "error_detail": err_obj,
+        }
+    return {
+        "ok": True,
+        "saved_to_cloud": False,
+        "storage": "local_keychain" if body.transport == "edge_daemon" else "browser_local",
+        "latency_ms": latency_ms,
+        "provider": cfgv.get("provider"),
+        "model": cfgv.get("model"),
+        "reply_preview": (result.content or "").strip()[:40],
+    }
+
+
+@router.delete("/settings/cloud-byok-cleanup")
+async def cleanup_legacy_cloud_byok_keys(
+    ws: Workspace = Depends(get_workspace),
+    scope: AuthenticatedPrincipal = Depends(require_auth),
+    session: AsyncSession = Depends(get_session),
+):
+    """Wipe any legacy cloud-persisted BYOK / billing rows for this workspace (and owner global DB overrides)."""
+    if ws.is_demo and not scope.is_owner:
+        raise HTTPException(403, {"code": "DEMO_READ_ONLY", "message": "演示工作区不支持此操作。"})
+    keys = [f"ws:{ws.id}:llm", f"ws:{ws.id}:llm_registry", f"asr:{ws.id}", f"tts:{ws.id}"]
+    if scope.is_owner:
+        keys.extend(["llm", "llm_registry", BILLING_SETTING_KEY])
+    res = await session.execute(delete(AppSetting).where(AppSetting.key.in_(keys)))
+    await session.commit()
+    set_llm_config_cache(None)
+    return {"cleaned_count": int(res.rowcount or 0)}

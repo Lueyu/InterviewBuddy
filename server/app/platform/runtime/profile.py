@@ -12,7 +12,7 @@ SecurityTier = Literal["hardened", "oss_local"]
 VALID_DEPLOYMENT_PROFILES: frozenset[str] = frozenset({"cloud", "self_hosted"})
 VALID_SECURITY_PROFILES: frozenset[str] = frozenset({"hardened", "oss_local"})
 CLOUD_STORAGE_QUOTA_BYTES = 300 * 1024 * 1024
-CLOUD_DAILY_SPEND_FUSE_CNY = 40.0
+CLOUD_DAILY_SPEND_FUSE_CNY: float | None = None
 
 
 @dataclass(frozen=True)
@@ -40,6 +40,11 @@ class ProfileDefaults:
         return self.topology == "self_hosted"
 
     @property
+    def allows_cloud_byok_persistence(self) -> bool:
+        """User BYOK keys stay strictly local on cloud; self-hosted runs on the user's own host."""
+        return self.topology == "self_hosted"
+
+    @property
     def storage_quota_mb(self) -> int | None:
         if self.storage_quota_bytes is None:
             return None
@@ -51,13 +56,13 @@ _CLOUD_DEFAULTS = ProfileDefaults(
     storage_quota_bytes=CLOUD_STORAGE_QUOTA_BYTES,
     object_store_backend="oss",
     security_tier="hardened",
-    daily_spend_fuse_cny=CLOUD_DAILY_SPEND_FUSE_CNY,
+    daily_spend_fuse_cny=None,
     require_account=True,
     invite_code_optional=True,
     demo_readonly=True,
     dreaming_default_enabled=False,
-    dreaming_requires_byok=True,
-    device_relay_repo_daily_limit=1,
+    dreaming_requires_byok=False,
+    device_relay_repo_daily_limit=None,
 )
 
 _SELF_HOSTED_DEFAULTS = ProfileDefaults(

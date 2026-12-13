@@ -550,9 +550,9 @@ export const DOC_GUIDES: ReadonlyArray<DocGuide> = [
         ],
         command: {
           id: 'byok-set',
-          title: { zh: '配置本机 BYOK 兼容网关并检查连接状态', en: 'Configure OpenAI-compatible BYOK gateway' },
-          powershell: `interviewbuddy byok set --base-url https://api.example.com/v1 --model deepseek-v4-flash; if ($LASTEXITCODE -eq 0) { interviewbuddy byok status }`,
-          posix: `interviewbuddy byok set --base-url https://api.example.com/v1 --model deepseek-v4-flash && interviewbuddy byok status`,
+          title: { zh: '30 秒交互式配置本机模型（密钥仅存 OS Keychain，不上传云端）', en: '30s interactive local model setup (OS Keychain only)' },
+          powershell: `interviewbuddy model setup; if ($LASTEXITCODE -eq 0) { interviewbuddy model list }`,
+          posix: `interviewbuddy model setup && interviewbuddy model list`,
         },
         callout: {
           zh: '推理模型 (Reasoning Models) 最佳实践：针对输出包含 reasoning_content 思考链的模型（如 deepseek-v4-flash / glm-5.3-flash），内置适配器已自动保障结构化调用 max_tokens >= 2048 并容错提取最终 JSON，避免思考链耗尽窗口导致正文字段截断。',

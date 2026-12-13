@@ -649,7 +649,7 @@ export default function DevTelemetryPage() {
 
                 <article className="cp-dev-kpi-card" data-testid="kpi-tokens-cost">
                   <span className="cp-dev-kpi-label">
-                    <span>Token · KV-Cache · 费用</span>
+                    <span>Token · KV-Cache</span>
                     <span className="cp-dev-tag-chip">近 {days}D</span>
                   </span>
                   <strong className="cp-dev-kpi-value cp-dev-tabular">
@@ -657,8 +657,7 @@ export default function DevTelemetryPage() {
                   </strong>
                   <span className="cp-dev-kpi-sub cp-dev-tabular">
                     Cache 命中{" "}
-                    {agent?.cache_hit_rate != null ? `${(agent.cache_hit_rate * 100).toFixed(1)}%` : "--"} · 省{" "}
-                    {fmtCny(agent?.cache_savings_cny ?? 0)} · 已定价 {fmtCny(agent?.configured_cost_cny)}
+                    {agent?.cache_hit_rate != null ? `${(agent.cache_hit_rate * 100).toFixed(1)}%` : "--"} · 仅统计 Token 用量
                   </span>
                 </article>
               </section>

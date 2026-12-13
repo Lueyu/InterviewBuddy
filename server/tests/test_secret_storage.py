@@ -72,6 +72,7 @@ async def test_api_write_has_no_raw_database_plaintext(storage):
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("self_hosted_source_runtime")
 async def test_llm_keep_delete_connection_and_raw_sql(storage, monkeypatch):
     session, _ = storage
     payload = await api.update_llm(api.LlmUpdate(**CONFIG), session)
@@ -287,6 +288,7 @@ async def test_parallel_migration_converges(storage):
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("self_hosted_source_runtime")
 async def test_authenticated_http_mask_export_and_missing_key(storage, test_workspace, monkeypatch, caplog):
     from app.db import get_session
     from app.main import app
@@ -321,6 +323,7 @@ async def test_authenticated_http_mask_export_and_missing_key(storage, test_work
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("self_hosted_source_runtime")
 async def test_missing_key_write_is_not_persisted(storage, monkeypatch):
     session, _ = storage
     monkeypatch.delenv("INTERVIEWBUDDY_SECRETS_KEY", raising=False)
@@ -332,6 +335,7 @@ async def test_missing_key_write_is_not_persisted(storage, monkeypatch):
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("self_hosted_source_runtime")
 async def test_bad_global_record_cannot_fall_back_on_database_failure(storage, monkeypatch):
     @asynccontextmanager
     async def unavailable():
@@ -346,6 +350,7 @@ async def test_bad_global_record_cannot_fall_back_on_database_failure(storage, m
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("self_hosted_source_runtime")
 async def test_successful_read_caches_only_readiness_booleans(storage):
     session, _ = storage
     await api.update_llm(api.LlmUpdate(**CONFIG), session)

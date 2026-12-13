@@ -6,6 +6,7 @@ from uuid import uuid4
 
 from cryptography.fernet import Fernet
 import pytest
+pytestmark = pytest.mark.usefixtures("self_hosted_source_runtime")
 from sqlalchemy import delete
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
@@ -16,6 +17,7 @@ from app.domains.podcast import content as podcast_content
 from app.domains.podcast import jobs as podcast_jobs
 from app.models import AppSetting, PodcastEpisode, PodcastSource, Question, Workspace
 from app.models.podcast import EpisodeStatus, Familiarity
+
 
 
 def _valid_episode_dict() -> dict:

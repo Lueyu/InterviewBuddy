@@ -274,7 +274,7 @@ test("Add Context reflects live multimodal status bar, offers local docs/folder/
       await new Promise((r) => setTimeout(r, 25));
     });
     const greenBar = view.root.findByProps({ "data-testid": "add-context-multimodal-bar" });
-    assert.match(textContent(greenBar), /🟢.*Gemini 2\.5 Pro.*支持多模态/);
+    assert.match(textContent(greenBar), /Gemini 2\.5 Pro.*支持多模态/);
     assert.equal(view.root.findByProps({ "data-testid": "add-context-image-btn" }).props.disabled, false);
     assert.equal(view.root.findAllByProps({ "data-testid": "ctx-pick-folder" }).length, 1);
     assert.equal(view.root.findAllByProps({ "data-testid": "add-context-nl-hint" }).length, 1);
@@ -305,7 +305,7 @@ test("Add Context reflects live multimodal status bar, offers local docs/folder/
       view.root.findByProps({ "data-testid": "composer-plus-trigger" }).props.onClick();
     });
     const yellowBar = view.root.findByProps({ "data-testid": "add-context-multimodal-bar" });
-    assert.match(textContent(yellowBar), /🟡.*DeepSeek Chat.*仅支持纯文本/);
+    assert.match(textContent(yellowBar), /DeepSeek Chat.*仅支持纯文本/);
     assert.equal(view.root.findByProps({ "data-testid": "add-context-image-btn" }).props.disabled, true);
     const modelsLink = view.root
       .findAllByType("a")

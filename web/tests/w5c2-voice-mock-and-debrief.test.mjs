@@ -207,9 +207,7 @@ test("VoiceCallPod managed voice_mock flow handles start, extend +10m, stuck, fi
     assert.ok(apiCalls.some((c) => c.path === "/voice-mock/301/confirm-transcript"));
     const reportEl = view.root.findByProps({ "data-testid": "voice-pod-battle-report" });
     assert.match(textOf(reportEl), /未做独立测评/);
-    assert.match(textOf(reportEl), /费用未知/);
-    assert.doesNotMatch(textOf(reportEl), /双评委|权威|岗位匹配度|¥0|嘴替/);
-    assert.ok(view.root.findByProps({ "data-testid": "voice-pod-cost-summary" }));
+    assert.doesNotMatch(textOf(reportEl), /双评委|权威|岗位匹配度|¥0|费用未知|嘴替/);
   } finally {
     if (view) await act(async () => view.unmount());
   }

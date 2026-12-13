@@ -20,6 +20,7 @@ RpcMethod = Literal[
     "fast_search",
     "git_forensics",
     "list_tree",
+    "llm_complete",
     "local_diagnose",
     "read_skeletons",
     "read_slices",
@@ -47,6 +48,7 @@ VALID_RPC_METHODS: frozenset[str] = frozenset(
         "fast_search",
         "git_forensics",
         "list_tree",
+        "llm_complete",
         "local_diagnose",
         "read_skeletons",
         "read_slices",
@@ -113,6 +115,8 @@ def daemon_upgrade_required_error(method: str, device_id: int) -> dict[str, Any]
 
 
 def default_rpc_timeout_ms(method: str) -> int:
+    if method == "llm_complete":
+        return 180_000
     if method in ("repo_resolve_or_fetch", "repo_resolve_or_fetch_v2"):
         return 150_000
     if method in ("sandbox_run", "local_diagnose"):
@@ -242,6 +246,7 @@ class EdgeWsConnection:
     protocol_version: int = 1
     rpc_methods: list[str] = field(default_factory=list)
     managed_repos: list[str] = field(default_factory=list)
+    local_models: list[dict[str, Any]] = field(default_factory=list)
     cli_fingerprint: str = ""
     codekit_fingerprint: str = ""
     combined_fingerprint: str = ""
@@ -259,6 +264,7 @@ class PendingRpc:
     device_id: int
     future: asyncio.Future[dict[str, Any]]
     on_progress: Callable[[dict[str, Any]], Any] | None = None
+    on_stream: Callable[[dict[str, Any]], Any] | None = None
 
 
 __all__ = [

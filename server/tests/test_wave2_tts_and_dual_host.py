@@ -7,6 +7,7 @@ from uuid import uuid4
 
 import httpx
 import pytest
+pytestmark = pytest.mark.usefixtures("self_hosted_source_runtime")
 from httpx import ASGITransport, AsyncClient
 
 from app.db import get_session
@@ -14,6 +15,7 @@ from app.domains.podcast import voice
 from app.main import app
 from app.models import Workspace
 from app.platform import tts
+
 
 
 def _fake_mp3_bytes(payload_size: int = 8_000, *, with_id3: bool = False) -> bytes:

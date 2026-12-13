@@ -241,9 +241,9 @@ async def test_schema_400_releases_reserve_caches_capability_and_non_schema_400_
 
     ledger_rows = await real_ledger.rows()
     assert len(ledger_rows) == 2
-    # Unexecuted schema-rejection 400 settled at 0 cost rather than locking full 2000-token UNKNOWN reserve!
-    assert ledger_rows[0].state == "SETTLED" and ledger_rows[0].charged_nano_cny == 0
-    assert ledger_rows[1].state == "SETTLED" and ledger_rows[1].charged_nano_cny > 0
+    # Unexecuted schema-rejection 400 settled at 0 tokens while the executed retry settled with actual tokens!
+    assert ledger_rows[0].state == "SETTLED" and ledger_rows[0].prompt_tokens == 0 and ledger_rows[0].charged_nano_cny == 0
+    assert ledger_rows[1].state == "SETTLED" and ledger_rows[1].prompt_tokens == 100 and ledger_rows[1].charged_nano_cny == 0
 
     # Repeat call on same endpoint uses negative cache -> 1 network call directly in json_object!
     res2 = await AgentAdapter().complete_structured(
@@ -262,7 +262,7 @@ async def test_schema_400_releases_reserve_caches_capability_and_non_schema_400_
     )
     assert not res3.ok and res3.calls == 1
     last_row = (await real_ledger.rows())[-1]
-    assert last_row.state == "UNKNOWN" and last_row.charged_nano_cny == last_row.reserved_nano_cny > 0
+    assert last_row.state == "UNKNOWN" and last_row.billing_mode == "token_only" and last_row.charged_nano_cny == 0
 
 
 @pytest.mark.asyncio
@@ -353,9 +353,9 @@ async def test_repair_preserves_strict_grammar_aggregates_usage_sanitizes_loc_an
     assert "<system>" not in repair_user_msg
     assert "evil\n" not in repair_user_msg
 
-    # Both attempts settled cleanly in PrivateModelCall!
+    # Both attempts settled cleanly in PrivateModelCall (token_only, zero billing)!
     ledger_rows = await real_ledger.rows()
-    assert len(ledger_rows) == 2 and all(r.state == "SETTLED" and r.charged_nano_cny > 0 for r in ledger_rows)
+    assert len(ledger_rows) == 2 and all(r.state == "SETTLED" and r.billing_mode == "token_only" and r.charged_nano_cny == 0 for r in ledger_rows)
 
 
 def test_bound_tool_output_small_budget_and_observation_masker_prefix_cache_invariance():

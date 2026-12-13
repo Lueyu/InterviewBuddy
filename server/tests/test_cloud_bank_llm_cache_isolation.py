@@ -283,32 +283,26 @@ async def test_shared_llm_daily_quota_aggregates_by_account_id_preventing_worksp
         assert ws2_res.status_code in (200, 201)
         ws2_id = ws2_res.json()["workspace"]["id"]
 
-    # Shared model config with tight ¥0.05 daily account limit; prices = ¥10/M in, ¥20/M out -> 2000 max_tokens = ¥0.04+
+    # Zero-billing policy: neither shared nor BYOK calls are blocked by a monetary daily cap; tokens are still tracked
     shared_cfg = {
         "provider": "deepseek",
         "base_url": "https://api.deepseek.com/v1",
         "model": "deepseek-chat",
         "api_key": "sk-shared",
         "source": "shared",
-        "daily_limit_cny": "0.012",
         "account_id": acct_id,
     }
     msgs = prompt_messages("You are helpful.", "Hello world")
 
-    # First call in ws1 reserves ~¥0.004 -> succeeds
     call1 = await reserve(BillingScope(ws1_id, "chat:turn1", account_id=acct_id), shared_cfg, msgs, 1000)
     assert call1
 
-    # Second call in ws2 (same account!) tries to reserve another ~¥0.004 -> total > ¥0.006 -> MUST FAIL!
-    with pytest.raises(BudgetPolicyError) as exc_info:
-        await reserve(BillingScope(ws2_id, "chat:turn2"), shared_cfg, msgs, 1000)
-    assert exc_info.value.code == "DAILY_BUDGET_EXHAUSTED"
+    call2 = await reserve(BillingScope(ws2_id, "chat:turn2"), shared_cfg, msgs, 1000)
+    assert call2
 
-    # BYOK on ws2 (`source='byok'`) is NOT capped by the ¥0.006 shared pool!
     byok_cfg = {
         **shared_cfg,
         "source": "byok",
-        "daily_limit_cny": None,
     }
     call_byok = await reserve(BillingScope(ws2_id, "chat:byok"), byok_cfg, msgs, 1000)
     assert call_byok

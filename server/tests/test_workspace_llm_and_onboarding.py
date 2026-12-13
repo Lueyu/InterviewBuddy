@@ -37,6 +37,7 @@ async def clean_state(db_session):
 
 @pytest.mark.asyncio
 async def test_dual_track_workspace_byok_and_owner_sharing_toggle(db_session, clean_state, secrets_key, monkeypatch):
+    monkeypatch.setenv("DEPLOYMENT_PROFILE", "self_hosted")
     # Skip outbound DNS check for synthetic HTTPS URLs in test
     from app.api.v1 import settings as settings_mod
     from app.config import get_settings
@@ -76,17 +77,17 @@ async def test_dual_track_workspace_byok_and_owner_sharing_toggle(db_session, cl
         assert u_llm0.json()["active"] is False
         assert u_llm0.json()["source"] == "none"
 
-        # 3. Owner enables shared default model -> member automatically sees source="shared"
+        # 3. Owner enables shared default model -> member automatically sees source="shared" (no CNY budget field)
         sh = await owner_c.put(
             "/api/v1/settings/llm-sharing",
-            json={"enabled": True, "per_workspace_daily_limit_cny": "5.50"},
+            json={"enabled": True},
         )
         assert sh.status_code == 200
         u_llm1 = await user_c.get("/api/v1/settings/workspace-llm")
         assert u_llm1.status_code == 200
         assert u_llm1.json()["active"] is True
         assert u_llm1.json()["source"] == "shared"
-        assert u_llm1.json()["daily_limit_cny"] == "5.50"
+        assert "daily_limit_cny" not in u_llm1.json()
 
         # 4. Member configures workspace BYOK -> overrides shared default and stays encrypted
         put_byok = await user_c.put(

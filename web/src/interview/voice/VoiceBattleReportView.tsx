@@ -75,7 +75,6 @@ export function VoiceBattleReportView({
   if (!isEvaluated) {
     const reasonKey = String(report.degraded_reason || "");
     const degradedHint = DEGRADED_HINTS[reasonKey];
-    const costUnknown = report.cost_summary?.total_cost_cny == null;
     return (
       <section className="vp-report vp-report--unscored" data-testid="voice-pod-battle-report">
         <h2>{t("练习已完成", "Practice complete")}</h2>
@@ -124,9 +123,6 @@ export function VoiceBattleReportView({
             )
           ) : null}
         </div>
-        <p className="vp-cost-footnote" data-testid="voice-pod-cost-summary">
-          {costUnknown ? t("本场费用未知", "Cost unknown") : `¥${Number(report.cost_summary?.total_cost_cny).toFixed(4)}`}
-        </p>
       </section>
     );
   }
@@ -407,15 +403,11 @@ export function VoiceBattleReportView({
               </button>
             ) : null}
           </div>
-          <p className="vp-cost-footnote" data-testid="voice-pod-cost-summary">
-            {report.model_id
-              ? `${report.model_id} · ${report.tokens_used ?? 0} tokens${
-                  report.cost_summary?.total_cost_cny != null
-                    ? ` · ¥${Number(report.cost_summary.total_cost_cny).toFixed(4)}`
-                    : ""
-                }`
-              : t("本场费用未知", "Cost unknown")}
-          </p>
+          {report.model_id ? (
+            <p className="vp-cost-footnote" data-testid="voice-pod-cost-summary">
+              {`${report.model_id} · ${report.tokens_used ?? 0} tokens`}
+            </p>
+          ) : null}
         </div>
       </aside>
     </section>

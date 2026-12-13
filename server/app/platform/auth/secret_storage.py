@@ -31,7 +31,12 @@ class SecretStorageError(HTTPException):
 
 
 def credential_setting(key: str) -> bool:
-    return key.split(":", 1)[0] in _FAMILIES
+    prefix = key.split(":", 1)[0]
+    if prefix in _FAMILIES:
+        return True
+    if key.startswith("ws:") and key.endswith((":llm", ":llm_registry")):
+        return True
+    return key == "llm_registry"
 
 
 def _cipher() -> Fernet:

@@ -48,7 +48,11 @@ class AgentAdapter:
 
     @property
     def active(self) -> bool:
-        """同步快捷判断: 缓存可用用缓存, 否则 env。保存配置后会 set_llm_config_cache 刷新。"""
+        """同步快捷判断: 优先检查当前请求级本机 BYOK, 再查缓存或 env。"""
+        from app.platform.runtime.local_byok import resolve_local_byok_llm
+
+        if resolve_local_byok_llm() is not None:
+            return True
         cfg = _pkg()._CACHE
         if cfg is None:
             s = _pkg().get_settings()
@@ -88,6 +92,8 @@ class AgentAdapter:
         call_meta.clear()
         if billing_scope is None and trace is not None and getattr(trace, "workspace_id", None) is not None:
             billing_scope = BillingScope(trace.workspace_id, f"trace:{trace.id}:{span_name or 'llm'}")
+        if billing_scope is not None:
+            call_meta["workspace_id"] = billing_scope.workspace_id
         replay_transport = (cfg.get("_replay_transport") if isinstance(cfg, Mapping) else None) or current_replay_transport()
         if cfg is None:
             if replay_transport is not None and getattr(replay_transport, "should_short_circuit", False):
@@ -214,6 +220,8 @@ class AgentAdapter:
             payload["max_tokens"] = cfg.get("output_limit", _pkg().get_settings().private_llm_max_output_tokens)
         if billing_scope is None and trace is not None and getattr(trace, "workspace_id", None) is not None:
             billing_scope = BillingScope(trace.workspace_id, f"trace:{trace.id}:{span_name or 'llm'}")
+        if billing_scope is not None:
+            call_meta["workspace_id"] = billing_scope.workspace_id
         effective_pck = prompt_cache_key
         if billing_scope is not None:
             raw_pck = prompt_cache_key or cfg.get("prompt_cache_key")
@@ -273,11 +281,13 @@ class AgentAdapter:
         request_kind = "UNKNOWN"
         record_transport_event, record_response_headers = build_transport_hooks(call_meta, t0_ref)
 
-        try:
-            _pkg().ModelOutboundPolicy.deployment().endpoint(cfg['base_url'])
-        except OutboundPolicyError as exc:
-            exc.request_meta = dict(call_meta)
-            raise
+        is_edge_daemon = str(cfg.get("transport") or "") == "edge_daemon"
+        if not is_edge_daemon:
+            try:
+                _pkg().ModelOutboundPolicy.deployment().endpoint(cfg['base_url'])
+            except OutboundPolicyError as exc:
+                exc.request_meta = dict(call_meta)
+                raise
         try:
             call_id = await _pkg().reserve(
                 billing_scope,
