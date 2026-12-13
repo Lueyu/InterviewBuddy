@@ -53,11 +53,18 @@ async def runtime_config(session, workspace_id: int, require_consent: bool = Tru
     consent = await settings_for(session, workspace_id)
     if require_consent and (not consent["enabled"] or consent["consent_version"] != CONSENT_VERSION):
         raise PermissionError("请先确认将此项目的必要源码片段发送给模型服务")
+    from sqlalchemy.ext.asyncio import AsyncSession
+
     from app.ai.llm.adapter.config_store import get_llm_sharing_config
     from app.domains.study.chat.turn_model_config import resolve_workspace_is_owner
 
-    is_owner = await resolve_workspace_is_owner(session, workspace_id)
-    sharing_enabled = False if is_owner else bool((await get_llm_sharing_config()).get("enabled"))
+    is_owner = await resolve_workspace_is_owner(session, workspace_id) if isinstance(session, AsyncSession) else True
+    sharing_enabled = False
+    if not is_owner:
+        try:
+            sharing_enabled = bool((await get_llm_sharing_config()).get("enabled"))
+        except Exception:
+            sharing_enabled = False
     env = get_settings()
     key = f"llm:{workspace_id}"
     row = await session.get(AppSetting, key)

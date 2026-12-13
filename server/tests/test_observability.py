@@ -370,10 +370,11 @@ async def test_e2e_three_point_correlation_trusted_proxy_study_chat(
     priced.trust_request_id_header = True
     monkeypatch.setattr(get_settings(), "trust_request_id_header", True)
 
-    async def fake_llm_cfg():
-        return dict(SYNTHETIC_CFG)
+    async def fake_llm_cfg(*_args, **_kwargs):
+        return {**SYNTHETIC_CFG, "source": "byok"}
 
     monkeypatch.setattr(study_worker, "get_llm_config", fake_llm_cfg)
+    monkeypatch.setattr(study_worker.AgentAdapter, "_effective_for_workspace", fake_llm_cfg)
 
     def stream_dispatch(_request):
         stream_body = Body(

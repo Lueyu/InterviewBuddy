@@ -167,6 +167,7 @@ export function PolicyDecisionCard({
   const [busy, setBusy] = useState(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(card?.error ?? null);
+  const [pendingRedaction, setPendingRedaction] = useState<PendingSafeUpload | null>(null);
 
   // Secret form state
   const secretTarget = resolveSecretTarget(card);
@@ -368,8 +369,6 @@ export function PolicyDecisionCard({
       setBusy(false);
     }
   }
-
-  const [pendingRedaction, setPendingRedaction] = useState<PendingSafeUpload | null>(null);
 
   async function submitConfirmedEphemeralUpload(file: File, redactedText?: string) {
     setBusy(true);
