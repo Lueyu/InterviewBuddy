@@ -377,8 +377,8 @@ export function PluginsAndEdgeCenter({
           </div>
           <p className="ib-v33-mob-card-desc">
             {label(
-              "本地电脑 CLI 配对命令、MCP/Python 插件启停与目录权限仅支持在电脑端操作；手机端专注于随时开口伴学、语音模拟面与通勤播客。",
-              "CLI pairing commands, local MCP/Python plugin scopes, and host policies are managed on your computer; mobile focuses on voice drills and audio review.",
+              "本地电脑 CLI 配对命令、已有插件配置查看与目录权限仅支持在电脑端操作；手机端专注于随时开口伴学、语音模拟面与通勤播客。",
+              "CLI pairing commands, installed plugin configs, and host policies are managed on your computer; mobile focuses on voice drills and audio review.",
             )}
           </p>
           <button
@@ -539,7 +539,7 @@ export function PluginsAndEdgeCenter({
 
         {/* Right Column: Connected Local Plugins Console */}
         <section className="ib-v5-card ib-v32-pack-card" data-testid="tier-c-plugins-console">
-          <p role="status">{label("Tier-C 动态调用已冻结；已有配置可读取。", "Tier-C calls are frozen; installed configuration remains readable.")}</p>
+          <p role="status">{label("本地动态插件调用已冻结；已有配置可读取。", "Dynamic plugin execution is frozen; installed configuration remains readable.")}</p>
           <div className="ib-v5-plugin-top">
             <h2 className="ib-v5-card-title">
               {label(
@@ -589,15 +589,20 @@ export function PluginsAndEdgeCenter({
           ) : plugins.length === 0 ? (
             <div className="ib-v5-plugin-row" data-testid="tier-c-empty-state">
               <p className="ia-diag-muted">
-                {devices.length === 0
+                {isDemo
                   ? label(
-                      "尚未连接本地电脑。点击右上角「连接新电脑」即可自动同步本机挂载的 MCP / Python 插件。",
-                      "No local computer connected yet. Connect your computer to sync local MCP / Python plugins.",
+                      "演示工作区仅供浏览，不连接本地电脑。登录个人账号后可配对本机进行源码核验。",
+                      "Demo mode is read-only and does not connect to a local computer. Sign in to pair your computer for source verification.",
                     )
-                  : label(
-                      "已连接的本地电脑暂未挂载插件，可在下方查看终端挂载命令。",
-                      "Connected local computer has no plugins mounted yet. Expand the CLI snippet below:",
-                    )}
+                  : devices.length === 0
+                    ? label(
+                        "尚未连接本地电脑。点击右上角「连接新电脑」可配对本机进行源码核验；本地动态插件调用已冻结，仅支持读取已有配置。",
+                        "No local computer connected yet. Use Connect Computer above to pair for source verification; dynamic plugin calls are frozen (read-only).",
+                      )
+                    : label(
+                        "已连接的本地电脑暂未发现已有插件配置，可在下方查看只读查询命令。",
+                        "No installed plugin configuration found on the connected computer. View the read-only CLI command below.",
+                      )}
               </p>
             </div>
           ) : (

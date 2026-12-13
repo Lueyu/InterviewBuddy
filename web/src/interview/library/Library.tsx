@@ -304,7 +304,7 @@ function LibraryHome() {
         x: 390,
         y: 148,
         summary: "源码 0 字节整仓上云，按需拉取 AST 符号切片并支持手机跨端审批。",
-        links: ["Tier-C 本地插件", "厚证据包离线回退"],
+        links: ["本地源码切片", "厚证据包离线回退"],
       },
     ];
     return defaults;
@@ -335,12 +335,23 @@ function LibraryHome() {
         `已合成双人通勤播客《${res.title || "面试官 × 架构师：高频追问拆解"}》，可随时离线收听。`,
       );
       podcasts.reload();
-    } catch {
-      setPodcastStatus("已加入双人通勤播客合成队列，可在播客库查看进度。");
+    } catch (err) {
+      if (obState?.workspace?.is_demo) {
+        setPodcastStatus("演示工作区为只读模式，登录个人账号后可合成专属通勤播客。");
+      } else {
+        setPodcastStatus(
+          err instanceof Error && err.message
+            ? `合成未完成：${err.message}`
+            : "合成双人通勤播客失败，请先确认已在设置中配置可用模型与语音服务。",
+        );
+      }
     } finally {
       setSynthesizingPodcast(false);
     }
   }
+
+  const hasPersonalLibraryContent =
+    (counts.materials ?? 0) > 0 || (counts.notes ?? 0) > 0 || (counts.projects ?? 0) > 0;
 
   const mobileDefensePrompts = [
     {
@@ -350,8 +361,8 @@ function LibraryHome() {
     },
     {
       no: "02",
-      zh: "动态挂载多插件如何保住前缀缓存？",
-      en: "How do dynamic plugins preserve LLM Prefix KV Cache?",
+      zh: "Agent 工具调用失败或超时时，如何设计幂等重试与降级？",
+      en: "How do you design idempotent retries and fallbacks when Agent tool calls fail?",
     },
     {
       no: "03",
@@ -441,8 +452,8 @@ function LibraryHome() {
             <h3>{english ? "Digital Twin Evidence Digest" : "数字分身实证防线"}</h3>
             <span className="ib-v33-mob-mono-tag">
               {english
-                ? `Verified · ${counts.projects ?? 1} projects`
-                : `代码实证 · ${counts.projects ?? 1} 项经历`}
+                ? `Verified · ${counts.projects ?? 0} projects`
+                : `代码实证 · ${counts.projects ?? 0} 项经历`}
             </span>
           </div>
           <p className="ib-v33-mob-card-desc">
@@ -460,7 +471,15 @@ function LibraryHome() {
         <section className="ib-v33-mob-def-list" data-testid="mobile-30q-defense-list">
           <div className="ib-v33-mob-def-head">
             <h2>{english ? "30-Question Project Defense" : "30 问项目追问防线"}</h2>
-            <span>{english ? "Tap to drill aloud" : "点选即练"}</span>
+            <span>
+              {(counts.projects ?? 0) === 0
+                ? english
+                  ? "Sample prompts · Import projects to customize"
+                  : "示例追问 · 导入项目后替换"
+                : english
+                  ? "Tap to drill aloud"
+                  : "点选即练"}
+            </span>
           </div>
           {mobileDefensePrompts.map((item) => {
             const qText = english ? item.en : item.zh;
@@ -577,10 +596,22 @@ function LibraryHome() {
         <div className="ib-v5-section-head">
           <div>
             <span className="ib-v5-kicker">
-              {english ? "Knowledge Causal Graph · 双链错题切片" : "知识因果关联图谱 · 双链错题切片"}
+              {hasPersonalLibraryContent
+                ? english
+                  ? "Knowledge Causal Graph · Bi-Directional Slices"
+                  : "知识因果关联图谱 · 双链错题切片"
+                : english
+                  ? "Sample Graph · Populates automatically as you add notes & materials"
+                  : "示例图谱 · 沉淀笔记或项目后自动生成你的专属知识图谱"}
             </span>
             <h2 className="ib-v5-section-title">
-              {english ? "Knowledge Causal Graph & Bi-Directional Notes" : "知识因果关联图谱与错题双链切片"}
+              {hasPersonalLibraryContent
+                ? english
+                  ? "Knowledge Causal Graph & Bi-Directional Notes"
+                  : "知识因果关联图谱与错题双链切片"
+                : english
+                  ? "Knowledge Causal Graph (Sample)"
+                  : "知识因果关联图谱与错题双链切片（示例）"}
             </h2>
           </div>
           <ButtonLink to="/library/notes">打开双链笔记与真题库</ButtonLink>
@@ -637,7 +668,13 @@ function LibraryHome() {
             <div className="ib-v5-section-head">
               <strong>{activeGraphNode?.label}</strong>
               <span className="ib-v5-prov-badge is-code">
-                {english ? "Knowledge Causal Graph" : "知识因果关联图谱"}
+                {hasPersonalLibraryContent
+                  ? english
+                    ? "Knowledge Causal Graph"
+                    : "知识因果关联图谱"
+                  : english
+                    ? "Sample Node"
+                    : "示例节点"}
               </span>
             </div>
             <p className="ib-v5-section-sub">{activeGraphNode?.summary}</p>

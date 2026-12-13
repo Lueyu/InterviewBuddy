@@ -262,8 +262,8 @@ Example only: run the probe suite locally and review the actual result.`,
       tab: text('本地插件', 'Local Plugins'),
       status: text('● 动态调用已冻结', '● Dynamic calls frozen'),
       question: text(
-        'Tier-C 动态插件已冻结。已有配置可读取，AI 工程练习继续使用内置能力。',
-        'Tier-C dynamic plugins are frozen. Installed configuration remains readable; AI engineering uses built-in capabilities.',
+        '本地动态插件调用当前已冻结。已有配置可读取，AI 工程练习继续使用内置能力。',
+        'Local dynamic plugin execution is frozen. Installed configuration remains readable; AI engineering uses built-in capabilities.',
       ),
       spoken: text(
         '云端仅同步工具名称与参数结构，可执行代码与数据库全程留在你的本地电脑。',
@@ -277,7 +277,7 @@ Example only: run the probe suite locally and review the actual result.`,
       codeHeader: 'Local Computer · PowerShell 5.1 / macOS / Linux',
       codeBody: `$ interviewbuddy plugin list
 Existing plugin configuration remains readable.
-Dynamic plugin execution: FEATURE_FROZEN`,
+Dynamic plugin execution is currently frozen (read-only).`,
     },
   ];
 
@@ -468,8 +468,8 @@ Dynamic plugin execution: FEATURE_FROZEN`,
               </h2>
               <p className="ib-airy-section-sub">
                 {text(
-                  '下方均为交互示例，不代表设备已连接、模型实测或个人能力结果。Tier-C 动态执行已冻结。',
-                  'These interactive examples show no live device, model benchmark, or personal mastery results. Tier-C execution is frozen.',
+                  '下方均为交互示例，不代表设备已连接、模型实测或个人能力结果。本地动态插件执行当前已冻结。',
+                  'These interactive examples show no live device, model benchmark, or personal mastery results. Local dynamic plugin execution is frozen.',
                 )}
               </p>
             </div>

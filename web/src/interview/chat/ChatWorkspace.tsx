@@ -2263,14 +2263,6 @@ function Conversation({
                     <button
                       type="button"
                       className="ib-v5-skill-pill"
-                      data-testid="feynman-pill-debrief"
-                      onClick={() => setDebriefOpen(true)}
-                    >
-                      <span>{label("考后口述复盘", "Debrief")}</span>
-                    </button>
-                    <button
-                      type="button"
-                      className="ib-v5-skill-pill"
                       data-testid="feynman-pill-podcast"
                       onClick={() => {
                         put(
@@ -2283,14 +2275,6 @@ function Conversation({
                       }}
                     >
                       <span>{label("合成通勤播客", "Commute Podcast")}</span>
-                    </button>
-                    <button
-                      type="button"
-                      className="ib-v5-skill-pill is-accent"
-                      data-testid="feynman-pill-voice-mock"
-                      onClick={openVoicePractice}
-                    >
-                      <span>{label("全屏语音面", "Voice Mock")}</span>
                     </button>
                   </div>
                 </div>
@@ -2966,13 +2950,25 @@ function Conversation({
                                   : t("interview.message.failed"))}
                             </p>
                             {index === messages.length - 1 && (
-                              <button
-                                type="button"
-                                disabled={busy || unavailable}
-                                onClick={() => void changeReply(message, "retry")}
-                              >
-                                {t("interview.message.retry")}
-                              </button>
+                              <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
+                                <button
+                                  type="button"
+                                  disabled={busy || unavailable}
+                                  onClick={() => void changeReply(message, "retry")}
+                                >
+                                  {t("interview.message.retry")}
+                                </button>
+                                {/未配置|模型|model|unavailable|api\s*key/i.test(message.error || "") && (
+                                  <Link
+                                    to="/settings?tab=models"
+                                    className="ia-secondary"
+                                    data-testid="chat-error-models-settings-link"
+                                    style={{ display: "inline-flex", alignItems: "center", padding: "6px 12px", borderRadius: 8, textDecoration: "none", fontSize: 13 }}
+                                  >
+                                    {label("前往模型设置 →", "Configure Model →")}
+                                  </Link>
+                                )}
+                              </div>
                             )}
                           </>
                         )}

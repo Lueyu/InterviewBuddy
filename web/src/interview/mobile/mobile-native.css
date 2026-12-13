@@ -1205,16 +1205,16 @@
   }
 
   .interview-app.interview-app .cp-m-exam-matrix-btn {
-    border: 1px solid rgba(255, 255, 255, 0.16);
-    background: rgba(255, 255, 255, 0.09);
-    color: #f4f4f6;
+    border: 1px solid var(--cp-border-strong, var(--ia-border-strong, rgba(28, 25, 23, 0.2)));
+    background: var(--cp-surface-2, var(--ia-bg-subtle, rgba(28, 25, 23, 0.06)));
+    color: var(--cp-text-primary, var(--ia-text, #1c1917));
     cursor: pointer;
   }
 
   .interview-app.interview-app .cp-exam-cockpit .cp-m-matrix-tile {
-    background: rgba(255, 255, 255, 0.08);
-    border-color: rgba(255, 255, 255, 0.14);
-    color: #e4e4ec;
+    background: var(--cp-surface-2, var(--ia-bg-subtle, rgba(28, 25, 23, 0.06)));
+    border-color: var(--cp-border-strong, var(--ia-border-strong, rgba(28, 25, 23, 0.16)));
+    color: var(--cp-text-primary, var(--ia-text, #1c1917));
   }
 
   .interview-app.interview-app .cp-exam-cockpit .cp-m-matrix-tile.is-done {

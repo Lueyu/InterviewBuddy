@@ -110,8 +110,8 @@ export function DevicesPanel() {
             </div>
             <p>
               {label(
-                "免 Docker · 源码与 .env 私钥 0 字节上云；本机通过出站 WebSocket (/api/v1/devices/ws) 提供 <=300ms 源码实证与本地代码插件网关。",
-                "Zero Docker · 0 bytes source/secrets uploaded; connects via outbound WebSocket (/api/v1/devices/ws) for <=300ms code proof and local code plugins.",
+                "免 Docker · 源码与 .env 私钥 0 字节上云；本机通过加密出站隧道提供本地源码实证分析。",
+                "Zero Docker · 0 bytes source/secrets uploaded; connects via encrypted outbound tunnel for local code verification.",
               )}
             </p>
           </div>
@@ -132,12 +132,12 @@ export function DevicesPanel() {
         <div className="cp-tactile-pref-row">
           <div className="cp-tactile-pref-copy">
             <label htmlFor="cp-device-byok-toggle">
-              {label("配对时同步我的云端 BYOK 模型密钥（方案 C）", "Sync workspace BYOK keys to device keychain (Plan C)")}
+              {label("配对时同步我的云端 BYOK 模型密钥", "Sync workspace BYOK keys to device keychain")}
             </label>
             <p>
               {label(
-                "开启后设备获得 byok:read 权限并直连 OpenAI 兼容模型网关，分析源码不经云端中转；吊销设备后立即失效。",
-                "Grants byok:read scope so your device calls your OpenAI-compatible gateway directly without routing code through the cloud.",
+                "开启后设备可读取工作区模型配置并直连 OpenAI 兼容模型网关，分析源码不经云端中转；吊销设备后立即失效。",
+                "Allows your paired device to read workspace model settings and call your OpenAI-compatible gateway directly; revoked immediately on device removal.",
               )}
             </p>
           </div>
