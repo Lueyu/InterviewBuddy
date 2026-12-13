@@ -9,7 +9,7 @@ import {
 } from "../api/client";
 import { useAppState } from "../components/AppState";
 import LanguageSelector from "../components/LanguageSelector";
-import { useWorkspaceSession } from "../components/WorkspaceLogin";
+import { canInspectPromptDiagnostics, useWorkspaceSession } from "../components/WorkspaceLogin";
 import { useLocale } from "../i18n";
 import { useInterviewAppearance, type ThemePreference } from "./appearance";
 import { ErrorNotice, type ErrorLike } from "./kit/ErrorNotice";
@@ -583,12 +583,12 @@ function DiagnosticsCard({ label }: { label: Label }) {
           ))}
       </div>
 
-      <div className="ia-diag-otel-slot" data-slot="otel-k3">
-        <span className="ia-diag-otel-tag cp-tabular">OTel · K3</span>
+      <div className="ia-diag-otel-slot" data-slot="otel-export">
+        <span className="ia-diag-otel-tag cp-tabular">OpenTelemetry</span>
         <p>
           {label(
-            "OpenTelemetry 追踪接入位（K3）已预留，接入 OTel Exporter 后将在此展示跨度瀑布图与链路指标。",
-            "OpenTelemetry trace slot (K3) reserved — span waterfalls and exporter metrics will land here once OTel is enabled.",
+            "OpenTelemetry 追踪接入位已预留，接入 OTel Exporter 后将在此展示跨度瀑布图与链路指标。",
+            "OpenTelemetry trace slot reserved — span waterfalls and exporter metrics will land here once an OTel Exporter is enabled.",
           )}
         </p>
       </div>
@@ -604,7 +604,17 @@ export default function InterviewSettings() {
   const { soundEnabled, setSoundEnabled } = useTactileSoundPreference();
   const [searchParams, setSearchParams] = useSearchParams();
 
-  const activeTab = resolveActiveTab(searchParams);
+  const { isOwner, isDeveloper, accountTier, activeWorkspace } = useWorkspaceSession();
+  const canInspectDiagnostics = canInspectPromptDiagnostics({
+    isOwner,
+    isDeveloper,
+    accountTier,
+    activeWorkspace,
+  });
+
+  const rawTab = resolveActiveTab(searchParams);
+  const activeTab: SettingsTabId =
+    rawTab === "diagnostics" && !canInspectDiagnostics ? "models" : rawTab;
   const highlightLlmTest =
     searchParams.get("testLlm") === "1" || searchParams.get("focus") === "llm";
   const asrDefaultOpen =
@@ -622,7 +632,9 @@ export default function InterviewSettings() {
     { id: "models", icon: "model", zh: "模型与多模态", en: "Models & Multimodal", zhMobile: "模型", enMobile: "Models" },
     { id: "appearance", icon: "settings", zh: "界面与偏好", en: "Appearance & Preferences", zhMobile: "外观", enMobile: "Look" },
     { id: "account", icon: "user", zh: "账号与工作区", en: "Account & Workspaces", zhMobile: "账号", enMobile: "Account" },
-    { id: "diagnostics", icon: "chart", zh: "系统诊断与开发者", en: "Diagnostics & Developer", zhMobile: "诊断", enMobile: "Diag" },
+    ...(canInspectDiagnostics
+      ? [{ id: "diagnostics" as const, icon: "chart" as const, zh: "系统诊断与开发者", en: "Diagnostics & Developer", zhMobile: "诊断", enMobile: "Diag" }]
+      : []),
   ];
 
   const themeOptions = [
@@ -653,7 +665,7 @@ export default function InterviewSettings() {
         </p>
         <div className="ib-v5-pill-strip">
           <Link to="/plugins" className="ia-secondary" data-testid="settings-plugins-link">
-            {label("三层插件与 Tier-C 本地边缘管控台 →", "3-Tier Plugins & Tier-C Local Edge Console →")}
+            {label("能力包与本地设备管控台 →", "Packs & Local Devices Console →")}
           </Link>
           <Link to="/twin" className="ia-secondary" data-testid="settings-twin-link">
             {label("分身眼中的你 · 数字分身 & JD 战场 →", "Digital Twin & JD Battleground →")}

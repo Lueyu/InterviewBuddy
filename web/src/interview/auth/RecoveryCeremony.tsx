@@ -142,8 +142,8 @@ export default function RecoveryCeremony({
         </span>
         <span>
           {text(
-            '我已妥善保存恢复码（也可稍后在设置绑定 Google / 微信免密登录）',
-            'I have saved this recovery code safely (or will link Google / WeChat later)',
+            '我已妥善保存恢复码（忘记密码时可用于重置账号）',
+            'I have saved this recovery code safely (needed to reset my password if forgotten)',
           )}
         </span>
       </label>

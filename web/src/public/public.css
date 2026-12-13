@@ -444,11 +444,17 @@
 .ib-ed-hero-h1 {
   font-family: var(--font-serif);
   font-weight: 500;
-  font-size: clamp(28px, 3.6vw, 48px);
+  font-size: clamp(22px, 3.6vw, 48px);
   line-height: 1.24;
   letter-spacing: -0.018em;
   margin: 0 0 16px;
   text-wrap: balance;
+}
+
+@media (max-width: 480px) {
+  .ib-ed-hero-h1 {
+    font-size: clamp(22px, 5.7vw, 26px);
+  }
 }
 
 .ib-ed-circled-phrase {
@@ -1460,6 +1466,72 @@
   height: auto;
 }
 
+.ib-docs-arch-mobile {
+  display: none;
+}
+
+@media (max-width: 640px) {
+  .ib-docs-arch-svg {
+    display: none;
+  }
+
+  .ib-docs-arch-mobile {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .ib-docs-arch-m-node {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 12px 14px;
+    border-radius: 10px;
+    background: var(--bg-surface);
+    border: 1px solid var(--border-hairline);
+    color: var(--text-secondary);
+    font-size: 12.5px;
+    line-height: 1.5;
+  }
+
+  .ib-docs-arch-m-node.is-center {
+    background: var(--stage-sand);
+    border-color: var(--text-primary);
+  }
+
+  .ib-docs-arch-m-node.is-edge {
+    border-color: var(--text-online);
+  }
+
+  .ib-docs-arch-m-node strong {
+    font-family: var(--font-serif);
+    font-size: 14.5px;
+    color: var(--text-primary);
+  }
+
+  .ib-docs-arch-m-kicker {
+    font-family: var(--font-mono);
+    font-size: 10.5px;
+    font-weight: 600;
+    color: var(--text-accent);
+  }
+
+  .ib-docs-arch-m-node.is-center .ib-docs-arch-m-kicker {
+    color: var(--text-seal);
+  }
+
+  .ib-docs-arch-m-node.is-edge .ib-docs-arch-m-kicker {
+    color: var(--text-online);
+  }
+
+  .ib-docs-arch-m-arrow {
+    text-align: center;
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: var(--text-muted);
+  }
+}
+
 .ib-docs-table {
   display: block;
   max-width: 100%;
@@ -1808,6 +1880,16 @@
   font-size: clamp(26px, 3.1vw, 42px);
   line-height: 1.28;
   color: var(--text-primary);
+}
+
+@media (max-width: 480px) {
+  .ib-tw-anchor-line {
+    font-size: clamp(19px, 5.1vw, 22px);
+  }
+
+  .ib-tw-dynamic-row {
+    font-size: clamp(21px, 5.7vw, 24px);
+  }
 }
 
 .ib-tw-dynamic-text {

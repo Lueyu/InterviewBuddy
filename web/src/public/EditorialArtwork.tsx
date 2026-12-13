@@ -347,7 +347,7 @@ export function HeroCalibrationArtwork({ english = false }: { english?: boolean 
               fontSize="11.5"
               fontWeight="600"
             >
-              gateway.py:L88 ✓
+              {english ? 'Code Evidence ✓' : '源码行号实证 ✓'}
             </text>
 
             <rect
@@ -368,7 +368,7 @@ export function HeroCalibrationArtwork({ english = false }: { english?: boolean 
               fontSize="11"
               fontWeight="600"
             >
-              Edge WSS 18ms
+              {english ? 'Outbound WSS' : '本机出站隧道'}
             </text>
 
             <rect
@@ -389,7 +389,7 @@ export function HeroCalibrationArtwork({ english = false }: { english?: boolean 
               fontSize="11.5"
               fontWeight="600"
             >
-              KV Cache 94%
+              {english ? 'Blind Retest' : '隔天盲测复核'}
             </text>
 
             <circle cx="160" cy="162" r="4.8" fill="var(--text-online)" />
@@ -573,7 +573,7 @@ export function EdgeCloudArchDiagram({ english = false }: { english?: boolean })
           {english ? '• 3-Tier Redacted Memory' : '• 脱敏三层记忆与题库排程'}
         </text>
         <text x="294" y="124" fill="var(--text-secondary)" fontFamily="var(--font-sans)" fontSize="12">
-          {english ? '• Constant call_local_plugin' : '• 恒定单网关保 94% KV 缓存'}
+          {english ? '• Constant Tool Prefix' : '• 固定工具前缀保缓存复用'}
         </text>
         <text x="294" y="144" fill="var(--text-online)" fontFamily="var(--font-mono)" fontSize="11">
           {english ? '• Thick Card Fallback' : '• 离线无缝降级厚证据包'}
@@ -603,7 +603,7 @@ export function EdgeCloudArchDiagram({ english = false }: { english?: boolean })
           {english ? '• 100k+ LOC & 1GB Docs' : '• 10w+ 行代码 & 1GB 大资料'}
         </text>
         <text x="566" y="134" fill="var(--text-secondary)" fontFamily="var(--font-sans)" fontSize="12">
-          {english ? '• Tier-C Local MCP Plugins' : '• Tier-C 本地零上云插件'}
+          {english ? '• Read-Only Local Slices' : '• 本地脱敏代码与文档切片'}
         </text>
         <text x="566" y="154" fill="var(--text-seal)" fontFamily="var(--font-mono)" fontSize="11">
           {english ? '• Hardcoded Secret Shield' : '• 硬编码封死 ~/.ssh 与 .env'}
@@ -619,12 +619,33 @@ export function EdgeCloudArchDiagram({ english = false }: { english?: boolean })
         <path d="M548 92 H488" stroke="var(--text-online)" strokeWidth="1.8" strokeLinecap="round" />
         <path d="M488 116 H548" stroke="var(--text-seal)" strokeWidth="1.4" strokeDasharray="5 3" />
         <text x="492" y="83" fill="var(--text-online)" fontFamily="var(--font-mono)" fontSize="10" fontWeight="600">
-          WSS 18ms
+          WSS Tunnel
         </text>
         <text x="492" y="132" fill="var(--text-muted)" fontFamily="var(--font-mono)" fontSize="9.5">
-          /devices/ws
+          outbound
         </text>
       </svg>
+
+      {/* Mobile stacked representation (prevents horizontal clipping at 390px) */}
+      <div className="ib-docs-arch-mobile" aria-hidden="true">
+        <div className="ib-docs-arch-m-node">
+          <span className="ib-docs-arch-m-kicker">CLIENT · WEB &amp; MOBILE</span>
+          <strong>{english ? 'Anywhere Voice Study' : '通勤手机 / 桌面浏览器'}</strong>
+          <span>{english ? 'Feynman voice drills · Mock exams · Cross-device approval' : '费曼语音伴学 · 严肃模拟考核 · 跨端读写确认'}</span>
+        </div>
+        <div className="ib-docs-arch-m-arrow">↕ HTTPS / TTS</div>
+        <div className="ib-docs-arch-m-node is-center">
+          <span className="ib-docs-arch-m-kicker">2C2G CLOUD · ZERO CODE CLONE</span>
+          <strong>{english ? 'Lightweight Brain Hub' : '2C2G 极简随身云中枢'}</strong>
+          <span>{english ? '3-tier redacted memory · Fixed tool prefix · Offline fallback' : '脱敏三层记忆与题库排程 · 固定工具前缀 · 离线降级厚证据包'}</span>
+        </div>
+        <div className="ib-docs-arch-m-arrow">↕ {english ? 'Encrypted Outbound WSS Tunnel' : '本机加密出站 WSS 隧道'}</div>
+        <div className="ib-docs-arch-m-node is-edge">
+          <span className="ib-docs-arch-m-kicker">HOME EDGE · ZERO DOCKER</span>
+          <strong>{english ? 'Local Computer Daemon' : '本地电脑常驻守护进程'}</strong>
+          <span>{english ? 'Large repos & docs stay local · Hardcoded ~/.ssh & .env shield' : '代码仓与大文档留在本地 · 硬编码阻断 ~/.ssh 与 .env'}</span>
+        </div>
+      </div>
     </div>
   );
 }

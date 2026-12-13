@@ -409,7 +409,7 @@
   "coach.error.failed": "模型未能完成这轮回复，可以重试",
   "study.error.budget": "本轮内容超过配置预算，可缩小问题范围后重试",
   "study.error.capability": "当前档位缺少文本流式回复能力，请检查能力配置",
-  "study.error.unavailable": "当前档位未配置可用模型，请调整模式后重试",
+  "study.error.unavailable": "当前工作区尚未配置可用模型，请先前往「设置 → 模型与多模态」添加模型密钥后再试",
   "study.error.diagram": "图形校验未通过，已保留文字，可重试",
   "study.error.interrupted": "服务已中断生成，可重试",
   "study.error.failed": "本次生成失败，可重试",
