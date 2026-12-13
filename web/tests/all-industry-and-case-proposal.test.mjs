@@ -285,7 +285,7 @@ test("case_proposal format renders structured 3-section studio and composes answ
       let tree;
       act(() => {
         tree = create(
-          h(MemoryRouter, { initialEntries: ["/chat/exam/88"] }, h(TimedExam, { attempt, receivedAt: 0, refresh: async () => attempt })),
+          h(MemoryRouter, { initialEntries: ["/exam/88"] }, h(TimedExam, { attempt, receivedAt: 0, refresh: async () => attempt })),
         );
       });
       await flush();

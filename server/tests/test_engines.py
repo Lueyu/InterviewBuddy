@@ -242,23 +242,6 @@ def test_help_modes_defined():
     assert {"simpler", "analogy", "example", "project", "code", "diagram", "unclear"} <= set(HELP_MODES)
 
 
-# ---------------------------------------------------------------- content_validation
-from app.domains.public.content_validation import is_low_risk, privacy_scan, run_all
-
-
-def test_privacy_scan_flags_phone_and_email():
-    assert privacy_scan("联系我 13800138000 或 a@b.com").status == "FAIL"
-    assert privacy_scan("正常内容没有隐私").status == "PASS"
-
-
-def test_run_all_low_risk_gate():
-    ok = run_all("# 标题\n\n正文内容, 无隐私无量化声明。", sources=[{"license_status": "OWNED"}])
-    assert ok.status in ("PASS", "WARN")
-    bad = run_all("拨打 13800138000", sources=[{"license_status": "RESTRICTED"}])
-    assert bad.status == "FAIL"
-    assert is_low_risk(ok) is True and is_low_risk(bad) is False
-
-
 # ---------------------------------------------------------------- evolution 规则(DB 集成, monkeypatch 信号)
 from app.domains.learning import evolution as evo
 

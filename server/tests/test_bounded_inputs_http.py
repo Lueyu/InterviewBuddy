@@ -78,25 +78,21 @@ async def test_invalid_requests_have_zero_business_writes_and_keep_http_contract
         ('POST', '/bank/imports/1/approve', {'edits': {'-1': {}}}),
         ('POST', '/learning/activities/1/submissions', {'payload': {'text_answer': 'ok', 'source': 'independent'}, 'request_key': 'bad', 'expected_activity_revision': 1}),
         ('POST', '/learning/activities/1/submissions', {'payload': {'text_answer': 'ok', 'used_hint': 1}, 'request_key': 'bad', 'expected_activity_revision': 1}),
-        ('POST', '/learning/activities/1/project-submit', {'snapshot_id': 1, 'request_key': 'bad', 'expected_activity_revision': 1, 'assistance': {'feedback_seen': False}}),
         ('POST', '/telemetry/events', {'client_id': 'fixture-client', 'events': [{'name': 'ok', 'props': {'n': float('inf')}}]}),
         ('POST', '/telemetry/events', {'client_id': 'fixture-client', 'events': [{'name': 'ok', 'props': {'x': [0] * 129}}]}),
-        ('PUT', '/public-content/rules', {'key': 'x' * 65, 'value': {}}),
-        ('PUT', '/public-content/rules', {'key': 'auto_merge', 'value': {'n': float('nan')}}),
-        ('PUT', '/public-content/rules', {'key': 'auto_merge', 'is_enabled': 'false'}),
     ]
     for method, path, body in cases:
         response = await client.request(method, path, content=json.dumps(body), headers={'Content-Type': 'application/json'})
         assert response.status_code == 422, (path, response.text)
         assert isinstance(response.json()['detail'], list)
         assert all('input' not in error for error in response.json()['detail'])
-    for raw in (b'{broken', b'\xff', b'{"key":"auto_merge","value":{"n":1e999}}'):
-        response = await client.put('/public-content/rules', content=raw, headers={'Content-Type': 'application/json'})
+    for raw in (b'{broken', b'\xff', b'{"client_id":"c","events":[{"name":"ok","props":{"n":1e999}}]}'):
+        response = await client.post('/telemetry/events', content=raw, headers={'Content-Type': 'application/json'})
         assert response.status_code in (400, 422)
     assert await counts(db_session) == initial
     assert calls == []
     # Ordinary auth, service errors and unscoped query 422 retain their status.
-    response = await client.put('/public-content/rules', json={'key': 'custom'}, headers={'X-Api-Token': 'invalid'})
+    response = await client.post('/bank/imports', json={}, headers={'X-Api-Token': 'invalid'})
     assert response.status_code == 401
     response = await client.post('/bank/imports', json={})
     assert response.status_code == 400
@@ -105,17 +101,8 @@ async def test_invalid_requests_have_zero_business_writes_and_keep_http_contract
 
 
 @pytest.mark.asyncio
-async def test_free_json_persists_unchanged_and_rules_upsert_without_publication(client, db_session, test_workspace):
+async def test_free_json_persists_unchanged_for_telemetry_events(client, db_session, test_workspace):
     value = {'policy': ['license', {'allow': True, 'threshold': 0.75}], 'nullable': None, '中文': '保持原样'}
-    for key in ('license_policy', 'fact_check_strictness', 'future_custom_rule'):
-        response = await client.put('/public-content/rules', json={'key': key, 'value': value, 'is_enabled': False})
-        assert response.status_code == 200, response.text
-        assert response.json()['value'] == value
-        assert response.json()['is_enabled'] is False
-        again = await client.put('/public-content/rules', json={'key': key, 'value': value, 'is_enabled': False})
-        assert again.json()['id'] == response.json()['id']
-    assert await db_session.scalar(select(func.count()).select_from(ContentPublicationRule).where(
-        ContentPublicationRule.workspace_id == test_workspace.id)) == 3
     client_id = 'h8-' + uuid4().hex
     body = {'client_id': client_id, 'events': [{'name': 'custom.event', 'props': value}]}
     raw = json.dumps(body, ensure_ascii=False).encode()
@@ -269,10 +256,10 @@ async def test_early_rejection_still_consumes_existing_e3_quota(client, db_sessi
     monkeypatch.setattr(cfg, 'api_rate_limits', ApiRatePolicy.model_validate(policy))
     before = await counts(db_session)
     headers = {'Origin': 'http://127.0.0.1:5173', 'Content-Type': 'application/json'}
-    response = await client.put('/public-content/rules', content=b' ' * (512 * 1024 + 1), headers=headers)
+    response = await client.post('/learning/activities/1/submissions', content=b' ' * (512 * 1024 + 1), headers=headers)
     assert response.status_code == 413
     assert response.headers['x-request-id'] and response.headers['access-control-allow-origin'] == headers['Origin']
-    response = await client.put('/public-content/rules', json={'key': 'custom'}, headers=headers)
+    response = await client.post('/learning/activities/1/submissions', json={'payload': {'text_answer': 'ok'}, 'request_key': 'x', 'expected_activity_revision': 1}, headers=headers)
     assert response.status_code == 429, response.text
     assert int(response.headers['retry-after']) > 0 and response.headers['x-request-id']
     assert await db_session.scalar(select(func.count()).select_from(ApiRateBucket).where(

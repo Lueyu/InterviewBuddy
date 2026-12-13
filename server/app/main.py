@@ -33,22 +33,18 @@ from app.api.v1 import (
     bank,
     benchmark,
     captures,
-    career_assets,
     config_actions,
     curation,
     dashboard,
     debrief,
     devices,
     dreaming,
-    evolution,
     exams,
     feedback,
     feedback_snapshot,
     knowledge,
     learning,
     learning_feedback,
-    learning_memory,
-    learning_projects,
     mcp_http,
     memory,
     model_registry,
@@ -63,9 +59,7 @@ from app.api.v1 import (
     project_autopilot,
     project_cards,
     project_dossier,
-    project_resume,
     projects,
-    public_content,
     question_generation,
     retest_mappings,
     runtime,
@@ -245,7 +239,7 @@ app.add_middleware(ops_eval.OpsEvalNoStoreMiddleware)
 app.include_router(auth.router, prefix="/api/v1")
 app.include_router(onboarding.router, prefix="/api/v1")
 # 认证在 get_workspace 依赖链内(require_auth), /healthz 开放
-for router in (study_chat.router, study_notes.router, study_practice.router, dashboard.router, benchmark.router, profile.router, exams.router, bank.router, learning.router, memory.router, observatory.router, ops.router, public_content.router, settings.router, projects.router, career_assets.router, evolution.router, telemetry.router):
+for router in (study_chat.router, study_notes.router, study_practice.router, dashboard.router, benchmark.router, profile.router, exams.router, bank.router, learning.router, memory.router, observatory.router, ops.router, settings.router, projects.router, telemetry.router):
     app.include_router(router, prefix="/api/v1")
 app.include_router(podcasts.router, prefix="/api/v1")
 app.include_router(knowledge.router, prefix="/api/v1")
@@ -254,11 +248,8 @@ app.include_router(project_analysis.router, prefix="/api/v1")
 app.include_router(project_autopilot.router, prefix="/api/v1")
 app.include_router(project_cards.router, prefix="/api/v1")
 app.include_router(project_dossier.router, prefix="/api/v1")
-app.include_router(project_resume.router, prefix="/api/v1")
 app.include_router(assessment_feedback.router, prefix="/api/v1")
 app.include_router(learning_feedback.router, prefix="/api/v1")
-app.include_router(learning_projects.router, prefix="/api/v1")
-app.include_router(learning_memory.router, prefix="/api/v1")
 app.include_router(retest_mappings.router, prefix="/api/v1")
 app.include_router(feedback.router, prefix="/api/v1")
 app.include_router(tasks.router, prefix="/api/v1")

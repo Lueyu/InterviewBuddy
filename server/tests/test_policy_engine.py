@@ -124,11 +124,11 @@ def test_policy_engine_strict_short_circuit_order() -> None:
         required_device_capability="missing_dev",
         required_role="owner",
         quota_gated=True,
-        ui_navigate="/competency",
+        ui_navigate="/twin",
     )
     d_ro = engine.decide(non_owner, runtime, pack, ro_setting)
     assert d_ro.kind == "deny" and d_ro.reason_code == "READONLY_FIELD"
-    assert d_ro.ui_navigate == "/competency"
+    assert d_ro.ui_navigate == "/twin"
     assert d_ro.to_card_payload()["card_kind"] == "deny_with_link"
 
     # 3. Pack capability check precedes device/owner/spend_fuse
@@ -139,11 +139,11 @@ def test_policy_engine_strict_short_circuit_order() -> None:
         required_device_capability="missing_dev",
         required_role="owner",
         quota_gated=True,
-        ui_navigate="/settings/packs",
+        ui_navigate="/plugins",
     )
     d_pack = engine.decide(non_owner, runtime, pack, pack_gated)
     assert d_pack.kind == "deny" and d_pack.reason_code == "PACK_FORBIDDEN"
-    assert d_pack.ui_navigate == "/settings/packs"
+    assert d_pack.ui_navigate == "/plugins"
 
     # Also pack allowed_workflows / allowed_settings / allowed_resources restriction
     restrictive_pack = PackContract(

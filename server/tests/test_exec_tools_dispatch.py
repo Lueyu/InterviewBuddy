@@ -123,7 +123,7 @@ async def test_run_readonly_command_dispatch_device_checks_and_defensive_argv(
     )
     assert res_unpaired["ok"] is False
     assert res_unpaired["error_code"] == "DEVICE_REQUIRED"
-    assert res_unpaired["ui_navigate"] == "/settings?tab=devices"
+    assert res_unpaired["ui_navigate"] == "/plugins"
 
     # 2. Paired but no live WSS -> fail-closed DEVICE_OFFLINE (no fake queued ok=True!)
     ctx_offline = AgentToolContext(
@@ -138,7 +138,7 @@ async def test_run_readonly_command_dispatch_device_checks_and_defensive_argv(
     )
     assert res_offline["ok"] is False
     assert res_offline["error_code"] == "DEVICE_OFFLINE"
-    assert res_offline["ui_navigate"] == "/settings?tab=devices"
+    assert res_offline["ui_navigate"] == "/plugins"
 
     # 3. Online live WSS paired device -> dangerous argv rejected defensively on server
     ctx_online = AgentToolContext(

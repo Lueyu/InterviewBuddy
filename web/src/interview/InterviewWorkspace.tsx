@@ -1,6 +1,6 @@
 import { lazy, Suspense } from "react";
-import { Navigate, Route, Routes, useLocation } from "react-router-dom";
-import { WorkspaceSwitcher } from "../components/Overlays";
+import { Navigate, Route, Routes } from "react-router-dom";
+import { WorkspaceSwitcher } from "./WorkspaceSwitcherModal";
 import { getWorkspace } from "../api/client";
 import { useLocale } from "../i18n";
 import ChatWorkspace from "./chat/ChatWorkspace";
@@ -10,7 +10,6 @@ import InterviewSettings from "./InterviewSettings";
 import InterviewShell from "./InterviewShell";
 import { InterviewAppearance } from "./appearance";
 import { ErrorBoundary, SkeletonCard } from "./kit";
-import { interviewLocation } from "./legacyLocation";
 import { OnboardingProvider } from "./onboarding/OnboardingContext";
 import OnboardingWizard from "./onboarding/OnboardingWizard";
 import SpotlightTour from "./onboarding/SpotlightTour";
@@ -21,17 +20,9 @@ import "./styles/editorial-v5.css";
 import "./mobile/mobile-native.css";
 
 const Library = lazy(() => import("./library/Library"));
-const Competency = lazy(() => import("./library/Competency"));
 const DevTelemetryPage = lazy(() => import("./dev/DevTelemetryPage"));
 const TwinProfile = lazy(() => import("./settings/TwinProfile"));
 const PluginsAndEdgeCenter = lazy(() => import("./settings/PluginsAndEdgeCenter"));
-
-function RedirectToInterview() {
-  const location = useLocation();
-  const target = interviewLocation(location);
-  const current = location.pathname + location.search + location.hash;
-  return <Navigate replace to={target === current ? "/chat" : target} />;
-}
 
 export default function InterviewWorkspace() {
   const english = useLocale() === "en";
@@ -66,15 +57,10 @@ export default function InterviewWorkspace() {
                   }
                 />
                 <Route path="/exam" element={<ExamWorkspace />} />
-                <Route path="/chat/exam" element={<ExamWorkspace />} />
                 <Route path="/twin" element={<TwinProfile />} />
                 <Route path="/library/:section?" element={<Library />} />
-                <Route path="/competency" element={<Competency />} />
                 <Route path="/plugins" element={<PluginsAndEdgeCenter />} />
                 <Route path="/settings" element={<InterviewSettings />} />
-                <Route path="/settings/twin" element={<TwinProfile />} />
-                <Route path="/settings/account" element={<InterviewSettings />} />
-                <Route path="/settings/devices" element={<Navigate replace to="/settings?tab=devices" />} />
               </Route>
               <Route
                 path="/exam/:attemptId"
@@ -93,22 +79,6 @@ export default function InterviewWorkspace() {
                 }
               />
               <Route
-                path="/chat/exam/:attemptId"
-                element={
-                  <div className="ia-focus">
-                    <ExamWorkspace />
-                  </div>
-                }
-              />
-              <Route
-                path="/chat/exam/:attemptId/report"
-                element={
-                  <div className="ia-focus">
-                    <ExamWorkspace />
-                  </div>
-                }
-              />
-              <Route
                 path="/dev/telemetry"
                 element={
                   <OwnerOnlyRoute>
@@ -116,8 +86,7 @@ export default function InterviewWorkspace() {
                   </OwnerOnlyRoute>
                 }
               />
-              <Route path="/ops" element={<Navigate replace to="/dev/telemetry" />} />
-              <Route path="*" element={<RedirectToInterview />} />
+              <Route path="*" element={<Navigate replace to="/chat" />} />
             </Routes>
             <SpotlightTour />
           </OnboardingProvider>

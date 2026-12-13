@@ -275,7 +275,7 @@ def _elapsed_ms_for(row: BackgroundTask) -> int:
 def serialize_background_task(row: BackgroundTask) -> dict[str, Any]:
     active = row.status in (BackgroundTask.STATUS_QUEUED, BackgroundTask.STATUS_RUNNING)
     can_retry = row.status in (BackgroundTask.STATUS_FAILED, BackgroundTask.STATUS_CANCELLED)
-    result_url = f"/chat/exam/{row.result_exam_id}" if row.result_exam_id else None
+    result_url = f"/exam/{row.result_exam_id}" if row.result_exam_id else None
     return {
         "id": row.id,
         "source": "background_task",

@@ -199,7 +199,7 @@ test("Minimal Chat Workspace streams inline AI Live Exam, handles concurrent cha
               renderExamConfig: (opts) => h(ExamConfiguration, { embedded: true, ...opts }),
             }),
           },
-          { path: "/chat/exam/:attemptId", element: h("div", null, "Exam Route") },
+          { path: "/exam/:attemptId", element: h("div", null, "Exam Route") },
         ],
       },
     ],
@@ -280,7 +280,7 @@ test("Minimal Chat Workspace streams inline AI Live Exam, handles concurrent cha
       completed_count: 6,
       progress_pct: 100,
       result_exam_id: 88,
-      result_url: "/chat/exam/88",
+      result_url: "/exam/88",
       can_cancel: false,
     });
     currentTasks = [completedSnap];
@@ -296,7 +296,7 @@ test("Minimal Chat Workspace streams inline AI Live Exam, handles concurrent cha
     );
     const readyCard = view.root.findByProps({ "data-testid": "inline-exam-task-ready" });
     const startLink = readyCard.findByType("a");
-    assert.equal(startLink.props.href, "/chat/exam/88");
+    assert.equal(startLink.props.href, "/exam/88");
   } finally {
     sse.close();
     if (view) await act(async () => view.unmount());
@@ -407,7 +407,7 @@ test("Unsaved /chat preserves compact exam bar, handoff notice, and ready card a
       progress_pct: 100,
       completed_count: 6,
       result_exam_id: 99,
-      result_url: "/chat/exam/99",
+      result_url: "/exam/99",
       can_cancel: false,
     });
     currentTasks = [doneSnap];
@@ -470,7 +470,7 @@ test("Task & Message Center Drawer displays 3-slot concurrency, 2nd-level task d
     }
     if (u.pathname.endsWith("/tasks/task_fail_7/retry") && method === "POST") {
       retriedTaskId = "task_fail_7";
-      const spawned = makeTaskSnapshot({ id: "task_retry_8", status: "completed", can_cancel: false, result_exam_id: 91, result_url: "/chat/exam/91" });
+      const spawned = makeTaskSnapshot({ id: "task_retry_8", status: "completed", can_cancel: false, result_exam_id: 91, result_url: "/exam/91" });
       mockTasks.unshift(spawned);
       return new Response(
         JSON.stringify(spawned),
@@ -490,7 +490,7 @@ test("Task & Message Center Drawer displays 3-slot concurrency, 2nd-level task d
         element: h(AppStateProvider, null, h(InterviewAppearance, null, h(InterviewShell))),
         children: [
           { path: "/chat", element: h(ChatWorkspace) },
-          { path: "/chat/exam/:attemptId", element: h("div", { "data-testid": "exam-opened" }, "Exam #77") },
+          { path: "/exam/:attemptId", element: h("div", { "data-testid": "exam-opened" }, "Exam #77") },
         ],
       },
     ],
@@ -556,7 +556,7 @@ test("Task & Message Center Drawer displays 3-slot concurrency, 2nd-level task d
     });
     assert.equal(retriedTaskId, "task_fail_7");
 
-    // Go back to list and trigger "改用题库" fallback -> calls POST /exams with source="bank" and navigates to /chat/exam/77
+    // Go back to list and trigger "改用题库" fallback -> calls POST /exams with source="bank" and navigates to /exam/77
     const backBtn = view.root.findByProps({ className: "cp-tc-back-btn" });
     await act(async () => {
       backBtn.props.onClick();
@@ -568,7 +568,7 @@ test("Task & Message Center Drawer displays 3-slot concurrency, 2nd-level task d
       await new Promise((r) => setTimeout(r, 20));
     });
     assert.equal(bankFallbackBody?.interview_agent?.source, "bank");
-    assert.equal(router.state.location.pathname, "/chat/exam/77");
+    assert.equal(router.state.location.pathname, "/exam/77");
   } finally {
     if (view) await act(async () => view.unmount());
     router.dispose();
@@ -661,7 +661,7 @@ test("Retry replaces failed inline card, dismiss deletes task, and Clear persist
         stage: "completed",
         can_cancel: false,
         result_exam_id: 105,
-        result_url: "/chat/exam/105",
+        result_url: "/exam/105",
       });
       serverTasks = [replacement, ...serverTasks.filter((t) => t.id !== "task_failed_replace_1")];
       return new Response(JSON.stringify(replacement), {

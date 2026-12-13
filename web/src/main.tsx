@@ -3,10 +3,8 @@ import ReactDOM from 'react-dom/client';
 import { BrowserRouter } from 'react-router-dom';
 import './styles/tokens.css';
 import './styles/base.css';
-import './styles/components.css';
-import './styles/mobile.css';
-import App from './workspace-entry';
-import { currentTheme } from './components/Topbar';
+import App from './App';
+import { currentTheme } from './interview/appearance';
 import { initializeDocumentLocale } from './i18n';
 import TelemetryTracker from './components/TelemetryTracker';
 

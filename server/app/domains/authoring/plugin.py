@@ -479,24 +479,24 @@ AUTHORING_PLUGIN = CapabilityPlugin(
             kind="skill", description="工作区声明式自定义技能（skills/*.md，YAML Frontmatter + Markdown 指令，T2 审批热加载 + 撤销）。",
             item_model=SkillItemModel, list_handler=list_authored_skills_res, get_handler=get_authored_skill_res,
             ops={
-                "create": OpSpec(name="create", args_model=SkillWriteArgs, risk="T2", handler=create_skill_op, undo=undo_skill_op, ui_navigate="/settings?tab=skills", description="创建工作区专属声明式技能（T2 审批后热加载）。"),
-                "update": OpSpec(name="update", args_model=SkillWriteArgs, risk="T2", handler=update_skill_op, undo=undo_skill_op, ui_navigate="/settings?tab=skills", description="更新工作区专属声明式技能（T2 审批与前后 Diff 预览）。"),
+                "create": OpSpec(name="create", args_model=SkillWriteArgs, risk="T2", handler=create_skill_op, undo=undo_skill_op, ui_navigate="/plugins", description="创建工作区专属声明式技能（T2 审批后热加载）。"),
+                "update": OpSpec(name="update", args_model=SkillWriteArgs, risk="T2", handler=update_skill_op, undo=undo_skill_op, ui_navigate="/plugins", description="更新工作区专属声明式技能（T2 审批与前后 Diff 预览）。"),
             },
         ),
         ResourceKind(
             kind="pack", description="工作区声明式行业能力包（packs/<id>/pack.json + 技能与考纲，T2 审批热加载 + 撤销）。",
             item_model=PackItemModel, list_handler=list_authored_packs_res, get_handler=get_authored_pack_res,
             ops={
-                "create": OpSpec(name="create", args_model=PackWriteArgs, risk="T2", handler=create_pack_op, undo=undo_pack_op, ui_navigate="/settings?tab=packs", description="创建工作区专属声明式 Pack（T2 审批后热加载）。"),
-                "update": OpSpec(name="update", args_model=PackWriteArgs, risk="T2", handler=update_pack_op, undo=undo_pack_op, ui_navigate="/settings?tab=packs", description="更新工作区专属声明式 Pack（T2 审批与前后 Diff 预览）。"),
+                "create": OpSpec(name="create", args_model=PackWriteArgs, risk="T2", handler=create_pack_op, undo=undo_pack_op, ui_navigate="/plugins", description="创建工作区专属声明式 Pack（T2 审批后热加载）。"),
+                "update": OpSpec(name="update", args_model=PackWriteArgs, risk="T2", handler=update_pack_op, undo=undo_pack_op, ui_navigate="/plugins", description="更新工作区专属声明式 Pack（T2 审批与前后 Diff 预览）。"),
             },
         ),
         ResourceKind(
             kind="profile_doc", description="工作区作者层声明式配置文档（agent.md、settings.yaml 等，T2 审批 + Diff 预览 + 撤销）。",
             item_model=ProfileDocItemModel, list_handler=list_profile_docs_res, get_handler=get_profile_doc_res,
             ops={
-                "create": OpSpec(name="create", args_model=ProfileDocWriteArgs, risk="T2", handler=create_profile_doc_op, undo=undo_profile_doc_op, ui_navigate="/settings?tab=profile", description="创建工作区作者层声明式文档（T2 审批）。"),
-                "update": OpSpec(name="update", args_model=ProfileDocWriteArgs, risk="T2", handler=update_profile_doc_op, undo=undo_profile_doc_op, ui_navigate="/settings?tab=profile", description="更新工作区作者层声明式文档（T2 审批与 Diff 预览）。"),
+                "create": OpSpec(name="create", args_model=ProfileDocWriteArgs, risk="T2", handler=create_profile_doc_op, undo=undo_profile_doc_op, ui_navigate="/twin", description="创建工作区作者层声明式文档（T2 审批）。"),
+                "update": OpSpec(name="update", args_model=ProfileDocWriteArgs, risk="T2", handler=update_profile_doc_op, undo=undo_profile_doc_op, ui_navigate="/twin", description="更新工作区作者层声明式文档（T2 审批与 Diff 预览）。"),
             },
         ),
     ),

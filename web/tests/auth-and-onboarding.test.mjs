@@ -10,7 +10,6 @@ import AuthStage from "../src/interview/auth/AuthStage.tsx";
 import DeveloperPatView from "../src/interview/auth/DeveloperPatView.tsx";
 import PasswordResetView from "../src/interview/auth/PasswordResetView.tsx";
 import RecoveryCeremony from "../src/interview/auth/RecoveryCeremony.tsx";
-import FirstActionStarters from "../src/interview/onboarding/FirstActionStarters.tsx";
 import GettingStartedChecklist from "../src/interview/onboarding/GettingStartedChecklist.tsx";
 import { OnboardingProvider } from "../src/interview/onboarding/OnboardingContext.tsx";
 import OnboardingWizard from "../src/interview/onboarding/OnboardingWizard.tsx";
@@ -563,7 +562,7 @@ test("SpotlightTour advances through all 5 stops via keyboard and finishes clean
   );
 });
 
-test("GettingStartedChecklist renders progress and dismisses; FirstActionStarters triggers callbacks", async () => {
+test("GettingStartedChecklist renders progress and dismisses", async () => {
   const actions = [];
   const state = {
     workspace: { slug: "personal", name: "Personal", target_role: "AI Engineer", target_level: "senior_3_5", focus_domains: [] },
@@ -616,8 +615,6 @@ test("GettingStartedChecklist renders progress and dismisses; FirstActionStarter
       return Response.json({});
     },
     async () => {
-      let liveExamClicked = false;
-      let mockClicked = false;
       let tree;
       act(() => {
         tree = create(
@@ -625,10 +622,6 @@ test("GettingStartedChecklist renders progress and dismisses; FirstActionStarter
             h(OnboardingProvider, null,
               h("div", null,
                 h(GettingStartedChecklist),
-                h(FirstActionStarters, {
-                  onStartLiveExam: () => { liveExamClicked = true; },
-                  onStartMock: () => { mockClicked = true; },
-                }),
               ),
             ),
           ),
@@ -641,17 +634,6 @@ test("GettingStartedChecklist renders progress and dismisses; FirstActionStarter
       assert.match(text, /设定目标岗位 · 社招 3-5 年/);
       assert.match(text, /配置 AI 模型/);
       assert.doesNotMatch(text, /senior_3_5|AI 模型已就绪/);
-      assert.match(text, /1 题快速摸底诊断/);
-      assert.match(text, /定制一场 AI 模拟面试/);
-
-      const starterButtons = tree.root
-        .findAllByType("button")
-        .filter((b) => String(b.props.className || "").includes("cp-starter-card"));
-      assert.equal(starterButtons.length, 3);
-      act(() => starterButtons[0].props.onClick());
-      act(() => starterButtons[1].props.onClick());
-      assert.equal(liveExamClicked, true);
-      assert.equal(mockClicked, true);
 
       const dismissBtn = tree.root
         .findAllByType("button")

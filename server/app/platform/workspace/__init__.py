@@ -44,6 +44,5 @@ __all__ = [
     "get_authored_store",
     "seed_paths",
     "setup",
-    "transfer",
     "visibility",
 ]

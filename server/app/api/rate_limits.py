@@ -98,56 +98,44 @@ def _matching_route(routes, scope):
     return None
 
 
-async def _subject(request: Request, route: APIRoute, session, registered: bool) -> str | None:
+async def _subject(request: Request, route: APIRoute, session) -> str | None:
     calls = _dependencies(route.dependant)
-    if not registered or calls & {get_workspace, require_auth, require_local_owner}:
-        if not calls & {get_workspace, require_auth, require_local_owner}:
-            return None
-        scope = await require_auth(
+    if not calls & {get_workspace, require_auth, require_local_owner}:
+        return None
+    scope = await require_auth(
+        request=request,
+        authorization=request.headers.get("authorization"),
+        x_api_token=request.headers.get("x-api-token"),
+    )
+    if require_local_owner in calls and not scope.is_owner:
+        raise HTTPException(403, "local owner required")
+    if get_workspace in calls:
+        ws = await get_workspace(
             request=request,
-            authorization=request.headers.get("authorization"),
-            x_api_token=request.headers.get("x-api-token"),
+            session=session,
+            _auth=scope,
+            x_workspace=request.headers.get("x-workspace"),
         )
-        if require_local_owner in calls and not scope.is_owner:
-            raise HTTPException(403, "local owner required")
-        if get_workspace in calls:
-            ws = await get_workspace(
-                request=request,
-                session=session,
-                _auth=scope,
-                x_workspace=request.headers.get("x-workspace"),
+        if getattr(ws, "is_eval", False):
+            return None
+        return f"workspace:{ws.id}"
+    if not scope.is_owner:
+        ws_row = (
+            await session.execute(
+                select(Workspace.id, Workspace.is_eval).where(Workspace.id == scope.workspace_id)
             )
-            if getattr(ws, "is_eval", False):
-                return None
-            return f"workspace:{ws.id}"
-        if not scope.is_owner:
-            ws_row = (
-                await session.execute(
-                    select(Workspace.id, Workspace.is_eval).where(Workspace.id == scope.workspace_id)
-                )
-            ).one_or_none()
-            if ws_row is None:
-                raise HTTPException(404, "workspace not found")
-            if ws_row[1]:
-                return None
-            return f"workspace:{ws_row[0]}"
-        return scope.subject
-
-    from app.api.public_auth import _session_account, current_workspace
-
-    if not calls & {_session_account, current_workspace}:
-        return None
-    account = await _session_account(request, session)
-    is_eval = await session.scalar(select(Workspace.is_eval).where(Workspace.id == account.workspace_id))
-    if is_eval:
-        return None
-    return f"workspace:{account.workspace_id}"
+        ).one_or_none()
+        if ws_row is None:
+            raise HTTPException(404, "workspace not found")
+        if ws_row[1]:
+            return None
+        return f"workspace:{ws_row[0]}"
+    return scope.subject
 
 
 class ApiRateLimitMiddleware:
-    def __init__(self, app, *, registered: bool = False):
+    def __init__(self, app):
         self.app = app
-        self.registered = registered
 
     async def __call__(self, scope, receive, send):
         if scope["type"] != "http" or not scope["path"].startswith("/api/v1/") or scope["method"] == "OPTIONS":
@@ -167,7 +155,7 @@ class ApiRateLimitMiddleware:
         subject = None
         try:
             async with SessionLocal() as session:
-                subject = await _subject(request, route, session, self.registered)
+                subject = await _subject(request, route, session)
             if subject is not None:
                 async with SessionLocal() as session:
                     await admit(session, subject, categories, get_settings().api_rate_limits)

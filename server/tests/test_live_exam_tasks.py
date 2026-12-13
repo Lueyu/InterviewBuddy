@@ -310,7 +310,7 @@ async def test_async_live_exam_streams_thinking_and_persists_exam(
         assert final_payload["status"] == "completed", final_payload
         assert final_payload["completed_count"] == 2
         assert final_payload["result_exam_id"] is not None
-        assert final_payload["result_url"] == f"/chat/exam/{final_payload['result_exam_id']}"
+        assert final_payload["result_url"] == f"/exam/{final_payload['result_exam_id']}"
         log_kinds = {entry["kind"] for entry in final_payload["thinking_log"]}
         assert "plan" in log_kinds
         assert "reasoning" in log_kinds or "stream" in log_kinds

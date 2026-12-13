@@ -304,7 +304,7 @@ test(`${demo ? "Read-only demo" : historical ? "Historical consulting" : "Active
           ),
         ),
       },
-      { path: "/chat/exam", element: h("div", { "data-testid": "exam-dest" }, "EXAM_DEST") },
+      { path: "/exam", element: h("div", { "data-testid": "exam-dest" }, "EXAM_DEST") },
     ],
     { initialEntries: ["/onboarding"] },
   );

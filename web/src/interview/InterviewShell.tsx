@@ -1,4 +1,4 @@
-import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import {
   authApi,
@@ -13,7 +13,6 @@ import { openEdgePairingDrawer } from "../api/devices";
 import { useAppState } from "../components/AppState";
 import FeedbackDialog from "../components/FeedbackDialog";
 import { canInspectPromptDiagnostics, useWorkspaceSession } from "../components/WorkspaceLogin";
-import { WorkspaceApiContext } from "../api/workspaceContext";
 import { setLocale, useLocale, useT } from "../i18n";
 import CommandPalette from "./CommandPalette";
 import { useInterviewAppearance } from "./appearance";
@@ -70,22 +69,10 @@ function readRailCollapsed(storageKey: string): boolean {
 }
 
 function matchDestinationIndex(pathname: string): number {
-  if (
-    pathname === "/exam" ||
-    pathname.startsWith("/exam/") ||
-    pathname === "/chat/exam" ||
-    pathname.startsWith("/chat/exam/") ||
-    pathname === "/competency" ||
-    pathname.startsWith("/competency/")
-  ) {
+  if (pathname === "/exam" || pathname.startsWith("/exam/")) {
     return 1;
   }
-  if (
-    pathname === "/twin" ||
-    pathname.startsWith("/twin/") ||
-    pathname === "/settings/twin" ||
-    pathname.startsWith("/settings/twin/")
-  ) {
+  if (pathname === "/twin" || pathname.startsWith("/twin/")) {
     return 2;
   }
   if (pathname === "/library" || pathname.startsWith("/library/")) {
@@ -283,7 +270,6 @@ function InterviewShellInner() {
     markCompetencyVisited,
   } = useOnboarding();
   const t = useT();
-  const workspaceApi = useContext(WorkspaceApiContext);
   const workspace = activeWorkspace || getWorkspace();
   const railStorageKey = workspaceStorageKey("cp-rail-collapsed");
 
@@ -331,15 +317,13 @@ function InterviewShellInner() {
     (item.hubIndices as readonly number[]).includes(matchedHubIdx),
   );
   const currentTitle =
-    location.pathname === "/settings" || location.pathname === "/settings/account"
+    location.pathname === "/settings"
       ? label(isMobile ? "系统设置" : "插件与系统设置", isMobile ? "Settings" : "Plugins & Settings")
-      : location.pathname === "/competency"
-        ? label(isMobile ? "能力雷达" : "严肃考核场 · 能力雷达", isMobile ? "Radar" : "Assessment · Competency Radar")
-        : isMobile && mobileMatchedPage
-          ? label(mobileMatchedPage.zh, mobileMatchedPage.en)
-          : page
-            ? label(page.zh, page.en)
-            : label(isMobile ? "口述伴学" : "费曼伴学台", isMobile ? "Companion" : "Feynman Companion");
+      : isMobile && mobileMatchedPage
+        ? label(mobileMatchedPage.zh, mobileMatchedPage.en)
+        : page
+          ? label(page.zh, page.en)
+          : label(isMobile ? "口述伴学" : "费曼伴学台", isMobile ? "Companion" : "Feynman Companion");
   const isChat = matchedHubIdx === 0;
   const displayName =
     account?.display_name ||
@@ -350,7 +334,7 @@ function InterviewShellInner() {
   const avatar = Array.from(displayName)[0] ?? "C";
 
   useEffect(() => {
-    if (location.pathname === "/competency") {
+    if (location.pathname === "/twin") {
       void markCompetencyVisited();
     }
   }, [location.pathname, markCompetencyVisited]);
@@ -362,7 +346,7 @@ function InterviewShellInner() {
   useEffect(() => {
     setMobileDrawerOpen(false);
     setMobileMoreOpen(false);
-    if (!location.pathname.startsWith("/chat") || location.pathname === "/chat/exam") {
+    if (!location.pathname.startsWith("/chat")) {
       setPromptInspectorOpen(false);
     }
   }, [location.pathname, location.search]);
@@ -628,12 +612,12 @@ function InterviewShellInner() {
       navigate("/library/memory");
       return;
     }
-    if (isChat && location.pathname !== "/chat/exam") {
+    if (isChat) {
       window.dispatchEvent(new CustomEvent("interview-memory-open"));
     } else {
       navigate("/chat?memory=1");
     }
-  }, [canInspectPrompt, isChat, location.pathname, navigate]);
+  }, [canInspectPrompt, isChat, navigate]);
 
   const toggleTheme = useCallback(() => {
     setPreference(dark ? "light" : "dark");
@@ -856,17 +840,7 @@ function InterviewShellInner() {
                 triggerClassName="ib-v5-rail-link ib-v32-rail-feedback-btn"
                 triggerLabelClassName="ia-theme-label"
                 triggerTestId="shell-global-feedback-trigger"
-                send={
-                  workspaceApi
-                    ? (submission, signal) =>
-                        workspaceApi.send("/product-feedback", "POST", submission, {
-                          signal,
-                          mode: "same-origin",
-                          redirect: "error",
-                          expectedStatus: 200,
-                        })
-                    : sendLocalFeedback
-                }
+                send={sendLocalFeedback}
               />
             </div>
           </div>
@@ -988,7 +962,7 @@ function InterviewShellInner() {
                 <span>{label("松烟", "Soot")}</span>
               </button>
             </div>
-            {canInspectPrompt && isChat && location.pathname !== "/chat/exam" && (
+            {canInspectPrompt && isChat && (
               <button
                 type="button"
                 className={`ia-prompt-inspector-trigger ib-v32-icon-pill${promptInspectorOpen ? " is-active" : ""}`}
@@ -1040,17 +1014,7 @@ function InterviewShellInner() {
                   triggerClassName="ib-v32-sr-feedback"
                   triggerLabelClassName="ia-theme-label"
                   triggerTestId="shell-global-feedback-trigger"
-                  send={
-                    workspaceApi
-                      ? (submission, signal) =>
-                          workspaceApi.send("/product-feedback", "POST", submission, {
-                            signal,
-                            mode: "same-origin",
-                            redirect: "error",
-                            expectedStatus: 200,
-                          })
-                      : sendLocalFeedback
-                  }
+                  send={sendLocalFeedback}
                 />
               )}
               <TaskCenterTopbarButton
@@ -1458,17 +1422,7 @@ function InterviewShellInner() {
         key={`${workspace}-mobile-root`}
         hideTrigger
         openSignal={mobileFeedbackSignal}
-        send={
-          workspaceApi
-            ? (submission, signal) =>
-                workspaceApi.send("/product-feedback", "POST", submission, {
-                  signal,
-                  mode: "same-origin",
-                  redirect: "error",
-                  expectedStatus: 200,
-                })
-            : sendLocalFeedback
-        }
+        send={sendLocalFeedback}
       />
 
       <CommandPalette

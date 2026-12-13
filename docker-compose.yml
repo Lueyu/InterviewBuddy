@@ -14,10 +14,6 @@ x-backend-environment: &backend-environment
   LLM_BASE_URL: ${LLM_BASE_URL:-}
   LLM_MODEL: ${LLM_MODEL:-}
   GITHUB_TOKEN: ${GITHUB_TOKEN:-}
-  PORTAL_TARGET_REPO: ${PORTAL_TARGET_REPO:-Lueyu/InterviewBuddy}
-  PORTAL_BASE_BRANCH: ${PORTAL_BASE_BRANCH:-master}
-  PORTAL_CONTENT_DIR: ${PORTAL_CONTENT_DIR:-portal/content}
-  PORTAL_AUTO_MERGE: ${PORTAL_AUTO_MERGE:-false}
 
 services:
   preflight:

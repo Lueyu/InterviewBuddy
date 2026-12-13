@@ -4,7 +4,7 @@ import { createElement as h, useEffect } from "react";
 import { MemoryRouter } from "react-router-dom";
 import { act, create } from "react-test-renderer";
 import { AppStateProvider, useAppState } from "../src/components/AppState.tsx";
-import { WorkspaceSwitcher } from "../src/components/Overlays.tsx";
+import { WorkspaceSwitcher } from "../src/interview/WorkspaceSwitcherModal.tsx";
 import WorkspaceLogin from "../src/components/WorkspaceLogin.tsx";
 import {
   getSessionNamespaceKey,

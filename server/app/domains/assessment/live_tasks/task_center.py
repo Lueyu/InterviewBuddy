@@ -123,7 +123,7 @@ async def list_unified_workspace_tasks(
             "model_name": None,
             "origin_session_id": None,
             "result_exam_id": sr.exam_id,
-            "result_url": f"/chat/exam/{sr.exam_id}/report",
+            "result_url": f"/exam/{sr.exam_id}/report",
             "stages": [],
             "thinking_log": [],
             "error_detail": build_error_object("HTTP_ERROR", lang=request_language(), message_override=sanitize_upstream_text(sr.error, max_len=200)) if sr.error else None,

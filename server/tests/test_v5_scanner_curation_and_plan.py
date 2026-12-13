@@ -145,7 +145,7 @@ async def test_ephemeral_zip_and_markdown_upload_zero_disk_persistence_and_url_s
         resync=await client.post(f'/projects/{pid}/resync')
         assert resync.status_code==403,resync.text
         detail=resync.json()['detail']
-        assert detail['code']=='DEVICE_REQUIRED' and detail['ui_navigate']=='/settings?tab=devices'
+        assert detail['code']=='DEVICE_REQUIRED' and detail['ui_navigate']=='/plugins'
 
 @pytest.mark.asyncio
 async def test_async_interview_notes_curation_and_rl_feedback_loop(db_session, test_workspace):

@@ -822,7 +822,7 @@ export function examConfigUrl(sessionId?: number, topic?: string) {
   const query = new URLSearchParams();
   if (sessionId) query.set("session", String(sessionId));
   if (topic) query.set("topic", topic);
-  return "/chat/exam" + (query.size ? "?" + query : "");
+  return "/exam" + (query.size ? "?" + query : "");
 }
 
 const intentMatchers: readonly [Intent, RegExp, Role][] = sharedIntentSpec.intent_rules.map(

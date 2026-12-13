@@ -42,8 +42,8 @@ export default function GettingStartedChecklist() {
     {
       id: 'material',
       done: checklist.material_or_competency_checked,
-      label: text('导入材料或查看能力画像', 'Import material or view radar'),
-      onClick: () => navigate('/competency'),
+      label: text('导入材料或查看数字分身', 'Import material or view Digital Twin'),
+      onClick: () => navigate('/twin'),
     },
   ];
 

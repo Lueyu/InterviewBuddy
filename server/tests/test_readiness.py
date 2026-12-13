@@ -13,11 +13,11 @@ from sqlalchemy import text
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
-from app import db, main, public_main
+from app import db, main
 
 
-@pytest_asyncio.fixture(params=[(main.app, "interviewbuddy-api"), (public_main.app, "interviewbuddy-public")],
-                      ids=["personal", "public"])
+@pytest_asyncio.fixture(params=[(main.app, "interviewbuddy-api")],
+                      ids=["personal"])
 async def probe_client(request, monkeypatch):
     monkeypatch.setenv("SEED_PUBLIC_ORIGIN", "https://seed.test")
     monkeypatch.setenv("SEED_SESSION_SECRET", secrets.token_urlsafe(48))
@@ -188,16 +188,6 @@ async def test_expected_database_errors_do_not_expose_details(probe_client, monk
     assert "probe_secret" not in caplog.text
     assert "private-host" not in caplog.text
     assert "Traceback" not in caplog.text
-
-
-@pytest.mark.asyncio
-async def test_public_host_guard_still_applies(monkeypatch):
-    monkeypatch.setenv("SEED_PUBLIC_ORIGIN", "https://seed.test")
-    monkeypatch.setenv("SEED_SESSION_SECRET", secrets.token_urlsafe(48))
-    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=public_main.app),
-                                base_url="https://wrong.test") as client:
-        assert (await client.get("/readyz")).status_code == 403
-        assert (await client.get("/healthz")).status_code == 403
 
 
 @pytest.mark.asyncio

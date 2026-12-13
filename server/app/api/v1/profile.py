@@ -8,7 +8,6 @@ from app.db import get_session
 from app.models import Evidence, Workspace
 from app.domains.assessment.competency import recompute_skill_states
 from app.domains.bank.taxonomy import ensure_workspace_skills
-from app.domains.bank.tenant_standard import tenant_standard, uses_tenant_standard
 
 router = APIRouter()
 
@@ -18,15 +17,10 @@ async def profile(
     ws: Workspace = Depends(get_workspace),
     session: AsyncSession = Depends(get_session),
 ):
-    tenant = uses_tenant_standard(ws)
-    standard = await tenant_standard(session, ws, persist_seed=True) if tenant else None
-    ws_skills = [] if (tenant or not isinstance(session, AsyncSession)) else await ensure_workspace_skills(session, ws)
+    ws_skills = [] if not isinstance(session, AsyncSession) else await ensure_workspace_skills(session, ws)
     ws_name_by_sk = {r.skill_id: (r.key, r.name) for r in ws_skills}
-    states = await recompute_skill_states(session, ws.id, standard=standard)
-    if standard is not None:
-        active_ids = {target.skill_id for target in standard.targets}
-        states = [state for state in states if state.skill_id in active_ids]
-    elif ws_skills:
+    states = await recompute_skill_states(session, ws.id)
+    if ws_skills:
         order_idx = {r.skill_id: idx for idx, r in enumerate(ws_skills)}
         states = [s for s in states if s.skill_id in order_idx]
         states.sort(key=lambda s: order_idx.get(s.skill_id, 999))
@@ -89,8 +83,7 @@ async def skill_detail(
     ws: Workspace = Depends(get_workspace),
     session: AsyncSession = Depends(get_session),
 ):
-    standard = await tenant_standard(session, ws, persist_seed=True) if uses_tenant_standard(ws) else None
-    states = await recompute_skill_states(session, ws.id, standard=standard)
+    states = await recompute_skill_states(session, ws.id)
     state = next((s for s in states if s.skill.key == skill_key), None)
     if state is None:
         raise HTTPException(status_code=404, detail=f"skill '{skill_key}' not found")

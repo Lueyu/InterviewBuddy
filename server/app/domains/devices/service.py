@@ -191,7 +191,7 @@ async def enqueue_device_task(
                 "code": "DEVICE_REQUIRED",
                 "device_required": True,
                 "message": "请先配对至少一台本地设备后再下发设备任务。",
-                "ui_navigate": "/settings?tab=devices",
+                "ui_navigate": "/plugins",
             },
         )
     target = _select_target_device(

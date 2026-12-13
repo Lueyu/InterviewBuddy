@@ -233,7 +233,7 @@ def fake_harness(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
                 risk="T2",
                 getter=get_role,
                 setter=set_role,
-                ui_navigate="/competency",
+                ui_navigate="/twin",
             ),
             SettingSpec(
                 path="admin.flag",
@@ -255,7 +255,7 @@ def fake_harness(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
                 getter=get_ro,
                 setter=None,
                 readonly=True,
-                ui_navigate="/competency",
+                ui_navigate="/twin",
             ),
             SettingSpec(
                 path="github.pat_secret",
@@ -477,7 +477,7 @@ async def test_settings_and_resource_policy_engine_tiers_audit_undo_and_cards(
     )
     assert r_ro["ok"] is False and r_ro["error_code"] == "READONLY_FIELD"
     assert r_ro["_ui_config_card"]["card_kind"] == "deny_with_link"
-    assert r_ro["_ui_config_card"]["ui_navigate"] == "/competency"
+    assert r_ro["_ui_config_card"]["ui_navigate"] == "/twin"
 
     r_owner = await propose_settings_patch_tool(db_session, ctx_web, ProposeSettingsPatchArgs(path="admin.flag", value=True))
     assert r_owner["ok"] is False and r_owner["error_code"] == "OWNER_ONLY"
@@ -570,12 +570,12 @@ async def test_skill_visual_navigate_search_and_code_bridge_tools(
         assert vis["_ui_visual_block"]["title"] == f"Title {vk}"
 
     # 3. ui_navigate validates allowlist & attaches client_effects + guarded_link/status_card
-    nav_std = await ui_navigate_tool(db_session, ctx, UiNavigateArgs(target="/settings?tab=asr", highlight="asr-section"))
+    nav_std = await ui_navigate_tool(db_session, ctx, UiNavigateArgs(target="/settings?tab=models&focus=asr", highlight="asr-section"))
     assert nav_std["ok"] is True
-    assert nav_std["_client_effects"] == [{"type": "navigate", "target": "/settings?tab=asr", "highlight": "asr-section"}]
+    assert nav_std["_client_effects"] == [{"type": "navigate", "target": "/settings?tab=models&focus=asr", "highlight": "asr-section"}]
     assert nav_std["_ui_config_card"]["card_kind"] == "status_card"
 
-    nav_guard = await ui_navigate_tool(db_session, ctx, UiNavigateArgs(target="/diagnostics", highlight="otel"))
+    nav_guard = await ui_navigate_tool(db_session, ctx, UiNavigateArgs(target="/dev/telemetry", highlight="otel"))
     assert nav_guard["ok"] is True
     assert nav_guard["_ui_config_card"]["card_kind"] == "guarded_link"
 
@@ -639,7 +639,7 @@ async def test_skill_visual_navigate_search_and_code_bridge_tools(
     fake_harness["registry"]._code_bridge_owner = None
     off_res = await code_list_tree_tool(db_session, ctx_offline, CodeListTreeArgs())
     assert off_res["ok"] is False and off_res["error_code"] == "DEVICE_OFFLINE"
-    assert off_res["ui_navigate"] == "/settings?tab=devices"
+    assert off_res["ui_navigate"] == "/plugins"
 
     no_src = await code_list_tree_tool(db_session, AgentToolContext(workspace_id=test_workspace.id), CodeListTreeArgs())
     assert no_src["ok"] is False and no_src["error_code"] == "NO_CODE_SOURCE"

@@ -123,7 +123,7 @@ export function examHref(id?: number, report = false, session?: number, topic?: 
   if (session) query.set("session", String(session));
   if (topic) query.set("topic", topic);
   return (
-    "/chat/exam" +
+    "/exam" +
     (id ? "/" + id + (report ? "/report" : "") : "") +
     (query.size ? "?" + query.toString() : "")
   );

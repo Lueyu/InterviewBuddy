@@ -12,7 +12,6 @@ from app.models import JdSource, JobStandard, MemoryItem, Project, Skill, Worksp
 from app.domains.bank.benchmark_jd import build_targets, parse_jd
 from app.domains.assessment.competency import recompute_skill_states
 from app.domains.bank.taxonomy import ensure_workspace_skills, seniority_label, sync_workspace_skills_from_profile
-from app.domains.bank.tenant_standard import tenant_standard, uses_tenant_standard
 from app.domains.project.context import project_profile
 from app.ai.telemetry.tracing import add_span, emit_event, finish_trace, start_trace
 
@@ -178,47 +177,6 @@ async def benchmark(
     ws: Workspace = Depends(get_workspace),
     session: AsyncSession = Depends(get_session),
 ):
-    tenant = uses_tenant_standard(ws)
-    if tenant:
-        standard = await tenant_standard(session, ws, persist_seed=True)
-        if standard is None:
-            target_jd = await _resolve_target_jd(session, ws, skills_for_parse=[])
-            return {"standard": None, "rows": [], "target_jd": target_jd}
-        states = await recompute_skill_states(session, ws.id, standard=standard)
-        rows = []
-        skills_for_parse = []
-        for t in sorted(standard.targets, key=lambda x: -x.weight_pct):
-            state = next((s for s in states if s.skill_id == t.skill_id), None)
-            level = state.estimated_level if state else None
-            skills_for_parse.append({"key": t.skill.key, "name": t.skill.name})
-            rows.append(
-                {
-                    "skill": {"key": t.skill.key, "name": t.skill.name},
-                    "weight_pct": t.weight_pct,
-                    "target_level": t.target_level,
-                    "current_level": level,
-                    "status": state.status if state else "UNKNOWN",
-                    "evidence_coverage": state.evidence_coverage if state else 0,
-                    "confidence": state.confidence if state else 0.0,
-                    "next_step": NEXT_STEP.get(state.status if state else "UNKNOWN", ""),
-                }
-            )
-        target_jd = await _resolve_target_jd(
-            session, ws, skills_for_parse=skills_for_parse, role_override=standard.role, level_override=standard.level,
-        )
-        return {
-            "standard": {
-                "role": standard.role,
-                "level": standard.level,
-                "version": standard.version,
-                "jd_sample_count": standard.jd_sample_count,
-                "is_seed": standard.is_seed,
-                "note": _standard_note(standard, tenant),
-            },
-            "rows": rows,
-            "target_jd": target_jd,
-        }
-
     ws_skills = await ensure_workspace_skills(session, ws)
     if not ws_skills:
         target_jd = await _resolve_target_jd(session, ws, skills_for_parse=[])
@@ -310,22 +268,16 @@ async def import_jd(
 
     trace = await start_trace(session, ws.id, "benchmark_jd", "导入 JD 并生成对标版本", trigger="manual")
     try:
-        tenant = uses_tenant_standard(ws)
-        base = await tenant_standard(session, ws) if tenant else None
-        ws_skills = [] if tenant else await ensure_workspace_skills(session, ws)
-        skills_for_parse = (
-            [{"key": target.skill.key, "name": target.skill.name} for target in base.targets]
-            if base
-            else [{"key": s.key, "name": s.name} for s in ws_skills]
-        )
+        ws_skills = await ensure_workspace_skills(session, ws)
+        skills_for_parse = [{"key": s.key, "name": s.name} for s in ws_skills]
         parsed = parse_jd(text, skills_for_parse)
 
         jd = JdSource(
             workspace_id=ws.id,
             title=body.title or (body.company or "未命名 JD"),
             company=body.company,
-            role=base.role if tenant else (body.role or ws.target_role),
-            level=base.level if tenant else (body.level or ws.target_level),
+            role=body.role or ws.target_role,
+            level=body.level or ws.target_level,
             source_type="paste",
             raw_text=text,
             parsed=parsed,
@@ -337,7 +289,7 @@ async def import_jd(
 
         applied = {"changes": [], "version": None}
         if body.apply:
-            if not tenant and ws_skills:
+            if ws_skills:
                 base_targets = [
                     {
                         "skill_id": s.skill_id,
@@ -362,7 +314,7 @@ async def import_jd(
                 applied = {"changes": changes, "version": f"jd-{jd.id}"}
                 jd.status = "APPLIED"
             else:
-                base = base or (
+                base = (
                     await session.execute(
                         select(JobStandard).order_by(JobStandard.is_seed.asc(), JobStandard.id.desc()).limit(1)
                     )
@@ -388,8 +340,8 @@ async def import_jd(
                 ).scalar_one_or_none()
                 if exists is None:
                     std = JobStandard(
-                        role=base.role if tenant else (body.role or base.role),
-                        level=base.level if tenant else (body.level or base.level),
+                        role=body.role or base.role,
+                        level=body.level or base.level,
                         version=version,
                         jd_sample_count=base.jd_sample_count + 1,
                         is_seed=False,
@@ -438,14 +390,8 @@ async def list_jds(
             select(JdSource).where(JdSource.workspace_id == ws.id).order_by(JdSource.id.desc()).limit(20)
         )).scalars().all()
     )
-    tenant = uses_tenant_standard(ws)
-    base = await tenant_standard(session, ws) if tenant else None
-    ws_skills = [] if tenant else await ensure_workspace_skills(session, ws)
-    skills_for_parse = (
-        [{"key": t.skill.key, "name": t.skill.name} for t in base.targets]
-        if base
-        else [{"key": s.key, "name": s.name} for s in ws_skills]
-    )
+    ws_skills = await ensure_workspace_skills(session, ws)
+    skills_for_parse = [{"key": s.key, "name": s.name} for s in ws_skills]
     target_jd = await _resolve_target_jd(session, ws, skills_for_parse=skills_for_parse)
     return {
         "target_jd": target_jd,

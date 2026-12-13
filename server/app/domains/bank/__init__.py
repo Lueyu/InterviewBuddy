@@ -15,5 +15,4 @@ __all__ = [
     "selection",
     "starter_pack",
     "taxonomy",
-    "tenant_standard"
 ]
