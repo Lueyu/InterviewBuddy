@@ -3,6 +3,7 @@ import { Link, useInRouterContext } from "react-router-dom";
 import type { InterviewerPressure } from "../chat/model";
 import { VoiceMediaError, VoicePlayer, VoiceRecorder, speakText, transcribeClip, voiceErrorMessage } from "./voiceMedia";
 import { emptyAnswer, usePracticeSession, type Answer, type Check, type Practice } from "./usePracticeSession";
+import { VoiceBattleReportView } from "./VoiceBattleReportView";
 import "./voice.css";
 
 function renderFormattedSubtitle(raw: string): ReactNode {
@@ -347,9 +348,9 @@ export function VoiceCallPod({ sessionId, defaultDurationMinutes = 30, pressure,
             <i className={`vp-status-dot is-${orbState}`} aria-hidden="true" />
             <span>{prompt}</span>
           </span>
-          <span className="vp-head-clock" data-testid="voice-pod-clock">
-            {room ? time(remaining) : label("不计分", "Unscored")}
-          </span>
+            <span className="vp-head-clock" data-testid="voice-pod-clock">
+              {room ? (room.status === "COMPLETED" ? label("战报已出", "Report ready") : time(remaining)) : label("真题实测", "Live Mock")}
+            </span>
           <button
             type="button"
             disabled={capturing || session.busy}
@@ -382,7 +383,7 @@ export function VoiceCallPod({ sessionId, defaultDurationMinutes = 30, pressure,
             <p className="vp-setup-sub">
               {demo
                 ? label("演示空间仅供浏览，切回个人工作台即可开始语音面。", "Switch to your personal workspace to practice.")
-                : label("逐轮口述追问，随时开口打断，不计入正式成绩。", "Natural follow-ups with instant barge-in. Unscored practice.")}
+                : label("结合你的项目、资料库与岗位要求逐轮追问；答完自动出深度报告并同步给你的 Agent 针对性辅导。", "Grounded in your projects, materials & target role. Generates a full report and syncs to your Agent.")}
             </p>
             {audioNotReady &&
               (inRouter ? (
@@ -408,9 +409,19 @@ export function VoiceCallPod({ sessionId, defaultDurationMinutes = 30, pressure,
         {room && state && (
           <section className="vp-question" aria-live="polite">
             {room.status === "SUBMITTED" ? (
-              <section data-testid="voice-pod-confirm-panel">
-                <h2>{label("核对练习记录", "Review practice")}</h2>
-                <p>{label("确认后仅保存练习记录，空白题标为未回答。", "Saves practice notes only. Empty items stay unanswered.")}</p>
+              <section className="vp-confirm-stage" data-testid="voice-pod-confirm-panel">
+                <h2>{label("核对记录并生成深度战报", "Confirm & generate report")}</h2>
+                <p>
+                  {checks.length > 0
+                    ? label(
+                        "核对以下关键题口述转写，点击确认后将结合你的项目、资料库与岗位要求生成多维诊断战报，并同步至你的 Agent。",
+                        "Review key transcripts below. Confirming generates your grounded battle report and syncs to your Agent.",
+                      )
+                    : label(
+                        "本次语音口述已完整收录，点击下方按钮立即生成多维诊断战报，并同步能力短板至你的 Agent。",
+                        "Your spoken turns are recorded. Generate your grounded battle report and sync weak spots to your Agent.",
+                      )}
+                </p>
                 {checks.map((check, i) => (
                   <label key={check.order_no}>
                     {check.title}
@@ -435,30 +446,29 @@ export function VoiceCallPod({ sessionId, defaultDurationMinutes = 30, pressure,
                     })
                   }
                 >
-                  {label("确认练习记录", "Confirm practice")}
+                  {session.busy
+                    ? label("正在生成战报并同步 Agent…", "Generating report & syncing…")
+                    : label("生成深度诊断战报", "Generate battle report")}
                 </button>
               </section>
             ) : room.status === "COMPLETED" ? (
-              <section data-testid="voice-pod-battle-report">
-                <h2>{label("练习已完成", "Practice complete")}</h2>
-                <p>{label("本场为练习，未做独立测评，不更新能力画像。", "Practice only. No score or skills update.")}</p>
-                <p>
-                  {label("有效作答轮次", "Answered turns")} · {room.battle_report?.valid_answer_count ?? 0}
-                  {(room.battle_report?.calibration_results?.length ?? 0) > 0 &&
-                  (room.battle_report?.calibration_results?.length ?? 0) !== (room.battle_report?.valid_answer_count ?? 0)
-                    ? label(
-                        `（含开场与追问；已核对结构化题 ${room.battle_report?.calibration_results?.length ?? 0} 题）`,
-                        ` (incl. opening/follow-ups; ${room.battle_report?.calibration_results?.length ?? 0} structured items confirmed)`,
-                      )
-                    : ""}
-                </p>
-                {room.battle_report?.calibration_results?.map((q) => (
-                  <details key={q.order_no}>
-                    <summary>{q.title}</summary>
-                    <p>{q.transcript || label("未回答", "Unanswered")}</p>
-                  </details>
-                ))}
-              </section>
+              <VoiceBattleReportView
+                report={
+                  room.battle_report ?? {
+                    exam_id: room.exam_id,
+                    session_id: room.session_id,
+                    valid_answer_count: state.turns_count ?? 0,
+                  }
+                }
+                english={english}
+                layout="modal"
+                regenerating={session.busy}
+                onRegenerate={() => void control("regenerate-report")}
+                onStartCoach={() => {
+                  stop();
+                  onClose?.(room.session_id);
+                }}
+              />
             ) : (
               <>
                 <div className="vp-call-hero">

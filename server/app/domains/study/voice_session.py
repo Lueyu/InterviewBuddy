@@ -62,6 +62,7 @@ def snapshot(row: StudySession, vm: dict) -> dict:
         "exhibit": item.get("exhibit"), "prefix_sha256": vm.get("system_text_sha256"),
         "generation_mode": vm.get("generation_mode", "agenda"),
         "degraded_reason": vm.get("degraded_reason"),
+        "grounding": vm.get("grounding_snapshot"),
     }
 
 
@@ -123,6 +124,7 @@ async def accept_turn(
         vm, text, elapsed_seconds=vm["elapsed_seconds"], blueprint=blueprint,
         habits=habits, adapter=AgentAdapter(), llm_config=llm_config, hint=hint,
         billing_scope=BillingScope(row.workspace_id, f"voice_mock:{exam.id}:{action}"),
+        candidate_context=vm.get("candidate_context") if isinstance(vm.get("candidate_context"), dict) else None,
     )
     response = result.interviewer_text
     meta: dict[str, Any] = {}
@@ -156,6 +158,7 @@ async def accept_turn(
         }
         vm = {**director.state, "cal_answers": vm["cal_answers"], "turn_logs": [*vm["turn_logs"], log],
               "interviewer_text": response, "should_finish": director.should_finish,
+              "candidate_context": vm.get("candidate_context"), "grounding_snapshot": vm.get("grounding_snapshot"),
               "hint": None, "hint_requested": bool(vm.get("hint_requested")) and director.action == "probe_deeper"}
         meta.update(action=director.action, should_finish=director.should_finish,
                     turn_directives={"voice_mock_clock": director.tail_clock_directive})
