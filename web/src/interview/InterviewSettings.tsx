@@ -620,6 +620,9 @@ export default function InterviewSettings() {
   const asrDefaultOpen =
     searchParams.get("focus") === "asr" ||
     (typeof window !== "undefined" && window.location?.hash === "#asr");
+  const ttsDefaultOpen =
+    searchParams.get("focus") === "tts" ||
+    (typeof window !== "undefined" && window.location?.hash === "#tts");
 
   const navItems: ReadonlyArray<{
     id: SettingsTabId;
@@ -715,6 +718,7 @@ export default function InterviewSettings() {
             <ModelsRegistryPanel
               highlightTest={highlightLlmTest}
               asrDefaultOpen={asrDefaultOpen}
+              ttsDefaultOpen={ttsDefaultOpen}
             />
           )}
 

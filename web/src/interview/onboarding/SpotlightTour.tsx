@@ -177,13 +177,14 @@ export default function SpotlightTour() {
 
   if (!tourOpen) return null;
 
-  const popWidth = 432;
+  const isMobileViewport = typeof window !== 'undefined' && window.innerWidth <= 768;
+  const popWidth = isMobileViewport ? Math.min(window.innerWidth - 24, 366) : 432;
   const popHeight = measuredPopHeight;
   const gap = 20;
   let popTop = Math.max(24, (typeof window !== 'undefined' ? window.innerHeight : 800) / 2 - popHeight / 2);
-  let popLeft = Math.max(16, (typeof window !== 'undefined' ? window.innerWidth : 1200) / 2 - popWidth / 2);
+  let popLeft = Math.max(12, (typeof window !== 'undefined' ? window.innerWidth : 1200) / 2 - popWidth / 2);
 
-  if (rect && typeof window !== 'undefined' && window.innerWidth > 768) {
+  if (rect && typeof window !== 'undefined' && !isMobileViewport) {
     const vw = window.innerWidth;
     const vh = window.innerHeight;
     if (current.preferPlacement === 'top' && rect.top > popHeight + gap + 8) {
@@ -219,7 +220,11 @@ export default function SpotlightTour() {
         <div className="cp-tour-backdrop-only" aria-hidden="true" />
       )}
 
-      <div ref={popoverRef} className="cp-tour-popover" style={{ top: popTop, left: popLeft }}>
+      <div
+        ref={popoverRef}
+        className="cp-tour-popover"
+        style={isMobileViewport ? undefined : { top: popTop, left: popLeft }}
+      >
         <div className="cp-tour-pop-head">
           <div className="cp-tour-step-group">
             <span className="cp-tour-badge">

@@ -128,20 +128,20 @@ export function EdgePairingDrawer({
       <MobileBottomSheet
         open={open}
         onClose={onClose}
-        title={label("本地电脑与随身偏好", "Local Computer & Pocket Preferences")}
+        title={label("电脑端代码协同（可选）", "Desktop Code Sync (Optional)")}
         testId="mobile-edge-status-sheet"
-        closeLabel={label("收起状态面板", "Close status sheet")}
+        closeLabel={label("收起面板", "Close panel")}
       >
         <div className="ib-v33-mob-sheet-stack">
           <section className="ib-v33-mob-edge-card" data-testid="mobile-edge-readonly-card">
             <div className="ib-v33-mob-edge-top">
-              <strong className={onlineDevice ? "is-online" : "is-offline"}>
+              <strong className={onlineDevice ? "is-online" : "is-cloud"}>
                 {onlineDevice
                   ? label(
                       `● ${onlineDevice.name} · 在线 (${onlineDevice.rtt_ms ?? 18}ms)`,
                       `● ${onlineDevice.name} · Online (${onlineDevice.rtt_ms ?? 18}ms)`,
                     )
-                  : label("○ 本地电脑未连接", "○ Local Computer Offline")}
+                  : label("● 云端资料已同步 · 随身可用", "● Cloud Synced · Ready on Mobile")}
               </strong>
               <span className="ib-v33-mob-seal-note">
                 {label("源码零上传", "Zero Code Upload")}
@@ -150,42 +150,37 @@ export function EdgePairingDrawer({
             <p className="ib-v33-mob-edge-desc">
               {onlineDevice
                 ? label(
-                    `已连通出站隧道（${onlineDevice.plugins_count ?? 0} 项本地工具就绪）。如需新增配对或调整本机目录权限，请在电脑端操作。`,
-                    `Outbound tunnel active (${onlineDevice.plugins_count ?? 0} local tools ready). Manage pairing or directory policies on your computer.`,
+                    `已连通本机加密隧道（${onlineDevice.plugins_count ?? 0} 项本地工具就绪），可远程刷新项目深扫。`,
+                    `Encrypted desktop tunnel active (${onlineDevice.plugins_count ?? 0} local tools ready).`,
                   )
                 : label(
-                    "当前使用上次同步的项目厚证据包继续口述伴学；如需配对本地电脑守护进程，请在电脑浏览器打开工作台。",
-                    "Using your last synced project evidence summary for voice drills; open the workspace on your computer to pair.",
+                    "手机端可直接使用云端题库、播客与历史项目摘要练习；仅在需要扫描本机私有仓库代码时，在电脑浏览器打开工作台配对即可。",
+                    "All mobile drills, quick tests, and podcasts run via cloud sync. Desktop pairing is optional and only needed for local private repo scans.",
                   )}
             </p>
             <div className="ib-v33-mob-edge-actions">
+              {onlineDevice && !isDemo ? (
+                <button
+                  type="button"
+                  className="ib-v33-mob-btn is-primary"
+                  data-testid="mobile-wake-deep-research-btn"
+                  disabled={remoteResearchBusy}
+                  onClick={() => void handleRemoteWakeResearch()}
+                >
+                  {remoteResearchBusy
+                    ? label("正在唤醒本地电脑…", "Waking local computer…")
+                    : label("唤醒电脑刷新项目深扫", "Refresh Local Repo DeepResearch")}
+                </button>
+              ) : null}
               <button
                 type="button"
-                className="ib-v33-mob-btn is-primary"
-                data-testid="mobile-wake-deep-research-btn"
-                disabled={!onlineDevice || isDemo || remoteResearchBusy}
-                title={
-                  isDemo
-                    ? label("登录个人工作区并连通本地电脑后可唤醒深扫", "Sign in and connect your local computer to trigger DeepResearch")
-                    : !onlineDevice
-                      ? label("本地电脑在线时可一键远程唤醒深扫", "Available when your local computer is online")
-                      : undefined
-                }
-                onClick={() => void handleRemoteWakeResearch()}
-              >
-                {remoteResearchBusy
-                  ? label("正在唤醒本地电脑…", "Waking local computer…")
-                  : label("唤醒本地电脑更新项目深扫", "Run Remote Repo DeepResearch")}
-              </button>
-              <button
-                type="button"
-                className="ib-v33-mob-btn"
+                className={`ib-v33-mob-btn${!onlineDevice ? " is-primary" : ""}`}
                 data-testid="mobile-copy-desktop-url-btn"
                 onClick={() => void handleCopyDesktopLink()}
               >
                 {copiedDesktopUrl
-                  ? label("已复制电脑端工作台链接 ✓", "Copied Desktop Workspace Link ✓")
-                  : label("复制电脑端工作台链接", "Copy Desktop Workspace Link")}
+                  ? label("已复制电脑端工作台链接 ✓", "Copied Desktop Link ✓")
+                  : label("复制电脑端配对链接", "Copy Desktop Pairing Link")}
               </button>
             </div>
             {remoteResearchMsg ? (
@@ -619,37 +614,46 @@ export function EdgeStatusCapsule({
   const rtt = onlineDevice?.rtt_ms ?? 18;
   const policyText = formatPolicyShort(onlineDevice?.policy_mode, english);
 
+  // On mobile, avoid alarming "Local Computer Offline" pills in the topbar.
+  // Only render a compact green indicator when a paired desktop is actively online;
+  // offline status & desktop sync link remain cleanly reachable inside Quick Tools.
+  const showTopbarPill = !isMobile || isOnline;
+
   return (
     <>
-      <button
-        type="button"
-        className={`ib-v5-edge-capsule ${isDemo ? "is-demo" : isOnline ? "is-online" : "is-offline"}`}
-        data-testid="edge-status-capsule"
-        data-status={isDemo ? "demo" : isOnline ? "online" : "offline"}
-        onClick={() => setDrawerOpen(true)}
-        title={
-          isDemo
-            ? label("只读 Demo 预览 · 点击切换主题与语言偏好", "Read-only Demo · Tap for theme & language")
-            : isOnline
-              ? label(
-                  `${onlineDevice?.name || "本地电脑"} 在线 (${rtt}ms · ${policyText} 档) · 点击管理配对与本地插件`,
-                  `${onlineDevice?.name || "Local Computer"} online (${rtt}ms · ${policyText}) · Click to manage`,
-                )
-              : label(
-                  "本地电脑未连接（当前使用项目摘要模式）· 点击查看状态与偏好",
-                  "Local computer offline (project summary active) · Tap for status & preferences",
-                )
-        }
-      >
-        <span className="ib-v5-edge-dot" aria-hidden="true" />
-        <span>
-          {isDemo
-            ? label("只读 Demo", "Read-Only Demo")
-            : isOnline
-              ? label("本地电脑在线", "Local Computer Online")
-              : label("本地电脑未连接", "Local Computer Offline")}
-        </span>
-      </button>
+      {showTopbarPill && (
+        <button
+          type="button"
+          className={`ib-v5-edge-capsule ${isDemo ? "is-demo" : isOnline ? "is-online" : "is-offline"}`}
+          data-testid="edge-status-capsule"
+          data-status={isDemo ? "demo" : isOnline ? "online" : "offline"}
+          onClick={() => setDrawerOpen(true)}
+          title={
+            isDemo
+              ? label("只读 Demo 预览 · 点击切换主题与语言偏好", "Read-only Demo · Tap for theme & language")
+              : isOnline
+                ? label(
+                    `${onlineDevice?.name || "本地电脑"} 在线 (${rtt}ms · ${policyText} 档) · 点击管理配对与本地插件`,
+                    `${onlineDevice?.name || "Local Computer"} online (${rtt}ms · ${policyText}) · Click to manage`,
+                  )
+                : label(
+                    "本地电脑未连接（当前使用项目摘要模式）· 点击查看状态与偏好",
+                    "Local computer offline (project summary active) · Tap for status & preferences",
+                  )
+          }
+        >
+          <span className="ib-v5-edge-dot" aria-hidden="true" />
+          <span>
+            {isDemo
+              ? label("只读 Demo", "Read-Only Demo")
+              : isOnline
+                ? isMobile
+                  ? label("电脑在线", "Desktop On")
+                  : label("本地电脑在线", "Local Computer Online")
+                : label("本地电脑未连接", "Local Computer Offline")}
+          </span>
+        </button>
+      )}
 
       <EdgePairingDrawer
         open={drawerOpen}

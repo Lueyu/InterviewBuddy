@@ -26,6 +26,7 @@ import { usePodcastAudio } from "../../podcasts/usePodcastAudio";
 import { Icon as KitIcon } from "../kit/Icon";
 import { LiveWaveform } from "../kit/MotionFeedback";
 import { triggerTactile } from "../kit/tactileFeedback";
+import { useIsMobile } from "../mobile/useMobileViewport";
 import { ButtonLink, chatLink, errorText, QueryState, useAction, useRead } from "./ui";
 import "../../podcasts/podcasts.css";
 import "../../podcasts/podcastPlayer.css";
@@ -52,6 +53,7 @@ function formatSpeedLabel(rate: number): string {
 }
 
 export default function Podcasts() {
+  const isMobile = useIsMobile();
   const [params, setParams] = useSearchParams();
   const [view, setView] = useState<View>({ kind: "library" });
   const [showPlayer, setShowPlayer] = useState(false);
@@ -520,14 +522,30 @@ export default function Podcasts() {
                 />
               </label>
               <div className="cp-pod-transport">
-                <button
-                  type="button"
-                  className="ial-button"
-                  disabled={!previous}
-                  onClick={() => step(-1, true)}
-                >
-                  上一集
-                </button>
+                {isMobile ? (
+                  <button
+                    type="button"
+                    className="ial-button cp-tabular cp-pod-speed-cycle"
+                    aria-label="切换倍速"
+                    onClick={() => {
+                      triggerTactile("detent");
+                      const idx = SPEED_PRESETS.findIndex((item) => Math.abs(item.value - audio.playbackRate) < 0.02);
+                      const nextPreset = idx >= 0 ? SPEED_PRESETS[(idx + 1) % SPEED_PRESETS.length] : SPEED_PRESETS[1];
+                      audio.setPlaybackRate(nextPreset.value);
+                    }}
+                  >
+                    {formatSpeedLabel(audio.playbackRate)}
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="ial-button"
+                    disabled={!previous}
+                    onClick={() => step(-1, true)}
+                  >
+                    上一集
+                  </button>
+                )}
                 <button
                   type="button"
                   className="ial-button cp-tabular"
@@ -537,20 +555,21 @@ export default function Podcasts() {
                     audio.seek(Math.max(0, safePosition - 15));
                   }}
                 >
-                  ↺ 15s
+                  {isMobile ? "-15s" : "↺ 15s"}
                 </button>
                 <button
                   type="button"
                   className="ial-button ial-primary cp-pod-play-main"
                   disabled={audio.loading}
+                  aria-label={audio.playing ? "暂停播客" : "播放播客"}
                   onClick={() => {
                     triggerTactile("press");
                     if (audio.playing) audio.pause();
                     else audio.play();
                   }}
                 >
-                  <KitIcon name={audio.playing ? "pause" : "play"} size={16} />
-                  <span>{audio.playing ? "暂停" : "播放"}</span>
+                  <KitIcon name={audio.playing ? "pause" : "play"} size={isMobile ? 22 : 16} />
+                  {!isMobile && <span>{audio.playing ? "暂停" : "播放"}</span>}
                 </button>
                 <button
                   type="button"
@@ -558,132 +577,229 @@ export default function Podcasts() {
                   disabled={!safeDuration}
                   onClick={() => {
                     triggerTactile("tick");
-                    audio.seek(Math.min(safeDuration, safePosition + 15));
+                    audio.seek(Math.min(safeDuration, safePosition + (isMobile ? 30 : 15)));
                   }}
                 >
-                  15s ↻
+                  {isMobile ? "+30s" : "15s ↻"}
                 </button>
-                <button
-                  type="button"
-                  className="ial-button"
-                  disabled={!next}
-                  onClick={() => step(1, true)}
-                >
-                  下一集
-                </button>
-              </div>
-              <div className="cp-pod-speed-dial">
-                <div className="cp-pod-speed-block">
-                  <span className="cp-pod-speed-label" id="cp-pod-speed-label">
-                    播放倍速
-                  </span>
-                  <div
-                    className="cp-pod-speed-pills"
-                    role="radiogroup"
-                    aria-labelledby="cp-pod-speed-label"
-                    data-testid="podcast-speed-pills"
-                  >
-                    {SPEED_PRESETS.map(({ value, label }, idx) => {
-                      const active = Math.abs(audio.playbackRate - value) < 0.02;
-                      return (
-                        <button
-                          key={value}
-                          type="button"
-                          role="radio"
-                          aria-checked={active}
-                          className={`cp-pod-speed-pill cp-tabular${active ? " is-active" : ""}`}
-                          onKeyDown={(event) => handleSpeedKeyDown(event, idx)}
-                          onClick={() => {
-                            triggerTactile("segment");
-                            audio.setPlaybackRate(value);
-                          }}
-                        >
-                          {label}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-                <ButtonLink to={chatLink("boost", current.topic || current.title)} primary>
-                  听完了 · 去聊天考我一道同域新题 →
-                </ButtonLink>
-              </div>
-              <div className="ial-actions" role="group" aria-label="熟悉程度">
-                {(["unfamiliar", "familiar"] as const).map((value) => (
+                {isMobile ? (
                   <button
-                    className="ial-button"
-                    key={value}
-                    aria-pressed={current.familiarity === value}
+                    type="button"
+                    className={`ial-button cp-pod-fam-toggle${current.familiarity === "familiar" ? " is-familiar" : ""}`}
                     disabled={action.busy}
                     onClick={() =>
-                      void mutate(() => podcastApi.update(current.id, { familiarity: value }))
+                      void mutate(() =>
+                        podcastApi.update(current.id, {
+                          familiarity: current.familiarity === "familiar" ? "unfamiliar" : "familiar",
+                        }),
+                      )
                     }
                   >
-                    {value === "familiar" ? "熟悉" : "不熟悉"}
+                    {current.familiarity === "familiar" ? "熟悉" : "不熟"}
                   </button>
-                ))}
+                ) : (
+                  <button
+                    type="button"
+                    className="ial-button"
+                    disabled={!next}
+                    onClick={() => step(1, true)}
+                  >
+                    下一集
+                  </button>
+                )}
+              </div>
+              <div className="cp-pod-speed-dial">
+                {!isMobile && (
+                  <div className="cp-pod-speed-block">
+                    <span className="cp-pod-speed-label" id="cp-pod-speed-label">
+                      播放倍速
+                    </span>
+                    <div
+                      className="cp-pod-speed-pills"
+                      role="radiogroup"
+                      aria-labelledby="cp-pod-speed-label"
+                      data-testid="podcast-speed-pills"
+                    >
+                      {SPEED_PRESETS.map(({ value, label }, idx) => {
+                        const active = Math.abs(audio.playbackRate - value) < 0.02;
+                        return (
+                          <button
+                            key={value}
+                            type="button"
+                            role="radio"
+                            aria-checked={active}
+                            className={`cp-pod-speed-pill cp-tabular${active ? " is-active" : ""}`}
+                            onKeyDown={(event) => handleSpeedKeyDown(event, idx)}
+                            onClick={() => {
+                              triggerTactile("segment");
+                              audio.setPlaybackRate(value);
+                            }}
+                          >
+                            {label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+                <ButtonLink to={chatLink("boost", current.topic || current.title)} primary>
+                  {isMobile ? "听完了 · 去聊一题同域追问 →" : "听完了 · 去聊天考我一道同域新题 →"}
+                </ButtonLink>
+              </div>
+              <div className="ial-actions" role="group" aria-label="熟悉程度与逐字稿">
+                {!isMobile &&
+                  (["unfamiliar", "familiar"] as const).map((value) => (
+                    <button
+                      className="ial-button"
+                      key={value}
+                      aria-pressed={current.familiarity === value}
+                      disabled={action.busy}
+                      onClick={() =>
+                        void mutate(() => podcastApi.update(current.id, { familiarity: value }))
+                      }
+                    >
+                      {value === "familiar" ? "熟悉" : "不熟悉"}
+                    </button>
+                  ))}
+                {isMobile && (
+                  <>
+                    <button
+                      type="button"
+                      className="ial-button"
+                      disabled={!previous}
+                      onClick={() => step(-1, true)}
+                    >
+                      上一集
+                    </button>
+                    <button
+                      type="button"
+                      className="ial-button"
+                      disabled={!next}
+                      onClick={() => step(1, true)}
+                    >
+                      下一集
+                    </button>
+                  </>
+                )}
                 <button
                   className="ial-button"
                   aria-expanded={showScript}
                   onClick={() => setShowScript((value) => !value)}
                 >
-                  逐字稿
+                  {showScript ? "收起逐字稿" : "查看逐字稿"}
                 </button>
               </div>
               {showScript && <PodcastScript key={current.id} episode={current} />}
             </>
           )}
-          <div className="ial-toolbar cp-pod-scope-toolbar">
-            <label>
-              播放范围{" "}
-              <select
-                value={selectableScopes.findIndex(
-                  (option) => JSON.stringify(option.scope) === JSON.stringify(scope),
-                )}
-                onChange={(event) => {
-                  const selected = selectableScopes[Number(event.target.value)]?.scope ?? all;
-                  setScope(selected);
-                  if (mode === "shuffle")
-                    setOrder(
-                      shuffleRound(
-                        scopeEpisodes(library, selected).map((episode) => episode.id),
-                        current?.id,
-                      ),
-                    );
+          {isMobile ? (
+            <details className="cp-m-pod-queue-details">
+              <summary>播放范围与顺序</summary>
+              <div className="ial-toolbar cp-pod-scope-toolbar">
+                <label>
+                  播放范围{" "}
+                  <select
+                    value={selectableScopes.findIndex(
+                      (option) => JSON.stringify(option.scope) === JSON.stringify(scope),
+                    )}
+                    onChange={(event) => {
+                      const selected = selectableScopes[Number(event.target.value)]?.scope ?? all;
+                      setScope(selected);
+                      if (mode === "shuffle")
+                        setOrder(
+                          shuffleRound(
+                            scopeEpisodes(library, selected).map((episode) => episode.id),
+                            current?.id,
+                          ),
+                        );
+                    }}
+                  >
+                    {selectableScopes.map(({ label }, index) => (
+                      <option key={index} value={index}>
+                        {label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  播放方式{" "}
+                  <select
+                    value={mode}
+                    onChange={(event) => changeMode(event.target.value as typeof mode)}
+                  >
+                    <option value="ordered">顺序</option>
+                    <option value="shuffle">随机</option>
+                    <option value="repeat">单集循环</option>
+                  </select>
+                </label>
+                <button
+                  className="ial-button"
+                  disabled={!eligible.length}
+                  onClick={() => {
+                    const episode =
+                      mode === "shuffle"
+                        ? eligible[Math.floor(Math.random() * eligible.length)]
+                        : eligible[0];
+                    if (episode) play(episode, eligible, scope);
+                  }}
+                >
+                  播放当前范围
+                </button>
+              </div>
+            </details>
+          ) : (
+            <div className="ial-toolbar cp-pod-scope-toolbar">
+              <label>
+                播放范围{" "}
+                <select
+                  value={selectableScopes.findIndex(
+                    (option) => JSON.stringify(option.scope) === JSON.stringify(scope),
+                  )}
+                  onChange={(event) => {
+                    const selected = selectableScopes[Number(event.target.value)]?.scope ?? all;
+                    setScope(selected);
+                    if (mode === "shuffle")
+                      setOrder(
+                        shuffleRound(
+                          scopeEpisodes(library, selected).map((episode) => episode.id),
+                          current?.id,
+                        ),
+                      );
+                  }}
+                >
+                  {selectableScopes.map(({ label }, index) => (
+                    <option key={index} value={index}>
+                      {label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                播放方式{" "}
+                <select
+                  value={mode}
+                  onChange={(event) => changeMode(event.target.value as typeof mode)}
+                >
+                  <option value="ordered">顺序</option>
+                  <option value="shuffle">随机</option>
+                  <option value="repeat">单集循环</option>
+                </select>
+              </label>
+              <button
+                className="ial-button"
+                disabled={!eligible.length}
+                onClick={() => {
+                  const episode =
+                    mode === "shuffle"
+                      ? eligible[Math.floor(Math.random() * eligible.length)]
+                      : eligible[0];
+                  if (episode) play(episode, eligible, scope);
                 }}
               >
-                {selectableScopes.map(({ label }, index) => (
-                  <option key={index} value={index}>
-                    {label}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label>
-              播放方式{" "}
-              <select
-                value={mode}
-                onChange={(event) => changeMode(event.target.value as typeof mode)}
-              >
-                <option value="ordered">顺序</option>
-                <option value="shuffle">随机</option>
-                <option value="repeat">单集循环</option>
-              </select>
-            </label>
-            <button
-              className="ial-button"
-              disabled={!eligible.length}
-              onClick={() => {
-                const episode =
-                  mode === "shuffle"
-                    ? eligible[Math.floor(Math.random() * eligible.length)]
-                    : eligible[0];
-                if (episode) play(episode, eligible, scope);
-              }}
-            >
-              播放当前范围
-            </button>
-          </div>
+                播放当前范围
+              </button>
+            </div>
+          )}
           {!eligible.length && <QueryState empty="当前范围暂无可播放节目。" />}
           {notice && <p role="status">{notice}</p>}
           <QueryState loading={audio.loading} error={playerError} />

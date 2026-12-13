@@ -8,6 +8,8 @@ import { LibraryReelWaveDoodle } from "../kit/ConsoleArtwork";
 import { DegradedNoLlmBanner } from "../kit/EditorialProvenance";
 import { LiveWaveform } from "../kit/MotionFeedback";
 import { useIsMobile } from "../mobile/useMobileViewport";
+import { MobileBottomSheet } from "../mobile/MobileBottomSheet";
+import { SwipeCardDeck } from "../mobile/SwipeCardDeck";
 import { useOnboarding } from "../onboarding/OnboardingContext";
 import Questions from "./Questions";
 import { History, Materials, Projects, type StudyNoteSummary } from "./Collections";
@@ -77,13 +79,17 @@ function LibraryHome() {
   const [selectedGraphIdx, setSelectedGraphIdx] = useState(0);
   const [synthesizingPodcast, setSynthesizingPodcast] = useState(false);
   const [podcastStatus, setPodcastStatus] = useState<string | null>(null);
-  const [speakingEpisodeId, setSpeakingEpisodeId] = useState<number | null>(null);
   const [scriptSummaryByEp, setScriptSummaryByEp] = useState<Record<number, string>>({});
+  const [scriptErrorByEp, setScriptErrorByEp] = useState<Record<number, string>>({});
+  const [scriptDrawerEp, setScriptDrawerEp] = useState<PodcastEpisode | null>(null);
+  const [mobileLibDrawerOpen, setMobileLibDrawerOpen] = useState(false);
   const [podcastDegraded, setPodcastDegraded] = useState<{
     generation_mode?: string | null;
     degraded?: boolean | null;
     degraded_reason?: string | null;
   }>({});
+  const audioCaps = useRead<{ tts_configured?: boolean }>("/audio/capabilities");
+  const ttsConfigured = Boolean(audioCaps.data?.tts_configured);
   const memory = useRead<MemoryListPayload>("/memory");
   const projects = useRead<Items<{ id: number }>>("/projects");
   const bank = useRead<{ total: number }>("/bank?limit=1");
@@ -135,18 +141,6 @@ function LibraryHome() {
       : 0;
 
   useEffect(() => {
-    return () => {
-      if (typeof window !== "undefined" && window.speechSynthesis) {
-        try {
-          window.speechSynthesis.cancel();
-        } catch {
-          /* ignore */
-        }
-      }
-    };
-  }, []);
-
-  useEffect(() => {
     if (!episode || episodeHasMp3 || scriptSummaryByEp[episode.id]) return;
     let cancelled = false;
     void podcastApi
@@ -166,55 +160,6 @@ function LibraryHome() {
       cancelled = true;
     };
   }, [episode, episodeHasMp3, scriptSummaryByEp]);
-
-  async function handleToggleScriptSpeech(target: PodcastEpisode) {
-    if (speakingEpisodeId === target.id) {
-      if (typeof window !== "undefined" && window.speechSynthesis) {
-        try {
-          window.speechSynthesis.cancel();
-        } catch {
-          /* ignore */
-        }
-      }
-      setSpeakingEpisodeId(null);
-      return;
-    }
-
-    let scriptText = scriptSummaryByEp[target.id] || "";
-    if (!scriptText) {
-      const fetched = await podcastApi.script(target.id).catch(() => null);
-      if (fetched?.script) {
-        scriptText = fetched.script
-          .replace(/[#*`>_~]/g, " ")
-          .replace(/\s+/g, " ")
-          .trim();
-        if (scriptText) {
-          setScriptSummaryByEp((prev) => ({ ...prev, [target.id]: scriptText }));
-        }
-      }
-    }
-    const spoken = (scriptText || `${target.title}。${target.topic || ""}`).slice(0, 1800);
-    if (
-      typeof window !== "undefined" &&
-      window.speechSynthesis &&
-      typeof SpeechSynthesisUtterance !== "undefined"
-    ) {
-      try {
-        window.speechSynthesis.cancel();
-        const utt = new SpeechSynthesisUtterance(spoken);
-        utt.lang = english ? "en-US" : "zh-CN";
-        utt.rate = 1.04;
-        utt.onend = () => setSpeakingEpisodeId((cur) => (cur === target.id ? null : cur));
-        utt.onerror = () => setSpeakingEpisodeId((cur) => (cur === target.id ? null : cur));
-        setSpeakingEpisodeId(target.id);
-        window.speechSynthesis.speak(utt);
-        return;
-      } catch {
-        /* fallback status update below */
-      }
-    }
-    setSpeakingEpisodeId(target.id);
-  }
 
   const badgeFor = (id: string): { label: string; tone: "pass" | "partial" | "neutral" } | null => {
     if (id === "memory") {
@@ -372,53 +317,187 @@ function LibraryHome() {
   ];
 
   if (isMobile) {
+    const readyIds = new Set(ready.map((ep) => ep.id));
+    const mobileEpisodes = [
+      ...ready,
+      ...allEpisodes.filter((ep) => !readyIds.has(ep.id)),
+    ].slice(0, 6);
+    const podcastsLoading = podcasts.loading && !podcasts.data;
+    const loadEpisodeScript = (ep: PodcastEpisode) => {
+      setScriptErrorByEp((prev) => {
+        if (!(ep.id in prev)) return prev;
+        const next = { ...prev };
+        delete next[ep.id];
+        return next;
+      });
+      void podcastApi
+        .script(ep.id)
+        .then((res) => {
+          if (res?.script) {
+            setScriptSummaryByEp((prev) => ({ ...prev, [ep.id]: res.script }));
+          } else {
+            setScriptErrorByEp((prev) => ({
+              ...prev,
+              [ep.id]: english ? "Transcript is not ready yet." : "该节目暂无可阅读的逐字稿。",
+            }));
+          }
+        })
+        .catch(() => {
+          setScriptErrorByEp((prev) => ({
+            ...prev,
+            [ep.id]: english ? "Could not load transcript. Please retry." : "逐字稿读取失败，请稍后重试。",
+          }));
+        });
+    };
+    const openEpisodeScript = (ep: PodcastEpisode) => {
+      setScriptDrawerEp(ep);
+      if (!scriptSummaryByEp[ep.id]) {
+        loadEpisodeScript(ep);
+      }
+    };
+
     return (
       <section className="ib-v33-mob-defense-stage" data-testid="mobile-pocket-defense-stage">
-        <article className="ib-v33-mob-pod-card" data-testid="mobile-commute-podcast-card">
-          <div className="ib-v33-mob-card-top">
-            <span className="ib-v33-mob-pod-kicker">
-              {english ? "Commute Audio Review" : "通勤错题复盘播客"}
-            </span>
-            <span className="ib-v33-mob-mono-tag">
-              {episode && episode.duration_seconds > 0
-                ? `${duration(episode.duration_seconds)} · 1.25x`
-                : english
-                  ? "Dual-Host"
-                  : "双人电台"}
-            </span>
-          </div>
-          <h2 className="ib-v33-mob-pod-title">
-            {episode
-              ? episode.title
+        <div className="cp-m-pod-hub-bar">
+          <span className="cp-m-pod-hub-count cp-tabular">
+            {podcastsLoading
+              ? english
+                ? "Loading episodes…"
+                : "正在同步节目…"
               : english
-                ? "Synthesize a 5-min Dual-Host Commute Episode"
-                : "一键把近期薄弱项合成为双人通勤播客"}
-          </h2>
-          <div className="ib-v33-mob-pod-actions">
-            {episode ? (
-              episodeHasMp3 ? (
-                <Link
-                  to={`/library/podcasts?episode=${episode.id}`}
-                  className="ib-v33-mob-pill-cta is-primary"
+                ? `Episodes · ${mobileEpisodes.length}`
+                : `最近节目 · ${String(mobileEpisodes.length).padStart(2, "0")} 期`}
+          </span>
+          <button
+            type="button"
+            className="cp-m-pod-gen-btn"
+            data-testid="mobile-podcast-generate-btn"
+            disabled={synthesizingPodcast}
+            onClick={() => void handleSynthesizeCommutePodcast()}
+          >
+            {synthesizingPodcast
+              ? english
+                ? "Generating…"
+                : "生成中…"
+              : english
+                ? "+ New Episode"
+                : "+ 生成新集"}
+          </button>
+        </div>
+
+        {podcastStatus ? (
+          <small role="status" className="ib-v33-mob-status-msg">
+            {podcastStatus}
+          </small>
+        ) : null}
+
+        {podcastsLoading ? (
+          <article className="cp-m-swipe-card cp-m-pod-deck-card is-primary is-single-card" aria-busy="true">
+            <div className="cp-m-card-top">
+              <span className="cp-m-card-badge">{english ? "Commute Audio" : "通勤播客"}</span>
+              <span className="cp-m-card-mono">…</span>
+            </div>
+            <h2 className="cp-m-pod-deck-title">{english ? "Syncing your podcast library…" : "正在加载你的通勤节目…"}</h2>
+            <p className="cp-m-pod-deck-meta">{english ? "Just a moment." : "稍候片刻即可滑动选听"}</p>
+          </article>
+        ) : mobileEpisodes.length > 0 ? (
+          <SwipeCardDeck
+            count={mobileEpisodes.length}
+            ariaLabel={english ? "Commute podcast episodes" : "通勤播客节目滑卡"}
+            testId="mobile-podcast-episode-deck"
+            headerRight={null}
+          >
+            {mobileEpisodes.map((ep, idx) => {
+              const hasMp3 = ep.status === "ready" && !ep.audio_expired;
+              return (
+                <article
+                  key={ep.id}
+                  className={`cp-m-swipe-card cp-m-pod-deck-card${idx === 0 ? " is-primary" : ""}`}
+                  data-testid={idx === 0 ? "mobile-commute-podcast-card" : `mobile-podcast-card-${ep.id}`}
                 >
-                  {english ? "▶ Resume Audio" : "▶ 继续收听"}
-                </Link>
-              ) : (
-                <button
-                  type="button"
-                  className="ib-v33-mob-pill-cta is-primary"
-                  onClick={() => void handleToggleScriptSpeech(episode)}
-                >
-                  {speakingEpisodeId === episode.id
-                    ? english
-                      ? "■ Stop Audio"
-                      : "■ 停止播报"
-                    : english
-                      ? "▶ Listen Now"
-                      : "▶ 立即试听"}
-                </button>
-              )
-            ) : (
+                  <div className="cp-m-card-top">
+                    <span className={`cp-m-card-badge${hasMp3 ? " is-online" : ""}`}>
+                      {hasMp3
+                        ? english
+                          ? "Audio Ready"
+                          : "通勤音频"
+                        : english
+                          ? "Script Draft"
+                          : "讲稿待合成"}
+                    </span>
+                    <span className="cp-m-card-mono cp-tabular">
+                      {ep.duration_seconds > 0
+                        ? duration(ep.duration_seconds)
+                        : english
+                          ? "Dual-Host"
+                          : "双人对谈"}
+                    </span>
+                  </div>
+
+                  <h2 className="cp-m-pod-deck-title">{ep.title}</h2>
+                  <p className="cp-m-pod-deck-meta">
+                    {ep.topic || (english ? "Commute Review" : "错题复盘 · 架构追问")}
+                  </p>
+
+                  <div className="cp-m-pod-deck-foot">
+                    {hasMp3 ? (
+                      <Link
+                        to={`/library/podcasts?episode=${ep.id}`}
+                        className="ib-v33-mob-pill-cta is-primary"
+                        data-testid={idx === 0 ? "mobile-podcast-open-player" : `mobile-podcast-open-player-${ep.id}`}
+                      >
+                        {ep.position_seconds > 0
+                          ? english
+                            ? "▶ Resume"
+                            : "▶ 继续收听"
+                          : english
+                            ? "▶ Listen"
+                            : "▶ 立即收听"}
+                      </Link>
+                    ) : ttsConfigured ? (
+                      <Link
+                        to="/library/podcasts"
+                        className="ib-v33-mob-pill-cta is-primary"
+                      >
+                        {english ? "Synthesize Audio →" : "去合成真人音频 →"}
+                      </Link>
+                    ) : (
+                      <Link
+                        to="/settings?tab=models&focus=tts"
+                        className="ib-v33-mob-pill-cta is-primary"
+                        data-testid={`mobile-podcast-setup-tts-${ep.id}`}
+                      >
+                        {english ? "Setup Natural Voice →" : "去配置真人音色 →"}
+                      </Link>
+                    )}
+                    <button
+                      type="button"
+                      className="cp-m-inline-link"
+                      data-testid={`mobile-podcast-script-btn-${ep.id}`}
+                      onClick={() => openEpisodeScript(ep)}
+                    >
+                      {english ? "Transcript" : "逐字稿"}
+                    </button>
+                  </div>
+                </article>
+              );
+            })}
+          </SwipeCardDeck>
+        ) : (
+          <article className="cp-m-swipe-card cp-m-pod-deck-card is-primary is-single-card" data-testid="mobile-commute-podcast-card">
+            <div className="cp-m-card-top">
+              <span className="cp-m-card-badge is-seal">{english ? "Commute Audio" : "双人通勤电台"}</span>
+              <span className="cp-m-card-mono cp-tabular">5-8m</span>
+            </div>
+            <h2 className="cp-m-pod-deck-title">
+              {english
+                ? "Turn recent gaps into a commute episode"
+                : "把近期薄弱项做成一集通勤播客"}
+            </h2>
+            <p className="cp-m-pod-deck-meta">
+              {english ? "Listen hands-free, then drill aloud." : "路上听透关键追问，下车直接开口练"}
+            </p>
+            <div className="cp-m-pod-deck-foot">
               <button
                 type="button"
                 className="ib-v33-mob-pill-cta is-primary"
@@ -427,59 +506,30 @@ function LibraryHome() {
               >
                 {synthesizingPodcast
                   ? english
-                    ? "Synthesizing…"
-                    : "正在合成…"
+                    ? "Generating…"
+                    : "正在生成…"
                   : english
-                    ? "▶ Generate Podcast"
-                    : "▶ 合成通勤播客"}
+                    ? "▶ Generate First Episode"
+                    : "▶ 生成首期播客"}
               </button>
-            )}
-            <Link to="/library/podcasts" className="ib-v33-mob-quiet-link">
-              {english
-                ? `All Episodes (${allEpisodes.length}) →`
-                : `全部 ${allEpisodes.length} 期音频 →`}
-            </Link>
-          </div>
-          {podcastStatus ? (
-            <small role="status" className="ib-v33-mob-status-msg">
-              {podcastStatus}
-            </small>
-          ) : null}
-        </article>
-
-        <article className="ib-v33-mob-card" data-testid="mobile-twin-digest-card">
-          <div className="ib-v33-mob-card-top">
-            <h3>{english ? "Digital Twin Evidence Digest" : "数字分身实证防线"}</h3>
-            <span className="ib-v33-mob-mono-tag">
-              {english
-                ? `Verified · ${counts.projects ?? 0} projects`
-                : `代码实证 · ${counts.projects ?? 0} 项经历`}
-            </span>
-          </div>
-          <p className="ib-v33-mob-card-desc">
-            {english
-              ? "Review 1/3/10m spoken pitch scripts and verified competency gaps anytime; full repo/JD editing runs on desktop."
-              : "随时速览 1/3/10 分钟项目讲述稿与能力雷达；重型简历上传与长表单编辑请在电脑端操作。"}
-          </p>
-          <div className="ib-v33-mob-pod-actions">
-            <Link to="/twin" className="ib-v33-mob-quiet-link">
-              {english ? "View 1/3/10m Pitch Scripts →" : "查看 1/3/10m 讲述稿与雷达 →"}
-            </Link>
-          </div>
-        </article>
+              <Link to="/library/podcasts" className="cp-m-inline-link">
+                {english ? "All Episodes →" : "全部播客 →"}
+              </Link>
+            </div>
+          </article>
+        )}
 
         <section className="ib-v33-mob-def-list" data-testid="mobile-30q-defense-list">
           <div className="ib-v33-mob-def-head">
-            <h2>{english ? "30-Question Project Defense" : "30 问项目追问防线"}</h2>
-            <span>
-              {(counts.projects ?? 0) === 0
-                ? english
-                  ? "Sample prompts · Import projects to customize"
-                  : "示例追问 · 导入项目后替换"
-                : english
-                  ? "Tap to drill aloud"
-                  : "点选即练"}
-            </span>
+            <h2>{english ? "High-Frequency Defense" : "高频追问防线"}</h2>
+            <button
+              type="button"
+              className="cp-m-inline-link"
+              data-testid="mobile-library-drawer-trigger"
+              onClick={() => setMobileLibDrawerOpen(true)}
+            >
+              {english ? "Library · 4 →" : "资料库 4 项 →"}
+            </button>
           </div>
           {mobileDefensePrompts.map((item) => {
             const qText = english ? item.en : item.zh;
@@ -500,20 +550,63 @@ function LibraryHome() {
           })}
         </section>
 
-        <div className="ib-v33-mob-quick-grid">
-          <Link to="/library/questions" className="ib-v33-mob-mini-link">
-            <strong>{english ? "My Bank" : "我的题库"}</strong>
-            <span>{counts.questions ?? 0}</span>
-          </Link>
-          <Link to="/library/materials" className="ib-v33-mob-mini-link">
-            <strong>{english ? "Study Notes" : "复习笔记"}</strong>
-            <span>{counts.materials ?? 0}</span>
-          </Link>
-          <Link to="/library/history" className="ib-v33-mob-mini-link">
-            <strong>{english ? "Exam Reports" : "评测历史"}</strong>
-            <span>{counts.history ?? 0}</span>
-          </Link>
-        </div>
+        <MobileBottomSheet
+          open={Boolean(scriptDrawerEp)}
+          onClose={() => setScriptDrawerEp(null)}
+          title={scriptDrawerEp?.title || (english ? "Episode Transcript" : "播客逐字稿")}
+          subtitle={scriptDrawerEp?.topic || undefined}
+          testId="mobile-podcast-script-sheet"
+        >
+          <div className="cp-m-script-sheet-body">
+            {scriptDrawerEp && scriptSummaryByEp[scriptDrawerEp.id] ? (
+              <pre className="cp-m-script-pre">{scriptSummaryByEp[scriptDrawerEp.id]}</pre>
+            ) : scriptDrawerEp && scriptErrorByEp[scriptDrawerEp.id] ? (
+              <div style={{ display: "flex", flexDirection: "column", gap: "10px", paddingTop: "8px" }}>
+                <p className="cp-m-empty-hint">{scriptErrorByEp[scriptDrawerEp.id]}</p>
+                <button
+                  type="button"
+                  className="cp-m-inline-link"
+                  style={{ alignSelf: "flex-start" }}
+                  onClick={() => loadEpisodeScript(scriptDrawerEp)}
+                >
+                  {english ? "Retry →" : "重新读取 →"}
+                </button>
+              </div>
+            ) : (
+              <p className="cp-m-empty-hint">{english ? "Loading transcript…" : "正在读取逐字稿…"}</p>
+            )}
+          </div>
+        </MobileBottomSheet>
+
+        <MobileBottomSheet
+          open={mobileLibDrawerOpen}
+          onClose={() => setMobileLibDrawerOpen(false)}
+          title={english ? "Personal Library" : "我的资料库"}
+          testId="mobile-library-hub-sheet"
+        >
+          <div className="cp-m-more-list cp-m-more-hairline-list">
+            <Link to="/library/questions" className="cp-m-more-row" onClick={() => setMobileLibDrawerOpen(false)}>
+              <span>{english ? "My Question Bank" : "我的题库"}</span>
+              <span className="cp-m-more-tag cp-tabular">{counts.questions ?? 0}</span>
+            </Link>
+            <Link to="/library/podcasts" className="cp-m-more-row" onClick={() => setMobileLibDrawerOpen(false)}>
+              <span>{english ? "All Podcast Episodes" : "全部播客节目"}</span>
+              <span className="cp-m-more-tag cp-tabular">{allEpisodes.length}</span>
+            </Link>
+            <Link to="/twin" className="cp-m-more-row" onClick={() => setMobileLibDrawerOpen(false)}>
+              <span>{english ? "Digital Twin & Pitch Scripts" : "数字分身与讲述稿"}</span>
+              <span className="cp-m-more-tag cp-tabular">{counts.projects ?? 0}</span>
+            </Link>
+            <Link to="/library/materials" className="cp-m-more-row" onClick={() => setMobileLibDrawerOpen(false)}>
+              <span>{english ? "Study Notes & Materials" : "复习笔记与资料"}</span>
+              <span className="cp-m-more-tag cp-tabular">{counts.materials ?? 0}</span>
+            </Link>
+            <Link to="/library/history" className="cp-m-more-row" onClick={() => setMobileLibDrawerOpen(false)}>
+              <span>{english ? "Assessment History" : "评测历史与报告"}</span>
+              <span className="cp-m-more-tag cp-tabular">{counts.history ?? 0}</span>
+            </Link>
+          </div>
+        </MobileBottomSheet>
       </section>
     );
   }
@@ -728,7 +821,7 @@ function LibraryHome() {
           <div className="ial-podcast-home-row cp-lib-podcast-row">
             <div className="cp-lib-wave-wrap">
               <LiveWaveform
-                playing={speakingEpisodeId === episode.id}
+                playing={false}
                 bars={18}
                 progress={episodeProgress}
                 ariaLabel={`${episode.title} 播放进度`}
@@ -754,21 +847,17 @@ function LibraryHome() {
               ) : null}
             </div>
             <div className="ib-v5-hub-toolbar">
-              {!episodeHasMp3 ? (
-                <button
-                  type="button"
+              {!episodeHasMp3 && !ttsConfigured ? (
+                <Link
+                  to="/settings?tab=models&focus=tts"
                   className="ib-v5-btn ib-v5-btn--primary"
-                  data-testid="library-podcast-script-tts-btn"
-                  aria-pressed={speakingEpisodeId === episode.id}
-                  onClick={() => void handleToggleScriptSpeech(episode)}
+                  data-testid="library-podcast-setup-tts-btn"
                 >
-                  {speakingEpisodeId === episode.id
-                    ? "■ 停止试听双人播客文稿"
-                    : "▶ 试听双人播客文稿"}
-                </button>
+                  {english ? "Setup Natural Voice →" : "去配置真人音色 →"}
+                </Link>
               ) : null}
-              <ButtonLink to={`/library/podcasts?episode=${episode.id}`} primary={episodeHasMp3}>
-                {episodeHasMp3 ? (resumed ? "继续听" : "播放这集") : "查看完整文稿"}
+              <ButtonLink to={`/library/podcasts?episode=${episode.id}`} primary={episodeHasMp3 || ttsConfigured}>
+                {episodeHasMp3 ? (resumed ? "继续听" : "播放这集") : ttsConfigured ? "去合成音频" : "查看完整文稿"}
               </ButtonLink>
             </div>
           </div>

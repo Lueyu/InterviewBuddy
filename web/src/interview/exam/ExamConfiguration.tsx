@@ -14,6 +14,7 @@ import { Icon, type IconName } from "../kit/Icon";
 import { PrecisionStepper } from "../kit/PrecisionControls";
 import { MobileStepper } from "../mobile/MobileStepper";
 import { useIsMobile } from "../mobile/useMobileViewport";
+import { SwipeCardDeck } from "../mobile/SwipeCardDeck";
 import { LiquidSegmented, TactileButton } from "../kit/TactileControls";
 import { triggerTactile } from "../kit/tactileFeedback";
 import { useOnboarding } from "../onboarding/OnboardingContext";
@@ -166,7 +167,9 @@ export function ExamConfiguration({
   const isMobile = useIsMobile();
   const navigate = useNavigate();
   const [quickUnavailable, setQuickUnavailable] = useState(false);
+  const [mobileExamMode, setMobileExamMode] = useState<"cards" | "voice">("cards");
   const [mobileVoiceMinutes, setMobileVoiceMinutes] = useState<10 | 15 | 25>(15);
+  const [startingDeckId, setStartingDeckId] = useState<string | null>(null);
   const { state: onboardingState } = useOnboarding();
   const defaultPracticalFmt = onboardingState?.workspace.default_practical_format ?? "code";
   const { tasks, launchLiveExamTask, openDrawer } = useTaskCenter();
@@ -409,23 +412,32 @@ export function ExamConfiguration({
     ? tasks.find((item) => item.id === launchedTaskId) ?? launchedFallbackTask
     : null;
 
-  async function startMobileFlashcardRetest() {
+  async function startMobileFlashcardRetest(opts?: {
+    id?: string;
+    count?: number;
+    minutes?: number;
+    types?: CanonicalQuestionFormat[];
+  }) {
     if (activeRequest.current || starting) return;
     activeRequest.current = true;
     setStarting(true);
+    setStartingDeckId(opts?.id ?? "weakness-3");
     setError("");
     setLlmErrorCode(null);
     setQuickUnavailable(false);
+    const qCount = opts?.count ?? 3;
+    const durMins = opts?.minutes ?? 10;
+    const qTypes: CanonicalQuestionFormat[] = opts?.types ?? ["open", "spot_bug", "single_choice"];
     const mobileBody = {
       kind: "bank_exam",
-      question_count: 3,
-      duration_minutes: 10,
+      question_count: qCount,
+      duration_minutes: durMins,
       interview_agent: {
         mode: "test" as ExamMode,
         source: "bank" as ExamSource,
-        question_types: ["open", "spot_bug", "single_choice"] as CanonicalQuestionFormat[],
+        question_types: qTypes,
         question_mix: null,
-        duration_minutes: 10,
+        duration_minutes: durMins,
         difficulty: null,
         origin_session_id: positiveId(sessionId) ?? null,
         topic: query.trim(),
@@ -448,111 +460,245 @@ export function ExamConfiguration({
     } finally {
       activeRequest.current = false;
       setStarting(false);
+      setStartingDeckId(null);
     }
   }
 
   if (isMobile) {
+    const isDemoWs = getWorkspace() === "demo";
+    const triggerVoiceMock = () => {
+      if (onOpenVoiceMock) {
+        onOpenVoiceMock(mobileVoiceMinutes);
+      } else {
+        navigate("/exam?voice=1&minutes=" + mobileVoiceMinutes);
+      }
+    };
+    const quickDecks: Array<{
+      id: string;
+      badge: string;
+      meta: string;
+      title: string;
+      points: string[];
+      cta: string;
+      primary?: boolean;
+      kind: "exam" | "voice";
+      count?: number;
+      minutes?: number;
+      types?: CanonicalQuestionFormat[];
+      testId: string;
+    }> = [
+      {
+        id: "weakness-3",
+        badge: copy("今日推荐", "Today"),
+        meta: copy("3 题 · 8m", "3 Qs · 8m"),
+        title: copy("薄弱项三题速测", "3-Card Weakness Check"),
+        points: [
+          copy("2 道核心简答 + 1 道排错", "2 open drills + 1 trap diagnosis"),
+          copy("支持语音口述或点击作答", "Voice or tap to answer"),
+          copy("完卷即更新能力坐标", "Updates competency radar"),
+        ],
+        cta: copy("开始刷卡 →", "Start cards →"),
+        primary: true,
+        kind: "exam",
+        count: 3,
+        minutes: 10,
+        types: ["open", "spot_bug", "single_choice"],
+        testId: "mobile-start-flashcard-exam-btn",
+      },
+      {
+        id: "voice-15",
+        badge: copy("口述实战", "Voice Live"),
+        meta: copy(`${mobileVoiceMinutes} 分钟`, `${mobileVoiceMinutes} min`),
+        title: copy("真人语音模拟面", "Voice Mock Interview"),
+        points: [
+          copy("逐轮追问，随时开口打断", "Live follow-ups with barge-in"),
+          copy("没麦克风也可切换打字", "Type fallback anytime"),
+          copy("纯粹练习，不计入正式分", "Unscored practice session"),
+        ],
+        cta: copy("进入口述练习 →", "Start voice practice →"),
+        kind: "voice",
+        testId: "mobile-start-voice-mock-btn",
+      },
+      {
+        id: "debug-3",
+        badge: copy("情境排错", "Diagnosis"),
+        meta: copy("3 题 · 8m", "3 Qs · 8m"),
+        title: copy("高频排错与辨析", "Trap & Concept Drill"),
+        points: [
+          copy("优先抽取单选 / 多选 / 隐患排错", "Prioritizes choice & trap questions"),
+          copy("通勤单手点选，也支持语音口述", "One-hand tap or voice answer"),
+        ],
+        cta: copy("开始刷卡 →", "Start cards →"),
+        kind: "exam",
+        count: 3,
+        minutes: 8,
+        types: ["single_choice", "multi_choice", "spot_bug"],
+        testId: "mobile-start-debug-deck-btn",
+      },
+      {
+        id: "sprint-5",
+        badge: copy("综合冲刺", "Sprint"),
+        meta: copy("5 题 · 12m", "5 Qs · 12m"),
+        title: copy("五题综合摸底", "5-Card Quick Sprint"),
+        points: [
+          copy("覆盖核心能力域高频题", "Covers core domain topics"),
+          copy("左右滑切题 · 随时标星", "Swipe cards · flag to review"),
+        ],
+        cta: copy("开始刷卡 →", "Start cards →"),
+        kind: "exam",
+        count: 5,
+        minutes: 12,
+        types: ["single_choice", "multi_choice", "spot_bug", "open"],
+        testId: "mobile-start-sprint-deck-btn",
+      },
+    ];
+
     return (
       <section className="ib-v33-mob-exam-stage" data-testid="mobile-commute-exam-stage">
-        <div className="ib-v33-mob-exam-hero">
-          <div>
-            <h2>{copy("通勤碎片时间，开口验真章", "Commute Voice & Flashcard Check")}</h2>
-            <p>{copy("口述练习与三题速测", "Voice practice and quick checks")}</p>
-          </div>
-          <ExamTuningForkDoodle />
+        <div
+          className="cp-m-seg-control"
+          role="tablist"
+          aria-label={copy("速测模式切换", "Quick test mode")}
+          data-testid="mobile-exam-mode-switch"
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mobileExamMode === "cards"}
+            className={`cp-m-seg-btn${mobileExamMode === "cards" ? " is-active" : ""}`}
+            data-testid="mobile-exam-tab-cards"
+            onClick={() => setMobileExamMode("cards")}
+          >
+            {copy("滑卡速测", "Card Decks")}
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mobileExamMode === "voice"}
+            className={`cp-m-seg-btn${mobileExamMode === "voice" ? " is-active" : ""}`}
+            data-testid="mobile-exam-tab-voice"
+            onClick={() => setMobileExamMode("voice")}
+          >
+            {copy("真人语音面", "Voice Mock")}
+          </button>
         </div>
 
         <ErrorNotice error={error} />
 
-        <article className="ib-v33-mob-card" data-testid="mobile-voice-mock-card">
-          <div className="ib-v33-mob-card-top">
-            <h3>{copy("口述模拟面试", "Voice interview practice")}</h3>
-            <span className="ib-v33-mob-seal-tag">{copy("练习不计分", "Unscored")}</span>
-          </div>
-          <p className="ib-v33-mob-card-desc">
-            {copy(
-              "点击说话，核对转写后发送。没有麦克风也可以打字回答。",
-              "Tap to speak and check your text before sending, or type your answer.",
-            )}
-          </p>
-          <div
-            className="ib-v33-mob-dur-row"
-            role="radiogroup"
-            aria-label={copy("语音模考时长", "Voice mock duration")}
-            data-testid="mobile-voice-duration-chips"
-          >
-            {([10, 15, 25] as const).map((m) => {
-              const active = mobileVoiceMinutes === m;
-              return (
-                <button
-                  key={m}
-                  type="button"
-                  role="radio"
-                  aria-checked={active}
-                  className={`ib-v33-mob-dur-chip${active ? " is-active" : ""}`}
-                  onClick={() => setMobileVoiceMinutes(m)}
-                >
-                  {copy(`${m} 分钟`, `${m} min`)}
-                </button>
-              );
-            })}
-          </div>
-          <button
-            type="button"
-            className="ib-v33-mob-cta is-primary"
-            data-testid="mobile-start-voice-mock-btn"
-            onClick={() => {
-              if (onOpenVoiceMock) {
-                onOpenVoiceMock(mobileVoiceMinutes);
-              } else {
-                navigate("/exam?voice=1&minutes=" + mobileVoiceMinutes);
-              }
-            }}
-          >
-            {copy("进入口述练习 →", "Start voice practice →")}
-          </button>
-        </article>
+        {mobileExamMode === "cards" ? (
+          <>
+            <SwipeCardDeck
+              count={quickDecks.length}
+              heading={copy("滑动挑一套开刷", "Swipe to pick a deck")}
+              ariaLabel={copy("随身速测滑卡列表", "Quick test decks")}
+              testId="mobile-exam-deck-carousel"
+            >
+              {quickDecks.map((deck) => {
+                const busyThis = starting && startingDeckId === deck.id;
+                const disabled = deck.kind === "exam" && (starting || isDemoWs);
+                return (
+                  <article
+                    key={deck.id}
+                    className={`cp-m-swipe-card cp-m-exam-deck-card${deck.primary ? " is-primary" : ""}`}
+                    data-testid={`mobile-exam-deck-${deck.id}`}
+                  >
+                    <div className="cp-m-card-top">
+                      <span className={`cp-m-card-badge${deck.primary ? " is-seal" : ""}`}>
+                        {deck.badge}
+                      </span>
+                      <span className="cp-m-card-mono cp-tabular">{deck.meta}</span>
+                    </div>
+                    <h2 className="cp-m-deck-title">{deck.title}</h2>
+                    <ul className="cp-m-deck-points">
+                      {deck.points.map((pt) => (
+                        <li key={pt}>{pt}</li>
+                      ))}
+                    </ul>
+                    <button
+                      type="button"
+                      className={`ib-v33-mob-cta${deck.primary ? " is-primary" : ""}`}
+                      data-testid={deck.testId}
+                      disabled={disabled}
+                      onClick={() => {
+                        if (deck.kind === "voice") {
+                          triggerVoiceMock();
+                        } else {
+                          void startMobileFlashcardRetest({
+                            id: deck.id,
+                            count: deck.count,
+                            minutes: deck.minutes,
+                            types: deck.types,
+                          });
+                        }
+                      }}
+                    >
+                      {deck.kind === "exam" && isDemoWs
+                        ? copy("演示模式仅可预览", "Demo preview only")
+                        : busyThis
+                          ? copy("正在抽题…", "Preparing…")
+                          : deck.cta}
+                    </button>
+                  </article>
+                );
+              })}
+            </SwipeCardDeck>
 
-        <article className="ib-v33-mob-card" data-testid="mobile-flashcard-retest-card">
-          <div className="ib-v33-mob-card-top">
-            <h3>{copy("三题速测", "Quick check")}</h3>
-            <span className="ib-v33-mob-mono-tag">{copy("3 题 · 10 分钟", "3 Qs · 10 min")}</span>
-          </div>
-          <p className="ib-v33-mob-card-desc">
-            {copy(
-              "从题库抽取两道简答和一道排错题。",
-              "Two open questions and a troubleshooting exercise from the question bank.",
+            {quickUnavailable && (
+              <p role="status" className="ib-v33-mob-desk-note">
+                {copy(
+                  "当前题库题型不足，可直接右滑选择「真人语音模拟面」或稍后在题库补充题目。",
+                  "Not enough matching questions yet — swipe to Voice Mock or add bank items first.",
+                )}
+              </p>
             )}
-          </p>
-          <button
-            type="button"
-            className="ib-v33-mob-cta"
-            data-testid="mobile-start-flashcard-exam-btn"
-            disabled={starting || getWorkspace() === "demo"}
-            onClick={() => void startMobileFlashcardRetest()}
-          >
-            {getWorkspace() === "demo"
-              ? copy("演示模式仅可预览", "Preview only in demo mode")
-              : starting
-                ? copy("正在抽取速测题…", "Preparing 3 cards…")
-                : copy("抽 3 题开口速测 →", "Draw 3 Quick Cards →")}
-          </button>
-          {quickUnavailable && (
-            <p role="status" className="ib-v33-mob-card-desc">
+          </>
+        ) : (
+          <article className="ib-v33-mob-card cp-m-voice-setup-card" data-testid="mobile-voice-mock-card">
+            <div className="ib-v33-mob-card-top">
+              <div className="cp-m-voice-setup-head">
+                <span className="cp-m-card-badge is-seal">{copy("练习不计分", "Unscored")}</span>
+                <h3>{copy("真人语音模拟面试", "Voice Interview Studio")}</h3>
+              </div>
+              <ExamTuningForkDoodle />
+            </div>
+            <p className="ib-v33-mob-card-desc">
               {copy(
-                "当前题库无法组成这份速测。可以先做上方的口述练习，或在电脑端调整选题条件。",
-                "This set is unavailable. Try voice practice above, or change the criteria on desktop.",
+                "选定时长即可开面，支持开口作答、随时打断或切换打字。",
+                "Pick a duration to begin. Speak aloud, interrupt anytime, or switch to typing.",
               )}
             </p>
-          )}
-        </article>
-
-        <div className="ib-v33-mob-desk-note" data-testid="mobile-desktop-exam-boundary-note">
-          {copy(
-            "代码手撕与多题型自定义长卷，请在电脑端打开工作台作答。",
-            "For live coding and custom multi-format written papers, open the workspace on your computer.",
-          )}
-        </div>
+            <div
+              className="ib-v33-mob-dur-row"
+              role="radiogroup"
+              aria-label={copy("语音模考时长", "Voice mock duration")}
+              data-testid="mobile-voice-duration-chips"
+            >
+              {([10, 15, 25] as const).map((m) => {
+                const active = mobileVoiceMinutes === m;
+                return (
+                  <button
+                    key={m}
+                    type="button"
+                    role="radio"
+                    aria-checked={active}
+                    className={`ib-v33-mob-dur-chip${active ? " is-active" : ""}`}
+                    onClick={() => setMobileVoiceMinutes(m)}
+                  >
+                    {copy(`${m} 分钟`, `${m} min`)}
+                  </button>
+                );
+              })}
+            </div>
+            <button
+              type="button"
+              className="ib-v33-mob-cta is-primary"
+              data-testid="mobile-start-voice-mock-btn"
+              onClick={triggerVoiceMock}
+            >
+              {copy("进入口述练习 →", "Start voice practice →")}
+            </button>
+          </article>
+        )}
       </section>
     );
   }
