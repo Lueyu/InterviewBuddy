@@ -1,5 +1,4 @@
 import { t } from '../i18n';
-import { SeedApiError, type createWorkspaceApi } from './workspaceContext';
 
 // InterviewBuddy API client — 后端 FastAPI (127.0.0.1:8000)
 // 认证: X-Api-Token; 工作空间: X-Workspace (默认 personal)
@@ -16,39 +15,13 @@ import {
 import type { SendFeedback } from './feedback';
 
 export { requiresLocalLogin, workspaceLogin };
-const registeredBuild = (import.meta as any).env?.VITE_REGISTERED;
-type RegisteredAccess = {
-  workspaceId: number;
-  personalOwner: boolean;
-  signal: AbortSignal;
-  response: ReturnType<typeof createWorkspaceApi>['response'];
-};
-
-let registeredAccess: RegisteredAccess | undefined;
-let hasRegisteredSession = false;
-
-export function bindRegisteredNativeApi(access: RegisteredAccess) {
-  hasRegisteredSession = true;
-  registeredAccess = access;
-  const release = () => {
-    if (registeredAccess === access) registeredAccess = undefined;
-    access.signal.removeEventListener('abort', release);
-  };
-  if (access.signal.aborted) release();
-  else access.signal.addEventListener('abort', release, { once: true });
-  return release;
-}
 
 export function hasOriginalBank() {
-  if (hasRegisteredSession || registeredBuild) return registeredAccess?.personalOwner ?? false;
   return localWorkspace() !== 'linzhou';
 }
 
 export function workspaceStorageKey(key: string): string {
   const workspace = getWorkspace();
-  if (hasRegisteredSession || registeredBuild) {
-    return workspace === 'personal' ? key : `${key}:${workspace}`;
-  }
   const acct = localAccountScope();
   if (acct && acct !== 'pat') {
     return `cp:u:${acct}:ws:${workspace}:${key}`;
@@ -57,7 +30,6 @@ export function workspaceStorageKey(key: string): string {
 }
 
 export function getWorkspace(): string {
-  if (hasRegisteredSession || registeredBuild) return 'registered:' + (registeredAccess?.workspaceId ?? 'unbound');
   return localWorkspace();
 }
 
@@ -66,44 +38,21 @@ export function getSessionNamespaceKey(): string {
 }
 
 export function selectWorkspace(slug: string) {
-  if (hasRegisteredSession || registeredBuild) return;
   selectLocalWorkspace(slug);
 }
 
 export function switchWorkspace(slug: string) {
-  if (hasRegisteredSession || registeredBuild) return;
   switchLocalWorkspace(slug);
 }
 
-async function fetchNative(path: string, options: RequestInit = {}, access = registeredAccess) {
-  if (hasRegisteredSession || registeredBuild) {
-    if (!access) throw new ApiError(401, t('shell.sessionClosed'));
-    try {
-      return await access.response('/native' + path, options);
-    } catch (error) {
-      if (error instanceof SeedApiError) {
-        const structured = parseStructuredErrorPayload(
-          error.structured ? { error: error.structured, request_id: error.requestId } : null,
-          error.status,
-          error.message,
-          error.code,
-          error.requestId,
-        );
-        throw new ApiError(error.status, error.message, structured);
-      }
-      throw error;
-    }
-  }
+async function fetchNative(path: string, options: RequestInit = {}) {
   return localFetch(path, options);
 }
 
 export async function downloadNativeBlob(path: string, signal?: AbortSignal): Promise<Blob> {
-  const access = registeredAccess;
-  const res = await fetchNative(path, { signal }, access);
+  const res = await fetchNative(path, { signal });
   if (!res.ok) throw await parseApiErrorResponse(res);
-  const blob = await res.blob();
-  access?.signal.throwIfAborted();
-  return blob;
+  return res.blob();
 }
 
 export function downloadWorkspaceExport(): Promise<Blob> {
@@ -269,15 +218,6 @@ export class ApiError extends Error {
 
 export function normalizeError(input: unknown, fallbackMessage?: string): StructuredError {
   if (input instanceof ApiError) return input.structured;
-  if (input instanceof SeedApiError) {
-    return parseStructuredErrorPayload(
-      input.structured ? { error: input.structured, request_id: input.requestId } : null,
-      input.status,
-      input.message,
-      input.code,
-      input.requestId,
-    );
-  }
   if (isStructuredError(input)) {
     return parseStructuredErrorPayload({ error: input }, input.status ?? 0, input.message, input.code, input.request_id);
   }
@@ -339,7 +279,6 @@ async function parseApiErrorResponse(res: Response): Promise<ApiError> {
 }
 
 export const sendLocalFeedback: SendFeedback = async (submission, signal) => {
-  if (hasRegisteredSession || registeredBuild) throw new ApiError(401, t('shell.sessionClosed'));
   const acct = localAccountScope();
   const hasPatToken = Boolean(globalThis.sessionStorage?.getItem?.('cp-login-token'));
   const isCookieSession = Boolean((acct && acct !== 'pat') || !hasPatToken);
@@ -357,7 +296,6 @@ export const sendLocalFeedback: SendFeedback = async (submission, signal) => {
 };
 
 async function req<T = any>(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
-  const access = registeredAccess;
   const res = await fetchNative(path, {
     method,
     signal,
@@ -365,7 +303,7 @@ async function req<T = any>(method: string, path: string, body?: unknown, signal
       ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
     },
     body: body !== undefined ? JSON.stringify(body) : undefined,
-  }, access);
+  });
   if (!res.ok) {
     const err = await parseApiErrorResponse(res);
     if (!signal?.aborted) {
@@ -374,22 +312,18 @@ async function req<T = any>(method: string, path: string, body?: unknown, signal
     throw err;
   }
   const result = res.status === 204 ? undefined : await res.json();
-  access?.signal.throwIfAborted();
   return result as T;
 }
 
 /** multipart 上传(文件): 不设 Content-Type, 交给浏览器带 boundary。 */
 async function reqForm<T = any>(path: string, form: FormData, signal?: AbortSignal): Promise<T> {
-  const access = registeredAccess;
-  const res = await fetchNative(path, { method: 'POST', body: form, signal }, access);
+  const res = await fetchNative(path, { method: 'POST', body: form, signal });
   if (!res.ok) {
     const err = await parseApiErrorResponse(res);
     if (!signal?.aborted) emitApiError(err.structured, { path, method: 'POST' });
     throw err;
   }
-  const result = await res.json();
-  access?.signal.throwIfAborted();
-  return result as T;
+  return (await res.json()) as T;
 }
 
 export const api = {
@@ -411,7 +345,6 @@ export async function synthesizeSpeechAudio(
   payload: { text: string; speed?: number; voice?: string },
   signal?: AbortSignal,
 ): Promise<Blob> {
-  const access = registeredAccess;
   const res = await fetchNative(
     '/audio/speech',
     {
@@ -420,14 +353,11 @@ export async function synthesizeSpeechAudio(
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
     },
-    access,
   );
   if (!res.ok) {
     throw await parseApiErrorResponse(res);
   }
-  const blob = await res.blob();
-  access?.signal.throwIfAborted();
-  return blob;
+  return res.blob();
 }
 
 // ---------- SSE 流式读取(学习聊天) ----------
@@ -456,8 +386,7 @@ export async function readMessageStream(
   signal: AbortSignal,
   onEvent: (event: MessageStreamEvent) => void,
 ): Promise<void> {
-  const access = registeredAccess;
-  const res = await fetchNative(path, { signal, cache: 'no-store' }, access);
+  const res = await fetchNative(path, { signal, cache: 'no-store' });
   if (!res.ok) {
     const err = await parseApiErrorResponse(res);
     if (!signal?.aborted) {
@@ -472,7 +401,7 @@ export async function readMessageStream(
   try {
     for (;;) {
       const { done, value } = await reader.read();
-      access?.signal.throwIfAborted();
+      signal.throwIfAborted();
       if (done) throw new ApiError(0, t('shell.streamEnded'));
       buffer += decoder.decode(value, { stream: true });
       let separator: RegExpExecArray | null;
@@ -642,9 +571,8 @@ export async function readTaskStream(
   signal: AbortSignal,
   onEvent: (task: BackgroundTaskItem, eventType: string) => void,
 ): Promise<void> {
-  const access = registeredAccess;
   const path = `/tasks/${encodeURIComponent(taskId)}/stream`;
-  const res = await fetchNative(path, { signal, cache: 'no-store' }, access);
+  const res = await fetchNative(path, { signal, cache: 'no-store' });
   if (!res.ok) {
     const err = await parseApiErrorResponse(res);
     if (!signal.aborted) {
@@ -659,7 +587,7 @@ export async function readTaskStream(
   try {
     for (;;) {
       const { done, value } = await reader.read();
-      access?.signal.throwIfAborted();
+      signal.throwIfAborted();
       if (done) return;
       buffer += decoder.decode(value, { stream: true });
       let separator: RegExpExecArray | null;
@@ -1101,8 +1029,20 @@ export interface ImportReview {
   }[];
 }
 
+export interface TeachingGuide {
+  plain: string;
+  analogy: string;
+  steps: string[];
+  flow: string[];
+  table: { headers: string[]; rows: string[][] };
+  example: string;
+  project: { name: string; anchor: string; application: string };
+  pitch: string;
+  check: { question: string; answer: string };
+}
+
 export interface QuestionDetail {
-  teaching_guide?: import('../components/AnswerGuide').TeachingGuide | null;
+  teaching_guide?: TeachingGuide | null;
   beginner_example?: string | null;
   study_session_id?: number | null;
   id: number; short_code: string; title: string; qtype: string; topic: string;

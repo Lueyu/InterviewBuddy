@@ -14,7 +14,6 @@ from test_question_generation import item as item  # noqa: F401
 from test_question_generation import snapshot as snapshot  # noqa: F401
 from test_untrusted_import import ATTACK
 
-from app.api import public_native
 from app.api.v1 import bank
 from app.api.v1 import question_generation as generation_api
 from app.db import get_session
@@ -25,7 +24,6 @@ from app.domains.bank import question_generation
 from app.ai.llm.adapter import LLMCallResult
 from app.platform.security.outbound import OutboundPolicyError
 from app.ai.llm.billing import BillingScope, BudgetPolicyError
-from app.domains.public.native_runtime import NativeTarget
 from app.ai.harness.context.untrusted_envelope import SOURCE_AUTHORITY_CONTRACT, source_json, source_review
 
 
@@ -263,55 +261,3 @@ async def test_import_failure_keeps_source_warning_without_creating_questions(db
     assert review['meta']['extracted_source_text'] == ATTACK
     assert review['meta']['source_review']['flags'] and review['meta']['error']
     assert await db_session.scalar(select(func.count()).select_from(Question).where(Question.workspace_id == test_workspace.id)) == 0
-
-
-@pytest.mark.asyncio
-async def test_registered_native_forwards_to_real_bank_with_server_selected_identity(
-    db_session, test_workspace, enrolled_default_owner, monkeypatch,
-):
-    factory = async_sessionmaker(db_session.bind, expire_on_commit=False, autoflush=False)
-    monkeypatch.setattr(bank, 'SessionLocal', factory)
-    upstream = FastAPI()
-    upstream.include_router(bank.router, prefix='/api/v1')
-    gateway = FastAPI()
-    gateway.include_router(public_native.router, prefix='/api/v1')
-
-    async def database():
-        async with factory() as session:
-            yield session
-
-    async def member():
-        return test_workspace
-
-    async def selected(db, ws):
-        assert ws.id == test_workspace.id
-        return NativeTarget('http://native.fixture', test_workspace.slug, enrolled_default_owner)
-
-    upstream.dependency_overrides[get_session] = database
-    gateway.dependency_overrides[get_session] = database
-    gateway.dependency_overrides[public_native.current_workspace] = member
-    monkeypatch.setattr(public_native, 'native_target', selected)
-    seen = []
-
-    async def reply(self, messages, **kwargs):
-        seen.append((messages[0]['content'], json.loads(messages[1]['content']), kwargs['billing_scope']))
-        return LLMCallResult(ok=True, content=json.dumps({'questions': [{'title': 'How should an agent handle prompt injection?', 'draft_answer': ATTACK}]}))
-
-    monkeypatch.setattr(bank.AgentAdapter, 'active', True)
-    monkeypatch.setattr(bank.AgentAdapter, 'complete', reply)
-    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=upstream)) as target:
-        monkeypatch.setattr(public_native, 'target_client', lambda *args: target)
-        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=gateway), base_url='http://gateway.fixture') as client:
-            response = await client.post('/api/v1/native/bank/imports', json={'pasted_text': ATTACK}, headers={
-                'X-Expected-Workspace': str(test_workspace.id), 'X-Workspace': 'forged', 'X-Api-Token': 'forged',
-            })
-            assert response.status_code == 200, response.text
-            await asyncio.gather(*list(bank._BG_IMPORT_TASKS))
-            imported = response.json()['id']
-            review = (await client.get(f'/api/v1/native/bank/imports/{imported}')).json()
-    assert SOURCE_AUTHORITY_CONTRACT in seen[0][0]
-    assert seen[0][1]['document'] == ATTACK
-    assert seen[0][2].workspace_id == test_workspace.id
-    assert seen[0][2].operation == f'import:{imported}'
-    assert review['status'] == 'REVIEW' and review['meta']['source_review']['flags']
-    assert review['items'][0]['status'] == 'DRAFT'

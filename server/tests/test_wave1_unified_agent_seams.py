@@ -159,7 +159,7 @@ async def test_import_url_code_repo_offline_fail_closed_zero_cloud_fetch(
     assert res_unpaired["status"] == "error"
     assert res_unpaired["error_code"] == "DEVICE_REQUIRED"
     assert res_unpaired["source_ready"] is False
-    assert res_unpaired["ui_navigate"] == "/settings?tab=devices"
+    assert res_unpaired["ui_navigate"] == "/plugins"
     assert "audit_id" not in res_unpaired
 
     projs = (await db_session.scalars(select(Project).where(Project.workspace_id == test_workspace.id))).all()
@@ -711,7 +711,7 @@ async def test_p0_2_ingest_workflow_code_repo_offline_fail_closed(
     assert res_unpaired["ok"] is False
     assert res_unpaired["status"] == "failed"
     assert res_unpaired["error_code"] == "DEVICE_REQUIRED"
-    assert res_unpaired["ui_navigate"] == "/settings?tab=devices"
+    assert res_unpaired["ui_navigate"] == "/plugins"
     assert http_calls == 0
     assert (await db_session.scalars(select(Project).where(Project.workspace_id == test_workspace.id))).all() == []
 

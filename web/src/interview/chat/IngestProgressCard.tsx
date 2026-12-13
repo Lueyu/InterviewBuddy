@@ -237,7 +237,7 @@ export function IngestProgressCard({
   const navRoute = isSafeInternalRoute(card.ui_navigate)
     ? card.ui_navigate
     : card.queued_offline || card.device_required
-      ? "/settings/devices"
+      ? "/plugins"
       : null;
 
   const [busy, setBusy] = useState(false);

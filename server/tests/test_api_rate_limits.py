@@ -24,7 +24,6 @@ from app.config import ApiRatePolicy, Settings, get_settings
 from app.db import get_session
 from app.main import app
 from app.models import ApiRateBucket, User
-from app.models.public_auth import PublicAccount, PublicSession
 from app.platform.runtime import rate_limits as service
 
 
@@ -293,77 +292,6 @@ async def test_expired_state_cleanup_keeps_current_day_rows(api, monkeypatch):
         remaining = list(await db.scalars(select(ApiRateBucket).where(ApiRateBucket.subject.startswith(prefix))))
     assert len(remaining) == 5
     assert (await counts(factory, f"workspace:{workspace.id}"))["read"][0] == 1
-
-
-@pytest.mark.asyncio
-async def test_registered_cookie_subject_origin_guard_and_native_reject_before_forward(api, monkeypatch):
-    from app.api import public_native
-    from app.domains.public.identity import credential_digest
-
-    _, cfg, factory, workspace = api
-    origin = "http://127.0.0.1:18903"
-    monkeypatch.setenv("SEED_PUBLIC_ORIGIN", origin)
-    monkeypatch.setenv("SEED_SESSION_SECRET", "synthetic-e3-" + uuid4().hex * 2)
-    monkeypatch.delenv("SEED_STATIC_DIR", raising=False)
-    registered = runpy.run_module("app.public_main")["app"]
-
-    async def database():
-        async with factory() as db:
-            yield db
-
-    registered.dependency_overrides[get_session] = database
-    tokens = [secrets.token_urlsafe(32), secrets.token_urlsafe(32)]
-    async with factory.begin() as db:
-        user = User(email=uuid4().hex + "@synthetic.invalid", display_name="synthetic")
-        db.add(user)
-        await db.flush()
-        account = PublicAccount(username=uuid4().hex, user_id=user.id, workspace_id=workspace.id,
-                                password_hash="unused", recovery_hash="unused")
-        db.add(account)
-        await db.flush()
-        db.add_all([PublicSession(token_hash=credential_digest("session", token), account_id=account.id,
-                                  expires_at=datetime.now(UTC) + timedelta(hours=1)) for token in tokens])
-    cfg.api_rate_limits = policy(burst=1)
-    forwarded = []
-
-    async def native_target(*args):
-        forwarded.append(True)
-        raise AssertionError("native provisioning must not run")
-
-    monkeypatch.setattr(public_native, "native_target", native_target)
-    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=registered), base_url=origin,
-                                 headers={"Origin": origin}) as client:
-        # Headers do not establish registered identity.
-        assert (await client.get("/api/v1/memories", headers={"X-Api-Token": cfg.api_token})).status_code == 401
-        client.cookies.set("seed_dev_session", tokens[0])
-        assert (await client.get("/api/v1/auth/me", headers={"X-Expected-Workspace": "999999"})).status_code == 409
-        assert (await client.post("/api/v1/memories", headers={"Origin": "https://wrong.invalid"},
-                                  json={"text": "blocked", "confirmed": True})).status_code == 403
-        assert await counts(factory, f"workspace:{workspace.id}") == {}
-        assert (await client.get("/api/v1/auth/me")).status_code == 200
-        client.cookies.set("seed_dev_session", tokens[1])
-        assert (await client.get("/api/v1/memories", headers={"X-Workspace": "forged"})).status_code == 429
-        # Exhaust only LLM; the native request must not transfer data or provision a target.
-        async with factory() as db:
-            await service.admit(db, f"workspace:{workspace.id}", ("llm",), cfg.api_rate_limits)
-        response = await client.post("/api/v1/native/projects/1/analyses", headers={"X-Expected-Workspace": str(workspace.id)}, json={})
-        assert response.status_code == 429 and forwarded == []
-        assert "write" not in await counts(factory, f"workspace:{workspace.id}")
-        async def target(*args):
-            return SimpleNamespace(base_url="https://synthetic.invalid", workspace=workspace.slug, api_token="synthetic")
-
-        class DenialStream(httpx.AsyncByteStream):
-            async def __aiter__(self):
-                yield b'{"detail":"upstream quota"}'
-
-        monkeypatch.setattr(public_native, "native_target", target)
-        async with httpx.AsyncClient(transport=httpx.MockTransport(
-            lambda request: httpx.Response(429, stream=DenialStream(), headers={"Retry-After": "17"})
-        )) as upstream:
-            monkeypatch.setattr(public_native, "target_client", lambda *args: upstream)
-            forwarded_denial = await client.patch("/api/v1/native/settings/workspace",
-                headers={"X-Expected-Workspace": str(workspace.id)}, json={"name": "synthetic"})
-        assert forwarded_denial.status_code == 429 and forwarded_denial.headers["Retry-After"] == "17"
 
 
 @pytest.mark.asyncio

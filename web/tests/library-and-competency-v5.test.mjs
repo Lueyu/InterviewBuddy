@@ -7,13 +7,11 @@ import { act, create } from "react-test-renderer";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { api } from "../src/api/client.ts";
 import { WorkspaceSessionProviderForTest } from "../src/interview/auth/AuthGate.tsx";
-import Competency from "../src/interview/library/Competency.tsx";
 import { Materials, Projects } from "../src/interview/library/Collections.tsx";
 import InterviewNotes from "../src/interview/library/InterviewNotes.tsx";
 import Library from "../src/interview/library/Library.tsx";
 import LongTermMemorySection from "../src/interview/library/LongTermMemorySection.tsx";
 import Questions from "../src/interview/library/Questions.tsx";
-import StudyPlanCalendarBoard from "../src/interview/library/StudyPlanCalendarBoard.tsx";
 import { Reference } from "../src/interview/library/ui.tsx";
 
 const mountedByTest = new WeakMap();
@@ -759,199 +757,6 @@ test("InterviewNotes supports non-blocking async import, renders AI rationale + 
 });
 
 // ============================================================================
-// 6. Competency AI Pre-Generated Target JD + Study Plan Calendar Board
-// ============================================================================
-
-test("Competency renders AI pre-generated Target JD card, pre-fills JobForm without blank state, and embeds StudyPlanCalendarBoard", async (t) => {
-  setupEnv(t);
-  const calendarFixture = {
-    deadline: "2026-12-28",
-    days_remaining: 21,
-    weekly_attainment_pct: 60,
-    completed_count: 3,
-    total_count: 5,
-    today_iso: "2026-12-08",
-    daily_minutes: 60,
-    overdue_count: 1,
-    focus_domains: ["rag", "agent"],
-    days: [
-      {
-        date: "2026-12-07",
-        weekday: 0,
-        weekday_label: "周一",
-        is_today: false,
-        minutes: 30,
-        capacity_minutes: 60,
-        items: [
-          {
-            item_key: "rag:review",
-            title: "RAG RRF 复盘",
-            kind: "review",
-            est_minutes: 30,
-            status: "completed",
-            action_url: "/chat?skill=feynman&item=rag:review",
-            completed_on: "2026-12-07",
-          },
-        ],
-      },
-      {
-        date: "2026-12-08",
-        weekday: 1,
-        weekday_label: "周二",
-        is_today: true,
-        minutes: 45,
-        capacity_minutes: 60,
-        items: [
-          {
-            item_key: "agent:practice",
-            title: "Agent 工具编排实战",
-            kind: "practice",
-            est_minutes: 45,
-            status: "pending",
-            action_url: "/chat?skill=drill&item=agent:practice",
-            completed_on: null,
-          },
-        ],
-      },
-      {
-        date: "2026-12-09",
-        weekday: 2,
-        weekday_label: "周三",
-        is_today: false,
-        minutes: 30,
-        capacity_minutes: 60,
-        items: [
-          {
-            item_key: "eval:mock",
-            title: "评测基准模拟面试",
-            kind: "mock",
-            est_minutes: 30,
-            status: "pending",
-            action_url: "/chat?skill=mock&item=eval:mock",
-            completed_on: null,
-          },
-        ],
-      },
-    ],
-  };
-  const postCalls = [];
-
-  t.mock.method(api, "get", async (reqPath) => {
-    if (reqPath === "/benchmark") {
-      return {
-        standard: { role: "AI Agent 应用开发工程师", level: "P6", version: "v1", jd_sample_count: 0, is_seed: true },
-        rows: [
-          {
-            skill: { key: "rag", name: "RAG 检索增强" },
-            weight_pct: 40,
-            target_level: 4,
-            current_level: 3.1,
-            status: "BELOW_TARGET",
-            evidence_coverage: 2,
-            confidence: 0.7,
-            next_step: "补强混合召回与重排评估",
-          },
-        ],
-        target_jd: {
-          id: null,
-          origin: "rule_baseline",
-          generation_mode: "degraded_no_llm",
-          title: "AI Agent 应用开发工程师（P6）· 默认岗位基线 JD",
-          role: "AI Agent 应用开发工程师",
-          level: "P6",
-          summary: "面向 AI Agent P6 的初始能力基线，结合 FastAPI 与 pgvector 项目背景定制。",
-          requirements: [
-            "负责多智能体编排与混合 RAG 系统设计",
-            "建立自动化 Agent 评测与回归基线",
-          ],
-          keywords: ["FastAPI", "pgvector", "LangGraph"],
-          skill_hits: ["RAG 检索增强"],
-          text: "【目标岗位】AI Agent 应用开发工程师 · P6\n负责多智能体编排、RAG 混合检索与评测体系建设，要求熟悉 FastAPI 与 pgvector。",
-        },
-      };
-    }
-    if (reqPath === "/benchmark/jds") return { items: [], target_jd: null };
-    if (reqPath === "/exams/history") return { total_count: 0, history: [] };
-    if (reqPath === "/learning/daily-plan/calendar") return calendarFixture;
-    throw new Error(`Unexpected GET ${reqPath}`);
-  });
-  t.mock.method(api, "post", async (reqPath, body) => {
-    postCalls.push([reqPath, body]);
-    if (reqPath === "/learning/daily-plan/reschedule") return { ok: true };
-    if (reqPath === "/learning/daily-plan/natural") {
-      return {
-        ...calendarFixture,
-        days_remaining: 14,
-        daily_minutes: 90,
-        weekly_attainment_pct: 75,
-        applied: { daily_minutes: 90, instruction: body.instruction },
-      };
-    }
-    throw new Error(`Unexpected POST ${reqPath}`);
-  });
-
-  const view = await mountView(t, h(Competency), { route: "/competency" });
-  const text = collectText(view.toJSON());
-
-  // Honest rule-baseline Target JD badge & details
-  const aiBadge = view.root.findByProps({ "data-testid": "ai-synthesized-jd-badge" });
-  assert.match(collectText(aiBadge), /默认对标基线（未调用模型）/);
-  assert.match(text, /AI Agent 应用开发工程师（P6）· 默认岗位基线 JD/);
-  assert.match(text, /💬 用 \/jd 校准/);
-  assert.match(text, /FastAPI/);
-
-  // Clicking "✎ 微调 / 粘贴真实 JD" pre-fills JobForm instead of showing blank fields!
-  await act(async () => {
-    view.root.findByProps({ "data-testid": "edit-target-jd-btn" }).props.onClick();
-    await flush();
-  });
-  const jdTextarea = view.root.findByProps({ "aria-label": "岗位描述" });
-  assert.match(jdTextarea.props.value, /多智能体编排/);
-  const jdTitleInput = view.root.findByProps({ "aria-label": "JD 标题" });
-  assert.match(jdTitleInput.props.value, /默认岗位基线 JD/);
-
-  // StudyPlanCalendarBoard KPI, cards, view toggle, reschedule, and /plan natural prompt
-  assert.match(collectText(view.root.findByProps({ "data-testid": "plan-countdown" })), /距目标一面 21 天/);
-  assert.match(collectText(view.root.findByProps({ "data-testid": "plan-weekly-attainment" })), /本周达成率 60%/);
-  assert.match(text, /✓ 自动核销/);
-  assert.match(text, /▶ 今日待完成/);
-  assert.match(text, /立即开练 →/);
-
-  await act(async () => {
-    view.root.findByProps({ "data-testid": "plan-view-month" }).props.onClick();
-  });
-  assert.equal(view.root.findByProps({ "data-testid": "plan-view-month" }).props["aria-pressed"], true);
-
-  await act(async () => {
-    view.root.findByProps({ "data-testid": "plan-reschedule-btn" }).props.onClick();
-    await flush();
-  });
-  assert.equal(postCalls[0][0], "/learning/daily-plan/reschedule");
-
-  await act(async () => {
-    view.root.findByProps({ "data-testid": "plan-natural-toggle" }).props.onClick();
-    await flush();
-  });
-  await act(async () => {
-    view.root
-      .findByProps({ "data-testid": "plan-natural-input" })
-      .props.onChange({ target: { value: "2周后冲刺面试，每天90分钟" } });
-  });
-  await act(async () => {
-    view.root.findByProps({ "data-testid": "plan-natural-form" }).props.onSubmit({ preventDefault() {} });
-    await flush();
-  });
-  assert.deepEqual(postCalls[1], [
-    "/learning/daily-plan/natural",
-    { instruction: "2周后冲刺面试，每天90分钟" },
-  ]);
-  assert.match(collectText(view.root.findByProps({ "data-testid": "plan-countdown" })), /距目标一面 14 天/);
-});
-
-// ============================================================================
-// 7. Dual-Theme CSS Token Parity & Safety Guardrails
-// ============================================================================
-
 test("library.css references only defined --cp-* tokens and library components avoid window.confirm/prompt", () => {
   const libraryCss = readFileSync(path.resolve("src/interview/library/library.css"), "utf8");
   const tokensCss = readFileSync(path.resolve("src/interview/styles/tokens-v4.css"), "utf8");
@@ -973,8 +778,6 @@ test("library.css references only defined --cp-* tokens and library components a
     "src/interview/library/LongTermMemorySection.tsx",
     "src/interview/library/Collections.tsx",
     "src/interview/library/InterviewNotes.tsx",
-    "src/interview/library/Competency.tsx",
-    "src/interview/library/StudyPlanCalendarBoard.tsx",
   ]) {
     const src = readFileSync(path.resolve(rel), "utf8");
     assert.doesNotMatch(src, /window\.(confirm|prompt)/, `${rel} must not call window.confirm/prompt`);

@@ -10,7 +10,7 @@ import {
 import { useLocale } from "../../i18n";
 import { OsCommandTerminal } from "../../public/PublicChrome";
 import { resolveServerOrigin } from "../../public/editorialTheme";
-import "../../public/public.css";
+import "../../public/terminal.css";
 import { humanizeInternalEnum } from "../kit/EditorialProvenance";
 import { ErrorNotice, type ErrorLike } from "../kit/ErrorNotice";
 import { Icon } from "../kit/Icon";

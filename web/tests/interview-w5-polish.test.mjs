@@ -8,7 +8,6 @@ import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { api } from "../src/api/client.ts";
 import { podcastApi } from "../src/api/podcasts.ts";
 import { BenchmarkCard } from "../src/interview/chat/DataCards.tsx";
-import Competency from "../src/interview/library/Competency.tsx";
 import InterviewNotes from "../src/interview/library/InterviewNotes.tsx";
 import Library from "../src/interview/library/Library.tsx";
 import Podcasts from "../src/interview/library/Podcasts.tsx";
@@ -267,74 +266,6 @@ function makeBenchmarkRows8() {
     },
   ];
 }
-
-test("Competency enforces UNKNOWN != 0, target > 0, consistent 3.96 vs 4.0 gap, <3 legend guard, and missing standard guard", async (t) => {
-  setupEnv(t);
-  let benchmarkPayload = {
-    standard: { role: "AI Engineer", level: "Senior", is_seed: true, version: "v1" },
-    rows: makeBenchmarkRows8(),
-  };
-  t.mock.method(api, "get", async (reqPath) => {
-    if (reqPath === "/benchmark") return benchmarkPayload;
-    if (reqPath === "/benchmark/jds") return { items: [] };
-    if (reqPath === "/exams/history") return { history: [], total_count: 0 };
-    throw new Error(`Unexpected GET ${reqPath}`);
-  });
-
-  const view = await mountView(t, h(Competency), { route: "/competency" });
-  const text = collectText(view.toJSON());
-
-  // 8 valid domains (zero-target excluded): 4 measured (rag, agent, prompt, memory), 4 UNKNOWN (eval, safety, serving, ops)
-  assert.match(text, /4\s*\/\s*8/, "EvidenceGauge must count all 8 valid domains");
-  assert.doesNotMatch(text, /无效零目标域/, "target_level === 0 row must be excluded");
-  assert.doesNotMatch(text, /L0\.0/, "current_level 0 with evidence 0 must never render as L0.0");
-  assert.doesNotMatch(
-    text,
-    /LNaN|L-1\.0/,
-    "non-finite or negative current_level must stay UNKNOWN",
-  );
-  assert.doesNotMatch(text, /域 UNKNOWN/, "must use full '证据不足 UNKNOWN' label");
-  assert.match(text, /证据不足 UNKNOWN/);
-
-  // 3.96 vs 4.0 must be consistently classified as GAP in BOTH matrix and drill-down (never -0.0 or 已达标)
-  const agentRow = view.root
-    .findAllByProps({ className: "cp-comp-matrix-row" })
-    .concat(view.root.findAllByProps({ className: "cp-comp-matrix-row is-selected" }))
-    .find((node) => collectText(node).includes("Agent 编排"));
-  assert.ok(agentRow, "Agent 编排 matrix row should render");
-  const selectBtn = view.root
-    .findAllByProps({ className: "cp-comp-matrix-select" })
-    .find((btn) => collectText(btn).includes("Agent 编排"));
-  assert.ok(selectBtn);
-  await act(async () => {
-    selectBtn.props.onClick();
-  });
-  const drillNode = view.root.findByProps({ className: "cp-comp-drilldown" });
-  const drillText = collectText(view.toJSON());
-  assert.ok(drillNode);
-  assert.match(drillText, /缺口 -0\.04/, "3.96 vs 4.0 drill-down should show -0.04 gap");
-  assert.match(drillText, /低于目标 -0\.04/, "3.96 vs 4.0 matrix row should show -0.04 gap");
-  assert.doesNotMatch(drillText, /-0\.0\b/, "must never display -0.0");
-
-  // Case: < 3 domains hides radar legend
-  benchmarkPayload = {
-    standard: { role: "AI Engineer", level: "Mid", is_seed: false, version: "v2" },
-    rows: makeBenchmarkRows8().slice(0, 2),
-  };
-  const viewTwo = await mountView(t, h(Competency), { route: "/competency" });
-  assert.equal(
-    viewTwo.root.findAllByProps({ className: "cp-comp-legend cp-tabular" }).length,
-    0,
-    "legend must not render when domains.length < 3",
-  );
-
-  // Case: standard === null suppresses radar/gauge/matrix even when rows are non-empty
-  benchmarkPayload = { standard: null, rows: makeBenchmarkRows8() };
-  const viewNoStd = await mountView(t, h(Competency), { route: "/competency" });
-  const noStdText = collectText(viewNoStd.toJSON());
-  assert.match(noStdText, /暂无岗位标准/);
-  assert.equal(viewNoStd.root.findAllByProps({ className: "cp-comp-matrix-select" }).length, 0);
-});
 
 test("BenchmarkCard keeps all 8 seed domains in EvidenceGauge/summary/details and never leaks 0 for UNKNOWN", async (t) => {
   setupEnv(t);

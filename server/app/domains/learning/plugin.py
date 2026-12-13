@@ -81,7 +81,7 @@ LEARNING_PLUGIN = CapabilityPlugin(
             risk="T2",
             getter=get_target_role,
             setter=set_target_role,
-            ui_navigate="/competency",
+            ui_navigate="/twin",
             synonyms=("目标岗位", "求职岗位", "target role"),
         ),
         SettingSpec(
@@ -92,7 +92,7 @@ LEARNING_PLUGIN = CapabilityPlugin(
             risk="T2",
             getter=get_target_level,
             setter=set_target_level,
-            ui_navigate="/competency",
+            ui_navigate="/twin",
             synonyms=("目标职级", "职级", "target level"),
         ),
         SettingSpec(
@@ -103,7 +103,7 @@ LEARNING_PLUGIN = CapabilityPlugin(
             risk="T2",
             getter=get_industry_key,
             setter=set_industry_key,
-            ui_navigate="/competency",
+            ui_navigate="/twin",
             synonyms=("目标行业", "行业赛道", "industry"),
         ),
         SettingSpec(
@@ -114,7 +114,7 @@ LEARNING_PLUGIN = CapabilityPlugin(
             risk="T2",
             getter=get_focus_domains,
             setter=set_focus_domains,
-            ui_navigate="/competency",
+            ui_navigate="/twin",
             synonyms=("聚焦方向", "重点能力域", "focus domains"),
         ),
         SettingSpec(
@@ -125,7 +125,7 @@ LEARNING_PLUGIN = CapabilityPlugin(
             risk="T2",
             getter=get_target_jd,
             setter=set_target_jd,
-            ui_navigate="/competency",
+            ui_navigate="/twin",
             synonyms=("目标JD", "岗位描述", "job description"),
         ),
         SettingSpec(
@@ -136,7 +136,7 @@ LEARNING_PLUGIN = CapabilityPlugin(
             risk="T2",
             getter=get_skill_targets,
             setter=set_skill_targets,
-            ui_navigate="/competency",
+            ui_navigate="/twin",
             synonyms=("能力域目标", "能力权重", "skill targets"),
         ),
         SettingSpec(
@@ -147,7 +147,7 @@ LEARNING_PLUGIN = CapabilityPlugin(
             risk="T1",
             getter=get_study_plan_cadence,
             setter=set_study_plan_cadence,
-            ui_navigate="/competency",
+            ui_navigate="/twin",
             synonyms=("每日学习时长", "学习节奏", "study cadence", "daily minutes"),
         ),
         SettingSpec(

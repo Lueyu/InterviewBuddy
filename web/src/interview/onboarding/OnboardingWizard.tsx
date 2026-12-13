@@ -533,7 +533,7 @@ export function OnboardingWizard() {
           /* non-blocking */
         }
       }
-      await handleFinish('/chat/exam');
+      await handleFinish('/exam');
       return;
     }
     setStep(5);
@@ -1361,7 +1361,7 @@ export function OnboardingWizard() {
                     } catch {
                       /* non-blocking */
                     }
-                    await handleFinish('/chat/exam');
+                    await handleFinish('/exam');
                   })()
                 }
               >
@@ -1371,7 +1371,7 @@ export function OnboardingWizard() {
                 type="button"
                 className="cp-ob-cta-btn"
                 disabled={finishing}
-                onClick={() => void handleFinish('/chat/exam')}
+                onClick={() => void handleFinish('/exam')}
               >
                 {finishing
                   ? text('正在进入首次诊断…', 'Launching diagnosis…')

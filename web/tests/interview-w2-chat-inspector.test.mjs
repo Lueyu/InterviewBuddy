@@ -6,16 +6,13 @@ import { act, create } from "react-test-renderer";
 import { createMemoryRouter, MemoryRouter, RouterProvider } from "react-router-dom";
 import { workspaceStorageKey } from "../src/api/client.ts";
 import { getLocale, setLocale } from "../src/i18n.ts";
-import InterviewBrief from "../src/interview/InterviewBrief.tsx";
 import ChatWorkspace from "../src/interview/chat/ChatWorkspace.tsx";
 import Composer from "../src/interview/chat/Composer.tsx";
 import { ContextInspector } from "../src/interview/chat/ContextInspector.tsx";
-import { MemoryPanel } from "../src/interview/chat/MemoryPanel.tsx";
 import MockInterviewGuide from "../src/interview/chat/MockInterviewGuide.tsx";
 import { useConversation } from "../src/interview/chat/useConversation.ts";
 
 const CHAT_CSS_PATH = new URL("../src/interview/chat/chat.css", import.meta.url);
-const BRIEF_PATH = new URL("../src/interview/InterviewBrief.tsx", import.meta.url);
 const INSPECTOR_PATH = new URL("../src/interview/chat/ContextInspector.tsx", import.meta.url);
 const COMPOSER_PATH = new URL("../src/interview/chat/Composer.tsx", import.meta.url);
 const MOCK_GUIDE_PATH = new URL("../src/interview/chat/MockInterviewGuide.tsx", import.meta.url);
@@ -131,90 +128,6 @@ function makeDashboardFixture() {
     ],
   };
 }
-
-// ============================================================================
-// 1. InterviewBrief: collapsible single-line strip, dismiss, bilingual
-// ============================================================================
-
-test("InterviewBrief starts collapsed as single-line strip, expands actions/evidence, dismisses for today, and is 100% bilingual", async () => {
-  const env = setupEnv();
-  const memoryEvents = [];
-  env.viewport.addEventListener("interview-memory-open", () => memoryEvents.push(true));
-
-  globalThis.fetch = async (url) => {
-    const path = new URL(String(url), "http://localhost").pathname;
-    if (path.endsWith("/dashboard")) return Response.json(makeDashboardFixture());
-    return Response.json({ items: [] });
-  };
-
-  let view;
-  try {
-    setLocale("zh-CN");
-    await act(async () => {
-      view = create(h(MemoryRouter, null, h(InterviewBrief)));
-    });
-
-    // Collapsed by default: single-line summary visible, expanded drawer hidden
-    const toggleBtn = () => view.root.findAllByType("button").find((b) => b.props["aria-expanded"] !== undefined);
-    assert.ok(toggleBtn(), "Expected expand toggle button with aria-expanded");
-    assert.equal(toggleBtn().props["aria-expanded"], false);
-
-    const collapsedZh = textContent(view.toJSON());
-    assert.match(collapsedZh, /今天还有 2 项任务/);
-    assert.match(collapsedZh, /Review RAG chunking tradeoffs/);
-    assert.equal(collapsedZh.includes("查看备战计划"), false, "Expanded quick links must stay hidden while collapsed");
-    assert.equal(collapsedZh.includes("Agent Tool Calling Drill"), false, "Evidence list must stay hidden while collapsed");
-
-    // Expand drawer
-    await act(async () => {
-      toggleBtn().props.onClick();
-    });
-    assert.equal(toggleBtn().props["aria-expanded"], true);
-    const expandedZh = textContent(view.toJSON());
-    assert.match(expandedZh, /查看备战计划/);
-    assert.match(expandedZh, /打开记忆审核/);
-    assert.match(expandedZh, /RAG Architecture/);
-    assert.match(expandedZh, /Agent Tool Calling Drill/);
-    assert.match(expandedZh, /86 分/);
-
-    // Verify prep plan link & memory event dispatch
-    const prepLink = view.root.findAllByType("a").find((a) => String(a.props.href ?? "").includes("/chat?topic="));
-    assert.ok(prepLink, "Expected prep plan link to /chat?topic=...");
-    const memBtn = findButtonByText(view.root, /打开记忆审核/);
-    assert.ok(memBtn, "Expected Open memory review button");
-    await act(async () => {
-      memBtn.props.onClick();
-    });
-    assert.equal(memoryEvents.length, 1);
-
-    // Switch to English: zero hardcoded Chinese characters
-    await act(async () => {
-      setLocale("en");
-    });
-    const expandedEn = textContent(view.toJSON());
-    assert.match(expandedEn, /2 tasks remaining today/);
-    assert.match(expandedEn, /View prep plan/);
-    assert.match(expandedEn, /Open memory review/);
-    assert.match(expandedEn, /Agent Tool Calling Drill/);
-    assert.equal(/[\u4e00-\u9fff]/.test(expandedEn), false, `Found leaked CJK in English InterviewBrief: ${expandedEn}`);
-
-    // Dismiss for today persists key and hides brief
-    const dismissBtn = view.root
-      .findAllByType("button")
-      .find((b) => /Dismiss|不再显示/i.test(`${b.props["aria-label"] ?? ""} ${textContent(b)}`));
-    assert.ok(dismissBtn, "Expected dismiss-for-today button");
-    await act(async () => {
-      dismissBtn.props.onClick();
-    });
-    assert.equal(view.toJSON(), null, "InterviewBrief must hide after dismiss");
-    const savedKey = [...env.localStorage._map.keys()].find((k) => k.includes("interview-brief-dismissed-"));
-    assert.ok(savedKey, "Dismissal must persist under workspaceStorageKey('interview-brief-dismissed-' + day)");
-    assert.equal(env.localStorage.getItem(savedKey), "1");
-  } finally {
-    if (view) await act(async () => view.unmount());
-    env.cleanup();
-  }
-});
 
 // ============================================================================
 // 2. Clean 80% default Chat canvas & on-demand MockInterviewGuide reveal
@@ -953,9 +866,8 @@ test("System-generated mock_question includes persisted pressure & interrupt dir
 // ============================================================================
 
 test("chat.css enforces 3-tier breakpoints (1120px/768px only), --cp-* tokens, zero legacy hex, and .study-code pre isolation", async () => {
-  const [rawCss, briefSrc, inspectorSrc, composerSrc, mockGuideSrc, workspaceSrc] = await Promise.all([
+  const [rawCss, inspectorSrc, composerSrc, mockGuideSrc, workspaceSrc] = await Promise.all([
     readFile(CHAT_CSS_PATH, "utf8"),
-    readFile(BRIEF_PATH, "utf8"),
     readFile(INSPECTOR_PATH, "utf8"),
     readFile(COMPOSER_PATH, "utf8"),
     readFile(MOCK_GUIDE_PATH, "utf8"),
@@ -1014,7 +926,6 @@ test("chat.css enforces 3-tier breakpoints (1120px/768px only), --cp-* tokens, z
 
   // Zero barrel kit imports across all W2 Task 4 TSX files
   for (const [name, src] of [
-    ["InterviewBrief.tsx", briefSrc],
     ["ContextInspector.tsx", inspectorSrc],
     ["Composer.tsx", composerSrc],
     ["MockInterviewGuide.tsx", mockGuideSrc],
@@ -1632,71 +1543,3 @@ test("Composer places all role=option items inside role=listbox, disables shortc
   }
 });
 
-test("MemoryPanel refreshTrigger reloads memories silently without remounting or clobbering active edit draft", async () => {
-  const env = setupEnv();
-  let loadCalls = 0;
-
-  globalThis.fetch = async (url) => {
-    const path = new URL(String(url), "http://localhost").pathname;
-    if (path.endsWith("/memory")) {
-      loadCalls += 1;
-      return Response.json({
-        items: [
-          { id: 77, mtype: "UserFact", content: "Original fact", status: "ACTIVE", source: "user_statement" },
-          ...(loadCalls >= 2
-            ? [{ id: 78, mtype: "UserFact", content: "New candidate after reply", status: "CANDIDATE", source: "ai_draft" }]
-            : []),
-        ],
-      });
-    }
-    if (path.endsWith("/memory-candidates")) return Response.json({ items: [] });
-    return Response.json({ items: [] });
-  };
-
-  const pendingCounts = [];
-  let view;
-  try {
-    setLocale("zh-CN");
-    await act(async () => {
-      view = create(
-        h(MemoryPanel, {
-          embedded: true,
-          sources: [],
-          refreshTrigger: 0,
-          onPendingCountChange: (count) => pendingCounts.push(count),
-        }),
-      );
-    });
-    assert.equal(loadCalls, 1);
-
-    // Start editing active memory #77 and type unsaved edits
-    const editBtn = findButtonByText(view.root, /^编辑$/);
-    assert.ok(editBtn, "Expected Edit button on active memory");
-    await act(async () => {
-      editBtn.props.onClick();
-    });
-    const editArea = view.root.findByProps({ className: "ia-memory-textarea" });
-    await act(async () => {
-      editArea.props.onChange({ target: { value: "In-progress user edit" } });
-    });
-
-    // Bump refreshTrigger -> silently reloads new candidate #78 WITHOUT wiping edit draft on #77
-    await act(async () => {
-      view.update(
-        h(MemoryPanel, {
-          embedded: true,
-          sources: [],
-          refreshTrigger: 1,
-          onPendingCountChange: (count) => pendingCounts.push(count),
-        }),
-      );
-    });
-    assert.equal(loadCalls, 2);
-    assert.equal(view.root.findByProps({ className: "ia-memory-textarea" }).props.value, "In-progress user edit");
-    assert.match(textContent(view.toJSON()), /New candidate after reply/);
-    assert.equal(pendingCounts.at(-1), 1);
-  } finally {
-    if (view) await act(async () => view.unmount());
-    env.cleanup();
-  }
-});

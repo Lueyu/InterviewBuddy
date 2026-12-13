@@ -186,7 +186,7 @@ export function TaskCenterDrawer() {
   function renderTaskDetail(task: BackgroundTaskItem) {
     const running = isActive(task.status);
     const pct = Math.max(running ? 4 : 0, Math.min(100, task.progress_pct || (task.status === "completed" ? 100 : 0)));
-    const examLink = task.result_url || (task.result_exam_id ? `/chat/exam/${task.result_exam_id}` : null);
+    const examLink = task.result_url || (task.result_exam_id ? `/exam/${task.result_exam_id}` : null);
 
     return (
       <div className="cp-tc-detail" data-testid="task-center-detail">

@@ -417,16 +417,11 @@ async def test_f4_subprocess_real_graceful_drain_and_lease_release(db_session, t
 
 def test_f4_deployment_configs_enforce_graceful_shutdown():
     dockerfile = (REPO_ROOT / "server/Dockerfile").read_text(encoding="utf-8")
-    dockerfile_seed = (REPO_ROOT / "server/Dockerfile.seed").read_text(encoding="utf-8")
     assert "--timeout-graceful-shutdown 30" in dockerfile
-    assert '"--timeout-graceful-shutdown", "30"' in dockerfile_seed
 
     personal_compose = yaml.safe_load((REPO_ROOT / "docker-compose.yml").read_text(encoding="utf-8"))
     assert personal_compose["services"]["server"]["stop_grace_period"] == "35s"
     assert personal_compose["services"]["worker"]["stop_grace_period"] == "35s"
-
-    public_compose = yaml.safe_load((REPO_ROOT / "deploy/public/compose.yaml").read_text(encoding="utf-8"))
-    assert public_compose["services"]["api"]["stop_grace_period"] == "35s"
 
     proc_ps1 = (REPO_ROOT / "deploy/personal-processes.ps1").read_text(encoding="utf-8")
     assert "--stop-file" in proc_ps1

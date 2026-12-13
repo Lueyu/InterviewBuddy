@@ -94,11 +94,11 @@ function ConfigurationPage({ sessionId, topic }: { sessionId?: number; topic?: s
             <span>{copy('● 开启全屏口述模拟面', '● Full-Screen Voice Mock')}</span>
           </button>
           <Link
-            to="/competency"
+            to="/twin"
             className="ib-v5-btn"
             data-testid="exam-competency-tab-link"
           >
-            {copy('能力雷达 →', 'Competency Radar →')}
+            {copy('数字分身 & JD →', 'Digital Twin & JD →')}
           </Link>
         </div>
       </header>
@@ -187,8 +187,8 @@ function ConfigurationPage({ sessionId, topic }: { sessionId?: number; topic?: s
       <section className="cp-m-exam-recent-wrap" data-testid="mobile-recent-exams-section">
         <div className="cp-m-exam-recent-head">
           <span>{copy('最近速测', 'Recent tests')}</span>
-          <Link to="/competency" className="cp-m-inline-link" data-testid="exam-competency-tab-link">
-            {copy('能力雷达 →', 'Competency Radar →')}
+          <Link to="/twin" className="cp-m-inline-link" data-testid="exam-competency-tab-link">
+            {copy('数字分身 & JD →', 'Digital Twin & JD →')}
           </Link>
         </div>
         {error && <ErrorNotice error={error} compact onRetry={() => setRetry(value => value + 1)} />}

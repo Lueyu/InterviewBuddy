@@ -11,7 +11,6 @@ import { MobileBottomSheet } from "../src/interview/mobile/MobileBottomSheet.tsx
 import { CodeDiffView } from "../src/interview/exam/CodeDiffView.tsx";
 import { ExamConfiguration } from "../src/interview/exam/ExamConfiguration.tsx";
 import { ExamReviewPane } from "../src/interview/exam/ExamReviewPane.tsx";
-import StudyPlanCalendarBoard from "../src/interview/library/StudyPlanCalendarBoard.tsx";
 import Questions from "../src/interview/library/Questions.tsx";
 import { TaskCenterProvider } from "../src/interview/tasks/TaskCenterContext.tsx";
 import { setLocale } from "../src/i18n.ts";
@@ -211,16 +210,16 @@ test("ExamConfiguration on <=768px renders Role-Adapted Commute Quick-Test (Voic
     const router = createMemoryRouter(
       [
         {
-          path: "/chat/exam",
+          path: "/exam",
           element: h(
             TaskCenterProvider,
             null,
             h(ExamConfiguration, { onOpenVoiceMock: () => (voiceOpened += 1) }),
           ),
         },
-        { path: "/chat/exam/:examId", element: h("div", null, "Active Exam") },
+        { path: "/exam/:examId", element: h("div", null, "Active Exam") },
       ],
-      { initialEntries: ["/chat/exam"] },
+      { initialEntries: ["/exam"] },
     );
     let view;
     await act(async () => {
@@ -287,7 +286,7 @@ test("ExamReviewPane on <=768px drills into full-height Mobile Question Detail a
     const router = createMemoryRouter(
       [
         {
-          path: "/chat/exam/42/report",
+          path: "/exam/42/report",
           element: h(ExamReviewPane, {
             examId: 42,
             initialReport: report,
@@ -295,7 +294,7 @@ test("ExamReviewPane on <=768px drills into full-height Mobile Question Detail a
           }),
         },
       ],
-      { initialEntries: ["/chat/exam/42/report"] },
+      { initialEntries: ["/exam/42/report"] },
     );
     let view;
     await act(async () => {
@@ -348,31 +347,6 @@ test("CodeDiffView toggles Changes-only unified diff cleanly", async () => {
     });
     const rowsAfter = view.root.findAll((n) => typeof n.props?.className === "string" && n.props.className.startsWith("cp-diff-row"));
     assert.equal(rowsAfter.length, 2, "Changes-only toggle must hide unchanged context lines");
-  } finally {
-    env.cleanup();
-  }
-});
-
-test("StudyPlanCalendarBoard renders 7-day horizontal week strip on <=768px and switches active day", async () => {
-  const env = setupMobileEnv({ mobile: true });
-  try {
-    const router = createMemoryRouter([{ path: "/library/materials", element: h(StudyPlanCalendarBoard) }], {
-      initialEntries: ["/library/materials"],
-    });
-    let view;
-    await act(async () => {
-      view = create(h(RouterProvider, { router }));
-      await new Promise((r) => setTimeout(r, 20));
-    });
-
-    assert.ok(view.root.findByProps({ "data-testid": "mobile-plan-week-strip" }));
-    assert.ok(view.root.findByProps({ "data-testid": "plan-day-2026-12-09" }), "Defaults to today");
-
-    const day1Chip = view.root.findByProps({ "data-testid": "mobile-plan-day-chip-2026-12-08" });
-    await act(async () => {
-      day1Chip.props.onClick();
-    });
-    assert.ok(view.root.findByProps({ "data-testid": "plan-day-2026-12-08" }), "Switches selected day timeline");
   } finally {
     env.cleanup();
   }

@@ -152,7 +152,7 @@ export function InlineExamTaskCard({
 
   // Completed ready card — emerald highlight, never forcibly hijacks chat navigation
   if (isCompleted) {
-    const examLink = task.result_url || (task.result_exam_id ? `/chat/exam/${task.result_exam_id}` : "/chat/exam");
+    const examLink = task.result_url || (task.result_exam_id ? `/exam/${task.result_exam_id}` : "/exam");
     return (
       <section
         className="cp-exam-task-card is-completed"

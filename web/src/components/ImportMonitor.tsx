@@ -10,7 +10,7 @@ import { useNavigate } from 'react-router-dom';
 import { useAppState } from './AppState';
 import { ImportFinished, TrackedImport, importProgressNote, onImportFinished, subscribeImports } from '../lib/importTracker';
 
-export default function ImportMonitor({ reviewPath = '/bank?review=1' }: { reviewPath?: string }) {
+export default function ImportMonitor({ reviewPath = '/library/notes?review=1' }: { reviewPath?: string }) {
   const t = useT();
   const [list, setList] = useState<TrackedImport[]>([]);
   const { toast } = useAppState();

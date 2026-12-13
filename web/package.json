@@ -7,7 +7,6 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "build:seed": "vite build --config vite.seed.config.ts",
     "preview": "vite preview",
     "build:bank": "node scripts/build-bank.mjs",
     "test": "node --import ./tests/register.mjs --test tests/*.test.mjs",

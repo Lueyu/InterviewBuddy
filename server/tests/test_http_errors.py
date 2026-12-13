@@ -41,7 +41,7 @@ class Ticket(BaseModel):
         return value
 
 
-@pytest_asyncio.fixture(params=["main", "public_main"])
+@pytest_asyncio.fixture(params=["main"])
 async def actual_app(request, db_session, monkeypatch):
     monkeypatch.setenv("SEED_PUBLIC_ORIGIN", "https://f7.test")
     monkeypatch.setenv("SEED_SESSION_SECRET", "f7-synthetic-secret-" * 4)
@@ -146,10 +146,6 @@ async def test_business_and_both_validation_shapes(actual_app):
     assert SENTINEL not in response.text
     response = await client.post("/api/v1/__f7/many-errors", json=[SENTINEL] * 100)
     assert len(assert_envelope(response, 422, "VALIDATION_ERROR")["detail"]) == 50
-    if edition == "public_main":
-        response = await client.post("/api/v1/auth/login", json={"username": "?", "password": SENTINEL})
-        body = assert_envelope(response, 422, "VALIDATION_ERROR")
-        assert isinstance(body["detail"], str) and SENTINEL not in response.text
 
 
 async def test_early_recovery_failure_and_quarantine_have_ids(actual_app, monkeypatch, caplog):
@@ -167,18 +163,14 @@ async def test_early_recovery_failure_and_quarantine_have_ids(actual_app, monkey
 
 
 async def test_origin_and_h8_errors_are_normalized(actual_app):
-    _, client, edition = actual_app
-    if edition == "public_main":
-        response = await client.post("/api/v1/auth/login", headers={"Origin": "https://evil.test"}, json={})
-        assert_envelope(response, 403, "FORBIDDEN")
-    else:
-        # H8 precedes route dependency and retains the existing literal detail.
-        response = await client.post("/api/v1/telemetry/events", content="[" * 33 + "]" * 33,
-                                     headers={"Content-Type": "application/json"})
-        body = assert_envelope(response, 422, "VALIDATION_ERROR")
-        assert body["detail"] == "JSON nesting exceeds 32"
-        response = await client.post("/api/v1/telemetry/events", content=b"x" * (128 * 1024 + 1))
-        assert_envelope(response, 413, "PAYLOAD_TOO_LARGE")
+    _, client, _ = actual_app
+    # H8 precedes route dependency and retains the existing literal detail.
+    response = await client.post("/api/v1/telemetry/events", content="[" * 33 + "]" * 33,
+                                 headers={"Content-Type": "application/json"})
+    body = assert_envelope(response, 422, "VALIDATION_ERROR")
+    assert body["detail"] == "JSON nesting exceeds 32"
+    response = await client.post("/api/v1/telemetry/events", content=b"x" * (128 * 1024 + 1))
+    assert_envelope(response, 413, "PAYLOAD_TOO_LARGE")
 
 
 async def test_original_cancellation_propagates(actual_app):
@@ -229,37 +221,25 @@ async def test_owner_only_counter_endpoint(actual_app, db_session, test_workspac
 
 
 async def test_outer_policy_fault_is_safe_and_policy_is_reused(actual_app, monkeypatch, caplog):
-    app, client, edition = actual_app
-    if edition == "public_main":
-        policy = next(item.cls for item in app.user_middleware if item.cls.__name__ == "PrivateResponses")
+    _, client, _ = actual_app
+    from starlette.middleware.cors import CORSMiddleware
+    original = CORSMiddleware.is_allowed_origin
+    calls = 0
 
-        def fail(_slug):
+    def fail_once(self, origin):
+        nonlocal calls
+        calls += 1
+        if calls == 1:
             raise RuntimeError(SENTINEL)
+        return original(self, origin)
 
-        monkeypatch.setitem(policy.__call__.__globals__, "invalidate_transfer", fail)
-    else:
-        from starlette.middleware.cors import CORSMiddleware
-        original = CORSMiddleware.is_allowed_origin
-        calls = 0
-
-        def fail_once(self, origin):
-            nonlocal calls
-            calls += 1
-            if calls == 1:
-                raise RuntimeError(SENTINEL)
-            return original(self, origin)
-
-        monkeypatch.setattr(CORSMiddleware, "is_allowed_origin", fail_once)
+    monkeypatch.setattr(CORSMiddleware, "is_allowed_origin", fail_once)
     with caplog.at_level("ERROR"):
         response = await client.post("/api/v1/__f7/ticket", json={"request_id": UNTRUSTED, "amount": 1},
-                                     headers={"Origin": "http://localhost:5173" if edition == "main" else "https://f7.test"})
+                                     headers={"Origin": "http://localhost:5173"})
     assert_envelope(response, 500, "INTERNAL_ERROR")
     assert response.headers["Content-Language"] == "en"
-    if edition == "main":
-        assert response.headers["Access-Control-Allow-Origin"] == "http://localhost:5173"
-    else:
-        assert response.headers["Cache-Control"] == "no-store"
-        assert response.headers["X-Frame-Options"] == "DENY"
+    assert response.headers["Access-Control-Allow-Origin"] == "http://localhost:5173"
     assert SENTINEL not in caplog.text
 
 

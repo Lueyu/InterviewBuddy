@@ -16,7 +16,7 @@ FORBIDDEN_PREFIXES: dict[str, tuple[str, ...]] = {
 }
 
 MANAGED_TOP_PACKAGES = ("platform", "ai", "domains", "entrypoints")
-ALLOWED_APP_ROOT_PY = {"__init__.py", "main.py", "public_main.py", "config.py", "db.py"}
+ALLOWED_APP_ROOT_PY = {"__init__.py", "main.py", "config.py", "db.py"}
 
 
 def _iter_managed_py_files() -> list[Path]:

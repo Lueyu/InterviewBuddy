@@ -4,7 +4,6 @@ import { createElement as h } from "react";
 import { createMemoryRouter, MemoryRouter, RouterProvider } from "react-router-dom";
 import { act, create } from "react-test-renderer";
 import { getLocale, setLocale } from "../src/i18n.ts";
-import StudyText from "../src/components/StudyText.tsx";
 import ChatWorkspace from "../src/interview/chat/ChatWorkspace.tsx";
 import ModelPickerButton, { inferModelCapabilities } from "../src/interview/chat/ModelPickerButton.tsx";
 import { SessionInterviewChecklistBar } from "../src/interview/chat/SessionInterviewChecklistBar.tsx";
@@ -92,7 +91,7 @@ function setupBrowserEnv(initialStorage = {}) {
   };
 }
 
-test("UnifiedProse and StudyText strip paired, single-bar, ASCII-bar, and unclosed streaming DSML markup", async () => {
+test("UnifiedProse strips paired, single-bar, ASCII-bar, and unclosed streaming DSML markup", async () => {
   const env = setupBrowserEnv({ "interviewbuddy.locale": "zh-CN" });
   setLocale("zh-CN");
   const dsmlSample = [
@@ -103,24 +102,16 @@ test("UnifiedProse and StudyText strip paired, single-bar, ASCII-bar, and unclos
   ].join("\n");
 
   let proseView;
-  let studyView;
   try {
     await act(async () => {
       proseView = create(h(UnifiedProse, { text: dsmlSample, streaming: true }));
-      studyView = create(h(StudyText, { text: dsmlSample, streaming: false }));
     });
     const proseOut = textContent(proseView.toJSON());
     assert.match(proseOut, /这是核心结论/);
     assert.ok(!proseOut.includes("DSML"));
     assert.ok(!proseOut.includes("function_calls"));
-
-    const studyOut = textContent(studyView.toJSON());
-    assert.match(studyOut, /这是核心结论/);
-    assert.ok(!studyOut.includes("DSML"));
-    assert.ok(!studyOut.includes("render_diagram"));
   } finally {
     if (proseView) await act(async () => proseView.unmount());
-    if (studyView) await act(async () => studyView.unmount());
     env.cleanup();
   }
 });

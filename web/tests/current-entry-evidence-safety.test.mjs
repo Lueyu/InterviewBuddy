@@ -6,7 +6,6 @@ import {MemoryRouter,Routes,Route} from 'react-router-dom';
 import {api,selectWorkspace} from '../src/api/client.ts';
 import Chat from '../src/interview/chat/ChatWorkspace.tsx';
 import Twin from '../src/interview/settings/TwinProfile.tsx';
-import Competency from '../src/interview/library/Competency.tsx';
 import Exam from '../src/interview/exam/ExamWorkspace.tsx';
 import {ExamReviewPane} from '../src/interview/exam/ExamReviewPane.tsx';
 import {Materials} from '../src/interview/library/Collections.tsx';
@@ -23,11 +22,10 @@ function environment(t){
  selectWorkspace('personal');
  t.cleanupEnvironment=()=>{for(const n of names){if(saved[n])Object.defineProperty(globalThis,n,saved[n]);else delete globalThis[n];}};
 }
-async function mount(Component,path='/',props={}){let tree;await act(async()=>{tree=create(React.createElement(MemoryRouter,{initialEntries:[path],future:{v7_startTransition:true,v7_relativeSplatPath:true}},React.createElement(Routes,null,...(Component===Questions?[React.createElement(Route,{key:'exam',path:'/chat/exam',element:React.createElement(Exam)})]:[]),React.createElement(Route,{path:path==='/chat/42'?'/chat/:sessionId':'*',element:React.createElement(Component,props)}))));await flush();});return tree;}
+async function mount(Component,path='/',props={}){let tree;await act(async()=>{tree=create(React.createElement(MemoryRouter,{initialEntries:[path],future:{v7_startTransition:true,v7_relativeSplatPath:true}},React.createElement(Routes,null,...(Component===Questions?[React.createElement(Route,{key:'exam',path:'/exam',element:React.createElement(Exam)})]:[]),React.createElement(Route,{path:path==='/chat/42'?'/chat/:sessionId':'*',element:React.createElement(Component,props)}))));await flush();});return tree;}
 const entries=[
  ['Dashboard',Chat,'/chat',{},'/packs'],
  ['Profile',Twin,'/twin',{},'/twin/profile'],
- ['ProfileDetail',Competency,'/competency',{},'/benchmark'],
  ['ExamCenter',Exam,'/exam',{},'/exams'],
  ['DiagnosisReport',ExamReviewPane,'/exam/93/report',{examId:93},'/exams/93/report'],
  ['Learning',Chat,'/chat/42',{},'/study/sessions/42'],
@@ -51,7 +49,7 @@ test('a failed reference exposure write cannot reveal a bundled answer',async t=
 test('starting a question with its server numeric id never fetches reference material',async t=>{
  const {tree,calls}=await bank(t,()=>Response.json({answer_html:'REFERENCE_MUST_NOT_BE_PREFETCHED'}));
  const entry=tree.root.findAllByType('a').find(n=>text(n.children).includes('从题库抽题'));
- assert.ok(entry,'current bank practice entry must exist');assert.equal(entry.props.href,'/chat/exam');
+ assert.ok(entry,'current bank practice entry must exist');assert.equal(entry.props.href,'/exam');
  await act(async()=>{entry.props.onClick({button:0,preventDefault(){},defaultPrevented:false});await flush();});
  assert.equal(tree.root.findAllByProps({'data-testid':'hub-exam-stage'}).length,1,'must really navigate to current exam configuration');
  assert.equal(calls.some(c=>c.path.endsWith('/bank/SERVER-CODE')),false,'entering practice must not prefetch reference');

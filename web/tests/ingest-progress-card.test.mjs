@@ -146,7 +146,7 @@ test("IngestProgressCard renders awaiting_user_auth code & safe link, Top-3 repo
     "https://github.com/Lueyu/repo-3",
   ]);
 
-  // 3. queued_offline renders device queue status and /settings/devices link
+  // 3. queued_offline renders device queue status and /plugins link
   let offlineTree;
   await act(async () => {
     offlineTree = create(
@@ -160,7 +160,7 @@ test("IngestProgressCard renders awaiting_user_auth code & safe link, Top-3 repo
             title: "设备离线排队中",
             url: "https://github.com/Lueyu/CareerPilot",
             queued_offline: true,
-            ui_navigate: "/settings/devices",
+            ui_navigate: "/plugins",
           },
         }),
       ),

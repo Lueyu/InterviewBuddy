@@ -1,17 +1,9 @@
 import { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { bindRegisteredNativeApi } from '../src/api/client';
 import { podcastApi, type PodcastLibrary } from '../src/api/podcasts';
 import { PodcastPlayerProvider, usePodcastPlayer } from '../src/podcasts/PodcastPlayer';
 import { PodcastLibraryView } from '../src/podcasts/library/PodcastLibraryView';
 import { scopeEpisodes, type PlaybackScope } from '../src/podcasts/podcastQueue';
-import { createWorkspaceApi } from '../src/api/workspaceContext';
-
-const account = Number(new URLSearchParams(window.location.search).get('registered'));
-if (account) {
-  const api = createWorkspaceApi(account, () => {});
-  bindRegisteredNativeApi({ workspaceId: account, personalOwner: false, response: api.response, signal: api.signal });
-}
 
 function Library() {
   const [library, setLibrary] = useState<PodcastLibrary>();

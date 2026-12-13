@@ -7,7 +7,7 @@
 - trace_spans        引擎运行成功率与成本
 
 设计: 全局聚合(跨工作空间), 不隶属某个 workspace; 由 owner token 访问,
-既挂个人版 app.main 也挂公开版 public_main(云服务容器)。
+仅挂个人/主应用 app.main。
 """
 from __future__ import annotations
 

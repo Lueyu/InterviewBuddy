@@ -1,7 +1,5 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import React from 'react';
-import { renderToStaticMarkup } from 'react-dom/server';
 import * as client from '../src/api/client.ts';
 
 test('API requests default to the personal workspace', async () => {
@@ -24,25 +22,6 @@ test('workspace export shares the selected workspace with JSON requests', async 
     await client.api.get('/dashboard'); await client.downloadWorkspaceExport();
     assert.deepEqual(workspaces, ['actual-selection', 'actual-selection']);
   } finally { globalThis.fetch = savedFetch; globalThis.localStorage = savedStorage; }
-});
-
-test('unknown values remain unknown instead of a numeric zero', async () => {
-  const { SegBars } = await import('../src/components/ui.tsx');
-  const html = renderToStaticMarkup(React.createElement(SegBars, { items: [{ name: 'RAG', current: null, weight: 20 }] }));
-  assert.match(html, /未知/);
-  assert.doesNotMatch(html, />0\.0</);
-});
-
-test('heuristic confidence describes observation coverage rather than scoring reliability', async () => {
-  const { plainConfidence } = await import('../src/components/ui.tsx');
-  for (const value of [0, 0.15, 0.3, 0.45]) {
-    assert.match(plainConfidence(value), /观察覆盖较少/);
-  }
-  for (const value of [0.5, 0.7, 0.75, 0.99, 1]) {
-    assert.match(plainConfidence(value), /已有更多独立观察/);
-    assert.doesNotMatch(plainConfidence(value), /可靠|把握|准确率|置信|概率/);
-  }
-  for (const value of [null, undefined, Number.NaN]) assert.match(plainConfidence(value), /覆盖未知/);
 });
 
 async function core() {

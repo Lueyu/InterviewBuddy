@@ -237,7 +237,7 @@ STUDY_PLUGIN = CapabilityPlugin(
             getter=get_competency_estimated_level,
             setter=None,
             readonly=True,
-            ui_navigate="/competency",
+            ui_navigate="/twin",
             synonyms=("能力评分", "实测分数", "掌握度", "competency score"),
         ),
         SettingSpec(
@@ -249,7 +249,7 @@ STUDY_PLUGIN = CapabilityPlugin(
             getter=get_competency_evidence_coverage,
             setter=None,
             readonly=True,
-            ui_navigate="/competency",
+            ui_navigate="/twin",
             synonyms=("证据覆盖度", "实证覆盖率", "evidence coverage"),
         ),
         SettingSpec(

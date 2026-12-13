@@ -1,4 +1,4 @@
-"""4-block <=1200-token ProfileCard builder for static prefix pinning and /settings/twin."""
+"""4-block <=1200-token ProfileCard builder for static prefix pinning and /twin."""
 from __future__ import annotations
 
 from dataclasses import dataclass, field

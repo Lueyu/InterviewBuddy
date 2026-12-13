@@ -503,11 +503,11 @@ CONFIG_CONTROL_PLUGIN = CapabilityPlugin(
             path="account.display_name",
             scope="account",
             value_model=str,
-            description="账号个人显示昵称（别名：个人昵称、显示名称、display name），同步更新 User 与 AuthAccount；账号/密码修改页面位于 /settings/account。",
+            description="账号个人显示昵称（别名：个人昵称、显示名称、display name），同步更新 User 与 AuthAccount；账号/密码修改页面位于 /settings?tab=account。",
             risk="T1",
             getter=get_account_display_name,
             setter=set_account_display_name,
-            ui_navigate="/settings/account",
+            ui_navigate="/settings?tab=account",
             synonyms=("个人昵称", "显示名称", "display name", "账号密码入口"),
         ),
         SettingSpec(

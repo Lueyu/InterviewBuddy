@@ -3,7 +3,6 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { test } from "node:test";
-import { normalizeJdSkillPill } from "../src/interview/library/Competency.tsx";
 import { formatSourcePreviewText } from "../src/interview/chat/model.ts";
 import {
   areSkillsIncompatible,
@@ -28,20 +27,6 @@ test("builtin_skills_v1.json is byte-identical between web and server", () => {
   assert.ok(SHARED_SKILL_SPEC.folder_filter.sensitive_filenames.includes("id_rsa"));
   assert.ok(SHARED_SKILL_SPEC.folder_filter.sensitive_filenames.includes("service-account.json"));
   assert.ok(SHARED_SKILL_SPEC.folder_filter.blocked_extensions.includes(".jks"));
-});
-
-test("normalizeJdSkillPill safely handles both strings and {skill_key, skill_name, hits} objects", () => {
-  assert.equal(normalizeJdSkillPill("Agent 架构"), "Agent 架构");
-  assert.equal(
-    normalizeJdSkillPill({ skill_key: "agent_arch", skill_name: "Agent 系统架构", hits: 4 }),
-    "Agent 系统架构",
-  );
-  assert.equal(
-    normalizeJdSkillPill({ skill_key: "rag_eval", skill_name: "", hits: 2 }),
-    "rag_eval",
-  );
-  assert.equal(normalizeJdSkillPill(null), "");
-  assert.equal(normalizeJdSkillPill({}), "");
 });
 
 test("formatSourcePreviewText strips raw UNTRUSTED_SOURCE_V1 / provenance JSON envelopes", () => {

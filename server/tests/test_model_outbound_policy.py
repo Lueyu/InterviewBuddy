@@ -307,28 +307,6 @@ async def test_late_dns_exception_is_consumed_without_raw_loop_log(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_tenant_relay_real_backend_denies_mixed_dns_before_forwarding(monkeypatch):
-    from pathlib import Path
-    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[2]))
-    from deploy.tenant.model_relay import RelayConfig, create_app
-
-    token = "synthetic-tenant-token-01234567890123456789"
-    app = create_app(RelayConfig("https://models.example/v1", "fake", "synthetic-upstream", token))
-    resolver = answers(monkeypatch, ["93.184.216.34", "127.0.0.1"])
-    dial = AsyncMock()
-    monkeypatch.setattr(outbound.AnyIOBackend, "connect_tcp", dial)
-    async with httpx.AsyncClient(transport=httpx.ASGITransport(app), base_url="http://fixture") as client:
-        for stream in (False, True):
-            response = await client.post("/v1/chat/completions", headers={"Authorization": "Bearer " + token},
-                json={"model": "fake", "stream": stream, "messages": [{"role": "user", "content": "synthetic"}]})
-            assert response.status_code == 502
-            assert response.json()["detail"] == {"code": "MODEL_OUTBOUND_POLICY", "message": outbound.SAFE_MESSAGE}
-            assert "127.0" not in response.text and "synthetic-upstream" not in response.text
-    assert resolver.await_count == 2
-    dial.assert_not_called()
-
-
-@pytest.mark.asyncio
 async def test_transport_refuses_other_origins_host_and_tls_override(monkeypatch):
     resolver = answers(monkeypatch, ["93.184.216.34"])
     async with outbound.model_client("https://models.example/v1") as client:
