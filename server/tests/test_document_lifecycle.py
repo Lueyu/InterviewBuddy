@@ -134,12 +134,10 @@ def test_bounded_output_and_blocked_input(monkeypatch, source, kind):
 
 @pytest.mark.asyncio
 async def test_both_real_callers_cancel_through_shared_owner(monkeypatch, tmp_path):
-    from app.api.public_library import _parse_document
     from app.platform.documents.text_extract import extract_many_async
     marker = tmp_path / "callers.json"
     probe(monkeypatch, tree_source(marker))
-    for invoke in (lambda: _parse_document(".md", b"x"),
-                   lambda: extract_many_async([("x.txt", b"x")])):
+    for invoke in (lambda: extract_many_async([("x.txt", b"x")]),):
         marker.unlink(missing_ok=True)
         task = asyncio.create_task(invoke())
         for _ in range(300):
@@ -155,7 +153,6 @@ async def test_both_real_callers_cancel_through_shared_owner(monkeypatch, tmp_pa
 
 @pytest.mark.asyncio
 async def test_shared_admission_and_cancelled_waiter(monkeypatch, tmp_path):
-    from app.api.public_library import _parse_document
     from app.platform.documents.text_extract import extract_many_async
     created = []
     original = runner.subprocess.Popen
@@ -167,8 +164,7 @@ async def test_shared_admission_and_cancelled_waiter(monkeypatch, tmp_path):
         return process
 
     monkeypatch.setattr(runner.subprocess, "Popen", observe)
-    tasks = [asyncio.create_task(_parse_document(".md", b"x")) for _ in range(2)]
-    tasks.append(asyncio.create_task(extract_many_async([("x.txt", b"x")])))
+    tasks = [asyncio.create_task(extract_many_async([("x.txt", b"x")])) for _ in range(3)]
     for _ in range(300):
         if len(created) == runner.MAX_CHILDREN:
             break

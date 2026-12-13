@@ -106,7 +106,7 @@ def daemon_upgrade_required_error(method: str, device_id: int) -> dict[str, Any]
             "若已装新版 CLI，直接执行 `interviewbuddy daemon restart`",
             "或重跑一键安装脚本（现已支持升级后自动重启守护进程）",
         ],
-        "ui_navigate": "/settings?tab=devices",
+        "ui_navigate": "/plugins",
         "device_id": device_id,
         "transport": "wss",
     }

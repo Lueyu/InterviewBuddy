@@ -105,7 +105,7 @@ export function OnboardingProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (loading || !state) return;
     const isOnboarding = location.pathname === '/onboarding';
-    const isExamFocus = location.pathname.startsWith('/chat/exam/');
+    const isExamFocus = location.pathname.startsWith('/exam/');
     if (state.onboarding.should_show_wizard && !isOnboarding && !isExamFocus) {
       navigate('/onboarding', { replace: true });
       return;

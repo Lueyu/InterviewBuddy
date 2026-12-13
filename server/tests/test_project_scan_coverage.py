@@ -75,21 +75,3 @@ def test_scan_api_view_does_not_serialize_legacy_ability_matrix():
     view = _scan_view(scan)
     assert "matrix" not in view["stats"]
     assert view["stats"]["coverage"]["files_read"] is None
-
-
-def test_asset_draft_does_not_republish_legacy_ability_scores():
-    from datetime import datetime, timezone
-
-    from app.models.project import Project
-    from app.models.project_analysis import ProjectAnalysis
-    from app.domains.public.asset_pipeline import _render_markdown, repository_observations
-    project = Project(name="Repository", owner="example", repo="repo", repo_url="https://github.com/example/repo")
-    report = ProjectAnalysis(report_published_at=datetime(2026, 1, 1, 12, 0, 0, tzinfo=timezone.utc), report={
-        "matrix": [{"key": "backend", "level": 4.9, "findings": 9}],
-        "claims": [{"kind": "CODE_OBSERVED", "title": "入口", "text": "调用路由",
-                    "citations": [{"path": "main.py", "start_line": 4, "end_line": 5}]}]})
-    text = _render_markdown(project, report, repository_observations(report), "CURRENT")
-    assert "main.py:4-5" in text
-    assert "4.9" not in text
-    assert "能力矩阵" not in text
-    assert "个人职责和结果需要本人单独确认" in text

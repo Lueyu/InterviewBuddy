@@ -35,7 +35,6 @@ import {
   TactileButton as BarrelTactileButton,
   formatChronometerTime as barrelFormatChronometerTime,
 } from "../src/interview/kit/index.ts";
-import { InterviewIcon } from "../src/interview/InterviewIcon.tsx";
 
 const TOKENS_CSS_PATH = new URL("../src/interview/styles/tokens-v4.css", import.meta.url);
 const KIT_CSS_PATH = new URL("../src/interview/kit/kit.css", import.meta.url);
@@ -334,56 +333,6 @@ test("Icon renders all semantic names via lucide-react with uniform 1.5 strokeWi
     act(() => defaultView.unmount());
   }
 });
-
-test("InterviewIcon delegates brand to BrandEmblem and legacy names to Icon with default size 18", () => {
-  const brandView = renderElement(h(InterviewIcon, { name: "brand", size: 22 }));
-  try {
-    const brandSvg = brandView.root.findByProps({ "data-testid": "cp-brand-emblem" });
-    assert.equal(brandSvg.props.width, 22);
-    assert.equal(brandSvg.props.height, 22);
-  } finally {
-    act(() => brandView.unmount());
-  }
-
-  const defaultLegacyView = renderElement(h(InterviewIcon, { name: "chat" }));
-  try {
-    const svg = defaultLegacyView.root.findByType("svg");
-    assert.equal(svg.props.width, 18);
-    assert.equal(svg.props.height, 18);
-  } finally {
-    act(() => defaultLegacyView.unmount());
-  }
-
-  const legacyNames = [
-    "chat",
-    "folder",
-    "target",
-    "settings",
-    "plus",
-    "panel",
-    "chart",
-    "moon",
-    "sun",
-    "chevron",
-    "model",
-    "user",
-    "memory",
-  ];
-  for (const name of legacyNames) {
-    const view = renderElement(h(InterviewIcon, { name, size: 17 }));
-    try {
-      const svg = view.root.findByType("svg");
-      assert.equal(svg.props.width, 17);
-      assert.equal(svg.props.height, 17);
-      assert.equal(svg.props.strokeWidth, 1.5);
-      assert.equal(svg.props["aria-hidden"], "true");
-      assert.ok(svg.children.length > 0, `${name} must render SVG geometry children`);
-    } finally {
-      act(() => view.unmount());
-    }
-  }
-});
-
 
 function hasClass(node, token) {
   const cls = String(node?.props?.className ?? "");

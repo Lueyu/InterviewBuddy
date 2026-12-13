@@ -191,7 +191,7 @@ async def create_exam_wf(session: AsyncSession, ctx: Any, params: Any) -> dict[s
         "status": exam.status,
         "duration_minutes": exam.duration_minutes,
         "question_count": len(questions),
-        "navigate_url": f"/chat/exam/{exam.id}",
+        "navigate_url": f"/exam/{exam.id}",
         "client_effects": [{"type": "refresh_context"}],
     }
 
@@ -244,7 +244,7 @@ ASSESSMENT_PLUGIN = CapabilityPlugin(
                     risk="T1",
                     handler=create_exam_wf,
                     quota_gated=True,
-                    ui_navigate="/chat/exam",
+                    ui_navigate="/exam",
                     description="创建一场新的独立诊断或专项考试。",
                 ),
                 "status": OpSpec(

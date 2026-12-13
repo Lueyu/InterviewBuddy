@@ -16,6 +16,27 @@ import {
 } from "../public/editorialTheme";
 
 export type ThemePreference = "light" | "dark" | "system";
+
+export function currentTheme(): "light" | "dark" {
+  try {
+    const v3 = globalThis.localStorage?.getItem(IB_THEME_STORAGE_KEY);
+    if (v3 === "day") return "light";
+    if (v3 === "night") return "dark";
+    const key = workspaceStorageKey("cp-theme");
+    const saved =
+      globalThis.localStorage?.getItem(key) ??
+      (key !== "cp-theme" ? globalThis.localStorage?.getItem("cp-theme") : null);
+    if (saved === "light" || saved === "dark") return saved;
+    if (saved === "system" && typeof window !== "undefined" && typeof window.matchMedia === "function") {
+      return window.matchMedia(darkQuery).matches ? "dark" : "light";
+    }
+    const existing = typeof document !== "undefined" ? document.documentElement?.dataset?.theme : undefined;
+    if (existing === "light" || existing === "dark") return existing;
+  } catch {
+    /* storage unavailable */
+  }
+  return typeof document !== "undefined" && document.documentElement?.dataset?.theme === "dark" ? "dark" : "light";
+}
 type Appearance = {
   preference: ThemePreference;
   dark: boolean;

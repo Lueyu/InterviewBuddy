@@ -13,7 +13,6 @@ from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject
 from app.platform.documents import worker
 from app.platform.documents.policy import PERSONAL_POLICY, PUBLIC_POLICY, ErrorKind, ParseRejected
 from app.platform.documents.runner import parse_document
-from app.domains.public.library_extract import extract as public_extract
 from app.platform.documents.text_extract import extract_many, extract_one
 
 
@@ -73,13 +72,10 @@ def test_caller_contracts_and_partial_order():
     assert [f.name for f in result.files] == ["first.txt", "broken.docx", "last.md"]
     assert [f.ok for f in result.files] == [True, False, True]
     assert result.text == "first\n\n最后"
-    assert "text" not in public_extract(".txt", b"private only")
     assert extract_one("okay.txt", b"a" * (6 * 1024 * 1024 + 1)).ok
     assert not extract_one("too-big.txt", b"a" * (12 * 1024 * 1024 + 1)).ok
     personal = extract_one("long.txt", b"x" * 60_001)
     assert personal.ok and len(personal.text) == 60_000 and personal.chars == 60_001
-    assert "24,000" in public_extract(".md", b"x" * 24_001)["error"]
-    assert public_extract(".md", "中".encode() * 24_000) == {"text": "中" * 24_000}
 
 
 def zip_bytes(name="word/document.xml", data=b"x", compression=ZIP_STORED):

@@ -99,7 +99,7 @@ async def test_unpaired_workspace_scan_endpoints_return_403_device_required_and_
             assert resp.status_code == 403, f"{path}: {resp.text}"
             detail = resp.json().get("detail") or resp.json()
             assert detail["code"] == "DEVICE_REQUIRED"
-            assert detail["ui_navigate"] == "/settings/devices"
+            assert detail["ui_navigate"] == "/plugins"
 
     from sqlalchemy.ext.asyncio import async_sessionmaker
 

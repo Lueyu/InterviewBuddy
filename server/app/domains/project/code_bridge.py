@@ -144,8 +144,8 @@ async def _dispatch_via_device_wss(
                 "error_code": "DEVICE_OFFLINE",
                 "message": "已配对的本地设备当前未建立实时 WSS 连接，无法读取本地源码；请在本地终端启动守护进程后重试。",
                 "paired_devices": list(caps.paired_devices),
-                "suggestions": ["在本地终端运行 `interviewbuddy daemon start`", "或前往 `/settings?tab=devices` 检查设备在线状态"],
-                "ui_navigate": "/settings?tab=devices",
+                "suggestions": ["在本地终端运行 `interviewbuddy daemon start`", "或前往 `/plugins` 检查设备在线状态"],
+                "ui_navigate": "/plugins",
                 empty_key: [],
             }
         return {
@@ -153,8 +153,8 @@ async def _dispatch_via_device_wss(
             "status": "error",
             "error_code": "DEVICE_REQUIRED",
             "message": "尚未配对并启动本地边缘设备，无法读取本地或仓库源码；请先完成设备配对并启动守护进程。",
-            "suggestions": ["前往 `/settings?tab=devices` 配对本地设备", "在本地终端运行 `interviewbuddy daemon start`"],
-            "ui_navigate": "/settings?tab=devices",
+            "suggestions": ["前往 `/plugins` 配对本地设备", "在本地终端运行 `interviewbuddy daemon start`"],
+            "ui_navigate": "/plugins",
             empty_key: [],
         }
 

@@ -264,7 +264,7 @@ class PolicyEngine:
                     risk_tier=resolved_risk,
                     can_approve=False,
                     approval_channel="web",
-                    ui_navigate=norm.ui_navigate or "/settings/devices",
+                    ui_navigate=norm.ui_navigate or "/plugins",
                 )
             if dev_err == "DEVICE_CAPABILITY_REQUIRED":
                 return PolicyDecision(
@@ -274,7 +274,7 @@ class PolicyEngine:
                     risk_tier=resolved_risk,
                     can_approve=False,
                     approval_channel="web",
-                    ui_navigate=norm.ui_navigate or "/settings/devices",
+                    ui_navigate=norm.ui_navigate or "/plugins",
                 )
 
         # 5. Owner RBAC gate

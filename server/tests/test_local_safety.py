@@ -10,8 +10,6 @@ import httpx
 import pytest
 from fastapi import HTTPException
 
-from app.api.v1 import career_assets, public_content
-from app.api.v1 import evolution as evolution_api
 from app.config import Settings
 from app.domains.learning import evolution
 from app.platform.repos.github_write import GitHubError, GitHubPublisher
@@ -105,20 +103,6 @@ async def test_dry_run_preview_needs_neither_network_nor_token(monkeypatch):
     publisher = GitHubPublisher(dry_run=True)
     assert await publisher.get_base_sha("fixture/repo", "main") == "local-preview"
     assert await publisher.get_file("fixture/repo", "file.md", "main") is None
-
-
-@pytest.mark.parametrize("operation,args", [
-    (public_content.publish_draft, {"draft_id": 1, "dry_run": False}),
-    (public_content.rollback_publication, {"pub_id": 1}),
-    (career_assets.approve_update, {"run_id": 1, "auto_merge": True, "dry_run": False}),
-    (career_assets.rollback_update, {"run_id": 1}),
-    (evolution_api.approve, {"cid": 1}),
-])
-@pytest.mark.asyncio
-async def test_write_api_refuses_before_side_effects(operation, args):
-    with pytest.raises(HTTPException) as exc:
-        await operation(**args, ws=SimpleNamespace(id=1), session=NeverSession())
-    assert exc.value.status_code == 403
 
 
 @pytest.mark.asyncio

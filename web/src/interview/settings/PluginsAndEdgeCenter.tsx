@@ -13,12 +13,13 @@ import { useWorkspaceSession } from "../../components/WorkspaceLogin";
 import { useLocale } from "../../i18n";
 import { OsCommandTerminal } from "../../public/PublicChrome";
 import { resolveServerOrigin } from "../../public/editorialTheme";
-import "../../public/public.css";
+import "../../public/terminal.css";
 import { DreamReportCard } from "../chat/DreamReportCard";
 import { PluginsKeySocketDoodle } from "../kit/ConsoleArtwork";
 import { ErrorNotice, type ErrorLike } from "../kit/ErrorNotice";
 import { HardwareToggle, TactileButton } from "../kit/TactileControls";
 import { useIsMobile } from "../mobile/useMobileViewport";
+import { DevicesPanel } from "./DevicesPanel";
 
 function slugifySkillPrompt(prompt: string): string {
   const lower = prompt.toLowerCase();
@@ -828,6 +829,8 @@ export function PluginsAndEdgeCenter({
         </section>
       </div>
       </details>
+
+      {!embeddedInSettings && !isDemo && <DevicesPanel />}
     </div>
   );
 }

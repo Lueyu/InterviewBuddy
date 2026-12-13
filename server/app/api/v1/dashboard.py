@@ -19,7 +19,6 @@ from app.models import (
     Workspace,
 )
 from app.domains.assessment.competency import recompute_skill_states
-from app.domains.bank.tenant_standard import tenant_standard, uses_tenant_standard
 
 router = APIRouter()
 
@@ -30,13 +29,7 @@ async def dashboard(
     session: AsyncSession = Depends(get_session),
 ):
     # 重算能力状态(保证一致性; 规则引擎开销极小)
-    tenant = await tenant_standard(session, ws, persist_seed=True) if uses_tenant_standard(ws) else None
-    states = await recompute_skill_states(session, ws.id, standard=tenant)
-    if tenant is not None:
-        active_ids = {target.skill_id for target in tenant.targets}
-        active_states = [state for state in states if state.skill_id in active_ids]
-    else:
-        active_states = states
+    active_states = await recompute_skill_states(session, ws.id)
 
     evidence_count = (
         await session.execute(select(func.count(Evidence.id)).where(Evidence.workspace_id == ws.id))

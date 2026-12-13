@@ -106,8 +106,8 @@ def run_learning_and_media_executor(
             if r_dp.status_code >= 500 or r_cal.status_code >= 500:
                 http_errors.append({"endpoint": "/learning/daily-plan", "status": max(r_dp.status_code, r_cal.status_code)})
         else:
-            r_ca = request_with_retry(client, "GET", f"{cfg.base_url}/api/v1/career-assets", headers=headers)
-            checks.append({"name": "career_assets_200", "passed": r_ca.status_code == 200, "detail": f"status={r_ca.status_code}"})
+            r_ca = request_with_retry(client, "GET", f"{cfg.base_url}/api/v1/twin/profile", headers=headers)
+            checks.append({"name": "twin_profile_200", "passed": r_ca.status_code == 200, "detail": f"status={r_ca.status_code}"})
 
     elif kind == "podcast_api_contract":
         pchk = getattr(scenario, "podcast_check", "list_and_sources")

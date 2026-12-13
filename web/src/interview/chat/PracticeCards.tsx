@@ -301,7 +301,7 @@ export function PracticeCard({
             )}
             {item.retest_exam_id && (
               <p>
-                <Link to={"/chat/exam/" + item.retest_exam_id + "?session=" + sessionId}>
+                <Link to={"/exam/" + item.retest_exam_id + "?session=" + sessionId}>
                   打开独立复测 →
                 </Link>
               </p>

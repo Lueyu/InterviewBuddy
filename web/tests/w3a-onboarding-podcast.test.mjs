@@ -405,7 +405,7 @@ test("5-step OnboardingWizard walks Account -> Track -> Model -> Experience -> O
         ),
       },
       { path: "/chat", element: h("div", null, "CHAT_DEST") },
-      { path: "/chat/exam", element: h("div", null, "EXAM_DEST") },
+      { path: "/exam", element: h("div", null, "EXAM_DEST") },
     ],
     { initialEntries: ["/onboarding"] },
   );

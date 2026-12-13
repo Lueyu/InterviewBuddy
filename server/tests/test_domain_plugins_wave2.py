@@ -42,8 +42,10 @@ from app.models.question import SOURCE_PRIVATE
 REAL_WEB_ROUTE_PREFIXES: tuple[str, ...] = (
     "/onboarding",
     "/chat",
+    "/exam",
+    "/twin",
     "/library",
-    "/competency",
+    "/plugins",
     "/settings",
     "/dev/telemetry",
 )

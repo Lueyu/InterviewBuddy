@@ -236,14 +236,14 @@ test("PolicyDecisionCard renders receipt+undo, diff_approve, confirm_phrase, sec
             reason_code: "READONLY_FIELD",
             title: "受保护只读字段",
             message: "能力分仅由独立评测计算。",
-            ui_navigate: "/competency",
+            ui_navigate: "/twin",
           },
         }),
       ),
     );
   });
   const link = denyTree.root.find((n) => n.type === "a");
-  assert.equal(link.props.href, "/competency");
+  assert.equal(link.props.href, "/twin");
   assert.match(collectText(denyTree.toJSON()), /能力分仅由独立评测计算/);
 });
 
