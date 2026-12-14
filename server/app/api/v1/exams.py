@@ -39,11 +39,11 @@ from app.models import (
     SkillState,
     Workspace,
 )
-from app.domains.bank.practice import is_bank_practice_snapshot, is_private_library_question, is_shared_public_bank_allowed, visible_question_workspace_clause
+from app.domains.bank.practice import bank_list_question_clause, is_bank_practice_snapshot, is_private_library_question, is_shared_public_bank_allowed, visible_question_workspace_clause
 from app.domains.assessment.competency import recompute_skill_states
 from app.domains.bank.experienced_pack import catalog_questions, is_owned_question, load_catalog
 from app.platform.i18n.generation import with_output_language
-from app.domains.assessment.exams import InterviewExamConfig, answer_format, localized, select_interview_paper
+from app.domains.assessment.exams import InterviewExamConfig, answer_format, live_paper_origin, localized, select_interview_paper
 from app.domains.learning.loop import complete_retest_for_exam
 from app.ai.llm.adapter import adapter as llm_adapter
 from app.ai.llm.adapter import prompt_messages
@@ -391,18 +391,22 @@ async def issue_exam(
                 selected.append(q)
                 seen.add(root.id)
     source_project = None
+    bank_ids: set[int] = set()
     if preselected_live_questions is not None:
-        # Attach pre-generated AI live questions (and any seamless bank-backfill questions)
-        # inside the short persistence transaction.
+        # Generated rows are transient until this flush. Capture bank membership first,
+        # even when a reused bank item was originally created by a previous AI run.
+        bank_ids = {q.id for q in preselected_live_questions if q.id is not None}
+        bank_rows = {}
+        if bank_ids:
+            bank_rows = {q.id: q for q in (await session.scalars(
+                select(Question).where(Question.id.in_(bank_ids), bank_list_question_clause(ws.id))
+            )).all()}
+            if set(bank_rows) != bank_ids:
+                raise HTTPException(409, localized_message("errors.the_question_s_source_record_is_unavailable"))
         attached: list[Question] = []
         for q in preselected_live_questions:
             if q.id is not None:
-                existing_q = await session.get(Question, q.id)
-                if existing_q is not None:
-                    if existing_q.skill_id is not None and existing_q.skill is None:
-                        existing_q.skill = await session.get(Skill, existing_q.skill_id)
-                    attached.append(existing_q)
-                    continue
+                q = bank_rows[q.id]
             if q.skill_id is not None and q.skill is None:
                 q.skill = await session.get(Skill, q.skill_id)
             elif q.skill is not None and q.skill not in session:
@@ -430,9 +434,12 @@ async def issue_exam(
     )
     if config:
         topic_suffix = f" · {config.topic.strip()}" if config.topic.strip() else ""
-        live_suffix = localized(" (AI 实时出卷)", " (AI Live)") if config.source == "ai_live" else ""
+        live_suffix = ""
+        if config.source == "ai_live":
+            name, origin_detail = live_paper_origin(len(selected) - len(bank_ids), len(bank_ids))
+            live_suffix = f" ({name})"
         base_title = localized("模拟考试", "Mock exam") if config.mode == "test" else localized("限时练习", "Timed practice")
-        exam.title = f"{base_title}{topic_suffix}{live_suffix}"[:200]
+        exam.title = f"{base_title}{live_suffix}{topic_suffix}"[:200]
     session.add(exam)
     await session.flush()
 
@@ -509,11 +516,9 @@ async def issue_exam(
         reason += " " + scope
     if config:
         if config.source == "ai_live":
-            reason = (
-                localized("AI 实时出卷（练习模式，成绩仅用于回顾）。", "AI Live Exam (practice mode, results are for review).")
-                if bank_practice
-                else localized("AI 实时出卷并经严格 Schema 与 Rubric 校验，独立作答结果计入能力画像。",
-                               "AI Live Exam validated with strict schema and rubric checks; independent answers inform competency profile.")
+            reason = origin_detail + (
+                localized("。练习评分仅用于回顾。", ". Practice scores are for review.")
+                if bank_practice else localized("。独立作答结果用于评估能力。", ". Independent answers inform skill estimates.")
             )
         else:
             reason = (localized("练习评分仅用于回顾。", "Practice scores are for review.")
@@ -521,8 +526,7 @@ async def issue_exam(
                                                       "The paper uses unseen questions that match your settings."))
         for question, snapshot in zip(questions, snapshots, strict=True):
             snapshot["answer_format"] = answer_format(question)
-            if config.source == "ai_live":
-                snapshot["ai_live"] = True
+            snapshot["ai_live"] = config.source == "ai_live" and question.id not in bank_ids
             if config.interview_set_id:
                 snapshot["interview_reference"] = {
                     "set_id": config.interview_set_id,
@@ -612,7 +616,7 @@ def _assessment_question(eq: ExamQuestion):
         code_language=snap.get("code_language") or gen_meta.get("code_language"),
         starter_code=snap.get("starter_code") or gen_meta.get("starter_code"),
         blanks_count=len(rubric.get("blanks") or []) if snap.get("qtype", q.qtype) == "fill_blank" else 0,
-        ai_live=bool(snap.get("ai_live") or gen_meta.get("source") == "ai_live"),
+        ai_live=bool(snap.get("ai_live", gen_meta.get("source") == "ai_live")),
         answer_html=snap.get("answer_html", q.answer_html),
         skill_id=snap.get("skill_id", q.skill_id),
         skill=SimpleNamespace(
@@ -933,6 +937,16 @@ async def _get_own_exam(session: AsyncSession, ws: Workspace, exam_id: int, *, l
     return exam
 
 
+def _delivered_source(exam: Exam, items=None) -> str | None:
+    source = (exam.interview_config or {}).get("source")
+    questions = exam.questions if items is None else items
+    if source == "ai_live" and questions and all(
+        (eq.frozen_snapshot or eq.creation_snapshot or {}).get("ai_live") is False for eq in questions
+    ):
+        return "bank"
+    return source
+
+
 async def _exam_detail(session: AsyncSession, ws: Workspace, exam_id: int) -> dict:
     # Expiration mutates state: serialize with submit, then refresh any stale
     # ACTIVE identity-map value before deciding whether the exam is overdue.
@@ -955,7 +969,7 @@ async def _exam_detail(session: AsyncSession, ws: Workspace, exam_id: int) -> di
         "server_now": dt.datetime.now(dt.timezone.utc).isoformat(),
         "origin_session_id": (exam.interview_config or {}).get("origin_session_id"),
         "interview_agent": bool(exam.interview_config),
-        "source": (exam.interview_config or {}).get("source"),
+        "source": _delivered_source(exam),
         "questions": [
             {
                 "order_no": eq.order_no,
@@ -1387,7 +1401,7 @@ async def _exam_report(session: AsyncSession, ws: Workspace, exam_id: int) -> di
                     for b in (q.rubric.get("blanks") or [])
                 ] if q.qtype == "fill_blank" and not degraded else None,
                 "provenance": {
-                    "source": (exam.interview_config or {}).get("source"),
+                    "source": _delivered_source(exam, [eq]),
                     "ai_live": q.ai_live,
                     "question_version": (eq.frozen_snapshot or {}).get("question_version"),
                     "answer_revision": (eq.frozen_snapshot or {}).get("answer_revision"),

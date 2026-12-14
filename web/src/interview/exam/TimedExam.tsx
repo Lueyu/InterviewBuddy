@@ -193,7 +193,7 @@ export function TimedExam({
   const hasConflict = draft.entries.some((item) => item.conflict);
   const marked = position.marked.includes(order);
   const origin = chatHref(attempt.origin_session_id ?? routeSession);
-  const isAiLive = attempt.source === "ai_live" || Boolean(question?.ai_live);
+  const isAiLive = question?.ai_live ?? attempt.source === "ai_live";
 
   useEffect(() => {
     try {
@@ -559,7 +559,7 @@ export function TimedExam({
               {isAiLive ? (
                 <span className="cp-exam-meta-pill is-live">
                   <Icon name="sparkles" size={12} />
-                  {copy("AI 实时出卷", "AI Live")}
+                  {copy("本题由 AI 生成", "AI-generated item")}
                 </span>
               ) : null}
               <small className="cp-exam-save-state">
@@ -1674,7 +1674,7 @@ export function TimedExam({
         open={confirmation === "leave"}
         title={copy("暂存并返回聊天？", "Save and return to chat?")}
         description={copy(
-          "当前作答会先同步到服务器，计时器仍按本次截止时间继续运行，你可以随时回到本考场继续作答。",
+          "当前作答会先同步到服务器。离开后继续计时，请在截止前回来作答。",
           "Current answers will sync first. The exam deadline keeps running so you can resume anytime.",
         )}
         confirmLabel={working ? copy("正在保存…", "Saving…") : copy("保存并离开", "Save & leave")}

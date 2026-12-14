@@ -111,9 +111,10 @@ export function ExamReport({ attempt, routeSession }: { attempt: Attempt; routeS
   const origin = loadedReport?.origin_session_id ?? attempt.origin_session_id ?? routeSession;
   const practice =
     (loadedReport?.kind ?? attempt.kind) === "practice" || Boolean(attempt.interview_set_id);
-  const isAiLive =
-    attempt.source === "ai_live" ||
-    Boolean(loadedReport?.questions?.some((q) => q.provenance?.ai_live || q.ai_live));
+  const itemOrigins = loadedReport?.questions?.map((q) => q.provenance?.ai_live ?? q.ai_live)
+    ?? attempt.questions.map((q) => q.ai_live);
+  const isAiLive = itemOrigins.some(Boolean) || (attempt.source === "ai_live" && !itemOrigins.includes(false));
+  const mixed = isAiLive && itemOrigins.includes(false);
 
   const rows = loadedReport?.questions.map((q) => reviewQuestion(loadedReport, q)) ?? [];
   const gapCount = rows.filter((q) => {
@@ -144,7 +145,7 @@ export function ExamReport({ attempt, routeSession }: { attempt: Attempt; routeS
           {isAiLive ? (
             <span className="cp-report-provenance is-live">
               <Icon name="sparkles" size={12} />
-              {copy("AI 实时出卷", "AI Live")}
+              {mixed ? copy("AI 与题库组卷", "AI + question bank") : copy("AI 实时出卷", "AI Live")}
             </span>
           ) : null}
         </div>

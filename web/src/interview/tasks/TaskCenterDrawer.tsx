@@ -354,7 +354,7 @@ export function TaskCenterDrawer() {
               className="cp-btn cp-btn--primary cp-btn--sm"
               onClick={() => openDestination(examLink)}
             >
-              {label("立即开考", "Start exam")} →
+              {label("打开试卷", "Open paper")} →
             </button>
           ) : null}
 
@@ -478,7 +478,7 @@ export function TaskCenterDrawer() {
               onClick={() => openDestination(task.result_url)}
             >
               {task.source === "background_task"
-                ? label("立即开考 →", "Start exam →")
+                ? label("打开试卷 →", "Open paper →")
                 : task.source === "exam_scoring"
                   ? label("查看评分报告 →", "View report →")
                   : label("打开结果 →", "Open →")}

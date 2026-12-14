@@ -805,6 +805,14 @@ export function ExamConfiguration({
                 </button>
               ))}
             </div>
+            {source === "ai_live" && (
+              <small>
+                {copy(
+                  "生成不足时可能从已审核题库补题，主题或题型可能不同。试卷生成后立即计时。",
+                  "The reviewed bank may supply missing items, possibly on other topics or in other formats. Timing starts when the paper is ready.",
+                )}
+              </small>
+            )}
             {source === "interview_set" && (
               <div className="cp-exam-set-picker">
                 {sets.kind === "loading" && (

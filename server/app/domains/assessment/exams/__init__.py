@@ -23,6 +23,7 @@ from app.domains.assessment.exams.schemas import (
     answer_format,
     build_live_exam_system_prompt,
     canonical_format,
+    live_paper_origin,
     localized,
 )
 from app.domains.assessment.exams.validator import (
@@ -55,6 +56,7 @@ __all__ = [
     "fill_missing_live_questions_from_bank",
     "generate_ai_live_paper",
     "llm_adapter",
+    "live_paper_origin",
     "localized",
     "normalize_live_question_item",
     "resolve_live_exam_llm_config",

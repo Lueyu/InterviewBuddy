@@ -41,6 +41,7 @@ from app.domains.assessment.exams import (
     _resolve_live_skill,
     build_live_exam_system_prompt,
     fill_missing_live_questions_from_bank,
+    live_paper_origin,
     resolve_live_exam_llm_config,
     validate_and_build_live_question_detailed,
 )
@@ -222,31 +223,28 @@ async def finalize_or_fail_live_exam_run(
 
     # Stage 5: Persist exam inside one short, clean DB transaction (zero LLM calls inside!)
     t_persist = time.monotonic()
-    stages = _mark_stage(stages, "generating", "done", detail=f"{target_total}/{target_total}")
-    if round_idx > 1:
+    origin_name, origin_detail = live_paper_origin(ai_accepted_count, len(bank_filled_questions))
+    stages = _mark_stage(stages, "generating", "done", detail=origin_detail)
+    if bank_filled_questions:
+        if bank_fill_levels["L3"]:
+            detail = ("Bank items may differ in topic or format" if english else "题库补题可能与指定主题或题型不同")
+        elif bank_fill_levels["L2"]:
+            detail = ("Bank items may differ in topic" if english else "题库补题可能与指定主题不同")
+        else:
+            detail = ("Filled from the reviewed bank" if english else "已按主题和题型从审核题库补齐")
+        stages = _mark_stage(stages, "repairing", "done", detail=detail)
+    elif round_idx > 1:
         stages = _mark_stage(
-            stages,
-            "repairing",
-            "done",
+            stages, "repairing", "done",
             detail=(f"Filled in {round_idx - 1} round(s)" if english else f"自动补齐完成（{round_idx - 1} 轮）"),
         )
     else:
         stages = _mark_stage(
-            stages,
-            "repairing",
-            "done",
-            detail=("Not needed (100% pass)" if english else "首轮全通过，无需补题"),
-            duration_ms=0,
+            stages, "repairing", "done",
+            detail=("Not needed" if english else "无需补题"), duration_ms=0,
         )
     stages = _mark_stage(stages, "persisting", "running")
-    append_log(
-        "persist",
-        (
-            f"✓ All {target_total}/{target_total} items passed strict schema & rubric checks. Saving paper..."
-            if english
-            else f"✓ 全部 {target_total}/{target_total} 题通过严格 Schema 与 Rubric 校验，正在写入正式试卷…"
-        ),
-    )
+    append_log("persist", origin_detail + (". Saving paper…" if english else "。正在保存试卷…"))
     persist_snap = await _checkpoint(
         task_id,
         stage="persisting",
@@ -274,6 +272,9 @@ async def finalize_or_fail_live_exam_run(
         ws_row = await db.get(Workspace, workspace_id)
         if ws_row is None:
             raise RuntimeError("workspace_missing")
+        if bank_filled_questions:
+            topic = interview_cfg.topic.strip()
+            task_row.title = (origin_name + (f" · {topic}" if topic else ""))[:200]
         exam_detail = await exam_hooks.issue_live_exam(
             db=db,
             ws_row=ws_row,

@@ -71,6 +71,19 @@ def localized(zh: str, en: str) -> str:
     return en if request_language() == "en" else zh
 
 
+def live_paper_origin(generated: int, from_bank: int) -> tuple[str, str]:
+    """Display the delivered item sources without changing the requested settings."""
+    if not from_bank:
+        return (localized("AI 实时出卷", "AI Live"),
+                localized(f"AI 生成 {generated} 题", f"AI generated {generated} questions"))
+    name = (localized("AI 与题库组卷", "AI + question bank") if generated
+            else localized("题库组卷", "Question bank"))
+    return name, localized(
+        f"AI 生成 {generated} 题，已审核题库补齐 {from_bank} 题",
+        f"AI generated {generated} questions, {from_bank} supplied by the reviewed bank",
+    )
+
+
 class InterviewExamConfig(BaseModel):
     mode: Literal["test", "practice"]
     source: Literal["ai_live", "bank", "catalog", "library", "interview_set"]

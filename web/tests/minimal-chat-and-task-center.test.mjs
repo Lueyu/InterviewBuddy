@@ -281,6 +281,11 @@ test("Minimal Chat Workspace streams inline AI Live Exam, handles concurrent cha
       progress_pct: 100,
       result_exam_id: 88,
       result_url: "/exam/88",
+      title: "AI 与题库组卷 · RAG 与 Agent",
+      stages: [
+        { key: "generating", label: "生成试题", status: "done", detail: "AI 生成 4 题，已审核题库补齐 2 题" },
+        { key: "repairing", label: "自动补题", status: "done", detail: "题库补题可能与指定主题或题型不同" },
+      ],
       can_cancel: false,
     });
     currentTasks = [completedSnap];
@@ -297,6 +302,10 @@ test("Minimal Chat Workspace streams inline AI Live Exam, handles concurrent cha
     const readyCard = view.root.findByProps({ "data-testid": "inline-exam-task-ready" });
     const startLink = readyCard.findByType("a");
     assert.equal(startLink.props.href, "/exam/88");
+    assert.match(textContent(readyCard), /已审核题库补齐 2 题/);
+    assert.match(textContent(readyCard), /题型不同/);
+    assert.match(textContent(readyCard), /已开始计时/);
+    assert.doesNotMatch(textContent(readyCard), /立即开考|Schema|Rubric/);
   } finally {
     sse.close();
     if (view) await act(async () => view.unmount());
