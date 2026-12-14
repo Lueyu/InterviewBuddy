@@ -932,3 +932,37 @@ test("Project picker guides empty libraries and never offers a Demo write", asyn
     }
   }
 });
+
+test("library topic opens an editable composer with no automatic send and preserves the ordinary draft", async () => {
+  const env = setupEnv();
+  const sends = [];
+  globalThis.fetch = async (url, options) => {
+    const path = new URL(String(url), "http://localhost").pathname;
+    if (options?.method === "POST" && path.includes("/study/sessions")) sends.push(path);
+    return Response.json(path.endsWith("/settings/models") ? MODELS_REGISTRY_FIXTURE : { items: [] });
+  };
+  const router = createMemoryRouter([{ path: "/chat", element: h(ChatWorkspace) }], { initialEntries: ["/chat"] });
+  let view;
+  try {
+    setLocale("zh-CN");
+    await act(async () => {
+      view = create(h(RouterProvider, { router }));
+      await new Promise((r) => setTimeout(r, 30));
+    });
+    const field = () => view.root.findByProps({ "aria-label": "聊天输入" });
+    const topic = "结合知识库里的《设计评审》讲解重点";
+    await act(async () => field().props.onChange({ target: { value: "保留原草稿" } }));
+    await act(async () => { await router.navigate("/chat?" + new URLSearchParams({ topic })); });
+    assert.equal(field().props.value, topic);
+    await act(async () => field().props.onChange({ target: { value: topic + "和证据" } }));
+    await act(async () => { await router.navigate("/chat"); });
+    assert.equal(field().props.value, "保留原草稿");
+    await act(async () => { await router.navigate(-1); });
+    assert.equal(field().props.value, topic + "和证据");
+    assert.deepEqual(sends, []);
+  } finally {
+    if (view) await act(async () => view.unmount());
+    router.dispose();
+    env.cleanup();
+  }
+});

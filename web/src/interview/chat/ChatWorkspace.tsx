@@ -436,7 +436,10 @@ function Conversation({
       (mockState?.phase === "answer" || mockCanReanswerSameStage),
   );
 
-  const chatDraftKey = workspaceStorageKey("ia-chat-draft:" + (sessionId ?? "new"));
+  const externalTopic = params.get("topic")?.trim().slice(0, 500);
+  // A library handoff is an editable draft. Keep unsent free-form chat and mock answers separate.
+  const draftTopic = !sessionId && !params.has("prompt") && !params.has("new") ? externalTopic : undefined;
+  const chatDraftKey = workspaceStorageKey("ia-chat-draft:" + (sessionId ?? (draftTopic ? "topic:" + draftTopic : "new")));
   const activeDraftKey =
     isMockAnswerActive && run
       ? workspaceStorageKey(
@@ -447,7 +450,7 @@ function Conversation({
   const pressureStorageKey = workspaceStorageKey("cp-interviewer-pressure");
   const interruptStorageKey = workspaceStorageKey("cp-interviewer-interrupt");
 
-  const [input, setInput] = useState(() => restore(activeDraftKey));
+  const [input, setInput] = useState(() => restore(activeDraftKey) || draftTopic || "");
   const [selectedRole, setLocalRole] = useState<Role | null>(null);
   const [activeSkills, setActiveSkills] = useState<BuiltinSkillSpec[]>([]);
   const [skillParamsById, setSkillParamsById] = useState<Record<string, Record<string, string>>>({});
@@ -662,7 +665,6 @@ function Conversation({
   const reports = [
     ...new Set([...(report ? [report] : []), ...(session?.exam_reports ?? [])]),
   ].filter((id) => !hiddenReports.includes(id) && id !== activeReportId);
-  const externalTopic = params.get("topic")?.trim().slice(0, 500);
   const externalPrompt = params.get("prompt")?.trim().slice(0, 4000);
   const externalFocusOrder = positiveId(params.get("focus"));
   const externalRubricCriterion = params.get("rubric")?.trim().slice(0, 200) || null;
@@ -699,9 +701,9 @@ function Conversation({
   useEffect(() => {
     if (prevDraftKeyRef.current !== activeDraftKey) {
       prevDraftKeyRef.current = activeDraftKey;
-      setInput(restore(activeDraftKey));
+      setInput(restore(activeDraftKey) || draftTopic || "");
     }
-  }, [activeDraftKey]);
+  }, [activeDraftKey, draftTopic]);
 
   // Sync inspector open state with InterviewShell topbar button
   useEffect(() => {
