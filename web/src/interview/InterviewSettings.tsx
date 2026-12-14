@@ -5,11 +5,12 @@ import {
   ApiError,
   downloadWorkspaceExport,
   normalizeError,
-  type SettingsOverview,
 } from "../api/client";
 import LanguageSelector from "../components/LanguageSelector";
 import { canInspectPromptDiagnostics, useWorkspaceSession } from "../components/WorkspaceLogin";
 import { useLocale } from "../i18n";
+import { useAppQuery } from "../query/client";
+import { settingsOverviewQuery } from "../query/keys";
 import { useInterviewAppearance, type ThemePreference } from "./appearance";
 import { ErrorNotice, type ErrorLike } from "./kit/ErrorNotice";
 import { Icon, type IconName } from "./kit/Icon";
@@ -115,33 +116,31 @@ function SettingsCard({
 
 function AccountForm({ label }: { label: Label }) {
   const { canSignOut, signOut } = useWorkspaceSession();
-  const [displayName, setDisplayName] = useState("");
-  const [email, setEmail] = useState("");
-  const [loaded, setLoaded] = useState(false);
+  const overviewQuery = useAppQuery(settingsOverviewQuery());
+  const [displayName, setDisplayName] = useState(() => overviewQuery.data?.account?.display_name ?? "");
+  const [email, setEmail] = useState(() => overviewQuery.data?.account?.email ?? "");
+  const syncedAccountRef = useRef<boolean>(Boolean(overviewQuery.data));
+  const loaded = Boolean(overviewQuery.data);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
-  const [error, setError] = useState<ErrorLike>(null);
+  const [saveError, setSaveError] = useState<ErrorLike>(null);
+  const error: ErrorLike = saveError ?? (overviewQuery.error ? normalizeError(overviewQuery.error) : null);
+  const setError = setSaveError;
   const mountedRef = useRef(true);
 
   useEffect(() => {
     mountedRef.current = true;
-    const controller = typeof AbortController !== "undefined" ? new AbortController() : undefined;
-    void api
-      .get<SettingsOverview>("/settings/overview", controller?.signal)
-      .then((value) => {
-        if (!mountedRef.current) return;
-        setDisplayName(value.account?.display_name ?? "");
-        setEmail(value.account?.email ?? "");
-        setLoaded(true);
-      })
-      .catch((reason) => {
-        if (mountedRef.current && !controller?.signal.aborted) setError(normalizeError(reason));
-      });
     return () => {
       mountedRef.current = false;
-      controller?.abort();
     };
   }, []);
+
+  useEffect(() => {
+    if (!overviewQuery.data || syncedAccountRef.current) return;
+    syncedAccountRef.current = true;
+    setDisplayName(overviewQuery.data.account?.display_name ?? "");
+    setEmail(overviewQuery.data.account?.email ?? "");
+  }, [overviewQuery.data]);
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();

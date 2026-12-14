@@ -2,7 +2,14 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useInRouterContext } from "react-router-dom";
 import { api, normalizeError } from "../../api/client";
 import { useLocale } from "../../i18n";
+import {
+  invalidateTwinAndLibrary,
+  useAppQuery,
+  useOptionalQueryClient,
+} from "../../query/client";
+import { memoryListQuery, queryKeys, twinProfileQuery } from "../../query/keys";
 import type { JdBattlegroundCardData } from "../chat/JdBattlegroundCard";
+import { SkeletonCard } from "../kit/MotionFeedback";
 import { TwinCompassDoodle } from "../kit/ConsoleArtwork";
 import { DegradedNoLlmBanner, humanizeInlineTokens } from "../kit/EditorialProvenance";
 import { buildDirectUploadForm } from "../kit/safeMaterialUpload";
@@ -63,36 +70,84 @@ export function TwinProfile({
       window.innerWidth <= 768);
   const isEn = (language || (ctxLocale === "en" ? "en" : "zh-CN")) === "en";
 
+  const queryClient = useOptionalQueryClient();
+  const profileQuery = useAppQuery({
+    ...twinProfileQuery(),
+    enabled: !initialProfile,
+  });
+  const memoryQuery = useAppQuery({
+    ...memoryListQuery(),
+    enabled: !initialMemory && !initialProfile,
+  });
+
   const [activeTab, setActiveTab] = useState<TwinTabId>(initialTab);
-  const [profile, setProfile] = useState<TwinProfileData | null>(initialProfile || null);
-  const [memoryData, setMemoryData] = useState<MemoryListResponse | null>(initialMemory || null);
-  const [narratives, setNarratives] = useState<TwinSpokenNarratives | null>(
-    initialNarratives || initialProfile?.narratives || null,
+  const profile = initialProfile || profileQuery.data || null;
+  const memoryData = initialMemory || memoryQuery.data || null;
+
+  const [narrativesOverride, setNarrativesOverride] = useState<TwinSpokenNarratives | null>(
+    initialNarratives || null,
   );
-  const [jdBattleground, setJdBattleground] = useState<JdBattlegroundCardData | null>(
-    initialProfile?.jd_battleground || null,
-  );
+  const [jdOverride, setJdOverride] = useState<JdBattlegroundCardData | null>(null);
+  const narratives = narrativesOverride || profile?.narratives || null;
+  const jdBattleground = jdOverride || profile?.jd_battleground || null;
+  const handleJdBattlegroundChange = (next: JdBattlegroundCardData | null) => {
+    setJdOverride(next);
+    if (queryClient && next) {
+      queryClient.setQueryData<TwinProfileData>(queryKeys.twinProfile(), (prev) =>
+        prev ? { ...prev, jd_battleground: next } : prev,
+      );
+      void queryClient.invalidateQueries({ queryKey: queryKeys.chatHero() }, { cancelRefetch: false });
+    }
+  };
+
   const [explainDraft, setExplainDraft] = useState(
-    (initialProfile?.agent_md?.explain_style || []).join("\n"),
+    (profile?.agent_md?.explain_style || []).join("\n"),
+  );
+  const syncedExplainRef = useRef<string | null>(
+    profile?.agent_md?.explain_style ? profile.agent_md.explain_style.join("\n") : null,
   );
   const [lastAuditId, setLastAuditId] = useState<number | null>(null);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const queryError =
+    !initialProfile && profileQuery.error
+      ? (() => {
+          const detail = normalizeError(profileQuery.error).message;
+          return isEn
+            ? `Failed to load prep dossier${detail ? `: ${detail}` : "."}`
+            : `加载数字分身档案失败${detail ? `：${detail}` : "。"}`;
+        })()
+      : null;
+  const errorMsg = actionError ?? queryError;
+  const setErrorMsg = setActionError;
   const [uploadingDirect, setUploadingDirect] = useState(false);
 
   const directFileInputRef = useRef<HTMLInputElement | null>(null);
 
+  useEffect(() => {
+    const incoming = profile?.agent_md?.explain_style;
+    if (!incoming) return;
+    const joined = incoming.join("\n");
+    if (syncedExplainRef.current !== joined) {
+      syncedExplainRef.current = joined;
+      setExplainDraft(joined);
+    }
+  }, [profile?.agent_md?.explain_style]);
+
   async function refreshProfile() {
     try {
-      const data = await api.get<TwinProfileData>("/twin/profile");
-      setProfile(data);
-      if (data.narratives) setNarratives(data.narratives);
-      if (data.jd_battleground) setJdBattleground(data.jd_battleground);
-      setExplainDraft((data.agent_md?.explain_style || []).join("\n"));
-      setErrorMsg(null);
+      const res = await profileQuery.refetch({ cancelRefetch: false });
+      const data = res.data;
+      if (res.error) throw res.error;
+      if (data) {
+        if (data.narratives) setNarrativesOverride(data.narratives);
+        if (data.jd_battleground) setJdOverride(data.jd_battleground);
+        setExplainDraft((data.agent_md?.explain_style || []).join("\n"));
+        setActionError(null);
+      }
     } catch (err) {
       const detail = normalizeError(err).message;
-      setErrorMsg(
+      setActionError(
         isEn
           ? `Failed to load prep dossier${detail ? `: ${detail}` : "."}`
           : `加载数字分身档案失败${detail ? `：${detail}` : "。"}`,
@@ -102,27 +157,19 @@ export function TwinProfile({
 
   async function refreshMemory() {
     try {
-      const mem = await api.get<MemoryListResponse>("/memory");
-      if (mem && Array.isArray(mem.items)) {
-        setMemoryData(mem);
-      }
+      await memoryQuery.refetch({ cancelRefetch: false });
     } catch {
       /* Memory store unavailable; keep graceful fallback to profile facts */
     }
   }
 
   async function refreshAll() {
+    if (queryClient) {
+      invalidateTwinAndLibrary(queryClient);
+      return;
+    }
     await Promise.all([refreshProfile(), refreshMemory()]);
   }
-
-  useEffect(() => {
-    if (!initialProfile) {
-      void refreshProfile();
-    }
-    if (!initialMemory && !initialProfile) {
-      void refreshMemory();
-    }
-  }, [initialProfile, initialMemory]);
 
   async function handleDirectFileSelected(files: FileList | null) {
     const file = files?.[0];
@@ -298,6 +345,19 @@ export function TwinProfile({
     profile?.degraded === true ||
     effectiveNarratives.generation_mode === "degraded_no_llm" ||
     effectiveNarratives.degraded === true;
+
+  const isColdLoading = !initialProfile && !profile && profileQuery.isPending && !errorMsg;
+  if (isColdLoading) {
+    return (
+      <div
+        className="ia-twin-profile ib-v5-page ib-v5-twin-rail"
+        data-testid="hub-twin-profile"
+        aria-busy="true"
+      >
+        <SkeletonCard lines={4} />
+      </div>
+    );
+  }
 
   return (
     <div
@@ -482,7 +542,7 @@ export function TwinProfile({
           narratives={narratives}
           effectiveNarratives={effectiveNarratives}
           jdBattleground={jdBattleground}
-          onJdBattlegroundChange={setJdBattleground}
+          onJdBattlegroundChange={handleJdBattlegroundChange}
           onStatusMsg={setStatusMsg}
           onTriggerDirectUpload={() => directFileInputRef.current?.click()}
           uploadingDirect={uploadingDirect}

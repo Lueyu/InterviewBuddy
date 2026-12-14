@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import {
   ApiError,
@@ -8,6 +8,8 @@ import {
   workspaceStorageKey,
   type BackgroundTaskItem,
 } from "../../api/client";
+import { invalidateExamState, useAppQuery, useOptionalQueryClient } from "../../query/client";
+import { interviewSetsQuery } from "../../query/keys";
 import { ErrorNotice, type ErrorLike } from "../kit/ErrorNotice";
 import { ExamFormatMonolineGlyph, ExamTuningForkDoodle } from "../kit/ConsoleArtwork";
 import { Icon, type IconName } from "../kit/Icon";
@@ -200,9 +202,22 @@ export function ExamConfiguration({
   const [difficulty, setDifficulty] = useState(0);
   const [durationStep, setDurationStep] = useState(() => minutesToStep(30));
   const [query, setQuery] = useState(topic.slice(0, 120));
+  const queryClient = useOptionalQueryClient();
   const [setId, setSetId] = useState("");
-  const [sets, setSets] = useState<SetsState>({ kind: "loading" });
-  const [setRetry, setSetRetry] = useState(0);
+  const setsQuery = useAppQuery({
+    ...interviewSetsQuery<InterviewSet>(),
+    enabled: source === "interview_set",
+  });
+  const sets: SetsState = useMemo(() => {
+    if (setsQuery.data) return { kind: "ready", items: setsQuery.data.items };
+    if (setsQuery.error) {
+      return {
+        kind: "error",
+        error: normalizeError(setsQuery.error, errorMessage(setsQuery.error)),
+      };
+    }
+    return { kind: "loading" };
+  }, [setsQuery.data, setsQuery.error]);
   const [starting, setStarting] = useState(false);
   const [error, setError] = useState<ErrorLike>(null);
   const [llmErrorCode, setLlmErrorCode] = useState<string | null>(null);
@@ -213,23 +228,6 @@ export function ExamConfiguration({
   const minutes = stepToMinutes(durationStep);
   const selectedFormats = CANONICAL_FORMATS.filter((fmt) => mix[fmt] > 0);
   const totalCount = selectedFormats.reduce((sum, fmt) => sum + mix[fmt], 0);
-
-  useEffect(() => {
-    if (source !== "interview_set") return;
-    let ignore = false;
-    setSets({ kind: "loading" });
-    api.get<{ items: InterviewSet[] }>("/bank/interview-sets").then(
-      (result) => {
-        if (!ignore) setSets({ kind: "ready", items: result.items });
-      },
-      (err) => {
-        if (!ignore) setSets({ kind: "error", error: normalizeError(err, errorMessage(err)) });
-      },
-    );
-    return () => {
-      ignore = true;
-    };
-  }, [source, setRetry]);
 
   const selectedSet =
     sets.kind === "ready" ? sets.items.find((item) => item.id === setId) : undefined;
@@ -360,6 +358,7 @@ export function ExamConfiguration({
         /* Optional storage. */
       }
       lastRequest.current = undefined;
+      invalidateExamState(queryClient);
       navigate(examHref(attempt.id, attempt.status !== "ACTIVE"));
     } catch (failure) {
       setError(normalizeError(failure, errorMessage(failure)));
@@ -449,6 +448,7 @@ export function ExamConfiguration({
         ...mobileBody,
         idempotency_key: crypto.randomUUID(),
       });
+      invalidateExamState(queryClient);
       navigate(examHref(attempt.id, attempt.status !== "ACTIVE"));
     } catch (failure) {
       const problem = normalizeError(failure, errorMessage(failure));
@@ -828,7 +828,7 @@ export function ExamConfiguration({
                   </small>
                 )}
                 {sets.kind === "error" && (
-                  <ErrorNotice error={sets.error} compact onRetry={() => setSetRetry((v) => v + 1)} />
+                  <ErrorNotice error={sets.error} compact onRetry={() => void setsQuery.refetch()} />
                 )}
                 {sets.kind === "ready" &&
                   (sets.items.length ? (

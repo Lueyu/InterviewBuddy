@@ -1,7 +1,9 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, Navigate, useLocation, useParams, useSearchParams } from 'react-router-dom';
 import { useLocale } from "../../i18n";
 import { api, normalizeError } from '../../api/client';
+import { invalidateExamState, useAppQuery, useOptionalQueryClient } from '../../query/client';
+import { examsListQuery } from '../../query/keys';
 import { ErrorNotice, type ErrorLike } from '../kit/ErrorNotice';
 import { ExamTuningForkDoodle } from '../kit/ConsoleArtwork';
 import { useIsMobile } from '../mobile/useMobileViewport';
@@ -29,55 +31,63 @@ function ConfigurationPage({ sessionId, topic }: { sessionId?: number; topic?: s
   const copy = useCopy();
   const isMobile = useIsMobile();
   const english = useLocale() === 'en';
+  const queryClient = useOptionalQueryClient();
   const [searchParams] = useSearchParams();
-  const [attempts, setAttempts] = useState<AttemptSummary[]>();
-  const [activeAttempt, setActiveAttempt] = useState<AttemptSummary | null>(null);
-  const [activeVoiceAttempt, setActiveVoiceAttempt] = useState<AttemptSummary | null>(null);
-  const [error, setError] = useState<ErrorLike>(null);
-  const [retry, setRetry] = useState(0);
+  const examsQuery = useAppQuery(examsListQuery());
   const [voiceMinutes, setVoiceMinutes] = useState(() => {
     const value = Number(searchParams.get("minutes"));
     return [10, 15, 25, 30, 45].includes(value) ? value : 30;
   });
   const [voicePodOpen, setVoicePodOpen] = useState(() => searchParams.get('voice') === '1');
-  useEffect(() => {
-    let ignore = false;
-    api.get<{ history: AttemptSummary[] }>('/exams').then(
-      data => {
-        if (ignore) return;
-        const history = data.history ?? [];
-        const activeWritten =
-          history.find(
-            attempt =>
-              attempt.status === 'ACTIVE' &&
-              attempt.kind !== 'voice_mock' &&
-              (!sessionId || attempt.origin_session_id === sessionId),
-          ) ?? null;
-        const activeVoice =
-          history.find(
-            attempt =>
-              attempt.status === 'ACTIVE' &&
-              attempt.kind === 'voice_mock' &&
-              (!sessionId || attempt.origin_session_id === sessionId),
-          ) ?? null;
-        setActiveAttempt(activeWritten);
-        setActiveVoiceAttempt(activeVoice);
-        setAttempts(
-          history
-            .filter(
-              attempt =>
-                ((attempt.kind === 'voice_mock' && attempt.status === 'COMPLETED') ||
-                  (attempt.kind !== 'voice_mock' && (attempt.interview_agent || attempt.status === 'ACTIVE'))) &&
-                (!sessionId || attempt.origin_session_id === sessionId || attempt.kind === 'voice_mock'),
-            )
-            .slice(0, 10),
-        );
-        setError(null);
-      },
-      err => { if (!ignore) setError(normalizeError(err, errorMessage(err))); },
-    );
-    return () => { ignore = true; };
-  }, [sessionId, retry]);
+
+  const { attempts, activeAttempt, activeVoiceAttempt } = useMemo(() => {
+    if (!examsQuery.data) {
+      return {
+        attempts: undefined as AttemptSummary[] | undefined,
+        activeAttempt: null as AttemptSummary | null,
+        activeVoiceAttempt: null as AttemptSummary | null,
+      };
+    }
+    const history: AttemptSummary[] = examsQuery.data.history ?? [];
+    const activeWritten =
+      history.find(
+        attempt =>
+          attempt.status === 'ACTIVE' &&
+          attempt.kind !== 'voice_mock' &&
+          (!sessionId || attempt.origin_session_id === sessionId),
+      ) ?? null;
+    const activeVoice =
+      history.find(
+        attempt =>
+          attempt.status === 'ACTIVE' &&
+          attempt.kind === 'voice_mock' &&
+          (!sessionId || attempt.origin_session_id === sessionId),
+      ) ?? null;
+    const filtered = history
+      .filter(
+        attempt =>
+          ((attempt.kind === 'voice_mock' && attempt.status === 'COMPLETED') ||
+            (attempt.kind !== 'voice_mock' && (attempt.interview_agent || attempt.status === 'ACTIVE'))) &&
+          (!sessionId || attempt.origin_session_id === sessionId || attempt.kind === 'voice_mock'),
+      )
+      .slice(0, 10);
+    return {
+      attempts: filtered,
+      activeAttempt: activeWritten,
+      activeVoiceAttempt: activeVoice,
+    };
+  }, [examsQuery.data, sessionId]);
+
+  const error: ErrorLike = examsQuery.error
+    ? normalizeError(examsQuery.error, errorMessage(examsQuery.error))
+    : null;
+  const triggerRetry = () => {
+    if (queryClient) {
+      invalidateExamState(queryClient);
+      return;
+    }
+    void examsQuery.refetch();
+  };
   return <div className="ia-exam-page ia-exam-setup-page ib-v32-console-canvas" data-testid="hub-exam-stage">
     {!isMobile && (
       <header className="ib-v32-hub-head">
@@ -111,7 +121,7 @@ function ConfigurationPage({ sessionId, topic }: { sessionId?: number; topic?: s
         english={english}
         onClose={() => {
           setVoicePodOpen(false);
-          setRetry(value => value + 1);
+          triggerRetry();
         }}
       />
     ) : null}
@@ -195,7 +205,7 @@ function ConfigurationPage({ sessionId, topic }: { sessionId?: number; topic?: s
             {copy('数字分身 & JD →', 'Digital Twin & JD →')}
           </Link>
         </div>
-        {error && <ErrorNotice error={error} compact onRetry={() => setRetry(value => value + 1)} />}
+        {error && <ErrorNotice error={error} compact onRetry={triggerRetry} />}
         {attempts?.length ? (
           <ul className="cp-m-hairline-list">
             {attempts.slice(0, 6).map((attempt) => (
@@ -221,7 +231,7 @@ function ConfigurationPage({ sessionId, topic }: { sessionId?: number; topic?: s
     ) : (attempts?.length || error) ? (
       <details className="ia-exam-card ia-exam-recent" open>
         <summary>{copy('最近的考核与语音面战报', 'Recent papers & voice reports')}</summary>
-        {error && <ErrorNotice error={error} compact onRetry={() => setRetry(value => value + 1)} />}
+        {error && <ErrorNotice error={error} compact onRetry={triggerRetry} />}
         <ul>{attempts?.map(attempt => <li key={attempt.id}>
           <span>
             {attempt.title} · #{attempt.id}

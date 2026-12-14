@@ -7,6 +7,7 @@ import { WorkspacePodcastPlayer } from './podcasts/PodcastPlayer';
 import DocsCenterPage from './public/DocsCenterPage';
 import PublicLandingPage from './public/PublicLandingPage';
 import { isZeroCostPublicRoute } from './public/editorialTheme';
+import { AppQueryProvider } from './query/client';
 
 const InterviewWorkspace = lazy(() => import('./interview/InterviewWorkspace'));
 
@@ -15,14 +16,16 @@ function SessionScopedWorkspace() {
   const scopeKey = `${sessionNamespaceKey}:${activeWorkspace}`;
   return (
     <React.Fragment key={scopeKey}>
-      <AppStateProvider>
-        <WorkspacePodcastPlayer key={scopeKey}>
-          <Suspense fallback={<p role="status">正在打开工作台…</p>}>
-            <InterviewWorkspace />
-          </Suspense>
-          <ImportMonitor reviewPath="/library/notes?review=1" />
-        </WorkspacePodcastPlayer>
-      </AppStateProvider>
+      <AppQueryProvider scopeKey={scopeKey}>
+        <AppStateProvider>
+          <WorkspacePodcastPlayer key={scopeKey}>
+            <Suspense fallback={<p role="status">正在打开工作台…</p>}>
+              <InterviewWorkspace />
+            </Suspense>
+            <ImportMonitor reviewPath="/library/notes?review=1" />
+          </WorkspacePodcastPlayer>
+        </AppStateProvider>
+      </AppQueryProvider>
     </React.Fragment>
   );
 }

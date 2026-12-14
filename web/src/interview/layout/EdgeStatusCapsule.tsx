@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { normalizeError } from "../../api/client";
+import { useAppQuery, useOptionalQueryClient } from "../../query/client";
+import { devicesListQuery } from "../../query/keys";
 import {
   buildVerifiedPairingCommands,
   DEVICES_CHANGED_EVENT,
@@ -568,26 +570,24 @@ export function EdgeStatusCapsule({
   const english = useLocale() === "en";
   const label = (zh: string, en: string) => (english ? en : zh);
   const isMobile = useIsMobile();
-  const [state, setState] = useState<DevicesListResponse | null>(initialDevicesState ?? null);
+  const queryClient = useOptionalQueryClient();
+  const devicesQuery = useAppQuery({
+    ...devicesListQuery(),
+    enabled: !isDemo && initialDevicesState === undefined,
+  });
+  const state: DevicesListResponse | null =
+    initialDevicesState !== undefined
+      ? initialDevicesState
+      : devicesQuery.data && Array.isArray(devicesQuery.data.items)
+        ? devicesQuery.data
+        : null;
   const [drawerOpen, setDrawerOpen] = useState(false);
 
-  const refresh = useCallback(async (signal?: AbortSignal) => {
-    if (isDemo) return;
-    try {
-      const res = await devicesApi.list(signal);
-      if (!signal?.aborted && res && Array.isArray(res.items)) {
-        setState(res);
-      }
-    } catch {
-      /* offline fallback capsule remains visible */
-    }
-  }, [isDemo]);
-
-  useEffect(() => {
-    if (initialDevicesState !== undefined) {
-      setState(initialDevicesState);
-    }
-  }, [initialDevicesState]);
+  const { refetch: refetchDevices } = devicesQuery;
+  const refresh = useCallback(async () => {
+    if (isDemo || initialDevicesState !== undefined) return;
+    await refetchDevices();
+  }, [isDemo, initialDevicesState, refetchDevices]);
 
   useEffect(() => {
     if (typeof window === "undefined" || typeof window.addEventListener !== "function") return;
@@ -599,10 +599,7 @@ export function EdgeStatusCapsule({
   }, [isDemo]);
 
   useEffect(() => {
-    if (isDemo || initialDevicesState !== undefined) return;
-    const ac = typeof AbortController !== "undefined" ? new AbortController() : undefined;
-    void refresh(ac?.signal);
-
+    if (isDemo || initialDevicesState !== undefined || queryClient) return;
     const onChanged = () => {
       void refresh();
     };
@@ -610,12 +607,11 @@ export function EdgeStatusCapsule({
       window.addEventListener(DEVICES_CHANGED_EVENT, onChanged);
     }
     return () => {
-      ac?.abort();
       if (typeof window !== "undefined" && typeof window.removeEventListener === "function") {
         window.removeEventListener(DEVICES_CHANGED_EVENT, onChanged);
       }
     };
-  }, [initialDevicesState, isDemo, refresh]);
+  }, [initialDevicesState, isDemo, queryClient, refresh]);
 
   const activeDevices = (state?.items ?? []).filter((d) => !d.revoked_at);
   const onlineDevice = activeDevices.find((d) => d.online);

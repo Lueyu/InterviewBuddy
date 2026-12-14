@@ -1,9 +1,16 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { Link, Navigate, useParams } from "react-router-dom";
 import { authApi } from "../../api/auth";
-import { api, getWorkspace, type ExamHistoryPage } from "../../api/client";
-import { podcastApi, type PodcastEpisode, type PodcastLibrary } from "../../api/podcasts";
+import { api, getWorkspace } from "../../api/client";
+import { podcastApi, type PodcastEpisode } from "../../api/podcasts";
 import { useLocale } from "../../i18n";
+import {
+  invalidateTwinAndLibrary,
+  useAppQuery,
+  useOptionalQueryClient,
+} from "../../query/client";
+import { librarySummaryQuery } from "../../query/keys";
+import { prefetchRoute } from "../../query/prefetch";
 import { LibraryReelWaveDoodle } from "../kit/ConsoleArtwork";
 import { DegradedNoLlmBanner } from "../kit/EditorialProvenance";
 import { LiveWaveform } from "../kit/MotionFeedback";
@@ -12,17 +19,10 @@ import { MobileBottomSheet } from "../mobile/MobileBottomSheet";
 import { SwipeCardDeck } from "../mobile/SwipeCardDeck";
 import { useOnboarding } from "../onboarding/OnboardingContext";
 import Questions from "./Questions";
-import { History, Materials, Projects, type StudyNoteSummary } from "./Collections";
-import InterviewNotes, {
-  type AdmittedCurationPayload,
-  type InterviewSet,
-} from "./InterviewNotes";
-import LongTermMemorySection, {
-  isDurableMemory,
-  resolveMemoryTier,
-  type MemoryListPayload,
-} from "./LongTermMemorySection";
-import { ButtonLink, Icon, type Items, useRead } from "./ui";
+import { History, Materials, Projects } from "./Collections";
+import InterviewNotes from "./InterviewNotes";
+import LongTermMemorySection from "./LongTermMemorySection";
+import { ButtonLink, Icon } from "./ui";
 import {
   canPreview,
   duration,
@@ -31,14 +31,6 @@ import {
   resolvePodcastPlaybackTier,
   type PodcastPlaybackTierMeta,
 } from "../../podcasts/library/model";
-
-interface ProjectSummaryItem {
-  id: number;
-  name?: string;
-  description?: string | null;
-  updated_at?: string | null;
-  last_scanned_at?: string | null;
-}
 
 interface TraceableSourceItem {
   sourceId: string;
@@ -204,88 +196,54 @@ function LibraryHome() {
   const sourceBtnRefs = useRef<Record<string, HTMLButtonElement | null>>({});
   const userSelectedSourceRef = useRef(false);
 
-  const audioCaps = useRead<{ tts_configured?: boolean }>("/audio/capabilities");
-  const ttsConfigured = Boolean(audioCaps.data?.tts_configured);
-  const memory = useRead<MemoryListPayload>("/memory");
-  const projects = useRead<Items<ProjectSummaryItem>>("/projects");
-  const bank = useRead<{ total: number }>("/bank?limit=1");
-  const admitted = useRead<AdmittedCurationPayload>("/bank/curation/admitted");
-  const sets = useRead<Items<InterviewSet>>("/bank/interview-sets");
-  const materials = useRead<Items<StudyNoteSummary>>("/study/notes");
-  const podcasts = useRead<PodcastLibrary>("/podcasts");
-  const history = useRead<ExamHistoryPage>("/exams/history");
-
-  const durableMemories = (memory.data?.items ?? []).filter(isDurableMemory);
-  const coreMemoryCount = durableMemories.filter(
-    (item) => resolveMemoryTier(item) === "core",
-  ).length;
-  const allEpisodes = podcasts.data?.episodes ?? [];
+  const queryClient = useOptionalQueryClient();
+  const summaryQuery = useAppQuery(librarySummaryQuery());
+  const summary = summaryQuery.data;
+  const summaryLoading = summaryQuery.isPending && !summary;
+  const ttsConfigured = Boolean(summary?.audio_capabilities?.tts_configured);
+  const coreMemoryCount = summary?.counts?.core_memory ?? 0;
+  const allEpisodes = summary?.podcasts?.episodes ?? [];
   const ready = readyEpisodes(allEpisodes);
   const previewable = allEpisodes.filter(canPreview);
 
-  const notesCount =
-    admitted.data && !admitted.error
-      ? (admitted.data.total ?? admitted.data.items.length) +
-        (sets.data && !sets.error ? sets.data.items.length : 0)
-      : sets.data && !sets.error
-        ? sets.data.items.length
-        : undefined;
-
-  const materialsCount =
-    materials.data && !materials.error && podcasts.data && !podcasts.error
-      ? materials.data.items.length + previewable.length
-      : undefined;
-
   const counts: Record<string, number | undefined> = {
-    memory: memory.data && !memory.error ? durableMemories.length : undefined,
-    projects: projects.error ? undefined : projects.data?.items.length,
-    questions: bank.error ? undefined : bank.data?.total,
-    notes: notesCount,
-    materials: materialsCount,
-    history: history.error ? undefined : history.data?.total_count,
+    memory: summary?.counts?.memory,
+    projects: summary?.counts?.projects,
+    questions: summary?.counts?.questions,
+    notes: summary?.counts?.notes,
+    materials: summary?.counts?.materials,
+    history: summary?.counts?.history,
   };
 
-  const studyNoteItems = materials.data?.items ?? [];
-  const projectItems = projects.data?.items ?? [];
-  const interviewSetItems = sets.data?.items ?? [];
-
+  const summarySources = summary?.sources;
   const sourceItems = useMemo<TraceableSourceItem[]>(() => {
-    const list: TraceableSourceItem[] = [];
-    for (const note of studyNoteItems) {
-      list.push({
-        sourceId: `NOTE-${note.id}`,
-        kind: "note",
-        kindLabel: english ? "Study Note" : "学习笔记",
-        title: note.title || (english ? `Study Note #${note.id}` : `学习笔记 #${note.id}`),
-        updatedAt: note.updated_at ? String(note.updated_at).slice(0, 10) : "",
-        to: `/library/materials?note=${note.id}`,
-      });
-    }
-    for (const proj of projectItems) {
-      list.push({
-        sourceId: `PROJ-${proj.id}`,
-        kind: "project",
-        kindLabel: english ? "Project" : "项目摘要",
-        title: proj.name || (english ? `Project #${proj.id}` : `项目 #${proj.id}`),
-        updatedAt: String(proj.last_scanned_at || proj.updated_at || "").slice(0, 10),
-        to: "/library/projects",
-      });
-    }
-    for (const setItem of interviewSetItems) {
-      list.push({
-        sourceId: `SET-${setItem.id}`,
-        kind: "set",
-        kindLabel: english ? "Interview Set" : "面经合集",
-        title:
-          setItem.title ||
-          setItem.project_name ||
-          (english ? `Interview Set ${setItem.id}` : `面经合集 ${setItem.id}`),
-        updatedAt: "",
-        to: "/library/notes",
-      });
-    }
-    return list;
-  }, [english, interviewSetItems, projectItems, studyNoteItems]);
+    if (!Array.isArray(summarySources)) return [];
+    return summarySources.map((src) => ({
+      sourceId: src.source_id,
+      kind: src.kind,
+      kindLabel:
+        src.kind === "note"
+          ? english
+            ? "Study Note"
+            : "学习笔记"
+          : src.kind === "project"
+            ? english
+              ? "Project"
+              : "项目摘要"
+            : english
+              ? "Interview Set"
+              : "面经合集",
+      title: src.title,
+      updatedAt: src.updated_at ? String(src.updated_at).slice(0, 10) : "",
+      to:
+        src.to ||
+        (src.kind === "note"
+          ? "/library/materials"
+          : src.kind === "project"
+            ? "/library/projects"
+            : "/library/notes"),
+    }));
+  }, [english, summarySources]);
 
   const filteredSources = useMemo(() => {
     const q = sourceQuery.trim().toLowerCase();
@@ -345,12 +303,10 @@ function LibraryHome() {
     }
   };
 
+  const projectSourceCount = sourceItems.filter((item) => item.kind === "project").length;
   const isProjectOnlyLibrary =
-    projectItems.length > 0 && studyNoteItems.length === 0 && interviewSetItems.length === 0;
-  const sourcesLoading =
-    (materials.loading && !materials.data) ||
-    (projects.loading && !projects.data) ||
-    (sets.loading && !sets.data);
+    projectSourceCount > 0 && sourceItems.every((item) => item.kind === "project");
+  const sourcesLoading = summaryLoading;
 
   const resumed = ready.find(
     (ep) => ep.position_seconds > 0 && ep.position_seconds < ep.duration_seconds,
@@ -448,7 +404,7 @@ function LibraryHome() {
           tone: "pass",
         };
       }
-      if (podcasts.data && !podcasts.error && previewable.length > 0) {
+      if (summary && !summaryQuery.error && previewable.length > 0) {
         return {
           label: english ? `${previewable.length} episodes` : `${previewable.length} 集播客`,
           tone: "neutral",
@@ -480,7 +436,11 @@ function LibraryHome() {
             ? `Generated and saved ${res.generated_count} tailored starter questions for "${roleLabel}".`
             : `已按「${roleLabel}」生成并入库 ${res.generated_count} 道专属母题。`,
         );
-        bank.reload();
+        if (queryClient) {
+          invalidateTwinAndLibrary(queryClient);
+        } else {
+          void summaryQuery.refetch();
+        }
       }
     } catch (err) {
       setPackMsg(
@@ -556,7 +516,11 @@ function LibraryHome() {
               : `已保存讲稿草稿《${resolvedTitle}》（未配置语音服务，音频未合成，仅支持阅读逐字稿）。`,
           );
         }
-        podcasts.reload();
+        if (queryClient) {
+          invalidateTwinAndLibrary(queryClient);
+        } else {
+          void summaryQuery.refetch();
+        }
       }
     } catch (err) {
       setPodcastStatus(
@@ -599,7 +563,7 @@ function LibraryHome() {
       ...ready,
       ...allEpisodes.filter((ep) => !readyIds.has(ep.id)),
     ].slice(0, 6);
-    const podcastsLoading = podcasts.loading && !podcasts.data;
+    const podcastsLoading = summaryLoading;
     const loadEpisodeScript = (ep: PodcastEpisode) => {
       setScriptErrorByEp((prev) => {
         if (!(ep.id in prev)) return prev;
@@ -1028,6 +992,8 @@ function LibraryHome() {
               to={`/library/${id}`}
               data-testid={`library-card-${id}`}
               className={`ial-panel ial-destination ial-destination-${id}`}
+              onMouseEnter={() => prefetchRoute(`/library/${id}`, { client: queryClient })}
+              onFocus={() => prefetchRoute(`/library/${id}`, { client: queryClient })}
             >
               <span className="ial-destination-top">
                 <Icon name={id} tile />
@@ -1045,7 +1011,9 @@ function LibraryHome() {
                 <strong className="cp-tabular">{counts[id] ?? "—"}</strong>
                 <small>
                   {counts[id] == null
-                    ? text("数量暂不可用", "Count unavailable")
+                    ? summaryLoading
+                      ? text("加载中", "Loading")
+                      : text("数量暂不可用", "Count unavailable")
                     : text(unitZh, unitEn)}
                 </small>
               </span>
@@ -1090,8 +1058,8 @@ function LibraryHome() {
         {isProjectOnlyLibrary ? (
           <p className="ib-v5-section-sub" data-testid="library-source-project-only-note">
             {english
-              ? `Showing ${projectItems.length} project source(s) only. No study notes or interview sets have been imported yet.`
-              : `当前仅加载 ${projectItems.length} 项项目库来源，尚未导入学习笔记或面经合集。`}
+              ? `Showing ${projectSourceCount} project source(s) only. No study notes or interview sets have been imported yet.`
+              : `当前仅加载 ${projectSourceCount} 项项目库来源，尚未导入学习笔记或面经合集。`}
           </p>
         ) : null}
 
@@ -1292,7 +1260,6 @@ function LibraryHome() {
             {podcastStatus}
           </p>
         ) : null}
-
         {commutePreviewDraft ? (
           <div
             className="ial-inset"
@@ -1366,7 +1333,7 @@ function LibraryHome() {
           </div>
         ) : null}
 
-        {displayedEpisodes.length > 0 && !podcasts.error ? (
+        {displayedEpisodes.length > 0 && !summaryQuery.error ? (
           <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
             {displayedEpisodes.map((ep, idx) => {
               const tierMeta = resolvePodcastPlaybackTier(ep, {
@@ -1462,9 +1429,9 @@ function LibraryHome() {
         ) : (
           <div className="ial-toolbar">
             <small>
-              {podcasts.error
+              {summaryQuery.error
                 ? text("节目库暂不可用", "Podcast library unavailable")
-                : podcasts.loading
+                : summaryLoading
                   ? text("正在读取节目…", "Loading episodes…")
                   : text("暂无播客节目", "No podcast episodes yet")}
             </small>

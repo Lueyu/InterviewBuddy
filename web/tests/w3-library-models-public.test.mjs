@@ -137,7 +137,51 @@ function mockLibraryReads(
   t,
   { notes = [], projects = [], sets = [], episodes = [], ttsConfigured = false, scriptText = "面试官老陈：口播草稿片段" } = {},
 ) {
+  const sources = [
+    ...notes.map((n) => ({
+      source_id: `NOTE-${n.id}`,
+      kind: "note",
+      title: n.title || `学习笔记 #${n.id}`,
+      updated_at: n.updated_at ? String(n.updated_at).slice(0, 10) : "",
+      to: `/library/materials?note=${n.id}`,
+    })),
+    ...projects.map((p) => ({
+      source_id: `PROJ-${p.id}`,
+      kind: "project",
+      title: p.name || `项目 #${p.id}`,
+      updated_at: String(p.last_scanned_at || p.updated_at || "").slice(0, 10),
+      to: "/library/projects",
+    })),
+    ...sets.map((s) => ({
+      source_id: `SET-${s.id}`,
+      kind: "set",
+      title: s.title || s.project_name || `面经合集 ${s.id}`,
+      updated_at: "",
+      to: "/library/notes",
+    })),
+  ];
   t.mock.method(api, "get", async (reqPath) => {
+    if (reqPath === "/library/summary") {
+      return {
+        counts: {
+          memory: 0,
+          core_memory: 0,
+          projects: projects.length,
+          questions: 0,
+          admitted_notes: 0,
+          interview_sets: sets.length,
+          notes: sets.length,
+          study_notes: notes.length,
+          podcasts_previewable: episodes.length,
+          materials: notes.length + episodes.length,
+          history: 0,
+        },
+        recent_note_titles: notes.slice(0, 2).map((n) => n.title),
+        sources,
+        audio_capabilities: { tts_configured: ttsConfigured, asr_configured: false },
+        podcasts: { episodes, playlists: [] },
+      };
+    }
     if (reqPath === "/audio/capabilities") return { tts_configured: ttsConfigured };
     if (reqPath === "/memory") return { items: [] };
     if (reqPath === "/projects") return { items: projects };
