@@ -19,7 +19,6 @@ function resolveDefaultApiBase(): string {
   return 'http://127.0.0.1:8000/api/v1';
 }
 
-const base = resolveDefaultApiBase();
 const initialWorkspace = import.meta.env?.VITE_WORKSPACE || 'personal';
 export const workspaceLogin = import.meta.env?.VITE_AUTH_MODE === 'workspace';
 export const requiresLocalLogin = true;

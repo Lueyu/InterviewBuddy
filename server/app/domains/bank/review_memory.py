@@ -1,25 +1,13 @@
-from collections.abc import Sequence
 from datetime import datetime, timezone
 from hashlib import sha256
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.ai.memory.long_term import BANK_REVIEW_FEEDBACK_TYPE, load_review_feedback, review_feedback_eligible
 from app.models import ImportItem, ImportSession, MemoryItem
 
-BANK_REVIEW_FEEDBACK_TYPE = "BankReviewFeedback"
-MAX_REVIEW_CASES = 8
-MAX_REVIEW_EXCERPT = 1200
-
-
-def review_feedback_eligible(row: MemoryItem) -> bool:
-    return (
-        row.mtype == BANK_REVIEW_FEEDBACK_TYPE
-        and row.status == "ACTIVE"
-        and row.freshness == "CURRENT"
-        and row.confirmed_at is not None
-        and bool((row.meta or {}).get("skill_key"))
-    )
+__all__ = ["BANK_REVIEW_FEEDBACK_TYPE", "load_review_feedback", "record_review_feedback", "review_feedback_eligible"]
 
 
 async def record_review_feedback(
@@ -75,46 +63,3 @@ async def record_review_feedback(
     session.add(row)
     await session.flush()
     return row.id
-
-
-async def load_review_feedback(
-    session: AsyncSession,
-    workspace_id: int,
-    skill_keys: Sequence[str],
-    *,
-    query: str = "",
-) -> list[dict]:
-    """Return brief, relevance-and-decay-ranked cases scoped to the requested skills and workspace."""
-    keys = {key for key in skill_keys if key}
-    if not keys:
-        return []
-    rows = (
-        await session.scalars(
-            select(MemoryItem)
-            .where(
-                MemoryItem.workspace_id == workspace_id,
-                MemoryItem.mtype == BANK_REVIEW_FEEDBACK_TYPE,
-                MemoryItem.status == "ACTIVE",
-                MemoryItem.freshness == "CURRENT",
-                MemoryItem.confirmed_at.is_not(None),
-                MemoryItem.meta["skill_key"].as_string().in_(keys),
-            )
-            .order_by(MemoryItem.id.desc())
-            .limit(40 if query.strip() else MAX_REVIEW_CASES)
-        )
-    ).all()
-    if query.strip() and len(rows) > 1:
-        from app.ai.memory.long_term.ranking import rank_memories_hybrid
-
-        rows = [row for row, _ in rank_memories_hybrid(rows, query.strip())[:MAX_REVIEW_CASES]]
-    else:
-        rows = rows[:MAX_REVIEW_CASES]
-    return [
-        {
-            "memory_id": row.id,
-            "skill_key": row.meta["skill_key"],
-            "action": row.meta["action"],
-            "feedback": row.content[:MAX_REVIEW_EXCERPT],
-        }
-        for row in rows
-    ]

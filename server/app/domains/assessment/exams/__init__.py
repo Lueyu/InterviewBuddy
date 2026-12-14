@@ -27,12 +27,9 @@ from app.domains.assessment.exams.schemas import (
 )
 from app.domains.assessment.exams.validator import (
     LiveValidationOutcome,
+    _build_question_from_live_item,
     _resolve_live_skill,
     validate_and_build_live_question,
-    _build_question_from_live_item,
-    _build_question_from_live_item,
-    _build_question_from_live_item,
-    _build_question_from_live_item,
     validate_and_build_live_question_detailed,
 )
 
@@ -50,6 +47,7 @@ __all__ = [
     "LiveValidationOutcome",
     "QuestionFormat",
     "QuestionFormatInput",
+    "_build_question_from_live_item",
     "_resolve_live_skill",
     "answer_format",
     "build_live_exam_system_prompt",

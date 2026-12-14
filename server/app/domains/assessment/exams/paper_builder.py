@@ -1,48 +1,37 @@
 """3 层审计题库兜底补齐、同步 AI 出卷入口与混合题型抽卷器。"""
 from __future__ import annotations
 
-from app.domains.assessment.exams.schemas import answer_format, localized
-from app.domains.assessment.exams.validator import _build_question_from_live_item
-import sys
-
-import html
 import json
-import re
+import sys
 from collections.abc import Mapping
-from dataclasses import dataclass, field
-from typing import Any, Literal
+from typing import Any
 from uuid import uuid4
 
 from fastapi import HTTPException
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 from sqlalchemy import Text, cast, func, or_, select
 
-from app.platform.i18n.generation import with_output_language
-from app.platform.i18n.core import request_language
-from app.models import Exam, ExamQuestion, ImportSession, Question, Skill
-from app.models.question import SOURCE_GENERATED
-from app.domains.assessment.versions import BLANK_PLACEHOLDER_RE, question_snapshot
-from app.domains.bank.practice import bank_list_question_clause, is_private_library_question
-from app.domains.bank.experienced_pack import owned_question_clause
-from app.domains.learning.exposure import exposed_families
-from app.ai.llm.adapter import adapter as llm_adapter
 from app.ai.llm.adapter import prompt_messages
 from app.ai.llm.billing import BillingScope
-
 from app.domains.assessment.exams.schemas import (
-    CANONICAL_FORMATS,
-    CASE_PROPOSAL_TAGS,
-    CODE_TAGS,
     InterviewExamConfig,
     LiveExamPaperSchema,
     QuestionFormat,
+    answer_format,
     build_live_exam_system_prompt,
     canonical_format,
+    localized,
 )
 from app.domains.assessment.exams.validator import (
+    _build_question_from_live_item,
     _resolve_live_skill,
-    validate_and_build_live_question,
 )
+from app.domains.assessment.versions import question_snapshot
+from app.domains.bank.experienced_pack import owned_question_clause
+from app.domains.bank.practice import bank_list_question_clause, is_private_library_question
+from app.domains.learning.exposure import exposed_families
+from app.models import Exam, ExamQuestion, ImportSession, Question, Skill
+from app.platform.i18n.generation import with_output_language
+
 
 def _pkg():
     return sys.modules[__package__]
@@ -213,8 +202,8 @@ async def generate_ai_live_paper(
             },
         )
 
-    from app.models import Workspace
     from app.domains.bank.taxonomy import ensure_workspace_skills, get_industry_meta, seniority_label
+    from app.models import Workspace
 
     mix = config.target_mix(count)
     total = sum(mix.values())

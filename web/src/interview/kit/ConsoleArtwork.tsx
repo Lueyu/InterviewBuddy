@@ -1,4 +1,3 @@
-import type { CSSProperties } from "react";
 import type { CanonicalQuestionFormat } from "../exam/examState";
 
 /**
@@ -259,73 +258,6 @@ export function TwinCompassDoodle() {
         strokeLinejoin="round"
       />
     </svg>
-  );
-}
-
-/** Carved -6deg Cinnabar Square Seal for verified code/evidence artifacts (52x52). */
-export function CarvedCodeProofSeal({
-  english = false,
-  style,
-}: {
-  english?: boolean;
-  style?: CSSProperties;
-}) {
-  return (
-    <span
-      className="ib-v32-carved-seal"
-      style={style}
-      role="img"
-      aria-label={english ? "[Code Proof]" : "[代码实证]"}
-      title={english ? "[Code Proof] Verified against repository" : "[代码实证] 已核对源码与实证锚点"}
-      data-testid="twin-carved-code-seal"
-    >
-      <span className="ib-v32-sr-only">{english ? "[Code Proof]" : "[代码实证]"}</span>
-      <svg width="48" height="48" viewBox="0 0 48 48" fill="none" aria-hidden="true">
-        <rect
-          x="2"
-          y="2"
-          width="44"
-          height="44"
-          rx="4"
-          fill="var(--text-seal-bg, #F7EAE7)"
-          fillOpacity="0.62"
-          stroke="var(--text-seal, #A8382B)"
-          strokeWidth="2.1"
-        />
-        <rect
-          x="5.5"
-          y="5.5"
-          width="37"
-          height="37"
-          rx="2"
-          stroke="var(--text-seal, #A8382B)"
-          strokeWidth="0.9"
-          strokeDasharray="6 2.2"
-        />
-        <text
-          x="24"
-          y="20.5"
-          textAnchor="middle"
-          fill="var(--text-seal, #A8382B)"
-          fontSize={english ? "9.5" : "12"}
-          fontWeight="700"
-          fontFamily="var(--font-serif)"
-        >
-          {english ? "CODE" : "代码"}
-        </text>
-        <text
-          x="24"
-          y="34.5"
-          textAnchor="middle"
-          fill="var(--text-seal, #A8382B)"
-          fontSize={english ? "9.5" : "12"}
-          fontWeight="700"
-          fontFamily="var(--font-serif)"
-        >
-          {english ? "PROOF" : "实证"}
-        </text>
-      </svg>
-    </span>
   );
 }
 

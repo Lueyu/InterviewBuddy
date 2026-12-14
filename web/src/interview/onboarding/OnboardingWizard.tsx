@@ -1,5 +1,4 @@
 import { useContext, useEffect, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
 import {
   authApi,
   FALLBACK_DOMAIN_PACKS,
@@ -7,7 +6,6 @@ import {
   resolveActivePack,
   type DomainPackItem,
   type IndustryCategoryItem,
-  type LlmPresetItem,
   type PackTrackItem,
   type SeniorityLevelItem,
   type StarterPackPayload,
@@ -116,14 +114,6 @@ const FALLBACK_SENIORITY: SeniorityLevelItem[] = [
   { id: 'lead_mgmt', zh: '管理 / 团队负责人', en: 'Manager / Team Lead', target_level: 4.5 },
 ];
 
-const FALLBACK_PRESETS: LlmPresetItem[] = [
-  { id: 'deepseek', label: 'DeepSeek', provider: 'deepseek', base_url: 'https://api.deepseek.com/v1', default_model: 'deepseek-chat', models: [] },
-  { id: 'openai', label: 'OpenAI', provider: 'openai', base_url: 'https://api.openai.com/v1', default_model: 'gpt-4o-mini', models: [] },
-  { id: 'anthropic', label: 'Anthropic', provider: 'anthropic', base_url: 'https://api.anthropic.com/v1', default_model: 'claude-3-5-sonnet-latest', models: [] },
-  { id: 'gemini', label: 'Gemini', provider: 'gemini', base_url: 'https://generativelanguage.googleapis.com/v1beta/openai', default_model: 'gemini-2.5-flash', models: [] },
-  { id: 'custom', label: 'OpenAI 兼容', provider: 'openai', base_url: '', default_model: '', models: [], custom: true },
-];
-
 const FORMAT_BADGE_LABELS: Record<string, { zh: string; en: string }> = {
   single_choice: { zh: '单选题', en: 'Single Choice' },
   mcq: { zh: '单选题', en: 'Single Choice' },
@@ -138,7 +128,6 @@ const FORMAT_BADGE_LABELS: Record<string, { zh: string; en: string }> = {
 export function OnboardingWizard() {
   const english = useLocale() === 'en';
   const text = (zh: string, en: string) => (english ? en : zh);
-  const navigate = useNavigate();
   const session = useContext(WorkspaceSessionContext);
   const {
     state,
@@ -188,17 +177,6 @@ export function OnboardingWizard() {
   const [savingStep2, setSavingStep2] = useState(false);
   const profileTouchedRef = useRef(false);
   const hydratedWorkspaceIdRef = useRef<number | null>(null);
-
-  // Step 3 BYOK state
-  const presets = state?.llm?.presets?.length ? state.llm.presets : FALLBACK_PRESETS;
-  const [selectedPreset, setSelectedPreset] = useState<string>('deepseek');
-  const [baseUrl, setBaseUrl] = useState('https://api.deepseek.com/v1');
-  const [modelName, setModelName] = useState('deepseek-chat');
-  const [apiKey, setApiKey] = useState('');
-  const [showAdvanced, setShowAdvanced] = useState(false);
-  const [showOverrideForm, setShowOverrideForm] = useState(false);
-  const [testing, setTesting] = useState(false);
-  const [testResult, setTestResult] = useState<{ ok: boolean; message: string; latencyMs?: number } | null>(null);
 
   // Step 4 Starter Pack ceremony state
   const [starterPack, setStarterPack] = useState<StarterPackPayload | null>(null);
@@ -267,12 +245,6 @@ export function OnboardingWizard() {
         setFocusDomains(state.onboarding.focus_domains);
       }
     }
-    const matched = presets.find((p) => p.id === state.llm?.preset_id) ?? presets[0];
-    if (matched) {
-      setSelectedPreset(matched.id);
-      setBaseUrl(state.llm?.base_url || matched.base_url);
-      setModelName(state.llm?.model || matched.default_model);
-    }
   }, [state]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const activeIndustry = industries.find((ind) => ind.key === industryKey) ?? industries[0];
@@ -331,15 +303,6 @@ export function OnboardingWizard() {
     setCustomDirectionInput('');
   }
 
-  function handlePresetSelect(preset: LlmPresetItem) {
-    setSelectedPreset(preset.id);
-    if (!preset.custom) {
-      setBaseUrl(preset.base_url);
-      setModelName(preset.default_model);
-    }
-    setTestResult(null);
-  }
-
   async function handleStep2Next() {
     if (activePack.id !== "ai-engineering") {
       setStep(3); // Preserve historical profile without rewriting a frozen industry.
@@ -366,46 +329,6 @@ export function OnboardingWizard() {
       setStep(3);
     } finally {
       setSavingStep2(false);
-    }
-  }
-
-  async function handleTestAndSaveByok() {
-    const activePreset = presets.find((p) => p.id === selectedPreset) ?? presets[0];
-    if (!apiKey.trim()) {
-      setTestResult({ ok: false, message: text('请先粘贴 API Key。', 'Please paste an API key first.') });
-      return;
-    }
-    setTesting(true);
-    setTestResult(null);
-    try {
-      const res = await authApi.testWorkspaceLlm({
-        provider: activePreset?.provider || 'openai',
-        base_url: baseUrl.trim() || activePreset?.base_url || '',
-        model: modelName.trim() || activePreset?.default_model || '',
-        api_key: apiKey.trim(),
-        save_on_success: true,
-      });
-      if (res.ok) {
-        setApiKey('');
-        setTestResult({
-          ok: true,
-          latencyMs: res.latency_ms,
-          message: text(
-            `连通验证成功 · ${res.model || modelName} · 首响延迟 ${res.latency_ms} ms · 已保存`,
-            `Connected · ${res.model || modelName} · ${res.latency_ms} ms · Saved`,
-          ),
-        });
-        await refresh();
-      } else {
-        setTestResult({ ok: false, message: res.error || text('连接测试失败，请检查密钥与地址。', 'Connection test failed.') });
-      }
-    } catch (err) {
-      setTestResult({
-        ok: false,
-        message: err instanceof Error ? err.message : text('测通请求失败，请检查网络。', 'Connection check failed.'),
-      });
-    } finally {
-      setTesting(false);
     }
   }
 

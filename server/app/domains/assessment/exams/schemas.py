@@ -1,31 +1,15 @@
 """6 题型考试工作空间配置契约、AI Live 出卷 Schema 与多语言系统提示词构造。"""
 from __future__ import annotations
-from __future__ import annotations
 
-import html
 import json
 import re
 from collections.abc import Mapping
-from dataclasses import dataclass, field
 from typing import Any, Literal
-from uuid import uuid4
 
-from fastapi import HTTPException
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
-from sqlalchemy import Text, cast, func, or_, select
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from app.platform.i18n.generation import with_output_language
+from app.models import Question
 from app.platform.i18n.core import request_language
-from app.models import Exam, ExamQuestion, ImportSession, Question, Skill
-from app.models.question import SOURCE_GENERATED
-from app.domains.assessment.versions import BLANK_PLACEHOLDER_RE, question_snapshot
-from app.domains.bank.practice import bank_list_question_clause, is_private_library_question
-from app.domains.bank.experienced_pack import owned_question_clause
-from app.domains.learning.exposure import exposed_families
-from app.ai.llm.adapter import adapter as llm_adapter
-from app.ai.llm.adapter import prompt_messages
-from app.ai.llm.billing import BillingScope
-
 
 CODE_TAGS = frozenset({"code", "coding", "code-writing", "代码", "代码题", "编程", "编程题"})
 CASE_PROPOSAL_TAGS = frozenset(

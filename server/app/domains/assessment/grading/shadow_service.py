@@ -2,9 +2,9 @@
 from __future__ import annotations
 
 import argparse
+import json
 from copy import deepcopy
 from datetime import datetime, timezone
-import json
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -16,7 +16,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.ai.eval.rubric_contract import JUDGE_VERSION
 from app.ai.eval.rubric_judge import JUDGE_PROMPT_VERSION
 from app.ai.eval.shadow_metrics import MAX_STORED_SHADOW_REVIEWS, summarize_shadow_deltas
-
 from app.models import ExamQuestion
 
 
@@ -121,12 +120,12 @@ async def run_shadow_exam_review(
     Records an audit ``Trace(kind="assessment_shadow_review")`` and appends a bounded metadata
     summary onto ``Exam.summary["shadow_reviews"]`` while preserving official score fields.
     """
-    from app.models import Exam, ScoringRun
+    from app.ai.telemetry.tracing import add_span, finish_trace, start_trace
+    from app.domains.assessment.runtime_cfg import runtime_config
     from app.domains.assessment.versions import ensure_revision
     from app.domains.assessment.worker import evaluate
     from app.domains.project.runtime_cfg import model_fingerprint
-    from app.domains.assessment.runtime_cfg import runtime_config
-    from app.ai.telemetry.tracing import add_span, finish_trace, start_trace
+    from app.models import Exam, ScoringRun
 
     exam = await session.scalar(
         select(Exam).where(Exam.id == exam_id, Exam.workspace_id == workspace.id)
@@ -313,7 +312,6 @@ async def list_shadow_reviews(
 
 
 def main() -> int:
-    import asyncio
     import sys
 
     server_dir = str(Path(__file__).resolve().parents[4])

@@ -10,15 +10,10 @@ import {
   requiresLocalLogin,
   selectLocalWorkspace,
   switchLocalWorkspace,
-  workspaceLogin,
 } from './localTransport';
 import type { SendFeedback } from './feedback';
 
-export { requiresLocalLogin, workspaceLogin };
-
-export function hasOriginalBank() {
-  return localWorkspace() !== 'linzhou';
-}
+export { requiresLocalLogin };
 
 export function workspaceStorageKey(key: string): string {
   const workspace = getWorkspace();
@@ -507,10 +502,6 @@ export function startLiveExamTask(payload: CreateLiveExamTaskPayload): Promise<B
 
 export function listTasks(limit = 40, signal?: AbortSignal): Promise<TaskCenterListResponse> {
   return api.get<TaskCenterListResponse>(`/tasks?limit=${limit}`, signal);
-}
-
-export function getTask(taskId: string, signal?: AbortSignal): Promise<BackgroundTaskItem> {
-  return api.get<BackgroundTaskItem>(`/tasks/${encodeURIComponent(taskId)}`, signal);
 }
 
 export function cancelTask(taskId: string): Promise<BackgroundTaskItem> {
@@ -1169,29 +1160,4 @@ export async function runShadowReview(
 
 export async function getShadowReviews(examId: number): Promise<ShadowReviewsResponse> {
   return api.get<ShadowReviewsResponse>(`/exams/${examId}/shadow-reviews`);
-}
-
-// ---------- hooks ----------
-
-import { useEffect, useState } from 'react';
-
-/** Remote data is never replaced by demo or stale data. */
-export function useApi<T>(path: string | null, _fallback?: T): { data: T | undefined; loading: boolean; error: string | null } {
-  const [data, setData] = useState<T | undefined>(undefined);
-  const [loading, setLoading] = useState(!!path);
-  const [error, setError] = useState<string | null>(null);
-  useEffect(() => {
-    setData(undefined);
-    setError(null);
-    if (!path) { setLoading(false); return; }
-    let alive = true;
-    setLoading(true);
-    api.get<T>(path)
-      .then((d) => { if (alive) { setData(d); setError(null); } })
-      .catch((e) => { if (alive) { setData(undefined); setError(String(e.message || e)); } })
-      .finally(() => { if (alive) setLoading(false); });
-    return () => { alive = false; };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [path]);
-  return { data, loading, error };
 }

@@ -2,37 +2,24 @@
 from __future__ import annotations
 
 import html
-import json
 import re
-from collections.abc import Mapping
 from dataclasses import dataclass, field
-from typing import Any, Literal
 from uuid import uuid4
 
 from fastapi import HTTPException
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
-from sqlalchemy import Text, cast, func, or_, select
-
-from app.platform.i18n.generation import with_output_language
-from app.platform.i18n.core import request_language
-from app.models import Exam, ExamQuestion, ImportSession, Question, Skill
-from app.models.question import SOURCE_GENERATED
-from app.domains.assessment.versions import BLANK_PLACEHOLDER_RE, question_snapshot
-from app.domains.bank.practice import bank_list_question_clause, is_private_library_question
-from app.domains.bank.experienced_pack import owned_question_clause
-from app.domains.learning.exposure import exposed_families
-from app.ai.llm.adapter import adapter as llm_adapter
-from app.ai.llm.adapter import prompt_messages
-from app.ai.llm.billing import BillingScope
+from pydantic import ValidationError
+from sqlalchemy import or_, select
 
 from app.domains.assessment.exams.normalizer import normalize_live_question_item
 from app.domains.assessment.exams.schemas import (
-    QuestionFormat,
-    CASE_PROPOSAL_TAGS,
-    CODE_TAGS,
     InterviewExamConfig,
     LiveExamQuestionSchema,
+    QuestionFormat,
 )
+from app.domains.assessment.versions import BLANK_PLACEHOLDER_RE, question_snapshot
+from app.models import Question, Skill
+from app.models.question import SOURCE_GENERATED
+
 
 @dataclass(frozen=True)
 class LiveValidationOutcome:
