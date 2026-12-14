@@ -308,7 +308,7 @@ export function TaskCenterDrawer() {
             <div className="cp-tc-log-head">
               <h4>
                 {running && <span className="cp-live-dot" aria-hidden="true" />}
-                {label("AI 实时思考与流式日志", "Live AI thinking & stream log")}
+                {label("任务进度记录", "Task progress")}
               </h4>
               {task.thinking_log.length > 0 && (
                 <button
@@ -316,7 +316,7 @@ export function TaskCenterDrawer() {
                   className="cp-task-link-btn"
                   onClick={() => {
                     const joined = task.thinking_log
-                      .map((entry) => `[${formatClock(entry.ts_ms)}] (${entry.kind}) ${entry.text}`)
+                      .map((entry) => `[${formatClock(entry.ts_ms)}] ${entry.text}`)
                       .join("\n");
                     void copyLogText(joined).then((ok) => {
                       if (ok) {
@@ -333,7 +333,7 @@ export function TaskCenterDrawer() {
             <div className="cp-tc-thinking-log" ref={logContainerRef}>
               {task.thinking_log.length === 0 ? (
                 <p className="cp-exam-thinking-empty">
-                  {label("暂无思考流记录。", "No streaming trace recorded yet.")}
+                  {label("暂无进度记录。", "No progress recorded yet.")}
                 </p>
               ) : (
                 task.thinking_log.map((entry, idx) => (
@@ -466,7 +466,7 @@ export function TaskCenterDrawer() {
               onClick={() => selectTask(task.id)}
             >
               {running
-                ? label("查看思考流 →", "View thinking →")
+                ? label("查看进度 →", "View progress →")
                 : label("查看详情 →", "Inspect →")}
             </button>
           )}
@@ -567,8 +567,8 @@ export function TaskCenterDrawer() {
                     <h2>{label("任务与消息中心", "Task & Message Center")}</h2>
                     <small>
                       {label(
-                        "统一追踪后台任务、AI 思考流与结构化错误",
-                        "Track background tasks, AI thinking streams & errors",
+                        "查看后台任务进度和失败原因",
+                        "Track background tasks and errors",
                       )}
                     </small>
                   </div>

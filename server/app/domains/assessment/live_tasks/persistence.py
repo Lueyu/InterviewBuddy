@@ -287,13 +287,13 @@ async def finalize_or_fail_live_exam_run(
         exam_id = int(exam_detail["id"])
 
     persist_ms = int((time.monotonic() - t_persist) * 1000)
-    stages = _mark_stage(stages, "persisting", "done", detail=f"Exam #{exam_id}", duration_ms=persist_ms)
+    stages = _mark_stage(stages, "persisting", "done", detail="", duration_ms=persist_ms)
     append_log(
         "done",
         (
-            f"Paper ready (Exam #{exam_id}). Click Start Exam whenever you're ready."
+            "Paper ready. The timer has started."
             if english
-            else f"试卷已就绪（试卷 #{exam_id}），可随时点击「立即开考」。"
+            else "试卷已就绪，已开始计时。"
         ),
     )
     diag_outcome = (

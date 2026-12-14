@@ -1,60 +1,26 @@
-"""AI Live 组卷单批次流式请求、思维链推流与完成题目增量推送。"""
+"""AI Live 组卷单批次流式请求，进度通知仅包含完成数量。"""
 from __future__ import annotations
-import asyncio
-import datetime as dt
 import json
 import time
-from collections.abc import AsyncIterator, Callable
-from contextlib import suppress
+from collections.abc import Callable
 from typing import Any
-from uuid import uuid4
 
-from fastapi import HTTPException
-from sqlalchemy import delete, func, select, update
-from sqlalchemy.ext.asyncio import AsyncSession
-
-from app.platform.errors import (
-    StructuredHttpError,
-    build_error_object,
-    classify_llm_error,
-    sanitize_upstream_text,
-)
-from app import db as app_db
 from app.platform.i18n.generation import with_output_language
-from app.platform.i18n.core import Locale, request_language, using_language
-from app.models.app_setting import AppSetting
-from app.models.assessment import ScoringRun
-from app.models.background_task import BackgroundTask
-from app.models.exam import Exam
-from app.models.podcast import PodcastEpisode
-from app.models.project import Project
-from app.models.project_analysis import ProjectAnalysis
-from app.models.question import Question
-from app.models.system_diagnostic import SystemDiagnostic
-from app.models.workspace import Workspace
-from app.ai.telemetry.http_middleware import current_correlation_id
-from app.ai.telemetry.diagnostics import record_diagnostic, record_user_action, redact_sensitive_text
+from app.ai.telemetry.diagnostics import redact_sensitive_text
 from app.domains.assessment.exams import (
     InterviewExamConfig,
     LiveExamPaperSchema,
     QuestionFormat,
-    _resolve_live_skill,
     build_live_exam_system_prompt,
-    fill_missing_live_questions_from_bank,
-    resolve_live_exam_llm_config,
-    validate_and_build_live_question_detailed,
 )
 from app.ai.llm.adapter import adapter as llm_adapter
 from app.ai.llm.adapter import prompt_messages
 from app.ai.llm.dialect import resolve_dialect
-from app.platform.security.outbound import OutboundPolicyError
-from app.ai.llm.billing import BillingScope, BudgetPolicyError
+from app.ai.llm.billing import BillingScope
 from app.ai.llm.structured_output import _is_endpoint_schema_unsupported, _mark_endpoint_schema_unsupported, compile_strict_response_format, extract_json_text
 
-from app.domains.assessment.live_tasks.state import (
-    _IncrementalQuestionScanner,
-    _publish,
-)
+from app.domains.assessment.live_tasks.state import _IncrementalQuestionScanner
+
 
 def _extract_questions_list(raw_content: str) -> list[dict[str, Any]]:
     """Extract question dicts from full JSON or gracefully salvage individual JSON objects."""
@@ -85,8 +51,7 @@ async def _stream_single_batch(
     round_idx: int,
     batch_idx: int,
     remaining_deadline_sec: float,
-    on_reasoning_line: Callable[[str], Any],
-    on_question_seen: Callable[[dict[str, Any]], Any],
+    on_question_seen: Callable[[], Any],
 ) -> tuple[list[dict[str, Any]], Any, dict[str, Any] | None, dict[str, Any]]:
     """Run one streaming LLM call for a bounded batch of questions (with schema/non-stream fallbacks)."""
     batch_total = sum(batch_mix.values())
@@ -131,31 +96,11 @@ async def _stream_single_batch(
             compiled_response_format = None
 
     scanner = _IncrementalQuestionScanner()
-    reasoning_buf = ""
-    raw_reasoning_parts: list[str] = []
-    raw_reasoning_bytes = 0
-    last_reasoning_emit = 0.0
-
-    async def handle_reasoning(delta: str) -> None:
-        nonlocal reasoning_buf, last_reasoning_emit, raw_reasoning_bytes
-        if not delta:
-            return
-        if raw_reasoning_bytes < 65_536:
-            raw_reasoning_parts.append(delta)
-            raw_reasoning_bytes += len(delta.encode("utf-8", errors="ignore"))
-        reasoning_buf += delta
-        now_m = time.monotonic()
-        if len(reasoning_buf) >= 90 or (now_m - last_reasoning_emit >= 1.2 and len(reasoning_buf) >= 24):
-            clean = sanitize_upstream_text(reasoning_buf, max_len=180)
-            reasoning_buf = ""
-            last_reasoning_emit = now_m
-            if clean:
-                await on_reasoning_line(clean)
 
     async def handle_content(delta: str) -> None:
         items = scanner.feed(delta)
-        for obj in items:
-            await on_question_seen(obj)
+        for _ in items:
+            await on_question_seen()
 
     per_call_timeout = max(35.0, min(180.0, remaining_deadline_sec))
     scope_tag = f"ai_live_task:{task_id}:r{round_idx}b{batch_idx}"
@@ -171,7 +116,6 @@ async def _stream_single_batch(
         timeout=per_call_timeout,
         total_timeout=per_call_timeout,
         first_content_timeout=min(90.0, per_call_timeout),
-        on_reasoning=handle_reasoning,
         on_content=handle_content,
         billing_scope=BillingScope(workspace_id, scope_tag),
     )
@@ -189,16 +133,9 @@ async def _stream_single_batch(
             timeout=per_call_timeout,
             total_timeout=per_call_timeout,
             first_content_timeout=min(90.0, per_call_timeout),
-            on_reasoning=handle_reasoning,
             on_content=handle_content,
             billing_scope=BillingScope(workspace_id, f"{scope_tag}:json_obj"),
         )
-
-    # Flush trailing reasoning text
-    if reasoning_buf.strip():
-        clean = sanitize_upstream_text(reasoning_buf, max_len=180)
-        if clean:
-            await on_reasoning_line(clean)
 
     # If streaming returned content OR partially scanned items even before truncation, salvage them!
     raw_items: list[dict[str, Any]] = []
@@ -242,7 +179,6 @@ async def _stream_single_batch(
         "cost_cny": call_meta.get("cost_cny"),
         "cost_basis": call_meta.get("cost_basis"),
         "raw_content": redact_sensitive_text(res.content or scanner._buf or ""),
-        "raw_reasoning": redact_sensitive_text("".join(raw_reasoning_parts)),
         "extracted_count": len(raw_items),
         "ok": bool(res.ok),
         "error": res.error if not res.ok else None,

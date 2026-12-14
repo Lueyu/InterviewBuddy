@@ -111,7 +111,7 @@ async def list_unified_workspace_tasks(
             "source": "exam_scoring",
             "kind": "exam_scoring",
             "status": st,
-            "title": (f"Exam scoring · #{sr.exam_id}" if english else f"答卷自动评分 · #{sr.exam_id}"),
+            "title": ("Exam scoring" if english else "答卷自动评分"),
             "stage": stage_lbl,
             "progress_pct": 100 if st == "completed" else (55 if st == "running" else 0),
             "target_count": 0,

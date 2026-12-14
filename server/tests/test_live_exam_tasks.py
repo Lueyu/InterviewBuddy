@@ -236,7 +236,7 @@ async def test_sync_ai_live_exam_does_not_deadlock_with_real_agent_metric(
 
 
 @pytest.mark.asyncio
-async def test_async_live_exam_streams_thinking_and_persists_exam(
+async def test_async_live_exam_streams_safe_progress_and_persists_exam(
     db_session, test_workspace, session_override, monkeypatch
 ):
     study = StudySession(workspace_id=test_workspace.id, title="Live streaming exam chat")
@@ -313,7 +313,14 @@ async def test_async_live_exam_streams_thinking_and_persists_exam(
         assert final_payload["result_url"] == f"/exam/{final_payload['result_exam_id']}"
         log_kinds = {entry["kind"] for entry in final_payload["thinking_log"]}
         assert "plan" in log_kinds
-        assert "reasoning" in log_kinds or "stream" in log_kinds
+        assert "stream" in log_kinds
+        assert "reasoning" not in log_kinds
+        for _event, payload in events:
+            public = json.dumps(payload, ensure_ascii=False)
+            assert "分析主题 RAG 检索" not in public
+            assert "RAG 检索召回优化问题" not in public
+            assert "并发任务编排容错方案" not in public
+            assert "Exam #" not in public and "试卷 #" not in public
 
         # Persisted exam is immediately loadable
         exam_res = await http.get(f"exams/{final_payload['result_exam_id']}")
@@ -630,3 +637,21 @@ async def test_unified_task_list_retry_and_restart_recovery(
         done_task = (await http.get(f"tasks/{new_id}")).raise_for_status().json()
         assert done_task["status"] == "completed"
         assert done_task["result_exam_id"] is not None
+
+def test_legacy_task_progress_does_not_expose_private_generation_or_exam_identifiers():
+    task = BackgroundTask(
+        id="legacy", kind=BackgroundTask.KIND_AI_LIVE_EXAM, status="completed",
+        stages_json=[{"key": "persisting", "status": "done", "detail": "Exam #928"}],
+        thinking_log=[
+            {"kind": "plan", "text": "2 questions", "ts_ms": 0},
+            {"kind": "reasoning", "text": "private deliberation", "ts_ms": 1},
+            {"kind": "stream", "text": "unreleased title", "ts_ms": 2},
+            {"kind": "validate", "text": "invalid value: unreleased title", "ts_ms": 3},
+            {"kind": "done", "text": "Exam #928", "ts_ms": 4},
+        ],
+    )
+    public = live_exam_tasks.serialize_background_task(task)
+    assert [x["kind"] for x in public["thinking_log"]] == ["plan"]
+    assert not public["stages"][0]["detail"]
+    assert task.stages_json[0]["detail"] == "Exam #928"
+    assert len(task.thinking_log) == 5

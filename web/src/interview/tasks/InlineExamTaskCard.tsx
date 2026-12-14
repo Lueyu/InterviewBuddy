@@ -214,7 +214,7 @@ export function InlineExamTaskCard({
               className="cp-task-link-btn"
               onClick={() => openDrawer(isFailed ? "errors" : "all", task.id)}
             >
-              {label("查看思考流详情", "Inspect details")} ↗
+              {label("查看进度详情", "Inspect details")} ↗
             </button>
             <button
               type="button"
@@ -368,7 +368,7 @@ export function InlineExamTaskCard({
             onClick={() => setThinkingExpanded((v) => !v)}
           >
             <span className="cp-live-dot" aria-hidden="true" />
-            <span>{label("AI 实时思考与流式出题过程", "Live AI thinking & streaming trace")}</span>
+            <span>{label("组卷与校验进度", "Paper generation and checks")}</span>
             {task.model_name && <code className="cp-task-model-tag">{task.model_name}</code>}
             <Icon
               name="chevron"

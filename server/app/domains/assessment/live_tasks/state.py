@@ -275,6 +275,24 @@ def _elapsed_ms_for(row: BackgroundTask) -> int:
 def serialize_background_task(row: BackgroundTask) -> dict[str, Any]:
     active = row.status in (BackgroundTask.STATUS_QUEUED, BackgroundTask.STATUS_RUNNING)
     can_retry = row.status in (BackgroundTask.STATUS_FAILED, BackgroundTask.STATUS_CANCELLED)
+    stages = list(row.stages_json or [])
+    log = list(row.thinking_log or [])
+    if row.kind == BackgroundTask.KIND_AI_LIVE_EXAM:
+        # Older rows contain free-form model reasoning, question titles and unvalidated values.
+        # Serve only known safe entries. Do not mutate the underlying historical snapshots.
+        log = [
+            {"ts_ms": entry.get("ts_ms", 0), "kind": entry["kind"], "text": entry.get("text", "")}
+            for entry in log
+            if isinstance(entry, dict) and (
+                entry.get("kind") in ("plan", "repair", "cancelled")
+                or (entry.get("progress_only") is True and entry.get("kind") in
+                    ("stream", "validate", "persist", "done", "error"))
+            )
+        ]
+        stages = [
+            {**stage, "detail": ""} if stage.get("key") == "persisting" else stage
+            for stage in stages if isinstance(stage, dict)
+        ]
     result_url = f"/exam/{row.result_exam_id}" if row.result_exam_id else None
     return {
         "id": row.id,
@@ -294,8 +312,8 @@ def serialize_background_task(row: BackgroundTask) -> dict[str, Any]:
         "origin_session_id": row.origin_session_id,
         "result_exam_id": row.result_exam_id,
         "result_url": result_url,
-        "stages": list(row.stages_json or []),
-        "thinking_log": list(row.thinking_log or []),
+        "stages": stages,
+        "thinking_log": log,
         "error_detail": row.error_detail,
         "can_cancel": active,
         "can_retry": can_retry,
