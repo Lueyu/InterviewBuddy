@@ -181,7 +181,9 @@ export function ModelPickerButton({
   const label = (zh: string, en: string) => (english ? en : zh);
   const mobile = useIsMobile();
   const { isOwner } = useWorkspaceSession();
-  const storageKey = workspaceStorageKey(`cp-chat-model:${sessionId ?? "new"}`);
+  // A choice made before the first message belongs to this draft, not every future chat.
+  const storageKey = sessionId == null ? null : workspaceStorageKey(`cp-chat-model:${sessionId}`);
+  const draftModelRef = useRef<string | null>(null);
 
   const queryClient = useOptionalQueryClient();
   const [open, setOpen] = useState(false);
@@ -223,7 +225,8 @@ export function ModelPickerButton({
     const onModelUpdated = (ev: Event) => {
       const detail = (ev as CustomEvent<{ modelId?: string }>).detail;
       if (detail && typeof detail.modelId === "string") {
-        writeStoredModel(storageKey, detail.modelId);
+        if (storageKey) writeStoredModel(storageKey, detail.modelId);
+        else draftModelRef.current = detail.modelId;
       }
       if (!queryClient) {
         void refetchModels();
@@ -283,9 +286,14 @@ export function ModelPickerButton({
   }, [modelsQuery.isError, isOwner]);
 
   useEffect(() => {
-    if (!loaded || models.length === 0) return;
+    if (storageKey) draftModelRef.current = null;
+    if (!loaded) return;
+    if (models.length === 0) {
+      if (selectedModelRef.current) onSelectModelRef.current(null);
+      return;
+    }
 
-    const savedId = readStoredModel(storageKey);
+    const savedId = storageKey ? readStoredModel(storageKey) : draftModelRef.current;
     const findModel = (target?: string | null) =>
       target ? models.find((m) => m.id === target || m.model === target) : undefined;
 
@@ -346,7 +354,8 @@ export function ModelPickerButton({
   }, [open]);
 
   function pick(option: ModelOption) {
-    writeStoredModel(storageKey, option.id);
+    if (storageKey) writeStoredModel(storageKey, option.id);
+    else draftModelRef.current = option.id;
     onSelectModel(option);
     setOpen(false);
   }

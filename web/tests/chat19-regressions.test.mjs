@@ -570,6 +570,18 @@ test("ModelPickerButton preserves chosen kimi-k3.1-pro across new->sessionId tra
       await new Promise((r) => setTimeout(r, 20));
     });
     assert.equal(picked?.id, "gateway::kimi-k3.1-pro", "Must not revert to default deepseek-chat during session load");
+
+    await act(async () => {
+      view.update(renderPicker(99, "gateway::kimi-k3.1-pro"));
+    });
+    await act(async () => {
+      view.update(renderPicker(undefined, null));
+    });
+    assert.equal(picked?.id, "gateway::deepseek-chat", "a new chat must use the configured default");
+    await act(async () => {
+      view.update(renderPicker(99, "gateway::kimi-k3.1-pro"));
+    });
+    assert.equal(picked?.id, "gateway::kimi-k3.1-pro", "history keeps the model used in that chat");
   } finally {
     if (view) await act(async () => view.unmount());
     env.cleanup();
