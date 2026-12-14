@@ -384,3 +384,18 @@ test("mobile-native.css enforces anti-zoom 16px inputs, >=44px touch targets, 56
   assert.match(css, /data-cp-mobile-keyboard="open"/, "Must auto-hide bottom tab bar and mini podcast bar when soft keyboard opens");
   assert.match(css, /\.podcast-mini\s*\{[^}]*height:\s*56px;/, "Must dock global mini podcast bar at 56px above bottom tab bar");
 });
+
+test("mobile deck and public carousel keep their tiny visual dots inside stable touch targets", async () => {
+  const css = await readFile(new URL("../src/interview/mobile/mobile-native.css", import.meta.url), "utf8");
+  const home = await readFile(new URL("../src/public/public.css", import.meta.url), "utf8");
+  const kit = await readFile(new URL("../src/interview/kit/kit.css", import.meta.url), "utf8");
+  for (const [source, selector] of [[css, ".cp-m-swipe-dot"], [home, ".ib-tw-dot"]]) {
+    const rule = source.split(selector + " {")[1].split("}")[0];
+    assert.match(rule, /width:\s*44px/);
+    assert.match(rule, /height:\s*44px/);
+    assert.ok(source.includes(selector + "::before"));
+  }
+  assert.match(home, /\.ib-tw-measure\s*\{[^}]*visibility:\s*hidden/);
+  assert.match(kit, /\.cp-dialog-panel\s*\{[^}]*max-height:[^}]*overflow-y:\s*auto/);
+  assert.match(css, /\.cp-dialog-actions [^{]+\{[^}]*min-height:\s*44px/);
+});

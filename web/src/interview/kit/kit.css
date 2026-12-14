@@ -1155,6 +1155,11 @@
 
 .interview-app .cp-dialog-panel {
   width: 100%;
+  box-sizing: border-box;
+  max-height: 100%;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
   max-width: 420px;
   padding: 20px;
   border-radius: var(--cp-radius-lg);
@@ -1217,6 +1222,7 @@
 
 .interview-app .cp-dialog-actions {
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-end;
   gap: 8px;
   margin-top: 18px;

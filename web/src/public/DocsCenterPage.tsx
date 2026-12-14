@@ -138,7 +138,7 @@ export default function DocsCenterPage() {
                 onClick={() => setSearchOpen(true)}
               >
                 <SearchIcon size={12} />
-                <span>{text('搜索文档 Ctrl+K', 'Search Ctrl+K')}</span>
+                <span>{text('搜索文档', 'Search docs')}</span>
               </button>
             </div>
             <div className="ib-docs-mobile-pills">

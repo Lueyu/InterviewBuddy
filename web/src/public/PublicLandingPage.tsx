@@ -107,7 +107,7 @@ export default function PublicLandingPage() {
   const [theme] = useEditorialTheme();
   const text = (zh: string, en: string) => (english ? en : zh);
 
-  // 1. Anchored-Prefix + Single-Line Locked-Height Typewriter State
+  // Reserve the tallest localized line when the typewriter wraps.
   const [sloganIdx, setSloganIdx] = useState(0);
   const currentFullLine = english
     ? TYPEWRITER_SLOGANS[sloganIdx].lineEn
@@ -361,11 +361,19 @@ Dynamic plugin execution is currently frozen (read-only).`,
                   data-testid="ib-hero-typewriter"
                   data-slogan-index={sloganIdx}
                 >
+                  {TYPEWRITER_SLOGANS.map((item) => (
+                    <span
+                      key={item.tagEn}
+                      className="ib-tw-measure"
+                      aria-hidden="true"
+                      data-line={english ? item.lineEn : item.lineZh}
+                    />
+                  ))}
                   <span className="ib-tw-dynamic-text">
                     {visibleSloganText || '\u200B'}
+                    <span className="ib-tw-cursor" aria-hidden="true" />
                     {phase === 'hold' && <RedPenUnderline />}
                   </span>
-                  <span className="ib-tw-cursor" aria-hidden="true" />
                 </span>
               </h1>
 
