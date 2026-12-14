@@ -167,8 +167,8 @@ export function ExamConfiguration({
 }) {
   const copy = useCopy();
   const isMobile = useIsMobile();
+  const mobileError = useRef<HTMLDivElement>(null);
   const navigate = useNavigate();
-  const [quickUnavailable, setQuickUnavailable] = useState(false);
   const [mobileExamMode, setMobileExamMode] = useState<"cards" | "voice">("cards");
   const [mobileVoiceMinutes, setMobileVoiceMinutes] = useState<10 | 15 | 25>(15);
   const [startingDeckId, setStartingDeckId] = useState<string | null>(null);
@@ -220,6 +220,9 @@ export function ExamConfiguration({
   }, [setsQuery.data, setsQuery.error]);
   const [starting, setStarting] = useState(false);
   const [error, setError] = useState<ErrorLike>(null);
+  useEffect(() => {
+    if (isMobile && error) mobileError.current?.scrollIntoView?.({ block: "center" });
+  }, [isMobile, error]);
   const [llmErrorCode, setLlmErrorCode] = useState<string | null>(null);
   const activeRequest = useRef(false);
   const lastRequest = useRef<{ signature: string; key: string }>();
@@ -280,6 +283,39 @@ export function ExamConfiguration({
     setLlmErrorCode(null);
   };
 
+  // A lost response must not create a second timed paper on either entry point.
+  async function creationKey(body: object) {
+    const signature = JSON.stringify(body);
+    let key = lastRequest.current?.signature === signature ? lastRequest.current.key : undefined;
+    const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(signature));
+    const fingerprint = Array.from(new Uint8Array(bytes)).join(".");
+    try {
+      const [storedFingerprint, storedKey] = (sessionStorage.getItem(storageKey) ?? "").split(
+        ":",
+      );
+      if (storedFingerprint === fingerprint && storedKey) key = storedKey;
+    } catch {
+      /* In-memory request identity covers retries on this page. */
+    }
+    key ??= crypto.randomUUID();
+    lastRequest.current = { signature, key };
+    try {
+      sessionStorage.setItem(storageKey, fingerprint + ":" + key);
+    } catch {
+      /* Optional storage. */
+    }
+    return key;
+  }
+
+  function clearCreationKey() {
+    try {
+      sessionStorage.removeItem(storageKey);
+    } catch {
+      /* Optional storage. */
+    }
+    lastRequest.current = undefined;
+  }
+
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (activeRequest.current || totalCount < 1 || (source === "interview_set" && !selectedSet)) {
@@ -311,26 +347,8 @@ export function ExamConfiguration({
         interview_set_id: selectedSet && source === "interview_set" ? selectedSet.id : null,
       },
     };
-    const signature = JSON.stringify(body);
-    let key = lastRequest.current?.signature === signature ? lastRequest.current.key : undefined;
     try {
-      const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(signature));
-      const fingerprint = Array.from(new Uint8Array(bytes)).join(".");
-      try {
-        const [storedFingerprint, storedKey] = (sessionStorage.getItem(storageKey) ?? "").split(
-          ":",
-        );
-        if (storedFingerprint === fingerprint && storedKey) key = storedKey;
-      } catch {
-        /* In-memory request identity covers retries on this page. */
-      }
-      key ??= crypto.randomUUID();
-      lastRequest.current = { signature, key };
-      try {
-        sessionStorage.setItem(storageKey, fingerprint + ":" + key);
-      } catch {
-        /* Optional storage. */
-      }
+      const key = await creationKey(body);
       if (source === "ai_live") {
         const createdTask = await launchLiveExamTask({
           question_count: totalCount,
@@ -338,12 +356,7 @@ export function ExamConfiguration({
           idempotency_key: key,
           interview_agent: body.interview_agent,
         });
-        try {
-          sessionStorage.removeItem(storageKey);
-        } catch {
-          /* Optional storage. */
-        }
-        lastRequest.current = undefined;
+        clearCreationKey();
         setLaunchedTaskId(createdTask.id);
         setLaunchedFallbackTask(createdTask);
         if (onLiveExamStarted) {
@@ -352,12 +365,7 @@ export function ExamConfiguration({
         return;
       }
       const attempt = await api.post<Attempt>("/exams", { ...body, idempotency_key: key });
-      try {
-        sessionStorage.removeItem(storageKey);
-      } catch {
-        /* Optional storage. */
-      }
-      lastRequest.current = undefined;
+      clearCreationKey();
       invalidateExamState(queryClient);
       navigate(examHref(attempt.id, attempt.status !== "ACTIVE"));
     } catch (failure) {
@@ -373,12 +381,7 @@ export function ExamConfiguration({
           );
         }
         if (failure.status >= 400 && failure.status < 500) {
-          try {
-            sessionStorage.removeItem(storageKey);
-          } catch {
-            /* Optional storage. */
-          }
-          lastRequest.current = undefined;
+          clearCreationKey();
         }
       }
     } finally {
@@ -411,32 +414,29 @@ export function ExamConfiguration({
     ? tasks.find((item) => item.id === launchedTaskId) ?? launchedFallbackTask
     : null;
 
-  async function startMobileFlashcardRetest(opts?: {
-    id?: string;
-    count?: number;
-    minutes?: number;
-    types?: CanonicalQuestionFormat[];
-  }) {
+  type QuickPaper = {
+    id: string;
+    count: number;
+    minutes: number;
+    types: CanonicalQuestionFormat[];
+  };
+  async function startMobileFlashcardRetest(deck: QuickPaper) {
     if (activeRequest.current || starting) return;
     activeRequest.current = true;
     setStarting(true);
-    setStartingDeckId(opts?.id ?? "weakness-3");
+    setStartingDeckId(deck.id);
     setError("");
     setLlmErrorCode(null);
-    setQuickUnavailable(false);
-    const qCount = opts?.count ?? 3;
-    const durMins = opts?.minutes ?? 10;
-    const qTypes: CanonicalQuestionFormat[] = opts?.types ?? ["open", "spot_bug", "single_choice"];
     const mobileBody = {
       kind: "bank_exam",
-      question_count: qCount,
-      duration_minutes: durMins,
+      question_count: deck.count,
+      duration_minutes: deck.minutes,
       interview_agent: {
         mode: "test" as ExamMode,
         source: "bank" as ExamSource,
-        question_types: qTypes,
+        question_types: deck.types,
         question_mix: null,
-        duration_minutes: durMins,
+        duration_minutes: deck.minutes,
         difficulty: null,
         origin_session_id: positiveId(sessionId) ?? null,
         topic: query.trim(),
@@ -446,17 +446,16 @@ export function ExamConfiguration({
     try {
       const attempt = await api.post<Attempt>("/exams", {
         ...mobileBody,
-        idempotency_key: crypto.randomUUID(),
+        idempotency_key: await creationKey(mobileBody),
       });
+      clearCreationKey();
       invalidateExamState(queryClient);
       navigate(examHref(attempt.id, attempt.status !== "ACTIVE"));
     } catch (failure) {
-      const problem = normalizeError(failure, errorMessage(failure));
-      if (problem.status === 409 && problem.code === "CONFLICT") {
-        setQuickUnavailable(true);
-      } else {
-        setError(problem);
+      if (failure instanceof ApiError && failure.status >= 400 && failure.status < 500) {
+        clearCreationKey();
       }
+      setError(normalizeError(failure, errorMessage(failure)));
     } finally {
       activeRequest.current = false;
       setStarting(false);
@@ -475,26 +474,20 @@ export function ExamConfiguration({
     const quickDecks: Array<{
       id: string;
       badge: string;
-      meta: string;
       title: string;
       points: string[];
       cta: string;
       primary?: boolean;
-      kind: "exam" | "voice";
-      count?: number;
-      minutes?: number;
-      types?: CanonicalQuestionFormat[];
       testId: string;
-    }> = [
+    } & ({ kind: "voice" } | ({ kind: "exam" } & QuickPaper))> = [
       {
         id: "weakness-3",
-        badge: copy("今日推荐", "Today"),
-        meta: copy("3 题 · 8m", "3 Qs · 8m"),
-        title: copy("薄弱项三题速测", "3-Card Weakness Check"),
+        badge: copy("题库速测", "Quick test"),
+        title: copy("三题限时练习", "3-Question Check"),
         points: [
-          copy("2 道核心简答 + 1 道排错", "2 open drills + 1 trap diagnosis"),
-          copy("支持语音口述或点击作答", "Voice or tap to answer"),
-          copy("完卷即更新能力坐标", "Updates competency radar"),
+          copy("从简答、排错或单选中抽题", "Open, diagnosis or single choice"),
+          copy("按题型输入答案或点选", "Type or tap to answer"),
+          copy("交卷后查看评分进度", "Track grading after submission"),
         ],
         cta: copy("开始刷卡 →", "Start cards →"),
         primary: true,
@@ -507,8 +500,7 @@ export function ExamConfiguration({
       {
         id: "voice-15",
         badge: copy("口述实战", "Voice Live"),
-        meta: copy(`${mobileVoiceMinutes} 分钟`, `${mobileVoiceMinutes} min`),
-        title: copy("真人语音模拟面", "Voice Mock Interview"),
+        title: copy("语音模拟面试", "Voice Mock Interview"),
         points: [
           copy("逐轮追问，随时开口打断", "Live follow-ups with barge-in"),
           copy("没麦克风也可切换打字", "Type fallback anytime"),
@@ -521,11 +513,10 @@ export function ExamConfiguration({
       {
         id: "debug-3",
         badge: copy("情境排错", "Diagnosis"),
-        meta: copy("3 题 · 8m", "3 Qs · 8m"),
         title: copy("高频排错与辨析", "Trap & Concept Drill"),
         points: [
-          copy("优先抽取单选 / 多选 / 隐患排错", "Prioritizes choice & trap questions"),
-          copy("通勤单手点选，也支持语音口述", "One-hand tap or voice answer"),
+          copy("从单选、多选或排错中抽题", "Choice or diagnosis questions"),
+          copy("题库不足时可换一套", "Pick another deck if needed"),
         ],
         cta: copy("开始刷卡 →", "Start cards →"),
         kind: "exam",
@@ -537,10 +528,9 @@ export function ExamConfiguration({
       {
         id: "sprint-5",
         badge: copy("综合冲刺", "Sprint"),
-        meta: copy("5 题 · 12m", "5 Qs · 12m"),
         title: copy("五题综合摸底", "5-Card Quick Sprint"),
         points: [
-          copy("覆盖核心能力域高频题", "Covers core domain topics"),
+          copy("从简答、选择或排错中抽题", "Open, choice or diagnosis questions"),
           copy("左右滑切题 · 随时标星", "Swipe cards · flag to review"),
         ],
         cta: copy("开始刷卡 →", "Start cards →"),
@@ -578,11 +568,15 @@ export function ExamConfiguration({
             data-testid="mobile-exam-tab-voice"
             onClick={() => setMobileExamMode("voice")}
           >
-            {copy("真人语音面", "Voice Mock")}
+            {copy("语音模拟面", "Voice Mock")}
           </button>
         </div>
 
-        <ErrorNotice error={error} />
+        {error && (
+          <div ref={mobileError}>
+            <ErrorNotice error={error} />
+          </div>
+        )}
 
         {mobileExamMode === "cards" ? (
           <>
@@ -605,7 +599,11 @@ export function ExamConfiguration({
                       <span className={`cp-m-card-badge${deck.primary ? " is-seal" : ""}`}>
                         {deck.badge}
                       </span>
-                      <span className="cp-m-card-mono cp-tabular">{deck.meta}</span>
+                      <span className="cp-m-card-mono cp-tabular">
+                        {deck.kind === "exam"
+                          ? copy(`${deck.count} 题 · ${deck.minutes} 分钟`, `${deck.count} Qs · ${deck.minutes} min`)
+                          : copy(`${mobileVoiceMinutes} 分钟`, `${mobileVoiceMinutes} min`)}
+                      </span>
                     </div>
                     <h2 className="cp-m-deck-title">{deck.title}</h2>
                     <ul className="cp-m-deck-points">
@@ -622,12 +620,7 @@ export function ExamConfiguration({
                         if (deck.kind === "voice") {
                           triggerVoiceMock();
                         } else {
-                          void startMobileFlashcardRetest({
-                            id: deck.id,
-                            count: deck.count,
-                            minutes: deck.minutes,
-                            types: deck.types,
-                          });
+                          return startMobileFlashcardRetest(deck);
                         }
                       }}
                     >
@@ -640,21 +633,13 @@ export function ExamConfiguration({
               })}
             </SwipeCardDeck>
 
-            {quickUnavailable && (
-              <p role="status" className="ib-v33-mob-desk-note">
-                {copy(
-                  "当前题库题型不足，可直接右滑选择「真人语音模拟面」或稍后在题库补充题目。",
-                  "Not enough matching questions yet — swipe to Voice Mock or add bank items first.",
-                )}
-              </p>
-            )}
           </>
         ) : (
           <article className="ib-v33-mob-card cp-m-voice-setup-card" data-testid="mobile-voice-mock-card">
             <div className="ib-v33-mob-card-top">
               <div className="cp-m-voice-setup-head">
                 <span className="cp-m-card-badge is-seal">{copy("练习不计分", "Unscored")}</span>
-                <h3>{copy("真人语音模拟面试", "Voice Interview Studio")}</h3>
+                <h3>{copy("语音模拟面试", "Voice Interview Studio")}</h3>
               </div>
               <ExamTuningForkDoodle />
             </div>

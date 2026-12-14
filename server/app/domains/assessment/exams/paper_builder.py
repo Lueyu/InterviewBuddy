@@ -453,7 +453,7 @@ async def select_interview_paper(
     raise HTTPException(
         409,
         localized(
-            f"符合条件且具备评分标准的题目有 {len(chosen)} 道，本次需要 {target_total} 道。请调整组卷条件或切换「AI 实时出卷」。",
-            f"{len(chosen)} scorable questions match these settings. This paper needs {target_total}. Adjust the configuration or switch to AI Live Exam.",
+            f"符合条件且具备评分标准的题目有 {len(chosen)} 道，本次需要 {target_total} 道。请换一套题或调整组卷条件。",
+            f"{len(chosen)} scorable questions match these settings. This paper needs {target_total}. Choose a different deck or adjust the settings.",
         ),
     )

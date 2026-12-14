@@ -195,12 +195,15 @@ test("InterviewShell opens mobile contextual More sheet and exposes Search, Them
 test("ExamConfiguration on <=768px renders Role-Adapted Commute Quick-Test (Voice Mock + 3-Card Retest, zero code builder)", async () => {
   setLocale("zh-CN");
   let postedExamBody = null;
+  const submitted = [];
   const env = setupMobileEnv({
     mobile: true,
     fetchImpl: async (url, init) => {
       const path = new URL(String(url), "http://localhost").pathname;
       if (path.endsWith("/exams") && init?.method === "POST") {
         postedExamBody = JSON.parse(String(init.body || "{}"));
+        submitted.push(postedExamBody.idempotency_key);
+        if (submitted.length === 1) return Response.json({ detail: "Reply uncertain" }, { status: 503 });
         return Response.json({ id: 99, status: "ACTIVE" });
       }
       return Response.json({});
@@ -230,6 +233,7 @@ test("ExamConfiguration on <=768px renders Role-Adapted Commute Quick-Test (Voic
 
     const stage = view.root.findByProps({ "data-testid": "mobile-commute-exam-stage" });
     assert.ok(stage, "Mobile ExamConfiguration must render commute quick-test stage");
+    const meta = stage.findAllByProps({ className: "cp-m-card-mono cp-tabular" })[0].children.join("");
     const voiceBtn = view.root.findByProps({ "data-testid": "mobile-start-voice-mock-btn" });
     await act(async () => {
       voiceBtn.props.onClick();
@@ -241,7 +245,13 @@ test("ExamConfiguration on <=768px renders Role-Adapted Commute Quick-Test (Voic
       await flashBtn.props.onClick();
     });
     assert.ok(postedExamBody, "Tapping 3-card quick retest posts an exam");
+    assert.ok(submitted[0]);
+    assert.equal(submitted.length, 1);
+    await act(async () => { await flashBtn.props.onClick(); });
+    assert.deepEqual(submitted, [submitted[0], submitted[0]], "retrying a lost response resumes one paper");
     assert.equal(postedExamBody.question_count, 3);
+    assert.equal(meta, `3 题 · ${postedExamBody.duration_minutes} 分钟`);
+    assert.equal(postedExamBody.duration_minutes, postedExamBody.interview_agent.duration_minutes);
     assert.equal(postedExamBody.interview_agent.question_types.includes("code"), false, "Mobile flashcard retest must exclude code format");
   } finally {
     env.cleanup();
