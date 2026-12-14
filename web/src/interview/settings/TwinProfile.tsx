@@ -12,7 +12,7 @@ import type { JdBattlegroundCardData } from "../chat/JdBattlegroundCard";
 import { SkeletonCard } from "../kit/MotionFeedback";
 import { TwinCompassDoodle } from "../kit/ConsoleArtwork";
 import { DegradedNoLlmBanner, humanizeInlineTokens } from "../kit/EditorialProvenance";
-import { buildDirectUploadForm } from "../kit/safeMaterialUpload";
+import { uploadProjectMaterial } from "../kit/safeMaterialUpload";
 import { useIsMobile } from "../mobile/useMobileViewport";
 import { TwinMemoryTab } from "./TwinMemoryTab";
 import { TwinOverviewTab } from "./TwinOverviewTab";
@@ -189,13 +189,7 @@ export function TwinProfile({
     setStatusMsg(null);
     setErrorMsg(null);
     try {
-      const form = buildDirectUploadForm(file, { sourcePlatform: "resume" });
-      const res = await api.upload<{ imported?: boolean }>("/projects/scan-ephemeral-upload", form);
-      if (res?.imported !== true) {
-        throw new Error(
-          isEn ? "Server did not confirm persistence." : "服务器未返回持久化确认。",
-        );
-      }
+      await uploadProjectMaterial(file, { sourcePlatform: "resume" });
       setStatusMsg(
         isEn
           ? `Imported "${file.name}" directly into your prep dossier.`

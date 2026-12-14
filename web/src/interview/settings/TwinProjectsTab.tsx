@@ -186,7 +186,7 @@ export function TwinProjectsTab({
           </div>
         </div>
         <div className="ib-v5-direct-upload-formats cp-tabular">
-          {isEn ? "Supports .md · .txt · .pdf · .docx · .pptx · .zip" : "支持 .md · .txt · .pdf · .docx · .pptx · .zip"}
+          {isEn ? "Supports .md · .txt · .pdf · .docx · .pptx · .zip (self-hosted only)" : "支持 .md · .txt · .pdf · .docx · .pptx · .zip（仅本机自托管）"}
         </div>
         {deepResearchStatus ? (
           <div className="ib-v5-section-sub" role="status" data-testid="twin-deep-research-status">

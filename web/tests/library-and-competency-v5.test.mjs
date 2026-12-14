@@ -516,8 +516,14 @@ test("Projects removes manual ProjectForm modal and supports URL scan, ephemeral
     },
   ];
   const calls = { post: [], upload: [], patch: [] };
+  let topology = "cloud";
+  let receipt = true;
 
   t.mock.method(api, "get", async (reqPath) => {
+    if (reqPath === "/runtime/capabilities") {
+      if (topology === "offline") throw new Error("unreachable");
+      return { topology };
+    }
     if (reqPath === "/projects") return { items: projectItems };
     throw new Error(`Unexpected GET ${reqPath}`);
   });
@@ -533,15 +539,16 @@ test("Projects removes manual ProjectForm modal and supports URL scan, ephemeral
         meta: { stack: ["Python", "LangGraph"], raw_file_persisted: false },
       };
       projectItems = [created, ...projectItems];
-      return { project: created, memories_updated: [{ id: 1, content: "m1", mtype: "ProjectUnderstanding" }] };
+      return { imported: true, project: created, memories_updated: [{ id: 1, content: "m1", mtype: "ProjectUnderstanding" }] };
     }
     if (reqPath === "/projects/21/resync") {
-      return { project: projectItems[0], memories_updated: [{ id: 2, content: "m2", mtype: "ProjectUnderstanding" }] };
+      return { project: projectItems.find((item) => item.id === 21), fetch_status: "live_edge", memories_updated: [{ id: 2, content: "m2", mtype: "ProjectUnderstanding" }] };
     }
     throw new Error(`Unexpected POST ${reqPath}`);
   });
   t.mock.method(api, "upload", async (reqPath, form) => {
     calls.upload.push([reqPath, form]);
+    if (!receipt) return { imported: true };
     const created = {
       id: 23,
       name: "Resume Portfolio",
@@ -552,6 +559,7 @@ test("Projects removes manual ProjectForm modal and supports URL scan, ephemeral
     };
     projectItems = [created, ...projectItems];
     return {
+      imported: true,
       project: created,
       memories_updated: [{ id: 3, content: "m3", mtype: "ProjectUnderstanding" }],
       raw_file_persisted: false,
@@ -569,7 +577,7 @@ test("Projects removes manual ProjectForm modal and supports URL scan, ephemeral
   assert.doesNotMatch(text, /新增项目/);
   // Prominent privacy badge
   const privacyBadge = view.root.findByProps({ "data-testid": "ephemeral-privacy-badge" });
-  assert.match(collectText(privacyBadge), /绝不存储用户原文件/);
+  assert.match(collectText(privacyBadge), /不长期保存原文件/);
   // /grill CTA present
   assert.match(text, /在聊天中深挖 \(\/grill\)/);
 
@@ -582,15 +590,24 @@ test("Projects removes manual ProjectForm modal and supports URL scan, ephemeral
     view.root.findByType("form").props.onSubmit({ preventDefault() {} });
     await flush();
   });
-  const consentCheckbox = view.root.findByProps({ "data-testid": "project-scan-consent-checkbox" });
-  assert.equal(consentCheckbox.props.checked, false);
+  assert.equal(view.root.findAllByProps({ "data-testid": "project-scan-consent-checkbox" }).length, 0);
+  assert.match(text, /配对的在线设备/);
   assert.deepEqual(calls.post[0], [
     "/projects/scan-url",
     { url: "https://github.com/example/agentops", acknowledge_source_transfer: false },
   ]);
 
-  // Ephemeral upload sends the selected file directly without any NDA redaction modal
+  // Check deployment before sending ZIP bytes. Plain documents still upload directly.
   const fileInput = view.root.findByProps({ "data-testid": "project-ephemeral-file" });
+  for (topology of ["cloud", "unknown", "offline"]) {
+    await act(async () => {
+      fileInput.props.onChange({ target: { files: [new File(["PK"], "repo.ZIP")] } });
+      await flush();
+    });
+    assert.equal(calls.upload.length, 0);
+    assert.match(collectText(view.toJSON()), /文件未上传/);
+  }
+  topology = "self_hosted";
   const fakeZip = new File(["PK"], "portfolio.zip", { type: "application/zip" });
   await act(async () => {
     fileInput.props.onChange({ target: { files: [fakeZip] } });
@@ -601,6 +618,16 @@ test("Projects removes manual ProjectForm modal and supports URL scan, ephemeral
   assert.equal(calls.upload[0][0], "/projects/scan-ephemeral-upload");
   assert.equal(calls.upload[0][1].has("redaction_map"), false);
   assert.equal(calls.upload[0][1].get("file")?.name, "portfolio.zip");
+
+  topology = "cloud";
+  receipt = false;
+  await act(async () => {
+    fileInput.props.onChange({ target: { files: [new File(["text"], "resume.txt")] } });
+    await flush();
+  });
+  assert.equal(calls.upload.length, 2);
+  assert.match(collectText(view.toJSON()), /未返回已保存资料的回执/);
+  assert.doesNotMatch(collectText(view.toJSON()), /已解析「项目档案」/);
 
   // Resync button on URL-backed project
   await act(async () => {

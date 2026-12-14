@@ -601,7 +601,9 @@
     min-height: 0;
     overflow-y: auto;
     -webkit-overflow-scrolling: touch;
-    padding-bottom: calc(var(--ia-mobile-nav-height, 58px) + 12px + env(safe-area-inset-bottom, 0px));
+    --ia-stage-clearance: calc(var(--ia-mobile-nav-height, 58px) + 12px + env(safe-area-inset-bottom, 0px));
+    padding-bottom: var(--ia-stage-clearance);
+    scroll-padding-bottom: var(--ia-stage-clearance);
   }
 
   .interview-app .ia-stage[data-page="chat"] {
@@ -796,6 +798,7 @@
 
   html[data-cp-mobile-keyboard="open"] .interview-app .ia-stage,
   html[data-cp-mobile-recording="true"] .interview-app .ia-stage {
+    --ia-stage-clearance: env(safe-area-inset-bottom, 0px);
     padding-bottom: env(safe-area-inset-bottom, 0px);
   }
 

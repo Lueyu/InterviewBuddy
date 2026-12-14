@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
+import { requireProjectReceipt } from "../kit/safeMaterialUpload";
 import { api, normalizeError } from "../../api/client";
 import { useLocale } from "../../i18n";
 import type { ClientEffect } from "./model";
@@ -279,7 +280,7 @@ export function IngestProgressCard({
         await onSelectRepos(clean);
       } else {
         for (const url of clean) {
-          await api.post("/projects/scan-url", { url });
+          requireProjectReceipt(await api.post("/projects/scan-url", { url }));
         }
         onClientEffects?.([{ type: "refresh_context" }]);
         onMutated?.();

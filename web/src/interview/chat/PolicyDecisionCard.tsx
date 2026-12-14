@@ -4,7 +4,7 @@ import { api, normalizeError } from "../../api/client";
 import { findPresetById } from "../settings/modelPresets";
 import { inferLocalModelCapabilities, makeLocalModelId, saveLocalAsr, saveLocalLlm } from "../settings/localByokVault";
 import { useLocale } from "../../i18n";
-import { buildDirectUploadForm } from "../kit/safeMaterialUpload";
+import { requireProjectReceipt, uploadProjectMaterial } from "../kit/safeMaterialUpload";
 import { IngestProgressCard, type IngestProgressCardPayload } from "./IngestProgressCard";
 import type {
   ClientEffect,
@@ -346,7 +346,7 @@ export function PolicyDecisionCard({
     setScanningRepo(repoUrl);
     setErrorMsg(null);
     try {
-      await api.post("/projects/scan-url", { url: repoUrl });
+      requireProjectReceipt(await api.post("/projects/scan-url", { url: repoUrl }));
       setStatusMsg(copy(`已导入仓库：${repoUrl}`, `Imported repository: ${repoUrl}`));
       if (typeof window !== "undefined" && typeof window.dispatchEvent === "function") {
         window.dispatchEvent(new Event("interview-context-changed"));
@@ -379,8 +379,7 @@ export function PolicyDecisionCard({
     setErrorMsg(null);
     setStatusMsg(null);
     try {
-      const form = buildDirectUploadForm(file);
-      await api.upload("/projects/scan-ephemeral-upload", form);
+      await uploadProjectMaterial(file);
       setStatusMsg(
         copy("已解析并导入项目材料。", "Project material imported."),
       );

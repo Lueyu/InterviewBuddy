@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import {
   normalizePackCatalogResponse,
   resolveActivePack,
@@ -21,7 +21,7 @@ interface ProjectRecord {
   meta?: { kind?: string; profile?: ProjectProfile };
   repo_url?: string;
 }
-import { buildDirectUploadForm } from "../kit/safeMaterialUpload";
+import { requireProjectReceipt, startProjectScan, uploadProjectMaterial } from "../kit/safeMaterialUpload";
 import { UnifiedProse } from "../kit/UnifiedProse";
 import KnowledgeBaseWorkspace from "./KnowledgeBaseWorkspace";
 import Podcasts from "./Podcasts";
@@ -200,7 +200,6 @@ export function Projects({
   );
   const [resolvedPackCaps, setResolvedPackCaps] = useState<PackUiCapabilities | null>(null);
   const [scanUrl, setScanUrl] = useState("");
-  const [scanConsent, setScanConsent] = useState(false);
   const [pastePlatform, setPastePlatform] = useState("pasted_text");
   const [pasteText, setPasteText] = useState("");
   const [pasteSplitMulti, setPasteSplitMulti] = useState(true);
@@ -218,6 +217,17 @@ export function Projects({
   const scanAction = useAction();
   const cardAction = useAction();
   const resource = useRead<Items<EnrichedProject>>("/projects");
+  const feedbackRef = useRef<HTMLDivElement | null>(null);
+  const deviceRequired = [scanAction.errorDetail, cardAction.errorDetail].some(
+    (err) => err?.code === "DEVICE_REQUIRED" || err?.code === "DEVICE_OFFLINE",
+  );
+
+  useEffect(() => {
+    if (scanAction.busy || cardAction.busy) return;
+    if (scanAction.error || cardAction.error || scanWarning || scanStatus) {
+      feedbackRef.current?.scrollIntoView({ block: "nearest" });
+    }
+  }, [scanAction.busy, cardAction.busy, scanAction.error, cardAction.error, scanWarning, scanStatus]);
 
   useEffect(() => {
     let active = true;
@@ -292,12 +302,12 @@ export function Projects({
     const trimmed = scanUrl.trim();
     if (!trimmed) return;
     setScanWarning("");
-    setScanStatus("正在通过在线链接抓取与分析项目架构、技术栈并同步长期记忆…");
+    setScanStatus("正在导入链接…");
     void scanAction.run(async () => {
       try {
         const res = await api.post<ProjectScanResponse>("/projects/scan-url", {
           url: trimmed,
-          acknowledge_source_transfer: scanConsent,
+          acknowledge_source_transfer: false,
         });
         if (res.imported === false) {
           const detectedProvider = res.dossier?.provider || "";
@@ -312,17 +322,16 @@ export function Projects({
           );
           return;
         }
+        requireProjectReceipt(res);
         const memCount = res.memories_updated?.length ?? 0;
         setScanUrl("");
         if (res.fetch_warning) {
           setScanWarning([res.fetch_warning, res.platform_guidance].filter(Boolean).join(" "));
         }
         setScanStatus(
-          res.deep_scan_run_id
-            ? `已登记「${res.project?.name || "项目"}」并启动 9 阶段源码深度扫描（任务 #${res.deep_scan_run_id}），后台将逐模块精读代码并生成架构报告。`
-            : res.autopilot?.consent_required && /github\.com|gitcode\.com/i.test(trimmed)
-              ? `已导入「${res.project?.name || "项目"}」基础档案${memCount ? `（同步 ${memCount} 条长期记忆）` : ""}。9 阶段源码深扫需先确认源码传输授权，可在下方项目卡片一键授权启动。`
-              : `已完成「${res.project?.name || "项目"}」在线链接扫描${memCount ? `，同步 ${memCount} 条长期记忆` : ""}。`,
+          res.fetch_status === "live_edge"
+            ? `已通过在线设备导入「${res.project?.name || "项目"}」。`
+            : `已导入「${res.project?.name || "项目"}」${memCount ? `，同步 ${memCount} 条长期记忆` : ""}。`,
         );
         resource.reload();
       } catch (err) {
@@ -341,13 +350,11 @@ export function Projects({
       try {
         const res = await api.post<ProjectScanResponse>("/projects/import-text", {
           text: trimmed,
-        allow_external_model: false,
+          allow_external_model: false,
           source_platform: pastePlatform,
           split_multiple: pasteSplitMulti,
         });
-      if (res.imported !== true || ![res.project?.id, ...(res.projects || []).map((project) => project.id)].some((id) => typeof id === "number" && id > 0)) {
-        throw new Error("未收到已保存项目的回执，原输入已保留，请重试。");
-      }
+        requireProjectReceipt(res);
         const count = res.projects?.length || (res.project ? 1 : 0);
         const memCount = res.memories_updated?.length ?? 0;
         const label =
@@ -366,17 +373,16 @@ export function Projects({
 
   function performEphemeralUpload(file: File) {
     setScanWarning("");
-    setScanStatus("正在内存流解析上传文件（提炼项目档案，原文件零落盘）…");
+    setScanStatus("正在检查并导入文件…");
     void scanAction.run(async () => {
       try {
-        const form = buildDirectUploadForm(file);
-        const res = await api.upload<ProjectScanResponse>("/projects/scan-ephemeral-upload", form);
+        const res = await uploadProjectMaterial<ProjectScanResponse>(file);
         const memCount = res.memories_updated?.length ?? 0;
         const count = res.projects?.length || (res.project ? 1 : 0);
         setScanStatus(
           count > 1
-            ? `已自动拆出 ${count} 个项目档案并同步 ${memCount} 条项目记忆（原文件未落盘）。`
-            : `已解析「${res.project?.name || "项目档案"}」并同步 ${memCount} 条项目记忆（原文件未落盘）。`,
+            ? `已自动拆出 ${count} 个项目档案并同步 ${memCount} 条项目记忆。`
+            : `已解析「${res.project?.name || "项目档案"}」并同步 ${memCount} 条项目记忆。`,
         );
         resource.reload();
       } catch (err) {
@@ -391,6 +397,11 @@ export function Projects({
   function handleEphemeralUpload(fileList: FileList | null) {
     const file = fileList?.[0];
     if (!file || scanAction.busy) return;
+    if (fileList && fileList.length > 1) {
+      setScanStatus("");
+      setScanWarning("每次只能导入一个项目文件，本次文件未上传。");
+      return;
+    }
     performEphemeralUpload(file);
   }
 
@@ -402,14 +413,11 @@ export function Projects({
         const res = await api.post<ProjectScanResponse>(`/projects/${project.id}/resync`, {
           acknowledge_source_transfer: false,
         });
+        if (res?.project?.id !== project.id || !["live", "live_edge"].includes(res.fetch_status ?? "")) {
+          throw new Error("未收到该项目的同步回执，请刷新后重试。");
+        }
         const memCount = res.memories_updated?.length ?? 0;
-        setScanStatus(
-          res.deep_scan_run_id
-            ? `已为「${project.name}」触发 9 阶段深度源码扫描（任务 #${res.deep_scan_run_id}），可实时查看模块精读进度。`
-            : res.autopilot?.consent_required
-              ? `已同步「${project.name}」基础元信息。如需启动 9 阶段源码深度扫描，请点击「确认源码传输并启动 9 阶段深扫」。`
-              : `已同步「${project.name}」最新在线链接信息${memCount ? `，刷新 ${memCount} 条项目记忆` : ""}。`,
-        );
+        setScanStatus(`已同步「${project.name}」最新链接信息${memCount ? `，刷新 ${memCount} 条项目记忆` : ""}。`);
         resource.reload();
       } finally {
         setResyncingId(null);
@@ -422,11 +430,10 @@ export function Projects({
     setScanStatus("");
     void cardAction.run(async () => {
       try {
-        await api.post(`/projects/${project.id}/ai-scan`, {
-          acknowledge_source_transfer: true,
-          mode: "full",
-        });
-        setScanStatus(`已为「${project.name}」重新排队全量 9 阶段源码深度扫描。`);
+        const run = await startProjectScan(project.id);
+        setScanStatus(run.status === "QUEUED"
+          ? `已为「${project.name}」排队深度扫描。`
+          : `「${project.name}」已有扫描任务，请查看进度。`);
         resource.reload();
       } finally {
         setResyncingId(null);
@@ -479,7 +486,7 @@ export function Projects({
                 <span className="cp-proj-hint-pill">GitHub · Gitee · GitLab · LinkedIn · 招聘站 · 作品集</span>
               </div>
               <p className="cp-proj-box-desc">
-                支持 GitHub/Gitee/GitLab/GitCode 仓库、个人作品集或在线简历链接（遇 LinkedIn/Boss直聘登录墙将自动引导粘贴或上传 PDF）。
+                仓库由<Link to="/settings?tab=devices">配对的在线设备</Link>读取。作品集或简历若需登录，请粘贴经历或上传导出的 PDF。
               </p>
               <div className="cp-proj-url-row">
                 <input
@@ -500,29 +507,6 @@ export function Projects({
                   {scanAction.busy ? "扫描中…" : "扫描链接"}
                 </button>
               </div>
-              <label
-                className="cp-proj-consent-check"
-                style={{
-                  display: "flex",
-                  alignItems: "flex-start",
-                  gap: 8,
-                  marginTop: 8,
-                  fontSize: 12,
-                  color: "var(--cp-text-muted)",
-                  cursor: "pointer",
-                }}
-              >
-                <input
-                  type="checkbox"
-                  data-testid="project-scan-consent-checkbox"
-                  checked={scanConsent}
-                  disabled={scanAction.busy}
-                  onChange={(event) => setScanConsent(event.target.checked)}
-                />
-                <span>
-                  确认将仓库源码片段发送给已配置的 LLM 以启动 9 阶段深度源码扫描（未勾选仅同步仓库摘要与 README）
-                </span>
-              </label>
             </form>
           ) : (
             <div className="cp-proj-url-box" data-testid="project-paste-box">
@@ -600,7 +584,16 @@ export function Projects({
           <div
             className={`cp-proj-dropzone${dragging ? " is-dragging" : ""}`}
             data-testid="project-ephemeral-dropzone"
-            onClick={() => fileInputRef.current?.click()}
+            role="button"
+            tabIndex={scanAction.busy ? -1 : 0}
+            aria-disabled={scanAction.busy}
+            onKeyDown={(event) => {
+              if (event.key === "Enter" || event.key === " ") {
+                event.preventDefault();
+                if (!scanAction.busy) fileInputRef.current?.click();
+              }
+            }}
+            onClick={() => { if (!scanAction.busy) fileInputRef.current?.click(); }}
             onDragOver={(event) => {
               event.preventDefault();
               setDragging(true);
@@ -623,36 +616,41 @@ export function Projects({
             />
             <div className="cp-proj-drop-title">
               {scanAction.busy
-                ? "正在内存流瞬时分析文件…"
+                ? "导入中…"
                 : pptxRedactionEnabled
-                  ? "拖拽 Case PPTX / PDF / 简历到此处直接上传"
-                  : "拖拽 LinkedIn/招聘站导出简历 或 项目 .zip 到此处上传"}
+                  ? "点击或拖入案例 PPTX、PDF 或简历"
+                  : "选择或拖入简历、项目材料"}
             </div>
             <p className="cp-proj-drop-formats">
               {pptxRedactionEnabled
                 ? "支持 PPTX（含演讲者备注）· PDF · DOCX · Markdown · TXT · 选择后直接解析"
-                : "支持 PPTX · PDF · DOCX · HTML · JSON Resume · Markdown · .zip（简历支持自动拆分多项目）"}
+                : "支持 PPTX、PDF、DOCX、HTML、JSON、Markdown、TXT。项目 ZIP 仅限本机自托管。"}
             </p>
             <div className="cp-privacy-badge" data-testid="ephemeral-privacy-badge">
-              {pptxRedactionEnabled
-                ? "仅在内存流瞬时分析并提取案例与经历摘要，绝不存储用户原文件"
-                : "🔒 仅在内存流瞬时分析并提炼项目与长期记忆，绝不存储用户原文件"}
+              保存提取的项目档案与记忆，不长期保存原文件。
             </div>
           </div>
         </div>
 
-        <QueryState error={scanAction.error} errorDetail={scanAction.errorDetail} />
-        <QueryState error={cardAction.error} errorDetail={cardAction.errorDetail} />
-        {scanWarning && (
-          <p className="cp-status-toast" role="alert" data-testid="project-scan-warning" style={{ color: "var(--cp-warning-text, #b45309)" }}>
-            {scanWarning}
-          </p>
-        )}
-        {scanStatus && (
-          <p className="cp-status-toast" role="status">
-            {scanStatus}
-          </p>
-        )}
+        <div ref={feedbackRef}>
+          <QueryState error={scanAction.error} errorDetail={scanAction.errorDetail} />
+          <QueryState error={cardAction.error} errorDetail={cardAction.errorDetail} />
+          {scanWarning && (
+            <p className="cp-status-toast" role="alert" data-testid="project-scan-warning" style={{ color: "var(--cp-warning-text, #b45309)" }}>
+              {scanWarning}
+            </p>
+          )}
+          {scanStatus && (
+            <p className="cp-status-toast" role="status">
+              {scanStatus}
+            </p>
+          )}
+          {deviceRequired && (
+            <p className="cp-proj-recovery">
+              请在<Link to="/settings?tab=devices">设备设置</Link>中完成配对，在本机终端运行 <code>interviewbuddy daemon start</code> 后重试。
+            </p>
+          )}
+        </div>
       </section>
 
       <section className="ial-panel">
@@ -690,7 +688,7 @@ export function Projects({
               const summary = projectSummary(project);
               const stacks = extractStackPills(project);
               const url = projectSourceUrl(project);
-              const highlights = project.meta?.key_highlights ?? [];
+              const highlights = (project.meta?.key_highlights ?? []).filter((item) => item && !summary.includes(item));
               const probes = project.meta?.interview_probes ?? [];
               const isEditing = editingId === project.id;
 
@@ -772,7 +770,7 @@ export function Projects({
                       ) : null}
 
                       <p className="cp-proj-summary">
-                        {summary || "AI 已记录该项目基础信息，可在聊天中进一步深挖个人核心贡献。"}
+                        {summary || "暂无摘要，可编辑补充个人贡献。"}
                       </p>
 
                       {stacks.length > 0 && (
@@ -933,7 +931,7 @@ export function Projects({
                             disabled={cardAction.busy}
                             onClick={() => handleResync(project)}
                           >
-                            {resyncingId === project.id ? "启动深扫中…" : "↻ 深度重扫仓库"}
+                            {resyncingId === project.id ? "同步中…" : "同步链接"}
                           </button>
                         )}
                         <button
@@ -988,6 +986,7 @@ export function Projects({
             <p>
               将「{removing.name}」从经历与项目库归档？关联的项目记忆将停用，正在运行的分析将取消。
             </p>
+            {projectSummary(removing) && <p className="cp-proj-summary">{projectSummary(removing).slice(0, 160)}</p>}
             <div className="ial-actions">
               <button
                 type="button"

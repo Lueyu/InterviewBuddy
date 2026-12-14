@@ -26,7 +26,7 @@ import { setLocale, useLocale, useT } from "../../i18n";
 import { useOptionalInterviewAppearance } from "../appearance";
 import { setTactileSoundEnabled } from "../kit/tactileFeedback";
 import { PolicyDecisionCard } from "./PolicyDecisionCard";
-import { buildDirectUploadForm } from "../kit/safeMaterialUpload";
+import { uploadProjectMaterial } from "../kit/safeMaterialUpload";
 import { applyClientEffects, detectDirectUploadIntent } from "./clientEffects";
 import { useScrollbarGutter } from "../../lib/useScrollbarGutter";
 import { ErrorNotice, type ErrorLike } from "../kit/ErrorNotice";
@@ -1699,8 +1699,10 @@ function Conversation({
         await perform(async () => {
           setUploadingImport(true);
           try {
-            const form = buildDirectUploadForm(filesToSend[0]);
-            await api.upload("/projects/scan-ephemeral-upload", form);
+            if (filesToSend.length !== 1) {
+              throw new Error(locale === "en" ? "Import one project file at a time." : "项目材料每次只能导入一个文件，请先移除多余的附件。");
+            }
+            await uploadProjectMaterial(filesToSend[0]);
             remember(draftKeyBeforeSend, "");
             if (active.current) {
               setPendingFiles([]);

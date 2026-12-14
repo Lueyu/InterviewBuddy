@@ -10,7 +10,6 @@ import {
   type SeniorityLevelItem,
   type StarterPackPayload,
 } from '../../api/auth';
-import { api } from '../../api/client';
 import { buildVerifiedPairingCommands } from '../../api/devices';
 import { OsCommandTerminal } from '../../public/PublicChrome';
 import { useLocale } from '../../i18n';
@@ -18,7 +17,7 @@ import { WorkspaceSessionContext } from '../auth/AuthGate';
 import { BrandEmblem } from '../kit/BrandEmblem';
 import { EvidenceGauge, type GaugeDomain } from '../kit/EvidenceGauge';
 import { Icon } from '../kit/Icon';
-import { buildDirectUploadForm } from '../kit/safeMaterialUpload';
+import { uploadProjectMaterial } from '../kit/safeMaterialUpload';
 import { LocalModelSetupPanel } from '../settings/ModelsRegistryPanel';
 import { useOnboarding } from './OnboardingContext';
 
@@ -379,12 +378,7 @@ export function OnboardingWizard() {
     setUploadingExperienceFile(true);
     setExperienceUploadStatus(null);
     try {
-      const form = buildDirectUploadForm(file);
-      const result = await api.upload<{ imported?: boolean; project?: { id?: number }; projects?: { id?: number }[] }>('/projects/scan-ephemeral-upload', form);
-      const projectIds = [result.project?.id, ...(result.projects || []).map((project) => project.id)];
-      if (result.imported !== true || !projectIds.some((id) => typeof id === 'number' && id > 0)) {
-        throw new Error(text('服务器未返回已保存资料的回执，经历尚未标记完成。', 'No persisted material receipt was returned. Experience is not marked complete.'));
-      }
+      await uploadProjectMaterial(file);
       await markExperienceImported();
       if (source === 'paste' && pastedText !== undefined) {
         setExperienceDraft(pastedText);

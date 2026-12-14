@@ -146,7 +146,7 @@ test("ProjectImportCard triggers 9-stage deep scan for GitHub imports and suppor
   let rejectFirstSave = true;
   t.mock.method(api, "post", async (path, body) => {
     calls.push([path, body]);
-    if (path.endsWith("/ai-scan")) return { run: { id: 88 } };
+    if (path.endsWith("/ai-scan")) return calls.length === 1 ? {} : { id: 88, project_id: 12, status: "QUEUED" };
     if (path === "/projects/import-text") {
       if (rejectFirstSave) { rejectFirstSave = false; return { imported: false, projects: [] }; }
       return {
@@ -194,6 +194,12 @@ test("ProjectImportCard triggers 9-stage deep scan for GitHub imports and suppor
     await flush();
   });
   assert.deepEqual(calls[0], ["/projects/12/ai-scan", { acknowledge_source_transfer: true, mode: "full" }]);
+  assert.match(collectText(ghView.toJSON()), /未收到深度扫描任务回执/);
+  await act(async () => {
+    ghView.root.findByProps({ "data-testid": "chat-import-deep-scan-12" }).props.onClick();
+    await flush();
+  });
+  assert.match(collectText(ghView.toJSON()), /已授权并排队/);
   await act(async () => {
     ghView.unmount();
   });
@@ -228,13 +234,13 @@ test("ProjectImportCard triggers 9-stage deep scan for GitHub imports and suppor
     zpView.root.findByProps({ "data-testid": "chat-import-fallback-submit" }).props.onClick();
     await flush();
   });
-  assert.equal(calls[1][0], "/projects/import-text");
-  assert.equal(calls[1][1].source_platform, "zhipin");
-  assert.equal(calls[1][1].allow_external_model, false);
+  assert.equal(calls[2][0], "/projects/import-text");
+  assert.equal(calls[2][1].source_platform, "zhipin");
+  assert.equal(calls[2][1].allow_external_model, false);
   assert.ok(zpView.root.findByProps({ "data-testid": "chat-import-fallback-textarea" }).props.value.length > 20);
   assert.match(collectText(zpView.toJSON()), /未收到已保存项目的回执/);
   await act(async () => { zpView.root.findByProps({ "data-testid": "chat-import-fallback-submit" }).props.onClick(); await flush(); });
-  assert.equal(calls[2][1].allow_external_model, false);
+  assert.equal(calls[3][1].allow_external_model, false);
 
   assert.match(collectText(zpView.toJSON()), /电商推荐检索平台/);
   await act(async () => {
