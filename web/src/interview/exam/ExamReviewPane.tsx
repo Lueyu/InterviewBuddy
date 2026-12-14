@@ -501,7 +501,9 @@ function ReviewPane({
                   <strong>
                     {copy("优先补强域", "Priority domain")} · {report.overall.priority.skill_name}
                   </strong>
-                  <p>{report.overall.priority.advice}</p>
+                  <p>
+                    {report.overall.priority.advice.replace(`（${report.overall.priority.status}）`, "")}
+                  </p>
                 </div>
                 {gapCount > 0 && (
                   <button
@@ -664,7 +666,7 @@ function ReviewPane({
                             : copy("进入 AI 精讲 →", "Tutor with AI →")}
                         </button>}
 
-                        {complete && graded && tier !== "PASS" && (
+                        {complete && graded && item.skill_key && tier !== "PASS" && (
                           <button
                             type="button"
                             className="cp-btn cp-btn--secondary cp-btn--sm"
@@ -780,6 +782,12 @@ function ReviewPane({
                 </div>
                 <h3 className="cp-m-qdetail-title">{item.title}</h3>
 
+                {row.graded && (row.feedback?.judge_reasoning || row.feedback?.advice) && (
+                  <details className="cp-accordion-provenance">
+                    <summary>{copy("完整评分说明", "Full grading explanation")}</summary>
+                    <p>{row.feedback.judge_reasoning || row.feedback.advice}</p>
+                  </details>
+                )}
                 {reviewEvidence(report, row, copy, (payload) => {
                   setMobileDetailOrder(null);
                   dispatchAsk(payload);

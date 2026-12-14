@@ -176,12 +176,27 @@ test("a full historical two-point criterion never gets the four-point partial la
 test("an unassigned live question keeps its score without offering an unrelated skill retest", async (t) => {
   const report = {
     ...pending, status: "COMPLETED", scoring_task: null,
-    questions: [{ ...first, skill_key: "", skill: "未归属能力域" }],
-    skill_breakdown: [{ skill_key: "", skill_name: "未归属能力域", q_count: 1, ratio: 0.8, order_nos: [1] }],
+    questions: [{ ...first, skill_key: "", skill: "未归属能力域", answer: { ...answer, verdict: "WRONG", points: 0 } }],
+    skill_breakdown: [{ skill_key: "", skill_name: "未归属能力域", q_count: 1, ratio: 0, order_nos: [1] }],
   };
   const view = await render(t, h(ExamReviewPane, { examId: report.id, initialReport: report }));
   const output = text(view.toJSON());
   assert.match(output, /未归属能力域/);
-  assert.match(output, /80%/);
+  assert.match(output, /0%/);
   assert.doesNotMatch(output, /微复测/);
+});
+
+test("the frozen diagnosis displays its estimate without exposing a legacy status", async (t) => {
+  const priority = { skill_key: "rag", skill_name: "RAG", status: "BELOW_TARGET", advice: "当前估计 3.3/5（BELOW_TARGET）。" };
+  const report = {
+    ...pending, status: "COMPLETED", scoring_task: null, questions: [first],
+    skill_breakdown: [{ skill_key: "rag", skill_name: "RAG", q_count: 1, ratio: 0.8, order_nos: [1] }],
+    overall: { priority },
+  };
+  const view = await render(t, h(ExamReviewPane, { examId: report.id, initialReport: report }));
+  const output = text(view.toJSON());
+  assert.match(output, /当前估计 3.3\/5。/);
+  assert.doesNotMatch(output, /BELOW_TARGET/);
+  assert.match(output, /微复测/);
+  assert.match(priority.advice, /BELOW_TARGET/);
 });
