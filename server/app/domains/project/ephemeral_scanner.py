@@ -13,7 +13,6 @@ import json
 import logging
 import re
 import zipfile
-from collections.abc import Mapping, Sequence
 from pathlib import PurePosixPath
 from typing import Any
 from urllib.parse import urlsplit
@@ -86,54 +85,6 @@ def _zero_and_close(buf: bytearray | None, streams: list[io.BytesIO]) -> None:
         if len(buf):
             buf[:] = b"\x00" * len(buf)
         buf.clear()
-
-
-def parse_redaction_map_json(raw_json: str | None) -> list[dict[str, Any]]:
-    """Validate optional JSON `redaction_map` list of `{find, replace}` rules."""
-    if raw_json is None or not str(raw_json).strip():
-        return []
-    try:
-        parsed = json.loads(raw_json)
-    except (TypeError, ValueError) as exc:
-        raise ValueError("Invalid redaction_map JSON") from exc
-    if not isinstance(parsed, list):
-        raise ValueError("redaction_map must be a JSON array")
-    if len(parsed) > 200:
-        raise ValueError("redaction_map exceeds maximum of 200 rules")
-    rules: list[dict[str, Any]] = []
-    for idx, item in enumerate(parsed):
-        if not isinstance(item, Mapping):
-            raise ValueError(f"redaction_map[{idx}] must be an object")
-        find, replace = item.get("find"), item.get("replace")
-        if not isinstance(find, str) or not find.strip() or not isinstance(replace, str):
-            raise ValueError(f"redaction_map[{idx}] requires non-empty string 'find' and string 'replace'")
-        rules.append({"find": find, "replace": replace, "case_sensitive": bool(item.get("case_sensitive", False))})
-    return rules
-
-
-def apply_redaction_rules(text: str, rules: Sequence[Mapping[str, Any]] | None) -> str:
-    """Apply longest-match-first single-pass NDA redaction rules strictly in memory."""
-    if not text or not rules:
-        return text
-    normalized: dict[str, tuple[str, str, bool]] = {}
-    for item in rules:
-        if not isinstance(item, Mapping):
-            continue
-        find, replace = item.get("find"), item.get("replace")
-        if isinstance(find, str) and find and isinstance(replace, str):
-            cs = bool(item.get("case_sensitive", False))
-            normalized[find if cs else find.casefold()] = (find, replace, cs)
-    if not normalized:
-        return text
-    ordered = sorted(normalized.values(), key=lambda entry: len(entry[0]), reverse=True)
-    if all(not cs for _, _, cs in ordered):
-        lookup_ci = {f.casefold(): rep for f, rep, _ in ordered}
-        pat = re.compile("|".join(re.escape(f) for f, _, _ in ordered), re.IGNORECASE)
-        return pat.sub(lambda m: lookup_ci.get(m.group(0).casefold(), m.group(0)), text)
-    out = text
-    for find, rep, cs in ordered:
-        out = re.compile(re.escape(find), 0 if cs else re.IGNORECASE).sub(lambda _m, r=rep: r, out)
-    return out
 
 
 def _extract_pptx_in_memory(buf: bytearray, streams: list[io.BytesIO]) -> str:
@@ -240,9 +191,7 @@ def _extract_zip_in_memory(buf: bytearray, streams: list[io.BytesIO]) -> tuple[s
     return "\n\n".join([*priority_chunks, *other_chunks])[:MAX_EXTRACTED_CHARS], tree_sample
 
 
-def extract_text_from_upload_bytes(
-    filename: str, raw_bytes: bytes, *, redaction_rules: Sequence[Mapping[str, Any]] | None = None
-) -> tuple[str, list[str], str]:
+def extract_text_from_upload_bytes(filename: str, raw_bytes: bytes) -> tuple[str, list[str], str]:
     """Strictly in-memory parser for PDF/PPTX/DOCX/MD/TXT/ZIP. Zeroes bytearray & closes BytesIO in finally."""
     if not raw_bytes:
         raise ValueError("Uploaded file is empty")
@@ -279,8 +228,8 @@ def extract_text_from_upload_bytes(
         else:
             text = _decode_text_bytes(buf)
             kind = "markdown" if suffix in (".md", ".markdown") else "text"
-        clean_text = apply_redaction_rules(_sanitize_pg_text(text)[:MAX_EXTRACTED_CHARS], redaction_rules)
-        clean_tree = [apply_redaction_rules(_sanitize_pg_text(p), redaction_rules) for p in tree]
+        clean_text = _sanitize_pg_text(text)[:MAX_EXTRACTED_CHARS]
+        clean_tree = [_sanitize_pg_text(p) for p in tree]
         return clean_text, clean_tree, kind
     finally:
         _zero_and_close(buf, streams)
@@ -389,16 +338,14 @@ def _distill_dossier(
 def scan_ephemeral_upload_bytes(
     filename: str, raw_bytes: bytes, *, role_hint: str | None = None,
     llm_adapter: Any = None, workspace_id: int | None = None,
-    redaction_rules: Sequence[Mapping[str, Any]] | None = None,
 ) -> dict[str, Any]:
-    """Parse PDF/PPTX/DOCX/MD/TXT/ZIP strictly in RAM, redact NDA text, distill dossier, zero raw bytes."""
+    """Parse PDF/PPTX/DOCX/MD/TXT/ZIP strictly in RAM, distill dossier, zero raw bytes."""
     _ = llm_adapter, workspace_id
-    text, file_tree, file_kind = extract_text_from_upload_bytes(filename, raw_bytes, redaction_rules=redaction_rules)
-    safe_name = apply_redaction_rules(PurePosixPath(filename.replace("\\", "/")).name or "upload.txt", redaction_rules)
+    text, file_tree, file_kind = extract_text_from_upload_bytes(filename, raw_bytes)
+    safe_name = PurePosixPath(filename.replace("\\", "/")).name or "upload.txt"
     return _distill_dossier(
         name=_infer_project_name(safe_name, text, file_tree), text=text, file_tree=file_tree,
         source_kind="ephemeral_upload", source_filename=safe_name, file_kind=file_kind, role_hint=role_hint,
-        extra={"redacted": bool(redaction_rules)},
     )
 
 

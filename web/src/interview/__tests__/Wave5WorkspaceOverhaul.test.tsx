@@ -807,13 +807,22 @@ export function runWave5WorkspaceSuite({ test, assert }: TestHarness): void {
         assert.equal(byokLink.props.to, "/settings?tab=models");
 
         const twinText = collectText(twinView!.toJSON());
-        assert.match(twinText, /\[代码实证\]/);
-        assert.match(twinText, /\[本人口述\]/);
         assert.match(twinText, /社招 3-5 年/);
         assert.doesNotMatch(twinText, /\bsenior_3_5\b/);
         assert.doesNotMatch(twinText, /\bcode_ast\b/);
         assert.doesNotMatch(twinText, /\buser_statement\b/);
 
+        await act(async () => {
+          twinView!.root.findByProps({ "data-testid": "twin-tab-memory" }).props.onClick();
+        });
+        const memoryText = collectText(twinView!.toJSON());
+        assert.match(memoryText, /\[代码实证\]/);
+        assert.match(memoryText, /\[本人口述\]/);
+        assert.doesNotMatch(memoryText, /\bcode_ast\b|\buser_statement\b|\bAI_AUTO\b/);
+
+        await act(async () => {
+          twinView!.root.findByProps({ "data-testid": "twin-tab-projects" }).props.onClick();
+        });
         await act(async () => {
           twinView!.root.findByProps({ "data-testid": "twin-narrative-tab-3m" }).props.onClick();
         });
@@ -886,6 +895,9 @@ export function runWave5WorkspaceSuite({ test, assert }: TestHarness): void {
         assert.ok(twinView!.root.findByProps({ "data-testid": "twin-compass-doodle" }));
         assert.equal(twinView!.root.findAllByProps({ "data-testid": "twin-carved-code-seal" }).length, 0);
 
+        await act(async () => {
+          twinView!.root.findByProps({ "data-testid": "twin-tab-projects" }).props.onClick();
+        });
         const pill = twinView!.root.findByProps({ "data-testid": "twin-evidence-disclosure-pill" });
         assert.match(collectText(pill), /记录的来源引用（未经独立核实）/);
 

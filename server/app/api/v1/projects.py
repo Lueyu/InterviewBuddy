@@ -18,7 +18,6 @@ from app.models.workspace import Workspace
 from app.domains.project.ephemeral_scanner import (
     enrich_dossier_with_llm,
     extract_text_from_upload_bytes,
-    parse_redaction_map_json,
     scan_ephemeral_upload_bytes,
     scan_external_project_url,
 )
@@ -358,17 +357,12 @@ async def scan_ephemeral_upload(
     project_id: int | None = Form(default=None),
     source_platform: str | None = Form(default=None),
     split_multiple: bool = Form(default=True),
-    redaction_map: str | None = Form(default=None),
     allow_external_model: bool = Form(default=False),
     ws: Workspace = Depends(get_workspace),
     session: AsyncSession = Depends(get_session),
 ):
     # Server parsing and external-model processing are separate per-request grants.
     external_allowed = allow_external_model is True
-    try:
-        redaction_rules = parse_redaction_map_json(redaction_map)
-    except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
     raw_buf: bytearray | None = None
     excerpt_for_llm = ""
@@ -381,14 +375,12 @@ async def scan_ephemeral_upload(
         raw_extracted_text, _tree, file_kind = extract_text_from_upload_bytes(
             file.filename or "upload.txt",
             bytes(raw_buf),
-            redaction_rules=redaction_rules,
         )
         dossier = scan_ephemeral_upload_bytes(
             file.filename or "upload.txt",
             bytes(raw_buf),
             role_hint=role_hint or ws.target_role,
             workspace_id=ws.id,
-            redaction_rules=redaction_rules,
         )
         excerpt_for_llm = "\n".join(
             [

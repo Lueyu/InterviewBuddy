@@ -16,6 +16,7 @@ from app.domains.config_control.audit import record_config_audit
 from app.domains.learning.delivery_habits import peek_retired_habit_notices
 from app.domains.learning.profile_card import build_profile_card
 from app.domains.study.jd_battleground import build_jd_battleground_card
+from app.domains.study.source_verification import sanitize_block_code_provenance, verify_evidence_anchors
 from app.models import StudySession
 
 MAX_AUTO_RETAKE_CARDS_PER_SESSION = 3
@@ -158,8 +159,9 @@ def validate_coach_retake_card(
     force_retake: bool = False,
     enforce_user_quote: bool = True,
     position: int = 0,
+    sources: list[dict[str, Any]] | None = None,
 ) -> tuple[dict[str, Any] | None, str | None]:
-    """Validate & sanitize coach_retake_card payload against strict anti-hallucination rules."""
+    """Validate & sanitize coach_retake_card payload against strict anti-hallucination and source-verification rules."""
     is_forced = bool(force_retake or payload.get("force_retake"))
     if not is_forced:
         if str(coach_feedback or "on").strip().lower() == "off":
@@ -171,7 +173,13 @@ def validate_coach_retake_card(
     if not points:
         return None, "coach_retake_card requires at least 1 content point"
 
-    anchors = [str(a).strip() for a in (payload.get("evidence_anchors") or []) if str(a).strip()][:6]
+    raw_anchors = [str(a).strip() for a in (payload.get("evidence_anchors") or []) if str(a).strip()][:6]
+    if sources is not None:
+        verification = verify_evidence_anchors(raw_anchors, sources)
+        anchors = verification["resolved_anchors"]
+    else:
+        verification = verify_evidence_anchors(raw_anchors, [])
+        anchors = raw_anchors
     raw_script = str(payload.get("script_90s") or "").strip()
     script_90s: str | None = raw_script if (raw_script and len(anchors) >= 1) else None
 
@@ -198,7 +206,14 @@ def validate_coach_retake_card(
         "id": str(payload.get("id") or f"b{position + 1}"), "type": "coach_retake_card", "tool": "render_visual",
         "layout": str(payload.get("layout") or "compact"), "title": title, "summary": summary,
         "card_type": "coach_retake_card", "content_points": points, "script_90s": script_90s,
-        "evidence_anchors": anchors, "delivery_issue": clean_issue, "force_retake": is_forced,
+        "evidence_anchors": anchors,
+        "verified_anchors": verification["verified_anchors"],
+        "anchor_metadata": verification["anchor_metadata"],
+        "code_evidence_anchors": verification["code_evidence_anchors"],
+        "verified_code_anchors": verification["verified_code_anchors"],
+        "has_code_evidence": verification["has_code_evidence"],
+        "source_badge": verification["source_badge"],
+        "delivery_issue": clean_issue, "force_retake": is_forced,
         "covered_mode_available": bool(payload.get("covered_mode_available", True)),
     }, None
 
@@ -230,6 +245,7 @@ def validate_coach_retake_visual_call(
         coach_feedback=str(ctx_src.get("coach_feedback") or "on"), auto_retake_count=int(ctx_src.get("auto_retake_count") or 0),
         force_retake=bool(ctx_src.get("force_retake") or raw.get("force_retake")),
         enforce_user_quote=bool(ctx_src), position=position,
+        sources=list(sources or ()),
     )
     return (None, err or "suppressed") if (err or cleaned is None) else (cleaned, None)
 
@@ -457,6 +473,6 @@ __all__ = [
     "JdBattlegroundCardArgs", "MAX_AUTO_RETAKE_CARDS_PER_SESSION", "SESSION_COACH_FEEDBACK_SETTING",
     "append_twin_prefix_and_directives", "append_twin_prefix_parts", "append_twin_turn_directives",
     "apply_device_status_context", "build_jd_battleground_card", "load_twin_session_pins",
-    "load_twin_turn_tail_context", "validate_coach_retake_card", "validate_coach_retake_visual_call",
-    "validate_jd_battleground_visual_call",
+    "load_twin_turn_tail_context", "sanitize_block_code_provenance", "validate_coach_retake_card",
+    "validate_coach_retake_visual_call", "validate_jd_battleground_visual_call", "verify_evidence_anchors",
 ]

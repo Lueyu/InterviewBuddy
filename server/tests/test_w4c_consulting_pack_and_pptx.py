@@ -1,4 +1,4 @@
-"""TDD tests for Track W4-C: management-consulting pack, case workflow, PPTX parsing & NDA redaction."""
+"""TDD tests for Track W4-C: management-consulting pack, case workflow, and direct PPTX parsing."""
 from __future__ import annotations
 
 import io
@@ -24,19 +24,19 @@ PACK_DIR = REPO_ROOT / "packs" / "management-consulting"
 NOTES_PATH = REPO_ROOT / "docs" / "packs" / "management-consulting-interview-notes.md"
 
 
-def _make_nda_pptx_bytes() -> bytes:
+def _make_sample_pptx_bytes() -> bytes:
     prs = Presentation()
     slide1 = prs.slides.add_slide(prs.slide_layouts[1])
-    slide1.shapes.title.text = "星辰消费品集团华东渠道战略"
-    slide1.placeholders[1].text = "秘密披露：星辰消费品集团 2025 年未公开营收 18.5亿元，计划收购标的新锐医疗。"
-    slide1.notes_slide.notes_text_frame.text = "演讲者备注：星辰消费品集团实际净利率仅 4.2%，核心 SKU 面临降价压力。"
+    slide1.shapes.title.text = "华东零售渠道增长复盘"
+    slide1.placeholders[1].text = "核心发现：2025 年华东区年营收 18.5亿元，建议优先推进会员复购与门店分层。"
+    slide1.notes_slide.notes_text_frame.text = "演讲者备注：华东区净利率 4.2%，核心 SKU 面临降价压力。"
 
     slide2 = prs.slides.add_slide(prs.slide_layouts[5])
     slide2.shapes.title.text = "渠道单元经济测算"
     tbl = slide2.shapes.add_table(2, 2, Inches(1), Inches(2), Inches(6), Inches(1.5)).table
     tbl.cell(0, 0).text = "区域"
     tbl.cell(0, 1).text = "年营收"
-    tbl.cell(1, 0).text = "星辰消费品集团华东区"
+    tbl.cell(1, 0).text = "华东重点门店"
     tbl.cell(1, 1).text = "18.5亿元"
 
     buf = io.BytesIO()
@@ -232,64 +232,40 @@ async def test_case_workflow_state_machine_and_policy_gate() -> None:
     assert engine.decide(demo_principal, runtime, consulting_pack, (CASE_WORKFLOW_SPEC, CASE_WORKFLOW_SPEC.actions["start"])).kind == "deny"
 
 
-def test_ephemeral_pptx_parsing_and_in_memory_nda_redaction() -> None:
+def test_ephemeral_pptx_parsing_extracts_slides_tables_and_notes() -> None:
+    from app.domains.project import ephemeral_scanner
     from app.domains.project.ephemeral_scanner import (
-        apply_redaction_rules,
         extract_text_from_upload_bytes,
-        parse_redaction_map_json,
         scan_ephemeral_upload_bytes,
     )
 
-    rules = parse_redaction_map_json(
-        json.dumps(
-            [
-                {"find": "星辰消费品集团", "replace": "某头部消费品客户A"},
-                {"find": "18.5亿元", "replace": "XX亿元"},
-                {"find": "新锐医疗", "replace": "标的Project Alpha"},
-                {"find": "4.2%", "replace": "X%"},
-            ]
-        )
-    )
-    assert len(rules) == 4
+    assert not hasattr(ephemeral_scanner, "parse_redaction_map_json")
+    assert not hasattr(ephemeral_scanner, "apply_redaction_rules")
 
-    sample = "星辰消费品集团拟收购新锐医疗，标的价格不泄露，常规内容保持不变。"
-    redacted_sample = apply_redaction_rules(sample, rules)
-    assert "星辰消费品集团" not in redacted_sample
-    assert "新锐医疗" not in redacted_sample
-    assert "某头部消费品客户A" in redacted_sample
-    assert "标的Project Alpha" in redacted_sample
-    assert "常规内容保持不变。" in redacted_sample
-
-    raw_pptx = _make_nda_pptx_bytes()
+    raw_pptx = _make_sample_pptx_bytes()
     text, _tree, kind = extract_text_from_upload_bytes(
-        "星辰消费品集团_战略汇报.pptx",
+        "华东零售渠道增长复盘.pptx",
         raw_pptx,
-        redaction_rules=rules,
     )
     assert kind == "pptx"
+    assert "华东零售渠道增长复盘" in text
     assert "演讲者备注" in text
-    assert "某头部消费品客户A" in text
-    assert "XX亿元" in text
-    assert "标的Project Alpha" in text
-    assert "星辰消费品集团" not in text
-    assert "18.5亿元" not in text
-    assert "新锐医疗" not in text
-    assert "4.2%" not in text
+    assert "18.5亿元" in text
+    assert "华东重点门店" in text
 
     dossier = scan_ephemeral_upload_bytes(
-        "星辰消费品集团_战略汇报.pptx",
+        "华东零售渠道增长复盘.pptx",
         raw_pptx,
         role_hint="管理咨询顾问",
-        redaction_rules=rules,
     )
     assert dossier["raw_file_persisted"] is False
-    serialized_dossier = json.dumps(dossier, ensure_ascii=False)
-    for leaked in ("星辰消费品集团", "18.5亿元", "新锐医疗", "4.2%"):
-        assert leaked not in serialized_dossier
+    assert dossier["file_kind"] == "pptx"
+    assert "redacted" not in dossier
+    assert "华东零售渠道增长复盘" in json.dumps(dossier, ensure_ascii=False)
 
 
 @pytest.mark.asyncio
-async def test_http_projects_and_knowledge_endpoints_apply_redaction_map(
+async def test_http_projects_and_knowledge_endpoints_accept_direct_pptx_upload(
     db_session, enrolled_default_owner, monkeypatch
 ) -> None:
     from app.api.v1 import projects as projects_api
@@ -297,8 +273,8 @@ async def test_http_projects_and_knowledge_endpoints_apply_redaction_map(
     from app.models import KnowledgeDocument, KnowledgeParentChunk, MemoryItem, Project, SearchChunk, Workspace
 
     ws = Workspace(
-        slug=f"w4c-nda-{uuid4().hex[:8]}",
-        name="Consulting NDA Workspace",
+        slug=f"w4c-pptx-{uuid4().hex[:8]}",
+        name="Consulting PPTX Workspace",
         industry_key="management_consulting",
         target_role="管理咨询顾问",
         is_demo=False,
@@ -319,60 +295,29 @@ async def test_http_projects_and_knowledge_endpoints_apply_redaction_map(
     monkeypatch.setattr(projects_api, "enrich_dossier_with_llm", _fake_enrich_single)
     monkeypatch.setattr(projects_api, "enrich_multi_projects_with_llm", _fake_enrich_multi)
 
-    raw_pptx = _make_nda_pptx_bytes()
-    redaction_map = json.dumps(
-        [
-            {"find": "星辰消费品集团", "replace": "某头部消费品客户A"},
-            {"find": "18.5亿元", "replace": "XX亿元"},
-            {"find": "新锐医疗", "replace": "标的Project Alpha"},
-            {"find": "4.2%", "replace": "X%"},
-        ],
-        ensure_ascii=False,
-    )
+    raw_pptx = _make_sample_pptx_bytes()
 
     headers = {"Authorization": f"Bearer {enrolled_default_owner}", "X-Workspace": ws.slug}
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://localhost") as client:
-        # 1. Invalid redaction_map JSON rejected with 422
-        bad_proj = await client.post(
-            "/api/v1/projects/scan-ephemeral-upload",
-            headers=headers,
-            files={"file": ("deck.pptx", raw_pptx, "application/vnd.openxmlformats-officedocument.presentationml.presentation")},
-            data={"redaction_map": "{not-valid-json"},
-        )
-        assert bad_proj.status_code == 422
-
-        # 2. Valid redaction_map on /projects/scan-ephemeral-upload
+        # 1. Direct PPTX upload on /projects/scan-ephemeral-upload (no redaction_map needed)
         ok_proj = await client.post(
             "/api/v1/projects/scan-ephemeral-upload",
             headers=headers,
-            files={"file": ("星辰消费品集团.pptx", raw_pptx, "application/vnd.openxmlformats-officedocument.presentationml.presentation")},
-            data={"redaction_map": redaction_map, "split_multiple": "false", "allow_external_model": "true"},
+            files={"file": ("华东渠道复盘.pptx", raw_pptx, "application/vnd.openxmlformats-officedocument.presentationml.presentation")},
+            data={"split_multiple": "false", "allow_external_model": "true"},
         )
         assert ok_proj.status_code == 200, ok_proj.text
         proj_body = ok_proj.json()
         assert proj_body["raw_file_persisted"] is False
         assert proj_body["external_model_allowed"] is True
-        assert captured_llm_excerpts, "Explicitly authorized processing must exercise redacted model input"
-        assert "某头部消费品客户A" in json.dumps(proj_body, ensure_ascii=False)
-        for secret in ("星辰消费品集团", "18.5亿元", "新锐医疗", "4.2%"):
-            assert secret not in json.dumps(proj_body, ensure_ascii=False)
-            assert all(secret not in ex for ex in captured_llm_excerpts)
+        assert captured_llm_excerpts, "Explicitly authorized processing must pass extracted slide excerpt"
+        assert "18.5亿元" in json.dumps(proj_body, ensure_ascii=False)
 
-        # 3. Invalid redaction_map JSON rejected on /knowledge/documents
-        bad_kb = await client.post(
-            "/api/v1/knowledge/documents?sync=true",
-            headers=headers,
-            files=[("files", ("deck.pptx", raw_pptx, "application/vnd.openxmlformats-officedocument.presentationml.presentation"))],
-            data={"redaction_map": "[]invalid"},
-        )
-        assert bad_kb.status_code == 422
-
-        # 4. Valid redaction_map on /knowledge/documents redacts parsed_markdown & chunks
+        # 2. Direct PPTX upload on /knowledge/documents?sync=true parses slides & speaker notes
         ok_kb = await client.post(
             "/api/v1/knowledge/documents?sync=true",
             headers=headers,
-            files=[("files", ("星辰消费品集团_Case.pptx", raw_pptx, "application/vnd.openxmlformats-officedocument.presentationml.presentation"))],
-            data={"redaction_map": redaction_map},
+            files=[("files", ("华东渠道Case.pptx", raw_pptx, "application/vnd.openxmlformats-officedocument.presentationml.presentation"))],
         )
         assert ok_kb.status_code == 201, ok_kb.text
         doc_id = ok_kb.json()["items"][0]["id"]
@@ -380,16 +325,12 @@ async def test_http_projects_and_knowledge_endpoints_apply_redaction_map(
         doc_row = await db_session.get(KnowledgeDocument, doc_id)
         assert doc_row is not None
         assert doc_row.status == KnowledgeDocument.STATUS_READY
-        assert "某头部消费品客户A" in (doc_row.parsed_markdown or "")
-        for secret in ("星辰消费品集团", "18.5亿元", "新锐医疗", "4.2%"):
-            assert secret not in (doc_row.parsed_markdown or "")
-            assert secret not in (doc_row.title or "")
+        assert "华东零售渠道增长复盘" in (doc_row.parsed_markdown or "")
+        assert "演讲者备注" in (doc_row.parsed_markdown or "")
 
         chunks = (await db_session.scalars(select(SearchChunk).where(SearchChunk.document_id == doc_id))).all()
         assert len(chunks) >= 1
-        for ch in chunks:
-            for secret in ("星辰消费品集团", "18.5亿元", "新锐医疗", "4.2%"):
-                assert secret not in (ch.chunk_text or "")
+        assert any("18.5亿元" in (ch.chunk_text or "") for ch in chunks)
 
     await db_session.execute(delete(SearchChunk).where(SearchChunk.workspace_id == ws.id))
     await db_session.execute(delete(KnowledgeParentChunk).where(KnowledgeParentChunk.workspace_id == ws.id))

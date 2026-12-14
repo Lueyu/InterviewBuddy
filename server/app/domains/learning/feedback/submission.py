@@ -139,8 +139,18 @@ async def submit_activity(session, ws, activity, payload, request_key, expected_
     question = await session.get(Question, activity.question_id)
     if question is None or question.workspace_id != ws.id: raise HTTPException(409, localized_message("errors.the_frozen_question_for_this_activity_is_unavailable"))
     frozen = deepcopy(activity.snapshot['assessment_question'])
-    frozen.update(learning_activity_kind=activity.kind, learning_submission_id=submission.id,
-        learning_activity_id=activity.id, assistance=assistance, assessment_mode='PRACTICE')
+    frozen.update(
+        learning_activity_kind=activity.kind,
+        learning_submission_id=submission.id,
+        learning_activity_id=activity.id,
+        assistance=assistance,
+        assessment_mode='PRACTICE',
+        independence={
+            'eligible_for_independent_verification': False,
+            'canonical_question_id': frozen.get('canonical_question_id') or question.canonical_question_id or question.id,
+            'reason': '学习练习提交不计入独立验证',
+        },
+    )
     if activity.kind == 'PROJECT':
         frozen.update(project_contract=deepcopy(activity.snapshot.get('project_contract') or payload.get('project_contract') or {}),
             test_evidence=deepcopy(payload.get('test_evidence') or {}),

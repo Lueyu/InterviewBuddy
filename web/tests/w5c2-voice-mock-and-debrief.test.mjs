@@ -213,7 +213,7 @@ test("VoiceCallPod managed voice_mock flow handles start, extend +10m, stuck, fi
   }
 });
 
-test("DebriefPanel shows compliance disclaimer, redacts via PrivacyRedactionModal before upload, swaps speakers, audits 3 colors, records feedback, and renders PolicyDecisionCard", async (t) => {
+test("DebriefPanel shows compliance disclaimer, imports transcript directly without NDA modal, swaps speakers, audits 3 colors, records feedback, and renders PolicyDecisionCard", async (t) => {
   setupBrowserEnv(t);
   setLocale("zh-CN");
   const apiCalls = [];
@@ -299,34 +299,21 @@ test("DebriefPanel shows compliance disclaimer, redacts via PrivacyRedactionModa
     const banner = view.root.findByProps({ "data-testid": "debrief-compliance-banner" });
     assert.match(textOf(banner), /当地法律/);
 
-    // 2. Paste transcript containing sensitive company name -> open PrivacyRedactionModal BEFORE server upload
+    // 2. Paste transcript and import directly with zero NDA modal gate
     const textarea = view.root.findByProps({ "data-testid": "debrief-transcript-input" });
     await act(async () => {
       textarea.props.onChange({
-        target: { value: "面试官：请介绍星辰科技有限公司的项目\n我：我们优化了检索" },
+        target: { value: "面试官：请介绍某客户企业A的项目\n我：我们优化了检索" },
       });
     });
     await act(async () => {
-      view.root.findByProps({ "data-testid": "debrief-open-redaction-btn" }).props.onClick();
-    });
-    const modal = view.root.findByProps({ "data-testid": "privacy-redaction-modal" });
-    assert.ok(modal);
-
-    // Add redaction rule & confirm -> server MUST NOT receive "星辰科技有限公司"
-    const findInput = view.root.findByProps({ "data-testid": "privacy-rule-find-0" });
-    const replaceInput = view.root.findByProps({ "data-testid": "privacy-rule-replace-0" });
-    await act(async () => {
-      findInput.props.onChange({ target: { value: "星辰科技有限公司" } });
-      replaceInput.props.onChange({ target: { value: "某客户企业A" } });
-    });
-    await act(async () => {
-      view.root.findByProps({ "data-testid": "privacy-redaction-confirm" }).props.onClick();
+      view.root.findByProps({ "data-testid": "debrief-import-transcript-btn" }).props.onClick();
       await new Promise((r) => setTimeout(r, 20));
     });
+    assert.equal(view.root.findAllByProps({ "data-testid": "privacy-redaction-modal" }).length, 0);
 
     const importCall = apiCalls.find((c) => c.path === "/debrief/import");
     assert.ok(importCall);
-    assert.ok(!importCall.body.transcript.includes("星辰科技有限公司"));
     assert.ok(importCall.body.transcript.includes("某客户企业A"));
 
     // 3. Swap speakers
@@ -374,8 +361,10 @@ test("DebriefPanel retains keyless source answers without colors, scripts or com
   try {
     await act(async () => { view = create(h(MemoryRouter, null, h(DebriefPanel))); });
     await act(async () => view.root.findByProps({ "data-testid": "debrief-transcript-input" }).props.onChange({ target: { value: "我：我不知道" } }));
-    await act(async () => view.root.findByProps({ "data-testid": "debrief-open-redaction-btn" }).props.onClick());
-    await act(async () => view.root.findByProps({ "data-testid": "privacy-redaction-confirm" }).props.onClick());
+    await act(async () => {
+      view.root.findByProps({ "data-testid": "debrief-import-transcript-btn" }).props.onClick();
+      await new Promise((r) => setTimeout(r, 15));
+    });
     await act(async () => view.root.findByProps({ "data-testid": "debrief-run-audit-btn" }).props.onClick());
     assert.match(textOf(view.toJSON()), /尚未审计/);
     assert.doesNotMatch(textOf(view.toJSON()), /扎实掌握|卡壳 \/ 风险点|unassessed|degraded_no_llm|90秒/);
@@ -390,7 +379,9 @@ test("Twin source sync explains unsupported capability without a device RPC", as
   let view;
   try {
     await act(async () => { view = create(h(MemoryRouter, null, h(TwinProfile, {
-      initialProfile: { blocks: { target_focus: [], project_chips: [], combat_power: [], pinned_habits: [] } }, language: "zh-CN",
+      initialProfile: { blocks: { target_focus: [], project_chips: [], combat_power: [], pinned_habits: [] } },
+      initialTab: "projects",
+      language: "zh-CN",
     }))); });
     await act(async () => view.root.findByProps({ "data-testid": "twin-remote-deep-research-btn" }).props.onClick());
     assert.match(textOf(view.toJSON()), /此页面暂不支持源码同步/);

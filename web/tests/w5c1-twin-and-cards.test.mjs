@@ -118,11 +118,15 @@ test("JdBattlegroundCard renders 3 zones and 15/30/45m mock controls", () => {
   }
 });
 
-test("TwinProfile renders 4 blocks, correction/dismiss/agent.md sections, and cold-start action", () => {
+test("TwinProfile renders editorial tabs: memory & core dossier, projects & habits, and cold-start action", () => {
   const profile = {
     needs_cold_start: true,
     empty_block_count: 2,
     token_count: 420,
+    pack_meta: { pack_id: "ai-engineering", name_zh: "AI Agent", name_en: "AI Engineering", domain_count: 1 },
+    competency_domains: [
+      { key: "rag_retrieval", name_zh: "RAG 与知识检索架构", name_en: "RAG Retrieval", status: "estimated", independent_count: 2, score_estimate: 3.6, calibrated: false, dimensions: ["混合检索"] },
+    ],
     blocks: {
       target_focus: ["目标岗位: ai_agent_engineer (P7)", "JD要求: Multi-Agent 编排"],
       project_chips: ["rag-engine (answerability 92%): 采用 iterative_scan [code_ast]"],
@@ -140,23 +144,35 @@ test("TwinProfile renders 4 blocks, correction/dismiss/agent.md sections, and co
       exam_rubric: ["ai_agent_engineer P7 严守生产量化与源码依据"],
     },
   };
-  const html = renderToStaticMarkup(
-    React.createElement(TwinProfile, { initialProfile: profile, language: "zh-CN" }),
+  const overviewHtml = renderToStaticMarkup(
+    React.createElement(TwinProfile, { initialProfile: profile, initialTab: "overview", language: "zh-CN" }),
   );
-  assert.match(html, /求职靶心/);
-  assert.match(html, /项目底牌/);
-  assert.match(html, /真实战力/);
-  assert.match(html, /盯防病灶/);
-  assert.match(html, /这条不准/);
-  assert.match(html, /对内讲解风格/);
-  assert.match(html, /对外考场标尺/);
-  assert.match(html, /冷启动/);
+  assert.match(overviewHtml, /1 个能力域/);
+  assert.match(overviewHtml, /RAG 与知识检索架构/);
+  assert.match(overviewHtml, /冷启动/);
+
+  const memoryHtml = renderToStaticMarkup(
+    React.createElement(TwinProfile, { initialProfile: profile, initialTab: "memory", language: "zh-CN" }),
+  );
+  assert.match(memoryHtml, /历史自动记忆体检/);
+  assert.match(memoryHtml, /对内讲解风格/);
+  assert.match(memoryHtml, /对外考场标尺/);
+
+  const projectsHtml = renderToStaticMarkup(
+    React.createElement(TwinProfile, { initialProfile: profile, initialTab: "projects", language: "zh-CN" }),
+  );
+  assert.match(projectsHtml, /求职靶心/);
+  assert.match(projectsHtml, /项目底牌/);
+  assert.match(projectsHtml, /真实战力/);
+  assert.match(projectsHtml, /盯防病灶/);
+  assert.match(projectsHtml, /这条不准/);
 });
 
 
 test("TwinProfile does not invent readiness, metrics or narrative evidence from project chips", () => {
   const html = renderToStaticMarkup(React.createElement(TwinProfile, {
     initialProfile: { blocks: { target_focus: [], project_chips: ["Demo project"], combat_power: [], pinned_habits: [] }, facts: [], habits: [] },
+    initialTab: "projects",
     language: "zh-CN",
   }));
   assert.match(html, /答题就绪情况未验证/);

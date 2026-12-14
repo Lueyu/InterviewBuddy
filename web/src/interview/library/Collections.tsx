@@ -21,12 +21,7 @@ interface ProjectRecord {
   meta?: { kind?: string; profile?: ProjectProfile };
   repo_url?: string;
 }
-import { PrivacyRedactionModal } from "../kit/PrivacyRedactionModal";
-import {
-  buildSafeEphemeralUploadForm,
-  preparePendingSafeUpload,
-  type PendingSafeUpload,
-} from "../kit/safeMaterialUpload";
+import { buildDirectUploadForm } from "../kit/safeMaterialUpload";
 import { UnifiedProse } from "../kit/UnifiedProse";
 import KnowledgeBaseWorkspace from "./KnowledgeBaseWorkspace";
 import Podcasts from "./Podcasts";
@@ -204,11 +199,6 @@ export function Projects({
     packCapabilities?.repo_scan === false ? "paste" : "url",
   );
   const [resolvedPackCaps, setResolvedPackCaps] = useState<PackUiCapabilities | null>(null);
-  const [pendingRedaction, setPendingRedaction] = useState<{
-    file: File;
-    previewText: string | null;
-    isBinaryDeck: boolean;
-  } | null>(null);
   const [scanUrl, setScanUrl] = useState("");
   const [scanConsent, setScanConsent] = useState(false);
   const [pastePlatform, setPastePlatform] = useState("pasted_text");
@@ -374,26 +364,19 @@ export function Projects({
     });
   }
 
-  function performEphemeralUpload(
-    file: File,
-    redactedText?: string,
-  ) {
+  function performEphemeralUpload(file: File) {
     setScanWarning("");
-    setScanStatus(
-      redactedText !== undefined
-        ? "正在内存流解析已脱敏文本（不落盘原文件、不发送原文件名与替换规则）…"
-        : "正在按确认解析已上传原件（仅服务器解析、不调用外部模型、不落盘原文件）…",
-    );
+    setScanStatus("正在内存流解析上传文件（提炼项目档案，原文件零落盘）…");
     void scanAction.run(async () => {
       try {
-        const form = buildSafeEphemeralUploadForm(file, { redactedText });
+        const form = buildDirectUploadForm(file);
         const res = await api.upload<ProjectScanResponse>("/projects/scan-ephemeral-upload", form);
         const memCount = res.memories_updated?.length ?? 0;
         const count = res.projects?.length || (res.project ? 1 : 0);
         setScanStatus(
           count > 1
-            ? `已自动拆出 ${count} 个项目档案并同步 ${memCount} 条项目记忆（仅服务器解析，原文件未落盘）。`
-            : `已解析「${res.project?.name || "项目档案"}」并同步 ${memCount} 条项目记忆（仅服务器解析，原文件未落盘）。`,
+            ? `已自动拆出 ${count} 个项目档案并同步 ${memCount} 条项目记忆（原文件未落盘）。`
+            : `已解析「${res.project?.name || "项目档案"}」并同步 ${memCount} 条项目记忆（原文件未落盘）。`,
         );
         resource.reload();
       } catch (err) {
@@ -408,13 +391,7 @@ export function Projects({
   function handleEphemeralUpload(fileList: FileList | null) {
     const file = fileList?.[0];
     if (!file || scanAction.busy) return;
-    void preparePendingSafeUpload(file)
-      .then((pending: PendingSafeUpload) => {
-        setPendingRedaction(pending);
-      })
-      .catch(() => {
-        setPendingRedaction({ file, previewText: null, isBinaryDeck: true });
-      });
+    performEphemeralUpload(file);
   }
 
   function handleResync(project: EnrichedProject) {
@@ -478,7 +455,7 @@ export function Projects({
         intro={
           repoScanEnabled
             ? "告别繁琐手工表单：粘贴在线链接或拖入本地简历/代码包，AI 自动提炼项目档案并同步长期记忆。"
-            : "专为管理咨询与战略分析打造：支持 PPTX / PDF 上传前 NDA 脱敏与零落盘内存解析，自动沉淀案例维度与个人经历。"
+            : "专为管理咨询与战略分析打造：支持 PPTX / PDF 直接解析与零落盘内存提取，自动沉淀案例维度与个人经历。"
         }
       />
 
@@ -648,17 +625,17 @@ export function Projects({
               {scanAction.busy
                 ? "正在内存流瞬时分析文件…"
                 : pptxRedactionEnabled
-                  ? "拖拽 Case PPTX / PDF / 简历到此处（上传前可配置 NDA 脱敏）"
+                  ? "拖拽 Case PPTX / PDF / 简历到此处直接上传"
                   : "拖拽 LinkedIn/招聘站导出简历 或 项目 .zip 到此处上传"}
             </div>
             <p className="cp-proj-drop-formats">
               {pptxRedactionEnabled
-                ? "支持 PPTX（含演讲者备注）· PDF · DOCX · Markdown · TXT · 支持敏感词替换映射"
+                ? "支持 PPTX（含演讲者备注）· PDF · DOCX · Markdown · TXT · 选择后直接解析"
                 : "支持 PPTX · PDF · DOCX · HTML · JSON Resume · Markdown · .zip（简历支持自动拆分多项目）"}
             </p>
             <div className="cp-privacy-badge" data-testid="ephemeral-privacy-badge">
               {pptxRedactionEnabled
-                ? "🛡️ 支持浏览器自定义客户名/金额替换对，服务端纯内存解析与擦除，原文件零落盘"
+                ? "仅在内存流瞬时分析并提取案例与经历摘要，绝不存储用户原文件"
                 : "🔒 仅在内存流瞬时分析并提炼项目与长期记忆，绝不存储用户原文件"}
             </div>
           </div>
@@ -1038,25 +1015,6 @@ export function Projects({
           </div>
         )}
       </section>
-
-      <PrivacyRedactionModal
-        open={Boolean(pendingRedaction)}
-        fileName={pendingRedaction?.file.name ?? ""}
-        previewText={pendingRedaction?.previewText ?? null}
-        isBinaryDeck={Boolean(pendingRedaction?.isBinaryDeck)}
-        binaryOriginalUpload
-        onCancel={() => {
-          setPendingRedaction(null);
-          if (fileInputRef.current) fileInputRef.current.value = "";
-        }}
-        onConfirm={({ redactedText }) => {
-          const target = pendingRedaction;
-          setPendingRedaction(null);
-          if (target) {
-            performEphemeralUpload(target.file, redactedText);
-          }
-        }}
-      />
     </>
   );
 }

@@ -72,7 +72,7 @@ async function flush() {
   }
 }
 
-test("P0-2: Projects upload under AI-Engineering ALWAYS opens PrivacyRedactionModal and strips secret/filename/redaction_map", async (t) => {
+test("W1 Direct Upload: Projects sends selected file directly without any NDA redaction modal", async (t) => {
   setupDom(t, "/library/projects");
   const uploads = [];
   t.mock.method(api, "get", async (path) => {
@@ -88,7 +88,7 @@ test("P0-2: Projects upload under AI-Engineering ALWAYS opens PrivacyRedactionMo
   });
   t.mock.method(api, "upload", async (path, form) => {
     uploads.push({ path, form });
-    return { imported: true, project: { id: 1, name: "脱敏项目" }, memories_updated: [] };
+    return { imported: true, project: { id: 1, name: "RAG 网关" }, memories_updated: [] };
   });
 
   let view;
@@ -99,52 +99,41 @@ test("P0-2: Projects upload under AI-Engineering ALWAYS opens PrivacyRedactionMo
     await flush();
   });
 
-  const md = new File(["在 SecretCorp_882 主导 RAG 网关开发"], "RAW_FNAME_881.md", { type: "text/markdown" });
+  const md = new File(["主导 RAG 网关高并发开发"], "rag_gateway.md", { type: "text/markdown" });
   await act(async () => {
     view.root.findByProps({ "data-testid": "project-ephemeral-file" }).props.onChange({ target: { files: [md] } });
     await flush();
   });
 
-  // Must open modal and NOT upload before confirmation
-  assert.equal(uploads.length, 0);
-  assert.ok(view.root.findByProps({ "data-testid": "privacy-redaction-modal" }));
-
-  await act(async () => {
-    view.root.findByProps({ "data-testid": "privacy-rule-find-0" }).props.onChange({ target: { value: "SecretCorp_882" } });
-    view.root.findByProps({ "data-testid": "privacy-rule-replace-0" }).props.onChange({ target: { value: "[某公司]" } });
-  });
-  await act(async () => {
-    view.root.findByProps({ "data-testid": "privacy-redaction-confirm" }).props.onClick();
-    await flush();
-  });
-
+  // Direct upload executes immediately with zero modal barrier
+  assert.equal(view.root.findAllByProps({ "data-testid": "privacy-redaction-modal" }).length, 0);
   assert.equal(uploads.length, 1);
   assert.equal(uploads[0].path, "/projects/scan-ephemeral-upload");
   assert.equal(uploads[0].form.has("redaction_map"), false);
   const uploadedFile = uploads[0].form.get("file");
-  assert.notEqual(uploadedFile.name, "RAW_FNAME_881.md");
-  const uploadedText = await uploadedFile.text();
-  assert.equal(uploadedText.includes("SecretCorp_882"), false);
-  assert.equal(uploadedText.includes("[某公司]"), true);
+  assert.equal(uploadedFile.name, "rag_gateway.md");
+  assert.equal(await uploadedFile.text(), "主导 RAG 网关高并发开发");
   await act(async () => view.unmount());
 });
 
-test("P0-3: TwinProfile imports redacted text to /projects/scan-ephemeral-upload without redaction_map and reports real errors on failure", async (t) => {
+test("W1 Direct Upload: TwinProfile uploads resume directly without NDA modal and reports real errors on failure", async (t) => {
   setupDom(t, "/twin");
   const uploads = [];
-  const posts = [];
   let shouldFail = false;
-  t.mock.method(api, "get", async () => ({
-    blocks: { target_focus: [], project_chips: [], combat_power: [], pinned_habits: [] },
-  }));
-  t.mock.method(api, "post", async (path, body) => {
-    posts.push({ path, body });
-    return {};
+  t.mock.method(api, "get", async (path) => {
+    if (path === "/memory") {
+      return { items: [], active_items: [], pending_candidates: [], auto_generated_count: 0, legacy_noise_count: 0 };
+    }
+    return {
+      blocks: { target_focus: [], project_chips: [], combat_power: [], pinned_habits: [] },
+      competency_domains: [],
+      due_retests: [],
+    };
   });
   t.mock.method(api, "upload", async (path, form) => {
     uploads.push({ path, form });
     if (shouldFail) throw new Error("HTTP 500 服务端不可用");
-    return { imported: true, project: { id: 9, name: "脱敏简历" }, memories_updated: [] };
+    return { imported: true, project: { id: 9, name: "个人简历" }, memories_updated: [] };
   });
 
   let view;
@@ -153,38 +142,31 @@ test("P0-3: TwinProfile imports redacted text to /projects/scan-ephemeral-upload
     await flush();
   });
 
-  // 1. Success path: uses /projects/scan-ephemeral-upload, NEVER /twin/import-redacted, NEVER sends redaction_map_json
+  const fileInput = view.root.findByProps({ "data-testid": "twin-direct-upload-input" });
+  const resume = new File(["负责 Agent Harness 编排与评测闭环"], "resume.md", { type: "text/markdown" });
   await act(async () => {
-    view.root.findByProps({ "data-testid": "twin-local-redact-upload-btn" }).props.onClick();
+    await fileInput.props.onChange({ target: { files: [resume] } });
     await flush();
   });
-  await act(async () => {
-    view.root.findByProps({ "data-testid": "privacy-redaction-confirm" }).props.onClick();
-    await flush();
-  });
-  assert.equal(posts.length, 0);
+
+  assert.equal(view.root.findAllByProps({ "data-testid": "privacy-redaction-modal" }).length, 0);
   assert.equal(uploads.length, 1);
   assert.equal(uploads[0].path, "/projects/scan-ephemeral-upload");
   assert.equal(uploads[0].form.has("redaction_map"), false);
-  assert.equal(uploads[0].form.has("redaction_map_json"), false);
+  assert.equal(uploads[0].form.get("file").name, "resume.md");
 
-  // 2. Failure path: MUST NOT fake success
+  // Failure path: MUST NOT fake success
   shouldFail = true;
   await act(async () => {
-    view.root.findByProps({ "data-testid": "twin-local-redact-upload-btn" }).props.onClick();
-    await flush();
-  });
-  await act(async () => {
-    view.root.findByProps({ "data-testid": "privacy-redaction-confirm" }).props.onClick();
+    await fileInput.props.onChange({ target: { files: [resume] } });
     await flush();
   });
   const txt = collectText(view.toJSON());
-  assert.match(txt, /简历导入失败（未保存）/);
-  assert.doesNotMatch(txt, /0 原始敏感字离开本机/);
+  assert.match(txt, /资料导入失败（未保存）/);
   await act(async () => view.unmount());
 });
 
-test("P0-2: PolicyDecisionCard and ProjectImportCard gate ephemeral uploads behind PrivacyRedactionModal", async (t) => {
+test("W1 Direct Upload: PolicyDecisionCard and ProjectImportCard upload directly without NDA modal", async (t) => {
   setupDom(t, "/chat");
   const uploads = [];
   t.mock.method(api, "upload", async (path, form) => {
@@ -206,23 +188,14 @@ test("P0-2: PolicyDecisionCard and ProjectImportCard gate ephemeral uploads behi
     );
     await flush();
   });
-  const f1 = new File(["含 Secret_PDC_111"], "pdc_raw.md", { type: "text/markdown" });
+  const f1 = new File(["项目架构实践笔记"], "pdc_raw.md", { type: "text/markdown" });
   await act(async () => {
     view1.root.findByProps({ "aria-label": "选择待上传文件" }).props.onChange({ target: { files: [f1] } });
     await flush();
   });
-  assert.equal(uploads.length, 0);
-  assert.ok(view1.root.findByProps({ "data-testid": "privacy-redaction-modal" }));
-  await act(async () => {
-    view1.root.findByProps({ "data-testid": "privacy-rule-find-0" }).props.onChange({ target: { value: "Secret_PDC_111" } });
-    view1.root.findByProps({ "data-testid": "privacy-rule-replace-0" }).props.onChange({ target: { value: "[REDACTED]" } });
-  });
-  await act(async () => {
-    view1.root.findByProps({ "data-testid": "privacy-redaction-confirm" }).props.onClick();
-    await flush();
-  });
+  assert.equal(view1.root.findAllByProps({ "data-testid": "privacy-redaction-modal" }).length, 0);
   assert.equal(uploads.length, 1);
-  assert.equal((await uploads[0].form.get("file").text()).includes("Secret_PDC_111"), false);
+  assert.equal(uploads[0].form.get("file").name, "pdc_raw.md");
   await act(async () => view1.unmount());
 
   // ProjectImportCard
@@ -237,22 +210,13 @@ test("P0-2: PolicyDecisionCard and ProjectImportCard gate ephemeral uploads behi
     );
     await flush();
   });
-  const f2 = new File(["含 Secret_PIC_222"], "pic_raw.md", { type: "text/markdown" });
+  const f2 = new File(["项目经验导出文件"], "pic_raw.md", { type: "text/markdown" });
   await act(async () => {
     view2.root.findByType("input").props.onChange({ target: { files: [f2] } });
     await flush();
   });
-  assert.equal(uploads.length, 1);
-  assert.ok(view2.root.findByProps({ "data-testid": "privacy-redaction-modal" }));
-  await act(async () => {
-    view2.root.findByProps({ "data-testid": "privacy-rule-find-0" }).props.onChange({ target: { value: "Secret_PIC_222" } });
-    view2.root.findByProps({ "data-testid": "privacy-rule-replace-0" }).props.onChange({ target: { value: "[REDACTED]" } });
-  });
-  await act(async () => {
-    view2.root.findByProps({ "data-testid": "privacy-redaction-confirm" }).props.onClick();
-    await flush();
-  });
+  assert.equal(view2.root.findAllByProps({ "data-testid": "privacy-redaction-modal" }).length, 0);
   assert.equal(uploads.length, 2);
-  assert.equal((await uploads[1].form.get("file").text()).includes("Secret_PIC_222"), false);
+  assert.equal(uploads[1].form.get("file").name, "pic_raw.md");
   await act(async () => view2.unmount());
 });

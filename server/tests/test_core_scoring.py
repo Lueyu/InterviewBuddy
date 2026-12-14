@@ -51,7 +51,8 @@ def evidence(n, canonical=1, score=0, kind="EXAM_ANSWER", assessed=True):
         grade="VERIFIED", support=0.6, title="Fixture assessment",
         occurred_at=dt.datetime(2026, 11, 1, tzinfo=dt.timezone.utc) + dt.timedelta(minutes=n),
         created_at=dt.datetime(2026, 11, 1, tzinfo=dt.timezone.utc) + dt.timedelta(minutes=n),
-        meta={"assessed": assessed, "canonical_question_id": canonical, "question_id": canonical,
+        meta={"assessed": assessed, "independent": True, "assistance": {},
+              "canonical_question_id": canonical, "question_id": canonical,
               "exam_id": n, "exam_question_id": n, "score": score, "max_points": 5,
               "judge_version": "judge-v1", "qtype": "open"},
     )

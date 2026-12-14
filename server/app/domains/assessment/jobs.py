@@ -91,6 +91,17 @@ async def enqueue(session, ws, exam, *, mode='OFFICIAL'):
                 from app.domains.learning.exposure import independence_snapshot
                 independence, assistance = await independence_snapshot(session, ws.id, exam, eq, base)
                 base.update(independence=independence, assistance=assistance, assessment_mode=mode)
+            else:
+                assistance = dict(base.get('assistance') or {})
+                base.update(
+                    assessment_mode=mode,
+                    assistance=assistance,
+                    independence={
+                        'eligible_for_independent_verification': False,
+                        'canonical_question_id': base.get('canonical_question_id'),
+                        'reason': '练习模式不计入独立验证',
+                    },
+                )
             eq.frozen_snapshot={**base,'submitted_answer':deepcopy(revision.payload),
                 'answer_revision_id':revision.id,'answer_revision':revision.revision,'answer_hash':revision.content_hash}
         frozen=deepcopy(eq.frozen_snapshot)

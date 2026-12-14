@@ -16,6 +16,7 @@ from app.domains.bank.benchmark_jd import SKILL_KEYWORDS
 from app.domains.learning.daily_plan import AGENT_INTERVIEW_SPRINT, DEFAULT_CAPACITY, MAX_DAYS, PREFERENCE_KEY, PlanItem, next_workday, pace_baseline
 from app.domains.learning.personal_daily_plan import DEFAULT_DEADLINE, build_plan
 from app.domains.learning.task_memory import record_daily_plan_evidence
+from app.domains.learning.twin_dashboard import build_due_retests, build_sprint_timeline
 
 router = APIRouter(prefix='/learning/daily-plan', tags=['daily-learning-plan'])
 LOCAL_TIME = timezone(timedelta(hours=8))
@@ -95,6 +96,9 @@ async def _render(session: AsyncSession, ws: Workspace, today: date, state: dict
     if next_state != (ws.preferences or {}).get(PREFERENCE_KEY):
         ws.preferences = {**(ws.preferences or {}), PREFERENCE_KEY: next_state}
     await session.commit()
+    due_retests = await build_due_retests(session, ws.id, today=today)
+    plan['due_retests'] = due_retests
+    plan['sprint_timeline'] = build_sprint_timeline(ws, today=today, plan=plan, due_retests=due_retests)
     return plan
 
 

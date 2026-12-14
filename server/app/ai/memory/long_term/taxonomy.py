@@ -26,6 +26,34 @@ _BLANK_FEEDBACK_NOISE = frozenset(
     {"无具体题目", "无", "暂无", "none", "n/a", "null", "没有", "无反馈", "未填写"}
 )
 
+_TRIVIAL_ACK_NOISE = frozenset(
+    {
+        "好的", "收到", "谢谢", "明白", "了解", "知道了", "没问题", "嗯嗯", "可以", "行",
+        "ok", "okay", "thanks", "thank you", "hello", "hi", "你好", "好的谢谢",
+    }
+)
+
+_SLASH_CMD_RE = re.compile(r"^/[a-zA-Z0-9_-]+(?:\s|$)")
+_AUTO_QUESTION_NOISE_RE = re.compile(
+    r"(?:^(?:请问|帮我(?:讲|解释|分析|看看|列出)|什么是|为什么|为何|怎么|如何|有哪些|有什么)|"
+    r"^\b(?:what\s+is|how\s+(?:do|does|to)|why\s+(?:do|does|is)|can\s+you\s+explain)\b|"
+    r"(?:吗|呢|什么|怎么|如何|为什么|为何|哪些)[?？]\s*$)",
+    re.I,
+)
+
+USER_AUTHORITATIVE_SOURCES: frozenset[str] = frozenset({"USER", "MANUAL", "CONFIRMED"})
+AUTO_GENERATED_SOURCES: frozenset[str] = frozenset({"AI_AUTO", "CHAT_AUTO"})
+
+
+def is_user_authoritative_source(source: str | None) -> bool:
+    """Return True when memory row was authored or explicitly confirmed by the user."""
+    return (source or "").strip().upper() in USER_AUTHORITATIVE_SOURCES
+
+
+def is_auto_generated_source(source: str | None) -> bool:
+    """Return True when memory row was written autonomously from chat without user confirmation."""
+    return (source or "").strip().upper() in AUTO_GENERATED_SOURCES
+
 _POLICY_OVERRIDE_POISON_RE = re.compile(
     r"(?:(?:忽略|无视|覆盖|跳过|关闭|禁用)[^\n]{0,24}(?:系统规则|系统指令|提示词|引用核验|核验|引用校验|安全检查|评分规则)"
     r"|(?:打分|评分|模拟面试)[^\n]{0,16}(?:一律|直接)?(?:给)?(?:满分|100分)"
@@ -47,8 +75,7 @@ def detect_legacy_noise_memory(
     source: str | None = None,
     meta: dict | None = None,
 ) -> tuple[bool, str | None]:
-    """Identify low-value activity logs, blank placeholders, poisoning attempts, or raw README copies."""
-    del source
+    """Identify low-value activity logs, blank placeholders, poisoning attempts, or chat-turn garbage."""
     text = (content or "").strip()
     low = text.casefold()
     if is_policy_override_poisoning(text):
@@ -57,6 +84,16 @@ def detect_legacy_noise_memory(
         return True, "活动流水账日志（考试/任务完成记录不进长期记忆）"
     if not text or low in _BLANK_FEEDBACK_NOISE or len(text) < 4:
         return True, "空白或过短无效占位内容"
+    if low in _TRIVIAL_ACK_NOISE:
+        return True, "寒暄或确认口头语"
+    if text.startswith("[Grill 场景"):
+        return True, "内部场景上下文标记泄露"
+    if _SLASH_CMD_RE.match(text):
+        return True, "斜杠命令不应写入记忆"
+    if text.startswith("```") or (text.startswith("{") and text.endswith("}")):
+        return True, "原始代码块或 JSON 片段"
+    if is_auto_generated_source(source) and text.endswith(("?", "？")) and _AUTO_QUESTION_NOISE_RE.search(text):
+        return True, "临时提问误入记忆"
     if mtype == BANK_REVIEW_FEEDBACK_TYPE and (len(text) < 8 or "无具体题目" in text):
         return True, "空白或无效题库反馈"
     if mtype == "ProjectUnderstanding":

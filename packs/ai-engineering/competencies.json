@@ -1,93 +1,94 @@
 {
+  "version": "1.0.0",
   "domains": [
     {
-      "key": "system_architecture",
-      "name_zh": "系统架构与高并发设计",
-      "name_en": "System Architecture & Concurrency",
-      "description_zh": "需求边界与 SLA 澄清、QPS/存储/带宽容量估算、分片与异步解耦、分布式事务与多活容灾权衡。",
-      "description_en": "Requirements & SLA scoping, capacity math, sharding and async decoupling, distributed transactions, and multi-AZ failover trade-offs.",
-      "weight_pct": 20,
-      "target_level": 4.0,
-      "dimensions": [
-        "容量估算与分片",
-        "并发控制与幂等",
-        "一致性与事务边界",
-        "多活容灾与取舍"
-      ]
-    },
-    {
       "key": "rag_retrieval",
-      "name_zh": "RAG 与知识检索架构",
+      "name_zh": "RAG 与知识检索",
       "name_en": "RAG & Knowledge Retrieval",
-      "description_zh": "文档解析与语义切分、BM25 + 向量混合检索与 RRF/Rerank 融合、租户 ACL 前置过滤及增量更新一致性。",
-      "description_en": "Document parsing & semantic chunking, BM25 + dense hybrid retrieval with RRF/Rerank, tenant ACL pre-filtering, and incremental index consistency.",
+      "description_zh": "多格式版面解析与父子分块、Okapi BM25 + 稠密向量混合召回与 Cross-Encoder 精排、多租户 ACL 隔离及增量索引一致性。",
+      "description_en": "Layout-aware parsing & parent-child chunking, Okapi BM25 + dense hybrid retrieval with Cross-Encoder rerank, multi-tenant ACL isolation, and incremental index consistency.",
       "weight_pct": 18,
       "target_level": 3.8,
       "dimensions": [
-        "解析分块与元数据",
-        "混合召回与精排",
-        "多租户 ACL 隔离",
-        "增量更新与失效"
+        "版面解析与父子分块",
+        "BM25 + 向量混合召回与精排",
+        "多租户 ACL 隔离与防泄漏",
+        "增量索引与引用验真"
       ]
     },
     {
       "key": "agent_orchestration",
-      "name_zh": "Agent 编排与工具调用",
-      "name_en": "Agent Orchestration & Tooling",
-      "description_zh": "受限 ReAct 闭环控制、会话级恒定工具面与 Prefix KV Cache 稳定性、策略引擎风险分级及 MCP/工作流编排。",
-      "description_en": "Bounded ReAct execution, session-constant toolsets & Prefix KV-Cache stability, PolicyEngine risk gating, and MCP/workflow orchestration.",
+      "name_zh": "Agent Harness 与编排",
+      "name_en": "Agent Harness & Orchestration",
+      "description_zh": "受限 ReAct 闭环与多重预算防环、会话级恒定工具面与 Prefix KV-Cache 稳定性、PolicyEngine 风险分级 HITL 及 MCP/工作流编排。",
+      "description_en": "Bounded ReAct execution & budget loop-guards, session-constant toolsets & Prefix KV-Cache stability, PolicyEngine risk-tiered HITL, and MCP/workflow orchestration.",
       "weight_pct": 20,
       "target_level": 4.0,
       "dimensions": [
-        "受限 ReAct 与防环",
-        "工具面与前缀缓存",
-        "策略分级与 HITL",
-        "长上下文与记忆"
+        "受限 ReAct 与预算防环",
+        "恒定工具面与 Prefix KV-Cache",
+        "策略引擎风险分级与 HITL",
+        "MCP 与确定性工作流编排"
       ]
     },
     {
-      "key": "code_implementation",
-      "name_zh": "核心代码实现与工程质量",
-      "name_en": "Code Implementation & Quality",
-      "description_zh": "并发安全与单调时钟实现、SSE 流式竞态治理、前端状态一致性、代码边界防护与可测试模块化设计。",
-      "description_en": "Concurrency-safe algorithms & monotonic clocks, SSE streaming race safety, frontend state integrity, defensive boundaries, and modular testing.",
-      "weight_pct": 14,
-      "target_level": 3.6,
+      "key": "memory_long_context",
+      "name_zh": "Memory 与长上下文",
+      "name_en": "Memory & Long Context",
+      "description_zh": "短/中/长期三层记忆治理、语义向量召回与冲突覆写（Supersede）、多轮工具观察压缩与上下文窗口裁剪及会话前后端状态同步。",
+      "description_en": "Short/mid/long-term tiered memory governance, semantic recall & conflict superseding, multi-turn observation masking, context window budgeting, and session state pinning.",
+      "weight_pct": 16,
+      "target_level": 3.8,
       "dimensions": [
-        "并发与边界条件",
-        "流式状态机与竞态",
-        "模块化与可测性",
-        "前端安全与性能"
+        "短/中/长期三层记忆治理",
+        "向量召回与冲突覆写 (Supersede)",
+        "观察压缩与上下文裁剪",
+        "会话前置钉选与尾注更新"
       ]
     },
     {
       "key": "eval_observability",
-      "name_zh": "评估体系与线上可观测",
-      "name_en": "Evaluation & Observability",
-      "description_zh": "检索与生成分层评测、LLM-as-Judge 偏置校准、OpenTelemetry 链路追踪、Token 预扣结算与模型成本治理。",
-      "description_en": "Component vs E2E RAG/Agent eval, LLM-as-Judge bias calibration, OpenTelemetry tracing, reserve-settle billing, and LLM cost governance.",
-      "weight_pct": 14,
+      "name_zh": "Eval 与线上可观测",
+      "name_en": "Eval & Production Observability",
+      "description_zh": "检索与生成分层离线黄金集与零泄漏盲测、LLM-as-Judge 偏置校准与引用验真、OpenTelemetry GenAI Span 链路追踪及 Token 预扣结算治理。",
+      "description_en": "Component & E2E offline golden sets with zero-leakage blind eval, LLM-as-Judge bias calibration & citation verification, OpenTelemetry GenAI spans, and reserve-settle LLM cost governance.",
+      "weight_pct": 16,
       "target_level": 3.8,
       "dimensions": [
-        "分层离线黄金集",
-        "线上 Trace 与回放",
-        "Judge 校准与回归",
-        "Token 与成本治理"
+        "分层离线黄金集与零泄漏盲测",
+        "LLM-as-Judge 偏置与引用验真",
+        "OpenTelemetry GenAI Span 追踪",
+        "Token 预扣结算与成本治理"
+      ]
+    },
+    {
+      "key": "system_architecture",
+      "name_zh": "系统架构与并发",
+      "name_en": "System Architecture & Concurrency",
+      "description_zh": "需求边界与 SLA 容量估算、分布式锁与租约幂等状态机、事务 Outbox 与流式 SSE 竞态治理、多活容灾与核心代码工程权衡。",
+      "description_en": "Requirements & SLA capacity math, distributed locks & lease idempotency state machines, transactional outbox & SSE streaming concurrency, and multi-AZ failover trade-offs.",
+      "weight_pct": 16,
+      "target_level": 4.0,
+      "dimensions": [
+        "容量估算与分片设计",
+        "并发控制、租约与幂等状态机",
+        "事务 Outbox 与流式 SSE 竞态",
+        "多活容灾与架构权衡"
       ]
     },
     {
       "key": "reliability_troubleshooting",
-      "name_zh": "生产稳定性与故障排障",
-      "name_en": "Reliability & Troubleshooting",
-      "description_zh": "幻觉与引用验真门禁、间接提示注入与 SSRF/密钥隔离、限流熔断与重试风暴抑制、高并发脑裂与事故复盘。",
-      "description_en": "Hallucination & citation verification, prompt-injection/SSRF/secret isolation, circuit breaking & retry-storm control, split-brain prevention, and postmortems.",
+      "name_zh": "生产稳定性与排障",
+      "name_en": "Production Reliability & Troubleshooting",
+      "description_zh": "幻觉拦截与 Fail-Closed 门禁、间接提示注入与 SSRF/密钥隔离、限流熔断与重试风暴抑制、高并发脑裂定位与事故复盘。",
+      "description_en": "Hallucination gating & fail-closed boundaries, indirect prompt-injection & SSRF/secret isolation, rate limiting/circuit breaking & retry-storm control, and split-brain postmortems.",
       "weight_pct": 14,
       "target_level": 3.8,
       "dimensions": [
-        "幻觉与引用验真",
-        "注入与安全隔离",
-        "重试风暴与熔断",
-        "故障定位与根因"
+        "幻觉拦截与 Fail-Closed 门禁",
+        "间接提示注入与 SSRF/密钥隔离",
+        "限流熔断与重试风暴抑制",
+        "高并发脑裂与事故复盘"
       ]
     }
   ]

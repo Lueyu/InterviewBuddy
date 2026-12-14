@@ -33,18 +33,17 @@ def _sse_body(reply_text: str) -> Body:
 
 
 def test_deterministic_extractor_captures_developer_identity_standing_rule_and_working_focus():
+    """Anti-pollution guard: offline deterministic regex extractor must fail closed (`[]`)."""
+    from app.ai.memory.long_term.conflict import classify_memory_turn_intent
+
     text = (
         "我是王猎宇，InterviewBuddy 这个系统的开发者。"
         "最近两周我在重点重构记忆库和面经导入链路。"
         "以后回答直接给架构结论，少说客套。"
     )
-    facts = extract_turn_candidates_deterministic(text)
-    by_type = {f["mtype"]: f for f in facts}
-    assert "Identity" in by_type
-    assert "王猎宇" in by_type["Identity"]["content"]
-    assert by_type["Identity"]["slot"] == "user_identity"
-    assert "WorkingFocus" in by_type
-    assert "StandingRule" in by_type
+    assert extract_turn_candidates_deterministic(text) == []
+    assert classify_memory_turn_intent("帮我记住：我是王猎宇，以后回答直接给架构结论。") == "explicit"
+    assert classify_memory_turn_intent("最近两周我在看 RAG 检索。") == "implicit"
 
 
 @pytest.mark.asyncio
@@ -431,7 +430,41 @@ async def test_e2e_developer_identity_injected_in_system_prompt_and_survives_shr
     monkeypatch.setattr(chat_worker, "get_llm_config", _cfg)
     monkeypatch.setattr(chat_api, "mark_help", _noop_help)
 
-    async def _fresh_sse(_req: httpx.Request) -> httpx.Response:
+    async def _fresh_sse(req: httpx.Request) -> httpx.Response:
+        body = json.loads(req.content)
+        sys_text = str((body.get("messages") or [{}])[0].get("content") or "")
+        if "Memory 2.0 curator" in sys_text:
+            return httpx.Response(
+                200,
+                json={
+                    "id": "cmpl-mem-id",
+                    "choices": [
+                        {
+                            "index": 0,
+                            "finish_reason": "stop",
+                            "message": {
+                                "role": "assistant",
+                                "content": json.dumps(
+                                    {
+                                        "operations": [
+                                            {
+                                                "action": "ADD",
+                                                "mtype": "Identity",
+                                                "tier": "core",
+                                                "content": "用户名为王猎宇，是 InterviewBuddy 系统的开发者",
+                                                "slot_key": "user_identity",
+                                                "importance": 0.98,
+                                                "reason": "用户显式要求记住身份",
+                                            }
+                                        ]
+                                    },
+                                    ensure_ascii=False,
+                                ),
+                            },
+                        }
+                    ],
+                },
+            )
         return httpx.Response(
             200,
             headers={"content-type": "text/event-stream"},
@@ -443,7 +476,7 @@ async def test_e2e_developer_identity_injected_in_system_prompt_and_survives_shr
     sid = (await chat_api.create(chat_api.StartSession(), db_session, test_workspace))["id"]
     t1 = await chat_api.send(
         sid,
-        chat_api.NewMessage(request_id="b-t1", content="我是王猎宇，我是这个系统的开发者。"),
+        chat_api.NewMessage(request_id="b-t1", content="记住：我是王猎宇，我是这个系统的开发者。"),
         BackgroundTasks(),
         db_session,
         test_workspace,

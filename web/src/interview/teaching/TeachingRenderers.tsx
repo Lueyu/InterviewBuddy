@@ -1,12 +1,20 @@
 import katex from "katex";
 import "katex/dist/katex.min.css";
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
-import { api, getWorkspace } from "../../api/client";
+import { Link, useInRouterContext } from "react-router-dom";
+import { api, getWorkspace, normalizeError } from "../../api/client";
 import { useLocale } from "../../i18n";
 import { parseBlankSegments } from "../exam/examState";
 import { CoachRetakeCard } from "../chat/CoachRetakeCard";
 import { JdBattlegroundCard, type JdBattlegroundCardData } from "../chat/JdBattlegroundCard";
 import { ProvenanceBadge } from "../kit/EditorialProvenance";
+import {
+  formatCompactScheduleDates,
+  isVerifiedCodeAnchor,
+  parseScheduleRetestReceipt,
+  type ScheduleRetestApiResponse,
+  type ScheduleRetestReceipt,
+} from "../kit/retestSchedule";
 import { Icon } from "../kit/Icon";
 import { VernierSlider } from "../kit/PrecisionControls";
 import { HardwareToggle, LiquidSegmented, TactileButton } from "../kit/TactileControls";
@@ -864,7 +872,7 @@ function CodeBlockView({ block, copy }: { block: CodeBlock; copy: CopyFn }) {
     expanded || totalLines <= MAX_MICRO_TEACHING_CODE_LINES
       ? block.lines
       : block.lines.slice(0, MAX_MICRO_TEACHING_CODE_LINES);
-  const hasPathAnchor = Boolean(block.title && (block.title.includes("/") || block.title.includes(".py") || block.title.includes(".ts")));
+  const hasVerifiedCodePath = isVerifiedCodeAnchor(block.title);
 
   useEffect(() => {
     return () => {
@@ -903,8 +911,8 @@ function CodeBlockView({ block, copy }: { block: CodeBlock; copy: CopyFn }) {
             {block.language} · {block.mode === "diff" ? "diff" : copy("逐行剖析", "annotated")}
           </span>
           <ProvenanceBadge
-            source={hasPathAnchor ? "code_ast" : "rubric"}
-            anchor={hasPathAnchor ? block.title : undefined}
+            source={hasVerifiedCodePath ? "code_ast" : "rubric"}
+            anchor={hasVerifiedCodePath ? block.title : undefined}
           />
         </div>
         <div className="ib-v5-hub-toolbar">
@@ -1249,8 +1257,13 @@ function MicroCheckView({
 /* -------------------------------------------------------------------------- */
 
 function InterviewPlaybookView({ block, copy }: { block: InterviewPlaybookBlock; copy: CopyFn }) {
+  const inRouter = useInRouterContext();
+  const isEn = useLocale() === "en";
   const [speaking, setSpeaking] = useState(false);
-  const [queuedRetest, setQueuedRetest] = useState(false);
+  const [scheduling, setScheduling] = useState(false);
+  const [scheduleReceipt, setScheduleReceipt] = useState<ScheduleRetestReceipt | null>(null);
+  const [scheduleError, setScheduleError] = useState<string | null>(null);
+  const scheduleKeyRef = useRef<string | null>(null);
 
   const handlePlayPitch = () => {
     if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
@@ -1273,17 +1286,32 @@ function InterviewPlaybookView({ block, copy }: { block: InterviewPlaybookBlock;
   };
 
   const handleScheduleRetest = async () => {
-    if (queuedRetest) return;
+    if (scheduling || scheduleReceipt) return;
+    if (!scheduleKeyRef.current) {
+      scheduleKeyRef.current = crypto.randomUUID();
+    }
+    const submissionKey = scheduleKeyRef.current;
+    setScheduling(true);
+    setScheduleError(null);
     try {
-      await api.post("/learning/retests/schedule", {
+      const res = await api.post<ScheduleRetestApiResponse>("/learning/retests/schedule", {
         title: block.title || block.opening_pitch.slice(0, 40),
         intervals_days: [1, 3, 7],
+        source_type: "interview_playbook",
+        client_submission_key: submissionKey,
       });
-    } catch {
-      /* Optimistic personal retest enqueue */
+      const receipt = parseScheduleRetestReceipt(res, isEn);
+      setScheduleReceipt(receipt);
+    } catch (err) {
+      const detail =
+        normalizeError(err).message || copy("服务暂不可用", "Service unavailable");
+      setScheduleError(detail);
+    } finally {
+      setScheduling(false);
     }
-    setQueuedRetest(true);
   };
+
+  const compactDates = scheduleReceipt ? formatCompactScheduleDates(scheduleReceipt.scheduledDates) : "";
 
   return (
     <div className="cp-tb-playbook">
@@ -1301,19 +1329,97 @@ function InterviewPlaybookView({ block, copy }: { block: InterviewPlaybookBlock;
                 ? copy("停止示范", "Stop")
                 : copy("▶ 朗读一句口语示范", "▶ Play Spoken Model")}
             </button>
-            <button
-              type="button"
-              className="ib-v5-btn ib-v5-btn--sm"
-              data-testid="playbook-enqueue-retest-btn"
-              onClick={() => void handleScheduleRetest()}
-            >
-              {queuedRetest
-                ? copy("已入题库并排 1/3/7d 复测", "Queued 1/3/7d Retest")
-                : copy("+ 入个人题库 + 排 1/3/7d 复测", "+ Save & Schedule 1/3/7d")}
-            </button>
+            {!scheduleReceipt ? (
+              <button
+                type="button"
+                className="ib-v5-btn ib-v5-btn--sm"
+                data-testid="playbook-enqueue-retest-btn"
+                disabled={scheduling}
+                onClick={() => void handleScheduleRetest()}
+              >
+                {scheduling
+                  ? copy("正在排期…", "Scheduling…")
+                  : copy("+ 排 1/3/7 天复测", "+ Schedule 1/3/7d Retest")}
+              </button>
+            ) : null}
           </div>
         </div>
         <p>{block.opening_pitch}</p>
+        {scheduleReceipt ? (
+          <div
+            className="ib-v5-receipt-box is-success"
+            role="status"
+            data-testid="playbook-schedule-receipt"
+          >
+            <div className="ib-v5-receipt-head">
+              <strong>
+                {copy(
+                  `已创建学习任务 #${scheduleReceipt.taskId}`,
+                  `Created learning task #${scheduleReceipt.taskId}`,
+                )}
+              </strong>
+              {compactDates ? (
+                <span className="ib-v5-receipt-dates cp-tabular">{compactDates}</span>
+              ) : null}
+            </div>
+            <p className="ib-v5-receipt-sub">
+              {copy(
+                `已创建学习任务 #${scheduleReceipt.taskId}${compactDates ? `（${compactDates}）` : ""}；本次仅建复测任务，未自动写入私题库`,
+                `Created learning task #${scheduleReceipt.taskId}${compactDates ? ` (${compactDates})` : ""}; scheduled retest only, not added to private bank.`,
+              )}
+            </p>
+            <div className="ib-v5-receipt-foot">
+              <span className="ib-v5-receipt-meta">
+                {copy("同次提交已幂等去重", "Idempotent submission persisted")}
+              </span>
+              {inRouter ? (
+                <Link to="/twin" className="ib-v5-quiet-link" data-testid="playbook-twin-link">
+                  {copy("在备战档案查看今日复测 →", "View due retests in Prep Dossier →")}
+                </Link>
+              ) : (
+                <a href="/twin" className="ib-v5-quiet-link" data-testid="playbook-twin-link">
+                  {copy("在备战档案查看今日复测 →", "View due retests in Prep Dossier →")}
+                </a>
+              )}
+            </div>
+          </div>
+        ) : null}
+        {scheduleError ? (
+          <div
+            className="ib-v5-receipt-box is-error"
+            role="alert"
+            data-testid="playbook-schedule-error"
+          >
+            <div className="ib-v5-receipt-head">
+              <strong>
+                {copy(
+                  `排期保存失败（${scheduleError}），原稿已保留`,
+                  `Failed to save schedule (${scheduleError}); draft preserved.`,
+                )}
+              </strong>
+            </div>
+            <p className="ib-v5-receipt-sub">
+              {copy(
+                "点击重试将沿用同一提交键，避免网络抖动造成重复建单。",
+                "Retrying reuses the same submission key to avoid duplicate tasks.",
+              )}
+            </p>
+            <div className="ib-v5-receipt-foot">
+              <span className="ib-v5-receipt-meta">
+                {copy("当前状态：未入库", "Status: Not persisted")}
+              </span>
+              <button
+                type="button"
+                className="ib-v5-btn ib-v5-btn--primary ib-v5-btn--sm"
+                data-testid="playbook-schedule-retry-btn"
+                disabled={scheduling}
+                onClick={() => void handleScheduleRetest()}
+              >
+                {scheduling ? copy("重试中…", "Retrying…") : copy("重试保存", "Retry Save")}
+              </button>
+            </div>
+          </div>
+        ) : null}
       </div>
 
       <ol className="cp-tb-layers-list">

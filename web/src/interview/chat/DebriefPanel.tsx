@@ -1,7 +1,6 @@
 import { useState } from "react";
 import { ArrowLeftRight, Check, Mic, ShieldCheck, Sparkles, Square, ThumbsDown, ThumbsUp } from "lucide-react";
 import { api } from "../../api/client";
-import { PrivacyRedactionModal } from "../kit/PrivacyRedactionModal";
 import { DegradedNoLlmBanner } from "../kit/EditorialProvenance";
 import { useVoiceRecorder } from "../voice/useVoiceRecorder";
 import { PolicyDecisionCard } from "./PolicyDecisionCard";
@@ -54,7 +53,6 @@ export function DebriefPanel({ sessionId, english = false, onCommitted }: Debrie
   const [company, setCompany] = useState<string>("");
   const [role, setRole] = useState<string>("");
   const [roundLabel, setRoundLabel] = useState<string>("");
-  const [redactionOpen, setRedactionOpen] = useState<boolean>(false);
 
   const [debriefId, setDebriefId] = useState<number | null>(null);
   const [turns, setTurns] = useState<DebriefTurn[]>([]);
@@ -81,14 +79,14 @@ export function DebriefPanel({ sessionId, english = false, onCommitted }: Debrie
     },
   });
 
-  async function importRedactedTranscript(cleanText: string) {
+  async function importTranscript(rawText: string) {
     setBusy(true);
     setErrorMsg("");
     try {
       const res = (await api.post("/debrief/import", {
         session_id: sessionId ?? null,
         entry_type: "transcript",
-        transcript: cleanText,
+        transcript: rawText,
         company,
         role,
         round_label: roundLabel,
@@ -221,7 +219,7 @@ export function DebriefPanel({ sessionId, english = false, onCommitted }: Debrie
         <ShieldCheck size={16} aria-hidden="true" />
         <span>
           {label(
-            "合规提示：录音须符合当地法律与面试方要求；本面板仅接受本地脱敏文本或 ≤3 分钟语音速记（零原始长音频留存）。",
+            "合规提示：录音须符合当地法律与面试方要求；本面板支持粘贴转写文本或 ≤3 分钟语音速记（零原始长音频留存）。",
             "Compliance: Audio capture must follow local laws and consent; zero raw long audio is stored on server.",
           )}
         </span>
@@ -230,7 +228,7 @@ export function DebriefPanel({ sessionId, english = false, onCommitted }: Debrie
       <div className="cp-debrief-panel__meta-row">
         <input
           type="text"
-          placeholder={label("目标公司（脱敏后标签）", "Company tag")}
+          placeholder={label("目标公司（可选）", "Company")}
           value={company}
           onChange={(e) => setCompany(e.target.value)}
         />
@@ -254,7 +252,7 @@ export function DebriefPanel({ sessionId, english = false, onCommitted }: Debrie
           className={entryMode === "transcript" ? "is-active" : ""}
           onClick={() => setEntryMode("transcript")}
         >
-          {label("方式 1：粘贴外部转写（先本地脱敏）", "Option 1: Paste transcript")}
+          {label("方式 1：粘贴面试转写", "Option 1: Paste transcript")}
         </button>
         <button
           type="button"
@@ -270,18 +268,18 @@ export function DebriefPanel({ sessionId, english = false, onCommitted }: Debrie
           <textarea
             rows={5}
             data-testid="debrief-transcript-input"
-            placeholder={label("粘贴面试逐字稿（点击下方先在本地浏览器替换客户/公司敏感词）", "Paste interview transcript...")}
+            placeholder={label("粘贴面试逐字稿或面经问答，直接解析入档…", "Paste interview transcript...")}
             value={rawTranscript}
             onChange={(e) => setRawTranscript(e.target.value)}
           />
           <button
             type="button"
-            data-testid="debrief-open-redaction-btn"
+            data-testid="debrief-import-transcript-btn"
             disabled={!rawTranscript.trim() || busy}
-            onClick={() => setRedactionOpen(true)}
+            onClick={() => void importTranscript(rawTranscript.trim())}
           >
-            <ShieldCheck size={14} aria-hidden="true" />
-            <span>{label("本地脱敏并导入", "Redact locally & import")}</span>
+            <Check size={14} aria-hidden="true" />
+            <span>{label("直接导入转写", "Import transcript")}</span>
           </button>
         </div>
       ) : (
@@ -412,17 +410,6 @@ export function DebriefPanel({ sessionId, english = false, onCommitted }: Debrie
           )}
         </div>
       )}
-
-      <PrivacyRedactionModal
-        open={redactionOpen}
-        fileName="interview-debrief.txt"
-        previewText={rawTranscript}
-        onCancel={() => setRedactionOpen(false)}
-        onConfirm={({ redactedText }) => {
-          setRedactionOpen(false);
-          void importRedactedTranscript(redactedText ?? rawTranscript);
-        }}
-      />
     </section>
   );
 }

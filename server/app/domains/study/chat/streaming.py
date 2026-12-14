@@ -504,7 +504,7 @@ async def execute_study_react_turn(
         on_step=_publish_tool_step,
         trajectory_capture=trajectory_capture,
     )
-    tool_blocks = react_outcome.visual_blocks
+    tool_blocks = [] if text_only_request else react_outcome.visual_blocks
     proposal_blocks = react_outcome.proposal_blocks
     tool_warnings = react_outcome.visual_warnings
     raw_text = react_outcome.final_text

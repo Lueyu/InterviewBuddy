@@ -26,7 +26,8 @@ async def test_detail_reports_same_assessment_date_as_profile_without_advancing_
     db_session.add(Evidence(
         workspace_id=test_workspace.id, skill_id=assessed.id, short_code=f"EV-{suffix}",
         title="Independent assessment", kind="EXAM_ANSWER", occurred_at=observed_at,
-        meta={"assessed": True, "question_id": 1, "canonical_question_id": 1, "exam_id": 1,
+        meta={"assessed": True, "independent": True, "assistance": {},
+              "question_id": 1, "canonical_question_id": 1, "exam_id": 1,
               "exam_question_id": 1, "judge_version": "rule-v1", "qtype": "mcq",
               "score": 1, "max_points": 1},
     ))
