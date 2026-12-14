@@ -29,7 +29,10 @@ from app.domains.assessment.live_tasks.state import (
     dynamic_timeout_seconds,
     plan_batches,
 )
+from sqlalchemy import select
+
 from app.models.background_task import BackgroundTask
+from app.models.workspace_skill import WorkspaceSkill
 from app.models.question import Question
 from app.models.system_diagnostic import SystemDiagnostic
 from app.platform.errors import build_error_object, classify_llm_error
@@ -110,7 +113,10 @@ async def _run_live_exam_task(
 
         model_name = str(cfg.get("model") or "")
         async with app_db.SessionLocal() as db:
-            skill = await _resolve_live_skill(db, interview_cfg.topic)
+            skills = list((await db.scalars(
+                select(WorkspaceSkill).where(WorkspaceSkill.workspace_id == workspace_id)
+            )).all())
+            skill = _resolve_live_skill(skills, interview_cfg.topic)
             skill_id = skill.id if skill else None
             skill_key = skill.key if skill else "ai-engineering"
             skill_name = skill.name if skill else "AI Agent & LLM Engineering"

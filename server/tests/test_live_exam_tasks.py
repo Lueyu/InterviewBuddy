@@ -228,6 +228,7 @@ async def test_sync_ai_live_exam_does_not_deadlock_with_real_agent_metric(
         created = res.json()
         assert len(created["questions"]) == 2
         assert created["origin_session_id"] == study.id
+        assert all(q["skill"] == "未归属能力域" for q in created["questions"])
 
     metric_count = await db_session.scalar(
         select(func.count()).select_from(AgentMetric).where(AgentMetric.workspace_id == test_workspace.id)
@@ -240,7 +241,8 @@ async def test_async_live_exam_streams_safe_progress_and_persists_exam(
     db_session, test_workspace, session_override, monkeypatch
 ):
     study = StudySession(workspace_id=test_workspace.id, title="Live streaming exam chat")
-    db_session.add(study)
+    # A matching global / other-workspace Skill is not evidence for this workspace.
+    db_session.add_all([study, Skill(key=uuid4().hex, name="RAG 与多 Agent")])
     await db_session.commit()
 
     async def fake_effective():
@@ -328,6 +330,7 @@ async def test_async_live_exam_streams_safe_progress_and_persists_exam(
         exam_json = exam_res.json()
         assert len(exam_json["questions"]) == 2
         assert exam_json["origin_session_id"] == study.id
+        assert all(q["skill"] == "未归属能力域" for q in exam_json["questions"])
 
 
 @pytest.mark.asyncio
@@ -667,3 +670,36 @@ def test_legacy_task_progress_does_not_expose_private_generation_or_exam_identif
     assert not public["stages"][0]["detail"]
     assert task.stages_json[0]["detail"] == "Exam #928"
     assert len(task.thinking_log) == 5
+
+def test_live_skill_needs_a_unique_workspace_match():
+    from types import SimpleNamespace
+
+    from app.domains.assessment.exams import _resolve_live_skill
+
+    rows = [
+        SimpleNamespace(skill=object(), key="rag", name="RAG 与上下文工程"),
+        SimpleNamespace(skill=object(), key="prompt", name="提示词与上下文工程"),
+    ]
+    assert _resolve_live_skill(rows, "RAG") is rows[0].skill
+    assert _resolve_live_skill(rows, " 提示词与上下文工程 ") is rows[1].skill
+    assert _resolve_live_skill(rows, "上下文工程") is None
+    assert _resolve_live_skill(rows, "数据库并发控制") is None
+    assert _resolve_live_skill(rows, "") is None
+    assert _resolve_live_skill([], "RAG") is None
+
+
+def test_unmapped_score_is_not_a_named_priority_and_status_labels_stay_structured():
+    from types import SimpleNamespace
+
+    unknown = {"skill_key": "", "skill_name": "未归属能力域", "ratio": 0}
+    exam = SimpleNamespace(summary={})
+    diagnosis = exams._overall_diagnosis([unknown], exam, {})
+    assert diagnosis["priority"] is None and not diagnosis["weak"]
+    assert "未归属能力域" in diagnosis["conclusion"]
+    mapped = {"skill_key": "rag", "skill_name": "检索", "ratio": 0.6}
+    states = {"rag": SimpleNamespace(estimated_level=3.0, status="BELOW_TARGET")}
+    mixed = exams._overall_diagnosis([unknown, mapped], exam, states)
+    assert mixed["priority"]["status"] == "BELOW_TARGET"
+    assert mixed["priority"]["skill_key"] == "rag"
+    assert "BELOW_TARGET" not in mixed["priority"]["advice"]
+    assert "UNKNOWN" not in exams._overall_diagnosis([mapped], exam, {})["conclusion"]

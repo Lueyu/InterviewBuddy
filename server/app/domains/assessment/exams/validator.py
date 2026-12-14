@@ -8,7 +8,6 @@ from uuid import uuid4
 
 from fastapi import HTTPException
 from pydantic import ValidationError
-from sqlalchemy import or_, select
 
 from app.domains.assessment.exams.normalizer import normalize_live_question_item
 from app.domains.assessment.exams.schemas import (
@@ -19,6 +18,7 @@ from app.domains.assessment.exams.schemas import (
 from app.domains.assessment.versions import BLANK_PLACEHOLDER_RE, question_snapshot
 from app.models import Question, Skill
 from app.models.question import SOURCE_GENERATED
+from app.models.workspace_skill import WorkspaceSkill
 
 
 @dataclass(frozen=True)
@@ -29,21 +29,16 @@ class LiveValidationOutcome:
     repairs_applied: list[str] = field(default_factory=list)
 
 
-async def _resolve_live_skill(session, topic: str) -> Skill | None:
-    clean = topic.strip()
-    if clean:
-        matched = await session.scalar(
-            select(Skill).where(
-                or_(
-                    Skill.key == clean.lower(),
-                    Skill.name.icontains(clean, autoescape=True),
-                    Skill.key.icontains(clean.lower(), autoescape=True),
-                )
-            ).order_by(Skill.id).limit(1)
-        )
-        if matched is not None:
-            return matched
-    return await session.scalar(select(Skill).order_by(Skill.id).limit(1))
+def _resolve_live_skill(skills: list[WorkspaceSkill], topic: str) -> Skill | None:
+    """Only attribute a timed paper to one unambiguous workspace skill."""
+    clean = topic.strip().casefold()
+    if not clean:
+        return None
+    exact = [row for row in skills if clean in (row.key.casefold(), row.name.casefold())]
+    if exact:
+        return exact[0].skill if len(exact) == 1 else None
+    matches = [row for row in skills if clean in row.name.casefold()]
+    return matches[0].skill if len(clean) >= 2 and len(matches) == 1 else None
 
 
 def _build_question_from_live_item(

@@ -535,6 +535,9 @@ async def issue_exam(
                 }
             snapshot["question_version"] = digest({key: value for key, value in snapshot.items()
                                                    if key != "question_version"})
+        if any(q.skill_id is None for q in questions) and not bank_practice:
+            reason += localized("未归属能力域的题目保留得分，不计入单项能力。",
+                                "Unassigned questions count toward the paper but not a specific skill.")
     add_span(session, trace, "select_questions", int((time.perf_counter() - t0) * 1000), detail={"count": len(questions), "reason": reason})
     await finish_trace(session, trace, "SUCCESS", int((time.perf_counter() - t0) * 1000))
     exam.selection_reason = reason
@@ -620,8 +623,8 @@ def _assessment_question(eq: ExamQuestion):
         answer_html=snap.get("answer_html", q.answer_html),
         skill_id=snap.get("skill_id", q.skill_id),
         skill=SimpleNamespace(
-            key=snap.get("skill_key", skill.key if skill else "general"),
-            name=snap.get("skill_name", skill.name if skill else "综合"),
+            key=snap.get("skill_key", skill.key if skill else None) or "",
+            name=snap.get("skill_name", skill.name if skill else None) or localized("未归属能力域", "No skill assigned"),
         ),
         difficulty=snap.get("difficulty", q.difficulty),
     )
@@ -1048,15 +1051,17 @@ def _skill_breakdown(eqs: list[ExamQuestion]) -> list[dict]:
 
 def _overall_diagnosis(breakdown: list[dict], exam: Exam, states_map: dict[str, SkillState]) -> dict:
     """确定性诊断结论(无 LLM 也成立): 覆盖域/强项/薄弱/优先行动。"""
-    assessed = [g for g in breakdown if g["ratio"] is not None]
+    assessed = [g for g in breakdown if g["ratio"] is not None and g.get("skill_key")]
     strong = [g for g in assessed if g["ratio"] >= 0.8]
     mid = [g for g in assessed if 0.6 <= g["ratio"] < 0.8]
     weak = [g for g in assessed if g["ratio"] < 0.6]
     weakest = weak[0] if weak else (mid[0] if mid else (assessed[0] if assessed else None))
 
     parts: list[str] = []
-    if breakdown:
-        parts.append(f"本次诊断覆盖了 {len(breakdown)} 个能力域：{'、'.join(g['skill_name'] for g in breakdown)}。")
+    if assessed:
+        parts.append(f"本次诊断覆盖了 {len(assessed)} 个能力域：{'、'.join(g['skill_name'] for g in assessed)}。")
+    if any(not g.get("skill_key") for g in breakdown):
+        parts.append("未归属能力域的题目只保留得分，不据此判断单项能力。")
     if strong:
         parts.append(f"本次题目中，{'、'.join(g['skill_name'] for g in strong)} 得分率较高。")
     if mid:
@@ -1065,8 +1070,8 @@ def _overall_diagnosis(breakdown: list[dict], exam: Exam, states_map: dict[str, 
         parts.append(f"本次题目中，{'、'.join(g['skill_name'] for g in weak)} 得分率较低，需针对缺失评分项练习。")
     else:
         parts.append("这些结果仅描述本次作答；整体能力需要多道独立题目的有效证据。")
-    if any(not states_map.get(g["skill_key"]) or states_map[g["skill_key"]].estimated_level is None for g in breakdown):
-        parts.append("独立证据不足的能力域仍为 UNKNOWN，不把单题分数视为整个能力域水平。")
+    if any(not states_map.get(g["skill_key"]) or states_map[g["skill_key"]].estimated_level is None for g in assessed):
+        parts.append("独立证据不足，暂不能判断整体能力水平。")
 
     priority: dict | None = None
     if weakest is not None:
@@ -1083,7 +1088,7 @@ def _overall_diagnosis(breakdown: list[dict], exam: Exam, states_map: dict[str, 
                 (f"优先补「{weakest['skill_name']}」：" if weakest['ratio'] < 1 else
                  f"继续验证「{weakest['skill_name']}」：本次没有记录缺失评分项。")
                 + f"本次得分率 {int(weakest['ratio'] * 100)}%，"
-                + (f"当前启发式估计 {cur:.1f}/5（{status}）。" if cur is not None else "整体能力仍未知；当前观察已记录，需更多独立题目验证。")
+                + (f"当前能力估计为 {cur:.1f}/5。" if cur is not None else "整体能力仍未知；当前观察已记录，需更多独立题目验证。")
                 + (" 已关联本次缺失评分项的学习任务。" if (exam.summary or {}).get("learning_tasks") else "")
             ),
         }
@@ -1182,7 +1187,7 @@ async def exam_report_deep(
     lines.append("能力域统计（得分率升序）：")
     for g in breakdown:
         st = states_map.get(g["skill_key"])
-        cur = f"当前估计 {st.estimated_level:.1f}/5 · {st.status}" if st and st.estimated_level is not None else "当前 UNKNOWN"
+        cur = f"当前估计 {st.estimated_level:.1f}/5" if st and st.estimated_level is not None else "当前证据不足"
         v = g["verdicts"]
         lines.append(f"- {g['skill_name']}：{g['earned']}/{g['max']}（{int(g['ratio'] * 100)}%），题号 {g['order_nos']}，判定 ✓{v['CORRECT']} △{v['PARTIAL']} ✗{v['WRONG']}，{cur}")
     lines.append("")

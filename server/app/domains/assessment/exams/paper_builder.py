@@ -209,14 +209,7 @@ async def generate_ai_live_paper(
     total = sum(mix.values())
     ws = await session.get(Workspace, workspace_id)
     ws_skills = await ensure_workspace_skills(session, ws) if ws is not None else []
-    skill = await _resolve_live_skill(session, config.topic)
-    if ws_skills and (skill is None or all(r.skill_id != skill.id for r in ws_skills)):
-        clean_t = config.topic.strip().lower()
-        matched_ws = next(
-            (r for r in ws_skills if clean_t and (clean_t in r.name.lower() or clean_t == r.key.lower())),
-            ws_skills[0],
-        )
-        skill = matched_ws.skill or skill
+    skill = _resolve_live_skill(ws_skills, config.topic)
 
     ind_meta = get_industry_meta(ws.industry_key if ws else None)
     role_name = ((ws.target_role or "").strip() if ws else "") or ind_meta["role_suggestions"][0]["zh"]

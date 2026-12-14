@@ -247,11 +247,11 @@ function ReviewPane({
 
   const prioritySkillKey =
     report?.overall?.priority?.skill_key ??
-    report?.skill_breakdown?.find((s) => (s.ratio ?? 1) < 0.8)?.skill_key ??
+    report?.skill_breakdown?.find((s) => s.skill_key && (s.ratio ?? 1) < 0.8)?.skill_key ??
     null;
   const prioritySkillName =
     report?.overall?.priority?.skill_name ??
-    report?.skill_breakdown?.find((s) => (s.ratio ?? 1) < 0.8)?.skill_name ??
+    report?.skill_breakdown?.find((s) => s.skill_key && (s.ratio ?? 1) < 0.8)?.skill_name ??
     null;
 
   return (
@@ -276,7 +276,7 @@ function ReviewPane({
             </div>
           </div>
           <div className="cp-review-pane-head-actions">
-            {showResults && (
+            {showResults && prioritySkillKey && (
               <button
                 type="button"
                 className="cp-btn cp-btn--secondary cp-btn--sm"
@@ -448,7 +448,8 @@ function ReviewPane({
                       sk.order_nos.every((n) => rows.some((q) => q.item.order_no === n && q.graded)));
                     const pct = hasScore && sk.ratio != null ? Math.round(sk.ratio * 100) : null;
                     const tone = ratioTone(hasScore ? sk.ratio : null);
-                    const isSelected = skillFilter === sk.skill_key || skillFilter === sk.skill_name;
+                    const filterValue = sk.skill_key || sk.skill_name;
+                    const isSelected = skillFilter === filterValue;
                     return (
                       <div
                         key={sk.skill_key}
@@ -460,7 +461,7 @@ function ReviewPane({
                           aria-pressed={isSelected}
                           onClick={() => {
                             triggerTactile("tick");
-                            setSkillFilter((cur) => (cur === sk.skill_key ? null : sk.skill_key));
+                            setSkillFilter((cur) => (cur === filterValue ? null : filterValue));
                           }}
                         >
                           <div className="cp-skill-bar-label">
@@ -476,7 +477,7 @@ function ReviewPane({
                             />
                           </div>
                         </button>
-                        {hasScore && (sk.ratio ?? 1) < 0.9 && (
+                        {hasScore && sk.skill_key && (sk.ratio ?? 1) < 0.9 && (
                           <button
                             type="button"
                             className="cp-skill-retest-btn"

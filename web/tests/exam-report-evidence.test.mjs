@@ -170,3 +170,16 @@ test("a full historical two-point criterion never gets the four-point partial la
   assert.match(text(view.toJSON()), /Legacy/);
   assert.doesNotMatch(text(view.toJSON()), /已有部分依据|尚未达标|校准|已计入画像/);
 });
+
+test("an unassigned live question keeps its score without offering an unrelated skill retest", async (t) => {
+  const report = {
+    ...pending, status: "COMPLETED", scoring_task: null,
+    questions: [{ ...first, skill_key: "", skill: "未归属能力域" }],
+    skill_breakdown: [{ skill_key: "", skill_name: "未归属能力域", q_count: 1, ratio: 0.8, order_nos: [1] }],
+  };
+  const view = await render(t, h(ExamReviewPane, { examId: report.id, initialReport: report }));
+  const output = text(view.toJSON());
+  assert.match(output, /未归属能力域/);
+  assert.match(output, /80%/);
+  assert.doesNotMatch(output, /微复测/);
+});

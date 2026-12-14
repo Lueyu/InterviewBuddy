@@ -554,7 +554,7 @@ export function TimedExam({
               <span className="cp-exam-meta-pill">
                 {attempt.kind === "practice"
                   ? copy("自由练习卷", "Practice")
-                  : copy("正式计入画像", "Official · Updates profile")}
+                  : copy("正式测评", "Formal assessment")}
               </span>
               {isAiLive ? (
                 <span className="cp-exam-meta-pill is-live">
