@@ -231,13 +231,11 @@ export function buildVerifiedPairingCommands(
 
 export const devicesApi = {
   list: (signal?: AbortSignal) => api.get<DevicesListResponse>("/devices", signal),
-  startPairing: (byokSyncConsented: boolean) =>
+  startPairing: () =>
     api.post<StartPairingResponse>("/devices/pair/start", {
-      byok_sync_consented: byokSyncConsented,
+      byok_sync_consented: false,
     }),
   revoke: (deviceId: number) => api.post<PairedDeviceItem>(`/devices/${deviceId}/revoke`),
-  setByokConsent: (deviceId: number, consented: boolean) =>
-    api.patch<PairedDeviceItem>(`/devices/${deviceId}/byok-consent`, { consented }),
   listPendingApprovals: (signal?: AbortSignal) =>
     api.get<PendingApprovalsListResponse>("/devices/approvals/pending", signal),
   decideApproval: (approvalId: string, decision: AskApprovalDecision) =>

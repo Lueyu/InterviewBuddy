@@ -402,9 +402,10 @@ export function runWave5WorkspaceSuite({ test, assert }: TestHarness): void {
   });
 
   test("2. Edge Pairing Drawer & DevicesPanel render pure Windows PowerShell 5.1 (0 && tokens) & POSIX commands instead of broken pip install", async () => {
+    const consents: unknown[] = [];
     await withMockWorkspaceEnv(
       {
-        handleApi: ({ method, path }) => {
+        handleApi: ({ method, path, body }) => {
           if (method === "GET" && path.endsWith("/devices")) {
             return { items: [], total_count: 0, online_count: 0, queued_tasks_count: 0 };
           }
@@ -412,10 +413,11 @@ export function runWave5WorkspaceSuite({ test, assert }: TestHarness): void {
             return { items: [], total_count: 0 };
           }
           if (method === "POST" && path.endsWith("/devices/pair/start")) {
+            consents.push(body?.byok_sync_consented);
             return {
               pairing_code: "942817",
               expires_in_seconds: 600,
-              byok_sync_consented: true,
+              byok_sync_consented: false,
               server_url: "https://interview-buddy.com",
               cli_command: "interviewbuddy pair 942817 --server https://interview-buddy.com",
               cli_command_powershell:
@@ -483,6 +485,8 @@ export function runWave5WorkspaceSuite({ test, assert }: TestHarness): void {
           const panelText = collectText(panelView!.toJSON());
           assert.doesNotMatch(panelText, /pip install interviewbuddy-cli/);
           assert.match(panelText, /942817/);
+          assert.equal(consents.length, 2);
+          for (const consent of consents) assert.equal(consent, false, "Pairing alone never grants access to model keys");
         } finally {
           if (capsuleView) await act(async () => capsuleView!.unmount());
           if (panelView) await act(async () => panelView!.unmount());

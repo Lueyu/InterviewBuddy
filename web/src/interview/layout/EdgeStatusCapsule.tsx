@@ -87,7 +87,7 @@ export function EdgePairingDrawer({
     setBusy(true);
     setError(null);
     try {
-      const res = await devicesApi.startPairing(false);
+      const res = await devicesApi.startPairing();
       setPairing(res);
     } catch (err) {
       setError(normalizeError(err));

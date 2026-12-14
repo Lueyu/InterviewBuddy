@@ -16,7 +16,7 @@ import "../../public/terminal.css";
 import { humanizeInternalEnum } from "../kit/EditorialProvenance";
 import { ErrorNotice, type ErrorLike } from "../kit/ErrorNotice";
 import { Icon } from "../kit/Icon";
-import { HardwareToggle, TactileButton } from "../kit/TactileControls";
+import { TactileButton } from "../kit/TactileControls";
 
 export function DevicesPanel() {
   const english = useLocale() === "en";
@@ -27,7 +27,6 @@ export function DevicesPanel() {
   const devices: PairedDeviceItem[] = devicesQuery.data?.items ?? [];
   const loading = devicesQuery.isPending && !devicesQuery.data;
   const [busy, setBusy] = useState(false);
-  const [byokConsent, setByokConsent] = useState(true);
   const [pairing, setPairing] = useState<StartPairingResponse | null>(null);
   const [pendingRevokeId, setPendingRevokeId] = useState<number | null>(null);
   const [actionError, setActionError] = useState<ErrorLike>(null);
@@ -47,7 +46,7 @@ export function DevicesPanel() {
     setBusy(true);
     setError(null);
     try {
-      const res = await devicesApi.startPairing(byokConsent);
+      const res = await devicesApi.startPairing();
       setPairing(res);
     } catch (err) {
       setError(normalizeError(err));
@@ -62,20 +61,6 @@ export function DevicesPanel() {
     try {
       await devicesApi.revoke(deviceId);
       setPendingRevokeId(null);
-      await loadAll();
-      notifyDevicesChanged();
-    } catch (err) {
-      setError(normalizeError(err));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function handleToggleByok(device: PairedDeviceItem, nextVal: boolean) {
-    setBusy(true);
-    setError(null);
-    try {
-      await devicesApi.setByokConsent(device.id, nextVal);
       await loadAll();
       notifyDevicesChanged();
     } catch (err) {
