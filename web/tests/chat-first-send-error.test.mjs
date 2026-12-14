@@ -60,3 +60,71 @@ test('failed first send keeps its visible error, draft, session and retry ticket
     Object.assign(globalThis, previous);
   }
 });
+
+test('an accepted deep link keeps mobile tutoring visible, restores the question and clears the stored binding', async () => {
+  const previous = { window: globalThis.window, localStorage: globalThis.localStorage, fetch: globalThis.fetch };
+  const locale = getLocale();
+  const storage = { getItem: () => null, setItem() {}, removeItem() {} };
+  globalThis.localStorage = storage;
+  globalThis.window = Object.assign(new EventTarget(), { localStorage: storage });
+  const context = {};
+  const sent = [];
+  const patches = [];
+  let rejectClear = true;
+  globalThis.fetch = async (url, options) => {
+    const path = new URL(url, 'http://localhost').pathname;
+    if (path.endsWith('/study/sessions/26/messages')) {
+      const turn = JSON.parse(options.body);
+      sent.push(turn);
+      Object.assign(context, { active_exam_id: turn.exam_id, active_question_order: turn.exam_order_no });
+      return Response.json({ status: 'completed', assistant_message_id: 20 });
+    }
+    if (path.endsWith('/study/sessions') || path.endsWith('/study/sessions/26')) {
+      if (options.method === 'PATCH') {
+        const patch = JSON.parse(options.body);
+        patches.push(patch);
+        if (rejectClear && patch.active_question_order === null) {
+          return Response.json({ detail: '暂时无法解除聚焦' }, { status: 409 });
+        }
+        Object.assign(context, patch);
+      }
+      return Response.json({ id: 26, title: '复盘', status: 'active', context, messages: [] });
+    }
+    if (path.endsWith('/exams/15/report')) {
+      return Response.json({ id: 15, title: '复测试卷', kind: 'bank_exam', status: 'SCORING', summary: {}, questions: [] });
+    }
+    return Response.json({ items: [] });
+  };
+  const router = createMemoryRouter([{ path: '/chat/:sessionId?', element: h(ChatWorkspace) }],
+    { initialEntries: ['/chat?report=15&focus=2&prompt=Explain'] });
+  let view;
+  try {
+    setLocale('zh-CN');
+    await act(async () => { view = create(h(RouterProvider, { router })); });
+    assert.equal(router.state.location.pathname, '/chat/26');
+    assert.deepEqual(sent.map(t => [t.exam_id, t.exam_order_no]), [[15, 2]]);
+    const pane = () => view.root.findByProps({ className: 'ia-chat-workspace' }).props;
+    assert.equal(pane()['data-mobile-split-tab'], 'chat');
+    const clear = () => view.root.findByProps({ className: 'ia-composer-exam-pill-clear' }).props;
+    assert.equal(clear()['aria-label'], '切回整场考试复盘');
+    await act(async () => { await clear().onClick(); });
+    assert.equal(clear()['aria-label'], '切回整场考试复盘');
+    assert.ok(view.root.findAllByProps({ role: 'alert' }).length > 0);
+    rejectClear = false;
+    await act(async () => { await clear().onClick(); });
+    assert.equal(clear()['aria-label'], '解除考试聚焦');
+    assert.equal(context.active_question_order, null);
+    assert.equal(context.active_exam_id, 15);
+    await act(async () => { await clear().onClick(); });
+    assert.equal(context.active_exam_id, null);
+    assert.equal(pane()['data-split-exam'], 'false');
+    assert.equal(router.state.location.search, '');
+    assert.equal(sent.length, 1);
+    assert.equal(patches.length, 3);
+  } finally {
+    if (view) await act(async () => view.unmount());
+    router.dispose();
+    setLocale(locale);
+    Object.assign(globalThis, previous);
+  }
+});

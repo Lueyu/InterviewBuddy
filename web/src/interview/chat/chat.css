@@ -2724,6 +2724,19 @@
   flex-direction: column;
 }
 
+.ia-chat-workspace[data-split-exam="true"] .ia-chat-main {
+  grid-template-rows: auto minmax(0, 1fr) auto;
+}
+
+.ia-chat-workspace[data-split-exam="true"] .ia-chat-scroll {
+  /* Keep the scrollable row when the keyboard collapses the mode bar. */
+  grid-row: 2;
+}
+
+.ia-chat-workspace[data-split-exam="true"] .ia-chat-composer {
+  grid-row: 3;
+}
+
 .ia-tutor-mode-bar {
   display: flex;
   align-items: center;

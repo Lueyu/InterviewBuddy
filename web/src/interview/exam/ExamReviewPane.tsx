@@ -42,6 +42,7 @@ export interface ExamReviewPaneProps {
   examId: number;
   initialReport?: Report | null;
   activeOrderNo?: number | null;
+  revealActive?: boolean;
   compact?: boolean;
   originSessionId?: number | null;
   onAskQuestion?: (payload: ExamReviewAskPayload) => void;
@@ -64,6 +65,7 @@ function ReviewPane({
   examId,
   initialReport: initial,
   activeOrderNo = null,
+  revealActive = false,
   compact = false,
   originSessionId,
   onAskQuestion,
@@ -108,6 +110,17 @@ function ReviewPane({
       setExpandedOrder(activeOrderNo);
     }
   }, [activeOrderNo]);
+
+  const focusedCard = useRef<HTMLLIElement>(null);
+  useEffect(() => {
+    if (!isMobile || !revealActive || !activeOrderNo || !report?.id) return;
+    if (!focusedCard.current) {
+      setFilter("ALL");
+      setSkillFilter(null);
+    }
+    const frame = requestAnimationFrame(() => focusedCard.current?.scrollIntoView({ block: "start" }));
+    return () => cancelAnimationFrame(frame);
+  }, [isMobile, revealActive, activeOrderNo, report?.id]);
 
   useEffect(() => {
     if (initialReport && revision === 0) return;
@@ -309,7 +322,7 @@ function ReviewPane({
                 type="button"
                 className="cp-btn cp-btn--ghost cp-btn--sm"
                 onClick={onClose}
-                aria-label={copy("收起考试面板", "Close exam pane")}
+                aria-label={copy("解除考试聚焦并收起考试面板", "Clear exam focus and close exam pane")}
               >
                 <Icon name="close" size={14} />
               </button>
@@ -598,6 +611,7 @@ function ReviewPane({
                 return (
                   <li
                     key={item.order_no}
+                    ref={isFocused ? focusedCard : undefined}
                     data-testid={`review-question-card-${item.order_no}`}
                     className={`cp-report-item is-${tier.toLowerCase()}${isExpanded ? " is-expanded" : ""}${isFocused ? " is-focused" : ""}`}
                   >

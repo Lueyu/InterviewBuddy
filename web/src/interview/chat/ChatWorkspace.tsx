@@ -593,7 +593,9 @@ function Conversation({
   const [activeExamFocus, setActiveExamFocus] = useState<ActiveExamFocus | null>(null);
   const [boundExamTitle, setBoundExamTitle] = useState<string>("");
   const [splitDismissed, setSplitDismissed] = useState<boolean>(false);
-  const [mobileSplitTab, setMobileSplitTab] = useState<"report" | "chat">("report");
+  const [mobileSplitTab, setMobileSplitTab] = useState<"report" | "chat">(
+    params.has("report") && !params.has("prompt") ? "report" : "chat",
+  );
   const [voiceCallOpen, setVoiceCallOpen] = useState<boolean>(false);
   const [voiceMockDuration, setVoiceMockDuration] = useState<number>(30);
   const [debriefOpen, setDebriefOpen] = useState<boolean>(false);
@@ -874,6 +876,8 @@ function Conversation({
       setActiveExamFocus(null);
       return;
     }
+    // A URL may arrive before its session. Don't latch an empty focus while it loads.
+    if (sessionId && !session) return;
     setSplitDismissed(false);
     setActiveExamFocus((prev) => {
       if (prev && prev.examId === activeReportId) {
@@ -884,28 +888,29 @@ function Conversation({
       return {
         examId: activeReportId,
         examTitle: boundExamTitle || undefined,
-        orderNo: externalFocusOrder ?? session?.context.active_question_order ?? null,
+        orderNo: externalFocusOrder ?? (session?.context.active_exam_id === activeReportId
+          ? session.context.active_question_order ?? null : null),
         rubricCriterion: externalRubricCriterion,
       };
     });
-  }, [activeReportId, boundExamTitle, externalFocusOrder, externalRubricCriterion, session?.context.active_question_order]);
+  }, [activeReportId, boundExamTitle, externalFocusOrder, externalRubricCriterion, sessionId, session]);
 
   useEffect(() => {
     if (!sessionId || !report || unavailable) return;
     const key = `${sessionId}:${report}`;
     if (syncedExamBindRef.current === key) return;
-    if (session?.context.active_exam_id === report) {
-      syncedExamBindRef.current = key;
-      return;
-    }
     syncedExamBindRef.current = key;
+    // A submitted tutoring turn already binds the exam and order atomically.
+    if (externalPrompt || session?.context.active_exam_id === report) return;
     void api
       .patch(sessionPath(sessionId), {
         active_exam_id: report,
-        ...(externalFocusOrder ? { active_question_order: externalFocusOrder } : {}),
+        active_question_order: externalFocusOrder ?? null,
       })
-      .catch(() => {});
-  }, [sessionId, report, externalFocusOrder, session?.context.active_exam_id, unavailable]);
+      .catch((err) => {
+        if (active.current) setError(normalizeError(err));
+      });
+  }, [sessionId, report, externalFocusOrder, externalPrompt, session?.context.active_exam_id, unavailable]);
 
   // UX-RSI telemetry: detect fast bounce out of ?report= chat without engaging
   useEffect(() => {
@@ -1219,7 +1224,7 @@ function Conversation({
     return created.id;
   }
 
-  async function moveTo(id: number) {
+  async function moveTo(id: number, openTutor = false) {
     notifyHistory();
     if (!active.current) return;
     if (id === sessionId) {
@@ -1228,7 +1233,7 @@ function Conversation({
       if (!sessionId) {
         rebindUnscopedTasks(id);
       }
-      navigate(chatUrl(id, report), { replace: true });
+      navigate(chatUrl(id, openTutor ? undefined : report), { replace: true });
     }
   }
 
@@ -1380,7 +1385,30 @@ function Conversation({
         }
       }
       stickToEnd.current = true;
-      await moveTo(id);
+      // Once accepted, hydrate the binding from the new session and open the answer.
+      await moveTo(id, Boolean(options.examReview));
+    });
+  }
+
+  function clearExamFocus(closePane = false) {
+    const keepExam = !closePane && activeExamFocus?.orderNo != null;
+    return perform(async () => {
+      const id = sessionId ?? createdSession.current;
+      if (id) {
+        await api.patch(sessionPath(id), {
+          active_exam_id: keepExam ? activeReportId : null,
+          active_question_order: null,
+        });
+      }
+      if (keepExam && activeExamFocus) {
+        setActiveExamFocus({ examId: activeExamFocus.examId, examTitle: activeExamFocus.examTitle, orderNo: null });
+        removeQuery("focus", "rubric");
+      } else {
+        setSplitDismissed(true);
+        setActiveExamFocus(null);
+        syncedExamBindRef.current = "";
+        removeQuery("report", "focus", "rubric");
+      }
     });
   }
 
@@ -1401,14 +1429,6 @@ function Conversation({
       reviewMode,
       viaRubric: Boolean(payload.rubricCriterion),
     });
-    if (sessionId && payload.orderNo != null) {
-      void api
-        .patch(sessionPath(sessionId), {
-          active_exam_id: payload.examId,
-          active_question_order: payload.orderNo,
-        })
-        .catch(() => {});
-    }
     void sendMessage(payload.prompt, "coach", {
       modelId: selectedModel?.id,
       examReview: {
@@ -2241,14 +2261,11 @@ function Conversation({
               examId={activeReportId}
               compact
               activeOrderNo={activeExamFocus?.orderNo ?? null}
+              revealActive={mobileSplitTab === "report"}
               originSessionId={sessionId}
               onAskQuestion={handleAskFromExamPane}
               onReportLoaded={(loaded) => setBoundExamTitle(loaded.title)}
-              onClose={() => {
-                setSplitDismissed(true);
-                setActiveExamFocus(null);
-                removeQuery("report", "focus", "rubric");
-              }}
+              onClose={() => clearExamFocus(true)}
             />
           </aside>
         )}
@@ -3689,23 +3706,7 @@ function Conversation({
             onReturnToExamReport={
               isSplitExamOpen && activeReportId ? () => setMobileSplitTab("report") : undefined
             }
-            onClearExamFocus={
-              activeExamFocus
-                ? () => {
-                    if (activeExamFocus.orderNo != null) {
-                      setActiveExamFocus({
-                        examId: activeExamFocus.examId,
-                        examTitle: activeExamFocus.examTitle,
-                        orderNo: null,
-                        questionTitle: null,
-                        rubricCriterion: null,
-                      });
-                    } else {
-                      setActiveExamFocus(null);
-                    }
-                  }
-                : undefined
-            }
+            onClearExamFocus={activeExamFocus ? () => clearExamFocus() : undefined}
             mockMode={
               isMockAnswerActive && run
                 ? {
