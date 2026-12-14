@@ -103,20 +103,51 @@ async def daily_cost(db, cfg, at):
         ).where(PrivateModelCall.day == day, PrivateModelCall.is_eval.is_(False)))).one()
         start = datetime.combine(day, datetime.min.time(), CHINA)
         end = min(start + timedelta(days=1), at)
-        estimate, unpriced, metrics = (await db.execute(select(
+        estimate, unpriced, metrics, total_tokens, token_only_calls = (await db.execute(select(
             func.coalesce(func.sum(cast(AgentMetric.cost_cny, Numeric(30, 9)) * NANO_CNY).filter(
                 AgentMetric.cost_basis == 'configured_price', AgentMetric.cost_cny >= 0), 0),
-            func.count().filter((AgentMetric.cost_basis != 'configured_price') | AgentMetric.cost_cny.is_(None)
-                                | (AgentMetric.cost_cny < 0)), func.count(),
+            func.count().filter(
+                (AgentMetric.cost_basis.not_in(('configured_price', 'token_only', 'replay_frozen')))
+                | ((AgentMetric.cost_basis == 'configured_price') & (AgentMetric.cost_cny.is_(None) | (AgentMetric.cost_cny < 0)))
+            ),
+            func.count(),
+            func.coalesce(func.sum(AgentMetric.total_tokens), 0),
+            func.count().filter(AgentMetric.cost_basis == 'token_only'),
         ).where(real_metrics(), AgentMetric.is_eval.is_(False), AgentMetric.billing_call_id.is_(None),
                 AgentMetric.created_at >= start, AgentMetric.created_at < end))).one()
-        days[day] = {'known_nano_cny': int(row[1]), 'estimated_nano_cny': int(estimate),
-                     'reserved_nano_cny': int(row[2]), 'unknown_exposure_nano_cny': int(row[3]),
-                     'unsettled_calls': row[4], 'unpriced_calls': unpriced, 'calls': row[0] + metrics}
+        all_tokens = int((await db.scalar(select(
+            func.coalesce(func.sum(AgentMetric.total_tokens), 0)
+        ).where(real_metrics(), AgentMetric.is_eval.is_(False),
+                AgentMetric.created_at >= start, AgentMetric.created_at < end))) or 0)
+        days[day] = {
+            'known_nano_cny': int(row[1]), 'estimated_nano_cny': int(estimate),
+            'reserved_nano_cny': int(row[2]), 'unknown_exposure_nano_cny': int(row[3]),
+            'unsettled_calls': row[4], 'unpriced_calls': unpriced, 'calls': row[0] + metrics,
+            'total_tokens': max(int(total_tokens or 0), all_tokens), 'token_only_calls': int(token_only_calls or 0),
+        }
     current, prior = days[today], days[yesterday]
     exposure = sum(current[k] for k in ('known_nano_cny', 'estimated_nano_cny', 'reserved_nano_cny',
                                       'unknown_exposure_nano_cny'))
     denominator = prior['known_nano_cny'] + prior['estimated_nano_cny']
+    has_token_only = any(d['token_only_calls'] > 0 for d in days.values())
+    has_priced_mode = exposure > 0 or denominator > 0 or any(d['unsettled_calls'] for d in days.values()) or (not has_token_only and any(d['unpriced_calls'] for d in days.values()))
+    if has_token_only and not has_priced_mode:
+        # Zero-billing token_only mode: monitor daily token throughput & spike ratio instead of returning UNKNOWN
+        cur_tok = current['total_tokens']
+        prev_tok = prior['total_tokens']
+        tok_ratio = (cur_tok * 100 // prev_tok) if prev_tok > 0 else None
+        tok_cap = int(getattr(cfg, 'daily_token_cap', 10_000_000))
+        facts = {
+            'coverage': 'token_only_zero_billing',
+            'today': current, 'previous_day': prior,
+            'today_tokens': cur_tok, 'previous_day_tokens': prev_tok,
+            'daily_token_cap': tok_cap, 'ratio_percent': tok_ratio, 'exposure_nano_cny': exposure,
+            'current_day_partial': True, 'timezone_offset_hours': 8,
+        }
+        if cur_tok >= tok_cap or (tok_ratio is not None and prev_tok >= 50_000 and tok_ratio >= cfg.daily_ratio_percent):
+            return measured('daily_cost', at, True, 'daily_tokens_threshold', facts)
+        return measured('daily_cost', at, False, 'daily_tokens_below_threshold', facts)
+
     complete = not any(day['unsettled_calls'] or day['unpriced_calls'] for day in days.values())
     ratio = ((current['known_nano_cny'] + current['estimated_nano_cny']) * 100 // denominator
              if denominator > 0 and complete else None)

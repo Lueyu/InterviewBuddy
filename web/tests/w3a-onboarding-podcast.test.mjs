@@ -518,5 +518,5 @@ test("AuthGate exposes cloud requireAccount and allows browsable Demo workspace"
 
   const renderedText = textContent(renderer.toJSON());
   assert.match(renderedText, /DEMO_WORKSPACE_CONTENT/);
-  assert.match(renderedText, /只读体验/);
+  assert.doesNotMatch(renderedText, /只读体验/);
 });

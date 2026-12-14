@@ -77,6 +77,29 @@ async def create_feedback(exam_id: int, exam_question_id: int, req: FeedbackIn,
     event = await emit_event(session, ws.id, EVENT_KIND, payload, 'exam_question', question.id)
     from app.domains.learning.memory import invalidate_assessment_dependents
     await invalidate_assessment_dependents(session, ws.id, exam.id, question.id, '来源题目或评分标准反馈待复核')
+    try:
+        from app.api.product_feedback import FeedbackSnapshotInput, persist_feedback_snapshot
+
+        await persist_feedback_snapshot(
+            session,
+            workspace=ws,
+            payload=FeedbackSnapshotInput(
+                source_kind='exam_ambiguity',
+                route=f'/exams/{exam.id}',
+                viewport='unknown',
+                note=f'[{req.category}] {req.reason}',
+                context_summary={
+                    'exam_id': exam.id,
+                    'exam_question_id': question.id,
+                    'question_id': question.question_id,
+                    'category': req.category,
+                    'request_key': req.request_key,
+                },
+            ),
+            commit=False,
+        )
+    except Exception:
+        pass
     await session.commit()
     return feedback_view(event)
 

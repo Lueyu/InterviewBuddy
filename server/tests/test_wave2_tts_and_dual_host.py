@@ -197,13 +197,13 @@ async def test_settings_tts_crud_masking_test_and_demo_guard(
             assert d0["configured"] is False
             assert any(p["id"] == "minimax" for p in d0["presets"])
 
-            # 2. Demo workspace cannot write or test TTS
+            # 2. Demo workspace is disabled & unreachable (404)
             r_demo = await client.put(
                 "/api/v1/settings/tts",
                 headers=demo_headers,
                 json={"provider": "minimax", "base_url": "https://api.minimaxi.com/v1/t2a_v2", "model": "speech-2.6-hd", "api_key": "mm-secret-1234567890"},
             )
-            assert r_demo.status_code == 403
+            assert r_demo.status_code == 404
 
             # 3. Save encrypted workspace TTS settings (never returns plaintext key)
             r_put = await client.put(

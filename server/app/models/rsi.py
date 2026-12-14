@@ -93,11 +93,11 @@ class RsiEvalJob(Base):
     __table_args__ = (
         UniqueConstraint("target_kind", "target_id", name="uq_rsi_eval_job_target"),
         CheckConstraint(
-            "target_kind IN ('study_chat', 'exam_generation', 'exam_scoring')",
+            "target_kind IN ('study_chat', 'exam_generation', 'exam_scoring', 'voice_report')",
             name="ck_rsi_eval_job_target_kind",
         ),
         CheckConstraint(
-            "status IN ('QUEUED', 'RUNNING', 'COMPLETED', 'FAILED', 'SKIPPED_FUSE')",
+            "status IN ('QUEUED', 'RUNNING', 'COMPLETED', 'FAILED', 'SKIPPED_FUSE', 'SKIPPED_NO_KEY')",
             name="ck_rsi_eval_job_status",
         ),
         Index("ix_rsi_eval_jobs_status_created", "status", "created_at"),
@@ -110,6 +110,7 @@ class RsiEvalJob(Base):
     STATUS_COMPLETED = "COMPLETED"
     STATUS_FAILED = "FAILED"
     STATUS_SKIPPED_FUSE = "SKIPPED_FUSE"
+    STATUS_SKIPPED_NO_KEY = "SKIPPED_NO_KEY"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     target_kind: Mapped[str] = mapped_column(String(32))
@@ -140,7 +141,7 @@ class RsiOnlineEval(Base):
     __tablename__ = "rsi_online_evals"
     __table_args__ = (
         CheckConstraint(
-            "target_kind IN ('study_chat', 'exam_generation', 'exam_scoring')",
+            "target_kind IN ('study_chat', 'exam_generation', 'exam_scoring', 'voice_report')",
             name="ck_rsi_online_eval_target_kind",
         ),
         Index("ix_rsi_online_evals_kind_created", "target_kind", "created_at"),
@@ -184,7 +185,7 @@ class RsiExperiment(Base):
     __table_args__ = (
         CheckConstraint("tier IN ('tier1_config', 'tier2_release')", name="ck_rsi_exp_tier"),
         CheckConstraint(
-            "target_domain IN ('prompt', 'react', 'rag', 'routing', 'workflow', 'scoring')",
+            "target_domain IN ('prompt', 'react', 'rag', 'routing', 'workflow', 'scoring', 'voice', 'edge', 'bugfix', 'feedback')",
             name="ck_rsi_exp_domain",
         ),
         CheckConstraint(

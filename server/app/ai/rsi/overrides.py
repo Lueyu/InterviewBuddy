@@ -139,8 +139,13 @@ def select_variant_for_domain(
     *,
     workspace_id: int | None,
     is_developer_or_owner: bool = False,
+    session_key: str | int | None = None,
 ) -> tuple[ActiveTier1Experiment | None, str]:
-    """Resolve whether this workspace lands in `canary` or `control` for `target_domain`."""
+    """Resolve whether this turn lands in `canary` or `control` for `target_domain`.
+
+    Supports session-level bucketing (`session_key`) in single-workspace deployments while
+    staying deterministic per workspace when `session_key` is omitted.
+    """
     try:
         exps = [e for e in get_cached_experiments() if e.target_domain == target_domain]
         if not exps:
@@ -151,9 +156,14 @@ def select_variant_for_domain(
             return (exp, "canary") if eff_dev else (exp, "control")
         if exp.status == RsiExperiment.STATUS_FULL_100 or exp.traffic_pct >= 100:
             return exp, "canary"
-        if workspace_id is None or exp.traffic_pct <= 0:
+        bucket_subject: int | str | None = (
+            f"ws:{workspace_id}:sess:{session_key}"
+            if (session_key is not None and workspace_id is not None)
+            else (session_key if session_key is not None else workspace_id)
+        )
+        if bucket_subject is None or exp.traffic_pct <= 0:
             return exp, "control"
-        b = workspace_bucket(exp.id, workspace_id)
+        b = workspace_bucket(exp.id, bucket_subject)
         return (exp, "canary") if b < exp.traffic_pct else (exp, "control")
     except Exception:
         record_failure(FailureCode.RSI_OVERRIDE)

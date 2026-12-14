@@ -989,7 +989,7 @@ test('EvalConsoleTab defaults baseline to eval-ecs-full-20261208 and renders KPI
   assert.ok(cmpText.includes('-21.6pp'), `Expected flakiness delta -21.6pp in: ${cmpText}`);
   assert.ok(cmpText.includes('+68'), `Expected passed_cases delta +68 in: ${cmpText}`);
   assert.ok(cmpText.includes('-27'), `Expected redline_fail_count delta -27 in: ${cmpText}`);
-  assert.ok(cmpText.includes('-¥0.241'), `Expected cost/success delta -¥0.241 in: ${cmpText}`);
+  assert.ok(!cmpText.includes('¥'), `Expected zero CNY billing noise in: ${cmpText}`);
 
   const domainTable = renderer.root.findByProps({ 'data-testid': 'eval-domain-deltas' });
   const domainText = collectText(domainTable);

@@ -2398,10 +2398,8 @@ function Conversation({
               ) : null}
 
               {isMinimalEmpty && (() => {
-                const isDemoWs = activeWorkspace === "demo" || getWorkspace() === "demo";
                 const isColdStart =
                   heroStage.loaded &&
-                  !isDemoWs &&
                   !heroStage.hasProjects &&
                   !heroStage.hasJd &&
                   !heroStage.todayTask &&

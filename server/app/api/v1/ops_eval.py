@@ -153,7 +153,7 @@ class EvalRunIn(StrictEvalInput):
     target_models: list[str] = Field(default_factory=list)
     simulator_models: list[str] = Field(default_factory=list)
     judge_models: list[str] = Field(default_factory=list)
-    budget_cap_cny: float = Field(gt=0.0)
+    budget_cap_cny: float = Field(default=0.0, ge=0.0)
     total_cost_cny: float = Field(default=0.0, ge=0.0)
     cost_per_success_cny: float | None = Field(default=None, ge=0.0)
     total_cases: int = Field(default=0, ge=0)

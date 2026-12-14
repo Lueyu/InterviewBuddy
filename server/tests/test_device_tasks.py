@@ -400,9 +400,10 @@ async def test_devices_plugin_policy_engine_and_authored_sync(
         assert r_secret.status_code == 422
 
         # Approve via real Web cookie session -> persists v1 & audit log
+        from app.platform.auth.local_credentials import authenticate as _auth_pat
+
+        owner_principal = await _auth_pat(enrolled_default_owner)
         raw_sess = "device_tasks_web_cookie_wave4_safe_12345"
-        cred = await db_session.scalar(select(LocalCredential).limit(1))
-        assert cred is not None
         db_session.add(
             AuthSession(
                 token_hash=auth_digest("session", raw_sess),
@@ -411,7 +412,7 @@ async def test_devices_plugin_policy_engine_and_authored_sync(
                 workspace_id=test_workspace.id,
                 is_owner=True,
                 auth_method="pat",
-                credential_id=cred.id,
+                credential_id=owner_principal.credential_id,
                 expires_at=datetime.now(timezone.utc) + timedelta(hours=1),
             )
         )

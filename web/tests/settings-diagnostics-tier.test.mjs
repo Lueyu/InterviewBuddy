@@ -156,7 +156,7 @@ async function mountDiagnostics(sessionValue) {
   return { view, requestedPaths };
 }
 
-test("password-authenticated owner without developer tier never fetches /observatory/traces on /settings (fp=e8e2bdd4677a4ea7)", async () => {
+test("password-authenticated owner can read both /ops/health and /observatory/traces on /settings", async () => {
   const cleanup = setupBrowserEnv();
   setLocale("zh-CN");
   let view;
@@ -166,15 +166,13 @@ test("password-authenticated owner without developer tier never fetches /observa
     );
     view = mounted.view;
     assert.ok(
-      !mounted.requestedPaths.some((p) => p.includes("/observatory/traces")),
-      `Should not request /observatory/traces for standard-tier password owner, got: ${mounted.requestedPaths.join(", ")}`,
+      mounted.requestedPaths.some((p) => p.endsWith("/ops/health")),
+      "Owner should probe /ops/health",
     );
     assert.ok(
-      mounted.requestedPaths.some((p) => p.endsWith("/ops/health")),
-      "Owner should still probe /ops/health",
+      mounted.requestedPaths.some((p) => p.includes("/observatory/traces")),
+      "Owner should also read /observatory/traces without artificial developer-tier 403",
     );
-    const text = textContent(view.toJSON());
-    assert.match(text, /开发者令牌|Developer Token/i);
   } finally {
     if (view) await act(async () => { view.unmount(); });
     cleanup();

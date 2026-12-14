@@ -122,7 +122,7 @@ async def _build_state_payload(
         session,
         workspace_id=ws.id,
         account_id=scope.account_id,
-        is_demo=bool(ws.is_demo),
+        is_demo=False,
     )
 
     wizard_done = bool(ob.get("wizard_completed_at") or ob.get("wizard_skipped_at"))
@@ -130,14 +130,12 @@ async def _build_state_payload(
 
     # Newly registered account (force_wizard=True) ALWAYS sees the wizard once even on claimed personal data (Q13=B).
     # Legacy PAT-only sessions on populated workspaces stay non-intrusive unless manually replayed.
-    if ws.is_demo:
-        should_show_wizard = False
-    elif ob.get("force_wizard"):
+    if ob.get("force_wizard"):
         should_show_wizard = not wizard_done
     else:
         should_show_wizard = (not wizard_done) and session_count == 0 and exam_count == 0
 
-    should_show_tour = (not ws.is_demo) and wizard_done and (not tour_done)
+    should_show_tour = wizard_done and (not tour_done)
 
     role_configured = bool((ws.target_role or "").strip() and (ws.target_level or "").strip())
     first_practice_done = (session_count + exam_count + practice_count) > 0
@@ -213,12 +211,12 @@ async def _build_state_payload(
             },
             "should_show_wizard": should_show_wizard,
             "should_show_tour": should_show_tour,
-            "show_checklist": (not ws.is_demo) and (not bool(ob.get("checklist_dismissed", False))) and (not all_checklist_done),
+            "show_checklist": (not bool(ob.get("checklist_dismissed", False))) and (not all_checklist_done),
         },
         "runtime": {
             "topology": runtime_caps.topology,
             "require_account": runtime_caps.require_account,
-            "demo_readonly": runtime_caps.demo_readonly,
+            "demo_readonly": False,
         },
         "workspace": {
             "id": ws.id,
@@ -232,7 +230,7 @@ async def _build_state_payload(
             "target_role": ws.target_role,
             "target_level": ws.target_level,
             "custom_level_label": ob.get("custom_level_label"),
-            "is_demo": ws.is_demo,
+            "is_demo": False,
             "has_existing_profile": bool(session_count > 0 or exam_count > 0 or (ws.target_role or "").strip()),
         },
         "workspace_skills": serialize_workspace_skills(ws_skills),

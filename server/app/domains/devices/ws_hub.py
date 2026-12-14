@@ -404,6 +404,9 @@ class EdgeWsHub:
             elapsed_ms = max(0, int(round((time.perf_counter() - started) * 1000)))
             return {**outcome, "request_id": request_id, "elapsed_ms": elapsed_ms, "rtt_ms": conn.rtt_ms}
         except asyncio.TimeoutError:
+            from app.domains.devices.ws_telemetry import schedule_edge_diagnostic
+
+            schedule_edge_diagnostic(workspace_id=workspace_id, device_id=conn.device_id, method=str(method), error_code="EDGE_RPC_TIMEOUT", message=f"RPC {method} 超时 >{eff_ms}ms", elapsed_ms=eff_ms)
             return {"ok": False, "status": "error", "error_code": "EDGE_RPC_TIMEOUT", "request_id": request_id, "device_id": conn.device_id, "message": f"本地边缘节点响应超时（>{eff_ms}ms）。"}
 
         finally:

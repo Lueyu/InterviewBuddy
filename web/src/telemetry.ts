@@ -5,17 +5,9 @@
  * - 绝不收集: IP 原文、用户名、消息内容、任何业务数据
  * - 静默失败: sendBeacon 发送, 任何异常都不打扰用户、不抛错、不写控制台
  */
-import { apiBaseUrl, localWorkspace } from './api/localTransport';
+import { apiBaseUrl } from './api/localTransport';
 
 function isReadonlyDemoActive(): boolean {
-  try {
-    if (localWorkspace() === 'demo') return true;
-    if (typeof window !== 'undefined' && window.location?.search) {
-      return new URLSearchParams(window.location.search).get('demo') === '1';
-    }
-  } catch {
-    /* ignore storage/url errors */
-  }
   return false;
 }
 

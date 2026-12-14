@@ -87,8 +87,7 @@ export function PluginsAndEdgeCenter({
   const label = (zh: string, en: string) => (english ? en : zh);
   const isMobile = useIsMobile();
   const [copiedDesktopUrl, setCopiedDesktopUrl] = useState(false);
-  const { activeWorkspace } = useWorkspaceSession();
-  const isDemo = activeWorkspace === "demo";
+  const isDemo = false;
 
   // Tier B: NL Skill Creator state
   const [nlPrompt, setNlPrompt] = useState(
@@ -534,20 +533,15 @@ export function PluginsAndEdgeCenter({
           ) : plugins.length === 0 ? (
             <div className="ib-v5-plugin-row" data-testid="tier-c-empty-state">
               <p className="ia-diag-muted">
-                {isDemo
+                {devices.length === 0
                   ? label(
-                      "演示工作区仅供浏览，不连接本地电脑。登录个人账号后可配对本机进行源码核验。",
-                      "Demo mode is read-only and does not connect to a local computer. Sign in to pair your computer for source verification.",
+                      "尚未连接本地电脑。点击右上角「连接新电脑」可配对本机进行源码核验；本地动态插件调用已冻结，仅支持读取已有配置。",
+                      "No local computer connected yet. Use Connect Computer above to pair for source verification; dynamic plugin calls are frozen (read-only).",
                     )
-                  : devices.length === 0
-                    ? label(
-                        "尚未连接本地电脑。点击右上角「连接新电脑」可配对本机进行源码核验；本地动态插件调用已冻结，仅支持读取已有配置。",
-                        "No local computer connected yet. Use Connect Computer above to pair for source verification; dynamic plugin calls are frozen (read-only).",
-                      )
-                    : label(
-                        "已连接的本地电脑暂未发现已有插件配置，可在下方查看只读查询命令。",
-                        "No installed plugin configuration found on the connected computer. View the read-only CLI command below.",
-                      )}
+                  : label(
+                      "已连接的本地电脑暂未发现已有插件配置，可在下方查看只读查询命令。",
+                      "No installed plugin configuration found on the connected computer. View the read-only CLI command below.",
+                    )}
               </p>
             </div>
           ) : (
@@ -633,7 +627,7 @@ export function PluginsAndEdgeCenter({
                         type="text"
                         className="ib-v5-input"
                         data-testid={`plugin-scope-input-${plugin.plugin_id}`}
-                        aria-label={label(`${plugin.plugin_id} 工作区绑定范围`, `${plugin.plugin_id} workspace scope`)}
+                        aria-label={label(`${plugin.plugin_id} 作用范围`, `${plugin.plugin_id} scope`)}
                         value={scopeVal}
                         disabled={true}
                         onChange={(ev) =>
@@ -642,7 +636,7 @@ export function PluginsAndEdgeCenter({
                             [plugin.plugin_id]: ev.target.value,
                           }))
                         }
-                        placeholder={label("工作区标识或 *", "workspace slug or *")}
+                        placeholder={label("作用范围或 *", "scope or *")}
                       />
                       <TactileButton
                         variant="secondary"

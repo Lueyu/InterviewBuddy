@@ -1462,7 +1462,7 @@ test("InterviewWorkspace imports CSS in optical override order and wraps routes 
   );
   assert.match(
     source,
-    /<div\s+className="cp-workspace-suspense"\s+role="status"\s+aria-label=\{english \? "Loading workspace…" : "正在打开工作区…"\}\s*>\s*<SkeletonCard\s+lines=\{3\}\s*\/>\s*<\/div>/,
+    /<div\s+className="cp-workspace-suspense"\s+role="status"\s+aria-label=\{english \? "Loading workbench…" : "正在打开工作台…"\}\s*>\s*<SkeletonCard\s+lines=\{3\}\s*\/>\s*<\/div>/,
     "Expected SkeletonCard Suspense fallback inside .cp-workspace-suspense without inline styles",
   );
   assert.equal(/style=\{\{/.test(source), false, "InterviewWorkspace.tsx must not use inline style={{}}");

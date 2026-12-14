@@ -30,7 +30,7 @@ export function HoldToTalkButton({
   testId = "voice-hold-to-talk",
 }: HoldToTalkButtonProps) {
   const label = (zh: string, en: string) => (english ? en : zh);
-  const unavailable = disabled || getWorkspace() === "demo";
+  const unavailable = disabled;
   const recorder = useVoiceRecorder({ maxSeconds: 60, onTranscript, english });
   const {
     phase,

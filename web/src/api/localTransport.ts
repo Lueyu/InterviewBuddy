@@ -28,11 +28,17 @@ export function apiBaseUrl(): string {
   return resolveDefaultApiBase();
 }
 
+function normalizeWorkspaceSlug(slug?: string | null): string {
+  const clean = (slug || '').trim();
+  if (!clean || clean.toLowerCase() === 'demo') return 'personal';
+  return clean;
+}
+
 function storedWorkspace(): string {
-  return (
+  return normalizeWorkspaceSlug(
     globalThis.sessionStorage?.getItem?.('cp-login-workspace') ||
-    globalThis.localStorage?.getItem?.('cp-workspace') ||
-    initialWorkspace
+      globalThis.localStorage?.getItem?.('cp-workspace') ||
+      initialWorkspace,
   );
 }
 
@@ -57,7 +63,7 @@ let browserWorkspace = typeof window !== 'undefined' ? storedWorkspace() : undef
 let browserAccount = typeof window !== 'undefined' ? storedAccount() || undefined : undefined;
 
 export function localWorkspace(): string {
-  return browserWorkspace ?? storedWorkspace();
+  return normalizeWorkspaceSlug(browserWorkspace ?? storedWorkspace());
 }
 
 export function localAccountScope(): string {
@@ -65,7 +71,8 @@ export function localAccountScope(): string {
 }
 
 export function beginLocalSession(slug: string, token: string) {
-  globalThis.sessionStorage?.setItem?.('cp-login-workspace', slug);
+  const safeSlug = normalizeWorkspaceSlug(slug);
+  globalThis.sessionStorage?.setItem?.('cp-login-workspace', safeSlug);
   if (token) {
     globalThis.sessionStorage?.setItem?.('cp-login-token', token);
     globalThis.sessionStorage?.setItem?.('cp-login-account', 'pat');
@@ -77,19 +84,20 @@ export function beginLocalSession(slug: string, token: string) {
     globalThis.localStorage?.removeItem?.('ib-has-session-v3');
     browserAccount = undefined;
   }
-  globalThis.localStorage?.setItem?.('cp-workspace', slug);
-  browserWorkspace = slug;
+  globalThis.localStorage?.setItem?.('cp-workspace', safeSlug);
+  browserWorkspace = safeSlug;
   notifySessionChanged();
 }
 
 export function beginCookieWorkspace(slug: string, accountId?: number | string | null) {
+  const safeSlug = normalizeWorkspaceSlug(slug);
   const acct = accountId != null && String(accountId) !== '' ? String(accountId) : 'cookie';
-  globalThis.sessionStorage?.setItem?.('cp-login-workspace', slug);
+  globalThis.sessionStorage?.setItem?.('cp-login-workspace', safeSlug);
   globalThis.sessionStorage?.removeItem?.('cp-login-token');
   globalThis.sessionStorage?.setItem?.('cp-login-account', acct);
-  globalThis.localStorage?.setItem?.('cp-workspace', slug);
+  globalThis.localStorage?.setItem?.('cp-workspace', safeSlug);
   globalThis.localStorage?.setItem?.('ib-has-session-v3', '1');
-  browserWorkspace = slug;
+  browserWorkspace = safeSlug;
   browserAccount = acct;
   notifySessionChanged();
 }
@@ -106,14 +114,16 @@ export function clearLocalSession() {
 }
 
 export function selectLocalWorkspace(slug: string) {
-  globalThis.localStorage?.setItem?.('cp-workspace', slug);
-  globalThis.sessionStorage?.setItem?.('cp-login-workspace', slug);
+  const safeSlug = normalizeWorkspaceSlug(slug);
+  globalThis.localStorage?.setItem?.('cp-workspace', safeSlug);
+  globalThis.sessionStorage?.setItem?.('cp-login-workspace', safeSlug);
 }
 
 export function switchLocalWorkspace(slug: string, options?: { silent?: boolean }) {
-  globalThis.localStorage?.setItem?.('cp-workspace', slug);
-  globalThis.sessionStorage?.setItem?.('cp-login-workspace', slug);
-  browserWorkspace = slug;
+  const safeSlug = normalizeWorkspaceSlug(slug);
+  globalThis.localStorage?.setItem?.('cp-workspace', safeSlug);
+  globalThis.sessionStorage?.setItem?.('cp-login-workspace', safeSlug);
+  browserWorkspace = safeSlug;
   if (!options?.silent) {
     notifySessionChanged();
   }
@@ -121,16 +131,13 @@ export function switchLocalWorkspace(slug: string, options?: { silent?: boolean 
 
 export function localFetch(path: string, options: RequestInit = {}) {
   const acct = localAccountScope();
-  const ws = localWorkspace();
+  const rawWs = localWorkspace();
+  const ws = rawWs === 'demo' ? 'personal' : rawWs;
   const isCookieSession = Boolean(acct && acct !== 'pat');
   const rawToken = globalThis.sessionStorage?.getItem?.('cp-login-token') || '';
-  const tokenHeader: Record<string, string> = isCookieSession
-    ? {}
-    : ws === 'demo' && !rawToken
-      ? {}
-      : { 'X-Api-Token': rawToken };
+  const tokenHeader: Record<string, string> = isCookieSession ? {} : { 'X-Api-Token': rawToken };
 
-  const localByokHeader = ws === 'demo' ? null : encodeLocalByokHeader();
+  const localByokHeader = encodeLocalByokHeader();
 
   return fetch(resolveDefaultApiBase() + path, {
     credentials: 'include',

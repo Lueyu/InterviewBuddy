@@ -90,7 +90,7 @@ export default function WeChatQrModal({
         </div>
         <p style={{ margin: 0, fontSize: 12, color: 'var(--cp-text-muted)' }}>
           {text(
-            '打开手机微信扫一扫，确认后自动登录或创建独立工作区',
+            '打开手机微信扫一扫，确认后自动登录个人账号',
             'Scan with WeChat on your phone to sign in or create an isolated workspace',
           )}
         </p>

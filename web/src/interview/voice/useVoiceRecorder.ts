@@ -103,7 +103,7 @@ export function useVoiceRecorder({
 
   const upload = useCallback(
     async (clip: File) => {
-      if (cancelling.current || getWorkspace() === "demo") return cancelRecording();
+      if (cancelling.current) return cancelRecording();
       if (request.current) return;
       const controller = new AbortController();
       request.current = controller;
@@ -143,7 +143,6 @@ export function useVoiceRecorder({
 
   const startRecording = useCallback(async () => {
     if (
-      getWorkspace() === "demo" ||
       request.current ||
       speech.listening ||
       (phase !== "idle" && phase !== "error")
@@ -196,7 +195,6 @@ export function useVoiceRecorder({
       }
     },
     startBrowserFallback() {
-      if (getWorkspace() === "demo") return;
       clearFeedback();
       acceptingSpeech.current = true;
       speech.start();

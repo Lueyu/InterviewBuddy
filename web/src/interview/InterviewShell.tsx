@@ -260,8 +260,8 @@ export default function InterviewShell() {
 
 function InterviewShellInner() {
   const { dark, setPreference } = useInterviewAppearance();
-  const { wsOpen, setWsOpen } = useAppState();
-  const { canSignOut, signOut, account, isOwner, isDeveloper, accountTier, activeWorkspace, switchWorkspace } = useWorkspaceSession();
+  const { wsOpen } = useAppState();
+  const { canSignOut, signOut, account, isOwner, isDeveloper, accountTier, activeWorkspace } = useWorkspaceSession();
   const {
     state: onboardingState,
     refresh: refreshOnboarding,
@@ -479,10 +479,8 @@ function InterviewShellInner() {
       null,
     showRepoConnector: onboardingState?.workspace?.show_repo_connector ?? null,
   });
-  const isDemoWorkspace = Boolean(overview?.workspace?.is_demo || onboardingState?.workspace?.is_demo);
-
   async function handleSelectPack(pack: DomainPackItem) {
-    if (switchingPack || isDemoWorkspace) {
+    if (switchingPack) {
       setPackMenuOpen(false);
       return;
     }
@@ -604,7 +602,6 @@ function InterviewShellInner() {
     isDeveloper,
     accountTier,
     activeWorkspace: workspace,
-    isDemo: Boolean(overview?.workspace?.is_demo),
   });
 
   const openMemory = useCallback(() => {
@@ -652,7 +649,7 @@ function InterviewShellInner() {
           pathname={location.pathname}
           collapsed={collapsed}
           tourId={options?.tourId}
-          ariaLabel={label("工作区导航", "Workspace navigation")}
+          ariaLabel={label("主导航", "Main navigation")}
           label={label}
           onNavigate={options?.onNavigate}
         />
@@ -758,11 +755,7 @@ function InterviewShellInner() {
                 aria-expanded={packMenuOpen}
                 aria-haspopup="menu"
                 aria-label={label("切换行业能力包", "Switch domain pack")}
-                title={
-                  isDemoWorkspace
-                    ? label("演示工作区为只读（不可切换能力包）", "Demo workspace is read-only")
-                    : label("切换行业能力包", "Switch Domain Pack")
-                }
+                title={label("切换行业能力包", "Switch Domain Pack")}
                 disabled={switchingPack}
                 onClick={() => setPackMenuOpen((open) => !open)}
               >
@@ -805,7 +798,7 @@ function InterviewShellInner() {
                           type="button"
                           role="menuitemradio"
                           aria-checked={selected}
-                          disabled={isDemoWorkspace || switchingPack || pack.id !== "ai-engineering"}
+                          disabled={switchingPack || pack.id !== "ai-engineering"}
                           data-testid={`shell-pack-option-${pack.id}`}
                           className={`cp-pack-menu-item${selected ? " is-selected" : ""}`}
                           onClick={() => void handleSelectPack(pack)}
@@ -820,11 +813,6 @@ function InterviewShellInner() {
                         </button>
                       );
                     })}
-                  {isDemoWorkspace && (
-                    <div className="cp-pack-menu-note">
-                      {label("演示工作区为只读，登录后可自由切换。", "Demo workspace is read-only.")}
-                    </div>
-                  )}
                 </div>
               )}
             </div>
@@ -852,30 +840,26 @@ function InterviewShellInner() {
               to="/dev/telemetry"
               className="ia-dev-entry"
               data-testid="owner-dev-telemetry-link"
-              title={label("开发者遥测控制台", "Developer Telemetry Console")}
-              aria-label={label("开发者遥测控制台", "Developer Telemetry Console")}
+              title={label("开发者控制台", "Developer Console")}
+              aria-label={label("开发者控制台", "Developer Console")}
             >
               <Icon name="layers" size={15} />
-              {!railCollapsed && <span>{label("开发者控制台", "Dev Telemetry")}</span>}
+              {!railCollapsed && <span>{label("开发者控制台", "Dev Console")}</span>}
             </Link>
           )}
           <button
             type="button"
-            onClick={() => setWsOpen(true)}
+            onClick={() => navigate("/settings?tab=account")}
             className="ia-account-switch"
-            data-testid="cp-workspace-switcher-trigger"
-            title={label("切换工作区", "Switch workspace")}
-            aria-label={label("切换工作区", "Switch workspace")}
+            data-testid="cp-account-profile-trigger"
+            title={label("账号与资料设置", "Account & profile settings")}
+            aria-label={label("账号与资料设置", "Account & profile settings")}
           >
             <span className="ia-avatar">{avatar}</span>
             {!railCollapsed && (
               <span className="ia-account-meta">
                 <strong>{displayName}</strong>
-                <small>
-                  {overview?.workspace?.is_demo
-                    ? label("演示工作区", "Demo workspace")
-                    : overview?.workspace?.name || label("个人工作区", "Personal workspace")}
-                </small>
+                <small>{label("账号与资料设置", "Account & profile")}</small>
               </span>
             )}
             {!railCollapsed && <Icon name="chevron" size={14} />}
@@ -885,11 +869,11 @@ function InterviewShellInner() {
               type="button"
               className="ia-signout"
               onClick={signOut}
-              title={t("shell.signOutWorkspace")}
-              aria-label={t("shell.signOutWorkspace")}
+              title={label("退出登录", "Sign out")}
+              aria-label={label("退出登录", "Sign out")}
             >
               <Icon name="arrow-right" size={15} />
-              {!railCollapsed && <span>{t("shell.signOutWorkspace")}</span>}
+              {!railCollapsed && <span>{label("退出登录", "Sign out")}</span>}
             </button>
           )}
         </div>
@@ -913,12 +897,9 @@ function InterviewShellInner() {
             </button>
             <Icon name={page?.icon ?? "chat"} size={17} className="ia-location-icon" />
             <strong>{currentTitle}</strong>
-            {overview?.workspace?.is_demo && (
-              <span className="ia-demo">{label("演示数据", "Demo")}</span>
-            )}
           </div>
           <div className="ia-top-tools">
-            <EdgeStatusCapsule isDemo={isDemoWorkspace || workspace === "demo"} />
+            <EdgeStatusCapsule />
             <button
               type="button"
               className="ia-cmdk-trigger"
@@ -1089,18 +1070,6 @@ function InterviewShellInner() {
               </button>
             </header>
 
-            {overview?.workspace?.is_demo && (
-              <div className="ia-drawer-demo">
-                <span className="ia-demo">{label("演示数据", "Demo")}</span>
-                <small>
-                  {label(
-                    "演示工作区 · 与个人数据隔离",
-                    "Demo workspace · isolated from personal data",
-                  )}
-                </small>
-              </div>
-            )}
-
             <Link className="ia-new" to="/chat?new=1" onClick={() => setMobileDrawerOpen(false)}>
               <Icon name="plus" size={17} />
               <span>{label("新对话", "New conversation")}</span>
@@ -1161,17 +1130,13 @@ function InterviewShellInner() {
                 onClick={() => {
                   drawerSkipFocusRestoreRef.current = true;
                   setMobileDrawerOpen(false);
-                  setWsOpen(true);
+                  navigate("/settings?tab=account");
                 }}
               >
                 <span className="ia-avatar">{avatar}</span>
                 <span className="ia-account-meta">
                   <strong>{displayName}</strong>
-                  <small>
-                    {overview?.workspace?.is_demo
-                      ? label("演示工作区", "Demo workspace")
-                      : overview?.workspace?.name || label("个人工作区", "Personal workspace")}
-                  </small>
+                  <small>{label("账号与资料设置", "Account & profile")}</small>
                 </span>
                 <Icon name="chevron" size={14} />
               </button>
@@ -1185,7 +1150,7 @@ function InterviewShellInner() {
                   }}
                 >
                   <Icon name="arrow-right" size={15} />
-                  <span>{t("shell.signOutWorkspace")}</span>
+                  <span>{label("退出登录", "Sign out")}</span>
                 </button>
               )}
             </footer>
@@ -1201,52 +1166,6 @@ function InterviewShellInner() {
         closeLabel={label("关闭快捷工具", "Close quick tools")}
       >
         <div className="cp-m-more-sheet-body">
-          <section className="cp-m-more-ws-card" data-testid="mobile-more-workspace-card">
-            <div className="cp-m-more-ws-top">
-              <span className="cp-m-more-ws-label">{label("当前工作台", "Workspace")}</span>
-              <span className={`cp-m-more-ws-pill${isDemoWorkspace || workspace === "demo" ? " is-demo" : " is-live"}`}>
-                {isDemoWorkspace || workspace === "demo"
-                  ? label("只读 Demo", "Read-Only Demo")
-                  : label("个人空间 · 已同步", "Personal · Synced")}
-              </span>
-            </div>
-            <div className="cp-m-more-ws-seg" role="group" aria-label={label("快速切换工作台", "Quick workspace switch")}>
-              <button
-                type="button"
-                className={`cp-m-more-ws-btn${!(isDemoWorkspace || workspace === "demo") ? " is-active" : ""}`}
-                data-testid="mobile-quick-switch-personal"
-                onClick={() => {
-                  setMobileMoreOpen(false);
-                  let targetSlug = "personal";
-                  try {
-                    const saved = globalThis.sessionStorage?.getItem?.("cp-last-personal-ws");
-                    if (saved && saved !== "demo") targetSlug = saved;
-                  } catch {
-                    /* ignore */
-                  }
-                  if (workspace === "demo" || isDemoWorkspace) {
-                    switchWorkspace(targetSlug);
-                  }
-                }}
-              >
-                {label("我的求职工作台", "My Workspace")}
-              </button>
-              <button
-                type="button"
-                className={`cp-m-more-ws-btn${isDemoWorkspace || workspace === "demo" ? " is-active" : ""}`}
-                data-testid="mobile-quick-switch-demo"
-                onClick={() => {
-                  setMobileMoreOpen(false);
-                  if (workspace !== "demo") {
-                    switchWorkspace("demo");
-                  }
-                }}
-              >
-                {label("只读 Demo 体验", "Read-Only Demo")}
-              </button>
-            </div>
-          </section>
-
           <div className="cp-m-more-list cp-m-more-hairline-list">
             <button
               type="button"
@@ -1286,25 +1205,6 @@ function InterviewShellInner() {
             <button
               type="button"
               className="cp-m-more-row"
-              data-testid="mobile-more-workspace"
-              onClick={() => {
-                setMobileMoreOpen(false);
-                setWsOpen(true);
-              }}
-            >
-              <span className="cp-m-more-row-left">
-                <Icon name="user" size={17} />
-                <span>{label("管理全部工作区", "Manage workspaces")}</span>
-              </span>
-              <span className="cp-m-more-row-right">
-                <span className="cp-m-more-tag">{displayName}</span>
-                <Icon name="chevron-right" size={15} />
-              </span>
-            </button>
-
-            <button
-              type="button"
-              className="cp-m-more-row"
               data-testid="mobile-more-settings"
               onClick={() => {
                 setMobileMoreOpen(false);
@@ -1313,9 +1213,12 @@ function InterviewShellInner() {
             >
               <span className="cp-m-more-row-left">
                 <Icon name="settings" size={17} />
-                <span>{label("全部设置与账号", "Settings & account")}</span>
+                <span>{label("账号与全部设置", "Settings & account")}</span>
               </span>
-              <Icon name="chevron-right" size={15} />
+              <span className="cp-m-more-row-right">
+                <span className="cp-m-more-tag">{displayName}</span>
+                <Icon name="chevron-right" size={15} />
+              </span>
             </button>
 
             <button

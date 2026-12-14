@@ -185,7 +185,8 @@ test("InterviewShell opens mobile contextual More sheet and exposes Search, Them
     assert.ok(sheet, "Mobile More BottomSheet must open");
     assert.ok(view.root.findByProps({ "data-testid": "mobile-more-search" }));
     assert.ok(view.root.findByProps({ "data-testid": "mobile-more-theme" }));
-    assert.ok(view.root.findByProps({ "data-testid": "mobile-more-workspace" }));
+    assert.equal(view.root.findAllByProps({ "data-testid": "mobile-more-workspace" }).length, 0);
+    assert.ok(view.root.findByProps({ "data-testid": "mobile-more-settings" }));
   } finally {
     env.cleanup();
   }

@@ -128,8 +128,9 @@
   gap: 8px;
   padding: 2px 8px;
   border-radius: 6px;
-  background: #141418;
-  color: #e4e4e7;
+  background: var(--cp-bg-subtle, #eee9df);
+  color: var(--cp-text-secondary, #5a554c);
+  border: 1px solid var(--cp-border-default, #ded8cc);
   font-family: var(--cp-font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
   font-size: 11px;
 }
@@ -185,10 +186,10 @@
   align-items: center;
   gap: 6px;
   padding: 7px 12px;
-  border-radius: 10px;
-  border: 1px solid #27272a;
-  background: #141418;
-  color: #f4f4f5;
+  border-radius: 8px;
+  border: 1px solid var(--cp-border-default, #ded8cc);
+  background: var(--cp-bg-subtle, #eee9df);
+  color: var(--cp-text-primary, #1c1a17);
   font-size: 12px;
   font-weight: 600;
   cursor: pointer;
@@ -200,10 +201,10 @@
   flex-direction: column;
   gap: 14px;
   padding: 18px;
-  border-radius: 16px;
-  background: #141418;
-  color: #f4f4f5;
-  border: 1px solid #27272a;
+  border-radius: 14px;
+  background: var(--cp-surface-card, var(--cp-bg-elevated, #fffefa));
+  color: var(--cp-text-primary, #1c1a17);
+  border: 1px solid var(--cp-border-default, #ded8cc);
 }
 
 .cp-dev-rag-head {
@@ -217,7 +218,59 @@
   margin: 0;
   font-size: 14px;
   font-weight: 700;
-  color: #fafafa;
+  color: var(--cp-text-primary, #1c1a17);
+}
+
+.cp-dev-rag-close-btn {
+  background: transparent;
+  border: 1px solid var(--cp-border-default, #ded8cc);
+  color: var(--cp-text-secondary, #5a554c);
+  border-radius: 6px;
+  padding: 4px 10px;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.cp-dev-rag-tabs {
+  display: flex;
+  gap: 8px;
+}
+
+.cp-dev-rag-tab {
+  padding: 6px 11px;
+  border-radius: 6px;
+  border: 1px solid var(--cp-border-default, #ded8cc);
+  background: transparent;
+  color: var(--cp-text-secondary, #5a554c);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.cp-dev-rag-tab.is-active {
+  background: var(--cp-bg-subtle, #eee9df);
+  border-color: var(--cp-accent, #2a5568);
+  color: var(--cp-text-primary, #1c1a17);
+}
+
+.cp-dev-rag-muted {
+  margin: 0;
+  font-size: 12px;
+  color: var(--cp-text-muted, #857f74);
+}
+
+.cp-dev-rag-error {
+  margin: 0;
+  font-size: 12px;
+  color: var(--cp-danger, #a8382b);
+}
+
+.cp-dev-rag-checkbox {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  color: var(--cp-text-secondary, #5a554c);
 }
 
 .cp-dev-rag-kv-grid {
@@ -228,30 +281,42 @@
 
 .cp-dev-rag-kv {
   padding: 9px 11px;
-  border-radius: 10px;
-  background: #1c1c22;
-  border: 1px solid #2c2c35;
+  border-radius: 8px;
+  background: var(--cp-bg-subtle, #f6f3ec);
+  border: 1px solid var(--cp-border-subtle, #e8e3d9);
   font-size: 11.5px;
 }
 
 .cp-dev-rag-kv span {
   display: block;
-  color: #a1a1aa;
+  color: var(--cp-text-muted, #857f74);
   margin-bottom: 3px;
 }
 
 .cp-dev-rag-kv strong {
   font-family: var(--cp-font-mono, monospace);
-  color: #f4f4f5;
+  color: var(--cp-text-primary, #1c1a17);
   word-break: break-all;
 }
 
 .cp-dev-chunk-card {
   padding: 10px 12px;
-  border-radius: 10px;
-  background: #1c1c22;
-  border: 1px solid #2c2c35;
+  border-radius: 8px;
+  background: var(--cp-bg-subtle, #f6f3ec);
+  border: 1px solid var(--cp-border-subtle, #e8e3d9);
   font-size: 12px;
+}
+
+.cp-dev-chunk-warn {
+  color: var(--cp-warning, #9a6324);
+  border-color: rgba(154, 99, 36, 0.35);
+}
+
+.cp-dev-chunk-body {
+  font-size: 11.5px;
+  color: var(--cp-text-primary, #1c1a17);
+  white-space: pre-wrap;
+  line-height: 1.5;
 }
 
 .cp-dev-chunk-meta {
@@ -262,7 +327,7 @@
   margin-bottom: 6px;
   font-family: var(--cp-font-mono, monospace);
   font-size: 11px;
-  color: #93c5fd;
+  color: var(--cp-accent, #2a5568);
 }
 
 .cp-dev-sandbox-input-row {
@@ -273,19 +338,19 @@
 .cp-dev-sandbox-input {
   flex: 1;
   padding: 8px 11px;
-  border-radius: 9px;
-  border: 1px solid #3f3f46;
-  background: #09090b;
-  color: #f4f4f5;
+  border-radius: 8px;
+  border: 1px solid var(--cp-border-default, #ded8cc);
+  background: var(--cp-bg-elevated, #fffefa);
+  color: var(--cp-text-primary, #1c1a17);
   font-size: 12.5px;
 }
 
 .cp-dev-sandbox-btn {
   padding: 8px 13px;
-  border-radius: 9px;
-  border: none;
-  background: #2563eb;
-  color: #ffffff;
+  border-radius: 8px;
+  border: 1px solid var(--cp-accent, #2a5568);
+  background: var(--cp-accent, #2a5568);
+  color: #fffefa;
   font-size: 12px;
   font-weight: 600;
   cursor: pointer;

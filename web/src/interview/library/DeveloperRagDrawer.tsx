@@ -67,59 +67,35 @@ export default function DeveloperRagDrawer({ documentId, onClose }: DeveloperRag
   return (
     <aside className="cp-dev-rag-drawer" aria-label="开发者工程透视台">
       <div className="cp-dev-rag-head">
-        <h3>🛠️ 开发者工程透视台 · Developer Lens</h3>
+        <h3>开发者工程透视台 · Developer Lens</h3>
         <button
           type="button"
+          className="cp-dev-rag-close-btn"
           onClick={onClose}
-          style={{
-            background: 'transparent',
-            border: '1px solid #3f3f46',
-            color: '#d4d4d8',
-            borderRadius: 8,
-            padding: '4px 9px',
-            fontSize: 12,
-            cursor: 'pointer',
-          }}
         >
           收起
         </button>
       </div>
 
-      <div style={{ display: 'flex', gap: 8 }}>
+      <div className="cp-dev-rag-tabs">
         <button
           type="button"
+          className={`cp-dev-rag-tab${tab === 'chunks' ? ' is-active' : ''}`}
           onClick={() => setTab('chunks')}
-          style={{
-            padding: '6px 11px',
-            borderRadius: 8,
-            border: '1px solid #3f3f46',
-            background: tab === 'chunks' ? '#27272a' : 'transparent',
-            color: '#f4f4f5',
-            fontSize: 12,
-            cursor: 'pointer',
-          }}
         >
           Small-to-Big 父子切块
         </button>
         <button
           type="button"
+          className={`cp-dev-rag-tab${tab === 'sandbox' ? ' is-active' : ''}`}
           onClick={() => setTab('sandbox')}
-          style={{
-            padding: '6px 11px',
-            borderRadius: 8,
-            border: '1px solid #3f3f46',
-            background: tab === 'sandbox' ? '#27272a' : 'transparent',
-            color: '#f4f4f5',
-            fontSize: 12,
-            cursor: 'pointer',
-          }}
         >
           四阶混合检索沙盒
         </button>
       </div>
 
-      {loading && <p style={{ fontSize: 12, color: '#a1a1aa' }}>正在加载索引与切块遥测…</p>}
-      {err && <p role="alert" style={{ fontSize: 12, color: '#fca5a5' }}>{err}</p>}
+      {loading && <p className="cp-dev-rag-muted">正在加载索引与切块遥测…</p>}
+      {err && <p role="alert" className="cp-dev-rag-error">{err}</p>}
 
       {!loading && diag && tab === 'chunks' && (
         <>
@@ -153,7 +129,7 @@ export default function DeveloperRagDrawer({ documentId, onClose }: DeveloperRag
                     {ch.locator_label ? `${ch.locator_label} · ` : ''}dl={ch.doc_len} · terms={ch.unique_terms}
                   </span>
                 </div>
-                <div style={{ fontSize: 11.5, color: '#d4d4d8', whiteSpace: 'pre-wrap' }}>
+                <div className="cp-dev-chunk-body">
                   {ch.chunk_text.length > 260 ? `${ch.chunk_text.slice(0, 260)}…` : ch.chunk_text}
                 </div>
               </div>
@@ -177,13 +153,13 @@ export default function DeveloperRagDrawer({ documentId, onClose }: DeveloperRag
             </button>
           </form>
 
-          <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 11.5, color: '#a1a1aa' }}>
+          <label className="cp-dev-rag-checkbox">
             <input
               type="checkbox"
               checked={scopeThisDoc}
               onChange={(e) => setScopeThisDoc(e.target.checked)}
             />
-            <span>仅在当前文档内检索（取消勾选则检索整个当前工作区知识库）</span>
+            <span>仅在当前文档内检索（取消勾选则检索全部个人知识库）</span>
           </label>
 
           {sbxRes?.diagnostics && (
@@ -210,7 +186,7 @@ export default function DeveloperRagDrawer({ documentId, onClose }: DeveloperRag
           {sbxRes && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 8, maxHeight: 360, overflowY: 'auto' }}>
               {sbxRes.results.length === 0 ? (
-                <div className="cp-dev-chunk-card" style={{ color: '#fcd34d' }}>
+                <div className="cp-dev-chunk-card cp-dev-chunk-warn">
                   已触发 Cross-Encoder 相关性阈值拒答门控（无达标分块返回，避免超纲幻觉）。
                 </div>
               ) : (
@@ -227,7 +203,7 @@ export default function DeveloperRagDrawer({ documentId, onClose }: DeveloperRag
                         </span>
                       )}
                     </div>
-                    <div style={{ fontSize: 11.5, color: '#e4e4e7', whiteSpace: 'pre-wrap' }}>
+                    <div className="cp-dev-chunk-body">
                       {hit.excerpt.length > 280 ? `${hit.excerpt.slice(0, 280)}…` : hit.excerpt}
                     </div>
                   </div>

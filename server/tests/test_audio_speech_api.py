@@ -96,8 +96,7 @@ async def test_audio_speech_endpoint_guards_tts_and_spend_fuse(
             assert r_cap_on.json()["browser_fallback"] is True
 
             r_cap_demo = await client.get("/api/v1/audio/capabilities", headers=demo_headers)
-            assert r_cap_demo.status_code == 200
-            assert r_cap_demo.json()["tts_configured"] is False
+            assert r_cap_demo.status_code == 404
 
             await db_session.execute(__import__("sqlalchemy").delete(AppSetting).where(AppSetting.key == key))
             await db_session.commit()
@@ -109,9 +108,9 @@ async def test_audio_speech_endpoint_guards_tts_and_spend_fuse(
             db_session.add(AppSetting(key=key, value=seal_setting(key, {"api_key": "sk-tts-test-key"})))
             await db_session.commit()
 
-            # 1. Demo workspace blocked with 403 (both HTTP dependency & endpoint DEMO_READ_ONLY guard)
+            # 1. Demo workspace is disabled & unreachable (404 via X-Workspace: demo; 403 if dep overridden)
             r_demo = await client.post("/api/v1/audio/speech", json={"text": "你好"}, headers=demo_headers)
-            assert r_demo.status_code == 403
+            assert r_demo.status_code == 404
 
             from app.api.deps import get_workspace as _get_workspace_dep
 

@@ -22,6 +22,7 @@ class AlertConfig(BaseModel):
     queue_count: int = Field(default=20, ge=1, le=1000000)
     queue_oldest_seconds: int = Field(default=300, ge=1, le=604800)
     daily_cap_cny: str = '100'
+    daily_token_cap: int = Field(default=10_000_000, ge=1, le=10_000_000_000)
     daily_ratio_percent: int = Field(default=200, ge=1, le=100000)
     error_window_seconds: int = Field(default=900, ge=1, le=86400)
     error_min_sample: int = Field(default=20, ge=1, le=1000000)

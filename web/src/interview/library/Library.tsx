@@ -194,7 +194,7 @@ function LibraryHome() {
     try {
       const res = await authApi.generateStarterPack({ count: 6, force: true });
       if (res.status === "llm_unconfigured") {
-        setPackMsg(res.message || "请先在设置中配置当前工作区可用的大模型连接。");
+        setPackMsg(res.message || "请先在设置中配置可用的本地大模型连接。");
       } else {
         setPackMsg(
           `已按「${obState?.workspace.target_role || "当前岗位"}」生成并入库 ${res.generated_count} 道专属母题。`,
@@ -281,15 +281,11 @@ function LibraryHome() {
       );
       podcasts.reload();
     } catch (err) {
-      if (obState?.workspace?.is_demo) {
-        setPodcastStatus("演示工作区为只读模式，登录个人账号后可合成专属通勤播客。");
-      } else {
-        setPodcastStatus(
-          err instanceof Error && err.message
-            ? `合成未完成：${err.message}`
-            : "合成双人通勤播客失败，请先确认已在设置中配置可用模型与语音服务。",
-        );
-      }
+      setPodcastStatus(
+        err instanceof Error && err.message
+          ? `合成未完成：${err.message}`
+          : "合成双人通勤播客失败，请先确认已在设置中配置可用模型与语音服务。",
+      );
     } finally {
       setSynthesizingPodcast(false);
     }

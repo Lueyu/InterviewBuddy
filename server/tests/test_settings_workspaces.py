@@ -36,45 +36,30 @@ async def test_local_owner_can_create_edit_and_delete_workspaces(db_session, tes
             # 未认证 401
             assert (await client.get("/settings/workspaces")).status_code == 401
 
-            # 创建
+            # 单工作空间模式: 禁止新建额外工作空间 (409 SINGLE_WORKSPACE_ONLY)
             created = await client.post(
                 "/settings/workspaces",
                 headers=headers,
                 json={"name": "  新空间  ", "target_role": "AI Agent 工程师", "target_level": "P6"},
             )
-            assert created.status_code == 200, created.text
-            ws = created.json()["workspace"]
-            assert ws["name"] == "新空间"
-            assert ws["slug"].startswith("ws-") and len(ws["slug"]) == 11  # 中文名称 -> ws-<8hex>
-            assert ws["target_role"] == "AI Agent 工程师"
-            assert ws["target_level"] == "P6"
+            assert created.status_code == 409, created.text
+            assert created.json()["detail"]["code"] == "SINGLE_WORKSPACE_ONLY"
+
+            # 确保主空间 personal 存在 (幂等初始化仍可用)
+            p_res = await client.post("/settings/workspaces/personal", headers=headers)
+            assert p_res.status_code == 200, p_res.text
+            ws = p_res.json()["workspace"]
+            assert ws["slug"] == "personal"
             assert ws["is_demo"] is False
-            assert "personal" not in ws["slug"]
 
-            # owner 成员建立
-            row = (
-                await db.execute(
-                    select(User).join(WorkspaceMember, WorkspaceMember.user_id == User.id)
-                    .where(WorkspaceMember.workspace_id == ws["id"], WorkspaceMember.role == "owner")
-                )
-            ).scalar_one_or_none()
-            assert row is not None
-            owner_user = row
+            # 列表最多返回 1 个唯一主空间，配额 max_workspaces == 1
+            list_res = await client.get("/settings/workspaces", headers=headers)
+            assert list_res.status_code == 200
+            list_body = list_res.json()
+            assert list_body["quota"]["max_workspaces"] == 1
+            assert [item["slug"] for item in list_body["workspaces"]] == ["personal"]
 
-            # 列表包含新空间
-            listing = (await client.get("/settings/workspaces", headers=headers)).json()["workspaces"]
-            assert any(item["id"] == ws["id"] for item in listing)
-
-            # 空名称 422
-            blank = await client.post("/settings/workspaces", headers=headers, json={"name": "   "})
-            assert blank.status_code == 422, blank.text
-
-            # 重名自动分配唯一 slug
-            again = await client.post("/settings/workspaces", headers=headers, json={"name": "新空间"})
-            assert again.status_code == 200
-            assert again.json()["workspace"]["slug"] != ws["slug"]
-
-            # 编辑
+            # 编辑主空间资料仍允许
             updated = await client.patch(
                 f"/settings/workspaces/{ws['id']}",
                 headers=headers,
@@ -92,39 +77,17 @@ async def test_local_owner_can_create_edit_and_delete_workspaces(db_session, tes
             ).scalar_one()
             assert fresh.name == "改名后" and fresh.target_role == "SRE" and fresh.target_level == "P7"
 
-            # 空编辑 422
-            empty = await client.patch(f"/settings/workspaces/{ws['id']}", headers=headers, json={})
-            assert empty.status_code == 422, empty.text
+            # 空编辑 422 / 不存在 id 404
+            assert (await client.patch(f"/settings/workspaces/{ws['id']}", headers=headers, json={})).status_code == 422
+            assert (await client.patch("/settings/workspaces/999999", headers=headers, json={"name": "x"})).status_code == 404
 
-            # 不存在 id 404
-            missing = await client.patch("/settings/workspaces/999999", headers=headers, json={"name": "x"})
-            assert missing.status_code == 404, missing.text
-
-            # 删除: 确认标识不匹配 422
-            bad_delete = await client.request(
-                "DELETE", f"/settings/workspaces/{ws['id']}", headers=headers, json={"confirm_slug": "wrong"}
-            )
-            assert bad_delete.status_code == 422, bad_delete.text
-
-            # 删除: 级联清理业务数据
-            q = Question(workspace_id=ws["id"], short_code=("del-" + uuid4().hex)[:32], title="to delete", topic="backend")
-            db.add(q)
-            await db.commit()
-
+            # 删除唯一空间被单工作空间策略拦截 (409 SINGLE_WORKSPACE_ONLY)
             deleted = await client.request(
                 "DELETE", f"/settings/workspaces/{ws['id']}", headers=headers, json={"confirm_slug": ws["slug"]}
             )
-            # 删除用 DB 中真实 slug(改名后仍为原 slug)
-            assert deleted.status_code == 200, deleted.text
-            assert (
-                await db.execute(select(func.count()).select_from(Workspace).where(Workspace.id == ws["id"]))
-            ).scalar() == 0
-            assert (await db.execute(select(func.count()).select_from(Question).where(Question.id == q.id))).scalar() == 0
-            assert (
-                await db.execute(select(func.count()).select_from(WorkspaceMember).where(WorkspaceMember.workspace_id == ws["id"]))
-            ).scalar() == 0
-            # owner 用户自身保留(由 personal 空间维护)
-            assert (await db.get(User, owner_user.id)) is not None
+            assert deleted.status_code == 409, deleted.text
+            assert deleted.json()["detail"]["code"] == "SINGLE_WORKSPACE_ONLY"
+            assert (await db.get(Workspace, ws["id"])) is not None
     finally:
         app.dependency_overrides.clear()
 

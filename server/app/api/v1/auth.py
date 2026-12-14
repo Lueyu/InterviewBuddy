@@ -70,7 +70,7 @@ class LoginBody(BaseModel):
 class PatLoginBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    workspace: str = Field(default="personal", max_length=64)
+    workspace: str = Field(default="", max_length=64)
     token: str = Field(min_length=1, max_length=512)
 
 
@@ -297,14 +297,8 @@ async def get_me(
             raise HTTPException(status_code=401, detail="账号不存在或已失效。")
         default_ws = await session.get(Workspace, account.workspace_id)
         if default_ws is None:
-            raise HTTPException(status_code=404, detail="关联工作区不存在。")
-        if explicit_x_ws is not None:
-            matched_ws = (
-                await session.execute(resolve_principal_workspace_stmt(principal, explicit_x_ws))
-            ).scalar_one_or_none()
-            active_ws = matched_ws if matched_ws is not None else default_ws
-        else:
-            active_ws = default_ws
+            raise HTTPException(status_code=404, detail="关联数据空间不存在。")
+        active_ws = default_ws
         identities = await list_account_identities(session, account.id)
         defaults = get_profile_defaults()
         return {
@@ -312,7 +306,7 @@ async def get_me(
             "auth_method": principal.auth_method,
             "is_owner": account.is_owner,
             "require_account": defaults.require_account,
-            "demo_readonly": defaults.demo_readonly,
+            "demo_readonly": False,
             "account": {
                 "id": account.id,
                 "username": account.username,
@@ -328,7 +322,7 @@ async def get_me(
                 "id": active_ws.id,
                 "slug": active_ws.slug,
                 "name": active_ws.name,
-                "is_demo": active_ws.is_demo,
+                "is_demo": False,
             },
             "identities": identities,
         }
@@ -339,17 +333,17 @@ async def get_me(
         raise HTTPException(status_code=404, detail="workspace not found")
     defaults = get_profile_defaults()
     return {
-        "authenticated": principal.credential_id != "anon-demo",
+        "authenticated": True,
         "auth_method": "pat",
         "is_owner": principal.is_owner,
         "require_account": defaults.require_account,
-        "demo_readonly": defaults.demo_readonly,
+        "demo_readonly": False,
         "account": None,
         "workspace": {
             "id": ws.id,
             "slug": ws.slug,
             "name": ws.name,
-            "is_demo": ws.is_demo,
+            "is_demo": False,
         },
         "identities": [],
     }

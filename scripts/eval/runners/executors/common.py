@@ -30,6 +30,11 @@ def make_headers(
     if include_auth and cfg.owner_token:
         headers["X-Api-Token"] = cfg.owner_token
         headers["Authorization"] = f"Bearer {cfg.owner_token}"
+    import os
+
+    local_byok_raw = (os.environ.get("INTERVIEWBUDDY_LOCAL_BYOK_JSON") or "").strip()
+    if local_byok_raw:
+        headers["X-IB-Local-Model-Config"] = local_byok_raw
     return headers
 
 

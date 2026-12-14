@@ -271,8 +271,8 @@ export function TwinProfile({
     } catch {
       setStatusMsg(
         isEn
-          ? "JD analysis endpoint unavailable; verify workspace model credentials."
-          : "JD 战况推演暂不可用，请检查工作区模型凭据或稍后重试。",
+          ? "JD analysis endpoint unavailable; verify local model credentials."
+          : "JD 战况推演暂不可用，请检查本地模型凭据或稍后重试。",
       );
     } finally {
       setJdAnalyzing(false);

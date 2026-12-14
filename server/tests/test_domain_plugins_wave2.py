@@ -168,8 +168,8 @@ def test_all_six_plugins_register_and_meet_description_and_route_contracts() -> 
 
     ws_res = reg.resources.get("workspace")
     assert ws_res is not None
-    d_ws_del = engine.decide(web_p, rt_req, None, (ws_res, ws_res.ops["delete"]), {"slug": "my-ws"})
-    assert d_ws_del.kind == "confirm_phrase" and d_ws_del.risk_tier == "T3" and d_ws_del.confirm_phrase
+    # Single-workspace architecture: workspace resource is read-only (no create/delete ops)
+    assert "delete" not in ws_res.ops and len(ws_res.ops) == 0
 
 
 @pytest.mark.asyncio
