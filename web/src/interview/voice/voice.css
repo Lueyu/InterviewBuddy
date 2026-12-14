@@ -1112,6 +1112,52 @@ body:has(.cp-voice-pod[open]) { overflow: hidden; }
   margin-top: 12px;
 }
 
+@media (max-width: 768px), (pointer: coarse) {
+  .vp-report {
+    gap: 16px;
+    overflow-wrap: anywhere;
+  }
+
+  .vp-report :is(.vp-inline-coach-btn, .vp-inline-link, .vp-secondary-link, .vp-quiet-btn, summary) {
+    min-height: 44px;
+    box-sizing: border-box;
+    font-size: 14px;
+  }
+
+  .vp-report .vp-cta-subrow {
+    flex-wrap: wrap;
+    gap: 4px 12px;
+  }
+
+  .vp-report :is(.vp-report-hero, .vp-side-card) { padding: 16px; }
+  .vp-report .vp-cost-footnote { margin: 0; font-size: 13px; color: var(--text-muted); }
+  .vp-report .vp-q-card { padding: 12px 14px; }
+  .vp-report .vp-q-card > .vp-q-summary {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    align-items: center;
+    justify-items: start;
+    gap: 8px 12px;
+    margin: 0;
+  }
+
+  .vp-report .vp-q-title { grid-column: 1 / -1; }
+  .vp-report .vp-q-summary::after {
+    content: "";
+    width: 8px;
+    height: 8px;
+    margin: 0 4px 4px;
+    border-right: 2px solid;
+    border-bottom: 2px solid;
+    transform: rotate(45deg);
+  }
+  .vp-report details[open] > .vp-q-summary::after { transform: rotate(225deg); margin-block: 4px 0; }
+  .vp-report .vp-report-transcript-item > summary { padding-block: 10px; }
+  .vp-report .vp-plan-head strong { min-width: 0; }
+  .vp-report .vp-plan-num { flex: none; white-space: nowrap; }
+  .vp-report .vp-inline-coach-btn { align-self: flex-start; }
+}
+
 .vp-twin-voice-card {
   display: flex;
   flex-direction: column;

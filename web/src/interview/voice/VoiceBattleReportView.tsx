@@ -151,14 +151,15 @@ export function VoiceBattleReportView({
   const sync = report.agent_sync;
   const coachHref = buildCoachHref(report, english);
 
-  const renderLink = (href: string, labelText: string, className: string, testId?: string) => {
+  const renderLink = (href: string, labelText: string, className: string, testId?: string, subject?: string) => {
+    const aria = subject ? labelText + " " + subject : undefined;
     const handleClick = onStartCoach ? () => onStartCoach(href) : undefined;
     return inRouter ? (
-      <Link className={className} to={href} data-testid={testId} onClick={handleClick}>
+      <Link className={className} to={href} data-testid={testId} aria-label={aria} onClick={handleClick}>
         {labelText}
       </Link>
     ) : (
-      <a className={className} href={href} data-testid={testId} onClick={handleClick}>
+      <a className={className} href={href} data-testid={testId} aria-label={aria} onClick={handleClick}>
         {labelText}
       </a>
     );
@@ -169,7 +170,7 @@ export function VoiceBattleReportView({
     return (
       <li key={`${item.priority}-${idx}`} className="vp-plan-item">
         <div className="vp-plan-head">
-          <span className="vp-plan-num cp-tabular">0{item.priority}</span>
+          <span className="vp-plan-num cp-tabular">{String(item.priority).padStart(2, "0")}</span>
           <strong>{item.title}</strong>
         </div>
         <p className="vp-plan-why">{item.why}</p>
@@ -179,7 +180,7 @@ export function VoiceBattleReportView({
             {item.linked_doc_titles.join(" · ")}
           </p>
         ) : null}
-        {renderLink(href, t("让 Agent 带我练这一项 →", "Drill this with Agent →"), "vp-inline-coach-btn")}
+        {renderLink(href, t("让 Agent 带我练这一项 →", "Drill this with Agent →"), "vp-inline-coach-btn", undefined, item.title)}
       </li>
     );
   };
@@ -398,7 +399,7 @@ export function VoiceBattleReportView({
         <div className="vp-cta-stack">
           {renderLink(
             coachHref,
-            t("让我的 Agent 针对短板一对一辅导 →", "Coach my weak spots with Agent →"),
+            t("和 Agent 复盘薄弱项 →", "Coach my weak spots with Agent →"),
             "vp-coach-cta",
             "voice-report-open-coach-btn",
           )}
@@ -427,7 +428,7 @@ export function VoiceBattleReportView({
             <p className="vp-cost-footnote" data-testid="voice-pod-cost-summary">
               {report.model_id}
               {report.tokens_used != null && report.tokens_used > 0
-                ? ` · ${report.tokens_used} tokens`
+                ? ` · ${report.tokens_used}\u00a0tokens`
                 : t(" · 用量未知", " · Usage unavailable")}
             </p>
           ) : null}

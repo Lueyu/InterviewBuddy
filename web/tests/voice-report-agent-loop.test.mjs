@@ -102,6 +102,8 @@ test("VoiceBattleReportView renders evaluated battle report, Agent sync receipt,
     assert.match(fullText, /90 秒高分改口示范/);
 
     const coachBtn = view.root.findByProps({ "data-testid": "voice-report-open-coach-btn" });
+    const drill = view.root.findAllByProps({ className: "vp-inline-coach-btn" })[0];
+    assert.ok(drill.props["aria-label"].includes(report.coaching_plan[0].title));
     assert.match(coachBtn.props.to, /^\/chat\?report=88&prompt=/);
   } finally {
     if (view) await act(async () => view.unmount());
