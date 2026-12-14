@@ -1275,7 +1275,7 @@
   }
 }
 
-@media (max-width: 768px) {
+@media (max-width: 768px), (pointer: coarse) and (max-width: 1120px) and (max-height: 500px) {
   .interview-app .cp-exam-format-grid {
     grid-template-columns: minmax(0, 1fr);
     gap: 8px;

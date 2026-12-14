@@ -1225,7 +1225,7 @@
   max-width: 100%;
 }
 
-@media (max-width: 768px) {
+@media (max-width: 768px), (pointer: coarse) and (max-width: 1120px) and (max-height: 500px) {
   .interview-app button.cp-pod-speed-pill {
     flex: 1 1 calc(25% - 6px);
     min-width: 68px;

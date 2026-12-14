@@ -866,7 +866,7 @@ export function Projects({
                                   style={{
                                     width: `${pct}%`,
                                     height: "100%",
-                                    background: "var(--cp-accent)",
+                                    background: "var(--cp-accent-solid)",
                                     transition: "width 0.35s ease",
                                   }}
                                 />

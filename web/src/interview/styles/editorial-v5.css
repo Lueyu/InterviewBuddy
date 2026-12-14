@@ -884,7 +884,7 @@
   }
 }
 
-@media (max-width: 768px) {
+@media (max-width: 768px), (pointer: coarse) and (max-width: 1120px) and (max-height: 500px) {
   .interview-app .ib-v5-hub-page,
   .interview-app .ib-v5-page {
     width: calc(100% - 24px);
@@ -1803,7 +1803,7 @@
   }
 }
 
-@media (max-width: 768px) {
+@media (max-width: 768px), (pointer: coarse) and (max-width: 1120px) and (max-height: 500px) {
   .interview-app .ib-v32-stationery-backdrop,
   .interview-app .ib-v32-composer-swallow {
     display: none;
@@ -1848,7 +1848,7 @@
   --cp-demo-offset: 33px;
 }
 
-@media (min-width: 769px) {
+@media (min-width: 769px) and (min-height: 501px), (min-width: 769px) and (pointer: fine) {
   .interview-app .ia-rail {
     height: calc(100dvh - var(--cp-demo-offset, 0px));
     padding: 14px 14px 12px;
@@ -1899,7 +1899,7 @@
   white-space: nowrap !important;
 }
 
-@media (max-width: 768px) {
+@media (max-width: 768px), (pointer: coarse) and (max-width: 1120px) and (max-height: 500px) {
   .interview-app .ib-v32-below-composer-pills,
   .interview-app [data-testid="empty-hero-core-skills"].ib-v32-empty-pills {
     gap: 8px !important;

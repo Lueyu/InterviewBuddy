@@ -877,7 +877,9 @@ test("chat.css enforces 3-tier breakpoints (1120px/768px only), --cp-* tokens, z
   const css = rawCss.replace(/\r\n/g, "\n").replace(/\/\*[\s\S]*?\*\//g, "");
 
   // Strictly ONLY 1120px and 768px max-width breakpoints
-  const maxWidths = [...css.matchAll(/@media[^{]*max-width\s*:\s*([^)\s]+)/gi)].map((m) => m[1]);
+  const maxWidths = [...css.matchAll(/@media[^{]+/gi)].flatMap(([query]) =>
+    [...query.matchAll(/max-width\s*:\s*([^)\s]+)/gi)].map((match) => match[1]),
+  );
   assert.deepEqual(
     [...new Set(maxWidths)].sort(),
     ["1120px", "768px"],

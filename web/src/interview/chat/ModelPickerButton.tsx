@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { AlertTriangle, Check, ChevronDown, Cpu } from "lucide-react";
+import { useIsMobile } from "../mobile/useMobileViewport";
+import { AlertTriangle, Check, ChevronDown, Cpu, X } from "lucide-react";
 import { authApi } from "../../api/auth";
 import { api, workspaceStorageKey } from "../../api/client";
 import { useWorkspaceSession } from "../../components/WorkspaceLogin";
@@ -178,6 +179,7 @@ export function ModelPickerButton({
 }: ModelPickerButtonProps) {
   const english = useLocale() === "en";
   const label = (zh: string, en: string) => (english ? en : zh);
+  const mobile = useIsMobile();
   const { isOwner } = useWorkspaceSession();
   const storageKey = workspaceStorageKey(`cp-chat-model:${sessionId ?? "new"}`);
 
@@ -390,7 +392,7 @@ export function ModelPickerButton({
         }}
       >
         <Cpu size={13} aria-hidden="true" />
-        <span className="cp-model-picker-label">{triggerLabel}</span>
+        <span className="cp-model-picker-label">{mobile ? selectedModel?.model || triggerLabel : triggerLabel}</span>
         {activeBadges && (
           <span className="cp-model-picker-badges" aria-hidden="true">
             {activeBadges}
@@ -408,7 +410,18 @@ export function ModelPickerButton({
         >
           <div className="cp-model-picker-menu-head">
             <span>{label("选择当前对话模型", "Select session model")}</span>
-            <small>{label("视觉 · PDF · 思考", "Vision · PDF · Reason")}</small>
+            {mobile ? (
+              <button
+                type="button"
+                className="cp-popover-close-btn"
+                aria-label={label("关闭模型列表", "Close model list")}
+                onClick={() => setOpen(false)}
+              >
+                <X size={18} aria-hidden="true" />
+              </button>
+            ) : (
+              <small>{label("视觉 · PDF · 思考", "Vision · PDF · Reason")}</small>
+            )}
           </div>
 
           {models.length === 0 ? (
@@ -433,8 +446,12 @@ export function ModelPickerButton({
                     onClick={() => pick(item)}
                   >
                     <span className="cp-model-option-copy">
-                      <strong>{item.label}</strong>
-                      <small>{item.provider_name || item.provider || item.model}</small>
+                      <strong>{item.provider === "custom" ? item.model : item.label}</strong>
+                      <small>
+                        {item.provider === "custom"
+                          ? label("自定义兼容接口", "Custom endpoint")
+                          : item.provider_name || item.provider || item.model}
+                      </small>
                     </span>
                     <span className="cp-model-option-meta">
                       {badges && <span className="cp-model-option-caps">{badges}</span>}

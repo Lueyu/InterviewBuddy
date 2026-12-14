@@ -134,10 +134,10 @@ function setupShellEnv({
       const mql = {
         media: query,
         get matches() {
-          return query === "(min-width: 769px)" ? matchMediaState.matches : false;
+          return query.includes("(max-width: 768px)") ? !matchMediaState.matches : false;
         },
         addEventListener(type, fn) {
-          if (type === "change" && query === "(min-width: 769px)") mediaListeners.add(fn);
+          if (type === "change" && query.includes("(max-width: 768px)")) mediaListeners.add(fn);
         },
         removeEventListener(type, fn) {
           if (type === "change") mediaListeners.delete(fn);
@@ -309,7 +309,7 @@ function setupShellEnv({
     activeModalSelectors,
     setDesktopViewport: (matches) => {
       matchMediaState.matches = matches;
-      for (const fn of [...mediaListeners]) fn({ matches });
+      for (const fn of [...mediaListeners]) fn({ matches: !matches });
     },
     getView: () => view,
     getLocation: () => `${currentLocation.pathname}${currentLocation.search}`,
@@ -1212,7 +1212,9 @@ test("interview.css uses strictly 3-tier breakpoints (1120px & 768px only), cons
   assert.equal(/(^|[\s,}])(:root|html|body)\b/m.test(css), false, "interview.css must not leak global selectors");
 
   // Strictly 3 tiers: only max-width: 1120px and max-width: 768px (zero 780px or 365px)
-  const maxWidths = [...css.matchAll(/@media[^{]*max-width\s*:\s*([^)\s]+)/gi)].map((m) => m[1]);
+  const maxWidths = [...css.matchAll(/@media[^{]+/gi)].flatMap(([query]) =>
+    [...query.matchAll(/max-width\s*:\s*([^)\s]+)/gi)].map((match) => match[1]),
+  );
   assert.ok(maxWidths.includes("1120px"), "interview.css must include tablet breakpoint @media (max-width: 1120px)");
   assert.ok(maxWidths.includes("768px"), "interview.css must include mobile breakpoint @media (max-width: 768px)");
   assert.equal(maxWidths.includes("780px"), false, "Legacy 780px breakpoint must be removed");

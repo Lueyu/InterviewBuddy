@@ -363,26 +363,11 @@ function InterviewShellInner() {
   }, []);
 
   useEffect(() => {
-    if (
-      !mobileDrawerOpen ||
-      typeof window === "undefined" ||
-      typeof window.matchMedia !== "function"
-    ) {
-      return;
-    }
-    const mq = window.matchMedia("(min-width: 769px)");
-    if (mq.matches) {
+    if (!isMobile) {
       setMobileDrawerOpen(false);
-      return;
+      setMobileMoreOpen(false);
     }
-    const onChange = (event?: MediaQueryListEvent) => {
-      if (event ? event.matches : mq.matches) {
-        setMobileDrawerOpen(false);
-      }
-    };
-    mq.addEventListener?.("change", onChange);
-    return () => mq.removeEventListener?.("change", onChange);
-  }, [mobileDrawerOpen]);
+  }, [isMobile]);
 
   useLayoutEffect(() => {
     if (mobileDrawerOpen) {

@@ -546,7 +546,7 @@
  * 2. Native Mobile Viewport Layer (<= 768px)
  * ============================================================================ */
 
-@media (max-width: 768px) {
+@media (max-width: 768px), (pointer: coarse) and (max-width: 1120px) and (max-height: 500px) {
   /* --- A. Global Hygiene, Single Scroll Container & Anti-Zoom (Q12 A) --- */
   .interview-app,
   .interview-app .ia-shell,
@@ -576,8 +576,10 @@
   .interview-app .ia-shell {
     --ia-mobile-nav-height: 64px;
     --tabbar-h: 64px;
-    height: calc(100dvh - var(--cp-demo-offset, 0px));
-    min-height: calc(100dvh - var(--cp-demo-offset, 0px));
+    position: relative;
+    top: var(--cp-visual-top, 0px);
+    height: calc(var(--cp-visual-height, 100dvh) - var(--cp-demo-offset, 0px));
+    min-height: 0;
     overflow: hidden;
   }
 
@@ -603,11 +605,9 @@
     padding-bottom: calc(var(--ia-mobile-nav-height, 64px) + 8px + env(safe-area-inset-bottom, 0px));
   }
 
-  .interview-app .ia-chat {
-    height: calc(
-      100dvh - 54px - var(--cp-demo-offset, 0px) - env(safe-area-inset-top, 0px) -
-        var(--ia-mobile-nav-height, 64px) - 8px - env(safe-area-inset-bottom, 0px)
-    );
+  .interview-app .ia-stage[data-page="chat"] > .ia-chat {
+    height: 100%;
+    min-height: 0;
   }
 
   .interview-app {
@@ -650,10 +650,10 @@
   }
 
   .interview-app .ia-mobile-menu-btn {
-    width: 38px;
-    height: 38px;
-    min-width: 38px;
-    min-height: 38px;
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
     border-radius: 9999px;
     border: 0;
     background: transparent;
@@ -696,10 +696,10 @@
     align-items: center;
     justify-content: center;
     position: relative;
-    width: 36px;
-    height: 36px;
-    min-width: 36px;
-    min-height: 36px;
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
     padding: 0;
     border: 0;
     border-radius: 9999px;
@@ -730,7 +730,7 @@
     padding: 0 4px;
   }
 
-  /* 3-Tab Commute Companion Bottom Dock (Figma 132:150 — 口述伴学 · 随身速测 · 防线·播客) */
+  /* Four primary destinations share the bottom dock. */
   .interview-app .ia-mobile-nav {
     min-height: 60px;
     grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -881,6 +881,106 @@
     box-sizing: border-box;
   }
 
+  .interview-app .ia-chat-scroll.is-minimal-empty > .ia-chat-content {
+    width: 100%;
+    padding-inline: 14px;
+  }
+
+  .interview-app .ia-chat .ib-v32-airy-empty-hero {
+    width: 100%;
+    min-width: 0;
+    padding: clamp(6px, 3vh, 30px) 0 8px;
+    gap: 12px;
+  }
+
+  .interview-app .ia-chat .ib-v32-empty-greeting {
+    font-size: clamp(20px, 6vw, 24px) !important;
+    text-wrap: balance;
+  }
+
+  .interview-app .ia-chat .ib-v32-spot-doodle {
+    height: clamp(50px, 10vh, 90px);
+  }
+
+  .interview-app .ia-chat .cp-m-chat-deck-wrap {
+    margin-top: 6px;
+    max-width: 100%;
+  }
+
+  @media (max-height: 680px) {
+    .interview-app .ia-chat .ib-v32-spot-doodle {
+      display: none;
+    }
+
+    .interview-app .ia-chat .ib-v32-airy-empty-hero {
+      padding: 0;
+      gap: 8px;
+    }
+
+    .interview-app .ia-chat .cp-m-starter-card {
+      padding: 12px 14px;
+      min-height: 126px;
+      gap: 6px;
+    }
+  }
+
+  @media (max-height: 500px) {
+    .interview-app .ia-chat .ib-v33-mob-empty-sub,
+    .interview-app .ia-chat .cp-m-starter-card .cp-m-card-sub {
+      display: none;
+    }
+
+    .interview-app .ia-chat .cp-m-starter-card {
+      min-height: 98px;
+      padding-block: 8px;
+    }
+
+    .interview-app .ia-chat .cp-m-chat-deck-wrap {
+      margin-top: 0;
+    }
+
+    .interview-app .ia-chat-scroll.is-minimal-empty > .ia-chat-content {
+      padding-block: 6px;
+    }
+  }
+
+  @media (orientation: landscape) and (max-height: 500px) {
+    .interview-app .ia-shell {
+      --ia-mobile-nav-height: 52px;
+      --tabbar-h: 52px;
+    }
+
+    .interview-app .ia-mobile-nav {
+      min-height: 52px;
+      padding-block: 3px calc(3px + env(safe-area-inset-bottom, 0px));
+    }
+
+    .interview-app .ia-mobile-nav a {
+      flex-direction: row;
+      min-height: 44px;
+      gap: 6px;
+    }
+
+    .interview-app .ia-chat .cp-m-chat-deck-wrap .cp-m-swipe-deck-head {
+      display: none;
+    }
+
+    .interview-app .ia-chat .cp-m-chat-deck-wrap .cp-m-starter-card {
+      flex: 1 0 0;
+      padding: 8px 10px;
+      gap: 4px;
+      min-height: 0;
+    }
+
+    .interview-app .ia-chat .cp-m-card-title {
+      font-size: 15px;
+    }
+
+    .interview-app .ia-chat .ib-v32-empty-greeting {
+      font-size: 20px !important;
+    }
+  }
+
   /* Chat Exam Split Review segmented bar */
   .interview-app .ia-split-mobile-tabs {
     padding: 6px 12px;
@@ -911,6 +1011,10 @@
     max-width: 100%;
     box-sizing: border-box;
     overflow: hidden;
+    /* Blur makes a new containing block and clips fixed menus to the composer. */
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    background: var(--bg-surface, var(--cp-bg-elevated));
     border-radius: 22px;
     padding: 10px 10px 8px 12px;
     gap: 6px;
@@ -923,27 +1027,54 @@
     box-sizing: border-box;
     font-size: 16px;
     line-height: 1.45;
-    max-height: 112px;
+    max-height: min(112px, calc(var(--cp-visual-height, 100dvh) * 0.26));
   }
 
-  /* Horizontal scrolling context & mounted skill chip strips */
+  /* The selected skill and its form fields must remain reachable with a keyboard up. */
   .interview-app .cp-composer-skill-strip,
   .interview-app .cp-composer-context-chips {
-    flex-wrap: nowrap;
-    overflow-x: auto;
-    scrollbar-width: none;
-    padding-bottom: 2px;
-    -webkit-overflow-scrolling: touch;
+    flex-wrap: wrap;
+    max-height: min(36dvh, 204px);
+    overflow: auto;
+    overscroll-behavior: contain;
+    padding-bottom: 4px;
+    margin-bottom: 0;
   }
 
-  .interview-app .cp-composer-skill-strip::-webkit-scrollbar,
-  .interview-app .cp-composer-context-chips::-webkit-scrollbar {
-    display: none;
+  .interview-app .cp-active-skill-pill {
+    max-width: 100%;
+    padding-block: 0;
+    overflow-wrap: anywhere;
   }
 
-  .interview-app .cp-composer-skill-strip > *,
-  .interview-app .cp-composer-context-chips > * {
-    flex-shrink: 0;
+  .interview-app .ia-chat .cp-active-skill-clear {
+    flex: 0 0 36px;
+    height: 36px;
+  }
+
+  .interview-app .cp-skill-params-row {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 205px), 1fr));
+    width: 100%;
+    gap: 4px;
+  }
+
+  .interview-app .cp-skill-param-pill {
+    padding: 0 10px;
+    min-width: 0;
+    border-radius: var(--cp-radius-sm);
+  }
+
+  .interview-app .ia-chat select.cp-skill-param-select {
+    min-width: 0;
+    flex: 1;
+    font-size: 16px;
+    min-height: 40px;
+  }
+
+  html[data-cp-mobile-keyboard="open"] .interview-app .cp-composer-skill-strip,
+  html[data-cp-mobile-keyboard="open"] .interview-app .cp-composer-context-chips {
+    max-height: min(16dvh, 60px);
   }
 
   .interview-app .cp-m-exam-focus-back {
@@ -973,29 +1104,34 @@
     box-sizing: border-box;
   }
 
-  .interview-app.interview-app .ia-composer-minimal-left {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    flex-wrap: nowrap;
-    min-width: 0;
-    flex: 1 1 auto;
-    overflow: hidden;
-  }
-
+  .interview-app.interview-app .ia-composer-minimal-left,
   .interview-app.interview-app .ia-composer-minimal-right {
     display: flex;
     align-items: center;
     gap: 6px;
     flex-wrap: nowrap;
+    min-width: 0;
+  }
+
+  .interview-app.interview-app .ia-composer-minimal-left {
     flex: 0 0 auto;
   }
 
+  .interview-app .ia-chat-composer-box > [role="status"] {
+    font-size: 13px;
+    color: var(--cp-text-secondary);
+  }
+
+  .interview-app.interview-app .ia-composer-minimal-right {
+    flex: 1 1 0;
+    justify-content: flex-end;
+  }
+
   .interview-app.interview-app .ia-chat button.ia-composer-toolbar-pill {
-    width: 38px;
-    height: 38px;
-    min-width: 38px;
-    min-height: 38px;
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
     padding: 0;
     border-radius: 9999px;
     flex-shrink: 0;
@@ -1006,17 +1142,27 @@
     display: none;
   }
 
+  .interview-app .ia-composer-minimal-right .cp-voice-wrap--bar {
+    flex: 0 0 44px;
+    min-width: 44px;
+  }
+
   .interview-app.interview-app .cp-model-picker-wrap {
     min-width: 0;
+    max-width: 148px;
     flex: 0 1 auto;
   }
 
+  .interview-app .cp-model-picker-btn > svg:first-child {
+    display: none;
+  }
+
   .interview-app.interview-app .ia-chat button.cp-model-picker-btn {
-    max-width: 128px;
-    min-width: 0;
-    width: auto;
-    min-height: 38px;
-    height: 38px;
+    max-width: min(148px, 100%);
+    min-width: 44px;
+    width: 100%;
+    min-height: 44px;
+    height: 44px;
     padding: 0 9px;
     border-radius: 9999px;
     font-size: 12px;
@@ -1036,10 +1182,10 @@
 
   /* Voice always visible independently next to Send (Q8 B) */
   .interview-app.interview-app .ia-composer-minimal-right .cp-voice-trigger--bar {
-    width: 40px;
-    height: 40px;
-    min-width: 40px;
-    min-height: 40px;
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
     padding: 0;
     border-radius: 9999px;
     justify-content: center;
@@ -1053,10 +1199,10 @@
   }
 
   .interview-app.interview-app .ia-chat button.ia-chat-send {
-    width: 40px;
-    height: 40px;
-    min-width: 40px;
-    min-height: 40px;
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
     border-radius: 9999px;
     padding: 0;
     flex-shrink: 0;
@@ -1084,21 +1230,116 @@
   }
 
   /* Transform desktop chat popovers & drawers into native Bottom Sheets */
-  .interview-app .cp-skill-popover,
-  .interview-app .cp-add-ctx-popover,
-  .interview-app .cp-model-picker-menu {
+  .interview-app .ia-chat .cp-skill-popover,
+  .interview-app .ia-chat .cp-add-context-popover,
+  .interview-app .ia-chat .cp-model-picker-menu {
     position: fixed;
-    left: 0;
-    right: 0;
-    bottom: 0;
-    top: auto;
+    inset: auto 0 calc(100dvh - var(--cp-visual-height, 100dvh) - var(--cp-visual-top, 0px));
     width: 100%;
     max-width: 100%;
-    max-height: 76dvh;
+    max-height: min(82dvh, calc(var(--cp-visual-height, 100dvh) - 12px));
+    overflow-y: auto;
+    overscroll-behavior: contain;
     border-radius: 22px 22px 0 0;
     padding-bottom: calc(14px + env(safe-area-inset-bottom, 0px));
     z-index: 88;
+    background: var(--bg-surface, var(--cp-bg-elevated));
     box-shadow: 0 -10px 36px rgba(24, 24, 27, 0.22);
+  }
+
+  .interview-app .cp-ctx-body,
+  .interview-app .cp-skill-list-scroll,
+  .interview-app .cp-model-picker-list {
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  .interview-app .cp-ctx-section,
+  .interview-app .cp-ctx-section-head {
+    min-width: 0;
+    flex-shrink: 0;
+  }
+
+  .interview-app .ia-chat .cp-ctx-upload-btn {
+    display: grid;
+    grid-template-columns: 22px minmax(0, 1fr);
+    justify-items: start;
+    gap: 2px 8px;
+    align-items: center;
+    text-align: start;
+    padding: 9px 12px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .interview-app .cp-ctx-upload-btn > svg {
+    grid-row: 1 / 3;
+  }
+
+  .interview-app .cp-ctx-upload-btn > span {
+    display: grid;
+    gap: 2px;
+  }
+
+  .interview-app .ia-chat .cp-popover-title-group {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+    min-width: 0;
+  }
+
+  .interview-app .cp-popover-head-actions {
+    flex: none;
+    gap: 4px;
+  }
+
+  .interview-app .ia-chat .cp-popover-text-btn {
+    min-width: 44px;
+    min-height: 44px;
+    font-size: 13px;
+    white-space: nowrap;
+  }
+
+  .interview-app .ia-chat .cp-popover-head h3 {
+    font-size: 15px;
+    line-height: 1.4;
+  }
+
+  .interview-app .ia-chat .cp-skill-bar-item {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    padding: 10px 8px;
+    gap: 8px;
+    align-items: start;
+  }
+
+  .interview-app .cp-skill-bar-item .cp-skill-cmd-badge {
+    grid-column: 2;
+    justify-self: start;
+  }
+
+  .interview-app .cp-skill-bar-item .ia-minimal-tool-copy small {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    font-size: 13px;
+  }
+
+  .interview-app .cp-model-picker-menu .cp-model-option-copy strong {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .interview-app .cp-model-picker-menu .cp-model-picker-menu-head {
+    font-weight: 600;
+    font-size: 14px;
+    color: var(--cp-text-primary);
+  }
+
+  .interview-app .ia-chat .cp-popover-close-btn {
+    flex: 0 0 44px;
+    min-height: 44px;
+    min-width: 44px;
   }
 
   .interview-app .cp-tc-drawer {
@@ -2365,7 +2606,7 @@
     scroll-padding-left: 2px;
     -webkit-overflow-scrolling: touch;
     scrollbar-width: none;
-    padding: 2px 14% 4px 2px;
+    padding: 2px 2px 4px;
     width: 100%;
     box-sizing: border-box;
   }
@@ -2375,8 +2616,8 @@
   }
 
   .cp-m-swipe-card {
-    flex: 0 0 82%;
-    min-width: 256px;
+    flex: 0 0 90%;
+    min-width: 0;
     max-width: 310px;
     scroll-snap-align: start;
     display: flex;
@@ -2845,7 +3086,7 @@
   height: 36px;
 }
 
-@media (max-width: 768px) {
+@media (max-width: 768px), (pointer: coarse) and (max-width: 1120px) and (max-height: 500px) {
   .cp-tts-voice-grid {
     grid-template-columns: minmax(0, 1fr);
     gap: 10px;

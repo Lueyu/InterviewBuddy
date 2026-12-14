@@ -948,11 +948,27 @@ function Conversation({
     });
   }, [externalPrompt, unavailable, generating, busy, sessionId, report, activeReportId, externalFocusOrder, externalRubricCriterion, boundExamTitle, reviewMode]);
 
+  const isMinimalEmpty =
+    !sessionId &&
+    !invalidId &&
+    messages.length === 0 &&
+    !report &&
+    !visiblePanel &&
+    !showMockIntro &&
+    sessionTasks.length === 0;
+
   const lastReplyText = messages[messages.length - 1]?.content;
   useEffect(() => {
     const element = scroll.current;
-    if (element && stickToEnd.current) element.scrollTop = element.scrollHeight;
+    if (!element) return;
+    if (isMinimalEmpty) {
+      element.scrollTop = 0;
+      stickToEnd.current = true;
+    } else if (stickToEnd.current) {
+      element.scrollTop = element.scrollHeight;
+    }
   }, [
+    isMinimalEmpty,
     messages.length,
     lastReplyText,
     visiblePanel?.intent,
@@ -2129,15 +2145,6 @@ function Conversation({
       : (run.steps[mockStageIndex] ?? "")
     : "";
 
-  const isMinimalEmpty =
-    !sessionId &&
-    !invalidId &&
-    messages.length === 0 &&
-    !report &&
-    !visiblePanel &&
-    !showMockIntro &&
-    sessionTasks.length === 0;
-
   async function copyReplyText(messageId: number, content: string) {
     try {
       if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
@@ -2523,9 +2530,6 @@ function Conversation({
                 const mobileGrillSkill =
                   availableSkills.find((sk) => sk.id === "grill") ??
                   FEATURED_EMPTY_SKILLS.find((sk) => sk.id === "grill");
-                const mobileExamSkill =
-                  availableSkills.find((sk) => sk.id === "exam") ??
-                  FEATURED_EMPTY_SKILLS.find((sk) => sk.id === "exam");
                 return (
                   <section
                     className="ia-minimal-hero cp-v5-empty-hero ib-v32-airy-empty-hero"
@@ -2624,9 +2628,8 @@ function Conversation({
                             type="button"
                             className="cp-m-swipe-card cp-m-starter-card is-primary"
                             data-testid="hero-skill-grill"
-                            onClick={() => {
-                              if (mobileGrillSkill) handleSelectSkill(mobileGrillSkill);
-                            }}
+                            disabled={!mobileGrillSkill}
+                            onClick={() => mobileGrillSkill && handleSelectSkill(mobileGrillSkill)}
                           >
                             <span className="cp-m-card-badge is-seal">{label("项目深挖", "Deep Grill")}</span>
                             <strong className="cp-m-card-title">
@@ -2646,10 +2649,10 @@ function Conversation({
                           >
                             <span className="cp-m-card-badge">{label("语音模考", "Voice Mock")}</span>
                             <strong className="cp-m-card-title">
-                              {label("15 分钟真人语音模拟面", "15-min voice mock interview")}
+                              {label("开口练一次模拟面试", "Practice a voice interview")}
                             </strong>
                             <p className="cp-m-card-sub">
-                              {label("开口作答，支持随时打断与转写", "Speak aloud with live follow-ups")}
+                              {label("检查麦克风后开始口述练习", "Check your microphone and practice aloud")}
                             </p>
                             <span className="cp-m-card-cta">{label("进入语音面 →", "Open voice studio →")}</span>
                           </button>
@@ -2658,17 +2661,14 @@ function Conversation({
                             type="button"
                             className="cp-m-swipe-card cp-m-starter-card"
                             data-testid="hero-skill-exam"
-                            onClick={() => {
-                              if (mobileExamSkill) navigate("/exam");
-                              else navigate("/exam");
-                            }}
+                            onClick={() => navigate("/exam")}
                           >
                             <span className="cp-m-card-badge">{label("随身速测", "Quick Cards")}</span>
                             <strong className="cp-m-card-title">
                               {label("薄弱项三题滑卡速测", "3-card weakness check")}
                             </strong>
                             <p className="cp-m-card-sub">
-                              {label("8 分钟抽查核心概念与情境排错", "8-min focused drill & rubric check")}
+                              {label("选择方向，检验概念与排错思路", "Pick a topic and test your reasoning")}
                             </p>
                             <span className="cp-m-card-cta">{label("去刷速测卡 →", "Open quick test →")}</span>
                           </button>

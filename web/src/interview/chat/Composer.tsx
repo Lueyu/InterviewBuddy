@@ -1,3 +1,4 @@
+import { useIsMobile } from "../mobile/useMobileViewport";
 import {
   useEffect,
   useLayoutEffect,
@@ -271,6 +272,7 @@ export default function Composer({
   const t = useT();
   const english = useLocale() === "en";
   const label = (zh: string, en: string) => (english ? en : zh);
+  const mobile = useIsMobile();
 
   const localTextarea = useRef<HTMLTextAreaElement | null>(null);
   const localFileInput = useRef<HTMLInputElement | null>(null);
@@ -435,10 +437,18 @@ export default function Composer({
         const padY =
           (Number.isFinite(parsedPadTop) ? parsedPadTop : 4) +
           (Number.isFinite(parsedPadBottom) ? parsedPadBottom : 4);
-        const maxHeight = Math.min(MAX_COMPOSER_HEIGHT, Math.round(lineHeight * 8 + padY));
+        const cssLimit = parseFloat(computedStyle?.maxHeight || "");
+        const maxHeight = Math.min(
+          MAX_COMPOSER_HEIGHT,
+          Math.round(lineHeight * 8 + padY),
+          Number.isFinite(cssLimit) && cssLimit > 0 ? cssLimit : Infinity,
+        );
         const clamped = Math.min(scrollHeight, maxHeight);
         el.style.height = `${clamped}px`;
         el.style.overflowY = scrollHeight > maxHeight ? "auto" : "hidden";
+        if (el === document.activeElement && el.selectionStart === input.length && scrollHeight > maxHeight) {
+          el.scrollTop = el.scrollHeight;
+        }
       } else {
         el.style.height = "";
         el.style.overflowY = "hidden";
@@ -447,8 +457,12 @@ export default function Composer({
     syncHeight();
     if (typeof window === "undefined" || typeof window.addEventListener !== "function") return;
     window.addEventListener("resize", syncHeight);
-    return () => window.removeEventListener?.("resize", syncHeight);
-  }, [input]);
+    window.visualViewport?.addEventListener?.("resize", syncHeight);
+    return () => {
+      window.removeEventListener?.("resize", syncHeight);
+      window.visualViewport?.removeEventListener?.("resize", syncHeight);
+    };
+  }, [input, mobile, placeholderOverride, activeSkills.length, mockMode?.active]);
 
   useEffect(() => {
     setActiveIndex(0);
@@ -1151,6 +1165,13 @@ export default function Composer({
           }}
           placeholder={
             placeholderOverride ||
+            (mobile
+              ? mockMode?.active
+                ? label("写下回答，再点发送…", "Write your answer…")
+                : activeSkills.length
+                  ? label("补充要求，或直接发送…", "Add details or tap send…")
+                  : label("聊项目、贴 JD，或开口练习…", "Share a project or a job description…")
+              : undefined) ||
             (mockMode?.active
               ? label(
                   "写下你对当前面试问题的回答，完成后点击右侧提交回答…",
@@ -1168,6 +1189,7 @@ export default function Composer({
           }
         />
 
+        {mobile && status && <span role="status">{status}</span>}
         <div className="ia-chat-actions ia-chat-composer-actions ia-composer-minimal-bar">
           <div className="ia-composer-minimal-left" data-tour-id="composer-pills">
             <button
@@ -1223,7 +1245,7 @@ export default function Composer({
               </span>
             </button>
 
-            {status && <span role="status">{status}</span>}
+            {!mobile && status && <span role="status">{status}</span>}
           </div>
 
           <div className="ia-composer-minimal-right">
