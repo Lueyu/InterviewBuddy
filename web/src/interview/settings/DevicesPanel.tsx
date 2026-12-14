@@ -82,12 +82,12 @@ export function DevicesPanel() {
           </span>
           <div className="ia-settings-card-title">
             <div className="ia-settings-card-title-row">
-              <h2>{label("连接本地电脑 (出站 WebSocket 守护进程)", "Connect Local Computer (Outbound WSS)")}</h2>
+              <h2>{label("连接本地电脑", "Connect a computer")}</h2>
             </div>
             <p>
               {label(
-                "免 Docker · 源码与 .env 私钥 0 字节上云；本机通过加密出站隧道提供本地源码实证分析。",
-                "Zero Docker · 0 bytes source/secrets uploaded; connects via encrypted outbound tunnel for local code verification.",
+                "在存放项目的电脑上运行配对命令。配对后启动本地设备服务，即可导入仓库。",
+                "Run the pairing command on your computer, then start the local service to import a repository.",
               )}
             </p>
           </div>

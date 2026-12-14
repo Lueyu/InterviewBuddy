@@ -319,6 +319,12 @@ function InterviewShellInner() {
   const matchedHubIdx = matchDestinationIndex(location.pathname);
   const page = matchedHubIdx >= 0 ? SIDEBAR_NAV_DESTINATIONS[matchedHubIdx] : undefined;
   const currentTitle = resolveRouteTitle(location.pathname, english);
+  const stageRef = useRef<HTMLElement>(null);
+  const settingsTab = location.pathname === "/settings" ? new URLSearchParams(location.search).get("tab") : null;
+
+  useLayoutEffect(() => {
+    if (!location.hash && stageRef.current) stageRef.current.scrollTop = 0;
+  }, [location.pathname, settingsTab, location.hash]);
   const isChat = matchedHubIdx === 0;
 
   useEffect(() => {
@@ -1036,6 +1042,7 @@ function InterviewShellInner() {
         </header>
         <main
           id="ia-main-content"
+          ref={stageRef}
           tabIndex={-1}
           className="ia-stage ib-v32-paper-stage"
           data-page={page?.icon}

@@ -218,8 +218,14 @@ export function DreamReportCard({
     setErrorMsg(null);
     try {
       const next = await api.post<DreamReportPayload>("/memory/dream/run", { force: true });
-      if (controlledReport === undefined && next?.run_id) {
+      if (!next?.run_id || !["completed", "skipped", "empty"].includes(next.status)) {
+        throw new Error(copy("未收到整理结果，请刷新后重试。", "No report was returned. Refresh and retry."));
+      }
+      if (controlledReport === undefined) {
         setFetchedReport(next);
+        setUndone(Boolean(next.agent_md_undone));
+        setUndoMsg(null);
+        setLocalProposal(null);
       }
       onMutated?.();
     } catch (err) {
@@ -260,14 +266,19 @@ export function DreamReportCard({
       case "BYOK_REQUIRED":
         return copy("云端夜间 Dreaming 须先配置自带模型 Key（BYOK），不消耗平台共享额度。", "Cloud Dreaming requires your own BYOK key before running.");
       case "SPEND_FUSE_TRIPPED":
+        return copy("今日全站费用已达上限，已跳过本次整理。", "The daily site spending limit was reached.");
       case "DAILY_BUDGET_EXHAUSTED":
-        return copy("今日全站消费熔断已触发，已跳过夜间整理。", "Daily spend fuse tripped; nightly Dreaming skipped.");
+        return copy("今日预算已用完，已跳过本次整理。", "The daily budget was exhausted.");
       case "DREAMING_DISABLED":
         return copy("当前账号未开启夜间 Dreaming。", "Nightly Dreaming is disabled for this account.");
       case "ALREADY_RAN_TODAY":
         return copy("今日已完成过一次夜间整理。", "Dreaming has already completed today.");
+      case "NOT_IDLE_ENOUGH":
+        return copy("尚未满足空闲条件，已跳过本次整理。", "The account has not been idle long enough.");
+      case "DEMO_READ_ONLY":
+        return copy("演示账号只读，无法整理记忆。", "Memory maintenance is unavailable for read-only demos.");
       default:
-        return copy("账号空闲不足 2 小时，暂未触发夜间整理。", "Account idle time is under 2 hours.");
+        return copy("本次整理已跳过，未提供具体原因。", "This run was skipped without a specific reason.");
     }
   };
 
@@ -276,14 +287,14 @@ export function DreamReportCard({
       <style>{CARD_STYLES}</style>
       <header className="ib-dream-card__head">
         <div>
-          <strong>{copy("梦境晨报 · Dreaming", "Dream Morning Report")}</strong>
+          <strong>{copy("梦境晨报", "Dream Morning Report")}</strong>
           {activeReport?.date_shanghai ? <small> · {activeReport.date_shanghai}</small> : null}
         </div>
         <div style={{ display: "flex", gap: "8px", alignItems: "center" }}>
           {activeReport?.budget_exhausted ? (
             <span className="ib-dream-badge">{copy("预算已触顶", "Budget Exhausted")}</span>
           ) : null}
-          <button type="button" disabled={disabled || busy} onClick={() => void handleRunNow()}>
+          <button type="button" className="cp-btn cp-btn--md cp-btn--secondary" disabled={disabled || busy || loading} onClick={() => void handleRunNow()}>
             {busy ? copy("整理中…", "Running…") : copy("立即整理", "Run Now")}
           </button>
         </div>
@@ -292,11 +303,15 @@ export function DreamReportCard({
       {loading ? <p>{copy("正在读取最近一次梦境晨报…", "Loading latest Dream Report…")}</p> : null}
       {errorMsg ? <p role="alert">{errorMsg}</p> : null}
 
+      {!loading && !errorMsg && (!activeReport || activeReport.status === "empty") ? (
+        <small>{copy("暂无整理报告。", "There is no memory report yet.")}</small>
+      ) : null}
+
       {activeReport && activeReport.status === "skipped" ? (
         <div className="ib-dream-card__section">
           <p>{skipLabel(activeReport.reason_code)}</p>
           {activeReport.reason_code === "BYOK_REQUIRED" ? (
-            <Link to="/settings">{copy("前往配置 BYOK Key", "Configure BYOK Key")}</Link>
+            <Link to="/settings?tab=models">{copy("前往模型设置", "Configure models")}</Link>
           ) : null}
         </div>
       ) : null}
@@ -329,7 +344,7 @@ export function DreamReportCard({
                 {used.toLocaleString("en-US")} / {formatBudgetLabel(budget)} ({pct}%)
               </small>
             </div>
-            <div className="ib-dream-card__meter" role="progressbar" aria-valuenow={used} aria-valuemin={0} aria-valuemax={budget}>
+            <div className="ib-dream-card__meter" role="progressbar" aria-label={copy("每晚 Token 预算", "Nightly token budget")} aria-valuenow={Math.min(budget, used)} aria-valuemin={0} aria-valuemax={budget}>
               <div className="ib-dream-card__meter-fill" style={{ width: `${pct}%` }} />
             </div>
           </div>
@@ -343,6 +358,7 @@ export function DreamReportCard({
                 {activeReport.agent_md_audit_id && !undone ? (
                   <button
                     type="button"
+                    className="cp-btn cp-btn--md cp-btn--secondary"
                     disabled={disabled || busy}
                     onClick={() => void handleUndoAgentMd(activeReport.agent_md_audit_id!)}
                   >
@@ -358,7 +374,7 @@ export function DreamReportCard({
             <div className="ib-dream-card__section">
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
                 <strong>{copy("预生成明日复测与播客草稿", "Pre-generated Retest & Podcast Drafts")}</strong>
-                <button type="button" onClick={() => setShowDrafts((v) => !v)}>
+                <button type="button" className="cp-btn cp-btn--md cp-btn--secondary" aria-expanded={showDrafts} onClick={() => setShowDrafts((v) => !v)}>
                   {showDrafts ? copy("收起草稿", "Hide Drafts") : copy("展开草稿", "Show Drafts")}
                 </button>
               </div>

@@ -174,6 +174,15 @@ test("DreamReportCard fetches latest report, renders BYOK_REQUIRED skip, and use
 
   const text = collectText(tree.toJSON());
   assert.match(text, /BYOK|自带模型 Key/);
+  assert.equal(tree.root.findByType("a").props.href, "/settings?tab=models");
+  await act(async () => {
+    tree.update(h(MemoryRouter, null, h(DreamReportCard, {
+      report: { status: "skipped", reason_code: "FUTURE_REASON_CODE", run_id: "skipped" },
+    })));
+  });
+  const skipped = collectText(tree.toJSON());
+  assert.match(skipped, /未提供具体原因/);
+  assert.doesNotMatch(skipped, /不足 2 小时|FUTURE_REASON_CODE/);
 
   const source = readFileSync(resolve(WEB_ROOT, "src/interview/chat/DreamReportCard.tsx"), "utf8");
   assert.match(source, /--bg-elevated/);

@@ -576,8 +576,8 @@ export default function InterviewSettings() {
         <h1>{label("设置", "Settings")}</h1>
         <p>
           {label(
-            "集中配置本地模型接入、界面偏好、个人账号安全与系统诊断。",
-            "Configure local models, appearance preferences, account security, and system diagnostics.",
+            "配置模型、配对本地设备，管理界面偏好与账号安全。",
+            "Configure models, pair local devices, and manage appearance and account security.",
           )}
         </p>
         <div className="ib-v5-pill-strip">

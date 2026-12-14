@@ -596,6 +596,12 @@
     overflow: hidden;
   }
 
+  .interview-app :is(.ia-settings-card-actions, .ib-dream-card) .cp-btn {
+    min-height: 44px;
+    height: auto;
+    white-space: normal;
+  }
+
   .interview-app .ia-stage {
     flex: 1 1 auto;
     min-height: 0;

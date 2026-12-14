@@ -215,6 +215,7 @@ function setupShellEnv({
     return Response.json({ items: [] });
   };
 
+  const stage = { scrollTop: 0 };
   let currentLocation = { pathname: "", search: "" };
   let latestAppState = null;
 
@@ -259,6 +260,7 @@ function setupShellEnv({
     await act(async () => {
       view = create(h(RouterProvider, { router }), {
         createNodeMock: (node) => {
+          if (node.props?.id === "ia-main-content") return stage;
           if (node.type === "input") return input;
           if (node.props?.className === "cp-cmdk-dialog") return cmdDialogNode;
           if (node.props?.className === "cp-cmdk-close") return cmdCloseBtn;
@@ -294,6 +296,7 @@ function setupShellEnv({
   return {
     mount,
     cleanup,
+    stage,
     router,
     viewport,
     localStorage,
@@ -1327,6 +1330,26 @@ test("Sidebar nav renders sliding hover pill and vertical active indicator acros
       links[0].props.onMouseEnter({ currentTarget: { offsetLeft: 0, offsetTop: 0, offsetWidth: 212, offsetHeight: 40 } });
     });
     assert.equal(hoverPill().props["data-visible"], "false");
+  } finally {
+    await env.cleanup();
+  }
+});
+
+test("mobile stage resets on a new page or settings tab without moving inline filters or deep links", async () => {
+  const env = setupShellEnv({ initialEntries: ["/library/projects"] });
+  try {
+    await env.mount();
+    env.stage.scrollTop = 660;
+    await act(async () => { await env.router.navigate("/library/projects?q=rag"); });
+    assert.equal(env.stage.scrollTop, 660);
+    await act(async () => { await env.router.navigate("/settings?tab=devices"); });
+    assert.equal(env.stage.scrollTop, 0);
+    env.stage.scrollTop = 320;
+    await act(async () => { await env.router.navigate("/settings?tab=account"); });
+    assert.equal(env.stage.scrollTop, 0);
+    env.stage.scrollTop = 320;
+    await act(async () => { await env.router.navigate("/settings?tab=models#tts"); });
+    assert.equal(env.stage.scrollTop, 320);
   } finally {
     await env.cleanup();
   }

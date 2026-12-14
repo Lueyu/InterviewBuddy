@@ -375,6 +375,22 @@ test("LongTermMemorySection filters out short_term memories and supports direct 
       revision: 1,
     },
     {
+      id: 204,
+      mtype: "ProjectUnderstanding",
+      tier: "long_term",
+      content: "项目只记录本人贡献",
+      source: "RULE_EXTRACT",
+      status: "ACTIVE",
+    },
+    {
+      id: 205,
+      mtype: "FuturePrivateKind",
+      tier: "long_term",
+      content: "不识别的分类仍保留内容",
+      source: "UNKNOWN_FUTURE_SOURCE",
+      status: "ACTIVE",
+    },
+    {
       id: 103,
       mtype: "WorkingFocus",
       tier: "short_term",
@@ -416,6 +432,9 @@ test("LongTermMemorySection filters out short_term memories and supports direct 
   assert.match(initialText, /5 年分布式与 AI Agent 架构经验/);
   assert.match(initialText, /目标拿到一线大厂 AI 应用架构师 Offer/);
   assert.doesNotMatch(initialText, /今天临时练习的一道 SQL 题/);
+  assert.match(initialText, /规则提取/);
+  assert.match(initialText, /不识别的分类仍保留内容/);
+  assert.doesNotMatch(initialText, /RULE_EXTRACT|FuturePrivateKind|UNKNOWN_FUTURE_SOURCE/);
   // Standard user must NOT see Prompt Inspector link or copy
   assert.doesNotMatch(initialText, /Prompt 透视/);
 

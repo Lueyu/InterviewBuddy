@@ -122,17 +122,21 @@ function mtypeLabel(mtype: string): string {
     case "EpisodicNote":
       return "长期备忘";
     default:
-      return mtype;
+      return "其他记忆";
   }
 }
 
 function sourceLabel(source?: string): string {
   const norm = (source ?? "").trim().toLowerCase();
-  if (norm === "user" || norm === "user_statement") return "手动维护";
+  if (["user", "user_statement", "manual"].includes(norm)) return "手动维护";
+  if (norm === "confirmed") return "本人确认";
+  if (norm === "rule_extract") return "规则提取";
+  if (norm === "chat_auto") return "对话提取";
+  if (norm === "system") return "系统记录";
   if (norm === "repository_observation") return "项目扫描";
   if (norm === "ai_auto" || norm === "extracted" || norm === "ai_draft") return "AI 提炼";
   if (norm === "independent_score") return "评测沉淀";
-  return norm ? source! : "个人记忆";
+  return "个人记忆";
 }
 
 function matchesCategory(item: LongTermMemoryItem, category: CategoryKey): boolean {
@@ -279,7 +283,7 @@ export default function LongTermMemorySection() {
     <>
       <PageTitle
         title="长期记忆"
-        intro="管理个人身份底线、求职目标、项目认知与学习偏好；所有条目支持直接编辑与核心置顶。"
+        intro="后续对话可引用这些记忆。置顶内容会优先保留。"
       >
         <button
           type="button"
@@ -294,25 +298,13 @@ export default function LongTermMemorySection() {
         </button>
       </PageTitle>
 
-      <div className="cp-ltm-banner" role="note">
-        <div className="cp-ltm-banner-text">
-          <strong>长期记忆专管</strong>
-          <span>
-            {canInspectPrompt
-              ? "短期会话记忆（WorkingFocus）由聊天页「Prompt 透视」自动流转与清理；此处仅保留可跨会话复用的长期记忆与核心置顶记忆。"
-              : "此处集中管理可跨会话复用的长期记忆与核心置顶记忆，随时可新增、编辑或清理。"}
-          </span>
-        </div>
-        <div className="cp-ltm-banner-meta">
-          {coreBudget ? (
-            <span className="cp-ltm-budget-pill cp-tabular">
-              核心置顶额度 {coreBudget.used_tokens} / {coreBudget.limit_tokens} tokens
-            </span>
-          ) : (
-            <span className="cp-ltm-budget-pill cp-tabular">核心置顶 {coreCount} 条</span>
-          )}
-          {canInspectPrompt && <ButtonLink to="/chat?memory=1">查看 Prompt 透视</ButtonLink>}
-        </div>
+      <div className="cp-ltm-banner-meta" role="note">
+        <span className="cp-ltm-budget-pill cp-tabular">
+          {coreBudget
+            ? `核心置顶额度 ${coreBudget.used_tokens} / ${coreBudget.limit_tokens} tokens`
+            : `核心置顶 ${coreCount} 条`}
+        </span>
+        {canInspectPrompt && <ButtonLink to="/chat?memory=1">查看 Prompt 透视</ButtonLink>}
       </div>
 
       <DreamReportCard />
@@ -337,9 +329,9 @@ export default function LongTermMemorySection() {
           <ul className="cp-ltm-noise-list">
             {legacyNoiseItems.slice(0, 6).map((item) => (
               <li key={item.id} className="cp-ltm-noise-row">
-                <code className="cp-tabular">{`#${item.id} ${item.mtype}`}</code>
+                <span className="cp-ltm-type-badge">{mtypeLabel(item.mtype)}</span>
                 <span>{item.content.slice(0, 90)}</span>
-                {item.noise_reason && <small>{item.noise_reason}</small>}
+                {item.noise_reason && <small>{item.noise_reason === "policy_override_rejected" ? "含有不应写入记忆的指令" : item.noise_reason}</small>}
               </li>
             ))}
           </ul>

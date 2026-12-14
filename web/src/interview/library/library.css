@@ -1425,39 +1425,9 @@
 }
 
 /* Long-Term Memory Section */
-.interview-app .cp-ltm-banner {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 12px;
-  padding: 12px 16px;
-  margin-bottom: 16px;
-  border-radius: var(--cp-radius-md);
-  border: 1px solid var(--cp-accent-border);
-  background: var(--cp-accent-tint);
-}
-
-.interview-app .cp-ltm-banner-text {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-  flex: 1 1 320px;
-}
-
-.interview-app .cp-ltm-banner-text strong {
-  font-size: 13px;
-  color: var(--cp-accent-text);
-}
-
-.interview-app .cp-ltm-banner-text span {
-  font-size: 12.5px;
-  color: var(--cp-text-secondary);
-}
-
 .interview-app .cp-ltm-banner-meta {
   display: flex;
+  margin-bottom: 12px;
   align-items: center;
   flex-wrap: wrap;
   gap: 8px;
@@ -2469,6 +2439,10 @@
   .interview-app .cp-lib-podcast-row {
     grid-template-columns: minmax(0, 1fr);
   }
+  .interview-app .cp-ltm-filter-row .cp-filter-pill {
+    min-height: 44px;
+  }
+
   .interview-app .cp-ltm-list,
   .interview-app .cp-proj-ingest-grid,
   .interview-app .cp-proj-card-grid,
@@ -2561,12 +2535,6 @@
   background: var(--cp-bg-well);
   font-size: 12px;
   color: var(--cp-text-secondary);
-}
-
-.cp-ltm-noise-row code {
-  font-family: var(--cp-font-mono);
-  font-size: 11px;
-  color: var(--cp-status-gap-fg);
 }
 
 .cp-ltm-noise-row small {
