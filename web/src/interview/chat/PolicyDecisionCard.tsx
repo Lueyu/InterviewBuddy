@@ -2,7 +2,7 @@ import { useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import { api, normalizeError } from "../../api/client";
 import { findPresetById } from "../settings/modelPresets";
-import { makeLocalModelId, saveLocalAsr, saveLocalLlm } from "../settings/localByokVault";
+import { inferLocalModelCapabilities, makeLocalModelId, saveLocalAsr, saveLocalLlm } from "../settings/localByokVault";
 import { useLocale } from "../../i18n";
 import { buildDirectUploadForm } from "../kit/safeMaterialUpload";
 import { IngestProgressCard, type IngestProgressCardPayload } from "./IngestProgressCard";
@@ -325,7 +325,7 @@ export function PolicyDecisionCard({
           model: effModel,
           model_id: makeLocalModelId(presetMeta.id, effModel),
           api_key: cleaned,
-          capabilities: { vision: false, native_pdf: false, reasoning: false },
+          capabilities: inferLocalModelCapabilities(effModel),
         });
         setStatusMsg(copy("模型密钥已保存到本机浏览器（不写入云端）。", "Model API key saved locally in browser."));
       }

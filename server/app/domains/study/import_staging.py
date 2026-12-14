@@ -19,6 +19,7 @@ from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
 import datetime as dt
+import inspect
 import logging
 from typing import Any
 from uuid import uuid4
@@ -106,6 +107,17 @@ async def _resolve_import_llm_cfg(
             return resolved_primary
 
         if prefer_vision:
+            from app.platform.runtime.local_byok import get_request_local_byok
+
+            local_bundle = get_request_local_byok()
+            if local_bundle is not None:
+                for lm in local_bundle.models:
+                    lm_id = str(lm.get("model_id") or "").strip()
+                    if not lm_id:
+                        continue
+                    lm_cfg = await resolve_effective_llm_config(ws.id, slot="primary", override_model_id=lm_id, is_owner=is_owner, session=session)
+                    if _is_callable_cfg(lm_cfg) and model_supports_vision(lm_cfg):
+                        return lm_cfg
             if override is not None:
                 for slot_name in ("primary", "fast"):
                     slot_cfg = await resolve_effective_llm_config(
@@ -211,13 +223,12 @@ async def parse_and_stage_chat_materials(
     # 1. Images: route through Vision LLM when supported; fallback parser returns structured OCR hint otherwise
     if image_items:
         vision_ok = False
+        vision_err_meta: list[dict[str, Any]] = []
         if model_supports_vision(cfg):
-            vis_res = await _extract_questions_via_vision(
-                image_items,
-                cfg=cfg or {},
-                billing_scope=billing,
-                return_notes=True,
-            )
+            vis_kwargs: dict[str, Any] = {"cfg": cfg or {}, "billing_scope": billing, "return_notes": True}
+            if on_stage is not None and "on_progress" in inspect.signature(_extract_questions_via_vision).parameters:
+                vis_kwargs["on_progress"] = on_stage
+            vis_res = await _extract_questions_via_vision(image_items, **vis_kwargs)
             if isinstance(vis_res, tuple) and len(vis_res) == 3:
                 vis_cands, vis_meta, vis_notes = vis_res
             else:
@@ -235,22 +246,28 @@ async def parse_and_stage_chat_materials(
                         candidates=candidates,
                     )
                 merge_interview_notes(interview_notes, vis_notes)
+            else:
+                vision_err_meta = [m for m in vis_meta if m.get("error")]
 
         if not vision_ok:
-            ocr_batch = await extract_many_async(image_items, policy=PERSONAL_POLICY)
-            parse_modes.add("ocr_fallback")
-            for f in ocr_batch.files:
-                attachments_meta.append(
-                    {
-                        "name": f.name,
-                        "kind": "image",
-                        "mode": "ocr_fallback",
-                        "chars": f.chars,
-                        "error": f.error or None,
-                    }
-                )
-            for f in ocr_batch.ok_files:
-                text_parts.append((f.name, f.text))
+            if vision_err_meta:
+                parse_modes.add("vision")
+                attachments_meta.extend(vision_err_meta)
+            else:
+                ocr_batch = await extract_many_async(image_items, policy=PERSONAL_POLICY)
+                parse_modes.add("ocr_fallback")
+                for f in ocr_batch.files:
+                    attachments_meta.append(
+                        {
+                            "name": f.name,
+                            "kind": "image",
+                            "mode": "ocr_fallback",
+                            "chars": f.chars,
+                            "error": f.error or None,
+                        }
+                    )
+                for f in ocr_batch.ok_files:
+                    text_parts.append((f.name, f.text))
 
     # 2a. Fast in-process path for plain text (.txt / .md <= 2MB) — avoids Windows subprocess startup
     for fname, data in fast_text_items:

@@ -117,7 +117,15 @@ async def get_models_registry(
             masked["default_model_id"] = global_masked["default_model_id"]
             masked["fast_model_id"] = global_masked["fast_model_id"]
 
-    browser_models = list_local_byok_models_masked()
+    from app.ai.llm.model_registry import _normalize_capabilities
+
+    browser_models = [
+        {
+            **m,
+            "capabilities": _normalize_capabilities(str(m.get("model") or ""), m.get("capabilities")),
+        }
+        for m in list_local_byok_models_masked()
+    ]
     edge_models = get_edge_daemon_models(ws.id)
     server_models = list(masked["models"])
     combined: list[dict[str, Any]] = []
