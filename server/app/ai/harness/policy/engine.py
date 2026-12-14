@@ -19,6 +19,7 @@ from app.ai.harness.contracts.specs import (
     WorkflowSpec,
 )
 from app.ai.harness.policy.decisions import PolicyDecision
+from app.ai.harness.policy.mode_guard import is_write_mode_relaxation
 
 
 @dataclass(frozen=True)
@@ -216,6 +217,12 @@ class PolicyEngine:
 
         norm = _normalize_target(target, override_risk=effective_risk_spec)
         resolved_risk = _resolve_risk(norm.risk, runtime, effective_payload)
+        is_relaxing_readonly = (
+            norm.name == "session.write_mode"
+            and is_write_mode_relaxation(runtime.session_write_mode, effective_payload.get("value"))
+        )
+        if is_relaxing_readonly and resolved_risk in ("T0", "T1"):
+            resolved_risk = "T2"
 
         # 1. Demo read-only short-circuit for any mutation or secret field
         if principal.is_demo and (resolved_risk != "T0" or norm.secret):
@@ -347,6 +354,21 @@ class PolicyEngine:
         # 10. T2 human-in-the-loop approval (web channel only)
         can_approve = principal.channel == "web"
         if resolved_risk == "T2":
+            if is_relaxing_readonly:
+                return PolicyDecision(
+                    kind="hitl",
+                    reason_code="READONLY_RELAX_CONFIRMATION_REQUIRED",
+                    message=(
+                        "解除只读模式需要你在界面中明确确认后才会生效（绑定当前会话与状态版本，单次有效）。"
+                        if can_approve
+                        else f"当前通道（{principal.channel}）无法批准解除只读模式，请在 Web 产品界面确认。"
+                    ),
+                    risk_tier="T2",
+                    can_approve=can_approve,
+                    approval_channel="web",
+                    ui_navigate=norm.ui_navigate,
+                    undo_supported=norm.undo_supported,
+                )
             return PolicyDecision(
                 kind="hitl",
                 reason_code="HITL_REQUIRED",

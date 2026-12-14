@@ -4,7 +4,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
 from contextlib import asynccontextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import inspect
 import json
 import os
@@ -16,7 +16,13 @@ import mcp.types as mcp_types
 from pydantic import ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.ai.harness.mcp.gateway import MCP_EVIDENCE_TOOL_NAMES, McpPermissionGateway
+from app.ai.harness.mcp.auth import MCP_SCOPE_READ
+from app.ai.harness.mcp.gateway import (
+    MCP_EVIDENCE_TOOL_NAMES,
+    McpPermissionGateway,
+    McpUnauthorizedError,
+    effective_mcp_scopes,
+)
 
 if TYPE_CHECKING:
     from app.ai.harness.tools.registry import AgentToolContext, StrictToolArgs
@@ -80,24 +86,27 @@ def _optional_int(val: Any) -> int | None:
         return None
 
 
-def _extract_stdio_context(server: Server[Any]) -> AgentToolContext:
+def _extract_stdio_context(server: Server[Any] | None = None) -> AgentToolContext | None:
     from app.ai.harness.tools.registry import AgentToolContext
 
     meta_dict: dict[str, Any] = {}
-    try:
-        req_ctx = server.request_context
-        raw_meta = getattr(req_ctx, "meta", None)
-        if raw_meta is not None:
-            if hasattr(raw_meta, "model_dump"):
-                meta_dict = dict(raw_meta.model_dump() or {})
-            elif isinstance(raw_meta, Mapping):
-                meta_dict = dict(raw_meta)
-    except LookupError:
-        meta_dict = {}
+    if server is not None:
+        try:
+            req_ctx = server.request_context
+            raw_meta = getattr(req_ctx, "meta", None)
+            if raw_meta is not None:
+                if hasattr(raw_meta, "model_dump"):
+                    meta_dict = dict(raw_meta.model_dump() or {})
+                elif isinstance(raw_meta, Mapping):
+                    meta_dict = dict(raw_meta)
+        except LookupError:
+            meta_dict = {}
 
     ws_id = _optional_int(meta_dict.get("workspace_id"))
     if ws_id is None:
         ws_id = _optional_int(os.environ.get("INTERVIEWBUDDY_MCP_WORKSPACE_ID") or os.environ.get("CAREERPILOT_MCP_WORKSPACE_ID"))
+    if ws_id is None or ws_id <= 0:
+        return None
     proj_id = _optional_int(meta_dict.get("project_id"))
     if proj_id is None:
         proj_id = _optional_int(os.environ.get("INTERVIEWBUDDY_MCP_PROJECT_ID") or os.environ.get("CAREERPILOT_MCP_PROJECT_ID"))
@@ -111,19 +120,21 @@ def _extract_stdio_context(server: Server[Any]) -> AgentToolContext:
         skill_ids = tuple(int(x) for x in raw_skills if isinstance(x, int) and not isinstance(x, bool))
 
     return AgentToolContext(
-        workspace_id=ws_id or 0,
+        workspace_id=ws_id,
         session_id=sess_id,
         project_id=proj_id,
         skill_ids=skill_ids,
         tool_call_id=str(meta_dict.get("tool_call_id") or ""),
+        channel="mcp",
+        mcp_scopes=frozenset({MCP_SCOPE_READ}),
     )
 
 
-def _structured_result(payload: dict[str, Any]) -> mcp_types.CallToolResult:
+def _structured_result(payload: dict[str, Any], *, is_error: bool = False) -> mcp_types.CallToolResult:
     return mcp_types.CallToolResult(
         content=[mcp_types.TextContent(type="text", text=json.dumps(payload, ensure_ascii=False))],
         structuredContent=payload,
-        isError=False,
+        isError=bool(is_error),
     )
 
 
@@ -162,6 +173,13 @@ def create_mcp_evidence_server(
 
     @server.list_tools()
     async def _list_tools() -> list[mcp_types.Tool]:
+        active_ctx = ctx if ctx is not None else _extract_stdio_context(server)
+        if active_ctx is None or not (
+            isinstance(active_ctx.workspace_id, int)
+            and not isinstance(active_ctx.workspace_id, bool)
+            and active_ctx.workspace_id > 0
+        ):
+            raise McpUnauthorizedError("MCP evidence server requires explicit authenticated workspace_id.")
         bindings = _resolve_bindings(tool_handlers)
         tools: list[mcp_types.Tool] = []
         for name in sorted(MCP_EVIDENCE_TOOL_NAMES):
@@ -183,10 +201,15 @@ def create_mcp_evidence_server(
         args_dict = dict(arguments or {})
         bindings = _resolve_bindings(tool_handlers)
         binding = bindings.get(tool_name)
+        active_ctx = ctx if ctx is not None else _extract_stdio_context(server)
         if tool_name not in MCP_EVIDENCE_TOOL_NAMES:
-            denied = effective_gateway.authorize_call(ctx, tool_name, args_dict)
+            denied = effective_gateway.authorize_call(active_ctx, tool_name, args_dict)
             assert denied is not None
-            return _structured_result(denied)
+            return _structured_result(denied, is_error=True)
+        if active_ctx is None:
+            denied = effective_gateway.authorize_call(None, tool_name, args_dict)
+            assert denied is not None
+            return _structured_result(denied, is_error=True)
         if binding is None:
             return mcp_types.CallToolResult(
                 content=[mcp_types.TextContent(type="text", text=f"No handler registered for {tool_name}")],
@@ -195,15 +218,11 @@ def create_mcp_evidence_server(
 
         owns_session = False
         active_session = session
-        active_ctx = ctx
-        if active_session is None or active_ctx is None:
-            if active_ctx is None:
-                active_ctx = _extract_stdio_context(server)
-            if active_session is None:
-                from app.db import SessionLocal
+        if active_session is None:
+            from app.db import SessionLocal
 
-                active_session = SessionLocal()
-                owns_session = True
+            active_session = SessionLocal()
+            owns_session = True
 
         try:
             gate_err = await effective_gateway.authorize_call_with_session(
@@ -268,6 +287,20 @@ HarnessContextResolver = Callable[..., Union[Awaitable["AgentToolContext"], "Age
 HarnessContextInput = Union["AgentToolContext", HarnessContextResolver, None]
 
 
+def _validate_and_narrow_harness_ctx(resolved: Any) -> "AgentToolContext":
+    from app.ai.harness.tools.registry import AgentToolContext
+
+    if not isinstance(resolved, AgentToolContext):
+        raise McpUnauthorizedError("MCP caller context resolver did not return an authenticated AgentToolContext.")
+    ws_id = getattr(resolved, "workspace_id", None)
+    if not (isinstance(ws_id, int) and not isinstance(ws_id, bool) and ws_id > 0):
+        raise McpUnauthorizedError("MCP caller context requires a valid positive workspace_id.")
+    narrowed = effective_mcp_scopes(resolved)
+    if resolved.mcp_scopes != narrowed:
+        return replace(resolved, mcp_scopes=narrowed)
+    return resolved
+
+
 async def _resolve_harness_context(
     server: Server,
     session: AsyncSession,
@@ -276,7 +309,7 @@ async def _resolve_harness_context(
     from app.ai.harness.tools.registry import AgentToolContext
 
     if isinstance(context, AgentToolContext):
-        return context
+        return _validate_and_narrow_harness_ctx(context)
     if callable(context):
         sig = inspect.signature(context)
         if len(sig.parameters) >= 2:
@@ -286,13 +319,11 @@ async def _resolve_harness_context(
         else:
             maybe = context()
         resolved = await maybe if inspect.isawaitable(maybe) else maybe
-        if not isinstance(resolved, AgentToolContext):
-            raise TypeError("Harness MCP context resolver must return AgentToolContext")
-        return resolved
-    env_ctx = _extract_stdio_context()
+        return _validate_and_narrow_harness_ctx(resolved)
+    env_ctx = _extract_stdio_context(server)
     if env_ctx is not None:
-        return env_ctx
-    raise PermissionError("MCP caller context requires workspace_id")
+        return _validate_and_narrow_harness_ctx(env_ctx)
+    raise McpUnauthorizedError("MCP caller context requires explicit authenticated principal and positive workspace_id.")
 
 
 def create_harness_mcp_server(
@@ -345,14 +376,22 @@ def create_harness_mcp_server(
 
     @server.call_tool(validate_input=False)
     async def _call_tool(tool_name: str, arguments: dict[str, Any] | None) -> mcp_types.CallToolResult:
-        async with _session_and_ctx(write_tx=True) as (active_session, ctx):
-            return await execute_harness_mcp_tool(
-                server,
-                active_session,
-                ctx,
-                name=tool_name,
-                arguments=arguments,
+        try:
+            async with _session_and_ctx(write_tx=True) as (active_session, ctx):
+                return await execute_harness_mcp_tool(
+                    server,
+                    active_session,
+                    ctx,
+                    name=tool_name,
+                    arguments=arguments,
+                )
+        except PermissionError as exc:
+            payload = (
+                exc.to_payload()
+                if isinstance(exc, McpUnauthorizedError)
+                else {"ok": False, "status": "error", "error_code": "MCP_UNAUTHORIZED", "message": str(exc)}
             )
+            return _structured_result(payload, is_error=True)
 
     @server.list_resources()
     async def _list_resources() -> list[mcp_types.Resource]:

@@ -71,8 +71,8 @@ async def call_local_plugin_tool(
 CALL_LOCAL_PLUGIN_SPEC = AgentToolSpec(
     name="call_local_plugin",
     description=(
-        "Invoke an online Tier-C zero-cloud local plugin tool over the paired Edge WebSocket daemon. "
-        "Inspect available plugin_id, tool_name, and input_schema via describe_capabilities first."
+        "[FROZEN] Tier-C local plugin execution is frozen and excluded from active candidate toolsets; "
+        "direct invocation always fails closed with FEATURE_FROZEN while read-only metadata remains readable."
     ),
     args_model=CallLocalPluginArgs,
     side_effect_level="READ_ONLY",

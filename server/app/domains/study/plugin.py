@@ -1,10 +1,14 @@
 """Declarative Tier-A CapabilityPlugin registration for the Study domain (`STUDY_PLUGIN`)."""
 from __future__ import annotations
 
+from collections.abc import Mapping
+from dataclasses import replace as dc_replace
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Annotated, Any, Literal
 
 from pydantic import Field
+from sqlalchemy import select
 from app.ai.harness.contracts import (
     CapabilityPlugin,
     OpSpec,
@@ -13,8 +17,13 @@ from app.ai.harness.contracts import (
     VisualKindSpec,
     WorkflowSpec,
 )
+from app.ai.harness.policy.mode_guard import (
+    apply_guarded_session_write_mode,
+    session_write_mode_risk,
+)
 from app.models import Workspace
-from app.platform.runtime.profile import get_profile_defaults
+from app.domains.study import voice_mock_workflow as _vmw
+from app.domains.study import voice_session as _voice_session
 from app.domains.study.case_workflow import CASE_WORKFLOW_SPEC
 from app.domains.study.coach_contract import (
     COACH_RETAKE_VISUAL_SPEC,
@@ -108,50 +117,174 @@ def _build_visual_specs() -> tuple[VisualKindSpec, ...]:
     return tuple(specs)
 
 
-async def _mock_start(s: Any, c: Any, p: Any) -> dict[str, Any]:
-    return await mock_wf_action("start", s, c, p)
+def _wf_action(fn: Any, action: str):
+    async def _handler(s: Any, c: Any, p: Any) -> dict[str, Any]:
+        return await fn(action, s, c, p)
+
+    return _handler
 
 
-async def _mock_advance(s: Any, c: Any, p: Any) -> dict[str, Any]:
-    return await mock_wf_action("advance", s, c, p)
-
-
-async def _mock_pause(s: Any, c: Any, p: Any) -> dict[str, Any]:
-    return await mock_wf_action("pause", s, c, p)
-
-
-async def _mock_resume(s: Any, c: Any, p: Any) -> dict[str, Any]:
-    return await mock_wf_action("resume", s, c, p)
-
-
-async def _mock_end(s: Any, c: Any, p: Any) -> dict[str, Any]:
-    return await mock_wf_action("end", s, c, p)
-
-
-async def _grill_start(s: Any, c: Any, p: Any) -> dict[str, Any]:
-    return await grill_wf_action("start", s, c, p)
-
-
-async def _grill_next_stage(s: Any, c: Any, p: Any) -> dict[str, Any]:
-    return await grill_wf_action("next_stage", s, c, p)
-
-
-async def _grill_exit(s: Any, c: Any, p: Any) -> dict[str, Any]:
-    return await grill_wf_action("exit", s, c, p)
-
-
-DEFAULT_VOICE_DAILY_MOCK_LIMIT = 2
+PLATFORM_VOICE_DAILY_MOCK_HARD_LIMIT = 2
+DEFAULT_VOICE_DAILY_MOCK_LIMIT = PLATFORM_VOICE_DAILY_MOCK_HARD_LIMIT
 VoiceDailyMockLimitValue = Annotated[int, Field(ge=1, le=50)]
+
+
+def get_voice_personal_daily_mock_limit(ws_prefs: Mapping[str, Any] | None) -> int | None:
+    """Read optional workspace personal daily reminder/self-cap (1..50), or None if unset."""
+    prefs = ws_prefs if isinstance(ws_prefs, Mapping) else {}
+    voice_cfg = prefs.get("voice") if isinstance(prefs.get("voice"), Mapping) else {}
+    raw = voice_cfg.get("personal_daily_mock_limit")
+    if raw is None:
+        raw = voice_cfg.get("daily_mock_limit")
+    if isinstance(raw, int) and not isinstance(raw, bool) and 1 <= raw <= 50:
+        return raw
+    return None
+
+
+def compute_effective_voice_daily_limit(
+    *,
+    platform_hard_limit: int | None,
+    personal_limit: int | None,
+) -> tuple[int | None, bool, str]:
+    """Combine immutable platform hard cap with optional personal self-cap; preference never widens platform cap."""
+    if platform_hard_limit is not None:
+        if personal_limit is not None:
+            effective = min(platform_hard_limit, personal_limit)
+            clamped = personal_limit > platform_hard_limit
+            source = "personal_limit" if personal_limit < platform_hard_limit else "platform_hard_limit"
+            return effective, clamped, source
+        return platform_hard_limit, False, "platform_hard_limit"
+    if personal_limit is not None:
+        return personal_limit, False, "personal_limit"
+    return None, False, "unlimited"
+
+
+async def resolve_voice_daily_mock_policy(
+    session: Any,
+    workspace_id: int,
+    *,
+    ws: Workspace | None = None,
+    has_byok: bool | None = None,
+    used_today: int | None = None,
+) -> dict[str, Any]:
+    """Compute authoritative separated platform hard cap, personal preference, and effective daily voice mock limit."""
+    target_ws = ws if ws is not None else await session.get(Workspace, int(workspace_id))
+    personal_limit = get_voice_personal_daily_mock_limit(target_ws.preferences if target_ws is not None else None)
+    profile_defaults = _vmw.get_profile_defaults()
+    byok_active = (
+        bool(has_byok)
+        if has_byok is not None
+        else (await _vmw._workspace_has_byok(session, target_ws) if target_ws is not None else False)
+    )
+    platform_enforced = profile_defaults.daily_spend_fuse_cny is not None and not byok_active
+    platform_hard_limit = PLATFORM_VOICE_DAILY_MOCK_HARD_LIMIT if platform_enforced else None
+    effective_limit, clamped, limit_source = compute_effective_voice_daily_limit(
+        platform_hard_limit=platform_hard_limit,
+        personal_limit=personal_limit,
+    )
+    used = (
+        int(used_today)
+        if used_today is not None
+        else (await _vmw._count_today_voice_mocks(session, int(workspace_id)) if target_ws is not None else 0)
+    )
+    remaining = max(0, effective_limit - used) if effective_limit is not None else None
+    return {
+        "platform_hard_limit": platform_hard_limit,
+        "personal_limit": personal_limit,
+        "effective_limit": effective_limit,
+        "used_today": used,
+        "remaining_today": remaining,
+        "clamped_by_platform": clamped,
+        "byok_active": byok_active,
+        "limit_source": limit_source,
+        "platform_quota_default": PLATFORM_VOICE_DAILY_MOCK_HARD_LIMIT,
+        "byok_unlimited": True,
+        "self_hosted_unlimited": True,
+        "topology": profile_defaults.topology,
+    }
+
+
+def _attach_voice_quota_fields(payload: dict[str, Any], policy: dict[str, Any]) -> dict[str, Any]:
+    return {
+        **payload,
+        "platform_hard_limit": policy["platform_hard_limit"],
+        "personal_limit": policy["personal_limit"],
+        "effective_limit": policy["effective_limit"],
+        "used_today": policy["used_today"],
+        "clamped_by_platform": policy["clamped_by_platform"],
+        "limit_source": policy["limit_source"],
+        "quota": policy,
+    }
+
+
+def _with_clamped_voice_ctx(ctx: Any, effective_limit: int | None, platform_hard_limit: int | None) -> Any:
+    cur_settings = dict(getattr(ctx, "settings_values", None) or {})
+    cur_settings["voice.platform_hard_limit"] = platform_hard_limit
+    if effective_limit is not None:
+        cur_settings["voice.daily_mock_limit"] = effective_limit
+    else:
+        cur_settings.pop("voice.daily_mock_limit", None)
+    if hasattr(ctx, "__dataclass_fields__"):
+        return dc_replace(ctx, settings_values=cur_settings)
+    base = {k: getattr(ctx, k) for k in dir(ctx) if not k.startswith("_") and not callable(getattr(ctx, k))}
+    base["settings_values"] = cur_settings
+    return SimpleNamespace(**base)
+
+
+async def run_guarded_voice_mock_action(action: str, session: Any, ctx: Any, params: Any = None) -> dict[str, Any]:
+    """Enforce serialized last-slot quota, session reuse, and separated platform/personal limits across Chat & REST."""
+    if action not in ("start", "status"):
+        return await _vmw.run_voice_mock_action(action, session, ctx, params)
+    ws_id = int(getattr(ctx, "workspace_id"))
+    if action == "status":
+        res = await _vmw.run_voice_mock_action("status", session, ctx, params)
+        policy = await resolve_voice_daily_mock_policy(session, ws_id)
+        return _attach_voice_quota_fields(res, policy)
+
+    if getattr(ctx, "is_demo", False):
+        raise ValueError("演示工作区仅支持只读浏览。")
+    # Exclusive workspace row lock serializes concurrent last-slot start requests.
+    ws = await session.scalar(select(Workspace).where(Workspace.id == ws_id).with_for_update())
+    if ws is None:
+        raise ValueError("Workspace not found")
+    existing = await session.scalar(_voice_session.current_query(ws_id).with_for_update())
+    if existing is not None:
+        res = await _vmw.run_voice_mock_action("status", session, ctx, {"session_id": existing.id})
+        policy = await resolve_voice_daily_mock_policy(session, ws_id, ws=ws)
+        return _attach_voice_quota_fields(res, policy)
+
+    policy = await resolve_voice_daily_mock_policy(session, ws_id, ws=ws)
+    eff = policy["effective_limit"]
+    if eff is not None and policy["used_today"] >= eff:
+        reason_label = (
+            f"平台每日硬上限（{policy['platform_hard_limit']} 次/天）"
+            if policy["limit_source"] == "platform_hard_limit"
+            else f"个人每日自限提醒（{policy['personal_limit']} 次/天）"
+        )
+        return _attach_voice_quota_fields(
+            {
+                "ok": False,
+                "error_code": "DAILY_MOCK_LIMIT_REACHED",
+                "ui_navigate": "/settings?tab=models",
+                "message": f"今日语音模拟面试已达生效上限（{eff} 次/天，受限于{reason_label}）。可明天再试或检查个人模型配置。",
+                "daily_limit": eff,
+            },
+            policy,
+        )
+    safe_ctx = _with_clamped_voice_ctx(ctx, eff, policy["platform_hard_limit"])
+    res = await _vmw.run_voice_mock_action("start", session, safe_ctx, params)
+    updated_policy = await resolve_voice_daily_mock_policy(session, ws_id, ws=ws)
+    return _attach_voice_quota_fields(res, updated_policy)
+
+
+async def _guarded_set_session_write_mode(session: Any, ctx: Any, value: Any) -> dict[str, Any]:
+    return await apply_guarded_session_write_mode(session, ctx, value)
 
 
 async def get_voice_daily_mock_limit(session: Any, ctx: Any) -> int:
     ws = await session.get(Workspace, int(getattr(ctx, "workspace_id")))
-    prefs = ws.preferences if ws is not None and isinstance(ws.preferences, dict) else {}
-    voice_cfg = prefs.get("voice") if isinstance(prefs.get("voice"), dict) else {}
-    raw = voice_cfg.get("daily_mock_limit")
-    if isinstance(raw, int) and not isinstance(raw, bool) and 1 <= raw <= 50:
-        return raw
-    return DEFAULT_VOICE_DAILY_MOCK_LIMIT
+    personal = get_voice_personal_daily_mock_limit(ws.preferences if ws is not None else None)
+    return personal if personal is not None else DEFAULT_VOICE_DAILY_MOCK_LIMIT
 
 
 async def set_voice_daily_mock_limit(session: Any, ctx: Any, value: Any) -> dict[str, Any]:
@@ -169,25 +302,46 @@ async def set_voice_daily_mock_limit(session: Any, ctx: Any, value: Any) -> dict
     prev = await get_voice_daily_mock_limit(session, ctx)
     prefs = dict(ws.preferences or {}) if isinstance(ws.preferences, dict) else {}
     voice_cfg = dict(prefs.get("voice") or {}) if isinstance(prefs.get("voice"), dict) else {}
+    voice_cfg["personal_daily_mock_limit"] = limit
     voice_cfg["daily_mock_limit"] = limit
     prefs["voice"] = voice_cfg
     ws.preferences = prefs
     await session.flush()
-    topology = get_profile_defaults().topology
+    policy = await resolve_voice_daily_mock_policy(session, ws.id, ws=ws)
+    eff_desc = f"{policy['effective_limit']} 场/天" if policy["effective_limit"] is not None else "不限"
+    clamp_note = (
+        f"（当前受平台硬上限 {policy['platform_hard_limit']} 场/天限制，实际生效上限为 {eff_desc}；个人偏好不会放大平台额度）"
+        if policy["clamped_by_platform"]
+        else f"（当前生效上限为 {eff_desc}；BYOK 与 self_hosted 无平台硬上限）"
+    )
     return {
         "ok": True,
         "before": prev,
         "after": limit,
         "value": limit,
-        "policy": {
-            "platform_quota_default": DEFAULT_VOICE_DAILY_MOCK_LIMIT,
-            "byok_unlimited": True,
-            "self_hosted_unlimited": True,
-            "topology": topology,
-        },
-        "summary": f"已将每日语音模拟面试平台额度上限设为 {limit} 场（BYOK 与 self_hosted 默认不限）。",
+        "platform_hard_limit": policy["platform_hard_limit"],
+        "personal_limit": policy["personal_limit"],
+        "effective_limit": policy["effective_limit"],
+        "clamped_by_platform": policy["clamped_by_platform"],
+        "byok_active": policy["byok_active"],
+        "limit_source": policy["limit_source"],
+        "policy": policy,
+        "summary": f"已保存每日语音模拟面试个人自限提醒为 {limit} 场{clamp_note}。",
         "client_effects": [{"type": "refresh_context"}],
     }
+
+
+def _build_guarded_voice_mock_workflow_spec() -> WorkflowSpec:
+    actions = dict(VOICE_MOCK_WORKFLOW_SPEC.actions)
+    for act_name in ("start", "status"):
+        if act_name in actions:
+            orig = actions[act_name]
+            def _make_h(a_name: str):
+                async def _h(s: Any, c: Any, p: Any) -> dict[str, Any]:
+                    return await run_guarded_voice_mock_action(a_name, s, c, p)
+                return _h
+            actions[act_name] = dc_replace(orig, handler=_make_h(act_name))
+    return dc_replace(VOICE_MOCK_WORKFLOW_SPEC, actions=actions)
 
 
 STUDY_PLUGIN = CapabilityPlugin(
@@ -211,10 +365,10 @@ STUDY_PLUGIN = CapabilityPlugin(
             path="session.write_mode",
             scope="session",
             value_model=Literal["normal", "readonly"],
-            description="当前会话写入/只读模式锁（别名：只讨论不写库、别写库、write mode），设为 readonly 禁止一切写库。若已是 readonly，面对记记忆/改设置等写入诉求严禁私自改回 normal 绕过，必须拒绝写入！",
-            risk="T1",
+            description="当前会话写入/只读模式锁（别名：只讨论不写库、别写库、write mode），收紧为 readonly 即时生效并禁止写入；从 readonly 放宽为 normal 须经可信 Web 交互确认（绑定会话、原状态与版本）。",
+            risk=session_write_mode_risk,
             getter=get_session_write_mode,
-            setter=set_session_write_mode,
+            setter=_guarded_set_session_write_mode,
             synonyms=("只读模式", "写入模式", "只讨论", "别写库", "write mode"),
         ),
         SettingSpec(
@@ -257,8 +411,9 @@ STUDY_PLUGIN = CapabilityPlugin(
             scope="workspace",
             value_model=VoiceDailyMockLimitValue,
             description=(
-                "平台额度用户每日语音模拟面试场次上限（整数 1..50，默认 2）；"
-                "BYOK 用户与 self_hosted 部署模式默认不限（unlimited）。"
+                "每日语音模拟面试个人自限提醒（整数 1..50）；"
+                "平台硬上限（默认 2）与个人偏好严格分离，生效上限取 min(平台硬上限, 个人偏好) 且不会放大平台额度；"
+                "BYOK 用户与 self_hosted 部署模式无平台硬上限。"
             ),
             risk="T1",
             getter=get_voice_daily_mock_limit,
@@ -334,20 +489,20 @@ STUDY_PLUGIN = CapabilityPlugin(
             name="mock",
             description="多阶段结构化模拟面试工作流（start / advance / pause / resume / end）。",
             actions={
-                "start": OpSpec(name="start", args_model=EmptyWorkflowArgs, risk="T1", handler=_mock_start),
-                "advance": OpSpec(name="advance", args_model=MockAdvanceArgs, risk="T1", handler=_mock_advance),
-                "pause": OpSpec(name="pause", args_model=EmptyWorkflowArgs, risk="T1", handler=_mock_pause),
-                "resume": OpSpec(name="resume", args_model=EmptyWorkflowArgs, risk="T1", handler=_mock_resume),
-                "end": OpSpec(name="end", args_model=EmptyWorkflowArgs, risk="T1", handler=_mock_end),
+                "start": OpSpec(name="start", args_model=EmptyWorkflowArgs, risk="T1", handler=_wf_action(mock_wf_action, "start")),
+                "advance": OpSpec(name="advance", args_model=MockAdvanceArgs, risk="T1", handler=_wf_action(mock_wf_action, "advance")),
+                "pause": OpSpec(name="pause", args_model=EmptyWorkflowArgs, risk="T1", handler=_wf_action(mock_wf_action, "pause")),
+                "resume": OpSpec(name="resume", args_model=EmptyWorkflowArgs, risk="T1", handler=_wf_action(mock_wf_action, "resume")),
+                "end": OpSpec(name="end", args_model=EmptyWorkflowArgs, risk="T1", handler=_wf_action(mock_wf_action, "end")),
             },
         ),
         WorkflowSpec(
             name="grill",
             description="Grill 2.0 多层极限追问状态机（start / next_stage / exit）。",
             actions={
-                "start": OpSpec(name="start", args_model=GrillStartArgs, risk="T1", handler=_grill_start),
-                "next_stage": OpSpec(name="next_stage", args_model=EmptyWorkflowArgs, risk="T1", handler=_grill_next_stage),
-                "exit": OpSpec(name="exit", args_model=EmptyWorkflowArgs, risk="T1", handler=_grill_exit),
+                "start": OpSpec(name="start", args_model=GrillStartArgs, risk="T1", handler=_wf_action(grill_wf_action, "start")),
+                "next_stage": OpSpec(name="next_stage", args_model=EmptyWorkflowArgs, risk="T1", handler=_wf_action(grill_wf_action, "next_stage")),
+                "exit": OpSpec(name="exit", args_model=EmptyWorkflowArgs, risk="T1", handler=_wf_action(grill_wf_action, "exit")),
             },
         ),
         WorkflowSpec(
@@ -359,7 +514,7 @@ STUDY_PLUGIN = CapabilityPlugin(
             },
         ),
         CASE_WORKFLOW_SPEC,
-        VOICE_MOCK_WORKFLOW_SPEC,
+        _build_guarded_voice_mock_workflow_spec(),
     ),
     skills_dir=Path(__file__).resolve().parent / "skill_directives",
     visuals=(*_build_visual_specs(), COACH_RETAKE_VISUAL_SPEC, JD_BATTLEGROUND_VISUAL_SPEC),

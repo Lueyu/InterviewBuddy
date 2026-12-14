@@ -49,49 +49,78 @@ _CURRENT_STOP_EVENT: ContextVar[asyncio.Event | None] = ContextVar("_assessment_
 
 
 async def execute_claim(claim,worker_id,factory,lease_seconds=45,heartbeat_seconds=10,*,stop_event:asyncio.Event|None=None):
-    async with factory() as session:
-        from app.platform.runtime.recovery_control import require_normal
-        await require_normal(session)
-        if not await jobs.heartbeat(session,claim,lease_seconds):return
-        run=await session.get(ScoringRun,claim.run_id)
-        run_meta = run.meta or {}
-        corr_id = getattr(claim, 'correlation_id', '') or run_meta.get('correlation_id') or current_correlation_id()
-        trace_hdr = getattr(claim, 'trace_id', '') or run_meta.get('trace_id') or current_trace_id()
-        with bind_correlation_context(corr_id, trace_hdr):
-            cfg,_,_=await _pkg().runtime_config(session,claim.workspace_id)
-            cfg = jobs.scoring_config(cfg, run_meta.get('scoring_route', 'default'))
-            if run.model_fingerprint!=model_fingerprint(cfg) or run.judge_version!=JUDGE_VERSION:
-                await jobs.fail_step(session,claim,AssessmentJudgeError('CONFIG_CHANGED',localized_message('errors.scoring_config_changed_shadow_review')))
-                return
-            if run.mode == 'PRACTICE' and not is_bank_practice_snapshot(claim.payload):
-                from fastapi import HTTPException
-
-                from app.models.learning_feedback import LearningGoal, LearningSubmission
-                from app.domains.learning.feedback import assert_goal_sources
-                submission = await session.scalar(select(LearningSubmission).where(
-                    LearningSubmission.scoring_run_id == run.id, LearningSubmission.workspace_id == run.workspace_id))
-                goal = await session.get(LearningGoal, submission.goal_id) if submission else None
-                try:
-                    if goal is None:
-                        raise HTTPException(409, localized_message("errors.the_practice_source_link_is_missing_and_needs_review"))
-                    await assert_goal_sources(session, await session.get(Workspace, run.workspace_id), goal)
-                except HTTPException as error:
-                    await jobs.fail_step(session, claim, AssessmentJudgeError('SOURCE_CHANGED', str(error.detail)))
-                    return
-            step=await session.get(ScoringStep,claim.step_id)
-            repair=step.error if step.repair_count else None
-            unknown=bool(step.attempts and step.attempts[-1].get('outcome')=='OUTCOME_UNKNOWN')
-            local_mirror=_pkg().OUTBOX_ROOT!=_DEFAULT_OUTBOX_ROOT
-            path=outbox_path(str(session.get_bind().url),claim) if local_mirror else None
-            prefetched_pg=await recoverable_pg_outbox_in_session(session,claim)
-            lease=ConfirmedLease.before_rpc(lease_seconds)
+    active_stop = stop_event or _CURRENT_STOP_EVENT.get()
+    try:
+        async with factory() as session:
+            from app.platform.runtime.recovery_control import require_normal
+            await require_normal(session)
             if not await jobs.heartbeat(session,claim,lease_seconds):return
+            run=await session.get(ScoringRun,claim.run_id)
+            run_meta = run.meta or {}
+            corr_id = getattr(claim, 'correlation_id', '') or run_meta.get('correlation_id') or current_correlation_id()
+            trace_hdr = getattr(claim, 'trace_id', '') or run_meta.get('trace_id') or current_trace_id()
+            with bind_correlation_context(corr_id, trace_hdr):
+                cfg,_,_=await _pkg().runtime_config(session,claim.workspace_id)
+                cfg = jobs.scoring_config(cfg, run_meta.get('scoring_route', 'default'))
+                if run.model_fingerprint!=model_fingerprint(cfg) or run.judge_version!=JUDGE_VERSION:
+                    await jobs.fail_step(session,claim,AssessmentJudgeError('CONFIG_CHANGED',localized_message('errors.scoring_config_changed_shadow_review')))
+                    return
+                if run.mode == 'PRACTICE' and not is_bank_practice_snapshot(claim.payload):
+                    from fastapi import HTTPException
+
+                    from app.models.learning_feedback import LearningGoal, LearningSubmission
+                    from app.domains.learning.feedback import assert_goal_sources
+                    submission = await session.scalar(select(LearningSubmission).where(
+                        LearningSubmission.scoring_run_id == run.id, LearningSubmission.workspace_id == run.workspace_id))
+                    goal = await session.get(LearningGoal, submission.goal_id) if submission else None
+                    try:
+                        if goal is None:
+                            raise HTTPException(409, localized_message("errors.the_practice_source_link_is_missing_and_needs_review"))
+                        await assert_goal_sources(session, await session.get(Workspace, run.workspace_id), goal)
+                    except HTTPException as error:
+                        await jobs.fail_step(session, claim, AssessmentJudgeError('SOURCE_CHANGED', str(error.detail)))
+                        return
+                step=await session.get(ScoringStep,claim.step_id)
+                repair=step.error if step.repair_count else None
+                unknown=bool(step.attempts and step.attempts[-1].get('outcome')=='OUTCOME_UNKNOWN')
+                local_mirror=_pkg().OUTBOX_ROOT!=_DEFAULT_OUTBOX_ROOT
+                path=outbox_path(str(session.get_bind().url),claim) if local_mirror else None
+                prefetched_pg=await recoverable_pg_outbox_in_session(session,claim)
+                lease=ConfirmedLease.before_rpc(lease_seconds)
+                if not await jobs.heartbeat(session,claim,lease_seconds):return
+    except asyncio.CancelledError as cancel_exc:
+        cancel_msg = str(cancel_exc.args[0]) if cancel_exc.args else ''
+        cancel_source = 'USER_CANCELLED' if cancel_msg.upper() == 'USER_CANCELLED' else 'SHUTDOWN_CANCELLED'
+        try:
+            async with asyncio.timeout(2):
+                async with factory() as rel_session:
+                    await jobs.release_step(rel_session, claim)
+        except Exception as cleanup_exc:
+            get_logger('interviewbuddy.assessment_worker').warning(
+                'assessment.degraded',
+                stage='pre_dispatch_cancel_cleanup',
+                reason_code=type(cleanup_exc).__name__,
+                run_id=claim.run_id,
+                step_id=claim.step_id,
+            )
+        get_logger('interviewbuddy.assessment_worker').warning(
+            'assessment.step.cancelled',
+            stage='before_dispatch',
+            reason_code=cancel_source,
+            outcome='RELEASED_TO_QUEUED',
+            run_id=claim.run_id,
+            step_id=claim.step_id,
+            exam_id=claim.exam_id,
+        )
+        raise
     active_stop = stop_event or _CURRENT_STOP_EVENT.get()
     if active_stop is not None and active_stop.is_set():
         async with factory() as rel_session:
             await jobs.release_step(rel_session, claim)
         get_logger('interviewbuddy.assessment_worker').info(
             'assessment.step.released_on_shutdown',
+            stage='before_dispatch',
+            reason_code='SHUTDOWN_CANCELLED',
             run_id=claim.run_id,
             step_id=claim.step_id,
             exam_id=claim.exam_id,
@@ -99,8 +128,11 @@ async def execute_claim(claim,worker_id,factory,lease_seconds=45,heartbeat_secon
         return
     record_path=None
     identity=None
+    dispatch_started=False
+    outbox_persisted=False
+    published=False
     async def evaluate_and_publish():
-        nonlocal record_path,identity
+        nonlocal record_path,identity,dispatch_started,outbox_persisted,published
         recovered=None
         if local_mirror and path is not None:
             record_path,recovered=recoverable_outbox(path,claim)
@@ -113,12 +145,15 @@ async def execute_claim(claim,worker_id,factory,lease_seconds=45,heartbeat_secon
                 identity=pg_identity
         if recovered is not None:
             result=recovered
+            outbox_persisted=True
         else:
             if unknown:
                 raise AssessmentJudgeError('OUTCOME_UNKNOWN','调用结果与费用未知，未自动重复调用；请检查后显式重试')
+            dispatch_started=True
             result=await _pkg().evaluate(claim,cfg,repair)
             if lease.remaining()<=0:raise LostLease
             identity=await save_pg_outbox(factory,claim,result)
+            outbox_persisted=True
             if local_mirror and path is not None:
                 record_path=save_outbox(path,claim,result)
                 identity=outbox_identity(record_path)
@@ -126,6 +161,8 @@ async def execute_claim(claim,worker_id,factory,lease_seconds=45,heartbeat_secon
         async with factory() as session:
             applied=await jobs.complete_step(session,claim,result,outbox_identity=identity)
         lease.applied=applied
+        if applied:
+            published=True
         return applied
     async def renew():
         async with factory() as session:return await jobs.heartbeat(session,claim,lease_seconds)
@@ -143,14 +180,85 @@ async def execute_claim(claim,worker_id,factory,lease_seconds=45,heartbeat_secon
                 )
         except LostLease:
             pass
-        except asyncio.CancelledError:
+        except asyncio.CancelledError as cancel_exc:
+            cancel_msg = str(cancel_exc.args[0]) if cancel_exc.args else ''
+            explicit_user_cancel = cancel_msg.upper() == 'USER_CANCELLED'
+            shutdown_signaled = active_stop is not None and active_stop.is_set()
+            cancel_source = 'USER_CANCELLED' if explicit_user_cancel else 'SHUTDOWN_CANCELLED'
+            stage = (
+                'post_commit' if (published or lease.applied)
+                else 'post_outbox' if outbox_persisted
+                else 'in_flight' if dispatch_started
+                else 'before_dispatch'
+            )
+            outcome_label = 'SUCCEEDED' if stage == 'post_commit' else 'RELEASED'
             try:
                 async with asyncio.timeout(2):
                     async with factory() as session:
-                        await jobs.fail_step(session,claim,AssessmentJudgeError('OUTCOME_UNKNOWN',
-                            '后台任务已中断，调用结果与费用未知；请检查后显式重试'))
-            except Exception:
+                        step_row = await session.get(ScoringStep, claim.step_id)
+                        run_row = await session.get(ScoringRun, claim.run_id)
+                        exam_row = await session.get(Exam, claim.exam_id)
+                        db_user_cancelled = (
+                            (run_row is not None and run_row.status == 'CANCELLED')
+                            or (step_row is not None and step_row.status == 'CANCELLED')
+                            or (exam_row is not None and exam_row.status == 'ABORTED')
+                        )
+                        if db_user_cancelled:
+                            cancel_source = 'USER_CANCELLED'
+                            outcome_label = 'CANCELLED'
+                        elif stage == 'post_commit' or (step_row is not None and step_row.status == 'SUCCEEDED'):
+                            stage = 'post_commit'
+                            outcome_label = 'SUCCEEDED'
+                        elif stage in ('before_dispatch', 'post_outbox'):
+                            if not explicit_user_cancel or shutdown_signaled:
+                                await jobs.release_step(session, claim)
+                                outcome_label = 'OUTBOX_RETAINED' if stage == 'post_outbox' else 'RELEASED_TO_QUEUED'
+                            else:
+                                await jobs.fail_step(
+                                    session,
+                                    claim,
+                                    AssessmentJudgeError(
+                                        'USER_CANCELLED',
+                                        '任务已被用户撤销',
+                                        request_meta={'cancel_source': 'USER_CANCELLED', 'stage': stage},
+                                    ),
+                                )
+                                outcome_label = 'USER_CANCELLED'
+                        else:
+                            err_msg = (
+                                '评分任务已被用户撤销，在途调用结果与费用未知；请检查后决定是否重试'
+                                if cancel_source == 'USER_CANCELLED'
+                                else '后台任务已中断，调用结果与费用未知；请检查后显式重试'
+                            )
+                            await jobs.fail_step(
+                                session,
+                                claim,
+                                AssessmentJudgeError(
+                                    'OUTCOME_UNKNOWN',
+                                    err_msg,
+                                    request_meta={'cancel_source': cancel_source, 'stage': stage},
+                                ),
+                            )
+                            outcome_label = 'OUTCOME_UNKNOWN'
+            except Exception as cleanup_exc:
                 record_failure(FailureCode.OUTBOX_RETAINED)
+                get_logger('interviewbuddy.assessment_worker').warning(
+                    'assessment.degraded',
+                    stage='cancel_cleanup',
+                    reason_code=type(cleanup_exc).__name__,
+                    run_id=claim.run_id,
+                    step_id=claim.step_id,
+                )
+            get_logger('interviewbuddy.assessment_worker').warning(
+                'assessment.step.cancelled',
+                stage=stage,
+                reason_code=cancel_source,
+                outcome=outcome_label,
+                run_id=claim.run_id,
+                step_id=claim.step_id,
+                exam_id=claim.exam_id,
+            )
+            raise
         except Exception as exc:
             has_pg_outbox=isinstance(identity,dict) and identity.get('storage')=='postgresql'
             has_local_outbox=record_path is not None or (path is not None and path.exists())
@@ -317,8 +425,13 @@ async def _publish(factory,run_id,token):
                         ],
                     },
                 )
-        except Exception:
-            pass
+        except Exception as exc:
+            get_logger('interviewbuddy.assessment_worker').warning(
+                'assessment.degraded',
+                stage='enqueue_online_eval',
+                reason_code=type(exc).__name__,
+                run_id=str(run.id),
+            )
 
 
 async def reconcile(factory):
@@ -387,8 +500,13 @@ async def reconcile(factory):
                             ],
                         },
                     )
-                except Exception:
-                    pass
+                except Exception as exc:
+                    get_logger('interviewbuddy.assessment_worker').warning(
+                        'assessment.degraded',
+                        stage='record_scoring_diagnostic',
+                        reason_code=type(exc).__name__,
+                        run_id=run_code,
+                    )
                 continue
             publication_token=_begin_publication(run,exam)
             if publication_token is None and run.status == 'FAILED':

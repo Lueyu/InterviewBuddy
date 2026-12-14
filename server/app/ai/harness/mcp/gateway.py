@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field
+import json
 from pathlib import PurePosixPath
 import re
 import time
@@ -155,6 +156,28 @@ def _permission_denied(tool_name: str, reason: str, *, recovery_hint: str | None
         "recovery_hint": recovery_hint
         or "Only the 5 allowlisted read-only evidence tools within the active workspace scope are permitted.",
     }
+
+
+class McpUnauthorizedError(PermissionError):
+    """Structured fail-closed unauthorized error raised when MCP caller identity/workspace is missing."""
+
+    def __init__(
+        self,
+        message: str = "MCP caller context requires explicit authenticated principal and positive workspace_id.",
+        *,
+        error_code: str = "MCP_UNAUTHORIZED",
+    ) -> None:
+        self.error_code = error_code
+        self.message = message
+        super().__init__(json.dumps(self.to_payload(), ensure_ascii=False))
+
+    def to_payload(self) -> dict[str, Any]:
+        return {
+            "ok": False,
+            "status": "error",
+            "error_code": self.error_code,
+            "message": self.message,
+        }
 
 
 def is_transport_failure_payload(payload: Mapping[str, Any] | None) -> bool:
@@ -435,8 +458,10 @@ def required_scope_for_tool(tool_name: str) -> str:
 
 
 def effective_mcp_scopes(ctx: AgentToolContext | None) -> frozenset[str]:
-    """Restrict every MCP grant, including existing tokens and PATs, to read-only."""
-    if ctx is None or ctx.mcp_scopes is None:
+    """Restrict every MCP grant, including existing tokens and PATs, to read-only; fail closed when ctx is None."""
+    if ctx is None:
+        return frozenset()
+    if ctx.mcp_scopes is None:
         return frozenset({MCP_SCOPE_READ})
     return frozenset(ctx.mcp_scopes) & {MCP_SCOPE_READ}
 
@@ -453,13 +478,15 @@ def authorize_harness_mcp_call(
             "message": "MCP caller missing valid positive workspace_id.",
         }
     args = dict(arguments or {})
-    if "workspace_id" in args:
-        req_ws = args["workspace_id"]
-        if not _is_positive_int(req_ws) or req_ws != ctx.workspace_id:
-            return {
-                "error_code": "CROSS_WORKSPACE_DENIED",
-                "message": "Cross-workspace arguments are rejected on the MCP channel.",
-            }
+    nested_params = args.get("params") if isinstance(args.get("params"), Mapping) else None
+    for container in (args, nested_params):
+        if container is not None and "workspace_id" in container:
+            req_ws = container["workspace_id"]
+            if not _is_positive_int(req_ws) or req_ws != ctx.workspace_id:
+                return {
+                    "error_code": "CROSS_WORKSPACE_DENIED",
+                    "message": "Cross-workspace arguments are rejected on the MCP channel.",
+                }
     req_scope = required_scope_for_tool(tool_name)
     if req_scope not in effective_mcp_scopes(ctx):
         return {

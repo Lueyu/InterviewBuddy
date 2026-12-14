@@ -1,105 +1,44 @@
 """OS-specific verified installer scripts (`/install.ps1`, `/install.sh`), self-hosted CLI tarballs, & pairing one-liners."""
 from __future__ import annotations
 
-from functools import lru_cache
-import gzip
-import hashlib
-import io
+import importlib.util
 from pathlib import Path
-import tarfile
 from typing import Any
 
+try:
+    from app.domains.devices.cli_artifacts import (
+        ARTIFACT_FILENAMES,
+        CLI_ARTIFACTS_ENV_VAR,
+        DEFAULT_CONTAINER_ARTIFACTS_DIR,
+        MANIFEST_FILENAME,
+        build_cli_artifacts_dir,
+        build_local_package_tarball,
+        clear_artifact_caches,
+        compute_package_source_fingerprint,
+        get_edge_bundle_manifest,
+        load_verified_artifacts_from_dir,
+        resolve_cli_artifacts_dir,
+    )
+except ImportError:
+    _art_path = Path(__file__).resolve().with_name("cli_artifacts.py")
+    _spec = importlib.util.spec_from_file_location("_ib_cli_artifacts", _art_path)
+    if _spec is None or _spec.loader is None:
+        raise
+    _mod = importlib.util.module_from_spec(_spec)
+    _spec.loader.exec_module(_mod)
+    ARTIFACT_FILENAMES = _mod.ARTIFACT_FILENAMES
+    CLI_ARTIFACTS_ENV_VAR = _mod.CLI_ARTIFACTS_ENV_VAR
+    DEFAULT_CONTAINER_ARTIFACTS_DIR = _mod.DEFAULT_CONTAINER_ARTIFACTS_DIR
+    MANIFEST_FILENAME = _mod.MANIFEST_FILENAME
+    build_cli_artifacts_dir = _mod.build_cli_artifacts_dir
+    build_local_package_tarball = _mod.build_local_package_tarball
+    clear_artifact_caches = _mod.clear_artifact_caches
+    compute_package_source_fingerprint = _mod.compute_package_source_fingerprint
+    get_edge_bundle_manifest = _mod.get_edge_bundle_manifest
+    load_verified_artifacts_from_dir = _mod.load_verified_artifacts_from_dir
+    resolve_cli_artifacts_dir = _mod.resolve_cli_artifacts_dir
+
 DEFAULT_PUBLIC_ORIGIN = "http://127.0.0.1:8000"
-_ALLOWED_SELFHOST_PACKAGES = {"codekit", "cli"}
-_PACKAGE_MODULE_SUBDIRS = {"codekit": "codekit", "cli": "interviewbuddy_cli"}
-_FINGERPRINT_EXCLUDED_DIRS = {"tests", "__pycache__", ".venv", ".pytest_cache", "build", "dist", ".git"}
-_FINGERPRINT_EXCLUDED_SUFFIXES = {".pyc", ".pyo", ".pyd", ".so", ".dll"}
-
-
-def _resolve_selfhost_package_root(package_name: str) -> Path:
-    if package_name not in _ALLOWED_SELFHOST_PACKAGES:
-        raise ValueError(f"Unsupported package tarball: {package_name}")
-    repo_root = Path(__file__).resolve().parents[4]
-    pkg_root = (repo_root / "packages" / package_name).resolve()
-    if not (pkg_root / "pyproject.toml").is_file():
-        raise FileNotFoundError(f"Package directory missing pyproject.toml: {pkg_root}")
-    return pkg_root
-
-
-@lru_cache(maxsize=2)
-def compute_package_source_fingerprint(package_name: str) -> str:
-    """Compute canonical LF-normalized SHA-256 over `packages/<pkg>/<module>` matching installed site-packages."""
-    pkg_root = _resolve_selfhost_package_root(package_name)
-    mod_root = (pkg_root / _PACKAGE_MODULE_SUBDIRS[package_name]).resolve()
-    if not mod_root.is_dir():
-        raise FileNotFoundError(f"Package module directory missing: {mod_root}")
-    h = hashlib.sha256()
-    for item in sorted(mod_root.rglob("*")):
-        rel = item.relative_to(mod_root)
-        if any(
-            part in _FINGERPRINT_EXCLUDED_DIRS or part.startswith(".") or part.endswith(".egg-info")
-            for part in rel.parts
-        ):
-            continue
-        if not item.is_file():
-            continue
-        if item.suffix.lower() in _FINGERPRINT_EXCLUDED_SUFFIXES or item.name.startswith(".env"):
-            continue
-        raw = item.read_bytes().replace(b"\r\n", b"\n")
-        rel_posix = "/".join(rel.parts)
-        h.update(rel_posix.encode("utf-8"))
-        h.update(b"\x00")
-        h.update(str(len(raw)).encode("ascii"))
-        h.update(b"\x00")
-        h.update(raw)
-        h.update(b"\n")
-    return h.hexdigest()
-
-
-@lru_cache(maxsize=2)
-def build_local_package_tarball(package_name: str) -> bytes:
-    """Build a deterministic in-memory `.tar.gz` of `packages/<package_name>` for zero-PyPI self-hosted installation."""
-    pkg_root = _resolve_selfhost_package_root(package_name)
-    excluded_dirs = {"tests", "__pycache__", ".venv", ".pytest_cache", "build", "dist"}
-    buf = io.BytesIO()
-    with gzip.GzipFile(filename="", mode="wb", fileobj=buf, mtime=0) as gz:
-        with tarfile.open(fileobj=gz, mode="w") as tf:
-            for item in sorted(pkg_root.rglob("*")):
-                rel = item.relative_to(pkg_root)
-                if any(part in excluded_dirs or part.endswith(".egg-info") for part in rel.parts):
-                    continue
-                if item.is_dir():
-                    continue
-                if item.suffix in {".pyc", ".pyo"} or item.name.startswith(".env"):
-                    continue
-                arcname = f"{package_name}/" + "/".join(rel.parts)
-                info = tarfile.TarInfo(name=arcname)
-                data = item.read_bytes()
-                info.size = len(data)
-                info.mode = 0o644
-                info.mtime = 0
-                tf.addfile(info, io.BytesIO(data))
-    return buf.getvalue()
-
-
-@lru_cache(maxsize=1)
-def get_edge_bundle_manifest() -> dict[str, Any]:
-    """Return deterministic fingerprints and tarball SHA-256 digests for same-origin Edge CLI self-upgrade."""
-    ck_fp = compute_package_source_fingerprint("codekit")
-    cli_fp = compute_package_source_fingerprint("cli")
-    combined_fp = hashlib.sha256(f"codekit:{ck_fp}\ncli:{cli_fp}\n".encode("utf-8")).hexdigest()
-    ck_bytes = build_local_package_tarball("codekit")
-    cli_bytes = build_local_package_tarball("cli")
-    return {
-        "protocol_version": 2,
-        "codekit_fingerprint": ck_fp,
-        "cli_fingerprint": cli_fp,
-        "combined_fingerprint": combined_fp,
-        "codekit_tarball_sha256": hashlib.sha256(ck_bytes).hexdigest(),
-        "cli_tarball_sha256": hashlib.sha256(cli_bytes).hexdigest(),
-        "codekit_tarball_bytes": len(ck_bytes),
-        "cli_tarball_bytes": len(cli_bytes),
-    }
 
 
 def normalize_server_origin(raw_origin: str | None) -> str:
@@ -108,19 +47,29 @@ def normalize_server_origin(raw_origin: str | None) -> str:
 
 
 def build_pairing_commands(*, pairing_code: str, server_origin: str | None = None) -> dict[str, str]:
-    """Build verified Windows PowerShell 5.1 (`;`) and POSIX (`&&`) install + pair + daemon commands."""
+    """Build verified Windows PowerShell 5.1 (`;`) and POSIX (`&&`) install + pair + daemon commands.
+
+    Both one-liners invoke the explicitly located installed executable path so a clean shell whose
+    `PATH` does not contain `~/.local/bin` (or that has an older binary earlier on `PATH`) always
+    runs the freshly installed CLI.
+    """
     origin = normalize_server_origin(server_origin)
     code = str(pairing_code).strip()
     cli_pair = f"interviewbuddy pair {code} --server {origin}"
     cli_powershell = (
         f"irm {origin}/install.ps1 | iex; "
-        f"if ($?) {{ interviewbuddy pair {code} --server {origin}; "
-        f"if ($LASTEXITCODE -eq 0) {{ interviewbuddy daemon start }} }}"
+        f"if ($?) {{ "
+        f"$IbBin = if ($env:IB_BIN_DIR) {{ $env:IB_BIN_DIR }} else {{ Join-Path $HOME '.local\\bin' }}; "
+        f"$IbExe = Join-Path $IbBin 'interviewbuddy.cmd'; "
+        f"Set-Alias -Name interviewbuddy -Value $IbExe; "
+        f"interviewbuddy pair {code} --server {origin}; "
+        f"if ($LASTEXITCODE -eq 0) {{ interviewbuddy daemon start }} "
+        f"}}"
     )
     cli_posix = (
         f"curl -fsSL {origin}/install.sh | sh && "
-        f"interviewbuddy pair {code} --server {origin} && "
-        f"interviewbuddy daemon start"
+        f'"${{IB_BIN_DIR:-$HOME/.local/bin}}"/interviewbuddy pair {code} --server {origin} && '
+        f'"${{IB_BIN_DIR:-$HOME/.local/bin}}"/interviewbuddy daemon start'
     )
     return {
         "server_url": origin,
@@ -192,14 +141,16 @@ $PackageSpec = $env:IB_CLI_PACKAGE_SPEC
 if (-not $PackageSpec) {{
     $PkgsRoot = Join-Path $IbHome 'pkgs'
     New-Item -ItemType Directory -Force -Path $PkgsRoot | Out-Null
+    $ManifestJson = Join-Path $PkgsRoot 'edge-bundle-manifest.json'
     $CkTar = Join-Path $PkgsRoot 'interviewbuddy-codekit.tar.gz'
     $CliTar = Join-Path $PkgsRoot 'interviewbuddy-cli.tar.gz'
+    Invoke-WebRequest -Uri "$ServerUrl/downloads/edge-bundle-manifest.json" -OutFile $ManifestJson -UseBasicParsing
     Invoke-WebRequest -Uri "$ServerUrl/downloads/interviewbuddy-codekit.tar.gz" -OutFile $CkTar -UseBasicParsing
     Invoke-WebRequest -Uri "$ServerUrl/downloads/interviewbuddy-cli.tar.gz" -OutFile $CliTar -UseBasicParsing
-    $ExtractPy = "import pathlib, shutil, sys, tarfile; root = pathlib.Path(sys.argv[1]);`nfor name, tar_p in (('codekit', sys.argv[2]), ('cli', sys.argv[3])):`n    dst = root / name`n    if dst.exists(): shutil.rmtree(dst)`n    with tarfile.open(tar_p, 'r:gz') as tf: tf.extractall(root, filter='data')"
-    & $PythonExe @PythonArgs -c $ExtractPy $PkgsRoot $CkTar $CliTar
+    $ExtractPy = "import hashlib, json, pathlib, shutil, sys, tarfile; root = pathlib.Path(sys.argv[1]); manifest = json.loads(pathlib.Path(sys.argv[2]).read_text(encoding='utf-8'));`nfor name, tar_p in (('codekit', sys.argv[3]), ('cli', sys.argv[4])):`n    expected = str(manifest.get(name + '_tarball_sha256') or '').lower()`n    actual = hashlib.sha256(pathlib.Path(tar_p).read_bytes()).hexdigest().lower()`n    if len(expected) != 64 or actual != expected:`n        raise SystemExit('SHA-256 mismatch for ' + name + ': expected ' + expected + ', got ' + actual)`n    dst = root / name`n    if dst.exists(): shutil.rmtree(dst)`n    with tarfile.open(tar_p, 'r:gz') as tf: tf.extractall(root, filter='data')"
+    & $PythonExe @PythonArgs -c $ExtractPy $PkgsRoot $ManifestJson $CkTar $CliTar
     if ($LASTEXITCODE -ne 0) {{
-        throw 'Failed to extract self-hosted InterviewBuddy CLI bundles.'
+        throw 'Failed to verify or extract self-hosted InterviewBuddy CLI bundles.'
     }}
     $CodekitSpec = Join-Path $PkgsRoot 'codekit'
     $PackageSpec = Join-Path $PkgsRoot 'cli'
@@ -267,13 +218,15 @@ if ($PipInstalled -and (Test-Path $TargetExe)) {{
     throw "Failed to install package: $PackageSpec"
 }}
 Set-Content -LiteralPath $ShimCmd -Value $ShimBody -Encoding Ascii
-
-$PathEntries = ($env:PATH -split ';') | Where-Object {{ $_ -ne '' }}
-if ($PathEntries -notcontains $BinDir) {{
-    $env:PATH = "$BinDir;$env:PATH"
+if (-not (Test-Path $ShimCmd)) {{
+    throw "Installed CLI shim missing: $ShimCmd"
 }}
 
-Write-Host "[InterviewBuddy] Installed CLI shim -> $ShimCmd (server: $ServerUrl)" -ForegroundColor Green
+$FilteredPath = ($env:PATH -split ';') | Where-Object {{ $_ -ne '' -and $_ -ne $BinDir }}
+$env:PATH = (@($BinDir) + @($FilteredPath)) -join ';'
+Set-Alias -Name interviewbuddy -Value $ShimCmd
+
+Write-Host "[InterviewBuddy] Installed CLI -> $ShimCmd (server: $ServerUrl)" -ForegroundColor Green
 
 if ($env:IB_PAIR_CODE) {{
     & $ShimCmd pair $env:IB_PAIR_CODE --server $ServerUrl
@@ -308,7 +261,7 @@ DEFAULT_SERVER="{origin}"
 SERVER_URL="${{IB_SERVER_URL:-$DEFAULT_SERVER}}"
 IB_HOME_DIR="${{IB_HOME:-$HOME/.interviewbuddy}}"
 VENV_DIR="$IB_HOME_DIR/venv"
-BIN_DIR="$HOME/.local/bin"
+BIN_DIR="${{IB_BIN_DIR:-$HOME/.local/bin}}"
 
 mkdir -p "$IB_HOME_DIR" "$BIN_DIR"
 
@@ -340,13 +293,18 @@ if [ -n "${{IB_CLI_PACKAGE_SPEC:-}}" ]; then
 else
     PKGS_DIR="$IB_HOME_DIR/pkgs"
     mkdir -p "$PKGS_DIR"
+    curl -fsSL "$SERVER_URL/downloads/edge-bundle-manifest.json" -o "$PKGS_DIR/edge-bundle-manifest.json"
     curl -fsSL "$SERVER_URL/downloads/interviewbuddy-codekit.tar.gz" -o "$PKGS_DIR/interviewbuddy-codekit.tar.gz"
     curl -fsSL "$SERVER_URL/downloads/interviewbuddy-cli.tar.gz" -o "$PKGS_DIR/interviewbuddy-cli.tar.gz"
-    "$PYTHON_BIN" -c 'import pathlib, shutil, sys, tarfile; root = pathlib.Path(sys.argv[1]);
-for name, tar_p in (("codekit", sys.argv[2]), ("cli", sys.argv[3])):
+    "$PYTHON_BIN" -c 'import hashlib, json, pathlib, shutil, sys, tarfile; root = pathlib.Path(sys.argv[1]); manifest = json.loads(pathlib.Path(sys.argv[2]).read_text(encoding="utf-8"));
+for name, tar_p in (("codekit", sys.argv[3]), ("cli", sys.argv[4])):
+    expected = str(manifest.get(name + "_tarball_sha256") or "").lower()
+    actual = hashlib.sha256(pathlib.Path(tar_p).read_bytes()).hexdigest().lower()
+    if len(expected) != 64 or actual != expected:
+        raise SystemExit("SHA-256 mismatch for " + name + ": expected " + expected + ", got " + actual)
     dst = root / name
     if dst.exists(): shutil.rmtree(dst)
-    with tarfile.open(tar_p, "r:gz") as tf: tf.extractall(root, filter="data")' "$PKGS_DIR" "$PKGS_DIR/interviewbuddy-codekit.tar.gz" "$PKGS_DIR/interviewbuddy-cli.tar.gz"
+    with tarfile.open(tar_p, "r:gz") as tf: tf.extractall(root, filter="data")' "$PKGS_DIR" "$PKGS_DIR/edge-bundle-manifest.json" "$PKGS_DIR/interviewbuddy-codekit.tar.gz" "$PKGS_DIR/interviewbuddy-cli.tar.gz"
     if "$VENV_DIR/bin/python" -c "import httpx, rich, pydantic, websockets" >/dev/null 2>&1; then
         "$VENV_DIR/bin/python" -m pip install --disable-pip-version-check --no-deps --force-reinstall "$PKGS_DIR/codekit" "$PKGS_DIR/cli" || \
         "$VENV_DIR/bin/python" -m pip install --disable-pip-version-check --upgrade --force-reinstall "$PKGS_DIR/codekit" "$PKGS_DIR/cli"
@@ -355,32 +313,48 @@ for name, tar_p in (("codekit", sys.argv[2]), ("cli", sys.argv[3])):
     fi
 fi
 
-ln -sf "$VENV_DIR/bin/interviewbuddy" "$BIN_DIR/interviewbuddy"
-case ":$PATH:" in
+INSTALLED_BIN="$BIN_DIR/interviewbuddy"
+ln -sf "$VENV_DIR/bin/interviewbuddy" "$INSTALLED_BIN"
+if [ ! -x "$INSTALLED_BIN" ]; then
+    INSTALLED_BIN="$VENV_DIR/bin/interviewbuddy"
+fi
+if [ ! -x "$INSTALLED_BIN" ]; then
+    echo "Error: installed interviewbuddy executable not found at $BIN_DIR/interviewbuddy." >&2
+    exit 1
+fi
+
+printf '[InterviewBuddy] Installed CLI -> %s (server: %s)\\n' "$INSTALLED_BIN" "$SERVER_URL"
+case ":${{PATH:-}}:" in
     *":$BIN_DIR:"*) ;;
-    *) export PATH="$BIN_DIR:$PATH" ;;
+    *) printf '[InterviewBuddy] Tip: add %s to your shell PATH, or invoke "%s" directly.\\n' "$BIN_DIR" "$INSTALLED_BIN" ;;
 esac
 
-printf '[InterviewBuddy] Installed CLI -> %s/interviewbuddy (server: %s)\\n' "$BIN_DIR" "$SERVER_URL"
-
 if [ -n "${{IB_PAIR_CODE:-}}" ]; then
-    "$BIN_DIR/interviewbuddy" pair "$IB_PAIR_CODE" --server "$SERVER_URL" && "$BIN_DIR/interviewbuddy" daemon restart
+    "$INSTALLED_BIN" pair "$IB_PAIR_CODE" --server "$SERVER_URL" && "$INSTALLED_BIN" daemon restart
 else
-    if "$BIN_DIR/interviewbuddy" daemon status 2>/dev/null | grep -Eq '"running"[[:space:]]*:[[:space:]]*true'; then
+    if "$INSTALLED_BIN" daemon status 2>/dev/null | grep -Eq '"running"[[:space:]]*:[[:space:]]*true'; then
         printf '[InterviewBuddy] Active daemon detected; restarting to apply updated CLI...\\n'
-        "$BIN_DIR/interviewbuddy" daemon restart >/dev/null 2>&1 || true
+        "$INSTALLED_BIN" daemon restart >/dev/null 2>&1 || true
     fi
 fi
 """
 
 
 __all__ = [
+    "ARTIFACT_FILENAMES",
+    "CLI_ARTIFACTS_ENV_VAR",
+    "DEFAULT_CONTAINER_ARTIFACTS_DIR",
     "DEFAULT_PUBLIC_ORIGIN",
+    "MANIFEST_FILENAME",
+    "build_cli_artifacts_dir",
     "build_local_package_tarball",
     "build_pairing_commands",
+    "clear_artifact_caches",
     "compute_package_source_fingerprint",
     "get_edge_bundle_manifest",
+    "load_verified_artifacts_from_dir",
     "normalize_server_origin",
     "render_install_ps1",
     "render_install_sh",
+    "resolve_cli_artifacts_dir",
 ]

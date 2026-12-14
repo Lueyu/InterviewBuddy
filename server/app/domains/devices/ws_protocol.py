@@ -15,6 +15,18 @@ from app.domains.devices.task_kinds import scrub_payload_secrets
 PolicyMode = Literal["ask", "workspace", "global"]
 ApprovalTier = Literal["workspace", "ask"]
 ApprovalDecision = Literal["allow_once", "deny"]
+ApprovalStatus = Literal[
+    "pending",
+    "approved_by_user",
+    "delivered",
+    "acked",
+    "executed",
+    "denied",
+    "delivery_failed",
+    "outcome_unknown",
+    "expired",
+    "expired_on_disconnect",
+]
 RpcMethod = Literal[
     "call_local_plugin",
     "fast_search",
@@ -211,8 +223,16 @@ class PendingAskApproval:
     request_id: str | None
     created_at: datetime
     expires_at: datetime
-    status: Literal["pending", "approved", "denied", "expired"] = "pending"
+    connection_epoch: int = 1
+    conn_token: str = ""
+    status: ApprovalStatus = "pending"
     decision: ApprovalDecision | None = None
+    user_decided_at: datetime | None = None
+    delivered_at: datetime | None = None
+    acked_at: datetime | None = None
+    executed_at: datetime | None = None
+    delivery_error: str | None = None
+    replay_allowed: bool = False
 
     def serialize(self) -> dict[str, Any]:
         return {
@@ -224,10 +244,19 @@ class PendingAskApproval:
             "target_summary": self.target_summary,
             "scope_key": self.scope_key,
             "request_id": self.request_id,
+            "connection_epoch": self.connection_epoch,
             "status": self.status,
+            "lifecycle_state": self.status,
             "decision": self.decision,
+            "executed": self.status == "executed",
+            "replay_allowed": self.replay_allowed,
+            "delivery_error": self.delivery_error,
             "created_at": self.created_at.isoformat(),
             "expires_at": self.expires_at.isoformat(),
+            "user_decided_at": self.user_decided_at.isoformat() if self.user_decided_at else None,
+            "delivered_at": self.delivered_at.isoformat() if self.delivered_at else None,
+            "acked_at": self.acked_at.isoformat() if self.acked_at else None,
+            "executed_at": self.executed_at.isoformat() if self.executed_at else None,
         }
 
 
@@ -240,6 +269,7 @@ class EdgeWsConnection:
     device_name: str
     send_json: Callable[[dict[str, Any]], Awaitable[None]]
     close_ws: Callable[[int, str], Awaitable[None]]
+    connection_epoch: int = 1
     policy_mode: PolicyMode = "workspace"
     authorized_roots: list[str] = field(default_factory=list)
     capabilities: list[str] = field(default_factory=list)
@@ -263,6 +293,7 @@ class PendingRpc:
     conn_token: str
     device_id: int
     future: asyncio.Future[dict[str, Any]]
+    connection_epoch: int = 1
     on_progress: Callable[[dict[str, Any]], Any] | None = None
     on_stream: Callable[[dict[str, Any]], Any] | None = None
 
@@ -270,6 +301,7 @@ class PendingRpc:
 __all__ = [
     "ASK_APPROVAL_TTL_SECONDS",
     "ApprovalDecision",
+    "ApprovalStatus",
     "ApprovalTier",
     "EdgeWsConnection",
     "FORBIDDEN_PLUGIN_CODE_KEYS",
@@ -294,6 +326,7 @@ __all__ = [
 
 def snapshot_meta(conn: EdgeWsConnection) -> dict[str, Any]:
     return {
+        "connection_epoch": conn.connection_epoch,
         "policy_mode": conn.policy_mode, "authorized_roots": list(conn.authorized_roots),
         "protocol_version": conn.protocol_version, "rpc_methods": list(conn.rpc_methods),
         "managed_repos": list(conn.managed_repos),

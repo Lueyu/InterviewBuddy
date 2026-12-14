@@ -11,16 +11,19 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import PlainTextResponse, Response
 from fastapi.staticfiles import StaticFiles
+from sqlalchemy import text
 from starlette.exceptions import HTTPException
 
 from app.entrypoints import personal_startup as _personal_startup  # noqa: F401, I001 (preflight before runtime imports)
+from app.entrypoints.runtime_assembly import register_runtime_hooks
 from app.ai.harness.registry import ensure_plugins_bootstrapped
+from app.ai.harness.tools.registry import ensure_default_tools_bootstrapped
 from app.ai.rag.knowledge_indexer import (
     recover_interrupted_knowledge_jobs,
     shutdown_knowledge_tasks,
 )
 from app.ai.rsi.overrides import refresh_active_tier1_experiments, run_tier1_override_refresher
-from app.ai.telemetry.http_middleware import RequestContextMiddleware, configure_logging
+from app.ai.telemetry.http_middleware import RequestContextMiddleware, configure_logging, get_logger
 from app.api import metrics as metrics_api
 from app.api.errors import ErrorBoundary, install_error_handlers
 from app.api.input_boundary import JsonInputBoundary
@@ -123,22 +126,35 @@ async def lifespan(app: FastAPI):
     rsi_override_refresher = None
     rag_warmup_task = None
     try:
-        ensure_plugins_bootstrapped()
+        register_runtime_hooks()
+        bootstrapped_reg = ensure_plugins_bootstrapped()
+        if bootstrapped_reg is not None:
+            ensure_default_tools_bootstrapped()
         set_device_lookup_hook(lookup_workspace_devices)
         get_settings().require_secure_personal_startup()
-        # 模型定义用于启动建表；部署入口也会执行 migrations/*.sql。
+        # 模型定义用于启动建表；部署入口另以单写 advisory lock 执行版本化 migrations/*.sql。
         async with engine.begin() as conn:
+            if getattr(getattr(conn, "dialect", None), "name", None) == "postgresql" and hasattr(conn, "execute"):
+                await conn.execute(text("SELECT pg_advisory_xact_lock(2026121402)"))
             await conn.run_sync(Base.metadata.create_all)
         try:
             async with SessionLocal() as rsi_session:
                 await refresh_active_tier1_experiments(rsi_session)
-        except Exception:
-            pass
+        except Exception as exc:
+            get_logger("interviewbuddy.lifecycle").warning(
+                "lifecycle.degraded",
+                stage="startup_rsi_refresh",
+                reason_code=type(exc).__name__,
+            )
         try:
             await ensure_oss_local_bootstrap()
             await require_normal()
-        except RecoveryBlocked:
-            pass  # Health remains available, but no recovered work is resumed.
+        except RecoveryBlocked as exc:
+            get_logger("interviewbuddy.lifecycle").warning(
+                "lifecycle.recovery_blocked",
+                stage="startup_recovery_gate",
+                reason_code=getattr(exc, "code", None) or "RECOVERY_QUARANTINED",
+            )  # Health remains available, but no recovered work is resumed.
         else:
             await question_generation.recover_interrupted()
             await project_analysis.recover_interrupted()
@@ -168,26 +184,49 @@ async def lifespan(app: FastAPI):
                             await warm_session.commit()
                 except asyncio.CancelledError:
                     raise
-                except Exception:
-                    pass
+                except Exception as exc:
+                    get_logger("interviewbuddy.lifecycle").warning(
+                        "lifecycle.degraded",
+                        stage="startup_rag_warmup",
+                        reason_code=type(exc).__name__,
+                    )
 
             rag_warmup_task = asyncio.create_task(_warm_library_indexes())
         yield
     finally:
-        for bg_task in (podcast_worker, rsi_override_refresher, rag_warmup_task):
+        for stage_name, bg_task in (
+            ("shutdown_podcast_worker", podcast_worker),
+            ("shutdown_rsi_refresher", rsi_override_refresher),
+            ("shutdown_rag_warmup", rag_warmup_task),
+        ):
             if bg_task is not None:
                 bg_task.cancel()
-                with suppress(asyncio.CancelledError):
+                try:
                     await bg_task
-        await asyncio.gather(
-            shutdown_live_exam_tasks(),
-            shutdown_active_generations(),
-            shutdown_knowledge_tasks(),
-            mcp_http.shutdown_mcp_http_managers(),
-            bank.shutdown_import_tasks(),
-            question_generation.shutdown_generation_tasks(),
-            return_exceptions=True,
+                except asyncio.CancelledError:
+                    pass
+                except Exception as exc:
+                    get_logger("interviewbuddy.lifecycle").warning(
+                        "lifecycle.shutdown_degraded",
+                        stage=stage_name,
+                        reason_code=type(exc).__name__,
+                    )
+        shutdown_steps = (
+            ("shutdown_live_exam_tasks", shutdown_live_exam_tasks()),
+            ("shutdown_study_generations", shutdown_active_generations()),
+            ("shutdown_knowledge_tasks", shutdown_knowledge_tasks()),
+            ("shutdown_mcp_http_managers", mcp_http.shutdown_mcp_http_managers()),
+            ("shutdown_bank_import_tasks", bank.shutdown_import_tasks()),
+            ("shutdown_question_generation_tasks", question_generation.shutdown_generation_tasks()),
         )
+        shutdown_results = await asyncio.gather(*(coro for _, coro in shutdown_steps), return_exceptions=True)
+        for (stage_name, _), outcome in zip(shutdown_steps, shutdown_results):
+            if isinstance(outcome, BaseException):
+                get_logger("interviewbuddy.lifecycle").warning(
+                    "lifecycle.shutdown_degraded",
+                    stage=stage_name,
+                    reason_code=type(outcome).__name__,
+                )
         await close_model_clients()
         await engine.dispose()
         if win_exception_handler is not None and loop.get_exception_handler() is win_exception_handler:
@@ -272,6 +311,7 @@ app.include_router(voice_mock.router, prefix="/api/v1")
 app.include_router(debrief.router, prefix="/api/v1")
 app.include_router(mcp_http.router)
 app.include_router(metrics_api.router)
+register_runtime_hooks()
 set_device_lookup_hook(lookup_workspace_devices)
 
 

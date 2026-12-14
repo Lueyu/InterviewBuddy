@@ -41,8 +41,10 @@ os.environ["GITHUB_TOKEN"] = ""
 os.environ["PORTAL_AUTO_MERGE"] = "false"
 os.environ.setdefault("LOG_FILE", "")
 
+from app.entrypoints.runtime_assembly import register_runtime_hooks  # noqa: E402
 from app.models import Base, Exam, ImportSession, Question, Workspace  # noqa: E402
 
+register_runtime_hooks()
 _schema_ready = False
 
 

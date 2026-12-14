@@ -14,22 +14,39 @@ import math
 import re as _re
 from typing import Any
 
+from app.ai.telemetry.http_middleware import get_logger
 from app.platform.i18n.generation import with_output_language
 from app.platform.i18n.core import Locale
 
 
 _GRADING_CACHE_HOOKS: tuple[Any, Any] | None = None
 
+
 def register_grading_cache_hooks(lookup_fn: Any, store_fn: Any) -> None:
     global _GRADING_CACHE_HOOKS
+    if not (callable(lookup_fn) and callable(store_fn)):
+        raise ValueError("Grading cache hooks require callable lookup_fn and store_fn")
     _GRADING_CACHE_HOOKS = (lookup_fn, store_fn)
 
-def _get_grading_cache_hooks() -> tuple[Any, Any]:
+
+def has_grading_cache_hooks() -> bool:
+    return _GRADING_CACHE_HOOKS is not None
+
+
+def clear_grading_cache_hooks() -> None:
+    global _GRADING_CACHE_HOOKS
+    _GRADING_CACHE_HOOKS = None
+
+
+def _get_grading_cache_hooks() -> tuple[Any, Any] | None:
     if _GRADING_CACHE_HOOKS is None:
-        import importlib
-        mod = importlib.import_module('app.domains.assessment.grading.cache')
-        register_grading_cache_hooks(mod.lookup_cached_judgement, mod.store_cached_judgement)
-    return _GRADING_CACHE_HOOKS  # type: ignore[return-value]
+        get_logger("interviewbuddy.rubric_judge").warning(
+            "rubric_judge.degraded",
+            stage="grading_cache_lookup",
+            reason_code="GRADING_CACHE_HOOKS_UNREGISTERED",
+        )
+        return None
+    return _GRADING_CACHE_HOOKS
 
 JUDGE_SYSTEM = """你是严格、可解释的 AI 工程面试评分官。根据「题目、评分要点(rubric)、候选人作答」独立打分。
 
@@ -173,7 +190,8 @@ async def judge_frozen_answer(adapter, *, question_id, answer_revision_id, title
                               rubric, text, llm_config=None, timeout=90.0, repair_diagnostic=None,
                               trace=None, session=None, span_name=None, language: Locale | None = None,
                               billing_scope=None, use_cache: bool = False, cache_factory=None,
-                              question_version: str | None = None):
+                              question_version: str | None = None,
+                              cache_hooks: tuple[Any, Any] | None = None):
     """Strict queue entry point. No retries, fallback, silent truncation or DB writes."""
     import asyncio
     import hashlib
@@ -190,22 +208,25 @@ async def judge_frozen_answer(adapter, *, question_id, answer_revision_id, title
     if rubric['question_id'] != question_id or not isinstance(text, str):
         raise AssessmentJudgeError('INVALID_SCHEMA', '题目身份或原始答案类型无效')
     ws_cache_id = getattr(billing_scope, 'workspace_id', None) if billing_scope is not None else None
+    active_cache_hooks: tuple[Any, Any] | None = None
     if use_cache and not repair_diagnostic and isinstance(llm_config, dict):
-        lookup_fn, _ = _get_grading_cache_hooks()
-        cached = await lookup_fn(
-            workspace_id=ws_cache_id,
-            question_id=question_id,
-            answer_revision_id=answer_revision_id,
-            title=title,
-            rubric=rubric,
-            text=text,
-            cfg=llm_config,
-            language=language,
-            question_version=question_version,
-            factory=cache_factory,
-        )
-        if cached is not None:
-            return cached
+        active_cache_hooks = cache_hooks if cache_hooks is not None else _get_grading_cache_hooks()
+        if active_cache_hooks is not None:
+            lookup_fn, _ = active_cache_hooks
+            cached = await lookup_fn(
+                workspace_id=ws_cache_id,
+                question_id=question_id,
+                answer_revision_id=answer_revision_id,
+                title=title,
+                rubric=rubric,
+                text=text,
+                cfg=llm_config,
+                language=language,
+                question_version=question_version,
+                factory=cache_factory,
+            )
+            if cached is not None:
+                return cached
     # The original legacy reference stays in the frozen rubric for inspection.
     # Its unreviewed prose is not an additional source of scoring requirements.
     scoring_rubric = {**rubric, 'reference_standard': {k: v for k, v in rubric['reference_standard'].items()
@@ -285,8 +306,8 @@ async def judge_frozen_answer(adapter, *, question_id, answer_revision_id, title
         value = validate_judgement(parsed, rubric=rubric, text=text, question_id=question_id, answer_revision_id=answer_revision_id)
         meta['elapsed_ms'] = int((time.perf_counter() - started) * 1000)
         out_payload = {**value, 'usage': usage, 'request_meta': meta, 'raw_response': raw_response}
-        if use_cache and not repair_diagnostic and isinstance(llm_config, dict):
-            _, store_fn = _get_grading_cache_hooks()
+        if use_cache and not repair_diagnostic and isinstance(llm_config, dict) and active_cache_hooks is not None:
+            _, store_fn = active_cache_hooks
             await store_fn(
                 workspace_id=ws_cache_id,
                 question_id=question_id,

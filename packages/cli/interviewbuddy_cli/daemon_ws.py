@@ -14,6 +14,7 @@ import logging
 import os
 import random
 import re
+import shutil
 import signal
 import subprocess
 import sys
@@ -110,6 +111,31 @@ _CLONE_SLUG_HASH_RE = re.compile(r"-[0-9a-fA-F]{10}$")
 _MAX_SLICE_LINES = 150
 _MAX_SLICES_PER_CALL = 12
 _MAX_FILE_READ_BYTES = 2_000_000
+
+
+def probe_docker_available(*, timeout_s: float = 2.0) -> bool:
+    """Actively probe whether a usable local Docker daemon is reachable for `sandbox_run`."""
+    docker_bin = shutil.which("docker")
+    if not docker_bin:
+        return False
+    try:
+        creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if sys.platform == "win32" else 0
+        proc = subprocess.run(
+            [docker_bin, "info", "--format", "{{.ServerVersion}}"],
+            capture_output=True,
+            text=True,
+            timeout=timeout_s,
+            shell=False,
+            creationflags=creationflags,
+        )
+        return proc.returncode == 0 and bool((proc.stdout or "").strip())
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def probe_git_available() -> bool:
+    """Check whether `git` executable is available on this host."""
+    return bool(shutil.which("git"))
 
 
 def _utc_iso() -> str:
@@ -210,6 +236,8 @@ class EdgeDaemonWsClient:
         upgrade_http_client: Any = None,
         upgrade_pip_installer: Callable[[Path, Path], dict[str, Any]] | None = None,
         local_agent_llm_caller: LocalLlmCaller | None = None,
+        docker_probe: Callable[[], bool] | None = None,
+        git_probe: Callable[[], bool] | None = None,
     ) -> None:
         self.ib_home = ensure_ib_layout(ib_home)
         cfg = load_config(self.ib_home)
@@ -231,10 +259,14 @@ class EdgeDaemonWsClient:
         self._upgrade_http_client = upgrade_http_client
         self._upgrade_pip_installer = upgrade_pip_installer
         self._local_agent_llm_caller = local_agent_llm_caller
+        self._docker_probe = docker_probe or probe_docker_available
+        self._git_probe = git_probe or probe_git_available
         self._process_started_at = _utc_iso()
         self.plugin_host = LocalPluginHost(self.ib_home, home_dir=self.home_dir)
 
         self._ws: Any = None
+        self._connection_epoch: int | None = None
+        self._local_connect_seq: int = 0
         self._send_lock = asyncio.Lock()
         self._drain_lock = asyncio.Lock()
         self._upgrade_lock = asyncio.Lock()
@@ -244,7 +276,7 @@ class EdgeDaemonWsClient:
         self._connected_event = asyncio.Event()
         self._hello_ack_event = asyncio.Event()
         self._stop_event = asyncio.Event()
-        self._pending_approvals: dict[str, asyncio.Future[str]] = {}
+        self._pending_approvals: dict[str, dict[str, Any]] = {}
         self._cloud_plugin_policies: dict[str, dict[str, Any]] = {}
         self._index_cache: dict[str, tuple[float, RepoStructuralIndex]] = {}
         self._active_tasks: set[asyncio.Task[Any]] = set()
@@ -289,10 +321,28 @@ class EdgeDaemonWsClient:
         pol_status = get_policy_status(self.ib_home)
         roots = [f"{r['alias']}:{Path(r['path']).name}" for r in pol_status["authorized_roots"]]
         managed = [r["alias"] for r in list_managed_repos(self.ib_home, home_dir=self.home_dir)]
+        docker_ok = bool(self._docker_probe())
+        git_ok = bool(self._git_probe())
+        advertised_methods = set(SUPPORTED_RPC_METHODS)
+        if not docker_ok:
+            advertised_methods.discard("sandbox_run")
+        capabilities = [
+            "codekit",
+            "wss",
+            "local_plugins",
+            "local_llm_proxy",
+            "heterogeneous_docs",
+            "readonly_exec",
+            "source_disclosure_v1",
+        ]
+        if git_ok:
+            capabilities.append("git")
+        if docker_ok:
+            capabilities.append("docker")
         return {
             "type": "hello",
             "protocol_version": PROTOCOL_VERSION,
-            "rpc_methods": sorted(SUPPORTED_RPC_METHODS),
+            "rpc_methods": sorted(advertised_methods),
             "cli_fingerprint": PROCESS_BUNDLE_FINGERPRINTS["cli_fingerprint"],
             "codekit_fingerprint": PROCESS_BUNDLE_FINGERPRINTS["codekit_fingerprint"],
             "combined_fingerprint": PROCESS_COMBINED_FINGERPRINT,
@@ -300,16 +350,7 @@ class EdgeDaemonWsClient:
             "policy_mode": pol_status["policy_mode"],
             "authorized_roots": roots,
             "managed_repos": managed,
-            "capabilities": [
-                "codekit",
-                "git",
-                "wss",
-                "local_plugins",
-                "local_llm_proxy",
-                "heterogeneous_docs",
-                "readonly_exec",
-                "source_disclosure_v1",
-            ],
+            "capabilities": sorted(capabilities),
             "plugins": self.plugin_host.export_public_manifests(),
             "local_models": list_local_model_descriptors(self.keychain),
         }
@@ -408,6 +449,8 @@ class EdgeDaemonWsClient:
             **_ws_connect_extra_kwargs(self.ws_url),
         ) as ws:
             self._ws = ws
+            self._connection_epoch = None
+            self._local_connect_seq += 1
             self._connected_event.set()
             await self._send_json(self._build_hello_frame())
             self._prewarm_authorized_indexes()
@@ -419,11 +462,14 @@ class EdgeDaemonWsClient:
                 raw = await asyncio.wait_for(ws.recv(), timeout=max(0.5, deadline - time.monotonic()))
                 msg = json.loads(raw)
                 mtype = msg.get("type")
-                if mtype == "ping":
+                if mtype == "welcome":
+                    self._record_server_epoch(msg)
+                elif mtype == "ping":
                     await self._send_json({"type": "pong", "nonce": msg.get("nonce"), "ts_ms": msg.get("ts_ms")})
                 elif mtype == "pong":
                     got_pong = True
                 elif mtype == "hello_ack":
+                    self._record_server_epoch(msg)
                     ack = msg
                     self._hello_ack_event.set()
                 elif mtype == "error":
@@ -448,9 +494,12 @@ class EdgeDaemonWsClient:
                 self._connected_event.clear()
                 self._hello_ack_event.clear()
                 self._ws = None
-                for fut in list(self._pending_approvals.values()):
-                    if not fut.done():
-                        fut.set_result("deny")
+                self._connection_epoch = None
+                self._local_connect_seq += 1
+                for entry in list(self._pending_approvals.values()):
+                    fut = entry.get("future") if isinstance(entry, dict) else entry
+                    if fut is not None and not fut.done():
+                        fut.set_result("disconnected")
                 self._pending_approvals.clear()
 
             if self._stop_event.is_set():
@@ -496,6 +545,8 @@ class EdgeDaemonWsClient:
             **_ws_connect_extra_kwargs(self.ws_url),
         ) as ws:
             self._ws = ws
+            self._connection_epoch = None
+            self._local_connect_seq += 1
             self._connected_event.set()
             pol = get_policy_status(self.ib_home)
             now_iso = _utc_iso()
@@ -546,12 +597,48 @@ class EdgeDaemonWsClient:
                 with suppress(asyncio.CancelledError):
                     await stop_waiter
 
+    def _record_server_epoch(self, msg: Mapping[str, Any]) -> None:
+        raw_epoch = msg.get("connection_epoch")
+        if isinstance(raw_epoch, int) and not isinstance(raw_epoch, bool) and raw_epoch >= 1:
+            self._connection_epoch = raw_epoch
+
+    async def _send_approval_ack(
+        self,
+        *,
+        approval_id: str,
+        request_id: str | None,
+        accepted: bool,
+        decision: str | None = None,
+        reason: str | None = None,
+    ) -> None:
+        if self._ws is None:
+            return
+        frame: dict[str, Any] = {
+            "type": "ask_approval_ack",
+            "approval_id": approval_id,
+            "accepted": bool(accepted),
+        }
+        if request_id:
+            frame["request_id"] = request_id
+        if self._connection_epoch is not None:
+            frame["connection_epoch"] = self._connection_epoch
+        if decision is not None:
+            frame["decision"] = decision
+        if reason is not None:
+            frame["reason"] = reason
+        with suppress(Exception):
+            await self._send_json(frame)
+
     async def _dispatch_incoming_frame(self, msg: dict[str, Any]) -> None:
         mtype = str(msg.get("type") or "")
+        if mtype == "welcome":
+            self._record_server_epoch(msg)
+            return
         if mtype == "ping":
             await self._send_json({"type": "pong", "nonce": msg.get("nonce"), "ts_ms": msg.get("ts_ms")})
             return
         if mtype == "hello_ack":
+            self._record_server_epoch(msg)
             for p_ov in msg.get("plugin_policies") or ():
                 if isinstance(p_ov, dict) and p_ov.get("plugin_id"):
                     self._cloud_plugin_policies[str(p_ov["plugin_id"])] = dict(p_ov)
@@ -570,7 +657,63 @@ class EdgeDaemonWsClient:
         if mtype == "ask_approval_decision":
             appr_id = str(msg.get("approval_id") or "")
             decision = str(msg.get("decision") or "deny")
-            fut = self._pending_approvals.pop(appr_id, None)
+            entry = self._pending_approvals.get(appr_id)
+            if entry is None:
+                await self._send_approval_ack(
+                    approval_id=appr_id,
+                    request_id=str(msg.get("request_id") or "") or None,
+                    accepted=False,
+                    reason="UNKNOWN_OR_EXPIRED_APPROVAL",
+                )
+                return
+            bound_req_id = entry.get("request_id")
+            bound_epoch = entry.get("connection_epoch")
+            bound_seq = entry.get("local_seq")
+            frame_epoch = msg.get("connection_epoch")
+            frame_req_id = str(msg.get("request_id") or "").strip() or None
+            frame_device_id = msg.get("device_id")
+
+            if bound_seq != self._local_connect_seq:
+                await self._send_approval_ack(
+                    approval_id=appr_id, request_id=bound_req_id, accepted=False, reason="APPROVAL_EPOCH_MISMATCH"
+                )
+                return
+            if frame_device_id is not None and self.device_id is not None and str(frame_device_id) != str(self.device_id):
+                await self._send_approval_ack(
+                    approval_id=appr_id, request_id=bound_req_id, accepted=False, reason="APPROVAL_DEVICE_MISMATCH"
+                )
+                return
+            if frame_req_id and bound_req_id and frame_req_id != bound_req_id:
+                await self._send_approval_ack(
+                    approval_id=appr_id, request_id=bound_req_id, accepted=False, reason="APPROVAL_REQUEST_MISMATCH"
+                )
+                return
+            expected_epoch = bound_epoch if bound_epoch is not None else self._connection_epoch
+            if expected_epoch is not None:
+                if (
+                    isinstance(frame_epoch, bool)
+                    or not isinstance(frame_epoch, int)
+                    or frame_epoch != expected_epoch
+                    or (self._connection_epoch is not None and frame_epoch != self._connection_epoch)
+                ):
+                    await self._send_approval_ack(
+                        approval_id=appr_id, request_id=bound_req_id, accepted=False, reason="APPROVAL_EPOCH_MISMATCH"
+                    )
+                    return
+            elif frame_epoch is not None and (isinstance(frame_epoch, bool) or not isinstance(frame_epoch, int) or frame_epoch < 1):
+                await self._send_approval_ack(
+                    approval_id=appr_id, request_id=bound_req_id, accepted=False, reason="APPROVAL_EPOCH_MISMATCH"
+                )
+                return
+
+            self._pending_approvals.pop(appr_id, None)
+            await self._send_approval_ack(
+                approval_id=appr_id,
+                request_id=bound_req_id,
+                accepted=True,
+                decision=decision,
+            )
+            fut = entry.get("future")
             if fut is not None and not fut.done():
                 fut.set_result(decision)
             return
@@ -603,23 +746,37 @@ class EdgeDaemonWsClient:
         scope_key: str,
     ) -> tuple[bool, str | None]:
         approval_id = f"appr_{uuid4().hex[:14]}"
+        bound_epoch = self._connection_epoch
+        bound_seq = self._local_connect_seq
         fut: asyncio.Future[str] = asyncio.get_running_loop().create_future()
-        self._pending_approvals[approval_id] = fut
+        self._pending_approvals[approval_id] = {
+            "future": fut,
+            "request_id": request_id,
+            "connection_epoch": bound_epoch,
+            "local_seq": bound_seq,
+        }
         try:
-            await self._send_json(
-                {
-                    "type": "ask_approval_request",
-                    "approval_id": approval_id,
-                    "device_id": self.device_id,
-                    "request_id": request_id,
-                    "action_kind": action_kind,
-                    "target_summary": scrub_outbound_payload(target_summary)[:320],
-                    "scope_key": scrub_outbound_payload(scope_key)[:200],
-                    "expires_in_s": int(self.ask_timeout_seconds),
-                }
-            )
+            req_frame: dict[str, Any] = {
+                "type": "ask_approval_request",
+                "approval_id": approval_id,
+                "device_id": self.device_id,
+                "request_id": request_id,
+                "action_kind": action_kind,
+                "target_summary": scrub_outbound_payload(target_summary)[:320],
+                "scope_key": scrub_outbound_payload(scope_key)[:200],
+                "expires_in_s": int(self.ask_timeout_seconds),
+            }
+            if bound_epoch is not None:
+                req_frame["connection_epoch"] = bound_epoch
+            await self._send_json(req_frame)
             decision = await asyncio.wait_for(fut, timeout=self.ask_timeout_seconds)
+            if decision == "disconnected":
+                return False, "APPROVAL_EXPIRED_ON_DISCONNECT"
             if decision == "allow_once":
+                if self._local_connect_seq != bound_seq or (
+                    bound_epoch is not None and self._connection_epoch != bound_epoch
+                ):
+                    return False, "APPROVAL_EPOCH_MISMATCH"
                 return True, None
             return False, "USER_DENIED_LOCAL_READ"
         except asyncio.TimeoutError:
@@ -660,6 +817,22 @@ class EdgeDaemonWsClient:
         request_id = str(frame.get("request_id") or "")
         method = str(frame.get("method") or "")
         params = frame.get("params") if isinstance(frame.get("params"), Mapping) else {}
+        frame_epoch = frame.get("connection_epoch")
+        if (
+            self._connection_epoch is not None
+            and frame_epoch is not None
+            and (isinstance(frame_epoch, bool) or frame_epoch != self._connection_epoch)
+        ):
+            await self._send_json(
+                {
+                    "type": "rpc_error",
+                    "request_id": request_id,
+                    "connection_epoch": self._connection_epoch,
+                    "error_code": "CONNECTION_EPOCH_MISMATCH",
+                    "message": "RPC connection_epoch mismatch; ignoring stale-epoch frame.",
+                }
+            )
+            return
         if method in REMOTE_LOCAL_ONLY_METHODS:
             error = _local_action_required()
             await self._send_json({"type": "rpc_error", "request_id": request_id,
@@ -759,13 +932,14 @@ class EdgeDaemonWsClient:
                 )
                 return
 
-            await self._send_json(
-                {
-                    "type": "rpc_result",
-                    "request_id": request_id,
-                    "result": scrub_outbound_payload(result),
-                }
-            )
+            res_frame: dict[str, Any] = {
+                "type": "rpc_result",
+                "request_id": request_id,
+                "result": scrub_outbound_payload(result),
+            }
+            if self._connection_epoch is not None:
+                res_frame["connection_epoch"] = self._connection_epoch
+            await self._send_json(res_frame)
         except PrivacyBlocklistError as exc:
             await self._send_json(
                 {

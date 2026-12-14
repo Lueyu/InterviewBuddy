@@ -9,7 +9,7 @@ from typing import Annotated, Any, Literal
 from fastapi import APIRouter, BackgroundTasks, Body, Depends, File, Form, Header, HTTPException, Query, UploadFile
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.packs import resolve_pack_id_for_workspace
@@ -428,18 +428,31 @@ async def detail(
     principal: AuthenticatedPrincipal | None = Depends(get_workspace_principal),
 ):
     principal = principal if isinstance(principal, AuthenticatedPrincipal) else getattr(ws, "_auth_principal", None)
-    row = await owned(session, ws.id, session_id, lock=True)
-    expired = await expire_generations(session, session_id)
-    if expired.rowcount:
-        await session.commit()
+    row = await owned(session, ws.id, session_id, lock=False)
+    has_expired = await session.scalar(
+        select(StudyMessage.id)
+        .where(
+            StudyMessage.session_id == row.id,
+            StudyMessage.status == "generating",
+            StudyMessage.expires_at <= func.now(),
+        )
+        .limit(1)
+    )
+    if has_expired is not None:
+        expired = await expire_generations(session, session_id)
+        if expired.rowcount:
+            await session.commit()
     messages = (await session.scalars(select(StudyMessage).where(StudyMessage.session_id == row.id)
                             .order_by(StudyMessage.id).execution_options(populate_existing=True))).all()
     run = normalize_workflow(row.context.get("interview_workflow"))
     if run and run["id"] == "mock" and not run.get("run_id"):
-        run = mock_interview.initialize(run, messages[-1].id if messages else 0)
-        row.context = {**row.context, "interview_workflow": run}
-        row.updated_at = datetime.now(timezone.utc)
-        await session.commit()
+        row = await owned(session, ws.id, session_id, lock=True)
+        run = normalize_workflow(row.context.get("interview_workflow"))
+        if run and run["id"] == "mock" and not run.get("run_id"):
+            run = mock_interview.initialize(run, messages[-1].id if messages else 0)
+            row.context = {**row.context, "interview_workflow": run}
+            row.updated_at = datetime.now(timezone.utc)
+            await session.commit()
     reports = await session.scalars(
         select(Exam.id)
         .where(
@@ -785,346 +798,64 @@ async def send(session_id: int, body: NewMessage, tasks: BackgroundTasks, sessio
                accept_language: Annotated[str | None, Header()] = None,
                principal: AuthenticatedPrincipal | None = Depends(get_workspace_principal)):
     principal = principal if isinstance(principal, AuthenticatedPrincipal) else getattr(ws, "_auth_principal", None)
+    from app.api.v1.study_chat_accept import (
+        accept_turn_short_tx,
+        fail_turn_on_prep_error_tx,
+        finalize_turn_materials_tx,
+        prepare_turn_materials,
+    )
     from app.platform.security.chat_secret_guard import scrub_chat_secrets
 
     scrub_res = scrub_chat_secrets(body.content)
     if scrub_res.redacted:
         body = body.model_copy(update={"content": scrub_res.scrubbed_text})
     submitted_at = time.monotonic()
-    await workspace_lock(session, ws)
-    row = await owned(session, ws.id, session_id, lock=True)
-    _guard_voice_session(row)
-    await expire_generations(session, row.id)
-    messages = select(StudyMessage).where(StudyMessage.session_id == row.id)
-    existing = (await session.scalars(messages.where(StudyMessage.request_id == body.request_id)
-                                      .order_by(StudyMessage.id))).all()
-    if existing:
-        if len(existing) != 2 or body.request_id.startswith("voice:"):
-            raise HTTPException(409, "请使用新的消息编号。")
-        user, reply = existing
-        signature = (user.coach or {}).get("request")
-        same = signature == body.model_dump(exclude_none=True) if signature else (
-            (user.content, user.action, user.project_id) == (body.content, body.action, body.project_id))
-        if not same:
-            raise HTTPException(409, localized_message("errors.this_request_id_was_used_for_another_message"))
-        await session.commit()
-        return ticket(user.id, reply)
-    if row.status != "active":
-        raise HTTPException(409, localized_message("errors.resume_the_study_session_before_continuing"))
-    if await session.scalar(messages.where(StudyMessage.status == "generating").limit(1)):
-        raise HTTPException(409, localized_message("errors.a_reply_is_still_being_generated_wait_for_it"))
 
+    # Phase 1: Short transaction — validate, dedupe by (workspace_id, session_id, request_id),
+    # admit capacity, insert ticket, and COMMIT to release all workspace/session row locks.
+    replayed_ticket, plan = await accept_turn_short_tx(
+        session,
+        ws,
+        session_id,
+        body,
+        submitted_at=submitted_at,
+        accept_language=accept_language,
+        principal=principal,
+        scrub_res=scrub_res,
+        owned_fn=owned,
+        workspace_lock_fn=workspace_lock,
+        guard_voice_fn=_guard_voice_session,
+        check_project_fn=check_project,
+        check_exam_fn=check_exam,
+        mark_help_fn=mark_help,
+        ticket_fn=ticket,
+    )
+    if replayed_ticket is not None:
+        return replayed_ticket
+    assert plan is not None
+
+    # Phase 2: Slow material retrieval & optional external LLM wait strictly outside DB locks.
     try:
-        active_wf = normalize_workflow(row.context.get("interview_workflow"))
-        all_messages = (
-            await session.scalars(messages.order_by(StudyMessage.id).execution_options(populate_existing=True))
-        ).all()
-        workflow_binding = mock_interview.validate_turn(
-            active_wf,
-            body,
-            all_messages,
+        materials = await prepare_turn_materials(
+            session,
+            plan,
+            library_sources_fn=library_sources,
+            library_retrieval_trace_fn=library_retrieval_trace,
+            resolve_mock_signal_llm_fn=_resolve_mock_signal_llm,
         )
-    except ValueError as exc:
-        raise HTTPException(409, str(exc)) from exc
+    except Exception as exc:
+        await fail_turn_on_prep_error_tx(session, plan, exc)
+        raise
 
-    from app.ai.harness.workflow import (
-        evaluate_mock_turn_signals,
-        extract_mock_semantic_signals,
-        resolve_session_mode_on_send,
+    # Phase 3: Guarded writeback checking (attempt, accept_version, cancelled, lease).
+    return await finalize_turn_materials_tx(
+        session,
+        plan,
+        materials,
+        tasks,
+        generate_reply_fn=generate_reply,
+        ticket_fn=ticket,
     )
-
-    inferred_action = teaching_action(body.action, body.content)
-    if workflow_binding and body.purpose == "mock_answer" and active_wf:
-        prior_cs = mock_interview.live_conditional_state(active_wf, all_messages)
-        prior_texts = mock_interview.stage_prior_substantive_answers(active_wf, all_messages)
-        step_idx = int(active_wf["current"])
-        step_label = active_wf["steps"][step_idx]
-        stage_question = next(
-            (
-                m.content
-                for m in reversed(all_messages)
-                if m.id > active_wf.get("boundary_message_id", 0)
-                and m.role == "assistant"
-                and ((m.coach or {}).get("workflow") or {}).get("purpose") == "mock_question"
-                and ((m.coach or {}).get("workflow") or {}).get("step") == step_idx
-            ),
-            "",
-        )
-        is_owner_caller = principal.is_owner if isinstance(principal, AuthenticatedPrincipal) else True
-        sig_adapter, sig_cfg = await _resolve_mock_signal_llm(ws.id, is_owner=is_owner_caller)
-        sem_signals, sig_source = await extract_mock_semantic_signals(
-            body.content,
-            step_index=step_idx,
-            step_name=step_label,
-            question_context=stage_question,
-            prior_stage_answers=prior_texts,
-            adapter=sig_adapter,  # type: ignore[arg-type]
-            llm_config=sig_cfg,
-            billing_scope=BillingScope(ws.id, f"study_chat:{row.id}:mock_signals"),
-        )
-        ev = evaluate_mock_turn_signals(
-            body.content,
-            step_index=step_idx,
-            step_name=step_label,
-            completed_steps_count=len(active_wf.get("completed_steps", [])),
-            followup_count=int(prior_cs.get("followup_count", 0)) if prior_cs.get("step") == step_idx else 0,
-            hints_given=int(prior_cs.get("hints_given", 0)) if prior_cs.get("step") == step_idx else 0,
-            clarify_count=int(prior_cs.get("clarify_count", 0)) if prior_cs.get("step") == step_idx else 0,
-            prior_stage_answers=prior_texts,
-            semantic_signals=sem_signals,
-            signal_source=sig_source,
-        )
-        next_cs = {
-            "mode": "mock_adaptive",
-            "step": step_idx,
-            "transition": ev.transition,
-            "badge_code": ev.badge_code,
-            "signal_source": ev.signal_source,
-            "title_zh": ev.title_zh,
-            "title_en": ev.title_en,
-            "reason_zh": ev.reason_zh,
-            "reason_en": ev.reason_en,
-            "coach_title_zh": ev.coach_title_zh,
-            "coach_title_en": ev.coach_title_en,
-            "coach_reason_zh": ev.coach_reason_zh,
-            "coach_reason_en": ev.coach_reason_en,
-            "followup_count": ev.followup_count,
-            "hints_given": ev.hints_given,
-            "clarify_count": ev.clarify_count,
-            "allow_same_stage_reanswer": ev.allow_same_stage_reanswer,
-            "can_converge": ev.transition == "CONVERGE_TO_REPORT",
-            "signals": ev.signals,
-            "prompt_directive": ev.prompt_directive,
-        }
-        workflow_binding = {**workflow_binding, "conditional_state": next_cs}
-
-    skills = row.context["skill_ids"]
-    if not row.context["topic"] and not skills:
-        skills = await topic_skills(session, body.content)
-    sources = [*row.context["sources"], *await current_skill_sources(session, ws.id, skills)]
-    listing = workflow_binding is None and body.agent_role is not None and body.action == "explain" and body.agent_question_id is None
-    library_started_ms = round((time.monotonic() - submitted_at) * 1000, 2)
-    library = await library_sources(
-        session, ws.id, body.content, inventory=listing and is_library_inventory(body.content),
-        response_language=negotiated_language(accept_language) if accept_language else None,
-    )
-    library_finished_ms = round((time.monotonic() - submitted_at) * 1000, 2)
-    sources.extend(library["sources"])
-    library_trace = library_retrieval_trace(library["sources"], library_started_ms, library_finished_ms)
-    inventory = library["inventory"]
-    admission = await admit_generation(session, ws.id, is_eval=bool(getattr(ws, "is_eval", False))) if inventory is None else None
-    project_id = body.project_id if body.project_id is not None else row.context.get("project_id")
-    if not project_id and teaching_action(body.action, body.content) in ("project", "improve"):
-        available = (await session.execute(select(Project.id, Project.name).where(
-            Project.workspace_id == ws.id, Project.archived_at.is_(None)))).all()
-        named = [p.id for p in available if p.name.casefold() in body.content.casefold()]
-        project_id = named[0] if len(named) == 1 else available[0].id if len(available) == 1 else None
-        if project_id:
-            row.context = {**row.context, "project_id": project_id}
-    await check_project(session, ws.id, project_id)
-    if body.exam_id is not None:
-        await check_exam(session, ws.id, body.exam_id)
-    bound_exam_id = body.exam_id if body.exam_id is not None else row.context.get("active_exam_id")
-    if body.exam_id is not None or body.exam_order_no is not None:
-        bound_order_no = body.exam_order_no
-        row.context = {
-            **row.context,
-            "active_exam_id": bound_exam_id,
-            "active_question_order": bound_order_no,
-        }
-    else:
-        bound_order_no = row.context.get("active_question_order")
-    exam_review_binding = (
-        {
-            "exam_id": bound_exam_id,
-            "order_no": bound_order_no,
-            "review_mode": body.review_mode or "direct",
-            "rubric_criterion": body.rubric_criterion,
-        }
-        if bound_exam_id is not None
-        else None
-    )
-    parent = await session.scalar(messages.where(StudyMessage.status == "completed",
-        StudyMessage.project_id.is_not_distinct_from(project_id)).order_by(StudyMessage.id.desc()).limit(1))
-    for identifier in (body.parent_message_id, body.revision_of):
-        if identifier:
-            parent = await session.scalar(messages.where(StudyMessage.id == identifier))
-            if parent is None or parent.project_id != project_id or parent.status != "completed":
-                raise HTTPException(404, localized_message("errors.this_message_does_not_belong_to_the_current_conversation"))
-    if body.revision_of:
-        original_user = await session.scalar(messages.where(StudyMessage.request_id == parent.request_id,
-            StudyMessage.role == "user"))
-        if not original_user:
-            raise HTTPException(409, localized_message("errors.the_original_question_for_this_version_is_missing"))
-        anchor = (original_user.coach or {}).get("parent_message_id")
-        if body.parent_message_id and body.parent_message_id not in (anchor, original_user.id):
-            raise HTTPException(409, localized_message("errors.the_selected_parent_message_does_not_match_this_revision"))
-        if "parent_message_id" not in (original_user.coach or {}):
-            anchor = await session.scalar(select(StudyMessage.id).where(StudyMessage.session_id == row.id,
-                StudyMessage.id < original_user.id, StudyMessage.project_id.is_not_distinct_from(project_id),
-                StudyMessage.status == "completed").order_by(StudyMessage.id.desc()).limit(1))
-    else:
-        anchor = parent.id if parent else None
-    mode = body.mode or row.context.get("mode", "auto")
-    guide_source = None if workflow_binding else await mark_help(session, ws, row, body.content)
-    if body.agent_question_id is not None:
-        question = await visible_question(session, ws.id, body.agent_question_id)
-        if question is None:
-            raise HTTPException(404, localized_message("errors.question_not_found_362"))
-        await record_reference_exposure(session, ws, question, source="study_chat_explanation")
-        sources.append(excerpt("question", question.id, "题库原题与评分依据", {
-            "题目": question.title, "选项": question.options, "参考答案": question.answer_html,
-            "评分标准": question.rubric,
-        }, "question_material"))
-    if guide_source:
-        sources.append(guide_source)
-    if not row.context["topic"]:
-        row.context = {**row.context, "topic": body.content, "skill_ids": skills}
-        if row.title in {localized_message("session.new", "zh-CN"), localized_message("session.new", "en")}:
-            row.title = body.content[:80]
-    has_running_mock = bool(active_wf and active_wf.get("status") == "running")
-    row.active_mode = resolve_session_mode_on_send(
-        getattr(row, "active_mode", "free"),
-        explicit_action=body.action,
-        agent_role=body.agent_role,
-        project_id=project_id,
-        has_running_mock_workflow=has_running_mock,
-        content=body.content,
-        inferred_teaching_action=inferred_action,
-    )
-    row.updated_at = datetime.now(timezone.utc)
-    user = StudyMessage(session_id=row.id, role="user", action=body.action, content=body.content,
-                        project_id=project_id, request_id=body.request_id, status="completed",
-                        coach={"mode": mode, "agent_role": body.agent_role, "revision_of": body.revision_of, "parent_message_id": anchor,
-                               "request": body.model_dump(exclude_none=True)})
-    if workflow_binding:
-        user.coach = {**user.coach, "workflow": workflow_binding}
-    session.add(user)
-    await session.flush()
-    language = inventory["language"] if inventory is not None else request_language()
-    corr_id = current_correlation_id()
-    trace_hdr = current_trace_id()
-    coach = {
-        "mode": mode, "agent_role": body.agent_role, "response_language": language,
-        "parent_message_id": user.id, "revision_of": body.revision_of,
-        "trace": {"stage": "queued", "calls": [], "library_retrieval": library_trace,
-                  "request_id": body.request_id, "workspace_id": ws.id},
-        "_principal": {
-            "is_owner": bool(principal.is_owner) if isinstance(principal, AuthenticatedPrincipal) else False,
-            "account_id": principal.account_id if isinstance(principal, AuthenticatedPrincipal) else None,
-            "account_tier": str(getattr(principal, "account_tier", "standard") or "standard") if isinstance(principal, AuthenticatedPrincipal) else "standard",
-            "auth_method": str(getattr(principal, "auth_method", "pat") or "pat") if isinstance(principal, AuthenticatedPrincipal) else "pat",
-        },
-    }
-    if scrub_res.redacted:
-        coach["secret_redacted"] = {
-            "detected_kinds": list(scrub_res.detected_kinds),
-            "suggested_card_kind": scrub_res.suggested_card_kind,
-        }
-    if corr_id:
-        coach["trace"]["correlation_id"] = corr_id
-    if trace_hdr:
-        coach["trace"]["trace_id"] = trace_hdr
-    if isinstance(library.get("rag_diagnostics"), dict):
-        coach["trace"]["rag_diagnostics"] = library["rag_diagnostics"]
-    if admission is not None:
-        coach["trace"]["admission"] = admission
-        generation_event(coach["trace"], "accepted", 1)
-    if workflow_binding:
-        coach["workflow"] = workflow_binding
-    if exam_review_binding:
-        coach["exam_review"] = exam_review_binding
-    clean_body_model_id = (body.model_id or "").strip() or None
-    effective_model_id = clean_body_model_id or str((row.context or {}).get("active_model_id") or "").strip() or None
-    if effective_model_id:
-        coach["model_id"] = effective_model_id
-    if clean_body_model_id:
-        row.context = {**(row.context or {}), "active_model_id": clean_body_model_id}
-    cur_import = (row.context or {}).get("interview_import")
-    if isinstance(cur_import, dict) and cur_import.get("just_imported"):
-        row.context = {**(row.context or {}), "interview_import": {**cur_import, "just_imported": False}}
-    if body.disable_nl_project_bind:
-        coach["disable_nl_project_bind"] = True
-    from app.domains.study.builtin_skills import normalize_compatible_skills, parse_inline_slash_skills
-
-    merged_skills, dropped_skills = normalize_compatible_skills(
-        [*(body.active_skills or []), *([body.active_skill] if body.active_skill else []), *parse_inline_slash_skills(body.content)[0]]
-    )
-    if dropped_skills:
-        coach["trace"]["dropped_incompatible_skills"] = dropped_skills
-    if merged_skills:
-        coach["active_skills"] = merged_skills
-        coach["active_skill"] = merged_skills[0]
-    if isinstance(body.skill_params, dict) and body.skill_params:
-        coach["skill_params"] = dict(body.skill_params)
-    if isinstance(body.skill_params_map, dict) and body.skill_params_map:
-        coach["skill_params_map"] = {str(k): dict(v) for k, v in body.skill_params_map.items() if isinstance(v, dict)}
-    if isinstance(body.authorized_folder, dict) and isinstance(body.authorized_folder.get("files"), list):
-        from app.domains.study.authorized_folder import save_authorized_folder
-
-        try:
-            folder_meta = save_authorized_folder(
-                ws.id,
-                row.id,
-                str(body.authorized_folder.get("folder_name") or "local-folder"),
-                body.authorized_folder["files"],
-            )
-            row.context = {**(row.context or {}), "authorized_folder": folder_meta}
-        except ValueError as exc:
-            raise HTTPException(422, str(exc)) from exc
-    existing_pinned_ctx = [dict(c) for c in (row.context.get("pinned_contexts") or []) if isinstance(c, dict)]
-    incoming_ctx = [dict(c) for c in (body.context_attachments or []) if isinstance(c, dict)]
-    if incoming_ctx:
-        pinned_map = {f"{c.get('kind')}:{c.get('ref_id') or c.get('label')}": c for c in existing_pinned_ctx}
-        for c in incoming_ctx:
-            ck = f"{c.get('kind')}:{c.get('ref_id') or c.get('label')}"
-            if c.get("pinned"):
-                pinned_map[ck] = c
-            elif c.get("unpin"):
-                pinned_map.pop(ck, None)
-        existing_pinned_ctx = list(pinned_map.values())[:12]
-        row.context = {**row.context, "pinned_contexts": existing_pinned_ctx}
-    merged_ctx: list[dict] = []
-    seen_ctx_keys: set[str] = set()
-    for c in [*existing_pinned_ctx, *incoming_ctx]:
-        if c.get("unpin"):
-            continue
-        ck = f"{c.get('kind')}:{c.get('ref_id') or c.get('label')}"
-        if ck not in seen_ctx_keys:
-            seen_ctx_keys.add(ck)
-            merged_ctx.append(c)
-    if merged_ctx:
-        coach["context_attachments"] = merged_ctx[:16]
-    from app.domains.study.builtin_skills import match_pressure_control_intent
-    pressure_match = match_pressure_control_intent(body.content)
-    if pressure_match is not None:
-        coach["pressure_control"] = pressure_match
-    reply = StudyMessage(session_id=row.id, role="assistant", action=body.action, content="", sources=sources,
-                         project_id=project_id, request_id=body.request_id, status="generating", expires_at=lease_deadline())
-    if inventory is not None:
-        coach["library_inventory"] = inventory
-        coach["trace"].update(
-            stage="completed",
-            terminal_write_at=datetime.now(timezone.utc).isoformat(),
-            latency={"origin": "message_request", "finalizing_ms": round((time.monotonic() - submitted_at) * 1000, 2)},
-        )
-        reply.content = inventory_reply(inventory, language)
-        reply.status, reply.expires_at = "completed", None
-    reply.coach = coach
-    session.add(reply)
-    await session.flush()
-    if reply.status == "generating":
-        tasks.add_task(
-            generate_reply,
-            reply.id,
-            reply.attempt,
-            submitted_at=submitted_at,
-            accepted_at=time.monotonic(),
-            correlation_id=corr_id or None,
-            trace_id=trace_hdr or None,
-        )
-    await session.commit()
-    return ticket(user.id, reply)
 
 
 async def owned_reply(session, row, message_id):
@@ -1147,10 +878,17 @@ async def interrupt(session_id: int, message_id: int, session: Db, ws: Owner,
         await session.commit()
         return ticket(user_id, reply)
     if reply.status == "generating":
+        prev_coach = dict(reply.coach or {})
+        next_ver = int(prev_coach.get("accept_version") or 0) + 1
         reply.content = interrupt_content(reply)
-        reply.coach = {**reply.coach, "trace": {**reply.coach.get("trace", {}), "stage": "interrupted", "error_kind": "cancelled"}}
+        reply.coach = {
+            **prev_coach,
+            "accept_version": next_ver,
+            "cancelled": True,
+            "trace": {**prev_coach.get("trace", {}), "stage": "interrupted", "error_kind": "cancelled"},
+        }
         generation_event(reply.coach["trace"], "cancelled", reply.attempt)
-        reply.status, reply.expires_at, reply.error = "interrupted", None, localized_message("study.paused", (reply.coach or {}).get("response_language", "zh-CN"))
+        reply.status, reply.expires_at, reply.error = "interrupted", None, localized_message("study.paused", prev_coach.get("response_language", "zh-CN"))
     await session.commit()
     notify_stream(reply)
     return ticket(user_id, reply)
@@ -1207,7 +945,13 @@ async def retry(
         active_mid = str((row.context or {}).get("active_model_id") or "").strip()
         if active_mid and not retry_coach.get("model_id"):
             retry_coach["model_id"] = active_mid
-    reply.coach = {**retry_coach, "trace": {**previous_trace, "calls": calls, "stage": "queued", "error_kind": None}}
+    next_accept_ver = int((reply.coach or {}).get("accept_version") or 0) + 1
+    reply.coach = {
+        **retry_coach,
+        "accept_version": next_accept_ver,
+        "cancelled": False,
+        "trace": {**previous_trace, "calls": calls, "stage": "queued", "error_kind": None},
+    }
     reply.attempt += 1
     corr_id = current_correlation_id()
     trace_hdr = current_trace_id()

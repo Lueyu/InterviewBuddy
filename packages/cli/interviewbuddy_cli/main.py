@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import getpass
+from importlib import metadata as importlib_metadata
 import json
 import os
 import socket
@@ -471,8 +472,16 @@ def _cmd_selfhost(args: argparse.Namespace, ib_home: Path) -> int:
     return 0 if res["ready"] else 1
 
 
+def _cli_version() -> str:
+    try:
+        return importlib_metadata.version("interviewbuddy-cli")
+    except Exception:
+        return "0.1.0"
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="interviewbuddy", description="InterviewBuddy v3 Host-Native Edge CLI")
+    p.add_argument("--version", action="version", version=f"%(prog)s {_cli_version()}")
     p.add_argument("--ib-home", default=None, help="Override IB_HOME data directory")
     sub = p.add_subparsers(dest="command", required=True)
 

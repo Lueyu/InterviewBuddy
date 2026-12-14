@@ -4,7 +4,8 @@ FROM python:3.12-slim
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
     PYTHONIOENCODING=utf-8 \
-    PIP_NO_CACHE_DIR=1
+    PIP_NO_CACHE_DIR=1 \
+    CLI_ARTIFACTS_DIR=/app/dist/cli-artifacts
 
 # 轻量运行环境仅需 curl（容器健康检查）；已移除 rapidocr/opencv 与 eSpeak NG 重系统库
 # 国内网络: deb.debian.org 不稳定, 切换到阿里云镜像源(失败自动回落官方源)
@@ -23,9 +24,13 @@ RUN (pip install -i https://pypi.tuna.tsinghua.edu.cn/simple -r requirements.txt
     || pip install -r requirements.txt)
 
 COPY packages/codekit ./packages/codekit
-RUN pip install --no-deps ./packages/codekit && rm -rf ./packages/codekit
+COPY packages/cli ./packages/cli
+RUN pip install --no-deps ./packages/codekit
 
 COPY server/app ./app
+RUN python -m app.domains.devices.cli_artifacts --repo-root /app --output-dir /app/dist/cli-artifacts \
+    && chmod -R a-w /app/dist/cli-artifacts \
+    && rm -rf ./packages/codekit ./packages/cli
 COPY packs ./packs
 COPY server/migrations ./migrations
 COPY server/migrate.py ./migrate.py

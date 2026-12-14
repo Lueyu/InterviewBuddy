@@ -204,3 +204,39 @@ jobs:
           python-version: "3.12"
       - name: Assert zero-exemption CI gate contract
         run: python .github/workflows/tests/test_ci_gate.py
+
+  static-gates:
+    name: Static gates · architecture boundaries & fatal lint (blocking)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install static gate tools
+        run: python -m pip install ruff pytest pydantic pydantic-settings
+      - name: Architecture boundary gate (DAG, dynamic/relative imports, <= 550L)
+        working-directory: server
+        run: pytest --noconftest tests/test_architecture_boundaries.py -q --tb=short
+      - name: Blocking fatal Python lint (syntax, undefined exports/locals across repo)
+        run: ruff check server packages/codekit packages/cli --select E9,F63,F7,F822,F823
+      - name: Blocking undefined-name lint on strict hardened scopes (E9,F63,F7,F82)
+        run: >-
+          ruff check
+          server/app/main.py
+          server/migrate.py
+          server/app/platform
+          server/app/models
+          server/app/ai/harness
+          server/app/ai/eval
+          server/app/entrypoints
+          server/app/api/v1/study_chat.py
+          server/app/api/v1/study_chat_accept.py
+          server/app/domains/study/chat/service.py
+          server/app/domains/assessment/competency.py
+          server/app/domains/assessment/exam_hooks.py
+          server/app/domains/assessment/worker/executor.py
+          packages/codekit
+          packages/cli
+          --select E9,F63,F7,F82
