@@ -15,6 +15,7 @@ import { useIsMobile } from "../mobile/useMobileViewport";
 import "./exam.css";
 import {
   canonicalFormat,
+  questionCaption,
   durationLabel,
   errorMessage,
   examHref,
@@ -648,7 +649,7 @@ function ReviewPane({
                             {copy("当前题目", "Selected")}
                           </span>
                         )}
-                        <h3>{item.title}</h3>
+                        <h3>{questionCaption(item.title)}</h3>
                       </div>
                       <span className={`cp-verdict-pill is-${tier.toLowerCase()} cp-tabular`}>
                         {statusLabel(row, copy)}
@@ -673,17 +674,17 @@ function ReviewPane({
                               examId,
                               examTitle: report.title,
                               orderNo: item.order_no,
-                              questionTitle: item.title,
+                              questionTitle: questionCaption(item.title),
                               verdict,
                               prompt:
                                 tier === "PASS"
                                   ? copy(
-                                      `我在这份试卷第 ${item.order_no} 题「${item.title.slice(0, 60)}」已达标，请帮我做 L2 生产级深挖追问，检查有没有隐藏的边界或扩展考点。`,
-                                      `I passed Q${item.order_no} ("${item.title.slice(0, 60)}") in this exam. Challenge me with a production-level L2 follow-up on edge cases and tradeoffs.`,
+                                      `我在这份试卷第 ${item.order_no} 题「${questionCaption(item.title).slice(0, 60)}」已达标，请帮我做 L2 生产级深挖追问，检查有没有隐藏的边界或扩展考点。`,
+                                      `I passed Q${item.order_no} ("${questionCaption(item.title).slice(0, 60)}") in this exam. Challenge me with a production-level L2 follow-up on edge cases and tradeoffs.`,
                                     )
                                   : copy(
-                                      `请帮我精讲这份试卷第 ${item.order_no} 题「${item.title.slice(0, 60)}」：对照我的原答和评分细则，指出根因缺口并教我改进。`,
-                                      `Teach me Q${item.order_no} ("${item.title.slice(0, 60)}") from this exam: compare my answer against the rubric, pinpoint gaps, and guide me to fix them.`,
+                                      `请帮我精讲这份试卷第 ${item.order_no} 题「${questionCaption(item.title).slice(0, 60)}」：对照我的原答和评分细则，指出根因缺口并教我改进。`,
+                                      `Teach me Q${item.order_no} ("${questionCaption(item.title).slice(0, 60)}") from this exam: compare my answer against the rubric, pinpoint gaps, and guide me to fix them.`,
                                     ),
                             })
                           }
@@ -778,17 +779,17 @@ function ReviewPane({
                         examId,
                         examTitle: report.title,
                         orderNo: item.order_no,
-                        questionTitle: item.title,
+                        questionTitle: questionCaption(item.title),
                         verdict,
                         prompt:
                           tier === "PASS"
                             ? copy(
-                                `我在这份试卷第 ${item.order_no} 题「${item.title.slice(0, 60)}」已达标，请帮我做 L2 生产级深挖追问，检查有没有隐藏的边界或扩展考点。`,
-                                `I passed Q${item.order_no} ("${item.title.slice(0, 60)}") in this exam. Challenge me with a production-level L2 follow-up.`,
+                                `我在这份试卷第 ${item.order_no} 题「${questionCaption(item.title).slice(0, 60)}」已达标，请帮我做 L2 生产级深挖追问，检查有没有隐藏的边界或扩展考点。`,
+                                `I passed Q${item.order_no} ("${questionCaption(item.title).slice(0, 60)}") in this exam. Challenge me with a production-level L2 follow-up.`,
                               )
                             : copy(
-                                `请帮我精讲这份试卷第 ${item.order_no} 题「${item.title.slice(0, 60)}」：对照我的原答和评分细则，指出根因缺口并教我改进。`,
-                                `Teach me Q${item.order_no} ("${item.title.slice(0, 60)}") from this exam: compare my answer against the rubric and guide me to fix gaps.`,
+                                `请帮我精讲这份试卷第 ${item.order_no} 题「${questionCaption(item.title).slice(0, 60)}」：对照我的原答和评分细则，指出根因缺口并教我改进。`,
+                                `Teach me Q${item.order_no} ("${questionCaption(item.title).slice(0, 60)}") from this exam: compare my answer against the rubric and guide me to fix gaps.`,
                               ),
                       });
                     }}
@@ -807,7 +808,7 @@ function ReviewPane({
                   </span>
                   <span className="cp-report-format-chip">{formatLabel(fmt, copy)}</span>
                 </div>
-                <h3 className="cp-m-qdetail-title">{item.title}</h3>
+                <h3 className="cp-m-qdetail-title">{questionCaption(item.title)}</h3>
 
                 {row.graded && (row.feedback?.judge_reasoning || row.feedback?.advice) && (
                   <details className="cp-accordion-provenance">

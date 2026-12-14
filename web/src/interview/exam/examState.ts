@@ -171,6 +171,10 @@ export type BlankSegment = { kind: "text"; text: string } | { kind: "blank"; ind
 
 const BLANK_RE = /\{\{\s*blank_(\d+)\s*\}\}/g;
 
+export function questionCaption(title: string): string {
+  return title.replace(BLANK_RE, (_, index) => `＿＿（${Number(index) + 1}）`);
+}
+
 export function parseBlankSegments(title: string, blanksCount = 1): BlankSegment[] {
   const segments: BlankSegment[] = [];
   let lastIndex = 0;

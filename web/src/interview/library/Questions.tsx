@@ -1,8 +1,8 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useSearchParams } from "react-router-dom";
 import { api, workspaceStorageKey, type BankData, type QuestionDetail } from "../../api/client";
 import { bankSourcePresentation } from "../../lib/bankSource";
-import { humanizeInternalEnum } from "../kit/EditorialProvenance";
+import { canonicalFormat, formatLabel, questionCaption, useCopy } from "../exam/examState";
 import { UnifiedProse } from "../kit/UnifiedProse";
 import { useBankInventory } from "./useBankInventory";
 import {
@@ -22,6 +22,36 @@ import { MobileBottomSheet } from "../mobile/MobileBottomSheet";
 import { useIsMobile } from "../mobile/useMobileViewport";
 
 type Question = BankData["items"][number];
+
+function systemTag(question: Question, tag: string) {
+  return question.source_type === "GENERATED" &&
+    (tag === "ai_live" || tag === question.qtype || tag === canonicalFormat(question.qtype));
+}
+
+function generatedTopicLabels(items: Question[]) {
+  const groups = new Map<string, Set<string>>();
+  const authored = new Set<string>();
+  for (const item of items) {
+    if (item.source_type !== "GENERATED") {
+      authored.add(item.topic);
+      continue;
+    }
+    const labels = groups.get(item.topic) ?? new Set<string>();
+    if (item.skill) labels.add(item.skill);
+    groups.set(item.topic, labels);
+  }
+  const result = new Map<string, string>();
+  for (const [topic, labels] of groups) {
+    if (!authored.has(topic)) {
+      result.set(topic, labels.size === 1 ? [...labels][0] : topic.replace(/-/g, " · "));
+    }
+  }
+  return result;
+}
+
+function practiceTopic(question: Question) {
+  return question.source_type === "GENERATED" && question.skill ? question.skill : question.topic;
+}
 const pageSize = 40;
 
 function readFavorites(key: string): string[] {
@@ -47,7 +77,7 @@ function QuestionEditor({
   const [title, setTitle] = useState(question.title);
   const [topic, setTopic] = useState(question.topic);
   const [difficulty, setDifficulty] = useState(question.difficulty);
-  const [tags, setTags] = useState(question.tags?.join("，") ?? "");
+  const [tags, setTags] = useState(question.tags?.filter((tag) => !systemTag(question, tag)).join("，") ?? "");
   const action = useAction();
   const changed =
     title.trim() !== question.title ||
@@ -66,12 +96,10 @@ function QuestionEditor({
             topic: topic.trim(),
             difficulty,
             tags: [
-              ...new Set(
-                tags
-                  .split(/[,，]/)
-                  .map((value) => value.trim())
-                  .filter(Boolean),
-              ),
+              ...new Set([
+                ...(question.tags ?? []).filter((tag) => systemTag(question, tag)),
+                ...tags.split(/[,，]/).map((value) => value.trim()).filter(Boolean),
+              ]),
             ],
           });
           onSaved();
@@ -202,6 +230,7 @@ function QuestionReference({ question }: { question: Question }) {
 }
 
 export default function Questions() {
+  const copy = useCopy();
   const isMobile = useIsMobile();
   const [mobileFilterOpen, setMobileFilterOpen] = useState(false);
   const location = useLocation();
@@ -246,6 +275,7 @@ export default function Questions() {
         scope: scope === "mine" ? "mine" : "all",
       }),
   );
+  const topicLabels = useMemo(() => generatedTopicLabels(source.data?.items ?? []), [source.data?.items]);
   const rows = (source.data?.items ?? []).filter(
     (question) =>
       (!difficulty || question.difficulty === Number(difficulty)) &&
@@ -310,7 +340,7 @@ export default function Questions() {
         {selection && editable && (
           <input
             type="checkbox"
-            aria-label={"选择 " + question.title}
+            aria-label={"选择 " + questionCaption(question.title)}
             checked={selection.includes(id)}
             disabled={batch.busy}
             onChange={(event) =>
@@ -325,7 +355,7 @@ export default function Questions() {
         <button
           className="ial-button ial-icon-button"
           title={saved ? "取消收藏" : "收藏"}
-          aria-label={(saved ? "取消收藏 " : "收藏 ") + question.title}
+          aria-label={(saved ? "取消收藏 " : "收藏 ") + questionCaption(question.title)}
           aria-pressed={saved}
           onClick={() => toggleFavorite(question.short_code)}
         >
@@ -449,7 +479,7 @@ export default function Questions() {
                     ...(source.data?.facets?.topics ?? []).map((item) => item.name),
                   ]),
                 ].map((value) => (
-                  <option key={value}>{value}</option>
+                  <option key={value} value={value}>{topicLabels.get(value) ?? value}</option>
                 ))}
               </select>
               <select
@@ -509,8 +539,8 @@ export default function Questions() {
               <tbody>
                 {visible.map((question) => (
                   <tr key={question.id}>
-                    <th scope="row">{question.title}</th>
-                    <td>{question.topic}</td>
+                    <th scope="row">{questionCaption(question.title)}</th>
+                    <td>{practiceTopic(question)}</td>
                     <td>{question.difficulty} / 5</td>
                     <td>
                       <div className="ial-actions">{controls(question)}</div>
@@ -526,12 +556,12 @@ export default function Questions() {
               <Row
                 icon="questions"
                 key={question.id}
-                title={question.title}
+                title={questionCaption(question.title)}
                 subtitle={[
-                  question.topic,
-                  question.qtype ? humanizeInternalEnum(question.qtype, false) : "",
+                  practiceTopic(question),
+                  question.qtype ? formatLabel(canonicalFormat(question.qtype), copy) : "",
                   bankSourcePresentation({ ...question, company: question.company ?? "" }).company,
-                  ...(question.tags ?? []),
+                  ...(question.tags ?? []).filter((tag) => !systemTag(question, tag)),
                 ]
                   .filter(Boolean)
                   .join(" · ")}
@@ -543,16 +573,16 @@ export default function Questions() {
           </ul>
         )}
         {selected && expanded?.kind === "reference" && (
-          <section className="ial-open" ref={reveal} aria-label={selected.title}>
+          <section className="ial-open" ref={reveal} aria-label={questionCaption(selected.title)}>
             <div className="ial-toolbar">
-              <h3>{selected.title}</h3>
+              <h3>{questionCaption(selected.title)}</h3>
               <button className="ial-button" onClick={() => setExpanded(undefined)}>
                 关闭讲解
               </button>
             </div>
             <QuestionReference key={selected.id} question={selected} />
             <div className="ial-actions">
-              <ButtonLink to={examLink(selected.topic)}>练习这个知识点</ButtonLink>
+              <ButtonLink to={examLink(practiceTopic(selected))}>练习这个知识点</ButtonLink>
               {!selected.review_only && (
                 <ButtonLink to={`/library/podcasts?questions=${selected.id}`}>制作播客</ButtonLink>
               )}
@@ -717,7 +747,7 @@ export default function Questions() {
                     setOffset(0);
                   }}
                 >
-                  {value}
+                  {topicLabels.get(value) ?? value}
                 </button>
               ))}
             </div>

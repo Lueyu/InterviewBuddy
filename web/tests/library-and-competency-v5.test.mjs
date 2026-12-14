@@ -131,6 +131,28 @@ test("Reference renders Markdown via UnifiedProse and wraps sanitized HTML in .c
   assert.doesNotMatch(div.props.dangerouslySetInnerHTML.__html, /<script>/i);
 });
 
+test("Generated questions keep the real topic and authored tags but render readable formats and blanks", async (t) => {
+  setupEnv(t);
+  const topic = "agent-mcp-memory-rag";
+  const question = { id: 100, short_code: "SP-ABCD", title: "模型通过哪种协议连接工具？", qtype: "mcq",
+    source_type: "GENERATED", topic, skill: "工具调用与 MCP", tags: ["ai_live", "single_choice", "MCP"], difficulty: 3 };
+  t.mock.method(api, "get", async (url) => url.startsWith("/bank?") ? {
+    total: 2, items: [question, { ...question, id: 101, short_code: "SP-EF", qtype: "fill_blank",
+      title: "调用前需校验 {{blank_0}}，调用后校验 {{blank_1}}", tags: ["ai_live","fill_blank","trace_id"] }],
+    facets: { topics: [{ name: topic, count: 2 }] },
+  } : { ...question, answer_html: "协议说明" });
+  const view = await mountView(t, h(Questions), { route: "/library/questions" });
+  const text = collectText(view.toJSON());
+  assert.match(text, /工具调用与 MCP/);
+  assert.match(text, /单选/);
+  assert.match(text, /填空/);
+  assert.match(text, /trace_id/);
+  assert.doesNotMatch(text, /ai_live|single_choice|mcq|agent-mcp-memory-rag|fill_blank|blank_\d/);
+  await act(async () => view.root.findAllByType("button").find(b => collectText(b).trim() === "参考讲解").props.onClick());
+  const practice = view.root.findAllByType("a").find(a => collectText(a).includes("练习这个知识点"));
+  assert.equal(new URL(practice.props.href, "http://localhost").searchParams.get("topic"), question.skill);
+});
+
 test("Questions renders question answers and rubrics via UnifiedProse", async (t) => {
   setupEnv(t);
   t.mock.method(api, "get", async (reqPath) => {

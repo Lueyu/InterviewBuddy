@@ -2123,15 +2123,18 @@
     -webkit-overflow-scrolling: touch;
   }
 
-  .interview-app .cp-m-filter-pills {
-    flex-wrap: nowrap;
-    overflow-x: auto;
-    scrollbar-width: none;
-    -webkit-overflow-scrolling: touch;
+  .interview-app .cp-m-filter-pills button {
+    min-width: 44px;
+    min-height: 44px;
+    max-width: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
 
-  .interview-app .cp-m-filter-pills::-webkit-scrollbar {
-    display: none;
+  .interview-app .ib-v33-mob-exam-stage .cp-exam-side-block input[type="search"] {
+    font-size: 16px;
+    min-height: 44px;
+    width: 100%;
   }
 
   .interview-app .ib-v5-pill-strip {

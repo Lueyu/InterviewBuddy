@@ -463,6 +463,25 @@ export function ExamConfiguration({
     }
   }
 
+  const focusField = (
+    <div className="cp-exam-side-block">
+      <label className="cp-exam-field-label" htmlFor="cp-exam-topic-input">
+        {copy("考察重点（选填）", "Focus topic (optional)")}
+      </label>
+      <input
+        id="cp-exam-topic-input"
+        type="search"
+        maxLength={120}
+        placeholder={copy(
+          "如：Agent 状态机、RAG 评测…",
+          "e.g. Agent state machine, RAG eval…",
+        )}
+        value={query}
+        onChange={(event) => setQuery(event.target.value)}
+      />
+    </div>
+  );
+
   if (isMobile) {
     const triggerVoiceMock = () => {
       if (onOpenVoiceMock) {
@@ -580,6 +599,7 @@ export function ExamConfiguration({
 
         {mobileExamMode === "cards" ? (
           <>
+            {topic.trim() && focusField}
             <SwipeCardDeck
               count={quickDecks.length}
               heading={copy("滑动挑一套开刷", "Swipe to pick a deck")}
@@ -767,22 +787,7 @@ export function ExamConfiguration({
             size="sm"
           />
 
-          <div className="cp-exam-side-block">
-            <label className="cp-exam-field-label" htmlFor="cp-exam-topic-input">
-              {copy("考察重点（选填）", "Focus topic (optional)")}
-            </label>
-            <input
-              id="cp-exam-topic-input"
-              type="search"
-              maxLength={120}
-              placeholder={copy(
-                "如：Agent 状态机、RAG 评测…",
-                "e.g. Agent state machine, RAG eval…",
-              )}
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-            />
-          </div>
+          {focusField}
 
           <div className="cp-exam-side-block">
             <span className="cp-exam-field-label">{copy("出题引擎与来源", "Paper source")}</span>
