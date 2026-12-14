@@ -444,7 +444,14 @@ export function TwinOverviewTab({
                       <span className="ib-v5-dom-name">{displayName}</span>
                       <span
                         className={`ib-v5-pips is-${visual}`}
-                        aria-label={isEn ? `${filledPips} of 3 mastery beads` : `掌握度 ${filledPips}/3`}
+                        aria-hidden={visual === "unknown" || undefined}
+                        aria-label={
+                          visual === "unknown"
+                            ? undefined
+                            : isEn
+                              ? `${filledPips} of 3 mastery beads`
+                              : `掌握度 ${filledPips}/3`
+                        }
                       >
                         {[0, 1, 2].map((pipIdx) => (
                           <span

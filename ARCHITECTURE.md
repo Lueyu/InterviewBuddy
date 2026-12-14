@@ -1,164 +1,140 @@
 # InterviewBuddy 架构与模块说明
 
-> [架构决策索引](docs/adr/README.md) 覆盖 0001–0022。[已知短板](KNOWN_ISSUES.md) 记录尚待验证的事项。
+InterviewBuddy 服务于 AI 工程面试准备。用户独立作答，系统按评分项找出缺口，用户学习后再做独立新题。聊天、看过参考答案的练习和口述复述都能支持学习。要更新能力估计，还要检查独立性、题组、评分证据和样本覆盖。仓库能证明项目存在的实现，个人贡献另需当事人陈述。
 
-InterviewBuddy 帮助 AI 工程师用独立作答定位失分点，再通过新题检查学习效果。聊天和口述练习用于学习，正式评分需要独立的作答和评分证据。当前可新建 AI 工程练习，其他行业保留历史资料与契约。产品开放范围以 [ADR 0020](docs/adr/0020-ai-engineering-product-boundary.md) 为准。
+[版本边界](docs/CURRENT_RELEASE.md) · [架构决策](docs/adr/README.md) · [已知问题](KNOWN_ISSUES.md) · [AI 工程单主线](docs/adr/0020-ai-engineering-product-boundary.md)
 
----
+## 1. 从一次伴学请求读懂系统
 
-## 1. 四层有向无环后端架构（4-Layer Acyclic DAG）
+### 单次核心请求端到端代码导览图
 
-后端 `server/app/` 已彻底拆解旧版扁平服务层，严格划分四个单向依赖层级，并由静态架构门禁 [`server/tests/test_architecture_boundaries.py`](server/tests/test_architecture_boundaries.py) 在 CI 强制校验：
+以在已有会话追问“这份资料里如何避免重复消费”为例。下图描述普通消息。导入文件、口述练习、正式交卷各有自己的准入条件。
 
 ```mermaid
-flowchart TB
-    API["api/ & entrypoints/<br/>FastAPI 路由 · MCP 入口 · Workers · Tier-A 插件显式装配"]
-    DOM["domains/<br/>study · learning · bank · assessment · project · devices · ingest · authoring · config_control · public"]
-    AI["ai/<br/>harness（注册表/策略/Toolsets/Loop/MCP）· packs · llm · memory · rag · eval · rsi · telemetry"]
-    PLAT["platform/<br/>runtime（profile/quotas/spend_fuse/capabilities）· auth · security · storage · workspace · documents · i18n · asr/tts"]
-
-    API --> DOM
-    API --> AI
-    API --> PLAT
-    DOM --> AI
-    DOM --> PLAT
-    AI --> PLAT
+sequenceDiagram
+    participant UI as 浏览器
+    participant API as FastAPI
+    participant DB as PostgreSQL
+    participant Chat as 伴学生成任务
+    participant AI as 模型与工具
+    UI->>API: POST /api/v1/study/sessions/{id}/messages + request_id
+    API->>DB: 核对所有权、去重、建立回合
+    API->>API: 事务外准备材料
+    API->>DB: 复核回合版本并提交
+    API-->>UI: 202 + 消息回执
+    UI->>API: GET 消息流
+    Chat->>DB: 读取当前尝试、历史、权限与证据
+    Chat->>AI: 稳定前缀、历史、动态指令和可用工具
+    opt 需要工具
+        AI->>Chat: 结构化工具请求
+        Chat->>Chat: 校验参数、权限、确认和剩余预算
+        Chat->>AI: 返回真实观测或明确失败
+    end
+    Chat-->>API: 发布流式快照
+    API-->>UI: SSE 事件
+    Chat->>DB: 合并草稿，按消息和尝试次数有条件地写终态
+    UI->>API: 重新进入会话并核对持久状态
 ```
 
-静态门禁不变量（`test_architecture_boundaries.py`）：
-- **单向依赖禁止越层**：`platform` 禁止导入 `ai/domains/api/entrypoints`；`ai` 禁止导入 `domains/api/entrypoints`；`domains` 禁止导入 `api/entrypoints`。跨层逆向调用统一通过显式注册表或回调契约（如 `CodeSourceBridge`、`DreamingHooks`、`set_device_lookup_hook`）在 `entrypoints/` 装配。
-- **单文件 ≤ 550 行上限**：`platform`、`ai`、`domains`、`entrypoints` 下所有 Python 文件强制 ≤ 550 行，禁止上帝模块回归。
-- **包外观门面契约**：凡含子模块或子包的目录，`__init__.py` 必须包含模块 docstring 与显式 `__all__`。
-- **零旧残骸与零环境分支**：静态测试封禁已淘汰的扁平服务导入与环境分叉变量；`DEPLOYMENT_PROFILE` 仅允许在 `server/app/platform/runtime/` 内读取（业务、AI、API 层禁止以部署拓扑做分支）。
+| 阅读顺序 | 代码入口 | 调试时核对什么 |
+|---|---|---|
+| 1. 点击发送 | [ChatWorkspace](web/src/interview/chat/ChatWorkspace.tsx)、[请求与事件流](web/src/api/client.ts)、[会话隔离](web/src/App.tsx) | 请求标识、当前账号、工作区、会话和页面上的回复是否对应。切换账号要切换缓存和草稿作用域。 |
+| 2. 接受请求 | [send、interrupt、retry、stream](server/app/api/v1/study_chat.py)、[分段事务](server/app/api/v1/study_chat_accept.py) | 按 `accept_turn_short_tx → prepare_turn_materials → finalize_turn_materials_tx` 读。耗时准备移出短事务，写回前检查版本。重复请求可能直接获得原回执。 |
+| 3. 准备证据 | [_execute_reply](server/app/domains/study/chat/service.py)、[_load_turn 与 _gather_sources](server/app/domains/study/chat/turn_loader.py)、[记忆与路由](server/app/domains/study/chat/turn_memory.py) | 谁能访问资料，哪几路取证完成，哪几路超时。查看当前分支历史，避免串入另一个项目的回答。 |
+| 4. 决定下一步 | [提示组装](server/app/domains/study/chat/prompt_composer.py)、[生成编排](server/app/domains/study/chat/orchestrator.py)、[有界工具循环](server/app/ai/harness/loop/react.py) | 模型建议调用工具，程序校验执行条件。对外动作需先通过策略。回合受时间、步数和上下文约束。 |
+| 5. 观察与恢复 | [流式尝试](server/app/domains/study/chat/streaming.py)、[发布与租约](server/app/domains/study/chat/channels.py)、[适配器](server/app/ai/llm/adapter/client.py) | SSE 观察当前生成。首段保存，后续草稿合并写入。终态按消息、attempt、状态和租约写回，过期尝试不能覆盖重试。中断后核对用量是否有回执。 |
 
-### 双 ASGI 入口与后台进程
-- **`server/app/main.py`**：主应用入口，挂载 `/api/v1/*`、`/mcp`（Streamable HTTP）、`/metrics`、`/healthz`（存活）与 `/readyz`（真实 DB 就绪探针），Lifespan 内启动插件装配、播客队列 `podcast_worker`、RSI 覆盖刷新及 RAG 预热。
-- **`server/app/public_main.py`**：公开展示/体验版入口（禁用 Swagger/OpenAPI、`Cache-Control: no-store`、`is_eval` 列隔离）。
-- **独立后台进程**：`python -m app.entrypoints.workers.project_worker`（项目分析/考试评分/学习笔记/Dreaming 调度）、`app.entrypoints.workers.alert_worker`（五路告警巡检）、`app.entrypoints.workers.dream_jobs`（夜间记忆整理），以及无密钥有界文档解析子进程 `platform/documents/runner.py -> worker.py`（Windows Job / Linux `RLIMIT_AS` + ZIP 膨胀比与页数闸）。
+## 2. 边界和装配
 
----
+[应用入口](server/app/main.py) 组装 API、认证、MCP、健康检查与后台生命周期。[网页分流](web/src/App.tsx) 负责公开主页和文档，登录后的页面由 [InterviewWorkspace](web/src/interview/InterviewWorkspace.tsx) 组织。`/twin` 是备战档案，旧地址 `/settings/twin` 只作跳转。公开页示例不能作为个人能力证据。
 
-## 2. 通用 Agent Harness（`server/app/ai/harness/`）
+```mermaid
+flowchart LR
+    E["api 与 entrypoints"] --> D["domains"]
+    D --> A["ai"]
+    A --> P["platform"]
+    E --> A
+    E --> P
+    D --> P
+```
 
-### 2.1 中央注册表（`HarnessRegistry`）与模型/提示注册
-由 [`server/app/ai/harness/registry/bootstrap.py`](server/app/ai/harness/registry/bootstrap.py) 统一管理，启动时由 [`server/app/entrypoints/capability_plugins.py`](server/app/entrypoints/capability_plugins.py) 显式装配 **9 个 Tier-A 插件**（无动态目录扫描）：
-- `SettingsRegistry`（[`settings.py`](server/app/ai/harness/registry/settings.py)）：28 项可自省设置（标明 `scope`、`risk`、`readonly`、`secret`、`required_role`、`synonyms` 与 `undo`）。
-- `ResourceRegistry`（[`resources.py`](server/app/ai/harness/registry/resources.py)）：14 类资源（`note`、`plan_task`、`competency`、`memory`、`question`、`exam`、`project`、`workspace`、`device_task`、`jd`、`profile_experience`、`skill`、`pack`、`profile_doc`）。
-- `WorkflowRegistry`（[`workflows.py`](server/app/ai/harness/registry/workflows.py)）：10 个确定性状态机工作流（`mock`、`grill`、`import`、`case`、`voice_mock`、`exam`、`project_deep_dive`、`project_intake`、`interview_debrief`、`ingest`）。
-- `SkillIndexRegistry`（[`skills.py`](server/app/ai/harness/registry/skills.py)）：5 个核心技能（`exam`、`grill`、`mianjing`、`plan`、`review`）+ Pack 技能 + 工作区自创技能；前置只注入紧凑索引，由 `load_skill` 按需展开正文。
-- `VisualRegistry`：13 种结构化可视化块（含 `coach_retake_card`、`jd_battleground_card`、`mindmap`、`table`、`chart` 等）。
-- `PackRegistry`（[`server/app/ai/packs/registry.py`](server/app/ai/packs/registry.py)）与 `CodeSourceBridge`。
-- 模型与提示注册：[`server/app/ai/llm/model_registry.py`](server/app/ai/llm/model_registry.py)（加密多供应商 `llm_registry`）与 [`server/app/ai/llm/prompts/registry.py`](server/app/ai/llm/prompts/registry.py)（Prompt 指纹与覆盖解析）。
+- **入口层**处理身份、传输、请求与后台调度。[运行时装配](server/app/entrypoints/runtime_assembly.py) 把跨层所需的回调注册进下层契约。[独立 Worker](server/app/entrypoints/workers/project_worker/loop.py) 按 [任务分派](server/app/entrypoints/workers/project_worker/dispatchers.py) 执行后台工作。API 内的聊天生成与独立任务队列有不同的重启语义。
+- **业务层**拥有学习、题库、评分、设备和项目的状态转换与写入边界。题库和 RAG 复用[工作区可见性](server/app/platform/workspace/visibility.py)。[题库审核](server/app/domains/bank/review_memory.py) 验证来源并写入，读取由[记忆层](server/app/ai/memory/long_term/taxonomy.py)统一筛选。
+- **AI 层**提供模型、工具循环、RAG、记忆和评测算法。**平台层**承载权限、出站连接、文档解析、存储及运行参数。部署差异由[运行时默认值](server/app/platform/runtime/profile.py)转成能力，业务代码不自行判断部署环境。
+- [静态门禁](server/tests/test_architecture_boundaries.py) 检查逆向依赖、动态和相对导入、包说明及 `__all__`。550 行上限覆盖 `platform`、`ai`、`domains`、`entrypoints` 的受管模块。大型 API 与 React 组件仍需另做可维护性评审。
 
-### 2.2 会话内字节恒定的 `ToolsetComposer`
-[`server/app/ai/harness/tools/toolset.py`](server/app/ai/harness/tools/toolset.py) 彻底取代了按正则每轮增删工具的 `select_turn_tool_flags` 与三级技能分类器：
-- **上限 ≤ 18 个通用工具**（`MAX_TOOLS_PER_SESSION = 18`）：
-  - **11 个核心工具**（`CORE_TOOL_ORDER`）：`describe_capabilities`、`get_settings`、`propose_settings_patch`、`query_resources`、`get_resource`、`propose_resource_change`、`run_workflow`、`load_skill`、`render_visual`、`ui_navigate`、`search_knowledge`。
-  - **按会话静态能力条件追加**：`web_search`（配置了搜索源）、`code_list_tree` / `code_read_skeletons` / `code_read_slices` / `code_search_text`（已配对设备 / 绑定项目 / 临时代码上传且 Pack 允许 `repo_scan`）、`run_readonly_command`（已配对设备）、`sandbox_run`（已配对且上报 `docker` 能力的设备）。
-- **指纹钉选（`pin_session_toolset`）**：首轮将 `toolset_pinned_flags`（含 `pack_id` 与工具权限）及 OpenAI Tool Schema 的 SHA-256 写入 `StudySession.context["toolset_fingerprint"]`，会话期间字节绝对恒定；若运行途中设备离线或配额耗尽，不在 Schema 中删工具，而在执行层由 `PolicyEngine` 明确拒绝并给出 `ui_navigate` 恢复指引。
+## 3. 工具、路由与上下文
 
-### 2.3 唯一 fail-closed `PolicyEngine`
-[`server/app/ai/harness/policy/engine.py`](server/app/ai/harness/policy/engine.py) 对 Web、CLI、MCP、Device 四通道的所有配置、资源、工作流与执行动作做统一短路裁决（`Decision.kind ∈ {"allow", "hitl", "confirm_phrase", "deny"}`）：
-1. **Demo 只读拦截**：`is_demo=True` 时任何 `T1+` 写操作或密钥字段一律 `deny(DEMO_READ_ONLY)`。
-2. **只读证据不变量**：`readonly=True`（如 `SkillState.estimated_level`、冻结试卷与评分结果）一律 `deny(READONLY_FIELD)`。
-3. **Pack 能力边界**：Pack 未授权工具、工作流或 `ui_capabilities` 一律 `deny(PACK_FORBIDDEN)`。
-4. **设备在线与能力门禁**：需要本地能力的请求检查在线设备与能力标签，返回 `DEVICE_OFFLINE` 或 `DEVICE_CAPABILITY_REQUIRED`。
-5. **Owner RBAC / 日熔断 / 会话只读模式**：校验 `required_role="owner"`、`spend_fuse_tripped`（`QUOTA_EXHAUSTED`）与 `session.write_mode == "readonly"`。
-6. **风险分级与审批隔离**：`T0`/`T1` 直接放行（`T1` 写审计并附带可撤销回执）；`T2` 生成 Before/After Diff 审批卡（`ToolInvocation`）；`T3` 要求 `confirm_phrase`；**密钥字段永不经对话传值**，强制返回 `secret_form`（经 `chat_secret_guard.py` 脱敏）。**只有 Web UI 通道可批准 `T2`/`T3`**（`/api/v1/tool-invocations/{id}/approve|reject`）。
+[十个内置插件](server/app/entrypoints/capability_plugins.py) 显式装配到 [HarnessRegistry](server/app/ai/harness/registry/bootstrap.py)，登记设置、资源、工作流、技能和可视化契约。[行业包](server/app/ai/packs/schema.py) 用声明式内容限定可用能力。管理咨询包保留历史读取，新建只开放 AI 工程。Tier-C 动态执行、扩展新配对和自由写入完整行业包已冻结。个人技能、已有创作资产的读取与回滚有独立边界。
 
-### 2.4 `AgentAdapter` 与 Prefix KV Cache 布局
-- **无状态原生多轮网关**（[`server/app/ai/llm/adapter/client.py`](server/app/ai/llm/adapter/client.py)）：`AgentAdapter.complete(messages, tools, ...)` 直接传原生消息列表，联网前在独立事务按 `10^9 nano-CNY` 冻结 `RESERVED` 费用，返回后经 `asyncio.shield` 原子结算（[`server/app/ai/llm/billing/ledger.py`](server/app/ai/llm/billing/ledger.py)），出站严格走字面 IP 直拨绑定（[`server/app/platform/security/outbound.py`](server/app/platform/security/outbound.py)）。
-- **字节恒定前缀缓存布局**（[`server/app/domains/study/chat/prompt_composer.py`](server/app/domains/study/chat/prompt_composer.py)）：
-  - `messages[0]` 锁定会话内不变内容：核心教学协议 → `<domain_pack>` → `<workspace_agent_instructions>`（`agent.md`）→ 紧凑技能索引 → 钉选全息底牌卡（`pinned_profile_card`）。
-  - 每轮动态指令、`action_directive`、路由提示、外部不可信资料信封（[`untrusted_envelope.py`](server/app/ai/harness/context/untrusted_envelope.py)）、`load_skill` 正文以及每轮自动召回（[`auto_recall.py`](server/app/ai/harness/context/auto_recall.py)）全部落入尾部 `request_data["turn_directives"]`，保护厂商 KV Cache 命中率。
+[路由规约](server/app/ai/harness/routing/intent_routing_v1.json) 与 [route_hybrid_intent](server/app/ai/harness/routing/router.py) 决定哪些信号足够确定，哪些需要嵌入或模型判别。实际调用层数受缓存、配置和证据影响。[紧凑技能索引](server/app/ai/harness/registry/skills.py) 让模型选择后再用 [load_skill](server/app/ai/harness/tools/generic/skill_tool.py) 取正文。
 
----
+[工具顺序](server/app/ai/harness/contracts/specs.py) 和 [ToolsetComposer](server/app/ai/harness/tools/toolset.py) 分开处理工具定义和当前授权。代码包允许 `repo_scan` 时，四个代码工具与只读命令可在冷启动首轮出现。无需先绑定项目。沙箱另查设备能力和行业包条件。上限 19 包括预留空间，实际集合受过滤，冻结的本机插件工具不暴露。旧会话有版本升级逻辑。当前设备状态放在动态尾部，避免一次断线改变整个工具前缀。
 
-## 3. 能力插件、行业包与个人技能
+[PolicyEngine](server/app/ai/harness/policy/engine.py) 评估角色、只读模式、资源和工具风险，返回允许、需要确认、需要确认短语或拒绝。[审批卡](web/src/interview/chat/PolicyDecisionCard.tsx) 展示提议。注册工具不授予设备权限，提议也不等于已写入。MCP 仅开放只读访问。标准账号不应挂载诊断视图或探测特权接口。
 
-| 层级 | 形态与信任级别 | 能力范围 | 校验与装配 |
-|---|---|---|---|
-| **Tier A 一方能力插件** | 仓内 Python `CapabilityPlugin`（9 个） | 注册 Setting、Resource、Workflow、Visual、Builtin Skill 与 CodeSourceBridge | `entrypoints/capability_plugins.py` 显式列表启动装配 |
-| **Tier B Domain Pack** | `packs/<id>/` 纯 JSON + Markdown，**零可执行代码** | 裁剪 `allowed_tools` / `workflows` / `ui_capabilities`、定义 `tracks` / `competencies` / `rubrics` / `grill_trees` / `starter_bank` / `skills/*.md` / `twin_coaching` | [`server/app/ai/packs/schema.py`](server/app/ai/packs/schema.py) Pydantic v2（`extra="forbid"`）+ [`loader.py`](server/app/ai/packs/loader.py) 扩展名/符号链接/密钥扫描，通过 `/api/v1/packs` 暴露 |
-| **工作区创作** | 已有 `AuthoredStore` 资产 | 保留个人技能、历史读取与回滚。禁止自由创建或更新完整行业包 | [校验与审批](server/app/domains/authoring/validators.py) |
+[Token 预算](server/app/ai/harness/context/token_counter.py)、[工具观测裁剪](server/app/ai/harness/context/masking.py) 和[短期记忆](server/app/ai/memory/short_term/__init__.py)共同限制成本。稳定前缀有利于复用，供应商实际命中需要看返回的用量明细。工具参数、检索材料和外部文档均须保持来源边界，见[不可信内容封装](server/app/ai/harness/context/untrusted_envelope.py)。
 
-Tier-C 本地动态执行已冻结。已有插件清单可读，服务端和本地均应拒绝执行。
----
+## 4. 从原件到证据
 
-## 4. 数字分身、语音模拟面与考后复盘（M1 / M2 / M3）
+### 文档检索与长期记忆
 
-- **M1 懂我**：
-  - **15 分钟冷启动 & 全息底牌卡**：[`intake_workflow.py`](server/app/domains/project/intake_workflow.py)（`/api/v1/twin/cold-start`）与 [`profile_card.py`](server/app/domains/learning/profile_card.py) 生成 ≤ 1,200 Token 的四板块底牌卡（求职靶心 / 项目底牌 / 真实战力 / 盯防病灶），于会话创建时冻结进前缀。
-  - **「分身眼中的你」与事实纠偏**：[`web/src/interview/settings/TwinProfile.tsx`](web/src/interview/settings/TwinProfile.tsx)（路由 `/settings/twin`）调用 `/api/v1/twin/profile` 与 `/api/v1/twin/facts/correct`，标注每条记忆 provenance（`repository_observation` / `user_statement` / `inferred`），支持 `T1` 撤销式纠正。
-  - **双态教练与改口重练**：[`coach_contract.py`](server/app/domains/study/coach_contract.py) 区分「原理请教（附带项目局限与追问防线）」与「演练作答（渲染 `coach_retake_card` 与 90 秒嘴替稿）」。「遮住重说」（`/api/v1/twin/retake`）强制标记 `ASSISTED` 且永不写入 `SkillState`。
-  - **表达病灶与双轨 `agent.md`**：[`delivery_habits.py`](server/app/domains/learning/delivery_habits.py) 按「有机会场次（`applies_to`）」驱动 `ObservedOnce → PinnedActive → MasteredRetired` 状态机；[`agent_md_sections.py`](server/app/domains/learning/agent_md_sections.py) 维护固定上限（每区 ≤ 8 条、总 ≤ 600 字）的「对内讲解风格」与「对外考场标尺」。
-  - **知识关联**：`knowledge_links` 表存储跨实体证据边（`evidences`、`contradicts`、`asked_in` 等），并在 [`server/app/ai/rag/pipeline.py`](server/app/ai/rag/pipeline.py) 中进行一跳扩展。
-- **M2 语音模拟面**：
-  - 手机点击开始和结束录音，默认先核对转写。[通话界面](web/src/interview/voice/VoiceCallPod.tsx) 按工作区能力显示录音和朗读。没有转写或播放条件时，用户可以键入答案、阅读字幕。浏览器只维护一个播放器。
-  - 聊天和考试共用 [口述会话](server/app/domains/study/voice_session.py)。服务器保存题序、时间、草稿修订和回执。追问由模型基于本轮文字生成。缺少可用模型时明确标记 `degraded_no_llm`，仍可按题单练习。
-  - [ADR 0021](docs/adr/0021-voice-practice-turns.md) 将口述练习与正式成绩分开。确认转写只确认文字，不产生正式分数、掌握度、JD 覆盖率或自动复测。
-- **M3 考后复盘**：
-  - [复盘流程](server/app/domains/project/debrief_workflow.py) 保留原始问答。审计和分身话术需要有效模型结果与真实材料。无结果时不补写结论，进入正式题库仍需审批。详见 [ADR 0022](docs/adr/0022-accepted-grounded-debrief-generation.md)。
+1. [有界解析](server/app/platform/documents/runner.py) 限制子进程工作量。[图片解析](server/app/domains/study/import_extract.py) 校验输入并可请求视觉模型，是否可读图取决于模型和配置。提取结果仍需核对来源。
+2. [父子切块](server/app/ai/rag/knowledge_indexer/chunk_builder.py) 分别处理标题、段落、表格和代码。以小块匹配，回到父块解释。检索前先按工作区与题库可见性过滤。聊天和检索工具共用 [retrieve_library_hybrid](server/app/ai/rag/pipeline.py)，空查询浏览与带问题检索是两个分支。
+3. [检索主链](server/app/ai/rag/knowledge_v2.py) 结合查询改写、[词法和向量召回](server/app/ai/rag/bm25_and_hnsw.py)、倒数排名融合及[重排和证据门槛](server/app/ai/rag/rerank_gate.py)。仅有词法结果或缺少重排器时需单独解释结果。一次返回多个候选不能证明答案有依据。默认不加载[本地 ONNX](server/app/ai/rag/providers/local_onnx.py)，只有本机显式启用且模型可用时才走这一支。
+4. [记忆排序](server/app/ai/memory/long_term/ranking.py) 综合相关性、重要性与时间衰减。[冲突判断](server/app/ai/memory/long_term/nli_resolver.py) 与[写入策略](server/app/ai/memory/long_term/consolidator.py) 分离。区分本人陈述、代码观察和推断，撤回后应从新的召回上下文排除。历史对话中的原文和新一轮记忆召回要分别检查。
+5. [记忆整理](server/app/ai/memory/long_term/dreaming.py) 保留显式手动路径。自动运行已按 ADR 0020 冻结，旧偏好不再授权夜间扫描。模型提出的更改仍受审批控制。
 
----
+### 口述、正式测评和复测
 
-## 5. 作者层（AuthoredStore）与记忆整理（Memory Dreaming）
+- [口述练习](docs/adr/0021-voice-practice-turns.md) 的题序、暂停和计时保存在服务端会话。聊天和测评两处入口恢复同一次练习。麦克风、转写、朗读分别检查，缺少服务时仍可核对文字。辅助练习与正式成绩分开。
+- [试卷](server/app/domains/assessment/exams/paper_builder.py) 和[版本快照](server/app/domains/assessment/versions.py) 决定本次作答评什么。[评分执行器](server/app/domains/assessment/worker/executor.py) 管理步骤与写回，[结果回执](server/app/domains/assessment/worker/outbox.py) 降低重放风险。[评分契约](server/app/ai/eval/rubric_contract.py) 和[裁判](server/app/ai/eval/rubric_judge.py) 检查评分项与原答证据。有效零分、仍在评分、无法评分和历史证据不足分开显示，见[逐题状态](web/src/interview/exam/reviewScoring.ts)。
+- [能力估计](server/app/domains/assessment/competency.py) 依赖合格作答。[学习闭环](server/app/domains/learning/loop.py) 记录失分项、学习与复测。确认独立新题后，还要检查题目是否覆盖原失分项。[复盘与分身](docs/adr/0022-accepted-grounded-debrief-generation.md) 缺少模型或引用时保留原材料和未知状态。
 
-- **AuthoredStore 双后端适配器**（[`server/app/platform/workspace/authored_store.py`](server/app/platform/workspace/authored_store.py)）：
-  - **T1 云端**：`DbDocumentStore`（PostgreSQL `authored_documents` 表），本地可通过 `interviewbuddy profile pull / push`（[`profile_sync.py`](packages/cli/interviewbuddy_cli/profile_sync.py)）经 `/api/v1/authored` 与 `/api/v1/authored/{doc_path:path}`（[`server/app/api/v1/devices.py`](server/app/api/v1/devices.py)）拉取到本地 `<IB_HOME>/profile/` 编辑并携带 `base_version` 乐观并发推回（其中 `profile_doc` 进入 `PolicyEngine` T2 审批，`skills/*` 与 `packs/*` 必须在 Web 聊天创作流审批）。
-  - **T2 自托管**：`LocalFileStore` 直接以工作区 `profile/` 文件为事实源，按 `mtime` 零依赖热加载并在校验失败时保留上一份合法缓存；**所有通道严禁写入原始密钥**（`ensure_no_authored_secrets`）。
-- **记忆整理**
-  - 云端和自托管均关闭自动整理。历史偏好不能恢复定时扫描，后台不主动生成次日材料。
-  - 仍可查看历史报告、手动纠错，以及显式调用 `/api/v1/memory/dream/run`。手动流程沿用模型权限、预算和审批约束。
+## 5. 两种部署，共用一套代码
 
----
+[ADR 0013](docs/adr/0013-two-topologies-codekit-and-device-tasks.md) 规定部署边界，[ADR 0019](docs/adr/0019-device-execution-and-transport.md) 更新设备通信与执行语义。早期文档中的限额与功能开关需和当前代码对读。
 
-## 6. MCP 只读访问
+| 问题 | T1 云端与本机设备 | T2 完全自托管 |
+|---|---|---|
+| 运行位置 | 云端负责账户、结构化学习数据和控制，重型依赖及仓库操作留在终端。 | 同一套应用和数据库运行在用户侧，无官方云同步。 |
+| 源码 | 设备返回授权的脱敏证据卡。服务端核验范围、版本及卡片，拒收源码正文。 | 按本机授权可传源码与处理归档。账户与设备权限仍需校验。 |
+| 密钥 | 用户自备凭据不得由云端长期保管。浏览器本地模型设置和设备是否具备模型运行能力分别判断。 | 自托管可用本机服务端的密钥存储。设备同步还需有效授权。 |
+| 文件 | [工作区配额](server/app/platform/runtime/storage_quota.py) 默认 300 MiB，音频对象走 OSS。 | 默认没有同样的配额，音频走本地磁盘。[对象存储](server/app/platform/storage/object_store.py) 的过期判断与物理清理分开。 |
 
-[MCP 入口](server/app/ai/harness/mcp/) 复用注册表，实际权限由只读策略限制。
-- **双传输**：本地 `stdio`（[`server/app/entrypoints/mcp_stdio.py`](server/app/entrypoints/mcp_stdio.py)）与远程 Streamable HTTP `/mcp`（[`server/app/api/v1/mcp_http.py`](server/app/api/v1/mcp_http.py)）。
-- 只开放 `mcp:read`。旧令牌的 `propose`、`coach` 授权不能继续触发写入或模型调用。
-- 资源读取继续按工作区、字段和脱敏规则过滤。注册表中有实现，不代表 MCP 客户端可调用。
-- 外部客户端不能代批高风险操作，也不能直接写入成绩或能力画像。
+### 设备在线、失联和恢复
 
----
+[配对](server/app/domains/devices/pairing.py) 后，由 [CLI 守护进程](packages/cli/interviewbuddy_cli/daemon_ws.py) 主动连接 [设备 API](server/app/api/v1/devices.py) 的 `/api/v1/devices/ws`。[连接中心](server/app/domains/devices/ws_hub.py) 在单个 API 进程内维护连接和代次。最近一次心跳不能替代当前连接。增加 API 副本前要解决跨进程路由和过期回包。
 
-## 7. 部署、设备执行、源码与存储
+- [仓库导入](server/app/domains/project/repository_import.py) 经 `repo_resolve_or_fetch_v2` 走在线设备。无设备或已离线时返回明确原因，不创建成功项目。连接旧客户端时要求在本机维护。由用户在 `/settings?tab=devices` 配对，在终端使用 `interviewbuddy daemon start`。设备端的[只读命令](packages/codekit/codekit/exec_readonly.py) 与[沙箱](packages/codekit/codekit/sandbox.py) 还需各自授权。
+- 即时请求丢失回执时，先核对执行结果。只有明确要求延后的操作才进入[任务邮箱](server/app/domains/devices/service.py)。提交与重连唤醒领取，租约隔离迟到回执。沙箱结果未知时不自动再跑。HTTP 202 只证明已受理。
+- [设备密钥交接](server/app/domains/devices/byok_handoff.py) 要求未撤销、同意标志和 `byok:read`。授权同步和允许读取某一仓库是两个不同决定。
 
-### 7.1 `DEPLOYMENT_PROFILE` 与 `APP_SECURITY_PROFILE`
-仅在 [`server/app/platform/runtime/`](server/app/platform/runtime/) 内读取拓扑配置（详见 [ADR 0013](docs/adr/0013-two-topologies-codekit-and-device-tasks.md)），业务与 API 层严格禁止环境双模分叉：
-- `DEPLOYMENT_PROFILE` 提供默认配置。云端默认使用 OSS、300 MB 内容配额和每日 40 元平台消费上限。自托管默认使用本地磁盘，不设置这两个上限。部分配置仍保留早期字段，自动记忆整理按 ADR 0020 关闭。
-- **`APP_SECURITY_PROFILE=oss_local | hardened`**：`cloud` 强制锁定 `hardened`；`self_hosted` 默认 `oss_local`（允许空 `recovery_control` 表在回环自托管首次启动时幂等自动建档，**但绝不覆盖已有的 `RESTORE` 隔离态或显式 `--hardened` 门禁**）。
+### 计量、出站与恢复
 
-### 7.2 单进程实时请求与可恢复任务
+[账本](server/app/ai/llm/billing/ledger.py) 保留 `reserve → settle` 生命周期。当前写入 `token_only`，金额预留为零，供应商未返回有效用量时可进入 `UNKNOWN`。明确的执行前拒绝与执行结果不明要分开。当前[站点金额熔断](server/app/platform/runtime/spend_fuse.py)返回未触发且无金额上限。早期方案的每日金额和中转仓库数不能当作现行保护。实际费用以供应商账单为准，付费验收应独立控制总量。
 
-完整应用只运行一个 API 进程。用户本机通过 `interviewbuddy daemon start` 发起出站连接。内存连接按工作区和设备选择，最近心跳仅供展示。读码和即时运行代码须有实时连接，服务重启或断线后由设备重连。飞行中的请求没有完整回执时，结果未知，调用方不得自动改成离线任务。多进程部署需要先提供跨进程路由。
+[模型出站策略](server/app/platform/security/outbound.py) 约束目标与连接地址。[迁移器](server/migrate.py) 用 PostgreSQL 咨询锁、`schema_migrations` 及摘要登记脚本。恢复前须核对[恢复门禁](server/app/platform/runtime/recovery_control.py)。存活探针、数据库可用、数据恢复完整和供应商是否可用分别验收。
 
-只有显式提交或批准的延迟任务才写入 PostgreSQL。事务提交后由 WSS 唤醒设备，重连时也会检查积压任务。设备以 `GET /api/v1/devices/tasks/next?wait=0` 非阻塞领取，正等待值已停用。任务有效期 24 小时，每次领取生成 10 分钟租约和递增版本。过期租约不能上报，沙箱任务在失联后不自动重跑。HTTP 202 表示排队，可通过返回的 `status_url` 查询。设备本地当前按次启动 Docker，不承诺预热。
+## 6. 核心架构设计取舍总表
 
-- **9 类强类型任务**（[`server/app/domains/devices/task_kinds.py`](server/app/domains/devices/task_kinds.py)）：`project.scan`、`project.refresh_card`、`project.deep_dive`、`project.git_digest`、`sandbox.verify_code`、`sandbox.run_repo_tests`、`profile.pull`、`source.import_url`、`knowledge.search`。
-- **本地存储 `<IB_HOME>`**（[`state_db.py`](packages/cli/interviewbuddy_cli/state_db.py)）：`config.toml`（严禁存密钥）、`device.yaml`（仓库别名、信任主机、任务审批策略、`allow_excerpts`、预登记测试命令）、`device.sqlite`（WAL 任务镜像与分析检查点）、系统钥匙串（或 `0600` `.credentials`）、`repos/`、`index/<repo>@<sha>.sqlite`、`library-index/`、`profile/`。
-- **BYOK 三路模型路由**（[`byok_handoff.py`](server/app/domains/devices/byok_handoff.py) & [`byok_sync.py`](packages/cli/interviewbuddy_cli/byok_sync.py)）：默认方案 C（云端加密同步给设备，设备直连模型不经云端）、方案 A（CLI 本地钥匙串覆写优先级更高）、方案 B（云端中转兜底，限 1 仓库/日/人）。
+| 决策 | 收益 | 代价与复核条件 |
+|---|---|---|
+| 自有工具循环与显式状态机 | 把审批、评分证据、租约和中断落在既有业务事务中，能从一次请求追到每次工具回执。 | 需要维护重放、取消、观测和供应商差异。跨进程长任务增加时再比较 LangGraph 等编排框架的检查点与迁移成本。没有框架速度对照实验。 |
+| 两种部署共用能力契约 | 云端不负责拉取仓库，本机可使用本地资源，业务规则保持一致。 | 新增设备安装、离线和撤权路径。单 API 进程有可用性上限。 |
+| 固定工具顺序与动态状态分离 | 设备中途上线后仍可尝试调用，减少前缀变化。 | 工具描述占用输入窗口，执行前每次都要重新授权。 |
+| BM25、向量、RRF 与可选重排 | 专名和语义可以互补，融合不同分值尺度，保留原文定位。 | 索引更新和重排有开销。应分别报告召回、证据支持、拒答和延迟，按真实运行模式分组。 |
+| 独立作答、冻结评分项、引用校验 | 能从分数回到当时的题目和原答。 | 无效引用可能导致拒判。可靠性需要独立盲评和反事实样本，端到端通过率不能直接换算成评分准确率。 |
+| 实时事件加持久草稿 | 首屏显示不用等每一段写入，断开后可回查数据库。 | 最后一次合刷后的增量可能丢失。过期写入、未知费用、任务重试必须独立处理。 |
 
-### 7.3 `packages/codekit` 与 `packages/extension`
-- **`packages/codekit/`**：唯一源码索引与沙箱实现。构建**三层代码知识**：① 源码浅克隆（`git_fetch.py` 禁 `file://`/`ext::` 与 LFS smudge）；② 结构索引 `RepoStructuralIndex`（SQLite FTS5 BM25 + 符号/调用图）；③ `ArtifactSemanticIndex`（**只对分析产物做向量化，不对全量源码切块嵌入**，5 GB LRU 淘汰）。只读执行严格限定 `{git, rg}` 白名单子命令（[`exec_readonly.py`](packages/codekit/codekit/exec_readonly.py)），动态运行走无网只读 `DockerSandbox` / `DockerWarmPool`（[`sandbox.py`](packages/codekit/codekit/sandbox.py)），最终输出遵循 [`docs/schemas/project-card.v1.json`](docs/schemas/project-card.v1.json)（≤ 256 KB，默认关闭代码摘录）的脱敏卡片。服务端仅通过 `EphemeralUploadProvider` 在内存中扫描无设备纯网页用户上传的小型归档，**永不持久化克隆仓库或运行 Docker**。
-- **设备和浏览器边界**。MV3 扩展暂停新设备配对，保留历史资料。仓库读取与片段传输需要本机授权。云端仅接收获准的项目材料。浏览器在独立 Worker 内试跑可信 Python 代码，单次最多 5 秒，隔离能力有限。正式评分不运行代码。
+## 7. 怎样核查一个版本
 
-### 7.4 存储分工、配额与对象存储（[ADR 0018](docs/adr/0018-storage-split-quotas-and-object-store.md)）
-- [PostgreSQL 配额](server/app/platform/runtime/storage_quota.py) 估算工作区内容字节，排除音频对象、索引及数据库自身开销。云端默认上限 300 MB。向量检索依赖部署环境已启用相应扩展。
-- [播客存储](server/app/platform/storage/object_store.py) 使用 OSS 或本地磁盘。缺少必需配置时拒绝合成。30 天后旧对象不可读，实际物理回收还需验证存储服务的生命周期策略。
-- [平台消费](server/app/platform/runtime/spend_fuse.py) 按北京时间统计。平台付费调用须有价格、预留和结算，账本不可读时拒绝新消费。转写和朗读只使用工作区凭据，自备密钥费用单列。供应商费用未知时不显示为免费。
+在独立的 PostgreSQL 16 和已安装依赖的检出上，按 [CI 工作流](.github/workflows/ci.yml) 选择运行目录。后端测试由 [隔离脚本](server/run_isolated_tests.py) 建立新的测试库，必须先把数据库连接指向临时实例。外部模型和源码服务凭据应清空。
 
----
+| 目录 | 关键检查 |
+|---|---|
+| 仓库根目录 | `python .github/workflows/tests/test_ci_gate.py`，两组阻断 Ruff 规则，以及 `pytest packages/codekit/tests packages/cli/tests -q --tb=short` |
+| `server` | `pytest --noconftest tests/test_architecture_boundaries.py -q --tb=short`，`python run_isolated_tests.py tests -q --tb=short` |
+| `web` | `npm ci`、`npm test`、`node --import ./tests/register.mjs --test ../packages/extension/tests/*.test.mjs`、`npm run typecheck`、`npm run build` |
 
-## 8. 确定性评测核与验证门禁
-
-- **考试与评分流水线**：[`server/app/ai/eval/rubric_contract.py`](server/app/ai/eval/rubric_contract.py) + [`rubric_judge.py`](server/app/ai/eval/rubric_judge.py)（`judge-v2`）+ [`server/app/domains/assessment/worker/executor.py`](server/app/domains/assessment/worker/executor.py)（`pg_advisory_xact_lock` + `AssessmentStepOutbox` + D9 原答 `[start, end)` 引用切片验真 + `Decimal` 精确加权）。关键错误触发预设封顶，任何引用或结构违规一律 fail-closed。
-- **全量回归命令**：
-  - 后端隔离测试：`cd server && python run_isolated_tests.py tests -q --tb=short`
-  - 架构边界测试：`cd server && python run_isolated_tests.py tests/test_architecture_boundaries.py -q`
-  - CLI & `codekit` 单测：`cd packages/codekit && python -m pytest -q`；`cd packages/cli && python -m pytest -q`
-  - 前端门禁：`cd web && npm test && npm run typecheck && npm run build`
-  - 浏览器插件测试：`cd packages/extension && npm test`
-  - 公开基准聚合与确定性探针：`cd server && python scripts/run_public_benchmarks.py`
-  - CI 门禁自检：`python .github/workflows/tests/test_ci_gate.py`
+[基准记录](docs/benchmarks/latest-summary.md) 是带有模型、数据集和运行条件的历史证据。[早期合成基准](docs/benchmarks/archive_v1_synthetic/README.md) 单独归档。发布时另核对真实用户路径、供应商回执、目标提交与 [发布要求](docs/agent/release.md)。

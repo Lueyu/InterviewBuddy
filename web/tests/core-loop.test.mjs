@@ -70,3 +70,59 @@ test('concurrent creation uses the same persisted idempotency key', async () => 
   assert.ok(bodies[0].idempotency_key);
   assert.equal(bodies[0].idempotency_key, bodies[1].idempotency_key);
 });
+
+async function overview(t, domains, isEn = false) {
+  const React = await import('react');
+  const { act, create } = await import('react-test-renderer');
+  const { TwinOverviewTab } = await import('../src/interview/settings/TwinOverviewTab.tsx');
+  let tree;
+  await act(async () => {
+    tree = create(React.createElement(TwinOverviewTab, {
+      domains, dueRetests: [], autoNoiseCount: 0, pendingCandidatesCount: 0, isEn,
+    }));
+  });
+  t.after(() => act(async () => tree.unmount()));
+  return async (id) => {
+    const byId = (kind) => tree.root.findByProps({ 'data-testid': 'twin-domain-' + kind + '-' + id });
+    await act(async () => byId('toggle').props.onClick());
+    const strings = node => typeof node === 'string' ? node : node.children.map(strings).join('');
+    const aria = byId('toggle').findAll(n => n.props['aria-label']).map(n => n.props['aria-label']);
+    return [strings(byId('toggle')), strings(byId('details')), ...aria].join(' ');
+  };
+}
+
+test('unknown values remain unknown instead of a numeric zero', async t => {
+  const read = await overview(t, [
+    { key: 'missing', name_zh: '检索', status: 'unknown', independent_count: 0, score_estimate: null },
+    { key: 'zero', name_zh: '排序', status: 'weak', independent_count: 1, score_estimate: 0 },
+  ]);
+  const unknown = await read('missing');
+  assert.match(unknown, /未测评/);
+  assert.match(unknown, /暂无独立估计/);
+  assert.doesNotMatch(unknown, /L0\.0|掌握度 0\/3/);
+  assert.match(await read('zero'), /L0\.0/);
+  const english = await overview(t, [
+    { key: 'missing', name_en: 'Retrieval', status: 'unknown', independent_count: 0, score_estimate: null },
+  ], true);
+  const missing = await english('missing');
+  assert.match(missing, /Untested.*Not calibrated/);
+  assert.doesNotMatch(missing, /L0\.0|0 of 3 mastery beads/);
+});
+
+test('heuristic confidence describes observation coverage rather than scoring reliability', async t => {
+  const observations = [1, 2, 5, 12];
+  const domains = observations.map(n => ({
+    key: String(n), name_zh: '检索', name_en: 'Retrieval', status: 'verified',
+    calibrated: false, independent_count: n, score_estimate: 2.3,
+  }));
+  for (const en of [false, true]) {
+    const read = await overview(t, domains, en);
+    for (const n of observations) {
+      const row = await read(String(n));
+      assert.ok(row.includes(n + (en ? ' independent' : ' 题独立')), row);
+      assert.match(row, en ? /Estimated/ : /近期估计/);
+      assert.match(row, en ? /uncalibrated/ : /待校准/);
+      assert.doesNotMatch(row, /可靠|把握|准确率|置信|概率|已验证|verified|reliable|confidence|accuracy|probability/i);
+    }
+  }
+});

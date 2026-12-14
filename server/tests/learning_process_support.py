@@ -10,6 +10,7 @@ import os
 import re
 import subprocess
 import sys
+import sysconfig
 import time
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
@@ -105,7 +106,7 @@ class LearningProcesses(Fixture):
         assert kind in ('worker','api')
         env=dict(self.env)
         env.update(FIXTURE_FOLDER=str(self.folder),FIXTURE_PYTHON_PATHS=json.dumps([
-            str(SERVER),str(SERVER/'tests'),str(Path(sys.executable).parents[1]/'Lib/site-packages')]))
+            str(SERVER),str(SERVER/'tests'),sysconfig.get_path('purelib')]))
         script=self.folder/f'{kind}-harness.py'
         script.write_text(WORKER_HARNESS if kind=='worker' else COMMON_HARNESS+
             f"\nimport uvicorn\nuvicorn.run('app.main:app',host='127.0.0.1',port={int(port)},log_level='warning')\n",encoding='utf-8')

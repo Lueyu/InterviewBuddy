@@ -5,6 +5,7 @@ import os
 import socket
 import subprocess
 import sys
+import sysconfig
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -67,7 +68,7 @@ class Fixture:
     def start(self, kind, port=None):
         env = dict(self.env)
         env.update(FIXTURE_FOLDER=str(self.folder), FIXTURE_PYTHON_PATHS=json.dumps([
-            str(SERVER), str(SERVER / 'tests'), str(Path(sys.executable).parents[1] / 'Lib/site-packages')]))
+            str(SERVER), str(SERVER / 'tests'), sysconfig.get_path('purelib')]))
         script = self.folder / f'{kind}-harness.py'
         script.write_text(HARNESS if kind == 'worker' else
             "import sys,os,json\nsys.path[:0]=json.loads(os.environ['FIXTURE_PYTHON_PATHS'])\n"
