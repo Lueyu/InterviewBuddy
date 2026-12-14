@@ -806,7 +806,9 @@ export function runWave5WorkspaceSuite({ test, assert }: TestHarness): void {
         await flushMicrotasks();
 
         const banner = twinView!.root.findByProps({ "data-testid": "twin-degraded-no-llm-banner" });
-        assert.match(collectText(banner), /当前未配置可用模型凭据/);
+        assert.match(collectText(banner), /尚未配置模型/);
+        assert.match(collectText(banner), /连接模型后才能生成分析。已有资料仍可查看/);
+        assert.doesNotMatch(collectText(banner), /网关暂时不可达|额度受限/);
         const byokLink = twinView!.root.findByProps({ "data-testid": "twin-degraded-no-llm-banner-byok-link" });
         assert.equal(byokLink.props.to, "/settings?tab=models");
 
