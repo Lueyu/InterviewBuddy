@@ -1,6 +1,5 @@
 """AI Live 单题严格 Schema + Rubric + 快照三重校验与 `Question` 实体构造器。"""
 from __future__ import annotations
-from __future__ import annotations
 
 import html
 import json
@@ -28,6 +27,7 @@ from app.ai.llm.billing import BillingScope
 
 from app.domains.assessment.exams.normalizer import normalize_live_question_item
 from app.domains.assessment.exams.schemas import (
+    QuestionFormat,
     CASE_PROPOSAL_TAGS,
     CODE_TAGS,
     InterviewExamConfig,

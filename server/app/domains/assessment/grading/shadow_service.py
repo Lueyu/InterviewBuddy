@@ -17,6 +17,9 @@ from app.ai.eval.rubric_contract import JUDGE_VERSION
 from app.ai.eval.rubric_judge import JUDGE_PROMPT_VERSION
 from app.ai.eval.shadow_metrics import MAX_STORED_SHADOW_REVIEWS, summarize_shadow_deltas
 
+from app.models import ExamQuestion
+
+
 def _utcnow_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
 
@@ -118,7 +121,7 @@ async def run_shadow_exam_review(
     Records an audit ``Trace(kind="assessment_shadow_review")`` and appends a bounded metadata
     summary onto ``Exam.summary["shadow_reviews"]`` while preserving official score fields.
     """
-    from app.models import Exam, ExamQuestion, ScoringRun
+    from app.models import Exam, ScoringRun
     from app.domains.assessment.versions import ensure_revision
     from app.domains.assessment.worker import evaluate
     from app.domains.project.runtime_cfg import model_fingerprint

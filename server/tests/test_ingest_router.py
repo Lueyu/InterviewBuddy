@@ -439,3 +439,25 @@ async def test_ingest_plugin_resources_jd_profile_experience_and_workflow(db_ses
 
 async def _async_str(val: str) -> str:
     return val
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status", ["auth_required", "anti_bot_blocked", "login_wall_requires_capture"])
+async def test_public_page_requiring_capture_offers_recovery_without_writing(monkeypatch, status):
+    from app.domains.ingest import workflow
+    from app.domains.ingest.router import classify_ingest_url
+
+    async def blocked(*args, **kwargs):
+        return {"fetch_status": status, "fetch_warning": "请在浏览器打开"}
+
+    monkeypatch.setattr(workflow, "fetch_external_source_bundle", blocked)
+    decision = classify_ingest_url("https://example.com/portfolio")
+    assert decision.execution_location == "cloud"
+    result = await workflow._persist_static_webpage(
+        None, SimpleNamespace(id=1), decision, target_kind="project", name_override=None, role_hint=None,
+    )
+    assert result["status"] == "login_wall"
+    assert result["card"]["execution_location"] == "browser_extension_or_screenshot"
+    assert result["card"]["summary"] == "请在浏览器打开"
+    assert result["card"]["project_id"] is None
+    assert "paste_text" in result["card"]["fallback_actions"]

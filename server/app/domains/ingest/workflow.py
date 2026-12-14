@@ -213,8 +213,8 @@ async def _persist_static_webpage(
     if fstatus in ("auth_required", "anti_bot_blocked", "login_wall_requires_capture"):
         card = _build_progress_card(
             stage="login_wall", title=f"{decision.platform_label} 页面受登录或反爬保护",
-            summary=str(bundle.get("fetch_warning") or decision.guidance_zh), **base_fields,
-            execution_location="browser_extension_or_screenshot",
+            summary=str(bundle.get("fetch_warning") or decision.guidance_zh),
+            **{**base_fields, "execution_location": "browser_extension_or_screenshot"},
             guidance_zh=str(bundle.get("platform_guidance") or decision.guidance_zh),
             fallback_actions=bundle.get("fallback_actions") or ("browser_extension", "screenshot_upload", "paste_text"),
         )

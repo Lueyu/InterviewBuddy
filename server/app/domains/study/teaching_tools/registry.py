@@ -25,6 +25,7 @@ from app.domains.study.teaching_tools.schemas_b import (
     FormulaBreakdownArgs,
     InterviewPlaybookArgs,
     MetricChartArgs,
+    MetricPoint,
     MicroCheckArgs,
     MindmapArgs,
 )

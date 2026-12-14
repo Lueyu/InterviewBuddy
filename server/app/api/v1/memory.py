@@ -4,7 +4,7 @@ from __future__ import annotations
 import datetime as dt
 import io
 import zipfile
-from typing import Literal
+from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, Field, field_validator

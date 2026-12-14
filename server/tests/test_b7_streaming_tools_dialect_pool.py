@@ -401,3 +401,38 @@ async def test_study_chat_async_draft_flusher_decouples_slow_db_writes_from_sse_
     # Synchronous per-chunk DB writes would add 20 * 0.08s = 1.6s+ on top of turn setup; coalescing keeps writes <= 4.
     assert generating_writes <= 4
     assert elapsed < 2.2
+
+
+@pytest.mark.asyncio
+async def test_draft_flush_recovers_after_a_transient_write_error(monkeypatch, caplog):
+    from types import SimpleNamespace
+
+    from app.ai.llm.adapter import LLMCallResult
+    from app.domains.study.chat import streaming
+
+    monkeypatch.setattr(streaming._pkg(), "STREAM_POLL_SECONDS", 0)
+    monkeypatch.setattr(streaming._pkg(), "_publish_live", lambda *_: None)
+    writes = []
+
+    async def save(stage, *, content):
+        writes.append(content)
+        if len(writes) == 2:
+            raise OSError("private database error")
+
+    async def emit(messages, *, on_content, **kwargs):
+        await on_content("A")
+        await on_content("B")
+        await asyncio.sleep(0)  # Yield once to the signalled draft flusher.
+        await on_content("C")
+        await asyncio.sleep(0)
+        return LLMCallResult(ok=True, content="ABC", finish_reason="stop")
+
+    result, _ = await streaming.run_stream_attempt(
+        SimpleNamespace(complete=emit), {}, "test", [], 64, {}, 3, 3,
+        turn={"row": SimpleNamespace(id=1, workspace_id=1), "submitted_at": time.monotonic()},
+        artifact=None, message_id=42, attempt=1, trace={"latency": {}}, save=save,
+    )
+    assert writes == ["A", "AB", "ABC"]
+    assert result.ok
+    assert "draft flush skipped" in caplog.text
+    assert "private database error" not in caplog.text

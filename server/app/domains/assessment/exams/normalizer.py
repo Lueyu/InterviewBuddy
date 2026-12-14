@@ -1,6 +1,5 @@
 """AI Live 出卷原始 JSON 单题结构容错清洗与归一化器。"""
 from __future__ import annotations
-from __future__ import annotations
 
 import html
 import json
@@ -27,6 +26,7 @@ from app.ai.llm.adapter import prompt_messages
 from app.ai.llm.billing import BillingScope
 
 from app.domains.assessment.exams.schemas import (
+    QuestionFormat,
     CANONICAL_FORMATS,
     _FORMAT_ALIASES,
     _KNOWN_BLANK_SPEC_KEYS,
