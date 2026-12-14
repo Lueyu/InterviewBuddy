@@ -419,7 +419,7 @@ def test_ib19_failed_bootstrap_never_publishes_half_initialized_registry_and_inv
         with caplog.at_level(logging.WARNING, logger="interviewbuddy.rubric_judge"):
             assert rubric_judge._get_grading_cache_hooks() is None
         assert any(
-            getattr(r, "_structured_fields", {}).get("reason_code") == "GRADING_CACHE_HOOKS_UNREGISTERED"
+            _structured_log_fields(r).get("reason_code") == "GRADING_CACHE_HOOKS_UNREGISTERED"
             for r in caplog.records
         )
     finally:
@@ -755,6 +755,16 @@ def test_ib38_ci_gate_blocks_fatal_lint_regressions_and_contract_passes(tmp_path
 # ---------------------------------------------------------------------------
 
 
+def _structured_log_fields(record: logging.LogRecord) -> dict[str, Any]:
+    """Extract structured log fields regardless of whether structlog ProcessorFormatter is active."""
+    if isinstance(record.msg, dict):
+        return record.msg
+    fields = getattr(record, "_structured_fields", None)
+    if isinstance(fields, dict):
+        return fields
+    return {}
+
+
 @pytest.mark.asyncio
 async def test_ib39_structured_degradation_logs_emit_stage_and_reason_without_secrets(caplog, monkeypatch):
     secret_sentinel = "sk-live-SUPER-SECRET-PROMPT-999999"
@@ -775,7 +785,7 @@ async def test_ib39_structured_degradation_logs_emit_stage_and_reason_without_se
         )
         intent_router._log_router_degraded("flash_clarification_diagnostic", ValueError(secret_sentinel))
 
-    structured = [getattr(r, "_structured_fields", {}) for r in caplog.records if hasattr(r, "_structured_fields")]
+    structured = [_structured_log_fields(r) for r in caplog.records]
     assert any(f.get("stage") == "record_diagnostic" and f.get("reason_code") == "RuntimeError" for f in structured)
     assert any(
         f.get("stage") == "flash_clarification_diagnostic" and f.get("reason_code") == "ValueError"
@@ -884,8 +894,8 @@ async def test_ib39_executor_shutdown_before_dispatch_in_flight_post_outbox_and_
     assert s2.attempts[-1]["outcome"] == "OUTCOME_UNKNOWN"
     assert s2.attempts[-1]["request_meta"]["cancel_source"] == "SHUTDOWN_CANCELLED"
     assert any(
-        getattr(r, "_structured_fields", {}).get("stage") == "in_flight"
-        and getattr(r, "_structured_fields", {}).get("reason_code") == "SHUTDOWN_CANCELLED"
+        _structured_log_fields(r).get("stage") == "in_flight"
+        and _structured_log_fields(r).get("reason_code") == "SHUTDOWN_CANCELLED"
         for r in caplog.records
     )
     # Restart without explicit resume cannot claim or re-call provider
@@ -928,7 +938,7 @@ async def test_ib39_executor_shutdown_before_dispatch_in_flight_post_outbox_and_
     s3 = await db_session.get(ScoringStep, step3_id)
     assert s3.status == "CANCELLED"
     assert any(
-        getattr(r, "_structured_fields", {}).get("reason_code") == "USER_CANCELLED"
+        _structured_log_fields(r).get("reason_code") == "USER_CANCELLED"
         for r in caplog.records
     )
 
