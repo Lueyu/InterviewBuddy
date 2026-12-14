@@ -477,6 +477,45 @@ test("OnboardingWizard steps through 1->2->3 with shared-LLM green-light and per
   );
 });
 
+test("tour skip waits for durable progress, deduplicates taps, and allows retry after failure", async () => {
+  const actions = [];
+  let finish;
+  const receipt = new Promise(resolve => { finish = resolve; });
+  const onboarding = { should_show_wizard: false, should_show_tour: true };
+  await withMockBrowser(async (_url, init = {}) => {
+    if (init.method !== "PATCH") return Response.json({ onboarding });
+    actions.push(JSON.parse(init.body).action);
+    if (actions.length === 1) return receipt;
+    return Response.json({ onboarding: { ...onboarding, should_show_tour: false } });
+  }, async ({ mockWindow }) => {
+    let tree;
+    act(() => {
+      tree = create(h(MemoryRouter, { initialEntries: ["/chat"] }, h(OnboardingProvider, null, h(SpotlightTour))));
+    });
+    await flush();
+    const skip = () => tree.root.findByProps({ className: "cp-auth-link-btn" });
+    act(() => {
+      const save = skip().props.onClick;
+      save();
+      save();
+      mockWindow.dispatchWindowEvent("keydown", { key: "Escape", preventDefault() {} });
+    });
+    await flush();
+    assert.deepEqual(actions, ["skip_tour"]);
+    assert.equal(skip().props.disabled, true);
+    assert.equal(tree.root.findByProps({ role: "dialog" }).props["aria-busy"], true);
+    finish(Response.json({ detail: "test" }, { status: 409 }));
+    await flush();
+    assert.match(collectText(tree.toJSON()), /未能保存|未保存/);
+    assert.equal(skip().props.disabled, false);
+    await act(async () => { skip().props.onClick(); });
+    await flush();
+    assert.deepEqual(actions, ["skip_tour", "skip_tour"]);
+    assert.equal(tree.root.findAllByProps({ role: "dialog" }).length, 0);
+    act(() => tree.unmount());
+  });
+});
+
 test("SpotlightTour advances through all 5 stops via keyboard and finishes cleanly", async () => {
   const progressActions = [];
   const tourState = {
@@ -1088,4 +1127,14 @@ test("read-only demo survives tab navigation without an authenticated cookie", a
       clearLocalSession();
     }
   });
+});
+
+test("phone tour docks opposite its target on short landscape touch screens", async () => {
+  const tour = await readFile(new URL("../src/interview/onboarding/SpotlightTour.tsx", import.meta.url), "utf8");
+  const style = await readFile(new URL("../src/interview/onboarding/onboarding.css", import.meta.url), "utf8");
+  assert.match(tour, /useIsMobile\(\)/);
+  assert.match(tour, /data-dock=\{dockTop \? 'top' : 'bottom'\}/);
+  assert.match(tour, /useDialogFocusTrap\(/);
+  assert.match(style, /pointer: coarse\) and \(max-width: 1120px\) and \(max-height: 500px/);
+  assert.match(style, /\.cp-tour-popover\[data-dock="top"\][^}]*bottom: auto/);
 });

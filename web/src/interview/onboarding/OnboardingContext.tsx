@@ -38,6 +38,7 @@ interface OnboardingContextValue {
   skipWizard: () => Promise<void>;
   completeTour: () => Promise<void>;
   skipTour: () => Promise<void>;
+  closeTourForVisit: () => void;
   dismissChecklist: () => Promise<void>;
   replayWizard: () => Promise<void>;
   replayTour: () => Promise<void>;
@@ -57,6 +58,7 @@ const OnboardingContext = createContext<OnboardingContextValue>({
   skipWizard: async () => {},
   completeTour: async () => {},
   skipTour: async () => {},
+  closeTourForVisit: () => {},
   dismissChecklist: async () => {},
   replayWizard: async () => {},
   replayTour: async () => {},
@@ -74,6 +76,7 @@ export function OnboardingProvider({ children }: { children: ReactNode }) {
   const queryClient = useOptionalQueryClient();
   const [overrideState, setOverrideState] = useState<OnboardingStatePayload | null>(null);
   const [tourOpen, setTourOpen] = useState(false);
+  const dismissedTour = useRef(false);
 
   const onboardingQuery = useAppQuery(onboardingStateQuery());
   const { refetch: refetchOnboarding } = onboardingQuery;
@@ -107,6 +110,8 @@ export function OnboardingProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (prevWorkspaceRef.current === workspace) return;
     prevWorkspaceRef.current = workspace;
+    dismissedTour.current = false;
+    setTourOpen(false);
     setOverrideState(null);
     if (!queryClient) {
       void refetchOnboarding();
@@ -136,11 +141,8 @@ export function OnboardingProvider({ children }: { children: ReactNode }) {
       return;
     }
     const isChatHome = location.pathname === '/chat' || location.pathname === '/';
-    if (!state.onboarding.should_show_wizard && state.onboarding.should_show_tour && isChatHome) {
-      setTourOpen(true);
-    } else if (!state.onboarding.should_show_tour) {
-      setTourOpen(false);
-    }
+    setTourOpen(Boolean(isChatHome && !dismissedTour.current &&
+      !state.onboarding.should_show_wizard && state.onboarding.should_show_tour));
   }, [loading, state, location.pathname, navigate]);
 
   const saveProfile = useCallback(
@@ -171,7 +173,7 @@ export function OnboardingProvider({ children }: { children: ReactNode }) {
     async (destination = '/chat') => {
       const next = await authApi.patchOnboarding({ action: 'complete_wizard' });
       applyState(next);
-      setTourOpen(Boolean(next.onboarding.should_show_tour));
+      dismissedTour.current = false;
       navigate(destination, { replace: true });
     },
     [applyState, navigate],
@@ -184,17 +186,22 @@ export function OnboardingProvider({ children }: { children: ReactNode }) {
     navigate('/chat', { replace: true });
   }, [applyState, navigate]);
 
-  const completeTour = useCallback(async () => {
+  const closeTourForVisit = useCallback(() => {
+    dismissedTour.current = true;
     setTourOpen(false);
+  }, []);
+
+  const completeTour = useCallback(async () => {
     const next = await authApi.patchOnboarding({ action: 'complete_tour' });
     applyState(next);
-  }, [applyState]);
+    closeTourForVisit();
+  }, [applyState, closeTourForVisit]);
 
   const skipTour = useCallback(async () => {
-    setTourOpen(false);
     const next = await authApi.patchOnboarding({ action: 'skip_tour' });
     applyState(next);
-  }, [applyState]);
+    closeTourForVisit();
+  }, [applyState, closeTourForVisit]);
 
   const dismissChecklist = useCallback(async () => {
     const next = await authApi.patchOnboarding({ action: 'dismiss_checklist' });
@@ -210,6 +217,7 @@ export function OnboardingProvider({ children }: { children: ReactNode }) {
 
   const replayTour = useCallback(async () => {
     const next = await authApi.patchOnboarding({ action: 'replay_tour' });
+    dismissedTour.current = false;
     applyState(next);
     navigate('/chat');
     setTourOpen(true);
@@ -239,6 +247,7 @@ export function OnboardingProvider({ children }: { children: ReactNode }) {
       skipWizard,
       completeTour,
       skipTour,
+      closeTourForVisit,
       dismissChecklist,
       replayWizard,
       replayTour,
@@ -257,6 +266,7 @@ export function OnboardingProvider({ children }: { children: ReactNode }) {
       skipWizard,
       completeTour,
       skipTour,
+      closeTourForVisit,
       dismissChecklist,
       replayWizard,
       replayTour,

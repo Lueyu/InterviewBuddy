@@ -182,6 +182,7 @@ export function OnboardingWizard() {
   const [generatingPack, setGeneratingPack] = useState(false);
   const [packError, setPackError] = useState<string | null>(null);
   const [finishing, setFinishing] = useState(false);
+  const [progressFailed, setProgressFailed] = useState(false);
 
   useEffect(() => {
     let mounted = true;
@@ -308,6 +309,7 @@ export function OnboardingWizard() {
       return;
     }
     setSavingStep2(true);
+    setProgressFailed(false);
     try {
       const fallbackRole = english
         ? activeIndustry.role_suggestions[0]?.en || 'Target Role'
@@ -326,6 +328,8 @@ export function OnboardingWizard() {
         focus_domains: effectiveDomains,
       });
       setStep(3);
+    } catch {
+      setProgressFailed(true);
     } finally {
       setSavingStep2(false);
     }
@@ -447,10 +451,15 @@ export function OnboardingWizard() {
     }
   }
 
-  async function handleFinish(destination?: string) {
+  async function handleFinish(destination?: string, skip = false) {
+    if (finishing) return;
     setFinishing(true);
+    setProgressFailed(false);
     try {
-      await completeWizard(destination);
+      if (skip) await skipWizard();
+      else await completeWizard(destination);
+    } catch {
+      setProgressFailed(true);
     } finally {
       setFinishing(false);
     }
@@ -507,12 +516,16 @@ export function OnboardingWizard() {
           ))}
         </nav>
 
-        <button type="button" className="cp-ob-skip-btn" onClick={() => void skipWizard()}>
+        <button type="button" className="cp-ob-skip-btn" disabled={finishing || savingStep2 || uploadingExperienceFile || pairingLoading}
+          onClick={() => void handleFinish(undefined, true)}>
           {text('跳过向导 →', 'Skip wizard →')}
         </button>
       </header>
 
       <main className="cp-ob-main">
+        {progressFailed && (
+          <p role="alert">{text('未能保存向导进度，请检查连接后重试。', 'Could not save setup progress. Check your connection and retry.')}</p>
+        )}
         {step === 1 && (
           <>
             <span className="cp-ob-step-tag">
