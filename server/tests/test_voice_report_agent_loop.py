@@ -1,4 +1,4 @@
-"""End-to-end tests for Voice Mock Grounding -> Real-LLM Battle Report -> 6-Way Agent Sync -> Agent Recall."""
+"""Database integration tests with a controlled report adapter for voice grounding, sync and recall."""
 from __future__ import annotations
 
 import json
@@ -12,6 +12,7 @@ from sqlalchemy import func, select
 from app.ai.harness.context.auto_recall import build_turn_auto_recall
 from app.ai.llm.adapter import AgentAdapter, LLMCallResult
 from app.domains.assessment.competency import recompute_skill_states
+from app.domains.bank.taxonomy import sync_workspace_skills_from_profile
 from app.domains.learning.profile_card import build_profile_card
 from app.domains.study import voice_mock_workflow as vmw
 from app.domains.study.exam_context import load_exam_review_sources, resolve_fallback_exam_review_id
@@ -82,7 +83,7 @@ def _sample_report_json(*, score: int = 76, skill_key: str = "rag", skill_name: 
                 "gap_points": ["缺少生产可观测与压测指标"],
             },
             "delivery_feedback": [
-                {"issue": "个人归因偏弱", "quote": "我们优化了检索", "fix": "改用「我负责拆解并落地了…」明确个人贡献。"}
+                {"issue": "个人归因偏弱", "quote": "优化了检索", "fix": "改用「我负责拆解并落地了…」明确个人贡献。"}
             ],
             "coaching_plan": [
                 {
@@ -174,7 +175,12 @@ async def test_voice_grounding_personalizes_prompts_from_project_jd_and_rag(db_s
 
 
 @pytest.mark.asyncio
-async def test_voice_mock_real_llm_report_syncs_6_ways_into_agent_brain(db_session, test_workspace, monkeypatch):
+@pytest.mark.parametrize("invalid_quote", [False, True])
+async def test_voice_mock_report_evidence_controls_agent_sync(db_session, test_workspace, invalid_quote):
+    # Use an explicit domain. An isolated run may not have inherited the legacy seed taxonomy.
+    skills = await sync_workspace_skills_from_profile(
+        db_session, test_workspace, focus_domains=["RAG 检索与知识工程"],
+    )
     proj, _jd, doc = await _seed_workspace_ecosystem(db_session, test_workspace)
     ctx = SimpleNamespace(workspace_id=test_workspace.id, is_owner=True, is_demo=False, pack_id="ai-engineering")
 
@@ -183,7 +189,7 @@ async def test_voice_mock_real_llm_report_syncs_6_ways_into_agent_brain(db_sessi
     exam = await db_session.get(Exam, started["exam_id"])
     assert "OrderRAG" in started["interviewer_text"]
 
-    # Record a genuine spoken turn log
+    # Build the same record shape used for a completed turn.
     vm = dict(sess.context["voice_mock"])
     vm["valid_qa_count"] = 2
     vm["turn_logs"] = [
@@ -201,11 +207,14 @@ async def test_voice_mock_real_llm_report_syncs_6_ways_into_agent_brain(db_sessi
 
     await vmw.run_voice_mock_action("finish", db_session, ctx, {"session_id": sess.id})
 
+    response = json.loads(_sample_report_json(score=76, skill_key=skills[0].key))
+    if invalid_quote:
+        response["delivery_feedback"][0]["quote"] = "我们优化了检索"
     fake_adapter = create_autospec(AgentAdapter, instance=True)
     fake_adapter.complete = AsyncMock(
         return_value=LLMCallResult(
             ok=True,
-            content=_sample_report_json(score=76),
+            content=json.dumps(response, ensure_ascii=False),
             finish_reason="stop",
             usage={"prompt_tokens": 420, "completion_tokens": 310, "total_tokens": 730},
         )
@@ -238,6 +247,12 @@ async def test_voice_mock_real_llm_report_syncs_6_ways_into_agent_brain(db_sessi
         )
 
     report = confirmed["battle_report"]
+    if invalid_quote:
+        assert report["degraded_reason"] == "invalid_evidence"
+        assert report["tokens_used"] == 730 and report["score"] is None and report["agent_sync"] is None
+        for model in (LearningTask, MemoryItem, Evidence, KnowledgeLink):
+            assert not await db_session.scalar(select(func.count(model.id)).where(model.workspace_id == test_workspace.id))
+        return
     assert report["generation_mode"] == "llm"
     assert report["overall_score"] == 76
     assert report["tokens_used"] == 730
