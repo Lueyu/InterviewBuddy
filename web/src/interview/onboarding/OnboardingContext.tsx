@@ -4,12 +4,15 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { authApi, type OnboardingStatePayload } from '../../api/auth';
 import { getWorkspace } from '../../api/client';
+import { useAppQuery, useOptionalQueryClient } from '../../query/client';
+import { onboardingStateQuery, queryKeys } from '../../query/keys';
 import './onboarding.css';
 
 export interface SaveProfilePayload {
@@ -68,27 +71,50 @@ export function OnboardingProvider({ children }: { children: ReactNode }) {
   const location = useLocation();
   const navigate = useNavigate();
   const workspace = getWorkspace();
-  const [state, setState] = useState<OnboardingStatePayload | null>(null);
-  const [loading, setLoading] = useState(true);
+  const queryClient = useOptionalQueryClient();
+  const [overrideState, setOverrideState] = useState<OnboardingStatePayload | null>(null);
   const [tourOpen, setTourOpen] = useState(false);
+
+  const onboardingQuery = useAppQuery(onboardingStateQuery());
+  const { refetch: refetchOnboarding } = onboardingQuery;
+  const state = overrideState ?? onboardingQuery.data ?? null;
+  const loading = !state && onboardingQuery.isPending;
+
+  const applyState = useCallback(
+    (next: OnboardingStatePayload) => {
+      if (queryClient) {
+        queryClient.setQueryData(queryKeys.onboardingState(), next);
+        setOverrideState(null);
+      } else {
+        setOverrideState(next);
+      }
+    },
+    [queryClient],
+  );
 
   const refresh = useCallback(async () => {
     try {
-      const data = await authApi.onboardingState();
-      setState(data);
+      const res = await refetchOnboarding();
+      if (res.data) {
+        setOverrideState(null);
+      }
     } catch {
       /* gracefully degrade if endpoint unreachable in unit tests */
-    } finally {
-      setLoading(false);
     }
-  }, []);
+  }, [refetchOnboarding]);
+
+  const prevWorkspaceRef = useRef(workspace);
+  useEffect(() => {
+    if (prevWorkspaceRef.current === workspace) return;
+    prevWorkspaceRef.current = workspace;
+    setOverrideState(null);
+    if (!queryClient) {
+      void refetchOnboarding();
+    }
+  }, [workspace, queryClient, refetchOnboarding]);
 
   useEffect(() => {
-    setLoading(true);
-    void refresh();
-  }, [workspace, refresh]);
-
-  useEffect(() => {
+    if (queryClient) return;
     const onChanged = () => {
       void refresh();
     };
@@ -98,7 +124,7 @@ export function OnboardingProvider({ children }: { children: ReactNode }) {
       window.removeEventListener('interview-context-changed', onChanged);
       window.removeEventListener('study-history-changed', onChanged);
     };
-  }, [refresh]);
+  }, [queryClient, refresh]);
 
   // Auto-route to /onboarding when newly registered wizard hasn't been completed/skipped
   useEffect(() => {
@@ -120,84 +146,84 @@ export function OnboardingProvider({ children }: { children: ReactNode }) {
   const saveProfile = useCallback(
     async (payload: SaveProfilePayload) => {
       const next = await authApi.patchOnboarding({ action: 'save_profile', ...payload });
-      setState(next);
+      applyState(next);
       window.dispatchEvent(new Event('interview-context-changed'));
     },
-    [],
+    [applyState],
   );
 
   const markExperienceImported = useCallback(async () => {
     const next = await authApi.patchOnboarding({ action: 'mark_experience_imported' });
-    setState(next);
-  }, []);
+    applyState(next);
+  }, [applyState]);
 
   const initDevicePair = useCallback(async () => {
     const next = await authApi.patchOnboarding({ action: 'init_device_pair' });
-    setState(next);
-  }, []);
+    applyState(next);
+  }, [applyState]);
 
   const skipDevicePair = useCallback(async () => {
     const next = await authApi.patchOnboarding({ action: 'skip_device_pair' });
-    setState(next);
-  }, []);
+    applyState(next);
+  }, [applyState]);
 
   const completeWizard = useCallback(
     async (destination = '/chat') => {
       const next = await authApi.patchOnboarding({ action: 'complete_wizard' });
-      setState(next);
+      applyState(next);
       setTourOpen(Boolean(next.onboarding.should_show_tour));
       navigate(destination, { replace: true });
     },
-    [navigate],
+    [applyState, navigate],
   );
 
   const skipWizard = useCallback(async () => {
     const next = await authApi.patchOnboarding({ action: 'skip_wizard' });
-    setState(next);
+    applyState(next);
     setTourOpen(false);
     navigate('/chat', { replace: true });
-  }, [navigate]);
+  }, [applyState, navigate]);
 
   const completeTour = useCallback(async () => {
     setTourOpen(false);
     const next = await authApi.patchOnboarding({ action: 'complete_tour' });
-    setState(next);
-  }, []);
+    applyState(next);
+  }, [applyState]);
 
   const skipTour = useCallback(async () => {
     setTourOpen(false);
     const next = await authApi.patchOnboarding({ action: 'skip_tour' });
-    setState(next);
-  }, []);
+    applyState(next);
+  }, [applyState]);
 
   const dismissChecklist = useCallback(async () => {
     const next = await authApi.patchOnboarding({ action: 'dismiss_checklist' });
-    setState(next);
-  }, []);
+    applyState(next);
+  }, [applyState]);
 
   const replayWizard = useCallback(async () => {
     setTourOpen(false);
     const next = await authApi.patchOnboarding({ action: 'replay_wizard' });
-    setState(next);
+    applyState(next);
     navigate('/onboarding');
-  }, [navigate]);
+  }, [applyState, navigate]);
 
   const replayTour = useCallback(async () => {
     const next = await authApi.patchOnboarding({ action: 'replay_tour' });
-    setState(next);
+    applyState(next);
     navigate('/chat');
     setTourOpen(true);
-  }, [navigate]);
+  }, [applyState, navigate]);
 
   const markCompetencyVisited = useCallback(async () => {
     if (!state || state.checklist.material_or_competency_checked) return;
     try {
       const next = await authApi.patchOnboarding({ action: 'mark_competency_visited' });
-      setState(next);
+      applyState(next);
     } catch {
       /* ignore */
     }
-  }, [state]);
+  }, [applyState, state]);
 
   const value = useMemo<OnboardingContextValue>(
     () => ({

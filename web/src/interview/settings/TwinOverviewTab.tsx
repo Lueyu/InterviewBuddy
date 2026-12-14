@@ -1,6 +1,7 @@
 import { Fragment, useRef, useState, type MutableRefObject } from "react";
 import { Link, useInRouterContext, useNavigate } from "react-router-dom";
 import { api, normalizeError } from "../../api/client";
+import { invalidateExamState } from "../../query/client";
 import { humanizeInlineTokens } from "../kit/EditorialProvenance";
 import {
   formatDomainSectionTitle,
@@ -136,6 +137,7 @@ export function TwinOverviewTab({
         `/learning/tasks/${task.task_id}/retest`,
         {},
       );
+      invalidateExamState();
       const attemptId = res?.exam_id ?? res?.attempt_id ?? res?.id;
       if (!attemptId) {
         throw new Error(

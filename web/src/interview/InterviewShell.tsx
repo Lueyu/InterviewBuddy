@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import {
   authApi,
@@ -8,14 +8,26 @@ import {
   type DomainPackItem,
   type PacksCatalogResult,
 } from "../api/auth";
-import { api, getWorkspace, sendLocalFeedback, workspaceStorageKey, type SettingsOverview } from "../api/client";
+import { getWorkspace, sendLocalFeedback, workspaceStorageKey } from "../api/client";
 import { openEdgePairingDrawer } from "../api/devices";
 import { useAppState } from "../components/AppState";
 import FeedbackDialog from "../components/FeedbackDialog";
 import { canInspectPromptDiagnostics, useWorkspaceSession } from "../components/WorkspaceLogin";
 import { setLocale, useLocale, useT } from "../i18n";
+import {
+  useAppQuery,
+  useOptionalQueryClient,
+} from "../query/client";
+import {
+  packsCatalogQuery,
+  queryKeys,
+  recentSessionsQuery,
+  settingsOverviewQuery,
+} from "../query/keys";
+import { prefetchRoute, scheduleWorkspaceWarmup } from "../query/prefetch";
 import CommandPalette from "./CommandPalette";
 import { useInterviewAppearance } from "./appearance";
+import { SkeletonCard } from "./kit/MotionFeedback";
 import { BrandEmblem } from "./kit/BrandEmblem";
 import { Icon } from "./kit/Icon";
 import { Keycap } from "./kit/TactileControls";
@@ -99,6 +111,7 @@ interface SlidingSidebarNavProps {
   ariaLabel: string;
   label: (zh: string, en: string) => string;
   onNavigate?: () => void;
+  onPrefetch?: (to: string) => void;
 }
 
 function SlidingSidebarNav({
@@ -109,6 +122,7 @@ function SlidingSidebarNav({
   ariaLabel,
   label,
   onNavigate,
+  onPrefetch,
 }: SlidingSidebarNavProps) {
   const linkRefs = useRef<Array<HTMLAnchorElement | null>>([]);
   const activeIndex = matchDestinationIndex(pathname);
@@ -194,8 +208,15 @@ function SlidingSidebarNav({
             data-testid={`hub-nav-${item.to.slice(1)}`}
             title={fullLabel}
             aria-label={fullLabel}
-            onMouseEnter={(e) => handleItemHover(idx, e.currentTarget)}
-            onFocus={(e) => handleItemHover(idx, e.currentTarget)}
+            onMouseEnter={(e) => {
+              handleItemHover(idx, e.currentTarget);
+              onPrefetch?.(item.to);
+            }}
+            onFocus={(e) => {
+              handleItemHover(idx, e.currentTarget);
+              onPrefetch?.(item.to);
+            }}
+            onTouchStart={() => onPrefetch?.(item.to)}
             onBlur={() => setHoverPill((prev) => (prev.visible ? { ...prev, visible: false } : prev))}
             onClick={onNavigate}
           >
@@ -274,16 +295,26 @@ function InterviewShellInner() {
   const workspace = activeWorkspace || getWorkspace();
   const railStorageKey = workspaceStorageKey("cp-rail-collapsed");
 
-  const [overview, setOverview] = useState<SettingsOverview>();
-  const [packCatalog, setPackCatalog] = useState<PacksCatalogResult>({
-    packs: [...FALLBACK_DOMAIN_PACKS],
-    activePackId: null,
-    fromApi: false,
-  });
+  const queryClient = useOptionalQueryClient();
+  const overviewQuery = useAppQuery(settingsOverviewQuery());
+  const overview = overviewQuery.data;
+  const packsQuery = useAppQuery(packsCatalogQuery());
+  const [optimisticPackId, setOptimisticPackId] = useState<string | null>(null);
+  const packCatalog: PacksCatalogResult = packsQuery.data
+    ? {
+        ...packsQuery.data,
+        activePackId: optimisticPackId ?? packsQuery.data.activePackId,
+      }
+    : {
+        packs: [...FALLBACK_DOMAIN_PACKS],
+        activePackId: optimisticPackId,
+        fromApi: false,
+      };
   const [packMenuOpen, setPackMenuOpen] = useState(false);
   const [switchingPack, setSwitchingPack] = useState(false);
   const packSwitcherRef = useRef<HTMLDivElement>(null);
-  const [recent, setRecent] = useState<Recent[]>([]);
+  const recentQuery = useAppQuery(recentSessionsQuery(6));
+  const recent: Recent[] = recentQuery.data ?? [];
   const [railCollapsed, setRailCollapsed] = useState<boolean>(() =>
     readRailCollapsed(railStorageKey),
   );
@@ -419,33 +450,32 @@ function InterviewShellInner() {
     }
   }, [mobileDrawerOpen]);
 
+  const { refetch: refetchOverview } = overviewQuery;
+  const { refetch: refetchPacks } = packsQuery;
+  const { refetch: refetchRecent } = recentQuery;
+
   useEffect(() => {
-    let current = true;
-    function refresh() {
-      void api
-        .get<SettingsOverview>("/settings/overview")
-        .then((value) => {
-          if (current) setOverview(value);
-        })
-        .catch(() => {});
-    }
-    function refreshPacks() {
-      void fetchDomainPacksCatalog().then((res) => {
-        if (current) setPackCatalog(res);
-      });
-    }
-    refresh();
-    refreshPacks();
-    window.addEventListener("interview-context-changed", refresh);
+    return scheduleWorkspaceWarmup({ client: queryClient, isOwner });
+  }, [queryClient, isOwner, workspace]);
+
+  // Fallback listeners only when mounted standalone in unit tests without AppQueryProvider
+  useEffect(() => {
+    if (queryClient) return;
+    const refreshOverview = () => {
+      void refetchOverview();
+    };
+    const refreshPacks = () => {
+      void refetchPacks();
+    };
+    window.addEventListener("interview-context-changed", refreshOverview);
     window.addEventListener("interview-context-changed", refreshPacks);
     window.addEventListener("interview-pack-changed", refreshPacks);
     return () => {
-      current = false;
-      window.removeEventListener("interview-context-changed", refresh);
+      window.removeEventListener("interview-context-changed", refreshOverview);
       window.removeEventListener("interview-context-changed", refreshPacks);
       window.removeEventListener("interview-pack-changed", refreshPacks);
     };
-  }, [workspace]);
+  }, [queryClient, refetchOverview, refetchPacks]);
 
   useEffect(() => {
     if (!packMenuOpen || typeof document === "undefined" || typeof document.addEventListener !== "function") {
@@ -486,7 +516,14 @@ function InterviewShellInner() {
       return;
     }
     setPackMenuOpen(false);
-    setPackCatalog((prev) => ({ ...prev, activePackId: pack.id }));
+    setOptimisticPackId(pack.id);
+    if (queryClient) {
+      queryClient.setQueryData<PacksCatalogResult>(queryKeys.packsCatalog(), (prev) =>
+        prev
+          ? { ...prev, activePackId: pack.id }
+          : { packs: [...FALLBACK_DOMAIN_PACKS], activePackId: pack.id, fromApi: false },
+      );
+    }
     setSwitchingPack(true);
     try {
       const firstTrack = pack.tracks[0];
@@ -504,34 +541,34 @@ function InterviewShellInner() {
         ...(defaultFocus && defaultFocus.length > 0 ? { focus_domains: defaultFocus } : {}),
       });
       await refreshOnboarding();
+      setOptimisticPackId(null);
       window.dispatchEvent(new CustomEvent("interview-pack-changed", { detail: { packId: pack.id } }));
       window.dispatchEvent(new Event("interview-context-changed"));
     } catch {
       /* non-blocking: refresh packs to restore server truth */
-      const fresh = await fetchDomainPacksCatalog();
-      setPackCatalog(fresh);
+      setOptimisticPackId(null);
+      if (queryClient) {
+        const fresh = await fetchDomainPacksCatalog();
+        queryClient.setQueryData(queryKeys.packsCatalog(), fresh);
+      } else {
+        void packsQuery.refetch();
+      }
     } finally {
       setSwitchingPack(false);
     }
   }
 
+  // Fallback listener only when mounted standalone without AppQueryProvider
   useEffect(() => {
-    let current = true;
+    if (queryClient) return;
     const refresh = () => {
-      void api
-        .get<{ items: Recent[] }>("/study/sessions?limit=6")
-        .then((value) => {
-          if (current) setRecent(value.items ?? []);
-        })
-        .catch(() => {});
+      void refetchRecent();
     };
-    refresh();
     window.addEventListener("study-history-changed", refresh);
     return () => {
-      current = false;
       window.removeEventListener("study-history-changed", refresh);
     };
-  }, [workspace, location.pathname]);
+  }, [queryClient, refetchRecent]);
 
   useEffect(() => {
     function onWindowKeyDown(event: KeyboardEvent) {
@@ -637,6 +674,13 @@ function InterviewShellInner() {
     });
   }
 
+  const handlePrefetchRoute = useCallback(
+    (to: string) => {
+      prefetchRoute(to, { client: queryClient, isOwner });
+    },
+    [queryClient, isOwner],
+  );
+
   function renderNav(
     className: string,
     options?: { mobile?: boolean; collapsed?: boolean; onNavigate?: () => void; tourId?: string },
@@ -653,6 +697,7 @@ function InterviewShellInner() {
           ariaLabel={label("主导航", "Main navigation")}
           label={label}
           onNavigate={options?.onNavigate}
+          onPrefetch={handlePrefetchRoute}
         />
       );
     }
@@ -676,6 +721,9 @@ function InterviewShellInner() {
               data-testid={`mobile-hub-nav-${item.to.slice(1)}`}
               title={fullLabel}
               aria-label={fullLabel}
+              onMouseEnter={() => handlePrefetchRoute(item.to)}
+              onFocus={() => handlePrefetchRoute(item.to)}
+              onTouchStart={() => handlePrefetchRoute(item.to)}
               onClick={options?.onNavigate}
             >
               <Icon name={item.icon} size={18} />
@@ -735,7 +783,14 @@ function InterviewShellInner() {
               <p>{label("保存的对话会显示在这里", "Saved conversations appear here")}</p>
             )}
             {recent.map((item) => (
-              <NavLink end key={item.id} to={"/chat/" + item.id} title={item.title}>
+              <NavLink
+                end
+                key={item.id}
+                to={"/chat/" + item.id}
+                title={item.title}
+                onMouseEnter={() => handlePrefetchRoute("/chat/" + item.id)}
+                onFocus={() => handlePrefetchRoute("/chat/" + item.id)}
+              >
                 <Icon name="chat" size={14} />
                 <span>{item.title}</span>
               </NavLink>
@@ -1025,7 +1080,19 @@ function InterviewShellInner() {
         </header>
         <main className="ia-stage ib-v32-paper-stage" data-page={page?.icon}>
           <YunlongStationeryBackdrop />
-          <Outlet />
+          <Suspense
+            fallback={
+              <div
+                className="cp-workspace-suspense"
+                role="status"
+                aria-label={label("正在加载视图…", "Loading view…")}
+              >
+                <SkeletonCard lines={3} />
+              </div>
+            }
+          >
+            <Outlet />
+          </Suspense>
         </main>
         {renderNav("ia-mobile-nav", { mobile: true, tourId: "mobile-nav" })}
       </div>
