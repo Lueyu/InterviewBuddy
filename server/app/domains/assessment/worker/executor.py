@@ -81,7 +81,7 @@ async def execute_claim(claim,worker_id,factory,lease_seconds=45,heartbeat_secon
                         await jobs.fail_step(session, claim, AssessmentJudgeError('SOURCE_CHANGED', str(error.detail)))
                         return
                 step=await session.get(ScoringStep,claim.step_id)
-                repair=step.error if step.repair_count else None
+                repair = step.error_category if step.repair_count or step.error_category == 'OUTPUT_TRUNCATED' else None
                 unknown=bool(step.attempts and step.attempts[-1].get('outcome')=='OUTCOME_UNKNOWN')
                 local_mirror=_pkg().OUTBOX_ROOT!=_DEFAULT_OUTBOX_ROOT
                 path=outbox_path(str(session.get_bind().url),claim) if local_mirror else None

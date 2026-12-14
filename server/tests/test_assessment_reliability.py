@@ -19,9 +19,12 @@ from app.ai.eval.rubric_contract import JUDGE_VERSION, AssessmentJudgeError, val
 from app.domains.assessment.versions import question_snapshot
 
 
-async def prepared(session, workspace, monkeypatch, count=1):
+async def prepared(session, workspace, monkeypatch, count=1, *, no_model=False, first_blank=False):
     config = {'provider': 'fixture', 'model': 'assessment-fixture',
         'base_url': 'https://fixture.invalid', 'api_key': 'fixture-not-a-live-key'}
+
+    if no_model:
+        config = dict(provider="", model="", base_url="", api_key="", source="none")
 
     async def fixture_config(*args, **kwargs):
         return dict(config), {}, {}
@@ -42,7 +45,7 @@ async def prepared(session, workspace, monkeypatch, count=1):
         await session.flush()
         eq = ExamQuestion(exam_id=exam.id, question_id=question.id, question=question,
             order_no=number, creation_snapshot=question_snapshot(question),
-            answer=ExamAnswer(text_answer=f'Explicit original answer {number}', revision=0, max_points=5))
+            answer=ExamAnswer(text_answer='' if first_blank and number == 1 else f'Explicit original answer {number}', revision=0, max_points=5))
         exam.questions.append(eq)
     await session.flush()
     run = await jobs.enqueue(session, workspace, exam)
@@ -319,3 +322,88 @@ async def test_failed_finalize_rolls_back_all_side_effects_and_retries_once(db_s
     tasks = list(await db_session.scalars(select(LearningTask).where(LearningTask.source_exam_id == exam.id)))
     assert len(tasks) == 2, 'Each observed v2 criterion gap must reach the existing learning planner'
     assert all(t.source_criterion == 'Mechanism' and t.source_evidence_id and t.source_exam_question_id for t in tasks)
+
+@pytest.mark.asyncio
+async def test_first_configuration_after_missing_judge_binds_only_untouched_frozen_inputs(
+    db_session, test_workspace, monkeypatch,
+):
+    exam, run, config = await prepared(db_session, test_workspace, monkeypatch, no_model=True)
+    before = run.model_fingerprint
+    old = await jobs.claim_step(db_session, "no-judge")
+    assert await jobs.fail_step(db_session, old, AssessmentJudgeError("NOT_CONFIGURED", "No model"))
+    run.status = "FAILED"
+    exam.status = "SCORING_FAILED"
+    await db_session.commit()
+    config.update(provider="fixture", model="first", base_url="https://fixture.invalid", api_key="fixture", source="local_byok")
+    resumed = await jobs.resume(db_session, test_workspace, exam)
+    await db_session.commit()
+    assert resumed.id == run.id
+    assert resumed.meta["initial_model_fingerprint"] == before
+    assert resumed.model_fingerprint == jobs.model_fingerprint(config)
+    assert resumed.meta["model"] == "first"
+    assert resumed.meta["provider"] == "fixture"
+    new = await jobs.claim_step(db_session, "first-judge", only_run_id=run.id)
+    assert new.input_hash != old.input_hash and new.payload == old.payload
+    assert new.fencing_token > old.fencing_token
+    assert not await jobs.complete_step(db_session, old, result_for(old))
+    assert await jobs.complete_step(db_session, new, result_for(new))
+    step = await db_session.get(ScoringStep, new.step_id)
+    assert [a["outcome"] for a in step.attempts] == ["NOT_CONFIGURED", "RETRY_AUTHORIZED", "SUCCEEDED"]
+    assert step.attempts[1]["prior_input_hash"] == old.input_hash
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("category", ["AUTH_BLOCKED", "OUTCOME_UNKNOWN", "INVALID_RESPONSE"])
+async def test_first_configuration_never_rebinds_unknown_or_existing_remote_evidence(
+    db_session, test_workspace, monkeypatch, category,
+):
+    exam, run, config = await prepared(db_session, test_workspace, monkeypatch, no_model=True)
+    claim = await jobs.claim_step(db_session, "failed")
+    await jobs.fail_step(db_session, claim, AssessmentJudgeError(category, "Test failure"))
+    run.status = "FAILED"
+    exam.status = "SCORING_FAILED"
+    await db_session.commit()
+    config.update(provider="fixture", model="new", base_url="https://fixture.invalid", api_key="fixture")
+    with pytest.raises(ValueError):
+        await jobs.resume(db_session, test_workspace, exam)
+    assert run.model_fingerprint != jobs.model_fingerprint(config)
+
+@pytest.mark.asyncio
+async def test_first_model_keeps_successful_rule_results_and_fences_other_prior_attempts(
+    db_session, test_workspace, monkeypatch,
+):
+    from app.domains.assessment.worker.evaluator import rule_result
+
+    exam, run, config = await prepared(db_session, test_workspace, monkeypatch, count=2, no_model=True, first_blank=True)
+    first = await jobs.claim_step(db_session, "rule")
+    assert not (first.payload["submitted_answer"]["text_answer"] or "").strip()
+    scored = rule_result(first.payload)
+    assert scored["judge_version"] == "rule-v2" and not scored["request_meta"]["request_started"]
+    await jobs.complete_step(db_session, first, scored)
+    second = await jobs.claim_step(db_session, "no-judge")
+    await jobs.fail_step(db_session, second, AssessmentJudgeError("NOT_CONFIGURED", "No model"))
+    run.status = "FAILED"
+    exam.status = "SCORING_FAILED"
+    await db_session.commit()
+    config.update(provider="fixture", model="new", base_url="https://fixture.invalid", api_key="fixture")
+    pending = await db_session.get(ScoringStep, second.step_id)
+    previous = deepcopy(pending.attempts)
+    pending.attempts = [{**previous[0], "request_meta": {"request_started": True}}]
+    await db_session.flush()
+    with pytest.raises(ValueError):
+        await jobs.resume(db_session, test_workspace, exam)
+    pending.attempts = previous
+    original = run.meta
+    run.meta = {**original, "prompt_version": "retired"}
+    await db_session.flush()
+    with pytest.raises(ValueError):
+        await jobs.resume(db_session, test_workspace, exam)
+    run.meta = original
+    await db_session.flush()
+    assert (await jobs.resume(db_session, test_workspace, exam)).id == run.id
+    await db_session.commit()
+    next_step = await jobs.claim_step(db_session, "first-configured")
+    assert next_step.step_id == second.step_id
+    saved = await db_session.get(ScoringStep, first.step_id)
+    assert saved.attempt_count == 1 and saved.result_json == jobs.public_result(scored)
+    assert saved.input_hash == first.input_hash

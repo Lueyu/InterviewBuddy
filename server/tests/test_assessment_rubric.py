@@ -318,3 +318,38 @@ def test_d9_critical_errors_populate_quote_spans_and_reject_filler_quotes():
     assert len(spans) == 1 and spans[0]['matched_mode'] == 'ellipsis'
     assert answer[spans[0]['start']:spans[0]['end']] == '跳过幂等校验直接扣款'
 
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("category, explicit_cap, expected", [
+    ("OUTPUT_TRUNCATED", None, 12288), ("OUTPUT_TRUNCATED", 3072, None),
+    ("INVALID_QUOTE", None, 8192), (None, None, 8192),
+    ("OUTPUT_TRUNCATED", "settings", None),
+])
+async def test_local_frozen_judge_reserves_output_for_reasoning_without_overriding_explicit_limits(
+    category, explicit_cap, expected, monkeypatch,
+):
+    from app.ai.eval.rubric_judge import judge_frozen_answer
+    from app.ai.llm.adapter import LLMCallResult
+    from types import SimpleNamespace
+    fields = {"private_llm_max_output_tokens"} if explicit_cap == "settings" else set()
+    monkeypatch.setattr("app.config.get_settings", lambda: SimpleNamespace(model_fields_set=fields))
+    config = {"source": "local_byok", "model": "test"}
+    if isinstance(explicit_cap, int):
+        config["output_limit"] = explicit_cap
+    capture = {}
+
+    class Adapter:
+        async def complete(self, messages, **kwargs):
+            capture.update(kwargs)
+            capture["payload"] = json.loads(messages[1]["content"])
+            return LLMCallResult(ok=False, error={"kind": "invalid_response"}, finish_reason="length")
+
+    with pytest.raises(api().AssessmentJudgeError) as exc:
+        await judge_frozen_answer(Adapter(), question_id=7, answer_revision_id="a1", title="Question",
+            skill_name="RAG", rubric=compiled(), text="Unchanged answer", llm_config=config,
+            repair_diagnostic=category, use_cache=False)
+    assert exc.value.category == "OUTPUT_TRUNCATED"
+    assert capture.get("max_tokens") == expected
+    assert capture["cfg"] == config
+    if category:
+        assert capture["payload"]["repair_request"]["category"] == category

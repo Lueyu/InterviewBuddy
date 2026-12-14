@@ -336,6 +336,41 @@ async def fail_step(session,claim,error):
     await session.commit();return True
 
 
+def _bind_first_scoring_model(run, rows, cfg) -> bool:
+    """Bind a real judge to an unconfigured run only before the first model call."""
+    from app.platform.runtime.local_byok import get_request_local_byok
+
+    keys = ('provider', 'model', 'base_url', 'api_key')
+    meta = run.meta or {}
+    if (run.status != 'FAILED' or run.report or meta.get('publication') or meta.get('model')
+            or meta.get('prompt_version') != JUDGE_PROMPT_VERSION
+            or run.model_fingerprint != model_fingerprint(dict.fromkeys(keys, ''))
+            or not all(cfg.get(k) for k in keys) or not rows
+            or meta.get('question_count') != len(rows)):
+        return False
+    for step in rows:
+        deterministic = (step.status == 'SUCCEEDED' and
+                         (step.result_json or {}).get('judge_version') == 'rule-v2')
+        missing = step.status == 'FAILED' and step.error_category == 'NOT_CONFIGURED'
+        if not (deterministic or missing) or not step.attempts:
+            return False
+        for attempt in step.attempts:
+            expected = 'SUCCEEDED' if deterministic else 'NOT_CONFIGURED'
+            if (attempt.get('outcome') not in ('RETRY_AUTHORIZED', expected)
+                    or (attempt.get('request_meta') or {}).get('request_started')
+                    or attempt.get('raw_response') is not None):
+                return False
+    if not any(s.status == 'FAILED' for s in rows):
+        return False
+    run.meta = {
+        **meta, 'initial_model_fingerprint': run.model_fingerprint, 'first_model_bound_at': now().isoformat(),
+        'model': cfg['model'], 'provider': cfg['provider'],
+        'ephemeral_local_byok': cfg.get('source') == 'local_byok' and get_request_local_byok() is not None,
+    }
+    run.model_fingerprint = model_fingerprint(cfg)
+    return True
+
+
 async def resume(session,ws,exam):
     if exam.kind == Exam.KIND_VOICE_MOCK:
         raise ValueError('语音练习尚未接入统一正式评估，不能恢复评分发布')
@@ -349,12 +384,17 @@ async def resume(session,ws,exam):
     if run.status=='CANCELLED':raise ValueError('已取消的任务不能恢复')
     cfg,_,_=await runtime_config(session,ws.id)
     cfg=scoring_config(cfg,(run.meta or {}).get('scoring_route','default'))
-    if model_fingerprint(cfg)!=run.model_fingerprint or run.judge_version!=JUDGE_VERSION:
-        raise ValueError(localized_message('errors.scoring_config_changed_shadow_review'))
     rows=(await session.scalars(select(ScoringStep).where(ScoringStep.run_id==run.id).with_for_update())).all()
+    first_binding = model_fingerprint(cfg) != run.model_fingerprint
+    if run.judge_version != JUDGE_VERSION or (first_binding and not _bind_first_scoring_model(run, rows, cfg)):
+        raise ValueError(localized_message('errors.scoring_config_changed_shadow_review'))
     for step in rows:
         if step.status=='SUCCEEDED':continue
-        step.attempts=[*step.attempts,{'attempt':step.attempt_count,'outcome':'RETRY_AUTHORIZED','at':now().isoformat()}]
+        retry = {'attempt':step.attempt_count,'outcome':'RETRY_AUTHORIZED','at':now().isoformat()}
+        if first_binding:
+            retry['prior_input_hash'] = step.input_hash
+            step.input_hash = digest({'input':step.input_json,'judge':JUDGE_VERSION,'model':run.model_fingerprint})
+        step.attempts=[*step.attempts, retry]
         step.status='QUEUED';step.next_retry_at=None;step.retry_count=0;step.repair_count=0
         step.fencing_token+=1;step.lease_owner=None;step.lease_expires_at=None
     run.status='QUEUED';run.error=None;run.error_category=None;run.updated_at=now()

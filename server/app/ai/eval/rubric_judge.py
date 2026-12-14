@@ -251,6 +251,12 @@ async def judge_frozen_answer(adapter, *, question_id, answer_revision_id, title
     if meta['input_chars'] > 120000:
         raise AssessmentJudgeError('INPUT_TOO_LARGE', '完整评分输入超出单次上限，未截断原答或标准', request_meta=meta)
     options = {'json_mode': True, 'timeout': timeout, 'billing_scope': billing_scope}
+    if llm_config and llm_config.get('source') == 'local_byok' and 'output_limit' not in llm_config:
+        from app.config import get_settings
+        # Reasoning tokens share the reply ceiling with the per-criterion JSON and quotes.
+        # Respect an explicitly configured ceiling and never expand the number of retries.
+        if 'private_llm_max_output_tokens' not in get_settings().model_fields_set:
+            options['max_tokens'] = 12288 if repair_diagnostic == 'OUTPUT_TRUNCATED' else 8192
     if trace is not None and session is not None:
         options.update(trace=trace, session=session, span_name=span_name)
     started = time.perf_counter()
