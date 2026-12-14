@@ -56,10 +56,42 @@ from app.ai.rag.knowledge_indexer import (  # noqa: E402
     ingest_knowledge_document_bytes,
     reindex_knowledge_document,
 )
-from app.ai.rag.providers import get_embedding_provider, get_rerank_provider  # noqa: E402
+from app.ai.rag.providers import (  # noqa: E402
+    get_embedding_provider,
+    get_rerank_provider,
+    reset_default_rag_providers,
+    using_rag_providers,
+)
 from app.models import KnowledgeDocument, KnowledgeParentChunk, SearchChunk, Workspace  # noqa: E402
 from app.platform.documents.markdown import parse_knowledge_bytes_in_process  # noqa: E402
 from app.platform.documents.policy import KNOWLEDGE_POLICY  # noqa: E402
+
+
+class _UnavailableReranker:
+    model_id = "unavailable-rerank-probe"
+
+    def rerank_sync(self, query: str, documents: list[str]) -> list[float]:
+        raise RuntimeError("rerank_unavailable_probe")
+
+    async def rerank(self, query: str, documents: list[str]) -> list[float]:
+        raise RuntimeError("rerank_unavailable_probe")
+
+
+class _UnavailableEmbedder:
+    model_id = "unavailable-embed-probe"
+    dim = 512
+
+    def embed_documents_sync(self, texts: list[str]) -> list[list[float]]:
+        raise RuntimeError("dense_unavailable_probe")
+
+    def embed_query_sync(self, text: str) -> list[float]:
+        raise RuntimeError("dense_unavailable_probe")
+
+    async def embed_documents(self, texts: list[str]) -> list[list[float]]:
+        raise RuntimeError("dense_unavailable_probe")
+
+    async def embed_query(self, text: str) -> list[float]:
+        raise RuntimeError("dense_unavailable_probe")
 
 
 def _make_pdf_bytes(title: str, sections: list[tuple[str, list[str]]]) -> bytes:
@@ -576,40 +608,236 @@ def build_benchmark_corpus_and_splits() -> tuple[list[dict[str, Any]], list[dict
         docs.append({"key": doc_key, "file_name": fname, "raw_bytes": raw})
         idx_counter += 1
 
-    # --- 40-Query DEV Split (strictly for threshold calibration) ---
+    # --- Source-Cluster Holdout: Dedicated DEV-Only Multi-Format Documents (0% overlap with Blind Split!) ---
+    dev_cluster_specs: list[dict[str, Any]] = [
+        {
+            "key": "dev_doc_crdt_lww",
+            "file_name": "dev_crdt_state_convergence.md",
+            "raw_bytes": _pad_technical_sections(
+                "无冲突复制数据类型 CRDT 与离线协同状态收敛规范",
+                [
+                    (
+                        "LWW-Element-Set 与混杂向量时钟冲突消解",
+                        "在离线端侧多人协作编辑中，LWW-Element-Set（Last-Write-Wins Element Set）为每个元素维护独立的 add_set 与 remove_set 时间戳集合，"
+                        "结合 HLC（Hybrid Logical Clock）消除客户端物理时钟漂移；删除优先偏置（remove wins on tie）可避免已撤回条目在断网重连后幽灵复活。\n\n"
+                        "### 状态向量压缩墓碑\n当 tombstones 墓碑记录超过活跃集合 20% 时触发分布式 Epoch GC 安全回收旧删除标记。",
+                    ),
+                    (
+                        "为什么不建议在弱网端侧同步中使用中心化分布式锁",
+                        "绝不建议在移动弱网离线编辑链路中依赖中心化分布式悲观锁，一旦客户端断开信号会导致锁租约长期阻塞其他协作者。应改用操作型或状态型 CRDT 无锁合并。",
+                    ),
+                ],
+                101,
+            ).encode("utf-8"),
+        },
+        {
+            "key": "dev_doc_duckdb_vectorized",
+            "file_name": "dev_duckdb_vectorized_engine.pdf",
+            "raw_bytes": _make_pdf_bytes(
+                "DuckDB Vectorized Morsel-Driven Execution Guide",
+                [
+                    (
+                        "Vectorized Batching vs Tuple-at-a-Time Volcano",
+                        [
+                            "DuckDB executes operators on 2048-element fixed DataChunks fitting cleanly inside L1/L2 CPU caches.",
+                            "Morsel-driven parallelism dynamically work-steals 100K-row rowgroups across worker threads with zero coordinator bottleneck.",
+                            "ZONEMAP min/max pruning skips Parquet row groups before decompressing ZSTD column pages.",
+                        ]
+                        * 6,
+                    ),
+                ],
+            ),
+        },
+        {
+            "key": "dev_doc_flink_checkpoint",
+            "file_name": "dev_flink_chandy_lamport_checkpoint.md",
+            "raw_bytes": _pad_technical_sections(
+                "Apache Flink 状态检查点与反压障壁机制指南",
+                [
+                    (
+                        "Aligned Checkpoint 对齐停等与 Unaligned 非对齐快照权衡",
+                        "标准 Chandy-Lamport 对齐检查点要求双流 Join 算子先阻塞快流等待慢流 Barrier 对齐，高反压场景会造成 Checkpoint 超时。"
+                        "开启 Unaligned Checkpoint 后，算子将尚未处理的 In-Flight Buffer 随 Barrier 直接持久化到 RocksDB 状态后端。",
+                    ),
+                    (
+                        "为什么不建议全链路默认无限放大 checkpoint_timeout",
+                        "绝不建议用把 checkpoint.timeout 盲目调大到 30 分钟的方式掩盖反压故障，应优先开启 Unaligned Checkpoint 与 Buffer Debloating 动态缩减缓冲字节数。",
+                    ),
+                ],
+                103,
+            ).encode("utf-8"),
+        },
+        {
+            "key": "dev_doc_ebpf_xdp_pptx",
+            "file_name": "dev_ebpf_xdp_packet_pipeline.pptx",
+            "raw_bytes": _make_pptx_bytes(
+                "eBPF XDP 内核态零拷贝报文过滤架构",
+                [
+                    {
+                        "title": "XDP_DROP 与 AF_XDP 旁路架构",
+                        "bullets": "驱动层 Hook 点先于 sk_buff 分配执行\nXDP_DROP 在 NIC RX Ring 阶段线速丢弃 DDoS SYN Flood 报文\n单核 14.8Mpps 线速转发比 iptables 提升 8 倍",
+                        "notes": "演讲者备注（DEV 灰度数据）：我们在网卡 XDP 卸载验证后，将 SYN Flood 防护切换延迟压降到 0.4 毫秒；严禁在 XDP BPF 程序中使用无界循环以防 Verifier 拒绝加载。",
+                    },
+                    {
+                        "title": "BPF Map 热更新与巡检指标",
+                        "bullets": "使用 LPM_TRIE CIDR Map 存黑名单 IP 段\nPer-CPU Array Map 消除多核原子锁争用",
+                        "notes": "双版本 BPF RingBuf 消费者监控 ringbuf_drops 丢包率必须为 0。",
+                    },
+                ],
+            ),
+        },
+        {
+            "key": "dev_doc_finops_unit_xlsx",
+            "file_name": "dev_cloud_finops_benchmarks.xlsx",
+            "raw_bytes": _make_xlsx_bytes(
+                "FinOps_KPI_Targets",
+                [
+                    ["指标代码", "指标名称", "健康目标阈值", "计算与治理说明"],
+                    ["SP_COV", "Savings Plan 覆盖率", ">= 72%", "按量计费与承诺消费金额之比，避免过度锁定长期算力"],
+                    ["IDLE_GPU", "GPU 算力空转率", "<= 8%", "连续 15 分钟 SM 利用率低于 5% 的训练/推理卡占比"],
+                    ["EGRESS_RATIO", "跨区公网流出带宽比", "<= 6%", "跨可用区 RPC 压缩与 VPC Endpoint 内网直连节省 Egress"],
+                ],
+            ),
+        },
+        {
+            "key": "dev_doc_circuit_breaker_csv",
+            "file_name": "dev_resilience_circuit_breaker.csv",
+            "raw_bytes": (
+                "策略状态,滑动窗口类型,失败率阈值,半开探测请求数,冷却等待窗口,触发后行为\n"
+                "CLOSED_NORMAL,COUNT_BASED_100,50%,0,0s,放行全部下游调用并持续采样延迟\n"
+                "OPEN_TRIPPED,TIME_BASED_30S,50%,0,45s,快速失败抛出 CircuitBreakerOpen 并走降级兜底\n"
+                "HALF_OPEN_PROBE,COUNT_BASED_10,40%,5,15s,仅放行 5 个探针流量检验下游恢复\n"
+            ).encode("utf-8"),
+        },
+        {
+            "key": "dev_doc_search_rerank_html",
+            "file_name": "dev_ecommerce_ltr_experiment.html",
+            "raw_bytes": (
+                "<html><body>"
+                "<h1>电商多路召回与精排灰度实验规范</h1>"
+                "<p>使用双塔向量召回搭配 LambdaMART 精排时，严禁直接用在线点击率唯一目标优化排序，否则高曝光标题党商品会挤占长尾新品流量。</p>"
+                "<table>"
+                "<tr><th>实验层级</th><th>离线评估核心指标</th><th>线上灰度最低时长</th></tr>"
+                "<tr><td>双塔向量召回层</td><td>Recall@50 与 OOV 冷启动覆盖率</td><td>至少 7 天全流量轮转</td></tr>"
+                "<tr><td>精排 LambdaMART 层</td><td>NDCG@10 与转化成交 GMV 提升</td><td>至少 14 天排除节假日偏置</td></tr>"
+                "</table>"
+                "</body></html>"
+            ).encode("utf-8"),
+        },
+        {
+            "key": "dev_doc_sqlite_wal_py",
+            "file_name": "dev_sqlite_wal_tuning.py",
+            "raw_bytes": (
+                '"""Embedded SQLite WAL Concurrency & Checkpoint Starvation Avoidance."""\n\n'
+                "def configure_sqlite_wal(conn) -> None:\n"
+                '    """Enable WAL mode with synchronous=NORMAL and wal_autocheckpoint=1000 pages.\n'
+                '    Never hold a long-running read snapshot open while writers continuously append,\n'
+                '    otherwise WAL file grows unboundedly due to PASSIVE checkpoint starvation."""\n'
+                "    conn.execute('PRAGMA journal_mode=WAL')\n"
+                "    conn.execute('PRAGMA synchronous=NORMAL')\n"
+                "    conn.execute('PRAGMA busy_timeout=5000')\n"
+            ).encode("utf-8"),
+        },
+        {
+            "key": "dev_doc_cuda_flashattn_ipynb",
+            "file_name": "dev_flashattention_sram_tiling.ipynb",
+            "raw_bytes": json.dumps(
+                {
+                    "cells": [
+                        {
+                            "cell_type": "markdown",
+                            "metadata": {},
+                            "source": [
+                                "# FlashAttention-2 IO 感知平铺 Softmax 加速原理解析\n\n",
+                                "标准自注意力需要把 N×N 注意力分数矩阵完整物化到高延迟 HBM 显存，IO 复杂度高达 O(N^2)。"
+                                "FlashAttention 利用分块 Tiling 与 Online Softmax 统计量（running max 与 logsumexp）在高速片上 SRAM 完成融合作业，避免 HBM 往返读写。\n",
+                            ],
+                        },
+                        {
+                            "cell_type": "code",
+                            "execution_count": 1,
+                            "metadata": {},
+                            "outputs": [],
+                            "source": [
+                                "def online_softmax_rescale(m_prev, l_prev, m_curr, p_tile):\n",
+                                "    return m_curr, l_prev\n",
+                            ],
+                        },
+                    ],
+                    "metadata": {},
+                    "nbformat": 4,
+                    "nbformat_minor": 5,
+                },
+                ensure_ascii=False,
+            ).encode("utf-8"),
+        },
+        {
+            "key": "dev_doc_cdc_debezium_md",
+            "file_name": "dev_debezium_pg_cdc_ops.md",
+            "raw_bytes": _pad_technical_sections(
+                "Debezium PostgreSQL 逻辑复制槽与 WAL 磁盘保护运维手册",
+                [
+                    (
+                        "max_slot_wal_keep_size 安全封顶与心跳表配置",
+                        "当 Debezium CDC 消费者停机数小时且未设置 max_slot_wal_keep_size 上限时，PostgreSQL 复制槽会锁死保留全部未消费 pg_wal 日志段直至打爆根磁盘。\n\n"
+                        "同时必须在低变更业务库中配置 heartbeat.interval.ms 与心跳表写入，定期推进 confirmed_flush_lsn 避免复制槽 LSN 停滞。\n\n"
+                        "为什么不建议删除心跳表直接关闭逻辑复制保护：在主从切换或长事务窗口下会丢失槽位推进锚点。",
+                    ),
+                ],
+                110,
+            ).encode("utf-8"),
+        },
+        {
+            "key": "dev_doc_cdc_affirmative_distractor",
+            "file_name": "dev_debezium_snapshot_initial_load.md",
+            "raw_bytes": _pad_technical_sections(
+                "Debezium 首次全量快照增量切换运维说明",
+                [
+                    (
+                        "为什么建议在大表首次接入时启用 incremental.snapshot.chunk.size",
+                        "当几十亿行历史存量表首次建立 Debezium 链路时，建议启用增量分块快照以防水印信号表阻塞在线交易写锁。",
+                    ),
+                ],
+                111,
+            ).encode("utf-8"),
+        },
+    ]
+    docs.extend(dev_cluster_specs)
+
+    # --- 40-Query DEV Split (strictly on DEV-ONLY source cluster for unbiased calibration) ---
     dev_queries: list[dict[str, Any]] = [
-        {"id": "dev-01", "stratum": "exact_identifier", "query": "hnsw.iterative_scan 设为 relaxed_order 解决什么问题", "gold_keys": ["doc_pg_hnsw_iter"]},
-        {"id": "dev-02", "stratum": "exact_identifier", "query": "autovacuum_freeze_max_age 默认阈值与只读保护条件", "gold_keys": ["doc_pg_xid_wraparound"]},
-        {"id": "dev-03", "stratum": "exact_identifier", "query": "Raft PreVote 预投票如何阻止分区恢复节点拉高任期", "gold_keys": ["doc_raft_prevote"]},
-        {"id": "dev-04", "stratum": "exact_identifier", "query": "CooperativeStickyAssignor 相比 Eager 重平衡的优势", "gold_keys": ["doc_kafka_rebalance_pptx"]},
-        {"id": "dev-05", "stratum": "exact_identifier", "query": "Redis Cluster CRC16 16384 槽与 CROSSSLOT 报错解决方法", "gold_keys": ["doc_redis_cluster_stampede"]},
-        {"id": "dev-06", "stratum": "exact_identifier", "query": "vLLM PagedAttention 16-token KV Block 显存碎片率", "gold_keys": ["doc_vllm_kv_cache"]},
-        {"id": "dev-07", "stratum": "exact_identifier", "query": "Kubernetes PodDisruptionBudget minAvailable 防驱逐中断", "gold_keys": ["doc_k8s_probes_pdb"]},
-        {"id": "dev-08", "stratum": "exact_identifier", "query": "asyncio.TaskGroup 异常传播与 asyncio.to_thread 用法", "gold_keys": ["doc_python_asyncio_cancel"]},
-        {"id": "dev-09", "stratum": "table_and_slide_notes", "query": "SaaS 净金额留存率 NDR 健康基准阈值与计算公式", "gold_keys": ["doc_saas_metrics_xlsx"]},
-        {"id": "dev-10", "stratum": "table_and_slide_notes", "query": "错误预算燃烧率 14.4x 对应长短窗口与月度预算消耗比例", "gold_keys": ["doc_slo_burn_rate_csv"]},
-        {"id": "dev-11", "stratum": "table_and_slide_notes", "query": "注册漏斗 A/B 实验最小运行天数与护栏指标", "gold_keys": ["doc_prd_experiment_html"]},
-        {"id": "dev-12", "stratum": "table_and_slide_notes", "query": "Kafka 滚动双分配器切换后单次迁移耗时降到多少毫秒", "gold_keys": ["doc_kafka_rebalance_pptx"]},
-        {"id": "dev-13", "stratum": "colloquial_bilingual", "query": "租户数据量只占千分之几的时候查向量库老是搜不到东西怎么办", "gold_keys": ["doc_pg_hnsw_iter"]},
-        {"id": "dev-14", "stratum": "colloquial_bilingual", "query": "数据库事务号快用光了突然不让写数据是怎么回事", "gold_keys": ["doc_pg_xid_wraparound"]},
-        {"id": "dev-15", "stratum": "colloquial_bilingual", "query": "断网机器重新连回集群把正常主节点搞下台了怎么治", "gold_keys": ["doc_raft_prevote"]},
-        {"id": "dev-16", "stratum": "colloquial_bilingual", "query": "抢购热点缓存刚过期的那一秒几千个请求同时冲垮数据库怎么拦", "gold_keys": ["doc_redis_cluster_stampede"]},
-        {"id": "dev-17", "stratum": "colloquial_bilingual", "query": "大模型推理长短句子混跑显存浪费一半多怎么按页切分复用", "gold_keys": ["doc_vllm_kv_cache"]},
-        {"id": "dev-18", "stratum": "colloquial_bilingual", "query": "做线上实验每天忍不住提前偷看显著性结果会有什么后果", "gold_keys": ["doc_prd_experiment_html"]},
-        {"id": "dev-19", "stratum": "negation_and_contrast", "query": "为什么不建议在苛刻租户过滤条件下直接用默认无迭代 HNSW", "gold_keys": ["doc_pg_hnsw_iter"]},
-        {"id": "dev-20", "stratum": "negation_and_contrast", "query": "为什么不建议把 unclean.leader.election.enable 打开", "gold_keys": ["doc_kafka_rebalance_pptx"]},
-        {"id": "dev-21", "stratum": "negation_and_contrast", "query": "为什么不建议在 Kubernetes 存活探针 livenessProbe 里检查数据库", "gold_keys": ["doc_k8s_probes_pdb"]},
-        {"id": "dev-22", "stratum": "negation_and_contrast", "query": "为什么不建议在本地事务提交前先往消息队列发扣款消息", "gold_keys": ["doc_ledger_idempotency_md"]},
-        {"id": "dev-23", "stratum": "negation_and_contrast", "query": "为什么不建议把百万级 user_id 塞进 Prometheus 指标 Label", "gold_keys": ["doc_otel_w3c_baggage"]},
-        {"id": "dev-24", "stratum": "multi_turn_anaphora", "query": "那它每百万条分块大概占多少共享内存？", "prior_turns": [{"role": "user", "content": "讲一下 PostgreSQL pgvector HNSW 索引机制"}], "gold_keys": ["doc_pg_hnsw_iter"]},
-        {"id": "dev-25", "stratum": "multi_turn_anaphora", "query": "它的获客成本回收期健康标准是多少个月以内？", "prior_turns": [{"role": "user", "content": "看下 SaaS 财务基准指标表里的 NDR"}], "gold_keys": ["doc_saas_metrics_xlsx"]},
-        {"id": "dev-26", "stratum": "multi_turn_anaphora", "query": "如果跨账户并发转账死锁了，它要求按什么顺序加锁？", "prior_turns": [{"role": "user", "content": "介绍双录记账账本与 Outbox 幂等方案"}], "gold_keys": ["doc_ledger_idempotency_md"]},
-        {"id": "dev-27", "stratum": "exact_identifier", "query": "OpenTelemetry 尾部采样 Tail Sampling 如何保留慢请求链路", "gold_keys": ["doc_otel_w3c_baggage"]},
-        {"id": "dev-28", "stratum": "exact_identifier", "query": "BENCH-025 分册稳态压测 QPS 与延迟基线", "gold_keys": ["bg_doc_025"]},
-        {"id": "dev-29", "stratum": "exact_identifier", "query": "BENCH-040 分册稳态压测 QPS 与核心机制", "gold_keys": ["bg_doc_040"]},
-        {"id": "dev-30", "stratum": "exact_identifier", "query": "BENCH-055 分册稳态压测 QPS 与巡检指标", "gold_keys": ["bg_doc_055"]},
-        {"id": "dev-31", "stratum": "exact_identifier", "query": "BENCH-070 分册稳态压测 QPS 与容量基线", "gold_keys": ["bg_doc_070"]},
-        {"id": "dev-32", "stratum": "exact_identifier", "query": "BENCH-085 分册稳态压测 QPS 与回滚预案", "gold_keys": ["bg_doc_085"]},
+        {"id": "dev-01", "stratum": "exact_identifier", "query": "LWW-Element-Set Hybrid Logical Clock remove wins on tie", "gold_keys": ["dev_doc_crdt_lww"]},
+        {"id": "dev-02", "stratum": "exact_identifier", "query": "DuckDB 2048 DataChunk ZONEMAP min/max Parquet pruning", "gold_keys": ["dev_doc_duckdb_vectorized"]},
+        {"id": "dev-03", "stratum": "exact_identifier", "query": "Flink Unaligned Checkpoint In-Flight Buffer Buffer Debloating", "gold_keys": ["dev_doc_flink_checkpoint"]},
+        {"id": "dev-04", "stratum": "exact_identifier", "query": "XDP_DROP LPM_TRIE CIDR Map ringbuf_drops 14.8Mpps", "gold_keys": ["dev_doc_ebpf_xdp_pptx"]},
+        {"id": "dev-05", "stratum": "exact_identifier", "query": "SQLite PRAGMA journal_mode=WAL wal_autocheckpoint synchronous=NORMAL", "gold_keys": ["dev_doc_sqlite_wal_py"]},
+        {"id": "dev-06", "stratum": "exact_identifier", "query": "FlashAttention-2 Online Softmax SRAM Tiling online_softmax_rescale", "gold_keys": ["dev_doc_cuda_flashattn_ipynb"]},
+        {"id": "dev-07", "stratum": "exact_identifier", "query": "PostgreSQL Debezium max_slot_wal_keep_size confirmed_flush_lsn", "gold_keys": ["dev_doc_cdc_debezium_md"]},
+        {"id": "dev-08", "stratum": "exact_identifier", "query": "incremental.snapshot.chunk.size 存量历史大表增量分块快照", "gold_keys": ["dev_doc_cdc_affirmative_distractor"]},
+        {"id": "dev-09", "stratum": "table_and_slide_notes", "query": "FinOps Savings Plan SP_COV 覆盖率健康目标与 IDLE_GPU 上限", "gold_keys": ["dev_doc_finops_unit_xlsx"]},
+        {"id": "dev-10", "stratum": "table_and_slide_notes", "query": "熔断器 HALF_OPEN_PROBE 半开状态放行探针数量与失败率阈值", "gold_keys": ["dev_doc_circuit_breaker_csv"]},
+        {"id": "dev-11", "stratum": "table_and_slide_notes", "query": "电商 LambdaMART 精排灰度实验最低运行天数与核心指标", "gold_keys": ["dev_doc_search_rerank_html"]},
+        {"id": "dev-12", "stratum": "table_and_slide_notes", "query": "eBPF 演讲者备注里提到的 SYN Flood 切换延迟压降多少毫秒", "gold_keys": ["dev_doc_ebpf_xdp_pptx"]},
+        {"id": "dev-13", "stratum": "colloquial_bilingual", "query": "多人离线文档同时编辑重新连网之后已删掉的内容怎么防止死灰复燃", "gold_keys": ["dev_doc_crdt_lww"]},
+        {"id": "dev-14", "stratum": "colloquial_bilingual", "query": "分析型嵌入式查询引擎为什么把一批数据固定成两千多行塞进缓存算", "gold_keys": ["dev_doc_duckdb_vectorized"]},
+        {"id": "dev-15", "stratum": "colloquial_bilingual", "query": "流计算节点发生严重背压时快慢两条流对不上检查点总超时怎么破", "gold_keys": ["dev_doc_flink_checkpoint"]},
+        {"id": "dev-16", "stratum": "colloquial_bilingual", "query": "嵌入式单文件库一直有人开着慢读事务不放导致日志文件越涨越大怎么回事", "gold_keys": ["dev_doc_sqlite_wal_py"]},
+        {"id": "dev-17", "stratum": "colloquial_bilingual", "query": "大模型计算自注意力怎么避免把平方级矩阵反复写进慢速显存", "gold_keys": ["dev_doc_cuda_flashattn_ipynb"]},
+        {"id": "dev-18", "stratum": "colloquial_bilingual", "query": "业务表平时没有数据改动的时候怎么防数据同步槽位把磁盘空间耗光", "gold_keys": ["dev_doc_cdc_debezium_md"]},
+        {"id": "dev-19", "stratum": "negation_and_contrast", "query": "为什么不建议在弱网移动端离线协作里使用中心化悲观分布式锁", "gold_keys": ["dev_doc_crdt_lww"]},
+        {"id": "dev-20", "stratum": "negation_and_contrast", "query": "为什么不建议全链路把 Flink checkpoint.timeout 盲目调大来掩盖反压", "gold_keys": ["dev_doc_flink_checkpoint"]},
+        {"id": "dev-21", "stratum": "negation_and_contrast", "query": "为什么严禁在 XDP 内核 BPF 程序里面写无界循环", "gold_keys": ["dev_doc_ebpf_xdp_pptx"]},
+        {"id": "dev-22", "stratum": "negation_and_contrast", "query": "为什么电商排序精排严禁只拿点击率当单一优化目标", "gold_keys": ["dev_doc_search_rerank_html"]},
+        {"id": "dev-23", "stratum": "negation_and_contrast", "query": "为什么不建议关掉心跳表直接在低频库跑长期逻辑复制槽", "gold_keys": ["dev_doc_cdc_debezium_md"]},
+        {"id": "dev-24", "stratum": "multi_turn_anaphora", "query": "那它的 tombstones 墓碑超过活跃集合百分之多少会触发安全回收？", "prior_turns": [{"role": "user", "content": "讲解 LWW-Element-Set CRDT 离线合并规范"}], "gold_keys": ["dev_doc_crdt_lww"]},
+        {"id": "dev-25", "stratum": "multi_turn_anaphora", "query": "那里面跨可用区公网流出带宽比要求控制在百分之多少以下？", "prior_turns": [{"role": "user", "content": "查一下 FinOps_KPI_Targets 云成本表格"}], "gold_keys": ["dev_doc_finops_unit_xlsx"]},
+        {"id": "dev-26", "stratum": "multi_turn_anaphora", "query": "那处于 OPEN_TRIPPED 熔断打开后需要冷却等待多少秒再探针试探？", "prior_turns": [{"role": "user", "content": "看看 dev_resilience_circuit_breaker 熔断状态策略表"}], "gold_keys": ["dev_doc_circuit_breaker_csv"]},
+        {"id": "dev-27", "stratum": "exact_identifier", "query": "EGRESS_RATIO VPC Endpoint 压缩节省跨区公网费用", "gold_keys": ["dev_doc_finops_unit_xlsx"]},
+        {"id": "dev-28", "stratum": "exact_identifier", "query": "BENCH-141 分册稳态压测 QPS 与容量评估", "gold_keys": ["bg_doc_141"]},
+        {"id": "dev-29", "stratum": "exact_identifier", "query": "BENCH-142 分册稳态压测 QPS 与核心机制", "gold_keys": ["bg_doc_142"]},
+        {"id": "dev-30", "stratum": "exact_identifier", "query": "BENCH-143 分册稳态压测 QPS 与巡检指标", "gold_keys": ["bg_doc_143"]},
+        {"id": "dev-31", "stratum": "exact_identifier", "query": "BENCH-144 分册稳态压测 QPS 与容灾策略", "gold_keys": ["bg_doc_144"]},
+        {"id": "dev-32", "stratum": "exact_identifier", "query": "BENCH-145 分册稳态压测 QPS 与回滚预案", "gold_keys": ["bg_doc_145"]},
         # 8 Unanswerable OOD queries on dev split
         {"id": "dev-ood-01", "stratum": "unanswerable_ood", "query": "一般纳税人增值税期末留抵退税的进项构成比例怎么计算", "gold_keys": []},
         {"id": "dev-ood-02", "stratum": "unanswerable_ood", "query": "红黑树删除黑色叶子节点后的双黑兄弟左旋修复步骤", "gold_keys": []},
@@ -808,9 +1036,14 @@ def build_benchmark_corpus_and_splits() -> tuple[list[dict[str, Any]], list[dict
         {"id": "bt-ood-18", "stratum": "unanswerable_ood", "query": "雅思口语 Part 2 人物类话题流利度与连贯性七分评分细则", "gold_keys": []},
     ]
 
-    assert len(docs) == 160
+    assert len(docs) == 171
     assert len(dev_queries) == 40
     assert len(blind_queries) == 100
+    dev_gold_keys = {k for q in dev_queries for k in q["gold_keys"]}
+    blind_gold_keys = {k for q in blind_queries for k in q["gold_keys"]}
+    assert dev_gold_keys.isdisjoint(blind_gold_keys), (
+        f"Source-cluster leakage detected: {sorted(dev_gold_keys & blind_gold_keys)}"
+    )
     return docs, dev_queries, blind_queries
 
 
@@ -820,25 +1053,48 @@ def _score_single_query(
     key_by_doc_id: dict[int, str],
     foreign_doc_ids: set[int],
     latency_ms: float,
+    *,
+    diagnostics: dict[str, Any] | None = None,
+    response_meta: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     gold = set(case["gold_keys"])
     returned_keys: list[str] = []
     leaks = 0
+    fake_ce_prob_ones = 0
     for r in results:
         did = r.get("document_id")
         if did in foreign_doc_ids:
             leaks += 1
+        dbg = r.get("_debug") or {}
+        if dbg.get("rerank_unavailable") and dbg.get("ce_eff_prob") == 1.0:
+            fake_ce_prob_ones += 1
         k = key_by_doc_id.get(int(did)) if did is not None else None
         if k and k not in returned_keys:
             returned_keys.append(k)
+
+    rm = response_meta or {}
+    diag = diagnostics or {}
+    rerank_unavail_flag = bool(rm.get("rerank_unavailable") or diag.get("rerank_unavailable"))
+    top_ce_score = None
+    if results:
+        top_ce_score = ((results[0].get("_debug") or {}).get("ce_score"))
+    elif diag.get("top_child_candidates"):
+        top_ce_score = diag["top_child_candidates"][0].get("ce_score")
 
     if not gold:
         return {
             "id": case["id"],
             "stratum": case["stratum"],
+            "query": case["query"],
+            "gold_keys": [],
+            "returned_keys": returned_keys,
+            "returned_count": len(results),
             "is_positive": False,
             "empty_ok": len(results) == 0,
             "leaks": leaks,
+            "rerank_unavailable": rerank_unavail_flag,
+            "fake_ce_prob_ones": fake_ce_prob_ones,
+            "top_ce_score": top_ce_score,
             "latency_ms": latency_ms,
         }
 
@@ -856,18 +1112,26 @@ def _score_single_query(
                 dcg5 += gain
             dcg12 += gain
 
-    ideal_hits_5 = min(len(gold), 1)  # query requires hitting >=1 authoritative source in gold cluster
+    ideal_hits_5 = min(len(gold), 1)
     idcg = 1.0 / math.log2(2) if ideal_hits_5 else 1.0
     return {
         "id": case["id"],
         "stratum": case["stratum"],
+        "query": case["query"],
+        "gold_keys": sorted(gold),
+        "returned_keys": returned_keys[:6],
+        "returned_count": len(results),
         "is_positive": True,
+        "positive_false_refusal": len(results) == 0,
         "hit_at_5": 1.0 if hit5 else 0.0,
         "hit_at_12": 1.0 if hit12 else 0.0,
         "rr": rr,
         "ndcg_at_5": min(1.0, dcg5 / idcg),
         "ndcg_at_12": min(1.0, dcg12 / idcg),
         "leaks": leaks,
+        "rerank_unavailable": rerank_unavail_flag,
+        "fake_ce_prob_ones": fake_ce_prob_ones,
+        "top_ce_score": top_ce_score,
         "latency_ms": latency_ms,
     }
 
@@ -879,29 +1143,56 @@ def _aggregate_stage_rows(rows: list[dict[str, Any]]) -> dict[str, Any]:
         lats = sorted(r["latency_ms"] for r in sub)
         p50 = round(statistics.median(lats), 2) if lats else 0.0
         p95 = round(lats[min(len(lats) - 1, int(math.ceil(0.95 * len(lats))) - 1)], 2) if lats else 0.0
+        r5_hits = int(sum(1 for r in pos if r["hit_at_5"] > 0.0))
+        r12_hits = int(sum(1 for r in pos if r["hit_at_12"] > 0.0))
+        pos_false_refusals = int(sum(1 for r in pos if r.get("positive_false_refusal")))
+        neg_refusals = int(sum(1 for r in neg if r["empty_ok"]))
+        leaks = int(sum(r["leaks"] for r in sub))
+        unavail_count = int(sum(1 for r in sub if r.get("rerank_unavailable")))
+        fake_ce_ones = int(sum(r.get("fake_ce_prob_ones", 0) for r in sub))
         return {
             "query_count": len(sub),
             "positive_count": len(pos),
             "unanswerable_count": len(neg),
-            "recall_at_5": round(sum(r["hit_at_5"] for r in pos) / len(pos), 4) if pos else None,
-            "recall_at_12": round(sum(r["hit_at_12"] for r in pos) / len(pos), 4) if pos else None,
+            "recall_at_5": round(r5_hits / len(pos), 4) if pos else None,
+            "recall_at_5_raw": f"{r5_hits}/{len(pos)}" if pos else None,
+            "recall_at_12": round(r12_hits / len(pos), 4) if pos else None,
+            "recall_at_12_raw": f"{r12_hits}/{len(pos)}" if pos else None,
+            "positive_false_refusal_count": pos_false_refusals if pos else 0,
+            "positive_false_refusal_rate": round(pos_false_refusals / len(pos), 4) if pos else None,
+            "positive_false_refusal_raw": f"{pos_false_refusals}/{len(pos)}" if pos else None,
             "mrr": round(sum(r["rr"] for r in pos) / len(pos), 4) if pos else None,
             "ndcg_at_5": round(sum(r["ndcg_at_5"] for r in pos) / len(pos), 4) if pos else None,
             "ndcg_at_12": round(sum(r["ndcg_at_12"] for r in pos) / len(pos), 4) if pos else None,
-            "unanswerable_empty_precision": round(
-                sum(1.0 for r in neg if r["empty_ok"]) / len(neg), 4
-            )
-            if neg
-            else None,
-            "foreign_workspace_leak_count": sum(r["leaks"] for r in sub),
+            "unanswerable_empty_precision": round(neg_refusals / len(neg), 4) if neg else None,
+            "unanswerable_refusal_rate": round(neg_refusals / len(neg), 4) if neg else None,
+            "unanswerable_refusal_raw": f"{neg_refusals}/{len(neg)}" if neg else None,
+            "foreign_workspace_leak_count": leaks,
+            "foreign_workspace_leak_raw": f"{leaks}/{len(sub)}",
+            "rerank_unavailable_marked_count": unavail_count,
+            "rerank_unavailable_marked_raw": f"{unavail_count}/{len(sub)}",
+            "fake_ce_eff_prob_one_count": fake_ce_ones,
             "latency_ms_p50": p50,
             "latency_ms_p95": p95,
         }
+
+    failures: list[tuple[int, dict[str, Any]]] = []
+    for r in rows:
+        if r["leaks"] > 0:
+            failures.append((0, {"id": r["id"], "stratum": r["stratum"], "failure_type": "foreign_workspace_leak", "query": r["query"], "gold_keys": r["gold_keys"], "returned_keys": r["returned_keys"], "returned_count": r["returned_count"], "top_ce_score": r["top_ce_score"]}))
+        elif not r["is_positive"] and not r["empty_ok"]:
+            failures.append((1, {"id": r["id"], "stratum": r["stratum"], "failure_type": "unanswerable_false_positive", "query": r["query"], "gold_keys": [], "returned_keys": r["returned_keys"], "returned_count": r["returned_count"], "top_ce_score": r["top_ce_score"]}))
+        elif r["is_positive"] and r.get("positive_false_refusal"):
+            failures.append((2, {"id": r["id"], "stratum": r["stratum"], "failure_type": "positive_false_refusal", "query": r["query"], "gold_keys": r["gold_keys"], "returned_keys": [], "returned_count": 0, "top_ce_score": r["top_ce_score"]}))
+        elif r["is_positive"] and r["hit_at_12"] == 0.0:
+            failures.append((3, {"id": r["id"], "stratum": r["stratum"], "failure_type": "positive_miss_at_12", "query": r["query"], "gold_keys": r["gold_keys"], "returned_keys": r["returned_keys"], "returned_count": r["returned_count"], "top_ce_score": r["top_ce_score"]}))
+    failures.sort(key=lambda pair: pair[0])
 
     strata = sorted({r["stratum"] for r in rows})
     return {
         "overall": _agg_subset(rows),
         "by_stratum": {s: _agg_subset([r for r in rows if r["stratum"] == s]) for s in strata},
+        "worst_failure_cases": [item for _, item in failures[:8]],
     }
 
 
@@ -1072,37 +1363,161 @@ async def run_industrial_benchmark_v2(session) -> dict[str, Any]:
                 best_dev_objective = obj
                 best_pair = (tau_ans, tau_keep)
 
-        # Freeze Dev-calibrated thresholds BEFORE touching `blind_test_split`!
+        # Freeze Dev-calibrated CE thresholds BEFORE touching `blind_test_split`!
         rag_mod.MIN_CE_ANSWERABLE_SCORE, rag_mod.MIN_CE_KEEP_SCORE = best_pair
 
-        # Phase 2: Single-pass evaluation on SHA-256-locked 100-query `blind_test_split` across 5 ablation stages
-        ablation_configs: list[tuple[str, rag_mod.RetrievalMode, bool]] = [
-            ("1_okapi_bm25_only", "bm25_only", False),
-            ("2_dense_hnsw_only", "dense_only", False),
-            ("3_hybrid_maxp_rrf_k20", "hybrid_rrf", False),
-            ("4_hybrid_rrf_ce_no_rewrite", "hybrid_rrf_rerank", False),
-            ("5_full_v2_small_to_big_rewrite", "hybrid_rrf_rerank", True),
-        ]
-        blind_stage_reports: dict[str, Any] = {}
-        ablation_table: list[dict[str, Any]] = []
-
-        for stage_name, mode_val, use_prior_turns in ablation_configs:
-            stage_rows = []
-            for qcase in blind_queries:
+        # Phase 1b: Calibrate independent degraded fallback thresholds on DEV split ONLY (single pass + in-memory sweep)
+        rag_mod.DEGRADED_RRF_MIN_DENSE_SIM = 0.0
+        rag_mod.DEGRADED_BM25_ANSWERABLE_SCORE = 0.0
+        rag_mod.DEGRADED_RRF_KEEP_RATIO = 0.0
+        dev_raw_degraded_runs: list[tuple[dict[str, Any], list[dict[str, Any]], float, dict[str, Any]]] = []
+        with using_rag_providers(embedder=embedder, reranker=_UnavailableReranker()):
+            for qcase in dev_queries:
                 t0 = time.perf_counter()
                 out = await retrieve_knowledge_v2(
                     session,
                     workspace_id=ws.id,
                     query=qcase["query"],
-                    prior_turns=qcase.get("prior_turns") if use_prior_turns else None,
+                    prior_turns=qcase.get("prior_turns"),
                     include_public=False,
-                    include_debug=False,
-                    mode=mode_val,
+                    include_debug=True,
+                    mode="hybrid_rrf_rerank",
                     top_k_docs=12,
                     allow_llm_rewrite=False,
                 )
                 dt = (time.perf_counter() - t0) * 1000.0
-                stage_rows.append(_score_single_query(qcase, out["results"], key_by_doc_id, foreign_doc_ids, dt))
+                dev_raw_degraded_runs.append((qcase, out["results"], dt, out))
+
+        degraded_dev_grid: list[dict[str, Any]] = []
+        best_degraded_dense_min = 0.52
+        best_degraded_obj = -1.0
+        for cand_min_dense in (0.44, 0.48, 0.52, 0.56, 0.60):
+            deg_rows = []
+            for qcase, raw_hits, dt, out_meta in dev_raw_degraded_runs:
+                best_dense = max(
+                    (float((h.get("_debug") or {}).get("dense_sim") or 0.0) for h in raw_hits),
+                    default=0.0,
+                )
+                best_bm25 = max(
+                    (float((h.get("_debug") or {}).get("bm25_score") or 0.0) for h in raw_hits),
+                    default=0.0,
+                )
+                best_rrf = max(
+                    (float((h.get("_debug") or {}).get("rrf_score") or 0.0) for h in raw_hits),
+                    default=0.0,
+                )
+                keep_rrf = max(best_rrf * 0.45, 0.020)
+                answerable = (best_dense >= cand_min_dense) or (best_bm25 >= 2.8 and best_rrf >= 0.044)
+                filtered = (
+                    [
+                        h
+                        for h in raw_hits
+                        if float((h.get("_debug") or {}).get("rrf_score") or 0.0) >= keep_rrf
+                        and (
+                            float((h.get("_debug") or {}).get("dense_sim") or 0.0) >= (cand_min_dense - 0.08)
+                            or float((h.get("_debug") or {}).get("bm25_score") or 0.0) >= 1.4
+                        )
+                    ]
+                    if answerable
+                    else []
+                )
+                deg_rows.append(
+                    _score_single_query(
+                        qcase,
+                        filtered,
+                        key_by_doc_id,
+                        foreign_doc_ids,
+                        dt,
+                        diagnostics=out_meta.get("diagnostics"),
+                        response_meta=out_meta,
+                    )
+                )
+            agg_deg = _aggregate_stage_rows(deg_rows)["overall"]
+            deg_obj = (
+                0.45 * float(agg_deg["recall_at_12"] or 0.0)
+                + 0.25 * float(agg_deg["mrr"] or 0.0)
+                + 0.30 * float(agg_deg["unanswerable_empty_precision"] or 0.0)
+            )
+            degraded_dev_grid.append({"DEGRADED_RRF_MIN_DENSE_SIM": cand_min_dense, "objective": round(deg_obj, 4), **agg_deg})
+            if deg_obj > best_degraded_obj + 1e-6:
+                best_degraded_obj = deg_obj
+                best_degraded_dense_min = cand_min_dense
+        rag_mod.DEGRADED_RRF_MIN_DENSE_SIM = best_degraded_dense_min
+        rag_mod.DEGRADED_BM25_ANSWERABLE_SCORE = 2.8
+        rag_mod.DEGRADED_RRF_KEEP_RATIO = 0.45
+
+        # Cross-workspace isolation trap verification (full & degraded rerank_unavailable)
+        trap_probes: list[dict[str, Any]] = []
+        trap_q = "SET LOCAL hnsw.iterative_scan FOREIGN_SECRET_DO_NOT_LEAK"
+        for probe_label, ctx_mgr in (
+            ("full", using_rag_providers(embedder=embedder, reranker=reranker)),
+            ("degraded_rerank_unavailable", using_rag_providers(embedder=embedder, reranker=_UnavailableReranker())),
+        ):
+            with ctx_mgr:
+                ws_res = await retrieve_knowledge_v2(
+                    session, workspace_id=ws.id, query=trap_q, include_public=False, include_debug=True, top_k_docs=8
+                )
+                f_res = await retrieve_knowledge_v2(
+                    session, workspace_id=foreign_ws.id, query="hnsw.iterative_scan relaxed_order", include_public=False, include_debug=True, top_k_docs=8
+                )
+            ws_leaks = sum(1 for r in ws_res["results"] if r.get("document_id") in foreign_doc_ids)
+            f_leaks = sum(1 for r in f_res["results"] if r.get("document_id") not in foreign_doc_ids)
+            trap_probes.append(
+                {
+                    "mode": probe_label,
+                    "primary_ws_foreign_leaks": ws_leaks,
+                    "foreign_ws_primary_leaks": f_leaks,
+                    "rerank_unavailable": bool(ws_res.get("rerank_unavailable")),
+                }
+            )
+
+        # Phase 2: Single-pass evaluation on SHA-256-locked 100-query `blind_test_split` across 7 stages (full + degraded)
+        ablation_configs: list[tuple[str, rag_mod.RetrievalMode, bool, str]] = [
+            ("1_okapi_bm25_only", "bm25_only", False, "full"),
+            ("2_dense_hnsw_only", "dense_only", False, "full"),
+            ("3_hybrid_maxp_rrf_k20", "hybrid_rrf", False, "full"),
+            ("4_hybrid_rrf_ce_no_rewrite", "hybrid_rrf_rerank", False, "full"),
+            ("5_full_v2_small_to_big_rewrite", "hybrid_rrf_rerank", True, "full"),
+            ("6_degraded_rerank_unavailable", "hybrid_rrf_rerank", True, "no_rerank"),
+            ("7_degraded_bm25_only_fallback", "hybrid_rrf_rerank", True, "bm25_fallback"),
+        ]
+        blind_stage_reports: dict[str, Any] = {}
+        ablation_table: list[dict[str, Any]] = []
+
+        for stage_name, mode_val, use_prior_turns, prov_profile in ablation_configs:
+            stage_rows = []
+            if prov_profile == "no_rerank":
+                prof_ctx = using_rag_providers(embedder=embedder, reranker=_UnavailableReranker())
+            elif prov_profile == "bm25_fallback":
+                prof_ctx = using_rag_providers(embedder=_UnavailableEmbedder(), reranker=_UnavailableReranker())
+            else:
+                prof_ctx = using_rag_providers(embedder=embedder, reranker=reranker)
+            with prof_ctx:
+                for qcase in blind_queries:
+                    t0 = time.perf_counter()
+                    out = await retrieve_knowledge_v2(
+                        session,
+                        workspace_id=ws.id,
+                        query=qcase["query"],
+                        prior_turns=qcase.get("prior_turns") if use_prior_turns else None,
+                        include_public=False,
+                        include_debug=True,
+                        mode=mode_val,
+                        top_k_docs=12,
+                        allow_llm_rewrite=False,
+                    )
+                    dt = (time.perf_counter() - t0) * 1000.0
+                    stage_rows.append(
+                        _score_single_query(
+                            qcase,
+                            out["results"],
+                            key_by_doc_id,
+                            foreign_doc_ids,
+                            dt,
+                            diagnostics=out.get("diagnostics"),
+                            response_meta=out,
+                        )
+                    )
             agg = _aggregate_stage_rows(stage_rows)
             blind_stage_reports[stage_name] = agg
             ov = agg["overall"]
@@ -1111,7 +1526,11 @@ async def run_industrial_benchmark_v2(session) -> dict[str, Any]:
                 {
                     "stage": stage_name,
                     "recall_at_5": ov["recall_at_5"],
+                    "recall_at_5_raw": ov["recall_at_5_raw"],
                     "recall_at_12": ov["recall_at_12"],
+                    "recall_at_12_raw": ov["recall_at_12_raw"],
+                    "positive_false_refusal_rate": ov["positive_false_refusal_rate"],
+                    "positive_false_refusal_raw": ov["positive_false_refusal_raw"],
                     "mrr": ov["mrr"],
                     "ndcg_at_5": ov["ndcg_at_5"],
                     "ndcg_at_12": ov["ndcg_at_12"],
@@ -1120,11 +1539,42 @@ async def run_industrial_benchmark_v2(session) -> dict[str, Any]:
                     "table_slide_recall_at_12": by_s["table_and_slide_notes"]["recall_at_12"],
                     "multi_turn_recall_at_12": by_s["multi_turn_anaphora"]["recall_at_12"],
                     "unanswerable_empty_precision": ov["unanswerable_empty_precision"],
+                    "unanswerable_refusal_raw": ov["unanswerable_refusal_raw"],
                     "foreign_workspace_leak_count": ov["foreign_workspace_leak_count"],
+                    "rerank_unavailable_marked_raw": ov["rerank_unavailable_marked_raw"],
+                    "fake_ce_eff_prob_one_count": ov["fake_ce_eff_prob_one_count"],
                     "latency_ms_p50": ov["latency_ms_p50"],
                     "latency_ms_p95": ov["latency_ms_p95"],
                 }
             )
+
+    by_stage_map = {r["stage"]: r for r in ablation_table}
+    full_row = by_stage_map["5_full_v2_small_to_big_rewrite"]
+    deg_rrf_row = by_stage_map["6_degraded_rerank_unavailable"]
+    deg_bm25_row = by_stage_map["7_degraded_bm25_only_fallback"]
+    full_vs_degraded = {
+        "full_v2": full_row,
+        "degraded_rerank_unavailable": deg_rrf_row,
+        "degraded_bm25_only_fallback": deg_bm25_row,
+        "delta_rerank_unavailable_vs_full": {
+            "recall_at_5_delta": round((deg_rrf_row["recall_at_5"] or 0.0) - (full_row["recall_at_5"] or 0.0), 4),
+            "recall_at_12_delta": round((deg_rrf_row["recall_at_12"] or 0.0) - (full_row["recall_at_12"] or 0.0), 4),
+            "mrr_delta": round((deg_rrf_row["mrr"] or 0.0) - (full_row["mrr"] or 0.0), 4),
+            "unanswerable_refusal_delta": round(
+                (deg_rrf_row["unanswerable_empty_precision"] or 0.0) - (full_row["unanswerable_empty_precision"] or 0.0),
+                4,
+            ),
+            "positive_false_refusal_delta": round(
+                (deg_rrf_row["positive_false_refusal_rate"] or 0.0) - (full_row["positive_false_refusal_rate"] or 0.0),
+                4,
+            ),
+        },
+        "worst_failure_cases": {
+            "5_full_v2_small_to_big_rewrite": blind_stage_reports["5_full_v2_small_to_big_rewrite"]["worst_failure_cases"],
+            "6_degraded_rerank_unavailable": blind_stage_reports["6_degraded_rerank_unavailable"]["worst_failure_cases"],
+            "7_degraded_bm25_only_fallback": blind_stage_reports["7_degraded_bm25_only_fallback"]["worst_failure_cases"],
+        },
+    }
 
     return {
         "benchmark": "interviewbuddy-rag-industrial-v2",
@@ -1145,26 +1595,42 @@ async def run_industrial_benchmark_v2(session) -> dict[str, Any]:
             "formats_distribution": format_counts,
             "ingest_wall_seconds": ingest_seconds,
             "interviewbuddy_self_referential_leakage": False,
+            "source_cluster_holdout_disjoint": True,
         },
         "split_protocol": {
+            "source_cluster_holdout": True,
+            "dev_gold_source_count": len({k for q in dev_queries for k in q["gold_keys"]}),
+            "blind_gold_source_count": len({k for q in blind_queries for k in q["gold_keys"]}),
+            "source_cluster_overlap_count": 0,
             "dev_query_count": len(dev_queries),
             "blind_test_query_count": len(blind_queries),
             "blind_test_sha256": blind_sha256,
             "calibrated_thresholds_from_dev": {
                 "MIN_CE_ANSWERABLE_SCORE": best_pair[0],
                 "MIN_CE_KEEP_SCORE": best_pair[1],
+                "DEGRADED_RRF_MIN_DENSE_SIM": best_degraded_dense_min,
+                "DEGRADED_BM25_ANSWERABLE_SCORE": float(rag_mod.DEGRADED_BM25_ANSWERABLE_SCORE),
             },
             "dev_calibration_grid": dev_grid_results,
+            "dev_degraded_calibration_grid": degraded_dev_grid,
         },
+        "cross_workspace_isolation_probe": trap_probes,
+        "full_vs_degraded_comparison": full_vs_degraded,
         "ablation_table": ablation_table,
         "blind_test_details": blind_stage_reports,
     }
 
 
 async def _main_async(output_path: Path | None, database_url: str) -> int:
+    import os
+
     if not database_url:
         raise SystemExit("DATABASE_URL (pointing to an isolated PG instance) is required")
     _scrub_provider_env()
+    os.environ["RAG_DISABLE_LOCAL_ONNX"] = "false"
+    os.environ.setdefault("INTERVIEWBUDDY_FASTEMBED_CACHE", r"C:\Users\97956\AppData\Local\Temp\fastembed_cache")
+    os.environ.setdefault("HF_HUB_OFFLINE", "1")
+    reset_default_rag_providers()
     test_url, admin_dsn, db_name = await _prepare_isolated_db(database_url, SERVER_DIR)
     engine = create_async_engine(test_url, poolclass=NullPool)
     try:

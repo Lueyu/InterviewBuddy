@@ -1,0 +1,61 @@
+{
+  "probe": "w4-r02-r08-container-and-cli",
+  "measured_at": "2026-12-14T14:59:54.192426+00:00",
+  "image": {
+    "tag": "ib-w4-server:probe",
+    "id": "sha256:3dbe0bb838c01d5c05b253208c16f0f02bd86b0770ce8b0cdc8b6aed105160e2",
+    "size_bytes": 228205676,
+    "size_mb": 217.63
+  },
+  "r08_container_artifacts": {
+    "artifacts_readonly_mode": true,
+    "git_dir_absent": true,
+    "codekit_sha256_match": true,
+    "cli_sha256_match": true,
+    "combined_fingerprint": "d7ee49161f9506f4f39f9889fbecefeaa5acb67d58cd3071a04022d4ef19e861",
+    "installer_origin_clamped": true,
+    "auth_public_origin_used": "https://probe.interviewbuddy.example",
+    "download_tarballs_sha256_verified": true,
+    "venv_cli_installed": true,
+    "cli_daemon_help_ok": true,
+    "module_presence": {
+      "fastembed": false,
+      "rapidocr_onnxruntime": false,
+      "sherpa_onnx": false,
+      "lameenc": false,
+      "pypdfium2": true,
+      "onnxruntime": true,
+      "codekit": true
+    }
+  },
+  "r02_2c2g_runtime": {
+    "cgroup_limits": {
+      "cpus": "2",
+      "memory": "2g",
+      "memory_swap": "2g"
+    },
+    "cold_start_to_readyz_ms": 13156.23,
+    "idle_stats": {
+      "mem_usage": "144.5MiB / 2GiB",
+      "mem_used_mib": 144.5,
+      "mem_percent": "7.06%",
+      "cpu_percent": "0.43%",
+      "pids": "5"
+    },
+    "concurrent_16_requests_32": {
+      "error_count": 0,
+      "p50_ms": 133.32,
+      "p95_ms": 429.6,
+      "p99_ms": 466.82,
+      "max_ms": 466.82
+    },
+    "post_load_stats": {
+      "mem_usage": "148.8MiB / 2GiB",
+      "mem_used_mib": 148.8,
+      "mem_percent": "7.27%",
+      "cpu_percent": "0.41%",
+      "pids": "6"
+    },
+    "oom_killed": false
+  }
+}

@@ -1,9 +1,9 @@
 {
-  "date": "2026-12-06",
-  "timestamp_utc": "2026-12-06T16:55:58.784965+00:00",
+  "date": "2026-12-14",
+  "timestamp_utc": "2026-12-14T14:18:08.835007+00:00",
   "benchmark": "c8_memory_nli_v1",
   "issue_id": "C8",
-  "wave": "Wave 6",
+  "wave": "Wave 6 + W4",
   "dataset_sha256": "39903cfc286a30dd3909bac7e9014c0df7ec8f86dc4cb874bd43752031b84352",
   "total_cases": 28,
   "environment": {
@@ -15,36 +15,134 @@
     "llm_calls_nli": 11,
     "thinking_disabled_verified_calls": 27,
     "total_usage": {
-      "prompt_tokens": 22425,
-      "completion_tokens": 2834,
-      "total_tokens": 25259
+      "prompt_tokens": 22613,
+      "completion_tokens": 2835,
+      "cached_tokens": 3584,
+      "total_tokens": 25448
+    },
+    "cost_cny": {
+      "pricing_ref": {
+        "input_cny_per_million": "1",
+        "output_cny_per_million": "2",
+        "source": "eval_catalog"
+      },
+      "nano_cny": 28283000,
+      "cache_savings_nano_cny": 0,
+      "rmb_cny": 0.028283
     },
     "embedding_model": "BAAI/bge-small-zh-v1.5",
     "embedding_dim": 512,
     "extractor_version": "c8-v2",
     "nli_version": "c8-nli-v1",
-    "isolated_temp_db": "careerpilot_c8bench_20261207_005508_7a05a0_test",
-    "pgvector_seeded_active_vectors": 6
+    "isolated_temp_db": "interviewbuddy_c8bench_20261214_221654_44b650_test",
+    "pgvector_seeded_active_vectors": 6,
+    "pgvector_explain_audit": {
+      "pg_indexes": [
+        {
+          "name": "memory_items_pkey",
+          "def": "CREATE UNIQUE INDEX memory_items_pkey ON public.memory_items USING btree (id)"
+        },
+        {
+          "name": "ix_memory_project_analysis",
+          "def": "CREATE INDEX ix_memory_project_analysis ON public.memory_items USING btree (((meta ->> 'project_id'::text)), status) WHERE ((mtype)::text = ANY ((ARRAY['ProjectUnderstanding'::character varying, 'ProjectIssue'::character varying])::text[]))"
+        },
+        {
+          "name": "uq_task_completion_memory_source",
+          "def": "CREATE UNIQUE INDEX uq_task_completion_memory_source ON public.memory_items USING btree (workspace_id, source_ref) WHERE (((mtype)::text = 'TaskCompletion'::text) AND ((source_ref)::text ~~ 'learning_task:%'::text))"
+        },
+        {
+          "name": "uq_daily_plan_evidence_memory_source",
+          "def": "CREATE UNIQUE INDEX uq_daily_plan_evidence_memory_source ON public.memory_items USING btree (workspace_id, source_ref) WHERE (((mtype)::text = 'TaskCompletion'::text) AND ((source_ref)::text ~~ 'daily_plan:%'::text))"
+        },
+        {
+          "name": "uq_exam_completion_memory_source",
+          "def": "CREATE UNIQUE INDEX uq_exam_completion_memory_source ON public.memory_items USING btree (workspace_id, source_ref) WHERE (((mtype)::text = 'TaskCompletion'::text) AND ((source_ref)::text ~~ 'exam_completion:%'::text))"
+        },
+        {
+          "name": "ix_memory_items_ws_status_mtype",
+          "def": "CREATE INDEX ix_memory_items_ws_status_mtype ON public.memory_items USING btree (workspace_id, status, mtype)"
+        },
+        {
+          "name": "ix_memory_items_supersedes_id",
+          "def": "CREATE INDEX ix_memory_items_supersedes_id ON public.memory_items USING btree (supersedes_id) WHERE (supersedes_id IS NOT NULL)"
+        },
+        {
+          "name": "ix_memory_items_ws_tier_status",
+          "def": "CREATE INDEX ix_memory_items_ws_tier_status ON public.memory_items USING btree (workspace_id, tier, status)"
+        },
+        {
+          "name": "ix_memory_items_ws_slot_active",
+          "def": "CREATE INDEX ix_memory_items_ws_slot_active ON public.memory_items USING btree (workspace_id, slot_key) WHERE (((status)::text = 'ACTIVE'::text) AND (slot_key IS NOT NULL))"
+        },
+        {
+          "name": "ix_memory_items_ws_expires_active",
+          "def": "CREATE INDEX ix_memory_items_ws_expires_active ON public.memory_items USING btree (workspace_id, expires_at) WHERE ((expires_at IS NOT NULL) AND ((status)::text = 'ACTIVE'::text))"
+        },
+        {
+          "name": "ix_memory_items_hnsw_512",
+          "def": "CREATE INDEX ix_memory_items_hnsw_512 ON public.memory_items USING hnsw (embedding_512 halfvec_cosine_ops) WITH (m='16', ef_construction='64')"
+        }
+      ],
+      "default_planner_nodes": [
+        "Limit",
+        "Sort",
+        "Index Scan(ix_memory_items_ws_tier_status)"
+      ],
+      "seqscan_off_planner_nodes": [
+        "Limit",
+        "Sort",
+        "Index Scan(ix_memory_items_ws_tier_status)"
+      ],
+      "hnsw_index_usable": true
+    }
   },
   "summary": {
     "extraction": {
       "total": 16,
       "passed": 16,
       "accuracy": 1.0,
+      "accuracy_raw": "16/16",
+      "positive_total": 12,
       "positive_recall": 1.0,
+      "positive_recall_raw": "12/12",
+      "negative_total": 4,
+      "negative_rejection_rate": 1.0,
+      "negative_rejection_rate_raw": "4/4",
       "negative_rejection_precision": 1.0,
-      "latency_mean_ms": 1999.8,
-      "latency_p50_ms": 1638.9,
-      "latency_p95_ms": 3679.5
+      "negative_rejection_precision_raw": "4/4",
+      "negative_false_positives": 0,
+      "latency_mean_ms": 1986.6,
+      "latency_p50_ms": 2094.1,
+      "latency_p95_ms": 3085.7
     },
-    "pgvector_hnsw_nli": {
+    "retrieval_hnsw": {
+      "evaluable_cases": 9,
+      "hnsw_top1_hits": 9,
+      "hnsw_top1_recall": 1.0,
+      "hnsw_top1_raw": "9/9",
+      "hnsw_top5_hits": 9,
+      "hnsw_top5_recall": 1.0,
+      "hnsw_top5_raw": "9/9",
+      "backend_counts": {
+        "pgvector_hnsw": 12
+      },
+      "fallback_count": 0,
+      "hnsw_index_usable": true
+    },
+    "conflict_nli": {
       "total": 12,
       "passed": 12,
       "overall_accuracy": 1.0,
+      "overall_accuracy_raw": "12/12",
       "decision_accuracy": 1.0,
+      "decision_accuracy_raw": "12/12",
+      "target_evaluable_count": 9,
+      "target_id_hits": 9,
       "target_id_accuracy": 1.0,
-      "hnsw_top1_recall": 1.0,
-      "hnsw_top5_recall": 1.0,
+      "target_id_raw": "9/9",
+      "add_count": 3,
+      "add_null_target_accuracy": 1.0,
+      "add_null_target_raw": "3/3",
       "per_class": {
         "SUPERSEDE": {
           "total": 5,
@@ -59,13 +157,60 @@
           "passed": 3
         }
       },
-      "latency_mean_ms": 1092.1,
-      "latency_p50_ms": 1324.9,
-      "latency_p95_ms": 1508.2
+      "latency_mean_ms": 1425.2,
+      "latency_p50_ms": 1468.0,
+      "latency_p95_ms": 1876.9
+    },
+    "pgvector_hnsw_nli": {
+      "total": 12,
+      "passed": 12,
+      "overall_accuracy": 1.0,
+      "decision_accuracy": 1.0,
+      "target_evaluable_count": 9,
+      "target_id_accuracy": 1.0,
+      "target_id_raw": "9/9",
+      "hnsw_top1_recall": 1.0,
+      "hnsw_top5_recall": 1.0,
+      "backend_counts": {
+        "pgvector_hnsw": 12
+      },
+      "fallback_count": 0,
+      "per_class": {
+        "SUPERSEDE": {
+          "total": 5,
+          "passed": 5
+        },
+        "NOOP": {
+          "total": 4,
+          "passed": 4
+        },
+        "ADD": {
+          "total": 3,
+          "passed": 3
+        }
+      },
+      "latency_mean_ms": 1425.2,
+      "latency_p50_ms": 1468.0,
+      "latency_p95_ms": 1876.9
     },
     "e2e_persistence_check": {
       "candidate_supersedes_linked": true,
-      "candidate_embedding_512_persisted": true
+      "candidate_embedding_512_persisted": true,
+      "candidate_rollback_verified": true
+    },
+    "withdrawal_persistence_e2e": {
+      "withdrawn_memory_id": 8,
+      "session1_id": 1,
+      "session1_recalled_before_withdraw": true,
+      "dismiss_result_status": "DISMISSED",
+      "db_persisted_status": "DISMISSED",
+      "db_persisted_freshness": "OUTDATED",
+      "session2_id": 2,
+      "session2_context_contains_withdrawn_id": false,
+      "session2_user_memory_contains_withdrawn_id": false,
+      "session2_pgvector_neighbors_contains_withdrawn_id": false,
+      "session2_keyword_leaked": false,
+      "withdrawal_persistence_passed": true
     }
   },
   "extraction_cases": [
@@ -79,29 +224,27 @@
         "CareerGoal"
       ],
       "semantic_topics": [
-        "medical_imaging_work_experience",
-        "career_transition_target_role"
+        "medical_imaging_background",
+        "career_transition_target"
       ],
       "passed": true,
-      "latency_ms": 3679.5
+      "latency_ms": 3227.0
     },
     {
       "id": "E02_QUANT_FINANCE",
       "industry": "finance",
       "expect_extract": true,
-      "extracted_count": 3,
+      "extracted_count": 2,
       "extracted_types": [
         "DomainBackground",
-        "KnowledgeGapSignal",
         "KnowledgeGapSignal"
       ],
       "semantic_topics": [
-        "cta_futures_strategy_background",
-        "gap_llm_rlhf_alignment",
-        "gap_llm_inference_acceleration"
+        "career_background_quant_cta",
+        "knowledge_gap_llm_rlhf_inference"
       ],
       "passed": true,
-      "latency_ms": 1638.9
+      "latency_ms": 2208.4
     },
     {
       "id": "E03_LEGAL_COMPLIANCE",
@@ -113,45 +256,45 @@
         "Preference"
       ],
       "semantic_topics": [
-        "domain_cross_border_data_compliance_lawyer",
-        "pref_explanation_style_avoid_assembly"
+        "legal_crossborder_data_compliance_background",
+        "pref_explanation_style"
       ],
       "passed": true,
-      "latency_ms": 7223.1
+      "latency_ms": 1901.1
     },
     {
       "id": "E04_BATTERY_MANUFACTURING",
       "industry": "manufacturing",
       "expect_extract": true,
-      "extracted_count": 1,
+      "extracted_count": 2,
       "extracted_types": [
-        "ProjectDecision"
+        "ProjectDecision",
+        "DomainBackground"
       ],
       "semantic_topics": [
-        "proj_scheduling_system"
+        "proj_scheduling_automation",
+        "industry_new_energy_battery"
       ],
       "passed": true,
-      "latency_ms": 1330.3
+      "latency_ms": 1911.1
     },
     {
       "id": "E05_ECOMMERCE_GROWTH",
       "industry": "ecommerce",
       "expect_extract": true,
-      "extracted_count": 4,
+      "extracted_count": 3,
       "extracted_types": [
+        "CareerGoal",
         "Feedback",
-        "CareerGoal",
-        "CareerGoal",
-        "KnowledgeGapSignal"
+        "DomainBackground"
       ],
       "semantic_topics": [
-        "interview_feedback_attribution_analysis",
         "career_target_role",
-        "career_target_city",
-        "skill_funnel_quantification"
+        "interview_feedback_attribution_analysis",
+        "interview_company_city"
       ],
       "passed": true,
-      "latency_ms": 2541.3
+      "latency_ms": 2015.1
     },
     {
       "id": "E06_AUTOMOTIVE_EMBEDDED",
@@ -162,10 +305,10 @@
         "ProjectDecision"
       ],
       "semantic_topics": [
-        "proj_vehicle_communication_bus"
+        "proj_vehicle_cockpit_comm_bus"
       ],
       "passed": true,
-      "latency_ms": 1339.0
+      "latency_ms": 2094.1
     },
     {
       "id": "E07_COMMUTE_MICRO_LEARNING",
@@ -179,23 +322,25 @@
         "pref_practice_time_constraint"
       ],
       "passed": true,
-      "latency_ms": 1901.8
+      "latency_ms": 2167.7
     },
     {
       "id": "E08_BIOTECH_PHARMA",
       "industry": "biotech",
       "expect_extract": true,
-      "extracted_count": 2,
+      "extracted_count": 3,
       "extracted_types": [
         "DomainBackground",
+        "CareerGoal",
         "CareerGoal"
       ],
       "semantic_topics": [
-        "education_phd_computational_biology",
-        "career_target_role"
+        "phd_computational_biology",
+        "career_target_role",
+        "career_plan_academia_exit"
       ],
       "passed": true,
-      "latency_ms": 1627.7
+      "latency_ms": 2225.5
     },
     {
       "id": "E09_CIVIL_TO_TECH",
@@ -208,12 +353,12 @@
         "Preference"
       ],
       "semantic_topics": [
-        "career_transition_from_architecture",
-        "knowledge_gap_distributed_transaction_lock",
-        "pref_explanation_style_life_analogy"
+        "career_transition_from_structural_design",
+        "knowledge_gap_distributed_transaction_and_locking",
+        "pref_explanation_style_analogy_first"
       ],
       "passed": true,
-      "latency_ms": 2187.4
+      "latency_ms": 2231.2
     },
     {
       "id": "E10_B2B_SAAS_FEEDBACK",
@@ -229,23 +374,27 @@
         "career_target_role"
       ],
       "passed": true,
-      "latency_ms": 1829.5
+      "latency_ms": 1820.2
     },
     {
       "id": "E11_BILINGUAL_SINGAPORE",
       "industry": "cloud_infra",
       "expect_extract": true,
-      "extracted_count": 2,
+      "extracted_count": 4,
       "extracted_types": [
+        "CareerGoal",
+        "CareerGoal",
         "CareerGoal",
         "Preference"
       ],
       "semantic_topics": [
         "career_target_role",
+        "career_target_city",
+        "interview_time_window",
         "pref_explanation_style"
       ],
       "passed": true,
-      "latency_ms": 1637.3
+      "latency_ms": 3085.7
     },
     {
       "id": "E12_GAMING_ENGINE",
@@ -257,11 +406,11 @@
         "KnowledgeGapSignal"
       ],
       "semantic_topics": [
-        "proj_hot_update_pipeline",
-        "distributed_state_sync"
+        "proj_hot_update_pipeline_migration",
+        "knowledge_gap_distributed_state_sync"
       ],
       "passed": true,
-      "latency_ms": 1928.8
+      "latency_ms": 2216.8
     },
     {
       "id": "E13_NEG_PG_MVCC",
@@ -271,7 +420,7 @@
       "extracted_types": [],
       "semantic_topics": [],
       "passed": true,
-      "latency_ms": 740.8
+      "latency_ms": 590.3
     },
     {
       "id": "E14_NEG_SHARPE_RATIO",
@@ -281,7 +430,7 @@
       "extracted_types": [],
       "semantic_topics": [],
       "passed": true,
-      "latency_ms": 776.3
+      "latency_ms": 546.5
     },
     {
       "id": "E15_NEG_GREETING",
@@ -291,7 +440,7 @@
       "extracted_types": [],
       "semantic_topics": [],
       "passed": true,
-      "latency_ms": 561.5
+      "latency_ms": 1892.6
     },
     {
       "id": "E16_NEG_CLINICAL_TRIAL",
@@ -301,7 +450,7 @@
       "extracted_types": [],
       "semantic_topics": [],
       "passed": true,
-      "latency_ms": 1054.0
+      "latency_ms": 1653.0
     }
   ],
   "nli_cases": [
@@ -309,145 +458,193 @@
       "id": "N01_SUPERSEDE_SCHEDULE",
       "expected_decision": "SUPERSEDE",
       "actual_decision": "SUPERSEDE",
+      "target_evaluable": true,
       "expected_target_id": 1,
       "actual_target_id": 1,
       "top_neighbor_id": 1,
       "top_cosine_sim": 0.819,
-      "mode": "llm_json_object",
+      "neighbor_backend": "pgvector_hnsw",
+      "neighbor_vec_type": "halfvec",
+      "neighbor_fallback_used": false,
+      "nli_mode": "llm_json_object",
       "passed": true,
-      "latency_ms": 1576.3
+      "latency_ms": 3392.2
     },
     {
       "id": "N02_SUPERSEDE_RESIGNED",
       "expected_decision": "SUPERSEDE",
       "actual_decision": "SUPERSEDE",
+      "target_evaluable": true,
       "expected_target_id": 2,
       "actual_target_id": 2,
       "top_neighbor_id": 2,
       "top_cosine_sim": 0.6686,
-      "mode": "llm_json_object",
+      "neighbor_backend": "pgvector_hnsw",
+      "neighbor_vec_type": "halfvec",
+      "neighbor_fallback_used": false,
+      "nli_mode": "llm_json_object",
       "passed": true,
-      "latency_ms": 1178.5
+      "latency_ms": 1621.5
     },
     {
       "id": "N03_SUPERSEDE_OVERSEAS",
       "expected_decision": "SUPERSEDE",
       "actual_decision": "SUPERSEDE",
+      "target_evaluable": true,
       "expected_target_id": 3,
       "actual_target_id": 3,
       "top_neighbor_id": 3,
       "top_cosine_sim": 0.7135,
-      "mode": "llm_json_object",
+      "neighbor_backend": "pgvector_hnsw",
+      "neighbor_vec_type": "halfvec",
+      "neighbor_fallback_used": false,
+      "nli_mode": "llm_json_object",
       "passed": true,
-      "latency_ms": 1324.9
+      "latency_ms": 1390.2
     },
     {
       "id": "N04_SUPERSEDE_TRACING_STACK",
       "expected_decision": "SUPERSEDE",
       "actual_decision": "SUPERSEDE",
+      "target_evaluable": true,
       "expected_target_id": 4,
       "actual_target_id": 4,
       "top_neighbor_id": 4,
       "top_cosine_sim": 0.6748,
-      "mode": "llm_json_object",
+      "neighbor_backend": "pgvector_hnsw",
+      "neighbor_vec_type": "halfvec",
+      "neighbor_fallback_used": false,
+      "nli_mode": "llm_json_object",
       "passed": true,
-      "latency_ms": 1473.6
+      "latency_ms": 1874.8
     },
     {
       "id": "N05_SUPERSEDE_CRITIQUE_TONE",
       "expected_decision": "SUPERSEDE",
       "actual_decision": "SUPERSEDE",
+      "target_evaluable": true,
       "expected_target_id": 5,
       "actual_target_id": 5,
       "top_neighbor_id": 5,
       "top_cosine_sim": 0.7758,
-      "mode": "llm_json_object",
+      "neighbor_backend": "pgvector_hnsw",
+      "neighbor_vec_type": "halfvec",
+      "neighbor_fallback_used": false,
+      "nli_mode": "llm_json_object",
       "passed": true,
-      "latency_ms": 1414.9
+      "latency_ms": 1554.2
     },
     {
       "id": "N06_NOOP_SCHEDULE_PARAPHRASE",
       "expected_decision": "NOOP",
       "actual_decision": "NOOP",
+      "target_evaluable": true,
       "expected_target_id": 1,
       "actual_target_id": 1,
       "top_neighbor_id": 1,
       "top_cosine_sim": 0.9113,
-      "mode": "llm_json_object",
+      "neighbor_backend": "pgvector_hnsw",
+      "neighbor_vec_type": "halfvec",
+      "neighbor_fallback_used": false,
+      "nli_mode": "llm_json_object",
       "passed": true,
-      "latency_ms": 1062.4
+      "latency_ms": 1307.9
     },
     {
       "id": "N07_NOOP_GEO_PARAPHRASE",
       "expected_decision": "NOOP",
       "actual_decision": "NOOP",
+      "target_evaluable": true,
       "expected_target_id": 3,
       "actual_target_id": 3,
       "top_neighbor_id": 3,
       "top_cosine_sim": 0.7962,
-      "mode": "llm_json_object",
+      "neighbor_backend": "pgvector_hnsw",
+      "neighbor_vec_type": "halfvec",
+      "neighbor_fallback_used": false,
+      "nli_mode": "llm_json_object",
       "passed": true,
-      "latency_ms": 1082.3
+      "latency_ms": 1215.8
     },
     {
       "id": "N08_NOOP_VRAM_PARAPHRASE",
       "expected_decision": "NOOP",
       "actual_decision": "NOOP",
+      "target_evaluable": true,
       "expected_target_id": 6,
       "actual_target_id": 6,
       "top_neighbor_id": 6,
       "top_cosine_sim": 0.8067,
-      "mode": "llm_json_object",
+      "neighbor_backend": "pgvector_hnsw",
+      "neighbor_vec_type": "halfvec",
+      "neighbor_fallback_used": false,
+      "nli_mode": "llm_json_object",
       "passed": true,
-      "latency_ms": 1338.5
+      "latency_ms": 1468.0
     },
     {
       "id": "N09_NOOP_TRACING_PARAPHRASE",
       "expected_decision": "NOOP",
       "actual_decision": "NOOP",
+      "target_evaluable": true,
       "expected_target_id": 4,
       "actual_target_id": 4,
       "top_neighbor_id": 4,
       "top_cosine_sim": 0.8702,
-      "mode": "llm_json_object",
+      "neighbor_backend": "pgvector_hnsw",
+      "neighbor_vec_type": "halfvec",
+      "neighbor_fallback_used": false,
+      "nli_mode": "llm_json_object",
       "passed": true,
-      "latency_ms": 1508.2
+      "latency_ms": 1326.0
     },
     {
       "id": "N10_ADD_REVIEW_CHECKLIST",
       "expected_decision": "ADD",
       "actual_decision": "ADD",
+      "target_evaluable": false,
       "expected_target_id": null,
       "actual_target_id": null,
       "top_neighbor_id": 1,
       "top_cosine_sim": 0.6623,
-      "mode": "llm_json_object",
+      "neighbor_backend": "pgvector_hnsw",
+      "neighbor_vec_type": "halfvec",
+      "neighbor_fallback_used": false,
+      "nli_mode": "llm_json_object",
       "passed": true,
-      "latency_ms": 1122.7
+      "latency_ms": 1876.9
     },
     {
       "id": "N11_ADD_ETHICS_APPROVAL",
       "expected_decision": "ADD",
       "actual_decision": "ADD",
+      "target_evaluable": false,
       "expected_target_id": null,
       "actual_target_id": null,
       "top_neighbor_id": 2,
       "top_cosine_sim": 0.4823,
-      "mode": "below_threshold",
+      "neighbor_backend": "pgvector_hnsw",
+      "neighbor_vec_type": "halfvec",
+      "neighbor_fallback_used": false,
+      "nli_mode": "below_threshold",
       "passed": true,
-      "latency_ms": 11.3
+      "latency_ms": 24.3
     },
     {
       "id": "N12_ADD_AUDIT_RETENTION",
       "expected_decision": "ADD",
       "actual_decision": "ADD",
+      "target_evaluable": false,
       "expected_target_id": null,
       "actual_target_id": null,
       "top_neighbor_id": 2,
       "top_cosine_sim": 0.4874,
-      "mode": "below_threshold",
+      "neighbor_backend": "pgvector_hnsw",
+      "neighbor_vec_type": "halfvec",
+      "neighbor_fallback_used": false,
+      "nli_mode": "below_threshold",
       "passed": true,
-      "latency_ms": 11.3
+      "latency_ms": 50.1
     }
   ]
 }

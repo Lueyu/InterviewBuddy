@@ -32,6 +32,7 @@ from app.ai.rag.providers import (
     get_rerank_provider,
 )
 from app.ai.rag.query_rewriter import rewrite_conversational_query
+from app.ai.rag.rerank_gate import run_stage3_rerank_gate
 from app.models import KnowledgeDocument, KnowledgeParentChunk, SearchChunk
 from app.platform.documents.markdown import strip_internal_locators
 
@@ -103,6 +104,7 @@ async def retrieve_knowledge_v2(
     dense_list: list[dict[str, Any]] = []
     embed_model_id = "bm25_degraded"
     degraded_dense = False
+    degraded_reasons: list[str] = []
     if total_chunks > 0 and active_mode not in {"bm25_only", "chunked_bm25", "lexical"}:
         try:
             embedder = get_embedding_provider()
@@ -118,6 +120,7 @@ async def retrieve_knowledge_v2(
             )
         except Exception as exc:
             degraded_dense = True
+            degraded_reasons.append(f"dense:{type(exc).__name__}")
             logger.warning("rag_dense_degraded_to_bm25 (%s)", type(exc).__name__)
     timings["dense_ms"] = round((time.perf_counter() - t1b) * 1000.0, 3)
 
@@ -293,87 +296,24 @@ async def retrieve_knowledge_v2(
 
     # Stage 3: Neural Cross-Encoder Reranking & Calibrated Refusal Gate (graceful BM25/RRF fallback)
     t3 = time.perf_counter()
-    rerank_model_id = "bm25_degraded"
-    degraded_rerank = False
-    surviving_children: list[dict[str, Any]] = []
-    if fused:
-        probs: list[float] | None = None
-        if active_mode == "hybrid_rrf_rerank":
-            try:
-                reranker = get_rerank_provider()
-                rerank_model_id = reranker.model_id
-                ce_texts = [str(e["row"].chunk_text)[:390] for e in fused]
-                probs = await reranker.rerank(effective_q, ce_texts)
-            except Exception as exc:
-                degraded_rerank = True
-                logger.warning("rag_rerank_degraded_to_bm25 (%s)", type(exc).__name__)
-        if probs is not None:
-            max_rrf = 2.0 / (RRF_K + 1)
-            for entry, prob in zip(fused, probs):
-                ce_p = float(prob)
-                # High-IDF exact identifier/table rescue ONLY when #1 BM25 doc hits a rare identifier (`bm25 >= 5.2`)
-                ce_eff = (
-                    max(ce_p, min(0.18, 0.025 * float(entry["bm25_score"])))
-                    if (entry.get("bm25_doc_rank") == 1 and entry["bm25_score"] >= 5.2 and ce_p >= 0.008)
-                    else ce_p
-                )
-                rrf_norm = min(1.0, float(entry["rrf_score"]) / max_rrf)
-                entry["ce_raw_prob"] = ce_p
-                entry["ce_eff_prob"] = ce_eff
-                entry["ce_score"] = round(ce_eff + 0.10 * rrf_norm, 6)
-            fused.sort(key=lambda x: (x["ce_score"], x["rrf_score"]), reverse=True)
-            best_eff_ce = max((e["ce_eff_prob"] for e in fused), default=0.0)
-            # Study-library catalog items (`library_question` / `library_interview_set` / `library_note`) dual-leg rescue
-            exact_catalog_hit = any(
-                str(e["row"].source_kind) in {"library_question", "library_interview_set", "library_note"}
-                and e["bm25_score"] >= 1.4
-                and e["dense_sim"] >= 0.46
-                and e["ce_raw_prob"] >= 0.006
-                for e in fused[:4]
-            )
-            rag_cfg_mod = _rag_cfg()
-            rag_thresholds = {
-                "MIN_CE_ANSWERABLE_SCORE": float(rag_cfg_mod.MIN_CE_ANSWERABLE_SCORE),
-                "MIN_CE_KEEP_SCORE": float(rag_cfg_mod.MIN_CE_KEEP_SCORE),
-                "RELATIVE_CE_KEEP_RATIO": float(rag_cfg_mod.RELATIVE_CE_KEEP_RATIO),
-            }
-            try:
-                from app.ai.rsi.overrides import resolve_rag_overrides
-
-                rag_thresholds, _ = resolve_rag_overrides(rag_thresholds, workspace_id=workspace_id)
-            except Exception:
-                pass
-            if best_eff_ce >= rag_thresholds["MIN_CE_ANSWERABLE_SCORE"] or exact_catalog_hit:
-                cutoff = max(
-                    rag_thresholds["MIN_CE_KEEP_SCORE"],
-                    best_eff_ce * rag_thresholds["RELATIVE_CE_KEEP_RATIO"],
-                )
-                for e in fused:
-                    sk = str(e["row"].source_kind)
-                    is_library_item = sk in {"library_question", "library_interview_set", "library_note"}
-                    has_dual_support = e["bm25_score"] > 0.0 and e["dense_sim"] >= 0.43 and e["ce_raw_prob"] >= 0.0015
-                    if (
-                        e["ce_eff_prob"] >= cutoff
-                        or (is_library_item and has_dual_support)
-                        or (e["bm25_rank"] is not None and e["bm25_rank"] <= 8 and e["dense_sim"] >= 0.45 and e["ce_raw_prob"] >= 0.002)
-                    ):
-                        surviving_children.append(e)
-        else:
-            # Ablation stage or graceful BM25/RRF degradation when reranker is unavailable
-            use_bm25 = active_mode in {"bm25_only", "chunked_bm25"} or (degraded_dense and not dense_list)
-            for entry in fused:
-                entry["ce_eff_prob"] = 1.0
-                entry["ce_score"] = round(
-                    float(
-                        entry["bm25_score"]
-                        if use_bm25
-                        else (entry["dense_sim"] if active_mode == "dense_only" else entry["rrf_score"])
-                    ),
-                    6,
-                )
-            if degraded_rerank:
-                fused.sort(key=lambda x: (x["ce_score"], x["rrf_score"]), reverse=True)
-            surviving_children = fused
+    stage3 = await run_stage3_rerank_gate(
+        fused,
+        effective_q=effective_q,
+        active_mode=active_mode,
+        workspace_id=workspace_id,
+        dense_list=dense_list,
+        degraded_dense=degraded_dense,
+        degraded_reasons=degraded_reasons,
+        get_rerank_provider_fn=get_rerank_provider,
+        rag_cfg_mod=_rag_cfg(),
+        total_chunks=total_chunks,
+    )
+    rerank_model_id = str(stage3["rerank_model_id"])
+    degraded_rerank = bool(stage3["degraded_rerank"])
+    rerank_unavailable = bool(stage3["rerank_unavailable"])
+    rerank_status = str(stage3["rerank_status"])
+    thresholds_used = dict(stage3["thresholds_used"])
+    surviving_children = list(stage3["surviving_children"])
     timings["rerank_ms"] = round((time.perf_counter() - t3) * 1000.0, 3)
 
     # Stage 4: Small-to-Big Parent Expansion (up to 3 complementary parents per doc in ascending parent_index)
@@ -475,9 +415,12 @@ async def retrieve_knowledge_v2(
         }
         if include_debug:
             be = bucket["best_entry"]
+            raw_eff = be.get("ce_eff_prob")
             clean_item["_debug"] = {
                 "ce_score": round(float(be["ce_score"]), 6),
-                "ce_eff_prob": round(float(be.get("ce_eff_prob", be.get("ce_raw_prob", 0.0))), 6),
+                "ce_eff_prob": round(float(raw_eff), 6) if raw_eff is not None else None,
+                "ce_score_source": str(be.get("ce_score_source") or "cross_encoder"),
+                "rerank_unavailable": bool(be.get("rerank_unavailable", False)),
                 "rrf_score": round(float(be["rrf_score"]), 6),
                 "rrf_rank": be["rrf_rank"],
                 "bm25_score": round(float(be["bm25_score"]), 6),
@@ -494,7 +437,11 @@ async def retrieve_knowledge_v2(
     timings["parent_assembly_ms"] = round((time.perf_counter() - t4) * 1000.0, 3)
     timings["total_ms"] = round((time.perf_counter() - t0) * 1000.0, 3)
 
+    is_degraded = bool(degraded_dense or degraded_rerank)
     response: dict[str, Any] = {"results": results}
+    if is_degraded:
+        response["degraded"] = True
+        response["rerank_unavailable"] = bool(rerank_unavailable)
     if include_debug:
         response["diagnostics"] = {
             "mode": active_mode,
@@ -514,7 +461,13 @@ async def retrieve_knowledge_v2(
             },
             "embedding_model": embed_model_id,
             "rerank_model": rerank_model_id,
-            "degraded": degraded_dense or degraded_rerank,
+            "degraded": is_degraded,
+            "degraded_dense": degraded_dense,
+            "degraded_rerank": degraded_rerank,
+            "rerank_unavailable": rerank_unavailable,
+            "rerank_status": rerank_status,
+            "degraded_reasons": degraded_reasons,
+            "thresholds_used": thresholds_used,
             "stage_timings_ms": timings,
             "top_child_candidates": [
                 {
@@ -527,6 +480,10 @@ async def retrieve_knowledge_v2(
                     "dense_sim": round(float(e["dense_sim"]), 4),
                     "rrf_rank": e["rrf_rank"],
                     "ce_score": round(float(e.get("ce_score", 0.0)), 4),
+                    "ce_eff_prob": (
+                        round(float(e["ce_eff_prob"]), 4) if e.get("ce_eff_prob") is not None else None
+                    ),
+                    "ce_score_source": str(e.get("ce_score_source") or "cross_encoder"),
                     "preview": strip_internal_locators(str(e["row"].chunk_text))[:180],
                 }
                 for e in fused[:12]

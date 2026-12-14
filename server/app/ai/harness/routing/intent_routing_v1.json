@@ -8,7 +8,7 @@
       "panel_intent": "exam",
       "role": "exam",
       "backend_action": "explain",
-      "pattern": "(?:组卷|组.{0,16}试卷|组.{0,16}考试|开始.{0,8}考试|出.{0,12}试卷|考考我.{0,8}正式|(?:create|start|configure).{0,12}(?<![A-Za-z0-9_])exam(?![A-Za-z0-9_]))"
+      "pattern": "(?:组卷|组.{0,16}试卷|组.{0,16}考试|开始.{0,8}考试|出.{0,12}试卷|考考我.{0,8}正式|(?:闭卷|限时).{0,8}摸底测?|(?:create|start|configure).{0,12}(?<![A-Za-z0-9_])exam(?![A-Za-z0-9_]))"
     },
     {
       "id": "jd_import_match",

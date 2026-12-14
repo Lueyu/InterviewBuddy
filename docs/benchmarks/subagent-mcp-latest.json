@@ -1,6 +1,13 @@
 {
   "benchmark": "r3_mcp_subagent_context_reduction",
-  "generated_at": "2026-12-08T18:01:14.052663+00:00",
+  "mode": "live",
+  "simulated": false,
+  "fixture_stub": false,
+  "generated_at": "2026-12-14T14:26:43.655394+00:00",
+  "model": "deepseek-v4-flash",
+  "provider": "gateway",
+  "repo_files_indexed": 240,
+  "task_count": 3,
   "mcp_tools_exposed": [
     "get_user_memory",
     "read_file_lines",
@@ -9,22 +16,269 @@
     "search_code"
   ],
   "mcp_tools_count": 5,
-  "baseline_main_tokens": 30865,
-  "subagent_main_tokens": 509,
-  "tokens_saved": 30356,
-  "token_reduction_pct": 98.35,
-  "summary_tokens": 394,
+  "mcp_live_probe_ok": true,
+  "baseline_main_tokens": 24700,
+  "subagent_main_tokens": 4495,
+  "tokens_saved": 20205,
+  "token_reduction_pct": 81.8,
+  "summary_tokens": 1056.3,
   "summary_max_tokens_limit": 1500,
+  "total_token_economics": {
+    "note": "Main-context compaction isolates parent window; total billed tokens count BOTH child exploration + parent synthesis.",
+    "baseline_total_billed_tokens": 66010,
+    "subagent_child_billed_tokens": 96211,
+    "subagent_parent_synth_billed_tokens": 5028,
+    "subagent_total_billed_tokens": 101239,
+    "total_billed_token_delta": 35229,
+    "total_billed_token_delta_pct": 53.37,
+    "baseline_usage": {
+      "prompt_tokens": 60661,
+      "completion_tokens": 5349,
+      "cached_tokens": 5120,
+      "total_tokens": 66010
+    },
+    "subagent_child_usage": {
+      "prompt_tokens": 89748,
+      "completion_tokens": 6463,
+      "cached_tokens": 16256,
+      "total_tokens": 96211
+    },
+    "subagent_parent_usage": {
+      "prompt_tokens": 3142,
+      "completion_tokens": 1886,
+      "cached_tokens": 0,
+      "total_tokens": 5028
+    },
+    "subagent_total_usage": {
+      "prompt_tokens": 92890,
+      "completion_tokens": 8349,
+      "cached_tokens": 16256,
+      "total_tokens": 101239
+    }
+  },
+  "cost_cny": {
+    "baseline_rmb_cny": 0.071359,
+    "subagent_child_rmb_cny": 0.102674,
+    "subagent_parent_rmb_cny": 0.006914,
+    "subagent_total_rmb_cny": 0.109588,
+    "total_cost_delta_rmb_cny": 0.038229,
+    "pricing_ref": {
+      "input_cny_per_million": "1",
+      "output_cny_per_million": "2",
+      "source": "eval_catalog"
+    }
+  },
+  "quality_and_reliability": {
+    "baseline_fact_hits": 13,
+    "baseline_fact_total": 19,
+    "baseline_fact_loss_rate": 0.3158,
+    "baseline_fact_loss_raw": "6/19",
+    "subagent_fact_hits": 15,
+    "subagent_fact_total": 19,
+    "subagent_fact_loss_rate": 0.2105,
+    "subagent_fact_loss_raw": "4/19",
+    "baseline_failure_count": 3,
+    "baseline_failure_rate": 1.0,
+    "baseline_failure_raw": "3/3",
+    "subagent_failure_count": 0,
+    "subagent_failure_rate": 0.0,
+    "subagent_failure_raw": "0/3"
+  },
   "tree_budget": {
-    "parent_max_tokens": 16000,
-    "parent_remaining_before": 16000,
-    "child_allocated_tokens": 6000,
-    "child_used_tokens": 2455,
-    "parent_remaining_after": 13545,
-    "tool_calls_used": 4,
-    "rounds_used": 2,
+    "parent_max_tokens": 24000,
+    "parent_remaining_before": 24000,
+    "child_allocated_tokens": 24000,
+    "child_used_tokens": 24000,
+    "parent_remaining_after": 0,
+    "tool_calls_used": 12,
+    "rounds_used": 6,
     "max_depth_enforced": true,
     "invariants_passed": true
   },
-  "simulated": false
+  "per_task": [
+    {
+      "task_id": "T1_RAG_STAGE3",
+      "baseline": {
+        "status": "degraded:tool_budget_exhausted",
+        "failed": true,
+        "main_context_peak_tokens": 9526,
+        "final_api_prompt_tokens": 5107,
+        "total_billed_tokens": 21478,
+        "usage": {
+          "prompt_tokens": 19493,
+          "completion_tokens": 1985,
+          "cached_tokens": 1280,
+          "total_tokens": 21478
+        },
+        "http_calls": 5,
+        "tool_calls": 12,
+        "rounds": 4,
+        "cost_rmb_cny": 0.023463,
+        "fact_hits": 4,
+        "fact_total": 6,
+        "fact_loss_rate": 0.3333,
+        "missing_facts": [
+          "run_stage3_rerank_gate",
+          "DEGRADED_BM25_ANSWERABLE_SCORE=2.8"
+        ],
+        "wall_ms": 44249.1
+      },
+      "subagent": {
+        "subagent_status": "partial",
+        "main_synth_ok": true,
+        "failed": false,
+        "summary_tokens": 642,
+        "main_context_tokens": 1079,
+        "child_billed_tokens": 35492,
+        "main_billed_tokens": 1339,
+        "total_billed_tokens": 36831,
+        "child_usage": {
+          "prompt_tokens": 33280,
+          "completion_tokens": 2212,
+          "cached_tokens": 4096,
+          "total_tokens": 35492
+        },
+        "main_usage": {
+          "prompt_tokens": 762,
+          "completion_tokens": 577,
+          "cached_tokens": 0,
+          "total_tokens": 1339
+        },
+        "http_calls": 8,
+        "tool_calls": 12,
+        "rounds": 6,
+        "cost_rmb_cny": 0.03962,
+        "fact_hits": 4,
+        "fact_total": 6,
+        "fact_loss_rate": 0.3333,
+        "missing_facts": [
+          "RRF_K=20",
+          "DEGRADED_BM25_ANSWERABLE_SCORE=2.8"
+        ],
+        "wall_ms": 51786.5
+      }
+    },
+    {
+      "task_id": "T2_INTENT_ROUTING",
+      "baseline": {
+        "status": "degraded:max_rounds_reached",
+        "failed": true,
+        "main_context_peak_tokens": 7584,
+        "final_api_prompt_tokens": 4879,
+        "total_billed_tokens": 23216,
+        "usage": {
+          "prompt_tokens": 21284,
+          "completion_tokens": 1932,
+          "cached_tokens": 0,
+          "total_tokens": 23216
+        },
+        "http_calls": 6,
+        "tool_calls": 12,
+        "rounds": 5,
+        "cost_rmb_cny": 0.025148,
+        "fact_hits": 6,
+        "fact_total": 8,
+        "fact_loss_rate": 0.25,
+        "missing_facts": [
+          "512",
+          "600"
+        ],
+        "wall_ms": 63794.3
+      },
+      "subagent": {
+        "subagent_status": "ok",
+        "main_synth_ok": true,
+        "failed": false,
+        "summary_tokens": 1086,
+        "main_context_tokens": 1544,
+        "child_billed_tokens": 27738,
+        "main_billed_tokens": 1622,
+        "total_billed_tokens": 29360,
+        "child_usage": {
+          "prompt_tokens": 26021,
+          "completion_tokens": 1717,
+          "cached_tokens": 4096,
+          "total_tokens": 27738
+        },
+        "main_usage": {
+          "prompt_tokens": 1092,
+          "completion_tokens": 530,
+          "cached_tokens": 0,
+          "total_tokens": 1622
+        },
+        "http_calls": 8,
+        "tool_calls": 8,
+        "rounds": 6,
+        "cost_rmb_cny": 0.031607,
+        "fact_hits": 7,
+        "fact_total": 8,
+        "fact_loss_rate": 0.125,
+        "missing_facts": [
+          "600"
+        ],
+        "wall_ms": 29814.4
+      }
+    },
+    {
+      "task_id": "T3_SUBAGENT_BUDGET",
+      "baseline": {
+        "status": "degraded:max_rounds_reached",
+        "failed": true,
+        "main_context_peak_tokens": 7590,
+        "final_api_prompt_tokens": 3821,
+        "total_billed_tokens": 21316,
+        "usage": {
+          "prompt_tokens": 19884,
+          "completion_tokens": 1432,
+          "cached_tokens": 3840,
+          "total_tokens": 21316
+        },
+        "http_calls": 6,
+        "tool_calls": 9,
+        "rounds": 5,
+        "cost_rmb_cny": 0.022748,
+        "fact_hits": 3,
+        "fact_total": 5,
+        "fact_loss_rate": 0.4,
+        "missing_facts": [
+          "MAX_SUMMARY_TOKENS=1500",
+          "subagent_max_depth_exceeded"
+        ],
+        "wall_ms": 23481.0
+      },
+      "subagent": {
+        "subagent_status": "partial",
+        "main_synth_ok": true,
+        "failed": false,
+        "summary_tokens": 1441,
+        "main_context_tokens": 1872,
+        "child_billed_tokens": 32981,
+        "main_billed_tokens": 2067,
+        "total_billed_tokens": 35048,
+        "child_usage": {
+          "prompt_tokens": 30447,
+          "completion_tokens": 2534,
+          "cached_tokens": 8064,
+          "total_tokens": 32981
+        },
+        "main_usage": {
+          "prompt_tokens": 1288,
+          "completion_tokens": 779,
+          "cached_tokens": 0,
+          "total_tokens": 2067
+        },
+        "http_calls": 8,
+        "tool_calls": 12,
+        "rounds": 6,
+        "cost_rmb_cny": 0.038361,
+        "fact_hits": 4,
+        "fact_total": 5,
+        "fact_loss_rate": 0.2,
+        "missing_facts": [
+          "MAX_SUMMARY_TOKENS=1500"
+        ],
+        "wall_ms": 44117.4
+      }
+    }
+  ]
 }

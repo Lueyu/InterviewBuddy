@@ -261,6 +261,8 @@ async def retrieve_library_hybrid(
                 "documents_returned": docs_returned,
                 "top_ce_score": top_ce,
                 "abstained": abstained,
+                "degraded": bool(raw_diag.get("degraded")),
+                "rerank_unavailable": bool(raw_diag.get("rerank_unavailable")),
                 "total_ms": timings.get("total_ms"),
             }
             if abstained:

@@ -11,7 +11,7 @@ import httpx
 import pytest
 from cryptography.fernet import Fernet
 from httpx import ASGITransport, AsyncClient
-from sqlalchemy import select
+from sqlalchemy import delete, select
 
 import personal_credentials
 from app.ai.harness.tools import AgentToolContext, get_agent_tool_registry, get_study_chat_native_tools
@@ -243,41 +243,46 @@ async def test_b1_cloud_asr_in_families_fail_closed_migration_and_aad(db_session
 
     # Plaintext legacy row must fail closed until migrated by migrate_legacy
     ws_key = f"asr:{ws_id}"
-    db_session.add(
-        AppSetting(
-            key=ws_key,
-            value={
-                "provider": "siliconflow",
-                "base_url": "https://api.siliconflow.cn/v1/audio/transcriptions",
-                "model": "FunAudioLLM/SenseVoiceSmall",
-                "api_key": "sk-legacy-siliconflow-12345678",
-            },
+    try:
+        db_session.add(
+            AppSetting(
+                key=ws_key,
+                value={
+                    "provider": "siliconflow",
+                    "base_url": "https://api.siliconflow.cn/v1/audio/transcriptions",
+                    "model": "FunAudioLLM/SenseVoiceSmall",
+                    "api_key": "sk-legacy-siliconflow-12345678",
+                },
+            )
         )
-    )
-    await db_session.commit()
+        await db_session.commit()
 
-    with pytest.raises(SecretStorageError):
-        await asr_mod.serialize_asr_settings(db_session, ws_id)
+        with pytest.raises(SecretStorageError):
+            await asr_mod.serialize_asr_settings(db_session, ws_id)
 
-    await db_session.rollback()
-    stats = await migrate_legacy(db_session)
-    assert stats["changed_rows"] >= 1
+        await db_session.rollback()
+        stats = await migrate_legacy(db_session)
+        assert stats["changed_rows"] >= 1
 
-    payload = await asr_mod.serialize_asr_settings(db_session, ws_id)
-    assert payload["configured"] is True
-    assert payload["key_masked"].startswith("sk-l")
+        payload = await asr_mod.serialize_asr_settings(db_session, ws_id)
+        assert payload["configured"] is True
+        assert payload["key_masked"].startswith("sk-l")
 
-    # Cross-workspace AAD binding: ciphertext sealed for asr:{ws_id} cannot be opened as another workspace key
-    row = await db_session.get(AppSetting, ws_key)
-    assert isinstance(row.value["api_key"], dict) and "$secret" in row.value["api_key"]
-    with pytest.raises(SecretStorageError):
-        open_setting(f"asr:{ws_id + 999}", row.value)
-    with pytest.raises(SecretStorageError):
-        open_setting("llm:asr", row.value)
+        # Cross-workspace AAD binding: ciphertext sealed for asr:{ws_id} cannot be opened as another workspace key
+        row = await db_session.get(AppSetting, ws_key)
+        assert isinstance(row.value["api_key"], dict) and "$secret" in row.value["api_key"]
+        with pytest.raises(SecretStorageError):
+            open_setting(f"asr:{ws_id + 999}", row.value)
+        with pytest.raises(SecretStorageError):
+            open_setting("llm:asr", row.value)
 
-    # Fresh seal uses real workspace key context
-    sealed = seal_setting(ws_key, {"api_key": "sk-new-asr-99998888"})
-    assert open_setting(ws_key, sealed)["api_key"] == "sk-new-asr-99998888"
+        # Fresh seal uses real workspace key context
+        sealed = seal_setting(ws_key, {"api_key": "sk-new-asr-99998888"})
+        assert open_setting(ws_key, sealed)["api_key"] == "sk-new-asr-99998888"
+    finally:
+        await db_session.rollback()
+        await db_session.execute(delete(AppSetting).where(AppSetting.key == ws_key))
+        await db_session.commit()
 
 
 @pytest.mark.asyncio
