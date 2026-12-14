@@ -575,7 +575,12 @@ async def test_skill_visual_navigate_search_and_code_bridge_tools(
     assert nav_std["_client_effects"] == [{"type": "navigate", "target": "/settings?tab=models&focus=asr", "highlight": "asr-section"}]
     assert nav_std["_ui_config_card"]["card_kind"] == "status_card"
 
-    nav_guard = await ui_navigate_tool(db_session, ctx, UiNavigateArgs(target="/dev/telemetry", highlight="otel"))
+    nav_guard_denied = await ui_navigate_tool(db_session, ctx, UiNavigateArgs(target="/dev/telemetry", highlight="otel"))
+    assert nav_guard_denied["ok"] is False
+    assert nav_guard_denied["error_code"] == "UNAUTHORIZED_NAVIGATE_TARGET"
+
+    ctx_owner = AgentToolContext(workspace_id=test_workspace.id, session_id=1, message_id=1, project_id=7, is_owner=True)
+    nav_guard = await ui_navigate_tool(db_session, ctx_owner, UiNavigateArgs(target="/dev/telemetry", highlight="otel"))
     assert nav_guard["ok"] is True
     assert nav_guard["_ui_config_card"]["card_kind"] == "guarded_link"
 

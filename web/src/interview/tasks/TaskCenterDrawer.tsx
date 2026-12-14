@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import type { BackgroundTaskItem } from "../../api/client";
 import { useLocale } from "../../i18n";
 import { ErrorDetailModal, ErrorNotice } from "../kit/ErrorNotice";
 import { Icon } from "../kit/Icon";
+import { useDialogFocusTrap } from "../kit/useDialogFocusTrap";
 import { formatClock, formatTimeoutBudget } from "./InlineExamTaskCard";
 import { useTaskCenter, type TaskCenterTab } from "./TaskCenterContext";
 import "./tasks.css";
@@ -118,33 +119,37 @@ export function TaskCenterDrawer() {
   const backdropDownRef = useRef(false);
   const logContainerRef = useRef<HTMLDivElement | null>(null);
   const panelRef = useRef<HTMLElement | null>(null);
+  const closeBtnRef = useRef<HTMLButtonElement | null>(null);
+  const backBtnRef = useRef<HTMLButtonElement | null>(null);
+  const skipFocusRestoreRef = useRef(false);
 
   const detailElapsedMs = useDetailElapsedMs(selectedTask);
 
-  useEffect(() => {
-    if (!drawerOpen || typeof window === "undefined" || typeof window.addEventListener !== "function") {
-      return;
+  const handleTrapClose = useCallback(() => {
+    if (selectedTask) {
+      selectTask(null);
+    } else {
+      closeDrawer();
     }
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || event.defaultPrevented || event.isComposing) return;
-      if (errorModalError) return;
-      event.preventDefault();
-      if (selectedTask) {
-        selectTask(null);
-      } else {
-        closeDrawer();
-      }
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [drawerOpen, selectedTask, errorModalError, selectTask, closeDrawer]);
+  }, [selectedTask, selectTask, closeDrawer]);
+
+  useDialogFocusTrap({
+    open: drawerOpen,
+    containerRef: panelRef,
+    initialFocusRef: selectedTask ? backBtnRef : closeBtnRef,
+    onClose: handleTrapClose,
+    skipRestoreRef: skipFocusRestoreRef,
+    disabled: Boolean(errorModalError),
+  });
 
   useEffect(() => {
     if (!drawerOpen) {
       setCopiedLog(false);
       return;
     }
-    panelRef.current?.focus?.();
+    if (selectedTask) {
+      backBtnRef.current?.focus?.();
+    }
   }, [drawerOpen, selectedTask?.id]);
 
   useEffect(() => {
@@ -179,6 +184,7 @@ export function TaskCenterDrawer() {
 
   function openDestination(url: string | null) {
     if (!url) return;
+    skipFocusRestoreRef.current = true;
     closeDrawer();
     navigate(url);
   }
@@ -192,6 +198,7 @@ export function TaskCenterDrawer() {
       <div className="cp-tc-detail" data-testid="task-center-detail">
         <header className="cp-tc-head">
           <button
+            ref={backBtnRef}
             type="button"
             className="cp-tc-back-btn"
             onClick={() => selectTask(null)}
@@ -577,6 +584,7 @@ export function TaskCenterDrawer() {
                       <Icon name="history" size={15} />
                     </button>
                     <button
+                      ref={closeBtnRef}
                       type="button"
                       className="cp-tc-close-btn"
                       onClick={closeDrawer}

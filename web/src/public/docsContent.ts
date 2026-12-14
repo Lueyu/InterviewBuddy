@@ -410,37 +410,66 @@ export const DOC_GUIDES: ReadonlyArray<DocGuide> = [
       en: 'AI Engineering and Historical Plugin Contracts (Execution Frozen)',
     },
     lead: {
-      zh: '兼顾开箱即用的 AI 工程深度题库、零代码自然语言定制与高阶开发者的本地私有 Python / MCP 扩展，同时保持大模型 Prefix KV Cache 字节级恒定。',
-      en: 'Combines the curated ai-engineering flagship pack, natural-language skill creation, and local zero-cloud Python/MCP plugins while preserving 100% Prefix KV-Cache stability.',
+      zh: '聚焦开放新建的 AI 工程旗舰主线，明确划分历史只读、手动操作与已冻结能力边界，同时保持大模型 Prefix KV Cache 字节级恒定。',
+      en: 'Focuses active creation on the ai-engineering flagship track with an explicit boundary separating historical read-only, manual-only, and frozen capabilities while keeping Prefix KV-Cache stable.',
     },
     sections: [
       {
         id: 'three-tiers',
         heading: {
-          zh: '能力边界与本地隔离设计',
-          en: 'Capability Boundaries & Local Isolation',
+          zh: '单一产品能力边界（active_new / historical_readonly / manual_only / frozen）',
+          en: 'Single Product Capability Boundary (active_new / historical_readonly / manual_only / frozen)',
         },
         paragraphs: [
           {
-            zh: '我们将领域知识包与本地执行能力严格分层，既避免在 2C2G 云端运行不可信用户脚本的安全风险，又确保私有源码与凭据全程留在本地电脑：',
-            en: 'Declarative rubrics and local execution boundaries are strictly separated so untrusted scripts never run on the cloud server:',
+            zh: '文档、新手引导与后端运行门禁共享同一份能力边界真值表：当前仅开放 AI 工程主线新建，历史管理咨询空间保留只读与导出并可切换至 AI 工程，冻结能力明确阻断且不上传可执行代码：',
+            en: 'Docs, onboarding, and runtime guards share one authoritative capability matrix: new creation is open exclusively for AI Engineering, legacy consulting stays readable/exportable and can switch to AI Engineering, and frozen features fail closed:',
           },
         ],
+        table: {
+          headers: [
+            { zh: '能力项', en: 'Capability' },
+            { zh: '状态', en: 'Status' },
+            { zh: '当前行为边界', en: 'Runtime Behavior' },
+          ],
+          rows: [
+            [
+              { zh: 'AI 工程主线 (ai-engineering)', en: 'AI Engineering Pack (ai-engineering)' },
+              { zh: 'active_new（开放新建）', en: 'active_new' },
+              { zh: '开放新建练习、模拟考核、备战档案 (/twin) 与本地 CLI 源码只读核验 (/settings?tab=devices)', en: 'Open for new practice, exams, /twin dossier, and local CLI source checks (/settings?tab=devices)' },
+            ],
+            [
+              { zh: '管理咨询历史包 (management-consulting)', en: 'Management Consulting (legacy)' },
+              { zh: 'historical_readonly（历史只读）', en: 'historical_readonly' },
+              { zh: '禁止新建练习；已有工作区可读取与导出历史数据，并可切换至 AI 工程主线', en: 'New creation frozen; existing spaces remain readable/exportable and can switch to AI Engineering' },
+            ],
+            [
+              { zh: '记忆编辑与事实纠错', en: 'Memory Edits & Fact Corrections' },
+              { zh: 'manual_only（仅手动）', en: 'manual_only' },
+              { zh: '由用户在 /twin 或资料库中手动修订，不后台自动改写', en: 'Triggered explicitly by the user in /twin or Library without automatic background rewrites' },
+            ],
+            [
+              { zh: '自定义 Pack / 规则保存 · 本地动态插件 · 浏览器扩展 · 夜间自动整理', en: 'Custom Pack Save · Local Dynamic Plugins · Browser Extension · Nightly Auto Dreaming' },
+              { zh: 'frozen（已冻结）', en: 'frozen' },
+              { zh: '禁止新建/自动执行；保留模板预览、JSON 导出、历史配置与历史报告只读', en: 'Creation and automatic execution frozen; template preview, JSON export, and historical reads preserved' },
+            ],
+          ],
+        },
         bullets: [
           {
             zh: '官方旗舰包 (ai-engineering)：聚焦 LLM Harness、RAG 检索校准、Agent 状态机容错、防伪评测与推理缓存优化的深度工业级评分量表。',
             en: 'Flagship Pack (ai-engineering): Production rubrics covering Agent Harness, RAG grounding, fault-tolerant state machines, and KV-cache economics.',
           },
           {
-            zh: '自然语言定制 (NL Pack/Skill Creator)：在网页端用一句自然语言生成追问风格或岗位专项包，提供并排 Diff 预览与导出。',
-            en: 'NL Pack/Skill Creator: Author custom rubrics or coaching skills in plain language with side-by-side Diff preview and export.',
+            zh: '自然语言规则预览（已冻结保存）：仅支持在网页端输入意图预览模板 Diff 与导出 JSON，保存自定义规则当前已冻结。',
+            en: 'NL Skill Template Preview (saving frozen): Preview generated config diffs and export JSON; saving custom rules is currently frozen.',
           },
           {
             zh: '历史本地插件契约（动态执行已冻结）：已有本地配置可读取，源码与数据库 0 字节上云，云端拒收任何可执行代码上传。',
             en: 'Historical Local Plugin Contract (execution frozen): Existing local manifests remain readable with zero cloud code upload.',
           },
         ],
-        keywords: ['ai-engineering', 'tier-a', 'tier-b', 'tier-c', 'CLOUD_PLUGIN_CODE_UPLOAD_FORBIDDEN'],
+        keywords: ['ai-engineering', 'management-consulting', 'active_new', 'historical_readonly', 'manual_only', 'frozen', 'CLOUD_PLUGIN_CODE_UPLOAD_FORBIDDEN'],
       },
       {
         id: 'plugin-json-contract',

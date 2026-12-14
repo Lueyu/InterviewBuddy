@@ -12,8 +12,10 @@ import {
   removeLocalLlmModel,
   saveLocalFastLlm,
   saveLocalLlm,
+  saveLocalLlmCandidate,
   subscribeLocalByok,
   type LocalByokVault,
+  type LocalLlmConfig,
 } from "./localByokVault";
 import {
   findPresetById,
@@ -46,6 +48,7 @@ interface ModelsApiResponse {
   server_models?: RemoteModelSummary[];
   local_byok_only?: boolean;
   has_legacy_cloud_keys?: boolean;
+  scope?: string;
 }
 
 interface LocalTestResponse {
@@ -156,6 +159,8 @@ export function LocalModelSetupPanel({
   const [voiceOpen, setVoiceOpen] = useState<boolean>(Boolean(asrDefaultOpen || ttsDefaultOpen));
   const [advancedOpen, setAdvancedOpen] = useState<boolean>(false);
   const [copiedCmd, setCopiedCmd] = useState<boolean>(false);
+  const [copyCmdFailed, setCopyCmdFailed] = useState<boolean>(false);
+  const [promotingModelId, setPromotingModelId] = useState<string | null>(null);
   const [cleaningCloud, setCleaningCloud] = useState<boolean>(false);
   const [sharingEnabled, setSharingEnabled] = useState<boolean>(false);
   const [sharingBusy, setSharingBusy] = useState<boolean>(false);
@@ -261,29 +266,60 @@ export function LocalModelSetupPanel({
     }
   }, [activeSummary.ready]);
 
+  const activeDefaultLabel = useMemo(() => {
+    if (vault.llm) return vault.llm.model;
+    if (edgeModels.length > 0) {
+      const def = edgeModels.find((m) => m.is_default) || edgeModels[0];
+      return def.model;
+    }
+    if (serverModels.length > 0) {
+      return serverModels[0].model;
+    }
+    return "";
+  }, [vault.llm, edgeModels, serverModels]);
+
+  const scopeLabel = useMemo(() => {
+    if (storageMode === "daemon") {
+      return isEn ? "Local Daemon Keychain" : "本机守护进程 Keychain";
+    }
+    if (remote?.scope === "global") {
+      return isEn ? "Global" : "全局";
+    }
+    if (remote?.scope === "workspace") {
+      return isEn ? "Workspace" : "工作区";
+    }
+    return isEn ? "Browser Local" : "本机浏览器";
+  }, [storageMode, remote?.scope, isEn]);
+
   const handleSelectPreset = (preset: ProviderPresetItem) => {
     setSelectedPresetId(preset.id);
     setBaseUrlInput(preset.baseUrl);
-    if (preset.custom) {
-      setCustomModelMode(true);
-      if (!modelInput) setModelInput("");
-    } else {
-      setCustomModelMode(false);
-      setModelInput(preset.defaultModel);
-    }
     const existing = vault.extra_models.find(
-      (m) => m.provider === preset.provider || m.provider_id === preset.id,
+      (m) =>
+        m.provider_id === preset.id ||
+        (!preset.custom && m.provider_id !== "custom" && m.provider === preset.provider),
     );
     if (existing) {
       setApiKeyInput(existing.api_key);
       setModelInput(existing.model);
       setBaseUrlInput(existing.base_url);
+      setCustomModelMode(
+        Boolean(preset.custom || !preset.models.some((m) => m.id === existing.model)),
+      );
+    } else {
+      setApiKeyInput("");
+      if (preset.custom) {
+        setCustomModelMode(true);
+        setModelInput("");
+      } else {
+        setCustomModelMode(false);
+        setModelInput(preset.defaultModel);
+      }
     }
     setFeedback(null);
   };
 
-  const handleTestAndEnableBrowserKey = async () => {
-    if (isDemo) return;
+  const validateBrowserForm = () => {
     const cleanKey = apiKeyInput.trim();
     const cleanModel = modelInput.trim();
     const cleanUrl = (baseUrlInput.trim() || activePreset.baseUrl).replace(/\/+$/, "");
@@ -293,26 +329,74 @@ export function LocalModelSetupPanel({
         ok: false,
         message: text("请填写兼容接口地址 (Base URL)。", "Please enter a valid Base URL."),
       });
-      return;
+      return null;
     }
     if (!cleanKey) {
       setFeedback({
         ok: false,
         message: text("请先粘贴你的 API Key。", "Please paste your API key first."),
         hint: activePreset.docsUrl
-          ? text("可以点击右上角链接前往服务商控制台免费/快速创建 Key。", "Use the console link above to create an API key.")
+          ? text(
+              "可以点击右上角链接前往服务商控制台免费/快速创建 Key。",
+              "Use the console link above to create an API key.",
+            )
           : undefined,
       });
-      return;
+      return null;
     }
     if (!cleanModel) {
       setFeedback({
         ok: false,
         message: text("请选择或输入模型名称。", "Please select or enter a model name."),
       });
-      return;
+      return null;
     }
+    const presetModelMeta = activePreset.models.find((m) => m.id === cleanModel);
+    const resolvedCaps = inferLocalModelCapabilities(cleanModel, {
+      vision: Boolean(presetModelMeta?.vision) || (customModelMode && customVisionEnabled),
+      native_pdf: Boolean(presetModelMeta?.native_pdf),
+      reasoning: Boolean(presetModelMeta?.reasoning),
+    });
+    return {
+      cleanKey,
+      cleanModel,
+      cleanUrl,
+      label: presetModelMeta?.label || `${activePreset.name} · ${cleanModel}`,
+      resolvedCaps,
+    };
+  };
 
+  const handleSaveCandidate = () => {
+    if (isDemo) return;
+    const validated = validateBrowserForm();
+    if (!validated) return;
+    const prevDefault = readLocalByokVault().llm?.model || activeDefaultLabel;
+    const nextVault = saveLocalLlmCandidate({
+      provider: activePreset.provider,
+      provider_id: activePreset.id,
+      label: validated.label,
+      base_url: validated.cleanUrl,
+      model: validated.cleanModel,
+      model_id: makeLocalModelId(activePreset.id, validated.cleanModel),
+      api_key: validated.cleanKey,
+      capabilities: validated.resolvedCaps,
+      verified: false,
+    });
+    setVault(nextVault);
+    setFeedback({
+      ok: true,
+      message: isEn
+        ? `Saved "${validated.cleanModel}" as an unverified candidate. Active default remains unchanged${prevDefault ? ` (${prevDefault})` : " (none active)"}.`
+        : `已保存为候选（未校验连通性），当前主力默认保持不变${prevDefault ? `（仍为 ${prevDefault}）` : "（当前尚未设置主力默认）"}。`,
+    });
+  };
+
+  const handleTestAndEnableBrowserKey = async () => {
+    if (isDemo) return;
+    const validated = validateBrowserForm();
+    if (!validated) return;
+
+    const prevDefault = readLocalByokVault().llm?.model || activeDefaultLabel;
     setTesting(true);
     setFeedback(null);
     try {
@@ -320,51 +404,119 @@ export function LocalModelSetupPanel({
         kind: "llm",
         transport: "browser_local",
         provider: activePreset.provider,
-        base_url: cleanUrl,
-        model: cleanModel,
-        api_key: cleanKey,
+        base_url: validated.cleanUrl,
+        model: validated.cleanModel,
+        api_key: validated.cleanKey,
       });
       if (!res.ok) {
+        const baseErr = res.error || text("连接测试未通过。", "Connection test failed.");
         setFeedback({
           ok: false,
-          message: res.error || text("连接测试未通过。", "Connection test failed."),
+          message: prevDefault
+            ? isEn
+              ? `${baseErr} Previous default (${prevDefault}) remains active.`
+              : `${baseErr}；原主力默认 ${prevDefault} 保持不变。`
+            : baseErr,
           hint: res.hint,
         });
         return;
       }
-      const presetModelMeta = activePreset.models.find((m) => m.id === cleanModel);
-      const resolvedCaps = inferLocalModelCapabilities(cleanModel, {
-        vision: Boolean(presetModelMeta?.vision) || (customModelMode && customVisionEnabled),
-        native_pdf: Boolean(presetModelMeta?.native_pdf),
-        reasoning: Boolean(presetModelMeta?.reasoning),
-      });
-      saveLocalLlm({
+      const nextVault = saveLocalLlm({
         provider: activePreset.provider,
         provider_id: activePreset.id,
-        label: presetModelMeta?.label || `${activePreset.name} · ${cleanModel}`,
-        base_url: cleanUrl,
-        model: cleanModel,
-        model_id: makeLocalModelId(activePreset.id, cleanModel),
-        api_key: cleanKey,
-        capabilities: resolvedCaps,
+        label: validated.label,
+        base_url: validated.cleanUrl,
+        model: validated.cleanModel,
+        model_id: makeLocalModelId(activePreset.id, validated.cleanModel),
+        api_key: validated.cleanKey,
+        capabilities: validated.resolvedCaps,
+        verified: true,
         tested_at: new Date().toISOString(),
         latency_ms: res.latency_ms,
       });
+      setVault(nextVault);
+      await loadRemote();
       setFeedback({
         ok: true,
         message: isEn
-          ? `Connected (${res.latency_ms ?? 0} ms) and enabled locally — never uploaded to cloud DB.`
-          : `连接成功（${res.latency_ms ?? 0} ms），已保存到本机浏览器并立即生效。`,
+          ? `Connected (${res.latency_ms ?? 0} ms) and set as default locally — never uploaded to cloud DB.`
+          : `连接成功（${res.latency_ms ?? 0} ms），已设为主力默认并保存到本机浏览器。`,
       });
     } catch (err) {
+      const baseErr =
+        err instanceof Error
+          ? err.message
+          : text("连接测试失败，请稍后重试。", "Connection test failed.");
       setFeedback({
         ok: false,
-        message:
-          err instanceof Error
-            ? err.message
-            : text("连接测试失败，请稍后重试。", "Connection test failed."),
+        message: prevDefault
+          ? isEn
+            ? `${baseErr} Previous default (${prevDefault}) remains active.`
+            : `${baseErr}；原主力默认 ${prevDefault} 保持不变。`
+          : baseErr,
       });
     } finally {
+      setTesting(false);
+    }
+  };
+
+  const handlePromoteCandidateToDefault = async (candidate: LocalLlmConfig) => {
+    if (isDemo || testing || promotingModelId) return;
+    const prevDefault = readLocalByokVault().llm?.model || activeDefaultLabel;
+    setPromotingModelId(candidate.model_id);
+    setTesting(true);
+    setFeedback(null);
+    try {
+      const res = await api.post<LocalTestResponse>("/settings/local-byok/test", {
+        kind: "llm",
+        transport: "browser_local",
+        provider: candidate.provider,
+        base_url: candidate.base_url,
+        model: candidate.model,
+        api_key: candidate.api_key,
+      });
+      if (!res.ok) {
+        const baseErr = res.error || text("候选模型连通测试未通过。", "Candidate connection test failed.");
+        setFeedback({
+          ok: false,
+          message: prevDefault
+            ? isEn
+              ? `${baseErr} Previous default (${prevDefault}) remains active.`
+              : `${baseErr}；原主力默认 ${prevDefault} 保持不变。`
+            : baseErr,
+          hint: res.hint,
+        });
+        return;
+      }
+      const nextVault = saveLocalLlm({
+        ...candidate,
+        verified: true,
+        tested_at: new Date().toISOString(),
+        latency_ms: res.latency_ms,
+      });
+      setVault(nextVault);
+      await loadRemote();
+      setFeedback({
+        ok: true,
+        message: isEn
+          ? `Verified "${candidate.model}" (${res.latency_ms ?? 0} ms) and switched active default.`
+          : `候选模型 ${candidate.model} 测通成功（${res.latency_ms ?? 0} ms），已切换为当前主力默认。`,
+      });
+    } catch (err) {
+      const baseErr =
+        err instanceof Error
+          ? err.message
+          : text("候选模型连通测试失败。", "Candidate connection test failed.");
+      setFeedback({
+        ok: false,
+        message: prevDefault
+          ? isEn
+            ? `${baseErr} Previous default (${prevDefault}) remains active.`
+            : `${baseErr}；原主力默认 ${prevDefault} 保持不变。`
+          : baseErr,
+      });
+    } finally {
+      setPromotingModelId(null);
       setTesting(false);
     }
   };
@@ -403,12 +555,16 @@ export function LocalModelSetupPanel({
   };
 
   const handleCopyCommand = async (cmd: string) => {
+    setCopyCmdFailed(false);
+    setCopiedCmd(false);
     try {
-      await navigator.clipboard.writeText(cmd);
+      const clipboard = globalThis.navigator?.clipboard;
+      if (!clipboard?.writeText) throw new Error("Clipboard unavailable");
+      await clipboard.writeText(cmd);
       setCopiedCmd(true);
       window.setTimeout(() => setCopiedCmd(false), 1800);
     } catch {
-      /* ignore clipboard deny */
+      setCopyCmdFailed(true);
     }
   };
 
@@ -740,6 +896,25 @@ export function LocalModelSetupPanel({
               </div>
             )}
 
+            {/* Scope & Change Impact summary */}
+            <div className="lms-guide-strip" data-testid="model-scope-summary" role="note">
+              <strong>
+                {isEn
+                  ? `Scope: ${scopeLabel} · Current Default: ${activeDefaultLabel || "None"}`
+                  : `当前作用域：${scopeLabel} · 当前主力默认：${activeDefaultLabel || "未设置"}`}
+              </strong>
+              <span>
+                {isEn
+                  ? `Save as Candidate: stores "${modelInput.trim() || activePreset.defaultModel}" locally as unverified; keeps current default unchanged.`
+                  : `「仅保存为候选」：写入本机候选列表（未校验连通性），当前主力默认保持不变。`}
+              </span>
+              <span>
+                {isEn
+                  ? `Test & Set Default: verifies connectivity first; switches default only on success, preserving current default if test fails.`
+                  : `「测试连通并设为主力」：先实测连通成功才切换主力默认；若测试失败，原默认保持不变。`}
+              </span>
+            </div>
+
             {/* Step 3: Action bar */}
             <div className="lms-action-bar">
               <span className="lms-action-hint">
@@ -751,6 +926,15 @@ export function LocalModelSetupPanel({
               </span>
               <div className="lms-btn-row">
                 <button
+                  type="button"
+                  data-testid="local-byok-save-candidate-btn"
+                  className="lms-secondary-btn"
+                  disabled={isDemo || testing}
+                  onClick={handleSaveCandidate}
+                >
+                  {text("仅保存为候选", "Save as Candidate")}
+                </button>
+                <button
                   ref={testBtnRef}
                   type="button"
                   data-testid="local-byok-test-enable-btn"
@@ -761,14 +945,85 @@ export function LocalModelSetupPanel({
                 >
                   {testing
                     ? text("正在测通…", "Testing…")
-                    : text("测试连接并启用", "Test & Enable")}
+                    : text("测试连通并设为主力", "Test & Set Default")}
                 </button>
               </div>
             </div>
+
+            {!compact && vault.extra_models.length > 0 && (
+              <div className="lms-field" data-testid="saved-browser-models-list">
+                <label>{text("本机浏览器候选与已校验模型", "Saved Browser-Local Candidates & Models")}</label>
+                <div className="lms-daemon-list">
+                  {vault.extra_models.map((m) => {
+                    const isPrimary = vault.llm?.model_id === m.model_id;
+                    const isVerified = m.verified !== false;
+                    return (
+                      <div
+                        key={m.model_id}
+                        data-testid={`saved-candidate-row-${m.model_id}`}
+                        className={`lms-daemon-row${isPrimary ? " is-default" : ""}`}
+                      >
+                        <div>
+                          <div className="lms-daemon-name lms-daemon-name-row">
+                            <span>{m.label}</span>
+                            <span
+                              data-testid={`candidate-verified-badge-${m.model_id}`}
+                              className={isVerified ? "lms-pill-online" : "lms-rec-tag"}
+                            >
+                              {isVerified ? text("已校验", "Verified") : text("未校验", "Unverified")}
+                            </span>
+                          </div>
+                          <div className="lms-daemon-host">{m.base_url}</div>
+                        </div>
+                        <div className="lms-btn-row">
+                          {!isPrimary ? (
+                            <button
+                              type="button"
+                              className="lms-secondary-btn"
+                              data-testid={`candidate-set-default-${m.model_id}`}
+                              disabled={isDemo || testing}
+                              onClick={() => void handlePromoteCandidateToDefault(m)}
+                            >
+                              {promotingModelId === m.model_id
+                                ? text("正在测通…", "Testing…")
+                                : text("设为主力", "Set Default")}
+                            </button>
+                          ) : (
+                            <span className="lms-pill-online">{text("当前主力", "Primary")}</span>
+                          )}
+                          <button
+                            type="button"
+                            className="lms-secondary-btn lms-danger-btn"
+                            data-testid={`candidate-remove-${m.model_id}`}
+                            disabled={isDemo || testing}
+                            onClick={() => removeLocalLlmModel(m.model_id)}
+                          >
+                            {text("移除", "Remove")}
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
           </>
         ) : (
           /* Edge Daemon Local Keychain Mode */
           <>
+            <div className="lms-guide-strip" data-testid="model-scope-summary" role="note">
+              <strong>
+                {isEn
+                  ? `Scope: ${scopeLabel} · Current Default: ${activeDefaultLabel || "None"}`
+                  : `当前作用域：${scopeLabel} · 当前主力默认：${activeDefaultLabel || "未设置"}`}
+              </strong>
+              <span>
+                {isEn
+                  ? "Keys stay in your local OS Keychain and never persist to cloud DB."
+                  : "密钥仅存于本机系统 Keychain，不写入云端数据库；测速失败不会覆盖已有配置。"}
+              </span>
+            </div>
+
             <div className="lms-step-head">
               <span className="lms-step-title">
                 {edgeModels.length > 0
@@ -834,7 +1089,11 @@ export function LocalModelSetupPanel({
                   className="lms-secondary-btn"
                   onClick={() => void handleCopyCommand("interviewbuddy model setup")}
                 >
-                  {copiedCmd ? text("已复制", "Copied") : text("复制命令", "Copy")}
+                  {copyCmdFailed
+                    ? text("复制失败，请手动复制", "Copy failed")
+                    : copiedCmd
+                      ? text("已复制", "Copied")
+                      : text("复制命令", "Copy")}
                 </button>
               </div>
             </div>
@@ -925,48 +1184,6 @@ export function LocalModelSetupPanel({
 
             {advancedOpen && (
               <div className="lms-disclosure-body" data-testid="advanced-local-options">
-                {vault.extra_models.length > 0 && (
-                  <div className="lms-field">
-                    <label>{text("本机浏览器已保存的模型", "Saved Browser-Local Models")}</label>
-                    <div className="lms-daemon-list">
-                      {vault.extra_models.map((m) => {
-                        const isPrimary = vault.llm?.model_id === m.model_id;
-                        return (
-                          <div
-                            key={m.model_id}
-                            className={`lms-daemon-row${isPrimary ? " is-default" : ""}`}
-                          >
-                            <div>
-                              <div className="lms-daemon-name">{m.label}</div>
-                              <div className="lms-daemon-host">{m.base_url}</div>
-                            </div>
-                            <div className="lms-btn-row">
-                              {!isPrimary ? (
-                                <button
-                                  type="button"
-                                  className="lms-secondary-btn"
-                                  onClick={() => saveLocalLlm(m)}
-                                >
-                                  {text("设为主力", "Set Default")}
-                                </button>
-                              ) : (
-                                <span className="lms-pill-online">{text("当前主力", "Primary")}</span>
-                              )}
-                              <button
-                                type="button"
-                                className="lms-secondary-btn lms-danger-btn"
-                                onClick={() => removeLocalLlmModel(m.model_id)}
-                              >
-                                {text("移除", "Remove")}
-                              </button>
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </div>
-                )}
-
                 {vault.extra_models.length > 1 && (
                   <div className="lms-field">
                     <label htmlFor="lms-fast-slot-select">

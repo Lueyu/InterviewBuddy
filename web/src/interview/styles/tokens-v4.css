@@ -81,7 +81,7 @@
   --cp-border-subtle: rgba(28, 26, 23, 0.08);
   --cp-border-default: #ddd7c8;
   --cp-border-strong: #c5bda9;
-  --cp-border-control: #cfc7b5;
+  --cp-border-control: #8b816f;
   --cp-border-control-hover: #1c1a17;
   --cp-border-active: rgba(42, 85, 104, 0.45);
   --cp-focus-ring: #2a5568;
@@ -210,7 +210,7 @@
   --cp-border-subtle: rgba(242, 239, 233, 0.07);
   --cp-border-default: #35312a;
   --cp-border-strong: #4a443a;
-  --cp-border-control: #4a443a;
+  --cp-border-control: #7a7265;
   --cp-border-control-hover: #f2efe9;
   --cp-border-active: rgba(122, 176, 199, 0.56);
   --cp-focus-ring: #7ab0c7;

@@ -32,22 +32,13 @@ import {
   SidebarPaperPlaneWatermark,
   YunlongStationeryBackdrop,
 } from "./kit/ConsoleArtwork";
-
-const destinations = [
-  { to: "/chat", icon: "chat", zh: "费曼伴学台", mobileZh: "口述伴学", en: "Feynman Companion", mobileEn: "Companion" },
-  { to: "/exam", icon: "target", zh: "严肃考核场", mobileZh: "随身速测", en: "Assessment Arena", mobileEn: "Quick Test" },
-  { to: "/twin", icon: "user", zh: "数字分身 & JD", mobileZh: "分身", en: "Digital Twin & JD", mobileEn: "Twin" },
-  { to: "/library", icon: "folder", zh: "题库 · 笔记 · 播客", mobileZh: "防线·播客", en: "Bank · Notes · Podcast", mobileEn: "Defense" },
-  { to: "/plugins", icon: "terminal", zh: "插件与本地边缘", mobileZh: "插件", en: "Plugins & Edge", mobileEn: "Plugins" },
-  { to: "/settings", icon: "settings", zh: "模型与设置", mobileZh: "设置", en: "Models & Settings", mobileEn: "Settings" },
-] as const;
-
-const mobileCompanionDestinations = [
-  { to: "/chat", icon: "chat", zh: "口述伴学", mobileZh: "伴学", en: "Voice Companion", mobileEn: "Chat", hubIndices: [0] },
-  { to: "/exam", icon: "target", zh: "随身速测", mobileZh: "速测", en: "Quick Test", mobileEn: "Test", hubIndices: [1] },
-  { to: "/twin", icon: "user", zh: "备战档案", mobileZh: "档案", en: "Prep Dossier", mobileEn: "Dossier", hubIndices: [2] },
-  { to: "/library", icon: "folder", zh: "题库与资料", mobileZh: "资料", en: "Library", mobileEn: "Library", hubIndices: [3] },
-] as const;
+import {
+  formatDocumentTitle,
+  matchSidebarDestinationIndex,
+  MOBILE_NAV_DESTINATIONS,
+  resolveRouteTitle,
+  SIDEBAR_NAV_DESTINATIONS,
+} from "./routes";
 
 const FOCUSABLE_SELECTOR =
   'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
@@ -70,25 +61,7 @@ function readRailCollapsed(storageKey: string): boolean {
 }
 
 function matchDestinationIndex(pathname: string): number {
-  if (pathname === "/exam" || pathname.startsWith("/exam/")) {
-    return 1;
-  }
-  if (pathname === "/twin" || pathname.startsWith("/twin/")) {
-    return 2;
-  }
-  if (pathname === "/library" || pathname.startsWith("/library/")) {
-    return 3;
-  }
-  if (pathname === "/plugins" || pathname.startsWith("/plugins/")) {
-    return 4;
-  }
-  if (pathname === "/settings" || pathname.startsWith("/settings/")) {
-    return 5;
-  }
-  if (pathname === "/chat" || pathname.startsWith("/chat/")) {
-    return 0;
-  }
-  return destinations.findIndex((item) => pathname === item.to || pathname.startsWith(`${item.to}/`));
+  return matchSidebarDestinationIndex(pathname);
 }
 
 interface SlidingSidebarNavProps {
@@ -180,7 +153,7 @@ function SlidingSidebarNav({
       >
         <SidebarBrushMark />
       </span>
-      {destinations.map((item, idx) => {
+      {SIDEBAR_NAV_DESTINATIONS.map((item, idx) => {
         const fullLabel = label(item.zh, item.en);
         const isMatched = idx === activeIndex;
         return (
@@ -313,19 +286,15 @@ function InterviewShellInner() {
   const label = (zh: string, en: string) => (english ? en : zh);
 
   const matchedHubIdx = matchDestinationIndex(location.pathname);
-  const page = matchedHubIdx >= 0 ? destinations[matchedHubIdx] : undefined;
-  const mobileMatchedPage = mobileCompanionDestinations.find((item) =>
-    (item.hubIndices as readonly number[]).includes(matchedHubIdx),
-  );
-  const currentTitle =
-    location.pathname === "/settings"
-      ? label(isMobile ? "系统设置" : "插件与系统设置", isMobile ? "Settings" : "Plugins & Settings")
-      : isMobile && mobileMatchedPage
-        ? label(mobileMatchedPage.zh, mobileMatchedPage.en)
-        : page
-          ? label(page.zh, page.en)
-          : label(isMobile ? "口述伴学" : "费曼伴学台", isMobile ? "Companion" : "Feynman Companion");
+  const page = matchedHubIdx >= 0 ? SIDEBAR_NAV_DESTINATIONS[matchedHubIdx] : undefined;
+  const currentTitle = resolveRouteTitle(location.pathname, english);
   const isChat = matchedHubIdx === 0;
+
+  useEffect(() => {
+    if (typeof document !== "undefined") {
+      document.title = formatDocumentTitle(location.pathname, english);
+    }
+  }, [location.pathname, english]);
   const displayName =
     account?.display_name ||
     account?.username ||
@@ -664,7 +633,7 @@ function InterviewShellInner() {
         data-mobile-companion-dock="true"
         aria-label={label("随身口述导航", "Mobile companion navigation")}
       >
-        {mobileCompanionDestinations.map((item) => {
+        {MOBILE_NAV_DESTINATIONS.map((item) => {
           const fullLabel = label(item.zh, item.en);
           const text = label(item.mobileZh, item.mobileEn);
           const isMatched = (item.hubIndices as readonly number[]).includes(matchedHubIdx);
@@ -696,6 +665,13 @@ function InterviewShellInner() {
 
   return (
     <div className="ia-shell" data-rail-collapsed={railCollapsed ? "true" : "false"}>
+      <a
+        href="#ia-main-content"
+        className="ia-skip-link"
+        data-testid="skip-to-main-link"
+      >
+        {label("跳至正文内容", "Skip to main content")}
+      </a>
       <aside className="ia-rail" aria-label={label("侧边导航栏", "Sidebar navigation")}>
         <div className="ia-rail-head">
           <Link className="ia-brand" to="/chat" title="InterviewBuddy" aria-label="InterviewBuddy">
@@ -1006,6 +982,15 @@ function InterviewShellInner() {
                   setMobileMoreOpen(false);
                 }}
               />
+              <Link
+                to="/settings"
+                className={`cp-m-topbar-icon-btn cp-m-topbar-settings-btn${location.pathname.startsWith("/settings") || location.pathname.startsWith("/plugins") ? " is-active" : ""}`}
+                data-testid="mobile-topbar-settings-btn"
+                aria-label={label("设置", "Settings")}
+                title={label("设置", "Settings")}
+              >
+                <Icon name="settings" size={18} />
+              </Link>
               <button
                 type="button"
                 className={`cp-m-topbar-icon-btn cp-m-topbar-more-btn${promptInspectorOpen ? " has-indicator" : ""}`}
@@ -1023,7 +1008,12 @@ function InterviewShellInner() {
             </div>
           </div>
         </header>
-        <main className="ia-stage ib-v32-paper-stage" data-page={page?.icon}>
+        <main
+          id="ia-main-content"
+          tabIndex={-1}
+          className="ia-stage ib-v32-paper-stage"
+          data-page={page?.icon}
+        >
           <YunlongStationeryBackdrop />
           <Outlet />
         </main>

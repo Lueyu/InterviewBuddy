@@ -20,19 +20,16 @@ import AccountSecuritySection, {
   DeveloperTokensCard,
   OnboardingReplayCard,
 } from "./settings/AccountSecuritySection";
+import { DevicesPanel } from "./settings/DevicesPanel";
 import ModelsRegistryPanel from "./settings/ModelsRegistryPanel";
 import { StorageQuotaCard } from "./settings/StorageQuotaCard";
+import { ALLOWED_SETTINGS_TABS, type SettingsTabId } from "./routes";
+
+export type { SettingsTabId } from "./routes";
 
 type Label = (zh: string, en: string) => string;
 
-export type SettingsTabId = "models" | "appearance" | "account" | "diagnostics";
-
-const VALID_SETTINGS_TABS: readonly SettingsTabId[] = [
-  "models",
-  "appearance",
-  "account",
-  "diagnostics",
-] as const;
+const VALID_SETTINGS_TABS: readonly SettingsTabId[] = ALLOWED_SETTINGS_TABS;
 
 function resolveActiveTab(searchParams: URLSearchParams): SettingsTabId {
   const raw = (searchParams.get("tab") ?? "").trim().toLowerCase();
@@ -527,10 +524,16 @@ export default function InterviewSettings() {
     rawTab === "diagnostics" && !canInspectDiagnostics ? "models" : rawTab;
   const highlightLlmTest =
     searchParams.get("testLlm") === "1" || searchParams.get("focus") === "llm";
+  const voiceFocusRequested =
+    searchParams.get("voice") === "1" ||
+    searchParams.get("voice") === "true" ||
+    searchParams.get("focus") === "voice";
   const asrDefaultOpen =
+    voiceFocusRequested ||
     searchParams.get("focus") === "asr" ||
     (typeof window !== "undefined" && window.location?.hash === "#asr");
   const ttsDefaultOpen =
+    voiceFocusRequested ||
     searchParams.get("focus") === "tts" ||
     (typeof window !== "undefined" && window.location?.hash === "#tts");
 
@@ -543,6 +546,7 @@ export default function InterviewSettings() {
     enMobile: string;
   }> = [
     { id: "models", icon: "model", zh: "模型与多模态", en: "Models & Multimodal", zhMobile: "模型", enMobile: "Models" },
+    { id: "devices", icon: "terminal", zh: "本地设备与配对", en: "Local Devices & Pairing", zhMobile: "设备", enMobile: "Devices" },
     { id: "appearance", icon: "settings", zh: "界面与偏好", en: "Appearance & Preferences", zhMobile: "外观", enMobile: "Look" },
     { id: "account", icon: "user", zh: "账号与资料", en: "Account & Profile", zhMobile: "账号", enMobile: "Account" },
     ...(canInspectDiagnostics
@@ -562,6 +566,7 @@ export default function InterviewSettings() {
     if (nextTab !== "models") {
       next.delete("testLlm");
       next.delete("focus");
+      next.delete("voice");
     }
     setSearchParams(next, { replace: true });
   }
@@ -630,6 +635,37 @@ export default function InterviewSettings() {
               asrDefaultOpen={asrDefaultOpen}
               ttsDefaultOpen={ttsDefaultOpen}
             />
+          )}
+
+          {activeTab === "devices" && (
+            <div className="ia-settings-panel-stack" data-testid="settings-devices-panel-stack">
+              <DevicesPanel />
+              <SettingsCard
+                title={label("能力包与本地插件中心", "Domain Packs & Local Plugins")}
+                detail={label(
+                  "前往插件中心管理行业能力包、本机代码插件与扩展工作流。",
+                  "Manage domain packs, local CLI plugins, and extended edge workflows in the Plugins Center.",
+                )}
+                icon="terminal"
+                sectionId="devices-plugins-entry"
+                actions={
+                  <Link
+                    to="/plugins"
+                    className="ia-secondary"
+                    data-testid="settings-devices-plugins-link"
+                  >
+                    {label("打开插件与边缘中心 →", "Open Plugins & Edge Center →")}
+                  </Link>
+                }
+              >
+                <p className="ia-diag-muted">
+                  {label(
+                    "本机守护进程在线后，对话与项目分析会自动挂载已授权仓库和本地插件，源码始终留在本地。",
+                    "Once your local daemon is online, chats and project reviews attach authorized repos and plugins while source code stays local.",
+                  )}
+                </p>
+              </SettingsCard>
+            </div>
           )}
 
           {activeTab === "appearance" && (

@@ -209,7 +209,7 @@ export default function PublicLandingPage() {
         '工具 Schema 变化可能影响前缀复用；先查证实现与测试，再说明自己的工程取舍。',
         'Schema changes may affect prefix reuse. Verify implementation and tests before explaining your design choices.',
       ),
-      codeHeader: 'Illustrative pseudocode · Not a repository observation',
+      codeHeader: text('示意伪代码 · 仅作功能演示', 'Illustrative pseudocode · Example only'),
       codeBody: `# Illustrative pseudocode, not a source observation
 TOOLS = fixed_tool_schema()
 answer = model.ask(question, tools=TOOLS)
@@ -231,7 +231,7 @@ answer = model.ask(question, tools=TOOLS)
         '只有闭卷考核与隔天变体盲测达标才点亮能力坐标，日常伴学绝不虚增分数。',
         'Only closed-book exams and spaced blind retests advance mastery scores.',
       ),
-      codeHeader: 'Pyodide v0.26.4 · Browser Local Sandbox',
+      codeHeader: text('Pyodide 浏览器沙箱 · 流程示例', 'Pyodide Browser Sandbox · Illustrative Example'),
       codeBody: `>>> breaker = AsyncCircuitBreaker(threshold=3, reset_timeout=5.0)
 >>> await run_probe_suite(breaker)
 Example only: run the probe suite locally and review the actual result.`,
@@ -252,7 +252,7 @@ Example only: run the probe suite locally and review the actual result.`,
         '熔断器半开恢复阈值在源码中尚未落地，一键转入费曼伴学提前练熟追问。',
         'Half-open recovery threshold not yet in repo — practice targeted follow-ups before your interview.',
       ),
-      codeHeader: 'Role Alignment · AI Agent Engineer',
+      codeHeader: text('岗位对标 · AI Agent 工程师（示例）', 'Role Alignment · AI Agent Engineer (Example)'),
       codeBody: `[✓] 主场优势 (04)  恒定网关工具与出站连接池具备完整实测证据
 [~] 迁移话术 (02)  单机审计平滑映射至多租户隔离架构表达法
 [!] 待补盲区 (01)  半开态并发探测锁粒度需补齐口述预案`,
@@ -273,7 +273,7 @@ Example only: run the probe suite locally and review the actual result.`,
         '~/.ssh、浏览器凭据与所有 .env 私钥在出站前由本机进程直接阻断。',
         '~/.ssh, browser cookies, and all .env secrets are blocked locally before any outbound byte leaves.',
       ),
-      codeHeader: 'Local Computer · PowerShell 5.1 / macOS / Linux',
+      codeHeader: text('本地电脑命令示例 · 只读查看配置', 'Local Computer Example · Read-Only Config'),
       codeBody: `$ interviewbuddy plugin list
 Existing plugin configuration remains readable.
 Dynamic plugin execution is currently frozen (read-only).`,
@@ -287,25 +287,34 @@ Dynamic plugin execution is currently frozen (read-only).`,
     ? {
         blocked: true,
         badge: text('本机已物理阻断', 'Blocked Locally'),
-        detail: 'PRIVACY_BLOCKLIST_DENIED · 0 Bytes Uploaded',
+        detail: text(
+          '敏感凭据文件在出站前由本机程序拦截，不上传内容（流程演示示例）',
+          'Sensitive credential files are blocked locally before any upload (illustrative example)',
+        ),
       }
     : privacyTier === 'ask'
       ? {
           blocked: false,
           badge: text('等待跨端单次批准', 'Awaiting Ask Approval'),
-          detail: 'ASK_APPROVAL_REQUIRED · ws_hub.py:L142',
+          detail: text(
+            '需你单次确认授权后才读取该文件（流程演示示例）',
+            'Requires your one-time confirmation before reading this file (illustrative example)',
+          ),
         }
       : {
           blocked: false,
           badge: text('✓ 只读脱敏放行', '✓ Redacted Read-Only'),
-          detail: 'EXAMPLE_READ_ONLY · No request sent',
+          detail: text(
+            '已授权目录内只读脱敏读取（流程演示示例，未发送真实请求）',
+            'Read-only redacted preview inside authorized folder (illustrative example, no live request)',
+          ),
         };
 
   const retestSummary: Record<RetentionNodeKey, string> = {
-    feynman: text('日常伴学 · SkillState +0.00（仅记录薄弱点）', 'Daily Study · SkillState +0.00 (tracks gaps only)'),
-    day1: text('隔天变体盲测 · 独立评分后核对原失分项', 'Day 1 Variant · Check original gaps after independent grading'),
-    day3: text('第 3 天追问 · 以实际作答证据为准', 'Day 3 Follow-Up · Use actual answer evidence'),
-    day7: text('第 7 天复测 · 证据不足时保持未知', 'Day 7 Retest · Insufficient evidence stays unknown'),
+    feynman: text('日常伴学 · 仅记录薄弱点，不计入正式能力分（流程示例）', 'Daily Study · Tracks gaps only without inflating mastery score (example)'),
+    day1: text('隔天变体盲测 · 独立评分后核对原失分项（流程示例）', 'Day 1 Variant · Check original gaps after independent grading (example)'),
+    day3: text('第 3 天追问 · 以实际作答证据为准（流程示例）', 'Day 3 Follow-Up · Use actual answer evidence (example)'),
+    day7: text('第 7 天复测 · 证据不足时保持待评估（流程示例）', 'Day 7 Retest · Insufficient evidence stays unassessed (example)'),
   };
 
   const deckCards = [
@@ -626,7 +635,7 @@ Dynamic plugin execution is currently frozen (read-only).`,
                     <div className="ib-airy-mini-pills">
                       {(
                         [
-                          ['repo', 'ws_hub.py:L142'],
+                          ['repo', text('授权项目源码', 'Project Source File')],
                           ['env', '.env'],
                           ['ssh', '~/.ssh/id_rsa'],
                         ] as const
@@ -646,7 +655,11 @@ Dynamic plugin execution is currently frozen (read-only).`,
 
                   <div className="ib-airy-shield-flow" data-testid="ib-privacy-telemetry">
                     <span className="ib-airy-flow-node">
-                      {probeTarget === 'repo' ? 'ws_hub.py:L142' : probeTarget === 'env' ? '.env' : '~/.ssh/id_rsa'}
+                      {probeTarget === 'repo'
+                        ? text('授权项目源码', 'Project Source File')
+                        : probeTarget === 'env'
+                          ? '.env'
+                          : '~/.ssh/id_rsa'}
                     </span>
                     <span className={`ib-airy-flow-dots ${privacyStatus.blocked ? 'is-blocked' : 'is-ok'}`}>
                       {privacyStatus.blocked ? '· · · · ✕' : '· · · · · · ▸'}

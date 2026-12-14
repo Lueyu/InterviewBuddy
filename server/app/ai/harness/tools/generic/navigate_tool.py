@@ -1,53 +1,55 @@
-"""Generic in-app navigation tool (`ui_navigate`) with safe route allowlist & guarded link cards."""
+"""Generic in-app navigation tool (`ui_navigate`) with canonical route manifest & role-guarded access."""
 from __future__ import annotations
 
-import re
 from typing import Any
 
 from pydantic import Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.harness.tools.generic.errors import teaching_error
+from app.ai.harness.tools.generic.route_manifest import (
+    ALLOWED_SETTINGS_FOCUS,
+    ALLOWED_SETTINGS_TABS,
+    has_safe_internal_route_syntax,
+    is_allowed_route_prefix,
+    is_guarded_route,
+    normalize_legacy_route,
+    validate_settings_query,
+)
 from app.ai.harness.tools.registry import AgentToolContext, AgentToolSpec, StrictToolArgs
 
-_ALLOWED_ROUTE_PREFIXES: tuple[str, ...] = (
-    "/chat",
-    "/exam",
-    "/twin",
-    "/library",
-    "/plugins",
+_PRIVILEGED_TIERS = frozenset({"developer", "owner", "admin"})
+_STANDARD_NAV_SUGGESTIONS = [
     "/settings",
-    "/dev/telemetry",
-    "/onboarding",
-    "/docs",
-    "/welcome",
-)
-_GUARDED_PREFIXES: tuple[str, ...] = ("/dev/telemetry", "/settings/admin")
-_UNSAFE_CHARS_RE = re.compile(r"[\s\x00-\x1f\\]")
+    "/settings?tab=models",
+    "/settings?tab=models&voice=1",
+    "/settings?tab=devices",
+    "/settings?tab=account",
+    "/twin",
+    "/exam",
+    "/plugins",
+    "/library/projects",
+]
 
 
-def _is_safe_internal_route(target: str) -> bool:
-    if not target or not target.startswith("/") or target.startswith("//"):
-        return False
-    if ".." in target or _UNSAFE_CHARS_RE.search(target):
-        return False
-    low = target.lower()
-    if low.startswith(("/http:", "/https:", "/javascript:", "/data:")):
-        return False
-    path_only = target.split("?", 1)[0].split("#", 1)[0]
-    if path_only == "/":
+def _is_privileged_caller(ctx: AgentToolContext) -> bool:
+    """Return True when caller holds owner or developer privilege."""
+    if bool(getattr(ctx, "is_owner", False)):
         return True
-    return any(
-        path_only == pfx or path_only.startswith(f"{pfx}/")
-        for pfx in _ALLOWED_ROUTE_PREFIXES
-    )
+    if bool(getattr(ctx, "is_developer", False)):
+        return True
+    tier = str(getattr(ctx, "account_tier", "standard") or "standard").strip().lower()
+    return tier in _PRIVILEGED_TIERS
 
 
 class UiNavigateArgs(StrictToolArgs):
     target: str = Field(
         min_length=1,
         max_length=240,
-        description="Safe internal app route (e.g. /settings?tab=models, /twin, /exam, /library/projects, /plugins, /dev/telemetry).",
+        description=(
+            "Safe internal app route (e.g. /settings?tab=models, /settings?tab=devices, "
+            "/settings?tab=models&voice=1, /twin, /exam, /library/projects, /plugins, /dev/telemetry)."
+        ),
     )
     highlight: str | None = Field(
         default=None,
@@ -61,8 +63,8 @@ async def ui_navigate_tool(
     _ctx: AgentToolContext,
     args: UiNavigateArgs,
 ) -> dict[str, Any]:
-    target = args.target.strip()
-    if not _is_safe_internal_route(target):
+    raw_target = args.target.strip()
+    if not has_safe_internal_route_syntax(raw_target):
         return teaching_error(
             "INVALID_NAVIGATE_TARGET",
             f"不允许的站内跳转路径：{args.target!r}",
@@ -70,23 +72,58 @@ async def ui_navigate_tool(
                 "target": "internal path starting with / from allowlist",
                 "highlight": "optional section id",
             },
+            suggestions=[*_STANDARD_NAV_SUGGESTIONS],
+        )
+
+    target = normalize_legacy_route(raw_target)
+    if not is_allowed_route_prefix(target):
+        return teaching_error(
+            "INVALID_NAVIGATE_TARGET",
+            f"不允许的站内跳转路径：{args.target!r}",
+            expected_schema={
+                "target": "internal path starting with / from allowlist",
+                "highlight": "optional section id",
+            },
+            suggestions=[*_STANDARD_NAV_SUGGESTIONS],
+        )
+
+    query_ok, query_err = validate_settings_query(target)
+    if not query_ok:
+        return teaching_error(
+            "INVALID_NAVIGATE_TARGET",
+            query_err or f"不允许的设置参数：{args.target!r}",
+            expected_schema={
+                "target": "/settings?tab=<tab>&focus=<focus>&voice=1&testLlm=1",
+                "allowed_tabs": list(ALLOWED_SETTINGS_TABS),
+                "allowed_focus": list(ALLOWED_SETTINGS_FOCUS),
+            },
             suggestions=[
-                "/settings",
                 "/settings?tab=models",
+                "/settings?tab=models&voice=1",
+                "/settings?tab=models&focus=asr",
+                "/settings?tab=devices",
+                "/settings?tab=appearance",
                 "/settings?tab=account",
-                "/twin",
-                "/exam",
-                "/plugins",
-                "/library/projects",
-                "/dev/telemetry",
             ],
         )
 
-    path_only = target.split("?", 1)[0].split("#", 1)[0]
-    is_guarded = any(
-        path_only == pfx or path_only.startswith(f"{pfx}/")
-        for pfx in _GUARDED_PREFIXES
-    )
+    is_guarded = is_guarded_route(target)
+    if is_guarded and not _is_privileged_caller(_ctx):
+        return teaching_error(
+            "UNAUTHORIZED_NAVIGATE_TARGET",
+            f"受保护的诊断或管理页面 {target} 仅限本地所有者或开发者账号访问。",
+            expected_schema={
+                "target": "non-privileged internal route for standard accounts",
+                "required_role": "owner or developer",
+            },
+            suggestions=[
+                "/settings",
+                "/settings?tab=models",
+                "/settings?tab=devices",
+                "/settings?tab=account",
+            ],
+        )
+
     card_kind = "guarded_link" if is_guarded else "status_card"
     effect: dict[str, Any] = {"type": "navigate", "target": target, "highlight": args.highlight}
     card: dict[str, Any] = {
@@ -112,7 +149,10 @@ async def ui_navigate_tool(
 
 UI_NAVIGATE_SPEC = AgentToolSpec(
     name="ui_navigate",
-    description="Guide the user to an in-app page/tab with optional highlight anchor (e.g. /settings?tab=models, /twin, /plugins, /exam).",
+    description=(
+        "Guide the user to an in-app page/tab with optional highlight anchor "
+        "(e.g. /settings?tab=models, /settings?tab=devices, /twin, /plugins, /exam)."
+    ),
     args_model=UiNavigateArgs,
     side_effect_level="READ_ONLY",
     handler=ui_navigate_tool,

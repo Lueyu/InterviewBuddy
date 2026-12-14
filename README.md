@@ -12,16 +12,16 @@
 
 传统面试工具通常把提示词、题型和流程写死在某个垂直岗位里。InterviewBuddy 把**通用的 Agent 内核（Harness）**与**纯声明式行业能力包（Domain Pack）**解耦：
 
-1. **同一内核，双行业开箱即用**：
-   - **`ai-engineering`（默认）**：AI Agent / 后端分布式 / 全栈工程。本地 `packages/codekit/` 扫描源码与 Git 归因、生成脱敏 `ProjectCard v1`（`docs/schemas/project-card.v1.json`），支持白名单只读命令（`git` / `rg`）与断网 Docker 沙箱验证（`--network=none --read-only`）。
-   - **`management-consulting`**：MBB 管理咨询 & 大厂战略 / 商业分析（Strategy & BA）。自动裁剪掉代码 IDE 与沙箱入口，加载 `/case` 与 `/pei` 技能、MECE 问题树、预制商业 Exhibit 图表及量化校验键（`answer_key`），支持浏览器端客户 Deck/PPTX 脱敏。
+1. **聚焦主线 + 清晰能力边界**：
+   - **`ai-engineering`（`active_new` · 当前主线）**：AI Agent / 后端分布式 / 全栈工程。本地 `packages/codekit/` 扫描源码与 Git 归因、生成脱敏 `ProjectCard v1`（`docs/schemas/project-card.v1.json`），支持白名单只读命令（`git` / `rg`）与断网 Docker 沙箱验证（`--network=none --read-only`）。
+   - **`management-consulting`（`historical_readonly` · 历史只读）**：既有咨询工作区保留历史对话、题库与报告只读与导出，并可一键切换至 `ai-engineering` 主线；不再开放新建咨询练习。
 2. **通用 Agent Harness（非正则门控脚本）**：
    - 废除逐轮插拔工具和正则开关，由 `ToolsetComposer` 组装**会话内字节恒定**的通用工具面（云端 11–12 个 / 本地最多 18 个），统一走 `PolicyEngine`（`T0`–`T3` 风险分级、`allow` / `hitl` / `confirm_phrase` / `deny`、`secret_form` 与审计撤销）。
    - 系统前缀（核心协议 + Pack 提示 + 工作区 `agent.md` + 紧凑技能索引 + 数字分身底牌卡）在会话内字节恒定以稳定命中厂商 Prefix KV Cache；动态指令与按需召回全部置于尾部。
 3. **数字分身（Digital Twin）× 语音模拟面 × 考后复盘**：
-   - **M1 懂我**：15 分钟冷启动建档 → ≤ 1,200 Token 钉选底牌卡 → `/settings/twin` 来源可查可纠 → 双态教练与 `coach_retake_card`（「遮住重说」90 秒嘴替稿，强制 `ASSISTED` 隔离不污染 `SkillState`）→ 表达病灶状态机与双轨 `agent.md` 进化。
+   - **M1 懂我**：15 分钟冷启动建档 → ≤ 1,200 Token 钉选底牌卡 → `/twin` 来源可查可纠 → 双态教练与 `coach_retake_card`（「遮住重说」90 秒嘴替稿，强制 `ASSISTED` 隔离不污染 `SkillState`）→ 表达病灶状态机与双轨 `agent.md` 进化。
    - **M2 语音模拟面**：移动端通话舱 `VoiceCallPod`、Opus 录音 + 转写层热词确定性纠偏、前端分句 TTS（支持 Web Speech 降级）、30 分钟弹性议程状态机与标尺母题评分。
-   - **M3 考后复盘**：浏览器端 `privacyRedactor.ts` PII 脱敏 → 真题与项目证据三色对账（答稳 / Missed Flex / 盲区）→ 批量入库与 `RETEST` 排程。
+   - **M3 考后复盘**：口述复盘结构化提取 → 真题与项目证据三色对账（答稳 / Missed Flex / 盲区）→ 批量入库与 `RETEST` 排程（材料直传解析，请勿上传含涉密客户原件的未脱敏文件）。
 4. **入口无关（Web × 原生 CLI × 全量 MCP）**：
    - 同一注册表同时通过 Web UI、宿主机原生 CLI（`interviewbuddy`）与标准 MCP（本地 `stdio` + 远程 Streamable HTTP `/mcp`，支持 `ib_mcp_...` 作用域令牌）暴露。
 5. **严守评分与隐私红线**：
@@ -67,7 +67,7 @@ interviewbuddy selfhost up
 ### 方式二：T1 云端服务 + 本地原生 CLI（隐私源码不上传）
 
 想用托管云端保存结构化学习记录、同时把私有 Git 仓库和只读沙箱留在自己电脑上？
-1. 在浏览器登录云端账号（[interview-buddy.com](https://interview-buddy.com/) 正在接入）并在 **设置 → 设备** 生成 6 位配对码。
+1. 在浏览器登录云端账号（[interview-buddy.com](https://interview-buddy.com/) 正在接入）并在 **设置 → 设备（`/settings?tab=devices`）** 生成 6 位配对码。
 2. 在本机安装宿主机原生 CLI 并配对（直接运行在宿主机，复用本机 Git 凭据、钥匙串与 Docker）：
 
 ```shell
@@ -80,11 +80,22 @@ interviewbuddy daemon start
 
 ---
 
-## MCP 接入与自定义 Domain Pack
+## 产品能力边界与 MCP 接入
 
-- **接入 Claude Code / Cursor / 任意 MCP 客户端**：支持本地 `stdio`（`python -m app.entrypoints.mcp_stdio`）与远程 Streamable HTTP（`/mcp`），采用 `ib_mcp_...` 作用域令牌（`mcp:read` / `mcp:propose` / `mcp:coach`）。外部 Agent 对话但**永远无法自批 T2/T3 变更**，评分也始终只在内核中产生。详见 [`docs/mcp/claude-code-setup.md`](docs/mcp/claude-code-setup.md)。
-- **5 分钟新增一个行业 Domain Pack**：全部为纯 JSON / Markdown 声明式文件（零可执行代码，经 Pydantic v2 + 密钥扫描 fail-closed 校验），也可以在聊天中用「创造模式」让 Agent 生成工作区草稿包并审批生效。详见 **[`packs/CONTRIBUTING_PACK.md`](packs/CONTRIBUTING_PACK.md)**。
-- **浏览器捕获插件（MV3）**：[`packages/extension/`](packages/extension/) 提供按需授权的网页抓取助手，用于在登录墙站点（LinkedIn / 脉脉 / Boss / Notion 等）一键捕获 JD 或个人经历并经脱敏预览后导入。
+全部运行时、引导页与文档共享 [`server/app/platform/runtime/product_boundary.py`](server/app/platform/runtime/product_boundary.py) 单一真值表：
+
+| 能力项 | 当前状态 | 边界说明 |
+|---|---|---|
+| `ai_engineering_pack` | `active_new`（开放新建） | 唯一开放新建练习的旗舰主线（伴学、模考、本地 CLI 源码只读切片、备战档案 `/twin`） |
+| `management_consulting_pack` | `historical_readonly`（历史只读） | 禁止新建咨询练习；已有空间可读取与导出历史数据，并可单向切换至 `ai-engineering` |
+| `manual_fact_correction` | `manual_only`（仅手动操作） | 长期记忆编辑、事实纠错与历史整理报告查看仅由用户手动触发 |
+| `custom_pack_creation` | `frozen`（已冻结） | 网页端规则保存与新建自定义 Domain Pack 已冻结；仅支持模板预览与 JSON 导出 |
+| `local_dynamic_plugins` | `frozen`（已冻结） | 本地动态插件执行已冻结；已有插件配置仍可通过 `interviewbuddy plugin list` 只读查看 |
+| `browser_extension_pairing` | `frozen`（已冻结） | 浏览器扩展配对与新装已冻结；请改用网页直接导入或宿主机 CLI |
+| `nightly_auto_dreaming` | `frozen`（已冻结） | 夜间自动记忆整理已冻结；历史报告与手动纠错保留 |
+
+- **接入 Claude Code / Cursor / 任意 MCP 客户端**：支持本地 `stdio`（`python -m app.entrypoints.mcp_stdio`）与远程 Streamable HTTP（`/mcp`），当前仅开放只读作用域 `mcp:read`（写入与教练写权限已冻结）。详见 [`docs/mcp/claude-code-setup.md`](docs/mcp/claude-code-setup.md)。
+- **历史声明式 Pack 规范**：[`packs/CONTRIBUTING_PACK.md`](packs/CONTRIBUTING_PACK.md) 保留作为只读结构参考；新建自定义 Pack 在线创建当前已冻结。
 
 ---
 

@@ -300,11 +300,11 @@ export function runWave5WorkspaceSuite({ test, assert }: TestHarness): void {
           await flushMicrotasks();
 
           const shellText = collectText(renderer!.toJSON());
-          assert.match(shellText, /费曼伴学台/);
-          assert.match(shellText, /严肃考核场/);
-          assert.match(shellText, /数字分身 & JD/);
-          assert.match(shellText, /题库 · 笔记 · 播客/);
-          assert.match(shellText, /插件与本地边缘/);
+          assert.match(shellText, /伴学对话/);
+          assert.match(shellText, /严肃测评/);
+          assert.match(shellText, /备战档案/);
+          assert.match(shellText, /题库与资料/);
+          assert.match(shellText, /设置与设备/);
           assert.match(shellText, /架构文档/);
           assert.match(shellText, /产品首页/);
 

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { normalizeError } from "../../api/client";
 import {
@@ -22,6 +22,7 @@ import { humanizeInternalEnum } from "../kit/EditorialProvenance";
 import { ErrorNotice, type ErrorLike } from "../kit/ErrorNotice";
 import { Icon } from "../kit/Icon";
 import { HardwareToggle, TactileButton } from "../kit/TactileControls";
+import { useDialogFocusTrap } from "../kit/useDialogFocusTrap";
 import { MobileBottomSheet } from "../mobile/MobileBottomSheet";
 import { useIsMobile } from "../mobile/useMobileViewport";
 
@@ -67,20 +68,15 @@ export function EdgePairingDrawer({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<ErrorLike>(null);
   const [copyState, setCopyState] = useState<"idle" | "copied" | "failed">("idle");
+  const drawerRef = useRef<HTMLElement | null>(null);
+  const closeBtnRef = useRef<HTMLButtonElement | null>(null);
 
-  useEffect(() => {
-    if (!open || typeof window === "undefined" || typeof window.addEventListener !== "function") {
-      return;
-    }
-    const onKey = (ev: KeyboardEvent) => {
-      if (ev.key === "Escape") {
-        ev.preventDefault();
-        onClose();
-      }
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [open, onClose]);
+  useDialogFocusTrap({
+    open: open && !isMobile,
+    containerRef: drawerRef,
+    initialFocusRef: closeBtnRef,
+    onClose,
+  });
 
   if (!open) return null;
 
@@ -252,6 +248,8 @@ export function EdgePairingDrawer({
       }}
     >
       <aside
+        ref={drawerRef}
+        tabIndex={-1}
         className="ib-v5-edge-drawer ib-v5-opaque-drawer"
         role="dialog"
         aria-modal="true"
@@ -270,6 +268,7 @@ export function EdgePairingDrawer({
             </p>
           </div>
           <button
+            ref={closeBtnRef}
             type="button"
             className="ia-drawer-close"
             data-testid="edge-pairing-drawer-close"
