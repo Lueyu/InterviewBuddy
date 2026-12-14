@@ -300,6 +300,7 @@ async def test_r04_pg_dump_restore_recovery_quarantine_and_fail_closed(
     db_session, test_workspace, secrets_key
 ) -> None:
     """R04: real pg_dump -> clean target pg_restore -> offline G5 validation -> fail-closed quarantine."""
+    from app.platform.auth.secret_storage import SecretStorageError, credential_setting, open_setting
     from validate_recovery import validate
 
     test_url = os.environ["INTERVIEWBUDDY_TEST_DATABASE_URL"]
@@ -308,6 +309,19 @@ async def test_r04_pg_dump_restore_recovery_quarantine_and_fail_closed(
     source_db = parsed.database
     restored_db = f"interviewbuddy_r04_{uuid4().hex[:8]}_test"
     runner = _pg_cli_runner(test_url)
+
+    # Purge any leaked credential rows sealed under earlier per-test keys before baseline validation
+    existing_settings = (await db_session.scalars(select(AppSetting))).all()
+    stale_keys: list[str] = []
+    for existing in existing_settings:
+        if credential_setting(existing.key):
+            try:
+                open_setting(existing.key, existing.value)
+            except SecretStorageError:
+                stale_keys.append(existing.key)
+    if stale_keys:
+        await db_session.execute(delete(AppSetting).where(AppSetting.key.in_(stale_keys)))
+        await db_session.commit()
 
     # Seed realistic exam/answer/secret state in isolated source DB
     q = Question(short_code=f"R04-{uuid4().hex[:6]}", workspace_id=test_workspace.id, title="R04 DR Question", qtype="open", topic="rag", source_type="USER_PRIVATE", difficulty=3)
@@ -386,6 +400,9 @@ async def test_r04_pg_dump_restore_recovery_quarantine_and_fail_closed(
         )
         await admin_conn.execute(f'DROP DATABASE IF EXISTS "{restored_db}"')
         await admin_conn.close()
+        await db_session.rollback()
+        await db_session.execute(delete(AppSetting).where(AppSetting.key == secret_k))
+        await db_session.commit()
 
 
 @pytest.mark.asyncio

@@ -344,6 +344,26 @@ async def test_retrieve_knowledge_v2_degrades_gracefully_to_pg_bm25(monkeypatch:
     assert out_weak["rerank_unavailable"] is True
     assert out_weak["diagnostics"]["rerank_status"] == "rerank_unavailable"
 
+    # Case 4: Single-chunk workspace (IDF collapses at N=1) still admits literal multi-term match
+    async def fake_tiny_stats(*_a, **_kw):
+        return 1, 20.0, {"outbox": 0.2877, "幂等": 0.2877}
+
+    async def fake_tiny_bm25(*_a, **_kw):
+        return [{"row": fake_chunk, "bm25_score": 0.68}]
+
+    monkeypatch.setattr(knowledge_v2, "_load_bm25_stats_and_idf", fake_tiny_stats)
+    monkeypatch.setattr(knowledge_v2, "_stage1a_okapi_bm25", fake_tiny_bm25)
+    out_tiny = await knowledge_v2.retrieve_knowledge_v2(
+        SimpleNamespace(),
+        workspace_id=1,
+        query="Outbox 幂等重放",
+        mode="hybrid_rrf_rerank",
+        include_debug=True,
+    )
+    assert len(out_tiny["results"]) == 1
+    assert out_tiny["rerank_unavailable"] is True
+    assert out_tiny["diagnostics"]["thresholds_used"]["effective_DEGRADED_BM25_ANSWERABLE_SCORE"] < 1.0
+
 
 @pytest.mark.asyncio
 async def test_router_defaults_to_tier1_and_flash_llm_without_local_onnx(monkeypatch: pytest.MonkeyPatch) -> None:

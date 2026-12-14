@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+import math
 from typing import Any
 
 from app.ai.rag.chunking import RRF_K
@@ -18,22 +19,30 @@ def _apply_degraded_gate(
     *,
     use_bm25: bool,
     rag_cfg_mod: Any,
+    total_chunks: int | None = None,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """Apply dev-calibrated refusal & keep thresholds when Cross-Encoder is unavailable."""
     fused.sort(key=lambda x: (x["ce_score"], x["rrf_score"]), reverse=True)
     if use_bm25:
         bm25_ans = float(getattr(rag_cfg_mod, "DEGRADED_BM25_ANSWERABLE_SCORE", 2.8))
         bm25_ratio = float(getattr(rag_cfg_mod, "DEGRADED_BM25_KEEP_RATIO", 0.45))
+        effective_bm25_ans = bm25_ans
+        if total_chunks is not None and 0 < int(total_chunks) < 10 and bm25_ans > 0.0:
+            # Tiny workspaces (<10 chunks) suffer Okapi IDF collapse (N=1,df=1 -> IDF=0.288);
+            # scale the answerability floor relative to a 10-chunk corpus so literal small-corpus hits survive.
+            idf_scale = math.log(1.0 + (int(total_chunks) - 0.5) / 1.5) / math.log(1.0 + 9.5 / 1.5)
+            effective_bm25_ans = round(bm25_ans * max(idf_scale, 0.12), 4)
         thresholds = {
             "fallback_leg": "bm25",
             "DEGRADED_BM25_ANSWERABLE_SCORE": bm25_ans,
+            "effective_DEGRADED_BM25_ANSWERABLE_SCORE": effective_bm25_ans,
             "DEGRADED_BM25_KEEP_RATIO": bm25_ratio,
         }
         non_lib = [e for e in fused if str(e["row"].source_kind) not in LIBRARY_SOURCE_KINDS]
         lib_hits = [e for e in fused if str(e["row"].source_kind) in LIBRARY_SOURCE_KINDS and float(e["bm25_score"]) > 0.0]
         kept: list[dict[str, Any]] = []
         best_non_lib = max((float(e["bm25_score"]) for e in non_lib), default=0.0)
-        if best_non_lib >= bm25_ans:
+        if best_non_lib >= effective_bm25_ans:
             keep_cutoff = best_non_lib * bm25_ratio
             kept.extend(e for e in non_lib if float(e["bm25_score"]) >= keep_cutoff)
         if lib_hits:
@@ -91,6 +100,7 @@ async def run_stage3_rerank_gate(
     degraded_reasons: list[str],
     get_rerank_provider_fn: Any,
     rag_cfg_mod: Any,
+    total_chunks: int | None = None,
 ) -> dict[str, Any]:
     """Score RRF candidates with Cross-Encoder or explicit degraded gate (no fake 1.0 ce_eff_prob)."""
     rerank_model_id = "bm25_degraded"
@@ -204,6 +214,7 @@ async def run_stage3_rerank_gate(
                 fused,
                 use_bm25=use_bm25,
                 rag_cfg_mod=rag_cfg_mod,
+                total_chunks=total_chunks,
             )
         else:
             surviving_children = fused

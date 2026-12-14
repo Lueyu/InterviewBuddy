@@ -306,6 +306,7 @@ async def retrieve_knowledge_v2(
         degraded_reasons=degraded_reasons,
         get_rerank_provider_fn=get_rerank_provider,
         rag_cfg_mod=_rag_cfg(),
+        total_chunks=total_chunks,
     )
     rerank_model_id = str(stage3["rerank_model_id"])
     degraded_rerank = bool(stage3["degraded_rerank"])
