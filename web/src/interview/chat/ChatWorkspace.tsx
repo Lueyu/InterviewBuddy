@@ -767,7 +767,9 @@ function Conversation({
       setContextAttachments(
         pinned.map((item, idx) => ({
           ...item,
-          id: item.id || `${item.kind}:${item.ref_id ?? item.label ?? idx}`,
+          id: item.kind === "project" && item.ref_id != null
+            ? `project-${item.ref_id}`
+            : item.id || `${item.kind}:${item.ref_id ?? item.label ?? idx}`,
           pinned: true,
         })),
       );
@@ -1139,37 +1141,30 @@ function Conversation({
       if (prev.some((existing) => existing.id === item.id)) return prev;
       return [...prev, item];
     });
-    setUnpinnedHistory((prev) => prev.filter((u) => u.id !== item.id));
+    // A re-added one-turn reference does not cancel a pending unpin.
+    if (item.pinned) setUnpinnedHistory((prev) => prev.filter((u) => u.id !== item.id));
+  }
+
+  function rememberUnpin(item: ContextAttachment) {
+    setUnpinnedHistory((hist) => [
+      ...hist.filter((entry) => entry.id !== item.id),
+      { ...item, pinned: false, unpin: true },
+    ]);
   }
 
   function handleRemoveContext(id: string) {
-    setContextAttachments((prev) => {
-      const removed = prev.find((item) => item.id === id);
-      if (removed?.pinned) {
-        setUnpinnedHistory((hist) => [
-          ...hist.filter((h) => h.id !== id),
-          { ...removed, pinned: false, unpin: true },
-        ]);
-      }
-      return prev.filter((item) => item.id !== id);
-    });
+    const removed = contextAttachments.find((item) => item.id === id);
+    if (removed?.pinned) rememberUnpin(removed);
+    setContextAttachments((prev) => prev.filter((item) => item.id !== id));
   }
 
   function handleTogglePinContext(id: string) {
+    const current = contextAttachments.find((item) => item.id === id);
+    if (!current) return;
+    if (current.pinned) rememberUnpin(current);
+    else setUnpinnedHistory((hist) => hist.filter((h) => h.id !== id));
     setContextAttachments((prev) =>
-      prev.map((item) => {
-        if (item.id !== id) return item;
-        const nextPinned = !item.pinned;
-        if (!nextPinned) {
-          setUnpinnedHistory((hist) => [
-            ...hist.filter((h) => h.id !== id),
-            { ...item, pinned: false, unpin: true },
-          ]);
-        } else {
-          setUnpinnedHistory((hist) => hist.filter((h) => h.id !== id));
-        }
-        return { ...item, pinned: nextPinned };
-      }),
+      prev.map((item) => item.id === id ? { ...item, pinned: !item.pinned } : item),
     );
   }
 
@@ -1292,7 +1287,7 @@ function Conversation({
           : details.actionOverride ?? studyAction(role, content, details.questionId),
       mode: "auto",
       project_id: details.projectId ?? positiveId(String(details.contextAttachments?.find(
-        (item) => item.kind === "project",
+        (item) => item.kind === "project" && !item.unpin,
       )?.ref_id ?? "")) ?? urlProjectId ?? session?.context?.project_id,
       agent_question_id: details.questionId,
       ...(effectiveModelId ? { model_id: effectiveModelId } : {}),

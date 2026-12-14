@@ -1479,6 +1479,17 @@
     overflow-wrap: anywhere;
   }
 
+  /* Project rows contain plain text: keep it out of the 22px file-icon column. */
+  .interview-app .ia-chat .cp-ctx-upload-btn:not(:has(> svg)) {
+    grid-template-columns: minmax(0, 1fr);
+    min-height: 44px;
+  }
+
+  .interview-app .cp-ctx-section input {
+    min-height: 44px;
+    font-size: 16px;
+  }
+
   .interview-app .cp-ctx-upload-btn > svg {
     grid-row: 1 / 3;
   }

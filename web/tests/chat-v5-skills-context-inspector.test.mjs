@@ -966,3 +966,54 @@ test("library topic opens an editable composer with no automatic send and preser
     env.cleanup();
   }
 });
+
+test("a restored project cannot be duplicated or silently carried into the turn that removes it", async () => {
+  const env = setupEnv();
+  const posted = [];
+  const project = { id: 42, name: "挂载幂等检查" };
+  const pinned = { kind: "project", ref_id: 42, label: project.name, pinned: true };
+  globalThis.fetch = async (url, options = {}) => {
+    const { pathname } = new URL(String(url), "http://localhost");
+    if (pathname.endsWith("/settings/models")) return Response.json(MODELS_REGISTRY_FIXTURE);
+    if (pathname.endsWith("/projects")) return Response.json({ items: [project] });
+    if (pathname.endsWith("/study/sessions/73")) return Response.json({
+      id: 73, title: "Pinned", status: "active", messages: [],
+      context: { pinned_contexts: posted.length ? [] : [pinned] },
+    });
+    if (pathname.endsWith("/study/sessions/73/messages") && options.method === "POST") {
+      posted.push(JSON.parse(String(options.body)));
+      return Response.json({ status: "completed", assistant_message_id: 903 });
+    }
+    return Response.json({ items: [] });
+  };
+  const router = createMemoryRouter([{ path: "/chat/:sessionId", element: h(ChatWorkspace) }], {
+    initialEntries: ["/chat/73"],
+  });
+  let view;
+  try {
+    await act(async () => {
+      view = create(h(RouterProvider, { router }));
+      await new Promise((r) => setTimeout(r, 25));
+    });
+    const input = () => view.root.findByProps({ "aria-label": "聊天输入" });
+    const strips = () => view.root.findAll(n => String(n.props["data-testid"] || "").startsWith("composer-context-chip-"));
+    assert.equal(strips().length, 1);
+    await act(async () => input().props.onChange({ target: { value: "@", selectionStart: 1 } }));
+    await act(async () => view.root.findByProps({ "data-testid": "ctx-project-42" }).props.onClick());
+    assert.equal(strips().length, 1, "restored and selected project are the same reference");
+    await act(async () => view.root.findByProps({ "data-testid": "context-rm-project-42" }).props.onClick());
+    assert.equal(strips().length, 0);
+    await act(async () => input().props.onChange({ target: { value: "解释索引", selectionStart: 4 } }));
+    await act(async () => {
+      input().props.onKeyDown({ key: "Enter", nativeEvent: {}, preventDefault() {} });
+      await new Promise((r) => setTimeout(r, 30));
+    });
+    assert.equal(posted.length, 1);
+    assert.equal(posted[0].project_id, undefined);
+    assert.deepEqual(posted[0].context_attachments, [{ ...pinned, pinned: false, unpin: true }]);
+  } finally {
+    if (view) await act(async () => view.unmount());
+    router.dispose();
+    env.cleanup();
+  }
+});
