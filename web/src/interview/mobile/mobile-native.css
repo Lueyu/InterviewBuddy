@@ -1147,8 +1147,8 @@
   }
 
   .interview-app .ia-chat .cp-active-skill-clear {
-    flex: 0 0 36px;
-    height: 36px;
+    flex: 0 0 44px;
+    height: 44px;
   }
 
   .interview-app .cp-skill-params-row {
@@ -1174,6 +1174,77 @@
   html[data-cp-mobile-keyboard="open"] .interview-app .cp-composer-skill-strip,
   html[data-cp-mobile-keyboard="open"] .interview-app .cp-composer-context-chips {
     max-height: min(16dvh, 60px);
+  }
+
+  /* Confine the controls to the space left by both navigation bars, even after rotation. */
+  .interview-app .ia-chat-workspace:not([data-split-exam="true"]) .ia-chat-main {
+    grid-template-rows: minmax(0, 1fr) fit-content(calc(100% - min(40px, 14%)));
+  }
+
+  .interview-app .ia-chat-composer--minimal {
+    min-height: 0;
+  }
+
+  .interview-app .ia-chat-workspace:not([data-split-exam="true"]) .ia-chat-composer-box {
+    max-height: 100%;
+    display: flex;
+    flex-direction: column;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  .interview-app .ia-composer-minimal-bar {
+    flex: none;
+  }
+
+  .interview-app :is(.cp-composer-skill-strip, .cp-composer-context-chips) {
+    min-height: min(48px, 20dvh);
+  }
+
+  .interview-app .cp-composer-context-chips {
+    padding: 0;
+  }
+
+  .interview-app .cp-composer-attach-chip {
+    min-width: 0;
+    max-width: 100%;
+    padding: 0 2px 0 8px;
+  }
+
+  .interview-app .ia-chat :is(button.cp-chip-pin-btn, button.cp-composer-attach-rm) {
+    flex: 0 0 44px;
+    min-width: 44px;
+    min-height: 44px;
+    font-size: 16px;
+  }
+
+  @media (max-height: 450px) {
+    .interview-app .ia-chat-main:has(.cp-composer-skill-strip):has(.cp-composer-context-chips) {
+      grid-template-rows: minmax(0, 1fr) fit-content(100%);
+    }
+
+    .interview-app .ia-chat-main[data-minimal-empty="true"]:has(.cp-composer-skill-strip):has(.cp-composer-context-chips) .ib-v32-airy-empty-hero {
+      display: none;
+    }
+
+    .interview-app .cp-composer-skill-strip,
+    .interview-app .cp-composer-context-chips {
+      max-height: 52px;
+    }
+
+    .interview-app .ia-chat-workspace:not([data-split-exam="true"]) .ia-chat-composer--minimal {
+      padding-block: 2px;
+    }
+
+    .interview-app .ia-chat-workspace:not([data-split-exam="true"]) .ia-chat-composer-box {
+      gap: 3px;
+      padding-block: 4px;
+      border-radius: 16px;
+    }
+
+    .interview-app.interview-app .ia-chat .ia-chat-composer .ia-chat-composer-box textarea.ia-composer-input {
+      max-height: 52px;
+    }
   }
 
   .interview-app .cp-m-exam-focus-back {

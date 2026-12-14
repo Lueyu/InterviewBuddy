@@ -294,7 +294,6 @@ export default function Composer({
   const [localSkills, setLocalSkills] = useState<BuiltinSkillSpec[]>([]);
   const [localSkillParamsById, setLocalSkillParamsById] = useState<Record<string, Record<string, string>>>({});
   const [localModel, setLocalModel] = useState<ModelOption | null>(null);
-  const [pinnedFileKeys, setPinnedFileKeys] = useState<Set<string>>(() => new Set());
   const [folderWarning, setFolderWarning] = useState("");
   const [voiceRecording, setVoiceRecording] = useState(false);
 
@@ -1011,38 +1010,13 @@ export default function Composer({
               const isImg = isImageFile(file);
               const kb = Math.max(1, Math.round(file.size / 1024));
               const fileKey = `${file.name}:${file.size}:${idx}`;
-              const isPinned = pinnedFileKeys.has(fileKey);
               return (
-                <span
-                  key={fileKey}
-                  className={`cp-composer-attach-chip${isPinned ? " is-pinned" : ""}`}
-                >
+                <span key={fileKey} className="cp-composer-attach-chip">
                   {isImg ? <ImageIcon size={12} aria-hidden="true" /> : <FileText size={12} aria-hidden="true" />}
                   <span className="cp-composer-attach-name" title={file.name}>
                     {file.name}
                   </span>
                   <small className="cp-tabular">{kb}KB</small>
-                  <button
-                    type="button"
-                    className={`cp-chip-pin-btn${isPinned ? " is-pinned" : ""}`}
-                    data-testid={`context-pin-file-${idx}`}
-                    aria-pressed={isPinned}
-                    title={
-                      isPinned
-                        ? label("已固定为会话常驻，点击取消", "Pinned to session; click to unpin")
-                        : label("点击固定为当前会话常驻", "Click to pin for this session")
-                    }
-                    onClick={() =>
-                      setPinnedFileKeys((prev) => {
-                        const next = new Set(prev);
-                        if (next.has(fileKey)) next.delete(fileKey);
-                        else next.add(fileKey);
-                        return next;
-                      })
-                    }
-                  >
-                    <Pin size={11} aria-hidden="true" />
-                  </button>
                   {onRemoveFile && (
                     <button
                       type="button"
@@ -1072,25 +1046,27 @@ export default function Composer({
                   {isPinned && (
                     <small className="cp-chip-pin-tag">{label("常驻", "Pinned")}</small>
                   )}
-                  <button
-                    type="button"
-                    className={`cp-chip-pin-btn${isPinned ? " is-pinned" : ""}`}
-                    data-testid={`context-pin-${chip.id}`}
-                    aria-pressed={isPinned}
-                    aria-label={
-                      isPinned
-                        ? label(`取消固定 ${chip.label}`, `Unpin ${chip.label}`)
-                        : label(`固定 ${chip.label} 为会话常驻`, `Pin ${chip.label} to session`)
-                    }
-                    title={
-                      isPinned
-                        ? label("已固定为会话常驻 · 点击取消", "Pinned to session · click to unpin")
-                        : label("仅本条消息消费 · 点击 📌 固定常驻", "Turn-scoped · click 📌 to pin for session")
-                    }
-                    onClick={() => onTogglePinContext?.(chip.id)}
-                  >
-                    <Pin size={11} aria-hidden="true" />
-                  </button>
+                  {onTogglePinContext && (
+                    <button
+                      type="button"
+                      className={`cp-chip-pin-btn${isPinned ? " is-pinned" : ""}`}
+                      data-testid={`context-pin-${chip.id}`}
+                      aria-pressed={isPinned}
+                      aria-label={
+                        isPinned
+                          ? label(`取消固定 ${chip.label}`, `Unpin ${chip.label}`)
+                          : label(`固定 ${chip.label} 为会话常驻`, `Pin ${chip.label} to session`)
+                      }
+                      title={
+                        isPinned
+                          ? label("已固定为会话常驻 · 点击取消", "Pinned to session · click to unpin")
+                          : label("仅本条消息消费 · 点击 📌 固定常驻", "Turn-scoped · click 📌 to pin for session")
+                      }
+                      onClick={() => onTogglePinContext(chip.id)}
+                    >
+                      <Pin size={11} aria-hidden="true" />
+                    </button>
+                  )}
                   {onRemoveContext && (
                     <button
                       type="button"

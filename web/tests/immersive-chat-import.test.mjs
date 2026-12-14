@@ -280,6 +280,10 @@ test("Composer renders attach button, attachment preview chips, and allows sendi
 
     assert.ok(view.root.findByProps({ "data-testid": "composer-plus-trigger" }));
     const tray = view.root.findByProps({ "data-testid": "composer-attachment-tray" });
+    assert.equal(
+      tray.findAllByProps({ "data-testid": "context-pin-file-0" }).length, 0,
+      "an unsubmitted binary has no durable reference to pin across turns",
+    );
     assert.match(textContent(tray), /bytedance-screen\.png/);
     assert.match(textContent(tray), /48\s*KB/);
 
