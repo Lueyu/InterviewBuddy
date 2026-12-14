@@ -1158,10 +1158,22 @@ export type StudyNoteSummary = { id: number; title: string; updated_at: string }
 type StudyNote = StudyNoteSummary & {
   version_id: number;
   body: string;
-  sources?: { quote?: string }[];
+  sources?: { message_id?: number; quote?: string }[];
   versions?: { id: number; conflict?: boolean }[];
 };
 type NoteDraft = { title: string; body: string; version: number };
+
+function noteSources(note?: StudyNote) {
+  const numbers = new Map<number, number>();
+  for (const { message_id } of note?.sources ?? []) {
+    if (message_id && !numbers.has(message_id)) numbers.set(message_id, numbers.size + 1);
+  }
+  const body = note?.body.replace(/\[(?:消息|Message) (\d+)\]/g, (token, id) => {
+    const n = numbers.get(Number(id));
+    return n ? `[来源 ${n}]` : token;
+  });
+  return { body: body ?? "", numbers };
+}
 
 function NoteEditor({
   id,
@@ -1181,9 +1193,16 @@ function NoteEditor({
   const action = useAction();
   const note = resource.data;
   const viewing = versionId ? revision.data : note;
+  const { body, numbers } = noteSources(viewing);
+  const panel = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (!note?.id || !panel.current) return;
+    const frame = requestAnimationFrame(() => panel.current?.scrollIntoView({ block: "start" }));
+    return () => cancelAnimationFrame(frame);
+  }, [note?.id]);
 
   return (
-    <section className="ial-open" ref={reveal} aria-label="笔记详情">
+    <section className="ial-open cp-note-editor" ref={panel} aria-label="笔记详情">
       <div className="ial-toolbar">
         <h3>{note?.title ?? "笔记详情"}</h3>
         <span className="ial-spacer" />
@@ -1202,26 +1221,31 @@ function NoteEditor({
                 onChange={(event) => setVersionId(Number(event.target.value) || undefined)}
               >
                 <option value="">当前版本</option>
-                {note.versions
-                  ?.filter((version) => version.id !== note.version_id)
-                  .map((version) => (
+                {note.versions?.map((version, index, all) =>
+                  version.id === note.version_id ? null : (
                     <option key={version.id} value={version.id}>
-                      版本 {version.id}
+                      版本 {all.length - index}
                       {version.conflict ? "（冲突副本）" : ""}
                     </option>
-                  ))}
+                  ),
+                )}
               </select>
             </label>
           )}
           {versionId && <QueryState {...revision} retry={revision.reload} />}
           {viewing && (
             <div className="ial-inset cp-study-note-prose">
-              <UnifiedProse text={viewing.body} allowLinks={false} />
+              <UnifiedProse text={body} allowLinks={false} />
               {!!viewing.sources?.length && (
                 <details>
                   <summary>原始摘录</summary>
                   {viewing.sources.map((source, index) => (
-                    <blockquote key={index}>{source.quote}</blockquote>
+                    <blockquote key={index}>
+                      {source.message_id && numbers.has(source.message_id) && (
+                        <strong>来源 {numbers.get(source.message_id)} · </strong>
+                      )}
+                      {source.quote}
+                    </blockquote>
                   ))}
                 </details>
               )}
@@ -1240,7 +1264,7 @@ function NoteEditor({
                     await api.patch(path, {
                       expected_version_id: draft.version,
                       title: draft.title,
-                      body: draft.body,
+                      body: draft.body === body ? note.body : draft.body,
                     });
                   } catch (error) {
                     resource.reload();
@@ -1314,7 +1338,7 @@ function NoteEditor({
                   className="ial-button"
                   onClick={() => {
                     setNotice("");
-                    setDraft({ title: note.title, body: note.body, version: note.version_id });
+                    setDraft({ title: note.title, body, version: note.version_id });
                   }}
                 >
                   编辑笔记
@@ -1343,18 +1367,22 @@ export function Materials({ initialTab = "notes" }: { initialTab?: "notes" | "po
   const noteParam = params.get("note");
   const parsedNoteId =
     noteParam && /^\d+$/.test(noteParam) ? Number.parseInt(noteParam, 10) : undefined;
-  const [opened, setOpened] = useState<number | undefined>(parsedNoteId);
+  const opened = parsedNoteId;
 
   useEffect(() => {
     if (urlRequestsPodcasts) setTab("podcasts");
   }, [urlRequestsPodcasts]);
 
   useEffect(() => {
-    if (parsedNoteId !== undefined) {
-      setTab("notes");
-      setOpened(parsedNoteId);
-    }
+    if (parsedNoteId !== undefined) setTab("notes");
   }, [parsedNoteId]);
+
+  function setOpened(id?: number) {
+    const updated = new URLSearchParams(params);
+    if (id) updated.set("note", String(id));
+    else updated.delete("note");
+    setParams(updated, { replace: true });
+  }
 
   const resource = useRead<Items<StudyNoteSummary>>(
     tab === "notes" ? "/study/notes?" + new URLSearchParams({ q: query.trim() }) : null,
@@ -1364,6 +1392,7 @@ export function Materials({ initialTab = "notes" }: { initialTab?: "notes" | "po
 
   function selectTab(next: "notes" | "podcasts") {
     setTab(next);
+    if (next === "podcasts" && opened) setOpened();
     if (next === "notes" && params.get("tab") === "podcasts") {
       const updated = new URLSearchParams(params);
       updated.delete("tab");
@@ -1441,7 +1470,7 @@ export function Materials({ initialTab = "notes" }: { initialTab?: "notes" | "po
                     aria-expanded={opened === note.id}
                     onClick={() => setOpened(opened === note.id ? undefined : note.id)}
                   >
-                    打开笔记
+                    {opened === note.id ? "收起笔记" : "打开笔记"}
                   </button>
                 </Row>
               ))}

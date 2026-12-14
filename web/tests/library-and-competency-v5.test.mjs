@@ -342,8 +342,10 @@ test("Materials dual-tab switches cleanly and renders study note body via Unifie
         id: 5,
         title: "Agent 容错设计笔记",
         updated_at: "2026-12-06T09:00:00Z",
-        version_id: 1,
-        body: "## 幂等键设计\n\n> [!WARNING]\n> 工具重试必须保证外部副作用幂等。",
+        version_id: 6325,
+        versions: [{id: 6325}, {id: 5155}, {id: 3299}],
+        sources: [{message_id: 8227, quote: "保证外部副作用幂等。"}, {message_id: 8431, quote: "工具重试"}],
+        body: "## 幂等键设计\n\n> [!WARNING]\n> 工具重试必须保证外部副作用幂等。 [消息 8227] [Message 8431]\n\n用户自己的 [消息 10]",
       };
     }
     if (reqPath === "/podcasts") return { episodes: [], playlists: [] };
@@ -362,6 +364,18 @@ test("Materials dual-tab switches cleanly and renders study note body via Unifie
     await flush();
   });
   assert.match(JSON.stringify(view.toJSON()), /cp-prose-callout--warning/);
+
+  assert.doesNotMatch(collectText(view.root), /8227|8431|5155|3299/);
+  assert.match(collectText(view.root), /来源 1/);
+  assert.match(collectText(view.root), /来源 2/);
+  assert.match(collectText(view.root), /消息 10/);
+  const versions = view.root.findAllByType("option").filter((n) => typeof n.props.value === "number");
+  assert.deepEqual(versions.map((n) => [n.props.value, collectText(n).trim()]), [[5155, "版本 2"], [3299, "版本 1"]]);
+  await act(async () => {
+    view.root.findAllByType("button").find((item) => collectText(item) === "编辑笔记").props.onClick();
+    await flush();
+  });
+  assert.doesNotMatch(view.root.findByType("textarea").props.value, /8227|8431/);
 
   const podTab = view.root.findByProps({ "data-testid": "materials-tab-podcasts" });
   await act(async () => {

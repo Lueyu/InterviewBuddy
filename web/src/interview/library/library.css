@@ -1382,6 +1382,15 @@
   padding-top: 4px;
 }
 
+.ial-page .ial-open.cp-note-editor {
+  scroll-margin-top: calc(64px + env(safe-area-inset-top, 0px));
+}
+
+.ial-page .cp-note-editor .ial-toolbar > button {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
 /* Dual-Tab Materials Switcher */
 .interview-app .cp-materials-tabs,
 .interview-app .cp-plan-view-toggle {
