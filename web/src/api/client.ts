@@ -398,6 +398,14 @@ export async function readMessageStream(
   const reader = res.body.getReader();
   const decoder = new TextDecoder();
   let buffer = '';
+  const onAbort = () => {
+    void reader.cancel().catch(() => {});
+  };
+  if (signal.aborted) {
+    onAbort();
+    signal.throwIfAborted();
+  }
+  signal.addEventListener?.('abort', onAbort, { once: true });
   try {
     for (;;) {
       const { done, value } = await reader.read();
@@ -422,6 +430,7 @@ export async function readMessageStream(
       }
     }
   } finally {
+    signal.removeEventListener?.('abort', onAbort);
     void reader.cancel().catch(() => {});
     reader.releaseLock();
   }

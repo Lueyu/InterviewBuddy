@@ -22,6 +22,7 @@ export interface LocalLlmConfig {
   model_id: string;
   api_key: string;
   capabilities: LocalModelCapabilities;
+  verified?: boolean;
   tested_at?: string;
   latency_ms?: number;
 }
@@ -157,6 +158,7 @@ function hydrateLocalLlm(entry: LocalLlmConfig): LocalLlmConfig {
   return {
     ...entry,
     capabilities: inferLocalModelCapabilities(entry.model, entry.capabilities),
+    verified: typeof entry.verified === "boolean" ? entry.verified : true,
   };
 }
 
@@ -226,11 +228,11 @@ function writeVault(vault: LocalByokVault): LocalByokVault {
   return vault;
 }
 
-export function saveLocalLlm(
+function normalizeLlmConfig(
   input: Omit<LocalLlmConfig, "model_id"> & { model_id?: string },
-): LocalByokVault {
-  const cur = readLocalByokVault();
-  const entry: LocalLlmConfig = {
+  defaultVerified: boolean,
+): LocalLlmConfig {
+  return {
     ...input,
     provider: input.provider.trim().toLowerCase(),
     provider_id: (input.provider_id || input.provider).trim().toLowerCase(),
@@ -239,7 +241,30 @@ export function saveLocalLlm(
     api_key: input.api_key.trim(),
     model_id: input.model_id || makeLocalModelId(input.provider_id || input.provider, input.model),
     capabilities: inferLocalModelCapabilities(input.model, input.capabilities),
+    verified: typeof input.verified === "boolean" ? input.verified : defaultVerified,
   };
+}
+
+export function saveLocalLlmCandidate(
+  input: Omit<LocalLlmConfig, "model_id"> & { model_id?: string },
+): LocalByokVault {
+  const cur = readLocalByokVault();
+  const entry = normalizeLlmConfig(input, false);
+  const dedupedExtras = [
+    entry,
+    ...cur.extra_models.filter((m) => m.model_id !== entry.model_id),
+  ].slice(0, 12);
+  return writeVault({
+    ...cur,
+    extra_models: dedupedExtras,
+  });
+}
+
+export function saveLocalLlm(
+  input: Omit<LocalLlmConfig, "model_id"> & { model_id?: string },
+): LocalByokVault {
+  const cur = readLocalByokVault();
+  const entry = normalizeLlmConfig(input, true);
   const dedupedExtras = [
     entry,
     ...cur.extra_models.filter((m) => m.model_id !== entry.model_id),
@@ -262,7 +287,10 @@ export function removeLocalLlmModel(modelId?: string): LocalByokVault {
     return writeVault({ ...cur, llm: null, fast_llm: null, extra_models: [] });
   }
   const remaining = cur.extra_models.filter((m) => m.model_id !== modelId);
-  const nextLlm = cur.llm?.model_id === modelId ? (remaining[0] ?? null) : cur.llm;
+  const nextLlm =
+    cur.llm?.model_id === modelId
+      ? (remaining.find((m) => m.verified !== false) ?? null)
+      : cur.llm;
   const nextFast = cur.fast_llm?.model_id === modelId ? null : cur.fast_llm;
   return writeVault({ ...cur, llm: nextLlm, fast_llm: nextFast, extra_models: remaining });
 }
@@ -292,14 +320,15 @@ function encodeUtf8Base64(text: string): string {
 
 export function encodeLocalByokHeader(): string | null {
   const vault = readLocalByokVault();
+  const verifiedModels = vault.extra_models.filter((m) => m.verified !== false);
   const hasAny = Boolean(
-    vault.llm || vault.fast_llm || vault.extra_models.length || vault.tts || vault.asr,
+    vault.llm || vault.fast_llm || verifiedModels.length || vault.tts || vault.asr,
   );
   if (!hasAny) return null;
   const payload: Record<string, unknown> = {};
   if (vault.llm) payload.llm = vault.llm;
   if (vault.fast_llm) payload.fast_llm = vault.fast_llm;
-  if (vault.extra_models.length) payload.models = vault.extra_models;
+  if (verifiedModels.length) payload.models = verifiedModels;
   if (vault.tts) payload.tts = vault.tts;
   if (vault.asr) payload.asr = vault.asr;
   try {

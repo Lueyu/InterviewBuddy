@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode, type TouchEvent } from "react";
+import { useLocale } from "../../i18n";
 import { Icon } from "../kit/Icon";
+import { useDialogFocusTrap } from "../kit/useDialogFocusTrap";
 
 export interface MobileBottomSheetProps {
   open: boolean;
@@ -20,7 +22,7 @@ const DISMISS_DRAG_PX = 76;
 
 /**
  * Native-feel mobile bottom sheet with grabber handle, touch swipe-down dismiss,
- * backdrop click dismissal, Escape key handling, and iOS safe-area bottom inset.
+ * backdrop click dismissal, accessible focus trap, Escape key handling, and iOS safe-area bottom inset.
  */
 export function MobileBottomSheet({
   open,
@@ -34,29 +36,28 @@ export function MobileBottomSheet({
   footer,
   children,
   className = "",
-  closeLabel = "关闭面板",
+  closeLabel,
 }: MobileBottomSheetProps) {
+  const english = useLocale() === "en";
+  const resolvedCloseLabel = closeLabel ?? (english ? "Close panel" : "关闭面板");
   const [dragOffset, setDragOffset] = useState(0);
   const startYRef = useRef<number | null>(null);
   const backdropDownRef = useRef(false);
+  const sheetRef = useRef<HTMLElement | null>(null);
+  const closeBtnRef = useRef<HTMLButtonElement | null>(null);
+
+  useDialogFocusTrap({
+    open,
+    containerRef: sheetRef,
+    initialFocusRef: closeBtnRef,
+    onClose,
+  });
 
   useEffect(() => {
     if (!open) {
       setDragOffset(0);
-      return;
     }
-    if (typeof window === "undefined" || typeof window.addEventListener !== "function") {
-      return;
-    }
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        event.preventDefault();
-        onClose();
-      }
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [open, onClose]);
+  }, [open]);
 
   if (!open) return null;
 
@@ -102,6 +103,8 @@ export function MobileBottomSheet({
       }}
     >
       <section
+        ref={sheetRef}
+        tabIndex={-1}
         className={`cp-m-sheet${fullHeight ? " is-full" : ""}${sheetDragging ? " is-dragging" : ""}${className ? ` ${className}` : ""}`}
         role="dialog"
         aria-modal="true"
@@ -127,9 +130,10 @@ export function MobileBottomSheet({
           <div className="cp-m-sheet-head-actions">
             {headerActions}
             <button
+              ref={closeBtnRef}
               type="button"
               className="cp-m-sheet-close"
-              aria-label={closeLabel}
+              aria-label={resolvedCloseLabel}
               onClick={onClose}
             >
               <Icon name="close" size={19} />

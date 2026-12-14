@@ -83,11 +83,17 @@ interviewbuddy daemon status
 
 ---
 
-## 4. 连接 Claude Code 或其他 MCP 客户端
+## 4. 产品能力边界与 MCP 接入
 
-配对或启动本地服务后，可通过两种方式把 InterviewBuddy 的全量 `HarnessRegistry` 工具、资源与技能提示接入外部通用 Agent：
+所有新建入口与运行时边界均由 [`server/app/platform/runtime/product_boundary.py`](../server/app/platform/runtime/product_boundary.py) 统一约束：
+- **`active_new`（开放新建）**：`ai-engineering` AI 工程主线（伴学、模考、备战档案 `/twin`、本地 CLI 源码只读切片与 `/settings?tab=devices` 配对）。
+- **`historical_readonly`（历史只读）**：`management-consulting` 既有空间保留历史记录只读与导出，支持一键切换至 `ai-engineering`，禁止新建。
+- **`manual_only`（仅手动操作）**：记忆手动编辑、事实纠错与历史报告查阅。
+- **`frozen`（已冻结）**：自定义 Domain Pack 新建与规则保存、本地动态插件执行（已有配置可只读查看）、浏览器扩展配对与夜间自动记忆整理。
+
+配对或启动本地服务后，可通过两种方式将只读上下文接入外部通用 Agent：
 - **本地 `stdio`**：运行 `python -m app.entrypoints.mcp_stdio --client-name claude-code-local`
-- **远程 Streamable HTTP**：先通过 `POST /api/v1/mcp/tokens` 签发带作用域的 `ib_mcp_...` 令牌（`mcp:read` / `mcp:propose` / `mcp:coach`），再配置 `https://<host>/mcp`。
+- **远程 Streamable HTTP**：通过 `POST /api/v1/mcp/tokens` 签发只读作用域令牌（`mcp:read`），再配置 `https://<host>/mcp`（写入与教练写权限已冻结）。
 
 完整配置片段与审批边界见 **[`mcp/claude-code-setup.md`](mcp/claude-code-setup.md)**。
 
@@ -101,11 +107,11 @@ interviewbuddy daemon status
 2. **前端构建与凭据隔离**：`web/` 构建仅传 `VITE_API_BASE=/api/v1`（见 [`docker-compose.yml`](../docker-compose.yml)），**严禁设置 `VITE_API_TOKEN`**；API 访问令牌仅在浏览器运行时由用户登录输入并存入当前标签页 `sessionStorage`。
 3. **三进程同时启动**（`server/` 目录下）：
    - API 服务：`python -m uvicorn app.main:app --host 127.0.0.1 --port 8000`
-   - 统一后台 Worker（处理项目分析、Exam Judge-v2 评分、学习笔记、Memory Dreaming）：`python -m app.entrypoints.workers.project_worker`
+   - 统一后台 Worker（处理项目分析、Exam Judge-v2 评分与学习笔记；夜间自动 Memory Dreaming 当前已冻结）：`python -m app.entrypoints.workers.project_worker`
    - 本地 Edge WSS 守护进程（可选，需先配对）：`interviewbuddy daemon start`
 4. **运行隔离测试**：始终使用 `server/run_isolated_tests.py`（自动建 `*_test` 独立库并清空外部收费 Key）：
    ```shell
    cd server
    python run_isolated_tests.py tests -q --tb=short
    ```
-5. **自定义行业能力包**：参考 [`../packs/CONTRIBUTING_PACK.md`](../packs/CONTRIBUTING_PACK.md) 在 5 分钟内新建或定制 Domain Pack。
+5. **历史声明式 Pack 规范参考**：[`../packs/CONTRIBUTING_PACK.md`](../packs/CONTRIBUTING_PACK.md) 保留为只读结构参考；在线新建自定义 Domain Pack 当前已冻结。

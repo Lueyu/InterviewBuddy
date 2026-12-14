@@ -12,16 +12,16 @@
 
 Traditional interview tools hardcode prompts, question formats, and workflows to a single job role. InterviewBuddy separates a **Generic Agent Harness** from **purely declarative Domain Packs**:
 
-1. **One Core, Dual Built-In Domain Packs**:
-   - **`ai-engineering` (default)**: AI Agent, Distributed Backend, and Full-Stack engineering. Runs `packages/codekit/` locally for Git authorship & AST indexing, emits redacted `ProjectCard v1` (`docs/schemas/project-card.v1.json`), and supports allowlisted read-only `git`/`rg` commands plus a networkless local Docker sandbox (`--network=none --read-only`).
-   - **`management-consulting`**: MBB Consulting and Big-Tech Strategy & BA. Hides code IDE and sandbox UI, mounts `/case` and `/pei` skills, MECE issue trees, prebuilt Exhibits with quantitative `answer_key` checks, and client-side NDA deck/PPTX PII redaction.
+1. **Focused Active Track + Clear Capability Boundary**:
+   - **`ai-engineering` (`active_new` · active flagship)**: AI Agent, Distributed Backend, and Full-Stack engineering. Runs `packages/codekit/` locally for Git authorship & AST indexing, emits redacted `ProjectCard v1` (`docs/schemas/project-card.v1.json`), and supports allowlisted read-only `git`/`rg` commands plus a networkless local Docker sandbox (`--network=none --read-only`).
+   - **`management-consulting` (`historical_readonly`)**: Existing legacy consulting workspaces retain read/export access to historical sessions and reports and can switch to `ai-engineering`; new consulting creation is frozen.
 2. **Generic Agent Harness (Zero Regex Cue-Gating)**:
    - Replaces per-turn regex gating (`select_turn_tool_flags`, 3-tier skill classifiers) with `ToolsetComposer`, producing a **byte-constant intra-session tool surface** (11–12 tools on cloud, up to 18 with paired device tools), governed by a fail-closed `PolicyEngine` (`T0`–`T3` risk tiers, `allow` / `hitl` / `confirm_phrase` / `deny`, `secret_form`, and undo audit log).
    - Keeps the system prefix (core protocol + Pack prompt + workspace `agent.md` + compact skill index + pinned Digital Twin card) byte-identical per session for provider Prefix KV Cache hits, pushing dynamic turn directives and `auto_recall` to the tail.
 3. **Digital Twin × Voice Mock × Post-Interview Debrief**:
-   - **M1 Digital Twin**: 15-minute cold-start profiling → `<= 1,200`-token pinned Holographic Profile Card → `/settings/twin` provenance inspection & one-click fact correction → dual-mode coach contract & `coach_retake_card` (90-second covered retake script, strictly marked `ASSISTED` so it never inflates `SkillState`) → Delivery Habit state machine & dual-track `agent.md` evolution.
+   - **M1 Digital Twin**: 15-minute cold-start profiling → `<= 1,200`-token pinned Holographic Profile Card → `/twin` provenance inspection & one-click manual fact correction → dual-mode coach contract & `coach_retake_card` (90-second covered retake script, strictly marked `ASSISTED` so it never inflates `SkillState`) → Delivery Habit state machine & dual-track `agent.md` evolution.
    - **M2 Voice Mock**: Mobile-first `VoiceCallPod`, Opus audio capture + deterministic ASR hotword normalization (`platform/asr.py`), client-side sentence-chunked TTS (`POST /api/v1/audio/speech` with Web Speech fallback), and a 30-minute elastic agenda state machine paired with `Exam(kind="voice_mock")`.
-   - **M3 Post-Interview Debrief**: Client-side PII redaction (`privacyRedactor.ts`) → three-color reconciliation (Solid / Missed Flex / Blind Spot) → batch commit into personal question bank, `knowledge_links`, and `RETEST` schedule.
+   - **M3 Post-Interview Debrief**: Oral debrief extraction → three-color reconciliation (Solid / Missed Flex / Blind Spot) → batch commit into personal question bank, `knowledge_links`, and `RETEST` schedule (direct upload parsing — remove confidential client data before uploading).
 4. **Entry-Agnostic Core (Web × Native CLI × Full MCP)**:
    - Exposes the exact same `HarnessRegistry` over the React Web UI, host-native CLI (`interviewbuddy`), and standard MCP (`stdio` + Streamable HTTP `/mcp` with H1 scoped `ib_mcp_...` tokens).
 5. **Deterministic Evidence & Privacy Guardrails**:
@@ -67,7 +67,7 @@ This single command generates loopback-bound credentials, boots `docker-compose.
 ### Option 2: T1 Cloud + Host-Native CLI
 
 Keep structured learning state on the server while keeping private Git repositories, raw archives, and local Docker sandbox execution strictly on your own machine:
-1. Sign in to the server (hosted preview at [interview-buddy.com](https://interview-buddy.com/) is in domain setup) and generate a 6-digit pairing code in **Settings → Devices**.
+1. Sign in to the server (hosted preview at [interview-buddy.com](https://interview-buddy.com/) is in domain setup) and generate a 6-digit pairing code in **Settings → Devices (`/settings?tab=devices`)**.
 2. Install the host-native CLI and pair (runs directly on your host OS, reusing local Git credentials, keychain, and Docker):
 
 ```shell
@@ -80,11 +80,22 @@ interviewbuddy daemon start
 
 ---
 
-## MCP Clients & Custom Domain Packs
+## Product Capability Boundary & MCP Clients
 
-- **Connect Claude Code / Cursor / any MCP client**: Supports local `stdio` (`python -m app.entrypoints.mcp_stdio`) and Streamable HTTP (`/mcp`) with H1 scoped `ib_mcp_...` tokens (`mcp:read`, `mcp:propose`, `mcp:coach`). External agents can coach and query but **can never self-approve T2/T3 mutations** or bypass kernel grading. See [`docs/mcp/claude-code-setup.md`](docs/mcp/claude-code-setup.md).
-- **Author a Domain Pack in 5 minutes**: Pure declarative JSON + Markdown (zero executable files, strictly validated by Pydantic v2 + secret scanning), or draft packs conversationally via Creation Mode (`propose_resource_change(kind="pack", ...)`). See **[`packs/CONTRIBUTING_PACK.md`](packs/CONTRIBUTING_PACK.md)**.
-- **MV3 Browser Extension**: [`packages/extension/`](packages/extension/) provides consent-gated capture (`optional_host_permissions`, `POST /api/v1/captures`) for login-walled career profiles and job descriptions.
+Runtime gates, onboarding, and documentation share the single authoritative capability table in [`server/app/platform/runtime/product_boundary.py`](server/app/platform/runtime/product_boundary.py):
+
+| Capability | Status | Policy |
+|---|---|---|
+| `ai_engineering_pack` | `active_new` | Open for new workspaces, study, exams, local CLI source checks, and `/twin` dossier |
+| `management_consulting_pack` | `historical_readonly` | New creation frozen; legacy workspaces stay readable/exportable and can switch to `ai-engineering` |
+| `manual_fact_correction` | `manual_only` | Manual memory editing, factual correction, and historical report reading only |
+| `custom_pack_creation` | `frozen` | Custom domain pack creation and web rule saving frozen; template preview & JSON export only |
+| `local_dynamic_plugins` | `frozen` | Dynamic execution frozen; installed configs remain readable via `interviewbuddy plugin list` |
+| `browser_extension_pairing` | `frozen` | Browser extension pairing/installation frozen; use Web import or host CLI instead |
+| `nightly_auto_dreaming` | `frozen` | Automatic nightly consolidation frozen; historical reports and manual corrections remain available |
+
+- **Connect Claude Code / Cursor / any MCP client**: Supports local `stdio` (`python -m app.entrypoints.mcp_stdio`) and Streamable HTTP (`/mcp`) with read-only `mcp:read` scoped tokens (write/coach MCP mutations are frozen). See [`docs/mcp/claude-code-setup.md`](docs/mcp/claude-code-setup.md).
+- **Historical Declarative Pack Schema**: [`packs/CONTRIBUTING_PACK.md`](packs/CONTRIBUTING_PACK.md) remains as a reference contract; online custom pack creation is currently frozen.
 
 ---
 

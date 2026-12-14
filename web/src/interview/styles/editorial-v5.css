@@ -2975,4 +2975,22 @@
     flex-direction: column;
     align-items: flex-start;
   }
+
+  .interview-app .cp-m-topbar-settings-btn {
+    flex-shrink: 0;
+    color: var(--cp-text-secondary);
+  }
+
+  .interview-app .cp-m-topbar-settings-btn.is-active {
+    color: var(--cp-accent-text);
+    background-color: var(--cp-accent-tint);
+  }
+}
+
+.interview-app .ia-skip-link:focus,
+.interview-app .ia-skip-link:focus-visible {
+  background-color: var(--bg-surface, var(--cp-bg-elevated));
+  color: var(--text-primary, var(--cp-text-primary));
+  border-color: var(--cp-focus-ring);
+  outline-color: var(--cp-focus-ring);
 }

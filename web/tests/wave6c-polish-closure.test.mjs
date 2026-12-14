@@ -47,10 +47,10 @@ test("Wave 6C zero-defect closure: dynamic telemetry origin + demo skip, non-ove
   // 6. Hub 1 /chat quick-action pills have explicit surface/primary/hairline contrast
   assert.match(chatWsTsx, /data-testid="hero-voice-call-pod-btn"[\s\S]*?background:\s*"var\(--bg-surface\)"/);
 
-  // 7. Hub 4 /library renders natural TTS setup CTA (no robotic speechSynthesis fallback) and human-readable Knowledge Causal Graph
+  // 7. Hub 4 /library renders natural TTS setup CTA (no robotic speechSynthesis fallback) and IB-16 traceable source list
   assert.doesNotMatch(libraryTsx, /KNOWLEDGE_LINKS|knowledge_links|speechSynthesis/);
-  assert.match(libraryTsx, /知识因果关联图谱/);
-  assert.match(libraryTsx, /Knowledge Causal Graph/);
+  assert.match(libraryTsx, /data-testid="library-source-list"/);
+  assert.match(libraryTsx, /可回查来源|Traceable Sources/);
   assert.match(libraryTsx, /去配置真人音色/);
 
   // 8. Hub 5 /plugins mobile device tab strip wraps cleanly without horizontal overflow

@@ -42,6 +42,7 @@ class CommutePodcastSynthesizeArgs(BaseModel):
     question_ids: list[int] = Field(default_factory=list, max_length=4)
     series: bool = False
     language: Literal["zh", "en", "bilingual"] = "zh"
+    confirm_save_question: bool = False
 
 
 class CommutePodcastListArgs(BaseModel):
@@ -72,23 +73,22 @@ def _ws_id(ctx: Any) -> int:
     return int(getattr(ctx, "workspace_id"))
 
 
-async def _resolve_or_seed_weak_question(
+async def _collect_workspace_evidence(
     session: AsyncSession,
     workspace_id: int,
-    *,
-    topic_hint: str,
-    question_ids: list[int],
-) -> tuple[Question, list[str]]:
-    """Resolve an existing weak-topic/missed Question or create a grounded private Question snapshot."""
+) -> tuple[list[str], list[Evidence]]:
+    """Collect workspace negative evidences, active memories, and project cards for grounding."""
     evidence_facts: list[str] = []
-    neg_evs = (
-        await session.scalars(
-            select(Evidence)
-            .where(Evidence.workspace_id == workspace_id, Evidence.support < 0)
-            .order_by(Evidence.id.desc())
-            .limit(4)
-        )
-    ).all()
+    neg_evs = list(
+        (
+            await session.scalars(
+                select(Evidence)
+                .where(Evidence.workspace_id == workspace_id, Evidence.support < 0)
+                .order_by(Evidence.id.desc())
+                .limit(4)
+            )
+        ).all()
+    )
     for ev in neg_evs:
         evidence_facts.append(f"{ev.title}: {ev.detail or ''}".strip(": "))
 
@@ -112,13 +112,24 @@ async def _resolve_or_seed_weak_question(
     for c in cards:
         if c.summary:
             evidence_facts.append(f"[{c.repo_name or c.card_id}] {c.summary[:220]}")
+    return evidence_facts, neg_evs
 
+
+async def _find_existing_question(
+    session: AsyncSession,
+    workspace_id: int,
+    *,
+    topic_hint: str,
+    question_ids: list[int],
+    short_code_hint: str,
+) -> Question | None:
+    """Locate an existing workspace Question without inserting any synthetic private Question."""
     if question_ids:
         q_row = await session.scalar(
             select(Question).where(Question.workspace_id == workspace_id, Question.id.in_(question_ids)).limit(1)
         )
         if q_row is not None and (q_row.answer_html or "").strip():
-            return q_row, evidence_facts
+            return q_row
 
     clean_topic = topic_hint.strip()
     q_stmt = select(Question).where(Question.workspace_id == workspace_id).order_by(Question.id.desc())
@@ -126,25 +137,27 @@ async def _resolve_or_seed_weak_question(
     for q_cand in ws_questions:
         if not (q_cand.answer_html or "").strip():
             continue
-        if not clean_topic or clean_topic.lower() in (q_cand.title or "").lower() or clean_topic.lower() in (q_cand.topic or "").lower():
-            return q_cand, evidence_facts
+        if (
+            not clean_topic
+            or clean_topic.lower() in (q_cand.title or "").lower()
+            or clean_topic.lower() in (q_cand.topic or "").lower()
+        ):
+            return q_cand
 
-    retest_task = await session.scalar(
-        select(LearningTask)
-        .where(LearningTask.workspace_id == workspace_id, LearningTask.kind == LearningTask.KIND_RETEST)
-        .order_by(LearningTask.id.desc())
-        .limit(1)
+    return await session.scalar(
+        select(Question).where(Question.workspace_id == workspace_id, Question.short_code == short_code_hint)
     )
-    eff_topic = clean_topic or (retest_task.title if retest_task else "") or (neg_evs[0].title if neg_evs else "核心项目薄弱点通勤复盘")
-    digest = hashlib.sha256(f"{workspace_id}:{eff_topic}".encode("utf-8")).hexdigest()[:8]
-    short_code = f"POD-{workspace_id}-{digest}"[:32]
 
-    existing_priv = await session.scalar(
-        select(Question).where(Question.workspace_id == workspace_id, Question.short_code == short_code)
-    )
-    if existing_priv is not None:
-        return existing_priv, evidence_facts
 
+async def _create_private_commute_question(
+    session: AsyncSession,
+    workspace_id: int,
+    *,
+    short_code: str,
+    clean_topic: str,
+    eff_topic: str,
+    evidence_facts: list[str],
+) -> Question:
     grounded_html = "<p>" + "；".join(evidence_facts[:4] or [f"围绕「{eff_topic}」拆解核心机制、失效边界与量化取舍。"]) + "</p>"
     created_q = Question(
         workspace_id=workspace_id,
@@ -159,7 +172,7 @@ async def _resolve_or_seed_weak_question(
     )
     session.add(created_q)
     await session.flush()
-    return created_q, evidence_facts
+    return created_q
 
 
 def _render_degraded_podcast_script(title: str, host_mode: str, facts: list[str]) -> str:
@@ -184,8 +197,21 @@ async def synthesize_commute_podcast_handler(
     """Synthesize a single-host or dual-host commute podcast episode from weak topics or missed questions."""
     ws_id = _ws_id(ctx)
     lang: PodcastLanguage = params.language
-    q_row, evidence_facts = await _resolve_or_seed_weak_question(
-        session, ws_id, topic_hint=params.topic, question_ids=params.question_ids
+    clean_topic = params.topic.strip()
+    evidence_facts, neg_evs = await _collect_workspace_evidence(session, ws_id)
+
+    retest_task = await session.scalar(
+        select(LearningTask)
+        .where(LearningTask.workspace_id == ws_id, LearningTask.kind == LearningTask.KIND_RETEST)
+        .order_by(LearningTask.id.desc())
+        .limit(1)
+    )
+    eff_topic = clean_topic or (retest_task.title if retest_task else "") or (neg_evs[0].title if neg_evs else "核心项目薄弱点通勤复盘")
+    digest = hashlib.sha256(f"{ws_id}:{eff_topic}".encode("utf-8")).hexdigest()[:8]
+    short_code = f"POD-{ws_id}-{digest}"[:32]
+
+    q_row = await _find_existing_question(
+        session, ws_id, topic_hint=clean_topic, question_ids=params.question_ids, short_code_hint=short_code
     )
     resolved_llm = await resolve_workspace_llm_adapter(
         session,
@@ -194,7 +220,7 @@ async def synthesize_commute_podcast_handler(
         llm_config=getattr(ctx, "llm_config", None),
     )
 
-    ep_title = params.topic.strip() or q_row.title
+    ep_title = clean_topic or (q_row.title if q_row is not None else eff_topic)
     script_text: str | None = None
     tokens_used = 0
     degraded_reason = resolved_llm.degraded_reason
@@ -214,8 +240,8 @@ async def synthesize_commute_podcast_handler(
             "topic": ep_title,
             "host_mode": params.host_mode,
             "language": lang,
-            "question_title": q_row.title,
-            "reference_answer": (q_row.answer_html or "")[:1600],
+            "question_title": q_row.title if q_row is not None else eff_topic,
+            "reference_answer": ((q_row.answer_html if q_row is not None else "") or "")[:1600],
             "workspace_weak_evidence": evidence_facts[:6],
         }
         res = await resolved_llm.adapter.complete_structured(
@@ -245,6 +271,55 @@ async def synthesize_commute_podcast_handler(
         model_id=resolved_llm.model_id,
         degraded_reason=None if used_llm else degraded_reason,
     )
+
+    tts_configured = False
+    store_available = False
+    try:
+        from app.platform.storage import get_object_store
+        from app.platform.tts import resolve_workspace_tts_config
+
+        tts_cfg = await resolve_workspace_tts_config(session, ws_id)
+        tts_configured = bool(str(tts_cfg.get("api_key") or "").strip())
+        if tts_configured:
+            get_object_store()
+            store_available = True
+    except Exception:
+        store_available = False
+
+    can_auto_synthesize = tts_configured and store_available
+    if q_row is None and not params.confirm_save_question:
+        return {
+            "ok": True,
+            "saved_to_bank": False,
+            "requires_bank_confirmation": True,
+            "episode_id": None,
+            "source_id": None,
+            "question_id": None,
+            "title": ep_title,
+            "topic": (clean_topic or eff_topic or "commute_review")[:64],
+            "host_mode": params.host_mode,
+            "language": lang,
+            "status": EpisodeStatus.DRAFT,
+            "tts_configured": tts_configured,
+            "audio_status": "draft_preview" if can_auto_synthesize else "tts_unconfigured",
+            "offline_cached": False,
+            "script_preview": script_text[:360],
+            "script": script_text,
+            "ui_navigate": "/library",
+            "client_effects": [],
+            **prov,
+        }
+
+    if q_row is None:
+        q_row = await _create_private_commute_question(
+            session,
+            ws_id,
+            short_code=short_code,
+            clean_topic=clean_topic,
+            eff_topic=eff_topic,
+            evidence_facts=evidence_facts,
+        )
+
     ver_seed = json.dumps(
         [q_row.short_code, ep_title, params.host_mode, lang, script_text[:240]], ensure_ascii=False
     )
@@ -279,24 +354,6 @@ async def synthesize_commute_podcast_handler(
     existing_ep = await session.scalar(
         select(PodcastEpisode).where(PodcastEpisode.source_id == src.id, PodcastEpisode.part == 1)
     )
-
-    # Check whether workspace TTS + object store are configured so commute podcasts
-    # automatically enter MP3 synthesis instead of sitting forever in DRAFT without explanation.
-    tts_configured = False
-    store_available = False
-    try:
-        from app.platform.storage import get_object_store
-        from app.platform.tts import resolve_workspace_tts_config
-
-        tts_cfg = await resolve_workspace_tts_config(session, ws_id)
-        tts_configured = bool(str(tts_cfg.get("api_key") or "").strip())
-        if tts_configured:
-            get_object_store()
-            store_available = True
-    except Exception:
-        store_available = False
-
-    can_auto_synthesize = tts_configured and store_available
     next_status = EpisodeStatus.SYNTHESIZING if can_auto_synthesize else EpisodeStatus.DRAFT
     audio_status = "synthesizing" if can_auto_synthesize else "tts_unconfigured"
 
@@ -324,11 +381,20 @@ async def synthesize_commute_podcast_handler(
         ep.script = script_text
         if ep.status != EpisodeStatus.READY and can_auto_synthesize:
             ep.status = EpisodeStatus.SYNTHESIZING
+        if ep.status == EpisodeStatus.READY:
+            audio_status = "playable"
+        elif ep.status == EpisodeStatus.AUDIO_FAILED:
+            audio_status = "audio_failed"
+        elif ep.status == EpisodeStatus.SYNTHESIZING:
+            audio_status = "synthesizing"
+        tts_meta["audio_status"] = audio_status
         ep.tts_params_json = tts_meta
         await session.flush()
 
     return {
         "ok": True,
+        "saved_to_bank": True,
+        "requires_bank_confirmation": False,
         "episode_id": ep.id,
         "source_id": src.id,
         "question_id": q_row.id,
@@ -339,6 +405,7 @@ async def synthesize_commute_podcast_handler(
         "status": ep.status,
         "tts_configured": tts_configured,
         "audio_status": audio_status,
+        "offline_cached": False,
         "script_preview": script_text[:360],
         "script": script_text,
         "ui_navigate": "/library",

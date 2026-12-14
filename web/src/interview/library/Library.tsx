@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { Link, Navigate, useParams } from "react-router-dom";
 import { authApi } from "../../api/auth";
 import { api, getWorkspace } from "../../api/client";
@@ -22,63 +22,168 @@ import Questions from "./Questions";
 import { History, Materials, Projects } from "./Collections";
 import InterviewNotes from "./InterviewNotes";
 import LongTermMemorySection from "./LongTermMemorySection";
-import { ButtonLink, Icon, PageTitle } from "./ui";
-import { canPreview, duration, readyEpisodes } from "../../podcasts/library/model";
+import { ButtonLink, Icon } from "./ui";
+import {
+  canPreview,
+  duration,
+  isEpisodeCachedOffline,
+  readyEpisodes,
+  resolvePodcastPlaybackTier,
+  type PodcastPlaybackTierMeta,
+} from "../../podcasts/library/model";
+
+interface TraceableSourceItem {
+  sourceId: string;
+  kind: "note" | "project" | "set";
+  kindLabel: string;
+  title: string;
+  updatedAt: string;
+  to: string;
+}
+
+interface CommuteSynthesizeResponse {
+  ok?: boolean;
+  saved_to_bank?: boolean;
+  requires_bank_confirmation?: boolean;
+  question_id?: number | null;
+  episode_id?: number | null;
+  title?: string;
+  topic?: string;
+  status?: PodcastEpisode["status"];
+  audio_status?: string;
+  tts_configured?: boolean;
+  offline_cached?: boolean;
+  script?: string;
+  script_preview?: string;
+  generation_mode?: string | null;
+  degraded?: boolean | null;
+  degraded_reason?: string | null;
+}
+
+interface CommutePreviewDraft {
+  topic: string;
+  title: string;
+  script: string;
+  script_preview: string;
+  tts_configured: boolean;
+  audio_status: string;
+}
 
 const sections = [
   {
     id: "memory",
-    title: "长期记忆",
-    description: "个人身份底线、求职目标、项目认知与学习偏好（支持直接编辑）",
-    unit: "条记忆",
+    titleZh: "长期记忆",
+    titleEn: "Long-Term Memory",
+    descriptionZh: "个人身份底线、求职目标、项目认知与学习偏好（支持直接编辑）",
+    descriptionEn: "Core identity, career goals, project context & preferences (editable)",
+    unitZh: "条记忆",
+    unitEn: "memories",
     Component: LongTermMemorySection,
   },
   {
     id: "projects",
-    title: "经历与项目库",
-    description: "贴链接扫描与本地简历/ZIP 零落盘解析",
-    unit: "项经历",
+    titleZh: "经历与项目库",
+    titleEn: "Projects & Experience",
+    descriptionZh: "贴链接扫描与本地简历/ZIP 零落盘解析",
+    descriptionEn: "Link scan & zero-storage resume/ZIP parsing",
+    unitZh: "项经历",
+    unitEn: "projects",
     Component: Projects,
   },
   {
     id: "questions",
-    title: "我的题库",
-    description: "题目、标签、难度与收藏",
-    unit: "题",
+    titleZh: "我的题库",
+    titleEn: "Question Bank",
+    descriptionZh: "题目、标签、难度与收藏",
+    descriptionEn: "Questions, tags, difficulty & bookmarks",
+    unitZh: "题",
+    unitEn: "questions",
     Component: Questions,
   },
   {
     id: "notes",
-    title: "面经素材库",
-    description: "AI 筛选真题、误筛找回与批量导入",
-    unit: "条真题",
+    titleZh: "面经素材库",
+    titleEn: "Interview Notes",
+    descriptionZh: "AI 筛选真题、误筛找回与批量导入",
+    descriptionEn: "AI-curated real questions, salvage & batch import",
+    unitZh: "条真题",
+    unitEn: "questions",
     Component: InterviewNotes,
   },
   {
     id: "materials",
-    title: "学习资料与播客",
-    description: "复习笔记、多格式参考资料库与通勤播客",
-    unit: "份资料",
+    titleZh: "学习资料与播客",
+    titleEn: "Materials & Podcasts",
+    descriptionZh: "复习笔记、多格式参考资料库与通勤播客",
+    descriptionEn: "Study notes, multi-format library & commute podcasts",
+    unitZh: "份资料",
+    unitEn: "items",
     Component: Materials,
   },
   {
     id: "history",
-    title: "评测历史",
-    description: "历次正式考试、模拟面试与评分报告",
-    unit: "次",
+    titleZh: "评测历史",
+    titleEn: "Assessment History",
+    descriptionZh: "历次正式考试、模拟面试与评分报告",
+    descriptionEn: "Past formal exams, mock interviews & score reports",
+    unitZh: "次",
+    unitEn: "runs",
     Component: History,
   },
 ] as const;
 
+function tierBadgeToneClass(tier: PodcastPlaybackTierMeta["tier"]): string {
+  if (tier === "cached_offline" || tier === "playable_online") return "cp-lib-badge-pass";
+  if (tier === "synthesizing_audio") return "cp-lib-badge-partial";
+  return "cp-lib-badge-neutral";
+}
+
+function tierStatusExplanation(
+  tierMeta: PodcastPlaybackTierMeta,
+  ttsConfigured: boolean,
+  english: boolean,
+): string {
+  if (tierMeta.tier === "cached_offline") {
+    return english
+      ? "Saved on this device — ready for offline playback"
+      : "已保存至本机缓存，可离线播放";
+  }
+  if (tierMeta.tier === "playable_online") {
+    return english
+      ? "Online stream available — not cached offline on this device"
+      : "在线音频已就绪（尚未缓存至本机离线）";
+  }
+  if (tierMeta.tier === "synthesizing_audio") {
+    return english
+      ? "Audio is currently synthesizing — playback not ready yet"
+      : "正在合成音频，暂不可播放";
+  }
+  if (!ttsConfigured) {
+    return english
+      ? "Audio not synthesized (TTS unconfigured) — transcript only"
+      : "未配置语音服务，音频未合成，仅支持阅读逐字稿";
+  }
+  return english
+    ? "Script draft only — audio has not been synthesized yet"
+    : "仅生成讲稿草稿，音频尚未合成";
+}
+
 function LibraryHome() {
   const english = useLocale() === "en";
+  const text = (zh: string, en: string) => (english ? en : zh);
   const isMobile = useIsMobile();
   const { state: obState } = useOnboarding();
   const [generatingPack, setGeneratingPack] = useState(false);
   const [packMsg, setPackMsg] = useState<string | null>(null);
-  const [selectedGraphIdx, setSelectedGraphIdx] = useState(0);
+  const [sourceQuery, setSourceQuery] = useState("");
+  const [selectedSourceId, setSelectedSourceId] = useState<string | null>(null);
+  const [commuteTopicInput, setCommuteTopicInput] = useState("");
+  const [topicTouched, setTopicTouched] = useState(false);
   const [synthesizingPodcast, setSynthesizingPodcast] = useState(false);
+  const [confirmingBankSave, setConfirmingBankSave] = useState(false);
   const [podcastStatus, setPodcastStatus] = useState<string | null>(null);
+  const [commutePreviewDraft, setCommutePreviewDraft] = useState<CommutePreviewDraft | null>(null);
+  const [offlineCachedByEp, setOfflineCachedByEp] = useState<Record<number, boolean>>({});
   const [scriptSummaryByEp, setScriptSummaryByEp] = useState<Record<number, string>>({});
   const [scriptErrorByEp, setScriptErrorByEp] = useState<Record<number, string>>({});
   const [scriptDrawerEp, setScriptDrawerEp] = useState<PodcastEpisode | null>(null);
@@ -88,6 +193,9 @@ function LibraryHome() {
     degraded?: boolean | null;
     degraded_reason?: string | null;
   }>({});
+  const sourceBtnRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+  const userSelectedSourceRef = useRef(false);
+
   const queryClient = useOptionalQueryClient();
   const summaryQuery = useAppQuery(librarySummaryQuery());
   const summary = summaryQuery.data;
@@ -107,12 +215,142 @@ function LibraryHome() {
     history: summary?.counts?.history,
   };
 
-  const resumed = ready.find(
-    (episode) =>
-      episode.position_seconds > 0 && episode.position_seconds < episode.duration_seconds,
+  const summarySources = summary?.sources;
+  const sourceItems = useMemo<TraceableSourceItem[]>(() => {
+    if (!Array.isArray(summarySources)) return [];
+    return summarySources.map((src) => ({
+      sourceId: src.source_id,
+      kind: src.kind,
+      kindLabel:
+        src.kind === "note"
+          ? english
+            ? "Study Note"
+            : "学习笔记"
+          : src.kind === "project"
+            ? english
+              ? "Project"
+              : "项目摘要"
+            : english
+              ? "Interview Set"
+              : "面经合集",
+      title: src.title,
+      updatedAt: src.updated_at ? String(src.updated_at).slice(0, 10) : "",
+      to:
+        src.to ||
+        (src.kind === "note"
+          ? "/library/materials"
+          : src.kind === "project"
+            ? "/library/projects"
+            : "/library/notes"),
+    }));
+  }, [english, summarySources]);
+
+  const filteredSources = useMemo(() => {
+    const q = sourceQuery.trim().toLowerCase();
+    if (!q) return sourceItems;
+    return sourceItems.filter(
+      (item) =>
+        item.title.toLowerCase().includes(q) ||
+        item.sourceId.toLowerCase().includes(q) ||
+        item.kindLabel.toLowerCase().includes(q),
+    );
+  }, [sourceItems, sourceQuery]);
+
+  const selectedSource = useMemo(
+    () =>
+      filteredSources.find((item) => item.sourceId === selectedSourceId) ??
+      sourceItems.find((item) => item.sourceId === selectedSourceId) ??
+      filteredSources[0] ??
+      null,
+    [filteredSources, selectedSourceId, sourceItems],
   );
-  const episode = resumed ?? ready[0] ?? previewable[0];
-  const episodeHasMp3 = Boolean(episode && episode.status === "ready" && !episode.audio_expired);
+
+  useEffect(() => {
+    const preferred = userSelectedSourceRef.current ? selectedSource : filteredSources[0] ?? null;
+    if (!preferred) return;
+    if (selectedSourceId !== preferred.sourceId) {
+      setSelectedSourceId(preferred.sourceId);
+    }
+    if (!topicTouched && commuteTopicInput !== preferred.title) {
+      setCommuteTopicInput(preferred.title);
+    }
+  }, [commuteTopicInput, filteredSources, selectedSource, selectedSourceId, topicTouched]);
+
+  const selectSource = (item: TraceableSourceItem) => {
+    userSelectedSourceRef.current = true;
+    setSelectedSourceId(item.sourceId);
+    setCommuteTopicInput(item.title);
+    setTopicTouched(false);
+  };
+
+  const handleSourceKeyDown = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
+    if (filteredSources.length === 0) return;
+    let targetIndex = -1;
+    if (event.key === "ArrowDown") {
+      targetIndex = (index + 1) % filteredSources.length;
+    } else if (event.key === "ArrowUp") {
+      targetIndex = (index - 1 + filteredSources.length) % filteredSources.length;
+    } else if (event.key === "Home") {
+      targetIndex = 0;
+    } else if (event.key === "End") {
+      targetIndex = filteredSources.length - 1;
+    }
+    if (targetIndex >= 0) {
+      event.preventDefault();
+      const target = filteredSources[targetIndex];
+      selectSource(target);
+      sourceBtnRefs.current[target.sourceId]?.focus?.();
+    }
+  };
+
+  const projectSourceCount = sourceItems.filter((item) => item.kind === "project").length;
+  const isProjectOnlyLibrary =
+    projectSourceCount > 0 && sourceItems.every((item) => item.kind === "project");
+  const sourcesLoading = summaryLoading;
+
+  const resumed = ready.find(
+    (ep) => ep.position_seconds > 0 && ep.position_seconds < ep.duration_seconds,
+  );
+  const episode = resumed ?? ready[0] ?? previewable[0] ?? allEpisodes[0];
+  const displayedEpisodes = useMemo(() => {
+    const ordered: PodcastEpisode[] = [];
+    const seen = new Set<number>();
+    for (const candidate of [resumed, ...ready, ...allEpisodes]) {
+      if (candidate && !seen.has(candidate.id)) {
+        seen.add(candidate.id);
+        ordered.push(candidate);
+      }
+    }
+    return ordered.slice(0, 4);
+  }, [allEpisodes, ready, resumed]);
+
+  useEffect(() => {
+    if (allEpisodes.length === 0) return;
+    let cancelled = false;
+    void Promise.all(
+      allEpisodes.slice(0, 8).map(async (ep) => {
+        const cached = await isEpisodeCachedOffline(ep.id);
+        return [ep.id, cached] as const;
+      }),
+    ).then((entries) => {
+      if (cancelled) return;
+      setOfflineCachedByEp((prev) => {
+        const next = { ...prev };
+        for (const [id, cached] of entries) {
+          next[id] = cached;
+        }
+        return next;
+      });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [allEpisodes]);
+
+  const episodeTier = episode
+    ? resolvePodcastPlaybackTier(episode, { offlineCached: Boolean(offlineCachedByEp[episode.id]) })
+    : null;
+  const episodeHasMp3 = Boolean(episodeTier?.canPlayAudio);
   const episodeProgress =
     episode && episode.duration_seconds > 0
       ? Math.min(1, Math.max(0, episode.position_seconds / episode.duration_seconds))
@@ -142,26 +380,37 @@ function LibraryHome() {
   const badgeFor = (id: string): { label: string; tone: "pass" | "partial" | "neutral" } | null => {
     if (id === "memory") {
       return coreMemoryCount > 0
-        ? { label: `${coreMemoryCount} 条核心置顶`, tone: "pass" }
-        : { label: "直接编辑", tone: "neutral" };
+        ? {
+            label: english ? `${coreMemoryCount} pinned` : `${coreMemoryCount} 条核心置顶`,
+            tone: "pass",
+          }
+        : { label: text("直接编辑", "Direct edit"), tone: "neutral" };
     }
     if (id === "projects") {
-      return { label: "零落盘扫描", tone: "neutral" };
+      return { label: text("零落盘扫描", "Zero-storage scan"), tone: "neutral" };
     }
     if (id === "questions" && counts.questions != null && counts.questions > 0) {
-      return { label: "已审核题库", tone: "pass" };
+      return { label: text("已审核题库", "Reviewed bank"), tone: "pass" };
     }
     if (id === "notes") {
-      return { label: "智能筛选", tone: "neutral" };
+      return { label: text("智能筛选", "Smart curation"), tone: "neutral" };
     }
     if (id === "materials") {
       if (resumed) {
-        return { label: `${duration(resumed.position_seconds)} 待续听`, tone: "pass" };
+        return {
+          label: english
+            ? `${duration(resumed.position_seconds)} to resume`
+            : `${duration(resumed.position_seconds)} 待续听`,
+          tone: "pass",
+        };
       }
       if (summary && !summaryQuery.error && previewable.length > 0) {
-        return { label: `${previewable.length} 集播客`, tone: "neutral" };
+        return {
+          label: english ? `${previewable.length} episodes` : `${previewable.length} 集播客`,
+          tone: "neutral",
+        };
       }
-      return { label: "笔记 + 播客", tone: "neutral" };
+      return { label: text("笔记 + 播客", "Notes + Podcast"), tone: "neutral" };
     }
     return null;
   };
@@ -172,10 +421,20 @@ function LibraryHome() {
     try {
       const res = await authApi.generateStarterPack({ count: 6, force: true });
       if (res.status === "llm_unconfigured") {
-        setPackMsg(res.message || "请先在设置中配置可用的本地大模型连接。");
-      } else {
         setPackMsg(
-          `已按「${obState?.workspace.target_role || "当前岗位"}」生成并入库 ${res.generated_count} 道专属母题。`,
+          res.message ||
+            text(
+              "请先在设置中配置可用的本地大模型连接。",
+              "Please configure a local AI model in Settings first.",
+            ),
+        );
+      } else {
+        const roleLabel =
+          obState?.workspace.target_role || text("当前岗位", "your target role");
+        setPackMsg(
+          english
+            ? `Generated and saved ${res.generated_count} tailored starter questions for "${roleLabel}".`
+            : `已按「${roleLabel}」生成并入库 ${res.generated_count} 道专属母题。`,
         );
         if (queryClient) {
           invalidateTwinAndLibrary(queryClient);
@@ -184,101 +443,101 @@ function LibraryHome() {
         }
       }
     } catch (err) {
-      setPackMsg(err instanceof Error ? err.message : "生成母题包失败，请稍后重试。");
+      setPackMsg(
+        err instanceof Error
+          ? err.message
+          : text("生成母题包失败，请稍后重试。", "Failed to generate starter pack. Please try again."),
+      );
     } finally {
       setGeneratingPack(false);
     }
   }
 
-  const graphNodes = useMemo(() => {
-    const noteTitles = (summary?.recent_note_titles ?? []).slice(0, 2);
-    const defaults = [
-      {
-        id: "rag",
-        label: noteTitles[0] ? noteTitles[0].slice(0, 12) : "Hybrid RAG 检索",
-        x: 110,
-        y: 64,
-        summary: "稠密向量 + BM25 混合召回、RRF 融合与 HNSW iterative_scan 过滤补偿。",
-        links: ["HNSW 过滤召回衰减", "Cross-Encoder 延迟预算"],
-      },
-      {
-        id: "react",
-        label: noteTitles[1] ? noteTitles[1].slice(0, 12) : "ReAct 工具容错",
-        x: 290,
-        y: 44,
-        summary: "幂等键去重、指数退避 + Jitter、以及不可重试错误快速熔断。",
-        links: ["Outbox 事务投递", "跨端 Ask 审批门禁"],
-      },
-      {
-        id: "outbox",
-        label: "Outbox 幂等状态机",
-        x: 470,
-        y: 68,
-        summary: "核心状态跃迁与外部副作用解耦，防并发重复扣费与双写不一致。",
-        links: ["CAS 乐观锁", "死信恢复队列"],
-      },
-      {
-        id: "judge",
-        label: "Judge-v2 双评委盲评",
-        x: 200,
-        y: 146,
-        summary: "伴学态与考核态评分隔离：仅独立闭卷考与 1/3/7d 复测可调高能力雷达。",
-        links: ["Rubric 锚点", "反壳通脑假核验"],
-      },
-      {
-        id: "edge",
-        label: "Edge-WSS 零上云切片",
-        x: 390,
-        y: 148,
-        summary: "源码 0 字节整仓上云，按需拉取 AST 符号切片并支持手机跨端审批。",
-        links: ["本地源码切片", "厚证据包离线回退"],
-      },
-    ];
-    return defaults;
-  }, [summary?.recent_note_titles]);
-
-  const activeGraphNode = graphNodes[selectedGraphIdx] ?? graphNodes[0];
-
-  async function handleSynthesizeCommutePodcast() {
-    if (synthesizingPodcast) return;
-    setSynthesizingPodcast(true);
+  async function handleSynthesizeCommutePodcast(confirmSaveQuestion = false) {
+    if (synthesizingPodcast || confirmingBankSave) return;
+    if (confirmSaveQuestion) {
+      setConfirmingBankSave(true);
+    } else {
+      setSynthesizingPodcast(true);
+    }
     setPodcastStatus(null);
+    const effectiveTopic =
+      (confirmSaveQuestion ? commutePreviewDraft?.topic : commuteTopicInput.trim()) ||
+      selectedSource?.title ||
+      text("Agent 核心架构薄弱项复盘", "Agent Core Architecture Gap Review");
     try {
-      const res = await api.post<{
-        title?: string;
-        generation_mode?: string | null;
-        degraded?: boolean | null;
-        degraded_reason?: string | null;
-      }>("/podcasts/commute", {
-        topic: activeGraphNode?.label || "Agent 核心架构薄弱项复盘",
+      const res = await api.post<CommuteSynthesizeResponse>("/podcasts/commute", {
+        topic: effectiveTopic,
         duration_minutes: 8,
+        confirm_save_question: confirmSaveQuestion,
       });
       setPodcastDegraded({
         generation_mode: res.generation_mode,
         degraded: res.degraded,
         degraded_reason: res.degraded_reason,
       });
-      setPodcastStatus(
-        `已合成双人通勤播客《${res.title || "面试官 × 架构师：高频追问拆解"}》，可随时离线收听。`,
-      );
-      if (queryClient) {
-        invalidateTwinAndLibrary(queryClient);
+      const resolvedTitle = res.title || effectiveTopic;
+      if (res.requires_bank_confirmation || res.saved_to_bank === false) {
+        setCommutePreviewDraft({
+          topic: effectiveTopic,
+          title: resolvedTitle,
+          script: res.script || res.script_preview || "",
+          script_preview: res.script_preview || (res.script || "").slice(0, 360),
+          tts_configured: Boolean(res.tts_configured),
+          audio_status: res.audio_status || "tts_unconfigured",
+        });
+        setPodcastStatus(
+          english
+            ? `Generated temporary script draft "${resolvedTitle}" (not written to your private bank yet; audio is not synthesized). Confirm below to save.`
+            : `已生成临时讲稿草稿《${resolvedTitle}》，尚未写入私题库，音频未合成。如需归档并加入播客列表，请在下方确认。`,
+        );
       } else {
-        void summaryQuery.refetch();
+        setCommutePreviewDraft(null);
+        const tierMeta = resolvePodcastPlaybackTier(
+          { status: res.status || "draft", audio_expired: false, audio_expires_at: null },
+          { offlineCached: Boolean(res.offline_cached) },
+        );
+        if (tierMeta.tier === "synthesizing_audio") {
+          setPodcastStatus(
+            english
+              ? `Saved "${resolvedTitle}" and queued audio synthesis. Online playback will be available once ready (not cached offline).`
+              : `已保存《${resolvedTitle}》并进入音频合成中，完成后可云端播放（尚未缓存至本机离线）。`,
+          );
+        } else if (tierMeta.tier === "playable_online") {
+          setPodcastStatus(
+            english
+              ? `Saved "${resolvedTitle}" — playable online (not cached offline on this device).`
+              : `已保存《${resolvedTitle}》，当前为云端可播状态（尚未缓存至本机离线）。`,
+          );
+        } else {
+          setPodcastStatus(
+            english
+              ? `Saved script draft "${resolvedTitle}" (audio not synthesized yet; TTS is unconfigured). Transcript only.`
+              : `已保存讲稿草稿《${resolvedTitle}》（未配置语音服务，音频未合成，仅支持阅读逐字稿）。`,
+          );
+        }
+        if (queryClient) {
+          invalidateTwinAndLibrary(queryClient);
+        } else {
+          void summaryQuery.refetch();
+        }
       }
     } catch (err) {
       setPodcastStatus(
         err instanceof Error && err.message
-          ? `合成未完成：${err.message}`
-          : "合成双人通勤播客失败，请先确认已在设置中配置可用模型与语音服务。",
+          ? english
+            ? `Generation failed: ${err.message}`
+            : `合成未完成：${err.message}`
+          : text(
+              "生成通勤播客讲稿失败，请先确认已在设置中配置可用模型。",
+              "Failed to generate commute podcast script. Check your model setup in Settings.",
+            ),
       );
     } finally {
       setSynthesizingPodcast(false);
+      setConfirmingBankSave(false);
     }
   }
-
-  const hasPersonalLibraryContent =
-    (counts.materials ?? 0) > 0 || (counts.notes ?? 0) > 0 || (counts.projects ?? 0) > 0;
 
   const mobileDefensePrompts = [
     {
@@ -327,7 +586,9 @@ function LibraryHome() {
         .catch(() => {
           setScriptErrorByEp((prev) => ({
             ...prev,
-            [ep.id]: english ? "Could not load transcript. Please retry." : "逐字稿读取失败，请稍后重试。",
+            [ep.id]: english
+              ? "Could not load transcript. Please retry."
+              : "逐字稿读取失败，请稍后重试。",
           }));
         });
     };
@@ -354,16 +615,16 @@ function LibraryHome() {
             type="button"
             className="cp-m-pod-gen-btn"
             data-testid="mobile-podcast-generate-btn"
-            disabled={synthesizingPodcast}
-            onClick={() => void handleSynthesizeCommutePodcast()}
+            disabled={synthesizingPodcast || confirmingBankSave}
+            onClick={() => void handleSynthesizeCommutePodcast(false)}
           >
             {synthesizingPodcast
               ? english
                 ? "Generating…"
                 : "生成中…"
               : english
-                ? "+ New Episode"
-                : "+ 生成新集"}
+                ? "+ New Script"
+                : "+ 生成讲稿"}
           </button>
         </div>
 
@@ -373,13 +634,51 @@ function LibraryHome() {
           </small>
         ) : null}
 
+        {commutePreviewDraft ? (
+          <article
+            className="cp-m-swipe-card cp-m-pod-deck-card is-single-card"
+            data-testid="commute-bank-confirmation-banner"
+          >
+            <div className="cp-m-card-top">
+              <span className="cp-m-card-badge">{text("讲稿草稿 · 未入题库", "Script Draft · Unsaved")}</span>
+            </div>
+            <h2 className="cp-m-pod-deck-title">{commutePreviewDraft.title}</h2>
+            <p className="cp-m-pod-deck-meta" data-testid="commute-script-preview">
+              {commutePreviewDraft.script_preview}
+            </p>
+            <div className="cp-m-pod-deck-foot">
+              <button
+                type="button"
+                className="ib-v33-mob-pill-cta is-primary"
+                data-testid="commute-confirm-save-bank-btn"
+                disabled={confirmingBankSave}
+                onClick={() => void handleSynthesizeCommutePodcast(true)}
+              >
+                {confirmingBankSave
+                  ? text("正在保存…", "Saving…")
+                  : text("确认写入私题库", "Save to Private Bank")}
+              </button>
+              <button
+                type="button"
+                className="cp-m-inline-link"
+                data-testid="commute-dismiss-preview-btn"
+                onClick={() => setCommutePreviewDraft(null)}
+              >
+                {text("暂不保存", "Discard")}
+              </button>
+            </div>
+          </article>
+        ) : null}
+
         {podcastsLoading ? (
           <article className="cp-m-swipe-card cp-m-pod-deck-card is-primary is-single-card" aria-busy="true">
             <div className="cp-m-card-top">
               <span className="cp-m-card-badge">{english ? "Commute Audio" : "通勤播客"}</span>
               <span className="cp-m-card-mono">…</span>
             </div>
-            <h2 className="cp-m-pod-deck-title">{english ? "Syncing your podcast library…" : "正在加载你的通勤节目…"}</h2>
+            <h2 className="cp-m-pod-deck-title">
+              {english ? "Syncing your podcast library…" : "正在加载你的通勤节目…"}
+            </h2>
             <p className="cp-m-pod-deck-meta">{english ? "Just a moment." : "稍候片刻即可滑动选听"}</p>
           </article>
         ) : mobileEpisodes.length > 0 ? (
@@ -390,7 +689,10 @@ function LibraryHome() {
             headerRight={null}
           >
             {mobileEpisodes.map((ep, idx) => {
-              const hasMp3 = ep.status === "ready" && !ep.audio_expired;
+              const tierMeta = resolvePodcastPlaybackTier(ep, {
+                offlineCached: Boolean(offlineCachedByEp[ep.id]),
+              });
+              const hasMp3 = tierMeta.canPlayAudio;
               return (
                 <article
                   key={ep.id}
@@ -398,14 +700,11 @@ function LibraryHome() {
                   data-testid={idx === 0 ? "mobile-commute-podcast-card" : `mobile-podcast-card-${ep.id}`}
                 >
                   <div className="cp-m-card-top">
-                    <span className={`cp-m-card-badge${hasMp3 ? " is-online" : ""}`}>
-                      {hasMp3
-                        ? english
-                          ? "Audio Ready"
-                          : "通勤音频"
-                        : english
-                          ? "Script Draft"
-                          : "讲稿待合成"}
+                    <span
+                      className={`cp-m-card-badge${hasMp3 ? " is-online" : ""}`}
+                      data-podcast-tier={tierMeta.tier}
+                    >
+                      {english ? tierMeta.labelEn : tierMeta.labelZh}
                     </span>
                     <span className="cp-m-card-mono cp-tabular">
                       {ep.duration_seconds > 0
@@ -418,7 +717,7 @@ function LibraryHome() {
 
                   <h2 className="cp-m-pod-deck-title">{ep.title}</h2>
                   <p className="cp-m-pod-deck-meta">
-                    {ep.topic || (english ? "Commute Review" : "错题复盘 · 架构追问")}
+                    {tierStatusExplanation(tierMeta, ttsConfigured, english)}
                   </p>
 
                   <div className="cp-m-pod-deck-foot">
@@ -426,21 +725,30 @@ function LibraryHome() {
                       <Link
                         to={`/library/podcasts?episode=${ep.id}`}
                         className="ib-v33-mob-pill-cta is-primary"
-                        data-testid={idx === 0 ? "mobile-podcast-open-player" : `mobile-podcast-open-player-${ep.id}`}
+                        data-testid={
+                          idx === 0
+                            ? "mobile-podcast-open-player"
+                            : `mobile-podcast-open-player-${ep.id}`
+                        }
                       >
                         {ep.position_seconds > 0
                           ? english
                             ? "▶ Resume"
                             : "▶ 继续收听"
-                          : english
-                            ? "▶ Listen"
-                            : "▶ 立即收听"}
+                          : tierMeta.tier === "cached_offline"
+                            ? english
+                              ? "▶ Play Offline"
+                              : "▶ 离线播放"
+                            : english
+                              ? "▶ Stream Online"
+                              : "▶ 在线播放"}
+                      </Link>
+                    ) : tierMeta.tier === "synthesizing_audio" ? (
+                      <Link to="/library/podcasts" className="ib-v33-mob-pill-cta is-primary">
+                        {english ? "Check Progress →" : "查看合成进度 →"}
                       </Link>
                     ) : ttsConfigured ? (
-                      <Link
-                        to="/library/podcasts"
-                        className="ib-v33-mob-pill-cta is-primary"
-                      >
+                      <Link to="/library/podcasts" className="ib-v33-mob-pill-cta is-primary">
                         {english ? "Synthesize Audio →" : "去合成真人音频 →"}
                       </Link>
                     ) : (
@@ -466,33 +774,40 @@ function LibraryHome() {
             })}
           </SwipeCardDeck>
         ) : (
-          <article className="cp-m-swipe-card cp-m-pod-deck-card is-primary is-single-card" data-testid="mobile-commute-podcast-card">
+          <article
+            className="cp-m-swipe-card cp-m-pod-deck-card is-primary is-single-card"
+            data-testid="mobile-commute-podcast-card"
+          >
             <div className="cp-m-card-top">
-              <span className="cp-m-card-badge is-seal">{english ? "Commute Audio" : "双人通勤电台"}</span>
+              <span className="cp-m-card-badge is-seal">
+                {english ? "Script Draft Preview" : "双人通勤电台"}
+              </span>
               <span className="cp-m-card-mono cp-tabular">5-8m</span>
             </div>
             <h2 className="cp-m-pod-deck-title">
               {english
-                ? "Turn recent gaps into a commute episode"
-                : "把近期薄弱项做成一集通勤播客"}
+                ? "Turn recent gaps into a commute script draft"
+                : "把近期薄弱项做成一集通勤讲稿"}
             </h2>
             <p className="cp-m-pod-deck-meta">
-              {english ? "Listen hands-free, then drill aloud." : "路上听透关键追问，下车直接开口练"}
+              {english
+                ? "Generate a transcript draft first; audio requires TTS setup."
+                : "先生成双人讲稿草稿；配置音色后可进一步合成音频"}
             </p>
             <div className="cp-m-pod-deck-foot">
               <button
                 type="button"
                 className="ib-v33-mob-pill-cta is-primary"
                 disabled={synthesizingPodcast}
-                onClick={() => void handleSynthesizeCommutePodcast()}
+                onClick={() => void handleSynthesizeCommutePodcast(false)}
               >
                 {synthesizingPodcast
                   ? english
                     ? "Generating…"
                     : "正在生成…"
                   : english
-                    ? "▶ Generate First Episode"
-                    : "▶ 生成首期播客"}
+                    ? "Generate Script Draft"
+                    : "生成首期讲稿"}
               </button>
               <Link to="/library/podcasts" className="cp-m-inline-link">
                 {english ? "All Episodes →" : "全部播客 →"}
@@ -555,7 +870,9 @@ function LibraryHome() {
                 </button>
               </div>
             ) : (
-              <p className="cp-m-empty-hint">{english ? "Loading transcript…" : "正在读取逐字稿…"}</p>
+              <p className="cp-m-empty-hint">
+                {english ? "Loading transcript…" : "正在读取逐字稿…"}
+              </p>
             )}
           </div>
         </MobileBottomSheet>
@@ -567,23 +884,43 @@ function LibraryHome() {
           testId="mobile-library-hub-sheet"
         >
           <div className="cp-m-more-list cp-m-more-hairline-list">
-            <Link to="/library/questions" className="cp-m-more-row" onClick={() => setMobileLibDrawerOpen(false)}>
+            <Link
+              to="/library/questions"
+              className="cp-m-more-row"
+              onClick={() => setMobileLibDrawerOpen(false)}
+            >
               <span>{english ? "My Question Bank" : "我的题库"}</span>
               <span className="cp-m-more-tag cp-tabular">{counts.questions ?? 0}</span>
             </Link>
-            <Link to="/library/podcasts" className="cp-m-more-row" onClick={() => setMobileLibDrawerOpen(false)}>
+            <Link
+              to="/library/podcasts"
+              className="cp-m-more-row"
+              onClick={() => setMobileLibDrawerOpen(false)}
+            >
               <span>{english ? "All Podcast Episodes" : "全部播客节目"}</span>
               <span className="cp-m-more-tag cp-tabular">{allEpisodes.length}</span>
             </Link>
-            <Link to="/twin" className="cp-m-more-row" onClick={() => setMobileLibDrawerOpen(false)}>
+            <Link
+              to="/twin"
+              className="cp-m-more-row"
+              onClick={() => setMobileLibDrawerOpen(false)}
+            >
               <span>{english ? "Digital Twin & Pitch Scripts" : "数字分身与讲述稿"}</span>
               <span className="cp-m-more-tag cp-tabular">{counts.projects ?? 0}</span>
             </Link>
-            <Link to="/library/materials" className="cp-m-more-row" onClick={() => setMobileLibDrawerOpen(false)}>
+            <Link
+              to="/library/materials"
+              className="cp-m-more-row"
+              onClick={() => setMobileLibDrawerOpen(false)}
+            >
               <span>{english ? "Study Notes & Materials" : "复习笔记与资料"}</span>
               <span className="cp-m-more-tag cp-tabular">{counts.materials ?? 0}</span>
             </Link>
-            <Link to="/library/history" className="cp-m-more-row" onClick={() => setMobileLibDrawerOpen(false)}>
+            <Link
+              to="/library/history"
+              className="cp-m-more-row"
+              onClick={() => setMobileLibDrawerOpen(false)}
+            >
               <span>{english ? "Assessment History" : "评测历史与报告"}</span>
               <span className="cp-m-more-tag cp-tabular">{counts.history ?? 0}</span>
             </Link>
@@ -598,11 +935,12 @@ function LibraryHome() {
       <header className="ib-v32-hub-head ib-v32-library-head">
         <div className="ib-v32-hub-head-left">
           <div className="ib-v32-hub-title-stack">
-            <h1 className="ib-v32-hub-title">{english ? "Bank & Podcast" : "题库与播客"}</h1>
+            <h1 className="ib-v32-hub-title">{text("题库与资料", "Library & Podcasts")}</h1>
             <p className="ib-v32-hub-sub">
-              {english
-                ? "Questions, bi-directional notes, project proof & commute audio"
-                : "沉淀真题、双链错题切片、项目库与双人通勤播客"}
+              {text(
+                "按真实来源编号回查笔记、项目与真题；通勤播客严格区分讲稿与可播放音频状态",
+                "Trace study notes, projects & real questions by unique source ID; clear 4-state commute podcast status",
+              )}
             </p>
           </div>
           <LibraryReelWaveDoodle />
@@ -614,31 +952,39 @@ function LibraryHome() {
             disabled={generatingPack}
             onClick={() => void handleExpandStarterPack()}
           >
-            {generatingPack ? "正在生成…" : "生成岗位母题"}
+            {generatingPack
+              ? text("正在生成…", "Generating…")
+              : text("生成岗位母题", "Generate Starter Pack")}
           </button>
           <ButtonLink to="/library/notes?import=1" primary>
             <Icon name="paperclip" />
-            导入面经
+            {text("导入面经", "Import Notes")}
           </ButtonLink>
         </div>
       </header>
+
       {packMsg && (
         <p className="ial-inset" role="status">
           {packMsg}
         </p>
       )}
+
       <section className="ib-v32-defense-bar" data-testid="library-due-retest-card">
         <div className="ib-v32-defense-left">
-          <strong className="ib-v32-defense-title">今日待复测薄弱项</strong>
-          <span className="ib-v32-status-chip is-ready">1 / 3 / 7 天隔日快测</span>
+          <strong className="ib-v32-defense-title">
+            {text("今日待复测薄弱项", "Today's Due Weak Spots")}
+          </strong>
+          <span className="ib-v32-status-chip is-ready">
+            {text("1 / 3 / 7 天隔日快测", "1 / 3 / 7-Day Spaced Retest")}
+          </span>
         </div>
         <ButtonLink to="/exam" primary>
-          开启 1 分钟复测 →
+          {text("开启 1 分钟复测 →", "Start 1-Min Retest →")}
         </ButtonLink>
       </section>
 
       <div className="ial-library-grid cp-lib-grid-6" data-testid="library-orthogonal-grid">
-        {sections.map(({ id, title, description, unit }) => {
+        {sections.map(({ id, titleZh, titleEn, descriptionZh, descriptionEn, unitZh, unitEn }) => {
           const badge = badgeFor(id);
           return (
             <Link
@@ -659,113 +1005,216 @@ function LibraryHome() {
                   <Icon name="arrow" />
                 )}
               </span>
-              <h2>{title}</h2>
-              <p>{description}</p>
+              <h2>{text(titleZh, titleEn)}</h2>
+              <p>{text(descriptionZh, descriptionEn)}</p>
               <span className="ial-count">
                 <strong className="cp-tabular">{counts[id] ?? "—"}</strong>
-                <small>{counts[id] == null ? (summaryLoading ? "加载中" : "数量暂不可用") : unit}</small>
+                <small>
+                  {counts[id] == null
+                    ? summaryLoading
+                      ? text("加载中", "Loading")
+                      : text("数量暂不可用", "Count unavailable")
+                    : text(unitZh, unitEn)}
+                </small>
               </span>
             </Link>
           );
         })}
       </div>
-      <section className="ib-v5-card" data-testid="library-knowledge-graph">
+
+      {/* Real Personal Materials & Traceable Sources (replaces fake 5-node graph) */}
+      <section className="ib-v5-card" data-testid="library-source-list">
         <div className="ib-v5-section-head">
           <div>
             <span className="ib-v5-kicker">
-              {hasPersonalLibraryContent
-                ? english
-                  ? "Knowledge Causal Graph · Bi-Directional Slices"
-                  : "知识因果关联图谱 · 双链错题切片"
-                : english
-                  ? "Sample Graph · Populates automatically as you add notes & materials"
-                  : "示例图谱 · 沉淀笔记或项目后自动生成你的专属知识图谱"}
+              {text("真实来源回查 · 唯一编号索引", "Traceable Personal Materials · Unique Source IDs")}
             </span>
             <h2 className="ib-v5-section-title">
-              {hasPersonalLibraryContent
-                ? english
-                  ? "Knowledge Causal Graph & Bi-Directional Notes"
-                  : "知识因果关联图谱与错题双链切片"
-                : english
-                  ? "Knowledge Causal Graph (Sample)"
-                  : "知识因果关联图谱与错题双链切片（示例）"}
+              {text("个人资料与可回查来源", "Personal Materials & Traceable Sources")}
             </h2>
+            <p className="ib-v5-section-sub">
+              {text(
+                "按唯一来源编号区分同名或同前缀笔记，支持键盘选择（方向键 / Enter / Space）并直达原文。",
+                "Every note, project, and interview set is distinguished by full title and unique source ID with keyboard selection.",
+              )}
+            </p>
           </div>
-          <ButtonLink to="/library/notes">打开双链笔记与真题库</ButtonLink>
+          <div className="ib-v5-hub-toolbar">
+            <input
+              type="search"
+              className="ib-v5-input"
+              data-testid="library-source-search"
+              aria-label={text("搜索来源标题或编号", "Search source title or ID")}
+              placeholder={text("搜索来源标题或编号…", "Search by title or source ID…")}
+              value={sourceQuery}
+              onChange={(e) => setSourceQuery(e.target.value)}
+            />
+            <ButtonLink to="/library/materials">
+              {text("管理资料库", "Open Materials")}
+            </ButtonLink>
+          </div>
         </div>
-        <div className="ib-v5-grid-2">
-          <div className="cp-tb-svg-scroll">
-            <svg
-              viewBox="0 0 580 200"
-              width="100%"
-              height="190"
-              role="img"
-              aria-label={english ? "Knowledge Causal Graph" : "知识因果关联图谱"}
-            >
-              <line x1="110" y1="64" x2="290" y2="44" stroke="var(--cp-border-strong)" strokeWidth="1.25" />
-              <line x1="290" y1="44" x2="470" y2="68" stroke="var(--cp-border-strong)" strokeWidth="1.25" />
-              <line x1="110" y1="64" x2="200" y2="146" stroke="var(--cp-border-strong)" strokeWidth="1.25" />
-              <line x1="290" y1="44" x2="200" y2="146" stroke="var(--cp-border-strong)" strokeWidth="1.25" />
-              <line x1="290" y1="44" x2="390" y2="148" stroke="var(--cp-border-strong)" strokeWidth="1.25" />
-              <line x1="470" y1="68" x2="390" y2="148" stroke="var(--cp-border-strong)" strokeWidth="1.25" />
-              {graphNodes.map((node, idx) => {
-                const active = idx === selectedGraphIdx;
-                return (
-                  <g
-                    key={node.id}
-                    onClick={() => setSelectedGraphIdx(idx)}
-                    style={{ cursor: "pointer" }}
-                  >
-                    <rect
-                      x={node.x - 74}
-                      y={node.y - 18}
-                      width="148"
-                      height="36"
-                      rx="8"
-                      fill={active ? "var(--cp-accent-solid)" : "var(--cp-bg-elevated)"}
-                      stroke={active ? "var(--cp-accent-solid)" : "var(--cp-border-strong)"}
-                      strokeWidth="1.25"
-                    />
-                    <text
-                      x={node.x}
-                      y={node.y + 4}
-                      textAnchor="middle"
-                      fontSize="11.5"
-                      fontWeight="600"
-                      fill={active ? "var(--cp-text-on-accent)" : "var(--cp-text-primary)"}
-                    >
-                      {node.label}
-                    </text>
-                  </g>
-                );
-              })}
-            </svg>
-          </div>
-          <div className="ib-v5-card">
-            <div className="ib-v5-section-head">
-              <strong>{activeGraphNode?.label}</strong>
-              <span className="ib-v5-prov-badge is-code">
-                {hasPersonalLibraryContent
-                  ? english
-                    ? "Knowledge Causal Graph"
-                    : "知识因果关联图谱"
-                  : english
-                    ? "Sample Node"
-                    : "示例节点"}
-              </span>
-            </div>
-            <p className="ib-v5-section-sub">{activeGraphNode?.summary}</p>
+
+        {isProjectOnlyLibrary ? (
+          <p className="ib-v5-section-sub" data-testid="library-source-project-only-note">
+            {english
+              ? `Showing ${projectSourceCount} project source(s) only. No study notes or interview sets have been imported yet.`
+              : `当前仅加载 ${projectSourceCount} 项项目库来源，尚未导入学习笔记或面经合集。`}
+          </p>
+        ) : null}
+
+        {sourcesLoading ? (
+          <p role="status" className="ib-v5-section-sub">
+            {text("正在加载个人资料来源…", "Loading personal sources…")}
+          </p>
+        ) : sourceItems.length === 0 ? (
+          <div className="ial-inset" data-testid="library-source-empty">
+            <p style={{ margin: "0 0 10px" }}>
+              {text(
+                "当前资料库为空，暂无学习笔记、项目档案或面经合集。导入你的真实资料后，即可在此按来源编号回查并生成通勤讲稿。",
+                "Your personal library is currently empty. Import study notes, projects, or interview sets below to trace real sources and generate commute scripts.",
+              )}
+            </p>
             <div className="ib-v5-hub-toolbar">
-              {(activeGraphNode?.links ?? []).map((lnk) => (
-                <span key={lnk} className="ib-v5-prov-badge is-rubric">
-                  ↔ {lnk}
-                </span>
-              ))}
+              <ButtonLink to="/library/materials" primary>
+                {text("上传 / 新建学习笔记", "Add Study Materials")}
+              </ButtonLink>
+              <ButtonLink to="/library/notes?import=1">
+                {text("导入面经真题", "Import Interview Notes")}
+              </ButtonLink>
+              <ButtonLink to="/library/projects">
+                {text("导入项目档案", "Import Projects")}
+              </ButtonLink>
             </div>
           </div>
+        ) : filteredSources.length === 0 ? (
+          <p className="ib-v5-section-sub" data-testid="library-source-no-match">
+            {text("没有匹配当前关键词的来源条目。", "No personal sources match your search query.")}
+          </p>
+        ) : (
+          <ul
+            className="ial-list"
+            role="list"
+            aria-label={text("可回查来源列表", "Traceable sources list")}
+            style={{ listStyle: "none", padding: 0, margin: "12px 0 0", display: "flex", flexDirection: "column", gap: "8px" }}
+          >
+            {filteredSources.map((item, idx) => {
+              const isSelected = selectedSource?.sourceId === item.sourceId;
+              return (
+                <li
+                  key={item.sourceId}
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    gap: "12px",
+                    padding: "8px 12px",
+                    borderRadius: "10px",
+                    border: isSelected
+                      ? "1.5px solid var(--cp-accent-solid)"
+                      : "1px solid var(--cp-border-default)",
+                    background: isSelected ? "var(--cp-bg-subtle)" : "var(--cp-bg-surface)",
+                  }}
+                >
+                  <button
+                    ref={(el) => {
+                      sourceBtnRefs.current[item.sourceId] = el;
+                    }}
+                    type="button"
+                    data-testid={`library-source-item-${item.sourceId}`}
+                    data-source-id={item.sourceId}
+                    aria-pressed={isSelected}
+                    onClick={() => selectSource(item)}
+                    onKeyDown={(ev) => handleSourceKeyDown(ev, idx)}
+                    style={{
+                      flex: "1 1 auto",
+                      display: "flex",
+                      alignItems: "center",
+                      gap: "10px",
+                      flexWrap: "wrap",
+                      background: "transparent",
+                      border: 0,
+                      padding: "4px 2px",
+                      textAlign: "left",
+                      cursor: "pointer",
+                      color: "var(--cp-text-primary)",
+                    }}
+                  >
+                    <span className="cp-tabular ib-v5-prov-badge is-code">{item.sourceId}</span>
+                    <span className="cp-lib-badge cp-lib-badge-neutral">{item.kindLabel}</span>
+                    <strong style={{ fontWeight: isSelected ? 600 : 500 }}>{item.title}</strong>
+                    {item.updatedAt ? (
+                      <small className="cp-tabular" style={{ color: "var(--cp-text-muted)" }}>
+                        {item.updatedAt}
+                      </small>
+                    ) : null}
+                  </button>
+                  <Link
+                    to={item.to}
+                    data-testid={`library-source-link-${item.sourceId}`}
+                    className="ial-button"
+                    style={{ flexShrink: 0 }}
+                  >
+                    {text("查看原文 →", "Inspect Source →")}
+                  </Link>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+
+        {/* Selected source + editable commute topic bar */}
+        <div
+          className="ial-inset"
+          style={{
+            marginTop: "14px",
+            display: "flex",
+            flexWrap: "wrap",
+            alignItems: "center",
+            gap: "10px",
+          }}
+        >
+          <span
+            className="cp-tabular ib-v5-prov-badge is-rubric"
+            data-testid="commute-selected-source"
+          >
+            {selectedSource
+              ? english
+                ? `Selected source: ${selectedSource.sourceId}`
+                : `已选素材：${selectedSource.sourceId}`
+              : text("自定义主题（未选定素材）", "Custom topic (no source selected)")}
+          </span>
+          <input
+            type="text"
+            className="ib-v5-input"
+            data-testid="commute-topic-input"
+            aria-label={text("通勤播客主题（可编辑）", "Editable commute podcast topic")}
+            placeholder={text(
+              "输入或微调通勤播客主题…",
+              "Enter or refine commute podcast topic…",
+            )}
+            value={commuteTopicInput}
+            onChange={(e) => {
+              setCommuteTopicInput(e.target.value);
+              setTopicTouched(true);
+            }}
+            style={{ flex: "1 1 280px", minWidth: "200px" }}
+          />
+          <button
+            type="button"
+            className="ial-button ial-primary"
+            data-testid="library-synthesize-commute-podcast-btn"
+            disabled={synthesizingPodcast || confirmingBankSave}
+            onClick={() => void handleSynthesizeCommutePodcast(false)}
+          >
+            {synthesizingPodcast
+              ? text("正在生成讲稿…", "Generating Script…")
+              : text("生成通勤讲稿", "Generate Commute Script")}
+          </button>
         </div>
       </section>
 
+      {/* Strict 4-State Commute Podcast Studio */}
       <section
         className="ial-panel ial-library-podcast cp-lib-podcast-bar"
         data-testid="library-commute-podcast-studio"
@@ -777,84 +1226,218 @@ function LibraryHome() {
           testId="library-podcast-degraded-banner"
         />
         <header>
-          <h2>
-            <Icon name="podcasts" tile />
-            继续通勤播客 · 双人电台（面试官追问 × 架构师拆解）
-          </h2>
+          <div>
+            <h2>
+              <Icon name="podcasts" tile />
+              {text(
+                "继续通勤播客 · 讲稿与音频四态",
+                "Commute Podcast · 4-State Script & Audio",
+              )}
+            </h2>
+            <p className="ib-v5-section-sub" style={{ margin: "4px 0 0" }}>
+              {text(
+                "严格区分「讲稿草稿」「音频合成中」「云端可播」「本机已缓存」；未确认前不写入正式私题库。",
+                "Strictly distinguishes Script Draft, Synthesizing Audio, Playable Online, and Cached Offline; temporary scripts require explicit confirmation before saving to your private bank.",
+              )}
+            </p>
+          </div>
           <div className="ib-v5-hub-toolbar">
             <small className="cp-tabular">
-              {resumed ? "上次听到 " + duration(resumed.position_seconds) : ""}
+              {resumed
+                ? english
+                  ? `Last played ${duration(resumed.position_seconds)}`
+                  : `上次听到 ${duration(resumed.position_seconds)}`
+                : ""}
             </small>
-            <button
-              type="button"
-              className="ial-button"
-              data-testid="library-synthesize-commute-podcast-btn"
-              disabled={synthesizingPodcast}
-              onClick={() => void handleSynthesizeCommutePodcast()}
-            >
-              {synthesizingPodcast ? "正在合成双人电台…" : "一键合成今日通勤播客"}
-            </button>
+            <ButtonLink to="/library/podcasts">
+              {text("全部节目 →", "All Episodes →")}
+            </ButtonLink>
           </div>
         </header>
+
         {podcastStatus ? (
-          <p className="ib-v5-section-sub" role="status">
+          <p className="ib-v5-section-sub" role="status" data-testid="commute-podcast-status">
             {podcastStatus}
           </p>
         ) : null}
-        {episode && !summaryQuery.error ? (
-          <div className="ial-podcast-home-row cp-lib-podcast-row">
-            <div className="cp-lib-wave-wrap">
-              <LiveWaveform
-                playing={false}
-                bars={18}
-                progress={episodeProgress}
-                ariaLabel={`${episode.title} 播放进度`}
-              />
-            </div>
-            <div>
-              <strong>{episode.title}</strong>
-              <small className="cp-tabular">
-                {[
-                  episode.topic,
-                  episode.duration_seconds > 0
-                    ? duration(episode.duration_seconds)
-                    : "双人播客文稿已就绪",
-                ]
-                  .filter(Boolean)
-                  .join(" · ")}
+        {commutePreviewDraft ? (
+          <div
+            className="ial-inset"
+            data-testid="commute-bank-confirmation-banner"
+            style={{
+              display: "flex",
+              flexDirection: "column",
+              gap: "10px",
+              marginBottom: "12px",
+              border: "1px solid var(--cp-status-partial-border, var(--cp-border-strong))",
+            }}
+          >
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "10px", flexWrap: "wrap" }}>
+              <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+                <span className="cp-lib-badge cp-lib-badge-neutral" data-podcast-tier="script_draft">
+                  {text("讲稿草稿", "Script Draft")}
+                </span>
+                <strong>{commutePreviewDraft.title}</strong>
+              </div>
+              <small style={{ color: "var(--cp-text-secondary)" }}>
+                {text(
+                  "临时预览 · 尚未写入私题库 · 音频未合成",
+                  "Preview only · Not saved to private bank · Audio not synthesized",
+                )}
               </small>
-              {!episodeHasMp3 && scriptSummaryByEp[episode.id] ? (
-                <p className="ib-v5-section-sub" style={{ marginTop: 4 }}>
-                  {scriptSummaryByEp[episode.id].slice(0, 118)}
-                  {scriptSummaryByEp[episode.id].length > 118 ? "…" : ""}
-                </p>
-              ) : null}
             </div>
+            <p className="ib-v5-section-sub" style={{ margin: 0 }}>
+              {text(
+                "已生成临时讲稿预览，尚未写入私题库。如需归档进个人题库并保存至播客列表，请手动确认：",
+                "A temporary script draft has been generated without modifying your private question bank. Confirm below if you want to save it:",
+              )}
+            </p>
+            <pre
+              data-testid="commute-script-preview"
+              style={{
+                margin: 0,
+                padding: "10px 12px",
+                borderRadius: "8px",
+                background: "var(--cp-bg-canvas)",
+                whiteSpace: "pre-wrap",
+                fontSize: "12.5px",
+                lineHeight: 1.55,
+                maxHeight: "220px",
+                overflowY: "auto",
+              }}
+            >
+              {commutePreviewDraft.script || commutePreviewDraft.script_preview}
+            </pre>
             <div className="ib-v5-hub-toolbar">
-              {!episodeHasMp3 && !ttsConfigured ? (
-                <Link
-                  to="/settings?tab=models&focus=tts"
-                  className="ib-v5-btn ib-v5-btn--primary"
-                  data-testid="library-podcast-setup-tts-btn"
-                >
-                  {english ? "Setup Natural Voice →" : "去配置真人音色 →"}
-                </Link>
-              ) : null}
-              <ButtonLink to={`/library/podcasts?episode=${episode.id}`} primary={episodeHasMp3 || ttsConfigured}>
-                {episodeHasMp3 ? (resumed ? "继续听" : "播放这集") : ttsConfigured ? "去合成音频" : "查看完整文稿"}
-              </ButtonLink>
+              <button
+                type="button"
+                className="ial-button ial-primary"
+                data-testid="commute-confirm-save-bank-btn"
+                disabled={confirmingBankSave}
+                onClick={() => void handleSynthesizeCommutePodcast(true)}
+              >
+                {confirmingBankSave
+                  ? text("正在写入私题库…", "Saving to Private Bank…")
+                  : text("确认写入私题库", "Save to Private Bank")}
+              </button>
+              <button
+                type="button"
+                className="ial-button"
+                data-testid="commute-dismiss-preview-btn"
+                disabled={confirmingBankSave}
+                onClick={() => setCommutePreviewDraft(null)}
+              >
+                {text("暂不保存", "Discard Preview")}
+              </button>
             </div>
+          </div>
+        ) : null}
+
+        {displayedEpisodes.length > 0 && !summaryQuery.error ? (
+          <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+            {displayedEpisodes.map((ep, idx) => {
+              const tierMeta = resolvePodcastPlaybackTier(ep, {
+                offlineCached: Boolean(offlineCachedByEp[ep.id]),
+              });
+              const epPlayable = tierMeta.canPlayAudio;
+              const epProgress =
+                ep.duration_seconds > 0
+                  ? Math.min(1, Math.max(0, ep.position_seconds / ep.duration_seconds))
+                  : 0;
+              return (
+                <div
+                  key={ep.id}
+                  className="ial-podcast-home-row cp-lib-podcast-row"
+                  data-testid={`library-podcast-row-${ep.id}`}
+                >
+                  {idx === 0 ? (
+                    <div className="cp-lib-wave-wrap">
+                      <LiveWaveform
+                        playing={false}
+                        bars={18}
+                        progress={epProgress}
+                        ariaLabel={
+                          english
+                            ? `${ep.title} playback progress`
+                            : `${ep.title} 播放进度`
+                        }
+                      />
+                    </div>
+                  ) : null}
+                  <div>
+                    <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+                      <span
+                        className={`cp-lib-badge ${tierBadgeToneClass(tierMeta.tier)}`}
+                        data-testid={`podcast-tier-badge-${ep.id}`}
+                        data-podcast-tier={tierMeta.tier}
+                      >
+                        {english ? tierMeta.labelEn : tierMeta.labelZh}
+                      </span>
+                      <strong>{ep.title}</strong>
+                    </div>
+                    <small className="cp-tabular">
+                      {[
+                        ep.topic,
+                        ep.duration_seconds > 0 ? duration(ep.duration_seconds) : null,
+                        tierStatusExplanation(tierMeta, ttsConfigured, english),
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </small>
+                    {idx === 0 && !epPlayable && scriptSummaryByEp[ep.id] ? (
+                      <p className="ib-v5-section-sub" style={{ marginTop: 4 }}>
+                        {scriptSummaryByEp[ep.id].slice(0, 118)}
+                        {scriptSummaryByEp[ep.id].length > 118 ? "…" : ""}
+                      </p>
+                    ) : null}
+                  </div>
+                  <div className="ib-v5-hub-toolbar">
+                    {tierMeta.tier === "script_draft" && !ttsConfigured ? (
+                      <Link
+                        to="/settings?tab=models&focus=tts"
+                        className="ib-v5-btn ib-v5-btn--primary"
+                        data-testid={
+                          idx === 0
+                            ? "library-podcast-setup-tts-btn"
+                            : `library-podcast-setup-tts-btn-${ep.id}`
+                        }
+                      >
+                        {text("去配置真人音色 →", "Setup Natural Voice →")}
+                      </Link>
+                    ) : null}
+                    <ButtonLink
+                      to={`/library/podcasts?episode=${ep.id}`}
+                      primary={epPlayable || (tierMeta.tier === "script_draft" && ttsConfigured)}
+                    >
+                      {tierMeta.tier === "cached_offline"
+                        ? text("离线播放", "Play Offline")
+                        : tierMeta.tier === "playable_online"
+                          ? resumed && resumed.id === ep.id
+                            ? text("继续云端听", "Resume Online")
+                            : text("云端播放", "Play Online")
+                          : tierMeta.tier === "synthesizing_audio"
+                            ? text("查看进度", "View Progress")
+                            : ttsConfigured
+                              ? text("去合成音频", "Synthesize Audio")
+                              : text("查看完整文稿", "Read Transcript")}
+                    </ButtonLink>
+                  </div>
+                </div>
+              );
+            })}
           </div>
         ) : (
           <div className="ial-toolbar">
             <small>
               {summaryQuery.error
-                ? "节目库暂不可用"
+                ? text("节目库暂不可用", "Podcast library unavailable")
                 : summaryLoading
-                  ? "正在读取节目…"
-                  : "暂无可播放节目"}
+                  ? text("正在读取节目…", "Loading episodes…")
+                  : text("暂无播客节目", "No podcast episodes yet")}
             </small>
-            <ButtonLink to="/library/podcasts">打开播客库</ButtonLink>
+            <ButtonLink to="/library/podcasts">
+              {text("打开播客库", "Open Podcast Library")}
+            </ButtonLink>
           </div>
         )}
       </section>
@@ -863,12 +1446,13 @@ function LibraryHome() {
 }
 
 export default function Library() {
+  const english = useLocale() === "en";
   const { section } = useParams();
   if (section === "podcasts") {
     return (
       <div className="ial-page" key={getWorkspace() + ":podcasts"}>
         <Link className="ial-back" to="/library">
-          返回资料库 <Icon name="chevron" />
+          {english ? "Back to Library" : "返回资料库"} <Icon name="chevron" />
         </Link>
         <Materials initialTab="podcasts" />
       </div>
@@ -881,7 +1465,7 @@ export default function Library() {
       {selected ? (
         <>
           <Link className="ial-back" to="/library">
-            返回资料库 <Icon name="chevron" />
+            {english ? "Back to Library" : "返回资料库"} <Icon name="chevron" />
           </Link>
           <selected.Component />
         </>

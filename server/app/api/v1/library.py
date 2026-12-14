@@ -168,18 +168,80 @@ async def get_library_summary(
         )
         or 0
     )
-    recent_note_titles = list(
-        (
-            await session.scalars(
-                select(StudyNote.title)
-                .select_from(StudyNote)
-                .join(StudyNoteVersion, StudyNoteVersion.id == StudyNote.current_version_id)
-                .where(StudyNote.workspace_id == ws.id)
-                .order_by(StudyNote.updated_at.desc(), StudyNote.id.desc())
-                .limit(2)
+    recent_note_rows = (
+        await session.execute(
+            select(StudyNote.id, StudyNote.title, StudyNote.updated_at)
+            .select_from(StudyNote)
+            .join(StudyNoteVersion, StudyNoteVersion.id == StudyNote.current_version_id)
+            .where(StudyNote.workspace_id == ws.id)
+            .order_by(StudyNote.updated_at.desc(), StudyNote.id.desc())
+            .limit(20)
+        )
+    ).all()
+    recent_note_titles = [
+        str(note_title) for _note_id, note_title, _updated in recent_note_rows[:2] if note_title
+    ]
+
+    project_rows = (
+        await session.execute(
+            select(Project.id, Project.name, Project.last_scanned_at, Project.created_at)
+            .where(
+                Project.workspace_id == ws.id,
+                Project.archived_at.is_(None),
             )
-        ).all()
-    )
+            .order_by(Project.created_at.desc(), Project.id.desc())
+            .limit(20)
+        )
+    ).all()
+
+    sources: list[dict[str, str]] = []
+    for note_id, note_title, note_updated in recent_note_rows:
+        sources.append(
+            {
+                "source_id": f"NOTE-{note_id}",
+                "kind": "note",
+                "title": str(note_title or f"学习笔记 #{note_id}"),
+                "updated_at": note_updated.date().isoformat() if note_updated else "",
+                "to": f"/library/materials?note={note_id}",
+            }
+        )
+    for proj_id, proj_name, proj_scanned, proj_created in project_rows:
+        proj_ts = proj_scanned or proj_created
+        sources.append(
+            {
+                "source_id": f"PROJ-{proj_id}",
+                "kind": "project",
+                "title": str(proj_name or f"项目 #{proj_id}"),
+                "updated_at": proj_ts.date().isoformat() if proj_ts else "",
+                "to": "/library/projects",
+            }
+        )
+    seen_set_ids: set[str] = set()
+    for meta in import_metas:
+        for item in (meta or {}).get("interview_sets") or []:
+            if not isinstance(item, dict):
+                continue
+            raw_sid = str(item.get("id") or "").strip()
+            if not raw_sid or raw_sid in seen_set_ids:
+                continue
+            seen_set_ids.add(raw_sid)
+            sources.append(
+                {
+                    "source_id": f"SET-{raw_sid}",
+                    "kind": "set",
+                    "title": str(
+                        item.get("title")
+                        or item.get("project_name")
+                        or f"面经合集 {raw_sid}"
+                    ),
+                    "updated_at": "",
+                    "to": "/library/notes",
+                }
+            )
+            if len(seen_set_ids) >= 20:
+                break
+        if len(seen_set_ids) >= 20:
+            break
 
     podcast_rows = await session.execute(
         podcast_library.episode_rows(ws.id).order_by(
@@ -220,6 +282,7 @@ async def get_library_summary(
             "history": int(history_count),
         },
         "recent_note_titles": recent_note_titles,
+        "sources": sources,
         "audio_capabilities": audio_capabilities,
         "podcasts": {
             "episodes": episodes,

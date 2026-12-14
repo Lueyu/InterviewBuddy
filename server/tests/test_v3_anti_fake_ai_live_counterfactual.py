@@ -767,12 +767,29 @@ async def test_keyless_no_silent_fallback_silent_dreaming_conflict_and_podcast_n
     assert wf is not None and {"synthesize", "list"} <= set(wf.actions.keys())
 
     synth_op = wf.actions["synthesize"]
-    pod_degraded = await synth_op.handler(
+    pod_preview = await synth_op.handler(
         db_session,
         ctx,
         synth_op.args_model(topic="Outbound WSS 断线重连与 KV Cache 保活", host_mode="dual", language="zh"),
     )
+    assert pod_preview["ok"] is True
+    assert pod_preview["saved_to_bank"] is False
+    assert pod_preview["requires_bank_confirmation"] is True
+    assert pod_preview["client_effects"] == []
+    _assert_degraded_provenance(pod_preview, "podcast_degraded_preview")
+
+    pod_degraded = await synth_op.handler(
+        db_session,
+        ctx,
+        synth_op.args_model(
+            topic="Outbound WSS 断线重连与 KV Cache 保活",
+            host_mode="dual",
+            language="zh",
+            confirm_save_question=True,
+        ),
+    )
     assert pod_degraded["ok"] is True
+    assert pod_degraded["saved_to_bank"] is True
     _assert_degraded_provenance(pod_degraded, "podcast_degraded")
     assert pod_degraded["client_effects"] == [{"type": "refresh_podcasts"}]
 
@@ -784,7 +801,12 @@ async def test_keyless_no_silent_fallback_silent_dreaming_conflict_and_podcast_n
         pod_live = await synth_op.handler(
             db_session,
             ctx,
-            synth_op.args_model(topic="Tree-sitter 符号切片与单工具前缀缓存命中率", host_mode="dual", language="zh"),
+            synth_op.args_model(
+                topic="Tree-sitter 符号切片与单工具前缀缓存命中率",
+                host_mode="dual",
+                language="zh",
+                confirm_save_question=True,
+            ),
         )
         assert pod_live["ok"] is True
         _assert_live_provenance(pod_live, "podcast_live")

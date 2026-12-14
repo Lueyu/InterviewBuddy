@@ -1,0 +1,142 @@
+"""Canonical in-app route manifest shared by `ui_navigate` and frontend parity tests (IB-31 / B-01)."""
+from __future__ import annotations
+
+import re
+from urllib.parse import parse_qsl, urlencode, urlsplit
+
+ALLOWED_ROUTE_PREFIXES: tuple[str, ...] = (
+    "/chat",
+    "/exam",
+    "/twin",
+    "/library",
+    "/plugins",
+    "/settings",
+    "/dev/telemetry",
+    "/onboarding",
+    "/docs",
+    "/welcome",
+)
+
+LEGACY_REDIRECTS: dict[str, str] = {
+    "/settings/twin": "/twin",
+    "/settings/devices": "/settings?tab=devices",
+    "/competency": "/twin",
+}
+
+ALLOWED_SETTINGS_TABS: tuple[str, ...] = (
+    "models",
+    "devices",
+    "appearance",
+    "account",
+    "diagnostics",
+)
+
+ALLOWED_SETTINGS_FOCUS: tuple[str, ...] = ("llm", "asr", "tts", "voice")
+
+ALLOWED_SETTINGS_QUERY_KEYS: tuple[str, ...] = ("tab", "focus", "voice", "testLlm")
+
+GUARDED_ROUTES: tuple[str, ...] = (
+    "/dev/telemetry",
+    "/settings?tab=diagnostics",
+    "/settings/admin",
+)
+
+_GUARDED_PREFIXES: tuple[str, ...] = ("/dev/telemetry", "/settings/admin")
+_UNSAFE_CHARS_RE = re.compile(r"[\s\x00-\x1f\\]")
+_BOOL_FLAG_VALUES = frozenset({"1", "0", "true", "false"})
+
+
+def has_safe_internal_route_syntax(target: str) -> bool:
+    """Reject empty, external, protocol-relative, traversal, or control-character targets."""
+    if not target or not target.startswith("/") or target.startswith("//"):
+        return False
+    if ".." in target or _UNSAFE_CHARS_RE.search(target):
+        return False
+    low = target.lower()
+    if low.startswith(("/http:", "/https:", "/javascript:", "/data:")):
+        return False
+    return True
+
+
+def normalize_legacy_route(target: str) -> str:
+    """Rewrite legacy compatibility paths to canonical targets while preserving extra query/fragment."""
+    parsed = urlsplit(target)
+    norm_path = parsed.path.rstrip("/") or "/"
+    replacement = LEGACY_REDIRECTS.get(norm_path)
+    if replacement is None:
+        return target
+
+    dest = urlsplit(replacement)
+    dest_pairs = parse_qsl(dest.query, keep_blank_values=True)
+    dest_keys = {k for k, _ in dest_pairs}
+    extra_pairs = [
+        (k, v)
+        for k, v in parse_qsl(parsed.query, keep_blank_values=True)
+        if k not in dest_keys
+    ]
+    merged_query = urlencode([*dest_pairs, *extra_pairs])
+    fragment = dest.fragment or parsed.fragment
+    out = dest.path
+    if merged_query:
+        out = f"{out}?{merged_query}"
+    if fragment:
+        out = f"{out}#{fragment}"
+    return out
+
+
+def is_allowed_route_prefix(target: str) -> bool:
+    """Return True if the path portion matches the canonical route allowlist."""
+    path_only = urlsplit(target).path
+    if path_only == "/":
+        return True
+    return any(
+        path_only == pfx or path_only.startswith(f"{pfx}/")
+        for pfx in ALLOWED_ROUTE_PREFIXES
+    )
+
+
+def validate_settings_query(target: str) -> tuple[bool, str | None]:
+    """Validate `/settings` query parameters against canonical tab/focus/flag allowlists."""
+    parsed = urlsplit(target)
+    path_only = parsed.path.rstrip("/") or "/"
+    if path_only != "/settings" or not parsed.query:
+        return True, None
+
+    pairs = parse_qsl(parsed.query, keep_blank_values=True)
+    allowed_keys = set(ALLOWED_SETTINGS_QUERY_KEYS)
+    for key, raw_val in pairs:
+        if key not in allowed_keys:
+            return (
+                False,
+                f"不支持的设置参数 {key!r}，允许参数为：{', '.join(ALLOWED_SETTINGS_QUERY_KEYS)}",
+            )
+        val = raw_val.strip().lower()
+        if key == "tab" and val not in ALLOWED_SETTINGS_TABS:
+            return (
+                False,
+                f"不支持的设置分页 tab={raw_val!r}，允许值为：{', '.join(ALLOWED_SETTINGS_TABS)}",
+            )
+        if key == "focus" and val not in ALLOWED_SETTINGS_FOCUS:
+            return (
+                False,
+                f"不支持的设置定位参数 focus={raw_val!r}，允许值为：{', '.join(ALLOWED_SETTINGS_FOCUS)}",
+            )
+        if key in {"voice", "testLlm"} and val not in _BOOL_FLAG_VALUES:
+            return (
+                False,
+                f"设置开关参数 {key}={raw_val!r} 仅支持 1/0/true/false",
+            )
+    return True, None
+
+
+def is_guarded_route(target: str) -> bool:
+    """Return True if `target` points to an owner/developer-only diagnostic or admin route."""
+    parsed = urlsplit(target)
+    path_only = parsed.path.rstrip("/") or "/"
+    if any(path_only == pfx or path_only.startswith(f"{pfx}/") for pfx in _GUARDED_PREFIXES):
+        return True
+    if path_only == "/settings":
+        for key, raw_val in parse_qsl(parsed.query, keep_blank_values=True):
+            if key == "tab" and raw_val.strip().lower() == "diagnostics":
+                return True
+    return False

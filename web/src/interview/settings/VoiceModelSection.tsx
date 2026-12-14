@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api } from "../../api/client";
 import { useLocale } from "../../i18n";
 import {
@@ -15,10 +15,24 @@ interface VoiceModelSectionProps {
   defaultFocus?: "tts" | "asr" | null;
 }
 
-export function VoiceModelSection({ isDemo }: VoiceModelSectionProps) {
+export function VoiceModelSection({ isDemo, defaultFocus = null }: VoiceModelSectionProps) {
   const locale = useLocale();
   const isEn = locale === "en";
   const t = (zh: string, en: string) => (isEn ? en : zh);
+  const ttsBlockRef = useRef<HTMLDivElement | null>(null);
+  const asrBlockRef = useRef<HTMLDivElement | null>(null);
+  const ttsKeyRef = useRef<HTMLInputElement | null>(null);
+  const asrKeyRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    if (defaultFocus === "tts") {
+      ttsBlockRef.current?.scrollIntoView?.({ behavior: "smooth", block: "nearest" });
+      ttsKeyRef.current?.focus?.();
+    } else if (defaultFocus === "asr") {
+      asrBlockRef.current?.scrollIntoView?.({ behavior: "smooth", block: "nearest" });
+      asrKeyRef.current?.focus?.();
+    }
+  }, [defaultFocus]);
 
   const initialVault = readLocalByokVault();
 
@@ -58,6 +72,8 @@ export function VoiceModelSection({ isDemo }: VoiceModelSectionProps) {
     if (p.model) setTtsModel(p.model);
     if (p.voice) setTtsVoice(p.voice);
     if (p.voiceSecondary) setTtsVoiceSecondary(p.voiceSecondary);
+    const savedTts = readLocalByokVault().tts;
+    setTtsKey(savedTts && savedTts.provider === p.id ? savedTts.api_key : "");
     setTtsMsg(null);
   };
 
@@ -66,6 +82,8 @@ export function VoiceModelSection({ isDemo }: VoiceModelSectionProps) {
     setAsrProvider(p.id);
     if (p.baseUrl) setAsrBaseUrl(p.baseUrl);
     if (p.model) setAsrModel(p.model);
+    const savedAsr = readLocalByokVault().asr;
+    setAsrKey(savedAsr && savedAsr.provider === p.id ? savedAsr.api_key : "");
     setAsrMsg(null);
   };
 
@@ -170,7 +188,13 @@ export function VoiceModelSection({ isDemo }: VoiceModelSectionProps) {
   return (
     <div className="lms-disclosure-body" data-testid="voice-local-byok-section">
       {/* TTS */}
-      <div className="lms-voice-block" id="tts">
+      <div
+        ref={ttsBlockRef}
+        className="lms-voice-block"
+        id="tts"
+        data-testid="voice-tts-block"
+        data-focused={defaultFocus === "tts" ? "true" : undefined}
+      >
         <div className="lms-step-head">
           <span className="lms-step-title">
             {t("播客与面试官真人音色 (TTS)", "Podcast & Interviewer Voice (TTS)")}
@@ -196,6 +220,7 @@ export function VoiceModelSection({ isDemo }: VoiceModelSectionProps) {
           <div className="lms-field">
             <label htmlFor="lms-tts-key">TTS API Key</label>
             <input
+              ref={ttsKeyRef}
               id="lms-tts-key"
               type="password"
               className="lms-input"
@@ -274,7 +299,13 @@ export function VoiceModelSection({ isDemo }: VoiceModelSectionProps) {
       </div>
 
       {/* ASR */}
-      <div className="lms-voice-block" id="asr">
+      <div
+        ref={asrBlockRef}
+        className="lms-voice-block"
+        id="asr"
+        data-testid="voice-asr-block"
+        data-focused={defaultFocus === "asr" ? "true" : undefined}
+      >
         <div className="lms-step-head">
           <span className="lms-step-title">
             {t("云端语音转写 (ASR)", "Speech Recognition (ASR)")}
@@ -300,6 +331,7 @@ export function VoiceModelSection({ isDemo }: VoiceModelSectionProps) {
           <div className="lms-field">
             <label htmlFor="lms-asr-key">ASR API Key</label>
             <input
+              ref={asrKeyRef}
               id="lms-asr-key"
               type="password"
               className="lms-input"

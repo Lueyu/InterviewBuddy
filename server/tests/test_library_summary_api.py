@@ -241,6 +241,12 @@ async def test_library_summary_aggregates_counts_notes_and_podcasts_with_isolati
             assert counts["history"] == 1
 
             assert set(body["recent_note_titles"]) == {"Hybrid RAG 调优", "Outbox 幂等设计"}
+            source_ids = {s["source_id"] for s in body["sources"]}
+            assert f"NOTE-{note1.id}" in source_ids
+            assert f"NOTE-{note2.id}" in source_ids
+            assert any(s["kind"] == "project" and s["title"] == "Active Proj" for s in body["sources"])
+            assert "SET-s1" in source_ids and "SET-s2" in source_ids
+            assert not any(s["title"] == "Other Proj" for s in body["sources"])
             assert body["audio_capabilities"] == {"tts_configured": False, "asr_configured": False}
             assert len(body["podcasts"]["episodes"]) == 2
             assert body["podcasts"]["playlists"] == []
@@ -293,13 +299,19 @@ async def test_library_summary_endpoint_unit_payload_shape(monkeypatch):
                     ("WorkingFocus", "short_term", "ACTIVE"),
                     ("Preference", "long_term", "DISMISSED"),
                 ]),
+                _FakeResult([
+                    (11, "RAG 调优", None),
+                    (12, "Outbox 幂等", None),
+                ]),
+                _FakeResult([
+                    (21, "Agent Gateway", None, None),
+                ]),
                 _FakeResult([("row1",), ("row2",)]),
             ]
             self._scalar_calls = [2, 15, 3, 4]
             self._scalars_calls = [
                 _FakeResult([{"archived": False}, {"archived": True}, None]),
-                _FakeResult([{"interview_sets": [{"id": "s1"}, {"id": "s2"}]}]),
-                _FakeResult(["RAG 调优", "Outbox 幂等"]),
+                _FakeResult([{"interview_sets": [{"id": "s1", "title": "字节一面"}, {"id": "s2"}]}]),
             ]
 
         async def execute(self, _stmt):
@@ -351,6 +363,7 @@ async def test_library_summary_endpoint_unit_payload_shape(monkeypatch):
         "history": 4,
     }
     assert out["recent_note_titles"] == ["RAG 调优", "Outbox 幂等"]
+    assert [s["source_id"] for s in out["sources"]] == ["NOTE-11", "NOTE-12", "PROJ-21", "SET-s1", "SET-s2"]
     assert out["audio_capabilities"] == {"tts_configured": True, "asr_configured": False}
     assert len(out["podcasts"]["episodes"]) == 2
 

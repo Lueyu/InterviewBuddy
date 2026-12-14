@@ -17,13 +17,86 @@ export function episodeLanguageLabel(episode: PodcastEpisode) {
 }
 
 export const episodeStatus = {
-  generating: "正在生成讲稿",
-  draft: "待确认讲稿",
-  synthesizing: "正在合成音频",
-  ready: "可播放",
+  generating: "讲稿草稿（生成中）",
+  draft: "讲稿草稿",
+  synthesizing: "音频合成中",
+  ready: "云端可播",
   script_failed: "讲稿生成失败",
-  audio_failed: "音频合成失败",
+  audio_failed: "音频合成失败（仅讲稿）",
 } satisfies Record<PodcastEpisode["status"], string>;
+
+export const PODCAST_OFFLINE_CACHE_NAME = "ib-podcast-audio-v1";
+
+export type PodcastPlaybackTier =
+  | "script_draft"
+  | "synthesizing_audio"
+  | "playable_online"
+  | "cached_offline";
+
+export interface PodcastPlaybackTierMeta {
+  tier: PodcastPlaybackTier;
+  labelZh: string;
+  labelEn: string;
+  tone: "draft" | "synthesizing" | "online" | "offline";
+  canPlayAudio: boolean;
+}
+
+export function resolvePodcastPlaybackTier(
+  episode: Pick<PodcastEpisode, "status" | "audio_expired" | "audio_expires_at">,
+  opts: { offlineCached?: boolean } = {},
+): PodcastPlaybackTierMeta {
+  if (episode.status === "synthesizing") {
+    return {
+      tier: "synthesizing_audio",
+      labelZh: "音频合成中",
+      labelEn: "Synthesizing Audio",
+      tone: "synthesizing",
+      canPlayAudio: false,
+    };
+  }
+  const playable =
+    episode.status === "ready" &&
+    !isEpisodeAudioExpired(episode as PodcastEpisode);
+  if (playable && opts.offlineCached === true) {
+    return {
+      tier: "cached_offline",
+      labelZh: "本机已缓存",
+      labelEn: "Cached Offline",
+      tone: "offline",
+      canPlayAudio: true,
+    };
+  }
+  if (playable) {
+    return {
+      tier: "playable_online",
+      labelZh: "云端可播",
+      labelEn: "Playable Online",
+      tone: "online",
+      canPlayAudio: true,
+    };
+  }
+  return {
+    tier: "script_draft",
+    labelZh: "讲稿草稿",
+    labelEn: "Script Draft",
+    tone: "draft",
+    canPlayAudio: false,
+  };
+}
+
+export async function isEpisodeCachedOffline(episodeId: number): Promise<boolean> {
+  try {
+    const cacheStorage = (globalThis as { caches?: CacheStorage }).caches;
+    if (!cacheStorage || typeof cacheStorage.open !== "function") return false;
+    const cache = await cacheStorage.open(PODCAST_OFFLINE_CACHE_NAME);
+    const matchApi = await cache.match(`/api/v1/podcasts/episodes/${episodeId}/audio`);
+    if (matchApi) return true;
+    const matchRel = await cache.match(`/podcasts/episodes/${episodeId}/audio`);
+    return Boolean(matchRel);
+  } catch {
+    return false;
+  }
+}
 
 export const familiarityLabel = {
   unmarked: "未标记",

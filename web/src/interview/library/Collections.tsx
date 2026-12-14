@@ -1341,11 +1341,21 @@ export function Materials({ initialTab = "notes" }: { initialTab?: "notes" | "po
   );
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState("recent");
-  const [opened, setOpened] = useState<number>();
+  const noteParam = params.get("note");
+  const parsedNoteId =
+    noteParam && /^\d+$/.test(noteParam) ? Number.parseInt(noteParam, 10) : undefined;
+  const [opened, setOpened] = useState<number | undefined>(parsedNoteId);
 
   useEffect(() => {
     if (urlRequestsPodcasts) setTab("podcasts");
   }, [urlRequestsPodcasts]);
+
+  useEffect(() => {
+    if (parsedNoteId !== undefined) {
+      setTab("notes");
+      setOpened(parsedNoteId);
+    }
+  }, [parsedNoteId]);
 
   const resource = useRead<Items<StudyNoteSummary>>(
     tab === "notes" ? "/study/notes?" + new URLSearchParams({ q: query.trim() }) : null,
