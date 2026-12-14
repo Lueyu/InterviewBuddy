@@ -1,7 +1,6 @@
 """Declarative Tier-A CapabilityPlugin registration for the Project domain (`PROJECT_PLUGIN`)."""
 from __future__ import annotations
 
-from datetime import datetime, timezone
 import logging
 from typing import Any
 
@@ -15,7 +14,7 @@ from app.domains.project.card_import import import_project_card
 from app.domains.project.code_bridge import ProjectCodeSourceBridge
 from app.domains.project.context import project_kind, project_profile
 from app.domains.project.ephemeral_scanner import scan_external_project_url
-from app.domains.project.import_persistence import upsert_scanned_project_and_memories
+from app.domains.project.import_persistence import archive_project, upsert_scanned_project_and_memories
 from app.domains.project.source_ingest import (
     classify_project_source_url,
     extract_projects_from_text,
@@ -148,6 +147,7 @@ async def import_url_op(session: AsyncSession, ctx: Any, params: Any, *, commit:
             "suggestions": list(dossier.get("fallback_actions") or ["请直接粘贴正文或使用浏览器插件导入"]),
         }
     provider = str(dossier.get("provider") or "portfolio")
+    created_ids: list[int] = []
     project, mems = await upsert_scanned_project_and_memories(
         session,
         ws,
@@ -157,6 +157,8 @@ async def import_url_op(session: AsyncSession, ctx: Any, params: Any, *, commit:
         repo=str(dossier.get("repo") or ""),
         kind=provider,
         name_override=args.name,
+        commit=commit,
+        created_ids=created_ids,
     )
     await session.flush()
     return {
@@ -164,7 +166,8 @@ async def import_url_op(session: AsyncSession, ctx: Any, params: Any, *, commit:
         "project_id": project.id,
         "summary": f"已导入项目档案：{project.name}",
         "target_ref": f"project:{project.id}",
-        "before": {"project_ids": [project.id]},
+        "before": {"project_ids": created_ids},
+        "undo_supported": bool(created_ids),
         "after": {**_serialize_project(project), "memories_count": len(mems)},
         "client_effects": [{"type": "refresh_context"}],
     }
@@ -192,15 +195,17 @@ async def import_text_op(session: AsyncSession, ctx: Any, params: Any) -> dict[s
             repo_url="",
             kind=str(d.get("provider") or args.source_platform),
             name_override=args.name if len(dossiers) == 1 else None,
+            commit=False,
+            created_ids=created_ids,
         )
-        created_ids.append(proj.id)
         views.append(_serialize_project(proj))
     await session.flush()
     return {
         "ok": True,
-        "project_id": created_ids[0],
-        "summary": f"已导入 {len(views)} 个项目档案：{views[0]['name']}",
-        "target_ref": f"project:{created_ids[0]}",
+        "project_id": views[0]["id"],
+        "summary": f"已处理 {len(views)} 个项目档案，新增 {len(created_ids)} 个。",
+        "target_ref": f"project:{views[0]['id']}",
+        "undo_supported": bool(created_ids),
         "before": {"project_ids": created_ids},
         "after": {"projects": views},
         "client_effects": [{"type": "refresh_context"}],
@@ -209,12 +214,8 @@ async def import_text_op(session: AsyncSession, ctx: Any, params: Any) -> dict[s
 
 async def undo_import_project(session: AsyncSession, ctx: Any, before: dict[str, Any]) -> dict[str, Any]:
     ws_id = _ws_id(ctx)
-    now = datetime.now(timezone.utc)
     for pid in before.get("project_ids") or []:
-        row = await session.scalar(select(Project).where(Project.id == int(pid), Project.workspace_id == ws_id))
-        if row is not None:
-            row.archived_at = now
-    await session.flush()
+        await archive_project(session, ws_id, int(pid))
     return {"ok": True, "client_effects": [{"type": "refresh_context"}]}
 
 

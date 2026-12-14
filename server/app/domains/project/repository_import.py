@@ -113,6 +113,7 @@ async def import_repository(session: AsyncSession, ctx: Any, ws: Workspace, args
             "interview_probes": list(res_data.get("interview_probes") or []),
             "memories": list(res_data.get("memories") or []),
         }
+        created_ids: list[int] = []
         project, mems = await upsert_scanned_project_and_memories(
             session,
             ws,
@@ -124,6 +125,7 @@ async def import_repository(session: AsyncSession, ctx: Any, ws: Workspace, args
             name_override=args.name,
             project_id=getattr(ctx, "target_import_project_id", None),
             commit=False,
+            created_ids=created_ids,
         )
         proj_id = int(project.id)
         after_payload = {**serialize(project), "memories_count": len(mems)}
@@ -178,7 +180,8 @@ async def import_repository(session: AsyncSession, ctx: Any, ws: Workspace, args
             "commit_sha": commit_sha,
             "summary": summary_text,
             "target_ref": f"project:{proj_id}",
-            "before": {"project_ids": [proj_id]},
+            "before": {"project_ids": created_ids},
+            "undo_supported": bool(created_ids),
             "after": after_payload,
             "client_effects": [{"type": "refresh_context"}],
         }

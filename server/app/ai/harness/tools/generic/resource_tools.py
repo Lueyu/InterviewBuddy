@@ -304,6 +304,7 @@ async def propose_resource_change_tool(
 
     audit_id: int | None = None
     ui_card = res_dict.pop("_ui_config_card", None)
+    can_undo = op_spec.undo is not None and res_dict.get("undo_supported") is not False
     if op_spec.undo is not None and res_dict.get("ok", True):
         summary_text = str(res_dict.get("summary") or op_spec.description or f"{res_kind.kind}.{op_spec.name}")
         before_data = res_dict.get("before") if isinstance(res_dict.get("before"), dict) else dumped_params
@@ -324,7 +325,7 @@ async def propose_resource_change_tool(
                 "before": before_data,
             },
             after=after_data,
-            undo_supported=True,
+            undo_supported=can_undo,
         )
         audit_id = audit_row.id
         if ui_card is None:
@@ -332,7 +333,7 @@ async def propose_resource_change_tool(
                 **decision.to_card_payload(),
                 "card_kind": "receipt",
                 "audit_id": audit_id,
-                "undo_supported": True,
+                "undo_supported": can_undo,
                 "before_summary": summarize_value(before_data),
                 "after_summary": summarize_value(after_data),
                 "message": summary_text,
@@ -350,7 +351,7 @@ async def propose_resource_change_tool(
     }
     if audit_id is not None:
         out["audit_id"] = audit_id
-        out["undo_supported"] = True
+        out["undo_supported"] = can_undo
     if ui_card is not None:
         out["_ui_config_card"] = ui_card
     if client_effects:

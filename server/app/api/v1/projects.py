@@ -5,13 +5,12 @@ from uuid import uuid4
 
 from fastapi import APIRouter, Body, Depends, File, Form, HTTPException, UploadFile
 from pydantic import BaseModel, ConfigDict, Field, field_validator
-from sqlalchemy import func, select, text
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.platform.i18n.core import message as localized_message
 from app.api.deps import get_workspace
 from app.db import get_session
-from app.models.memory import MemoryItem
 from app.models.project import Project, ProjectFinding, ProjectScan
 from app.models.project_resume import ProjectResumeDraft
 from app.models.workspace import Workspace
@@ -114,7 +113,7 @@ async def _get_project(session: AsyncSession, ws: Workspace, project_id: int) ->
         await session.execute(select(Project).where(Project.id == project_id, Project.workspace_id == ws.id, Project.archived_at.is_(None)))
     ).scalar_one_or_none()
     if not p:
-        raise HTTPException(status_code=404, detail=f"project {project_id} not found")
+        raise HTTPException(status_code=404, detail="项目不存在或已归档。")
     return p
 
 
@@ -237,7 +236,7 @@ async def update_project_profile(
         Project.id == project_id, Project.workspace_id == ws.id,
     ).with_for_update())).scalar_one_or_none()
     if p is None:
-        raise HTTPException(status_code=404, detail=f"project {project_id} not found")
+        raise HTTPException(status_code=404, detail="项目不存在或已归档。")
     changes = {key: value.strip() for key, value in body.profile.model_dump(exclude_unset=True).items()}
     meta = p.meta or {}
     p.meta = {**meta, "profile": {**project_profile(p), **changes},
@@ -253,27 +252,10 @@ async def delete_project(
     ws: Workspace = Depends(get_workspace),
     session: AsyncSession = Depends(get_session),
 ):
-    from app.models import AnalysisStep, MemoryItem, ProjectAnalysis
-    from app.domains.project.jobs import OPEN
-    from app.domains.project.memory import lock_project_memories
-    await session.execute(text('SELECT pg_advisory_xact_lock(20261117, 0)'))
-    await lock_project_memories(session, ws.id)
-    p = await _get_project(session, ws, project_id)
-    memories=(await session.scalars(select(MemoryItem).where(MemoryItem.workspace_id==ws.id,
-        MemoryItem.meta['project_id'].as_integer()==project_id))).all()
-    for memory in memories:
-        if memory.status in ('ACTIVE','PENDING_REVIEW'):memory.status = 'SUPERSEDED'
-        memory.revision += 1
-        memory.meta = {**(memory.meta or {}), 'project_deleted': True}
-    p.archived_at = datetime.now(timezone.utc)
-    p.pending_update = None
-    runs=(await session.scalars(select(ProjectAnalysis).where(ProjectAnalysis.project_id==p.id,
-        ProjectAnalysis.status.in_(OPEN)).with_for_update())).all()
-    for run in runs:
-        run.status='CANCELLED'
-        steps=(await session.scalars(select(AnalysisStep).where(AnalysisStep.run_id==run.id,AnalysisStep.status!='SUCCEEDED'))).all()
-        for step in steps:
-            step.status='CANCELLED';step.fencing_token+=1;step.lease_owner=None;step.lease_expires_at=None
+    from app.domains.project.import_persistence import archive_project
+
+    if not await archive_project(session, ws.id, project_id):
+        raise HTTPException(status_code=404, detail="项目不存在或已归档。")
     await session.commit()
     return {"deleted": True, "id": project_id}
 

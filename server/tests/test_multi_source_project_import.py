@@ -369,3 +369,29 @@ async def test_paste_separates_same_title_and_memory_slots_but_repeating_is_idem
     assert "调用链追溯" in first.meta["description"]
     assert "异步核账" in second.meta["description"]
     assert len(await active_project_memories(db_session, test_workspace.id, first.id)) == len(original)
+
+
+@pytest.mark.asyncio
+async def test_undo_text_paste_archives_only_new_projects_and_retires_related_memories(db_session, test_workspace):
+    from types import SimpleNamespace
+    from app.domains.project.memory import active_project_memories
+    from app.domains.project.plugin import import_text_op, undo_import_project
+    from app.models import Project
+
+    ctx = SimpleNamespace(workspace_id=test_workspace.id)
+    params = {"pasted_text": "项目名称：月桂队列\n我负责服务端入队和去重，队列溢出有告警。"}
+    original = await import_text_op(db_session, ctx, params)
+    pid = original["project_id"]
+    again = await import_text_op(db_session, ctx, params)
+    assert again["project_id"] == pid
+    assert original["undo_supported"] and not again["undo_supported"]
+    assert not again["before"]["project_ids"]
+    await undo_import_project(db_session, ctx, again["before"])
+    assert (await db_session.get(Project, pid)).archived_at is None
+    assert await active_project_memories(db_session, test_workspace.id, pid)
+    await undo_import_project(db_session, ctx, original["before"])
+    assert (await db_session.get(Project, pid)).archived_at is not None
+    assert not await active_project_memories(db_session, test_workspace.id, pid)
+    restored = await import_text_op(db_session, ctx, params)
+    assert restored["project_id"] != pid
+    assert await active_project_memories(db_session, test_workspace.id, restored["project_id"])

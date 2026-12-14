@@ -12,7 +12,7 @@ from app.domains.project.context import project_kind, project_profile
 from app.domains.project.memory import lock_project_memories
 from app.domains.project.runtime_cfg import CONSENT_VERSION, has_paired_device, model_fingerprint, runtime_config, settings_for
 from app.domains.project.scheduler import versions
-from app.models import AnalysisStep, MemoryItem, Project, Workspace
+from app.models import AnalysisStep, MemoryItem, Project, ProjectAnalysis, Workspace
 
 
 async def upsert_scanned_project_and_memories(
@@ -27,6 +27,7 @@ async def upsert_scanned_project_and_memories(
     kind: str = "ephemeral_upload",
     name_override: str | None = None,
     commit: bool = True,
+    created_ids: list[int] | None = None,
 ) -> tuple[Project, list[dict]]:
     if dossier.get("fetch_status") and dossier["fetch_status"] not in {"live", "live_edge"}:
         raise ValueError("FETCH_FAILED: unsuccessful imports cannot replace projects or create memories")
@@ -155,6 +156,8 @@ async def upsert_scanned_project_and_memories(
         )
         session.add(p)
         await session.flush()
+        if created_ids is not None:
+            created_ids.append(p.id)
     else:
         p.name = project_name[:255]
         if repo_url:
@@ -240,6 +243,41 @@ async def upsert_scanned_project_and_memories(
     if commit:
         await session.commit()
     return p, memories_updated
+
+
+async def archive_project(session: AsyncSession, workspace_id: int, project_id: int) -> bool:
+    """Use the same memory and lease fences for user archive and import undo."""
+    await session.execute(text("SELECT pg_advisory_xact_lock(20261117, 0)"))
+    await lock_project_memories(session, workspace_id)
+    project = await session.scalar(select(Project).where(
+        Project.id == project_id, Project.workspace_id == workspace_id, Project.archived_at.is_(None),
+    ))
+    if project is None:
+        return False
+    memories = await session.scalars(select(MemoryItem).where(
+        MemoryItem.workspace_id == workspace_id, MemoryItem.meta["project_id"].as_integer() == project_id,
+    ))
+    for memory in memories:
+        if memory.status in (MemoryItem.STATUS_ACTIVE, MemoryItem.STATUS_CANDIDATE, "PENDING_REVIEW"):
+            memory.status = MemoryItem.STATUS_SUPERSEDED
+        memory.revision += 1
+        memory.meta = {**(memory.meta or {}), "project_deleted": True}
+    project.archived_at = datetime.now(timezone.utc)
+    project.pending_update = None
+    runs = await session.scalars(select(ProjectAnalysis).where(
+        ProjectAnalysis.project_id == project_id, ProjectAnalysis.status.in_(project_jobs.OPEN),
+    ).with_for_update())
+    for run in runs:
+        run.status = "CANCELLED"
+        steps = await session.scalars(select(AnalysisStep).where(
+            AnalysisStep.run_id == run.id, AnalysisStep.status != "SUCCEEDED",
+        ))
+        for step in steps:
+            step.status = "CANCELLED"
+            step.fencing_token += 1
+            step.lease_owner = step.lease_expires_at = None
+    await session.flush()
+    return True
 
 
 async def enqueue_deep_repo_analysis_domain(

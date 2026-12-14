@@ -251,6 +251,7 @@ async def _commit_generic_invocation(
             raise HTTPException(status_code=422, detail=str(exc)) from exc
         effects = _collect_effects(res, getattr(op_spec, "client_effect", None))
         audit_id: int | None = None
+        can_undo = op_spec.undo is not None and not (isinstance(res, Mapping) and res.get("undo_supported") is False)
         if op_spec.undo is not None and not (isinstance(res, Mapping) and res.get("status") == "error"):
             before_snap = dict(res.get("before") or {}) if isinstance(res, Mapping) else {}
             after_snap = dict(res.get("after") or {}) if isinstance(res, Mapping) else {}
@@ -273,14 +274,14 @@ async def _commit_generic_invocation(
                     "before": before_snap,
                 },
                 after={"op": op_spec.name, "after": after_snap},
-                undo_supported=True,
+                undo_supported=can_undo,
             )
             audit_id = audit.id
         out = dict(res) if isinstance(res, Mapping) else {"ok": True, "result": res}
         out["client_effects"] = effects
         if audit_id is not None:
             out["audit_id"] = audit_id
-            out["undo_supported"] = True
+            out["undo_supported"] = can_undo
         return out
 
     wf_name = str(args.get("workflow") or "").strip()
