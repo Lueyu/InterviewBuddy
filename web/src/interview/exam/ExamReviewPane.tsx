@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { api, normalizeError } from "../../api/client";
+import { invalidateExamState } from "../../query/client";
 import ShadowJudgePanel from "../../components/ShadowJudgePanel";
 import { canInspectPromptDiagnostics, useWorkspaceSession } from "../../components/WorkspaceLogin";
 import { ErrorNotice, type ErrorLike } from "../kit/ErrorNotice";
@@ -196,6 +197,7 @@ function ReviewPane({
     setError(null);
     try {
       await api.post(`/exams/${examId}/rescore`);
+      invalidateExamState();
       setRevision((v) => v + 1);
     } catch (failure) {
       setError(normalizeError(failure, errorMessage(failure)));
@@ -229,6 +231,7 @@ function ReviewPane({
         duration_minutes: 10,
         skill_key: skillKey || undefined,
       });
+      invalidateExamState();
       if (created?.id) {
         navigate(examHref(created.id, false, origin));
         return;

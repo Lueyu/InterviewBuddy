@@ -1,9 +1,11 @@
-import { useCallback, useEffect, useState } from "react";
+import { useState } from "react";
 import {
   runtimeApi,
   type ArchiveSessionsPayload,
   type StorageQuotaPayload,
 } from "../../api/runtime";
+import { useAppQuery, useOptionalQueryClient } from "../../query/client";
+import { queryKeys, storageQuotaQuery } from "../../query/keys";
 
 const CATEGORY_LABELS: ReadonlyArray<{ key: string; label: string }> = [
   { key: "knowledge_documents", label: "资料文档" },
@@ -22,50 +24,46 @@ function formatBytes(bytes: number): string {
 }
 
 export function StorageQuotaCard() {
-  const [quota, setQuota] = useState<StorageQuotaPayload | null>(null);
-  const [loading, setLoading] = useState(true);
+  const queryClient = useOptionalQueryClient();
+  const quotaQuery = useAppQuery(storageQuotaQuery());
+  const [quotaOverride, setQuotaOverride] = useState<StorageQuotaPayload | null>(null);
+  const quota = quotaOverride ?? quotaQuery.data ?? null;
+  const loading = quotaQuery.isPending && !quota;
   const [archiving, setArchiving] = useState(false);
   const [archiveResult, setArchiveResult] = useState<ArchiveSessionsPayload | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const error =
+    actionError ??
+    (quotaQuery.error
+      ? quotaQuery.error instanceof Error
+        ? quotaQuery.error.message
+        : "无法获取账号存储配额"
+      : null);
 
-  const loadQuota = useCallback(async (signal?: AbortSignal) => {
-    setLoading(true);
-    setError(null);
-    try {
-      const res = await runtimeApi.storageQuota(signal);
-      if (!signal?.aborted) {
-        setQuota(res);
-      }
-    } catch (err) {
-      if (!signal?.aborted) {
-        setError(err instanceof Error ? err.message : "无法获取账号存储配额");
-      }
-    } finally {
-      if (!signal?.aborted) {
-        setLoading(false);
-      }
-    }
-  }, []);
-
-  useEffect(() => {
-    const ac = new AbortController();
-    void loadQuota(ac.signal);
-    return () => ac.abort();
-  }, [loadQuota]);
+  const loadQuota = async () => {
+    setActionError(null);
+    setQuotaOverride(null);
+    await quotaQuery.refetch();
+  };
 
   const handleArchive = async () => {
     setArchiving(true);
-    setError(null);
+    setActionError(null);
     try {
       const res = await runtimeApi.archiveSessions(2);
       setArchiveResult(res);
       if (res.quota) {
-        setQuota(res.quota);
+        if (queryClient) {
+          queryClient.setQueryData(queryKeys.storageQuota(), res.quota);
+          setQuotaOverride(null);
+        } else {
+          setQuotaOverride(res.quota);
+        }
       } else {
         await loadQuota();
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : "归档旧会话失败");
+      setActionError(err instanceof Error ? err.message : "归档旧会话失败");
     } finally {
       setArchiving(false);
     }

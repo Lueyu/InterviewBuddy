@@ -1,9 +1,11 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { AlertTriangle, Check, ChevronDown, Cpu } from "lucide-react";
 import { authApi } from "../../api/auth";
 import { api, workspaceStorageKey } from "../../api/client";
 import { useWorkspaceSession } from "../../components/WorkspaceLogin";
+import { useAppQuery, useOptionalQueryClient } from "../../query/client";
+import { settingsModelsQuery } from "../../query/keys";
 import { subscribeLocalByok } from "../settings/localByokVault";
 import { useLocale } from "../../i18n";
 import type { ModelCapabilities, ModelOption } from "./model";
@@ -179,10 +181,17 @@ export function ModelPickerButton({
   const { isOwner } = useWorkspaceSession();
   const storageKey = workspaceStorageKey(`cp-chat-model:${sessionId ?? "new"}`);
 
+  const queryClient = useOptionalQueryClient();
   const [open, setOpen] = useState(false);
-  const [models, setModels] = useState<ModelOption[]>([]);
-  const [loaded, setLoaded] = useState(false);
-  const [reloadTick, setReloadTick] = useState(0);
+  const [legacyFallback, setLegacyFallback] = useState<{
+    models: ModelOption[];
+    defaultId: string | null;
+    done: boolean;
+  }>({ models: [], defaultId: null, done: false });
+  const [selectionTick, setSelectionTick] = useState(0);
+
+  const modelsQuery = useAppQuery(settingsModelsQuery<RawModelsRegistryResponse>());
+  const { refetch: refetchModels } = modelsQuery;
 
   const wrapRef = useRef<HTMLDivElement>(null);
   const onSelectModelRef = useRef(onSelectModel);
@@ -190,15 +199,34 @@ export function ModelPickerButton({
   const selectedModelRef = useRef(selectedModel);
   selectedModelRef.current = selectedModel;
 
+  const normalizedRegistry = useMemo(
+    () => (modelsQuery.data ? normalizeModelList(modelsQuery.data) : null),
+    [modelsQuery.data],
+  );
+
+  const models = normalizedRegistry ? normalizedRegistry.models : legacyFallback.models;
+  const defaultModelId = normalizedRegistry
+    ? normalizedRegistry.defaultModelId
+    : legacyFallback.defaultId;
+  const loaded = Boolean(normalizedRegistry) || legacyFallback.done;
+
   useEffect(() => {
     if (typeof window === "undefined") return;
-    const onContextChanged = () => setReloadTick((n) => n + 1);
+    const onContextChanged = () => {
+      if (!queryClient) {
+        void refetchModels();
+      }
+      setSelectionTick((n) => n + 1);
+    };
     const onModelUpdated = (ev: Event) => {
       const detail = (ev as CustomEvent<{ modelId?: string }>).detail;
       if (detail && typeof detail.modelId === "string") {
         writeStoredModel(storageKey, detail.modelId);
       }
-      setReloadTick((n) => n + 1);
+      if (!queryClient) {
+        void refetchModels();
+      }
+      setSelectionTick((n) => n + 1);
     };
     window.addEventListener("interview-context-changed", onContextChanged);
     window.addEventListener("cp-chat-model-updated", onModelUpdated);
@@ -208,82 +236,79 @@ export function ModelPickerButton({
       window.removeEventListener("cp-chat-model-updated", onModelUpdated);
       unsubByok();
     };
-  }, [storageKey]);
+  }, [storageKey, queryClient, refetchModels]);
 
+  // Fallback to legacy endpoint ONLY if /settings/models errored
   useEffect(() => {
+    if (!modelsQuery.isError) return;
     let active = true;
     const ctrl = typeof AbortController !== "undefined" ? new AbortController() : undefined;
-
-    const loadModels = async () => {
+    const loadLegacy = async () => {
       let resolvedList: ModelOption[] = [];
       let defaultId: string | null = null;
-      let registryLoaded = false;
       try {
-        const reg = await api.get<RawModelsRegistryResponse>("/settings/models", ctrl?.signal);
-        registryLoaded = true;
-        const norm = normalizeModelList(reg);
-        resolvedList = norm.models;
-        defaultId = norm.defaultModelId;
-      } catch {
-        // Fallback below only when v5 registry endpoint is unavailable
-      }
-
-      if (!registryLoaded && resolvedList.length === 0) {
-        try {
-          const legacy: RawLegacyLlmResponse | null = isOwner
-            ? await api.get<RawLegacyLlmResponse>("/settings/llm", ctrl?.signal)
-            : await authApi.workspaceLlm();
-          if (legacy?.model) {
-            const prov = legacy.provider || "default";
-            const entry: ModelOption = {
-              id: `${prov}::${legacy.model}`,
-              model: legacy.model,
-              label: legacy.model,
-              provider_id: prov,
-              provider: prov,
-              provider_name: prov,
-              enabled: true,
-              has_key: Boolean(legacy.api_key_set ?? legacy.active),
-              capabilities: inferModelCapabilities(legacy.model),
-            };
-            resolvedList = [entry];
-            defaultId = entry.id;
-          }
-        } catch {
-          // Graceful empty state without owner-only 403 noise
+        const legacy: RawLegacyLlmResponse | null = isOwner
+          ? await api.get<RawLegacyLlmResponse>("/settings/llm", ctrl?.signal)
+          : await authApi.workspaceLlm();
+        if (legacy?.model) {
+          const prov = legacy.provider || "default";
+          const entry: ModelOption = {
+            id: `${prov}::${legacy.model}`,
+            model: legacy.model,
+            label: legacy.model,
+            provider_id: prov,
+            provider: prov,
+            provider_name: prov,
+            enabled: true,
+            has_key: Boolean(legacy.api_key_set ?? legacy.active),
+            capabilities: inferModelCapabilities(legacy.model),
+          };
+          resolvedList = [entry];
+          defaultId = entry.id;
         }
+      } catch {
+        // Graceful empty state without owner-only 403 noise
       }
-
-      if (!active) return;
-      setModels(resolvedList);
-      setLoaded(true);
-
-      if (resolvedList.length === 0) return;
-
-      const savedId = readStoredModel(storageKey);
-      const findModel = (target?: string | null) =>
-        target
-          ? resolvedList.find((m) => m.id === target || m.model === target)
-          : undefined;
-
-      const picked =
-        findModel(sessionModelId) ||
-        findModel(savedId) ||
-        (sessionId !== undefined && !sessionModelId ? findModel(selectedModelRef.current?.id) : undefined) ||
-        findModel(defaultId) ||
-        resolvedList[0];
-
-      if (picked) {
-        onSelectModelRef.current(picked);
+      if (active) {
+        setLegacyFallback({ models: resolvedList, defaultId, done: true });
       }
     };
-
-    void loadModels();
+    void loadLegacy();
     return () => {
       active = false;
       ctrl?.abort();
     };
-  }, [storageKey, sessionModelId, reloadTick, isOwner]);
+  }, [modelsQuery.isError, isOwner]);
+
+  useEffect(() => {
+    if (!loaded || models.length === 0) return;
+
+    const savedId = readStoredModel(storageKey);
+    const findModel = (target?: string | null) =>
+      target ? models.find((m) => m.id === target || m.model === target) : undefined;
+
+    const picked =
+      findModel(sessionModelId) ||
+      findModel(savedId) ||
+      (sessionId !== undefined && !sessionModelId
+        ? findModel(selectedModelRef.current?.id)
+        : undefined) ||
+      findModel(defaultModelId) ||
+      models[0];
+
+    const cur = selectedModelRef.current;
+    const changed =
+      picked &&
+      (!cur ||
+        cur.id !== picked.id ||
+        cur.has_key !== picked.has_key ||
+        cur.capabilities?.vision !== picked.capabilities?.vision ||
+        cur.capabilities?.native_pdf !== picked.capabilities?.native_pdf ||
+        cur.capabilities?.reasoning !== picked.capabilities?.reasoning);
+    if (picked && changed) {
+      onSelectModelRef.current(picked);
+    }
+  }, [loaded, models, defaultModelId, storageKey, sessionModelId, sessionId, selectionTick]);
 
   // Document-level click-outside dismissal + Escape dismissal
   useEffect(() => {

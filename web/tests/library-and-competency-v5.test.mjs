@@ -196,20 +196,39 @@ test("Questions renders question answers and rubrics via UnifiedProse", async (t
 test("Library home displays 6 orthogonal modules (2x3), keeps mini podcast bar, and routes /library/podcasts to Materials podcast tab", async (t) => {
   setupEnv(t);
   t.mock.method(api, "get", async (reqPath) => {
-    if (reqPath === "/memory") {
+    if (reqPath === "/library/summary") {
       return {
-        items: [
-          { id: 1, mtype: "Identity", tier: "core", content: "4 年 LLM 后端工程师", status: "ACTIVE" },
-          { id: 2, mtype: "CareerGoal", tier: "long_term", content: "冲刺 P6 AI Agent 岗位", status: "ACTIVE" },
-          { id: 3, mtype: "WorkingFocus", tier: "short_term", content: "临时会话焦点", status: "ACTIVE" },
-        ],
+        counts: {
+          memory: 2,
+          core_memory: 1,
+          projects: 2,
+          questions: 42,
+          admitted_notes: 5,
+          interview_sets: 1,
+          notes: 6,
+          study_notes: 1,
+          podcasts_previewable: 1,
+          materials: 2,
+          history: 7,
+        },
+        recent_note_titles: ["RAG 复盘"],
+        audio_capabilities: { tts_configured: true, asr_configured: false },
+        podcasts: {
+          episodes: [
+            {
+              id: 9,
+              question_id: 10,
+              title: "RAG 召回与重排通勤讲解",
+              topic: "RAG",
+              status: "ready",
+              duration_seconds: 240,
+              position_seconds: 65,
+            },
+          ],
+          playlists: [],
+        },
       };
     }
-    if (reqPath === "/projects") return { items: [{ id: 1 }, { id: 2 }] };
-    if (reqPath === "/bank?limit=1") return { total: 42 };
-    if (reqPath === "/bank/curation/admitted") return { items: [{ trace_id: 1 }], total: 5 };
-    if (reqPath === "/bank/interview-sets") return { items: [{ id: "set-1" }] };
-    if (reqPath === "/study/notes") return { items: [{ id: 1, title: "RAG 复盘", updated_at: "2026-12-06T10:00:00Z" }] };
     if (reqPath === "/podcasts") {
       return {
         episodes: [
@@ -226,7 +245,6 @@ test("Library home displays 6 orthogonal modules (2x3), keeps mini podcast bar, 
         playlists: [],
       };
     }
-    if (reqPath === "/exams/history") return { total_count: 7, history: [] };
     if (reqPath.startsWith("/study/notes?")) return { items: [] };
     if (reqPath === "/knowledge/documents" || reqPath.startsWith("/knowledge/documents?")) {
       return { items: [], supported_suffixes: [], max_file_bytes: 52428800 };

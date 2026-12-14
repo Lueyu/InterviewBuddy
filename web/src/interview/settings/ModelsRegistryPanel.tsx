@@ -4,6 +4,8 @@ import { api, getWorkspace } from "../../api/client";
 import { authApi } from "../../api/auth";
 import { useWorkspaceSession } from "../../components/WorkspaceLogin";
 import { useLocale } from "../../i18n";
+import { invalidateModelState, useAppQuery, useOptionalQueryClient } from "../../query/client";
+import { queryKeys, settingsModelsQuery, STALE_TIMES } from "../../query/keys";
 import {
   clearLocalByokVault,
   inferLocalModelCapabilities,
@@ -119,9 +121,19 @@ export function LocalModelSetupPanel({
   const { isOwner } = useWorkspaceSession();
   const isDemo = false;
 
+  const queryClient = useOptionalQueryClient();
   const [vault, setVault] = useState<LocalByokVault>(() => readLocalByokVault());
-  const [remote, setRemote] = useState<ModelsApiResponse | null>(null);
-  const [storageMode, setStorageMode] = useState<"browser" | "daemon">("browser");
+  const modelsQuery = useAppQuery(settingsModelsQuery<ModelsApiResponse>());
+  const sharingQuery = useAppQuery({
+    queryKey: queryKeys.llmSharing(),
+    queryFn: () => authApi.llmSharing(),
+    enabled: Boolean(isOwner),
+    staleTime: STALE_TIMES.meta,
+  });
+  const remote: ModelsApiResponse | null = modelsQuery.data ?? null;
+  const [storageMode, setStorageMode] = useState<"browser" | "daemon">(() =>
+    modelsQuery.data?.edge_models?.length && !readLocalByokVault().llm ? "daemon" : "browser",
+  );
 
   const initialPreset = findPresetById(vault.llm?.provider || "deepseek");
   const [selectedPresetId, setSelectedPresetId] = useState<string>(initialPreset.id);
@@ -157,9 +169,24 @@ export function LocalModelSetupPanel({
   const [advancedOpen, setAdvancedOpen] = useState<boolean>(false);
   const [copiedCmd, setCopiedCmd] = useState<boolean>(false);
   const [cleaningCloud, setCleaningCloud] = useState<boolean>(false);
-  const [sharingEnabled, setSharingEnabled] = useState<boolean>(false);
+  const [sharingOverride, setSharingOverride] = useState<boolean | null>(null);
+  const sharingEnabled = sharingOverride ?? Boolean(sharingQuery.data?.enabled);
+  const setSharingEnabled = useCallback(
+    (next: boolean) => {
+      if (queryClient) {
+        queryClient.setQueryData(queryKeys.llmSharing(), { enabled: next });
+        setSharingOverride(null);
+      } else {
+        setSharingOverride(next);
+      }
+    },
+    [queryClient],
+  );
   const [sharingBusy, setSharingBusy] = useState<boolean>(false);
   const testBtnRef = useRef<HTMLButtonElement | null>(null);
+  const storageModeInitializedRef = useRef<boolean>(
+    Boolean(modelsQuery.data?.edge_models?.length && !readLocalByokVault().llm),
+  );
 
   useEffect(() => {
     if (highlightTest) {
@@ -167,39 +194,43 @@ export function LocalModelSetupPanel({
     }
   }, [highlightTest]);
 
+  useEffect(() => {
+    if (storageModeInitializedRef.current || !remote) return;
+    storageModeInitializedRef.current = true;
+    if (remote.edge_models && remote.edge_models.length > 0 && !readLocalByokVault().llm) {
+      setStorageMode("daemon");
+    }
+  }, [remote]);
+
   const activePreset: ProviderPresetItem = useMemo(
     () => findPresetById(selectedPresetId),
     [selectedPresetId],
   );
 
+  const { refetch: refetchModels } = modelsQuery;
+  const { refetch: refetchSharing } = sharingQuery;
+
   const loadRemote = useCallback(async () => {
-    try {
-      const res = await api.get<ModelsApiResponse>("/settings/models");
-      setRemote(res);
-      if (res.edge_models && res.edge_models.length > 0 && !readLocalByokVault().llm) {
-        setStorageMode("daemon");
-      }
-    } catch {
-      setRemote(null);
+    setSharingOverride(null);
+    if (queryClient) {
+      invalidateModelState(queryClient);
+      return;
     }
+    await refetchModels();
     if (isOwner) {
-      try {
-        const sh = await authApi.llmSharing();
-        setSharingEnabled(Boolean(sh?.enabled));
-      } catch {
-        /* ignore */
-      }
+      await refetchSharing();
     }
-  }, [isOwner]);
+  }, [isOwner, queryClient, refetchModels, refetchSharing]);
 
   useEffect(() => {
-    void loadRemote();
     const unsub = subscribeLocalByok(() => {
       setVault(readLocalByokVault());
-      void loadRemote();
+      if (!queryClient) {
+        void refetchModels();
+      }
     });
     return unsub;
-  }, [loadRemote]);
+  }, [queryClient, refetchModels]);
 
   useEffect(() => {
     if (asrDefaultOpen || ttsDefaultOpen) {
@@ -241,6 +272,13 @@ export function LocalModelSetupPanel({
         source: "server_env" as const,
       };
     }
+    if (modelsQuery.isPending && !remote) {
+      return {
+        ready: false,
+        text: isEn ? "Checking connected models…" : "正在读取已连接的模型配置…",
+        source: "none" as const,
+      };
+    }
     return {
       ready: false,
       text: isEn
@@ -248,7 +286,7 @@ export function LocalModelSetupPanel({
         : "尚未配置个人模型 · 选一家服务商，粘入 Key 后一键测试即可开始面试",
       source: "none" as const,
     };
-  }, [vault.llm, edgeModels, serverModels, isEn]);
+  }, [vault.llm, edgeModels, serverModels, isEn, modelsQuery.isPending, remote]);
 
   const onModelReadyRef = useRef(onModelReady);
   onModelReadyRef.current = onModelReady;

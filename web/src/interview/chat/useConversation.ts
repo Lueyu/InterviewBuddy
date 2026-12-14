@@ -6,6 +6,8 @@ import {
   type MessageStreamEvent,
   type StructuredError,
 } from "../../api/client";
+import { useOptionalQueryClient } from "../../query/client";
+import { chatSessionQuery, queryKeys } from "../../query/keys";
 import {
   changeEvent,
   errorText,
@@ -46,7 +48,12 @@ interface CachedMessageTrace {
 }
 
 export function useConversation(sessionId?: number) {
-  const [session, setSession] = useState<Session>();
+  const queryClient = useOptionalQueryClient();
+  const [session, setSession] = useState<Session | undefined>(() =>
+    sessionId && queryClient
+      ? queryClient.getQueryData<Session>(queryKeys.chatSession(sessionId))
+      : undefined,
+  );
   const [error, setError] = useState("");
   const [errorDetail, setErrorDetail] = useState<StructuredError | null>(null);
   const [stream, setStream] = useState<StreamTelemetry>();
@@ -54,11 +61,17 @@ export function useConversation(sessionId?: number) {
   const trackerRef = useRef<StreamTelemetry>();
   const completedTracesRef = useRef<Map<number, CachedMessageTrace>>(new Map());
 
-  const refresh = useCallback(async () => {
+  const refresh = useCallback(async (options?: { preferCache?: boolean }) => {
     if (!sessionId) return;
     const version = ++sequence.current;
     try {
-      const data = await api.get<Session>(sessionPath(sessionId));
+      const data =
+        options?.preferCache && queryClient
+          ? await queryClient.fetchQuery(chatSessionQuery(sessionId))
+          : await api.get<Session>(sessionPath(sessionId));
+      if (queryClient && !options?.preferCache) {
+        queryClient.setQueryData(queryKeys.chatSession(sessionId), data);
+      }
       if (sequence.current === version) {
         setSession(data);
         setError("");
@@ -71,7 +84,7 @@ export function useConversation(sessionId?: number) {
       }
       throw err;
     }
-  }, [sessionId]);
+  }, [sessionId, queryClient]);
 
   const invalidate = useCallback(() => {
     sequence.current++;
@@ -80,15 +93,19 @@ export function useConversation(sessionId?: number) {
   const applyWorkflow = useCallback(
     (workflow: WorkflowRun) => {
       invalidate();
-      setSession(
-        (current) =>
-          current && {
-            ...current,
-            context: { ...current.context, interview_workflow: workflow },
-          },
-      );
+      setSession((current) => {
+        if (!current) return current;
+        const next = {
+          ...current,
+          context: { ...current.context, interview_workflow: workflow },
+        };
+        if (queryClient && sessionId) {
+          queryClient.setQueryData(queryKeys.chatSession(sessionId), next);
+        }
+        return next;
+      });
     },
-    [invalidate],
+    [invalidate, queryClient, sessionId],
   );
 
   // Clean up active stream tracking & cached traces whenever sessionId changes
@@ -96,9 +113,17 @@ export function useConversation(sessionId?: number) {
     trackerRef.current = undefined;
     completedTracesRef.current.clear();
     setStream(undefined);
-    void refresh().catch(() => {});
+    if (sessionId && queryClient) {
+      const cached = queryClient.getQueryData<Session>(queryKeys.chatSession(sessionId));
+      if (cached) {
+        setSession(cached);
+        setError("");
+        setErrorDetail(null);
+      }
+    }
+    void refresh({ preferCache: true }).catch(() => {});
     return invalidate;
-  }, [sessionId, refresh, invalidate]);
+  }, [sessionId, queryClient, refresh, invalidate]);
 
   const generating = session?.messages.find((message) => message.status === "generating");
   const messageId = generating?.id;

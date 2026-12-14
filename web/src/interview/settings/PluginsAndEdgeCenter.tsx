@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { normalizeError } from "../../api/client";
 import {
@@ -9,6 +9,8 @@ import {
   type PluginApprovalTier,
   type TierCLocalPluginItem,
 } from "../../api/devices";
+import { useAppQuery, useOptionalQueryClient } from "../../query/client";
+import { devicePluginsQuery, devicesListQuery, queryKeys } from "../../query/keys";
 import { useWorkspaceSession } from "../../components/WorkspaceLogin";
 import { useLocale } from "../../i18n";
 import { OsCommandTerminal } from "../../public/PublicChrome";
@@ -99,11 +101,51 @@ export function PluginsAndEdgeCenter({
   const [exportedNotice, setExportedNotice] = useState<string>("");
 
   // Tier C: Paired Edge Devices & Local Zero-Cloud Plugins
-  const [devices, setDevices] = useState<PairedDeviceItem[]>(initialDevices ?? []);
-  const [selectedDeviceId, setSelectedDeviceId] = useState<number | null>(
+  const queryClient = useOptionalQueryClient();
+  const useRemoteDevices = !isDemo && initialDevices === undefined && initialPlugins === undefined;
+  const devicesQuery = useAppQuery({
+    ...devicesListQuery(),
+    enabled: useRemoteDevices,
+  });
+
+  const devices: PairedDeviceItem[] = useMemo(() => {
+    if (initialDevices !== undefined) return initialDevices;
+    const rawActiveDevs = (devicesQuery.data?.items ?? []).filter((d) => !d.revoked_at);
+    const seenNames = new Set<string>();
+    return rawActiveDevs.filter((d) => {
+      if (d.online) {
+        seenNames.add(d.name);
+        return true;
+      }
+      if (seenNames.has(d.name)) return false;
+      seenNames.add(d.name);
+      return true;
+    });
+  }, [initialDevices, devicesQuery.data]);
+
+  const preferredDeviceId = useMemo(() => {
+    const preferred = devices.find((d) => d.online) ?? devices[0] ?? null;
+    return preferred?.id ?? null;
+  }, [devices]);
+
+  const [manualDeviceId, setManualDeviceId] = useState<number | null>(
     initialDevices?.[0]?.id ?? null,
   );
-  const [plugins, setPlugins] = useState<TierCLocalPluginItem[]>(initialPlugins ?? []);
+  const selectedDeviceId =
+    manualDeviceId != null && devices.some((d) => d.id === manualDeviceId)
+      ? manualDeviceId
+      : preferredDeviceId;
+
+  const pluginsQuery = useAppQuery({
+    ...devicePluginsQuery(selectedDeviceId ?? 0),
+    enabled: useRemoteDevices && selectedDeviceId != null,
+  });
+
+  const [pluginsOverride, setPluginsOverride] = useState<TierCLocalPluginItem[] | null>(
+    initialPlugins ?? null,
+  );
+  const plugins: TierCLocalPluginItem[] = pluginsOverride ?? pluginsQuery.data ?? [];
+
   const [scopeDrafts, setScopeDrafts] = useState<Record<string, string>>(() => {
     const init: Record<string, string> = {};
     for (const p of initialPlugins ?? []) {
@@ -111,94 +153,72 @@ export function PluginsAndEdgeCenter({
     }
     return init;
   });
-  const [loadingPlugins, setLoadingPlugins] = useState(
-    !isDemo && initialDevices === undefined && initialPlugins === undefined,
-  );
+  const loadingPlugins =
+    useRemoteDevices &&
+    ((devicesQuery.isPending && !devicesQuery.data) ||
+      (selectedDeviceId != null && pluginsQuery.isPending && !pluginsQuery.data));
   const [mutatingPluginId, setMutatingPluginId] = useState<string | null>(null);
   const [pluginNotice, setPluginNotice] = useState<string>("");
-  const [pluginError, setPluginError] = useState<ErrorLike>(null);
-
-  const loadDevicesAndPlugins = useCallback(async (signal?: AbortSignal) => {
-    if (isDemo) {
-      setLoadingPlugins(false);
-      return;
-    }
-    setLoadingPlugins(true);
-    setPluginError(null);
-    try {
-      const devRes = await devicesApi.list(signal);
-      if (signal?.aborted) return;
-      const rawActiveDevs = (devRes.items ?? []).filter((d) => !d.revoked_at);
-      // Deduplicate repeated offline registrations of the same machine name while keeping every online device
-      const seenNames = new Set<string>();
-      const activeDevs = rawActiveDevs.filter((d) => {
-        if (d.online) {
-          seenNames.add(d.name);
-          return true;
-        }
-        if (seenNames.has(d.name)) return false;
-        seenNames.add(d.name);
-        return true;
-      });
-      setDevices(activeDevs);
-      const preferred = activeDevs.find((d) => d.online) ?? activeDevs[0] ?? null;
-      const targetId = preferred?.id ?? null;
-      setSelectedDeviceId(targetId);
-
-      if (targetId != null) {
-        const plugRes = await devicesApi.listPlugins(targetId, signal);
-        if (signal?.aborted) return;
-        const items = plugRes.items ?? [];
-        setPlugins(items);
-        setScopeDrafts((prev) => {
-          const next = { ...prev };
-          for (const item of items) {
-            next[item.plugin_id] = item.workspace_scope || "*";
-          }
-          return next;
-        });
-      } else {
-        setPlugins([]);
-      }
-    } catch (err) {
-      if (!signal?.aborted) {
-        setPluginError(normalizeError(err));
-      }
-    } finally {
-      if (!signal?.aborted) {
-        setLoadingPlugins(false);
-      }
-    }
-  }, [isDemo]);
+  const [mutationError, setMutationError] = useState<ErrorLike>(null);
+  const pluginError: ErrorLike =
+    mutationError ??
+    (devicesQuery.error ? normalizeError(devicesQuery.error) : null) ??
+    (pluginsQuery.error ? normalizeError(pluginsQuery.error) : null);
 
   useEffect(() => {
-    if (initialDevices !== undefined || initialPlugins !== undefined || isDemo) return;
-    const ac = typeof AbortController !== "undefined" ? new AbortController() : undefined;
-    void loadDevicesAndPlugins(ac?.signal);
+    setScopeDrafts({});
+  }, [selectedDeviceId]);
 
+  useEffect(() => {
+    if (!pluginsQuery.data) return;
+    setPluginsOverride(null);
+    const next: Record<string, string> = {};
+    for (const item of pluginsQuery.data) {
+      next[item.plugin_id] = item.workspace_scope || "*";
+    }
+    setScopeDrafts(next);
+  }, [pluginsQuery.data, selectedDeviceId]);
+
+  const { refetch: refetchDevices } = devicesQuery;
+  const { refetch: refetchPlugins } = pluginsQuery;
+
+  // Fallback event listener only when mounted standalone without AppQueryProvider
+  useEffect(() => {
+    if (!useRemoteDevices || queryClient) return;
     const onChanged = () => {
-      void loadDevicesAndPlugins();
+      void refetchDevices();
+      if (selectedDeviceId != null) {
+        void refetchPlugins();
+      }
     };
     if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
       window.addEventListener(DEVICES_CHANGED_EVENT, onChanged);
     }
     return () => {
-      ac?.abort();
       if (typeof window !== "undefined" && typeof window.removeEventListener === "function") {
         window.removeEventListener(DEVICES_CHANGED_EVENT, onChanged);
       }
     };
-  }, [initialDevices, initialPlugins, isDemo, loadDevicesAndPlugins]);
+  }, [useRemoteDevices, queryClient, refetchDevices, refetchPlugins, selectedDeviceId]);
+
+  const applyPluginUpdate = (updater: (prev: TierCLocalPluginItem[]) => TierCLocalPluginItem[]) => {
+    const next = updater(plugins);
+    if (queryClient && selectedDeviceId != null && useRemoteDevices) {
+      queryClient.setQueryData(queryKeys.devicePlugins(selectedDeviceId), next);
+    } else {
+      setPluginsOverride(next);
+    }
+  };
 
   async function handleSelectDevice(deviceId: number) {
-    setSelectedDeviceId(deviceId);
-    if (isDemo) return;
-    setLoadingPlugins(true);
-    setPluginError(null);
+    setManualDeviceId(deviceId);
+    setPluginsOverride(null);
+    setMutationError(null);
+    if (isDemo || useRemoteDevices) return;
     try {
       const plugRes = await devicesApi.listPlugins(deviceId);
       const items = plugRes.items ?? [];
-      setPlugins(items);
+      setPluginsOverride(items);
       setScopeDrafts((prev) => {
         const next = { ...prev };
         for (const item of items) {
@@ -207,22 +227,20 @@ export function PluginsAndEdgeCenter({
         return next;
       });
     } catch (err) {
-      setPluginError(normalizeError(err));
-    } finally {
-      setLoadingPlugins(false);
+      setMutationError(normalizeError(err));
     }
   }
 
   async function handleTogglePluginEnabled(plugin: TierCLocalPluginItem, nextEnabled: boolean) {
     if (selectedDeviceId == null || isDemo) return;
     setMutatingPluginId(plugin.plugin_id);
-    setPluginError(null);
+    setMutationError(null);
     setPluginNotice("");
     try {
       const updated = await devicesApi.updatePluginPolicy(selectedDeviceId, plugin.plugin_id, {
         enabled: nextEnabled,
       });
-      setPlugins((prev) =>
+      applyPluginUpdate((prev) =>
         prev.map((item) =>
           item.plugin_id === plugin.plugin_id ? { ...item, ...updated, enabled: nextEnabled } : item,
         ),
@@ -233,7 +251,7 @@ export function PluginsAndEdgeCenter({
           : label(`已停用本地插件 ${plugin.plugin_id}`, `Disabled ${plugin.plugin_id}`),
       );
     } catch (err) {
-      setPluginError(normalizeError(err));
+      setMutationError(normalizeError(err));
     } finally {
       setMutatingPluginId(null);
     }
@@ -245,13 +263,13 @@ export function PluginsAndEdgeCenter({
   ) {
     if (selectedDeviceId == null || isDemo) return;
     setMutatingPluginId(plugin.plugin_id);
-    setPluginError(null);
+    setMutationError(null);
     setPluginNotice("");
     try {
       const updated = await devicesApi.updatePluginPolicy(selectedDeviceId, plugin.plugin_id, {
         approval_tier: nextTier,
       });
-      setPlugins((prev) =>
+      applyPluginUpdate((prev) =>
         prev.map((item) =>
           item.plugin_id === plugin.plugin_id
             ? { ...item, ...updated, approval_tier: nextTier }
@@ -265,7 +283,7 @@ export function PluginsAndEdgeCenter({
         ),
       );
     } catch (err) {
-      setPluginError(normalizeError(err));
+      setMutationError(normalizeError(err));
     } finally {
       setMutatingPluginId(null);
     }
@@ -275,13 +293,13 @@ export function PluginsAndEdgeCenter({
     if (selectedDeviceId == null || isDemo) return;
     const scopeVal = (scopeDrafts[plugin.plugin_id] ?? "*").trim() || "*";
     setMutatingPluginId(plugin.plugin_id);
-    setPluginError(null);
+    setMutationError(null);
     setPluginNotice("");
     try {
       const updated = await devicesApi.updatePluginPolicy(selectedDeviceId, plugin.plugin_id, {
         workspace_scope: scopeVal,
       });
-      setPlugins((prev) =>
+      applyPluginUpdate((prev) =>
         prev.map((item) =>
           item.plugin_id === plugin.plugin_id
             ? { ...item, ...updated, workspace_scope: scopeVal }
@@ -295,7 +313,7 @@ export function PluginsAndEdgeCenter({
         ),
       );
     } catch (err) {
-      setPluginError(normalizeError(err));
+      setMutationError(normalizeError(err));
     } finally {
       setMutatingPluginId(null);
     }

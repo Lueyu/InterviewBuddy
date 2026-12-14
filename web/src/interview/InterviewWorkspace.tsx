@@ -12,16 +12,22 @@ import { ErrorBoundary, SkeletonCard } from "./kit";
 import { OnboardingProvider } from "./onboarding/OnboardingContext";
 import OnboardingWizard from "./onboarding/OnboardingWizard";
 import SpotlightTour from "./onboarding/SpotlightTour";
+import {
+  loadDevTelemetryChunk,
+  loadLibraryChunk,
+  loadPluginsChunk,
+  loadTwinProfileChunk,
+} from "../query/prefetch";
 import "./interview.css";
 import "./styles/tokens-v4.css";
 import "./kit/kit.css";
 import "./styles/editorial-v5.css";
 import "./mobile/mobile-native.css";
 
-const Library = lazy(() => import("./library/Library"));
-const DevTelemetryPage = lazy(() => import("./dev/DevTelemetryPage"));
-const TwinProfile = lazy(() => import("./settings/TwinProfile"));
-const PluginsAndEdgeCenter = lazy(() => import("./settings/PluginsAndEdgeCenter"));
+const Library = lazy(loadLibraryChunk);
+const DevTelemetryPage = lazy(loadDevTelemetryChunk);
+const TwinProfile = lazy(loadTwinProfileChunk);
+const PluginsAndEdgeCenter = lazy(loadPluginsChunk);
 
 export default function InterviewWorkspace() {
   const english = useLocale() === "en";

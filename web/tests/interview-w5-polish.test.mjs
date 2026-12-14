@@ -613,20 +613,13 @@ test("InterviewNotes renders untrusted XSS strictly as escaped text and keeps RL
 
 test("Library avoids 0 flash while loading podcasts and every --cp-* var in library.css exists in tokens-v4.css", async (t) => {
   setupEnv(t);
-  let resolvePodcasts;
-  const podcastsPending = new Promise((resolve) => {
-    resolvePodcasts = resolve;
+  let resolveSummary;
+  const summaryPending = new Promise((resolve) => {
+    resolveSummary = resolve;
   });
 
   t.mock.method(api, "get", async (reqPath) => {
-    if (reqPath === "/memory") return { items: [] };
-    if (reqPath === "/bank?limit=1") return { total: 12 };
-    if (reqPath === "/projects") return { items: [{ id: 1 }] };
-    if (reqPath === "/bank/curation/admitted") return { items: [], total: 0 };
-    if (reqPath === "/bank/interview-sets") return { items: [] };
-    if (reqPath === "/exams/history") return { total_count: 3, history: [] };
-    if (reqPath === "/study/notes") return { items: [{ id: 1 }, { id: 2 }] };
-    if (reqPath === "/podcasts") return podcastsPending;
+    if (reqPath === "/library/summary") return summaryPending;
     throw new Error(`Unexpected GET ${reqPath}`);
   });
 
@@ -636,7 +629,7 @@ test("Library avoids 0 flash while loading podcasts and every --cp-* var in libr
     { route: "/library" },
   );
 
-  // While /podcasts is still loading, merged materials+podcasts card must show "—", NEVER flash stale count
+  // While /library/summary is still loading, merged materials+podcasts card must show "—", NEVER flash stale count
   const materialsCard = view.root.findByProps({
     className: "ial-panel ial-destination ial-destination-materials",
   });
@@ -644,29 +637,47 @@ test("Library avoids 0 flash while loading podcasts and every --cp-* var in libr
   assert.match(loadingText, /—/);
   assert.doesNotMatch(loadingText, /\b0\s*集/);
 
-  // Resolve podcasts -> now shows 4 份资料 (2 notes + 2 episodes) and resume badge
+  // Resolve summary -> now shows 4 份资料 (2 notes + 2 episodes) and resume badge
   await act(async () => {
-    resolvePodcasts({
-      episodes: [
-        {
-          id: 1,
-          title: "RAG 调优复盘",
-          topic: "RAG",
-          status: "ready",
-          duration_seconds: 180,
-          position_seconds: 45,
-        },
-        {
-          id: 2,
-          title: "Agent 状态机",
-          topic: "Agent",
-          status: "ready",
-          duration_seconds: 200,
-          position_seconds: 0,
-        },
-      ],
-      playlists: [],
+    resolveSummary({
+      counts: {
+        memory: 0,
+        core_memory: 0,
+        projects: 1,
+        questions: 12,
+        admitted_notes: 0,
+        interview_sets: 0,
+        notes: 0,
+        study_notes: 2,
+        podcasts_previewable: 2,
+        materials: 4,
+        history: 3,
+      },
+      recent_note_titles: [],
+      audio_capabilities: { tts_configured: true, asr_configured: false },
+      podcasts: {
+        episodes: [
+          {
+            id: 1,
+            title: "RAG 调优复盘",
+            topic: "RAG",
+            status: "ready",
+            duration_seconds: 180,
+            position_seconds: 45,
+          },
+          {
+            id: 2,
+            title: "Agent 状态机",
+            topic: "Agent",
+            status: "ready",
+            duration_seconds: 200,
+            position_seconds: 0,
+          },
+        ],
+        playlists: [],
+      },
     });
+    await Promise.resolve();
     await Promise.resolve();
   });
   const loadedText = collectText(

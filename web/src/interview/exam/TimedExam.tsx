@@ -11,6 +11,7 @@ import {
 import { onlineTarget } from "./sandboxTarget";
 import { useLocale } from "../../i18n";
 import { clearSavedDraft, useExamDraft } from "../../lib/useExamDraft";
+import { invalidateExamState } from "../../query/client";
 import { ErrorNotice, type ErrorLike } from "../kit/ErrorNotice";
 import { ExamChronometer } from "../kit/ExamChronometer";
 import { Icon } from "../kit/Icon";
@@ -455,6 +456,7 @@ export function TimedExam({
       }
       const edits = draft.payload().filter((_, idx) => latest[idx]?.dirty);
       await api.post(`/exams/${attempt.id}/submit`, { answers: edits });
+      invalidateExamState();
       try {
         clearSavedDraft(attempt.id);
       } catch {
