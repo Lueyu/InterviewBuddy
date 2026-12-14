@@ -82,7 +82,10 @@ function ConfigurationPage({ sessionId, topic }: { sessionId?: number; topic?: s
     ? normalizeError(examsQuery.error, errorMessage(examsQuery.error))
     : null;
   const triggerRetry = () => {
-    invalidateExamState(queryClient);
+    if (queryClient) {
+      invalidateExamState(queryClient);
+      return;
+    }
     void examsQuery.refetch();
   };
   return <div className="ia-exam-page ia-exam-setup-page ib-v32-console-canvas" data-testid="hub-exam-stage">

@@ -173,15 +173,20 @@ export function LocalModelSetupPanel({
   const sharingEnabled = sharingOverride ?? Boolean(sharingQuery.data?.enabled);
   const setSharingEnabled = useCallback(
     (next: boolean) => {
-      setSharingOverride(next);
       if (queryClient) {
         queryClient.setQueryData(queryKeys.llmSharing(), { enabled: next });
+        setSharingOverride(null);
+      } else {
+        setSharingOverride(next);
       }
     },
     [queryClient],
   );
   const [sharingBusy, setSharingBusy] = useState<boolean>(false);
   const testBtnRef = useRef<HTMLButtonElement | null>(null);
+  const storageModeInitializedRef = useRef<boolean>(
+    Boolean(modelsQuery.data?.edge_models?.length && !readLocalByokVault().llm),
+  );
 
   useEffect(() => {
     if (highlightTest) {
@@ -190,7 +195,9 @@ export function LocalModelSetupPanel({
   }, [highlightTest]);
 
   useEffect(() => {
-    if (remote?.edge_models && remote.edge_models.length > 0 && !readLocalByokVault().llm) {
+    if (storageModeInitializedRef.current || !remote) return;
+    storageModeInitializedRef.current = true;
+    if (remote.edge_models && remote.edge_models.length > 0 && !readLocalByokVault().llm) {
       setStorageMode("daemon");
     }
   }, [remote]);
@@ -204,7 +211,11 @@ export function LocalModelSetupPanel({
   const { refetch: refetchSharing } = sharingQuery;
 
   const loadRemote = useCallback(async () => {
-    invalidateModelState(queryClient);
+    setSharingOverride(null);
+    if (queryClient) {
+      invalidateModelState(queryClient);
+      return;
+    }
     await refetchModels();
     if (isOwner) {
       await refetchSharing();

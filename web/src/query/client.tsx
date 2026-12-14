@@ -50,45 +50,49 @@ export function createAppQueryClient(options?: {
 }
 
 function refreshCachedKey(client: QueryClient, queryKey: readonly unknown[]) {
-  void client.invalidateQueries({ queryKey });
+  void client.invalidateQueries({ queryKey }, { cancelRefetch: false });
   if (client.getQueryState(queryKey)?.data !== undefined) {
-    void client.refetchQueries({ queryKey, type: "inactive" });
+    void client.refetchQueries({ queryKey, type: "inactive" }, { cancelRefetch: false });
   }
+}
+
+function invalidateKey(client: QueryClient, queryKey: readonly unknown[]) {
+  void client.invalidateQueries({ queryKey }, { cancelRefetch: false });
 }
 
 function invalidateWorkspaceContext(client: QueryClient | null = activeQueryClient) {
   if (!client) return;
-  void client.invalidateQueries({ queryKey: queryKeys.settingsOverview() });
-  void client.invalidateQueries({ queryKey: queryKeys.onboardingState() });
-  void client.invalidateQueries({ queryKey: queryKeys.packsCatalog() });
-  void client.invalidateQueries({ queryKey: queryKeys.packsList() });
-  void client.invalidateQueries({ queryKey: queryKeys.settingsModels() });
-  void client.invalidateQueries({ queryKey: queryKeys.chatHero() });
+  invalidateKey(client, queryKeys.settingsOverview());
+  invalidateKey(client, queryKeys.onboardingState());
+  invalidateKey(client, queryKeys.packsCatalog());
+  invalidateKey(client, queryKeys.packsList());
+  invalidateKey(client, queryKeys.settingsModels());
+  invalidateKey(client, queryKeys.chatHero());
   refreshCachedKey(client, queryKeys.twinProfile());
   refreshCachedKey(client, queryKeys.librarySummary());
   refreshCachedKey(client, queryKeys.memoryList());
 }
 
-export function invalidatePackSelection(client: QueryClient | null = activeQueryClient) {
+function invalidatePackSelection(client: QueryClient | null = activeQueryClient) {
   if (!client) return;
-  void client.invalidateQueries({ queryKey: queryKeys.packsCatalog() });
-  void client.invalidateQueries({ queryKey: queryKeys.packsList() });
-  void client.invalidateQueries({ queryKey: queryKeys.onboardingState() });
-  void client.invalidateQueries({ queryKey: queryKeys.settingsOverview() });
-  void client.invalidateQueries({ queryKey: queryKeys.chatHero() });
+  invalidateKey(client, queryKeys.packsCatalog());
+  invalidateKey(client, queryKeys.packsList());
+  invalidateKey(client, queryKeys.onboardingState());
+  invalidateKey(client, queryKeys.settingsOverview());
+  invalidateKey(client, queryKeys.chatHero());
   refreshCachedKey(client, queryKeys.twinProfile());
   refreshCachedKey(client, queryKeys.librarySummary());
 }
 
-export function invalidateStudyHistory(
+function invalidateStudyHistory(
   client: QueryClient | null = activeQueryClient,
   sessionId?: number,
 ) {
   if (!client) return;
-  void client.invalidateQueries({ queryKey: ["study", "sessions"] });
-  void client.invalidateQueries({ queryKey: queryKeys.chatHero() });
+  invalidateKey(client, ["study", "sessions"]);
+  invalidateKey(client, queryKeys.chatHero());
   if (sessionId != null) {
-    void client.invalidateQueries({ queryKey: queryKeys.chatSession(sessionId) });
+    invalidateKey(client, queryKeys.chatSession(sessionId));
   }
   refreshCachedKey(client, queryKeys.twinProfile());
   refreshCachedKey(client, queryKeys.librarySummary());
@@ -99,8 +103,8 @@ export function invalidateExamState(client: QueryClient | null = activeQueryClie
   refreshCachedKey(client, queryKeys.examsList());
   refreshCachedKey(client, queryKeys.twinProfile());
   refreshCachedKey(client, queryKeys.librarySummary());
-  void client.invalidateQueries({ queryKey: queryKeys.chatHero() });
-  void client.invalidateQueries({ queryKey: ["resource", "/exams/history"] });
+  invalidateKey(client, queryKeys.chatHero());
+  invalidateKey(client, ["resource", "/exams/history"]);
 }
 
 export function invalidateTwinAndLibrary(client: QueryClient | null = activeQueryClient) {
@@ -108,21 +112,41 @@ export function invalidateTwinAndLibrary(client: QueryClient | null = activeQuer
   refreshCachedKey(client, queryKeys.twinProfile());
   refreshCachedKey(client, queryKeys.memoryList());
   refreshCachedKey(client, queryKeys.librarySummary());
-  void client.invalidateQueries({ queryKey: queryKeys.chatHero() });
-  void client.invalidateQueries({ queryKey: ["resource"] });
+  invalidateKey(client, queryKeys.interviewSets());
+  invalidateKey(client, queryKeys.chatHero());
+  invalidateKey(client, ["resource"]);
+}
+
+export function invalidateLibraryResource(
+  client: QueryClient | null = activeQueryClient,
+  path?: string | null,
+) {
+  if (!client) return;
+  refreshCachedKey(client, queryKeys.librarySummary());
+  if (!path) return;
+  if (path.startsWith("/memory") || path.startsWith("/projects")) {
+    refreshCachedKey(client, queryKeys.twinProfile());
+    invalidateKey(client, queryKeys.chatHero());
+  } else if (path.startsWith("/bank") || path.startsWith("/study/notes") || path.startsWith("/podcasts")) {
+    invalidateKey(client, queryKeys.interviewSets());
+    invalidateKey(client, queryKeys.chatHero());
+  } else if (path.startsWith("/exams")) {
+    refreshCachedKey(client, queryKeys.examsList());
+    refreshCachedKey(client, queryKeys.twinProfile());
+  }
 }
 
 export function invalidateDeviceState(client: QueryClient | null = activeQueryClient) {
   if (!client) return;
-  void client.invalidateQueries({ queryKey: queryKeys.devicesList() });
-  void client.invalidateQueries({ queryKey: ["devices", "plugins"] });
+  invalidateKey(client, queryKeys.devicesList());
+  invalidateKey(client, ["devices", "plugins"]);
 }
 
 export function invalidateModelState(client: QueryClient | null = activeQueryClient) {
   if (!client) return;
-  void client.invalidateQueries({ queryKey: queryKeys.settingsModels() });
-  void client.invalidateQueries({ queryKey: queryKeys.llmSharing() });
-  void client.invalidateQueries({ queryKey: queryKeys.settingsOverview() });
+  invalidateKey(client, queryKeys.settingsModels());
+  invalidateKey(client, queryKeys.llmSharing());
+  invalidateKey(client, queryKeys.settingsOverview());
   refreshCachedKey(client, queryKeys.librarySummary());
 }
 
@@ -160,12 +184,14 @@ export function AppQueryProvider({
     const onHistoryChanged = () => invalidateStudyHistory(client);
     const onDevicesChanged = () => invalidateDeviceState(client);
     const onModelChanged = () => invalidateModelState(client);
+    const onImportFinished = () => invalidateTwinAndLibrary(client);
 
     window.addEventListener("interview-context-changed", onContextChanged);
     window.addEventListener("interview-pack-changed", onPackChanged);
     window.addEventListener("study-history-changed", onHistoryChanged);
     window.addEventListener(DEVICES_CHANGED_EVENT, onDevicesChanged);
     window.addEventListener("cp-chat-model-updated", onModelChanged);
+    window.addEventListener("cp-import-finished", onImportFinished);
     const unsubByok = subscribeLocalByok(onModelChanged);
 
     return () => {
@@ -174,6 +200,7 @@ export function AppQueryProvider({
       window.removeEventListener("study-history-changed", onHistoryChanged);
       window.removeEventListener(DEVICES_CHANGED_EVENT, onDevicesChanged);
       window.removeEventListener("cp-chat-model-updated", onModelChanged);
+      window.removeEventListener("cp-import-finished", onImportFinished);
       unsubByok();
     };
   }, [client]);

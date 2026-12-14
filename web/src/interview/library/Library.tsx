@@ -177,8 +177,11 @@ function LibraryHome() {
         setPackMsg(
           `已按「${obState?.workspace.target_role || "当前岗位"}」生成并入库 ${res.generated_count} 道专属母题。`,
         );
-        invalidateTwinAndLibrary(queryClient);
-        void summaryQuery.refetch();
+        if (queryClient) {
+          invalidateTwinAndLibrary(queryClient);
+        } else {
+          void summaryQuery.refetch();
+        }
       }
     } catch (err) {
       setPackMsg(err instanceof Error ? err.message : "生成母题包失败，请稍后重试。");
@@ -258,8 +261,11 @@ function LibraryHome() {
       setPodcastStatus(
         `已合成双人通勤播客《${res.title || "面试官 × 架构师：高频追问拆解"}》，可随时离线收听。`,
       );
-      invalidateTwinAndLibrary(queryClient);
-      void summaryQuery.refetch();
+      if (queryClient) {
+        invalidateTwinAndLibrary(queryClient);
+      } else {
+        void summaryQuery.refetch();
+      }
     } catch (err) {
       setPodcastStatus(
         err instanceof Error && err.message

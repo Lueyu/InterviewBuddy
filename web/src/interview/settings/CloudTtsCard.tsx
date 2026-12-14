@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { api, getWorkspace, normalizeError } from "../../api/client";
+import { invalidateModelState } from "../../query/client";
 import { ErrorNotice, type ErrorLike } from "../kit/ErrorNotice";
 import { Icon } from "../kit/Icon";
 import { TactileButton } from "../kit/TactileControls";
@@ -243,6 +244,7 @@ export function CloudTtsCard({
       };
       if (apiKey.trim()) payload.api_key = apiKey.trim();
       const updated = await api.put<TtsSettingsData>("/settings/tts", payload);
+      invalidateModelState();
       if (!mountedRef.current) return;
       hydrate(updated);
       setMessage(label("真人语音与双人播客音色已加密保存", "Natural TTS & dual-host voices saved"));
@@ -300,6 +302,7 @@ export function CloudTtsCard({
     setTestReceipt(null);
     try {
       const res = await api.del<TtsSettingsData>("/settings/tts");
+      invalidateModelState();
       if (!mountedRef.current) return;
       hydrate(res);
       setMessage(label("已清除当前账号语音合成配置", "Cleared TTS configuration"));

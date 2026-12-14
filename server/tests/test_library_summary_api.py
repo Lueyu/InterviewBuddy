@@ -137,31 +137,49 @@ async def test_library_summary_aggregates_counts_notes_and_podcasts_with_isolati
         # 4. Interview sets in ImportSession.meta
         db_session.add(
             ImportSession(
+                short_code=f"IM-{uuid4().hex[:8]}",
                 workspace_id=test_workspace.id,
-                source_type="paste",
-                status="COMPLETED",
+                status=ImportSession.STATUS_APPROVED,
                 meta={"interview_sets": [{"id": "s1", "title": "Round 1"}, {"id": "s2", "title": "Round 2"}]},
             )
         )
 
         # 5. Study notes (with current version) + 1 unversioned note (excluded)
-        sess = StudySession(workspace_id=test_workspace.id, title="RAG Study")
-        db_session.add(sess)
+        sess1 = StudySession(workspace_id=test_workspace.id, title="RAG Study 1")
+        sess2 = StudySession(workspace_id=test_workspace.id, title="RAG Study 2")
+        sess3 = StudySession(workspace_id=test_workspace.id, title="RAG Study 3")
+        db_session.add_all([sess1, sess2, sess3])
         await db_session.flush()
-        note1 = StudyNote(workspace_id=test_workspace.id, origin_session_id=sess.id, title="Hybrid RAG 调优")
-        note2 = StudyNote(workspace_id=test_workspace.id, origin_session_id=sess.id, title="Outbox 幂等设计")
-        note_empty = StudyNote(workspace_id=test_workspace.id, origin_session_id=sess.id, title="Draft without version")
+        note1 = StudyNote(workspace_id=test_workspace.id, origin_session_id=sess1.id, title="Hybrid RAG 调优")
+        note2 = StudyNote(workspace_id=test_workspace.id, origin_session_id=sess2.id, title="Outbox 幂等设计")
+        note_empty = StudyNote(workspace_id=test_workspace.id, origin_session_id=sess3.id, title="Draft without version")
         db_session.add_all([note1, note2, note_empty])
         await db_session.flush()
-        v1 = StudyNoteVersion(note_id=note1.id, title=note1.title, body="body 1", author="ai", model="m")
-        v2 = StudyNoteVersion(note_id=note2.id, title=note2.title, body="body 2", author="ai", model="m")
+        v1 = StudyNoteVersion(
+            note_id=note1.id, title=note1.title, body="body 1", author="ai", model="m",
+            sources=[], session_ids=[sess1.id], coverage=[],
+        )
+        v2 = StudyNoteVersion(
+            note_id=note2.id, title=note2.title, body="body 2", author="ai", model="m",
+            sources=[], session_ids=[sess2.id], coverage=[],
+        )
         db_session.add_all([v1, v2])
         await db_session.flush()
         note1.current_version_id = v1.id
         note2.current_version_id = v2.id
 
         # 6. Podcast episodes: 1 ready (previewable), 1 script_failed (not previewable)
-        ps = PodcastSource(workspace_id=test_workspace.id, question_id=q_active.id)
+        ps = PodcastSource(
+            workspace_id=test_workspace.id,
+            question_id=q_active.id,
+            question_code=q_active.short_code,
+            title=q_active.title,
+            topic=q_active.topic,
+            source_type=q_active.source_type,
+            answer="Hybrid RAG answer",
+            version="v1",
+            series=False,
+        )
         db_session.add(ps)
         await db_session.flush()
         db_session.add_all(

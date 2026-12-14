@@ -2,7 +2,11 @@ import { useCallback, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { api, normalizeError, type StructuredError } from "../../api/client";
 import { sanitizeReviewAnswer } from "../../lib/sanitizeReviewAnswer";
-import { useAppQuery } from "../../query/client";
+import {
+  invalidateLibraryResource,
+  useAppQuery,
+  useOptionalQueryClient,
+} from "../../query/client";
 import { queryKeys } from "../../query/keys";
 import { ErrorNotice, type ErrorLike } from "../kit/ErrorNotice";
 import { UnifiedProse } from "../kit/UnifiedProse";
@@ -210,9 +214,17 @@ export function Reference({
   return <div className="cp-prose ial-prose" dangerouslySetInnerHTML={{ __html: safeMarkup }} />;
 }
 
+function canonicalResourceKey(path: string | null) {
+  if (!path) return queryKeys.resource("__disabled__");
+  if (path === "/memory") return queryKeys.memoryList();
+  if (path === "/bank/interview-sets") return queryKeys.interviewSets();
+  return queryKeys.resource(path);
+}
+
 export function useRead<T>(path: string | null, interval = 0) {
+  const queryClient = useOptionalQueryClient();
   const query = useAppQuery<T>({
-    queryKey: queryKeys.resource(path ?? "__disabled__"),
+    queryKey: canonicalResourceKey(path),
     queryFn: ({ signal }) => api.get<T>(path!, signal),
     enabled: Boolean(path),
     refetchInterval: interval > 0 ? interval : false,
@@ -221,9 +233,10 @@ export function useRead<T>(path: string | null, interval = 0) {
   const { refetch } = query;
   const reload = useCallback(() => {
     if (path) {
-      void refetch();
+      invalidateLibraryResource(queryClient, path);
+      void refetch({ cancelRefetch: false });
     }
-  }, [path, refetch]);
+  }, [path, queryClient, refetch]);
 
   if (!path) {
     return {

@@ -15,7 +15,6 @@ import FeedbackDialog from "../components/FeedbackDialog";
 import { canInspectPromptDiagnostics, useWorkspaceSession } from "../components/WorkspaceLogin";
 import { setLocale, useLocale, useT } from "../i18n";
 import {
-  invalidatePackSelection,
   useAppQuery,
   useOptionalQueryClient,
 } from "../query/client";
@@ -543,7 +542,6 @@ function InterviewShellInner() {
       });
       await refreshOnboarding();
       setOptimisticPackId(null);
-      invalidatePackSelection(queryClient);
       window.dispatchEvent(new CustomEvent("interview-pack-changed", { detail: { packId: pack.id } }));
       window.dispatchEvent(new Event("interview-context-changed"));
     } catch {

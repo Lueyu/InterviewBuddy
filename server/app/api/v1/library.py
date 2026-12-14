@@ -63,7 +63,8 @@ async def _safe_audio_capabilities(session: AsyncSession, ws: Workspace) -> dict
     tts_configured = False
     asr_configured = False
     try:
-        tts_cfg = await resolve_workspace_tts_config(session, ws.id)
+        async with session.begin_nested():
+            tts_cfg = await resolve_workspace_tts_config(session, ws.id)
         tts_key = str(
             (tts_cfg.get("api_key") if isinstance(tts_cfg, dict) else getattr(tts_cfg, "api_key", ""))
             or ""
@@ -72,7 +73,8 @@ async def _safe_audio_capabilities(session: AsyncSession, ws: Workspace) -> dict
     except (SQLAlchemyError, SecretStorageError):
         tts_configured = False
     try:
-        asr_cfg = await resolve_asr_config(session, ws.id)
+        async with session.begin_nested():
+            asr_cfg = await resolve_asr_config(session, ws.id)
         asr_key = str(
             (asr_cfg.get("api_key") if isinstance(asr_cfg, dict) else getattr(asr_cfg, "api_key", ""))
             or ""

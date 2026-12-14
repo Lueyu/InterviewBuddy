@@ -296,7 +296,16 @@ export function ModelPickerButton({
       findModel(defaultModelId) ||
       models[0];
 
-    if (picked && selectedModelRef.current?.id !== picked.id) {
+    const cur = selectedModelRef.current;
+    const changed =
+      picked &&
+      (!cur ||
+        cur.id !== picked.id ||
+        cur.has_key !== picked.has_key ||
+        cur.capabilities?.vision !== picked.capabilities?.vision ||
+        cur.capabilities?.native_pdf !== picked.capabilities?.native_pdf ||
+        cur.capabilities?.reasoning !== picked.capabilities?.reasoning);
+    if (picked && changed) {
       onSelectModelRef.current(picked);
     }
   }, [loaded, models, defaultModelId, storageKey, sessionModelId, sessionId, selectionTick]);

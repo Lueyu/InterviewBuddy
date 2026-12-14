@@ -4,6 +4,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from 'react';
@@ -102,7 +103,10 @@ export function OnboardingProvider({ children }: { children: ReactNode }) {
     }
   }, [refetchOnboarding]);
 
+  const prevWorkspaceRef = useRef(workspace);
   useEffect(() => {
+    if (prevWorkspaceRef.current === workspace) return;
+    prevWorkspaceRef.current = workspace;
     setOverrideState(null);
     if (!queryClient) {
       void refetchOnboarding();

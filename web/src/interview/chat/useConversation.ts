@@ -6,7 +6,7 @@ import {
   type MessageStreamEvent,
   type StructuredError,
 } from "../../api/client";
-import { invalidateStudyHistory, useOptionalQueryClient } from "../../query/client";
+import { useOptionalQueryClient } from "../../query/client";
 import { chatSessionQuery, queryKeys } from "../../query/keys";
 import {
   changeEvent,
@@ -21,7 +21,6 @@ export const sessionsPath = "/study/sessions";
 export const sessionPath = (id: number) => sessionsPath + "/" + id;
 
 export function notifyHistory() {
-  invalidateStudyHistory();
   window.dispatchEvent(new Event(changeEvent));
 }
 

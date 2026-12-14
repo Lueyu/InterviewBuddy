@@ -94,7 +94,7 @@ export function prefetchRoute(to: string, options?: PrefetchRouteOptions): void 
     preloadOnce("library", loadLibraryChunk);
     safePrefetch(client, librarySummaryQuery());
     if (clean === "/library/memory") {
-      safePrefetch(client, resourceQuery("/memory"));
+      safePrefetch(client, memoryListQuery());
     } else if (clean === "/library/projects") {
       safePrefetch(client, resourceQuery("/projects"));
     } else if (clean === "/library/materials") {

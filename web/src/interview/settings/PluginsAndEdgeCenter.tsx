@@ -166,18 +166,18 @@ export function PluginsAndEdgeCenter({
     (pluginsQuery.error ? normalizeError(pluginsQuery.error) : null);
 
   useEffect(() => {
+    setScopeDrafts({});
+  }, [selectedDeviceId]);
+
+  useEffect(() => {
     if (!pluginsQuery.data) return;
     setPluginsOverride(null);
-    setScopeDrafts((prev) => {
-      const next = { ...prev };
-      for (const item of pluginsQuery.data) {
-        if (!(item.plugin_id in next)) {
-          next[item.plugin_id] = item.workspace_scope || "*";
-        }
-      }
-      return next;
-    });
-  }, [pluginsQuery.data]);
+    const next: Record<string, string> = {};
+    for (const item of pluginsQuery.data) {
+      next[item.plugin_id] = item.workspace_scope || "*";
+    }
+    setScopeDrafts(next);
+  }, [pluginsQuery.data, selectedDeviceId]);
 
   const { refetch: refetchDevices } = devicesQuery;
   const { refetch: refetchPlugins } = pluginsQuery;

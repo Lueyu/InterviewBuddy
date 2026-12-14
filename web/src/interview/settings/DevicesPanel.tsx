@@ -36,7 +36,10 @@ export function DevicesPanel() {
 
   const loadAll = async () => {
     setActionError(null);
-    invalidateDeviceState(queryClient);
+    if (queryClient) {
+      invalidateDeviceState(queryClient);
+      return;
+    }
     await devicesQuery.refetch();
   };
 

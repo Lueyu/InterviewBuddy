@@ -7,7 +7,7 @@ import {
   useAppQuery,
   useOptionalQueryClient,
 } from "../../query/client";
-import { memoryListQuery, twinProfileQuery } from "../../query/keys";
+import { memoryListQuery, queryKeys, twinProfileQuery } from "../../query/keys";
 import type { JdBattlegroundCardData } from "../chat/JdBattlegroundCard";
 import { SkeletonCard } from "../kit/MotionFeedback";
 import { TwinCompassDoodle } from "../kit/ConsoleArtwork";
@@ -81,10 +81,8 @@ export function TwinProfile({
   });
 
   const [activeTab, setActiveTab] = useState<TwinTabId>(initialTab);
-  const [profileOverride, setProfileOverride] = useState<TwinProfileData | null>(null);
-  const [memoryOverride, setMemoryOverride] = useState<MemoryListResponse | null>(null);
-  const profile = initialProfile || profileOverride || profileQuery.data || null;
-  const memoryData = initialMemory || memoryOverride || memoryQuery.data || null;
+  const profile = initialProfile || profileQuery.data || null;
+  const memoryData = initialMemory || memoryQuery.data || null;
 
   const [narrativesOverride, setNarrativesOverride] = useState<TwinSpokenNarratives | null>(
     initialNarratives || null,
@@ -92,7 +90,15 @@ export function TwinProfile({
   const [jdOverride, setJdOverride] = useState<JdBattlegroundCardData | null>(null);
   const narratives = narrativesOverride || profile?.narratives || null;
   const jdBattleground = jdOverride || profile?.jd_battleground || null;
-  const setJdBattleground = setJdOverride;
+  const handleJdBattlegroundChange = (next: JdBattlegroundCardData | null) => {
+    setJdOverride(next);
+    if (queryClient && next) {
+      queryClient.setQueryData<TwinProfileData>(queryKeys.twinProfile(), (prev) =>
+        prev ? { ...prev, jd_battleground: next } : prev,
+      );
+      void queryClient.invalidateQueries({ queryKey: queryKeys.chatHero() }, { cancelRefetch: false });
+    }
+  };
 
   const [explainDraft, setExplainDraft] = useState(
     (profile?.agent_md?.explain_style || []).join("\n"),
@@ -102,7 +108,18 @@ export function TwinProfile({
   );
   const [lastAuditId, setLastAuditId] = useState<number | null>(null);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const queryError =
+    !initialProfile && profileQuery.error
+      ? (() => {
+          const detail = normalizeError(profileQuery.error).message;
+          return isEn
+            ? `Failed to load prep dossier${detail ? `: ${detail}` : "."}`
+            : `加载数字分身档案失败${detail ? `：${detail}` : "。"}`;
+        })()
+      : null;
+  const errorMsg = actionError ?? queryError;
+  const setErrorMsg = setActionError;
   const [uploadingDirect, setUploadingDirect] = useState(false);
 
   const directFileInputRef = useRef<HTMLInputElement | null>(null);
@@ -117,34 +134,20 @@ export function TwinProfile({
     }
   }, [profile?.agent_md?.explain_style]);
 
-  useEffect(() => {
-    if (!initialProfile && profileQuery.error) {
-      const detail = normalizeError(profileQuery.error).message;
-      setErrorMsg(
-        isEn
-          ? `Failed to load prep dossier${detail ? `: ${detail}` : "."}`
-          : `加载数字分身档案失败${detail ? `：${detail}` : "。"}`,
-      );
-    } else if (profileQuery.data) {
-      setErrorMsg(null);
-    }
-  }, [initialProfile, profileQuery.error, profileQuery.data, isEn]);
-
   async function refreshProfile() {
     try {
-      const res = await profileQuery.refetch();
+      const res = await profileQuery.refetch({ cancelRefetch: false });
       const data = res.data;
       if (res.error) throw res.error;
       if (data) {
-        setProfileOverride(null);
         if (data.narratives) setNarrativesOverride(data.narratives);
         if (data.jd_battleground) setJdOverride(data.jd_battleground);
         setExplainDraft((data.agent_md?.explain_style || []).join("\n"));
-        setErrorMsg(null);
+        setActionError(null);
       }
     } catch (err) {
       const detail = normalizeError(err).message;
-      setErrorMsg(
+      setActionError(
         isEn
           ? `Failed to load prep dossier${detail ? `: ${detail}` : "."}`
           : `加载数字分身档案失败${detail ? `：${detail}` : "。"}`,
@@ -154,17 +157,17 @@ export function TwinProfile({
 
   async function refreshMemory() {
     try {
-      const res = await memoryQuery.refetch();
-      if (res.data && Array.isArray(res.data.items)) {
-        setMemoryOverride(null);
-      }
+      await memoryQuery.refetch({ cancelRefetch: false });
     } catch {
       /* Memory store unavailable; keep graceful fallback to profile facts */
     }
   }
 
   async function refreshAll() {
-    invalidateTwinAndLibrary(queryClient);
+    if (queryClient) {
+      invalidateTwinAndLibrary(queryClient);
+      return;
+    }
     await Promise.all([refreshProfile(), refreshMemory()]);
   }
 
@@ -539,7 +542,7 @@ export function TwinProfile({
           narratives={narratives}
           effectiveNarratives={effectiveNarratives}
           jdBattleground={jdBattleground}
-          onJdBattlegroundChange={setJdBattleground}
+          onJdBattlegroundChange={handleJdBattlegroundChange}
           onStatusMsg={setStatusMsg}
           onTriggerDirectUpload={() => directFileInputRef.current?.click()}
           uploadingDirect={uploadingDirect}
