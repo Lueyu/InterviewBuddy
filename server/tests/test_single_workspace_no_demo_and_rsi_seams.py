@@ -231,7 +231,11 @@ def test_overrides_session_key_bucketing_splits_single_workspace(monkeypatch) ->
 
 @pytest.mark.asyncio
 async def test_daily_cost_observer_handles_zero_billing_token_only_without_unknown(db_session, test_workspace) -> None:
-    now = datetime.now(timezone.utc)
+    from datetime import timedelta
+
+    # Use a dedicated future observation timestamp so shared-DB rows from other tests never pollute the 2-day window,
+    # and place created_at strictly inside [start, at) since daily_cost queries `created_at < end`.
+    at = datetime(2031, 6, 15, 12, 0, 0, tzinfo=timezone.utc)
     m = AgentMetric(
         kind="study.chat",
         provider="deepseek",
@@ -247,15 +251,16 @@ async def test_daily_cost_observer_handles_zero_billing_token_only_without_unkno
         workspace_id=test_workspace.id,
         is_eval=False,
         ok=True,
-        created_at=now,
+        created_at=at - timedelta(minutes=1),
     )
     db_session.add(m)
     await db_session.commit()
     try:
-        obs = await daily_cost(db_session, AlertConfig(), now)
+        obs = await daily_cost(db_session, AlertConfig(), at)
         assert obs.state == "OK"
         assert obs.reason == "daily_tokens_below_threshold"
         assert obs.facts["coverage"] == "token_only_zero_billing"
+        assert obs.facts["exposure_nano_cny"] == 0
         assert obs.facts["today_tokens"] >= 1400
     finally:
         await db_session.execute(delete(AgentMetric).where(AgentMetric.id == m.id))
