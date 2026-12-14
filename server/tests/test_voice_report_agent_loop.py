@@ -254,6 +254,7 @@ async def test_voice_mock_report_evidence_controls_agent_sync(db_session, test_w
             assert not await db_session.scalar(select(func.count(model.id)).where(model.workspace_id == test_workspace.id))
         return
     assert report["generation_mode"] == "llm"
+    assert "无计费" not in report["cost_summary"]["reason"]
     assert report["overall_score"] == 76
     assert report["tokens_used"] == 730
     assert len(report["dimension_scores"]) >= 4
@@ -329,3 +330,19 @@ async def test_voice_mock_report_evidence_controls_agent_sync(db_session, test_w
     task_count_after = await db_session.scalar(select(func.count(LearningTask.id)).where(LearningTask.workspace_id == test_workspace.id))
     assert mem_count_after == mem_count_before
     assert task_count_after == task_count_before
+
+    # A failed re-evaluation must not replace the graded report while leaving its score behind.
+    fake_adapter.complete.return_value = LLMCallResult(
+        ok=True, content='{"overall_score":', finish_reason="length", usage={"total_tokens": 3200},
+    )
+    with (
+        patch.object(vmw, "_resolve_llm_cfg_for_ws", AsyncMock(return_value=_FAKE_CFG)),
+        patch("app.domains.study.voice_mock_report.AgentAdapter", return_value=fake_adapter),
+        patch("app.domains.study.voice_mock_report.retrieve_knowledge_v2", fake_rag),
+    ):
+        failed = await vmw.run_voice_mock_action("regenerate_report", db_session, ctx, {"session_id": sess.id})
+    assert failed["ok"] is False and failed["degraded_reason"] == "truncated"
+    assert failed["tokens_used"] == 3200 and "保留" in failed["message"]
+    historical = await vmw.build_voice_mock_battle_report(db_session, test_workspace, sess, exam)
+    assert historical["overall_score"] == 76 and historical["generation_mode"] == "llm"
+    assert exam.summary["voice_battle_report"]["overall_score"] == 76

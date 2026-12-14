@@ -26,16 +26,15 @@ function VoiceExamReport({ attempt, origin }: { attempt: Attempt; origin?: numbe
       const res = await api.get<{ ok: boolean; session_id?: number; battle_report?: VoiceBattleReport }>(
         `/voice-mock/by-exam/${attempt.id}/report`,
       );
-      if (res.battle_report) {
-        setReport(res.battle_report);
-        setVoiceSessionId(res.session_id ?? res.battle_report.session_id ?? null);
-      }
+      if (!res.ok || !res.battle_report) throw new Error(english ? "Could not load the report." : "未能读取练习报告。");
+      setReport(res.battle_report);
+      setVoiceSessionId(res.session_id ?? res.battle_report.session_id ?? null);
     } catch (err) {
       setError(normalizeError(err, errorMessage(err)));
     } finally {
       setLoading(false);
     }
-  }, [attempt.id]);
+  }, [attempt.id, english]);
 
   useEffect(() => {
     void loadReport();
@@ -51,7 +50,10 @@ function VoiceExamReport({ attempt, origin }: { attempt: Attempt; origin?: numbe
         `/voice-mock/${sid}/regenerate-report`,
         {},
       );
-      if (res.battle_report) setReport(res.battle_report);
+      if (!res.ok || !res.battle_report) {
+        throw new Error(copy("重新评估未完成，已保留上一份报告。", "Re-evaluation failed. Your previous report is still available."));
+      }
+      setReport(res.battle_report);
     } catch (err) {
       setError(normalizeError(err, errorMessage(err)));
     } finally {
@@ -71,7 +73,7 @@ function VoiceExamReport({ attempt, origin }: { attempt: Attempt; origin?: numbe
             {attempt.title}
           </h1>
           <span className="cp-report-provenance">
-            {copy("真人语音面战报", "Voice Mock Report")}
+            {copy("口述练习报告", "Voice Mock Report")}
           </span>
         </div>
         <div className="cp-report-top-actions">
@@ -103,7 +105,7 @@ export function ExamReport({ attempt, routeSession }: { attempt: Attempt; routeS
   const [loaded, setLoadedReport] = useState<Report | null>(null);
 
   if (attempt.kind === "voice_mock") {
-    return <VoiceExamReport attempt={attempt} origin={attempt.origin_session_id ?? routeSession} />;
+    return <VoiceExamReport key={attempt.id} attempt={attempt} origin={attempt.origin_session_id ?? routeSession} />;
   }
 
   const loadedReport = loaded?.id === attempt.id ? loaded : null;

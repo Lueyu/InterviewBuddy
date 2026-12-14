@@ -73,7 +73,7 @@ export type VoiceBattleReport = {
   degraded?: boolean;
   degraded_reason?: string | null;
   model_id?: string | null;
-  tokens_used?: number;
+  tokens_used?: number | null;
   score?: number | null;
   overall_score?: number | null;
   readiness_level?: "ready" | "almost_ready" | "needs_work" | "foundational" | string | null;

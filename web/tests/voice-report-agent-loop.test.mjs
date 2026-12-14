@@ -150,3 +150,31 @@ test("VoiceBattleReportView renders honest degraded fallback with regenerate but
     if (view) await act(async () => view.unmount());
   }
 });
+
+for (const [reason, message] of [
+  ["invalid_output", /报告格式/],
+  ["invalid_evidence", /作答原文/],
+  ["truncated", /截断/],
+  ["upstream", /暂时不可用/],
+  ["denied", /访问/],
+]) {
+  test("Explain the report failure after a completed practice session " + reason, async () => {
+    let view;
+    try {
+      await act(async () => {
+        view = create(h(VoiceBattleReportView, {
+          report: { generation_mode: "degraded_no_llm", degraded_reason: reason, valid_answer_count: 1 },
+          english: false,
+          onRegenerate: () => {},
+        }));
+      });
+      const content = textOf(view.toJSON());
+      assert.match(content, message);
+      assert.match(content, /未评分/);
+      assert.match(content, /重新生成/);
+      assert.doesNotMatch(content, /已同步|未配置评估模型密钥|0 tokens/);
+    } finally {
+      if (view) await act(async () => view.unmount());
+    }
+  });
+}

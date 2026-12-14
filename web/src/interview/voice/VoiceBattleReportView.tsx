@@ -27,16 +27,36 @@ const VERDICT_LABELS: Record<string, { zh: string; en: string; tone: "pass" | "a
 
 const DEGRADED_HINTS: Record<string, { zh: string; en: string }> = {
   missing_key: {
-    zh: "尚未配置评估模型密钥，通话记录已完整保存。配置后可一键生成深度战报并同步给你的 Agent。",
+    zh: "尚未配置评估模型密钥，已保存练习记录。配置后可重新生成报告。",
     en: "No evaluation model configured yet. Your transcript is saved — configure a model to generate the full report.",
   },
   quota: {
-    zh: "评估模型额度不足，通话记录已保存。检查额度或切换模型后可重新生成深度报告。",
+    zh: "评估模型额度不足，已保存练习记录。检查额度或切换模型后可重新生成报告。",
     en: "Model quota exhausted. Check your model settings and regenerate the report.",
   },
+  invalid_output: {
+    zh: "模型返回的报告格式有误。已保留作答，未评分，也未同步记忆。可重新生成。",
+    en: "The report format was invalid. Answers were saved without scoring or memory updates. Try again.",
+  },
+  truncated: {
+    zh: "模型报告被截断。已保留作答，未评分，也未同步记忆。可重新生成。",
+    en: "The report was cut short. Answers were saved without scoring or memory updates. Try again.",
+  },
+  invalid_evidence: {
+    zh: "报告引用与作答原文不符，或关联了错误的题目。未评分，也未同步记忆。可重新生成。",
+    en: "The report did not match your answers or questions. No score or memory changes. Try again.",
+  },
+  denied: {
+    zh: "评估模型拒绝访问。请检查模型设置后重新生成。本场未评分，也未同步记忆。",
+    en: "Access to the model was denied. No score or memory updates. Check settings and retry.",
+  },
+  upstream: {
+    zh: "评估服务暂时不可用。已保留作答，未评分，也未同步记忆。请稍后重新生成。",
+    en: "The evaluation service is unavailable. Answers were saved without scoring or memory updates. Try again later.",
+  },
   no_answered_turns: {
-    zh: "本场尚未采集到有效口述回答，无法生成能力诊断报告。",
-    en: "No spoken answers were recorded in this session yet.",
+    zh: "本场没有可供评估的作答，无法生成能力诊断报告。",
+    en: "No answers were available for assessment.",
   },
 };
 
@@ -49,7 +69,7 @@ function buildCoachHref(report: VoiceBattleReport, english: boolean, customPromp
     .slice(0, 3);
   const defaultPrompt = english
     ? `Coach me step-by-step on my latest voice mock report${weakSkills.length ? ` focusing on ${weakSkills.join(", ")}` : ""}, connecting my study materials and real projects.`
-    : `请结合我刚完成的真人语音面诊断报告${weakSkills.length ? `（优先补强：${weakSkills.join("、")}）` : ""}，调取我的知识库资料和项目档案，用通俗易懂的方式由浅入深一对一辅导我，直到我能流畅高分作答。`;
+    : `请结合我刚完成的口述练习报告${weakSkills.length ? `（优先补强：${weakSkills.join("、")}）` : ""}，调取我的知识库资料和项目档案，用通俗易懂的方式由浅入深一对一辅导我，直到我能流畅高分作答。`;
   params.set("prompt", customPrompt || defaultPrompt);
   return `/chat?${params.toString()}`;
 }
@@ -78,7 +98,7 @@ export function VoiceBattleReportView({
     return (
       <section className="vp-report vp-report--unscored" data-testid="voice-pod-battle-report">
         <h2>{t("练习已完成", "Practice complete")}</h2>
-        <p className="vp-report-lead">
+        <p className="vp-report-lead" role="status">
           {degradedHint
             ? t(degradedHint.zh, degradedHint.en)
             : t("本场为练习，未做独立测评，不更新能力画像。", "Practice only. No score or skills update.")}
@@ -88,7 +108,7 @@ export function VoiceBattleReportView({
           {(report.calibration_results?.length ?? 0) > 0 &&
           (report.calibration_results?.length ?? 0) !== (report.valid_answer_count ?? 0)
             ? t(
-                `（含开场与追问；已核对结构化题 ${report.calibration_results?.length ?? 0} 题）`,
+                `（含开场与追问，已核对重点题 ${report.calibration_results?.length ?? 0} 题）`,
                 ` (incl. opening/follow-ups; ${report.calibration_results?.length ?? 0} structured items confirmed)`,
               )
             : ""}
@@ -230,7 +250,7 @@ export function VoiceBattleReportView({
 
         {(report.skill_assessments?.length ?? 0) > 0 ? (
           <div className="vp-report-block" data-testid="voice-report-skills">
-            <h3 className="vp-report-heading">{t("已同步的能力画像评估", "Synced Skill Profile")}</h3>
+            <h3 className="vp-report-heading">{t("本次练习的能力反馈", "Skill feedback for this practice")}</h3>
             <ul className="vp-skill-list">
               {report.skill_assessments!.map((sk) => {
                 const vm = VERDICT_LABELS[sk.verdict] ?? VERDICT_LABELS.PARTIAL;
@@ -405,7 +425,10 @@ export function VoiceBattleReportView({
           </div>
           {report.model_id ? (
             <p className="vp-cost-footnote" data-testid="voice-pod-cost-summary">
-              {`${report.model_id} · ${report.tokens_used ?? 0} tokens`}
+              {report.model_id}
+              {report.tokens_used != null && report.tokens_used > 0
+                ? ` · ${report.tokens_used} tokens`
+                : t(" · 用量未知", " · Usage unavailable")}
             </p>
           ) : null}
         </div>
