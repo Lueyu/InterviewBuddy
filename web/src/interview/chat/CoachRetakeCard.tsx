@@ -370,12 +370,13 @@ export function CoachRetakeCard({
           className="ib-v5-receipt-box is-success"
           role="status"
           data-testid="coach-retake-schedule-receipt"
+          data-task-id={scheduleReceipt.taskId}
         >
           <div className="ib-v5-receipt-head">
             <strong>
               {isEn
-                ? `Created learning task #${scheduleReceipt.taskId}`
-                : `已创建学习任务 #${scheduleReceipt.taskId}`}
+                ? "Created learning task"
+                : "已创建学习任务"}
             </strong>
             {compactDates ? (
               <span className="ib-v5-receipt-dates cp-tabular">{compactDates}</span>
@@ -383,13 +384,10 @@ export function CoachRetakeCard({
           </div>
           <p className="ib-v5-receipt-sub">
             {isEn
-              ? `Created learning task #${scheduleReceipt.taskId}${compactDates ? ` (${compactDates})` : ""}; scheduled retest only, not added to private bank.`
-              : `已创建学习任务 #${scheduleReceipt.taskId}${compactDates ? `（${compactDates}）` : ""}；本次仅建复测任务，未自动写入私题库`}
+              ? "Retest scheduled. Your private question bank is unchanged."
+              : "本次仅建复测任务，未自动写入私题库"}
           </p>
           <div className="ib-v5-receipt-foot">
-            <span className="ib-v5-receipt-meta">
-              {isEn ? "Idempotent submission persisted" : "同次提交已幂等去重"}
-            </span>
             {inRouter ? (
               <Link to="/twin" className="ib-v5-quiet-link" data-testid="coach-retake-twin-link">
                 {isEn ? "View due retests in Prep Dossier →" : "在备战档案查看今日复测 →"}

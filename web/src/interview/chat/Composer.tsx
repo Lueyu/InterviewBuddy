@@ -823,12 +823,12 @@ export default function Composer({
               <strong>
                 {activeExamFocus.orderNo
                   ? label(
-                      `当前聚焦：考试 #${activeExamFocus.examId} · 第 ${activeExamFocus.orderNo} 题`,
-                      `Focused: Exam #${activeExamFocus.examId} · Q#${activeExamFocus.orderNo}`,
+                      `当前聚焦：第 ${activeExamFocus.orderNo} 题`,
+                      `Focused: Question ${activeExamFocus.orderNo}`,
                     )
                   : label(
-                      `当前绑定：考试 #${activeExamFocus.examId} · 整场复盘`,
-                      `Bound: Exam #${activeExamFocus.examId} · Full review`,
+                      `当前绑定：整场复盘`,
+                      `Bound: Full review`,
                     )}
               </strong>
               {activeExamFocus.questionTitle && (

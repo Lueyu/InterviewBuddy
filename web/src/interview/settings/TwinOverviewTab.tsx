@@ -269,8 +269,8 @@ export function TwinOverviewTab({
               const isLaunching = launchingTaskId === item.task_id;
               const originText = item.source_exam_id
                 ? isEn
-                  ? `From Assessment #${item.source_exam_id} · Independent Retest`
-                  : `来源：专项测评 #${item.source_exam_id} · 独立复测`
+                  ? "From Assessment · Independent Retest"
+                  : "来源：专项测评 · 独立复测"
                 : isEn
                   ? "Scheduled Review · Independent Retest"
                   : "来源：间隔复测排程 · 独立复测";
@@ -281,7 +281,6 @@ export function TwinOverviewTab({
                   data-testid={`twin-retest-item-${item.task_id}`}
                 >
                   <div className="ib-v5-retest-meta">
-                    <span className="ib-v5-task-code cp-tabular">{`#${item.task_id}`}</span>
                     <div className="ib-v5-retest-copy">
                       <strong className="ib-v5-retest-title">{item.title}</strong>
                       <span className="ib-v5-retest-origin">

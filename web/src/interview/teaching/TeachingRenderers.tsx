@@ -1350,12 +1350,13 @@ function InterviewPlaybookView({ block, copy }: { block: InterviewPlaybookBlock;
             className="ib-v5-receipt-box is-success"
             role="status"
             data-testid="playbook-schedule-receipt"
+            data-task-id={scheduleReceipt.taskId}
           >
             <div className="ib-v5-receipt-head">
               <strong>
                 {copy(
-                  `已创建学习任务 #${scheduleReceipt.taskId}`,
-                  `Created learning task #${scheduleReceipt.taskId}`,
+                  "已创建学习任务",
+                  "Created learning task",
                 )}
               </strong>
               {compactDates ? (
@@ -1364,14 +1365,11 @@ function InterviewPlaybookView({ block, copy }: { block: InterviewPlaybookBlock;
             </div>
             <p className="ib-v5-receipt-sub">
               {copy(
-                `已创建学习任务 #${scheduleReceipt.taskId}${compactDates ? `（${compactDates}）` : ""}；本次仅建复测任务，未自动写入私题库`,
-                `Created learning task #${scheduleReceipt.taskId}${compactDates ? ` (${compactDates})` : ""}; scheduled retest only, not added to private bank.`,
+                "本次仅建复测任务，未自动写入私题库",
+                "Retest scheduled. Your private question bank is unchanged.",
               )}
             </p>
             <div className="ib-v5-receipt-foot">
-              <span className="ib-v5-receipt-meta">
-                {copy("同次提交已幂等去重", "Idempotent submission persisted")}
-              </span>
               {inRouter ? (
                 <Link to="/twin" className="ib-v5-quiet-link" data-testid="playbook-twin-link">
                   {copy("在备战档案查看今日复测 →", "View due retests in Prep Dossier →")}

@@ -198,8 +198,8 @@ export function InChatBankCommitCard({
                 <small className="cp-commit-row-hint">
                   {isSaved
                     ? label(
-                        `已正式入库 ${it.saved_short_code ?? `#${it.saved_question_id}`}`,
-                        `Committed ${it.saved_short_code ?? `#${it.saved_question_id}`}`,
+                        it.saved_short_code ? `已正式入库 ${it.saved_short_code}` : "已正式入库",
+                        it.saved_short_code ? `Committed ${it.saved_short_code}` : "Committed",
                       )
                     : isDup
                       ? label(

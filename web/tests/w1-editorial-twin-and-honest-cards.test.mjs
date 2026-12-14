@@ -166,7 +166,9 @@ test("IB-01/05/06/07: CoachRetakeCard zero fake success, idempotent retry key, a
   assert.equal(scheduleCalls.length, 2);
   assert.equal(scheduleCalls[1].client_submission_key, scheduleCalls[0].client_submission_key);
   const receipt = view.root.findByProps({ "data-testid": "coach-retake-schedule-receipt" });
-  assert.match(collectText(receipt), /已创建学习任务 #418/);
+  assert.equal(receipt.props["data-task-id"], 418);
+  assert.match(collectText(receipt), /已创建学习任务/);
+  assert.doesNotMatch(collectText(receipt), /#418|幂等/);
   assert.match(collectText(receipt), /12-15 \/ 12-17 \/ 12-21/);
   assert.match(collectText(receipt), /本次仅建复测任务，未自动写入私题库/);
   assert.equal(view.root.findByProps({ "data-testid": "coach-retake-twin-link" }).props.to, "/twin");
@@ -285,7 +287,9 @@ test("IB-01 & IB-06: TeachingRenderers InterviewPlaybook honest schedule receipt
   assert.equal(scheduleCalls.length, 2);
   assert.equal(scheduleCalls[1].client_submission_key, scheduleCalls[0].client_submission_key);
   const receipt = view.root.findByProps({ "data-testid": "playbook-schedule-receipt" });
-  assert.match(collectText(receipt), /已创建学习任务 #509/);
+  assert.equal(receipt.props["data-task-id"], 509);
+  assert.match(collectText(receipt), /已创建学习任务/);
+  assert.doesNotMatch(collectText(receipt), /#509|幂等/);
   assert.match(collectText(receipt), /本次仅建复测任务，未自动写入私题库/);
 
   await act(async () => view.unmount());
@@ -449,7 +453,8 @@ test("Task 3 Pack-Configurable TwinProfile: renders ai-engineering AND managemen
   const overviewText = collectText(aiView.toJSON());
   assert.match(overviewText, /AI Agent 备战档案/);
   assert.match(overviewText, /6 个能力域/);
-  assert.match(overviewText, /#418/);
+  assert.match(overviewText, /Agent Harness 超时边界与纯文字工具解耦/);
+  assert.doesNotMatch(overviewText, /#418|#72/);
   assert.match(overviewText, /检测到 14 条历史自动沉淀的低价值记忆，另有 1 条新偏好待你确认/);
   assert.doesNotMatch(overviewText, /AI_AUTO/);
 
@@ -580,7 +585,8 @@ test("IB-02/B-02: ChatWorkspace honors ?retest_task_id=418 and launches bound ta
   });
 
   const banner = view.root.findByProps({ "data-testid": "chat-retest-task-banner" });
-  assert.match(collectText(banner), /#418/);
+  assert.equal(banner.props["data-task-id"], 418);
+  assert.doesNotMatch(collectText(banner), /#418/);
   assert.match(collectText(banner), /Agent Harness 超时边界复测/);
 
   await act(async () => {

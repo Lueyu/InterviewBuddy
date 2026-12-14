@@ -106,6 +106,9 @@ import {
   type Workflow,
   type WorkflowOperation,
   type WorkflowRun,
+  presentReply,
+  replyProgress,
+  toolDisplayName,
 } from "./model";
 import { Flashcards, PracticeCard } from "./PracticeCards";
 import { ConditionalWorkflowBanner } from "./ConditionalWorkflowBanner";
@@ -2213,7 +2216,7 @@ function Conversation({
             className={`ia-split-mobile-tab${mobileSplitTab === "report" ? " is-active" : ""}`}
             onClick={() => setMobileSplitTab("report")}
           >
-            {label(`诊断报告 #${activeReportId}`, `Report #${activeReportId}`)}
+            {label("诊断报告", "Report")}
           </button>
           <button
             type="button"
@@ -2260,8 +2263,8 @@ function Conversation({
                 <KitIcon name="target" size={13} />
                 <span>
                   {label(
-                    `已绑定考试 #${activeReportId}${boundExamTitle ? ` · ${boundExamTitle}` : ""}`,
-                    `Bound Exam #${activeReportId}${boundExamTitle ? ` · ${boundExamTitle}` : ""}`,
+                    `已绑定考试${boundExamTitle ? ` · ${boundExamTitle}` : ""}`,
+                    `Bound Exam${boundExamTitle ? ` · ${boundExamTitle}` : ""}`,
                   )}
                 </span>
               </div>
@@ -2432,15 +2435,15 @@ function Conversation({
                 <div
                   className="ib-v5-retest-banner"
                   data-testid="chat-retest-task-banner"
+                  data-task-id={retestTaskId}
                   role="region"
                   aria-label={label("定向复测任务入口", "Bound retest task")}
                 >
                   <div className="ib-v5-retest-banner-copy">
                     <div className="ib-v5-retest-banner-title">
-                      <span className="ib-v5-task-code cp-tabular">{`#${retestTaskId}`}</span>
                       <strong>
                         {retestTaskMeta?.title ||
-                          label(`独立复测任务 #${retestTaskId}`, `Independent Retest #${retestTaskId}`)}
+                          label("独立复测任务", "Independent Retest")}
                       </strong>
                     </div>
                     <span className="ib-v5-retest-banner-sub">
@@ -2787,9 +2790,9 @@ function Conversation({
                 const citations = inventory
                   ? message.sources?.filter(({ kind }) => kind !== "library_summary")
                   : message.sources;
-                const text = stripDsmlMarkup(
+                const text = presentReply(stripDsmlMarkup(
                   message.content.split(/(?:^|\n)```study-blocks\s*(?:\n|$)/, 1)[0],
-                ).trim();
+                ).trim(), citations, english);
                 const allBlocks = message.blocks ?? [];
                 const primaryVisualBlocks = allBlocks.filter(
                   (blk) => !POST_PROSE_BLOCK_TYPES.has(blk.type),
@@ -2839,9 +2842,13 @@ function Conversation({
                       {message.status !== "generating" && (
                         <small
                           className="ia-chat-message-ref cp-tabular"
-                          title={t("interview.message.reference")}
+                          data-status={message.status}
                         >
-                          {`#${message.id}`}
+                          {message.status === "completed"
+                            ? label("已回复", "Answered")
+                            : message.status === "interrupted"
+                              ? label("已中断", "Interrupted")
+                              : label("生成失败", "Failed")}
                         </small>
                       )}
                     </header>
@@ -2849,23 +2856,7 @@ function Conversation({
                     {message.status === "generating" && (
                       <div className="ia-chat-thinking">
                         <AIThinkingOrb
-                          label={
-                            message.trace?.stage?.startsWith("parsing_vision:")
-                              ? (() => {
-                                  const prog = message.trace.stage.slice("parsing_vision:".length);
-                                  return label(
-                                    `正在识图解析面经（批次 ${prog}）…`,
-                                    `Extracting questions from images (${prog})…`,
-                                  );
-                                })()
-                              : message.trace?.stage === "parsing_attachments"
-                                ? label("正在读取附件内容…", "Reading uploaded attachments…")
-                                : message.trace?.stage === "extracting_questions"
-                                  ? label("正在识别面试题清单…", "Extracting interview questions…")
-                                  : message.trace?.stage === "starting" || message.trace?.stage === "queued"
-                                    ? label("正在启动首轮回复…", "Preparing first reply…")
-                                    : message.trace?.stage || t("interview.message.preparing")
-                          }
+                          label={replyProgress(message.trace?.stage, english, t("interview.message.preparing"))}
                           defaultAriaLabel={label("思考中", "Thinking")}
                         />
                         {message.trace?.live_tool_steps?.length ? (
@@ -2876,7 +2867,7 @@ function Conversation({
                                 key={`${st.tool}:${sIdx}`}
                                 className={`cp-live-tool-pill is-${st.status}`}
                               >
-                                {st.tool}
+                                {toolDisplayName(st.tool, english)}
                                 {typeof st.duration_ms === "number" ? ` · ${st.duration_ms}ms` : ""}
                               </span>
                             ))}
@@ -2895,7 +2886,7 @@ function Conversation({
                               key={`${st.tool}:${sIdx}`}
                               className={`cp-live-tool-pill ${st.ok === false ? "is-failed" : "is-done"}`}
                             >
-                              {st.tool}
+                              {toolDisplayName(st.tool, english)}
                             </span>
                           ))}
                         </div>
@@ -3686,11 +3677,11 @@ function Conversation({
                 : activeExamFocus
                   ? label(
                       activeExamFocus.orderNo
-                        ? `针对考试 #${activeExamFocus.examId} 第 ${activeExamFocus.orderNo} 题继续追问，或使用语音…`
-                        : `直接问整场考试 #${activeExamFocus.examId} 的复盘问题，或点击左侧任意题目精讲…`,
+                        ? `针对第 ${activeExamFocus.orderNo} 题继续追问，或使用语音…`
+                        : `直接问整场考试的复盘问题，或点选任意题目精讲…`,
                       activeExamFocus.orderNo
-                        ? `Ask follow-ups on Exam #${activeExamFocus.examId} Q#${activeExamFocus.orderNo}, or use voice…`
-                        : `Ask about Exam #${activeExamFocus.examId}, or click any question on the left…`,
+                        ? `Ask follow-ups on question ${activeExamFocus.orderNo}, or use voice…`
+                        : `Ask about this exam, or choose any question…`,
                     )
                   : undefined
             }

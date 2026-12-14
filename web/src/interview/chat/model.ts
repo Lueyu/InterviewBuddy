@@ -1044,7 +1044,73 @@ const MEMORY_TYPE_ZH: Record<string, string> = {
   Feedback: "教练反馈",
 };
 
+function memoryTypeLabel(type: string, english: boolean): string {
+  if (!Object.prototype.hasOwnProperty.call(MEMORY_TYPE_ZH, type)) return "";
+  return english ? type.replace(/[A-Z]/g, (letter, index) => index ? " " + letter.toLowerCase() : letter) : MEMORY_TYPE_ZH[type];
+}
+
+// Only rewrite citations backed by this assistant turn. Leave source text, history and code intact.
+export function presentReply(text: string, sources: ChatSource[] | undefined, english: boolean): string {
+  const memories = new Map<string, string>();
+  for (const source of sources ?? []) {
+    if (source.kind !== "user_memory" || !/^[1-9]\d*$/.test(String(source.id))) continue;
+    const raw = tryParseJsonObject(source.text || "");
+    memories.set(String(source.id), String(raw?.type || raw?.mtype || ""));
+  }
+  if (!memories.size) return text;
+  return text.split(/(```[\s\S]*?(?:```|$)|`[^`\n]*`)/).map((part, index) => {
+    if (index % 2) return part;
+    return part.replace(
+      /(记忆|\bmemory)[ \t]*#(\d+)\b(?:[，,]\s*(?:类型|type)\s*([a-zA-Z_]+)|\s*\(([a-zA-Z_]+)\))?/gi,
+      (match, label, id, typed, bracketed) => {
+        const type = memories.get(id);
+        if (type === undefined || ((typed || bracketed) && type !== (typed || bracketed))) return match;
+        const display = memoryTypeLabel(type, english);
+        return display ? label + (english ? ` (${display})` : `（${display}）`) : label;
+      },
+    );
+  }).join("");
+}
+
+export function replyProgress(stage: string | null | undefined, english: boolean, fallback: string): string {
+  const batch = /^parsing_vision:(\d+(?:\/\d+)?)$/.exec(stage ?? "")?.[1];
+  if (batch) return english ? `Extracting questions from images (${batch})…` : `正在识图解析面经（批次 ${batch}）…`;
+  switch (stage) {
+    case "parsing_attachments": return english ? "Reading uploaded attachments…" : "正在读取附件内容…";
+    case "extracting_questions": return english ? "Extracting interview questions…" : "正在识别面试题清单…";
+    case "starting":
+    case "queued": return english ? "Preparing reply…" : "正在准备回复…";
+    case "routing": return english ? "Understanding the question…" : "正在理解问题…";
+    case "retrieving":
+    case "检索知识库": return english ? "Searching the library…" : "正在检索知识库…";
+    case "generating": return english ? "Writing a reply…" : "正在生成回复…";
+    default: return fallback;
+  }
+}
+
+const TOOL_NAMES: Record<string, [string, string]> = {
+  query_resources: ["检索资料", "Search resources"],
+  get_resource: ["读取资料", "Read resource"],
+  search_knowledge: ["检索知识库", "Search library"],
+  load_skill: ["加载专项指导", "Load skill"],
+  code_search_text: ["搜索代码", "Search code"],
+  code_list_tree: ["查看目录", "List files"],
+  code_read_skeletons: ["查看代码结构", "Read code structure"],
+  code_read_slices: ["读取代码片段", "Read excerpts"],
+  run_readonly_command: ["只读检查", "Read-only check"],
+  sandbox_run: ["隔离运行", "Sandbox run"],
+  run_workflow: ["执行工作流", "Run workflow"],
+  propose_resource_change: ["准备变更", "Prepare change"],
+  deep_dive_project_source: ["分析项目源码", "Analyze source"],
+};
+
+export function toolDisplayName(tool: string, english: boolean): string {
+  return TOOL_NAMES[tool]?.[english ? 1 : 0] || (english ? "Tool call" : "工具调用");
+}
+
 const PROVENANCE_ZH: Record<string, string> = {
+  scope: "检索范围",
+  knowledge_document: "知识库文档",
   user_statement: "用户自述",
   repository_observation: "代码仓库观测",
   system_assessment: "评测实证",
@@ -1062,6 +1128,7 @@ const CATEGORY_ZH: Record<string, string> = {
   assessment: "评测记录",
   task: "学习任务",
   goal: "备战目标",
+  knowledge_document: "知识库文档",
   knowledge_doc: "知识库文档",
   library_note: "学习笔记",
 };
@@ -1077,6 +1144,7 @@ const CATEGORY_EN: Record<string, string> = {
   assessment: "Assessment",
   task: "Task",
   goal: "Goal",
+  knowledge_document: "Library document",
   knowledge_doc: "Knowledge Doc",
   library_note: "Study Note",
 };
@@ -1133,18 +1201,18 @@ export function parseCitationSource(source: ChatSource, english = false): Parsed
   const metaTags: ParsedCitationTag[] = [];
 
   const rawProv = String(source.provenance || (parsed?.provenance as string) || "").trim();
-  if (rawProv) {
-    provenanceLabel = english ? rawProv.replace(/_/g, " ") : PROVENANCE_ZH[rawProv] || rawProv;
+  if (rawProv && Object.prototype.hasOwnProperty.call(PROVENANCE_ZH, rawProv)) {
+    provenanceLabel = english ? rawProv.replace(/_/g, " ") : PROVENANCE_ZH[rawProv];
   }
 
   if (parsed) {
     if (kind === "user_memory") {
       const mtype = String(parsed.type || parsed.mtype || "").trim();
-      const mappedType = !english && mtype && MEMORY_TYPE_ZH[mtype] ? MEMORY_TYPE_ZH[mtype] : mtype;
+      const mappedType = memoryTypeLabel(mtype, english);
       categoryLabel = mappedType
         ? `${baseCategory} · ${mappedType}`
         : baseCategory;
-      title = mappedType || title;
+      title = mappedType || baseCategory;
       body = typeof parsed.content === "string" ? parsed.content.trim() : formatSourcePreviewText(rawText);
       return { kind, categoryLabel, title, body, provenanceLabel, metaTags };
     }

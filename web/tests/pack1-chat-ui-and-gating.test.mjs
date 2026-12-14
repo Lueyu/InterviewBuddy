@@ -239,3 +239,25 @@ test("Prompt Inspector is strictly gated to Owner/Developer (hidden for standard
   assert.match(chatSrc, /canInspectPromptDiagnostics/, "ChatWorkspace must gate reply Prompt Inspector triggers");
 });
 
+
+test("citation labels and matching assistant memory references hide database ids while preserving quoted code and business numbers", () => {
+  const src = { kind: "user_memory", id: 24, label: "已确认记忆 · CareerGoal (user_statement)",
+    text: JSON.stringify({ memory_id: 24, type: "CareerGoal", content: "烟雨石楠" }) };
+  const text = "来源：已确认的记忆 #24，类型 CareerGoal。题号 #24，记忆 #240，版本 2.4";
+  assert.equal(chatModel.presentReply(text, [src], false), "来源：已确认的记忆（求职目标）。题号 #24，记忆 #240，版本 2.4");
+  assert.equal(chatModel.presentReply(text, [], false), text);
+  assert.equal(chatModel.presentReply("Memory #24 (CareerGoal)", [src], true), "Memory (Career goal)");
+  const code = "`记忆 #24`\n```md\n记忆 #24\n```";
+  assert.equal(chatModel.presentReply(code, [src], false), code);
+  assert.equal(chatModel.parseCitationSource(src, true).title, "Career goal");
+  const unknown = chatModel.parseCitationSource({ ...src, text: '{"type":"unknown_kind","content":"原话"}', provenance: "internal_field" });
+  assert.equal(unknown.title, "记忆");
+  assert.equal(unknown.body, "原话");
+  assert.equal(unknown.provenanceLabel, undefined);
+  const scope = chatModel.parseCitationSource({kind:"knowledge_document", id:90, label:"本轮资料", provenance:"scope"});
+  assert.equal(scope.provenanceLabel, "检索范围");
+  assert.match(chatModel.replyProgress("generating", false, ""), /生成回复/);
+  assert.equal(chatModel.replyProgress("diagnostic_phase", false, "准备中"), "准备中");
+  assert.equal(chatModel.toolDisplayName("query_resources", false), "检索资料");
+  assert.equal(chatModel.toolDisplayName("not_a_public_enum", false), "工具调用");
+});
