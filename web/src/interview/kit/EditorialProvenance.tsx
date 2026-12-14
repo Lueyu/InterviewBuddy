@@ -431,6 +431,7 @@ export function DegradedNoLlmBanner({
   const isDegraded = generationMode === "degraded_no_llm" || degraded === true;
   if (!isDegraded) return null;
 
+  const needsSetup = degradedReason === "NO_ACTIVE_LLM_CREDENTIALS";
   const reasonNote =
     degradedReason === "LLM_UPSTREAM_UNAVAILABLE"
       ? english
@@ -441,24 +442,20 @@ export function DegradedNoLlmBanner({
         : degradedReason && degradedReason !== "NO_ACTIVE_LLM_CREDENTIALS"
           ? english ? "Generation was not completed. Source records remain available." : "本次生成未完成，原始记录仍可查看。"
           : english
-        ? "No active LLM API credentials configured in this workspace."
-        : "当前未配置可用模型凭据，尚未生成分析或审计结论。可前往模型设置配置。";
+        ? "Connect a model to generate analyses from your records."
+        : "连接模型后才能生成分析。已有资料仍可查看。";
 
-  const linkText = english ? "Configure OpenAI BYOK →" : "配置 OpenAI 兼容 BYOK →";
+  const linkText = english ? "Model settings →" : "模型设置 →";
 
   return (
     <aside className="ib-v5-degraded-banner" role="status" data-testid={testId}>
       <div className="ib-v5-degraded-copy">
         <span className="ib-v5-degraded-tag">
-          {english
-            ? "GENERATION NOT COMPLETED"
-            : "本次生成未完成"}
+          {needsSetup
+            ? english ? "No model configured" : "尚未配置模型"
+            : english ? "Generation incomplete" : "本次生成未完成"}
         </span>
-        <span>
-          {english
-            ? `${reasonNote} Configure an OpenAI-compatible BYOK endpoint to unlock real LLM reasoning.`
-            : reasonNote}
-        </span>
+        <span>{reasonNote}</span>
       </div>
       {inRouter ? (
         <Link

@@ -118,6 +118,20 @@ test("JdBattlegroundCard renders 3 zones and 15/30/45m mock controls", () => {
   }
 });
 
+test("First visit directs a new user to a project and does not present an invented failure", () => {
+  const html = renderToStaticMarkup(React.createElement(TwinProfile, {
+    language: "zh-CN",
+    initialProfile: {
+      needs_cold_start: true, has_active_project: false, degraded: true,
+      degraded_reason: "NO_ACTIVE_LLM_CREDENTIALS",
+      blocks: { target_focus: [], project_chips: [], combat_power: [], pinned_habits: [] },
+    },
+  }));
+  assert.match(html, /href="\/library\/projects"/);
+  assert.match(html, /尚未配置模型/);
+  assert.doesNotMatch(html, /生成未完成|twin-cold-start-btn/);
+});
+
 test("TwinProfile renders editorial tabs: memory & core dossier, projects & habits, and cold-start action", () => {
   const profile = {
     needs_cold_start: true,
@@ -149,7 +163,8 @@ test("TwinProfile renders editorial tabs: memory & core dossier, projects & habi
   );
   assert.match(overviewHtml, /1 个能力域/);
   assert.match(overviewHtml, /RAG 与知识检索架构/);
-  assert.match(overviewHtml, /冷启动/);
+  assert.match(overviewHtml, /整理项目追问/);
+  assert.match(overviewHtml, /twin-cold-start-btn/);
 
   const memoryHtml = renderToStaticMarkup(
     React.createElement(TwinProfile, { initialProfile: profile, initialTab: "memory", language: "zh-CN" }),

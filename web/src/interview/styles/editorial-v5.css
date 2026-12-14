@@ -1947,11 +1947,34 @@
   flex: 1 1 auto;
 }
 
-.interview-app .ib-v5-twin-sub-row {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 10px 14px;
+.interview-app .ib-v5-twin-intake {
+  padding: 14px 16px;
+  border: 1px solid var(--cp-border-default);
+  border-radius: var(--cp-radius-md);
+  background: var(--cp-bg-elevated);
+  color: var(--cp-text-primary);
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+
+.interview-app .ib-v5-twin-intake p {
+  margin: 0;
+  color: var(--cp-text-secondary);
+}
+
+.interview-app .ib-v5-twin-intake summary {
+  cursor: pointer;
+  padding-block: 11px;
+  font-weight: 600;
+}
+
+.interview-app .ib-v5-twin-intake ol {
+  margin: 0;
+  padding-inline-start: 22px;
+}
+
+.interview-app .ib-v5-twin-intake li {
+  padding-bottom: 10px;
 }
 
 .interview-app .ib-v5-twin-title-row {
@@ -2899,8 +2922,21 @@
     gap: 18px;
   }
 
-  .interview-app .ib-v5-twin-hero {
-    align-items: center;
+  .interview-app .ib-v5-twin-title {
+    font-size: clamp(1.25rem, 5.4vw, 1.5rem);
+    overflow-wrap: anywhere;
+    text-wrap: balance;
+  }
+
+  .interview-app .ib-v5-twin-title-row .ib-v32-spot-doodle {
+    width: 64px;
+    height: 36px;
+  }
+
+  .interview-app .ib-v5-twin-hero-actions .ib-v5-btn,
+  .interview-app .ib-v5-twin-tab,
+  .interview-app .ib-v5-degraded-link {
+    min-height: 44px;
   }
 
   .interview-app .ib-v5-twin-exam-btn,
@@ -2911,6 +2947,7 @@
   }
 
   .interview-app .ib-v5-twin-hero {
+    gap: 12px;
     flex-wrap: wrap;
     align-items: flex-start;
   }
@@ -2920,8 +2957,14 @@
     flex-wrap: wrap;
   }
 
+  .interview-app .ib-v5-twin-tab {
+    white-space: normal;
+    flex: 1 1 auto;
+    justify-content: center;
+  }
+
   .interview-app .ib-v5-twin-tabs {
-    gap: 18px;
+    gap: 8px;
     overflow-x: auto;
     overflow-y: hidden;
     scrollbar-width: none;

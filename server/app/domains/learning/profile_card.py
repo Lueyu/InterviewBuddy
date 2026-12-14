@@ -69,6 +69,7 @@ class ProfileCard:
     token_count: int
     generated_at: str = field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
     prompt_text: str = ""
+    has_active_project: bool = False
 
     def to_prompt_text(self) -> str:
         if self.prompt_text:
@@ -82,6 +83,7 @@ class ProfileCard:
             "blocks": {k: list(v) for k, v in self.blocks.items()},
             "empty_block_count": self.empty_block_count,
             "needs_cold_start": self.needs_cold_start,
+            "has_active_project": self.has_active_project,
             "token_count": self.token_count,
             "generated_at": self.generated_at,
             "prompt_text": self.to_prompt_text(),
@@ -154,7 +156,7 @@ async def _load_target_focus(session: AsyncSession, workspace_id: int, pack_id: 
     return lines
 
 
-async def _load_project_chips(session: AsyncSession, workspace_id: int, language: str = "zh-CN") -> list[str]:
+async def _load_project_chips(session: AsyncSession, workspace_id: int, language: str = "zh-CN") -> tuple[list[str], bool]:
     projects = (
         await session.scalars(
             select(Project)
@@ -164,7 +166,7 @@ async def _load_project_chips(session: AsyncSession, workspace_id: int, language
         )
     ).all()
     if not projects:
-        return []
+        return [], False
 
     proj_ids = [p.id for p in projects]
     cards = (
@@ -225,7 +227,8 @@ async def _load_project_chips(session: AsyncSession, workspace_id: int, language
                 prov = (m.meta or {}).get("provenance") or m.source or "user_statement"
                 lines.append(f"  [{prov}] {str(m.content or '')[:58]}")
         chips.append("\n".join(lines[:3]))
-    return chips
+    # An active project can have no verified chips yet.
+    return chips, True
 
 
 def is_independent_question_miss(
@@ -506,7 +509,7 @@ async def build_profile_card(
     effective_pack = pack_id or (resolve_pack_id_for_workspace(ws) if ws is not None else "ai-engineering")
 
     target_focus = await _load_target_focus(session, workspace_id, effective_pack, language=language)
-    project_chips = await _load_project_chips(session, workspace_id, language=language)
+    project_chips, has_active_project = await _load_project_chips(session, workspace_id, language=language)
     combat_power = await _load_combat_power(session, workspace_id, language=language)
     pinned_habits = await _load_pinned_habits(session, workspace_id, language=language)
 
@@ -524,6 +527,7 @@ async def build_profile_card(
         blocks=fitted_blocks,
         empty_block_count=empty_count,
         needs_cold_start=empty_count >= 2,
+        has_active_project=has_active_project,
         token_count=token_count,
         prompt_text=rendered_text,
     )
