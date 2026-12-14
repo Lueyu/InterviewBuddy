@@ -41,6 +41,7 @@ _AUTO_QUESTION_NOISE_RE = re.compile(
     re.I,
 )
 
+MAX_MANUAL_MEMORY_CHARS = 2000
 USER_AUTHORITATIVE_SOURCES: frozenset[str] = frozenset({"USER", "MANUAL", "CONFIRMED"})
 AUTO_GENERATED_SOURCES: frozenset[str] = frozenset({"AI_AUTO", "CHAT_AUTO"})
 

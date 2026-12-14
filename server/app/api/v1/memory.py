@@ -38,10 +38,12 @@ from app.domains.project.candidates import eligible
 from app.domains.project.memory import lock_project_memories
 from app.domains.learning.task_memory import TASK_COMPLETION_TYPE
 from app.ai.memory.long_term.taxonomy import (
+    MAX_MANUAL_MEMORY_CHARS,
     USER_AUTHORITATIVE_SOURCES,
     classify_high_value_memory_group,
     detect_legacy_noise_memory,
     is_auto_generated_source,
+    is_policy_override_poisoning,
     is_user_authoritative_source,
 )
 from app.ai.harness.context.untrusted_envelope import SOURCE_AUTHORITY_CONTRACT, source_json
@@ -206,7 +208,7 @@ class CorrectReq(BaseModel):
 
 class CreateMemoryReq(BaseModel):
     mtype: str = Field(default="EpisodicNote", min_length=2, max_length=32)
-    content: str = Field(min_length=2, max_length=2000)
+    content: str = Field(min_length=2, max_length=MAX_MANUAL_MEMORY_CHARS)
     tier: Literal["core", "long_term", "short_term"] | None = None
     slot_key: str | None = Field(default=None, max_length=64)
     ttl_days: int | None = Field(default=None, ge=1, le=90)
@@ -221,7 +223,7 @@ class CreateMemoryReq(BaseModel):
 
 
 class PatchMemoryReq(BaseModel):
-    content: str | None = Field(default=None, min_length=2, max_length=2000)
+    content: str | None = Field(default=None, min_length=2, max_length=MAX_MANUAL_MEMORY_CHARS)
     mtype: str | None = Field(default=None, min_length=2, max_length=32)
     tier: Literal["core", "long_term", "short_term"] | None = None
     slot_key: str | None = Field(default=None, max_length=64)
@@ -663,10 +665,14 @@ async def patch_memory(
             embed=True,
         )
         new_item = res.get("item")
+        if new_item is None:
+            if res.get("reason") == "inactive_edit_target":
+                raise HTTPException(409, localized_message("errors.this_study_memory_has_changed_reopen_it_before_making"))
+            raise HTTPException(400, "修改未保存，请填写至少四个字的具体内容，避免仅填写确认语或操作指令。")
         serialized_new = _serialize_memory(new_item)
         old_id = m.id
         await session.commit()
-        return {"item": serialized_new, "superseded": old_id, "action": res["status"]}
+        return {"item": serialized_new, "superseded": old_id if serialized_new["id"] != old_id else None, "action": res["status"]}
 
     if req.mtype is not None:
         m.mtype = req.mtype
@@ -811,8 +817,10 @@ async def correct_memory(
         raise HTTPException(status_code=404, detail="memory not found")
     if m.status != 'ACTIVE':
         raise HTTPException(409, localized_message("errors.only_the_active_memory_can_be_corrected_reload_the"))
-    if m.mtype in LEARNING_TYPES and req.expected_revision != m.revision:
+    if (m.mtype in LEARNING_TYPES or req.expected_revision is not None) and req.expected_revision != m.revision:
         raise HTTPException(409, localized_message("errors.this_study_memory_has_changed_reopen_it_before_making"))
+    if not req.content.strip() or is_policy_override_poisoning(req.content):
+        raise HTTPException(400, "请填写具体的记忆内容，避免空白或覆盖系统规则的指令。")
     now = dt.datetime.now(dt.timezone.utc)
     new = MemoryItem(
         workspace_id=ws.id,

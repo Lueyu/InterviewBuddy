@@ -2439,6 +2439,7 @@
   .interview-app .cp-lib-podcast-row {
     grid-template-columns: minmax(0, 1fr);
   }
+  .interview-app .cp-ltm-create-form select,
   .interview-app .cp-ltm-filter-row .cp-filter-pill {
     min-height: 44px;
   }

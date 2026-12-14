@@ -36,6 +36,7 @@ from app.ai.memory.long_term.ranking import ensure_memory_embeddings
 from app.ai.memory.long_term.taxonomy import (
     AUTONOMOUS_WRITABLE_TYPES,
     DEFAULT_SHORT_TERM_TTL_DAYS,
+    MAX_MANUAL_MEMORY_CHARS,
     SHORT_TERM_AUTO_PROMOTE_MENTIONS,
     SYSTEM_PROTECTED_TYPES,
     detect_legacy_noise_memory,
@@ -183,7 +184,12 @@ async def apply_autonomous_memory_write(
 ) -> dict[str, Any]:
     """Create, merge, supersede, or queue a user-writable `MemoryItem` with anti-pollution guards."""
     clean_mtype = (mtype or "").strip()
-    clean_content = re.sub(r"\s+", " ", (content or "").strip())[:600]
+    authoritative_writer = is_user_authoritative_source(source)
+    clean_content = re.sub(r"\s+", " ", (content or "").strip())
+    if authoritative_writer and len(clean_content) > MAX_MANUAL_MEMORY_CHARS:
+        return {"status": "rejected", "reason": "content_too_long", "event": None, "item": None}
+    if not authoritative_writer:
+        clean_content = clean_content[:600]
     if not clean_content or clean_mtype in SYSTEM_PROTECTED_TYPES or clean_mtype not in AUTONOMOUS_WRITABLE_TYPES:
         return {"status": "rejected", "reason": "protected_or_invalid_mtype", "event": None, "item": None}
     is_noise, noise_reason = detect_legacy_noise_memory(clean_mtype, clean_content, source=source)
@@ -217,16 +223,20 @@ async def apply_autonomous_memory_write(
     target_merge = active_by_id.get(merge_target_id) if merge_target_id else None
     conflicting: MemoryItem | None = None
     is_exact = False
-    if target_merge is None:
-        if supersedes_id and supersedes_id in active_by_id:
-            cand_old = active_by_id[supersedes_id]
-            if cand_old.mtype not in SYSTEM_PROTECTED_TYPES:
-                conflicting = cand_old
-                is_exact = _normalize_text(cand_old.content) == _normalize_text(clean_content)
-        if conflicting is None:
-            conflicting, is_exact = detect_conflicting_active_memory(
-                eligible_active, mtype=clean_mtype, content=clean_content, slot=resolved_slot,
-            )
+    # An explicit edit must never fall through to a different record inferred from the slot.
+    if merge_target_id is not None and (target_merge is None or target_merge.mtype in SYSTEM_PROTECTED_TYPES):
+        return {"status": "rejected", "reason": "inactive_merge_target", "event": None, "item": None}
+    if supersedes_id is not None:
+        conflicting = active_by_id.get(supersedes_id)
+        if conflicting is None or conflicting.mtype in SYSTEM_PROTECTED_TYPES or target_merge is not None:
+            return {"status": "rejected", "reason": "inactive_edit_target", "event": None, "item": None}
+        # Punctuation can change a number or a technology name in a manual correction.
+        is_exact = (conflicting.content == clean_content if authoritative_writer
+                    else _normalize_text(conflicting.content) == _normalize_text(clean_content))
+    elif target_merge is None:
+        conflicting, is_exact = detect_conflicting_active_memory(
+            eligible_active, mtype=clean_mtype, content=clean_content, slot=resolved_slot,
+        )
 
     # Implicit turns or candidate-only writes NEVER mutate ACTIVE rows or write STATUS_ACTIVE
     if target_status == MemoryItem.STATUS_CANDIDATE:
@@ -240,7 +250,6 @@ async def apply_autonomous_memory_write(
         )
 
     # Never silently overwrite USER/MANUAL/CONFIRMED records unless user explicitly requested correction
-    authoritative_writer = is_user_authoritative_source(source)
     if not authoritative_writer and not allow_overwrite_user_authored:
         protected_target = (
             target_merge if (target_merge is not None and is_user_authoritative_source(target_merge.source))

@@ -164,6 +164,79 @@ async def test_autonomous_write_tiers_ttl_auto_promote_and_rollback(db_session, 
 
 
 @pytest.mark.asyncio
+async def test_manual_memory_rejects_noise_without_touching_the_original(db_session, test_workspace):
+    from fastapi import HTTPException
+
+    created = await memory_api.create_memory(
+        memory_api.CreateMemoryReq(content="我希望每次复习后都核对一次引用来源。"),
+        ws=test_workspace, session=db_session,
+    )
+    original = created["item"]
+    with pytest.raises(HTTPException) as exc:
+        await memory_api.patch_memory(
+            original["id"], memory_api.PatchMemoryReq(content="收到"),
+            ws=test_workspace, session=db_session,
+        )
+    assert exc.value.status_code == 400
+    await db_session.rollback()
+    row = await db_session.get(MemoryItem, original["id"])
+    assert (row.content, row.status, row.revision) == (original["content"], "ACTIVE", original["revision"])
+
+
+@pytest.mark.asyncio
+async def test_correction_checks_supplied_revision_outside_learning_memory(db_session, test_workspace):
+    from fastapi import HTTPException
+
+    item = (await memory_api.create_memory(
+        memory_api.CreateMemoryReq(content="目前主要做检索应用的工程开发"),
+        ws=test_workspace, session=db_session,
+    ))["item"]
+    revised = await memory_api.patch_memory(
+        item["id"], memory_api.PatchMemoryReq(tier="core"), ws=test_workspace, session=db_session,
+    )
+    with pytest.raises(HTTPException) as exc:
+        await memory_api.correct_memory(
+            item["id"], memory_api.CorrectReq(content="并发修改前的旧版本", expected_revision=item["revision"]),
+            ws=test_workspace, session=db_session,
+        )
+    assert exc.value.status_code == 409
+    row = await db_session.get(MemoryItem, item["id"])
+    assert row.status == "ACTIVE" and row.revision == revised["item"]["revision"]
+
+
+@pytest.mark.asyncio
+async def test_explicit_edits_preserve_valid_content_beyond_auto_extraction_limit(db_session, test_workspace):
+    leading = "学习安排中的每一条都应核实来源。" * 45
+    first = leading + "末段安排在 1.2 小时内完成。"
+    second = leading + "末段安排在 12 小时内完成。"
+    original = (await memory_api.create_memory(
+        memory_api.CreateMemoryReq(content=first), ws=test_workspace, session=db_session,
+    ))["item"]
+    assert original["content"] == first
+    changed = await memory_api.patch_memory(
+        original["id"], memory_api.PatchMemoryReq(content=second, expected_revision=original["revision"]),
+        ws=test_workspace, session=db_session,
+    )
+    assert changed["item"]["content"] == second
+    assert changed["item"]["id"] != original["id"]
+    assert (await db_session.get(MemoryItem, original["id"])).status == "SUPERSEDED"
+
+
+@pytest.mark.asyncio
+async def test_stale_explicit_target_does_not_redirect_to_another_active_slot(db_session, test_workspace):
+    item = (await memory_api.create_memory(
+        memory_api.CreateMemoryReq(content="下一轮计划先学习分布式系统", mtype="CareerGoal"),
+        ws=test_workspace, session=db_session,
+    ))["item"]
+    res = await apply_autonomous_memory_write(
+        db_session, test_workspace.id, mtype="CareerGoal", content="修改目标为系统设计",
+        source="USER", slot_key=item["slot_key"], supersedes_id=item["id"] + 100000, embed=False,
+    )
+    assert res["status"] == "rejected" and res["item"] is None
+    assert (await db_session.get(MemoryItem, item["id"])).status == "ACTIVE"
+
+
+@pytest.mark.asyncio
 async def test_manual_crud_patch_tier_and_read_only_get_purity(db_session, test_workspace):
     """POST /memory, PATCH /memory/{id}, POST /memory/{id}/rollback, and GET /memory zero-write purity."""
     created = await memory_api.create_memory(

@@ -403,6 +403,7 @@ test("LongTermMemorySection filters out short_term memories and supports direct 
   const calls = { post: [], patch: [], del: [] };
 
   t.mock.method(api, "get", async (reqPath) => {
+    if (reqPath === "/memory/dream-reports/latest") return { report: null };
     if (reqPath === "/memory") {
       return { items, core_budget: { used_tokens: 80, limit_tokens: 500 } };
     }
@@ -410,6 +411,7 @@ test("LongTermMemorySection filters out short_term memories and supports direct 
   });
   t.mock.method(api, "post", async (reqPath, body) => {
     calls.post.push([reqPath, body]);
+    if (calls.post.length === 1) return { action: "rejected" };
     const created = { id: 104, status: "ACTIVE", revision: 1, source: "USER", ...body };
     items = [created, ...items];
     return { item: created, action: "added" };
@@ -424,7 +426,7 @@ test("LongTermMemorySection filters out short_term memories and supports direct 
     calls.del.push(reqPath);
     const id = Number(reqPath.split("/").pop());
     items = items.filter((it) => it.id !== id);
-    return { deleted: true };
+    return { id, status: "DISMISSED" };
   });
 
   const view = await mountView(t, h(LongTermMemorySection), { route: "/library/memory" });
@@ -472,6 +474,12 @@ test("LongTermMemorySection filters out short_term memories and supports direct 
     view.root.findByType("form").props.onSubmit({ preventDefault() {} });
     await flush();
   });
+  assert.match(collectText(view.toJSON()), /未确认记忆已保存/);
+  assert.equal(view.root.findByProps({ "aria-label": "记忆内容" }).props.value, "回答系统设计题优先讲清 SLA 与故障降级边界");
+  await act(async () => {
+    view.root.findByType("form").props.onSubmit({ preventDefault() {} });
+    await flush();
+  });
   assert.equal(calls.post[0][0], "/memory");
   assert.equal(calls.post[0][1].content, "回答系统设计题优先讲清 SLA 与故障降级边界");
   assert.match(collectText(view.toJSON()), /SLA 与故障降级边界/);
@@ -481,7 +489,7 @@ test("LongTermMemorySection filters out short_term memories and supports direct 
     view.root.findByProps({ "data-testid": "ltm-pin-102" }).props.onClick();
     await flush();
   });
-  assert.deepEqual(calls.patch[0], ["/memory/102", { tier: "core" }]);
+  assert.deepEqual(calls.patch[0], ["/memory/102", { tier: "core", expected_revision: 1 }]);
 
   // Inline edit on item 101
   const card101 = view.root.findByProps({ "data-testid": "ltm-card-101" });
@@ -493,7 +501,7 @@ test("LongTermMemorySection filters out short_term memories and supports direct 
     editBtn.props.onClick();
     await flush();
   });
-  const textarea = view.root.findByProps({ "aria-label": "编辑记忆 101" });
+  const textarea = view.root.findByProps({ "aria-label": "编辑记忆内容" });
   await act(async () => {
     textarea.props.onChange({ target: { value: "6 年高并发与多智能体架构经验" } });
   });
@@ -507,6 +515,21 @@ test("LongTermMemorySection filters out short_term memories and supports direct 
   // Delete item 102
   await act(async () => {
     view.root.findByProps({ "data-testid": "ltm-delete-102" }).props.onClick();
+    await flush();
+  });
+  assert.deepEqual(calls.del, []);
+  const dialog = () => view.root.findByProps({ role: "dialog" });
+  await act(async () => {
+    dialog().findAllByType("button").find((n) => collectText(n).trim() === "取消").props.onClick({});
+    await flush();
+  });
+  assert.deepEqual(calls.del, []);
+  await act(async () => {
+    view.root.findByProps({ "data-testid": "ltm-delete-102" }).props.onClick();
+    await flush();
+  });
+  await act(async () => {
+    dialog().findAllByType("button").find((n) => collectText(n).trim() === "确认删除").props.onClick({});
     await flush();
   });
   assert.deepEqual(calls.del, ["/memory/102"]);

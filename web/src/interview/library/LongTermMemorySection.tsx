@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
-import { api, ApiError } from "../../api/client";
+import { ConfirmDialog } from "../kit/MotionFeedback";
+import { api } from "../../api/client";
 import { canInspectPromptDiagnostics, useWorkspaceSession } from "../../components/WorkspaceLogin";
 import { DreamReportCard } from "../chat/DreamReportCard";
 import {
@@ -154,6 +155,19 @@ function matchesCategory(item: LongTermMemoryItem, category: CategoryKey): boole
   return true;
 }
 
+type MemoryWrite = { item?: LongTermMemoryItem; action?: string };
+
+function requireActive(write: MemoryWrite) {
+  if (!write?.item?.id || write.item.status !== "ACTIVE") {
+    throw new Error("未确认记忆已保存，请核对内容后重试。");
+  }
+  return write.item;
+}
+
+function tooShort(text: string) {
+  return Array.from(text.trim()).length < 4;
+}
+
 export default function LongTermMemorySection() {
   const { isOwner, isDeveloper, accountTier, activeWorkspace } = useWorkspaceSession();
   const canInspectPrompt = canInspectPromptDiagnostics({
@@ -174,6 +188,7 @@ export default function LongTermMemorySection() {
   const [editingId, setEditingId] = useState<number | null>(null);
   const [editDraft, setEditDraft] = useState("");
   const [notice, setNotice] = useState("");
+  const [deleting, setDeleting] = useState<LongTermMemoryItem | null>(null);
 
   const durableItems = useMemo(() => {
     const raw = resource.data?.items ?? [];
@@ -194,10 +209,12 @@ export default function LongTermMemorySection() {
 
   function handleArchiveLegacyNoise() {
     if (legacyNoiseItems.length === 0) return;
+    setNotice("");
     void action.run(async () => {
       const ids = legacyNoiseItems.map((it) => it.id);
       const res = await api.post<{ archived_count: number }>("/memory/cleanup-noise", { ids });
-      setNotice(`已归档 ${res?.archived_count ?? ids.length} 条历史低价值噪音记忆。`);
+      if (!Number.isInteger(res?.archived_count)) throw new Error("未收到归档结果，请刷新后核对。");
+      setNotice(`已归档 ${res.archived_count} 条历史低价值噪音记忆。`);
       resource.reload();
     });
   }
@@ -222,54 +239,66 @@ export default function LongTermMemorySection() {
   function handleCreateSubmit(event: React.FormEvent) {
     event.preventDefault();
     const content = newContent.trim();
-    if (content.length < 2) return;
+    if (tooShort(content)) return;
+    setNotice("");
     void action.run(async () => {
-      await api.post("/memory", {
+      const result = await api.post<MemoryWrite>("/memory", {
         content,
         mtype: newMtype,
         tier: newTier,
       });
+      requireActive(result);
       setNewContent("");
       setShowCreate(false);
-      setNotice("已新增长期记忆并立即生效。");
+      setNotice(result.action === "noop" ? "已有相同的记忆，无需重复添加。" : "记忆已保存。");
       resource.reload();
     });
   }
 
   function handleSaveEdit(item: LongTermMemoryItem) {
     const trimmed = editDraft.trim();
-    if (trimmed.length < 2) return;
+    if (tooShort(trimmed)) return;
+    setNotice("");
     void action.run(async () => {
       const payload: Record<string, unknown> = { content: trimmed };
       if (item.revision != null) payload.expected_revision = item.revision;
-      try {
-        await api.patch(`/memory/${item.id}`, payload);
-      } catch (err) {
-        if (err instanceof ApiError && err.status === 409 && SYSTEM_PROTECTED_TYPES.has(item.mtype)) {
-          await api.post(`/memory/${item.id}/correct`, payload);
-        } else {
-          throw err;
+      if (SYSTEM_PROTECTED_TYPES.has(item.mtype)) {
+        const correction = await api.post<{ id: number; superseded: number; status: string }>(
+          `/memory/${item.id}/correct`, payload,
+        );
+        if (!correction?.id || correction.superseded !== item.id || correction.status !== "ACTIVE") {
+          throw new Error("未确认纠正结果，请刷新后核对。");
         }
+      } else {
+        const result = await api.patch<MemoryWrite>(`/memory/${item.id}`, payload);
+        requireActive(result);
       }
       setEditingId(null);
       setEditDraft("");
-      setNotice("记忆内容已更新。");
+      setNotice("记忆内容已保存。");
       resource.reload();
     });
   }
 
   function handleToggleCore(item: LongTermMemoryItem) {
     const nextTier = resolveMemoryTier(item) === "core" ? "long_term" : "core";
+    setNotice("");
     void action.run(async () => {
-      await api.patch(`/memory/${item.id}`, { tier: nextTier });
+      const result = await api.patch<MemoryWrite>(`/memory/${item.id}`, {
+        tier: nextTier, expected_revision: item.revision,
+      });
+      const saved = requireActive(result);
+      if (saved.id !== item.id || saved.tier !== nextTier) throw new Error("未确认置顶状态，请刷新后核对。");
       setNotice(nextTier === "core" ? "已设为核心置顶。" : "已取消核心置顶，转为长期记忆。");
       resource.reload();
     });
   }
 
   function handleDelete(item: LongTermMemoryItem) {
+    setNotice("");
     void action.run(async () => {
-      await api.del(`/memory/${item.id}`);
+      const result = await api.del<{ id: number; status: string }>(`/memory/${item.id}`);
+      if (result?.id !== item.id || result.status !== "DISMISSED") throw new Error("未确认删除结果，请刷新后核对。");
       if (editingId === item.id) {
         setEditingId(null);
         setEditDraft("");
@@ -281,6 +310,18 @@ export default function LongTermMemorySection() {
 
   return (
     <>
+      <ConfirmDialog
+        open={deleting !== null}
+        title="删除这条记忆？"
+        description={deleting?.content.slice(0, 120)}
+        confirmLabel="确认删除"
+        danger
+        onCancel={() => setDeleting(null)}
+        onConfirm={() => {
+          if (deleting) handleDelete(deleting);
+          setDeleting(null);
+        }}
+      />
       <PageTitle
         title="长期记忆"
         intro="后续对话可引用这些记忆。置顶内容会优先保留。"
@@ -394,7 +435,7 @@ export default function LongTermMemorySection() {
                     checked={newTier === "core"}
                     onChange={(event) => setNewTier(event.target.checked ? "core" : "long_term")}
                   />
-                  <span>📌 设为核心置顶（每次对话稳定注入）</span>
+                  <span>📌 设为核心置顶（在上下文预算内优先使用）</span>
                 </span>
               </label>
             </div>
@@ -403,19 +444,21 @@ export default function LongTermMemorySection() {
               <textarea
                 aria-label="记忆内容"
                 required
-                minLength={2}
+                minLength={4}
                 maxLength={2000}
                 rows={3}
                 value={newContent}
+                disabled={action.busy}
                 onChange={(event) => setNewContent(event.target.value)}
                 placeholder="例如：4 年后端与 LLM 工程经验，目标冲刺 AI Agent 平台 P6，回答偏爱先讲架构权衡再给指标。"
               />
+              {newContent && tooShort(newContent) && <small>请填写至少四个字的具体内容。</small>}
             </label>
             <div className="ial-actions">
               <button
                 type="submit"
                 className="ial-button ial-primary"
-                disabled={action.busy || newContent.trim().length < 2}
+                disabled={action.busy || tooShort(newContent)}
               >
                 保存记忆
               </button>
@@ -484,19 +527,21 @@ export default function LongTermMemorySection() {
                       }}
                     >
                       <textarea
-                        aria-label={`编辑记忆 ${item.id}`}
+                        aria-label="编辑记忆内容"
+                        disabled={action.busy}
                         rows={3}
-                        minLength={2}
+                        minLength={4}
                         maxLength={2000}
                         required
                         value={editDraft}
                         onChange={(event) => setEditDraft(event.target.value)}
                       />
+                      {tooShort(editDraft) && <small>请填写至少四个字的具体内容。</small>}
                       <div className="ial-actions">
                         <button
                           type="submit"
                           className="ial-button ial-primary"
-                          disabled={action.busy || editDraft.trim().length < 2}
+                          disabled={action.busy || tooShort(editDraft)}
                         >
                           保存修改
                         </button>
@@ -549,7 +594,7 @@ export default function LongTermMemorySection() {
                           className="ial-button cp-button-danger-ghost"
                           disabled={action.busy}
                           data-testid={`ltm-delete-${item.id}`}
-                          onClick={() => handleDelete(item)}
+                          onClick={() => setDeleting(item)}
                         >
                           删除
                         </button>
