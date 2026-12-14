@@ -1012,6 +1012,9 @@ const INTERNAL_CITATION_KEYS = new Set([
   "rrf_rank",
   "score",
   "memory_id",
+  "project_id",
+  "source_kind",
+  "source_revision",
   "question_id",
   "id",
   "revision",
@@ -1052,23 +1055,45 @@ function memoryTypeLabel(type: string, english: boolean): string {
 // Only rewrite citations backed by this assistant turn. Leave source text, history and code intact.
 export function presentReply(text: string, sources: ChatSource[] | undefined, english: boolean): string {
   const memories = new Map<string, string>();
+  const projects = new Set<string>();
   for (const source of sources ?? []) {
-    if (source.kind !== "user_memory" || !/^[1-9]\d*$/.test(String(source.id))) continue;
+    const id = String(source.id);
+    if (!/^[1-9]\d*$/.test(id)) continue;
+    if (source.kind === "project_profile") projects.add(id);
+    if (source.kind !== "user_memory") continue;
     const raw = tryParseJsonObject(source.text || "");
-    memories.set(String(source.id), String(raw?.type || raw?.mtype || ""));
+    memories.set(id, String(raw?.type || raw?.mtype || ""));
   }
-  if (!memories.size) return text;
+  if (!sources?.length) return text;
+  const provenance = (token: string) => english ? token.replace(/_/g, " ") : PROVENANCE_ZH[token];
+  const tags = new Set(sources.map((s) => s.provenance));
   return text.split(/(```[\s\S]*?(?:```|$)|`[^`\n]*`)/).map((part, index) => {
-    if (index % 2) return part;
-    return part.replace(
-      /(记忆|\bmemory)[ \t]*#(\d+)\b(?:[，,]\s*(?:类型|type)\s*([a-zA-Z_]+)|\s*\(([a-zA-Z_]+)\))?/gi,
-      (match, label, id, typed, bracketed) => {
-        const type = memories.get(id);
-        if (type === undefined || ((typed || bracketed) && type !== (typed || bracketed))) return match;
-        const display = memoryTypeLabel(type, english);
-        return display ? label + (english ? ` (${display})` : `（${display}）`) : label;
-      },
-    );
+    if (index % 2) {
+      // The model sometimes formats a cited source type alone as inline code.
+      const token = part.slice(1, -1);
+      return token.includes("_") && tags.has(token) && Object.prototype.hasOwnProperty.call(PROVENANCE_ZH, token) ? provenance(token) : part;
+    }
+    return part
+      .replace(
+        /(?:项目资料[ \t]+)?\bproject_(?:profile|id)[ \t]*(?:[#=:：][ \t]*)?(\d+)\b/gi,
+        (match, id) => projects.has(id) ? (english ? "Project profile" : "项目资料") : match,
+      )
+      .replace(
+        /(?:记忆(?:条目|记录)|\buser_memory|(?:记忆|\bmemory)[ \t]*#)[ \t]*#?(\d+(?:[ \t]*\/[ \t]*#?\d+)*)\b(?:[，,]\s*(?:类型|type)\s*([a-zA-Z_]+)|\s*\(([a-zA-Z_]+)\))?/gi,
+        (match, refs: string, typed, bracketed) => {
+          const ids = refs.split(/[ \t]*\/[ \t]*#?/);
+          const types = new Set(ids.map((id) => memories.get(id)));
+          if (types.has(undefined) || ((typed || bracketed) && !types.has(typed || bracketed))) return match;
+          const display = [...types].map((type) => memoryTypeLabel(type || "", english)).filter(Boolean);
+          const label = english ? "Memory" : "记忆";
+          return display.length ? label + (english ? ` (${display.join(", ")})` : `（${display.join("、")}）`) : label;
+        },
+      )
+      .replace(/( ?)\b(user_statement|repository_observation|learning_record|code_ast|scope_limitation)\b/g,
+        (_, space, token, offset, line) => {
+          const gap = !english && /[\u3400-\u9fff]/.test(line[offset - 1] || "") ? "" : space;
+          return gap + provenance(token);
+        });
   }).join("");
 }
 
@@ -1113,6 +1138,10 @@ const PROVENANCE_ZH: Record<string, string> = {
   knowledge_document: "知识库文档",
   user_statement: "用户自述",
   repository_observation: "代码仓库观测",
+  code_ast: "源码分析",
+  scope_limitation: "核验范围",
+  learning_record: "练习记录",
+  unverified: "待核实",
   system_assessment: "评测实证",
   system_generated: "系统沉淀",
 };
@@ -1120,6 +1149,7 @@ const PROVENANCE_ZH: Record<string, string> = {
 const CATEGORY_ZH: Record<string, string> = {
   user_memory: "记忆",
   project_memory: "项目记忆",
+  project_profile: "项目资料",
   skill_state: "能力域状态",
   question: "题库原题",
   library_question: "题库题目",
@@ -1136,6 +1166,7 @@ const CATEGORY_ZH: Record<string, string> = {
 const CATEGORY_EN: Record<string, string> = {
   user_memory: "Memory",
   project_memory: "Project Memory",
+  project_profile: "Project profile",
   skill_state: "Skill State",
   question: "Question",
   library_question: "Library Question",
@@ -1151,7 +1182,7 @@ const CATEGORY_EN: Record<string, string> = {
 
 function cleanCitationLabel(rawLabel: string, fallback: string): string {
   const cleaned = (rawLabel || "")
-    .replace(/\s*\((?:user_statement|repository_observation|system_assessment|system_generated)\)\s*/gi, "")
+    .replace(/\s*\((?:user_statement|repository_observation|learning_record|unverified|system_assessment|system_generated)\)\s*/gi, "")
     .trim();
   return cleaned || fallback;
 }

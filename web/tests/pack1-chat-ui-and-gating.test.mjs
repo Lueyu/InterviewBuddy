@@ -261,3 +261,30 @@ test("citation labels and matching assistant memory references hide database ids
   assert.equal(chatModel.toolDisplayName("query_resources", false), "检索资料");
   assert.equal(chatModel.toolDisplayName("not_a_public_enum", false), "工具调用");
 });
+
+test("assistant project and grouped memory references use the attached evidence only", () => {
+  const sources = [
+    { kind: "project_profile", id: 3, label: "项目资料", provenance: "user_statement" },
+    ...[8, 9].map(id => ({
+      kind: "user_memory", id, text: JSON.stringify({ type: "ProjectUnderstanding", content: "个人说明" }),
+      provenance: "repository_observation",
+    })),
+  ];
+  const display = (s) => chatModel.presentReply(s, sources, false);
+  assert.equal(display("项目资料 project_profile #3、已确认记忆 #8/#9，均为 user_statement"),
+    "项目资料、已确认记忆（项目认知），均为用户自述");
+  assert.equal(display("淡竹（project_id 3，已固定）。记忆条目 8/9 标注为 repository_observation"),
+    "淡竹（项目资料，已固定）。记忆（项目认知） 标注为代码仓库观测");
+  assert.equal(display("依据（`user_statement`），原文中有 `if user_statement:`。"),
+    "依据（用户自述），原文中有 `if user_statement:`。");
+  assert.equal(display("```py\nuser_statement\n```"), "```py\nuser_statement\n```");
+  const untouched = "项目 #18 里有 8/9 个键，版本 3.8，版本 #3，记忆 #8/#42。`project_id=3`\n```python\nproject_id = 3\n```";
+  assert.equal(display(untouched), untouched);
+  assert.equal(display("project_id=30"), "project_id=30");
+  assert.equal(chatModel.presentReply("project_profile #3 from user_statement", sources, true),
+    "Project profile from user statement");
+  assert.equal(chatModel.parseCitationSource({ kind: "user_memory", label: "记录 (learning_record)",
+    provenance: "learning_record", text: "概念回顾" }).provenanceLabel, "练习记录");
+  assert.deepEqual(chatModel.parseCitationSource({ kind: "project_profile", id: 3,
+    text: JSON.stringify({ project_id: 3, source_kind: "text_import", source_revision: "abc", title: "淡竹" }) }).metaTags, []);
+});
