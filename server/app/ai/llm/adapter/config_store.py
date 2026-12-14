@@ -42,7 +42,9 @@ async def get_llm_config(*, session: AsyncSession | None = None, slot: Literal["
     """返回 {provider, api_key, base_url, model, source}; 优先请求级本机 BYOK，其次仅在 self_hosted 读库，否则读部署 .env。"""
     local_hit = resolve_local_byok_llm(slot=slot)
     if local_hit is not None:
-        return local_hit
+        from app.ai.llm.model_registry import enrich_local_byok_capabilities
+
+        return enrich_local_byok_capabilities(local_hit)
     cfg = _pkg().get_settings()
     merged = _pkg().resolve_llm_config(cfg)
     if not get_profile_defaults().allows_cloud_byok_persistence:
@@ -145,7 +147,9 @@ async def get_workspace_llm_config(
     """Resolve effective LLM config: Browser-Local BYOK -> Edge Daemon Local Keychain -> (self_hosted DB) -> Owner/Shared .env -> none."""
     local_hit = resolve_local_byok_llm(slot=slot)
     if local_hit is not None:
-        return local_hit
+        from app.ai.llm.model_registry import enrich_local_byok_capabilities
+
+        return enrich_local_byok_capabilities(local_hit)
     edge_hit = resolve_edge_daemon_llm(workspace_id, slot=slot)
     if edge_hit is not None:
         return edge_hit

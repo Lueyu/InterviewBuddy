@@ -4,10 +4,13 @@ Pure domain module under `app.domains.study` with zero dependencies on `app.api.
 """
 from __future__ import annotations
 
+import asyncio
 import base64
+from collections.abc import Awaitable, Callable
 import io
 import json
 import logging
+import math
 import re
 from pathlib import Path
 from typing import Any
@@ -20,10 +23,18 @@ from app.platform.i18n.generation import with_output_language
 
 logger = logging.getLogger(__name__)
 
-MAX_CHAT_IMPORT_FILES = 6
-MAX_CHAT_IMPORT_QUESTIONS = 20
-MAX_VISION_IMAGE_BYTES = 8 * 1024 * 1024
-MAX_VISION_PIXELS = 12_000_000
+MAX_CHAT_IMPORT_FILES = 20
+MAX_CHAT_IMPORT_QUESTIONS = 30
+MAX_VISION_IMAGE_BYTES = 20 * 1024 * 1024
+MAX_VISION_PIXELS = 64_000_000
+VISION_TARGET_LONG_EDGE = 2048
+VISION_TALL_MAX_WIDTH = 1280
+VISION_TALL_TILE_HEIGHT = 2600
+VISION_TALL_OVERLAP = 160
+VISION_TALL_MAX_TILES = 4
+VISION_BATCH_SIZE = 4
+VISION_BATCH_CONCURRENCY = 2
+MAX_TOTAL_VISION_TILES = 32
 
 _ALLOWED_SKILL_KEYS = frozenset(
     {"agent", "rag", "memory", "tools", "eval", "backend", "reliability", "deploy"}
@@ -83,6 +94,77 @@ def validate_image_bytes(data: bytes) -> tuple[bool, tuple[int, int] | None, str
         if data.startswith(b"\x89PNG\r\n\x1a\n") or data.startswith(b"\xff\xd8\xff"):
             return True, None, ""
         return False, None, "invalid_image"
+
+
+def _encode_rgb_jpeg(img: Any, *, quality: int = 85) -> bytes:
+    from PIL import Image
+
+    if img.mode in ("RGBA", "LA") or (img.mode == "P" and "transparency" in img.info):
+        bg = Image.new("RGB", img.size, (255, 255, 255))
+        rgba = img.convert("RGBA")
+        bg.paste(rgba, mask=rgba.split()[-1])
+        rgb = bg
+    elif img.mode != "RGB":
+        rgb = img.convert("RGB")
+    else:
+        rgb = img
+    buf = io.BytesIO()
+    rgb.save(buf, format="JPEG", quality=quality, optimize=True)
+    return buf.getvalue()
+
+
+def prepare_vision_images(
+    name: str, data: bytes
+) -> tuple[bool, list[tuple[bytes, str]], tuple[int, int] | None, str]:
+    """Validate and auto-resize/tile phone photos and tall scrolling screenshots for Vision LLMs."""
+    if not data or len(data) > MAX_VISION_IMAGE_BYTES:
+        return False, [], None, "image_size_exceeded"
+    try:
+        from PIL import Image, ImageOps
+
+        with Image.open(io.BytesIO(data)) as raw_img:
+            img = ImageOps.exif_transpose(raw_img)
+            w, h = img.size
+            if w <= 0 or h <= 0 or w * h > MAX_VISION_PIXELS:
+                return False, [], (w, h), "image_pixels_exceeded"
+            orig_dims = (w, h)
+            fmt = str(raw_img.format or "").upper()
+
+            # Tall scrolling screenshots (e.g. 1080x8000): keep text width sharp and slice vertically
+            if h > 2800 and (h / max(1, w)) > 2.5:
+                target_w = min(w, VISION_TALL_MAX_WIDTH)
+                scale = target_w / w
+                target_h = max(1, int(round(h * scale)))
+                work = img.resize((target_w, target_h), Image.Resampling.LANCZOS) if scale < 1.0 else img
+                if target_h <= VISION_TALL_TILE_HEIGHT + 400:
+                    return True, [(_encode_rgb_jpeg(work), "image/jpeg")], orig_dims, ""
+                tile_count = min(
+                    VISION_TALL_MAX_TILES,
+                    max(2, math.ceil((target_h - VISION_TALL_OVERLAP) / (VISION_TALL_TILE_HEIGHT - VISION_TALL_OVERLAP))),
+                )
+                step = max(1, (target_h - VISION_TALL_OVERLAP) / tile_count)
+                tiles: list[tuple[bytes, str]] = []
+                for idx in range(tile_count):
+                    top = max(0, int(round(idx * step)))
+                    bottom = target_h if idx == tile_count - 1 else min(target_h, int(round((idx + 1) * step + VISION_TALL_OVERLAP)))
+                    crop = work.crop((0, top, target_w, bottom))
+                    if crop.size[1] > 3200:
+                        crop.thumbnail((target_w, 3200), Image.Resampling.LANCZOS)
+                    tiles.append((_encode_rgb_jpeg(crop), "image/jpeg"))
+                return True, tiles, orig_dims, ""
+
+            needs_resize = max(w, h) > VISION_TARGET_LONG_EDGE or (w * h) > 3_200_000
+            needs_compress = len(data) > 1_200_000 or fmt not in ("JPEG", "PNG", "WEBP")
+            if needs_resize or needs_compress:
+                work = img.copy()
+                if needs_resize:
+                    work.thumbnail((VISION_TARGET_LONG_EDGE, VISION_TARGET_LONG_EDGE), Image.Resampling.LANCZOS)
+                return True, [(_encode_rgb_jpeg(work), "image/jpeg")], orig_dims, ""
+            return True, [(data, guess_image_mime(name))], orig_dims, ""
+    except Exception:
+        if data.startswith(b"\x89PNG\r\n\x1a\n") or data.startswith(b"\xff\xd8\xff"):
+            return True, [(data, guess_image_mime(name))], None, ""
+        return False, [], None, "invalid_image"
 
 
 def _extract_notes_list(raw_obj: Any) -> list[str]:
@@ -189,29 +271,41 @@ def _fast_extraction_cfg(cfg: dict[str, Any] | None) -> dict[str, Any]:
     return base
 
 
+def _format_vision_upstream_error(res: Any) -> str:
+    err = getattr(res, "error", None)
+    if isinstance(err, dict):
+        msg = str(err.get("message") or err.get("code") or err.get("kind") or "").strip()
+        if msg:
+            return msg[:180]
+    up = getattr(res, "upstream_error", None)
+    if isinstance(up, dict):
+        msg = str(up.get("message") or up.get("type") or "").strip()
+        if msg:
+            return msg[:180]
+    return "视觉模型未返回可解析的面试题结果"
+
+
 async def extract_questions_via_vision(
     image_items: list[tuple[str, bytes]],
     *,
     cfg: dict[str, Any],
     billing_scope: BillingScope | None = None,
     return_notes: bool = False,
+    on_progress: Callable[[str], Awaitable[None]] | None = None,
 ) -> (
     tuple[list[dict[str, Any]] | None, list[dict[str, Any]]]
     | tuple[list[dict[str, Any]] | None, list[dict[str, Any]], list[str]]
 ):
-    """Send bounded base64 images directly to a Vision-capable LLM to extract interview questions."""
-    parts: list[dict[str, Any]] = [
-        {"type": "text", "text": "请提取以下面经图片中的所有面试题目，严格输出 JSON 对象。"}
-    ]
+    """Send bounded, auto-resized base64 image batches concurrently to a Vision LLM."""
     meta_entries: list[dict[str, Any]] = []
-    for name, raw in image_items[:4]:
-        ok, dims, err = validate_image_bytes(raw)
-        if not ok:
-            meta_entries.append({"name": name, "kind": "image", "mode": "vision_skipped", "error": err})
+    # Each prepared tile: (meta_index, image_name, jpeg_or_png_bytes, mime)
+    prepared_tiles: list[tuple[int, str, bytes, str]] = []
+    for name, raw in image_items:
+        ok, chunks, dims, err = prepare_vision_images(name, raw)
+        if not ok or not chunks:
+            meta_entries.append({"name": name, "kind": "image", "mode": "vision_skipped", "error": err or "invalid_image"})
             continue
-        mime = guess_image_mime(name)
-        b64 = base64.b64encode(raw).decode("ascii")
-        parts.append({"type": "image_url", "image_url": {"url": f"data:{mime};base64,{b64}", "detail": "auto"}})
+        meta_idx = len(meta_entries)
         meta_entries.append(
             {
                 "name": name,
@@ -219,45 +313,126 @@ async def extract_questions_via_vision(
                 "mode": "vision",
                 "size_bytes": len(raw),
                 "dimensions": f"{dims[0]}×{dims[1]}" if dims else None,
+                "tiles": len(chunks),
             }
         )
+        for chunk_bytes, mime in chunks:
+            if len(prepared_tiles) >= MAX_TOTAL_VISION_TILES:
+                break
+            prepared_tiles.append((meta_idx, name, chunk_bytes, mime))
 
-    if len(parts) <= 1:
+    if not prepared_tiles:
         return (None, meta_entries, []) if return_notes else (None, meta_entries)
 
     adapter = AgentAdapter()
     if not _cfg_is_callable(cfg, adapter):
         return (None, meta_entries, []) if return_notes else (None, meta_entries)
 
-    try:
-        res = await adapter.complete(
-            [
-                {"role": "system", "content": with_output_language(VISION_EXTRACT_SYSTEM)},
-                {"role": "user", "content": parts},
-            ],
-            cfg=_fast_extraction_cfg(cfg),
-            json_mode=True,
-            billing_scope=billing_scope,
-            timeout=120.0,
-        )
-        if res.ok and res.content:
-            parsed, notes = parse_llm_extracted_questions(res.content, return_notes=True)
-            if parsed:
-                vision_names = [m["name"] for m in meta_entries if m.get("mode") == "vision"]
-                for p in parsed:
-                    p["extraction_method"] = "vision_llm"
-                    p["source_files"] = vision_names
-                out_q = parsed[:MAX_CHAT_IMPORT_QUESTIONS]
-                return (out_q, meta_entries, notes[:12]) if return_notes else (out_q, meta_entries)
+    batches: list[list[tuple[int, str, bytes, str]]] = [
+        prepared_tiles[i : i + VISION_BATCH_SIZE]
+        for i in range(0, len(prepared_tiles), VISION_BATCH_SIZE)
+    ]
+    total_batches = len(batches)
+    sem = asyncio.Semaphore(VISION_BATCH_CONCURRENCY)
+    fast_cfg = _fast_extraction_cfg(cfg)
+    completed_batches = 0
+
+    async def _run_batch(batch_idx: int, batch: list[tuple[int, str, bytes, str]]) -> tuple[int, list[dict[str, Any]], list[str], str | None]:
+        nonlocal completed_batches
+        parts: list[dict[str, Any]] = [
+            {
+                "type": "text",
+                "text": (
+                    f"请提取以下面经图片（第 {batch_idx + 1}/{total_batches} 批，共 {len(batch)} 张）中的所有面试题目，严格输出 JSON 对象。"
+                ),
+            }
+        ]
+        batch_names: list[str] = []
+        for _midx, fname, img_bytes, mime in batch:
+            if fname not in batch_names:
+                batch_names.append(fname)
+            b64 = base64.b64encode(img_bytes).decode("ascii")
+            parts.append({"type": "image_url", "image_url": {"url": f"data:{mime};base64,{b64}", "detail": "auto"}})
+
+        async with sem:
+            try:
+                res = await adapter.complete(
+                    [
+                        {"role": "system", "content": with_output_language(VISION_EXTRACT_SYSTEM)},
+                        {"role": "user", "content": parts},
+                    ],
+                    cfg=fast_cfg,
+                    json_mode=True,
+                    billing_scope=billing_scope,
+                    timeout=120.0,
+                )
+                completed_batches += 1
+                if on_progress is not None:
+                    try:
+                        await on_progress(f"parsing_vision:{completed_batches}/{total_batches}")
+                    except Exception:
+                        pass
+                if res.ok and res.content:
+                    parsed, notes = parse_llm_extracted_questions(res.content, return_notes=True)
+                    for p in parsed:
+                        p["extraction_method"] = "vision_llm"
+                        p["source_files"] = list(batch_names)
+                    return batch_idx, parsed, notes, None
+                err_msg = _format_vision_upstream_error(res)
+                logger.warning(
+                    "Vision batch %d/%d returned non-ok/empty (ok=%s, error=%s)",
+                    batch_idx + 1,
+                    total_batches,
+                    res.ok,
+                    res.error,
+                )
+                return batch_idx, [], [], err_msg
+            except Exception as exc:
+                completed_batches += 1
+                logger.warning("Vision batch %d/%d failed (%s)", batch_idx + 1, total_batches, type(exc).__name__)
+                return batch_idx, [], [], f"视觉模型调用异常（{type(exc).__name__}）"
+
+    if on_progress is not None and total_batches > 1:
+        try:
+            await on_progress(f"parsing_vision:0/{total_batches}")
+        except Exception:
+            pass
+
+    batch_results = await asyncio.gather(*(_run_batch(i, b) for i, b in enumerate(batches)))
+    batch_results.sort(key=lambda item: item[0])
+
+    merged_q: list[dict[str, Any]] = []
+    seen_titles: set[str] = set()
+    merged_notes: list[str] = []
+    succeeded_meta: set[int] = set()
+    failed_meta_err: dict[int, str] = {}
+
+    for batch_idx, parsed, notes, err_msg in batch_results:
+        meta_indices = {t[0] for t in batches[batch_idx]}
+        if err_msg is None:
+            succeeded_meta.update(meta_indices)
+            for p in parsed:
+                tkey = re.sub(r"\s+", " ", p["title"]).strip().lower()
+                if tkey in seen_titles:
+                    continue
+                seen_titles.add(tkey)
+                merged_q.append(p)
+            for n in notes:
+                if n not in merged_notes:
+                    merged_notes.append(n)
         else:
-            logger.warning(
-                "Vision extraction returned non-ok/empty result (ok=%s, error=%s)",
-                res.ok,
-                res.error,
-            )
-    except Exception as exc:
-        logger.warning("Vision extraction failed (%s)", type(exc).__name__)
-    return (None, meta_entries, []) if return_notes else (None, meta_entries)
+            for midx in meta_indices:
+                failed_meta_err.setdefault(midx, err_msg)
+
+    for midx, err_msg in failed_meta_err.items():
+        if midx not in succeeded_meta:
+            meta_entries[midx]["mode"] = "vision_failed"
+            meta_entries[midx]["error"] = err_msg
+
+    if merged_q:
+        out_q = merged_q[:MAX_CHAT_IMPORT_QUESTIONS]
+        return (out_q, meta_entries, merged_notes[:12]) if return_notes else (out_q, meta_entries)
+    return (None, meta_entries, merged_notes[:12]) if return_notes else (None, meta_entries)
 
 
 async def extract_questions_from_text(

@@ -1565,15 +1565,18 @@ function Conversation({
     }
   }
 
+  const MAX_CHAT_UPLOAD_FILES = 20;
+  const MAX_CHAT_UPLOAD_BYTES = 20 * 1024 * 1024;
+
   function handleAddFiles(incoming: File[]) {
     if (!incoming.length) return;
     const valid: File[] = [];
     for (const f of incoming) {
-      if (f.size > 12 * 1024 * 1024) {
+      if (f.size > MAX_CHAT_UPLOAD_BYTES) {
         setError(
           label(
-            `文件「${f.name}」超过 12MB 上限，请压缩后再上传。`,
-            `File "${f.name}" exceeds the 12MB limit.`,
+            `文件「${f.name}」超过 20MB 上限，请压缩后再上传。`,
+            `File "${f.name}" exceeds the 20MB limit.`,
           ),
         );
         continue;
@@ -1584,13 +1587,18 @@ function Conversation({
     setPendingFiles((prev) => {
       const merged = [...prev];
       for (const f of valid) {
-        if (merged.length >= 6) break;
+        if (merged.length >= MAX_CHAT_UPLOAD_FILES) break;
         if (!merged.some((ex) => ex.name === f.name && ex.size === f.size)) {
           merged.push(f);
         }
       }
-      if (prev.length + valid.length > 6) {
-        setError(label("单次最多同时上传 6 个附件。", "Up to 6 files per upload."));
+      if (prev.length + valid.length > MAX_CHAT_UPLOAD_FILES) {
+        setError(
+          label(
+            `单次最多同时上传 ${MAX_CHAT_UPLOAD_FILES} 个附件。`,
+            `Up to ${MAX_CHAT_UPLOAD_FILES} files per upload.`,
+          ),
+        );
       }
       return merged;
     });
@@ -2866,13 +2874,21 @@ function Conversation({
                       <div className="ia-chat-thinking">
                         <AIThinkingOrb
                           label={
-                            message.trace?.stage === "parsing_attachments"
-                              ? label("正在读取附件内容…", "Reading uploaded attachments…")
-                              : message.trace?.stage === "extracting_questions"
-                                ? label("正在识别面试题清单…", "Extracting interview questions…")
-                                : message.trace?.stage === "starting" || message.trace?.stage === "queued"
-                                  ? label("正在启动首轮回复…", "Preparing first reply…")
-                                  : message.trace?.stage || t("interview.message.preparing")
+                            message.trace?.stage?.startsWith("parsing_vision:")
+                              ? (() => {
+                                  const prog = message.trace.stage.slice("parsing_vision:".length);
+                                  return label(
+                                    `正在识图解析面经（批次 ${prog}）…`,
+                                    `Extracting questions from images (${prog})…`,
+                                  );
+                                })()
+                              : message.trace?.stage === "parsing_attachments"
+                                ? label("正在读取附件内容…", "Reading uploaded attachments…")
+                                : message.trace?.stage === "extracting_questions"
+                                  ? label("正在识别面试题清单…", "Extracting interview questions…")
+                                  : message.trace?.stage === "starting" || message.trace?.stage === "queued"
+                                    ? label("正在启动首轮回复…", "Preparing first reply…")
+                                    : message.trace?.stage || t("interview.message.preparing")
                           }
                           defaultAriaLabel={label("思考中", "Thinking")}
                         />
@@ -3092,51 +3108,57 @@ function Conversation({
                       />
                     ) : null}
 
-                    {(message.status === "failed" || message.status === "interrupted") && (
-                      <div role="status">
-                        {message.error_detail ? (
-                          <ErrorNotice
-                            error={message.error_detail}
-                            compact
-                            onRetry={
-                              index === messages.length - 1 && !busy && !unavailable
-                                ? () => void changeReply(message, "retry")
-                                : undefined
-                            }
-                          />
-                        ) : (
-                          <>
-                            <p>
-                              {message.error ||
-                                (message.status === "interrupted"
-                                  ? t("interview.message.stopped")
-                                  : t("interview.message.failed"))}
-                            </p>
-                            {index === messages.length - 1 && (
-                              <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
-                                <button
-                                  type="button"
-                                  disabled={busy || unavailable}
-                                  onClick={() => void changeReply(message, "retry")}
-                                >
-                                  {t("interview.message.retry")}
-                                </button>
-                                {/未配置|模型|model|unavailable|api\s*key/i.test(message.error || "") && (
-                                  <Link
-                                    to="/settings?tab=models"
-                                    className="ia-secondary"
-                                    data-testid="chat-error-models-settings-link"
-                                    style={{ display: "inline-flex", alignItems: "center", padding: "6px 12px", borderRadius: 8, textDecoration: "none", fontSize: 13 }}
-                                  >
-                                    {label("前往模型设置 →", "Configure Model →")}
-                                  </Link>
-                                )}
-                              </div>
-                            )}
-                          </>
-                        )}
-                      </div>
-                    )}
+                    {(message.status === "failed" || message.status === "interrupted") && (() => {
+                      const isImportParseFailure =
+                        message.trace?.error_kind === "import_parse_failed" ||
+                        message.trace?.error_kind === "import_parse_error" ||
+                        message.error_detail?.retryable === false;
+                      const canRetryReply =
+                        index === messages.length - 1 && !busy && !unavailable && !isImportParseFailure;
+                      return (
+                        <div role="status">
+                          {message.error_detail ? (
+                            <ErrorNotice
+                              error={message.error_detail}
+                              compact
+                              onRetry={canRetryReply ? () => void changeReply(message, "retry") : undefined}
+                            />
+                          ) : (
+                            <>
+                              <p>
+                                {message.error ||
+                                  (message.status === "interrupted"
+                                    ? t("interview.message.stopped")
+                                    : t("interview.message.failed"))}
+                              </p>
+                              {index === messages.length - 1 && (
+                                <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
+                                  {!isImportParseFailure && (
+                                    <button
+                                      type="button"
+                                      disabled={busy || unavailable}
+                                      onClick={() => void changeReply(message, "retry")}
+                                    >
+                                      {t("interview.message.retry")}
+                                    </button>
+                                  )}
+                                  {/未配置|模型|model|unavailable|api\s*key|vision|视觉/i.test(message.error || "") && (
+                                    <Link
+                                      to="/settings?tab=models"
+                                      className="ia-secondary"
+                                      data-testid="chat-error-models-settings-link"
+                                      style={{ display: "inline-flex", alignItems: "center", padding: "6px 12px", borderRadius: 8, textDecoration: "none", fontSize: 13 }}
+                                    >
+                                      {label("前往模型设置 →", "Configure Model →")}
+                                    </Link>
+                                  )}
+                                </div>
+                              )}
+                            </>
+                          )}
+                        </div>
+                      );
+                    })()}
 
                     {!!citations?.length && (
                       <details className="ia-chat-sources ib-v32-chat-sources">

@@ -1327,8 +1327,12 @@ async def _process_chat_import_and_reply(
     trace_id: str | None,
 ) -> None:
     """Background pipeline: parse attachments -> extract questions -> persist staging -> generate_reply."""
+    import asyncio
+    from contextlib import suppress
+
     from app.domains.study import chat as chat_worker
     from app.domains.study import import_staging as staging_mod
+    from app.platform.errors import build_error_object
 
     async def _publish_stage(stage: str) -> None:
         try:
@@ -1344,86 +1348,141 @@ async def _process_chat_import_and_reply(
         except Exception:
             pass
 
+    async def _fail_import(error_kind: str, full_err_text: str, *, status_code: int) -> None:
+        short_err = full_err_text if len(full_err_text) <= 120 else (full_err_text[:119].rstrip() + "…")
+        try:
+            async with SessionLocal() as err_db:
+                umsg = await err_db.scalar(select(StudyMessage).where(StudyMessage.id == user_msg_id))
+                if umsg is not None and isinstance(umsg.coach, dict) and umsg.coach.get("import_pending"):
+                    umsg.coach = {**umsg.coach, "import_pending": False}
+                rmsg = await err_db.scalar(select(StudyMessage).where(StudyMessage.id == reply_id))
+                coach = dict((rmsg.coach if rmsg else None) or {})
+                lang = str(coach.get("response_language") or "zh-CN")
+                tr = dict(coach.get("trace") or {})
+                tr["stage"] = "failed"
+                tr["error_kind"] = error_kind
+                coach["trace"] = tr
+                err_obj = build_error_object(
+                    "HTTP_ERROR",
+                    lang="en" if lang == "en" else "zh-CN",
+                    message_override=full_err_text[:1200],
+                    status=status_code,
+                )
+                err_obj["retryable"] = False
+                err_obj["hint"] = (
+                    "Uploaded files stay in memory only and are not stored on disk. Please re-attach the images/files or paste text to try again."
+                    if lang == "en"
+                    else "上传附件仅在内存中解析、未落盘；请重新选择图片或改用文字粘贴后发送。"
+                )
+                coach["error_detail"] = err_obj
+                await err_db.commit()
+            await chat_worker.publish(
+                reply_id,
+                attempt,
+                status="failed",
+                error=short_err,
+                expires_at=None,
+                coach=coach,
+            )
+        except Exception:
+            with suppress(Exception):
+                await chat_worker.publish(
+                    reply_id,
+                    attempt,
+                    status="failed",
+                    error=short_err[:120] or "附件解析失败，请重新选择图片或粘贴文本。",
+                    expires_at=None,
+                )
+
+    lease_heartbeat = asyncio.create_task(
+        chat_worker._keep_generation_lease(reply_id, attempt, time.monotonic() + 300.0)
+    )
     try:
-        parse_started_at = time.monotonic()
-        await _publish_stage("parsing_attachments")
-        async with SessionLocal() as bg_db:
-            ws = await bg_db.scalar(select(Workspace).where(Workspace.id == ws_id))
-            row = await bg_db.scalar(
-                select(StudySession).where(StudySession.id == session_id, StudySession.workspace_id == ws_id)
-            )
-            if ws is None or row is None:
-                return
-            staging = await staging_mod.parse_and_stage_chat_materials(
-                bg_db,
-                ws,
-                row,
-                raw_items=raw_items,
-                pasted_text=pasted_text,
-                company=company,
-                level=level,
-                model_id=model_id,
-                is_owner=is_owner_ws,
-                on_stage=_publish_stage,
-            )
-            import_parse_ms = round((time.monotonic() - parse_started_at) * 1000, 2)
-            staging = {**staging, "just_imported": True}
-
-            q_count = len(staging.get("items") or [])
-            notes = staging.get("interview_notes") or []
-            notes_hint = f"（另已归类 {len(notes)} 条面试备注/元信息）" if notes else ""
-            if (instruction or "").strip():
-                final_user_text = instruction.strip()
-            elif grill_intent:
-                final_user_text = (
-                    f"我上传了面经资料（{staging['source_label']}，共识别 {q_count} 道可练面试题{notes_hint}）。"
-                    "请先列出 1..N 题干清单与提取摘要，并确认我将如何开始 Grill 深度追问（如从第 1 题开问或指定题号）。"
+        try:
+            parse_started_at = time.monotonic()
+            await _publish_stage("parsing_attachments")
+            async with SessionLocal() as bg_db:
+                ws = await bg_db.scalar(select(Workspace).where(Workspace.id == ws_id))
+                row = await bg_db.scalar(
+                    select(StudySession).where(StudySession.id == session_id, StudySession.workspace_id == ws_id)
                 )
-            else:
-                final_user_text = (
-                    f"我上传了面经资料（{staging['source_label']}，共识别 {q_count} 题{notes_hint}）。"
-                    "请先列出 1..N 题干清单与面经要点摘要，再询问我希望如何继续（如逐题精讲第 1 题、/grill 深度追问、模拟面试或挑选入库）。"
+                if ws is None or row is None:
+                    return
+                staging = await staging_mod.parse_and_stage_chat_materials(
+                    bg_db,
+                    ws,
+                    row,
+                    raw_items=raw_items,
+                    pasted_text=pasted_text,
+                    company=company,
+                    level=level,
+                    model_id=model_id,
+                    is_owner=is_owner_ws,
+                    on_stage=_publish_stage,
                 )
+                import_parse_ms = round((time.monotonic() - parse_started_at) * 1000, 2)
+                staging = {**staging, "just_imported": True}
 
-            if row.title in {localized_message("session.new", "zh-CN"), localized_message("session.new", "en")}:
-                prefix = "面经拷打" if grill_intent else "面经精讲"
-                row.title = f"{prefix} · {staging['source_label']}"[:80]
-            ctx = dict(row.context or {})
-            ctx["topic"] = ctx.get("topic") or staging["source_label"]
-            ctx["interview_import"] = staging
-            if model_id:
-                ctx["active_model_id"] = model_id
-            row.context = ctx
-            row.updated_at = datetime.now(timezone.utc)
+                q_count = len(staging.get("items") or [])
+                notes = staging.get("interview_notes") or []
+                notes_hint = f"（另已归类 {len(notes)} 条面试备注/元信息）" if notes else ""
+                if (instruction or "").strip():
+                    final_user_text = instruction.strip()
+                elif grill_intent:
+                    final_user_text = (
+                        f"我上传了面经资料（{staging['source_label']}，共识别 {q_count} 道可练面试题{notes_hint}）。"
+                        "请先列出 1..N 题干清单与提取摘要，并确认我将如何开始 Grill 深度追问（如从第 1 题开问或指定题号）。"
+                    )
+                else:
+                    final_user_text = (
+                        f"我上传了面经资料（{staging['source_label']}，共识别 {q_count} 题{notes_hint}）。"
+                        "请先列出 1..N 题干清单与面经要点摘要，再询问我希望如何继续（如逐题精讲第 1 题、/grill 深度追问、模拟面试或挑选入库）。"
+                    )
 
-            umsg = await bg_db.scalar(select(StudyMessage).where(StudyMessage.id == user_msg_id))
-            if umsg is not None:
-                umsg.content = final_user_text[:8000]
-                umsg.coach = {
-                    **(umsg.coach or {}),
-                    "attachments": staging.get("attachments") or [],
-                    "import_id": staging["import_id"],
-                    "import_parse_ms": import_parse_ms,
-                }
-            rmsg = await bg_db.scalar(select(StudyMessage).where(StudyMessage.id == reply_id))
-            if rmsg is not None:
-                rcoach = dict(rmsg.coach or {})
-                rtrace = dict(rcoach.get("trace") or {})
-                rtrace["import_parse_ms"] = import_parse_ms
-                rtrace["document_parse"] = {
-                    "import_parse_ms": import_parse_ms,
-                    "duration_ms": import_parse_ms,
-                    "latency_ms": import_parse_ms,
-                    "parse_mode": staging.get("parse_mode"),
-                    "attachments": len(staging.get("attachments") or []),
-                    "questions_extracted": q_count,
-                    "parser_engine": staging.get("parse_mode") or "import",
-                    "status": "OK",
-                }
-                rcoach["import_parse_ms"] = import_parse_ms
-                rcoach["trace"] = rtrace
-                rmsg.coach = rcoach
-            await bg_db.commit()
+                if row.title in {localized_message("session.new", "zh-CN"), localized_message("session.new", "en")}:
+                    prefix = "面经拷打" if grill_intent else "面经精讲"
+                    row.title = f"{prefix} · {staging['source_label']}"[:80]
+                ctx = dict(row.context or {})
+                ctx["topic"] = ctx.get("topic") or staging["source_label"]
+                ctx["interview_import"] = staging
+                if model_id:
+                    ctx["active_model_id"] = model_id
+                row.context = ctx
+                row.updated_at = datetime.now(timezone.utc)
+
+                umsg = await bg_db.scalar(select(StudyMessage).where(StudyMessage.id == user_msg_id))
+                if umsg is not None:
+                    umsg.content = final_user_text[:8000]
+                    umsg.coach = {
+                        **(umsg.coach or {}),
+                        "attachments": staging.get("attachments") or [],
+                        "import_id": staging["import_id"],
+                        "import_parse_ms": import_parse_ms,
+                        "import_pending": False,
+                    }
+                rmsg = await bg_db.scalar(select(StudyMessage).where(StudyMessage.id == reply_id))
+                if rmsg is not None:
+                    rcoach = dict(rmsg.coach or {})
+                    rtrace = dict(rcoach.get("trace") or {})
+                    rtrace["import_parse_ms"] = import_parse_ms
+                    rtrace["document_parse"] = {
+                        "import_parse_ms": import_parse_ms,
+                        "duration_ms": import_parse_ms,
+                        "latency_ms": import_parse_ms,
+                        "parse_mode": staging.get("parse_mode"),
+                        "attachments": len(staging.get("attachments") or []),
+                        "questions_extracted": q_count,
+                        "parser_engine": staging.get("parse_mode") or "import",
+                        "status": "OK",
+                    }
+                    rcoach["import_parse_ms"] = import_parse_ms
+                    rcoach["trace"] = rtrace
+                    rmsg.coach = rcoach
+                await bg_db.commit()
+        finally:
+            lease_heartbeat.cancel()
+            with suppress(asyncio.CancelledError):
+                await lease_heartbeat
 
         post_parse_at = time.monotonic()
         await _publish_stage("starting")
@@ -1437,24 +1496,10 @@ async def _process_chat_import_and_reply(
         )
     except HTTPException as exc:
         err_text = str(exc.detail or "面经资料解析失败，请检查文件格式或补充文字。")
-        async with SessionLocal() as err_db:
-            rmsg = await err_db.scalar(select(StudyMessage).where(StudyMessage.id == reply_id))
-            coach = dict((rmsg.coach if rmsg else None) or {})
-            tr = dict(coach.get("trace") or {})
-            tr["stage"] = "failed"
-            tr["error_kind"] = "import_parse_failed"
-            coach["trace"] = tr
-        await chat_worker.publish(reply_id, attempt, status="failed", error=err_text, expires_at=None, coach=coach)
+        await _fail_import("import_parse_failed", err_text, status_code=exc.status_code)
     except Exception as exc:
-        err_text = f"解析上传资料时遇到异常（{type(exc).__name__}），请重试或直接粘贴文本。"
-        async with SessionLocal() as err_db:
-            rmsg = await err_db.scalar(select(StudyMessage).where(StudyMessage.id == reply_id))
-            coach = dict((rmsg.coach if rmsg else None) or {})
-            tr = dict(coach.get("trace") or {})
-            tr["stage"] = "failed"
-            tr["error_kind"] = "import_parse_error"
-            coach["trace"] = tr
-        await chat_worker.publish(reply_id, attempt, status="failed", error=err_text, expires_at=None, coach=coach)
+        err_text = f"解析上传资料时遇到异常（{type(exc).__name__}），请重新上传或直接粘贴文本。"
+        await _fail_import("import_parse_error", err_text, status_code=500)
 
 
 @router.post("/{session_id}/import-materials", status_code=202)

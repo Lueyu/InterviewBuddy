@@ -281,6 +281,14 @@
   color: var(--cp-text-secondary);
 }
 
+.lms-field label.lms-checkbox-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  color: var(--cp-text-primary);
+}
+
 .lms-input-wrap {
   position: relative;
   display: flex;

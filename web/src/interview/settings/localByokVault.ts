@@ -71,6 +71,95 @@ function getStorage(): Storage | null {
   }
 }
 
+const VISION_MODEL_TOKENS = [
+  "gpt-4o",
+  "gpt-4.1",
+  "gpt-4.5",
+  "gpt-5",
+  "o1",
+  "o3",
+  "o4",
+  "gemini-",
+  "claude-3",
+  "claude-4",
+  "claude-sonnet-4",
+  "claude-opus-4",
+  "claude-haiku-4",
+  "qwen-vl",
+  "qwen2-vl",
+  "qwen2.5-vl",
+  "qwen3-vl",
+  "glm-4v",
+  "glm-4.5v",
+  "kimi-k2.5",
+  "kimi-k3",
+  "kimi-vl",
+  "deepseek-vl",
+  "doubao-vision",
+  "step-1v",
+  "pixtral",
+  "llava",
+  "internvl",
+];
+
+const NATIVE_PDF_TOKENS = [
+  "gemini-",
+  "claude-3-5",
+  "claude-3-7",
+  "claude-4",
+  "claude-sonnet-4",
+  "claude-opus-4",
+  "claude-haiku-4",
+  "gpt-4.1",
+  "gpt-4o",
+  "gpt-5",
+];
+
+const REASONING_TOKENS = [
+  "reasoner",
+  "deepseek-r1",
+  "-r1",
+  "qwq",
+  "thinking",
+  "gemini-2.5-pro",
+  "claude-3-7",
+  "claude-sonnet-4",
+  "claude-opus-4",
+  "gpt-5",
+];
+
+export function inferLocalModelCapabilities(
+  model: string | null | undefined,
+  explicit?: Partial<LocalModelCapabilities> | null,
+): LocalModelCapabilities {
+  const raw = String(model ?? "").trim().toLowerCase();
+  const bare = raw.includes("::") ? raw.split("::").pop() ?? "" : raw;
+  const target = bare.includes("/") ? bare.split("/").pop() ?? bare : bare;
+  const vision =
+    Boolean(explicit?.vision) ||
+    VISION_MODEL_TOKENS.some((tok) => target.includes(tok));
+  const native_pdf =
+    Boolean(explicit?.native_pdf) ||
+    (NATIVE_PDF_TOKENS.some((tok) => target.includes(tok)) && !target.includes("gpt-4o-mini"));
+  const reasoning =
+    Boolean(explicit?.reasoning) ||
+    REASONING_TOKENS.some((tok) => target.includes(tok)) ||
+    target === "o1" ||
+    target === "o3" ||
+    target === "o4" ||
+    target.startsWith("o1-") ||
+    target.startsWith("o3-") ||
+    target.startsWith("o4-");
+  return { vision, native_pdf, reasoning };
+}
+
+function hydrateLocalLlm(entry: LocalLlmConfig): LocalLlmConfig {
+  return {
+    ...entry,
+    capabilities: inferLocalModelCapabilities(entry.model, entry.capabilities),
+  };
+}
+
 export function makeLocalModelId(providerId: string, model: string): string {
   const pid = providerId.trim().toLowerCase() || "custom";
   const m = model.trim();
@@ -89,13 +178,18 @@ export function readLocalByokVault(): LocalByokVault {
     }
     return {
       version: 1,
-      llm: parsed.llm && typeof parsed.llm === "object" && parsed.llm.api_key ? parsed.llm : null,
+      llm:
+        parsed.llm && typeof parsed.llm === "object" && parsed.llm.api_key
+          ? hydrateLocalLlm(parsed.llm)
+          : null,
       fast_llm:
         parsed.fast_llm && typeof parsed.fast_llm === "object" && parsed.fast_llm.api_key
-          ? parsed.fast_llm
+          ? hydrateLocalLlm(parsed.fast_llm)
           : null,
       extra_models: Array.isArray(parsed.extra_models)
-        ? parsed.extra_models.filter((item) => item && typeof item === "object" && Boolean(item.api_key))
+        ? parsed.extra_models
+            .filter((item) => item && typeof item === "object" && Boolean(item.api_key))
+            .map(hydrateLocalLlm)
         : [],
       tts: parsed.tts && typeof parsed.tts === "object" && parsed.tts.api_key ? parsed.tts : null,
       asr: parsed.asr && typeof parsed.asr === "object" && parsed.asr.api_key ? parsed.asr : null,
@@ -144,11 +238,7 @@ export function saveLocalLlm(
     model: input.model.trim(),
     api_key: input.api_key.trim(),
     model_id: input.model_id || makeLocalModelId(input.provider_id || input.provider, input.model),
-    capabilities: {
-      vision: Boolean(input.capabilities?.vision),
-      native_pdf: Boolean(input.capabilities?.native_pdf),
-      reasoning: Boolean(input.capabilities?.reasoning),
-    },
+    capabilities: inferLocalModelCapabilities(input.model, input.capabilities),
   };
   const dedupedExtras = [
     entry,

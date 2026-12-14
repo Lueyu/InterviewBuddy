@@ -6,6 +6,7 @@ import { useWorkspaceSession } from "../../components/WorkspaceLogin";
 import { useLocale } from "../../i18n";
 import {
   clearLocalByokVault,
+  inferLocalModelCapabilities,
   makeLocalModelId,
   readLocalByokVault,
   removeLocalLlmModel,
@@ -137,6 +138,12 @@ export function LocalModelSetupPanel({
   );
   const [baseUrlInput, setBaseUrlInput] = useState<string>(
     vault.llm?.base_url || initialPreset.baseUrl,
+  );
+  const [customVisionEnabled, setCustomVisionEnabled] = useState<boolean>(() =>
+    inferLocalModelCapabilities(
+      vault.llm?.model || initialPreset.defaultModel || "",
+      vault.llm?.capabilities,
+    ).vision,
   );
   const [fastModelId, setFastModelId] = useState<string>(vault.fast_llm?.model_id || "");
 
@@ -326,6 +333,11 @@ export function LocalModelSetupPanel({
         return;
       }
       const presetModelMeta = activePreset.models.find((m) => m.id === cleanModel);
+      const resolvedCaps = inferLocalModelCapabilities(cleanModel, {
+        vision: Boolean(presetModelMeta?.vision) || (customModelMode && customVisionEnabled),
+        native_pdf: Boolean(presetModelMeta?.native_pdf),
+        reasoning: Boolean(presetModelMeta?.reasoning),
+      });
       saveLocalLlm({
         provider: activePreset.provider,
         provider_id: activePreset.id,
@@ -334,11 +346,7 @@ export function LocalModelSetupPanel({
         model: cleanModel,
         model_id: makeLocalModelId(activePreset.id, cleanModel),
         api_key: cleanKey,
-        capabilities: {
-          vision: Boolean(presetModelMeta?.vision),
-          native_pdf: Boolean(presetModelMeta?.native_pdf),
-          reasoning: Boolean(presetModelMeta?.reasoning),
-        },
+        capabilities: resolvedCaps,
         tested_at: new Date().toISOString(),
         latency_ms: res.latency_ms,
       });
@@ -682,11 +690,37 @@ export function LocalModelSetupPanel({
                     value={modelInput}
                     disabled={isDemo}
                     placeholder="deepseek-chat"
-                    onChange={(e) => setModelInput(e.target.value)}
+                    onChange={(e) => {
+                      const nextModel = e.target.value;
+                      setModelInput(nextModel);
+                      if (inferLocalModelCapabilities(nextModel).vision) {
+                        setCustomVisionEnabled(true);
+                      }
+                    }}
                   />
                 )}
               </div>
             </div>
+
+            {customModelMode && (
+              <div className="lms-field">
+                <label className="lms-checkbox-row">
+                  <input
+                    type="checkbox"
+                    data-testid="local-byok-vision-checkbox"
+                    checked={customVisionEnabled || inferLocalModelCapabilities(modelInput).vision}
+                    disabled={isDemo}
+                    onChange={(e) => setCustomVisionEnabled(e.target.checked)}
+                  />
+                  <span>
+                    {text(
+                      "支持视觉识图（Vision，用于面经截图 / 照片解析）",
+                      "Supports Vision (image / screenshot parsing)",
+                    )}
+                  </span>
+                </label>
+              </div>
+            )}
 
             {(activePreset.custom || advancedOpen) && (
               <div className="lms-field">
