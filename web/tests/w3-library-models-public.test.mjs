@@ -616,6 +616,32 @@ test("IB-18: ModelsRegistryPanel decouples candidate save from verified default,
     collectText(view.root.findByProps({ "data-testid": "candidate-verified-badge-local::qwen::qwen-plus" })),
     /已校验/,
   );
+
+  const el = (id) => view.root.findByProps({ "data-testid": id });
+  const change = (id, value) => act(async () => el(id).props.onChange({ target: { value } }));
+  const click = (id) => act(async () => { await el(id).props.onClick(); });
+  await click("local-byok-save-candidate-btn");
+  assert.equal(readLocalByokVault().extra_models.find(m => m.model === "qwen-plus").verified, true);
+  assert.match(collectText(el("local-byok-feedback")), /已是主力/);
+  await click("preset-chip-custom");
+  await change("local-byok-model-input", "gpt-4o");
+  assert.equal(view.root.findAllByProps({ "data-testid": "local-byok-vision-checkbox" }).length, 0);
+  assert.match(collectText(el("local-byok-vision-inferred")), /模型名/);
+  await change("local-byok-model-input", "my-text-only");
+  assert.equal(el("local-byok-vision-checkbox").props.checked, false);
+  await act(async () => el("local-byok-vision-checkbox").props.onChange({ target: { checked: true } }));
+  await change("local-byok-model-input", "another-model");
+  assert.equal(el("local-byok-vision-checkbox").props.checked, false);
+  await click("candidate-set-default-local::deepseek::deepseek-chat");
+  assert.equal(el("local-byok-key-input").props.value, "sk-deepseek-verified");
+  assert.equal(el("local-byok-key-input").props.type, "password");
+  await click("candidate-remove-local::deepseek::deepseek-chat");
+  assert.equal(readLocalByokVault().llm?.model, "qwen-plus");
+  assert.equal(el("local-byok-key-input").props.value, "sk-qwen-candidate");
+  await click("candidate-remove-local::qwen::qwen-plus");
+  assert.equal(readLocalByokVault().llm, null);
+  assert.equal(el("local-byok-key-input").props.value, "");
+  assert.doesNotMatch(collectText(el("local-byok-feedback")), /连接成功/);
 });
 
 test("IB-18: VoiceModelSection respects defaultFocus (tts and asr)", async (t) => {

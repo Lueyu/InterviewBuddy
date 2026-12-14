@@ -7,6 +7,8 @@
   flex-direction: column;
   gap: 20px;
   max-width: 780px;
+  min-width: 0;
+  overflow-wrap: anywhere;
   width: 100%;
   margin: 0 auto;
   color: var(--cp-text-primary);
@@ -447,6 +449,13 @@
   border: 1px solid var(--cp-border-default);
 }
 
+.lms-daemon-row > *,
+.lms-daemon-name-row > *,
+.lms-status-left,
+.lms-guide-strip > * {
+  min-width: 0;
+}
+
 .lms-daemon-row.is-default {
   border-color: var(--cp-border-active);
   background: var(--cp-bg-subtle);
@@ -572,6 +581,26 @@
 
 .lms-voice-block[data-focused="true"] {
   border-color: var(--cp-accent-solid);
+}
+
+@media (max-width: 900px), (pointer: coarse) {
+  .lms-root :is(button, .lms-input, .lms-select, .lms-checkbox-row, .lms-docs-link) {
+    min-height: 44px;
+  }
+
+  .lms-root :is(.lms-input, .lms-select) {
+    font-size: 16px;
+  }
+
+  .lms-root .lms-eye-btn {
+    min-width: 44px;
+    right: 4px;
+  }
+
+  .lms-root .lms-docs-link {
+    display: inline-flex;
+    align-items: center;
+  }
 }
 
 @media (max-width: 720px) {

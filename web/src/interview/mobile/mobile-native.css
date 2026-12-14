@@ -2043,7 +2043,7 @@
   }
 
   .interview-app.interview-app button.ia-settings-nav-btn {
-    min-height: 40px;
+    min-height: 44px;
     padding: 6px 4px;
     border-radius: var(--cp-radius-sm);
     justify-content: center;

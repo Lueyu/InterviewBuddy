@@ -139,7 +139,7 @@ export function LocalModelSetupPanel({
     modelsQuery.data?.edge_models?.length && !readLocalByokVault().llm ? "daemon" : "browser",
   );
 
-  const initialPreset = findPresetById(vault.llm?.provider || "deepseek");
+  const initialPreset = findPresetById(vault.llm?.provider_id || vault.llm?.provider || "deepseek");
   const [selectedPresetId, setSelectedPresetId] = useState<string>(initialPreset.id);
   const [apiKeyInput, setApiKeyInput] = useState<string>(vault.llm?.api_key || "");
   const [showKey, setShowKey] = useState<boolean>(false);
@@ -252,7 +252,7 @@ export function LocalModelSetupPanel({
   const serverModels = remote?.server_models ?? [];
   const activeSummary = useMemo(() => {
     if (vault.llm) {
-      const preset = findPresetById(vault.llm.provider);
+      const preset = findPresetById(vault.llm.provider_id || vault.llm.provider);
       const lat = vault.llm.latency_ms ? `，启用时延迟 ${vault.llm.latency_ms} ms` : "";
       return {
         ready: true,
@@ -334,31 +334,43 @@ export function LocalModelSetupPanel({
     return isEn ? "Browser Local" : "本机浏览器";
   }, [storageMode, remote?.scope, isEn]);
 
-  const handleSelectPreset = (preset: ProviderPresetItem) => {
+  const loadBrowserForm = (preset: ProviderPresetItem, entry?: LocalLlmConfig | null) => {
+    const model = entry?.model ?? preset.defaultModel;
     setSelectedPresetId(preset.id);
-    setBaseUrlInput(preset.baseUrl);
+    setBaseUrlInput(entry?.base_url ?? preset.baseUrl);
+    setApiKeyInput(entry?.api_key ?? "");
+    setShowKey(false);
+    setModelInput(model);
+    setCustomModelMode(Boolean(preset.custom || !preset.models.some((m) => m.id === model)));
+    setCustomVisionEnabled(Boolean(entry?.capabilities?.vision));
+    setFeedback(null);
+  };
+
+  const handleSelectPreset = (preset: ProviderPresetItem) => {
     const existing = vault.extra_models.find(
       (m) =>
         m.provider_id === preset.id ||
         (!preset.custom && m.provider_id !== "custom" && m.provider === preset.provider),
     );
-    if (existing) {
-      setApiKeyInput(existing.api_key);
-      setModelInput(existing.model);
-      setBaseUrlInput(existing.base_url);
-      setCustomModelMode(
-        Boolean(preset.custom || !preset.models.some((m) => m.id === existing.model)),
-      );
-    } else {
-      setApiKeyInput("");
-      if (preset.custom) {
-        setCustomModelMode(true);
-        setModelInput("");
-      } else {
-        setCustomModelMode(false);
-        setModelInput(preset.defaultModel);
-      }
+    loadBrowserForm(preset, existing);
+  };
+
+  const handleRemoveModel = (entry: LocalLlmConfig) => {
+    const next = removeLocalLlmModel(entry.model_id);
+    setVault(next);
+    if (entry.model_id === makeLocalModelId(activePreset.id, modelInput)) {
+      loadBrowserForm(next.llm ? findPresetById(next.llm.provider_id || next.llm.provider) : activePreset, next.llm);
     }
+    setFeedback({
+      ok: true,
+      message: text("已移除模型 ", "Removed model ") + entry.model,
+    });
+  };
+
+  const changeCustomModel = (model: string) => {
+    const saved = vault.extra_models.find((m) => m.model_id === makeLocalModelId(activePreset.id, model));
+    setModelInput(model);
+    setCustomVisionEnabled(Boolean(saved?.capabilities?.vision));
     setFeedback(null);
   };
 
@@ -430,7 +442,18 @@ export function LocalModelSetupPanel({
     if (isDemo) return;
     const validated = validateBrowserForm();
     if (!validated) return;
-    const prevDefault = readLocalByokVault().llm?.model || activeDefaultLabel;
+    const current = readLocalByokVault().llm;
+    if (current?.model_id === validated.model_id) {
+      setFeedback({
+        ok: false,
+        message: text(
+          "该模型已是主力。如需更新连接信息，请测试连通并设为主力。",
+          "This model is already active. Test and set it as default to update its connection.",
+        ),
+      });
+      return;
+    }
+    const prevDefault = current?.model || activeDefaultLabel;
     setVault(saveLocalLlmCandidate(validated));
     setFeedback({
       ok: true,
@@ -482,6 +505,10 @@ export function LocalModelSetupPanel({
         latency_ms: res.latency_ms,
       });
       setVault(nextVault);
+      if (action === "promote") {
+        loadBrowserForm(findPresetById(model.provider_id || model.provider), model);
+      }
+      setShowKey(false);
       setFeedback({
         ok: true,
         message: text("连接成功", "Connected") + latency + text(
@@ -803,7 +830,7 @@ export function LocalModelSetupPanel({
                     onChange={(e) => {
                       if (e.target.value === "__custom__") {
                         setCustomModelMode(true);
-                        setModelInput("");
+                        changeCustomModel("");
                       } else {
                         setModelInput(e.target.value);
                       }
@@ -825,13 +852,7 @@ export function LocalModelSetupPanel({
                     value={modelInput}
                     disabled={isDemo}
                     placeholder="deepseek-chat"
-                    onChange={(e) => {
-                      const nextModel = e.target.value;
-                      setModelInput(nextModel);
-                      if (inferLocalModelCapabilities(nextModel).vision) {
-                        setCustomVisionEnabled(true);
-                      }
-                    }}
+                    onChange={(e) => changeCustomModel(e.target.value)}
                   />
                 )}
               </div>
@@ -839,21 +860,30 @@ export function LocalModelSetupPanel({
 
             {customModelMode && (
               <div className="lms-field">
-                <label className="lms-checkbox-row">
-                  <input
-                    type="checkbox"
-                    data-testid="local-byok-vision-checkbox"
-                    checked={customVisionEnabled || inferLocalModelCapabilities(modelInput).vision}
-                    disabled={isDemo}
-                    onChange={(e) => setCustomVisionEnabled(e.target.checked)}
-                  />
-                  <span>
+                {inferLocalModelCapabilities(modelInput).vision ? (
+                  <div className="lms-action-hint" data-testid="local-byok-vision-inferred">
                     {text(
-                      "支持视觉识图（Vision，用于面经截图 / 照片解析）",
-                      "Supports Vision (image / screenshot parsing)",
+                      "根据模型名推测支持图片，实际能力取决于所用接口。",
+                      "The model name suggests image support. Availability depends on your endpoint.",
                     )}
-                  </span>
-                </label>
+                  </div>
+                ) : (
+                  <label className="lms-checkbox-row">
+                    <input
+                      type="checkbox"
+                      data-testid="local-byok-vision-checkbox"
+                      checked={customVisionEnabled}
+                      disabled={isDemo}
+                      onChange={(e) => setCustomVisionEnabled(e.target.checked)}
+                    />
+                    <span>
+                      {text(
+                        "支持视觉识图（用于面经截图和照片解析）",
+                        "Supports images and screenshots",
+                      )}
+                    </span>
+                  </label>
+                )}
               </div>
             )}
 
@@ -975,7 +1005,7 @@ export function LocalModelSetupPanel({
                             className="lms-secondary-btn lms-danger-btn"
                             data-testid={`candidate-remove-${m.model_id}`}
                             disabled={isDemo || testing}
-                            onClick={() => updateLocalKeys(() => removeLocalLlmModel(m.model_id))}
+                            onClick={() => updateLocalKeys(() => handleRemoveModel(m))}
                           >
                             {text("移除", "Remove")}
                           </button>
@@ -1218,11 +1248,11 @@ export function LocalModelSetupPanel({
                     type="button"
                     data-testid="clear-local-byok-btn"
                     className="lms-secondary-btn lms-danger-btn"
-                    disabled={isDemo}
+                    disabled={isDemo || testing}
                     onClick={() => updateLocalKeys(() => {
                       clearLocalByokVault();
                       setVoiceOpen(false);
-                      setApiKeyInput("");
+                      loadBrowserForm(activePreset);
                       setFeedback({
                         ok: true,
                         message: text("已清除当前账号在此工作区的本地模型与语音密钥。", "Cleared all locally stored keys for this account and workspace."),
