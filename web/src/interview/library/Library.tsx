@@ -453,6 +453,11 @@ function LibraryHome() {
     }
   }
 
+  const draftTopic =
+    commuteTopicInput.trim() ||
+    selectedSource?.title ||
+    text("Agent 核心架构薄弱项复盘", "Agent Core Architecture Gap Review");
+
   async function handleSynthesizeCommutePodcast(confirmSaveQuestion = false) {
     if (synthesizingPodcast || confirmingBankSave) return;
     if (confirmSaveQuestion) {
@@ -461,10 +466,7 @@ function LibraryHome() {
       setSynthesizingPodcast(true);
     }
     setPodcastStatus(null);
-    const effectiveTopic =
-      (confirmSaveQuestion ? commutePreviewDraft?.topic : commuteTopicInput.trim()) ||
-      selectedSource?.title ||
-      text("Agent 核心架构薄弱项复盘", "Agent Core Architecture Gap Review");
+    const effectiveTopic = (confirmSaveQuestion && commutePreviewDraft?.topic) || draftTopic;
     try {
       const res = await api.post<CommuteSynthesizeResponse>("/podcasts/commute", {
         topic: effectiveTopic,
@@ -553,7 +555,7 @@ function LibraryHome() {
     {
       no: "03",
       zh: "双评委盲评分差过大如何触发仲裁？",
-      en: "How does Dual-Judge blind scoring arbitrate >2pt divergence?",
+      en: "How should large disagreements between two blind graders be resolved?",
     },
   ];
 
@@ -601,33 +603,52 @@ function LibraryHome() {
 
     return (
       <section className="ib-v33-mob-defense-stage" data-testid="mobile-pocket-defense-stage">
-        <div className="cp-m-pod-hub-bar">
-          <span className="cp-m-pod-hub-count cp-tabular">
-            {podcastsLoading
-              ? english
-                ? "Loading episodes…"
-                : "正在同步节目…"
-              : english
-                ? `Episodes · ${mobileEpisodes.length}`
-                : `最近节目 · ${String(mobileEpisodes.length).padStart(2, "0")} 期`}
-          </span>
+        <div className="ib-v33-mob-def-head">
+          <Link to="/library/questions" className="cp-m-inline-link">
+            {text("我的题库 →", "Question Bank →")}
+          </Link>
           <button
             type="button"
-            className="cp-m-pod-gen-btn"
-            data-testid="mobile-podcast-generate-btn"
-            disabled={synthesizingPodcast || confirmingBankSave}
-            onClick={() => void handleSynthesizeCommutePodcast(false)}
+            className="ib-v33-mob-drill-pill"
+            data-testid="mobile-library-drawer-trigger"
+            aria-expanded={mobileLibDrawerOpen}
+            aria-haspopup="dialog"
+            onClick={() => setMobileLibDrawerOpen(true)}
           >
-            {synthesizingPodcast
-              ? english
-                ? "Generating…"
-                : "生成中…"
-              : english
-                ? "+ New Script"
-                : "+ 生成讲稿"}
+            {text("全部资料 ▾", "All collections ▾")}
           </button>
         </div>
 
+        {summaryQuery.error ? (
+          <div role="alert" className="cp-m-pod-hub-bar">
+            {text("资料同步失败，数量可能不完整。", "Could not refresh the library. Counts may be incomplete.")}
+            <button type="button" className="cp-m-inline-link" onClick={() => void summaryQuery.refetch()}>
+              {text("重试", "Retry")}
+            </button>
+          </div>
+        ) : null}
+        {summary && !commutePreviewDraft ? (
+          <div className="cp-m-pod-hub-bar">
+            <span className="cp-m-pod-hub-count">
+              {text("讲稿主题", "Script topic")} · {draftTopic}
+            </span>
+            <button
+              type="button"
+              className="cp-m-pod-gen-btn"
+              data-testid="mobile-podcast-generate-btn"
+              disabled={synthesizingPodcast || confirmingBankSave}
+              onClick={() => void handleSynthesizeCommutePodcast(false)}
+            >
+              {synthesizingPodcast ? text("生成中…", "Generating…") : text("生成讲稿", "New script")}
+            </button>
+          </div>
+        ) : null}
+        <DegradedNoLlmBanner
+          generationMode={podcastDegraded.generation_mode}
+          degraded={podcastDegraded.degraded}
+          degradedReason={podcastDegraded.degraded_reason}
+          testId="library-podcast-degraded-banner"
+        />
         {podcastStatus ? (
           <small role="status" className="ib-v33-mob-status-msg">
             {podcastStatus}
@@ -662,7 +683,12 @@ function LibraryHome() {
                 type="button"
                 className="cp-m-inline-link"
                 data-testid="commute-dismiss-preview-btn"
-                onClick={() => setCommutePreviewDraft(null)}
+                disabled={confirmingBankSave}
+                onClick={() => {
+                  setCommutePreviewDraft(null);
+                  setPodcastStatus(null);
+                  setPodcastDegraded({});
+                }}
               >
                 {text("暂不保存", "Discard")}
               </button>
@@ -773,60 +799,27 @@ function LibraryHome() {
               );
             })}
           </SwipeCardDeck>
-        ) : (
+        ) : summary && !commutePreviewDraft ? (
           <article
-            className="cp-m-swipe-card cp-m-pod-deck-card is-primary is-single-card"
+            className="cp-m-swipe-card is-single-card"
             data-testid="mobile-commute-podcast-card"
           >
-            <div className="cp-m-card-top">
-              <span className="cp-m-card-badge is-seal">
-                {english ? "Script Draft Preview" : "双人通勤电台"}
-              </span>
-              <span className="cp-m-card-mono cp-tabular">5-8m</span>
-            </div>
-            <h2 className="cp-m-pod-deck-title">
-              {english
-                ? "Turn recent gaps into a commute script draft"
-                : "把近期薄弱项做成一集通勤讲稿"}
-            </h2>
+            <h2 className="cp-m-pod-deck-title">{text("通勤播客", "Commute podcasts")}</h2>
             <p className="cp-m-pod-deck-meta">
-              {english
-                ? "Generate a transcript draft first; audio requires TTS setup."
-                : "先生成双人讲稿草稿；配置音色后可进一步合成音频"}
+              {text(
+                "还没有节目。先生成双人讲稿，确认后再保存。合成音频需要配置音色。",
+                "No episodes yet. Preview a two-host script before saving. Audio requires a voice setup.",
+              )}
             </p>
-            <div className="cp-m-pod-deck-foot">
-              <button
-                type="button"
-                className="ib-v33-mob-pill-cta is-primary"
-                disabled={synthesizingPodcast}
-                onClick={() => void handleSynthesizeCommutePodcast(false)}
-              >
-                {synthesizingPodcast
-                  ? english
-                    ? "Generating…"
-                    : "正在生成…"
-                  : english
-                    ? "Generate Script Draft"
-                    : "生成首期讲稿"}
-              </button>
-              <Link to="/library/podcasts" className="cp-m-inline-link">
-                {english ? "All Episodes →" : "全部播客 →"}
-              </Link>
-            </div>
+            <Link to="/library/podcasts" className="cp-m-inline-link">
+              {text("全部播客 →", "All episodes →")}
+            </Link>
           </article>
-        )}
+        ) : null}
 
         <section className="ib-v33-mob-def-list" data-testid="mobile-30q-defense-list">
           <div className="ib-v33-mob-def-head">
-            <h2>{english ? "High-Frequency Defense" : "高频追问防线"}</h2>
-            <button
-              type="button"
-              className="cp-m-inline-link"
-              data-testid="mobile-library-drawer-trigger"
-              onClick={() => setMobileLibDrawerOpen(true)}
-            >
-              {english ? "Library · 4 →" : "资料库 4 项 →"}
-            </button>
+            <h2>{text("示例追问", "Sample questions")}</h2>
           </div>
           {mobileDefensePrompts.map((item) => {
             const qText = english ? item.en : item.zh;
@@ -840,7 +833,7 @@ function LibraryHome() {
                   to={`/chat?prompt=${encodeURIComponent(qText)}`}
                   className="ib-v33-mob-drill-pill"
                 >
-                  {english ? "Drill" : "开口练"}
+                  {text("发给伴学", "Ask AI")}
                 </Link>
               </div>
             );
@@ -884,45 +877,22 @@ function LibraryHome() {
           testId="mobile-library-hub-sheet"
         >
           <div className="cp-m-more-list cp-m-more-hairline-list">
-            <Link
-              to="/library/questions"
-              className="cp-m-more-row"
-              onClick={() => setMobileLibDrawerOpen(false)}
-            >
-              <span>{english ? "My Question Bank" : "我的题库"}</span>
-              <span className="cp-m-more-tag cp-tabular">{counts.questions ?? 0}</span>
+            {sections.map(({ id, titleZh, titleEn }) => (
+              <Link
+                key={id}
+                to={`/library/${id}`}
+                className="cp-m-more-row"
+                onClick={() => setMobileLibDrawerOpen(false)}
+              >
+                <span>{text(titleZh, titleEn)}</span>
+                <span className="cp-m-more-tag cp-tabular">{counts[id] ?? "—"}</span>
+              </Link>
+            ))}
+            <Link to="/library/podcasts" className="cp-m-more-row" onClick={() => setMobileLibDrawerOpen(false)}>
+              <span>{text("全部播客节目", "All podcast episodes")}</span>
             </Link>
-            <Link
-              to="/library/podcasts"
-              className="cp-m-more-row"
-              onClick={() => setMobileLibDrawerOpen(false)}
-            >
-              <span>{english ? "All Podcast Episodes" : "全部播客节目"}</span>
-              <span className="cp-m-more-tag cp-tabular">{allEpisodes.length}</span>
-            </Link>
-            <Link
-              to="/twin"
-              className="cp-m-more-row"
-              onClick={() => setMobileLibDrawerOpen(false)}
-            >
-              <span>{english ? "Digital Twin & Pitch Scripts" : "数字分身与讲述稿"}</span>
-              <span className="cp-m-more-tag cp-tabular">{counts.projects ?? 0}</span>
-            </Link>
-            <Link
-              to="/library/materials"
-              className="cp-m-more-row"
-              onClick={() => setMobileLibDrawerOpen(false)}
-            >
-              <span>{english ? "Study Notes & Materials" : "复习笔记与资料"}</span>
-              <span className="cp-m-more-tag cp-tabular">{counts.materials ?? 0}</span>
-            </Link>
-            <Link
-              to="/library/history"
-              className="cp-m-more-row"
-              onClick={() => setMobileLibDrawerOpen(false)}
-            >
-              <span>{english ? "Assessment History" : "评测历史与报告"}</span>
-              <span className="cp-m-more-tag cp-tabular">{counts.history ?? 0}</span>
+            <Link to="/twin" className="cp-m-more-row" onClick={() => setMobileLibDrawerOpen(false)}>
+              <span>{text("数字分身与讲述稿", "Digital twin and pitch scripts")}</span>
             </Link>
           </div>
         </MobileBottomSheet>

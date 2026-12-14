@@ -504,16 +504,21 @@
 }
 
 .cp-m-q-scope-pills {
-  display: flex;
-  align-items: center;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 6px;
-  overflow-x: auto;
-  scrollbar-width: none;
-  padding-bottom: 2px;
 }
 
-.cp-m-q-scope-pills::-webkit-scrollbar {
-  display: none;
+.cp-m-q-scope-pills .cp-m-preset-pill {
+  min-height: 44px;
+  padding-inline: 4px;
+  white-space: normal;
+}
+
+@media (min-width: 390px) {
+  .cp-m-q-scope-pills {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
 }
 
 .cp-m-filter-group {
@@ -1678,7 +1683,21 @@
 
   /* --- E. 03 · Library 2x3 Tiles, Subpages & Docked 56px Mini Podcast Bar (Q10 A) --- */
   .interview-app .ial-page {
+    width: min(100%, 984px);
     padding: 12px 14px 20px;
+  }
+
+  .interview-app .ial-page :is(.ial-back, .ial-button, .cp-m-filter-pills button) {
+    min-height: 44px;
+  }
+
+  .interview-app .ial-page .ial-back {
+    margin-bottom: 8px;
+  }
+
+  .interview-app .ial-page .cp-m-filter-pills button {
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
 
   .interview-app .cp-lib-grid-6 {
@@ -2924,15 +2943,36 @@
     gap: 10px;
   }
 
+  .ib-v33-mob-defense-stage {
+    padding: 0 0 16px;
+    gap: 12px;
+    overflow-wrap: anywhere;
+  }
+
+  .ib-v33-mob-defense-stage .cp-m-inline-link,
+  .ib-v33-mob-drill-pill {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    flex-shrink: 0;
+  }
+
+  .ib-v33-mob-defense-stage .cp-m-swipe-card.is-single-card {
+    width: 100%;
+    flex: none;
+    cursor: default;
+  }
+
   .cp-m-pod-hub-count {
-    font-family: var(--cp-font-mono);
-    font-size: 12px;
+    text-wrap: balance;
+    font-size: 13px;
     font-weight: 600;
     color: var(--text-muted, var(--cp-text-muted));
   }
 
   .cp-m-pod-gen-btn {
-    min-height: 34px;
+    min-height: 44px;
+    flex-shrink: 0;
     padding: 6px 13px;
     border-radius: 999px;
     border: 0;
@@ -2965,6 +3005,7 @@
 
   .cp-m-pod-deck-foot {
     width: 100%;
+    flex-wrap: wrap;
     margin-top: auto;
     display: flex;
     align-items: center;

@@ -1699,6 +1699,15 @@
   margin-top: auto;
 }
 
+@media (max-width: 480px) {
+  .interview-app .cp-proj-url-row {
+    flex-direction: column;
+  }
+  .interview-app .cp-proj-url-row > * {
+    min-height: 44px;
+  }
+}
+
 .interview-app .cp-proj-url-row input {
   flex: 1 1 auto;
   min-width: 0;

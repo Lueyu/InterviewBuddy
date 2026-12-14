@@ -259,6 +259,8 @@ export default function Questions() {
   const selected = visible.find((question) => question.id === expanded?.id);
   const exactCount = !source.data || source.data.items.length === source.data.total;
   const filtered = !!difficulty || scope === "favorites";
+  const count = source.data && (!filtered ? source.data.total : rows.length);
+  const countScope = filtered && !exactCount ? "（已加载范围）" : "";
 
   function toggleFavorite(code: string) {
     const next = favorites.includes(code)
@@ -357,7 +359,7 @@ export default function Questions() {
         title="我的题库"
         intro={
           source.data
-            ? `${filtered ? rows.length : source.data.total} 道题${filtered && !exactCount ? "（已加载范围）" : ""}`
+            ? `${count} 道题${countScope}`
             : undefined
         }
       />
@@ -682,7 +684,7 @@ export default function Questions() {
                 className="ial-button ial-primary"
                 onClick={() => setMobileFilterOpen(false)}
               >
-                {`查看 ${rows.length} 道匹配题目`}
+                {count == null ? "查看结果" : `查看 ${count} 道匹配题目${countScope}`}
               </button>
             </div>
           }

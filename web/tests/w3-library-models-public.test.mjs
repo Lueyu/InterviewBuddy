@@ -224,6 +224,28 @@ async function mountLibrary(t, route = "/library") {
 // IB-16: Traceable Sources (Empty, Project-Only, Same-Prefix Notes, Keyboard, EN)
 // ============================================================================
 
+test("Mobile library offers every collection and an honest, single draft action", async (t) => {
+  setupBrowserEnv(t, { mobile: true });
+  mockLibraryReads(t, { projects: [{ id: 706, name: "Gateway Notes" }] });
+  const view = await mountLibrary(t);
+  const menu = view.root.findByProps({ "data-testid": "mobile-library-drawer-trigger" });
+  assert.equal(menu.props["aria-expanded"], false);
+  const text = collectText(view.toJSON());
+  assert.doesNotMatch(text, /4 项|5-8m|高频追问防线|生成首期讲稿/);
+  assert.match(text, /Gateway Notes/);
+  assert.match(text, /示例追问/);
+  assert.equal(view.root.findAllByProps({ "data-testid": "mobile-podcast-generate-btn" }).length, 1);
+  await act(async () => menu.props.onClick());
+  const panel = view.root.findByProps({ "data-testid": "mobile-library-hub-sheet" });
+  assert.deepEqual(panel.findAllByType("a").map((a) => a.props.href).sort(), [
+    "/library/history", "/library/materials", "/library/memory", "/library/notes",
+    "/library/podcasts", "/library/projects", "/library/questions", "/twin",
+  ]);
+  const link = (href) => panel.findAllByType("a").find((a) => a.props.href === href);
+  assert.match(collectText(link("/library/projects")), /1/);
+  assert.doesNotMatch(collectText(link("/twin")), /1/);
+});
+
 test("IB-16: Empty library shows honest empty state with import CTAs and zero fake causal graph nodes", async (t) => {
   setupBrowserEnv(t);
   mockLibraryReads(t, { notes: [], projects: [], sets: [], episodes: [] });
