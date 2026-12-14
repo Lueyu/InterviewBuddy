@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.domains.project import jobs as project_jobs
 from app.domains.project.context import project_kind, project_profile
+from app.domains.project.memory import lock_project_memories
 from app.domains.project.runtime_cfg import CONSENT_VERSION, has_paired_device, model_fingerprint, runtime_config, settings_for
 from app.domains.project.scheduler import versions
 from app.models import AnalysisStep, MemoryItem, Project, Workspace
@@ -31,6 +32,10 @@ async def upsert_scanned_project_and_memories(
         raise ValueError("FETCH_FAILED: unsuccessful imports cannot replace projects or create memories")
     now = datetime.now(timezone.utc)
     project_name = (name_override or "").strip() or dossier["name"]
+    await lock_project_memories(session, ws.id)
+    # Pasted descriptions can share a title. A repeated paste must not replace
+    # another project, recreate dismissed memories or undo the user's edits.
+    text_digest = dossier.get("text_sha256") if dossier.get("source_kind") in {"text_import", "ephemeral_upload"} else None
     p: Project | None = None
     if project_id is not None:
         p = await session.scalar(
@@ -42,6 +47,19 @@ async def upsert_scanned_project_and_memories(
         )
         if p is None:
             raise LookupError("project_not_found")
+    elif text_digest and not repo_url:
+        p = await session.scalar(
+            select(Project).where(
+                Project.workspace_id == ws.id,
+                Project.archived_at.is_(None),
+                Project.meta["kind"].as_string() == kind,
+                Project.meta["text_sha256"].as_string() == text_digest,
+            ).limit(1)
+        )
+        if p is not None:
+            if commit:
+                await session.commit()
+            return p, []
     elif repo_url:
         p = (
             await session.execute(
@@ -111,6 +129,8 @@ async def upsert_scanned_project_and_memories(
         "needs_manual_supplement": bool(dossier.get("needs_manual_supplement", False)),
         "raw_file_persisted": False,
     }
+    if text_digest:
+        next_meta["text_sha256"] = text_digest
     if dossier.get("repo_alias"):
         next_meta["repo_alias"] = str(dossier["repo_alias"]).strip()[:160]
     if dossier.get("source_origin"):
@@ -152,7 +172,9 @@ async def upsert_scanned_project_and_memories(
 
     memories_updated: list[dict] = []
     for entry in dossier.get("memories") or []:
-        slot_key = str(entry.get("slot_key") or "")[:64] or None
+        old_slot = str(entry.get("slot_key") or "")[:64]
+        suffix = old_slot.rsplit(":", 1)[-1] if old_slot.startswith("project:") else old_slot
+        slot_key = f"project:{p.id}:{suffix}"[:64] if suffix else None
         content = str(entry.get("content") or "").strip()
         if not content:
             continue
@@ -163,7 +185,8 @@ async def upsert_scanned_project_and_memories(
                     select(MemoryItem).where(
                         MemoryItem.workspace_id == ws.id,
                         MemoryItem.mtype == "ProjectUnderstanding",
-                        MemoryItem.slot_key == slot_key,
+                        MemoryItem.meta["project_id"].as_integer() == p.id,
+                        MemoryItem.slot_key.in_((slot_key, old_slot)),
                         MemoryItem.status == MemoryItem.STATUS_ACTIVE,
                     ).limit(1)
                 )
@@ -179,6 +202,7 @@ async def upsert_scanned_project_and_memories(
             "generation_mode": gen_mode,
         }
         if existing_mem is not None:
+            existing_mem.slot_key = slot_key
             existing_mem.content = content
             existing_mem.tier = MemoryItem.TIER_LONG_TERM
             existing_mem.importance = float(entry.get("importance") or 0.85)

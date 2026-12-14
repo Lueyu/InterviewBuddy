@@ -274,10 +274,10 @@ def _extract_sentences(text: str) -> list[str]:
         ln = re.sub(r"^\s*[-*•\d.)]+\s*", "", raw_ln).strip()
         if not ln or ln.startswith(("--- FILE:", "```", "{", "}", "[", "]")):
             continue
-        for seg in re.split(r"(?<=[。！？!?])\s+|\n+", ln):
+        for seg in re.split(r"(?<=[。！？!?])\s*", ln):
             s = re.sub(r"\s+", " ", seg).strip(" #*`")
-            if 10 <= len(s) <= 260:
-                out.append(s)
+            if len(s) >= 10:
+                out.append(s[:260])
     return out
 
 
@@ -296,9 +296,7 @@ def _distill_dossier(
     decisions_list = [s for s in sents if decision_re.search(s)][:4]
     challenges_list = [s for s in sents if challenge_re.search(s)][:3]
     highlights = list(dict.fromkeys([*outcomes_list, *decisions_list, *sents[:5]]))[:5]
-    if not highlights:
-        highlights = [f"围绕 {name} 完成核心模块设计与工程落地" + (f"（技术栈：{', '.join(stack[:4])}）" if stack else "")]
-    summary = " ".join(sents[:2])[:360] if sents else f"{name} 项目技术画像（{', '.join(stack[:5]) or '通用工程'}）。"
+    summary = " ".join(sents[:2])[:360]
     stack_str = ", ".join(stack)
 
     probes = []
@@ -314,15 +312,17 @@ def _distill_dossier(
     memories: list[dict[str, Any]] = [{
         "mtype": "ProjectUnderstanding", "slot_key": f"project:{slug}:overview", "importance": 0.88,
         "content": f"项目「{name}」概述：{summary}" + (f" 核心技术栈：{stack_str}。" if stack_str else ""),
-    }]
-    if highlights:
-        memories.append({"mtype": "ProjectUnderstanding", "slot_key": f"project:{slug}:highlights", "importance": 0.84, "content": f"项目「{name}」核心亮点与指标：" + "；".join(highlights[:3])})
-    if decisions_list:
-        memories.append({"mtype": "ProjectUnderstanding", "slot_key": f"project:{slug}:decisions", "importance": 0.82, "content": f"项目「{name}」关键架构取舍：" + "；".join(decisions_list[:2])})
+    }] if summary or stack_str else []
+    additional = [item for item in highlights if item not in summary and item not in decisions_list[:2]]
+    if additional:
+        memories.append({"mtype": "ProjectUnderstanding", "slot_key": f"project:{slug}:highlights", "importance": 0.84, "content": f"项目「{name}」补充摘录：" + "；".join(additional[:3])})
+    unique_decisions = [item for item in decisions_list if item not in summary]
+    if unique_decisions:
+        memories.append({"mtype": "ProjectUnderstanding", "slot_key": f"project:{slug}:decisions", "importance": 0.82, "content": f"项目「{name}」技术方案摘录：" + "；".join(unique_decisions[:2])})
 
     profile = {
-        "background": summary, "role": (role_hint or "").strip() or "核心开发与架构负责人",
-        "responsibilities": "；".join(highlights[:3])[:1200], "stack": stack_str,
+        "background": summary, "role": (role_hint or "").strip() if source_kind == "text_import" else "",
+        "responsibilities": "", "stack": stack_str,
         "decisions": "；".join(decisions_list[:3])[:1200], "challenges": "；".join(challenges_list[:3])[:1200],
         "outcomes": "；".join(outcomes_list[:3])[:1200], "boundaries": "由隐私优先内存扫描生成，待在聊天中补充个人贡献边界。",
     }
@@ -452,7 +452,7 @@ async def enrich_dossier_with_llm(
         sys_prompt = (
             "你是资深技术面试官与架构师。请基于用户提供的项目/简历摘录做深度架构拆解，仅输出合法 JSON："
             '{"summary":"200字以内核心架构与业务价值总结",'
-            '"responsibilities":"候选人核心职责与主导决策",'
+            '"responsibilities":"仅摘录原文明确归属候选人的职责与决策，缺失时留空，目标岗位不代表项目职责",'
             '"outcomes":"可量化成果或关键工程指标（未知则注明待补充）",'
             '"key_highlights":["3-5条深度架构亮点或技术取舍"],'
             '"interview_probes":["5道直击原理、边界条件、故障降级与个人贡献的高难面试追问题"],'

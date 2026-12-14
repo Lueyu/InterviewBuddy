@@ -317,3 +317,55 @@ async def test_repository_url_server_ingress_never_calls_local_adapter(monkeypat
     with pytest.raises(ValueError,match='DEVICE_REQUIRED'):
         await ephemeral_scanner.scan_external_project_url(url,transport=httpx.MockTransport(forbidden))
     assert calls==[]
+
+
+@pytest.mark.parametrize("split", [True, False])
+def test_single_project_uses_its_title_and_never_assigns_the_target_role(split):
+    from app.domains.project.source_text import extract_projects_from_text
+
+    for prefix in ("", "项目名称：", "## ", "Project: "):
+        dossier, = extract_projects_from_text(
+            f"{prefix}淡竹检索服务\n我负责应用层检索和引用核对，运维由同事负责。",
+            role_hint="架构负责人", split_multiple=split,
+        )
+        assert dossier["name"] == "淡竹检索服务"
+        assert not dossier["profile"]["role"]
+        assert "架构负责人" not in str(dossier["memories"])
+    declared, = extract_projects_from_text("项目：梧桐对账\n角色：后台开发\n我负责索引设计，对账由同事负责。")
+    assert declared["profile"]["role"] == "后台开发"
+    title_only, = extract_projects_from_text("项目名称：梧桐异步对账服务\n我负责对账任务的失败恢复，由同事处理财务核算。")
+    assert "项目名称" not in title_only["summary"]
+    assert not title_only["profile"]["decisions"]
+    assert len(title_only["memories"]) == 1
+    goal, = extract_projects_from_text("项目：梧桐对账\n目标职位：架构师\n我负责索引设计，对账由同事负责。")
+    assert not goal["profile"]["role"]
+
+
+@pytest.mark.asyncio
+async def test_paste_separates_same_title_and_memory_slots_but_repeating_is_idempotent(db_session, test_workspace):
+    from app.domains.project.import_persistence import upsert_scanned_project_and_memories
+    from app.domains.project.memory import active_project_memories
+    from app.domains.project.source_text import extract_projects_from_text
+
+    async def paste(text):
+        dossier, = extract_projects_from_text(text)
+        return await upsert_scanned_project_and_memories(
+            db_session, test_workspace, dossier, kind=dossier["provider"], commit=False,
+        )
+
+    one = "项目名称：Echo 服务\n我负责调用链追溯和索引管理，核对引用来源并修复回归。"
+    two = "项目名称：Echo 服务\n由我负责异步核账和入库校验，并记录脱敏后的流水摘要。"
+    first, _ = await paste(one)
+    second, _ = await paste(two)
+    assert first.id != second.id
+    original = await active_project_memories(db_session, test_workspace.id, first.id)
+    assert original and all("异步核账" not in entry.content for entry in original)
+    latest = await active_project_memories(db_session, test_workspace.id, second.id)
+    assert latest and any("异步核账" in entry.content for entry in latest)
+    assert {m.slot_key for m in original}.isdisjoint(m.slot_key for m in latest)
+    repeated, changed = await paste(one.replace("\n", "\r\n"))
+    assert repeated.id == first.id
+    assert not changed
+    assert "调用链追溯" in first.meta["description"]
+    assert "异步核账" in second.meta["description"]
+    assert len(await active_project_memories(db_session, test_workspace.id, first.id)) == len(original)

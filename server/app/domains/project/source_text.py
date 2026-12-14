@@ -1,6 +1,7 @@
 """HTML extraction, auth-wall/anti-bot detection, multi-project resume splitting, and LLM synthesis."""
 from __future__ import annotations
 
+import hashlib
 import html
 import json
 import logging
@@ -19,8 +20,8 @@ _AUTH_BODY_RE = re.compile(
 )
 _PROJ_HEADER_RE = re.compile(
     r"(?m)^(?:"
-    r"\s*#{2,3}\s+(?P<md>[^\n]{2,90})"
-    r"|\s*(?:项目\s*[一二三四五六七八九十\d]+[：:、.\s]+)(?P<cn>[^\n]{2,90})"
+    r"\s*#{1,3}\s+(?P<md>[^\n]{2,90})"
+    r"|\s*(?:项目(?:名称)?[ \t]*[：:]|项目\s*[一二三四五六七八九十\d]+[：:、.\s]+)(?P<cn>[^\n]{2,90})"
     r"|\s*(?:\d{1,2}[.、)）]\s+)(?P<num>[^\n]{4,90})"
     r"|\s*(?:Project\s*\d*[：:.\-\s]+)(?P<en>[^\n]{2,90})"
     r")$"
@@ -171,7 +172,7 @@ def _split_project_blocks(raw_text: str) -> list[tuple[str, str]]:
             continue
         matches.append((m.start(), m.end(), title))
     if len(matches) < 2:
-        return [("", text)]
+        return [(matches[0][2] if matches else "", text)]
     blocks: list[tuple[str, str]] = []
     for idx, (start, _end, title) in enumerate(matches[:MAX_MULTI_PROJECTS]):
         nxt = matches[idx + 1][0] if idx + 1 < len(matches) else len(text)
@@ -191,10 +192,10 @@ def extract_projects_from_text(
     split_multiple: bool = True,
 ) -> list[dict[str, Any]]:
     """Extract 1..N structured project dossiers from pasted text or uploaded resume text."""
-    from app.domains.project.ephemeral_scanner import _distill_dossier, _infer_project_name
+    from app.domains.project.ephemeral_scanner import _distill_dossier
     from app.domains.project.source_ingest import PLATFORM_META
 
-    clean_text = (raw_text or "").strip()
+    clean_text = (raw_text or "").replace("\r\n", "\n").strip()
     if len(clean_text) < 20:
         raise ValueError("请提供至少 20 字的项目或简历描述文本")
 
@@ -204,14 +205,21 @@ def extract_projects_from_text(
 
     dossiers: list[dict[str, Any]] = []
     for idx, (heading, body) in enumerate(blocks[:MAX_MULTI_PROJECTS]):
-        inferred = heading or (name_override or "").strip() or _infer_project_name(f"{platform}.txt", body, [])
-        if not inferred or _SECTION_NOISE_RE.match(inferred):
+        inferred = heading or (name_override or "").strip()
+        first, _, rest = body.partition("\n")
+        header = _PROJ_HEADER_RE.fullmatch(first.strip())
+        if not inferred:
+            if header:
+                inferred = _clean_project_heading(next(value for value in header.groups() if value))
+            elif rest.strip() and re.fullmatch(r"[\w .+#/-]{2,48}", first.strip()):
+                inferred = _clean_project_heading(first)
+        if not inferred or _SECTION_NOISE_RE.match(inferred) or inferred.isnumeric():
             inferred = f"{meta['label_zh']}项目 {idx + 1}" if len(blocks) > 1 else f"{meta['label_zh']}项目"
-        role_m = re.search(r"(?:角色|职位|担任|role)\s*[：:]\s*([^\n]{2,60})", body, re.I)
-        eff_role = (role_m.group(1).strip() if role_m else None) or role_hint
+        role_m = re.search(r"^[ \t*•-]*(?:项目角色|角色|职位|担任|role)[ \t]*[：:][ \t]*([^\n]{2,60})", body, re.I | re.M)
+        eff_role = role_m.group(1).strip() if role_m else ""
         dossier = _distill_dossier(
             name=inferred,
-            text=body,
+            text=rest if rest.strip() and (header or first.strip() == inferred) else body,
             file_tree=[],
             source_kind="text_import",
             file_kind=platform,
@@ -230,6 +238,7 @@ def extract_projects_from_text(
                 "fallback_actions": [],
                 "needs_manual_supplement": False,
                 "raw_excerpt": body[:6000],
+                "text_sha256": hashlib.sha256(body.encode()).hexdigest(),
             },
         )
         dossiers.append(dossier)
@@ -313,7 +322,7 @@ async def enrich_multi_projects_with_llm(
         meta = PLATFORM_META[platform]
         sys_prompt = (
             "你是资深技术面试官与简历架构拆解专家。请从用户粘贴的经历/简历中提取所有独立项目（1到6个），"
-            "严禁编造原文没有的数字或技术栈，仅输出合法 JSON："
+            "角色与职责只摘录本人陈述，未提供则留空，目标岗位不代表项目角色。严禁编造原文没有的数字或技术栈，仅输出合法 JSON："
             '{"projects":[{"name":"项目名","summary":"180字以内项目背景与核心架构",'
             '"role":"候选人角色","responsibilities":"核心职责与主导决策",'
             '"outcomes":"原文量化指标或工程成果（无则留空）","stack":["核心技术栈"],'
@@ -349,7 +358,9 @@ async def enrich_multi_projects_with_llm(
             if not pname:
                 continue
             summary = str(item.get("summary") or "").strip()[:1200]
-            role = str(item.get("role") or role_hint or "").strip()[:160]
+            role = str(item.get("role") or "").strip()[:160]
+            if role not in raw_text:
+                role = ""
             resp = str(item.get("responsibilities") or "").strip()[:1200]
             outcomes = str(item.get("outcomes") or "").strip()[:1200]
             stack = [str(x).strip()[:40] for x in (item.get("stack") or []) if str(x).strip()][:12]
@@ -362,7 +373,7 @@ async def enrich_multi_projects_with_llm(
                 file_tree=[],
                 source_kind="text_import",
                 file_kind=platform,
-                role_hint=role or role_hint,
+                role_hint=role,
                 extra={
                     "provider": platform,
                     "platform_label": meta["label_zh"],
@@ -376,6 +387,7 @@ async def enrich_multi_projects_with_llm(
                     "platform_guidance": "",
                     "fallback_actions": [],
                     "needs_manual_supplement": False,
+                    "text_sha256": hashlib.sha256((pname + "\0" + raw_text).encode()).hexdigest(),
                     "deep_synthesized": True,
                     "generation_mode": "llm",
                 },
