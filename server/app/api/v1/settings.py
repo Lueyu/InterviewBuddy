@@ -1576,11 +1576,17 @@ class LocalByokTestBody(BaseModel):
 _OVERSEAS_HOSTS = ("api.openai.com", "api.anthropic.com", "generativelanguage.googleapis.com", "openrouter.ai")
 
 
-def _friendly_connectivity_hint(err_code: str, base_url: str, transport: str) -> str:
+def _friendly_connectivity_hint(err_code: str, base_url: str, transport: str, lang: str = "zh-CN") -> str:
+    if err_code == "LLM_INVALID_RESPONSE":
+        if lang == "en":
+            return "No usable reply. Check the chat response format or try a model with shorter reasoning."
+        return "未收到可用正文。请检查模型是否支持聊天回复格式，或换用推理较短的模型重试。"
     low_url = (base_url or "").lower()
     is_overseas = any(h in low_url for h in _OVERSEAS_HOSTS)
-    if err_code in ("LLM_AUTH_FAILED", "UNAUTHORIZED"):
-        return "API Key 无效或已过期，请核对控制台复制的完整密钥（注意不要多复制空格）。"
+    if err_code == "LLM_AUTH_INVALID":
+        if lang == "en":
+            return "Check that the API key is current and has access to this model."
+        return "请检查 API Key 是否完整、是否已过期，以及能否访问此模型。"
     if err_code in ("LLM_MODEL_NOT_FOUND", "NOT_FOUND"):
         return "服务商提示找不到该模型名称，请检查模型 ID 拼写或切换预设列表中的模型。"
     if err_code in ("LLM_RATE_LIMITED", "LLM_INSUFFICIENT_BALANCE"):
@@ -1689,7 +1695,8 @@ async def test_local_byok_ephemeral(
         prompt_messages("你是连接测试助手。", "请只回复两个字符: OK"),
         cfg=cfgv,
         timeout=25.0,
-        max_tokens=32,
+        # The completion budget can include hidden reasoning before the first visible token.
+        max_tokens=512,
         billing_scope=BillingScope(ws.id, "settings:local_byok_test"),
     )
     latency_ms = int((time.monotonic() - t0) * 1000)
@@ -1707,7 +1714,7 @@ async def test_local_byok_ephemeral(
             "latency_ms": latency_ms,
             "model": cfgv.get("model"),
             "error": err_obj["message"],
-            "hint": _friendly_connectivity_hint(err_code, str(cfgv.get("base_url") or ""), body.transport),
+            "hint": _friendly_connectivity_hint(err_code, str(cfgv.get("base_url") or ""), body.transport, lang),
             "error_detail": err_obj,
         }
     return {

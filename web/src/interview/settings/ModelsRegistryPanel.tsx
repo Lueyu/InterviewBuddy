@@ -169,6 +169,10 @@ export function LocalModelSetupPanel({
     message: string;
     hint?: string;
   } | null>(null);
+  const feedbackRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (feedback) feedbackRef.current?.scrollIntoView?.({ block: "nearest" });
+  }, [feedback]);
   const [voiceOpen, setVoiceOpen] = useState<boolean>(Boolean(asrDefaultOpen || ttsDefaultOpen));
   const [advancedOpen, setAdvancedOpen] = useState<boolean>(false);
   const [copiedCmd, setCopiedCmd] = useState<boolean>(false);
@@ -249,7 +253,7 @@ export function LocalModelSetupPanel({
   const activeSummary = useMemo(() => {
     if (vault.llm) {
       const preset = findPresetById(vault.llm.provider);
-      const lat = vault.llm.latency_ms ? `，延迟 ${vault.llm.latency_ms} ms` : "";
+      const lat = vault.llm.latency_ms ? `，启用时延迟 ${vault.llm.latency_ms} ms` : "";
       return {
         ready: true,
         text: isEn
@@ -358,7 +362,7 @@ export function LocalModelSetupPanel({
     setFeedback(null);
   };
 
-  const validateBrowserForm = () => {
+  const validateBrowserForm = (): LocalLlmConfig | null => {
     const cleanKey = apiKeyInput.trim();
     const cleanModel = modelInput.trim();
     const cleanUrl = (baseUrlInput.trim() || activePreset.baseUrl).replace(/\/+$/, "");
@@ -397,11 +401,14 @@ export function LocalModelSetupPanel({
       reasoning: Boolean(presetModelMeta?.reasoning),
     });
     return {
-      cleanKey,
-      cleanModel,
-      cleanUrl,
+      provider: activePreset.provider,
+      provider_id: activePreset.id,
+      model: cleanModel,
+      model_id: makeLocalModelId(activePreset.id, cleanModel),
+      base_url: cleanUrl,
+      api_key: cleanKey,
       label: presetModelMeta?.label || `${activePreset.name} · ${cleanModel}`,
-      resolvedCaps,
+      capabilities: resolvedCaps,
     };
   };
 
@@ -424,154 +431,69 @@ export function LocalModelSetupPanel({
     const validated = validateBrowserForm();
     if (!validated) return;
     const prevDefault = readLocalByokVault().llm?.model || activeDefaultLabel;
-    const nextVault = saveLocalLlmCandidate({
-      provider: activePreset.provider,
-      provider_id: activePreset.id,
-      label: validated.label,
-      base_url: validated.cleanUrl,
-      model: validated.cleanModel,
-      model_id: makeLocalModelId(activePreset.id, validated.cleanModel),
-      api_key: validated.cleanKey,
-      capabilities: validated.resolvedCaps,
-      verified: false,
-    });
-    setVault(nextVault);
+    setVault(saveLocalLlmCandidate(validated));
     setFeedback({
       ok: true,
       message: isEn
-        ? `Saved "${validated.cleanModel}" as an unverified candidate. Active default remains unchanged${prevDefault ? ` (${prevDefault})` : " (none active)"}.`
+        ? `Saved "${validated.model}" as an unverified candidate. Active default remains unchanged${prevDefault ? ` (${prevDefault})` : " (none active)"}.`
         : `已保存为候选（未校验连通性），当前主力默认保持不变${prevDefault ? `（仍为 ${prevDefault}）` : "（当前尚未设置主力默认）"}。`,
     });
   };
 
-  const handleTestAndEnableBrowserKey = async () => {
-    if (isDemo) return;
-    const validated = validateBrowserForm();
-    if (!validated) return;
-
-    const prevDefault = readLocalByokVault().llm?.model || activeDefaultLabel;
+  const testBrowserModel = async (
+    action: "enable" | "promote" | "retest",
+    model: LocalLlmConfig | null,
+  ) => {
+    if (isDemo || testing || !model) return;
+    const scope = currentLocalByokScope();
+    const previous = readLocalByokVault().llm?.model || activeDefaultLabel;
+    const failure = (reason: string, hint?: string) => {
+      const unchanged = previous && action !== "retest"
+        ? text(" 原主力默认 " + previous + " 保持不变。", " Previous default (" + previous + ") remains active.")
+        : "";
+      setFeedback({ ok: false, message: reason + unchanged, hint });
+    };
+    if (action === "promote") setPromotingModelId(model.model_id);
     setTesting(true);
     setFeedback(null);
-    const scope = currentLocalByokScope();
     try {
       const res = await api.post<LocalTestResponse>("/settings/local-byok/test", {
         kind: "llm",
         transport: "browser_local",
-        provider: activePreset.provider,
-        base_url: validated.cleanUrl,
-        model: validated.cleanModel,
-        api_key: validated.cleanKey,
+        provider: model.provider,
+        base_url: model.base_url,
+        model: model.model,
+        api_key: model.api_key,
       });
       if (scope !== currentLocalByokScope()) return;
       if (!res.ok) {
-        const baseErr = res.error || text("连接测试未通过。", "Connection test failed.");
-        setFeedback({
-          ok: false,
-          message: prevDefault
-            ? isEn
-              ? `${baseErr} Previous default (${prevDefault}) remains active.`
-              : `${baseErr}；原主力默认 ${prevDefault} 保持不变。`
-            : baseErr,
-          hint: res.hint,
-        });
+        failure(res.error || text("连接测试未通过。", "Connection test failed."), res.hint);
+        return;
+      }
+      const latency = res.latency_ms == null ? "" : " (" + res.latency_ms + " ms)";
+      if (action === "retest") {
+        setFeedback({ ok: true, message: model.model + text(" 连接正常", " is reachable") + latency });
         return;
       }
       const nextVault = saveLocalLlm({
-        provider: activePreset.provider,
-        provider_id: activePreset.id,
-        label: validated.label,
-        base_url: validated.cleanUrl,
-        model: validated.cleanModel,
-        model_id: makeLocalModelId(activePreset.id, validated.cleanModel),
-        api_key: validated.cleanKey,
-        capabilities: validated.resolvedCaps,
+        ...model,
         verified: true,
         tested_at: new Date().toISOString(),
         latency_ms: res.latency_ms,
       });
       setVault(nextVault);
-      await loadRemote();
       setFeedback({
         ok: true,
-        message: isEn
-          ? `Connected (${res.latency_ms ?? 0} ms) and set as default locally — never uploaded to cloud DB.`
-          : `连接成功（${res.latency_ms ?? 0} ms），已设为主力默认并保存到本机浏览器。`,
+        message: text("连接成功", "Connected") + latency + text(
+          "，已设为主力默认并保存到本机浏览器。",
+          " and set as default locally.",
+        ),
       });
+      void loadRemote();
     } catch (err) {
-      const baseErr =
-        err instanceof Error
-          ? err.message
-          : text("连接测试失败，请稍后重试。", "Connection test failed.");
-      setFeedback({
-        ok: false,
-        message: prevDefault
-          ? isEn
-            ? `${baseErr} Previous default (${prevDefault}) remains active.`
-            : `${baseErr}；原主力默认 ${prevDefault} 保持不变。`
-          : baseErr,
-      });
-    } finally {
-      setTesting(false);
-    }
-  };
-
-  const handlePromoteCandidateToDefault = async (candidate: LocalLlmConfig) => {
-    if (isDemo || testing || promotingModelId) return;
-    const prevDefault = readLocalByokVault().llm?.model || activeDefaultLabel;
-    setPromotingModelId(candidate.model_id);
-    setTesting(true);
-    setFeedback(null);
-    const scope = currentLocalByokScope();
-    try {
-      const res = await api.post<LocalTestResponse>("/settings/local-byok/test", {
-        kind: "llm",
-        transport: "browser_local",
-        provider: candidate.provider,
-        base_url: candidate.base_url,
-        model: candidate.model,
-        api_key: candidate.api_key,
-      });
-      if (scope !== currentLocalByokScope()) return;
-      if (!res.ok) {
-        const baseErr = res.error || text("候选模型连通测试未通过。", "Candidate connection test failed.");
-        setFeedback({
-          ok: false,
-          message: prevDefault
-            ? isEn
-              ? `${baseErr} Previous default (${prevDefault}) remains active.`
-              : `${baseErr}；原主力默认 ${prevDefault} 保持不变。`
-            : baseErr,
-          hint: res.hint,
-        });
-        return;
+      if (scope === currentLocalByokScope()) {
+        failure(err instanceof Error ? err.message : text("连接测试失败，请稍后重试。", "Connection test failed."));
       }
-      const nextVault = saveLocalLlm({
-        ...candidate,
-        verified: true,
-        tested_at: new Date().toISOString(),
-        latency_ms: res.latency_ms,
-      });
-      setVault(nextVault);
-      await loadRemote();
-      setFeedback({
-        ok: true,
-        message: isEn
-          ? `Verified "${candidate.model}" (${res.latency_ms ?? 0} ms) and switched active default.`
-          : `候选模型 ${candidate.model} 测通成功（${res.latency_ms ?? 0} ms），已切换为当前主力默认。`,
-      });
-    } catch (err) {
-      const baseErr =
-        err instanceof Error
-          ? err.message
-          : text("候选模型连通测试失败。", "Candidate connection test failed.");
-      setFeedback({
-        ok: false,
-        message: prevDefault
-          ? isEn
-            ? `${baseErr} Previous default (${prevDefault}) remains active.`
-            : `${baseErr}；原主力默认 ${prevDefault} 保持不变。`
-          : baseErr,
-      });
     } finally {
       setPromotingModelId(null);
       setTesting(false);
@@ -698,7 +620,7 @@ export function LocalModelSetupPanel({
           <span className="lms-dot" aria-hidden="true" />
           <span className="lms-status-text">{activeSummary.text}</span>
         </div>
-        {activeSummary.ready && !isDemo && (
+        {activeSummary.ready && activeSummary.source !== "server_env" && !isDemo && (
           <button
             type="button"
             className="lms-secondary-btn"
@@ -706,7 +628,7 @@ export function LocalModelSetupPanel({
             onClick={() =>
               void (activeSummary.source === "edge_daemon"
                 ? handleTestDaemonModel()
-                : handleTestAndEnableBrowserKey())
+                : testBrowserModel("retest", vault.llm))
             }
           >
             {testing ? text("测速中…", "Testing…") : text("重新测速", "Retest")}
@@ -998,7 +920,7 @@ export function LocalModelSetupPanel({
                   data-highlight={highlightTest ? "true" : undefined}
                   className="lms-primary-btn"
                   disabled={isDemo || testing}
-                  onClick={() => void handleTestAndEnableBrowserKey()}
+                  onClick={() => void testBrowserModel("enable", validateBrowserForm())}
                 >
                   {testing
                     ? text("正在测通…", "Testing…")
@@ -1039,7 +961,7 @@ export function LocalModelSetupPanel({
                               className="lms-secondary-btn"
                               data-testid={`candidate-set-default-${m.model_id}`}
                               disabled={isDemo || testing}
-                              onClick={() => void handlePromoteCandidateToDefault(m)}
+                              onClick={() => void testBrowserModel("promote", m)}
                             >
                               {promotingModelId === m.model_id
                                 ? text("正在测通…", "Testing…")
@@ -1172,6 +1094,7 @@ export function LocalModelSetupPanel({
         {feedback && (
           <div
             role={feedback.ok ? "status" : "alert"}
+            ref={feedbackRef}
             data-testid="local-byok-feedback"
             className={`lms-feedback ${feedback.ok ? "is-ok" : "is-err"}`}
           >

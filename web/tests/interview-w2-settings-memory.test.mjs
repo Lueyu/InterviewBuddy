@@ -393,6 +393,16 @@ test("InterviewSettings local BYOK connectivity test handles success, failure pa
       alertsAfter.some((a) => textContent(a).includes("Upstream gateway timeout")),
       "Expected HTTP error message in role=alert",
     );
+
+    // The readiness strip tests the saved model, even while the form contains a rejected key.
+    testMode = "ok";
+    await act(async () => {
+      const strip = view.root.findByProps({ "data-testid": "model-readiness-strip" });
+      await strip.findByType("button").props.onClick();
+    });
+    const retest = requests.filter((r) => r.path.endsWith("/settings/local-byok/test")).at(-1);
+    assert.equal(retest.body.api_key, "sk-good-local-key");
+    assert.equal(view.root.findByProps({ "data-testid": "local-byok-key-input" }).props.value, "sk-bad-key");
   } finally {
     if (view) await act(async () => view.unmount());
     router.dispose();
