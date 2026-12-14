@@ -1,3 +1,4 @@
+import { beginCookieWorkspace } from "../src/api/localTransport.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createElement as h } from "react";
@@ -189,6 +190,7 @@ test("ErrorNotice renders minimalist alert and opens ErrorDetailModal with copya
 
 test("InterviewSettings guided local BYOK setup renders provider chips (including Anthropic/Gemini/DeepSeek), tests via /settings/local-byok/test, and persists strictly locally", async () => {
   const env = setupBrowserEnv();
+  beginCookieWorkspace("personal", 101);
   setLocale("zh-CN");
   const requests = [];
   let testScenario = "anthropic_ok";
@@ -284,7 +286,7 @@ test("InterviewSettings guided local BYOK setup renders provider chips (includin
       "Browser-local BYOK must never PUT keys to cloud DB",
     );
     assert.match(textContent(view.toJSON()), /连接成功|88 ms/);
-    assert.match(String(globalThis.localStorage.getItem("ib.local_byok.v1") || ""), /sk-ant-demo-key/);
+    assert.match(String(globalThis.localStorage.getItem("cp:u:101:ws:personal:ib.local_byok.v1") || ""), /sk-ant-demo-key/);
 
     // Error state displays actionable error + hint without billing clutter
     testScenario = "auth_fail";

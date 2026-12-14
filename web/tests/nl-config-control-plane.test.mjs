@@ -1,3 +1,4 @@
+import { beginCookieWorkspace } from "../src/api/localTransport.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createElement as h } from "react";
@@ -79,6 +80,7 @@ test("applyClientEffects dispatches theme/locale/model/sound once per dedupKey a
 
 test("ConfigCard submits masked LLM API key directly to encrypted settings endpoint and supports T1 audit undo", async (t) => {
   setupEnv(t);
+  beginCookieWorkspace("personal", 101);
   const putCalls = [];
   const postCalls = [];
   t.mock.method(api, "put", async (path, body) => {
@@ -118,7 +120,7 @@ test("ConfigCard submits masked LLM API key directly to encrypted settings endpo
     await form.props.onSubmit({ preventDefault() {} });
   });
   assert.equal(putCalls.length, 0, "LLM API key must NEVER be pushed to cloud DB");
-  const savedLocalRaw = globalThis.localStorage.getItem("ib.local_byok.v1");
+  const savedLocalRaw = globalThis.localStorage.getItem("cp:u:101:ws:personal:ib.local_byok.v1");
   assert.ok(savedLocalRaw && savedLocalRaw.includes("sk-test-1234567890abcdef"), "LLM API key must be stored strictly in local browser vault");
 
   // 2. Audit receipt Undo button

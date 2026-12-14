@@ -24,6 +24,7 @@ import {
   clearLocalSession,
   localAccountScope,
   localWorkspace,
+  staleCookieSession,
   switchLocalWorkspace,
 } from '../../api/localTransport';
 import { useLocale, useT } from '../../i18n';
@@ -243,8 +244,22 @@ function AuthGateCore({
       setActiveWorkspace(localWorkspace());
       setAccountScope(localAccountScope());
     };
+    const checkAccount = () => {
+      if (!staleCookieSession()) return;
+      clearLocalSession();
+      setReady(false);
+      setSession(null);
+      setPendingRecovery(null);
+      setScreen('account');
+    };
     window.addEventListener('cp-session-changed', onSessionChanged);
-    return () => window.removeEventListener('cp-session-changed', onSessionChanged);
+    window.addEventListener('storage', checkAccount);
+    window.addEventListener('pageshow', checkAccount);
+    return () => {
+      window.removeEventListener('cp-session-changed', onSessionChanged);
+      window.removeEventListener('storage', checkAccount);
+      window.removeEventListener('pageshow', checkAccount);
+    };
   }, []);
 
   const oauthError = useMemo(() => {

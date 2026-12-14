@@ -1,3 +1,4 @@
+import { beginCookieWorkspace, clearLocalSession } from "../src/api/localTransport.ts";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
@@ -108,6 +109,7 @@ function setupBrowserEnv({ authenticated = false } = {}) {
   });
 
   const cleanup = () => {
+    clearLocalSession();
     setLocale(previousLocale);
     for (const [key, desc] of Object.entries(prevDescriptors)) {
       if (desc) Object.defineProperty(globalThis, key, desc);
@@ -272,6 +274,7 @@ test("InterviewSettings renders LiquidSegmented theme switcher, LanguageSelector
 
 test("InterviewSettings local BYOK connectivity test handles success, failure payload, network error, and local save", async () => {
   const env = setupBrowserEnv();
+  beginCookieWorkspace("personal", 101);
   const requests = [];
   let testMode = "ok";
 
@@ -462,6 +465,7 @@ test("InterviewSettings ?testLlm=1 highlights Test & Enable button and focuses i
 
 test("InterviewSettings clears browser-local BYOK vault and dispatches interview-context-changed event", async () => {
   const env = setupBrowserEnv();
+  beginCookieWorkspace("personal", 101);
   let contextEvents = 0;
   env.viewport.addEventListener("interview-context-changed", () => {
     contextEvents += 1;
@@ -469,7 +473,7 @@ test("InterviewSettings clears browser-local BYOK vault and dispatches interview
 
   // Pre-seed browser local vault
   globalThis.localStorage.setItem(
-    "ib.local_byok.v1",
+    "cp:u:101:ws:personal:ib.local_byok.v1",
     JSON.stringify({
       version: 1,
       llm: {
@@ -537,7 +541,7 @@ test("InterviewSettings clears browser-local BYOK vault and dispatches interview
       view.root.findByProps({ "data-testid": "clear-local-byok-btn" }).props.onClick();
     });
 
-    assert.equal(globalThis.localStorage.getItem("ib.local_byok.v1"), null);
+    assert.equal(globalThis.localStorage.getItem("cp:u:101:ws:personal:ib.local_byok.v1"), null);
     assert.ok(contextEvents >= 1, "Expected interview-context-changed event when clearing local BYOK");
     assert.match(textContent(view.toJSON()), /Cleared all locally stored keys/);
   } finally {

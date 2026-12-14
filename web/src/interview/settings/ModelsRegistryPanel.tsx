@@ -10,6 +10,7 @@ import {
   clearLocalByokVault,
   inferLocalModelCapabilities,
   makeLocalModelId,
+  currentLocalByokScope,
   readLocalByokVault,
   removeLocalLlmModel,
   saveLocalFastLlm,
@@ -160,7 +161,7 @@ export function LocalModelSetupPanel({
       vault.llm?.capabilities,
     ).vision,
   );
-  const [fastModelId, setFastModelId] = useState<string>(vault.fast_llm?.model_id || "");
+  const verifiedModels = vault.extra_models.filter((model) => model.verified !== false);
 
   const [testing, setTesting] = useState(false);
   const [feedback, setFeedback] = useState<{
@@ -404,6 +405,20 @@ export function LocalModelSetupPanel({
     };
   };
 
+  const updateLocalKeys = (action: () => void) => {
+    try {
+      action();
+    } catch {
+      setFeedback({
+        ok: false,
+        message: text(
+          "密钥未保存。请检查当前登录状态和浏览器的存储权限。",
+          "Changes were not saved. Check your session and browser storage permissions.",
+        ),
+      });
+    }
+  };
+
   const handleSaveCandidate = () => {
     if (isDemo) return;
     const validated = validateBrowserForm();
@@ -437,6 +452,7 @@ export function LocalModelSetupPanel({
     const prevDefault = readLocalByokVault().llm?.model || activeDefaultLabel;
     setTesting(true);
     setFeedback(null);
+    const scope = currentLocalByokScope();
     try {
       const res = await api.post<LocalTestResponse>("/settings/local-byok/test", {
         kind: "llm",
@@ -446,6 +462,7 @@ export function LocalModelSetupPanel({
         model: validated.cleanModel,
         api_key: validated.cleanKey,
       });
+      if (scope !== currentLocalByokScope()) return;
       if (!res.ok) {
         const baseErr = res.error || text("连接测试未通过。", "Connection test failed.");
         setFeedback({
@@ -504,6 +521,7 @@ export function LocalModelSetupPanel({
     setPromotingModelId(candidate.model_id);
     setTesting(true);
     setFeedback(null);
+    const scope = currentLocalByokScope();
     try {
       const res = await api.post<LocalTestResponse>("/settings/local-byok/test", {
         kind: "llm",
@@ -513,6 +531,7 @@ export function LocalModelSetupPanel({
         model: candidate.model,
         api_key: candidate.api_key,
       });
+      if (scope !== currentLocalByokScope()) return;
       if (!res.ok) {
         const baseErr = res.error || text("候选模型连通测试未通过。", "Candidate connection test failed.");
         setFeedback({
@@ -968,7 +987,7 @@ export function LocalModelSetupPanel({
                   data-testid="local-byok-save-candidate-btn"
                   className="lms-secondary-btn"
                   disabled={isDemo || testing}
-                  onClick={handleSaveCandidate}
+                  onClick={() => updateLocalKeys(handleSaveCandidate)}
                 >
                   {text("仅保存为候选", "Save as Candidate")}
                 </button>
@@ -1034,7 +1053,7 @@ export function LocalModelSetupPanel({
                             className="lms-secondary-btn lms-danger-btn"
                             data-testid={`candidate-remove-${m.model_id}`}
                             disabled={isDemo || testing}
-                            onClick={() => removeLocalLlmModel(m.model_id)}
+                            onClick={() => updateLocalKeys(() => removeLocalLlmModel(m.model_id))}
                           >
                             {text("移除", "Remove")}
                           </button>
@@ -1222,7 +1241,7 @@ export function LocalModelSetupPanel({
 
             {advancedOpen && (
               <div className="lms-disclosure-body" data-testid="advanced-local-options">
-                {vault.extra_models.length > 1 && (
+                {verifiedModels.length > 1 && (
                   <div className="lms-field">
                     <label htmlFor="lms-fast-slot-select">
                       {text("轻量任务路由模型（摘要 / 路由，可选）", "Fast Route Model (Optional)")}
@@ -1230,16 +1249,15 @@ export function LocalModelSetupPanel({
                     <select
                       id="lms-fast-slot-select"
                       className="lms-select"
-                      value={fastModelId}
+                      value={vault.fast_llm?.model_id || ""}
                       onChange={(e) => {
                         const nextId = e.target.value;
-                        setFastModelId(nextId);
-                        const match = vault.extra_models.find((m) => m.model_id === nextId) ?? null;
-                        saveLocalFastLlm(match);
+                        const match = verifiedModels.find((m) => m.model_id === nextId) ?? null;
+                        updateLocalKeys(() => saveLocalFastLlm(match));
                       }}
                     >
                       <option value="">{text("跟随主力模型（推荐）", "Same as primary (Recommended)")}</option>
-                      {vault.extra_models.map((m) => (
+                      {verifiedModels.map((m) => (
                         <option key={m.model_id} value={m.model_id}>
                           {m.label} ({m.model})
                         </option>
@@ -1278,16 +1296,17 @@ export function LocalModelSetupPanel({
                     data-testid="clear-local-byok-btn"
                     className="lms-secondary-btn lms-danger-btn"
                     disabled={isDemo}
-                    onClick={() => {
+                    onClick={() => updateLocalKeys(() => {
                       clearLocalByokVault();
+                      setVoiceOpen(false);
                       setApiKeyInput("");
                       setFeedback({
                         ok: true,
-                        message: text("已清除当前浏览器保存的所有模型与语音密钥。", "Cleared all locally stored keys from this browser."),
+                        message: text("已清除当前账号在此工作区的本地模型与语音密钥。", "Cleared all locally stored keys for this account and workspace."),
                       });
-                    }}
+                    })}
                   >
-                    {text("清除本机浏览器全部密钥", "Clear All Browser-Local Keys")}
+                    {text("清除此工作区的本地密钥", "Clear Local Keys for This Workspace")}
                   </button>
                 </div>
               </div>

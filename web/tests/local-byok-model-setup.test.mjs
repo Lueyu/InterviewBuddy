@@ -10,21 +10,29 @@ import {
   saveLocalAsr,
   saveLocalFastLlm,
   saveLocalLlm,
+  saveLocalLlmCandidate,
+  currentLocalByokScope,
   saveLocalTts,
 } from "../src/interview/settings/localByokVault.ts";
-import { localFetch, switchLocalWorkspace } from "../src/api/localTransport.ts";
+import { beginCookieWorkspace, beginLocalSession, clearLocalSession, localFetch, switchLocalWorkspace } from "../src/api/localTransport.ts";
 
 function setupMockStorage() {
   const prevStorage = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+  const prevSession = Object.getOwnPropertyDescriptor(globalThis, "sessionStorage");
   const prevWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
   const prevFetch = Object.getOwnPropertyDescriptor(globalThis, "fetch");
-  const map = new Map();
-  const storage = {
-    getItem: (k) => (map.has(k) ? map.get(k) : null),
-    setItem: (k, v) => map.set(k, String(v)),
-    removeItem: (k) => map.delete(k),
-    clear: () => map.clear(),
-  };
+  function memoryStorage() {
+    const map = new Map();
+    return {
+      get length() { return map.size; },
+      key: (i) => Array.from(map.keys())[i],
+      getItem: (k) => (map.has(k) ? map.get(k) : null),
+      setItem: (k, v) => map.set(k, String(v)),
+      removeItem: (k) => map.delete(k),
+      clear: () => map.clear(),
+    };
+  }
+  const storage = memoryStorage();
   const dispatched = [];
   const win = {
     location: { origin: "http://127.0.0.1:5173", pathname: "/settings", search: "" },
@@ -38,9 +46,14 @@ function setupMockStorage() {
   };
   Object.defineProperty(globalThis, "localStorage", { value: storage, configurable: true, writable: true });
   Object.defineProperty(globalThis, "window", { value: win, configurable: true, writable: true });
+  Object.defineProperty(globalThis, "sessionStorage", { value: memoryStorage(), configurable: true, writable: true });
+  beginCookieWorkspace("personal", 101);
   return {
     dispatched,
     cleanup() {
+      clearLocalSession();
+      if (prevSession) Object.defineProperty(globalThis, "sessionStorage", prevSession);
+      else delete globalThis.sessionStorage;
       if (prevStorage) Object.defineProperty(globalThis, "localStorage", prevStorage);
       else delete globalThis.localStorage;
       if (prevWindow) Object.defineProperty(globalThis, "window", prevWindow);
@@ -103,14 +116,14 @@ test("localByokVault persists LLM/TTS/ASR strictly in localStorage and encodes U
     assert.equal(readLocalByokVault().fast_llm, null);
 
     clearLocalByokVault();
-    assert.equal(globalThis.localStorage.getItem(LOCAL_BYOK_STORAGE_KEY), null);
+    assert.equal(globalThis.localStorage.getItem("cp:u:101:ws:personal:ib.local_byok.v1"), null);
     assert.equal(encodeLocalByokHeader(), null);
   } finally {
     env.cleanup();
   }
 });
 
-test("localFetch attaches X-IB-Local-Model-Config for real workspaces and omits it in demo workspace", async () => {
+test("localFetch attaches X-IB-Local-Model-Config for the active workspace, including the retired demo alias", async () => {
   const env = setupMockStorage();
   const captured = [];
   globalThis.fetch = async (url, init = {}) => {
@@ -147,6 +160,89 @@ test("localFetch attaches X-IB-Local-Model-Config for real workspaces and omits 
   } finally {
     switchLocalWorkspace("personal", { silent: true });
     clearLocalByokVault();
+    env.cleanup();
+  }
+});
+
+test("Unowned keys, other accounts, stale tabs, auth and device pairing cannot use this vault", async () => {
+  const env = setupMockStorage();
+  const sent = [];
+  globalThis.fetch = async (_, init) => {
+    sent.push(new Headers(init.headers).has(LOCAL_BYOK_HEADER_NAME));
+    return Response.json({});
+  };
+  const asr = { provider: "test", model: "speech", base_url: "https://example.invalid", api_key: "local-only" };
+  try {
+    localStorage.setItem(LOCAL_BYOK_STORAGE_KEY, JSON.stringify({ asr }));
+    assert.equal(encodeLocalByokHeader(), null, "legacy vault has no proven owner");
+    saveLocalAsr(asr);
+    assert.ok(encodeLocalByokHeader());
+    for (const path of ["/auth/me", "/auth/login", "/auth/logout", "/devices/pair/start", "/settings/models"]) {
+      await localFetch(path);
+    }
+    assert.deepEqual(sent, [false, false, false, false, true]);
+    switchLocalWorkspace("second");
+    assert.equal(readLocalByokVault().asr, null);
+    beginCookieWorkspace("personal", 202);
+    assert.equal(encodeLocalByokHeader(), null);
+    clearLocalByokVault();
+    beginCookieWorkspace("personal", 101);
+    assert.deepEqual(readLocalByokVault().asr, asr);
+    localStorage.setItem("cp-cookie-account", "202");
+    assert.equal(encodeLocalByokHeader(), null, "cookie changed in another tab");
+    assert.throws(() => saveLocalAsr(asr));
+    clearLocalSession();
+    assert.equal(localStorage.getItem("cp-cookie-account"), "202", "stale tab cannot clear current identity");
+    assert.equal(encodeLocalByokHeader(), null);
+    assert.throws(() => saveLocalAsr(asr));
+    beginCookieWorkspace("personal");
+    assert.equal(encodeLocalByokHeader(), null);
+  } finally {
+    env.cleanup();
+  }
+});
+
+test("PAT vault stays in its tab and expires on replacement or logout", () => {
+  const env = setupMockStorage();
+  try {
+    beginLocalSession("personal", "pat-one");
+    const asr = { provider: "test", model: "speech", base_url: "https://example.invalid", api_key: "speech-only" };
+    saveLocalAsr(asr);
+    assert.deepEqual(readLocalByokVault().asr, asr);
+    const original = currentLocalByokScope();
+    beginLocalSession("personal", "pat-new");
+    assert.notEqual(currentLocalByokScope(), original, "late responses cannot write into a replacement PAT vault");
+    assert.equal(encodeLocalByokHeader(), null);
+    saveLocalAsr(asr);
+    const dump = (s) => Array.from({ length: s.length }, (_, i) => s.getItem(s.key(i))).join();
+    assert.doesNotMatch(dump(localStorage), /speech-only/);
+    switchLocalWorkspace("second");
+    assert.equal(encodeLocalByokHeader(), null);
+    beginLocalSession("personal", "pat-two");
+    assert.equal(encodeLocalByokHeader(), null);
+    assert.doesNotMatch(dump(sessionStorage), /speech-only/);
+    saveLocalAsr(asr);
+    clearLocalSession();
+    assert.doesNotMatch(dump(sessionStorage), /speech-only/);
+  } finally {
+    env.cleanup();
+  }
+});
+
+test("A candidate cannot bypass verification via the fast slot, and storage failures never report success", () => {
+  const env = setupMockStorage();
+  try {
+    const { extra_models: [candidate] } = saveLocalLlmCandidate({
+      provider: "custom", provider_id: "custom", label: "candidate",
+      base_url: "https://gateway.invalid/v1", model: "pending", api_key: "test-only",
+      capabilities: { vision: false, native_pdf: false, reasoning: false },
+    });
+    assert.throws(() => saveLocalFastLlm(candidate));
+    assert.equal(encodeLocalByokHeader(), null);
+    localStorage.setItem = () => { throw new Error("quota"); };
+    assert.throws(() => saveLocalLlm({ ...candidate, verified: true }), /quota/);
+    assert.equal(encodeLocalByokHeader(), null);
+  } finally {
     env.cleanup();
   }
 });

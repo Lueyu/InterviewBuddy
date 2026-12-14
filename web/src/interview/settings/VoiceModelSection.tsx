@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { api } from "../../api/client";
 import { useLocale } from "../../i18n";
 import {
+  currentLocalByokScope,
   readLocalByokVault,
   saveLocalAsr,
   saveLocalTts,
@@ -97,6 +98,7 @@ export function VoiceModelSection({ isDemo, defaultFocus = null }: VoiceModelSec
     setTtsTesting(true);
     setTtsMsg(null);
     setTtsPreviewUrl(null);
+    const scope = currentLocalByokScope();
     try {
       const res = await api.post<{ ok?: boolean; audio_base64?: string; error?: string; latency_ms?: number }>(
         "/settings/local-byok/test",
@@ -110,6 +112,7 @@ export function VoiceModelSection({ isDemo, defaultFocus = null }: VoiceModelSec
           api_key: cleanKey,
         },
       );
+      if (scope !== currentLocalByokScope()) return;
       if (res.ok === false) {
         setTtsMsg({ ok: false, text: res.error || t("语音合成测试失败。", "TTS test failed.") });
         return;
@@ -149,6 +152,7 @@ export function VoiceModelSection({ isDemo, defaultFocus = null }: VoiceModelSec
     }
     setAsrTesting(true);
     setAsrMsg(null);
+    const scope = currentLocalByokScope();
     try {
       const res = await api.post<{ ok?: boolean; error?: string }>(
         "/settings/local-byok/test",
@@ -160,6 +164,7 @@ export function VoiceModelSection({ isDemo, defaultFocus = null }: VoiceModelSec
           api_key: cleanKey,
         },
       );
+      if (scope !== currentLocalByokScope()) return;
       if (res.ok === false) {
         setAsrMsg({ ok: false, text: res.error || t("语音转写测试失败。", "ASR test failed.") });
         return;
@@ -282,7 +287,12 @@ export function VoiceModelSection({ isDemo, defaultFocus = null }: VoiceModelSec
               className="lms-secondary-btn lms-danger-btn"
               disabled={isDemo}
               onClick={() => {
-                saveLocalTts(null);
+                try {
+                  saveLocalTts(null);
+                } catch {
+                  setTtsMsg({ ok: false, text: t("清除失败，请检查登录状态和浏览器存储权限。", "Could not clear key. Check session and storage permissions.") });
+                  return;
+                }
                 setTtsKey("");
                 setTtsPreviewUrl(null);
                 setTtsMsg({ ok: true, text: t("已清除本机 TTS 密钥。", "Local TTS key cleared.") });
@@ -368,7 +378,12 @@ export function VoiceModelSection({ isDemo, defaultFocus = null }: VoiceModelSec
               className="lms-secondary-btn lms-danger-btn"
               disabled={isDemo}
               onClick={() => {
-                saveLocalAsr(null);
+                try {
+                  saveLocalAsr(null);
+                } catch {
+                  setAsrMsg({ ok: false, text: t("清除失败，请检查登录状态和浏览器存储权限。", "Could not clear key. Check session and storage permissions.") });
+                  return;
+                }
                 setAsrKey("");
                 setAsrMsg({ ok: true, text: t("已清除本机 ASR 密钥。", "Local ASR key cleared.") });
               }}

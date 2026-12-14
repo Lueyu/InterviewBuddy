@@ -1,3 +1,4 @@
+import { beginCookieWorkspace, clearLocalSession } from "../src/api/localTransport.ts";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -124,6 +125,7 @@ function setupBrowserEnv(t, { mobile = false, clipboard = null, caches = null } 
     for (const view of views) {
       await act(async () => view.unmount());
     }
+    clearLocalSession();
     setLocale("zh-CN");
     for (const [k, desc] of saved.entries()) {
       if (desc) Object.defineProperty(globalThis, k, desc);
@@ -436,6 +438,7 @@ test("IB-17: Commute podcast shows preview confirmation banner when requires_ban
 
 test("IB-18: ModelsRegistryPanel decouples candidate save from verified default, prevents key bleed, and preserves default on failed test", async (t) => {
   setupBrowserEnv(t);
+  beginCookieWorkspace("personal", 101);
   clearLocalByokVault();
 
   // Seed verified DeepSeek default

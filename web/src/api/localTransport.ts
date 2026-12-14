@@ -1,5 +1,5 @@
 import { getLocale } from '../i18n';
-import { encodeLocalByokHeader, LOCAL_BYOK_HEADER_NAME } from '../interview/settings/localByokVault';
+import { bindLocalByokScope, clearPatVaults, encodeLocalByokHeader, LOCAL_BYOK_HEADER_NAME } from '../interview/settings/localByokVault';
 
 function resolveDefaultApiBase(): string {
   const configured = import.meta.env?.VITE_API_BASE;
@@ -69,9 +69,24 @@ export function localAccountScope(): string {
   return browserAccount ?? storedAccount();
 }
 
+// A cookie is shared by tabs. Never let a stale tab send its previous user's credentials.
+const COOKIE_ACCOUNT = 'cp-cookie-account';
+
+export function staleCookieSession(): boolean {
+  const account = localAccountScope();
+  return Boolean(account && account !== 'pat' && globalThis.localStorage?.getItem(COOKIE_ACCOUNT) !== account);
+}
+
+function syncVaultScope() {
+  bindLocalByokScope(localAccountScope(), localWorkspace(), staleCookieSession);
+}
+
+if (browserAccount === 'pat' && globalThis.sessionStorage?.getItem('cp-login-token')) syncVaultScope();
+
 export function beginLocalSession(slug: string, token: string) {
   const safeSlug = normalizeWorkspaceSlug(slug);
   globalThis.sessionStorage?.setItem?.('cp-login-workspace', safeSlug);
+  if (token !== globalThis.sessionStorage?.getItem?.('cp-login-token')) clearPatVaults();
   if (token) {
     globalThis.sessionStorage?.setItem?.('cp-login-token', token);
     globalThis.sessionStorage?.setItem?.('cp-login-account', 'pat');
@@ -85,6 +100,7 @@ export function beginLocalSession(slug: string, token: string) {
   }
   globalThis.localStorage?.setItem?.('cp-workspace', safeSlug);
   browserWorkspace = safeSlug;
+  syncVaultScope();
   notifySessionChanged();
 }
 
@@ -92,23 +108,31 @@ export function beginCookieWorkspace(slug: string, accountId?: number | string |
   const safeSlug = normalizeWorkspaceSlug(slug);
   const acct = accountId != null && String(accountId) !== '' ? String(accountId) : 'cookie';
   globalThis.sessionStorage?.setItem?.('cp-login-workspace', safeSlug);
+  clearPatVaults();
   globalThis.sessionStorage?.removeItem?.('cp-login-token');
   globalThis.sessionStorage?.setItem?.('cp-login-account', acct);
+  globalThis.localStorage?.setItem?.(COOKIE_ACCOUNT, acct);
   globalThis.localStorage?.setItem?.('cp-workspace', safeSlug);
   globalThis.localStorage?.setItem?.('ib-has-session-v3', '1');
   browserWorkspace = safeSlug;
   browserAccount = acct;
+  syncVaultScope();
   notifySessionChanged();
 }
 
 export function clearLocalSession() {
+  if (!staleCookieSession()) {
+    if (localAccountScope() !== 'pat') globalThis.localStorage?.removeItem?.(COOKIE_ACCOUNT);
+    globalThis.localStorage?.removeItem?.('cp-workspace');
+    globalThis.localStorage?.removeItem?.('ib-has-session-v3');
+  }
+  clearPatVaults();
   globalThis.sessionStorage?.removeItem?.('cp-login-workspace');
   globalThis.sessionStorage?.removeItem?.('cp-login-token');
   globalThis.sessionStorage?.removeItem?.('cp-login-account');
-  globalThis.localStorage?.removeItem?.('cp-workspace');
-  globalThis.localStorage?.removeItem?.('ib-has-session-v3');
   browserWorkspace = undefined;
   browserAccount = undefined;
+  syncVaultScope();
   notifySessionChanged();
 }
 
@@ -123,6 +147,7 @@ export function switchLocalWorkspace(slug: string, options?: { silent?: boolean 
   globalThis.localStorage?.setItem?.('cp-workspace', safeSlug);
   globalThis.sessionStorage?.setItem?.('cp-login-workspace', safeSlug);
   browserWorkspace = safeSlug;
+  syncVaultScope();
   if (!options?.silent) {
     notifySessionChanged();
   }
@@ -136,7 +161,13 @@ export function localFetch(path: string, options: RequestInit = {}) {
   const rawToken = globalThis.sessionStorage?.getItem?.('cp-login-token') || '';
   const tokenHeader: Record<string, string> = isCookieSession ? {} : { 'X-Api-Token': rawToken };
 
-  const localByokHeader = encodeLocalByokHeader();
+  const auth = path.startsWith('/auth/');
+  if (!auth && staleCookieSession()) {
+    return Promise.reject(new Error('当前账号已变更，请重新登录。'));
+  }
+  const localByokHeader = auth || path === '/devices' || path.startsWith('/devices/')
+    ? null
+    : encodeLocalByokHeader();
 
   return fetch(resolveDefaultApiBase() + path, {
     credentials: 'include',
