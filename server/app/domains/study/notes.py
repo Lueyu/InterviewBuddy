@@ -9,11 +9,14 @@ from typing import Literal
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from sqlalchemy import or_, select
+from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from app.platform.i18n.core import Locale, request_language, using_language
 from app.platform.i18n.core import message as localized_message
 from app.models.study_chat import StudyMessage, StudySession
 from app.models.study_notes import StudyCard, StudyNote, StudyNoteJob, StudyNoteVersion
+from app.platform.runtime.local_byok import resolve_local_byok_llm
+from app.platform.runtime.recovery_control import require_normal
 from app.platform.runtime.failure_signals import FailureCode, record_failure
 from app.platform.runtime.lease_execution import ConfirmedLease, LostLease, run_with_lease
 from app.ai.llm.adapter import AgentAdapter, get_llm_config, prompt_messages
@@ -25,6 +28,7 @@ from app.domains.study.teaching_strategy import teaching_prompt
 log = logging.getLogger(__name__)
 NOTE_LEASE_SECONDS = 120
 NOTE_HEARTBEAT_SECONDS = 20
+_local_jobs: set[asyncio.Task] = set()
 
 
 class Citation(BaseModel):
@@ -62,6 +66,8 @@ class GenerationError(ValueError):
 
 async def read_json(system, payload, schema, *, config=None, billing_scope=None, repair_shots: int = 0):
     cfg = await get_llm_config() if config is None else config
+    if not cfg.get("provider") or not cfg.get("api_key"):
+        raise GenerationError(localized_message("errors.no_model_is_configured_for_this_study_tier_check"))
     adapter = AgentAdapter()
     try:
         structured = await asyncio.wait_for(
@@ -78,6 +84,8 @@ async def read_json(system, payload, schema, *, config=None, billing_scope=None,
             timeout=220,
         )
         if not structured.ok or structured.parsed is None:
+            if getattr(getattr(structured, "last_result", None), "finish_reason", None) == "length":
+                raise GenerationError(localized_message("note.limit"))
             raise GenerationError(localized_message("errors.the_model_returned_incomplete_content_try_again"))
         value = structured.parsed
     except (TimeoutError, KeyError, TypeError, ValidationError) as exc:
@@ -146,7 +154,7 @@ async def enqueue(db, workspace_id, session_id, request_id, requested_note, focu
     job = StudyNoteJob(workspace_id=workspace_id, note_id=note.id, session_id=chat.id,
                        base_version_id=note.current_version_id, request_id=request_id, snapshot=snapshot)
     db.add(job)
-    await db.commit()
+    await dispatch(db, job)
     return job
 
 
@@ -188,7 +196,7 @@ def render_note(output, snapshot):
 
 async def generate_note(snapshot, *, billing_scope=None):
     cfg = await get_llm_config()
-    cfg = {**cfg, "output_limit": 8000}
+    cfg = {**cfg, "output_limit": 8000, "thinking": "disabled"}
     language = note_output_language(snapshot)
     output, model = await read_json(
         teaching_prompt("notes", language) + "\n" + localized_message("note.schema", language),
@@ -245,10 +253,32 @@ async def renew_note_job(factory, job_id, generation):
         return True
 
 
-async def process_next_note_job(factory):
+def _claim(job):
     lease = ConfirmedLease.before_rpc(NOTE_LEASE_SECONDS)
+    job.status, job.generation = "RUNNING", job.generation + 1
+    job.lease_until = utcnow() + timedelta(seconds=NOTE_LEASE_SECONDS)
+    return lease
+
+
+async def dispatch(db, job):
+    """Claim before commit so a separate worker cannot race the browser's credentials."""
+    if resolve_local_byok_llm() is None:
+        await db.commit()
+        return
+    await require_normal(db)
+    await db.flush()
+    lease = _claim(job)
+    await db.commit()
+    # The new task inherits the request context. Pass only detached values, never
+    # a request session, credentials in the snapshot, or another queued job.
+    factory = async_sessionmaker(db.bind, expire_on_commit=False, autoflush=False)
+    task = asyncio.create_task(_execute_job(factory, lease, job.id, job.generation, job.workspace_id, job.snapshot))
+    _local_jobs.add(task)
+    task.add_done_callback(_local_jobs.discard)
+
+
+async def process_next_note_job(factory):
     async with factory() as db:
-        from app.platform.runtime.recovery_control import require_normal
         await require_normal(db)
         job = await db.scalar(select(StudyNoteJob).where(or_(
             StudyNoteJob.status == "QUEUED",
@@ -261,11 +291,13 @@ async def process_next_note_job(factory):
             job.status, job.error, job.lease_until = "FAILED", interrupted_note_error(job), None
             await db.commit()
             return True
-        job.status, job.generation = "RUNNING", job.generation + 1
-        job.lease_until = utcnow() + timedelta(seconds=NOTE_LEASE_SECONDS)
-        job_id, generation, snapshot = job.id, job.generation, job.snapshot
-        billing_scope = BillingScope(job.workspace_id, f"note_job:{job.id}")
+        lease = _claim(job)
         await db.commit()
+    return await _execute_job(factory, lease, job.id, job.generation, job.workspace_id, job.snapshot)
+
+
+async def _execute_job(factory, lease, job_id, generation, workspace_id, snapshot):
+    billing_scope = BillingScope(workspace_id, f"note_job:{job_id}")
     language = note_output_language(snapshot)
     async def generate_and_publish():
         error, result = None, None
@@ -308,7 +340,7 @@ async def generate_cards(body, *, billing_scope=None):
         localized_message("note.cards") + "\n" + localized_message("language")
     )
     cfg = await get_llm_config()
-    cfg = {**cfg, "output_limit": 4000}
+    cfg = {**cfg, "output_limit": 4000, "thinking": "disabled"}
     result, _model = await read_json(prompt, body, CardBatch, config=cfg, billing_scope=billing_scope)
     return result.cards
 

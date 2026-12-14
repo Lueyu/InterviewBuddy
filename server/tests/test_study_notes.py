@@ -193,6 +193,7 @@ async def test_cards_use_admitted_language_only_for_composite_action(
         return {}
 
     async def model(prompt, payload, schema, *, config, billing_scope=None):
+        assert config["thinking"] == "disabled"
         if schema is service.NoteOutput:
             note_prompts.append(prompt)
             assert localized_message("language", admitted) in prompt
@@ -358,3 +359,71 @@ async def test_overlapping_card_requests_generate_once(db_session, test_workspac
     release.set()
     a, b = await asyncio.wait_for(asyncio.gather(first, second), 8)
     assert a == b and len(a["items"]) == len(calls) == 1
+
+
+@pytest.mark.asyncio
+async def test_request_local_note_excludes_worker_and_rebinds_retry(db_session, test_workspace, monkeypatch):
+    import asyncio
+    import json
+
+    from app.platform.runtime.local_byok import LocalByokBundle, bind_local_byok, resolve_local_byok_llm
+
+    db, ws = db_session, test_workspace
+    chat, _, message = await conversation(db, ws)
+    factory = async_sessionmaker(db.bind, expire_on_commit=False)
+    calls = []
+    progress, release = asyncio.Event(), asyncio.Event()
+
+    async def observe(snapshot, *, billing_scope=None):
+        calls.append((resolve_local_byok_llm()["model"], billing_scope.workspace_id))
+        progress.set()
+        await release.wait()
+        if len(calls) == 1:
+            raise service.GenerationError("incomplete")
+        return await generate(snapshot)
+
+    monkeypatch.setattr(service, "generate_note", observe)
+    with bind_local_byok(LocalByokBundle(llm={"model": "first-browser", "api_key": "test-only-marker"})):
+        job = await service.enqueue(db, ws.id, chat.id, "first", None, message.id)
+    assert job.status == "RUNNING" and job.lease_until
+    assert "test-only-marker" not in json.dumps(job.snapshot)
+    assert not await service.process_next_note_job(factory)
+    await asyncio.wait_for(progress.wait(), 5)
+    with bind_local_byok(LocalByokBundle(llm={"model": "other-tab"})):
+        assert (await service.enqueue(db, ws.id, chat.id, "alias", None, message.id)).id == job.id
+    release.set()
+
+    async def finished():
+        for _ in range(150):
+            await asyncio.sleep(0.025)
+            await db.refresh(job)
+            if job.status != "RUNNING":
+                return job.status
+        raise AssertionError("note did not settle")
+
+    assert await finished() == "FAILED"
+    with bind_local_byok(LocalByokBundle(llm={"model": "retry-browser"})):
+        retried = await api.retry_job(job.id, ws, db)
+    assert retried["status"] == "RUNNING"
+    assert await finished() == "SUCCEEDED"
+    assert calls == [("first-browser", ws.id), ("retry-browser", ws.id)]
+    assert not await service.process_next_note_job(factory)
+    assert resolve_local_byok_llm() is None
+
+
+@pytest.mark.asyncio
+async def test_note_missing_configuration_is_not_a_malformed_model_reply():
+    with pytest.raises(service.GenerationError, match=localized_message("errors.no_model_is_configured_for_this_study_tier_check")):
+        await service.read_json("note", [], service.NoteOutput, config={})
+
+
+@pytest.mark.asyncio
+async def test_note_length_error_is_distinct_from_invalid_json(monkeypatch):
+    from types import SimpleNamespace
+
+    async def exhausted(*args, **kwargs):
+        return SimpleNamespace(ok=False, parsed=None, last_result=SimpleNamespace(finish_reason="length"))
+
+    monkeypatch.setattr(service.AgentAdapter, "complete_structured", exhausted)
+    with pytest.raises(service.GenerationError, match=localized_message("note.limit")):
+        await service.read_json("note", [], service.NoteOutput, config={"provider": "fixture", "api_key": "test"})

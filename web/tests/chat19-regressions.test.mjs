@@ -397,6 +397,12 @@ test("ChatWorkspace renders ocr_fallback chip, strips DSML in prose/Copy, positi
     if (path.endsWith("/study/sessions/19/import-staging") && options.method === "PATCH") {
       return Response.json({ staging: sessionPayload.context.interview_import });
     }
+    if (path.endsWith("/study/sessions/19/note-jobs")) {
+      return Response.json({ items: [
+        { id: 88, request_id: "interview-message-70", status: "FAILED", error: "other reply" },
+        { id: 75, request_id: "interview-message-72", status: "SUCCEEDED", note_id: 984 },
+      ] });
+    }
     if (path.endsWith("/study/sessions/19")) {
       return Response.json(sessionPayload);
     }
@@ -422,6 +428,10 @@ test("ChatWorkspace renders ocr_fallback chip, strips DSML in prose/Copy, positi
     await act(async () => {
       await new Promise((r) => setTimeout(r, 40));
     });
+
+    const note = view.root.findByProps({ className: "ia-chat-note" });
+    assert.equal(note.findByType("a").props.href, "/library/materials?note=984");
+    assert.doesNotMatch(textContent(note), /other reply/);
 
     // 1. User attachment chip shows OCR (never "Doc") for mode === "ocr_fallback"
     const attachStrip = view.root.findByProps({ "data-testid": "user-message-attachments" });

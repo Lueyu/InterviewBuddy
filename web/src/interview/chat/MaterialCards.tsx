@@ -1,6 +1,8 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { api, workspaceStorageKey } from "../../api/client";
+import { useAppQuery } from "../../query/client";
+import { queryKeys } from "../../query/keys";
 import { useT } from "../../i18n";
 import { errorText, positiveId } from "./model";
 import { sessionPath } from "./useConversation";
@@ -263,18 +265,39 @@ export function MaterialCard({ initial, sessionId }: { initial?: string; session
 
 interface NoteJob {
   id: number;
+  request_id: string;
   status: string;
   note_id?: number;
   conflict?: boolean;
   error?: string;
 }
-export function SaveNote({ sessionId, messageId }: { sessionId: number; messageId: number }) {
+export function useSessionNoteJobs(sessionId?: number) {
+  const { data } = useAppQuery({
+    queryKey: [...queryKeys.chatSession(sessionId ?? 0), "note-jobs"],
+    enabled: !!sessionId,
+    queryFn: ({ signal }) =>
+      api.get<{ items: NoteJob[] }>(sessionPath(sessionId!) + "/note-jobs", signal),
+    staleTime: 0,
+  });
+  return useMemo(() => new Map((data?.items ?? []).map((job) => [job.request_id, job])), [data]);
+}
+
+export function SaveNote({
+  sessionId,
+  messageId,
+  history,
+}: {
+  sessionId: number;
+  messageId: number;
+  history: Map<string, NoteJob>;
+}) {
   const t = useT();
-  const [job, setJob] = useState<NoteJob>();
+  const requestId = "interview-message-" + messageId;
+  const [latest, setJob] = useState<NoteJob>();
+  const job = latest ?? history.get(requestId);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const pending = job && ["RUNNING", "QUEUED", "PENDING"].includes(job.status);
-  const requestId = useRef("interview-message-" + messageId);
   const jobId = job?.id;
   useEffect(() => {
     if (!jobId || !pending) return;
@@ -310,7 +333,7 @@ export function SaveNote({ sessionId, messageId }: { sessionId: number; messageI
           ? await api.post<NoteJob>("/study/note-jobs/" + job.id + "/retry")
           : await api.post<NoteJob>(sessionPath(sessionId) + "/note-jobs", {
               focus_message_id: messageId,
-              request_id: requestId.current,
+              request_id: requestId,
             });
       setJob(value);
     } catch (err) {

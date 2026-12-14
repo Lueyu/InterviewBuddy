@@ -69,7 +69,7 @@ import { DebriefPanel } from "./DebriefPanel";
 import { ProjectImportCard } from "./ProjectImportCard";
 import { CitationSourceItem } from "./CitationSourceItem";
 import { GrillProgressBar } from "./GrillProgressBar";
-import { JdCard, MaterialCard, SaveNote } from "./MaterialCards";
+import { JdCard, MaterialCard, SaveNote, useSessionNoteJobs } from "./MaterialCards";
 import { MemoryWritePill } from "./MemoryWritePill";
 import { SessionInterviewChecklistBar } from "./SessionInterviewChecklistBar";
 import { InChatBankCommitCard } from "./InChatBankCommitCard";
@@ -297,6 +297,7 @@ function Conversation({
     refresh,
     applyWorkflow,
   } = useConversation(sessionId);
+  const noteJobs = useSessionNoteJobs(session?.id === sessionId ? sessionId : undefined);
 
   const [githubConnectedNotice, setGithubConnectedNotice] = useState(false);
   const retestTaskId = positiveId(params.get("retest_task_id") ?? undefined);
@@ -3217,7 +3218,7 @@ function Conversation({
                             </button>
                           )}
                           {text && !message.workflow && message.status === "completed" && sessionId && (
-                            <SaveNote sessionId={sessionId} messageId={message.id} />
+                            <SaveNote sessionId={sessionId} messageId={message.id} history={noteJobs} />
                           )}
                           {message.status === "completed" && (
                             <>
