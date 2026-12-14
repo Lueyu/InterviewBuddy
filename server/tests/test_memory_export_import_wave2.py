@@ -187,3 +187,88 @@ async def test_memory_import_diff_approval_modes_secret_guard_and_protected_type
             assert m_pref.status == MemoryItem.STATUS_ACTIVE
     finally:
         app.dependency_overrides.clear()
+
+
+@pytest.mark.asyncio
+async def test_markdown_round_trip_keeps_the_tail_and_rejects_ambiguous_removal(db_session, test_workspace):
+    from fastapi import HTTPException
+    from app.domains.learning.memory_export import build_memory_export_files, compute_memory_import_diff
+
+    content = "一次检索的验证必须同时检查召回和归属。" * 43 + "末尾验证标记。"
+    row = MemoryItem(workspace_id=test_workspace.id, mtype="Preference", tier="long_term",
+                     content=content, source="USER", status="ACTIVE")
+    db_session.add(row)
+    await db_session.flush()
+    doc = build_memory_export_files([row])["profile/memory/long_term.md"]
+
+    async def changes(text):
+        return await compute_memory_import_diff(db_session, test_workspace, docs_by_tier={"long_term": text})
+
+    assert not (await changes(doc))["modified"]
+    edited = await changes(doc.replace("末尾验证标记", "另一份验证标记"))
+    assert edited["modified"][0]["after_content"].endswith("另一份验证标记。")
+    for malformed in ("这是普通的学习笔记，并非记忆导出文件", doc + doc, doc + "非常详细。" * 500):
+        with pytest.raises(HTTPException) as err:
+            await changes(malformed)
+        assert err.value.status_code in {400, 409, 422}
+    assert row.status == "ACTIVE" and row.content == content
+
+
+@pytest.mark.asyncio
+async def test_markdown_same_item_never_becomes_a_new_record_in_undo(db_session, test_workspace):
+    from app.domains.learning.memory_changes import apply_memory_import_diff
+
+    old = MemoryItem(workspace_id=test_workspace.id, mtype="Preference", tier="long_term",
+                     content="偏爱逐条验证每个指标。", source="USER", status="ACTIVE")
+    db_session.add(old)
+    await db_session.flush()
+    change = {"added": [{"mtype": "Preference", "content": old.content, "tier": old.tier}]}
+    before = (old.revision, old.mention_count)
+    result = await apply_memory_import_diff(db_session, test_workspace.id, change)
+    assert result["steps"] == []
+    assert (old.revision, old.mention_count) == before and old.status == "ACTIVE"
+
+
+@pytest.mark.asyncio
+async def test_markdown_approval_revalidates_target_and_rolls_back_invalid_batch(db_session, test_workspace):
+    from fastapi import HTTPException
+    from app.domains.learning.memory_changes import apply_memory_import_diff
+
+    old = MemoryItem(workspace_id=test_workspace.id, mtype="Preference", tier="long_term",
+                     content="偏爱逐条验证每个指标。", source="USER", status="ACTIVE")
+    db_session.add(old)
+    await db_session.flush()
+    change = {"modified": [{"memory_id": old.id, "mtype": old.mtype, "before_content": old.content,
+                           "after_content": "偏爱图表和实证。", "before_tier": old.tier, "tier": old.tier}],
+              "added": [{"mtype": "Preference", "content": "收到", "tier": old.tier}]}
+    with pytest.raises((HTTPException, ValueError)):
+        await apply_memory_import_diff(db_session, test_workspace.id, change)
+    await db_session.refresh(old)
+    assert old.status == "ACTIVE"
+    change["modified"][0]["before_content"] = "过期内容"
+    change["added"] = []
+    with pytest.raises((HTTPException, ValueError)):
+        await apply_memory_import_diff(db_session, test_workspace.id, change)
+    await db_session.refresh(old)
+    assert old.status == "ACTIVE"
+
+
+@pytest.mark.asyncio
+async def test_undo_import_cannot_discard_a_later_pin(db_session, test_workspace):
+    from types import SimpleNamespace
+
+    from fastapi import HTTPException
+    from app.domains.learning.memory_changes import apply_memory_import_diff, undo_memory_import_diff
+
+    diff = {"added": [{"mtype": "EpisodicNote", "content": "本周复盘混合检索的案例", "tier": "long_term"}]}
+    result = await apply_memory_import_diff(db_session, test_workspace.id, diff)
+    assert result["counts"] == {"added": 1, "modified": 0, "removed": 0}
+    created_id = result["steps"][0]["before"]["created_id"]
+    await memory_api.patch_memory(
+        created_id, memory_api.PatchMemoryReq(tier="core"), ws=test_workspace, session=db_session,
+    )
+    with pytest.raises(HTTPException) as exc:
+        await undo_memory_import_diff(db_session, SimpleNamespace(workspace_id=test_workspace.id), result)
+    assert exc.value.status_code == 409
+    saved = await db_session.get(MemoryItem, created_id)
+    assert saved.status == "ACTIVE" and saved.tier == "core"
