@@ -176,6 +176,8 @@ async def retry_live_exam_task(session: AsyncSession, ws: Workspace, task_id: st
     )
     if row is None:
         raise HTTPException(404, "Background task not found")
+    if row.kind != BackgroundTask.KIND_AI_LIVE_EXAM:
+        raise HTTPException(409, "此任务不支持重新出卷，请在原入口重新提交材料。")
     if row.status in (BackgroundTask.STATUS_QUEUED, BackgroundTask.STATUS_RUNNING):
         return serialize_background_task(row)
     cfg_json = dict(row.config_json or {})

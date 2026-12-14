@@ -10,12 +10,14 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.datastructures import UploadFile as StarletteUploadFile
 
-from app.api.deps import get_workspace
+from app.api.deps import get_workspace, get_workspace_principal
 from app.db import get_session
 from app.domains.bank.autonomous_curation import (
     admit_question_from_trace,
     enqueue_interview_note_import_task,
 )
+from app.domains.bank.curation_inputs import MAX_BATCH_BYTES, MAX_FILES
+from app.platform.documents.text_extract import MAX_FILE_BYTES, MAX_TEXT_CHARS
 from app.models.curation_trace import CurationDecisionTrace
 from app.models.question import Question
 from app.models.workspace import Workspace
@@ -48,6 +50,7 @@ def _serialize_admitted(trace: CurationDecisionTrace, q: Question) -> dict[str, 
         "trace_id": trace.id,
         "task_id": trace.task_id,
         "ai_action": trace.ai_action,
+        "decision_source": ((trace.implicit_signals_json or {}).get("review") or {}).get("decision_source", "legacy"),
         "confidence": trace.confidence,
         "ai_rationale": trace.rationale,
         "matched_project": meta.get("matched_project"),
@@ -64,6 +67,7 @@ async def import_interview_notes_async(
     ws: Workspace = Depends(get_workspace),
     session: AsyncSession = Depends(get_session),
 ):
+    principal = get_workspace_principal(ws)
     content_type = (request.headers.get("content-type") or "").lower()
     pasted_text = ""
     url: str | None = None
@@ -82,14 +86,21 @@ async def import_interview_notes_async(
             company = str(form.get("company") or "").strip() or None
             role = str(form.get("role") or "").strip() or None
             uploads = [*form.getlist("files"), *form.getlist("file")]
-            for item in uploads:
-                if isinstance(item, StarletteUploadFile) or hasattr(item, "read"):
-                    data = await item.read()
-                    if data:
-                        files_mem.append((getattr(item, "filename", None) or "notes.txt", bytearray(data)))
+            total = 0
+            try:
+                if len(uploads) > MAX_FILES:
+                    raise HTTPException(422, "每批最多上传 12 个文件。")
+                for item in uploads:
+                    if not isinstance(item, StarletteUploadFile):
+                        raise HTTPException(422, "请上传有效的面经文件。")
+                    data = await item.read(min(MAX_FILE_BYTES, MAX_BATCH_BYTES - total) + 1)
+                    total += len(data)
+                    if not data or len(data) > MAX_FILE_BYTES or total > MAX_BATCH_BYTES:
+                        raise HTTPException(422, "文件不能为空，单个不超过 12 MB，总计不超过 24 MB。")
+                    files_mem.append((item.filename or "notes.txt", bytearray(data)))
                     del data
-                    if hasattr(item, "close"):
-                        await item.close()
+            finally:
+                await form.close()
         else:
             try:
                 body = await request.json()
@@ -107,6 +118,8 @@ async def import_interview_notes_async(
         if not pasted_text.strip() and not url and not files_mem:
             raise HTTPException(status_code=422, detail="请提供面经文本、链接或上传文件")
 
+        if len(pasted_text) > MAX_TEXT_CHARS or len(url or "") > 2048:
+            raise HTTPException(422, "面经文本最多 6 万字，链接最多 2048 个字符。")
         inferred_kind = source_kind or ("file" if files_mem else ("url" if url else "text"))
         return await enqueue_interview_note_import_task(
             session,
@@ -117,6 +130,7 @@ async def import_interview_notes_async(
             source_kind=inferred_kind,
             company=company,
             role=role,
+            is_owner=bool(principal and principal.is_owner),
         )
     finally:
         for _, buf in files_mem:
@@ -183,6 +197,7 @@ async def list_curation_filtered(
             "title": str((t.raw_question_json or {}).get("title") or ""),
             "raw_question": t.raw_question_json or {},
             "ai_action": t.ai_action,
+            "decision_source": ((t.implicit_signals_json or {}).get("review") or {}).get("decision_source", "legacy"),
             "confidence": t.confidence,
             "ai_rationale": t.rationale,
             "explicit_reward": t.explicit_reward,
@@ -204,7 +219,7 @@ async def submit_curation_feedback(
         select(CurationDecisionTrace).where(
             CurationDecisionTrace.id == trace_id,
             CurationDecisionTrace.workspace_id == ws.id,
-        )
+        ).with_for_update()
     )
     if trace is None:
         raise HTTPException(status_code=404, detail="Curation trace not found")

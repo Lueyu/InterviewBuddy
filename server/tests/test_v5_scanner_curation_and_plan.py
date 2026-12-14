@@ -148,7 +148,11 @@ async def test_ephemeral_zip_and_markdown_upload_zero_disk_persistence_and_url_s
         assert detail['code']=='DEVICE_REQUIRED' and detail['ui_navigate']=='/plugins'
 
 @pytest.mark.asyncio
-async def test_async_interview_notes_curation_and_rl_feedback_loop(db_session, test_workspace):
+async def test_async_interview_notes_curation_and_rl_feedback_loop(db_session, test_workspace, monkeypatch):
+    from tests.curation_fixtures import inject_curation_reply
+
+    # The adapter deliberately admits an exact duplicate. The database must still reject it.
+    calls = inject_curation_reply(monkeypatch, actions=("ADAPT", "ADMIT", "ADMIT", "SKIP", "SKIP"))
     ws = test_workspace
     ws.target_role = "AI Agent 应用开发工程师"
     # Seed one project dossier + one existing bank question to trigger ADAPT, ADMIT, and SKIP (dedup + noise)
@@ -229,7 +233,9 @@ async def test_async_interview_notes_curation_and_rl_feedback_loop(db_session, t
                 .order_by(CurationDecisionTrace.id)
             )
         ).all()
+        assert len(calls) == 1 and calls[0][1].workspace_id == ws.id
         assert len(traces) == 5
+        assert sum(t.implicit_signals_json["review"]["decision_source"] == "exact_duplicate" for t in traces) == 1
         actions = {t.ai_action for t in traces}
         assert CurationDecisionTrace.ACTION_ADAPT in actions
         assert CurationDecisionTrace.ACTION_ADMIT in actions

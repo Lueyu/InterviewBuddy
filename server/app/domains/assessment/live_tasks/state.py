@@ -248,7 +248,9 @@ def _elapsed_ms_for(row: BackgroundTask) -> int:
 
 def serialize_background_task(row: BackgroundTask) -> dict[str, Any]:
     active = row.status in (BackgroundTask.STATUS_QUEUED, BackgroundTask.STATUS_RUNNING)
-    can_retry = row.status in (BackgroundTask.STATUS_FAILED, BackgroundTask.STATUS_CANCELLED)
+    can_retry = row.kind == BackgroundTask.KIND_AI_LIVE_EXAM and row.status in (
+        BackgroundTask.STATUS_FAILED, BackgroundTask.STATUS_CANCELLED
+    )
     stages = list(row.stages_json or [])
     log = list(row.thinking_log or [])
     if row.kind == BackgroundTask.KIND_AI_LIVE_EXAM:
