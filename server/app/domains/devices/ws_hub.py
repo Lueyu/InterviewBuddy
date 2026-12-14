@@ -3,7 +3,7 @@ from __future__ import annotations
 import asyncio
 import time
 from collections.abc import Awaitable, Callable, Mapping, Sequence
-from datetime import datetime, timedelta
+from datetime import datetime
 from typing import Any
 from uuid import uuid4
 
@@ -11,20 +11,20 @@ from fastapi import HTTPException
 from app.platform.runtime.source_policy import can_dispatch_source_rpc, requires_source_grant
 
 from app.domains.devices.task_kinds import scrub_payload_secrets
+from app.domains.devices.ws_approval_state import ApprovalStateStore
 from app.domains.devices.ws_llm_dispatch import register_hub_with_llm_bridge, sanitize_edge_local_models
-from app.domains.devices.ws_protocol import REMOTE_LOCAL_ONLY_METHODS, local_action_required_error
 from app.domains.devices.ws_upgrade import (
     apply_hello_upgrade_meta as _apply_hello_upgrade_meta,
-    reject_unsafe_legacy_hello as _reject_unsafe_legacy_hello,
     auto_upgrade_device_and_wait as _auto_upgrade_device_and_wait,
     build_hello_ack_frame as _build_hello_ack_frame,
+    reject_unsafe_legacy_hello as _reject_unsafe_legacy_hello,
 )
 from app.domains.devices.ws_protocol import (
-    ASK_APPROVAL_TTL_SECONDS, FORBIDDEN_PLUGIN_CODE_KEYS, LEGACY_V1_RPC_METHODS,
+    ASK_APPROVAL_TTL_SECONDS, FORBIDDEN_PLUGIN_CODE_KEYS, LEGACY_V1_RPC_METHODS, REMOTE_LOCAL_ONLY_METHODS,
     VALID_APPROVAL_DECISIONS, VALID_APPROVAL_TIERS, VALID_POLICY_MODES, VALID_RPC_METHODS,
-    ApprovalDecision, ApprovalTier, EdgeWsConnection, PendingAskApproval, PendingRpc,
+    ApprovalDecision, ApprovalStatus, ApprovalTier, EdgeWsConnection, PendingAskApproval, PendingRpc,
     PolicyMode, RpcMethod, clean_str_list, daemon_upgrade_required_error,
-    default_rpc_timeout_ms, ensure_no_plugin_code_keys, offline_error,
+    default_rpc_timeout_ms, ensure_no_plugin_code_keys, local_action_required_error, offline_error,
     sanitize_tier_c_plugins, snapshot_meta, utcnow,
 )
 
@@ -33,13 +33,15 @@ class EdgeWsHub:
 
     def __init__(self) -> None:
         self._connections: dict[int, EdgeWsConnection] = {}
+        self._device_epochs: dict[int, int] = {}
         self._ws_disconnected_ids: set[int] = set()
         self._last_device_meta: dict[int, dict[str, Any]] = {}
         self._plugin_manifests: dict[int, dict[str, dict[str, Any]]] = {}
         self._plugin_overrides: dict[tuple[int, str], dict[str, Any]] = {}
         self._device_workspaces: dict[int, int] = {}
         self._pending_rpcs: dict[str, PendingRpc] = {}
-        self._approvals: dict[str, PendingAskApproval] = {}
+        self._approval_store = ApprovalStateStore()
+        self._approvals = self._approval_store.records
         self._hello_waiters: dict[int, list[asyncio.Event]] = {}
         self._upgrade_locks: dict[int, asyncio.Lock] = {}
 
@@ -48,13 +50,14 @@ class EdgeWsHub:
             if not rpc.future.done():
                 rpc.future.set_result(offline_error())
         self._connections.clear()
+        self._device_epochs.clear()
         self._ws_disconnected_ids.clear()
         self._last_device_meta.clear()
         self._plugin_manifests.clear()
         self._plugin_overrides.clear()
         self._device_workspaces.clear()
         self._pending_rpcs.clear()
-        self._approvals.clear()
+        self._approval_store.clear()
         for ev in [e for evs in self._hello_waiters.values() for e in evs]:
             ev.set()
         self._hello_waiters.clear()
@@ -141,9 +144,12 @@ class EdgeWsHub:
     ) -> EdgeWsConnection:
         prev = self._connections.get(device_id)
         cached = self._last_device_meta.get(device_id) or {}
+        next_epoch = self._device_epochs.get(device_id, 0) + 1
+        self._device_epochs[device_id] = next_epoch
         conn = EdgeWsConnection(
             conn_token=f"ws_{uuid4().hex[:16]}", device_id=device_id, workspace_id=workspace_id,
             account_id=account_id, device_name=device_name, send_json=send_json, close_ws=close_ws,
+            connection_epoch=next_epoch,
             policy_mode=cached.get("policy_mode") if cached.get("policy_mode") in VALID_POLICY_MODES else "workspace",
             authorized_roots=list(cached.get("authorized_roots") or ()),
             capabilities=[str(c) for c in capabilities if c],
@@ -157,6 +163,7 @@ class EdgeWsHub:
         # Publish first. A third concurrent reconnect must supersede this one.
         if prev is not None:
             self._fail_inflight_for_token(prev.conn_token, "Superseded by newer daemon WebSocket connection.")
+            self._approval_store.invalidate_for_disconnect(device_id=device_id, connection_epoch=prev.connection_epoch, conn_token=prev.conn_token)
             try:
                 await prev.close_ws(1012, "Replaced by newer connection")
             except Exception:
@@ -173,14 +180,13 @@ class EdgeWsHub:
     def unregister_connection(self, device_id: int, conn_token: str) -> bool:
         curr = self._connections.get(device_id)
         if curr is None or curr.conn_token != conn_token:
+            self._approval_store.invalidate_for_disconnect(device_id=device_id, conn_token=conn_token)
             return False
         self._connections.pop(device_id, None)
         self._ws_disconnected_ids.add(device_id)
         self._last_device_meta[device_id] = snapshot_meta(curr)
         self._fail_inflight_for_token(conn_token, "电脑已断开连接，本次请求的结果未知。")
-        for appr in self._approvals.values():
-            if appr.device_id == device_id and appr.status == "pending":
-                appr.status = "expired"
+        self._approval_store.invalidate_for_disconnect(device_id=device_id, connection_epoch=curr.connection_epoch, conn_token=conn_token)
         return True
 
     async def disconnect_device(self, device_id: int, *, reason: str = "Device revoked") -> None:
@@ -256,7 +262,9 @@ class EdgeWsHub:
         if isinstance(payload.get("local_models"), list):
             conn.local_models = sanitize_edge_local_models(payload.get("local_models"), device_id=device_id, device_name=conn.device_name)
         self._last_device_meta[device_id] = snapshot_meta(conn)
-        await conn.send_json(_build_hello_ack_frame(device_id=device_id, policy_mode=conn.policy_mode, plugins_count=len(manifest_map), plugin_policies=overrides_out))
+        ack_frame = _build_hello_ack_frame(device_id=device_id, policy_mode=conn.policy_mode, plugins_count=len(manifest_map), plugin_policies=overrides_out)
+        ack_frame["connection_epoch"] = conn.connection_epoch
+        await conn.send_json(ack_frame)
         await self.send_ping(device_id)
         for ev in list(self._hello_waiters.get(device_id) or ()):
             ev.set()
@@ -303,7 +311,10 @@ class EdgeWsHub:
         req_id = str(frame.get("request_id") or "")
         pending = self._pending_rpcs.get(req_id)
         if (pending is None or pending.device_id != device_id or conn is None
-                or pending.conn_token != conn.conn_token):
+                or pending.conn_token != conn.conn_token or pending.connection_epoch != conn.connection_epoch):
+            return
+        raw_epoch = frame.get("connection_epoch")
+        if raw_epoch is not None and (isinstance(raw_epoch, bool) or raw_epoch != conn.connection_epoch):
             return
         ftype = str(frame.get("type") or "")
         if ftype == "rpc_stream":
@@ -330,6 +341,7 @@ class EdgeWsHub:
             err_msg = str(scrub_payload_secrets(str(frame.get("message") or "本地边缘节点拒绝或执行失败。")[:1000]))
             pending.future.set_result({"ok": False, "status": "error", "error_code": err_code, "message": err_msg, "device_id": device_id, "transport": "wss"})
             return
+        self._approval_store.mark_executed(conn, request_id=req_id)
         raw_result = scrub_payload_secrets(frame.get("result"))
         result_dict = raw_result if isinstance(raw_result, dict) else {"value": raw_result}
         pending.future.set_result({"ok": True, "status": "ok", "device_id": device_id, "transport": "wss", "result": result_dict})
@@ -387,10 +399,16 @@ class EdgeWsHub:
 
         request_id = f"rpc_{uuid4().hex[:16]}"
         fut: asyncio.Future[dict[str, Any]] = asyncio.get_running_loop().create_future()
-        self._pending_rpcs[request_id] = PendingRpc(request_id=request_id, conn_token=conn.conn_token, device_id=conn.device_id, future=fut, on_progress=on_progress)
+        self._pending_rpcs[request_id] = PendingRpc(
+            request_id=request_id, conn_token=conn.conn_token, device_id=conn.device_id,
+            future=fut, connection_epoch=conn.connection_epoch, on_progress=on_progress,
+        )
         started = time.perf_counter()
         try:
-            await conn.send_json({"type": "rpc_request", "request_id": request_id, "method": method, "params": payload_params, "timeout_ms": eff_ms})
+            await conn.send_json({
+                "type": "rpc_request", "request_id": request_id, "method": method,
+                "params": payload_params, "timeout_ms": eff_ms, "connection_epoch": conn.connection_epoch,
+            })
         except asyncio.CancelledError:
             self._pending_rpcs.pop(request_id, None)
             raise
@@ -414,51 +432,37 @@ class EdgeWsHub:
 
     def register_ask_approval(self, device_id: int, payload: Mapping[str, Any]) -> PendingAskApproval | None:
         conn = self._connections.get(device_id)
-        if conn is None:
-            return None
-        now = utcnow()
-        approval_id = str(payload.get("approval_id") or f"appr_{uuid4().hex[:16]}").strip()[:80]
-        ttl_s = max(5, min(int(payload.get("expires_in_s") or ASK_APPROVAL_TTL_SECONDS), 300))
-        record = PendingAskApproval(
-            approval_id=approval_id, workspace_id=conn.workspace_id, device_id=device_id, device_name=conn.device_name,
-            action_kind=str(payload.get("action_kind") or "local_read")[:80],
-            target_summary=str(scrub_payload_secrets(str(payload.get("target_summary") or "")[:400])),
-            scope_key=str(scrub_payload_secrets(str(payload.get("scope_key") or "")[:240])),
-            request_id=str(payload.get("request_id") or "")[:80] or None,
-            created_at=now, expires_at=now + timedelta(seconds=ttl_s),
-        )
-        self._approvals[approval_id] = record
-        return record
+        return None if conn is None else self._approval_store.register(conn, payload, pending_rpcs=self._pending_rpcs)
 
     def _sweep_expired_approvals(self, now: datetime | None = None) -> None:
-        ref = now or utcnow()
-        for appr in self._approvals.values():
-            if appr.status == "pending" and appr.expires_at <= ref:
-                appr.status = "expired"
+        self._approval_store.sweep_expired(now=now, active_connections=self._connections)
 
     def list_pending_approvals(self, workspace_id: int) -> list[dict[str, Any]]:
-        self._sweep_expired_approvals()
-        items = [a.serialize() for a in self._approvals.values() if a.workspace_id == workspace_id and a.status == "pending"]
-        items.sort(key=lambda x: x["created_at"], reverse=True)
-        return items
+        return self._approval_store.list_pending(workspace_id, active_connections=self._connections)
+
+    def get_approval(self, *, workspace_id: int, approval_id: str) -> dict[str, Any] | None:
+        rec = self._approval_store.get_record(workspace_id=workspace_id, approval_id=approval_id)
+        return rec.serialize() if rec is not None else None
+
+    def handle_approval_ack(self, device_id: int, payload: Mapping[str, Any]) -> PendingAskApproval | None:
+        conn = self._connections.get(device_id)
+        if conn is None:
+            return None
+        conn.last_seen_at = utcnow()
+        return self._approval_store.handle_ack(conn, payload)
+
+    def handle_approval_executed(self, device_id: int, payload: Mapping[str, Any]) -> list[PendingAskApproval]:
+        conn = self._connections.get(device_id)
+        if conn is None:
+            return []
+        conn.last_seen_at = utcnow()
+        return self._approval_store.handle_executed(conn, payload)
 
     async def decide_approval(self, *, workspace_id: int, approval_id: str, decision: ApprovalDecision) -> dict[str, Any]:
-        if decision not in VALID_APPROVAL_DECISIONS:
-            raise HTTPException(status_code=422, detail={"code": "INVALID_APPROVAL_DECISION"})
-        self._sweep_expired_approvals()
-        record = self._approvals.get(approval_id)
-        if record is None or record.workspace_id != workspace_id:
-            raise HTTPException(status_code=404, detail={"code": "APPROVAL_NOT_FOUND", "message": "未找到对应的跨端审批请求。"})
-        if record.status != "pending":
-            raise HTTPException(status_code=409, detail={"code": "APPROVAL_ALREADY_RESOLVED", "message": f"该审批请求已处于 {record.status} 状态。"})
-        conn = self._connections.get(record.device_id)
-        if conn is None:
-            record.status = "expired"
-            raise HTTPException(status_code=409, detail=offline_error())
-        record.decision = decision
-        record.status = "approved" if decision == "allow_once" else "denied"
-        await conn.send_json({"type": "ask_approval_decision", "approval_id": record.approval_id, "decision": decision})
-        return {"ok": True, **record.serialize()}
+        return await self._approval_store.decide(
+            workspace_id=workspace_id, approval_id=approval_id, decision=decision, active_connections=self._connections,
+            on_send_failure=lambda failed_conn: self.unregister_connection(failed_conn.device_id, failed_conn.conn_token),
+        )
 
     def list_device_plugins(self, *, device_id: int) -> list[dict[str, Any]]:
         manifests = self._plugin_manifests.get(device_id) or {}
@@ -527,7 +531,7 @@ def get_edge_ws_hub() -> EdgeWsHub:
 
 
 __all__ = [
-    "ASK_APPROVAL_TTL_SECONDS", "ApprovalDecision", "ApprovalTier", "EdgeWsConnection", "EdgeWsHub",
+    "ASK_APPROVAL_TTL_SECONDS", "ApprovalDecision", "ApprovalStatus", "ApprovalTier", "EdgeWsConnection", "EdgeWsHub",
     "FORBIDDEN_PLUGIN_CODE_KEYS", "PendingAskApproval", "PolicyMode", "RpcMethod",
     "VALID_APPROVAL_DECISIONS", "VALID_APPROVAL_TIERS", "VALID_POLICY_MODES", "VALID_RPC_METHODS",
     "ensure_no_plugin_code_keys", "get_edge_ws_hub", "sanitize_tier_c_plugins",

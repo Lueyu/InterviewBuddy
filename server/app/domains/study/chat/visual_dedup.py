@@ -123,10 +123,15 @@ def assemble_study_blocks_and_prose(
                     coach_ctx = src
                     break
         turn_sources = list(sources or ())
+        trusted_expand = bool(coach_ctx.get("trusted_user_expand") is True)
+        retake_cards_emitted = 0
         validated_blocks: list[dict] = []
         for blk in blocks:
             bkind = str(blk.get("type") or blk.get("kind") or "")
             if bkind == "coach_retake_card":
+                if retake_cards_emitted >= 1:
+                    trace["coach_retake_suppressed"] = True
+                    continue
                 payload = blk["data"] if isinstance(blk.get("data"), dict) else blk
                 cleaned, err = validate_coach_retake_card(
                     payload,
@@ -134,16 +139,18 @@ def assemble_study_blocks_and_prose(
                     pack_id=str(coach_ctx.get("pack_id") or "ai-engineering"),
                     coach_feedback=str(coach_ctx.get("coach_feedback") or "on"),
                     auto_retake_count=int(coach_ctx.get("auto_retake_count") or 0),
-                    force_retake=bool(coach_ctx.get("force_retake") or payload.get("force_retake")),
+                    force_retake=trusted_expand,
+                    trusted_user_expand=trusted_expand,
                     sources=turn_sources,
                 )
                 if err or cleaned is None:
                     trace["coach_retake_suppressed"] = True
                     continue
+                retake_cards_emitted += 1
                 if isinstance(blk.get("data"), dict):
-                    blk = {**blk, "data": cleaned}
+                    blk = {**blk, "data": cleaned, "force_retake": bool(trusted_expand)}
                 else:
-                    blk = {**blk, **cleaned}
+                    blk = {**blk, **cleaned, "force_retake": bool(trusted_expand)}
             else:
                 blk = sanitize_block_code_provenance(blk, turn_sources)
             validated_blocks.append(blk)

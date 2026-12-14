@@ -215,9 +215,7 @@ async def recompute_skill_states(session: AsyncSession, workspace_id: int, *, st
             state.estimated_level = level
             state.confidence = round(conf, 2)
             state.evidence_coverage = len(evs)
-            if len(evs) < 2 and conf < 0.4:
-                state.status = SkillState.STATUS_NEEDS_VALIDATION
-            elif level + 0.25 <= target:
+            if level + 0.25 <= target:
                 state.status = SkillState.STATUS_BELOW_TARGET
             elif level - 0.25 > target:
                 state.status = SkillState.STATUS_ABOVE_TARGET

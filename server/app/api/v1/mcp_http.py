@@ -19,6 +19,7 @@ from starlette.types import Receive, Scope, Send
 
 from app.ai.harness.mcp import (
     ALL_MCP_SCOPES,
+    MCP_SCOPE_READ,
     McpAuthenticatedPrincipal,
     authenticate_mcp_bearer,
     create_harness_mcp_server,
@@ -27,6 +28,7 @@ from app.ai.harness.mcp import (
     revoke_mcp_token,
     validate_mcp_scopes,
 )
+from app.ai.harness.mcp.gateway import McpUnauthorizedError
 from app.ai.harness.registry import ensure_plugins_bootstrapped
 from app.ai.harness.tools.registry import AgentToolContext
 from app.api.deps import get_session, get_workspace, require_auth, resolve_principal_workspace_stmt
@@ -158,8 +160,19 @@ async def _resolve_http_mcp_context(server: Server, session: AsyncSession) -> Ag
     principal: McpAuthenticatedPrincipal | None = (
         req.scope.get("mcp_principal") if req is not None else None
     )
-    if principal is None:
-        raise PermissionError("Unauthenticated MCP HTTP request")
+    if principal is None or not (
+        isinstance(principal.workspace_id, int)
+        and not isinstance(principal.workspace_id, bool)
+        and principal.workspace_id > 0
+    ):
+        raise McpUnauthorizedError("Unauthenticated MCP HTTP request")
+    narrowed_scopes = (
+        frozenset(principal.scopes) & {MCP_SCOPE_READ}
+        if principal.scopes is not None
+        else frozenset()
+    )
+    if not narrowed_scopes:
+        raise McpUnauthorizedError("MCP token lacks required read-only scope `mcp:read`.", error_code="MCP_SCOPE_DENIED")
 
     reg = ensure_plugins_bootstrapped()
     ws = await session.get(Workspace, principal.workspace_id)
@@ -192,7 +205,7 @@ async def _resolve_http_mcp_context(server: Server, session: AsyncSession) -> Ag
         device_capabilities=frozenset(caps),
         pack_id=pack_id,
         pack_contract=pack,
-        mcp_scopes=principal.scopes if principal.scopes is not None else frozenset(),
+        mcp_scopes=narrowed_scopes,
     )
 
 
@@ -310,7 +323,20 @@ async def mcp_streamable_http_endpoint(request: Request) -> Response:
         or "streamable-http"
     )
     ws_hdr = request.headers.get("X-Workspace-Id")
-    ws_override = int(ws_hdr) if ws_hdr and ws_hdr.isdigit() else None
+    ws_override: int | None = None
+    if ws_hdr is not None and ws_hdr.strip():
+        clean_ws = ws_hdr.strip()
+        if not clean_ws.isdigit() or int(clean_ws) <= 0:
+            return JSONResponse(
+                status_code=400,
+                content={
+                    "detail": {
+                        "code": "INVALID_WORKSPACE_HEADER",
+                        "message": "X-Workspace-Id must be a positive integer.",
+                    }
+                },
+            )
+        ws_override = int(clean_ws)
     try:
         principal = await authenticate_mcp_bearer(
             raw_token,

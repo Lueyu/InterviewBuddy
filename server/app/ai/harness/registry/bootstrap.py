@@ -1,7 +1,8 @@
 """Unified HarnessRegistry, VisualRegistry, CodeSourceBridge registration, and lazy bootstrap."""
 from __future__ import annotations
 
-import importlib
+from collections.abc import Callable
+import threading
 from typing import Any
 
 from pydantic import BaseModel
@@ -195,6 +196,18 @@ class HarnessRegistry:
         self._code_bridge = None
         self._code_bridge_owner = None
 
+    def commit_from(self, staged: HarnessRegistry) -> None:
+        """Atomically publish all sub-registries from a completely initialized staging registry."""
+        self.settings = staged.settings
+        self.resources = staged.resources
+        self.workflows = staged.workflows
+        self.skills = staged.skills
+        self.visuals = staged.visuals
+        self.packs = staged.packs
+        self._plugins = dict(staged._plugins)
+        self._code_bridge = staged._code_bridge
+        self._code_bridge_owner = staged._code_bridge_owner
+
     def describe(self, scope: str = "all", query: str | None = None) -> dict[str, Any]:
         out: dict[str, Any] = {"plugins": list(self._plugins.keys()), "has_code_bridge": self._code_bridge is not None}
         if scope in ("all", "settings"):
@@ -215,25 +228,64 @@ class HarnessRegistry:
 _DEFAULT_HARNESS_REGISTRY = HarnessRegistry()
 _PLUGINS_BOOTSTRAPPED = False
 _BOOTSTRAPPING_PLUGINS = False
+_PLUGIN_BOOTSTRAPPER: Callable[..., HarnessRegistry] | None = None
+_BOOTSTRAP_LOCK = threading.RLock()
 
 
 def get_harness_registry() -> HarnessRegistry:
     return _DEFAULT_HARNESS_REGISTRY
 
 
-def ensure_plugins_bootstrapped(reset: bool = False) -> HarnessRegistry:
-    global _PLUGINS_BOOTSTRAPPED, _BOOTSTRAPPING_PLUGINS
-    if _BOOTSTRAPPING_PLUGINS and not reset:
-        return _DEFAULT_HARNESS_REGISTRY
-    if _PLUGINS_BOOTSTRAPPED and not reset and _DEFAULT_HARNESS_REGISTRY.list_plugins():
-        return _DEFAULT_HARNESS_REGISTRY
-    _BOOTSTRAPPING_PLUGINS = True
-    _PLUGINS_BOOTSTRAPPED = True
-    try:
-        mod = importlib.import_module("app.entrypoints.capability_plugins")
-        reg = mod.bootstrap_all_plugins(reset=reset, registry=_DEFAULT_HARNESS_REGISTRY)
-        if reset or not reg.packs.all():
-            reg.packs.load_default_packs()
-        return reg
-    finally:
+def register_plugin_bootstrapper(loader: Callable[..., HarnessRegistry]) -> None:
+    """Register the entrypoint-owned Tier-A plugin assembly callback (DI boundary)."""
+    global _PLUGIN_BOOTSTRAPPER
+    if not callable(loader):
+        raise ValueError("Plugin bootstrapper must be callable")
+    _PLUGIN_BOOTSTRAPPER = loader
+
+
+def has_plugin_bootstrapper() -> bool:
+    return _PLUGIN_BOOTSTRAPPER is not None
+
+
+def reset_plugin_bootstrap_state(*, clear_bootstrapper: bool = False) -> None:
+    """Reset bootstrap flags and clear the default registry (used by isolated tests)."""
+    global _PLUGINS_BOOTSTRAPPED, _BOOTSTRAPPING_PLUGINS, _PLUGIN_BOOTSTRAPPER
+    with _BOOTSTRAP_LOCK:
+        _DEFAULT_HARNESS_REGISTRY.clear()
+        _PLUGINS_BOOTSTRAPPED = False
         _BOOTSTRAPPING_PLUGINS = False
+        if clear_bootstrapper:
+            _PLUGIN_BOOTSTRAPPER = None
+
+
+def ensure_plugins_bootstrapped(reset: bool = False) -> HarnessRegistry:
+    """Assemble into a staging registry and publish atomically only after complete initialization."""
+    global _PLUGINS_BOOTSTRAPPED, _BOOTSTRAPPING_PLUGINS
+    with _BOOTSTRAP_LOCK:
+        if _BOOTSTRAPPING_PLUGINS and not reset:
+            return _DEFAULT_HARNESS_REGISTRY
+        if _PLUGINS_BOOTSTRAPPED and not reset and _DEFAULT_HARNESS_REGISTRY.list_plugins():
+            return _DEFAULT_HARNESS_REGISTRY
+        if not reset and _DEFAULT_HARNESS_REGISTRY.list_plugins():
+            if not _DEFAULT_HARNESS_REGISTRY.packs.all():
+                _DEFAULT_HARNESS_REGISTRY.packs.load_default_packs()
+            _PLUGINS_BOOTSTRAPPED = True
+            return _DEFAULT_HARNESS_REGISTRY
+        if _PLUGIN_BOOTSTRAPPER is None:
+            raise RuntimeError(
+                "Harness plugin bootstrapper is not registered; "
+                "assemble plugins from an entrypoint (main, worker, or mcp_stdio) first."
+            )
+        _BOOTSTRAPPING_PLUGINS = True
+        try:
+            staged = HarnessRegistry()
+            built = _PLUGIN_BOOTSTRAPPER(reset=reset, registry=staged)
+            target = built if isinstance(built, HarnessRegistry) else staged
+            if reset or not target.packs.all():
+                target.packs.load_default_packs()
+            _DEFAULT_HARNESS_REGISTRY.commit_from(target)
+            _PLUGINS_BOOTSTRAPPED = True
+            return _DEFAULT_HARNESS_REGISTRY
+        finally:
+            _BOOTSTRAPPING_PLUGINS = False

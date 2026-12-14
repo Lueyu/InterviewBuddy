@@ -215,11 +215,16 @@ def test_policy_engine_strict_short_circuit_order() -> None:
     d_ro_sess = engine.decide(owner_principal, online_rt, full_pack, non_quota_t1)
     assert d_ro_sess.kind == "deny" and d_ro_sess.reason_code == "SESSION_READONLY"
 
-    # 7. Exception: target == "session.write_mode" CAN change out of readonly mode!
+    # 7. Exception: target == "session.write_mode" tightening is immediate T1,
+    #    while relaxing readonly -> normal requires T2 HITL confirmation (IB-08)!
     normal_fuse_off_rt = RuntimeCapabilities(session_write_mode="readonly", spend_fuse_tripped=False)
-    d_wm_allow = engine.decide(owner_principal, normal_fuse_off_rt, full_pack, write_mode_setting, {"value": "normal"})
-    assert d_wm_allow.kind == "allow" and d_wm_allow.risk_tier == "T1"
-    assert d_wm_allow.undo_supported is True
+    d_wm_tight = engine.decide(owner_principal, RuntimeCapabilities(session_write_mode="normal"), full_pack, write_mode_setting, {"value": "readonly"})
+    assert d_wm_tight.kind == "allow" and d_wm_tight.risk_tier == "T1"
+    d_wm_relax = engine.decide(owner_principal, normal_fuse_off_rt, full_pack, write_mode_setting, {"value": "normal"})
+    assert d_wm_relax.kind == "hitl" and d_wm_relax.risk_tier == "T2"
+    assert d_wm_relax.reason_code == "READONLY_RELAX_CONFIRMATION_REQUIRED"
+    assert d_wm_relax.can_approve is True
+    assert d_wm_relax.undo_supported is True
 
 
 def test_policy_engine_secret_dynamic_risk_hitl_and_confirm_phrase_channels() -> None:

@@ -32,6 +32,18 @@ function formatPolicyShort(mode: string | null | undefined, english: boolean): s
   return english ? "Workspace" : "Workspace";
 }
 
+function formatLastSyncTime(rawIso: string | null | undefined, english: boolean): string {
+  if (!rawIso) {
+    return english ? "No sync recorded yet" : "暂无同步记录";
+  }
+  const dt = new Date(rawIso);
+  if (Number.isNaN(dt.getTime())) {
+    return english ? "No sync recorded yet" : "暂无同步记录";
+  }
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${dt.getFullYear()}-${pad(dt.getMonth() + 1)}-${pad(dt.getDate())} ${pad(dt.getHours())}:${pad(dt.getMinutes())}`;
+}
+
 export function EdgePairingDrawer({
   open,
   onClose,
@@ -54,9 +66,7 @@ export function EdgePairingDrawer({
   const [pairing, setPairing] = useState<StartPairingResponse | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<ErrorLike>(null);
-  const [copiedDesktopUrl, setCopiedDesktopUrl] = useState(false);
-  const [remoteResearchMsg, setRemoteResearchMsg] = useState<string | null>(null);
-  const [remoteResearchBusy, setRemoteResearchBusy] = useState(false);
+  const [copyState, setCopyState] = useState<"idle" | "copied" | "failed">("idle");
 
   useEffect(() => {
     if (!open || typeof window === "undefined" || typeof window.addEventListener !== "function") {
@@ -92,33 +102,20 @@ export function EdgePairingDrawer({
   const cmdPair = pairing ? buildVerifiedPairingCommands(pairing, origin) : null;
   const activeDevices = devices.filter((d) => !d.revoked_at);
   const onlineDevice = activeDevices.find((d) => d.online) ?? null;
+  const latestSyncedDevice = onlineDevice ?? activeDevices.find((d) => Boolean(d.last_seen_at)) ?? null;
+  const lastSyncText = formatLastSyncTime(latestSyncedDevice?.last_seen_at, english);
 
   async function handleCopyDesktopLink() {
-    try {
-      await globalThis.navigator?.clipboard?.writeText?.(`${origin}/plugins`);
-    } catch {
-      /* ignore clipboard error */
+    const writeText = globalThis.navigator?.clipboard?.writeText;
+    if (typeof writeText !== "function") {
+      setCopyState("failed");
+      return;
     }
-    setCopiedDesktopUrl(true);
-  }
-
-  async function handleRemoteWakeResearch() {
-    if (isDemo || remoteResearchBusy || !onlineDevice) return;
-    setRemoteResearchBusy(true);
-    setRemoteResearchMsg(null);
     try {
-      const res = await devicesApi.callRpc("deep_research", { mode: "refresh_summary" }, onlineDevice.id);
-      setRemoteResearchMsg(
-        res?.ok
-          ? label("已唤醒本地电脑后台更新项目厚证据包。", "Triggered background DeepResearch on your local computer.")
-          : label("本地电脑正在空闲待命，稍后将自动同步项目摘要。", "Local computer queued summary sync."),
-      );
+      await writeText.call(globalThis.navigator.clipboard, `${origin}/plugins`);
+      setCopyState("copied");
     } catch {
-      setRemoteResearchMsg(
-        label("已向本地电脑发送刷新请求。", "Refresh signal sent to local computer."),
-      );
-    } finally {
-      setRemoteResearchBusy(false);
+      setCopyState("failed");
     }
   }
 
@@ -149,44 +146,50 @@ export function EdgePairingDrawer({
             <p className="ib-v33-mob-edge-desc">
               {onlineDevice
                 ? label(
-                    `已连通本机加密隧道（${onlineDevice.plugins_count ?? 0} 项本地工具就绪），可远程刷新项目深扫。`,
-                    `Encrypted desktop tunnel active (${onlineDevice.plugins_count ?? 0} local tools ready).`,
+                    "已连通本机加密隧道；项目深扫与代码摘要更新须由本人在本地电脑终端发起，手机端不会远程触发宿主机任务。",
+                    "Encrypted desktop tunnel active. Project deep scans and summary updates must be started locally in your computer terminal; mobile never triggers remote host actions.",
                   )
                 : label(
-                    "手机端可直接使用云端题库、播客与历史项目摘要练习；仅在需要扫描本机私有仓库代码时，在电脑浏览器打开工作台配对即可。",
-                    "All mobile drills, quick tests, and podcasts run via cloud sync. Desktop pairing is optional and only needed for local private repo scans.",
+                    "手机端可直接使用云端题库、播客与历史项目摘要练习；如需扫描本机私有仓库或更新项目摘要，请在本地电脑终端执行命令。",
+                    "All mobile drills, quick tests, and podcasts run via cloud sync. To scan a private repo or refresh project summaries, run the CLI locally on your computer.",
                   )}
             </p>
+            <p className="ib-v33-mob-edge-desc" data-testid="mobile-edge-last-sync">
+              {label(`最近同步时间：${lastSyncText}`, `Last sync: ${lastSyncText}`)}
+            </p>
+            <div className="ib-v33-mob-edge-desc" data-testid="mobile-edge-local-guidance">
+              <strong>{label("本机发起项目更新指引", "Run on your local computer")}</strong>
+              <p>
+                {label(
+                  "在已配对的电脑终端运行 `interviewbuddy research <项目目录> --deep --push` 更新项目摘要；如需保持在线隧道，运行 `interviewbuddy daemon start`。",
+                  "Run `interviewbuddy research <repo-path> --deep --push` in your local terminal to update project summaries, or `interviewbuddy daemon start` to keep the tunnel online.",
+                )}
+              </p>
+            </div>
             <div className="ib-v33-mob-edge-actions">
-              {onlineDevice && !isDemo ? (
+              {onRefreshDevices && !isDemo ? (
                 <button
                   type="button"
-                  className="ib-v33-mob-btn is-primary"
-                  data-testid="mobile-wake-deep-research-btn"
-                  disabled={remoteResearchBusy}
-                  onClick={() => void handleRemoteWakeResearch()}
+                  className="ib-v33-mob-btn"
+                  data-testid="mobile-refresh-status-btn"
+                  onClick={onRefreshDevices}
                 >
-                  {remoteResearchBusy
-                    ? label("正在唤醒本地电脑…", "Waking local computer…")
-                    : label("唤醒电脑刷新项目深扫", "Refresh Local Repo DeepResearch")}
+                  {label("刷新连接状态", "Refresh Status")}
                 </button>
               ) : null}
               <button
                 type="button"
-                className={`ib-v33-mob-btn${!onlineDevice ? " is-primary" : ""}`}
+                className="ib-v33-mob-btn is-primary"
                 data-testid="mobile-copy-desktop-url-btn"
                 onClick={() => void handleCopyDesktopLink()}
               >
-                {copiedDesktopUrl
+                {copyState === "copied"
                   ? label("已复制电脑端工作台链接 ✓", "Copied Desktop Link ✓")
-                  : label("复制电脑端配对链接", "Copy Desktop Pairing Link")}
+                  : copyState === "failed"
+                    ? label("剪贴板不可用，请手动打开电脑端 /plugins", "Clipboard blocked — open /plugins on desktop")
+                    : label("复制电脑端配对链接", "Copy Desktop Pairing Link")}
               </button>
             </div>
-            {remoteResearchMsg ? (
-              <small role="status" className="ib-v33-mob-status-msg">
-                {remoteResearchMsg}
-              </small>
-            ) : null}
           </section>
 
           <div className="ib-v33-mob-pref-list">
@@ -410,6 +413,7 @@ export function CrossDeviceAskCard({
   const label = (zh: string, en: string) => (english ? en : zh);
   const [approvals, setApprovals] = useState<PendingAskApprovalItem[]>(initialApprovals ?? []);
   const [decidingId, setDecidingId] = useState<string | null>(null);
+  const [decisionError, setDecisionError] = useState<string | null>(null);
 
   const pollPending = useCallback(async (signal?: AbortSignal) => {
     if (isDemo || !enabled) return;
@@ -459,21 +463,50 @@ export function CrossDeviceAskCard({
   async function handleDecision(approvalId: string, decision: AskApprovalDecision) {
     if (decidingId) return;
     setDecidingId(approvalId);
+    setDecisionError(null);
     try {
-      await devicesApi.decideApproval(approvalId, decision);
+      const res = await devicesApi.decideApproval(approvalId, decision);
+      if (
+        !res?.ok ||
+        res.status === "delivery_failed" ||
+        res.status === "outcome_unknown" ||
+        res.status === "expired_on_disconnect"
+      ) {
+        setDecisionError(
+          label(
+            "审批结果未确认送达本机（设备可能已断线或换线），一次性同意不会自动重放，请确认连接后重新发起。",
+            "Approval delivery was not confirmed (device may have disconnected). One-time approvals are never replayed; please retry after reconnecting.",
+          ),
+        );
+        void pollPending();
+        return;
+      }
       setApprovals((prev) => prev.filter((item) => item.approval_id !== approvalId));
       notifyDevicesChanged();
-    } catch {
-      /* retain card so user can retry */
+    } catch (err) {
+      const norm = normalizeError(err);
+      setDecisionError(
+        norm.message ||
+          label(
+            "审批投递失败或已失效，未执行任何操作，也不会自动重放。",
+            "Approval delivery failed or expired; nothing was executed and it will not auto-replay.",
+          ),
+      );
+      void pollPending();
     } finally {
       setDecidingId(null);
     }
   }
 
-  if (isDemo || approvals.length === 0) return null;
+  if (isDemo || (approvals.length === 0 && !decisionError)) return null;
 
   return (
     <div className="ib-v5-ask-stack" role="region" aria-label={label("跨端 Ask 权限确认", "Cross-Device Ask Approvals")}>
+      {decisionError ? (
+        <div role="alert" className="ib-v5-ask-card ib-v5-opaque-modal" data-testid="ask-decision-error">
+          {decisionError}
+        </div>
+      ) : null}
       {approvals.slice(0, 2).map((req) => {
         const actionLabel = humanizeInternalEnum(req.action_kind, english);
         const isBusy = decidingId === req.approval_id;

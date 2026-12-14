@@ -72,11 +72,11 @@ Keep structured learning state on the server while keeping private Git repositor
 
 ```shell
 python -m pip install -e packages/codekit -e packages/cli
-interviewbuddy pair --code 123456 --server https://your-server.example.com
-interviewbuddy agent
+interviewbuddy pair 123456 --server https://your-server.example.com
+interviewbuddy daemon start
 ```
 
-Local policies in `<IB_HOME>/device.yaml` govern every typed `DeviceTask` (`project.scan`, `project.deep_dive`, `sandbox.verify_code`, `source.import_url`, `knowledge.search`, etc.), and `packages/codekit/` pushes only user-previewed, redacted `ProjectCard v1` artifacts (`<= 256 KB`).
+`interviewbuddy daemon start` launches the persistent outbound Edge WSS daemon (inspect health via `interviewbuddy daemon status`; `interviewbuddy agent doctor` is the one-shot local diagnostic tool, not the background daemon). Local policies in `<IB_HOME>/device.yaml` (`interviewbuddy policy status`) govern every edge read and offline fallback `DeviceTask`, and `packages/codekit/` pushes only user-previewed, redacted `ProjectCard v1` artifacts (`<= 256 KB`).
 
 ---
 

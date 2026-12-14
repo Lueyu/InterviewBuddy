@@ -389,7 +389,11 @@ async def test_edge_wss_full_e2e_pairing_300ms_lookup_ask_bridge_tier_c_plugin_a
                     f"/api/v1/devices/approvals/{pending_item['approval_id']}/decide",
                     json={"decision": "allow_once"},
                 )
-                assert r_decide_ok.status_code == 200 and r_decide_ok.json()["status"] == "approved"
+                assert r_decide_ok.status_code == 200 and r_decide_ok.json()["status"] in {
+                    "delivered",
+                    "acked",
+                    "executed",
+                }
                 allow_resp = await asyncio.wait_for(rpc_allow_task, timeout=5.0)
                 assert allow_resp.json()["ok"] is True
                 assert "EdgeTunnelRouter" in allow_resp.json()["result"]["content"]
@@ -433,7 +437,7 @@ async def test_edge_wss_full_e2e_pairing_300ms_lookup_ask_bridge_tier_c_plugin_a
                     device_capabilities=frozenset({"codekit", "wss", "local_plugins"}),
                 )
                 tools_before, fp_before = composer.pin_session_toolset(sess_ctx, rt_v3)
-                assert any(t["function"]["name"] == "call_local_plugin" for t in tools_before)
+                assert all(t["function"]["name"] != "call_local_plugin" for t in tools_before)
 
                 r_plugs = await api_client.get(f"/api/v1/devices/{device_id}/plugins")
                 assert r_plugs.status_code == 200

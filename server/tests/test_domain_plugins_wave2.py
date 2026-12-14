@@ -212,11 +212,17 @@ async def test_study_and_config_plugins_db_mutations_and_undo(db_session, test_w
         assert res_m_undo["ok"] is True
         assert study_sess.context.get("active_model_id") is None
 
-        # 2. session.write_mode & interviewer_pressure
+        # 2. session.write_mode (IB-08: tighten is immediate; unconfirmed relax raises 403) & interviewer_pressure
         wm_spec = reg.settings.require("session.write_mode")
         await wm_spec.setter(db_session, ctx, "readonly")
         assert await wm_spec.getter(db_session, ctx) == "readonly"
-        await wm_spec.setter(db_session, ctx, "normal")
+        from fastapi import HTTPException
+
+        with pytest.raises(HTTPException) as exc_relax:
+            await wm_spec.setter(db_session, ctx, "normal")
+        assert exc_relax.value.status_code == 403
+        assert exc_relax.value.detail["code"] == "READONLY_RELAX_CONFIRMATION_REQUIRED"
+        assert await wm_spec.getter(db_session, ctx) == "readonly"
 
         ip_spec = reg.settings.require("session.interviewer_pressure")
         res_ip = await ip_spec.setter(db_session, ctx, {"mode": "stress", "allow_interrupt": False})

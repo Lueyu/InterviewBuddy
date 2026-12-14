@@ -304,7 +304,10 @@ async def _load_turn(session, message_id, attempt, coach, trace):
             trace["hybrid_router"]["action"] = hybrid_decision.action
     from app.domains.study.coach_contract import load_twin_session_pins
 
-    twin_pins = await load_twin_session_pins(session, row, sess_ctx, pack_id=pack_id, response_language=coach.get("response_language"), trace=trace, question=question)
+    twin_pins = await load_twin_session_pins(
+        session, row, sess_ctx, pack_id=pack_id, response_language=coach.get("response_language"),
+        trace=trace, question=question, trusted_user_expand=bool(coach.get("trusted_user_expand") is True),
+    )
     rt_settings = get_settings()
     web_search_enabled = bool(
         getattr(rt_settings, "tavily_api_key", "")
@@ -324,10 +327,17 @@ async def _load_turn(session, message_id, attempt, coach, trace):
     dev_ctx = await load_turn_device_context(
         session, workspace_id=row.workspace_id, account_id=principal_meta.get("account_id"), is_demo=is_demo_ws, sess_ctx=sess_ctx
     )
+    from app.domains.study.plugin import resolve_voice_daily_mock_policy
+
+    voice_policy = await resolve_voice_daily_mock_policy(session, row.workspace_id, ws=ws_row)
     settings_values = {
         "memory.edit_approval": str(mem_prefs.get("edit_approval") or "required").strip().lower(),
         "session.write_mode": session_write_mode,
         "session.coach_feedback": str(twin_pins.get("coach_feedback") or "on"),
+        "voice.platform_hard_limit": voice_policy["platform_hard_limit"],
+        "voice.personal_daily_mock_limit": voice_policy["personal_limit"],
+        "voice.effective_daily_mock_limit": voice_policy["effective_limit"],
+        **({"voice.daily_mock_limit": voice_policy["effective_limit"]} if voice_policy["effective_limit"] is not None else {}),
     }
     return {"message_id": message_id, "attempt": attempt, "reply": reply, "row": row,
             "history": history, "question": question, "action": action, "prior": prior,

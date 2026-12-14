@@ -10,9 +10,16 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_workspace
 from app.db import get_session
+from app.domains.study.plugin import (
+    PLATFORM_VOICE_DAILY_MOCK_HARD_LIMIT,
+    compute_effective_voice_daily_limit,
+    get_voice_personal_daily_mock_limit,
+    resolve_voice_daily_mock_policy,
+    run_guarded_voice_mock_action,
+)
+from app.domains.study import voice_mock_workflow as _vmw
 from app.domains.study.voice_mock_workflow import (
     build_voice_mock_battle_report,
-    run_voice_mock_action,
 )
 from app.domains.study.voice_session import VoiceConflict, current_query
 from app.models import Exam, StudySession, Workspace
@@ -26,6 +33,23 @@ router = APIRouter(prefix="/voice-mock", tags=["voice-mock"])
 def _build_ctx(ws: Workspace) -> SimpleNamespace:
     principal = getattr(ws, "_auth_principal", None)
     is_owner = bool(principal.is_owner) if principal is not None else bool(ws.owner_account_id is None)
+    personal_limit = get_voice_personal_daily_mock_limit(getattr(ws, "preferences", None))
+    platform_hard = (
+        PLATFORM_VOICE_DAILY_MOCK_HARD_LIMIT
+        if _vmw.get_profile_defaults().daily_spend_fuse_cny is not None
+        else None
+    )
+    eff_limit, _, _ = compute_effective_voice_daily_limit(
+        platform_hard_limit=platform_hard,
+        personal_limit=personal_limit,
+    )
+    settings_values: dict[str, Any] = {
+        "voice.platform_hard_limit": platform_hard,
+        "voice.personal_daily_mock_limit": personal_limit,
+        "voice.effective_daily_mock_limit": eff_limit,
+    }
+    if eff_limit is not None:
+        settings_values["voice.daily_mock_limit"] = eff_limit
     return SimpleNamespace(
         workspace_id=ws.id,
         is_owner=is_owner,
@@ -33,6 +57,7 @@ def _build_ctx(ws: Workspace) -> SimpleNamespace:
         channel="web",
         pack_id=getattr(ws, "pack_id", None),
         account_tier=getattr(principal, "account_tier", "standard") if principal is not None else "standard",
+        settings_values=settings_values,
     )
 
 
@@ -77,7 +102,7 @@ async def _dispatch_with_http_errors(action: str, session: AsyncSession, ws: Wor
 
     _guard_mutating(ws)
     try:
-        res = await run_voice_mock_action(action, session, _build_ctx(ws), payload)
+        res = await run_guarded_voice_mock_action(action, session, _build_ctx(ws), payload)
         await session.commit()
         return res
     except VoiceConflict as exc:
@@ -94,7 +119,18 @@ async def current_voice_mock(ws: Owner, session: Db) -> dict[str, Any]:
         return {"ok": True, "read_only": True, "session_id": None}
     current = await session.scalar(current_query(ws.id))
     if not current:
-        return {"ok": True, "session_id": None}
+        policy = await resolve_voice_daily_mock_policy(session, ws.id, ws=ws)
+        return {
+            "ok": True,
+            "session_id": None,
+            "platform_hard_limit": policy["platform_hard_limit"],
+            "personal_limit": policy["personal_limit"],
+            "effective_limit": policy["effective_limit"],
+            "used_today": policy["used_today"],
+            "clamped_by_platform": policy["clamped_by_platform"],
+            "limit_source": policy["limit_source"],
+            "quota": policy,
+        }
     return await voice_mock_status(current.id, ws, session)
 
 
@@ -147,7 +183,7 @@ async def voice_mock_confirm_transcript(
 @router.get("/{session_id}/status")
 async def voice_mock_status(session_id: int, ws: Owner, session: Db) -> dict[str, Any]:
     try:
-        return await run_voice_mock_action("status", session, _build_ctx(ws), {"session_id": session_id})
+        return await run_guarded_voice_mock_action("status", session, _build_ctx(ws), {"session_id": session_id})
     except ValueError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
 

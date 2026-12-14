@@ -14,7 +14,7 @@ cd InterviewBuddy
 python -m pip install -e packages/codekit -e packages/cli
 ```
 
-安装完成后可通过 `interviewbuddy --help` 查看全部子命令：`pair`、`device pair`、`agent`、`tasks`、`grill`、`push`、`profile`、`byok`、`selfhost`。
+安装完成后可通过 `interviewbuddy --version` 核对版本，并通过 `interviewbuddy --help` 查看全部 10 组子命令：`pair`、`daemon`、`model`、`agent`、`policy`、`research`、`plugin`、`byok`、`mcp`、`selfhost`。
 
 ---
 
@@ -30,7 +30,7 @@ interviewbuddy selfhost up
 1. 生成/复用仅限当前用户权限的回环环境文件（默认 `DEPLOYMENT_PROFILE=self_hosted`、`APP_SECURITY_PROFILE=oss_local`，仅绑定 `127.0.0.1`）。
 2. 执行 `docker compose` 拉起 `postgres`（`pgvector/pgvector:pg16`，支持 `halfvec`）、`server`（API）、`worker`（`app.entrypoints.workers.project_worker`）与 `web`（Nginx + React SPA）。
 3. 轮询 `/readyz` 就绪后，调用 `/api/v1/devices/pair/start` 与 `/api/v1/devices/pair/complete` 自动完成本机设备配对，将设备令牌写入系统钥匙串（或 `0600` `.credentials` 回退文件），并在本地 `<IB_HOME>` 写入 `config.toml`（无密钥）。
-4. 后台拉起宿主机原生 `interviewbuddy agent` 长轮询设备任务邮箱，并打开本机工作台（`http://127.0.0.1:5173/`）。
+4. 后台拉起宿主机原生 Edge WSS 守护进程（`interviewbuddy daemon start`，上线时自动排空离线邮箱），并打开本机工作台（`http://127.0.0.1:5173/`）。
 5. 进入首次引导 `OnboardingWizard` 时，系统检测到 `device_paired === true` 会**自动跳过第 5 步「连接电脑」**，直接进入训练工作台。
 
 常用配套参数与运维命令：
@@ -51,32 +51,34 @@ interviewbuddy selfhost up
 2. 在本机执行配对与设备守护进程：
 
 ```shell
-interviewbuddy pair --code 123456 --server https://your-server.example.com
-interviewbuddy agent
+interviewbuddy pair 123456 --server https://your-server.example.com
+interviewbuddy daemon start
+interviewbuddy daemon status
 ```
 
-配对后的常用本地操作（对应 [`packages/cli/interviewbuddy_cli/main.py`](../packages/cli/interviewbuddy_cli/main.py)）：
-- **本地深度分析并预览脱敏卡片**：
+> 提示：`interviewbuddy daemon start` 启动后台出站 Edge WSS 守护进程；`interviewbuddy agent doctor` 为一次性本机诊断/修复命令，不会作为常驻守护进程运行。
+
+配对后的常用本地操作（与 [`packages/cli/interviewbuddy_cli/main.py`](../packages/cli/interviewbuddy_cli/main.py) 保持严格一致）：
+- **本地深度分析、导出并确认推送脱敏卡片**：
   ```shell
-  interviewbuddy grill /path/to/your-repo --deep --export-card
-  interviewbuddy push project-card.v1.json
+  interviewbuddy research /path/to/your-repo --deep --export-card --push
   ```
-- **审批或拒绝云端下发的本地设备任务**：
+- **管理本机目录访问策略（`ask | workspace | global`）与授权根目录**：
   ```shell
-  interviewbuddy tasks list
-  interviewbuddy tasks approve <task_id>
-  interviewbuddy tasks reject <task_id>
+  interviewbuddy policy status
+  interviewbuddy policy add /path/to/your-repo
+  interviewbuddy policy mode ask
   ```
-- **拉取/推送作者层文档（`agent.md`、`settings.yaml` 等，带 `base_version` 乐观锁与密钥拦截）**：
+- **管理本机模型密钥（仅存系统 Keychain，不上传云端）与 BYOK 路由**：
   ```shell
-  interviewbuddy profile pull
-  interviewbuddy profile push
-  ```
-- **管理代码分析时的模型 Key 路由（方案 C 云端同步 / 方案 A 本地覆写 / 方案 B 中转）**：
-  ```shell
+  interviewbuddy model setup
+  interviewbuddy model list
   interviewbuddy byok status
-  interviewbuddy byok set deepseek
-  interviewbuddy byok sync
+  ```
+- **本机一次性健康诊断与同源校验升级**：
+  ```shell
+  interviewbuddy agent doctor
+  interviewbuddy daemon upgrade
   ```
 
 ---
@@ -100,7 +102,7 @@ interviewbuddy agent
 3. **三进程同时启动**（`server/` 目录下）：
    - API 服务：`python -m uvicorn app.main:app --host 127.0.0.1 --port 8000`
    - 统一后台 Worker（处理项目分析、Exam Judge-v2 评分、学习笔记、Memory Dreaming）：`python -m app.entrypoints.workers.project_worker`
-   - 本地设备 Agent（可选，需先配对）：`interviewbuddy agent`
+   - 本地 Edge WSS 守护进程（可选，需先配对）：`interviewbuddy daemon start`
 4. **运行隔离测试**：始终使用 `server/run_isolated_tests.py`（自动建 `*_test` 独立库并清空外部收费 Key）：
    ```shell
    cd server

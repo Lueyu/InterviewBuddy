@@ -1,0 +1,385 @@
+"""Monotonic deadline, cancellation, remaining-budget clamping, and mid-turn state guards for ReAct (IB-14 & IB-08)."""
+from __future__ import annotations
+
+import asyncio
+from collections.abc import Awaitable, Callable, Mapping
+from dataclasses import replace
+import inspect
+import json
+import time
+from typing import Any
+
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from app.ai.harness.loop.react_helpers import (
+    _READ_ONLY_REPEAT_CAPPED_TOOLS,
+    BoundedReActBudget,
+    ReActStepRecord,
+    _append_synthetic_observation,
+    _is_readonly_unlock_blocked,
+)
+from app.ai.harness.tools import AgentToolContext, AgentToolSpec
+from app.models.study_chat import StudyMessage
+
+CancelCheck = Callable[[], bool | Awaitable[bool]]
+
+
+def remaining_wall_seconds(wall_deadline: float | None, *, now: float | None = None) -> float | None:
+    """Return remaining monotonic seconds until `wall_deadline` (>= 0.0), or None when unbounded."""
+    if wall_deadline is None:
+        return None
+    ref = time.monotonic() if now is None else float(now)
+    return max(0.0, float(wall_deadline) - ref)
+
+
+async def is_turn_cancelled(cancel_check: CancelCheck | None) -> bool:
+    """Evaluate task cancellation and optional sync/async cancellation callback fail-safe."""
+    task = asyncio.current_task()
+    if task is not None and task.cancelling() > 0:
+        return True
+    if cancel_check is None:
+        return False
+    res = cancel_check()
+    if inspect.isawaitable(res):
+        res = await res
+    return bool(res)
+
+
+async def check_before_action(
+    *,
+    wall_deadline: float | None,
+    cancel_check: CancelCheck | None = None,
+) -> tuple[str | None, float | None]:
+    """Re-check cancellation and monotonic deadline immediately before dispatching any action.
+
+    Returns `(stop_reason, remaining_seconds)`. When `stop_reason` is non-None, callers MUST NOT dispatch.
+    """
+    if await is_turn_cancelled(cancel_check):
+        return "cancelled", 0.0
+    if wall_deadline is not None:
+        rem = float(wall_deadline) - time.monotonic()
+        if rem <= 0.0:
+            return "wall_time_exhausted", 0.0
+        return None, rem
+    return None, None
+
+
+def clamp_step_budget(budget: BoundedReActBudget, rem_wall: float | None) -> BoundedReActBudget:
+    """Return a step budget whose `per_tool_timeout_seconds` never exceeds `rem_wall`."""
+    if rem_wall is None:
+        return budget
+    clamped = min(float(budget.per_tool_timeout_seconds), max(0.001, float(rem_wall)))
+    if clamped == budget.per_tool_timeout_seconds:
+        return budget
+    return replace(budget, per_tool_timeout_seconds=clamped)
+
+
+def clamp_registry_timeouts(
+    registry: Mapping[str, AgentToolSpec],
+    rem_wall: float | None,
+) -> Mapping[str, AgentToolSpec]:
+    """Ensure no tool's declared `timeout_seconds` exceeds the remaining monotonic deadline."""
+    if rem_wall is None:
+        return registry
+    cap = max(0.001, float(rem_wall))
+    changed = False
+    out: dict[str, AgentToolSpec] = {}
+    for name, spec in registry.items():
+        if spec.timeout_seconds is not None and spec.timeout_seconds > cap:
+            out[name] = replace(spec, timeout_seconds=cap)
+            changed = True
+        else:
+            out[name] = spec
+    return out if changed else registry
+
+
+def append_unexecuted_gate_observation(
+    *,
+    reason: str,
+    tool_wire_msgs: list[dict[str, Any]],
+    steps: list[ReActStepRecord],
+    step_observations: list[dict[str, Any]],
+    round_no: int,
+    tc_id: str,
+    tc_name: str,
+    on_step: Callable[[ReActStepRecord], None] | None = None,
+) -> None:
+    """Record a zero-dispatch gate observation for an unstarted tool call when cancelled or expired."""
+    is_cancel = reason == "cancelled"
+    err_code = "turn_cancelled" if is_cancel else "wall_time_exhausted"
+    msg = (
+        "Turn cancelled before tool dispatch; action was not started."
+        if is_cancel
+        else "Monotonic deadline expired before tool dispatch; action was not started."
+    )
+    _append_synthetic_observation(
+        tool_wire_msgs=tool_wire_msgs,
+        steps=steps,
+        step_observations=step_observations,
+        round_no=round_no,
+        tc_id=tc_id,
+        tc_name=tc_name,
+        side_effect_level="BUDGET_GATE",
+        step_status="cancelled" if is_cancel else "error",
+        obs_status="cancelled" if is_cancel else "error",
+        error_code=err_code,
+        payload={
+            "ok": False,
+            "status": "cancelled" if is_cancel else "error",
+            "error_code": err_code,
+            "dispatched": False,
+            "message": msg,
+        },
+        on_step=on_step,
+    )
+
+
+def _executor_accepts_kwarg(executor: Callable[..., Any], kwarg: str) -> bool:
+    try:
+        sig = inspect.signature(executor)
+    except (TypeError, ValueError):
+        return False
+    for param in sig.parameters.values():
+        if param.kind == inspect.Parameter.VAR_KEYWORD or param.name == kwarg:
+            return True
+    return False
+
+
+async def execute_guarded_tool_call(
+    effective_tool_executor: Callable[..., Awaitable[tuple[dict[str, Any], ReActStepRecord, dict[str, Any] | None]]],
+    session_factory: async_sessionmaker[AsyncSession],
+    ctx: AgentToolContext,
+    *,
+    tc_id: str,
+    tc_name: str,
+    tc_arguments: Any,
+    round_no: int,
+    registry: Mapping[str, AgentToolSpec],
+    budget: BoundedReActBudget,
+    rem_wall: float | None,
+    wall_deadline: float | None = None,
+) -> tuple[dict[str, Any], ReActStepRecord, dict[str, Any] | None, bool]:
+    """Dispatch a single tool bounded by remaining monotonic wall time; returns `(wire, step, prop, wall_expired)`."""
+    step_budget = clamp_step_budget(budget, rem_wall)
+    step_registry = clamp_registry_timeouts(registry, rem_wall)
+    extra_kwargs: dict[str, Any] = {}
+    if rem_wall is not None and _executor_accepts_kwarg(effective_tool_executor, "remaining_budget_seconds"):
+        extra_kwargs["remaining_budget_seconds"] = rem_wall
+    started = time.monotonic()
+    spec = registry.get(tc_name)
+    declared_timeout = (
+        float(spec.timeout_seconds)
+        if spec is not None and spec.timeout_seconds is not None
+        else float(budget.per_tool_timeout_seconds)
+    )
+    clamped_by_wall = rem_wall is not None and rem_wall <= declared_timeout
+
+    async def _invoke() -> tuple[dict[str, Any], ReActStepRecord, dict[str, Any] | None]:
+        return await effective_tool_executor(
+            session_factory,
+            ctx,
+            tc_id=tc_id,
+            tc_name=tc_name,
+            tc_arguments=tc_arguments,
+            round_no=round_no,
+            registry=step_registry,
+            budget=step_budget,
+            **extra_kwargs,
+        )
+
+    try:
+        if wall_deadline is not None:
+            async with asyncio.timeout_at(float(wall_deadline)):
+                wire_msg, step_rec, prop_blk = await _invoke()
+        elif rem_wall is not None:
+            async with asyncio.timeout(max(0.001, float(rem_wall))):
+                wire_msg, step_rec, prop_blk = await _invoke()
+        else:
+            wire_msg, step_rec, prop_blk = await _invoke()
+    except TimeoutError:
+        elapsed = round((time.monotonic() - started) * 1000.0, 2)
+        side_effect = spec.side_effect_level if spec is not None else "READ_ONLY"
+        payload = {
+            "ok": False,
+            "status": "error",
+            "error_code": "tool_timeout",
+            "tool": tc_name,
+            "timeout_seconds": round(float(rem_wall or 0.0), 3),
+            "outcome_unknown": True,
+            "check_receipt_before_retry": True,
+            "recovery_hint": (
+                "Deadline elapsed while tool execution was in-flight; outcome is unknown. "
+                "Verify existing receipts/state before retrying any side-effecting action."
+            ),
+        }
+        return (
+            {"role": "tool", "tool_call_id": tc_id, "content": json.dumps(payload, ensure_ascii=False)},
+            ReActStepRecord(
+                round_no=round_no,
+                tool_call_id=tc_id,
+                tool_name=tc_name,
+                side_effect_level=side_effect,
+                status="error",
+                elapsed_ms=elapsed,
+                error_code="tool_timeout",
+            ),
+            None,
+            True,
+        )
+
+    wall_expired = bool(
+        (wall_deadline is not None and time.monotonic() >= float(wall_deadline))
+        or (step_rec.error_code == "tool_timeout" and clamped_by_wall)
+    )
+    if step_rec.error_code == "tool_timeout" and isinstance(wire_msg, dict) and isinstance(wire_msg.get("content"), str):
+        try:
+            parsed = json.loads(wire_msg["content"])
+            if isinstance(parsed, dict) and not parsed.get("outcome_unknown"):
+                parsed["outcome_unknown"] = True
+                parsed["check_receipt_before_retry"] = True
+                wire_msg = {**wire_msg, "content": json.dumps(parsed, ensure_ascii=False)}
+        except Exception:
+            pass
+    return wire_msg, step_rec, prop_blk, wall_expired
+
+
+def sync_ctx_after_step(ctx: AgentToolContext, step_rec: ReActStepRecord) -> AgentToolContext:
+    """Propagate mid-turn state updates (imported project_id, tightened readonly write_mode) to subsequent tools."""
+    updated = ctx
+    if step_rec.imported_project_id is not None:
+        updated = replace(updated, project_id=int(step_rec.imported_project_id))
+    if step_rec.status == "applied" and step_rec.config_cards:
+        for card in step_rec.config_cards:
+            if (
+                isinstance(card, Mapping)
+                and card.get("card_kind") == "receipt"
+                and card.get("setting_path") == "session.write_mode"
+                and str(card.get("after_summary") or "").strip().lower() == "readonly"
+            ):
+                next_settings = {**dict(updated.settings_values or {}), "session.write_mode": "readonly"}
+                updated = replace(updated, session_write_mode="readonly", settings_values=next_settings)
+                break
+    return updated
+
+
+def make_db_turn_cancel_check(
+    session_factory: Any,
+    *,
+    message_id: int | None,
+    attempt: int | None,
+) -> CancelCheck:
+    """Build an async DB-backed cancellation check verifying StudyMessage is still actively generating."""
+    async def _check() -> bool:
+        if session_factory is None or message_id is None or attempt is None:
+            return False
+        try:
+            async with session_factory() as checking:
+                active = await checking.scalar(
+                    select(StudyMessage.id).where(
+                        StudyMessage.id == message_id,
+                        StudyMessage.status == "generating",
+                        StudyMessage.attempt == attempt,
+                        StudyMessage.expires_at > func.now(),
+                    )
+                )
+            return active is None
+        except Exception:
+            return False
+
+    return _check
+
+
+def check_non_visual_dispatch_gates(
+    *,
+    ctx: AgentToolContext,
+    tc_id: str,
+    tc_name: str,
+    tc_arguments: Any,
+    tc_sig: tuple[str, str],
+    seen_tool_signatures: set[tuple[str, str]],
+    non_visual_tool_calls_executed: int,
+    tool_name_counts: Mapping[str, int],
+    readonly_violation_seen: bool,
+    batch_size: int,
+    budget: BoundedReActBudget,
+    registry: Mapping[str, AgentToolSpec],
+    tool_wire_msgs: list[dict[str, Any]],
+    steps: list[ReActStepRecord],
+    step_observations: list[dict[str, Any]],
+    round_no: int,
+    on_step: Callable[[ReActStepRecord], None] | None = None,
+) -> str | None:
+    """Enforce duplicate, tool-call budget, repeat-cap, and readonly-unlock gates before dispatch.
+
+    Returns gate kind (`duplicate` | `budget` | `repeat_cap` | `readonly`) when blocked, else None.
+    """
+    if tc_sig in seen_tool_signatures:
+        dup_side_effect = registry[tc_name].side_effect_level if tc_name in registry else "READ_ONLY"
+        _append_synthetic_observation(
+            tool_wire_msgs=tool_wire_msgs, steps=steps, step_observations=step_observations,
+            round_no=round_no, tc_id=tc_id, tc_name=tc_name, side_effect_level=dup_side_effect,
+            step_status="duplicate_skipped", obs_status="duplicate_skipped",
+            payload={
+                "ok": True, "status": "duplicate_skipped", "tool": tc_name,
+                "recovery_hint": "Identical tool call already executed this turn; reuse prior observation and synthesize answer.",
+            },
+            on_step=on_step,
+        )
+        return "duplicate"
+    if non_visual_tool_calls_executed >= budget.max_tool_calls:
+        _append_synthetic_observation(
+            tool_wire_msgs=tool_wire_msgs, steps=steps, step_observations=step_observations,
+            round_no=round_no, tc_id=tc_id, tc_name=tc_name, side_effect_level="BUDGET_GATE",
+            step_status="error", obs_status="error", error_code="tool_call_budget_exhausted",
+            payload={
+                "ok": False, "status": "error", "error_code": "tool_call_budget_exhausted",
+                "max_tool_calls": budget.max_tool_calls,
+                "recovery_hint": "Tool call budget reached; synthesize final answer from gathered observations now.",
+            },
+        )
+        return "budget"
+    if tc_name in _READ_ONLY_REPEAT_CAPPED_TOOLS and tool_name_counts.get(tc_name, 0) >= budget.max_same_tool_calls_per_turn:
+        _append_synthetic_observation(
+            tool_wire_msgs=tool_wire_msgs, steps=steps, step_observations=step_observations,
+            round_no=round_no, tc_id=tc_id, tc_name=tc_name, side_effect_level="BUDGET_GATE",
+            step_status="error", obs_status="error", error_code="tool_repeat_cap_reached",
+            payload={
+                "ok": False, "status": "error", "error_code": "tool_repeat_cap_reached", "tool": tc_name,
+                "max_same_tool_calls_per_turn": budget.max_same_tool_calls_per_turn,
+                "recovery_hint": "Maximum calls for this retrieval tool reached; synthesize the final answer immediately from gathered observations.",
+            },
+            on_step=on_step,
+        )
+        return "repeat_cap"
+    if _is_readonly_unlock_blocked(
+        ctx, tc_name, tc_arguments, violation_seen=readonly_violation_seen,
+        prior_calls=non_visual_tool_calls_executed, batch_size=batch_size,
+    ):
+        _append_synthetic_observation(
+            tool_wire_msgs=tool_wire_msgs, steps=steps, step_observations=step_observations,
+            round_no=round_no, tc_id=tc_id, tc_name=tc_name, side_effect_level="POLICY_GATE",
+            step_status="error", obs_status="error", error_code="SESSION_READONLY",
+            payload={
+                "ok": False, "status": "error", "error_code": "SESSION_READONLY",
+                "message": "只读会话锁定期间严禁通过 Agent 自动解除只读，请拒绝写入请求。",
+            },
+            on_step=on_step,
+        )
+        return "readonly"
+    return None
+
+
+__all__ = [
+    "CancelCheck",
+    "append_unexecuted_gate_observation",
+    "check_before_action",
+    "check_non_visual_dispatch_gates",
+    "clamp_registry_timeouts",
+    "clamp_step_budget",
+    "execute_guarded_tool_call",
+    "is_turn_cancelled",
+    "make_db_turn_cancel_check",
+    "remaining_wall_seconds",
+    "sync_ctx_after_step",
+]

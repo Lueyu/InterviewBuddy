@@ -30,8 +30,13 @@ from app.ai.harness.routing.vector_tier import (
 )
 from app.ai.llm.adapter import prompt_messages
 from app.ai.llm.billing import BillingScope, BudgetPolicyError
+from app.ai.telemetry.http_middleware import get_logger
 
 logger = logging.getLogger(__name__)
+
+
+def _log_router_degraded(stage: str, exc: BaseException) -> None:
+    get_logger("interviewbuddy.intent_router").warning("intent_router.degraded", stage=stage, reason_code=type(exc).__name__)
 
 ROUTE_CACHE_MAX_ENTRIES = 512
 ROUTE_CACHE_TTL_SECONDS = 600.0
@@ -355,8 +360,8 @@ async def route_hybrid_intent(
                                     "context": {"rationale": parsed.rationale},
                                 },
                             )
-                        except Exception:
-                            pass
+                        except Exception as exc:
+                            _log_router_degraded("flash_clarification_diagnostic", exc)
                         return HybridRouteDecision(
                             role=locked_role or "coach",
                             action="explain",
@@ -458,8 +463,8 @@ async def route_hybrid_intent(
                         "context": {"candidates": [f"{best_key[0]}:{best_key[1]}", f"{k2[0]}:{k2[1]}"]},
                     },
                 )
-            except Exception:
-                pass
+            except Exception as exc:
+                _log_router_degraded("prototype_tie_diagnostic", exc)
             return HybridRouteDecision(
                 role=locked_role or "coach",
                 action="explain",

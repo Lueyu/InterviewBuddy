@@ -282,6 +282,7 @@ async def test_edge_wss_v2_rpcs_hello_and_sandbox_and_readonly_exec(
             device_token="ib_dev_wave1_test_token_0001",
             home_dir=fake_home,
             enable_offline_drain=False,
+            docker_probe=lambda: True,
         )
         run_task = asyncio.create_task(client.run_forever())
         try:
