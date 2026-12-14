@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import {
   Link,
   useLocation,
@@ -14,7 +14,9 @@ import {
   workspaceStorageKey,
   type BackgroundTaskItem,
 } from "../../api/client";
-import { packsApi, type PackSummary } from "../../api/packs";
+import type { PackSummary } from "../../api/packs";
+import { useAppQuery } from "../../query/client";
+import { chatHeroQuery, packsListQuery, queryKeys, STALE_TIMES } from "../../query/keys";
 import { canInspectPromptDiagnostics, useWorkspaceSession } from "../../components/WorkspaceLogin";
 import { TeachingLayoutComposer } from "../teaching/TeachingLayoutComposer";
 import { ChatFountainPenDoodle, WarmBrushHighlight } from "../kit/ConsoleArtwork";
@@ -145,23 +147,6 @@ interface HeroStageSummary {
   evidenceTotal: number;
   todayTask: { id: number; title: string; est_minutes?: number } | null;
   topGap: { name: string; level: number | null; target_level: number | null } | null;
-}
-
-interface DashboardHeroResponse {
-  workspace?: {
-    target_role?: string | null;
-    target_level?: string | null;
-    pack_id?: string | null;
-    industry_key?: string | null;
-  };
-  stats?: { evidence_total?: number; today_tasks?: number };
-  domains?: Array<{
-    name?: string;
-    level?: number | null;
-    target_level?: number | null;
-    status?: string;
-  }>;
-  today_tasks?: Array<{ id: number; title: string; est_minutes?: number }>;
 }
 
 const roleActions: Record<Role, Panel["intent"]> = {
@@ -466,9 +451,32 @@ function Conversation({
   const [selectedRole, setLocalRole] = useState<Role | null>(null);
   const [activeSkills, setActiveSkills] = useState<BuiltinSkillSpec[]>([]);
   const [skillParamsById, setSkillParamsById] = useState<Record<string, Record<string, string>>>({});
-  const [packCatalog, setPackCatalog] = useState<PackSummary[]>([]);
-  const [defaultPackId, setDefaultPackId] = useState<string>("ai-engineering");
-  const [workspacePackHint, setWorkspacePackHint] = useState<{ packId?: string; industryKey?: string }>({});
+  const packsQuery = useAppQuery(packsListQuery());
+  const chatOnboardQuery = useAppQuery({
+    queryKey: queryKeys.onboardingState(),
+    queryFn: ({ signal }) =>
+      api.get<{ workspace?: { pack_id?: string | null; industry_key?: string | null } }>(
+        "/onboarding/state",
+        signal,
+      ),
+    staleTime: STALE_TIMES.meta,
+  });
+  const heroQuery = useAppQuery({
+    ...chatHeroQuery(),
+    enabled: !sessionId,
+  });
+
+  const packCatalog: PackSummary[] = useMemo(
+    () => (Array.isArray(packsQuery.data?.packs) ? packsQuery.data.packs : []),
+    [packsQuery.data],
+  );
+  const defaultPackId = packsQuery.data?.default_pack_id || "ai-engineering";
+  const heroWs = heroQuery.data?.dash?.workspace;
+  const onboardWs = chatOnboardQuery.data?.workspace;
+  const workspacePackHint: { packId?: string; industryKey?: string } = {
+    packId: (heroWs?.pack_id ?? onboardWs?.pack_id ?? undefined) || undefined,
+    industryKey: (heroWs?.industry_key ?? onboardWs?.industry_key ?? undefined) || undefined,
+  };
   const activeSkill = activeSkills[0] ?? null;
 
   const sessionPackIdRaw = (session?.context as Record<string, unknown> | undefined)?.pinned_pack_id;
@@ -496,17 +504,58 @@ function Conversation({
   const [contextAttachments, setContextAttachments] = useState<ContextAttachment[]>([]);
   const [unpinnedHistory, setUnpinnedHistory] = useState<ContextAttachment[]>([]);
   const [selectedModel, setSelectedModel] = useState<ModelOption | null>(null);
-  const [heroStage, setHeroStage] = useState<HeroStageSummary>({
-    loaded: false,
-    targetRole: "",
-    targetLevel: "",
-    hasProjects: false,
-    hasJd: false,
-    hasHistory: false,
-    evidenceTotal: 0,
-    todayTask: null,
-    topGap: null,
-  });
+  const heroStage: HeroStageSummary = useMemo(() => {
+    const raw = heroQuery.data;
+    if (!raw) {
+      return {
+        loaded: false,
+        targetRole: "",
+        targetLevel: "",
+        hasProjects: false,
+        hasJd: false,
+        hasHistory: false,
+        evidenceTotal: 0,
+        todayTask: null,
+        topGap: null,
+      };
+    }
+    const dash = raw.dash;
+    const domains = Array.isArray(dash?.domains) ? dash.domains : [];
+    const belowTarget = domains
+      .filter(
+        (d) =>
+          d.status === "BELOW_TARGET" ||
+          (typeof d.level === "number" &&
+            typeof d.target_level === "number" &&
+            d.level < d.target_level),
+      )
+      .sort(
+        (a, b) =>
+          ((b.target_level ?? 0) - (b.level ?? 0)) - ((a.target_level ?? 0) - (a.level ?? 0)),
+      );
+    const firstTask =
+      Array.isArray(dash?.today_tasks) && dash.today_tasks.length > 0 ? dash.today_tasks[0] : null;
+    const topGapRaw = belowTarget[0] ?? null;
+    const targetRole = (dash?.workspace?.target_role || "").trim();
+    const targetLevel = (dash?.workspace?.target_level || "").trim();
+    return {
+      loaded: true,
+      targetRole,
+      targetLevel,
+      hasProjects: raw.projectsCount > 0,
+      hasJd: Boolean(targetRole || domains.length > 0),
+      hasHistory: raw.sessionsCount > 0,
+      evidenceTotal: dash?.stats?.evidence_total ?? 0,
+      todayTask: firstTask,
+      topGap: topGapRaw?.name
+        ? {
+            name: topGapRaw.name,
+            level: topGapRaw.level ?? null,
+            target_level: topGapRaw.target_level ?? null,
+          }
+        : null,
+    };
+  }, [heroQuery.data]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<ErrorLike>(null);
   const [palette, setPalette] = useState(params.get("palette") === "1");
@@ -689,32 +738,6 @@ function Conversation({
     };
   }, [canInspectPrompt, navigate]);
 
-  useEffect(() => {
-    let cancelled = false;
-    Promise.all([
-      packsApi.list().catch(() => null),
-      api
-        .get<{ workspace?: { pack_id?: string | null; industry_key?: string | null } }>("/onboarding/state")
-        .catch(() => null),
-    ]).then(([packsRes, onboardRes]) => {
-      if (cancelled) return;
-      if (packsRes && Array.isArray(packsRes.packs)) {
-        setPackCatalog(packsRes.packs);
-        if (packsRes.default_pack_id) setDefaultPackId(packsRes.default_pack_id);
-      }
-      const ws = onboardRes?.workspace;
-      if (ws && (ws.pack_id || ws.industry_key)) {
-        setWorkspacePackHint({
-          packId: ws.pack_id ?? undefined,
-          industryKey: ws.industry_key ?? undefined,
-        });
-      }
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [activeWorkspace]);
-
   // Hydrate pinned context attachments from session context
   useEffect(() => {
     if (!session?.id || hydratedPinnedSessionRef.current === session.id) return;
@@ -748,57 +771,6 @@ function Conversation({
       }
     }
   }, [messages, pressureStorageKey]);
-
-  // Fetch adaptive empty-state summary lazily on blank /chat
-  useEffect(() => {
-    if (sessionId) return;
-    let current = true;
-    const ctrl = typeof AbortController !== "undefined" ? new AbortController() : undefined;
-    Promise.all([
-      api.get<DashboardHeroResponse>("/dashboard", ctrl?.signal).catch(() => null),
-      api.get<{ items?: unknown[] }>("/projects", ctrl?.signal).catch(() => null),
-      api.get<{ items?: unknown[] }>(`${sessionsPath}?limit=1`, ctrl?.signal).catch(() => null),
-    ]).then(([dash, proj, sessList]) => {
-      if (!current) return;
-      const projectsCount = Array.isArray(proj?.items) ? proj.items.length : 0;
-      const sessionsCount = Array.isArray(sessList?.items) ? sessList.items.length : 0;
-      const domains = Array.isArray(dash?.domains) ? dash.domains : [];
-      const belowTarget = domains
-        .filter((d) => d.status === "BELOW_TARGET" || (typeof d.level === "number" && typeof d.target_level === "number" && d.level < d.target_level))
-        .sort((a, b) => ((b.target_level ?? 0) - (b.level ?? 0)) - ((a.target_level ?? 0) - (a.level ?? 0)));
-      const firstTask = Array.isArray(dash?.today_tasks) && dash.today_tasks.length > 0 ? dash.today_tasks[0] : null;
-      const topGapRaw = belowTarget[0] ?? null;
-      const targetRole = (dash?.workspace?.target_role || "").trim();
-      const targetLevel = (dash?.workspace?.target_level || "").trim();
-      if (dash?.workspace?.pack_id || dash?.workspace?.industry_key) {
-        setWorkspacePackHint({
-          packId: dash.workspace.pack_id ?? undefined,
-          industryKey: dash.workspace.industry_key ?? undefined,
-        });
-      }
-      setHeroStage({
-        loaded: true,
-        targetRole,
-        targetLevel,
-        hasProjects: projectsCount > 0,
-        hasJd: Boolean(targetRole || domains.length > 0),
-        hasHistory: sessionsCount > 0,
-        evidenceTotal: dash?.stats?.evidence_total ?? 0,
-        todayTask: firstTask,
-        topGap: topGapRaw?.name
-          ? {
-              name: topGapRaw.name,
-              level: topGapRaw.level ?? null,
-              target_level: topGapRaw.target_level ?? null,
-            }
-          : null,
-      });
-    });
-    return () => {
-      current = false;
-      ctrl?.abort();
-    };
-  }, [sessionId]);
 
   const activeStaging = stagingOverride ?? session?.context?.interview_import;
 

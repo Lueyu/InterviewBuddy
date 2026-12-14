@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useState } from "react";
 import { normalizeError } from "../../api/client";
 import {
   buildVerifiedPairingCommands,
@@ -7,6 +7,8 @@ import {
   type PairedDeviceItem,
   type StartPairingResponse,
 } from "../../api/devices";
+import { invalidateDeviceState, useAppQuery, useOptionalQueryClient } from "../../query/client";
+import { devicesListQuery } from "../../query/keys";
 import { useLocale } from "../../i18n";
 import { OsCommandTerminal } from "../../public/PublicChrome";
 import { resolveServerOrigin } from "../../public/editorialTheme";
@@ -20,37 +22,23 @@ export function DevicesPanel() {
   const english = useLocale() === "en";
   const label = (zh: string, en: string) => (english ? en : zh);
 
-  const [devices, setDevices] = useState<PairedDeviceItem[]>([]);
-  const [loading, setLoading] = useState(true);
+  const queryClient = useOptionalQueryClient();
+  const devicesQuery = useAppQuery(devicesListQuery());
+  const devices: PairedDeviceItem[] = devicesQuery.data?.items ?? [];
+  const loading = devicesQuery.isPending && !devicesQuery.data;
   const [busy, setBusy] = useState(false);
   const [byokConsent, setByokConsent] = useState(true);
   const [pairing, setPairing] = useState<StartPairingResponse | null>(null);
   const [pendingRevokeId, setPendingRevokeId] = useState<number | null>(null);
-  const [error, setError] = useState<ErrorLike>(null);
+  const [actionError, setActionError] = useState<ErrorLike>(null);
+  const error: ErrorLike = actionError ?? (devicesQuery.error ? normalizeError(devicesQuery.error) : null);
+  const setError = setActionError;
 
-  const loadAll = useCallback(async (signal?: AbortSignal) => {
-    setLoading(true);
-    setError(null);
-    try {
-      const devRes = await devicesApi.list(signal);
-      if (signal?.aborted) return;
-      setDevices(devRes.items ?? []);
-    } catch (err) {
-      if (!signal?.aborted) {
-        setError(normalizeError(err));
-      }
-    } finally {
-      if (!signal?.aborted) {
-        setLoading(false);
-      }
-    }
-  }, []);
-
-  useEffect(() => {
-    const ac = typeof AbortController !== "undefined" ? new AbortController() : undefined;
-    void loadAll(ac?.signal);
-    return () => ac?.abort();
-  }, [loadAll]);
+  const loadAll = async () => {
+    setActionError(null);
+    invalidateDeviceState(queryClient);
+    await devicesQuery.refetch();
+  };
 
   async function handleStartPairing() {
     setBusy(true);

@@ -1,7 +1,9 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { api, normalizeError, type StructuredError } from "../../api/client";
 import { sanitizeReviewAnswer } from "../../lib/sanitizeReviewAnswer";
+import { useAppQuery } from "../../query/client";
+import { queryKeys } from "../../query/keys";
 import { ErrorNotice, type ErrorLike } from "../kit/ErrorNotice";
 import { UnifiedProse } from "../kit/UnifiedProse";
 import arrow from "./assets/arrow.svg";
@@ -209,47 +211,38 @@ export function Reference({
 }
 
 export function useRead<T>(path: string | null, interval = 0) {
-  const [state, setState] = useState<{
-    path: string | null;
-    data?: T;
-    error?: string;
-    errorDetail?: StructuredError | null;
-    loading: boolean;
-  }>();
-  const [revision, setRevision] = useState(0);
-  const reload = useCallback(() => setRevision((value) => value + 1), []);
-  useEffect(() => {
-    if (!path) return;
-    let active = true;
-    let timer: number;
-    async function fetchData(url: string) {
-      try {
-        const data = await api.get<T>(url);
-        if (active) setState({ path: url, data, loading: false });
-      } catch (error) {
-        if (active)
-          setState((previous) => ({
-            path: url,
-            data: previous?.path === url ? previous?.data : undefined,
-            error: errorText(error),
-            errorDetail: normalizeError(error, errorText(error)),
-            loading: false,
-          }));
-      } finally {
-        if (active && interval) timer = window.setTimeout(() => void fetchData(url), interval);
-      }
+  const query = useAppQuery<T>({
+    queryKey: queryKeys.resource(path ?? "__disabled__"),
+    queryFn: ({ signal }) => api.get<T>(path!, signal),
+    enabled: Boolean(path),
+    refetchInterval: interval > 0 ? interval : false,
+  });
+
+  const { refetch } = query;
+  const reload = useCallback(() => {
+    if (path) {
+      void refetch();
     }
-    void fetchData(path);
-    return () => {
-      active = false;
-      window.clearTimeout(timer);
+  }, [path, refetch]);
+
+  if (!path) {
+    return {
+      data: undefined as T | undefined,
+      error: undefined as string | undefined,
+      errorDetail: undefined as StructuredError | null | undefined,
+      loading: false,
+      reload,
     };
-  }, [path, revision, interval]);
+  }
+
+  const errMsg = query.error ? errorText(query.error) : undefined;
+  const errDetail = query.error ? normalizeError(query.error, errMsg) : undefined;
 
   return {
-    ...(state?.path === path
-      ? state
-      : { data: undefined, error: undefined, errorDetail: undefined, loading: !!path }),
+    data: query.data,
+    error: errMsg,
+    errorDetail: errDetail,
+    loading: query.isPending,
     reload,
   };
 }

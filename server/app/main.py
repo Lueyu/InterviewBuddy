@@ -48,6 +48,7 @@ from app.api.v1 import (
     knowledge,
     learning,
     learning_feedback,
+    library,
     mcp_http,
     memory,
     model_registry,
@@ -281,6 +282,7 @@ app.include_router(onboarding.router, prefix="/api/v1")
 for router in (study_chat.router, study_notes.router, study_practice.router, dashboard.router, benchmark.router, profile.router, exams.router, bank.router, learning.router, memory.router, observatory.router, ops.router, settings.router, projects.router, telemetry.router):
     app.include_router(router, prefix="/api/v1")
 app.include_router(podcasts.router, prefix="/api/v1")
+app.include_router(library.router, prefix="/api/v1")
 app.include_router(knowledge.router, prefix="/api/v1")
 app.include_router(question_generation.router, prefix="/api/v1")
 app.include_router(project_analysis.router, prefix="/api/v1")
