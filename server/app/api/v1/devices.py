@@ -492,6 +492,7 @@ async def device_outbound_ws_endpoint(websocket: WebSocket) -> None:
                 "type": "welcome",
                 "device_id": dev_id,
                 "workspace_id": ws_id,
+                "connection_epoch": conn.connection_epoch,
                 "server_ts_ms": int(time.time() * 1000),
             }
         )
@@ -556,6 +557,10 @@ async def device_outbound_ws_endpoint(websocket: WebSocket) -> None:
                 await _send_json({"type": "models_sync_ack", "models_count": cnt})
             elif mtype == "ask_approval_request":
                 hub.register_ask_approval(dev_id, msg)
+            elif mtype == "ask_approval_ack":
+                hub.handle_approval_ack(dev_id, msg)
+            elif mtype == "ask_approval_executed":
+                hub.handle_approval_executed(dev_id, msg)
             elif mtype == "plugins_sync":
                 try:
                     cnt = hub.handle_plugins_sync(

@@ -1,6 +1,6 @@
 import { useEffect, useState, type RefObject } from "react";
 import { Link } from "react-router-dom";
-import { FileArchive, FolderOpen, Image as ImageIcon, ShieldAlert, X } from "lucide-react";
+import { FileArchive, FolderOpen, Image as ImageIcon, X } from "lucide-react";
 import {
   authApi,
   fetchDomainPacksCatalog,
@@ -252,11 +252,11 @@ export function AddContextPopover({
               {effectiveRepoScan
                 ? label("本地文件 · 文件夹授权 · 图片", "Local Files · Folder Access · Images")
                 : label(
-                    "案例文稿 · NDA 脱敏上传 · Exhibit 截图",
-                    "Case Decks · NDA Redaction · Exhibit Screenshots",
+                    "案例文稿 · PPTX / PDF · Exhibit 截图",
+                    "Case Decks · PPTX / PDF · Exhibit Screenshots",
                   )}
             </strong>
-            <small>{label("仅会话只读访问，不落盘敏感文件", "Session-scoped read-only")}</small>
+            <small>{label("仅会话只读访问", "Session-scoped read-only")}</small>
           </div>
 
           <div className="cp-ctx-local-grid">
@@ -280,8 +280,8 @@ export function AddContextPopover({
                 <small>
                   {effectivePptxRedaction || effectiveCaseExhibit
                     ? label(
-                        "PPTX · PDF · DOCX · MD（支持 NDA 脱敏）",
-                        "PPTX · PDF · DOCX · MD (NDA ready)",
+                        "PPTX · PDF · DOCX · MD（选择后直接解析）",
+                        "PPTX · PDF · DOCX · MD (Direct upload)",
                       )
                     : "PDF · DOCX · MD · TXT · ZIP"}
                 </small>
@@ -313,23 +313,6 @@ export function AddContextPopover({
                   </small>
                 </span>
               </button>
-            )}
-
-            {effectivePptxRedaction && (
-              <Link
-                to="/library/projects"
-                className="cp-ctx-upload-btn"
-                data-testid="ctx-open-nda-upload"
-                onClick={onClose}
-              >
-                <ShieldAlert size={16} aria-hidden="true" />
-                <span>
-                  <strong>{label("PPTX / PDF 脱敏导入", "NDA Deck Redaction")}</strong>
-                  <small>
-                    {label("自定义客户名/金额替换并零落盘解析", "Custom find/replace & RAM-only")}
-                  </small>
-                </span>
-              </Link>
             )}
 
             <button

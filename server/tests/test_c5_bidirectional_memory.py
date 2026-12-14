@@ -588,6 +588,47 @@ async def test_chat_e2e_extract_confirm_conflict_supersede_and_withdraw(monkeypa
         sys_text = str((body.get("messages") or [{}])[0].get("content") or "")
         user_text = str((body.get("messages") or [{}])[-1].get("content") or "")
 
+        # Post-turn Memory 2.0 consolidator call
+        if "Memory 2.0 curator" in sys_text:
+            parsed_in = json.loads(user_text)
+            u_turn = str(parsed_in.get("user_turn") or "")
+            existing = parsed_in.get("existing_active_memories") or []
+            if "北京 Java" in u_turn:
+                return _json_completion(
+                    {
+                        "operations": [
+                            {
+                                "action": "ADD",
+                                "mtype": "CareerGoal",
+                                "tier": "long_term",
+                                "content": "求职目标岗位是北京 Java 后端开发工程师",
+                                "slot_key": "career_target_role",
+                                "importance": 0.94,
+                                "reason": "提取初始目标岗位",
+                            }
+                        ]
+                    }
+                )
+            if "上海 AI Agent" in u_turn:
+                target_id = existing[0]["id"] if existing else None
+                return _json_completion(
+                    {
+                        "operations": [
+                            {
+                                "action": "UPDATE" if target_id else "ADD",
+                                "mtype": "CareerGoal",
+                                "tier": "long_term",
+                                "content": "最新目标岗位已调整为上海 AI Agent 研发工程师",
+                                "slot_key": "career_target_role",
+                                "target_memory_id": target_id,
+                                "importance": 0.95,
+                                "reason": "用户显式更正目标岗位",
+                            }
+                        ]
+                    }
+                )
+            return _json_completion({"operations": []})
+
         # Post-turn structured extraction call
         if "memory_extract_v2" in sys_text:
             if "北京 Java" in user_text:
@@ -667,7 +708,7 @@ async def test_chat_e2e_extract_confirm_conflict_supersede_and_withdraw(monkeypa
             assert reply is not None and reply.status == "completed"
             return reply
 
-        # Turn 1: User declares initial career goal -> autonomously saved as ACTIVE (Sub-project B)
+        # Turn 1: Implicit career goal lands safely as CANDIDATE (never silent ACTIVE), then user confirms it
         reply1 = await _run_turn("c5-t1", "我的求职目标岗位是北京 Java 后端开发工程师。")
         assert reply1.coach["trace"]["memory_context"]["injected_count"] == 0
 
@@ -675,9 +716,13 @@ async def test_chat_e2e_extract_confirm_conflict_supersede_and_withdraw(monkeypa
         assert len(mem_list_1) == 1
         mem1 = mem_list_1[0]
         assert mem1["mtype"] == "CareerGoal"
-        assert mem1["status"] == "ACTIVE"
+        assert mem1["status"] == "CANDIDATE"
         assert mem1["supersedes_id"] is None
         assert "北京 Java" in mem1["content"]
+
+        # Confirm candidate so it becomes ACTIVE for subsequent turns
+        conf1 = await confirm_memory(mem1["id"], ws=test_workspace, session=db_session)
+        assert conf1["status"] == "ACTIVE"
 
         # Turn 2a: Off-topic pure technical question in a fresh session must NOT bleed unrelated CareerGoal
         reply2_off = await _run_turn("c5-t2-off", "帮我讲讲什么是幂等键？")

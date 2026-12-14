@@ -135,19 +135,57 @@ _VISUAL_TOOLS_SCHEMAS: list[dict[str, Any]] = []
 _VISUAL_VALIDATOR: Callable[..., tuple[dict[str, Any] | None, str | None]] | None = None
 _MAX_VISUAL_BLOCKS: int = 2
 _DEFAULT_CATALOG_BOOTSTRAPPED = False
+_BOOTSTRAPPING_TOOLS = False
+_TOOLS_BOOTSTRAPPER: Callable[[], None] | None = None
 
 
 def _pkg():
     return sys.modules[__package__]
 
 
-def ensure_default_tools_bootstrapped() -> None:
-    global _DEFAULT_CATALOG_BOOTSTRAPPED
-    if _DEFAULT_CATALOG_BOOTSTRAPPED:
-        return
-    _DEFAULT_CATALOG_BOOTSTRAPPED = True
-    mod = importlib.import_module("app.entrypoints.agent_tools_catalog")
-    mod.register_default_agent_tools()
+def register_tools_bootstrapper(loader: Callable[[], None]) -> None:
+    """Register the entrypoint-owned default tools catalog bootstrapper (DI boundary)."""
+    global _TOOLS_BOOTSTRAPPER
+    if not callable(loader):
+        raise ValueError("Tools bootstrapper must be callable")
+    _TOOLS_BOOTSTRAPPER = loader
+
+
+def has_tools_bootstrapper() -> bool:
+    return _TOOLS_BOOTSTRAPPER is not None
+
+
+def reset_tools_bootstrap_state(*, clear_bootstrapper: bool = False) -> None:
+    """Reset tool bootstrap flags (used by isolated cold-start tests)."""
+    global _DEFAULT_CATALOG_BOOTSTRAPPED, _BOOTSTRAPPING_TOOLS, _TOOLS_BOOTSTRAPPER
+    _DEFAULT_CATALOG_BOOTSTRAPPED = False
+    _BOOTSTRAPPING_TOOLS = False
+    if clear_bootstrapper:
+        _TOOLS_BOOTSTRAPPER = None
+
+
+def ensure_default_tools_bootstrapped(*, strict: bool = False) -> bool:
+    """Run entrypoint-registered tool catalog assembly once after package initialization completes."""
+    global _DEFAULT_CATALOG_BOOTSTRAPPED, _BOOTSTRAPPING_TOOLS
+    if _DEFAULT_CATALOG_BOOTSTRAPPED or _BOOTSTRAPPING_TOOLS:
+        return _DEFAULT_CATALOG_BOOTSTRAPPED
+    pkg = sys.modules.get(__package__)
+    if pkg is None or not hasattr(pkg, "__all__"):
+        return False
+    if _TOOLS_BOOTSTRAPPER is None:
+        if strict:
+            raise RuntimeError(
+                "Default agent tools bootstrapper is not registered; "
+                "assemble tools from an entrypoint (main, worker, or mcp_stdio) first."
+            )
+        return False
+    _BOOTSTRAPPING_TOOLS = True
+    try:
+        _TOOLS_BOOTSTRAPPER()
+        _DEFAULT_CATALOG_BOOTSTRAPPED = True
+        return True
+    finally:
+        _BOOTSTRAPPING_TOOLS = False
 
 
 def register_read_only_tools(specs: Sequence[AgentToolSpec]) -> None:

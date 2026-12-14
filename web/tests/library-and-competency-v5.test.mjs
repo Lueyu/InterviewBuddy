@@ -571,22 +571,18 @@ test("Projects removes manual ProjectForm modal and supports URL scan, ephemeral
     { url: "https://github.com/example/agentops", acknowledge_source_transfer: false },
   ]);
 
-  // Ephemeral upload now requires explicit PrivacyRedactionModal confirmation
+  // Ephemeral upload sends the selected file directly without any NDA redaction modal
   const fileInput = view.root.findByProps({ "data-testid": "project-ephemeral-file" });
   const fakeZip = new File(["PK"], "portfolio.zip", { type: "application/zip" });
   await act(async () => {
     fileInput.props.onChange({ target: { files: [fakeZip] } });
     await flush();
   });
-  assert.equal(calls.upload.length, 0);
-  assert.ok(view.root.findByProps({ "data-testid": "privacy-redaction-modal" }));
-  await act(async () => {
-    view.root.findByProps({ "data-testid": "privacy-redaction-confirm" }).props.onClick();
-    await flush();
-  });
+  assert.equal(view.root.findAllByProps({ "data-testid": "privacy-redaction-modal" }).length, 0);
+  assert.equal(calls.upload.length, 1);
   assert.equal(calls.upload[0][0], "/projects/scan-ephemeral-upload");
   assert.equal(calls.upload[0][1].has("redaction_map"), false);
-  assert.notEqual(calls.upload[0][1].get("file")?.name, "portfolio.zip");
+  assert.equal(calls.upload[0][1].get("file")?.name, "portfolio.zip");
 
   // Resync button on URL-backed project
   await act(async () => {

@@ -26,6 +26,7 @@ async def test_latest_seed_target_version_is_selected_without_multiple_rows_fail
     for number in range(3):
         db_session.add(Evidence(workspace_id=test_workspace.id, skill_id=skill.id, short_code='TV-' + uuid4().hex[:12],
             kind='EXAM_ANSWER', title='Explicit scored fixture', meta={'assessed': True,
+                'independent': True, 'assistance': {},
                 'question_id':number + 1, 'canonical_question_id':number + 1, 'exam_id':1,
                 'exam_question_id':number + 1, 'judge_version':'judge-v2', 'validation_status':'VALID',
                 'score':4, 'max_points':5}))

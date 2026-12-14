@@ -16,9 +16,11 @@ from app.domains.config_control.audit import record_config_audit
 from app.domains.learning.delivery_habits import peek_retired_habit_notices
 from app.domains.learning.profile_card import build_profile_card
 from app.domains.study.jd_battleground import build_jd_battleground_card
-from app.models import StudySession
+from app.domains.study.source_verification import sanitize_block_code_provenance, verify_evidence_anchors
+from app.models import StudyMessage, StudySession
 
 MAX_AUTO_RETAKE_CARDS_PER_SESSION = 3
+AUTO_RETAKE_COUNTED_IDS_KEY = "auto_retake_counted_message_ids"
 
 DUAL_MODE_COACH_CONTRACT_ZH = """<digital_twin_coach_contract>
 你在学习与练习对话中严格执行双模式切换：
@@ -156,11 +158,13 @@ def validate_coach_retake_card(
     coach_feedback: str = "on",
     auto_retake_count: int = 0,
     force_retake: bool = False,
+    trusted_user_expand: bool = False,
     enforce_user_quote: bool = True,
     position: int = 0,
+    sources: list[dict[str, Any]] | None = None,
 ) -> tuple[dict[str, Any] | None, str | None]:
-    """Validate & sanitize coach_retake_card payload against strict anti-hallucination rules."""
-    is_forced = bool(force_retake or payload.get("force_retake"))
+    """Validate & sanitize coach_retake_card payload; untrusted payload force_retake flags are ignored."""
+    is_forced = bool(trusted_user_expand or force_retake)
     if not is_forced:
         if str(coach_feedback or "on").strip().lower() == "off":
             return None, None
@@ -171,7 +175,13 @@ def validate_coach_retake_card(
     if not points:
         return None, "coach_retake_card requires at least 1 content point"
 
-    anchors = [str(a).strip() for a in (payload.get("evidence_anchors") or []) if str(a).strip()][:6]
+    raw_anchors = [str(a).strip() for a in (payload.get("evidence_anchors") or []) if str(a).strip()][:6]
+    if sources is not None:
+        verification = verify_evidence_anchors(raw_anchors, sources)
+        anchors = verification["resolved_anchors"]
+    else:
+        verification = verify_evidence_anchors(raw_anchors, [])
+        anchors = raw_anchors
     raw_script = str(payload.get("script_90s") or "").strip()
     script_90s: str | None = raw_script if (raw_script and len(anchors) >= 1) else None
 
@@ -198,7 +208,14 @@ def validate_coach_retake_card(
         "id": str(payload.get("id") or f"b{position + 1}"), "type": "coach_retake_card", "tool": "render_visual",
         "layout": str(payload.get("layout") or "compact"), "title": title, "summary": summary,
         "card_type": "coach_retake_card", "content_points": points, "script_90s": script_90s,
-        "evidence_anchors": anchors, "delivery_issue": clean_issue, "force_retake": is_forced,
+        "evidence_anchors": anchors,
+        "verified_anchors": verification["verified_anchors"],
+        "anchor_metadata": verification["anchor_metadata"],
+        "code_evidence_anchors": verification["code_evidence_anchors"],
+        "verified_code_anchors": verification["verified_code_anchors"],
+        "has_code_evidence": verification["has_code_evidence"],
+        "source_badge": verification["source_badge"],
+        "delivery_issue": clean_issue, "force_retake": is_forced,
         "covered_mode_available": bool(payload.get("covered_mode_available", True)),
     }, None
 
@@ -225,11 +242,13 @@ def validate_coach_retake_visual_call(
     ctx_src: dict[str, Any] = next(
         (s for s in (sources or ()) if isinstance(s, dict) and s.get("kind") in ("coach_context", "turn_context")), {}
     )
+    trusted_expand = bool(ctx_src.get("trusted_user_expand") is True)
     cleaned, err = validate_coach_retake_card(
         raw, user_answer=str(ctx_src.get("user_answer") or ""), pack_id=str(ctx_src.get("pack_id") or "ai-engineering"),
         coach_feedback=str(ctx_src.get("coach_feedback") or "on"), auto_retake_count=int(ctx_src.get("auto_retake_count") or 0),
-        force_retake=bool(ctx_src.get("force_retake") or raw.get("force_retake")),
+        force_retake=trusted_expand, trusted_user_expand=trusted_expand,
         enforce_user_quote=bool(ctx_src), position=position,
+        sources=list(sources or ()),
     )
     return (None, err or "suppressed") if (err or cleaned is None) else (cleaned, None)
 
@@ -277,6 +296,7 @@ async def load_twin_session_pins(
     response_language: str | None = None,
     trace: dict[str, Any] | None = None,
     question: str = "",
+    trusted_user_expand: bool = False,
 ) -> dict[str, Any]:
     """Load or freeze session-1 authored_agent_md, pinned_profile_card, and coach flags."""
     from app.platform.i18n.generation import saved_language
@@ -309,11 +329,16 @@ async def load_twin_session_pins(
 
     coach_feedback = str(sess_ctx.get("coach_feedback") or "on").strip().lower()
     norm_fb = "off" if coach_feedback == "off" else "on"
-    auto_cnt = int(sess_ctx.get("auto_retake_cards_count") or 0)
+    counted_ids = {
+        int(x) for x in (sess_ctx.get(AUTO_RETAKE_COUNTED_IDS_KEY) or ())
+        if isinstance(x, int) and not isinstance(x, bool)
+    }
+    auto_cnt = max(int(sess_ctx.get("auto_retake_cards_count") or 0), len(counted_ids))
     if isinstance(trace, dict):
         trace["coach_context"] = {
             "kind": "coach_context", "user_answer": question, "pack_id": pack_id,
             "coach_feedback": norm_fb, "auto_retake_count": auto_cnt,
+            "trusted_user_expand": bool(trusted_user_expand),
         }
     return {
         "authored_agent_md": str(authored_agent_md or ""),
@@ -323,6 +348,43 @@ async def load_twin_session_pins(
         "coach_feedback": norm_fb,
         "auto_retake_cards_count": auto_cnt,
     }
+
+
+async def record_persisted_auto_retake_card(
+    session_factory: Any,
+    *,
+    session_id: int,
+    message_id: int,
+) -> tuple[int, bool]:
+    """Atomically increment session auto_retake_cards_count once per persisted completed message (idempotent)."""
+    async with session_factory() as db:
+        msg = await db.scalar(
+            select(StudyMessage).where(StudyMessage.id == int(message_id), StudyMessage.session_id == int(session_id))
+        )
+        if msg is not None and msg.status != "completed":
+            row_cur = await db.get(StudySession, int(session_id))
+            cur_ctx = dict(row_cur.context or {}) if (row_cur and isinstance(row_cur.context, dict)) else {}
+            return int(cur_ctx.get("auto_retake_cards_count") or 0), False
+        srow = await db.scalar(select(StudySession).where(StudySession.id == int(session_id)).with_for_update())
+        if srow is None:
+            return 0, False
+        ctx_map = dict(srow.context or {}) if isinstance(srow.context, dict) else {}
+        counted = [
+            int(x) for x in (ctx_map.get(AUTO_RETAKE_COUNTED_IDS_KEY) or ())
+            if isinstance(x, int) and not isinstance(x, bool)
+        ]
+        cur_cnt = max(int(ctx_map.get("auto_retake_cards_count") or 0), len(set(counted)))
+        if int(message_id) in set(counted):
+            return cur_cnt, False
+        next_counted = [*counted, int(message_id)]
+        next_cnt = max(cur_cnt + 1, len(set(next_counted)))
+        srow.context = {
+            **ctx_map,
+            "auto_retake_cards_count": next_cnt,
+            AUTO_RETAKE_COUNTED_IDS_KEY: next_counted[-64:],
+        }
+        await db.commit()
+        return next_cnt, True
 
 
 async def load_twin_turn_tail_context(
@@ -457,6 +519,7 @@ __all__ = [
     "JdBattlegroundCardArgs", "MAX_AUTO_RETAKE_CARDS_PER_SESSION", "SESSION_COACH_FEEDBACK_SETTING",
     "append_twin_prefix_and_directives", "append_twin_prefix_parts", "append_twin_turn_directives",
     "apply_device_status_context", "build_jd_battleground_card", "load_twin_session_pins",
-    "load_twin_turn_tail_context", "validate_coach_retake_card", "validate_coach_retake_visual_call",
-    "validate_jd_battleground_visual_call",
+    "load_twin_turn_tail_context", "record_persisted_auto_retake_card", "sanitize_block_code_provenance",
+    "validate_coach_retake_card", "validate_coach_retake_visual_call", "validate_jd_battleground_visual_call",
+    "verify_evidence_anchors",
 ]

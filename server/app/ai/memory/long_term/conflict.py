@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
 import re
-from typing import Any
+from typing import Any, Literal
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -43,19 +43,25 @@ _QUESTION_FORM_RE = re.compile(
     re.I,
 )
 
+_GRILL_HEADER_RE = re.compile(r"^\[Grill 场景[^\n]*\]\s*")
+
 _SELF_SIGNAL_RE = re.compile(
     r"(?:我叫|我是[\u4e00-\u9fffA-Za-z0-9_·-]{1,24}|本人是|这个系统的?(?:开发者|作者|负责人|维护者)|"
     r"我(?:现在|目前|当前|一直|其实|想|希望|计划|准备|正在|主要|平时|喜欢|偏好|习惯|不想|希望你|最近|近期|这周|这两周|"
     r"不太?(?:会|懂|熟)|没(?:学|用|接触)过|负责|主导|独立)|"
     r"(?:最近|近期|这周|这两周|本周|接下来)(?:[一二两三几\d]{0,2}[天周月])?(?:我在|我准备|在准备|在做|重点|主要)|"
-    r"以后(?:回答|回复|讲解|沟通)?(?:请|都|直接|不要|别)|回答时请|回复时请|直接给(?:架构|代码|结论)|少说客套|别说套话|"
+    r"(?:以后|之后|后续)(?:回答|回复|讲解|沟通|聊|交流)?(?:请|都|一律|尽量|直接|不要|别)|回答时请|回复时请|讲解时请|"
+    r"直接给(?:架构|代码|结论)|少说客套|别说套话|不要复述(?:需求|问题)|"
     r"我的(?:名字|身份|角色|背景|目标|求职|岗位|方向|城市|薪资|偏好|习惯|薄弱|短板|职责|分工|项目)|"
-    r"更正一下|纠正一下|别按|不要按|不用按|不要套用|别提我的|别讲我|不是问|我不是要|跟.{0,12}无关|"
-    r"记住我|记住这|帮我记住|补充一下我的|我们项目(?:选了|用了|决定|采用|改成)|面试官(?:反馈|建议我|说我)|"
+    r"更正一下|纠正一下|帮我更正|帮我纠正|别按|不要按|不用按|不要套用|别提我的|别讲我|不是问|我不是要|跟.{0,12}无关|"
+    r"记住|帮我记(?:一下|住|下来)?|请记(?:一下|住)|记一下|写入记忆|存到记忆|保存到记忆|补充一下我的|"
+    r"忘掉|忘记.{0,12}(?:目标|背景|记忆|偏好|规则|身份)|遗忘|删掉这条记忆|删除.{0,8}记忆|别记|不要记|"
+    r"我们项目(?:选了|用了|决定|采用|改成)|面试官(?:反馈|建议我|说我)|"
     r"\b(?:my\s+name\s+is|i\s+am\s+(?:the\s+)?(?:developer|author|creator|owner|maintainer|engineer)|"
     r"my\s+(?:target\s+role|goal|preference|responsibility|weakness|role|focus)|"
     r"i\s+(?:prefer|am\s+targeting|am\s+aiming\s+for|work\s+on|am\s+working\s+on|am\s+responsible\s+for)|"
-    r"remember\s+(?:that|me)|always\s+respond|correction:))",
+    r"remember\s+(?:that|me|this|my)|please\s+remember|save\s+(?:this\s+)?to\s+memory|"
+    r"forget\s+(?:that|my|about|this)|always\s+(?:reply|respond|answer)|from\s+now\s+on|correction:))",
     re.I,
 )
 
@@ -64,84 +70,23 @@ _USER_OVERRIDE_SIGNAL_RE = re.compile(
     re.I,
 )
 
-# Offline-only 3-tier autonomous consolidator fallback cues (C8 structured pipeline uses extractor.py + nli_resolver.py)
-_OFFLINE_TIER_FALLBACKS: tuple[tuple[str, float, re.Pattern[str]], ...] = (
-    (
-        "Identity",
-        0.95,
-        re.compile(
-            r"(?:(?:我叫|本人是|我的名字是)[\u4e00-\u9fffA-Za-z0-9_·-]{1,24}|"
-            r"我是[\u4e00-\u9fffA-Za-z0-9_·-]{1,24}(?:[，,、]|$|\s|的?(?:开发者|作者|负责人|工程师|架构师|学生|产品|面试者|创始人|维护者))|"
-            r"(?:这个|本|InterviewBuddy|CareerPilot)系统的?(?:开发者|作者|负责人|维护者|架构师)|"
-            r"\b(?:my\s+name\s+is|i\s+am\s+(?:the\s+)?(?:developer|creator|author|owner|maintainer|founder))\b)",
-            re.I,
-        ),
-    ),
-    (
-        "StandingRule",
-        0.92,
-        re.compile(
-            r"(?:(?:以后|之后|后续|平时)(?:回答|回复|讲解|沟通)?(?:请|都|尽量|一律)?(?:直接|不要|别|用|按|保持)|"
-            r"(?:回答|回复)直接给(?:架构|代码|结论)|少说客套|别说套话|不要复述(?:需求|问题)|"
-            r"\b(?:always\s+(?:reply|respond|answer)|keep\s+answers?\s+concise|no\s+fluff)\b)",
-            re.I,
-        ),
-    ),
-    (
-        "WorkingFocus",
-        0.87,
-        re.compile(
-            r"(?:(?:最近|近期|这周|这两周|本周|接下来)(?:[一二两三几\d]{0,2}[天周月])?(?:我在|我准备|在准备|在做|重点|主要|要搞定|正在)|"
-            r"(?:当前|目前)正在(?:重构|打磨|开发|备战|刷|排查|攻克)|"
-            r"\b(?:this\s+week|recently|currently\s+working\s+on|focusing\s+on\s+for\s+the\s+next)\b)",
-            re.I,
-        ),
-    ),
-    (
-        "CareerGoal",
-        0.88,
-        re.compile(
-            r"(?:我的?(?:求职)?目标(?:岗位|方向|城市|公司)?|(?:想|希望|准备|计划|正在)(?:冲刺|应聘|求职|面|转岗|去|成为)|"
-            r"目标(?:岗位|职位|方向|公司|薪资|总包)|\b(?:my\s+(?:target\s+role|career\s+goal)|aiming\s+for|targeting\s+role)\b)",
-            re.I,
-        ),
-    ),
-    (
-        "ProjectDecision",
-        0.86,
-        re.compile(
-            r"(?:(?:项目里?|在项目中|这块)?我(?:主要)?(?:负责|主导|维护)|我的职责是|不是我(?:写的|负责)|"
-            r"我们(?:项目)?(?:选了|用了|决定|采用|换成)|架构上(?:我们)?(?:选择|决定|改成)|"
-            r"\b(?:my\s+responsibility|i\s+own(?:ed)?|we\s+chose|our\s+architecture\s+uses)\b)",
-            re.I,
-        ),
-    ),
-    (
-        "Preference",
-        0.84,
-        re.compile(
-            r"(?:我(?:比较)?(?:喜欢|偏好|习惯|希望你|不想让你)|回答时请|讲解时(?:请|最好)|别给我.*八股|"
-            r"\b(?:i\s+prefer|please\s+always\s+explain)\b)",
-            re.I,
-        ),
-    ),
-    (
-        "KnowledgeGapSignal",
-        0.80,
-        re.compile(
-            r"(?:我对.{1,24}(?:不太?(?:懂|熟|会)|很薄弱|总是搞混|没用过)|我的薄弱(?:点|项|环节)是|"
-            r"\b(?:my\s+weak(?:ness|\s+spot)\s+is|i\s+struggle\s+with)\b)",
-            re.I,
-        ),
-    ),
-    (
-        "Feedback",
-        0.82,
-        re.compile(
-            r"(?:面试官(?:反馈|评价|指出|建议我|说我)|一面的?反馈是|二面的?反馈是|\binterviewer\s+feedback\b)",
-            re.I,
-        ),
-    ),
+_EXPLICIT_CORRECTION_OR_FORGET_RE = re.compile(
+    r"(?:更正一下|纠正一下|更正[:：]|纠正[:：]|帮我更正|帮我纠正|改一下记忆|更新一下我的(?:记忆|档案|背景|目标)|"
+    r"别按|不要按|不用按|不要套用|别提我的|别讲我|不是问|我不是要|跟.{0,12}无关|"
+    r"忘掉|遗忘|删掉(?:这条|那条|我的)?记忆|删除(?:这条|那条|我的)?记忆|别再?记|不要再?记|取消记住|"
+    r"忘记(?:我之前的?|之前|原来的?|旧的?)|"
+    r"\b(?:correction:|correct\s+that|forget\s+(?:that|my|about|this)|"
+    r"(?:remove|delete)\s+(?:this|that|my)\s+memory|don't\s+remember|stop\s+remembering|update\s+my\s+(?:memory|profile))\b)",
+    re.I,
+)
+
+_EXPLICIT_MEMORY_COMMAND_RE = re.compile(
+    r"(?:记住|帮我记(?:一下|住|下来)?|请记(?:一下|住)|记一下|记录一下我的|写入记忆|存到记忆|保存到记忆|补充一下我的|"
+    r"(?:以后|之后|后续)(?:回答|回复|讲解|沟通|聊|交流)?(?:请|都|一律|尽量|直接|不要|别)|"
+    r"回答时请|回复时请|讲解时请|直接给(?:架构|代码|结论)|少说客套|别说套话|不要复述(?:需求|问题)|"
+    r"\b(?:remember\s+(?:that|me|this|my)|please\s+remember|save\s+(?:this\s+)?to\s+memory|note\s+that\s+i|"
+    r"always\s+(?:reply|respond|answer)|from\s+now\s+on|keep\s+answers?\s+concise|no\s+fluff)\b)",
+    re.I,
 )
 
 _IMPORTANCE_BY_TYPE: dict[str, float] = {
@@ -270,21 +215,41 @@ def _default_rank_memories(rows: Sequence[MemoryItem], query: str) -> list[tuple
     return rank_memories_hybrid(rows, query)
 
 
-def has_durable_memory_signal(user_text: str) -> bool:
-    """Fast deterministic gate avoiding extraction overhead on pure technical questions."""
-    text = (user_text or "").strip()
+def _strip_grill_header(user_text: str) -> str:
+    return _GRILL_HEADER_RE.sub("", (user_text or "").strip()).strip()
+
+
+def has_explicit_correction_or_forget_command(user_text: str) -> bool:
+    """Return True when the user explicitly instructs a correction or forget operation."""
+    text = _strip_grill_header(user_text)
+    return len(text) >= 4 and bool(_EXPLICIT_CORRECTION_OR_FORGET_RE.search(text))
+
+
+def has_explicit_memory_command(user_text: str) -> bool:
+    """Return True when the user explicitly asks to remember, correct, forget, or set a standing rule."""
+    text = _strip_grill_header(user_text)
     if len(text) < 4:
         return False
+    return bool(_EXPLICIT_CORRECTION_OR_FORGET_RE.search(text) or _EXPLICIT_MEMORY_COMMAND_RE.search(text))
+
+
+def has_durable_memory_signal(user_text: str) -> bool:
+    """Fast deterministic gate avoiding extraction overhead on pure technical questions."""
+    text = _strip_grill_header(user_text)
+    if len(text) < 4:
+        return False
+    if has_explicit_memory_command(text):
+        return True
     if _QUESTION_FORM_RE.search(text) and not _SELF_SIGNAL_RE.search(text):
         return False
     return bool(_SELF_SIGNAL_RE.search(text))
 
 
 def is_pure_study_question(user_text: str) -> bool:
-    text = (user_text or "").strip()
+    text = _strip_grill_header(user_text)
     if not text:
         return True
-    if _USER_OVERRIDE_SIGNAL_RE.search(text):
+    if _USER_OVERRIDE_SIGNAL_RE.search(text) or has_explicit_memory_command(text):
         return False
     raw_clauses = [c.strip() for c in re.findall(r"[^。！？!\n；;]+[。！？!\n；;]?", text) if c and c.strip()]
     if not raw_clauses:
@@ -292,32 +257,26 @@ def is_pure_study_question(user_text: str) -> bool:
     return all(_QUESTION_FORM_RE.search(c) for c in raw_clauses)
 
 
+def classify_memory_turn_intent(
+    user_text: str,
+) -> Literal["none", "implicit", "explicit", "explicit_correction"]:
+    """Separate explicit memory commands from casual/implicit chat turns and pure study questions."""
+    text = _strip_grill_header(user_text)
+    if len(text) < 4:
+        return "none"
+    if has_explicit_correction_or_forget_command(text):
+        return "explicit_correction"
+    if has_explicit_memory_command(text):
+        return "explicit"
+    if is_pure_study_question(text) or not has_durable_memory_signal(text):
+        return "none"
+    return "implicit"
+
+
 def extract_turn_candidates_deterministic(user_text: str) -> list[dict[str, Any]]:
-    """Offline fallback extractor used only when autonomous consolidator has no live LLM."""
-    text = (user_text or "").strip()
-    if not has_durable_memory_signal(text):
-        return []
-    raw_clauses = [c.strip() for c in re.findall(r"[^。！？!\n；;]+[。！？!\n；;]?", text) if c and c.strip()]
-    extracted: list[dict[str, Any]] = []
-    seen_slots: set[tuple[str, str]] = set()
-    for raw_clause in raw_clauses:
-        if _QUESTION_FORM_RE.search(raw_clause):
-            continue
-        clause = raw_clause.rstrip("。！？!\n；; ").strip()
-        if len(clause) < 6 or not _SELF_SIGNAL_RE.search(clause):
-            continue
-        for mtype, conf, pattern in _OFFLINE_TIER_FALLBACKS:
-            if pattern.search(clause):
-                cleaned = re.sub(r"\s+", " ", clause).strip()[:240]
-                slot = infer_memory_slot(mtype, cleaned)
-                key = (mtype, slot)
-                if key not in seen_slots:
-                    seen_slots.add(key)
-                    extracted.append({"mtype": mtype, "content": cleaned, "confidence": conf, "slot": slot})
-                break
-        if len(extracted) >= 4:
-            break
-    return extracted
+    """Removed legacy offline regex fallback: always fails closed (`[]`) to prevent garbage pollution."""
+    _ = user_text
+    return []
 async def persist_extracted_candidates(
     session: AsyncSession,
     workspace_id: int,

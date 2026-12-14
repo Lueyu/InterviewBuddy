@@ -52,6 +52,18 @@ export interface StartPairingResponse {
 
 export type AskApprovalDecision = "allow_once" | "deny";
 
+export type AskApprovalLifecycleStatus =
+  | "pending"
+  | "approved_by_user"
+  | "delivered"
+  | "acked"
+  | "executed"
+  | "denied"
+  | "delivery_failed"
+  | "outcome_unknown"
+  | "expired"
+  | "expired_on_disconnect";
+
 export interface PendingAskApprovalItem {
   approval_id: string;
   workspace_id?: number;
@@ -60,11 +72,20 @@ export interface PendingAskApprovalItem {
   action_kind: string;
   target_summary: string;
   scope_key?: string;
-  request_id?: string;
-  status: "pending" | "approved" | "denied" | "expired" | string;
+  request_id?: string | null;
+  connection_epoch?: number;
+  status: AskApprovalLifecycleStatus | string;
+  lifecycle_state?: AskApprovalLifecycleStatus | string;
   decision?: AskApprovalDecision | null;
+  executed?: boolean;
+  replay_allowed?: boolean;
+  delivery_error?: string | null;
   created_at?: string;
   expires_at?: string;
+  user_decided_at?: string | null;
+  delivered_at?: string | null;
+  acked_at?: string | null;
+  executed_at?: string | null;
 }
 
 export interface PendingApprovalsListResponse {
@@ -75,9 +96,14 @@ export interface PendingApprovalsListResponse {
 export interface DecideApprovalResponse {
   ok: boolean;
   approval_id: string;
-  status: "approved" | "denied" | string;
+  status: AskApprovalLifecycleStatus | string;
+  lifecycle_state?: AskApprovalLifecycleStatus | string;
   decision: AskApprovalDecision;
   device_id?: number;
+  connection_epoch?: number;
+  executed?: boolean;
+  replay_allowed?: boolean;
+  delivery_error?: string | null;
 }
 
 export interface TierCLocalPluginToolSchema {
@@ -116,10 +142,17 @@ export interface UpdatePluginPolicyPatch {
 
 export type EdgeRpcMethod =
   | "fast_search"
-  | "read_symbol_slice"
   | "git_forensics"
-  | "deep_research"
-  | "call_local_plugin"
+  | "list_tree"
+  | "local_diagnose"
+  | "read_skeletons"
+  | "read_slices"
+  | "read_symbol_slice"
+  | "repo_resolve_or_fetch"
+  | "repo_resolve_or_fetch_v2"
+  | "run_readonly_command"
+  | "sandbox_run"
+  | "search_text"
   | string;
 
 export interface EdgeRpcResponse<T = Record<string, unknown>> {
@@ -189,10 +222,10 @@ export function buildVerifiedPairingCommands(
   const code = pairing.pairing_code;
   const ps =
     pairing.cli_command_powershell ||
-    `irm ${origin}/install.ps1 | iex; if ($?) { interviewbuddy pair ${code} --server ${origin}; if ($LASTEXITCODE -eq 0) { interviewbuddy daemon start } }`;
+    `irm ${origin}/install.ps1 | iex; if ($?) { $IbBin = if ($env:IB_BIN_DIR) { $env:IB_BIN_DIR } else { Join-Path $HOME '.local\\bin' }; $IbExe = Join-Path $IbBin 'interviewbuddy.cmd'; Set-Alias -Name interviewbuddy -Value $IbExe; interviewbuddy pair ${code} --server ${origin}; if ($LASTEXITCODE -eq 0) { interviewbuddy daemon start } }`;
   const posix =
     pairing.cli_command_posix ||
-    `curl -fsSL ${origin}/install.sh | sh && interviewbuddy pair ${code} --server ${origin} && interviewbuddy daemon start`;
+    `curl -fsSL ${origin}/install.sh | sh && "\${IB_BIN_DIR:-$HOME/.local/bin}"/interviewbuddy pair ${code} --server ${origin} && "\${IB_BIN_DIR:-$HOME/.local/bin}"/interviewbuddy daemon start`;
   return { powershell: ps, posix };
 }
 

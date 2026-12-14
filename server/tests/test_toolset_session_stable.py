@@ -260,14 +260,18 @@ def test_toolset_composer_exec_tools_pinning_and_18_tool_cap() -> None:
     assert len(full_tools) == 18
     assert full_names[-2:] == ["run_readonly_command", "sandbox_run"]
 
+    # IB-26: frozen `call_local_plugin` MUST NOT enter candidate toolset even when `local_plugins` is declared.
     rt_max = RuntimeCapabilities(
         web_search_enabled=True,
         paired_devices=("mbp-1",),
         device_capabilities=frozenset({"docker", "local_plugins"}),
     )
     max_tools = composer.compose(rt_max)
-    assert len(max_tools) == MAX_TOOLS_PER_SESSION == 19
-    assert max_tools[-1]["function"]["name"] == "call_local_plugin"
+    max_names = [t["function"]["name"] for t in max_tools]
+    assert len(max_tools) == 18
+    assert len(max_tools) <= MAX_TOOLS_PER_SESSION == 19
+    assert "call_local_plugin" not in max_names
+    assert max_names[-2:] == ["run_readonly_command", "sandbox_run"]
 
     # Pinning keeps tool schemas byte-identical even if device unpairs / goes offline / drops docker mid-session
     session_ctx: dict[str, Any] = {}

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+import hashlib
 from typing import Any, Literal
 from uuid import uuid4
 
@@ -23,10 +24,15 @@ from app.domains.learning.agent_md_sections import (
 from app.domains.learning.delivery_habits import dismiss_habit_observation, list_delivery_habits
 from app.domains.learning.plugin_helpers import invalidate_memory_dependents
 from app.domains.learning.profile_card import build_profile_card
+from app.domains.learning.twin_dashboard import (
+    build_competency_domains_and_pack_meta,
+    build_due_retests,
+    build_sprint_timeline,
+)
 from app.domains.project.intake_workflow import IntakeAnswerItem, run_cold_start_flow
 from app.domains.project.narratives import generate_followup_bank_30, generate_project_narratives
 from app.domains.study.coach_contract import build_jd_battleground_card, validate_coach_retake_card
-from app.models import AppSetting, Exam, JdSource, MemoryItem, StudyMessage, StudySession, Workspace
+from app.models import AppSetting, Event, Exam, JdSource, MemoryItem, StudyMessage, StudySession, Workspace
 from app.platform.auth.local_credentials import AuthenticatedPrincipal
 from app.platform.workspace.authored_store import (
     AuthoredSecretRejectedError,
@@ -92,6 +98,7 @@ class RetakeBody(BaseModel):
     content_points: list[str] = Field(default_factory=list, max_length=6)
     habit_id: str | None = Field(default=None, max_length=64)
     user_quote: str | None = Field(default=None, max_length=240)
+    client_submission_key: str | None = Field(default=None, max_length=128)
 
 
 async def _upsert_workspace_twin_cache(session: AsyncSession, key: str, payload: dict[str, Any]) -> None:
@@ -241,9 +248,17 @@ async def get_twin_profile(
                 "completed_at": latest_voice_exam.completed_at.isoformat() if latest_voice_exam.completed_at else None,
             }
 
+    pack_meta, competency_domains = await build_competency_domains_and_pack_meta(session, ws)
+    due_retests = await build_due_retests(session, ws.id)
+    sprint_timeline = build_sprint_timeline(ws, due_retests=due_retests)
+
     return {
         **card.to_dict(),
         **extra_provenance,
+        "pack_meta": pack_meta,
+        "competency_domains": competency_domains,
+        "due_retests": due_retests,
+        "sprint_timeline": sprint_timeline,
         "narratives": narratives_view,
         "followup_gate": followup_gate,
         "jd_battleground": cached_bg,
@@ -470,15 +485,105 @@ async def post_jd_battleground(
     return card
 
 
+def _retake_request_id(submission_key: str | None) -> str:
+    if not submission_key:
+        return f"retake-{uuid4().hex[:12]}"
+    candidate = f"retake:{submission_key}"
+    if len(candidate) <= 120:
+        return candidate
+    return f"retake:{hashlib.sha256(submission_key.encode('utf-8')).hexdigest()[:32]}"
+
+
 @router.post("/retake")
 async def post_coach_retake(
     body: RetakeBody,
     session: AsyncSession = Depends(get_session),
     ws: Workspace = Depends(get_workspace),
 ) -> dict[str, Any]:
-    """Handle coach retake / covered practice ('遮住重说'); never mutates SkillState."""
-    assistance = "ASSISTED" if body.covered_mode else "INDEPENDENT"
-    pack_id = str(getattr(ws, "pack_id", "") or "ai-engineering")
+    """Handle coach retake practice ('遮住重说' / '改口重练'); ALWAYS ASSISTED, idempotent, zero SkillState mutation."""
+    from app.ai.packs import resolve_pack_id_for_workspace
+
+    # IB-05: Coach retake submissions are ALWAYS assisted; covered_mode is purely a presentation preference.
+    assistance = "ASSISTED"
+    pack_id = resolve_pack_id_for_workspace(ws)
+    submission_key = (body.client_submission_key or "").strip() or None
+    request_id = _retake_request_id(submission_key)
+
+    # Lock workspace first to serialize atomic deduplication checks before any write/event.
+    await session.execute(select(Workspace.id).where(Workspace.id == ws.id).with_for_update())
+
+    # IB-05: Validate explicit session_id BEFORE persisting any event or message.
+    sess: StudySession | None = None
+    session_sources: list[dict[str, Any]] = []
+    if body.session_id is not None:
+        sess = await session.scalar(
+            select(StudySession)
+            .where(StudySession.id == body.session_id, StudySession.workspace_id == ws.id)
+            .with_for_update()
+        )
+        if sess is None:
+            raise HTTPException(
+                status_code=404,
+                detail=f"学习会话 {body.session_id} 不存在或不属于当前工作区。",
+            )
+        recent_msgs = (
+            await session.scalars(
+                select(StudyMessage)
+                .where(StudyMessage.session_id == sess.id)
+                .order_by(StudyMessage.id.desc())
+                .limit(6)
+            )
+        ).all()
+        for msg in recent_msgs:
+            if isinstance(msg.sources, list):
+                session_sources.extend(s for s in msg.sources if isinstance(s, dict))
+
+    # IB-07: Atomic idempotency replay via client_submission_key.
+    if submission_key:
+        existing_event = await session.scalar(
+            select(Event)
+            .where(
+                Event.workspace_id == ws.id,
+                Event.kind == "twin.retake_submitted",
+                Event.payload["client_submission_key"].astext == submission_key,
+            )
+            .order_by(Event.id.asc())
+            .limit(1)
+        )
+        if existing_event is not None:
+            ev_payload = existing_event.payload if isinstance(existing_event.payload, dict) else {}
+            return {
+                "assistance": "ASSISTED",
+                "independent": False,
+                "covered_mode": bool(ev_payload.get("covered_mode", body.covered_mode)),
+                "skill_state_mutated": False,
+                "deduplicated": True,
+                "client_submission_key": submission_key,
+                "message_id": ev_payload.get("message_id"),
+                "event_id": existing_event.id,
+                "card": ev_payload.get("card"),
+            }
+        if sess is not None:
+            existing_msg = await session.scalar(
+                select(StudyMessage).where(
+                    StudyMessage.session_id == sess.id,
+                    StudyMessage.request_id == request_id,
+                    StudyMessage.role == "user",
+                )
+            )
+            if existing_msg is not None:
+                return {
+                    "assistance": "ASSISTED",
+                    "independent": False,
+                    "covered_mode": body.covered_mode,
+                    "skill_state_mutated": False,
+                    "deduplicated": True,
+                    "client_submission_key": submission_key,
+                    "message_id": existing_msg.id,
+                    "event_id": None,
+                    "card": None,
+                }
+
     points = body.content_points or ["先给出核心结论与量化依据，再展开关键取舍与边界条件"]
     delivery_issue = None
     if body.habit_id and body.user_quote:
@@ -501,49 +606,61 @@ async def post_coach_retake(
         coach_feedback="on",
         auto_retake_count=0,
         force_retake=True,
+        sources=session_sources,
     )
     if err:
         raise HTTPException(status_code=400, detail=err)
 
-    if body.session_id is not None:
-        sess = await session.scalar(
-            select(StudySession).where(StudySession.id == body.session_id, StudySession.workspace_id == ws.id)
+    created_message_id: int | None = None
+    if sess is not None:
+        ctx = dict(sess.context or {})
+        entries = list(ctx.get("retake_attempts") or [])
+        entries.append(
+            {
+                "question": body.question[:200],
+                "user_answer": body.user_answer[:600],
+                "assistance": assistance,
+                "independent": False,
+                "covered_mode": body.covered_mode,
+                "client_submission_key": submission_key,
+                "at": datetime.now(timezone.utc).isoformat(),
+            }
         )
-        if sess is not None:
-            ctx = dict(sess.context or {})
-            entries = list(ctx.get("retake_attempts") or [])
-            entries.append(
+        ctx["retake_attempts"] = entries[-20:]
+        sess.context = ctx
+        retake_msg = StudyMessage(
+            session_id=sess.id,
+            request_id=request_id,
+            role="user",
+            content=body.user_answer,
+            status="completed",
+            action="retake",
+            sources=[
                 {
-                    "question": body.question[:200],
-                    "user_answer": body.user_answer[:600],
+                    "kind": "retake_practice",
                     "assistance": assistance,
+                    "independent": False,
                     "covered_mode": body.covered_mode,
-                    "at": datetime.now(timezone.utc).isoformat(),
                 }
-            )
-            ctx["retake_attempts"] = entries[-20:]
-            sess.context = ctx
-            session.add(
-                StudyMessage(
-                    session_id=sess.id,
-                    request_id=f"retake-{uuid4().hex[:12]}",
-                    role="user",
-                    content=body.user_answer,
-                    status="completed",
-                    action="retake",
-                    sources=[{"kind": "retake_practice", "assistance": assistance, "covered_mode": body.covered_mode}],
-                )
-            )
+            ],
+        )
+        session.add(retake_msg)
+        await session.flush()
+        created_message_id = retake_msg.id
 
-    await emit_event(
+    ev = await emit_event(
         session,
         ws.id,
         "twin.retake_submitted",
         {
             "session_id": body.session_id,
+            "message_id": created_message_id,
             "assistance": assistance,
+            "independent": False,
             "covered_mode": body.covered_mode,
             "skill_state_mutated": False,
+            "client_submission_key": submission_key,
+            "card": card,
         },
         "study_session",
         body.session_id,
@@ -551,8 +668,13 @@ async def post_coach_retake(
     await session.commit()
     return {
         "assistance": assistance,
+        "independent": False,
         "covered_mode": body.covered_mode,
         "skill_state_mutated": False,
+        "deduplicated": False,
+        "client_submission_key": submission_key,
+        "message_id": created_message_id,
+        "event_id": ev.id,
         "card": card,
     }
 

@@ -56,6 +56,14 @@ def _pkg():
     return sys.modules[__package__]
 
 
+def _log_study_chat_degraded(stage: str, exc: BaseException) -> None:
+    get_logger("interviewbuddy.study_chat").warning(
+        "study_chat.degraded",
+        stage=stage,
+        reason_code=type(exc).__name__,
+    )
+
+
 async def _maybe_record_study_chat_diagnostic(turn: dict | None, trace: dict, *, status: str, message_id: int) -> None:
     """Record 4-layer redacted SystemDiagnostic when a study_chat turn fails, hits ReAct budget, or has tool errors."""
     if not isinstance(turn, dict):
@@ -137,8 +145,8 @@ async def _maybe_record_study_chat_diagnostic(turn: dict | None, trace: dict, *,
                 },
             },
         )
-    except Exception:
-        pass
+    except Exception as exc:
+        _log_study_chat_degraded("record_diagnostic", exc)
 
 
 async def _enqueue_study_chat_online_eval(turn: dict | None, trace: dict, *, content: str, message_id: int) -> None:
@@ -175,8 +183,8 @@ async def _enqueue_study_chat_online_eval(turn: dict | None, trace: dict, *, con
                 "rag_diagnostics": trace.get("rag_diagnostics"),
             },
         )
-    except Exception:
-        pass
+    except Exception as exc:
+        _log_study_chat_degraded("enqueue_online_eval", exc)
 
 async def _execute_reply(message_id: int, attempt: int, *, submitted_at=None, accepted_at=None):
     worker_started_at = time.monotonic()
@@ -215,8 +223,8 @@ async def _execute_reply(message_id: int, attempt: int, *, submitted_at=None, ac
                         "experiment_id": cur_rsi.experiment_id,
                         "variant": cur_rsi.variant,
                     }
-                except Exception:
-                    pass
+                except Exception as exc:
+                    _log_study_chat_degraded("rsi_attribution", exc)
                 await _persist_study_chat_otel_trace(turn_holder["turn"], trace, status=values["status"])
                 await _maybe_record_study_chat_diagnostic(turn_holder["turn"], trace, status=values["status"], message_id=message_id)
                 if values.get("status") == "completed":
@@ -249,8 +257,8 @@ async def _execute_reply(message_id: int, attempt: int, *, submitted_at=None, ac
                 ws_id = getattr(turn["row"], "workspace_id", None)
                 if ws_id is not None:
                     is_owner_ws = await resolve_workspace_is_owner(session, ws_id, settings)
-            except Exception:
-                pass
+            except Exception as exc:
+                _log_study_chat_degraded("tier1_override_refresh", exc)
             turn["is_owner_ws"] = is_owner_ws
             generation_event(trace, "running", attempt)
             await save("starting")
@@ -275,7 +283,8 @@ async def _execute_reply(message_id: int, attempt: int, *, submitted_at=None, ac
                                 else:
                                     ws_eff = await _pkg().AgentAdapter()._effective_for_workspace(turn["row"].workspace_id)
                                     summary_cfg = ws_eff if isinstance(ws_eff, dict) and ws_eff.get("api_key") else None
-                            except Exception:
+                            except Exception as exc:
+                                _log_study_chat_degraded("memory_summary_config", exc)
                                 summary_cfg = None
                             scope_billing = BillingScope(
                                 turn["row"].workspace_id,

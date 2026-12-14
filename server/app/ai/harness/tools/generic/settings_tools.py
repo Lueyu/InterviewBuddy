@@ -1,6 +1,7 @@
 """Generic declarative setting tools (`get_settings`, `propose_settings_patch`) gated by PolicyEngine."""
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import Any, Literal
 
 from pydantic import Field, TypeAdapter, ValidationError
@@ -8,6 +9,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.harness.contracts.specs import SettingSpec
 from app.ai.harness.policy import PolicyEngine
+from app.ai.harness.policy.mode_guard import (
+    MODE_RELAX_BINDING_KEY,
+    build_mode_relax_binding,
+    is_write_mode_relaxation,
+    make_bound_tool_call_id,
+    read_live_session_write_state,
+    strictest_write_mode,
+)
 from app.ai.harness.registry.settings import describe_type_schema
 from app.ai.harness.tools.generic.errors import (
     build_deny_response,
@@ -209,6 +218,15 @@ async def propose_settings_patch_tool(
             suggestions=[f"请先调用 describe_capabilities(scope='settings', query={spec.path!r}) 查看类型约束"],
         )
 
+    live_mode, live_version = await read_live_session_write_state(session, ctx.workspace_id, ctx.session_id)
+    effective_write_mode = strictest_write_mode(runtime.session_write_mode, live_mode)
+    if effective_write_mode != runtime.session_write_mode:
+        runtime = replace(
+            runtime,
+            session_write_mode=effective_write_mode,
+            settings_values={**dict(runtime.settings_values or {}), "session.write_mode": effective_write_mode},
+        )
+
     decision = engine.decide(principal, runtime, pack, spec, payload={"value": coerced_val})
     if decision.kind == "deny":
         return build_deny_response(decision, expected_schema=describe_type_schema(spec.value_model))
@@ -226,18 +244,59 @@ async def propose_settings_patch_tool(
             }
         ]
         domain = spec.path.split(".", 1)[0]
-        return await persist_policy_proposal(
+        proposal_ctx = ctx
+        proposal_args: dict[str, Any] = {"path": spec.path, "value": coerced_val, "reason": args.reason}
+        extra_meta: dict[str, Any] = {"setting_path": spec.path, "domain": domain}
+        relax_binding: dict[str, Any] | None = None
+        if spec.path == "session.write_mode" and is_write_mode_relaxation(before_val, coerced_val):
+            relax_binding = build_mode_relax_binding(
+                workspace_id=ctx.workspace_id,
+                session_id=ctx.session_id,
+                actor_account_id=ctx.account_id,
+                actor_is_owner=bool(ctx.is_owner),
+                prior_mode=str(before_val),
+                target_mode=str(coerced_val),
+                resource_version=live_version,
+            )
+            proposal_ctx = replace(
+                ctx,
+                tool_call_id=make_bound_tool_call_id(ctx.tool_call_id, relax_binding["single_use_nonce"]),
+            )
+            proposal_args.update(
+                prior_mode=relax_binding["prior_mode"],
+                resource_version=relax_binding["resource_version"],
+            )
+            extra_meta.update(
+                {
+                    MODE_RELAX_BINDING_KEY: relax_binding,
+                    "prior_mode": relax_binding["prior_mode"],
+                    "resource_version": relax_binding["resource_version"],
+                    "expires_at": relax_binding["expires_at"],
+                }
+            )
+        res_prop = await persist_policy_proposal(
             session,
-            ctx=ctx,
+            ctx=proposal_ctx,
             tool_name="propose_settings_patch",
             decision=decision,
             title=f"修改设置：{spec.path}",
             summary=args.reason or f"将 {spec.path} 修改为 {summarize_value(coerced_val)}",
-            arguments={"path": spec.path, "value": coerced_val, "reason": args.reason},
+            arguments=proposal_args,
             diff_fields=diff_fields,
             required_role=spec.required_role,
-            extra_meta={"setting_path": spec.path, "domain": domain},
+            extra_meta=extra_meta,
         )
+        if relax_binding is not None:
+            res_prop["prior_mode"] = relax_binding["prior_mode"]
+            res_prop["resource_version"] = relax_binding["resource_version"]
+            res_prop["expires_at"] = relax_binding["expires_at"]
+            res_prop["confirmation_binding"] = relax_binding
+            blk = res_prop.get("_ui_proposal_block")
+            if isinstance(blk, dict):
+                blk["prior_mode"] = relax_binding["prior_mode"]
+                blk["resource_version"] = relax_binding["resource_version"]
+                blk["expires_at"] = relax_binding["expires_at"]
+        return res_prop
 
     assert spec.setter is not None
     setter_res = await spec.setter(session, ctx, coerced_val)
@@ -292,7 +351,7 @@ async def propose_settings_patch_tool(
         "risk_tier": decision.risk_tier,
         "approval_channel": "web",
     }
-    return {
+    out_payload: dict[str, Any] = {
         "ok": True,
         "status": "applied",
         "path": spec.path,
@@ -304,6 +363,20 @@ async def propose_settings_patch_tool(
         "_ui_config_card": card,
         "_client_effects": client_effects,
     }
+    if isinstance(setter_res, dict):
+        for extra_k in (
+            "policy",
+            "platform_hard_limit",
+            "personal_limit",
+            "effective_limit",
+            "clamped_by_platform",
+            "byok_active",
+            "limit_source",
+            "resource_version",
+        ):
+            if extra_k in setter_res:
+                out_payload[extra_k] = setter_res[extra_k]
+    return out_payload
 
 
 GET_SETTINGS_SPEC = AgentToolSpec(

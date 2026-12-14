@@ -72,11 +72,11 @@ interviewbuddy selfhost up
 
 ```shell
 python -m pip install -e packages/codekit -e packages/cli
-interviewbuddy pair --code 123456 --server https://your-server.example.com
-interviewbuddy agent
+interviewbuddy pair 123456 --server https://your-server.example.com
+interviewbuddy daemon start
 ```
 
-云端通过出站长轮询邮箱（`DeviceTask` 9 类强类型任务）把源码扫描、本地沙箱测试请求发往本机；本地策略由 `<IB_HOME>/device.yaml` 掌控，源码由 `packages/codekit/` 就地索引并经用户确认后仅向上推送脱敏 `ProjectCard v1`（≤ 256 KB）。
+`interviewbuddy daemon start` 启动宿主机出站持久化 Edge WSS 守护进程（可用 `interviewbuddy daemon status` 查看在线状态；一次性本机诊断命令为 `interviewbuddy agent doctor`，注意 `agent` 用于诊断而非后台守护进程）。在线时按需经 Edge WSS 隧道执行本地只读代码读取，断线时由 `DeviceTask` 离线邮箱兜底并在上线后自动排空；本地策略由 `<IB_HOME>/device.yaml`（`interviewbuddy policy status`）掌控，源码由 `packages/codekit/` 就地索引并经用户确认后仅向上推送脱敏 `ProjectCard v1`（≤ 256 KB）。
 
 ---
 

@@ -13,12 +13,14 @@ import time
 from uuid import uuid4
 
 from app.db import engine
+from app.entrypoints.runtime_assembly import assemble_worker_runtime, register_runtime_hooks
 from app.entrypoints.workers.project_worker.lifecycle import _run_drainable, _sleep_or_stop, worker_presence
 from app.models import AppSetting
 from app.ai.telemetry.http_middleware import configure_logging, get_logger
 from app.platform.runtime.recovery_control import RecoveryBlocked, require_normal
 
 log = logging.getLogger('interviewbuddy.project_worker')
+register_runtime_hooks()
 
 def _pkg():
     return sys.modules[__package__]
@@ -38,6 +40,7 @@ async def serve(
 ):
     from app.config import get_settings
     get_settings().require_secure_personal_startup()
+    assemble_worker_runtime()
     pw = _pkg()
     if factory is None:
         factory = pw.SessionLocal
@@ -231,6 +234,7 @@ async def serve(
 def main():
     from app.config import get_settings
     get_settings().require_secure_personal_startup()
+    assemble_worker_runtime()
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--poll-seconds',type=float,default=2)
     parser.add_argument('--lease-seconds',type=float,help='override the lease for both scoring and project stages')

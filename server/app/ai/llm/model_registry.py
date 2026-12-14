@@ -74,6 +74,18 @@ def _normalize_capabilities(model: str, raw_caps: Any) -> dict[str, bool]:
     return base
 
 
+def enrich_local_byok_capabilities(entry: Mapping[str, Any]) -> dict[str, Any]:
+    """Merge canonical model capability heuristics onto ephemeral browser-local BYOK entries."""
+    caps = _normalize_capabilities(str(entry.get("model") or ""), entry.get("capabilities"))
+    return {
+        **entry,
+        "capabilities": caps,
+        "vision": caps["vision"],
+        "native_pdf": caps["native_pdf"],
+        "reasoning": caps["reasoning"],
+    }
+
+
 def _normalize_model_entry(
     provider_id: str, provider: str, base_url: str, raw_model: Mapping[str, Any], preset_models: Mapping[str, dict[str, str]]
 ) -> dict[str, Any] | None:
@@ -334,9 +346,9 @@ async def resolve_effective_llm_config(
     if clean_override and clean_override.startswith("local::"):
         local_explicit = resolve_local_byok_llm(slot=slot, override_model_id=clean_override)
         if local_explicit is not None:
-            return local_explicit
+            return enrich_local_byok_capabilities(local_explicit)
     if (local_hit := resolve_local_byok_llm(slot=slot, override_model_id=clean_override)) is not None:
-        return local_hit
+        return enrich_local_byok_capabilities(local_hit)
     if (edge_hit := resolve_edge_daemon_llm(workspace_id, slot=slot, override_model_id=clean_override)) is not None:
         return edge_hit
 

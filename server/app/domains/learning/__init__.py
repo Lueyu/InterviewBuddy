@@ -10,5 +10,6 @@ __all__ = [
     "personal_daily_plan",
     "planner",
     "sprint_curriculum",
-    "task_memory"
+    "task_memory",
+    "twin_dashboard",
 ]

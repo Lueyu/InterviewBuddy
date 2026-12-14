@@ -1,12 +1,14 @@
 """Generic workflow dispatch tool (`run_workflow`) gated by PolicyEngine."""
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import Any
 
 from pydantic import Field, ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.harness.policy import PolicyEngine
+from app.ai.harness.policy.mode_guard import read_live_session_write_state, strictest_write_mode
 from app.ai.harness.registry.settings import describe_type_schema
 from app.ai.harness.tools.generic.errors import (
     build_deny_response,
@@ -74,6 +76,14 @@ async def run_workflow_tool(
 
     principal = build_policy_principal(ctx)
     runtime = build_runtime_capabilities(ctx)
+    live_mode, _ = await read_live_session_write_state(session, ctx.workspace_id, ctx.session_id)
+    effective_write_mode = strictest_write_mode(runtime.session_write_mode, live_mode)
+    if effective_write_mode != runtime.session_write_mode:
+        runtime = replace(
+            runtime,
+            session_write_mode=effective_write_mode,
+            settings_values={**dict(runtime.settings_values or {}), "session.write_mode": effective_write_mode},
+        )
     pack = resolve_pack_contract(ctx)
     decision = PolicyEngine().decide(principal, runtime, pack, (wf, op), payload=dumped_params)
 
@@ -103,7 +113,22 @@ async def run_workflow_tool(
             extra_meta={"workflow": wf.name, "workflow_action": op.name},
         )
 
-    raw_res = await op.handler(session, ctx, parsed_params)
+    exec_ctx = ctx
+    if wf.name == "voice_mock":
+        sanitized_settings = dict(getattr(ctx, "settings_values", None) or {})
+        raw_hard = sanitized_settings.get("voice.platform_hard_limit")
+        raw_pref = sanitized_settings.get("voice.daily_mock_limit")
+        if (
+            isinstance(raw_hard, int)
+            and not isinstance(raw_hard, bool)
+            and raw_hard > 0
+            and isinstance(raw_pref, int)
+            and not isinstance(raw_pref, bool)
+            and raw_pref > raw_hard
+        ):
+            sanitized_settings["voice.daily_mock_limit"] = raw_hard
+            exec_ctx = replace(ctx, settings_values=sanitized_settings)
+    raw_res = await op.handler(session, exec_ctx, parsed_params)
     res_dict = dict(raw_res) if isinstance(raw_res, dict) else {"result": raw_res}
     client_effects = (
         [e for e in res_dict.get("client_effects", []) if isinstance(e, dict)]

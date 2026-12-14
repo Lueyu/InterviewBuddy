@@ -909,10 +909,11 @@ test("CommandPalette and mobile drawer trap Tab/Shift+Tab focus, guard Cmd+K/Esc
     assert.equal(tcBtnZh.props["aria-label"], "任务与消息中心");
     assert.equal(tcBtnZh.props.title, "任务与消息中心");
 
-    // Mobile 3-Tab companion dock chat link aria-label matches visible label ("口述伴学") and excludes /plugins
+    // Mobile 4-Tab companion dock separates /twin ("备战档案") from /library and excludes /plugins
     const mobileNavLinks = view.root.findByProps({ className: "ia-mobile-nav" }).findAllByType("a");
-    assert.equal(mobileNavLinks.length, 3);
+    assert.equal(mobileNavLinks.length, 4);
     assert.equal(mobileNavLinks[0].props["aria-label"], "口述伴学");
+    assert.equal(mobileNavLinks[2].props["aria-label"], "备战档案");
 
     // Shift+Ctrl+K and Alt+Ctrl+K must NOT open CommandPalette
     for (const mods of [

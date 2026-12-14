@@ -2,14 +2,9 @@ import { useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import { api, normalizeError } from "../../api/client";
 import { findPresetById } from "../settings/modelPresets";
-import { makeLocalModelId, saveLocalAsr, saveLocalLlm } from "../settings/localByokVault";
+import { inferLocalModelCapabilities, makeLocalModelId, saveLocalAsr, saveLocalLlm } from "../settings/localByokVault";
 import { useLocale } from "../../i18n";
-import { PrivacyRedactionModal } from "../kit/PrivacyRedactionModal";
-import {
-  buildSafeEphemeralUploadForm,
-  preparePendingSafeUpload,
-  type PendingSafeUpload,
-} from "../kit/safeMaterialUpload";
+import { buildDirectUploadForm } from "../kit/safeMaterialUpload";
 import { IngestProgressCard, type IngestProgressCardPayload } from "./IngestProgressCard";
 import type {
   ClientEffect,
@@ -169,7 +164,6 @@ export function PolicyDecisionCard({
   const [busy, setBusy] = useState(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(card?.error ?? null);
-  const [pendingRedaction, setPendingRedaction] = useState<PendingSafeUpload | null>(null);
 
   // Secret form state
   const secretTarget = resolveSecretTarget(card);
@@ -331,7 +325,7 @@ export function PolicyDecisionCard({
           model: effModel,
           model_id: makeLocalModelId(presetMeta.id, effModel),
           api_key: cleaned,
-          capabilities: { vision: false, native_pdf: false, reasoning: false },
+          capabilities: inferLocalModelCapabilities(effModel),
         });
         setStatusMsg(copy("模型密钥已保存到本机浏览器（不写入云端）。", "Model API key saved locally in browser."));
       }
@@ -380,17 +374,15 @@ export function PolicyDecisionCard({
     }
   }
 
-  async function submitConfirmedEphemeralUpload(file: File, redactedText?: string) {
+  async function submitDirectEphemeralUpload(file: File) {
     setBusy(true);
     setErrorMsg(null);
     setStatusMsg(null);
     try {
-      const form = buildSafeEphemeralUploadForm(file, { redactedText });
+      const form = buildDirectUploadForm(file);
       await api.upload("/projects/scan-ephemeral-upload", form);
       setStatusMsg(
-        redactedText !== undefined
-          ? copy("已保存脱敏后的项目文本（不发送原文件名或替换规则）。", "Redacted project text imported.")
-          : copy("已按确认解析原件（仅服务器解析，不调用外部模型）。", "Original file analyzed on server without external models."),
+        copy("已解析并导入项目材料。", "Project material imported."),
       );
       if (typeof window !== "undefined" && typeof window.dispatchEvent === "function") {
         window.dispatchEvent(new Event("interview-context-changed"));
@@ -407,11 +399,7 @@ export function PolicyDecisionCard({
     if (!files || files.length === 0 || busy || disabled) return;
     const target = card?.upload_target || "knowledge_document";
     if (target === "ephemeral_project_upload") {
-      try {
-        setPendingRedaction(await preparePendingSafeUpload(files[0]));
-      } catch {
-        setPendingRedaction({ file: files[0], previewText: null, isBinaryDeck: true });
-      }
+      await submitDirectEphemeralUpload(files[0]);
       return;
     }
     setBusy(true);
@@ -802,21 +790,6 @@ export function PolicyDecisionCard({
 
       {statusMsg ? <p className="cp-pdc-status">{statusMsg}</p> : null}
       {errorMsg ? <p className="cp-pdc-error" role="alert">{errorMsg}</p> : null}
-      <PrivacyRedactionModal
-        open={Boolean(pendingRedaction)}
-        fileName={pendingRedaction?.file.name ?? ""}
-        previewText={pendingRedaction?.previewText ?? null}
-        isBinaryDeck={Boolean(pendingRedaction?.isBinaryDeck)}
-        binaryOriginalUpload
-        onCancel={() => setPendingRedaction(null)}
-        onConfirm={({ redactedText }) => {
-          const targetFile = pendingRedaction?.file;
-          setPendingRedaction(null);
-          if (targetFile) {
-            void submitConfirmedEphemeralUpload(targetFile, redactedText);
-          }
-        }}
-      />
     </section>
   );
 }

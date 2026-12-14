@@ -28,26 +28,161 @@ def _iter_managed_py_files() -> list[Path]:
     return sorted(out)
 
 
+def _is_forbidden_module(mod: str, banned: tuple[str, ...]) -> bool:
+    return any(mod == b or mod.startswith(f"{b}.") for b in banned)
+
+
+def _resolve_relative_module(rel_path: Path, level: int, module: str | None) -> list[str]:
+    """Resolve a relative `from ...` import against `rel_path` (relative to `app/`)."""
+    parts = list(rel_path.with_suffix("").parts)
+    pkg_parts = ["app", *parts[:-1]] if parts and parts[-1] == "__init__" else ["app", *parts[:-1]]
+    trim = level - 1
+    if trim > len(pkg_parts):
+        return []
+    base = pkg_parts[: len(pkg_parts) - trim]
+    if module:
+        return [".".join([*base, module])]
+    return [".".join(base)]
+
+
+def _const_str(node: ast.AST | None) -> str | None:
+    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+        return node.value
+    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+        left, right = _const_str(node.left), _const_str(node.right)
+        if left is not None and right is not None:
+            return left + right
+    return None
+
+
+def _resolve_dynamic_import_target(name: str, package: str | None) -> str | None:
+    if not name:
+        return None
+    if not name.startswith("."):
+        return name
+    if not package:
+        return None
+    dots = len(name) - len(name.lstrip("."))
+    rest = name[dots:]
+    pkg_parts = [p for p in package.split(".") if p]
+    trim = dots - 1
+    if trim > len(pkg_parts):
+        return None
+    base = pkg_parts[: len(pkg_parts) - trim]
+    return ".".join([*base, rest]) if rest else ".".join(base)
+
+
+def find_layer_violations(source: str, rel_path: Path) -> list[str]:
+    """Return static, relative, and literal dynamic (`importlib.import_module` / `__import__`) DAG violations."""
+    if not rel_path.parts:
+        return []
+    top_layer = rel_path.parts[0]
+    banned = FORBIDDEN_PREFIXES.get(top_layer, ())
+    if not banned:
+        return []
+
+    tree = ast.parse(source)
+    importlib_aliases: set[str] = {"importlib"}
+    import_module_aliases: set[str] = set()
+    builtins_aliases: set[str] = {"builtins"}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                if alias.name == "importlib":
+                    importlib_aliases.add(alias.asname or alias.name)
+                elif alias.name == "builtins":
+                    builtins_aliases.add(alias.asname or alias.name)
+        elif isinstance(node, ast.ImportFrom) and node.level == 0:
+            if node.module == "importlib":
+                for alias in node.names:
+                    if alias.name == "import_module":
+                        import_module_aliases.add(alias.asname or alias.name)
+
+    violations: list[str] = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom):
+            if node.level > 0:
+                if node.module:
+                    for resolved in _resolve_relative_module(rel_path, node.level, node.module):
+                        if _is_forbidden_module(resolved, banned):
+                            violations.append(f"{rel_path}:{node.lineno} relative-imports forbidden {resolved}")
+                else:
+                    bases = _resolve_relative_module(rel_path, node.level, None)
+                    for base in bases:
+                        for alias in node.names:
+                            resolved = f"{base}.{alias.name}" if base else alias.name
+                            if _is_forbidden_module(resolved, banned):
+                                violations.append(f"{rel_path}:{node.lineno} relative-imports forbidden {resolved}")
+            elif node.module and _is_forbidden_module(node.module, banned):
+                violations.append(f"{rel_path}:{node.lineno} imports forbidden {node.module}")
+        elif isinstance(node, ast.Import):
+            for alias in node.names:
+                if _is_forbidden_module(alias.name, banned):
+                    violations.append(f"{rel_path}:{node.lineno} imports forbidden {alias.name}")
+        elif isinstance(node, ast.Call):
+            fn = node.func
+            is_import_module = (
+                (isinstance(fn, ast.Attribute) and fn.attr == "import_module"
+                 and isinstance(fn.value, ast.Name) and fn.value.id in importlib_aliases)
+                or (isinstance(fn, ast.Name) and fn.id in import_module_aliases)
+            )
+            is_dunder_import = (
+                (isinstance(fn, ast.Name) and fn.id == "__import__")
+                or (isinstance(fn, ast.Attribute) and fn.attr == "__import__"
+                    and isinstance(fn.value, ast.Name) and fn.value.id in builtins_aliases)
+            )
+            if not (is_import_module or is_dunder_import):
+                continue
+            target_arg = node.args[0] if node.args else next(
+                (kw.value for kw in node.keywords if kw.arg == "name"), None
+            )
+            pkg_arg = (
+                node.args[1] if (is_import_module and len(node.args) >= 2)
+                else next((kw.value for kw in node.keywords if kw.arg == "package"), None)
+                if is_import_module else None
+            )
+            raw_target = _const_str(target_arg)
+            raw_pkg = _const_str(pkg_arg)
+            resolved = _resolve_dynamic_import_target(raw_target or "", raw_pkg)
+            if resolved and _is_forbidden_module(resolved, banned):
+                kind = "import_module" if is_import_module else "__import__"
+                violations.append(f"{rel_path}:{node.lineno} dynamically ({kind}) imports forbidden {resolved}")
+    return violations
+
+
 def test_acyclic_layer_dependencies() -> None:
     violations: list[str] = []
     for py_file in _iter_managed_py_files():
         rel = py_file.relative_to(APP_ROOT)
-        top_layer = rel.parts[0]
-        banned = FORBIDDEN_PREFIXES.get(top_layer, ())
-        if not banned:
-            continue
-        tree = ast.parse(py_file.read_text(encoding="utf-8-sig"))
-        for node in ast.walk(tree):
-            if isinstance(node, ast.ImportFrom) and node.module:
-                mod = node.module
-                if any(mod == b or mod.startswith(f"{b}.") for b in banned):
-                    violations.append(f"{rel} imports forbidden {mod}")
-            elif isinstance(node, ast.Import):
-                for alias in node.names:
-                    mod = alias.name
-                    if any(mod == b or mod.startswith(f"{b}.") for b in banned):
-                        violations.append(f"{rel} imports forbidden {mod}")
+        violations.extend(find_layer_violations(py_file.read_text(encoding="utf-8-sig"), rel))
     assert not violations, "Layer dependency violations:\n" + "\n".join(violations)
+
+
+def test_layer_checker_catches_literal_dynamic_and_relative_reverse_imports() -> None:
+    """Negative unit tests proving reverse dynamic and relative imports are blocked (IB-19)."""
+    bad_cases = [
+        (Path("ai/eval/rubric_judge.py"), 'import importlib\nimportlib.import_module("app.domains.assessment.grading.cache")\n'),
+        (Path("ai/harness/registry/bootstrap.py"), 'from importlib import import_module as im\nim("app.entrypoints.capability_plugins")\n'),
+        (Path("ai/harness/tools/registry.py"), '__import__("app.entrypoints.agent_tools_catalog")\n'),
+        (Path("domains/assessment/exam_hooks.py"), 'import builtins\nbuiltins.__import__(name="app.entrypoints.exam_hooks_catalog")\n'),
+        (Path("ai/eval/rubric_judge.py"), 'from ...domains.assessment.grading import cache\n'),
+        (Path("ai/eval/rubric_judge.py"), 'from ... import entrypoints\n'),
+        (Path("domains/assessment/exam_hooks.py"), 'from ...api.v1 import exams\n'),
+        (Path("ai/eval/rubric_judge.py"), 'import importlib\nimportlib.import_module(".grading.cache", package="app.domains.assessment")\n'),
+        (Path("platform/runtime/probe.py"), 'import importlib\nimportlib.import_module("app.ai" + ".harness.registry")\n'),
+    ]
+    for rel, src in bad_cases:
+        found = find_layer_violations(src, rel)
+        assert found, f"Expected violation for {rel} with:\n{src}"
+
+    good_cases = [
+        (Path("ai/harness/tools/registry.py"), 'import importlib\nimportlib.import_module("app.ai.harness.subagents.project_deep_dive")\n'),
+        (Path("ai/eval/rubric_judge.py"), 'from ...platform.errors import build_error_object\n'),
+        (Path("domains/podcast/jobs.py"), 'from importlib import import_module\nimport_module("app.domains.podcast.content")\n'),
+    ]
+    for rel, src in good_cases:
+        found = find_layer_violations(src, rel)
+        assert not found, f"Unexpected violation for {rel}: {found}"
 
 
 def test_managed_files_respect_line_ceiling() -> None:

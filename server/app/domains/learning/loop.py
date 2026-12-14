@@ -66,6 +66,7 @@ async def complete_retest_for_exam(session, exam):
     }[status]
     task.content = {**(task.content or {}), "retest_result": {
         "exam_id": exam.id, "score": exam.score, "passed": passed,
+        "independent_mastery": status == "PASSED",
         "outcome": outcome, "source_criterion_covered": covered,
         "source_criterion_passed": criterion_passed,
         "assessment_scope": scope, "goal_outcomes": outcomes,

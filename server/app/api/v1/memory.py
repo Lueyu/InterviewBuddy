@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import datetime as dt
 import io
-import re
 import zipfile
 from typing import Literal
 
@@ -39,8 +38,11 @@ from app.domains.project.candidates import eligible
 from app.domains.project.memory import lock_project_memories
 from app.domains.learning.task_memory import TASK_COMPLETION_TYPE
 from app.ai.memory.long_term.taxonomy import (
+    USER_AUTHORITATIVE_SOURCES,
     classify_high_value_memory_group,
     detect_legacy_noise_memory,
+    is_auto_generated_source,
+    is_user_authoritative_source,
 )
 from app.ai.harness.context.untrusted_envelope import SOURCE_AUTHORITY_CONTRACT, source_json
 from app.domains.learning.memory_export import (
@@ -243,17 +245,19 @@ class ImportDialogReq(BaseModel):
 
 
 def _serialize_memory(m: MemoryItem) -> dict:
+    raw_meta = m.meta if isinstance(m.meta, dict) else {}
     return {
         "id": m.id,
         "mtype": m.mtype,
         "content": m.content,
         "tier": getattr(m, "tier", MemoryItem.TIER_LONG_TERM),
-        "slot_key": getattr(m, "slot_key", None) or (m.meta or {}).get("slot"),
+        "slot_key": getattr(m, "slot_key", None) or raw_meta.get("slot"),
         "importance": float(getattr(m, "importance", 0.8) or 0.8),
         "expires_at": m.expires_at.isoformat() if getattr(m, "expires_at", None) else None,
         "mention_count": int(getattr(m, "mention_count", 1) or 1),
         "source": m.source,
         "source_ref": m.source_ref,
+        "is_auto_generated": is_auto_generated_source(m.source) and not bool(raw_meta.get("user_confirmed")),
         "extract_confidence": m.extract_confidence,
         "status": m.status,
         "revision": m.revision,
@@ -262,7 +266,7 @@ def _serialize_memory(m: MemoryItem) -> dict:
         "ineligible_reason": _personalization_reason(m),
         "eligible_for_bank_generation": review_feedback_eligible(m),
         "meta": m.meta,
-        "supersedes_id": m.supersedes_id or (m.meta or {}).get("supersedes_id"),
+        "supersedes_id": m.supersedes_id or raw_meta.get("supersedes_id"),
         "superseded_by": m.superseded_by,
         "created_at": m.created_at.isoformat(),
         "updated_at": m.updated_at.isoformat() if getattr(m, "updated_at", None) else m.created_at.isoformat(),
@@ -358,6 +362,7 @@ def _serialize_memory_item(
         "mention_count": int(getattr(m, "mention_count", 1) or 1),
         "source": m.source,
         "source_ref": m.source_ref,
+        "is_auto_generated": is_auto_generated_source(m.source) and not bool(raw_meta.get("user_confirmed")),
         "extract_confidence": m.extract_confidence if include_debug else None,
         "status": m.status,
         "revision": m.revision,
@@ -402,9 +407,19 @@ async def list_memory(
     items = [r for r in all_rows if r.status != "DISMISSED"]
     core_used = estimate_core_memory_tokens(items)
     serialized = [_serialize_memory_item(m, include_debug=include_debug, by_id=by_id) for m in items]
+    active_items = [s for s in serialized if s["status"] == MemoryItem.STATUS_ACTIVE]
+    pending_candidates = [s for s in serialized if s["status"] == MemoryItem.STATUS_CANDIDATE]
+    auto_count = sum(
+        1
+        for s in serialized
+        if s["status"] in (MemoryItem.STATUS_ACTIVE, MemoryItem.STATUS_CANDIDATE) and s.get("is_auto_generated")
+    )
     noise_count = sum(1 for s in serialized if s.get("is_legacy_noise") and s.get("status") != "SUPERSEDED")
     return {
         "items": serialized,
+        "active_items": active_items,
+        "pending_candidates": pending_candidates,
+        "auto_generated_count": auto_count,
         "legacy_noise_count": noise_count,
         "core_budget": {
             "used_tokens": core_used,
@@ -415,6 +430,113 @@ async def list_memory(
 
 class CleanupNoiseReq(BaseModel):
     ids: list[int] | None = None
+
+
+class CleanupAutoReq(BaseModel):
+    dry_run: bool = False
+    include_sources: list[str] | None = None
+
+
+@router.post("/memory/cleanup-auto")
+async def cleanup_auto_memories(
+    req: CleanupAutoReq | None = None,
+    ws: Workspace = Depends(get_workspace),
+    session: AsyncSession = Depends(get_session),
+):
+    """Archive AI auto-written & noise memories while strictly preserving USER/MANUAL/CONFIRMED & system facts."""
+    dry_run = bool(req.dry_run) if req is not None else False
+    if req is not None and req.include_sources is not None:
+        protected_sources = USER_AUTHORITATIVE_SOURCES | {"SYSTEM"}
+        target_sources = {
+            s.strip().upper()
+            for s in req.include_sources
+            if isinstance(s, str) and s.strip() and s.strip().upper() not in protected_sources
+        }
+    else:
+        target_sources = {"AI_AUTO"}
+
+    if not dry_run:
+        await lock_project_memories(session, ws.id)
+
+    stmt = (
+        select(MemoryItem)
+        .where(
+            MemoryItem.workspace_id == ws.id,
+            MemoryItem.status.notin_((MemoryItem.STATUS_DISMISSED, MemoryItem.STATUS_SUPERSEDED)),
+        )
+        .order_by(MemoryItem.id.desc())
+    )
+    if not dry_run:
+        stmt = stmt.with_for_update().execution_options(populate_existing=True)
+    rows = (await session.execute(stmt)).scalars().all()
+
+    matched_rows: list[MemoryItem] = []
+    preview_items: list[dict] = []
+    for row in rows:
+        raw_meta = row.meta if isinstance(row.meta, dict) else {}
+        is_noise, noise_reason = detect_legacy_noise_memory(
+            row.mtype, row.content, source=row.source, meta=raw_meta
+        )
+        norm_source = (row.source or "").strip().upper()
+        is_user_confirmed = is_user_authoritative_source(norm_source) or bool(raw_meta.get("user_confirmed"))
+        is_system_evidenced = (row.mtype in SYSTEM_PROTECTED_TYPES) or (norm_source == "SYSTEM")
+
+        match_reason: str | None = None
+        if is_noise:
+            match_reason = noise_reason or "低价值或无效噪音记忆"
+        elif not is_user_confirmed and not is_system_evidenced and norm_source in target_sources:
+            match_reason = "自动写入记忆（未经手动确认）"
+
+        if match_reason is None:
+            continue
+        matched_rows.append(row)
+        if len(preview_items) < 100:
+            preview_items.append(
+                {
+                    "id": row.id,
+                    "mtype": row.mtype,
+                    "tier": getattr(row, "tier", MemoryItem.TIER_LONG_TERM),
+                    "status": row.status,
+                    "source": row.source,
+                    "content": (row.content or "")[:240],
+                    "is_auto_generated": is_auto_generated_source(row.source) and not bool(raw_meta.get("user_confirmed")),
+                    "is_legacy_noise": is_noise,
+                    "reason": match_reason,
+                }
+            )
+
+    matched_ids = {r.id for r in matched_rows}
+    if dry_run:
+        remaining_active = sum(
+            1 for r in rows if r.status == MemoryItem.STATUS_ACTIVE and r.id not in matched_ids
+        )
+        return {
+            "dry_run": True,
+            "matched_count": len(matched_rows),
+            "archived_count": 0,
+            "archived_ids": [],
+            "preview_items": preview_items,
+            "remaining_active_count": remaining_active,
+        }
+
+    now = dt.datetime.now(dt.timezone.utc)
+    archived_ids: list[int] = []
+    for row in matched_rows:
+        row.status = MemoryItem.STATUS_DISMISSED
+        row.freshness = "OUTDATED"
+        row.revision = (row.revision or 1) + 1
+        row.updated_at = now
+        archived_ids.append(row.id)
+    await session.commit()
+    remaining_active = sum(1 for r in rows if r.status == MemoryItem.STATUS_ACTIVE)
+    return {
+        "dry_run": False,
+        "matched_count": len(matched_rows),
+        "archived_count": len(archived_ids),
+        "archived_ids": archived_ids,
+        "preview_items": preview_items,
+        "remaining_active_count": remaining_active,
+    }
 
 
 @router.post("/memory/cleanup-noise")
@@ -645,6 +767,9 @@ async def confirm_memory(
     m.status = "ACTIVE"
     m.revision += 1
     m.confirmed_at = now
+    if m.mtype not in SYSTEM_PROTECTED_TYPES and not is_user_authoritative_source(m.source):
+        m.meta = {**dict(meta), "original_source": m.source, "user_confirmed": True}
+        m.source = "CONFIRMED"
 
     if old is not None and old.status == "ACTIVE":
         old.status = "SUPERSEDED"
@@ -661,7 +786,7 @@ async def confirm_memory(
     except Exception:
         pass
     await session.commit()
-    return {"id": m.id, "status": m.status, "superseded": superseded_id}
+    return {"id": m.id, "status": m.status, "source": m.source, "superseded": superseded_id}
 
 
 @router.post("/memory/{item_id}/correct")
@@ -726,12 +851,7 @@ async def correct_memory(
     return {"id": new.id, "superseded": m.id, "status": new.status}
 
 
-@router.delete("/memory/{item_id}")
-async def delete_memory(
-    item_id: int,
-    ws: Workspace = Depends(get_workspace),
-    session: AsyncSession = Depends(get_session),
-):
+async def _dismiss_memory_item(item_id: int, ws: Workspace, session: AsyncSession) -> dict:
     await lock_project_memories(session, ws.id)
     from app.domains.learning.memory import LEARNING_TYPES, invalidate_memory_dependents
     memory_type = await session.scalar(select(MemoryItem.mtype).where(MemoryItem.id == item_id, MemoryItem.workspace_id == ws.id))
@@ -747,12 +867,32 @@ async def delete_memory(
     if m.status == 'DISMISSED':
         return {"id": m.id, "status": m.status, "tier": m.tier, "mtype": m.mtype}
     m.status = "DISMISSED"
+    m.freshness = "OUTDATED"
     m.revision += 1
     m.updated_at = dt.datetime.now(dt.timezone.utc)
     if m.mtype in LEARNING_TYPES:
         await invalidate_memory_dependents(session, ws.id, m.id, '用户撤回了所引用的学习记忆')
     await session.commit()
     return {"id": m.id, "status": m.status, "tier": m.tier, "mtype": m.mtype}
+
+
+@router.post("/memory/{item_id}/dismiss")
+async def dismiss_memory(
+    item_id: int,
+    ws: Workspace = Depends(get_workspace),
+    session: AsyncSession = Depends(get_session),
+):
+    """忽略候选或归档记忆条目（与 DELETE /memory/{item_id} 等价）。"""
+    return await _dismiss_memory_item(item_id, ws, session)
+
+
+@router.delete("/memory/{item_id}")
+async def delete_memory(
+    item_id: int,
+    ws: Workspace = Depends(get_workspace),
+    session: AsyncSession = Depends(get_session),
+):
+    return await _dismiss_memory_item(item_id, ws, session)
 
 
 @router.post("/memory/import-dialog")
@@ -819,15 +959,6 @@ async def import_dialog(
     return {"candidates": out_candidates}
 
 
-MTYPE_RULES = [
-    ("CareerGoal", [r"想(要|成为|去)", r"目标", r"希望.{0,8}(进入|拿到|成为)", r"求职"]),
-    ("Preference", [r"喜欢", r"偏好", r"不想", r"习惯"]),
-    ("KnowledgeGapSignal", [r"不(太)?(会|懂|熟)", r"没.{0,6}(学|用)过", r"薄弱", r"不了解"]),
-    ("ProjectDecision", [r"我们(选|用|决定)", r"选择了", r"架构", r"实现"]),
-    ("Feedback", [r"面试官", r"反馈", r"建议我"]),
-]
-
-
 class _ExtractedMemoryItem(BaseModel):
     mtype: Literal["CareerGoal", "Preference", "KnowledgeGapSignal", "ProjectDecision", "Feedback"] = "Preference"
     content: str
@@ -848,36 +979,22 @@ MEMORY_EXTRACT_SYSTEM = (
 
 async def _extract_memories(text: str, *, billing_scope=None) -> list[dict]:
     adapter = AgentAdapter()
-    if adapter.active:
-        sys_prompt = MEMORY_EXTRACT_SYSTEM
-        try:
-            out = await adapter.complete_structured(
-                prompt_messages(with_output_language(sys_prompt), source_json({"dialogue": text[:8000]})),
-                _ExtractedMemoryEnvelope,
-                billing_scope=billing_scope,
-            )
-            if out.ok and out.parsed is not None:
-                cleaned = [
-                    item.model_dump()
-                    for item in out.parsed.memories
-                    if item.content and item.content.strip()
-                ][:8]
-                if cleaned:
-                    return cleaned
-        except (BudgetPolicyError, OutboundPolicyError):
-            raise
-        except Exception:
-            pass
-
-    # 规则降级: 按句拆 + 关键词分类
-    sentences = re.split(r"[。！？\n]", text)
-    results = []
-    for s in sentences:
-        s = s.strip()
-        if len(s) < 6:
-            continue
-        for mtype, patterns in MTYPE_RULES:
-            if any(re.search(p, s) for p in patterns):
-                results.append({"mtype": mtype, "content": s[:80], "confidence": 0.5})
-                break
-    return results[:8]
+    if not adapter.active:
+        return []
+    try:
+        out = await adapter.complete_structured(
+            prompt_messages(with_output_language(MEMORY_EXTRACT_SYSTEM), source_json({"dialogue": text[:8000]})),
+            _ExtractedMemoryEnvelope,
+            billing_scope=billing_scope,
+        )
+        if out.ok and out.parsed is not None:
+            return [
+                item.model_dump()
+                for item in out.parsed.memories
+                if item.content and item.content.strip()
+            ][:8]
+    except (BudgetPolicyError, OutboundPolicyError):
+        raise
+    except Exception:
+        return []
+    return []

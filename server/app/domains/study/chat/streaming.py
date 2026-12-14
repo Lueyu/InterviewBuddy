@@ -9,6 +9,7 @@ import time
 from sqlalchemy import func, select
 
 from app.ai.harness.loop import BoundedReActBudget, run_bounded_react_loop
+from app.ai.harness.loop.budget_guard import make_db_turn_cancel_check
 from app.ai.harness.tools import AgentToolContext
 from app.ai.llm.adapter import LLMCallResult, is_context_length_result
 from app.ai.llm.billing import BillingScope, BudgetPolicyError
@@ -66,6 +67,8 @@ async def run_stream_attempt(
         attempt_meta: dict = {}
         dsml_filter = DsmlStreamFilter()
         started = time.monotonic()
+        if outer_deadline is not None and outer_deadline <= started:
+            return LLMCallResult(ok=False, error={"kind": "timeout"}, meta=attempt_meta), []
         last_activity_at = started
         last_db_check = started
         outer_remaining = (
@@ -337,9 +340,15 @@ async def execute_study_react_turn(
         web_search_enabled=bool(turn.get("web_search_enabled")),
     )
 
+    turn_cancel_check = make_db_turn_cancel_check(
+        getattr(_pkg(), "SessionLocal", None), message_id=message_id, attempt=attempt,
+    )
+
     async def _react_llm_caller(react_messages, react_tools, react_tool_choice, round_no):
+        if await turn_cancel_check():
+            raise InterruptedError
         rem_follow = deadline - time.monotonic()
-        if budget_ref[0] < 128 or rem_follow < 3.0:
+        if budget_ref[0] < 128 or rem_follow < 3.0 or rem_follow <= 0.0:
             return LLMCallResult(ok=False, error={"kind": "budget_or_deadline_exhausted"})
         fu_prompt_tokens = _messages_tokens(
             react_messages,
@@ -398,10 +407,13 @@ async def execute_study_react_turn(
                     fu_call["thinking_mode"] = cfg["thinking"]
                 trace["calls"].append(fu_call)
                 trace.setdefault("context_shrink_retry", {})["react_round"] = round_no
+                rem_shrink = deadline - time.monotonic()
+                if rem_shrink <= 0.0 or await turn_cancel_check():
+                    return LLMCallResult(ok=False, error={"kind": "budget_or_deadline_exhausted"})
                 fu_result, _fu_frags = await run_stream_attempt(
                     adapter, cfg, model, shrunk_react, sh_fu_output, fu_call,
-                    min(deadline - time.monotonic(), float(settings.study_attempt_timeout_seconds)),
-                    min(float(settings.study_first_content_timeout_seconds), deadline - time.monotonic()),
+                    min(rem_shrink, float(settings.study_attempt_timeout_seconds)),
+                    min(float(settings.study_first_content_timeout_seconds), rem_shrink),
                     turn=turn, artifact=artifact, message_id=message_id, attempt=attempt, trace=trace, save=save,
                     tools=react_tools,
                     tool_choice=react_tool_choice if react_tools else None,
@@ -501,10 +513,13 @@ async def execute_study_react_turn(
         allow_visual_tools=not text_only_request,
         budget=effective_react_budget,
         wall_deadline=deadline,
+        cancel_check=turn_cancel_check,
         on_step=_publish_tool_step,
         trajectory_capture=trajectory_capture,
     )
-    tool_blocks = react_outcome.visual_blocks
+    if react_outcome.stop_reason == "cancelled":
+        raise InterruptedError
+    tool_blocks = [] if text_only_request else react_outcome.visual_blocks
     proposal_blocks = react_outcome.proposal_blocks
     tool_warnings = react_outcome.visual_warnings
     raw_text = react_outcome.final_text

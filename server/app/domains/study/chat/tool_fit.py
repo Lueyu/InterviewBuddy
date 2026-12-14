@@ -140,9 +140,11 @@ def fit_candidate_with_tools(
         if row is not None and isinstance(getattr(row, "context", None), dict):
             if row.context.get("toolset_fingerprint") != fp or "toolset_pinned_flags" not in row.context:
                 turn["toolset_pins_to_save"] = (sess_ctx["toolset_pinned_flags"], fp)
+        if tool_filter is None and text_only_request:
+            from app.domains.study.chat.visual_dedup import filter_non_visual_tools
+            tool_filter, tool_filter_reason = filter_non_visual_tools, "text_only_visual_suppressed"
         full_tools = tool_filter(raw_full_tools) if tool_filter is not None else raw_full_tools
-        fit_meta["total_available_tools"] = len(full_tools or [])
-        fit_meta["tools_pruned_reason"] = tool_filter_reason
+        fit_meta["total_available_tools"], fit_meta["tools_pruned_reason"] = len(full_tools or []), tool_filter_reason
         msgs, allow, active_tools, _full_tok = _try(full_tools)
         probe_msg = [{"role": "user", "content": "x"}]
         probe_with = messages_tokens_fn(probe_msg, tools=full_tools, provider=provider, model=model)
@@ -162,8 +164,7 @@ def fit_candidate_with_tools(
     else:
         fit_meta["tools_tokens_est"] = 0
         fit_meta["tools_pruned_reason"] = (
-            "text_only_request" if text_only_request
-            else "action_disabled_tools" if turn["action"] in ("interview", "interview_question", "notes")
+            "action_disabled_tools" if turn["action"] in ("interview", "interview_question", "notes")
             else "workflow_active" if coach.get("workflow")
             else "tools_disabled"
         )

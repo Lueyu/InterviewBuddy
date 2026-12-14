@@ -17,6 +17,7 @@ __all__ = [
     "project_evidence",
     "routing_policy",
     "seven_step_teaching",
+    "source_verification",
     "teaching_strategy",
     "teaching_tools",
 ]

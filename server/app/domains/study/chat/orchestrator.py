@@ -30,6 +30,7 @@ from app.domains.study.chat.visual_dedup import (
     _normalize_block_title,
     _recover_block_summary_prose,
     assemble_study_blocks_and_prose,
+    filter_non_visual_tools,
 )
 
 def _pkg():
@@ -98,6 +99,8 @@ async def _generate(turn, settings, deadline, trace, save, fail, language: Local
             fit_meta=fit_meta,
             shrink_ratio=shrink_ratio,
             target_prompt_limit=target_prompt_limit,
+            tool_filter=filter_non_visual_tools if text_only_request else None,
+            tool_filter_reason="text_only_visual_suppressed" if text_only_request else None,
             fit_messages_fn=fit_messages,
             messages_tokens_fn=_messages_tokens,
         )
@@ -306,7 +309,7 @@ async def _generate(turn, settings, deadline, trace, save, fail, language: Local
             raw_text = clean_initial_content
             react_outcome = None
 
-            if has_tool_calls and not text_only_request:
+            if has_tool_calls:
                 budget_ref = [budget]
                 react_outcome, tool_blocks, proposal_blocks, tool_warnings, raw_text = await execute_study_react_turn(
                     turn=turn, result=result, messages=messages, call_tools=call_tools, sources=sources,
@@ -391,8 +394,7 @@ async def _generate(turn, settings, deadline, trace, save, fail, language: Local
                     block["version_message_id"] = message_id
                     block["parent_message_id"] = coach.get("revision_of") or (prior.id if prior else None)
                 coach["blocks"] = blocks
-                if any((b.get("type") or b.get("card_type")) == "coach_retake_card" and not b.get("force_retake") for b in blocks):
-                    turn["auto_retake_cards_count_next"] = int(turn.get("auto_retake_cards_count") or 0) + 1
+                has_auto_retake = any((b.get("type") or b.get("card_type")) == "coach_retake_card" and not b.get("force_retake") for b in blocks)
                 if proposal_blocks:
                     coach["tool_proposals"] = proposal_blocks
                 if react_outcome is not None and getattr(react_outcome, "memory_events", None):
@@ -413,6 +415,11 @@ async def _generate(turn, settings, deadline, trace, save, fail, language: Local
                 )
                 await save("completed", status="completed", content=final_content,
                            error=None, expires_at=None)
+                if has_auto_retake:
+                    from app.domains.study.coach_contract import record_persisted_auto_retake_card
+                    turn["auto_retake_cards_count"], _ = await record_persisted_auto_retake_card(
+                        _pkg().SessionLocal, session_id=turn["row"].id, message_id=message_id
+                    )
                 return
         can_retry = index == 0 and max_calls == 2 and budget >= 256 and deadline - time.monotonic() >= 5
         error = result.error or {"kind": "invalid_response"}

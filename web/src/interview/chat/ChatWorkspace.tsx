@@ -24,12 +24,7 @@ import { setLocale, useLocale, useT } from "../../i18n";
 import { useOptionalInterviewAppearance } from "../appearance";
 import { setTactileSoundEnabled } from "../kit/tactileFeedback";
 import { PolicyDecisionCard } from "./PolicyDecisionCard";
-import { PrivacyRedactionModal } from "../kit/PrivacyRedactionModal";
-import {
-  buildSafeEphemeralUploadForm,
-  preparePendingSafeUpload,
-  type PendingSafeUpload,
-} from "../kit/safeMaterialUpload";
+import { buildDirectUploadForm } from "../kit/safeMaterialUpload";
 import { applyClientEffects, detectDirectUploadIntent } from "./clientEffects";
 import { useScrollbarGutter } from "../../lib/useScrollbarGutter";
 import { ErrorNotice, type ErrorLike } from "../kit/ErrorNotice";
@@ -305,6 +300,76 @@ function Conversation({
   } = useConversation(sessionId);
 
   const [githubConnectedNotice, setGithubConnectedNotice] = useState(false);
+  const retestTaskId = positiveId(params.get("retest_task_id") ?? undefined);
+  const [retestTaskMeta, setRetestTaskMeta] = useState<{
+    id: number;
+    title?: string;
+    due_date?: string | null;
+    status?: string;
+  } | null>(null);
+  const [retestLaunching, setRetestLaunching] = useState(false);
+  const [retestError, setRetestError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!retestTaskId) {
+      setRetestTaskMeta(null);
+      setRetestError(null);
+      return;
+    }
+    let cancelled = false;
+    setRetestError(null);
+    void api
+      .get<{ id?: number; title?: string; due_date?: string | null; status?: string }>(
+        `/learning/tasks/${retestTaskId}`,
+      )
+      .then((res) => {
+        if (!cancelled && res) {
+          setRetestTaskMeta({
+            id: res.id ?? retestTaskId,
+            title: res.title,
+            due_date: res.due_date ?? null,
+            status: res.status,
+          });
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setRetestTaskMeta({ id: retestTaskId });
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [retestTaskId]);
+
+  async function handleLaunchBoundRetest() {
+    if (!retestTaskId || retestLaunching) return;
+    setRetestLaunching(true);
+    setRetestError(null);
+    try {
+      const res = await api.post<{ exam_id?: number; attempt_id?: number; id?: number }>(
+        `/learning/tasks/${retestTaskId}/retest`,
+        {},
+      );
+      const targetExamId = res?.exam_id ?? res?.attempt_id ?? res?.id;
+      if (!targetExamId) {
+        throw new Error(
+          label(
+            "未返回有效的复测场次编号，请稍后重试。",
+            "Server did not return a valid retest attempt ID.",
+          ),
+        );
+      }
+      navigate(`/exam/${targetExamId}`);
+    } catch (err) {
+      const msg =
+        normalizeError(err).message ||
+        label("无法启动复测，请确认复测是否已到期。", "Could not start retest. Check if it is due.");
+      setRetestError(msg);
+    } finally {
+      setRetestLaunching(false);
+    }
+  }
 
   useEffect(() => {
     if (params.get("github_connected") === "1") {
@@ -466,11 +531,6 @@ function Conversation({
   const [copiedMessageId, setCopiedMessageId] = useState<number | null>(null);
   const [moreMenuMessageId, setMoreMenuMessageId] = useState<number | null>(null);
   const [pendingFiles, setPendingFiles] = useState<File[]>([]);
-  const [pendingEphemeralRedaction, setPendingEphemeralRedaction] = useState<{
-    pending: PendingSafeUpload;
-    raw: string;
-    draftKeyBeforeSend: string;
-  } | null>(null);
   const [stagingOverride, setStagingOverride] = useState<ImportStagingState | undefined>(undefined);
   const [commitCardOpen, setCommitCardOpen] = useState(false);
   const [uploadingImport, setUploadingImport] = useState(false);
@@ -1505,15 +1565,18 @@ function Conversation({
     }
   }
 
+  const MAX_CHAT_UPLOAD_FILES = 20;
+  const MAX_CHAT_UPLOAD_BYTES = 20 * 1024 * 1024;
+
   function handleAddFiles(incoming: File[]) {
     if (!incoming.length) return;
     const valid: File[] = [];
     for (const f of incoming) {
-      if (f.size > 12 * 1024 * 1024) {
+      if (f.size > MAX_CHAT_UPLOAD_BYTES) {
         setError(
           label(
-            `文件「${f.name}」超过 12MB 上限，请压缩后再上传。`,
-            `File "${f.name}" exceeds the 12MB limit.`,
+            `文件「${f.name}」超过 20MB 上限，请压缩后再上传。`,
+            `File "${f.name}" exceeds the 20MB limit.`,
           ),
         );
         continue;
@@ -1524,13 +1587,18 @@ function Conversation({
     setPendingFiles((prev) => {
       const merged = [...prev];
       for (const f of valid) {
-        if (merged.length >= 6) break;
+        if (merged.length >= MAX_CHAT_UPLOAD_FILES) break;
         if (!merged.some((ex) => ex.name === f.name && ex.size === f.size)) {
           merged.push(f);
         }
       }
-      if (prev.length + valid.length > 6) {
-        setError(label("单次最多同时上传 6 个附件。", "Up to 6 files per upload."));
+      if (prev.length + valid.length > MAX_CHAT_UPLOAD_FILES) {
+        setError(
+          label(
+            `单次最多同时上传 ${MAX_CHAT_UPLOAD_FILES} 个附件。`,
+            `Up to ${MAX_CHAT_UPLOAD_FILES} files per upload.`,
+          ),
+        );
       }
       return merged;
     });
@@ -1640,16 +1708,24 @@ function Conversation({
       const draftKeyBeforeSend = activeDraftKey;
       const directTarget = detectDirectUploadIntent(raw);
       if (directTarget === "ephemeral_project_upload") {
-        try {
-          const pending = await preparePendingSafeUpload(filesToSend[0]);
-          setPendingEphemeralRedaction({ pending, raw, draftKeyBeforeSend });
-        } catch {
-          setPendingEphemeralRedaction({
-            pending: { file: filesToSend[0], previewText: null, isBinaryDeck: true },
-            raw,
-            draftKeyBeforeSend,
-          });
-        }
+        await perform(async () => {
+          setUploadingImport(true);
+          try {
+            const form = buildDirectUploadForm(filesToSend[0]);
+            await api.upload("/projects/scan-ephemeral-upload", form);
+            remember(draftKeyBeforeSend, "");
+            if (active.current) {
+              setPendingFiles([]);
+              if (activeDraftKeyRef.current === draftKeyBeforeSend) setInput("");
+            }
+            window.dispatchEvent(new Event("interview-context-changed"));
+            const id = await ensureSession(raw || filesToSend[0].name || "项目经历导入");
+            await moveTo(id);
+            await refresh().catch(() => {});
+          } finally {
+            if (active.current) setUploadingImport(false);
+          }
+        });
         return;
       }
       if (directTarget === "knowledge_document") {
@@ -2369,6 +2445,68 @@ function Conversation({
                 />
               )}
 
+              {retestTaskId ? (
+                <div
+                  className="ib-v5-retest-banner"
+                  data-testid="chat-retest-task-banner"
+                  role="region"
+                  aria-label={label("定向复测任务入口", "Bound retest task")}
+                >
+                  <div className="ib-v5-retest-banner-copy">
+                    <div className="ib-v5-retest-banner-title">
+                      <span className="ib-v5-task-code cp-tabular">{`#${retestTaskId}`}</span>
+                      <strong>
+                        {retestTaskMeta?.title ||
+                          label(`独立复测任务 #${retestTaskId}`, `Independent Retest #${retestTaskId}`)}
+                      </strong>
+                    </div>
+                    <span className="ib-v5-retest-banner-sub">
+                      {retestTaskMeta?.due_date
+                        ? label(
+                            `计划日期 ${retestTaskMeta.due_date} · 点击下方按钮启动绑定复测（不回退为普通测评）`,
+                            `Scheduled ${retestTaskMeta.due_date} · Launch bound retest directly`,
+                          )
+                        : label(
+                            "点击下方按钮直接启动该任务的独立复测场次（不回退为普通测评）",
+                            "Launch the bound independent retest attempt directly",
+                          )}
+                    </span>
+                    {retestError ? (
+                      <div
+                        className="ib-v5-inline-error"
+                        role="alert"
+                        data-testid="chat-retest-error"
+                      >
+                        {retestError}
+                      </div>
+                    ) : null}
+                  </div>
+                  <div className="ib-v5-retest-banner-actions">
+                    <button
+                      type="button"
+                      className="ib-v5-btn ib-v5-btn--primary ib-v5-btn--sm"
+                      data-testid="chat-retest-launch-btn"
+                      disabled={retestLaunching}
+                      onClick={() => void handleLaunchBoundRetest()}
+                    >
+                      {retestLaunching
+                        ? label("正在创建复测…", "Starting retest…")
+                        : label("开始复测", "Start Retest")}
+                    </button>
+                    <Link to="/twin" className="ib-v5-btn ib-v5-btn--sm">
+                      {label("查看备战档案", "Open Prep Dossier")}
+                    </Link>
+                    <button
+                      type="button"
+                      className="ib-v5-btn ib-v5-btn--sm"
+                      onClick={() => removeQuery("retest_task_id")}
+                    >
+                      {label("收起", "Dismiss")}
+                    </button>
+                  </div>
+                </div>
+              ) : null}
+
               {githubConnectedNotice ? (
                 <div className="cp-cfg-secret-alert" role="status">
                   <span>
@@ -2736,13 +2874,21 @@ function Conversation({
                       <div className="ia-chat-thinking">
                         <AIThinkingOrb
                           label={
-                            message.trace?.stage === "parsing_attachments"
-                              ? label("正在读取附件内容…", "Reading uploaded attachments…")
-                              : message.trace?.stage === "extracting_questions"
-                                ? label("正在识别面试题清单…", "Extracting interview questions…")
-                                : message.trace?.stage === "starting" || message.trace?.stage === "queued"
-                                  ? label("正在启动首轮回复…", "Preparing first reply…")
-                                  : message.trace?.stage || t("interview.message.preparing")
+                            message.trace?.stage?.startsWith("parsing_vision:")
+                              ? (() => {
+                                  const prog = message.trace.stage.slice("parsing_vision:".length);
+                                  return label(
+                                    `正在识图解析面经（批次 ${prog}）…`,
+                                    `Extracting questions from images (${prog})…`,
+                                  );
+                                })()
+                              : message.trace?.stage === "parsing_attachments"
+                                ? label("正在读取附件内容…", "Reading uploaded attachments…")
+                                : message.trace?.stage === "extracting_questions"
+                                  ? label("正在识别面试题清单…", "Extracting interview questions…")
+                                  : message.trace?.stage === "starting" || message.trace?.stage === "queued"
+                                    ? label("正在启动首轮回复…", "Preparing first reply…")
+                                    : message.trace?.stage || t("interview.message.preparing")
                           }
                           defaultAriaLabel={label("思考中", "Thinking")}
                         />
@@ -2962,51 +3108,57 @@ function Conversation({
                       />
                     ) : null}
 
-                    {(message.status === "failed" || message.status === "interrupted") && (
-                      <div role="status">
-                        {message.error_detail ? (
-                          <ErrorNotice
-                            error={message.error_detail}
-                            compact
-                            onRetry={
-                              index === messages.length - 1 && !busy && !unavailable
-                                ? () => void changeReply(message, "retry")
-                                : undefined
-                            }
-                          />
-                        ) : (
-                          <>
-                            <p>
-                              {message.error ||
-                                (message.status === "interrupted"
-                                  ? t("interview.message.stopped")
-                                  : t("interview.message.failed"))}
-                            </p>
-                            {index === messages.length - 1 && (
-                              <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
-                                <button
-                                  type="button"
-                                  disabled={busy || unavailable}
-                                  onClick={() => void changeReply(message, "retry")}
-                                >
-                                  {t("interview.message.retry")}
-                                </button>
-                                {/未配置|模型|model|unavailable|api\s*key/i.test(message.error || "") && (
-                                  <Link
-                                    to="/settings?tab=models"
-                                    className="ia-secondary"
-                                    data-testid="chat-error-models-settings-link"
-                                    style={{ display: "inline-flex", alignItems: "center", padding: "6px 12px", borderRadius: 8, textDecoration: "none", fontSize: 13 }}
-                                  >
-                                    {label("前往模型设置 →", "Configure Model →")}
-                                  </Link>
-                                )}
-                              </div>
-                            )}
-                          </>
-                        )}
-                      </div>
-                    )}
+                    {(message.status === "failed" || message.status === "interrupted") && (() => {
+                      const isImportParseFailure =
+                        message.trace?.error_kind === "import_parse_failed" ||
+                        message.trace?.error_kind === "import_parse_error" ||
+                        message.error_detail?.retryable === false;
+                      const canRetryReply =
+                        index === messages.length - 1 && !busy && !unavailable && !isImportParseFailure;
+                      return (
+                        <div role="status">
+                          {message.error_detail ? (
+                            <ErrorNotice
+                              error={message.error_detail}
+                              compact
+                              onRetry={canRetryReply ? () => void changeReply(message, "retry") : undefined}
+                            />
+                          ) : (
+                            <>
+                              <p>
+                                {message.error ||
+                                  (message.status === "interrupted"
+                                    ? t("interview.message.stopped")
+                                    : t("interview.message.failed"))}
+                              </p>
+                              {index === messages.length - 1 && (
+                                <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
+                                  {!isImportParseFailure && (
+                                    <button
+                                      type="button"
+                                      disabled={busy || unavailable}
+                                      onClick={() => void changeReply(message, "retry")}
+                                    >
+                                      {t("interview.message.retry")}
+                                    </button>
+                                  )}
+                                  {/未配置|模型|model|unavailable|api\s*key|vision|视觉/i.test(message.error || "") && (
+                                    <Link
+                                      to="/settings?tab=models"
+                                      className="ia-secondary"
+                                      data-testid="chat-error-models-settings-link"
+                                      style={{ display: "inline-flex", alignItems: "center", padding: "6px 12px", borderRadius: 8, textDecoration: "none", fontSize: 13 }}
+                                    >
+                                      {label("前往模型设置 →", "Configure Model →")}
+                                    </Link>
+                                  )}
+                                </div>
+                              )}
+                            </>
+                          )}
+                        </div>
+                      );
+                    })()}
 
                     {!!citations?.length && (
                       <details className="ia-chat-sources ib-v32-chat-sources">
@@ -3722,37 +3874,6 @@ function Conversation({
           </div>
         </div>
       )}
-      <PrivacyRedactionModal
-        open={Boolean(pendingEphemeralRedaction)}
-        fileName={pendingEphemeralRedaction?.pending.file.name ?? ""}
-        previewText={pendingEphemeralRedaction?.pending.previewText ?? null}
-        isBinaryDeck={Boolean(pendingEphemeralRedaction?.pending.isBinaryDeck)}
-        binaryOriginalUpload
-        onCancel={() => setPendingEphemeralRedaction(null)}
-        onConfirm={({ redactedText }) => {
-          const item = pendingEphemeralRedaction;
-          setPendingEphemeralRedaction(null);
-          if (!item) return;
-          void perform(async () => {
-            setUploadingImport(true);
-            try {
-              const form = buildSafeEphemeralUploadForm(item.pending.file, { redactedText });
-              await api.upload("/projects/scan-ephemeral-upload", form);
-              remember(item.draftKeyBeforeSend, "");
-              if (active.current) {
-                setPendingFiles([]);
-                if (activeDraftKeyRef.current === item.draftKeyBeforeSend) setInput("");
-              }
-              window.dispatchEvent(new Event("interview-context-changed"));
-              const id = await ensureSession(item.raw || "项目经历导入");
-              await moveTo(id);
-              await refresh().catch(() => {});
-            } finally {
-              if (active.current) setUploadingImport(false);
-            }
-          });
-        }}
-      />
     </section>
   );
 }

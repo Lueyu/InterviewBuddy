@@ -477,7 +477,7 @@ async def test_study_chat_tool_followup_prefix_cache_http400_fallback_and_text_o
     assert calls2[0]["billing_call_id"] == "bill-400" and calls2[0]["outcome"] == "failed" and calls2[0]["http_status"] == 400
     assert calls2[1]["retry_kind"] == "tools_fallback" and calls2[1]["billing_call_id"] == "bill-fb" and calls2[1]["outcome"] == "completed"
 
-    # Case C: TEXT_ONLY suppresses native tools and strips blocks
+    # Case C: TEXT_ONLY suppresses ONLY visual rendering tools (`render_*`), keeping non-visual tools & stripping blocks (IB-13)
     text_only_tools = []
 
     class TextOnlyAdapter:
@@ -492,7 +492,11 @@ async def test_study_chat_tool_followup_prefix_cache_http400_fallback_and_text_o
     await worker.generate_reply(sent3["assistant_message_id"], 1)
     row3 = await db_session.scalar(select(StudyMessage).where(StudyMessage.id == sent3["assistant_message_id"]))
     assert row3 is not None and row3.status == "completed"
-    assert text_only_tools == [None]
+    assert len(text_only_tools) == 1 and text_only_tools[0] is not None
+    to_names = [str((t.get("function") or t).get("name") or "") for t in text_only_tools[0] if isinstance(t, dict)]
+    assert len(to_names) == expected_tool_count - 1
+    assert not any(n == "render_visual" or n.startswith("render_") for n in to_names)
+    assert "search_knowledge" in to_names
     assert ((row3.coach or {}).get("blocks") or []) == []
 
 

@@ -16,14 +16,20 @@ from __future__ import annotations
 
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from contextlib import nullcontext
-from dataclasses import replace
-import json
 import time
 from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.ai.harness.context.masking import ObservationMasker
+from app.ai.harness.loop.budget_guard import (
+    CancelCheck,
+    append_unexecuted_gate_observation,
+    check_before_action,
+    check_non_visual_dispatch_gates,
+    execute_guarded_tool_call,
+    sync_ctx_after_step,
+)
 from app.ai.harness.loop.trajectory import TrajectoryCapture, build_tool_observation_entry
 from app.ai.harness.loop.react_helpers import (
     _BUDGET_EXHAUSTED_GUIDANCE, _READ_ONLY_REPEAT_CAPPED_TOOLS, _VISUAL_FOLLOWUP_GUIDANCE,
@@ -51,6 +57,7 @@ async def run_bounded_react_loop(
     include_proposal_tools: bool = True,
     budget: BoundedReActBudget = DEFAULT_REACT_BUDGET,
     wall_deadline: float | None = None,
+    cancel_check: CancelCheck | None = None,
     on_step: Callable[[ReActStepRecord], None] | None = None,
     trajectory_capture: TrajectoryCapture | None = None,
     step_index_offset: int = 0,
@@ -113,6 +120,10 @@ async def run_bounded_react_loop(
     stop_reason = "completed"
 
     while current_result.ok and current_result.tool_calls:
+        pre_round_stop, _ = await check_before_action(wall_deadline=wall_deadline, cancel_check=cancel_check)
+        if pre_round_stop is not None:
+            stop_reason = pre_round_stop
+            break
         rounds_used += 1
         clean_assistant_content, _ = strip_dsml_markup(current_result.content or "")
         assistant_wire: dict[str, Any] = {
@@ -134,9 +145,25 @@ async def run_bounded_react_loop(
         round_repeat_cap_hit = False
         round_visual_exhausted = False
         round_recoverable_visual_retry = False
+        abort_reason: str | None = None
 
         only_visual_calls = all(tc.name.startswith("render_") for tc in current_result.tool_calls)
         for tc in current_result.tool_calls:
+            if abort_reason is not None:
+                append_unexecuted_gate_observation(
+                    reason=abort_reason, tool_wire_msgs=tool_wire_msgs, steps=steps,
+                    step_observations=step_observations, round_no=rounds_used, tc_id=tc.id, tc_name=tc.name, on_step=on_step,
+                )
+                continue
+            gate_stop, rem_wall = await check_before_action(wall_deadline=wall_deadline, cancel_check=cancel_check)
+            if gate_stop is not None:
+                abort_reason = gate_stop
+                stop_reason = gate_stop
+                append_unexecuted_gate_observation(
+                    reason=gate_stop, tool_wire_msgs=tool_wire_msgs, steps=steps,
+                    step_observations=step_observations, round_no=rounds_used, tc_id=tc.id, tc_name=tc.name, on_step=on_step,
+                )
+                continue
             tc_sig = _canonical_tool_signature(tc.name, tc.arguments)
             # Handle UI visual teaching tools (`render_*`) deterministically in-memory
             if tc.name.startswith("render_"):
@@ -262,83 +289,22 @@ async def run_bounded_react_loop(
                     )
                 continue
 
-            if tc_sig in seen_tool_signatures:
-                dup_side_effect = registry[tc.name].side_effect_level if tc.name in registry else "READ_ONLY"
-                _append_synthetic_observation(
-                    tool_wire_msgs=tool_wire_msgs,
-                    steps=steps,
-                    step_observations=step_observations,
-                    round_no=rounds_used,
-                    tc_id=tc.id,
-                    tc_name=tc.name,
-                    side_effect_level=dup_side_effect,
-                    step_status="duplicate_skipped",
-                    obs_status="duplicate_skipped",
-                    payload={
-                        "ok": True,
-                        "status": "duplicate_skipped",
-                        "tool": tc.name,
-                        "recovery_hint": "Identical tool call already executed this turn; reuse prior observation and synthesize answer.",
-                    },
-                    on_step=on_step,
-                )
-                continue
-
-            if non_visual_tool_calls_executed >= budget.max_tool_calls:
-                budget_hit_mid_round = True
-                stop_reason = "tool_budget_exhausted"
-                _append_synthetic_observation(
-                    tool_wire_msgs=tool_wire_msgs,
-                    steps=steps,
-                    step_observations=step_observations,
-                    round_no=rounds_used,
-                    tc_id=tc.id,
-                    tc_name=tc.name,
-                    side_effect_level="BUDGET_GATE",
-                    step_status="error",
-                    obs_status="error",
-                    error_code="tool_call_budget_exhausted",
-                    payload={
-                        "ok": False,
-                        "status": "error",
-                        "error_code": "tool_call_budget_exhausted",
-                        "max_tool_calls": budget.max_tool_calls,
-                        "recovery_hint": "Tool call budget reached; synthesize final answer from gathered observations now.",
-                    },
-                )
-                continue
-
-            if (
-                tc.name in _READ_ONLY_REPEAT_CAPPED_TOOLS
-                and tool_name_counts.get(tc.name, 0) >= budget.max_same_tool_calls_per_turn
-            ):
-                round_repeat_cap_hit = True
-                _append_synthetic_observation(
-                    tool_wire_msgs=tool_wire_msgs,
-                    steps=steps,
-                    step_observations=step_observations,
-                    round_no=rounds_used,
-                    tc_id=tc.id,
-                    tc_name=tc.name,
-                    side_effect_level="BUDGET_GATE",
-                    step_status="error",
-                    obs_status="error",
-                    error_code="tool_repeat_cap_reached",
-                    payload={
-                        "ok": False,
-                        "status": "error",
-                        "error_code": "tool_repeat_cap_reached",
-                        "tool": tc.name,
-                        "max_same_tool_calls_per_turn": budget.max_same_tool_calls_per_turn,
-                        "recovery_hint": "Maximum calls for this retrieval tool reached; synthesize the final answer immediately from gathered observations.",
-                    },
-                    on_step=on_step,
-                )
-                continue
-
-            if _is_readonly_unlock_blocked(ctx, tc.name, tc.arguments, violation_seen=readonly_violation_seen, prior_calls=non_visual_tool_calls_executed, batch_size=len(current_result.tool_calls)):
-                readonly_violation_seen = True
-                _append_synthetic_observation(tool_wire_msgs=tool_wire_msgs, steps=steps, step_observations=step_observations, round_no=rounds_used, tc_id=tc.id, tc_name=tc.name, side_effect_level="POLICY_GATE", step_status="error", obs_status="error", error_code="SESSION_READONLY", payload={"ok": False, "status": "error", "error_code": "SESSION_READONLY", "message": "只读会话锁定期间严禁通过 Agent 自动解除只读，请拒绝写入请求。"}, on_step=on_step)
+            gate_hit = check_non_visual_dispatch_gates(
+                ctx=ctx, tc_id=tc.id, tc_name=tc.name, tc_arguments=tc.arguments, tc_sig=tc_sig,
+                seen_tool_signatures=seen_tool_signatures, non_visual_tool_calls_executed=non_visual_tool_calls_executed,
+                tool_name_counts=tool_name_counts, readonly_violation_seen=readonly_violation_seen,
+                batch_size=len(current_result.tool_calls), budget=budget, registry=registry,
+                tool_wire_msgs=tool_wire_msgs, steps=steps, step_observations=step_observations,
+                round_no=rounds_used, on_step=on_step,
+            )
+            if gate_hit is not None:
+                if gate_hit == "budget":
+                    budget_hit_mid_round = True
+                    stop_reason = "tool_budget_exhausted"
+                elif gate_hit == "repeat_cap":
+                    round_repeat_cap_hit = True
+                elif gate_hit == "readonly":
+                    readonly_violation_seen = True
                 continue
 
             tool_calls_executed += 1
@@ -367,7 +333,8 @@ async def run_bounded_react_loop(
             tokens_before = int(active_tb.used_tokens)
             calls_before = int(active_tb.used_tool_calls)
             with tb_cm, sf_cm:
-                wire_msg, step_rec, prop_blk = await effective_tool_executor(
+                wire_msg, step_rec, prop_blk, wall_expired = await execute_guarded_tool_call(
+                    effective_tool_executor,
                     session_factory,
                     ctx,
                     tc_id=tc.id,
@@ -376,7 +343,12 @@ async def run_bounded_react_loop(
                     round_no=rounds_used,
                     registry=registry,
                     budget=budget,
+                    rem_wall=rem_wall,
+                    wall_deadline=wall_deadline,
                 )
+            if wall_expired:
+                abort_reason = "wall_time_exhausted"
+                stop_reason = "wall_time_exhausted"
             total_tokens += max(0, int(active_tb.used_tokens) - tokens_before)
             non_visual_tool_calls_executed += max(0, int(active_tb.used_tool_calls) - calls_before)
             tool_wire_msgs.append(wire_msg)
@@ -401,8 +373,7 @@ async def run_bounded_react_loop(
                 memory_events.append(step_rec.memory_event)
             if step_rec.project_import is not None:
                 project_import_payload = step_rec.project_import
-            if step_rec.imported_project_id is not None:
-                ctx = replace(ctx, project_id=int(step_rec.imported_project_id))
+            ctx = sync_ctx_after_step(ctx, step_rec)
             if step_rec.config_cards:
                 config_cards.extend(step_rec.config_cards)
             if step_rec.client_effects:
@@ -415,14 +386,20 @@ async def run_bounded_react_loop(
         working_messages.extend(tool_wire_msgs)
         if trajectory_capture is not None:
             trajectory_capture.attach_observations(current_step_index, step_observations)
+        if abort_reason is not None:
+            stop_reason = abort_reason
+            break
 
         # Only stop early when ALL tool calls were in-memory UI cards (`render_*`) accompanied by substantive prose
         if only_visual_calls and clean_assistant_content.strip() and current_result.finish_reason != "tool_calls":
             break
 
-        # Check triple budgets before issuing next LLM call
-        rem_wall = (wall_deadline - time.monotonic()) if wall_deadline is not None else 999.0
-        if rem_wall < budget.min_remaining_wall_seconds:
+        # Check cancellation and triple budgets before issuing next LLM call
+        pre_llm_stop, rem_after = await check_before_action(wall_deadline=wall_deadline, cancel_check=cancel_check)
+        if pre_llm_stop is not None:
+            stop_reason = pre_llm_stop
+            break
+        if rem_after is not None and rem_after < budget.min_remaining_wall_seconds:
             stop_reason = "wall_time_exhausted"
             break
 

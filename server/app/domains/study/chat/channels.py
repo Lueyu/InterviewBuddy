@@ -47,6 +47,16 @@ PROJECT_EVIDENCE_TIMEOUT_SECONDS = 120
 
 GENERATION_LEASE_SECONDS = 30
 GENERATION_HEARTBEAT_SECONDS = 10
+STUDY_MESSAGE_ERROR_MAX_LEN = 120
+
+
+def _truncate_message_error(value):
+    if not isinstance(value, str):
+        return value
+    cleaned = value.strip()
+    if len(cleaned) <= STUDY_MESSAGE_ERROR_MAX_LEN:
+        return cleaned
+    return cleaned[: STUDY_MESSAGE_ERROR_MAX_LEN - 1].rstrip() + "…"
 
 # SSE 流式推送: 数据库快照轮询间隔与心跳帧周期(秒)。
 STREAM_POLL_SECONDS = 0.5
@@ -231,8 +241,10 @@ async def publish(message_id, attempt, **values):
     stage = (values.get("coach") or {}).get("trace", {}).get("stage")
     terminal = values.get("status") in {"completed", "failed", "interrupted"}
     notify = terminal or "model" in values or stage in {
-        "repairing", "escalating",
-    }
+        "repairing", "escalating", "extracting_questions",
+    } or (isinstance(stage, str) and stage.startswith("parsing_"))
+    if "error" in values and isinstance(values["error"], str):
+        values["error"] = _truncate_message_error(values["error"])
     if terminal and "coach" in values:
         values["coach"] = func.jsonb_set(
             literal(values["coach"], type_=JSONB),

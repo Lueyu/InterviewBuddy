@@ -190,9 +190,10 @@ def resolve_local_byok_llm(
         for entry in bundle.models:
             if entry["model_id"] == clean_override or entry["model"] == clean_override or f"{entry['provider_id']}::{entry['model']}" == clean_override:
                 return {**entry, "slot": slot}
-        for entry in bundle.models:
-            if bare and entry["model"] == bare:
-                return {**entry, "slot": slot}
+        if "::" not in clean_override or clean_override.startswith("local::"):
+            for entry in bundle.models:
+                if bare and entry["model"] == bare:
+                    return {**entry, "slot": slot}
         # Explicit override targets a non-matching model (e.g. edge::, server::, or another provider::model):
         # do not silently hijack it with the default browser-local model.
         return None

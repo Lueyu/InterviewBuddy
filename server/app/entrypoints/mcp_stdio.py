@@ -20,8 +20,11 @@ from app.ai.harness.mcp import (
 from app.ai.harness.registry import ensure_plugins_bootstrapped
 from app.ai.harness.tools.registry import AgentToolContext
 from app.domains.study.mcp_coach import ensure_mcp_coach_registered
+from app.entrypoints.runtime_assembly import assemble_mcp_runtime, register_runtime_hooks
 from app.models import Device, Workspace
 from app.platform.runtime.spend_fuse import get_spend_fuse_status
+
+register_runtime_hooks()
 
 
 async def _build_context_in_session(
@@ -108,8 +111,7 @@ async def create_stdio_harness_server(
     session: AsyncSession | None = None,
 ) -> Server:
     """Create the full Wave-5 stdio MCP Server wired with domain coach & plugins."""
-    ensure_plugins_bootstrapped()
-    ensure_mcp_coach_registered()
+    assemble_mcp_runtime()
 
     env_ws = workspace_id
     if env_ws is None and os.environ.get("INTERVIEWBUDDY_WORKSPACE_ID", "").isdigit():

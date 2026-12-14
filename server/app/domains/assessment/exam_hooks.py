@@ -1,7 +1,6 @@
-"""测评生命周期端口（供 Worker、实时任务与随堂复测调用，惰性桥接入口层实现）。"""
+"""测评生命周期端口（供 Worker、实时任务与随堂复测调用，由入口层显式注册适配器实现）。"""
 from __future__ import annotations
 
-import importlib
 from typing import Any
 
 _ADAPTER: Any = None
@@ -12,10 +11,21 @@ def register_exam_lifecycle_adapter(adapter: Any) -> None:
     _ADAPTER = adapter
 
 
+def has_exam_lifecycle_adapter() -> bool:
+    return _ADAPTER is not None
+
+
+def clear_exam_lifecycle_adapter() -> None:
+    global _ADAPTER
+    _ADAPTER = None
+
+
 def _get_adapter() -> Any:
     if _ADAPTER is None:
-        mod = importlib.import_module('app.entrypoints.exam_hooks_catalog')
-        mod.register_default_exam_hooks()
+        raise RuntimeError(
+            "Exam lifecycle adapter is not registered; "
+            "assemble exam hooks from an entrypoint (main, worker, or mcp_stdio) first."
+        )
     return _ADAPTER
 
 

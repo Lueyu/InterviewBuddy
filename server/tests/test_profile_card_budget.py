@@ -174,7 +174,17 @@ async def test_profile_card_respects_1200_token_budget_independent_misses_and_su
     db_session.add_all([exam_indep, exam_assisted])
     await db_session.flush()
 
-    eq1 = ExamQuestion(exam_id=exam_indep.id, question_id=q_indep.id, order_no=1, frozen_snapshot={}, creation_snapshot={})
+    eq1 = ExamQuestion(
+        exam_id=exam_indep.id,
+        question_id=q_indep.id,
+        order_no=1,
+        frozen_snapshot={
+            "assessment_mode": "OFFICIAL",
+            "independence": {"eligible_for_independent_verification": True},
+            "assistance": {},
+        },
+        creation_snapshot={},
+    )
     eq2 = ExamQuestion(exam_id=exam_assisted.id, question_id=q_assisted.id, order_no=1, frozen_snapshot={}, creation_snapshot={})
     db_session.add_all([eq1, eq2])
     await db_session.flush()
