@@ -11,10 +11,14 @@ from test_llm_stream_transport import CONFIG, DONE, Body, event, frame, install
 from app.api.v1 import study_chat as api
 from app.models.study_chat import StudyMessage
 from app.domains.study import chat as worker
+from app.platform.auth.local_credentials import AuthenticatedPrincipal
 
 
 @pytest.fixture
-def generation(monkeypatch, db_session):
+def generation(monkeypatch, db_session, test_workspace):
+    test_workspace._auth_principal = AuthenticatedPrincipal(
+        credential_id="test-dev", generation="g1", kind="OWNER", workspace_id=None, account_id=1, account_tier="developer"
+    )
     factory = async_sessionmaker(db_session.bind, expire_on_commit=False)
     monkeypatch.setattr(worker, "SessionLocal", factory)
     settings = worker.get_settings().model_copy(update={"study_strong_model": "", "study_timeout_seconds": 60})

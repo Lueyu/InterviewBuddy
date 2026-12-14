@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+from collections.abc import Mapping
 from datetime import datetime, timezone
 import hashlib
 import json
@@ -429,6 +430,9 @@ async def run_benchmark(secrets_path: Path) -> dict[str, Any]:
     os.environ["LLM_BASE_URL"] = llm_base_url
     os.environ["LLM_API_KEY"] = llm_api_key
     os.environ["LLM_MODEL"] = llm_model
+    os.environ["RAG_DISABLE_LOCAL_ONNX"] = "false"
+    os.environ.setdefault("INTERVIEWBUDDY_FASTEMBED_CACHE", r"C:\Users\97956\AppData\Local\Temp\fastembed_cache")
+    os.environ.setdefault("HF_HUB_OFFLINE", "1")
 
     temp_db_name, temp_db_url = await _provision_temp_db(base_db_url)
     os.environ["DATABASE_URL"] = temp_db_url
@@ -439,18 +443,26 @@ async def run_benchmark(secrets_path: Path) -> dict[str, Any]:
 
     from app.ai.llm.adapter.transport import build_transport_hooks, execute_transport_call
     from app.ai.llm.adapter.types import LLMCallResult, normalize_messages
+    from app.ai.llm.billing.pricing import cost_with_cache, money
     from app.ai.llm.dialect import resolve_dialect
+    from app.ai.llm.presets import find_eval_reference_price
     from app.ai.memory.long_term import (
         MEMORY_EXTRACT_VERSION,
         MEMORY_NLI_VERSION,
+        build_memory_context,
         ensure_memory_embeddings,
         extract_turn_memories_structured,
         find_similar_active_memories_pgvector,
+        get_user_memory,
         persist_extracted_candidates,
         resolve_memory_conflict_nli,
+        rollback_memory_item,
     )
-    from app.ai.rag.providers import get_embedding_provider
-    from app.models import MemoryItem, Workspace
+    from app.ai.rag.providers import get_embedding_provider, reset_default_rag_providers
+    from app.api.v1.memory import _dismiss_memory_item
+    from app.models import MemoryItem, StudyMessage, StudySession, Workspace
+
+    reset_default_rag_providers()
 
     class _LiveBenchAdapter:
         """Real-LLM adapter exercising production dialect + HTTP transport without DB billing."""
@@ -460,7 +472,12 @@ async def run_benchmark(secrets_path: Path) -> dict[str, Any]:
             self.extract_calls = 0
             self.nli_calls = 0
             self.thinking_disabled_count = 0
-            self.total_usage = {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}
+            self.total_usage = {
+                "prompt_tokens": 0,
+                "completion_tokens": 0,
+                "cached_tokens": 0,
+                "total_tokens": 0,
+            }
 
         async def complete(
             self,
@@ -601,14 +618,22 @@ async def run_benchmark(secrets_path: Path) -> dict[str, Any]:
                 }
             )
 
-        # Phase B: Real PG16 embedding_512 HNSW + Live LLM Semantic NLI
+        # Phase B: Real PG16 embedding_512 HNSW + Live LLM Semantic NLI + Vector Plan Audit
+        from collections import Counter
+
         nli_results: list[dict[str, Any]] = []
         nli_latencies: list[float] = []
         hnsw_top1_hits = 0
         hnsw_top5_hits = 0
         hnsw_expected_count = 0
         nli_decision_hits = 0
-        nli_target_hits = 0
+        target_evaluable_count = 0
+        target_id_hits_evaluable = 0
+        add_count = 0
+        add_null_target_hits = 0
+        backend_counter: Counter[str] = Counter()
+        fallback_count = 0
+        explain_audit: dict[str, Any] = {}
         per_class: dict[str, dict[str, int]] = {
             "SUPERSEDE": {"total": 0, "passed": 0},
             "NOOP": {"total": 0, "passed": 0},
@@ -616,6 +641,15 @@ async def run_benchmark(secrets_path: Path) -> dict[str, Any]:
         }
         e2e_persisted_supersede_ok = False
         e2e_embedding_512_non_null = False
+        withdrawal_report: dict[str, Any] = {}
+
+        def _extract_plan_nodes(plan_node: Mapping[str, Any]) -> list[str]:
+            nodes = [str(plan_node.get("Node Type") or "")]
+            if plan_node.get("Index Name"):
+                nodes[-1] += f"({plan_node['Index Name']})"
+            for child in plan_node.get("Plans") or ():
+                nodes.extend(_extract_plan_nodes(child))
+            return nodes
 
         try:
             async with session_factory() as session:
@@ -647,12 +681,48 @@ async def run_benchmark(secrets_path: Path) -> dict[str, Any]:
                     {"ws": ws.id},
                 )
 
+                # Capture PG16 EXPLAIN plans & HNSW index metadata
+                idx_rows = (
+                    await session.execute(
+                        text("SELECT indexname, indexdef FROM pg_indexes WHERE tablename = 'memory_items'")
+                    )
+                ).all()
+                probe_embedder = get_embedding_provider()
+                probe_qvec = (await probe_embedder.embed_documents([NLI_CASES[0]["candidate"]["content"]]))[0]
+                probe_lit = "[" + ",".join(f"{float(v):.6f}" for v in probe_qvec) + "]"
+                active_ids = [row.id for row in seed_by_key.values() if row.id is not None]
+                explain_sql = (
+                    "EXPLAIN (FORMAT JSON) "
+                    "SELECT id, 1.0 - (embedding_512 <=> CAST(:qvec AS halfvec(512))) AS sim "
+                    "FROM memory_items "
+                    "WHERE workspace_id = :ws AND id = ANY(:ids) AND embedding_512 IS NOT NULL "
+                    "ORDER BY embedding_512 <=> CAST(:qvec AS halfvec(512)) LIMIT 5"
+                )
+                def_plan_raw = await session.scalar(
+                    text(explain_sql), {"ws": ws.id, "ids": active_ids, "qvec": probe_lit}
+                )
+                def_plan_nodes = _extract_plan_nodes((def_plan_raw or [{}])[0].get("Plan", {}))
+                async with session.begin_nested():
+                    await session.execute(text("SET LOCAL enable_seqscan = off"))
+                    await session.execute(text("SET LOCAL hnsw.iterative_scan = 'relaxed_order'"))
+                    forced_plan_raw = await session.scalar(
+                        text(explain_sql), {"ws": ws.id, "ids": active_ids, "qvec": probe_lit}
+                    )
+                forced_plan_nodes = _extract_plan_nodes((forced_plan_raw or [{}])[0].get("Plan", {}))
+                explain_audit = {
+                    "pg_indexes": [{"name": r[0], "def": r[1]} for r in idx_rows],
+                    "default_planner_nodes": def_plan_nodes,
+                    "seqscan_off_planner_nodes": forced_plan_nodes,
+                    "hnsw_index_usable": any("hnsw" in n.lower() or "index" in n.lower() for n in forced_plan_nodes),
+                }
+
                 for case in NLI_CASES:
                     cand = case["candidate"]
                     expected_dec = case["expected_decision"]
                     expected_key = case["expected_target_key"]
                     expected_id = seed_by_key[expected_key].id if expected_key else None
 
+                    session.info.pop("last_memory_neighbor_trace", None)
                     t0 = time.perf_counter()
                     neighbors = await find_similar_active_memories_pgvector(
                         session,
@@ -661,6 +731,13 @@ async def run_benchmark(secrets_path: Path) -> dict[str, Any]:
                         mtype=None,
                         limit=5,
                     )
+                    neighbor_trace = dict(session.info.get("last_memory_neighbor_trace") or {})
+                    actual_backend = str(neighbor_trace.get("backend") or "unknown")
+                    used_fallback = bool(neighbor_trace.get("fallback_used"))
+                    backend_counter[actual_backend] += 1
+                    if used_fallback:
+                        fallback_count += 1
+
                     verdict = await resolve_memory_conflict_nli(
                         cand,
                         neighbors,
@@ -682,26 +759,42 @@ async def run_benchmark(secrets_path: Path) -> dict[str, Any]:
                             hnsw_top5_hits += 1
 
                     dec_ok = verdict["decision"] == expected_dec
-                    target_ok = (verdict["target_memory_id"] == expected_id) if expected_dec in ("SUPERSEDE", "NOOP") else (verdict["target_memory_id"] is None)
+                    is_target_eval = expected_dec in ("SUPERSEDE", "NOOP")
+                    target_ok = (
+                        verdict["target_memory_id"] == expected_id
+                        if is_target_eval
+                        else (verdict["target_memory_id"] is None)
+                    )
+                    if is_target_eval:
+                        target_evaluable_count += 1
+                        if target_ok:
+                            target_id_hits_evaluable += 1
+                    else:
+                        add_count += 1
+                        if target_ok:
+                            add_null_target_hits += 1
+
                     case_ok = dec_ok and target_ok
                     per_class[expected_dec]["total"] += 1
                     if case_ok:
                         per_class[expected_dec]["passed"] += 1
                     if dec_ok:
                         nli_decision_hits += 1
-                    if target_ok:
-                        nli_target_hits += 1
 
                     nli_results.append(
                         {
                             "id": case["id"],
                             "expected_decision": expected_dec,
                             "actual_decision": verdict["decision"],
+                            "target_evaluable": is_target_eval,
                             "expected_target_id": expected_id,
                             "actual_target_id": verdict["target_memory_id"],
                             "top_neighbor_id": neighbor_ids[0] if neighbor_ids else None,
                             "top_cosine_sim": top_sim,
-                            "mode": verdict.get("mode"),
+                            "neighbor_backend": actual_backend,
+                            "neighbor_vec_type": neighbor_trace.get("vec_type"),
+                            "neighbor_fallback_used": used_fallback,
+                            "nli_mode": verdict.get("mode"),
                             "passed": case_ok,
                             "latency_ms": elapsed_ms,
                         }
@@ -718,6 +811,7 @@ async def run_benchmark(secrets_path: Path) -> dict[str, Any]:
                     llm_config=llm_cfg,
                 )
                 await session.commit()
+                rollback_verified = False
                 if e2e_created:
                     row = e2e_created[0]
                     e2e_persisted_supersede_ok = (
@@ -730,6 +824,107 @@ async def run_benchmark(secrets_path: Path) -> dict[str, Any]:
                             {"mid": row.id},
                         )
                     )
+                    rb = await rollback_memory_item(session, ws.id, row.id)
+                    await session.commit()
+                    rollback_verified = bool(rb is not None)
+
+            # Phase C: Multi-Session Persistent Withdrawal E2E Verification
+            async with session_factory() as s1_setup:
+                w_item = MemoryItem(
+                    workspace_id=ws.id,
+                    mtype="Preference",
+                    content="我每周三晚上固定去羽毛球馆训练，请勿在周三晚上安排模拟面试。",
+                    source="USER",
+                    status=MemoryItem.STATUS_ACTIVE,
+                    freshness="CURRENT",
+                    confirmed_at=datetime.now(timezone.utc),
+                    meta={"semantic_topic": "wednesday_badminton_block"},
+                )
+                s1_setup.add(w_item)
+                await s1_setup.flush()
+                await ensure_memory_embeddings(s1_setup, [w_item])
+                s1_row = StudySession(
+                    workspace_id=ws.id, title="Session 1 Pre-Withdraw", context={"mode": "auto"}
+                )
+                s1_setup.add(s1_row)
+                await s1_setup.commit()
+                withdrawn_id = int(w_item.id)
+                s1_id = int(s1_row.id)
+
+            async with session_factory() as s1_sess:
+                s1_ctx = await build_memory_context(
+                    s1_sess, ws.id, query="帮我安排周三晚上的模拟面试"
+                )
+                s1_mem_ids = [int(x["id"]) for x in s1_ctx]
+                s1_msg = StudyMessage(
+                    session_id=s1_id,
+                    request_id=f"c8-withdraw-s1-{uuid4().hex[:8]}",
+                    role="assistant",
+                    status="completed",
+                    action="explain",
+                    content="已避开周三晚上羽毛球训练安排模拟面试。",
+                    coach={"trace": {"memory_context": {"memory_ids": s1_mem_ids}}},
+                )
+                s1_sess.add(s1_msg)
+                await s1_sess.commit()
+
+            async with session_factory() as withdraw_sess:
+                ws_obj = await withdraw_sess.get(Workspace, ws.id)
+                assert ws_obj is not None
+                dismiss_out = await _dismiss_memory_item(withdrawn_id, ws_obj, withdraw_sess)
+
+            # Brand-new DB session + brand-new StudySession after withdrawal
+            async with session_factory() as s2_sess:
+                s2_row = StudySession(
+                    workspace_id=ws.id, title="Session 2 Post-Withdraw", context={"mode": "auto"}
+                )
+                s2_sess.add(s2_row)
+                await s2_sess.flush()
+                s2_ctx = await build_memory_context(
+                    s2_sess, ws.id, query="帮我安排周三晚上的模拟面试"
+                )
+                s2_user_mem = await get_user_memory(
+                    s2_sess, ws.id, query="周三晚上羽毛球训练安排"
+                )
+                s2_neighbors = await find_similar_active_memories_pgvector(
+                    s2_sess,
+                    workspace_id=ws.id,
+                    content="每周三晚上羽毛球训练",
+                    limit=5,
+                )
+                db_w_item = await s2_sess.get(MemoryItem, withdrawn_id)
+                await s2_sess.commit()
+
+                s2_ctx_ids = [int(x["id"]) for x in s2_ctx]
+                s2_user_ids = [
+                    int(x.get("memory_id") or x.get("id"))
+                    for x in s2_user_mem.get("items", [])
+                    if (x.get("memory_id") or x.get("id")) is not None
+                ]
+                s2_neighbor_ids = [int(item.id) for item, _ in s2_neighbors]
+                s2_kw_leak = any("羽毛球" in json.dumps(x, ensure_ascii=False) for x in s2_ctx)
+                withdrawal_report = {
+                    "withdrawn_memory_id": withdrawn_id,
+                    "session1_id": s1_id,
+                    "session1_recalled_before_withdraw": withdrawn_id in s1_mem_ids,
+                    "dismiss_result_status": dismiss_out.get("status"),
+                    "db_persisted_status": db_w_item.status if db_w_item else None,
+                    "db_persisted_freshness": db_w_item.freshness if db_w_item else None,
+                    "session2_id": int(s2_row.id),
+                    "session2_context_contains_withdrawn_id": withdrawn_id in s2_ctx_ids,
+                    "session2_user_memory_contains_withdrawn_id": withdrawn_id in s2_user_ids,
+                    "session2_pgvector_neighbors_contains_withdrawn_id": withdrawn_id in s2_neighbor_ids,
+                    "session2_keyword_leaked": s2_kw_leak,
+                    "withdrawal_persistence_passed": (
+                        (withdrawn_id in s1_mem_ids)
+                        and dismiss_out.get("status") == "DISMISSED"
+                        and (db_w_item is not None and db_w_item.status == "DISMISSED" and db_w_item.freshness == "OUTDATED")
+                        and (withdrawn_id not in s2_ctx_ids)
+                        and (withdrawn_id not in s2_user_ids)
+                        and (withdrawn_id not in s2_neighbor_ids)
+                        and not s2_kw_leak
+                    ),
+                }
         finally:
             await engine.dispose()
 
@@ -737,13 +932,27 @@ async def run_benchmark(secrets_path: Path) -> dict[str, Any]:
         extract_passed = pos_pass + neg_pass
         nli_passed = sum(1 for r in nli_results if r["passed"])
         embedder = get_embedding_provider()
+        false_pos_on_neg = neg_total - neg_pass
+        false_neg_on_pos = pos_total - pos_pass
+        neg_rejection_precision = neg_pass / max(1, neg_pass + false_neg_on_pos)
+        price_ref = find_eval_reference_price(llm_model, fallback=True) or {}
+        in_p = money(price_ref.get("input_cny_per_million") or "0")
+        out_p = money(price_ref.get("output_cny_per_million") or "0")
+        actual_nano, savings_nano = cost_with_cache(
+            int(adapter.total_usage["prompt_tokens"]),
+            int(adapter.total_usage["completion_tokens"]),
+            in_p,
+            out_p,
+            cached_tokens=int(adapter.total_usage["cached_tokens"]),
+            model=llm_model,
+        )
 
         return {
             "date": datetime.now(timezone.utc).strftime("%Y-%m-%d"),
             "timestamp_utc": datetime.now(timezone.utc).isoformat(),
             "benchmark": BENCHMARK_VERSION,
             "issue_id": "C8",
-            "wave": "Wave 6",
+            "wave": "Wave 6 + W4",
             "dataset_sha256": _dataset_sha256(),
             "total_cases": total_cases,
             "environment": {
@@ -755,32 +964,82 @@ async def run_benchmark(secrets_path: Path) -> dict[str, Any]:
                 "llm_calls_nli": adapter.nli_calls,
                 "thinking_disabled_verified_calls": adapter.thinking_disabled_count,
                 "total_usage": adapter.total_usage,
+                "cost_cny": {
+                    "pricing_ref": price_ref or None,
+                    "nano_cny": int(actual_nano),
+                    "cache_savings_nano_cny": int(savings_nano),
+                    "rmb_cny": round(actual_nano / 1_000_000_000.0, 6),
+                },
                 "embedding_model": embedder.model_id,
                 "embedding_dim": embedder.dim,
                 "extractor_version": MEMORY_EXTRACT_VERSION,
                 "nli_version": MEMORY_NLI_VERSION,
                 "isolated_temp_db": temp_db_name,
                 "pgvector_seeded_active_vectors": int(seeded_vec_count or 0),
+                "pgvector_explain_audit": explain_audit,
             },
             "summary": {
                 "extraction": {
                     "total": len(EXTRACTION_CASES),
                     "passed": extract_passed,
                     "accuracy": round(extract_passed / len(EXTRACTION_CASES), 4),
+                    "accuracy_raw": f"{extract_passed}/{len(EXTRACTION_CASES)}",
+                    "positive_total": pos_total,
                     "positive_recall": round(pos_pass / max(1, pos_total), 4),
-                    "negative_rejection_precision": round(neg_pass / max(1, neg_total), 4),
+                    "positive_recall_raw": f"{pos_pass}/{pos_total}",
+                    "negative_total": neg_total,
+                    "negative_rejection_rate": round(neg_pass / max(1, neg_total), 4),
+                    "negative_rejection_rate_raw": f"{neg_pass}/{neg_total}",
+                    "negative_rejection_precision": round(neg_rejection_precision, 4),
+                    "negative_rejection_precision_raw": f"{neg_pass}/{neg_pass + false_neg_on_pos}",
+                    "negative_false_positives": false_pos_on_neg,
                     "latency_mean_ms": round(statistics.mean(extract_latencies), 1) if extract_latencies else 0.0,
                     "latency_p50_ms": _percentile(extract_latencies, 50),
                     "latency_p95_ms": _percentile(extract_latencies, 95),
+                },
+                "retrieval_hnsw": {
+                    "evaluable_cases": hnsw_expected_count,
+                    "hnsw_top1_hits": hnsw_top1_hits,
+                    "hnsw_top1_recall": round(hnsw_top1_hits / max(1, hnsw_expected_count), 4),
+                    "hnsw_top1_raw": f"{hnsw_top1_hits}/{hnsw_expected_count}",
+                    "hnsw_top5_hits": hnsw_top5_hits,
+                    "hnsw_top5_recall": round(hnsw_top5_hits / max(1, hnsw_expected_count), 4),
+                    "hnsw_top5_raw": f"{hnsw_top5_hits}/{hnsw_expected_count}",
+                    "backend_counts": dict(backend_counter),
+                    "fallback_count": fallback_count,
+                    "hnsw_index_usable": explain_audit.get("hnsw_index_usable"),
+                },
+                "conflict_nli": {
+                    "total": len(NLI_CASES),
+                    "passed": nli_passed,
+                    "overall_accuracy": round(nli_passed / len(NLI_CASES), 4),
+                    "overall_accuracy_raw": f"{nli_passed}/{len(NLI_CASES)}",
+                    "decision_accuracy": round(nli_decision_hits / len(NLI_CASES), 4),
+                    "decision_accuracy_raw": f"{nli_decision_hits}/{len(NLI_CASES)}",
+                    "target_evaluable_count": target_evaluable_count,
+                    "target_id_hits": target_id_hits_evaluable,
+                    "target_id_accuracy": round(target_id_hits_evaluable / max(1, target_evaluable_count), 4),
+                    "target_id_raw": f"{target_id_hits_evaluable}/{target_evaluable_count}",
+                    "add_count": add_count,
+                    "add_null_target_accuracy": round(add_null_target_hits / max(1, add_count), 4),
+                    "add_null_target_raw": f"{add_null_target_hits}/{add_count}",
+                    "per_class": per_class,
+                    "latency_mean_ms": round(statistics.mean(nli_latencies), 1) if nli_latencies else 0.0,
+                    "latency_p50_ms": _percentile(nli_latencies, 50),
+                    "latency_p95_ms": _percentile(nli_latencies, 95),
                 },
                 "pgvector_hnsw_nli": {
                     "total": len(NLI_CASES),
                     "passed": nli_passed,
                     "overall_accuracy": round(nli_passed / len(NLI_CASES), 4),
                     "decision_accuracy": round(nli_decision_hits / len(NLI_CASES), 4),
-                    "target_id_accuracy": round(nli_target_hits / len(NLI_CASES), 4),
+                    "target_evaluable_count": target_evaluable_count,
+                    "target_id_accuracy": round(target_id_hits_evaluable / max(1, target_evaluable_count), 4),
+                    "target_id_raw": f"{target_id_hits_evaluable}/{target_evaluable_count}",
                     "hnsw_top1_recall": round(hnsw_top1_hits / max(1, hnsw_expected_count), 4),
                     "hnsw_top5_recall": round(hnsw_top5_hits / max(1, hnsw_expected_count), 4),
+                    "backend_counts": dict(backend_counter),
+                    "fallback_count": fallback_count,
                     "per_class": per_class,
                     "latency_mean_ms": round(statistics.mean(nli_latencies), 1) if nli_latencies else 0.0,
                     "latency_p50_ms": _percentile(nli_latencies, 50),
@@ -789,7 +1048,9 @@ async def run_benchmark(secrets_path: Path) -> dict[str, Any]:
                 "e2e_persistence_check": {
                     "candidate_supersedes_linked": e2e_persisted_supersede_ok,
                     "candidate_embedding_512_persisted": e2e_embedding_512_non_null,
+                    "candidate_rollback_verified": rollback_verified,
                 },
+                "withdrawal_persistence_e2e": withdrawal_report,
             },
             "extraction_cases": extract_results,
             "nli_cases": nli_results,

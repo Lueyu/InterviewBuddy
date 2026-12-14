@@ -19,11 +19,20 @@ from app.platform.i18n.core import using_language
 from app.models import AppSetting, Project
 from app.ai.llm import adapter as llm
 from app.domains.study import chat as worker
+from app.platform.auth.local_credentials import AuthenticatedPrincipal
 from app.platform.auth.secret_storage import seal_setting
 
 
 @pytest.fixture
 def study(monkeypatch, db_session, test_workspace, secrets_key, mock_private_billing):
+    test_workspace._auth_principal = AuthenticatedPrincipal(
+        credential_id="test-dev-owner",
+        generation="g1",
+        kind="OWNER",
+        workspace_id=None,
+        account_id=1,
+        account_tier="developer",
+    )
     factory = async_sessionmaker(db_session.bind, expire_on_commit=False)
     monkeypatch.setattr(worker, "SessionLocal", factory)
     monkeypatch.setattr(db, "SessionLocal", factory)

@@ -35,6 +35,13 @@ MIN_CE_ANSWERABLE_SCORE = 0.045
 MIN_CE_KEEP_SCORE = 0.0025
 RELATIVE_CE_KEEP_RATIO = 0.005
 
+# Independent dev-calibrated thresholds when Cross-Encoder reranking is unavailable (`rerank_unavailable`)
+DEGRADED_RRF_ANSWERABLE_SCORE = 0.044
+DEGRADED_RRF_MIN_DENSE_SIM = 0.44
+DEGRADED_RRF_KEEP_RATIO = 0.45
+DEGRADED_BM25_ANSWERABLE_SCORE = 2.8
+DEGRADED_BM25_KEEP_RATIO = 0.45
+
 _VEC_COL_CACHE: dict[tuple[str, str], bool] = {}
 _SYNC_FINGERPRINT_CACHE: OrderedDict[tuple[str, int, bool], tuple[tuple[Any, ...], int]] = OrderedDict()
 _MAX_SYNC_CACHE_ENTRIES = 128

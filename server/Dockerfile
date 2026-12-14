@@ -25,7 +25,8 @@ RUN (pip install -i https://pypi.tuna.tsinghua.edu.cn/simple -r requirements.txt
 
 COPY packages/codekit ./packages/codekit
 COPY packages/cli ./packages/cli
-RUN pip install --no-deps ./packages/codekit
+RUN (pip install -i https://pypi.tuna.tsinghua.edu.cn/simple --no-deps ./packages/codekit \
+    || pip install --no-deps ./packages/codekit)
 
 COPY server/app ./app
 RUN python -m app.domains.devices.cli_artifacts --repo-root /app --output-dir /app/dist/cli-artifacts \

@@ -14,10 +14,14 @@ from app.models import Workspace
 from app.models.study_chat import StudyMessage, StudySession
 from app.domains.study import chat as worker
 from app.domains.study.chat import capacity
+from app.platform.auth.local_credentials import AuthenticatedPrincipal
 
 
 @pytest.fixture
-def runtime(monkeypatch, db_session):
+def runtime(monkeypatch, db_session, test_workspace):
+    test_workspace._auth_principal = AuthenticatedPrincipal(
+        credential_id="test-dev", generation="g1", kind="OWNER", workspace_id=None, account_id=1, account_tier="developer"
+    )
     factory = async_sessionmaker(db_session.bind, expire_on_commit=False, autoflush=False)
     monkeypatch.setattr(worker, "SessionLocal", factory)
     monkeypatch.setattr(worker, "_EXECUTION_SLOTS", None)
