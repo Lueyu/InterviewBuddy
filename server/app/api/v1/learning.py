@@ -4,7 +4,7 @@ from __future__ import annotations
 import datetime as dt
 
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -229,11 +229,17 @@ async def start_retest(task_id: int, ws: Workspace = Depends(get_workspace),
     task = await _own_task(session, ws, task_id)
     if task.kind == "RETEST":
         check = task
-        parent = await _own_task(session, ws, task.retest_of) if task.retest_of else None
-        if parent is None or parent.status != "DONE":
-            raise HTTPException(status_code=409, detail=localized_message("errors.complete_the_associated_study_task_first"))
+        if task.status == "DONE":
+            raise HTTPException(status_code=409, detail="该复测已完成评分，请直接查看已有报告。")
         if task.due_date and task.due_date > _today():
-            raise HTTPException(status_code=409, detail=localized_message("errors.the_delayed_retest_is_not_due_yet_you_can"))
+            raise HTTPException(
+                status_code=409,
+                detail=f"{localized_message('errors.the_delayed_retest_is_not_due_yet_you_can')} (due_at={task.due_date.isoformat()})",
+            )
+        if task.retest_of is not None:
+            parent = await _own_task(session, ws, task.retest_of)
+            if parent.status != "DONE":
+                raise HTTPException(status_code=409, detail=localized_message("errors.complete_the_associated_study_task_first"))
     else:
         if task.status != "DONE":
             raise HTTPException(status_code=409, detail=localized_message("errors.record_completion_of_the_study_task_before_submitting_a"))
@@ -260,7 +266,197 @@ async def start_retest(task_id: int, ws: Workspace = Depends(get_workspace),
     key = reusable.idempotency_key if reusable else f"retest-{check.id}-{len(attempts) + 1}"
     exam = await create_exam(CreateExamReq(kind="focused", question_count=1,
         retest_task_id=check.id, idempotency_key=key), ws=ws, session=session)
-    return {"exam_id": exam["id"], "mode": (check.content or {}).get("verification_mode", "delayed")}
+    return {
+        "exam_id": exam["id"],
+        "task_id": check.id,
+        "mode": (check.content or {}).get("verification_mode", "delayed"),
+        "reused": reusable is not None,
+    }
+
+
+# ---------------- 诚实、幂等间隔复测排程 (IB-01) ----------------
+
+class ScheduleRetestsIn(BaseModel):
+    title: str = Field(..., min_length=1, max_length=200)
+    source_type: str | None = Field(default=None, max_length=64)
+    source_ref: str | None = Field(default=None, max_length=128)
+    skill_id: int | None = None
+    domain_key: str | None = Field(default=None, max_length=80)
+    skill_key: str | None = Field(default=None, max_length=80)
+    intervals_days: list[int] | None = None
+    client_submission_key: str | None = Field(default=None, max_length=128)
+    notes: str | None = Field(default=None, max_length=4000)
+    evidence_anchors: list[str] = Field(default_factory=list, max_length=12)
+
+
+def _format_scheduled_retests_response(tasks: list[LearningTask], *, deduplicated: bool) -> dict:
+    return {
+        "ok": True,
+        "task_id": tasks[0].id,
+        "task_ids": [t.id for t in tasks],
+        "scheduled_dates": [t.due_date.isoformat() if t.due_date else None for t in tasks],
+        "question_added": False,
+        "deduplicated": deduplicated,
+        "tasks": [
+            {
+                "id": t.id,
+                "title": t.title,
+                "due_at": t.due_date.isoformat() if t.due_date else None,
+                "status": t.status,
+            }
+            for t in tasks
+        ],
+    }
+
+
+@router.post("/learning/retests/schedule")
+async def schedule_spaced_retests(
+    body: ScheduleRetestsIn,
+    ws: Workspace = Depends(get_workspace),
+    session: AsyncSession = Depends(get_session),
+):
+    """Persist real spaced RETEST LearningTask rows with atomic client_submission_key idempotency."""
+    from app.models import Skill
+    from app.models.workspace_skill import WorkspaceSkill
+
+    title = body.title.strip()
+    if not title:
+        raise HTTPException(status_code=422, detail=localized_message("errors.enter_a_task_title"))
+
+    raw_intervals = [1, 3, 7] if body.intervals_days is None else body.intervals_days
+    if not raw_intervals or len(raw_intervals) > 6:
+        raise HTTPException(status_code=422, detail="intervals_days must contain 1 to 6 day offsets")
+    intervals: list[int] = []
+    for raw_day in raw_intervals:
+        if type(raw_day) is not int or not (0 <= raw_day <= 180):
+            raise HTTPException(status_code=422, detail="intervals_days values must be integers between 0 and 180")
+        if raw_day not in intervals:
+            intervals.append(raw_day)
+    intervals.sort()
+
+    submission_key = (body.client_submission_key or "").strip() or None
+    domain_lookup = (body.domain_key or body.skill_key or "").strip() or None
+
+    # Serialize workspace-level replay checks so duplicate client_submission_key requests are atomic.
+    await session.execute(select(Workspace.id).where(Workspace.id == ws.id).with_for_update())
+
+    if submission_key:
+        existing = list(
+            (
+                await session.scalars(
+                    select(LearningTask)
+                    .where(
+                        LearningTask.workspace_id == ws.id,
+                        LearningTask.kind == LearningTask.KIND_RETEST,
+                        LearningTask.content["client_submission_key"].astext == submission_key,
+                    )
+                    .order_by(LearningTask.retest_round.asc(), LearningTask.id.asc())
+                )
+            ).all()
+        )
+        if existing:
+            return _format_scheduled_retests_response(existing, deduplicated=True)
+
+    resolved_skill_id: int | None = None
+    resolved_domain_key: str | None = domain_lookup
+    if body.skill_id is not None:
+        sk = await session.get(Skill, body.skill_id)
+        if sk is None:
+            raise HTTPException(status_code=404, detail=f"能力域 ID '{body.skill_id}' 不存在")
+        resolved_skill_id = sk.id
+        resolved_domain_key = resolved_domain_key or sk.key
+    elif domain_lookup:
+        sk = await session.scalar(select(Skill).where(Skill.key == domain_lookup))
+        if sk is None:
+            ws_sk = await session.scalar(
+                select(WorkspaceSkill).where(WorkspaceSkill.workspace_id == ws.id, WorkspaceSkill.key == domain_lookup)
+            )
+            if ws_sk is not None:
+                sk = await session.get(Skill, ws_sk.skill_id)
+        if sk is None:
+            from app.domains.bank.taxonomy import _upsert_backing_skill
+            from app.domains.learning.twin_dashboard import _resolve_active_loaded_pack
+
+            loaded_pack = _resolve_active_loaded_pack(ws)
+            pack_dom = (
+                next(
+                    (
+                        d
+                        for d in loaded_pack.competencies.domains
+                        if str(d.key or d.id or "").strip().lower() == domain_lookup.lower()
+                    ),
+                    None,
+                )
+                if loaded_pack is not None
+                else None
+            )
+            if pack_dom is not None:
+                sk = await _upsert_backing_skill(
+                    session,
+                    str(pack_dom.key or pack_dom.id),
+                    pack_dom.name_zh or pack_dom.name or domain_lookup,
+                    pack_dom.description_zh or pack_dom.description or None,
+                )
+        if sk is None:
+            raise HTTPException(status_code=404, detail=f"能力域 '{domain_lookup}' 不存在")
+        resolved_skill_id = sk.id
+        resolved_domain_key = sk.key
+
+    today = _today()
+    source_type = (body.source_type or "manual").strip()[:64]
+    source_ref = (body.source_ref or "").strip()[:128] or None
+    notes = (body.notes or "").strip()[:4000] or None
+    anchors = [str(a).strip()[:200] for a in (body.evidence_anchors or []) if str(a).strip()][:12]
+
+    created: list[LearningTask] = []
+    for round_no, offset in enumerate(intervals, 1):
+        due_dt = today + dt.timedelta(days=offset)
+        task_title = f"{offset}天后复测：{title}" if offset > 0 else f"今日复测：{title}"
+        task = LearningTask(
+            workspace_id=ws.id,
+            skill_id=resolved_skill_id,
+            title=task_title[:240],
+            kind=LearningTask.KIND_RETEST,
+            why=notes or f"用户主动安排的间隔复测（来源：{source_type}），到期后需独立作答验证。",
+            why_ref=source_ref[:64] if source_ref else None,
+            est_minutes=15,
+            acceptance="到期后独立提交一道不同题目的答案并重新评分；未自动写入题库。",
+            due_date=due_dt,
+            retest_of=None,
+            retest_round=round_no,
+            status=LearningTask.STATUS_PENDING,
+            content={
+                "scheduled_standalone": True,
+                "verification_mode": "delayed" if offset > 0 else "immediate",
+                "scheduled_delay_days": offset,
+                "question_added": False,
+                "source_type": source_type,
+                "source_ref": source_ref,
+                "domain_key": resolved_domain_key,
+                "notes": notes,
+                "evidence_anchors": anchors,
+                "client_submission_key": submission_key,
+            },
+        )
+        session.add(task)
+        created.append(task)
+    await session.flush()
+    await emit_event(
+        session,
+        ws.id,
+        "learning.retests_scheduled",
+        {
+            "task_ids": [t.id for t in created],
+            "scheduled_dates": [t.due_date.isoformat() for t in created if t.due_date],
+            "question_added": False,
+            "source_type": source_type,
+            "client_submission_key": submission_key,
+        },
+        "learning_task",
+        created[0].id,
+    )
+    await session.commit()
+    return _format_scheduled_retests_response(created, deduplicated=False)
 
 
 # ---------------- 手动创建任务 / 安排复测 ----------------

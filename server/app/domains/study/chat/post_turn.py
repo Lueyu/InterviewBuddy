@@ -8,11 +8,8 @@ from sqlalchemy import func, literal, select, update
 from sqlalchemy.dialects.postgresql import JSONB, array
 
 from app.ai.llm.billing import BillingScope
-from app.ai.memory.long_term import (
-    consolidate_turn_memories,
-    has_durable_memory_signal,
-    is_pure_study_question,
-)
+from app.ai.memory.long_term import consolidate_turn_memories
+from app.ai.memory.long_term.conflict import classify_memory_turn_intent
 from app.models.study_chat import StudyMessage, StudySession
 
 
@@ -96,23 +93,20 @@ async def run_post_turn_memory_consolidation(
             or turn.get("pinned_pack_id_to_save") is not None
             or turn.get("auto_retake_cards_count_next") is not None
         )
-        clean_text = (effective_user_text or "").strip()
-        needs_memory_consolidation = (
-            len(clean_text) >= 4
-            and not is_pure_study_question(clean_text)
-            and has_durable_memory_signal(clean_text)
-        )
+        raw_user_text = (user_msg.content or "").strip()
+        turn_intent = classify_memory_turn_intent(raw_user_text)
+        needs_memory_consolidation = turn_intent != "none"
         if not needs_memory_consolidation and not pinned_dirty:
             return
 
         consolidator_cfg = None
+        is_owner_ws = bool(turn.get("is_owner_ws", True))
         if needs_memory_consolidation:
             try:
                 from app.ai.llm.model_registry import resolve_effective_llm_config
 
                 ws_id = getattr(turn["row"], "workspace_id", None)
                 override_mid = coach.get("model_id") or (getattr(turn["row"], "context", None) or {}).get("active_model_id")
-                is_owner_ws = bool(turn.get("is_owner_ws", True))
                 resolved = await resolve_effective_llm_config(
                     ws_id, slot="fast", override_model_id=override_mid, is_owner=is_owner_ws
                 )
@@ -137,6 +131,8 @@ async def run_post_turn_memory_consolidation(
                         }
                 except Exception:
                     consolidator_cfg = None
+        if consolidator_cfg is None and not pinned_dirty:
+            return
         scope_mem_billing = (
             BillingScope(turn["row"].workspace_id, "memory:consolidate")
             if consolidator_cfg
@@ -154,11 +150,11 @@ async def run_post_turn_memory_consolidation(
                     user_text=effective_user_text,
                     assistant_text=turn.get("final_content") or "",
                     existing_turn_events=existing_events,
-                    llm_adapter=pkg.AgentAdapter() if consolidator_cfg else None,
+                    llm_adapter=pkg.AgentAdapter(),
                     llm_config=consolidator_cfg,
                     billing_scope=scope_mem_billing,
                 )
-                if needs_memory_consolidation
+                if (needs_memory_consolidation and consolidator_cfg is not None)
                 else []
             )
             if new_events:

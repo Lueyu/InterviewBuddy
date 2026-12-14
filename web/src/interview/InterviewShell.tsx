@@ -45,7 +45,8 @@ const destinations = [
 const mobileCompanionDestinations = [
   { to: "/chat", icon: "chat", zh: "口述伴学", mobileZh: "伴学", en: "Voice Companion", mobileEn: "Chat", hubIndices: [0] },
   { to: "/exam", icon: "target", zh: "随身速测", mobileZh: "速测", en: "Quick Test", mobileEn: "Test", hubIndices: [1] },
-  { to: "/library", icon: "audio", zh: "通勤播客", mobileZh: "播客", en: "Podcasts", mobileEn: "Audio", hubIndices: [2, 3] },
+  { to: "/twin", icon: "user", zh: "备战档案", mobileZh: "档案", en: "Prep Dossier", mobileEn: "Dossier", hubIndices: [2] },
+  { to: "/library", icon: "folder", zh: "题库与资料", mobileZh: "资料", en: "Library", mobileEn: "Library", hubIndices: [3] },
 ] as const;
 
 const FOCUSABLE_SELECTOR =
@@ -790,7 +791,7 @@ function InterviewShellInner() {
                     .map((pack) => {
                       const selected = pack.id === activePack.id;
                       const capTag = pack.ui_capabilities.case_exhibit
-                        ? label("案例推演 · 本地脱敏", "Case · Local Redaction")
+                        ? label("案例推演 · 图表分析", "Case · Exhibit Analysis")
                         : label("代码实证 · 本地插件", "Code Proof · Local Plugins");
                       return (
                         <button

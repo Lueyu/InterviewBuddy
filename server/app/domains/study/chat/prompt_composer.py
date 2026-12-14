@@ -512,9 +512,8 @@ def _compose_request(turn: dict[str, Any], trace: dict[str, Any], language: Loca
 
 
 def resolve_turn_tool_gating(turn: dict, question: str) -> tuple[bool, bool, bool]:
-    """Return `(clarification_active=False, is_grill_active, allow_native_tools)` without cue gating."""
-    from app.domains.study.blocks import TEXT_ONLY
-
+    """Return `(clarification_active=False, is_grill_active, allow_native_tools)` without cue/text-only tool wipe."""
+    del question
     coach = turn.get("coach") if isinstance(turn.get("coach"), dict) else {}
     active_skill_set = {
         str(s).strip().lstrip("/").lower()
@@ -522,7 +521,8 @@ def resolve_turn_tool_gating(turn: dict, question: str) -> tuple[bool, bool, boo
         if str(s).strip()
     }
     is_grill_active = bool((turn.get("grill_state") or {}).get("active")) or ("grill" in active_skill_set)
-    allow_native_tools = not bool(TEXT_ONLY.search(question)) and not bool(coach.get("workflow"))
+    # IB-13: Pure-text / no-visual requests suppress only visual tools (`render_*`), never retrieval/code/memory tools.
+    allow_native_tools = not bool(coach.get("workflow"))
     return False, is_grill_active, allow_native_tools
 
 

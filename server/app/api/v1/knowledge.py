@@ -1,11 +1,10 @@
 """Multi-Format Knowledge Base & Role-Split Developer RAG Diagnostics API (`/api/v1/knowledge/*`)."""
 from __future__ import annotations
 
-import hashlib
 from pathlib import Path
 from typing import Any, Literal
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Response, UploadFile
+from fastapi import APIRouter, Depends, File, HTTPException, Query, Response, UploadFile
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -21,11 +20,9 @@ from app.ai.rag.knowledge_indexer import (
     reindex_knowledge_document,
     spawn_knowledge_ingest_task,
 )
-from app.domains.project.ephemeral_scanner import apply_redaction_rules, parse_redaction_map_json
 from app.platform.auth.local_credentials import AuthenticatedPrincipal
 from app.platform.documents.markdown import extract_outline_from_markdown, strip_internal_locators
 from app.platform.documents.policy import KNOWLEDGE_POLICY, KNOWLEDGE_SUFFIXES
-from app.platform.documents.runner import parse_document_async
 from app.platform.runtime.storage_quota import StorageQuotaExceededError, enforce_storage_quota
 
 router = APIRouter(prefix="/knowledge", tags=["knowledge"])
@@ -154,16 +151,11 @@ async def upload_knowledge_documents(
     response: Response,
     files: list[UploadFile] = File(...),
     sync: bool = Query(default=False),
-    redaction_map: str | None = Form(default=None),
     ws: Workspace = Depends(get_workspace),
     principal: AuthenticatedPrincipal = Depends(require_auth),
     session: AsyncSession = Depends(get_session),
 ) -> dict[str, Any]:
     _no_store(response)
-    try:
-        redaction_rules = parse_redaction_map_json(redaction_map)
-    except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
     if not files:
         raise HTTPException(status_code=422, detail="请至少选择一个要导入的文件。")
@@ -194,63 +186,7 @@ async def upload_knowledge_documents(
     pending_jobs: list[tuple[int, bytes, int]] = []
 
     for fname, raw in buffered_files:
-        if redaction_rules:
-            ext = Path(fname).suffix.lower() or ".md"
-            clean_name = apply_redaction_rules(fname, redaction_rules)[:240]
-            shown_title = apply_redaction_rules(Path(fname).stem or fname, redaction_rules)[:240]
-            raw_buf = bytearray(raw)
-            try:
-                parse_res = await parse_document_async(ext, bytes(raw_buf), KNOWLEDGE_POLICY)
-            finally:
-                if len(raw_buf):
-                    raw_buf[:] = b"\x00" * len(raw_buf)
-                raw_buf.clear()
-            if not parse_res.ok:
-                doc = KnowledgeDocument(
-                    workspace_id=ws.id,
-                    source_kind="uploaded_file",
-                    title=shown_title,
-                    file_name=clean_name,
-                    file_suffix=ext,
-                    file_size_bytes=len(raw),
-                    raw_sha256=hashlib.sha256(raw).hexdigest(),
-                    status=KnowledgeDocument.STATUS_FAILED,
-                    progress_pct=0,
-                    error_code=parse_res.kind or "parse_failed",
-                    error_message=parse_res.error or "文档解析失败。",
-                )
-                session.add(doc)
-                await session.commit()
-                await session.refresh(doc)
-                created_rows.append(doc)
-                continue
-            redacted_md = apply_redaction_rules(parse_res.text, redaction_rules)
-            meta = dict(parse_res.meta or {})
-            if parse_res.warning:
-                meta["warning"] = parse_res.warning
-            meta["redacted"] = True
-            meta["redaction_rules_count"] = len(redaction_rules)
-            doc = KnowledgeDocument(
-                workspace_id=ws.id,
-                source_kind="uploaded_file",
-                title=shown_title,
-                file_name=clean_name,
-                file_suffix=ext,
-                file_size_bytes=len(raw),
-                raw_sha256=hashlib.sha256(redacted_md.encode("utf-8")).hexdigest(),
-                parsed_markdown=redacted_md,
-                parser_meta=meta,
-                page_count=max(1, int(meta.get("page_count") or 1)),
-                status=KnowledgeDocument.STATUS_PARSING,
-                progress_pct=30,
-            )
-            session.add(doc)
-            await session.flush()
-            await reindex_knowledge_document(session, doc)
-            await session.commit()
-            await session.refresh(doc)
-            created_rows.append(doc)
-        elif sync:
+        if sync:
             doc = await ingest_knowledge_document_bytes(
                 session,
                 workspace_id=ws.id,

@@ -5,7 +5,9 @@ latest performance, while claims and materials remain visible without mastery cr
 """
 from __future__ import annotations
 
+from collections.abc import Mapping
 import math
+from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -13,6 +15,66 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models import Evidence, JobStandard, JobStandardTarget, Skill, SkillState
 
 MIN_INDEPENDENT_OBSERVATIONS = 3
+ASSISTANCE_CONFLICT_KEYS: tuple[str, ...] = (
+    "hint_used",
+    "reference_viewed",
+    "reference_disclosed",
+    "feedback_seen",
+    "ai_declared",
+    "prior_attempt",
+    "assisted",
+)
+CALIBRATED_STATUSES: frozenset[str] = frozenset({"CALIBRATED", "HUMAN_CALIBRATED"})
+
+
+def has_assistance_conflict(meta: Mapping[str, Any] | None) -> bool:
+    """Return True when evidence metadata records any assistance, reference exposure, or assisted mode."""
+    if not isinstance(meta, Mapping):
+        return False
+    if meta.get("assisted") is True:
+        return True
+    assistance = meta.get("assistance")
+    if isinstance(assistance, str):
+        return assistance.strip().upper() == "ASSISTED"
+    if isinstance(assistance, Mapping):
+        if str(assistance.get("mode") or "").strip().upper() == "ASSISTED":
+            return True
+        if assistance.get("independent") is False:
+            return True
+        if any(bool(assistance.get(k)) for k in ASSISTANCE_CONFLICT_KEYS):
+            return True
+    return False
+
+
+def is_independent_evidence(meta: Mapping[str, Any] | None) -> bool:
+    """Require explicit truthy independence (`independent is True`) AND zero assistance conflict."""
+    if not isinstance(meta, Mapping):
+        return False
+    if meta.get("independent") is not True:
+        return False
+    return not has_assistance_conflict(meta)
+
+
+def is_skill_estimate_calibrated(evidences: list[Evidence]) -> bool:
+    """Return True only when >= MIN_INDEPENDENT_OBSERVATIONS independent observations are explicitly calibrated."""
+    indep = assessed_observations(evidences, include_assisted=False)
+    if len(indep) < MIN_INDEPENDENT_OBSERVATIONS:
+        return False
+    calibrated = [
+        ev
+        for ev in indep
+        if isinstance(ev.meta, Mapping)
+        and ev.meta.get("calibration_status") in CALIBRATED_STATUSES
+        and ev.grade != "OBSERVED_UNCALIBRATED"
+    ]
+    return len(calibrated) >= MIN_INDEPENDENT_OBSERVATIONS
+
+
+def calibration_label(calibrated: bool, language: str = "zh-CN") -> str:
+    """Honest user-facing label separating calibrated verified mastery from uncalibrated estimates."""
+    if language == "en":
+        return "Verified strengths" if calibrated else "Recent estimate (uncalibrated)"
+    return "已验证强项" if calibrated else "近期估计"
 
 
 def assessed_observations(evidences: list[Evidence], *, include_assisted: bool = False) -> list[Evidence]:
@@ -39,9 +101,7 @@ def assessed_observations(evidences: list[Evidence], *, include_assisted: bool =
             continue
         if m.get('assessment_mode') == 'PRACTICE':
             continue
-        assistance = m.get('assistance') or {}
-        if not include_assisted and (m.get('independent') is False or any(assistance.get(k)
-                for k in ('hint_used', 'reference_viewed', 'feedback_seen', 'ai_declared', 'prior_attempt'))):
+        if not include_assisted and not is_independent_evidence(m):
             continue
         if not all(m.get(k) for k in ("question_id", "canonical_question_id", "exam_id", "exam_question_id")):
             continue

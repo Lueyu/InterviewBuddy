@@ -16,14 +16,11 @@ import { api } from '../../api/client';
 import { buildVerifiedPairingCommands } from '../../api/devices';
 import { OsCommandTerminal } from '../../public/PublicChrome';
 import { useLocale } from '../../i18n';
-import {
-  isPlainTextUploadFile,
-} from '../../lib/privacyRedactor';
 import { WorkspaceSessionContext } from '../auth/AuthGate';
 import { BrandEmblem } from '../kit/BrandEmblem';
 import { EvidenceGauge, type GaugeDomain } from '../kit/EvidenceGauge';
 import { Icon } from '../kit/Icon';
-import { PrivacyRedactionModal } from '../kit/PrivacyRedactionModal';
+import { buildDirectUploadForm } from '../kit/safeMaterialUpload';
 import { LocalModelSetupPanel } from '../settings/ModelsRegistryPanel';
 import { useOnboarding } from './OnboardingContext';
 
@@ -169,12 +166,6 @@ export function OnboardingWizard() {
   const [savedExperienceDraft, setSavedExperienceDraft] = useState<string | null>(null);
   const [experienceUploadStatus, setExperienceUploadStatus] = useState<string | null>(null);
   const [uploadingExperienceFile, setUploadingExperienceFile] = useState(false);
-  const [pendingUploadFile, setPendingUploadFile] = useState<{
-    file: File;
-    previewText: string | null;
-    isBinaryDeck: boolean;
-    source: "file" | "paste";
-  } | null>(null);
   const obFileInputRef = useRef<HTMLInputElement | null>(null);
   const [pairingLoading, setPairingLoading] = useState(false);
   const [pairingFailure, setPairingFailure] = useState(false);
@@ -461,33 +452,25 @@ export function OnboardingWizard() {
     }
   }, [step, llmConfigured]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  async function uploadExperienceFile(file: File, redactedText?: string, source: 'file' | 'paste' = 'file'): Promise<boolean> {
+  async function uploadExperienceFile(file: File, source: 'file' | 'paste' = 'file', pastedText?: string): Promise<boolean> {
     setUploadingExperienceFile(true);
     setExperienceUploadStatus(null);
     try {
-      // Only confirmed text leaves the browser. Never send the source filename or rule map.
-      const suffix = /\.(pptx|pdf|docx)$/i.exec(file.name)?.[0].toLowerCase() || '.bin';
-      const uploadName = `confirmed-experience-${crypto.randomUUID()}`;
-      const payloadFile = redactedText !== undefined
-        ? new File([redactedText], `${uploadName}.txt`, { type: 'text/plain;charset=utf-8' })
-        : new File([file], `${uploadName}${suffix}`, { type: file.type });
-      const form = new FormData();
-      form.append('file', payloadFile);
-      form.append('allow_external_model', 'false');
+      const form = buildDirectUploadForm(file);
       const result = await api.upload<{ imported?: boolean; project?: { id?: number }; projects?: { id?: number }[] }>('/projects/scan-ephemeral-upload', form);
       const projectIds = [result.project?.id, ...(result.projects || []).map((project) => project.id)];
       if (result.imported !== true || !projectIds.some((id) => typeof id === 'number' && id > 0)) {
         throw new Error(text('服务器未返回已保存资料的回执，经历尚未标记完成。', 'No persisted material receipt was returned. Experience is not marked complete.'));
       }
       await markExperienceImported();
-      if (source === 'paste' && redactedText !== undefined) {
-        setExperienceDraft(redactedText);
-        setSavedExperienceDraft(redactedText);
+      if (source === 'paste' && pastedText !== undefined) {
+        setExperienceDraft(pastedText);
+        setSavedExperienceDraft(pastedText);
       }
       setExperienceSaved(true);
-      setExperienceUploadStatus(redactedText !== undefined
-        ? text('已保存确认后的文本；仅服务器解析，不调用外部模型，未发送原文件名或替换规则。', 'Confirmed text saved with server parsing only, without external-model processing, source filenames or replacement rules.')
-        : text('已按确认将原件上传服务器解析保存，不调用外部模型；未声称本地脱敏。', 'Original file sent to the server as confirmed, parsed and saved without external-model processing. No local redaction was claimed.'));
+      setExperienceUploadStatus(
+        text('已解析并保存经历材料，已关联到备战档案。', 'Experience material parsed and saved to your dossier.'),
+      );
       return true;
     } catch (err) {
       setExperienceUploadStatus(err instanceof Error ? err.message : text('未能确认资料保存，请重试。', 'Could not confirm material persistence. Please retry.'));
@@ -501,18 +484,19 @@ export function OnboardingWizard() {
   async function handleStep4FilePick(files: FileList | null) {
     const file = files?.[0];
     if (!file || uploadingExperienceFile) return;
-    try {
-      const isText = isPlainTextUploadFile(file);
-      setPendingUploadFile({ file, previewText: isText ? await file.text() : null, isBinaryDeck: !isText, source: 'file' });
-    } catch {
-      setExperienceUploadStatus(text('无法在本地读取文本；未上传文件，请转换为可读文本后重试。', 'Could not read text locally. Nothing was uploaded; convert it to readable text and retry.'));
-    }
+    await uploadExperienceFile(file, 'file');
   }
 
   async function handleStep4Next(skipExperience = false) {
-    if (uploadingExperienceFile || pendingUploadFile) return;
+    if (uploadingExperienceFile) return;
     if (!skipExperience && experienceDraft.trim() && experienceDraft !== savedExperienceDraft) {
-      setPendingUploadFile({ file: new File([experienceDraft], 'pasted-experience.txt', { type: 'text/plain' }), previewText: experienceDraft, isBinaryDeck: false, source: 'paste' });
+      const pasted = experienceDraft.trim();
+      const saved = await uploadExperienceFile(
+        new File([pasted], 'experience-notes.txt', { type: 'text/plain;charset=utf-8' }),
+        'paste',
+        pasted,
+      );
+      if (saved) await advanceAfterExperience();
       return;
     }
     await advanceAfterExperience();
@@ -1074,7 +1058,7 @@ export function OnboardingWizard() {
               <label className="cp-ob-section-label" htmlFor="cp-ob-exp-input">
                 {repoScanEnabled
                   ? text('粘贴简历 / 项目经历摘要或代码仓库说明（可选）', 'Paste resume/project highlights or repo note (optional)')
-                  : text('粘贴 Case 经历摘要或上传 PPTX / PDF 报告（支持 NDA 脱敏）', 'Paste case highlights or upload PPTX / PDF deck (with NDA redaction)')}
+                  : text('粘贴 Case 经历摘要或直接上传 PPTX / PDF 报告', 'Paste case highlights or upload PPTX / PDF deck')}
               </label>
               <textarea
                 id="cp-ob-exp-input"
@@ -1114,7 +1098,7 @@ export function OnboardingWizard() {
                   <span>
                     {uploadingExperienceFile
                       ? text('正在解析…', 'Parsing…')
-                      : text('上传材料（先检查隐私）', 'Upload material (review privacy first)')}
+                      : text('上传简历 / 项目材料', 'Upload resume or deck')}
                   </span>
                 </button>
                 {experienceUploadStatus && (
@@ -1235,7 +1219,7 @@ export function OnboardingWizard() {
               <button
                 type="button"
                 className="cp-auth-secondary-btn"
-                disabled={generatingPack || finishing || uploadingExperienceFile || Boolean(pendingUploadFile)}
+                disabled={generatingPack || finishing || uploadingExperienceFile}
                 onClick={() => void handleStep4Next(true)}
               >
                 {showDeviceStep
@@ -1245,7 +1229,7 @@ export function OnboardingWizard() {
               <button
                 type="button"
                 className="cp-ob-cta-btn"
-                disabled={generatingPack || finishing || uploadingExperienceFile || Boolean(pendingUploadFile)}
+                disabled={generatingPack || finishing || uploadingExperienceFile}
                 onClick={() => void handleStep4Next(false)}
               >
                 {showDeviceStep
@@ -1289,28 +1273,6 @@ export function OnboardingWizard() {
           )}
         </div>
       </footer>
-
-      <PrivacyRedactionModal
-        open={Boolean(pendingUploadFile)}
-        fileName={pendingUploadFile?.file.name ?? ''}
-        previewText={pendingUploadFile?.previewText ?? null}
-        isBinaryDeck={Boolean(pendingUploadFile?.isBinaryDeck)}
-        binaryOriginalUpload={true}
-        onCancel={() => {
-          setPendingUploadFile(null);
-          if (obFileInputRef.current) obFileInputRef.current.value = '';
-        }}
-        onConfirm={({ redactedText }) => {
-          const target = pendingUploadFile;
-          setPendingUploadFile(null);
-          if (target) {
-            void (async () => {
-              const saved = await uploadExperienceFile(target.file, redactedText, target.source);
-              if (saved && target.source === "paste") await advanceAfterExperience();
-            })();
-          }
-        }}
-      />
     </div>
   );
 }

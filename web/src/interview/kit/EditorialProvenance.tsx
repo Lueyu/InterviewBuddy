@@ -106,12 +106,12 @@ export function humanizeInternalEnum(
 export function sanitizeEvidenceAnchor(
   raw: string | null | undefined,
   english = false,
-): { kind: "code" | "oral" | "rubric"; label: string } {
+): { kind: "code" | "oral" | "rubric" | "note"; label: string } {
   const trimmed = (raw ?? "").trim();
   if (!trimmed) {
     return {
-      kind: "code",
-      label: english ? "Verified repository slice" : "已核对源码切片",
+      kind: "note",
+      label: "",
     };
   }
   if (/^(?:ProjectCard\s*:\s*)?card_[0-9a-z_-]{4,}(?:#[a-z0-9:_-]+)?$/i.test(trimmed)) {
@@ -194,8 +194,12 @@ export function sanitizeEvidenceAnchor(
       label: english ? "Candidate spoken statement" : "候选人本人口述",
     };
   }
-  const kind: "code" | "oral" | "rubric" =
-    /:[Ll]?\d+|\.(?:py|ts|tsx|go|rs|java|sql|md)\b/i.test(trimmed) ? "code" : "oral";
+  const kind: "code" | "oral" | "rubric" | "note" =
+    /^(?:[A-Za-z0-9_.-]+\/)*[A-Za-z0-9_.-]+\.(?:py|ts|tsx|js|jsx|go|rs|java|sql)(?::[Ll]?\d+(?:-[Ll]?\d+)?)?$/i.test(
+      trimmed,
+    )
+      ? "code"
+      : "oral";
   return {
     kind,
     label: humanizeInlineTokens(trimmed, english),
@@ -262,13 +266,27 @@ export function ProvenanceBadge({
   const english = useLocale() === "en";
   const norm = (source ?? "").trim().toLowerCase();
   const parsedAnchor = anchor ? sanitizeEvidenceAnchor(anchor, english) : null;
+  const isNeutralNote = norm === "note" || norm === "unverified";
   const isCode =
-    norm === "code_ast" ||
-    norm === "repository_observation" ||
-    norm === "project" ||
-    norm === "code" ||
-    parsedAnchor?.kind === "code";
-  const isRubric = norm === "rubric" || norm === "benchmark" || parsedAnchor?.kind === "rubric";
+    !isNeutralNote &&
+    (norm === "code_ast" ||
+      norm === "repository_observation" ||
+      norm === "project" ||
+      norm === "code" ||
+      (norm === "" && parsedAnchor?.kind === "code"));
+  const isRubric =
+    !isNeutralNote &&
+    (norm === "rubric" || norm === "benchmark" || (norm === "" && parsedAnchor?.kind === "rubric"));
+
+  if (isNeutralNote) {
+    const noteText = parsedAnchor?.label || (anchor ?? "").trim();
+    if (!noteText) return null;
+    return (
+      <span className="ib-v5-prov-badge is-note" data-testid={testId}>
+        <span>{noteText}</span>
+      </span>
+    );
+  }
 
   const kindClass = isCode ? "is-code" : isRubric ? "is-rubric" : "is-oral";
   const prefix = isCode

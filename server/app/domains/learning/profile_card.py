@@ -9,8 +9,10 @@ from sqlalchemy import desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.harness.context.token_counter import DEFAULT_TOKEN_COUNTER
+from app.domains.assessment.competency import has_assistance_conflict, is_skill_estimate_calibrated
 from app.domains.learning.delivery_habits import STATUS_PINNED_ACTIVE, list_delivery_habits
 from app.models import (
+    Evidence,
     Exam,
     ExamAnswer,
     ExamQuestion,
@@ -30,13 +32,14 @@ EMPTY_BLOCK_FALLBACK = "尚未了解，可在『分身眼中的你』补充"
 MAX_PROFILE_CARD_TOKENS = 1200
 
 _BLOCK_LABELS_ZH = (("target_focus", "求职靶心"), ("project_chips", "项目底牌"), ("combat_power", "真实战力"), ("pinned_habits", "盯防病灶"))
-_BLOCK_LABELS_EN = (("target_focus", "Target Focus"), ("project_chips", "Project Chips"), ("combat_power", "Verified Combat Power"), ("pinned_habits", "Pinned Delivery Habits"))
+_BLOCK_LABELS_EN = (("target_focus", "Target Focus"), ("project_chips", "Project Chips"), ("combat_power", "Combat Power & Evidence"), ("pinned_habits", "Pinned Delivery Habits"))
 _LOCALE_COPY: dict[str, dict[str, Any]] = {
     "zh-CN": {
         "labels": _BLOCK_LABELS_ZH, "empty": EMPTY_BLOCK_FALLBACK, "tbd": "未定",
         "target_line": "目标方向: {role} | 职级: {level} | Track: {pack}", "active_jd": "在投JD({name}): ",
         "rate": "可答率", "chip": "  底牌: ", "weak": "  短板: ",
-        "strengths": "已验证强项: ", "misses": "近期独立失分: ", "retests": "到期复测: ",
+        "strengths": "已验证强项: ", "estimated_strengths": "近期估计（未校准）: ",
+        "misses": "近期独立失分: ", "retests": "到期复测: ",
         "voice_diag": "语音模拟诊断: ",
         "habit": "{label} (原话「{quote}」, 连续达标 {streak}/3)",
     },
@@ -44,7 +47,8 @@ _LOCALE_COPY: dict[str, dict[str, Any]] = {
         "labels": _BLOCK_LABELS_EN, "empty": "Not yet known; update in Twin Profile", "tbd": "TBD",
         "target_line": "Target Role: {role} | Level: {level} | Track: {pack}", "active_jd": "Active JD ({name}): ",
         "rate": "Answerability", "chip": "  Highlights: ", "weak": "  Weakness: ",
-        "strengths": "Verified strengths: ", "misses": "Recent independent misses: ", "retests": "Due retests: ",
+        "strengths": "Verified strengths: ", "estimated_strengths": "Recent estimate (uncalibrated): ",
+        "misses": "Recent independent misses: ", "retests": "Due retests: ",
         "voice_diag": "Voice mock diagnostics: ",
         "habit": "{label} (quote '{quote}', clean streak {streak}/3)",
     },
@@ -224,26 +228,96 @@ async def _load_project_chips(session: AsyncSession, workspace_id: int, language
     return chips
 
 
+def is_independent_question_miss(
+    *,
+    exam_kind: str | None,
+    exam_config: Any,
+    exam_id: int,
+    assisted_exam_ids: set[int],
+    frozen_snapshot: Any,
+    creation_snapshot: Any = None,
+    evidence_meta: Any = None,
+) -> bool:
+    """Filter exam misses at per-question granularity using frozen independence and zero-assistance flags."""
+    if str(exam_kind or "").strip().lower() in ("practice", Exam.KIND_VOICE_MOCK):
+        return False
+    if exam_id in assisted_exam_ids:
+        return False
+    cfg = exam_config if isinstance(exam_config, dict) else {}
+    if (
+        str(cfg.get("assistance") or "").strip().upper() == "ASSISTED"
+        or cfg.get("assisted") is True
+        or cfg.get("independent") is False
+        or str(cfg.get("assessment_mode") or "").strip().upper() == "PRACTICE"
+    ):
+        return False
+    frozen = frozen_snapshot if isinstance(frozen_snapshot, dict) else {}
+    created = creation_snapshot if isinstance(creation_snapshot, dict) else {}
+    ev_meta = evidence_meta if isinstance(evidence_meta, dict) else {}
+    for snap in (frozen, created, ev_meta):
+        if str(snap.get("assessment_mode") or "").strip().upper() == "PRACTICE":
+            return False
+        if snap.get("interview_set"):
+            return False
+        if has_assistance_conflict(snap):
+            return False
+    if ev_meta.get("independent") is False:
+        return False
+    ind = frozen.get("independence")
+    if isinstance(ind, dict):
+        return ind.get("eligible_for_independent_verification") is True
+    return ev_meta.get("independent") is True
+
+
 async def _load_combat_power(session: AsyncSession, workspace_id: int, language: str = "zh-CN") -> list[str]:
     c = _copy_for(language)
     lines: list[str] = []
-    # Top 3 verified strengths
+    # Top 3 strengths: strictly distinguish calibrated verified strengths vs uncalibrated recent estimates
     strengths = (
         await session.execute(
-            select(Skill.name, SkillState.estimated_level, SkillState.status)
+            select(Skill.id, Skill.name, SkillState.estimated_level, SkillState.status)
             .join(Skill, Skill.id == SkillState.skill_id)
             .where(
                 SkillState.workspace_id == workspace_id,
                 SkillState.status.in_((SkillState.STATUS_ABOVE_TARGET, SkillState.STATUS_MEETS_TARGET)),
             )
             .order_by(SkillState.estimated_level.desc(), SkillState.evidence_coverage.desc())
-            .limit(3)
+            .limit(6)
         )
     ).all()
     if strengths:
-        lines.append(c["strengths"] + ", ".join(f"{name}(L{lvl})" for name, lvl, _ in strengths))
+        skill_ids = [sid for sid, _, _, _ in strengths]
+        ev_rows = (
+            await session.scalars(
+                select(Evidence).where(
+                    Evidence.workspace_id == workspace_id,
+                    Evidence.skill_id.in_(skill_ids),
+                    Evidence.kind == "EXAM_ANSWER",
+                )
+            )
+        ).all()
+        evs_by_skill: dict[int, list[Evidence]] = {}
+        for ev in ev_rows:
+            if ev.skill_id is not None:
+                evs_by_skill.setdefault(ev.skill_id, []).append(ev)
+        verified_items: list[str] = []
+        estimated_items: list[str] = []
+        for sid, name, lvl, _ in strengths:
+            if lvl is None:
+                continue
+            item_label = f"{name}(L{lvl})"
+            if is_skill_estimate_calibrated(evs_by_skill.get(sid, [])):
+                if len(verified_items) < 3:
+                    verified_items.append(item_label)
+            else:
+                if len(estimated_items) < 3:
+                    estimated_items.append(item_label)
+        if verified_items:
+            lines.append(c["strengths"] + ", ".join(verified_items))
+        if estimated_items:
+            lines.append(c["estimated_strengths"] + ", ".join(estimated_items))
 
-    # Latest 3 independent exam misses (exclude ASSISTED submissions/exams)
+    # Latest 3 independent exam misses at per-question granularity (exclude assisted/practice/reference-disclosed)
     sub_rows = (
         await session.execute(
             select(LearningSubmission.exam_id, LearningSubmission.assistance).where(
@@ -258,15 +332,20 @@ async def _load_combat_power(session: AsyncSession, workspace_id: int, language:
             continue
         if isinstance(assoc, str) and assoc.upper() == "ASSISTED":
             assisted_exam_ids.add(eid)
-        elif isinstance(assoc, dict) and (
-            str(assoc.get("mode") or "").upper() == "ASSISTED"
-            or assoc.get("assisted") is True
-            or assoc.get("independent") is False
-        ):
+        elif isinstance(assoc, dict) and has_assistance_conflict({"assistance": assoc}):
             assisted_exam_ids.add(eid)
     miss_rows = (
         await session.execute(
-            select(Exam.id, Exam.interview_config, Question.title, ExamAnswer.verdict)
+            select(
+                Exam.id,
+                Exam.kind,
+                Exam.interview_config,
+                ExamQuestion.id,
+                ExamQuestion.frozen_snapshot,
+                ExamQuestion.creation_snapshot,
+                Question.title,
+                ExamAnswer.verdict,
+            )
             .join(ExamQuestion, ExamQuestion.exam_id == Exam.id)
             .join(ExamAnswer, ExamAnswer.exam_question_id == ExamQuestion.id)
             .join(Question, Question.id == ExamQuestion.question_id)
@@ -275,13 +354,36 @@ async def _load_combat_power(session: AsyncSession, workspace_id: int, language:
                 ExamAnswer.verdict.in_(("WRONG", "PARTIAL")),
             )
             .order_by(desc(ExamAnswer.updated_at), desc(ExamAnswer.id))
-            .limit(12)
+            .limit(30)
         )
     ).all()
+    eq_ids = {eq_id for _, _, _, eq_id, _, _, _, _ in miss_rows}
+    ev_by_eq: dict[int, dict[str, Any]] = {}
+    if eq_ids:
+        exam_evs = (
+            await session.scalars(
+                select(Evidence)
+                .where(Evidence.workspace_id == workspace_id, Evidence.kind == "EXAM_ANSWER")
+                .order_by(desc(Evidence.id))
+                .limit(120)
+            )
+        ).all()
+        for ev in exam_evs:
+            meta = ev.meta if isinstance(ev.meta, dict) else {}
+            ev_eq_id = meta.get("exam_question_id")
+            if isinstance(ev_eq_id, int) and ev_eq_id in eq_ids and ev_eq_id not in ev_by_eq:
+                ev_by_eq[ev_eq_id] = meta
     indep_misses: list[str] = []
-    for exam_id, cfg, q_title, verdict in miss_rows:
-        cfg_dict = cfg if isinstance(cfg, dict) else {}
-        if exam_id in assisted_exam_ids or cfg_dict.get("assistance") == "ASSISTED" or cfg_dict.get("assisted"):
+    for exam_id, exam_kind, cfg, eq_id, frozen_snap, created_snap, q_title, verdict in miss_rows:
+        if not is_independent_question_miss(
+            exam_kind=exam_kind,
+            exam_config=cfg,
+            exam_id=exam_id,
+            assisted_exam_ids=assisted_exam_ids,
+            frozen_snapshot=frozen_snap,
+            creation_snapshot=created_snap,
+            evidence_meta=ev_by_eq.get(eq_id),
+        ):
             continue
         indep_misses.append(f"{str(q_title or '')[:42]}({verdict})")
         if len(indep_misses) >= 3:
@@ -398,8 +500,10 @@ async def build_profile_card(
     language: str = "zh-CN",
 ) -> ProfileCard:
     """Build deterministic 4-block <=1200-token ProfileCard for messages[0] and Twin UI."""
+    from app.ai.packs import resolve_pack_id_for_workspace
+
     ws = await session.get(Workspace, workspace_id)
-    effective_pack = pack_id or (str(getattr(ws, "pack_id", "") or "").strip() if ws is not None else "") or "ai-engineering"
+    effective_pack = pack_id or (resolve_pack_id_for_workspace(ws) if ws is not None else "ai-engineering")
 
     target_focus = await _load_target_focus(session, workspace_id, effective_pack, language=language)
     project_chips = await _load_project_chips(session, workspace_id, language=language)
@@ -430,4 +534,5 @@ __all__ = [
     "MAX_PROFILE_CARD_TOKENS",
     "ProfileCard",
     "build_profile_card",
+    "is_independent_question_miss",
 ]

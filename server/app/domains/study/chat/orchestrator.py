@@ -30,6 +30,7 @@ from app.domains.study.chat.visual_dedup import (
     _normalize_block_title,
     _recover_block_summary_prose,
     assemble_study_blocks_and_prose,
+    filter_non_visual_tools,
 )
 
 def _pkg():
@@ -98,6 +99,8 @@ async def _generate(turn, settings, deadline, trace, save, fail, language: Local
             fit_meta=fit_meta,
             shrink_ratio=shrink_ratio,
             target_prompt_limit=target_prompt_limit,
+            tool_filter=filter_non_visual_tools if text_only_request else None,
+            tool_filter_reason="text_only_visual_suppressed" if text_only_request else None,
             fit_messages_fn=fit_messages,
             messages_tokens_fn=_messages_tokens,
         )
@@ -306,7 +309,7 @@ async def _generate(turn, settings, deadline, trace, save, fail, language: Local
             raw_text = clean_initial_content
             react_outcome = None
 
-            if has_tool_calls and not text_only_request:
+            if has_tool_calls:
                 budget_ref = [budget]
                 react_outcome, tool_blocks, proposal_blocks, tool_warnings, raw_text = await execute_study_react_turn(
                     turn=turn, result=result, messages=messages, call_tools=call_tools, sources=sources,
