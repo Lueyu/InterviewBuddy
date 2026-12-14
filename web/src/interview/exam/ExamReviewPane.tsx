@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
+import { useLocale } from "../../i18n";
+import { VoiceBattleReportView } from "../voice/VoiceBattleReportView";
 import { api, normalizeError } from "../../api/client";
 import { invalidateExamState } from "../../query/client";
 import ShadowJudgePanel from "../../components/ShadowJudgePanel";
@@ -75,6 +77,7 @@ function ReviewPane({
 }: ExamReviewPaneProps) {
   const initialReport = initial?.id === examId ? initial : null;
   const copy = useCopy();
+  const english = useLocale() === "en";
   const isMobile = useIsMobile();
   const navigate = useNavigate();
   const { isOwner, isDeveloper, accountTier } = useWorkspaceSession();
@@ -142,7 +145,7 @@ function ReviewPane({
         setReport(result);
         setError(null);
         onReportLoadedRef.current?.(result);
-        if (pendingStatuses.has(result.status)) {
+        if (result.kind !== "voice_mock" && pendingStatuses.has(result.status)) {
           timer = setTimeout(load, 1800);
         }
       } catch (failure) {
@@ -161,8 +164,10 @@ function ReviewPane({
   const origin = report?.origin_session_id ?? originSessionId ?? undefined;
   const practice = (report?.kind ?? "") === "practice";
 
-  const rows = useMemo(() => report?.questions.map((q) => reviewQuestion(report, q)) ?? [], [report]);
-  const complete = status === "COMPLETED";
+  const voice = report?.kind === "voice_mock";
+  const voiceReport = voice ? report.summary?.voice_battle_report : undefined;
+  const rows = useMemo(() => voice ? [] : report?.questions.map((q) => reviewQuestion(report, q)) ?? [], [report, voice]);
+  const complete = !voice && status === "COMPLETED";
   const showResults = complete && rows.length > 0 && rows.every((q) => q.graded);
   const counts = useMemo(() => {
     const list = rows;
@@ -287,11 +292,11 @@ function ReviewPane({
             <div className="cp-review-pane-title-copy">
               <h2>{report?.title || copy("考试报告", "Exam report")}</h2>
               <small className="cp-tabular">
-                {showResults && Number.isFinite(report?.score) ? `${report?.score}%` : "—"}
+                {voice ? copy("口述练习", "Practice") : showResults && Number.isFinite(report?.score) ? `${report?.score}%` : "—"}
                 {showResults && report?.gained_points != null && report?.total_points != null
                   ? ` · ${report.gained_points}/${report.total_points}`
                   : ""}
-                {Number.isFinite(elapsed) && elapsed >= 0 ? ` · ${durationLabel(elapsed)}` : ""}
+                {!voice && Number.isFinite(elapsed) && elapsed >= 0 ? ` · ${durationLabel(elapsed)}` : ""}
               </small>
             </div>
           </div>
@@ -351,7 +356,19 @@ function ReviewPane({
           </div>
         )}
 
-        {report && pendingStatuses.has(status) && (
+        {voice && (
+          voiceReport?.exam_id === examId ? (
+            <VoiceBattleReportView
+              report={voiceReport}
+              english={english}
+              onCoachPrompt={(prompt) => dispatchAsk({ examId, examTitle: report.title, orderNo: null, prompt })}
+            />
+          ) : (
+            <p role="status">{copy("请打开全屏报告查看本场口述记录。", "Open the full report to see your practice record.")}</p>
+          )
+        )}
+
+        {report && !voice && pendingStatuses.has(status) && (
           <section className="ia-exam-card" role="status">
             <h3>{copy("原答已冻结，后台评分进行中", "Answers locked — scoring in progress")}</h3>
             <p>
@@ -369,7 +386,7 @@ function ReviewPane({
           </section>
         )}
 
-        {report && (status === "SCORING_FAILED" || status === "NEEDS_REVIEW") && (
+        {report && !voice && (status === "SCORING_FAILED" || status === "NEEDS_REVIEW") && (
           <section className="ia-exam-card">
             <p role="status">
               {status === "NEEDS_REVIEW"
@@ -589,7 +606,7 @@ function ReviewPane({
           </>
         )}
 
-        {report && reportStatuses.has(status) && (
+        {report && !voice && reportStatuses.has(status) && (
           <ul className="cp-report-cards">
               {sortedFilteredQuestions.map((row) => {
                 const { item, verdict, graded, feedback: fb } = row;

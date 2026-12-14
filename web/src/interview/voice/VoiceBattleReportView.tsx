@@ -9,6 +9,7 @@ interface Props {
   regenerating?: boolean;
   onRegenerate?: () => void;
   onStartCoach?: (href: string) => void;
+  onCoachPrompt?: (prompt: string) => void;
 }
 
 const READINESS_LABELS: Record<string, { zh: string; en: string; tone: "pass" | "amber" | "seal" }> = {
@@ -60,18 +61,14 @@ const DEGRADED_HINTS: Record<string, { zh: string; en: string }> = {
   },
 };
 
-function buildCoachHref(report: VoiceBattleReport, english: boolean, customPrompt?: string): string {
-  const params = new URLSearchParams();
-  if (report.exam_id) params.set("report", String(report.exam_id));
+function coachPrompt(report: VoiceBattleReport, english: boolean): string {
   const weakSkills = (report.skill_assessments ?? [])
     .filter((s) => s.verdict === "WEAK" || s.verdict === "PARTIAL")
     .map((s) => s.skill_name)
     .slice(0, 3);
-  const defaultPrompt = english
+  return english
     ? `Coach me step-by-step on my latest voice mock report${weakSkills.length ? ` focusing on ${weakSkills.join(", ")}` : ""}, connecting my study materials and real projects.`
     : `请结合我刚完成的口述练习报告${weakSkills.length ? `（优先补强：${weakSkills.join("、")}）` : ""}，调取我的知识库资料和项目档案，用通俗易懂的方式由浅入深一对一辅导我，直到我能流畅高分作答。`;
-  params.set("prompt", customPrompt || defaultPrompt);
-  return `/chat?${params.toString()}`;
 }
 
 function scoreTone(score: number): "pass" | "amber" | "seal" {
@@ -87,10 +84,19 @@ export function VoiceBattleReportView({
   regenerating = false,
   onRegenerate,
   onStartCoach,
+  onCoachPrompt,
 }: Props) {
   const inRouter = useInRouterContext();
   const t = (zh: string, en: string) => (english ? en : zh);
   const isEvaluated = report.generation_mode === "llm" && typeof report.overall_score === "number";
+
+  const confirmedAnswers = report.calibration_results?.map((q) => (
+    <details key={q.order_no} className="vp-report-transcript-item">
+      <summary>{q.title}</summary>
+      {q.assisted && <small>{t("含提示或修改", "Assisted or edited")}</small>}
+      <p>{q.transcript || t("未回答", "Unanswered")}</p>
+    </details>
+  ));
 
   if (!isEvaluated) {
     const reasonKey = String(report.degraded_reason || "");
@@ -113,12 +119,7 @@ export function VoiceBattleReportView({
               )
             : ""}
         </p>
-        {report.calibration_results?.map((q) => (
-          <details key={q.order_no} className="vp-report-transcript-item">
-            <summary>{q.title}</summary>
-            <p>{q.transcript || t("未回答", "Unanswered")}</p>
-          </details>
-        ))}
+        {confirmedAnswers}
         <div className="vp-report-recovery-actions">
           {onRegenerate && reasonKey !== "no_answered_turns" ? (
             <button
@@ -149,10 +150,21 @@ export function VoiceBattleReportView({
 
   const readinessMeta = READINESS_LABELS[String(report.readiness_level || "needs_work")] ?? READINESS_LABELS.needs_work;
   const sync = report.agent_sync;
-  const coachHref = buildCoachHref(report, english);
+  const defaultPrompt = coachPrompt(report, english);
 
-  const renderLink = (href: string, labelText: string, className: string, testId?: string, subject?: string) => {
+  const renderLink = (prompt: string, labelText: string, className: string, testId?: string, subject?: string) => {
     const aria = subject ? labelText + " " + subject : undefined;
+    if (onCoachPrompt) {
+      return (
+        <button type="button" className={className} data-testid={testId} aria-label={aria} onClick={() => onCoachPrompt(prompt)}>
+          {labelText}
+        </button>
+      );
+    }
+    const params = new URLSearchParams();
+    if (report.exam_id) params.set("report", String(report.exam_id));
+    params.set("prompt", prompt);
+    const href = `/chat?${params.toString()}`;
     const handleClick = onStartCoach ? () => onStartCoach(href) : undefined;
     return inRouter ? (
       <Link className={className} to={href} data-testid={testId} aria-label={aria} onClick={handleClick}>
@@ -166,7 +178,7 @@ export function VoiceBattleReportView({
   };
 
   const renderPlanAction = (item: VoiceCoachingPlanItem, idx: number) => {
-    const href = buildCoachHref(report, english, item.suggested_chat_prompt);
+    const prompt = item.suggested_chat_prompt?.trim() || defaultPrompt;
     return (
       <li key={`${item.priority}-${idx}`} className="vp-plan-item">
         <div className="vp-plan-head">
@@ -180,7 +192,7 @@ export function VoiceBattleReportView({
             {item.linked_doc_titles.join(" · ")}
           </p>
         ) : null}
-        {renderLink(href, t("让 Agent 带我练这一项 →", "Drill this with Agent →"), "vp-inline-coach-btn", undefined, item.title)}
+        {renderLink(prompt, t("让 Agent 带我练这一项 →", "Drill this with Agent →"), "vp-inline-coach-btn", undefined, item.title)}
       </li>
     );
   };
@@ -236,7 +248,7 @@ export function VoiceBattleReportView({
                       <span className={`vp-dim-score cp-tabular is-${tone}`}>{dim.score} / 100</span>
                     </div>
                     <div className="vp-bar-track" aria-hidden="true">
-                      <span className={`vp-bar-fill is-${tone}`} style={{ width: `${Math.max(6, Math.min(100, dim.score))}%` }} />
+                      <span className={`vp-bar-fill is-${tone}`} style={{ width: `${Math.max(0, Math.min(100, dim.score))}%` }} />
                     </div>
                     <p className="vp-dim-analysis">{dim.analysis}</p>
                     {dim.evidence_quote ? (
@@ -315,7 +327,7 @@ export function VoiceBattleReportView({
                       {qr.improved_answer_90s ? (
                         <div className="vp-script-box">
                           <span className="vp-script-label">
-                            {t("90 秒高分改口示范（基于你的项目与资料）", "90s Grounded Retake Script")}
+                            {t("90 秒高分改口示范（请核实其中的个人经历和数据）", "90s retake example (verify personal details and figures)")}
                           </span>
                           <p className="vp-script-text">{qr.improved_answer_90s}</p>
                         </div>
@@ -325,6 +337,12 @@ export function VoiceBattleReportView({
                 );
               })}
             </div>
+          </div>
+        ) : null}
+        {confirmedAnswers?.length ? (
+          <div className="vp-report-block">
+            <h3 className="vp-report-heading">{t("核对后的重点题作答", "Confirmed answers")}</h3>
+            {confirmedAnswers}
           </div>
         ) : null}
       </div>
@@ -398,7 +416,7 @@ export function VoiceBattleReportView({
 
         <div className="vp-cta-stack">
           {renderLink(
-            coachHref,
+            defaultPrompt,
             t("和 Agent 复盘薄弱项 →", "Coach my weak spots with Agent →"),
             "vp-coach-cta",
             "voice-report-open-coach-btn",

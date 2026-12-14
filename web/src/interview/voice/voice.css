@@ -712,6 +712,10 @@ body:has(.cp-voice-pod[open]) { overflow: hidden; }
   text-align: left;
 }
 
+.vp-report-transcript-item > summary { cursor: pointer; color: var(--text-accent); }
+.vp-report-transcript-item p { white-space: pre-wrap; overflow-wrap: anywhere; }
+.vp-report-transcript-item small { color: var(--text-secondary); }
+
 .vp-report--page {
   display: grid;
   grid-template-columns: minmax(0, 1.55fr) minmax(300px, 1fr);
@@ -1045,6 +1049,8 @@ body:has(.cp-voice-pod[open]) { overflow: hidden; }
   font: 500 12px/1 var(--font-mono, monospace);
   color: var(--text-muted);
 }
+
+button.vp-inline-coach-btn { background: none; border: 0; padding: 0; cursor: pointer; }
 
 .vp-inline-coach-btn,
 .vp-inline-link,

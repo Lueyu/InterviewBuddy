@@ -225,3 +225,40 @@ test("a failed retest preserves the current report, shows the reason and reuses 
   assert.ok(requests[0][1].idempotency_key);
   assert.deepEqual(requests[0], requests[1]);
 });
+
+for (const mode of ["llm", "degraded_no_llm", "legacy"]) {
+  test("chat review shows only the matching voice report, including " + mode, async (t) => {
+    const voice = {
+      exam_id: mode === "legacy" ? 82 : 81,
+      generation_mode: mode,
+      overall_score: mode === "llm" ? 68 : null,
+      executive_summary: "Confirmed summary",
+      valid_answer_count: 2,
+      calibration_results: [{ order_no: 1, title: "Reviewed", transcript: "Edited only" }],
+      degraded_reason: "invalid_output",
+    };
+    const attempt = { ...pending, status: "COMPLETED", kind: "voice_mock", score: 68, summary: { voice_battle_report: voice } };
+    const asks = [];
+    const view = await render(t, h(ExamReviewPane, {
+      examId: attempt.id, initialReport: attempt, activeOrderNo: 1, compact: true,
+      onAskQuestion: (q) => asks.push(q),
+    }));
+    const content = text(view.toJSON());
+    assert.doesNotMatch(content, /my response|old hit|old evaluation|Frozen title|Q#01|4\/5/);
+    assert.equal(view.root.findAllByProps({ "data-testid": "voice-pod-battle-report" }).length, mode === "legacy" ? 0 : 1);
+    if (mode === "llm") {
+      assert.match(content, /Confirmed summary/);
+      assert.match(content, /Edited only/);
+      await act(async () => view.root.findByProps({ "data-testid": "voice-report-open-coach-btn" }).props.onClick());
+      assert.equal(asks.length, 1);
+      assert.equal(asks[0].examId, 81);
+      assert.equal(asks[0].orderNo, null);
+      assert.match(content, /68/);
+    } else if (mode === "degraded_no_llm") {
+      assert.match(content, /Edited only/);
+      assert.doesNotMatch(content, /68%/);
+    } else {
+      assert.match(content, /全屏|Full/);
+    }
+  });
+}

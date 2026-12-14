@@ -1,5 +1,6 @@
 import { useLocale } from "../../i18n";
 import type { ExamDetail, ExamReportData, StructuredExamAnswer } from "../../api/client";
+import type { VoiceBattleReport } from "../voice/usePracticeSession";
 import type { ExamDraftValue } from "../../lib/coreLoop";
 
 export type ExamMode = "test" | "practice";
@@ -73,7 +74,8 @@ export type Attempt = Omit<ExamDetail, "questions"> & {
   server_now?: string;
 };
 
-export type Report = Omit<ExamReportData, "questions" | "observations"> & {
+export type Report = Omit<ExamReportData, "questions" | "observations" | "summary"> & {
+  summary?: (NonNullable<ExamReportData["summary"]> & { voice_battle_report?: VoiceBattleReport }) | null;
   started_at?: string | null;
   submitted_at?: string | null;
   origin_session_id?: number | null;
