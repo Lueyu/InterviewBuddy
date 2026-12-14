@@ -746,6 +746,34 @@ export function OnboardingWizard() {
                   );
                 })}
               </div>
+              {activePack.id !== 'ai-engineering' && (
+                <div
+                  className="cp-ob-prefill-banner"
+                  data-testid="legacy-consulting-boundary-notice"
+                  role="status"
+                  style={{ marginTop: 10, display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}
+                >
+                  <span>
+                    {text(
+                      '当前为历史管理咨询空间：历史记录与报告保持只读可查并支持导出，不再开放新建咨询练习。如需新建练习，可切换至 AI 工程主线。',
+                      'This workspace uses the legacy Management Consulting track: historical records remain readable and exportable, while new consulting creation is frozen. Switch to AI Engineering to start new practice.',
+                    )}
+                  </span>
+                  {industries.some((ind) => ind.key === 'tech_ai') && (
+                    <button
+                      type="button"
+                      className="cp-auth-secondary-btn"
+                      data-testid="switch-legacy-to-ai-engineering-btn"
+                      onClick={() => {
+                        const aiInd = industries.find((ind) => ind.key === 'tech_ai');
+                        if (aiInd) handleSelectIndustry(aiInd);
+                      }}
+                    >
+                      {text('切换至 AI 工程主线 →', 'Switch to AI Engineering →')}
+                    </button>
+                  )}
+                </div>
+              )}
               {activePack.tracks.length > 0 && (
                 <div className="cp-ob-track-row" role="radiogroup" aria-label={text('细分出口轨', 'Career Track')}>
                   <span className="cp-ob-section-label">
@@ -803,7 +831,11 @@ export function OnboardingWizard() {
                   profileTouchedRef.current = true;
                   setTargetRole(e.target.value);
                 }}
-                placeholder={text('输入具体目标岗位，如：AI Agent 工程师 / 后端架构师 / 管理咨询顾问', 'e.g. AI Agent Engineer / Management Consultant')}
+                placeholder={
+                  activePack.id === 'ai-engineering'
+                    ? text('输入具体目标岗位，如：AI Agent 工程师 / 后端架构师 / 全栈工程师', 'e.g. AI Agent Engineer / Backend Architect / Full-Stack Engineer')
+                    : text('输入具体目标岗位（当前为历史管理咨询空间）', 'Target role (legacy Management Consulting workspace)')
+                }
               />
               <button
                 type="button"
@@ -909,7 +941,11 @@ export function OnboardingWizard() {
                       handleAddCustomDirection();
                     }
                   }}
-                  placeholder={text('输入细分学习专题（如：Agent 架构 / 盈利诊断 Case / 分布式事务）回车添加', 'Type a custom topic and press Enter')}
+                  placeholder={
+                    activePack.id === 'ai-engineering'
+                      ? text('输入细分学习专题（如：Agent 架构 / RAG 召回评测 / 分布式事务）回车添加', 'Type a custom topic (e.g. Agent Architecture / RAG Eval) and press Enter')
+                      : text('输入细分学习专题回车添加', 'Type a custom topic and press Enter')
+                  }
                 />
                 <button
                   type="button"

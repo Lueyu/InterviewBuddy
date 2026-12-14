@@ -151,11 +151,19 @@ async def find_similar_active_memories_pgvector(
             overlap = (len(q_terms & r_terms) / len(q_terms | r_terms)) if (q_terms and r_terms) else 0.0
             lex_scored.append((row, round(overlap, 6)))
         lex_scored.sort(key=lambda pair: (pair[1], pair[0].id or 0), reverse=True)
+        if isinstance(getattr(session, "info", None), dict):
+            session.info["last_memory_neighbor_trace"] = {
+                "backend": "lexical_fallback",
+                "vec_type": None,
+                "fallback_used": True,
+                "rows_returned": min(limit, len(lex_scored)),
+            }
         return lex_scored[:limit]
 
     row_by_id = {r.id: r for r in active_rows if r.id is not None}
     active_ids = list(row_by_id.keys())
     vec_type = await _memory_vec512_type(session) if (embedder.dim == 512 and active_ids) else None
+    pgvector_attempted_error: str | None = None
     if vec_type:
         vec_lit = "[" + ",".join(f"{float(v):.6f}" for v in q_vec) + "]"
         try:
@@ -180,8 +188,17 @@ async def find_similar_active_memories_pgvector(
                     if int(mid) in row_by_id
                 ]
                 results.sort(key=lambda pair: (pair[1], pair[0].id or 0), reverse=True)
+                if isinstance(getattr(session, "info", None), dict):
+                    session.info["last_memory_neighbor_trace"] = {
+                        "backend": "pgvector_hnsw",
+                        "vec_type": vec_type,
+                        "fallback_used": False,
+                        "rows_returned": len(results[:limit]),
+                    }
                 return results[:limit]
+            pgvector_attempted_error = "empty_pgvector_rows"
         except Exception as exc:
+            pgvector_attempted_error = type(exc).__name__
             logging.getLogger(__name__).warning(
                 "pgvector memory neighbor recall fell back to cosine (%s)", type(exc).__name__
             )
@@ -191,6 +208,14 @@ async def find_similar_active_memories_pgvector(
         for row in active_rows
     ]
     scored.sort(key=lambda pair: (pair[1], pair[0].id or 0), reverse=True)
+    if isinstance(getattr(session, "info", None), dict):
+        session.info["last_memory_neighbor_trace"] = {
+            "backend": "python_cosine",
+            "vec_type": vec_type,
+            "fallback_used": bool(pgvector_attempted_error),
+            "fallback_reason": pgvector_attempted_error,
+            "rows_returned": len(scored[:limit]),
+        }
     return scored[:limit]
 
 

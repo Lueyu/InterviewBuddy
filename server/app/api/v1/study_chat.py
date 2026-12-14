@@ -166,7 +166,7 @@ def _is_developer_principal(principal: AuthenticatedPrincipal | None, ws: Worksp
         if getattr(ws, "is_demo", False):
             return False
         return bool(principal.can_view_developer_diagnostics(ws.id))
-    return not getattr(ws, "is_demo", False)
+    return False
 
 
 async def _resolve_mock_signal_llm(ws_id: int, *, is_owner: bool = True) -> tuple[object | None, dict | None]:
@@ -182,7 +182,7 @@ async def _resolve_mock_signal_llm(ws_id: int, *, is_owner: bool = True) -> tupl
         return None, None
 
 
-def session_item(row, *, is_developer: bool = True):
+def session_item(row, *, is_developer: bool = False):
     from app.ai.harness.workflow import sanitize_conditional_state_for_audience
 
     ctx = dict(row.context or {})
@@ -257,7 +257,7 @@ def message_item(
     live_invocations: dict[int, dict] | None = None,
     feedback_by_msg_id: dict[int, dict] | None = None,
     *,
-    is_developer: bool = True,
+    is_developer: bool = False,
 ):
     from app.ai.harness.workflow import sanitize_conditional_state_for_audience
 
@@ -341,7 +341,12 @@ async def check_exam(session, workspace_id, exam_id):
 
 
 @router.post("", status_code=201)
-async def create(body: StartSession, session: Db, ws: Owner):
+async def create(
+    body: StartSession,
+    session: Db,
+    ws: Owner,
+    principal: AuthenticatedPrincipal | None = Depends(get_workspace_principal),
+):
     require_new_pack(resolve_pack_id_for_workspace(ws))
     if body.source_type != "free" and body.source_id is None:
         raise HTTPException(422, localized_message("errors.select_a_source_for_this_study_session"))
@@ -399,17 +404,30 @@ async def create(body: StartSession, session: Db, ws: Owner):
                        context=context)
     session.add(row)
     await session.commit()
-    return {**session_item(row), "messages": []}
+    return {**session_item(row, is_developer=_is_developer_principal(principal, ws)), "messages": []}
 
 
 @router.get("")
-async def history(session: Db, ws: Owner, offset: int = Query(0, ge=0), limit: int = Query(100, ge=1, le=200), q: str = ""):
+async def history(
+    session: Db,
+    ws: Owner,
+    offset: int = Query(0, ge=0),
+    limit: int = Query(100, ge=1, le=200),
+    q: str = "",
+    principal: AuthenticatedPrincipal | None = Depends(get_workspace_principal),
+):
     query = select(StudySession).where(StudySession.workspace_id == ws.id, StudySession.hidden_at.is_(None))
     if q.strip():
         query = query.where(StudySession.title.icontains(q.strip()[:160], autoescape=True))
     rows = (await session.scalars(query
             .order_by(StudySession.updated_at.desc(), StudySession.id.desc()).offset(offset).limit(limit))).all()
-    return {"items": [{key: value for key, value in session_item(row).items() if key != "context"} for row in rows]}
+    is_dev = _is_developer_principal(principal, ws)
+    return {
+        "items": [
+            {key: value for key, value in session_item(row, is_developer=is_dev).items() if key != "context"}
+            for row in rows
+        ]
+    }
 
 
 @router.get("/question/{question_id}")

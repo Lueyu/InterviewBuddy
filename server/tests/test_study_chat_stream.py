@@ -129,7 +129,12 @@ async def test_message_stream_forwards_live_reasoning_frames(worker_session, db_
 async def test_first_body_precedes_checkpoint_and_live_cancel_survives_reload(
     monkeypatch, worker_session, db_session, test_workspace,
 ):
+    from app.platform.auth.local_credentials import AuthenticatedPrincipal
+
     db, ws = db_session, test_workspace
+    ws._auth_principal = AuthenticatedPrincipal(
+        credential_id="test-dev", generation="g1", kind="OWNER", workspace_id=None, account_id=1, account_tier="developer"
+    )
     monkeypatch.setattr(worker, "STREAM_POLL_SECONDS", 60)
 
     async def config():

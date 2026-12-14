@@ -88,7 +88,7 @@ export function PluginsAndEdgeCenter({
   const english = useLocale() === "en";
   const label = (zh: string, en: string) => (english ? en : zh);
   const isMobile = useIsMobile();
-  const [copiedDesktopUrl, setCopiedDesktopUrl] = useState(false);
+  const [mobileCopyStatus, setMobileCopyStatus] = useState<"idle" | "copied" | "failed">("idle");
   const isDemo = false;
 
   // Tier B: NL Skill Creator state
@@ -98,7 +98,7 @@ export function PluginsAndEdgeCenter({
       : "新增大模型推理优化 vLLM 追问技能",
   );
   const [appliedSkillId, setAppliedSkillId] = useState<string | null>(null);
-  const [exportedNotice, setExportedNotice] = useState<string>("");
+  const [exportCopyState, setExportCopyState] = useState<{ ok: boolean; message: string } | null>(null);
 
   // Tier C: Paired Edge Devices & Local Zero-Cloud Plugins
   const queryClient = useOptionalQueryClient();
@@ -347,19 +347,45 @@ export function PluginsAndEdgeCenter({
             type="button"
             className="ib-v33-mob-cta"
             data-testid="mobile-plugins-copy-url-btn"
-            onClick={() => {
+            onClick={async () => {
+              const targetUrl = `${origin}/plugins`;
+              setMobileCopyStatus("idle");
               try {
-                void globalThis.navigator?.clipboard?.writeText?.(`${origin}/plugins`);
+                const clipboard = globalThis.navigator?.clipboard;
+                if (!clipboard?.writeText) {
+                  throw new Error("Clipboard unavailable");
+                }
+                await clipboard.writeText(targetUrl);
+                setMobileCopyStatus("copied");
               } catch {
-                /* ignore clipboard restriction */
+                setMobileCopyStatus("failed");
               }
-              setCopiedDesktopUrl(true);
             }}
           >
-            {copiedDesktopUrl
+            {mobileCopyStatus === "copied"
               ? label("已复制电脑端管理链接 ✓", "Copied Desktop Link ✓")
-              : label("复制电脑端工作台链接", "Copy Desktop Link")}
+              : mobileCopyStatus === "failed"
+                ? label("复制失败，请手动复制", "Copy failed — copy manually")
+                : label("复制电脑端工作台链接", "Copy Desktop Link")}
           </button>
+          {mobileCopyStatus === "failed" && (
+            <div data-testid="mobile-plugins-copy-error" role="alert" style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
+              <small>
+                {label(
+                  "复制失败，请手动复制下方电脑端管理链接：",
+                  "Copy failed. Please copy the desktop link manually below:",
+                )}
+              </small>
+              <input
+                type="text"
+                readOnly
+                data-testid="mobile-plugins-manual-url"
+                aria-label={label("手动复制电脑端管理链接", "Desktop link for manual copy")}
+                className="ib-v5-input"
+                value={`${origin}/plugins`}
+              />
+            </div>
+          )}
           <Link to="/chat" className="ib-v33-mob-cta is-primary" style={{ textAlign: "center", textDecoration: "none" }}>
             {label("返回口述伴学 →", "Back to Voice Companion →")}
           </Link>
@@ -431,6 +457,18 @@ export function PluginsAndEdgeCenter({
           </div>
 
           <div className="ib-v32-nl-creator" data-testid="nl-skill-creator-card">
+            <p
+              id="ib-nl-skill-frozen-reason"
+              className="ia-diag-muted"
+              data-testid="nl-skill-frozen-reason"
+              role="note"
+              style={{ margin: "0 0 8px" }}
+            >
+              {label(
+                "自定义规则保存与本地动态插件执行当前已冻结，仅支持模板预览、读取历史配置或导出 JSON。「添加」按钮已锁定。",
+                "Saving custom rules and executing local dynamic plugins are currently frozen; only template preview, reading installed configs, and exporting JSON are available. The Add button is disabled.",
+              )}
+            </p>
             <div className="ib-v32-nl-input-bar">
               <input
                 id="ib-nl-skill-input"
@@ -449,12 +487,17 @@ export function PluginsAndEdgeCenter({
                 variant="primary"
                 size="sm"
                 data-testid="nl-skill-apply-btn"
+                aria-describedby="ib-nl-skill-frozen-reason"
+                title={label(
+                  "自定义规则保存当前已冻结，仅支持预览或导出 JSON",
+                  "Custom rule saving is frozen; preview or export JSON instead",
+                )}
                 disabled={true}
                 onClick={() => setAppliedSkillId(nlPreview.skillId)}
               >
                 {appliedSkillId === nlPreview.skillId
                   ? label("已生效", "Added")
-                  : label("添加", "Add")}
+                  : label("添加（已冻结）", "Add (Frozen)")}
               </TactileButton>
             </div>
 
@@ -472,24 +515,55 @@ export function PluginsAndEdgeCenter({
                 type="button"
                 className="ib-v32-quiet-toggle"
                 data-testid="nl-skill-export-btn"
-                onClick={() => {
+                onClick={async () => {
+                  setExportCopyState(null);
                   try {
-                    void globalThis.navigator?.clipboard?.writeText?.(nlPreview.exportedJson);
+                    const clipboard = globalThis.navigator?.clipboard;
+                    if (!clipboard?.writeText) {
+                      throw new Error("Clipboard unavailable");
+                    }
+                    await clipboard.writeText(nlPreview.exportedJson);
+                    setExportCopyState({
+                      ok: true,
+                      message: label(
+                        `已复制配置 (${nlPreview.skillId})`,
+                        `Copied JSON (${nlPreview.skillId})`,
+                      ),
+                    });
                   } catch {
-                    /* ignore clipboard restriction */
+                    setExportCopyState({
+                      ok: false,
+                      message: label(
+                        "复制失败，请手动复制下方 JSON 配置。",
+                        "Copy failed. Please copy the JSON configuration manually below.",
+                      ),
+                    });
                   }
-                  setExportedNotice(
-                    label(
-                      `已复制配置 (${nlPreview.skillId})`,
-                      `Copied JSON (${nlPreview.skillId})`,
-                    ),
-                  );
                 }}
               >
                 {label("导出 JSON", "Export JSON")}
               </button>
-              {exportedNotice ? <small role="status">{exportedNotice}</small> : null}
+              {exportCopyState ? (
+                <small
+                  role={exportCopyState.ok ? "status" : "alert"}
+                  data-testid="nl-skill-export-status"
+                >
+                  {exportCopyState.message}
+                </small>
+              ) : null}
             </div>
+
+            {exportCopyState && !exportCopyState.ok && (
+              <textarea
+                readOnly
+                rows={6}
+                className="ib-v5-input"
+                data-testid="nl-skill-manual-copy-box"
+                aria-label={label("手动复制配置 JSON", "Manual copy JSON configuration")}
+                value={nlPreview.exportedJson}
+                style={{ width: "100%", marginTop: "8px", fontFamily: "var(--cp-font-mono)" }}
+              />
+            )}
 
             {diffOpen && (
               <div className="ib-v5-code-slab" data-testid="nl-skill-diff-preview">
@@ -501,7 +575,12 @@ export function PluginsAndEdgeCenter({
 
         {/* Right Column: Connected Local Plugins Console */}
         <section className="ib-v5-card ib-v32-pack-card" data-testid="tier-c-plugins-console">
-          <p role="status">{label("本地动态插件调用已冻结；已有配置可读取。", "Dynamic plugin execution is frozen; installed configuration remains readable.")}</p>
+          <p id="ib-tier-c-frozen-reason" role="status" data-testid="tier-c-frozen-reason">
+            {label(
+              "自定义规则保存与本地动态插件执行当前已冻结，仅支持模板预览、读取历史配置或导出 JSON。下方开关与策略控件已锁定为只读。",
+              "Custom rule saving and local dynamic plugin execution are currently frozen; only template preview, reading installed configs, and exporting JSON are available. Controls below are read-only.",
+            )}
+          </p>
           <div className="ib-v5-plugin-top">
             <h2 className="ib-v5-card-title">
               {label(

@@ -94,6 +94,7 @@ export default function CommandPalette({
   const navigate = useNavigate();
   const listId = useId();
   const [query, setQuery] = useState("");
+  const [resultsQuery, setResultsQuery] = useState("");
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [recentChats, setRecentChats] = useState<RecentChatItem[]>([]);
   const [bankQuestions, setBankQuestions] = useState<BankQuestionItem[]>([]);
@@ -123,6 +124,7 @@ export default function CommandPalette({
       previousFocusRef.current = null;
       backdropPointerDownRef.current = false;
       setQuery("");
+      setResultsQuery("");
       setSelectedId(null);
       setRecentChats([]);
       setBankQuestions([]);
@@ -229,6 +231,7 @@ export default function CommandPalette({
       if (seq !== searchSeqRef.current || controller?.signal.aborted) return;
       setRecentChats(chats);
       setBankQuestions(questions);
+      setResultsQuery(trimmed);
       setLoading(false);
     });
 
@@ -268,24 +271,32 @@ export default function CommandPalette({
       {
         id: "cmd-hub-exam",
         icon: "target",
-        title: english ? "Open Assessment Arena & WASM Exam" : "进入严肃考核场（语音模拟面 / WASM 定级考）",
-        meta: english ? "Hub 2 · /exam" : "严肃考核场 · /exam",
-        keywords: "严肃考核场 exam wasm pyodide 闭卷 定级 能力雷达",
+        title: english ? "Open Exam & WASM Assessment" : "进入严肃测评（语音模拟面 / WASM 定级考）",
+        meta: english ? "Exam · /exam" : "严肃测评 · /exam",
+        keywords: "严肃测评 严肃考核场 exam wasm pyodide 闭卷 定级 能力雷达",
         run: () => navigate("/exam"),
       },
       {
         id: "cmd-hub-twin",
         icon: "user",
-        title: english ? "Open Digital Twin & JD Battleground" : "打开数字分身 & JD 战场（1/3/10m 讲述稿）",
-        meta: english ? "Hub 3 · /twin" : "数字分身 · /twin",
-        keywords: "数字分身 twin jd 讲述稿 30问 简历脱敏",
+        title: english ? "Open Prep Dossier & JD Battleground" : "打开备战档案与 JD 战场（1/3/10m 讲述稿）",
+        meta: english ? "Prep Dossier · /twin" : "备战档案 · /twin",
+        keywords: "备战档案 数字分身 twin jd 讲述稿 30问 简历脱敏",
         run: () => navigate("/twin"),
+      },
+      {
+        id: "cmd-hub-devices",
+        icon: "terminal",
+        title: english ? "Open Local Devices & Pairing" : "打开本地设备与配对",
+        meta: english ? "Settings · /settings?tab=devices" : "设置与设备 · /settings?tab=devices",
+        keywords: "本地设备 配对 daemon pair device settings devices",
+        run: () => navigate("/settings?tab=devices"),
       },
       {
         id: "cmd-hub-plugins",
         icon: "settings",
         title: english ? "Open Plugins & Local Edge" : "打开能力包与本地插件",
-        meta: english ? "/plugins" : "本地插件 · /plugins",
+        meta: english ? "Plugins · /plugins" : "本地插件 · /plugins",
         keywords: "插件 plugins mcp edge 本地电脑 配对",
         run: () => navigate("/plugins"),
       },
@@ -315,7 +326,7 @@ export default function CommandPalette({
         id: "cmd-switch-language",
         icon: "sliders",
         title: english ? "Switch language" : "切换中/英文",
-        meta: english ? "中文 (简体)" : "English",
+        meta: english ? "Chinese (Simplified)" : "English",
         keywords: "切换中/英文 switch language locale zh en 语言 中英文",
         run: () => setLocale(locale === "en" ? "zh-CN" : "en"),
       },
@@ -351,7 +362,8 @@ export default function CommandPalette({
         )
       : quickCommands;
 
-    const chatItems: PaletteItem[] = recentChats.slice(0, 6).map((item) => ({
+    const remoteFresh = resultsQuery === trimmed;
+    const chatItems: PaletteItem[] = (remoteFresh ? recentChats : []).slice(0, 6).map((item) => ({
       id: `chat-${item.id}`,
       icon: "chat",
       title: item.title || (english ? `Conversation #${item.id}` : `对话 #${item.id}`),
@@ -359,7 +371,7 @@ export default function CommandPalette({
       run: () => navigate(`/chat/${item.id}`),
     }));
 
-    const questionItems: PaletteItem[] = bankQuestions.slice(0, 6).map((item) => ({
+    const questionItems: PaletteItem[] = (remoteFresh ? bankQuestions : []).slice(0, 6).map((item) => ({
       id: `question-${item.id}`,
       icon: "book",
       title: item.title,
@@ -425,6 +437,7 @@ export default function CommandPalette({
     return allGroups.filter((group) => group.items.length > 0);
   }, [
     trimmed,
+    resultsQuery,
     english,
     locale,
     dark,

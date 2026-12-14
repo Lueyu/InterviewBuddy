@@ -40,6 +40,13 @@ from app.ai.harness.tools.generic.navigate_tool import (
     UiNavigateArgs,
     ui_navigate_tool,
 )
+from app.ai.harness.tools.generic.route_manifest import (
+    ALLOWED_ROUTE_PREFIXES,
+    ALLOWED_SETTINGS_FOCUS,
+    ALLOWED_SETTINGS_TABS,
+    GUARDED_ROUTES,
+    LEGACY_REDIRECTS,
+)
 from app.ai.harness.tools.generic.resource_tools import (
     GET_RESOURCE_SPEC,
     PROPOSE_RESOURCE_CHANGE_SPEC,
@@ -123,6 +130,9 @@ GENERIC_TOOL_SPECS = (
 )
 
 __all__ = [
+    "ALLOWED_ROUTE_PREFIXES",
+    "ALLOWED_SETTINGS_FOCUS",
+    "ALLOWED_SETTINGS_TABS",
     "CALL_LOCAL_PLUGIN_SPEC",
     "CODE_GENERIC_TOOL_SPECS",
     "CODE_LIST_TREE_SPEC",
@@ -143,8 +153,10 @@ __all__ = [
     "GENERIC_TOOL_SPECS",
     "GET_RESOURCE_SPEC",
     "GET_SETTINGS_SPEC",
+    "GUARDED_ROUTES",
     "GetResourceArgs",
     "GetSettingsArgs",
+    "LEGACY_REDIRECTS",
     "LOAD_SKILL_SPEC",
     "LoadSkillArgs",
     "PROPOSE_RESOURCE_CHANGE_SPEC",

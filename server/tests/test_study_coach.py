@@ -13,6 +13,7 @@ from app.config import get_settings
 from app.models.project import Project
 from app.models.study_chat import StudyMessage
 from app.domains.study import chat as engine
+from app.platform.auth.local_credentials import AuthenticatedPrincipal
 
 
 @pytest.mark.asyncio
@@ -47,6 +48,9 @@ async def test_revision_excludes_old_branch_and_project_switch_cannot_revisit(db
 @pytest.mark.asyncio
 async def test_manual_strong_unavailable_and_budget_do_not_fabricate_results(monkeypatch, db_session, test_workspace):
     db, ws = db_session, test_workspace
+    ws._auth_principal = AuthenticatedPrincipal(
+        credential_id="test-dev", generation="g1", kind="OWNER", workspace_id=None, account_id=1, account_tier="developer"
+    )
     monkeypatch.setattr(engine, "SessionLocal", async_sessionmaker(db.bind, expire_on_commit=False))
     async def config():
         return CONFIG
@@ -69,6 +73,9 @@ async def test_manual_strong_unavailable_and_budget_do_not_fabricate_results(mon
 async def test_structured_repair_records_each_generation_and_caps_calls(monkeypatch, db_session, test_workspace):
     from app.ai.llm.adapter import AgentAdapter, LLMCallResult
     db, ws = db_session, test_workspace
+    ws._auth_principal = AuthenticatedPrincipal(
+        credential_id="test-dev", generation="g1", kind="OWNER", workspace_id=None, account_id=1, account_tier="developer"
+    )
     monkeypatch.setattr(engine, "SessionLocal", async_sessionmaker(db.bind, expire_on_commit=False))
     async def config():
         return CONFIG

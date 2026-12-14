@@ -458,6 +458,13 @@
   color: var(--cp-text-primary);
 }
 
+.lms-daemon-name-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
 .lms-daemon-host {
   font-size: 11.5px;
   font-family: var(--cp-font-mono);
@@ -561,6 +568,10 @@
   border-radius: 12px;
   background: var(--cp-bg-surface);
   border: 1px solid var(--cp-border-default);
+}
+
+.lms-voice-block[data-focused="true"] {
+  border-color: var(--cp-accent-solid);
 }
 
 @media (max-width: 720px) {

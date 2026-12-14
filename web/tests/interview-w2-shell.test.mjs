@@ -347,10 +347,10 @@ test("desktop rail collapse toggles data-rail-collapsed, persists to localStorag
       0,
       "Collapsed rail should hide recent chats section",
     );
-    // Keep BrandEmblem and 6 primary nav links (including direct /settings) accessible in collapsed rail
+    // Keep BrandEmblem and 5 primary nav links (W1/W3 Figma baseline) accessible in collapsed rail
     assert.ok(view.root.findAllByProps({ "data-testid": "cp-brand-emblem" }).length >= 1);
     const railNavLinks = view.root.findByProps({ className: "ia-nav" }).findAllByType("a");
-    assert.equal(railNavLinks.length, 6);
+    assert.equal(railNavLinks.length, 5);
     for (const link of railNavLinks) {
       assert.ok(link.props.title, "Collapsed nav link must retain tooltip title");
       assert.ok(link.props["aria-label"], "Collapsed nav link must retain aria-label");
@@ -912,7 +912,7 @@ test("CommandPalette and mobile drawer trap Tab/Shift+Tab focus, guard Cmd+K/Esc
     // Mobile 4-Tab companion dock separates /twin ("备战档案") from /library and excludes /plugins
     const mobileNavLinks = view.root.findByProps({ className: "ia-mobile-nav" }).findAllByType("a");
     assert.equal(mobileNavLinks.length, 4);
-    assert.equal(mobileNavLinks[0].props["aria-label"], "口述伴学");
+    assert.equal(mobileNavLinks[0].props["aria-label"], "伴学对话");
     assert.equal(mobileNavLinks[2].props["aria-label"], "备战档案");
 
     // Shift+Ctrl+K and Alt+Ctrl+K must NOT open CommandPalette
@@ -1165,7 +1165,7 @@ test("shell rail, topbar, drawer, and command palette support full zh-CN / en bi
     assert.equal(topTools.findAllByProps({ className: "ia-theme" }).length, 0);
 
     let out = JSON.stringify(view.toJSON());
-    assert.ok(out.includes("费曼伴学台"));
+    assert.ok(out.includes("伴学对话"));
     assert.ok(out.includes("新对话"));
     assert.ok(out.includes("最近对话"));
 
@@ -1174,7 +1174,7 @@ test("shell rail, topbar, drawer, and command palette support full zh-CN / en bi
       setLocale("en");
     });
     out = JSON.stringify(view.toJSON());
-    assert.ok(out.includes("Feynman Companion"));
+    assert.ok(out.includes("Companion"));
     assert.ok(out.includes("New conversation"));
     assert.ok(out.includes("Recent conversations"));
 

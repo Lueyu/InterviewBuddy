@@ -1,0 +1,185 @@
+import type { IconName } from "./kit/Icon";
+
+/**
+ * Canonical in-app route manifest mirroring
+ * `server/app/ai/harness/tools/generic/route_manifest.py` (IB-31 / IB-32 / B-01).
+ */
+export const ALLOWED_ROUTE_PREFIXES = [
+  "/chat",
+  "/exam",
+  "/twin",
+  "/library",
+  "/plugins",
+  "/settings",
+  "/dev/telemetry",
+  "/onboarding",
+  "/docs",
+  "/welcome",
+] as const;
+
+export const LEGACY_REDIRECTS = {
+  "/settings/twin": "/twin",
+  "/settings/devices": "/settings?tab=devices",
+  "/competency": "/twin",
+} as const;
+
+export const ALLOWED_SETTINGS_TABS = [
+  "models",
+  "devices",
+  "appearance",
+  "account",
+  "diagnostics",
+] as const;
+
+export type SettingsTabId = (typeof ALLOWED_SETTINGS_TABS)[number];
+
+export const ALLOWED_SETTINGS_FOCUS = ["llm", "asr", "tts", "voice"] as const;
+
+export type SettingsFocusId = (typeof ALLOWED_SETTINGS_FOCUS)[number];
+
+export const GUARDED_ROUTES = [
+  "/dev/telemetry",
+  "/settings?tab=diagnostics",
+  "/settings/admin",
+] as const;
+
+export interface SidebarNavDestination {
+  readonly to: string;
+  readonly icon: IconName;
+  readonly zh: string;
+  readonly en: string;
+  readonly mobileZh: string;
+  readonly mobileEn: string;
+  readonly matchPrefixes: readonly string[];
+}
+
+/** 5-item desktop sidebar aligned to W1/W3 Figma baseline (tNtqyWj9mv9MeVCylv4Gas). */
+export const SIDEBAR_NAV_DESTINATIONS: readonly SidebarNavDestination[] = [
+  {
+    to: "/chat",
+    icon: "chat",
+    zh: "伴学对话",
+    en: "Companion",
+    mobileZh: "伴学",
+    mobileEn: "Chat",
+    matchPrefixes: ["/chat"],
+  },
+  {
+    to: "/exam",
+    icon: "target",
+    zh: "严肃测评",
+    en: "Exam",
+    mobileZh: "测评",
+    mobileEn: "Exam",
+    matchPrefixes: ["/exam"],
+  },
+  {
+    to: "/twin",
+    icon: "user",
+    zh: "备战档案",
+    en: "Prep Dossier",
+    mobileZh: "档案",
+    mobileEn: "Dossier",
+    matchPrefixes: ["/twin"],
+  },
+  {
+    to: "/library",
+    icon: "folder",
+    zh: "题库与资料",
+    en: "Library",
+    mobileZh: "资料",
+    mobileEn: "Library",
+    matchPrefixes: ["/library"],
+  },
+  {
+    to: "/settings",
+    icon: "settings",
+    zh: "设置与设备",
+    en: "Settings & Devices",
+    mobileZh: "设置",
+    mobileEn: "Settings",
+    matchPrefixes: ["/settings", "/plugins"],
+  },
+] as const;
+
+export interface MobileNavDestination {
+  readonly to: string;
+  readonly icon: IconName;
+  readonly zh: string;
+  readonly en: string;
+  readonly mobileZh: string;
+  readonly mobileEn: string;
+  readonly hubIndices: readonly number[];
+}
+
+/** 4-item mobile bottom navigation bar (Settings lives permanently in mobile topbar). */
+export const MOBILE_NAV_DESTINATIONS: readonly MobileNavDestination[] = [
+  {
+    to: "/chat",
+    icon: "chat",
+    zh: "伴学对话",
+    en: "Companion",
+    mobileZh: "伴学",
+    mobileEn: "Chat",
+    hubIndices: [0],
+  },
+  {
+    to: "/exam",
+    icon: "target",
+    zh: "严肃测评",
+    en: "Exam",
+    mobileZh: "测评",
+    mobileEn: "Exam",
+    hubIndices: [1],
+  },
+  {
+    to: "/twin",
+    icon: "user",
+    zh: "备战档案",
+    en: "Prep Dossier",
+    mobileZh: "档案",
+    mobileEn: "Dossier",
+    hubIndices: [2],
+  },
+  {
+    to: "/library",
+    icon: "folder",
+    zh: "题库与资料",
+    en: "Library",
+    mobileZh: "资料",
+    mobileEn: "Library",
+    hubIndices: [3],
+  },
+] as const;
+
+export function matchSidebarDestinationIndex(pathname: string): number {
+  const idx = SIDEBAR_NAV_DESTINATIONS.findIndex((item) =>
+    item.matchPrefixes.some((pfx) => pathname === pfx || pathname.startsWith(`${pfx}/`)),
+  );
+  return idx;
+}
+
+export function resolveRouteTitle(pathname: string, english: boolean): string {
+  if (pathname === "/plugins" || pathname.startsWith("/plugins/")) {
+    return english ? "Plugins & Local Devices" : "插件与本地设备";
+  }
+  if (pathname === "/settings" || pathname.startsWith("/settings/")) {
+    return english ? "Settings & Devices" : "设置与设备";
+  }
+  if (pathname === "/dev/telemetry" || pathname.startsWith("/dev/telemetry/")) {
+    return english ? "Developer Console" : "开发者控制台";
+  }
+  if (pathname === "/onboarding" || pathname.startsWith("/onboarding/")) {
+    return english ? "Setup Wizard" : "就绪向导";
+  }
+  const idx = matchSidebarDestinationIndex(pathname);
+  if (idx >= 0) {
+    const dest = SIDEBAR_NAV_DESTINATIONS[idx];
+    return english ? dest.en : dest.zh;
+  }
+  return english ? "Companion" : "伴学对话";
+}
+
+export function formatDocumentTitle(pathname: string, english: boolean): string {
+  return `${resolveRouteTitle(pathname, english)} · InterviewBuddy`;
+}

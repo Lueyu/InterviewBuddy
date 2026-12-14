@@ -89,6 +89,7 @@ class CommuteSynthesizeBody(BaseModel):
     language: Literal["zh", "en", "bilingual"] = "zh"
     question_ids: list[int] = Field(default_factory=list, max_length=4)
     series: bool = False
+    confirm_save_question: bool = False
 
 
 @router.post("/commute")
@@ -109,6 +110,7 @@ async def synthesize_commute_episode(
             question_ids=body.question_ids,
             series=body.series,
             language=body.language,
+            confirm_save_question=body.confirm_save_question,
         ),
     )
     await session.commit()

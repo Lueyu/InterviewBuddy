@@ -916,6 +916,10 @@ def _aggregate_verified_receipts() -> tuple[dict[str, Any], list[dict[str, Any]]
     rag_v2 = _load_receipt("rag-a1-industrial-v2-20261203.json")
     e6_ttft = _load_receipt("e6-ttft-live-20261207.json")
     sub_mcp = _load_receipt("subagent-mcp-latest.json")
+    routing_b2 = _load_receipt("routing-b10-live-20261207.json")
+    c8_nli = _load_receipt("c8-memory-nli-20261207.json")
+    w4_judge = _load_receipt("w4-judge-recheck-20261214.json")
+    w4_probes = _load_receipt("w4-risk-probes-20261214.json")
 
     gen_progression: list[dict[str, Any]] = []
     for wave, fn in gen_specs:
@@ -943,6 +947,8 @@ def _aggregate_verified_receipts() -> tuple[dict[str, Any], list[dict[str, Any]]
     rag_bm25 = rag_stages["1_okapi_bm25_only"]
     rag_hnsw = rag_stages["2_dense_hnsw_only"]
     rag_full = rag_stages["5_full_v2_small_to_big_rewrite"]
+    rag_degraded_rerank = rag_stages["6_degraded_rerank_unavailable"]
+    rag_degraded_bm25 = rag_stages["7_degraded_bm25_only_fallback"]
 
     j_v4 = judge_meta["runs"]["v4"]["metrics"]
     j_v3 = judge_meta["runs"]["v3"]["metrics"]
@@ -967,6 +973,13 @@ def _aggregate_verified_receipts() -> tuple[dict[str, Any], list[dict[str, Any]]
                 "fact_correction_next_session_live_llm_uses_new_fact": twin_w5["fact_correction_next_session_live_llm_uses_new_fact"],
                 "mcp_http_initialize_200": twin_w5["mcp_http_initialize_200"],
                 "dreaming_within_1m_budget": twin_w5["dreaming_within_1m_budget"],
+            },
+            "intent_routing_b2": {
+                "source_file": "docs/benchmarks/routing-b10-live-20261207.json",
+                "generated_at": routing_b2["generated_at"],
+                "case_count": routing_b2["case_count"],
+                "llm": routing_b2["llm"],
+                "arms_comparison": routing_b2["arms_comparison"],
             },
         },
         "pillar_2_tool_surface_and_prefix_cache": {
@@ -1003,10 +1016,16 @@ def _aggregate_verified_receipts() -> tuple[dict[str, Any], list[dict[str, Any]]
             "subagent_mcp": {
                 "source_file": "docs/benchmarks/subagent-mcp-latest.json",
                 "generated_at": sub_mcp["generated_at"],
+                "model": sub_mcp["model"],
+                "task_count": sub_mcp["task_count"],
+                "repo_files_indexed": sub_mcp["repo_files_indexed"],
                 "mcp_tools_count": sub_mcp["mcp_tools_count"],
                 "baseline_main_tokens": sub_mcp["baseline_main_tokens"],
                 "subagent_main_tokens": sub_mcp["subagent_main_tokens"],
                 "token_reduction_pct": sub_mcp["token_reduction_pct"],
+                "total_token_economics": sub_mcp["total_token_economics"],
+                "cost_cny": sub_mcp["cost_cny"],
+                "quality_and_reliability": sub_mcp["quality_and_reliability"],
                 "tree_budget": sub_mcp["tree_budget"],
             },
         },
@@ -1055,17 +1074,51 @@ def _aggregate_verified_receipts() -> tuple[dict[str, Any], list[dict[str, Any]]
                 "total_documents": rag_v2["corpus"]["total_documents"],
                 "total_child_chunks": rag_v2["corpus"]["total_child_chunks"],
                 "blind_test_query_count": rag_v2["split_protocol"]["blind_test_query_count"],
+                "split_protocol": rag_v2["split_protocol"],
                 "bm25_only": rag_bm25,
                 "dense_hnsw_only": rag_hnsw,
                 "full_v2": rag_full,
+                "degraded_rerank_unavailable": rag_degraded_rerank,
+                "degraded_bm25_only_fallback": rag_degraded_bm25,
+            },
+            "w4_judge_recheck": {
+                "source_file": "docs/benchmarks/w4-judge-recheck-20261214.json",
+                "evaluated_at": w4_judge["evaluated_at"],
+                "model": w4_judge["model_config"]["model"],
+                "blind_v4_metrics": w4_judge["blind_v4_metrics"],
+                "heuristic_baseline_comparison": w4_judge["heuristic_baseline_comparison"],
+                "counterfactual_sensitivity": {
+                    "passed_count": w4_judge["counterfactual_sensitivity"]["passed_count"],
+                    "total_count": w4_judge["counterfactual_sensitivity"]["total_count"],
+                    "all_passed": w4_judge["counterfactual_sensitivity"]["all_passed"],
+                },
+                "cold_vs_warm": {
+                    "cold_hit_rate": w4_judge["cache_and_billing_reconciliation"]["cold_pass_4_cases"]["prompt_cache_hit_rate"],
+                    "warm_hit_rate": w4_judge["cache_and_billing_reconciliation"]["warm_repeat_8_calls"]["prompt_cache_hit_rate"],
+                    "total_cost_rmb": w4_judge["cache_and_billing_reconciliation"]["grand_total_cost_cny"]["rmb_cny"],
+                },
+            },
+            "c8_memory_nli": {
+                "source_file": "docs/benchmarks/c8-memory-nli-20261207.json",
+                "date": c8_nli["date"],
+                "model": c8_nli["environment"]["llm_model"],
+                "total_cases": c8_nli["total_cases"],
+                "summary": c8_nli["summary"],
             },
         },
         "pillar_4_light_cloud_2c2g": {
-            "status": "live_deps_and_rss_measured",
+            "status": "live_deps_rss_and_2c2g_container_measured",
             "reproduction_commands": [
-                "python server/scripts/run_public_benchmarks.py --output docs/benchmarks/public-benchmarks-latest.json --markdown docs/benchmarks/latest-summary.md"
+                "python server/scripts/run_public_benchmarks.py --output docs/benchmarks/public-benchmarks-latest.json --markdown docs/benchmarks/latest-summary.md",
+                "cd server && python -m acceptance.w4_r02_r08_probe --output ../docs/benchmarks/w4-r02-r08-container-cli-probe-20261214.json",
             ],
-            "note": "Live runtime dependency parsing, Dockerfile verification, and current process RSS are measured directly in `live_checks.cloud_footprint_2c2g`; Docker image MB is never extrapolated when the Docker daemon is stopped.",
+            "container_2c2g_probe": {
+                "source_file": "docs/benchmarks/w4-risk-probes-20261214.json",
+                "r02_2c2g_container_and_load": w4_probes["R02_2c2g_container_and_load"],
+                "r04_disaster_recovery": w4_probes["R04_disaster_recovery"],
+                "r06_pg16_pgvector_migrations": w4_probes["R06_pg16_pgvector_migrations"],
+            },
+            "note": "Runtime checks measure live dependency parsing, Dockerfile verification, and current process RSS without requiring docker daemon inside unit tests; W4 container telemetry is preserved in w4-risk-probes-20261214.json.",
         },
         "pillar_5_security_boundaries": {
             "status": "measured",
@@ -1180,9 +1233,41 @@ def _aggregate_verified_receipts() -> tuple[dict[str, Any], list[dict[str, Any]]
                 "file": "docs/benchmarks/subagent-mcp-latest.json",
                 "benchmark": sub_mcp["benchmark"],
                 "date": sub_mcp["generated_at"],
-                "model": "deterministic_subagent_tree_budget",
-                "sample_size": f"{sub_mcp['mcp_tools_count']} MCP tools, 3 synthetic 150-line files",
-                "reproduction": "cd server && python scripts/bench_subagent_mcp.py --output ../docs/benchmarks/subagent-mcp-latest.json",
+                "model": sub_mcp["model"],
+                "sample_size": f"{sub_mcp['mcp_tools_count']} MCP tools, {sub_mcp['task_count']} live tasks / {sub_mcp['repo_files_indexed']} repo files",
+                "reproduction": "cd server && python scripts/bench_subagent_mcp.py --mode live --output ../docs/benchmarks/subagent-mcp-latest.json",
+            },
+            {
+                "file": "docs/benchmarks/routing-b10-live-20261207.json",
+                "benchmark": routing_b2["benchmark"],
+                "date": routing_b2["generated_at"],
+                "model": routing_b2["llm"]["model"],
+                "sample_size": f"{routing_b2['case_count']} blind queries across 3 routing arms",
+                "reproduction": "cd server && python -m acceptance.routing_b2_eval --output ../docs/benchmarks/routing-b10-live-20261207.json",
+            },
+            {
+                "file": "docs/benchmarks/c8-memory-nli-20261207.json",
+                "benchmark": c8_nli["benchmark"],
+                "date": c8_nli["timestamp_utc"],
+                "model": c8_nli["environment"]["llm_model"],
+                "sample_size": f"{c8_nli['total_cases']} extraction + conflict NLI + withdrawal persistence cases",
+                "reproduction": "cd server && python -m acceptance.c8_memory_nli_bench --output ../docs/benchmarks/c8-memory-nli-20261207.json",
+            },
+            {
+                "file": "docs/benchmarks/w4-judge-recheck-20261214.json",
+                "benchmark": w4_judge["benchmark"],
+                "date": w4_judge["evaluated_at"],
+                "model": w4_judge["model_config"]["model"],
+                "sample_size": f"36 blind cases + heuristic + 3x variance + {w4_judge['counterfactual_sensitivity']['total_count']} counterfactuals",
+                "reproduction": "cd server && python -m acceptance.w4_judge_extra_eval --output ../docs/benchmarks/w4-judge-recheck-20261214.json",
+            },
+            {
+                "file": "docs/benchmarks/w4-risk-probes-20261214.json",
+                "benchmark": "career36_w4_r01_to_r09_risk_probes",
+                "date": w4_probes["generated_at"],
+                "model": w4_probes["R07_live_model_cache_and_remote_guards"]["model"],
+                "sample_size": "R01-R09 executable security, 2C2G load, DR, PG16 HNSW & streaming cache probes",
+                "reproduction": "cd server && python -m acceptance.w4_risk_probes_run --output ../docs/benchmarks/w4-risk-probes-20261214.json",
             },
         ]
     )
@@ -1310,18 +1395,26 @@ def render_markdown_summary(report: dict[str, Any]) -> str:
         )
     pg16 = p2["c10_wave2"]["pg16_grading_cache"]
     sub = p2["subagent_mcp"]
+    b2 = p1["intent_routing_b2"]
+    b2_arms = b2["arms_comparison"]
+    wj = p3["w4_judge_recheck"]
+    c8 = p3["c8_memory_nli"]["summary"]
+    p4_c = rec["pillar_4_light_cloud_2c2g"]["container_2c2g_probe"]
     lines.extend(
         [
             f"  - **PG16 Grading Cache (`{pg16['judge_model']}`):** `{pg16['external_call_reduction_pct']}%` external call reduction (`{pg16['external_llm_calls_executed']}/{pg16['total_submissions']}` calls, `{pg16['score_drift_pct']}%` score drift, cold `{pg16['cold_llm_call_ms']} ms` vs replay p50 `{pg16['warm_replay_p50_ms']} ms`).",
-            f"- **MCP + Subagent TreeBudget (`{sub['source_file']}`):** Main context tokens reduced from `{sub['baseline_main_tokens']}` to `{sub['subagent_main_tokens']}` (`{sub['token_reduction_pct']}%` reduction across `{sub['mcp_tools_count']}` allowlisted MCP tools; `invariants_passed={sub['tree_budget']['invariants_passed']}`).",
+            f"- **MCP + Subagent TreeBudget (`{sub['source_file']}`, `{sub['model']}`, `n={sub['task_count']}` live tasks / `{sub['repo_files_indexed']}` files):** Parent main-context tokens compacted from `{sub['baseline_main_tokens']}` to `{sub['subagent_main_tokens']}` (`{sub['token_reduction_pct']}%` compaction across `{sub['mcp_tools_count']}` MCP tools; failure `{sub['quality_and_reliability']['baseline_failure_raw']} -> {sub['quality_and_reliability']['subagent_failure_raw']}`, fact loss `{sub['quality_and_reliability']['baseline_fact_loss_raw']} -> {sub['quality_and_reliability']['subagent_fact_loss_raw']}`), while **total billed tokens increased `{sub['total_token_economics']['baseline_total_billed_tokens']} -> {sub['total_token_economics']['subagent_total_billed_tokens']}` (`+{sub['total_token_economics']['total_billed_token_delta_pct']}%`, `¥{sub['cost_cny']['baseline_rmb_cny']} -> ¥{sub['cost_cny']['subagent_total_rmb_cny']}`)** due to child exploration.",
+            f"- **IB-22 Intent Routing Blind Eval (`{b2['source_file']}`, `n={b2['case_count']}`):** `default_rule` accuracy `{b2_arms['default_rule']['accuracy']}` (misroute `{b2_arms['default_rule']['misroute_raw']}`, `0` network, `¥0`) vs `prototype_onnx` `{b2_arms['prototype_onnx']['accuracy']}` (`0` network, `{b2_arms['prototype_onnx']['local_onnx_embed_calls']}` local ONNX embeds) vs `explicit_flash` `{b2_arms['explicit_flash']['accuracy']}` (clarify recall `{b2_arms['explicit_flash']['clarification_gate_recall']}`, `{b2_arms['explicit_flash']['http_network_calls']}` wire calls, `¥{b2_arms['explicit_flash']['cost_rmb_cny']}`).",
             f"- **Reproduce:** `{p2['reproduction_commands'][0]}` and `{p2['reproduction_commands'][1]}`",
             "",
             "## Pillar 3: Anti-Hallucination (Live D9 Probes, Judge Meta-Eval & Hybrid RAG v2)",
             "",
             f"- **Live D9 Probes (Current Code):** `{d9['fabricated_cases_rejected']}/{d9['fabricated_cases_tested']}` fabricated/altered/filler/out-of-order quotes & ungrounded note citations rejected (`{d9['fabricated_rejection_rate'] * 100:.1f}%`), `{d9['valid_cases_accepted']}/{d9['valid_cases_tested']}` exact/NFKC/ellipsis/folded grounded quotes accepted.",
             f"- **D1 Judge Meta-Eval (`{p3['judge_meta_eval']['source_file']}`, `{p3['judge_meta_eval']['model']}`, `n={p3['judge_meta_eval']['case_count']}` frozen cases):** v4 prompt achieved `validation_success_rate={p3['judge_meta_eval']['v4']['validation_success_rate']}`, `cohen_kappa_quadratic={p3['judge_meta_eval']['v4']['cohen_kappa_quadratic']}`, `verdict_accuracy={p3['judge_meta_eval']['v4']['verdict_accuracy']}`, `critical_error_f1={p3['judge_meta_eval']['v4']['critical_error_f1']}`, `overall_score_mae={p3['judge_meta_eval']['v4']['overall_score_mae']}` (vs v3 validation `{p3['judge_meta_eval']['v3']['validation_success_rate']}`, kappa_q `{p3['judge_meta_eval']['v3']['cohen_kappa_quadratic']}`).",
+            f"- **W4 Judge Extra Recheck (`{wj['source_file']}`, `{wj['model']}`):** `valid={wj['blind_v4_metrics']['valid_count']}/36`, `kappa_q={wj['blind_v4_metrics']['cohen_kappa_quadratic']}`, `length_bias_max_inflation={wj['blind_v4_metrics']['length_bias']['max_pair_inflation']}` (vs heuristic baseline `kappa_q={wj['heuristic_baseline_comparison']['baseline_kappa_quadratic']}`, delta `+{wj['heuristic_baseline_comparison']['live_v4_minus_baseline_kappa_q']}`), counterfactual sensitivity `{wj['counterfactual_sensitivity']['passed_count']}/{wj['counterfactual_sensitivity']['total_count']}`, cold vs warm prompt cache `{wj['cold_vs_warm']['cold_hit_rate']} -> {wj['cold_vs_warm']['warm_hit_rate']}` (`¥{wj['cold_vs_warm']['total_cost_rmb']}`).",
             f"- **D5 Shadow Judge (`{p3['shadow_judge']['source_file']}`, `n={p3['shadow_judge']['golden_case_count']}`):** canonical verdict agreement `{p3['shadow_judge']['canonical_verdict_agreement_rate']}`, `official_immutable_verified={p3['shadow_judge']['workspace_official_immutable_verified']}`.",
-            f"- **A1 Hybrid RAG v2 (`{p3['rag_v2']['source_file']}`, `{p3['rag_v2']['total_documents']}` docs / `{p3['rag_v2']['total_child_chunks']}` chunks / `{p3['rag_v2']['blind_test_query_count']}` blind queries):** Full v2 Small-to-Big + Rewrite achieved `Recall@5={p3['rag_v2']['full_v2']['recall_at_5']}`, `MRR={p3['rag_v2']['full_v2']['mrr']}`, `nDCG@12={p3['rag_v2']['full_v2']['ndcg_at_12']}`, `unanswerable_empty_precision={p3['rag_v2']['full_v2']['unanswerable_empty_precision']}`, `foreign_workspace_leak_count={p3['rag_v2']['full_v2']['foreign_workspace_leak_count']}` (vs Dense HNSW only `Recall@5={p3['rag_v2']['dense_hnsw_only']['recall_at_5']}`, `MRR={p3['rag_v2']['dense_hnsw_only']['mrr']}`).",
+            f"- **A1 Hybrid RAG v2 (`{p3['rag_v2']['source_file']}`, `{p3['rag_v2']['total_documents']}` docs / `{p3['rag_v2']['total_child_chunks']}` chunks / `{p3['rag_v2']['blind_test_query_count']}` blind queries, cluster holdout `16` dev / `51` blind):** Full v2 Small-to-Big + Rewrite achieved `Recall@5={p3['rag_v2']['full_v2']['recall_at_5']}` (`{p3['rag_v2']['full_v2']['recall_at_5_raw']}`), `MRR={p3['rag_v2']['full_v2']['mrr']}`, `nDCG@12={p3['rag_v2']['full_v2']['ndcg_at_12']}`, `unanswerable_empty_precision={p3['rag_v2']['full_v2']['unanswerable_empty_precision']}` (`{p3['rag_v2']['full_v2']['unanswerable_refusal_raw']}`), `positive_false_refusal={p3['rag_v2']['full_v2']['positive_false_refusal_raw']}`, `foreign_workspace_leak_count={p3['rag_v2']['full_v2']['foreign_workspace_leak_count']}`; vs honest Degraded (`rerank_unavailable` marked `{p3['rag_v2']['degraded_rerank_unavailable']['rerank_unavailable_marked_raw']}`, `0` fake `ce_eff_prob=1.0`): `Recall@5={p3['rag_v2']['degraded_rerank_unavailable']['recall_at_5']}` (`{p3['rag_v2']['degraded_rerank_unavailable']['recall_at_5_raw']}`), `MRR={p3['rag_v2']['degraded_rerank_unavailable']['mrr']}`, `unanswerable_empty_precision={p3['rag_v2']['degraded_rerank_unavailable']['unanswerable_empty_precision']}` (`{p3['rag_v2']['degraded_rerank_unavailable']['unanswerable_refusal_raw']}`).",
+            f"- **C8 Memory Extraction, Conflict NLI & Withdrawal (`{p3['c8_memory_nli']['source_file']}`, `pgvector halfvec HNSW`):** Extraction `{c8['extraction']['accuracy_raw']}` (negative precision `{c8['extraction']['negative_rejection_precision_raw']}`), conflict NLI `{c8['conflict_nli']['overall_accuracy_raw']}` (target ID `{c8['conflict_nli']['target_id_raw']}`), cross-session withdrawal persistent=`{c8['withdrawal_persistence_e2e']['withdrawal_persistence_passed']}`.",
             f"- **Reproduce:** `{'` ; `'.join(p3['reproduction_commands'])}`",
             "",
             "## Pillar 4: 2C2G Light-Cloud Footprint",
@@ -1329,6 +1422,7 @@ def render_markdown_summary(report: dict[str, Any]) -> str:
             f"- **Dependency Split (`server/requirements-cloud.txt` vs `server/requirements-local-extras.txt`):** Cloud baseline lists `{fp['requirements_cloud_count']}` packages with `0` native ONNX/OCR/TTS packages (excluded `{fp['requirements_local_extras_count']}` local extras: `{', '.join(fp['local_extras_packages'])}`).",
             f"- **Dockerfile Static Verification:** Base image `{fp['dockerfile']['base_image']}`, `installs_cloud_requirements={fp['dockerfile']['installs_cloud_requirements']}`, `excludes_local_extras={fp['dockerfile']['excludes_local_extras']}`, apt packages `{fp['dockerfile']['apt_packages']}`.",
             f"- **Live Process RSS:** Before app imports `{fp['process_rss_mb']['before_app_imports']} MiB` -> After light `platform.runtime` + `ai.harness` imports `{fp['process_rss_mb']['after_light_harness_runtime']} MiB` -> After full benchmark suite imports `{fp['process_rss_mb']['after_full_benchmark_imports']} MiB` (`onnx_modules_loaded_by_light_harness={fp['onnx_modules_loaded_by_light_harness']}`).",
+            f"- **W4 Real 2C2G Container & DR Probes (`{p4_c['source_file']}`):** Image `{p4_c['r02_2c2g_container_and_load']['image']['size_mb']} MB`, cold start to `/readyz` `{p4_c['r02_2c2g_container_and_load']['cold_start_to_readyz_ms']} ms`, idle RSS `{p4_c['r02_2c2g_container_and_load']['idle_stats']['mem_usage']}`, 16-way load p95 `{p4_c['r02_2c2g_container_and_load']['concurrent_16_requests_32']['p95_ms']} ms` / post-load RSS `{p4_c['r02_2c2g_container_and_load']['post_load_stats']['mem_usage']}` (`0` errors, OOM=`{p4_c['r02_2c2g_container_and_load']['oom_killed']}`); PG16 `pg_dump -> pg_restore -> validate_recovery` RTO `{p4_c['r04_disaster_recovery']['rto_total_ms']} ms`.",
             f"- **Docker Image Measurement Caveat:** `docker_daemon_available={fp['docker_daemon_available']}`, `docker_image_measured={fp['docker_image_measured']}` (`docker_image_mb={fp.get('docker_image_mb')}`). {fp['docker_image_note']}",
             "",
             "## Pillar 5: Security & Isolation Boundaries",

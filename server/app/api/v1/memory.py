@@ -303,8 +303,8 @@ _INTERNAL_MEMORY_META_KEYS = frozenset(
 
 def _include_memory_debug(principal: object, workspace_id: int) -> bool:
     if not isinstance(principal, AuthenticatedPrincipal):
-        return True
-    return principal.can_view_developer_diagnostics(workspace_id)
+        return False
+    return bool(principal.can_view_developer_diagnostics(workspace_id))
 
 
 def _scrub_memory_meta(meta: dict | None, *, include_debug: bool) -> dict | None:

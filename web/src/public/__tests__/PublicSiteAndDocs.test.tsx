@@ -351,25 +351,25 @@ export function runPublicSiteAndDocsSuite({ test, assert }: TestHarness): void {
       assert.equal(renderer.root.findByProps({ 'data-testid': 'ib-deck-card-1' }).props['data-pos'], 'front');
       assert.equal(renderer.root.findByProps({ 'data-testid': 'ib-deck-card-0' }).props['data-pos'], 'back');
 
-      // Bento 3: Privacy tier switch & hardcoded physical blocklist even in Global mode
+      // Bento 3: Privacy tier switch & hardcoded physical blocklist even in Global mode (clean user-facing copy, zero internal codes)
       act(() => renderer.root.findByProps({ 'data-testid': 'ib-privacy-tier-global' }).props.onClick());
       act(() => renderer.root.findByProps({ 'data-testid': 'ib-privacy-probe-env' }).props.onClick());
       const envBlockedText = collectText(renderer.root.findByProps({ 'data-testid': 'ib-privacy-telemetry' }).children);
-      assert.match(envBlockedText, /PRIVACY_BLOCKLIST_DENIED · 0 Bytes Uploaded/);
+      assert.match(envBlockedText, /本机已物理阻断/);
+      assert.match(envBlockedText, /不上传内容/);
+      assert.doesNotMatch(envBlockedText, /PRIVACY_BLOCKLIST_DENIED|0 Bytes Uploaded|ws_hub\.py/);
 
       act(() => renderer.root.findByProps({ 'data-testid': 'ib-privacy-tier-ask' }).props.onClick());
       act(() => renderer.root.findByProps({ 'data-testid': 'ib-privacy-probe-repo' }).props.onClick());
-      assert.match(
-        collectText(renderer.root.findByProps({ 'data-testid': 'ib-privacy-telemetry' }).children),
-        /ASK_APPROVAL_REQUIRED/,
-      );
+      const askText = collectText(renderer.root.findByProps({ 'data-testid': 'ib-privacy-telemetry' }).children);
+      assert.match(askText, /等待跨端单次批准/);
+      assert.doesNotMatch(askText, /ASK_APPROVAL_REQUIRED|ws_hub\.py|EXAMPLE_READ_ONLY/);
 
-      // Bento 4: 1/3/7d retention & frosted blind-listening veil toggle
+      // Bento 4: 1/3/7d retention & frosted blind-listening veil toggle (zero SkillState +0.00 leak)
       act(() => renderer.root.findByProps({ 'data-testid': 'ib-retest-node-feynman' }).props.onClick());
-      assert.match(
-        collectText(renderer.root.findByProps({ 'data-testid': 'ib-retest-readout' }).children),
-        /SkillState \+0\.00/,
-      );
+      const retestText = collectText(renderer.root.findByProps({ 'data-testid': 'ib-retest-readout' }).children);
+      assert.match(retestText, /仅记录薄弱点/);
+      assert.doesNotMatch(retestText, /SkillState \+0\.00/);
       const veilBox = renderer.root.findByProps({ 'data-testid': 'ib-blind-veil-box' });
       assert.equal(veilBox.props['data-unveiled'], 'false');
       act(() => veilBox.props.onClick());

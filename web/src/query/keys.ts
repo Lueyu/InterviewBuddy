@@ -27,9 +27,18 @@ interface LibrarySummaryCounts {
   history: number;
 }
 
+export interface LibrarySummarySourceItem {
+  source_id: string;
+  kind: "note" | "project" | "set";
+  title: string;
+  updated_at?: string | null;
+  to?: string;
+}
+
 export interface LibrarySummaryResponse {
   counts: LibrarySummaryCounts;
   recent_note_titles: string[];
+  sources?: LibrarySummarySourceItem[];
   audio_capabilities: {
     tts_configured: boolean;
     asr_configured: boolean;

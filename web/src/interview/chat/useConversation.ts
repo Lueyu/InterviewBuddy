@@ -61,8 +61,8 @@ export function useConversation(sessionId?: number) {
   const trackerRef = useRef<StreamTelemetry>();
   const completedTracesRef = useRef<Map<number, CachedMessageTrace>>(new Map());
 
-  const refresh = useCallback(async (options?: { preferCache?: boolean }) => {
-    if (!sessionId) return;
+  const refresh = useCallback(async (options?: { preferCache?: boolean }): Promise<Session | undefined> => {
+    if (!sessionId) return undefined;
     const version = ++sequence.current;
     try {
       const data =
@@ -76,7 +76,9 @@ export function useConversation(sessionId?: number) {
         setSession(data);
         setError("");
         setErrorDetail(null);
+        return data;
       }
+      return undefined;
     } catch (err) {
       if (sequence.current === version) {
         setError(errorText(err));
@@ -146,12 +148,53 @@ export function useConversation(sessionId?: number) {
       completedTracesRef.current.delete(messageId);
     }
 
+    const BACKOFF_MS = [2000, 4000, 8000, 10000] as const;
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const poll = async () => {
+    let terminalReceived = false;
+    let backoffAttempt = 0;
+
+    const clearPendingTimer = () => {
+      if (timer !== undefined) {
+        clearTimeout(timer);
+        timer = undefined;
+      }
+    };
+
+    const isStillGenerating = (latest: Session | undefined): boolean => {
+      if (!latest) return true;
+      const matched = latest.messages.find((message) => message.id === messageId);
+      if (!matched) return false;
+      return matched.status === "generating" && matched.attempt === attempt;
+    };
+
+    const pollDisconnected = async () => {
+      if (controller.signal.aborted || terminalReceived) return;
+      let latest: Session | undefined;
+      try {
+        latest = await refresh();
+      } catch {
+        latest = undefined;
+      }
+      if (controller.signal.aborted || terminalReceived) return;
+      if (!isStillGenerating(latest)) return;
+      const delayMs = BACKOFF_MS[Math.min(backoffAttempt, BACKOFF_MS.length - 1)];
+      backoffAttempt += 1;
+      clearPendingTimer();
+      timer = setTimeout(() => {
+        timer = undefined;
+        void pollDisconnected();
+      }, delayMs);
+    };
+
+    const reconcileAfterStream = async () => {
       if (controller.signal.aborted) return;
-      await refresh().catch(() => {});
-      if (!controller.signal.aborted) timer = setTimeout(() => void poll(), 2000);
+      if (terminalReceived) {
+        // Stream delivered a terminal non-generating event: reconcile persisted state once and stop.
+        await refresh().catch(() => {});
+        return;
+      }
+      await pollDisconnected();
     };
 
     const recordEvent = (event: MessageStreamEvent) => {
@@ -214,6 +257,8 @@ export function useConversation(sessionId?: number) {
       }
 
       if (event.status !== "generating") {
+        terminalReceived = true;
+        clearPendingTimer();
         completedTracesRef.current.set(messageId, {
           attempt: nextAttempt,
           model: nextModel,
@@ -238,11 +283,11 @@ export function useConversation(sessionId?: number) {
       sessionPath(sessionId) + "/messages/" + messageId + "/stream",
       controller.signal,
       recordEvent,
-    ).then(poll, poll);
+    ).then(reconcileAfterStream, reconcileAfterStream);
 
     return () => {
       controller.abort();
-      clearTimeout(timer);
+      clearPendingTimer();
     };
   }, [sessionId, messageId, attempt, refresh]);
 

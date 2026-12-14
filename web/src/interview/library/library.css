@@ -1350,6 +1350,12 @@
   font-size: 13px;
 }
 
+.interview-app .cp-kb-search-input:focus-visible {
+  outline: 2px solid var(--cp-focus-ring);
+  outline-offset: 2px;
+  border-color: var(--cp-focus-ring);
+}
+
 .interview-app .cp-kb-error {
   color: var(--cp-status-gap-fg);
   font-size: 12.5px;

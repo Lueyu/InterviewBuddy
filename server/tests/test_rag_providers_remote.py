@@ -287,7 +287,14 @@ async def test_retrieve_knowledge_v2_degrades_gracefully_to_pg_bm25(monkeypatch:
     )
     assert len(out["results"]) == 1
     assert "Outbox" in out["results"][0]["title"]
+    assert out["degraded"] is True
+    assert out["rerank_unavailable"] is True
+    assert out["results"][0]["_debug"]["ce_eff_prob"] is None
+    assert out["results"][0]["_debug"]["rerank_unavailable"] is True
+    assert out["results"][0]["_debug"]["ce_score_source"] == "rerank_unavailable"
     assert out["diagnostics"]["degraded"] is True
+    assert out["diagnostics"]["rerank_unavailable"] is True
+    assert out["diagnostics"]["rerank_status"] == "rerank_unavailable"
     assert out["diagnostics"]["embedding_model"] == "bm25_degraded"
     assert out["diagnostics"]["rerank_model"] == "bm25_degraded"
 
@@ -317,6 +324,45 @@ async def test_retrieve_knowledge_v2_degrades_gracefully_to_pg_bm25(monkeypatch:
     )
     assert len(out_broken["results"]) == 1
     assert out_broken["diagnostics"]["degraded"] is True
+    assert out_broken["diagnostics"]["rerank_unavailable"] is True
+    assert out_broken["results"][0]["_debug"]["ce_eff_prob"] is None
+
+    # Case 3: Weak noisy match under degraded fallback MUST be refused by calibrated degraded thresholds
+    async def fake_weak_bm25(*_a, **_kw):
+        return [{"row": fake_chunk, "bm25_score": 0.9}]
+
+    monkeypatch.setattr(knowledge_v2, "_stage1a_okapi_bm25", fake_weak_bm25)
+    out_weak = await knowledge_v2.retrieve_knowledge_v2(
+        SimpleNamespace(),
+        workspace_id=1,
+        query="无关量子引力菜谱",
+        mode="hybrid_rrf_rerank",
+        include_debug=True,
+    )
+    assert out_weak["results"] == []
+    assert out_weak["degraded"] is True
+    assert out_weak["rerank_unavailable"] is True
+    assert out_weak["diagnostics"]["rerank_status"] == "rerank_unavailable"
+
+    # Case 4: Single-chunk workspace (IDF collapses at N=1) still admits literal multi-term match
+    async def fake_tiny_stats(*_a, **_kw):
+        return 1, 20.0, {"outbox": 0.2877, "幂等": 0.2877}
+
+    async def fake_tiny_bm25(*_a, **_kw):
+        return [{"row": fake_chunk, "bm25_score": 0.68}]
+
+    monkeypatch.setattr(knowledge_v2, "_load_bm25_stats_and_idf", fake_tiny_stats)
+    monkeypatch.setattr(knowledge_v2, "_stage1a_okapi_bm25", fake_tiny_bm25)
+    out_tiny = await knowledge_v2.retrieve_knowledge_v2(
+        SimpleNamespace(),
+        workspace_id=1,
+        query="Outbox 幂等重放",
+        mode="hybrid_rrf_rerank",
+        include_debug=True,
+    )
+    assert len(out_tiny["results"]) == 1
+    assert out_tiny["rerank_unavailable"] is True
+    assert out_tiny["diagnostics"]["thresholds_used"]["effective_DEGRADED_BM25_ANSWERABLE_SCORE"] < 1.0
 
 
 @pytest.mark.asyncio

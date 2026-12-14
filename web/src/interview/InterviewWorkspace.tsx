@@ -91,6 +91,9 @@ export default function InterviewWorkspace() {
                   </OwnerOnlyRoute>
                 }
               />
+              <Route path="/settings/twin" element={<Navigate replace to="/twin" />} />
+              <Route path="/settings/devices" element={<Navigate replace to="/settings?tab=devices" />} />
+              <Route path="/competency" element={<Navigate replace to="/twin" />} />
               <Route path="*" element={<Navigate replace to="/chat" />} />
             </Routes>
             <SpotlightTour />

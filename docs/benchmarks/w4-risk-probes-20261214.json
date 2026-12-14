@@ -1,0 +1,197 @@
+{
+  "generated_at": "2026-12-14T15:15:00.480861+00:00",
+  "pg_version": "PostgreSQL 16.16 (Debian 16.16-1.pgdg13+1) on x86_64-pc-linux-gnu, compiled by gcc (Debian 14.2.0-19) 14.2.0, 64-bit",
+  "R01_identity_tenant_injection": {
+    "status": "closed",
+    "missing_auth_status": 401,
+    "invalid_token_status": 401,
+    "cross_workspace_session_status": 404,
+    "standard_ops_status": 403,
+    "demo_workspace_status": 404,
+    "test_suite": "server/tests/test_w4_risk_probes.py::test_r01_dual_workspace_http_principals_and_untrusted_envelope"
+  },
+  "R02_2c2g_container_and_load": {
+    "status": "closed",
+    "cgroup_limits": {
+      "cpus": "2",
+      "memory": "2g",
+      "memory_swap": "2g"
+    },
+    "cold_start_to_readyz_ms": 13156.23,
+    "idle_stats": {
+      "mem_usage": "144.5MiB / 2GiB",
+      "mem_used_mib": 144.5,
+      "mem_percent": "7.06%",
+      "cpu_percent": "0.43%",
+      "pids": "5"
+    },
+    "concurrent_16_requests_32": {
+      "error_count": 0,
+      "p50_ms": 133.32,
+      "p95_ms": 429.6,
+      "p99_ms": 466.82,
+      "max_ms": 466.82
+    },
+    "post_load_stats": {
+      "mem_usage": "148.8MiB / 2GiB",
+      "mem_used_mib": 148.8,
+      "mem_percent": "7.27%",
+      "cpu_percent": "0.41%",
+      "pids": "6"
+    },
+    "oom_killed": false,
+    "image": {
+      "tag": "ib-w4-server:probe",
+      "id": "sha256:3dbe0bb838c01d5c05b253208c16f0f02bd86b0770ce8b0cdc8b6aed105160e2",
+      "size_bytes": 228205676,
+      "size_mb": 217.63
+    }
+  },
+  "R03_full_chain_billing": {
+    "status": "closed",
+    "reserve_settle_state": "SETTLED",
+    "duplicate_settle_idempotent": true,
+    "billing_mode": "token_only",
+    "unmetered_external_call_audit": {
+      "llm_via_private_model_calls": true,
+      "podcast_tts_column": "podcast_episodes.cost_cny (tracked on episode generation)",
+      "asr_and_remote_rag_metered_in_cny": false,
+      "asr_and_remote_rag_tracking": "latency_ms + failure_signals + circuit_breaker (unbilled in CNY ledger)"
+    }
+  },
+  "R04_disaster_recovery": {
+    "status": "closed",
+    "dump_bytes": 473288,
+    "pg_dump_ms": 2863.57,
+    "pg_restore_ms": 5611.43,
+    "validate_ms": 110.26,
+    "rto_total_ms": 8585.26,
+    "fingerprints_exact_match": true,
+    "orphan_answers": 0,
+    "credentials_offline_decoded": 1,
+    "providers_called_during_validate": 0,
+    "quarantine_blocks_runtime": true
+  },
+  "R05_browser_a11y_responsive": {
+    "status": "closed_in_w3",
+    "receipt": "docs/handoff/career36-w3.md",
+    "groups_passed": "8/8",
+    "defects": {
+      "P0": 0,
+      "P1": 0,
+      "P2": 0
+    }
+  },
+  "R06_pg16_pgvector_migrations": {
+    "status": "closed",
+    "pg_version": "PostgreSQL 16.16 (Debian 16.16-1.pgdg13+1) on x86_64-pc-linux-gnu, compiled by gcc (Debian 14.2.0-19) 14.2.0, 64-bit",
+    "fresh_migrations_applied": 62,
+    "total_migration_files": 62,
+    "idempotent_rerun_executed_count": 0,
+    "migration_wall_ms": 2866.15,
+    "legacy_vector_to_halfvec_udts": {
+      "search_chunks": "halfvec",
+      "memory_items": "halfvec"
+    },
+    "hnsw_explain_uses_index": {
+      "search_chunks": true,
+      "memory_items": true,
+      "search_chunks_node": "Limit",
+      "memory_items_node": "Limit"
+    }
+  },
+  "R07_live_model_cache_and_remote_guards": {
+    "status": "closed",
+    "model": "deepseek-v4-flash",
+    "streaming_cold_vs_warm": [
+      {
+        "turn": 1,
+        "regime": "cold",
+        "ok": true,
+        "first_content_ms": 2151,
+        "prompt_tokens": 2270,
+        "completion_tokens": 42,
+        "cached_tokens": 0,
+        "cache_hit_rate": 0.0,
+        "cost_rmb": 0.002354,
+        "cache_savings_rmb": 0.0
+      },
+      {
+        "turn": 2,
+        "regime": "warm",
+        "ok": true,
+        "first_content_ms": 1069,
+        "prompt_tokens": 2270,
+        "completion_tokens": 55,
+        "cached_tokens": 2176,
+        "cache_hit_rate": 0.9586,
+        "cost_rmb": 0.000422,
+        "cache_savings_rmb": 0.001958
+      },
+      {
+        "turn": 3,
+        "regime": "warm",
+        "ok": true,
+        "first_content_ms": 710,
+        "prompt_tokens": 2269,
+        "completion_tokens": 47,
+        "cached_tokens": 0,
+        "cache_hit_rate": 0.0,
+        "cost_rmb": 0.002363,
+        "cache_savings_rmb": 0.0
+      },
+      {
+        "turn": 4,
+        "regime": "warm",
+        "ok": true,
+        "first_content_ms": 1211,
+        "prompt_tokens": 2270,
+        "completion_tokens": 56,
+        "cached_tokens": 2176,
+        "cache_hit_rate": 0.9586,
+        "cost_rmb": 0.000424,
+        "cache_savings_rmb": 0.001958
+      }
+    ],
+    "warm_max_cache_hit_rate": 0.9586,
+    "warm_ttft_p50_ms": 1069.0,
+    "pg_ledger_settled_count": 4,
+    "total_cost_rmb": 0.005563,
+    "total_cache_savings_rmb": 0.003916,
+    "remote_fail_closed": {
+      "remote_rag_unconfigured_fails_closed": true,
+      "remote_rag_optional_none": true,
+      "asr_unconfigured_fails_closed": true,
+      "tts_unconfigured_fails_closed": true,
+      "live_siliconflow_key_configured_in_local_env": false
+    }
+  },
+  "R08_artifacts_origin_and_wss_epoch": {
+    "status": "closed",
+    "artifacts_readonly_mode": true,
+    "git_dir_absent": true,
+    "codekit_sha256_match": true,
+    "cli_sha256_match": true,
+    "combined_fingerprint": "d7ee49161f9506f4f39f9889fbecefeaa5acb67d58cd3071a04022d4ef19e861",
+    "installer_origin_clamped": true,
+    "auth_public_origin_used": "https://probe.interviewbuddy.example",
+    "download_tarballs_sha256_verified": true,
+    "venv_cli_installed": true,
+    "cli_daemon_help_ok": true,
+    "module_presence": {
+      "fastembed": false,
+      "rapidocr_onnxruntime": false,
+      "sherpa_onnx": false,
+      "lameenc": false,
+      "pypdfium2": true,
+      "onnxruntime": true,
+      "codekit": true
+    },
+    "wss_epoch_monotonic": true
+  },
+  "R09_figma_design_baseline": {
+    "status": "closed_in_w3",
+    "effective_file_key": "tNtqyWj9mv9MeVCylv4Gas",
+    "baseline_doc": "docs/design/figma-baseline.md"
+  }
+}
