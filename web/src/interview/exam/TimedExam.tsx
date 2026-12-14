@@ -20,7 +20,7 @@ import { Keycap, TactileButton } from "../kit/TactileControls";
 import { triggerTactile } from "../kit/tactileFeedback";
 import { HoldToTalkButton } from "../voice/HoldToTalkButton";
 import { MobileBottomSheet } from "../mobile/MobileBottomSheet";
-import { useIsMobile } from "../mobile/useMobileViewport";
+import { useIsMobile, useMobileKeyboardOpen } from "../mobile/useMobileViewport";
 import { trackCodeIdeSession } from "../uxTelemetry";
 import {
   CODE_LANGUAGE_OPTIONS,
@@ -140,6 +140,8 @@ export function TimedExam({
       typeof window.innerWidth === "number" &&
       window.innerWidth > 0 &&
       window.innerWidth <= 768);
+  // The focused exam route runs outside InterviewShell.
+  useMobileKeyboardOpen(isMobile, { revealField: true, stickyHeader: ".cp-exam-topbar" });
   const english = useLocale() === "en";
   const navigate = useNavigate();
   const storageKey = workspaceStorageKey("ia-exam-position:" + attempt.id);
@@ -273,6 +275,9 @@ export function TimedExam({
 
   const select = (newOrder: number) => {
     triggerTactile("tick");
+    if (isMobile && newOrder !== order) {
+      window.scrollTo?.({ top: 0, behavior: "instant" });
+    }
     setPosition((previous) => ({ ...previous, current: newOrder }));
   };
 

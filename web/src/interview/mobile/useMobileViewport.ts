@@ -47,7 +47,10 @@ function isEditableTarget(target: EventTarget | null): boolean {
 }
 
 /** The visual viewport can shrink independently of the layout viewport on a phone. */
-export function useMobileKeyboardOpen(enabled: boolean): boolean {
+export function useMobileKeyboardOpen(
+  enabled: boolean,
+  { revealField = false, stickyHeader }: { revealField?: boolean; stickyHeader?: string } = {},
+): boolean {
   const [keyboardOpen, setKeyboardOpen] = useState(false);
 
   useEffect(() => {
@@ -66,7 +69,7 @@ export function useMobileKeyboardOpen(enabled: boolean): boolean {
       root.style?.removeProperty?.("--cp-visual-height");
       root.style?.removeProperty?.("--cp-visual-top");
     };
-    const measure = () => {
+    const measure = (event?: Event) => {
       if (disposed) return;
       const focused = isEditableTarget(document.activeElement);
       // Rebase on rotation. A portrait maximum would leave the navigation hidden in landscape.
@@ -84,7 +87,17 @@ export function useMobileKeyboardOpen(enabled: boolean): boolean {
       }
       root.dataset.cpMobileKeyboard = "open";
       root.style?.setProperty?.("--cp-visual-height", String(height) + "px");
-      root.style?.setProperty?.("--cp-visual-top", String(visual?.offsetTop ?? 0) + "px");
+      const top = visual?.offsetTop ?? 0;
+      root.style?.setProperty?.("--cp-visual-top", String(top) + "px");
+      // Only assist focus/keyboard changes. A scroll back to the prompt must stay put.
+      if (!revealField || (event?.type !== "resize" && event?.type !== "focusin")) return;
+      const box = document.activeElement?.getBoundingClientRect?.();
+      if (!box || box.height === 0) return;
+      const header = stickyHeader && document.querySelector(stickyHeader);
+      const start = Math.max(top, header ? header.getBoundingClientRect().bottom : 0) + 12;
+      const end = top + height - 12;
+      const delta = Math.min(box.top - start, Math.max(0, box.bottom - end));
+      if (delta) window.scrollBy({ top: delta, behavior: "instant" });
     };
     const afterBlur = () => queueMicrotask(measure);
 
@@ -103,7 +116,7 @@ export function useMobileKeyboardOpen(enabled: boolean): boolean {
       visual?.removeEventListener?.("scroll", measure);
       reset();
     };
-  }, [enabled]);
+  }, [enabled, revealField, stickyHeader]);
 
   return keyboardOpen;
 }

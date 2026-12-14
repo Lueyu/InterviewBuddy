@@ -10,6 +10,8 @@ test("a short viewport after rotation is not a keyboard, and the keyboard releas
   const viewport = Object.assign(new EventTarget(), {
     visualViewport: vv, innerHeight: 844, setTimeout, clearTimeout,
   });
+  const moves = [];
+  viewport.scrollBy = (options) => moves.push(options.top);
   const styles = new Map();
   const root = {
     dataset: {},
@@ -25,7 +27,7 @@ test("a short viewport after rotation is not a keyboard, and the keyboard releas
     t.after(() => old ? Object.defineProperty(globalThis, name, old) : delete globalThis[name]);
   }
   function Probe() {
-    useMobileKeyboardOpen(true);
+    useMobileKeyboardOpen(true, { revealField: true });
     return null;
   }
   let view;
@@ -39,7 +41,10 @@ test("a short viewport after rotation is not a keyboard, and the keyboard releas
     assert.equal(root.dataset.cpMobileKeyboard, undefined);
     await act(async () => {
       viewport.innerHeight = 844;
-      doc.activeElement = { tagName: "TEXTAREA" };
+      doc.activeElement = {
+        tagName: "TEXTAREA",
+        getBoundingClientRect: () => ({ top: 420, bottom: 640, height: 220 }),
+      };
       vv.height = 466;
       vv.offsetTop = 32;
       vv.dispatchEvent(new Event("resize"));
@@ -47,6 +52,12 @@ test("a short viewport after rotation is not a keyboard, and the keyboard releas
     assert.equal(root.dataset.cpMobileKeyboard, "open");
     assert.equal(styles.get("--cp-visual-height"), "466px");
     assert.equal(styles.get("--cp-visual-top"), "32px");
+    assert.deepEqual(moves, [154], "the answer ends 12px above the keyboard");
+    await act(async () => vv.dispatchEvent(new Event("scroll")));
+    assert.equal(moves.length, 1, "let the user scroll back to read the question");
+    doc.activeElement.getBoundingClientRect = () => ({ top: -10, bottom: 170, height: 180 });
+    await act(async () => doc.dispatchEvent(new Event("focusin")));
+    assert.equal(moves.at(-1), -54, "switching fields can put the new input above the visual viewport");
     await act(async () => {
       doc.activeElement = null;
       vv.height = 844;

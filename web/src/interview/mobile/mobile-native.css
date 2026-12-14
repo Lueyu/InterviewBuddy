@@ -1676,6 +1676,25 @@
     box-sizing: border-box;
   }
 
+  .interview-app .cp-exam-cockpit .cp-exam-textarea,
+  .interview-app .cp-exam-cockpit .cp-exam-answer-fieldset input[type="text"] {
+    font-size: 16px;
+    scroll-margin-block: 66px 78px;
+  }
+
+  /* The keyboard can shrink just the visual viewport, leaving 100dvh unchanged. */
+  html[data-cp-mobile-keyboard="open"] .interview-app .cp-exam-stage {
+    padding-bottom: max(0px, 100dvh - var(--cp-visual-height, 100dvh));
+  }
+
+  html[data-cp-mobile-keyboard="open"] .interview-app .cp-exam-stage-foot {
+    position: static;
+  }
+
+  html[data-cp-mobile-keyboard="open"] .interview-app .cp-exam-textarea {
+    max-height: max(84px, var(--cp-visual-height, 100dvh) - 90px);
+  }
+
   .interview-app .cp-exam-stage-right {
     display: flex;
     flex-wrap: nowrap;
