@@ -198,7 +198,13 @@ test("VoiceCallPod managed voice_mock flow handles start, extend +10m, stuck, fi
       view.root.findByProps({ "data-testid": "voice-pod-finish-btn" }).props.onClick();
       await new Promise((r) => setTimeout(r, 20));
     });
-    assert.ok(view.root.findByProps({ "data-testid": "voice-pod-confirm-panel" }));
+    const confirmPanel = view.root.findByProps({ "data-testid": "voice-pod-confirm-panel" });
+    assert.match(textOf(confirmPanel), /核对.*作答/);
+    assert.match(textOf(confirmPanel), /成功后会同步到伴学记忆和训练计划/);
+    assert.doesNotMatch(textOf(confirmPanel), /深度战报|将结合你的项目|同步至你的 Agent/);
+    const submit = view.root.findByProps({ "data-testid": "voice-pod-confirm-submit-btn" });
+    assert.match(submit.parent.props.className, /\bvp-actions\b/);
+    assert.match(textOf(submit), /确认.*报告/);
 
     await act(async () => {
       view.root.findByProps({ "data-testid": "voice-pod-confirm-submit-btn" }).props.onClick();

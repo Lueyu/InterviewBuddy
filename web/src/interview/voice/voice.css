@@ -608,6 +608,93 @@ body:has(.cp-voice-pod[open]) { overflow: hidden; }
   .cp-voice-pod .vp-question h2 { font-size: 21px; margin: 10px 0; }
 }
 
+/* Scroll long questions independently. Keep the timer, answer and primary action in the visual viewport. */
+@media (max-width: 768px), (pointer: coarse) and (max-width: 1120px) and (max-height: 500px) {
+  .cp-voice-pod {
+    inset: var(--cp-visual-top, 0px) 0 auto;
+    height: var(--cp-visual-height, 100dvh);
+    overflow: hidden;
+    padding: max(6px, env(safe-area-inset-top)) 14px max(8px, env(safe-area-inset-bottom));
+  }
+
+  .cp-voice-pod .vp-content {
+    flex: 1;
+    min-height: 0;
+  }
+
+  .cp-voice-pod .vp-head {
+    grid-template-columns: 1fr auto 1fr;
+    padding-bottom: 3px;
+    font-size: 14px;
+  }
+
+  .cp-voice-pod .vp-question {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+    overscroll-behavior: contain;
+    padding: 12px 2px 14px;
+    margin: 0;
+  }
+
+  .cp-voice-pod .vp-setup-stage { justify-content: safe center; }
+  .cp-voice-pod .vp-setup-link { min-height: 44px; box-sizing: border-box; }
+  .cp-voice-pod .vp-subtitle-card { padding: 12px 14px; }
+  .cp-voice-pod .vp-question h2 { font-size: 19px; margin: 0 0 8px; }
+  .cp-voice-pod .vp-sub-tools { padding-top: 3px; }
+  .cp-voice-pod .vp-content .vp-actions {
+    flex: none;
+    max-height: calc(100% - 108px);
+    overflow: auto;
+    overscroll-behavior: contain;
+    padding: 3px 2px;
+    box-sizing: border-box;
+    border-top: 1px solid var(--border-hairline);
+  }
+
+  .cp-voice-pod .vp-content .vp-actions:empty { display: none; }
+  .cp-voice-pod .vp-confirm-stage textarea { scroll-margin-block: 8px; resize: vertical; }
+  .cp-voice-pod .vp-no-asr-hint { margin: 0; }
+  .cp-voice-pod .vp-content button { min-height: 44px; min-width: 44px; }
+  .cp-voice-pod .vp-content .vp-bottom-controls button { padding-inline: 7px; }
+  .cp-voice-pod .vp-actions .cp-voice-pod__primary-btn { min-height: 46px; margin: 6px auto; }
+  .cp-voice-pod .vp-actions textarea {
+    display: block;
+    min-height: 0;
+    height: clamp(64px, calc(var(--cp-visual-height, 100dvh) * .2), 126px);
+    resize: none;
+    line-height: 1.45;
+    margin: 4px 0;
+    padding: 8px 10px;
+  }
+
+  @media (max-height: 680px) {
+    .cp-voice-pod .vp-call-hero .vp-orb-stage { display: none; }
+    .cp-voice-pod .vp-call-hero { margin-bottom: 8px; }
+    .cp-voice-pod .vp-call-meta { flex-direction: row; flex-wrap: wrap; justify-content: center; }
+  }
+
+  @media (max-height: 450px) {
+    .cp-voice-pod .vp-orb-stage { display: none; }
+    .cp-voice-pod .vp-question { padding-block: 6px; }
+    .cp-voice-pod .vp-question h2 { font-size: 17px; line-height: 1.35; }
+    .cp-voice-pod .vp-subtitle-card { padding-block: 6px; }
+    .cp-voice-pod .vp-content .vp-actions { max-height: calc(100% - 98px); }
+    .cp-voice-pod .vp-no-asr-hint, .cp-voice-pod .vp-actions:has(.vp-duration-strip) {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+    .cp-voice-pod :is(.vp-no-asr-hint, .vp-actions:has(.vp-duration-strip)) .cp-voice-pod__primary-btn {
+      width: auto;
+      margin-inline: 0;
+      padding-inline: 16px;
+    }
+  }
+}
+
 /* ============================================================================
  * Voice Battle Report & Agent Capability Sync (Warm Xuan-Paper & Pine-Soot Dark)
  * ============================================================================ */
