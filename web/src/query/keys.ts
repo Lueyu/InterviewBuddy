@@ -76,6 +76,8 @@ export interface ChatHeroData {
 
 export interface ExamAttemptSummary {
   id: number;
+  started_at?: string | null;
+  deadline_at?: string | null;
   title: string;
   kind: string;
   status: string;

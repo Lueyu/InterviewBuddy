@@ -48,7 +48,7 @@ function buildCoachHref(report: VoiceBattleReport, english: boolean, customPromp
     .map((s) => s.skill_name)
     .slice(0, 3);
   const defaultPrompt = english
-    ? `Coach me step-by-step on my latest voice mock report (#${report.exam_id ?? ""})${weakSkills.length ? ` focusing on ${weakSkills.join(", ")}` : ""}, connecting my study materials and real projects.`
+    ? `Coach me step-by-step on my latest voice mock report${weakSkills.length ? ` focusing on ${weakSkills.join(", ")}` : ""}, connecting my study materials and real projects.`
     : `请结合我刚完成的真人语音面诊断报告${weakSkills.length ? `（优先补强：${weakSkills.join("、")}）` : ""}，调取我的知识库资料和项目档案，用通俗易懂的方式由浅入深一对一辅导我，直到我能流畅高分作答。`;
   params.set("prompt", customPrompt || defaultPrompt);
   return `/chat?${params.toString()}`;

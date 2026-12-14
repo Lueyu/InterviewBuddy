@@ -162,6 +162,27 @@ def _exam_history_query(ws: Workspace):
 
 
 def _exam_list_data(history: Sequence[Exam], counts: dict[str, int]) -> dict:
+    # Match the locked detail endpoint on read. Loading the list must not change rows.
+    now = dt.datetime.now(dt.timezone.utc)
+
+    def summary(e: Exam) -> dict:
+        deadline = _exam_deadline(e) if e.status == Exam.STATUS_ACTIVE and e.kind != Exam.KIND_VOICE_MOCK else None
+        return {
+            "id": e.id,
+            "title": e.title,
+            "kind": e.kind,
+            "experienced_bank_practice": _is_experienced_practice(e),
+            "status": Exam.STATUS_EXPIRED if deadline and now >= deadline else e.status,
+            "deadline_at": deadline.isoformat() if deadline else None,
+            "question_count": len(e.questions),
+            "score": e.score,
+            "created_at": e.created_at.isoformat(),
+            "started_at": e.started_at.isoformat() if e.started_at else None,
+            "completed_at": e.completed_at.isoformat() if e.completed_at else None,
+            **({"interview_agent": True, "origin_session_id": e.interview_config.get("origin_session_id")}
+               if e.interview_config else {}),
+        }
+
     return {
         "kinds": [
             {
@@ -173,23 +194,7 @@ def _exam_list_data(history: Sequence[Exam], counts: dict[str, int]) -> dict:
             }
             for kind, meta in EXAM_KINDS.items()
         ],
-        "history": [
-            {
-                "id": e.id,
-                "title": e.title,
-                "kind": e.kind,
-                "experienced_bank_practice": _is_experienced_practice(e),
-                "status": e.status,
-                "question_count": len(e.questions),
-                "score": e.score,
-                "created_at": e.created_at.isoformat(),
-                "started_at": e.started_at.isoformat() if e.started_at else None,
-                "completed_at": e.completed_at.isoformat() if e.completed_at else None,
-                **({"interview_agent": True, "origin_session_id": e.interview_config.get("origin_session_id")}
-                   if e.interview_config else {}),
-            }
-            for e in history
-        ],
+        "history": [summary(e) for e in history],
     }
 
 

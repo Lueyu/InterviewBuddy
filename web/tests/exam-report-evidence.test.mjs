@@ -73,6 +73,7 @@ test("the full report header counts current results without asserting calibratio
   const view = await render(t, h(ExamReport, { attempt: pending }));
   const output = text(view.toJSON());
   assert.match(output, /已评分 0\/1/);
+  assert.doesNotMatch(output, /#81\b/);
   assert.match(output, /等待评分 · —\/5/);
   assert.doesNotMatch(output, /正式独立证据|盲测|盲评|校准|专项复盘|分屏 AI|80%|4\/5|old /);
 });
@@ -168,6 +169,7 @@ test("a full historical two-point criterion never gets the four-point partial la
     h(ExamReviewPane, { examId: report.id, initialReport: report, activeOrderNo: 1 }),
   );
   assert.match(text(view.toJSON()), /Legacy/);
+  assert.doesNotMatch(text(view.toJSON()), /#81\b/);
   assert.doesNotMatch(text(view.toJSON()), /已有部分依据|尚未达标|校准|已计入画像/);
 });
 

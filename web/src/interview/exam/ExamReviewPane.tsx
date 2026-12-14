@@ -258,14 +258,13 @@ function ReviewPane({
     <section
       className={`cp-review-pane${compact ? " is-compact" : ""}`}
       data-testid={`exam-review-pane-${examId}`}
-      aria-label={copy(`考试 #${examId} 交互式诊断报告`, `Exam #${examId} interactive diagnostic report`)}
+      aria-label={copy("考试交互式诊断报告", "Interactive exam report")}
     >
       {compact && (
         <header className="cp-review-pane-head">
           <div className="cp-review-pane-title">
-            <span className="cp-review-pane-badge cp-tabular">#{examId}</span>
             <div className="cp-review-pane-title-copy">
-              <h2>{report?.title || copy(`考试报告 #${examId}`, `Exam Report #${examId}`)}</h2>
+              <h2>{report?.title || copy("考试报告", "Exam report")}</h2>
               <small className="cp-tabular">
                 {showResults && Number.isFinite(report?.score) ? `${report?.score}%` : "—"}
                 {showResults && report?.gained_points != null && report?.total_points != null
@@ -514,8 +513,8 @@ function ReviewPane({
                         examTitle: report.title,
                         orderNo: null,
                         prompt: copy(
-                          `请结合考试 #${examId}「${report.title}」的整体诊断结果（重点关注 ${gapCount} 道失分/部分覆盖题和优先补强域「${report.overall?.priority?.skill_name ?? ""}」），先给出全局失分归因，再带我逐题复盘。`,
-                          `Review exam #${examId} ("${report.title}") focusing on my ${gapCount} gap/partial questions and priority domain "${report.overall?.priority?.skill_name ?? ""}".`,
+                          `请结合考试「${report.title}」的整体诊断结果（重点关注 ${gapCount} 道失分/部分覆盖题和优先补强域「${report.overall?.priority?.skill_name ?? ""}」），先给出全局失分归因，再带我逐题复盘。`,
+                          `Review this exam ("${report.title}") focusing on my ${gapCount} gap/partial questions and priority domain "${report.overall?.priority?.skill_name ?? ""}".`,
                         ),
                       })
                     }
@@ -650,12 +649,12 @@ function ReviewPane({
                               prompt:
                                 tier === "PASS"
                                   ? copy(
-                                      `我在考试 #${examId} 第 ${item.order_no} 题「${item.title.slice(0, 60)}」已达标，请帮我做 L2 生产级深挖追问，检查有没有隐藏的边界或扩展考点。`,
-                                      `I passed Q${item.order_no} ("${item.title.slice(0, 60)}") in exam #${examId}. Challenge me with a production-level L2 follow-up on edge cases and tradeoffs.`,
+                                      `我在这份试卷第 ${item.order_no} 题「${item.title.slice(0, 60)}」已达标，请帮我做 L2 生产级深挖追问，检查有没有隐藏的边界或扩展考点。`,
+                                      `I passed Q${item.order_no} ("${item.title.slice(0, 60)}") in this exam. Challenge me with a production-level L2 follow-up on edge cases and tradeoffs.`,
                                     )
                                   : copy(
-                                      `请帮我精讲考试 #${examId} 第 ${item.order_no} 题「${item.title.slice(0, 60)}」：对照我的原答和评分细则，指出根因缺口并教我改进。`,
-                                      `Teach me Q${item.order_no} ("${item.title.slice(0, 60)}") from exam #${examId}: compare my answer against the rubric, pinpoint gaps, and guide me to fix them.`,
+                                      `请帮我精讲这份试卷第 ${item.order_no} 题「${item.title.slice(0, 60)}」：对照我的原答和评分细则，指出根因缺口并教我改进。`,
+                                      `Teach me Q${item.order_no} ("${item.title.slice(0, 60)}") from this exam: compare my answer against the rubric, pinpoint gaps, and guide me to fix them.`,
                                     ),
                             })
                           }
@@ -755,12 +754,12 @@ function ReviewPane({
                         prompt:
                           tier === "PASS"
                             ? copy(
-                                `我在考试 #${examId} 第 ${item.order_no} 题「${item.title.slice(0, 60)}」已达标，请帮我做 L2 生产级深挖追问，检查有没有隐藏的边界或扩展考点。`,
-                                `I passed Q${item.order_no} ("${item.title.slice(0, 60)}") in exam #${examId}. Challenge me with a production-level L2 follow-up.`,
+                                `我在这份试卷第 ${item.order_no} 题「${item.title.slice(0, 60)}」已达标，请帮我做 L2 生产级深挖追问，检查有没有隐藏的边界或扩展考点。`,
+                                `I passed Q${item.order_no} ("${item.title.slice(0, 60)}") in this exam. Challenge me with a production-level L2 follow-up.`,
                               )
                             : copy(
-                                `请帮我精讲考试 #${examId} 第 ${item.order_no} 题「${item.title.slice(0, 60)}」：对照我的原答和评分细则，指出根因缺口并教我改进。`,
-                                `Teach me Q${item.order_no} ("${item.title.slice(0, 60)}") from exam #${examId}: compare my answer against the rubric and guide me to fix gaps.`,
+                                `请帮我精讲这份试卷第 ${item.order_no} 题「${item.title.slice(0, 60)}」：对照我的原答和评分细则，指出根因缺口并教我改进。`,
+                                `Teach me Q${item.order_no} ("${item.title.slice(0, 60)}") from this exam: compare my answer against the rubric and guide me to fix gaps.`,
                               ),
                       });
                     }}

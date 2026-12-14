@@ -197,12 +197,12 @@ export function reviewEvidence(
                             rubricCriterion: cTitle,
                             prompt: isFull
                               ? copy(
-                                  `考试 #${examId} 第 ${item.order_no} 题「${cTitle}」已得满分，请换一个情境，追问我这个评分项的适用边界。`,
-                                  `I received full credit for "${cTitle}" in exam #${examId} Q${item.order_no}. Test its limits in a different scenario.`,
+                                  `这份试卷第 ${item.order_no} 题「${cTitle}」已得满分，请换一个情境，追问我这个评分项的适用边界。`,
+                                  `I received full credit for "${cTitle}" in this exam Q${item.order_no}. Test its limits in a different scenario.`,
                                 )
                               : copy(
-                                  `针对考试 #${examId} 第 ${item.order_no} 题的评分项「${cTitle}」（当前得分 ${criterion.score}/${criterion.max_score}），请单独拆解我为什么没拿满分，以及怎么写/答才能拿满？`,
-                                  `For exam #${examId} Q${item.order_no}, rubric criterion "${cTitle}" (${criterion.score}/${criterion.max_score}): break down exactly what I missed and how to achieve full marks.`,
+                                  `针对这份试卷第 ${item.order_no} 题的评分项「${cTitle}」（当前得分 ${criterion.score}/${criterion.max_score}），请单独拆解我为什么没拿满分，以及怎么写/答才能拿满？`,
+                                  `For this exam Q${item.order_no}, rubric criterion "${cTitle}" (${criterion.score}/${criterion.max_score}): break down exactly what I missed and how to achieve full marks.`,
                                 ),
                           })
                         }

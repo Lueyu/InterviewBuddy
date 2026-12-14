@@ -3,7 +3,7 @@ import { Link, Navigate, useLocation, useParams, useSearchParams } from 'react-r
 import { useLocale } from "../../i18n";
 import { api, normalizeError } from '../../api/client';
 import { invalidateExamState, useAppQuery, useOptionalQueryClient } from '../../query/client';
-import { examsListQuery } from '../../query/keys';
+import { examsListQuery, type ExamAttemptSummary } from '../../query/keys';
 import { ErrorNotice, type ErrorLike } from '../kit/ErrorNotice';
 import { ExamTuningForkDoodle } from '../kit/ConsoleArtwork';
 import { useIsMobile } from '../mobile/useMobileViewport';
@@ -16,16 +16,14 @@ import './exam.css';
 
 export { ExamConfiguration } from './ExamConfiguration';
 
-type AttemptSummary = {
-  id: number;
-  title: string;
-  kind?: string;
-  status: string;
-  score?: number | null;
-  question_count?: number;
-  origin_session_id?: number | null;
-  interview_agent?: boolean;
-};
+function paperTitle(attempt: ExamAttemptSummary, english: boolean) {
+  const when = Date.parse(attempt.started_at ?? "");
+  if (!Number.isFinite(when)) return attempt.title;
+  const date = new Date(when).toLocaleString(english ? "en" : "zh-CN", {
+    month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false,
+  });
+  return `${attempt.title} · ${date}`;
+}
 
 function ConfigurationPage({ sessionId, topic }: { sessionId?: number; topic?: string }) {
   const copy = useCopy();
@@ -34,6 +32,18 @@ function ConfigurationPage({ sessionId, topic }: { sessionId?: number; topic?: s
   const queryClient = useOptionalQueryClient();
   const [searchParams] = useSearchParams();
   const examsQuery = useAppQuery(examsListQuery());
+  const { data, dataUpdatedAt, refetch } = examsQuery;
+  useEffect(() => {
+    if (!data?.history) return;
+    const next = Math.min(...data.history
+      .filter((paper) => paper.status === "ACTIVE" && paper.deadline_at)
+      .map((paper) => Date.parse(paper.deadline_at!)));
+    // Schedule one recheck, never expire a paper using the phone's clock or
+    // poll repeatedly if the local clock runs ahead of the server.
+    if (!Number.isFinite(next) || dataUpdatedAt >= next) return;
+    const timer = window.setTimeout(() => void refetch(), Math.max(0, next - Date.now()) + 150);
+    return () => window.clearTimeout(timer);
+  }, [data, dataUpdatedAt, refetch]);
   const [voiceMinutes, setVoiceMinutes] = useState(() => {
     const value = Number(searchParams.get("minutes"));
     return [10, 15, 25, 30, 45].includes(value) ? value : 30;
@@ -43,12 +53,12 @@ function ConfigurationPage({ sessionId, topic }: { sessionId?: number; topic?: s
   const { attempts, activeAttempt, activeVoiceAttempt } = useMemo(() => {
     if (!examsQuery.data) {
       return {
-        attempts: undefined as AttemptSummary[] | undefined,
-        activeAttempt: null as AttemptSummary | null,
-        activeVoiceAttempt: null as AttemptSummary | null,
+        attempts: undefined as ExamAttemptSummary[] | undefined,
+        activeAttempt: null as ExamAttemptSummary | null,
+        activeVoiceAttempt: null as ExamAttemptSummary | null,
       };
     }
-    const history: AttemptSummary[] = examsQuery.data.history ?? [];
+    const history: ExamAttemptSummary[] = examsQuery.data.history ?? [];
     const activeWritten =
       history.find(
         attempt =>
@@ -78,6 +88,11 @@ function ConfigurationPage({ sessionId, topic }: { sessionId?: number; topic?: s
     };
   }, [examsQuery.data, sessionId]);
 
+  const actionLabel = (status: string) => {
+    if (status === "EXPIRED") return copy("已到期", "Expired");
+    if (status === "ACTIVE") return copy("继续作答 →", "Resume →");
+    return copy("查看战报 →", "Report →");
+  };
   const error: ErrorLike = examsQuery.error
     ? normalizeError(examsQuery.error, errorMessage(examsQuery.error))
     : null;
@@ -136,7 +151,7 @@ function ConfigurationPage({ sessionId, topic }: { sessionId?: number; topic?: s
             {copy('进行中的口述模拟', 'Voice Mock In Progress')}
           </span>
           <h2 className="ib-v5-section-title">
-            {activeVoiceAttempt.title} · #{activeVoiceAttempt.id}
+            {paperTitle(activeVoiceAttempt, english)}
           </h2>
           <p className="ib-v5-section-sub">
             {copy(
@@ -168,16 +183,16 @@ function ConfigurationPage({ sessionId, topic }: { sessionId?: number; topic?: s
             {copy('进行中的答卷', 'In Progress')}
           </span>
           <h2 className="ib-v5-section-title">
-            {activeAttempt.title} · #{activeAttempt.id}
+            {paperTitle(activeAttempt, english)}
           </h2>
           <p className="ib-v5-section-sub">
             {copy(
               `有一份尚未交卷的答卷${
                 activeAttempt.question_count ? `（共 ${activeAttempt.question_count} 题）` : ''
-              }，草稿已自动保存。`,
+              }，离开后仍会计时。`,
               `An active paper${
                 activeAttempt.question_count ? ` (${activeAttempt.question_count} questions)` : ''
-              } is saved and ready to resume.`,
+              } is still being timed.`,
             )}
           </p>
         </div>
@@ -187,7 +202,7 @@ function ConfigurationPage({ sessionId, topic }: { sessionId?: number; topic?: s
             data-testid="resume-active-exam-btn"
             to={examHref(activeAttempt.id, false)}
           >
-            {copy(`继续作答 #${activeAttempt.id} →`, `Resume Exam #${activeAttempt.id} →`)}
+            {copy("继续作答 →", "Resume exam →")}
           </Link>
         </div>
       </section>
@@ -212,11 +227,11 @@ function ConfigurationPage({ sessionId, topic }: { sessionId?: number; topic?: s
               <li key={attempt.id} className="cp-m-hairline-row">
                 <Link className="cp-m-hairline-link" to={examHref(attempt.id, attempt.status !== 'ACTIVE')}>
                   <span className="cp-m-hairline-title">
-                    {attempt.title}
+                    {paperTitle(attempt, english)}
                     {typeof attempt.score === 'number' ? ` · ${Math.round(attempt.score)}分` : ''}
                   </span>
                   <span className="cp-m-hairline-meta cp-tabular">
-                    {attempt.status === 'ACTIVE' ? copy('继续作答 →', 'Resume →') : copy('查看战报 →', 'Report →')}
+                    {actionLabel(attempt.status)}
                   </span>
                 </Link>
               </li>
@@ -234,11 +249,11 @@ function ConfigurationPage({ sessionId, topic }: { sessionId?: number; topic?: s
         {error && <ErrorNotice error={error} compact onRetry={triggerRetry} />}
         <ul>{attempts?.map(attempt => <li key={attempt.id}>
           <span>
-            {attempt.title} · #{attempt.id}
+            {paperTitle(attempt, english)}
             {typeof attempt.score === 'number' ? ` · ${Math.round(attempt.score)}分` : ''}
           </span>
           <Link className="ia-exam-text-button" to={examHref(attempt.id, attempt.status !== 'ACTIVE')}>
-            {attempt.status === 'ACTIVE' ? copy('打开答卷', 'Open paper') : copy('查看战报', 'View report')}
+            {actionLabel(attempt.status)}
           </Link>
         </li>)}</ul>
       </details>

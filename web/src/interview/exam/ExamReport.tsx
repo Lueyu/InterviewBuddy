@@ -68,7 +68,7 @@ function VoiceExamReport({ attempt, origin }: { attempt: Attempt; origin?: numbe
             <span>{copy("返回模拟考核", "Back to exams")}</span>
           </Link>
           <h1 className="cp-report-top-title">
-            {attempt.title} <span className="cp-tabular">(#{attempt.id})</span>
+            {attempt.title}
           </h1>
           <span className="cp-report-provenance">
             {copy("真人语音面战报", "Voice Mock Report")}
@@ -131,8 +131,7 @@ export function ExamReport({ attempt, routeSession }: { attempt: Attempt; routeS
             <span>{copy("返回聊天工作台", "Back to chat")}</span>
           </Link>
           <h1 className="cp-report-top-title">
-            {loadedReport?.title ?? attempt.title}{" "}
-            <span className="cp-tabular">(#{attempt.id})</span>
+            {loadedReport?.title ?? attempt.title}
           </h1>
           <span className="cp-report-provenance">
             {practice ? copy("自由练习回顾", "Practice review") : copy("考试回顾", "Exam review")}
@@ -161,8 +160,8 @@ export function ExamReport({ attempt, routeSession }: { attempt: Attempt; routeS
                   origin,
                   attempt.id,
                   copy(
-                    `请结合考试 #${attempt.id} 中的 ${gapCount} 项失分与部分覆盖题，带我逐题复盘并安排针对练习。`,
-                    `Review my ${gapCount} gap/partial questions from exam #${attempt.id} and plan targeted follow-up drills.`,
+                    `请结合这份试卷中的 ${gapCount} 项失分与部分覆盖题，带我逐题复盘并安排针对练习。`,
+                    `Review my ${gapCount} gap/partial questions from this exam and plan targeted follow-up drills.`,
                   ),
                 )}
               >

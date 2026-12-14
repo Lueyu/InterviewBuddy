@@ -366,7 +366,7 @@ export default function CommandPalette({
     const chatItems: PaletteItem[] = (remoteFresh ? recentChats : []).slice(0, 6).map((item) => ({
       id: `chat-${item.id}`,
       icon: "chat",
-      title: item.title || (english ? `Conversation #${item.id}` : `对话 #${item.id}`),
+      title: item.title || (english ? "Untitled conversation" : "未命名对话"),
       meta: english ? "Recent chat" : "最近对话",
       run: () => navigate(`/chat/${item.id}`),
     }));
