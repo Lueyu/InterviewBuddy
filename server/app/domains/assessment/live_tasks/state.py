@@ -3,53 +3,27 @@ from __future__ import annotations
 import asyncio
 import datetime as dt
 import json
-import time
-from collections.abc import AsyncIterator, Callable
 from contextlib import suppress
 from typing import Any
 from uuid import uuid4
 
 from fastapi import HTTPException
-from sqlalchemy import delete, func, select, update
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.platform.errors import (
-    StructuredHttpError,
-    build_error_object,
-    classify_llm_error,
-    sanitize_upstream_text,
-)
+from app.platform.errors import StructuredHttpError
 from app import db as app_db
-from app.platform.i18n.generation import with_output_language
-from app.platform.i18n.core import Locale, request_language, using_language
-from app.models.app_setting import AppSetting
-from app.models.assessment import ScoringRun
+from app.platform.i18n.core import request_language
 from app.models.background_task import BackgroundTask
 from app.models.exam import Exam
-from app.models.podcast import PodcastEpisode
-from app.models.project import Project
-from app.models.project_analysis import ProjectAnalysis
-from app.models.question import Question
-from app.models.system_diagnostic import SystemDiagnostic
 from app.models.workspace import Workspace
 from app.ai.telemetry.http_middleware import current_correlation_id
-from app.ai.telemetry.diagnostics import record_diagnostic, record_user_action, redact_sensitive_text
 from app.domains.assessment.exams import (
     InterviewExamConfig,
-    LiveExamPaperSchema,
     QuestionFormat,
-    _resolve_live_skill,
-    build_live_exam_system_prompt,
-    fill_missing_live_questions_from_bank,
+    localized,
     resolve_live_exam_llm_config,
-    validate_and_build_live_question_detailed,
 )
-from app.ai.llm.adapter import adapter as llm_adapter
-from app.ai.llm.adapter import prompt_messages
-from app.ai.llm.dialect import resolve_dialect
-from app.platform.security.outbound import OutboundPolicyError
-from app.ai.llm.billing import BillingScope, BudgetPolicyError
-from app.ai.llm.structured_output import _is_endpoint_schema_unsupported, _mark_endpoint_schema_unsupported, compile_strict_response_format, extract_json_text
 
 
 async def _lazy_run_live_exam_task(*args: Any, **kwargs: Any) -> None:
@@ -361,15 +335,6 @@ async def create_live_exam_task(
     if cfg.get("source") == "none" or not all(cfg.get(k) for k in ("provider", "base_url", "model", "api_key")):
         raise StructuredHttpError("AI_LIVE_LLM_UNCONFIGURED")
 
-    # Serialize only the quick concurrency check + task row insert on workspace lock (milliseconds, zero LLM!).
-    await session.execute(select(Workspace.id).where(Workspace.id == ws.id).with_for_update())
-    active_count = await count_active_live_exam_tasks(session, ws.id)
-    if active_count >= MAX_CONCURRENT_LIVE_EXAM_TASKS:
-        raise StructuredHttpError(
-            "TASK_CONCURRENCY_LIMIT",
-            context={"active_count": active_count, "max_concurrent": MAX_CONCURRENT_LIVE_EXAM_TASKS},
-        )
-
     mix = config.target_mix(question_count)
     total = sum(mix.values())
     timeout_sec = dynamic_timeout_seconds(total)
@@ -394,6 +359,30 @@ async def create_live_exam_task(
         },
         "lang": lang,
     }
+    # Serialize deduplication and capacity on the same workspace lock. No model calls inside.
+    await session.execute(select(Workspace.id).where(Workspace.id == ws.id).with_for_update())
+    if idempotency_key:
+        previous = await session.scalar(
+            select(BackgroundTask).where(
+                BackgroundTask.workspace_id == ws.id,
+                BackgroundTask.kind == BackgroundTask.KIND_AI_LIVE_EXAM,
+                BackgroundTask.config_json["idempotency_key"].as_string() == idempotency_key,
+            ).order_by(BackgroundTask.created_at.desc()).limit(1)
+        )
+        if previous is not None:
+            if previous.config_json.get("interview_agent") != config_payload["interview_agent"]:
+                raise HTTPException(409, localized("本次重试的组卷设置已改变。", "This retry has different paper settings."))
+            return serialize_background_task(previous)
+        if await session.scalar(select(Exam.id).where(
+            Exam.workspace_id == ws.id, Exam.idempotency_key == idempotency_key,
+        )) is not None:
+            raise HTTPException(409, localized("试卷已生成，请从最近的考核中打开。", "Open the existing paper in recent exams."))
+    active_count = await count_active_live_exam_tasks(session, ws.id)
+    if active_count >= MAX_CONCURRENT_LIVE_EXAM_TASKS:
+        raise StructuredHttpError(
+            "TASK_CONCURRENCY_LIMIT",
+            context={"active_count": active_count, "max_concurrent": MAX_CONCURRENT_LIVE_EXAM_TASKS},
+        )
     now = _utc_now()
     row = BackgroundTask(
         id=task_id,

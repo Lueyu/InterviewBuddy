@@ -465,10 +465,15 @@ async def test_concurrency_limit_three_and_cancel_frees_slot(
 
     async with _client(test_workspace) as http:
         ids = []
-        for _ in range(3):
-            r = await http.post("tasks/live-exam", json=_payload())
+        requests = [_payload() for _ in range(3)]
+        for body in requests:
+            r = await http.post("tasks/live-exam", json=body)
             assert r.status_code == 202, r.text
             ids.append(r.json()["id"])
+
+        # A transport retry is not a fourth paid generation.
+        replay = await http.post("tasks/live-exam", json=requests[1])
+        changed = await http.post("tasks/live-exam", json={**requests[1], "duration_minutes": 19})
 
         # 4th concurrent live exam must return 429 TASK_CONCURRENCY_LIMIT
         fourth = await http.post("tasks/live-exam", json=_payload())
@@ -492,6 +497,13 @@ async def test_concurrency_limit_three_and_cancel_frees_slot(
             bg = live_exam_tasks._ACTIVE_TASKS.get(tid)
             if bg is not None:
                 await asyncio.wait_for(bg, timeout=10.0)
+
+        assert replay.status_code == 202
+        assert replay.json()["id"] == ids[1]
+        assert changed.status_code == 409
+        finished = (await http.post("tasks/live-exam", json=requests[1])).raise_for_status().json()
+        assert finished["id"] == ids[1] and finished["status"] == "completed"
+        assert finished["result_exam_id"] is not None
 
 
 @pytest.mark.asyncio
