@@ -316,7 +316,12 @@ test("ChatWorkspace renders ocr_fallback chip, strips DSML in prose/Copy, positi
         request_id: "req-65",
         content: "导入面经",
         status: "completed",
-        attachments: [{ name: "微信图片_面经.jpg", kind: "image", mode: "ocr_fallback" }],
+        attachments: [
+          { name: "微信图片_面经.jpg", kind: "image", mode: "ocr_fallback" },
+          { name: "failed.png", kind: "image", mode: "vision_failed" },
+          { name: "board.jpg", kind: "image", mode: "pending" },
+          { name: "board.png", kind: "image", mode: "vision" },
+        ],
       },
       {
         id: 72,
@@ -422,6 +427,9 @@ test("ChatWorkspace renders ocr_fallback chip, strips DSML in prose/Copy, positi
     const attachStrip = view.root.findByProps({ "data-testid": "user-message-attachments" });
     const attachText = textContent(attachStrip);
     assert.match(attachText, /OCR/);
+    assert.match(attachText, /识别失败|Read failed/);
+    assert.match(attachText, /图片|Image/);
+    assert.match(attachText, /视觉识别|Vision/);
     assert.ok(!attachText.includes("Doc"), "ocr_fallback must not display Doc chip");
 
     // 2. DSML stripped from rendered assistant message

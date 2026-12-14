@@ -193,6 +193,17 @@ function readPressure(key: string): InterviewerPressure {
   return "realistic";
 }
 
+function attachmentLabel(file: { kind?: string; mode?: string }, english: boolean) {
+  if (file.mode === "vision") return english ? "Vision" : "视觉识别";
+  if (file.mode === "ocr" || file.mode === "ocr_fallback") return "OCR";
+  if (file.mode === "vision_partial") return english ? "Partial" : "部分识别";
+  if (["failed", "vision_failed", "vision_skipped"].includes(file.mode ?? "")) {
+    return english ? "Read failed" : "识别失败";
+  }
+  if (file.kind === "image") return english ? "Image" : "图片";
+  return english ? "Document" : "文档";
+}
+
 function formatTrustDuration(ms?: number): string | null {
   if (typeof ms !== "number" || !Number.isFinite(ms) || ms < 0) return null;
   if (ms < 1000) return `${Math.round(ms)}ms`;
@@ -2774,11 +2785,7 @@ function Conversation({
                                 <KitIcon name={att.kind === "image" ? "file" : "paperclip"} size={12} />
                                 <span>{att.name}</span>
                                 <small>
-                                  {att.mode === "vision"
-                                    ? "Vision"
-                                    : att.mode === "ocr" || att.mode === "ocr_fallback"
-                                      ? "OCR"
-                                      : "Doc"}
+                                  {attachmentLabel(att, english)}
                                 </small>
                               </span>
                             ))}

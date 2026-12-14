@@ -1372,7 +1372,11 @@ async def _process_chat_import_and_reply(
             async with SessionLocal() as err_db:
                 umsg = await err_db.scalar(select(StudyMessage).where(StudyMessage.id == user_msg_id))
                 if umsg is not None and isinstance(umsg.coach, dict) and umsg.coach.get("import_pending"):
-                    umsg.coach = {**umsg.coach, "import_pending": False}
+                    pending = umsg.coach.get("attachments") or []
+                    umsg.coach = {
+                        **umsg.coach, "import_pending": False,
+                        "attachments": [{**a, "mode": "failed"} for a in pending if isinstance(a, dict)],
+                    }
                 rmsg = await err_db.scalar(select(StudyMessage).where(StudyMessage.id == reply_id))
                 coach = dict((rmsg.coach if rmsg else None) or {})
                 lang = str(coach.get("response_language") or "zh-CN")
@@ -1437,9 +1441,10 @@ async def _process_chat_import_and_reply(
                     model_id=model_id,
                     is_owner=is_owner_ws,
                     on_stage=_publish_stage,
+                    allow_image_context=bool(instruction.strip()) and not grill_intent,
                 )
                 import_parse_ms = round((time.monotonic() - parse_started_at) * 1000, 2)
-                staging = {**staging, "just_imported": True}
+                image_context = staging.get("image_context")
 
                 q_count = len(staging.get("items") or [])
                 notes = staging.get("interview_notes") or []
@@ -1458,11 +1463,12 @@ async def _process_chat_import_and_reply(
                     )
 
                 if row.title in {localized_message("session.new", "zh-CN"), localized_message("session.new", "en")}:
-                    prefix = "面经拷打" if grill_intent else "面经精讲"
+                    prefix = "图片问答" if image_context else ("面经拷打" if grill_intent else "面经精讲")
                     row.title = f"{prefix} · {staging['source_label']}"[:80]
                 ctx = dict(row.context or {})
                 ctx["topic"] = ctx.get("topic") or staging["source_label"]
-                ctx["interview_import"] = staging
+                if not image_context:
+                    ctx["interview_import"] = {**staging, "just_imported": True}
                 if model_id:
                     ctx["active_model_id"] = model_id
                 row.context = ctx
@@ -1474,7 +1480,7 @@ async def _process_chat_import_and_reply(
                     umsg.coach = {
                         **(umsg.coach or {}),
                         "attachments": staging.get("attachments") or [],
-                        "import_id": staging["import_id"],
+                        **({"import_id": staging["import_id"]} if not image_context else {}),
                         "import_parse_ms": import_parse_ms,
                         "import_pending": False,
                     }
@@ -1493,6 +1499,8 @@ async def _process_chat_import_and_reply(
                         "parser_engine": staging.get("parse_mode") or "import",
                         "status": "OK",
                     }
+                    if image_context:
+                        rcoach["context_attachments"] = [image_context]
                     rcoach["import_parse_ms"] = import_parse_ms
                     rcoach["trace"] = rtrace
                     rmsg.coach = rcoach
