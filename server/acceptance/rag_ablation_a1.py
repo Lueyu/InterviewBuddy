@@ -27,7 +27,6 @@ from acceptance.library_quality import (  # noqa: E402
     _prepare_isolated_db,
     _scrub_provider_env,
     block_outbound_network,
-    evaluate_library_suite,
     read_fixture,
     seed_fixture_corpus,
 )
@@ -55,7 +54,9 @@ async def run_four_stage_ablation_in_session(session, fixture: dict | None = Non
     from acceptance.library_quality import aggregate_metrics, score_query_result
 
     stage_results: dict[str, dict] = {}
-    with block_outbound_network():
+    from app.ai.llm.adapter.telemetry_sink import eval_context
+
+    with eval_context(), block_outbound_network():
         for stage in STAGES:
             rows = []
             with using_retrieval_mode(stage):

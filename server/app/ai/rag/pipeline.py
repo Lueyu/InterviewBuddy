@@ -6,7 +6,7 @@ import re
 from typing import Any
 
 from sqlalchemy import and_, func, or_, select
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.ai.rag.chunking import _LIBRARY_WRAPPER_NOISE_RE, _clean_library_query_focus
 from app.ai.rag.indexer import _ensure_unindexed_fixtures_mirrored_if_needed
@@ -270,7 +270,12 @@ async def retrieve_library_hybrid(
                     from app.ai.telemetry.diagnostics import record_diagnostic
                     from app.models.system_diagnostic import SystemDiagnostic
 
+                    # The evaluator can use a different engine than the running app.
+                    # Keep the write independent without crossing that database boundary.
                     await record_diagnostic(
+                        session_factory=async_sessionmaker(
+                            session.bind, autoflush=False, expire_on_commit=False, join_transaction_mode="create_savepoint"
+                        ),
                         category=SystemDiagnostic.CATEGORY_RAG_MISS,
                         outcome=SystemDiagnostic.OUTCOME_FAILED,
                         severity="warning",
