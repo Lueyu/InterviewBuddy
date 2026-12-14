@@ -43,7 +43,9 @@ from app.domains.bank.practice import bank_list_question_clause, is_bank_practic
 from app.domains.assessment.competency import recompute_skill_states
 from app.domains.bank.experienced_pack import catalog_questions, is_owned_question, load_catalog
 from app.platform.i18n.generation import with_output_language
-from app.domains.assessment.exams import InterviewExamConfig, answer_format, live_paper_origin, localized, select_interview_paper
+from app.domains.assessment.exams import (
+    CANONICAL_FORMATS, InterviewExamConfig, answer_format, live_paper_origin, localized, select_interview_paper,
+)
 from app.domains.learning.loop import complete_retest_for_exam
 from app.ai.llm.adapter import adapter as llm_adapter
 from app.ai.llm.adapter import prompt_messages
@@ -225,6 +227,14 @@ async def issue_exam(
     ):
         raise HTTPException(422, localized("聊天组卷不能与其他选题参数混用。",
                                            "Interview Agent configuration cannot be combined with other selectors."))
+    # A report's focused retest is a timed bank assessment, not an adaptive
+    # diagnosis. Keep scheduled retests and explicit exclusions on their own selectors.
+    focus_skill = None
+    if (req.kind == Exam.KIND_FOCUSED and req.skill_key and not req.retest_task_id
+            and not req.exclude_question_ids and not req.question_ids and not req.experienced_bank
+            and req.project_generation_id is None and study_practice is None and interview_set is None):
+        focus_skill = req.skill_key
+        config = InterviewExamConfig(mode="test", source="bank", question_types=list(CANONICAL_FORMATS))
     effective_count = (
         sum(config.question_mix.values())
         if config and config.question_mix
@@ -239,6 +249,8 @@ async def issue_exam(
         {**config.model_dump(), "question_count": effective_count, "duration_minutes": effective_duration}
         if config else None
     )
+    if focus_skill and config_snapshot is not None:
+        config_snapshot["focus_skill_key"] = focus_skill
     if req.experienced_bank and (
         req.kind != Exam.KIND_BANK or not req.question_ids or req.retest_task_id is not None
         or req.project_generation_id is not None or interview_set is not None or study_practice is not None
@@ -421,7 +433,9 @@ async def issue_exam(
         await session.flush()
         selected = attached
     elif config:
-        selected, source_project = await select_interview_paper(session, ws.id, config, effective_count)
+        selected, source_project = await select_interview_paper(
+            session, ws.id, config, effective_count, focus_skill_key=focus_skill,
+        )
     bank_practice = experienced_practice or private_practice or bool(config and config.mode == "practice")
     meta = EXAM_KINDS[req.kind]
 
@@ -444,6 +458,9 @@ async def issue_exam(
             name, origin_detail = live_paper_origin(len(selected) - len(bank_ids), len(bank_ids))
             live_suffix = f" ({name})"
         base_title = localized("模拟考试", "Mock exam") if config.mode == "test" else localized("限时练习", "Timed practice")
+        if focus_skill:
+            base_title = localized("定向微复测", "Focused retest")
+            topic_suffix = f" · {selected[0].skill.name}"
         exam.title = f"{base_title}{live_suffix}{topic_suffix}"[:200]
     session.add(exam)
     await session.flush()

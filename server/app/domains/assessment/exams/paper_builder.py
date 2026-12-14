@@ -330,7 +330,10 @@ async def select_interview_paper(
     count: int,
     *,
     persist: bool = True,
+    focus_skill_key: str | None = None,
 ):
+    if focus_skill_key and (config.source != "bank" or config.mode != "test"):
+        raise ValueError("Focused retests require an assessment-ready bank source")
     if config.source == "ai_live":
         return await generate_ai_live_paper(session, workspace_id, config, count, persist=persist)
 
@@ -379,6 +382,13 @@ async def select_interview_paper(
             & (Question.generation_meta["assessment_use"].as_string().is_distinct_from("PRACTICE_ONLY"))
             & Question.skill_id.is_not(None)
         )
+
+        if focus_skill_key:
+            source = (
+                source & Question.skill.has(Skill.key == focus_skill_key)
+                & Question.is_demo.is_(False)
+                & ((Question.workspace_id == workspace_id) | public_curated_exam_clause)
+            )
 
     allowed_formats = config.normalized_types()
     stored_types = _stored_qtypes_for_formats(allowed_formats)

@@ -200,3 +200,28 @@ test("the frozen diagnosis displays its estimate without exposing a legacy statu
   assert.match(output, /微复测/);
   assert.match(priority.advice, /BELOW_TARGET/);
 });
+
+test("a failed retest preserves the current report, shows the reason and reuses an uncertain request", async (t) => {
+  const report = {
+    ...pending, status: "COMPLETED", scoring_task: null,
+    questions: [{ ...first, skill_key: "rag", skill: "检索" }],
+    skill_breakdown: [{ skill_key: "rag", skill_name: "检索", q_count: 1, ratio: 0.6, order_nos: [1] }],
+  };
+  const requests = [];
+  t.mock.method(api, "post", async (url, body) => {
+    requests.push([url, body]);
+    throw new Error("本次提交未收到回执");
+  });
+  const view = await render(t, h(ExamReviewPane, { examId: report.id, initialReport: report }));
+  for (let n = 0; n < 2; n++) {
+    await act(async () => {
+      view.root.findByProps({ className: "cp-skill-retest-btn" }).props.onClick();
+    });
+    assert.match(text(view.toJSON()), /本次提交未收到回执/);
+    assert.match(text(view.toJSON()), /First/);
+  }
+  assert.equal(requests.length, 2);
+  assert.equal(requests[0][1].skill_key, "rag");
+  assert.ok(requests[0][1].idempotency_key);
+  assert.deepEqual(requests[0], requests[1]);
+});

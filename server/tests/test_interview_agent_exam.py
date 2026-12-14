@@ -184,3 +184,45 @@ async def test_configuration_and_exact_expiry(db_session, test_workspace, factor
 
 
 pytestmark = pytest.mark.usefixtures("enrolled_default_owner")
+
+
+@pytest.mark.asyncio
+async def test_focused_retest_draws_two_fresh_curated_items_only_from_the_requested_skill(
+    db_session, test_workspace, factory,
+):
+    from app.models.question import SOURCE_PRIVATE
+
+    test_workspace.slug = "u-" + uuid4().hex[:12]
+    skill = Skill(key=uuid4().hex, name="Recall")
+    other_skill = Skill(key=uuid4().hex, name="Other")
+    other_workspace = Workspace(slug="test-" + uuid4().hex[:10], name="Other")
+    db_session.add_all([skill, other_skill, other_workspace])
+    await db_session.flush()
+
+    def item(label, **changes):
+        return Question(**{
+            "short_code": uuid4().hex, "title": label, "topic": "rag", "skill_id": skill.id,
+            "qtype": "open", "answer_html": "Reference", "rubric": {"points": [{"title": "Explain the design"}]},
+            **changes,
+        })
+
+    db_session.add_all([
+        item("Foreign", workspace_id=other_workspace.id), item("Other", skill_id=other_skill.id),
+        item("Private global", source_type=SOURCE_PRIVATE), item("Demo", is_demo=True),
+        item("Practice", generation_meta={"assessment_use": "PRACTICE_ONLY"}),
+        item("Previous paper"), item("Held-out one"), item("Held-out two"),
+    ])
+    await db_session.commit()
+    async with client(test_workspace) as http:
+        first = request_body(None, mode="test", types=["open"], topic="Previous paper", difficulty=None)
+        previous = (await http.post("exams", json=first)).raise_for_status().json()
+        assert previous["questions"][0]["title"] == "Previous paper"
+        body = dict(kind="focused", question_count=2, duration_minutes=10, skill_key=skill.key, idempotency_key=uuid4().hex)
+        result = (await http.post("exams", json=body)).raise_for_status().json()
+        assert {q["title"] for q in result["questions"]} == {"Held-out one", "Held-out two"}
+        assert result["duration_minutes"] == 10
+        assert result["interview_agent"] and result["source"] == "bank"
+        repeated = (await http.post("exams", json=body)).raise_for_status().json()
+        assert repeated["id"] == result["id"]
+        assert (await http.post("exams", json={**body, "skill_key": other_skill.key})).status_code == 409
+        assert (await http.post("exams", json={**body, "idempotency_key": uuid4().hex})).status_code == 409

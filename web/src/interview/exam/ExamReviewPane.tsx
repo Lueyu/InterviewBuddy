@@ -85,6 +85,13 @@ function ReviewPane({
   const [skillFilter, setSkillFilter] = useState<string | null>(null);
   const [rescoring, setRescoring] = useState(false);
   const [retestingKey, setRetestingKey] = useState<string | null>(null);
+  const [retestError, setRetestError] = useState<ErrorLike>(null);
+  const retestNotice = useRef<HTMLDivElement>(null);
+  const retestRequests = useRef(new Map<string, string>());
+  useEffect(() => {
+    if (retestError) retestNotice.current?.scrollIntoView?.({ block: "center" });
+  }, [retestError]);
+  useEffect(() => setRetestError(null), [examId]);
   const actionRef = useRef(false);
   const onReportLoadedRef = useRef(onReportLoaded);
   onReportLoadedRef.current = onReportLoaded;
@@ -220,26 +227,31 @@ function ReviewPane({
     navigate(`/chat${origin ? `/${origin}` : ""}?${qs.toString()}`);
   }
 
-  async function startMicroRetest(skillKey?: string | null, skillName?: string | null) {
-    const tag = skillKey || skillName || "priority";
-    if (retestingKey) return;
-    setRetestingKey(tag);
+  async function startMicroRetest(skillKey?: string | null) {
+    if (retestingKey || !skillKey) return;
+    setRetestingKey(skillKey);
+    setRetestError(null);
+    const scope = `${examId}:${skillKey}`;
     try {
+      const requestKey = retestRequests.current.get(scope) ?? crypto.randomUUID();
+      retestRequests.current.set(scope, requestKey);
       const created = await api.post<{ id: number }>("/exams", {
         kind: "focused",
         question_count: 2,
         duration_minutes: 10,
-        skill_key: skillKey || undefined,
+        skill_key: skillKey,
+        idempotency_key: requestKey,
       });
+      if (!created?.id) throw new Error(copy("未收到试卷信息，请重试。", "No paper returned. Please retry."));
+      retestRequests.current.delete(scope);
       invalidateExamState();
-      if (created?.id) {
-        navigate(examHref(created.id, false, origin));
-        return;
+      navigate(examHref(created.id, false, origin));
+    } catch (failure) {
+      const problem = normalizeError(failure, errorMessage(failure));
+      if (problem.status && problem.status >= 400 && problem.status < 500) {
+        retestRequests.current.delete(scope);
       }
-      navigate(examHref(undefined, false, origin, skillKey || skillName || undefined));
-    } catch {
-      // Bank may not have unused questions for this skill; gracefully open AI Live Exam config pre-filled
-      navigate(examHref(undefined, false, origin, skillName || skillKey || undefined));
+      setRetestError(problem);
     } finally {
       setRetestingKey(null);
     }
@@ -249,11 +261,6 @@ function ReviewPane({
     report?.overall?.priority?.skill_key ??
     report?.skill_breakdown?.find((s) => s.skill_key && (s.ratio ?? 1) < 0.8)?.skill_key ??
     null;
-  const prioritySkillName =
-    report?.overall?.priority?.skill_name ??
-    report?.skill_breakdown?.find((s) => s.skill_key && (s.ratio ?? 1) < 0.8)?.skill_name ??
-    null;
-
   return (
     <section
       className={`cp-review-pane${compact ? " is-compact" : ""}`}
@@ -280,7 +287,7 @@ function ReviewPane({
                 type="button"
                 className="cp-btn cp-btn--secondary cp-btn--sm"
                 disabled={Boolean(retestingKey)}
-                onClick={() => void startMicroRetest(prioritySkillKey, prioritySkillName)}
+                onClick={() => void startMicroRetest(prioritySkillKey)}
               >
                 <Icon name="sparkles" size={13} />
                 <span>
@@ -322,6 +329,12 @@ function ReviewPane({
           <section className="ia-exam-card">
             <ErrorNotice error={error} onRetry={() => setRevision((v) => v + 1)} />
           </section>
+        )}
+
+        {retestError && (
+          <div ref={retestNotice}>
+            <ErrorNotice error={retestError} />
+          </div>
         )}
 
         {report && pendingStatuses.has(status) && (
@@ -481,7 +494,7 @@ function ReviewPane({
                             type="button"
                             className="cp-skill-retest-btn"
                             disabled={Boolean(retestingKey)}
-                            onClick={() => void startMicroRetest(sk.skill_key, sk.skill_name)}
+                            onClick={() => void startMicroRetest(sk.skill_key)}
                             title={copy(`围绕「${sk.skill_name}」生成 2 题定向微复测`, `Start 2Q micro-retest on ${sk.skill_name}`)}
                           >
                             {copy("微复测", "Retest")}
@@ -671,7 +684,7 @@ function ReviewPane({
                             type="button"
                             className="cp-btn cp-btn--secondary cp-btn--sm"
                             disabled={Boolean(retestingKey)}
-                            onClick={() => void startMicroRetest(item.skill_key, item.skill)}
+                            onClick={() => void startMicroRetest(item.skill_key)}
                           >
                             {copy("同域微复测", "Micro-retest")}
                           </button>
