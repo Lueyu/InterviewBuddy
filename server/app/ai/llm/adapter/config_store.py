@@ -153,7 +153,13 @@ async def get_workspace_llm_config(
     if not allow_db_byok and workspace_id is not None:
         from app.ai.llm.model_registry import _is_eval_workspace
 
-        allow_db_byok = await _is_eval_workspace(workspace_id, session=session)
+        if session is not None:
+            allow_db_byok = await _is_eval_workspace(session, workspace_id)
+        else:
+            from app.db import SessionLocal
+
+            async with SessionLocal() as owned:
+                allow_db_byok = await _is_eval_workspace(owned, workspace_id)
     if workspace_id is not None and allow_db_byok:
         reg_key = workspace_llm_registry_key(workspace_id)
         try:

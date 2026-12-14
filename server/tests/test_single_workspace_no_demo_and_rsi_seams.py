@@ -253,7 +253,7 @@ async def test_daily_cost_observer_handles_zero_billing_token_only_without_unkno
     await db_session.commit()
     try:
         obs = await daily_cost(db_session, AlertConfig(), now)
-        assert obs.observation == "OK"
+        assert obs.state == "OK"
         assert obs.reason == "daily_tokens_below_threshold"
         assert obs.facts["coverage"] == "token_only_zero_billing"
         assert obs.facts["today_tokens"] >= 1400

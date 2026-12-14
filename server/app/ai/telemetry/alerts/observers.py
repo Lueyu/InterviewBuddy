@@ -131,7 +131,7 @@ async def daily_cost(db, cfg, at):
     denominator = prior['known_nano_cny'] + prior['estimated_nano_cny']
     has_token_only = any(d['token_only_calls'] > 0 for d in days.values())
     has_priced_mode = exposure > 0 or denominator > 0 or any(d['unsettled_calls'] for d in days.values()) or (not has_token_only and any(d['unpriced_calls'] for d in days.values()))
-    if not has_priced_mode:
+    if has_token_only and not has_priced_mode:
         # Zero-billing token_only mode: monitor daily token throughput & spike ratio instead of returning UNKNOWN
         cur_tok = current['total_tokens']
         prev_tok = prior['total_tokens']
@@ -141,7 +141,7 @@ async def daily_cost(db, cfg, at):
             'coverage': 'token_only_zero_billing',
             'today': current, 'previous_day': prior,
             'today_tokens': cur_tok, 'previous_day_tokens': prev_tok,
-            'daily_token_cap': tok_cap, 'ratio_percent': tok_ratio,
+            'daily_token_cap': tok_cap, 'ratio_percent': tok_ratio, 'exposure_nano_cny': exposure,
             'current_day_partial': True, 'timezone_offset_hours': 8,
         }
         if cur_tok >= tok_cap or (tok_ratio is not None and prev_tok >= 50_000 and tok_ratio >= cfg.daily_ratio_percent):

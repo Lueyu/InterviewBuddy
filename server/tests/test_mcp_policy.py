@@ -267,14 +267,13 @@ async def test_mcp_http_tokens_crud_and_streamable_http_endpoint(db_session) -> 
     transport = httpx.ASGITransport(app=app)
     try:
         async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as http:
-            # Demo workspace rejected with 403 DEMO_READ_ONLY
+            # Legacy is_demo=True workspace is completely disabled & unreachable (404)
             r_demo = await http.post(
                 "/api/v1/mcp/tokens",
                 headers={"Authorization": f"Bearer {demo_pat}", "X-Workspace": demo_ws.slug},
                 json={"scopes": ["mcp:read"], "label": "Demo attempt"},
             )
-            assert r_demo.status_code == 403
-            assert r_demo.json()["detail"]["code"] == "DEMO_READ_ONLY"
+            assert r_demo.status_code == 404
 
             # Issue MCP token via REST API
             r_post = await http.post(

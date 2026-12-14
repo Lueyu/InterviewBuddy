@@ -790,29 +790,29 @@ async def test_sandbox_device_required_demo_readonly_and_auth_onboarding_metadat
             )
         )
         await db_session.commit()
+        try:
+            bad_reg = await client.post(
+                "/api/v1/auth/register",
+                json={"username": "u_" + uuid4().hex[:8], "password": "strong-password-99", "invite_code": "WRONG"},
+            )
+            assert bad_reg.status_code == 403
+            assert bad_reg.json()["code"] == "INVALID_INVITE_CODE"
 
-        bad_reg = await client.post(
-            "/api/v1/auth/register",
-            json={"username": "u_" + uuid4().hex[:8], "password": "strong-password-99", "invite_code": "WRONG"},
-        )
-        assert bad_reg.status_code == 403
-        assert bad_reg.json()["code"] == "INVALID_INVITE_CODE"
+            ok_reg = await client.post(
+                "/api/v1/auth/register",
+                json={"username": "u_" + uuid4().hex[:8], "password": "strong-password-99", "invite_code": "INVITE-W3A"},
+            )
+            assert ok_reg.status_code == 201
 
-        ok_reg = await client.post(
-            "/api/v1/auth/register",
-            json={"username": "u_" + uuid4().hex[:8], "password": "strong-password-99", "invite_code": "INVITE-W3A"},
-        )
-        assert ok_reg.status_code == 201
-
-        # 5-step onboarding state
-        ob = await client.get("/api/v1/onboarding/state")
-        assert ob.status_code == 200
-        ob_data = ob.json()["onboarding"]
-        assert ob_data["total_steps"] == 5
-        assert "steps_status" in ob_data
-        assert "device_paired" in ob_data
-
-    await db_session.execute(delete(AuthSession))
-    await db_session.execute(delete(AuthAccount))
-    await db_session.execute(delete(AppSetting).where(AppSetting.key == "auth_invite"))
-    await db_session.commit()
+            # 5-step onboarding state
+            ob = await client.get("/api/v1/onboarding/state")
+            assert ob.status_code == 200
+            ob_data = ob.json()["onboarding"]
+            assert ob_data["total_steps"] == 5
+            assert "steps_status" in ob_data
+            assert "device_paired" in ob_data
+        finally:
+            await db_session.execute(delete(AuthSession))
+            await db_session.execute(delete(AuthAccount))
+            await db_session.execute(delete(AppSetting).where(AppSetting.key == "auth_invite"))
+            await db_session.commit()

@@ -143,7 +143,9 @@ async def test_long_import_respects_text_and_item_caps(db_session, test_workspac
 
 
 @pytest.mark.asyncio
-async def test_screenshots_to_project_paper_with_explicit_promotion(db_session, test_workspace, tmp_path, monkeypatch):
+async def test_screenshots_to_project_paper_with_explicit_promotion(
+    db_session, test_workspace, isolated_import_sessions, tmp_path, monkeypatch,
+):
     from app.models.question import ImportSession
     from app.platform.documents.text_extract import ExtractResult, ExtractedFile
 

@@ -154,6 +154,20 @@ async def submit(request: Request, db: AsyncSession, workspace_id: int) -> dict[
     else:
         row.status = "sent"
         delivery_mode = "smtp"
+
+    status = row.status
+    try:
+        await db.commit()
+    except (SQLAlchemyError, OSError):
+        raise HTTPException(409, _CONFLICT) from None
+
+    if status == "rejected":
+        raise HTTPException(422, _REJECTED)
+    if status == "retryable":
+        raise HTTPException(503, _UNAVAILABLE)
+    if status == "unknown":
+        raise HTTPException(409, _CONFLICT)
+    if delivery_mode == "smtp":
         try:
             from app.models.workspace import Workspace
 
@@ -172,24 +186,14 @@ async def submit(request: Request, db: AsyncSession, workspace_id: int) -> dict[
                             "delivery": "smtp",
                         },
                     ),
-                    commit=False,
+                    commit=True,
                 )
                 snapshot_id = snap.id
         except Exception:
-            pass
-
-    status = row.status
-    try:
-        await db.commit()
-    except (SQLAlchemyError, OSError):
-        raise HTTPException(409, _CONFLICT) from None
-
-    if status == "rejected":
-        raise HTTPException(422, _REJECTED)
-    if status == "retryable":
-        raise HTTPException(503, _UNAVAILABLE)
-    if status == "unknown":
-        raise HTTPException(409, _CONFLICT)
+            try:
+                await db.rollback()
+            except Exception:
+                pass
     if delivery_mode == "inbox":
         return {"status": "sent", "delivery": "inbox", "snapshot_id": snapshot_id}
     return {"status": "sent"}
