@@ -70,3 +70,11 @@
   overflow-wrap: anywhere;
   color: #F2EFE9;
 }
+
+@media (max-width: 768px), (pointer: coarse) {
+  .ib-os-tab-btn,
+  .ib-os-copy-btn {
+    min-height: 44px;
+    min-width: 44px;
+  }
+}

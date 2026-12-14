@@ -361,6 +361,12 @@
     flex-wrap: wrap;
     gap: 10px 16px;
   }
+  .ib-ed-mobile-drawer :is(a, button) {
+    display: inline-flex;
+    align-items: center;
+    min-width: 44px;
+    min-height: 44px;
+  }
   .ib-ed-mobile-drawer-actions {
     display: flex;
     flex-wrap: wrap;

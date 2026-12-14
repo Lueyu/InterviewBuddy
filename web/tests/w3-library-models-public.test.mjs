@@ -241,6 +241,9 @@ test("Mobile library offers every collection and an honest, single draft action"
     "/library/history", "/library/materials", "/library/memory", "/library/notes",
     "/library/podcasts", "/library/projects", "/library/questions", "/twin",
   ]);
+  const pack = panel.findAllByType("button").find(b => b.children.includes("生成岗位母题"));
+  assert.equal(typeof pack?.props.onClick, "function", "mobile can request the same starter pack");
+  assert.equal(pack.props.disabled, false);
   const link = (href) => panel.findAllByType("a").find((a) => a.props.href === href);
   assert.match(collectText(link("/library/projects")), /1/);
   assert.doesNotMatch(collectText(link("/twin")), /1/);

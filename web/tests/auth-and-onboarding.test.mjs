@@ -424,12 +424,22 @@ test("OnboardingWizard steps through 1->2->3 with shared-LLM green-light and per
       assert.doesNotMatch(collectText(tree.toJSON()), /完全独立的题库|切换行业|学完自动安排|strictly isolated questions|switch industries/i);
       assert.doesNotMatch(collectText(tree.toJSON()), /\bUNKNOWN\b/);
 
+      const steps = () => tree.root.findAllByType("button")
+        .filter((b) => b.props.className?.startsWith("cp-ob-step-pill"));
+      assert.equal(steps()[0].props["aria-current"], "step");
+      assert.ok(steps().every((b) => b.props.disabled), "only completed steps are clickable");
+      assert.equal(tree.root.findByType("main").props.tabIndex, -1);
+
       // Advance Step 1 -> Step 2
       const next1 = tree.root
         .findAllByType("button")
         .find((b) => String(b.props.className || "").includes("cp-ob-cta-btn"));
       act(() => next1.props.onClick());
       assert.match(collectText(tree.toJSON()), /目标岗位|Target role/);
+
+      assert.equal(steps()[1].props["aria-current"], "step");
+      assert.equal(steps()[0].props.disabled, false);
+      assert.ok(steps().slice(1).every(b => b.props.disabled));
 
       // Save Step 2 -> Step 3
       const next2 = tree.root

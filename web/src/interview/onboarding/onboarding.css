@@ -63,6 +63,10 @@
   cursor: pointer;
 }
 
+.cp-ob-step-pill:disabled {
+  cursor: default;
+}
+
 .cp-ob-step-pill.is-active {
   background: var(--cp-accent-tint);
   color: var(--cp-accent-text);
@@ -832,7 +836,8 @@
 
 /* Same viewport as the mobile workspace, including rotation. */
 @media (max-width: 768px), (pointer: coarse) and (max-width: 1120px) and (max-height: 500px) {
-  .cp-ob-skip-btn,
+  .cp-ob-page :is(.cp-ob-skip-btn, .cp-ob-chip, .cp-ob-level-seg button, .cp-ob-domain-card,
+    .cp-auth-link-btn, .cp-auth-secondary-btn),
   .cp-ob-footer-actions button {
     min-height: 44px;
   }

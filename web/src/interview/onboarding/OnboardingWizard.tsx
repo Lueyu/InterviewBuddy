@@ -1,4 +1,4 @@
-import { useContext, useEffect, useRef, useState } from 'react';
+import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   authApi,
   FALLBACK_DOMAIN_PACKS,
@@ -147,6 +147,12 @@ export function OnboardingWizard() {
   const seniorityLevels = state?.seniority_levels?.length ? state.seniority_levels : FALLBACK_SENIORITY;
 
   const [step, setStep] = useState<1 | 2 | 3 | 4 | 5>(1);
+  const currentStep = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    const main = currentStep.current;
+    main?.focus({ preventScroll: true });
+    main?.parentElement?.scrollIntoView({ block: 'start', behavior: 'instant' });
+  }, [step]);
   const [packCatalog, setPackCatalog] = useState<DomainPackItem[]>(() => [...FALLBACK_DOMAIN_PACKS]);
   const [selectedTrackId, setSelectedTrackId] = useState<string>('ai_agent');
   const [experienceDraft, setExperienceDraft] = useState('');
@@ -506,9 +512,9 @@ export function OnboardingWizard() {
               key={item.n}
               type="button"
               className={`cp-ob-step-pill${step === item.n ? ' is-active' : step > item.n ? ' is-done' : ''}`}
-              onClick={() => {
-                if (item.n < step) setStep(item.n);
-              }}
+              aria-current={step === item.n ? 'step' : undefined}
+              disabled={item.n >= step || savingStep2 || finishing || uploadingExperienceFile || pairingLoading}
+              onClick={() => setStep(item.n)}
             >
               <span className="cp-ob-step-num">{step > item.n ? '✓' : item.n}</span>
               <span>{text(item.zh, item.en)}</span>
@@ -522,7 +528,7 @@ export function OnboardingWizard() {
         </button>
       </header>
 
-      <main className="cp-ob-main">
+      <main className="cp-ob-main" ref={currentStep} tabIndex={-1}>
         {progressFailed && (
           <p role="alert">{text('未能保存向导进度，请检查连接后重试。', 'Could not save setup progress. Check your connection and retry.')}</p>
         )}

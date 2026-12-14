@@ -559,6 +559,17 @@ function LibraryHome() {
     },
   ];
 
+  const packButton = (
+    <button
+      type="button"
+      className={isMobile ? "cp-m-more-row" : "ial-button"}
+      disabled={generatingPack}
+      onClick={() => void handleExpandStarterPack()}
+    >
+      {generatingPack ? text("正在生成…", "Generating…") : text("生成岗位母题", "Generate Starter Pack")}
+    </button>
+  );
+
   if (isMobile) {
     const readyIds = new Set(ready.map((ep) => ep.id));
     const mobileEpisodes = [
@@ -619,6 +630,9 @@ function LibraryHome() {
           </button>
         </div>
 
+        {!mobileLibDrawerOpen && (packMsg || generatingPack) && (
+          <p className="ial-inset" role="status">{packMsg ?? text("正在生成岗位母题…", "Generating starter pack…")}</p>
+        )}
         {summaryQuery.error ? (
           <div role="alert" className="cp-m-pod-hub-bar">
             {text("资料同步失败，数量可能不完整。", "Could not refresh the library. Counts may be incomplete.")}
@@ -877,6 +891,8 @@ function LibraryHome() {
           testId="mobile-library-hub-sheet"
         >
           <div className="cp-m-more-list cp-m-more-hairline-list">
+            {packButton}
+            {packMsg && <p className="ial-inset" role="status">{packMsg}</p>}
             {sections.map(({ id, titleZh, titleEn }) => (
               <Link
                 key={id}
@@ -916,16 +932,7 @@ function LibraryHome() {
           <LibraryReelWaveDoodle />
         </div>
         <div className="ib-v5-hub-toolbar">
-          <button
-            type="button"
-            className="ial-button"
-            disabled={generatingPack}
-            onClick={() => void handleExpandStarterPack()}
-          >
-            {generatingPack
-              ? text("正在生成…", "Generating…")
-              : text("生成岗位母题", "Generate Starter Pack")}
-          </button>
+          {packButton}
           <ButtonLink to="/library/notes?import=1" primary>
             <Icon name="paperclip" />
             {text("导入面经", "Import Notes")}

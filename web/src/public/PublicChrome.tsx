@@ -276,7 +276,7 @@ export function PublicNavbar({
             type="button"
             className="ib-ed-mobile-menu-btn"
             data-testid="ib-mobile-menu-btn"
-            aria-label={text('展开导航菜单', 'Toggle navigation menu')}
+            aria-label={mobileOpen ? text('收起导航菜单', 'Close navigation menu') : text('展开导航菜单', 'Open navigation menu')}
             aria-expanded={mobileOpen}
             onClick={() => setMobileOpen((v) => !v)}
           >
