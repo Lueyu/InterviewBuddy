@@ -64,7 +64,7 @@ async def retrieve_knowledge_v2(
     # Stage 0: Gated Pre-RAG Conversational Query Rewrite
     t0 = time.perf_counter()
     rw = await rewrite_conversational_query(
-        query, prior_turns=prior_turns, allow_llm=allow_llm_rewrite
+        query, prior_turns=prior_turns, allow_llm=allow_llm_rewrite, workspace_id=workspace_id
     )
     effective_q = rw.rewritten_query
     timings["rewrite_ms"] = round((time.perf_counter() - t0) * 1000.0, 3)
@@ -449,6 +449,7 @@ async def retrieve_knowledge_v2(
             "rewritten_query": effective_q,
             "rewrite_triggered": rw.triggered,
             "rewrite_method": rw.method,
+            "rewrite_fallback_reason": rw.fallback_reason,
             "query_terms": q_terms,
             "term_idf": term_idf,
             "corpus_stats": {"chunk_count": total_chunks, "avg_doc_len": round(avgdl, 2)},
