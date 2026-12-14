@@ -1007,20 +1007,6 @@ function InterviewShellInner() {
                   <Icon name="edit" size={18} />
                 </Link>
               )}
-              {page?.to === "/library" && (
-                <button
-                  type="button"
-                  className="cp-m-topbar-icon-btn cp-m-topbar-search"
-                  data-testid="mobile-topbar-search"
-                  aria-label={label("搜索资料库与命令", "Search library and commands")}
-                  onClick={() => {
-                    setMobileDrawerOpen(false);
-                    setCmdOpen(true);
-                  }}
-                >
-                  <Icon name="search" size={18} />
-                </button>
-              )}
               {railCollapsed && (
                 <FeedbackDialog
                   key={`${workspace}-collapsed`}
