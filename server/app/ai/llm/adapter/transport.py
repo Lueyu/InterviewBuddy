@@ -136,6 +136,13 @@ async def execute_transport_call(
             if edge_res.get("ok"):
                 ok = True
                 content_out = edge_res.get("content") or ""
+                if edge_res.get("first_content_ms") is not None:
+                    call_meta["first_content_ms"] = int(edge_res["first_content_ms"])
+                    call_meta["response_headers_ms"] = int(edge_res["first_content_ms"])
+                elif edge_res.get("elapsed_ms") is not None:
+                    call_meta["response_headers_ms"] = int(edge_res["elapsed_ms"])
+                if edge_res.get("finish_reason"):
+                    call_meta["finish_reason"] = str(edge_res["finish_reason"])[:32]
                 raw_tcs = edge_res.get("tool_calls") or []
                 if isinstance(raw_tcs, list) and raw_tcs:
                     tool_calls_out = tuple(

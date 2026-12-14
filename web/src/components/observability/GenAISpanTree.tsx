@@ -255,7 +255,7 @@ function GenAISpanTree({
   const selModel = strAttr(selAttrs, selDet, "gen_ai.request.model", "model") || "—";
   const selInputTok = numAttr(selAttrs, selDet, "gen_ai.usage.input_tokens", "prompt_tokens");
   const selCachedTok = numAttr(selAttrs, selDet, "gen_ai.usage.cached_tokens", "cached_tokens");
-  const selSavings = numAttr(selAttrs, selDet, "cache_savings_cny");
+  const selTransport = strAttr(selAttrs, selDet, "interviewbuddy.transport", "transport") || "—";
   const chunkIds = Array.isArray(selAttrs["retrieval.chunk_ids"])
     ? (selAttrs["retrieval.chunk_ids"] as unknown[]).map(String)
     : Array.isArray(selDet.chunk_ids)
@@ -333,7 +333,10 @@ function GenAISpanTree({
               )}
               <span className="cp-otel-span-dur cp-tabular">{formatDurationMs(span.duration_ms)}</span>
               <span className="cp-otel-span-cost cp-tabular">
-                {span.cost_cny == null ? "—" : formatCnyCost(span.cost_cny, "—")}
+                {(() => {
+                  const tok = numAttr(span.attributes || {}, span.detail || {}, "gen_ai.usage.total_tokens", "total_tokens");
+                  return tok != null && tok > 0 ? `${formatTok(tok)} tok` : "—";
+                })()}
               </span>
             </button>
           );
@@ -387,6 +390,12 @@ function GenAISpanTree({
                   : "—"}
               </strong>
             </div>
+            {selTransport !== "—" && (
+              <div className="cp-otel-attr-cell">
+                <span className="cp-otel-attr-k">transport</span>
+                <strong className="cp-otel-attr-v cp-tabular">{selTransport}</strong>
+              </div>
+            )}
           </div>
 
           {(Boolean(ioSummary) || chunkIds.length > 0 || typeof selAttrs["error.type"] === "string") && (

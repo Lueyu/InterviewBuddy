@@ -156,7 +156,8 @@ test("AccountForm switches to register mode, explains workspace permissions, NIS
     act(() => registerTab.props.onClick());
 
     const regText = collectText(tree.toJSON());
-    assert.match(regText, /注册后会为你创建求职工作区，按账号权限访问|Your new workspace uses account permissions/);
+    assert.match(regText, /注册后即自动启用独立个人档案|Your new account gets a private isolated profile/);
+    assert.doesNotMatch(regText, /工作区|工作空间/);
     assert.doesNotMatch(regText, /首个注册将自动成为管理员|automatically claim Owner/);
 
     // Complete Step 1 (Role + Username) -> Step 2 (Password + NIST meter)
@@ -315,7 +316,7 @@ test("DeveloperPatView trims pasted token whitespace and submits to /auth/pat", 
       });
 
       assert.equal(calls.length, 1);
-      assert.equal(calls[0].body.workspace, "personal");
+      assert.equal(calls[0].body.workspace, "");
       assert.equal(calls[0].body.token, "pat-secret123");
       assert.equal(authedToken, "pat-secret123");
       act(() => tree.unmount());
@@ -926,7 +927,7 @@ test("AccountForm locks tab switches and shows aria-busy spinner while request i
   );
 });
 
-test("DeveloperPatView avoids dangling htmlFor when preset is not custom and PasswordResetView guards empty submit", async () => {
+test("DeveloperPatView omits workspace selector completely and PasswordResetView guards empty submit", async () => {
   let fetchCalls = 0;
   await withMockBrowser(
     async () => {
@@ -941,18 +942,8 @@ test("DeveloperPatView avoids dangling htmlFor when preset is not custom and Pas
       const danglingLabels = patTree.root
         .findAllByType("label")
         .filter((l) => l.props.htmlFor === "cp-pat-ws");
-      assert.equal(danglingLabels.length, 0, "htmlFor=cp-pat-ws must not render when custom input is unmounted");
-
-      // Switch to custom preset -> label and input both appear
-      const customBtn = patTree.root
-        .findAllByType("button")
-        .find((b) => collectText(b.props.children).includes("自定义"));
-      act(() => customBtn.props.onClick());
-      assert.equal(
-        patTree.root.findAllByType("label").filter((l) => l.props.htmlFor === "cp-pat-ws").length,
-        1,
-      );
-      assert.ok(patTree.root.findByProps({ id: "cp-pat-ws" }));
+      assert.equal(danglingLabels.length, 0, "Workspace slug input/label must not exist in single-space PAT login");
+      assert.equal(patTree.root.findAllByProps({ id: "cp-pat-ws" }).length, 0);
       act(() => patTree.unmount());
 
       // PasswordResetView guards empty fields client-side
@@ -1089,15 +1080,9 @@ test("read-only demo survives tab navigation without an authenticated cookie", a
           h(AuthGate, null, h(Tabs))));
       });
       await flush();
-      assert.match(collectText(renderer.toJSON()), /demo-content/);
-      await act(async () => go("/exam"));
-      await flush();
-      assert.equal(localWorkspace(), "demo");
-      assert.match(collectText(renderer.toJSON()), /demo-content/);
-      assert.ok(calls.some(path => path.endsWith("/auth/me")));
-      await act(async () => go("/login"));
-      await flush();
-      assert.doesNotMatch(collectText(renderer.toJSON()), /demo-content/);
+      assert.doesNotMatch(collectText(renderer.toJSON()), /demo-content/, "Unauthenticated ?demo=1 must be gated by login (demo mode removed)");
+      assert.notEqual(localWorkspace(), "demo");
+      assert.match(collectText(renderer.toJSON()), /登录账号|欢迎回来/);
     } finally {
       if (renderer) await act(async () => renderer.unmount());
       clearLocalSession();

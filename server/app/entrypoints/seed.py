@@ -73,27 +73,8 @@ TOPIC_SKILL = {
     "biz": "tools",
 }
 
-# DEMO 证据: (skill_key, kind, title, grade, support)
-DEMO_EVIDENCE = [
-    ("agent", "PROJECT_COMMIT", "Squabble: 实现多轮对抗的 agent 编排循环", "VERIFIED", 0.5),
-    ("agent", "MEMORY_NOTE", "自述熟悉 ReAct 模式但未做过失败降级", "UNVERIFIED_CLAIM", 0.1),
-    ("eval", "EXAM_ANSWER", "专项考试: 设计离线评测集, 部分命中要点", "MEDIUM", 0.2),
-    ("eval", "PROJECT_COMMIT", "Squabble: 为裁判 agent 建了 60 条用例的回归集", "VERIFIED", 0.6),
-    ("tools", "PROJECT_COMMIT", "Squabble: 工具调用层做了幂等与超时控制", "HIGH", 0.4),
-    ("rag", "MEMORY_NOTE", "自述: RAG 项目做过切片与混合检索调参", "MEDIUM", 0.3),
-    ("backend", "EXAM_ANSWER", "专项考试: 高并发 RAG 容量估算, 答出主要步骤", "MEDIUM", 0.2),
-    ("reliability", "MEMORY_NOTE", "自述: 对 prompt 注入防护只有理论了解", "LOW", -0.1),
-    ("deploy", "PROJECT_COMMIT", "个人网站: CI 自动构建 + OSS 部署", "HIGH", 0.3),
-]
-
-DEMO_MEMORIES = [
-    ("CareerGoal", "目标: 2026 年内拿到 AI Agent 应用开发工程师 P6 offer, 薪资目标 65-75 万", "ACTIVE"),
-    ("KnowledgeGapSignal", "自述对 Agent 评测体系不熟, 只有零散实践", "ACTIVE"),
-    ("ProjectDecision", "Squabble 选择自建裁判 agent 而非第三方评测 API, 为了可控性", "ACTIVE"),
-]
-
-
 async def seed(*, include_demo: bool = False) -> None:
+    del include_demo
     async with engine.begin() as conn, SessionLocal(bind=conn) as session:
         # Serialize bootstrap as well as pack installation on a fresh database.
         await conn.execute(text('SELECT pg_advisory_xact_lock(20261120, 1)'))
@@ -136,35 +117,7 @@ async def seed(*, include_demo: bool = False) -> None:
             await session.flush()
             print("[seed] JobStandard v1.1 (seed) created with 8 targets")
 
-        if include_demo:
-            # ---------- 2) demo 工作空间 ----------
-            ws = (
-                await session.execute(select(Workspace).where(Workspace.slug == "demo"))
-            ).scalar_one_or_none()
-            if ws is None:
-                ws = Workspace(slug="demo", name="求职作战室", is_demo=True)
-                session.add(ws)
-                await session.flush()
-                print("[seed] workspace 'demo' (求职作战室) created")
-            user = (
-                await session.execute(select(User).where(User.email.in_(["demo@interview-buddy.com", "demo@careerpilot.icu"])))
-            ).scalar_one_or_none()
-            if user is None:
-                user = User(email="demo@interview-buddy.com", display_name="Lueyu")
-                session.add(user)
-                await session.flush()
-            exists_member = (
-                await session.execute(
-                    select(func.count()).select_from(WorkspaceMember).where(
-                        WorkspaceMember.workspace_id == ws.id, WorkspaceMember.user_id == user.id
-                    )
-                )
-            ).scalar()
-            if not exists_member:
-                session.add(WorkspaceMember(workspace_id=ws.id, user_id=user.id, role="owner"))
-            await session.flush()
-
-        # ---------- 3) 161 道公开题 ----------
+        # ---------- 2) 161 道公开题 ----------
         if BANK_PATH.exists():
             bank = json.loads(BANK_PATH.read_text(encoding="utf-8"))
             codes = [q["id"] for q in bank["questions"]]
@@ -208,88 +161,12 @@ async def seed(*, include_demo: bool = False) -> None:
         for code in collisions:
             print(f"[seed] experienced bank short_code collision: {code!r} (existing row kept)")
 
-        if not include_demo:
-            await session.commit()
-            print("[seed] done (personal + shared bank; demo untouched).")
-            return
-
-        # ---------- 4) DEMO 证据 / 记忆 / trace ----------
-        n_ev = (
-            await session.execute(
-                select(func.count(Evidence.id)).where(Evidence.workspace_id == ws.id)
-            )
-        ).scalar() or 0
-        if n_ev == 0:
-            for i, (key, kind, title, grade, support) in enumerate(DEMO_EVIDENCE, start=1):
-                session.add(
-                    Evidence(
-                        short_code=f"EV-0{i:02d}",
-                        workspace_id=ws.id,
-                        skill_id=skills[key].id,
-                        kind=kind,
-                        title=f"[DEMO] {title}",
-                        detail="演示数据 · 非真实评估",
-                        grade=grade,
-                        support=support,
-                        source_ref="seed:demo",
-                    )
-                )
-            print(f"[seed] evidence: {len(DEMO_EVIDENCE)} demo items")
-
-        n_mem = (
-            await session.execute(
-                select(func.count(MemoryItem.id)).where(MemoryItem.workspace_id == ws.id)
-            )
-        ).scalar() or 0
-        if n_mem == 0:
-            for mtype, content, status in DEMO_MEMORIES:
-                session.add(
-                    MemoryItem(
-                        workspace_id=ws.id, mtype=mtype, content=f"[DEMO] {content}",
-                        source="SYSTEM", extract_confidence=0.95, status=status,
-                    )
-                )
-            print(f"[seed] memories: {len(DEMO_MEMORIES)} demo items")
-
-        n_tr = (
-            await session.execute(select(func.count(Trace.id)).where(Trace.workspace_id == ws.id))
-        ).scalar() or 0
-        if n_tr == 0:
-            # 成功的导入 trace
-            t1 = await start_trace(session, ws.id, "bank_import", "[DEMO] 面经导入: 字节真题.pdf", "TR-101")
-            add_span(session, t1, "parse", 420, 0.01, detail={"pages": 3})
-            add_span(session, t1, "extract", 860, 0.03, detail={"questions": 12})
-            add_span(session, t1, "dedup", 150, 0.0, detail={"duplicates": 2})
-            await finish_trace(session, t1, "SUCCESS", 1430, 0.04)
-            # 失败的项目扫描 trace
-            t2 = await start_trace(session, ws.id, "project_scan", "[DEMO] 项目扫描: lueyu.github.io", "TR-102")
-            add_span(session, t2, "clone", 900, 0.0, detail={"repo": "lueyu.github.io"})
-            add_span(session, t2, "extract_evidence", 260, 0.0, detail={"error": "git diff timeout"}, status="ERROR")
-            await finish_trace(session, t2, "FAILED", 1160, 0.0, fail_reason="git diff timeout")
-            session.add(
-                DecisionRecord(
-                    short_code="DC-101", workspace_id=ws.id, trace_id=t1.id,
-                    question="导入的 2 道重复题如何处理?",
-                    chosen="合并为 canonical 的变体(保留原题)",
-                    alternatives=["丢弃新题", "保留两题独立"],
-                    evidence_refs=["IM-101"],
-                    rationale="PRD: 去重保留原题+variants, 便于溯源同题不同问法",
-                )
-            )
-            await session.flush()
-            print("[seed] traces: 2 demo (1 SUCCESS import, 1 FAILED scan) + 1 decision")
-
-        # ---------- 5) 引擎跑一遍 ----------
-        states = await recompute_skill_states(session, ws.id)
-        tasks = await plan_tasks_for_workspace(session, ws.id)
         await session.commit()
-        print(f"[seed] SkillStates: {len(states)} domains, {sum(1 for s in states if s.estimated_level is not None)} estimated")
-        print(f"[seed] LearningTasks: {len(tasks)} main tasks (with retest chains)")
-        print("[seed] done.")
+        print("[seed] done (personal + shared bank).")
 
 
 if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     parser = argparse.ArgumentParser(description="Initialize shared bank and clean personal workspace")
-    parser.add_argument("--demo", action="store_true", help="Explicitly create/update demo sample data")
-    asyncio.run(seed(include_demo=parser.parse_args().demo))
+    parser.parse_args()
+    asyncio.run(seed())

@@ -917,14 +917,14 @@ test("Project picker guides empty libraries and never offers a Demo write", asyn
       });
       assert.match(
         textContent(view.root.findByProps({ "data-testid": "ctx-existing-projects" })),
-        demo ? /演示空间只读/ : /还没有项目/,
+        /还没有项目/,
       );
       assert.equal(
         view.root.findAll((n) => String(n.props?.["data-testid"] ?? "").startsWith("ctx-project-"))
           .length,
         0,
       );
-      assert.equal(projectReads, demo ? 0 : 1);
+      assert.equal(projectReads, 1);
       assert.equal(added.length, 0);
     } finally {
       if (view) await act(async () => view.unmount());

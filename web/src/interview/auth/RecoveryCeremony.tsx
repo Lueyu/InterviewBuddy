@@ -155,7 +155,7 @@ export default function RecoveryCeremony({
         onClick={onContinue}
       >
         {isPasswordReset
-          ? text('返回工作区 →', 'Enter workspace →')
+          ? text('进入工作台 →', 'Enter workbench →')
           : text('继续 · 进入 60 秒就绪向导 →', 'Continue to 60s setup wizard →')}
       </button>
     </section>

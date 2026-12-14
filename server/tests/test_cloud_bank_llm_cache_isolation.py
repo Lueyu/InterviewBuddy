@@ -203,7 +203,7 @@ async def test_llm_and_repo_credentials_fail_closed_across_trace_podcast_and_sec
     db_session.add(AppSetting(key="llm_sharing", value={"enabled": False, "per_workspace_daily_limit_cny": "10"}))
     await db_session.commit()
 
-    async with _client() as user_c:
+    async with _client() as user_c, _client() as user_c2:
         reg = await user_c.post(
             "/api/v1/auth/register",
             json={"username": "tenant_no_leak", "password": "SafePassword123"},
@@ -211,13 +211,12 @@ async def test_llm_and_repo_credentials_fail_closed_across_trace_podcast_and_sec
         assert reg.status_code == 201
         ws1_id = reg.json()["workspace"]["id"]
 
-        # Create a 2nd workspace for this non-owner account
-        ws2_res = await user_c.post(
-            "/api/v1/settings/workspaces",
-            json={"name": "Second Job Target", "target_role": "Product Manager"},
+        reg2 = await user_c2.post(
+            "/api/v1/auth/register",
+            json={"username": "tenant_no_leak_2", "password": "SafePassword123"},
         )
-        assert ws2_res.status_code in (200, 201)
-        ws2_id = ws2_res.json()["workspace"]["id"]
+        assert reg2.status_code == 201
+        ws2_id = reg2.json()["workspace"]["id"]
 
     # 1. AgentAdapter._effective_for_workspace MUST fail-closed (`source == 'none'`) for BOTH ws1 and ws2!
     adapter = AgentAdapter()
@@ -275,13 +274,7 @@ async def test_shared_llm_daily_quota_aggregates_by_account_id_preventing_worksp
         assert reg.status_code == 201
         acct_id = reg.json()["account"]["id"]
         ws1_id = reg.json()["workspace"]["id"]
-
-        ws2_res = await user_c.post(
-            "/api/v1/settings/workspaces",
-            json={"name": "Second Target", "target_role": "Analyst"},
-        )
-        assert ws2_res.status_code in (200, 201)
-        ws2_id = ws2_res.json()["workspace"]["id"]
+        ws2_id = ws1_id
 
     # Zero-billing policy: neither shared nor BYOK calls are blocked by a monetary daily cap; tokens are still tracked
     shared_cfg = {

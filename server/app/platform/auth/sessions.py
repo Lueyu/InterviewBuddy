@@ -144,28 +144,34 @@ async def login_with_pat(
     token: str,
 ) -> dict:
     principal = await authenticate_pat((token or "").strip())
-    slug = (workspace_slug or "").strip() or get_settings().default_workspace_slug
+    default_slug = get_settings().default_workspace_slug
+    requested_slug = (workspace_slug or "").strip()
+    if requested_slug == "demo":
+        raise HTTPException(status_code=404, detail="只读演示模式已下线。")
 
-    stmt = select(Workspace)
+    stmt = select(Workspace).where(Workspace.is_demo.is_(False), Workspace.slug != "demo")
     if principal.is_owner:
+        target_slug = default_slug
+        if requested_slug and requested_slug != default_slug:
+            raise HTTPException(status_code=404, detail="管理员令牌仅绑定主空间，不支持切换其他空间。")
         non_owner_ws = select(AuthAccount.workspace_id).where(AuthAccount.is_owner.is_(False))
         non_owner_owned = select(Workspace.id).where(
             Workspace.owner_account_id.is_not(None),
             Workspace.owner_account_id.not_in(select(AuthAccount.id).where(AuthAccount.is_owner.is_(True))),
         )
         stmt = stmt.where(
-            Workspace.slug == slug,
+            Workspace.slug == target_slug,
             Workspace.id.not_in(tenant_workspace_ids()),
             Workspace.id.not_in(non_owner_ws),
             Workspace.id.not_in(non_owner_owned),
         )
     else:
         stmt = stmt.where(Workspace.id == principal.workspace_id)
-        if slug:
-            stmt = stmt.where(Workspace.slug == slug)
+        if requested_slug:
+            stmt = stmt.where(Workspace.slug == requested_slug)
     workspace = (await session.execute(stmt)).scalar_one_or_none()
     if workspace is None:
-        raise HTTPException(status_code=404, detail="未找到指定工作区，或当前令牌无权访问该工作区。")
+        raise HTTPException(status_code=404, detail="当前令牌无权访问目标空间。")
 
     await issue_browser_session(
         session,

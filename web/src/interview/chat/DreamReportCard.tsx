@@ -263,11 +263,11 @@ export function DreamReportCard({
       case "DAILY_BUDGET_EXHAUSTED":
         return copy("今日全站消费熔断已触发，已跳过夜间整理。", "Daily spend fuse tripped; nightly Dreaming skipped.");
       case "DREAMING_DISABLED":
-        return copy("当前工作区未开启夜间 Dreaming。", "Nightly Dreaming is disabled for this workspace.");
+        return copy("当前账号未开启夜间 Dreaming。", "Nightly Dreaming is disabled for this account.");
       case "ALREADY_RAN_TODAY":
         return copy("今日已完成过一次夜间整理。", "Dreaming has already completed today.");
       default:
-        return copy("工作区空闲不足 2 小时，暂未触发夜间整理。", "Workspace idle time is under 2 hours.");
+        return copy("账号空闲不足 2 小时，暂未触发夜间整理。", "Account idle time is under 2 hours.");
     }
   };
 

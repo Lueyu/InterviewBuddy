@@ -330,8 +330,8 @@ export default function AccountForm({
         </h2>
         <p>
           {mode === 'login'
-            ? text('继续你的面试实证工作区', 'Continue to your interview evidence workspace')
-            : text('30 秒开启独立工作区，无需邮箱验证', 'Start a private workspace in 30s — no email required')}
+            ? text('继续你的面试实证进阶', 'Continue your interview mastery')
+            : text('30 秒开启个人学习档案，无需邮箱验证', 'Start your private profile in 30s — no email required')}
         </p>
       </div>
 
@@ -619,8 +619,8 @@ export default function AccountForm({
                     <span className="cp-auth-owner-dot" aria-hidden="true" />
                     <span>
                       {text(
-                        '注册后会为你创建求职工作区，按账号权限访问。',
-                        'Your new workspace uses account permissions to control access.',
+                        '注册后即自动启用独立个人档案，数据按账号严格隔离。',
+                        'Your new account gets a private isolated profile automatically.',
                       )}
                     </span>
                   </div>
@@ -826,7 +826,7 @@ export default function AccountForm({
                   : cooldown > 0
                     ? text(`安全冷却中 (${formatCountdown(cooldown)})`, `Cooldown (${formatCountdown(cooldown)})`)
                     : mode === 'login'
-                      ? text('登录工作区', 'Sign in')
+                      ? text('登录账号', 'Sign in')
                       : text('下一步：设置密码 →', 'Next: Set password →')}
               </span>
             </button>

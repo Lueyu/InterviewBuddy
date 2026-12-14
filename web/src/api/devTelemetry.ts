@@ -5,13 +5,16 @@ export interface OpsSummaryData {
   window_days: number;
   sample_count: number;
   business: {
-    active_users: { dau: number; wau: number; mau: number };
-    events: { total: number; last_24h: number };
+    users?: { total: number; active_1d: number; active_7d: number; active_30d: number };
+    active_users?: { dau: number; wau: number; mau: number };
+    events_total?: number;
+    events?: { total: number; last_24h: number };
     top_pages: { name: string; count: number }[];
     top_events: { name: string; count: number }[];
-    regions: { name: string; users: number }[];
-    devices: { name: string; users: number }[];
-    languages: { name: string; users: number }[];
+    regions: { name: string; count?: number; users?: number }[];
+    devices: { name: string; count?: number; users?: number }[];
+    locales?: { name: string; count?: number; users?: number }[];
+    languages?: { name: string; count?: number; users?: number }[];
   };
   agent: {
     calls: number;
@@ -24,14 +27,14 @@ export interface OpsSummaryData {
       cached_tokens: number;
       cache_creation_tokens: number;
       hit_rate: number | null;
-      savings_cny: number;
+      savings_cny?: number;
     };
     cache_hit_rate?: number | null;
     cache_savings_cny?: number;
-    configured_cost_cny: number;
-    unknown_cost_calls: number;
+    configured_cost_cny?: number;
+    unknown_cost_calls?: number;
     cost_basis: string;
-    cost_estimate_cny: number | null;
+    cost_estimate_cny?: number | null;
     finish_reasons: { name: string; count: number }[];
     stream_share: number | null;
     by_model: {
@@ -39,10 +42,25 @@ export interface OpsSummaryData {
       calls: number;
       errors: number;
       avg_ms: number;
+      p95_ttft_ms?: number | null;
       tokens: number;
-      cost_cny: number | null;
-      configured_cost_cny: number;
-      unknown_cost_calls: number;
+      avg_tokens?: number;
+      cache_hit_rate?: number | null;
+      primary_transport?: string | null;
+      cost_cny?: number | null;
+      configured_cost_cny?: number;
+      unknown_cost_calls?: number;
+    }[];
+    by_transport?: {
+      transport: string;
+      calls: number;
+      errors: number;
+      ok_rate: number | null;
+      avg_ms: number;
+      p95_ttft_ms: number | null;
+      tokens: number;
+      avg_tokens: number;
+      cache_hit_rate: number | null;
     }[];
     by_prompt_version?: {
       prompt_bundle_version: string;
@@ -137,12 +155,14 @@ export interface OpsRecentCall {
   kind: string;
   model: string | null;
   provider: string | null;
+  transport?: string | null;
   duration_ms: number | null;
   ttft_ms: number | null;
   total_tokens: number | null;
-  cost_cny: number | null;
-  cost_basis: string | null;
-  billing_call_id: string | null;
+  cost_cny?: number | null;
+  cost_basis?: string | null;
+  billing_call_id?: string | null;
+  trace_id?: string | number | null;
   ok: boolean;
   error_kind: string | null;
   finish_reason: string | null;
@@ -150,11 +170,42 @@ export interface OpsRecentCall {
   created_at: string | null;
 }
 
+export interface OpsEdgeDeviceItem {
+  device_id: number;
+  workspace_id: number;
+  name?: string | null;
+  rtt_ms?: number | null;
+  local_model_count?: number;
+  connected_at?: string | null;
+  last_seen_at?: string | null;
+}
+
 export interface OpsHealthData {
   ok: boolean;
   database: boolean;
-  llm: { configured: boolean; model: string | null };
+  llm: {
+    configured: boolean;
+    model: string | null;
+    source?: string | null;
+    byok_mode?: 'local_only' | 'self_hosted_db' | string;
+  };
   worker: { last_seen: string | null; age_seconds: number | null; alive: boolean };
+  edge_fleet?: {
+    online_devices: number;
+    total_local_models: number;
+    avg_rtt_ms: number | null;
+    pending_rpcs: number;
+    devices: OpsEdgeDeviceItem[];
+  };
+  rsi_judge?: {
+    configured: boolean;
+    source: string;
+    tripped: boolean;
+    reason?: string | null;
+    daily_tokens: number;
+    daily_max_tokens: number;
+    skipped_no_key_jobs: number;
+  };
   failure_signals: Record<string, unknown>;
 }
 
@@ -400,12 +451,14 @@ export const devTelemetryApi = {
   ): string => `/api/v1/ops/diagnostics/${id}/export${buildQuery(params)}`,
   rsiOverview: (days = 14, signal?: AbortSignal) =>
     api.get<RsiOverviewData>(`/ops/rsi/overview?days=${days}`, signal),
+  rsiLedger: (limit = 30, signal?: AbortSignal) =>
+    api.get<RsiLedgerData>(`/ops/rsi/ledger?limit=${limit}`, signal),
   rsiExperiments: (signal?: AbortSignal) =>
     api.get<{ items: RsiExperimentItem[] }>('/ops/rsi/experiments', signal),
   createRsiExperiment: (body: {
     slug: string;
     tier: 'tier1_config' | 'tier2_release';
-    target_domain: 'prompt' | 'react' | 'rag' | 'routing' | 'workflow' | 'scoring';
+    target_domain: 'prompt' | 'react' | 'rag' | 'routing' | 'workflow' | 'scoring' | 'voice' | 'edge' | 'bugfix' | 'feedback';
     hypothesis: string;
     ledger_run_id?: string | null;
     override_payload?: Record<string, unknown>;
@@ -421,7 +474,66 @@ export const devTelemetryApi = {
       reason?: string;
     },
   ) => api.post<RsiExperimentItem>(`/ops/rsi/experiments/${id}/transition`, body),
+  getTraceDetail: (traceRef: string | number, signal?: AbortSignal) =>
+    api.get<{
+      id: number;
+      short_code?: string;
+      otel_trace_id?: string | null;
+      duration_ms?: number | null;
+      spans?: Array<{
+        id?: number;
+        name: string;
+        status: string;
+        duration_ms: number;
+        offset_ms?: number;
+        depth?: number;
+        otel_span_id?: string | null;
+        parent_span_id?: string | null;
+        attributes?: Record<string, unknown> | null;
+        detail?: Record<string, unknown> | null;
+      }>;
+    }>(`/ops/traces/${encodeURIComponent(String(traceRef))}`, signal),
 };
+
+export interface RsiLedgerDomainCooldown {
+  domain: string;
+  total_runs: number;
+  keep_count: number;
+  last_run_id: string;
+  last_verdict: string;
+  in_cooldown: boolean;
+  cooldown_until?: string | null;
+}
+
+export interface RsiLedgerEntry {
+  run_id?: string;
+  date?: string;
+  timestamp?: string;
+  domain?: string;
+  hypothesis?: string;
+  title?: string;
+  verdict?: string;
+  status?: string;
+  delta?: string;
+  metric_delta?: string;
+  pr?: string | number;
+  sha?: string;
+  [key: string]: unknown;
+}
+
+export interface RsiLedgerData {
+  exists: boolean;
+  total: number;
+  summary: {
+    total: number;
+    keep: number;
+    discarded: number;
+    rolled_back: number;
+    cooldown_domains: number;
+  };
+  domain_cooldowns: RsiLedgerDomainCooldown[];
+  runs: RsiLedgerEntry[];
+}
 
 export type RsiExperimentStatus =
   | 'DRAFT'
@@ -439,7 +551,9 @@ export interface RsiCohortMetrics {
   error_rate_pct: number | null;
   p95_latency_ms: number | null;
   p95_ttft_ms: number | null;
-  avg_cost_cny: number | null;
+  avg_total_tokens?: number | null;
+  distinct_sessions?: number;
+  avg_cost_cny?: number | null;
   judge_count: number;
   judge_avg_score: number | null;
   feedback_total: number;
@@ -454,7 +568,8 @@ export interface RsiExperimentComparison {
     error_rate_pp: number | null;
     judge_score_delta: number | null;
     p95_ttft_ratio: number | null;
-    avg_cost_ratio: number | null;
+    avg_tokens_ratio?: number | null;
+    avg_cost_ratio?: number | null;
   };
 }
 
@@ -484,8 +599,13 @@ export interface RsiSafetyFuse {
   reason: string | null;
   hourly_calls: number;
   hourly_max_calls: number;
-  daily_cost_cny: number;
-  daily_max_cny: number;
+  daily_tokens?: number;
+  daily_max_tokens?: number;
+  judge_configured?: boolean;
+  judge_source?: string;
+  skipped_no_key_jobs?: number;
+  daily_cost_cny?: number;
+  daily_max_cny?: number;
 }
 
 export interface RsiLowScoreEval {

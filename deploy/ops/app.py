@@ -104,11 +104,11 @@ async def metrics(request: Request, days: int = Query(14, ge=1, le=90)) -> dict:
             "SELECT region AS name, count(*) AS count FROM telemetry_events WHERE region IS NOT NULL "
             "GROUP BY region ORDER BY count DESC LIMIT 12")
 
-        # ---- 工程 / 质量 / 成本（agent_metrics） ----
+        # ---- 工程 / 质量 / Token 吞吐（agent_metrics，排除评测流量） ----
         rows = await conn.fetch(
             "SELECT kind, model, duration_ms, ttft_ms, prompt_tokens, completion_tokens, total_tokens, "
             "cost_cny, ok, error_kind, finish_reason, stream FROM agent_metrics "
-            "WHERE provider IS DISTINCT FROM 'fixture' AND created_at >= $1 "
+            "WHERE is_eval = false AND provider IS DISTINCT FROM 'fixture' AND created_at >= $1 "
             "ORDER BY id DESC LIMIT 5000", since)
         calls = len(rows)
         by_kind: dict = defaultdict(lambda: {"calls": 0, "errors": 0, "total_ms": 0, "max_ms": 0})
@@ -151,10 +151,10 @@ async def metrics(request: Request, days: int = Query(14, ge=1, le=90)) -> dict:
         # ---- 趋势 ----
         trend_rows = await conn.fetch(
             "SELECT date_trunc('day', timezone('Asia/Shanghai', created_at)) AS day, count(*) AS calls, "
-            "sum(cost_cny) AS cost FROM agent_metrics WHERE created_at >= $1 "
+            "coalesce(sum(total_tokens), 0) AS tokens FROM agent_metrics WHERE is_eval = false AND created_at >= $1 "
             "AND provider IS DISTINCT FROM 'fixture' GROUP BY day ORDER BY day", since)
         trend = [{"date": str(r["day"])[:10], "calls": int(r["calls"]),
-                  "cost_cny": round(float(r["cost"] or 0), 4), "users": 0} for r in trend_rows]
+                  "tokens": int(r["tokens"] or 0), "cost_cny": 0.0, "users": 0} for r in trend_rows]
 
         return {
             "generated_at": now.isoformat(),
@@ -175,7 +175,7 @@ async def metrics(request: Request, days: int = Query(14, ge=1, le=90)) -> dict:
                            for k, v in sorted(by_kind.items(), key=lambda kv: -kv[1]["calls"])],
                 "slow_calls": slow_calls,
                 "zero_token_calls": zero_token_calls,
-                "cost_note": "估算 ¥2/M tokens，未对账；失败或未上报用量的流式调用记为 0",
+                "cost_note": "零计费模式：仅统计 Token 吞吐，不估算人民币费用",
                 "ok_rate": round(100.0 * ok / calls, 1) if calls else None,
                 "errors": dict(Counter(r["error_kind"] for r in rows if r["error_kind"]).most_common(12)),
                 "latency_ms": {"p50": _pct(durations, .5), "p95": _pct(durations, .95),

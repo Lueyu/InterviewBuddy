@@ -43,12 +43,14 @@ DEFAULT_GUARDRAILS: dict[str, Any] = {
     "min_p95_ttft_abs_ms": 1500,
     "stratified_bucket_min_samples": 10,
     "min_distinct_workspaces": 3,
+    "min_distinct_sessions_single_ws": 5,
     "max_5xx_rate_pct": 10.0,
     "max_worker_stale_sec": 180,
     "max_error_rate_delta_pp": 8.0,
     "max_p95_ttft_ratio": 1.40,
     "max_judge_drop": 0.60,
     "min_judge_abs": 2.80,
+    "max_tokens_ratio": 1.45,
     "max_cost_ratio": 1.35,
     "allow_same_family_judge_rollback": False,
 }
@@ -135,7 +137,9 @@ async def collect_health_status(
             five_xx = sum(
                 1
                 for ok, err_kind in recent_rows
-                if (not ok) and str(err_kind or "").lower() in {"http_5xx", "server_error", "internal_error", "upstream_5xx"}
+                if (not ok)
+                and str(err_kind or "").lower().split(":")[0]
+                in {"http_5xx", "server_error", "internal_error", "upstream_5xx", "timeout"}
             )
             status["http_total"] = total
             status["http_5xx_rate_pct"] = round(100.0 * five_xx / total, 2)
@@ -181,13 +185,17 @@ def evaluate_guardrails(
             severity = "fatal"
 
     # 2. Causality workspace-diversity guard for Tier 1 non-fatal cohort rollbacks
+    # In single-workspace deployments (or early low-tenant fleets), allow session diversity (>= 5 sessions) to unblock.
     min_ws = int(cfg["min_distinct_workspaces"])
+    min_sess = int(cfg.get("min_distinct_sessions_single_ws", 5))
     can_ws = canary.get("distinct_workspaces")
+    can_sess = int(canary.get("distinct_sessions") or 0)
     ws_diversity_blocked = bool(
         tier == RsiExperiment.TIER_1
         and min_ws > 1
         and can_ws is not None
         and 0 < int(can_ws) < min_ws
+        and not (int(can_ws) == 1 and can_sess >= min_sess)
     )
     if ws_diversity_blocked:
         warnings.append(f"low_workspace_diversity:{can_ws}<{min_ws}")
@@ -205,6 +213,15 @@ def evaluate_guardrails(
                 severity = "fatal" if severity == "fatal" else "degraded"
             else:
                 warnings.append(f"error_rate_delta_held_by_low_ws:+{err_delta}pp")
+
+        tokens_ratio = deltas.get("avg_tokens_ratio")
+        max_tok_ratio = float(cfg.get("max_tokens_ratio", 1.45))
+        if tokens_ratio is not None and float(tokens_ratio) > max_tok_ratio:
+            if not ws_diversity_blocked:
+                reasons.append(f"avg_tokens_ratio:{tokens_ratio}x>{max_tok_ratio}x")
+                severity = "fatal" if severity == "fatal" else "degraded"
+            else:
+                warnings.append(f"avg_tokens_ratio_held_by_low_ws:{tokens_ratio}x")
 
         cost_ratio = deltas.get("avg_cost_ratio")
         if cost_ratio is not None and float(cost_ratio) > float(cfg["max_cost_ratio"]):

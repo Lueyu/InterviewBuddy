@@ -190,7 +190,7 @@ def configure(run, receipt, trusted_compose):
             raise ValueError("InterviewBuddy web Dockerfile needs an updated preview adapter.")
         web["build"].pop("dockerfile", None)
         web["build"]["dockerfile_inline"] = (
-            before + "ENV VITE_API_BASE=/api/v1 VITE_WORKSPACE=demo\n" + marker + after
+            before + "ENV VITE_API_BASE=/api/v1 VITE_WORKSPACE=personal\n" + marker + after
         )
         nginx = run / "preview-nginx.conf"
         nginx.write_text(NGINX, encoding="utf-8")
@@ -209,7 +209,7 @@ def configure(run, receipt, trusted_compose):
         startup_command = json.loads(commands[0])
         startup_command[-1] = startup_command[-1].replace(
             seed_marker,
-            f'{seed_marker[:-3]} --demo && python provision_recovery_control.py --confirm "PROVISION KNOWN INSTALLATION careerpilot" &&',
+            f'{seed_marker[:-3]} && python provision_recovery_control.py --confirm "PROVISION KNOWN INSTALLATION careerpilot" &&',
         )
         server["command"] = startup_command
     else:
@@ -302,11 +302,11 @@ def application_check(run, receipt):
     if project in ("careerpilot", "interviewbuddy"):
         if health.get("ok") is not True or health.get("service") not in ("interviewbuddy-api", "careerpilot-api"):
             raise ValueError("InterviewBuddy API readiness failed.")
-        headers = {"X-Workspace": "demo", "X-Api-Token": preview_credentials(run)["API_TOKEN"]}
+        headers = {"X-Api-Token": preview_credentials(run)["API_TOKEN"]}
         dashboard = json.loads(request(port, "/api/v1/dashboard", headers)[1])
         workspace = dashboard.get("workspace", {})
-        if workspace.get("slug") != "demo" or workspace.get("is_demo") is not True:
-            raise ValueError("InterviewBuddy did not reach the seeded preview workspace.")
+        if workspace.get("slug") != "personal" or workspace.get("is_demo") is True:
+            raise ValueError("InterviewBuddy did not reach the seeded personal preview workspace.")
         workspace = workspace["slug"]
     elif health.get("status") != "ok":
         raise ValueError("Squabble database readiness failed.")

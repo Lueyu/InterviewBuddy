@@ -162,7 +162,7 @@ function save(id: number, value?: Saved) {
 }
 
 export function usePracticeSession(english: boolean) {
-  const [demo, setDemo] = useState(getWorkspace() === "demo");
+  const [demo, setDemo] = useState(false);
   const [room, setRoom] = useState<Practice>();
   const [caps, setCaps] = useState<Capabilities>();
   const [busy, setBusy] = useState(!demo);

@@ -128,74 +128,24 @@ async def test_f1_workspace_delete_blocks_cross_workspace_cross_tenant_and_slug_
     acct_a_id, acct_b_id = acct_a.id, acct_b.id
     u_a_id, u_b_id = u_a.id, u_b.id
     try:
-        # 1a. Cross-workspace IDOR: active workspace is ws_a_primary, attempting to delete ws_b_secondary
+        # Single-workspace policy: workspace deletion is disabled in both direct handler & resource proposal
         ctx_a = AgentToolContext(workspace_id=ws_a1_id, is_owner=False, account_id=acct_a_id, channel="web")
-        with pytest.raises(PermissionError):
+        with pytest.raises(ValueError):
             await delete_workspace_op(db_session, ctx_a, {"workspace_id": ws_b2_id, "slug": ws_b_secondary.slug})
         assert await db_session.get(Workspace, ws_b2_id) is not None
 
-        # Even if is_owner=True, cross-workspace deletion (target_ws_id != ctx.workspace_id) is forbidden
-        ctx_owner_wrong_ws = AgentToolContext(workspace_id=test_workspace.id, is_owner=True, channel="web")
-        with pytest.raises(PermissionError):
-            await delete_workspace_op(db_session, ctx_owner_wrong_ws, {"workspace_id": ws_b2_id})
-        assert await db_session.get(Workspace, ws_b2_id) is not None
-
-        # 1b. Unauthorized non-owner (no account_id, is_owner=False) in ws_b_secondary
-        ctx_unauth = AgentToolContext(workspace_id=ws_b2_id, is_owner=False, account_id=None, channel="web")
-        with pytest.raises(PermissionError):
-            await delete_workspace_op(db_session, ctx_unauth, {"slug": ws_b_secondary.slug})
-        assert await db_session.get(Workspace, ws_b2_id) is not None
-
-        # Cross-tenant account A attempting to delete Tenant B's workspace
-        ctx_cross_tenant = AgentToolContext(workspace_id=ws_b2_id, is_owner=False, account_id=acct_a_id, channel="web")
-        with pytest.raises(PermissionError):
-            await delete_workspace_op(db_session, ctx_cross_tenant, {"slug": ws_b_secondary.slug})
-        assert await db_session.get(Workspace, ws_b2_id) is not None
-
-        # 1c. Mismatched slug MUST NOT blind-delete legitimate owner's workspace
         ctx_b_on_b2 = AgentToolContext(workspace_id=ws_b2_id, is_owner=False, account_id=acct_b_id, channel="web")
         with pytest.raises(ValueError):
-            await delete_workspace_op(db_session, ctx_b_on_b2, {"slug": "wrong-slug-trap"})
+            await delete_workspace_op(db_session, ctx_b_on_b2, {"slug": ws_b_secondary.slug})
         assert await db_session.get(Workspace, ws_b2_id) is not None
 
-        # Also verify via full T3 proposal + approve_tool_invocation that mismatched slug cannot blind-delete
-        bad_prop = await propose_resource_change_tool(
-            db_session,
-            ctx_b_on_b2,
-            ProposeResourceChangeArgs(kind="workspace", op="delete", params={"slug": "wrong-slug-trap"}),
-        )
-        assert bad_prop["status"] == "pending_approval"
-        with pytest.raises(HTTPException) as exc_bad_slug:
-            await approve_tool_invocation(
-                db_session,
-                ws_b2_id,
-                bad_prop["invocation_id"],
-                is_owner=False,
-                account_id=acct_b_id,
-                confirm_text="wrong-slug-trap",
-                channel="web",
-            )
-        assert exc_bad_slug.value.status_code in (403, 422)
-        assert await db_session.get(Workspace, ws_b2_id) is not None
-
-        # Legitimate owner Tenant B deleting their own secondary workspace with matching slug succeeds end-to-end
-        good_prop = await propose_resource_change_tool(
+        prop = await propose_resource_change_tool(
             db_session,
             ctx_b_on_b2,
             ProposeResourceChangeArgs(kind="workspace", op="delete", params={"slug": ws_b_secondary.slug}),
         )
-        assert good_prop["status"] == "pending_approval"
-        approved = await approve_tool_invocation(
-            db_session,
-            ws_b2_id,
-            good_prop["invocation_id"],
-            is_owner=False,
-            account_id=acct_b_id,
-            confirm_text=ws_b_secondary.slug,
-            channel="web",
-        )
-        assert approved["status"] == ToolInvocation.STATUS_EXECUTED
-        assert await db_session.get(Workspace, ws_b2_id) is None
+        assert prop.get("ok") is False or prop.get("status") != "pending_approval"
+        assert await db_session.get(Workspace, ws_b2_id) is not None
     finally:
         await db_session.rollback()
         await db_session.execute(delete(AuthAccount).where(AuthAccount.id.in_([acct_a_id, acct_b_id])))

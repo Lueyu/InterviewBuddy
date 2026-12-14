@@ -71,7 +71,6 @@ export function OnboardingProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<OnboardingStatePayload | null>(null);
   const [loading, setLoading] = useState(true);
   const [tourOpen, setTourOpen] = useState(false);
-  const isDemoWorkspace = Boolean(state?.workspace?.is_demo || workspace === 'demo');
 
   const refresh = useCallback(async () => {
     try {
@@ -144,80 +143,61 @@ export function OnboardingProvider({ children }: { children: ReactNode }) {
 
   const completeWizard = useCallback(
     async (destination = '/chat') => {
-      if (isDemoWorkspace) {
-        setTourOpen(false);
-        navigate(destination, { replace: true });
-        return;
-      }
       const next = await authApi.patchOnboarding({ action: 'complete_wizard' });
       setState(next);
       setTourOpen(Boolean(next.onboarding.should_show_tour));
       navigate(destination, { replace: true });
     },
-    [isDemoWorkspace, navigate],
+    [navigate],
   );
 
   const skipWizard = useCallback(async () => {
-    if (isDemoWorkspace) {
-      setTourOpen(false);
-      navigate('/chat', { replace: true });
-      return;
-    }
     const next = await authApi.patchOnboarding({ action: 'skip_wizard' });
     setState(next);
     setTourOpen(false);
     navigate('/chat', { replace: true });
-  }, [isDemoWorkspace, navigate]);
+  }, [navigate]);
 
   const completeTour = useCallback(async () => {
     setTourOpen(false);
-    if (isDemoWorkspace) return;
     const next = await authApi.patchOnboarding({ action: 'complete_tour' });
     setState(next);
-  }, [isDemoWorkspace]);
+  }, []);
 
   const skipTour = useCallback(async () => {
     setTourOpen(false);
-    if (isDemoWorkspace) return;
     const next = await authApi.patchOnboarding({ action: 'skip_tour' });
     setState(next);
-  }, [isDemoWorkspace]);
+  }, []);
 
   const dismissChecklist = useCallback(async () => {
-    if (isDemoWorkspace) return;
     const next = await authApi.patchOnboarding({ action: 'dismiss_checklist' });
     setState(next);
-  }, [isDemoWorkspace]);
+  }, []);
 
   const replayWizard = useCallback(async () => {
     setTourOpen(false);
-    if (isDemoWorkspace) return;
     const next = await authApi.patchOnboarding({ action: 'replay_wizard' });
     setState(next);
     navigate('/onboarding');
-  }, [isDemoWorkspace, navigate]);
+  }, [navigate]);
 
   const replayTour = useCallback(async () => {
-    if (isDemoWorkspace) {
-      navigate('/chat');
-      setTourOpen(true);
-      return;
-    }
     const next = await authApi.patchOnboarding({ action: 'replay_tour' });
     setState(next);
     navigate('/chat');
     setTourOpen(true);
-  }, [isDemoWorkspace, navigate]);
+  }, [navigate]);
 
   const markCompetencyVisited = useCallback(async () => {
-    if (isDemoWorkspace || !state || state.checklist.material_or_competency_checked) return;
+    if (!state || state.checklist.material_or_competency_checked) return;
     try {
       const next = await authApi.patchOnboarding({ action: 'mark_competency_visited' });
       setState(next);
     } catch {
       /* ignore */
     }
-  }, [isDemoWorkspace, state]);
+  }, [state]);
 
   const value = useMemo<OnboardingContextValue>(
     () => ({

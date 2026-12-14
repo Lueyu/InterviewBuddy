@@ -116,7 +116,7 @@ export function LocalModelSetupPanel({
   const isEn = locale === "en";
   const text = (zh: string, en: string) => (isEn ? en : zh);
   const { isOwner } = useWorkspaceSession();
-  const isDemo = getWorkspace() === "demo";
+  const isDemo = false;
 
   const [vault, setVault] = useState<LocalByokVault>(() => readLocalByokVault());
   const [remote, setRemote] = useState<ModelsApiResponse | null>(null);
@@ -963,11 +963,11 @@ export function LocalModelSetupPanel({
                   <div className="lms-daemon-row">
                     <div>
                       <div className="lms-daemon-name">
-                        {text("允许其他工作区复用服务端内置模型", "Allow workspaces to share server built-in model")}
+                        {text("允许其他注册账号复用服务端内置模型", "Allow other accounts to share server built-in model")}
                       </div>
                       <div className="lms-daemon-host">
                         {text(
-                          "仅针对部署环境变量中的内置模型，让其他工作区开箱即用",
+                          "仅针对部署环境变量中的内置模型，让其他注册账号开箱即用",
                           "Applies only to the deployment env model for out-of-the-box access",
                         )}
                       </div>

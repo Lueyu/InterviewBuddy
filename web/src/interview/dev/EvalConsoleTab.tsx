@@ -55,11 +55,6 @@ function fmtMs(val: number | null | undefined): string {
   return `${Math.round(val)}ms`;
 }
 
-function fmtCny(val: number | null | undefined, digits = 2): string {
-  if (val === null || val === undefined || !Number.isFinite(val)) return '--';
-  return `¥${val.toFixed(digits)}`;
-}
-
 function fmtShortTime(iso: string | null | undefined): string {
   if (!iso) return '--';
   const d = new Date(iso);
@@ -102,8 +97,6 @@ async function copyText(text: string): Promise<boolean> {
   }
   return false;
 }
-
-const BASELINE_DEFAULT_RUN_ID = 'eval-ecs-full-20261208';
 
 interface DomainBreakdownStats {
   total?: number;
@@ -157,12 +150,6 @@ function formatL1Summary(l1: Record<string, unknown> | null | undefined): string
 
 function pickDefaultBaselineRunId(runs: EvalRunSummary[], currentSelectedId: string): string {
   if (runs.length < 2) return '';
-  if (
-    currentSelectedId !== BASELINE_DEFAULT_RUN_ID &&
-    runs.some((r) => r.run_id === BASELINE_DEFAULT_RUN_ID)
-  ) {
-    return BASELINE_DEFAULT_RUN_ID;
-  }
   const selectedIdx = runs.findIndex((r) => r.run_id === currentSelectedId);
   if (selectedIdx >= 0) {
     if (selectedIdx + 1 < runs.length) return runs[selectedIdx + 1].run_id;
@@ -219,26 +206,6 @@ function fmtDeltaMs(after: number | null | undefined, before: number | null | un
   const abs = Math.abs(diff);
   if (abs >= 1000) return `${sign}${(abs / 1000).toFixed(2)}s`;
   return `${sign}${Math.round(abs)}ms`;
-}
-
-function fmtDeltaCny(
-  after: number | null | undefined,
-  before: number | null | undefined,
-  digits = 3,
-): string {
-  if (
-    after === null ||
-    after === undefined ||
-    before === null ||
-    before === undefined ||
-    !Number.isFinite(after) ||
-    !Number.isFinite(before)
-  ) {
-    return '--';
-  }
-  const diff = after - before;
-  const sign = diff > 0 ? '+' : diff < 0 ? '-' : '';
-  return `${sign}¥${Math.abs(diff).toFixed(digits)}`;
 }
 
 function deltaToneClass(
@@ -724,12 +691,12 @@ export function EvalConsoleTab({ days, onToast, onBadgeCountChange }: EvalConsol
         </article>
 
         <article className="cp-dev-kpi-card">
-          <span className="cp-dev-kpi-label">¥ / 成功任务</span>
+          <span className="cp-dev-kpi-label">评测规模 / 通过率</span>
           <strong className="cp-dev-kpi-value cp-dev-tabular">
-            {fmtCny(kpis.cost_per_success_cny, 3)}
+            {activeRun?.passed_cases ?? 0} / {activeRun?.total_cases ?? 0}
           </strong>
           <span className="cp-dev-kpi-sub cp-dev-tabular">
-            总花费 {fmtCny(kpis.total_cost_cny, 2)} / 硬上限 {fmtCny(kpis.budget_cap_cny, 0)}
+            Flakiness {fmtPctRatio(kpis.flakiness_rate)} · 本地 BYOK 零计费
           </span>
         </article>
 
@@ -908,16 +875,16 @@ export function EvalConsoleTab({ days, onToast, onBadgeCountChange }: EvalConsol
                 </div>
 
                 <div className="cp-dev-eval-compare-tile">
-                  <span className="cp-dev-eval-compare-label">¥ / 成功任务</span>
+                  <span className="cp-dev-eval-compare-label">Flakiness 抖动率</span>
                   <div className="cp-dev-eval-compare-vals cp-dev-tabular">
                     <span>
-                      {fmtCny(baselineRun.cost_per_success_cny, 3)} →{' '}
-                      <strong>{fmtCny(activeRun.cost_per_success_cny, 3)}</strong>
+                      {fmtPctRatio(baselineRun.flakiness_rate)} →{' '}
+                      <strong>{fmtPctRatio(activeRun.flakiness_rate)}</strong>
                     </span>
                     <span
-                      className={`cp-dev-eval-delta ${deltaToneClass(activeRun.cost_per_success_cny, baselineRun.cost_per_success_cny, false)}`}
+                      className={`cp-dev-eval-delta ${deltaToneClass(activeRun.flakiness_rate, baselineRun.flakiness_rate, false)}`}
                     >
-                      {fmtDeltaCny(activeRun.cost_per_success_cny, baselineRun.cost_per_success_cny, 3)}
+                      {fmtDeltaPp(activeRun.flakiness_rate, baselineRun.flakiness_rate)}
                     </span>
                   </div>
                 </div>
@@ -1368,7 +1335,7 @@ export function EvalConsoleTab({ days, onToast, onBadgeCountChange }: EvalConsol
                 <div className="cp-dev-eval-shots">
                   {formatScreenshotRefs(inspectedCase.screenshot_paths).map((shot) => (
                     <span key={shot} className="cp-dev-eval-chip cp-dev-tabular">
-                      🖼 {shot}
+                      截图 · {shot}
                     </span>
                   ))}
                 </div>

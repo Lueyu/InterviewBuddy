@@ -18,7 +18,7 @@ export default function TelemetryTracker() {
     if (typeof window !== 'undefined') {
       (window as unknown as Record<string, unknown>).__CP_IS_EVAL__ = isEval;
     }
-    if (!isEval && (isZeroCostPublicRoute(path, location.search) || activeTelemetryWorkspaceSlug() === 'demo')) {
+    if (!isEval && isZeroCostPublicRoute(path, location.search)) {
       return;
     }
     if (isEval) {

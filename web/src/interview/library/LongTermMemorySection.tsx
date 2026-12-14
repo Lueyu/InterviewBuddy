@@ -132,7 +132,7 @@ function sourceLabel(source?: string): string {
   if (norm === "repository_observation") return "项目扫描";
   if (norm === "ai_auto" || norm === "extracted" || norm === "ai_draft") return "AI 提炼";
   if (norm === "independent_score") return "评测沉淀";
-  return norm ? source! : "工作区记忆";
+  return norm ? source! : "个人记忆";
 }
 
 function matchesCategory(item: LongTermMemoryItem, category: CategoryKey): boolean {

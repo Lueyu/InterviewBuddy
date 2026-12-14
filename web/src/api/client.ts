@@ -540,7 +540,6 @@ export async function reportClientErrorsSilently(
   errors: ClientErrorTelemetryItem[],
 ): Promise<void> {
   if (!Array.isArray(errors) || errors.length === 0) return;
-  if (getWorkspace() === 'demo') return;
   try {
     await fetchNative('/tasks/errors/report', {
       method: 'POST',

@@ -161,10 +161,6 @@ export function hasStoredAuthSession(): boolean {
     if (acct) return true;
     const hint = globalThis.localStorage?.getItem?.(IB_SESSION_HINT_KEY);
     if (hint === '1') return true;
-    const ws =
-      globalThis.sessionStorage?.getItem?.('cp-login-workspace') ||
-      globalThis.localStorage?.getItem?.('cp-workspace');
-    if (ws === 'demo') return true;
   } catch {
     /* storage unavailable */
   }
@@ -192,7 +188,6 @@ export function isZeroCostPublicRoute(pathname: string, search = ''): boolean {
     if (
       params.get('login') === '1' ||
       params.get('auth') === '1' ||
-      params.get('demo') === '1' ||
       Boolean(params.get('oauth_error'))
     ) {
       return false;

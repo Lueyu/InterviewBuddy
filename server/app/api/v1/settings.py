@@ -103,8 +103,8 @@ def _workspace_view(ws: Workspace) -> dict:
         "target_level": ws.target_level,
         "industry_key": getattr(ws, "industry_key", None) or "general",
         "pack_id": pack_id,
-        "is_demo": ws.is_demo,
-        "read_only": bool(ws.is_demo or ws.slug == "demo"),
+        "is_demo": False,
+        "read_only": False,
         "created_at": _iso(ws.created_at),
     }
     if ui_caps is not None:
@@ -118,75 +118,43 @@ async def list_workspaces(
     scope: AuthenticatedPrincipal = Depends(require_auth),
 ):
     from app.models.auth import AuthAccount
-    from app.models.private_model import PrivateModelCall
     from app.ai.llm.adapter import get_llm_sharing_config
 
     cfg = get_settings()
     statement = (
         select(Workspace)
-        .where(Workspace.is_eval.is_(False))
-        .order_by(Workspace.is_demo, Workspace.id)
+        .where(
+            Workspace.is_eval.is_(False),
+            Workspace.is_demo.is_(False),
+            Workspace.slug != "demo",
+        )
+        .order_by(Workspace.id)
     )
     account: AuthAccount | None = None
     if scope.account_id is not None:
         account = await session.get(AuthAccount, scope.account_id)
         acct_ws_id = account.workspace_id if account is not None else scope.workspace_id
-        if not scope.is_owner:
-            statement = statement.where(
-                or_(
-                    and_(
-                        or_(Workspace.owner_account_id == scope.account_id, Workspace.id == acct_ws_id),
-                        Workspace.is_demo.is_(False),
-                    ),
-                    (Workspace.slug == "demo") & Workspace.is_demo.is_(True),
-                )
-            )
-        else:
-            statement = statement.where(
-                or_(
-                    Workspace.owner_account_id == scope.account_id,
-                    (Workspace.slug == "demo") & Workspace.is_demo.is_(True),
-                    and_(
-                        Workspace.owner_account_id.is_(None),
-                        Workspace.id.not_in(tenant_workspace_ids()),
-                        Workspace.id.not_in(_non_owner_account_workspace_ids()),
-                    ),
-                )
-            )
-    else:
-        if not scope.is_owner:
-            statement = statement.where(Workspace.id == scope.workspace_id)
-        else:
-            statement = statement.where(
-                Workspace.id.not_in(tenant_workspace_ids()),
-                Workspace.id.not_in(_non_owner_account_workspace_ids()),
-                Workspace.id.not_in(non_owner_owned_workspace_ids()),
-            )
-
-    rows = (await session.scalars(statement)).all()
-    default_slug = cfg.default_workspace_slug
-    if scope.account_id is not None:
-        primary = (
-            next((ws for ws in rows if account is not None and ws.id == account.workspace_id), None)
-            or next((ws for ws in rows if not ws.is_demo), None)
-        )
-        if primary is not None:
-            default_slug = primary.slug
+        statement = statement.where(Workspace.id == acct_ws_id)
     elif not scope.is_owner:
-        own = next((ws for ws in rows if ws.id == scope.workspace_id), None)
-        if own is not None:
-            default_slug = own.slug
+        statement = statement.where(Workspace.id == scope.workspace_id)
+    else:
+        statement = statement.where(
+            Workspace.slug == cfg.default_workspace_slug,
+            Workspace.id.not_in(tenant_workspace_ids()),
+            Workspace.id.not_in(_non_owner_account_workspace_ids()),
+            Workspace.id.not_in(non_owner_owned_workspace_ids()),
+        )
 
-    owned_ws_ids = [ws.id for ws in rows if not ws.is_demo and ws.slug != "demo"]
-    owned_count = len(owned_ws_ids)
+    rows = (await session.scalars(statement.limit(1))).all()
+    default_slug = rows[0].slug if rows else cfg.default_workspace_slug
     sharing = await get_llm_sharing_config()
 
     return {
         "workspaces": [_workspace_view(ws) for ws in rows],
         "default_slug": default_slug,
         "quota": {
-            "max_workspaces": None if scope.is_owner else 3,
-            "used_workspaces": owned_count,
+            "max_workspaces": 1,
+            "used_workspaces": len(rows),
             "shared_llm": {
                 "enabled": bool(sharing["enabled"]),
             },
@@ -277,44 +245,21 @@ async def _allocate_account_workspace_slug(session: AsyncSession, username: str,
 
 
 async def _manageable_workspace(session: AsyncSession, workspace_id: int, scope: AuthenticatedPrincipal) -> Workspace:
-    """Use the same durable workspace boundary as selection and listing."""
+    """Single-workspace-per-account boundary: only the principal's sole canonical space is manageable."""
     from app.models.auth import AuthAccount
 
     if scope.account_id is None and not scope.is_owner:
         raise HTTPException(status_code=403, detail="local owner required")
 
     ws = await session.get(Workspace, workspace_id)
-    if ws is None or getattr(ws, "is_eval", False):
+    if ws is None or getattr(ws, "is_eval", False) or ws.is_demo or ws.slug == "demo":
         raise HTTPException(status_code=404, detail=localized_message("errors.this_workspace_does_not_exist"))
-    if ws.is_demo or ws.slug == "demo":
-        raise HTTPException(status_code=403, detail="演示工作区仅支持只读浏览。")
 
     if scope.account_id is not None:
         account = await session.get(AuthAccount, scope.account_id)
         if account is None:
             raise HTTPException(status_code=401, detail="账号不存在或已失效。")
-        if not scope.is_owner:
-            if ws.slug == "personal" or (
-                ws.owner_account_id != scope.account_id and ws.id != account.workspace_id
-            ):
-                raise HTTPException(status_code=404, detail=localized_message("errors.this_workspace_does_not_exist"))
-            return ws
-
-        allowed = await session.scalar(
-            select(Workspace.id).where(
-                Workspace.id == workspace_id,
-                Workspace.is_eval.is_(False),
-                or_(
-                    Workspace.owner_account_id == scope.account_id,
-                    and_(
-                        Workspace.owner_account_id.is_(None),
-                        Workspace.id.not_in(tenant_workspace_ids()),
-                        Workspace.id.not_in(_non_owner_account_workspace_ids()),
-                    ),
-                ),
-            )
-        )
-        if allowed is None:
+        if ws.id != account.workspace_id:
             raise HTTPException(status_code=404, detail=localized_message("errors.this_workspace_does_not_exist"))
         return ws
 
@@ -322,6 +267,8 @@ async def _manageable_workspace(session: AsyncSession, workspace_id: int, scope:
         select(Workspace.id).where(
             Workspace.id == workspace_id,
             Workspace.is_eval.is_(False),
+            Workspace.is_demo.is_(False),
+            Workspace.slug != "demo",
             Workspace.id.not_in(tenant_workspace_ids()),
             Workspace.id.not_in(_non_owner_account_workspace_ids()),
             Workspace.id.not_in(non_owner_owned_workspace_ids()),
@@ -337,48 +284,14 @@ async def _delete_account_or_owner_workspace(
     ws: Workspace,
     scope: AuthenticatedPrincipal,
 ) -> None:
-    from app.models.auth import AuthAccount, AuthSession
-
-    if ws.is_demo or ws.slug == "demo":
-        raise HTTPException(status_code=403, detail="演示工作区仅支持只读浏览。")
-
-    if scope.account_id is not None:
-        if ws.slug == "personal":
-            raise HTTPException(status_code=403, detail="主工作区 personal 不允许直接删除。")
-        await session.execute(
-            text("SELECT pg_advisory_xact_lock(2026120301, CAST(:aid AS INTEGER))"),
-            {"aid": scope.account_id},
-        )
-        account = await session.get(AuthAccount, scope.account_id, with_for_update=True)
-        if account is None:
-            raise HTTPException(status_code=401, detail="账号不存在或已失效。")
-        owned_rows = (
-            await session.scalars(
-                select(Workspace)
-                .where(
-                    or_(Workspace.owner_account_id == scope.account_id, Workspace.id == account.workspace_id),
-                    Workspace.is_demo.is_(False),
-                )
-                .order_by(Workspace.id)
-            )
-        ).all()
-        remaining = [row for row in owned_rows if row.id != ws.id]
-        if len(owned_rows) <= 1 or not remaining:
-            raise HTTPException(status_code=409, detail="至少需保留 1 个自有求职工作区。")
-        fallback_ws = remaining[0]
-        if account.workspace_id == ws.id:
-            account.workspace_id = fallback_ws.id
-        await session.execute(
-            update(AuthSession)
-            .where(
-                AuthSession.account_id == account.id,
-                or_(AuthSession.workspace_id == ws.id, AuthSession.workspace_slug == ws.slug),
-            )
-            .values(workspace_id=fallback_ws.id, workspace_slug=fallback_ws.slug)
-        )
-        await session.flush()
-
-    await session.execute(delete(Workspace).where(Workspace.id == ws.id))
+    del session, ws, scope
+    raise HTTPException(
+        status_code=409,
+        detail={
+            "code": "SINGLE_WORKSPACE_ONLY",
+            "message": "每个账号仅保留单一专属数据空间，不支持删除空间。",
+        },
+    )
 
 
 @router.post("/settings/workspaces")
@@ -387,86 +300,16 @@ async def create_workspace(
     session: AsyncSession = Depends(get_session),
     scope: AuthenticatedPrincipal = Depends(require_auth),
 ):
-    from app.models.auth import AuthAccount
-    from app.platform.auth.registration import _default_onboarding_prefs
-
+    del body, session
     if scope.account_id is None and not scope.is_owner:
         raise HTTPException(status_code=403, detail="local owner required")
-
-    name = body.name.strip()
-    if not name:
-        raise HTTPException(status_code=422, detail=localized_message("errors.enter_a_workspace_name"))
-
-    pack_id, industry_key = _sync_workspace_pack_and_industry(
-        pack_id=body.pack_id,
-        industry_key=body.industry_key,
-        fallback_industry="general",
+    raise HTTPException(
+        status_code=409,
+        detail={
+            "code": "SINGLE_WORKSPACE_ONLY",
+            "message": "已取消多工作空间功能：每个账号默认独享单一数据空间，不支持新建或切换额外工作空间。",
+        },
     )
-
-    if scope.account_id is not None:
-        await session.execute(
-            text("SELECT pg_advisory_xact_lock(2026120301, CAST(:aid AS INTEGER))"),
-            {"aid": scope.account_id},
-        )
-        account = await session.get(AuthAccount, scope.account_id)
-        if account is None:
-            raise HTTPException(status_code=401, detail="账号不存在或已失效。")
-        owned_count = (
-            await session.scalar(
-                select(func.count(Workspace.id)).where(
-                    or_(Workspace.owner_account_id == scope.account_id, Workspace.id == account.workspace_id),
-                    Workspace.is_demo.is_(False),
-                )
-            )
-            or 0
-        )
-        if not scope.is_owner and owned_count >= 3:
-            raise HTTPException(status_code=409, detail="每个账号最多可创建 3 个求职工作区。")
-
-        if scope.is_owner:
-            slug = await _allocate_slug(session, name)
-        else:
-            slug = await _allocate_account_workspace_slug(session, account.username, name)
-
-        ws = Workspace(
-            slug=slug,
-            name=name,
-            target_role=(body.target_role or "").strip() or "AI Agent 应用开发工程师",
-            target_level=(body.target_level or "").strip() or "P6",
-            industry_key=industry_key,
-            pack_id=pack_id,
-            owner_account_id=scope.account_id,
-            is_demo=False,
-            preferences={"onboarding": _default_onboarding_prefs(force_wizard=False)},
-        )
-        session.add(ws)
-        await session.flush()
-        session.add(WorkspaceMember(workspace_id=ws.id, user_id=account.user_id, role="owner"))
-        await session.commit()
-        return {"workspace": _workspace_view(ws)}
-
-    slug = await _allocate_slug(session, name)
-    # 本地 PAT owner 身份: 复用 personal 空间的 owner 用户
-    try:
-        personal = await ensure_personal_workspace(session)
-    except ValueError:
-        raise HTTPException(409, "personal workspace requires offline review") from None
-    owner = await _owner_user(session, personal)
-    ws = Workspace(
-        slug=slug,
-        name=name,
-        target_role=body.target_role,
-        target_level=body.target_level,
-        industry_key=industry_key,
-        pack_id=pack_id,
-        is_demo=False,
-    )
-    session.add(ws)
-    await session.flush()
-    if owner is not None:
-        session.add(WorkspaceMember(workspace_id=ws.id, user_id=owner.id, role="owner"))
-    await session.commit()
-    return {"workspace": _workspace_view(ws)}
 
 
 @router.patch("/settings/workspaces/{workspace_id}")
@@ -1801,8 +1644,6 @@ async def test_local_byok_ephemeral(
     session: AsyncSession = Depends(get_session),
 ):
     """Ephemeral live test for local BYOK (LLM / TTS / ASR). Never writes credentials to DB and skips all billing."""
-    if ws.is_demo and not scope.is_owner:
-        raise HTTPException(403, {"code": "DEMO_READ_ONLY", "message": "演示工作区不支持测试外部密钥。"})
     lang = negotiated_language(request.headers.get("accept-language", "")) if isinstance(request, Request) else "zh-CN"
     req_id = getattr(getattr(request, "state", None), "request_id", None) or current_correlation_id()
 
@@ -1930,8 +1771,6 @@ async def cleanup_legacy_cloud_byok_keys(
     session: AsyncSession = Depends(get_session),
 ):
     """Wipe any legacy cloud-persisted BYOK / billing rows for this workspace (and owner global DB overrides)."""
-    if ws.is_demo and not scope.is_owner:
-        raise HTTPException(403, {"code": "DEMO_READ_ONLY", "message": "演示工作区不支持此操作。"})
     keys = [f"ws:{ws.id}:llm", f"ws:{ws.id}:llm_registry", f"asr:{ws.id}", f"tts:{ws.id}"]
     if scope.is_owner:
         keys.extend(["llm", "llm_registry", BILLING_SETTING_KEY])

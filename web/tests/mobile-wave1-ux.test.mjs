@@ -175,7 +175,7 @@ test("SwipeCardDeck renders mono counter and updates active index when clicking 
   }
 });
 
-test("AuthGate switching from ?demo=1 back to personal strips demo query and switches activeWorkspace", async () => {
+test("AuthGate ignores ?demo=1 and keeps authenticated user on personal workspace with zero Demo banner", async () => {
   setLocale("zh-CN");
   let meHeaders = [];
   const env = setupEnv({
@@ -185,14 +185,6 @@ test("AuthGate switching from ?demo=1 back to personal strips demo query and swi
       const ws = init?.headers?.["X-Workspace"] || init?.headers?.get?.("X-Workspace") || localWorkspace();
       if (path.endsWith("/auth/me")) {
         meHeaders.push(ws);
-        if (ws === "demo") {
-          return Response.json({
-            authenticated: true,
-            account: { id: 1, display_name: "Lueyu", email: "lueyu@example.com" },
-            workspace: { id: 99, slug: "demo", name: "Demo", is_demo: true, kind: "demo" },
-            demo_readonly: true,
-          });
-        }
         return Response.json({
           authenticated: true,
           account: { id: 1, display_name: "Lueyu", email: "lueyu@example.com" },
@@ -209,16 +201,16 @@ test("AuthGate switching from ?demo=1 back to personal strips demo query and swi
 
   function Probe() {
     const loc = useLocation();
-    const { activeWorkspace } = useWorkspaceSession();
+    const { activeWorkspace, demoReadonly } = useWorkspaceSession();
     return h("div", {
       "data-testid": "auth-probe",
       "data-ws": activeWorkspace,
+      "data-demo": String(Boolean(demoReadonly)),
       "data-search": loc.search,
     });
   }
 
   try {
-    env.sessionStorage.setItem("cp-last-personal-ws", "personal");
     const router = createMemoryRouter(
       [{ path: "/chat", element: h(AuthGate, { hideTopSignOut: true }, h(Probe)) }],
       { initialEntries: ["/chat?demo=1"] },
@@ -230,24 +222,18 @@ test("AuthGate switching from ?demo=1 back to personal strips demo query and swi
       await new Promise((r) => setTimeout(r, 30));
     });
 
-    assert.equal(view.root.findByProps({ "data-testid": "auth-probe" }).props["data-ws"], "demo");
-    const returnBtn = view.root.findByProps({ "data-testid": "demo-return-personal-btn" });
-    await act(async () => {
-      returnBtn.props.onClick();
-      await new Promise((r) => setTimeout(r, 30));
-    });
-
     const probe = view.root.findByProps({ "data-testid": "auth-probe" });
-    assert.equal(probe.props["data-ws"], "personal", "Must switch activeWorkspace back to personal");
-    assert.equal(probe.props["data-search"], "", "Must strip ?demo=1 from URL");
+    assert.equal(probe.props["data-ws"], "personal", "Must stay on personal workspace even with ?demo=1");
+    assert.equal(probe.props["data-demo"], "false", "demoReadonly must always be false");
+    assert.equal(view.root.findAllByProps({ "data-testid": "demo-return-personal-btn" }).length, 0);
     assert.equal(localWorkspace(), "personal", "localWorkspace must stay personal");
-    assert.ok(meHeaders.includes("personal"), "Must refresh /auth/me under personal workspace");
+    assert.ok(meHeaders.includes("personal"), "Must fetch /auth/me under personal workspace");
   } finally {
     env.cleanup();
   }
 });
 
-test("InterviewShell mobile Quick Tools sheet exposes functional workspace switch, audio setup, edge sync, and root FeedbackDialog", async () => {
+test("InterviewShell mobile Quick Tools sheet omits workspace switcher/demo and exposes audio setup, edge sync, and FeedbackDialog", async () => {
   setLocale("zh-CN");
   const env = setupEnv({
     mobile: true,
@@ -281,9 +267,8 @@ test("InterviewShell mobile Quick Tools sheet exposes functional workspace switc
       moreBtn.props.onClick();
     });
 
-    assert.ok(view.root.findByProps({ "data-testid": "mobile-more-workspace-card" }));
-    assert.ok(view.root.findByProps({ "data-testid": "mobile-quick-switch-personal" }));
-    assert.ok(view.root.findByProps({ "data-testid": "mobile-quick-switch-demo" }));
+    assert.equal(view.root.findAllByProps({ "data-testid": "mobile-more-workspace-card" }).length, 0);
+    assert.equal(view.root.findAllByProps({ "data-testid": "mobile-quick-switch-demo" }).length, 0);
     assert.ok(view.root.findByProps({ "data-testid": "mobile-more-tts" }));
     assert.ok(view.root.findByProps({ "data-testid": "mobile-more-settings" }));
     assert.ok(view.root.findByProps({ "data-testid": "mobile-more-edge" }));

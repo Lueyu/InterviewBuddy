@@ -9,8 +9,8 @@ pre-release backup directory. NEVER rolls back PostgreSQL (all migrations obey E
 param(
     [Parameter(Mandatory = $true)][string]$InstallDir,
     [string]$BackupDir = '',
-    [string]$ScheduledTaskName = 'CareerPilotServer',
-    [int]$HealthPort = 8000,
+    [string]$ScheduledTaskName = 'CareerPilot',
+    [int]$HealthPort = 443,
     [switch]$DryRun,
     [switch]$SkipServiceRestart
 )

@@ -7,14 +7,12 @@ import {
   normalizeError,
   type SettingsOverview,
 } from "../api/client";
-import { useAppState } from "../components/AppState";
 import LanguageSelector from "../components/LanguageSelector";
 import { canInspectPromptDiagnostics, useWorkspaceSession } from "../components/WorkspaceLogin";
 import { useLocale } from "../i18n";
 import { useInterviewAppearance, type ThemePreference } from "./appearance";
 import { ErrorNotice, type ErrorLike } from "./kit/ErrorNotice";
 import { Icon, type IconName } from "./kit/Icon";
-import { ConfirmDialog } from "./kit/MotionFeedback";
 import { HardwareToggle, LiquidSegmented, TactileButton } from "./kit/TactileControls";
 import { useTactileSoundPreference } from "./kit/tactileFeedback";
 import { useIsMobile } from "./mobile/useMobileViewport";
@@ -119,18 +117,13 @@ function SettingsCard({
 }
 
 function AccountForm({ label }: { label: Label }) {
-  const { setWsOpen } = useAppState();
   const { canSignOut, signOut } = useWorkspaceSession();
   const [displayName, setDisplayName] = useState("");
   const [email, setEmail] = useState("");
-  const [workspaceSlug, setWorkspaceSlug] = useState("");
-  const [isDemoWorkspace, setIsDemoWorkspace] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState<ErrorLike>(null);
-  const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
-  const [confirmSlug, setConfirmSlug] = useState("");
   const mountedRef = useRef(true);
 
   useEffect(() => {
@@ -142,8 +135,6 @@ function AccountForm({ label }: { label: Label }) {
         if (!mountedRef.current) return;
         setDisplayName(value.account?.display_name ?? "");
         setEmail(value.account?.email ?? "");
-        setWorkspaceSlug(value.workspace?.slug ?? "");
-        setIsDemoWorkspace(Boolean(value.workspace?.is_demo));
         setLoaded(true);
       })
       .catch((reason) => {
@@ -185,7 +176,7 @@ function AccountForm({ label }: { label: Label }) {
       const url = URL.createObjectURL(archive);
       const anchor = document.createElement("a");
       anchor.href = url;
-      anchor.download = "interviewbuddy-workspace.json";
+      anchor.download = "interviewbuddy-account-export.json";
       anchor.click();
       setTimeout(() => URL.revokeObjectURL(url), 1_000);
     } catch (reason) {
@@ -195,45 +186,14 @@ function AccountForm({ label }: { label: Label }) {
     }
   }
 
-  async function confirmWorkspaceReset() {
-    if (!workspaceSlug || confirmSlug.trim() !== workspaceSlug) {
-      setError(
-        label(
-          `请先输入当前工作区标识「${workspaceSlug}」以确认清空。`,
-          `Enter workspace slug "${workspaceSlug}" to confirm deletion.`,
-        ),
-      );
-      setDeleteDialogOpen(false);
-      return;
-    }
-    setBusy(true);
-    setError(null);
-    setMessage("");
-    try {
-      await api.del("/settings/workspace", { confirm_slug: workspaceSlug });
-      if (!mountedRef.current) return;
-      setDeleteDialogOpen(false);
-      setConfirmSlug("");
-      setMessage(label("工作区已重置并清理。", "Workspace deleted."));
-      window.dispatchEvent(new Event("interview-context-changed"));
-    } catch (reason) {
-      if (mountedRef.current) {
-        setDeleteDialogOpen(false);
-        setError(normalizeError(reason));
-      }
-    } finally {
-      if (mountedRef.current) setBusy(false);
-    }
-  }
-
   return (
     <SettingsCard
-      title={label("个人资料与工作区管理", "Profile & workspace management")}
+      title={label("个人资料与数据", "Profile & data")}
       icon="user"
       sectionId="account"
       detail={label(
-        "管理个人显示资料、切换工作区、导出完整 JSON 数据或重置工作区。",
-        "Manage profile details, switch workspaces, export full JSON backups, or reset a workspace.",
+        "管理个人显示资料、导出完整 JSON 学习数据或退出登录。",
+        "Manage profile details, export full JSON backups, or sign out.",
       )}
     >
       <ErrorNotice error={error} />
@@ -253,13 +213,10 @@ function AccountForm({ label }: { label: Label }) {
           </label>
           <div className="ia-settings-actions">
             <TactileButton type="submit" variant="primary" disabled={busy}>
-              {label("保存账号", "Save account")}
-            </TactileButton>
-            <TactileButton variant="secondary" onClick={() => setWsOpen(true)}>
-              {label("管理工作区", "Manage workspaces")}
+              {label("保存资料", "Save profile")}
             </TactileButton>
             <TactileButton variant="secondary" onClick={() => void exportData()} disabled={busy}>
-              {label("导出工作区数据", "Export workspace data")}
+              {label("导出个人数据 (JSON)", "Export personal data (JSON)")}
             </TactileButton>
             {canSignOut && (
               <TactileButton variant="ghost" onClick={signOut}>
@@ -282,62 +239,14 @@ function AccountForm({ label }: { label: Label }) {
           </div>
         )
       )}
-
-      {loaded && workspaceSlug && !isDemoWorkspace && workspaceSlug !== "personal" && (
-        <div className="ia-settings-danger-zone" data-testid="workspace-reset-danger-zone">
-          <div className="ia-settings-danger-copy">
-            <strong>{label("危险操作：删除/重置工作区", "Danger zone: delete workspace")}</strong>
-            <p>
-              {label(
-                `输入当前工作区标识 ${workspaceSlug} 后可级联清空该空间全部本地数据（建议先导出 JSON 备份）。`,
-                `Type "${workspaceSlug}" to permanently delete this workspace (export JSON backup first).`,
-              )}
-            </p>
-          </div>
-          <div className="ia-settings-danger-controls">
-            <input
-              type="text"
-              value={confirmSlug}
-              onChange={(event) => setConfirmSlug(event.target.value)}
-              placeholder={workspaceSlug}
-              aria-label={label("确认工作区标识", "Confirm workspace slug")}
-            />
-            <TactileButton
-              variant="secondary"
-              size="sm"
-              disabled={busy || confirmSlug.trim() !== workspaceSlug}
-              onClick={() => setDeleteDialogOpen(true)}
-            >
-              {label("删除此工作区", "Delete workspace")}
-            </TactileButton>
-          </div>
-        </div>
-      )}
-
-      <ConfirmDialog
-        open={deleteDialogOpen}
-        title={label(`确认删除工作区「${workspaceSlug}」？`, `Delete workspace "${workspaceSlug}"?`)}
-        description={label(
-          "该操作将不可逆地清空此工作区下的对话、题库、记忆与报告。",
-          "This permanently deletes all sessions, questions, memories, and reports in this workspace.",
-        )}
-        confirmLabel={label("确认删除", "Delete")}
-        cancelLabel={label("取消", "Cancel")}
-        closeLabel={label("关闭对话框", "Close dialog")}
-        danger={true}
-        onCancel={() => setDeleteDialogOpen(false)}
-        onConfirm={() => void confirmWorkspaceReset()}
-      />
     </SettingsCard>
   );
 }
 
 function DiagnosticsCard({ label }: { label: Label }) {
-  const { account, isOwner, isDeveloper, accountTier, activeWorkspace } = useWorkspaceSession();
-  const canReadHealth = Boolean(isOwner) && activeWorkspace !== "demo";
-  const canReadTraces =
-    activeWorkspace !== "demo" &&
-    (isDeveloper || accountTier === "developer" || (account === null && isOwner));
+  const { isOwner, isDeveloper, accountTier } = useWorkspaceSession();
+  const canReadHealth = Boolean(isOwner);
+  const canReadTraces = Boolean(isOwner || isDeveloper || accountTier === "developer");
 
   const [health, setHealth] = useState<HealthState>(() =>
     canReadHealth ? { kind: "loading" } : { kind: "restricted" },
@@ -458,8 +367,8 @@ function DiagnosticsCard({ label }: { label: Label }) {
         {health.kind === "restricted" && (
           <p className="ia-diag-notice">
             {label(
-              "运行健康探测仅对本地所有者开放，当前演示或受限工作区已安全降级。",
-              "Runtime health probes are restricted to local owners and are hidden in demo or non-owner workspaces.",
+              "运行健康探测仅对本地所有者或开发者账号开放。",
+              "Runtime health probes are restricted to local owners or developer accounts.",
             )}
           </p>
         )}
@@ -529,8 +438,8 @@ function DiagnosticsCard({ label }: { label: Label }) {
         {traces.kind === "unavailable" && (
           <p className="ia-diag-notice">
             {label(
-              "当前工作区暂时无法读取执行追踪记录。",
-              "Recent execution traces are currently unavailable for this workspace.",
+              "当前暂时无法读取执行追踪记录。",
+              "Recent execution traces are currently unavailable.",
             )}
           </p>
         )}
@@ -572,21 +481,26 @@ function DiagnosticsCard({ label }: { label: Label }) {
           ) : (
             <p className="ia-diag-muted">
               {label(
-                "当前工作区暂无执行追踪记录。",
-                "No recent traces recorded in this workspace.",
+                "暂无执行追踪记录。",
+                "No recent traces recorded yet.",
               )}
             </p>
           ))}
       </div>
 
       <div className="ia-diag-otel-slot" data-slot="otel-export">
-        <span className="ia-diag-otel-tag cp-tabular">OpenTelemetry</span>
+        <span className="ia-diag-otel-tag cp-tabular">OpenTelemetry · RSI</span>
         <p>
           {label(
-            "OpenTelemetry 追踪接入位已预留，接入 OTel Exporter 后将在此展示跨度瀑布图与链路指标。",
-            "OpenTelemetry trace slot reserved — span waterfalls and exporter metrics will land here once an OTel Exporter is enabled.",
+            "全链路 Span 瀑布图、本地传输通道监控与 RSI 自进化闭环已整合至开发者控制台。",
+            "Full OTel span trees, local transport telemetry, and the RSI flywheel live in the Developer Console.",
           )}
         </p>
+        {isOwner && (
+          <Link to="/dev/telemetry" className="ia-secondary">
+            {label("打开开发者控制台 →", "Open Developer Console →")}
+          </Link>
+        )}
       </div>
     </SettingsCard>
   );
@@ -630,7 +544,7 @@ export default function InterviewSettings() {
   }> = [
     { id: "models", icon: "model", zh: "模型与多模态", en: "Models & Multimodal", zhMobile: "模型", enMobile: "Models" },
     { id: "appearance", icon: "settings", zh: "界面与偏好", en: "Appearance & Preferences", zhMobile: "外观", enMobile: "Look" },
-    { id: "account", icon: "user", zh: "账号与工作区", en: "Account & Workspaces", zhMobile: "账号", enMobile: "Account" },
+    { id: "account", icon: "user", zh: "账号与资料", en: "Account & Profile", zhMobile: "账号", enMobile: "Account" },
     ...(canInspectDiagnostics
       ? [{ id: "diagnostics" as const, icon: "chart" as const, zh: "系统诊断与开发者", en: "Diagnostics & Developer", zhMobile: "诊断", enMobile: "Diag" }]
       : []),
@@ -658,8 +572,8 @@ export default function InterviewSettings() {
         <h1>{label("设置", "Settings")}</h1>
         <p>
           {label(
-            "集中配置多模型连接池、界面偏好、本地账号工作区与运行诊断。",
-            "Configure your multi-model provider pool, appearance preferences, local account workspaces, and runtime diagnostics.",
+            "集中配置本地模型接入、界面偏好、个人账号安全与系统诊断。",
+            "Configure local models, appearance preferences, account security, and system diagnostics.",
           )}
         </p>
         <div className="ib-v5-pill-strip">

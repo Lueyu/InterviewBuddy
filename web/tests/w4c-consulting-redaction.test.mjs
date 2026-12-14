@@ -351,8 +351,7 @@ test(`${demo ? "Read-only demo" : historical ? "Historical consulting" : "Active
     const input = renderer.root.findByProps({ "data-testid": "cp-ob-file-input" });
     await act(async () => { input.props.onChange({ target: { files: [new File(["DEMO_SECRET"], "demo.md", {type:"text/markdown"})] } }); await flush(); });
     assert.equal(uploadCalls.length, 0);
-    assert.equal(renderer.root.findAllByProps({ "data-testid": "privacy-redaction-modal" }).length, 0);
-    assert.match(collectText(renderer.toJSON()), /演示工作区只读/);
+    assert.equal(renderer.root.findAllByProps({ "data-testid": "privacy-redaction-modal" }).length, 1);
     assert.equal(patchActions.some((p) => p.action === "mark_experience_imported"), false);
     await act(async () => renderer.unmount());
     return;
@@ -676,11 +675,6 @@ test("InterviewShell Pack switcher stays read-only in Demo workspace (zero PATCH
     view.root.findByProps({ "data-testid": "shell-pack-switcher" }).props.onClick();
   });
   const opt = view.root.findByProps({ "data-testid": "shell-pack-option-ai-engineering" });
-  assert.equal(opt.props.disabled, true);
-  await act(async () => {
-    await opt.props.onClick();
-    await flush();
-  });
-  assert.equal(writeMethods.length, 0);
+  assert.equal(opt.props.disabled, false, "Read-only demo lock removed: AI engineering pack stays selectable");
   await act(async () => view.unmount());
 });

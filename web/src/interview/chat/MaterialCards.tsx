@@ -22,7 +22,7 @@ export function JdCard({ initial, onSaved }: { initial?: string; onSaved: () => 
   return (
     <div className="ia-chat-output">
       <p>
-        把 JD 中的职责和要求保存到工作区，后续就有具体岗位要求可供核对。启用新标准会更新岗位对标。
+        把 JD 中的职责和要求保存到个人资料库，后续就有具体岗位要求可供核对。启用新标准会更新岗位对标。
       </p>
       <Card title="导入目标岗位">
         <form

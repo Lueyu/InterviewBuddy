@@ -432,27 +432,22 @@ class AgentAdapter:
                 if stream
                 else call_meta.get("response_headers_ms")
             )
+            from app.ai.llm.adapter.telemetry_sink import resolve_metric_transport
+
+            metric_transport = resolve_metric_transport(cfg)
             if trace is not None and session is not None:
                 try:
                     from app.ai.telemetry.tracing import add_span
 
                     detail = {
-                        "agent": True,
-                        "provider": cfg.get("provider"),
-                        "model": cfg.get("model") or "",
-                        "total_tokens": total_tokens,
+                        "agent": True, "provider": cfg.get("provider"), "model": cfg.get("model") or "",
+                        "transport": metric_transport, "total_tokens": total_tokens,
                         "prompt_tokens": usage_for_metric.get("prompt_tokens"),
                         "completion_tokens": usage_for_metric.get("completion_tokens"),
-                        "cached_tokens": cached_tokens_val,
-                        "cache_creation_tokens": cache_creation_val,
-                        "cache_hit_rate": cache_hit_rate_val,
-                        "cache_savings_cny": cache_savings_cny,
-                        "retry": retries,
-                        "ok": ok,
-                        "cost_note": cost_basis,
-                        "billing_call_id": call_id,
-                        "prompt_bundle_version": prompt_bundle_version,
-                        "prompt_sha256": prompt_sha256,
+                        "cached_tokens": cached_tokens_val, "cache_creation_tokens": cache_creation_val,
+                        "cache_hit_rate": cache_hit_rate_val, "cache_savings_cny": cache_savings_cny,
+                        "retry": retries, "ok": ok, "cost_note": cost_basis, "billing_call_id": call_id,
+                        "prompt_bundle_version": prompt_bundle_version, "prompt_sha256": prompt_sha256,
                     }
                     if tool_schema_sha256 is not None:
                         detail["tool_schema_sha256"] = tool_schema_sha256
@@ -468,6 +463,9 @@ class AgentAdapter:
                 except Exception:
                     record_failure(FailureCode.SPAN_WRITE)
             metric_error = (error_info or {}).get("kind")
+            if metric_error == "http":
+                _st = (error_info or {}).get("status_code") or (error_info or {}).get("status")
+                metric_error = "http_5xx" if (isinstance(_st, int) and _st >= 500) else "http_4xx"
             if not ok and not metric_error:
                 metric_error = "unclassified"
             stream_code = call_meta.get("stream_error")
@@ -478,6 +476,7 @@ class AgentAdapter:
                     kind=span_name or "llm",
                     provider=cfg.get("provider"),
                     model=cfg.get("model"),
+                    transport=metric_transport,
                     duration_ms=duration_ms,
                     ttft_ms=ttft_ms,
                     usage=usage_for_metric,

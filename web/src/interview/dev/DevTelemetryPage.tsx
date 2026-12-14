@@ -12,18 +12,22 @@ import {
   type OpsRecentCall,
   type OpsSummaryData,
   type RsiExperimentStatus,
+  type RsiLedgerData,
   type RsiOverviewData,
 } from "../../api/devTelemetry";
+import { evalTelemetryApi, type EvalFeedbackSnapshot } from "../../api/evalTelemetry";
+import GenAISpanTree, { type OTelSpanNode } from "../../components/observability/GenAISpanTree";
+import { useOptionalInterviewAppearance } from "../appearance";
 import { BrandEmblem } from "../kit/BrandEmblem";
 import { EvalConsoleTab } from "./EvalConsoleTab";
-import { RsiLabTab } from "./RsiLabTab";
+import { RsiLabTab, type RsiCreatePayload } from "./RsiLabTab";
 import { TrajectoryReplayTab } from "./TrajectoryReplayTab";
 import "./devTelemetry.css";
 
-type DevTab = "overview" | "repro" | "trajectory" | "rsi" | "health" | "eval";
+type DevTab = "overview" | "rsi" | "repro" | "trajectory" | "eval";
 type ReproLayerTab = "all" | "input" | "raw_output" | "validation" | "context";
 
-const WINDOW_OPTIONS = [7, 14, 30, 90] as const;
+const WINDOW_OPTIONS = [1, 7, 14, 30] as const;
 
 const BATCH_SLICE_OPTIONS = [
   { key: "kpi", label: "性能 KPI (TTFT/P95/KV-Cache)" },
@@ -32,8 +36,7 @@ const BATCH_SLICE_OPTIONS = [
   { key: "funnel", label: "出卷质量漏斗" },
   { key: "errors", label: "高频报错与失败字段" },
   { key: "repairs", label: "规范化自动修复" },
-  { key: "models", label: "分模型 / Prompt 矩阵" },
-  { key: "billing", label: "计费超额明细" },
+  { key: "models", label: "分模型 / Transport 矩阵" },
   { key: "samples", label: "代表性脱敏样本" },
 ] as const;
 
@@ -41,7 +44,6 @@ const PROMPT_TEMPLATES: { id: ExportTemplateId; label: string }[] = [
   { id: "optimize_prompt", label: "优化 Prompt" },
   { id: "fix_bug", label: "定位 Bug" },
   { id: "perf_review", label: "性能调优" },
-  { id: "billing_audit", label: "计费审计" },
 ];
 
 const REPRO_LAYER_OPTIONS = [
@@ -50,6 +52,20 @@ const REPRO_LAYER_OPTIONS = [
   { key: "validation", label: "L3 校验与修复 Diff" },
   { key: "context", label: "L4 阶段/日志上下文" },
 ] as const;
+
+const TRANSPORT_LABELS: Record<string, string> = {
+  browser_local: "浏览器本地 BYOK",
+  edge_daemon: "Edge Daemon WSS",
+  self_hosted_db: "自部署库内密钥",
+  server_env: "服务端环境兜底",
+};
+
+const FEEDBACK_SOURCE_LABELS: Record<string, string> = {
+  global_feedback: "全局反馈",
+  exam_ambiguity: "题目歧义",
+  chat_dislike: "伴学点踩",
+  chat_like: "伴学点赞",
+};
 
 function fmtMs(val: number | null | undefined): string {
   if (val === null || val === undefined || !Number.isFinite(val)) return "--";
@@ -67,9 +83,11 @@ function fmtNum(val: number | null | undefined): string {
   return val.toLocaleString("en-US");
 }
 
-function fmtCny(val: number | null | undefined): string {
-  if (val === null || val === undefined || !Number.isFinite(val)) return "--";
-  return `¥${val.toFixed(4)}`;
+function fmtTokens(val: number | null | undefined): string {
+  if (val === null || val === undefined || !Number.isFinite(val)) return "0";
+  if (val >= 1_000_000) return `${(val / 1_000_000).toFixed(2)}M`;
+  if (val >= 1000) return `${(val / 1000).toFixed(1)}k`;
+  return String(Math.round(val));
 }
 
 function fmtShortTime(iso: string | null | undefined): string {
@@ -97,9 +115,19 @@ function userActionLabel(action: string | null): string | null {
 }
 
 function outcomeBadgeClass(outcome: string): string {
-  if (outcome === "ai_first_pass" || outcome === "ai_repaired_pass" || outcome === "ai_repair_pass") return "is-ok";
+  if (outcome === "ai_first_pass" || outcome === "ai_repaired_pass" || outcome === "ai_repair_pass") {
+    return "is-ok";
+  }
   if (outcome === "bank_fallback_pass" || outcome === "overrun") return "is-warn";
   return "is-err";
+}
+
+function feedbackStatusClass(status: string): string {
+  const s = status.toUpperCase();
+  if (s === "RESOLVED" || s === "PROMOTED") return "is-ok";
+  if (s === "DISMISSED") return "";
+  if (s === "IN_PROGRESS" || s === "TRIAGED") return "is-cyan";
+  return "is-warn";
 }
 
 function triggerBlobDownload(blob: Blob, filename: string): void {
@@ -126,7 +154,53 @@ async function copyText(text: string): Promise<boolean> {
   return false;
 }
 
+function CalibrationCompassDoodle() {
+  return (
+    <svg
+      className="cp-dev-masthead-doodle"
+      width="84"
+      height="54"
+      viewBox="0 0 84 54"
+      fill="none"
+      aria-hidden="true"
+    >
+      <path
+        d="M12 42 C 26 18, 58 18, 72 42"
+        stroke="currentColor"
+        strokeWidth="1.35"
+        strokeLinecap="round"
+        strokeDasharray="3 3"
+      />
+      <circle cx="42" cy="36" r="11" stroke="currentColor" strokeWidth="1.35" />
+      <path
+        d="M42 14 L42 25 M42 36 L55 24 M34 45 L50 45"
+        stroke="currentColor"
+        strokeWidth="1.35"
+        strokeLinecap="round"
+      />
+      <circle cx="42" cy="36" r="2.2" fill="currentColor" />
+    </svg>
+  );
+}
+
 export default function DevTelemetryPage() {
+  const appearance = useOptionalInterviewAppearance();
+  const [localDark, setLocalDark] = useState<boolean>(() => {
+    if (typeof document !== "undefined") {
+      return document.documentElement?.dataset?.theme === "dark";
+    }
+    return false;
+  });
+  const isDark = appearance ? appearance.dark : localDark;
+
+  const toggleDevTheme = useCallback(() => {
+    const nextDark = !isDark;
+    setLocalDark(nextDark);
+    if (appearance?.setPreference) {
+      appearance.setPreference(nextDark ? "dark" : "light");
+    }
+  }, [appearance, isDark]);
+
   const [tab, setTab] = useState<DevTab>("overview");
   const [days, setDays] = useState<number>(14);
   const [modelFilter, setModelFilter] = useState<string>("all");
@@ -138,12 +212,29 @@ export default function DevTelemetryPage() {
   const [httpErrors, setHttpErrors] = useState<OpsHttpErrorsData | null>(null);
   const [alerts, setAlerts] = useState<OpsAlertsData | null>(null);
   const [recentCalls, setRecentCalls] = useState<OpsRecentCall[]>([]);
-  const [rsiOverview, setRsiOverview] = useState<RsiOverviewData | null>(null);
-  const [evalBadgeCount, setEvalBadgeCount] = useState<number>(0);
   const [loading, setLoading] = useState<boolean>(false);
   const [loadError, setLoadError] = useState<string | null>(null);
 
-  // Batch Agent Export Workbench state (View 1 Right Panel)
+  // Inline OTel Span Drawer for clicked recent call
+  const [activeTraceId, setActiveTraceId] = useState<string | null>(null);
+  const [traceLoading, setTraceLoading] = useState<boolean>(false);
+  const [traceDetail, setTraceDetail] = useState<{
+    shortCode?: string;
+    otelTraceId?: string | null;
+    durationMs?: number | null;
+    spans: OTelSpanNode[];
+  } | null>(null);
+  const [subTabRefreshNonce, setSubTabRefreshNonce] = useState<number>(0);
+
+  // Lazy RSI tab state
+  const [rsiOverview, setRsiOverview] = useState<RsiOverviewData | null>(null);
+  const [rsiLedger, setRsiLedger] = useState<RsiLedgerData | null>(null);
+  const [rsiLoading, setRsiLoading] = useState<boolean>(false);
+
+  // Eval badge count (updated when Eval tab mounts)
+  const [evalBadgeCount, setEvalBadgeCount] = useState<number>(0);
+
+  // Batch Agent Export Workbench state
   const [selectedSlices, setSelectedSlices] = useState<string[]>(() =>
     BATCH_SLICE_OPTIONS.map((o) => o.key),
   );
@@ -151,7 +242,7 @@ export default function DevTelemetryPage() {
   const [batchPreview, setBatchPreview] = useState<string | null>(null);
   const [exportBusy, setExportBusy] = useState<boolean>(false);
 
-  // View 2 Repro Workbench state
+  // Diagnostics & User Feedback Triage tab state
   const [diagCategory, setDiagCategory] = useState<string>("all");
   const [diagOutcome, setDiagOutcome] = useState<string>("all");
   const [diagSearch, setDiagSearch] = useState<string>("");
@@ -162,7 +253,12 @@ export default function DevTelemetryPage() {
   const [detailLoading, setDetailLoading] = useState<boolean>(false);
   const [activeLayerTab, setActiveLayerTab] = useState<ReproLayerTab>("validation");
 
-  // Single-incident Agent Repro Bundle Builder state (View 2 Right Panel)
+  const [feedbackStatusFilter, setFeedbackStatusFilter] = useState<string>("all");
+  const [feedbackItems, setFeedbackItems] = useState<EvalFeedbackSnapshot[]>([]);
+  const [feedbackLoading, setFeedbackLoading] = useState<boolean>(false);
+  const [busyFeedbackId, setBusyFeedbackId] = useState<number | null>(null);
+
+  // Single-incident Agent Repro Bundle Builder state
   const [exportLayers, setExportLayers] = useState<string[]>(() =>
     REPRO_LAYER_OPTIONS.map((o) => o.key),
   );
@@ -179,98 +275,118 @@ export default function DevTelemetryPage() {
     }, 2600);
   }, []);
 
-  const loadOverviewData = useCallback(async () => {
+  // 1. Overview & Health loader (runs on Overview tab or window/model change)
+  const loadOverview = useCallback(async () => {
     setLoading(true);
     setLoadError(null);
     try {
-      const [sumRes, anaRes, healthRes, httpErrRes, alertsRes, recentRes, rsiRes] = await Promise.all([
+      const [sumRes, anaRes, healthRes, errRes, alertRes, recentRes] = await Promise.all([
         devTelemetryApi.summary(days),
-        devTelemetryApi.analytics({ days, model: modelFilter }),
+        devTelemetryApi.analytics({ days, model: modelFilter === "all" ? undefined : modelFilter }),
         devTelemetryApi.health(),
-        devTelemetryApi.httpErrors().catch(() => null),
-        devTelemetryApi.alerts().catch(() => null),
-        devTelemetryApi.recentCalls(60).catch(() => ({ items: [] })),
-        devTelemetryApi.rsiOverview(days).catch(() => null),
+        devTelemetryApi.httpErrors(),
+        devTelemetryApi.alerts(),
+        devTelemetryApi.recentCalls(40),
       ]);
       setSummary(sumRes);
       setAnalytics(anaRes);
       setHealth(healthRes);
-      setHttpErrors(httpErrRes);
-      setAlerts(alertsRes);
+      setHttpErrors(errRes);
+      setAlerts(alertRes);
       setRecentCalls(recentRes.items ?? []);
-      setRsiOverview(rsiRes);
     } catch (err) {
-      setLoadError(err instanceof Error ? err.message : "加载遥测数据失败");
+      setLoadError(err instanceof Error ? err.message : "加载开发者遥测失败，请确认管理员会话状态。");
     } finally {
       setLoading(false);
     }
   }, [days, modelFilter]);
 
-  const handleRsiTransition = useCallback(
-    async (expId: number, targetStatus: RsiExperimentStatus, reason?: string) => {
-      try {
-        await devTelemetryApi.transitionRsiExperiment(expId, {
-          target_status: targetStatus,
-          reason,
-        });
-        showToast(
-          targetStatus === "ROLLED_BACK"
-            ? `实验 #${expId} 已回滚`
-            : `实验 #${expId} 状态已更新为 ${targetStatus}`,
-        );
-        const refreshed = await devTelemetryApi.rsiOverview(days).catch(() => null);
-        if (refreshed) setRsiOverview(refreshed);
-      } catch (err) {
-        showToast(err instanceof Error ? err.message : "实验状态切换失败");
-      }
-    },
-    [days, showToast],
-  );
+  useEffect(() => {
+    if (tab === "overview") {
+      void loadOverview();
+    }
+  }, [tab, loadOverview]);
 
-  const loadDiagnosticsList = useCallback(async () => {
+  // 2. Lazy RSI Flywheel loader
+  const loadRsi = useCallback(async () => {
+    setRsiLoading(true);
+    try {
+      const [ov, lg] = await Promise.all([
+        devTelemetryApi.rsiOverview(days),
+        devTelemetryApi.rsiLedger(30).catch(() => null),
+      ]);
+      setRsiOverview(ov);
+      if (lg) setRsiLedger(lg);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "加载 RSI 闭环数据失败");
+    } finally {
+      setRsiLoading(false);
+    }
+  }, [days, showToast]);
+
+  useEffect(() => {
+    if (tab === "rsi") {
+      void loadRsi();
+    }
+  }, [tab, loadRsi]);
+
+  // 3. Lazy Diagnostics + User Feedback Triage loader
+  const loadDiagnostics = useCallback(async () => {
     try {
       const res = await devTelemetryApi.listDiagnostics({
         days,
-        category: diagCategory,
-        outcome: diagOutcome,
-        model: modelFilter,
+        category: diagCategory === "all" ? undefined : diagCategory,
+        outcome: diagOutcome === "all" ? undefined : diagOutcome,
+        model: modelFilter === "all" ? undefined : modelFilter,
         search: diagSearch.trim() || undefined,
         limit: 80,
       });
       setDiagList(res.items ?? []);
       setDiagTotal(res.total ?? 0);
       setSelectedDiagId((cur) => {
-        if (cur && res.items.some((it) => it.id === cur)) return cur;
-        return res.items[0]?.id ?? null;
+        if (cur && res.items?.some((it) => it.id === cur)) return cur;
+        return res.items?.[0]?.id ?? null;
       });
     } catch {
-      /* Handled by overview error banner */
+      /* non-fatal */
     }
   }, [days, diagCategory, diagOutcome, modelFilter, diagSearch]);
 
-  useEffect(() => {
-    void loadOverviewData();
-  }, [loadOverviewData]);
+  const loadFeedbackSnapshots = useCallback(async () => {
+    setFeedbackLoading(true);
+    try {
+      const res = await evalTelemetryApi.listFeedbackSnapshots({
+        status: feedbackStatusFilter,
+        limit: 40,
+      });
+      setFeedbackItems(res.items ?? []);
+    } catch {
+      /* non-fatal */
+    } finally {
+      setFeedbackLoading(false);
+    }
+  }, [feedbackStatusFilter]);
 
   useEffect(() => {
-    void loadDiagnosticsList();
-  }, [loadDiagnosticsList]);
+    if (tab === "repro") {
+      void loadDiagnostics();
+      void loadFeedbackSnapshots();
+    }
+  }, [tab, loadDiagnostics, loadFeedbackSnapshots]);
 
+  // Load selected diagnostic detail
   useEffect(() => {
-    if (!selectedDiagId) {
+    if (tab !== "repro" || !selectedDiagId) {
       setSelectedDetail(null);
-      setSinglePreview(null);
       return;
     }
     let active = true;
     setDetailLoading(true);
+    setSinglePreview(null);
     void devTelemetryApi
       .getDiagnosticDetail(selectedDiagId)
-      .then((detail) => {
-        if (active) {
-          setSelectedDetail(detail);
-          setSinglePreview(null);
-        }
+      .then((res) => {
+        if (active) setSelectedDetail(res);
       })
       .catch(() => {
         if (active) setSelectedDetail(null);
@@ -281,209 +397,253 @@ export default function DevTelemetryPage() {
     return () => {
       active = false;
     };
-  }, [selectedDiagId]);
+  }, [tab, selectedDiagId]);
 
-  const availableModels = useMemo(() => {
-    const set = new Set<string>();
-    for (const m of analytics?.available_models ?? []) set.add(m);
-    for (const m of summary?.agent.by_model ?? []) set.add(m.model);
-    return Array.from(set).sort();
-  }, [analytics, summary]);
+  // Open inline OTel Span Tree for a recent call
+  const handleInspectCallTrace = useCallback(
+    async (traceRef: string) => {
+      if (activeTraceId === traceRef) {
+        setActiveTraceId(null);
+        setTraceDetail(null);
+        return;
+      }
+      setActiveTraceId(traceRef);
+      setTraceLoading(true);
+      try {
+        const res = await devTelemetryApi.getTraceDetail(traceRef);
+        setTraceDetail({
+          shortCode: res.short_code,
+          otelTraceId: res.otel_trace_id,
+          durationMs: res.duration_ms,
+          spans: (res.spans ?? []) as OTelSpanNode[],
+        });
+      } catch (err) {
+        setTraceDetail(null);
+        showToast(err instanceof Error ? err.message : "加载 OTel 追踪树失败");
+      } finally {
+        setTraceLoading(false);
+      }
+    },
+    [activeTraceId, showToast],
+  );
 
-  const includeParam = useMemo(() => selectedSlices.join(","), [selectedSlices]);
-  const layersParam = useMemo(() => exportLayers.join(","), [exportLayers]);
+  // RSI Experiment mutations
+  const handleRsiTransition = useCallback(
+    async (expId: number, targetStatus: RsiExperimentStatus, reason?: string) => {
+      try {
+        await devTelemetryApi.transitionRsiExperiment(expId, {
+          target_status: targetStatus,
+          reason,
+        });
+        showToast(`实验 #${expId} 状态已切换为 ${targetStatus}`);
+        await loadRsi();
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : "实验状态流转失败");
+      }
+    },
+    [loadRsi, showToast],
+  );
 
-  const originBase =
-    typeof window !== "undefined" && window.location?.origin
-      ? window.location.origin
-      : "https://your-server";
+  const handleRsiCreate = useCallback(
+    async (payload: RsiCreatePayload) => {
+      await devTelemetryApi.createRsiExperiment(payload);
+      showToast(`已创建实验草稿：${payload.slug}`);
+      await loadRsi();
+    },
+    [loadRsi, showToast],
+  );
 
-  const batchCurlCmd = useMemo(() => {
-    const path = devTelemetryApi.buildBatchExportUrl({
-      format: "markdown",
-      days,
-      include: includeParam,
-      template: exportTemplate,
-      model: modelFilter,
-    });
-    return `curl -sS -H "X-Api-Token: $INTERVIEWBUDDY_OWNER_TOKEN" "${originBase}${path}" -o telemetry-brief.md`;
-  }, [originBase, days, includeParam, exportTemplate, modelFilter]);
+  const handleCopyRsiPullCommand = useCallback(async () => {
+    const cmd = `python scripts/rsi/rsi_cli.py pull --days ${days}`;
+    const ok = await copyText(cmd);
+    showToast(ok ? "已复制 rsi_cli pull 命令" : cmd);
+  }, [days, showToast]);
 
-  const singleCurlCmd = useMemo(() => {
-    if (!selectedDiagId) return "";
-    const path = devTelemetryApi.buildSingleExportUrl(selectedDiagId, {
-      format: "markdown",
-      layers: layersParam,
-      include_similar: includeSimilar,
-      include_prompt: includePrompt,
-    });
-    return `curl -sS -H "X-Api-Token: $INTERVIEWBUDDY_OWNER_TOKEN" "${originBase}${path}" -o diag-${selectedDiagId}.md`;
-  }, [originBase, selectedDiagId, layersParam, includeSimilar, includePrompt]);
+  // Feedback triage mutations
+  const handleResolveFeedback = useCallback(
+    async (snapshotId: number, nextStatus: "RESOLVED" | "DISMISSED") => {
+      setBusyFeedbackId(snapshotId);
+      try {
+        const updated = await evalTelemetryApi.patchFeedbackSnapshot(snapshotId, {
+          status: nextStatus,
+          resolved_note:
+            nextStatus === "RESOLVED"
+              ? "Marked resolved from Developer Console"
+              : "Dismissed from Developer Console",
+        });
+        setFeedbackItems((prev) =>
+          prev.map((item) => (item.id === snapshotId ? { ...item, ...updated } : item)),
+        );
+        showToast(nextStatus === "RESOLVED" ? `反馈 #${snapshotId} 已标记处理` : `反馈 #${snapshotId} 已忽略`);
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : "更新反馈状态失败");
+      } finally {
+        setBusyFeedbackId(null);
+      }
+    },
+    [showToast],
+  );
 
-  function toggleSlice(key: string) {
+  // Batch & Single Agent Export handlers
+  const toggleSlice = (key: string) => {
     setSelectedSlices((prev) =>
-      prev.includes(key) ? (prev.length > 1 ? prev.filter((k) => k !== key) : prev) : [...prev, key],
+      prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key],
     );
-  }
+  };
 
-  function toggleExportLayer(key: string) {
+  const toggleLayer = (key: string) => {
     setExportLayers((prev) =>
-      prev.includes(key) ? (prev.length > 1 ? prev.filter((k) => k !== key) : prev) : [...prev, key],
+      prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key],
     );
-  }
+  };
 
-  async function handleCopyBatchMarkdown() {
+  const handleCopyBatchMd = async () => {
     setExportBusy(true);
     try {
-      const md = await devTelemetryApi.exportBundleText({
+      const text = await devTelemetryApi.exportBundleText({
         format: "markdown",
         days,
-        include: includeParam,
+        include: selectedSlices.join(","),
         template: exportTemplate,
-        model: modelFilter,
+        model: modelFilter === "all" ? undefined : modelFilter,
       });
-      setBatchPreview(md);
-      const copied = await copyText(md);
-      showToast(copied ? "已复制脱敏 Agent Prompt (Markdown)" : "已生成预览，请手动复制");
+      setBatchPreview(text);
+      const ok = await copyText(text);
+      showToast(ok ? "已复制批量 Agent 诊断 Prompt (Markdown)" : "已生成 Markdown 预览");
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "导出失败");
     } finally {
       setExportBusy(false);
     }
-  }
+  };
 
-  async function handleDownloadBatchJson() {
+  const handleDownloadBatchJson = async () => {
     setExportBusy(true);
     try {
       const blob = await devTelemetryApi.exportBundleBlob({
         format: "json",
         days,
-        include: includeParam,
+        include: selectedSlices.join(","),
         template: exportTemplate,
-        model: modelFilter,
+        model: modelFilter === "all" ? undefined : modelFilter,
       });
       triggerBlobDownload(blob, `interviewbuddy-telemetry-${days}d.json`);
-      showToast("已开始下载脱敏 JSON 诊断包");
+      showToast("已下载结构化遥测 JSON");
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "下载 JSON 失败");
     } finally {
       setExportBusy(false);
     }
-  }
+  };
 
-  async function handleSingleExport(fmt: "markdown" | "json" | "pytest", copyOnly: boolean) {
+  const handleCopySingleExport = async (format: "markdown" | "pytest") => {
     if (!selectedDiagId) return;
     setExportBusy(true);
     try {
-      if (copyOnly) {
-        const text = await devTelemetryApi.exportSingleText(selectedDiagId, {
-          format: fmt,
-          layers: layersParam,
-          include_similar: includeSimilar,
-          include_prompt: includePrompt,
-        });
-        setSinglePreview(text);
-        const copied = await copyText(text);
-        showToast(
-          copied
-            ? fmt === "pytest"
-              ? "已复制 pytest 回归测试脚本"
-              : fmt === "json"
-                ? "已复制脱敏复现 JSON"
-                : "已复制单条复现 Agent Prompt"
-            : "已生成复现预览",
-        );
-      } else {
-        const blob = await devTelemetryApi.exportSingleBlob(selectedDiagId, {
-          format: fmt,
-          layers: layersParam,
-          include_similar: includeSimilar,
-          include_prompt: includePrompt,
-        });
-        const ext = fmt === "pytest" ? "py" : fmt === "json" ? "json" : "md";
-        triggerBlobDownload(blob, `diag-${selectedDiagId}-repro.${ext}`);
-        showToast(`已下载 diag-${selectedDiagId}-repro.${ext}`);
-      }
+      const text = await devTelemetryApi.exportSingleText(selectedDiagId, {
+        format,
+        layers: exportLayers.join(","),
+        include_similar: includeSimilar,
+        include_prompt: includePrompt,
+      });
+      setSinglePreview(text);
+      const ok = await copyText(text);
+      showToast(
+        ok
+          ? format === "pytest"
+            ? "已复制 Pytest 复现骨架"
+            : `已复制 Diagnostic #${selectedDiagId} 复现包`
+          : "已生成复现预览",
+      );
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "单条导出失败");
     } finally {
       setExportBusy(false);
     }
-  }
+  };
 
-  function jumpToReproFilter(filter: { category?: string; outcome?: string; search?: string }) {
-    if (filter.category) setDiagCategory(filter.category);
-    if (filter.outcome) setDiagOutcome(filter.outcome);
-    if (filter.search !== undefined) setDiagSearch(filter.search);
-    setTab("repro");
-  }
+  const handleDownloadSingleJson = async () => {
+    if (!selectedDiagId) return;
+    setExportBusy(true);
+    try {
+      const blob = await devTelemetryApi.exportSingleBlob(selectedDiagId, {
+        format: "json",
+        layers: exportLayers.join(","),
+        include_similar: includeSimilar,
+        include_prompt: includePrompt,
+      });
+      triggerBlobDownload(blob, `diagnostic-${selectedDiagId}-repro.json`);
+      showToast(`已下载 Diagnostic #${selectedDiagId} JSON`);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "下载失败");
+    } finally {
+      setExportBusy(false);
+    }
+  };
 
-  const funnel = analytics?.exam_funnel;
-  const agent = summary?.agent;
-  const maxDailyTotal = Math.max(
-    1,
-    ...(funnel?.daily_trend ?? []).map((d) => d.total),
+  // Normalized Business Active Users (FIX BUG-1: support both `users.{active_1d,...}` and legacy `active_users.{dau,...}`)
+  const activeUsers = useMemo(() => {
+    const u = summary?.business?.users;
+    const legacy = summary?.business?.active_users;
+    return {
+      dau: u?.active_1d ?? legacy?.dau ?? 0,
+      wau: u?.active_7d ?? legacy?.wau ?? 0,
+      mau: u?.active_30d ?? legacy?.mau ?? 0,
+      total: u?.total ?? 0,
+    };
+  }, [summary]);
+
+  // Normalized HTTP Error Total (FIX BUG-2)
+  const httpErrorTotal = useMemo(() => {
+    if (!httpErrors) return 0;
+    if (typeof httpErrors.total === "number") return httpErrors.total;
+    if (httpErrors.by_status && typeof httpErrors.by_status === "object") {
+      return Object.values(httpErrors.by_status).reduce(
+        (acc, v) => acc + (typeof v === "number" ? v : 0),
+        0,
+      );
+    }
+    return 0;
+  }, [httpErrors]);
+
+  const availableModels = useMemo(() => {
+    const set = new Set<string>();
+    for (const m of analytics?.available_models ?? []) set.add(m);
+    for (const row of summary?.agent?.by_model ?? []) set.add(row.model);
+    return Array.from(set).sort();
+  }, [analytics, summary]);
+
+  const newFeedbackCount = useMemo(
+    () => feedbackItems.filter((f) => f.status === "NEW").length,
+    [feedbackItems],
   );
 
+  const funnel = analytics?.exam_funnel;
+  const funnelTotal = Math.max(1, funnel?.total ?? 0);
+  const edgeFleet = health?.edge_fleet;
+  const rsiJudgeHealth = health?.rsi_judge;
+
   return (
-    <div className="cp-dev-shell" data-testid="dev-telemetry-page">
+    <div
+      className="cp-dev-shell"
+      data-testid="dev-telemetry-page"
+      data-dev-theme={isDark ? "dark" : "light"}
+    >
+      {/* 52px Editorial Topbar */}
       <header className="cp-dev-topbar">
         <div className="cp-dev-topbar-left">
+          <Link to="/chat" className="cp-dev-back-link" data-testid="dev-back-to-workbench">
+            ← 返回工作台
+          </Link>
           <div className="cp-dev-brand">
-            <BrandEmblem size={24} />
-            <span>InterviewBuddy Dev Telemetry</span>
+            <BrandEmblem size={22} />
+            <h1 className="cp-dev-brand-title">开发者控制台</h1>
           </div>
-          <span className="cp-dev-owner-badge">OWNER ONLY</span>
-          <span className="cp-dev-path-tag">/dev/telemetry</span>
-
-          <nav className="cp-dev-nav-tabs" aria-label="开发者视图切换">
-            <button
-              type="button"
-              className={`cp-dev-nav-tab${tab === "overview" ? " is-active" : ""}`}
-              data-testid="dev-tab-overview"
-              onClick={() => setTab("overview")}
-            >
-              总览与性能指标
-            </button>
-            <button
-              type="button"
-              className={`cp-dev-nav-tab${tab === "repro" ? " is-active" : ""}`}
-              data-testid="dev-tab-repro"
-              onClick={() => setTab("repro")}
-            >
-              报错复现与诊断 ({diagTotal})
-            </button>
-            <button
-              type="button"
-              className={`cp-dev-nav-tab${tab === "trajectory" ? " is-active" : ""}`}
-              data-testid="dev-tab-trajectory"
-              onClick={() => setTab("trajectory")}
-            >
-              轨迹回放与分叉
-            </button>
-            <button
-              type="button"
-              className={`cp-dev-nav-tab${tab === "rsi" ? " is-active" : ""}`}
-              data-testid="dev-tab-rsi"
-              onClick={() => setTab("rsi")}
-            >
-              RSI 实验台 ({rsiOverview?.experiments?.length ?? 0})
-            </button>
-            <button
-              type="button"
-              className={`cp-dev-nav-tab${tab === "health" ? " is-active" : ""}`}
-              data-testid="dev-tab-health"
-              onClick={() => setTab("health")}
-            >
-              系统健康与服务
-            </button>
-            <button
-              type="button"
-              className={`cp-dev-nav-tab${tab === "eval" ? " is-active" : ""}`}
-              data-testid="dev-tab-eval"
-              onClick={() => setTab("eval")}
-            >
-              全栈测评与缺陷单{evalBadgeCount > 0 ? ` (${evalBadgeCount})` : ""}
-            </button>
-          </nav>
+          <span className="cp-dev-owner-badge">Owner · Local BYOK · RSI</span>
         </div>
 
         <div className="cp-dev-topbar-right">
-          <div className="cp-dev-window-group" role="group" aria-label="统计时间窗口">
+          <div className="cp-dev-window-group" role="group" aria-label="统计窗口">
             {WINDOW_OPTIONS.map((w) => (
               <button
                 key={w}
@@ -491,516 +651,634 @@ export default function DevTelemetryPage() {
                 className={`cp-dev-window-btn cp-dev-tabular${days === w ? " is-active" : ""}`}
                 onClick={() => setDays(w)}
               >
-                {w}D
+                {w === 1 ? "24h" : `${w}d`}
               </button>
             ))}
           </div>
 
-          <select
-            className="cp-dev-select"
-            aria-label="按模型筛选"
-            value={modelFilter}
-            onChange={(e) => setModelFilter(e.target.value)}
-          >
-            <option value="all">全部模型</option>
-            {availableModels.map((m) => (
-              <option key={m} value={m}>
-                {m}
-              </option>
-            ))}
-          </select>
+          {availableModels.length > 0 && (
+            <select
+              className="cp-dev-select"
+              aria-label="按模型筛选"
+              value={modelFilter}
+              onChange={(e) => setModelFilter(e.target.value)}
+            >
+              <option value="all">全部模型</option>
+              {availableModels.map((m) => (
+                <option key={m} value={m}>
+                  {m}
+                </option>
+              ))}
+            </select>
+          )}
 
           <button
             type="button"
             className="cp-dev-btn"
-            disabled={loading}
+            disabled={loading || rsiLoading}
             onClick={() => {
-              void loadOverviewData();
-              void loadDiagnosticsList();
+              if (tab === "overview") void loadOverview();
+              else if (tab === "rsi") void loadRsi();
+              else if (tab === "repro") {
+                void loadDiagnostics();
+                void loadFeedbackSnapshots();
+              } else {
+                setSubTabRefreshNonce((n) => n + 1);
+              }
             }}
           >
-            {loading ? "刷新中…" : "刷新"}
+            {loading || rsiLoading ? "刷新中…" : "刷新"}
           </button>
 
           <button
             type="button"
-            className="cp-dev-btn is-primary"
-            disabled={exportBusy}
-            onClick={() => void handleCopyBatchMarkdown()}
+            className="cp-dev-btn"
+            data-testid="dev-theme-toggle"
+            aria-label={isDark ? "切换日间宣纸主题" : "切换夜间松烟主题"}
+            onClick={toggleDevTheme}
           >
-            导出优化报告
+            {isDark ? "日间宣纸" : "夜间模式"}
           </button>
-
-          <Link to="/chat" className="cp-dev-btn">
-            ← 返回工作台
-          </Link>
         </div>
       </header>
 
       <main className="cp-dev-body">
+        {/* Editorial Masthead */}
+        <section className="cp-dev-masthead">
+          <div className="cp-dev-masthead-copy">
+            <h2>工程观测、本地传输通道与 RSI 自进化闭环</h2>
+            <p>
+              单账号极简架构 · 本地 BYOK 零计费（纯 Token 与延迟指标）· 全链路 OTel / Edge WSS / Voice / Feedback 统一归因
+            </p>
+          </div>
+          <CalibrationCompassDoodle />
+        </section>
+
+        {/* Primary 5-Tab Navigation */}
+        <nav className="cp-dev-tabs cp-dev-nav-tabs" role="tablist" aria-label="开发者控制台视图">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === "overview"}
+            className={`cp-dev-tab${tab === "overview" ? " is-active" : ""}`}
+            data-testid="dev-tab-overview"
+            onClick={() => setTab("overview")}
+          >
+            总览与健康
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === "rsi"}
+            className={`cp-dev-tab${tab === "rsi" ? " is-active" : ""}`}
+            data-testid="dev-tab-rsi"
+            onClick={() => setTab("rsi")}
+          >
+            RSI 自进化闭环
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === "repro"}
+            className={`cp-dev-tab${tab === "repro" ? " is-active" : ""}`}
+            data-testid="dev-tab-repro"
+            onClick={() => setTab("repro")}
+          >
+            诊断与反馈
+            {newFeedbackCount > 0 && (
+              <span className="cp-dev-tab-badge cp-dev-tabular">{newFeedbackCount}</span>
+            )}
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === "trajectory"}
+            className={`cp-dev-tab${tab === "trajectory" ? " is-active" : ""}`}
+            data-testid="dev-tab-trajectory"
+            onClick={() => setTab("trajectory")}
+          >
+            轨迹回放
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === "eval"}
+            className={`cp-dev-tab${tab === "eval" ? " is-active" : ""}`}
+            data-testid="dev-tab-eval"
+            onClick={() => setTab("eval")}
+          >
+            自动化评测
+            {evalBadgeCount > 0 && (
+              <span className="cp-dev-tab-badge cp-dev-tabular">{evalBadgeCount}</span>
+            )}
+          </button>
+        </nav>
+
         {loadError && (
-          <div className="cp-dev-status-pill is-err" role="alert">
-            <span className="cp-dev-dot" />
-            <span>{loadError}</span>
+          <div className="cp-dev-error-banner" role="alert">
+            {loadError}
           </div>
         )}
 
-        {/* ==================== VIEW 1: OVERVIEW + EXTERNAL AGENT EXPORT ==================== */}
+        {/* ==================== TAB 1: OVERVIEW & HEALTH ==================== */}
         {tab === "overview" && (
           <div className="cp-dev-split-overview" data-testid="dev-view-overview">
             <div className="cp-dev-main-col">
-              {/* System health strip */}
-              <div className="cp-dev-health-strip">
+              {/* Real-Time System Health, Edge WSS Fleet & RSI Judge Strip */}
+              <section className="cp-dev-health-strip" data-testid="dev-health-fleet-strip">
                 <div className="cp-dev-health-pills">
                   <span className={`cp-dev-status-pill ${health?.database ? "is-ok" : "is-err"}`}>
                     <span className="cp-dev-dot" />
-                    PostgreSQL {health?.database ? "正常" : "异常"}
+                    DB {health?.database ? "正常" : "异常"}
                   </span>
-                  <span className={`cp-dev-status-pill ${health?.llm?.configured ? "is-ok" : "is-warn"}`}>
+                  <span
+                    className={`cp-dev-status-pill ${
+                      health?.llm?.configured ? "is-ok" : "is-cyan"
+                    }`}
+                  >
                     <span className="cp-dev-dot" />
-                    LLM {health?.llm?.model || (health?.llm?.configured ? "已配置" : "未配置")}
+                    {health?.llm?.byok_mode === "local_only"
+                      ? health?.llm?.configured
+                        ? `本地 BYOK (${health.llm.model || "服务端兜底就绪"})`
+                        : "本地 BYOK 模式（密钥留存用户端）"
+                      : health?.llm?.configured
+                        ? `LLM ${health.llm.model || "已配置"}`
+                        : "LLM 未配置"}
                   </span>
                   <span className={`cp-dev-status-pill ${health?.worker?.alive ? "is-ok" : "is-warn"}`}>
                     <span className="cp-dev-dot" />
-                    Worker {health?.worker?.alive ? `心跳 ${health.worker.age_seconds ?? 0}s 前` : "离线/未启用"}
+                    Worker{" "}
+                    {health?.worker?.alive
+                      ? `在线 (${health.worker.age_seconds ?? 0}s)`
+                      : "未检出心跳"}
                   </span>
                   <span
-                    className={`cp-dev-status-pill ${(analytics?.billing_overruns.count ?? 0) > 0 ? "is-warn" : "is-ok"}`}
+                    className={`cp-dev-status-pill ${
+                      (edgeFleet?.online_devices ?? 0) > 0 ? "is-ok" : ""
+                    }`}
+                    data-testid="dev-edge-fleet-pill"
                   >
                     <span className="cp-dev-dot" />
-                    计费超额记录 {analytics?.billing_overruns.count ?? 0} 次
+                    Edge WSS {edgeFleet?.online_devices ?? 0} 台在线
+                    {(edgeFleet?.total_local_models ?? 0) > 0
+                      ? ` · ${edgeFleet!.total_local_models} 本地模型`
+                      : ""}
+                    {edgeFleet?.avg_rtt_ms != null ? ` · ${edgeFleet.avg_rtt_ms}ms` : ""}
+                  </span>
+                  <span
+                    className={`cp-dev-status-pill ${
+                      rsiJudgeHealth?.tripped
+                        ? "is-err"
+                        : rsiJudgeHealth?.configured
+                          ? "is-ok"
+                          : "is-warn"
+                    }`}
+                  >
+                    <span className="cp-dev-dot" />
+                    RSI Judge{" "}
+                    {rsiJudgeHealth?.tripped
+                      ? "已熔断"
+                      : rsiJudgeHealth?.configured
+                        ? `就绪 (${rsiJudgeHealth.source})`
+                        : "待配置 Key"}
                   </span>
                 </div>
-                <span className="cp-dev-card-sub cp-dev-tabular">
-                  诊断总数 {analytics?.total_diagnostics ?? 0} · DAU {summary?.business?.active_users?.dau ?? 0} / WAU{" "}
-                  {summary?.business?.active_users?.wau ?? 0}
+                <span
+                  className={`cp-dev-status-pill ${
+                    alerts?.health === "HEALTHY" || alerts?.health === "OK"
+                      ? "is-ok"
+                      : alerts?.health === "CRITICAL"
+                        ? "is-err"
+                        : "is-warn"
+                  }`}
+                >
+                  告警总线：{alerts?.health || "N/A"}
                 </span>
-              </div>
+              </section>
 
-              {/* 6 Core KPI Cards */}
-              <section className="cp-dev-kpi-grid" aria-label="核心性能与质量 KPI">
+              {/* Core 6 KPIs (Zero CNY, Fixed DAU/WAU/MAU & HTTP Error Total) */}
+              <div className="cp-dev-kpi-grid">
                 <article className="cp-dev-kpi-card" data-testid="kpi-ttft">
-                  <span className="cp-dev-kpi-label">
-                    <span>TTFT P95</span>
-                    <span className="cp-dev-tag-chip">首字延迟</span>
-                  </span>
+                  <span className="cp-dev-kpi-label">首字延迟 P95 TTFT</span>
                   <strong className="cp-dev-kpi-value cp-dev-tabular">
-                    {fmtMs(agent?.ttft_ms?.p95)}
+                    {fmtMs(summary?.agent?.ttft_ms?.p95)}
                   </strong>
                   <span className="cp-dev-kpi-sub cp-dev-tabular">
-                    P50 {fmtMs(agent?.ttft_ms?.p50)} · Stream 占比 {fmtPct(agent?.stream_share)}
+                    P50 {fmtMs(summary?.agent?.ttft_ms?.p50)} · 流式占比{" "}
+                    {fmtPct(summary?.agent?.stream_share)}
                   </span>
                 </article>
 
                 <article className="cp-dev-kpi-card" data-testid="kpi-latency">
-                  <span className="cp-dev-kpi-label">
-                    <span>Latency P95</span>
-                    <span className="cp-dev-tag-chip">总耗时</span>
-                  </span>
+                  <span className="cp-dev-kpi-label">端到端延迟 P95</span>
                   <strong className="cp-dev-kpi-value cp-dev-tabular">
-                    {fmtMs(agent?.latency_ms?.p95)}
+                    {fmtMs(summary?.agent?.latency_ms?.p95)}
                   </strong>
                   <span className="cp-dev-kpi-sub cp-dev-tabular">
-                    P50 {fmtMs(agent?.latency_ms?.p50)} · P99 {fmtMs(agent?.latency_ms?.p99)} · Avg{" "}
-                    {fmtMs(agent?.latency_ms?.avg)}
+                    均值 {fmtMs(summary?.agent?.latency_ms?.avg)} · P99{" "}
+                    {fmtMs(summary?.agent?.latency_ms?.p99)}
                   </span>
                 </article>
 
                 <article className="cp-dev-kpi-card" data-testid="kpi-ok-rate">
-                  <span className="cp-dev-kpi-label">
-                    <span>模型调用成功率</span>
-                    <span className="cp-dev-tag-chip">{fmtNum(agent?.calls)} calls</span>
-                  </span>
+                  <span className="cp-dev-kpi-label">调用成功率 / HTTP 异常</span>
                   <strong className="cp-dev-kpi-value cp-dev-tabular">
-                    {fmtPct(agent?.ok_rate)}
+                    {fmtPct(summary?.agent?.ok_rate)}
                   </strong>
                   <span className="cp-dev-kpi-sub cp-dev-tabular">
-                    回复失败率 {fmtPct(summary?.quality?.failure_rate)} · 引擎成功率{" "}
-                    {fmtPct(summary?.engine?.success_rate)}
+                    总调用 {fmtNum(summary?.agent?.calls)} · 进程 HTTP 错 {fmtNum(httpErrorTotal)}
                   </span>
                 </article>
 
                 <article className="cp-dev-kpi-card" data-testid="kpi-first-pass">
-                  <span className="cp-dev-kpi-label">
-                    <span>AI 出卷首轮通过率</span>
-                    <span className="cp-dev-tag-chip">{funnel?.total ?? 0} 场</span>
-                  </span>
+                  <span className="cp-dev-kpi-label">出卷首轮通过率</span>
                   <strong className="cp-dev-kpi-value cp-dev-tabular">
                     {fmtPct(funnel?.first_pass_rate)}
                   </strong>
                   <span className="cp-dev-kpi-sub cp-dev-tabular">
-                    总成功率 {fmtPct(funnel?.effective_success_rate)} · 补题通过 {funnel?.ai_repair_pass ?? 0}
+                    有效成功率 {fmtPct(funnel?.effective_success_rate)} · 总计{" "}
+                    {fmtNum(funnel?.total)} 次
                   </span>
                 </article>
 
                 <article className="cp-dev-kpi-card" data-testid="kpi-bank-backfill">
-                  <span className="cp-dev-kpi-label">
-                    <span>无感题库补齐率</span>
-                    <span className="cp-dev-tag-chip">用户无感</span>
-                  </span>
+                  <span className="cp-dev-kpi-label">题库兜底占比</span>
                   <strong className="cp-dev-kpi-value cp-dev-tabular">
                     {fmtPct(funnel?.bank_fallback_rate)}
                   </strong>
                   <span className="cp-dev-kpi-sub cp-dev-tabular">
-                    L1:{funnel?.bank_levels.L1 ?? 0} / L2:{funnel?.bank_levels.L2 ?? 0} / L3:
-                    {funnel?.bank_levels.L3 ?? 0}（补齐 {funnel?.total_bank_questions ?? 0} 题）
+                    AI 题 {fmtNum(funnel?.total_ai_questions)} · 兜底题{" "}
+                    {fmtNum(funnel?.total_bank_questions)}
                   </span>
                 </article>
 
                 <article className="cp-dev-kpi-card" data-testid="kpi-tokens-cost">
-                  <span className="cp-dev-kpi-label">
-                    <span>Token · KV-Cache</span>
-                    <span className="cp-dev-tag-chip">近 {days}D</span>
-                  </span>
+                  <span className="cp-dev-kpi-label">活跃用户 / Token 吞吐</span>
                   <strong className="cp-dev-kpi-value cp-dev-tabular">
-                    {fmtNum(agent?.tokens?.total)}
+                    {fmtTokens(summary?.agent?.tokens?.total)} tok
                   </strong>
                   <span className="cp-dev-kpi-sub cp-dev-tabular">
-                    Cache 命中{" "}
-                    {agent?.cache_hit_rate != null ? `${(agent.cache_hit_rate * 100).toFixed(1)}%` : "--"} · 仅统计 Token 用量
+                    DAU {activeUsers.dau} / WAU {activeUsers.wau} / MAU {activeUsers.mau} · 缓存命中{" "}
+                    {summary?.agent?.cache_hit_rate != null
+                      ? `${(summary.agent.cache_hit_rate * 100).toFixed(1)}%`
+                      : "--"}
                   </span>
                 </article>
-              </section>
+              </div>
 
-              {/* Agent Trajectory & User Reward Signals (M1) */}
-              {(summary?.trajectory || summary?.feedback) && (
-                <section className="cp-dev-card" data-testid="agent-trajectory-feedback-card">
-                  <div className="cp-dev-card-head">
-                    <div>
-                      <h3>主 Agent 轨迹效率与用户反馈信号</h3>
-                      <span className="cp-dev-card-sub">
-                        ReAct 轮数/撞墙率 · Hybrid RAG 拒答/改写 · HITL 采纳率 · 显式赞踩与隐式负反馈
-                      </span>
-                    </div>
-                    <span className="cp-dev-tag-chip cp-dev-tabular">
-                      自愈 {summary?.trajectory?.self_heal_count ?? 0} · 压缩 {summary?.trajectory?.compactions ?? 0}
-                    </span>
-                  </div>
-                  <div className="cp-dev-kpi-grid">
-                    <article className="cp-dev-kpi-card">
-                      <span className="cp-dev-kpi-label">
-                        <span>ReAct 预算撞墙率</span>
-                        <span className="cp-dev-tag-chip">{summary?.trajectory?.react?.turns ?? 0} 轮次</span>
-                      </span>
-                      <strong className="cp-dev-kpi-value cp-dev-tabular">
-                        {fmtPct(summary?.trajectory?.react?.budget_hit_rate)}
-                      </strong>
-                      <span className="cp-dev-kpi-sub cp-dev-tabular">
-                        平均轮数 {summary?.trajectory?.react?.avg_rounds ?? "--"} · 工具调用{" "}
-                        {summary?.trajectory?.react?.avg_tool_calls ?? "--"}
-                      </span>
-                    </article>
-
-                    <article className="cp-dev-kpi-card">
-                      <span className="cp-dev-kpi-label">
-                        <span>Hybrid RAG 拒答 / 改写</span>
-                        <span className="cp-dev-tag-chip">{summary?.trajectory?.rag?.calls ?? 0} 次</span>
-                      </span>
-                      <strong className="cp-dev-kpi-value cp-dev-tabular">
-                        {fmtPct(summary?.trajectory?.rag?.abstention_rate)}
-                      </strong>
-                      <span className="cp-dev-kpi-sub cp-dev-tabular">
-                        空召回 {fmtPct(summary?.trajectory?.rag?.empty_rate)} · 改写{" "}
-                        {fmtPct(summary?.trajectory?.rag?.rewrite_rate)} · P95{" "}
-                        {fmtMs(summary?.trajectory?.rag?.p95_ms)}
-                      </span>
-                    </article>
-
-                    <article className="cp-dev-kpi-card">
-                      <span className="cp-dev-kpi-label">
-                        <span>用户显式好评率 & HITL</span>
-                        <span className="cp-dev-tag-chip">
-                          赞 {summary?.feedback?.up ?? 0} / 踩 {summary?.feedback?.down ?? 0}
-                        </span>
-                      </span>
-                      <strong className="cp-dev-kpi-value cp-dev-tabular">
-                        {fmtPct(summary?.feedback?.positive_rate)}
-                      </strong>
-                      <span className="cp-dev-kpi-sub cp-dev-tabular">
-                        HITL 采纳 {fmtPct(summary?.trajectory?.hitl?.approval_rate)} · 重生成{" "}
-                        {summary?.feedback?.implicit_negative?.["chat.regenerate"] ?? 0} · 中断{" "}
-                        {summary?.feedback?.implicit_negative?.["chat.stop_stream"] ?? 0}
-                      </span>
-                    </article>
-                  </div>
-                </section>
-              )}
-
-              {/* AI Exam Quality Funnel & Daily Trend */}
-              <section className="cp-dev-card">
+              {/* Local Transport & Model Matrix (Zero CNY) */}
+              <section className="cp-dev-card" data-testid="dev-transport-model-card">
                 <div className="cp-dev-card-head">
                   <div>
-                    <h3>AI 实时出卷质量漏斗与日趋势</h3>
+                    <h3>传输通道与模型矩阵（Local BYOK × Edge WSS）</h3>
                     <span className="cp-dev-card-sub">
-                      真实 AI 首轮通过 vs 补题通过 vs 无感题库补齐（仅后台可见）vs 最终失败
+                      纯 Token 吞吐、KV-Cache 命中率与首字延迟观测（已彻底剥离云端计费）
                     </span>
                   </div>
-                  <span className="cp-dev-tag-chip cp-dev-tabular">
-                    AI 产出 {funnel?.total_ai_questions ?? 0} 题 · 题库补齐 {funnel?.total_bank_questions ?? 0} 题
-                  </span>
                 </div>
 
-                {funnel && funnel.total > 0 ? (
-                  <>
-                    <div className="cp-dev-funnel-bar" role="img" aria-label="出卷质量漏斗比例条">
-                      <div
-                        className="cp-dev-funnel-seg is-first"
-                        style={{ width: `${(100 * funnel.ai_first_pass) / funnel.total}%` }}
-                      />
-                      <div
-                        className="cp-dev-funnel-seg is-repair"
-                        style={{ width: `${(100 * funnel.ai_repair_pass) / funnel.total}%` }}
-                      />
-                      <div
-                        className="cp-dev-funnel-seg is-bank"
-                        style={{ width: `${(100 * funnel.bank_fallback_pass) / funnel.total}%` }}
-                      />
-                      <div
-                        className="cp-dev-funnel-seg is-failed"
-                        style={{ width: `${(100 * funnel.failed) / funnel.total}%` }}
-                      />
-                    </div>
+                {(summary?.agent?.by_transport?.length ?? 0) > 0 && (
+                  <div className="cp-dev-pill-row" data-testid="dev-transport-pills">
+                    {summary!.agent.by_transport!.map((tr) => (
+                      <span key={tr.transport} className="cp-dev-tag-chip cp-dev-tabular">
+                        <strong>{TRANSPORT_LABELS[tr.transport] || tr.transport}</strong> ·{" "}
+                        {tr.calls} 次 · 成功 {fmtPct(tr.ok_rate)} · P95 {fmtMs(tr.p95_ttft_ms)} ·{" "}
+                        {fmtTokens(tr.tokens)} tok
+                      </span>
+                    ))}
+                  </div>
+                )}
 
-                    <div className="cp-dev-funnel-legend">
-                      <div className="cp-dev-legend-cell">
-                        <span>
-                          <i className="cp-dev-dot" style={{ color: "var(--dev-emerald)" }} /> AI 首轮通过
-                        </span>
-                        <strong className="cp-dev-tabular">{funnel.ai_first_pass}</strong>
-                      </div>
-                      <div className="cp-dev-legend-cell">
-                        <span>
-                          <i className="cp-dev-dot" style={{ color: "var(--dev-cyan)" }} /> 自动补题通过
-                        </span>
-                        <strong className="cp-dev-tabular">{funnel.ai_repair_pass}</strong>
-                      </div>
-                      <div className="cp-dev-legend-cell">
-                        <span>
-                          <i className="cp-dev-dot" style={{ color: "var(--dev-amber)" }} /> 无感题库补齐
-                        </span>
-                        <strong className="cp-dev-tabular">{funnel.bank_fallback_pass}</strong>
-                      </div>
-                      <div className="cp-dev-legend-cell">
-                        <span>
-                          <i className="cp-dev-dot" style={{ color: "var(--dev-coral)" }} /> 最终失败
-                        </span>
-                        <strong className="cp-dev-tabular">{funnel.failed}</strong>
-                      </div>
-                    </div>
-
-                    {funnel.daily_trend.length > 0 && (
-                      <div className="cp-dev-daily-bars" aria-label="每日出卷结果堆叠趋势">
-                        {funnel.daily_trend.slice(-14).map((d) => {
-                          const hPct = Math.max(8, Math.round((d.total / maxDailyTotal) * 68));
-                          return (
-                            <div
-                              key={d.date}
-                              className="cp-dev-daily-col"
-                              title={`${d.date}: 首轮 ${d.ai_first_pass}, 补题 ${d.ai_repair_pass}, 题库 ${d.bank_fallback_pass}, 失败 ${d.failed}`}
-                            >
-                              <div className="cp-dev-daily-stack" style={{ height: `${hPct}px` }}>
-                                <div
-                                  className="cp-dev-funnel-seg is-first"
-                                  style={{ height: `${(100 * d.ai_first_pass) / Math.max(1, d.total)}%` }}
-                                />
-                                <div
-                                  className="cp-dev-funnel-seg is-repair"
-                                  style={{ height: `${(100 * d.ai_repair_pass) / Math.max(1, d.total)}%` }}
-                                />
-                                <div
-                                  className="cp-dev-funnel-seg is-bank"
-                                  style={{ height: `${(100 * d.bank_fallback_pass) / Math.max(1, d.total)}%` }}
-                                />
-                                <div
-                                  className="cp-dev-funnel-seg is-failed"
-                                  style={{ height: `${(100 * d.failed) / Math.max(1, d.total)}%` }}
-                                />
-                              </div>
-                              <span className="cp-dev-daily-date cp-dev-tabular">{d.date.slice(5)}</span>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    )}
-                  </>
+                {(summary?.agent?.by_model?.length ?? 0) === 0 ? (
+                  <p className="cp-dev-empty">当前窗口内暂无模型调用统计。</p>
                 ) : (
-                  <p className="cp-dev-empty">当前窗口暂无 AI 实时出卷诊断样本。</p>
+                  <div className="cp-dev-table-wrap">
+                    <table className="cp-dev-table">
+                      <thead>
+                        <tr>
+                          <th>模型</th>
+                          <th>主通道</th>
+                          <th>调用 / 失败</th>
+                          <th>均值耗时</th>
+                          <th>P95 TTFT</th>
+                          <th>单次 Token</th>
+                          <th>缓存命中</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {summary!.agent.by_model.map((row) => (
+                          <tr key={row.model}>
+                            <td className="cp-dev-mono">{row.model}</td>
+                            <td>
+                              <span className="cp-dev-tag-chip">
+                                {TRANSPORT_LABELS[row.primary_transport || ""] ||
+                                  row.primary_transport ||
+                                  "server_env"}
+                              </span>
+                            </td>
+                            <td className="cp-dev-tabular">
+                              {row.calls} /{" "}
+                              <span style={{ color: row.errors > 0 ? "var(--dev-err)" : undefined }}>
+                                {row.errors}
+                              </span>
+                            </td>
+                            <td className="cp-dev-tabular">{fmtMs(row.avg_ms)}</td>
+                            <td className="cp-dev-tabular">{fmtMs(row.p95_ttft_ms)}</td>
+                            <td className="cp-dev-tabular">
+                              {fmtTokens(row.avg_tokens ?? (row.calls ? row.tokens / row.calls : 0))}
+                            </td>
+                            <td className="cp-dev-tabular">
+                              {row.cache_hit_rate != null
+                                ? `${(row.cache_hit_rate * 100).toFixed(1)}%`
+                                : "--"}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
                 )}
               </section>
 
-              {/* Top Failing Fields & Top Auto-Repairs */}
+              {/* Exam Funnel + Agent Trajectory & Feedback Summary */}
               <div className="cp-dev-two-col">
                 <section className="cp-dev-card">
                   <div className="cp-dev-card-head">
-                    <h3>高频校验失败字段排行</h3>
-                    <span className="cp-dev-card-sub">点击直达对应复现样本</span>
+                    <div>
+                      <h3>出卷质量漏斗</h3>
+                      <span className="cp-dev-card-sub">
+                        首轮通过 / 规范化自愈 / 题库兜底 / 失败分布
+                      </span>
+                    </div>
                   </div>
-                  {(analytics?.top_failing_fields ?? []).length === 0 ? (
-                    <p className="cp-dev-empty">暂无校验失败字段记录。</p>
-                  ) : (
-                    <div className="cp-dev-rank-list">
-                      {analytics!.top_failing_fields.slice(0, 8).map((item) => (
-                        <button
-                          key={item.field}
-                          type="button"
-                          className="cp-dev-rank-row"
-                          onClick={() =>
-                            jumpToReproFilter({
-                              category: "exam_generation",
-                              search: item.field.split(":")[0],
-                            })
-                          }
-                        >
-                          <div className="cp-dev-rank-top">
-                            <code>{item.field}</code>
-                            <span className="cp-dev-tabular">
-                              {item.count} ({fmtPct(item.pct)})
-                            </span>
-                          </div>
-                          <div className="cp-dev-rank-track">
-                            <div
-                              className="cp-dev-rank-fill"
-                              style={{ width: `${Math.min(100, item.pct ?? 0)}%` }}
-                            />
-                          </div>
-                        </button>
+                  <div className="cp-dev-funnel-bar" aria-label="出卷漏斗比例">
+                    <div
+                      className="cp-dev-funnel-seg is-first"
+                      style={{ width: `${((funnel?.ai_first_pass ?? 0) / funnelTotal) * 100}%` }}
+                    />
+                    <div
+                      className="cp-dev-funnel-seg is-repair"
+                      style={{ width: `${((funnel?.ai_repair_pass ?? 0) / funnelTotal) * 100}%` }}
+                    />
+                    <div
+                      className="cp-dev-funnel-seg is-bank"
+                      style={{
+                        width: `${((funnel?.bank_fallback_pass ?? 0) / funnelTotal) * 100}%`,
+                      }}
+                    />
+                    <div
+                      className="cp-dev-funnel-seg is-fail"
+                      style={{ width: `${((funnel?.failed ?? 0) / funnelTotal) * 100}%` }}
+                    />
+                  </div>
+                  <div className="cp-dev-legend-row cp-dev-tabular">
+                    <span>首轮通过 {funnel?.ai_first_pass ?? 0}</span>
+                    <span>自愈通过 {funnel?.ai_repair_pass ?? 0}</span>
+                    <span>题库兜底 {funnel?.bank_fallback_pass ?? 0}</span>
+                    <span>失败 {funnel?.failed ?? 0}</span>
+                  </div>
+                  {(analytics?.top_error_codes?.length ?? 0) > 0 && (
+                    <div className="cp-dev-pill-row">
+                      {analytics!.top_error_codes.slice(0, 5).map((ec) => (
+                        <span key={ec.code} className="cp-dev-tag-chip cp-dev-mono">
+                          {ec.code} × {ec.count}
+                        </span>
                       ))}
                     </div>
                   )}
                 </section>
 
-                <section className="cp-dev-card">
+                <section className="cp-dev-card" data-testid="agent-trajectory-feedback-card">
                   <div className="cp-dev-card-head">
-                    <h3>前置规范化自动修复 Top 统计</h3>
-                    <span className="cp-dev-card-sub">无损拦截格式漂移</span>
+                    <div>
+                      <h3>Agent 轨迹与反馈健康</h3>
+                      <span className="cp-dev-card-sub">
+                        RAG 召回 · ReAct 轮次 · HITL 审批 · 用户显式反馈
+                      </span>
+                    </div>
                   </div>
-                  {(analytics?.top_repairs_applied ?? []).length === 0 ? (
-                    <p className="cp-dev-empty">暂无规范化修复记录。</p>
-                  ) : (
-                    <div className="cp-dev-rank-list">
-                      {analytics!.top_repairs_applied.slice(0, 8).map((item) => (
-                        <div key={item.repair} className="cp-dev-rank-row">
-                          <div className="cp-dev-rank-top">
-                            <code>{item.repair}</code>
-                            <span className="cp-dev-tabular">
-                              {item.count} ({fmtPct(item.pct)})
-                            </span>
-                          </div>
-                          <div className="cp-dev-rank-track">
-                            <div
-                              className="cp-dev-rank-fill is-repair"
-                              style={{ width: `${Math.min(100, item.pct ?? 0)}%` }}
-                            />
-                          </div>
-                        </div>
-                      ))}
+                  <div className="cp-dev-pill-row cp-dev-tabular">
+                    <span className="cp-dev-tag-chip">
+                      RAG 调用 {summary?.trajectory?.rag?.calls ?? 0} · 空召回{" "}
+                      {fmtPct(summary?.trajectory?.rag?.empty_rate)}
+                    </span>
+                    <span className="cp-dev-tag-chip">
+                      ReAct 轮次均 {summary?.trajectory?.react?.avg_rounds?.toFixed(1) ?? "--"} ·
+                      超限 {fmtPct(summary?.trajectory?.react?.budget_hit_rate)}
+                    </span>
+                    <span className="cp-dev-tag-chip">
+                      自愈 {summary?.trajectory?.self_heal_count ?? 0} 次 · 压缩{" "}
+                      {summary?.trajectory?.compactions ?? 0} 次
+                    </span>
+                    <span className="cp-dev-tag-chip">
+                      显式好评率 {fmtPct(summary?.feedback?.positive_rate)} (赞{" "}
+                      {summary?.feedback?.up ?? 0} / 踩 {summary?.feedback?.down ?? 0})
+                    </span>
+                  </div>
+                  {(alerts?.monitors?.length ?? 0) > 0 && (
+                    <div className="cp-dev-pill-row">
+                      {alerts!.monitors.map((mon, idx) => {
+                        const obs = String(mon.observation || mon.status || "OK").toUpperCase();
+                        return (
+                          <span
+                            key={`${mon.key || mon.name || idx}`}
+                            className={`cp-dev-status-pill ${
+                              obs === "OK" ? "is-ok" : obs === "UNKNOWN" ? "" : "is-warn"
+                            }`}
+                          >
+                            {mon.name || mon.key}: {obs}
+                          </span>
+                        );
+                      })}
                     </div>
                   )}
                 </section>
               </div>
 
-              {/* Model & Prompt Version Matrix */}
-              <section className="cp-dev-card">
+              {/* Recent LLM Calls with Inline GenAISpanTree OTel Drawer */}
+              <section className="cp-dev-card" data-testid="dev-recent-calls-card">
                 <div className="cp-dev-card-head">
-                  <h3>分模型与 Prompt 版本质量矩阵</h3>
-                  <span className="cp-dev-card-sub">聚合诊断质量 + 工程耗时</span>
+                  <div>
+                    <h3>最近调用流（点击带 Trace 行展开 OTel 瀑布树）</h3>
+                    <span className="cp-dev-card-sub">
+                      覆盖 Chat / Exam / Voice Battle Report / Edge Daemon 调用
+                    </span>
+                  </div>
                 </div>
-                <div className="cp-dev-table-wrap">
-                  <table className="cp-dev-table">
-                    <thead>
-                      <tr>
-                        <th>模型</th>
-                        <th>诊断次数</th>
-                        <th>AI 首轮通过率</th>
-                        <th>无感题库补齐率</th>
-                        <th>失败</th>
-                        <th>平均 TTFT</th>
-                        <th>平均耗时</th>
-                        <th>Top 错误码</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {(analytics?.by_model ?? []).length === 0 ? (
+
+                {recentCalls.length === 0 ? (
+                  <p className="cp-dev-empty">暂无最近调用记录。</p>
+                ) : (
+                  <div className="cp-dev-table-wrap">
+                    <table className="cp-dev-table">
+                      <thead>
                         <tr>
-                          <td colSpan={8} className="cp-dev-empty">
-                            暂无分模型诊断样本
-                          </td>
+                          <th>时间</th>
+                          <th>场景</th>
+                          <th>模型</th>
+                          <th>通道</th>
+                          <th>TTFT / 耗时</th>
+                          <th>Tokens</th>
+                          <th>状态</th>
                         </tr>
-                      ) : (
-                        analytics!.by_model.map((row) => (
-                          <tr key={row.model}>
-                            <td>
-                              <code>{row.model}</code>
-                            </td>
-                            <td className="cp-dev-tabular">{row.total}</td>
-                            <td className="cp-dev-tabular">{fmtPct(row.first_pass_rate)}</td>
-                            <td className="cp-dev-tabular">{fmtPct(row.bank_fallback_rate)}</td>
-                            <td className="cp-dev-tabular">{row.failed}</td>
-                            <td className="cp-dev-tabular">{fmtMs(row.avg_ttft_ms)}</td>
-                            <td className="cp-dev-tabular">{fmtMs(row.avg_duration_ms)}</td>
-                            <td>
-                              <code>{row.top_error_code || "-"}</code>
-                            </td>
-                          </tr>
-                        ))
-                      )}
-                    </tbody>
-                  </table>
-                </div>
-              </section>
-            </div>
+                      </thead>
+                      <tbody>
+                        {recentCalls.slice(0, 20).map((call) => {
+                          const traceRef =
+                            call.trace_id !== null && call.trace_id !== undefined
+                              ? String(call.trace_id).trim()
+                              : "";
+                          const hasTrace = traceRef.length > 0;
+                          const isSelected = hasTrace && activeTraceId === traceRef;
+                          return (
+                            <tr
+                              key={call.id}
+                              className={`${hasTrace ? "is-clickable" : ""}${isSelected ? " is-selected" : ""}`}
+                              onClick={() => {
+                                if (hasTrace) void handleInspectCallTrace(traceRef);
+                              }}
+                            >
+                              <td className="cp-dev-tabular">{fmtShortTime(call.created_at)}</td>
+                              <td>{call.kind}</td>
+                              <td className="cp-dev-mono">{call.model || "--"}</td>
+                              <td>
+                                <span className="cp-dev-tag-chip">
+                                  {TRANSPORT_LABELS[call.transport || ""] ||
+                                    call.transport ||
+                                    "server_env"}
+                                </span>
+                              </td>
+                              <td className="cp-dev-tabular">
+                                {fmtMs(call.ttft_ms)} / {fmtMs(call.duration_ms)}
+                              </td>
+                              <td className="cp-dev-tabular">{fmtTokens(call.total_tokens)}</td>
+                              <td>
+                                <span
+                                  className={`cp-dev-status-pill ${call.ok ? "is-ok" : "is-err"}`}
+                                >
+                                  {call.ok ? "OK" : call.error_kind || "ERR"}
+                                </span>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
 
-            {/* Right 410px: Zero-LLM Insights & External Coding Agent Export Center */}
-            <aside className="cp-dev-export-rail" data-testid="dev-agent-export-workbench">
-              <div>
-                <span className="cp-dev-rail-badge">ZERO-LLM 规则洞察 · 外部 AGENT 导出中心</span>
-                <h3 style={{ margin: "8px 0 4px", fontSize: 15 }}>AI 洞察与开发机分析导出</h3>
-                <p className="cp-dev-card-sub" style={{ margin: 0 }}>
-                  不在云服务器部署 Agent；一键打包脱敏指标与复现样本，交给本地 Coding Agent 深度优化。
-                </p>
-              </div>
-
-              <div className="cp-dev-insight-list" data-testid="dev-auto-insights">
-                {(analytics?.auto_insights ?? []).map((ins) => (
-                  <article key={ins.id} className={`cp-dev-insight-card is-${ins.severity}`}>
-                    <div className="cp-dev-insight-top">
-                      <span
-                        className={`cp-dev-status-pill ${
-                          ins.severity === "critical"
-                            ? "is-err"
-                            : ins.severity === "warning"
-                              ? "is-warn"
-                              : "is-ok"
-                        }`}
-                      >
-                        {ins.badge}
-                      </span>
-                      <span className="cp-dev-tabular" style={{ color: "var(--dev-text-muted)" }}>
-                        {ins.impact}
-                      </span>
-                    </div>
-                    <strong>{ins.headline}</strong>
-                    <p>{ins.detail}</p>
-                    <div className="cp-dev-insight-foot">
-                      <span className="cp-dev-tag-chip">{ins.evidence_tag}</span>
+                {activeTraceId !== null && (
+                  <div className="cp-dev-trace-drawer" data-testid="dev-inline-otel-drawer">
+                    <div className="cp-dev-card-head">
+                      <div>
+                        <h3>Trace #{activeTraceId} · OTel GenAI Span 瀑布树</h3>
+                      </div>
                       <button
                         type="button"
                         className="cp-dev-btn is-sm"
-                        onClick={() => jumpToReproFilter(ins.filter_hint || {})}
+                        onClick={() => {
+                          setActiveTraceId(null);
+                          setTraceDetail(null);
+                        }}
                       >
-                        查看样本 →
+                        收起追踪树
                       </button>
                     </div>
-                  </article>
-                ))}
-              </div>
+                    {traceLoading ? (
+                      <p className="cp-dev-card-sub">正在加载 OTel Span 明细…</p>
+                    ) : traceDetail ? (
+                      <GenAISpanTree
+                        shortCode={traceDetail.shortCode}
+                        otelTraceId={traceDetail.otelTraceId}
+                        totalDurationMs={traceDetail.durationMs}
+                        spans={traceDetail.spans}
+                      />
+                    ) : (
+                      <p className="cp-dev-empty">未找到该 Trace 的 Span 记录。</p>
+                    )}
+                  </div>
+                )}
+              </section>
+            </div>
 
-              <div>
-                <div className="cp-dev-card-head" style={{ marginBottom: 8 }}>
-                  <h3>选择导出数据切片</h3>
-                  <span className="cp-dev-card-sub">自动剥离 API Key / Token</span>
+            {/* Right Rail: Zero-LLM Auto-Insights & External Agent Export Workbench */}
+            <aside className="cp-dev-export-rail" data-testid="dev-agent-export-workbench">
+              <section className="cp-dev-card">
+                <div className="cp-dev-card-head">
+                  <div>
+                    <h3>零模型自动归因 (Auto-Insights)</h3>
+                    <span className="cp-dev-card-sub">确定性规则引擎扫描</span>
+                  </div>
                 </div>
-                <div className="cp-dev-check-grid">
+                <div className="cp-dev-insight-list" data-testid="dev-auto-insights">
+                  {(analytics?.auto_insights?.length ?? 0) === 0 ? (
+                    <p className="cp-dev-empty">当前窗口未检出异常模式。</p>
+                  ) : (
+                    analytics!.auto_insights.map((ins) => (
+                      <article
+                        key={ins.id}
+                        className={`cp-dev-insight-card is-${ins.severity}`}
+                      >
+                        <div className="cp-dev-insight-head">
+                          <span
+                            className={`cp-dev-status-pill ${
+                              ins.severity === "critical"
+                                ? "is-err"
+                                : ins.severity === "warning"
+                                  ? "is-warn"
+                                  : "is-ok"
+                            }`}
+                          >
+                            {ins.badge}
+                          </span>
+                          <span className="cp-dev-card-sub cp-dev-tabular">{ins.impact}</span>
+                        </div>
+                        <h4>{ins.headline}</h4>
+                        <p>{ins.detail}</p>
+                        <div className="cp-dev-pill-row">
+                          <span className="cp-dev-tag-chip cp-dev-mono">{ins.evidence_tag}</span>
+                          {ins.filter_hint?.category && (
+                            <button
+                              type="button"
+                              className="cp-dev-btn is-sm"
+                              onClick={() => {
+                                setDiagCategory(ins.filter_hint.category || "all");
+                                setTab("repro");
+                              }}
+                            >
+                              查看样本 →
+                            </button>
+                          )}
+                        </div>
+                      </article>
+                    ))
+                  )}
+                </div>
+              </section>
+
+              <section className="cp-dev-card">
+                <div className="cp-dev-card-head">
+                  <div>
+                    <h3>外部 Agent 诊断包导出</h3>
+                    <span className="cp-dev-card-sub">脱敏切片，直接喂给编码代理</span>
+                  </div>
+                </div>
+                <label className="cp-dev-traj-field">
+                  <span>导出模板</span>
+                  <select
+                    className="cp-dev-select"
+                    value={exportTemplate}
+                    onChange={(e) => setExportTemplate(e.target.value as ExportTemplateId)}
+                  >
+                    {PROMPT_TEMPLATES.map((tpl) => (
+                      <option key={tpl.id} value={tpl.id}>
+                        {tpl.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                <div className="cp-dev-check-list">
                   {BATCH_SLICE_OPTIONS.map((opt) => (
                     <label key={opt.key} className="cp-dev-check-item">
                       <input
@@ -1012,138 +1290,207 @@ export default function DevTelemetryPage() {
                     </label>
                   ))}
                 </div>
-              </div>
 
-              <div>
-                <div className="cp-dev-card-head" style={{ marginBottom: 8 }}>
-                  <h3>Agent 任务模板</h3>
-                </div>
-                <div className="cp-dev-pill-row">
-                  {PROMPT_TEMPLATES.map((tpl) => (
-                    <button
-                      key={tpl.id}
-                      type="button"
-                      className={`cp-dev-tpl-pill${exportTemplate === tpl.id ? " is-active" : ""}`}
-                      onClick={() => setExportTemplate(tpl.id)}
-                    >
-                      {tpl.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div className="cp-dev-action-stack">
-                <button
-                  type="button"
-                  className="cp-dev-btn is-primary"
-                  data-testid="dev-copy-batch-md"
-                  disabled={exportBusy}
-                  onClick={() => void handleCopyBatchMarkdown()}
-                >
-                  复制为 Agent Prompt (Markdown)
-                </button>
                 <div className="cp-dev-action-row">
                   <button
                     type="button"
-                    className="cp-dev-btn"
-                    data-testid="dev-download-batch-json"
+                    className="cp-dev-btn is-primary"
                     disabled={exportBusy}
-                    onClick={() => void handleDownloadBatchJson()}
+                    data-testid="dev-copy-batch-md"
+                    onClick={() => void handleCopyBatchMd()}
                   >
-                    下载脱敏 JSON 包
+                    复制 Markdown Prompt
                   </button>
                   <button
                     type="button"
                     className="cp-dev-btn"
-                    onClick={() =>
-                      void copyText(batchCurlCmd).then((ok) =>
-                        showToast(ok ? "已复制开发机 curl 命令" : "请手动复制下方 curl"),
-                      )
-                    }
+                    disabled={exportBusy}
+                    data-testid="dev-download-batch-json"
+                    onClick={() => void handleDownloadBatchJson()}
                   >
-                    复制开发机 curl
+                    下载 JSON
                   </button>
                 </div>
-              </div>
 
-              <div>
-                <span className="cp-dev-card-sub" style={{ display: "block", marginBottom: 4 }}>
-                  开发机直拉命令（自动走 Owner Token 鉴权）：
-                </span>
-                <div className="cp-dev-curl-box">{batchCurlCmd}</div>
-              </div>
-
-              {batchPreview && (
-                <div>
-                  <div className="cp-dev-card-head" style={{ marginBottom: 6 }}>
-                    <h3>导出预览</h3>
-                    <button
-                      type="button"
-                      className="cp-dev-btn is-sm"
-                      onClick={() => setBatchPreview(null)}
-                    >
-                      收起
-                    </button>
-                  </div>
-                  <pre className="cp-dev-pre" style={{ maxHeight: 220 }}>
-                    {batchPreview}
-                  </pre>
-                </div>
-              )}
+                {batchPreview && (
+                  <pre className="cp-dev-pre">{batchPreview.slice(0, 1400)}</pre>
+                )}
+              </section>
             </aside>
           </div>
         )}
 
-        {/* ==================== VIEW 2: 4-LAYER REPRO INSPECTOR ==================== */}
+        {/* ==================== TAB 2: RSI FLYWHEEL ==================== */}
+        {tab === "rsi" && (
+          <RsiLabTab
+            overview={rsiOverview}
+            ledger={rsiLedger}
+            loading={rsiLoading}
+            onTransition={handleRsiTransition}
+            onCreateExperiment={handleRsiCreate}
+            onRefresh={() => void loadRsi()}
+            onCopyPullCommand={() => void handleCopyRsiPullCommand()}
+          />
+        )}
+
+        {/* ==================== TAB 3: DIAGNOSTICS & FEEDBACK TRIAGE ==================== */}
         {tab === "repro" && (
           <div className="cp-dev-main-col" data-testid="dev-view-repro">
+            {/* Integrated User Feedback Triage Table */}
+            <section className="cp-dev-card" data-testid="dev-feedback-triage">
+              <div className="cp-dev-card-head">
+                <div>
+                  <h3>用户反馈分诊台（全局反馈 / 题目歧义 / 伴学点踩）</h3>
+                  <span className="cp-dev-card-sub">
+                    全入口自动入库 EvalFeedbackSnapshot，直接闭环处理并喂入 RSI 飞轮
+                  </span>
+                </div>
+                <div className="cp-dev-filter-bar">
+                  <select
+                    className="cp-dev-select"
+                    aria-label="筛选反馈状态"
+                    value={feedbackStatusFilter}
+                    onChange={(e) => setFeedbackStatusFilter(e.target.value)}
+                  >
+                    <option value="all">全部状态</option>
+                    <option value="NEW">待处理 (NEW)</option>
+                    <option value="RESOLVED">已处理 (RESOLVED)</option>
+                    <option value="DISMISSED">已忽略 (DISMISSED)</option>
+                  </select>
+                  <button
+                    type="button"
+                    className="cp-dev-btn is-sm"
+                    disabled={feedbackLoading}
+                    onClick={() => void loadFeedbackSnapshots()}
+                  >
+                    刷新反馈
+                  </button>
+                </div>
+              </div>
+
+              {feedbackItems.length === 0 ? (
+                <p className="cp-dev-empty">当前筛选条件下暂无用户反馈快照。</p>
+              ) : (
+                <div className="cp-dev-table-wrap">
+                  <table className="cp-dev-table">
+                    <thead>
+                      <tr>
+                        <th>时间</th>
+                        <th>来源</th>
+                        <th>路由 / 视口</th>
+                        <th>原因 / 备注</th>
+                        <th>状态</th>
+                        <th>操作</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {feedbackItems.slice(0, 20).map((fb) => {
+                        const isBusy = busyFeedbackId === fb.id;
+                        const isOpen = fb.status !== "RESOLVED" && fb.status !== "DISMISSED";
+                        return (
+                          <tr key={fb.id} data-testid={`dev-feedback-row-${fb.id}`}>
+                            <td className="cp-dev-tabular">{fmtShortTime(fb.created_at)}</td>
+                            <td>
+                              <span className="cp-dev-tag-chip">
+                                {FEEDBACK_SOURCE_LABELS[fb.source_kind] || fb.source_kind}
+                              </span>
+                            </td>
+                            <td className="cp-dev-mono">
+                              {fb.route || "--"}
+                              {fb.viewport ? ` · ${fb.viewport}` : ""}
+                            </td>
+                            <td>
+                              {fb.reason_tag && (
+                                <span className="cp-dev-tag-chip" style={{ marginRight: 6 }}>
+                                  {fb.reason_tag}
+                                </span>
+                              )}
+                              <span>{fb.note || "--"}</span>
+                            </td>
+                            <td>
+                              <span className={`cp-dev-status-pill ${feedbackStatusClass(fb.status)}`}>
+                                {fb.status}
+                              </span>
+                            </td>
+                            <td>
+                              {isOpen ? (
+                                <div className="cp-dev-action-row">
+                                  <button
+                                    type="button"
+                                    className="cp-dev-btn is-sm is-primary"
+                                    disabled={isBusy}
+                                    data-testid={`dev-feedback-resolve-${fb.id}`}
+                                    onClick={() => void handleResolveFeedback(fb.id, "RESOLVED")}
+                                  >
+                                    标记已处理
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="cp-dev-btn is-sm"
+                                    disabled={isBusy}
+                                    data-testid={`dev-feedback-dismiss-${fb.id}`}
+                                    onClick={() => void handleResolveFeedback(fb.id, "DISMISSED")}
+                                  >
+                                    忽略
+                                  </button>
+                                </div>
+                              ) : (
+                                <span className="cp-dev-card-sub">{fb.resolved_note || "已归档"}</span>
+                              )}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </section>
+
+            {/* 4-Layer Repro Filters */}
             <div className="cp-dev-filter-bar">
               <select
                 className="cp-dev-select"
-                aria-label="诊断分类"
+                aria-label="按诊断类别筛选"
                 value={diagCategory}
                 onChange={(e) => setDiagCategory(e.target.value)}
               >
-                <option value="all">全部分类</option>
-                <option value="exam_generation">AI 实时出卷 (exam_generation)</option>
-                <option value="billing_overrun">计费超额 (billing_overrun)</option>
-                <option value="api_error">API 报错 (api_error)</option>
-                <option value="exam_scoring">答卷评分 (exam_scoring)</option>
+                <option value="all">全部类别 ({diagTotal})</option>
+                <option value="exam_generation">exam_generation</option>
+                <option value="exam_scoring">exam_scoring</option>
+                <option value="voice_mock">voice_mock</option>
+                <option value="edge_daemon">edge_daemon</option>
+                <option value="study_chat">study_chat</option>
+                <option value="online_eval">online_eval</option>
+                <option value="api_error">api_error</option>
+                <option value="client_error">client_error</option>
               </select>
-
               <select
                 className="cp-dev-select"
-                aria-label="诊断结果"
+                aria-label="按结果状态筛选"
                 value={diagOutcome}
                 onChange={(e) => setDiagOutcome(e.target.value)}
               >
                 <option value="all">全部结果</option>
-                <option value="failed">最终失败 (failed)</option>
-                <option value="bank_fallback_pass">无感题库补齐 (bank_fallback_pass)</option>
-                <option value="ai_repaired_pass">自动补题通过 (ai_repaired_pass)</option>
-                <option value="ai_first_pass">AI 首轮通过 (ai_first_pass)</option>
-                <option value="overrun">计费超额 (overrun)</option>
+                <option value="failed">failed</option>
+                <option value="bank_fallback_pass">bank_fallback_pass</option>
+                <option value="ai_repaired_pass">ai_repaired_pass</option>
+                <option value="ai_first_pass">ai_first_pass</option>
               </select>
-
               <input
                 type="search"
                 className="cp-dev-input"
-                style={{ minWidth: 220, flex: "1 1 220px" }}
-                placeholder="搜索错误码 / 模型 / task_id / correlation_id…"
+                placeholder="搜索错误码 / correlation_id / 模型…"
                 value={diagSearch}
                 onChange={(e) => setDiagSearch(e.target.value)}
               />
-
-              <span className="cp-dev-card-sub cp-dev-tabular">匹配 {diagTotal} 条（后台完整留存）</span>
             </div>
 
+            {/* 3-Column 4-Layer Repro Workbench */}
             <div className="cp-dev-repro-grid">
-              {/* Left: Error / Diagnostic Stream */}
               <div className="cp-dev-stream-list" data-testid="dev-diag-stream">
                 {diagList.length === 0 ? (
-                  <div className="cp-dev-card">
-                    <p className="cp-dev-empty">当前筛选条件下暂无诊断记录。</p>
-                  </div>
+                  <p className="cp-dev-empty">当前筛选条件下无诊断事件。</p>
                 ) : (
                   diagList.map((item) => {
                     const disposal = userActionLabel(item.user_action);
@@ -1157,476 +1504,205 @@ export default function DevTelemetryPage() {
                       >
                         <div className="cp-dev-stream-head">
                           <span className="cp-dev-stream-code">
-                            #{item.id} · {item.error_code || item.outcome}
+                            #{item.id} · {item.error_code || item.category}
                           </span>
                           <span className={`cp-dev-status-pill ${outcomeBadgeClass(item.outcome)}`}>
                             {item.outcome}
                           </span>
                         </div>
-                        <div className="cp-dev-stream-meta">
-                          <span>{item.model || item.category}</span>
-                          <span className="cp-dev-tabular">
-                            {fmtMs(item.duration_ms)} · {fmtShortTime(item.created_at)}
-                          </span>
+                        <div className="cp-dev-stream-meta cp-dev-tabular">
+                          <span>{item.model || "--"}</span>
+                          <span>{fmtMs(item.duration_ms)}</span>
+                          <span>{fmtShortTime(item.created_at)}</span>
                         </div>
-                        {disposal && <span className="cp-dev-disposal-tag">{disposal}</span>}
+                        {disposal && (
+                          <span className="cp-dev-status-pill is-warn">{disposal}</span>
+                        )}
                       </button>
                     );
                   })
                 )}
               </div>
 
-              {/* Center: 4-Layer Repro Inspector */}
               <section className="cp-dev-card" data-testid="dev-repro-inspector">
                 {detailLoading ? (
-                  <p className="cp-dev-empty">正在加载 4 层完整复现快照…</p>
+                  <p className="cp-dev-card-sub">正在加载 4 层复现明细…</p>
                 ) : !selectedDetail ? (
-                  <p className="cp-dev-empty">请从左侧选择一条诊断记录查看 4 层复现详情。</p>
+                  <p className="cp-dev-empty">选择左侧任意诊断事件查看 L1–L4 复现上下文。</p>
                 ) : (
                   <>
                     <div className="cp-dev-card-head">
                       <div>
                         <h3>
                           Diagnostic #{selectedDetail.id} ·{" "}
-                          <code>{selectedDetail.error_code || selectedDetail.outcome}</code>
+                          {selectedDetail.error_code || selectedDetail.category}
                         </h3>
                         <span className="cp-dev-card-sub cp-dev-tabular">
-                          {selectedDetail.provider || "-"} / {selectedDetail.model || "-"} · Prompt{" "}
-                          {selectedDetail.prompt_bundle_version || "-"} · TTFT{" "}
-                          {fmtMs(selectedDetail.ttft_ms)} · Total {fmtMs(selectedDetail.duration_ms)}
+                          {selectedDetail.model || "--"} · TTFT {fmtMs(selectedDetail.ttft_ms)} ·
+                          总耗时 {fmtMs(selectedDetail.duration_ms)} · 近14d 相似{" "}
+                          {selectedDetail.similar_count_14d} 次
                         </span>
                       </div>
-                      <div className="cp-dev-topbar-right">
-                        <button
-                          type="button"
-                          className="cp-dev-btn is-sm"
-                          onClick={() => void handleSingleExport("json", true)}
-                        >
-                          复制复现 JSON
-                        </button>
-                        <button
-                          type="button"
-                          className="cp-dev-btn is-sm"
-                          onClick={() => void handleSingleExport("pytest", false)}
-                        >
-                          导出 pytest
-                        </button>
-                      </div>
+                      <span
+                        className={`cp-dev-status-pill ${outcomeBadgeClass(selectedDetail.outcome)}`}
+                      >
+                        {selectedDetail.outcome}
+                      </span>
                     </div>
 
-                    {userActionLabel(selectedDetail.user_action) && (
-                      <span className="cp-dev-disposal-tag">
-                        {userActionLabel(selectedDetail.user_action)}
-                      </span>
+                    {selectedDetail.attribution && (
+                      <div className="cp-dev-validation-card">
+                        <strong>{selectedDetail.attribution.headline}</strong>
+                        <p style={{ margin: 0, color: "var(--dev-ink-secondary)" }}>
+                          根因：{selectedDetail.attribution.cause}
+                        </p>
+                        <p style={{ margin: 0, color: "var(--dev-accent)" }}>
+                          建议：{selectedDetail.attribution.suggestion}
+                        </p>
+                      </div>
                     )}
 
                     <div className="cp-dev-layer-tabs" role="tablist">
                       {(
                         [
-                          ["validation", "L3 校验与规范化 Diff"],
-                          ["raw_output", "L2 模型原始输出"],
-                          ["input", "L1 脱敏输入"],
-                          ["context", "L4 阶段/日志上下文"],
-                          ["all", "全部原始 JSON"],
-                        ] as [ReproLayerTab, string][]
-                      ).map(([k, text]) => (
+                          ["validation", "L3 校验 Diff"],
+                          ["input", "L1 入参"],
+                          ["raw_output", "L2 原始输出"],
+                          ["context", "L4 上下文"],
+                          ["all", "全部 JSON"],
+                        ] as const
+                      ).map(([k, lbl]) => (
                         <button
                           key={k}
                           type="button"
-                          role="tab"
-                          aria-selected={activeLayerTab === k}
                           className={`cp-dev-layer-tab${activeLayerTab === k ? " is-active" : ""}`}
                           onClick={() => setActiveLayerTab(k)}
                         >
-                          {text}
+                          {lbl}
                         </button>
                       ))}
                     </div>
 
-                    {activeLayerTab === "validation" && (
-                      <div className="cp-dev-main-col">
-                        {Boolean(
-                          (selectedDetail.repro_payload?.bank_backfill as Record<string, unknown> | undefined)?.used,
-                        ) && (
-                          <div className="cp-dev-status-pill is-warn" style={{ width: "fit-content" }}>
-                            无感题库补齐已触发：
-                            {JSON.stringify(selectedDetail.repro_payload.bank_backfill)}
-                          </div>
-                        )}
-                        {Array.isArray(selectedDetail.repro_payload?.validation) &&
-                        selectedDetail.repro_payload.validation.length > 0 ? (
-                          (selectedDetail.repro_payload.validation as Record<string, unknown>[]).map(
-                            (v, idx) => (
-                              <div
-                                key={idx}
-                                className={`cp-dev-validation-card${v.passed ? "" : " is-failed"}`}
-                              >
-                                <div className="cp-dev-stream-head">
-                                  <strong>
-                                    Round {String(v.round ?? 0)} / Batch {String(v.batch ?? 1)} ·{" "}
-                                    {v.passed ? "通过校验" : "校验拦截"}
-                                  </strong>
-                                  <span className="cp-dev-tag-chip">
-                                    {String(v.format || (v.passed ? "passed" : "rejected"))}
-                                  </span>
-                                </div>
-                                {Boolean(v.error_detail) && (
-                                  <p style={{ margin: 0, fontSize: 12, color: "#fda4af" }}>
-                                    {String(v.error_detail)}
-                                  </p>
-                                )}
-                                {Array.isArray(v.repairs_applied) && v.repairs_applied.length > 0 && (
-                                  <div className="cp-dev-pill-row">
-                                    {v.repairs_applied.map((r, ri) => (
-                                      <span key={ri} className="cp-dev-tag-chip">
-                                        repair: {String(r)}
-                                      </span>
-                                    ))}
-                                  </div>
-                                )}
-                                {Boolean(v.raw_item) && (
-                                  <details>
-                                    <summary style={{ cursor: "pointer", fontSize: 12, color: "var(--dev-text-sec)" }}>
-                                      展开原始题项 JSON
-                                    </summary>
-                                    <pre className="cp-dev-pre" style={{ marginTop: 6 }}>
-                                      {JSON.stringify(v.raw_item, null, 2)}
-                                    </pre>
-                                  </details>
-                                )}
-                              </div>
-                            ),
-                          )
-                        ) : (
-                          <pre className="cp-dev-pre">
-                            {JSON.stringify(selectedDetail.summary, null, 2)}
-                          </pre>
-                        )}
-                      </div>
-                    )}
-
-                    {activeLayerTab === "raw_output" && (
-                      <div className="cp-dev-main-col">
-                        {Array.isArray(selectedDetail.repro_payload?.llm_rounds) &&
-                        selectedDetail.repro_payload.llm_rounds.length > 0 ? (
-                          (selectedDetail.repro_payload.llm_rounds as Record<string, unknown>[]).map(
-                            (rd, idx) => (
-                              <div key={idx} className="cp-dev-validation-card">
-                                <div className="cp-dev-stream-head">
-                                  <strong>
-                                    Round {String(rd.round ?? idx)} · Batch {String(rd.batch ?? 1)}
-                                  </strong>
-                                  <span className="cp-dev-tag-chip cp-dev-tabular">
-                                    mode={String(rd.response_format_mode || "-")} · finish=
-                                    {String(rd.finish_reason || "-")} · TTFT={fmtMs(rd.ttft_ms as number)}
-                                  </span>
-                                </div>
-                                {Boolean(rd.raw_reasoning) && (
-                                  <details>
-                                    <summary style={{ cursor: "pointer", fontSize: 12, color: "var(--dev-text-sec)" }}>
-                                      思考流原文 (reasoning_content)
-                                    </summary>
-                                    <pre className="cp-dev-pre" style={{ marginTop: 6 }}>
-                                      {String(rd.raw_reasoning)}
-                                    </pre>
-                                  </details>
-                                )}
-                                <pre className="cp-dev-pre">
-                                  {String(rd.raw_content || JSON.stringify(rd, null, 2))}
-                                </pre>
-                              </div>
-                            ),
-                          )
-                        ) : (
-                          <p className="cp-dev-empty">该诊断记录无多轮 LLM 原始输出载荷。</p>
-                        )}
-                      </div>
-                    )}
-
-                    {activeLayerTab === "input" && (
-                      <pre className="cp-dev-pre">
-                        {JSON.stringify(selectedDetail.repro_payload?.input ?? {}, null, 2)}
-                      </pre>
-                    )}
-
-                    {activeLayerTab === "context" && (
-                      <pre className="cp-dev-pre">
-                        {JSON.stringify(
-                          {
-                            summary: selectedDetail.summary,
-                            error: selectedDetail.repro_payload?.error,
-                            stages: selectedDetail.repro_payload?.stages,
-                            thinking_log: selectedDetail.repro_payload?.thinking_log,
-                            client_error: selectedDetail.repro_payload?.client_error,
-                          },
-                          null,
-                          2,
-                        )}
-                      </pre>
-                    )}
-
-                    {activeLayerTab === "all" && (
-                      <pre className="cp-dev-pre">
-                        {JSON.stringify(selectedDetail.repro_payload, null, 2)}
-                      </pre>
-                    )}
+                    <pre className="cp-dev-pre">
+                      {JSON.stringify(
+                        activeLayerTab === "all"
+                          ? selectedDetail.repro_payload
+                          : activeLayerTab === "validation"
+                            ? selectedDetail.repro_payload?.validation ?? selectedDetail.summary
+                            : activeLayerTab === "input"
+                              ? selectedDetail.repro_payload?.input ?? {}
+                              : activeLayerTab === "raw_output"
+                                ? selectedDetail.repro_payload?.llm_rounds ?? {}
+                                : {
+                                    correlation_id: selectedDetail.correlation_id,
+                                    prompt_bundle_version: selectedDetail.prompt_bundle_version,
+                                    summary: selectedDetail.summary,
+                                    bank_backfill: selectedDetail.repro_payload?.bank_backfill,
+                                  },
+                        null,
+                        2,
+                      )}
+                    </pre>
                   </>
                 )}
               </section>
 
-              {/* Right: Single-Incident Agent Repro Bundle Builder */}
               <aside className="cp-dev-export-rail" data-testid="dev-repro-bundle-builder">
-                <div>
-                  <span className="cp-dev-rail-badge">AGENT 复现包构建器 · ZERO-LLM</span>
-                  <h3 style={{ margin: "8px 0 4px", fontSize: 15 }}>单条故障复现与代码归因</h3>
-                </div>
-
-                {selectedDetail ? (
-                  <>
-                    <article
-                      className={`cp-dev-insight-card is-${selectedDetail.attribution.severity}`}
-                    >
-                      <div className="cp-dev-insight-top">
-                        <span className="cp-dev-tag-chip">{selectedDetail.attribution.rule_id}</span>
-                        <span className="cp-dev-tabular" style={{ color: "var(--dev-text-muted)" }}>
-                          14D 同类 {selectedDetail.similar_count_14d} 次
-                        </span>
-                      </div>
-                      <strong>{selectedDetail.attribution.headline}</strong>
-                      <p>{selectedDetail.attribution.cause}</p>
-                      <p style={{ color: "#a5b4fc" }}>建议：{selectedDetail.attribution.suggestion}</p>
-                      <div className="cp-dev-pill-row" style={{ marginTop: 4 }}>
-                        {selectedDetail.attribution.related_files.map((f) => (
-                          <span key={f} className="cp-dev-tag-chip">
-                            {f}
-                          </span>
-                        ))}
-                      </div>
-                    </article>
-
+                <section className="cp-dev-card">
+                  <div className="cp-dev-card-head">
                     <div>
-                      <div className="cp-dev-card-head" style={{ marginBottom: 8 }}>
-                        <h3>打包复现层级</h3>
-                        <span className="cp-dev-card-sub cp-dev-tabular">
-                          约 ~{selectedDetail.estimated_tokens} tokens
-                        </span>
-                      </div>
-                      <div className="cp-dev-check-grid">
-                        {REPRO_LAYER_OPTIONS.map((opt) => (
-                          <label key={opt.key} className="cp-dev-check-item">
-                            <input
-                              type="checkbox"
-                              checked={exportLayers.includes(opt.key)}
-                              onChange={() => toggleExportLayer(opt.key)}
-                            />
-                            <span>{opt.label}</span>
-                          </label>
-                        ))}
-                      </div>
-                      <div className="cp-dev-check-grid" style={{ marginTop: 6 }}>
-                        <label className="cp-dev-check-item">
-                          <input
-                            type="checkbox"
-                            checked={includeSimilar}
-                            onChange={(e) => setIncludeSimilar(e.target.checked)}
-                          />
-                          <span>附带 14D 同类频次</span>
-                        </label>
-                        <label className="cp-dev-check-item">
-                          <input
-                            type="checkbox"
-                            checked={includePrompt}
-                            onChange={(e) => setIncludePrompt(e.target.checked)}
-                          />
-                          <span>附带 Agent 修复指令</span>
-                        </label>
-                      </div>
+                      <h3>单条复现包构建器</h3>
+                      <span className="cp-dev-card-sub">支持 Markdown / Pytest / JSON</span>
                     </div>
+                  </div>
+                  <div className="cp-dev-check-list">
+                    {REPRO_LAYER_OPTIONS.map((opt) => (
+                      <label key={opt.key} className="cp-dev-check-item">
+                        <input
+                          type="checkbox"
+                          checked={exportLayers.includes(opt.key)}
+                          onChange={() => toggleLayer(opt.key)}
+                        />
+                        <span>{opt.label}</span>
+                      </label>
+                    ))}
+                    <label className="cp-dev-check-item">
+                      <input
+                        type="checkbox"
+                        checked={includeSimilar}
+                        onChange={(e) => setIncludeSimilar(e.target.checked)}
+                      />
+                      <span>附带相似历史案例统计</span>
+                    </label>
+                    <label className="cp-dev-check-item">
+                      <input
+                        type="checkbox"
+                        checked={includePrompt}
+                        onChange={(e) => setIncludePrompt(e.target.checked)}
+                      />
+                      <span>附带 Prompt 版本指纹</span>
+                    </label>
+                  </div>
 
-                    <div className="cp-dev-action-stack">
-                      <button
-                        type="button"
-                        className="cp-dev-btn is-primary"
-                        data-testid="dev-copy-single-md"
-                        disabled={exportBusy}
-                        onClick={() => void handleSingleExport("markdown", true)}
-                      >
-                        复制单条复现 Prompt (Markdown)
-                      </button>
-                      <div className="cp-dev-action-row">
-                        <button
-                          type="button"
-                          className="cp-dev-btn"
-                          disabled={exportBusy}
-                          onClick={() => void handleSingleExport("json", false)}
-                        >
-                          下载 JSON
-                        </button>
-                        <button
-                          type="button"
-                          className="cp-dev-btn"
-                          disabled={exportBusy}
-                          onClick={() => void handleSingleExport("pytest", true)}
-                        >
-                          复制 pytest 用例
-                        </button>
-                      </div>
-                    </div>
+                  <div className="cp-dev-action-row">
+                    <button
+                      type="button"
+                      className="cp-dev-btn is-primary"
+                      disabled={!selectedDiagId || exportBusy}
+                      data-testid="dev-copy-single-md"
+                      onClick={() => void handleCopySingleExport("markdown")}
+                    >
+                      复制复现 Markdown
+                    </button>
+                    <button
+                      type="button"
+                      className="cp-dev-btn"
+                      disabled={!selectedDiagId || exportBusy}
+                      onClick={() => void handleCopySingleExport("pytest")}
+                    >
+                      复制 Pytest
+                    </button>
+                    <button
+                      type="button"
+                      className="cp-dev-btn"
+                      disabled={!selectedDiagId || exportBusy}
+                      onClick={() => void handleDownloadSingleJson()}
+                    >
+                      下载 JSON
+                    </button>
+                  </div>
 
-                    {singleCurlCmd && (
-                      <div>
-                        <span className="cp-dev-card-sub" style={{ display: "block", marginBottom: 4 }}>
-                          开发机 curl 拉取该单条复现包：
-                        </span>
-                        <div className="cp-dev-curl-box">{singleCurlCmd}</div>
-                      </div>
-                    )}
-
-                    {singlePreview && (
-                      <pre className="cp-dev-pre" style={{ maxHeight: 200 }}>
-                        {singlePreview}
-                      </pre>
-                    )}
-                  </>
-                ) : (
-                  <p className="cp-dev-empty">选择一条诊断记录后即可构建复现导出包。</p>
-                )}
+                  {singlePreview && (
+                    <pre className="cp-dev-pre">{singlePreview.slice(0, 1200)}</pre>
+                  )}
+                </section>
               </aside>
             </div>
           </div>
         )}
 
-        {/* ==================== VIEW 3: TRAJECTORY REPLAY & STEP-K FORK ==================== */}
+        {/* ==================== TAB 4: TRAJECTORY REPLAY ==================== */}
         {tab === "trajectory" && (
           <TrajectoryReplayTab
+            key={`traj-${subTabRefreshNonce}`}
             availableModels={availableModels}
             onToast={showToast}
           />
         )}
 
-        {/* ==================== VIEW 4: RSI EXPERIMENT LAB & ONLINE JUDGE ==================== */}
-        {tab === "rsi" && (
-          <RsiLabTab
-            overview={rsiOverview}
-            loading={loading}
-            onTransition={handleRsiTransition}
-            onRefresh={() => void loadOverviewData()}
-            onCopyPullCommand={() => {
-              void copyText("python scripts/rsi/rsi_cli.py pull").then(() =>
-                showToast("已复制 RSI 拉取命令"),
-              );
-            }}
-          />
-        )}
-
-        {/* ==================== VIEW 5: FULL-STACK EVAL CONSOLE ==================== */}
+        {/* ==================== TAB 5: AUTOMATED EVAL CONSOLE ==================== */}
         {tab === "eval" && (
           <EvalConsoleTab
+            key={`eval-${subTabRefreshNonce}`}
             days={days}
             onToast={showToast}
             onBadgeCountChange={setEvalBadgeCount}
           />
         )}
-
-        {/* ==================== VIEW 4: SYSTEM HEALTH & RECENT CALLS ==================== */}
-        {tab === "health" && (
-          <div className="cp-dev-main-col" data-testid="dev-view-health">
-            <div className="cp-dev-kpi-grid">
-              <article className="cp-dev-kpi-card">
-                <span className="cp-dev-kpi-label">数据库与服务状态</span>
-                <strong className="cp-dev-kpi-value">{health?.ok ? "HEALTHY" : "DEGRADED"}</strong>
-                <span className="cp-dev-kpi-sub">
-                  DB: {health?.database ? "UP" : "DOWN"} · Worker:{" "}
-                  {health?.worker?.alive ? "ALIVE" : "INACTIVE"}
-                </span>
-              </article>
-
-              <article className="cp-dev-kpi-card">
-                <span className="cp-dev-kpi-label">业务活跃（匿名去重）</span>
-                <strong className="cp-dev-kpi-value cp-dev-tabular">
-                  {summary?.business?.active_users?.dau ?? 0} / {summary?.business?.active_users?.wau ?? 0} /{" "}
-                  {summary?.business?.active_users?.mau ?? 0}
-                </strong>
-                <span className="cp-dev-kpi-sub">
-                  DAU / WAU / MAU · 会话 {summary?.quality?.sessions ?? 0} · 消息{" "}
-                  {summary?.quality?.messages ?? 0}
-                </span>
-              </article>
-
-              <article className="cp-dev-kpi-card">
-                <span className="cp-dev-kpi-label">告警与进程 HTTP 错误</span>
-                <strong className="cp-dev-kpi-value">{alerts?.health || "UNKNOWN"}</strong>
-                <span className="cp-dev-kpi-sub">
-                  HTTP 异常计数 {fmtNum((httpErrors?.total as number) ?? 0)} · 监控器{" "}
-                  {alerts?.monitors?.length ?? 0} 项
-                </span>
-              </article>
-            </div>
-
-            <section className="cp-dev-card">
-              <div className="cp-dev-card-head">
-                <h3>最近模型调用明细（/ops/metrics/recent）</h3>
-                <span className="cp-dev-card-sub">包含 TTFT、总耗时、Token、计费口径与 finish_reason</span>
-              </div>
-              <div className="cp-dev-table-wrap">
-                <table className="cp-dev-table">
-                  <thead>
-                    <tr>
-                      <th>ID</th>
-                      <th>时间</th>
-                      <th>类型</th>
-                      <th>模型</th>
-                      <th>状态</th>
-                      <th>TTFT</th>
-                      <th>总耗时</th>
-                      <th>Tokens</th>
-                      <th>计费口径</th>
-                      <th>Finish</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {recentCalls.length === 0 ? (
-                      <tr>
-                        <td colSpan={10} className="cp-dev-empty">
-                          暂无模型调用明细
-                        </td>
-                      </tr>
-                    ) : (
-                      recentCalls.map((c) => (
-                        <tr key={c.id}>
-                          <td className="cp-dev-tabular">#{c.id}</td>
-                          <td className="cp-dev-tabular">{fmtShortTime(c.created_at)}</td>
-                          <td>{c.kind}</td>
-                          <td>
-                            <code>{c.model || "-"}</code>
-                          </td>
-                          <td>
-                            <span className={`cp-dev-status-pill ${c.ok ? "is-ok" : "is-err"}`}>
-                              {c.ok ? "OK" : c.error_kind || "ERR"}
-                            </span>
-                          </td>
-                          <td className="cp-dev-tabular">{fmtMs(c.ttft_ms)}</td>
-                          <td className="cp-dev-tabular">{fmtMs(c.duration_ms)}</td>
-                          <td className="cp-dev-tabular">{fmtNum(c.total_tokens)}</td>
-                          <td>
-                            <code>{c.cost_basis || "-"}</code>
-                          </td>
-                          <td>
-                            <code>{c.finish_reason || "-"}</code>
-                          </td>
-                        </tr>
-                      ))
-                    )}
-                  </tbody>
-                </table>
-              </div>
-            </section>
-          </div>
-        )}
       </main>
 
       {toast && (
-        <div className="cp-dev-toast" role="status" aria-live="polite">
+        <div className="cp-dev-toast" role="status">
           {toast}
         </div>
       )}

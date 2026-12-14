@@ -1,6 +1,5 @@
 import React, { useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { switchLocalWorkspace } from '../api/localTransport';
 import { setLocale, useLocale } from '../i18n';
 import {
   CheckIcon,
@@ -18,15 +17,6 @@ import {
   useEditorialTheme,
   usePersistedOsTab,
 } from './editorialTheme';
-
-export function enterReadonlyDemo(navigate: (to: string) => void): void {
-  try {
-    switchLocalWorkspace('demo');
-  } catch {
-    /* ignore storage failures */
-  }
-  navigate('/chat?demo=1');
-}
 
 export function enterFeynmanWorkspace(navigate: (to: string) => void): void {
   if (hasStoredAuthSession()) {
@@ -319,14 +309,7 @@ export function PublicNavbar({
             className="ib-ed-btn-primary ib-ed-btn-pill"
             onClick={() => enterFeynmanWorkspace(navigate)}
           >
-            {text('进入工作台', 'Workspace')}
-          </button>
-          <button
-            type="button"
-            className="ib-ed-btn-ghost ib-ed-btn-pill"
-            onClick={() => enterReadonlyDemo(navigate)}
-          >
-            {text('试试免登录 Demo', 'Try Live Demo')}
+            {text('进入工作台', 'Workbench')}
           </button>
           <button
             type="button"

@@ -63,7 +63,7 @@ def test_preview_has_own_random_credentials_and_explicit_new_install_provision(t
     assert "personal_credentials.py check" in command
     assert "provision_recovery_control.py" in command
     assert '"PROVISION KNOWN INSTALLATION careerpilot"' in command
-    assert "--demo" in command
+    assert "--demo" not in command
     assert "provision_recovery_control.py" not in (root / "server/Dockerfile").read_text().split("CMD ")[-1]
     assert credentials["API_TOKEN"] not in snapshot["services"]["web"]["build"]["dockerfile_inline"]
     retained_default = "cp-dev-token" in json.dumps(snapshot) or "careerpilot_dev" in json.dumps(snapshot)

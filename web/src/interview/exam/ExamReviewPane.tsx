@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { api, normalizeError } from "../../api/client";
 import ShadowJudgePanel from "../../components/ShadowJudgePanel";
+import { canInspectPromptDiagnostics, useWorkspaceSession } from "../../components/WorkspaceLogin";
 import { ErrorNotice, type ErrorLike } from "../kit/ErrorNotice";
 import { Icon } from "../kit/Icon";
 import { TactileButton } from "../kit/TactileControls";
@@ -72,6 +73,8 @@ function ReviewPane({
   const copy = useCopy();
   const isMobile = useIsMobile();
   const navigate = useNavigate();
+  const { isOwner, isDeveloper, accountTier } = useWorkspaceSession();
+  const showShadowJudge = canInspectPromptDiagnostics({ isOwner, isDeveloper, accountTier });
   const [report, setReport] = useState<Report | null>(initialReport);
   const [error, setError] = useState<ErrorLike>(null);
   const [revision, setRevision] = useState(0);
@@ -703,7 +706,7 @@ function ReviewPane({
           </ul>
         )}
 
-        {showResults && !practice && (
+        {showResults && !practice && showShadowJudge && (
             <ShadowJudgePanel examId={examId} />
           )}
       </div>

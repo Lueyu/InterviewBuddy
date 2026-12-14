@@ -35,7 +35,7 @@ export function BenchmarkCard() {
       path="/benchmark"
       render={({ standard, rows }) => {
         if (!standard || !rows.length)
-          return <p>此工作区暂无岗位标准。导入一份 JD 后，可以查看其要求和现有能力证据。</p>;
+          return <p>当前暂无岗位标准。导入一份 JD 后，可以查看其要求和现有能力证据。</p>;
         const domains = rows.flatMap((row) => {
           if (!isTargetLevel(row.target_level)) return [];
           const evidence =
@@ -61,7 +61,7 @@ export function BenchmarkCard() {
           ];
         });
         if (!domains.length)
-          return <p>此工作区暂无岗位标准。导入一份 JD 后，可以查看其要求和现有能力证据。</p>;
+          return <p>当前暂无岗位标准。导入一份 JD 后，可以查看其要求和现有能力证据。</p>;
         const radarDomains = domains.slice(0, 6);
         const measured = domains.filter((d) => d.current !== null);
         const gaps = measured.filter((d) => d.current! < d.target);
@@ -369,7 +369,7 @@ export function HistoryCard({ sessionId }: { sessionId?: number }) {
       path="/exams/history"
       render={({ history }) => {
         if (!history.length)
-          return <p>此工作区还没有考试记录。正式提交后，可以在这里查看结果与逐题反馈。</p>;
+          return <p>当前还没有考试记录。正式提交后，可以在这里查看结果与逐题反馈。</p>;
         const scored = history
           .filter((item) => item.score !== null && item.status === "COMPLETED")
           .slice(0, 8)

@@ -28,7 +28,7 @@ export function OnboardingReplayCard() {
           </div>
           <p>
             {text(
-              "随时重新体验 60 秒工作区校准向导或 5 步聚光灯交互导览。",
+              "随时重新体验 60 秒引导向导或 5 步聚光灯交互导览。",
               "Replay the 60-second setup wizard or the 5-step interactive spotlight tour anytime.",
             )}
           </p>
@@ -299,8 +299,8 @@ export default function AccountSecuritySection({
       setClaimMessage({
         ok: true,
         text: text(
-          `已成功认领实例管理员（Owner），并已切换至 ${resp.workspace.slug} 工作区。`,
-          `Successfully claimed Owner privileges and switched to ${resp.workspace.slug}.`,
+          "已成功升级为站点管理员（Owner），现可进入开发者控制台管理全局观测与 RSI 闭环。",
+          "Successfully claimed Owner privileges. You can now access the Developer Console and RSI flywheel.",
         ),
       });
     } catch (err) {
@@ -347,14 +347,14 @@ export default function AccountSecuritySection({
                     `Signed in as ${account.username}${account.is_owner ? " (Owner)" : ""} · Method: ${authMethod}`,
                   )
                 : text(
-                    "当前为开发者 PAT 令牌会话。",
-                    "Signed in via Developer Personal Access Token.",
+                    "当前为管理员 PAT 令牌会话。",
+                    "Signed in via Admin Personal Access Token.",
                   )}
             </p>
             <p className="cp-sec-tenant-summary" data-testid="cp-tenant-isolation-summary">
               {text(
-                `当前工作区为 ${currentWorkspace}。资料按工作区权限访问。非管理员账号最多可拥有 3 个工作区。`,
-                `You are in ${currentWorkspace}. Workspace permissions control access. Non-admin accounts can own up to 3 workspaces.`,
+                "单账号独享专属学习档案，数据按账号严格隔离。",
+                "Your account owns a single dedicated private space with strict per-account isolation.",
               )}
             </p>
           </div>
@@ -443,7 +443,7 @@ export default function AccountSecuritySection({
               </div>
               <p>
                 {text(
-                  "公网注册默认不自动授予管理员权限。若你是本实例部署者，请输入服务端环境变量配置的 API_TOKEN 显式认领 Owner 身份并接管 personal 工作区。",
+                  "公网注册默认不自动授予管理员权限。若你是本实例部署者，请输入服务端环境变量配置的 API_TOKEN 显式认领 Owner 身份。",
                   "Public sign-ups never auto-claim Owner rights. Enter the server API_TOKEN to explicitly claim Owner privileges and take over the personal workspace.",
                 )}
               </p>
