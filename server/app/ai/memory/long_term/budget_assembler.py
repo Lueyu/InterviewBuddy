@@ -68,7 +68,7 @@ def _format_memory_payload(
         payload["confirmed_at"] = row.confirmed_at.isoformat()
     if row.source_ref:
         payload["source_ref"] = row.source_ref
-    if row.mtype == "LearningObservation":
+    if provenance == "learning_record":
         payload["boundary_note"] = "仅作教学背景参考，不等同于独立考试能力评分证据"
     if row.mtype in PROJECT_TYPES:
         payload["project_id"] = pid

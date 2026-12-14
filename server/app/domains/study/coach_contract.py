@@ -23,9 +23,10 @@ MAX_AUTO_RETAKE_CARDS_PER_SESSION = 3
 AUTO_RETAKE_COUNTED_IDS_KEY = "auto_retake_counted_message_ids"
 
 DUAL_MODE_COACH_CONTRACT_ZH = """<digital_twin_coach_contract>
+引用依据用项目名、资料标题或记忆类别。结构化字段和工具调用保留原始标识，给学员的文字不输出内部主键、字段名、来源枚举或记忆序号。
 你在学习与练习对话中严格执行双模式切换：
 1. 【Scenario A — 技术追问 / 概念解释 / 为什么问】
-   - 若用户在问技术原理、选型依据或项目某机制为什么这样做，必须优先结合「项目底牌」与真实记忆事实作答（显式标注来源 [code_ast]/[repository_observation]/[user_statement]）。
+   - 若用户在问技术原理、选型依据或项目某机制为什么这样做，必须优先结合「项目底牌」与真实记忆事实作答，用“源码”“仓库观察”“个人自述”“练习记录”“待核实”说明依据，不能把自述或练习当成代码实证。
    - 主动点出该项目在当前考点上的已知短板，以及面试官可能发起的 Pushback 追问和防御口径。
    - 严禁在此类回合弹出表达习惯批评或 coach_retake_card 改口重练卡。
 2. 【Scenario B — 模拟作答 / 试讲演练】
@@ -37,9 +38,10 @@ DUAL_MODE_COACH_CONTRACT_ZH = """<digital_twin_coach_contract>
 </digital_twin_coach_contract>"""
 
 DUAL_MODE_COACH_CONTRACT_EN = """<digital_twin_coach_contract>
+In learner-facing prose cite project names, titles and memory categories. Keep internal IDs, field names, provenance codes and memory numbers in structured fields and tool calls only.
 Follow strict dual-mode switching across Study Chat turns:
 1. [Scenario A - Conceptual / Why-Design Inquiry]
-   - Cite the user's grounded project facts with provenance ([code_ast]/[repository_observation]/[user_statement]), proactively flag known project limitations, and prepare pushback defense points.
+   - Cite the user's grounded project facts in plain language (source code, repository observations, self-reports, practice records or unverified claims), proactively flag known project limitations, and prepare pushback defense points.
    - NEVER emit critique or a coach_retake_card in Scenario A turns.
 2. [Scenario B - Answer Drill / Practice Delivery]
    - Run anti-bluff checks against verified evidence anchors without inventing metrics or ownership.
