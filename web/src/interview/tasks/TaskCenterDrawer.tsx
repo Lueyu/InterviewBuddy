@@ -13,10 +13,12 @@ function isActive(status: string): boolean {
   return status === "queued" || status === "running";
 }
 
-function sourceLabel(source: BackgroundTaskItem["source"], english: boolean): string {
+function sourceLabel({ source, kind }: BackgroundTaskItem, english: boolean): string {
   switch (source) {
     case "background_task":
-      return english ? "AI Live Exam" : "AI 实时出卷";
+      if (kind === "import_interview_notes") return english ? "Interview notes" : "面经导入";
+      if (kind === "ai_live_exam") return english ? "AI Live Exam" : "AI 实时出卷";
+      return english ? "Background task" : "后台任务";
     case "exam_scoring":
       return english ? "Exam Scoring" : "答卷评分";
     case "project_analysis":
@@ -192,6 +194,7 @@ export function TaskCenterDrawer() {
   function renderTaskDetail(task: BackgroundTaskItem) {
     const running = isActive(task.status);
     const pct = Math.max(running ? 4 : 0, Math.min(100, task.progress_pct || (task.status === "completed" ? 100 : 0)));
+    const importing = task.kind === "import_interview_notes";
     const examLink = task.result_url || (task.result_exam_id ? `/exam/${task.result_exam_id}` : null);
 
     return (
@@ -234,14 +237,14 @@ export function TaskCenterDrawer() {
               <span className={`cp-task-pill is-${task.status}`}>
                 {statusLabel(task.status, english)}
               </span>
-              <span className="cp-tc-source-tag">{sourceLabel(task.source, english)}</span>
+              <span className="cp-tc-source-tag">{sourceLabel(task, english)}</span>
             </div>
             <h3>{task.title}</h3>
           </div>
 
           <div className="cp-tc-meta-grid">
             <div className="cp-tc-meta-cell">
-              <span>{label("题目进度", "Progress")}</span>
+              <span>{importing && task.target_count > 0 ? label("已收录 / 提取", "Saved / extracted") : label("进度", "Progress")}</span>
               <strong className="cp-tabular">
                 {task.target_count > 0
                   ? `${task.completed_count} / ${task.target_count} ${label("题", "items")}`
@@ -258,12 +261,14 @@ export function TaskCenterDrawer() {
               <span>{label("当前模型", "Model")}</span>
               <strong className="cp-tabular">{task.model_name || label("默认模型", "Default")}</strong>
             </div>
-            <div className="cp-tc-meta-cell">
-              <span>{label("自动补题轮次", "Auto-repair rounds")}</span>
-              <strong className="cp-tabular">
-                {task.retry_round} / {task.max_retry_rounds || 3}
-              </strong>
-            </div>
+            {task.kind === "ai_live_exam" && (
+              <div className="cp-tc-meta-cell">
+                <span>{label("自动补题轮次", "Auto-repair rounds")}</span>
+                <strong className="cp-tabular">
+                  {task.retry_round} / {task.max_retry_rounds || 3}
+                </strong>
+              </div>
+            )}
           </div>
 
           {task.stages.length > 0 && (
@@ -292,7 +297,7 @@ export function TaskCenterDrawer() {
 
           {task.error_detail && (
             <section className="cp-tc-section">
-              <ErrorNotice
+              {importing ? <p role="alert">{task.error_detail.message}</p> : <ErrorNotice
                 error={task.error_detail}
                 compact
                 onRetry={
@@ -300,11 +305,11 @@ export function TaskCenterDrawer() {
                     ? () => void runAction(task.id, () => retryTaskById(task.id))
                     : undefined
                 }
-              />
+              />}
             </section>
           )}
 
-          <section className="cp-tc-section">
+          {!importing && <section className="cp-tc-section">
             <div className="cp-tc-log-head">
               <h4>
                 {running && <span className="cp-live-dot" aria-hidden="true" />}
@@ -344,10 +349,19 @@ export function TaskCenterDrawer() {
                 ))
               )}
             </div>
-          </section>
+          </section>}
         </div>
 
         <footer className="cp-tc-footer">
+          {importing && !running && (
+            <button
+              type="button"
+              className="cp-btn cp-btn--primary cp-btn--sm"
+              onClick={() => openDestination(task.status === "completed" ? "/library/notes" : "/library/notes?import=1")}
+            >
+              {task.status === "completed" ? label("查看面经", "View questions") : label("重新提交材料", "Resubmit materials")}
+            </button>
+          )}
           {task.status === "completed" && examLink ? (
             <button
               type="button"
@@ -434,8 +448,8 @@ export function TaskCenterDrawer() {
         </div>
 
         <div className="cp-tc-card-meta">
-          <span>{sourceLabel(task.source, english)}</span>
-          {task.retry_round > 0 && (
+          <span>{sourceLabel(task, english)}</span>
+          {task.kind === "ai_live_exam" && task.retry_round > 0 && (
             <span className="cp-tc-repair-tag">
               {label(`自动补题 ${task.retry_round}/${task.max_retry_rounds}`, `Repair ${task.retry_round}/${task.max_retry_rounds}`)}
             </span>
@@ -454,7 +468,7 @@ export function TaskCenterDrawer() {
 
         {task.status === "failed" && task.error_detail && (
           <p className="cp-tc-card-err-msg">
-            <code>{task.error_detail.code}</code> · {task.error_detail.message}
+            {task.error_detail.message}
           </p>
         )}
 

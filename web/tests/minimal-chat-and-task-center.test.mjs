@@ -464,7 +464,12 @@ test("Task & Message Center Drawer displays 3-slot concurrency, 2nd-level task d
     },
   });
 
-  const mockTasks = [failedTask];
+  const importTask = makeTaskSnapshot({
+    id: "task_import_5", kind: "import_interview_notes", title: "北海复盘", status: "failed",
+    stage: "failed", can_cancel: false, can_retry: false, can_fallback_bank: false,
+    error_detail: { code: "CURATION_FAILED", message: "请重新提交材料" },
+  });
+  const mockTasks = [failedTask, importTask];
   globalThis.fetch = async (url, options = {}) => {
     const u = new URL(String(url), "http://localhost");
     const method = (options.method || "GET").toUpperCase();
@@ -524,6 +529,10 @@ test("Task & Message Center Drawer displays 3-slot concurrency, 2nd-level task d
     });
     const drawer = view.root.findByProps({ "data-testid": "task-center-drawer" });
     assert.match(textContent(drawer.findByProps({ "data-testid": "task-center-concurrency" })), /2 \/ 3/);
+
+    const importCard = drawer.findByProps({ "data-testid": "task-center-card-task_import_5" });
+    assert.match(textContent(importCard), /面经导入/);
+    assert.doesNotMatch(textContent(importCard), /AI 实时出卷|CURATION_FAILED|自动补题|重新生成/);
 
     // Drill down into 2nd-level Task Detail view
     const inspectBtn = drawer.findAllByType("button").find((b) => /查看详情/.test(textContent(b)));

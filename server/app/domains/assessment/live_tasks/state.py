@@ -253,6 +253,14 @@ def serialize_background_task(row: BackgroundTask) -> dict[str, Any]:
     )
     stages = list(row.stages_json or [])
     log = list(row.thinking_log or [])
+    if row.kind == "import_interview_notes":
+        # Normalize historical rows to the same stage contract as the task drawer.
+        terminal = row.status in (BackgroundTask.STATUS_CANCELLED, BackgroundTask.STATUS_FAILED)
+        stages = [
+            {**st, "status": "done" if st.get("status") == "completed" else
+             row.status if terminal and st.get("status") == "running" else st.get("status", "pending")}
+            for st in stages if isinstance(st, dict)
+        ]
     if row.kind == BackgroundTask.KIND_AI_LIVE_EXAM:
         # Older rows contain free-form model reasoning, question titles and unvalidated values.
         # Serve only known safe entries. Do not mutate the underlying historical snapshots.

@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { api } from "../../api/client";
 import { UnifiedProse } from "../kit/UnifiedProse";
@@ -26,6 +26,8 @@ export type AdmittedCurationItem = {
   short_code?: string;
   title: string;
   topic?: string;
+  skill?: string | null;
+  original_title?: string;
   qtype?: string;
   difficulty?: number;
   company?: string | null;
@@ -35,6 +37,7 @@ export type AdmittedCurationItem = {
   task_id?: string | null;
   ai_action: "ADMIT" | "ADAPT" | string;
   confidence?: number | null;
+  decision_source?: "llm" | "exact_duplicate" | "legacy";
   ai_rationale?: string | null;
   matched_project?: string | null;
   adapted_prompt?: string | null;
@@ -51,6 +54,7 @@ export type FilteredCurationItem = {
   raw_question?: Record<string, unknown>;
   ai_action: string;
   confidence?: number | null;
+  decision_source?: "llm" | "exact_duplicate" | "legacy";
   ai_rationale?: string | null;
   explicit_reward?: number;
   created_at?: string | null;
@@ -84,36 +88,52 @@ function formatConfidence(confidence?: number | null): string | null {
 function actionLabel(action: string): string {
   if (action === "ADAPT") return "结合经历改写";
   if (action === "ADMIT") return "自动收录";
-  return action || "自动收录";
+  return "找回收录";
 }
+
+const sourceLabels: Record<string, string> = {
+  text: "粘贴文本", file: "文件", url: "网页", chat: "对话",
+};
+
+type ImportReceipt = { id: string; kind: string };
 
 function AsyncImportModal({
   onClose,
   onSubmitted,
 }: {
   onClose: () => void;
-  onSubmitted: () => void;
+  onSubmitted: (taskId: string) => void;
 }) {
   const [pastedText, setPastedText] = useState("");
   const [url, setUrl] = useState("");
   const [company, setCompany] = useState("");
   const [files, setFiles] = useState<File[]>([]);
   const [dragging, setDragging] = useState(false);
+  const [fileError, setFileError] = useState("");
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const action = useAction();
 
-  const canSubmit = Boolean(pastedText.trim() || url.trim() || files.length > 0) && files.length <= 12;
+  const canSubmit = !fileError && Boolean(pastedText.trim() || url.trim() || files.length > 0) && files.length <= 12;
 
   function addFiles(list: FileList | null) {
     if (!list || list.length === 0) return;
-    const incoming = Array.from(list);
-    setFiles((prev) => [...prev, ...incoming].slice(0, 12));
+    const next = [...files, ...Array.from(list)];
+    if (next.length > 12 || next.reduce((sum, file) => sum + file.size, 0) > 24 * 1024 * 1024) {
+      setFileError("本次选择未添加。一次最多 12 个文件，总计不超过 24 MB。");
+    } else if (next.some((file) => !file.size || file.size > 12 * 1024 * 1024 ||
+        !/\.(pdf|docx|md|markdown|txt|png|jpe?g|webp)$/i.test(file.name))) {
+      setFileError("本次选择未添加。请检查格式、空文件及单文件 12 MB 上限。");
+    } else {
+      setFileError("");
+      setFiles(next);
+    }
   }
 
   function handleSubmit(event: React.FormEvent) {
     event.preventDefault();
     if (!canSubmit || action.busy) return;
     void action.run(async () => {
+      let task: ImportReceipt;
       if (files.length > 0) {
         const form = new FormData();
         if (pastedText.trim()) form.set("pasted_text", pastedText.trim());
@@ -121,16 +141,17 @@ function AsyncImportModal({
         if (company.trim()) form.set("company", company.trim());
         form.set("source_kind", "file");
         files.forEach((file) => form.append("files", file));
-        await api.upload("/tasks/import-interview-notes", form);
+        task = await api.upload<ImportReceipt>("/tasks/import-interview-notes", form);
       } else {
-        await api.post("/tasks/import-interview-notes", {
+        task = await api.post<ImportReceipt>("/tasks/import-interview-notes", {
           pasted_text: pastedText.trim(),
           url: url.trim() || undefined,
           company: company.trim() || undefined,
           source_kind: url.trim() && !pastedText.trim() ? "url" : "text",
         });
       }
-      onSubmitted();
+      if (!task?.id || task.kind !== "import_interview_notes") throw new Error("未收到面经导入任务，请查看任务中心后重试。");
+      onSubmitted(task.id);
     });
   }
 
@@ -146,7 +167,7 @@ function AsyncImportModal({
         <div>
           <h3>异步导入面经</h3>
           <p className="ial-muted">
-            提交后立即转入后台队列解析、智能去重并按你的项目与目标岗位自主入库，无需停留在当前页面等待。
+            模型会结合项目摘要、求职目标和岗位要求筛选面试题。请先去除隐私信息，每次最多 40 题。
           </p>
         </div>
         <button type="button" className="ial-button" disabled={action.busy} onClick={onClose}>
@@ -158,6 +179,14 @@ function AsyncImportModal({
         <div
           className={`cp-import-dropzone${dragging ? " is-dragging" : ""}`}
           data-testid="import-notes-dropzone"
+          role="button"
+          tabIndex={0}
+          onKeyDown={(event) => {
+            if (event.key === "Enter" || event.key === " ") {
+              event.preventDefault();
+              fileInputRef.current?.click();
+            }
+          }}
           onClick={() => fileInputRef.current?.click()}
           onDragOver={(event) => {
             event.preventDefault();
@@ -178,20 +207,32 @@ function AsyncImportModal({
             data-testid="import-notes-file-input"
             aria-label="上传面经文件"
             accept=".pdf,.docx,.md,.markdown,.txt,.jpg,.jpeg,.png,.webp"
-            onChange={(event) => addFiles(event.target.files)}
+            onClick={(event) => event.stopPropagation()}
+            onChange={(event) => {
+              addFiles(event.target.files);
+              event.target.value = "";
+            }}
           />
-          <strong>拖拽面经文件到此处，或点击选择上传</strong>
-          <small>支持 PDF · DOCX · Markdown · 截图图片（最多 12 个文件）</small>
-          {files.length > 0 && (
-            <div className="cp-pill-row">
-              {files.map((file, idx) => (
-                <span key={`${file.name}-${idx}`} className="cp-stack-pill">
-                  {file.name}
-                </span>
-              ))}
-            </div>
-          )}
+          <strong>选择或拖入面经文件</strong>
+          <small>PDF、DOCX、Markdown、文本或截图。最多 12 份，单份 12 MB，合计 24 MB。</small>
         </div>
+        {fileError && (
+          <div role="alert">
+            {fileError} <button type="button" className="ial-button" onClick={() => setFileError("")}>知道了</button>
+          </div>
+        )}
+        {files.map((file, idx) => (
+          <div className="cp-import-picked" key={`${file.name}-${idx}`}>
+            <span>{file.name}</span>
+            <button
+              type="button"
+              className="ial-button"
+              aria-label={`移除 ${file.name}`}
+              disabled={action.busy}
+              onClick={() => { setFiles(files.filter((_, i) => i !== idx)); setFileError(""); }}
+            >移除</button>
+          </div>
+        ))}
 
         <div className="ial-fields">
           <label>
@@ -200,7 +241,8 @@ function AsyncImportModal({
               type="url"
               aria-label="面经链接"
               data-testid="import-notes-url"
-              placeholder="https://..."
+              placeholder="公开面经文章链接"
+              maxLength={2048}
               value={url}
               onChange={(event) => setUrl(event.target.value)}
             />
@@ -260,23 +302,45 @@ export default function InterviewNotes() {
   const [filteredOpen, setFilteredOpen] = useState(false);
   const [selectedSet, setSelectedSet] = useState<InterviewSet>();
   const [toast, setToast] = useState("");
-  const [dismissedIds, setDismissedIds] = useState<Set<number>>(() => new Set());
-  const [salvagedIds, setSalvagedIds] = useState<Set<number>>(() => new Set());
+  const pending = useRef(new Set<string>());
+  const [lastImport, setLastImport] = useState<string>();
 
   const feedbackAction = useAction();
   const admitted = useRead<AdmittedCurationPayload>("/bank/curation/admitted");
   const filtered = useRead<FilteredCurationPayload>("/bank/curation/filtered");
   const sets = useRead<Items<InterviewSet>>("/bank/interview-sets");
 
+  const reloadAdmitted = admitted.reload;
+  const reloadFiltered = filtered.reload;
+  useEffect(() => {
+    for (const task of taskCenter.tasks) {
+      if (task.kind !== "import_interview_notes") continue;
+      if (task.status === "running" || task.status === "queued") {
+        pending.current.add(task.id);
+        continue;
+      }
+      if (!pending.current.delete(task.id)) continue;
+      if (task.status === "completed") {
+        reloadAdmitted();
+        reloadFiltered();
+      }
+      if (task.id === lastImport) {
+        setToast(task.status === "completed" ? task.stage :
+          task.status === "cancelled" ? "面经导入已取消" : task.error_detail?.message || "导入失败，请检查材料后重新提交。");
+      }
+    }
+  }, [taskCenter.tasks, lastImport, reloadAdmitted, reloadFiltered]);
+
   const showImportModal = importOpen || params.get("import") === "1";
 
   const admittedItems = (admitted.data?.items ?? []).filter(
     (item) =>
-      !dismissedIds.has(item.trace_id) &&
-      (actionFilter === "all" || item.ai_action === actionFilter) &&
+      (actionFilter === "all" || (actionFilter === "ADMIT" ? item.ai_action !== "ADAPT" : item.ai_action === actionFilter)) &&
       matches(
         query,
         item.title,
+        item.original_title,
+        item.skill,
         item.topic,
         item.company,
         item.matched_project,
@@ -286,7 +350,7 @@ export default function InterviewNotes() {
 
   const filteredItems = (filtered.data?.items ?? []).filter(
     (item) =>
-      !salvagedIds.has(item.trace_id) && matches(query, item.title, item.ai_rationale, item.source_kind),
+      matches(query, item.title, item.ai_rationale, item.source_kind),
   );
 
   const interviewSets = (sets.data?.items ?? []).filter((item) =>
@@ -307,7 +371,9 @@ export default function InterviewNotes() {
     }
   }
 
-  function handleImportSubmitted() {
+  function handleImportSubmitted(taskId: string) {
+    pending.current.add(taskId);
+    setLastImport(taskId);
     closeImport();
     setToast("已加入后台异步解析 · 进度实时同步至右上角任务与消息中心");
     void taskCenter.refresh();
@@ -316,8 +382,9 @@ export default function InterviewNotes() {
   function handleDismiss(item: AdmittedCurationItem) {
     void feedbackAction.run(async () => {
       await api.post(`/bank/curation/${item.trace_id}/feedback`, { action: "dismiss" });
-      setDismissedIds((prev) => new Set(prev).add(item.trace_id));
-      setToast("已标记「不适合我」，后续 AI 将降低同类题目的收录权重。");
+      setLastImport(undefined);
+      setToast("已移到过滤池，30 天内可以找回。");
+      filtered.reload();
       admitted.reload();
     });
   }
@@ -325,8 +392,8 @@ export default function InterviewNotes() {
   function handleSalvage(item: FilteredCurationItem) {
     void feedbackAction.run(async () => {
       await api.post(`/bank/curation/${item.trace_id}/feedback`, { action: "salvage" });
-      setSalvagedIds((prev) => new Set(prev).add(item.trace_id));
-      setToast("已找回并收录，题目已加入面经素材库并同步调整推荐偏好。");
+      setLastImport(undefined);
+      setToast("已找回，题目已加入面经素材库。");
       admitted.reload();
       filtered.reload();
     });
@@ -355,7 +422,7 @@ export default function InterviewNotes() {
           <button
             type="button"
             className="ial-button"
-            onClick={() => taskCenter.openDrawer("active")}
+            onClick={() => taskCenter.openDrawer("all", lastImport ?? null)}
           >
             查看任务中心
           </button>
@@ -400,7 +467,8 @@ export default function InterviewNotes() {
         {admittedItems.length > 0 && (
           <ul className="cp-curation-list">
             {admittedItems.map((item) => {
-              const conf = formatConfidence(item.confidence);
+              const reviewed = item.decision_source === "llm" && item.ai_action !== "SKIP";
+              const conf = reviewed && formatConfidence(item.confidence);
               return (
                 <li
                   key={item.trace_id}
@@ -410,9 +478,12 @@ export default function InterviewNotes() {
                   <header className="cp-curation-head">
                     <div className="cp-curation-title-wrap">
                       <h3>{item.title}</h3>
+                      {item.original_title && item.original_title !== item.title && (
+                        <p className="ial-muted">原题 · {item.original_title}</p>
+                      )}
                       <div className="cp-curation-meta">
                         {item.company && <span>{item.company}</span>}
-                        {item.topic && <span>{item.topic}</span>}
+                        {item.skill && <span>{item.skill}</span>}
                         {item.difficulty ? (
                           <span className="cp-tabular">难度 {item.difficulty} / 5</span>
                         ) : null}
@@ -429,7 +500,7 @@ export default function InterviewNotes() {
                         item.ai_action === "ADAPT" ? "is-adapt" : "is-admit"
                       }`}
                     >
-                      🤖 AI 入库理由 · {actionLabel(item.ai_action)}
+                      {reviewed ? "🤖 AI 入库理由" : "收录记录"} · {actionLabel(item.ai_action)}
                       {conf ? ` · 置信度 ${conf}` : ""}
                     </span>
                     {item.matched_project && (
@@ -437,12 +508,13 @@ export default function InterviewNotes() {
                         关联项目：{item.matched_project}
                       </span>
                     )}
-                    {item.ai_rationale && <p>{item.ai_rationale}</p>}
+                    {item.ai_action === "SKIP" ? <p>已从过滤池手动找回。</p> :
+                      item.ai_rationale && <p>{item.ai_rationale}</p>}
                   </div>
 
                   {item.answer_markdown ? (
                     <details className="cp-curation-answer" open>
-                      <summary>参考讲解与高分破题思路</summary>
+                      <summary>参考讲解与作答要点</summary>
                       <div className="cp-curation-answer-body">
                         <UnifiedProse text={item.answer_markdown} allowLinks={false} />
                       </div>
@@ -534,7 +606,7 @@ export default function InterviewNotes() {
         >
           <span className="cp-filtered-toggle-title">
             <strong>🗂️ AI 自动过滤池（近 30 天）</strong>
-            <small>自动跳过重复题、寒暄或与目标岗位无关题目，支持随时一键捞回并纠偏 AI</small>
+            <small>查看未收录或手动移除的题目，按需找回。</small>
           </span>
           <span className="cp-filtered-count-pill cp-tabular">
             {filtered.data ? `${filteredItems.length} 题` : "—"} {filteredOpen ? "▴" : "▾"}
@@ -563,12 +635,12 @@ export default function InterviewNotes() {
                     <div className="cp-filtered-row-main">
                       <strong>{item.title || "未命名题目"}</strong>
                       <p className="cp-filtered-reason">
-                        跳过理由：{item.ai_rationale || "与当前目标岗位关联度较低或已存在相似题"}
+                        {item.explicit_reward === -1 ? "你标记了「不适合我」。" : item.ai_rationale || "未提供筛选理由。"}
                       </p>
                       <small className="cp-tabular">
                         {[
-                          item.source_kind ? `来源 ${item.source_kind}` : "",
-                          formatConfidence(item.confidence)
+                          sourceLabels[item.source_kind ?? ""] ?? "",
+                          item.decision_source === "llm" && item.explicit_reward !== -1 && formatConfidence(item.confidence)
                             ? `置信度 ${formatConfidence(item.confidence)}`
                             : "",
                           dateText(item.created_at),

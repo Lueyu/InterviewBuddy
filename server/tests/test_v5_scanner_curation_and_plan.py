@@ -224,6 +224,7 @@ async def test_async_interview_notes_curation_and_rl_feedback_loop(db_session, t
         assert len(matching_tasks) == 1
         assert matching_tasks[0]["status"] == BackgroundTask.STATUS_COMPLETED
         assert matching_tasks[0]["progress_pct"] == 100
+        assert [stage["status"] for stage in matching_tasks[0]["stages"]] == ["done"] * 4
 
         # Verify CurationDecisionTrace rows contain ADMIT, ADAPT, and SKIP
         traces = (
@@ -269,6 +270,20 @@ async def test_async_interview_notes_curation_and_rl_feedback_loop(db_session, t
 
         admitted_after_dismiss = (await client.get("/bank/curation/admitted")).json()["items"]
         assert all(i["trace_id"] != dismiss_trace_id for i in admitted_after_dismiss)
+
+        recoverable = (await client.get("/bank/curation/filtered")).json()["items"]
+        removed = next(item for item in recoverable if item["trace_id"] == dismiss_trace_id)
+        assert removed["explicit_reward"] == -1
+        restored = await client.post(f"/bank/curation/{dismiss_trace_id}/feedback", json={"action": "salvage"})
+        original_id = admitted_items[0]["question_id"]
+        assert restored.json()["admitted_question_id"] == original_id
+        restored_row = await db_session.get(Question, original_id, populate_existing=True)
+        assert not restored_row.generation_meta["archived"]
+        assert restored_row.generation_meta["assessment_use"] == "PRACTICE_ONLY"
+        assert restored_row.generation_meta["origin"] == "library_import"
+        assert adapted_item["original_title"].startswith("在高并发 RAG")
+        assert adapted_item["decision_source"] == "llm"
+        assert any(i["decision_source"] == "exact_duplicate" for i in filtered_items)
 
         # Salvage a SKIP item -> explicit_reward = +1, creates Question, moves from filtered -> admitted
         salvage_trace_id = filtered_items[0]["trace_id"]

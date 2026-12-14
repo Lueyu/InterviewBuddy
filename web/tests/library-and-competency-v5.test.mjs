@@ -753,6 +753,9 @@ test("InterviewNotes supports non-blocking async import, renders AI rationale + 
       difficulty: 4,
       company: "字节跳动",
       trace_id: 501,
+      decision_source: "llm",
+      skill: "检索增强生成",
+      original_title: "向量检索怎样降级？",
       ai_action: "ADAPT",
       confidence: 0.94,
       ai_rationale: "高匹配你的 HybridRAG Engine 项目栈，已改写为项目深挖视角。",
@@ -819,6 +822,8 @@ test("InterviewNotes supports non-blocking async import, renders AI rationale + 
 
   // AI rationale badge + matched project + UnifiedProse answer rendered
   assert.match(initialOut, /🤖 AI 入库理由/);
+  assert.match(collectText(view.root), /向量检索怎样降级/);
+  assert.match(collectText(view.root), /检索增强生成/);
   assert.match(initialOut, /结合经历改写/);
   assert.match(initialOut, /94%/);
   assert.match(initialOut, /HybridRAG Engine/);
@@ -866,6 +871,8 @@ test("InterviewNotes supports non-blocking async import, renders AI rationale + 
   const drawerText = collectText(view.root.findByProps({ "data-testid": "curation-filtered-list" }));
   assert.match(drawerText, /什么是 RAG 中的 RRF 融合算法/);
   assert.match(drawerText, /语义高度重复/);
+  assert.doesNotMatch(drawerText, /来源 text|置信度/);
+  assert.match(drawerText, /粘贴文本/);
 
   await act(async () => {
     view.root.findByProps({ "data-testid": "curation-salvage-502" }).props.onClick();

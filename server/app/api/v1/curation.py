@@ -6,7 +6,7 @@ from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.datastructures import UploadFile as StarletteUploadFile
 
@@ -41,7 +41,9 @@ def _serialize_admitted(trace: CurationDecisionTrace, q: Question) -> dict[str, 
         "question_id": q.id,
         "short_code": q.short_code,
         "title": q.title,
+        "original_title": (trace.raw_question_json or {}).get("title") or q.title,
         "topic": q.topic,
+        "skill": q.skill.name if q.skill else None,
         "qtype": q.qtype,
         "difficulty": q.difficulty,
         "company": q.company,
@@ -180,12 +182,23 @@ async def list_curation_filtered(
             select(CurationDecisionTrace)
             .where(
                 CurationDecisionTrace.workspace_id == ws.id,
-                CurationDecisionTrace.ai_action == CurationDecisionTrace.ACTION_SKIP,
-                CurationDecisionTrace.admitted_question_id.is_(None),
-                CurationDecisionTrace.explicit_reward <= 0,
-                CurationDecisionTrace.created_at >= cutoff,
+                or_(
+                    and_(
+                        CurationDecisionTrace.ai_action == CurationDecisionTrace.ACTION_SKIP,
+                        CurationDecisionTrace.admitted_question_id.is_(None),
+                        CurationDecisionTrace.explicit_reward == 0,
+                        CurationDecisionTrace.created_at >= cutoff,
+                    ),
+                    and_(
+                        CurationDecisionTrace.explicit_reward == -1,
+                        CurationDecisionTrace.explicit_feedback_at >= cutoff,
+                    ),
+                ),
             )
-            .order_by(CurationDecisionTrace.created_at.desc(), CurationDecisionTrace.id.desc())
+            .order_by(
+                func.coalesce(CurationDecisionTrace.explicit_feedback_at, CurationDecisionTrace.created_at).desc(),
+                CurationDecisionTrace.id.desc(),
+            )
             .limit(limit)
         )
     ).all()
@@ -227,25 +240,30 @@ async def submit_curation_feedback(
     now = _utc_now()
     signals = dict(trace.implicit_signals_json or {})
 
+    q = None
+    if trace.admitted_question_id is not None:
+        q = await session.scalar(select(Question).where(
+            Question.id == trace.admitted_question_id, Question.workspace_id == ws.id
+        ).with_for_update(of=Question))
+        if q is None:
+            raise HTTPException(409, "原题不可用，请刷新后再试。")
+
     if body.action == "dismiss":
+        if q is None:
+            raise HTTPException(409, "题目尚未收录，请先刷新列表。")
         trace.explicit_reward = -1
         trace.explicit_feedback_at = now
         if body.reason:
             signals["dismiss_reason"] = body.reason.strip()
         trace.implicit_signals_json = signals
-        if trace.admitted_question_id is not None:
-            q = await session.scalar(
-                select(Question).where(Question.id == trace.admitted_question_id, Question.workspace_id == ws.id)
-            )
-            if q is not None:
-                q.generation_meta = {
-                    **(q.generation_meta or {}),
-                    "archived": True,
-                    "archived_at": now.isoformat(),
-                    "dismissed_by_user": True,
-                    "assessment_use": "PRACTICE_ONLY",
-                    "origin": "curation_dismissed",
-                }
+        q.generation_meta = {
+            **(q.generation_meta or {}),
+            "archived": True,
+            "archived_at": now.isoformat(),
+            "dismissed_by_user": True,
+            "assessment_use": "PRACTICE_ONLY",
+            "origin": "curation_dismissed",
+        }
         await session.commit()
         return {
             "trace_id": trace.id,
@@ -255,28 +273,19 @@ async def submit_curation_feedback(
             "archived": True,
         }
 
-    # action == "salvage"
     trace.explicit_reward = 1
     trace.explicit_feedback_at = now
     if body.reason:
         signals["salvage_reason"] = body.reason.strip()
     trace.implicit_signals_json = signals
-
-    q: Question | None = None
-    if trace.admitted_question_id is not None:
-        q = await session.scalar(
-            select(Question).where(Question.id == trace.admitted_question_id, Question.workspace_id == ws.id)
-        )
-        if q is not None:
-            meta = dict(q.generation_meta or {})
-            meta["archived"] = False
-            meta.pop("dismissed_by_user", None)
-            if meta.get("origin") == "curation_dismissed":
-                meta.pop("origin", None)
-                meta.pop("assessment_use", None)
-            q.generation_meta = meta
     if q is None:
         q = await admit_question_from_trace(session, ws, trace)
+    elif (q.generation_meta or {}).get("origin") == "curation_dismissed":
+        meta = dict(q.generation_meta)
+        meta.update(archived=False, origin="library_import", assessment_use="PRACTICE_ONLY")
+        meta.pop("archived_at", None)
+        meta.pop("dismissed_by_user", None)
+        q.generation_meta = meta
 
     await session.commit()
     return {

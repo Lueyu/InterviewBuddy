@@ -354,7 +354,7 @@ export function TaskCenterProvider({ children }: { children: ReactNode }) {
       });
       setConcurrency(
         data?.concurrency ?? {
-          active: incoming.filter((t) => t.source === "background_task" && isActiveStatus(t.status))
+          active: incoming.filter((t) => t.kind === "ai_live_exam" && isActiveStatus(t.status))
             .length,
           limit: 3,
         },

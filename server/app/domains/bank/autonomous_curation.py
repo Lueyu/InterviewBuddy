@@ -211,8 +211,9 @@ async def admit_question_from_trace(
         answer_html=_build_answer_markdown(str(raw_q.get("answer") or ""), points),
         rubric=rubric if points else None,
         company=_sanitize_pg_text(str(raw_q.get("company") or "面经精选"))[:160], role=_sanitize_pg_text(str(raw_q.get("role") or ws.target_role or ""))[:120] or None,
-        source_type=SOURCE_PRIVATE, tags=[t for t in (skill_key, matched_project, trace.ai_action.lower()) if t], is_demo=ws.is_demo,
+        source_type=SOURCE_PRIVATE, tags=[matched_project] if matched_project else [], is_demo=ws.is_demo,
         generation_meta=_sanitize_pg_json({
+            "origin": "library_import", "assessment_use": "PRACTICE_ONLY",
             "source": "interview_curation", "ai_rationale": rationale, "curation_action": trace.ai_action,
             "curation_trace_id": trace.id, "matched_project": matched_project,
             "confidence": trace.confidence, "archived": False,
@@ -225,10 +226,11 @@ async def admit_question_from_trace(
 
 
 def _stage_payload(done_idx: int, counts: dict[str, int] | None = None) -> list[dict[str, Any]]:
-    c = counts or {}
-    labels = [("parse", "解析原文与附件"), ("extract", "提取候选面试题"), ("evaluate", "结合项目与 JD 自主评估"),
-              ("admit", f"入库完成：收编 {c.get('admitted', 0)} 题，过滤 {c.get('skipped', 0)} 题")]
-    return [{"key": k, "label": lbl, "status": "completed" if i < done_idx else ("running" if i == done_idx else "pending")} for i, (k, lbl) in enumerate(labels)]
+    last = f"已收录 {counts['admitted']} 题，过滤 {counts['skipped']} 题" if counts else "保存到面经素材库"
+    labels = [("parse", "解析原文与附件"), ("extract", "提取候选面试题"), ("evaluate", "结合项目与岗位要求评估"),
+              ("admit", last)]
+    return [{"key": k, "label": lbl, "status": "done" if i < done_idx else ("running" if i == done_idx else "pending")}
+            for i, (k, lbl) in enumerate(labels)]
 
 
 async def _load_workspace_context(session: AsyncSession, ws: Workspace) -> tuple[list[dict], list[str], dict, list[str]]:
@@ -249,6 +251,11 @@ async def _load_workspace_context(session: AsyncSession, ws: Workspace) -> tuple
         if latest_jd else {"role": ws.target_role or "AI Agent 应用开发工程师", "text": ws.target_role or ""}
     )
     existing = list((await session.scalars(select(Question.title).where(visible_question_workspace_clause(ws.id)))).all())
+    originals = await session.scalars(select(CurationDecisionTrace.raw_question_json["title"].as_string()).where(
+        CurationDecisionTrace.workspace_id == ws.id, CurationDecisionTrace.admitted_question_id.is_not(None),
+        CurationDecisionTrace.ai_action == CurationDecisionTrace.ACTION_ADAPT,
+    ))
+    existing.extend(title for title in originals if title)
     return projects, memories, target_jd, existing
 
 
@@ -390,7 +397,7 @@ async def enqueue_interview_note_import_task(
         title=f"面经智能导入与筛选{title_suffix}"[:200], target_count=0, completed_count=0, retry_round=0,
         max_retry_rounds=1, timeout_seconds=180, stage="queued", progress_pct=5,
         config_json=_sanitize_pg_json({"task_type": TASK_KIND_IMPORT_NOTES, "source_kind": norm_source, "has_url": bool(url and url.strip()), "file_count": len(owned_files), "company": clean_company, "role": clean_role}),
-        stages_json=_stage_payload(0), thinking_log=[], created_at=now, updated_at=now,
+        stages_json=_stage_payload(-1), thinking_log=[], created_at=now, updated_at=now,
     )
     session.add(row)
     await session.commit()

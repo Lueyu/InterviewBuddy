@@ -1876,6 +1876,32 @@
   margin-bottom: 12px;
 }
 
+.interview-app .cp-async-import-panel {
+  scroll-margin-top: calc(64px + env(safe-area-inset-top, 0px));
+}
+.interview-app .cp-async-import-head > button,
+.interview-app .cp-import-picked > button {
+  flex: none;
+  white-space: nowrap;
+}
+.interview-app .cp-import-picked {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  overflow-wrap: anywhere;
+}
+.interview-app :is(.cp-curation-title-wrap, .cp-filtered-row-main, .cp-async-import-head > div) {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 640px) {
+  .interview-app .cp-curation-answer > summary {
+    min-height: 44px;
+    padding-block: 12px;
+  }
+}
+
 .interview-app .cp-curation-list {
   list-style: none;
   margin: 0;

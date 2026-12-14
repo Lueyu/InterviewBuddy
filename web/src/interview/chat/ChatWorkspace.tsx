@@ -637,7 +637,7 @@ function Conversation({
   const currentSessionKey = sessionId != null ? String(sessionId) : "new";
   const sessionTasks = allWorkspaceTasks.filter(
     (task) =>
-      task.source === "background_task" &&
+      task.source === "background_task" && task.kind === "ai_live_exam" &&
       (chatTaskBindings[task.id]?.sessionKey === currentSessionKey ||
         (sessionId != null && task.origin_session_id === sessionId)),
   );

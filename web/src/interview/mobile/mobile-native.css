@@ -1477,16 +1477,60 @@
     min-width: 44px;
   }
 
+  .interview-app .cp-tc-backdrop {
+    align-items: flex-end;
+    background: var(--cp-bg-well);
+    backdrop-filter: none;
+    overscroll-behavior: contain;
+  }
+
   .interview-app .cp-tc-drawer {
-    top: auto;
-    left: 0;
-    right: 0;
-    bottom: 0;
     width: 100%;
     max-width: 100%;
-    height: min(82dvh, 680px);
+    height: min(94dvh, 860px);
     border-radius: 22px 22px 0 0;
     padding-bottom: env(safe-area-inset-bottom, 0px);
+    overflow: hidden;
+  }
+
+  .interview-app .cp-tc-drawer button {
+    min-height: 44px;
+    min-width: 44px;
+  }
+
+  .interview-app .cp-tc-drawer :is(.cp-tc-head, .cp-tc-footer) {
+    padding: 8px 12px;
+    flex-shrink: 0;
+  }
+
+  .interview-app .cp-tc-body {
+    min-height: 0;
+    overscroll-behavior: contain;
+    overflow-wrap: anywhere;
+    padding: 12px 14px 18px;
+  }
+
+  .interview-app .cp-tc-body > * {
+    flex-shrink: 0;
+  }
+
+  .interview-app .cp-tc-tabs {
+    padding-block: 4px;
+  }
+
+  .interview-app .cp-tc-detail .cp-tc-meta-cell:last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+  }
+
+  @media (max-height: 500px) {
+    .interview-app .cp-tc-drawer {
+      height: 100dvh;
+      border-radius: 0;
+      padding-inline: env(safe-area-inset-left, 0px) env(safe-area-inset-right, 0px);
+    }
+    .interview-app .cp-tc-title-block small {
+      display: none;
+    }
   }
 
   .interview-app .ia-inspector {
