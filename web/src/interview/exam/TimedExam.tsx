@@ -163,7 +163,6 @@ export function TimedExam({
   const [mobileMatrixOpen, setMobileMatrixOpen] = useState(false);
   const [mobileCodeTab, setMobileCodeTab] = useState<"stem" | "code" | "voice">("stem");
   const swipeTouchStartRef = useRef<{ x: number; y: number } | null>(null);
-  const seededStarterOrdersRef = useRef<Set<number>>(new Set());
   const ideStatsRef = useRef<{
     orderNo: number;
     language: string;
@@ -189,7 +188,7 @@ export function TimedExam({
   const rawQuestionFormat = String(question?.answer_format ?? question?.qtype ?? "").toLowerCase();
   const isCodingQuestion = fmt === "code" || rawQuestionFormat === "coding";
   const entry = draft.entries[index];
-  const complete = draft.entries.filter((item) => answered(item.value)).length;
+  const complete = draft.entries.filter((item, i) => answered(item.value, questions[i])).length;
   const hasConflict = draft.entries.some((item) => item.conflict);
   const marked = position.marked.includes(order);
   const origin = chatHref(attempt.origin_session_id ?? routeSession);
@@ -234,17 +233,6 @@ export function TimedExam({
       });
     return () => controller.abort();
   }, [isCodingQuestion, probe]);
-
-  // Pre-fill starter_code once if a code question is untouched and empty
-  useEffect(() => {
-    if (!question || fmt !== "code" || !entry || !question.starter_code) return;
-    if (seededStarterOrdersRef.current.has(question.order_no)) return;
-    const currentText = typeof entry.value === "string" ? entry.value : "";
-    seededStarterOrdersRef.current.add(question.order_no);
-    if (!currentText.trim()) {
-      draft.edit(index, question.starter_code);
-    }
-  }, [draft, entry, fmt, index, question]);
 
   // Emit zero-PII UX-RSI Mini-IDE telemetry when leaving a code question
   useEffect(() => {
@@ -629,7 +617,7 @@ export function TimedExam({
               <ul>
                 {formatGroups.map((group) => {
                   const doneCount = group.indices.filter((idx) =>
-                    answered(draft.entries[idx]?.value),
+                    answered(draft.entries[idx]?.value, questions[idx]),
                   ).length;
                   const activeInGroup = group.indices.includes(index);
                   return (
@@ -657,7 +645,7 @@ export function TimedExam({
           <nav className="cp-exam-matrix-wrap" aria-label={copy("题目矩阵", "Question matrix")}>
             <div className="cp-exam-matrix">
               {questions.map((item, offset) => {
-                const isDone = answered(draft.entries[offset]?.value);
+                const isDone = answered(draft.entries[offset]?.value, questions[offset]);
                 const isFlagged = position.marked.includes(item.order_no);
                 const isCurrent = index === offset;
                 return (
@@ -722,7 +710,7 @@ export function TimedExam({
               aria-label={copy(`答题进度 ${index + 1} / ${questions.length}`, `Progress ${index + 1} / ${questions.length}`)}
             >
               {questions.map((item, offset) => {
-                const isDone = answered(draft.entries[offset]?.value);
+                const isDone = answered(draft.entries[offset]?.value, questions[offset]);
                 const isCurrent = offset === index;
                 return (
                   <span
@@ -860,6 +848,7 @@ export function TimedExam({
                   disabled={!entry || outOfTime || working || checkSubmission}
                 >
                   <CodeEditor
+                    key={question.order_no}
                     value={typeof entry?.value === "string" ? entry.value : ""}
                     onChange={(next) => draft.edit(index, next)}
                     language={activeCodeLang}
@@ -1617,7 +1606,7 @@ export function TimedExam({
         </div>
         <div className="cp-m-matrix-grid">
           {questions.map((item, offset) => {
-            const isDone = answered(draft.entries[offset]?.value);
+            const isDone = answered(draft.entries[offset]?.value, questions[offset]);
             const isFlagged = position.marked.includes(item.order_no);
             const isCurrent = index === offset;
             return (

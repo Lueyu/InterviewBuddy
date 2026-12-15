@@ -52,6 +52,15 @@ export async function loadOrCreateExam(
   return transport.post<ExamDetail>("/exams", { kind: "diagnosis", idempotency_key: key });
 }
 
+export type CodeTemplate = Pick<ExamQuestionView, "qtype" | "answer_format" | "starter_code">;
+
+export function isStarterCode(question: CodeTemplate | undefined, text: string): boolean {
+  if (!question?.starter_code) return false;
+  const format = question.answer_format || question.qtype;
+  return (format === "code" || format === "coding") &&
+    text.trim().replace(/\r\n/g, "\n") === question.starter_code.trim().replace(/\r\n/g, "\n");
+}
+
 export function answerPayload(question: ExamQuestionView, value: ExamDraftValue | undefined) {
   if (question.qtype === "mcq" || question.qtype === "single_choice") {
     return {
@@ -112,7 +121,8 @@ export function answerPayload(question: ExamQuestionView, value: ExamDraftValue 
     }
     return { order_no: question.order_no, text_answer: String(value ?? "") };
   }
-  return { order_no: question.order_no, text_answer: String(value ?? "") };
+  const text = String(value ?? "");
+  return { order_no: question.order_no, text_answer: isStarterCode(question, text) ? "" : text };
 }
 
 export async function saveExamAnswer(

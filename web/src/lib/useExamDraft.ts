@@ -57,6 +57,10 @@ function defaultStructured(q: ExamQuestionView): ExamDraftValue {
       ],
     };
   }
+  const format = q.answer_format || q.qtype;
+  if ((format === "code" || format === "coding") && !q.answer?.text_answer) {
+    return q.starter_code ?? "";
+  }
   return q.answer?.text_answer ?? "";
 }
 

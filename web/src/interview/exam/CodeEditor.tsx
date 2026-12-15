@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Compartment, EditorState, type Extension } from "@codemirror/state";
+import { Compartment, EditorState, Transaction, type Extension } from "@codemirror/state";
 import {
   EditorView,
   drawSelection,
@@ -303,7 +303,7 @@ export function CodeEditor({
         keymap.of([...closeBracketsKeymap, ...defaultKeymap, ...historyKeymap, ...foldKeymap]),
         tabTracker,
         EditorView.updateListener.of((update) => {
-          if (update.docChanged) {
+          if (update.docChanged && !update.transactions.some((tx) => tx.annotation(Transaction.remote))) {
             const text = update.state.doc.toString();
             valueRef.current = text;
             onChangeRef.current(text);
@@ -338,6 +338,7 @@ export function CodeEditor({
     if (current !== value) {
       view.dispatch({
         changes: { from: 0, to: current.length, insert: value },
+        annotations: [Transaction.remote.of(true), Transaction.addToHistory.of(false)],
       });
     }
   }, [value]);

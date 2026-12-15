@@ -1,7 +1,7 @@
 import { useLocale } from "../../i18n";
 import type { ExamDetail, ExamReportData, StructuredExamAnswer } from "../../api/client";
 import type { VoiceBattleReport } from "../voice/usePracticeSession";
-import type { ExamDraftValue } from "../../lib/coreLoop";
+import { isStarterCode, type CodeTemplate, type ExamDraftValue } from "../../lib/coreLoop";
 
 export type ExamMode = "test" | "practice";
 export type ExamSource = "ai_live" | "bank" | "catalog" | "library" | "interview_set";
@@ -149,10 +149,10 @@ export const reportStatuses = new Set([
   "NEEDS_REVIEW",
 ]);
 
-export function answered(value: ExamDraftValue | undefined | null): boolean {
+export function answered(value: ExamDraftValue | undefined | null, question?: CodeTemplate): boolean {
   if (value == null) return false;
   if (typeof value === "number") return value >= 0;
-  if (typeof value === "string") return Boolean(value.trim());
+  if (typeof value === "string") return Boolean(value.trim()) && !isStarterCode(question, value);
   const sa = value as StructuredExamAnswer;
   if (Array.isArray(sa.choice_indices)) return sa.choice_indices.length > 0;
   if (Array.isArray(sa.blanks)) return sa.blanks.some((slot) => Boolean(String(slot ?? "").trim()));
