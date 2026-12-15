@@ -2,9 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { useIsMobile } from "../mobile/useMobileViewport";
 import { AlertTriangle, Check, ChevronDown, Cpu, X } from "lucide-react";
-import { authApi } from "../../api/auth";
-import { api, workspaceStorageKey } from "../../api/client";
-import { useWorkspaceSession } from "../../components/WorkspaceLogin";
+import { workspaceStorageKey } from "../../api/client";
 import { useAppQuery, useOptionalQueryClient } from "../../query/client";
 import { settingsModelsQuery } from "../../query/keys";
 import { subscribeLocalByok } from "../settings/localByokVault";
@@ -39,13 +37,6 @@ interface RawModelsRegistryResponse {
   fast_model_id?: string | null;
   models?: RawRegistryModel[];
   providers?: RawRegistryProvider[];
-}
-
-interface RawLegacyLlmResponse {
-  provider?: string | null;
-  model?: string | null;
-  active?: boolean;
-  api_key_set?: boolean;
 }
 
 export interface ModelPickerButtonProps {
@@ -180,18 +171,12 @@ export function ModelPickerButton({
   const english = useLocale() === "en";
   const label = (zh: string, en: string) => (english ? en : zh);
   const mobile = useIsMobile();
-  const { isOwner } = useWorkspaceSession();
   // A choice made before the first message belongs to this draft, not every future chat.
   const storageKey = sessionId == null ? null : workspaceStorageKey(`cp-chat-model:${sessionId}`);
   const draftModelRef = useRef<string | null>(null);
 
   const queryClient = useOptionalQueryClient();
   const [open, setOpen] = useState(false);
-  const [legacyFallback, setLegacyFallback] = useState<{
-    models: ModelOption[];
-    defaultId: string | null;
-    done: boolean;
-  }>({ models: [], defaultId: null, done: false });
   const [selectionTick, setSelectionTick] = useState(0);
 
   const modelsQuery = useAppQuery(settingsModelsQuery<RawModelsRegistryResponse>());
@@ -203,16 +188,11 @@ export function ModelPickerButton({
   const selectedModelRef = useRef(selectedModel);
   selectedModelRef.current = selectedModel;
 
-  const normalizedRegistry = useMemo(
-    () => (modelsQuery.data ? normalizeModelList(modelsQuery.data) : null),
+  const { models, defaultModelId } = useMemo(
+    () => normalizeModelList(modelsQuery.data),
     [modelsQuery.data],
   );
-
-  const models = normalizedRegistry ? normalizedRegistry.models : legacyFallback.models;
-  const defaultModelId = normalizedRegistry
-    ? normalizedRegistry.defaultModelId
-    : legacyFallback.defaultId;
-  const loaded = Boolean(normalizedRegistry) || legacyFallback.done;
+  const loaded = modelsQuery.isSuccess;
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -242,48 +222,6 @@ export function ModelPickerButton({
       unsubByok();
     };
   }, [storageKey, queryClient, refetchModels]);
-
-  // Fallback to legacy endpoint ONLY if /settings/models errored
-  useEffect(() => {
-    if (!modelsQuery.isError) return;
-    let active = true;
-    const ctrl = typeof AbortController !== "undefined" ? new AbortController() : undefined;
-    const loadLegacy = async () => {
-      let resolvedList: ModelOption[] = [];
-      let defaultId: string | null = null;
-      try {
-        const legacy: RawLegacyLlmResponse | null = isOwner
-          ? await api.get<RawLegacyLlmResponse>("/settings/llm", ctrl?.signal)
-          : await authApi.workspaceLlm();
-        if (legacy?.model) {
-          const prov = legacy.provider || "default";
-          const entry: ModelOption = {
-            id: `${prov}::${legacy.model}`,
-            model: legacy.model,
-            label: legacy.model,
-            provider_id: prov,
-            provider: prov,
-            provider_name: prov,
-            enabled: true,
-            has_key: Boolean(legacy.api_key_set ?? legacy.active),
-            capabilities: inferModelCapabilities(legacy.model),
-          };
-          resolvedList = [entry];
-          defaultId = entry.id;
-        }
-      } catch {
-        // Graceful empty state without owner-only 403 noise
-      }
-      if (active) {
-        setLegacyFallback({ models: resolvedList, defaultId, done: true });
-      }
-    };
-    void loadLegacy();
-    return () => {
-      active = false;
-      ctrl?.abort();
-    };
-  }, [modelsQuery.isError, isOwner]);
 
   useEffect(() => {
     if (storageKey) draftModelRef.current = null;
@@ -363,7 +301,9 @@ export function ModelPickerButton({
   const activeCaps = selectedModel?.capabilities ?? null;
   const activeBadges = formatCapabilityBadges(activeCaps);
   const triggerLabel =
-    selectedModel?.label || selectedModel?.model || label("默认模型", "Default model");
+    selectedModel?.label || selectedModel?.model || (modelsQuery.isError
+      ? label("模型未确认", "Model unavailable")
+      : label("默认模型", "Default model"));
   const modelName = selectedModel?.model;
   const visibleLabel =
     modelName && (mobile || selectedModel.provider === "custom" || modelName === triggerLabel)
@@ -405,7 +345,10 @@ export function ModelPickerButton({
         disabled={disabled}
         onClick={() => {
           const next = !open;
-          if (next) onWillOpen?.();
+          if (next) {
+            onWillOpen?.();
+            if (modelsQuery.isError) void refetchModels();
+          }
           setOpen(next);
         }}
       >
@@ -442,7 +385,11 @@ export function ModelPickerButton({
             )}
           </div>
 
-          {models.length === 0 ? (
+          {modelsQuery.isError ? (
+            <p role="alert" className="cp-model-picker-empty">
+              {label("模型列表读取失败，请检查网络后重试。", "Could not load models. Check your connection and try again.")}
+            </p>
+          ) : models.length === 0 ? (
             <p className="cp-model-picker-empty">
               {loaded
                 ? label("尚未配置多模型池，当前沿用默认配置", "No custom model pool configured yet")

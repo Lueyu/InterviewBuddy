@@ -116,6 +116,31 @@ test("UnifiedProse strips paired, single-bar, ASCII-bar, and unclosed streaming 
   }
 });
 
+test("a failed registry request is visible and never starts a legacy settings read", async () => {
+  const env = setupBrowserEnv();
+  const calls = [];
+  globalThis.fetch = async (url) => {
+    calls.push(new URL(String(url)).pathname);
+    throw new TypeError("Load request cancelled");
+  };
+  let view;
+  try {
+    await act(async () => {
+      view = create(h(MemoryRouter, null, h(ModelPickerButton, {
+        selectedModel: null, onSelectModel: () => assert.fail("do not reset the selection"),
+      })));
+    });
+    await act(async () => new Promise(resolve => setTimeout(resolve, 30)));
+    assert.equal(calls.length, 1);
+    assert.match(calls[0], /\/settings\/models$/);
+    await act(async () => view.root.findByProps({ "data-testid": "composer-model-picker" }).props.onClick());
+    assert.match(textContent(view.toJSON()), /模型列表读取失败|Could not load models/);
+  } finally {
+    if (view) await act(async () => view.unmount());
+    env.cleanup();
+  }
+});
+
 test("the composer identifies a namespaced model in a narrow trigger and keeps the full route accessible", async () => {
   const env = setupBrowserEnv();
   const model = "channel/deepseek-v4.1-flash";
