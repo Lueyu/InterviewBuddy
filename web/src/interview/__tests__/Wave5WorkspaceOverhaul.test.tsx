@@ -248,7 +248,7 @@ export function runWave5WorkspaceSuite({ test, assert }: TestHarness): void {
                   byok_sync_consented: true,
                   online: true,
                   transport: "wss",
-                  rtt_ms: 18,
+                  rtt_ms: 23,
                   policy_mode: "workspace",
                   authorized_roots: ["D:/agent-interview"],
                   plugins_count: 2,
@@ -318,8 +318,9 @@ export function runWave5WorkspaceSuite({ test, assert }: TestHarness): void {
           });
           await flushMicrotasks();
           const drawer = renderer!.root.findByProps({ "data-testid": "edge-pairing-drawer" });
-          assert.match(collectText(drawer), /18ms/);
-          assert.match(collectText(drawer), /Workspace 档/);
+          assert.match(collectText(drawer), /在线 · 23ms/);
+          assert.match(collectText(drawer), /已授权项目内免问/);
+          assert.doesNotMatch(collectText(drawer), /18ms|Workspace 档|policy_mode/);
         } finally {
           if (renderer) await act(async () => renderer!.unmount());
         }
