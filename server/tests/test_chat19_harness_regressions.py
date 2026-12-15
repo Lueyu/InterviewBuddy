@@ -1555,6 +1555,17 @@ class _DummyAsyncSessionCtx:
         return False
 
 
+def test_visual_inspection_matches_multiple_terms_and_known_aliases_only():
+    from app.ai.harness.tools.generic.errors import resolve_harness_registry
+
+    visuals = resolve_harness_registry().visuals
+    for query in ["diagram state machine", "STATE   render_diagram", "state machine diagram"]:
+        [item] = visuals.describe(query)
+        assert item["kind"] == "diagram"
+        assert item["args_schema"]["properties"]["node_details"]["type"] == "array"
+    assert visuals.describe("diagram fabricated_filter") == []
+
+
 def test_diagram_repair_reports_safe_fields_and_never_invents_project_sources():
     from app.ai.harness.tools.generic.visual_tool import validate_render_visual_call
 
@@ -1567,6 +1578,12 @@ def test_diagram_repair_reports_safe_fields_and_never_invents_project_sources():
     assert private not in json.dumps(err) and len(err["message"]) < 640
     block, err = validate_render_visual_call("diagram", {**spec, "title": {"payload": private}})
     assert block is None and "spec.title" in err["message"] and private not in json.dumps(err)
+    for invalid in ([private, private], {"0": private}):
+        block, err = validate_render_visual_call("diagram", {**spec, "node_details": invalid})
+        assert block is None and err["error_code"] == "INVALID_VISUAL_SPEC"
+        assert "spec.node_details" in err["message"] and private not in json.dumps(err)
+        assert "label" in err["message"] and "detail" in err["message"] and "optional" in err["message"].lower()
+        assert len(err["message"]) < 640
     project = {**spec, "basis": "project", "sources": [0]}
     block, err = validate_render_visual_call("diagram", project, [{"kind": "scope_gap"}])
     assert block is None and err["error_code"] == "VISUAL_VALIDATION_FAILED"

@@ -40,9 +40,9 @@ _TOOL_REGISTRY: tuple[tuple[str, str, str, type[BaseModel]], ...] = (
     (
         "render_diagram",
         "diagram",
-        'SVG diagram. Set kind (flow, state, sequence, decision_tree, architecture or layered_architecture), '
-        'title, summary, nodes (strings), edges [[0,1,"label"]]. basis="project" requires verified code indices '
-        'in sources. For illustrations use basis="teaching", sources=[] and cite evidence in prose.',
+        'SVG diagram. Set title, summary, kind (state machine="state", flow, sequence, decision_tree, '
+        'architecture, layered_architecture), nodes ["A","B"], edges [[0,1,"label"]]. Optional node_details=[{label,detail}]. '
+        'basis="project" needs verified code indices. Examples use basis="teaching", sources=[].',
         DiagramArgs,
     ),
     (

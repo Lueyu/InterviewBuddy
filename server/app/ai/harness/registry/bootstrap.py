@@ -59,10 +59,11 @@ class VisualRegistry:
         self._aliases.clear()
 
     def describe(self, query: str | None = None) -> list[dict[str, Any]]:
-        q = (query or "").strip().lower()
+        terms = (query or "").casefold().split()
         out: list[dict[str, Any]] = []
         for spec in self._items.values():
-            if q and q not in spec.kind.lower() and q not in spec.description.lower():
+            index = " ".join((spec.kind, *spec.aliases, spec.description)).casefold()
+            if not all(term in index for term in terms):
                 continue
             out.append(
                 {
