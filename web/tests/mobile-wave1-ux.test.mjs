@@ -105,7 +105,7 @@ test("EdgeStatusCapsule on <=768px hides offline pill and only renders compact p
       "Mobile topbar must NOT show alarming offline Local Computer pill",
     );
 
-    await act(async () => {
+    const refresh = (transport) => act(async () => {
       view.update(
         h(EdgeStatusCapsule, {
           isDemo: false,
@@ -119,6 +119,7 @@ test("EdgeStatusCapsule on <=768px hides offline pill and only renders compact p
                 name: "Lueyu-PC",
                 platform: "win32",
                 online: true,
+                transport,
                 rtt_ms: 14,
                 plugins_count: 3,
                 policy_mode: "workspace",
@@ -130,6 +131,10 @@ test("EdgeStatusCapsule on <=768px hides offline pill and only renders compact p
         }),
       );
     });
+    // A heartbeat alone is not a working connection, even if an old server marked it online.
+    await refresh("offline");
+    assert.equal(view.root.findAllByProps({ "data-testid": "edge-status-capsule" }).length, 0);
+    await refresh("wss");
     const pill = view.root.findByProps({ "data-testid": "edge-status-capsule" });
     assert.equal(pill.props["data-status"], "online");
   } finally {

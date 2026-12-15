@@ -62,10 +62,10 @@ def is_device_online(device: Device, *, now: datetime | None = None) -> bool:
     return (ref - last) <= timedelta(seconds=DEVICE_ONLINE_WINDOW_SECONDS)
 
 
-def serialize_device(device: Device, *, now: datetime | None = None, queued_count: int = 0) -> dict[str, Any]:
-    ref = now or utcnow()
+def serialize_device(device: Device, *, queued_count: int = 0) -> dict[str, Any]:
+    # A recent mailbox heartbeat does not establish an interactive Edge connection.
     hub_meta = get_edge_ws_hub().get_device_telemetry(device.id)
-    online = is_device_online(device, now=ref)
+    online = device.revoked_at is None and bool(hub_meta["online_wss"])
     return {
         "id": device.id,
         "workspace_id": device.workspace_id,
@@ -77,8 +77,8 @@ def serialize_device(device: Device, *, now: datetime | None = None, queued_coun
         "repos": list(device.repos_json or ()),
         "byok_sync_consented": bool(device.byok_sync_consented),
         "online": online,
-        "transport": "wss" if hub_meta["online_wss"] and online else "offline",
-        "rtt_ms": hub_meta["rtt_ms"] if hub_meta["online_wss"] and online else None,
+        "transport": "wss" if online else "offline",
+        "rtt_ms": hub_meta["rtt_ms"] if online else None,
         "policy_mode": hub_meta["policy_mode"],
         "authorized_roots": hub_meta["authorized_roots"],
         "plugins_count": hub_meta["plugins_count"],
@@ -232,7 +232,7 @@ async def complete_pairing(
         capabilities_json=clean_caps,
         repos_json=cleaned_repos,
         byok_sync_consented=byok_consented,
-        last_seen_at=now,
+        last_seen_at=None,
     )
     session.add(device)
     await session.flush()
@@ -296,11 +296,11 @@ async def list_devices(session: AsyncSession, *, workspace_id: int) -> dict[str,
     ).all()
     counts_by_dev = {dev_id: int(cnt) for dev_id, cnt in q_rows}
     active_rows = [d for d in rows if d.revoked_at is None]
-    online_rows = [d for d in active_rows if is_device_online(d, now=now)]
+    items = [serialize_device(d, queued_count=counts_by_dev.get(d.id, 0)) for d in rows]
     return {
-        "items": [serialize_device(d, now=now, queued_count=counts_by_dev.get(d.id, 0)) for d in rows],
+        "items": items,
         "total_count": len(active_rows),
-        "online_count": len(online_rows),
+        "online_count": sum(item["online"] for item in items),
         "queued_tasks_count": sum(counts_by_dev.values()),
     }
 
@@ -330,7 +330,7 @@ async def revoke_device(session: AsyncSession, *, workspace_id: int, device_id: 
         t.error_message = "Device revoked while task was active"
     await session.flush()
     await get_edge_ws_hub().disconnect_device(row.id, reason="DEVICE_REVOKED")
-    return serialize_device(row, now=now)
+    return serialize_device(row)
 
 
 async def set_device_byok_consent(
@@ -391,7 +391,7 @@ async def lookup_workspace_devices(
         "paired_devices": paired,
         "online_devices": online,
         "device_capabilities": caps,
-        "devices": [serialize_device(d, now=now) for d in rows],
+        "devices": [serialize_device(d) for d in rows],
     }
 
 

@@ -7,6 +7,8 @@ import {
   buildVerifiedPairingCommands,
   DEVICES_CHANGED_EVENT,
   devicesApi,
+  deviceLatency,
+  isLiveDevice,
   EDGE_PAIRING_DRAWER_OPEN_EVENT,
   notifyDevicesChanged,
   type AskApprovalDecision,
@@ -30,18 +32,18 @@ import { useIsMobile } from "../mobile/useMobileViewport";
 
 function formatPolicyShort(mode: string | null | undefined, english: boolean): string {
   const norm = (mode || "workspace").trim().toLowerCase();
-  if (norm === "ask") return "Ask";
-  if (norm === "global") return "Global";
-  return english ? "Workspace" : "Workspace";
+  if (norm === "ask") return english ? "Ask" : "每次询问";
+  if (norm === "global") return english ? "Global" : "授权目录";
+  return english ? "Workspace" : "项目内";
 }
 
-function formatLastSyncTime(rawIso: string | null | undefined, english: boolean): string {
+function formatLastActivity(rawIso: string | null | undefined, english: boolean): string {
   if (!rawIso) {
-    return english ? "No sync recorded yet" : "暂无同步记录";
+    return english ? "No activity recorded yet" : "暂无活动记录";
   }
   const dt = new Date(rawIso);
   if (Number.isNaN(dt.getTime())) {
-    return english ? "No sync recorded yet" : "暂无同步记录";
+    return english ? "No activity recorded yet" : "暂无活动记录";
   }
   const pad = (n: number) => String(n).padStart(2, "0");
   return `${dt.getFullYear()}-${pad(dt.getMonth() + 1)}-${pad(dt.getDate())} ${pad(dt.getHours())}:${pad(dt.getMinutes())}`;
@@ -99,9 +101,10 @@ export function EdgePairingDrawer({
   const origin = resolveServerOrigin();
   const cmdPair = pairing ? buildVerifiedPairingCommands(pairing, origin) : null;
   const activeDevices = devices.filter((d) => !d.revoked_at);
-  const onlineDevice = activeDevices.find((d) => d.online) ?? null;
-  const latestSyncedDevice = onlineDevice ?? activeDevices.find((d) => Boolean(d.last_seen_at)) ?? null;
-  const lastSyncText = formatLastSyncTime(latestSyncedDevice?.last_seen_at, english);
+  const onlineDevice = activeDevices.find(isLiveDevice) ?? null;
+  const latest = activeDevices.map((d) => d.last_seen_at).filter((at): at is string => Boolean(at && Number.isFinite(Date.parse(at))))
+    .sort((a, b) => Date.parse(b) - Date.parse(a))[0];
+  const lastActivity = formatLastActivity(onlineDevice?.last_seen_at ?? latest, english);
 
   async function handleCopyDesktopLink() {
     const writeText = globalThis.navigator?.clipboard?.writeText;
@@ -132,28 +135,28 @@ export function EdgePairingDrawer({
               <strong className={onlineDevice ? "is-online" : "is-cloud"}>
                 {onlineDevice
                   ? label(
-                      `● ${onlineDevice.name} · 在线 (${onlineDevice.rtt_ms ?? 18}ms)`,
-                      `● ${onlineDevice.name} · Online (${onlineDevice.rtt_ms ?? 18}ms)`,
+                      `● ${onlineDevice.name} · 在线${deviceLatency(onlineDevice)}`,
+                      `● ${onlineDevice.name} · Online${deviceLatency(onlineDevice)}`,
                     )
-                  : label("● 云端资料已同步 · 随身可用", "● Cloud Synced · Ready on Mobile")}
+                  : label("○ 本地电脑未连接", "○ Local computer offline")}
               </strong>
               <span className="ib-v33-mob-seal-note">
-                {label("源码零上传", "Zero Code Upload")}
+                {label("按授权范围处理", "Permission controls")}
               </span>
             </div>
             <p className="ib-v33-mob-edge-desc">
               {onlineDevice
                 ? label(
-                    "已连通本机加密隧道；项目深扫与代码摘要更新须由本人在本地电脑终端发起，手机端不会远程触发宿主机任务。",
-                    "Encrypted desktop tunnel active. Project deep scans and summary updates must be started locally in your computer terminal; mobile never triggers remote host actions.",
+                    "本机已连接。请在电脑终端单独授权仓库。云端仅使用获准的项目摘要，源码分析需在本机自托管环境中进行。",
+                    "Computer connected. Grant access to each repository locally. Cloud uses authorized summaries. Source analysis requires a self-hosted session.",
                   )
                 : label(
-                    "手机端可直接使用云端题库、播客与历史项目摘要练习；如需扫描本机私有仓库或更新项目摘要，请在本地电脑终端执行命令。",
+                    "仍可用题库、播客和已有项目摘要练习。如需更新本机仓库，请在电脑终端启动连接。",
                     "All mobile drills, quick tests, and podcasts run via cloud sync. To scan a private repo or refresh project summaries, run the CLI locally on your computer.",
                   )}
             </p>
             <p className="ib-v33-mob-edge-desc" data-testid="mobile-edge-last-sync">
-              {label(`最近同步时间：${lastSyncText}`, `Last sync: ${lastSyncText}`)}
+              {label(`设备最近活动：${lastActivity}`, `Last device activity: ${lastActivity}`)}
             </p>
             <div className="ib-v33-mob-edge-desc" data-testid="mobile-edge-local-guidance">
               <strong>{label("本机发起项目更新指引", "Run on your local computer")}</strong>
@@ -264,8 +267,8 @@ export function EdgePairingDrawer({
             <h2>{label("连接本地电脑", "Connect Local Computer")}</h2>
             <p>
               {label(
-                "源码与私钥留在本地，离线时自动使用项目摘要继续练习。",
-                "Source and secrets stay on your machine; falls back to project summary offline.",
+                "配对后请在本机单独授权仓库。离线时可用已有项目摘要练习。",
+                "Authorize each repository locally after pairing. Saved summaries remain available offline.",
               )}
             </p>
           </div>
@@ -349,8 +352,8 @@ export function EdgePairingDrawer({
             {activeDevices.length === 0 ? (
               <p className="ia-diag-muted">
                 {label(
-                  "当前尚未连接本地电脑，系统正使用项目摘要模式练习；复制上方命令即可一键连通。",
-                  "No local computer connected yet. Running on project summary until paired.",
+                  "尚未配对电脑。请在本机终端运行上方配对命令，再启动连接。",
+                  "Run the pairing command on your computer, then start the local connection.",
                 )}
               </p>
             ) : (
@@ -359,13 +362,13 @@ export function EdgePairingDrawer({
                   <li key={dev.id} className="ib-v5-plugin-row" data-testid={`edge-drawer-device-${dev.id}`}>
                     <div className="ib-v5-plugin-top">
                       <strong>{dev.name}</strong>
-                      <span className={`ib-v5-prov-badge ${dev.online ? "is-llm" : "is-oral"}`}>
-                        {dev.online
+                      <span className={`ib-v5-prov-badge ${isLiveDevice(dev) ? "is-llm" : "is-oral"}`}>
+                        {isLiveDevice(dev)
                           ? label(
-                              `● 在线 · ${dev.rtt_ms ?? 18}ms · ${formatPolicyShort(dev.policy_mode, english)} 档`,
-                              `● Online · ${dev.rtt_ms ?? 18}ms · ${formatPolicyShort(dev.policy_mode, english)}`,
+                              `● 在线${deviceLatency(dev)}`,
+                              `● Online${deviceLatency(dev)}`,
                             )
-                          : label("○ 离线 · 厚证据包模式", "○ Offline · Thick Card Fallback")}
+                          : label("○ 已配对，未连接", "○ Paired, offline")}
                       </span>
                     </div>
                     <div className="ib-v5-pill-strip">
@@ -614,9 +617,9 @@ export function EdgeStatusCapsule({
   }, [initialDevicesState, isDemo, queryClient, refresh]);
 
   const activeDevices = (state?.items ?? []).filter((d) => !d.revoked_at);
-  const onlineDevice = activeDevices.find((d) => d.online);
+  const onlineDevice = activeDevices.find(isLiveDevice);
   const isOnline = Boolean(onlineDevice);
-  const rtt = onlineDevice?.rtt_ms ?? 18;
+  const latency = deviceLatency(onlineDevice);
   const policyText = formatPolicyShort(onlineDevice?.policy_mode, english);
 
   // On mobile, avoid alarming "Local Computer Offline" pills in the topbar.
@@ -638,12 +641,12 @@ export function EdgeStatusCapsule({
               ? label("只读 Demo 预览 · 点击切换主题与语言偏好", "Read-only Demo · Tap for theme & language")
               : isOnline
                 ? label(
-                    `${onlineDevice?.name || "本地电脑"} 在线 (${rtt}ms · ${policyText} 档) · 点击管理配对与本地插件`,
-                    `${onlineDevice?.name || "Local Computer"} online (${rtt}ms · ${policyText}) · Click to manage`,
+                    `${onlineDevice?.name || "本地电脑"} 在线${latency} · ${policyText} · 点击管理配对与本地插件`,
+                    `${onlineDevice?.name || "Local Computer"} online${latency} · ${policyText} · Click to manage`,
                   )
                 : label(
-                    "本地电脑未连接（当前使用项目摘要模式）· 点击查看状态与偏好",
-                    "Local computer offline (project summary active) · Tap for status & preferences",
+                    "本地电脑未连接· 点击查看状态与偏好",
+                    "Local computer offline · Tap for status & preferences",
                   )
           }
         >

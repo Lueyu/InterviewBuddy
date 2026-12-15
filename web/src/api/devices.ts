@@ -31,6 +31,15 @@ export interface PairedDeviceItem {
   queued_tasks_count: number;
 }
 
+export function isLiveDevice(device: PairedDeviceItem): boolean {
+  return !device.revoked_at && device.online && device.transport === "wss";
+}
+
+export function deviceLatency(device: PairedDeviceItem | null | undefined): string {
+  const ms = device?.rtt_ms;
+  return device && isLiveDevice(device) && ms != null && Number.isFinite(ms) && ms > 0 ? ` · ${ms}ms` : "";
+}
+
 export interface DevicesListResponse {
   items: PairedDeviceItem[];
   total_count: number;

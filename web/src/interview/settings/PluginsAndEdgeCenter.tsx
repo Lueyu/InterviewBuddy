@@ -4,6 +4,7 @@ import { normalizeError } from "../../api/client";
 import {
   DEVICES_CHANGED_EVENT,
   devicesApi,
+  isLiveDevice,
   openEdgePairingDrawer,
   type PairedDeviceItem,
   type PluginApprovalTier,
@@ -113,7 +114,7 @@ export function PluginsAndEdgeCenter({
     const rawActiveDevs = (devicesQuery.data?.items ?? []).filter((d) => !d.revoked_at);
     const seenNames = new Set<string>();
     return rawActiveDevs.filter((d) => {
-      if (d.online) {
+      if (isLiveDevice(d)) {
         seenNames.add(d.name);
         return true;
       }
@@ -124,7 +125,7 @@ export function PluginsAndEdgeCenter({
   }, [initialDevices, devicesQuery.data]);
 
   const preferredDeviceId = useMemo(() => {
-    const preferred = devices.find((d) => d.online) ?? devices[0] ?? null;
+    const preferred = devices.find(isLiveDevice) ?? devices[0] ?? null;
     return preferred?.id ?? null;
   }, [devices]);
 
@@ -278,7 +279,7 @@ export function PluginsAndEdgeCenter({
       );
       setPluginNotice(
         label(
-          `已将 ${plugin.plugin_id} 切换为 ${nextTier === "ask" ? "Ask 每次跨端询问" : "Workspace 项目内自动放行"}`,
+          `已将 ${plugin.plugin_id} 切换为 ${nextTier === "ask" ? "每次询问" : "项目内自动放行"}`,
           `Updated ${plugin.plugin_id} approval tier to ${nextTier}`,
         ),
       );
@@ -324,7 +325,7 @@ export function PluginsAndEdgeCenter({
   const [diffOpen, setDiffOpen] = useState(false);
 
   if (isMobile && !embeddedInSettings) {
-    const onlineDevice = devices.find((d) => d.online && !d.revoked_at) ?? null;
+    const onlineDevice = devices.find(isLiveDevice) ?? null;
     const origin = resolveServerOrigin();
     return (
       <div className="ib-v33-mob-exam-stage" data-testid="mobile-plugins-readonly-guard">
@@ -617,7 +618,7 @@ export function PluginsAndEdgeCenter({
                   style={{ maxWidth: "100%", minWidth: 0, overflow: "hidden", textOverflow: "ellipsis" }}
                   onClick={() => void handleSelectDevice(dev.id)}
                 >
-                  {dev.name} {dev.online ? "●" : "○"}
+                  {dev.name} {isLiveDevice(dev) ? "●" : "○"}
                 </button>
               ))}
             </div>
@@ -717,7 +718,7 @@ export function PluginsAndEdgeCenter({
                       >
                         {plugin.approval_tier === "ask"
                           ? label("Ask (每次跨端询问)", "Ask (Cross-Device Prompt)")
-                          : label("Workspace (自动放行)", "Workspace (Auto-Allow)")}
+                          : label("项目内自动放行", "Workspace (Auto-Allow)")}
                       </button>
 
                       <input

@@ -3,6 +3,8 @@ import { normalizeError } from "../../api/client";
 import {
   buildVerifiedPairingCommands,
   devicesApi,
+  deviceLatency,
+  isLiveDevice,
   notifyDevicesChanged,
   type PairedDeviceItem,
   type StartPairingResponse,
@@ -149,8 +151,8 @@ export function DevicesPanel() {
             </div>
             <p>
               {label(
-                "在线状态反映出站 WebSocket 心跳与实时 RTT；离线时自动降级读取最近同步的项目厚证据包。",
-                "Online status reflects live WebSocket RTT; offline sessions fall back seamlessly to thick ProjectCard evidence.",
+                "电脑与此账号建立实时连接后才显示在线。离线时仍可用已有的项目摘要练习。",
+                "Online means a live connection. Saved summaries remain available offline.",
               )}
             </p>
           </div>
@@ -173,6 +175,7 @@ export function DevicesPanel() {
           <ul className="cp-device-list">
             {devices.map((dev) => {
               const revoked = Boolean(dev.revoked_at);
+              const connected = isLiveDevice(dev);
               return (
                 <li
                   key={dev.id}
@@ -183,18 +186,18 @@ export function DevicesPanel() {
                     <div className="cp-device-item-title">
                       <strong>{dev.name}</strong>
                       <span
-                        className={`cp-device-badge ${revoked ? "is-revoked" : dev.online ? "is-online" : "is-offline"}`}
+                        className={`cp-device-badge ${revoked ? "is-revoked" : connected ? "is-online" : "is-offline"}`}
                       >
                         {revoked
                           ? label("已吊销", "Revoked")
-                          : dev.online
+                          : connected
                             ? label(
-                                `在线${dev.rtt_ms != null ? ` · ${dev.rtt_ms}ms` : ""}`,
-                                `Online${dev.rtt_ms != null ? ` · ${dev.rtt_ms}ms` : ""}`,
+                                `在线${deviceLatency(dev)}`,
+                                `Online${deviceLatency(dev)}`,
                               )
-                            : label("离线 · 厚证据包", "Offline · Thick Card")}
+                            : label("已配对，未连接", "Paired, offline")}
                       </span>
-                      {dev.policy_mode && !revoked && (
+                      {dev.policy_mode && connected && (
                         <span
                           className="cp-device-cap-pill"
                           title={label("权限档位仅限在本机通过 interviewbuddy policy mode 切换", "Switch policy mode locally via interviewbuddy policy mode")}
@@ -203,7 +206,7 @@ export function DevicesPanel() {
                         </span>
                       )}
                     </div>
-                    <div className="cp-device-caps">
+                    {!revoked && <div className="cp-device-caps">
                       {(dev.capabilities ?? []).map((cap) => (
                         <span key={cap} className="cp-device-cap-pill">
                           {humanizeInternalEnum(cap, english)}
@@ -219,12 +222,7 @@ export function DevicesPanel() {
                           {label(`${dev.repos.length} 个仓库`, `${dev.repos.length} repos`)}
                         </span>
                       )}
-                      {!revoked && (
-                        <span className="cp-device-cap-pill">
-                          {label("权限仅限本机 CLI 切档", "Local CLI Policy Only")}
-                        </span>
-                      )}
-                    </div>
+                    </div>}
                   </div>
                   {!revoked && (
                     <div className="cp-device-item-actions">
