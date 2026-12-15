@@ -655,7 +655,7 @@ test('DevTelemetryPage renders 5th eval tab and EvalConsoleTab handles redlines,
   const pinboard = renderer.root.findByProps({ 'data-testid': 'eval-redline-pinboard' });
   assert.ok(pinboard);
   const advisoryBadge = renderer.root.findByProps({ 'data-testid': 'eval-judge-advisory-badge' });
-  assert.ok(String(advisoryBadge.children.join('')).includes('Advisory'));
+  assert.ok(String(advisoryBadge.children.join('')).includes('需要人工复核'));
   const promotedBadge = renderer.root.findByProps({ 'data-testid': 'eval-promoted-badge-EV-01' });
   assert.ok(promotedBadge);
 
@@ -691,7 +691,7 @@ test('DevTelemetryPage renders 5th eval tab and EvalConsoleTab handles redlines,
   const calCall = apiCalls.find((c) => c.u.includes('/ops/eval/calibration'));
   assert.ok(calCall);
   const updatedBadge = renderer.root.findByProps({ 'data-testid': 'eval-judge-advisory-badge' });
-  assert.ok(String(updatedBadge.children.join('')).includes('CALIBRATED'));
+  assert.ok(String(updatedBadge.children.join('')).includes('已校准'));
 
   await act(async () => {
     renderer.unmount();
@@ -1171,4 +1171,111 @@ test('EvalConsoleTab preserves user-selected run across clicking 刷新报告', 
   await act(async () => {
     renderer.unmount();
   });
+});
+
+test('evaluation gates require measured cases, a finished run and explicit calibration', async () => {
+  const { EvalConsoleTab } = await import('../src/interview/dev/EvalConsoleTab.tsx');
+  const latest = { run_id: "latest", status: "RUNNING", target: "local", tier: "full", total_cases: 8, passed_cases: 2, redline_fail_count: 0, judge_kappa: null, judge_advisory: false };
+  const prior = { ...latest, run_id: "prior", status: "COMPLETED", passed_cases: 6, judge_kappa: .40, judge_advisory: true };
+  const defect = {
+    ticket_code: 'EV-47', run_id: latest.run_id, title: 'Latest only',
+    severity: 'P0', is_redline: true, status: 'OPEN', related_files: [], sample_case_ids: [],
+  };
+  let rows = [];
+  const original = globalThis.fetch;
+  globalThis.fetch = async (url) => {
+    const u = String(url);
+    if (u.includes('/ops/eval/overview')) return Response.json({
+      runs: rows, latest_run: rows[0] ?? null, tickets: rows[0]?.run_id === latest.run_id ? [defect] : [],
+      redlines: rows[0]?.run_id === latest.run_id ? [defect] : [],
+      feedback_snapshots: [], calibration_queue: [], kpis: { redline_fail_count: 0 },
+    });
+    const run = rows.find(r => u.endsWith('/runs/' + r.run_id));
+    if (run) return Response.json({ run, cases: [], tickets: run.run_id === latest.run_id ? [defect] : [], calibration_queue: [] });
+    return Response.json({ items: [] });
+  };
+  let view;
+  const refresh = async () => act(async () => {
+    view.root.find(el => el.type === 'button' && collectText(el).trim() === '刷新报告').props.onClick();
+    await flushMicrotasks();
+  });
+  const card = () => collectText(view.root.findByProps({ 'data-testid': 'eval-kpi-redlines' }));
+  const text = () => collectText(view.toJSON());
+  try {
+    await act(async () => {
+      view = TestRenderer.create(React.createElement(EvalConsoleTab, { days: 14, onToast() {} }));
+      await flushMicrotasks();
+    });
+    assert.doesNotMatch(card(), /全部通过|0 条/);
+    assert.match(card(), /暂无评测数据/);
+    rows = [latest, prior];
+    await refresh();
+    assert.match(card(), /进行中/);
+    assert.doesNotMatch(text(), /全部通过|零计费|CALIBRATED|已校准/);
+    rows = [{ ...latest, status: "FAILED" }, prior];
+    await refresh();
+    assert.match(card(), /批次失败/);
+    rows = [{ ...latest, status: "COMPLETED", total_cases: 0, passed_cases: 0 }, prior];
+    await refresh();
+    assert.match(card(), /无有效用例/);
+    rows = [{ ...latest, status: "BUDGET_ABORTED" }, prior];
+    await refresh();
+    assert.match(card(), /预算/);
+    assert.ok(view.root.findByProps({ 'data-testid': 'eval-redline-pinboard' }));
+    await act(async () => {
+      view.root.findByProps({ 'data-testid': 'eval-ticket-checkbox-EV-47' }).props.onChange();
+    });
+    await act(async () => {
+      view.root.findByProps({ 'data-testid': 'eval-run-selector' }).props.onChange({ target: { value: 'prior' } });
+      await flushMicrotasks();
+    });
+    assert.match(card(), /未记录红线失败/);
+    assert.equal(view.root.findAllByProps({ 'data-testid': 'eval-redline-pinboard' }).length, 0);
+    assert.equal(view.root.findAllByProps({ 'data-testid': 'eval-ticket-checkbox-EV-47' }).length, 0);
+    assert.doesNotMatch(text(), /Latest only|导出选中模块批量修复任务单\s*\(\s*1/);
+    assert.doesNotMatch(text(), /全部通过|零计费|CALIBRATED|已校准/);
+    rows = [{ ...prior, redline_fail_count: 2 }];
+    await refresh();
+    assert.match(card(), /2\s*条/);
+  } finally {
+    if (view) await act(async () => view.unmount());
+    globalThis.fetch = original;
+  }
+});
+
+test('a slow overview for the previous environment cannot replace a more recent choice', async () => {
+  const { EvalConsoleTab } = await import('../src/interview/dev/EvalConsoleTab.tsx');
+  const original = globalThis.fetch;
+  let release;
+  let view;
+  const outdated = new Promise((resolve) => { release = resolve; });
+  const stale = {run_id: 'obsolete', target: 'ecs', status: 'COMPLETED', total_cases: 11, passed_cases: 7, redline_fail_count: 8};
+  globalThis.fetch = async (url) => {
+    const u = new URL(String(url), 'http://fixture');
+    if (u.pathname.endsWith('/ops/eval/overview')) {
+      const slow = u.searchParams.get('target') === 'ecs';
+      if (slow) await outdated;
+      return Response.json({runs: slow ? [stale] : [], tickets: [], feedback_snapshots: []});
+    }
+    return Response.json({run: stale, items: [], tickets: []});
+  };
+  try {
+    await act(async () => {
+      view = TestRenderer.create(React.createElement(EvalConsoleTab, { days: 14, onToast() {} }));
+      await flushMicrotasks();
+    });
+    for (const target of ['云端', '本地']) {
+      await act(async () => {
+        view.root.find(el => el.type === 'button' && collectText(el).trim() === target).props.onClick();
+        await flushMicrotasks();
+      });
+    }
+    await act(async () => { release(); await flushMicrotasks(); });
+    assert.equal(view.root.findByProps({ 'data-testid': 'eval-run-selector' }).props.value, '');
+    assert.match(collectText(view.root.findByProps({ 'data-testid': 'eval-kpi-redlines' })), /暂无评测数据/);
+  } finally {
+    release();
+    if (view) await act(async () => view.unmount());
+    globalThis.fetch = original;
+  }
 });
