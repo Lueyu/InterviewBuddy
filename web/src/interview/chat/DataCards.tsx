@@ -153,6 +153,7 @@ interface Plan {
       title: string;
       minutes: number;
       criteria: string;
+      stage?: string;
       question_id?: number | null;
       study_session_id?: number | null;
       status: string;
@@ -160,10 +161,14 @@ interface Plan {
   }[];
 }
 
-export function PlanCard({ practice }: { practice: (title: string, questionId?: number) => void }) {
+export function PlanCard({ practice, sessionId }: {
+  practice: (title: string, questionId?: number) => void;
+  sessionId?: number;
+}) {
+  const english = useLocale() === "en";
   return (
     <ReadCard<Plan>
-      title="每日学习计划"
+      title={english ? "Daily study plan" : "每日学习计划"}
       path="/learning/daily-plan"
       render={(plan) => {
         const day = plan.days.find((item) => item.date === plan.today);
@@ -174,35 +179,43 @@ export function PlanCard({ practice }: { practice: (title: string, questionId?: 
         if (!day?.items.length)
           return (
             <p>
-              {next
-                ? "今天没有排定任务。最近一次安排在 " +
-                  next.date +
-                  "，可以先在这里做一题，确认接下来需要补什么。"
-                : "目前没有排定练习。可以先做一次练习或独立考试，再依据结果安排后续学习。"}
+              {next ? (
+                english ? `No tasks today. Your next session is on ${next.date}.` : `今天没有排定任务。下次安排在 ${next.date}。`
+              ) : (
+                english ? "No practice scheduled. Try an exercise or an exam to plan your next steps." : "目前没有排定练习。可以先做一次练习或独立考试，再依据结果安排后续学习。"
+              )}
             </p>
           );
         return (
           <>
             <p>
-              {plan.today} 有 {day.items.length}{" "}
-              项安排。先读验收要求，再做题或复习，便于判断这次学习是否解决了原来的失分点。
+              {plan.today} · {english
+                ? `${day.items.length} ${day.items.length === 1 ? "task" : "tasks"}`
+                : `共 ${day.items.length} 项安排`}
             </p>
-            <ul className="ia-chat-data-list">
-              {day.items.slice(0, 8).map((item) => (
+            <ul className="ia-chat-data-list ia-chat-plan-items">
+              {day.items.map((item) => (
                 <li key={item.key}>
                   <div>
                     <strong>{item.title}</strong>
                     <small>
-                      {item.minutes} 分钟{item.status === "completed" ? " · 已完成" : ""}
+                      {item.study_session_id && item.stage ? item.stage + " · " : ""}
+                      {item.minutes}{english ? " min" : " 分钟"}
+                      {item.status === "completed" && (english ? " · Completed" : " · 已完成")}
+                      {item.study_session_id && item.study_session_id === sessionId
+                        ? (english ? " · This conversation" : " · 当前对话")
+                        : ""}
                     </small>
                   </div>
-                  {item.criteria && <p>{item.criteria}</p>}
+                  {item.criteria && item.criteria.trim() !== item.title.trim() && <p>{item.criteria}</p>}
                   {item.study_session_id ? (
-                    <Link to={chatUrl(item.study_session_id)}>继续对应对话</Link>
+                    item.study_session_id !== sessionId && (
+                      <Link to={chatUrl(item.study_session_id)}>{english ? "Continue conversation" : "继续对应对话"}</Link>
+                    )
                   ) : (
                     item.status !== "completed" && (
                       <button onClick={() => practice(item.title, item.question_id ?? undefined)}>
-                        在聊天内练习
+                        {english ? "Practice in chat" : "在聊天内练习"}
                       </button>
                     )
                   )}

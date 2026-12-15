@@ -425,18 +425,20 @@ test("visible plan cards share a request and refresh after an approved change or
   t.mock.method(api, "get", async (path) => {
     assert.equal(path, "/learning/daily-plan");
     count++;
-    const task = { key: "sample", title: name, minutes: 25, status: "planned", criteria: "核对当前计划" };
+    const task = { key: "sample", title: name, minutes: 25, status: "planned", criteria: name, study_session_id: 42 };
     return { today: "2026-10-03", days: [{ date: "2026-10-03", items: [task] }] };
   });
   let tree;
   await act(async () => {
     tree = create(h(MemoryRouter, null,
       h(AppQueryProvider, { scopeKey: "u2:personal", client },
-        h(PlanCard, { practice() {} }), h(PlanCard, { practice() {} }))));
+        h(PlanCard, { practice() {}, sessionId: 42 }), h(PlanCard, { practice() {}, sessionId: 17 }))));
   });
   await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
   assert.equal(count, 1);
   assert.equal(collectText(tree.toJSON()).split(name).length, 3);
+  assert.deepEqual(tree.root.findAllByType("a").map(a => a.props.href), ["/chat/42"]);
+  assert.match(collectText(tree.toJSON()), /当前对话/);
   for (const next of ["批准后", "撤销后"]) {
     const previous = name;
     name = next;

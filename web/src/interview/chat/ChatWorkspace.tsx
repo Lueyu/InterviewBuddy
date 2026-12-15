@@ -2079,7 +2079,7 @@ function Conversation({
       case "history":
         return <HistoryCard sessionId={sessionId} />;
       case "plan":
-        return <PlanCard practice={pickQuestion} />;
+        return <PlanCard sessionId={sessionId} practice={pickQuestion} />;
       case "questions":
         return <QuestionSearchCard content={topic ?? ""} select={pickQuestion} />;
       case "jd":
