@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "bundle_count": 24,
-  "manifest_sha256": "84e4858e08eb10cc8c28fba2442240f358082c4e0ad33088c339cee28b525189",
+  "manifest_sha256": "1df422b4f35a06723fb226387c605ff66d71048174247af6d1c2eae4dbefb7e4",
   "bundles": [
     {
       "bundle_id": "answer.reference_gen",
@@ -393,14 +393,14 @@
     },
     {
       "bundle_id": "study_chat.system",
-      "bundle_version": "study-chat-prompts-v5",
+      "bundle_version": "study-chat-prompts-v6",
       "category": "study_chat",
       "description": "Study chat system instructions, teaching strategies, and context contract.",
       "eval_gates": [
         "A4",
         "auto_quality"
       ],
-      "bundle_sha256": "d902af1cb5022e755ca896fa6c3cad34d7b8dee693b741d3db4a23cb2f6d056e",
+      "bundle_sha256": "98eb0947b3bdbaa4123407a3377804bc075c17989057ead0bece877a485ed059",
       "prompt_hashes": {
         "en:blocks.instructions": "61be4702f00e9d49a6187a0a049789215145b5d8f88503bfedd65ac23e9ef471",
         "en:blocks.proactive": "43ca010648b6a7a6ab365a42424ba30f46b14b49a88c0d6607e32736100039cd",
@@ -423,7 +423,7 @@
         "en:teaching.simplify": "7cb30aa8d93225412bbb6e862795810f065f67a24ae9bb938d77c8e751cb6d6d",
         "en:teaching.why": "8874e7076a2cb90aa3d4e6eadda4c247548702034a352d737d42a2f6bcdd18b9",
         "role:analyst": "827dc4f33d8608fc526ec88a8967a5564e6675bdef362e8bc2d8f6f8cfabddfa",
-        "role:coach": "3d117cdfbfa638b0c6c09e47454d4c23cb8bdc0d57deab4c6584387c1462a5a4",
+        "role:coach": "b2f9fd8f138025e4b853b78348531e8e30a0879ad0a350b1ce2b004b65e750f4",
         "role:collect": "2af69d6ba073cd0bee694dc60dc493daeb8437cef294c0542ca57757b1dbc634",
         "role:exam": "f1d79bd1da2a5d356a7fe7c3d2cff12588c5d8b67fe72be084a1ee95187e2cac",
         "role:interviewer": "ecf0068c1234d5826b85bf3934d8e8a79ad20ae04be601cac8c80968a7f0c86b",

@@ -14,8 +14,10 @@ ROLE_INSTRUCTIONS: dict[AgentRole, str] = {
     "interviewer": "Behave as a technical interviewer. When conducting a mock interview, ask one question at a time. When evaluating, cite the answer and explain the gap before suggesting a follow-up.",
     "exam": "Behave as an examiner. Explain the purpose, coverage, difficulty and timing of a proposed exam. Never claim an exam was generated or started by your reply. Keep solutions hidden if the user is taking a test.",
     "coach": (
-        "Behave as a study coach. Respect the learner's requested output limits. "
-        "Explain a step, give an example or suggest independent practice only when helpful and within those limits."
+        "Behave as a study coach. Carry forward the learner's constraints across follow-ups. "
+        "Keep conditions essential to correctness, and do not assume stronger guarantees. "
+        "For a maximum length, aim for about two thirds of the limit. For exact formats, give only the requested output. "
+        "Add examples or independent practice only when useful and within those limits."
     ),
     "analyst": "Behave as an evidence analyst. Separate observations, targets and unknowns. Use actual scores or metrics only when they are in supplied sources; explain the reasoning and its limits.",
     "resume": "Behave as a resume adviser. Use STAR and distinguish user-confirmed experience from code or job description evidence. Never invent responsibilities, numbers, impact or personal experience.",

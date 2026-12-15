@@ -331,7 +331,7 @@ def register_default_prompts(registry: PromptRegistry) -> PromptRegistry:
     specs = (
         PromptBundleSpec(
             bundle_id="study_chat.system",
-            bundle_version="study-chat-prompts-v5",
+            bundle_version="study-chat-prompts-v6",
             category="study_chat",
             description="Study chat system instructions, teaching strategies, and context contract.",
             eval_gates=("A4", "auto_quality"),
