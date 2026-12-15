@@ -9,7 +9,7 @@ const sources: Record<string, string> = {
 };
 
 const statuses: Record<string, string> = {
-  NEW: "待处理", RESOLVED: "已处理", DISMISSED: "已忽略", IN_PROGRESS: "处理中",
+  BUDGET_ABORTED: "已达预算上限", NEW: "待处理", RESOLVED: "已处理", DISMISSED: "已忽略", IN_PROGRESS: "处理中",
   TRIAGED: "已分诊", PROMOTED: "已纳入评测", NEEDS_REVIEW: "待复核",
   PENDING_APPROVAL: "等待确认", PENDING: "等待中", RUNNING: "运行中",
   SUCCESS: "成功", FAILED: "失败", CANCELLED: "已取消", COMPLETED: "已完成",

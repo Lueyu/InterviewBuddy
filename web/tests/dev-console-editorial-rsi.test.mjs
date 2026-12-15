@@ -250,13 +250,14 @@ test("Rebuilt DevTelemetryPage supports Day/Night toggle, lazy tab loads, real D
 
     // 2. Fixed BUG-1 (DAU/WAU/MAU), BUG-2 (HTTP total=3), Transport & Edge Fleet, zero CNY
     const overviewText = textContent(view.root.findByProps({ "data-testid": "dev-view-overview" }));
-    assert.match(overviewText, /DAU\s*5\s*\/\s*WAU\s*14\s*\/\s*MAU\s*31/);
+    const usageText = textContent(view.root.findByProps({ "data-testid": "kpi-tokens-cost" }));
+    assert.match(usageText, /DAU\s*5\s*WAU\s*14\s*MAU\s*31/);
     assert.match(overviewText, /进程 HTTP 错\s*3/);
     assert.match(overviewText, /Edge WSS\s*2\s*台在线/);
     assert.match(overviewText, /浏览器本地 BYOK/);
     assert.doesNotMatch(overviewText, /¥/);
 
-    assert.match(overviewText, /有效样本 15 次/);
+    assert.match(overviewText, /有效样本\s+15\s+次/);
     await act(async () => {
       view.root.findByProps({ "aria-label": "按模型筛选" }).props.onChange({ target: { value: "deepseek-chat" } });
     });

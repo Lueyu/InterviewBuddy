@@ -654,13 +654,13 @@ export default function DevTelemetryPage() {
       <header className="cp-dev-topbar">
         <div className="cp-dev-topbar-left">
           <Link to="/chat" className="cp-dev-back-link" data-testid="dev-back-to-workbench">
-            ← 返回工作台
+            ← 工作台
           </Link>
           <div className="cp-dev-brand">
             <BrandEmblem size={22} />
             <h1 className="cp-dev-brand-title">开发者控制台</h1>
           </div>
-          <span className="cp-dev-owner-badge">Owner · Local BYOK · RSI</span>
+          <span className="cp-dev-owner-badge">管理员</span>
         </div>
 
         <div className="cp-dev-topbar-right">
@@ -683,6 +683,7 @@ export default function DevTelemetryPage() {
             <select
               className="cp-dev-select"
               aria-label="按模型筛选"
+              title={modelFilter === "all" ? "全部模型" : modelFilter}
               value={modelFilter}
               onChange={(e) => setModelFilter(e.target.value)}
             >
@@ -720,7 +721,7 @@ export default function DevTelemetryPage() {
             aria-label={isDark ? "切换日间宣纸主题" : "切换夜间松烟主题"}
             onClick={toggleDevTheme}
           >
-            {isDark ? "日间宣纸" : "夜间模式"}
+            {isDark ? "日间" : "夜间"}
           </button>
         </div>
       </header>
@@ -731,7 +732,7 @@ export default function DevTelemetryPage() {
           <div className="cp-dev-masthead-copy">
             <h2>运行指标与质量分析</h2>
             <p>
-              自带密钥的调用量与延迟在此统计，费用以模型服务商账单为准。
+              <span className="cp-dev-wide-label">自带密钥的调用量与延迟在此统计，</span>费用以模型服务商账单为准。
             </p>
           </div>
           <CalibrationCompassDoodle />
@@ -747,7 +748,8 @@ export default function DevTelemetryPage() {
             data-testid="dev-tab-overview"
             onClick={() => setTab("overview")}
           >
-            总览与健康
+            <span className="cp-dev-wide-label">总览与健康</span>
+            <span className="cp-dev-compact-label">总览</span>
           </button>
           <button
             type="button"
@@ -757,7 +759,8 @@ export default function DevTelemetryPage() {
             data-testid="dev-tab-rsi"
             onClick={() => setTab("rsi")}
           >
-            RSI 自进化闭环
+            <span className="cp-dev-wide-label">RSI 自进化闭环</span>
+            <span className="cp-dev-compact-label">实验</span>
           </button>
           <button
             type="button"
@@ -767,7 +770,8 @@ export default function DevTelemetryPage() {
             data-testid="dev-tab-repro"
             onClick={() => setTab("repro")}
           >
-            诊断与反馈
+            <span className="cp-dev-wide-label">诊断与反馈</span>
+            <span className="cp-dev-compact-label">诊断</span>
             {newFeedbackCount > 0 && (
               <span className="cp-dev-tab-badge cp-dev-tabular">{newFeedbackCount}</span>
             )}
@@ -780,7 +784,8 @@ export default function DevTelemetryPage() {
             data-testid="dev-tab-trajectory"
             onClick={() => setTab("trajectory")}
           >
-            轨迹回放
+            <span className="cp-dev-wide-label">轨迹回放</span>
+            <span className="cp-dev-compact-label">回放</span>
           </button>
           <button
             type="button"
@@ -790,7 +795,8 @@ export default function DevTelemetryPage() {
             data-testid="dev-tab-eval"
             onClick={() => setTab("eval")}
           >
-            自动化评测
+            <span className="cp-dev-wide-label">自动化评测</span>
+            <span className="cp-dev-compact-label">评测</span>
             {evalBadgeCount > 0 && (
               <span className="cp-dev-tab-badge cp-dev-tabular">{evalBadgeCount}</span>
             )}
@@ -881,36 +887,38 @@ export default function DevTelemetryPage() {
               </section>
 
               {/* Core 6 KPIs (Zero CNY, Fixed DAU/WAU/MAU & HTTP Error Total) */}
-              <div className="cp-dev-kpi-grid">
+              <div className="cp-dev-kpi-grid cp-dev-overview-metrics">
                 <article className="cp-dev-kpi-card" data-testid="kpi-ttft">
-                  <span className="cp-dev-kpi-label">流式首个输出 P95 (TTFT)</span>
+                  <span className="cp-dev-kpi-label">流式首个输出 P95</span>
                   <strong className="cp-dev-kpi-value cp-dev-tabular">
                     {fmtMs(summary?.agent?.ttft_ms?.p95)}
                   </strong>
                   <span className="cp-dev-kpi-sub cp-dev-tabular">
-                    P50 {fmtMs(summary.agent.ttft_ms?.p50)} · 流式占比 {fmtPct(summary.agent.stream_share)}
-                    {summary.agent.ttft_ms?.count != null && ` · 有效样本 ${summary.agent.ttft_ms.count} 次`}
+                    <span>P50 {fmtMs(summary.agent.ttft_ms?.p50)}</span>{" "}
+                    <span>流式 {fmtPct(summary.agent.stream_share)}</span>
+                    {summary.agent.ttft_ms?.count != null && <span>有效样本 {summary.agent.ttft_ms.count} 次</span>}
                   </span>
                 </article>
 
                 <article className="cp-dev-kpi-card" data-testid="kpi-latency">
-                  <span className="cp-dev-kpi-label">端到端延迟 P95</span>
+                  <span className="cp-dev-kpi-label">总耗时 P95</span>
                   <strong className="cp-dev-kpi-value cp-dev-tabular">
                     {fmtMs(summary?.agent?.latency_ms?.p95)}
                   </strong>
                   <span className="cp-dev-kpi-sub cp-dev-tabular">
-                    均值 {fmtMs(summary?.agent?.latency_ms?.avg)} · P99{" "}
-                    {fmtMs(summary?.agent?.latency_ms?.p99)}
+                    <span>均值 {fmtMs(summary?.agent?.latency_ms?.avg)}</span>{" "}
+                    <span>P99 {fmtMs(summary?.agent?.latency_ms?.p99)}</span>
                   </span>
                 </article>
 
                 <article className="cp-dev-kpi-card" data-testid="kpi-ok-rate">
-                  <span className="cp-dev-kpi-label">调用成功率 / HTTP 异常</span>
+                  <span className="cp-dev-kpi-label">调用成功率</span>
                   <strong className="cp-dev-kpi-value cp-dev-tabular">
                     {fmtPct(summary?.agent?.ok_rate)}
                   </strong>
                   <span className="cp-dev-kpi-sub cp-dev-tabular">
-                    {summary.agent.truncated ? "最近" : "总调用"} {fmtNum(summary.agent.calls)} · 进程 HTTP 错 {fmtNum(httpErrorTotal)}
+                    <span>{summary.agent.truncated ? "最近" : "总调用"} {fmtNum(summary.agent.calls)}</span>{" "}
+                    <span>进程 HTTP 错 {fmtNum(httpErrorTotal)}</span>
                   </span>
                 </article>
 
@@ -920,8 +928,8 @@ export default function DevTelemetryPage() {
                     {fmtPct(funnel?.first_pass_rate)}
                   </strong>
                   <span className="cp-dev-kpi-sub cp-dev-tabular">
-                    有效成功率 {fmtPct(funnel?.effective_success_rate)} · 总计{" "}
-                    {fmtNum(funnel?.total)} 次
+                    <span>有效成功率 {fmtPct(funnel?.effective_success_rate)}</span>{" "}
+                    <span>总计 {fmtNum(funnel?.total)} 次</span>
                   </span>
                 </article>
 
@@ -931,21 +939,22 @@ export default function DevTelemetryPage() {
                     {fmtPct(funnel?.bank_fallback_rate)}
                   </strong>
                   <span className="cp-dev-kpi-sub cp-dev-tabular">
-                    AI 题 {fmtNum(funnel?.total_ai_questions)} · 兜底题{" "}
-                    {fmtNum(funnel?.total_bank_questions)}
+                    <span>AI 题 {fmtNum(funnel?.total_ai_questions)}</span>{" "}
+                    <span>兜底题 {fmtNum(funnel?.total_bank_questions)}</span>
                   </span>
                 </article>
 
                 <article className="cp-dev-kpi-card" data-testid="kpi-tokens-cost">
-                  <span className="cp-dev-kpi-label">全站活跃用户 / 调用总词元</span>
+                  <span className="cp-dev-kpi-label">调用总词元</span>
                   <strong className="cp-dev-kpi-value cp-dev-tabular">
                     {fmtTokens(summary?.agent?.tokens?.total)} tok
                   </strong>
                   <span className="cp-dev-kpi-sub cp-dev-tabular">
-                    DAU {activeUsers.dau} / WAU {activeUsers.wau} / MAU {activeUsers.mau} · 输入缓存命中{" "}
+                    <span>DAU {activeUsers.dau}</span> <span>WAU {activeUsers.wau}</span> <span>MAU {activeUsers.mau}</span>
+                    <span>输入缓存命中{" "}
                     {summary?.agent?.cache_hit_rate != null
                       ? `${(summary.agent.cache_hit_rate * 100).toFixed(1)}%`
-                      : "--"}
+                      : "--"}</span>
                   </span>
                 </article>
               </div>
@@ -954,7 +963,7 @@ export default function DevTelemetryPage() {
               <section className="cp-dev-card" data-testid="dev-transport-model-card">
                 <div className="cp-dev-card-head">
                   <div>
-                    <h3>传输通道与模型矩阵（Local BYOK × Edge WSS）</h3>
+                    <h3>各通道和模型表现</h3>
                     <span className="cp-dev-card-sub">
                       耗时覆盖全部调用。TTFT 只统计流式首段正文或工具调用。缓存命中率按输入词元加权。
                     </span>

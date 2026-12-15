@@ -283,7 +283,7 @@ export function RsiLabTab({
       {/* Top 4 KPI strip */}
       <div className="cp-dev-kpi-grid cp-dev-rsi-kpi-grid">
         <article className="cp-dev-kpi-card" data-testid="rsi-kpi-judge">
-          <span className="cp-dev-kpi-label">Online Judge 综合评分</span>
+          <span className="cp-dev-kpi-label">在线评委综合评分</span>
           <strong className="cp-dev-kpi-value cp-dev-tabular">
             {fmtScore(judge?.avg_overall_score)} / 5.0
           </strong>
@@ -294,7 +294,7 @@ export function RsiLabTab({
         </article>
 
         <article className="cp-dev-kpi-card" data-testid="rsi-kpi-fuse">
-          <span className="cp-dev-kpi-label">Judge 安全熔断器 (Token 限额)</span>
+          <span className="cp-dev-kpi-label">评委用量限制</span>
           <strong className="cp-dev-kpi-value">
             <span
               className={`cp-dev-status-pill ${

@@ -1020,32 +1020,18 @@ test('EvalConsoleTab defaults baseline to eval-ecs-full-20261208 and renders KPI
   });
 });
 
-test('devTelemetry.css mobile media query wraps nav tabs and constrains widths for 390px viewport', () => {
-  const css = fs.readFileSync(
-    new URL('../src/interview/dev/devTelemetry.css', import.meta.url),
-    'utf8',
-  );
-  const mobileBlocks = [];
-  const re = /@media\s*\(max-width:\s*768px\)\s*\{/g;
-  let match;
-  while ((match = re.exec(css)) !== null) {
-    let depth = 1;
-    let idx = match.index + match[0].length;
-    while (idx < css.length && depth > 0) {
-      if (css[idx] === '{') depth += 1;
-      else if (css[idx] === '}') depth -= 1;
-      idx += 1;
-    }
-    mobileBlocks.push(css.slice(match.index, idx));
-  }
-  const combinedMobileCss = mobileBlocks.join('\n');
-  assert.ok(combinedMobileCss.length > 0, 'Expected @media (max-width: 768px) block');
-  assert.ok(!combinedMobileCss.includes('overflow-x: auto;\n    scrollbar-width: none'), 'nav-tabs must not horizontally scroll on <=768px');
-  assert.match(combinedMobileCss, /\.cp-dev-nav-tabs\s*\{[^}]*flex-wrap:\s*wrap/s);
-  assert.match(combinedMobileCss, /\.cp-dev-nav-tabs\s*\{[^}]*max-width:\s*100%/s);
-  assert.match(combinedMobileCss, /\.cp-dev-topbar-left,\s*\.cp-dev-topbar-right\s*\{[^}]*width:\s*100%;[^}]*min-width:\s*0;[^}]*max-width:\s*100%/s);
-  assert.match(combinedMobileCss, /\.cp-dev-shell,\s*\.cp-dev-topbar,\s*\.cp-dev-body,\s*\.cp-dev-main-col\s*\{[^}]*overflow-x:\s*clip/s);
-  assert.match(combinedMobileCss, /\.cp-dev-eval-manifest-controls\s+\.cp-dev-select\s*\{[^}]*width:\s*100%/s);
+test('console uses five visible tabs and two KPI columns at 390px without masking overflow', () => {
+  const css = fs.readFileSync(new URL('../src/interview/dev/devTelemetry.css', import.meta.url), 'utf8');
+  const mobile = fs.readFileSync(new URL('../src/interview/mobile/mobile-native.css', import.meta.url), 'utf8');
+  const compact = css.slice(css.indexOf('@media (max-width: 768px)'));
+  assert.match(compact, /max-height:\s*500px/);
+  assert.match(compact, /\.cp-dev-tabs\s*\{[^}]*overflow-x:\s*visible;[^}]*max-width:\s*100%;[^}]*grid-template-columns:\s*repeat\(5,\s*minmax\(0,\s*1fr\)\)/s);
+  assert.match(compact, /\.cp-dev-topbar-left,\s*\.cp-dev-topbar-right\s*\{[^}]*min-width:\s*0;[^}]*max-width:\s*100%/s);
+  assert.match(compact, /\.cp-dev-topbar-right .cp-dev-select\s*\{[^}]*width:\s*100%/s);
+  assert.doesNotMatch(compact, /overflow-x:\s*(?:clip|hidden)/);
+  assert.match(compact, /\.cp-dev-eval-manifest-controls\s+\.cp-dev-select\s*\{[^}]*width:\s*100%/s);
+  assert.match(compact, /max-width:\s*590px[\s\S]+\.cp-dev-kpi-grid,[^{]+\{[^}]*repeat\(2,\s*minmax\(0,\s*1fr\)\)/);
+  assert.doesNotMatch(mobile, /\.cp-dev-kpi-grid/);
 });
 
 test('EvalConsoleTab preserves user-selected run across clicking 刷新报告', async () => {

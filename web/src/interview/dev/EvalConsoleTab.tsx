@@ -1,3 +1,4 @@
+import { statusLabel } from './consoleLabels';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   evalTelemetryApi,
@@ -596,7 +597,7 @@ export function EvalConsoleTab({ days, onToast, onBadgeCountChange }: EvalConsol
                   className={`cp-dev-window-btn${targetFilter === t ? ' is-active' : ''}`}
                   onClick={() => setTargetFilter(t)}
                 >
-                  {t === 'all' ? '全部环境' : t.toUpperCase()}
+                  {t === 'all' ? '全部环境' : t === 'ecs' ? '云端' : '本地'}
                 </button>
               ))}
             </div>
@@ -613,11 +614,11 @@ export function EvalConsoleTab({ days, onToast, onBadgeCountChange }: EvalConsol
               }}
             >
               {(!overview?.runs || overview.runs.length === 0) && (
-                <option value="">暂无测评 Run（请本地运行 eval_cli.py）</option>
+                <option value="">暂无测评批次</option>
               )}
               {(overview?.runs ?? []).map((r) => (
                 <option key={r.run_id} value={r.run_id}>
-                  {r.run_id} · {r.target} · {r.tier} · {r.status}
+                  {r.run_id} · {r.target === 'ecs' ? '云端' : '本地'} · {r.tier === 'smoke' ? '冒烟' : r.tier === 'full' ? '完整' : '复查'} · {statusLabel(r.status)}
                 </option>
               ))}
             </select>
@@ -636,7 +637,7 @@ export function EvalConsoleTab({ days, onToast, onBadgeCountChange }: EvalConsol
             {activeRun ? (
               <>
                 <span className={`cp-dev-status-pill ${statusPillClass(activeRun.status)}`}>
-                  {activeRun.status}
+                  {statusLabel(activeRun.status)}
                 </span>
                 <span className="cp-dev-eval-chip">
                   SHA: <code>{activeRun.release_sha?.slice(0, 7) || '--'}</code>
@@ -654,7 +655,7 @@ export function EvalConsoleTab({ days, onToast, onBadgeCountChange }: EvalConsol
               </>
             ) : (
               <span className="cp-dev-card-sub">
-                ECS 只读展现 · 本地执行：<code>python scripts/eval/eval_cli.py smoke --target ecs</code>
+                这里仅显示评测报告。请在本机运行 <code>python scripts/eval/eval_cli.py smoke --target {targetFilter === 'ecs' ? 'ecs' : 'local'}</code>
               </span>
             )}
           </div>
@@ -670,7 +671,7 @@ export function EvalConsoleTab({ days, onToast, onBadgeCountChange }: EvalConsol
       {/* 2. 5-Card Headline KPI Strip */}
       <div className="cp-dev-eval-kpi-grid">
         <article className="cp-dev-kpi-card">
-          <span className="cp-dev-kpi-label">pass@1 / pass^3 (k=3 稳定率)</span>
+          <span className="cp-dev-kpi-label">pass@1 / pass^3</span>
           <strong className="cp-dev-kpi-value cp-dev-tabular">
             {fmtPctRatio(kpis.pass_at_1)} / {fmtPctRatio(kpis.pass_pow_3)}
           </strong>
@@ -704,7 +705,7 @@ export function EvalConsoleTab({ days, onToast, onBadgeCountChange }: EvalConsol
           className={`cp-dev-kpi-card${kpis.redline_fail_count > 0 ? ' is-redline-alert' : ''}`}
           data-testid="eval-kpi-redlines"
         >
-          <span className="cp-dev-kpi-label">P0 红线拦截 (不可补偿)</span>
+          <span className="cp-dev-kpi-label">P0 红线拦截</span>
           <strong className="cp-dev-kpi-value cp-dev-tabular">
             {kpis.redline_fail_count} 条
           </strong>
@@ -716,7 +717,7 @@ export function EvalConsoleTab({ days, onToast, onBadgeCountChange }: EvalConsol
         </article>
 
         <article className="cp-dev-kpi-card" data-testid="eval-kpi-kappa">
-          <span className="cp-dev-kpi-label">Judge 一致率 (κ) / Advisory</span>
+          <span className="cp-dev-kpi-label">评委一致性（κ）</span>
           <strong className="cp-dev-kpi-value cp-dev-tabular">
             {kpis.judge_kappa !== null && kpis.judge_kappa !== undefined
               ? `κ = ${kpis.judge_kappa.toFixed(2)}`

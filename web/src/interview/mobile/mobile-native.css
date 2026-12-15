@@ -2466,17 +2466,6 @@
     grid-template-columns: 1fr;
   }
 
-  /* Dev Telemetry readable mobile fallback (Q1 A) */
-  .interview-app .cp-dev-kpi-grid,
-  .interview-app .cp-dev-grid {
-    grid-template-columns: 1fr;
-  }
-
-  .interview-app .cp-dev-table-wrap {
-    overflow-x: auto;
-    -webkit-overflow-scrolling: touch;
-  }
-
   /* --- G. 05 · Auth Single-Column & Onboarding Sticky Stepper (Q11 A) --- */
   .cp-auth-root {
     padding: max(18px, env(safe-area-inset-top, 0px)) 16px calc(24px + env(safe-area-inset-bottom, 0px));
