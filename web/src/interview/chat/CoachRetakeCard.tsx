@@ -444,6 +444,7 @@ export function CoachRetakeCard({
             type="text"
             className="ib-v5-plugin-scope-input"
             data-testid="coach-retake-input"
+            aria-label={isEn ? "Assisted retake" : "改口重练作答（辅助练习）"}
             value={retakeText}
             onChange={(e) => {
               setRetakeText(e.target.value);
@@ -452,17 +453,18 @@ export function CoachRetakeCard({
             placeholder={
               coveredMode
                 ? isEn
-                  ? "Speak/enter covered retake (assisted practice)..."
-                  : "遮住示范后按骨架复述（记为辅助练习，不升级独立掌握）..."
+                  ? "Retell from the outline…"
+                  : "遮住示范，按骨架复述…"
                 : isEn
-                  ? "Enter your refined spoken retake (assisted practice)..."
-                  : "输入改口重练后的作答（记为辅助练习）..."
+                  ? "Enter your retake…"
+                  : "输入改口重练后的作答…"
             }
           />
         ) : (
           <textarea
             value={retakeText}
             data-testid="coach-retake-input"
+            aria-label={isEn ? "Assisted retake" : "改口重练作答（辅助练习）"}
             onChange={(e) => {
               setRetakeText(e.target.value);
               if (submitError) setSubmitError(null);

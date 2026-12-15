@@ -176,6 +176,7 @@ test("IB-01/05/06/07: CoachRetakeCard zero fake success, idempotent retry key, a
 
   // IB-07: Retake failure preserves draft & retries with exact same client_submission_key
   const textarea = view.root.findByProps({ "data-testid": "coach-retake-input" });
+  assert.ok(textarea.props["aria-label"], "retake keeps its accessible name after typing");
   await act(async () => {
     textarea.props.onChange({ target: { value: "我先开短事务写幂等键再释放行锁" } });
   });
@@ -515,6 +516,9 @@ test("Task 3 Pack-Configurable TwinProfile: renders ai-engineering AND managemen
   await act(async () => {
     aiView.root.findByProps({ "data-testid": "core-fact-edit-101" }).props.onClick();
   });
+  assert.equal(aiView.root.findAllByProps({ "data-testid": "core-fact-edit-101" }).length, 0);
+  assert.equal(aiView.root.findAllByProps({ "data-testid": "core-fact-delete-101" }).length, 0);
+  assert.ok(aiView.root.findByProps({ "data-testid": "core-fact-input-101" }).props["aria-label"]);
   await act(async () => {
     aiView.root.findByProps({ "data-testid": "core-fact-input-101" }).props.onChange({ target: { value: "上海 AI Agent 社招（2027-03）" } });
   });

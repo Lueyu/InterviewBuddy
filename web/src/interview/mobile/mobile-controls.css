@@ -41,6 +41,8 @@
     .ia-settings-form input,
     .lms-field .lms-input, .lms-field .lms-select,
     .cp-exam-side-block input[type="search"],
+    input.ib-v5-plugin-scope-input,
+    .ib-v5-dossier-add-form > select,
     .ial-page .cp-kb-search-input,
     .ial-page .ib-v5-input,
     .ial-page .cp-plan-natural-row input,
@@ -77,6 +79,15 @@
     &[aria-invalid="true"] {
       --control-line: var(--cp-status-gap-fg);
     }
+  }
+
+  .interview-app :is(.ib-v5-dossier-add-form, .ib-v5-dossier-edit-inline) {
+    gap: 2px var(--cp-control-gap);
+  }
+
+  .interview-app .ib-v5-dossier-actions .ib-v5-text-action {
+    min-height: var(--cp-touch);
+    min-width: var(--cp-touch);
   }
 
   /* Search draws around both the glyph and the editable area. */

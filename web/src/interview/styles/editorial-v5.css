@@ -812,7 +812,6 @@
 }
 
 .interview-app .ib-v5-plugin-scope-input {
-  flex: 1 1 180px;
   height: 36px;
   padding: 0 10px;
   border-radius: 7px;
@@ -2835,6 +2834,11 @@
   align-items: center;
   gap: 10px;
   flex-wrap: wrap;
+}
+
+/* A preferred width belongs to these rows, never to a vertical card. */
+.interview-app :is(.ib-v5-dossier-add-form, .ib-v5-dossier-edit-inline) > .ib-v5-plugin-scope-input {
+  flex: 1 1 180px;
 }
 
 .interview-app .ib-v5-select {

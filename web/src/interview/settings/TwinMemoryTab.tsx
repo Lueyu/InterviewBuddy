@@ -496,10 +496,11 @@ export function TwinMemoryTab({
               type="text"
               className="ib-v5-plugin-scope-input"
               data-testid="core-dossier-add-input"
+              aria-label={isEn ? "New core fact" : "新增核心档案条目"}
               placeholder={
                 isEn
-                  ? "Enter a core fact, goal, or coaching preference..."
-                  : "输入求职目标、核心项目、讲解风格或重点补强事实…"
+                  ? "Enter a goal, fact or preference…"
+                  : "输入目标、项目或讲解偏好…"
               }
               value={newFactContent}
               onChange={(e) => setNewFactContent(e.target.value)}
@@ -547,6 +548,7 @@ export function TwinMemoryTab({
                           type="text"
                           className="ib-v5-plugin-scope-input"
                           data-testid={`core-fact-input-${row.id}`}
+                          aria-label={isEn ? "Edit core fact" : "编辑核心档案条目"}
                           value={editDraft}
                           onChange={(e) => setEditDraft(e.target.value)}
                         />
@@ -577,30 +579,32 @@ export function TwinMemoryTab({
                       </div>
                     )}
                   </div>
-                  <div className="ib-v5-dossier-actions">
-                    <button
-                      type="button"
-                      className="ib-v5-text-action is-accent"
-                      data-testid={`core-fact-edit-${row.id}`}
-                      disabled={factBusy}
-                      onClick={() => {
-                        setEditingId(row.id);
-                        setEditDraft(row.content);
-                        setEditUsesTwinFallback(!row.fromMemoryApi);
-                      }}
-                    >
-                      {isEn ? "Edit" : "编辑"}
-                    </button>
-                    <button
-                      type="button"
-                      className="ib-v5-text-action is-muted"
-                      data-testid={`core-fact-delete-${row.id}`}
-                      disabled={factBusy}
-                      onClick={() => void handleDeleteFact(row.id)}
-                    >
-                      {isEn ? "Delete" : "删除"}
-                    </button>
-                  </div>
+                  {!isEditing && (
+                    <div className="ib-v5-dossier-actions">
+                      <button
+                        type="button"
+                        className="ib-v5-text-action is-accent"
+                        data-testid={`core-fact-edit-${row.id}`}
+                        disabled={factBusy}
+                        onClick={() => {
+                          setEditingId(row.id);
+                          setEditDraft(row.content);
+                          setEditUsesTwinFallback(!row.fromMemoryApi);
+                        }}
+                      >
+                        {isEn ? "Edit" : "编辑"}
+                      </button>
+                      <button
+                        type="button"
+                        className="ib-v5-text-action is-muted"
+                        data-testid={`core-fact-delete-${row.id}`}
+                        disabled={factBusy}
+                        onClick={() => void handleDeleteFact(row.id)}
+                      >
+                        {isEn ? "Delete" : "删除"}
+                      </button>
+                    </div>
+                  )}
                 </div>
               );
             })}
