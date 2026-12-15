@@ -323,7 +323,7 @@ def read_authorized_folder_lines(
             "status": "error",
             "error_code": "file_not_found",
             "path": norm,
-            "recovery_hint": "Call list_authorized_folder first to see exact relative file paths.",
+            "recovery_hint": "Call code_list_tree first to see exact relative file paths.",
         }
     lines = files[resolved].splitlines()
     total = len(lines)

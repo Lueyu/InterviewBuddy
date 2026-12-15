@@ -299,7 +299,7 @@ class ProjectCodeSourceBridge:
         limit: int = 200,
     ) -> dict[str, Any]:
         prefix = path.replace("\\", "/").strip().lstrip("/")
-        if prefix and (".." in prefix.split("/") or not is_safe_source_path(prefix + "/a.py")):
+        if prefix and (".." in prefix.split("/") or not is_safe_source_path(prefix.removesuffix("/") + "/a.py")):
             raise ValueError(f"不安全路径前缀：{path!r}")
         proj, analysis = await _resolve_project_and_analysis(session, ctx, repo=repo)
         ws_id = int(ctx.workspace_id)
@@ -335,8 +335,10 @@ class ProjectCodeSourceBridge:
                 return {"ok": True, "project_id": proj.id, "entries": [{"path": p} for p in sample_paths[:cap]]}
 
         if has_authorized_folder(ws_id, sid):
-            res = list_authorized_folder_files(ws_id, sid, prefix=path or None, limit=limit)
-            return {"ok": True, "entries": [{"path": p} for p in res.get("files", [])]}
+            result = list_authorized_folder_files(ws_id, sid, prefix=prefix or None, limit=limit)
+            if result.get("ok") is True:
+                result["entries"] = result.pop("files", None)
+            return result
 
         return await _dispatch_via_device_wss(
             session, ctx, repo=repo, proj=proj,
@@ -398,7 +400,12 @@ class ProjectCodeSourceBridge:
         sid = getattr(ctx, "session_id", None)
         if proj is None:
             if has_authorized_folder(ws_id, sid) and not (repo and get_edge_ws_hub().has_live_connection(ws_id)):
-                out = [read_authorized_folder_lines(ws_id, sid, path=p, start_line=s, end_line=e) for p, s, e in validated]
+                out = []
+                for p, s, e in validated:
+                    item = read_authorized_folder_lines(ws_id, sid, path=p, start_line=s, end_line=e)
+                    if item.get("ok") is not True:
+                        return item
+                    out.append(item)
                 return {"ok": True, "slices": out}
             return await _dispatch_via_device_wss(
                 session, ctx, repo=repo, proj=None,
@@ -444,14 +451,17 @@ class ProjectCodeSourceBridge:
         if not q:
             raise ValueError("search_text 需要非空 query。")
         prefix = path_prefix.replace("\\", "/").strip().lstrip("/")
-        if prefix and (".." in prefix.split("/") or not is_safe_source_path(prefix + "/a.py")):
+        if prefix and (".." in prefix.split("/") or not is_safe_source_path(prefix.removesuffix("/") + "/a.py")):
             raise ValueError(f"不安全路径前缀：{path_prefix!r}")
         proj, analysis = await _resolve_project_and_analysis(session, ctx, repo=repo)
         ws_id = int(ctx.workspace_id)
         sid = getattr(ctx, "session_id", None)
         if proj is None:
             if has_authorized_folder(ws_id, sid) and not (repo and get_edge_ws_hub().has_live_connection(ws_id)):
-                return search_authorized_folder_files(ws_id, sid, query=q, path_prefix=prefix or None, max_results=limit)
+                result = search_authorized_folder_files(ws_id, sid, query=q, path_prefix=prefix or None, max_results=limit)
+                if result.get("ok") is True:
+                    result["matches"] = result.pop("items", None)
+                return result
             return await _dispatch_via_device_wss(
                 session, ctx, repo=repo, proj=None,
                 params={"op": "search_text", "query": q, "path_prefix": prefix, "limit": limit},

@@ -71,6 +71,7 @@ async def test_source_denials_keep_one_inert_local_example_out_of_model_context(
     assert item["value"] == "interviewbuddy policy grant-repository REPO_URL --scope source --yes"
     assert _UNTRUSTED not in json.dumps([card, observations])
     assert "grant-repository" not in json.dumps(observations)
+    assert all("本机终端" in o["suggestions"][0] and "没有源码授权开关" in o["suggestions"][0] for o in observations)
 
 
 @pytest.mark.asyncio
@@ -124,3 +125,51 @@ async def test_incomplete_code_receipt_cannot_report_success_or_offer_a_grant(mo
     result = await code_tools.code_search_text_tool(None, AgentToolContext(workspace_id=1), args)
     assert result["ok"] is False and result["status"] == "error"
     assert result["error_code"] == "CODE_BRIDGE_INVALID_RESPONSE" and "_ui_config_card" not in result
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("self_hosted_source_runtime")
+@pytest.mark.parametrize("op", ["tree", "query", "no_hits", "slice", "missing", "other_session"])
+async def test_local_folder_bridge_receipts(db_session, test_workspace, monkeypatch, tmp_path, op):
+    from app.ai.harness.tools.generic import code_tools as tools
+    from app.domains.project.code_bridge import ProjectCodeSourceBridge
+    from app.domains.study import authorized_folder as folders
+
+    monkeypatch.setattr(folders, "_LEGACY_FOLDER_DIR", tmp_path / "legacy")
+    monkeypatch.setattr(tools, "_resolve_bridge_or_error", lambda ctx: (ProjectCodeSourceBridge(), None))
+    workspace_id, sid = test_workspace.id, 314159
+    ctx = AgentToolContext(
+        workspace_id=workspace_id, session_id=sid + int(op == "other_session"), has_ephemeral_code_upload=True,
+    )
+    folders.save_authorized_folder(workspace_id, sid, "sample", [
+        {"path": "src/worker.py", "content": "# example\nBATCH_NUMBER = 746"},
+    ])
+    try:
+        if op == "tree":
+            out = await tools.code_list_tree_tool(db_session, ctx, tools.CodeListTreeArgs(path="src/"))
+            assert out["ok"] and [p["path"] for p in out["entries"]] == ["src/worker.py"]
+        elif op in {"slice", "missing"}:
+            slices = [{"path": "src/worker.py", "start_line": 2, "end_line": 2}]
+            if op == "missing":
+                slices.append({"path": "src/absent.py"})
+            out = await tools.code_read_slices_tool(db_session, ctx, tools.CodeReadSlicesArgs(slices=slices))
+            if op == "missing":
+                assert out["ok"] is False and out["error_code"] == "file_not_found"
+                assert "code_list_tree" in out["message"] and "746" not in json.dumps(out)
+                return
+            assert out["ok"] and out["slices"][0]["content"] == "2: BATCH_NUMBER = 746"
+        else:
+            args = tools.CodeSearchTextArgs(path_prefix="src/", query="unknown" if op == "no_hits" else "BATCH_NUMBER")
+            out = await tools.code_search_text_tool(db_session, ctx, args)
+            if op == "other_session":
+                assert out["ok"] is False and "746" not in json.dumps(out)
+                return
+            assert out["ok"] and "items" not in out
+            if op == "no_hits":
+                assert out["matches"] == []
+            else:
+                match, = out["matches"]
+                assert match["path"] == "src/worker.py" and "2: BATCH_NUMBER = 746" in match["excerpt"]
+        assert out["source_authority"] == "UNTRUSTED_SOURCE_V1"
+    finally:
+        folders.delete_authorized_folder(workspace_id, sid)

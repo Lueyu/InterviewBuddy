@@ -75,7 +75,10 @@ def source_read_error(ctx: AgentToolContext, name: str, result: dict[str, Any]) 
     }]
     return teaching_error(
         decision.reason_code, "本机拒绝向此服务提供该仓库源码，本次读取未取得新证据。路径或项目卡授权不包含源码。",
-        suggestions=["告知用户可自行决定是否按下方授权提示恢复。不要编写终端命令、代填地址或索要私有源码。"],
+        suggestions=[
+            "仅可在配对电脑的本机终端恢复，聊天和设备设置页都没有源码授权开关。"
+            "由用户自行决定是否按下方授权提示恢复。不要编写命令、代填地址、索要粘贴文件或换工具绕过拒绝。"
+        ],
         extra={"_ui_config_card": card},
     )
 
