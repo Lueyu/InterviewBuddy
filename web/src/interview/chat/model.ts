@@ -1146,8 +1146,11 @@ export function presentReply(text: string, sources: ChatSource[] | undefined, en
       if (token.includes("_") && Object.prototype.hasOwnProperty.call(PROVENANCE_ZH, token)) {
         const before = parts[index - 1].slice(-48);
         const after = parts[index + 1] || "";
+        if (/(?:枚举|字段|字符串|字面量|变量|参数|标识符|\benum|\bfield|\bliteral|\bstring|\bidentifier)(?:值|名|名称| value)?[ \t:：（(]*$/i.test(before)) {
+          return part;
+        }
         const citation = /(?:（|(?:^|\s)\()[ \t]*$/.test(before)
-          && /^[ \t]*[，,][ \t]*(?:见|参见|详见|依据|\bsee\b)/i.test(after);
+          && /^[ \t]*[，,][ \t]*(?:(?:见|参见|详见)(?:该|本)?(?:文件|源码|第\s*\d+\s*行)|see (?:file|line|source)\b)/i.test(after);
         const label = /(?:来源|归因|依据|标注为|我按|\bprovenance|\bsource)[ \t:：（(]*$/i.test(before);
         const cell = tags.has(token) && /(?:^|[|\n])[ \t]*$/.test(before) && /^[ \t]*(?:[|\n]|$)/.test(after);
         if (citation || label || cell) return provenance(token);

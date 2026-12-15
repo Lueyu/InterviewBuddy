@@ -276,6 +276,10 @@ test("project provenance in a Markdown aside remains readable without matching c
   const value = "合法枚举值（`repository_observation`，不要改写字符串）。";
   assert.equal(chatModel.presentReply(value, [], false), value);
   assert.equal(chatModel.presentReply(value, [{ provenance: 'repository_observation' }], false), value);
+  for (const noun of ["合法枚举值", "字符串", "字段名"]) {
+    const definition = noun + "（`repository_observation`，见 API 文档）。";
+    assert.equal(chatModel.presentReply(definition, [], false), definition);
+  }
   assert.equal(gap[0].text, "范围有限");
 });
 
