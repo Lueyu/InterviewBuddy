@@ -96,7 +96,7 @@ export function MobileFullscreenAction({ onClose }: { onClose: () => void }) {
           <span>{guide ? label("添加到主屏幕", "Add to Home Screen")
             : active ? label("退出全屏", "Exit fullscreen") : label("进入全屏", "Enter fullscreen")}</span>
         </span>
-        <span className="cp-m-more-row-right">
+        <span className="cp-m-more-row-right cp-m-fullscreen-status" aria-hidden="true">
           {guide ? label(expanded ? "收起" : "看步骤", expanded ? "Hide" : "Steps")
             : active ? label("全屏中", "On") : label("可用", "Available")}
         </span>

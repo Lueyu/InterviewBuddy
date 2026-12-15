@@ -1,0 +1,209 @@
+/* InterviewBuddy v3 · 09 手机控件与输入比例 (Figma 142:150).
+   Shrink the painted surface, keeping each control's own 44px hit box. */
+@media (max-width: 768px), (pointer: coarse) and (max-width: 1120px) and (max-height: 500px) {
+  :root {
+    --cp-touch: 44px;
+    --cp-field-height: 34px;
+    --cp-tab-height: 32px;
+    --cp-primary-height: 38px;
+    --cp-transcript-height: 96px;
+    --cp-control-gap: 8px;
+    --cp-input-text: max(16px, 1rem);
+    --cp-control-label: .75rem;
+    --cp-control-hint: .8125rem;
+  }
+
+  @media (min-width: 413px) {
+    :root {
+      --cp-field-height: 36px;
+      --cp-tab-height: 34px;
+      --cp-primary-height: 40px;
+      --cp-transcript-height: 112px;
+      --cp-control-gap: 10px;
+    }
+  }
+
+  @media (max-width: 359px), (max-height: 500px) and (orientation: landscape) {
+    :root {
+      --cp-field-height: 32px;
+      --cp-tab-height: 30px;
+      --cp-primary-height: 36px;
+      --cp-transcript-height: 80px;
+      --cp-control-gap: 6px;
+    }
+  }
+
+  /* Scope this to ordinary form controls. Nested search and password icons
+     have their own targets. The chat composer, sliders and editors stay native. */
+  .interview-app :is(
+    .cp-debrief-panel__meta-row input[type="text"],
+    .cp-auth-field .cp-auth-input,
+    .ia-settings-form input,
+    .lms-field .lms-input, .lms-field .lms-select,
+    .cp-exam-side-block input[type="search"],
+    .ial-page .cp-kb-search-input,
+    .ial-page .ib-v5-input,
+    .ial-page .cp-plan-natural-row input,
+    .ial-page .cp-proj-inline-form input,
+    .ial-page .cp-proj-url-row input,
+    .ial-page .ial-form input,
+    .ial-page :is(.ial-form, .cp-ltm-create-form, .cp-proj-url-box, .ial-version) select,
+    .ial-page .ial-toolbar > select
+  ):not([type="checkbox"], [type="radio"], [type="hidden"], [type="range"], [type="file"]) {
+    --trim: calc((var(--cp-touch) - var(--cp-field-height)) / 2);
+    min-height: var(--cp-touch);
+    min-width: 0;
+    box-sizing: border-box;
+    font-size: var(--cp-input-text);
+    line-height: 1.375;
+    padding-block: 0;
+    border: 0 solid transparent;
+    border-block-width: var(--trim);
+    background-clip: padding-box;
+    border-radius: 7px / calc(7px + var(--trim));
+    box-shadow: inset 0 0 0 1px var(--control-line, var(--cp-border-control));
+    outline-offset: calc(-1 * var(--trim));
+
+    &::placeholder {
+      font-size: var(--cp-control-hint);
+      color: var(--cp-text-placeholder);
+      opacity: 1;
+    }
+    &:focus {
+      --control-line: var(--cp-focus-ring);
+      outline: 2px solid transparent;
+      box-shadow: inset 0 0 0 2px var(--control-line);
+    }
+    &[aria-invalid="true"] {
+      --control-line: var(--cp-status-gap-fg);
+    }
+  }
+
+  /* Search draws around both the glyph and the editable area. */
+  .interview-app .ial-page .ial-search {
+    position: relative;
+    isolation: isolate;
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+    min-height: var(--cp-touch);
+
+    &::before {
+      content: "";
+      z-index: -1;
+      pointer-events: none;
+      position: absolute;
+      inset: calc((var(--cp-touch) - var(--cp-field-height)) / 2) 0;
+      background: var(--cp-bg-elevated);
+      border: 1px solid var(--cp-border-control);
+      border-radius: 7px;
+    }
+    & input[type="search"] {
+      background: transparent;
+      font-size: var(--cp-input-text);
+      line-height: 1.375;
+      min-height: var(--cp-touch);
+      padding-block: 0;
+    }
+    & input::placeholder {
+      color: var(--cp-text-placeholder);
+      font-size: var(--cp-control-hint);
+      opacity: 1;
+    }
+  }
+
+  .interview-app :is(.cp-auth-field, .lms-field, .ia-settings-form label, .ial-form label) {
+    row-gap: 0;
+  }
+
+  .interview-app :is(.cp-auth-label-row label, .lms-field > label:not(.lms-checkbox-row), .cp-exam-field-label) {
+    font-size: var(--cp-control-label);
+    line-height: 1.5;
+  }
+
+  /* Paint one inset track behind each row of segmented controls. */
+  .interview-app :is(.cp-auth-card .cp-auth-seg, .lms-root .lms-mode-segmented, .ia-settings .ia-settings-tablist) {
+    --tab-trim: calc((var(--cp-touch) - var(--cp-tab-height)) / 2);
+    position: relative;
+    isolation: isolate;
+    padding-block: 0;
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+
+    &::before {
+      content: "";
+      pointer-events: none;
+      z-index: -1;
+      position: absolute;
+      inset: calc(var(--tab-trim) - 3px) 0;
+      background: var(--cp-bg-subtle);
+      border-radius: 10px;
+    }
+    & > button {
+      padding-block: 2px;
+      min-height: var(--cp-touch);
+      font-size: var(--cp-control-hint);
+      line-height: 1.4;
+      border: 0 solid transparent;
+      border-block-width: var(--tab-trim);
+      border-radius: 7px / calc(7px + var(--tab-trim));
+      background-clip: padding-box;
+      box-shadow: none;
+    }
+    & > button:is(.is-active, :hover) {
+      background-clip: padding-box;
+      border-color: transparent;
+    }
+    & > .ia-settings-nav-btn.is-active {
+      box-shadow: inset 0 0 0 1px var(--cp-accent-border);
+    }
+    & > .lms-mode-btn {
+      padding-inline: 3px;
+      font-size: clamp(.75rem, 3.45vw, .8125rem);
+    }
+    & > .cp-auth-seg-thumb {
+      inset-block: var(--tab-trim);
+      border-radius: 7px;
+      box-shadow: none;
+    }
+  }
+
+  .interview-app .cp-auth-label-row .cp-auth-link-btn { margin-bottom: 0; }
+
+  .interview-app .cp-ltm-filters button.cp-filter-pill {
+    min-height: var(--cp-touch);
+    border: 0 solid transparent;
+    border-block-width: calc((var(--cp-touch) - var(--cp-tab-height)) / 2);
+    background: var(--cp-bg-elevated) padding-box;
+    box-shadow: inset 0 0 0 1px var(--cp-border-default);
+    padding-block: 2px;
+    line-height: 1.4;
+
+    &.is-active {
+      border-color: transparent;
+      background: var(--cp-accent-tint) padding-box;
+      box-shadow: inset 0 0 0 1px var(--cp-accent-border);
+    }
+  }
+
+  .interview-app :is(.cp-auth-primary-btn, .lms-primary-btn, .ib-v33-mob-cta.is-primary,
+    .ia-settings-actions .cp-btn--primary, .ial-page .ial-button.ial-primary) {
+    --trim: calc((var(--cp-touch) - var(--cp-primary-height)) / 2);
+    min-height: var(--cp-touch);
+    box-sizing: border-box;
+    padding-block: 3px;
+    border: 0 solid transparent;
+    border-block-width: var(--trim);
+    border-radius: 7px / calc(7px + var(--trim));
+    background-clip: padding-box;
+    box-shadow: none;
+    font-size: var(--cp-control-hint);
+    line-height: 1.4;
+
+    &:hover:not(:disabled) {
+      border-color: transparent;
+      background-clip: padding-box;
+    }
+  }
+}

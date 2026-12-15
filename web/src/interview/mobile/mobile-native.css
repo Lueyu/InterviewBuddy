@@ -2323,7 +2323,7 @@
     padding: 0 6px;
   }
 
-  .interview-app .ial-page .ial-search:focus-within {
+  .interview-app .ial-page .ial-search:focus-within::before {
     outline: 2px solid var(--ia-accent);
     outline-offset: 1px;
   }
@@ -2339,13 +2339,8 @@
     border-color: var(--border-hairline);
   }
 
-  .interview-app .ial-questions .ial-search {
-    background: var(--bg-surface);
-  }
-
   .interview-app .ial-questions > .ial-toolbar .ial-primary {
-    background: var(--bg-cta-primary);
-    border-color: var(--bg-cta-primary);
+    background-color: var(--bg-cta-primary);
     color: var(--text-on-primary);
     font-weight: 500;
   }
@@ -2636,7 +2631,9 @@
   .interview-app.interview-app .ia-settings-nav {
     position: static;
     z-index: auto;
-    background: var(--cp-bg-canvas);
+    background: transparent;
+    border: 0;
+    box-shadow: none;
     padding: 0;
     margin: 0;
   }
@@ -2645,15 +2642,13 @@
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(3.25rem, 1fr));
     gap: 2px;
-    padding: 3px;
+    padding-inline: 3px;
     border-radius: var(--cp-radius-md);
-    background: var(--cp-bg-subtle);
   }
 
   .interview-app.interview-app button.ia-settings-nav-btn {
     min-height: 44px;
-    padding: 5px 2px;
-    border-radius: var(--cp-radius-sm);
+    padding-inline: 2px;
     justify-content: center;
     font-size: .8125rem;
     font-weight: 600;
@@ -3118,8 +3113,9 @@
     border: 0;
     border-top: 1px solid var(--border-hairline, var(--cp-border-default));
     background: transparent;
-    padding: 13px 2px;
-    min-height: 48px;
+    padding: 10px 2px;
+    min-height: 44px;
+    font-size: var(--cp-control-hint);
     text-align: left;
   }
 
@@ -3137,6 +3133,7 @@
 
   .cp-m-fullscreen-help p { margin: 0; }
   .cp-m-fullscreen-help p + p { margin-top: 6px; }
+  .cp-m-more-row .cp-m-fullscreen-status { color: var(--cp-accent-text); }
 
   .cp-m-more-row-left svg,
   .cp-m-more-row-right svg {
@@ -3151,6 +3148,7 @@
 
   .cp-m-more-row-right {
     min-width: 0;
+    font-size: var(--cp-control-label);
     max-width: 45%;
     display: inline-flex;
     align-items: center;
