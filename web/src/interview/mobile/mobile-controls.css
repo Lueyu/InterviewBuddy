@@ -37,6 +37,7 @@
      have their own targets. The chat composer, sliders and editors stay native. */
   .interview-app :is(
     .cp-debrief-panel__meta-row input[type="text"],
+    .feedback-form input,
     .cp-auth-field .cp-auth-input,
     .ia-settings-form input,
     .lms-field .lms-input, .lms-field .lms-select,
@@ -216,5 +217,51 @@
       border-color: transparent;
       background-clip: padding-box;
     }
+  }
+
+  .interview-app :is(.cp-debrief-modal-card .cp-debrief-panel, .feedback-dialog .feedback-form) textarea {
+    height: var(--cp-transcript-height);
+    min-height: max(4.5em, 72px);
+    padding: 7px 9px;
+    border-radius: 7px;
+    font-size: var(--cp-input-text);
+    line-height: 1.375;
+  }
+  .interview-app :is(.cp-debrief-modal-card .cp-debrief-panel, .feedback-dialog .feedback-form) textarea::placeholder {
+    font-size: var(--cp-control-hint);
+  }
+
+  .interview-app :is(
+    .cp-debrief-panel .cp-debrief-panel__tabs button, .cp-debrief-panel .cp-debrief-main,
+    .feedback-dialog .feedback-tabs button, .feedback-dialog .feedback-form .btn-primary
+  ) {
+    --visible: var(--cp-tab-height);
+    --trim: calc((var(--cp-touch) - var(--visible)) / 2);
+    position: relative;
+    box-sizing: border-box;
+    padding-block: 3px;
+    font-size: var(--cp-control-hint);
+    line-height: 1.4;
+    border: 0 solid transparent;
+    border-block-width: var(--trim);
+    border-radius: 7px / calc(7px + var(--trim));
+    background-clip: padding-box;
+
+    &:is(.cp-debrief-main, .btn-primary) { --visible: var(--cp-primary-height); }
+    &:is(.is-active, [aria-selected="true"], :hover, .cp-debrief-main, .btn-primary) {
+      border-color: transparent;
+      background-clip: padding-box;
+    }
+    &::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      border-radius: 7px;
+      border: 1px solid var(--cp-border-default);
+      pointer-events: none;
+    }
+    &:is(.is-active, [aria-selected="true"])::before { border-color: var(--cp-accent-text); }
+    &:disabled::before { border-style: dashed; }
+    &:is(.cp-debrief-main, .btn-primary):not(:disabled)::before { border-color: transparent; }
   }
 }
