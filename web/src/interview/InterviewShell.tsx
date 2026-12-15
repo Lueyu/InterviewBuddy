@@ -748,6 +748,16 @@ function InterviewShellInner() {
 
         {renderNav("ia-nav", { collapsed: railCollapsed, tourId: "sidebar-nav" })}
 
+        {railCollapsed && (
+          <FeedbackDialog
+            key={`${workspace}-collapsed`}
+            triggerClassName="ia-rail-feedback"
+            triggerLabelClassName="ib-v32-sr-only"
+            triggerTestId="shell-global-feedback-trigger"
+            send={sendLocalFeedback}
+          />
+        )}
+
         {!railCollapsed && (
           <section className="ia-recent" aria-label={label("最近对话", "Recent conversations")}>
             <h2>{label("最近对话", "Recent conversations")}</h2>
@@ -854,7 +864,7 @@ function InterviewShellInner() {
               <FeedbackDialog
                 key={workspace}
                 triggerClassName="ib-v5-rail-link ib-v32-rail-feedback-btn"
-                triggerLabelClassName="ia-theme-label"
+                triggerLabelClassName="ib-v32-rail-feedback-label"
                 triggerTestId="shell-global-feedback-trigger"
                 send={sendLocalFeedback}
               />
@@ -1002,15 +1012,6 @@ function InterviewShellInner() {
                 >
                   <Icon name="edit" size={18} />
                 </Link>
-              )}
-              {railCollapsed && (
-                <FeedbackDialog
-                  key={`${workspace}-collapsed`}
-                  triggerClassName="ib-v32-sr-feedback"
-                  triggerLabelClassName="ia-theme-label"
-                  triggerTestId="shell-global-feedback-trigger"
-                  send={sendLocalFeedback}
-                />
               )}
               <TaskCenterTopbarButton
                 onBeforeOpen={() => {

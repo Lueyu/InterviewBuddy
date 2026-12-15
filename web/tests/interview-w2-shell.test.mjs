@@ -373,6 +373,11 @@ test("desktop rail collapse toggles data-rail-collapsed, persists to localStorag
     assert.ok(view.root.findAllByProps({ "data-testid": "cp-brand-emblem" }).length >= 1);
     const railNavLinks = view.root.findByProps({ className: "ia-nav" }).findAllByType("a");
     assert.equal(railNavLinks.length, 5);
+    const feedback = view.root.findByProps({ className: "ia-rail" })
+      .findByProps({ "data-testid": "shell-global-feedback-trigger" });
+    assert.ok(feedback.props["aria-label"]);
+    assert.equal(feedback.props.title, feedback.props["aria-label"]);
+    assert.equal(feedback.props["aria-haspopup"], "dialog");
     for (const link of railNavLinks) {
       assert.ok(link.props.title, "Collapsed nav link must retain tooltip title");
       assert.ok(link.props["aria-label"], "Collapsed nav link must retain aria-label");

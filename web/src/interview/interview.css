@@ -432,6 +432,7 @@
 }
 
 .ia-signout,
+.ia-rail-feedback,
 .ia-dev-entry {
   display: inline-flex;
   align-items: center;
@@ -454,6 +455,12 @@
     color var(--cp-dur-fast) var(--cp-ease-out);
 }
 
+.ia-rail-feedback {
+  flex: none;
+  font-size: 17px;
+}
+
+.ia-rail-feedback:hover,
 .ia-dev-entry:hover {
   background: var(--cp-accent-tint);
   border-color: var(--cp-accent-border);
@@ -467,6 +474,7 @@
 }
 
 .ia-shell[data-rail-collapsed="true"] .ia-rail .ia-signout,
+.ia-shell[data-rail-collapsed="true"] .ia-rail .ia-rail-feedback,
 .ia-shell[data-rail-collapsed="true"] .ia-rail .ia-dev-entry {
   width: 38px;
   height: 36px;
@@ -477,7 +485,8 @@
 /* Touch laptops and tablets can still use the desktop navigation. */
 @media (pointer: coarse) {
   .interview-app .ia-rail :is(.ia-brand, .ia-rail-toggle, .ia-new, .ia-nav a, .ia-recent a,
-    .ia-account-switch, .ia-signout, .ia-dev-entry),
+    .ia-account-switch, .ia-rail-feedback, .ia-signout, .ia-dev-entry,
+    .ib-v5-rail-link, .ib-v32-rail-pack-pill, .cp-checklist-item-btn, .cp-checklist-dismiss),
   .interview-app .ia-topbar :is(.ib-v5-edge-capsule, .ia-cmdk-trigger, .ib-v5-theme-seg, .ia-task-center-trigger) {
     min-width: 44px;
     min-height: 44px;

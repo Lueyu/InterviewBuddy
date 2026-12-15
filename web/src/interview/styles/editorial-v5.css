@@ -160,6 +160,9 @@
 }
 
 .interview-app .ib-v5-rail-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 28px;
   font-size: 11.5px;
   font-weight: 500;
   color: var(--text-secondary, #57524a);
@@ -959,8 +962,7 @@
   --ib-brush-cinnabar: rgba(228, 124, 112, 0.24);
 }
 
-.interview-app .ib-v32-sr-only,
-.interview-app .ib-v32-sr-feedback {
+.interview-app .ib-v32-sr-only {
   position: absolute;
   width: 1px;
   height: 1px;
@@ -1073,6 +1075,7 @@
 }
 
 .interview-app .ib-v32-rail-feedback-btn {
+  gap: 3px;
   background: transparent;
   border: 0;
   border-bottom: 1px dashed var(--border-strong, #c5bda9);

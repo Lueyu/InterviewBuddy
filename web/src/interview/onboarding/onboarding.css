@@ -631,8 +631,8 @@
 .cp-checklist-card {
   display: flex;
   flex-direction: column;
-  gap: 9px;
-  padding: 13px 13px;
+  gap: 7px;
+  padding: 10px 13px;
   border-radius: 14px;
   background: var(--cp-bg-surface);
   border: 1px solid var(--cp-accent-border);
@@ -650,6 +650,7 @@
 }
 
 .cp-checklist-dismiss {
+  min-height: 28px;
   border: 0;
   background: transparent;
   padding: 2px 4px;
@@ -683,10 +684,11 @@
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 1px;
 }
 
 .cp-checklist-item-btn {
+  min-height: 28px;
   width: 100%;
   display: flex;
   align-items: center;
