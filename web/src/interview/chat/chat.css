@@ -2486,7 +2486,8 @@
 .ia-minimal-reply-footer[data-mobile] .ia-minimal-reply-actions::before {
   content: "";
   position: absolute;
-  inset: calc((var(--cp-touch) - var(--cp-tab-height)) / 2) 0;
+  inset: calc((var(--cp-touch) - var(--cp-tab-height)) / 2) 0 auto;
+  height: var(--cp-tab-height);
   z-index: -1;
   border-radius: var(--cp-radius-sm);
   background: var(--cp-bg-subtle);
@@ -2514,10 +2515,25 @@
   gap: 4px;
 }
 
-.ia-minimal-reply-footer[data-mobile] .ia-msg-feedback:has(.ia-msg-feedback-receipt, .ia-msg-feedback-error),
+.ia-minimal-reply-footer[data-mobile] .ia-msg-feedback:has(> .ia-msg-feedback-receipt) {
+  display: contents;
+}
+
+.ia-minimal-reply-footer[data-mobile] .ia-msg-feedback-receipt,
+.ia-minimal-reply-footer[data-mobile] .ia-msg-feedback-error,
 .ia-minimal-reply-footer[data-mobile] .cp-chat-tts-notice {
   order: 10;
   flex-basis: 100%;
+}
+
+.ia-minimal-reply-footer[data-mobile] button.ia-msg-receipt-link {
+  min-width: var(--cp-touch);
+  min-height: var(--cp-touch);
+}
+
+.ia-minimal-reply-footer[data-mobile] .cp-chat-tts-badge + .ia-minimal-reply-meta {
+  flex: 1;
+  text-align: end;
 }
 
 .ia-minimal-reply-footer[data-mobile] .ia-minimal-action-btn > svg {
@@ -3003,6 +3019,12 @@
   width: 100%;
   flex-basis: 100%;
   order: 10;
+}
+
+.ia-msg-feedback:has(> .ia-msg-feedback-receipt) {
+  flex-direction: row;
+  align-items: center;
+  flex-wrap: wrap;
 }
 
 .ia-msg-feedback-btns {

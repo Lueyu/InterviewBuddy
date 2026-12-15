@@ -313,32 +313,33 @@ export function MessageFeedbackBar({
             )}
           </div>
         )}
-        {!draftOpen && saved && (
-          <div className="ia-msg-feedback-receipt" data-testid={`msg-feedback-receipt-${messageId}`}>
-            <span className={`ia-msg-receipt-pill is-${saved.rating}`}>
-              {label("已记录：", "Saved: ")}
-              {saved.rating === "up" ? label("有帮助", "Helpful") : label("待改进", "Needs work")}
-              {savedReasonText ? ` · ${savedReasonText}` : ""}
-            </span>
-            <button
-              type="button"
-              className="ia-msg-receipt-link"
-              disabled={busy}
-              onClick={startEditSaved}
-            >
-              {label("修改/改选", "Edit")}
-            </button>
-            <button
-              type="button"
-              className="ia-msg-receipt-link is-revoke"
-              disabled={busy}
-              onClick={() => void revokeSaved()}
-            >
-              {label("撤销", "Undo")}
-            </button>
-          </div>
-        )}
       </div>
+
+      {!draftOpen && saved && (
+        <div className="ia-msg-feedback-receipt" data-testid={`msg-feedback-receipt-${messageId}`}>
+          <span className={`ia-msg-receipt-pill is-${saved.rating}`}>
+            {label("已记录：", "Saved: ")}
+            {saved.rating === "up" ? label("有帮助", "Helpful") : label("待改进", "Needs work")}
+            {savedReasonText ? ` · ${savedReasonText}` : ""}
+          </span>
+          <button
+            type="button"
+            className="ia-msg-receipt-link"
+            disabled={busy}
+            onClick={startEditSaved}
+          >
+            {label("修改/改选", "Edit")}
+          </button>
+          <button
+            type="button"
+            className="ia-msg-receipt-link is-revoke"
+            disabled={busy}
+            onClick={() => void revokeSaved()}
+          >
+            {label("撤销", "Undo")}
+          </button>
+        </div>
+      )}
 
       {draftOpen && draftRating && (
         <div

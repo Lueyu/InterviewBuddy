@@ -2810,6 +2810,9 @@ function Conversation({
                 const compactCoach = isMobileViewport && sessionId ? coach : undefined;
                 const copyLabel = copiedMessageId === message.id ? label("已复制", "Copied") : label("复制", "Copy");
                 const listenLabel = label("听口语要点", "Listen");
+                const voiceSource = speakingMessageId === message.id && chatTts.state.degradedToBrowser && (
+                  <span className="cp-chat-tts-badge">{label("浏览器语音", "Browser TTS")}</span>
+                );
 
                 return (
                   <article
@@ -3178,9 +3181,7 @@ function Conversation({
                                   <span className="ia-action-short">{label("朗读", "Listen")}</span>
                                 </>
                               )}
-                              {speakingMessageId === message.id && chatTts.state.degradedToBrowser && (
-                                <span className="cp-chat-tts-badge">{label("浏览器语音", "Browser TTS")}</span>
-                              )}
+                              {!isMobileViewport && voiceSource}
                             </button>
                           )}
                           {audioMessageId === message.id && chatTts.state.failure && (
@@ -3238,6 +3239,7 @@ function Conversation({
                             />
                           )}
                         </div>
+                        {isMobileViewport && voiceSource}
                         {canInspectPrompt ? (
                           <button
                             type="button"
