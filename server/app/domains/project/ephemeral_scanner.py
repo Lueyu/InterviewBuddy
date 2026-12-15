@@ -268,7 +268,7 @@ def _infer_project_name(filename: str, text: str, file_tree: list[str], fallback
     return (re.sub(r"[_-]+", " ", stem).strip() or "本地解析项目")[:120]
 
 
-def _extract_sentences(text: str) -> list[str]:
+def _extract_sentences(text: str, *, keep_short: bool = False) -> list[str]:
     out: list[str] = []
     for raw_ln in text.splitlines():
         ln = re.sub(r"^\s*[-*•\d.)]+\s*", "", raw_ln).strip()
@@ -276,7 +276,9 @@ def _extract_sentences(text: str) -> list[str]:
             continue
         for seg in re.split(r"(?<=[。！？!?])\s*", ln):
             s = re.sub(r"\s+", " ", seg).strip(" #*`")
-            if len(s) >= 10:
+            # A brief sentence can qualify the preceding claim in a pasted narrative.
+            # The scan noise filter still applies to repositories and file listings.
+            if len(s) >= 10 or (keep_short and any(c.isalnum() for c in s)):
                 out.append(s[:260])
     return out
 
@@ -287,7 +289,8 @@ def _distill_dossier(
     role_hint: str | None = None, extra: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     stack = _detect_stack(text, file_tree)
-    sents = _extract_sentences(text)
+    narrative = source_kind == "text_import"
+    sents = _extract_sentences(text, keep_short=narrative)
     metric_re = re.compile(r"(\d+(?:\.\d+)?\s*(?:%|ms|s|秒|倍|x|QPS|TPS|万|k|K|MB|GB)|提升|降低|减少|加速|召回率|准确率|延迟)")
     decision_re = re.compile(r"(选型|架构|权衡|方案|降级|重试|幂等|缓存|分块|重排|异步|隔离|trade-?off|architecture|pipeline|hybrid)", re.I)
     challenge_re = re.compile(r"(瓶颈|故障|挑战|难点|抖动|超时|漂移|冲突|OOM|死锁|幻觉|latency|timeout|bottleneck)", re.I)
@@ -296,7 +299,9 @@ def _distill_dossier(
     decisions_list = [s for s in sents if decision_re.search(s)][:4]
     challenges_list = [s for s in sents if challenge_re.search(s)][:3]
     highlights = list(dict.fromkeys([*outcomes_list, *decisions_list, *sents[:5]]))[:5]
-    summary = " ".join(sents[:2])[:360]
+    # Keep the same budget but carry through adjacent qualifications even when
+    # a project has no confirmed memory or no completed analysis.
+    summary = " ".join(sents[:5] if narrative else sents[:2])[:360]
     stack_str = ", ".join(stack)
 
     probes = []
@@ -324,7 +329,8 @@ def _distill_dossier(
         "background": summary, "role": (role_hint or "").strip() if source_kind == "text_import" else "",
         "responsibilities": "", "stack": stack_str,
         "decisions": "；".join(decisions_list[:3])[:1200], "challenges": "；".join(challenges_list[:3])[:1200],
-        "outcomes": "；".join(outcomes_list[:3])[:1200], "boundaries": "由隐私优先内存扫描生成，待在聊天中补充个人贡献边界。",
+        "outcomes": "；".join(outcomes_list[:3])[:1200],
+        "boundaries": "" if narrative else "由隐私优先内存扫描生成，待在聊天中补充个人贡献边界。",
     }
     return {
         "name": name, "source_kind": source_kind, "source_filename": source_filename, "file_kind": file_kind,

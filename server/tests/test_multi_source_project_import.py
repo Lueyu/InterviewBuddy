@@ -342,6 +342,53 @@ def test_single_project_uses_its_title_and_never_assigns_the_target_role(split):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("limit", ["部署由同事负责。", "我未上线。", "非本人", "Not mine."])
+async def test_paste_short_limits_reach_project_evidence_without_inferring_ownership(
+    db_session, test_workspace, limit,
+):
+    from app.domains.project.import_persistence import upsert_scanned_project_and_memories
+    from app.domains.project.memory import active_project_memories
+    from app.domains.project.source_text import extract_projects_from_text
+    from app.domains.study.project_evidence import collect_project_evidence
+
+    text = (
+        "淡竹检索流程\n我负责应用层的检索和证据核对。把资料按章节切成小段，先用关键词和向量并行检索，再按排名融合并交给重排模型。\n"
+        "我用试验数据核对租户边界。" + limit
+    )
+    dossier, = extract_projects_from_text(text, role_hint="部署负责人")
+    project, _ = await upsert_scanned_project_and_memories(
+        db_session, test_workspace, dossier, kind=dossier["provider"], commit=False,
+    )
+    sources = await collect_project_evidence(db_session, test_workspace.id, [], project.id, "部署由谁负责？")
+    profile, = [x for x in sources if x["kind"] == "project_profile"]
+    assert profile["provenance"] == "user_statement"
+    assert limit in profile["text"] and "检索和证据核对" in profile["text"]
+    assert "部署负责人" not in profile["text"] and "内存扫描生成" not in profile["text"]
+    assert not dossier["profile"]["responsibilities"]
+    assert not project.meta["raw_file_persisted"] and "raw_excerpt" not in project.meta
+    memories = await active_project_memories(db_session, test_workspace.id, project.id)
+    assert any(limit in memory.content for memory in memories)
+
+
+def test_paste_short_segments_respect_project_boundaries_and_keep_non_text_noise_filter():
+    from app.domains.project.ephemeral_scanner import _distill_dossier
+    from app.domains.project.source_text import extract_projects_from_text
+
+    first, second = extract_projects_from_text(
+        "项目名称：青色账本\n我维护记录校验和历史差异核对。\n未上线。\n验证样本均为独立生成的测试数据。\n"
+        "项目名称：紫色账本\n我负责核销前后的记录比对。\n已上线。\n" + "其余事项由当班维护组负责。" * 55
+    )
+    assert "未上线。" in first["summary"] and "已上线。" not in first["summary"]
+    assert "已上线。" in second["summary"] and "未上线。" not in second["summary"]
+    assert len(second["summary"]) <= 360 and len(second["key_highlights"]) <= 5
+    scanned = _distill_dossier(
+        name="sample", text="短标题。\nREADME\n这是扫描器已有的长句摘录。", file_tree=[],
+        source_kind="ephemeral_upload", file_kind="zip",
+    )
+    assert scanned["summary"] == "这是扫描器已有的长句摘录。"
+
+
+@pytest.mark.asyncio
 async def test_paste_separates_same_title_and_memory_slots_but_repeating_is_idempotent(db_session, test_workspace):
     from app.domains.project.import_persistence import upsert_scanned_project_and_memories
     from app.domains.project.memory import active_project_memories
