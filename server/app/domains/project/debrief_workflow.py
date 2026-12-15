@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import hashlib
+import html
+import json
 import re
 from datetime import datetime, timedelta, timezone
 from typing import Any, Literal
@@ -13,8 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.harness.contracts import OpSpec, WorkflowSpec
 from app.ai.harness.policy import PolicyEngine, PolicyTarget
-from app.ai.packs import load_pack_dir, resolve_pack_id_for_workspace, resolve_packs_root
-from app.domains.bank.taxonomy import ensure_workspace_skills
+from app.ai.packs import resolve_pack_id_for_workspace
 from app.domains.project.debrief_audit import collect_evidence_snippets, execute_debrief_audit
 from app.models import (
     KnowledgeLink,
@@ -26,6 +27,7 @@ from app.models import (
     TelemetryEvent,
     Workspace,
 )
+from app.models.question import DEBRIEF_LABELS, SOURCE_PRIVATE
 from app.platform.security.chat_secret_guard import scrub_chat_secrets
 
 LOCAL_TZ = timezone(timedelta(hours=8))
@@ -51,19 +53,6 @@ class DebriefActionArgs(BaseModel):
 
 def _ctx_ws_id(ctx: Any) -> int:
     return int(getattr(ctx, "workspace_id"))
-
-
-def _load_pack_spec(pack_id: str):
-    try:
-        from app.ai.harness.registry import get_harness_registry
-
-        loaded = get_harness_registry().packs.get_loaded(pack_id)
-        if loaded is not None:
-            return loaded
-    except Exception:
-        pass
-    pack_dir = resolve_packs_root() / pack_id
-    return load_pack_dir(pack_dir if pack_dir.is_dir() else resolve_packs_root() / "ai-engineering")
 
 
 def _parse_transcript_turns(transcript: str) -> list[dict[str, Any]]:
@@ -112,10 +101,6 @@ def _extract_qa_items(turns: list[dict[str, Any]], *, entry_type: str = "transcr
     if pending_q is not None:
         qa_items.append({"id": f"qa-{len(qa_items) + 1}", "question": pending_q, "answer": " ".join(ans_buf).strip(), "followups": []})
     return qa_items
-
-
-def _collect_evidence_snippets(cards: list[ProjectCard], memories: list[MemoryItem]) -> list[dict[str, Any]]:
-    return collect_evidence_snippets(cards, memories)
 
 
 async def _import_transcript(session: AsyncSession, ws: Workspace, ctx: Any, args: DebriefActionArgs) -> dict[str, Any]:
@@ -196,15 +181,17 @@ async def _get_debrief_session(session: AsyncSession, ws_id: int, debrief_id: in
     return sess_row, dict(sess_row.context["interview_debrief"])
 
 
+def _question_code(ws_id, debrief_id, company, role, round_label, question):
+    # Keep the same identity when the user changes the order or subset of reviewed questions.
+    identity = json.dumps([ws_id, debrief_id, company, role, round_label, question], ensure_ascii=False)
+    return "Q-DB-" + hashlib.sha256(identity.encode()).hexdigest()[:24]
+
+
 async def _commit_debrief_batch(session: AsyncSession, invocation: Any, now: datetime) -> dict[str, Any]:
     args = dict(invocation.arguments_json or {})
     ws_id, debrief_id = invocation.workspace_id, args.get("debrief_id")
-    ws = await session.get(Workspace, ws_id)
-    assert ws is not None
     if args.get("audit_contract") != "grounded_v2":
         raise ValueError("历史复盘审批仅供查看，请重新运行模型审计后提交")
-    ws_skills = await ensure_workspace_skills(session, ws)
-    default_skill = ws_skills[0].skill if ws_skills else None
     company = str(args.get("company") or "未知公司")[:100]
     role = str(args.get("role") or "")[:60]
     round_label = str(args.get("round_label") or "面经复盘")[:60]
@@ -215,20 +202,18 @@ async def _commit_debrief_batch(session: AsyncSession, invocation: Any, now: dat
     created_links = 0
     retest_root_ids: list[int] = []
     tags = [t for t in (role, round_label, "面经真题") if t]
-    for idx, item in enumerate(items, 1):
-        code = f"DEBRIEF-{ws_id}-{debrief_id}-{idx}-{hashlib.sha1(str(item.get('question', idx)).encode()).hexdigest()[:6]}"
+    for item in items:
+        question = str(item["question"]).strip()
+        advice = str(item.get("script_90s") or item.get("reason") or "")
+        code = _question_code(ws_id, debrief_id, company, role, round_label, question)
         q_row = Question(
-            short_code=code[:40],
-            workspace_id=ws_id,
-            title=str(item.get("question") or f"面经真题 {idx}")[:500],
-            qtype="open",
-            topic=default_skill.key if default_skill else "project_architecture",
-            skill_id=default_skill.id if default_skill else None,
-            company=company,
-            tags=tags + [str(item.get("color") or "green")],
-            rubric={"points": [{"title": "量化结果与取舍依据", "detail": str(item.get("script_90s") or item.get("reason") or "结合项目实测指标回答")}]},
-            answer_html=f"<p>{item.get('script_90s') or item.get('reason') or ''}</p>",
-            generation_meta={"source": "interview_debrief", "debrief_id": debrief_id, "role": role, "round_label": round_label},
+            short_code=code, workspace_id=ws_id, source_type=SOURCE_PRIVATE,
+            title=question[:500], qtype="open", topic="面试复盘",
+            company=company, role=role or None, tags=tags + [DEBRIEF_LABELS[item["color"]]],
+            rubric={"points": [{"title": "面试复盘建议", "detail": advice}]},
+            answer_html=f"<p>{html.escape(advice)}</p>",
+            generation_meta={"source": "interview_debrief", "debrief_id": debrief_id, "role": role,
+                             "round_label": round_label, "audit_color": item["color"]},
         )
         session.add(q_row)
         await session.flush()
@@ -253,7 +238,7 @@ async def _commit_debrief_batch(session: AsyncSession, invocation: Any, now: dat
             root = LearningTask(
                 workspace_id=ws_id, skill_id=q_row.skill_id, title=f"复盘强化：{q_row.title[:120]}",
                 kind=LearningTask.KIND_PRACTICE, why=str(item.get("reason") or "真实面试复盘补漏"),
-                source_criterion=str(item.get("status") or item.get("color"))[:100], status=LearningTask.STATUS_PENDING,
+                source_criterion=DEBRIEF_LABELS[item["color"]], status=LearningTask.STATUS_PENDING,
                 due_date=today, est_minutes=20, acceptance="独立脱稿口述 90 秒重构版本。",
             )
             session.add(root)
@@ -325,7 +310,7 @@ async def run_debrief_action(
     if action == "audit":
         cards = (await session.scalars(select(ProjectCard).where(ProjectCard.workspace_id == ws_id))).all()
         memories = (await session.scalars(select(MemoryItem).where(MemoryItem.workspace_id == ws_id, MemoryItem.status == MemoryItem.STATUS_ACTIVE))).all()
-        snippets = _collect_evidence_snippets(list(cards), list(memories))
+        snippets = collect_evidence_snippets(list(cards), list(memories))
         audit_items, prov = await execute_debrief_audit(
             session,
             ws_id,
@@ -390,10 +375,10 @@ async def run_debrief_action(
         round_label = args.round_label.strip() or state.get("round_label") or "复盘真题"
         res = await persist_policy_proposal(
             session, ctx=tool_ctx, tool_name="debrief_batch_commit", decision=decision,
-            title="批量入库面经真题并排入 1/3/7d RETEST",
-            summary=f"将 {len(chosen)} 条真实面试题目写入个人题库（{company}/{round_label}）、建立 asked_in 知识关联并排入 RETEST。",
+            title="保存面试题并安排复测",
+            summary=f"将 {len(chosen)} 道题保存到个人题库（{company} · {round_label}），关联复盘证据，并在第 1、3、7 天安排复测。",
             arguments={"audit_contract": "grounded_v2", "debrief_id": sess_row.id, "company": company, "role": role, "round_label": round_label, "selected_items": chosen},
-            diff_fields=[{"label": "面经真题入库", "before": "0 条", "after": f"{len(chosen)} 题 + asked_in + RETEST"}],
+            diff_fields=[{"label": "本次选题", "before": "未保存", "after": f"新增 {len(chosen)} 题"}],
         )
         block = dict(res.get("_ui_proposal_block") or {})
         inv_id = res["invocation_id"]

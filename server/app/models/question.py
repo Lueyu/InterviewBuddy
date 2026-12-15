@@ -5,8 +5,9 @@
 """
 from datetime import date, datetime
 
-from sqlalchemy import Date, DateTime, Float, ForeignKey, Integer, String, Text, func
+from sqlalchemy import Date, DateTime, Float, ForeignKey, Integer, String, Text, case, func
 from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.ext.hybrid import hybrid_property
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db import Base
@@ -15,6 +16,7 @@ SOURCE_PUBLIC = "PUBLIC_LICENSED"
 SOURCE_PRIVATE = "USER_PRIVATE"
 SOURCE_GENERATED = "GENERATED"
 SOURCE_VERIFIED = "VERIFIED_PUBLIC"
+DEBRIEF_LABELS = {"green": "回答扎实", "yellow": "有证据待补充", "red": "需要补强"}
 STUDY_CHAT_REVIEW_META = {"assessment_use": "PRACTICE_ONLY", "origin": "study_chat"}
 
 
@@ -49,6 +51,30 @@ class Question(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
     skill = relationship("Skill", lazy="joined")
+
+    @hybrid_property
+    def bank_source(self):
+        """Legacy debriefs inherited the public default even though they belong to one workspace."""
+        if (self.workspace_id is not None and self.source_type == SOURCE_PUBLIC
+                and (self.generation_meta or {}).get("source") == "interview_debrief"):
+            return SOURCE_PRIVATE
+        return self.source_type
+
+    @bank_source.expression
+    def bank_source(cls):
+        legacy = (cls.workspace_id.is_not(None) & (cls.source_type == SOURCE_PUBLIC)
+                  & (cls.generation_meta["source"].as_string() == "interview_debrief"))
+        return case((legacy, SOURCE_PRIVATE), else_=cls.source_type)
+
+    @property
+    def bank_tags(self):
+        tags = self.tags or []
+        # The old writer appended a color after the fixed source tag. Do not rewrite user tags.
+        if self.bank_source != self.source_type and len(tags) >= 2 and tags[-2] == "面经真题":
+            label = DEBRIEF_LABELS.get(tags[-1]) if isinstance(tags[-1], str) else None
+            if label:
+                return [*tags[:-1], label]
+        return tags
 
     @property
     def is_study_chat_review(self) -> bool:

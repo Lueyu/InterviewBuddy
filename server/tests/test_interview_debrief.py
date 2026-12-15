@@ -13,6 +13,27 @@ from app.models import KnowledgeLink, LearningTask, MemoryItem, ProjectCard, Que
 
 
 @pytest.mark.asyncio
+async def test_old_debrief_bank_filter_matches_private_label_without_rewriting_history(db_session, test_workspace):
+    from app.api.v1.bank import list_bank
+    from app.models.question import SOURCE_PRIVATE, SOURCE_PUBLIC
+
+    title = f"复盘旧记录-{uuid4().hex}"
+    old = Question(short_code=uuid4().hex, workspace_id=test_workspace.id, title=title,
+                   topic="agent", tags=["red", "面经真题", "red"], source_type=SOURCE_PUBLIC,
+                   generation_meta={"source": "interview_debrief", "debrief_id": 12})
+    db_session.add(old)
+    await db_session.flush()
+    result = await list_bank(ws=test_workspace, session=db_session, q=title, sources=[SOURCE_PRIVATE], limit=10, offset=0)
+    assert result["total"] == 1
+    assert result["facets"]["sources"] == [{"name": SOURCE_PRIVATE, "count": 1}]
+    assert result["items"][0]["source_type"] == SOURCE_PRIVATE
+    assert result["items"][0]["tags"] == ["red", "面经真题", "需要补强"]
+    assert old.source_type == SOURCE_PUBLIC and old.tags[-1] == "red"
+    public = Question(source_type=SOURCE_PUBLIC, generation_meta=old.generation_meta, tags=old.tags)
+    assert public.bank_source == SOURCE_PUBLIC and public.bank_tags == old.tags
+
+
+@pytest.mark.asyncio
 async def test_debrief_redaction_quick_notes_swap_speakers_three_color_audit_and_batch_commit(
     db_session, test_workspace, monkeypatch
 ) -> None:
@@ -177,6 +198,9 @@ async def test_debrief_redaction_quick_notes_swap_speakers_three_color_audit_and
         )
         assert commit_res["ok"] is True
         assert commit_res["status"] == "pending_approval"
+        proposal = commit_res["tool_proposal"]
+        for internal in ("asked_in", "RETEST"):
+            assert internal not in str([proposal["title"], proposal["summary"], proposal["diff_fields"]])
         inv_id = commit_res["invocation_id"]
 
         # MCP channel cannot approve T2
@@ -198,6 +222,14 @@ async def test_debrief_redaction_quick_notes_swap_speakers_three_color_audit_and
         ).all()
         assert len(questions) >= 2
         assert any("技术一面" in (q.tags or []) for q in questions)
+        for q in questions:
+            assert q.source_type == "USER_PRIVATE"
+            assert q.role == "AI Agent 工程师"
+            assert q.topic == "面试复盘" and q.skill_id is None
+            assert q.generation_meta["audit_color"] in {"yellow", "red"}
+            assert not {"yellow", "green", "red"}.intersection(q.tags)
+            assert len(q.short_code) <= 32
+            assert not q.short_code.startswith(f"DEBRIEF-{test_workspace.id}-")
 
         links = (
             await db_session.scalars(
