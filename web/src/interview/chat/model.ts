@@ -1071,6 +1071,13 @@ export function presentReply(text: string, sources: ChatSource[] | undefined, en
     const raw = tryParseJsonObject(source.text || "");
     memories.set(id, String(raw?.type || raw?.mtype || ""));
   }
+  const citedTypes = new Set(memories.values());
+  const citedCategory = (token: string, before: string, after: string) => {
+    if (!citedTypes.has(token)) return "";
+    const isLabel = /(?:记忆(?:类型|分类|类别)|\bmemory (?:category|type))[\s:：*·-]*$/i.test(before.slice(-48))
+      || /^[* \t]*(?:记忆|类记忆|\bmemor(?:y|ies)\b)/i.test(after);
+    return isLabel ? memoryTypeLabel(token, english) : "";
+  };
   const provenance = (token: string) => english ? token.replace(/_/g, " ") : PROVENANCE_ZH[token];
   const tags = new Set((sources ?? []).map((s) => s.provenance));
   const diagnostic = (code: string) => {
@@ -1095,6 +1102,8 @@ export function presentReply(text: string, sources: ChatSource[] | undefined, en
     if (index % 2) {
       // The model sometimes formats a cited source type alone as inline code.
       const token = part.slice(1, -1);
+      const category = citedCategory(token, parts[index - 1], parts[index + 1] || "");
+      if (category) return category;
       if (accessCode.test(token) && (accessPrefix.test(parts[index - 1].slice(-64)) ||
         /^\*{0,2}[ \t]*(?:[|｜\t]|[：:][ \t]*(?:本机|设备|未授权|无权))/.test(parts[index + 1]))) {
         return diagnostic(token);
@@ -1141,6 +1150,8 @@ export function presentReply(text: string, sources: ChatSource[] | undefined, en
           return display.length ? label + (english ? ` (${display.join(", ")})` : `（${display.join("、")}）`) : label;
         },
       )
+      .replace(/\b[A-Z][a-zA-Z]{1,31}\b/g, (token, offset, line) =>
+        citedCategory(token, line.slice(0, offset), line.slice(offset + token.length)) || token)
       .replace(/( ?)\b(user_statement|repository_observation|learning_record|code_ast|scope_limitation)\b/g,
         (_, space, token, offset, line) => {
           const gap = !english && /[\u3400-\u9fff]/.test(line[offset - 1] || "") ? "" : space;

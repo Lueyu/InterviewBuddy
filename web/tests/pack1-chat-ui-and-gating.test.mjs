@@ -371,3 +371,16 @@ test("local source denials in prose have readable labels, source examples stay v
   const code = "枚举 `"+id+"` 的含义\n```text\n错误码是 "+id+"\n```";
   assert.equal(chatModel.presentReply(code, [], false), code);
 });
+
+test("translate only cited memory categories in prose, including compact code labels", () => {
+  const sources = [{ kind: "user_memory", id: 2, text: JSON.stringify({ type: "CareerGoal" }) }];
+  const display = (s, en = false) => chatModel.presentReply(s, sources, en);
+  assert.equal(display("这条已确认的 CareerGoal 记忆"), "这条已确认的 求职目标 记忆");
+  assert.equal(display("这条 **CareerGoal** 记忆"), "这条 **求职目标** 记忆");
+  assert.equal(display("记忆类别：`CareerGoal`"), "记忆类别：求职目标");
+  assert.equal(display("A `CareerGoal` memory", true), "A Career goal memory");
+  assert.equal(display("ProjectDecision 记忆"), "ProjectDecision 记忆");
+  assert.equal(display("type CareerGoal = string; `CareerGoal`"), "type CareerGoal = string; `CareerGoal`");
+  assert.equal(display("```text\nCareerGoal 记忆\n```"), "```text\nCareerGoal 记忆\n```");
+  assert.equal(chatModel.presentReply("CareerGoal 记忆", [], false), "CareerGoal 记忆");
+});
