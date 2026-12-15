@@ -313,7 +313,22 @@ export function MetricWatercolorBrush({
 }
 
 /** Hub 2 (/exam): Tuning-Fork, Hourglass & Red-Pen Checkmark Doodle (124x50). */
-export function ExamTuningForkDoodle() {
+export function ExamTuningForkDoodle({ compact = false }: { compact?: boolean }) {
+  if (compact) {
+    return (
+      <svg width="46" height="42" viewBox="0 0 46 42" fill="none" strokeLinecap="round"
+        aria-hidden="true" data-testid="exam-tuning-fork-doodle">
+        <path d="M16 9V20C16 24 26 24 26 20V9M21 23V35" strokeWidth="1.4" stroke="var(--text-accent)" />
+        <path
+          d="M9 12Q4.5 19 9 26M33 12Q37.5 19 33 26"
+          strokeDasharray="1.5 2.3"
+          strokeWidth="1.3"
+          stroke="var(--text-seal)"
+        />
+      </svg>
+    );
+  }
+
   return (
     <svg
       width="124"

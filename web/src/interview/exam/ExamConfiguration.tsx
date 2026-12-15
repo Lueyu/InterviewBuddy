@@ -508,7 +508,7 @@ export function ExamConfiguration({
           copy("按题型输入答案或点选", "Type or tap to answer"),
           copy("交卷后查看评分进度", "Track grading after submission"),
         ],
-        cta: copy("开始刷卡 →", "Start cards →"),
+        cta: copy("开始三题练习 →", "Start 3 questions →"),
         primary: true,
         kind: "exam",
         count: 3,
@@ -537,7 +537,7 @@ export function ExamConfiguration({
           copy("从单选、多选或排错中抽题", "Choice or diagnosis questions"),
           copy("题库不足时可换一套", "Pick another deck if needed"),
         ],
-        cta: copy("开始刷卡 →", "Start cards →"),
+        cta: copy("开始排错练习 →", "Start diagnosis →"),
         kind: "exam",
         count: 3,
         minutes: 8,
@@ -552,7 +552,7 @@ export function ExamConfiguration({
           copy("从简答、选择或排错中抽题", "Open, choice or diagnosis questions"),
           copy("左右滑切题 · 随时标星", "Swipe cards · flag to review"),
         ],
-        cta: copy("开始刷卡 →", "Start cards →"),
+        cta: copy("开始五题练习 →", "Start 5 questions →"),
         kind: "exam",
         count: 5,
         minutes: 12,
@@ -563,6 +563,13 @@ export function ExamConfiguration({
 
     return (
       <section className="ib-v33-mob-exam-stage" data-testid="mobile-commute-exam-stage">
+        <header className="ib-v33-mob-exam-hero">
+          <div>
+            <h1>{copy("通勤路上，练一轮面试", "Practice on the go")}</h1>
+            <p>{copy("抽一组题限时作答，或开口练习面试", "Try a timed quiz or practice speaking.")}</p>
+          </div>
+          <ExamTuningForkDoodle compact />
+        </header>
         <div
           className="cp-m-seg-control"
           role="tablist"
@@ -577,7 +584,7 @@ export function ExamConfiguration({
             data-testid="mobile-exam-tab-cards"
             onClick={() => setMobileExamMode("cards")}
           >
-            {copy("滑卡速测", "Card Decks")}
+            {copy("随身速测", "Quick tests")}
           </button>
           <button
             type="button"
@@ -587,7 +594,7 @@ export function ExamConfiguration({
             data-testid="mobile-exam-tab-voice"
             onClick={() => setMobileExamMode("voice")}
           >
-            {copy("语音模拟面", "Voice Mock")}
+            {copy("口述练习", "Voice practice")}
           </button>
         </div>
 
@@ -602,7 +609,7 @@ export function ExamConfiguration({
             {topic.trim() && focusField}
             <SwipeCardDeck
               count={quickDecks.length}
-              heading={copy("滑动挑一套开刷", "Swipe to pick a deck")}
+              heading={copy("左右滑动选题", "Swipe to pick a deck")}
               ariaLabel={copy("随身速测滑卡列表", "Quick test decks")}
               testId="mobile-exam-deck-carousel"
             >
@@ -657,16 +664,13 @@ export function ExamConfiguration({
         ) : (
           <article className="ib-v33-mob-card cp-m-voice-setup-card" data-testid="mobile-voice-mock-card">
             <div className="ib-v33-mob-card-top">
-              <div className="cp-m-voice-setup-head">
-                <span className="cp-m-card-badge is-seal">{copy("练习不计分", "Unscored")}</span>
-                <h3>{copy("语音模拟面试", "Voice Interview Studio")}</h3>
-              </div>
-              <ExamTuningForkDoodle />
+              <h2 className="cp-m-deck-title">{copy("语音模拟面试", "Voice mock interview")}</h2>
+              <span className="cp-m-card-badge is-seal">{copy("练习不计分", "Unscored")}</span>
             </div>
             <p className="ib-v33-mob-card-desc">
               {copy(
-                "选定时长即可开面，支持开口作答、随时打断或切换打字。",
-                "Pick a duration to begin. Speak aloud, interrupt anytime, or switch to typing.",
+                "选好时长后进入练习。可以打字作答，配置语音后也能开口练。",
+                "Choose a duration. Type an answer or set up voice to practice aloud.",
               )}
             </p>
             <div

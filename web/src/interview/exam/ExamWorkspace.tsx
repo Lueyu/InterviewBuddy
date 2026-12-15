@@ -16,13 +16,16 @@ import './exam.css';
 
 export { ExamConfiguration } from './ExamConfiguration';
 
-function paperTitle(attempt: ExamAttemptSummary, english: boolean) {
+function paperTime(attempt: ExamAttemptSummary, english: boolean) {
   const when = Date.parse(attempt.started_at ?? "");
-  if (!Number.isFinite(when)) return attempt.title;
-  const date = new Date(when).toLocaleString(english ? "en" : "zh-CN", {
+  if (!Number.isFinite(when)) return "";
+  return new Date(when).toLocaleString(english ? "en" : "zh-CN", {
     month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false,
   });
-  return `${attempt.title} · ${date}`;
+}
+
+function paperTitle(attempt: ExamAttemptSummary, english: boolean) {
+  return [attempt.title, paperTime(attempt, english)].filter(Boolean).join(" · ");
 }
 
 function ConfigurationPage({ sessionId, topic }: { sessionId?: number; topic?: string }) {
@@ -227,8 +230,11 @@ function ConfigurationPage({ sessionId, topic }: { sessionId?: number; topic?: s
               <li key={attempt.id} className="cp-m-hairline-row">
                 <Link className="cp-m-hairline-link" to={examHref(attempt.id, attempt.status !== 'ACTIVE')}>
                   <span className="cp-m-hairline-title">
-                    {paperTitle(attempt, english)}
-                    {typeof attempt.score === 'number' ? ` · ${attempt.score}%` : ''}
+                    {attempt.title}
+                    <small>
+                      {[paperTime(attempt, english), typeof attempt.score === "number" ? `${attempt.score}%` : ""]
+                        .filter(Boolean).join(" · ")}
+                    </small>
                   </span>
                   <span className="cp-m-hairline-meta cp-tabular">
                     {actionLabel(attempt.status)}
