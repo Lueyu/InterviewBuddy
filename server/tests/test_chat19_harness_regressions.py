@@ -2072,3 +2072,52 @@ async def test_eval_m2_tool_calls_wire_arg_sanitization_and_transient_reasoning_
     assert res.finish_reason == "tool_calls"
     assert res.meta.get("_transient_reasoning_content") == "流式推理内容"
 
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("devices, upload, denied", [(("one",), False, True), (("one", "two"), False, False), (("one",), True, False)])
+async def test_source_denial_gates_only_the_same_explicit_repository_in_one_batch(devices, upload, denied):
+    from app.ai.harness.loop.react_helpers import ReActStepRecord
+
+    dispatched, wires = [], []
+    code = "SOURCE_DISCLOSURE_NOT_AUTHORIZED"
+
+    async def execute(_sf, _ctx, *, tc_id, tc_name, tc_arguments, round_no, registry, budget):
+        dispatched.append(tc_id)
+        error = code if tc_id == "first" else None
+        status = "error" if error else "ok"
+        return (
+            {"role": "tool", "tool_call_id": tc_id, "content": json.dumps({"ok": not error, "status": status, "error_code": error})},
+            ReActStepRecord(round_no, tc_id, tc_name, "READ_ONLY", status, 3.0, error_code=error),
+            None,
+        )
+
+    def read(id_, repo, query):
+        args = {"repo": repo, "query": query}
+        return ToolCallItem(id=id_, name="code_search_text", arguments=json.dumps(args))
+
+    async def followup(msgs, tools, tool_choice, round_no):
+        if round_no == 1:
+            wires.extend(msg for msg in msgs if msg["role"] == "tool")
+            return LLMCallResult(ok=True, content="", finish_reason="tool_calls", tool_calls=(read("later", "A", "another"),))
+        return LLMCallResult(ok=True, content="Done", finish_reason="stop")
+
+    first = ToolCallItem(id="first", name="run_readonly_command", arguments='{"repo":"A","argv":["git","status"]}')
+    result = await run_bounded_react_loop(
+        initial_result=LLMCallResult(ok=True, content="", finish_reason="tool_calls", tool_calls=(
+            first, read("same", "A", "head"), read("other", "B", "head"), read("implicit", None, "tail"),
+        )),
+        base_messages=[{"role": "user", "content": "read both"}],
+        tools=[{"type": "function", "function": {"name": name}} for name in ("run_readonly_command", "code_search_text")],
+        llm_caller=followup, session_factory=lambda: _DummyAsyncSessionCtx(),
+        ctx=AgentToolContext(workspace_id=1, online_devices=devices, has_ephemeral_code_upload=upload),
+        tool_executor=execute,
+    )
+    assert [msg["tool_call_id"] for msg in wires] == ["first", "same", "other", "implicit"]
+    assert dispatched == (["first", "other", "implicit", "later"] if denied else ["first", "same", "other", "implicit", "later"])
+    assert result.non_visual_tool_calls_executed == len(dispatched)
+    if denied:
+        skipped = json.loads(wires[1]["content"])
+        assert skipped["error_code"] == code and not skipped["ok"] and not skipped["executed"]
+        assert result.steps[1].side_effect_level == "POLICY_GATE"
+        assert result.steps[1].status == "error"

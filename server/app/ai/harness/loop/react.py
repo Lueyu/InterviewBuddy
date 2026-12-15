@@ -28,6 +28,7 @@ from app.ai.harness.loop.budget_guard import (
     check_before_action,
     check_non_visual_dispatch_gates,
     execute_guarded_tool_call,
+    source_read_scope,
     sync_ctx_after_step,
 )
 from app.ai.harness.loop.trajectory import TrajectoryCapture, build_tool_observation_entry
@@ -147,6 +148,8 @@ async def run_bounded_react_loop(
         round_recoverable_visual_retry = False
         abort_reason: str | None = None
 
+        # Never cache authorization across batches, turns or users.
+        denied_sources: set[tuple[int | None, str]] = set()
         only_visual_calls = all(tc.name.startswith("render_") for tc in current_result.tool_calls)
         for tc in current_result.tool_calls:
             if abort_reason is not None:
@@ -289,7 +292,9 @@ async def run_bounded_react_loop(
                     )
                 continue
 
+            scope = source_read_scope(ctx, tc_sig) if len(current_result.tool_calls) > 1 else None
             gate_hit = check_non_visual_dispatch_gates(
+                source_denied=scope is not None and scope in denied_sources,
                 ctx=ctx, tc_id=tc.id, tc_name=tc.name, tc_arguments=tc.arguments, tc_sig=tc_sig,
                 seen_tool_signatures=seen_tool_signatures, non_visual_tool_calls_executed=non_visual_tool_calls_executed,
                 tool_name_counts=tool_name_counts, readonly_violation_seen=readonly_violation_seen,
@@ -346,6 +351,8 @@ async def run_bounded_react_loop(
                     rem_wall=rem_wall,
                     wall_deadline=wall_deadline,
                 )
+            if scope is not None and step_rec.error_code == "SOURCE_DISCLOSURE_NOT_AUTHORIZED":
+                denied_sources.add(scope)
             if wall_expired:
                 abort_reason = "wall_time_exhausted"
                 stop_reason = "wall_time_exhausted"

@@ -501,7 +501,11 @@ def apply_device_status_context(turn: dict[str, Any], request_data: dict[str, An
             "Maintenance and permissions require a trusted local terminal."
         )
         if source_allowed:
-            turn_directives["device_status_notice"] += " For authorized repositories use `code_*` or `run_readonly_command`."
+            turn_directives["device_status_notice"] += (
+                " For authorized repositories use `code_*` or `run_readonly_command`."
+                " On source permission denial, stop probing this repo. Describe the missing permission plainly,"
+                " distinguish skipped calls from real reads and past evidence from current access."
+            )
     elif paired_devices and is_dev_online:
         turn_directives["device_status_notice"] = (
             f"Paired local device heartbeat ONLINE (online={len(online_devices or ())}, online_wss=False, queued_tasks={queued_cnt}), "

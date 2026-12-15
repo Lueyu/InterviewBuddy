@@ -290,6 +290,21 @@ def make_db_turn_cancel_check(
     return _check
 
 
+def source_read_scope(ctx: AgentToolContext, signature: tuple[str, str]) -> tuple[int | None, str] | None:
+    """Only a single device and an explicit, unchanged repository identify the same source."""
+    name, arguments = signature
+    if name not in {"run_readonly_command", "code_read_skeletons", "code_read_slices", "code_search_text"}:
+        return None
+    if ctx.has_ephemeral_code_upload or len(ctx.online_devices or ()) != 1:
+        return None
+    try:
+        values = json.loads(arguments)
+    except (ValueError, RecursionError):
+        return None
+    repo = values.get("repo") if isinstance(values, dict) else None
+    return (ctx.project_id, repo.strip()) if isinstance(repo, str) and repo.strip() else None
+
+
 def check_non_visual_dispatch_gates(
     *,
     ctx: AgentToolContext,
@@ -300,6 +315,7 @@ def check_non_visual_dispatch_gates(
     seen_tool_signatures: set[tuple[str, str]],
     non_visual_tool_calls_executed: int,
     tool_name_counts: Mapping[str, int],
+    source_denied: bool = False,
     readonly_violation_seen: bool,
     batch_size: int,
     budget: BoundedReActBudget,
@@ -312,8 +328,22 @@ def check_non_visual_dispatch_gates(
 ) -> str | None:
     """Enforce duplicate, tool-call budget, repeat-cap, and readonly-unlock gates before dispatch.
 
-    Returns gate kind (`duplicate` | `budget` | `repeat_cap` | `readonly`) when blocked, else None.
+    Return the blocking reason or None. A denied read never counts as a successful observation.
     """
+    if source_denied and tc_name in registry:
+        code = "SOURCE_DISCLOSURE_NOT_AUTHORIZED"
+        _append_synthetic_observation(
+            tool_wire_msgs=tool_wire_msgs, steps=steps, step_observations=step_observations,
+            round_no=round_no, tc_id=tc_id, tc_name=tc_name, side_effect_level="POLICY_GATE",
+            step_status="error", obs_status="error", error_code=code, on_step=on_step,
+            payload={
+                "ok": False, "status": "error", "executed": False, "error_code": code,
+                "message": "同批请求已确认此仓库未获源码读取授权，本次未执行。没有获取新的源码证据。",
+                "recovery_hint": "请说明授权限制，等待用户在本机重新授权。不要改用其他命令重试。",
+                "ui_navigate": "/settings?tab=devices",
+            },
+        )
+        return "source_denied"
     if tc_sig in seen_tool_signatures:
         dup_side_effect = registry[tc_name].side_effect_level if tc_name in registry else "READ_ONLY"
         _append_synthetic_observation(
@@ -381,5 +411,6 @@ __all__ = [
     "is_turn_cancelled",
     "make_db_turn_cancel_check",
     "remaining_wall_seconds",
+    "source_read_scope",
     "sync_ctx_after_step",
 ]

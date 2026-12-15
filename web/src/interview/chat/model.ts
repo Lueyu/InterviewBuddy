@@ -1073,6 +1073,7 @@ export function presentReply(text: string, sources: ChatSource[] | undefined, en
   const provenance = (token: string) => english ? token.replace(/_/g, " ") : PROVENANCE_ZH[token];
   const tags = new Set((sources ?? []).map((s) => s.provenance));
   const diagnostic = (code: string) => {
+    if (code === "SOURCE_DISCLOSURE_NOT_AUTHORIZED") return english ? "source access not authorized" : "源码读取未授权";
     if (code === "SOURCE_ANALYSIS_LOCAL_ONLY") return english ? "self-hosted only" : "仅限本机自托管";
     if (code === "DEVICE_OFFLINE") return english ? "device offline" : "设备离线";
     if (code === "PENDING_APPROVAL") return english ? "awaiting approval" : "待确认";
@@ -1084,10 +1085,13 @@ export function presentReply(text: string, sources: ChatSource[] | undefined, en
   };
   // Localize a labelled status, leaving bare literals and teaching examples intact.
   const approvalPrefix = /(?:状态|类型|目前|当前|\bstatus)(?:[ \t]*(?:[：:＝=]|是|为|is))?[ \t]*\*{0,2}[ \t]*$/i;
+  const accessPrefix = /(?:错误码|错误代码|返回码|访问状态|\berror code|\baccess status)(?:[ \t]*(?:[：:＝=]|是|为|is))?[ \t]*\*{0,2}[ \t]*$/i;
+  const accessCode = /^(?:SOURCE_DISCLOSURE_NOT_AUTHORIZED|SOURCE_ANALYSIS_LOCAL_ONLY|DEVICE_OFFLINE|DEVICE_REQUIRED)$/;
   return text.split(/(```[\s\S]*?(?:```|$)|`[^`\n]*`)/).map((part, index, parts) => {
     if (index % 2) {
       // The model sometimes formats a cited source type alone as inline code.
       const token = part.slice(1, -1);
+      if (accessCode.test(token) && accessPrefix.test(parts[index - 1])) return diagnostic(token);
       if (token === "PENDING_APPROVAL" && approvalPrefix.test(parts[index - 1])) {
         return diagnostic(token);
       }
@@ -1098,6 +1102,8 @@ export function presentReply(text: string, sources: ChatSource[] | undefined, en
       return token.includes("_") && tags.has(token) && Object.prototype.hasOwnProperty.call(PROVENANCE_ZH, token) ? provenance(token) : part;
     }
     const display = part
+      .replace(/\b[A-Z_]{8,}\b/g, (code, offset, value) =>
+        accessCode.test(code) && accessPrefix.test(value.slice(Math.max(0, offset - 64), offset)) ? diagnostic(code) : code)
       .replace(/(待确认|待审批|等待批准)[（(]PENDING_APPROVAL[）)]/g, "$1")
       .replace(/(练习(?:任务)?)[（(]PRACTICE[）)]/g, "$1")
       .replace(/\bPENDING_APPROVAL\b/g, (code, offset, value) =>

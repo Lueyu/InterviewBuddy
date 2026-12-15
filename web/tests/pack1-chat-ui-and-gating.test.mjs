@@ -354,3 +354,12 @@ test("approval state in assistant narration is readable before and after a reloa
   const literal = "枚举 `PENDING_APPROVAL` 代表什么？\n```py\n状态：PENDING_APPROVAL\n```";
   assert.equal(chatModel.presentReply(literal, [], false), literal);
 });
+
+test("local source denials in prose have readable labels, source examples stay verbatim", () => {
+  const id = "SOURCE_DISCLOSURE_NOT_AUTHORIZED";
+  assert.equal(chatModel.presentReply("返回的错误码是 `"+id+"`。", [], false), "返回的错误码是 源码读取未授权。");
+  assert.equal(chatModel.presentReply("访问被拒（"+id+"）", [], false), "访问被拒（源码读取未授权）");
+  assert.equal(chatModel.presentReply("Error code: "+id, [], true), "Error code: source access not authorized");
+  const code = "枚举 `"+id+"` 的含义\n```text\n错误码是 "+id+"\n```";
+  assert.equal(chatModel.presentReply(code, [], false), code);
+});
