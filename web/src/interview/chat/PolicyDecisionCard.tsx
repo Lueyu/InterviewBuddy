@@ -263,6 +263,8 @@ export function PolicyDecisionCard({
       const next = await api.post<ToolProposalBlock>(
         `/tool-invocations/${hitlState.invocation_id}/approve`,
         body,
+        undefined,
+        hitlState.tool_name,
       );
       setHitlState(next);
       const nextEffects = next?.client_effects || hitlState.client_effects;

@@ -40,12 +40,8 @@ export function switchWorkspace(slug: string) {
   switchLocalWorkspace(slug);
 }
 
-async function fetchNative(path: string, options: RequestInit = {}) {
-  return localFetch(path, options);
-}
-
 export async function downloadNativeBlob(path: string, signal?: AbortSignal): Promise<Blob> {
-  const res = await fetchNative(path, { signal });
+  const res = await localFetch(path, { signal });
   if (!res.ok) throw await parseApiErrorResponse(res);
   return res.blob();
 }
@@ -290,15 +286,15 @@ export const sendLocalFeedback: SendFeedback = async (submission, signal) => {
   return response.json();
 };
 
-async function req<T = any>(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
-  const res = await fetchNative(path, {
+async function req<T = any>(method: string, path: string, body?: unknown, signal?: AbortSignal, approvalTool?: string): Promise<T> {
+  const res = await localFetch(path, {
     method,
     signal,
     headers: {
       ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
     },
     body: body !== undefined ? JSON.stringify(body) : undefined,
-  });
+  }, approvalTool);
   if (!res.ok) {
     const err = await parseApiErrorResponse(res);
     if (!signal?.aborted) {
@@ -312,7 +308,7 @@ async function req<T = any>(method: string, path: string, body?: unknown, signal
 
 /** multipart 上传(文件): 不设 Content-Type, 交给浏览器带 boundary。 */
 async function reqForm<T = any>(path: string, form: FormData, signal?: AbortSignal): Promise<T> {
-  const res = await fetchNative(path, { method: 'POST', body: form, signal });
+  const res = await localFetch(path, { method: 'POST', body: form, signal });
   if (!res.ok) {
     const err = await parseApiErrorResponse(res);
     if (!signal?.aborted) emitApiError(err.structured, { path, method: 'POST' });
@@ -323,7 +319,8 @@ async function reqForm<T = any>(path: string, form: FormData, signal?: AbortSign
 
 export const api = {
   get: <T = any>(path: string, signal?: AbortSignal) => req<T>('GET', path, undefined, signal),
-  post: <T = any>(path: string, body?: unknown, signal?: AbortSignal) => req<T>('POST', path, body ?? {}, signal),
+  post: <T = any>(path: string, body?: unknown, signal?: AbortSignal, approvalTool?: string) =>
+    req<T>('POST', path, body ?? {}, signal, approvalTool),
   patch: <T = any>(path: string, body?: unknown, signal?: AbortSignal) => req<T>('PATCH', path, body ?? {}, signal),
   put: <T = any>(path: string, body?: unknown) => req<T>('PUT', path, body ?? {}),
   del: <T = any>(path: string, body?: unknown) => req<T>('DELETE', path, body),
@@ -340,7 +337,7 @@ export async function synthesizeSpeechAudio(
   payload: { text: string; speed?: number; voice?: string },
   signal?: AbortSignal,
 ): Promise<Blob> {
-  const res = await fetchNative(
+  const res = await localFetch(
     '/audio/speech',
     {
       method: 'POST',
@@ -381,7 +378,7 @@ export async function readMessageStream(
   signal: AbortSignal,
   onEvent: (event: MessageStreamEvent) => void,
 ): Promise<void> {
-  const res = await fetchNative(path, { signal, cache: 'no-store' });
+  const res = await localFetch(path, { signal, cache: 'no-store' });
   if (!res.ok) {
     const err = await parseApiErrorResponse(res);
     if (!signal?.aborted) {
@@ -541,7 +538,7 @@ export async function reportClientErrorsSilently(
 ): Promise<void> {
   if (!Array.isArray(errors) || errors.length === 0) return;
   try {
-    await fetchNative('/tasks/errors/report', {
+    await localFetch('/tasks/errors/report', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ errors: errors.slice(0, 20) }),
@@ -571,7 +568,7 @@ export async function readTaskStream(
   onEvent: (task: BackgroundTaskItem, eventType: string) => void,
 ): Promise<void> {
   const path = `/tasks/${encodeURIComponent(taskId)}/stream`;
-  const res = await fetchNative(path, { signal, cache: 'no-store' });
+  const res = await localFetch(path, { signal, cache: 'no-store' });
   if (!res.ok) {
     const err = await parseApiErrorResponse(res);
     if (!signal.aborted) {

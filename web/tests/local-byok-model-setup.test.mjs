@@ -260,8 +260,8 @@ test("browser vault only accompanies operations that need each credential", asyn
     saveLocalLlm({ ...entry, provider_id: "test", label: "Test" });
     saveLocalAsr(entry);
     saveLocalTts({ ...entry, voice: "test" });
-    const check = async (path, expected, method = "GET", body) => {
-      await localFetch(path, { method, body });
+    const check = async (path, expected, method = "GET", body, approvalTool) => {
+      await localFetch(path, { method, body }, approvalTool);
       assert.deepEqual(kinds, expected, method + " " + path);
     };
     for (const path of [
@@ -285,6 +285,19 @@ test("browser vault only accompanies operations that need each credential", asyn
     await check("/audio/capabilities", ["asr", "tts"]);
     await check("/library/summary", ["asr", "tts"]);
     await check("/audio/transcribe", ["asr"], "POST");
+    await check("/debrief/7/audit", ["llm"], "POST");
+    for (const path of ["/debrief/import", "/debrief/7/swap-speakers", "/debrief/7/feedback",
+      "/debrief/7/commit", "/debrief/7/audit/debug", "/debrief/not-a-number/audit"]) {
+      await check(path, [], "POST");
+    }
+    for (const name of ["debrief_batch_commit", "voice_mock_retest_batch", "propose_settings_patch", undefined]) {
+      await check("/tool-invocations/2/approve", [], "POST", "{}", name);
+    }
+    for (const name of ["run_workflow", "propose_resource_change"]) {
+      await check("/tool-invocations/2/approve", ["llm", "tts"], "POST", "{}", name);
+      await check("/tool-invocations/2/reject", [], "POST", "{}", name);
+      await check("/tool-invocations/2/changes/approve", [], "POST", "{}", name);
+    }
     await check("/audio/speech", ["tts"], "POST");
     await check("/podcasts/import", ["llm"], "POST");
     await check("/podcasts/commute", ["llm", "tts"], "POST", JSON.stringify({ topic: "练习" }));

@@ -160,7 +160,7 @@ const modelReads = new Set([
   '/settings/workspace-llm', '/onboarding/state', '/twin/profile',
 ]);
 const modelWrites = new Set([
-  'bank', 'benchmark', 'captures', 'debrief', 'exams', 'knowledge', 'learning',
+  'bank', 'benchmark', 'captures', 'exams', 'knowledge', 'learning',
   'memory', 'projects', 'question-generation', 'twin',
 ]);
 
@@ -191,7 +191,7 @@ function podcastCredentials(route: string, body: RequestInit['body']): LocalByok
   }
 }
 
-function credentialsFor(path: string, method = 'GET', body?: RequestInit['body']): LocalByokKind[] {
+function credentialsFor(path: string, method = 'GET', body?: RequestInit['body'], approvalTool?: string): LocalByokKind[] {
   const route = path.split(/[?#]/, 1)[0].replace(/\/$/, '');
   const [, group, action] = route.split('/');
   switch (method.toUpperCase()) {
@@ -214,7 +214,11 @@ function credentialsFor(path: string, method = 'GET', body?: RequestInit['body']
       if (group === 'study') return studyCredentials(route);
       if (group === 'voice-mock') return ['llm', 'asr', 'tts'];
       if (group === 'podcasts') return podcastCredentials(route, body);
-      if (group === 'tool-invocations' && route.endsWith('/approve')) return ['llm', 'tts'];
+      if (/^\/debrief\/\d+\/audit$/.test(route)) return ['llm'];
+      // Only generic operations can start inference or speech on approval. Dedicated
+      // committers persist the already reviewed results and do not need the vault.
+      if (/^\/tool-invocations\/\d+\/approve$/.test(route)
+        && (approvalTool === 'run_workflow' || approvalTool === 'propose_resource_change')) return ['llm', 'tts'];
       if (group === 'ops' && action === 'trajectories') return ['llm'];
       return modelWrites.has(group) ? ['llm'] : [];
     default:
@@ -222,7 +226,7 @@ function credentialsFor(path: string, method = 'GET', body?: RequestInit['body']
   }
 }
 
-export function localFetch(path: string, options: RequestInit = {}) {
+export function localFetch(path: string, options: RequestInit = {}, approvalTool?: string) {
   const acct = localAccountScope();
   const rawWs = localWorkspace();
   const ws = rawWs === 'demo' ? 'personal' : rawWs;
@@ -234,7 +238,7 @@ export function localFetch(path: string, options: RequestInit = {}) {
   if (!auth && staleCookieSession()) {
     return Promise.reject(new Error('当前账号已变更，请重新登录。'));
   }
-  const localByokHeader = encodeLocalByokHeader(credentialsFor(path, options.method, options.body));
+  const localByokHeader = encodeLocalByokHeader(credentialsFor(path, options.method, options.body, approvalTool));
 
   return fetch(resolveDefaultApiBase() + path, {
     credentials: 'include',
