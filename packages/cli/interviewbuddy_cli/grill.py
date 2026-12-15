@@ -254,7 +254,7 @@ def run_research(
         attached_names = {a["name"] for a in extracted_attachments}
         if extracted_attachments:
             att_purpose = "; ".join(
-                f"{a['name']} ({a['format']}, {a['line_count']}L): {a['text'][:180].replace(chr(10), ' ')}"
+                f"{a['name']} ({a['format']}, {a['line_count']}L)"
                 for a in extracted_attachments[:6]
             )
             card["modules"] = list(card.get("modules") or []) + [
@@ -266,14 +266,20 @@ def run_research(
                     "dependencies": [],
                 }
             ]
+        if allow_excerpts:
             for a in extracted_attachments[:5]:
-                snippet_head = (a["text"].splitlines() or [a["name"]])[0][:240]
+                snippet_head = a["text"].partition("\n")[0][:240].strip()
+                if not snippet_head:
+                    continue
+                report = card["redaction_report"]
+                report["excerpts_included"] = True
+                report["max_excerpt_lines"] = max(1, report["max_excerpt_lines"])
                 card["weak_points"] = list(card.get("weak_points") or []) + [
                     {
                         "claim": scrub_outbound_payload(f"[{a['name']}] {snippet_head}"),
                         "kind": "DOC_CLAIM",
                         "followups": [f"结合附件 {a['name']} 与代码实现，验证该设计声明在极端边界下是否成立？"],
-                        "evidence": [{"path": a["name"], "line_start": 1, "line_end": max(1, min(a["line_count"], 10))}],
+                        "evidence": [{"path": a["name"], "line_start": 1, "line_end": 1}],
                         "provenance": "repository_observation",
                     }
                 ]

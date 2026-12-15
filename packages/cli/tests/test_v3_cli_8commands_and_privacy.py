@@ -505,6 +505,27 @@ def test_deep_research_keyless_degraded_no_llm_and_live_byok_grounding(tmp_path:
                 assert (repo / cit["path"]).is_file()
 
 
+@pytest.mark.parametrize("allow_excerpts", [False, True])
+def test_research_attachment_preview_does_not_authorize_export(tmp_path: Path, allow_excerpts: bool):
+    from interviewbuddy_cli.grill import run_research
+
+    repo = tmp_path / "docs"
+    repo.mkdir()
+    attachment = tmp_path / "guide.txt"
+    private_text = "内部审批事项由待定小组接收"
+    attachment.write_text(private_text + "\n补充例外说明", encoding="utf-8")
+    dest = tmp_path / "card.json"
+    result = run_research(
+        repo, ib_home=tmp_path / "home", attach_files=[attachment],
+        allow_excerpts=allow_excerpts, export_card_path=dest,
+    )
+    assert private_text in result["attachments"][0]["preview"]
+    assert "guide.txt" in dest.read_text(encoding="utf-8")
+    assert (private_text in dest.read_text(encoding="utf-8")) is allow_excerpts
+    assert any(w["kind"] == "DOC_CLAIM" for w in result["card"]["weak_points"]) is allow_excerpts
+    assert result["preview"]["excerpts_included"] is allow_excerpts
+
+
 def test_deep_research_needs_observed_ranges_and_discards_untrusted_excerpts():
     from interviewbuddy_cli.grill import _grounded_report
 
