@@ -3221,12 +3221,6 @@
   }
 }
 
-.interview-app .cp-ob-track-row {
-  display: grid;
-  gap: 8px;
-  margin-top: 12px;
-}
-
 .interview-app .cp-ob-upload-row {
   display: flex;
   align-items: center;

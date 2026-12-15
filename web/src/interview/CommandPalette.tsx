@@ -347,7 +347,7 @@ export default function CommandPalette({
             {
               id: "cmd-replay-wizard",
               icon: "sparkles" as IconName,
-              title: english ? "Replay 60s onboarding wizard" : "重新体验 60 秒就绪向导",
+              title: english ? "Replay setup wizard" : "重新打开新手向导",
               meta: english ? "Setup wizard" : "新手向导",
               keywords: "新手向导 onboarding wizard 岗位校准 模型配置 重播",
               run: () => onReplayWizard(),

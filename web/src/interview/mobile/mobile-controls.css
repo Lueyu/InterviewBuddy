@@ -40,6 +40,7 @@
     .cp-add-context-popover .cp-ctx-section > input,
     .feedback-form input,
     .cp-auth-field .cp-auth-input,
+    .cp-ob-section input.cp-auth-input,
     .ia-settings-form input,
     .ia-settings-appearance .language-selector,
     .lms-field .lms-input, .lms-field .lms-select,
@@ -195,7 +196,7 @@
 
   .interview-app .cp-auth-label-row .cp-auth-link-btn { margin-bottom: 0; }
 
-  .interview-app .cp-ltm-filters button.cp-filter-pill {
+  .interview-app :is(.cp-ltm-filters button.cp-filter-pill, .cp-ob-page .cp-ob-chip, .cp-ob-page .cp-ob-skip-btn) {
     min-height: var(--cp-touch);
     border: 0 solid transparent;
     border-block-width: calc((var(--cp-touch) - var(--cp-tab-height)) / 2);
@@ -211,7 +212,7 @@
     }
   }
 
-  .interview-app :is(.cp-auth-primary-btn, .lms-primary-btn, .ib-v33-mob-cta.is-primary,
+  .interview-app :is(.cp-auth-primary-btn, .cp-ob-cta-btn, .lms-primary-btn, .ib-v33-mob-cta.is-primary,
     .ia-settings-actions .cp-btn--primary, .ial-page .ial-button.ial-primary) {
     --trim: calc((var(--cp-touch) - var(--cp-primary-height)) / 2);
     min-height: var(--cp-touch);
@@ -231,7 +232,7 @@
     }
   }
 
-  .interview-app :is(.cp-debrief-modal-card .cp-debrief-panel, .feedback-dialog .feedback-form) textarea {
+  .interview-app :is(.cp-debrief-modal-card .cp-debrief-panel, .feedback-dialog .feedback-form, .cp-ob-exp-box, .cp-ob-section) textarea {
     height: var(--cp-transcript-height);
     min-height: max(4.5em, 72px);
     padding: 7px 9px;
@@ -239,7 +240,7 @@
     font-size: var(--cp-input-text);
     line-height: 1.375;
   }
-  .interview-app :is(.cp-debrief-modal-card .cp-debrief-panel, .feedback-dialog .feedback-form) textarea::placeholder {
+  .interview-app :is(.cp-debrief-modal-card .cp-debrief-panel, .feedback-dialog .feedback-form, .cp-ob-exp-box, .cp-ob-section) textarea::placeholder {
     font-size: var(--cp-control-hint);
   }
 

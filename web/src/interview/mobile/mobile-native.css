@@ -2752,11 +2752,6 @@
     padding: max(12px, env(safe-area-inset-top, 0px)) 14px calc(84px + env(safe-area-inset-bottom, 0px));
   }
 
-  .cp-ob-industry-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 10px;
-  }
-
   .cp-ob-actions,
   .cp-ob-footer {
     position: sticky;
@@ -2765,6 +2760,10 @@
     padding: 12px 14px calc(12px + env(safe-area-inset-bottom, 0px));
     background-color: var(--bg-surface, var(--cp-bg-surface));
     border-top: 1px solid var(--cp-border-subtle);
+  }
+
+  html[data-cp-mobile-keyboard="open"] .cp-ob-footer {
+    position: static;
   }
 
   /* --- H. Wave 5 390x844 Zero-Overflow & Zero-Code-Editor Mobile Discipline --- */

@@ -479,6 +479,20 @@ test("Questions opens Mobile Multi-Dim Filter Sheet on <=768px", async () => {
   }
 });
 
+test("onboarding gives one industry the whole row and uses the shared phone control sizes", async () => {
+  const [mobile, wizard, sizes] = await Promise.all([
+    readFile(MOBILE_CSS_PATH, "utf8"),
+    readFile(new URL("../src/interview/onboarding/onboarding.css", import.meta.url), "utf8"),
+    readFile(new URL("../src/interview/mobile/mobile-controls.css", import.meta.url), "utf8"),
+  ]);
+  assert.doesNotMatch(mobile, /\.cp-ob-industry-grid\s*\{/);
+  assert.match(wizard, /\.cp-ob-industry-card:only-child\s*\{[^}]*grid-column:\s*1\s*\/\s*-1/);
+  assert.match(wizard, /@media \(max-width: 768px\)[\s\S]*\.cp-ob-pillar-card\s*\{[^}]*padding: 14px/);
+  assert.match(sizes, /\.cp-ob-section input\.cp-auth-input[^{}]*\{[^}]*var\(--cp-field-height\)/);
+  assert.match(sizes, /\.cp-ob-page \.cp-ob-chip[^{}]*\{[^}]*var\(--cp-tab-height\)/);
+  assert.match(sizes, /\.cp-ob-section\) textarea\s*\{[^}]*var\(--cp-transcript-height\)/);
+});
+
 test("mobile-native.css enforces anti-zoom 16px inputs, >=44px touch targets, 56px docked podcast bar, keyboard hiding, and zero duplicate drawer nav", async () => {
   const css = await readFile(MOBILE_CSS_PATH, "utf8");
   assert.match(css, /font-size:\s*16px;/, "Inputs must use 16px on mobile to prevent iOS Safari zoom");

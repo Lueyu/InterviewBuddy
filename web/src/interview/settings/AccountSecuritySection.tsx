@@ -28,8 +28,8 @@ export function OnboardingReplayCard() {
           </div>
           <p>
             {text(
-              "随时重新体验 60 秒引导向导或 5 步聚光灯交互导览。",
-              "Replay the 60-second setup wizard or the 5-step interactive spotlight tour anytime.",
+              "重新设置岗位和练习方向，或查看界面导览。",
+              "Update your role and practice topics or replay the product tour.",
             )}
           </p>
         </div>
@@ -41,7 +41,7 @@ export function OnboardingReplayCard() {
           onClick={() => void replayWizard()}
         >
           <Icon name="sparkles" size={14} />
-          <span>{text("重新体验 60 秒就绪向导", "Replay 60s setup wizard")}</span>
+          <span>{text("重新打开新手向导", "Replay setup wizard")}</span>
         </button>
         <button
           type="button"

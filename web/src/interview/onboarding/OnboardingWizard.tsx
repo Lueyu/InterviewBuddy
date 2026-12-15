@@ -18,6 +18,7 @@ import { BrandEmblem } from '../kit/BrandEmblem';
 import { EvidenceGauge, type GaugeDomain } from '../kit/EvidenceGauge';
 import { Icon } from '../kit/Icon';
 import { uploadProjectMaterial } from '../kit/safeMaterialUpload';
+import { useIsMobile, useMobileKeyboardOpen } from '../mobile/useMobileViewport';
 import { BYOK_NOTICE } from '../settings/localByokVault';
 import { LocalModelSetupPanel } from '../settings/ModelsRegistryPanel';
 import { useOnboarding } from './OnboardingContext';
@@ -126,6 +127,8 @@ const FORMAT_BADGE_LABELS: Record<string, { zh: string; en: string }> = {
 };
 
 export function OnboardingWizard() {
+  const mobile = useIsMobile();
+  useMobileKeyboardOpen(mobile, { revealField: true });
   const english = useLocale() === 'en';
   const text = (zh: string, en: string) => (english ? en : zh);
   const session = useContext(WorkspaceSessionContext);
@@ -529,7 +532,16 @@ export function OnboardingWizard() {
         </button>
       </header>
 
-      <main className="cp-ob-main" ref={currentStep} tabIndex={-1}>
+      <main
+        className="cp-ob-main"
+        ref={currentStep}
+        tabIndex={-1}
+        onFocus={({ target }) => {
+          if (mobile && target.matches('input:not([type="file"]), textarea')) {
+            target.scrollIntoView({ block: 'nearest', behavior: 'instant' });
+          }
+        }}
+      >
         {progressFailed && (
           <p role="alert">{text('未能保存向导进度，请检查连接后重试。', 'Could not save setup progress. Check your connection and retry.')}</p>
         )}
@@ -559,8 +571,8 @@ export function OnboardingWizard() {
             <div className="cp-ob-hero">
               <h1>
                 {text(
-                  '欢迎来到 InterviewBuddy，面试实证进阶工作台',
-                  'Welcome to InterviewBuddy — Evidence-Driven Interview Mastery',
+                  '欢迎来到 InterviewBuddy',
+                  'Welcome to InterviewBuddy',
                 )}
               </h1>
               <p>
@@ -644,17 +656,17 @@ export function OnboardingWizard() {
               <span className="cp-ob-step-tag">
                 {text(`Step 2 / ${totalSteps} · 行业与目标方向`, `Step 2 / ${totalSteps} · Track & Focus`)}
               </span>
-              <h2>{text('选择所属行业赛道、目标岗位与学习内容方向', 'Select your industry, target role & study directions')}</h2>
+              <h2>{text('选择岗位和练习方向', 'Choose a role and focus')}</h2>
               <p>
                 {text(
-                  '选择目标岗位和想练习的方向。之后可以在设置里重新调整。',
-                  'Choose a target role and the skills you want to practice. You can revisit this choice in settings.',
+                  '之后可以在设置里修改。',
+                  'You can change these choices in settings.',
                 )}
               </p>
             </div>
 
             <div className="cp-ob-section">
-              <span className="cp-ob-section-label">{text('1. 选择行业赛道', '1. Choose industry vertical')}</span>
+              <span className="cp-ob-section-label">{text('1. 选择行业', '1. Industry')}</span>
               <div className="cp-ob-industry-grid" role="radiogroup" aria-label={text('行业赛道', 'Industry sector')}>
                 {industries.filter((ind) => ind.key === "tech_ai" || ind.key === industryKey).map((ind) => {
                   const active = ind.key === industryKey;
@@ -712,9 +724,9 @@ export function OnboardingWizard() {
                 </div>
               )}
               {activePack.tracks.length > 0 && (
-                <div className="cp-ob-track-row" role="radiogroup" aria-label={text('细分出口轨', 'Career Track')}>
+                <div className="cp-ob-track-row" role="radiogroup" aria-label={text('细分方向', 'Career track')}>
                   <span className="cp-ob-section-label">
-                    {text('选择细分出口轨 (Track)', 'Select exit track')}
+                    {text('细分方向', 'Career track')}
                   </span>
                   <div className="cp-ob-chip-row">
                     {activePack.tracks.map((track) => {
@@ -739,7 +751,7 @@ export function OnboardingWizard() {
             </div>
 
             <div className="cp-ob-section">
-              <span className="cp-ob-section-label">{text('2. 目标岗位与可选 JD 摘要', '2. Target role & optional JD excerpt')}</span>
+              <span className="cp-ob-section-label">{text('2. 目标岗位', '2. Target role')}</span>
               <div className="cp-ob-chip-row">
                 {activeIndustry.role_suggestions.map((preset) => {
                   const val = text(preset.zh, preset.en);
@@ -770,7 +782,7 @@ export function OnboardingWizard() {
                 }}
                 placeholder={
                   activePack.id === 'ai-engineering'
-                    ? text('输入具体目标岗位，如：AI Agent 工程师 / 后端架构师 / 全栈工程师', 'e.g. AI Agent Engineer / Backend Architect / Full-Stack Engineer')
+                    ? text('输入具体目标岗位，如 AI Agent 工程师', 'e.g. AI Agent Engineer')
                     : text('输入具体目标岗位（当前为历史管理咨询空间）', 'Target role (legacy Management Consulting workspace)')
                 }
               />
@@ -782,7 +794,7 @@ export function OnboardingWizard() {
               >
                 {showJdBox
                   ? text('收起岗位 JD 摘要 ▴', 'Hide JD excerpt ▴')
-                  : text('+ 粘贴目标岗位 JD 核心要求（可选，让母题生成更贴合）▾', '+ Paste target JD requirements (optional) ▾')}
+                  : text('+ 添加岗位要求（可选）▾', '+ Add role requirements (optional) ▾')}
               </button>
               {showJdBox && (
                 <textarea
@@ -798,7 +810,7 @@ export function OnboardingWizard() {
             </div>
 
             <div className="cp-ob-section">
-              <span className="cp-ob-section-label">{text('3. 通用资历阶段与职级刻度', '3. Seniority stage')}</span>
+              <span className="cp-ob-section-label">{text('3. 工作年限与职级', '3. Experience level')}</span>
               <div className="cp-ob-level-seg" role="radiogroup" aria-label={text('目标资历阶段', 'Seniority stage')}>
                 {seniorityLevels.map((lvl) => (
                   <button
@@ -829,7 +841,7 @@ export function OnboardingWizard() {
 
             <div className="cp-ob-section">
               <span className="cp-ob-section-label">
-                {text('4. 要重点学习与考核的内容方向（多选或自定义，将直接生成专属能力树与母题）', '4. Learning & assessment directions (multi-select or add custom)')}
+                {text('4. 练习方向（可多选或自定义）', '4. Choose or add practice topics')}
               </span>
               <div className="cp-ob-domain-grid">
                 {candidateDirections.map((label) => {
@@ -880,7 +892,7 @@ export function OnboardingWizard() {
                   }}
                   placeholder={
                     activePack.id === 'ai-engineering'
-                      ? text('输入细分学习专题（如：Agent 架构 / RAG 召回评测 / 分布式事务）回车添加', 'Type a custom topic (e.g. Agent Architecture / RAG Eval) and press Enter')
+                      ? text('输入专题，如 RAG 召回评测', 'Add a topic, e.g. RAG evaluation')
                       : text('输入细分学习专题回车添加', 'Type a custom topic and press Enter')
                   }
                 />
@@ -904,8 +916,8 @@ export function OnboardingWizard() {
               </span>
               <h2>
                 {llmConfigured
-                  ? text('AI 模型已就绪，下一步导入经历与生成专属母题包', 'AI model ready — next import experience & generate starter pack')
-                  : text('30 秒配好你的本地 AI 模型，开启专属母题生成与实时面试官', 'Connect your local AI model in 30s')}
+                  ? text('AI 模型已就绪', 'AI model ready')
+                  : text('连接你的 AI 模型', 'Connect your AI model')}
               </h2>
               <p>
                 {text(BYOK_NOTICE.zh, BYOK_NOTICE.en)}
@@ -955,15 +967,15 @@ export function OnboardingWizard() {
               </div>
               <h2>
                 {generatingPack
-                  ? text('正在按你的岗位与学习方向实时锻造专属母题包…', 'Generating your role-tailored starter question pack…')
+                  ? text('正在生成岗位母题…', 'Generating starter questions…')
                   : starterPack?.status === 'ready'
-                    ? text(`已为你生成 ${starterPack.generated_count} 道岗位专属母题`, `${starterPack.generated_count} tailored starter questions ready`)
-                    : text('准备生成岗位专属母题包', 'Tailored Starter Question Pack')}
+                    ? text(`已生成 ${starterPack.generated_count} 道岗位母题`, `${starterPack.generated_count} starter questions ready`)
+                    : text('准备生成岗位母题', 'Prepare starter questions')}
               </h2>
               <p>
                 {text(
-                  '所有母题均经严格结构化 Schema 与逐项评分标准校验，仅保存在你当前的个人题库中。',
-                  'Every question is validated against strict rubric schemas and saved exclusively in your private question bank.',
+                  '题目和评分标准通过校验后，会保存到你的个人题库。',
+                  'Questions and grading criteria are checked before saving to your personal question bank.',
                 )}
               </p>
             </div>
@@ -1027,7 +1039,7 @@ export function OnboardingWizard() {
             <div className="cp-ob-exp-box">
               <label className="cp-ob-section-label" htmlFor="cp-ob-exp-input">
                 {repoScanEnabled
-                  ? text('粘贴简历 / 项目经历摘要或代码仓库说明（可选）', 'Paste resume/project highlights or repo note (optional)')
+                  ? text('简历、项目摘要或仓库说明（可选）', 'Resume, project or repo notes (optional)')
                   : text('粘贴 Case 经历摘要或直接上传 PPTX / PDF 报告', 'Paste case highlights or upload PPTX / PDF deck')}
               </label>
               <textarea
@@ -1039,8 +1051,8 @@ export function OnboardingWizard() {
                 placeholder={
                   repoScanEnabled
                     ? text(
-                        '例如：主导 RAG 多路召回系统，PG halfvec 降内存 50%……（稍后也可在工作台上传 PDF 或绑定本地代码仓）',
-                        'e.g., Built multi-stage RAG retrieval pipeline with halfvec...',
+                        '粘贴你负责的内容和验证结果…',
+                        'Paste your contribution and how you verified it…',
                       )
                     : text(
                         '例如：主导某头部零售客户渠道盈利诊断与定价策略（已隐去客户实名）……',
@@ -1142,7 +1154,9 @@ export function OnboardingWizard() {
       <footer className={`cp-ob-footer${step > 1 ? ' is-narrow' : ''}`}>
         {step === 1 ? (
           <span className="cp-ob-footer-hint">
-            {text('可以先跳过，稍后在设置里重新打开向导。', 'You can skip this guide and reopen it from settings.')}
+            {mobile
+              ? text('可跳过，稍后在设置的「外观」页重开。', 'Reopen anytime from Settings → Look.')
+              : text('可跳过，稍后在设置的「界面与偏好」页重开。', 'Reopen anytime from Settings → Appearance & Preferences.')}
           </span>
         ) : (
           <button
