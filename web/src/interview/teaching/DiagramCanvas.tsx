@@ -20,7 +20,9 @@ function layout(block: DiagramBlock, available: number) {
     ? Math.max(columns * 144, Math.min(available, columns * 232))
     : Math.min(available, stacked ? 404 : columns * 280);
   const step = width / columns;
-  const nodeWidth = Math.floor(Math.min(stacked ? 248 : 196, step - (sequence || tree ? 20 : 72)));
+  const hasBranch = stacked && block.edges.some(([a, b]) => Math.abs(a - b) > 1);
+  const gutter = sequence || tree ? 20 : hasBranch ? 80 : 72;
+  const nodeWidth = Math.floor(Math.min(stacked ? 248 : 196, step - gutter));
   const points = block.nodes.map((_, i) => {
     if (sequence) return { x: (i + 0.5) * step, y: 38 };
     if (tree) {
@@ -30,7 +32,7 @@ function layout(block: DiagramBlock, available: number) {
     }
     const row = Math.floor(i / columns);
     const col = row % 2 ? columns - 1 - i % columns : i % columns;
-    return { x: (col + 0.5) * step, y: stacked ? 38 + row * 80 : 60 + row * 116 };
+    return { x: (col + 0.5) * step, y: stacked ? 38 + row * 80 : 60 + row * 132 };
   });
   const height = sequence ? 86 + block.edges.length * 50 : (points[count - 1]?.y || 38) + 38;
   return { points, width, height, nodeWidth, step, stacked, sequence };
@@ -85,7 +87,7 @@ function connector(graph: ReturnType<typeof layout>, a: Point, b: Point, i: numb
   }
   return {
     d: `M ${a.x} ${a.y + dy * halfHeight} C ${a.x} ${y}, ${b.x} ${y}, ${b.x} ${b.y - dy * 25}`,
-    x, y: y + (dx ? 8 : -12), labelWidth: Math.min(step - 14, Math.abs(b.x - a.x) || step - 14),
+    x, y: y + (dx ? 6 : -20), labelWidth: Math.min(step - 14, Math.abs(b.x - a.x) || step - 14),
   };
 }
 
