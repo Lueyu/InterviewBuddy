@@ -324,7 +324,7 @@ export function runPublicSiteAndDocsSuite({ test, assert }: TestHarness): void {
       assert.doesNotMatch(fullLandingText, /台式机/, 'Public landing must use 本地电脑 instead of 台式机');
       assert.doesNotMatch(fullLandingText, /12-COL|LIVE SANDBOX/, 'Public landing must not leak PRD layout eyebrows');
 
-      // Bento 1: Feynman spoken -> 22ms ws_hub.py:L142 -> <=25-line micro-lesson + audio toggle
+      // No browser voice exists in this renderer. The sample must stay readable.
       const step0 = renderer.root.findByProps({ 'data-testid': 'ib-feynman-step-0' });
       act(() => step0.props.onClick());
       assert.match(
@@ -339,7 +339,9 @@ export function runPublicSiteAndDocsSuite({ test, assert }: TestHarness): void {
       );
       const audioBtn = renderer.root.findByProps({ 'data-testid': 'ib-feynman-audio-btn' });
       act(() => audioBtn.props.onClick());
-      assert.match(collectText(audioBtn.children), /停止/);
+      assert.doesNotMatch(collectText(audioBtn.children), /停止/);
+      const example = renderer.root.findByProps({ 'data-testid': 'ib-feynman-example' });
+      assert.match(collectText(example.children), /无法朗读.*短事务/);
 
       // Bento 2: Physical -2deg / -9deg Twin card-deck flip
       const card0 = renderer.root.findByProps({ 'data-testid': 'ib-deck-card-0' });
@@ -355,14 +357,14 @@ export function runPublicSiteAndDocsSuite({ test, assert }: TestHarness): void {
       act(() => renderer.root.findByProps({ 'data-testid': 'ib-privacy-tier-global' }).props.onClick());
       act(() => renderer.root.findByProps({ 'data-testid': 'ib-privacy-probe-env' }).props.onClick());
       const envBlockedText = collectText(renderer.root.findByProps({ 'data-testid': 'ib-privacy-telemetry' }).children);
-      assert.match(envBlockedText, /本机已物理阻断/);
-      assert.match(envBlockedText, /不上传内容/);
+      assert.match(envBlockedText, /本机已阻断/);
+      assert.match(collectText(renderer.root.findByProps({ 'data-testid': 'ib-bento-privacy' }).children), /不上传内容/);
       assert.doesNotMatch(envBlockedText, /PRIVACY_BLOCKLIST_DENIED|0 Bytes Uploaded|ws_hub\.py/);
 
       act(() => renderer.root.findByProps({ 'data-testid': 'ib-privacy-tier-ask' }).props.onClick());
       act(() => renderer.root.findByProps({ 'data-testid': 'ib-privacy-probe-repo' }).props.onClick());
       const askText = collectText(renderer.root.findByProps({ 'data-testid': 'ib-privacy-telemetry' }).children);
-      assert.match(askText, /等待跨端单次批准/);
+      assert.match(askText, /等待确认/);
       assert.doesNotMatch(askText, /ASK_APPROVAL_REQUIRED|ws_hub\.py|EXAMPLE_READ_ONLY/);
 
       // Bento 4: 1/3/7d retention & frosted blind-listening veil toggle (zero SkillState +0.00 leak)
@@ -371,6 +373,7 @@ export function runPublicSiteAndDocsSuite({ test, assert }: TestHarness): void {
       assert.match(retestText, /仅记录薄弱点/);
       assert.doesNotMatch(retestText, /SkillState \+0\.00/);
       const veilBox = renderer.root.findByProps({ 'data-testid': 'ib-blind-veil-box' });
+      assert.equal(veilBox.type, 'button');
       assert.equal(veilBox.props['data-unveiled'], 'false');
       act(() => veilBox.props.onClick());
       assert.equal(renderer.root.findByProps({ 'data-testid': 'ib-blind-veil-box' }).props['data-unveiled'], 'true');
