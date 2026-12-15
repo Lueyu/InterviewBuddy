@@ -1153,16 +1153,16 @@ export function presentReply(text: string, sources: ChatSource[] | undefined, en
         // A definition can span several Markdown nodes. Read the original sentence,
         // including intervening field names, before interpreting an aside as a source.
         const sentence = text.slice(Math.max(0, start - 512), start).split(/[。！？；\n|]|\.\s+/).pop() || "";
-        if (/枚举|字段|字符串|字面量|变量|参数|标识符|取值|常量|\b(?:enum|field|literal|string|identifier|parameter|constant|value)s?\b/i.test(sentence)) {
+        if (/枚举|字段|字符串|字面量|变量|参数|标识符|取值|常量|元组|传参|实参|\b(?:enum|field|literal|string|identifier|parameter|constant|value|tuple|argument)s?\b/i.test(sentence)) {
           return part;
         }
-        // The location may itself be a Markdown code span, separate from the tag.
-        const reference = text.slice(offset, offset + 256).replace(/^[ \t]*[，,][ \t]*/, "");
-        const citation = (hasScopeGap || tags.has(token)) && /(?:（|(?:^|\s)\()[ \t]*$/.test(before)
-          && /^[ \t]*[，,]/.test(after) && (
-            /^(?:(?:见|参见|详见)(?:该|本)?(?:文件|源码|第\s*\d+\s*行)|see (?:file|line|source)\b)/i.test(reference)
-            || /^`?[\w./-]+\.\w+(?::L?|#L)\d+\b/.test(reference)
-          );
+        // A tag followed only by a path could be an argument pair. Require a
+        // verified fact in prose for that shorthand, keeping tuples as written.
+        const seeFile = /(?:（|(?:^|\s)\()[ \t]*$/.test(before)
+          && /^[ \t]*[，,][ \t]*(?:(?:见|参见|详见)(?:该|本)?(?:文件|源码|第\s*\d+\s*行)|see (?:file|line|source)\b)/i.test(after);
+        const fact = /(?:代码事实|仓库观察|代码证据|已核实|已核对|已验证)[\u3400-\u9fff]{0,12}（[ \t]*$/.test(before);
+        const fileAside = fact && /^[ \t]*，[ \t]*`?[\w./-]+\.\w+(?::L?|#L)\d+\b/.test(text.slice(offset, offset + 256));
+        const citation = (hasScopeGap || tags.has(token)) && (seeFile || fileAside);
         const label = /(?:来源|归因|依据|标注为|我按|\bprovenance|\bsource|\bevidence)[ \t:：（(]*$/i.test(before);
         const cell = tags.has(token) && /(?:^|[|\n])[ \t]*$/.test(before) && /^[ \t]*(?:[|\n]|$)/.test(after);
         if (citation || label || cell) return provenance(token);

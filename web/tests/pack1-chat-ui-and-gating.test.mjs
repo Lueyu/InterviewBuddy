@@ -294,6 +294,19 @@ test("a source tag can be followed by a separate Markdown file citation", () => 
   }
   const examples = "传参 (`repository_observation`, `value`) 和 fn(`repository_observation`, `job.py:4`)";
   assert.equal(chatModel.presentReply(examples, source, false), examples);
+  for (const literal of [
+    "传参 (`repository_observation`, `job.py:4`)",
+    "(`repository_observation`, `job.py:4`)",
+    "证据保存在二元组（`repository_observation`，`job.py:4`）",
+    "传入以下内容（`repository_observation`，`job.py:4`）",
+    "Use the tuple (`repository_observation`, `job.py:4`)",
+  ]) {
+    assert.equal(chatModel.presentReply(literal, source, false), literal);
+    assert.equal(chatModel.presentReply(literal, source, true), literal);
+  }
+  const report = "本轮已核对的事实作为靶子（`repository_observation`，`src/receipt_queue.py:1-14`）";
+  assert.equal(chatModel.presentReply(report, source, false),
+    "本轮已核对的事实作为靶子（代码仓库观测，`src/receipt_queue.py:1-14`）");
 });
 
 test("a file reference cannot turn a documented literal into a source label", () => {
