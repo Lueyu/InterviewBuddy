@@ -273,6 +273,9 @@ test("project provenance in a Markdown aside remains readable without matching c
   assert.equal(chatModel.presentReply(literal, gap, false), literal);
   const call = "检查 render(`repository_observation`, field)";
   assert.equal(chatModel.presentReply(call, gap, false), call);
+  const value = "合法枚举值（`repository_observation`，不要改写字符串）。";
+  assert.equal(chatModel.presentReply(value, [], false), value);
+  assert.equal(chatModel.presentReply(value, [{ provenance: 'repository_observation' }], false), value);
   assert.equal(gap[0].text, "范围有限");
 });
 
