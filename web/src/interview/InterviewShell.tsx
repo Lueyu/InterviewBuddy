@@ -466,11 +466,8 @@ function InterviewShellInner() {
     showRepoConnector: onboardingState?.workspace?.show_repo_connector ?? null,
   });
   async function handleSelectPack(pack: DomainPackItem) {
-    if (switchingPack) {
-      setPackMenuOpen(false);
-      return;
-    }
     setPackMenuOpen(false);
+    if (switchingPack || pack.id === activePack.id) return;
     setOptimisticPackId(pack.id);
     setSwitchingPack(true);
     try {

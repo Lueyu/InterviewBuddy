@@ -498,5 +498,16 @@ test("InterviewShell displays historical consulting read-only and explicitly swi
   assert.equal(patchedProfiles.length, 1);
   assert.equal(patchedProfiles[0].industry_key, "tech_ai");
   assert.match(collectText(view.root.findByProps({ "data-testid": "shell-pack-switcher" })), /AI 工程/);
+  await act(async () => {
+    view.root.findByProps({ "data-testid": "shell-pack-switcher" }).props.onClick();
+  });
+  const selected = view.root.findByProps({ "data-testid": "shell-pack-option-ai-engineering" });
+  assert.equal(selected.props["aria-checked"], true);
+  await act(async () => {
+    selected.props.onClick();
+    await flush();
+  });
+  assert.equal(patchedProfiles.length, 1, "Reselecting the current pack must not reset a customized profile");
+  assert.equal(view.root.findAllByProps({ "data-testid": "shell-pack-menu" }).length, 0);
   await act(async () => view.unmount());
 });
