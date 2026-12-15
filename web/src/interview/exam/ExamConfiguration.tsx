@@ -179,7 +179,10 @@ export function ExamConfiguration({
   const [launchedFallbackTask, setLaunchedFallbackTask] = useState<BackgroundTaskItem | null>(null);
   const [mode, setMode] = useState<ExamMode>("test");
   const [source, setSource] = useState<ExamSource>("ai_live");
-  const [mix, setMix] = useState<Record<CanonicalQuestionFormat, number>>({
+  // Industry defaults may arrive after the first click. They only describe
+  // an untouched paper, never an edit to the user's chosen counts.
+  const [customMix, setMix] = useState<Record<CanonicalQuestionFormat, number>>();
+  const mix = customMix ?? {
     single_choice: 2,
     multi_choice: 1,
     fill_blank: 1,
@@ -187,18 +190,7 @@ export function ExamConfiguration({
     open: 1,
     case_proposal: defaultPracticalFmt === "case_proposal" ? 1 : 0,
     code: defaultPracticalFmt === "code" ? 1 : 0,
-  });
-  const syncedIndustryRef = useRef(false);
-  useEffect(() => {
-    if (syncedIndustryRef.current || !onboardingState?.workspace.default_practical_format) return;
-    syncedIndustryRef.current = true;
-    const prac = onboardingState.workspace.default_practical_format;
-    setMix((prev) => ({
-      ...prev,
-      case_proposal: prac === "case_proposal" ? 1 : 0,
-      code: prac === "code" ? 1 : 0,
-    }));
-  }, [onboardingState?.workspace.default_practical_format]);
+  };
   const [difficulty, setDifficulty] = useState(0);
   const [durationStep, setDurationStep] = useState(() => minutesToStep(30));
   const [query, setQuery] = useState(topic.slice(0, 120));
@@ -246,7 +238,7 @@ export function ExamConfiguration({
 
   const toggleFormat = (fmt: CanonicalQuestionFormat) => {
     triggerTactile("press");
-    setMix((prev) => {
+    setMix((prev = mix) => {
       if (prev[fmt] > 0) {
         return { ...prev, [fmt]: 0 };
       }
@@ -258,7 +250,7 @@ export function ExamConfiguration({
   };
 
   const updateFormatCount = (fmt: CanonicalQuestionFormat, nextValue: number) => {
-    setMix((prev) => {
+    setMix((prev = mix) => {
       const prevTotal = Object.values(prev).reduce((sum, n) => sum + n, 0);
       const others = prevTotal - prev[fmt];
       const clamped = Math.max(0, Math.min(10, Math.min(20 - others, nextValue)));
