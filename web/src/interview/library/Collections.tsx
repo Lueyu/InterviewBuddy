@@ -21,13 +21,12 @@ interface ProjectRecord {
   meta?: { kind?: string; profile?: ProjectProfile };
   repo_url?: string;
 }
-import { requireProjectReceipt, startProjectScan, uploadProjectMaterial } from "../kit/safeMaterialUpload";
+import { requireProjectReceipt, uploadProjectMaterial } from "../kit/safeMaterialUpload";
 import { UnifiedProse } from "../kit/UnifiedProse";
 import KnowledgeBaseWorkspace from "./KnowledgeBaseWorkspace";
 import Podcasts from "./Podcasts";
 import {
-  describeAutopilotStage,
-  isAutopilotRunActive,
+  localizeScanSummary,
   ProjectDeepReportDrawer,
   type ProjectAutopilotStatus,
 } from "./ProjectDeepReportDrawer";
@@ -58,6 +57,7 @@ type ProjectDossierMeta = {
   source_url?: string | null;
   source_kind?: string | null;
   source_filename?: string | null;
+  latest_card_phase?: "fast" | "deep";
   platform_label?: string | null;
   fetch_status?: string | null;
   fetch_warning?: string | null;
@@ -91,7 +91,6 @@ type ProjectScanResponse = {
   };
   memories_updated?: Array<{ id: number; content: string; mtype: string }>;
   raw_file_persisted?: boolean;
-  deep_scan_run_id?: number | null;
   autopilot?: ProjectAutopilotStatus | null;
   fetch_status?: string;
   fetch_warning?: string;
@@ -134,7 +133,8 @@ const KIND_BADGE_LABELS: Record<string, string> = {
   feishu: "飞书文档",
   pasted_text: "文本导入",
   resume: "简历解析",
-  ephemeral_upload: "零落盘解析",
+  ephemeral_upload: "文件导入",
+  local_card: "本机项目卡",
 };
 
 function extractStackPills(project: EnrichedProject): string[] {
@@ -147,10 +147,6 @@ function extractStackPills(project: EnrichedProject): string[] {
   return [...new Set([...fromMeta, ...fromProfile])].slice(0, 12);
 }
 
-function canScanProject(project: EnrichedProject): boolean {
-  return project.autopilot?.allowed_actions?.includes("ai_scan") === true;
-}
-
 function projectSummary(project: EnrichedProject): string {
   const profile = project.profile ?? project.meta?.profile;
   const summary =
@@ -160,11 +156,7 @@ function projectSummary(project: EnrichedProject): string {
     profile?.outcomes?.trim() ||
     profile?.responsibilities?.trim() ||
     "";
-  // Render the CodeKit receipt in the same language as the project card.
-  return summary.replace(
-    /^Fast local scan of .+ at [a-f0-9]{12} \((\d+) files, (\d+) symbols\)\.$/,
-    "本机已扫描 $1 个文件，识别出 $2 个代码符号。",
-  );
+  return localizeScanSummary(summary);
 }
 
 function projectSourceUrl(project: EnrichedProject): string {
@@ -192,7 +184,7 @@ function projectSourceBadge(project: EnrichedProject): string {
     return "在线链接";
   }
   if (project.meta?.raw_file_persisted === false || kind === "ephemeral_upload") {
-    return "零落盘解析";
+    return "文件导入";
   }
   return "项目档案";
 }
@@ -282,18 +274,6 @@ export function Projects({
     packCapabilities?.pptx_redaction ?? resolvedPackCaps?.pptx_redaction ?? false;
   const caseExhibitEnabled =
     packCapabilities?.case_exhibit ?? resolvedPackCaps?.case_exhibit ?? false;
-
-  const hasActiveDeepScan = (resource.data?.items ?? []).some((item) =>
-    canScanProject(item) && isAutopilotRunActive(item.autopilot?.latest_run?.status),
-  );
-
-  useEffect(() => {
-    if (!hasActiveDeepScan) return;
-    const timer = window.setInterval(() => {
-      resource.reload();
-    }, 3500);
-    return () => window.clearInterval(timer);
-  }, [hasActiveDeepScan, resource.reload]);
 
   const projects = (resource.data?.items ?? []).filter((item) =>
     matches(
@@ -427,22 +407,6 @@ export function Projects({
         }
         const memCount = res.memories_updated?.length ?? 0;
         setScanStatus(`已同步「${project.name}」最新链接信息${memCount ? `，刷新 ${memCount} 条项目记忆` : ""}。`);
-        resource.reload();
-      } finally {
-        setResyncingId(null);
-      }
-    });
-  }
-
-  function handleTriggerAiDeepScan(project: EnrichedProject) {
-    setResyncingId(project.id);
-    setScanStatus("");
-    void cardAction.run(async () => {
-      try {
-        const run = await startProjectScan(project.id);
-        setScanStatus(run.status === "QUEUED"
-          ? `已为「${project.name}」排队深度扫描。`
-          : `「${project.name}」已有扫描任务，请查看进度。`);
         resource.reload();
       } finally {
         setResyncingId(null);
@@ -691,7 +655,8 @@ export function Projects({
         {projects.length > 0 && (
           <div className="cp-proj-card-grid">
             {projects.map((project) => {
-              const canScan = canScanProject(project);
+              const phase = project.meta?.latest_card_phase;
+              const history = project.autopilot?.latest_valid_report || project.autopilot?.latest_run;
               const summary = projectSummary(project);
               const stacks = extractStackPills(project);
               const url = projectSourceUrl(project);
@@ -807,97 +772,11 @@ export function Projects({
                         </p>
                       )}
 
-                      {repoScanEnabled && (() => {
-                        const ap = project.autopilot;
-                        const run = ap?.latest_run;
-                        const activeRun = canScan && isAutopilotRunActive(run?.status);
-                        const hasReport = Boolean(ap?.latest_valid_report);
-                        if (!canScan && !run && !hasReport && (!url || !ap?.user_status)) return null;
-                        const totalMods = run?.total_modules ?? 0;
-                        const doneMods = run?.completed_modules ?? 0;
-                        const pct =
-                          activeRun && totalMods > 0
-                            ? Math.max(12, Math.min(95, Math.round((doneMods / totalMods) * 100)))
-                            : activeRun
-                              ? 20
-                              : hasReport
-                                ? 100
-                                : 0;
-                        return (
-                          <div
-                            className="ial-inset"
-                            data-testid={`project-deep-scan-status-${project.id}`}
-                            style={{ padding: "10px 12px", marginTop: 8, marginBottom: 8 }}
-                          >
-                            <div
-                              style={{
-                                display: "flex",
-                                justifyContent: "space-between",
-                                alignItems: "center",
-                                gap: 8,
-                                fontSize: 12,
-                              }}
-                            >
-                              <strong>
-                                {activeRun
-                                  ? `深度源码扫描中 · ${describeAutopilotStage(run?.stage)}`
-                                  : hasReport
-                                    ? "✅ 已完成多阶段源码深度架构分析"
-                                    : ap?.user_status || "尚未执行全量源码深度扫描"}
-                              </strong>
-                              <span className="ial-muted cp-tabular">
-                                {activeRun && totalMods > 0
-                                  ? `${doneMods}/${totalMods} 模块`
-                                  : hasReport && ap?.latest_valid_report?.as_of
-                                    ? dateText(ap.latest_valid_report.as_of)
-                                    : ""}
-                              </span>
-                            </div>
-                            {activeRun && (
-                              <div
-                                style={{
-                                  marginTop: 6,
-                                  height: 5,
-                                  borderRadius: 999,
-                                  background: "var(--cp-border-subtle)",
-                                  overflow: "hidden",
-                                }}
-                              >
-                                <div
-                                  style={{
-                                    width: `${pct}%`,
-                                    height: "100%",
-                                    background: "var(--cp-accent-solid)",
-                                    transition: "width 0.35s ease",
-                                  }}
-                                />
-                              </div>
-                            )}
-                            {canScan && run?.error?.message && !activeRun && (
-                              <p className="ial-muted" style={{ margin: "6px 0 0", fontSize: 12 }}>
-                                上次深扫受阻：{run.error.message}
-                              </p>
-                            )}
-                            {canScan &&
-                              !activeRun &&
-                              (Boolean(ap?.consent_required) || run?.error?.code === "CONSENT_REQUIRED") && (
-                                <div style={{ marginTop: 8 }}>
-                                  <button
-                                    type="button"
-                                    className="ial-button ial-primary"
-                                    data-testid={`project-consent-deep-scan-${project.id}`}
-                                    disabled={cardAction.busy}
-                                    onClick={() => handleTriggerAiDeepScan(project)}
-                                  >
-                                    {resyncingId === project.id
-                                      ? "启动深扫中…"
-                                      : "确认源码传输并启动 9 阶段深扫"}
-                                  </button>
-                                </div>
-                              )}
-                          </div>
-                        );
-                      })()}
+                      {repoScanEnabled && (phase || url && project.autopilot?.user_status) && (
+                        <p className="ial-muted cp-proj-receipt">
+                          {phase === "deep" ? "已同步本机分析结果。" : project.autopilot?.user_status}
+                        </p>
+                      )}
 
                       <div className="cp-proj-card-actions">
                         <ButtonLink
@@ -914,14 +793,14 @@ export function Projects({
                           </ButtonLink>
                         )}
                         {repoScanEnabled &&
-                          (project.autopilot?.latest_valid_report || project.autopilot?.latest_run || canScan) && (
+                          (history || phase) && (
                             <button
                               type="button"
                               className="ial-button"
                               data-testid={`project-deep-report-${project.id}`}
                               onClick={() => setReportDrawerProject(project)}
                             >
-                              📄 深度架构报告
+                              {phase === "fast" ? "查看项目卡" : phase ? "查看本机分析" : "查看历史报告"}
                             </button>
                           )}
                         {repoScanEnabled && url && (
@@ -972,13 +851,7 @@ export function Projects({
           <ProjectDeepReportDrawer
             projectId={reportDrawerProject.id}
             projectName={reportDrawerProject.name}
-            consentRequired={Boolean(reportDrawerProject.autopilot?.consent_required)}
             onClose={() => setReportDrawerProject(null)}
-            onTriggerRescan={canScanProject(reportDrawerProject) ? () => {
-              const target = reportDrawerProject;
-              setReportDrawerProject(null);
-              handleTriggerAiDeepScan(target);
-            } : undefined}
           />
         )}
 

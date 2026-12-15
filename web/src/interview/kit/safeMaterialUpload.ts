@@ -38,20 +38,3 @@ export async function uploadProjectMaterial<T extends ProjectReceipt = ProjectRe
   requireProjectReceipt(result, true);
   return result;
 }
-
-export async function startProjectScan(projectId: number) {
-  // A cached chat receipt may predate a change of deployment profile.
-  const capabilities = await runtimeApi.capabilities().catch(() => null);
-  if (capabilities?.topology !== "self_hosted") {
-    throw new Error(getLocale() === "en"
-      ? "Deep scans require a verified self-hosted session. No scan was requested."
-      : "仅在确认本机自托管后才能分析源码。本次未提交扫描任务。");
-  }
-  const run = await api.post<{ id: number; project_id: number; status: string }>(
-    `/projects/${projectId}/ai-scan`, { acknowledge_source_transfer: true, mode: "full" },
-  );
-  if (!Number.isSafeInteger(run?.id) || run.id < 1 || run.project_id !== projectId || !run.status) {
-    throw new Error("未收到深度扫描任务回执，请刷新项目库后重试。");
-  }
-  return run;
-}

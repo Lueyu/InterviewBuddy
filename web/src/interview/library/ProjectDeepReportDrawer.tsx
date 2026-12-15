@@ -1,312 +1,218 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { X } from "lucide-react";
 import { api, normalizeError } from "../../api/client";
 import { UnifiedProse } from "../kit/UnifiedProse";
 import { ButtonLink, chatPromptLink, dateText } from "./ui";
 
-export interface AutopilotRunSummary {
-  id: number;
-  status: string;
-  stage?: string | null;
-  coverage_status?: string | null;
-  completed_modules?: number;
-  total_modules?: number;
-  error?: { code?: string; message?: string; recoverable?: boolean } | null;
-  allowed_actions?: string[];
-  report_id?: number | null;
-  updated_at?: string | null;
-}
-
 export interface ProjectAutopilotStatus {
   user_status?: string;
-  enabled?: boolean;
-  consent_required?: boolean;
-  worker?: { online?: boolean; last_seen_at?: string | null };
-  latest_run?: AutopilotRunSummary | null;
-  latest_valid_report?: {
-    id: number;
-    as_of?: string;
-    summary?: string;
-    source_revision?: string | null;
-    coverage_status?: string;
-    freshness?: string;
-  } | null;
-  pending_candidate_count?: number;
-  allowed_actions?: string[];
+  latest_run?: { status: string } | null;
+  latest_valid_report?: { id: number } | null;
 }
 
-interface DeepReportPayload {
+interface Citation {
+  path: string;
+  line_start: number;
+  line_end: number;
+}
+
+interface ProjectReport {
   project_id: number;
-  project: { id: number; name: string; owner?: string; repo?: string; kind?: string };
-  latest_run?: AutopilotRunSummary | null;
   report?: {
-    run_id: number;
     as_of?: string;
     summary?: string;
+    source?: string;
     coverage_status?: string;
     freshness?: string;
     report?: {
-      summary?: string;
-      sections?: Array<{ key?: string; title?: string; body?: string; claim_ids?: string[] }>;
-      claims?: Array<{ id?: string; text?: string; citations?: Array<{ path?: string; start_line?: number; end_line?: number }> }>;
+      sections?: Array<{ key?: string; title?: string; body?: string }>;
+      decisions?: Array<{ title: string; rationale?: string; tradeoff?: string; citations?: Citation[] }>;
+      weak_points?: Array<{ claim: string; followups?: string[]; evidence?: Citation[] }>;
     };
-    source_excerpts?: Array<{
-      path?: string;
-      start_line?: number;
-      end_line?: number;
-      text?: string;
-    }>;
+    source_excerpts?: Array<{ path?: string; start_line?: number; end_line?: number; text?: string }>;
   } | null;
   partial_preview?: {
-    summary?: string;
     modules?: Array<{ name?: string; summary?: string }>;
   } | null;
-  worker?: { online?: boolean };
 }
 
-const STAGE_LABELS: Record<string, string> = {
-  resolve: "解析仓库版本与元数据",
-  manifest: "构建仓库文件清单",
-  plan_modules: "规划核心架构模块",
-  read_source: "精读关键源码文件",
-  module: "逐模块深度源码剖析",
-  reuse_module: "复用未变更模块分析",
-  cross_module: "跨模块调用链与风险交叉验证",
-  explain_section: "撰写分章节架构与取舍报告",
-  report: "汇总校验完整深度报告",
-  candidates: "提炼长期记忆与高难追问题",
-};
-
-export function describeAutopilotStage(stage?: string | null): string {
-  if (!stage) return "准备启动源码分析";
-  return STAGE_LABELS[stage] || stage;
+export function localizeScanSummary(summary: string): string {
+  return summary.replace(
+    /^Fast local scan of .+ at [a-f0-9]{12} \((\d+) files, (\d+) symbols\)\.$/,
+    "本机已扫描 $1 个文件，识别出 $2 个代码符号。",
+  );
 }
 
-export function isAutopilotRunActive(status?: string | null): boolean {
-  return Boolean(status && ["QUEUED", "RUNNING", "WAITING_WORKER", "RETRY_WAIT"].includes(status));
+function Sources({ items }: { items?: Citation[] }) {
+  if (!items?.length) return null;
+  return (
+    <div className="cp-proj-sources" aria-label="本机源码位置">
+      {items.map((ref, i) => (
+        <code key={i}>
+          {ref.path}:L{ref.line_start}{ref.line_end > ref.line_start ? `–L${ref.line_end}` : ""}
+        </code>
+      ))}
+    </div>
+  );
 }
 
 export function ProjectDeepReportDrawer({
   projectId,
   projectName,
-  consentRequired = false,
   onClose,
-  onTriggerRescan,
 }: {
   projectId: number;
   projectName: string;
-  consentRequired?: boolean;
   onClose: () => void;
-  onTriggerRescan?: () => void;
 }) {
-  const [loading, setLoading] = useState(true);
+  const dialog = useRef<HTMLDialogElement>(null);
   const [error, setError] = useState("");
-  const [data, setData] = useState<DeepReportPayload | null>(null);
+  const [data, setData] = useState<ProjectReport | null>(null);
 
   useEffect(() => {
-    let alive = true;
-    const ctrl = typeof AbortController !== "undefined" ? new AbortController() : undefined;
-    setLoading(true);
+    const panel = dialog.current;
+    panel?.showModal();
+    const ctrl = new AbortController();
+    setData(null);
     setError("");
-    void api
-      .get<DeepReportPayload>(`/projects/${projectId}/report`, ctrl?.signal)
+    void api.get<ProjectReport>(`/projects/${projectId}/report`, ctrl.signal)
       .then((res) => {
-        if (!alive) return;
+        if (ctrl.signal.aborted) return;
+        if (res?.project_id !== projectId) throw new Error("未能核对项目归属，请关闭后重试。");
         setData(res);
       })
       .catch((reason) => {
-        if (!alive || ctrl?.signal.aborted) return;
-        const norm = normalizeError(reason);
-        setError(typeof norm === "string" ? norm : norm?.message || "加载深度架构报告失败");
-      })
-      .finally(() => {
-        if (alive) setLoading(false);
+        if (!ctrl.signal.aborted) setError(normalizeError(reason)?.message || "项目报告加载失败");
       });
     return () => {
-      alive = false;
-      ctrl?.abort();
+      ctrl.abort();
+      panel?.close();
     };
   }, [projectId]);
 
-  const sections = data?.report?.report?.sections ?? [];
-  const excerpts = (data?.report?.source_excerpts ?? []).slice(0, 8);
+  const report = data?.project_id === projectId ? data.report : null;
+  const fromCard = report?.source === "card_import";
+  const fast = report?.coverage_status === "FAST";
+  const sections = report?.report?.sections ?? [];
+  const excerpts = (report?.source_excerpts ?? []).slice(0, 8);
+  const decisions = report?.report?.decisions ?? [];
+  const probes = report?.report?.weak_points ?? [];
   const partialModules = data?.partial_preview?.modules ?? [];
-  const latestRun = data?.latest_run;
+  const label = fromCard ? (fast ? "本机快速扫描" : "本机分析") : "历史报告";
 
   return (
-    <div
-      className="cp-drawer-backdrop"
-      role="dialog"
-      aria-modal="true"
-      aria-label={`${projectName} 深度架构与辅导报告`}
+    <dialog
+      className="cp-proj-report"
+      ref={dialog}
+      aria-label={`${projectName} 项目报告`}
       data-testid="project-deep-report-drawer"
+      onCancel={onClose}
       onClick={(event) => {
         if (event.target === event.currentTarget) onClose();
       }}
-      style={{
-        position: "fixed",
-        inset: 0,
-        zIndex: 80,
-        background: "rgba(9, 13, 24, 0.62)",
-        backdropFilter: "blur(6px)",
-        display: "flex",
-        justifyContent: "flex-end",
-      }}
     >
-      <div
-        className="ial-panel"
-        style={{
-          width: "min(780px, 96vw)",
-          height: "100%",
-          margin: 0,
-          borderRadius: 0,
-          overflowY: "auto",
-          display: "flex",
-          flexDirection: "column",
-          gap: 16,
-          padding: 24,
-        }}
-      >
-        <header style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 12 }}>
+      <div className="cp-proj-report-content">
+        <header>
           <div>
-            <h2 style={{ margin: 0 }}>{projectName} · 深度源码架构与辅导报告</h2>
-            {data?.report?.as_of && (
-              <small className="ial-muted cp-tabular">
-                报告生成于 {dateText(data.report.as_of)} · 覆盖状态 {data.report.coverage_status || "COMPLETE"}
-              </small>
-            )}
+            <h2>{projectName}</h2>
+            {report && <span className="ial-muted">
+              {label}{report.as_of ? ` · ${dateText(report.as_of)}` : ""}
+              {report.freshness && report.freshness !== "CURRENT" && " · 请核对版本"}
+            </span>}
           </div>
-          <button type="button" className="ial-button" onClick={onClose} aria-label="关闭深度报告">
-            <X size={15} aria-hidden="true" />
+          <button type="button" className="ial-button" onClick={onClose} aria-label="关闭项目报告">
+            <X size={17} aria-hidden="true" />
           </button>
         </header>
+        {!data && !error && <p role="status">正在读取项目报告…</p>}
+        {error && <p role="alert">{error}</p>}
+        {report?.summary && <UnifiedProse text={localizeScanSummary(report.summary)} allowLinks={false} />}
+        {data && !report && !partialModules.length && (
+          <p>尚未同步项目卡或生成报告。旧版扫描任务已停止，现有项目资料仍可用于练习。</p>
+        )}
 
-        <div className="ial-actions" style={{ flexWrap: "wrap" }}>
+        <div className="ial-actions">
           <ButtonLink to={chatPromptLink(`/grill ${projectName}`, { projectId })} primary>
-            🔥 用 /grill 极限拷打此项目
+            开始项目追问
           </ButtonLink>
-          <ButtonLink
-            to={chatPromptLink(
-              `请基于「${projectName}」的深度架构报告与源码证据，逐层拆解核心模块设计取舍、潜在薄弱点，并给我一套 3 分钟面试高分讲法。`,
-            )}
-          >
-            💬 围绕此项目深度辅导
+          <ButtonLink to={chatPromptLink(
+            `请根据「${projectName}」已同步的证据，梳理核心设计取舍、潜在薄弱点和三分钟面试讲法。请标明缺少依据的部分。`,
+            { projectId },
+          )}>
+            梳理面试讲法
           </ButtonLink>
-          {onTriggerRescan && (
-            <button type="button" className="ial-button" onClick={onTriggerRescan}>
-              {consentRequired || latestRun?.error?.code === "CONSENT_REQUIRED"
-                ? "✓ 确认源码传输并启动 9 阶段深扫"
-                : "↻ 触发全量源码重扫"}
-            </button>
-          )}
         </div>
 
-        {!loading &&
-          !isAutopilotRunActive(latestRun?.status) &&
-          (consentRequired || latestRun?.error?.code === "CONSENT_REQUIRED") &&
-          onTriggerRescan && (
-            <div className="ial-inset" data-testid="drawer-consent-banner">
-              <strong>需要确认源码传输授权</strong>
-              <p className="ial-muted" style={{ margin: "6px 0 10px" }}>
-                9 阶段深度扫描会将仓库核心源码片段发送至你配置的 LLM 以生成架构报告与追问点；未经明确确认不会自动传输源码。
-              </p>
-              <button
-                type="button"
-                className="ial-button ial-primary"
-                data-testid="drawer-consent-deep-scan"
-                onClick={onTriggerRescan}
-              >
-                确认源码传输并启动 9 阶段深扫
-              </button>
-            </div>
-          )}
-
-        {loading && <p className="ial-muted">正在加载项目深度源码报告…</p>}
-        {error && <p role="alert">{error}</p>}
-
-        {!loading && latestRun && isAutopilotRunActive(latestRun.status) && (
-          <div className="ial-inset">
-            <strong>
-              正在深度精读仓库源码 · {describeAutopilotStage(latestRun.stage)}
-              {latestRun.total_modules
-                ? ` (${latestRun.completed_modules ?? 0}/${latestRun.total_modules} 模块)`
-                : ""}
-            </strong>
-            <p className="ial-muted" style={{ marginBottom: 0 }}>
-              后台 Worker 会按模块读取真实代码、验证调用链并生成带代码行号引用的完整报告，期间你可以先预览已完成模块。
-            </p>
-          </div>
-        )}
-
-        {!loading && latestRun?.error?.message && (
-          <div className="ial-inset" role="alert">
-            <strong>最近一次深扫受阻 ({latestRun.error.code || latestRun.status})</strong>
-            <p style={{ marginBottom: 0 }}>{latestRun.error.message}</p>
-          </div>
-        )}
-
-        {!loading && data?.report?.summary && (
-          <section className="ial-inset">
-            <h3 style={{ marginTop: 0 }}>全景架构摘要</h3>
-            <UnifiedProse text={data.report.summary} allowLinks={false} />
+        {decisions.length > 0 && (
+          <section>
+            <h3>设计取舍</h3>
+            {decisions.map((item, i) => (
+              <details key={i}>
+                <summary>{item.title}</summary>
+                {item.rationale && <UnifiedProse text={item.rationale} allowLinks={false} />}
+                {item.tradeoff && <UnifiedProse text={item.tradeoff} allowLinks={false} />}
+                <Sources items={item.citations} />
+              </details>
+            ))}
           </section>
         )}
 
-        {!loading && sections.length > 0 && (
-          <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-            {sections.map((sec, idx) => (
-              <section key={sec.key || idx} className="ial-inset">
-                {sec.title && <h3 style={{ marginTop: 0 }}>{sec.title}</h3>}
-                {sec.body && <UnifiedProse text={sec.body} allowLinks={false} />}
-              </section>
+        {probes.length > 0 && (
+          <section>
+            <h3>{fast ? "源码索引与自查" : "面试追问"}</h3>
+            {probes.map((probe, i) => (
+              <details key={i}>
+                <summary>{probe.claim.replace(/^Symbol (.+) in (.+) handles core logic$/, "源码索引 · $2 中的 $1")}</summary>
+                {probe.followups?.map((q, j) => <UnifiedProse key={j} text={q} allowLinks={false} />)}
+                <Sources items={probe.evidence} />
+              </details>
             ))}
-          </div>
+          </section>
         )}
 
-        {!loading && sections.length === 0 && partialModules.length > 0 && (
-          <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-            <h3>已完成模块预览（深扫进行中）</h3>
+        {sections.map((sec, i) => (
+          <section key={sec.key || i}>
+            {sec.title && <h3>{sec.title}</h3>}
+            {sec.body && <UnifiedProse text={sec.body} allowLinks={false} />}
+          </section>
+        ))}
+
+        {!sections.length && partialModules.length > 0 && (
+          <section>
+            <h3>历史分析中已完成的模块</h3>
             {partialModules.map((mod, idx) => (
-              <section key={mod.name || idx} className="ial-inset">
-                <h4 style={{ marginTop: 0 }}>{mod.name || `模块 #${idx + 1}`}</h4>
+              <details key={idx}>
+                <summary>{mod.name || `模块 ${idx + 1}`}</summary>
                 {mod.summary && <UnifiedProse text={mod.summary} allowLinks={false} />}
-              </section>
+              </details>
             ))}
-          </div>
-        )}
-
-        {!loading && excerpts.length > 0 && (
-          <section className="ial-inset">
-            <h3 style={{ marginTop: 0 }}>真实源码证据摘录 ({excerpts.length})</h3>
-            <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-              {excerpts.map((ex, idx) => (
-                <details key={`${ex.path}:${ex.start_line}:${idx}`}>
-                  <summary className="cp-tabular">
-                    <code>
-                      {ex.path}
-                      {ex.start_line ? `:L${ex.start_line}${ex.end_line ? `-L${ex.end_line}` : ""}` : ""}
-                    </code>
-                  </summary>
-                  {ex.text && (
-                    <pre style={{ overflowX: "auto", fontSize: 12, marginTop: 8 }}>
-                      <code>{ex.text.slice(0, 1200)}</code>
-                    </pre>
-                  )}
-                </details>
-              ))}
-            </div>
           </section>
         )}
 
-        {!loading && !error && !data?.report && partialModules.length === 0 && !isAutopilotRunActive(latestRun?.status) && (
-          <div className="ial-inset">
-            <p style={{ margin: 0 }}>
-              该项目尚未生成完整的 9 阶段源码深度报告。点击上方「触发全量源码重扫」即可让后台 Worker 拉取仓库目录树、逐模块精读代码并生成架构辅导报告。
-            </p>
-          </div>
+        {excerpts.length > 0 && (
+          <section>
+            <h3>源码摘录</h3>
+            {excerpts.map((ex, idx) => (
+              <details key={idx}>
+                <summary>
+                  <code>
+                    {ex.path}{ex.start_line ? `:L${ex.start_line}` : ""}{ex.end_line ? `–L${ex.end_line}` : ""}
+                  </code>
+                </summary>
+                {ex.text && <pre><code>{ex.text.slice(0, 1200)}</code></pre>}
+              </details>
+            ))}
+          </section>
         )}
+
+        <details className="cp-proj-research">
+          <summary>如何在本机分析源码</summary>
+          <p>在配对电脑上用 <code>interviewbuddy model setup</code> 配置模型。分析会把代码片段发给所选模型服务。</p>
+          <p>在仓库目录运行以下命令，确认上传后再打开项目库查看结果。</p>
+          <code>interviewbuddy research . --deep --push</code>
+        </details>
       </div>
-    </div>
+    </dialog>
   );
 }
 

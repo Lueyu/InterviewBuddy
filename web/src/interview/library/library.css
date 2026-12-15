@@ -1909,6 +1909,111 @@
   color: var(--cp-text-secondary);
 }
 
+.interview-app .cp-proj-receipt {
+  margin: 0;
+  font-size: .78rem;
+  line-height: 1.5;
+}
+
+.ial-page .cp-proj-report {
+  --report-gap: clamp(12px, 2vw, 20px);
+  margin: 0 0 0 auto;
+  padding: 0;
+  border: 0;
+  width: min(100%, 46rem);
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  overflow: hidden;
+  background: var(--cp-surface-card);
+  color: var(--cp-text-primary);
+  font: inherit;
+}
+
+.ial-page .cp-proj-report::backdrop {
+  background: rgb(10 13 17 / 63%);
+}
+
+.ial-page .cp-proj-report-content {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: var(--report-gap);
+  height: 100%;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-inline: max(var(--report-gap), env(safe-area-inset-left)) max(var(--report-gap), env(safe-area-inset-right));
+  padding-bottom: max(var(--report-gap), env(safe-area-inset-bottom));
+  scroll-padding-top: 6rem;
+  font-size: var(--cp-reading-size, .875rem);
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.ial-page .cp-proj-report-content > * {
+  flex: none;
+  min-width: 0;
+}
+
+.ial-page .cp-proj-report-content > header {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--cp-surface-card);
+  border-bottom: 1px solid var(--cp-border-subtle);
+  padding-block: max(8px, env(safe-area-inset-top)) 8px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  font-size: .78rem;
+}
+
+.ial-page .cp-proj-report-content > header .ial-button {
+  flex: 0 0 44px;
+  height: 44px;
+}
+
+.ial-page .cp-proj-report h2,
+.ial-page .cp-proj-report h3 {
+  margin: 0;
+  font-size: var(--cp-section-title-size, 1rem);
+  line-height: 1.4;
+}
+
+.ial-page .cp-proj-report summary {
+  cursor: pointer;
+  padding-block: 10px;
+  min-height: 42px;
+}
+
+.ial-page .cp-proj-report details {
+  border-bottom: 1px solid var(--cp-border-subtle);
+}
+
+.ial-page .cp-proj-report details p {
+  margin-block: 0 8px;
+}
+
+.ial-page .cp-proj-report pre {
+  max-width: 100%;
+  overflow: auto;
+}
+
+.ial-page .cp-proj-report code {
+  font-size: .92em;
+  overflow-wrap: anywhere;
+}
+
+.ial-page .cp-proj-sources {
+  display: grid;
+  gap: 4px;
+  padding: 8px;
+  margin-bottom: 10px;
+  border-radius: 6px;
+  background: var(--cp-surface-recessed);
+}
+
 .interview-app .cp-proj-card-actions {
   display: flex;
   align-items: center;
