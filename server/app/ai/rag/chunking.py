@@ -11,6 +11,7 @@ import re
 from typing import Any, Literal
 
 from app.ai.rag.knowledge_indexer import build_small_to_big_chunks
+from app.ai.rag.knowledge_indexer.tokenizer import CHUNKER_VERSION
 
 RetrievalMode = Literal["lexical", "bm25_only", "chunked_bm25", "dense_only", "hybrid_rrf", "hybrid_rrf_rerank"]
 DEFAULT_RETRIEVAL_MODE: RetrievalMode = "hybrid_rrf_rerank"

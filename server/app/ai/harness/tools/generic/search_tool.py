@@ -392,7 +392,10 @@ async def web_search_tool(
 
 SEARCH_KNOWLEDGE_SPEC = AgentToolSpec(
     name="search_knowledge",
-    description="Hybrid search across workspace uploaded knowledge documents, question bank, and study notes (returns UNTRUSTED_SOURCE_V1).",
+    description=(
+        "Hybrid search across workspace uploaded knowledge documents, question bank, and study notes (returns UNTRUSTED_SOURCE_V1). "
+        "For multi-entity comparisons or cross-document compound questions, decompose into 2-3 concise queries and invoke search_knowledge / search_bank in parallel."
+    ),
     args_model=SearchKnowledgeArgs,
     side_effect_level="READ_ONLY",
     handler=search_knowledge_tool,

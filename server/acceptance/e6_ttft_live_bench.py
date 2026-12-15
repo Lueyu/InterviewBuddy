@@ -824,6 +824,7 @@ async def _run_baseline_serial(
             include_debug=False,
             top_k_docs=5,
             allow_llm_rewrite=False,
+            bypass_cache=True,
         )
         rag_ms = round((time.perf_counter() - t_rag0) * 1000.0, 2)
         knowledge_ms = round(legacy_sync_ms + rag_ms, 2)
@@ -897,6 +898,7 @@ async def _run_candidate_parallel(
                 include_debug=False,
                 top_k_docs=5,
                 allow_llm_rewrite=False,
+                bypass_cache=True,
             )
             dirty_counts["knowledge"] = len(sub.new) + len(sub.dirty) + len(sub.deleted)
         branch_ms["knowledge_ms"] = round((time.perf_counter() - t0) * 1000.0, 2)

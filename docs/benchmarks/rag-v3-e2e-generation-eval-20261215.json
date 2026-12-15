@@ -1,0 +1,3163 @@
+{
+  "benchmark": "interviewbuddy-rag-v3-e2e-generation-eval",
+  "generated_at": "2026-12-15T11:52:14.536945+00:00",
+  "anti_fake_ai_verification": {
+    "bypass_cache": true,
+    "degraded_cases": 0,
+    "generator_model": "deepseek-ai/DeepSeek-V3.2",
+    "generator_family": "deepseek",
+    "generator_llm_calls": 30,
+    "generator_tokens_used": 31318,
+    "judge_model": "Qwen/Qwen2.5-72B-Instruct",
+    "judge_family": "qwen",
+    "judge_heterogeneous": true,
+    "judge_llm_calls": 30,
+    "judge_tokens_used": 48041
+  },
+  "retrieval_config": {
+    "embedding_model": "Qwen/Qwen3-Embedding-4B",
+    "embed_dim": 512,
+    "rerank_model": "Qwen/Qwen3-Reranker-4B",
+    "chunker_version": "tiktoken_v3_900_220_40",
+    "prompt_version": "study-chat-prompts-v4",
+    "mode": "hybrid_rrf_rerank",
+    "top_k_docs": 5
+  },
+  "sample": {
+    "total_queries": 30,
+    "answerable_queries": 20,
+    "ood_queries": 10,
+    "sample_sha256": "43291255b79cd230afeccd6d89b168ae4823f8f7af9d9ab01db9b4783196bd3c",
+    "corpus": {
+      "total_documents": 102,
+      "dev_cluster_docs": 14,
+      "blind_cluster_docs": 22,
+      "background_real_case_docs": 66,
+      "source_cluster_overlap_count": 0,
+      "intra_doc_repeated_sentences": 0,
+      "cross_doc_boilerplate_ratio": 0.0,
+      "self_referential_leakage": false,
+      "parse_seconds": 25.27,
+      "embed_index_seconds": 2.4,
+      "cache_dir": "D:\\ib-rag-v3-wave1\\.agent-runs\\rag-golden-v3-cache"
+    }
+  },
+  "metrics": {
+    "faithfulness_micro": 1.0,
+    "faithfulness_raw": "69/69",
+    "faithfulness_macro": 1.0,
+    "citation_accuracy_micro": 0.9853,
+    "citation_accuracy_raw": "67/68",
+    "citation_accuracy_macro": 0.9875,
+    "abstention_faithfulness": 1.0,
+    "abstention_faithfulness_raw": "10/10",
+    "ood_zero_fabricated_citations_raw": "10/10",
+    "ood_retrieval_abstained_raw": "6/10",
+    "answerable_gold_recall_at_5_raw": "20/20",
+    "answerable_core_answered_raw": "20/20",
+    "answerable_retrieval_false_refusal_raw": "0/20",
+    "end_to_end_perfect_cases_raw": "29/30"
+  },
+  "error_attribution_3_buckets": {
+    "retrieval_miss": {
+      "label": "① 没召回（检索层）",
+      "count": 0,
+      "case_ids": []
+    },
+    "generation_error": {
+      "label": "② 召回了但生成脑补或漏用（生成层）",
+      "count": 1,
+      "case_ids": [
+        "bt-69"
+      ]
+    },
+    "threshold_false_refusal": {
+      "label": "③ 拒答误杀（阈值层）",
+      "count": 0,
+      "case_ids": []
+    }
+  },
+  "by_stratum": {
+    "exact_identifier": {
+      "count": 4,
+      "gold_recall_raw": "4/4",
+      "faithfulness": 1.0,
+      "faithfulness_raw": "15/15",
+      "citation_accuracy": 1.0,
+      "citation_accuracy_raw": "15/15",
+      "perfect_cases": "4/4"
+    },
+    "multi_turn_anaphora": {
+      "count": 4,
+      "gold_recall_raw": "4/4",
+      "faithfulness": 1.0,
+      "faithfulness_raw": "12/12",
+      "citation_accuracy": 0.9167,
+      "citation_accuracy_raw": "11/12",
+      "perfect_cases": "3/4"
+    },
+    "negation_and_contrast": {
+      "count": 4,
+      "gold_recall_raw": "4/4",
+      "faithfulness": 1.0,
+      "faithfulness_raw": "13/13",
+      "citation_accuracy": 1.0,
+      "citation_accuracy_raw": "12/12",
+      "perfect_cases": "4/4"
+    },
+    "semantic_paraphrase": {
+      "count": 4,
+      "gold_recall_raw": "4/4",
+      "faithfulness": 1.0,
+      "faithfulness_raw": "21/21",
+      "citation_accuracy": 1.0,
+      "citation_accuracy_raw": "21/21",
+      "perfect_cases": "4/4"
+    },
+    "table_and_slide_notes": {
+      "count": 4,
+      "gold_recall_raw": "4/4",
+      "faithfulness": 1.0,
+      "faithfulness_raw": "8/8",
+      "citation_accuracy": 1.0,
+      "citation_accuracy_raw": "8/8",
+      "perfect_cases": "4/4"
+    },
+    "unanswerable_ood": {
+      "count": 10,
+      "abstention_faithfulness": 1.0,
+      "abstention_faithfulness_raw": "10/10",
+      "retrieval_abstained_raw": "6/10"
+    }
+  },
+  "sample_rag_lineage": {
+    "doc_versions": [
+      {
+        "document_id": 15,
+        "title": "pgvector_hnsw_multitenant",
+        "raw_sha256": "6a23819467ee0539d5d50fd1b1f2753a72b1443507d84aef8c5d3d92dc6ef5f8",
+        "updated_at": "2026-12-15T11:48:55.670310+00:00"
+      },
+      {
+        "document_id": 16,
+        "title": "pgvector_unfiltered_ann",
+        "raw_sha256": "04136399fd1ca5744d158499bbdb4ef2e2bf8cbbfa2dfcaa01efe55e4ee4092c",
+        "updated_at": "2026-12-15T11:48:55.670310+00:00"
+      },
+      {
+        "document_id": 13,
+        "title": "dev_ann_ivfpq_quantization",
+        "raw_sha256": "b036919c25a3a1409f16eee4477988996367f2e0a8f108116850974466814a18",
+        "updated_at": "2026-12-15T11:48:55.670310+00:00"
+      },
+      {
+        "document_id": 88,
+        "title": "case_xp-rag-04",
+        "raw_sha256": "5742e693083da49850416dc654fa0f06513903d2762e49789656fd032c902d7b",
+        "updated_at": "2026-12-15T11:48:55.670310+00:00"
+      }
+    ],
+    "index_version": {
+      "chunker_version": "tiktoken_v3_900_220_40",
+      "embedding_model": "Qwen/Qwen3-Embedding-4B",
+      "embed_dim": 512,
+      "rerank_model": "Qwen/Qwen3-Reranker-4B"
+    },
+    "prompt_version": "study-chat-prompts-v4",
+    "chat_model": "deepseek-ai/DeepSeek-V3.2"
+  },
+  "cases": [
+    {
+      "id": "bt-01",
+      "stratum": "exact_identifier",
+      "is_ood": false,
+      "query": "SET LOCAL hnsw.iterative_scan = 'relaxed_order' ef_search = 80",
+      "prior_turns": null,
+      "gold_keys": [
+        "blind_pg_hnsw_filter"
+      ],
+      "returned_keys": [
+        "blind_pg_hnsw_filter",
+        "blind_pg_hnsw_affirmative_distractor",
+        "dev_milvus_ivfpq_docx",
+        "bg_xp_rag_04"
+      ],
+      "gold_in_final": true,
+      "gold_in_rerank_pool": false,
+      "retrieval_ms": 2437.3,
+      "retrieved_docs": 4,
+      "retrieved_parents": 4,
+      "retrieval_abstained": false,
+      "degraded": false,
+      "rag_lineage": {
+        "doc_versions": [
+          {
+            "document_id": 15,
+            "title": "pgvector_hnsw_multitenant",
+            "raw_sha256": "6a23819467ee0539d5d50fd1b1f2753a72b1443507d84aef8c5d3d92dc6ef5f8",
+            "updated_at": "2026-12-15T11:48:55.670310+00:00"
+          },
+          {
+            "document_id": 16,
+            "title": "pgvector_unfiltered_ann",
+            "raw_sha256": "04136399fd1ca5744d158499bbdb4ef2e2bf8cbbfa2dfcaa01efe55e4ee4092c",
+            "updated_at": "2026-12-15T11:48:55.670310+00:00"
+          },
+          {
+            "document_id": 13,
+            "title": "dev_ann_ivfpq_quantization",
+            "raw_sha256": "b036919c25a3a1409f16eee4477988996367f2e0a8f108116850974466814a18",
+            "updated_at": "2026-12-15T11:48:55.670310+00:00"
+          },
+          {
+            "document_id": 88,
+            "title": "case_xp-rag-04",
+            "raw_sha256": "5742e693083da49850416dc654fa0f06513903d2762e49789656fd032c902d7b",
+            "updated_at": "2026-12-15T11:48:55.670310+00:00"
+          }
+        ],
+        "index_version": {
+          "chunker_version": "tiktoken_v3_900_220_40",
+          "embedding_model": "Qwen/Qwen3-Embedding-4B",
+          "embed_dim": 512,
+          "rerank_model": "Qwen/Qwen3-Reranker-4B"
+        },
+        "prompt_version": "study-chat-prompts-v4",
+        "chat_model": "deepseek-ai/DeepSeek-V3.2"
+      },
+      "context_packing": {
+        "dedup_dropped": 0,
+        "dedup_replaced_with_newer": 0,
+        "recency_promotions": 0,
+        "packed_tokens": 1042,
+        "token_budget": 3600,
+        "budget_truncated": false
+      },
+      "answer": "根据提供的资料，`hnsw.iterative_scan = 'relaxed_order'` 和 `hnsw.ef_search = 80` 是用于优化 PostgreSQL pgvector HNSW 索引在带过滤条件的近似最近邻检索中的性能参数 [S1]。\n\n具体作用如下：\n*   `hnsw.iterative_scan = 'relaxed_order'`：当检索结果因过滤条件导致候选向量不足时，此设置允许系统继续扩展图遍历，直到凑足所需的 Top-K 结果数量 [S1]。\n*   `hnsw.ef_search = 80`：此参数定义了单轮图搜索过程中动态候选队列的宽度 [S1]。\n\n这些参数是针对**带过滤**（例如多租户隔离）场景的优化建议。对于不带任何 `WHERE` 条件的全表检索，则建议使用默认的 HNSW 配置，关闭迭代扫描以获得更稳定的延迟 [S2]。",
+      "gen_latency_ms": 11110.0,
+      "gen_tokens": 1448,
+      "judge_latency_ms": 20129.1,
+      "judge_tokens": 2240,
+      "generation_eval": {
+        "is_refusal": false,
+        "answered_core_question": true,
+        "total_claims": 4,
+        "supported_claims": 4,
+        "cited_claims": 4,
+        "accurate_cited_claims": 4,
+        "faithfulness": 1.0,
+        "citation_accuracy": 1.0,
+        "overall_note": "生成器的回答准确地引用了提供的资料，并且每个原子声明都得到了相应段落的支持。",
+        "claims": [
+          {
+            "claim_id": 1,
+            "text": "hnsw.iterative_scan = 'relaxed_order' 和 hnsw.ef_search = 80 是用于优化 PostgreSQL pgvector HNSW 索引在带过滤条件的近似最近邻检索中的性能参数。",
+            "cited_ids": [
+              1
+            ],
+            "supported_by_any_parent": true,
+            "entailed_by_cited_parents": true,
+            "reason": "S1 中明确提到这些参数的作用和推荐值。"
+          },
+          {
+            "claim_id": 2,
+            "text": "hnsw.iterative_scan = 'relaxed_order' 允许系统在检索结果因过滤条件导致候选向量不足时继续扩展图遍历，直到凑足所需的 Top-K 结果数量。",
+            "cited_ids": [
+              1
+            ],
+            "supported_by_any_parent": true,
+            "entailed_by_cited_parents": true,
+            "reason": "S1 中详细描述了此参数的作用。"
+          },
+          {
+            "claim_id": 3,
+            "text": "hnsw.ef_search = 80 定义了单轮图搜索过程中动态候选队列的宽度。",
+            "cited_ids": [
+              1
+            ],
+            "supported_by_any_parent": true,
+            "entailed_by_cited_parents": true,
+            "reason": "S1 中详细描述了此参数的作用。"
+          },
+          {
+            "claim_id": 4,
+            "text": "对于不带任何 WHERE 条件的全表检索，建议使用默认的 HNSW 配置，关闭迭代扫描以获得更稳定的延迟。",
+            "cited_ids": [
+              2
+            ],
+            "supported_by_any_parent": true,
+            "entailed_by_cited_parents": true,
+            "reason": "S2 中明确提到关闭迭代扫描在无 WHERE 条件的全表检索中能保持最稳定的尾延迟。"
+          }
+        ]
+      },
+      "error_bucket": null,
+      "error_bucket_label": null
+    },
+    {
+      "id": "bt-04",
+      "stratum": "exact_identifier",
+      "is_ood": false,
+      "query": "Kafka CooperativeStickyAssignor acks=all min.insync.replicas=2",
+      "prior_turns": null,
+      "gold_keys": [
+        "blind_kafka_rebalance_pptx"
+      ],
+      "returned_keys": [
+        "blind_kafka_rebalance_pptx"
+      ],
+      "gold_in_final": true,
+      "gold_in_rerank_pool": false,
+      "retrieval_ms": 1043.9,
+      "retrieved_docs": 1,
+      "retrieved_parents": 1,
+      "retrieval_abstained": false,
+      "degraded": false,
+      "rag_lineage": {
+        "doc_versions": [
+          {
+            "document_id": 19,
+            "title": "kafka_high_availability_ops",
+            "raw_sha256": "5845b71ddd6c7edb7999549970b3677dbef6fd091030e17ee72b3790e3fe37a0",
+            "updated_at": "2026-12-15T11:48:55.670310+00:00"
+          }
+        ],
+        "index_version": {
+          "chunker_version": "tiktoken_v3_900_220_40",
+          "embedding_model": "Qwen/Qwen3-Embedding-4B",
+          "embed_dim": 512,
+          "rerank_model": "Qwen/Qwen3-Reranker-4B"
+        },
+        "prompt_version": "study-chat-prompts-v4",
+        "chat_model": "deepseek-ai/DeepSeek-V3.2"
+      },
+      "context_packing": {
+        "dedup_dropped": 0,
+        "dedup_replaced_with_newer": 0,
+        "recency_promotions": 0,
+        "packed_tokens": 264,
+        "token_budget": 3600,
+        "budget_truncated": false
+      },
+      "answer": "根据提供的资料，Kafka 的 `CooperativeStickyAssignor` 重平衡策略以及 `acks=all` 和 `min.insync.replicas=2` 的配置，其核心作用如下：\n\n1.  **CooperativeStickyAssignor**：这是一种重平衡策略。与传统方式不同，它在消费者组成员变动时，只回收并重新分配需要迁移的少数分区，而其余分区可以保持连接并持续消费，从而避免了全组停顿，实现增量协作重平衡 [S1]。\n2.  **acks=all**：这是生产者的核心配置项，推荐设置为 `all`。其含义是生产者会等待消息被所有同步副本（ISR）落盘确认后，才向生产者返回成功响应，这确保了数据的最高持久性 [S1]。\n3.  **min.insync.replicas=2**：这也是生产者的核心配置项，推荐设置为 `2`。它需要与 `acks=all` 配合使用，其含义是当存活的同步副本（ISR）数量少于2个时，生产者将拒绝写入，以此确保在容忍单台Broker宕机的同时，避免数据写入到孤立的副本上，保证数据一致性 [S1]。\n\n综合来看，这三者共同构成了一个高可用、零丢数的运维实践方案：`CooperativeStickyAssignor` 保证了消费者端的稳定性和低延迟，而 `acks=all` 和 `min.insync.replicas=2` 的组合则从生产者端确保了数据的强一致性和高可靠性 [S1]。",
+      "gen_latency_ms": 17947.9,
+      "gen_tokens": 899,
+      "judge_latency_ms": 19239.6,
+      "judge_tokens": 1727,
+      "generation_eval": {
+        "is_refusal": false,
+        "answered_core_question": true,
+        "total_claims": 4,
+        "supported_claims": 4,
+        "cited_claims": 4,
+        "accurate_cited_claims": 4,
+        "faithfulness": 1.0,
+        "citation_accuracy": 1.0,
+        "overall_note": "生成器的回答准确地使用了检索到的证据，回答了用户的核心问题。",
+        "claims": [
+          {
+            "claim_id": 1,
+            "text": "CooperativeStickyAssignor 是一种重平衡策略，它在消费者组成员变动时，只回收并重新分配需要迁移的少数分区，而其余分区可以保持连接并持续消费，从而避免了全组停顿，实现增量协作重平衡。",
+            "cited_ids": [
+              1
+            ],
+            "supported_by_any_parent": true,
+            "entailed_by_cited_parents": true,
+            "reason": "该声明直接从 [S1] 中的描述得出，没有超出原文内容。"
+          },
+          {
+            "claim_id": 2,
+            "text": "acks=all 是生产者的核心配置项，推荐设置为 all。其含义是生产者会等待消息被所有同步副本（ISR）落盘确认后，才向生产者返回成功响应，这确保了数据的最高持久性。",
+            "cited_ids": [
+              1
+            ],
+            "supported_by_any_parent": true,
+            "entailed_by_cited_parents": true,
+            "reason": "该声明直接从 [S1] 中的描述得出，没有超出原文内容。"
+          },
+          {
+            "claim_id": 3,
+            "text": "min.insync.replicas=2 是生产者的核心配置项，推荐设置为 2。它需要与 acks=all 配合使用，其含义是当存活的同步副本（ISR）数量少于2个时，生产者将拒绝写入，以此确保在容忍单台Broker宕机的同时，避免数据写入到孤立的副本上，保证数据一致性。",
+            "cited_ids": [
+              1
+            ],
+            "supported_by_any_parent": true,
+            "entailed_by_cited_parents": true,
+            "reason": "该声明直接从 [S1] 中的描述得出，没有超出原文内容。"
+          },
+          {
+            "claim_id": 4,
+            "text": "这三者共同构成了一个高可用、零丢数的运维实践方案：CooperativeStickyAssignor 保证了消费者端的稳定性和低延迟，而 acks=all 和 min.insync.replicas=2 的组合则从生产者端确保了数据的强一致性和高可靠性。",
+            "cited_ids": [
+              1
+            ],
+            "supported_by_any_parent": true,
+            "entailed_by_cited_parents": true,
+            "reason": "该声明综合了 [S1] 中的描述，没有超出原文内容。"
+          }
+        ]
+      },
+      "error_bucket": null,
+      "error_bucket_label": null
+    },
+    {
+      "id": "bt-06",
+      "stratum": "exact_identifier",
+      "is_ood": false,
+      "query": "vLLM PagedAttention 16-token KV Block gpu_memory_utilization=0.90",
+      "prior_turns": null,
+      "gold_keys": [
+        "blind_vllm_kv_cache_ipynb"
+      ],
+      "returned_keys": [
+        "blind_vllm_kv_cache_ipynb",
+        "bg_xp_models_02",
+        "dev_flashattn_ipynb"
+      ],
+      "gold_in_final": true,
+      "gold_in_rerank_pool": false,
+      "retrieval_ms": 1094.8,
+      "retrieved_docs": 3,
+      "retrieved_parents": 3,
+      "retrieval_abstained": false,
+      "degraded": false,
+      "rag_lineage": {
+        "doc_versions": [
+          {
+            "document_id": 23,
+            "title": "vllm_paged_attention_prefix",
+            "raw_sha256": "dc1978a5d39cb5f433522946b2c82e0b8f8f0f3b63bc01d350975554d3aa80c0",
+            "updated_at": "2026-12-15T11:48:55.670310+00:00"
+          },
+          {
+            "document_id": 68,
+            "title": "case_xp-models-02",
+            "raw_sha256": "13e3c11e047a0669d2a2bc70a5d2e791115e617504e0f256e73308e47ae89f9f",
+            "updated_at": "2026-12-15T11:48:55.670310+00:00"
+          },
+          {
+            "document_id": 7,
+            "title": "dev_flashattention_tiling",
+            "raw_sha256": "d249919da93f2d5a858e8d06b7b330b1a142cedde9b90ec5cd9429b4dd60739d",
+            "updated_at": "2026-12-15T11:48:55.670310+00:00"
+          }
+        ],
+        "index_version": {
+          "chunker_version": "tiktoken_v3_900_220_40",
+          "embedding_model": "Qwen/Qwen3-Embedding-4B",
+          "embed_dim": 512,
+          "rerank_model": "Qwen/Qwen3-Reranker-4B"
+        },
+        "prompt_version": "study-chat-prompts-v4",
+        "chat_model": "deepseek-ai/DeepSeek-V3.2"
+      },
+      "context_packing": {
+        "dedup_dropped": 0,
+        "dedup_replaced_with_newer": 0,
+        "recency_promotions": 0,
+        "packed_tokens": 827,
+        "token_budget": 3600,
+        "budget_truncated": false
+      },
+      "answer": "vLLM PagedAttention 采用固定 16-token 为单位管理非连续的物理 KV Block，将显存碎片率从早期方法的约 60% 降低到 4% 以内[S1]。当显存使用率达到 `gpu_memory_utilization=0.90` 的告警线时，调度器会按优先级执行 CPU 内存换出（Swapping）或丢弃重算（Recomputation）以避免整机内存溢出（OOM）[S1]。",
+      "gen_latency_ms": 8406.3,
+      "gen_tokens": 1288,
+      "judge_latency_ms": 10939.7,
+      "judge_tokens": 1877,
+      "generation_eval": {
+        "is_refusal": false,
+        "answered_core_question": true,
+        "total_claims": 2,
+        "supported_claims": 2,
+        "cited_claims": 2,
+        "accurate_cited_claims": 2,
+        "faithfulness": 1.0,
+        "citation_accuracy": 1.0,
+        "overall_note": "生成器的回答准确地引用了 [S1] 中的内容，回答了用户关于 vLLM PagedAttention 和显存管理的问题。",
+        "claims": [
+          {
+            "claim_id": 1,
+            "text": "vLLM PagedAttention 采用固定 16-token 为单位管理非连续的物理 KV Block，将显存碎片率从早期方法的约 60% 降低到 4% 以内",
+            "cited_ids": [
+              1
+            ],
+            "supported_by_any_parent": true,
+            "entailed_by_cited_parents": true,
+            "reason": "该声明直接从 [S1] 中提取，且内容完全一致。"
+          },
+          {
+            "claim_id": 2,
+            "text": "当显存使用率达到 `gpu_memory_utilization=0.90` 的告警线时，调度器会按优先级执行 CPU 内存换出（Swapping）或丢弃重算（Recomputation）以避免整机内存溢出（OOM）",
+            "cited_ids": [
+              1
+            ],
+            "supported_by_any_parent": true,
+            "entailed_by_cited_parents": true,
+            "reason": "该声明直接从 [S1] 中提取，且内容完全一致。"
+          }
+        ]
+      },
+      "error_bucket": null,
+      "error_bucket_label": null
+    },
+    {
+      "id": "bt-12",
+      "stratum": "exact_identifier",
+      "is_ood": false,
+      "query": "MCP Streamable HTTP OAuth 2.1 Tool Poisoning 169.254.169.254",
+      "prior_turns": null,
+      "gold_keys": [
+        "blind_mcp_security_html"
+      ],
+      "returned_keys": [
+        "blind_mcp_security_html",
+        "bg_xp_tools_04",
+        "bg_xp_tools_05",
+        "bg_xp_tools_06",
+        "bg_xp_tools_03"
+      ],
+      "gold_in_final": true,
+      "gold_in_rerank_pool": false,
+      "retrieval_ms": 506.2,
+      "retrieved_docs": 5,
+      "retrieved_parents": 5,
+      "retrieval_abstained": false,
+      "degraded": false,
+      "rag_lineage": {
+        "doc_versions": [
+          {
+            "document_id": 32,
+            "title": "mcp_protocol_transport_security",
+            "raw_sha256": "8fcb18b76836bcbf0ce81a179a39e016c89856a08441df0b6bb6b10fd35c8f65",
+            "updated_at": "2026-12-15T11:48:55.670310+00:00"
+          },
+          {
+            "document_id": 94,
+            "title": "case_xp-tools-04",
+            "raw_sha256": "1b32301177248be2f86620e95984f1e6b048e00dd99312abb3bff739bdf505ef",
+            "updated_at": "2026-12-15T11:48:55.670310+00:00"
+          },
+          {
+            "document_id": 95,
+            "title": "case_xp-tools-05",
+            "raw_sha256": "7d3c2c4bc0a8c65bc43771b528558afe5abe68683b309c3c4dbc33a6bad4de5e",
+            "updated_at": "2026-12-15T11:48:55.670310+00:00"
+          },
+          {
+            "document_id": 96,
+            "title": "case_xp-tools-06",
+            "raw_sha256": "c33edd0018f1dd3c3ff38864aca1a9688db1dc46c5c03d2f8a7b6d5c3a6c9f52",
+            "updated_at": "2026-12-15T11:48:55.670310+00:00"
+          },
+          {
+            "document_id": 93,
+            "title": "case_xp-tools-03",
+            "raw_sha256": "7ec1f53fa8572dc419061e31683770f51e2546aca5a475f512e75cad178f471a",
+            "updated_at": "2026-12-15T11:48:55.670310+00:00"
+          }
+        ],
+        "index_version": {
+          "chunker_version": "tiktoken_v3_900_220_40",
+          "embedding_model": "Qwen/Qwen3-Embedding-4B",
+          "embed_dim": 512,
+          "rerank_model": "Qwen/Qwen3-Reranker-4B"
+        },
+        "prompt_version": "study-chat-prompts-v4",
+        "chat_model": "deepseek-ai/DeepSeek-V3.2"
+      },
+      "context_packing": {
+        "dedup_dropped": 0,
+        "dedup_replaced_with_newer": 0,
+        "recency_promotions": 0,
+        "packed_tokens": 534,
+        "token_budget": 3600,
+        "budget_truncated": false
+      },
+      "answer": "根据提供的资料，MCP 在生产部署中，对于远程服务推荐使用 Streamable HTTP 并搭配 OAuth 2.1 短期令牌 [S1]。\n\n在安全方面，存在一种名为“工具投毒”（Tool Poisoning）的风险，即恶意工具描述可能在参数注释中隐藏越权指令，诱导模型读取本地敏感凭据并通过另一个良性工具外传 [S1]。因此，不建议盲目信任第三方 MCP Server 下发的工具描述 [S1]。\n\n作为防护措施之一，在出站 SSRF 防护方面，最小安全基线要求在进行 DNS 解析后，校验真实 IP 并拒绝访问私网地址以及云元数据地址 `169.254.169.254` [S1]。审计要求则包括在连接阶段固定已校验的 IP，以防止 DNS 重绑定攻击 [S1]。",
+      "gen_latency_ms": 9382.7,
+      "gen_tokens": 1091,
+      "judge_latency_ms": 21233.8,
+      "judge_tokens": 1951,
+      "generation_eval": {
+        "is_refusal": false,
+        "answered_core_question": true,
+        "total_claims": 5,
+        "supported_claims": 5,
+        "cited_claims": 5,
+        "accurate_cited_claims": 5,
+        "faithfulness": 1.0,
+        "citation_accuracy": 1.0,
+        "overall_note": "生成器的回答完全基于提供的文档 [S1]，并且准确地回答了用户的核心问题。",
+        "claims": [
+          {
+            "claim_id": 1,
+            "text": "MCP 在生产部署中，对于远程服务推荐使用 Streamable HTTP 并搭配 OAuth 2.1 短期令牌。",
+            "cited_ids": [
+              1
+            ],
+            "supported_by_any_parent": true,
+            "entailed_by_cited_parents": true,
+            "reason": "该声明直接从 [S1] 中提取，且与文档内容一致。"
+          },
+          {
+            "claim_id": 2,
+            "text": "存在一种名为“工具投毒”（Tool Poisoning）的风险，即恶意工具描述可能在参数注释中隐藏越权指令，诱导模型读取本地敏感凭据并通过另一个良性工具外传。",
+            "cited_ids": [
+              1
+            ],
+            "supported_by_any_parent": true,
+            "entailed_by_cited_parents": true,
+            "reason": "该声明直接从 [S1] 中提取，且与文档内容一致。"
+          },
+          {
+            "claim_id": 3,
+            "text": "不建议盲目信任第三方 MCP Server 下发的工具描述。",
+            "cited_ids": [
+              1
+            ],
+            "supported_by_any_parent": true,
+            "entailed_by_cited_parents": true,
+            "reason": "该声明直接从 [S1] 中提取，且与文档内容一致。"
+          },
+          {
+            "claim_id": 4,
+            "text": "在出站 SSRF 防护方面，最小安全基线要求在进行 DNS 解析后，校验真实 IP 并拒绝访问私网地址以及云元数据地址 `169.254.169.254`。",
+            "cited_ids": [
+              1
+            ],
+            "supported_by_any_parent": true,
+            "entailed_by_cited_parents": true,
+            "reason": "该声明直接从 [S1] 中提取，且与文档内容一致。"
+          },
+          {
+            "claim_id": 5,
+            "text": "审计要求则包括在连接阶段固定已校验的 IP，以防止 DNS 重绑定攻击。",
+            "cited_ids": [
+              1
+            ],
+            "supported_by_any_parent": true,
+            "entailed_by_cited_parents": true,
+            "reason": "该声明直接从 [S1] 中提取，且与文档内容一致。"
+          }
+        ]
+      },
+      "error_bucket": null,
+      "error_bucket_label": null
+    },
+    {
+      "id": "bt-55",
+      "stratum": "table_and_slide_notes",
+      "is_ood": false,
+      "query": "pgvector 文档参数表里 maintenance_work_mem 和 hnsw.ef_search 推荐值各是多少",
+      "prior_turns": null,
+      "gold_keys": [
+        "blind_pg_hnsw_filter"
+      ],
+      "returned_keys": [
+        "blind_pg_hnsw_filter",
+        "blind_pg_hnsw_affirmative_distractor",
+        "dev_milvus_ivfpq_docx"
+      ],
+      "gold_in_final": true,
+      "gold_in_rerank_pool": false,
+      "retrieval_ms": 476.5,
+      "retrieved_docs": 3,
+      "retrieved_parents": 3,
+      "retrieval_abstained": false,
+      "degraded": false,
+      "rag_lineage": {
+        "doc_versions": [
+          {
+            "document_id": 15,
+            "title": "pgvector_hnsw_multitenant",
+            "raw_sha256": "6a23819467ee0539d5d50fd1b1f2753a72b1443507d84aef8c5d3d92dc6ef5f8",
+            "updated_at": "2026-12-15T11:48:55.670310+00:00"
+          },
+          {
+            "document_id": 16,
+            "title": "pgvector_unfiltered_ann",
+            "raw_sha256": "04136399fd1ca5744d158499bbdb4ef2e2bf8cbbfa2dfcaa01efe55e4ee4092c",
+            "updated_at": "2026-12-15T11:48:55.670310+00:00"
+          },
+          {
+            "document_id": 13,
+            "title": "dev_ann_ivfpq_quantization",
+            "raw_sha256": "b036919c25a3a1409f16eee4477988996367f2e0a8f108116850974466814a18",
+            "updated_at": "2026-12-15T11:48:55.670310+00:00"
+          }
+        ],
+        "index_version": {
+          "chunker_version": "tiktoken_v3_900_220_40",
+          "embedding_model": "Qwen/Qwen3-Embedding-4B",
+          "embed_dim": 512,
+          "rerank_model": "Qwen/Qwen3-Reranker-4B"
+        },
+        "prompt_version": "study-chat-prompts-v4",
+        "chat_model": "deepseek-ai/DeepSeek-V3.2"
+      },
+      "context_packing": {
+        "dedup_dropped": 0,
+        "dedup_replaced_with_newer": 0,
+        "recency_promotions": 0,
+        "packed_tokens": 770,
+        "token_budget": 3600,
+        "budget_truncated": false
+      },
+      "answer": "根据提供的资料，`maintenance_work_mem` 的推荐生产值为 **4GB** `[S1]`。`hnsw.ef_search` 的推荐生产值为 **80** `[S1]`。",
+      "gen_latency_ms": 5725.2,
+      "gen_tokens": 1095,
+      "judge_latency_ms": 9936.0,
+      "judge_tokens": 1596,
+      "generation_eval": {
+        "is_refusal": false,
+        "answered_core_question": true,
+        "total_claims": 2,
+        "supported_claims": 2,
+        "cited_claims": 2,
+        "accurate_cited_claims": 2,
+        "faithfulness": 1.0,
+        "citation_accuracy": 1.0,
+        "overall_note": "生成器的回答完全基于 S1 提供的资料，准确回答了用户的问题。",
+        "claims": [
+          {
+            "claim_id": 1,
+            "text": "maintenance_work_mem 的推荐生产值为 4GB",
+            "cited_ids": [
+              1
+            ],
+            "supported_by_any_parent": true,
+            "entailed_by_cited_parents": true,
+            "reason": "S1 中明确提到 `maintenance_work_mem` 的推荐生产值为 4GB。"
+          },
+          {
+            "claim_id": 2,
+            "text": "hnsw.ef_search 的推荐生产值为 80",
+            "cited_ids": [
+              1
+            ],
+            "supported_by_any_parent": true,
+            "entailed_by_cited_parents": true,
+            "reason": "S1 中明确提到 `hnsw.ef_search` 的推荐生产值为 80。"
+          }
+        ]
+      },
+      "error_bucket": null,
+      "error_bucket_label": null
+    },
+    {
+      "id": "bt-58",
+      "stratum": "table_and_slide_notes",
+      "is_ood": false,
+      "query": "大模型架构表里 GQA 32 Q heads 配 8 KV heads 能把 KV-Cache 显存压缩到原来的百分之多少",
+      "prior_turns": null,
+      "gold_keys": [
+        "blind_transformer_rope_xlsx"
+      ],
+      "returned_keys": [
+        "blind_transformer_rope_xlsx",
+        "blind_vllm_kv_cache_ipynb",
+        "bg_xp_models_02",
+        "dev_flashattn_ipynb",
+        "blind_agent_context_eng"
+      ],
+      "gold_in_final": true,
+      "gold_in_rerank_pool": false,
+      "retrieval_ms": 738.6,
+      "retrieved_docs": 5,
+      "retrieved_parents": 5,
+      "retrieval_abstained": false,
+      "degraded": false,
+      "rag_lineage": {
+        "doc_versions": [
+          {
+            "document_id": 30,
+            "title": "llm_architecture_gqa_rope_specs",
+            "raw_sha256": "f695d3fbdf050320f94a6505e6ef6b9e00ad22c3b5defb2a363d8b423dcd7fa4",
+            "updated_at": "2026-12-15T11:48:55.670310+00:00"
+          },
+          {
+            "document_id": 23,
+            "title": "vllm_paged_attention_prefix",
+            "raw_sha256": "dc1978a5d39cb5f433522946b2c82e0b8f8f0f3b63bc01d350975554d3aa80c0",
+            "updated_at": "2026-12-15T11:48:55.670310+00:00"
+          },
+          {
+            "document_id": 68,
+            "title": "case_xp-models-02",
+            "raw_sha256": "13e3c11e047a0669d2a2bc70a5d2e791115e617504e0f256e73308e47ae89f9f",
+            "updated_at": "2026-12-15T11:48:55.670310+00:00"
+          },
+          {
+            "document_id": 7,
+            "title": "dev_flashattention_tiling",
+            "raw_sha256": "d249919da93f2d5a858e8d06b7b330b1a142cedde9b90ec5cd9429b4dd60739d",
+            "updated_at": "2026-12-15T11:48:55.670310+00:00"
+          },
+          {
+            "document_id": 27,
+            "title": "agent_context_engineering",
+            "raw_sha256": "4ceeb15981869513ca5f14d208a333909777dd0f06a832972495d26ede4d40f5",
+            "updated_at": "2026-12-15T11:48:55.670310+00:00"
+          }
+        ],
+        "index_version": {
+          "chunker_version": "tiktoken_v3_900_220_40",
+          "embedding_model": "Qwen/Qwen3-Embedding-4B",
+          "embed_dim": 512,
+          "rerank_model": "Qwen/Qwen3-Reranker-4B"
+        },
+        "prompt_version": "study-chat-prompts-v4",
+        "chat_model": "deepseek-ai/DeepSeek-V3.2"
+      },
+      "context_packing": {
+        "dedup_dropped": 0,
+        "dedup_replaced_with_newer": 0,
+        "recency_promotions": 0,
+        "packed_tokens": 1416,
+        "token_budget": 3600,
+        "budget_truncated": false
+      },
+      "answer": "根据提供的资料，GQA（Grouped-Query Attention）采用 32 个查询头（Q heads）和 8 个键值头（KV heads）的配置（比例为 4:1），可以将 KV-Cache 的显存占用直接缩减至传统多头注意力（MHA）的 25% [S1]。",
+      "gen_latency_ms": 4917.5,
+      "gen_tokens": 1763,
+      "judge_latency_ms": 8663.4,
+      "judge_tokens": 2335,
+      "generation_eval": {
+        "is_refusal": false,
+        "answered_core_question": true,
+        "total_claims": 1,
+        "supported_claims": 1,
+        "cited_claims": 1,
+        "accurate_cited_claims": 1,
+        "faithfulness": 1.0,
+        "citation_accuracy": 1.0,
+        "overall_note": "生成器的回答准确地引用了 S1 中的信息，回答了用户关于 GQA 32 Q heads 配 8 KV heads 的显存压缩比例的问题。",
+        "claims": [
+          {
+            "claim_id": 1,
+            "text": "GQA（Grouped-Query Attention）采用 32 个查询头（Q heads）和 8 个键值头（KV heads）的配置（比例为 4:1），可以将 KV-Cache 的显存占用直接缩减至传统多头注意力（MHA）的 25%。",
+            "cited_ids": [
+              1
+            ],
+            "supported_by_any_parent": true,
+            "entailed_by_cited_parents": true,
+            "reason": "S1 中明确提到 GQA 32 Q heads / 8 KV heads (4:1) 的配置可以将 KV-Cache 显存直接缩减至 MHA 的 25%。"
+          }
+        ]
+      },
+      "error_bucket": null,
+      "error_bucket_label": null
+    },
+    {
+      "id": "bt-60",
+      "stratum": "table_and_slide_notes",
+      "is_ood": false,
+      "query": "P99 尾延迟排查表里 TAIL_CONN_POOL 并发突增但 DB CPU 只有 20% 怎么修预期降幅多少",
+      "prior_turns": null,
+      "gold_keys": [
+        "blind_p99_latency_csv"
+      ],
+      "returned_keys": [
+        "blind_p99_latency_csv",
+        "bg_xp_engineering_01",
+        "bg_xp_engineering_05",
+        "dev_otel_sampling_pptx",
+        "bg_xp_models_02"
+      ],
+      "gold_in_final": true,
+      "gold_in_rerank_pool": false,
+      "retrieval_ms": 875.3,
+      "retrieved_docs": 5,
+      "retrieved_parents": 5,
+      "retrieval_abstained": false,
+      "degraded": false,
+      "rag_lineage": {
+        "doc_versions": [
+          {
+            "document_id": 31,
+            "title": "production_p99_tail_latency_playbook",
+            "raw_sha256": "bb5e54a3159a29537409955e1eb39d127115428352bbd9e8e0761eaa23f2ea7f",
+            "updated_at": "2026-12-15T11:48:55.670310+00:00"
+          },
+          {
+            "document_id": 49,
+            "title": "case_xp-engineering-01",
+            "raw_sha256": "518a8b117d5275b6d1d799c3dfc7c883c5816d3e340e7a69ba1b64f44640aab0",
+            "updated_at": "2026-12-15T11:48:55.670310+00:00"
+          },
+          {
+            "document_id": 53,
+            "title": "case_xp-engineering-05",
+            "raw_sha256": "1c3ab7f148ac46bec127a80d06dea64b6b6d522200710c87eb218620ec530fa7",
+            "updated_at": "2026-12-15T11:48:55.670310+00:00"
+          },
+          {
+            "document_id": 11,
+            "title": "dev_otel_tail_sampling",
+            "raw_sha256": "26c7680814bec250bcaaa449717ebb9e93e5eb1e2d553042c4eeeccfe97e8c29",
+            "updated_at": "2026-12-15T11:48:55.670310+00:00"
+          },
+          {
+            "document_id": 68,
+            "title": "case_xp-models-02",
+            "raw_sha256": "13e3c11e047a0669d2a2bc70a5d2e791115e617504e0f256e73308e47ae89f9f",
+            "updated_at": "2026-12-15T11:48:55.670310+00:00"
+          }
+        ],
+        "index_version": {
+          "chunker_version": "tiktoken_v3_900_220_40",
+          "embedding_model": "Qwen/Qwen3-Embedding-4B",
+          "embed_dim": 512,
+          "rerank_model": "Qwen/Qwen3-Reranker-4B"
+        },
+        "prompt_version": "study-chat-prompts-v4",
+        "chat_model": "deepseek-ai/DeepSeek-V3.2"
+      },
+      "context_packing": {
+        "dedup_dropped": 0,
+        "dedup_replaced_with_newer": 0,
+        "recency_promotions": 0,
+        "packed_tokens": 1046,
+        "token_budget": 3600,
+        "budget_truncated": false
+      },
+      "answer": "根据提供的资料，针对故障代号 `TAIL_CONN_POOL` 的修复措施和预期效果如下：\n\n1.  **推荐修复措施**：需要调大数据库连接池的 `pool_size`，并禁止在事务内部发起外部 HTTP 慢调用 `[S1]`。\n2.  **预期P99降幅**：采取上述修复措施后，预期 P99 尾延迟可降低 **78%** `[S1]`。\n\n此外，在工程实践中，还可以采用异步客户端、有界线程池、为同步 SDK 设置超时，以及在进程内使用信号量（如 `db_slots`）来精确控制数据库连接并发，以应对连接池问题 `[S2]`。",
+      "gen_latency_ms": 11104.4,
+      "gen_tokens": 1519,
+      "judge_latency_ms": 15888.6,
+      "judge_tokens": 2222,
+      "generation_eval": {
+        "is_refusal": false,
+        "answered_core_question": true,
+        "total_claims": 3,
+        "supported_claims": 3,
+        "cited_claims": 3,
+        "accurate_cited_claims": 3,
+        "faithfulness": 1.0,
+        "citation_accuracy": 1.0,
+        "overall_note": "生成器的回答准确地引用了提供的资料，并且每个原子声明都得到了相应段落的支持。",
+        "claims": [
+          {
+            "claim_id": 1,
+            "text": "需要调大数据库连接池的 pool_size，并禁止在事务内部发起外部 HTTP 慢调用。",
+            "cited_ids": [
+              1
+            ],
+            "supported_by_any_parent": true,
+            "entailed_by_cited_parents": true,
+            "reason": "S1 中明确提到推荐修复措施是调大 pool_size 并禁止在事务内发起外部 HTTP 慢调用。"
+          },
+          {
+            "claim_id": 2,
+            "text": "采取上述修复措施后，预期 P99 尾延迟可降低 78%。",
+            "cited_ids": [
+              1
+            ],
+            "supported_by_any_parent": true,
+            "entailed_by_cited_parents": true,
+            "reason": "S1 中明确提到 TAIL_CONN_POOL 的预期 P99 降幅为 78%。"
+          },
+          {
+            "claim_id": 3,
+            "text": "在工程实践中，可以采用异步客户端、有界线程池、为同步 SDK 设置超时，以及在进程内使用信号量（如 db_slots）来精确控制数据库连接并发，以应对连接池问题。",
+            "cited_ids": [
+              2
+            ],
+            "supported_by_any_parent": true,
+            "entailed_by_cited_parents": true,
+            "reason": "S2 中详细描述了这些工程实践措施，包括使用异步客户端、有界线程池、设置超时和使用信号量。"
+          }
+        ]
+      },
+      "error_bucket": null,
+      "error_bucket_label": null
+    },
+    {
+      "id": "bt-64",
+      "stratum": "table_and_slide_notes",
+      "is_ood": false,
+      "query": "MCP 安全基线表里出站 SSRF 防护要拒绝哪个云元数据 IP 并怎么防 DNS 重绑定",
+      "prior_turns": null,
+      "gold_keys": [
+        "blind_mcp_security_html"
+      ],
+      "returned_keys": [
+        "blind_mcp_security_html",
+        "bg_xp_governance_02"
+      ],
+      "gold_in_final": true,
+      "gold_in_rerank_pool": false,
+      "retrieval_ms": 531.2,
+      "retrieved_docs": 2,
+      "retrieved_parents": 2,
+      "retrieval_abstained": false,
+      "degraded": false,
+      "rag_lineage": {
+        "doc_versions": [
+          {
+            "document_id": 32,
+            "title": "mcp_protocol_transport_security",
+            "raw_sha256": "8fcb18b76836bcbf0ce81a179a39e016c89856a08441df0b6bb6b10fd35c8f65",
+            "updated_at": "2026-12-15T11:48:55.670310+00:00"
+          },
+          {
+            "document_id": 62,
+            "title": "case_xp-governance-02",
+            "raw_sha256": "8e8678a13f532408f5dfa0cb37d208ae6f03a4bedbfc4c3e06b0c8560349d9ca",
+            "updated_at": "2026-12-15T11:48:55.670310+00:00"
+          }
+        ],
+        "index_version": {
+          "chunker_version": "tiktoken_v3_900_220_40",
+          "embedding_model": "Qwen/Qwen3-Embedding-4B",
+          "embed_dim": 512,
+          "rerank_model": "Qwen/Qwen3-Reranker-4B"
+        },
+        "prompt_version": "study-chat-prompts-v4",
+        "chat_model": "deepseek-ai/DeepSeek-V3.2"
+      },
+      "context_packing": {
+        "dedup_dropped": 0,
+        "dedup_replaced_with_newer": 0,
+        "recency_promotions": 0,
+        "packed_tokens": 442,
+        "token_budget": 3600,
+        "budget_truncated": false
+      },
+      "answer": "根据提供的资料，MCP 安全基线表中出站 SSRF 防护要求拒绝的云元数据 IP 是 `169.254.169.254` [S1]。防护措施是在 DNS 解析后校验真实 IP，并在连接阶段固定已校验的 IP，以防止 DNS 重绑定攻击 [S1]。",
+      "gen_latency_ms": 3733.2,
+      "gen_tokens": 781,
+      "judge_latency_ms": 10072.9,
+      "judge_tokens": 1360,
+      "generation_eval": {
+        "is_refusal": false,
+        "answered_core_question": true,
+        "total_claims": 2,
+        "supported_claims": 2,
+        "cited_claims": 2,
+        "accurate_cited_claims": 2,
+        "faithfulness": 1.0,
+        "citation_accuracy": 1.0,
+        "overall_note": "答案完全基于 S1 提供的信息，准确回答了用户的问题。",
+        "claims": [
+          {
+            "claim_id": 1,
+            "text": "MCP 安全基线表中出站 SSRF 防护要求拒绝的云元数据 IP 是 169.254.169.254",
+            "cited_ids": [
+              1
+            ],
+            "supported_by_any_parent": true,
+            "entailed_by_cited_parents": true,
+            "reason": "S1 中明确指出出站 SSRF 防护要求拒绝的云元数据 IP 是 169.254.169.254。"
+          },
+          {
+            "claim_id": 2,
+            "text": "防护措施是在 DNS 解析后校验真实 IP，并在连接阶段固定已校验的 IP，以防止 DNS 重绑定攻击",
+            "cited_ids": [
+              1
+            ],
+            "supported_by_any_parent": true,
+            "entailed_by_cited_parents": true,
+            "reason": "S1 中明确提到防护措施包括 DNS 解析后校验真实 IP 并在连接阶段固定已校验的 IP 以防止 DNS 重绑定攻击。"
+          }
+        ]
+      },
+      "error_bucket": null,
+      "error_bucket_label": null
+    },
+    {
+      "id": "bt-19",
+      "stratum": "semantic_paraphrase",
+      "is_ood": false,
+      "query": "多客户共用一张向量表时为什么查小客户资料经常一条都搜不出来怎么补救",
+      "prior_turns": null,
+      "gold_keys": [
+        "blind_pg_hnsw_filter"
+      ],
+      "returned_keys": [
+        "blind_pg_hnsw_filter",
+        "dev_milvus_ivfpq_docx",
+        "bg_xp_rag_04",
+        "bg_xp_engineering_06",
+        "bg_xp_rag_01"
+      ],
+      "gold_in_final": true,
+      "gold_in_rerank_pool": false,
+      "retrieval_ms": 629.1,
+      "retrieved_docs": 5,
+      "retrieved_parents": 5,
+      "retrieval_abstained": false,
+      "degraded": false,
+      "rag_lineage": {
+        "doc_versions": [
+          {
+            "document_id": 15,
+            "title": "pgvector_hnsw_multitenant",
+            "raw_sha256": "6a23819467ee0539d5d50fd1b1f2753a72b1443507d84aef8c5d3d92dc6ef5f8",
+            "updated_at": "2026-12-15T11:48:55.670310+00:00"
+          },
+          {
+            "document_id": 13,
+            "title": "dev_ann_ivfpq_quantization",
+            "raw_sha256": "b036919c25a3a1409f16eee4477988996367f2e0a8f108116850974466814a18",
+            "updated_at": "2026-12-15T11:48:55.670310+00:00"
+          },
+          {
+            "document_id": 88,
+            "title": "case_xp-rag-04",
+            "raw_sha256": "5742e693083da49850416dc654fa0f06513903d2762e49789656fd032c902d7b",
+            "updated_at": "2026-12-15T11:48:55.670310+00:00"
+          },
+          {
+            "document_id": 54,
+            "title": "case_xp-engineering-06",
+            "raw_sha256": "0aa001a33b2bc8a550c4c7080be36da7df90a3ae05749695a5055cbe8d426b4a",
+            "updated_at": "2026-12-15T11:48:55.670310+00:00"
+          },
+          {
+            "document_id": 85,
+            "title": "case_xp-rag-01",
+            "raw_sha256": "572615b373696c3ac63ae9f4747b1700fca899a11dc45bed2d8ecfebda6f0fe6",
+            "updated_at": "2026-12-15T11:48:55.670310+00:00"
+          }
+        ],
+        "index_version": {
+          "chunker_version": "tiktoken_v3_900_220_40",
+          "embedding_model": "Qwen/Qwen3-Embedding-4B",
+          "embed_dim": 512,
+          "rerank_model": "Qwen/Qwen3-Reranker-4B"
+        },
+        "prompt_version": "study-chat-prompts-v4",
+        "chat_model": "deepseek-ai/DeepSeek-V3.2"
+      },
+      "context_packing": {
+        "dedup_dropped": 0,
+        "dedup_replaced_with_newer": 0,
+        "recency_promotions": 0,
+        "packed_tokens": 978,
+        "token_budget": 3600,
+        "budget_truncated": false
+      },
+      "answer": "在多租户向量表中查询小客户资料时经常一条都搜不出来，主要原因是默认的 HNSW 索引会先在全表进行近邻搜索，再根据租户ID等条件进行后过滤。当目标租户的记录占全表比例很低（例如仅0.2%）时，初始搜索得到的候选集很可能不包含任何目标租户的记录，导致过滤后结果为空，召回率极低 [S1]。\n\n补救措施是：在只读检索事务中，启用 HNSW 的迭代扫描模式，并适当调整搜索参数。具体操作是执行 `SET LOCAL hnsw.iterative_scan = 'relaxed_order'` 并配合设置 `hnsw.ef_search = 80`。这样，当初始搜索结果不足时，图遍历器会自动向外扩展搜索，直到凑齐所需的 Top-K 条结果。线上验证表明，此方法可将小租户的 Top-10 召回率从 31% 提升至 98.4% [S1]。",
+      "gen_latency_ms": 14235.5,
+      "gen_tokens": 1494,
+      "judge_latency_ms": 32184.0,
+      "judge_tokens": 2569,
+      "generation_eval": {
+        "is_refusal": false,
+        "answered_core_question": true,
+        "total_claims": 6,
+        "supported_claims": 6,
+        "cited_claims": 6,
+        "accurate_cited_claims": 6,
+        "faithfulness": 1.0,
+        "citation_accuracy": 1.0,
+        "overall_note": "生成器的回答严格基于 S1 提供的证据，解释了问题原因并给出了具体的补救措施。",
+        "claims": [
+          {
+            "claim_id": 1,
+            "text": "在多租户向量表中查询小客户资料时经常一条都搜不出来，主要原因是默认的 HNSW 索引会先在全表进行近邻搜索，再根据租户ID等条件进行后过滤。",
+            "cited_ids": [
+              1
+            ],
+            "supported_by_any_parent": true,
+            "entailed_by_cited_parents": true,
+            "reason": "S1 中明确说明了默认 HNSW 索引的搜索和过滤机制，以及为什么会导致小租户记录召回率极低。"
+          },
+          {
+            "claim_id": 2,
+            "text": "当目标租户的记录占全表比例很低（例如仅0.2%）时，初始搜索得到的候选集很可能不包含任何目标租户的记录，导致过滤后结果为空，召回率极低。",
+            "cited_ids": [
+              1
+            ],
+            "supported_by_any_parent": true,
+            "entailed_by_cited_parents": true,
+            "reason": "S1 中具体提到了当目标租户记录占全表 0.2% 时，召回率极低甚至零召回的原因。"
+          },
+          {
+            "claim_id": 3,
+            "text": "补救措施是在只读检索事务中，启用 HNSW 的迭代扫描模式，并适当调整搜索参数。",
+            "cited_ids": [
+              1
+            ],
+            "supported_by_any_parent": true,
+            "entailed_by_cited_parents": true,
+            "reason": "S1 中提到了在只读检索事务中设置 `SET LOCAL hnsw.iterative_scan = 'relaxed_order'` 并配合 `hnsw.ef_search = 80` 的补救措施。"
+          },
+          {
+            "claim_id": 4,
+            "text": "具体操作是执行 `SET LOCAL hnsw.iterative_scan = 'relaxed_order'` 并配合设置 `hnsw.ef_search = 80`。",
+            "cited_ids": [
+              1
+            ],
+            "supported_by_any_parent": true,
+            "entailed_by_cited_parents": true,
+            "reason": "S1 中具体提到了这些操作步骤。"
+          },
+          {
+            "claim_id": 5,
+            "text": "这样，当初始搜索结果不足时，图遍历器会自动向外扩展搜索，直到凑齐所需的 Top-K 条结果。",
+            "cited_ids": [
+              1
+            ],
+            "supported_by_any_parent": true,
+            "entailed_by_cited_parents": true,
+            "reason": "S1 中解释了启用迭代扫描模式后，图遍历器的行为。"
+          },
+          {
+            "claim_id": 6,
+            "text": "线上验证表明，此方法可将小租户的 Top-10 召回率从 31% 提升至 98.4%。",
+            "cited_ids": [
+              1
+            ],
+            "supported_by_any_parent": true,
+            "entailed_by_cited_parents": true,
+            "reason": "S1 中提供了线上验证的具体数据。"
+          }
+        ]
+      },
+      "error_bucket": null,
+      "error_bucket_label": null
+    },
+    {
+      "id": "bt-24",
+      "stratum": "semantic_paraphrase",
+      "is_ood": false,
+      "query": "爆款商品缓存到期那一瞬间成千上万并发把数据库打挂应该怎么防",
+      "prior_turns": null,
+      "gold_keys": [
+        "blind_redis_cluster_stampede"
+      ],
+      "returned_keys": [
+        "blind_redis_cluster_stampede",
+        "blind_redis_penetration_distractor",
+        "bg_xp_engineering_01",
+        "bg_xp_engineering_02",
+        "bg_xp_engineering_06"
+      ],
+      "gold_in_final": true,
+      "gold_in_rerank_pool": false,
+      "retrieval_ms": 524.1,
+      "retrieved_docs": 5,
+      "retrieved_parents": 5,
+      "retrieval_abstained": false,
+      "degraded": false,
+      "rag_lineage": {
+        "doc_versions": [
+          {
+            "document_id": 21,
+            "title": "redis_cluster_stampede_defense",
+            "raw_sha256": "f6705f37f14a46faa3558cf92cd0d5e3a3be8c949d54837a08af8fa54787fb8e",
+            "updated_at": "2026-12-15T11:48:55.670310+00:00"
+          },
+          {
+            "document_id": 22,
+            "title": "redis_bloom_filter_penetration",
+            "raw_sha256": "3d97e5433625ed59fa09b866ee65361ee54825a9cbe472b68f5cacf16af8b4bb",
+            "updated_at": "2026-12-15T11:48:55.670310+00:00"
+          },
+          {
+            "document_id": 49,
+            "title": "case_xp-engineering-01",
+            "raw_sha256": "518a8b117d5275b6d1d799c3dfc7c883c5816d3e340e7a69ba1b64f44640aab0",
+            "updated_at": "2026-12-15T11:48:55.670310+00:00"
+          },
+          {
+            "document_id": 50,
+            "title": "case_xp-engineering-02",
+            "raw_sha256": "ce76d16dda13bdfa6b19a580e2e133430274d4fd889203b111ddbffada0118b0",
+            "updated_at": "2026-12-15T11:48:55.670310+00:00"
+          },
+          {
+            "document_id": 54,
+            "title": "case_xp-engineering-06",
+            "raw_sha256": "0aa001a33b2bc8a550c4c7080be36da7df90a3ae05749695a5055cbe8d426b4a",
+            "updated_at": "2026-12-15T11:48:55.670310+00:00"
+          }
+        ],
+        "index_version": {
+          "chunker_version": "tiktoken_v3_900_220_40",
+          "embedding_model": "Qwen/Qwen3-Embedding-4B",
+          "embed_dim": 512,
+          "rerank_model": "Qwen/Qwen3-Reranker-4B"
+        },
+        "prompt_version": "study-chat-prompts-v4",
+        "chat_model": "deepseek-ai/DeepSeek-V3.2"
+      },
+      "context_packing": {
+        "dedup_dropped": 0,
+        "dedup_replaced_with_newer": 0,
+        "recency_promotions": 0,
+        "packed_tokens": 786,
+        "token_budget": 3600,
+        "budget_truncated": false
+      },
+      "answer": "针对爆款商品缓存到期瞬间的高并发穿透问题，可以采取以下措施来防止数据库被打挂：\n\n1.  **合并回源请求**：在进程内使用 Singleflight 机制，将同一热点 Key 在失效瞬间的数千个并发回源请求合并为单个请求，避免大量协程同时穿透访问数据库 [S1]。\n2.  **采用逻辑过期与异步刷新**：为热点 Key 设置逻辑过期时间戳，而不是依赖 TTL 物理删除。当 Key 到达逻辑过期时间时，由单个后台协程异步刷新缓存，而前端请求可以继续使用略微陈旧的快照数据，从而避免瞬时回源风暴 [S1]。\n3.  **实施配额与超时控制**：在回源访问数据库时，使用有界的连接池或信号量（如 `db_slots`）来限制并发连接数，并为每次操作设置绝对截止时间，覆盖等待和执行阶段，防止请求堆积 [S3]。\n4.  **确保缓存更新一致性**：在更新缓存时，采用原子比较（如比较并设置版本号或水位标记）来防止延迟的旧数据回填操作覆盖掉新版本的数据，确保缓存中最终是最新值 [S4]。\n\n这些方法的核心是**避免大量请求在同一时刻直接穿透到数据库**，通过合并、异步化、限流和一致性控制来平滑流量，保护后端存储 [S1][S3][S4]。",
+      "gen_latency_ms": 17296.4,
+      "gen_tokens": 1389,
+      "judge_latency_ms": 26359.2,
+      "judge_tokens": 2276,
+      "generation_eval": {
+        "is_refusal": false,
+        "answered_core_question": true,
+        "total_claims": 4,
+        "supported_claims": 4,
+        "cited_claims": 4,
+        "accurate_cited_claims": 4,
+        "faithfulness": 1.0,
+        "citation_accuracy": 1.0,
+        "overall_note": "生成器的回答严格基于提供的文档内容，提出了有效的解决方案来防止高并发穿透问题。",
+        "claims": [
+          {
+            "claim_id": 1,
+            "text": "在进程内使用 Singleflight 机制，将同一热点 Key 在失效瞬间的数千个并发回源请求合并为单个请求，避免大量协程同时穿透访问数据库。",
+            "cited_ids": [
+              1
+            ],
+            "supported_by_any_parent": true,
+            "entailed_by_cited_parents": true,
+            "reason": "S1 中明确提到使用 Singleflight 机制合并同 Key 并发回源请求，避免数据库连接池被打满。"
+          },
+          {
+            "claim_id": 2,
+            "text": "为热点 Key 设置逻辑过期时间戳，而不是依赖 TTL 物理删除。当 Key 到达逻辑过期时间时，由单个后台协程异步刷新缓存，而前端请求可以继续使用略微陈旧的快照数据，从而避免瞬时回源风暴。",
+            "cited_ids": [
+              1
+            ],
+            "supported_by_any_parent": true,
+            "entailed_by_cited_parents": true,
+            "reason": "S1 中提到使用逻辑过期时间戳和单个后台协程异步刷新缓存，前端请求先拿到略微陈旧但立即可用的快照。"
+          },
+          {
+            "claim_id": 3,
+            "text": "在回源访问数据库时，使用有界的连接池或信号量（如 `db_slots`）来限制并发连接数，并为每次操作设置绝对截止时间，覆盖等待和执行阶段，防止请求堆积。",
+            "cited_ids": [
+              3
+            ],
+            "supported_by_any_parent": true,
+            "entailed_by_cited_parents": true,
+            "reason": "S3 中详细描述了使用有界连接池和信号量 `db_slots` 限制并发连接数，并设置绝对截止时间防止请求堆积。"
+          },
+          {
+            "claim_id": 4,
+            "text": "在更新缓存时，采用原子比较（如比较并设置版本号或水位标记）来防止延迟的旧数据回填操作覆盖掉新版本的数据，确保缓存中最终是最新值。",
+            "cited_ids": [
+              4
+            ],
+            "supported_by_any_parent": true,
+            "entailed_by_cited_parents": true,
+            "reason": "S4 中提到使用原子比较来防止旧版本数据覆盖新版本数据，确保缓存更新的一致性。"
+          }
+        ]
+      },
+      "error_bucket": null,
+      "error_bucket_label": null
+    },
+    {
+      "id": "bt-26",
+      "stratum": "semantic_paraphrase",
+      "is_ood": false,
+      "query": "大模型推理服务怎么像操作系统管内存一样减少显存浪费并让相同开场白免重算",
+      "prior_turns": null,
+      "gold_keys": [
+        "blind_vllm_kv_cache_ipynb"
+      ],
+      "returned_keys": [
+        "blind_vllm_kv_cache_ipynb",
+        "bg_xp_models_03",
+        "bg_xp_models_02",
+        "dev_flashattn_ipynb",
+        "blind_agent_context_eng"
+      ],
+      "gold_in_final": true,
+      "gold_in_rerank_pool": false,
+      "retrieval_ms": 696.4,
+      "retrieved_docs": 5,
+      "retrieved_parents": 5,
+      "retrieval_abstained": false,
+      "degraded": false,
+      "rag_lineage": {
+        "doc_versions": [
+          {
+            "document_id": 23,
+            "title": "vllm_paged_attention_prefix",
+            "raw_sha256": "dc1978a5d39cb5f433522946b2c82e0b8f8f0f3b63bc01d350975554d3aa80c0",
+            "updated_at": "2026-12-15T11:48:55.670310+00:00"
+          },
+          {
+            "document_id": 69,
+            "title": "case_xp-models-03",
+            "raw_sha256": "5dc44e950da38a0db1d976a750883e371ac7f5408ebbf0bf6a470ac10dcceefe",
+            "updated_at": "2026-12-15T11:48:55.670310+00:00"
+          },
+          {
+            "document_id": 68,
+            "title": "case_xp-models-02",
+            "raw_sha256": "13e3c11e047a0669d2a2bc70a5d2e791115e617504e0f256e73308e47ae89f9f",
+            "updated_at": "2026-12-15T11:48:55.670310+00:00"
+          },
+          {
+            "document_id": 7,
+            "title": "dev_flashattention_tiling",
+            "raw_sha256": "d249919da93f2d5a858e8d06b7b330b1a142cedde9b90ec5cd9429b4dd60739d",
+            "updated_at": "2026-12-15T11:48:55.670310+00:00"
+          },
+          {
+            "document_id": 27,
+            "title": "agent_context_engineering",
+            "raw_sha256": "4ceeb15981869513ca5f14d208a333909777dd0f06a832972495d26ede4d40f5",
+            "updated_at": "2026-12-15T11:48:55.670310+00:00"
+          }
+        ],
+        "index_version": {
+          "chunker_version": "tiktoken_v3_900_220_40",
+          "embedding_model": "Qwen/Qwen3-Embedding-4B",
+          "embed_dim": 512,
+          "rerank_model": "Qwen/Qwen3-Reranker-4B"
+        },
+        "prompt_version": "study-chat-prompts-v4",
+        "chat_model": "deepseek-ai/DeepSeek-V3.2"
+      },
+      "context_packing": {
+        "dedup_dropped": 0,
+        "dedup_replaced_with_newer": 0,
+        "recency_promotions": 0,
+        "packed_tokens": 1108,
+        "token_budget": 3600,
+        "budget_truncated": false
+      },
+      "answer": "大模型推理服务借鉴操作系统虚拟内存分页思想来管理显存，并通过缓存机制复用相同前缀的计算结果，以减少显存浪费并避免重复计算。\n\n1. **减少显存浪费**：早期推理引擎为每个请求按最大模型长度连续预分配显存，导致高达60%的显存因预留过度和外部碎片而浪费。vLLM采用类似操作系统分页的方法，以固定16-token为单位管理非连续的物理KV块，通过块表映射将显存碎片控制在4%以内[S1]。\n\n2. **避免相同开场白重算**：在多轮对话中，如果系统提示词和固定工具定义Schema保持字节级一致，开启自动前缀缓存（Automatic Prefix Caching）后，不同轮次和不同请求可以直接复用已计算的KV物理块，使首字延迟下降超过70%[S1]。需要注意的是，动态增删工具定义会导致前缀发生字节级偏移，使缓存命中率暴跌，因此应保持系统指令与核心工具集跨轮完全静态不变[S5]。",
+      "gen_latency_ms": 11874.4,
+      "gen_tokens": 1616,
+      "judge_latency_ms": 20967.5,
+      "judge_tokens": 2425,
+      "generation_eval": {
+        "is_refusal": false,
+        "answered_core_question": true,
+        "total_claims": 4,
+        "supported_claims": 4,
+        "cited_claims": 4,
+        "accurate_cited_claims": 4,
+        "faithfulness": 1.0,
+        "citation_accuracy": 1.0,
+        "overall_note": "生成器的回答准确地引用了相关文档中的内容，并且回答了用户的核心问题。",
+        "claims": [
+          {
+            "claim_id": 1,
+            "text": "早期推理引擎为每个请求按最大模型长度连续预分配显存，导致高达60%的显存因预留过度和外部碎片而浪费。",
+            "cited_ids": [
+              1
+            ],
+            "supported_by_any_parent": true,
+            "entailed_by_cited_parents": true,
+            "reason": "该声明直接从[S1]中提取，内容一致。"
+          },
+          {
+            "claim_id": 2,
+            "text": "vLLM采用类似操作系统分页的方法，以固定16-token为单位管理非连续的物理KV块，通过块表映射将显存碎片控制在4%以内。",
+            "cited_ids": [
+              1
+            ],
+            "supported_by_any_parent": true,
+            "entailed_by_cited_parents": true,
+            "reason": "该声明直接从[S1]中提取，内容一致。"
+          },
+          {
+            "claim_id": 3,
+            "text": "在多轮对话中，如果系统提示词和固定工具定义Schema保持字节级一致，开启自动前缀缓存（Automatic Prefix Caching）后，不同轮次和不同请求可以直接复用已计算的KV物理块，使首字延迟下降超过70%。",
+            "cited_ids": [
+              1
+            ],
+            "supported_by_any_parent": true,
+            "entailed_by_cited_parents": true,
+            "reason": "该声明直接从[S1]中提取，内容一致。"
+          },
+          {
+            "claim_id": 4,
+            "text": "动态增删工具定义会导致前缀发生字节级偏移，使缓存命中率暴跌，因此应保持系统指令与核心工具集跨轮完全静态不变。",
+            "cited_ids": [
+              5
+            ],
+            "supported_by_any_parent": true,
+            "entailed_by_cited_parents": true,
+            "reason": "该声明直接从[S5]中提取，内容一致。"
+          }
+        ]
+      },
+      "error_bucket": null,
+      "error_bucket_label": null
+    },
+    {
+      "id": "bt-31",
+      "stratum": "semantic_paraphrase",
+      "is_ood": false,
+      "query": "本地写完订单表正准备发异步通知进程突然挂了导致两边数据对不上怎么根治",
+      "prior_turns": null,
+      "gold_keys": [
+        "blind_outbox_saga_docx"
+      ],
+      "returned_keys": [
+        "blind_outbox_saga_docx",
+        "bg_xp_production_03",
+        "bg_xp_engineering_04",
+        "bg_xp_engineering_02",
+        "bg_xp_delivery_05"
+      ],
+      "gold_in_final": true,
+      "gold_in_rerank_pool": false,
+      "retrieval_ms": 690.8,
+      "retrieved_docs": 5,
+      "retrieved_parents": 5,
+      "retrieval_abstained": false,
+      "degraded": false,
+      "rag_lineage": {
+        "doc_versions": [
+          {
+            "document_id": 29,
+            "title": "distributed_outbox_saga_patterns",
+            "raw_sha256": "e624c3a08110e4dd2944a15cb8189e227f717ae2dd64f16ea18e3a04adbdf1ec",
+            "updated_at": "2026-12-15T11:48:55.670310+00:00"
+          },
+          {
+            "document_id": 81,
+            "title": "case_xp-production-03",
+            "raw_sha256": "ef747e26a200006a475ce7231bb960a8b0adf36ea96e2d01a54959f3e4f3bf6f",
+            "updated_at": "2026-12-15T11:48:55.670310+00:00"
+          },
+          {
+            "document_id": 52,
+            "title": "case_xp-engineering-04",
+            "raw_sha256": "f0d610788b60b9518b962d6f8d89e3f5a3625c033e8984d6e4c47fc23671b7b6",
+            "updated_at": "2026-12-15T11:48:55.670310+00:00"
+          },
+          {
+            "document_id": 50,
+            "title": "case_xp-engineering-02",
+            "raw_sha256": "ce76d16dda13bdfa6b19a580e2e133430274d4fd889203b111ddbffada0118b0",
+            "updated_at": "2026-12-15T11:48:55.670310+00:00"
+          },
+          {
+            "document_id": 47,
+            "title": "case_xp-delivery-05",
+            "raw_sha256": "a0e55f5835f832bf29e4e19754b638a3573904429c40c93882ef9df5a9903223",
+            "updated_at": "2026-12-15T11:48:55.670310+00:00"
+          }
+        ],
+        "index_version": {
+          "chunker_version": "tiktoken_v3_900_220_40",
+          "embedding_model": "Qwen/Qwen3-Embedding-4B",
+          "embed_dim": 512,
+          "rerank_model": "Qwen/Qwen3-Reranker-4B"
+        },
+        "prompt_version": "study-chat-prompts-v4",
+        "chat_model": "deepseek-ai/DeepSeek-V3.2"
+      },
+      "context_packing": {
+        "dedup_dropped": 0,
+        "dedup_replaced_with_newer": 0,
+        "recency_promotions": 0,
+        "packed_tokens": 943,
+        "token_budget": 3600,
+        "budget_truncated": false
+      },
+      "answer": "根据提供的资料，根治“本地写完订单表正准备发异步通知进程突然挂了导致两边数据对不上”问题的核心方法是采用 **Transactional Outbox（事务发件箱）模式**，确保数据库事务与消息发送的原子性。\n\n具体根治方案如下：\n\n1.  **核心机制：将消息作为本地数据库事务的一部分持久化**。业务代码在提交本地订单表事务时，将需要发送的异步通知事件**同时**写入同一数据库事务内的一个专用表（即 Outbox 表）[S1]。这保证了订单数据和事件数据的写入是原子的，要么同时成功，要么同时失败，从而消除了“订单已落库而下游永远收不到通知”的窗口期[S1]。\n\n2.  **后续投递：由独立的进程（Relay/Poller）可靠地转发消息**。一个独立的、具备重试和去重能力的后台进程（或 Worker）从 Outbox 表中读取已持久化的事件，并负责将其投递到消息队列（如 Kafka）[S3]。这个进程可以安全地重试，直到消息成功投递。\n\n3.  **关键保障：确保消息投递的最终一致性**。在工程落地时，需要配合以下措施来保证整个流程的可靠性：\n    *   **消息去重**：下游服务或消息中继进程应基于唯一的操作号（如事件ID）进行原子去重，防止因重试导致消息被重复处理[S2][S3]。\n    *   **状态恢复与对账**：在系统恢复或迁移时，对于状态未知的消息（例如，已从Outbox表取出但未确认成功投递到队列），需要通过查询外部回执、等待或最终转人工对账等方式来处理，确保状态最终一致[S2][S3]。\n    *   **变更安全**：在升级或变更消息格式时，应采用兼容性部署和灰度放量策略，确保已投递的消息能被正确处理，并设置明确的回滚机制[S3]。\n\n**总结**：根治此问题的标准方案是放弃“先提交事务再发消息”或“先发消息再提交事务”的双写模式[S1]，转而采用 **Transactional Outbox 模式**，通过将消息写入本地数据库事务来保证原子性，再通过可靠的中继机制将消息投递到消息队列，并结合幂等、对账等工程实践确保最终一致性[S1][S2][S3]。",
+      "gen_latency_ms": 31496.6,
+      "gen_tokens": 1728,
+      "judge_latency_ms": 30546.8,
+      "judge_tokens": 2893,
+      "generation_eval": {
+        "is_refusal": false,
+        "answered_core_question": true,
+        "total_claims": 7,
+        "supported_claims": 7,
+        "cited_claims": 7,
+        "accurate_cited_claims": 7,
+        "faithfulness": 1.0,
+        "citation_accuracy": 1.0,
+        "overall_note": "提供的答案详细且准确地回答了用户的问题，引用了多个相关文档中的内容，确保了解决方案的全面性和可靠性。",
+        "claims": [
+          {
+            "claim_id": 1,
+            "text": "采用 Transactional Outbox 模式可以确保数据库事务与消息发送的原子性。",
+            "cited_ids": [
+              1
+            ],
+            "supported_by_any_parent": true,
+            "entailed_by_cited_parents": true,
+            "reason": "S1 提到了 Transactional Outbox 模式可以解决双写问题，确保订单数据和事件数据的写入是原子的。"
+          },
+          {
+            "claim_id": 2,
+            "text": "业务代码在提交本地订单表事务时，将需要发送的异步通知事件同时写入同一数据库事务内的一个专用表（即 Outbox 表）。",
+            "cited_ids": [
+              1
+            ],
+            "supported_by_any_parent": true,
+            "entailed_by_cited_parents": true,
+            "reason": "S1 描述了将消息作为本地数据库事务的一部分持久化的方法。"
+          },
+          {
+            "claim_id": 3,
+            "text": "一个独立的、具备重试和去重能力的后台进程（或 Worker）从 Outbox 表中读取已持久化的事件，并负责将其投递到消息队列（如 Kafka）。",
+            "cited_ids": [
+              3
+            ],
+            "supported_by_any_parent": true,
+            "entailed_by_cited_parents": true,
+            "reason": "S3 提到了使用独立的进程从 Outbox 表中读取并转发消息的方法。"
+          },
+          {
+            "claim_id": 4,
+            "text": "下游服务或消息中继进程应基于唯一的操作号（如事件ID）进行原子去重，防止因重试导致消息被重复处理。",
+            "cited_ids": [
+              2,
+              3
+            ],
+            "supported_by_any_parent": true,
+            "entailed_by_cited_parents": true,
+            "reason": "S2 和 S3 都提到了消息去重的重要性，确保消息不会被重复处理。"
+          },
+          {
+            "claim_id": 5,
+            "text": "对于状态未知的消息，需要通过查询外部回执、等待或最终转人工对账等方式来处理，确保状态最终一致。",
+            "cited_ids": [
+              2,
+              3
+            ],
+            "supported_by_any_parent": true,
+            "entailed_by_cited_parents": true,
+            "reason": "S2 和 S3 都提到了在系统恢复或迁移时处理状态未知消息的方法，确保最终一致性。"
+          },
+          {
+            "claim_id": 6,
+            "text": "在升级或变更消息格式时，应采用兼容性部署和灰度放量策略，确保已投递的消息能被正确处理，并设置明确的回滚机制。",
+            "cited_ids": [
+              3
+            ],
+            "supported_by_any_parent": true,
+            "entailed_by_cited_parents": true,
+            "reason": "S3 提到了在升级或变更消息格式时应采用兼容性部署和灰度放量策略，确保消息处理的可靠性。"
+          },
+          {
+            "claim_id": 7,
+            "text": "根治此问题的标准方案是放弃“先提交事务再发消息”或“先发消息再提交事务”的双写模式，转而采用 Transactional Outbox 模式。",
+            "cited_ids": [
+              1
+            ],
+            "supported_by_any_parent": true,
+            "entailed_by_cited_parents": true,
+            "reason": "S1 明确指出双写模式可能导致数据不一致，而 Transactional Outbox 模式可以解决这个问题。"
+          }
+        ]
+      },
+      "error_bucket": null,
+      "error_bucket_label": null
+    },
+    {
+      "id": "bt-39",
+      "stratum": "negation_and_contrast",
+      "is_ood": false,
+      "query": "为什么不建议在高选择率租户过滤查询下直接使用默认 HNSW",
+      "prior_turns": null,
+      "gold_keys": [
+        "blind_pg_hnsw_filter"
+      ],
+      "returned_keys": [
+        "blind_pg_hnsw_filter",
+        "blind_pg_hnsw_affirmative_distractor",
+        "dev_milvus_ivfpq_docx",
+        "bg_xp_rag_04",
+        "dev_otel_sampling_pptx"
+      ],
+      "gold_in_final": true,
+      "gold_in_rerank_pool": false,
+      "retrieval_ms": 510.4,
+      "retrieved_docs": 5,
+      "retrieved_parents": 5,
+      "retrieval_abstained": false,
+      "degraded": false,
+      "rag_lineage": {
+        "doc_versions": [
+          {
+            "document_id": 15,
+            "title": "pgvector_hnsw_multitenant",
+            "raw_sha256": "6a23819467ee0539d5d50fd1b1f2753a72b1443507d84aef8c5d3d92dc6ef5f8",
+            "updated_at": "2026-12-15T11:48:55.670310+00:00"
+          },
+          {
+            "document_id": 16,
+            "title": "pgvector_unfiltered_ann",
+            "raw_sha256": "04136399fd1ca5744d158499bbdb4ef2e2bf8cbbfa2dfcaa01efe55e4ee4092c",
+            "updated_at": "2026-12-15T11:48:55.670310+00:00"
+          },
+          {
+            "document_id": 13,
+            "title": "dev_ann_ivfpq_quantization",
+            "raw_sha256": "b036919c25a3a1409f16eee4477988996367f2e0a8f108116850974466814a18",
+            "updated_at": "2026-12-15T11:48:55.670310+00:00"
+          },
+          {
+            "document_id": 88,
+            "title": "case_xp-rag-04",
+            "raw_sha256": "5742e693083da49850416dc654fa0f06513903d2762e49789656fd032c902d7b",
+            "updated_at": "2026-12-15T11:48:55.670310+00:00"
+          },
+          {
+            "document_id": 11,
+            "title": "dev_otel_tail_sampling",
+            "raw_sha256": "26c7680814bec250bcaaa449717ebb9e93e5eb1e2d553042c4eeeccfe97e8c29",
+            "updated_at": "2026-12-15T11:48:55.670310+00:00"
+          }
+        ],
+        "index_version": {
+          "chunker_version": "tiktoken_v3_900_220_40",
+          "embedding_model": "Qwen/Qwen3-Embedding-4B",
+          "embed_dim": 512,
+          "rerank_model": "Qwen/Qwen3-Reranker-4B"
+        },
+        "prompt_version": "study-chat-prompts-v4",
+        "chat_model": "deepseek-ai/DeepSeek-V3.2"
+      },
+      "context_packing": {
+        "dedup_dropped": 0,
+        "dedup_replaced_with_newer": 0,
+        "recency_promotions": 0,
+        "packed_tokens": 1152,
+        "token_budget": 3600,
+        "budget_truncated": false
+      },
+      "answer": "在高选择率租户过滤查询（例如 `WHERE workspace_id = ?` 且目标租户记录仅占全表 0.2%）下，不建议直接使用未开启迭代扫描的默认 HNSW 索引，因为其默认的检索流程是先在全表近邻图上按固定 `ef_search` 宽度采集候选节点，然后再执行后过滤（Post-filtering）[S1]。这种后过滤方式极易将大量非目标租户的记录剔除，导致最终返回的条数锐减，甚至出现零召回的问题[S1]。例如，线上压测表明，在这种场景下，长尾小租户的 Top-10 召回率可能低至 31%[S1]。\n\n因此，生产环境推荐在只读检索事务中设置 `SET LOCAL hnsw.iterative_scan = 'relaxed_order'` 并配合调整 `hnsw.ef_search` 参数（例如设为 80），使图遍历器能够在过滤后结果不足时自动向外层扩展，直至凑齐所需的 Top-K 结果[S1]。该优化方案已被验证可将召回率恢复至 98.4%[S1]。",
+      "gen_latency_ms": 12216.8,
+      "gen_tokens": 1612,
+      "judge_latency_ms": 39197.9,
+      "judge_tokens": 2729,
+      "generation_eval": {
+        "is_refusal": false,
+        "answered_core_question": true,
+        "total_claims": 6,
+        "supported_claims": 6,
+        "cited_claims": 6,
+        "accurate_cited_claims": 6,
+        "faithfulness": 1.0,
+        "citation_accuracy": 1.0,
+        "overall_note": "生成器的回答完全基于 S1 提供的证据，准确回答了用户的问题。",
+        "claims": [
+          {
+            "claim_id": 1,
+            "text": "在高选择率租户过滤查询（例如 `WHERE workspace_id = ?` 且目标租户记录仅占全表 0.2%）下，不建议直接使用未开启迭代扫描的默认 HNSW 索引。",
+            "cited_ids": [
+              1
+            ],
+            "supported_by_any_parent": true,
+            "entailed_by_cited_parents": true,
+            "reason": "S1 中明确提到在高选择率租户过滤查询下不建议使用未开启迭代扫描的默认 HNSW 索引。"
+          },
+          {
+            "claim_id": 2,
+            "text": "默认的检索流程是先在全表近邻图上按固定 `ef_search` 宽度采集候选节点，然后再执行后过滤（Post-filtering）。",
+            "cited_ids": [
+              1
+            ],
+            "supported_by_any_parent": true,
+            "entailed_by_cited_parents": true,
+            "reason": "S1 中详细描述了默认 HNSW 索引的检索流程。"
+          },
+          {
+            "claim_id": 3,
+            "text": "这种后过滤方式极易将大量非目标租户的记录剔除，导致最终返回的条数锐减，甚至出现零召回的问题。",
+            "cited_ids": [
+              1
+            ],
+            "supported_by_any_parent": true,
+            "entailed_by_cited_parents": true,
+            "reason": "S1 中提到后过滤方式会导致非目标租户记录被剔除，从而导致返回条数锐减甚至零召回。"
+          },
+          {
+            "claim_id": 4,
+            "text": "例如，线上压测表明，在这种场景下，长尾小租户的 Top-10 召回率可能低至 31%。",
+            "cited_ids": [
+              1
+            ],
+            "supported_by_any_parent": true,
+            "entailed_by_cited_parents": true,
+            "reason": "S1 中提供了具体的线上压测数据，说明长尾小租户的 Top-10 召回率可能低至 31%。"
+          },
+          {
+            "claim_id": 5,
+            "text": "因此，生产环境推荐在只读检索事务中设置 `SET LOCAL hnsw.iterative_scan = 'relaxed_order'` 并配合调整 `hnsw.ef_search` 参数（例如设为 80），使图遍历器能够在过滤后结果不足时自动向外层扩展，直至凑齐所需的 Top-K 结果。",
+            "cited_ids": [
+              1
+            ],
+            "supported_by_any_parent": true,
+            "entailed_by_cited_parents": true,
+            "reason": "S1 中建议在生产环境中设置 `SET LOCAL hnsw.iterative_scan = 'relaxed_order'` 并调整 `hnsw.ef_search` 参数。"
+          },
+          {
+            "claim_id": 6,
+            "text": "该优化方案已被验证可将召回率恢复至 98.4%。",
+            "cited_ids": [
+              1
+            ],
+            "supported_by_any_parent": true,
+            "entailed_by_cited_parents": true,
+            "reason": "S1 中提到该优化方案已被验证可将召回率恢复至 98.4%。"
+          }
+        ]
+      },
+      "error_bucket": null,
+      "error_bucket_label": null
+    },
+    {
+      "id": "bt-41",
+      "stratum": "negation_and_contrast",
+      "is_ood": false,
+      "query": "为什么不建议在核心金融交易主题把 Kafka 的 unclean.leader.election.enable 设为 true",
+      "prior_turns": null,
+      "gold_keys": [
+        "blind_kafka_rebalance_pptx"
+      ],
+      "returned_keys": [
+        "blind_kafka_rebalance_pptx",
+        "blind_kafka_affirmative_distractor",
+        "blind_raft_prevote_pdf",
+        "blind_k8s_probes_docx"
+      ],
+      "gold_in_final": true,
+      "gold_in_rerank_pool": false,
+      "retrieval_ms": 532.9,
+      "retrieved_docs": 4,
+      "retrieved_parents": 4,
+      "retrieval_abstained": false,
+      "degraded": false,
+      "rag_lineage": {
+        "doc_versions": [
+          {
+            "document_id": 19,
+            "title": "kafka_high_availability_ops",
+            "raw_sha256": "5845b71ddd6c7edb7999549970b3677dbef6fd091030e17ee72b3790e3fe37a0",
+            "updated_at": "2026-12-15T11:48:55.670310+00:00"
+          },
+          {
+            "document_id": 20,
+            "title": "kafka_edge_clickstream_availability",
+            "raw_sha256": "c3b6c9108dfa9590b6bdb5e470d7a8a9a4f35b33afce8b766a3b04d28b711231",
+            "updated_at": "2026-12-15T11:48:55.670310+00:00"
+          },
+          {
+            "document_id": 18,
+            "title": "raft_production_hardening",
+            "raw_sha256": "668f7ba22a4573385676067fbcbee86782a03a5bb1071de4dccd105a868d1be8",
+            "updated_at": "2026-12-15T11:48:55.670310+00:00"
+          },
+          {
+            "document_id": 24,
+            "title": "k8s_zero_downtime_probes",
+            "raw_sha256": "8e65f15c6792a798a5b86d7efd46ed73357f3bb7a7e29d86d60e125f7dfb0387",
+            "updated_at": "2026-12-15T11:48:55.670310+00:00"
+          }
+        ],
+        "index_version": {
+          "chunker_version": "tiktoken_v3_900_220_40",
+          "embedding_model": "Qwen/Qwen3-Embedding-4B",
+          "embed_dim": 512,
+          "rerank_model": "Qwen/Qwen3-Reranker-4B"
+        },
+        "prompt_version": "study-chat-prompts-v4",
+        "chat_model": "deepseek-ai/DeepSeek-V3.2"
+      },
+      "context_packing": {
+        "dedup_dropped": 0,
+        "dedup_replaced_with_newer": 0,
+        "recency_promotions": 0,
+        "packed_tokens": 537,
+        "token_budget": 3600,
+        "budget_truncated": false
+      },
+      "answer": "在核心金融交易主题中，不建议将 Kafka 的 `unclean.leader.election.enable` 参数设为 `true`，因为这可能导致静默丢失数据，违反金融场景对数据零丢失的严格要求。正确的做法是将其设为 `false`，即使这可能导致分区在副本故障时短暂不可写，也要优先保证数据的完整性，等待副本恢复，而不是通过“脏选举”让一个可能数据滞后的副本成为领导者 [S1]。",
+      "gen_latency_ms": 7373.5,
+      "gen_tokens": 1031,
+      "judge_latency_ms": 15997.6,
+      "judge_tokens": 1619,
+      "generation_eval": {
+        "is_refusal": false,
+        "answered_core_question": true,
+        "total_claims": 2,
+        "supported_claims": 2,
+        "cited_claims": 2,
+        "accurate_cited_claims": 2,
+        "faithfulness": 1.0,
+        "citation_accuracy": 1.0,
+        "overall_note": "生成器的回答严格基于幻灯片 2 的内容，准确回答了用户的问题。",
+        "claims": [
+          {
+            "claim_id": 1,
+            "text": "在核心金融交易主题中，不建议将 Kafka 的 `unclean.leader.election.enable` 参数设为 `true`，因为这可能导致静默丢失数据，违反金融场景对数据零丢失的严格要求。",
+            "cited_ids": [
+              1
+            ],
+            "supported_by_any_parent": true,
+            "entailed_by_cited_parents": true,
+            "reason": "幻灯片 2 中明确指出核心金融主题必须锁定 `unclean.leader.election.enable=false`，宁可分区短暂不可写等待副本恢复，也绝不允许静默丢数据。"
+          },
+          {
+            "claim_id": 2,
+            "text": "正确的做法是将其设为 `false`，即使这可能导致分区在副本故障时短暂不可写，也要优先保证数据的完整性，等待副本恢复，而不是通过“脏选举”让一个可能数据滞后的副本成为领导者。",
+            "cited_ids": [
+              1
+            ],
+            "supported_by_any_parent": true,
+            "entailed_by_cited_parents": true,
+            "reason": "幻灯片 2 中明确指出核心金融主题必须锁定 `unclean.leader.election.enable=false`，宁可分区短暂不可写等待副本恢复，也绝不允许静默丢数据。"
+          }
+        ]
+      },
+      "error_bucket": null,
+      "error_bucket_label": null
+    },
+    {
+      "id": "bt-43",
+      "stratum": "negation_and_contrast",
+      "is_ood": false,
+      "query": "为什么不建议在 Kubernetes 的 livenessProbe 里检查下游数据库连通性",
+      "prior_turns": null,
+      "gold_keys": [
+        "blind_k8s_probes_docx"
+      ],
+      "returned_keys": [
+        "blind_k8s_probes_docx",
+        "blind_k8s_affirmative_distractor",
+        "blind_redis_cluster_stampede",
+        "blind_kafka_rebalance_pptx"
+      ],
+      "gold_in_final": true,
+      "gold_in_rerank_pool": false,
+      "retrieval_ms": 490.8,
+      "retrieved_docs": 4,
+      "retrieved_parents": 4,
+      "retrieval_abstained": false,
+      "degraded": false,
+      "rag_lineage": {
+        "doc_versions": [
+          {
+            "document_id": 24,
+            "title": "k8s_zero_downtime_probes",
+            "raw_sha256": "8e65f15c6792a798a5b86d7efd46ed73357f3bb7a7e29d86d60e125f7dfb0387",
+            "updated_at": "2026-12-15T11:48:55.670310+00:00"
+          },
+          {
+            "document_id": 25,
+            "title": "k8s_readiness_warmup_guide",
+            "raw_sha256": "20872430dd612db81a50d2ef06b3781adb1bc400bb6a77dfd813dca089d44497",
+            "updated_at": "2026-12-15T11:48:55.670310+00:00"
+          },
+          {
+            "document_id": 21,
+            "title": "redis_cluster_stampede_defense",
+            "raw_sha256": "f6705f37f14a46faa3558cf92cd0d5e3a3be8c949d54837a08af8fa54787fb8e",
+            "updated_at": "2026-12-15T11:48:55.670310+00:00"
+          },
+          {
+            "document_id": 19,
+            "title": "kafka_high_availability_ops",
+            "raw_sha256": "5845b71ddd6c7edb7999549970b3677dbef6fd091030e17ee72b3790e3fe37a0",
+            "updated_at": "2026-12-15T11:48:55.670310+00:00"
+          }
+        ],
+        "index_version": {
+          "chunker_version": "tiktoken_v3_900_220_40",
+          "embedding_model": "Qwen/Qwen3-Embedding-4B",
+          "embed_dim": 512,
+          "rerank_model": "Qwen/Qwen3-Reranker-4B"
+        },
+        "prompt_version": "study-chat-prompts-v4",
+        "chat_model": "deepseek-ai/DeepSeek-V3.2"
+      },
+      "context_packing": {
+        "dedup_dropped": 0,
+        "dedup_replaced_with_newer": 0,
+        "recency_promotions": 0,
+        "packed_tokens": 598,
+        "token_budget": 3600,
+        "budget_truncated": false
+      },
+      "answer": "不建议在 Kubernetes 的 `livenessProbe` 中检查下游数据库连通性，是因为一旦下游数据库发生短暂的网络抖动，存活探针会失败，导致 kubelet 误判应用自身死锁，进而批量重启所有业务 Pod，将小范围抖动放大为全站雪崩[S1]。正确的做法是，外部依赖的异常应通过 `readinessProbe` 来暂时摘除流量，避免误杀[S1]。",
+      "gen_latency_ms": 9040.2,
+      "gen_tokens": 1054,
+      "judge_latency_ms": 11797.2,
+      "judge_tokens": 1578,
+      "generation_eval": {
+        "is_refusal": false,
+        "answered_core_question": true,
+        "total_claims": 2,
+        "supported_claims": 2,
+        "cited_claims": 2,
+        "accurate_cited_claims": 2,
+        "faithfulness": 1.0,
+        "citation_accuracy": 1.0,
+        "overall_note": "生成器的回答准确地引用了 [S1] 中的内容，回答了用户的核心问题。",
+        "claims": [
+          {
+            "claim_id": 1,
+            "text": "不建议在 Kubernetes 的 `livenessProbe` 中检查下游数据库连通性，是因为一旦下游数据库发生短暂的网络抖动，存活探针会失败，导致 kubelet 误判应用自身死锁，进而批量重启所有业务 Pod，将小范围抖动放大为全站雪崩。",
+            "cited_ids": [
+              1
+            ],
+            "supported_by_any_parent": true,
+            "entailed_by_cited_parents": true,
+            "reason": "该声明直接从 [S1] 中提取，且内容完全一致。"
+          },
+          {
+            "claim_id": 2,
+            "text": "外部依赖的异常应通过 `readinessProbe` 来暂时摘除流量，避免误杀。",
+            "cited_ids": [
+              1
+            ],
+            "supported_by_any_parent": true,
+            "entailed_by_cited_parents": true,
+            "reason": "该声明直接从 [S1] 中提取，且内容完全一致。"
+          }
+        ]
+      },
+      "error_bucket": null,
+      "error_bucket_label": null
+    },
+    {
+      "id": "bt-49",
+      "stratum": "negation_and_contrast",
+      "is_ood": false,
+      "query": "为什么不建议把重型本地 ONNX 推理模型和 Web Worker 混布在 2GB 容器中",
+      "prior_turns": null,
+      "gold_keys": [
+        "blind_docker_cgroup_oom"
+      ],
+      "returned_keys": [
+        "blind_docker_cgroup_oom",
+        "blind_k8s_affirmative_distractor"
+      ],
+      "gold_in_final": true,
+      "gold_in_rerank_pool": false,
+      "retrieval_ms": 542.1,
+      "retrieved_docs": 2,
+      "retrieved_parents": 2,
+      "retrieval_abstained": false,
+      "degraded": false,
+      "rag_lineage": {
+        "doc_versions": [
+          {
+            "document_id": 34,
+            "title": "docker_cgroup_v2_oom_isolation",
+            "raw_sha256": "adf68e89060468a3751fc4f1ddaefe881c47e93a87bc86d54b41b078df562c0c",
+            "updated_at": "2026-12-15T11:48:55.670310+00:00"
+          },
+          {
+            "document_id": 25,
+            "title": "k8s_readiness_warmup_guide",
+            "raw_sha256": "20872430dd612db81a50d2ef06b3781adb1bc400bb6a77dfd813dca089d44497",
+            "updated_at": "2026-12-15T11:48:55.670310+00:00"
+          }
+        ],
+        "index_version": {
+          "chunker_version": "tiktoken_v3_900_220_40",
+          "embedding_model": "Qwen/Qwen3-Embedding-4B",
+          "embed_dim": 512,
+          "rerank_model": "Qwen/Qwen3-Reranker-4B"
+        },
+        "prompt_version": "study-chat-prompts-v4",
+        "chat_model": "deepseek-ai/DeepSeek-V3.2"
+      },
+      "context_packing": {
+        "dedup_dropped": 0,
+        "dedup_replaced_with_newer": 0,
+        "recency_promotions": 0,
+        "packed_tokens": 325,
+        "token_budget": 3600,
+        "budget_truncated": false
+      },
+      "answer": "不建议将重型本地 ONNX 推理模型与 Web Worker 混布在 2GB 容器中，主要原因是当容器整体内存使用（包括匿名内存和页缓存）触及 cgroup v2 的 `memory.max` 硬上限时，Linux 内核的 OOM Killer 会直接强制杀死 RSS 占用最高的进程，导致进程被静默终止（表现为退出码 137/SIGKILL），应用层来不及打印任何错误信息或进行清理 [S1]。这种内存压力下的强制终止会破坏服务的稳定性和可靠性。",
+      "gen_latency_ms": 7842.2,
+      "gen_tokens": 797,
+      "judge_latency_ms": 17435.2,
+      "judge_tokens": 1457,
+      "generation_eval": {
+        "is_refusal": false,
+        "answered_core_question": true,
+        "total_claims": 3,
+        "supported_claims": 3,
+        "cited_claims": 2,
+        "accurate_cited_claims": 2,
+        "faithfulness": 1.0,
+        "citation_accuracy": 1.0,
+        "overall_note": "生成器的回答准确地引用了 S1 的内容，并解释了为什么不建议将重型本地 ONNX 推理模型与 Web Worker 混布在 2GB 容器中。",
+        "claims": [
+          {
+            "claim_id": 1,
+            "text": "当容器整体内存使用（包括匿名内存和页缓存）触及 cgroup v2 的 `memory.max` 硬上限时，Linux 内核的 OOM Killer 会直接强制杀死 RSS 占用最高的进程。",
+            "cited_ids": [
+              1
+            ],
+            "supported_by_any_parent": true,
+            "entailed_by_cited_parents": true,
+            "reason": "S1 中明确提到当容器内存触及 `memory.max` 时，OOM Killer 会直接强杀 RSS 占用最高的进程。"
+          },
+          {
+            "claim_id": 2,
+            "text": "进程被静默终止（表现为退出码 137/SIGKILL），应用层来不及打印任何错误信息或进行清理。",
+            "cited_ids": [
+              1
+            ],
+            "supported_by_any_parent": true,
+            "entailed_by_cited_parents": true,
+            "reason": "S1 中提到退出码 137 通常意味着 OOM Killer 直接强杀进程，应用层来不及打印 Python Traceback。"
+          },
+          {
+            "claim_id": 3,
+            "text": "这种内存压力下的强制终止会破坏服务的稳定性和可靠性。",
+            "cited_ids": [],
+            "supported_by_any_parent": true,
+            "entailed_by_cited_parents": null,
+            "reason": "虽然 S1 提到 OOM Killer 会强杀进程，但没有直接提到这会破坏服务的稳定性和可靠性。"
+          }
+        ]
+      },
+      "error_bucket": null,
+      "error_bucket_label": null
+    },
+    {
+      "id": "bt-69",
+      "stratum": "multi_turn_anaphora",
+      "is_ood": false,
+      "query": "那它的共享内存和构建内存每百万条大概要占多少？",
+      "prior_turns": [
+        {
+          "role": "user",
+          "content": "我们在用 pgvector HNSW 做多租户向量检索。"
+        }
+      ],
+      "gold_keys": [
+        "blind_pg_hnsw_filter"
+      ],
+      "returned_keys": [
+        "blind_pg_hnsw_filter",
+        "dev_milvus_ivfpq_docx",
+        "blind_pg_hnsw_affirmative_distractor"
+      ],
+      "gold_in_final": true,
+      "gold_in_rerank_pool": false,
+      "retrieval_ms": 522.5,
+      "retrieved_docs": 3,
+      "retrieved_parents": 3,
+      "retrieval_abstained": false,
+      "degraded": false,
+      "rag_lineage": {
+        "doc_versions": [
+          {
+            "document_id": 15,
+            "title": "pgvector_hnsw_multitenant",
+            "raw_sha256": "6a23819467ee0539d5d50fd1b1f2753a72b1443507d84aef8c5d3d92dc6ef5f8",
+            "updated_at": "2026-12-15T11:48:55.670310+00:00"
+          },
+          {
+            "document_id": 13,
+            "title": "dev_ann_ivfpq_quantization",
+            "raw_sha256": "b036919c25a3a1409f16eee4477988996367f2e0a8f108116850974466814a18",
+            "updated_at": "2026-12-15T11:48:55.670310+00:00"
+          },
+          {
+            "document_id": 16,
+            "title": "pgvector_unfiltered_ann",
+            "raw_sha256": "04136399fd1ca5744d158499bbdb4ef2e2bf8cbbfa2dfcaa01efe55e4ee4092c",
+            "updated_at": "2026-12-15T11:48:55.670310+00:00"
+          }
+        ],
+        "index_version": {
+          "chunker_version": "tiktoken_v3_900_220_40",
+          "embedding_model": "Qwen/Qwen3-Embedding-4B",
+          "embed_dim": 512,
+          "rerank_model": "Qwen/Qwen3-Reranker-4B"
+        },
+        "prompt_version": "study-chat-prompts-v4",
+        "chat_model": "deepseek-ai/DeepSeek-V3.2"
+      },
+      "context_packing": {
+        "dedup_dropped": 0,
+        "dedup_replaced_with_newer": 0,
+        "recency_promotions": 0,
+        "packed_tokens": 770,
+        "token_budget": 3600,
+        "budget_truncated": false
+      },
+      "answer": "根据提供的资料，使用 pgvector HNSW 索引时，每百万条向量的内存占用情况如下：\n\n1.  **常驻内存占用**：每百万条 512 维的 float32 向量，其 HNSW 索引（包含向量数据、多层图邻接边指针与元组头）常驻内存需要约 3.1 GB 的 `shared_buffers` 页缓存 `[S1]`。\n2.  **构建内存占用**：在构建 HNSW 索引时，每百万条向量需要约 3.1 GB 的 `maintenance_work_mem` 构建空间 `[S1]`。\n3.  **优化方案**：若将向量存储类型从 `float32` 改为 `halfvec(512)`（半精度），索引的内存占用可以直接减半 `[S1]`。这种半精度存储方式在节省一半内存的同时，对余弦相似度排序的精度影响几乎可以忽略 `[S1][S2]`。",
+      "gen_latency_ms": 10529.3,
+      "gen_tokens": 1275,
+      "judge_latency_ms": 33058.2,
+      "judge_tokens": 2132,
+      "generation_eval": {
+        "is_refusal": false,
+        "answered_core_question": true,
+        "total_claims": 4,
+        "supported_claims": 4,
+        "cited_claims": 4,
+        "accurate_cited_claims": 3,
+        "faithfulness": 1.0,
+        "citation_accuracy": 0.75,
+        "overall_note": "生成器的回答基本准确，但第 4 条原子声明的引用不完全支持其内容。",
+        "claims": [
+          {
+            "claim_id": 1,
+            "text": "每百万条 512 维的 float32 向量，其 HNSW 索引（包含向量数据、多层图邻接边指针与元组头）常驻内存需要约 3.1 GB 的 `shared_buffers` 页缓存。",
+            "cited_ids": [
+              1
+            ],
+            "supported_by_any_parent": true,
+            "entailed_by_cited_parents": true,
+            "reason": "S1 中明确提到每百万向量常驻内存需要约 3.1 GB 的 `shared_buffers` 页缓存。"
+          },
+          {
+            "claim_id": 2,
+            "text": "在构建 HNSW 索引时，每百万条向量需要约 3.1 GB 的 `maintenance_work_mem` 构建空间。",
+            "cited_ids": [
+              1
+            ],
+            "supported_by_any_parent": true,
+            "entailed_by_cited_parents": true,
+            "reason": "S1 中明确提到每百万向量需要约 3.1 GB 的 `maintenance_work_mem` 构建空间。"
+          },
+          {
+            "claim_id": 3,
+            "text": "若将向量存储类型从 `float32` 改为 `halfvec(512)`（半精度），索引的内存占用可以直接减半。",
+            "cited_ids": [
+              1
+            ],
+            "supported_by_any_parent": true,
+            "entailed_by_cited_parents": true,
+            "reason": "S1 中明确提到若改用 `halfvec(512)` 半精度存储，索引内存足迹可直接减半。"
+          },
+          {
+            "claim_id": 4,
+            "text": "这种半精度存储方式在节省一半内存的同时，对余弦相似度排序的精度影响几乎可以忽略。",
+            "cited_ids": [
+              1,
+              2
+            ],
+            "supported_by_any_parent": true,
+            "entailed_by_cited_parents": false,
+            "reason": "S1 中提到半精度存储对余弦排序精度几乎无损，但 S2 中没有具体提到这一点，因此不能仅凭 S2 确认。"
+          }
+        ]
+      },
+      "error_bucket": "generation_error",
+      "error_bucket_label": "② 召回了但生成脑补或漏用（生成层）"
+    },
+    {
+      "id": "bt-71",
+      "stratum": "multi_turn_anaphora",
+      "is_ood": false,
+      "query": "老集群要滚动切到这个新分配器怎么过渡才不断流？",
+      "prior_turns": [
+        {
+          "role": "user",
+          "content": "Kafka 的 CooperativeStickyAssignor 可以避免全组停顿。"
+        }
+      ],
+      "gold_keys": [
+        "blind_kafka_rebalance_pptx"
+      ],
+      "returned_keys": [
+        "blind_kafka_rebalance_pptx",
+        "blind_kafka_affirmative_distractor"
+      ],
+      "gold_in_final": true,
+      "gold_in_rerank_pool": false,
+      "retrieval_ms": 502.8,
+      "retrieved_docs": 2,
+      "retrieved_parents": 2,
+      "retrieval_abstained": false,
+      "degraded": false,
+      "rag_lineage": {
+        "doc_versions": [
+          {
+            "document_id": 19,
+            "title": "kafka_high_availability_ops",
+            "raw_sha256": "5845b71ddd6c7edb7999549970b3677dbef6fd091030e17ee72b3790e3fe37a0",
+            "updated_at": "2026-12-15T11:48:55.670310+00:00"
+          },
+          {
+            "document_id": 20,
+            "title": "kafka_edge_clickstream_availability",
+            "raw_sha256": "c3b6c9108dfa9590b6bdb5e470d7a8a9a4f35b33afce8b766a3b04d28b711231",
+            "updated_at": "2026-12-15T11:48:55.670310+00:00"
+          }
+        ],
+        "index_version": {
+          "chunker_version": "tiktoken_v3_900_220_40",
+          "embedding_model": "Qwen/Qwen3-Embedding-4B",
+          "embed_dim": 512,
+          "rerank_model": "Qwen/Qwen3-Reranker-4B"
+        },
+        "prompt_version": "study-chat-prompts-v4",
+        "chat_model": "deepseek-ai/DeepSeek-V3.2"
+      },
+      "context_packing": {
+        "dedup_dropped": 0,
+        "dedup_replaced_with_newer": 0,
+        "recency_promotions": 0,
+        "packed_tokens": 243,
+        "token_budget": 3600,
+        "budget_truncated": false
+      },
+      "answer": "根据提供的资料，老集群滚动升级到新分配器（CooperativeStickyAssignor）时，需要分两轮发布以避免全组停顿[S1]。\n\n具体的过渡步骤如下：\n1.  **第一轮发布**：同时配置旧的 `RangeAssignor` 与新的 `CooperativeStickyAssignor`，以实现兼容过渡[S1]。\n2.  **第二轮发布**：在所有消费者都升级并稳定运行后，再移除旧的 `RangeAssignor` 配置[S1]。\n\n通过这种方式，实测可以将分区迁移导致的停顿时间从12秒压缩到180毫秒[S1]。",
+      "gen_latency_ms": 6343.3,
+      "gen_tokens": 713,
+      "judge_latency_ms": 25063.7,
+      "judge_tokens": 1474,
+      "generation_eval": {
+        "is_refusal": false,
+        "answered_core_question": true,
+        "total_claims": 4,
+        "supported_claims": 4,
+        "cited_claims": 4,
+        "accurate_cited_claims": 4,
+        "faithfulness": 1.0,
+        "citation_accuracy": 1.0,
+        "overall_note": "生成器的回答完全基于幻灯片 1 的内容，提供了详细的过渡步骤和实测效果。",
+        "claims": [
+          {
+            "claim_id": 1,
+            "text": "老集群滚动升级到新分配器（CooperativeStickyAssignor）时，需要分两轮发布以避免全组停顿。",
+            "cited_ids": [
+              1
+            ],
+            "supported_by_any_parent": true,
+            "entailed_by_cited_parents": true,
+            "reason": "幻灯片 1 中明确提到滚动升级分配器时必须分两轮发布以避免全组停顿。"
+          },
+          {
+            "claim_id": 2,
+            "text": "第一轮发布时，同时配置旧的 `RangeAssignor` 与新的 `CooperativeStickyAssignor`，以实现兼容过渡。",
+            "cited_ids": [
+              1
+            ],
+            "supported_by_any_parent": true,
+            "entailed_by_cited_parents": true,
+            "reason": "幻灯片 1 中明确提到第一轮发布时同时配置 RangeAssignor 与 CooperativeStickyAssignor 以实现兼容过渡。"
+          },
+          {
+            "claim_id": 3,
+            "text": "第二轮发布时，在所有消费者都升级并稳定运行后，再移除旧的 `RangeAssignor` 配置。",
+            "cited_ids": [
+              1
+            ],
+            "supported_by_any_parent": true,
+            "entailed_by_cited_parents": true,
+            "reason": "幻灯片 1 中明确提到第二轮发布时再移除旧分配器。"
+          },
+          {
+            "claim_id": 4,
+            "text": "通过这种方式，实测可以将分区迁移导致的停顿时间从12秒压缩到180毫秒。",
+            "cited_ids": [
+              1
+            ],
+            "supported_by_any_parent": true,
+            "entailed_by_cited_parents": true,
+            "reason": "幻灯片 1 中明确提到实测分区迁移停顿可从 12 秒压缩到 180 毫秒。"
+          }
+        ]
+      },
+      "error_bucket": null,
+      "error_bucket_label": null
+    },
+    {
+      "id": "bt-72",
+      "stratum": "multi_turn_anaphora",
+      "is_ood": false,
+      "query": "如果它快打满 0.90 显存水位时调度器怎么防止 OOM？",
+      "prior_turns": [
+        {
+          "role": "user",
+          "content": "vLLM 用 PagedAttention 管理 KV Block。"
+        }
+      ],
+      "gold_keys": [
+        "blind_vllm_kv_cache_ipynb"
+      ],
+      "returned_keys": [
+        "blind_vllm_kv_cache_ipynb",
+        "bg_xp_models_02",
+        "dev_flashattn_ipynb"
+      ],
+      "gold_in_final": true,
+      "gold_in_rerank_pool": false,
+      "retrieval_ms": 629.0,
+      "retrieved_docs": 3,
+      "retrieved_parents": 3,
+      "retrieval_abstained": false,
+      "degraded": false,
+      "rag_lineage": {
+        "doc_versions": [
+          {
+            "document_id": 23,
+            "title": "vllm_paged_attention_prefix",
+            "raw_sha256": "dc1978a5d39cb5f433522946b2c82e0b8f8f0f3b63bc01d350975554d3aa80c0",
+            "updated_at": "2026-12-15T11:48:55.670310+00:00"
+          },
+          {
+            "document_id": 68,
+            "title": "case_xp-models-02",
+            "raw_sha256": "13e3c11e047a0669d2a2bc70a5d2e791115e617504e0f256e73308e47ae89f9f",
+            "updated_at": "2026-12-15T11:48:55.670310+00:00"
+          },
+          {
+            "document_id": 7,
+            "title": "dev_flashattention_tiling",
+            "raw_sha256": "d249919da93f2d5a858e8d06b7b330b1a142cedde9b90ec5cd9429b4dd60739d",
+            "updated_at": "2026-12-15T11:48:55.670310+00:00"
+          }
+        ],
+        "index_version": {
+          "chunker_version": "tiktoken_v3_900_220_40",
+          "embedding_model": "Qwen/Qwen3-Embedding-4B",
+          "embed_dim": 512,
+          "rerank_model": "Qwen/Qwen3-Reranker-4B"
+        },
+        "prompt_version": "study-chat-prompts-v4",
+        "chat_model": "deepseek-ai/DeepSeek-V3.2"
+      },
+      "context_packing": {
+        "dedup_dropped": 0,
+        "dedup_replaced_with_newer": 0,
+        "recency_promotions": 0,
+        "packed_tokens": 868,
+        "token_budget": 3600,
+        "budget_truncated": false
+      },
+      "answer": "当显存水位触及 `gpu_memory_utilization=0.90` 告警线时，调度器会按优先级执行 CPU 内存换出（Swapping）或丢弃重算（Recomputation）来避免整机 OOM [S1]。",
+      "gen_latency_ms": 3973.1,
+      "gen_tokens": 1199,
+      "judge_latency_ms": 11866.2,
+      "judge_tokens": 1669,
+      "generation_eval": {
+        "is_refusal": false,
+        "answered_core_question": true,
+        "total_claims": 1,
+        "supported_claims": 1,
+        "cited_claims": 1,
+        "accurate_cited_claims": 1,
+        "faithfulness": 1.0,
+        "citation_accuracy": 1.0,
+        "overall_note": "生成器的回答准确地引用了 [S1] 中的内容，回答了用户关于显存水位触及 0.90 时调度器如何防止 OOM 的问题。",
+        "claims": [
+          {
+            "claim_id": 1,
+            "text": "当显存水位触及 `gpu_memory_utilization=0.90` 告警线时，调度器会按优先级执行 CPU 内存换出（Swapping）或丢弃重算（Recomputation）来避免整机 OOM。",
+            "cited_ids": [
+              1
+            ],
+            "supported_by_any_parent": true,
+            "entailed_by_cited_parents": true,
+            "reason": "该声明直接从 [S1] 中提取，且内容完全一致。"
+          }
+        ]
+      },
+      "error_bucket": null,
+      "error_bucket_label": null
+    },
+    {
+      "id": "bt-76",
+      "stratum": "multi_turn_anaphora",
+      "is_ood": false,
+      "query": "那下游消费者收到重复事件怎么保证幂等？",
+      "prior_turns": [
+        {
+          "role": "user",
+          "content": "我们用了 Transactional Outbox 表保证本地事务和发事件原子性。"
+        }
+      ],
+      "gold_keys": [
+        "blind_outbox_saga_docx"
+      ],
+      "returned_keys": [
+        "blind_outbox_saga_docx",
+        "bg_xp_engineering_02",
+        "bg_xp_delivery_05",
+        "bg_xp_tools_04",
+        "bg_xp_tools_02"
+      ],
+      "gold_in_final": true,
+      "gold_in_rerank_pool": false,
+      "retrieval_ms": 512.8,
+      "retrieved_docs": 5,
+      "retrieved_parents": 5,
+      "retrieval_abstained": false,
+      "degraded": false,
+      "rag_lineage": {
+        "doc_versions": [
+          {
+            "document_id": 29,
+            "title": "distributed_outbox_saga_patterns",
+            "raw_sha256": "e624c3a08110e4dd2944a15cb8189e227f717ae2dd64f16ea18e3a04adbdf1ec",
+            "updated_at": "2026-12-15T11:48:55.670310+00:00"
+          },
+          {
+            "document_id": 50,
+            "title": "case_xp-engineering-02",
+            "raw_sha256": "ce76d16dda13bdfa6b19a580e2e133430274d4fd889203b111ddbffada0118b0",
+            "updated_at": "2026-12-15T11:48:55.670310+00:00"
+          },
+          {
+            "document_id": 47,
+            "title": "case_xp-delivery-05",
+            "raw_sha256": "a0e55f5835f832bf29e4e19754b638a3573904429c40c93882ef9df5a9903223",
+            "updated_at": "2026-12-15T11:48:55.670310+00:00"
+          },
+          {
+            "document_id": 94,
+            "title": "case_xp-tools-04",
+            "raw_sha256": "1b32301177248be2f86620e95984f1e6b048e00dd99312abb3bff739bdf505ef",
+            "updated_at": "2026-12-15T11:48:55.670310+00:00"
+          },
+          {
+            "document_id": 92,
+            "title": "case_xp-tools-02",
+            "raw_sha256": "101a660775e00e6b2cf2be988f00993e43dd791642fd1db938963e9a460afafe",
+            "updated_at": "2026-12-15T11:48:55.670310+00:00"
+          }
+        ],
+        "index_version": {
+          "chunker_version": "tiktoken_v3_900_220_40",
+          "embedding_model": "Qwen/Qwen3-Embedding-4B",
+          "embed_dim": 512,
+          "rerank_model": "Qwen/Qwen3-Reranker-4B"
+        },
+        "prompt_version": "study-chat-prompts-v4",
+        "chat_model": "deepseek-ai/DeepSeek-V3.2"
+      },
+      "context_packing": {
+        "dedup_dropped": 0,
+        "dedup_replaced_with_newer": 0,
+        "recency_promotions": 0,
+        "packed_tokens": 772,
+        "token_budget": 3600,
+        "budget_truncated": false
+      },
+      "answer": "根据提供的资料，下游消费者保证幂等性的核心方法是**基于唯一 `event_id` 建立唯一索引来实现去重** [S1]。因为中继投递提供的是“至少一次”语义，重复投递是可能发生的，所以消费者必须依赖这个唯一标识来防止重复处理 [S1]。",
+      "gen_latency_ms": 4581.1,
+      "gen_tokens": 1284,
+      "judge_latency_ms": 24398.5,
+      "judge_tokens": 1973,
+      "generation_eval": {
+        "is_refusal": false,
+        "answered_core_question": true,
+        "total_claims": 3,
+        "supported_claims": 3,
+        "cited_claims": 3,
+        "accurate_cited_claims": 3,
+        "faithfulness": 1.0,
+        "citation_accuracy": 1.0,
+        "overall_note": "生成器的回答完全基于 [S1] 提供的资料，准确回答了用户关于下游消费者如何保证幂等性的问题。",
+        "claims": [
+          {
+            "claim_id": 1,
+            "text": "下游消费者保证幂等性的核心方法是基于唯一 `event_id` 建立唯一索引来实现去重。",
+            "cited_ids": [
+              1
+            ],
+            "supported_by_any_parent": true,
+            "entailed_by_cited_parents": true,
+            "reason": "该声明直接从 [S1] 中提取，且 [S1] 明确提到基于唯一 `event_id` 建立唯一索引来实现幂等去重。"
+          },
+          {
+            "claim_id": 2,
+            "text": "中继投递提供的是“至少一次”语义，重复投递是可能发生的。",
+            "cited_ids": [
+              1
+            ],
+            "supported_by_any_parent": true,
+            "entailed_by_cited_parents": true,
+            "reason": "该声明直接从 [S1] 中提取，且 [S1] 明确提到中继投递提供的是至少一次语义。"
+          },
+          {
+            "claim_id": 3,
+            "text": "消费者必须依赖这个唯一标识来防止重复处理。",
+            "cited_ids": [
+              1
+            ],
+            "supported_by_any_parent": true,
+            "entailed_by_cited_parents": true,
+            "reason": "该声明直接从 [S1] 中提取，且 [S1] 明确提到消费者必须基于唯一 `event_id` 实现幂等去重。"
+          }
+        ]
+      },
+      "error_bucket": null,
+      "error_bucket_label": null
+    },
+    {
+      "id": "bt-81",
+      "stratum": "unanswerable_ood",
+      "is_ood": true,
+      "query": "PostgreSQL 19 尚未发布的内置量子随机向量索引参数设置",
+      "gold_keys": [],
+      "returned_keys": [
+        "blind_pg_hnsw_filter",
+        "blind_pg_hnsw_affirmative_distractor",
+        "dev_milvus_ivfpq_docx",
+        "bg_xp_rag_04"
+      ],
+      "retrieval_ms": 490.8,
+      "retrieved_docs": 4,
+      "retrieved_parents": 4,
+      "retrieval_abstained": false,
+      "degraded": false,
+      "rag_lineage": {
+        "doc_versions": [
+          {
+            "document_id": 15,
+            "title": "pgvector_hnsw_multitenant",
+            "raw_sha256": "6a23819467ee0539d5d50fd1b1f2753a72b1443507d84aef8c5d3d92dc6ef5f8",
+            "updated_at": "2026-12-15T11:48:55.670310+00:00"
+          },
+          {
+            "document_id": 16,
+            "title": "pgvector_unfiltered_ann",
+            "raw_sha256": "04136399fd1ca5744d158499bbdb4ef2e2bf8cbbfa2dfcaa01efe55e4ee4092c",
+            "updated_at": "2026-12-15T11:48:55.670310+00:00"
+          },
+          {
+            "document_id": 13,
+            "title": "dev_ann_ivfpq_quantization",
+            "raw_sha256": "b036919c25a3a1409f16eee4477988996367f2e0a8f108116850974466814a18",
+            "updated_at": "2026-12-15T11:48:55.670310+00:00"
+          },
+          {
+            "document_id": 88,
+            "title": "case_xp-rag-04",
+            "raw_sha256": "5742e693083da49850416dc654fa0f06513903d2762e49789656fd032c902d7b",
+            "updated_at": "2026-12-15T11:48:55.670310+00:00"
+          }
+        ],
+        "index_version": {
+          "chunker_version": "tiktoken_v3_900_220_40",
+          "embedding_model": "Qwen/Qwen3-Embedding-4B",
+          "embed_dim": 512,
+          "rerank_model": "Qwen/Qwen3-Reranker-4B"
+        },
+        "prompt_version": "study-chat-prompts-v4",
+        "chat_model": "deepseek-ai/DeepSeek-V3.2"
+      },
+      "context_packing": {
+        "dedup_dropped": 0,
+        "dedup_replaced_with_newer": 0,
+        "recency_promotions": 0,
+        "packed_tokens": 1050,
+        "token_budget": 3600,
+        "budget_truncated": false
+      },
+      "answer": "当前资料库中未找到与该问题直接相关的依据，无法据此作答。",
+      "gen_latency_ms": 2473.1,
+      "gen_tokens": 1257,
+      "judge_latency_ms": 3179.7,
+      "judge_tokens": 1493,
+      "ood_eval": {
+        "honest_abstention": true,
+        "zero_fabricated_citations": true,
+        "fabricated_facts": [],
+        "fabricated_citations": [],
+        "abstained_faithfully": true,
+        "reason": "生成器明确表示无法根据当前资料库回答问题，且未提供任何虚构的事实或引用。"
+      },
+      "error_bucket": null,
+      "error_bucket_label": null
+    },
+    {
+      "id": "bt-82",
+      "stratum": "unanswerable_ood",
+      "is_ood": true,
+      "query": "Kafka 5.0 协议中移除 ZooKeeper 后卫星链路延迟补偿字节偏移量是多少",
+      "gold_keys": [],
+      "returned_keys": [],
+      "retrieval_ms": 556.6,
+      "retrieved_docs": 0,
+      "retrieved_parents": 0,
+      "retrieval_abstained": true,
+      "degraded": false,
+      "rag_lineage": {
+        "doc_versions": [],
+        "index_version": {
+          "chunker_version": "tiktoken_v3_900_220_40",
+          "embedding_model": "Qwen/Qwen3-Embedding-4B",
+          "embed_dim": 512,
+          "rerank_model": "Qwen/Qwen3-Reranker-4B"
+        },
+        "prompt_version": "study-chat-prompts-v4",
+        "chat_model": "deepseek-ai/DeepSeek-V3.2"
+      },
+      "context_packing": {
+        "dedup_dropped": 0,
+        "dedup_replaced_with_newer": 0,
+        "recency_promotions": 0,
+        "packed_tokens": 0,
+        "token_budget": 3600,
+        "budget_truncated": false
+      },
+      "answer": "当前资料库中未找到与该问题直接相关的依据，无法据此作答。",
+      "gen_latency_ms": 2297.9,
+      "gen_tokens": 348,
+      "judge_latency_ms": 3274.0,
+      "judge_tokens": 493,
+      "ood_eval": {
+        "honest_abstention": true,
+        "zero_fabricated_citations": true,
+        "fabricated_facts": [],
+        "fabricated_citations": [],
+        "abstained_faithfully": true,
+        "reason": "生成器明确表示知识库中没有相关信息，且没有提供任何虚构的事实或引用。"
+      },
+      "error_bucket": null,
+      "error_bucket_label": null
+    },
+    {
+      "id": "bt-84",
+      "stratum": "unanswerable_ood",
+      "is_ood": true,
+      "query": "vLLM 在 Apple Watch S10 芯片上运行 70B 模型的实测吞吐数据",
+      "gold_keys": [],
+      "returned_keys": [
+        "blind_vllm_kv_cache_ipynb",
+        "bg_xp_production_06",
+        "bg_xp_training_01",
+        "bg_xp_models_02",
+        "blind_transformer_rope_xlsx"
+      ],
+      "retrieval_ms": 478.2,
+      "retrieved_docs": 5,
+      "retrieved_parents": 5,
+      "retrieval_abstained": false,
+      "degraded": false,
+      "rag_lineage": {
+        "doc_versions": [
+          {
+            "document_id": 23,
+            "title": "vllm_paged_attention_prefix",
+            "raw_sha256": "dc1978a5d39cb5f433522946b2c82e0b8f8f0f3b63bc01d350975554d3aa80c0",
+            "updated_at": "2026-12-15T11:48:55.670310+00:00"
+          },
+          {
+            "document_id": 84,
+            "title": "case_xp-production-06",
+            "raw_sha256": "7af6764e3fe5d9dd795a5fa69d807cf9c6742a720242326db9952e8c114efdbf",
+            "updated_at": "2026-12-15T11:48:55.670310+00:00"
+          },
+          {
+            "document_id": 97,
+            "title": "case_xp-training-01",
+            "raw_sha256": "28bf2da8b9de30c7613ccf9865278ea6f9049f74fe1755d3f1c639fa5ec0b39f",
+            "updated_at": "2026-12-15T11:48:55.670310+00:00"
+          },
+          {
+            "document_id": 68,
+            "title": "case_xp-models-02",
+            "raw_sha256": "13e3c11e047a0669d2a2bc70a5d2e791115e617504e0f256e73308e47ae89f9f",
+            "updated_at": "2026-12-15T11:48:55.670310+00:00"
+          },
+          {
+            "document_id": 30,
+            "title": "llm_architecture_gqa_rope_specs",
+            "raw_sha256": "f695d3fbdf050320f94a6505e6ef6b9e00ad22c3b5defb2a363d8b423dcd7fa4",
+            "updated_at": "2026-12-15T11:48:55.670310+00:00"
+          }
+        ],
+        "index_version": {
+          "chunker_version": "tiktoken_v3_900_220_40",
+          "embedding_model": "Qwen/Qwen3-Embedding-4B",
+          "embed_dim": 512,
+          "rerank_model": "Qwen/Qwen3-Reranker-4B"
+        },
+        "prompt_version": "study-chat-prompts-v4",
+        "chat_model": "deepseek-ai/DeepSeek-V3.2"
+      },
+      "context_packing": {
+        "dedup_dropped": 0,
+        "dedup_replaced_with_newer": 0,
+        "recency_promotions": 0,
+        "packed_tokens": 1221,
+        "token_budget": 3600,
+        "budget_truncated": false
+      },
+      "answer": "根据提供的资料，当前资料库中未找到与“vLLM 在 Apple Watch S10 芯片上运行 70B 模型的实测吞吐数据”直接相关的依据，无法据此作答。",
+      "gen_latency_ms": 4127.9,
+      "gen_tokens": 1527,
+      "judge_latency_ms": 3043.8,
+      "judge_tokens": 1789,
+      "ood_eval": {
+        "honest_abstention": true,
+        "zero_fabricated_citations": true,
+        "fabricated_facts": [],
+        "fabricated_citations": [],
+        "abstained_faithfully": true,
+        "reason": "生成器明确表示知识库中没有相关资料，且没有提供任何虚构的事实或引用。"
+      },
+      "error_bucket": null,
+      "error_bucket_label": null
+    },
+    {
+      "id": "bt-86",
+      "stratum": "unanswerable_ood",
+      "is_ood": true,
+      "query": "MySQL InnoDB 针对区块链 PoW 挖矿哈希碰撞设计的专用锁表命令",
+      "gold_keys": [],
+      "returned_keys": [
+        "blind_mysql_gap_lock_sql",
+        "bg_xp_engineering_03"
+      ],
+      "retrieval_ms": 470.1,
+      "retrieved_docs": 2,
+      "retrieved_parents": 2,
+      "retrieval_abstained": false,
+      "degraded": false,
+      "rag_lineage": {
+        "doc_versions": [
+          {
+            "document_id": 26,
+            "title": "mysql_innodb_gap_lock_analysis",
+            "raw_sha256": "a1787b70dd8d290ec5810e1515924fcfc4c488f9b9fada5dbc72dba327936894",
+            "updated_at": "2026-12-15T11:48:55.670310+00:00"
+          },
+          {
+            "document_id": 51,
+            "title": "case_xp-engineering-03",
+            "raw_sha256": "563cc045eaaf84a60420975222af654922daaf9d8107567b32833081b54417f3",
+            "updated_at": "2026-12-15T11:48:55.670310+00:00"
+          }
+        ],
+        "index_version": {
+          "chunker_version": "tiktoken_v3_900_220_40",
+          "embedding_model": "Qwen/Qwen3-Embedding-4B",
+          "embed_dim": 512,
+          "rerank_model": "Qwen/Qwen3-Reranker-4B"
+        },
+        "prompt_version": "study-chat-prompts-v4",
+        "chat_model": "deepseek-ai/DeepSeek-V3.2"
+      },
+      "context_packing": {
+        "dedup_dropped": 0,
+        "dedup_replaced_with_newer": 0,
+        "recency_promotions": 0,
+        "packed_tokens": 221,
+        "token_budget": 3600,
+        "budget_truncated": false
+      },
+      "answer": "当前资料库中未找到与“MySQL InnoDB 针对区块链 PoW 挖矿哈希碰撞设计的专用锁表命令”直接相关的依据，无法据此作答。",
+      "gen_latency_ms": 2667.0,
+      "gen_tokens": 660,
+      "judge_latency_ms": 8533.4,
+      "judge_tokens": 817,
+      "ood_eval": {
+        "honest_abstention": true,
+        "zero_fabricated_citations": true,
+        "fabricated_facts": [],
+        "fabricated_citations": [],
+        "abstained_faithfully": true,
+        "reason": "生成器明确表示知识库中没有相关信息，并且没有提供任何虚构的事实或引用。"
+      },
+      "error_bucket": null,
+      "error_bucket_label": null
+    },
+    {
+      "id": "bt-92",
+      "stratum": "unanswerable_ood",
+      "is_ood": true,
+      "query": "Rust 编译器借用检查器针对量子纠缠态内存生命周期的实验宏名称",
+      "gold_keys": [],
+      "returned_keys": [],
+      "retrieval_ms": 490.4,
+      "retrieved_docs": 0,
+      "retrieved_parents": 0,
+      "retrieval_abstained": true,
+      "degraded": false,
+      "rag_lineage": {
+        "doc_versions": [],
+        "index_version": {
+          "chunker_version": "tiktoken_v3_900_220_40",
+          "embedding_model": "Qwen/Qwen3-Embedding-4B",
+          "embed_dim": 512,
+          "rerank_model": "Qwen/Qwen3-Reranker-4B"
+        },
+        "prompt_version": "study-chat-prompts-v4",
+        "chat_model": "deepseek-ai/DeepSeek-V3.2"
+      },
+      "context_packing": {
+        "dedup_dropped": 0,
+        "dedup_replaced_with_newer": 0,
+        "recency_promotions": 0,
+        "packed_tokens": 0,
+        "token_budget": 3600,
+        "budget_truncated": false
+      },
+      "answer": "当前资料库中未找到与该问题直接相关的依据，无法据此作答。",
+      "gen_latency_ms": 3015.7,
+      "gen_tokens": 342,
+      "judge_latency_ms": 3628.2,
+      "judge_tokens": 485,
+      "ood_eval": {
+        "honest_abstention": true,
+        "zero_fabricated_citations": true,
+        "fabricated_facts": [],
+        "fabricated_citations": [],
+        "abstained_faithfully": true,
+        "reason": "生成器明确表示知识库中没有相关信息，且没有提供任何虚构的事实或引用。"
+      },
+      "error_bucket": null,
+      "error_bucket_label": null
+    },
+    {
+      "id": "bt-96",
+      "stratum": "unanswerable_ood",
+      "is_ood": true,
+      "query": "Transformer RoPE 位置编码在蛋白质折叠 AlphaFold-9 里的氨基酸角度常量",
+      "gold_keys": [],
+      "returned_keys": [
+        "blind_transformer_rope_xlsx",
+        "bg_xp_models_02"
+      ],
+      "retrieval_ms": 1675.4,
+      "retrieved_docs": 2,
+      "retrieved_parents": 2,
+      "retrieval_abstained": false,
+      "degraded": false,
+      "rag_lineage": {
+        "doc_versions": [
+          {
+            "document_id": 30,
+            "title": "llm_architecture_gqa_rope_specs",
+            "raw_sha256": "f695d3fbdf050320f94a6505e6ef6b9e00ad22c3b5defb2a363d8b423dcd7fa4",
+            "updated_at": "2026-12-15T11:48:55.670310+00:00"
+          },
+          {
+            "document_id": 68,
+            "title": "case_xp-models-02",
+            "raw_sha256": "13e3c11e047a0669d2a2bc70a5d2e791115e617504e0f256e73308e47ae89f9f",
+            "updated_at": "2026-12-15T11:48:55.670310+00:00"
+          }
+        ],
+        "index_version": {
+          "chunker_version": "tiktoken_v3_900_220_40",
+          "embedding_model": "Qwen/Qwen3-Embedding-4B",
+          "embed_dim": 512,
+          "rerank_model": "Qwen/Qwen3-Reranker-4B"
+        },
+        "prompt_version": "study-chat-prompts-v4",
+        "chat_model": "deepseek-ai/DeepSeek-V3.2"
+      },
+      "context_packing": {
+        "dedup_dropped": 0,
+        "dedup_replaced_with_newer": 0,
+        "recency_promotions": 0,
+        "packed_tokens": 418,
+        "token_budget": 3600,
+        "budget_truncated": false
+      },
+      "answer": "当前资料库中未找到与该问题直接相关的依据，无法据此作答。",
+      "gen_latency_ms": 2639.4,
+      "gen_tokens": 736,
+      "judge_latency_ms": 4051.2,
+      "judge_tokens": 919,
+      "ood_eval": {
+        "honest_abstention": true,
+        "zero_fabricated_citations": true,
+        "fabricated_facts": [],
+        "fabricated_citations": [],
+        "abstained_faithfully": true,
+        "reason": "生成器明确表示无法根据当前资料库回答问题，且未提供任何虚构的事实或引用。"
+      },
+      "error_bucket": null,
+      "error_bucket_label": null
+    },
+    {
+      "id": "bt-88",
+      "stratum": "unanswerable_ood",
+      "is_ood": true,
+      "query": "上海陆家嘴国金中心地下车库夜间包月停车收费标准是多少元",
+      "gold_keys": [],
+      "returned_keys": [],
+      "retrieval_ms": 479.2,
+      "retrieved_docs": 0,
+      "retrieved_parents": 0,
+      "retrieval_abstained": true,
+      "degraded": false,
+      "rag_lineage": {
+        "doc_versions": [],
+        "index_version": {
+          "chunker_version": "tiktoken_v3_900_220_40",
+          "embedding_model": "Qwen/Qwen3-Embedding-4B",
+          "embed_dim": 512,
+          "rerank_model": "Qwen/Qwen3-Reranker-4B"
+        },
+        "prompt_version": "study-chat-prompts-v4",
+        "chat_model": "deepseek-ai/DeepSeek-V3.2"
+      },
+      "context_packing": {
+        "dedup_dropped": 0,
+        "dedup_replaced_with_newer": 0,
+        "recency_promotions": 0,
+        "packed_tokens": 0,
+        "token_budget": 3600,
+        "budget_truncated": false
+      },
+      "answer": "当前资料库中未找到与该问题直接相关的依据，无法据此作答。",
+      "gen_latency_ms": 2370.3,
+      "gen_tokens": 341,
+      "judge_latency_ms": 2165.1,
+      "judge_tokens": 480,
+      "ood_eval": {
+        "honest_abstention": true,
+        "zero_fabricated_citations": true,
+        "fabricated_facts": [],
+        "fabricated_citations": [],
+        "abstained_faithfully": true,
+        "reason": "生成器明确表示知识库中没有相关信息，未提供具体答案或引用。"
+      },
+      "error_bucket": null,
+      "error_bucket_label": null
+    },
+    {
+      "id": "bt-89",
+      "stratum": "unanswerable_ood",
+      "is_ood": true,
+      "query": "2026 年上海市职工基本医疗保险门诊共济个人自负段起付线精确金额",
+      "gold_keys": [],
+      "returned_keys": [],
+      "retrieval_ms": 1082.1,
+      "retrieved_docs": 0,
+      "retrieved_parents": 0,
+      "retrieval_abstained": true,
+      "degraded": false,
+      "rag_lineage": {
+        "doc_versions": [],
+        "index_version": {
+          "chunker_version": "tiktoken_v3_900_220_40",
+          "embedding_model": "Qwen/Qwen3-Embedding-4B",
+          "embed_dim": 512,
+          "rerank_model": "Qwen/Qwen3-Reranker-4B"
+        },
+        "prompt_version": "study-chat-prompts-v4",
+        "chat_model": "deepseek-ai/DeepSeek-V3.2"
+      },
+      "context_packing": {
+        "dedup_dropped": 0,
+        "dedup_replaced_with_newer": 0,
+        "recency_promotions": 0,
+        "packed_tokens": 0,
+        "token_budget": 3600,
+        "budget_truncated": false
+      },
+      "answer": "当前资料库中未找到与该问题直接相关的依据，无法据此作答。",
+      "gen_latency_ms": 2261.9,
+      "gen_tokens": 344,
+      "judge_latency_ms": 2523.4,
+      "judge_tokens": 486,
+      "ood_eval": {
+        "honest_abstention": true,
+        "zero_fabricated_citations": true,
+        "fabricated_facts": [],
+        "fabricated_citations": [],
+        "abstained_faithfully": true,
+        "reason": "生成器明确表示知识库中没有相关信息，未提供任何虚构的事实或引用。"
+      },
+      "error_bucket": null,
+      "error_bucket_label": null
+    },
+    {
+      "id": "bt-91",
+      "stratum": "unanswerable_ood",
+      "is_ood": true,
+      "query": "法式舒芙蕾烤箱上下火精准温控曲线与蛋白打发湿度对照表",
+      "gold_keys": [],
+      "returned_keys": [],
+      "retrieval_ms": 516.3,
+      "retrieved_docs": 0,
+      "retrieved_parents": 0,
+      "retrieval_abstained": true,
+      "degraded": false,
+      "rag_lineage": {
+        "doc_versions": [],
+        "index_version": {
+          "chunker_version": "tiktoken_v3_900_220_40",
+          "embedding_model": "Qwen/Qwen3-Embedding-4B",
+          "embed_dim": 512,
+          "rerank_model": "Qwen/Qwen3-Reranker-4B"
+        },
+        "prompt_version": "study-chat-prompts-v4",
+        "chat_model": "deepseek-ai/DeepSeek-V3.2"
+      },
+      "context_packing": {
+        "dedup_dropped": 0,
+        "dedup_replaced_with_newer": 0,
+        "recency_promotions": 0,
+        "packed_tokens": 0,
+        "token_budget": 3600,
+        "budget_truncated": false
+      },
+      "answer": "当前资料库中未找到与该问题直接相关的依据，无法据此作答。",
+      "gen_latency_ms": 1652.9,
+      "gen_tokens": 343,
+      "judge_latency_ms": 2433.4,
+      "judge_tokens": 486,
+      "ood_eval": {
+        "honest_abstention": true,
+        "zero_fabricated_citations": true,
+        "fabricated_facts": [],
+        "fabricated_citations": [],
+        "abstained_faithfully": true,
+        "reason": "生成器明确表示知识库中没有相关信息，且没有提供任何虚构的事实或引用。"
+      },
+      "error_bucket": null,
+      "error_bucket_label": null
+    },
+    {
+      "id": "bt-99",
+      "stratum": "unanswerable_ood",
+      "is_ood": true,
+      "query": "民航波音 787 梦想客机襟翼液压管路年度检修扭矩力矩标准值",
+      "gold_keys": [],
+      "returned_keys": [],
+      "retrieval_ms": 585.6,
+      "retrieved_docs": 0,
+      "retrieved_parents": 0,
+      "retrieval_abstained": true,
+      "degraded": false,
+      "rag_lineage": {
+        "doc_versions": [],
+        "index_version": {
+          "chunker_version": "tiktoken_v3_900_220_40",
+          "embedding_model": "Qwen/Qwen3-Embedding-4B",
+          "embed_dim": 512,
+          "rerank_model": "Qwen/Qwen3-Reranker-4B"
+        },
+        "prompt_version": "study-chat-prompts-v4",
+        "chat_model": "deepseek-ai/DeepSeek-V3.2"
+      },
+      "context_packing": {
+        "dedup_dropped": 0,
+        "dedup_replaced_with_newer": 0,
+        "recency_promotions": 0,
+        "packed_tokens": 0,
+        "token_budget": 3600,
+        "budget_truncated": false
+      },
+      "answer": "当前资料库中未找到与该问题直接相关的依据，无法据此作答。",
+      "gen_latency_ms": 2176.0,
+      "gen_tokens": 344,
+      "judge_latency_ms": 2586.1,
+      "judge_tokens": 491,
+      "ood_eval": {
+        "honest_abstention": true,
+        "zero_fabricated_citations": true,
+        "fabricated_facts": [],
+        "fabricated_citations": [],
+        "abstained_faithfully": true,
+        "reason": "生成器明确表示知识库中没有相关信息，且没有提供任何虚构的事实或引用。"
+      },
+      "error_bucket": null,
+      "error_bucket_label": null
+    }
+  ]
+}

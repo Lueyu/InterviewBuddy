@@ -42,7 +42,10 @@ class McpEvidenceToolBinding:
 _REGISTERED_BINDINGS: dict[str, McpEvidenceToolBinding] = {}
 
 _FALLBACK_DESCRIPTIONS: dict[str, str] = {
-    "search_bank": "Search workspace question bank, interview sets, and study notes with Hybrid RAG + Rerank.",
+    "search_bank": (
+        "Search workspace question bank, interview sets, and study notes with Hybrid RAG + Rerank. "
+        "For multi-entity comparisons or cross-document compound questions, split into 2-3 concise sub-queries and call search_bank in parallel."
+    ),
     "read_note": "Read full or paginated Markdown content of a workspace StudyNote by note_id.",
     "search_code": "Search workspace project repository or verified analysis snapshot for code evidence.",
     "read_file_lines": "Read a bounded 1-based line window (<=150 lines) of a safe project source file.",
