@@ -367,6 +367,46 @@ async def test_rsi_pull_and_incremental_feedback_triage_and_resolve(feedback_env
     assert all(i["feedback_key"] != f"fb:snap:{open_id}" for i in tri3["pending_feedback"])
 
 
+async def test_feedback_binds_to_the_reply_and_retires_both_ratings_on_change_or_delete(feedback_env):
+    client, ws, factory = (feedback_env[k] for k in ("user_client", "user_ws", "factory"))
+    async with factory() as s:
+        chat = StudySession(workspace_id=ws.id, title="Review a lesson")
+        s.add(chat)
+        await s.flush()
+        reply = StudyMessage(session_id=chat.id, request_id=uuid4().hex, role="assistant", content="lesson",
+                             status="completed", action="explain", coach={"trace": {"correlation_id": "this-turn"}})
+        s.add(reply)
+        await s.commit()
+    path = f"/api/v1/study/sessions/{chat.id}/messages/{reply.id}/feedback"
+    metadata = {"route": f"/chat/{chat.id}", "trace_id": "stale-turn", "context_summary": {"rating": "old"}}
+
+    async def pending():
+        async with factory() as s:
+            return list(await s.scalars(select(EvalFeedbackSnapshot).where(
+                EvalFeedbackSnapshot.workspace_id == ws.id, EvalFeedbackSnapshot.message_id == reply.id,
+                EvalFeedbackSnapshot.status != "DISMISSED")))
+
+    for rating, kind in (("up", "chat_like"), ("down", "chat_dislike"), ("up", "chat_like")):
+        response = await client.post(path, json={**metadata, "rating": rating})
+        assert response.status_code == 200
+        current = await pending()
+        assert [row.source_kind for row in current] == [kind]
+        assert current[0].trace_id == "this-turn"
+        assert current[0].context_summary["rating"] == rating
+    assert (await client.delete(path)).status_code == 200
+    assert await pending() == []
+    async with factory() as s:
+        assert await s.scalar(select(MessageFeedback).where(MessageFeedback.message_id == reply.id)) is None
+
+    # Metadata alone must not create a link to another workspace's reply.
+    other = feedback_env["owner_client"]
+    denied = await other.post("/api/v1/feedback/snapshot", json={
+        "source_kind": "chat_like", "message_id": reply.id, "session_id": chat.id,
+        "route": "/chat", "trace_id": "stale-turn", "viewport": "390x844",
+    })
+    assert denied.status_code == 404
+
+
 async def test_chat_dislike_retract_dismisses_snapshot_and_cli_triage_feedback_cooldown(feedback_env, tmp_path: Path, capsys):
     owner_client = feedback_env["owner_client"]
     owner_ws = feedback_env["owner_ws"]

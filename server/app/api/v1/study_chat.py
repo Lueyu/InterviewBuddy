@@ -14,13 +14,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.packs import resolve_pack_id_for_workspace
 from app.platform.runtime.product_boundary import require_new_pack
-from app.ai.llm.billing import BillingScope
 from app.ai.memory.long_term import build_memory_context
 from app.ai.telemetry.http_middleware import current_correlation_id, current_trace_id
 from app.api.deps import get_workspace, get_workspace_principal
 from app.db import SessionLocal, get_session
 from app.domains.learning.exposure import record_reference_exposure
-from app.domains.study import mock_interview
+from app.domains.study import message_feedback, mock_interview
 from app.domains.study.answer_guides import example_for
 from app.domains.study.answer_guides import for_question as teaching_guide_for
 from app.domains.study.chat import (
@@ -30,18 +29,13 @@ from app.domains.study.chat import (
     lease_deadline,
     message_stream,
     notify_stream,
-    teaching_action,
 )
 from app.domains.study.chat.capacity import admit_generation, generation_event, interrupted_coach
 from app.domains.study.context_snapshot import (
-    current_skill_sources,
     entry_context,
     excerpt,
-    inventory_reply,
-    is_library_inventory,
     library_sources,
     project_sources,
-    topic_skills,
     visible_question,
 )
 from app.domains.study.conversation_questions import InterviewQuestionResult, generate_question, saved_result
@@ -1029,169 +1023,45 @@ async def submit_message_feedback(
 ):
     """Record or update explicit user thumbs-up/down feedback for an assistant message."""
     row = await owned(session, ws.id, session_id)
-    reply = await session.scalar(
-        select(StudyMessage).where(
-            StudyMessage.id == message_id,
-            StudyMessage.session_id == row.id,
-            StudyMessage.role == "assistant",
-        )
-    )
-    if reply is None:
-        raise HTTPException(404, localized_message("errors.reply_not_found"))
-
-    from app.ai.rsi.context import current_rsi_attribution
-    from app.models.rsi import MessageFeedback
-
+    user_id, reply = await owned_reply(session, row, message_id)
+    now_utc = datetime.now(timezone.utc)
     reason_tag = body.reason_tag
     note = (body.note or "").strip()[:1000] or None
-    now_utc = datetime.now(timezone.utc)
-    rsi_attr = current_rsi_attribution()
-    coach_meta = reply.coach if isinstance(reply.coach, dict) else {}
-    trace_meta = coach_meta.get("trace") if isinstance(coach_meta.get("trace"), dict) else {}
-    rsi_trace = trace_meta.get("rsi") if isinstance(trace_meta.get("rsi"), dict) else {}
-    fb_release_sha = rsi_trace.get("release_sha") or rsi_attr.release_sha
-    fb_experiment_id = (
-        rsi_trace.get("experiment_id")
-        if rsi_trace.get("experiment_id") is not None
-        else rsi_attr.experiment_id
+    fb = await message_feedback.save_choice(
+        session, ws, reply, rating=body.rating, reason_tag=reason_tag, note=note, now=now_utc,
     )
-    fb_variant = rsi_trace.get("variant") or rsi_attr.variant
-    if fb_experiment_id is None:
-        from app.models.rsi import RsiEvalJob
-
-        eval_job = await session.scalar(
-            select(RsiEvalJob).where(
-                RsiEvalJob.target_kind == "study_chat",
-                RsiEvalJob.target_id == f"msg:{reply.id}",
-            )
-        )
-        if eval_job is not None:
-            fb_release_sha = fb_release_sha or eval_job.release_sha
-            fb_experiment_id = eval_job.experiment_id
-            fb_variant = eval_job.variant
-
-    ws_is_eval = bool(getattr(ws, "is_eval", False))
-    existing = await session.scalar(
-        select(MessageFeedback).where(MessageFeedback.message_id == reply.id)
-    )
-    if existing is None:
-        fb = MessageFeedback(
-            workspace_id=ws.id,
-            session_id=row.id,
-            message_id=reply.id,
-            rating=body.rating,
-            reason_tag=reason_tag,
-            note=note,
-            release_sha=fb_release_sha,
-            experiment_id=fb_experiment_id,
-            variant=fb_variant,
-            is_eval=ws_is_eval,
-            created_at=now_utc,
-            updated_at=now_utc,
-        )
-        session.add(fb)
-    else:
-        existing.rating = body.rating
-        existing.reason_tag = reason_tag
-        existing.note = note
-        existing.is_eval = ws_is_eval
-        existing.updated_at = now_utc
-        fb = existing
-    await session.commit()
-
     if body.rating == "down" or any(
         v is not None for v in (body.trace_id, body.route, body.viewport, body.context_summary)
     ):
-        try:
-            from app.api.v1.feedback_snapshot import FeedbackSnapshotInput, persist_feedback_snapshot
+        from app.api.product_feedback import FeedbackSnapshotInput, persist_feedback_snapshot
 
-            resolved_trace = (
-                (body.trace_id or "").strip()
-                or str(trace_meta.get("otel_trace_id") or trace_meta.get("trace_id") or trace_meta.get("correlation_id") or "").strip()
-                or None
-            )
-            snap_ctx: dict[str, Any] = {
-                "session_id": row.id,
-                "message_id": reply.id,
-                "rating": body.rating,
-                "action": reply.action,
-                "mode": coach_meta.get("mode"),
-                "model": reply.model or coach_meta.get("model_id"),
-            }
-            if isinstance(body.context_summary, dict):
-                snap_ctx.update(body.context_summary)
-            await persist_feedback_snapshot(
-                session,
-                workspace=ws,
-                payload=FeedbackSnapshotInput(
-                    source_kind="chat_dislike" if body.rating == "down" else "chat_like",
-                    session_id=row.id,
-                    message_id=reply.id,
-                    trace_id=resolved_trace,
-                    route=(body.route or f"/chat/{row.id}")[:255],
-                    viewport=(body.viewport or "1440x900")[:32],
-                    reason_tag=reason_tag,
-                    note=note,
-                    context_summary=snap_ctx,
-                ),
-                commit=True,
-            )
-            if body.rating == "up":
-                from app.models.eval import EvalFeedbackSnapshot
-
-                await session.execute(
-                    update(EvalFeedbackSnapshot)
-                    .where(
-                        EvalFeedbackSnapshot.workspace_id == ws.id,
-                        EvalFeedbackSnapshot.source_kind == "chat_dislike",
-                        EvalFeedbackSnapshot.message_id == reply.id,
-                        EvalFeedbackSnapshot.status.in_(("NEW", "TRIAGED")),
-                    )
-                    .values(
-                        status="DISMISSED",
-                        resolved_note="user_switched_to_thumbs_up",
-                        resolved_at=now_utc,
-                    )
-                )
-                await session.commit()
-        except Exception:
-            await session.rollback()
+        await persist_feedback_snapshot(
+            session,
+            workspace=ws,
+            payload=FeedbackSnapshotInput(
+                source_kind="chat_dislike" if body.rating == "down" else "chat_like",
+                session_id=row.id,
+                message_id=reply.id,
+                route=(body.route or f"/chat/{row.id}")[:255],
+                viewport=body.viewport if body.viewport and len(body.viewport) >= 3 else "unknown",
+                reason_tag=reason_tag,
+                note=note,
+                context_summary=body.context_summary or {},
+            ),
+            commit=False,
+        )
+    await session.commit()
 
     try:
         from app.ai.telemetry.diagnostics import record_diagnostic
         from app.models.system_diagnostic import SystemDiagnostic
 
-        # Always supersede any previous active down-feedback diagnostic for this message so
-        # the user's final choice (changed to 'up' or updated 'down' reason/note) is authoritative.
-        await session.execute(
-            update(SystemDiagnostic)
-            .where(
-                SystemDiagnostic.category == SystemDiagnostic.CATEGORY_STUDY_CHAT,
-                SystemDiagnostic.source_task_id == f"study_msg:{reply.id}",
-                SystemDiagnostic.workspace_id == ws.id,
-                SystemDiagnostic.outcome == SystemDiagnostic.OUTCOME_FAILED,
-            )
-            .values(
-                outcome=SystemDiagnostic.OUTCOME_SUPERSEDED,
-                user_action="feedback_changed",
-                user_action_at=now_utc,
-            )
-        )
-        await session.commit()
-
         if body.rating == "down":
             coach_data = reply.coach if isinstance(reply.coach, dict) else {}
             trace_data = coach_data.get("trace") if isinstance(coach_data.get("trace"), dict) else {}
-            user_prompt = await session.scalar(
-                select(StudyMessage.content)
-                .where(
-                    StudyMessage.session_id == row.id,
-                    StudyMessage.role == "user",
-                    StudyMessage.id < reply.id,
-                )
-                .order_by(StudyMessage.id.desc())
-                .limit(1)
-            )
+            user_prompt = await session.scalar(select(StudyMessage.content).where(
+                StudyMessage.session_id == row.id, StudyMessage.id == user_id,
+            ))
             await record_diagnostic(
                 category=SystemDiagnostic.CATEGORY_STUDY_CHAT,
                 outcome=SystemDiagnostic.OUTCOME_FAILED,
@@ -1224,7 +1094,9 @@ async def submit_message_feedback(
                 },
             )
     except Exception:
-        pass
+        from app.platform.runtime.failure_signals import FailureCode, record_failure
+
+        record_failure(FailureCode.DIAGNOSTIC_WRITE)
 
     return {
         "message_id": reply.id,
@@ -1244,45 +1116,8 @@ async def delete_message_feedback(
 ):
     """Revoke explicit feedback on a message and supersede any linked down-feedback diagnostic."""
     row = await owned(session, ws.id, session_id)
-    reply = await session.scalar(
-        select(StudyMessage).where(
-            StudyMessage.id == message_id,
-            StudyMessage.session_id == row.id,
-            StudyMessage.role == "assistant",
-        )
-    )
-    if reply is None:
-        raise HTTPException(404, localized_message("errors.reply_not_found"))
-
-    from app.models.rsi import MessageFeedback
-    from app.models.system_diagnostic import SystemDiagnostic
-
-    existing = await session.scalar(
-        select(MessageFeedback).where(
-            MessageFeedback.message_id == reply.id,
-            MessageFeedback.workspace_id == ws.id,
-        )
-    )
-    deleted = False
-    if existing is not None:
-        await session.delete(existing)
-        deleted = True
-
-    now_utc = datetime.now(timezone.utc)
-    await session.execute(
-        update(SystemDiagnostic)
-        .where(
-            SystemDiagnostic.category == SystemDiagnostic.CATEGORY_STUDY_CHAT,
-            SystemDiagnostic.source_task_id == f"study_msg:{reply.id}",
-            SystemDiagnostic.workspace_id == ws.id,
-            SystemDiagnostic.outcome == SystemDiagnostic.OUTCOME_FAILED,
-        )
-        .values(
-            outcome=SystemDiagnostic.OUTCOME_SUPERSEDED,
-            user_action="feedback_revoked",
-            user_action_at=now_utc,
-        )
-    )
+    _, reply = await owned_reply(session, row, message_id)
+    deleted = await message_feedback.revoke_choice(session, ws.id, reply.id, datetime.now(timezone.utc))
     await session.commit()
     return {"deleted": deleted, "message_id": reply.id}
 
