@@ -1555,16 +1555,40 @@ class _DummyAsyncSessionCtx:
         return False
 
 
+def test_diagram_repair_reports_safe_fields_and_never_invents_project_sources():
+    from app.ai.harness.tools.generic.visual_tool import validate_render_visual_call
+
+    spec = {"title": "Flow", "summary": "Exercise", "kind": "state",
+            "nodes": ["start", "end"], "edges": [[0, 1, "advance"]]}
+    private = "untrusted-field-do-not-echo"
+    block, err = validate_render_visual_call("diagram", {**spec, "type": "diagram", private: private})
+    assert block is None and err["error_code"] == "INVALID_VISUAL_SPEC"
+    assert "extra_forbidden" in err["message"] and "nodes" in err["message"]
+    assert private not in json.dumps(err) and len(err["message"]) < 640
+    block, err = validate_render_visual_call("diagram", {**spec, "title": {"payload": private}})
+    assert block is None and "spec.title" in err["message"] and private not in json.dumps(err)
+    project = {**spec, "basis": "project", "sources": [0]}
+    block, err = validate_render_visual_call("diagram", project, [{"kind": "scope_gap"}])
+    assert block is None and err["error_code"] == "VISUAL_VALIDATION_FAILED"
+    assert 'basis="teaching"' in err["message"] and "sources" in err["message"]
+    assert project["basis"] == "project"
+    block, err = validate_render_visual_call("diagram", project, [{"kind": "project_code", "path": "app.py"}])
+    assert err is None and block["basis"] == "project"
+    block, err = validate_render_visual_call("diagram", spec)
+    assert err is None and block["basis"] == "teaching" and not block["sources"]
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize("next_read", [False, True])
-async def test_visual_retry_keeps_current_bounded_reads_without_unmasking_history(next_read):
+@pytest.mark.parametrize("describe", [False, True])
+async def test_visual_retry_keeps_current_bounded_reads_without_unmasking_history(next_read, describe):
     from app.ai.harness.loop.react_helpers import PER_TOOL_OUTPUT_BUDGET, ReActStepRecord
 
     # The names can collide with an earlier turn. Pin observations by their wire position.
     old = {"role": "tool", "tool_call_id": "src", "content": "old" * 400}
     limits = PER_TOOL_OUTPUT_BUDGET.max_chars
     outputs = {"src": "s" * 1048, "test": "t" * 593, "denied": "d" * 800,
-               "change": "c" * 600, "extra": "x" * (limits - 800), "new": "n" * 900}
+            "change": "c" * 600, "extra": "x" * (limits - 800), "new": "n" * 900, "meta": "m" * 2608}
     seen = []
 
     async def execute(_sf, _ctx, *, tc_id, tc_name, round_no, **kwargs):
@@ -1587,15 +1611,18 @@ async def test_visual_retry_keeps_current_bounded_reads_without_unmasking_histor
         seen.append([m["content"] for m in msgs if m["role"] == "tool"])
         if round_no == 1:
             return calls(ToolCallItem(id="bad", name="render_diagram", arguments="{}"))
-        if round_no == 2:
+        if round_no == 2 and describe:
+            return calls(ToolCallItem(id="meta", name="describe_capabilities",
+                                      arguments='{"scope":"visuals","query":"diagram"}'))
+        if round_no == 2 + int(describe):
             return calls(ToolCallItem(id="fixed", name="render_analogy_card",
                                       arguments=json.dumps(_sample_analogy_args())))
-        if round_no == 3 and next_read:
+        if round_no == 3 + int(describe) and next_read:
             return calls(read("new"))
         return LLMCallResult(ok=True, content="done", finish_reason="stop")
 
     outcome = await run_bounded_react_loop(
-        initial_result=calls(*(read(key) for key in outputs if key != "new")),
+        initial_result=calls(*(read(key) for key in outputs if key not in {"new", "meta"})),
         base_messages=[{"role": "assistant", "content": "", "tool_calls": [
             {"id": "src", "type": "function", "function": {"name": "code_read_slices", "arguments": "{}"}}
         ]}, old, {"role": "user", "content": "compare the implementation and test"}],
@@ -1606,11 +1633,16 @@ async def test_visual_retry_keeps_current_bounded_reads_without_unmasking_histor
         tool_executor=execute,
     )
     assert outcome.stop_reason == "completed"
-    assert len(seen) == 3 + int(next_read)
-    assert [step.status for step in outcome.steps[5:7]] == ["error", "rendered"]
-    for batch in seen[1:3]:
+    assert len(seen) == 3 + int(describe) + int(next_read)
+    assert [step.status for step in outcome.steps[5:7 + int(describe)]] == (
+        ["error", "ok", "rendered"] if describe else ["error", "rendered"]
+    )
+    for batch in seen[1:3 + int(describe)]:
         assert batch[1:3] == [outputs["src"], outputs["test"]]
         assert all(batch[i].startswith("[observation_masked ") for i in (0, 3, 4, 5))
+    if describe:
+        assert seen[2][-1] == outputs["meta"]
+        assert seen[3][-2].startswith("[observation_masked ")
     if next_read:
         assert seen[-1][-1] == outputs["new"]
         assert all(m.startswith("[observation_masked ") for m in seen[-1][:6])

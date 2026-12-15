@@ -152,9 +152,10 @@ async def run_bounded_react_loop(
         # Never cache authorization across batches, turns or users.
         denied_sources: set[tuple[int | None, str]] = set()
         only_visual_calls = all(tc.name.startswith("render_") for tc in current_result.tool_calls)
-        # Rendering or repairing a diagram adds no evidence. Retain at most one
-        # output budget of successful reads from the last non-visual batch.
-        if not only_visual_calls:
+        # Rendering and looking up tool schemas add no evidence. Keep the last
+        # bounded batch of successful reads until a new substantive operation.
+        if any(not tc.name.startswith("render_") and tc.name != "describe_capabilities"
+               for tc in current_result.tool_calls):
             recent_reads.clear()
         read_chars_left = PER_TOOL_OUTPUT_BUDGET.max_chars
         for tc in current_result.tool_calls:
@@ -366,7 +367,8 @@ async def run_bounded_react_loop(
             non_visual_tool_calls_executed += max(0, int(active_tb.used_tool_calls) - calls_before)
             content = wire_msg.get("content")
             if (
-                step_rec.side_effect_level == "READ_ONLY" and step_rec.status == "ok"
+                tc.name != "describe_capabilities"
+                and step_rec.side_effect_level == "READ_ONLY" and step_rec.status == "ok"
                 and not step_rec.error_code and isinstance(content, str)
                 and masker.fold_threshold_chars < len(content) <= read_chars_left
             ):

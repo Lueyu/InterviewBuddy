@@ -40,7 +40,9 @@ _TOOL_REGISTRY: tuple[tuple[str, str, str, type[BaseModel]], ...] = (
     (
         "render_diagram",
         "diagram",
-        "Render an interactive SVG architecture, flow, state machine, sequence, or decision tree diagram.",
+        'SVG diagram. Set kind (flow, state, sequence, decision_tree, architecture or layered_architecture), '
+        'title, summary, nodes (strings), edges [[0,1,"label"]]. basis="project" requires verified code indices '
+        'in sources. For illustrations use basis="teaching", sources=[] and cite evidence in prose.',
         DiagramArgs,
     ),
     (
