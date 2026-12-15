@@ -331,3 +331,10 @@ test("review citations display meaningful excerpts even for arrays or a cut-off 
   assert.match(docs.body, /文档原句/);
   assert.doesNotMatch(docs.body, /doc_id|292/);
 });
+
+test("Old interview replies show human labels while preserving code samples", () => {
+  const code = "`SOURCE_ANALYSIS_LOCAL_ONLY`\n```text\n烈度：devil（DEVICE_OFFLINE）\n```";
+  const text = "烈度：devil，无法读取源码（SOURCE_ANALYSIS_LOCAL_ONLY）。\n" + code;
+  assert.equal(chatModel.presentReply(text, [], false), "烈度：高压追问，无法读取源码（仅限本机自托管）。\n" + code);
+  assert.equal(chatModel.presentReply("the devil is in the details", [], true), "the devil is in the details");
+});

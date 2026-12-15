@@ -1053,7 +1053,7 @@ function memoryTypeLabel(type: string, english: boolean): string {
   return english ? type.replace(/[A-Z]/g, (letter, index) => index ? " " + letter.toLowerCase() : letter) : MEMORY_TYPE_ZH[type];
 }
 
-// Only rewrite citations backed by this assistant turn. Leave source text, history and code intact.
+// Translate diagnostic labels in assistant prose. Only resolve citations backed by this turn.
 export function presentReply(text: string, sources: ChatSource[] | undefined, english: boolean): string {
   const memories = new Map<string, string>();
   const projects = new Set<string>();
@@ -1067,16 +1067,22 @@ export function presentReply(text: string, sources: ChatSource[] | undefined, en
     const raw = tryParseJsonObject(source.text || "");
     memories.set(id, String(raw?.type || raw?.mtype || ""));
   }
-  if (!sources?.length) return text;
   const provenance = (token: string) => english ? token.replace(/_/g, " ") : PROVENANCE_ZH[token];
-  const tags = new Set(sources.map((s) => s.provenance));
+  const tags = new Set((sources ?? []).map((s) => s.provenance));
   return text.split(/(```[\s\S]*?(?:```|$)|`[^`\n]*`)/).map((part, index) => {
     if (index % 2) {
       // The model sometimes formats a cited source type alone as inline code.
       const token = part.slice(1, -1);
       return token.includes("_") && tags.has(token) && Object.prototype.hasOwnProperty.call(PROVENANCE_ZH, token) ? provenance(token) : part;
     }
-    return part
+    const display = part
+      .replace(/(烈度[：:＝=]\s*)devil\b/g, "$1高压追问")
+      .replace(/(烈度[：:＝=]\s*)deep\b/g, "$1逐层深挖")
+      .replace(/([（(])SOURCE_ANALYSIS_LOCAL_ONLY([）)])/g, english ? "$1self-hosted only$2" : "$1仅限本机自托管$2")
+      .replace(/([（(])DEVICE_OFFLINE([）)])/g, english ? "$1device offline$2" : "$1设备离线$2")
+      .replace(/([（(])DEVICE_REQUIRED([）)])/g, english ? "$1pair a device first$2" : "$1请先配对设备$2");
+    if (!sources?.length) return display;
+    return display
       .replace(
         /(语音模拟面试|语音面试|语音面|考试|试卷|报告|\bexam|\bmock interview)[ \t]*#(\d+)\b([ \t]*)/gi,
         (match, name: string, id: string, gap: string) =>

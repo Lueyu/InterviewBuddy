@@ -18,6 +18,7 @@ from app.domains.learning.profile_card import build_profile_card
 from app.domains.study.jd_battleground import build_jd_battleground_card
 from app.domains.study.source_verification import sanitize_block_code_provenance, verify_evidence_anchors
 from app.models import StudyMessage, StudySession
+from app.platform.runtime.profile import get_profile_defaults
 
 MAX_AUTO_RETAKE_CARDS_PER_SESSION = 3
 AUTO_RETAKE_COUNTED_IDS_KEY = "auto_retake_counted_message_ids"
@@ -476,7 +477,9 @@ def apply_device_status_context(turn: dict[str, Any], request_data: dict[str, An
     rpc_methods = list(turn.get("rpc_methods") or ())
     local_plugins = list(turn.get("local_plugins") or ())
 
+    source_allowed = get_profile_defaults().can_transfer_source
     request_data["device_status"] = {
+        "source_transfer_allowed": source_allowed,
         "paired_count": len(paired_devices),
         "online_count": len(online_devices or ()),
         "online": is_dev_online,
@@ -494,24 +497,32 @@ def apply_device_status_context(turn: dict[str, Any], request_data: dict[str, An
             f"Local Edge WSS daemon ONLINE (devices={len(online_devices or ()) or 1}, policy_mode={policy_mode}, "
             f"authorized_roots={len(authorized_roots)}, managed_repos={managed_repos[:8]}, "
             f"rpc_methods={len(rpc_methods)}, local_plugins={len(local_plugins)}, queued_tasks={queued_cnt}). "
-            "You can import repos via `propose_resource_change(kind='project', op='import_url', ...)`, inspect source with `code_*` / `run_readonly_command`, "
-            "read local diagnostics via `run_workflow('edge_agent', action='diagnose', ...)`. "
-            "Maintenance, upgrades and deep research must be started by the user in a trusted local terminal."
+            "Import only through `propose_resource_change(kind='project', op='import_url', ...)` with local authorization. "
+            "Maintenance and permissions require a trusted local terminal."
         )
+        if source_allowed:
+            turn_directives["device_status_notice"] += " For authorized repositories use `code_*` or `run_readonly_command`."
     elif paired_devices and is_dev_online:
         turn_directives["device_status_notice"] = (
             f"Paired local device heartbeat ONLINE (online={len(online_devices or ())}, online_wss=False, queued_tasks={queued_cnt}), "
-            "but no live Edge WSS tunnel is connected; ask the user to run `interviewbuddy daemon start` for live repo import or code inspection."
+            "but no live Edge WSS tunnel is connected; ask the user to run `interviewbuddy daemon start` for live repo import."
         )
     elif paired_devices:
         turn_directives["device_status_notice"] = (
             f"Paired local devices are OFFLINE (paired={len(paired_devices)}, online_wss=False, queued_tasks={queued_cnt}). "
-            "Code repository import and local code/exec tools will fail closed with DEVICE_OFFLINE; ask the user to run `interviewbuddy daemon start` or check `/plugins`."
+            "Code repository import and local code/exec tools will fail closed with DEVICE_OFFLINE; ask the user to run `interviewbuddy daemon start` or check `/settings?tab=devices`."
         )
     else:
         turn_directives["device_status_notice"] = (
             "No local Edge WSS device is paired yet (paired=0, online_wss=False). "
-            "Code repository import and local source reading require pairing a device at `/plugins` and running `interviewbuddy daemon start`."
+            "Repository import requires pairing a device at `/settings?tab=devices` and running `interviewbuddy daemon start`."
+        )
+    if not source_allowed:
+        turn_directives["device_status_notice"] += (
+            " Cloud: use only authorized project summaries and evidence (`query_resources`). "
+            "Never try code_*, deep_dive_project_source, host commands, sandbox or workflows to read the repository. "
+            "Even an online device or source_ready does not grant source access. "
+            "If implementation evidence is missing, ask about it. Do not invent details or print internal codes."
         )
 
 

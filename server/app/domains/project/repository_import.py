@@ -37,7 +37,7 @@ async def import_repository(session: AsyncSession, ctx: Any, ws: Workspace, args
                 "message": msg,
                 "suggestions": [
                     "在本地终端运行 `interviewbuddy daemon start` 后重试",
-                    "前往 `/plugins` 配对或检查本地设备连接状态",
+                    "前往 `/settings?tab=devices` 配对或检查本地设备连接状态",
                 ],
                 "ui_navigate": "/plugins",
             }
@@ -46,15 +46,28 @@ async def import_repository(session: AsyncSession, ctx: Any, ws: Workspace, args
         device_id = next((int(raw) for raw in live.get("online_device_ids", []) if str(raw).isdigit() and "repo_resolve_or_fetch_v2" in hub.get_device_telemetry(int(raw)).get("rpc_methods", [])), None)
         if device_id is None:
             return {"ok": False, "status": "error", "error_code": "LOCAL_REPOSITORY_CONSENT_REQUIRED", "message": "请在本机手动更新并重启守护进程以支持仓库范围授权；未向旧客户端发送拉取请求。", "source_ready": False}
+        allow_source = get_profile_defaults().can_transfer_source
+        scope = "source" if allow_source else "evidence_card"
         rpc_res = await hub.dispatch_rpc(
             workspace_id=ws.id,
             device_id=device_id,
             method="repo_resolve_or_fetch_v2",
-            params={"url": target_url, "branch": parsed.get("branch") or "", "name": args.name or "", "transfer_scope": "source" if get_profile_defaults().can_transfer_source else "evidence_card"},
+            params={"url": target_url, "branch": parsed.get("branch") or "", "name": args.name or "", "transfer_scope": scope},
             timeout_ms=150_000,
             _allow_auto_upgrade=False,
         )
         if not rpc_res.get("ok"):
+            if rpc_res.get("error_code") == "LOCAL_REPOSITORY_CONSENT_REQUIRED":
+                disclosure = "分析源码" if allow_source else "仅上传脱敏的项目摘要"
+                return {
+                    "ok": False, "status": "error", "error_code": "LOCAL_REPOSITORY_CONSENT_REQUIRED",
+                    "source_ready": False, "ui_navigate": "/settings?tab=devices",
+                    "message": (
+                        f"设备已连接，但此仓库尚未授权。若同意{disclosure}，请核对仓库地址，"
+                        f"用它替换 REPO_URL，在本机终端运行 interviewbuddy policy grant-repository REPO_URL "
+                        f"--scope {scope} --yes 后重试。"
+                    ),
+                }
             return {
                 "ok": False,
                 "status": "error",
@@ -69,7 +82,7 @@ async def import_repository(session: AsyncSession, ctx: Any, ws: Workspace, args
             }
 
         res_data = rpc_res.get("result") if isinstance(rpc_res.get("result"), dict) else {}
-        if not res_data or (not get_profile_defaults().can_transfer_source and (res_data.get("transfer_scope") != "evidence_card" or _has_source_body(res_data))):
+        if not res_data or (not allow_source and (res_data.get("transfer_scope") != "evidence_card" or _has_source_body(res_data))):
             return {"ok": False, "status": "error", "error_code": "EVIDENCE_CARD_REQUIRED", "message": "设备未返回允许传输的脱敏证据卡，未创建或替换项目。", "source_ready": False}
         if not str(res_data.get("commit_sha") or "").strip():
             return {"ok": False, "status": "error", "error_code": "SOURCE_REVISION_REQUIRED", "message": "设备未返回仓库版本，未创建或替换项目。", "source_ready": False}
@@ -173,6 +186,7 @@ async def import_repository(session: AsyncSession, ctx: Any, ws: Workspace, args
             "project_id": proj_id,
             "repo_alias": repo_alias,
             "source_ready": True,
+            "source_transfer_allowed": allow_source,
             "source_origin": source_origin,
             "file_count": len(file_tree),
             "file_tree_sample": file_tree[:40],
