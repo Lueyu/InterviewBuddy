@@ -464,6 +464,8 @@ function Conversation({
   const interruptStorageKey = workspaceStorageKey("cp-interviewer-interrupt");
 
   const [input, setInput] = useState(() => restore(activeDraftKey) || draftTopic || "");
+  const currentInput = useRef(input);
+  currentInput.current = input;
   const [selectedRole, setLocalRole] = useState<Role | null>(null);
   const [activeSkills, setActiveSkills] = useState<BuiltinSkillSpec[]>([]);
   const [skillParamsById, setSkillParamsById] = useState<Record<string, Record<string, string>>>({});
@@ -519,12 +521,15 @@ function Conversation({
   const [folderAuthorizing, setFolderAuthorizing] = useState(false);
   const [contextAttachments, setContextAttachments] = useState<ContextAttachment[]>([]);
   const [unpinnedHistory, setUnpinnedHistory] = useState<ContextAttachment[]>([]);
-  const [selectedModel, setSelectedModel] = useState<ModelOption | null>(null);
   const lastMessage = messages[messages.length - 1];
   const previousReplyModel = lastMessage?.status === "interrupted" || lastMessage?.status === "failed"
     ? lastMessage.model_id?.trim() : undefined;
   const sessionModelId = session?.id === sessionId
     ? session?.context?.active_model_id?.trim() || previousReplyModel : undefined;
+  // The catalogue can load before history. Its initial default must not
+  // override a different model when the session arrives.
+  const [modelChoice, setModelChoice] = useState<{ history?: string; model: ModelOption | null }>();
+  const selectedModel = modelChoice?.history === sessionModelId ? modelChoice?.model ?? null : null;
 
   function requestModelId(choice?: string, previous?: string | null) {
     if (choice) return choice;
@@ -699,6 +704,7 @@ function Conversation({
     ...new Set([...(report ? [report] : []), ...(session?.exam_reports ?? [])]),
   ].filter((id) => !hiddenReports.includes(id) && id !== activeReportId);
   const externalPrompt = params.get("prompt")?.trim().slice(0, 4000);
+  const promptNeedsModel = Boolean(externalPrompt && sessionModelId && !selectedModel);
   const externalFocusOrder = positiveId(params.get("focus"));
   const externalRubricCriterion = params.get("rubric")?.trim().slice(0, 200) || null;
   const externalSkill = params.get("skill");
@@ -960,8 +966,8 @@ function Conversation({
 
   // Auto-consume ?prompt= deep-link arriving from ExamReport (once per prompt signature)
   useEffect(() => {
-    if (!externalPrompt || unavailable || generating || busy) return;
-    const sig = `${sessionId ?? "new"}:${report ?? 0}:${externalFocusOrder ?? 0}:${externalPrompt}`;
+    if (!externalPrompt || promptNeedsModel || unavailable || generating || busy) return;
+    const sig = JSON.stringify([sessionId, report, externalFocusOrder, externalRubricCriterion, externalPrompt]);
     if (consumedPromptRef.current === sig) return;
     consumedPromptRef.current = sig;
     removeQuery("prompt", "focus", "rubric");
@@ -985,8 +991,16 @@ function Conversation({
             rubricCriterion: externalRubricCriterion,
           }
         : undefined,
+    }).then((accepted) => {
+      if (!accepted && active.current && !isMockAnswerActive && consumedPromptRef.current === sig
+        && activeDraftKeyRef.current === activeDraftKey && !currentInput.current) {
+        put(externalPrompt);
+      }
     });
-  }, [externalPrompt, unavailable, generating, busy, sessionId, report, activeReportId, externalFocusOrder, externalRubricCriterion, boundExamTitle, reviewMode]);
+  }, [
+    externalPrompt, promptNeedsModel, selectedModel?.id, unavailable, generating, busy, sessionId,
+    report, activeReportId, externalFocusOrder, externalRubricCriterion, boundExamTitle, reviewMode,
+  ]);
 
   const isMinimalEmpty =
     !sessionId &&
@@ -1426,12 +1440,12 @@ function Conversation({
       }
       if (keepExam && activeExamFocus) {
         setActiveExamFocus({ examId: activeExamFocus.examId, examTitle: activeExamFocus.examTitle, orderNo: null });
-        removeQuery("focus", "rubric");
+        removeQuery("focus", "rubric", "prompt");
       } else {
         setSplitDismissed(true);
         setActiveExamFocus(null);
         syncedExamBindRef.current = "";
-        removeQuery("report", "focus", "rubric");
+        removeQuery("report", "focus", "rubric", "prompt");
       }
     });
   }
@@ -3534,6 +3548,12 @@ function Conversation({
               {params.has("report") && !report && (
                 <p role="alert">{t("interview.report.invalid")}</p>
               )}
+              {promptNeedsModel && !unavailable && (
+                <p role="status">{label(
+                  "已保留复盘问题，确认对话模型后会自动发送。",
+                  "Your review question will be sent once the chat model is confirmed.",
+                )}</p>
+              )}
               {error && <ErrorNotice error={error} />}
             </div>
           </div>
@@ -3587,7 +3607,7 @@ function Conversation({
             onRemoveContext={handleRemoveContext}
             onTogglePinContext={handleTogglePinContext}
             selectedModel={selectedModel}
-            onSelectModel={setSelectedModel}
+            onSelectModel={(model) => setModelChoice({ history: sessionModelId, model })}
             sessionId={sessionId}
             sessionModelId={sessionModelId ?? null}
             interrupt={() => {

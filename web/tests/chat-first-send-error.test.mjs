@@ -112,6 +112,68 @@ test('failed first send keeps its visible error, draft, session and retry ticket
   }
 });
 
+for (const slower of ['models', 'session', 'rejected send']) {
+  test('report question preserves model, focus and content on ' + slower, async () => {
+    const previous = { window: globalThis.window, localStorage: globalThis.localStorage, fetch: globalThis.fetch };
+    const storage = { getItem: () => null, setItem() {}, removeItem() {} };
+    globalThis.localStorage = storage;
+    globalThis.window = Object.assign(new EventTarget(), { localStorage: storage });
+    const sent = [];
+    let release;
+    const ready = new Promise(resolve => { release = resolve; });
+    globalThis.fetch = async (url, options) => {
+      const path = new URL(url, 'http://localhost').pathname;
+      if (path.endsWith('/settings/models')) {
+        if (slower === 'models') await ready;
+        return Response.json({ default_model_id: 'gateway::default', models: [
+          { id: 'gateway::default', model: 'default' },
+          { id: 'gateway::history', model: 'history' },
+        ] });
+      }
+      if (path.endsWith('/study/sessions/26')) {
+        if (slower === 'session') await ready;
+        return Response.json({ id: 26, title: '复盘', status: 'active',
+          context: { active_model_id: 'gateway::history' }, messages: [] });
+      }
+      if (path.endsWith('/exams/15/report')) {
+        return Response.json({ id: 15, title: '复测试卷', kind: 'bank_exam', status: 'SCORING', summary: {}, questions: [] });
+      }
+      if (path.endsWith('/study/sessions/26/messages')) {
+        sent.push(JSON.parse(options.body));
+        if (slower === 'rejected send') {
+          return Response.json({ detail: '暂时无法接收问题' }, { status: 409 });
+        }
+        return Response.json({ status: 'completed', assistant_message_id: 20 });
+      }
+      return Response.json({ items: [] });
+    };
+    const router = createMemoryRouter([{ path: '/chat/:sessionId', element: h(ChatWorkspace) }],
+      { initialEntries: ['/chat/26?report=15&focus=2&rubric=rollback&prompt=Explain'] });
+    let view;
+    try {
+      await act(async () => { view = create(h(RouterProvider, { router })); });
+      if (slower !== 'rejected send') {
+        assert.equal(sent.length, 0);
+        assert.match(router.state.location.search, /prompt=Explain/);
+        await act(async () => { release(); });
+      }
+      assert.deepEqual(sent.map(m => [m.model_id, m.content, m.exam_id, m.exam_order_no, m.rubric_criterion]),
+        [['gateway::history', 'Explain', 15, 2, 'rollback']]);
+      assert.equal(router.state.location.search, '?report=15');
+      if (slower === 'rejected send') {
+        assert.ok(view.root.findAllByProps({ role: 'alert' }).length);
+        assert.equal(view.root.findByProps({ 'aria-label': '聊天输入' }).props.value, 'Explain');
+        assert.equal(view.root.findByProps({ className: 'ia-composer-exam-pill-clear' }).props['aria-label'], '切回整场考试复盘');
+      }
+    } finally {
+      if (view) await act(async () => view.unmount());
+      release();
+      router.dispose();
+      Object.assign(globalThis, previous);
+    }
+  });
+}
+
 test('an accepted deep link keeps mobile tutoring visible, restores the question and clears the stored binding', async () => {
   const previous = { window: globalThis.window, localStorage: globalThis.localStorage, fetch: globalThis.fetch };
   const locale = getLocale();
