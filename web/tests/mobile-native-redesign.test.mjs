@@ -396,6 +396,32 @@ test("ExamReviewPane on <=768px drills into full-height Mobile Question Detail a
   }
 });
 
+test("Code review separates a prose reference and preserves entire long submissions", async () => {
+  setLocale("zh-CN");
+  const env = setupMobileEnv({ mobile: true });
+  const reference = "<p>使用 OrderedDict 实现。<br>当 capacity &lt;= 0 时拒绝写入。</p>";
+  const prose = "使用 OrderedDict 实现。\n当 capacity <= 0 时拒绝写入。";
+  const prefix = Array.from({ length: 250 }, (_, i) => "print(" + i + ")").join("\n");
+  try {
+    for (const [mine, ref, text] of [
+      ["class LRUCache:\n\n    pass", reference, prose],
+      [prefix + "\nreturn 1", prefix + "\nreturn 2", prefix + "\nreturn 2"],
+      ["let value: Set<T>;", "<p>let result: Set&lt;T&gt;;</p>", "let result: Set<T>;"],
+    ]) {
+      let view;
+      await act(async () => { view = create(h(CodeDiffView, { myCode: mine, referenceCode: ref })); });
+      const panes = view.root.findAllByType("pre");
+      assert.deepEqual(panes.map(p => p.findByType("code").children.join("")), [mine, text]);
+      assert.equal(view.root.findAllByProps({ className: "cp-code-diff-stat cp-tabular" }).length, 0);
+      assert.equal(view.root.findAllByProps({ className: "cp-code-diff-unified" }).length, 0);
+      assert.ok(!JSON.stringify(view.toJSON()).includes("与参考实现无行级差异"));
+      await act(async () => view.unmount());
+    }
+  } finally {
+    env.cleanup();
+  }
+});
+
 test("CodeDiffView toggles Changes-only unified diff cleanly", async () => {
   setLocale("zh-CN");
   const env = setupMobileEnv({ mobile: true });

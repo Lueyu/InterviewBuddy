@@ -2364,6 +2364,22 @@
   max-height: 340px;
 }
 
+.cp-code-diff-pane:last-child pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+@media (pointer: coarse), (max-width: 768px) {
+  .cp-code-diff-controls button.cp-code-diff-tab {
+    min-height: 44px;
+  }
+  .cp-code-diff-pane pre,
+  .cp-code-diff-single {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+}
+
 /* LeetCode-Style Exam Code Studio & CodeMirror 6 Mini-IDE */
 .interview-app .cp-exam-layout.is-code-mode {
   width: min(100% - 24px, 1440px);
