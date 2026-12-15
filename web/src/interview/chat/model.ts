@@ -1069,18 +1069,26 @@ export function presentReply(text: string, sources: ChatSource[] | undefined, en
   }
   const provenance = (token: string) => english ? token.replace(/_/g, " ") : PROVENANCE_ZH[token];
   const tags = new Set((sources ?? []).map((s) => s.provenance));
-  return text.split(/(```[\s\S]*?(?:```|$)|`[^`\n]*`)/).map((part, index) => {
+  const diagnostic = (code: string) => {
+    if (code === "SOURCE_ANALYSIS_LOCAL_ONLY") return english ? "self-hosted only" : "仅限本机自托管";
+    if (code === "DEVICE_OFFLINE") return english ? "device offline" : "设备离线";
+    if (code === "DEVICE_REQUIRED") return english ? "pair a device first" : "请先配对设备";
+    return code;
+  };
+  return text.split(/(```[\s\S]*?(?:```|$)|`[^`\n]*`)/).map((part, index, parts) => {
     if (index % 2) {
       // The model sometimes formats a cited source type alone as inline code.
       const token = part.slice(1, -1);
+      if (/[（(]$/.test(parts[index - 1]) && /^[）)]/.test(parts[index + 1])) {
+        const label = diagnostic(token);
+        if (label !== token) return label;
+      }
       return token.includes("_") && tags.has(token) && Object.prototype.hasOwnProperty.call(PROVENANCE_ZH, token) ? provenance(token) : part;
     }
     const display = part
       .replace(/(烈度[：:＝=]\s*)devil\b/g, "$1高压追问")
       .replace(/(烈度[：:＝=]\s*)deep\b/g, "$1逐层深挖")
-      .replace(/([（(])SOURCE_ANALYSIS_LOCAL_ONLY([）)])/g, english ? "$1self-hosted only$2" : "$1仅限本机自托管$2")
-      .replace(/([（(])DEVICE_OFFLINE([）)])/g, english ? "$1device offline$2" : "$1设备离线$2")
-      .replace(/([（(])DEVICE_REQUIRED([）)])/g, english ? "$1pair a device first$2" : "$1请先配对设备$2");
+      .replace(/([（(])([A-Z_]+)([）)])/g, (_, open, code, close) => open + diagnostic(code) + close);
     if (!sources?.length) return display;
     return display
       .replace(

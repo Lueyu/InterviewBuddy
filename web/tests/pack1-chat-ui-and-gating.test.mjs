@@ -336,5 +336,6 @@ test("Old interview replies show human labels while preserving code samples", ()
   const code = "`SOURCE_ANALYSIS_LOCAL_ONLY`\n```text\n烈度：devil（DEVICE_OFFLINE）\n```";
   const text = "烈度：devil，无法读取源码（SOURCE_ANALYSIS_LOCAL_ONLY）。\n" + code;
   assert.equal(chatModel.presentReply(text, [], false), "烈度：高压追问，无法读取源码（仅限本机自托管）。\n" + code);
+  assert.equal(chatModel.presentReply("读不到（`SOURCE_ANALYSIS_LOCAL_ONLY`）", [], false), "读不到（仅限本机自托管）");
   assert.equal(chatModel.presentReply("the devil is in the details", [], true), "the devil is in the details");
 });
