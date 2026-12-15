@@ -1033,6 +1033,22 @@
     border-color: var(--text-accent);
   }
 
+  .interview-app .ia-session-header h1 {
+    font-size: var(--cp-page-title-size);
+    line-height: 1.35;
+    overflow-wrap: anywhere;
+  }
+
+  .interview-app .ia-chat .ia-session-header .ib-v33-mob-hero-pills {
+    gap: 0 clamp(4px, 1.6vw, 10px);
+    margin: 0;
+    justify-content: flex-start;
+  }
+
+  .interview-app .ia-chat .ia-session-header .ib-v33-mob-hero-pills button > span {
+    padding-inline: clamp(6px, 5vw - 10px, 14px);
+  }
+
   .interview-app .ia-chat .ib-v32-airy-empty-hero > button {
     margin: -8px 0 0;
     color: var(--text-accent);

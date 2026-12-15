@@ -843,3 +843,28 @@ test("Composer inner textarea is borderless/transparent, auto-grows cleanly, and
     env.cleanup();
   }
 });
+
+test("A repeated prompt does not crowd out the first mobile reply or any of the four actions", async () => {
+  const { ChatSessionHeader } = await import("../src/interview/chat/ChatSessionHeader.tsx");
+  const first = "请解释   事务隔离性。\n举例。" + "具体说明".repeat(30);
+  const called = [];
+  const props = {
+    mobile: true, english: false, firstPrompt: first,
+    title: first.replace(/\s+/g, " ").slice(0, 80),
+    onIntake: () => called.push("intake"), onPodcast: () => called.push("podcast"),
+    onDebrief: () => called.push("debrief"), onVoice: () => called.push("voice"),
+  };
+  let view;
+  await act(async () => { view = create(h(ChatSessionHeader, props)); });
+  const heading = () => view.root.findByType("h1");
+  assert.equal(heading().props.className, "cp-sr-only");
+  assert.equal(textContent(heading()), props.title);
+  for (const btn of view.root.findAllByType("button")) btn.props.onClick();
+  assert.deepEqual(called, ["intake", "podcast", "debrief", "voice"]);
+  for (const next of [{ title: "请解释" }, { firstPrompt: "" }, { mobile: false }, { title: "自定义复盘" }]) {
+    await act(async () => { view.update(h(ChatSessionHeader, { ...props, ...next })); });
+    assert.notEqual(heading().props.className, "cp-sr-only");
+    assert.equal(view.root.findAllByType("button").length, 4);
+  }
+  await act(async () => { view.unmount(); });
+});

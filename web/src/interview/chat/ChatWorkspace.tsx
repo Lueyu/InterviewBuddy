@@ -32,6 +32,7 @@ import { applyClientEffects, completedLiveReply, detectDirectUploadIntent, type 
 import { useScrollbarGutter } from "../../lib/useScrollbarGutter";
 import { ErrorNotice, type ErrorLike } from "../kit/ErrorNotice";
 import { Icon as KitIcon } from "../kit/Icon";
+import { ChatSessionHeader, titleForPrompt } from "./ChatSessionHeader";
 import { AIThinkingOrb } from "../kit/MotionFeedback";
 import { stripDsmlMarkup, UnifiedProse } from "../kit/UnifiedProse";
 import { InlineExamTaskCard } from "../tasks/InlineExamTaskCard";
@@ -1205,7 +1206,7 @@ function Conversation({
     const created = await api.post<Session>(sessionsPath, {
       source_type: "free",
       topic: topic.slice(0, 8000),
-      title: topic.replace(/\s+/g, " ").slice(0, 80),
+      title: titleForPrompt(topic),
       ...(activeReportId ? { active_exam_id: activeReportId } : {}),
       ...(urlProjectId ? { project_id: urlProjectId } : {}),
       ...(urlImportId ? { import_id: urlImportId } : {}),
@@ -2330,74 +2331,38 @@ function Conversation({
           >
             <div className="ia-chat-content">
               {!isMinimalEmpty && (
-                <div className="ib-v5-feynman-strip is-compact" data-testid="feynman-companion-strip">
-                  <div className="ib-v5-skill-pills">
-                    <button
-                      type="button"
-                      className="ib-v5-skill-pill"
-                      data-testid="feynman-pill-cold-start"
-                      onClick={() => {
-                        const intakeResolved = resolveSkillAlias("profile", availableSkills);
-                        const sk = intakeResolved.skill ?? getBuiltinSkill("grill", availableSkills);
-                        if (sk) {
-                          handleSelectSkill(sk, undefined, intakeResolved.defaultParams);
-                        } else {
-                          put(
-                            label(
-                              "启动反向访谈冷启动建档：结合我的简历与代码库，帮我梳理核心架构亮点与 30 问防线。",
-                              "Start reverse-interview cold-start intake on my resume and repository.",
-                            ),
-                          );
-                        }
-                        composerTextareaRef.current?.focus?.();
-                      }}
-                    >
-                      <span>{label("项目建档", "Profile Intake")}</span>
-                    </button>
-                    <button
-                      type="button"
-                      className="ib-v5-skill-pill"
-                      data-testid="feynman-pill-podcast"
-                      onClick={() => {
-                        put(
-                          label(
-                            "请把本轮薄弱考点与项目证据合成为一期 8 分钟双人通勤播客（面试官追问 + 架构师拆解）。",
-                            "Synthesize my current weak spots and project evidence into an 8-minute dual-host commute podcast.",
-                          ),
-                        );
-                        composerTextareaRef.current?.focus?.();
-                      }}
-                    >
-                      <span>{label("合成通勤播客", "Commute Podcast")}</span>
-                    </button>
-                  </div>
-                </div>
-              )}
-
-              {!isMinimalEmpty && (
-                <header className="ia-chat-heading ia-chat-heading--minimal">
-                  <h1>{session?.title || t("interview.heading")}</h1>
-                  <div className="cp-chat-head-actions">
-                    <button
-                      type="button"
-                      className="cp-voice-pod-launch-btn"
-                      data-testid="open-debrief-panel-btn"
-                      onClick={() => setDebriefOpen(true)}
-                    >
-                      <KitIcon name="history" size={14} />
-                      <span>{label("面后复盘", "Debrief")}</span>
-                    </button>
-                    <button
-                      type="button"
-                      className="cp-voice-pod-launch-btn"
-                      data-testid="open-voice-call-pod-btn"
-                      onClick={openVoicePractice}
-                    >
-                      <KitIcon name="audio" size={14} />
-                      <span>{label("语音模拟面", "Voice Mock")}</span>
-                    </button>
-                  </div>
-                </header>
+                <ChatSessionHeader
+                  mobile={isMobileViewport}
+                  english={english}
+                  title={session?.title || t("interview.heading")}
+                  firstPrompt={messages.find(message => message.role === "user")?.content}
+                  onIntake={() => {
+                    const intakeResolved = resolveSkillAlias("profile", availableSkills);
+                    const sk = intakeResolved.skill ?? getBuiltinSkill("grill", availableSkills);
+                    if (sk) {
+                      handleSelectSkill(sk, undefined, intakeResolved.defaultParams);
+                    } else {
+                      put(
+                        label(
+                          "启动反向访谈冷启动建档：结合我的简历与代码库，帮我梳理核心架构亮点与 30 问防线。",
+                          "Start reverse-interview cold-start intake on my resume and repository.",
+                        ),
+                      );
+                    }
+                    composerTextareaRef.current?.focus?.();
+                  }}
+                  onPodcast={() => {
+                    put(
+                      label(
+                        "请把本轮薄弱考点与项目证据合成为一期 8 分钟双人通勤播客（面试官追问 + 架构师拆解）。",
+                        "Synthesize my current weak spots and project evidence into an 8-minute dual-host commute podcast.",
+                      ),
+                    );
+                    composerTextareaRef.current?.focus?.();
+                  }}
+                  onDebrief={() => setDebriefOpen(true)}
+                  onVoice={openVoicePractice}
+                />
               )}
 
               {session?.active_mode && session.active_mode !== "free" && session.active_mode !== "voice_mock" && (
