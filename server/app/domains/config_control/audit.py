@@ -37,6 +37,34 @@ def serialize_audit(row: ConfigAuditLog) -> dict[str, Any]:
     }
 
 
+async def hydrate_undo_state(
+    session: AsyncSession, workspace_id: int, session_id: int, messages: list[dict[str, Any]],
+) -> None:
+    """Overlay current undo state on chat cards without mutating the original message JSON."""
+    groups = [
+        (message, key, message[key])
+        for message in messages for key in ("tool_proposals", "config_cards")
+        if isinstance(message.get(key), list)
+    ]
+    ids = {
+        card["audit_id"] for _, _, cards in groups for card in cards
+        if isinstance(card, dict) and type(card.get("audit_id")) is int
+    }
+    if not ids:
+        return
+    undone = set(await session.scalars(select(ConfigAuditLog.id).where(
+        ConfigAuditLog.workspace_id == workspace_id, ConfigAuditLog.session_id == session_id,
+        ConfigAuditLog.id.in_(ids), ConfigAuditLog.undone_at.is_not(None),
+    )))
+    if undone:
+        for message, key, cards in groups:
+            message[key] = [
+                {**card, "undone": True, "undo_supported": False}
+                if isinstance(card, dict) and type(card.get("audit_id")) is int and card["audit_id"] in undone
+                else card for card in cards
+            ]
+
+
 async def record_config_audit(
     session: AsyncSession,
     *,

@@ -154,7 +154,8 @@ export function PolicyDecisionCard({
 
   const [hitlState, setHitlState] = useState<ToolProposalBlock | null>(initialProposal);
   const [confirmInput, setConfirmInput] = useState("");
-  const [undone, setUndone] = useState(false);
+  const [locallyUndone, setUndone] = useState(false);
+  const undone = locallyUndone || card?.undone === true || proposal?.undone === true;
   const [undoAuditId, setUndoAuditId] = useState<number | null>(
     card?.audit_id ??
       proposal?.audit_id ??
@@ -221,12 +222,17 @@ export function PolicyDecisionCard({
         `/config-actions/audit/${targetAuditId}/undo`,
         {},
       );
+      if (res?.ok !== true) {
+        setErrorMsg(copy("未确认撤销成功，请刷新后重试。", "Undo was not confirmed. Refresh and try again."));
+        return;
+      }
       setUndone(true);
-      setStatusMsg(copy("已撤销该次变更并恢复原有配置。", "Change undone cleanly."));
+      setStatusMsg(null);
+      if (hitlState) onUpdated?.({ ...hitlState, undone: true, undo_supported: false });
       if (Array.isArray(res?.client_effects) && res.client_effects.length > 0) {
         onClientEffects?.(res.client_effects);
       }
-      if (typeof window !== "undefined" && typeof window.dispatchEvent === "function") {
+      if (!res.client_effects?.some((effect) => effect.type === "refresh_context") && typeof window !== "undefined" && typeof window.dispatchEvent === "function") {
         window.dispatchEvent(new Event("interview-context-changed"));
       }
       onMutated?.();
@@ -571,21 +577,22 @@ export function PolicyDecisionCard({
         </div>
       ) : null}
 
-      {(kind === "receipt" || kind === "audit_receipt") && undoAuditId && card?.undo_supported !== false ? (
+      {undone ? <div className="cp-pdc-result" role="status">{copy("已撤销", "Undone")}</div> : null}
+      {!undone && (kind === "receipt" || kind === "audit_receipt") && undoAuditId && card?.undo_supported !== false ? (
         <div className="cp-cfg-card__actions">
           <button
             type="button"
             className="cp-cfg-card__ghost"
-            disabled={busy || disabled || undone}
-            aria-label={copy("撤销此次配置变更", "Undo change")}
+            disabled={busy || disabled}
+            aria-label={copy("撤销此次变更", "Undo change")}
             onClick={() => void handleAuditUndo(undoAuditId)}
           >
-            {undone ? copy("已撤销", "Undone") : copy("撤销", "Undo")}
+            {copy("撤销", "Undo")}
           </button>
         </div>
       ) : null}
 
-      {hitlState ? (
+      {!undone && hitlState ? (
         hitlState.status === "PENDING_APPROVAL" ? (
           canApprove ? (
             <div className="cp-pdc-approval">
@@ -637,7 +644,7 @@ export function PolicyDecisionCard({
                   ? copy("未确认执行成功，请检查设备记录", "Execution unconfirmed. Check the device.")
                   : copy("已批准执行", "Approved")}
             </span>
-            {undoAuditId && !undone ? (
+            {undoAuditId && hitlState.undo_supported !== false && hitlState.result?.undo_supported !== false && hitlState.result?.ok !== false && !hitlState.result?.pending_execution ? (
               <button
                 type="button"
                 className="cp-cfg-card__ghost"
@@ -650,7 +657,7 @@ export function PolicyDecisionCard({
           </div>
         ) : (
           <div className="cp-pdc-result cp-pdc-result--rejected">
-            <span>{copy("已驳回 · REJECTED", "REJECTED")}</span>
+            <span>{copy("已驳回", "Rejected")}</span>
           </div>
         )
       ) : null}

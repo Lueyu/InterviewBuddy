@@ -516,6 +516,7 @@ export interface ConfigCardPayload {
   link_to?: string;
   link_label?: string;
   audit_id?: number | null;
+  undone?: boolean;
   undo_supported?: boolean;
   client_effects?: ClientEffect[] | null;
   secret_target?: "llm_provider" | "asr_provider" | "github_pat" | "gitcode_pat" | string;
@@ -558,6 +559,8 @@ export interface ToolProposalBlock {
   required_role?: "owner" | string | null;
   confirm_phrase?: string | null;
   audit_id?: number | null;
+  undone?: boolean;
+  undo_supported?: boolean;
   client_effects?: ClientEffect[];
   arguments?: Record<string, unknown>;
   result?: Record<string, unknown> | null;

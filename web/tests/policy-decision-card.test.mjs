@@ -286,3 +286,25 @@ test("clientEffects handles navigate + highlight with sessionStorage dedup and r
   assert.equal(count2, 0);
   assert.equal(navCalls.length, 1);
 });
+
+test("undo needs explicit success and both receipt types retain their undone state on reload", async (t) => {
+  setupEnv(t);
+  const card = { card_kind: "receipt", audit_id: 8, undo_supported: true };
+  const proposal = { status: "EXECUTED", invocation_id: 14, audit_id: 8, result: { ok: true } };
+  let view;
+  let refreshes = 0;
+  t.mock.method(api, "post", async () => ({ ok: false }));
+  await act(async () => {
+    view = create(h(MemoryRouter, null, h(PolicyDecisionCard, { card, onMutated: () => refreshes++ })));
+  });
+  await act(async () => { await view.root.findByType("button").props.onClick(); });
+  assert.equal(refreshes, 0);
+  assert.match(collectText(view.toJSON()), /未确认撤销成功/);
+  assert.doesNotMatch(collectText(view.toJSON()), /已撤销/);
+  for (const props of [{ card: { ...card, undone: true } }, { proposal: { ...proposal, undone: true } }]) {
+    await act(async () => { view = create(h(MemoryRouter, null, h(PolicyDecisionCard, props))); });
+    assert.equal(view.root.findAllByType("button").length, 0);
+    assert.match(collectText(view.toJSON()), /已撤销/);
+    assert.doesNotMatch(collectText(view.toJSON()), /已批准执行/);
+  }
+});

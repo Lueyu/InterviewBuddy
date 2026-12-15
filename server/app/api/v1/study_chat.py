@@ -522,6 +522,7 @@ async def detail(
         for fb in fb_rows
     }
     from app.ai.harness.workflow import sanitize_conditional_state_for_audience
+    from app.domains.config_control.audit import hydrate_undo_state
     from app.domains.study.import_staging import hydrate_import_staging
 
     is_dev = _is_developer_principal(principal, ws)
@@ -533,6 +534,7 @@ async def detail(
         "messages": [message_item(m, live_by_inv_id, feedback_by_msg_id, is_developer=is_dev) for m in messages],
         "exam_reports": list(reports),
     }
+    await hydrate_undo_state(session, ws.id, row.id, payload["messages"])
     if hydrated_import is not None:
         payload["context"] = {**(payload.get("context") or {}), "interview_import": hydrated_import}
     return payload

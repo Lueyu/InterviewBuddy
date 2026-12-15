@@ -138,3 +138,23 @@ async def test_plan_reopen_restores_actual_completion_and_rejects_out_of_order_u
     assert await ops.get_plan_task(db, ctx, task["task_id"]) == finished["after"]
     await undo_config_audit(db, ws, done.id)
     assert await ops.get_plan_task(db, ctx, task["task_id"]) == new["after"]
+
+
+async def test_session_cards_overlay_undo_only_on_matching_workspace_and_conversation(db_session, test_workspace):
+    from app.domains.config_control.audit import hydrate_undo_state, undo_config_audit
+
+    db, ws = db_session, test_workspace
+    ctx = await _conversation(db, ws)
+    created = await _audit(db, ctx, "create", await ops.create_plan_task_op(db, ctx, {"title": "旧卡片刷新"}))
+    persisted = {"audit_id": created.id, "undo_supported": True}
+    messages = [{"config_cards": [persisted]}, {"tool_proposals": [persisted, {"audit_id": None}]}]
+    await hydrate_undo_state(db, ws.id, ctx.session_id, messages)
+    assert "undone" not in messages[0]["config_cards"][0]
+    await undo_config_audit(db, ws, created.id)
+    for wid, sid in [(ws.id + 1, ctx.session_id), (ws.id, ctx.session_id + 1)]:
+        await hydrate_undo_state(db, wid, sid, messages)
+        assert "undone" not in messages[1]["tool_proposals"][0]
+    await hydrate_undo_state(db, ws.id, ctx.session_id, messages)
+    expected = {"audit_id": created.id, "undo_supported": False, "undone": True}
+    assert messages == [{"config_cards": [expected]}, {"tool_proposals": [expected, {"audit_id": None}]}]
+    assert persisted == {"audit_id": created.id, "undo_supported": True}
