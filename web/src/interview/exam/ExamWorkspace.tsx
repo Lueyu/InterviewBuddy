@@ -117,14 +117,14 @@ function ConfigurationPage({ sessionId, topic }: { sessionId?: number; topic?: s
             data-testid="exam-open-voice-mock-btn"
             onClick={() => setVoicePodOpen(true)}
           >
-            <span>{copy('● 开启全屏口述模拟面', '● Full-Screen Voice Mock')}</span>
+            <span>{copy('● 全屏口述模拟面试', '● Full-Screen Voice Mock')}</span>
           </button>
           <Link
             to="/twin"
             className="ib-v5-btn"
             data-testid="exam-competency-tab-link"
           >
-            {copy('数字分身 & JD →', 'Digital Twin & JD →')}
+            {copy('备战档案与 JD →', 'Profile & job fit →')}
           </Link>
         </div>
       </header>
@@ -217,7 +217,7 @@ function ConfigurationPage({ sessionId, topic }: { sessionId?: number; topic?: s
         <div className="cp-m-exam-recent-head">
           <span>{copy('最近模拟与速测', 'Recent mocks & tests')}</span>
           <Link to="/twin" className="cp-m-inline-link" data-testid="exam-competency-tab-link">
-            {copy('数字分身 & JD →', 'Digital Twin & JD →')}
+            {copy('备战档案与 JD →', 'Profile & job fit →')}
           </Link>
         </div>
         {error && <ErrorNotice error={error} compact onRetry={triggerRetry} />}
@@ -228,7 +228,7 @@ function ConfigurationPage({ sessionId, topic }: { sessionId?: number; topic?: s
                 <Link className="cp-m-hairline-link" to={examHref(attempt.id, attempt.status !== 'ACTIVE')}>
                   <span className="cp-m-hairline-title">
                     {paperTitle(attempt, english)}
-                    {typeof attempt.score === 'number' ? ` · ${attempt.score}分` : ''}
+                    {typeof attempt.score === 'number' ? ` · ${attempt.score}%` : ''}
                   </span>
                   <span className="cp-m-hairline-meta cp-tabular">
                     {actionLabel(attempt.status)}
@@ -245,12 +245,12 @@ function ConfigurationPage({ sessionId, topic }: { sessionId?: number; topic?: s
       </section>
     ) : (attempts?.length || error) ? (
       <details className="ia-exam-card ia-exam-recent" open>
-        <summary>{copy('最近的考核与语音面战报', 'Recent papers & voice reports')}</summary>
+        <summary>{copy('最近测评与口述报告', 'Recent papers & voice reports')}</summary>
         {error && <ErrorNotice error={error} compact onRetry={triggerRetry} />}
         <ul>{attempts?.map(attempt => <li key={attempt.id}>
           <span>
             {paperTitle(attempt, english)}
-            {typeof attempt.score === 'number' ? ` · ${attempt.score}分` : ''}
+            {typeof attempt.score === 'number' ? ` · ${attempt.score}%` : ''}
           </span>
           <Link className="ia-exam-text-button" to={examHref(attempt.id, attempt.status !== 'ACTIVE')}>
             {actionLabel(attempt.status)}

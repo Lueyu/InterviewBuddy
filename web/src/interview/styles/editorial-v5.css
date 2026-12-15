@@ -1605,17 +1605,18 @@
 }
 
 .interview-app .ib-v32-exam-studio {
+  container: exam-studio / inline-size;
   background-color: var(--bg-surface, #fffefa) !important;
   border: 1px solid var(--border-hairline, #ddd7c8) !important;
   border-radius: 18px !important;
-  padding: 24px 28px !important;
+  padding: clamp(14px, 1.7vw, 24px) clamp(16px, 2vw, 28px) !important;
   box-shadow: none !important;
 }
 
 .interview-app .ib-v32-exam-studio-body {
   display: grid !important;
-  grid-template-columns: minmax(0, 1.18fr) minmax(308px, 0.96fr) !important;
-  gap: 28px !important;
+  grid-template-columns: minmax(0, 1.15fr) minmax(18rem, 1fr) !important;
+  gap: clamp(12px, 2.5cqi, 24px) !important;
   margin-top: 0 !important;
   align-items: start;
 }
@@ -1689,6 +1690,10 @@
   font-weight: 400;
   text-align: left;
   cursor: pointer;
+}
+
+.interview-app .ib-v32-swiss-format-label span {
+  text-wrap: balance;
 }
 
 .interview-app .ib-v32-swiss-format-row:not(.is-active) .ib-v32-swiss-format-label {
@@ -1796,9 +1801,47 @@
   margin-top: 10px;
 }
 
-@media (max-width: 1080px) {
-  .interview-app .ib-v32-jd-trio,
+@container exam-studio (max-width: 46rem) {
+  .interview-app .ib-v32-exam-side-card {
+    padding: 14px;
+    gap: 12px;
+  }
+
+  .interview-app .ib-v32-swiss-format-row {
+    gap: 6px;
+  }
+}
+
+@container exam-studio (max-width: 37.5rem) {
   .interview-app .ib-v32-exam-studio-body {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+}
+
+@media (pointer: coarse) {
+  .interview-app .ib-v32-exam-studio :is(.cp-stepper-btn, .cp-stepper-drum,
+    .cp-exam-pill, .cp-segmented-option, .ib-v32-swiss-format-label, .cp-btn),
+  .interview-app .ia-exam-setup-page :is(.ib-v32-cinnabar-pill, .ib-v5-btn, .ia-exam-text-button) {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .interview-app .ib-v32-exam-studio .cp-stepper {
+    flex: none;
+  }
+
+  .interview-app .ib-v32-exam-studio .cp-exam-side-block input {
+    min-height: 44px;
+    font-size: 16px;
+  }
+
+  .interview-app .ib-v32-swiss-format-row {
+    padding-block: 4px;
+  }
+}
+
+@media (max-width: 1080px) {
+  .interview-app .ib-v32-jd-trio {
     grid-template-columns: minmax(0, 1fr) !important;
   }
 }

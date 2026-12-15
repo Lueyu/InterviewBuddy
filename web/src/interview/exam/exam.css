@@ -125,12 +125,30 @@
 .interview-app .ia-exam-recent ul {
   display: grid;
   gap: 6px;
-  padding-left: 18px;
+  padding-left: 0;
   margin-bottom: 0;
 }
 
+.interview-app .ia-exam-recent li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  overflow-wrap: anywhere;
+}
+
 .interview-app .ia-exam-recent li > a {
-  margin-left: 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+}
+
+@media (pointer: coarse) {
+  .interview-app .ia-exam-recent summary {
+    min-height: 44px;
+    padding-block: 10px;
+  }
 }
 
 /* -------------------------------------------------------------------------- */
@@ -974,6 +992,10 @@
   gap: 18px;
 }
 
+.interview-app .cp-review-pane:not(.is-compact) .cp-review-pane-body > * + * {
+  margin-block-start: clamp(9px, 1.25vw, 16px);
+}
+
 .interview-app .cp-report-kpis {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -1279,8 +1301,23 @@
   .interview-app .cp-exam-layout {
     grid-template-columns: minmax(0, 1fr);
   }
-  .interview-app .cp-report-kpis {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+  .interview-app .cp-kpi-card {
+    min-width: 0;
+    padding: 12px;
+  }
+
+  .interview-app .cp-kpi-num {
+    font-size: clamp(1rem, .625rem + 1vw, 1.375rem);
+    overflow-wrap: anywhere;
+  }
+}
+
+@media (pointer: coarse) {
+  .interview-app .cp-exam-report-shell .cp-btn,
+  .interview-app .cp-review-pane :is(.cp-btn, .cp-skill-retest-btn, .cp-skill-clear-btn, .cp-filter-pill,
+    .cp-report-item-toggle, .cp-skill-bar-trigger) {
+    min-width: 44px;
+    min-height: 44px;
   }
 }
 
@@ -1456,10 +1493,6 @@
     padding-inline: 7px;
     gap: 4px;
     text-wrap: balance;
-  }
-
-  .interview-app .cp-review-pane-body > * + * {
-    margin-block-start: 9px;
   }
 
   .interview-app .cp-skill-breakdown {
