@@ -519,6 +519,7 @@ function Conversation({
   const [authorizedFolder, setAuthorizedFolder] = useState<AuthorizedFolderMeta | null>(null);
   const [pendingFolderPayload, setPendingFolderPayload] = useState<AuthorizedFolderPayload | null>(null);
   const [folderAuthorizing, setFolderAuthorizing] = useState(false);
+  const folderRequest = useRef(0);
   const [contextAttachments, setContextAttachments] = useState<ContextAttachment[]>([]);
   const [unpinnedHistory, setUnpinnedHistory] = useState<ContextAttachment[]>([]);
   const lastMessage = messages[messages.length - 1];
@@ -819,6 +820,7 @@ function Conversation({
 
   useEffect(() => {
     setStagingOverride(undefined);
+    folderRequest.current++;
     setFolderAuthorizing(false);
     setPendingFiles([]);
     setCommitCardOpen(false);
@@ -1126,19 +1128,25 @@ function Conversation({
     }
   }
 
-  const currentFolderDraft = () => active.current && activeDraftKeyRef.current === activeDraftKey;
-
-  async function handleAuthorizeFolder(files: File[]) {
+  function beginFolderRequest() {
+    // The same session keeps its grant when the interview switches between drafts.
+    const request = ++folderRequest.current;
     setFolderAuthorizing(true);
     setError(null);
+    return () => active.current && request === folderRequest.current;
+  }
+
+  async function handleAuthorizeFolder(files: File[]) {
+    const current = beginFolderRequest();
     try {
       const payload = await readLocalFolderSelection(files);
-      if (!currentFolderDraft()) return;
+      if (!current()) return;
       if (!payload) throw new Error(label(
         "该目录内未找到可读的文本或代码文件，已跳过敏感文件与二进制文件。",
         "No readable text or code files found in this folder.",
       ));
       if (!sessionId) {
+        if (activeDraftKeyRef.current !== activeDraftKey) return;
         setPendingFolderPayload(payload);
         setAuthorizedFolder({
           folder_name: payload.folder_name,
@@ -1148,7 +1156,7 @@ function Conversation({
         return;
       }
       await requireLocalFolderRuntime("send");
-      if (!currentFolderDraft()) return;
+      if (!current()) return;
       const res = await api.post<{ session_id: number; authorized_folder: AuthorizedFolderMeta }>(
         sessionPath(sessionId) + "/authorized-folder",
         payload,
@@ -1156,14 +1164,14 @@ function Conversation({
       if (res.session_id !== sessionId || !(res.authorized_folder?.file_count > 0)) {
         throw new Error(label("未确认文件夹授权，请刷新后重试。", "Folder access unconfirmed. Refresh and try again."));
       }
-      if (currentFolderDraft()) {
+      if (current()) {
         setAuthorizedFolder(res.authorized_folder);
         setPendingFolderPayload(null);
       }
     } catch (reason) {
-      if (currentFolderDraft()) throw new Error(normalizeError(reason).message);
+      if (current()) throw new Error(normalizeError(reason).message);
     } finally {
-      if (currentFolderDraft()) setFolderAuthorizing(false);
+      if (current()) setFolderAuthorizing(false);
     }
   }
 
@@ -1173,8 +1181,7 @@ function Conversation({
       setAuthorizedFolder(null);
       return;
     }
-    setFolderAuthorizing(true);
-    setError(null);
+    const current = beginFolderRequest();
     try {
       const receipt = await api.del<{ session_id: number; revoked: boolean }>(
         sessionPath(sessionId) + "/authorized-folder",
@@ -1182,14 +1189,14 @@ function Conversation({
       if (receipt.session_id !== sessionId || receipt.revoked !== true) {
         throw new Error(label("未确认撤销文件夹访问，请重试。", "Folder revocation unconfirmed. Please retry."));
       }
-      if (currentFolderDraft()) {
+      if (current()) {
         setPendingFolderPayload(null);
         setAuthorizedFolder(null);
       }
     } catch (reason) {
-      if (currentFolderDraft()) setError(normalizeError(reason));
+      if (current()) setError(normalizeError(reason));
     } finally {
-      if (currentFolderDraft()) setFolderAuthorizing(false);
+      if (current()) setFolderAuthorizing(false);
     }
   }
 

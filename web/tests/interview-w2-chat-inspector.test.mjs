@@ -749,17 +749,7 @@ test("Composer slash menu supports ArrowDown/ArrowUp/Enter/Escape keyboard navig
   }
 });
 
-test("Mock Interview answer phase renders EXACTLY ONE textarea across ChatWorkspace, persists step draft, and submits strict mock_answer JSON", async () => {
-  const env = setupEnv({
-    initialStorage: {
-      [workspaceStorageKey("cp-interviewer-pressure")]: "stress",
-      [workspaceStorageKey("cp-interviewer-interrupt")]: "1",
-    },
-  });
-
-  const postedPayloads = [];
-  let shouldFailOnce = true;
-
+function waitingMockSession() {
   const mockRun = {
     id: "mock",
     run_id: "run-99",
@@ -772,7 +762,7 @@ test("Mock Interview answer phase renders EXACTLY ONE textarea across ChatWorksp
     completed_steps: [],
     boundary_message_id: 10,
   };
-  const sessionFixture = {
+  return {
     id: 15,
     title: "完整模拟面试",
     status: "active",
@@ -790,6 +780,97 @@ test("Mock Interview answer phase renders EXACTLY ONE textarea across ChatWorksp
       },
     ],
   };
+}
+
+for (const action of ["grant", "revoke"]) {
+  for (const outcome of ["ok", "unconfirmed", "other-session"]) {
+    test("Folder " + action + " during mock draft change: " + outcome, async () => {
+      const env = setupEnv();
+      const first = waitingMockSession();
+      const meta = { folder_name: "one", file_count: 1, sample_paths: ["main.py"] };
+      if (action === "revoke") first.context.authorized_folder = meta;
+      const pending = Promise.withResolvers();
+      let started = false;
+      globalThis.fetch = async (url, options = {}) => {
+        const path = new URL(String(url), "http://localhost").pathname;
+        if (path.endsWith("/runtime/capabilities")) return Response.json({ topology: "self_hosted" });
+        if (path.endsWith("/study/sessions/15/authorized-folder")) {
+          started = true;
+          return pending.promise;
+        }
+        if (path.endsWith("/study/sessions/15/interview-workflow")) {
+          const run = first.context.interview_workflow;
+          run.status = JSON.parse(options.body).operation === "pause" ? "paused" : "running";
+          run.revision++;
+          return Response.json(run);
+        }
+        if (path.endsWith("/study/sessions/15")) return Response.json(first);
+        if (path.endsWith("/study/sessions/16")) return Response.json({ id: 16, status: "active", context: {}, messages: [] });
+        return Response.json({ items: [] });
+      };
+      const router = createMemoryRouter(
+        [{ path: "/chat/:sessionId", element: h(ChatWorkspace) }], { initialEntries: ["/chat/15"] },
+      );
+      let view;
+      const find = (id) => view.root.findByProps({ "data-testid": id });
+      const hasChip = () => !!view.root.findAllByProps({ "data-testid": "composer-authorized-folder-chip" }).length;
+      const field = () => view.root.findByType("textarea");
+      try {
+        setLocale("zh-CN");
+        await act(async () => { view = create(h(RouterProvider, { router })); });
+        assert.ok(findButtonByText(view.root, "暂停面试"));
+        await act(async () => {
+          if (action === "grant") {
+            const file = new File(["pass"], "main.py");
+            Object.defineProperty(file, "webkitRelativePath", { value: "one/main.py" });
+            find("composer-folder-input").props.onChange({ target: { files: [file], value: "" } });
+          } else {
+            find("composer-revoke-folder-btn").props.onClick();
+          }
+        });
+        assert.ok(started && field().props.disabled);
+        if (outcome === "other-session") {
+          await act(async () => router.navigate("/chat/16"));
+        } else {
+          await act(async () => { findButtonByText(view.root, "暂停面试").props.onClick(); });
+          assert.ok(findButtonByText(view.root, "继续面试"));
+        }
+        await act(async () => {
+          const confirmed = outcome !== "unconfirmed";
+          if (confirmed && action === "grant") first.context.authorized_folder = meta;
+          if (confirmed && action === "revoke") delete first.context.authorized_folder;
+          pending.resolve(Response.json({ session_id: 15, revoked: confirmed, authorized_folder: confirmed ? meta : null }));
+        });
+        assert.equal(field().props.disabled, false, "a late receipt must release its own pending state");
+        const visible = outcome !== "other-session" && !!first.context.authorized_folder;
+        assert.equal(hasChip(), visible);
+        if (outcome === "other-session") return;
+        if (outcome === "unconfirmed") assert.match(textContent(view.root), /未确认/);
+        await act(async () => { findButtonByText(view.root, "继续面试").props.onClick(); });
+        assert.ok(findButtonByText(view.root, "暂停面试"));
+        assert.equal(field().props.disabled, false);
+        assert.equal(hasChip(), visible);
+      } finally {
+        if (view) await act(async () => view.unmount());
+        router.dispose();
+        env.cleanup();
+      }
+    });
+  }
+}
+
+test("Mock Interview answer phase renders EXACTLY ONE textarea across ChatWorkspace, persists step draft, and submits strict mock_answer JSON", async () => {
+  const env = setupEnv({
+    initialStorage: {
+      [workspaceStorageKey("cp-interviewer-pressure")]: "stress",
+      [workspaceStorageKey("cp-interviewer-interrupt")]: "1",
+    },
+  });
+
+  const postedPayloads = [];
+  let shouldFailOnce = true;
+
+  const sessionFixture = waitingMockSession();
 
   globalThis.fetch = async (url, options = {}) => {
     const path = new URL(String(url), "http://localhost").pathname;
