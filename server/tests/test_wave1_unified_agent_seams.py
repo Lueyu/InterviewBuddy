@@ -368,6 +368,8 @@ async def test_code_bridge_empty_file_tree_sample_never_short_circuits_and_route
 
     bridge = ProjectCodeSourceBridge()
     ctx = SimpleNamespace(workspace_id=test_workspace.id, session_id=None, project_id=proj.id, account_id=None)
+    with pytest.raises(ValueError, match="150"):
+        await bridge.read_slices(db_session, ctx, slices=[{"path": "src/app.py", "start_line": 8, "end_line": 158}])
 
     # 1. Offline -> MUST fail closed (NOT ok=True, entries=[])!
     res_off = await bridge.list_tree(db_session, ctx)
@@ -385,7 +387,10 @@ async def test_code_bridge_empty_file_tree_sample_never_short_circuits_and_route
         if method == "read_skeletons":
             return {"skeletons": [{"path": "src/app.py", "symbols": ["main"]}]}
         if method == "read_slices":
-            return {"slices": [{"path": "src/app.py", "content": "1: def main(): pass"}]}
+            return {"slices": [
+                {"path": "src/app.py", "start_line": 3, "end_line": 6, "content": "def main():\n\n    pass\n"},
+                {"path": "src/other.py", "start_line": 1, "end_line": 4, "content": "[redacted]"},
+            ]}
         if method == "search_text":
             return {"matches": [{"path": "src/app.py", "line": 1, "excerpt": "def main(): pass"}]}
         return {"_error": True, "error_code": "BAD"}
@@ -401,8 +406,13 @@ async def test_code_bridge_empty_file_tree_sample_never_short_circuits_and_route
         assert t_res["ok"] is True and t_res["entries"] == [{"path": "src/app.py"}]
         sk_res = await bridge.read_skeletons(db_session, ctx, paths=["src/app.py"])
         assert sk_res["ok"] is True and sk_res["skeletons"][0]["symbols"] == ["main"]
-        sl_res = await bridge.read_slices(db_session, ctx, slices=[{"path": "src/app.py", "start_line": 1, "end_line": 5}])
-        assert sl_res["ok"] is True and "def main" in sl_res["slices"][0]["content"]
+        sl_res = await bridge.read_slices(db_session, ctx, slices=[
+            {"path": "src/app.py", "start_line": 3, "end_line": 10},
+            {"path": "src/other.py", "start_line": 1, "end_line": 4},
+        ])
+        assert sl_res["ok"] is True
+        assert sl_res["slices"][0]["content"] == "3: def main():\n4: \n5:     pass\n6: "
+        assert sl_res["slices"][1]["content"] == "[redacted]"
         sr_res = await bridge.search_text(db_session, ctx, query="main")
         assert sr_res["ok"] is True and len(sr_res["matches"]) == 1
         assert [m for m, _p in seen_methods] == ["list_tree", "read_skeletons", "read_slices", "search_text"]
@@ -418,6 +428,8 @@ async def test_code_bridge_empty_file_tree_sample_never_short_circuits_and_route
         def _v1_handler(method: str, params: dict[str, Any]) -> dict[str, Any]:
             v1_methods.append(method)
             if method == "read_symbol_slice":
+                if params["start_line"] == 9:
+                    return {"path": params["path"], "start_line": 9, "end_line": 9, "content": "    return True"}
                 return {"path": params["path"], "content": "1: legacy slice"}
             if method == "fast_search":
                 assert params["query"] == "main"
@@ -436,12 +448,16 @@ async def test_code_bridge_empty_file_tree_sample_never_short_circuits_and_route
         v1_tree = await bridge.list_tree(db_session, ctx)
         assert v1_tree["ok"] is False and v1_tree["error_code"] == "DAEMON_UPGRADE_REQUIRED"
 
-        v1_slice = await bridge.read_slices(db_session, ctx, slices=[{"path": "src/app.py", "start_line": 1, "end_line": 5}])
+        v1_slice = await bridge.read_slices(db_session, ctx, slices=[
+            {"path": "src/app.py", "start_line": 1, "end_line": 5},
+            {"path": "src/app.py", "start_line": 9, "end_line": 9},
+        ])
         assert v1_slice["ok"] is True and v1_slice["slices"][0]["content"] == "1: legacy slice"
+        assert v1_slice["slices"][1]["content"] == "9:     return True"
 
         v1_search = await bridge.search_text(db_session, ctx, query="main")
         assert v1_search["ok"] is True and len(v1_search["matches"]) == 1
-        assert v1_methods == ["read_symbol_slice", "fast_search"]
+        assert v1_methods == ["read_symbol_slice", "read_symbol_slice", "fast_search"]
 
         ro_v1 = await run_readonly_command_tool(
             db_session,
@@ -541,6 +557,25 @@ async def test_edge_ws_roots_sync_drain_tasks_and_live_telemetry_tail(db_session
         hub.unregister_connection(dev_id, conn.conn_token)
     finally:
         hub.clear()
+
+
+@pytest.mark.parametrize("override", [
+    {"start_line": True}, {"start_line": 0}, {"end_line": "1"}, {"end_line": 0}, {"content": ""},
+    {"content": None}, {"found": False}, {"excerpt_omitted": True}, {"content": "a\nb"},
+])
+def test_device_slice_never_assigns_an_unverified_line_number(override: dict) -> None:
+    from app.domains.project.code_bridge import _number_device_slice
+
+    item = {"start_line": 1, "end_line": 1, "content": "return", **override}
+    assert _number_device_slice(item) is item
+
+
+def test_slice_limit_counts_both_endpoints() -> None:
+    from app.ai.harness.tools.generic.code_tools import CodeSliceSpec
+
+    CodeSliceSpec(path="src/app.py", start_line=8, end_line=157)
+    with pytest.raises(ValueError, match="150"):
+        CodeSliceSpec(path="src/app.py", start_line=8, end_line=158)
 
 
 def test_cold_start_constant_toolset_and_legacy_v1_pin_upgrade() -> None:

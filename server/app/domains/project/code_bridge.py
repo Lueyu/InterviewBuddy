@@ -28,6 +28,19 @@ def _source_transfer_denied(empty_key: str) -> dict[str, Any]:
     return {"ok": False, "status": "error", "error_code": "SOURCE_ANALYSIS_LOCAL_ONLY", "message": "云端仅使用已授权的脱敏证据卡，不读取源码正文、骨架或搜索片段。请在自托管本地会话使用源码能力。", empty_key: []}
 
 
+def _number_device_slice(item: Any) -> Any:
+    """Match snapshot line labels only when the scrubbed device excerpt still maps 1:1."""
+    if not isinstance(item, Mapping) or item.get("found") is False or item.get("excerpt_omitted"):
+        return item
+    start, end, content = item.get("start_line"), item.get("end_line"), item.get("content")
+    if type(start) is not int or type(end) is not int or not (1 <= start <= end < start + 150):
+        return item
+    if not isinstance(content, str) or not content or content.count("\n") != end - start:
+        return item
+    numbered = "\n".join(f"{ln}: {line}" for ln, line in enumerate(content.split("\n"), start))
+    return {**item, "content": numbered}
+
+
 def _norm_safe_path(raw: str) -> str:
     norm = str(raw or "").replace("\\", "/").strip().lstrip("/")
     if not norm or ".." in norm.split("/") or not is_safe_source_path(norm) or not _allowed_path(norm):
@@ -233,7 +246,7 @@ async def _dispatch_via_device_wss(
                 )
                 if not sl_res.get("ok"):
                     return {**sl_res, empty_key: []}
-                out_slices.append(sl_res.get("result") or {})
+                out_slices.append(_number_device_slice(sl_res.get("result") or {}))
             return {"ok": True, "transport": "wss", **base_extra, "slices": out_slices}
         if not rpc_res.get("ok"):
             return {**rpc_res, empty_key: []}
@@ -244,7 +257,7 @@ async def _dispatch_via_device_wss(
             "transport": "wss",
             "elapsed_ms": rpc_res.get("elapsed_ms", 0),
             **base_extra,
-            "slices": res_body.get("slices") or [],
+            "slices": [_number_device_slice(sl) for sl in res_body.get("slices") or []],
         }
 
     query_text = str(params.get("query") or "").strip()
@@ -377,7 +390,7 @@ class ProjectCodeSourceBridge:
             p = _norm_safe_path(str(sl.get("path") or ""))
             s_ln = max(1, int(sl.get("start_line") or 1))
             e_ln = max(s_ln, int(sl.get("end_line") or (s_ln + 79)))
-            if e_ln - s_ln > 150:
+            if e_ln - s_ln + 1 > 150:
                 raise ValueError("单次代码片段读取上限为 150 行。")
             validated.append((p, s_ln, e_ln))
         proj, analysis = await _resolve_project_and_analysis(session, ctx, repo=repo)

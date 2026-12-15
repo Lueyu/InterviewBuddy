@@ -33,7 +33,7 @@ class CodeSliceSpec(BaseModel):
     def _validate_window(self) -> CodeSliceSpec:
         if self.end_line < self.start_line:
             raise ValueError("end_line must be >= start_line")
-        if self.end_line - self.start_line > 150:
+        if self.end_line - self.start_line + 1 > 150:
             raise ValueError("Slice window cannot exceed 150 lines")
         return self
 
