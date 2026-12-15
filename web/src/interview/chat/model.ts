@@ -1106,6 +1106,7 @@ export function presentReply(text: string, sources: ChatSource[] | undefined, en
   };
   const provenance = (token: string) => english ? token.replace(/_/g, " ") : PROVENANCE_ZH[token];
   const tags = new Set((sources ?? []).map((s) => s.provenance));
+  const hasScopeGap = sources?.some((s) => s.kind === "scope_gap");
   const diagnostic = (code: string) => {
     if (code === "SOURCE_DISCLOSURE_NOT_AUTHORIZED") return english ? "source access not authorized" : "源码读取未授权";
     if (code === "SOURCE_ANALYSIS_LOCAL_ONLY") return english ? "self-hosted only" : "仅限本机自托管";
@@ -1124,7 +1125,10 @@ export function presentReply(text: string, sources: ChatSource[] | undefined, en
   const approvalPrefix = /(?:状态|类型|目前|当前|\bstatus)(?:[ \t]*(?:[：:＝=]|是|为|is))?[ \t]*\*{0,2}[ \t]*$/i;
   const accessPrefix = /(?:错误码|错误代码|返回码|访问状态|错误|返回|拒绝|结果|\berror(?: code)?|\baccess status|\breturned|[|｜\t])(?:[ \t]*(?:[：:＝=]|是|为|is))?[ \t]*\*{0,2}[ \t]*$/i;
   const accessCode = /^(?:SOURCE_DISCLOSURE_NOT_AUTHORIZED|SOURCE_ANALYSIS_LOCAL_ONLY|DEVICE_OFFLINE|DEVICE_REQUIRED|LOCAL_REPOSITORY_CONSENT_REQUIRED|LOCAL_ACTION_REQUIRED|LOCAL_POLICY_DENIED)$/;
+  let offset = 0;
   return replyParts(text).map((part, index, parts) => {
+    const start = offset;
+    offset += part.length;
     if (index % 2) {
       // The model sometimes formats a cited source type alone as inline code.
       if (!/^`[A-Za-z_]+`$/.test(part)) return part;
@@ -1146,12 +1150,15 @@ export function presentReply(text: string, sources: ChatSource[] | undefined, en
       if (token.includes("_") && Object.prototype.hasOwnProperty.call(PROVENANCE_ZH, token)) {
         const before = parts[index - 1].slice(-48);
         const after = parts[index + 1] || "";
-        if (/(?:枚举|字段|字符串|字面量|变量|参数|标识符|\benum|\bfield|\bliteral|\bstring|\bidentifier)(?:值|名|名称| value)?[ \t:：（(]*$/i.test(before)) {
+        // A definition can span several Markdown nodes. Read the original sentence,
+        // including intervening field names, before interpreting an aside as a source.
+        const sentence = text.slice(Math.max(0, start - 512), start).split(/[。！？；\n|]|\.\s+/).pop() || "";
+        if (/枚举|字段|字符串|字面量|变量|参数|标识符|取值|常量|\b(?:enum|field|literal|string|identifier|parameter|constant|value)s?\b/i.test(sentence)) {
           return part;
         }
-        const citation = /(?:（|(?:^|\s)\()[ \t]*$/.test(before)
+        const citation = (hasScopeGap || tags.has(token)) && /(?:（|(?:^|\s)\()[ \t]*$/.test(before)
           && /^[ \t]*[，,][ \t]*(?:(?:见|参见|详见)(?:该|本)?(?:文件|源码|第\s*\d+\s*行)|see (?:file|line|source)\b)/i.test(after);
-        const label = /(?:来源|归因|依据|标注为|我按|\bprovenance|\bsource)[ \t:：（(]*$/i.test(before);
+        const label = /(?:来源|归因|依据|标注为|我按|\bprovenance|\bsource|\bevidence)[ \t:：（(]*$/i.test(before);
         const cell = tags.has(token) && /(?:^|[|\n])[ \t]*$/.test(before) && /^[ \t]*(?:[|\n]|$)/.test(after);
         if (citation || label || cell) return provenance(token);
       }

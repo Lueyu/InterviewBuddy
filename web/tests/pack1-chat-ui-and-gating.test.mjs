@@ -283,6 +283,22 @@ test("project provenance in a Markdown aside remains readable without matching c
   assert.equal(gap[0].text, "范围有限");
 });
 
+test("a file reference cannot turn a documented literal into a source label", () => {
+  for (const sources of [[], [{ kind: "scope_gap" }], [{ provenance: "repository_observation" }]]) {
+    for (const subject of ["字段的合法取值", "枚举 `Kind` 允许传入的常量", "配置字段 `item.source` 支持的值"]) {
+      const text = subject + "（`repository_observation`，见该文件第 1–22 行）。";
+      assert.equal(chatModel.presentReply(text, sources, false), text);
+    }
+    const sample = "Allowed values of the field `kind` (`repository_observation`, see file).";
+    assert.equal(chatModel.presentReply(sample, sources, true), sample);
+  }
+  const ambiguous = "第一个选项（`repository_observation`，见该文件第 1–22 行）。";
+  assert.equal(chatModel.presentReply(ambiguous, [], false), ambiguous);
+  const source = "字段由用户选择。只允许确认队头票据（`repository_observation`，见文件）。";
+  assert.equal(chatModel.presentReply(source, [{ kind: "scope_gap" }], false),
+    "字段由用户选择。只允许确认队头票据（代码仓库观测，见文件）。");
+});
+
 test("assistant project and grouped memory references use the attached evidence only", () => {
   const sources = [
     { kind: "project_profile", id: 3, label: "项目资料", provenance: "user_statement" },
