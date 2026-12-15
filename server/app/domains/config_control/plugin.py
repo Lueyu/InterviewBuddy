@@ -7,12 +7,11 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.ai.harness.contracts import CapabilityPlugin, OpSpec, ResourceKind, SettingSpec
+from app.ai.harness.contracts import CapabilityPlugin, ResourceKind, SettingSpec
 from app.platform.asr import serialize_asr_settings
 from app.ai.llm.model_registry import get_llm_registry, mask_llm_registry_for_api
 from app.domains.config_control.github_access import get_github_connection_status
 from app.domains.config_control.llm_runtime import (
-    OUTPUT_BUDGET_PRESETS,
     budget_state,
     get_llm_runtime_config,
     update_llm_runtime_config,
@@ -49,23 +48,25 @@ async def _require_ws(session: AsyncSession, ctx: Any) -> Workspace:
     return ws
 
 
-async def get_output_budget_preset(session: AsyncSession, ctx: Any) -> str:
+async def get_output_budget_preset(session: AsyncSession, ctx: Any) -> str | None:
     ws = await session.get(Workspace, _ws_id(ctx))
-    return str(get_llm_runtime_config(ws).get("output_budget_preset") or "standard")
+    return budget_state(get_llm_runtime_config(ws))["output_budget_preset"]
 
 
 async def set_output_budget_preset(session: AsyncSession, ctx: Any, value: Any) -> dict[str, Any]:
     ws = await _require_ws(session, ctx)
-    preset = "standard" if value is None else str(value).strip().lower()
-    if preset not in OUTPUT_BUDGET_PRESETS:
-        raise ValueError(f"output_budget_preset 仅支持 {', '.join(OUTPUT_BUDGET_PRESETS)}。")
-    before, after = await update_llm_runtime_config(session, ws, output_budget_preset=preset, scope="workspace")
+    # None can only come from a receipt restoring the previous inherited limit.
+    preset = None if value is None else str(value).strip().lower()
+    before, after = await update_llm_runtime_config(
+        session, ws, output_budget_preset=preset, inherit_budget=preset is None,
+    )
+    old, new = budget_state(before), budget_state(after)
     return {
         "ok": True,
-        "undo_state": {"before": budget_state(before), "after": budget_state(after)},
-        "before": before.get("output_budget_preset"),
-        "after": after.get("output_budget_preset"),
-        "value": after.get("output_budget_preset"),
+        "undo_state": {"before": old, "after": new},
+        "before": old["output_budget_preset"],
+        "after": new["output_budget_preset"],
+        "value": new["output_budget_preset"],
         "summary": setting_receipt("llm_runtime.output_budget_preset", preset),
         "client_effects": [{"type": "refresh_context"}],
     }
@@ -101,14 +102,10 @@ async def get_max_output_tokens(session: AsyncSession, ctx: Any) -> int | None:
 async def set_max_output_tokens(session: AsyncSession, ctx: Any, value: Any) -> dict[str, Any]:
     ws = await _require_ws(session, ctx)
     tok = None if value is None else int(value)
-    if tok is None:
-        current = get_llm_runtime_config(ws)
-        preset = current["output_budget_preset"]
-        before, after = await update_llm_runtime_config(
-            session, ws, output_budget_preset="standard" if preset == "custom" else preset,
-        )
-    else:
-        before, after = await update_llm_runtime_config(session, ws, max_output_tokens=tok)
+    clear_custom = tok is None and get_llm_runtime_config(ws)["max_output_tokens"] is not None
+    before, after = await update_llm_runtime_config(
+        session, ws, max_output_tokens=tok, inherit_budget=clear_custom,
+    )
     return {
         "ok": True,
         "before": before["max_output_tokens"],

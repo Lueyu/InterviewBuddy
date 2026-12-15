@@ -146,3 +146,72 @@ async def test_old_receipt_translation_never_modifies_model_or_user_text(db_sess
     assert "关闭" in messages[0]["config_cards"][0]["message"]
     assert old["message"].endswith("disabled")
     assert messages[0]["content"] == "enabled disabled" and messages[0]["config_cards"][1] == plain
+
+
+@pytest.mark.parametrize("field,value", [
+    ("thinking_mode", "off"),
+    ("output_budget_preset", "standard"),
+    ("output_budget_preset", "concise"),
+    ("max_output_tokens", 3072),
+])
+async def test_runtime_receipt_restores_inherited_server_budget(db_session, test_workspace, field, value):
+    from app.domains.config_control.llm_runtime import resolve_effective_turn_runtime
+
+    ws = test_workspace
+
+    def runtime():
+        return resolve_effective_turn_runtime(ws.preferences, None, server_budget=48000)
+
+    assert runtime()["effective_max_output_tokens"] == 32000
+    changed = await apply(db_session, ws, field, value)
+    expected = {"off": 32000, "standard": 4096, "concise": 2048, 3072: 3072}
+    assert runtime()["effective_max_output_tokens"] == expected[value]
+    if field != "thinking_mode":
+        await apply(db_session, ws, "thinking_mode", "off")
+    await undo_config_audit(db_session, ws, changed["audit_id"])
+    await db_session.refresh(ws)
+    assert runtime()["thinking_mode"] == ("auto" if field == "thinking_mode" else "disabled")
+    assert runtime()["effective_max_output_tokens"] == 32000
+    assert resolve_effective_turn_runtime(ws.preferences, None, server_budget=7500)["effective_max_output_tokens"] == 7500
+    assert get_llm_runtime_config(ws, server_budget=7500)["effective_max_output_tokens"] == 7500
+
+
+async def test_runtime_form_explicit_standard_is_not_an_inherited_budget(db_session, test_workspace):
+    from app.api.v1.config_actions import LlmRuntimeUpdateBody, put_workspace_llm_runtime
+
+    ws = test_workspace
+    assert get_llm_runtime_config(ws, server_budget=8192)["effective_max_output_tokens"] == 8192
+    req = LlmRuntimeUpdateBody(output_budget_preset="standard")
+    change = await put_workspace_llm_runtime(req, db_session, ws, principal=None)
+    assert change["effective_max_output_tokens"] == 4096
+    await apply(db_session, ws, "thinking_mode", "on")
+    await undo_config_audit(db_session, ws, change["audit_id"])
+    restored = get_llm_runtime_config(ws, server_budget=8192)
+    assert restored["thinking_mode"] == "enabled"
+    assert restored["effective_max_output_tokens"] == 8192
+
+
+async def test_thinking_only_at_session_level_keeps_workspace_limit(db_session, test_workspace):
+    from app.domains.config_control.llm_runtime import resolve_effective_turn_runtime
+
+    await apply(db_session, test_workspace, "max_output_tokens", 3072)
+    session_context = {"llm_runtime": {"thinking_mode": "enabled"}}
+    resolved = resolve_effective_turn_runtime(test_workspace.preferences, session_context, server_budget=8192)
+    assert resolved["effective_max_output_tokens"] == 3072
+    assert resolved["thinking_mode"] == "enabled"
+    session_context["llm_runtime"]["output_budget_preset"] = "concise"
+    resolved = resolve_effective_turn_runtime(test_workspace.preferences, session_context, server_budget=8192)
+    assert resolved["effective_max_output_tokens"] == 2048
+
+
+@pytest.mark.parametrize("cap", [0, 256, 4096, 12000, 48000])
+async def test_turn_and_form_never_raise_a_low_server_limit(test_workspace, cap):
+    from app.domains.config_control.llm_runtime import resolve_effective_turn_runtime
+
+    ws = test_workspace
+    for raw, target in [({}, 32000), ({"output_budget_preset": "detailed"}, 12000), ({"max_output_tokens": 4096}, 4096)]:
+        ws.preferences = {"llm_runtime": raw}
+        for context in (None, {"llm_runtime": {"thinking_mode": "disabled"}}):
+            turn = resolve_effective_turn_runtime(ws.preferences, context, server_budget=cap)
+            assert turn["effective_max_output_tokens"] == min(cap, target)
+        assert get_llm_runtime_config(ws, server_budget=cap)["effective_max_output_tokens"] == min(cap, target)

@@ -1,7 +1,6 @@
 """End-to-end tests for streamlined workspace config & learning goals tools (Keep 2, Cut 15+)."""
 from __future__ import annotations
 
-import hashlib
 import json
 from uuid import uuid4
 
@@ -131,7 +130,15 @@ async def test_chat_ingress_scrubs_pasted_api_key_before_db_persistence(db_sessi
 
 
 @pytest.mark.asyncio
-async def test_llm_runtime_rest_api_override_and_undo(db_session, test_workspace):
+@pytest.mark.parametrize("explicit_standard", [False, True])
+async def test_llm_runtime_rest_api_override_and_undo(db_session, test_workspace, explicit_standard):
+    if explicit_standard:
+        await cfg_api.put_workspace_llm_runtime(
+            cfg_api.LlmRuntimeUpdateBody(output_budget_preset="standard"),
+            db_session, test_workspace, principal=None,
+        )
+    original = resolve_effective_turn_runtime(test_workspace.preferences, None, server_budget=8192)
+    assert original["effective_max_output_tokens"] == (4096 if explicit_standard else 8192)
     updated = await cfg_api.put_workspace_llm_runtime(
         cfg_api.LlmRuntimeUpdateBody(thinking_mode="disabled", output_budget_preset="concise"),
         db_session,
@@ -165,7 +172,7 @@ async def test_llm_runtime_rest_api_override_and_undo(db_session, test_workspace
     await db_session.refresh(test_workspace)
     eff_after_undo = resolve_effective_turn_runtime(test_workspace.preferences, None, server_budget=8192)
     assert eff_after_undo["thinking_mode"] == "auto"
-    assert eff_after_undo["effective_max_output_tokens"] == 4096
+    assert eff_after_undo == original
 
 
 @pytest.mark.asyncio
