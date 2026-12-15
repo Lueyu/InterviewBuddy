@@ -222,6 +222,56 @@ test("cleanTextForSpeech & splitCompletedSentences handle punctuation, decimals,
   assert.equal(finalSplit.sentences.at(-1), "第三句还在输出中");
 });
 
+test("idle cleanup and natural completion leave other tabs' speech alone", async (t) => {
+  const env = setupBrowserEnv(t);
+  env.win.speechSynthesis.speak = (utt) => env.spokenUtterances.push(utt);
+  const ctrl = new SentenceTtsController({ synthesize: async () => { throw new Error("offline"); } });
+  ctrl.bargeInStop();
+  assert.equal(env.getSpeechCancelCalls(), 0);
+  await ctrl.speakOnce("第一句。第二句。");
+  await new Promise((resolve) => setImmediate(resolve));
+  const finishFirst = env.spokenUtterances[0].onend;
+  finishFirst();
+  finishFirst();
+  assert.equal(env.spokenUtterances.length, 2);
+  assert.equal(ctrl.getState().activeIndex, 1);
+  env.spokenUtterances[1].onend();
+  ctrl.bargeInStop();
+  assert.equal(env.getSpeechCancelCalls(), 0);
+  await ctrl.speakOnce("请中断我。");
+  const staleError = env.spokenUtterances[2].onerror;
+  ctrl.bargeInStop();
+  ctrl.bargeInStop();
+  await ctrl.speakOnce("继续。");
+  staleError();
+  assert.equal(ctrl.getState().speaking, true);
+  assert.equal(env.getSpeechCancelCalls(), 1);
+  env.spokenUtterances[3].onend();
+});
+
+test("audio errors and rejected play promises cannot replay canceled or duplicated speech", async (t) => {
+  const env = setupBrowserEnv(t);
+  const pending = [];
+  globalThis.Audio = class extends env.win.Audio {
+    play() {
+      return new Promise((_, reject) => pending.push({ audio: this, reject }));
+    }
+  };
+  const ctrl = new SentenceTtsController({ synthesize: async () => new Blob(["audio"]) });
+  await ctrl.speakOnce("已经取消。");
+  await new Promise((resolve) => setImmediate(resolve));
+  ctrl.bargeInStop();
+  pending[0].reject(new Error("stopped"));
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(env.spokenUtterances.length, 0);
+  await ctrl.speakOnce("只读一次。");
+  await new Promise((resolve) => setImmediate(resolve));
+  pending[1].audio.onerror();
+  pending[1].reject(new Error("codec"));
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(env.spokenUtterances.map((utt) => utt.text), ["只读一次。"]);
+});
+
 test("SentenceTtsController supports double-buffered prefetch, <=150ms barge-in stop, and 3s/spend_fuse browser fallback", async (t) => {
   const env = setupBrowserEnv(t);
   const synthCalls = [];

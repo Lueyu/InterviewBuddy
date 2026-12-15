@@ -179,6 +179,7 @@ export class SentenceTtsController {
   private isPlaying = false;
   private firstAudioStartedAt: number | null = null;
   private activeAudio: HTMLAudioElement | null = null;
+  private activeUtterance: SpeechSynthesisUtterance | null = null;
   private activeObjectUrl: string | null = null;
   private audioCtx: AudioContext | null = null;
   private state: SentenceTtsState = { ...EMPTY_STATE };
@@ -312,7 +313,10 @@ export class SentenceTtsController {
       }
       this.activeObjectUrl = null;
     }
-    if (typeof window !== "undefined" && window.speechSynthesis) {
+    // Some engines cancel the entire browser queue, including unrelated tabs.
+    if (this.activeUtterance) {
+      this.activeUtterance.onend = this.activeUtterance.onerror = null;
+      this.activeUtterance = null;
       try {
         window.speechSynthesis.cancel();
       } catch {
@@ -460,8 +464,9 @@ export class SentenceTtsController {
       ttfaMs,
     });
 
+    const isCurrent = () => myEpoch === this.epoch && this.queue[this.playIndex] === item;
     const advance = () => {
-      if (myEpoch !== this.epoch) return;
+      if (!isCurrent()) return;
       item.status = "done";
       this.isPlaying = false;
       this.stopCurrentPlayback();
@@ -470,6 +475,13 @@ export class SentenceTtsController {
     };
 
     if (item.status === "ready" && item.blob && typeof Audio !== "undefined") {
+      const fallback = (reason: string) => {
+        if (!isCurrent() || item.status !== "ready") return;
+        item.status = "fallback";
+        this.stopCurrentPlayback();
+        this.updateState({ degradedToBrowser: true, degradeReason: reason });
+        this.speakViaBrowser(item.text, advance);
+      };
       try {
         const hasUrlApi =
           typeof URL !== "undefined" && typeof URL.createObjectURL === "function";
@@ -479,15 +491,12 @@ export class SentenceTtsController {
         audio.playbackRate = this.speed;
         this.activeAudio = audio;
         audio.onended = advance;
-        audio.onerror = () => {
-          this.updateState({ degradedToBrowser: true, degradeReason: "AUDIO_PLAY_ERROR" });
-          this.speakViaBrowser(item.text, advance);
-        };
+        audio.onerror = () => fallback("AUDIO_PLAY_ERROR");
         await audio.play();
-        return;
       } catch {
-        this.updateState({ degradedToBrowser: true, degradeReason: "AUDIO_AUTOPLAY_BLOCKED" });
+        fallback("AUDIO_AUTOPLAY_BLOCKED");
       }
+      return;
     }
 
     this.speakViaBrowser(item.text, advance);
@@ -506,10 +515,15 @@ export class SentenceTtsController {
       const utt = new SpeechSynthesisUtterance(text);
       utt.rate = this.speed;
       utt.lang = "zh-CN";
-      utt.onend = onDone;
-      utt.onerror = onDone;
+      this.activeUtterance = utt;
+      utt.onend = utt.onerror = () => {
+        if (this.activeUtterance !== utt) return;
+        this.activeUtterance = null;
+        onDone();
+      };
       window.speechSynthesis.speak(utt);
     } catch {
+      this.activeUtterance = null;
       onDone();
     }
   }
