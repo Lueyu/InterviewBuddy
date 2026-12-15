@@ -228,7 +228,7 @@ function ConfigurationPage({ sessionId, topic }: { sessionId?: number; topic?: s
                 <Link className="cp-m-hairline-link" to={examHref(attempt.id, attempt.status !== 'ACTIVE')}>
                   <span className="cp-m-hairline-title">
                     {paperTitle(attempt, english)}
-                    {typeof attempt.score === 'number' ? ` · ${Math.round(attempt.score)}分` : ''}
+                    {typeof attempt.score === 'number' ? ` · ${attempt.score}分` : ''}
                   </span>
                   <span className="cp-m-hairline-meta cp-tabular">
                     {actionLabel(attempt.status)}
@@ -250,7 +250,7 @@ function ConfigurationPage({ sessionId, topic }: { sessionId?: number; topic?: s
         <ul>{attempts?.map(attempt => <li key={attempt.id}>
           <span>
             {paperTitle(attempt, english)}
-            {typeof attempt.score === 'number' ? ` · ${Math.round(attempt.score)}分` : ''}
+            {typeof attempt.score === 'number' ? ` · ${attempt.score}分` : ''}
           </span>
           <Link className="ia-exam-text-button" to={examHref(attempt.id, attempt.status !== 'ACTIVE')}>
             {actionLabel(attempt.status)}

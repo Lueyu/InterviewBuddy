@@ -56,7 +56,7 @@ export interface ExamReviewPaneProps {
 function ratioTone(ratio: number | null): "pass" | "partial" | "wrong" | "unknown" {
   if (ratio == null) return "unknown";
   if (ratio >= 0.8) return "pass";
-  if (ratio >= 0.5) return "partial";
+  if (ratio >= 0.6) return "partial";
   return "wrong";
 }
 
@@ -489,7 +489,9 @@ function ReviewPane({
                   {report.skill_breakdown.map((sk) => {
                     const hasScore = showResults || (sk.order_nos?.length > 0 &&
                       sk.order_nos.every((n) => rows.some((q) => q.item.order_no === n && q.graded)));
-                    const pct = hasScore && sk.ratio != null ? Math.round(sk.ratio * 100) : null;
+                    const pct = hasScore && sk.ratio != null
+                      ? sk.percentage ?? Math.round(sk.ratio * 1000) / 10
+                      : null;
                     const tone = ratioTone(hasScore ? sk.ratio : null);
                     const filterValue = sk.skill_key || sk.skill_name;
                     const isSelected = skillFilter === filterValue;

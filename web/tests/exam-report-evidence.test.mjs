@@ -262,3 +262,16 @@ for (const mode of ["llm", "degraded_no_llm", "legacy"]) {
     }
   });
 }
+
+test("skill score matches the raw grade without rounding to an integer or hiding a low band", async (t) => {
+  const report = {
+    ...pending, status: "COMPLETED", score: 59.5, scoring_task: undefined, gained_points: 2.975,
+    questions: [{ ...first, skill_key: "rag", answer: { ...answer, points: 2.975, verdict: "PARTIAL" } }],
+    skill_breakdown: [{ skill_key: "rag", skill_name: "RAG", q_count: 1, ratio: .595, percentage: 59.5, order_nos: [1] }],
+  };
+  t.mock.method(api, "get", async () => report);
+  const view = await render(t, h(ExamReviewPane, { examId: 81 }));
+  const bars = view.root.findByProps({ "data-testid": "exam-skill-breakdown" });
+  assert.match(text(view.toJSON()), /59\.5% · 1 题/);
+  assert.equal(bars.findAllByProps({ className: "cp-skill-bar-fill is-wrong" }).length, 1);
+});

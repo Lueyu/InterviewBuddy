@@ -50,6 +50,9 @@ from app.domains.learning.loop import complete_retest_for_exam
 from app.ai.llm.adapter import adapter as llm_adapter
 from app.ai.llm.adapter import prompt_messages
 from app.domains.learning.planner import plan_tasks_for_exam
+from app.domains.assessment.report_scores import (
+    Mark, restore_report_scores, score_diagnosis, score_totals, sort_scores, successful_orders,
+)
 from app.domains.assessment.retest_targets import load_retest_plan
 from app.domains.bank.selection import select_questions_for_exam
 from app.ai.telemetry.tracing import add_span, emit_event, finish_trace, start_trace
@@ -1037,91 +1040,35 @@ def _strip_html(text: str | None, limit: int = 800) -> str:
     return plain[:limit] + ("…" if len(plain) > limit else "")
 
 
-def _skill_breakdown(eqs: list[ExamQuestion]) -> list[dict]:
-    """按能力域聚合本次考试各题得分, 薄弱的排前面。"""
+def _skill_breakdown(eqs: list[ExamQuestion], *, succeeded: set[int] | None = None) -> list[dict]:
+    """只用同一轮已确认的原始分数分档，未完成的能力域排在最前。"""
     groups: dict[str, dict] = {}
     for eq in eqs:
         q = _assessment_question(eq)
-        key = q.skill.key if q.skill else "general"
-        name = q.skill.name if q.skill else "综合"
-        a = eq.answer
-        pts = a.points if a is not None and a.points is not None else 0.0
-        mp = (q.rubric or {}).get("max_points", 5.0)
-        g = groups.setdefault(key, {
-            "skill_key": key, "skill_name": name, "q_count": 0,
-            "earned": 0.0, "max": 0.0, "scoring_complete": True,
-            "verdicts": {"CORRECT": 0, "PARTIAL": 0, "WRONG": 0},
-            "order_nos": [],
+        key = q.skill.key
+        group = groups.setdefault(key, {
+            "skill_key": key, "skill_name": q.skill.name, "order_nos": [], "marks": [],
         })
-        g["q_count"] += 1
-        g["earned"] += pts
-        if a is None or a.points is None:
-            g["scoring_complete"] = False
-        g["max"] += mp
-        if a is not None and a.verdict in g["verdicts"]:
-            g["verdicts"][a.verdict] += 1
-        g["order_nos"].append(eq.order_no)
-    out = []
-    for g in groups.values():
-        g["earned"] = round(g["earned"], 1) if g["scoring_complete"] else None
-        g["max"] = round(g["max"], 1)
-        g["ratio"] = (round(g["earned"] / g["max"], 2) if g["max"] else 0.0) if g["scoring_complete"] else None
-        out.append(g)
-    out.sort(key=lambda x: x["ratio"] if x["ratio"] is not None else -1)
+        group["order_nos"].append(eq.order_no)
+        answer = eq.answer
+        if succeeded is not None and eq.order_no not in succeeded:
+            answer = None
+        if answer and (answer.feedback or {}).get("error"):
+            answer = None
+        group["marks"].append(Mark(answer.points if answer else None, (q.rubric or {}).get("max_points", 5),
+                                   answer.verdict if answer else None))
+
+    out = list(groups.values())
+    for group in out:
+        group["q_count"] = len(group["order_nos"])
+        group.update(score_totals(group.pop("marks")))
+    sort_scores(out)
     return out
 
 
 def _overall_diagnosis(breakdown: list[dict], exam: Exam, states_map: dict[str, SkillState]) -> dict:
-    """确定性诊断结论(无 LLM 也成立): 覆盖域/强项/薄弱/优先行动。"""
-    assessed = [g for g in breakdown if g["ratio"] is not None and g.get("skill_key")]
-    strong = [g for g in assessed if g["ratio"] >= 0.8]
-    mid = [g for g in assessed if 0.6 <= g["ratio"] < 0.8]
-    weak = [g for g in assessed if g["ratio"] < 0.6]
-    weakest = weak[0] if weak else (mid[0] if mid else (assessed[0] if assessed else None))
-
-    parts: list[str] = []
-    if assessed:
-        parts.append(f"本次诊断覆盖了 {len(assessed)} 个能力域：{'、'.join(g['skill_name'] for g in assessed)}。")
-    if any(not g.get("skill_key") for g in breakdown):
-        parts.append("未归属能力域的题目只保留得分，不据此判断单项能力。")
-    if strong:
-        parts.append(f"本次题目中，{'、'.join(g['skill_name'] for g in strong)} 得分率较高。")
-    if mid:
-        parts.append(f"本次题目中，{'、'.join(g['skill_name'] for g in mid)} 仍有缺失评分项。")
-    if weak:
-        parts.append(f"本次题目中，{'、'.join(g['skill_name'] for g in weak)} 得分率较低，需针对缺失评分项练习。")
-    else:
-        parts.append("这些结果仅描述本次作答；整体能力需要多道独立题目的有效证据。")
-    if any(not states_map.get(g["skill_key"]) or states_map[g["skill_key"]].estimated_level is None for g in assessed):
-        parts.append("独立证据不足，暂不能判断整体能力水平。")
-
-    priority: dict | None = None
-    if weakest is not None:
-        st = states_map.get(weakest["skill_key"])
-        cur = st.estimated_level if st else None
-        status = st.status if st else "UNKNOWN"
-        priority = {
-            "skill_key": weakest["skill_key"],
-            "skill_name": weakest["skill_name"],
-            "ratio": weakest["ratio"],
-            "current_level": cur,
-            "status": status,
-            "advice": (
-                (f"优先补「{weakest['skill_name']}」：" if weakest['ratio'] < 1 else
-                 f"继续验证「{weakest['skill_name']}」：本次没有记录缺失评分项。")
-                + f"本次得分率 {int(weakest['ratio'] * 100)}%，"
-                + (f"当前能力估计为 {cur:.1f}/5。" if cur is not None else "整体能力仍未知；当前观察已记录，需更多独立题目验证。")
-                + (" 已关联本次缺失评分项的学习任务。" if (exam.summary or {}).get("learning_tasks") else "")
-            ),
-        }
-
-    return {
-        "conclusion": "".join(parts),
-        "strong": [g["skill_name"] for g in strong],
-        "mid": [g["skill_name"] for g in mid],
-        "weak": [g["skill_name"] for g in weak],
-        "priority": priority,
-    }
+    estimates = {key: (state.estimated_level, state.status) for key, state in states_map.items()}
+    return score_diagnosis(breakdown, estimates, has_tasks=bool((exam.summary or {}).get("learning_tasks")))
 
 
 async def _states_map(session: AsyncSession, ws: Workspace, breakdown: list[dict]) -> dict[str, SkillState]:
@@ -1211,7 +1158,9 @@ async def exam_report_deep(
         st = states_map.get(g["skill_key"])
         cur = f"当前估计 {st.estimated_level:.1f}/5" if st and st.estimated_level is not None else "当前证据不足"
         v = g["verdicts"]
-        lines.append(f"- {g['skill_name']}：{g['earned']}/{g['max']}（{int(g['ratio'] * 100)}%），题号 {g['order_nos']}，判定 ✓{v['CORRECT']} △{v['PARTIAL']} ✗{v['WRONG']}，{cur}")
+        score = (f"{g['earned']}/{g['max']}（{g['percentage']:g}%）"
+                 if g["percentage"] is not None else "未评分")
+        lines.append(f"- {g['skill_name']}：{score}，题号 {g['order_nos']}，判定 ✓{v['CORRECT']} △{v['PARTIAL']} ✗{v['WRONG']}，{cur}")
     lines.append("")
     q_material: dict[int, str] = {}
     for eq in exam.questions:
@@ -1360,21 +1309,23 @@ async def _exam_report(session: AsyncSession, ws: Workspace, exam_id: int) -> di
         expect = {str(eq.order_no) for eq in exam.questions}
         per_q = _sanitize_pq(deep.get("per_question"), expect)
         deep = {**deep, "per_question": per_q, "coverage": _deep_coverage(expect, per_q)}
-    if exam.status=='COMPLETED' and getattr(exam,'active_scoring_run_id',None):
+    if exam.status == Exam.STATUS_COMPLETED and exam.active_scoring_run_id:
         from app.models import ScoringRun
-        stored=await session.get(ScoringRun,exam.active_scoring_run_id)
-        if stored and stored.workspace_id==ws.id and stored.status=='COMPLETED' and stored.report:
-            result=deepcopy(stored.report)
-            if deep:result.update(diagnosis_deep=deep,has_deep=True)
+        stored = await session.get(ScoringRun, exam.active_scoring_run_id)
+        if (stored and stored.workspace_id == ws.id and stored.exam_id == exam.id
+                and stored.status == 'COMPLETED' and stored.report):
+            result = deepcopy(stored.report)
+            restore_report_scores(result)
+            if deep:
+                result.update(diagnosis_deep=deep, has_deep=True)
             return result
     if exam.status not in (Exam.STATUS_COMPLETED, Exam.STATUS_SCORING_FAILED,'SCORING','SCORING_RETRY_WAIT','NEEDS_REVIEW','FROZEN'):
         raise HTTPException(status_code=409, detail="exam not completed yet")
     degraded = exam.status != Exam.STATUS_COMPLETED
     from app.domains.assessment.jobs import view as scoring_view
-    scoring_task=await scoring_view(session,exam.active_scoring_run_id)
-    succeeded = {step["order_no"] for step in (scoring_task or {}).get("questions", [])
-                 if step["status"] == "SUCCEEDED"}
-    breakdown = _skill_breakdown(exam.questions)
+    scoring_task = await scoring_view(session, exam.active_scoring_run_id)
+    succeeded = successful_orders(scoring_task)
+    breakdown = _skill_breakdown(exam.questions, succeeded=succeeded if scoring_task or degraded else None)
     states_map = await _states_map(session, ws, breakdown)
     experienced_practice = _is_experienced_practice(exam)
     return {
@@ -1449,10 +1400,10 @@ async def _exam_report(session: AsyncSession, ws: Workspace, exam_id: int) -> di
                         "choice_index": _submitted_answer(eq).get("choice_index"),
                         "text_answer": _submitted_answer(eq).get("text_answer"),
                         "structured_answer": _submitted_answer(eq).get("structured_answer"),
-                        "points": eq.answer.points,
+                        "points": eq.answer.points if not degraded or eq.order_no in succeeded else None,
                         "max_points": eq.answer.max_points,
-                        "verdict": eq.answer.verdict,
-                        "judge_version": eq.answer.judge_version,
+                        "verdict": eq.answer.verdict if not degraded or eq.order_no in succeeded else None,
+                        "judge_version": eq.answer.judge_version if not degraded or eq.order_no in succeeded else None,
                         "feedback": _interim_feedback(eq, succeeded) if degraded else eq.answer.feedback,
                         "evidence_refs": None if degraded else eq.answer.evidence_refs,
                     }

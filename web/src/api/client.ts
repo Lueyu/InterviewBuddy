@@ -747,7 +747,7 @@ export interface ExamReportData {
   selection_reason?: string | null;
   summary?: { score?: number; verdicts?: { order_no: number; title: string; verdict: string }[]; judges?: { judge_v1?: number; rule_v1?: number; judge_v2?: number; rule_v2?: number }; scoring_failed?: number[] } | null;
   skill_breakdown?: {
-    skill_key: string; skill_name: string; q_count: number; earned: number|null; max: number; ratio: number|null;
+    skill_key: string; skill_name: string; q_count: number; earned: number|null; max: number; ratio: number|null; percentage?: number|null;
     verdicts: { CORRECT: number; PARTIAL: number; WRONG: number }; order_nos: number[];
   }[];
   overall?: {
