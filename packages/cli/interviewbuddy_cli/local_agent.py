@@ -222,6 +222,39 @@ def _resolve_caller(
     return build_byok_llm_caller(plan, http_client=http_client, max_tokens=max_tokens), plan.model
 
 
+def _visible_source_slices(result: Mapping[str, Any]) -> dict[str, Any]:
+    """Fit complete numbered lines into a valid tool message before recording evidence."""
+    clean = scrub_outbound_payload(dict(result))
+    if len(json.dumps(clean, ensure_ascii=False)) <= _MAX_TOOL_OBSERVATION_CHARS:
+        return clean
+    visible = {**clean, "slices": [], "truncated": True}
+    for item in clean.get("slices", ()):
+        visible["slices"].append(item)
+        if len(json.dumps(visible, ensure_ascii=False)) <= _MAX_TOOL_OBSERVATION_CHARS:
+            continue
+        visible["slices"].pop()
+        if item.get("found") and item.get("content"):
+            partial = {**item, "content": ""}
+            visible["slices"].append(partial)
+            lines = []
+            # Keep room for JSON escaping, newlines and the original end_line.
+            space = _MAX_TOOL_OBSERVATION_CHARS - len(json.dumps(visible, ensure_ascii=False))
+            for line in item["content"].split("\n"):
+                if len(line) > space:
+                    break
+                escaped = len(json.dumps(line, ensure_ascii=False)) - 2
+                space -= escaped + (2 if lines else 0)  # JSON encodes a newline as two characters
+                if space < 0:
+                    break
+                lines.append(line)
+            if lines:
+                partial.update(content="\n".join(lines), end_line=item["start_line"] + len(lines) - 1)
+            else:
+                visible["slices"].pop()
+        break
+    return visible
+
+
 def _format_observation(result: Mapping[str, Any]) -> str:
     clean = scrub_outbound_payload(dict(result))
     raw = json.dumps(clean, ensure_ascii=False)
@@ -367,11 +400,15 @@ async def run_local_react_loop(
                 "error_code": tool_out.get("error_code"),
             }
             if tc.name == "code_read_slices" and rec["ok"]:
+                tool_out = _visible_source_slices(tool_out)
+                observation = json.dumps(tool_out, ensure_ascii=False)
                 rec["read_ranges"] = [
                     (item["path"], item["start_line"], item["end_line"])
                     for item in tool_out.get("slices", ())
                     if item.get("found") and item.get("content")
                 ]
+            else:
+                observation = _format_observation(tool_out)
             trace.append(rec)
             if spec is not None and spec.tier in ("T1", "T2"):
                 actions_taken.append(
@@ -389,7 +426,7 @@ async def run_local_react_loop(
                     "role": "tool",
                     "tool_call_id": tc.id,
                     "name": tc.name,
-                    "content": _format_observation(tool_out),
+                    "content": observation,
                 }
             )
 
