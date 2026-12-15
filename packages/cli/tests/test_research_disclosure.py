@@ -8,6 +8,30 @@ from interviewbuddy_cli.local_agent import LocalLlmResponse, LocalLlmToolCall
 from interviewbuddy_cli.research_sources import ResearchSources
 
 
+def test_multiline_prose_cannot_bypass_the_copy_check_when_slices_start_mid_block():
+    body = "Integration for customer LakeNine is scheduled after the next release."
+    for start, lines in [(1, ['"""', body, '"""']), (1, ["/*", body, "*/"]), (2, [body])]:
+        sources = ResearchSources()
+        sources.observe({"slices": [{
+            "found": True, "path": "app.py", "start_line": start,
+            "content": "\n".join(f"{i}: {line}" for i, line in enumerate(lines, start)),
+        }]}, 6000)
+        assert "LakeNine" not in sources.prose("该实现面向 LakeNine 客户。")
+
+
+def test_copy_check_preserves_observed_references_without_permitting_raw_statements():
+    sources = ResearchSources()
+    sources.observe({"slices": [{
+        "path": "src/account.py", "found": True, "start_line": 1,
+        "content": "1: from collections import deque\n2: class AccountStore:\n"
+                   "3:     def acknowledge(self):\n4:         return False",
+    }]}, 6000)
+    text = "src/account.py 的 AccountStore 用 collections.deque 存储，acknowledge 返回 False。"
+    assert sources.prose(text) == text
+    assert not sources.prose("return False")
+    assert not sources.prose("def acknowledge(self):")
+
+
 def test_free_text_guard_covers_signatures_search_results_and_history():
     sources = ResearchSources()
     sources.observe({
