@@ -62,6 +62,7 @@ export function useMobileKeyboardOpen(
     const visual = window.visualViewport;
     let width = window.innerWidth;
     let restingHeight = window.innerHeight;
+    let wasOpen = false;
     let disposed = false;
 
     const reset = () => {
@@ -73,13 +74,18 @@ export function useMobileKeyboardOpen(
       if (disposed) return;
       const focused = isEditableTarget(document.activeElement);
       // Rebase on rotation. A portrait maximum would leave the navigation hidden in landscape.
-      if (width !== window.innerWidth || !focused) {
+      if (width !== window.innerWidth || (!focused && !wasOpen)) {
         width = window.innerWidth;
         restingHeight = window.innerHeight;
       }
       restingHeight = Math.max(restingHeight, window.innerHeight);
       const height = visual?.height ?? window.innerHeight;
-      const open = focused && (!visual || (visual.scale === 1 && restingHeight - height > 100));
+      // Blur can precede pointerup. Restoring a sticky footer at that point
+      // can intercept the click intended for the button next to the field.
+      const open = visual
+        ? (focused || wasOpen) && visual.scale === 1 && restingHeight - height > 100
+        : focused;
+      wasOpen = open;
       setKeyboardOpen(open);
       if (!open) {
         reset();
@@ -90,7 +96,7 @@ export function useMobileKeyboardOpen(
       const top = visual?.offsetTop ?? 0;
       root.style?.setProperty?.("--cp-visual-top", String(top) + "px");
       // Only assist focus/keyboard changes. A scroll back to the prompt must stay put.
-      if (!revealField || (event?.type !== "resize" && event?.type !== "focusin")) return;
+      if (!focused || !revealField || (event?.type !== "resize" && event?.type !== "focusin")) return;
       const box = document.activeElement?.getBoundingClientRect?.();
       if (!box || box.height === 0) return;
       const header = stickyHeader && document.querySelector(stickyHeader);

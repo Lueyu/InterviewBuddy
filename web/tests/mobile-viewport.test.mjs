@@ -59,6 +59,13 @@ test("a short viewport after rotation is not a keyboard, and the keyboard releas
     await act(async () => doc.dispatchEvent(new Event("focusin")));
     assert.equal(moves.at(-1), -54, "switching fields can put the new input above the visual viewport");
     await act(async () => {
+      doc.activeElement = { tagName: "BUTTON" };
+      doc.dispatchEvent(new Event("focusout"));
+      doc.dispatchEvent(new Event("focusin"));
+    });
+    assert.equal(root.dataset.cpMobileKeyboard, "open", "keep the footer away from the pressed control until the viewport recovers");
+    assert.equal(moves.at(-1), -54, "do not move the button under the pointer");
+    await act(async () => {
       doc.activeElement = null;
       vv.height = 844;
       vv.offsetTop = 0;
