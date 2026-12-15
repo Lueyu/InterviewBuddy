@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "bundle_count": 24,
-  "manifest_sha256": "1df422b4f35a06723fb226387c605ff66d71048174247af6d1c2eae4dbefb7e4",
+  "manifest_sha256": "821de1d3db0c75d87213e8d890efba04bdbd333fc11fee23695e95f827ffa90d",
   "bundles": [
     {
       "bundle_id": "answer.reference_gen",
@@ -331,18 +331,18 @@
     },
     {
       "bundle_id": "study_chat.intent_router",
-      "bundle_version": "interviewbuddy-intent-router-v1.1",
+      "bundle_version": "interviewbuddy-intent-router-v1.2",
       "category": "router",
       "description": "Three-tier hybrid intent router prompt, output schema, and shared frontend/backend rules.",
       "eval_gates": [
         "routing_b2_eval",
         "auto_quality"
       ],
-      "bundle_sha256": "2c683ffb2321abaccc33b2cf3f3bf92eecb8af6f8eb04a32b1d8a9782edd558d",
+      "bundle_sha256": "def4b96730b68697d4af9e14f5720a29e214605376832436c36118e849724929",
       "prompt_hashes": {
         "flash_system": "f87576deb0d78932e66c9a5c83a1200b31c01b2cfed668ceb34fece6fafe77b6",
         "output_schema": "112e6198108eb54828b4ff56ac5c6e6c3218feb9a6cf640bf0a903c4225128bf",
-        "shared_rules": "0e231bb75b501b78d3994b5500a3760497ca5790dbdeb04d6b00f35548e407f6"
+        "shared_rules": "34d9e800be053f2acb67600957d4baef1a85f7ba53afa69b9108efa1a40a4de8"
       },
       "tool_schema_sha256": null
     },

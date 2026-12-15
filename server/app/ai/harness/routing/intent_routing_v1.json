@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Shared Frontend/Backend Deterministic Intent & Role Routing Rules + Contract Cases (Wave 3 B2)",
   "intent_rules": [
     {
@@ -29,7 +29,7 @@
       "panel_intent": "import",
       "role": "collect",
       "backend_action": "explain",
-      "pattern": "(?:(?:导入|上传|录入|塞进库).{0,12}(?:面经|资料|材料|文件)|刚面完.{0,12}(?:复盘录入|存进)|import.{0,8}(?:notes|materials))"
+      "pattern": "(?:(?:导入|上传|录入|塞进库)[^，。！？,!?;\\n]{0,12}(?:面经|资料|材料)|(?:^|请|帮我|替我|我想|我要|[，。；！,;!])\\s*(?:批量|重新|再|先)?(?:导入|上传|录入)[^，。！？,!?;\\n]{0,12}文件(?=$|[，。；！,;!]|[到至进](?:我的|个人)?(?:资料库|题库|知识库))|刚面完.{0,12}(?:复盘录入|存进)|(?<![A-Za-z0-9_])import\\s+(?:(?:my|the|these|some)\\s+)?(?:notes|materials)(?![A-Za-z0-9_]))"
     },
     {
       "id": "question_bank_search",
@@ -163,6 +163,17 @@
     {"id": "C18", "input": "向量搜索的延迟问题怎么排查", "expected_role": "coach", "expected_intent": null, "expected_action": "explain"},
     {"id": "C19", "input": "离线批处理和流计算的延迟差距是什么", "expected_role": "coach", "expected_intent": null, "expected_action": "explain"},
     {"id": "C20", "input": "为什么布隆过滤器常用来做两道缓存防线", "expected_role": "coach", "expected_intent": null, "expected_action": "why"},
-    {"id": "C21", "input": "写操作时不知道是先更新数据库还是先删缓存？", "expected_role": "coach", "expected_intent": null, "expected_action": "explain"}
+    {"id": "C21", "input": "写操作时不知道是先更新数据库还是先删缓存？", "expected_role": "coach", "expected_intent": null, "expected_action": "explain"},
+    {"id": "C22", "input": "上传的文件还没人引用，如何分辨是否有人仍在写入？", "expected_role": "coach", "expected_intent": null, "expected_action": "explain"},
+    {"id": "C23", "input": "一条导出任务正在上传文件，怎样安全回收临时对象？", "expected_role": "coach", "expected_intent": null, "expected_action": "explain"},
+    {"id": "C24", "input": "上传文件时怎么实现断点续传？", "expected_role": "coach", "expected_intent": null, "expected_action": "mechanism"},
+    {"id": "C25", "input": "请解释为什么要异步上传文件。", "expected_role": "coach", "expected_intent": null, "expected_action": "why"},
+    {"id": "C26", "input": "请帮我上传这三份 PDF 文件。", "expected_role": "collect", "expected_intent": "import", "expected_action": "explain"},
+    {"id": "C27", "input": "我要批量导入几份文件到资料库", "expected_role": "collect", "expected_intent": "import", "expected_action": "explain"},
+    {"id": "C28", "input": "上传文件", "expected_role": "collect", "expected_intent": "import", "expected_action": "explain"},
+    {"id": "C29", "input": "Summarize the important notes about locking.", "expected_role": "coach", "expected_intent": null, "expected_action": "explain"},
+    {"id": "C30", "input": "Please import my notes.", "expected_role": "collect", "expected_intent": "import", "expected_action": "explain"},
+    {"id": "C31", "input": "上传这份面经材料，再提取考点。", "expected_role": "collect", "expected_intent": "import", "expected_action": "explain"},
+    {"id": "C32", "input": "导入文件的解析流程如何工作？", "expected_role": "coach", "expected_intent": null, "expected_action": "mechanism"}
   ]
 }

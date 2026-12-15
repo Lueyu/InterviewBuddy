@@ -1,0 +1,602 @@
+{
+  "benchmark": "wave7-b10-live-hybrid-intent-routing",
+  "generated_at": "2026-12-15T10:37:54.735432+00:00",
+  "router_version": "interviewbuddy-intent-router-v2.0",
+  "mode": "live",
+  "live_real_llm": true,
+  "shared_spec_sha256": "8404a16ae636141a65d250a246b80bfb6e3e1a912b0842e7a4af8acba9d8db62",
+  "dataset_sha256": "ca51c346154b2835281724198f24928c7f8fe17fbf860921fd976041b80500b2",
+  "case_count": 108,
+  "primary_arm": "explicit_flash",
+  "tier_breakdown": {
+    "deterministic_rule": 23,
+    "flash_llm": 71,
+    "clarification_gate": 14
+  },
+  "clarification_gate_recall": 1.0,
+  "error_count": 3,
+  "llm": {
+    "provider": "gateway",
+    "model": "deepseek-v4-flash",
+    "thinking": "disabled",
+    "http_network_calls": 73,
+    "repeat_pass_http_calls": 0
+  },
+  "overall_metrics": {
+    "hybrid_3tier": {
+      "accuracy": 0.9722,
+      "macro_f1": 0.9677
+    },
+    "legacy_regex": {
+      "accuracy": 0.2685,
+      "macro_f1": 0.3206
+    },
+    "macro_f1_gain": 0.6471
+  },
+  "colloquial_long_tail_metrics": {
+    "hybrid_3tier": {
+      "accuracy": 1.0,
+      "macro_f1": 1.0
+    },
+    "legacy_regex": {
+      "accuracy": 0.0,
+      "macro_f1": 0.0
+    },
+    "macro_f1_gain": 1.0
+  },
+  "latency_ms": {
+    "tier2_flash_llm_cache_repeat_pass": {
+      "tested_count": 71,
+      "cache_hits": 71,
+      "cache_source": "in_process_lru_ttl",
+      "p95": 0.19
+    }
+  },
+  "cases": [
+    {
+      "id": "B01",
+      "hybrid_pred": "exam:explain:exam",
+      "tier_used": "deterministic_rule"
+    },
+    {
+      "id": "B02",
+      "hybrid_pred": "analyst:explain:benchmark",
+      "tier_used": "deterministic_rule"
+    },
+    {
+      "id": "B03",
+      "hybrid_pred": "resume:jd:jd",
+      "tier_used": "deterministic_rule"
+    },
+    {
+      "id": "B04",
+      "hybrid_pred": "collect:explain:import",
+      "tier_used": "deterministic_rule"
+    },
+    {
+      "id": "B05",
+      "hybrid_pred": "collect:explain:questions",
+      "tier_used": "deterministic_rule"
+    },
+    {
+      "id": "B06",
+      "hybrid_pred": "analyst:explain:history",
+      "tier_used": "deterministic_rule"
+    },
+    {
+      "id": "B07",
+      "hybrid_pred": "coach:explain:plan",
+      "tier_used": "deterministic_rule"
+    },
+    {
+      "id": "B08",
+      "hybrid_pred": "coach:explain:flashcard",
+      "tier_used": "deterministic_rule"
+    },
+    {
+      "id": "B09",
+      "hybrid_pred": "coach:explain:quiz",
+      "tier_used": "deterministic_rule"
+    },
+    {
+      "id": "B10",
+      "hybrid_pred": "interviewer:interview:none",
+      "tier_used": "deterministic_rule"
+    },
+    {
+      "id": "B11",
+      "hybrid_pred": "resume:project:none",
+      "tier_used": "deterministic_rule"
+    },
+    {
+      "id": "B12",
+      "hybrid_pred": "coach:explain:none",
+      "tier_used": "flash_llm"
+    },
+    {
+      "id": "B41",
+      "hybrid_pred": "exam:explain:exam",
+      "tier_used": "deterministic_rule"
+    },
+    {
+      "id": "B42",
+      "hybrid_pred": "resume:jd:jd",
+      "tier_used": "deterministic_rule"
+    },
+    {
+      "id": "B43",
+      "hybrid_pred": "collect:explain:questions",
+      "tier_used": "deterministic_rule"
+    },
+    {
+      "id": "B44",
+      "hybrid_pred": "coach:explain:quiz",
+      "tier_used": "deterministic_rule"
+    },
+    {
+      "id": "B45",
+      "hybrid_pred": "coach:explain:plan",
+      "tier_used": "deterministic_rule"
+    },
+    {
+      "id": "B46",
+      "hybrid_pred": "exam:explain:exam",
+      "tier_used": "deterministic_rule"
+    },
+    {
+      "id": "B47",
+      "hybrid_pred": "interviewer:interview:none",
+      "tier_used": "deterministic_rule"
+    },
+    {
+      "id": "B48",
+      "hybrid_pred": "coach:explain:flashcard",
+      "tier_used": "deterministic_rule"
+    },
+    {
+      "id": "B13",
+      "hybrid_pred": "exam:explain:exam",
+      "tier_used": "deterministic_rule"
+    },
+    {
+      "id": "B14",
+      "hybrid_pred": "exam:explain:exam",
+      "tier_used": "flash_llm"
+    },
+    {
+      "id": "B15",
+      "hybrid_pred": "analyst:explain:benchmark",
+      "tier_used": "flash_llm"
+    },
+    {
+      "id": "B16",
+      "hybrid_pred": "analyst:explain:benchmark",
+      "tier_used": "flash_llm"
+    },
+    {
+      "id": "B17",
+      "hybrid_pred": "resume:jd:jd",
+      "tier_used": "flash_llm"
+    },
+    {
+      "id": "B18",
+      "hybrid_pred": "resume:jd:jd",
+      "tier_used": "flash_llm"
+    },
+    {
+      "id": "B19",
+      "hybrid_pred": "collect:explain:import",
+      "tier_used": "flash_llm"
+    },
+    {
+      "id": "B20",
+      "hybrid_pred": "collect:explain:import",
+      "tier_used": "flash_llm"
+    },
+    {
+      "id": "B21",
+      "hybrid_pred": "interviewer:interview:none",
+      "tier_used": "flash_llm"
+    },
+    {
+      "id": "B22",
+      "hybrid_pred": "interviewer:interview:none",
+      "tier_used": "flash_llm"
+    },
+    {
+      "id": "B23",
+      "hybrid_pred": "resume:project:none",
+      "tier_used": "flash_llm"
+    },
+    {
+      "id": "B24",
+      "hybrid_pred": "resume:project:none",
+      "tier_used": "flash_llm"
+    },
+    {
+      "id": "B25",
+      "hybrid_pred": "coach:simplify:none",
+      "tier_used": "flash_llm"
+    },
+    {
+      "id": "B26",
+      "hybrid_pred": "coach:simplify:none",
+      "tier_used": "flash_llm"
+    },
+    {
+      "id": "B27",
+      "hybrid_pred": "coach:critique:none",
+      "tier_used": "flash_llm"
+    },
+    {
+      "id": "B28",
+      "hybrid_pred": "coach:critique:none",
+      "tier_used": "flash_llm"
+    },
+    {
+      "id": "B29",
+      "hybrid_pred": "analyst:explain:history",
+      "tier_used": "flash_llm"
+    },
+    {
+      "id": "B30",
+      "hybrid_pred": "coach:explain:plan",
+      "tier_used": "flash_llm"
+    },
+    {
+      "id": "B49",
+      "hybrid_pred": "exam:explain:exam",
+      "tier_used": "flash_llm"
+    },
+    {
+      "id": "B50",
+      "hybrid_pred": "interviewer:interview:none",
+      "tier_used": "flash_llm"
+    },
+    {
+      "id": "B51",
+      "hybrid_pred": "resume:project:none",
+      "tier_used": "flash_llm"
+    },
+    {
+      "id": "B52",
+      "hybrid_pred": "coach:critique:none",
+      "tier_used": "flash_llm"
+    },
+    {
+      "id": "B53",
+      "hybrid_pred": "coach:simplify:none",
+      "tier_used": "flash_llm"
+    },
+    {
+      "id": "B54",
+      "hybrid_pred": "analyst:explain:benchmark",
+      "tier_used": "flash_llm"
+    },
+    {
+      "id": "B55",
+      "hybrid_pred": "collect:explain:import",
+      "tier_used": "flash_llm"
+    },
+    {
+      "id": "B56",
+      "hybrid_pred": "coach:explain:plan",
+      "tier_used": "flash_llm"
+    },
+    {
+      "id": "B57",
+      "hybrid_pred": "resume:jd:jd",
+      "tier_used": "flash_llm"
+    },
+    {
+      "id": "B58",
+      "hybrid_pred": "interviewer:interview:none",
+      "tier_used": "flash_llm"
+    },
+    {
+      "id": "B59",
+      "hybrid_pred": "resume:project:none",
+      "tier_used": "flash_llm"
+    },
+    {
+      "id": "B60",
+      "hybrid_pred": "coach:critique:none",
+      "tier_used": "flash_llm"
+    },
+    {
+      "id": "B61",
+      "hybrid_pred": "coach:simplify:none",
+      "tier_used": "flash_llm"
+    },
+    {
+      "id": "B62",
+      "hybrid_pred": "analyst:explain:history",
+      "tier_used": "flash_llm"
+    },
+    {
+      "id": "B63",
+      "hybrid_pred": "collect:explain:import",
+      "tier_used": "flash_llm"
+    },
+    {
+      "id": "B64",
+      "hybrid_pred": "exam:explain:exam",
+      "tier_used": "flash_llm"
+    },
+    {
+      "id": "B65",
+      "hybrid_pred": "exam:explain:exam",
+      "tier_used": "flash_llm"
+    },
+    {
+      "id": "B66",
+      "hybrid_pred": "interviewer:interview:none",
+      "tier_used": "flash_llm"
+    },
+    {
+      "id": "B67",
+      "hybrid_pred": "resume:jd:jd",
+      "tier_used": "flash_llm"
+    },
+    {
+      "id": "B68",
+      "hybrid_pred": "resume:project:none",
+      "tier_used": "flash_llm"
+    },
+    {
+      "id": "B69",
+      "hybrid_pred": "coach:critique:none",
+      "tier_used": "flash_llm"
+    },
+    {
+      "id": "B70",
+      "hybrid_pred": "coach:simplify:none",
+      "tier_used": "flash_llm"
+    },
+    {
+      "id": "B71",
+      "hybrid_pred": "analyst:explain:benchmark",
+      "tier_used": "flash_llm"
+    },
+    {
+      "id": "B72",
+      "hybrid_pred": "collect:explain:import",
+      "tier_used": "flash_llm"
+    },
+    {
+      "id": "B73",
+      "hybrid_pred": "resume:jd:jd",
+      "tier_used": "flash_llm"
+    },
+    {
+      "id": "B74",
+      "hybrid_pred": "interviewer:interview:none",
+      "tier_used": "flash_llm"
+    },
+    {
+      "id": "B75",
+      "hybrid_pred": "coach:critique:none",
+      "tier_used": "flash_llm"
+    },
+    {
+      "id": "B76",
+      "hybrid_pred": "resume:project:none",
+      "tier_used": "flash_llm"
+    },
+    {
+      "id": "B77",
+      "hybrid_pred": "coach:simplify:none",
+      "tier_used": "flash_llm"
+    },
+    {
+      "id": "B78",
+      "hybrid_pred": "analyst:explain:history",
+      "tier_used": "flash_llm"
+    },
+    {
+      "id": "B79",
+      "hybrid_pred": "coach:explain:plan",
+      "tier_used": "flash_llm"
+    },
+    {
+      "id": "B80",
+      "hybrid_pred": "analyst:explain:benchmark",
+      "tier_used": "flash_llm"
+    },
+    {
+      "id": "B81",
+      "hybrid_pred": "resume:project:none",
+      "tier_used": "flash_llm"
+    },
+    {
+      "id": "B82",
+      "hybrid_pred": "exam:explain:exam",
+      "tier_used": "flash_llm"
+    },
+    {
+      "id": "B83",
+      "hybrid_pred": "interviewer:interview:none",
+      "tier_used": "flash_llm"
+    },
+    {
+      "id": "B84",
+      "hybrid_pred": "coach:simplify:none",
+      "tier_used": "flash_llm"
+    },
+    {
+      "id": "B85",
+      "hybrid_pred": "coach:critique:none",
+      "tier_used": "flash_llm"
+    },
+    {
+      "id": "B86",
+      "hybrid_pred": "collect:explain:import",
+      "tier_used": "flash_llm"
+    },
+    {
+      "id": "B87",
+      "hybrid_pred": "analyst:explain:history",
+      "tier_used": "flash_llm"
+    },
+    {
+      "id": "B88",
+      "hybrid_pred": "resume:jd:jd",
+      "tier_used": "flash_llm"
+    },
+    {
+      "id": "B31",
+      "hybrid_pred": "coach:why:none",
+      "tier_used": "flash_llm"
+    },
+    {
+      "id": "B32",
+      "hybrid_pred": "coach:explain:none",
+      "tier_used": "flash_llm"
+    },
+    {
+      "id": "B33",
+      "hybrid_pred": "coach:explain:none",
+      "tier_used": "flash_llm"
+    },
+    {
+      "id": "B34",
+      "hybrid_pred": "coach:why:none",
+      "tier_used": "deterministic_rule"
+    },
+    {
+      "id": "B89",
+      "hybrid_pred": "coach:explain:none",
+      "tier_used": "flash_llm"
+    },
+    {
+      "id": "B90",
+      "hybrid_pred": "coach:explain:none",
+      "tier_used": "flash_llm"
+    },
+    {
+      "id": "B91",
+      "hybrid_pred": "coach:explain:none",
+      "tier_used": "flash_llm"
+    },
+    {
+      "id": "B92",
+      "hybrid_pred": "coach:explain:none",
+      "tier_used": "flash_llm"
+    },
+    {
+      "id": "B93",
+      "hybrid_pred": "coach:explain:none",
+      "tier_used": "flash_llm"
+    },
+    {
+      "id": "B94",
+      "hybrid_pred": "coach:explain:none",
+      "tier_used": "flash_llm"
+    },
+    {
+      "id": "B95",
+      "hybrid_pred": "coach:why:none",
+      "tier_used": "flash_llm"
+    },
+    {
+      "id": "B96",
+      "hybrid_pred": "coach:explain:none",
+      "tier_used": "flash_llm"
+    },
+    {
+      "id": "B97",
+      "hybrid_pred": "coach:explain:none",
+      "tier_used": "flash_llm"
+    },
+    {
+      "id": "B98",
+      "hybrid_pred": "coach:why:none",
+      "tier_used": "flash_llm"
+    },
+    {
+      "id": "B99",
+      "hybrid_pred": "coach:why:none",
+      "tier_used": "deterministic_rule"
+    },
+    {
+      "id": "B100",
+      "hybrid_pred": "coach:mechanism:none",
+      "tier_used": "deterministic_rule"
+    },
+    {
+      "id": "B35",
+      "hybrid_pred": "CLARIFY",
+      "tier_used": "clarification_gate"
+    },
+    {
+      "id": "B36",
+      "hybrid_pred": "CLARIFY",
+      "tier_used": "clarification_gate"
+    },
+    {
+      "id": "B37",
+      "hybrid_pred": "CLARIFY",
+      "tier_used": "clarification_gate"
+    },
+    {
+      "id": "B38",
+      "hybrid_pred": "CLARIFY",
+      "tier_used": "clarification_gate"
+    },
+    {
+      "id": "B39",
+      "hybrid_pred": "CLARIFY",
+      "tier_used": "clarification_gate"
+    },
+    {
+      "id": "B40",
+      "hybrid_pred": "CLARIFY",
+      "tier_used": "clarification_gate"
+    },
+    {
+      "id": "B101",
+      "hybrid_pred": "CLARIFY",
+      "tier_used": "clarification_gate"
+    },
+    {
+      "id": "B102",
+      "hybrid_pred": "CLARIFY",
+      "tier_used": "clarification_gate"
+    },
+    {
+      "id": "B103",
+      "hybrid_pred": "CLARIFY",
+      "tier_used": "clarification_gate"
+    },
+    {
+      "id": "B104",
+      "hybrid_pred": "CLARIFY",
+      "tier_used": "clarification_gate"
+    },
+    {
+      "id": "B105",
+      "hybrid_pred": "CLARIFY",
+      "tier_used": "clarification_gate"
+    },
+    {
+      "id": "B106",
+      "hybrid_pred": "CLARIFY",
+      "tier_used": "clarification_gate"
+    },
+    {
+      "id": "B107",
+      "hybrid_pred": "CLARIFY",
+      "tier_used": "clarification_gate"
+    },
+    {
+      "id": "B108",
+      "hybrid_pred": "CLARIFY",
+      "tier_used": "clarification_gate"
+    }
+  ],
+  "error_cases": [
+    "B31",
+    "B95",
+    "B98"
+  ]
+}

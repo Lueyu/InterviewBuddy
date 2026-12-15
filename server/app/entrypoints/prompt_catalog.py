@@ -359,7 +359,7 @@ def register_default_prompts(registry: PromptRegistry) -> PromptRegistry:
         ),
         PromptBundleSpec(
             bundle_id="study_chat.intent_router",
-            bundle_version="interviewbuddy-intent-router-v1.1",
+            bundle_version="interviewbuddy-intent-router-v1.2",
             category="router",
             description="Three-tier hybrid intent router prompt, output schema, and shared frontend/backend rules.",
             eval_gates=("routing_b2_eval", "auto_quality"),
