@@ -190,6 +190,7 @@ test("TimedExam renders Smoked Obsidian cockpit with inline fill_blank slots and
       },
     ],
   };
+  const focused = [];
   const view = renderElement(
     h(
       MemoryRouter,
@@ -200,10 +201,21 @@ test("TimedExam renders Smoked Obsidian cockpit with inline fill_blank slots and
         refresh: async () => attempt,
       }),
     ),
+    { createNodeMock: ({ type, props }) => type === "input" ? {
+      focus: () => focused.push(props["aria-label"]),
+    } : null },
   );
   try {
     const blanks = view.root.findAllByProps({ type: "text" });
     assert.equal(blanks.length, 2);
+    assert.deepEqual(blanks.map(b => b.props.enterKeyHint), ["next", "done"]);
+    const enter = (isComposing) => blanks[0].props.onKeyDown({
+      key: "Enter", nativeEvent: { isComposing }, preventDefault() {},
+    });
+    act(() => enter(true));
+    assert.deepEqual(focused, [], "IME confirmation must not change slots");
+    act(() => enter(false));
+    assert.deepEqual(focused, [blanks[1].props["aria-label"]]);
     const navButtons = view.root.findAll(
       (n) => n.type === "button" && n.props?.className?.includes("cp-matrix-key"),
     );

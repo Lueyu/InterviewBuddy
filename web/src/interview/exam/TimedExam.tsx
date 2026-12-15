@@ -516,6 +516,7 @@ export function TimedExam({
   const totalSeconds = Math.max(60, (attempt.duration_minutes || 30) * 60);
   const blankSegments =
     fmt === "fill_blank" ? parseBlankSegments(question.title, question.blanks_count ?? 1) : [];
+  const slotCount = blankSegments.filter((seg) => seg.kind === "blank").length;
   const multiSelected =
     entry?.value && typeof entry.value === "object" && Array.isArray(entry.value.choice_indices)
       ? entry.value.choice_indices
@@ -734,12 +735,14 @@ export function TimedExam({
           <div
             className={`cp-exam-question-card${fmt === "code" ? " is-code-split" : ""}`}
             onTouchStart={(event) => {
-              if (!isMobile || fmt === "code" || questions.length <= 1) return;
-              if (isTextEditableElement(event.target)) return;
+              swipeTouchStartRef.current = null;
+              if (!isMobile || fmt === "code" || questions.length <= 1 || event.touches?.length !== 1) return;
+              if (isTextEditableElement(event.target) || (event.target as Element).closest?.("pre, button, label")) return;
               const touch = event.touches?.[0];
               if (!touch) return;
               swipeTouchStartRef.current = { x: touch.clientX, y: touch.clientY };
             }}
+            onTouchCancel={() => { swipeTouchStartRef.current = null; }}
             onTouchEnd={(event) => {
               const start = swipeTouchStartRef.current;
               swipeTouchStartRef.current = null;
@@ -781,10 +784,9 @@ export function TimedExam({
                   </span>
                 ) : fmt === "fill_blank" ? (
                   <span className="cp-exam-q-rule">
-                    {copy(
-                      "关键词 + 语义双轨判分 · Tab 切换空位",
-                      "Keyword + semantic scoring · Tab switches slots",
-                    )}
+                    {isMobile
+                      ? copy("点击空位填写，按回车切换下一空", "Tap a blank and press Enter for the next")
+                      : copy("关键词 + 语义双轨判分 · Tab 切换空位", "Keyword + semantic scoring · Tab switches slots")}
                   </span>
                 ) : null}
               </div>
@@ -1075,6 +1077,7 @@ export function TimedExam({
                               }
                             }}
                             type="text"
+                            enterKeyHint={ordinal + 1 < slotCount ? "next" : "done"}
                             className={`cp-blank-slot${(blanksValues[seg.index] ?? "").trim() ? " is-filled" : ""}`}
                             aria-label={copy(`第 ${seg.index + 1} 空`, `Blank ${seg.index + 1}`)}
                             placeholder={copy(`第 ${seg.index + 1} 空…`, `Slot ${seg.index + 1}…`)}
@@ -1094,12 +1097,16 @@ export function TimedExam({
                               draft.edit(index, { blanks: next });
                             }}
                             onKeyDown={(event) => {
-                              if (event.key === "Tab" && !event.shiftKey) {
+                              if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
+                              if ((event.key === "Tab" || event.key === "Enter") && !event.shiftKey) {
                                 const nextInput = blankInputRefs.current.get(`${order}:${ordinal + 1}`);
                                 if (nextInput) {
                                   event.preventDefault();
                                   triggerTactile("tick");
                                   nextInput.focus();
+                                } else if (event.key === "Enter") {
+                                  event.preventDefault();
+                                  event.currentTarget.blur();
                                 }
                               }
                             }}

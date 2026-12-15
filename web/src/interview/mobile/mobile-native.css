@@ -1841,10 +1841,6 @@
     gap: 10px;
   }
 
-  .interview-app .cp-exam-code-stem .cp-exam-q-title {
-    overflow-wrap: anywhere;
-  }
-
   .interview-app .cp-exam-code-stem .cp-exam-snippet {
     overflow-x: auto;
   }
@@ -1972,6 +1968,34 @@
     border-top: 1px solid var(--border-hairline, var(--cp-border-subtle));
     border-radius: 14px 14px 0 0;
     box-sizing: border-box;
+  }
+
+  .interview-app .cp-exam-cockpit .cp-blank-sentence,
+  .interview-app .cp-exam-cockpit .cp-exam-q-title,
+  .interview-app .cp-exam-cockpit .cp-case-exhibit-body,
+  .interview-app .cp-exam-cockpit .cp-exam-option-text {
+    overflow-wrap: anywhere;
+  }
+
+  .interview-app .cp-exam-cockpit .cp-blank-slot {
+    box-sizing: border-box;
+    margin: 4px 0;
+    width: min(100%, 16em);
+    min-width: 0;
+    max-width: 100%;
+    min-height: 44px;
+    font-size: 16px;
+  }
+
+  .interview-app .cp-exam-cockpit .cp-case-fw-pill {
+    min-height: 44px;
+    max-width: 100%;
+    white-space: normal;
+  }
+
+  .interview-app .cp-exam-cockpit .cp-case-section-label small {
+    flex: none;
+    white-space: nowrap;
   }
 
   .interview-app .cp-exam-cockpit .cp-exam-textarea,
