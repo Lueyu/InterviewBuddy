@@ -65,6 +65,7 @@ from app.api.v1 import (
     project_dossier,
     projects,
     question_generation,
+    rag_settings,
     retest_mappings,
     runtime,
     sandbox,
@@ -141,6 +142,9 @@ async def lifespan(app: FastAPI):
         try:
             async with SessionLocal() as rsi_session:
                 await refresh_active_tier1_experiments(rsi_session)
+                from app.ai.rag.settings_store import load_local_rag_settings_into_runtime
+
+                await load_local_rag_settings_into_runtime(rsi_session)
         except Exception as exc:
             get_logger("interviewbuddy.lifecycle").warning(
                 "lifecycle.degraded",
@@ -296,6 +300,7 @@ app.include_router(feedback.router, prefix="/api/v1")
 app.include_router(tasks.router, prefix="/api/v1")
 app.include_router(curation.router, prefix="/api/v1")
 app.include_router(model_registry.router, prefix="/api/v1")
+app.include_router(rag_settings.router, prefix="/api/v1")
 app.include_router(audio.router, prefix="/api/v1")
 app.include_router(tool_invocations.router, prefix="/api/v1")
 app.include_router(config_actions.router, prefix="/api/v1")
