@@ -281,8 +281,7 @@
 }
 
 .cp-m-stepper-presets,
-.cp-m-filter-pills,
-.cp-m-pod-speed-pills {
+.cp-m-filter-pills {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
@@ -436,69 +435,6 @@
   font-weight: 600;
 }
 
-/* Mobile Study Plan Weekly Date Strip (Q10 A) */
-.cp-m-plan-week {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.cp-m-week-strip {
-  display: grid;
-  grid-template-columns: repeat(7, minmax(0, 1fr));
-  gap: 4px;
-  padding: 6px;
-  border-radius: var(--cp-radius-lg, 16px);
-  background: var(--cp-bg-elevated);
-  border: 1px solid var(--cp-border-subtle);
-}
-
-.cp-m-week-day {
-  min-height: 60px;
-  border: 0;
-  border-radius: var(--cp-radius-md, 12px);
-  background: transparent;
-  color: var(--cp-text-primary);
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 3px;
-  padding: 4px 2px;
-  cursor: pointer;
-}
-
-.cp-m-week-day small {
-  font-size: 11px;
-  color: var(--cp-text-muted);
-}
-
-.cp-m-week-day strong {
-  font-size: 15px;
-  line-height: 1.2;
-}
-
-.cp-m-week-day.is-active {
-  background: var(--cp-accent-solid);
-  color: var(--cp-text-on-accent);
-}
-
-.cp-m-week-day.is-active small {
-  color: rgba(255, 255, 255, 0.85);
-}
-
-.cp-m-week-dot {
-  width: 5px;
-  height: 5px;
-  border-radius: 9999px;
-}
-
-.cp-m-week-dot.is-done { background: var(--cp-status-pass-fg); }
-.cp-m-week-dot.is-overdue { background: var(--cp-status-gap-fg); }
-.cp-m-week-dot.is-todo { background: var(--cp-accent-solid); }
-.cp-m-week-dot.is-empty { background: var(--cp-border-default); }
-.cp-m-week-day.is-active .cp-m-week-dot { background: #ffffff; }
-
 /* Mobile Filter Sheet Groups */
 .cp-m-q-scope-pills {
   grid-column: 1 / -1;
@@ -524,19 +460,6 @@
 }
 
 .cp-m-filter-group-label {
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--cp-text-muted);
-}
-
-.cp-m-pod-speed-block {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  width: 100%;
-}
-
-.cp-m-pod-speed-label {
   font-size: 12px;
   font-weight: 600;
   color: var(--cp-text-muted);
@@ -2598,18 +2521,6 @@
   }
 
   /* --- F. 04 · Competency, Settings Accordion & Dev Telemetry (Q11 A) --- */
-  .interview-app .cp-m-jd-collapse-btn {
-    min-height: 36px;
-    padding: 6px 12px;
-    border-radius: 9999px;
-    border: 1px solid var(--cp-border-default);
-    background: var(--cp-bg-subtle);
-    color: var(--cp-text-secondary);
-    font-size: 12px;
-    font-weight: 600;
-    cursor: pointer;
-  }
-
   .interview-app .ia-settings {
     width: 100%;
     grid-template-columns: minmax(0, 1fr);
@@ -2842,20 +2753,6 @@
     border: 1px solid var(--cp-border-default);
   }
 
-  .ib-v33-mob-pod-card {
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
-    padding: 16px 18px;
-    border-radius: 16px;
-    background: var(--stage-amber, #efe1c4);
-    border: 1px solid var(--cp-border-default);
-  }
-
-  .interview-app[data-interview-theme="dark"] .ib-v33-mob-pod-card {
-    background: #2b2419;
-  }
-
   .ib-v33-mob-card-top {
     display: flex;
     align-items: center;
@@ -2867,21 +2764,6 @@
     margin: 0;
     font-size: 15.5px;
     font-weight: 600;
-    color: var(--cp-text-primary);
-  }
-
-  .ib-v33-mob-pod-kicker {
-    font-size: 12px;
-    font-weight: 600;
-    color: var(--text-seal, #a8382b);
-  }
-
-  .ib-v33-mob-pod-title {
-    margin: 0;
-    font-family: var(--font-serif, "Noto Serif SC", Georgia, serif);
-    font-size: 16px;
-    font-weight: 500;
-    line-height: 1.42;
     color: var(--cp-text-primary);
   }
 
@@ -2898,13 +2780,6 @@
   .interview-app[data-interview-theme="dark"] .ib-v33-mob-seal-tag {
     background: #361f1c;
     color: #e47c70;
-  }
-
-  .ib-v33-mob-mono-tag {
-    font-family: var(--cp-font-mono);
-    font-size: 11.5px;
-    color: var(--cp-accent-text);
-    white-space: nowrap;
   }
 
   .ib-v33-mob-card-desc {
@@ -2958,23 +2833,6 @@
     border-color: var(--cp-accent-solid, #1c1a17);
   }
 
-  .ib-v33-mob-desk-note {
-    padding: 11px 14px;
-    border-radius: 12px;
-    background: var(--cp-bg-subtle);
-    color: var(--cp-text-secondary);
-    font-size: 12px;
-    line-height: 1.5;
-  }
-
-  .ib-v33-mob-pod-actions {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 10px;
-    flex-wrap: wrap;
-  }
-
   .ib-v33-mob-pill-cta {
     display: inline-flex;
     align-items: center;
@@ -2995,13 +2853,6 @@
     background: var(--cp-accent-solid, #1c1a17);
     color: var(--cp-text-on-accent, #fffefa);
     border-color: var(--cp-accent-solid, #1c1a17);
-  }
-
-  .ib-v33-mob-quiet-link {
-    font-size: 12.5px;
-    font-weight: 500;
-    color: var(--cp-text-secondary);
-    text-decoration: none;
   }
 
   .ib-v33-mob-def-list {
@@ -3069,35 +2920,6 @@
     font-size: 12px;
     font-weight: 500;
     text-decoration: none;
-  }
-
-  .ib-v33-mob-quick-grid {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 8px;
-  }
-
-  .ib-v33-mob-mini-link {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-    padding: 11px 12px;
-    border-radius: 12px;
-    border: 1px solid var(--cp-border-default);
-    background: var(--bg-surface, var(--cp-bg-elevated));
-    text-decoration: none;
-    color: var(--cp-text-primary);
-  }
-
-  .ib-v33-mob-mini-link strong {
-    font-size: 12.5px;
-    font-weight: 600;
-  }
-
-  .ib-v33-mob-mini-link span {
-    font-family: var(--cp-font-mono);
-    font-size: 12px;
-    color: var(--cp-text-muted);
   }
 
   /* Read-Only Local Computer & Preferences Bottom Sheet Content */
@@ -3222,73 +3044,11 @@
     font-weight: 600;
   }
 
-  /* --- J. v4 Mobile Companion Swipe Decks, Quick Tools, Flashcards & Podcasts (Figma M1-M6, M8, M11) --- */
+  /* Mobile quick tools, practice decks and podcasts. */
   .cp-m-more-sheet-body {
     display: flex;
     flex-direction: column;
     gap: 14px;
-  }
-
-  .cp-m-more-ws-card {
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
-    padding: 13px 14px;
-    border-radius: 16px;
-    background: var(--bg-paper, var(--cp-bg-canvas));
-    border: 1px solid var(--border-hairline, var(--cp-border-default));
-  }
-
-  .cp-m-more-ws-top {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-  }
-
-  .cp-m-more-ws-label {
-    font-size: 12px;
-    font-weight: 600;
-    color: var(--text-muted, var(--cp-text-muted));
-  }
-
-  .cp-m-more-ws-pill {
-    padding: 3px 9px;
-    border-radius: 999px;
-    font-size: 11px;
-    font-weight: 600;
-    background: var(--text-online-bg, var(--cp-status-pass-bg));
-    color: var(--text-online, var(--cp-status-pass-fg));
-  }
-
-  .cp-m-more-ws-pill.is-demo {
-    background: var(--text-accent-bg, var(--cp-accent-tint));
-    color: var(--text-accent, var(--cp-accent-text));
-  }
-
-  .cp-m-more-ws-seg {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 8px;
-  }
-
-  .cp-m-more-ws-btn {
-    min-height: 40px;
-    padding: 8px 10px;
-    border-radius: 10px;
-    border: 1px solid var(--border-hairline, var(--cp-border-default));
-    background: var(--bg-surface, var(--cp-bg-elevated));
-    color: var(--text-secondary, var(--cp-text-secondary));
-    font-size: 12.5px;
-    font-weight: 600;
-    cursor: pointer;
-    text-align: center;
-  }
-
-  .cp-m-more-ws-btn.is-active {
-    background: var(--bg-cta-primary, var(--cp-accent-solid));
-    border-color: var(--bg-cta-primary, var(--cp-accent-solid));
-    color: var(--text-on-primary, var(--cp-text-on-accent));
   }
 
   .cp-m-more-hairline-list {
@@ -3359,7 +3119,7 @@
     font-weight: 600;
   }
 
-  /* Reusable Native Scroll-Snap SwipeCardDeck (Anthropic right-edge peek geometry) */
+  /* Practice and podcast decks use native scroll snapping. */
   .cp-m-swipe-deck-head {
     display: flex;
     align-items: center;
@@ -3508,32 +3268,6 @@
     font-family: var(--cp-font-mono);
     font-size: 11.5px;
     color: var(--text-muted, var(--cp-text-muted));
-  }
-
-  .cp-m-card-title {
-    font-family: var(--font-serif, "Noto Serif SC", Georgia, serif);
-    font-size: 17px;
-    font-weight: 600;
-    line-height: 1.35;
-    color: var(--text-primary, var(--cp-text-primary));
-  }
-
-  .cp-m-card-sub {
-    margin: 0;
-    font-size: 12.5px;
-    line-height: 1.48;
-    color: var(--text-secondary, var(--cp-text-secondary));
-  }
-
-  .cp-m-card-cta {
-    margin-top: auto;
-    font-size: 12.5px;
-    font-weight: 700;
-    color: var(--text-primary, var(--cp-text-primary));
-  }
-
-  .cp-m-card-cta.is-seal {
-    color: var(--text-seal, #a8382b);
   }
 
   /* Quick Test Segmented Switcher & Deck Cards (M3 / M4) */
