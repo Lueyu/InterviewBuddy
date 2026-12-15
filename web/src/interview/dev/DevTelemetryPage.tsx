@@ -1,3 +1,4 @@
+import { sourceLabel, statusLabel } from "./consoleLabels";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import {
@@ -454,7 +455,7 @@ export default function DevTelemetryPage() {
           target_status: targetStatus,
           reason,
         });
-        showToast(`实验 #${expId} 状态已切换为 ${targetStatus}`);
+        showToast(`实验状态已更新为${statusLabel(targetStatus)}`);
         await loadRsi();
       } catch (err) {
         showToast(err instanceof Error ? err.message : "实验状态流转失败");
@@ -493,7 +494,7 @@ export default function DevTelemetryPage() {
         setFeedbackItems((prev) =>
           prev.map((item) => (item.id === snapshotId ? { ...item, ...updated } : item)),
         );
-        showToast(nextStatus === "RESOLVED" ? `反馈 #${snapshotId} 已标记处理` : `反馈 #${snapshotId} 已忽略`);
+        showToast(nextStatus === "RESOLVED" ? "已标记处理" : "已忽略");
       } catch (err) {
         showToast(err instanceof Error ? err.message : "更新反馈状态失败");
       } finally {
@@ -571,7 +572,7 @@ export default function DevTelemetryPage() {
         ok
           ? format === "pytest"
             ? "已复制 Pytest 复现骨架"
-            : `已复制 Diagnostic #${selectedDiagId} 复现包`
+            : "已复制诊断复现包"
           : "已生成复现预览",
       );
     } catch (err) {
@@ -592,7 +593,7 @@ export default function DevTelemetryPage() {
         include_prompt: includePrompt,
       });
       triggerBlobDownload(blob, `diagnostic-${selectedDiagId}-repro.json`);
-      showToast(`已下载 Diagnostic #${selectedDiagId} JSON`);
+      showToast("已下载诊断 JSON");
     } catch (err) {
       showToast(err instanceof Error ? err.message : "下载失败");
     } finally {
@@ -728,9 +729,9 @@ export default function DevTelemetryPage() {
         {/* Editorial Masthead */}
         <section className="cp-dev-masthead">
           <div className="cp-dev-masthead-copy">
-            <h2>工程观测、本地传输通道与 RSI 自进化闭环</h2>
+            <h2>运行指标与质量分析</h2>
             <p>
-              单账号极简架构 · 本地 BYOK 零计费（纯 Token 与延迟指标）· 全链路 OTel / Edge WSS / Voice / Feedback 统一归因
+              自带密钥的调用量与延迟在此统计，费用以模型服务商账单为准。
             </p>
           </div>
           <CalibrationCompassDoodle />
@@ -1162,7 +1163,7 @@ export default function DevTelemetryPage() {
                               }}
                             >
                               <td className="cp-dev-tabular">{fmtShortTime(call.created_at)}</td>
-                              <td>{call.kind}</td>
+                              <td>{sourceLabel(call.kind)}</td>
                               <td className="cp-dev-mono">{call.model || "--"}</td>
                               <td>
                                 <span className="cp-dev-tag-chip">
@@ -1194,7 +1195,7 @@ export default function DevTelemetryPage() {
                   <div className="cp-dev-trace-drawer" data-testid="dev-inline-otel-drawer">
                     <div className="cp-dev-card-head">
                       <div>
-                        <h3>Trace #{activeTraceId} · OTel GenAI Span 瀑布树</h3>
+                        <h3>调用追踪 {traceDetail?.shortCode} · OTel 时间线</h3>
                       </div>
                       <button
                         type="button"
@@ -1363,9 +1364,9 @@ export default function DevTelemetryPage() {
             <section className="cp-dev-card" data-testid="dev-feedback-triage">
               <div className="cp-dev-card-head">
                 <div>
-                  <h3>用户反馈分诊台（全局反馈 / 题目歧义 / 伴学点踩）</h3>
+                  <h3>反馈处理</h3>
                   <span className="cp-dev-card-sub">
-                    全入口自动入库 EvalFeedbackSnapshot，直接闭环处理并喂入 RSI 飞轮
+                    核对全局反馈、题目歧义和伴学点踩记录。
                   </span>
                 </div>
                 <div className="cp-dev-filter-bar">
@@ -1376,9 +1377,9 @@ export default function DevTelemetryPage() {
                     onChange={(e) => setFeedbackStatusFilter(e.target.value)}
                   >
                     <option value="all">全部状态</option>
-                    <option value="NEW">待处理 (NEW)</option>
-                    <option value="RESOLVED">已处理 (RESOLVED)</option>
-                    <option value="DISMISSED">已忽略 (DISMISSED)</option>
+                    <option value="NEW">待处理</option>
+                    <option value="RESOLVED">已处理</option>
+                    <option value="DISMISSED">已忽略</option>
                   </select>
                   <button
                     type="button"
@@ -1415,7 +1416,7 @@ export default function DevTelemetryPage() {
                             <td className="cp-dev-tabular">{fmtShortTime(fb.created_at)}</td>
                             <td>
                               <span className="cp-dev-tag-chip">
-                                {FEEDBACK_SOURCE_LABELS[fb.source_kind] || fb.source_kind}
+                                {FEEDBACK_SOURCE_LABELS[fb.source_kind] || "其他反馈"}
                               </span>
                             </td>
                             <td className="cp-dev-mono">
@@ -1432,7 +1433,7 @@ export default function DevTelemetryPage() {
                             </td>
                             <td>
                               <span className={`cp-dev-status-pill ${feedbackStatusClass(fb.status)}`}>
-                                {fb.status}
+                                {statusLabel(fb.status)}
                               </span>
                             </td>
                             <td>
@@ -1479,14 +1480,14 @@ export default function DevTelemetryPage() {
                 onChange={(e) => setDiagCategory(e.target.value)}
               >
                 <option value="all">全部类别 ({diagTotal})</option>
-                <option value="exam_generation">exam_generation</option>
-                <option value="exam_scoring">exam_scoring</option>
-                <option value="voice_mock">voice_mock</option>
-                <option value="edge_daemon">edge_daemon</option>
-                <option value="study_chat">study_chat</option>
-                <option value="online_eval">online_eval</option>
-                <option value="api_error">api_error</option>
-                <option value="client_error">client_error</option>
+                <option value="exam_generation">{sourceLabel("exam_generation")}</option>
+                <option value="exam_scoring">{sourceLabel("exam_scoring")}</option>
+                <option value="voice_mock">{sourceLabel("voice_mock")}</option>
+                <option value="edge_daemon">{sourceLabel("edge_daemon")}</option>
+                <option value="study_chat">{sourceLabel("study_chat")}</option>
+                <option value="online_eval">{sourceLabel("online_eval")}</option>
+                <option value="api_error">{sourceLabel("api_error")}</option>
+                <option value="client_error">{sourceLabel("client_error")}</option>
               </select>
               <select
                 className="cp-dev-select"
@@ -1495,15 +1496,15 @@ export default function DevTelemetryPage() {
                 onChange={(e) => setDiagOutcome(e.target.value)}
               >
                 <option value="all">全部结果</option>
-                <option value="failed">failed</option>
-                <option value="bank_fallback_pass">bank_fallback_pass</option>
-                <option value="ai_repaired_pass">ai_repaired_pass</option>
-                <option value="ai_first_pass">ai_first_pass</option>
+                <option value="failed">{statusLabel("failed")}</option>
+                <option value="bank_fallback_pass">{statusLabel("bank_fallback_pass")}</option>
+                <option value="ai_repaired_pass">{statusLabel("ai_repaired_pass")}</option>
+                <option value="ai_first_pass">{statusLabel("ai_first_pass")}</option>
               </select>
               <input
                 type="search"
                 className="cp-dev-input"
-                placeholder="搜索错误码 / correlation_id / 模型…"
+                placeholder="搜索错误码、关联编号或模型…"
                 value={diagSearch}
                 onChange={(e) => setDiagSearch(e.target.value)}
               />
@@ -1527,10 +1528,10 @@ export default function DevTelemetryPage() {
                       >
                         <div className="cp-dev-stream-head">
                           <span className="cp-dev-stream-code">
-                            #{item.id} · {item.error_code || item.category}
+                            {sourceLabel(item.category)}
                           </span>
                           <span className={`cp-dev-status-pill ${outcomeBadgeClass(item.outcome)}`}>
-                            {item.outcome}
+                            {statusLabel(item.outcome)}
                           </span>
                         </div>
                         <div className="cp-dev-stream-meta cp-dev-tabular">
@@ -1551,28 +1552,30 @@ export default function DevTelemetryPage() {
                 {detailLoading ? (
                   <p className="cp-dev-card-sub">正在加载 4 层复现明细…</p>
                 ) : !selectedDetail ? (
-                  <p className="cp-dev-empty">选择左侧任意诊断事件查看 L1–L4 复现上下文。</p>
+                  <p className="cp-dev-empty">选择诊断事件查看复现上下文。</p>
                 ) : (
                   <>
                     <div className="cp-dev-card-head">
                       <div>
                         <h3>
-                          Diagnostic #{selectedDetail.id} ·{" "}
-                          {selectedDetail.error_code || selectedDetail.category}
+                          诊断详情 · {sourceLabel(selectedDetail.category)}
                         </h3>
                         <span className="cp-dev-card-sub cp-dev-tabular">
-                          {selectedDetail.model || "--"} · TTFT {fmtMs(selectedDetail.ttft_ms)} ·
-                          总耗时 {fmtMs(selectedDetail.duration_ms)} · 近14d 相似{" "}
+                          {fmtShortTime(selectedDetail.created_at)} · {selectedDetail.model || "--"} · TTFT {fmtMs(selectedDetail.ttft_ms)} ·
+                          总耗时 {fmtMs(selectedDetail.duration_ms)} · 近 14 天相似{" "}
                           {selectedDetail.similar_count_14d} 次
                         </span>
                       </div>
                       <span
                         className={`cp-dev-status-pill ${outcomeBadgeClass(selectedDetail.outcome)}`}
                       >
-                        {selectedDetail.outcome}
+                        {statusLabel(selectedDetail.outcome)}
                       </span>
                     </div>
 
+                    {selectedDetail.error_code && (
+                      <p className="cp-dev-card-sub">诊断代码 <code>{selectedDetail.error_code}</code></p>
+                    )}
                     {selectedDetail.attribution && (
                       <div className="cp-dev-validation-card">
                         <strong>{selectedDetail.attribution.headline}</strong>

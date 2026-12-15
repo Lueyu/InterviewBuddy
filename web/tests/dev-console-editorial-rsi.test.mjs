@@ -294,6 +294,8 @@ test("Rebuilt DevTelemetryPage supports Day/Night toggle, lazy tab loads, real D
     assert.match(rsiText, /125\.0k\s*\/\s*2\.00M\s*tok/);
     assert.match(rsiText, /无Key跳过\s*2/);
     assert.match(rsiText, /冷却中/);
+    assert.match(rsiText, /已回滚/);
+    assert.doesNotMatch(rsiText, /DISCARDED|ROLLED_BACK|DEV_ONLY|零用户延迟/);
     assert.match(rsiText, /20261213-02/);
     assert.doesNotMatch(rsiText, /¥/);
 

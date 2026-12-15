@@ -1,3 +1,4 @@
+import { sourceLabel, statusLabel } from "./consoleLabels";
 import { useState, type FormEvent } from "react";
 import type {
   RsiCohortMetrics,
@@ -50,17 +51,21 @@ const ACTIVE_STATUSES = new Set<RsiExperimentStatus>([
 ]);
 
 const DOMAIN_OPTIONS: { value: RsiTargetDomain; label: string }[] = [
-  { value: "prompt", label: "prompt (提示词)" },
-  { value: "rag", label: "rag (检索重排)" },
-  { value: "react", label: "react (工具编排)" },
-  { value: "routing", label: "routing (意图路由)" },
-  { value: "scoring", label: "scoring (考核判分)" },
-  { value: "voice", label: "voice (语音模拟面)" },
-  { value: "edge", label: "edge (本地边缘通道)" },
-  { value: "workflow", label: "workflow (业务流)" },
-  { value: "feedback", label: "feedback (用户反馈)" },
-  { value: "bugfix", label: "bugfix (缺陷修复)" },
+  { value: "prompt", label: "提示词" },
+  { value: "rag", label: "检索重排" },
+  { value: "react", label: "工具编排" },
+  { value: "routing", label: "意图路由" },
+  { value: "scoring", label: "考核判分" },
+  { value: "voice", label: "语音模拟面" },
+  { value: "edge", label: "本地边缘通道" },
+  { value: "workflow", label: "业务流" },
+  { value: "feedback", label: "用户反馈" },
+  { value: "bugfix", label: "缺陷修复" },
 ];
+
+function domainLabel(domain: string) {
+  return DOMAIN_OPTIONS.find((option) => option.value === domain)?.label ?? "其他";
+}
 
 function nextPromoteStage(exp: RsiExperimentItem): {
   status: RsiExperimentStatus;
@@ -73,7 +78,7 @@ function nextPromoteStage(exp: RsiExperimentItem): {
   }
   switch (exp.status) {
     case "DRAFT":
-      return { status: "DEV_ONLY", label: "开启 DEV_ONLY 内测" };
+      return { status: "DEV_ONLY", label: "开启开发者内测" };
     case "DEV_ONLY":
       return { status: "CANARY_10", label: "放量至 10% 灰度" };
     case "CANARY_10":
@@ -328,7 +333,7 @@ export function RsiLabTab({
             {activeExperiments.length} 进行中
           </strong>
           <span className="cp-dev-kpi-sub cp-dev-tabular">
-            总实验 {experiments.length} 项 · 台账 KEEP {ledgerSummary?.keep ?? 0} /{" "}
+            总实验 {experiments.length} 项 · 台账保留 {ledgerSummary?.keep ?? 0} /{" "}
             {ledgerSummary?.total ?? 0} · 冷却域 {ledgerSummary?.cooldown_domains ?? 0}
           </span>
         </article>
@@ -340,7 +345,7 @@ export function RsiLabTab({
           <div>
             <h3>Online Judge 4D 维度与高频失分标签</h3>
             <span className="cp-dev-card-sub">
-              100% 异步低优先级评分（零用户延迟），覆盖 study_chat / exam_generation / exam_scoring / voice_report
+              后台异步评估伴学对话、出卷、测评评分与语音复盘，分数只代表已评样本。
             </span>
           </div>
           <div className="cp-dev-action-row">
@@ -487,7 +492,7 @@ export function RsiLabTab({
           <div>
             <h3>RSI 灰度实验与发布观察期（Control vs Canary）</h3>
             <span className="cp-dev-card-sub">
-              Tier 1 支持会话级哈希分流与毫秒级热回滚；Tier 2 由 24h Soak Watchdog 按错误率 / Token 膨胀 / TTFT 自动守护
+              参数实验按会话分流。架构发布观察 24 小时，跟踪错误率、词元用量与流式首个输出耗时。
             </span>
           </div>
         </div>
@@ -527,10 +532,10 @@ export function RsiLabTab({
                       </span>
                       <span className={`cp-dev-status-pill ${statusPillClass(exp.status)}`}>
                         <span className="cp-dev-dot" />
-                        {exp.status}
+                        {statusLabel(exp.status)}
                       </span>
                       <strong className="cp-dev-rsi-exp-slug">{exp.slug}</strong>
-                      <span className="cp-dev-card-sub">{exp.target_domain}</span>
+                      <span className="cp-dev-card-sub">{domainLabel(exp.target_domain)}</span>
                     </div>
 
                     <div className="cp-dev-rsi-exp-actions">
@@ -647,23 +652,23 @@ export function RsiLabTab({
           <div>
             <h3>Git 双账本与域冷却状态（docs/rsi/ledger.jsonl）</h3>
             <span className="cp-dev-card-sub">
-              直接对接本地 RSI 飞轮台账 · 连续 2 次 DISCARDED 或 1 次 ROLLED_BACK 自动进入域冷却保护
+              连续放弃两次或回滚一次后，对应领域进入冷却期。
             </span>
           </div>
           {ledgerSummary && (
             <div className="cp-dev-pill-row">
               <span className="cp-dev-status-pill is-ok cp-dev-tabular">
-                KEEP {ledgerSummary.keep}
+                保留 {ledgerSummary.keep}
               </span>
               <span className="cp-dev-tag-chip cp-dev-tabular">
-                DISCARDED {ledgerSummary.discarded}
+                放弃 {ledgerSummary.discarded}
               </span>
               <span
                 className={`cp-dev-status-pill ${
                   ledgerSummary.rolled_back > 0 ? "is-err" : ""
                 } cp-dev-tabular`}
               >
-                ROLLED_BACK {ledgerSummary.rolled_back}
+                回滚 {ledgerSummary.rolled_back}
               </span>
             </div>
           )}
@@ -677,7 +682,7 @@ export function RsiLabTab({
                 className={`cp-dev-rsi-cooldown-chip${dc.in_cooldown ? " is-cooling" : ""}`}
               >
                 <div className="cp-dev-rsi-cooldown-top">
-                  <strong>{dc.domain}</strong>
+                  <strong>{domainLabel(dc.domain)}</strong>
                   <span
                     className={`cp-dev-status-pill ${
                       dc.in_cooldown ? "is-err" : "is-ok"
@@ -687,7 +692,7 @@ export function RsiLabTab({
                   </span>
                 </div>
                 <span className="cp-dev-card-sub cp-dev-tabular">
-                  KEEP {dc.keep_count}/{dc.total_runs} · 最近 {dc.last_verdict} ({dc.last_run_id || "--"})
+                  保留 {dc.keep_count}/{dc.total_runs} · 最近 {statusLabel(dc.last_verdict)} ({dc.last_run_id || "--"})
                 </span>
               </div>
             ))}
@@ -718,17 +723,22 @@ export function RsiLabTab({
                   return (
                     <tr key={`${run.run_id || idx}`}>
                       <td className="cp-dev-tabular cp-dev-mono">
-                        {String(run.run_id || `#${idx + 1}`)}
+                        {String(run.run_id || "—")}
                       </td>
                       <td>
-                        <span className="cp-dev-tag-chip">{dom}</span>
+                        <span className="cp-dev-tag-chip">{domainLabel(dom)}</span>
                       </td>
                       <td>
                         <span className={`cp-dev-status-pill ${statusPillClass(verdict)}`}>
-                          {verdict}
+                          {statusLabel(verdict)}
                         </span>
                       </td>
-                      <td>{String(run.hypothesis || run.title || "--")}</td>
+                      <td>
+                        <details>
+                          <summary>查看实验原文</summary>
+                          {String(run.hypothesis || run.title || "--")}
+                        </details>
+                      </td>
                       <td className="cp-dev-tabular">{delta}</td>
                     </tr>
                   );
@@ -770,7 +780,7 @@ export function RsiLabTab({
                 {lowEvals.map((ev) => (
                   <tr key={ev.id}>
                     <td className="cp-dev-tabular">{fmtShortTime(ev.created_at)}</td>
-                    <td>{ev.target_kind}</td>
+                    <td>{sourceLabel(ev.target_kind)}</td>
                     <td className="cp-dev-tabular">{ev.target_id}</td>
                     <td className="cp-dev-tabular">
                       <span className="cp-dev-status-pill is-err">
