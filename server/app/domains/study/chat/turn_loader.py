@@ -52,7 +52,9 @@ async def _load_turn(session, message_id, attempt, coach, trace):
     coach["trace"] = trace
     row = await session.get(StudySession, reply.session_id)
     ws_row = await session.get(Workspace, row.workspace_id)
-    sess_ctx = dict(row.context or {}) if isinstance(row.context, dict) else {}
+    from app.domains.study.authorized_folder import live_session_context
+
+    sess_ctx = live_session_context(row)
     from app.ai.harness.registry import ensure_plugins_bootstrapped, get_harness_registry
     from app.ai.packs import resolve_pack_contract as _resolve_pack_contract, resolve_pack_id_for_workspace
     from app.domains.authoring.plugin import _hydrate_workspace_overlays, resolve_workspace_authored_pack_contract

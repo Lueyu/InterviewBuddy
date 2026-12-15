@@ -150,7 +150,7 @@ async def accept_turn_short_tx(
         user, reply = existing
         signature = (user.coach or {}).get("request")
         same = (
-            signature == body.model_dump(exclude_none=True)
+            signature == body.replay_signature()
             if signature
             else ((user.content, user.action, user.project_id) == (body.content, body.action, body.project_id))
         )
@@ -344,7 +344,7 @@ async def accept_turn_short_tx(
             "agent_role": body.agent_role,
             "revision_of": body.revision_of,
             "parent_message_id": anchor,
-            "request": body.model_dump(exclude_none=True),
+            "request": body.replay_signature(),
         },
     )
     if workflow_binding:
@@ -436,19 +436,9 @@ async def accept_turn_short_tx(
         coach["skill_params"] = dict(body.skill_params)
     if isinstance(body.skill_params_map, dict) and body.skill_params_map:
         coach["skill_params_map"] = {str(k): dict(v) for k, v in body.skill_params_map.items() if isinstance(v, dict)}
-    if isinstance(body.authorized_folder, dict) and isinstance(body.authorized_folder.get("files"), list):
-        from app.domains.study.authorized_folder import save_authorized_folder
-
-        try:
-            folder_meta = save_authorized_folder(
-                ws.id,
-                row.id,
-                str(body.authorized_folder.get("folder_name") or "local-folder"),
-                body.authorized_folder["files"],
-            )
-            row.context = {**(row.context or {}), "authorized_folder": folder_meta}
-        except ValueError as exc:
-            raise HTTPException(422, str(exc)) from exc
+    if body.authorized_folder is not None:
+        folder_meta = body.authorized_folder.mount(ws.id, row.id)
+        row.context = {**(row.context or {}), "authorized_folder": folder_meta}
 
     existing_pinned_ctx = [dict(c) for c in (row.context.get("pinned_contexts") or []) if isinstance(c, dict)]
     incoming_ctx = [dict(c) for c in (body.context_attachments or []) if isinstance(c, dict)]

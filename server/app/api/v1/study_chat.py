@@ -93,6 +93,27 @@ class InterviewQuestionRequest(Input):
 ReviewMode = Literal["direct", "socratic", "interviewer"]
 
 
+class AuthorizedFolderFileIn(Input):
+    model_config = ConfigDict(str_strip_whitespace=False)
+    path: str = Field(min_length=1, max_length=320)
+    content: str = Field(max_length=250000)
+
+
+class AuthorizedFolderIn(Input):
+    folder_name: str = Field(min_length=1, max_length=120)
+    files: list[AuthorizedFolderFileIn] = Field(min_length=1, max_length=250)
+
+    def mount(self, workspace_id: int, session_id: int) -> dict:
+        from app.domains.study.authorized_folder import save_authorized_folder
+
+        try:
+            return save_authorized_folder(
+                workspace_id, session_id, self.folder_name, [item.model_dump() for item in self.files],
+            )
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+
+
 class NewMessage(Input):
     purpose: Literal["mock_question", "mock_answer", "mock_report"] | None = None
     workflow_run_id: str | None = Field(default=None, min_length=1, max_length=80)
@@ -117,18 +138,17 @@ class NewMessage(Input):
     skill_params: dict | None = None
     skill_params_map: dict[str, dict] | None = None
     context_attachments: list[dict] | None = None
-    authorized_folder: dict | None = None
+    authorized_folder: AuthorizedFolderIn | None = Field(default=None, exclude=True, repr=False)
     disable_nl_project_bind: bool = False
 
+    def replay_signature(self) -> dict:
+        from hashlib import sha256
 
-class AuthorizedFolderFileIn(Input):
-    path: str = Field(min_length=1, max_length=320)
-    content: str = Field(max_length=250000)
-
-
-class AuthorizedFolderIn(Input):
-    folder_name: str = Field(min_length=1, max_length=120)
-    files: list[AuthorizedFolderFileIn] = Field(min_length=1, max_length=250)
+        # Compare retries without copying the transient folder into StudyMessage.coach.
+        signature = self.model_dump(exclude_none=True)
+        if self.authorized_folder is not None:
+            signature["folder_sha256"] = sha256(self.authorized_folder.model_dump_json().encode()).hexdigest()
+        return signature
 
 
 FeedbackReasonTag = Literal[
@@ -179,7 +199,9 @@ async def _resolve_mock_signal_llm(ws_id: int, *, is_owner: bool = True) -> tupl
 def session_item(row, *, is_developer: bool = False):
     from app.ai.harness.workflow import sanitize_conditional_state_for_audience
 
-    ctx = dict(row.context or {})
+    from app.domains.study.authorized_folder import live_session_context
+
+    ctx = live_session_context(row)
     ctx.pop("voice_mock_checkpoint", None)
     if "voice_mock" in ctx:
         ctx["voice_mock"] = {k: ctx["voice_mock"].get(k) for k in ("status", "version", "duration_minutes")}
@@ -721,18 +743,11 @@ async def archive(session_id: int, session: Db, ws: Owner):
 
 @router.post("/{session_id}/authorized-folder")
 async def authorize_session_folder(session_id: int, body: AuthorizedFolderIn, session: Db, ws: Owner):
-    from app.domains.study.authorized_folder import save_authorized_folder
+    from app.api.v1.project_autopilot import require_source_analysis
 
+    require_source_analysis()
     row = await owned(session, ws.id, session_id, lock=True)
-    try:
-        meta = save_authorized_folder(
-            ws.id,
-            row.id,
-            body.folder_name,
-            [{"path": f.path, "content": f.content} for f in body.files],
-        )
-    except ValueError as exc:
-        raise HTTPException(422, str(exc)) from exc
+    meta = body.mount(ws.id, row.id)
     row.context = {**(row.context or {}), "authorized_folder": meta}
     await session.commit()
     return {"session_id": row.id, "authorized_folder": meta}
@@ -820,6 +835,10 @@ async def send(session_id: int, body: NewMessage, tasks: BackgroundTasks, sessio
     )
     from app.platform.security.chat_secret_guard import scrub_chat_secrets
 
+    if body.authorized_folder is not None:
+        from app.api.v1.project_autopilot import require_source_analysis
+
+        require_source_analysis()
     scrub_res = scrub_chat_secrets(body.content)
     if scrub_res.redacted:
         body = body.model_copy(update={"content": scrub_res.scrubbed_text})

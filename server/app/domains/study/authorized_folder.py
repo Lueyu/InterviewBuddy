@@ -199,6 +199,18 @@ def delete_authorized_folder(workspace_id: int, session_id: int) -> bool:
     return existed
 
 
+def live_session_context(row: Any) -> dict[str, Any]:
+    """A saved folder label is not a grant after expiry, process restart or a topology change."""
+    from app.platform.runtime.profile import get_profile_defaults
+
+    ctx = dict(row.context) if isinstance(row.context, dict) else {}
+    if "authorized_folder" in ctx and (
+        not get_profile_defaults().can_transfer_source or not has_authorized_folder(row.workspace_id, row.id)
+    ):
+        ctx.pop("authorized_folder")
+    return ctx
+
+
 def has_authorized_folder(workspace_id: int, session_id: int | None) -> bool:
     return _load_snapshot(workspace_id, session_id) is not None
 

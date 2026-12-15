@@ -87,7 +87,9 @@ def _compose_request(turn: dict[str, Any], trace: dict[str, Any], language: Loca
     reply = turn["reply"]
     row = turn["row"]
     mode = coach.get("mode", "auto")
-    context = dict(row.context or {})
+    from app.domains.study.authorized_folder import live_session_context
+
+    context = live_session_context(row)
     if (
         (reply.project_id is not None and not any(m.role == "assistant" for m in history))
         or reply.project_id != context.get("project_id")
