@@ -199,6 +199,26 @@ async def login_with_pat(
     }
 
 
+async def has_browser_session(session: AsyncSession, request: Request) -> bool:
+    """Cold-start hint only. Never refresh a session or authorize a request here."""
+    raw = read_session_cookie(request)
+    if not raw or len(raw) > 512:
+        return False
+    now = datetime.now(timezone.utc)
+    # Revocation deletes the session. A developer grant may also expire first.
+    grant_valid = select(DeveloperAccessToken.id).where(
+        DeveloperAccessToken.id == AuthSession.developer_token_id,
+        DeveloperAccessToken.revoked_at.is_(None),
+        DeveloperAccessToken.expires_at > now,
+    ).exists()
+    exists = select(AuthSession.token_hash).where(
+        AuthSession.token_hash == auth_digest("session", raw),
+        AuthSession.expires_at > now,
+        AuthSession.developer_token_id.is_(None) | grant_valid,
+    ).exists()
+    return bool(await session.scalar(select(exists)))
+
+
 async def authenticate_cookie_session(request: Request) -> AuthenticatedPrincipal | None:
     raw = read_session_cookie(request)
     if not raw or len(raw) > 512:

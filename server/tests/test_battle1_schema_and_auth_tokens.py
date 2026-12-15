@@ -207,6 +207,9 @@ async def test_developer_account_registration_login_and_revocation_lifecycle(
 
         assert (await dev_login_client.get("/api/v1/auth/me")).status_code == 200
 
+        before = await dev_login_client.get("/api/v1/auth/providers")
+        assert before.json()["session_cookie_present"] is True
+
         # 6. Owner revokes the developer token -> active session is immediately rejected!
         async with AsyncClient(
             transport=transport, base_url="http://127.0.0.1:8000"
@@ -218,6 +221,9 @@ async def test_developer_account_registration_login_and_revocation_lifecycle(
             assert rev.status_code == 200
             assert rev.json()["status"] == "REVOKED"
 
+        after = await dev_login_client.get("/api/v1/auth/providers")
+        assert after.json()["session_cookie_present"] is False
+        assert after.headers["cache-control"] == "no-store"
         after_rev = await dev_login_client.get("/api/v1/auth/me")
         assert after_rev.status_code in (401, 403)
 
