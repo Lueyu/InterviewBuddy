@@ -115,15 +115,8 @@ export function feedbackResult(status: number, t = translate): string {
   }
 }
 
-export function feedbackWasSent(value: unknown): boolean {
+export function feedbackWasSent(value: unknown): value is { status: 'sent'; delivery?: unknown } {
   return typeof value === 'object' && value !== null && 'status' in value && value.status === 'sent';
-}
-
-export function feedbackDeliveryChannel(value: unknown): 'inbox' | 'email' {
-  if (typeof value === 'object' && value !== null && 'delivery' in value && (value as { delivery?: unknown }).delivery === 'inbox') {
-    return 'inbox';
-  }
-  return 'email';
 }
 
 const repository = 'https://github.com/Lueyu/InterviewBuddy';

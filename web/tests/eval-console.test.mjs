@@ -272,6 +272,9 @@ test('feedback.ts helpers and MessageFeedbackBar / FeedbackDialog capture full s
 
   assert.equal(sendCalls.length, 1);
   assert.equal(sendCalls[0].message, 'Global snapshot note');
+  // Replaying a successful inbox submission returns only { status: 'sent' }.
+  const confirmation = dlgRenderer.root.find(el => el.type === 'p' && el.props.role === 'status');
+  assert.doesNotMatch(confirmation.children.join(''), /邮件|mail server|改进池|improvement queue/i);
   assert.ok(!('route' in sendCalls[0]), 'product-feedback contract must remain strictly {submission_id, message}');
   const globalSnap = posted.find((p) => p.url.endsWith('/feedback/snapshot') && p.body.source_kind === 'global_feedback' && p.body.note === 'Global snapshot note');
   assert.ok(globalSnap, 'Expected companion global_feedback snapshot');
