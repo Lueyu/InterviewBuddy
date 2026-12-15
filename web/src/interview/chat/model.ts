@@ -1156,8 +1156,13 @@ export function presentReply(text: string, sources: ChatSource[] | undefined, en
         if (/枚举|字段|字符串|字面量|变量|参数|标识符|取值|常量|\b(?:enum|field|literal|string|identifier|parameter|constant|value)s?\b/i.test(sentence)) {
           return part;
         }
+        // The location may itself be a Markdown code span, separate from the tag.
+        const reference = text.slice(offset, offset + 256).replace(/^[ \t]*[，,][ \t]*/, "");
         const citation = (hasScopeGap || tags.has(token)) && /(?:（|(?:^|\s)\()[ \t]*$/.test(before)
-          && /^[ \t]*[，,][ \t]*(?:(?:见|参见|详见)(?:该|本)?(?:文件|源码|第\s*\d+\s*行)|see (?:file|line|source)\b)/i.test(after);
+          && /^[ \t]*[，,]/.test(after) && (
+            /^(?:(?:见|参见|详见)(?:该|本)?(?:文件|源码|第\s*\d+\s*行)|see (?:file|line|source)\b)/i.test(reference)
+            || /^`?[\w./-]+\.\w+(?::L?|#L)\d+\b/.test(reference)
+          );
         const label = /(?:来源|归因|依据|标注为|我按|\bprovenance|\bsource|\bevidence)[ \t:：（(]*$/i.test(before);
         const cell = tags.has(token) && /(?:^|[|\n])[ \t]*$/.test(before) && /^[ \t]*(?:[|\n]|$)/.test(after);
         if (citation || label || cell) return provenance(token);

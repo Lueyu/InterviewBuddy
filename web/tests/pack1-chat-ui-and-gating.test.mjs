@@ -283,6 +283,19 @@ test("project provenance in a Markdown aside remains readable without matching c
   assert.equal(gap[0].text, "范围有限");
 });
 
+test("a source tag can be followed by a separate Markdown file citation", () => {
+  const source = [{ kind: "user_memory", provenance: "repository_observation" }];
+  for (const ref of ["`src/receipt_queue.py:1-14`", "queue.py:9", "`src/job.ts#L9-L12`"]) {
+    const aside = "（`repository_observation`，" + ref + "）";
+    const note = "已核对的事实" + aside;
+    assert.equal(chatModel.presentReply(note, source, false), "已核对的事实（代码仓库观测，" + ref + "）");
+    assert.equal(chatModel.presentReply(note, [], false), note);
+    assert.equal(chatModel.presentReply("字段的取值" + aside, source, false), "字段的取值" + aside);
+  }
+  const examples = "传参 (`repository_observation`, `value`) 和 fn(`repository_observation`, `job.py:4`)";
+  assert.equal(chatModel.presentReply(examples, source, false), examples);
+});
+
 test("a file reference cannot turn a documented literal into a source label", () => {
   for (const sources of [[], [{ kind: "scope_gap" }], [{ provenance: "repository_observation" }]]) {
     for (const subject of ["字段的合法取值", "枚举 `Kind` 允许传入的常量", "配置字段 `item.source` 支持的值"]) {
