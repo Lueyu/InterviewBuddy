@@ -404,7 +404,7 @@ export interface LibraryInventory {
   }[];
 }
 
-interface ToolProposalPreviewField {
+export interface ToolProposalPreviewField {
   label: string;
   value: string;
 }
@@ -1075,6 +1075,10 @@ export function presentReply(text: string, sources: ChatSource[] | undefined, en
   const diagnostic = (code: string) => {
     if (code === "SOURCE_ANALYSIS_LOCAL_ONLY") return english ? "self-hosted only" : "仅限本机自托管";
     if (code === "DEVICE_OFFLINE") return english ? "device offline" : "设备离线";
+    if (code === "PENDING_APPROVAL") return english ? "awaiting approval" : "待确认";
+    if (code === "PRACTICE") return english ? "practice" : "练习";
+    if (code === "UNDERSTAND") return english ? "study" : "理解";
+    if (code === "RETEST") return english ? "retest" : "复测";
     if (code === "DEVICE_REQUIRED") return english ? "pair a device first" : "请先配对设备";
     return code;
   };
@@ -1089,6 +1093,10 @@ export function presentReply(text: string, sources: ChatSource[] | undefined, en
       return token.includes("_") && tags.has(token) && Object.prototype.hasOwnProperty.call(PROVENANCE_ZH, token) ? provenance(token) : part;
     }
     const display = part
+      .replace(/(待确认|待审批|等待批准)[（(]PENDING_APPROVAL[）)]/g, "$1")
+      .replace(/(练习(?:任务)?)[（(]PRACTICE[）)]/g, "$1")
+      .replace(/((?:状态|类型)[：:＝=] *\*{0,2} *)(PENDING_APPROVAL|PRACTICE|RETEST|UNDERSTAND)\b/g,
+        (_, label, code) => label + diagnostic(code))
       .replace(/(烈度[：:＝=]\s*)devil\b/g, "$1高压追问")
       .replace(/(烈度[：:＝=]\s*)deep\b/g, "$1逐层深挖")
       .replace(/([（(])([A-Z_]+)([）)])/g, (_, open, code, close) => open + diagnostic(code) + close);

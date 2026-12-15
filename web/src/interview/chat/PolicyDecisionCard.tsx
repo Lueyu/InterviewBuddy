@@ -5,6 +5,7 @@ import { findPresetById } from "../settings/modelPresets";
 import { inferLocalModelCapabilities, makeLocalModelId, saveLocalAsr, saveLocalLlm } from "../settings/localByokVault";
 import { useLocale } from "../../i18n";
 import { requireProjectReceipt, uploadProjectMaterial } from "../kit/safeMaterialUpload";
+import { studyPreview } from "./studyPreview";
 import { IngestProgressCard, type IngestProgressCardPayload } from "./IngestProgressCard";
 import type {
   ClientEffect,
@@ -194,12 +195,16 @@ export function PolicyDecisionCard({
       />
     );
   }
-  const title = hitlState?.title || card?.title || copy("策略确认", "Policy Decision");
-  const summaryText = hitlState?.summary || card?.message || card?.summary || "";
+  const study = studyPreview(hitlState, english);
+  const fallback = card?.reason_code === "SETTINGS_READ" ? copy("设置查询", "Settings")
+    : kind === "receipt" || kind === "audit_receipt" ? copy("变更记录", "Change history")
+    : copy("操作详情", "Action details");
+  const title = study?.title || hitlState?.title || card?.title || fallback;
+  const summaryText = study ? study.summary : hitlState?.summary || card?.message || card?.summary || "";
   const navLink = card?.ui_navigate ?? card?.link_to ?? null;
   const navLabel = card?.link_label || copy("前往对应页面", "Open Page");
   const isDeny = kind === "deny" || kind === "deny_with_link" || kind === "guarded_link";
-  const riskTier = hitlState?.risk_tier || card?.risk_tier || (hitlState ? "TIER-1" : null);
+  const riskTier = hitlState?.risk_tier || card?.risk_tier;
   const canApprove = card?.can_approve !== false;
 
   const fileDiff = resolveFileDiff(card, hitlState);
@@ -208,9 +213,11 @@ export function PolicyDecisionCard({
     hitlState?.file_path ||
     card?.file_path ||
     (typeof hitlState?.result?.file_path === "string" ? hitlState.result.file_path : null);
-  const rawDiffRows = hitlState?.diff_fields || card?.diff_fields || [];
+  const rawDiffRows = study ? [] : hitlState?.diff_fields || card?.diff_fields || [];
   const diffRows = fileDiff ? rawDiffRows.filter((row) => row.label !== fileDiff.file_path) : rawDiffRows;
-  const previewRows = hitlState?.preview_fields || [];
+  const previewRows = study?.rows ?? (hitlState?.preview_fields ?? []).filter(
+    (field) => typeof field.value === "string" && !diffRows.some((diff) => diff.label === field.label && diff.after === field.value),
+  );
   const infoRows = [...(card?.items || []), ...(card?.details || [])];
 
   async function handleAuditUndo(targetAuditId: number | null) {
@@ -436,14 +443,16 @@ export function PolicyDecisionCard({
   }
 
   const badgeText = (() => {
-    if (kind === "confirm_phrase") return riskTier || "T3";
-    if (kind === "diff_approve") return riskTier || "TIER-1";
-    if (kind === "secret_form") return copy("加密输入", "SECRET");
-    if (kind === "github_connect") return "GITHUB";
-    if (kind === "upload_handoff") return copy("文件直传", "UPLOAD");
-    if (kind === "deny" || kind === "deny_with_link" || kind === "guarded_link") return riskTier || copy("策略拦截", "GUARD");
-    if (kind === "receipt" || kind === "audit_receipt") return riskTier || copy("已应用", "RECEIPT");
-    return riskTier || copy("状态", "STATUS");
+    if (isDeny) return copy("操作受限", "Restricted");
+    if (kind === "secret_form") return copy("加密输入", "Secure input");
+    if (kind === "github_connect") return "GitHub";
+    if (kind === "upload_handoff") return copy("文件直传", "Upload");
+    if (undone || (hitlState && hitlState.status !== "PENDING_APPROVAL")) return copy("操作记录", "History");
+    if (kind === "confirm_phrase" || riskTier === "T3") return copy("高风险 · 二次确认", "High risk · Confirm");
+    if (kind === "diff_approve" || riskTier === "T2") return copy("待你确认", "Approval required");
+    if (riskTier === "T0") return copy("只读", "Read only");
+    if (kind === "receipt" || kind === "audit_receipt") return copy("已应用", "Applied");
+    return copy("提示", "Info");
   })();
 
   const confirmPhrase = hitlState?.confirm_phrase?.trim() || "";
@@ -454,6 +463,7 @@ export function PolicyDecisionCard({
     <section
       className={`cp-cfg-card cp-pdc-card cp-cfg-card--${kind} cp-pdc-card--${kind}`}
       data-policy-card-kind={kind}
+      data-risk-tier={riskTier}
       data-config-card-kind={kind}
       role={isDeny ? "alert" : "region"}
       aria-label={title}
@@ -461,12 +471,6 @@ export function PolicyDecisionCard({
       <header className="cp-cfg-card__head">
         <div className="cp-cfg-card__title-wrap">
           <span className="cp-cfg-card__badge cp-pdc-badge">{badgeText}</span>
-          {hitlState?.idempotency_key ? (
-            <span className="cp-hitl-idem">{`IDEM ${hitlState.idempotency_key.slice(0, 10)}`}</span>
-          ) : null}
-          {card?.reason_code ? (
-            <span className="cp-pdc-reason">{card.reason_code}</span>
-          ) : null}
           <h4 className="cp-cfg-card__title">{title}</h4>
         </div>
         {isSafeInternalRoute(navLink) ? (
@@ -490,7 +494,7 @@ export function PolicyDecisionCard({
       ) : null}
 
       {previewRows.length > 0 ? (
-        <dl className="cp-cfg-card__dl">
+        <dl className={study ? "cp-cfg-card__dl cp-pdc-study" : "cp-cfg-card__dl"}>
           {previewRows.map((it, idx) => (
             <div key={`prev-${idx}`} className="cp-cfg-card__row">
               <dt>{it.label}</dt>
@@ -642,7 +646,9 @@ export function PolicyDecisionCard({
                 ? copy("已排队，等待电脑返回结果", "Queued, awaiting the device result")
                 : hitlState.result?.ok === false
                   ? copy("未确认执行成功，请检查设备记录", "Execution unconfirmed. Check the device.")
-                  : copy("已批准执行", "Approved")}
+                  : study && hitlState.result?.ok === true
+                    ? copy("已保存", "Saved")
+                    : copy("已批准执行", "Approved")}
             </span>
             {undoAuditId && hitlState.undo_supported !== false && hitlState.result?.undo_supported !== false && hitlState.result?.ok !== false && !hitlState.result?.pending_execution ? (
               <button

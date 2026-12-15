@@ -339,3 +339,9 @@ test("Old interview replies show human labels while preserving code samples", ()
   assert.equal(chatModel.presentReply("读不到（`SOURCE_ANALYSIS_LOCAL_ONLY`）", [], false), "读不到（仅限本机自托管）");
   assert.equal(chatModel.presentReply("the devil is in the details", [], true), "the devil is in the details");
 });
+
+test("study dialogue localizes operation labels without rewriting code examples", () => {
+  const code = "`PRACTICE`\n```sql\nSELECT 'PENDING_APPROVAL';\n```";
+  const raw = "待审批（PENDING_APPROVAL），类型：练习任务（PRACTICE），状态：PENDING_APPROVAL\n" + code;
+  assert.equal(chatModel.presentReply(raw, [], false), "待审批，类型：练习任务，状态：待确认\n" + code);
+});

@@ -2503,15 +2503,6 @@
   color: var(--cp-text-primary);
 }
 
-.cp-hitl-idem {
-  font-family: var(--cp-font-mono);
-  font-size: 11px;
-  color: var(--cp-text-muted);
-  padding: 2px 6px;
-  border-radius: var(--cp-radius-sm);
-  background: var(--cp-bg-surface, var(--cp-bg-hover));
-}
-
 .cp-hitl-summary {
   margin: 0;
   font-size: 13.5px;
@@ -6154,8 +6145,7 @@
   border-color: rgba(220, 38, 38, 0.48);
 }
 
-.cp-pdc-badge,
-.cp-pdc-reason {
+.cp-pdc-badge {
   display: inline-flex;
   align-items: center;
   padding: 2px 8px;
@@ -6164,6 +6154,17 @@
   font-weight: 600;
   background: var(--cp-bg-well, var(--surface-3, rgba(148, 163, 184, 0.16)));
   color: var(--cp-text-secondary, var(--text-2, inherit));
+}
+
+.cp-pdc-study .cp-cfg-card__row {
+  grid-template-columns: 5em minmax(0, 1fr);
+  line-height: 1.55;
+  font-size: 14px;
+}
+
+.cp-pdc-study dd {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 .cp-pdc-diff {
@@ -6333,6 +6334,17 @@
   border-color: rgba(52, 211, 153, 0.34);
 }
 
+.cp-pdc-card .cp-hitl-btn--approve {
+  color: var(--cp-text-on-accent);
+  background: var(--cp-accent-solid);
+  border-color: var(--cp-accent-solid);
+  font-weight: 600;
+}
+
+.cp-pdc-card .cp-hitl-btn--approve:hover:not(:disabled) {
+  background: var(--cp-accent-hover);
+}
+
 .cp-pdc-approval {
   display: flex;
   flex-direction: column;
@@ -6424,14 +6436,44 @@
     grid-template-columns: 1fr;
   }
 
-  .cp-hitl-actions {
-    flex-direction: column;
-    align-items: stretch;
+  .cp-pdc-card .cp-cfg-card__head {
+    flex-wrap: wrap;
   }
 
-  .cp-hitl-btn,
-  .cp-cfg-card__ghost {
-    min-height: 36px;
+  .cp-pdc-card .cp-cfg-card__row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
+  }
+
+  .cp-pdc-card .cp-pdc-study .cp-cfg-card__row {
+    grid-template-columns: 4em minmax(0, 1fr);
+    gap: 8px;
+    align-items: baseline;
+  }
+
+  .cp-pdc-card dt {
+    font-size: 12px;
+  }
+
+  .cp-pdc-card .cp-hitl-actions {
+    display: flex;
+    width: 100%;
+    flex-wrap: wrap;
+    align-items: stretch;
+    margin: 0;
+  }
+
+  .cp-pdc-card .cp-hitl-btn {
+    flex: 1 1 5em;
+    font-size: 14px;
+  }
+
+  .cp-pdc-card button,
+  .cp-pdc-card .cp-cfg-card__link,
+  .cp-pdc-card input:not([type="checkbox"]) {
+    min-height: 44px;
+    max-width: 100%;
+    white-space: normal;
   }
 }
 

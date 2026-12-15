@@ -245,7 +245,7 @@ async def propose_resource_change_tool(
     if decision.kind in ("hitl", "confirm_phrase"):
         diff_fields = [
             {"label": k, "before": "—", "after": summarize_value(v)}
-            for k, v in list(dumped_params.items())[:6]
+            for k, v in dumped_params.items()
         ]
         title = f"{res_kind.kind}.{op_spec.name}"
         summary_text = op_spec.description or f"变更资源 {res_kind.kind} ({op_spec.name})"

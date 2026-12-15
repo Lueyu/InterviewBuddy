@@ -308,3 +308,27 @@ test("undo needs explicit success and both receipt types retain their undone sta
     assert.doesNotMatch(collectText(view.toJSON()), /已批准执行/);
   }
 });
+
+test("study approval shows one complete review of approved fields, including legacy missing or truncated previews", async (t) => {
+  setupEnv(t);
+  const longText = "批准前需要看到最后一行。".repeat(42) + "最终验收";
+  for (const [kind, op, params, expected] of [
+    ["plan_task", "create", { title: "重放练习", kind: "PRACTICE", due_in_days: 0, est_minutes: 25, acceptance: longText },
+      ["新增学习任务", "练习", "25 分钟", "批准当天", "验收标准"]],
+    ["note", "propose", { title: "重放练习", body_markdown: longText, tags: ["边界", "幂等"] },
+      ["保存学习笔记", "正文", "边界、幂等"]],
+  ]) {
+    const diff = [{ label: "title", before: "—", after: params.title }];
+    const proposal = { invocation_id: 29, status: "PENDING_APPROVAL", title: kind + "." + op, tool_name: "propose_resource_change",
+      risk_tier: "T2", idempotency_key: "hidden-client-token", arguments: { kind, op, params: { ...params, ignored: "private marker" } },
+      preview_fields: diff, diff_fields: diff, revision: 1 };
+    let view;
+    await act(async () => { view = create(h(MemoryRouter, null, h(PolicyDecisionCard, { proposal }))); });
+    const content = collectText(view.toJSON());
+    for (const text of [...expected, longText, "待你确认", "批准执行"]) assert.ok(content.includes(text), text);
+    assert.equal(content.split(params.title).length, 2);
+    assert.doesNotMatch(content, /IDEM|PRACTICE|T2|private marker|hidden-client-token|body_markdown|plan_task|note\.propose/);
+    assert.equal(view.root.findByType("section").props["data-risk-tier"], "T2");
+    assert.equal(view.root.findAllByType("button").length, 2);
+  }
+});

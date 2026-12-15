@@ -443,7 +443,7 @@ STUDY_PLUGIN = CapabilityPlugin(
         ),
         ResourceKind(
             kind="plan_task",
-            description="每日学习计划与专项任务（T1 支持创建、更新、完成与撤销）。",
+            description="每日学习计划与专项任务。创建需审批，更新和完成可直接执行，支持撤销。",
             item_model=PlanTaskItemModel,
             list_handler=list_plan_tasks,
             get_handler=get_plan_task,

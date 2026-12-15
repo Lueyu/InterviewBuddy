@@ -122,6 +122,11 @@ def agent_tools_prompt(
         base = _AGENT_REACT_GUIDANCE_EN if is_en else _AGENT_REACT_GUIDANCE_ZH
     else:
         base = _AGENT_REACT_GUIDANCE_NO_PROJECT_EN if is_en else _AGENT_REACT_GUIDANCE_NO_PROJECT_ZH
+    base += (
+        "\nUse plain language for action status. Do not repeat raw tool names, enum values or IDs. For a pending write say it needs approval on the card."
+        if is_en else
+        "\n向用户说明操作时用日常用语，不复述工具名、状态码、内部编号或枚举。待审批时说尚未写入，请核对卡片后点「批准执行」。"
+    )
     if include_web_search_tools:
         extra = (
             "\n5) External web lookup (`web_search`): allowed for public documentation/repos when local evidence is insufficient."
