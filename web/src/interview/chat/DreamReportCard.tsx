@@ -129,6 +129,17 @@ const CARD_STYLES = `
   box-sizing: border-box;
   overflow-wrap: anywhere;
 }
+.ib-dream-card--quiet {
+  padding-block: 7px;
+  gap: 5px;
+}
+.ib-dream-card--quiet .ib-dream-card__summary {
+  flex: 1 1 10rem;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 3px 16px;
+}
 .ib-dream-card__head {
   display: flex;
   flex-wrap: wrap;
@@ -326,6 +337,12 @@ export function DreamReportCard({
   const retestDrafts = activeReport?.pregenerated_retest_drafts || [];
   const podcast = activeReport?.pregenerated_podcast_script || null;
 
+  const noChanges = activeReport?.status === "completed" && activeReport.consolidated_count === 0 &&
+    activeReport.contradictions_linked === 0 && activeReport.delivery_habits_updated === 0 &&
+    !activeReport.budget_exhausted && !activeReport.agent_md_updated &&
+    !activeReport.tool_invocation_id && !activeReport.tool_proposal && !activeReport.proposed_items?.length &&
+    !retestDrafts.length && !podcast;
+
   const skipLabel = (code?: string | null) => {
     switch (code) {
       case "BYOK_REQUIRED":
@@ -348,12 +365,19 @@ export function DreamReportCard({
   };
 
   return (
-    <section className="ib-dream-card" aria-label={copy("梦境晨报", "Dream Morning Report")}>
+    <section className={noChanges ? "ib-dream-card ib-dream-card--quiet" : "ib-dream-card"} aria-label={copy("梦境晨报", "Dream Morning Report")}>
       <style>{CARD_STYLES}</style>
       <header className="ib-dream-card__head">
-        <div>
-          <strong>{copy("梦境晨报", "Dream Morning Report")}</strong>
-          {activeReport?.date_shanghai ? <small> · {activeReport.date_shanghai}</small> : null}
+        <div className="ib-dream-card__summary">
+          <span>
+            <strong>{copy("梦境晨报", "Dream Morning Report")}</strong>
+            {activeReport?.date_shanghai ? <small> · {activeReport.date_shanghai}</small> : null}
+          </span>
+          {noChanges && (
+            <small>
+              {copy("无变更", "No memory changes")} · {used.toLocaleString("en-US")} / {budget.toLocaleString("en-US")} tokens
+            </small>
+          )}
         </div>
         <div className="ib-dream-card__head">
           {activeReport?.budget_exhausted ? (
@@ -383,36 +407,40 @@ export function DreamReportCard({
 
       {activeReport && activeReport.status === "completed" ? (
         <>
-          <div className="ib-dream-card__stats">
-            <div className="ib-dream-card__stat">
-              <small>{copy("合并与清理", "Maintenance")}</small>
-              <div><strong>{activeReport.consolidated_count}</strong></div>
-            </div>
-            <div className="ib-dream-card__stat">
-              <small>{copy("冲突关联", "Contradictions")}</small>
-              <div><strong>{activeReport.contradictions_linked}</strong></div>
-            </div>
-            <div className="ib-dream-card__stat">
-              <small>{copy("表达习惯", "Habits Updated")}</small>
-              <div><strong>{activeReport.delivery_habits_updated}</strong></div>
-            </div>
-            <div className="ib-dream-card__stat">
-              <small>{copy("待确认", "Pending")}</small>
-              <div><strong>{pending}</strong></div>
-            </div>
-          </div>
+          {!noChanges && (
+            <>
+              <div className="ib-dream-card__stats">
+                <div className="ib-dream-card__stat">
+                  <small>{copy("合并与清理", "Maintenance")}</small>
+                  <div><strong>{activeReport.consolidated_count}</strong></div>
+                </div>
+                <div className="ib-dream-card__stat">
+                  <small>{copy("冲突关联", "Contradictions")}</small>
+                  <div><strong>{activeReport.contradictions_linked}</strong></div>
+                </div>
+                <div className="ib-dream-card__stat">
+                  <small>{copy("表达习惯", "Habits Updated")}</small>
+                  <div><strong>{activeReport.delivery_habits_updated}</strong></div>
+                </div>
+                <div className="ib-dream-card__stat">
+                  <small>{copy("待确认", "Pending")}</small>
+                  <div><strong>{pending}</strong></div>
+                </div>
+              </div>
 
-          <div className="ib-dream-card__section">
-            <div className="ib-dream-card__head">
-              <small>{copy("本次用量 / 上限", "Tokens / Token Budget")}</small>
-              <small>
-                {used.toLocaleString("en-US")} / {budget.toLocaleString("en-US")} ({pct > 0 && pct < 1 ? "<1%" : `${Math.floor(pct)}%`})
-              </small>
-            </div>
-            <div className="ib-dream-card__meter" role="progressbar" aria-label={copy("本次用量 / 上限", "Tokens / Token budget")} aria-valuenow={Math.min(budget, used)} aria-valuemin={0} aria-valuemax={budget}>
-              <div className="ib-dream-card__meter-fill" style={{ width: `${pct}%` }} />
-            </div>
-          </div>
+              <div className="ib-dream-card__section">
+                <div className="ib-dream-card__head">
+                  <small>{copy("本次用量 / 上限", "Tokens / Token Budget")}</small>
+                  <small>
+                    {used.toLocaleString("en-US")} / {budget.toLocaleString("en-US")} ({pct > 0 && pct < 1 ? "<1%" : `${Math.floor(pct)}%`})
+                  </small>
+                </div>
+                <div className="ib-dream-card__meter" role="progressbar" aria-label={copy("本次用量 / 上限", "Tokens / Token budget")} aria-valuenow={Math.min(budget, used)} aria-valuemin={0} aria-valuemax={budget}>
+                  <div className="ib-dream-card__meter-fill" style={{ width: `${pct}%` }} />
+                </div>
+              </div>
+            </>
+          )}
 
           {activeReport.tool_invocation_id && !effectiveProposal ? (
             <small role="status">{copy("无法核实审批状态，请刷新后再试。", "Could not verify the approval status. Refresh to retry.")}</small>

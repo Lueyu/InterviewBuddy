@@ -145,7 +145,12 @@ test("LongTermMemorySection renders Legacy Noise Cleanup banner, SUPERSEDE trail
   });
 
   const text = collectText(view.toJSON());
-  assert.match(text, /发现 1 条历史低价值噪音记忆/);
+  assert.match(text, /可归档 1 条/);
+  const archive = view.root.findByProps({ "data-testid": "ltm-noise-cleanup-banner" });
+  assert.equal(archive.type, "details");
+  assert.equal(Boolean(archive.props.open), false);
+  assert.match(collectText(archive), /已从对话检索中排除/);
+  assert.equal(view.root.findByProps({ "data-testid": "ltm-filter-all" }).props["aria-pressed"], true);
   assert.match(text, /已更新演进/);
   assert.match(text, /不知道 Harness 拦截空召回后具体做哪些步骤/);
   assert.match(text, /能力与短板/);

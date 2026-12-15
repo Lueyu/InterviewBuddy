@@ -191,6 +191,29 @@ test("DreamReportCard fetches latest report, renders BYOK_REQUIRED skip, and use
   assert.match(source, /max-width:\s*100%|390px|480px/);
 });
 
+test("an idle report keeps its date, usage and draft explanation in a compact summary", async () => {
+  setLocale("zh-CN");
+  const idle = {
+    run_id: "quiet", date_shanghai: "2026-12-15", status: "completed",
+    tokens_used: 23, nightly_token_budget: 700, draft_status: "no_evidence",
+    consolidated_count: 0, contradictions_linked: 0, delivery_habits_updated: 0,
+  };
+  const render = (report) => h(MemoryRouter, null, h(DreamReportCard, { report }));
+  let view;
+  await act(async () => { view = create(render(idle)); });
+  const text = collectText(view.toJSON());
+  assert.match(text, /2026-12-15/);
+  assert.match(text, /无变更.*23.*700/);
+  assert.match(text, /没有可用的项目/);
+  assert.doesNotMatch(text, /合并与清理|冲突关联|待确认/);
+  for (const change of [{ contradictions_linked: 1 }, { budget_exhausted: true }, { tool_invocation_id: 42 }]) {
+    await act(async () => view.update(render({ ...idle, ...change })));
+    assert.match(collectText(view.toJSON()), /冲突关联/);
+    assert.doesNotMatch(collectText(view.toJSON()), /无变更/);
+  }
+  await act(async () => view.unmount());
+});
+
 test("Only the outstanding batch is shown and a new report replaces the previous receipt", async (t) => {
   setLocale("zh-CN");
   const report = (id) => ({

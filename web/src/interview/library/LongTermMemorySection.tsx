@@ -214,7 +214,7 @@ export default function LongTermMemorySection() {
       const ids = legacyNoiseItems.map((it) => it.id);
       const res = await api.post<{ archived_count: number }>("/memory/cleanup-noise", { ids });
       if (!Number.isInteger(res?.archived_count)) throw new Error("未收到归档结果，请刷新后核对。");
-      setNotice(`已归档 ${res.archived_count} 条历史低价值噪音记忆。`);
+      setNotice(`已归档 ${res.archived_count} 条历史记录。`);
       resource.reload();
     });
   }
@@ -324,7 +324,6 @@ export default function LongTermMemorySection() {
       />
       <PageTitle
         title="长期记忆"
-        intro="后续对话可引用这些记忆。置顶内容会优先保留。"
       >
         <button
           type="button"
@@ -339,27 +338,26 @@ export default function LongTermMemorySection() {
         </button>
       </PageTitle>
 
-      <div className="cp-ltm-banner-meta" role="note">
-        <span className="cp-ltm-budget-pill cp-tabular">
+      <div className="cp-ltm-banner-meta">
+        <span className="cp-ltm-budget-pill" role="note">
           {coreBudget
-            ? `核心置顶额度 ${coreBudget.used_tokens} / ${coreBudget.limit_tokens} tokens`
-            : `核心置顶 ${coreCount} 条`}
+            ? `优先引用置顶 · ${coreBudget.used_tokens} / ${coreBudget.limit_tokens} tokens`
+            : `优先引用置顶 · ${coreCount} 条`}
         </span>
         {canInspectPrompt && <ButtonLink to="/chat?memory=1">查看 Prompt 透视</ButtonLink>}
-      </div>
-
-      <DreamReportCard onMutated={() => {
-        setNotice("");
-        resource.reload();
-      }} />
-
-      {legacyNoiseItems.length > 0 && (
-        <section className="cp-ltm-noise-banner" data-testid="ltm-noise-cleanup-banner" role="region" aria-label="历史低价值记忆清理">
-          <div className="cp-ltm-noise-head">
-            <div>
-              <strong>{`发现 ${legacyNoiseItems.length} 条历史低价值噪音记忆（活动流水账 / 空白反馈 / README 照搬）`}</strong>
-              <p>已自动从对话召回中降权滤除，建议一键归档保持长期记忆高信噪比。</p>
-            </div>
+        {legacyNoiseItems.length > 0 && (
+          <details className="cp-ltm-noise-banner" data-testid="ltm-noise-cleanup-banner">
+            <summary>可归档 {legacyNoiseItems.length} 条</summary>
+            <p>这些记录已从对话检索中排除。归档前可先核对内容。</p>
+            <ul className="cp-ltm-noise-list">
+              {legacyNoiseItems.map((item) => (
+                <li key={item.id} className="cp-ltm-noise-row">
+                  <span className="cp-ltm-type-badge">{mtypeLabel(item.mtype)}</span>
+                  <span>{item.content}</span>
+                  {item.noise_reason && <small>{item.noise_reason === "policy_override_rejected" ? "含有不应写入记忆的指令" : item.noise_reason}</small>}
+                </li>
+              ))}
+            </ul>
             <button
               type="button"
               className="ial-button ial-primary"
@@ -367,41 +365,38 @@ export default function LongTermMemorySection() {
               disabled={action.busy}
               onClick={handleArchiveLegacyNoise}
             >
-              {`一键归档 (${legacyNoiseItems.length})`}
+              {`归档全部 ${legacyNoiseItems.length} 条`}
             </button>
-          </div>
-          <ul className="cp-ltm-noise-list">
-            {legacyNoiseItems.slice(0, 6).map((item) => (
-              <li key={item.id} className="cp-ltm-noise-row">
-                <span className="cp-ltm-type-badge">{mtypeLabel(item.mtype)}</span>
-                <span>{item.content.slice(0, 90)}</span>
-                {item.noise_reason && <small>{item.noise_reason === "policy_override_rejected" ? "含有不应写入记忆的指令" : item.noise_reason}</small>}
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
+          </details>
+        )}
+      </div>
+
+      <DreamReportCard onMutated={() => {
+        setNotice("");
+        resource.reload();
+      }} />
 
       <section className="ial-panel">
-        <div className="cp-ltm-filter-row" role="tablist" aria-label="长期记忆分类筛选">
-          {CATEGORIES.map((cat) => {
-            const count = durableItems.filter((item) => matchesCategory(item, cat.id)).length;
-            const active = category === cat.id;
-            return (
-              <button
-                key={cat.id}
-                type="button"
-                role="tab"
-                aria-selected={active}
-                data-testid={`ltm-filter-${cat.id}`}
-                className={`cp-filter-pill${active ? " is-active" : ""}`}
-                onClick={() => setCategory(cat.id)}
-              >
-                <span>{cat.label}</span>
-                <small className="cp-tabular">{count}</small>
-              </button>
-            );
-          })}
+        <div className="cp-ltm-filter-row">
+          <div className="cp-ltm-filters" role="group" aria-label="长期记忆分类筛选">
+            {CATEGORIES.map((cat) => {
+              const count = durableItems.filter((item) => matchesCategory(item, cat.id)).length;
+              const active = category === cat.id;
+              return (
+                <button
+                  key={cat.id}
+                  type="button"
+                  aria-pressed={active}
+                  data-testid={`ltm-filter-${cat.id}`}
+                  className={`cp-filter-pill${active ? " is-active" : ""}`}
+                  onClick={() => setCategory(cat.id)}
+                >
+                  <span>{cat.label}</span>
+                  <small className="cp-tabular">{count}</small>
+                </button>
+              );
+            })}
+          </div>
           <span className="ial-spacer" />
           <Search value={query} onChange={setQuery} placeholder="搜索记忆内容" />
         </div>
