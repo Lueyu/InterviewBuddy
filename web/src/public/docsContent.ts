@@ -44,6 +44,7 @@ export interface DocGuide {
   slug: DocSlug;
   order: string;
   shortTitle: LocalizedText;
+  tab: LocalizedText;
   title: LocalizedText;
   lead: LocalizedText;
   sections: DocSection[];
@@ -60,6 +61,7 @@ export const DOC_GUIDES: ReadonlyArray<DocGuide> = [
   {
     slug: 'quickstart',
     order: '01',
+    tab: { zh: '入门', en: 'Start' },
     shortTitle: {
       zh: '快速入门',
       en: 'Quick start',
@@ -155,6 +157,7 @@ export const DOC_GUIDES: ReadonlyArray<DocGuide> = [
   {
     slug: 'cli-edge',
     order: '02',
+    tab: { zh: '命令', en: 'CLI' },
     shortTitle: {
       zh: '命令行与设备',
       en: 'CLI and devices',
@@ -310,6 +313,7 @@ export const DOC_GUIDES: ReadonlyArray<DocGuide> = [
   {
     slug: 'feynman-loop',
     order: '03',
+    tab: { zh: '练习', en: 'Study' },
     shortTitle: {
       zh: '练习与复测',
       en: 'Practice and retests',
@@ -398,6 +402,7 @@ export const DOC_GUIDES: ReadonlyArray<DocGuide> = [
   {
     slug: 'local-plugins',
     order: '04',
+    tab: { zh: '能力', en: 'Tools' },
     shortTitle: {
       zh: '能力与插件',
       en: 'Features and plugins',
@@ -529,6 +534,7 @@ export const DOC_GUIDES: ReadonlyArray<DocGuide> = [
   {
     slug: 'selfhost-byok',
     order: '05',
+    tab: { zh: '部署', en: 'Host' },
     shortTitle: {
       zh: '自托管与模型',
       en: 'Self-hosting and models',

@@ -71,6 +71,19 @@
   color: #F2EFE9;
 }
 
+@media (max-width: 480px) {
+  .ib-os-terminal-bar {
+    gap: 4px;
+    padding: 5px;
+  }
+  .ib-os-tab-extra {
+    display: none;
+  }
+  .ib-os-tab-btn, .ib-os-copy-btn {
+    padding-inline: 5px;
+  }
+}
+
 @media (max-width: 768px), (pointer: coarse) {
   .ib-os-tab-btn,
   .ib-os-copy-btn {

@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useNavigationType, useParams } from 'react-router-dom';
+import { useDialogFocusTrap } from '../interview/kit/useDialogFocusTrap';
 import { useLocale } from '../i18n';
 import { DOC_GUIDES, searchDocsCatalog, type DocGuide, type LocalizedText } from './docsContent';
 import { EdgeCloudArchDiagram, SearchIcon } from './EditorialArtwork';
@@ -30,52 +31,72 @@ export default function DocsCenterPage() {
   const [query, setQuery] = useState('');
   const [selectedHitIdx, setSelectedHitIdx] = useState(0);
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const searchPanelRef = useRef<HTMLDivElement>(null);
+  const skipRestoreRef = useRef(false);
+  const articleRef = useRef<HTMLElement>(null);
+  const location = useLocation();
+  const navigation = useNavigationType();
+
+  useDialogFocusTrap({
+    open: searchOpen,
+    containerRef: searchPanelRef,
+    initialFocusRef: searchInputRef,
+    skipRestoreRef,
+    onClose: () => setSearchOpen(false),
+  });
+
+  useEffect(() => {
+    const section = activeGuide.sections.find((item) => '#' + item.id === location.hash);
+    if (section) {
+      const target = articleRef.current?.querySelector<HTMLElement>('#' + section.id);
+      target?.focus({ preventScroll: true });
+      target?.scrollIntoView({ block: 'start' });
+    } else if (navigation !== 'POP') {
+      articleRef.current?.scrollIntoView({ block: 'start' });
+    }
+  }, [activeGuide, location.hash, location.key, navigation]);
 
   const hits = useMemo(() => searchDocsCatalog(query, english), [query, english]);
 
   useEffect(() => {
     setSelectedHitIdx(0);
-  }, [query, searchOpen]);
+  }, [query, searchOpen, english]);
 
   useEffect(() => {
-    if (searchOpen) {
-      searchInputRef.current?.focus();
-    }
-  }, [searchOpen]);
+    searchPanelRef.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' });
+  }, [selectedHitIdx, query]);
 
   useEffect(() => {
     if (typeof window === 'undefined' || typeof window.addEventListener !== 'function') return;
     const onKeyDown = (event: KeyboardEvent) => {
-      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+      if (!event.isComposing && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
         event.preventDefault();
         setSearchOpen((prev) => !prev);
         return;
       }
-      if (event.key === 'Escape' && searchOpen) {
-        event.preventDefault();
-        setSearchOpen(false);
-      }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [searchOpen]);
+  }, []);
 
   const selectSearchHit = (index: number) => {
     const hit = hits[index];
     if (!hit) return;
+    skipRestoreRef.current = true;
     setSearchOpen(false);
     setQuery('');
     navigate(`/docs/${hit.slug}#${hit.sectionId}`);
   };
 
   const handleModalKeyDown = (event: React.KeyboardEvent) => {
+    if (event.nativeEvent?.isComposing || event.keyCode === 229 || event.defaultPrevented) return;
     if (event.key === 'ArrowDown') {
       event.preventDefault();
       setSelectedHitIdx((prev) => (hits.length ? (prev + 1) % hits.length : 0));
     } else if (event.key === 'ArrowUp') {
       event.preventDefault();
       setSelectedHitIdx((prev) => (hits.length ? (prev - 1 + hits.length) % hits.length : 0));
-    } else if (event.key === 'Enter') {
+    } else if (event.key === 'Enter' && (!event.target || event.target === searchInputRef.current)) {
       event.preventDefault();
       selectSearchHit(selectedHitIdx);
     } else if (event.key === 'Escape') {
@@ -110,6 +131,7 @@ export default function DocsCenterPage() {
                 key={guide.slug}
                 to={`/docs/${guide.slug}`}
                 data-testid={`ib-docs-nav-${guide.slug}`}
+                aria-current={active ? 'page' : undefined}
                 className={`ib-docs-nav-item ${active ? 'is-active' : ''}`}
               >
                 <span>{pick(guide.shortTitle)}</span>
@@ -124,42 +146,35 @@ export default function DocsCenterPage() {
           </div>
         </aside>
 
-        {/* Center Column: Prose + Mobile Chapter Rail */}
-        <main className="ib-docs-article">
-          {/* Mobile / Tablet Compact Chapter Switcher + Search Pill */}
-          <div className="ib-docs-mobile-bar">
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
-              <span style={{ fontSize: '12.5px', fontWeight: 500, color: 'var(--text-muted)' }}>
-                {pick(activeGuide.shortTitle)}
-              </span>
-              <button
-                type="button"
-                className="ib-ed-locale-btn"
-                onClick={() => setSearchOpen(true)}
+        <main ref={articleRef} className="ib-docs-article">
+          <nav className="ib-docs-mobile-bar" aria-label={text('文档目录', 'Documentation guides')}>
+            {DOC_GUIDES.map((guide) => (
+              <Link
+                key={guide.slug}
+                to={`/docs/${guide.slug}`}
+                className={`ib-ed-scrub-pill ${guide.slug === activeGuide.slug ? 'is-active' : ''}`}
+                aria-current={guide.slug === activeGuide.slug ? 'page' : undefined}
+                aria-label={pick(guide.shortTitle)}
               >
-                <SearchIcon size={12} />
-                <span>{text('搜索文档', 'Search docs')}</span>
-              </button>
-            </div>
-            <div className="ib-docs-mobile-pills">
-              {DOC_GUIDES.map((guide) => (
-                <Link
-                  key={guide.slug}
-                  to={`/docs/${guide.slug}`}
-                  className={`ib-ed-scrub-pill ${guide.slug === activeGuide.slug ? 'is-active' : ''}`}
-                  style={{ textDecoration: 'none' }}
-                >
-                  {guide.order} · {pick(guide.shortTitle)}
-                </Link>
-              ))}
-            </div>
-          </div>
+                {pick(guide.tab)}
+              </Link>
+            ))}
+            <button
+              type="button"
+              className="ib-ed-locale-btn"
+              aria-label={text('搜索文档', 'Search docs')}
+              onClick={() => setSearchOpen(true)}
+            >
+              <SearchIcon size={16} />
+              <span>{text('搜索文档', 'Search docs')}</span>
+            </button>
+          </nav>
 
           <h1>{pick(activeGuide.title)}</h1>
           <p className="ib-docs-lead">{pick(activeGuide.lead)}</p>
 
           {activeGuide.sections.map((sec) => (
-            <section key={sec.id} id={sec.id} className="ib-docs-section">
+            <section key={sec.id} id={sec.id} tabIndex={-1} className="ib-docs-section">
               <h2>{pick(sec.heading)}</h2>
               {sec.paragraphs.map((p, idx) => (
                 <p key={idx}>{pick(p)}</p>
@@ -278,6 +293,7 @@ export default function DocsCenterPage() {
           }}
         >
           <div
+            ref={searchPanelRef}
             className="ib-cmdk-modal"
             role="dialog"
             aria-modal="true"
@@ -290,6 +306,11 @@ export default function DocsCenterPage() {
               <input
                 ref={searchInputRef}
                 type="text"
+                role="combobox"
+                aria-label={text('搜索文档', 'Search docs')}
+                aria-controls="doc-search-options"
+                aria-expanded={true}
+                aria-activedescendant={hits.length ? `doc-option-${selectedHitIdx}` : undefined}
                 value={query}
                 data-testid="ib-docs-cmdk-input"
                 className="ib-cmdk-input"
@@ -301,6 +322,7 @@ export default function DocsCenterPage() {
               />
               <button
                 type="button"
+                aria-label={text('关闭搜索', 'Close search')}
                 className="ib-cmdk-esc"
                 data-testid="ib-docs-cmdk-esc"
                 onClick={() => setSearchOpen(false)}
@@ -309,7 +331,7 @@ export default function DocsCenterPage() {
               </button>
             </div>
 
-            <div className="ib-cmdk-results" role="listbox" data-testid="ib-docs-cmdk-results">
+            <div id="doc-search-options" className="ib-cmdk-results" role="listbox" aria-label={text('搜索结果', 'Results')} data-testid="ib-docs-cmdk-results">
               {hits.length === 0 ? (
                 <div style={{ padding: '18px 14px', fontSize: '13px', color: 'var(--text-muted)' }}>
                   {text('未匹配到相关文档章节，请尝试其他关键词。', 'No matching guide sections found.')}
@@ -320,7 +342,9 @@ export default function DocsCenterPage() {
                     key={`${hit.slug}:${hit.sectionId}`}
                     type="button"
                     role="option"
-                    aria-selected={idx === selectedHitIdx}
+                    id={`doc-option-${idx}`}
+                      tabIndex={-1}
+                      aria-selected={idx === selectedHitIdx}
                     data-testid={`ib-docs-cmdk-hit-${idx}`}
                     className={`ib-cmdk-item ${idx === selectedHitIdx ? 'is-selected' : ''}`}
                     onMouseEnter={() => setSelectedHitIdx(idx)}

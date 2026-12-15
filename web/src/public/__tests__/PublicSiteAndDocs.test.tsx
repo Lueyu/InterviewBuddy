@@ -584,9 +584,15 @@ export function runPublicSiteAndDocsSuite({ test, assert }: TestHarness): void {
       act(() => dispatchKeyDown({ key: 'k', ctrlKey: true }));
       const modal = renderer.root.findByProps({ 'data-testid': 'ib-docs-cmdk-modal' });
       assert.equal(renderer.root.findByProps({ 'data-testid': 'ib-docs-cmdk-hit-0' }).props['aria-selected'], true);
+      const input = renderer.root.findByProps({ 'data-testid': 'ib-docs-cmdk-input' });
+      assert.equal(input.props['aria-activedescendant'], 'doc-option-0');
+      act(() => modal.props.onKeyDown({ key: 'Enter', nativeEvent: { isComposing: true } }));
+      act(() => modal.props.onKeyDown({ key: 'Enter', keyCode: 229 }));
+      assert.ok(renderer.root.findByProps({ 'data-testid': 'ib-docs-cmdk-input' }));
 
       act(() => modal.props.onKeyDown({ key: 'ArrowDown', preventDefault: () => {} }));
       assert.equal(renderer.root.findByProps({ 'data-testid': 'ib-docs-cmdk-hit-1' }).props['aria-selected'], true);
+      assert.equal(input.props['aria-activedescendant'], 'doc-option-1');
 
       act(() => modal.props.onKeyDown({ key: 'ArrowUp', preventDefault: () => {} }));
       assert.equal(renderer.root.findByProps({ 'data-testid': 'ib-docs-cmdk-hit-0' }).props['aria-selected'], true);
