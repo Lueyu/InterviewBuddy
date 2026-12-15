@@ -1,9 +1,9 @@
 """Podcast catalog visibility and short transactions for library structure."""
 
-from contextlib import suppress
-from datetime import datetime, timezone
 import hashlib
 import json
+from contextlib import suppress
+from datetime import datetime, timezone
 from html import escape
 from string import ascii_uppercase
 
@@ -11,7 +11,12 @@ from fastapi import HTTPException
 from sqlalchemy import case, delete, func, or_, select, tuple_, update
 from sqlalchemy.orm import lazyload
 
-from app.models import Event, Question, Workspace
+from app.domains.assessment.versions import BLANK_PLACEHOLDER_RE
+from app.domains.bank.experienced_pack import list_installed_pack
+from app.domains.bank.practice import bank_list_question_clause, is_shared_public_bank_allowed
+from app.domains.learning.exposure import EVENT_KIND
+from app.domains.study.answer_guides import current_reference
+from app.models import Event, Question, Skill, Workspace
 from app.models.podcast import (
     EpisodeStatus,
     PodcastEpisode,
@@ -20,10 +25,7 @@ from app.models.podcast import (
     PodcastPlaylistEpisode,
     PodcastSource,
 )
-from app.domains.study.answer_guides import current_reference
-from app.domains.bank.practice import bank_list_question_clause, is_shared_public_bank_allowed
-from app.domains.bank.experienced_pack import list_installed_pack
-from app.domains.learning.exposure import EVENT_KIND
+from app.models.question import SOURCE_GENERATED
 from app.platform.storage import get_object_store
 
 
@@ -40,23 +42,58 @@ async def source_filters(session, workspace_id):
     )
 
 
+def podcast_caption(title: str) -> str:
+    def blank(match):
+        index = match.group(1)
+        return f"＿＿（{int(index) + 1}）" if len(index) < 7 else "＿＿"
+
+    return BLANK_PLACEHOLDER_RE.sub(blank, title)
+
+
+def _topic(source):
+    return case(
+        (source.source_type == SOURCE_GENERATED, func.coalesce(Skill.name, "面试练习")),
+        else_=source.topic,
+    ).label("topic")
+
+
+def episode_topic(workspace_id):
+    # Keep the frozen version hash and source text intact. Resolve display names
+    # from the public skill catalog through the original visible question only.
+    return (
+        select(_topic(PodcastSource))
+        .select_from(Question)
+        .outerjoin(Skill, Skill.id == Question.skill_id)
+        .where(
+            Question.id == PodcastSource.question_id,
+            or_(Question.workspace_id == workspace_id, Question.workspace_id.is_(None)),
+        )
+        .correlate(PodcastSource)
+        .scalar_subquery()
+        .label("topic")
+    )
+
+
 async def list_sources(session, workspace_id, query, limit, offset):
-    statement = select(Question.id, Question.short_code, Question.title, Question.topic).where(
-        *await source_filters(session, workspace_id),
+    statement = (
+        select(Question.id, Question.short_code, Question.title, _topic(Question))
+        .outerjoin(Skill, Skill.id == Question.skill_id)
+        .where(*await source_filters(session, workspace_id))
     )
     if query := query.strip():
         statement = statement.where(
             or_(
                 Question.title.icontains(query, autoescape=True),
                 Question.short_code.icontains(query, autoescape=True),
-                Question.topic.icontains(query, autoescape=True),
+                _topic(Question).icontains(query, autoescape=True),
             )
         )
     total = await session.scalar(select(func.count()).select_from(statement.subquery()))
     rows = await session.execute(statement.order_by(Question.id).offset(offset).limit(limit))
     return {
         "items": [
-            {"id": row.id, "question_code": row.short_code, "title": row.title, "topic": row.topic} for row in rows
+            {"id": row.id, "question_code": row.short_code, "title": podcast_caption(row.title), "topic": row.topic}
+            for row in rows
         ],
         "total": total,
     }
@@ -206,8 +243,8 @@ def episode_payload(episode, question_id, question_code, topic, title, language)
         "source_id": episode.source_id,
         "question_id": question_id,
         "question_code": question_code,
-        "title": title,
-        "topic": topic,
+        "title": podcast_caption(title),
+        "topic": topic or "面试练习",
         "language": language,
         "part": episode.part,
         "status": episode.status,
@@ -243,7 +280,7 @@ def episode_rows(workspace_id):
             PodcastEpisode,
             PodcastSource.question_id,
             PodcastSource.question_code,
-            PodcastSource.topic,
+            episode_topic(workspace_id),
             title,
             PodcastSource.language,
         )

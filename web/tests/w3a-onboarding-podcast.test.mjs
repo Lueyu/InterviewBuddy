@@ -259,11 +259,12 @@ test("EpisodeList renders expired audio badge and podcastApi.regenerateStream po
 
   const fullText = textContent(renderer.toJSON());
   assert.match(fullText, /音频已过期/);
+  assert.doesNotMatch(fullText, /Q-77/);
   assert.match(fullText, /一键重新生成/);
 
-  // Ensure <small> structure compatibility for podcast-library.test.mjs
+  // Keep the topic and language readable without the internal source identifier.
   const smallTexts = renderer.root.findAllByType("small").map((node) => node.children.at(-1));
-  assert.deepEqual(smallTexts, ["Q-77 · RAG · 中文"]);
+  assert.deepEqual(smallTexts, ["RAG · 中文"]);
 
   const regenBtn = renderer.root
     .findAllByType("button")

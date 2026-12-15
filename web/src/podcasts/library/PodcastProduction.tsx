@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { podcastApi, type PodcastEpisode } from "../../api/podcasts";
 import type { StartPodcastPlayback } from "../podcastQueue";
 import { canPreview, episodeLanguageLabel, episodeStatus, errorDetail, readyEpisodes } from "./model";
@@ -9,7 +9,7 @@ type PreviewState =
   | { kind: "script"; title: string; script: string }
   | { kind: "error"; message: string };
 
-export function PodcastScript({ episode }: { episode: PodcastEpisode }) {
+export function PodcastScript({ episode, onReady }: { episode: PodcastEpisode; onReady?: (ok: boolean) => void }) {
   const [attempt, setAttempt] = useState(0);
   const [preview, setPreview] = useState<PreviewState>({ kind: "loading" });
 
@@ -27,6 +27,10 @@ export function PodcastScript({ episode }: { episode: PodcastEpisode }) {
       current = false;
     };
   }, [episode.id, attempt]);
+
+  useEffect(() => {
+    if (preview.kind !== "loading") onReady?.(preview.kind === "script");
+  }, [preview.kind, onReady]);
 
   if (preview.kind === "loading") return <p role="status">正在打开讲稿…</p>;
   if (preview.kind === "error")
@@ -57,6 +61,8 @@ export function PodcastScript({ episode }: { episode: PodcastEpisode }) {
 export function PodcastProduction({
   episodes,
   waiting,
+  audioSetup,
+  onRead,
   missingQuestions,
   busy,
   onBack,
@@ -67,6 +73,8 @@ export function PodcastProduction({
 }: {
   episodes: PodcastEpisode[];
   waiting: boolean;
+  audioSetup?: ReactNode;
+  onRead?: () => void;
   missingQuestions: number;
   busy: boolean;
   onBack: () => void;
@@ -97,14 +105,14 @@ export function PodcastProduction({
     ) || waiting
       ? 2
       : 3;
-  const showPreview = step === 2 || Boolean(preview);
 
-  useEffect(() => {
-    if (previewId && window.matchMedia("(max-width: 900px)").matches) {
+  const showTranscript = useCallback((ok = false) => {
+    if (ok) onRead?.();
+    if (previewPanel.current && window.matchMedia("(max-width: 900px)").matches) {
       previewPanel.current?.scrollIntoView({ block: "start" });
       previewPanel.current?.focus({ preventScroll: true });
     }
-  }, [previewId]);
+  }, [onRead]);
 
   return (
     <>
@@ -112,12 +120,12 @@ export function PodcastProduction({
         title={step === 2 ? "预览讲稿" : "导入结果"}
         sub={
           step === 2
-            ? "逐集检查讲稿，选中要合成的集数。"
+            ? "打开讲稿会记为已查看参考答案。"
             : "已完成的节目可以先听，音频合成失败的节目保留讲稿。"
         }
         back={{ label: "返回节目库", onClick: onBack }}
       >
-        {draftSelection.length > 0 && (
+        {!audioSetup && draftSelection.length > 0 && (
           <button
             type="button"
             className="podlib-button podlib-primary"
@@ -135,12 +143,14 @@ export function PodcastProduction({
           有 {missingQuestions} 道所选题目没有返回制作记录，请检查这些题目是否有参考答案，再试一次。
         </p>
       )}
-      <div className={showPreview ? "podlib-grid podlib-review-grid" : undefined}>
+      <div className={preview ? "podlib-grid podlib-review-grid" : undefined}>
         <section className="podlib-panel" aria-label="制作进度">
           <div className="podlib-panel-head">
             <h2>制作进度</h2>
             <span className="podlib-note" role="status" aria-live="polite">
-              已入库 {ready.length} / {episodes.length} 集
+              {step === 2
+                ? `讲稿就绪 ${episodes.filter(canPreview).length} / ${episodes.length}`
+                : `音频就绪 ${ready.length} / ${episodes.length}`}
             </span>
           </div>
           {waiting && <p role="status">正在加载制作记录…</p>}
@@ -154,7 +164,7 @@ export function PodcastProduction({
                 <div>
                   <strong>{episode.title}</strong>
                   <small>
-                    {[episode.question_code, `第 ${episode.part} 集`, episodeLanguageLabel(episode)]
+                    {[episode.topic, `第 ${episode.part} 集`, episodeLanguageLabel(episode)]
                       .filter(Boolean)
                       .join(" · ")}
                   </small>
@@ -171,13 +181,14 @@ export function PodcastProduction({
                       aria-pressed={preview?.id === episode.id}
                       onClick={(event) => {
                         previewOpener.current = event.currentTarget;
-                        setPreviewId(episode.id);
+                        if (previewId === episode.id) showTranscript();
+                        else setPreviewId(episode.id);
                       }}
                     >
                       {preview?.id === episode.id ? "正在预览" : "预览讲稿"}
                     </button>
                   )}
-                  {episode.status === "draft" && (
+                  {!audioSetup && episode.status === "draft" && (
                     <label className="podlib-check">
                       <input
                         type="checkbox"
@@ -194,7 +205,7 @@ export function PodcastProduction({
                       合成此集
                     </label>
                   )}
-                  {(episode.status === "script_failed" || episode.status === "audio_failed") && (
+                  {(episode.status === "script_failed" || (!audioSetup && episode.status === "audio_failed")) && (
                     <button
                       type="button"
                       className="podlib-button podlib-tint"
@@ -229,35 +240,27 @@ export function PodcastProduction({
               </li>
             ))}
           </ul>
+          {audioSetup}
         </section>
-        {showPreview && (
+        {preview && (
           <section
             ref={previewPanel}
             tabIndex={-1}
             className="podlib-panel podlib-preview"
             aria-label="讲稿预览"
           >
-            {preview && (
-              <button
-                type="button"
-                className="podlib-button podlib-outline podlib-preview-back"
-                onClick={() => {
-                  previewOpener.current?.focus();
-                  setPreviewId(undefined);
-                }}
-              >
-                <PodcastIcon name="back" />
-                返回制作进度
-              </button>
-            )}
-            {preview ? (
-              <PodcastScript key={preview.id} episode={preview} />
-            ) : (
-              <>
-                <h2>讲稿预览</h2>
-                <p className="podlib-note">打开讲稿会记录为已接触该题的答案。</p>
-              </>
-            )}
+            <button
+              type="button"
+              className="podlib-button podlib-outline podlib-preview-back"
+              onClick={() => {
+                previewOpener.current?.focus();
+                setPreviewId(undefined);
+              }}
+            >
+              <PodcastIcon name="back" />
+              返回制作进度
+            </button>
+            <PodcastScript key={preview.id} episode={preview} onReady={showTranscript} />
           </section>
         )}
       </div>

@@ -1448,8 +1448,25 @@
   background: var(--cp-bg-well);
 }
 
-.interview-app .cp-materials-tabs {
-  margin-bottom: 16px;
+.interview-app .ial-page .ial-head:has(.cp-materials-tabs) {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.interview-app .ial-page .ial-head > .cp-materials-tabs {
+  flex: 0 0 auto;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: 2px;
+  padding: 2px;
+}
+
+@media (max-width: 440px) {
+  .interview-app .cp-materials-tabs .cp-segment-tab {
+    padding-inline: clamp(6px, 2vw, 9px);
+  }
 }
 
 .interview-app .cp-segment-tab {

@@ -190,7 +190,7 @@ async def _deliver_material(session, ws, episode_id, field, source):
 async def get_script(episode_id: ResourceId, ws: WorkspaceDep, session: SessionDep, response: Response):
     title, script = await _deliver_material(session, ws, episode_id, PodcastEpisode.script, "podcast_script")
     response.headers.update(PRIVATE_HEADERS)
-    return {"title": title, "script": script}
+    return {"title": library.podcast_caption(title), "script": library.podcast_caption(script)}
 
 
 @router.get("/episodes/{episode_id}/audio", response_class=Response, responses={200: {"content": {"audio/mpeg": {}}}})

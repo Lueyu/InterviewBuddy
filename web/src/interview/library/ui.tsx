@@ -221,13 +221,15 @@ function canonicalResourceKey(path: string | null) {
   return queryKeys.resource(path);
 }
 
-export function useRead<T>(path: string | null, interval = 0) {
+export function useRead<T>(path: string | null, interval: number | ((data?: T) => number | false) = 0) {
   const queryClient = useOptionalQueryClient();
   const query = useAppQuery<T>({
     queryKey: canonicalResourceKey(path),
     queryFn: ({ signal }) => api.get<T>(path!, signal),
     enabled: Boolean(path),
-    refetchInterval: interval > 0 ? interval : false,
+    refetchInterval: typeof interval === "function"
+      ? (query) => interval(query.state.data)
+      : interval > 0 ? interval : false,
   });
 
   const { refetch } = query;

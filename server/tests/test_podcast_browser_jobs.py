@@ -11,7 +11,8 @@ from test_podcasts import content as content
 from test_podcasts import isolated_api_engine as isolated_api_engine
 
 from app.domains.podcast import jobs
-from app.models.podcast import PodcastEpisode
+from app.models import Skill
+from app.models.podcast import PodcastEpisode, PodcastSource
 from app.platform.runtime.local_byok import LOCAL_BYOK_HEADER, get_request_local_byok
 from app.platform.tts import resolve_workspace_tts_config
 
@@ -154,3 +155,30 @@ async def test_shutdown_cancels_but_does_not_release_browser_lease(db_session, t
         assert not await jobs.process_next()
         ep = await db_session.get(PodcastEpisode, eid)
         assert ep.lease_token and ep.error and ep.status == "generating"
+
+
+@pytest.mark.asyncio
+async def test_generated_topics_and_blanks_are_readable_without_rewriting_sources(db_session, test_workspace, content):
+    skill = Skill(key=uuid4().hex, name="记忆管理")
+    db_session.add(skill)
+    await db_session.flush()
+    raw = "通过 {{blank_0}} 存储 {{ blank_1 }}。"
+    q = await question(db_session, test_workspace, title=raw, source_type="GENERATED", skill_id=skill.id)
+    caption = "通过 ＿＿（1） 存储 ＿＿（2）。"
+    async with client(test_workspace) as api:
+        matches = (await api.get(f"{ROOT}/sources", params={"q": "记忆管理"})).json()["items"]
+        row = next(item for item in matches if item["id"] == q.id)
+        assert row["title"] == caption and row["topic"] == skill.name
+        (eid,) = await import_questions(api, q.id)
+        ep = (await library(api))["episodes"][0]
+        assert ep["title"] == caption and ep["topic"] == skill.name
+        assert await jobs.process_next()
+        script = (await api.get(f"{ROOT}/episodes/{eid}/script")).json()
+        assert script["title"] == caption and caption in script["script"]
+        source = await db_session.get(PodcastSource, ep["source_id"])
+        assert source.title == raw and source.topic == q.topic
+        assert await import_questions(api, q.id) == [eid]
+    q.skill_id = None
+    await db_session.flush()
+    await db_session.delete(skill)
+    await db_session.commit()

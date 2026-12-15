@@ -15,7 +15,7 @@ from sqlalchemy import func, or_, select, update
 from app.ai.llm.billing import BudgetPolicyError
 from app.ai.telemetry.diagnostics import record_diagnostic, redact_sensitive_text
 from app.db import SessionLocal
-from app.domains.podcast.library import extend_series_playlists, lock_workspace
+from app.domains.podcast.library import episode_topic, extend_series_playlists, lock_workspace, podcast_caption
 from app.domains.podcast.voice import estimate_tts_metadata
 from app.models.podcast import EpisodeStatus, PodcastEpisode, PodcastSource
 from app.models.system_diagnostic import SystemDiagnostic
@@ -205,7 +205,7 @@ async def _generate_scripts(claim, content):
                 select(
                     PodcastSource.title,
                     PodcastSource.answer,
-                    PodcastSource.topic,
+                    episode_topic(claim.workspace_id),
                     PodcastSource.series,
                     PodcastSource.source_type,
                     PodcastSource.language,
@@ -222,9 +222,9 @@ async def _generate_scripts(claim, content):
         scripts = await content.make_scripts(
             session,
             claim.workspace_id,
-            title=source.title,
+            title=podcast_caption(source.title),
             answer=source.answer,
-            topic=source.topic,
+            topic=source.topic or "面试练习",
             series=source.series,
             source=source.source_type,
             **({"language": source.language} if source.language != "zh" else {}),

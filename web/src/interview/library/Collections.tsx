@@ -1404,33 +1404,30 @@ export function Materials({ initialTab = "notes" }: { initialTab?: "notes" | "po
 
   return (
     <>
-      <PageTitle
-        title="学习资料与播客"
-        intro="在一个入口统一管理复习笔记、多格式参考资料库与通勤播客音频。"
-      />
-
-      <div className="cp-materials-tabs" role="tablist" aria-label="学习资料与播客视图切换">
-        <button
-          type="button"
-          role="tab"
-          aria-selected={tab === "notes"}
-          data-testid="materials-tab-notes"
-          className={`cp-segment-tab${tab === "notes" ? " is-active" : ""}`}
-          onClick={() => selectTab("notes")}
-        >
-          复习笔记
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={tab === "podcasts"}
-          data-testid="materials-tab-podcasts"
-          className={`cp-segment-tab${tab === "podcasts" ? " is-active" : ""}`}
-          onClick={() => selectTab("podcasts")}
-        >
-          通勤播客
-        </button>
-      </div>
+      <PageTitle title="学习资料与播客">
+        <div className="cp-materials-tabs" role="tablist" aria-label="学习资料与播客视图切换">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === "notes"}
+            data-testid="materials-tab-notes"
+            className={`cp-segment-tab${tab === "notes" ? " is-active" : ""}`}
+            onClick={() => selectTab("notes")}
+          >
+            复习笔记
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === "podcasts"}
+            data-testid="materials-tab-podcasts"
+            className={`cp-segment-tab${tab === "podcasts" ? " is-active" : ""}`}
+            onClick={() => selectTab("podcasts")}
+          >
+            通勤播客
+          </button>
+        </div>
+      </PageTitle>
 
       {tab === "podcasts" ? (
         <Podcasts />

@@ -205,7 +205,7 @@ export function VoiceModelSection({ isDemo, defaultFocus = null }: VoiceModelSec
             {t("播客与面试官真人音色 (TTS)", "Podcast & Interviewer Voice (TTS)")}
           </span>
           <span className="lms-step-note">
-            {t("仅存本机浏览器 · 未配置时自动用浏览器内置朗读", "Stored locally · Falls back to browser speech")}
+            {t("密钥保存在此浏览器。面试可用浏览器朗读，播客合成需配置服务。", "Saved in this browser. Interviews can use browser speech. Podcast audio requires a provider.")}
           </span>
         </div>
         <div className="lms-chip-row">

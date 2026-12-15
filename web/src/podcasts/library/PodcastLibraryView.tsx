@@ -58,7 +58,7 @@ export function PodcastLibraryView({
 
   return (
     <>
-      <PodcastHeading title="面试播客" sub="把面试题放进耳机里，接着上次听。">
+      <PodcastHeading title="面试播客" sub={ready.length ? "接着上次听，或从题库添加新节目。" : "从题库选择问题，可先读讲稿，再合成音频。"}>
         <button type="button" className="podlib-button podlib-primary" onClick={onImport}>
           <PodcastIcon name="plus" />
           从题库导入
@@ -74,7 +74,6 @@ export function PodcastLibraryView({
             <h2>{recent.title}</h2>
             <p className="podlib-hero-meta">
               {[
-                recent.question_code,
                 recent.topic,
                 resumed
                   ? `已听 ${duration(recent.position_seconds)}，共 ${duration(recent.duration_seconds)}`
@@ -95,17 +94,19 @@ export function PodcastLibraryView({
           <PodcastCover />
         </section>
       )}
-      <div className="podlib-mobile-actions">
-        <button type="button" className="podlib-button podlib-tint" onClick={shuffle}>
-          <PodcastIcon name="shuffle" />
-          不熟悉的随机听
-        </button>
-        <button type="button" className="podlib-button podlib-outline" onClick={onOpenPlayer}>
-          <PodcastIcon name="settings" />
-          播放设置
-        </button>
-        {shuffleMessage && !hasUnfamiliar && <p role="status">还没有标记为不熟悉的节目。</p>}
-      </div>
+      {ready.length > 0 && (
+        <div className="podlib-mobile-actions">
+          <button type="button" className="podlib-button podlib-tint" onClick={shuffle}>
+            <PodcastIcon name="shuffle" />
+            不熟悉的随机听
+          </button>
+          <button type="button" className="podlib-button podlib-outline" onClick={onOpenPlayer}>
+            <PodcastIcon name="settings" />
+            播放设置
+          </button>
+          {shuffleMessage && !hasUnfamiliar && <p role="status">还没有标记为不熟悉的节目。</p>}
+        </div>
+      )}
 
       {jobs.length > 0 && (
         <section className="podlib-panel podlib-retained">
@@ -123,19 +124,21 @@ export function PodcastLibraryView({
         <section className="podlib-panel podlib-library-list">
           <div className="podlib-panel-head podlib-divider">
             <h2>全部节目</h2>
-            <label className="podlib-search">
-              <PodcastIcon name="search" />
-              <input
-                type="search"
-                aria-label="搜索节目"
-                placeholder="搜索节目"
-                value={query}
-                onChange={(event) => {
-                  setQuery(event.target.value);
-                  setOpenMenu(undefined);
-                }}
-              />
-            </label>
+            {ready.length > 0 && (
+              <label className="podlib-search">
+                <PodcastIcon name="search" />
+                <input
+                  type="search"
+                  aria-label="搜索节目"
+                  placeholder="搜索节目"
+                  value={query}
+                  onChange={(event) => {
+                    setQuery(event.target.value);
+                    setOpenMenu(undefined);
+                  }}
+                />
+              </label>
+            )}
           </div>
           {loading ? (
             <p role="status">正在加载节目库…</p>
@@ -204,56 +207,58 @@ export function PodcastLibraryView({
           ) : (
             !loading && <p className="podlib-note">还没有歌单。</p>
           )}
-          <div className="podlib-shortcuts">
-            <button
-              type="button"
-              className="podlib-nav-row podlib-desktop-shuffle"
-              onClick={shuffle}
-            >
-              <PodcastIcon name="shuffle" />
-              <span>
-                <strong>不熟悉的随机听</strong>
-                <small>{hasUnfamiliar ? "仅播放你亲手标记过的节目" : "标记不熟悉后可听"}</small>
-              </span>
-              <PodcastIcon name="chevron" />
-            </button>
-            {shuffleMessage && !hasUnfamiliar && (
-              <p className="podlib-desktop-shuffle podlib-note" role="status">
-                还没有标记为不熟悉的节目。
-              </p>
-            )}
-            <button
-              type="button"
-              className="podlib-nav-row"
-              onClick={() => setShowTopics((value) => !value)}
-              aria-expanded={showTopics}
-            >
-              <PodcastIcon name="folder" />
-              <span>
-                <strong>按主题播放</strong>
-                {topics.length > 0 && <small>{topics.length} 个主题</small>}
-              </span>
-              <PodcastIcon name="chevron" />
-            </button>
-            {showTopics &&
-              (topics.length ? (
-                <ul className="podlib-choice-topics">
-                  {topics.map((topic) => (
-                    <li key={topic}>
-                      <button
-                        type="button"
-                        className="podlib-button podlib-tint"
-                        onClick={() => onTopic(topic)}
-                      >
-                        {topic}
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              ) : (
-                <p className="podlib-note">还没有可播放的主题。</p>
-              ))}
-          </div>
+          {ready.length > 0 && (
+            <div className="podlib-shortcuts">
+              <button
+                type="button"
+                className="podlib-nav-row podlib-desktop-shuffle"
+                onClick={shuffle}
+              >
+                <PodcastIcon name="shuffle" />
+                <span>
+                  <strong>不熟悉的随机听</strong>
+                  <small>{hasUnfamiliar ? "仅播放你亲手标记过的节目" : "标记不熟悉后可听"}</small>
+                </span>
+                <PodcastIcon name="chevron" />
+              </button>
+              {shuffleMessage && !hasUnfamiliar && (
+                <p className="podlib-desktop-shuffle podlib-note" role="status">
+                  还没有标记为不熟悉的节目。
+                </p>
+              )}
+              <button
+                type="button"
+                className="podlib-nav-row"
+                onClick={() => setShowTopics((value) => !value)}
+                aria-expanded={showTopics}
+              >
+                <PodcastIcon name="folder" />
+                <span>
+                  <strong>按主题播放</strong>
+                  {topics.length > 0 && <small>{topics.length} 个主题</small>}
+                </span>
+                <PodcastIcon name="chevron" />
+              </button>
+              {showTopics &&
+                (topics.length ? (
+                  <ul className="podlib-choice-topics">
+                    {topics.map((topic) => (
+                      <li key={topic}>
+                        <button
+                          type="button"
+                          className="podlib-button podlib-tint"
+                          onClick={() => onTopic(topic)}
+                        >
+                          {topic}
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="podlib-note">还没有可播放的主题。</p>
+                ))}
+            </div>
+          )}
         </aside>
       </div>
     </>

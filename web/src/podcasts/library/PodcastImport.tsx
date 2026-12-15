@@ -109,15 +109,15 @@ export function PodcastImport({
     <>
       <PodcastHeading
         title="从题库导入"
-        sub="每道题单独改写成口播，生成后可以先读讲稿。"
         back={{
           label: "返回节目库",
           onClick: () => {
             if (!importing.current) onClose();
           },
         }}
-      />
-      <PodcastSteps step={1} />
+      >
+        <PodcastSteps step={1} />
+      </PodcastHeading>
       <form
         className="podlib-panel"
         onSubmit={(event) => {
@@ -125,15 +125,14 @@ export function PodcastImport({
           void submit();
         }}
       >
-        <fieldset className="podlib-source-form" disabled={busy}>
-          <legend>选择面试题</legend>
+        <fieldset className="podlib-source-form" disabled={busy} aria-label="选择面试题">
           <label className="podlib-search">
             <PodcastIcon name="search" />
             <input
               type="search"
               aria-label="搜索面试题"
               maxLength={400}
-              placeholder="搜索题目、题号或主题"
+              placeholder="搜索题目或主题"
               value={query}
               onChange={(event) => {
                 if (event.target.value === query) return;
@@ -145,11 +144,11 @@ export function PodcastImport({
             />
           </label>
           {selected.size > 0 && (
-            <div className="podlib-selection" aria-label="已选题目">
-              <strong>已选 {selected.size} 题</strong>
+            <details className="podlib-selection">
+              <summary>已选 {selected.size} 题</summary>
               <ul>
-                {[...selected].map((id) => {
-                  const title = known.get(id)?.title ?? `题库题目 #${id}`;
+                {[...selected].map((id, index) => {
+                  const title = known.get(id)?.title ?? `已选题目 ${index + 1}`;
                   return (
                     <li key={id}>
                       <button
@@ -165,7 +164,7 @@ export function PodcastImport({
                   );
                 })}
               </ul>
-            </div>
+            </details>
           )}
           {sourceError ? (
             <div className="podlib-actions">
@@ -194,9 +193,7 @@ export function PodcastImport({
                     />
                     <span>
                       <strong>{source.title}</strong>
-                      <small>
-                        {[source.question_code, source.topic].filter(Boolean).join(" · ")}
-                      </small>
+                      <small>{source.topic}</small>
                     </span>
                   </label>
                 </li>
