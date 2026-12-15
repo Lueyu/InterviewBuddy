@@ -2466,34 +2466,7 @@
     grid-template-columns: 1fr;
   }
 
-  /* --- G. 05 · Auth Single-Column & Onboarding Sticky Stepper (Q11 A) --- */
-  .cp-auth-root {
-    padding: max(18px, env(safe-area-inset-top, 0px)) 16px calc(24px + env(safe-area-inset-bottom, 0px));
-  }
-
-  .cp-auth-shell {
-    grid-template-columns: 1fr;
-    gap: 16px;
-    max-width: 420px;
-    margin: 0 auto;
-  }
-
-  .cp-auth-stage-panel .cp-auth-instrument-card,
-  .cp-auth-stage-panel .cp-auth-stage-metrics {
-    display: none;
-  }
-
-  .cp-auth-card {
-    padding: 20px 18px;
-    border-radius: var(--cp-radius-xl, 22px);
-  }
-
-  .cp-auth-card button[type="submit"] {
-    min-height: 48px;
-    font-size: 15px;
-    font-weight: 600;
-  }
-
+  /* --- G. 05 · Onboarding Sticky Stepper --- */
   .cp-ob-page {
     padding: max(12px, env(safe-area-inset-top, 0px)) 14px calc(84px + env(safe-area-inset-bottom, 0px));
   }

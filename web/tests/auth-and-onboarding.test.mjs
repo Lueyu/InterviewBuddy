@@ -156,7 +156,7 @@ test("AccountForm switches to register mode, explains workspace permissions, NIS
     act(() => registerTab.props.onClick());
 
     const regText = collectText(tree.toJSON());
-    assert.match(regText, /注册后即自动启用独立个人档案|Your new account gets a private isolated profile/);
+    assert.match(regText, /每个账号都有独立的学习档案|Your study profile is private/);
     assert.doesNotMatch(regText, /工作区|工作空间/);
     assert.doesNotMatch(regText, /首个注册将自动成为管理员|automatically claim Owner/);
 
@@ -1092,7 +1092,10 @@ test("AuthStage enables EvidenceGauge legend, renders mobile tagline, and auth.c
   assert.match(authCss, /\.cp-auth-seg-thumb\s*\{/);
   assert.match(authCss, /\.cp-auth-theme-thumb\s*\{/);
   assert.match(authCss, /@keyframes\s+cp-auth-icon-pop/);
-  assert.match(authCss, /\.cp-auth-step-stage\s*\{[\s\S]*height:\s*16\.75rem;/);
+  for (const rule of authCss.matchAll(/\.cp-auth-step-(?:stage|pane)\s*\{([^}]*)\}/g)) {
+    assert.doesNotMatch(rule[1], /\bheight:\s*\d/, "form height must follow the visible inputs");
+  }
+  assert.match(authCss, /\.cp-auth-step-stage\s*\{\s*height:\s*auto;/);
   assert.match(authCss, /html:has\(\.cp-auth-root\)[\s\S]*overflow:\s*hidden;/);
   assert.equal(/\.cp-auth-form--account\s*\{[\s\S]*min-height:/m.test(authCss), false, "Login form must not force dead whitespace min-height");
 

@@ -330,8 +330,8 @@ export default function AccountForm({
         </h2>
         <p>
           {mode === 'login'
-            ? text('继续你的面试实证进阶', 'Continue your interview mastery')
-            : text('30 秒开启个人学习档案，无需邮箱验证', 'Start your private profile in 30s — no email required')}
+            ? text('登录后继续练习', 'Sign in to keep practising')
+            : text('无需邮箱验证', 'No email required')}
         </p>
       </div>
 
@@ -369,7 +369,7 @@ export default function AccountForm({
       <form className="cp-auth-form" onSubmit={handleSubmit} noValidate>
         <div className="cp-auth-step-stage">
           {mode === 'login' && (
-            <div className="cp-auth-step-pane" data-testid="cp-auth-login-pane">
+            <div className="cp-auth-step-pane cp-auth-login-fields" data-testid="cp-auth-login-pane">
               <div className="cp-auth-field">
                 <div className="cp-auth-label-row">
                   <label htmlFor="cp-auth-username">{text('用户名', 'Username')}</label>
@@ -499,12 +499,12 @@ export default function AccountForm({
                 <ol className="cp-auth-stepper" aria-label={text('注册步骤', 'Registration steps')}>
                   <li className="cp-auth-step-item is-active" aria-current="step">
                     <span className="cp-auth-step-num">1</span>
-                    <span>{text('身份与账号', 'Role & username')}</span>
+                    <span>{text('身份与账号', 'Account')}</span>
                   </li>
                   <li className="cp-auth-step-line" aria-hidden="true" />
                   <li className="cp-auth-step-item">
                     <span className="cp-auth-step-num">2</span>
-                    <span>{text('设置密码', 'Set password')}</span>
+                    <span>{text('设置密码', 'Password')}</span>
                   </li>
                 </ol>
                 <span className="cp-auth-step-counter">1 / 2</span>
@@ -529,8 +529,8 @@ export default function AccountForm({
                     </div>
                     <p className="cp-auth-role-desc">
                       {text(
-                        '专注备考与多格式知识库，清爽无噪声。',
-                        'Clean learning & multi-format KB workspace.',
+                        '练习、测评和管理个人资料。',
+                        'Practise, take tests and save notes.',
                       )}
                     </p>
                   </button>
@@ -548,12 +548,12 @@ export default function AccountForm({
                   >
                     <div className="cp-auth-role-title">
                       <span>{text('开发者', 'Developer')}</span>
-                      <span className="cp-auth-role-badge is-dev">{text('需签发令牌', 'Token gated')}</span>
+                      <span className="cp-auth-role-badge is-dev">{text('需签发令牌', 'Token required')}</span>
                     </div>
                     <p className="cp-auth-role-desc">
                       {text(
-                        '解锁切块透视与检索沙盒，需管理员令牌。',
-                        'Unlocks chunk inspector & RAG sandbox.',
+                        '查看检索过程和调试工具。',
+                        'Inspect retrieval and use debugging tools.',
                       )}
                     </p>
                   </button>
@@ -595,9 +595,8 @@ export default function AccountForm({
                   <div className="cp-auth-field">
                     <div className="cp-auth-label-row">
                       <label htmlFor="cp-auth-dev-token">
-                        {text('管理员签发的开发者授权令牌', 'Owner-issued developer access token')}
+                        {text('管理员签发的开发者授权令牌', 'Owner-issued developer token')}
                       </label>
-                      <span className="cp-auth-inline-hint">HMAC-SHA256</span>
                     </div>
                     <div className="cp-auth-input-wrap">
                       <input
@@ -619,8 +618,8 @@ export default function AccountForm({
                     <span className="cp-auth-owner-dot" aria-hidden="true" />
                     <span>
                       {text(
-                        '注册后即自动启用独立个人档案，数据按账号严格隔离。',
-                        'Your new account gets a private isolated profile automatically.',
+                        '每个账号都有独立的学习档案。',
+                        'Your study profile is private.',
                       )}
                     </span>
                   </div>
@@ -643,17 +642,17 @@ export default function AccountForm({
                       <span className="cp-auth-step-num" aria-hidden="true">
                         <Icon name="check" size={10} />
                       </span>
-                      <span>{text('身份与账号', 'Role & username')}</span>
+                      <span>{text('身份与账号', 'Account')}</span>
                     </button>
                   </li>
                   <li className="cp-auth-step-line is-done" aria-hidden="true" />
                   <li className="cp-auth-step-item is-active" aria-current="step">
                     <span className="cp-auth-step-num">2</span>
-                    <span>{text('设置密码', 'Set password')}</span>
+                    <span>{text('设置密码', 'Password')}</span>
                   </li>
                 </ol>
                 <span className="cp-auth-step-summary" title={trimmedUsername}>
-                  {accountTier === 'developer' ? text('开发者', 'Dev') : text('普通', 'Std')} · {trimmedUsername}
+                  {accountTier === 'developer' ? text('开发者', 'Dev') : text('普通', 'Standard')} · {trimmedUsername}
                 </span>
               </div>
 
@@ -765,7 +764,7 @@ export default function AccountForm({
                     <Icon name="alert" size={15} />
                     <span>
                       {error.isRateLimited
-                        ? text('尝试次数过多 · 已触发安全节流 (429)', 'Too many attempts · Rate limited (429)')
+                        ? text('尝试次数过多，请稍后再试', 'Too many attempts. Please try again later.')
                         : error.message}
                     </span>
                   </div>
@@ -775,7 +774,7 @@ export default function AccountForm({
                         ? text(`请等待 ${formatCountdown(cooldown)} 后重试`, `Retry in ${formatCountdown(cooldown)}`)
                         : null}
                       {cooldown > 0 && error.requestId ? ' · ' : ''}
-                      {error.requestId ? `req_${error.requestId.slice(0, 10)}` : ''}
+                      {error.requestId ? `${text('请求编号', 'Reference')} ${error.requestId.slice(0, 10)}` : ''}
                     </div>
                   )}
                 </div>
