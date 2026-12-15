@@ -1,3 +1,4 @@
+import { reviewCitation } from "./reviewCitation";
 import type { StructuredError } from "../../api/client";
 import type { TeachingBlock } from "../teaching/teachingTypes";
 import sharedIntentSpec from "./intent_routing_v1.json";
@@ -1056,10 +1057,12 @@ function memoryTypeLabel(type: string, english: boolean): string {
 export function presentReply(text: string, sources: ChatSource[] | undefined, english: boolean): string {
   const memories = new Map<string, string>();
   const projects = new Set<string>();
+  const exams = new Set<string>();
   for (const source of sources ?? []) {
     const id = String(source.id);
     if (!/^[1-9]\d*$/.test(id)) continue;
     if (source.kind === "project_profile") projects.add(id);
+    if (source.kind === "exam_report") exams.add(id);
     if (source.kind !== "user_memory") continue;
     const raw = tryParseJsonObject(source.text || "");
     memories.set(id, String(raw?.type || raw?.mtype || ""));
@@ -1074,6 +1077,11 @@ export function presentReply(text: string, sources: ChatSource[] | undefined, en
       return token.includes("_") && tags.has(token) && Object.prototype.hasOwnProperty.call(PROVENANCE_ZH, token) ? provenance(token) : part;
     }
     return part
+      .replace(
+        /(语音模拟面试|语音面试|语音面|考试|试卷|报告|\bexam|\bmock interview)[ \t]*#(\d+)\b([ \t]*)/gi,
+        (match, name: string, id: string, gap: string) =>
+          exams.has(id) ? name + (/^[a-z]/i.test(name) ? gap : "") : match,
+      )
       .replace(
         /(?:项目资料[ \t]+)?\bproject_(?:profile|id)[ \t]*(?:[#=:：][ \t]*)?(\d+)\b/gi,
         (match, id) => projects.has(id) ? (english ? "Project profile" : "项目资料") : match,
@@ -1143,6 +1151,10 @@ const PROVENANCE_ZH: Record<string, string> = {
   learning_record: "练习记录",
   unverified: "待核实",
   system_assessment: "评测实证",
+  assessment: "评测结果",
+  voice_mock_report: "语音练习报告",
+  question_material: "试题材料",
+  knowledge_base_rag: "知识库摘录",
   system_generated: "系统沉淀",
 };
 
@@ -1223,7 +1235,6 @@ export function parseCitationSource(source: ChatSource, english = false): Parsed
   const kind = String(source.kind || "reference").toLowerCase();
   const baseCategory = (english ? CATEGORY_EN[kind] : CATEGORY_ZH[kind]) || (english ? "Reference" : "参考依据");
   const rawText = typeof source.text === "string" ? source.text.trim() : "";
-  const parsed = rawText ? tryParseJsonObject(rawText) : null;
 
   let categoryLabel = baseCategory;
   let title = cleanCitationLabel(source.label || "", baseCategory);
@@ -1231,10 +1242,14 @@ export function parseCitationSource(source: ChatSource, english = false): Parsed
   let provenanceLabel: string | undefined;
   const metaTags: ParsedCitationTag[] = [];
 
+  const review = reviewCitation(kind, title, source.text || "", english);
+  const parsed = !review && rawText ? tryParseJsonObject(rawText) : null;
   const rawProv = String(source.provenance || (parsed?.provenance as string) || "").trim();
   if (rawProv && Object.prototype.hasOwnProperty.call(PROVENANCE_ZH, rawProv)) {
     provenanceLabel = english ? rawProv.replace(/_/g, " ") : PROVENANCE_ZH[rawProv];
   }
+
+  if (review) return { kind, ...review, provenanceLabel };
 
   if (parsed) {
     if (kind === "user_memory") {

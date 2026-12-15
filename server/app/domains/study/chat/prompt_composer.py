@@ -354,10 +354,10 @@ def _compose_request(turn: dict[str, Any], trace: dict[str, Any], language: Loca
         q_order = exam_review.get("order_no")
         rubric_focus = exam_review.get("rubric_criterion")
         focus_note = (
-            f"Focused on Exam #{exam_review['exam_id']} Question #{q_order}"
+            f"Review question {q_order} of the linked exam"
             + (f" (rubric criterion: {rubric_focus})" if rubric_focus else "")
             if q_order
-            else f"Focused on full Exam #{exam_review['exam_id']} report summary"
+            else "Review the linked exam report as a whole"
         )
         mode_guidance = (
             "Use Socratic review mode: ask a targeted guiding question before revealing the full fix. "

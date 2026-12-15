@@ -288,3 +288,46 @@ test("assistant project and grouped memory references use the attached evidence 
   assert.deepEqual(chatModel.parseCitationSource({ kind: "project_profile", id: 3,
     text: JSON.stringify({ project_id: 3, source_kind: "text_import", source_revision: "abc", title: "淡竹" }) }).metaTags, []);
 });
+
+test("exam links lose database numbers only in matching prose and citation headings", () => {
+  const src = { kind: "exam_report", id: 20, label: "真人语音模拟面试 #20 诊断战报：语音模拟面试 (15m)",
+    provenance: "voice_mock_report", text: JSON.stringify({ exam_id: 20, kind: "voice_mock", generation_mode: "llm",
+      overall_score: 58, executive_summary: "请补全工具权限和超时处理。" }) };
+  const msg = "语音模拟面试 #20 里，考试 #20 第 2 题。题号 #20、考试 #201、`考试 #20`。";
+  assert.equal(chatModel.presentReply(msg, [src], false), "语音模拟面试里，考试第 2 题。题号 #20、考试 #201、`考试 #20`。");
+  assert.equal(chatModel.presentReply(msg, [{ ...src, kind: "project_profile" }], false), msg);
+  assert.equal(chatModel.presentReply("Exam #20 question 4, example #20", [src], true), "Exam question 4, example #20");
+  const {title,body,metaTags} = chatModel.parseCitationSource(src);
+  assert.doesNotMatch(title, /#20/);
+  assert.match(body, /工具权限/);
+  assert.match(JSON.stringify(metaTags), /58/);
+  assert.doesNotMatch(JSON.stringify(metaTags), /exam_id|voice_mock|llm|overall_score/);
+  assert.equal(src.label.includes("#20"), true, "stored evidence is immutable");
+});
+
+test("review citations display meaningful excerpts even for arrays or a cut-off source", () => {
+  const review = (kind, data) => chatModel.parseCitationSource({
+    kind, id: 20, label: "考试 #13 第 2 题评分依据与失分 Rubric",
+    text: typeof data === "string" ? data : JSON.stringify(data),
+  });
+  const assessment = review("exam_question_assessment", [{ verdict: "PARTIAL", question: "为什么不用同步重试？",
+    score_10: 6, missing_points: ["超时预算"], interviewer_insight: "缺少边界条件" }]);
+  assert.match(assessment.body, /同步重试/);
+  assert.match(assessment.body, /超时预算/);
+  assert.doesNotMatch(assessment.title + assessment.body, /#13|Rubric|PARTIAL|verdict|\[\{/);
+  const old = review("exam_question_stem", '{"exam_id":13, "format":"open", "title":"优化内存", "reference_answer":"截断');
+  assert.match(old.title + old.body, /优化内存/);
+  assert.doesNotMatch(JSON.stringify([old.title,old.body,old.metaTags]), /exam_id|open|#13/);
+  const answer = '{"id":42,"message":"用户原答 #13"}';
+  assert.equal(review("exam_user_answer", answer).body, answer);
+  const graded = review("exam_question_assessment", {verdict:"PARTIAL",points:0,max_points:5,judge_version:"judge-v2",advice:"请补充证据。"});
+  assert.match(graded.body, /请补充证据/);
+  assert.match(JSON.stringify(graded.metaTags), /0\s*\/\s*5/);
+  assert.doesNotMatch(JSON.stringify(graded.metaTags), /PARTIAL|judge-v2|max_points/);
+  const skill = review("skill_state", { "知识点 ID": 4, "证据状态": "BELOW_TARGET", "证据数": 5 });
+  assert.match(JSON.stringify(skill.metaTags), /低于目标/);
+  assert.doesNotMatch(JSON.stringify(skill.metaTags), /知识点 ID|BELOW_TARGET/);
+  const docs = review("voice_rag_materials", [{doc_id: 292, title: "检索", snippet: "文档原句"}]);
+  assert.match(docs.body, /文档原句/);
+  assert.doesNotMatch(docs.body, /doc_id|292/);
+});

@@ -265,7 +265,7 @@ async def _phase2_extract_weak_spots(session: AsyncSession, workspace: Workspace
                 ans = await session.scalar(select(ExamAnswer).where(ExamAnswer.exam_question_id == eq.id))
                 if ans is not None and ans.verdict in ("WRONG", "PARTIAL"):
                     fb = ans.feedback if isinstance(ans.feedback, Mapping) else {}
-                    label = str((fb.get("missed_points") or [f"考试 #{ex.id} 薄弱项"])[0])
+                    label = str((fb.get("missed_points") or [f"第 {eq.order_no} 题薄弱项"])[0])
                     weak_spots.append({
                         "title": label[:160], "detail": str(fb.get("advice") or label)[:240],
                         "skill_id": getattr(eq.question, "skill_id", None) if getattr(eq, "question", None) else None,

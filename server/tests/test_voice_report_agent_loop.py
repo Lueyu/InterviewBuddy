@@ -313,6 +313,8 @@ async def test_voice_mock_report_evidence_controls_agent_sync(db_session, test_w
     resolved_id = await resolve_fallback_exam_review_id(db_session, test_workspace.id, sess.id, "复盘刚才的语音面试并针对性辅导我")
     assert resolved_id == exam.id
     review_sources = await load_exam_review_sources(db_session, test_workspace.id, exam.id)
+    assert all(f"#{exam.id}" not in src["label"] for src in review_sources)
+    assert any(src["kind"] == "exam_report" and src["id"] == exam.id for src in review_sources)
     kinds = {s["kind"] for s in review_sources}
     assert {"exam_report", "exam_question_assessment", "voice_rag_materials"}.issubset(kinds)
 
