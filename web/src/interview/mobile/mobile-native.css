@@ -2524,14 +2524,14 @@
   .interview-app .ia-settings {
     width: 100%;
     grid-template-columns: minmax(0, 1fr);
-    padding: 10px var(--cp-page-right) 20px var(--cp-page-left);
+    padding: 0 var(--cp-page-right) 20px var(--cp-page-left);
     gap: 4px;
   }
 
   .interview-app .ia-settings-heading {
     display: flex;
     flex-wrap: wrap;
-    align-items: baseline;
+    align-items: center;
     gap: 2px 10px;
   }
 
@@ -2541,8 +2541,9 @@
     margin: 0;
   }
 
+  /* The visible tabs already list the categories. */
   .interview-app .ia-settings-heading p {
-    font-size: .94em;
+    display: none;
   }
 
   .interview-app .ia-settings-heading .ib-v5-pill-strip {

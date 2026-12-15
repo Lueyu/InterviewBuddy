@@ -288,9 +288,7 @@ export function LocalModelSetupPanel({
     }
     return {
       ready: false,
-      text: isEn
-        ? "No model configured yet — pick a provider, paste your API key, and click Test & Enable."
-        : "尚未配置个人模型。选择服务商，填入密钥并测试。",
+      text: isEn ? "No model configured yet." : "尚未配置个人模型。",
       source: "none" as const,
     };
   }, [vault.llm, edgeModels, serverModels, isEn, modelsQuery.isPending, remote]);
@@ -710,7 +708,7 @@ export function LocalModelSetupPanel({
               <div className="lms-step-head">
                 <span className="lms-step-title">{text("第一步 · 选择服务商", "Step 1 · Choose Provider")}</span>
                 <span className="lms-step-note">
-                  {text("国内直连推荐优先，填一次即可", "Direct mainland endpoints recommended")}
+                  {text("建议优先选国内直连", "Direct mainland endpoints recommended")}
                 </span>
               </div>
               <div className="lms-chip-row" role="group" aria-label={text("选择服务商", "Choose provider")}>

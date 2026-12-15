@@ -621,7 +621,7 @@
 @media (max-width: 768px), (pointer: coarse) and (max-width: 1120px) and (max-height: 500px) {
   .lms-root,
   .lms-root.is-compact {
-    gap: 10px;
+    gap: 8px;
   }
 
   .lms-hero-copy h2 {
@@ -638,6 +638,16 @@
   .lms-status-strip {
     gap: 6px;
     padding: 8px 10px;
+  }
+
+  .lms-status-strip:not(.is-ready) {
+    padding: 0;
+    background: transparent;
+    border: 0;
+  }
+
+  .lms-status-strip:not(.is-ready) .lms-status-left {
+    gap: 6px;
   }
 
   .lms-mode-segmented {
