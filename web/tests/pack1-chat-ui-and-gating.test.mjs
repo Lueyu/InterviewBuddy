@@ -384,3 +384,23 @@ test("translate only cited memory categories in prose, including compact code la
   assert.equal(display("```text\nCareerGoal 记忆\n```"), "```text\nCareerGoal 记忆\n```");
   assert.equal(chatModel.presentReply("CareerGoal 记忆", [], false), "CareerGoal 记忆");
 });
+
+test("translations respect Markdown code boundaries and preserve original source bytes", () => {
+  const sources = [{ kind: "user_memory", id: 2, text: JSON.stringify({ type: "CareerGoal" }) }];
+  const code = 'const label = "CareerGoal 记忆";';
+  for (const snippet of [
+    "~~~js\n" + code + "\n~~~",
+    "    " + code + "\n    const result = '状态：PENDING_APPROVAL';",
+    "\t" + code,
+    "~~~~js\n~~~\n" + code + "\n~~~~",
+    "````js\n```\n" + code + "\n````",
+    "``a ` " + code + " ` b``",
+    "> ~~~js\r\n> " + code + "\r\n> ~~~",
+    "- example\n\n      " + code,
+  ]) {
+    const source = snippet + "\n\n这条 CareerGoal 记忆。";
+    assert.equal(chatModel.presentReply(source, sources, false), snippet + "\n\n这条 求职目标 记忆。");
+  }
+  const partial = "~~~js\n" + code;
+  assert.equal(chatModel.presentReply(partial, sources, false), partial);
+});

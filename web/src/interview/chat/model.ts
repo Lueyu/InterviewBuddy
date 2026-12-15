@@ -1,3 +1,4 @@
+import { fromMarkdown } from "mdast-util-from-markdown";
 import { reviewCitation } from "./reviewCitation";
 import type { StructuredError } from "../../api/client";
 import type { TeachingBlock } from "../teaching/teachingTypes";
@@ -1057,8 +1058,33 @@ export function memoryTypeLabel(type: string, english: boolean): string {
   return english ? type.replace(/[A-Z]/g, (letter, index) => index ? " " + letter.toLowerCase() : letter) : MEMORY_TYPE_ZH[type];
 }
 
+// Slice the original Markdown at parser offsets so fences, indentation, escapes
+// and line endings survive intact. Even entries are prose, odd entries are code.
+function replyParts(text: string): string[] {
+  if (!/[`~\t]| {4}/.test(text)) return [text];
+  const tree = fromMarkdown(text);
+  const parts: string[] = [];
+  let cursor = 0;
+  function visit(node: typeof tree | (typeof tree.children)[number]) {
+    if (node.type === "code" || node.type === "inlineCode") {
+      const start = node.position?.start.offset;
+      const end = node.position?.end.offset;
+      if (start !== undefined && end !== undefined) {
+        parts.push(text.slice(cursor, start), text.slice(start, end));
+        cursor = end;
+      }
+    } else if ("children" in node) {
+      node.children.forEach(visit);
+    }
+  }
+  visit(tree);
+  parts.push(text.slice(cursor));
+  return parts;
+}
+
 // Translate diagnostic labels in assistant prose. Only resolve citations backed by this turn.
 export function presentReply(text: string, sources: ChatSource[] | undefined, english: boolean): string {
+  if (!sources?.length && !/烈度|[A-Z_]{6}/.test(text)) return text;
   const memories = new Map<string, string>();
   const projects = new Set<string>();
   const exams = new Set<string>();
@@ -1098,9 +1124,10 @@ export function presentReply(text: string, sources: ChatSource[] | undefined, en
   const approvalPrefix = /(?:状态|类型|目前|当前|\bstatus)(?:[ \t]*(?:[：:＝=]|是|为|is))?[ \t]*\*{0,2}[ \t]*$/i;
   const accessPrefix = /(?:错误码|错误代码|返回码|访问状态|错误|返回|拒绝|结果|\berror(?: code)?|\baccess status|\breturned|[|｜\t])(?:[ \t]*(?:[：:＝=]|是|为|is))?[ \t]*\*{0,2}[ \t]*$/i;
   const accessCode = /^(?:SOURCE_DISCLOSURE_NOT_AUTHORIZED|SOURCE_ANALYSIS_LOCAL_ONLY|DEVICE_OFFLINE|DEVICE_REQUIRED|LOCAL_REPOSITORY_CONSENT_REQUIRED|LOCAL_ACTION_REQUIRED|LOCAL_POLICY_DENIED)$/;
-  return text.split(/(```[\s\S]*?(?:```|$)|`[^`\n]*`)/).map((part, index, parts) => {
+  return replyParts(text).map((part, index, parts) => {
     if (index % 2) {
       // The model sometimes formats a cited source type alone as inline code.
+      if (!/^`[A-Za-z_]+`$/.test(part)) return part;
       const token = part.slice(1, -1);
       const category = citedCategory(token, parts[index - 1], parts[index + 1] || "");
       if (category) return category;
