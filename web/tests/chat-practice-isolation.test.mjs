@@ -48,3 +48,57 @@ test("a lesson's explanation and quiz keep separate drafts, hints and submission
     await act(async () => view?.unmount());
   }
 });
+
+test("an automatic grading retry stays pending until an actual result arrives", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
+  const submission = { submission_id: 9, payload: { text_answer: "独立原答" } };
+  const card = (state) => ({
+    id: 2, kind: "quiz", source: { focus_message_id: 42 }, question: "问答",
+    submissions: [{ ...submission, ...state }],
+  });
+  const issue = { message: "上次评分未成功" };
+  let polls = 0, release;
+  t.mock.method(api, "get", async (path) => {
+    if (path.endsWith("/practices")) {
+      return { items: [card({ status: "RETRY_WAIT", error: issue })] };
+    }
+    if (++polls === 1) return new Promise((resolve) => { release = resolve; });
+    return card({ status: "COMPLETED", feedback: { scope_note: "核实过的反馈" } });
+  });
+  let view;
+  const output = () => JSON.stringify(view.toJSON());
+  try {
+    await act(async () => { view = create(h(PracticeCard, { sessionId: 1, focus: 42, disabled: false })); });
+    assert.match(output(), /自动重试/);
+    assert.doesNotMatch(output(), /上次评分未成功|重试评分|作答反馈/);
+    await act(async () => t.mock.timers.tick(5000));
+    assert.equal(polls, 1);
+    await act(async () => release(card({ status: "RUNNING", error: issue })));
+    assert.match(output(), /正在重新评分/);
+    assert.doesNotMatch(output(), /上次评分未成功|重试评分/);
+    await act(async () => t.mock.timers.tick(1600));
+    assert.match(output(), /核实过的反馈/);
+    assert.match(output(), /独立原答/);
+    await act(async () => t.mock.timers.tick(5000));
+    assert.equal(polls, 2);
+  } finally {
+    await act(async () => view?.unmount());
+  }
+});
+
+test("failed practice still reports the reason and offers a manual retry", async (t) => {
+  t.mock.method(api, "get", async () => ({ items: [{
+    id: 2, kind: "quiz", source: { focus_message_id: 42 }, question: "问答",
+    submissions: [{ submission_id: 1, status: "FAILED", payload: { text_answer: "我的回答" },
+      error: { message: "本次未取得有效回复" }, can_retry: true }],
+  }] }));
+  let view;
+  try {
+    await act(async () => { view = create(h(PracticeCard, { sessionId: 1, focus: 42, disabled: false })); });
+    assert.match(JSON.stringify(view.toJSON()), /本次未取得有效回复/);
+    assert.match(JSON.stringify(view.toJSON()), /重试评分/);
+    assert.doesNotMatch(JSON.stringify(view.toJSON()), /正在评分|自动重试/);
+  } finally {
+    await act(async () => view?.unmount());
+  }
+});

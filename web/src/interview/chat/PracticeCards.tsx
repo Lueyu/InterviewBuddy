@@ -38,6 +38,13 @@ const pendingStatuses = new Set([
   "SCORING_RETRY_WAIT",
 ]);
 
+function gradingLabel(entry: Submission) {
+  if (!pendingStatuses.has(entry.status)) return "";
+  if (entry.status === "QUEUED") return " · 等待评分";
+  if (entry.status === "RETRY_WAIT" || entry.status === "SCORING_RETRY_WAIT") return " · 等待自动重试";
+  return entry.error ? " · 正在重新评分" : " · 正在评分";
+}
+
 function WrittenFeedback({ submission }: { submission: Submission }) {
   const feedback = submission.feedback;
   const criteria = feedback?.criterion_scores ?? [];
@@ -111,6 +118,7 @@ function PracticeForm({
   const [item, setItem] = useState<Practice>();
   const [help, setHelp] = useState("");
   const [error, setError] = useState("");
+  const [refreshError, setRefreshError] = useState("");
   const [busy, setBusy] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const inFlight = useRef(false);
@@ -143,21 +151,24 @@ function PracticeForm({
   }, [base, focus, kind]);
   useEffect(load, [load]);
   useEffect(() => {
+    setRefreshError("");
     if (!pending || !path) return;
     let active = true;
-    const timer = setInterval(() => {
-      void api
-        .get<Practice>(path)
-        .then((value) => {
-          if (active) setItem(value);
-        })
-        .catch((err) => {
-          if (active) setError(errorText(err));
-        });
-    }, 1600);
+    const refresh = async () => {
+      try {
+        const value = await api.get<Practice>(path);
+        if (!active) return;
+        setRefreshError("");
+        setItem(value);
+      } catch (err) {
+        if (active) setRefreshError(errorText(err));
+      }
+      if (active) timer = setTimeout(refresh, 1600);
+    };
+    let timer = setTimeout(refresh, 1600);
     return () => {
       active = false;
-      clearInterval(timer);
+      clearTimeout(timer);
     };
   }, [pending, path]);
 
@@ -191,6 +202,7 @@ function PracticeForm({
         detail={item?.skill_name ?? undefined}
       >
         {error && <p role="alert">{error}</p>}
+        {pending && refreshError && <p role="status">暂时未能刷新评分，将自动重试。{refreshError}</p>}
         {!loaded && !error && <p role="status">正在读取练习…</p>}
         {!loaded && error && <button onClick={() => void load()}>重新读取</button>}
         {!item && loaded && (
@@ -220,13 +232,15 @@ function PracticeForm({
               <details key={entry.submission_id} open>
                 <summary>
                   第 {item.submissions.indexOf(entry) + 1} 次作答
-                  {pendingStatuses.has(entry.status) ? " · 正在评分" : ""}
+                  {gradingLabel(entry)}
                 </summary>
                 <blockquote>{entry.payload.text_answer}</blockquote>
-                {entry.feedback && <WrittenFeedback submission={entry} />}
-                {entry.error && <p role="alert">{entry.error.message || "这次评分未成功。"}</p>}
+                {entry.feedback && entry.status === "COMPLETED" && <WrittenFeedback submission={entry} />}
+                {entry.error && !pendingStatuses.has(entry.status) && entry.status !== "COMPLETED" && (
+                  <p role="alert">{entry.error.message || "这次评分未成功。"}</p>
+                )}
                 {entry.status === "NEEDS_REVIEW" && <p>这次评分需要复核，暂时没有可确认的反馈。</p>}
-                {entry.can_retry && (
+                {entry.can_retry && !pendingStatuses.has(entry.status) && (
                   <button
                     disabled={busy}
                     onClick={() =>
