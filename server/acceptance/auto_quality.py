@@ -14,17 +14,24 @@ import sys
 import tempfile
 import zipfile
 from collections import Counter
-from contextlib import asynccontextmanager, chdir
-from datetime import datetime, timezone
+from contextlib import chdir
+from datetime import datetime, timedelta, timezone
 from importlib import import_module
 from pathlib import Path, PurePosixPath
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
+if __package__:
+    from . import auto_quality_session as binding
+else:
+    import auto_quality_session as binding
+
+WORKSPACE_ID, PROJECT_ID = binding.WORKSPACE_ID, binding.PROJECT_ID
 TIERS = ("flash", "strong")
 K_VALUES = (1, 3, 5, 8)
 APP_PREFIX = "server/app/"
-ROUTER_PATH = "services/study_routing.py"
+ROUTER_PATH = "domains/study/routing_policy.py"
+BASELINE_ROUTER_PATH = "services/study_routing.py"
 BASELINE = "70660b21f2e635f9dc80851d9d9bfb011c496429"
 FIXTURE_SUITES = {
     "primary": (
@@ -36,8 +43,6 @@ FIXTURE_SUITES = {
         "f3bc87e8135a3711d153beb8d62f55095e1c1e580f42cdcf7a5d9e0c6ac056c9",
     ),
 }
-WORKSPACE_ID = 42
-PROJECT_ID = 17
 CURRENT = "a" * 40
 OLD = "b" * 40
 
@@ -116,42 +121,12 @@ def materialize_source(repo, root, ref):
         "changes": changes,
         "file_count": len(files),
         "source_sha256": digest(json.dumps(files, sort_keys=True).encode()),
-        "router_sha256": files[ROUTER_PATH],
+        "router_sha256": files[BASELINE_ROUTER_PATH if ref else ROUTER_PATH],
         "changed_file_sha256": {
             name: files[name] for name in files
             if any(entry[3:] == APP_PREFIX + name for entry in changes)
         },
     }
-
-
-class FixtureSession:
-    """Supply ORM-shaped rows while production builds and consumes its own queries."""
-
-    def __init__(self, project=None, analysis=None, jd=None, reply=None, messages=(), role=""):
-        self.rows = {
-            "Project": project, "ProjectAnalysis": analysis, "JdSource": jd,
-        }
-        self.messages = {m.id: m for m in (*messages, reply) if m is not None}
-        self.role = role
-
-    async def scalar(self, statement):
-        name = statement.column_descriptions[0]["name"]
-        if name != "StudyMessage":
-            return self.rows[name]
-        ids = [value for key, value in statement.compile().params.items() if key.startswith("id_")]
-        if not ids:
-            raise ValueError("Unexpected study message query")
-        return self.messages.get(ids[0])
-
-    async def get(self, entity, identifier):
-        if entity.__name__ != "StudySession" or identifier != 1:
-            raise ValueError("Unexpected study session lookup")
-        project = self.rows["Project"]
-        return SimpleNamespace(
-            id=1, workspace_id=WORKSPACE_ID,
-            context={"topic": "Interview coaching", "target_role": self.role,
-                     "skill_ids": [], "project_id": project.id if project else None, "mode": "auto"},
-        )
 
 
 def previous_messages(case, project_id):
@@ -216,6 +191,7 @@ async def run_route(chat, request_model, case, roots, projects):
                             content=case["content"], project_id=project_id)
     prior = previous_messages(case, project_id)
     jd = SimpleNamespace(id=1, title="Synthetic role", raw_text=case["jd"],
+                         role="", level="", company="", parsed={},
                          created_at=datetime(2026, 1, 1, tzinfo=timezone.utc)) if "jd" in case else None
     current = SimpleNamespace(
         id=3, role="user", content=request.content, action=request.action, project_id=project_id, status="completed",
@@ -229,17 +205,14 @@ async def run_route(chat, request_model, case, roots, projects):
             for index, path in enumerate(("src/a.ts", "src/b.ts"), start=1)
         ]
     reply = SimpleNamespace(
-        id=4, session_id=1, role="assistant", action=request.action, project_id=project_id,
+        id=4, session_id=1, attempt=1, expires_at=datetime.now(timezone.utc) + timedelta(minutes=2),
+        role="assistant", action=request.action, project_id=project_id,
         sources=sources, status="generating",
         coach={"mode": request.mode, "parent_message_id": current.id, "trace": {"calls": []}},
     )
-    rows = FixtureSession(project=project, analysis=analysis, jd=jd, reply=reply,
+    rows = binding.FixtureSession(project=project, analysis=analysis, jd=jd, reply=reply,
                           messages=[*prior, current], role=case["role"])
     observation = {}
-
-    @asynccontextmanager
-    async def fake_session():
-        yield rows
 
     async def publish(_message_id, _attempt, **fields):
         trace = fields.get("coach", {}).get("trace", {})
@@ -247,13 +220,14 @@ async def run_route(chat, request_model, case, roots, projects):
             observation["error"] = trace["error_kind"]
         return True
 
-    async def capture_generation(turn, _settings, _deadline, trace, _save, _fail):
+    async def capture_generation(turn, _settings, _deadline, trace, _save, _fail, language=None):
         observation.update(
             predicted=trace.get("preferred_tier", trace.get("tier")), action=trace.get("action"),
             policy_version=trace.get("policy_version"), evidence_count=len(turn["sources"]), reached_generation=True,
         )
 
-    with (bind_project(storage, root), patch.object(chat, "SessionLocal", fake_session),
+    with (bind_project(storage, root), patch.object(chat, "SessionLocal", rows.session),
+          patch("app.db.SessionLocal", rows.session),
           patch.object(chat, "publish", publish), patch.object(chat, "_generate", capture_generation)):
         await chat.generate_reply(reply.id, 1)
     if not observation.get("reached_generation"):
@@ -280,12 +254,12 @@ async def run_retrieval(chat, evidence, case, roots, projects):
     files = projects[case["project"]]
     storage = case["storage"]
     project, analysis = project_rows(storage, files)
-    rows = FixtureSession(project=project, analysis=analysis, role=case["role"])
+    rows = binding.FixtureSession(project=project, analysis=analysis, role=case["role"])
 
     async def record_stage(_stage):
         pass
 
-    with bind_project(storage, roots / case["project"]):
+    with bind_project(storage, roots / case["project"]), patch.object(chat, "SessionLocal", rows.session):
         if "prior_user" not in case:
             sources = await evidence.collect_project_evidence(rows, WORKSPACE_ID, [], PROJECT_ID, case["content"])
         else:
@@ -417,9 +391,14 @@ def strata(rows, summarize):
     return {name: summarize([row for row in rows if row["stratum"] == name]) for name in counts}
 
 
-async def run(fixture, roots):
-    chat = import_module("app.domains.study.chat")
-    evidence = import_module("app.domains.study.project_evidence")
+async def run(fixture, roots, baseline):
+    if baseline:
+        chat = import_module("app.services.study_chat")
+        evidence = import_module("app.services.study_project_evidence")
+    else:
+        import_module("app.entrypoints.runtime_assembly").register_runtime_hooks()
+        chat = import_module("app.domains.study.chat")
+        evidence = import_module("app.domains.study.project_evidence")
     request_model = import_module("app.api.v1.study_chat").NewMessage
     routing = []
     for case in fixture["routing"]:
@@ -447,17 +426,17 @@ def offline_environment():
     }
 
 
-def reject_network(*_args, **_kwargs):
-    raise RuntimeError("Offline benchmark does not allow connections")
-
-
-async def run_without_network(fixture, roots):
+async def run_without_network(fixture, roots, baseline):
     # Windows uses a local self-pipe when asyncio creates its event loop.
     loop = asyncio.get_running_loop()
+    reject_network = Mock(side_effect=RuntimeError("Offline benchmark does not allow connections"))
     with (patch.object(socket.socket, "connect", reject_network),
           patch.object(socket.socket, "connect_ex", reject_network),
           patch.object(loop, "sock_connect", reject_network)):
-        return await run(fixture, roots)
+        result = await run(fixture, roots, baseline)
+    if reject_network.called:
+        raise RuntimeError(f"Offline fixtures missed {reject_network.call_count} connection attempts")
+    return result
 
 
 def verify_scorer():
@@ -532,7 +511,7 @@ def main():
 
         sys.dont_write_bytecode = True
         with chdir(runtime), patch.dict(os.environ, offline_environment(), clear=True):
-            result = asyncio.run(run_without_network(fixture, roots))
+            result = asyncio.run(run_without_network(fixture, roots, bool(args.baseline)))
 
     route_observations = result["routing"]["cases"]
     traced_versions = Counter(row.get("policy_version") or "unversioned" for row in route_observations)
@@ -546,6 +525,7 @@ def main():
 
     report = {
         "suite": args.suite, "fixture_sha256": fixture_sha256, "runner_sha256": digest(Path(__file__).read_bytes()),
+        "binding_sha256": digest(Path(binding.__file__).read_bytes()),
         "python_version": sys.version.split()[0], "source": identity, **result,
     }
     output.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
