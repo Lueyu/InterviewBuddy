@@ -72,7 +72,7 @@ function connector(graph: ReturnType<typeof layout>, a: Point, b: Point, i: numb
     const side = x + dy * half;
     return {
       d: `M ${side} ${a.y} h ${dy * 15} V ${b.y} H ${side + dy * 3}`,
-      x: side + dy * 25, y, rotate: 90 * dy, labelWidth: Math.abs(a.y - b.y) - 24,
+      x: side + dy * 20, y, rotate: 90 * dy, labelWidth: Math.abs(a.y - b.y) - 24,
     };
   }
   if (!dy) {
@@ -85,7 +85,7 @@ function connector(graph: ReturnType<typeof layout>, a: Point, b: Point, i: numb
   }
   return {
     d: `M ${a.x} ${a.y + dy * halfHeight} C ${a.x} ${y}, ${b.x} ${y}, ${b.x} ${b.y - dy * 25}`,
-    x, y: y - 4, labelWidth: Math.min(step - 14, Math.abs(b.x - a.x) || step - 14),
+    x, y: y + (dx ? 8 : -12), labelWidth: Math.min(step - 14, Math.abs(b.x - a.x) || step - 14),
   };
 }
 
@@ -95,19 +95,24 @@ function lines(label: string, width: number, size: number, limit: number) {
   const result: string[] = [];
   let row = "";
   let used = 0;
-  for (const char of label) {
-    const units = /[il.,:;|!\s]/.test(char) ? 0.36 : /[a-z0-9_()/-]/.test(char) ? 0.61
-      : /[A-Z]/.test(char) && char !== "W" && char !== "M" ? 0.76 : 1;
+  const unitsOf = (char: string) => /[il.,:;|!\s]/.test(char) ? 0.36
+    : /[a-z0-9_()/=-]/.test(char) ? 0.61 : /[A-LN-VX-Z]/.test(char) ? 0.76 : 1;
+  const measure = (word: string) => Array.from(word).reduce((n, c) => n + unitsOf(c), 0);
+  const words = label.match(/[A-Za-z0-9_()[\]{}=]+|./gu) ?? [];
+  for (const word of words.flatMap(w => measure(w) > width / size ? Array.from(w) : [w])) {
+    const units = measure(word);
     if (used + units > width / size && row) {
       if (result.length === limit - 1) {
-        row = Array.from(row).slice(0, -2).join("").trimEnd() + "…";
+        const end = Array.from(row.trimEnd());
+        while (end.length && measure(end.join("")) + 1 > width / size) end.pop();
+        row = end.join("") + "…";
         break;
       }
       result.push(row.trim());
       row = "";
       used = 0;
     }
-    row += char;
+    row += word;
     used += units;
   }
   return [...result, row.trim()];
