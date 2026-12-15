@@ -1,3 +1,4 @@
+import type { Ref } from "react";
 import { Icon } from "../kit/Icon";
 
 export function titleForPrompt(prompt: string) {
@@ -12,11 +13,12 @@ type Props = {
   onIntake: () => void;
   onPodcast: () => void;
   onDebrief: () => void;
+  debriefTrigger?: Ref<HTMLButtonElement>;
   onVoice: () => void;
 };
 
 export function ChatSessionHeader({
-  mobile, english, title, firstPrompt, onIntake, onPodcast, onDebrief, onVoice,
+  mobile, english, title, firstPrompt, onIntake, onPodcast, onDebrief, debriefTrigger, onVoice,
 }: Props) {
   const copy = (zh: string, en: string) => english ? en : zh;
   const skills = (
@@ -31,7 +33,8 @@ export function ChatSessionHeader({
   );
   const actions = (
     <>
-      <button type="button" className={mobile ? undefined : "cp-voice-pod-launch-btn"} data-testid="open-debrief-panel-btn" onClick={onDebrief}>
+      <button type="button" className={mobile ? undefined : "cp-voice-pod-launch-btn"} data-testid="open-debrief-panel-btn"
+        ref={debriefTrigger} aria-haspopup="dialog" onClick={onDebrief}>
         {!mobile && <Icon name="history" size={14} />}
         <span>{copy("面后复盘", "Debrief")}</span>
       </button>

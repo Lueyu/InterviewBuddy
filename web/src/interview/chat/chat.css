@@ -6834,42 +6834,123 @@
   position: fixed;
   inset: 0;
   z-index: 90;
-  background: rgba(15, 23, 42, 0.52);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 16px;
+  background: rgb(22 21 19 / 48%);
+  backdrop-filter: blur(3px);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  place-items: center;
+  padding: max(8px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right))
+    max(8px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left));
 }
 
 .cp-debrief-modal-card {
-  width: min(760px, 100%);
-  max-height: 90vh;
-  overflow-y: auto;
-  border-radius: 14px;
+  --review-pad: clamp(14px, 4vw, 24px);
+  width: min(658px, 100%);
+  min-width: 0;
+  max-height: min(880px, calc(100dvh - 24px - env(safe-area-inset-top) - env(safe-area-inset-bottom)));
+  box-sizing: border-box;
+  border-radius: 16px;
   background: var(--cp-bg-elevated);
   color: var(--cp-text-primary);
   border: 1px solid var(--cp-border-default);
-  padding: 16px;
+  box-shadow: var(--cp-shadow-popover);
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  box-sizing: border-box;
+  overflow: hidden;
+}
+
+.cp-debrief-modal-head,
+.cp-debrief-panel__title,
+.cp-debrief-panel__actions,
+.cp-debrief-panel__tabs,
+.cp-debrief-panel__votes {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
 }
 
 .cp-debrief-modal-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
+  flex: none;
+  padding: calc(var(--review-pad) * .55) var(--review-pad) 4px;
 }
 
+.cp-debrief-modal-head strong {
+  padding: 6px 14px;
+  border-radius: 99px;
+  color: var(--cp-text-on-accent);
+  background: var(--cp-accent-solid);
+  font-size: var(--cp-font-size-sm);
+  font-weight: 500;
+}
 
-/* Debrief is a themed dialog; native global controls do not inherit readable ink. */
+.interview-app .cp-debrief-modal-head button {
+  min-height: 44px;
+  min-width: 44px;
+  background: var(--cp-bg-elevated);
+  color: var(--cp-text-secondary);
+}
+
+.cp-debrief-panel {
+  display: flex;
+  flex-direction: column;
+  gap: clamp(10px, 2dvh, 16px);
+  padding: 4px var(--review-pad) var(--review-pad);
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  overflow-wrap: anywhere;
+  line-height: 1.6;
+  font-size: var(--cp-font-size-base);
+}
+
+.cp-debrief-panel > * { flex: none; min-width: 0; }
+.cp-debrief-panel :where(p, ol, h2) { margin: 0; }
+.interview-app .cp-debrief-panel__title h2 {
+  margin: 0;
+  font: 500 clamp(1.125rem, 4.8vw, 1.375rem)/1.4 var(--cp-font-serif);
+}
+
+.cp-debrief-panel__title > span {
+  padding: 3px 7px;
+  border-radius: 4px;
+  color: var(--cp-source-score-fg);
+  background: var(--cp-source-score-bg);
+  font-size: var(--cp-font-size-xs);
+}
+
+.cp-debrief-panel__meta-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.cp-debrief-panel__meta-row label {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  font-size: var(--cp-font-size-sm);
+  color: var(--cp-text-secondary);
+}
+
 .interview-app .cp-debrief-panel input:not([type="checkbox"]),
 .interview-app .cp-debrief-panel textarea {
+  box-sizing: border-box;
+  min-width: 0;
+  width: 100%;
+  min-height: 44px;
+  padding: 8px clamp(7px, 2vw, 12px);
+  border-radius: 8px;
+  font: 400 1rem/1.5 var(--cp-font-sans);
   background: var(--cp-bg-well);
   color: var(--cp-text-primary);
   border: 1px solid var(--cp-border-control);
+}
+
+.interview-app .cp-debrief-panel textarea {
+  min-height: 84px;
+  height: clamp(96px, 18dvh, 180px);
+  resize: vertical;
 }
 
 .interview-app .cp-debrief-panel input::placeholder,
@@ -6879,36 +6960,109 @@
 }
 
 .interview-app .cp-debrief-panel button {
+  min-width: 0;
+  min-height: 44px;
+  padding: 8px 12px;
+  border-radius: 7px;
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  gap: 6px;
+  white-space: normal;
+  font: 500 var(--cp-font-size-sm)/1.4 var(--cp-font-sans);
   background: var(--cp-bg-well);
   color: var(--cp-text-primary);
-  border: 1px solid var(--cp-border-control);
+  border: 1px solid var(--cp-border-default);
 }
 
 .interview-app .cp-debrief-panel button:not(:disabled):hover {
   background: var(--cp-bg-subtle);
-  color: var(--cp-text-primary);
 }
 
-.interview-app .cp-debrief-panel .cp-debrief-panel__tabs button.is-active {
+.cp-debrief-panel__tabs > button,
+.cp-debrief-panel__actions > button { flex: 1; }
+
+.interview-app .cp-debrief-panel .cp-debrief-panel__tabs button.is-active,
+.interview-app .cp-debrief-panel__votes button[aria-pressed="true"] {
   background: var(--cp-accent-tint);
   color: var(--cp-accent-text);
   border-color: var(--cp-accent-text);
 }
 
-.interview-app .cp-debrief-modal-head button {
-  background: var(--cp-bg-elevated);
-  color: var(--cp-text-secondary);
+.interview-app .cp-debrief-panel :is(.cp-debrief-main, .cp-hitl-btn--approve):not(:disabled) {
+  background: var(--cp-accent-solid);
+  color: var(--cp-text-on-accent);
+  border-color: transparent;
+}
+
+.interview-app .cp-debrief-panel :is(.cp-debrief-main, .cp-hitl-btn--approve):not(:disabled):hover {
+  background: var(--cp-accent-hover);
 }
 
 .interview-app .cp-debrief-panel button:disabled {
-  background: var(--cp-bg-well);
   color: var(--cp-text-secondary);
-  opacity: 1;
   cursor: not-allowed;
+  opacity: 1;
+  border-style: dashed;
 }
 
 .interview-app .cp-debrief-panel :is(button, input, textarea):focus-visible,
 .interview-app .cp-debrief-modal-head button:focus-visible {
   outline: 2px solid var(--cp-focus-ring);
   outline-offset: 2px;
+}
+
+.cp-debrief-panel__notice,
+.cp-debrief-panel__audit-list article label {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+}
+
+.cp-debrief-panel__notice {
+  color: var(--cp-text-secondary);
+  font-size: var(--cp-font-size-xs);
+}
+
+.cp-debrief-panel__notice svg { flex: none; margin-top: 2px; }
+
+.cp-debrief-panel__turns,
+.cp-debrief-panel__audit-list {
+  margin: 0;
+  list-style: none;
+  background: var(--cp-status-partial-bg);
+  border: 1px solid var(--cp-border-default);
+  border-radius: 8px;
+  padding: 0 clamp(10px, 3vw, 16px);
+}
+
+.cp-debrief-panel__turns li { padding: 10px 0; }
+.cp-debrief-panel__turns li + li,
+.cp-debrief-panel__audit-list article + article { border-top: 1px solid var(--cp-border-default); }
+.cp-debrief-panel__turns strong { margin-right: 8px; }
+.cp-debrief-panel__audit-list article { padding: 10px 0; }
+.cp-debrief-panel__audit-list article label { min-height: 44px; align-items: center; }
+.cp-debrief-panel__audit-list input[type="checkbox"] {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: var(--cp-accent-solid);
+}
+.cp-debrief-panel__audit-list article p {
+  margin: 4px 0 8px;
+  font-size: var(--cp-font-size-sm);
+  white-space: pre-wrap;
+}
+.cp-debrief-panel__answer { color: var(--cp-text-secondary); }
+.cp-debrief-panel__audit-list b { color: var(--cp-status-partial-fg); }
+.cp-debrief-panel__audit-list [data-color="green"] b { color: var(--cp-status-pass-fg); }
+.cp-debrief-panel [role="alert"],
+.cp-debrief-panel__audit-list [data-color="red"] b { color: var(--cp-status-gap-fg); }
+.cp-debrief-panel__votes { justify-content: flex-start; }
+
+@media (max-width: 768px), (max-height: 480px) {
+  .cp-debrief-panel { scrollbar-gutter: auto; }
+  .cp-debrief-modal-head { padding-block: 4px 0; }
+  .interview-app .cp-debrief-panel button { padding-inline: 7px; }
 }

@@ -67,6 +67,7 @@ import {
 import { InlinePressureCard } from "./InlinePressureCard";
 import { InlineReferenceCard, isQuestionLinkedReply } from "./InlineReferenceCard";
 import { CoachRetakeCard } from "./CoachRetakeCard";
+import { useDialogFocusTrap } from "../kit/useDialogFocusTrap";
 import { DebriefPanel } from "./DebriefPanel";
 import { ProjectImportCard } from "./ProjectImportCard";
 import { CitationSourceItem } from "./CitationSourceItem";
@@ -606,7 +607,13 @@ function Conversation({
   );
   const [voiceCallOpen, setVoiceCallOpen] = useState<boolean>(false);
   const [voiceMockDuration, setVoiceMockDuration] = useState<number>(30);
-  const [debriefOpen, setDebriefOpen] = useState<boolean>(false);
+  const [debriefOpen, setDebriefOpen] = useState(false);
+  const debriefCard = useRef<HTMLDivElement>(null);
+  const debriefTrigger = useRef<HTMLButtonElement>(null);
+  useDialogFocusTrap({
+    open: debriefOpen, containerRef: debriefCard, fallbackRestoreRef: debriefTrigger,
+    onClose: () => setDebriefOpen(false),
+  });
   const [manualRetakeMsgId, setManualRetakeMsgId] = useState<number | null>(null);
   const [coachFeedbackMuted, setCoachFeedbackMuted] = useState<boolean>(false);
   const [audioMessageId, setAudioMessageId] = useState<number | null>(null);
@@ -2360,6 +2367,7 @@ function Conversation({
                     );
                     composerTextareaRef.current?.focus?.();
                   }}
+                  debriefTrigger={debriefTrigger}
                   onDebrief={() => setDebriefOpen(true)}
                   onVoice={openVoicePractice}
                 />
@@ -3668,6 +3676,8 @@ function Conversation({
                   type="button"
                   className="ib-v32-quick-pill"
                   data-testid="hero-debrief-panel-btn"
+                  aria-haspopup="dialog"
+                  ref={debriefTrigger}
                   style={{
                     background: "var(--bg-surface)",
                     color: "var(--text-primary)",
@@ -3713,11 +3723,11 @@ function Conversation({
           className="cp-debrief-modal-backdrop"
           role="dialog"
           aria-modal="true"
-          aria-label={label("面试后复盘与真题入库", "Post-Interview Debrief")}
+          aria-labelledby="cp-debrief-label"
         >
-          <div className="cp-debrief-modal-card">
+          <div className="cp-debrief-modal-card" ref={debriefCard}>
             <div className="cp-debrief-modal-head">
-              <strong>{label("面后真题复盘与三色审校", "Post-Interview Debrief & Evidence Audit")}</strong>
+              <strong id="cp-debrief-label">{label("面试复盘", "Interview debrief")}</strong>
               <button
                 type="button"
                 className="ia-minimal-action-btn"
