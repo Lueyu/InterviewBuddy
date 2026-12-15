@@ -1,7 +1,6 @@
 """Persistent explicit AI analysis; no execution of repository code."""
 from datetime import datetime, timezone
 from functools import partial
-from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
@@ -62,23 +61,15 @@ async def list_analyses(project_id: int, ws: Workspace = Depends(get_workspace),
 
 @router.post('/projects/{project_id}/analyses')
 async def create_analysis(project_id: int, req: AnalysisIn, ws: Workspace = Depends(get_workspace), session: AsyncSession = Depends(get_session)):
-    from app.api.v1.project_autopilot import require_source_analysis
-    from app.domains.project.runtime_cfg import DEVICE_REQUIRED_DETAIL, has_paired_device, model_fingerprint, runtime_config
-    from app.domains.project.jobs import enqueue
-    from app.domains.project.scheduler import versions
+    from app.api.v1.project_autopilot import local_research_required
+    from app.domains.project.runtime_cfg import DEVICE_REQUIRED_DETAIL, has_paired_device
 
     project = await owned_project(session, ws.id, project_id)
     if project_kind(project) not in ('github', 'gitcode') or project.archived_at:
         raise HTTPException(409, localized_message("errors.select_a_repository_project_that_has_not_been_removed"))
     if not await has_paired_device(session, ws.id):
         raise HTTPException(status_code=403, detail=DEVICE_REQUIRED_DETAIL)
-    require_source_analysis()
-    config, _, settings = await runtime_config(session, ws.id, require_consent=False)
-    pipeline,prompt=versions()
-    row=await enqueue(session,project,req.request_key or uuid4().hex,budget=settings['budget'],
-        model_config_fingerprint=model_fingerprint(config),pipeline_version=pipeline,prompt_bundle_version=prompt)
-    await session.commit()
-    return run_view(row)
+    local_research_required()
 
 
 @router.get('/projects/{project_id}/analyses/{analysis_id}')
@@ -177,11 +168,9 @@ async def run_analysis(project_id: int, analysis_id: int, ws: Workspace = Depend
     run = await owned_run(session, ws.id, project_id, analysis_id)
     if run.pipeline_version == 'legacy':
         raise HTTPException(409, localized_message("errors.start_a_full_analysis_to_replace_this_historical_run"))
-    if run.status in ('PAUSED_USER','PAUSED_BUDGET','BLOCKED'):
-        from app.api.v1.project_autopilot import control_run
-        await control_run(run.id, 'resume', ws=ws, session=session)
-        await session.refresh(run)
-    return run_view(run)
+    from app.api.v1.project_autopilot import local_research_required
+
+    local_research_required()
 
 
 async def recover_interrupted():

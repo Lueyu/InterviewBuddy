@@ -100,7 +100,7 @@ async def test_unpaired_workspace_scan_endpoints_return_403_device_required_and_
             assert resp.status_code == 403, f"{path}: {resp.text}"
             detail = resp.json().get("detail") or resp.json()
             assert detail["code"] == "DEVICE_REQUIRED"
-            assert detail["ui_navigate"] == "/plugins"
+            assert detail["ui_navigate"] == "/settings?tab=devices"
 
     from sqlalchemy.ext.asyncio import async_sessionmaker
 
@@ -120,6 +120,7 @@ async def test_paired_device_handoff_and_run_control_lifecycle(db_session, test_
         return True
 
     monkeypatch.setattr(project_autopilot, "has_paired_device", paired)
+    monkeypatch.setattr("app.domains.project.runtime_cfg.has_paired_device", paired)
 
     p = await project(db_session, test_workspace)
     old = await project_jobs.enqueue(db_session, p, "existing", prompt_bundle_version="old")
@@ -129,20 +130,27 @@ async def test_paired_device_handoff_and_run_control_lifecycle(db_session, test_
     await db_session.commit()
     try:
         async with api(db_session, test_workspace) as client:
-            for key in ("first", "second"):
+            for action in ("ai-scan", "reanalyze", "check-updates", "analyses"):
                 response = await client.post(
-                    f"/projects/{p.id}/ai-scan",
-                    json={"request_key": key, "acknowledge_source_transfer": True},
+                    f"/projects/{p.id}/{action}", json={"acknowledge_source_transfer": True} if action != "analyses" else {},
                 )
-                assert response.status_code == 202, response.text
-                data = response.json()
+                assert response.status_code == 409, response.text
+                detail = response.json()["detail"]
+                assert detail["code"] == "LOCAL_ACTION_REQUIRED"
+                assert "interviewbuddy research . --deep --push" in detail["message"]
+            assert await db_session.scalar(select(func.count(ProjectAnalysis.id)).where(ProjectAnalysis.project_id == p.id)) == 1
+            # A pre-migration handoff can still be inspected and cancelled. It must not resume.
+            for key in ("first", "second"):
+                queued = await project_jobs.enqueue(db_session, p, key, reuse_open=True)
+                await db_session.commit()
+                data = (await client.get(f"/analysis-runs/{queued.id}")).json()
                 assert data["status"] == "WAITING_WORKER" and data["allowed_actions"] == ["cancel"]
             queued = (
                 await db_session.scalars(
                     select(ProjectAnalysis).where(ProjectAnalysis.project_id == p.id, ProjectAnalysis.status == "WAITING_WORKER")
                 )
             ).one()
-            assert queued.result_meta["source_transfer_consent"] == CONSENT_VERSION
+            assert "source_transfer_consent" not in (queued.result_meta or {})
             await db_session.refresh(p)
             await db_session.refresh(old)
             assert p.generation == generation and old.status == "RUNNING"
@@ -170,8 +178,13 @@ async def test_enable_requires_explicit_transfer_consent_without_queueing_when_u
             "/project-autopilot/settings",
             json={"enabled": True, "acknowledge_source_transfer": True, "budget": {"max_model_calls": 5, "max_source_bytes": 10000}},
         )
-        assert enabled.status_code == 200, enabled.text
-        assert enabled.json()["consented_at"] and enabled.json()["budget"]["max_model_calls"] == 5
+        assert enabled.status_code == 409 and enabled.json()["detail"]["code"] == "LOCAL_ACTION_REQUIRED"
+        await consent(db_session, test_workspace)
+        prior = await client.get("/project-autopilot/settings")
+        assert prior.json()["enabled"] is False and "interviewbuddy research" in prior.json()["source_notice"]
+        revoked = await client.put("/project-autopilot/settings", json={"enabled": False})
+        assert revoked.status_code == 200
+        assert not revoked.json()["consented_at"] and not revoked.json()["consent_version"]
         assert await db_session.scalar(select(func.count()).select_from(ProjectAnalysis).where(ProjectAnalysis.project_id == p.id)) == 0
 
 
@@ -207,7 +220,9 @@ async def test_run_detail_never_exposes_raw_stage_payload_and_control_lifecycle(
         assert detail.status_code == 200 and detail.json()["steps"]
         assert "fixture-must-not-leak" not in detail.text and "fixture-source-must-not-leak" not in detail.text
         assert (await client.post(f"/analysis-runs/{run.id}/pause")).json()["status"] == "PAUSED_USER"
-        assert (await client.post(f"/analysis-runs/{run.id}/resume")).json()["status"] == "QUEUED"
+        retry = await client.post(f"/analysis-runs/{run.id}/resume")
+        assert retry.status_code == 409 and retry.json()["detail"]["code"] == "LOCAL_ACTION_REQUIRED"
+        assert (await client.get(f"/analysis-runs/{run.id}")).json()["status"] == "PAUSED_USER"
         assert (await client.post(f"/analysis-runs/{run.id}/cancel")).json()["status"] == "CANCELLED"
 
 
@@ -464,7 +479,8 @@ async def test_cloud_uses_evidence_only_even_when_paired_with_old_consent(db_ses
     monkeypatch.setenv("DEPLOYMENT_PROFILE", "self_hosted")
     item = await project(db_session, test_workspace)
     fresh = await project_autopilot.autopilot_view(db_session, item)
-    assert "ai_scan" in fresh["allowed_actions"] and fresh["consent_required"]
+    assert fresh["allowed_actions"] == ["remove"] and not fresh["consent_required"]
+    assert not fresh["worker"]["online"] and "配对电脑" in fresh["user_status"]
     await consent(db_session, test_workspace)
     run = await jobs.enqueue(db_session, item, "prior-run")
     run.status = "PAUSED_USER"

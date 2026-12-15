@@ -310,28 +310,6 @@ async def _upsert_scanned_project_and_memories(
     )
 
 
-async def _enqueue_deep_repo_analysis(
-    session: AsyncSession,
-    ws: Workspace,
-    project: Project,
-    *,
-    force_new: bool = False,
-    acknowledge_source_transfer: bool = False,
-) -> tuple[int | None, dict | None]:
-    """Enqueue full 9-stage ProjectAutopilot deep source analysis for GitHub/GitCode repositories."""
-    from app.api.v1.project_autopilot import autopilot_view
-    from app.domains.project.import_persistence import enqueue_deep_repo_analysis_domain
-
-    run_id, _consent_required = await enqueue_deep_repo_analysis_domain(
-        session,
-        ws,
-        project,
-        force_new=force_new,
-        acknowledge_source_transfer=acknowledge_source_transfer,
-    )
-    return run_id, await autopilot_view(session, project)
-
-
 @router.post("/projects/scan-ephemeral-upload")
 async def scan_ephemeral_upload(
     file: UploadFile = File(...),
@@ -586,12 +564,9 @@ async def scan_project_url(
         kind=provider,
         name_override=body.name,
     )
-    run_id, autopilot = await _enqueue_deep_repo_analysis(
-        session,
-        ws,
-        project,
-        acknowledge_source_transfer=bool(body.acknowledge_source_transfer),
-    )
+    from app.api.v1.project_autopilot import autopilot_view
+
+    autopilot = await autopilot_view(session, project)
     proj_view = {**_project_view(project), "autopilot": autopilot}
     return {
         "imported": True,
@@ -599,7 +574,7 @@ async def scan_project_url(
         "projects": [proj_view],
         "dossier": dossier,
         "memories_updated": memories_updated,
-        "deep_scan_run_id": run_id,
+        "deep_scan_run_id": None,
         "autopilot": autopilot,
         "fetch_status": fetch_status,
         "fetch_warning": str(dossier.get("fetch_warning") or ""),
@@ -615,8 +590,6 @@ async def resync_project(
     ws: Workspace = Depends(get_workspace),
     session: AsyncSession = Depends(get_session),
 ):
-    from app.domains.project.runtime_cfg import DEVICE_REQUIRED_DETAIL, has_paired_device
-
     p = await _get_project(session, ws, project_id)
     source_url = (p.repo_url or (p.meta or {}).get("source_url") or "").strip()
     if not source_url:
@@ -659,19 +632,15 @@ async def resync_project(
         kind=dossier.get("provider") or project_kind(p),
         name_override=p.name,
     )
-    run_id, autopilot = await _enqueue_deep_repo_analysis(
-        session,
-        ws,
-        project,
-        force_new=False,
-        acknowledge_source_transfer=bool(body and body.acknowledge_source_transfer),
-    )
+    from app.api.v1.project_autopilot import autopilot_view
+
+    autopilot = await autopilot_view(session, project)
     proj_view = {**_project_view(project), "autopilot": autopilot}
     return {
         "project": proj_view,
         "dossier": dossier,
         "memories_updated": memories_updated,
-        "deep_scan_run_id": run_id,
+        "deep_scan_run_id": None,
         "autopilot": autopilot,
         "fetch_status": fetch_status,
         "fetch_warning": str(dossier.get("fetch_warning") or ""),

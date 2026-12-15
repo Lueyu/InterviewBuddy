@@ -39,7 +39,7 @@ async def import_repository(session: AsyncSession, ctx: Any, ws: Workspace, args
                     "在本地终端运行 `interviewbuddy daemon start` 后重试",
                     "前往 `/settings?tab=devices` 配对或检查本地设备连接状态",
                 ],
-                "ui_navigate": "/plugins",
+                "ui_navigate": "/settings?tab=devices",
             }
 
         live = hub.get_workspace_live_telemetry(ws.id)
@@ -78,7 +78,7 @@ async def import_repository(session: AsyncSession, ctx: Any, ws: Workspace, args
                     rpc_res.get("suggestions")
                     or ["检查本地 Git 凭据与仓库地址后重试", "在本地终端执行 `interviewbuddy daemon status` 检查状态"]
                 ),
-                "ui_navigate": str(rpc_res.get("ui_navigate") or "/plugins"),
+                "ui_navigate": str(rpc_res.get("ui_navigate") or "/settings?tab=devices"),
             }
 
         res_data = rpc_res.get("result") if isinstance(rpc_res.get("result"), dict) else {}

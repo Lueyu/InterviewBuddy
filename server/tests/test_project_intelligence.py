@@ -48,12 +48,18 @@ def analyzed(revision='a' * 40):
                        'unknowns': ['未阅读测试文件，不能断言没有测试']}, 'result_meta': {'model': 'fixture'}}
 
 
+async def historical_job(session, row, key=None):
+    # The API no longer enqueues work. Model an existing run from before the CLI migration.
+    from app.domains.project.jobs import enqueue
+
+    run = await enqueue(session, row, key or uuid4().hex)
+    await session.commit()
+    return run
+
+
 async def finish(session, ws, row, revision='a' * 40):
     # Explicit report fixture plus simulated user review; never real model evidence.
-    api = api_module()
-    task = await api.create_analysis(row.id, api.AnalysisIn(request_key=uuid4().hex), ws=ws, session=session)
-    from app.models.project_analysis import ProjectAnalysis
-    run = await session.get(ProjectAnalysis, task['id'])
+    run = await historical_job(session, row)
     result=analyzed(revision)
     run.status='COMPLETED';run.report_status='VALID';run.coverage_status='COMPLETE'
     run.source_revision=revision;run.snapshot=result['snapshot'];run.report=result['report']
@@ -76,14 +82,19 @@ async def test_analysis_create_idempotency_ownership_and_no_evidence(db_session,
     api = api_module()
     row = await project(db_session, test_workspace)
     req = api.AnalysisIn(focus='任务可靠性', request_key='same-click')
-    one = await api.create_analysis(row.id, req, ws=test_workspace, session=db_session)
-    two = await api.create_analysis(row.id, req, ws=test_workspace, session=db_session)
-    assert one['id'] == two['id'] and one['status'] == 'QUEUED'
-    repeated=await api.create_analysis(row.id, api.AnalysisIn(focus='changed', request_key='same-click'), ws=test_workspace, session=db_session)
-    assert repeated['id']==one['id']  # obsolete focus text never changes built-in instructions
+    for focus in ("任务可靠性", "changed"):
+        with pytest.raises(HTTPException) as denied:
+            await api.create_analysis(row.id, req.model_copy(update={"focus": focus}), ws=test_workspace, session=db_session)
+        assert denied.value.status_code == 409
+        assert denied.value.detail["code"] == "LOCAL_ACTION_REQUIRED"
+    from app.models import ProjectAnalysis
+    assert await db_session.scalar(select(func.count(ProjectAnalysis.id)).where(ProjectAnalysis.project_id == row.id)) == 0
+    one = await historical_job(db_session, row, req.request_key)
+    two = await historical_job(db_session, row, req.request_key)
+    assert one.id == two.id and one.status == 'QUEUED'
     other = Workspace(id=-902, slug='unowned')
     with pytest.raises(HTTPException) as exc:
-        await api.get_analysis(row.id, one['id'], ws=other, session=db_session)
+        await api.get_analysis(row.id, one.id, ws=other, session=db_session)
     assert exc.value.status_code == 404
     assert await db_session.scalar(select(func.count(Evidence.id)).where(Evidence.workspace_id == test_workspace.id)) == 0
 
@@ -161,9 +172,7 @@ async def test_issue_bound_generation_freezes_memory_and_rejects_dismissed_or_fo
 async def test_failed_or_recovered_run_cannot_publish_memory(db_session, test_workspace):
     api = api_module()
     row = await project(db_session, test_workspace)
-    task = await api.create_analysis(row.id, api.AnalysisIn(), ws=test_workspace, session=db_session)
-    from app.models.project_analysis import ProjectAnalysis
-    run = await db_session.get(ProjectAnalysis, task['id'])
+    run = await historical_job(db_session, row)
     run.status = 'FAILED'
     await api.publish_success(db_session, run, analyzed())
     assert run.status == 'FAILED'
@@ -192,9 +201,7 @@ async def test_legacy_failure_and_restart_keep_last_confirmed_memory(db_session,
     monkeypatch.setattr(api, 'SessionLocal', async_sessionmaker(db_session.bind, expire_on_commit=False))
     row = await project(db_session, test_workspace)
     first = await finish(db_session, test_workspace, row)
-    task = await api.create_analysis(row.id, api.AnalysisIn(), ws=test_workspace, session=db_session)
-    from app.models.project_analysis import ProjectAnalysis
-    run = await db_session.get(ProjectAnalysis, task['id'])
+    run = await historical_job(db_session, row)
     run.status = 'RUNNING'
     run.pipeline_version = 'legacy'
     await db_session.commit()

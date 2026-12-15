@@ -1,17 +1,14 @@
-"""Domain persistence for scanned/imported projects, ProjectUnderstanding memories, and autopilot enqueue."""
+"""Domain persistence for scanned/imported projects and ProjectUnderstanding memories."""
 from __future__ import annotations
 
 from datetime import datetime, timezone
-from uuid import uuid4
 
 from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.domains.project import jobs as project_jobs
-from app.domains.project.context import project_kind, project_profile
+from app.domains.project.context import project_profile
 from app.domains.project.memory import lock_project_memories
-from app.domains.project.runtime_cfg import CONSENT_VERSION, has_paired_device, model_fingerprint, runtime_config, settings_for
-from app.domains.project.scheduler import versions
 from app.models import AnalysisStep, MemoryItem, Project, ProjectAnalysis, Workspace
 
 
@@ -278,61 +275,3 @@ async def archive_project(session: AsyncSession, workspace_id: int, project_id: 
             step.lease_owner = step.lease_expires_at = None
     await session.flush()
     return True
-
-
-async def enqueue_deep_repo_analysis_domain(
-    session: AsyncSession,
-    ws: Workspace,
-    project: Project,
-    *,
-    force_new: bool = False,
-    acknowledge_source_transfer: bool = False,
-) -> tuple[int | None, bool]:
-    """Server never clones repos or queues unpinned local autopilot scans without a paired device."""
-    from app.platform.runtime.profile import get_profile_defaults
-
-    if not get_profile_defaults().can_transfer_source:
-        return None, False
-    settings = await settings_for(session, ws.id)
-    consent_required = not settings["enabled"] or settings.get("consent_version") != CONSENT_VERSION
-    if not await has_paired_device(session, ws.id):
-        return None, False
-    if project_kind(project) not in ("github", "gitcode") or not (project.owner and project.repo):
-        return None, consent_required
-    try:
-        config, _, rt_settings = await runtime_config(session, ws.id, require_consent=False)
-        workspace_consented = bool(rt_settings["enabled"] and rt_settings.get("consent_version") == CONSENT_VERSION)
-        if not acknowledge_source_transfer and not workspace_consented:
-            return None, True
-        await session.execute(text("SELECT pg_advisory_xact_lock(20261117, 0)"))
-        pipeline, prompt = versions()
-        run = await project_jobs.enqueue(
-            session,
-            project,
-            uuid4().hex,
-            mode="full",
-            budget=rt_settings["budget"],
-            reuse_open=not force_new,
-            model_config_fingerprint=model_fingerprint(config),
-            pipeline_version=pipeline,
-            prompt_bundle_version=prompt,
-        )
-        if run.status in project_jobs.OPEN:
-            await session.flush()
-            await session.refresh(run, with_for_update=True)
-            if acknowledge_source_transfer:
-                run.result_meta = {**(run.result_meta or {}), "source_transfer_consent": CONSENT_VERSION}
-                await session.flush()
-            if run.status == "BLOCKED" and await session.scalar(
-                select(AnalysisStep.id).where(
-                    AnalysisStep.run_id == run.id,
-                    AnalysisStep.status == "BLOCKED",
-                    AnalysisStep.error_category == "CONSENT_REQUIRED",
-                ).limit(1)
-            ):
-                await project_jobs.control_run(session, run.id, ws.id, "resume")
-        await session.commit()
-        return run.id, not workspace_consented
-    except Exception:
-        await session.rollback()
-        return None, consent_required

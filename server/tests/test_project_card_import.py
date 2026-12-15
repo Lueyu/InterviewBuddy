@@ -271,7 +271,7 @@ async def test_project_card_import_respects_demo_readonly_and_device_required_40
             assert res.status_code == 403, f"{path} returned {res.status_code}: {res.text}"
             detail = res.json().get("detail") or res.json()
             assert detail["code"] == "DEVICE_REQUIRED"
-            assert detail["ui_navigate"] == "/plugins"
+            assert detail["ui_navigate"] == "/settings?tab=devices"
 
         # Read endpoints remain functional!
         assert (await client.get("/projects")).status_code == 200
