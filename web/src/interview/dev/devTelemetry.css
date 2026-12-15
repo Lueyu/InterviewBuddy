@@ -4,6 +4,8 @@
  */
 
 .cp-dev-shell {
+  --dev-gutter: clamp(12px, 3vw - 10px, 24px);
+  --dev-gap: clamp(10px, 1.6vw - 2px, 18px);
   --dev-canvas: #f6f3ec;
   --dev-surface: #fffefa;
   --dev-surface-subtle: #eee9df;
@@ -83,7 +85,8 @@
   justify-content: space-between;
   gap: 12px;
   min-height: 52px;
-  padding: 8px 24px;
+  padding: max(6px, env(safe-area-inset-top)) 0 6px;
+  padding-inline: max(var(--dev-gutter), env(safe-area-inset-left)) max(var(--dev-gutter), env(safe-area-inset-right));
   background: var(--dev-surface);
   border-bottom: 1px solid var(--dev-border);
 }
@@ -265,10 +268,12 @@
 .cp-dev-body {
   max-width: 1400px;
   margin: 0 auto;
-  padding: 20px 24px 48px;
+  padding-block: var(--dev-gap) max(40px, env(safe-area-inset-bottom));
+  padding-inline: max(var(--dev-gutter), env(safe-area-inset-left)) max(var(--dev-gutter), env(safe-area-inset-right));
   display: flex;
   flex-direction: column;
-  gap: 18px;
+  gap: var(--dev-gap);
+  overflow-wrap: anywhere;
 }
 
 .cp-dev-masthead {
@@ -276,14 +281,21 @@
   align-items: flex-end;
   justify-content: space-between;
   gap: 18px;
-  padding-bottom: 14px;
+  padding-bottom: clamp(0px, 2vw - 15px, 14px);
   border-bottom: 1px solid var(--dev-border);
 }
 
+.cp-dev-masthead-copy {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px var(--dev-gap);
+}
+
 .cp-dev-masthead-copy h2 {
-  margin: 0 0 4px;
+  margin: 0;
   font-family: var(--dev-font-serif);
-  font-size: 22px;
+  font-size: clamp(1rem, .55rem + 1vw, 1.375rem);
   font-weight: 700;
   color: var(--dev-ink);
   letter-spacing: -0.015em;
@@ -297,6 +309,8 @@
 
 .cp-dev-masthead-doodle {
   flex: 0 0 auto;
+  height: clamp(24px, 5vw - 14px, 48px);
+  width: auto;
   color: var(--dev-ink-muted);
   opacity: 0.72;
 }
@@ -379,13 +393,13 @@
 .cp-dev-main-col {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: var(--dev-gap);
   min-width: 0;
 }
 
 .cp-dev-split-overview {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 340px;
+  grid-template-columns: minmax(0, 1fr) clamp(300px, 25vw, 340px);
   gap: 18px;
   align-items: start;
 }
@@ -1438,8 +1452,26 @@
   overflow-wrap: anywhere;
 }
 
-.cp-dev-body {
-  overflow-wrap: anywhere;
+@media (max-width: 1200px) {
+  .cp-dev-health-strip {
+    justify-content: flex-start;
+    padding: 8px;
+    gap: 5px;
+  }
+
+  .cp-dev-health-pills {
+    display: contents;
+  }
+
+  .cp-dev-status-pill {
+    max-width: 100%;
+    white-space: normal;
+  }
+
+  .cp-dev-health-strip .cp-dev-status-pill {
+    padding: 2px 6px;
+    font-size: .71875rem;
+  }
 }
 
 @media (max-width: 1120px) {
@@ -1452,7 +1484,6 @@
 
   .cp-dev-topbar {
     gap: 8px;
-    padding-inline: 14px;
   }
 
   .cp-dev-owner-badge {
@@ -1485,14 +1516,8 @@
 }
 
 @media (max-width: 768px), (pointer: coarse) and (max-width: 1120px) and (max-height: 500px) {
-  .cp-dev-topbar,
-  .cp-dev-body {
-    padding-inline: max(12px, env(safe-area-inset-left)) max(12px, env(safe-area-inset-right));
-  }
-
   .cp-dev-topbar {
     position: static;
-    padding-block: max(6px, env(safe-area-inset-top)) 6px;
   }
 
   .cp-dev-topbar-left,
@@ -1500,11 +1525,6 @@
     min-width: 0;
     max-width: 100%;
     gap: 6px;
-  }
-
-  .cp-dev-body {
-    padding-block: 10px max(32px, env(safe-area-inset-bottom));
-    gap: 10px;
   }
 
   .cp-dev-main-col,
@@ -1537,26 +1557,6 @@
     gap: 3px;
     min-height: 40px;
     padding: 6px 2px;
-  }
-
-  .cp-dev-health-strip {
-    justify-content: flex-start;
-    padding: 8px;
-    gap: 5px;
-  }
-
-  .cp-dev-health-pills {
-    display: contents;
-  }
-
-  .cp-dev-status-pill {
-    max-width: 100%;
-    white-space: normal;
-  }
-
-  .cp-dev-health-strip .cp-dev-status-pill {
-    padding: 2px 6px;
-    font-size: .71875rem;
   }
 
   .cp-dev-card {
@@ -1654,24 +1654,7 @@
     display: none;
   }
 
-  .cp-dev-overview-metrics .cp-dev-kpi-sub {
-  display: flex;
-  align-items: baseline;
-  flex-wrap: wrap;
-  gap: 1px 8px;
-  color: var(--dev-ink-secondary);
-}
-
-.cp-dev-overview-metrics .cp-dev-kpi-sub > span {
-  display: inline-block;
-}
-
-.cp-dev-card-head .cp-dev-filter-bar {
-  max-width: 100%;
-  flex: 0 1 auto;
-}
-
-.cp-dev-compact-label {
+  .cp-dev-compact-label {
     display: inline;
   }
 
