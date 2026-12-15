@@ -481,6 +481,15 @@
   min-width: 0;
 }
 
+.interview-app .cp-exam-topgroup > button {
+  flex-shrink: 0;
+}
+
+.interview-app .cp-exam-title-wrap {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 .interview-app .cp-exam-title-wrap h1 {
   font-size: 16px;
   font-weight: 600;

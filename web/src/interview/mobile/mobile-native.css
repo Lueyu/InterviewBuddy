@@ -1725,6 +1725,12 @@
     color: var(--cp-accent-text);
   }
 
+  .interview-app.interview-app .cp-exam-cockpit .cp-exam-topbar button {
+    min-height: 44px;
+    min-width: 44px;
+    padding-inline: 8px;
+  }
+
   .interview-app.interview-app .cp-m-exam-matrix-btn {
     border: 1px solid var(--cp-border-strong, var(--ia-border-strong, rgba(28, 25, 23, 0.2)));
     background: var(--cp-surface-2, var(--ia-bg-subtle, rgba(28, 25, 23, 0.06)));
@@ -1769,6 +1775,8 @@
   .interview-app.interview-app .cp-exam-cockpit .cp-exam-stage,
   .interview-app.interview-app .cp-exam-cockpit .cp-exam-question-card,
   .interview-app.interview-app .cp-exam-cockpit .cp-exam-code-split,
+  .interview-app.interview-app .cp-exam-cockpit .cp-exam-code-stem,
+  .interview-app.interview-app .cp-exam-cockpit .cp-exam-code-stem .cp-exam-snippet,
   .interview-app.interview-app .cp-exam-cockpit .cp-exam-code-ide-col,
   .interview-app.interview-app .cp-exam-cockpit .cp-mini-ide {
     min-width: 0;
@@ -1809,7 +1817,8 @@
   }
 
   .interview-app .cp-m-code-tab {
-    min-height: 38px;
+    min-height: 44px;
+    padding: 4px 2px;
     border: 0;
     border-radius: var(--cp-radius-sm);
     background: transparent;
@@ -1828,6 +1837,65 @@
   .interview-app .cp-exam-code-split {
     display: flex;
     flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+  }
+
+  .interview-app .cp-exam-code-stem .cp-exam-q-title {
+    overflow-wrap: anywhere;
+  }
+
+  .interview-app .cp-exam-code-stem .cp-exam-snippet {
+    overflow-x: auto;
+  }
+
+  .interview-app .cp-exam-code-split .cp-m-code-tabs {
+    margin-bottom: 0;
+  }
+
+  .interview-app .cp-exam-code-split .cp-m-code-outline {
+    min-width: 0;
+    padding: 10px;
+    gap: 8px;
+  }
+
+  .interview-app .cp-m-code-note {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .interview-app .cp-m-code-note input,
+  .interview-app .cp-m-code-note button,
+  .interview-app .cp-exam-sandbox-bar :is(button, select) {
+    box-sizing: border-box;
+    min-width: 0;
+    max-width: 100%;
+    min-height: 44px;
+  }
+
+  .interview-app .cp-m-code-note input {
+    width: 100%;
+    padding-inline: 8px;
+    font-size: 16px;
+  }
+
+  .interview-app .cp-m-code-note button {
+    padding-inline: 8px;
+  }
+
+  .interview-app .cp-m-code-outline .ib-v5-code-card {
+    min-width: 0;
+    max-height: min(35dvh, 260px);
+    overflow: auto;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+
+  .interview-app .cp-exam-sandbox-bar .cp-exam-meta-pill {
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
 
   .interview-app .cp-exam-code-split[data-mobile-code-tab="stem"] .cp-exam-code-ide-col,
@@ -1933,9 +2001,9 @@
     min-width: 0;
   }
 
-  .interview-app .cp-exam-stage-foot button {
+  .interview-app .cp-exam-cockpit .cp-exam-stage-foot button {
     white-space: nowrap;
-    min-height: 40px;
+    min-height: 44px;
     padding-inline: 12px;
     font-size: 13px;
   }

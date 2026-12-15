@@ -711,18 +711,33 @@ export function runWave5WorkspaceSuite({ test, assert }: TestHarness): void {
         assert.doesNotMatch(collectText(veil), /如何实现幂等/);
 
         // Verify CodeEditor on <=768px mobile renders 0 textareas / 0 CodeMirror
+        let codeWithNote = "";
         await act(async () => {
           mobileEditor = create(
             React.createElement(CodeEditor, {
-              value: "def solve(nums):\n    return len(nums)\n",
-              onChange: () => undefined,
-              language: "python",
+              value: "function solve(nums) {}",
+              onChange: (v: string) => { codeWithNote = v; },
+              language: "typescript",
               onLanguageChange: () => undefined,
             }),
           );
         });
         assert.ok(mobileEditor!.root.findByProps({ "data-testid": "mobile-spoken-reasoning-only" }));
         assert.equal(mobileEditor!.root.findAllByType("textarea").length, 0, "Mobile CodeEditor must render 0 textareas");
+        const field = mobileEditor!.root.findByType("input");
+        await act(async () => field.props.onChange({ target: { value: "  O(n)  " } }));
+        await act(async () => field.props.onKeyDown({
+          key: "Enter", nativeEvent: { isComposing: true }, preventDefault() {},
+        }));
+        assert.equal(codeWithNote, "", "confirming an IME candidate must not save a note");
+        await act(async () => field.props.onKeyDown({
+          key: "Enter", nativeEvent: { isComposing: false }, preventDefault() {},
+        }));
+        assert.equal(codeWithNote, "function solve(nums) {}\n// O(n)\n");
+        assert.equal(field.props.value, "");
+        await act(async () => field.props.onChange({ target: { value: "empty input" } }));
+        await act(async () => mobileEditor!.root.findByType("button").props.onClick());
+        assert.equal(codeWithNote, "function solve(nums) {}\n// empty input\n");
       } finally {
         if (podView) await act(async () => podView!.unmount());
         if (mobileEditor) await act(async () => mobileEditor!.unmount());

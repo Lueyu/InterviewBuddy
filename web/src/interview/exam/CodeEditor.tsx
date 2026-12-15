@@ -57,6 +57,15 @@ export const CODE_LANGUAGE_OPTIONS: readonly {
   { id: "plaintext", label: "Plain Text", comment: "#" },
 ];
 
+export function appendCodeNote(code: string, language: SupportedCodeLang, note: string): string {
+  if (!note.trim()) return code;
+  const prefix = CODE_LANGUAGE_OPTIONS.find((o) => o.id === language)?.comment ?? "#";
+  const sep = code && !code.endsWith("\n") ? "\n" : "";
+  // A multi-line transcript must never add executable lines.
+  const lines = note.trim().split(/\r\n|[\r\n\u2028\u2029]/).map((line) => `${prefix} ${line}`);
+  return `${code}${sep}${lines.join("\n")}\n`;
+}
+
 export function inferCodeLanguage(
   explicit?: string | null,
   snippet?: string | null,
@@ -246,6 +255,11 @@ export function CodeEditor({
     setWasmResult(null);
   }, [value, language]);
   const [mobileKeypoint, setMobileKeypoint] = useState("");
+  const previewRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    const preview = previewRef.current;
+    if (preview && isStrictMobile && value !== starterCode) preview.scrollTop = preview.scrollHeight;
+  }, [isStrictMobile, value, starterCode]);
   const supportsCm = useMemo(() => !isStrictMobile && canMountCodeMirror(), [isStrictMobile]);
 
   useEffect(() => {
@@ -417,57 +431,49 @@ export function CodeEditor({
   const lineCount = value ? value.split("\n").length : 1;
 
   if (isStrictMobile) {
+    const addNote = () => {
+      const note = mobileKeypoint.trim();
+      if (disabled || !note) return;
+      onChange(appendCodeNote(value, language, note));
+      setMobileKeypoint("");
+    };
+
     return (
-      <div
-        className="ib-v5-card"
-        data-testid="mobile-spoken-reasoning-only"
-        style={{ backgroundColor: "var(--bg-surface)", color: "var(--text-primary)" }}
-      >
-        <div className="ib-v5-hub-toolbar">
-          <span className="ib-v5-prov-badge is-oral">
-            {copy(
-              "口述算法/架构思路、复杂度与边界追问模式",
-              "Spoken Algorithm, Complexity & Edge-Case Mode",
-            )}
-          </span>
-          {extraToolbarSlot}
-        </div>
+      <div className="ib-v5-card cp-m-code-outline" data-testid="mobile-spoken-reasoning-only">
+        <strong>{copy("思路与复杂度", "Approach and complexity")}</strong>
         <p className="ib-v5-section-sub">
           {copy(
-            "移动端已关闭手敲代码编辑器。请按住语音口述核心数据结构、时间/空间复杂度与异常边界，或补充一行关键复杂度结论。",
-            "Mobile code editor is intentionally disabled. Speak your data structures, complexity, and edge cases.",
+            "在手机上补充思路，完整代码请在电脑上编写。记入的要点会作为注释提交。",
+            "Add notes on your phone and write code on a computer. Notes are submitted as comments.",
           )}
         </p>
-        <div className="ib-v5-hub-toolbar">
+        <div className="cp-m-code-note">
           <input
             type="text"
             className="ib-v5-plugin-scope-input"
             disabled={disabled}
             aria-label={copy("关键复杂度与边界摘要", "Key complexity & boundary note")}
-            placeholder={copy(
-              "补充复杂度或边界结论，如 O(N log N) + 幂等去重键…",
-              "e.g. O(N log N) + idempotency key…",
-            )}
+            placeholder={copy("复杂度或边界", "Complexity or limits")}
+            enterKeyHint="done"
             value={mobileKeypoint}
             onChange={(ev) => setMobileKeypoint(ev.target.value)}
+            onKeyDown={(ev) => {
+              if (ev.key !== "Enter" || ev.nativeEvent.isComposing || ev.nativeEvent.keyCode === 229) return;
+              ev.preventDefault();
+              addNote();
+            }}
           />
           <button
             type="button"
-            className="ib-v5-btn ib-v5-btn--sm"
+            className="ib-v5-btn"
             disabled={disabled || !mobileKeypoint.trim()}
-            onClick={() => {
-              const trimmed = mobileKeypoint.trim();
-              if (!trimmed) return;
-              const sep = value && !value.endsWith("\n") ? "\n" : "";
-              onChange(`${value}${sep}# ${trimmed}\n`);
-              setMobileKeypoint("");
-            }}
+            onClick={addNote}
           >
-            {copy("记入思路要点", "Add Note")}
+            {copy("记入要点", "Add note")}
           </button>
         </div>
         {value.trim() ? (
-          <div className="ib-v5-code-card" data-testid="mobile-spoken-outline-preview">
+          <div ref={previewRef} className="ib-v5-code-card" data-testid="mobile-spoken-outline-preview">
             {value}
           </div>
         ) : null}

@@ -23,7 +23,7 @@ import { MobileBottomSheet } from "../mobile/MobileBottomSheet";
 import { useIsMobile, useMobileKeyboardOpen } from "../mobile/useMobileViewport";
 import { trackCodeIdeSession } from "../uxTelemetry";
 import {
-  CODE_LANGUAGE_OPTIONS,
+  appendCodeNote,
   CodeEditor,
   inferCodeLanguage,
   type SupportedCodeLang,
@@ -234,6 +234,10 @@ export function TimedExam({
     return () => controller.abort();
   }, [isCodingQuestion, probe]);
 
+  useEffect(() => {
+    setMobileCodeTab("stem");
+  }, [attempt.id, order]);
+
   // Emit zero-PII UX-RSI Mini-IDE telemetry when leaving a code question
   useEffect(() => {
     if (fmt !== "code" || !question) return;
@@ -423,6 +427,12 @@ export function TimedExam({
   const currentSandboxError = question ? sandboxErrorByOrder[question.order_no] : undefined;
   const sandboxRunning = question ? sandboxRunningOrder === question.order_no : false;
   const currentCodeText = typeof entry?.value === "string" ? entry.value : "";
+  const appendSpokenNote = (spoken: string) => {
+    if (!spoken.trim()) return;
+    const note = `${copy("思路备注", "Note")}: ${spoken}`;
+    draft.edit(index, appendCodeNote(currentCodeText, activeCodeLang, note));
+    if (isMobile) setMobileCodeTab("code");
+  };
 
   const formatGroups = useMemo(() => {
     const groups: { format: CanonicalQuestionFormat; indices: number[] }[] = [];
@@ -809,8 +819,8 @@ export function TimedExam({
                   {(
                     [
                       { id: "stem" as const, zh: "题干要求", en: "Prompt" },
-                      { id: "code" as const, zh: "代码编辑", en: "Code" },
-                      { id: "voice" as const, zh: "思路/语音", en: "Voice Notes" },
+                      { id: "code" as const, zh: "思路要点", en: "Notes" },
+                      { id: "voice" as const, zh: "语音备注", en: "Voice" },
                     ] as const
                   ).map((tab) => (
                     <button
@@ -836,8 +846,8 @@ export function TimedExam({
                   ) : null}
                   <p className="cp-exam-code-guide">
                     {copy(
-                      "请写清数据结构、边界条件和异常处理。提交后按评分标准逐项检查，评分时不运行代码。",
-                      "Tip: Focus on core data structures, edge cases, and error handling. Graded statically against the rubric (no code execution).",
+                      "请说明数据结构、边界条件和异常处理。只保留起始模板会视为未作答。",
+                      "Explain your data structures, edge cases, and error handling. An unchanged starter counts as unanswered.",
                     )}
                   </p>
                 </div>
@@ -848,7 +858,7 @@ export function TimedExam({
                   disabled={!entry || outOfTime || working || checkSubmission}
                 >
                   <CodeEditor
-                    key={question.order_no}
+                    key={`${attempt.id}-${question.order_no}`}
                     value={typeof entry?.value === "string" ? entry.value : ""}
                     onChange={(next) => draft.edit(index, next)}
                     language={activeCodeLang}
@@ -880,16 +890,7 @@ export function TimedExam({
                         english={english}
                         disabled={!entry || outOfTime || working || checkSubmission}
                         testId="exam-code-voice-note"
-                        onTranscript={(spoken) => {
-                          const prefix =
-                            CODE_LANGUAGE_OPTIONS.find((o) => o.id === activeCodeLang)?.comment ?? "#";
-                          const current = typeof entry?.value === "string" ? entry.value : "";
-                          const sep = current && !current.endsWith("\n") ? "\n" : "";
-                          draft.edit(
-                            index,
-                            `${current}${sep}${prefix} ${copy("思路备注", "Note")}: ${spoken}\n`,
-                          );
-                        }}
+                        onTranscript={appendSpokenNote}
                       />
                     }
                   />
@@ -959,12 +960,14 @@ export function TimedExam({
                             role="status"
                           >
                             {probeFailed
-                              ? copy("检查失败，请重试或在浏览器试跑", "Check failed. Retry or run in the browser.")
+                              ? copy("连接检查失败，请重试", "Could not check the connection. Try again.")
                               : targetDevice
                                 ? copy("代码将经服务器发送至设备", "Code goes via the server to device") + " " + targetDevice
                                 : sandboxStatus?.online_devices?.length
                                   ? copy("请选择在线电脑", "Choose a connected computer")
-                                  : copy("运行前请连接电脑，也可以在上方浏览器中试跑", "Connect a computer or try the browser above")}
+                                  : isMobile
+                                    ? copy("连接电脑后可试跑 Python 代码", "Connect a computer to test Python code")
+                                    : copy("运行前请连接电脑，也可以在上方浏览器中试跑", "Connect a computer or try the browser above")}
                           </span>
                         ) : null}
                       </div>
@@ -1045,17 +1048,7 @@ export function TimedExam({
                     english={english}
                     disabled={!entry || outOfTime || working || checkSubmission}
                     testId="exam-code-mobile-voice-note"
-                    onTranscript={(spoken) => {
-                      const prefix =
-                        CODE_LANGUAGE_OPTIONS.find((o) => o.id === activeCodeLang)?.comment ?? "#";
-                      const current = typeof entry?.value === "string" ? entry.value : "";
-                      const sep = current && !current.endsWith("\n") ? "\n" : "";
-                      draft.edit(
-                        index,
-                        `${current}${sep}${prefix} ${copy("思路备注", "Note")}: ${spoken}\n`,
-                      );
-                      setMobileCodeTab("code");
-                    }}
+                    onTranscript={appendSpokenNote}
                   />
                 </div>
               </div>
