@@ -2454,6 +2454,8 @@ html:has(.ib-cmdk-scrim) {
 
 @media (pointer: coarse) {
   .ib-ed-navbar :is(button, a),
+  .ib-ed-btn-ghost,
+  .ib-ed-btn-primary,
   .ib-docs-nav-item,
   .ib-docs-rail-search,
   .ib-docs-toc-link {

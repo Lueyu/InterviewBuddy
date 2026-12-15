@@ -2304,6 +2304,7 @@
 }
 
 .interview-app .cp-filtered-drawer-toggle {
+  min-height: 44px;
   width: 100%;
   display: flex;
   align-items: center;

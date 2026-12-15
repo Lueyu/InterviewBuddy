@@ -1675,9 +1675,19 @@
 
 @media (pointer: coarse) {
   .interview-app .ia-settings button.ia-settings-nav-btn,
-  .ia-settings-heading .ia-secondary {
+  .ia-settings .ia-secondary {
     display: inline-flex;
     align-items: center;
+    min-height: 44px;
+  }
+
+  .interview-app :is(.ia-settings, .ib-v32-console-canvas)
+    :is(.cp-btn, .cp-hw-toggle, .cp-segmented-option, .ia-btn-secondary, .ib-v5-tab-pill) {
+    min-height: 44px;
+  }
+
+  .interview-app .ia-settings :is(.language-selector, .ia-settings-form input:not([type="checkbox"], [type="radio"])) {
+    font-size: max(1rem, 16px);
     min-height: 44px;
   }
 }

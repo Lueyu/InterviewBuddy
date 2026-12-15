@@ -1677,11 +1677,12 @@
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 11px 2px;
+  padding: 8px 2px;
   border-bottom: 1px solid var(--border-hairline, #ddd7c8);
 }
 
 .interview-app .ib-v32-swiss-format-label {
+  min-height: 28px;
   display: inline-flex;
   align-items: center;
   gap: 10px;
@@ -1753,6 +1754,7 @@
 }
 
 .interview-app .ib-v32-nl-input {
+  min-height: 28px;
   flex: 1 1 auto;
   min-width: 0;
   border: 0;
@@ -1770,6 +1772,7 @@
 }
 
 .interview-app .ib-v32-quiet-toggle {
+  min-height: 28px;
   border: 0;
   background: transparent;
   padding: 0;
@@ -1789,6 +1792,9 @@
 }
 
 .interview-app .ib-v32-cli-summary {
+  display: flex;
+  align-items: center;
+  min-height: 28px;
   color: var(--text-accent, #2a5568);
   font-size: 12.5px;
   font-weight: 600;
@@ -1822,6 +1828,14 @@
 }
 
 @media (pointer: coarse) {
+  .interview-app :is(.ib-v32-nl-input, .ib-v32-quiet-toggle, .ib-v32-cli-summary, .ib-v5-whisper-btn) {
+    min-height: 44px;
+  }
+
+  .interview-app .ib-v32-nl-input {
+    font-size: max(1rem, 16px);
+  }
+
   .interview-app .ib-v32-exam-studio :is(.cp-stepper-btn, .cp-stepper-drum,
     .cp-exam-pill, .cp-segmented-option, .ib-v32-swiss-format-label, .cp-btn),
   .interview-app .ia-exam-setup-page :is(.ib-v32-cinnabar-pill, .ib-v5-btn, .ia-exam-text-button) {
@@ -1935,7 +1949,7 @@
   flex: 0 0 auto !important;
   width: auto !important;
   max-width: 100% !important;
-  min-height: 36px !important;
+  min-height: var(--ib-quick-touch, 36px) !important;
   height: 36px !important;
   padding: 0 16px !important;
   border-radius: 999px !important;
@@ -1953,10 +1967,16 @@
   }
 
   .interview-app [data-testid="empty-hero-core-skills"].ib-v32-empty-pills > button.ib-v32-quick-pill {
-    min-height: 34px !important;
+    min-height: var(--ib-quick-touch, 34px) !important;
     height: 34px !important;
     padding: 0 13px !important;
     font-size: 12.5px !important;
+  }
+}
+
+@media (pointer: coarse) {
+  .interview-app .ib-v32-empty-pills {
+    --ib-quick-touch: 44px;
   }
 }
 
@@ -2601,6 +2621,7 @@
 }
 
 .interview-app .ib-v5-whisper-btn {
+  min-height: 28px;
   color: var(--cp-text-primary);
   font-weight: 600;
 }
