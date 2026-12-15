@@ -11,7 +11,7 @@ import { Icon } from "../kit/Icon";
 import { TactileButton } from "../kit/TactileControls";
 import { triggerTactile } from "../kit/tactileFeedback";
 import { reviewEvidence } from "./reviewEvidence";
-import { reviewQuestion, statusLabel, verdictTier, type ReviewQuestion } from "./reviewScoring";
+import { pendingScoreMessage, reviewQuestion, statusLabel, verdictTier, type ReviewQuestion } from "./reviewScoring";
 import { MobileBottomSheet } from "../mobile/MobileBottomSheet";
 import { useIsMobile } from "../mobile/useMobileViewport";
 import "./exam.css";
@@ -370,12 +370,8 @@ function ReviewPane({
 
         {report && !voice && pendingStatuses.has(status) && (
           <section className="ia-exam-card" role="status">
-            <h3>{copy("原答已冻结，后台评分进行中", "Answers locked — scoring in progress")}</h3>
-            <p>
-              {status === "SCORING_RETRY_WAIT"
-                ? copy("评分暂时受阻，系统将自动重试。", "Scoring delayed — automatic retry scheduled.")
-                : copy("正在逐题评分，完成后会自动刷新。", "Grading each question. Results will refresh automatically.")}
-            </p>
+            <h3>{copy("已交卷，原答已保留", "Submitted. Your answers are saved.")}</h3>
+            <p>{pendingScoreMessage(report, copy)}</p>
             {report.scoring_task && (
               <progress
                 value={counts.total - counts.unknown}
