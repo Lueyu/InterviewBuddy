@@ -124,3 +124,36 @@ def test_copied_summary_alone_cannot_qualify_as_analysis(tmp_path: Path):
     result = run_research(repo, ib_home=tmp_path / "state", deep=True, llm_caller=caller, export_card_path=dest)
     assert result["generation_mode"] == "insufficient_evidence"
     assert not dest.exists()
+
+
+def test_private_names_inside_long_comments_and_attachments_are_not_exported(tmp_path: Path):
+    repo = tmp_path / "scheduler"
+    repo.mkdir()
+    (repo / "app.py").write_text(
+        '# Integration for customer "LakeNine" is scheduled after the next release.\n'
+        'def dispatch():\n    pass\n', encoding="utf-8",
+    )
+    notes = tmp_path / "plan.md"
+    notes.write_text("Follow up with SeaPine after the maintenance window.", encoding="utf-8")
+
+    async def caller(messages, tools):
+        if messages[-1]["role"] == "user":
+            assert "SeaPine" in messages[-1]["content"]
+            return LocalLlmResponse(ok=True, tool_calls=(LocalLlmToolCall(
+                id="read", name="code_read_slices", arguments={"slices": [{"path": "app.py"}]},
+            ),))
+        assert "LakeNine" in messages[-1]["content"]
+        return LocalLlmResponse(ok=True, content=json.dumps({
+            "summary": "该实现面向 LakeNine 客户。",
+            "decisions": [{"title": "核对调度入口", "rationale": "与 SeaPine 分批对接。",
+                           "citations": [{"path": "app.py", "line_start": 2, "line_end": 3}]}],
+        }))
+
+    dest = tmp_path / "report.json"
+    result = run_research(repo, ib_home=tmp_path / "state", deep=True, llm_caller=caller,
+                          attach_files=[notes], export_card_path=dest)
+    assert result["generation_mode"] == "llm"
+    assert not result["preview"]["excerpts_included"]
+    assert "核对调度入口" in dest.read_text(encoding="utf-8")
+    assert "LakeNine" not in dest.read_text(encoding="utf-8")
+    assert "SeaPine" not in dest.read_text(encoding="utf-8")

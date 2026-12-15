@@ -6,10 +6,11 @@ import unicodedata
 from collections.abc import Iterator, Mapping
 from typing import Any
 
-# Match spans inside long lines, plus shorter complete lines, literals and comments.
-_WINDOW = 10
-_SHORT = 5
-_FRAGMENTS = re.compile(r"""(?:#|//|/\*|--)\s*(.+)|['"\x60]([^'"\x60\n]+)['"\x60]""")
+# Compare shorter spans inside prose and literals, where even a short code name is sensitive.
+_CODE_WINDOW = 10
+_TEXT_WINDOW = 4
+_COMMENT = re.compile(r"(?:#|//|/\*|--|<!--)\s*(.+)")
+_QUOTED = re.compile(r"""['"\x60“‘「『]([^'"\x60”’」』\n]+)['"\x60”’」』]""")
 
 
 def _letters(text: str) -> Iterator[tuple[str, int]]:
@@ -25,36 +26,40 @@ class ResearchSources:
     def __init__(self) -> None:
         self._spans: dict[int, set[str]] = {}
 
-    def add(self, text: str) -> None:
+    def _index(self, text: str, window: int) -> None:
+        flat = "".join(ch for ch, _ in _letters(text))
+        width = min(window, len(flat))
+        if width >= 2:
+            self._spans.setdefault(width, set()).update(
+                flat[i:i + width] for i in range(len(flat) - width + 1)
+            )
+
+    def add(self, text: str, *, code: bool = False) -> None:
         for line in text.splitlines():
-            value = "".join(ch for ch, _ in _letters(line))
-            if len(value) >= _WINDOW:
-                self._spans.setdefault(_WINDOW, set()).update(
-                    value[i:i + _WINDOW] for i in range(len(value) - _WINDOW + 1)
-                )
-            elif len(value) >= _SHORT:
-                self._spans.setdefault(len(value), set()).add(value)
-            for match in _FRAGMENTS.finditer(line):
-                short = "".join(ch for ch, _ in _letters(match[1] or match[2]))
-                if _SHORT <= len(short) < _WINDOW:
-                    self._spans.setdefault(len(short), set()).add(short)
+            self._index(line, _CODE_WINDOW if code else _TEXT_WINDOW)
+            if code and (comment := _COMMENT.search(line)):
+                self._index(comment[1], _TEXT_WINDOW)
+            # Parse independently: a quoted name can be nested inside a longer comment.
+            for quoted in _QUOTED.finditer(line):
+                self._index(quoted[1], _TEXT_WINDOW)
 
     def observe(self, result: Mapping[str, Any], limit: int) -> None:
         """Index only source-bearing fields within the tool's observation budget."""
-        def passages() -> Iterator[str]:
+        def passages() -> Iterator[tuple[str, bool]]:
             for item in result.get("slices", ()):
-                yield re.sub(r"(?m)^\d+: ", "", item.get("content", ""))
+                is_text = item["path"].lower().endswith((".md", ".markdown", ".rst", ".txt"))
+                yield re.sub(r"(?m)^\d+: ", "", item.get("content", "")), not is_text
             for item in result.get("matches", ()):
-                yield item.get("snippet", "")
+                yield item.get("snippet", ""), False
             for outline in result.get("skeletons", ()):
                 for symbol in outline.get("symbols", ()):
-                    yield symbol.get("signature", "")
-            yield result.get("stdout", "")
-            yield result.get("stderr", "")
+                    yield symbol.get("signature", ""), True
+            yield result.get("stdout", ""), False
+            yield result.get("stderr", ""), False
 
-        for passage in passages():
+        for passage, code in passages():
             if passage:
-                self.add(passage[:limit])
+                self.add(passage[:limit], code=code)
                 limit -= len(passage)
                 if limit <= 0:
                     break
