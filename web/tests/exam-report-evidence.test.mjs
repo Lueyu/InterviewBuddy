@@ -244,7 +244,7 @@ for (const mode of ["llm", "degraded_no_llm", "legacy"]) {
       onAskQuestion: (q) => asks.push(q),
     }));
     const content = text(view.toJSON());
-    assert.doesNotMatch(content, /my response|old hit|old evaluation|Frozen title|Q#01|4\/5/);
+    assert.doesNotMatch(content, /my response|old hit|old evaluation|Frozen title|第 1 题|Q#?0?1|4\/5/);
     assert.equal(view.root.findAllByProps({ "data-testid": "voice-pod-battle-report" }).length, mode === "legacy" ? 0 : 1);
     if (mode === "llm") {
       assert.match(content, /Confirmed summary/);

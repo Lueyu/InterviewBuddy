@@ -658,7 +658,7 @@ function ReviewPane({
                     >
                       <div className="cp-report-item-title">
                         <strong className="cp-tabular">
-                          Q#{String(item.order_no).padStart(2, "0")}
+                          {copy(`第 ${item.order_no} 题`, `Q${item.order_no}`)}
                         </strong>
                         <span className="cp-report-format-chip">{formatLabel(fmt, copy)}</span>
                         {isFocused && (

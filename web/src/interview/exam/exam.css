@@ -1401,11 +1401,35 @@
     padding: 14px;
   }
 
+  .interview-app .cp-report-topbar {
+    padding: max(3px, env(safe-area-inset-top, 0px)) var(--cp-page-right) 8px var(--cp-page-left);
+    gap: 8px;
+  }
+
+  .interview-app .cp-report-top-left {
+    gap: 2px 6px;
+    min-width: 0;
+  }
+
+  .interview-app .cp-report-top-title {
+    flex-basis: 100%;
+    order: 1;
+    line-height: 1.4;
+    font-size: var(--cp-page-title-size);
+    text-wrap: pretty;
+  }
+
   .interview-app .cp-report-top-actions {
     width: 100%;
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 165px), 1fr));
-    gap: 8px;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));
+    gap: 6px;
+  }
+
+  .interview-app .cp-exam-report-shell .cp-report-main {
+    width: 100%;
+    padding: 9px var(--cp-page-right) max(14px, env(safe-area-inset-bottom, 0px)) var(--cp-page-left);
+    font-size: var(--cp-reading-size);
   }
 
   .interview-app .cp-exam-report-shell .cp-btn,
@@ -1428,14 +1452,26 @@
     overflow-wrap: anywhere;
   }
 
+  .interview-app .cp-report-topbar .cp-btn {
+    padding-inline: 7px;
+    gap: 4px;
+    text-wrap: balance;
+  }
+
   .interview-app .cp-review-pane-body > * + * {
-    margin-block-start: 14px;
+    margin-block-start: 9px;
+  }
+
+  .interview-app .cp-skill-breakdown {
+    padding: 8px 10px;
+    gap: 6px;
   }
 
   .interview-app .cp-report-priority {
     display: grid;
     grid-template-columns: auto minmax(0, 1fr);
-    gap: 8px;
+    padding: 10px;
+    gap: 6px;
   }
 
   .interview-app .cp-report-priority .cp-btn {
@@ -1450,14 +1486,44 @@
     display: none;
   }
 
+  .interview-app .cp-report-priority-copy p {
+    text-wrap: pretty;
+    line-height: 1.48;
+  }
+
   .interview-app .cp-report-filters .cp-filter-pill {
     flex: 1 1 58px;
+    justify-content: center;
     padding-inline: 4px;
   }
 
+  .interview-app .cp-report-item {
+    padding: clamp(10px, 3vw, 15px);
+  }
+
   .interview-app .cp-report-item-head {
+    justify-content: flex-start;
     flex-wrap: wrap;
-    gap: 8px;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .interview-app .cp-report-item-title {
+    display: contents;
+  }
+
+  .interview-app .cp-report-item-title h3 {
+    order: 1;
+    flex-basis: 100%;
+    font-size: max(.875rem, var(--cp-reading-size));
+    text-wrap: pretty;
+  }
+
+  .interview-app .cp-report-item-head .cp-verdict-pill {
+    margin-inline-start: auto;
+    max-width: 100%;
+    padding: 3px 7px;
+    white-space: normal;
   }
 
   .interview-app .cp-report-item-summary {
@@ -1478,29 +1544,55 @@
 
   .interview-app .cp-report-kpis {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 8px;
+    gap: 6px;
   }
 
   .interview-app .cp-kpi-card {
-    padding: 11px 12px;
+    min-width: 0;
+    flex-flow: row wrap;
+    justify-content: space-between;
+    align-content: center;
+    align-items: center;
     gap: 4px;
+    padding: 8px;
   }
 
   .interview-app .cp-kpi-label {
-    font-size: 11px;
+    font-size: .75rem;
+    letter-spacing: 0;
   }
 
   .interview-app .cp-kpi-num {
-    font-size: 19px;
+    font-size: var(--cp-section-title-size);
+    overflow-wrap: anywhere;
+  }
+
+  .interview-app .cp-kpi-card.is-neutral .cp-kpi-num {
+    font-family: var(--cp-font-sans);
+    font-size: .875rem;
+    font-variant-numeric: tabular-nums;
   }
 
   .interview-app .cp-kpi-card p {
-    font-size: 11px;
-    line-height: 1.35;
-    display: -webkit-box;
-    -webkit-line-clamp: 2;
-    -webkit-box-orient: vertical;
-    overflow: hidden;
+    flex-basis: 100%;
+    font-size: .71875rem;
+    line-height: 1.4;
+    text-wrap: pretty;
+  }
+
+  @media (min-width: 600px) {
+    .interview-app .cp-report-main .cp-report-kpis:not(.is-compact) {
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+
+    .interview-app .cp-report-main .cp-report-priority {
+      grid-template-columns: auto minmax(0, 1fr) auto;
+      align-items: center;
+    }
+
+    .interview-app .cp-report-main .cp-report-priority .cp-btn {
+      grid-column: auto;
+    }
   }
 }
 

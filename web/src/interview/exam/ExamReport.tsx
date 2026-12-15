@@ -130,7 +130,7 @@ export function ExamReport({ attempt, routeSession }: { attempt: Attempt; routeS
         <div className="cp-report-top-left">
           <Link className="cp-btn cp-btn--ghost cp-btn--sm" to={chatHref(origin)}>
             <Icon name="arrow-left" size={15} />
-            <span>{copy("返回聊天工作台", "Back to chat")}</span>
+            <span>{copy("返回聊天", "Back to chat")}</span>
           </Link>
           <h1 className="cp-report-top-title">
             {loadedReport?.title ?? attempt.title}
@@ -153,7 +153,7 @@ export function ExamReport({ attempt, routeSession }: { attempt: Attempt; routeS
         {loadedReport?.status === "COMPLETED" && rows.some((q) => q.graded) && (
           <div className="cp-report-top-actions">
             <Link className="cp-btn cp-btn--secondary cp-btn--sm" to={chatHref(origin, attempt.id)}>
-              {copy("进入分屏 AI 复盘工作台", "Open split-screen AI review")}
+              {copy("打开 AI 复盘", "Open AI review")}
             </Link>
             {gapCount > 0 ? (
               <Link
@@ -167,7 +167,7 @@ export function ExamReport({ attempt, routeSession }: { attempt: Attempt; routeS
                   ),
                 )}
               >
-                {copy(`带 ${gapCount} 项失分进入专项复盘 →`, `Review ${gapCount} gaps in chat →`)}
+                {copy(`专项复盘 · ${gapCount} 题`, `Review ${gapCount} gaps`)}
               </Link>
             ) : null}
           </div>
