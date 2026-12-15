@@ -494,6 +494,8 @@ async def test_settings_and_resource_policy_engine_tiers_audit_undo_and_cards(
     )
     assert res_t1["ok"] is True and res_t1["status"] == "applied"
     assert res_t1["_ui_config_card"]["card_kind"] == "receipt"
+    assert res_t1["_ui_config_card"]["resource_ref"] == f"plan_task:{res_t1['id']}"
+    assert "resource_ref" not in res_t1
     created_id = res_t1["id"]
     assert created_id in fake_harness["state"]["tasks"]
     await db_session.commit()

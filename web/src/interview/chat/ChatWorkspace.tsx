@@ -2807,7 +2807,7 @@ function Conversation({
                   : message.sources;
                 const text = presentReply(stripDsmlMarkup(
                   message.content.split(/(?:^|\n)```study-blocks\s*(?:\n|$)/, 1)[0],
-                ), citations, english);
+                ), citations, english, message);
                 const allBlocks = message.blocks ?? [];
                 const primaryVisualBlocks = allBlocks.filter(
                   (blk) => !POST_PROSE_BLOCK_TYPES.has(blk.type),

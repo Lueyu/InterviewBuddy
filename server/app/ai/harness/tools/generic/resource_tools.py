@@ -341,6 +341,12 @@ async def propose_resource_change_tool(
                 "risk_tier": decision.risk_tier,
                 "approval_channel": "web",
             }
+            # Summaries are truncated for display. Bind the receipt to the saved
+            # record, never to an ID guessed from model arguments or an audit ID.
+            saved = res_dict.get("after")
+            row_id = saved.get("id") if isinstance(saved, dict) else None
+            if type(row_id) is int and row_id > 0:
+                ui_card["resource_ref"] = f"{res_kind.kind}:{row_id}"
 
     out: dict[str, Any] = {
         "ok": bool(res_dict.get("ok", True)),

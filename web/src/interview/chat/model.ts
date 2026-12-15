@@ -518,6 +518,9 @@ export interface ConfigCardPayload {
   link_to?: string;
   link_label?: string;
   audit_id?: number | null;
+  resource_ref?: string;
+  before_summary?: string;
+  after_summary?: string;
   undone?: boolean;
   undo_supported?: boolean;
   client_effects?: ClientEffect[] | null;
@@ -1098,9 +1101,39 @@ function isLiteralSourceValue(text: string, start: number, end: number): boolean
   return false;
 }
 
+function planReceiptIds(cards: Message["config_cards"]): Set<string> {
+  const ids = new Set<string>();
+  for (const card of cards ?? []) {
+    if ((card.card_kind ?? card.kind) !== "receipt") continue;
+    if (card.resource_ref != null) {
+      if (typeof card.resource_ref !== "string") continue;
+      const id = /^plan_task:([1-9]\d*)$/.exec(card.resource_ref)?.[1];
+      if (id) ids.add(id);
+      continue;
+    }
+    // Older receipts only have snapshots. A clipped JSON string is not proof.
+    const before = typeof card.before_summary === "string" ? tryParseJsonObject(card.before_summary) : null;
+    const after = typeof card.after_summary === "string" ? tryParseJsonObject(card.after_summary) : null;
+    const id = before?.task_id ?? (after && "due_date" in after && "est_minutes" in after ? after.id : null);
+    if (typeof id === "number" && Number.isSafeInteger(id) && id > 0) ids.add(String(id));
+  }
+  return ids;
+}
+
+// Match in one pass so earlier substitutions never shift source offsets.
+const REPLY_LABELS = new RegExp([
+  /([（(][ \t]*)(计划任务|学习任务|plan task|learning task|记忆|memory)[ \t]+#?([1-9]\d*)(?=[ \t]*(?:[）)]|[：:](?![ \t]*\d)|$))/.source,
+  /(已确认的?记忆)[ \t]+memory:(\d+)([ \t]*[（(]类型[ \t:：]+)([A-Za-z]+)\b/.source,
+  /\b[a-z]{2,32}\b/.source,
+].join("|"), "gi");
+
 // Translate diagnostic labels in assistant prose. Only resolve citations backed by this turn.
-export function presentReply(text: string, sources: ChatSource[] | undefined, english: boolean): string {
-  if (!sources?.length && !/烈度|_|[A-Z]{6}/.test(text)) return text;
+export function presentReply(
+  text: string, sources: ChatSource[] | undefined, english: boolean,
+  message?: Pick<Message, "config_cards" | "status">,
+): string {
+  if (!sources?.length && !/烈度|_|[A-Z]{6}|任务/.test(text) && !/task/i.test(text)) return text;
+  const tasks = planReceiptIds(message?.config_cards);
   const memories = new Map<string, string>();
   const projects = new Set<string>();
   const exams = new Set<string>();
@@ -1200,10 +1233,20 @@ export function presentReply(text: string, sources: ChatSource[] | undefined, en
     // Match against the original prose before changing its length. A field name
     // or literal instruction can be on the other side of a Markdown code span.
     const display = part
-      .replace(/(已确认的?记忆)[ \t]+memory:(\d+)([ \t]*[（(]类型[ \t:：]+)([A-Za-z]+)\b|\b[A-Z][a-zA-Z]{1,31}\b/g,
-        (match, title, id, separator, type, index) => {
+      .replace(REPLY_LABELS,
+        (match, open, name, ref, title, id, separator, type, index) => {
           const end = index + match.length;
+          if (open) {
+            if (isLiteralSourceValue(text, start + index, start + end)) return match;
+            if (/^(?:记忆|memory)$/i.test(name)) {
+              if (!memories.has(ref)) return match;
+              return open + (memoryTypeLabel(memories.get(ref) || "", english) || name);
+            }
+            // Receipts arrive after streamed text. A completed reply must match this turn.
+            return tasks.has(ref) || message?.status === "generating" ? open + name : match;
+          }
           if (title && memories.get(id) !== type) return match;
+          if (!title && !citedTypes.has(match)) return match;
           const label = title ? memoryTypeLabel(type, english) : citedCategory(match, part.slice(0, index), part.slice(end));
           if (!label || isLiteralSourceValue(text, start + index, start + end)) return match;
           return title ? title + separator + label : label;

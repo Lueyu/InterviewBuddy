@@ -240,6 +240,52 @@ test("Prompt Inspector is strictly gated to Owner/Developer (hidden for standard
 });
 
 
+test("task asides use the matching receipt, including historical changes and unfinished streams", () => {
+  const receipt = { card_kind: "receipt", resource_ref: "plan_task:24", audit_id: 7 };
+  const display = (text, cards = [receipt], status = "completed") =>
+    chatModel.presentReply(text, [], false, { status, config_cards: cards });
+  const answer = "任务：「复习计划」（计划任务 24），一次性练习，24 分钟。";
+  const expected = "任务：「复习计划」（计划任务），一次性练习，24 分钟。";
+  assert.equal(display(answer), expected);
+  assert.equal(display(answer, [{ card_kind: "receipt", before_summary: '{"task_id":24,"prev_status":"PENDING"}' }]), expected);
+  assert.equal(display(answer, [{ card_kind: "receipt", before_summary: '{"title":"incomplete', after_summary: '{"id":24,"due_date":null,"est_minutes":24,"title":"复习计划"}' }]), expected);
+  assert.equal(display("已完成（学习任务 #24）。"), "已完成（学习任务）。");
+  assert.equal(display("Completed (plan task 24)."), "Completed (plan task).");
+  assert.equal(display("Done (PLAN TASK 24)."), "Done (PLAN TASK).");
+  for (const last of ["2", "24", "24）", "24），一次性练习"]) {
+    assert.doesNotMatch(display("任务：「复习计划」（计划任务 " + last, [], "generating"), /\d/);
+  }
+  for (const cards of [
+    [], [{ ...receipt, card_kind: "deny" }], [{ ...receipt, resource_ref: "note:24", before_summary: '{"task_id":24}' }],
+    [{ ...receipt, resource_ref: "plan_task:240" }], [{ card_kind: "receipt", before_summary: '{"task_id":24,' }],
+    [{ card_kind: "receipt", after_summary: '{"id":24,"title":"笔记"}' }],
+    [{ ...receipt, resource_ref: ["plan_task:24"] }],
+  ]) assert.equal(display(answer, cards), answer);
+  for (const keep of [
+    "其他（计划任务 7）", "计划任务 24 条，任务 24/30，预计 24 分钟。",
+    "（计划任务 24 小时）", "项目 22 行。文档 1、文档 5。", "（计划任务 24.5）",
+    "字段示例（计划任务 24）原样保留", "`（计划任务 24）`", "~~~txt\n（计划任务 24）\n~~~",
+    "字段 `label` 使用（计划任务 24）。", "（计划任务 24）用于 `label`，请原样传入。",
+    "字段 `label` 使用（计划任务 24），请传入 `card`。",
+  ]) assert.equal(display(keep), keep);
+  assert.equal(display("状态：PENDING_APPROVAL。任务（计划任务 24）。字段 `x` 使用（计划任务 24）。"),
+    "状态：待确认。任务（计划任务）。字段 `x` 使用（计划任务 24）。");
+  assert.equal(display(answer, [{ card_kind: "receipt", before_summary: { task_id: 24 }, after_summary: 24 }]), answer);
+});
+
+test("numbered memory asides require actual sources, leaving examples, durations and indices intact", () => {
+  const src = [{ kind: "user_memory", id: 4, text: '{"type":"ProjectDecision"}' }];
+  const pretty = (s) => chatModel.presentReply(s, src, false);
+  const input = "你的自述与此一致（记忆 4：双结构、严格 FIFO）。";
+  assert.equal(pretty(input), "你的自述与此一致（项目决策：双结构、严格 FIFO）。");
+  assert.equal(chatModel.presentReply(input, [], false), input);
+  assert.equal(chatModel.presentReply("Agrees (memory 4: FIFO).", src, true), "Agrees (Project decision: FIFO).");
+  for (const keep of ["（记忆 40：FIFO）", "（记忆 4 条）", "练习记忆 4 小时。",
+    "时间（记忆 4:30）", "枚举值（记忆 4：FIFO）", "`（记忆 4：FIFO）`", "    （记忆 4：FIFO）",
+    "参数 `label` 使用（记忆 4：FIFO）。", "（记忆 4：FIFO）用于 `label`，请原样传入。",
+  ]) assert.equal(pretty(keep), keep);
+});
+
 test("citation labels and matching assistant memory references hide database ids while preserving quoted code and business numbers", () => {
   const src = { kind: "user_memory", id: 24, label: "已确认记忆 · CareerGoal (user_statement)",
     text: JSON.stringify({ memory_id: 24, type: "CareerGoal", content: "烟雨石楠" }) };
