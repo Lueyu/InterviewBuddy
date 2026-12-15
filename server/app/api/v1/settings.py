@@ -1579,8 +1579,8 @@ _OVERSEAS_HOSTS = ("api.openai.com", "api.anthropic.com", "generativelanguage.go
 def _friendly_connectivity_hint(err_code: str, base_url: str, transport: str, lang: str = "zh-CN") -> str:
     if err_code == "LLM_INVALID_RESPONSE":
         if lang == "en":
-            return "No usable reply. Check the chat response format or try a model with shorter reasoning."
-        return "未收到可用正文。请检查模型是否支持聊天回复格式，或换用推理较短的模型重试。"
+            return "If reasoning used the output budget before a reply appeared, try a model with shorter reasoning."
+        return "如果模型在输出正文前就达到输出上限，可换用推理较短的模型再测。"
     low_url = (base_url or "").lower()
     is_overseas = any(h in low_url for h in _OVERSEAS_HOSTS)
     if err_code == "LLM_AUTH_INVALID":

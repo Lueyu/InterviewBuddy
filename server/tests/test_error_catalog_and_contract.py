@@ -8,6 +8,8 @@ from unittest.mock import AsyncMock
 import httpx
 import pytest
 
+from app.ai.llm import adapter as llm
+from app.ai.llm.billing import BillingScope, BudgetPolicyError
 from app.api.error_catalog import (
     ERROR_CATALOG,
     build_error_object,
@@ -16,9 +18,7 @@ from app.api.error_catalog import (
     sanitize_upstream_text,
 )
 from app.api.errors import error_payload
-from app.ai.llm import adapter as llm
 from app.platform.security import outbound as model_outbound
-from app.ai.llm.billing import BillingScope, BudgetPolicyError
 
 
 def test_all_billing_codes_have_distinct_bilingual_messages_and_redaction():
@@ -125,6 +125,16 @@ def test_classify_llm_error_mapping(error_info, expected_code):
     assert code == expected_code
     assert ctx["provider"] == "deepseek"
     assert ctx["model"] == "deepseek-chat"
+
+
+@pytest.mark.parametrize("lang", ["zh-CN", "en"])
+def test_unverified_llm_reply_does_not_claim_the_endpoint_was_reached(lang):
+    # The adapter may fail before any response headers are available.
+    code, context, _ = classify_llm_error({"kind": "invalid_response"})
+    failure = build_error_object(code, lang=lang, context=context)
+    text = (failure["title"] + " " + failure["message"]).lower()
+    assert "已连通" not in text and "endpoint responded" not in text
+    assert ("未收到" if lang == "zh-CN" else "no usable") in text
 
 
 def test_outbound_subcodes_preserved_locally_and_collapsed_publicly():

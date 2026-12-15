@@ -7,9 +7,7 @@ from app.platform.errors.types import (
     _ACTION_RETRY,
     _L,
     _PUBLIC_CONTACT_HINT,
-    ErrorActionSpec,
     ErrorSpec,
-    LocalizedText,
 )
 
 ERROR_CATALOG_A: dict[str, ErrorSpec] = {
@@ -401,10 +399,10 @@ ERROR_CATALOG_A: dict[str, ErrorSpec] = {
         category="llm",
         default_status=502,
         retryable=True,
-        title=_L("模型返回了无效响应", "Invalid response from model provider"),
+        title=_L("未收到有效的模型回复", "No usable model reply"),
         message=_L(
-            "接口已连通，但返回的内容为空或不符合 OpenAI 兼容聊天响应格式。",
-            "The endpoint responded, but the body was empty or not a valid OpenAI-compatible chat response.",
+            "未收到有效的模型回复。请稍后重试，若仍失败，请检查接口是否支持 OpenAI 兼容聊天格式。",
+            "No usable model reply was received. Retry, then check support for OpenAI-compatible chat if it fails again.",
         ),
         hint=_L(
             "请核对接口地址末尾是否需要 /v1（如 https://host/v1），并确认该端点支持 /chat/completions。",
