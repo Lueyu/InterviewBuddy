@@ -13,6 +13,7 @@ import {
   splitCompletedSentences,
 } from "../src/interview/voice/useSentenceTts.ts";
 import { useVoiceRecorder } from "../src/interview/voice/useVoiceRecorder.ts";
+import { useLocalSpeech } from "../src/interview/voice/useLocalSpeech.ts";
 import { VoiceCallPod } from "../src/interview/voice/VoiceCallPod.tsx";
 
 function textOf(node) {
@@ -59,6 +60,7 @@ function setupBrowserEnv(t, { innerWidth = 390 } = {}) {
   let audioCtxResumeCalls = 0;
 
   const speechSynthesis = {
+    getVoices: () => [{ localService: true, lang: "zh-CN" }],
     speak(utt) {
       spokenUtterances.push(utt);
       setTimeout(() => utt.onend?.(), 5);
@@ -220,6 +222,51 @@ test("cleanTextForSpeech & splitCompletedSentences handle punctuation, decimals,
 
   const finalSplit = splitCompletedSentences(cleaned, { final: true });
   assert.equal(finalSplit.sentences.at(-1), "第三句还在输出中");
+});
+
+test("a spoken example waits for a local voice to start, protects busy speech and stops on text change", async (t) => {
+  const env = setupBrowserEnv(t);
+  const synth = env.win.speechSynthesis;
+  synth.speak = (u) => env.spokenUtterances.push(u);
+  synth.getVoices = () => [
+    { localService: false, lang: "en-US" },
+    { localService: true, lang: "zh-TW" },
+    { localService: true, lang: "zh-CN" },
+  ];
+  let speech;
+  function Example({ value, english = false }) {
+    speech = useLocalSpeech(value, english);
+    return null;
+  }
+  let view;
+  await act(async () => { view = create(h(Example, { value: "第一段" })); });
+  const toggle = () => act(async () => speech.toggle());
+  synth.speaking = true;
+  await toggle();
+  assert.equal(speech.status, "busy");
+  assert.equal(env.getSpeechCancelCalls(), 0);
+  synth.speaking = false;
+  await toggle();
+  assert.equal(speech.status, "starting");
+  const first = env.spokenUtterances[0];
+  assert.equal(first.voice.lang, "zh-CN");
+  await act(async () => first.onstart());
+  assert.equal(speech.status, "speaking");
+  const late = first.onend;
+  await act(async () => view.update(h(Example, { value: "第二段" })));
+  assert.equal(env.getSpeechCancelCalls(), 1);
+  assert.equal(speech.status, "idle");
+  await toggle();
+  await act(async () => late());
+  assert.equal(speech.status, "starting");
+  await act(async () => env.spokenUtterances[1].onerror());
+  assert.equal(speech.status, "unavailable");
+  await act(async () => view.update(h(Example, { value: "local only", english: true })));
+  await toggle();
+  assert.equal(speech.status, "unavailable");
+  assert.equal(env.spokenUtterances.length, 2);
+  await act(async () => view.unmount());
+  assert.equal(env.getSpeechCancelCalls(), 1);
 });
 
 test("idle cleanup and natural completion leave other tabs' speech alone", async (t) => {

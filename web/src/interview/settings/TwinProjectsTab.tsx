@@ -1,3 +1,4 @@
+import { useLocalSpeech } from "../voice/useLocalSpeech";
 import { useState } from "react";
 import { Link, useInRouterContext } from "react-router-dom";
 import { Cpu, FileUp, Volume2 } from "lucide-react";
@@ -46,7 +47,6 @@ export function TwinProjectsTab({
 }: TwinProjectsTabProps) {
   const inRouter = useInRouterContext();
   const [narrativeTab, setNarrativeTab] = useState<"1m" | "3m" | "10m">("1m");
-  const [speakingNarrative, setSpeakingNarrative] = useState(false);
   const [jdComposerOpen, setJdComposerOpen] = useState(false);
   const [jdDraft, setJdDraft] = useState("");
   const [jdAnalyzing, setJdAnalyzing] = useState(false);
@@ -59,28 +59,7 @@ export function TwinProjectsTab({
         ? effectiveNarratives.narrative_3m || ""
         : effectiveNarratives.deep_dive_10m || "";
 
-  function handleSpeakNarrative() {
-    if (!activeNarrativeText || typeof window === "undefined" || !("speechSynthesis" in window)) {
-      return;
-    }
-    try {
-      window.speechSynthesis.cancel();
-      if (speakingNarrative) {
-        setSpeakingNarrative(false);
-        return;
-      }
-      const Utter = globalThis.SpeechSynthesisUtterance;
-      if (!Utter) return;
-      const u = new Utter(activeNarrativeText);
-      u.lang = isEn ? "en-US" : "zh-CN";
-      u.onend = () => setSpeakingNarrative(false);
-      u.onerror = () => setSpeakingNarrative(false);
-      setSpeakingNarrative(true);
-      window.speechSynthesis.speak(u);
-    } catch {
-      setSpeakingNarrative(false);
-    }
-  }
+  const speech = useLocalSpeech(narratives ? humanizeInlineTokens(activeNarrativeText, isEn) : "", isEn);
 
   async function handleAnalyzeJd() {
     if (!jdDraft.trim() || jdAnalyzing) return;
@@ -325,12 +304,12 @@ export function TwinProjectsTab({
               type="button"
               className="ib-v32-tts-link"
               data-testid="twin-narrative-tts-btn"
-              disabled={!narratives}
-              onClick={handleSpeakNarrative}
+              disabled={!narratives || !activeNarrativeText.trim()}
+              onClick={speech.toggle}
             >
               <Volume2 size={14} aria-hidden="true" />
               <span>
-                {speakingNarrative
+                {speech.status === "starting" ? (isEn ? "Cancel" : "取消朗读") : speech.active
                   ? isEn
                     ? "Stop Audio"
                     : "停止试听"
@@ -342,6 +321,7 @@ export function TwinProjectsTab({
           </div>
         </div>
 
+        {speech.notice && <p role="status">{speech.notice}</p>}
         <p className="ib-v32-narrative-body" data-testid="twin-narrative-active-body">
           {humanizeInlineTokens(activeNarrativeText, isEn)}
         </p>

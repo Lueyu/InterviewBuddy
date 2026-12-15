@@ -1,3 +1,4 @@
+import { useLocalSpeech } from "../voice/useLocalSpeech";
 import { useRef, useState, type CSSProperties } from "react";
 import { Link, useInRouterContext } from "react-router-dom";
 import { api, normalizeError } from "../../api/client";
@@ -100,7 +101,6 @@ export function CoachRetakeCard({
   const [scheduling, setScheduling] = useState(false);
   const [scheduleReceipt, setScheduleReceipt] = useState<ScheduleRetestReceipt | null>(null);
   const [scheduleError, setScheduleError] = useState<string | null>(null);
-  const [speakingScript, setSpeakingScript] = useState(false);
 
   const retakeSubmissionKeyRef = useRef<string | null>(null);
   const scheduleSubmissionKeyRef = useRef<string | null>(null);
@@ -118,6 +118,7 @@ export function CoachRetakeCard({
     : [];
   const points = Array.isArray(block.content_points) ? block.content_points.filter(Boolean) : [];
   const hasScript = Boolean(block.script_90s && anchors.length > 0);
+  const speech = useLocalSpeech(hasScript ? block.script_90s ?? "" : "", isEn);
   const issue = !habitDismissed && block.delivery_issue ? block.delivery_issue : null;
 
   async function handleSubmit() {
@@ -178,29 +179,6 @@ export function CoachRetakeCard({
     setHabitDismissed(true);
   }
 
-  function handleSpeakScript() {
-    if (!block.script_90s || typeof window === "undefined" || !("speechSynthesis" in window)) {
-      return;
-    }
-    try {
-      window.speechSynthesis.cancel();
-      if (speakingScript) {
-        setSpeakingScript(false);
-        return;
-      }
-      const Utter = globalThis.SpeechSynthesisUtterance;
-      if (!Utter) return;
-      const u = new Utter(block.script_90s);
-      u.lang = isEn ? "en-US" : "zh-CN";
-      u.onend = () => setSpeakingScript(false);
-      u.onerror = () => setSpeakingScript(false);
-      setSpeakingScript(true);
-      window.speechSynthesis.speak(u);
-    } catch {
-      setSpeakingScript(false);
-    }
-  }
-
   async function handleEnqueueRetest() {
     if (scheduling || scheduleReceipt) return;
     if (!scheduleSubmissionKeyRef.current) {
@@ -253,9 +231,9 @@ export function CoachRetakeCard({
               type="button"
               className="ib-v5-btn ib-v5-btn--sm"
               data-testid="coach-retake-tts-btn"
-              onClick={handleSpeakScript}
+              onClick={speech.toggle}
             >
-              {speakingScript
+              {speech.status === "starting" ? (isEn ? "Cancel" : "取消朗读") : speech.active
                 ? isEn
                   ? "Stop Audio"
                   : "停止朗读"
@@ -298,6 +276,7 @@ export function CoachRetakeCard({
         </div>
       </div>
 
+      {speech.notice && <p role="status">{speech.notice}</p>}
       {points.length > 0 && (
         <div>
           <div style={{ fontSize: 12, fontWeight: 600, opacity: 0.8, marginBottom: 4 }}>
@@ -360,7 +339,7 @@ export function CoachRetakeCard({
       ) : (
         <div style={{ fontSize: 12, opacity: 0.72 }}>
           {isEn
-            ? "Outline-only mode: script_90s omitted because no verified evidence anchor is bound yet."
+            ? "Only an outline is available until you link verified evidence."
             : "仅提供要点骨架：当前缺少用户真实证据锚点，未生成代答逐字稿。"}
         </div>
       )}

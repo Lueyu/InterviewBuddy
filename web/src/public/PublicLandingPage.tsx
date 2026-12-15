@@ -1,4 +1,5 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import { useLocalSpeech } from '../interview/voice/useLocalSpeech';
 import { Link, useNavigate } from 'react-router-dom';
 import { useLocale } from '../i18n';
 import {
@@ -101,68 +102,11 @@ const HEATMAP_MATRIX: ReadonlyArray<ReadonlyArray<number>> = [
 ];
 
 function SpokenExample({ english }: { english: boolean }) {
-  const [status, setStatus] = useState<'idle' | 'starting' | 'speaking' | 'unavailable'>('idle');
-  const active = useRef<SpeechSynthesisUtterance | null>(null);
   const example = english
     ? 'I save the task in a short transaction before calling the device. When the result arrives, I check the version so a late response cannot overwrite a newer answer.'
     : '我先用短事务保存任务，再调用设备。收到结果后，我会核对任务版本，防止迟到的回复覆盖新答案。';
 
-  useEffect(() => {
-    // Chrome may populate its list asynchronously on the first call.
-    globalThis.speechSynthesis?.getVoices();
-    return () => {
-      if (!active.current) return;
-      active.current = null;
-      globalThis.speechSynthesis.cancel();
-    };
-  }, []);
-
-  useEffect(() => {
-    if (status !== 'starting') return;
-    const timer = setTimeout(() => {
-      if (!active.current) return;
-      active.current = null;
-      globalThis.speechSynthesis.cancel();
-      setStatus('unavailable');
-    }, 5000);
-    return () => clearTimeout(timer);
-  }, [status]);
-
-  function playOrStop() {
-    const synth = globalThis.speechSynthesis;
-    if (active.current) {
-      active.current = null;
-      synth.cancel();
-      setStatus('idle');
-      return;
-    }
-    try {
-      const voice = synth?.getVoices().find((v) => v.localService && v.lang.toLowerCase().startsWith(english ? 'en' : 'zh'));
-      if (!voice || synth.speaking || synth.pending) {
-        setStatus('unavailable');
-        return;
-      }
-      const utterance = new SpeechSynthesisUtterance(example);
-      utterance.voice = voice;
-      utterance.lang = voice.lang;
-      utterance.onstart = () => {
-        if (utterance === active.current) setStatus('speaking');
-      };
-      const finish = (event: Event) => {
-        if (utterance !== active.current) return;
-        active.current = null;
-        setStatus(event.type === 'end' ? 'idle' : 'unavailable');
-      };
-      utterance.onend = finish;
-      utterance.onerror = finish;
-      active.current = utterance;
-      setStatus('starting');
-      synth.speak(utterance);
-    } catch {
-      active.current = null;
-      setStatus('unavailable');
-    }
-  }
+  const { status, toggle, notice } = useLocalSpeech(example, english);
 
   return (
     <>
@@ -171,7 +115,7 @@ function SpokenExample({ english }: { english: boolean }) {
           <h3>{english ? 'Check your explanation' : '核对口述与实现'}</h3>
           <p>{english ? 'Where does the transaction end?' : '等待远端结果时，数据库事务结束了吗？'}</p>
         </div>
-        <button type="button" data-testid="ib-feynman-audio-btn" className="ib-airy-icon-pill" onClick={playOrStop}>
+        <button type="button" data-testid="ib-feynman-audio-btn" className="ib-airy-icon-pill" onClick={toggle}>
           {status === 'speaking'
             ? (english ? 'Stop' : '停止示范')
             : status === 'starting'
@@ -181,7 +125,7 @@ function SpokenExample({ english }: { english: boolean }) {
       </header>
       {status !== 'idle' && (
         <p role="status" data-testid="ib-feynman-example" className="ib-airy-readout">
-          {status === 'unavailable' && (english ? 'This device cannot read the sample aloud. ' : '当前设备无法朗读，请看示范文字。')}
+          {notice && <>{notice} </>}
           {example}
         </p>
       )}

@@ -1,3 +1,4 @@
+import { useLocalSpeech } from "../voice/useLocalSpeech";
 import katex from "katex";
 import "katex/dist/katex.min.css";
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
@@ -1259,31 +1260,11 @@ function MicroCheckView({
 function InterviewPlaybookView({ block, copy }: { block: InterviewPlaybookBlock; copy: CopyFn }) {
   const inRouter = useInRouterContext();
   const isEn = useLocale() === "en";
-  const [speaking, setSpeaking] = useState(false);
   const [scheduling, setScheduling] = useState(false);
   const [scheduleReceipt, setScheduleReceipt] = useState<ScheduleRetestReceipt | null>(null);
   const [scheduleError, setScheduleError] = useState<string | null>(null);
+  const speech = useLocalSpeech(block.opening_pitch, isEn);
   const scheduleKeyRef = useRef<string | null>(null);
-
-  const handlePlayPitch = () => {
-    if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
-    try {
-      window.speechSynthesis.cancel();
-      if (speaking) {
-        setSpeaking(false);
-        return;
-      }
-      const Utter = globalThis.SpeechSynthesisUtterance;
-      if (!Utter) return;
-      const u = new Utter(block.opening_pitch);
-      u.onend = () => setSpeaking(false);
-      u.onerror = () => setSpeaking(false);
-      setSpeaking(true);
-      window.speechSynthesis.speak(u);
-    } catch {
-      setSpeaking(false);
-    }
-  };
 
   const handleScheduleRetest = async () => {
     if (scheduling || scheduleReceipt) return;
@@ -1323,9 +1304,9 @@ function InterviewPlaybookView({ block, copy }: { block: InterviewPlaybookBlock;
               type="button"
               className="ib-v5-btn ib-v5-btn--sm"
               data-testid="playbook-tts-play-btn"
-              onClick={handlePlayPitch}
+              onClick={speech.toggle}
             >
-              {speaking
+              {speech.status === "starting" ? (isEn ? "Cancel" : "取消朗读") : speech.active
                 ? copy("停止示范", "Stop")
                 : copy("▶ 朗读一句口语示范", "▶ Play Spoken Model")}
             </button>
@@ -1344,6 +1325,7 @@ function InterviewPlaybookView({ block, copy }: { block: InterviewPlaybookBlock;
             ) : null}
           </div>
         </div>
+        {speech.notice && <p role="status">{speech.notice}</p>}
         <p>{block.opening_pitch}</p>
         {scheduleReceipt ? (
           <div
