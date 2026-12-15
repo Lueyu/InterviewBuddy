@@ -18,6 +18,7 @@ import { prefetchRoute } from "../src/query/prefetch.ts";
 import { EdgeStatusCapsule } from "../src/interview/layout/EdgeStatusCapsule.tsx";
 import { DevicesPanel } from "../src/interview/settings/DevicesPanel.tsx";
 import { TwinProfile } from "../src/interview/settings/TwinProfile.tsx";
+import { PlanCard } from "../src/interview/chat/DataCards.tsx";
 import Library from "../src/interview/library/Library.tsx";
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
@@ -414,4 +415,38 @@ test("prefetchRoute enforces standard vs owner isolation and InterviewShell keep
     /\[workspace,\s*location\.pathname\]/,
     "InterviewShell must not refetch /study/sessions on every location.pathname transition",
   );
+});
+
+test("visible plan cards share a request and refresh after an approved change or undo", async (t) => {
+  setupBrowserEnv(t);
+  const client = createAppQueryClient();
+  let count = 0;
+  let name = "批准前";
+  t.mock.method(api, "get", async (path) => {
+    assert.equal(path, "/learning/daily-plan");
+    count++;
+    const task = { key: "sample", title: name, minutes: 25, status: "planned", criteria: "核对当前计划" };
+    return { today: "2026-10-03", days: [{ date: "2026-10-03", items: [task] }] };
+  });
+  let tree;
+  await act(async () => {
+    tree = create(h(MemoryRouter, null,
+      h(AppQueryProvider, { scopeKey: "u2:personal", client },
+        h(PlanCard, { practice() {} }), h(PlanCard, { practice() {} }))));
+  });
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+  assert.equal(count, 1);
+  assert.equal(collectText(tree.toJSON()).split(name).length, 3);
+  for (const next of ["批准后", "撤销后"]) {
+    const previous = name;
+    name = next;
+    await act(async () => { window.dispatchEvent(new Event("interview-context-changed")); });
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    const text = collectText(tree.toJSON());
+    assert.equal(text.split(next).length, 3);
+    assert.ok(!text.includes(previous));
+  }
+  assert.equal(count, 3);
+  await act(async () => tree.unmount());
+  client.clear();
 });

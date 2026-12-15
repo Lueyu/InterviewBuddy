@@ -62,6 +62,7 @@ function invalidateKey(client: QueryClient, queryKey: readonly unknown[]) {
 
 function invalidateWorkspaceContext(client: QueryClient | null = activeQueryClient) {
   if (!client) return;
+  invalidateKey(client, queryKeys.resource("/learning/daily-plan"));
   invalidateKey(client, queryKeys.settingsOverview());
   invalidateKey(client, queryKeys.onboardingState());
   invalidateKey(client, queryKeys.packsCatalog());
@@ -100,6 +101,7 @@ function invalidateStudyHistory(
 
 export function invalidateExamState(client: QueryClient | null = activeQueryClient) {
   if (!client) return;
+  invalidateKey(client, queryKeys.resource("/learning/daily-plan"));
   refreshCachedKey(client, queryKeys.examsList());
   refreshCachedKey(client, queryKeys.twinProfile());
   refreshCachedKey(client, queryKeys.librarySummary());
