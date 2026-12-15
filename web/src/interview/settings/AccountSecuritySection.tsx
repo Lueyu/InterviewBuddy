@@ -4,6 +4,7 @@ import { getWorkspace } from "../../api/client";
 import { beginCookieWorkspace } from "../../api/localTransport";
 import { useWorkspaceSession } from "../../components/WorkspaceLogin";
 import { useLocale } from "../../i18n";
+import { evaluatePasswordStrength } from "../auth/passwordStrength";
 import { Icon } from "../kit/Icon";
 import { useOnboarding } from "../onboarding/OnboardingContext";
 
@@ -289,6 +290,11 @@ export default function AccountSecuritySection({
   async function handleChangePassword(e: FormEvent) {
     e.preventDefault();
     if (pwBusy) return;
+    const strength = evaluatePasswordStrength(newPassword, account?.username);
+    if (strength.tier < 2) {
+      setPwMessage({ ok: false, text: text(strength.zh, strength.en) });
+      return;
+    }
     setPwBusy(true);
     setPwMessage(null);
     try {
@@ -424,6 +430,7 @@ export default function AccountSecuritySection({
                 </div>
                 <input
                   id="cp-sec-cur-pw"
+                  autoComplete="current-password"
                   type="password"
                   required
                   className="cp-auth-input"
@@ -437,14 +444,15 @@ export default function AccountSecuritySection({
                 <label htmlFor="cp-sec-new-pw">
                   {account.has_password
                     ? text(
-                        "新密码（≥8 位，修改后注销其他设备并可同步恢复码）",
-                        "New password (8+ chars, signs out other devices)",
+                        "新密码（8–128 个字符，修改后注销其他设备）",
+                        "New password (8–128 characters, signs out other devices)",
                       )
-                    : text("补设登录密码（≥8 位，并生成恢复码）", "Set a password (8+ chars)")}
+                    : text("补设登录密码（8–128 个字符，并生成恢复码）", "Set a password (8–128 characters)")}
                 </label>
               </div>
               <input
                 id="cp-sec-new-pw"
+                autoComplete="new-password"
                 type="password"
                 required
                 className="cp-auth-input"

@@ -1174,7 +1174,7 @@
   transform: scale(0.94);
 }
 
-/* Soft 3-tier NIST password strength bar */
+/* Password guidance */
 .cp-auth-strength {
   display: flex;
   flex-direction: column;

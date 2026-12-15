@@ -5,6 +5,7 @@ import { createElement as h } from "react";
 import { MemoryRouter, useNavigate } from "react-router-dom";
 import { act, create } from "react-test-renderer";
 import { InterviewAppearance } from "../src/interview/appearance.tsx";
+import { evaluatePasswordStrength } from "../src/interview/auth/passwordStrength.ts";
 import AccountForm from "../src/interview/auth/AccountForm.tsx";
 import AuthStage from "../src/interview/auth/AuthStage.tsx";
 import DeveloperPatView from "../src/interview/auth/DeveloperPatView.tsx";
@@ -119,7 +120,19 @@ async function withMockBrowser(fetchImpl, fn) {
   }
 }
 
-test("AccountForm switches to register mode, explains workspace permissions, NIST soft meter, and dynamic OAuth visibility", async () => {
+test("registration and recovery count code points within the same bounds as the server", () => {
+  assert.equal(evaluatePasswordStrength("🪁🪂🛶🗻").tier, 1);
+  assert.match(evaluatePasswordStrength("🪁🪂🛶🗻").zh, /还差 4/);
+  assert.equal(evaluatePasswordStrength("🪁🪂🛶🗻hello").tier, 2);
+  assert.equal(evaluatePasswordStrength("aB".repeat(64)).tier, 2);
+  assert.equal(evaluatePasswordStrength("aB".repeat(64) + "c").tier, 1);
+  assert.equal(evaluatePasswordStrength("aA".repeat(8)).tier, 1);
+  assert.equal(evaluatePasswordStrength("        ").tier, 1);
+  assert.equal(evaluatePasswordStrength(" AlicesName ", "alicesname").tier, 1);
+  assert.doesNotMatch(evaluatePasswordStrength("12345678").en, /NIST|certified|accepted|strong/i);
+});
+
+test("AccountForm switches to register mode, explains workspace permissions, password length guidance, and dynamic OAuth visibility", async () => {
   await withMockBrowser(async () => Response.json({}), async () => {
     const providersWithOAuth = {
       registration_enabled: true,
@@ -160,18 +173,18 @@ test("AccountForm switches to register mode, explains workspace permissions, NIS
     assert.doesNotMatch(regText, /工作区|工作空间/);
     assert.doesNotMatch(regText, /首个注册将自动成为管理员|automatically claim Owner/);
 
-    // Complete Step 1 (Role + Username) -> Step 2 (Password + NIST meter)
+    // Complete Step 1 (Role + Username) -> Step 2 (Password + meter)
     const regUserInput = tree.root.findByProps({ id: "cp-auth-username" });
     act(() => regUserInput.props.onChange({ target: { value: "lueyu" } }));
     await act(async () => {
       await tree.root.findByType("form").props.onSubmit({ preventDefault() {} });
     });
 
-    // Type 12+ char passphrase on Step 2 and confirm strong NIST tier without symbol torture
+    // Check the longer passphrase feedback on step 2.
     const pwInput = tree.root.findByProps({ id: "cp-auth-password" });
     act(() => pwInput.props.onChange({ target: { value: "my-career-2026" } }));
     const meterText = collectText(tree.toJSON());
-    assert.match(meterText, /优秀|Strong/);
+    assert.match(meterText, /14 个字符|14 characters/);
 
     // When no OAuth providers configured, hide OAuth buttons
     act(() => {

@@ -10,39 +10,10 @@ import {
 import { useLocale } from '../../i18n';
 import { Icon } from '../kit/Icon';
 import { useSpotlightHover } from '../kit/tactileFeedback';
+import { evaluatePasswordStrength } from './passwordStrength';
 import { GitHubBrandIcon, GoogleBrandIcon, WeChatBrandIcon } from './OAuthIcons';
 
 const USERNAME_RE = /^[a-zA-Z0-9_-]{3,32}$/;
-
-export function evaluatePasswordStrength(pw: string): { tier: 0 | 1 | 2 | 3; zh: string; en: string } {
-  if (!pw) {
-    return {
-      tier: 0,
-      zh: '至少 8 位即可，无需强凑大小写或特殊符号',
-      en: 'At least 8 characters — no symbol gymnastics required',
-    };
-  }
-  if (pw.length < 8) {
-    return {
-      tier: 1,
-      zh: `还差 ${8 - pw.length} 位（最低 8 位）`,
-      en: `${8 - pw.length} more characters needed (min 8)`,
-    };
-  }
-  const uniqueChars = new Set(pw).size;
-  if (pw.length >= 12 && uniqueChars >= 6) {
-    return {
-      tier: 3,
-      zh: `强度：优秀（${pw.length} 位短语密码）· 仅拦截常见弱口令`,
-      en: `Strong (${pw.length}-char passphrase) · weak passwords blocked`,
-    };
-  }
-  return {
-    tier: 2,
-    zh: `强度：良好（${pw.length} 位）· 符合 NIST 简化安全标准`,
-    en: `Good (${pw.length} chars) · meets NIST simplified security rules`,
-  };
-}
 
 function formatCountdown(seconds: number): string {
   const m = Math.floor(seconds / 60);
@@ -119,7 +90,7 @@ export default function AccountForm({
   const usernameValid = trimmedUsername.length > 0 && USERNAME_RE.test(trimmedUsername);
   const showUsernameError =
     mode === 'register' && (touched.username || submitted) && trimmedUsername.length > 0 && !usernameValid;
-  const strength = evaluatePasswordStrength(password);
+  const strength = evaluatePasswordStrength(password, trimmedUsername);
   const showPasswordWeakError = (touched.password || submitted) && strength.tier === 1;
   const shouldCheckConfirm =
     mode === 'register' &&
@@ -129,7 +100,7 @@ export default function AccountForm({
   const confirmMatched =
     mode === 'register' &&
     registerStep === 2 &&
-    password.length >= 8 &&
+    strength.tier >= 2 &&
     confirmPassword.length > 0 &&
     password === confirmPassword;
 
@@ -204,10 +175,8 @@ export default function AccountForm({
         setRegisterStep(1);
         return;
       }
-      if (password.length < 8) {
-        setError({
-          message: text('密码至少需要 8 位字符（无需特殊符号）。', 'Password must be at least 8 characters.'),
-        });
+      if (strength.tier < 2) {
+        setError({ message: text(strength.zh, strength.en) });
         passwordRef.current?.focus();
         return;
       }
@@ -658,7 +627,7 @@ export default function AccountForm({
 
               <div className="cp-auth-field">
                 <div className="cp-auth-label-row">
-                  <label htmlFor="cp-auth-password">{text('密码（至少 8 位即可）', 'Password (8+ chars)')}</label>
+                  <label htmlFor="cp-auth-password">{text('密码', 'Password')}</label>
                   <span className="cp-auth-inline-hint">{text('不强制大小写/特殊符号', 'No symbol rules')}</span>
                 </div>
                 <div className="cp-auth-field-control">
@@ -672,7 +641,7 @@ export default function AccountForm({
                       required
                       aria-invalid={showPasswordWeakError || undefined}
                       className="cp-auth-input has-trailing"
-                      placeholder={text('好记的 8 位以上短语即可', 'Any memorable 8+ char passphrase')}
+                      placeholder={text('输入密码', 'Enter a password')}
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
                       onBlur={() => setTouched((prev) => ({ ...prev, password: true }))}
