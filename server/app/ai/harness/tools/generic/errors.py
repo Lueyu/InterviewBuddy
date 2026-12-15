@@ -142,8 +142,15 @@ async def write_config_audit_log(
     before: dict[str, Any] | None = None,
     after: dict[str, Any] | None = None,
     undo_supported: bool = False,
+    setting_result: Any = None,
 ) -> ConfigAuditLog:
     """Persist redacted ConfigAuditLog row directly in the ai layer (zero domains imports)."""
+    # A setter can change coupled preferences. Keep that extra state in the
+    # redacted audit only. The tool and UI still receive the single typed value.
+    if isinstance(setting_result, Mapping) and isinstance(setting_result.get("undo_state"), Mapping):
+        state = setting_result["undo_state"]
+        before = {**(before or {}), "setting_state": state["before"]}
+        after = {**(after or {}), "setting_state": state["after"]}
     safe_before = redact_sensitive_payload(before or {}, max_str_bytes=4096)
     safe_after = redact_sensitive_payload(after or {}, max_str_bytes=4096)
     row = ConfigAuditLog(

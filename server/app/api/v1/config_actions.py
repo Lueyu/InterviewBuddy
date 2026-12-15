@@ -100,6 +100,7 @@ async def put_workspace_llm_runtime(
     principal: AuthenticatedPrincipal | None = Depends(get_workspace_principal),
 ):
     _is_owner, account_id = _resolve_principal(ws, principal)
+    await session.refresh(ws, attribute_names=["preferences"], with_for_update=True)
     try:
         before, after = await update_llm_runtime_config(
             session,

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from fastapi import HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
@@ -64,6 +65,49 @@ def get_llm_runtime_config(
     out = _normalize_runtime_dict(merged, server_budget=server_budget)
     out["scope"] = "session" if isinstance(sess_raw, dict) and sess_raw else "workspace"
     return out
+
+
+_BUDGET_FIELDS = ("output_budget_preset", "max_output_tokens")
+
+
+def budget_state(config: dict[str, Any]) -> dict[str, Any]:
+    return {key: config[key] for key in _BUDGET_FIELDS}
+
+
+def runtime_undo_target(ws: Workspace, path: str, before: dict, after: dict) -> tuple[str, Any]:
+    """Choose the existing setter that restores both budget fields in one write."""
+    current = get_llm_runtime_config(ws)
+    key = path.removeprefix("llm_runtime.")
+    previous = before.get("setting_state")
+    if "setting_state" in after:
+        matches = after["setting_state"] == budget_state(current)
+    else:
+        matches = key in current and "value" in after and current[key] == after["value"]
+    if not matches:
+        raise HTTPException(409, "这项偏好后来又改过，请先核对最新设置。")
+    if previous is None:
+        old = before.get("value")
+        if key in _BUDGET_FIELDS and old in ("custom", None):
+            raise HTTPException(409, "旧记录缺少原来的篇幅或上限，请在模型设置中手动调整。")
+        return path, old
+    if previous.get("max_output_tokens") is not None:
+        return "llm_runtime.max_output_tokens", previous["max_output_tokens"]
+    return "llm_runtime.output_budget_preset", previous["output_budget_preset"]
+
+
+def undo_runtime_edit(raw: dict | None, before: dict, after: dict) -> dict:
+    """Undo a form edit without rolling back unrelated settings changed since then."""
+    current = _normalize_runtime_dict(raw)
+    keys = set()
+    if before.get("thinking_mode") != after.get("thinking_mode"):
+        keys.add("thinking_mode")
+    if any(before.get(key) != after.get(key) for key in _BUDGET_FIELDS):
+        keys.update(_BUDGET_FIELDS)
+    if not after or any(key not in before or key not in after for key in keys):
+        raise HTTPException(409, "这条旧记录缺少完整的设置，请在模型设置中手动调整。")
+    if any(current[key] != after[key] for key in keys):
+        raise HTTPException(409, "这项偏好后来又改过，请先核对最新设置。")
+    return {**(raw or {}), **{key: before[key] for key in keys}}
 
 
 def resolve_effective_turn_runtime(

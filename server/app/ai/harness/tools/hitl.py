@@ -217,6 +217,7 @@ async def _commit_generic_invocation(
             target_ref=spec.path,
             before={"_undo_kind": "setting", "_setting_path": spec.path, "path": spec.path, "value": before_val},
             after={"path": spec.path, "value": after_val},
+            setting_result=res,
             undo_supported=True,
         )
         return {

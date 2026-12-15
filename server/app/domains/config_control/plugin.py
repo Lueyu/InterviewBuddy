@@ -12,9 +12,8 @@ from app.platform.asr import serialize_asr_settings
 from app.ai.llm.model_registry import get_llm_registry, mask_llm_registry_for_api
 from app.domains.config_control.github_access import get_github_connection_status
 from app.domains.config_control.llm_runtime import (
-    MIN_OUTPUT_TOKENS,
     OUTPUT_BUDGET_PRESETS,
-    _server_hard_cap,
+    budget_state,
     get_llm_runtime_config,
     update_llm_runtime_config,
 )
@@ -43,7 +42,7 @@ def _ws_id(ctx: Any) -> int:
 
 
 async def _require_ws(session: AsyncSession, ctx: Any) -> Workspace:
-    ws = await session.scalar(select(Workspace).where(Workspace.id == _ws_id(ctx)).with_for_update())
+    ws = await session.scalar(select(Workspace).where(Workspace.id == _ws_id(ctx)).with_for_update().execution_options(populate_existing=True))
     if ws is None:
         raise ValueError("工作区不存在。")
     return ws
@@ -62,6 +61,7 @@ async def set_output_budget_preset(session: AsyncSession, ctx: Any, value: Any) 
     before, after = await update_llm_runtime_config(session, ws, output_budget_preset=preset, scope="workspace")
     return {
         "ok": True,
+        "undo_state": {"before": budget_state(before), "after": budget_state(after)},
         "before": before.get("output_budget_preset"),
         "after": after.get("output_budget_preset"),
         "value": after.get("output_budget_preset"),
@@ -99,28 +99,22 @@ async def get_max_output_tokens(session: AsyncSession, ctx: Any) -> int | None:
 
 async def set_max_output_tokens(session: AsyncSession, ctx: Any, value: Any) -> dict[str, Any]:
     ws = await _require_ws(session, ctx)
-    prev = await get_max_output_tokens(session, ctx)
-    if value is None:
-        prefs = dict(ws.preferences or {})
-        rt = dict(prefs.get("llm_runtime") or {})
-        rt["max_output_tokens"] = None
-        if rt.get("output_budget_preset") == "custom":
-            rt["output_budget_preset"] = "standard"
-        prefs["llm_runtime"] = rt
-        ws.preferences = prefs
-        await session.flush()
-        return {"ok": True, "before": prev, "after": None, "value": None, "summary": "已清除显式 max_output_tokens 上限", "client_effects": [{"type": "refresh_context"}]}
-    tok = int(value)
-    cap = _server_hard_cap()
-    if tok < MIN_OUTPUT_TOKENS or tok > cap:
-        raise ValueError(f"max_output_tokens 须在 {MIN_OUTPUT_TOKENS} 到 {cap} 之间。")
-    _before, after = await update_llm_runtime_config(session, ws, max_output_tokens=tok, scope="workspace")
+    tok = None if value is None else int(value)
+    if tok is None:
+        current = get_llm_runtime_config(ws)
+        preset = current["output_budget_preset"]
+        before, after = await update_llm_runtime_config(
+            session, ws, output_budget_preset="standard" if preset == "custom" else preset,
+        )
+    else:
+        before, after = await update_llm_runtime_config(session, ws, max_output_tokens=tok)
     return {
         "ok": True,
-        "before": prev,
-        "after": after.get("max_output_tokens"),
-        "value": after.get("max_output_tokens"),
-        "summary": f"已将 max_output_tokens 上限设为 {tok}",
+        "before": before["max_output_tokens"],
+        "after": after["max_output_tokens"],
+        "value": after["max_output_tokens"],
+        "undo_state": {"before": budget_state(before), "after": budget_state(after)},
+        "summary": f"已将 max_output_tokens 上限设为 {tok}" if tok else "已清除显式 max_output_tokens 上限",
         "client_effects": [{"type": "refresh_context"}],
     }
 

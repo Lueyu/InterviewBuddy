@@ -335,6 +335,7 @@ async def propose_settings_patch_tool(
             "value": actual_before,
         },
         after={"path": spec.path, "value": actual_after},
+        setting_result=setter_res,
         undo_supported=True,
     )
 
