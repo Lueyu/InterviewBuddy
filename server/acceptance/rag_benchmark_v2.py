@@ -1196,12 +1196,12 @@ def _aggregate_stage_rows(rows: list[dict[str, Any]]) -> dict[str, Any]:
     }
 
 
-async def run_industrial_benchmark_v2(session) -> dict[str, Any]:
-    # Pre-warm ONNX models before entering `block_outbound_network()`
+async def run_industrial_benchmark_v2(session, *, allow_remote: bool = False) -> dict[str, Any]:
+    # Pre-warm ONNX or remote providers
     embedder = get_embedding_provider()
     reranker = get_rerank_provider()
-    embedder.embed_query_sync("预热本地 ONNX 向量编码器")
-    reranker.rerank_sync("预热", ["预热本地 ONNX Cross-Encoder 重排模型"])
+    embedder.embed_query_sync("预热向量编码器")
+    reranker.rerank_sync("预热", ["预热 Cross-Encoder 重排模型"])
 
     docs, dev_queries, blind_queries = build_benchmark_corpus_and_splits()
     blind_canonical = json.dumps(blind_queries, ensure_ascii=False, sort_keys=True).encode("utf-8")
@@ -1296,7 +1296,10 @@ async def run_industrial_benchmark_v2(session) -> dict[str, Any]:
     assert total_docs >= 150, f"Expected >= 150 docs, got {total_docs}"
     assert total_children >= 1500, f"Expected >= 1500 child chunks, got {total_children}"
 
-    with block_outbound_network():
+    from contextlib import nullcontext
+
+    net_guard = nullcontext() if allow_remote else block_outbound_network()
+    with net_guard:
         # Phase 1: Run 40 `dev_split` queries ONCE (`include_debug=True` at permissive floor 0.001) and sweep `(tau_ans, tau_keep)`!
         rag_mod.MIN_CE_ANSWERABLE_SCORE = 0.001
         rag_mod.MIN_CE_KEEP_SCORE = 0.0005
@@ -1621,22 +1624,23 @@ async def run_industrial_benchmark_v2(session) -> dict[str, Any]:
     }
 
 
-async def _main_async(output_path: Path | None, database_url: str) -> int:
+async def _main_async(output_path: Path | None, database_url: str, *, allow_remote: bool = False) -> int:
     import os
 
     if not database_url:
         raise SystemExit("DATABASE_URL (pointing to an isolated PG instance) is required")
-    _scrub_provider_env()
-    os.environ["RAG_DISABLE_LOCAL_ONNX"] = "false"
-    os.environ.setdefault("INTERVIEWBUDDY_FASTEMBED_CACHE", r"C:\Users\97956\AppData\Local\Temp\fastembed_cache")
-    os.environ.setdefault("HF_HUB_OFFLINE", "1")
+    if not allow_remote:
+        _scrub_provider_env()
+        os.environ["RAG_DISABLE_LOCAL_ONNX"] = "false"
+        os.environ.setdefault("INTERVIEWBUDDY_FASTEMBED_CACHE", r"C:\Users\97956\AppData\Local\Temp\fastembed_cache")
+        os.environ.setdefault("HF_HUB_OFFLINE", "1")
     reset_default_rag_providers()
     test_url, admin_dsn, db_name = await _prepare_isolated_db(database_url, SERVER_DIR)
     engine = create_async_engine(test_url, poolclass=NullPool)
     try:
         factory = async_sessionmaker(engine, expire_on_commit=False, autoflush=False)
         async with factory() as session:
-            report = await run_industrial_benchmark_v2(session)
+            report = await run_industrial_benchmark_v2(session, allow_remote=allow_remote)
     finally:
         await engine.dispose()
         await _drop_isolated_db(admin_dsn, db_name)
@@ -1663,8 +1667,9 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Run Industrial Multi-Format Hybrid RAG v2 Benchmark")
     parser.add_argument("--output", type=Path, default=None, help="Path to write JSON benchmark report")
     parser.add_argument("--database-url", type=str, default=os.environ.get("DATABASE_URL", ""))
+    parser.add_argument("--allow-remote", action="store_true", help="Allow remote SiliconFlow/OpenAI-compatible providers")
     args = parser.parse_args()
-    return asyncio.run(_main_async(args.output, args.database_url))
+    return asyncio.run(_main_async(args.output, args.database_url, allow_remote=args.allow_remote))
 
 
 if __name__ == "__main__":

@@ -93,6 +93,7 @@ class OpenAICompatibleEmbeddingProvider:
         dim: int = 512,
         batch_size: int = 24,
         timeout: float = 20.0,
+        query_timeout: float = 3.5,
         failure_threshold: int = _DEFAULT_CIRCUIT_FAILURE_THRESHOLD,
         recovery_seconds: float = _DEFAULT_CIRCUIT_RECOVERY_SECONDS,
     ):
@@ -102,6 +103,7 @@ class OpenAICompatibleEmbeddingProvider:
         self.dim = dim
         self.batch_size = max(1, min(64, int(batch_size)))
         self.timeout = timeout
+        self.query_timeout = max(0.5, float(query_timeout))
         self._send_dimensions = dim in (512, 1024)
         self._breaker = _CircuitBreaker(failure_threshold=failure_threshold, recovery_seconds=recovery_seconds)
 
@@ -247,7 +249,13 @@ class OpenAICompatibleEmbeddingProvider:
         q = self._format_query_input(text)
         if not q:
             return [0.0] * self.dim
-        res = await self.embed_documents([q])
+        url = f"{self.base_url}/embeddings"
+        try:
+            await validate_model_url(url)
+        except OutboundPolicyError as exc:
+            raise RemoteRagUnavailableError(f"Embedding endpoint blocked by outbound policy: {exc.detail}") from exc
+        async with model_client(url, timeout=self.query_timeout) as client:
+            res = await self._post_batch_async(client, [q])
         return res[0] if res else [0.0] * self.dim
 
 
@@ -261,7 +269,9 @@ class HttpRerankProvider:
         api_key: str,
         model_id: str,
         batch_size: int = 64,
-        timeout: float = 18.0,
+        timeout: float = 2.5,
+        wall_budget: float = 3.0,
+        max_retries: int = 1,
         failure_threshold: int = _DEFAULT_CIRCUIT_FAILURE_THRESHOLD,
         recovery_seconds: float = _DEFAULT_CIRCUIT_RECOVERY_SECONDS,
     ):
@@ -269,7 +279,9 @@ class HttpRerankProvider:
         self.api_key = api_key
         self.model_id = model_id
         self.batch_size = max(1, min(128, int(batch_size)))
-        self.timeout = timeout
+        self.timeout = max(0.3, float(timeout))
+        self.wall_budget = max(self.timeout, float(wall_budget))
+        self.max_retries = max(0, min(3, int(max_retries)))
         self._breaker = _CircuitBreaker(failure_threshold=failure_threshold, recovery_seconds=recovery_seconds)
 
     def _ensure_ready(self) -> None:
@@ -298,11 +310,12 @@ class HttpRerankProvider:
         self._ensure_ready()
         url = f"{self.base_url}/rerank"
         payload = {"model": self.model_id, "query": q, "documents": batch}
-        for attempt in range(3):
+        total_attempts = 1 + self.max_retries
+        for attempt in range(total_attempts):
             try:
                 resp = client.post(url, headers=self._headers(), json=payload)
-                if resp.status_code in _RETRYABLE_HTTP_STATUS and attempt < 2:
-                    time.sleep(0.5 * (attempt + 1))
+                if resp.status_code in _RETRYABLE_HTTP_STATUS and attempt + 1 < total_attempts:
+                    time.sleep(0.25 * (attempt + 1))
                     continue
                 resp.raise_for_status()
                 scores = self._extract_scores(resp.json(), len(batch))
@@ -312,8 +325,8 @@ class HttpRerankProvider:
                 self._breaker.record_failure()
                 raise
             except (httpx.TransportError, ValueError):
-                if attempt < 2:
-                    time.sleep(0.5 * (attempt + 1))
+                if attempt + 1 < total_attempts:
+                    time.sleep(0.25 * (attempt + 1))
                     continue
                 self._breaker.record_failure()
                 raise
@@ -324,11 +337,12 @@ class HttpRerankProvider:
         self._ensure_ready()
         url = f"{self.base_url}/rerank"
         payload = {"model": self.model_id, "query": q, "documents": batch}
-        for attempt in range(3):
+        total_attempts = 1 + self.max_retries
+        for attempt in range(total_attempts):
             try:
                 resp = await client.post(url, headers=self._headers(), json=payload)
-                if resp.status_code in _RETRYABLE_HTTP_STATUS and attempt < 2:
-                    await asyncio.sleep(0.5 * (attempt + 1))
+                if resp.status_code in _RETRYABLE_HTTP_STATUS and attempt + 1 < total_attempts:
+                    await asyncio.sleep(0.25 * (attempt + 1))
                     continue
                 resp.raise_for_status()
                 scores = self._extract_scores(resp.json(), len(batch))
@@ -338,8 +352,8 @@ class HttpRerankProvider:
                 self._breaker.record_failure()
                 raise
             except (httpx.TransportError, ValueError):
-                if attempt < 2:
-                    await asyncio.sleep(0.5 * (attempt + 1))
+                if attempt + 1 < total_attempts:
+                    await asyncio.sleep(0.25 * (attempt + 1))
                     continue
                 self._breaker.record_failure()
                 raise
@@ -369,8 +383,16 @@ class HttpRerankProvider:
         except OutboundPolicyError as exc:
             raise RemoteRagUnavailableError(f"Rerank endpoint blocked by outbound policy: {exc.detail}") from exc
         cleaned = [(d or "").strip()[:3000] or " " for d in documents]
-        out: list[float] = []
-        async with model_client(url, timeout=self.timeout) as client:
-            for start in range(0, len(cleaned), self.batch_size):
-                out.extend(await self._rerank_batch_async(client, q, cleaned[start : start + self.batch_size]))
-        return out
+
+        async def _run() -> list[float]:
+            out: list[float] = []
+            async with model_client(url, timeout=self.timeout) as client:
+                for start in range(0, len(cleaned), self.batch_size):
+                    out.extend(await self._rerank_batch_async(client, q, cleaned[start : start + self.batch_size]))
+            return out
+
+        try:
+            return await asyncio.wait_for(_run(), timeout=self.wall_budget)
+        except TimeoutError as exc:
+            self._breaker.record_failure()
+            raise RemoteRagUnavailableError(f"Rerank exceeded wall budget ({self.wall_budget:.1f}s)") from exc
