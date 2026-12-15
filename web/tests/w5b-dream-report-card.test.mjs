@@ -117,6 +117,7 @@ test("DreamReportCard renders Dream Morning Report stats, token meter, contradic
   assert.match(textZh, /为什么 RRF 对分数尺度不敏感/);
   assert.match(textZh, /12月12日 晨间复盘播客/);
   assert.match(textZh, /批准执行/);
+  assert.doesNotMatch(textZh, /Dreaming|RETEST|KnowledgeGapSignal|表达病灶/);
 
   // 1-click Undo on agent.md update
   const undoBtn = tree.root.find((n) => n.type === "button" && collectText(n).includes("撤销"));
@@ -188,4 +189,60 @@ test("DreamReportCard fetches latest report, renders BYOK_REQUIRED skip, and use
   assert.match(source, /--bg-elevated/);
   assert.match(source, /--text-primary/);
   assert.match(source, /max-width:\s*100%|390px|480px/);
+});
+
+test("Only the outstanding batch is shown and a new report replaces the previous receipt", async (t) => {
+  setLocale("zh-CN");
+  const report = (id) => ({
+    run_id: "batch-" + id, status: "completed", date_shanghai: "2026-12-15",
+    tokens_used: 31, nightly_token_budget: 1000000, draft_status: "no_evidence",
+    proposed_items: [{ title: "常规复测已安排" }, { content: "我的新偏好" }],
+    tool_proposal: {
+      invocation_id: id, revision: 1, status: "PENDING_APPROVAL", tool_name: "dreaming_batch_apply",
+      title: "Dreaming", summary: "RETEST", arguments: { proposals: [{
+        action: "supersede_memory", mtype: "LearningPreference", before_content: "使用英文", content: "使用中文",
+      }] },
+    },
+  });
+  const calls = [];
+  t.mock.method(api, "get", async () => ({ report: report(11) }));
+  t.mock.method(api, "post", async (path) => {
+    calls.push(path);
+    if (path.endsWith("/run")) return report(12);
+    return { ...report(11).tool_proposal, revision: 2, status: "EXECUTED", result: { ok: true, applied_count: 1 } };
+  });
+  let tree, changed = 0;
+  await act(async () => {
+    tree = create(h(MemoryRouter, null, h(DreamReportCard, { onMutated: () => changed++ })));
+  });
+  const text = () => collectText(tree.toJSON());
+  const click = (label) => act(async () => {
+    await tree.root.find(n => n.type === "button" && collectText(n) === label).props.onClick();
+  });
+  assert.match(text(), /待确认\s*1/);
+  assert.match(text(), /学习偏好.*使用英文.*使用中文/);
+  assert.match(text(), /<1%/);
+  assert.match(text(), /没有可用的项目或测评记录/);
+  assert.doesNotMatch(text(), /常规复测|Dreaming|LearningPreference|RETEST/);
+  await click("批准执行");
+  assert.equal(changed, 1);
+  assert.match(text(), /待确认\s*0/);
+  assert.match(text(), /已应用 1 项/);
+  assert.doesNotMatch(text(), /Dreaming|RETEST/);
+  await click("立即整理");
+  assert.equal(changed, 2);
+  assert.match(text(), /待确认\s*1/);
+  await click("批准执行");
+  assert.equal(changed, 3);
+  assert.deepEqual(calls, ["/tool-invocations/11/approve", "/memory/dream/run", "/tool-invocations/12/approve"]);
+});
+
+test("A report without its matching invocation cannot approve an inferred revision", async () => {
+  const report = { status: "completed", run_id: "earlier", tool_invocation_id: 77, proposed_items: [{ title: "旧版本" }] };
+  let tree;
+  await act(async () => {
+    tree = create(h(MemoryRouter, null, h(DreamReportCard, { report })));
+  });
+  assert.doesNotMatch(collectText(tree.toJSON()), /批准执行/);
+  assert.match(collectText(tree.toJSON()), /无法核实/);
 });

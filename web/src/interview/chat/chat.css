@@ -6334,6 +6334,25 @@
   border-color: rgba(52, 211, 153, 0.34);
 }
 
+.cp-pdc-card button:where(.cp-hitl-btn, .cp-cfg-card__ghost) {
+  min-height: 34px;
+  padding: 4px 12px;
+  border-radius: var(--cp-radius-sm, 8px);
+  border: 1px solid var(--cp-border-default);
+  color: var(--cp-text-primary);
+  background: var(--cp-bg-surface);
+  font: inherit;
+  cursor: pointer;
+}
+
+@media (pointer: coarse) {
+  .cp-pdc-card :is(.cp-hitl-btn, .cp-cfg-card__ghost),
+  .ib-dream-card .cp-btn {
+    min-height: 44px;
+    min-width: 44px;
+  }
+}
+
 .cp-pdc-card .cp-hitl-btn--approve {
   color: var(--cp-text-on-accent);
   background: var(--cp-accent-solid);

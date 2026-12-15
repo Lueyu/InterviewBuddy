@@ -321,7 +321,7 @@ async def _commit_dreaming_batch_proposal(session: AsyncSession, inv: Any, _comm
     ws_id, proposals = int(inv.workspace_id), list(args.get("proposals") or [])
     ctx = AgentToolContext(workspace_id=ws_id, session_id=inv.session_id, message_id=inv.message_id)
     audit_id, count = await _apply_batch_and_audit(
-        session, ctx, proposals, risk_tier="T2", summary=f"批准 Dreaming 批量提案（应用 {len(proposals)} 项）", target_ref=f"dreaming:batch:{ws_id}", run_id=args.get("run_id"),
+        session, ctx, proposals, risk_tier="T2", summary=f"批准 {len(proposals)} 项整理变更", target_ref=f"dreaming:batch:{ws_id}", run_id=args.get("run_id"),
     )
     return {"ok": True, "audit_id": audit_id, "applied_count": count, "undo_supported": bool(count), "client_effects": [{"type": "refresh_context"}]}
 
@@ -352,6 +352,20 @@ def _dream_dynamic_risk(runtime: RuntimeCapabilities, _payload: Any = None) -> L
     return "T2" if str((runtime.settings_values or {}).get("memory.edit_approval") or "required").strip().lower() == "required" else "T1"
 
 
+def _review_fields(proposals: list[dict[str, Any]]) -> list[dict[str, str]]:
+    labels = {"expire_memory": "过期记忆", "supersede_memory": "更新记忆", "merge_memory": "记忆去重",
+              "create_memory": "新增记忆", "create_retest_task": "复测任务"}
+    fields = []
+    for item in proposals:
+        action = item.get("action")
+        expires = action == "expire_memory"
+        text = str(item.get("content") or item.get("title") or "—")
+        fields.append({"label": labels.get(action, "记忆整理"),
+                       "before": text if expires else str(item.get("before_content") or "—"),
+                       "after": "标为过期" if expires else text})
+    return fields
+
+
 async def _enforce_dream_policy(
     session: AsyncSession, workspace: Workspace, *, proposals: list[dict[str, Any]], approval_mode: str,
     date_shanghai: str, run_id: str, is_owner: bool, account_id: int | None,
@@ -370,18 +384,18 @@ async def _enforce_dream_policy(
         if routine_proposals:
             aid, _ = await _apply_batch_and_audit(
                 session, ctx, routine_proposals, risk_tier="T1",
-                summary=f"Dreaming 静默应用 {len(routine_proposals)} 项常规记忆与复测任务",
+                summary=f"已自动处理 {len(routine_proposals)} 项常规记忆与复测任务",
                 target_ref=f"dreaming:auto:{workspace.id}", run_id=run_id,
             )
             audit_ids.append(aid)
         principal = PolicyPrincipal(is_owner=is_owner, is_demo=bool(getattr(workspace, "is_demo", False) or workspace.slug == "demo"), channel="web", account_id=account_id, workspace_id=workspace.id)
         runtime = RuntimeCapabilities(spend_fuse_tripped=await is_spend_fuse_tripped(session), settings_values={"memory.edit_approval": "required"})
         decision = PolicyEngine().decide(principal, runtime, None, PolicyTarget(name="dreaming.batch_commit", risk=_dream_dynamic_risk, undo_supported=True, ui_navigate="/library/memory"), payload={"count": len(major_conflicts)})
-        diffs = [{"label": str(p.get("mtype") or "fact_conflict"), "before": "现行事实冲突", "after": str(p.get("content") or p.get("reason") or "")[:120]} for p in major_conflicts[:8]]
+        diffs = _review_fields(major_conflicts)
         res = await persist_policy_proposal(
             session, ctx=ctx, tool_name=DREAM_BATCH_TOOL_NAME, decision=decision,
-            title=f"需人工确认的重大事实冲突（{len(major_conflicts)} 项）",
-            summary="常规去重与衰减已静默完成；以下核心事实存在语义冲突，请确认保留哪一版本。",
+            title=f"需确认的记忆变更（{len(major_conflicts)} 项）",
+            summary="请确认以下变更，批准后将一起应用。",
             arguments={"workspace_id": workspace.id, "date_shanghai": date_shanghai, "run_id": run_id, "proposals": major_conflicts}, diff_fields=diffs,
         )
         return {"approval_mode": "auto", "tool_invocation_id": res.get("invocation_id"), "tool_proposal": res.get("_ui_proposal_block"), "audit_ids": audit_ids}
@@ -392,15 +406,15 @@ async def _enforce_dream_policy(
     if decision.kind == "deny":
         return {"approval_mode": approval_mode, "tool_invocation_id": None, "tool_proposal": None, "audit_ids": [], "denied_reason": decision.reason_code}
     if decision.kind in ("hitl", "confirm_phrase"):
-        diffs = [{"label": str(p.get("mtype") or p.get("task_kind") or p.get("action") or "item"), "before": "—", "after": str(p.get("content") or p.get("title") or p.get("reason") or "")[:120]} for p in proposals[:8]]
+        diffs = _review_fields(proposals)
         res = await persist_policy_proposal(
-            session, ctx=ctx, tool_name=DREAM_BATCH_TOOL_NAME, decision=decision, title=f"确认昨夜 Dreaming 批量提案（{len(proposals)} 项）",
-            summary=f"包含 {sum(1 for p in proposals if p.get('kind') != 'plan_task')} 项记忆整理与 {sum(1 for p in proposals if p.get('kind') == 'plan_task')} 项 RETEST 复测安排",
+            session, ctx=ctx, tool_name=DREAM_BATCH_TOOL_NAME, decision=decision, title=f"确认整理变更（{len(proposals)} 项）",
+            summary=f"包含 {sum(1 for p in proposals if p.get('kind') != 'plan_task')} 项记忆整理与 {sum(1 for p in proposals if p.get('kind') == 'plan_task')} 项复测安排",
             arguments={"workspace_id": workspace.id, "date_shanghai": date_shanghai, "run_id": run_id, "proposals": proposals}, diff_fields=diffs,
         )
         return {"approval_mode": "required", "tool_invocation_id": res.get("invocation_id"), "tool_proposal": res.get("_ui_proposal_block"), "audit_ids": []}
     audit_id, _ = await _apply_batch_and_audit(
-        session, ctx, proposals, risk_tier="T1", summary=f"Dreaming T1 自动应用 {len(proposals)} 项记忆与复测任务", target_ref=f"dreaming:auto:{workspace.id}", run_id=run_id,
+        session, ctx, proposals, risk_tier="T1", summary=f"自动处理 {len(proposals)} 项记忆与复测任务", target_ref=f"dreaming:auto:{workspace.id}", run_id=run_id,
     )
     return {"approval_mode": "auto", "tool_invocation_id": None, "tool_proposal": None, "audit_ids": [audit_id]}
 

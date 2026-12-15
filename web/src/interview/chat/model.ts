@@ -1051,7 +1051,7 @@ const MEMORY_TYPE_ZH: Record<string, string> = {
   Feedback: "教练反馈",
 };
 
-function memoryTypeLabel(type: string, english: boolean): string {
+export function memoryTypeLabel(type: string, english: boolean): string {
   if (!Object.prototype.hasOwnProperty.call(MEMORY_TYPE_ZH, type)) return "";
   return english ? type.replace(/[A-Z]/g, (letter, index) => index ? " " + letter.toLowerCase() : letter) : MEMORY_TYPE_ZH[type];
 }

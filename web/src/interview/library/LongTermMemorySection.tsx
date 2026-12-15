@@ -348,7 +348,10 @@ export default function LongTermMemorySection() {
         {canInspectPrompt && <ButtonLink to="/chat?memory=1">查看 Prompt 透视</ButtonLink>}
       </div>
 
-      <DreamReportCard />
+      <DreamReportCard onMutated={() => {
+        setNotice("");
+        resource.reload();
+      }} />
 
       {legacyNoiseItems.length > 0 && (
         <section className="cp-ltm-noise-banner" data-testid="ltm-noise-cleanup-banner" role="region" aria-label="历史低价值记忆清理">

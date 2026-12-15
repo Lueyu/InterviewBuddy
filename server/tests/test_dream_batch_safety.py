@@ -150,6 +150,9 @@ async def test_dream_card_reports_persisted_undo_and_keeps_user_pair_for_review(
     test_workspace.preferences = {"memory": {"edit_approval": "auto"}}
     report = await dreaming.run_workspace_dream(db_session, test_workspace, force=True)
     assert report["tool_invocation_id"] and prior.status == "ACTIVE"
+    assert report["tool_proposal"]["diff_fields"] == [
+        {"label": "更新记忆", "before": prior.content, "after": replacement.content},
+    ]
     await approve_tool_invocation(db_session, test_workspace.id, report["tool_invocation_id"], channel="web")
     current = (await get_latest_dream_report(db_session, test_workspace))["tool_proposal"]
     assert not current["undone"] and current["undo_supported"]
@@ -158,3 +161,17 @@ async def test_dream_card_reports_persisted_undo_and_keeps_user_pair_for_review(
     current = (await get_latest_dream_report(db_session, test_workspace))["tool_proposal"]
     assert current["undone"] and not current["undo_supported"]
     assert prior.status == "ACTIVE" and prior.superseded_by is None
+
+    from app.models import ToolInvocation
+
+    proposal = await db_session.get(ToolInvocation, report["tool_invocation_id"])
+    proposal.arguments_json = {**proposal.arguments_json, "run_id": "other"}
+    await db_session.flush()
+    assert (await get_latest_dream_report(db_session, test_workspace))["tool_proposal"] is None
+
+
+def test_approval_preview_includes_every_pending_change():
+    changes = [_observation() for _ in range(9)] + [_retest()]
+    fields = dreaming._review_fields(changes)
+    assert len(fields) == len(changes)
+    assert fields[-1] == {"label": "复测任务", "before": "—", "after": changes[-1]["title"]}

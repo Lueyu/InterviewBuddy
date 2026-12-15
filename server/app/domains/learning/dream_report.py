@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.memory.long_term.dream_induction import synthesize_dream_drafts_default
 from app.ai.memory.long_term.dreaming import (
+    DREAM_BATCH_TOOL_NAME,
     DEFAULT_NIGHTLY_TOKEN_BUDGET,
     DREAM_REPORT_EVENT_KIND,
     DreamingHooks,
@@ -274,11 +275,14 @@ async def get_latest_dream_report(session: AsyncSession, workspace: Workspace) -
                       pregenerated_podcast_script=None, dream_summary="旧版草稿缺少可核实的项目或测评依据。")
 
     tid = report.get("tool_invocation_id")
-    if isinstance(tid, int) and tid > 0:
+    report["tool_proposal"] = None
+    if type(tid) is int and tid > 0:
         inv = await session.scalar(
             select(ToolInvocation).where(ToolInvocation.id == tid, ToolInvocation.workspace_id == workspace.id)
         )
-        if inv is not None:
+        if (inv is not None and inv.tool_name == DREAM_BATCH_TOOL_NAME
+                and isinstance(inv.arguments_json, Mapping)
+                and inv.arguments_json.get("run_id") == report.get("run_id")):
             from app.ai.harness.tools.hitl import serialize_invocation
 
             proposal = serialize_invocation(inv)
