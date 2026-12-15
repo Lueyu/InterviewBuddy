@@ -246,3 +246,27 @@ test("A report without its matching invocation cannot approve an inferred revisi
   assert.doesNotMatch(collectText(tree.toJSON()), /批准执行/);
   assert.match(collectText(tree.toJSON()), /无法核实/);
 });
+
+test("On narrow screens a new task previews its date without an empty prior value", async (t) => {
+  const previous = globalThis.window;
+  globalThis.window = { matchMedia: () => ({ matches: true }) };
+  t.after(() => { if (previous === undefined) delete globalThis.window; else globalThis.window = previous; });
+  const report = {
+    status: "completed", run_id: "one", pregenerated_retest_drafts: [{ title: "复习索引", question_stem: "说明索引" }],
+    tool_proposal: {
+      invocation_id: 7, revision: 1, status: "PENDING_APPROVAL", tool_name: "dreaming_batch_apply",
+      arguments: { proposals: [{ action: "create_retest_task", task_kind: "RETEST", due_date: "2026-12-16", title: "复测：索引" }] },
+    },
+  };
+  let tree;
+  await act(async () => {
+    tree = create(h(MemoryRouter, null, h(DreamReportCard, { report })));
+  });
+  const text = collectText(tree.toJSON());
+  assert.match(text, /展开草稿.*复测任务 · 2026-12-16.*复测：索引/s);
+  assert.doesNotMatch(text, /说明索引|RETEST/);
+  assert.equal(tree.root.findAllByType("del").length, 0);
+  await act(async () => { tree.root.find(n => n.type === "button" && collectText(n) === "展开草稿").props.onClick(); });
+  assert.match(collectText(tree.toJSON()), /说明索引/);
+  await act(async () => tree.unmount());
+});

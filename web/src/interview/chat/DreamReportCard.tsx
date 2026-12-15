@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { api, normalizeError } from "../../api/client";
 import { useLocale } from "../../i18n";
+import { useIsMobile } from "../mobile/useMobileViewport";
 import { PolicyDecisionCard } from "./PolicyDecisionCard";
 import { memoryTypeLabel, type ClientEffect, type ToolProposalBlock } from "./model";
 
@@ -25,6 +26,7 @@ export interface DreamProposedItem {
   action?: string;
   mtype?: string;
   task_kind?: string;
+  due_date?: string;
   before_content?: string;
   title?: string;
   content?: string;
@@ -83,11 +85,12 @@ function reviewBatch(proposal: ToolProposalBlock, english: boolean): ToolProposa
     const type = memoryTypeLabel(item.mtype || "", english) || memory;
     const content = item.content || item.title || "—";
     const expires = item.action === "expire_memory";
-    const label = item.task_kind === "RETEST" ? retest
+    const added = item.action === "create_memory" || item.action === "create_retest_task";
+    const label = item.task_kind === "RETEST" ? [retest, item.due_date].filter(Boolean).join(" · ")
       : item.action === "merge_memory" ? type + copy(" · 去重", " · Merge")
       : expires ? type + copy(" · 到期", " · Expire") : type;
     return {
-      label, before: expires ? content : item.before_content || "—",
+      label, before: added ? "" : expires ? content : item.before_content || "—",
       after: expires ? copy("标为过期", "Mark expired") : content,
     };
   }) : (proposal.diff_fields ?? []).map((field) => ({
@@ -166,6 +169,19 @@ const CARD_STYLES = `
   font-size: max(.75rem, .9em);
   color: var(--text-secondary);
 }
+.ib-dream-card .cp-pdc-diff__row {
+  font-size: max(.8125rem, .93em);
+  gap: 3px 10px;
+  justify-content: start;
+}
+.ib-dream-card .cp-pdc-diff__new {
+  flex: 1 1 16rem;
+  min-width: 0;
+}
+.ib-dream-card .cp-pdc-diff__row + .cp-pdc-diff__row {
+  border-top: 1px solid var(--border-subtle);
+  padding-top: 5px;
+}
 .ib-dream-card .cp-pdc-diff__before {
   opacity: 1;
   color: var(--cp-text-secondary);
@@ -190,6 +206,9 @@ const CARD_STYLES = `
     justify-content: space-between;
     gap: 4px;
     padding: 4px 8px;
+  }
+  .ib-dream-card .cp-pdc-diff__new {
+    flex-basis: 100%;
   }
   .ib-dream-card .cp-pdc-diff__vals {
     display: grid;
@@ -216,7 +235,9 @@ export function DreamReportCard({
   const [busy, setBusy] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [undone, setUndone] = useState(Boolean(controlledReport?.agent_md_undone));
-  const [showDrafts, setShowDrafts] = useState(true);
+  const compact = useIsMobile();
+  const [expanded, setExpanded] = useState<boolean | null>(null);
+  const showDrafts = expanded ?? !compact;
   const [localProposal, setLocalProposal] = useState<ToolProposalBlock | null>(null);
 
   useEffect(() => {
@@ -265,6 +286,7 @@ export function DreamReportCard({
       }
       if (controlledReport === undefined) {
         setFetchedReport(next);
+        setExpanded(null);
         setUndone(Boolean(next.agent_md_undone));
         setLocalProposal(null);
       }
@@ -363,7 +385,7 @@ export function DreamReportCard({
         <>
           <div className="ib-dream-card__stats">
             <div className="ib-dream-card__stat">
-              <small>{copy("整理建议", "Suggestions")}</small>
+              <small>{copy("合并与清理", "Maintenance")}</small>
               <div><strong>{activeReport.consolidated_count}</strong></div>
             </div>
             <div className="ib-dream-card__stat">
@@ -429,8 +451,8 @@ export function DreamReportCard({
           {(retestDrafts.length > 0 || podcast) ? (
             <div className="ib-dream-card__section">
               <div className="ib-dream-card__head">
-                <strong>{copy("复习草稿", "Review drafts")}</strong>
-                <button type="button" className="cp-btn cp-btn--md cp-btn--secondary" aria-expanded={showDrafts} onClick={() => setShowDrafts((v) => !v)}>
+                <strong>{copy("复习草稿", "Review drafts")} · {retestDrafts.length + Number(Boolean(podcast))}</strong>
+                <button type="button" className="cp-btn cp-btn--md cp-btn--secondary" aria-expanded={showDrafts} onClick={() => setExpanded(!showDrafts)}>
                   {showDrafts ? copy("收起草稿", "Hide Drafts") : copy("展开草稿", "Show Drafts")}
                 </button>
               </div>

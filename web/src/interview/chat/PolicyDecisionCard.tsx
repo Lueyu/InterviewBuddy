@@ -571,11 +571,15 @@ export function PolicyDecisionCard({
           {diffRows.map((row, idx) => (
             <div key={`diff-${idx}`} className="cp-pdc-diff__row">
               <span className="cp-pdc-diff__label">{row.label}</span>
-              <span className="cp-pdc-diff__vals">
-                <del className="cp-pdc-diff__before">{row.before}</del>
-                <span aria-hidden="true">→</span>
-                <ins className="cp-pdc-diff__after">{row.after}</ins>
-              </span>
+              {row.before === "" ? (
+                <ins className="cp-pdc-diff__after cp-pdc-diff__new">{row.after}</ins>
+              ) : (
+                <span className="cp-pdc-diff__vals">
+                  <del className="cp-pdc-diff__before">{row.before}</del>
+                  <span aria-hidden="true">→</span>
+                  <ins className="cp-pdc-diff__after">{row.after}</ins>
+                </span>
+              )}
             </div>
           ))}
         </div>
