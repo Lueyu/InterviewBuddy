@@ -644,7 +644,7 @@ async def test_skill_visual_navigate_search_and_code_bridge_tools(
     fake_harness["registry"]._code_bridge_owner = None
     off_res = await code_list_tree_tool(db_session, ctx_offline, CodeListTreeArgs())
     assert off_res["ok"] is False and off_res["error_code"] == "DEVICE_OFFLINE"
-    assert off_res["ui_navigate"] == "/plugins"
+    assert off_res["ui_navigate"] == "/settings?tab=devices"
 
     no_src = await code_list_tree_tool(db_session, AgentToolContext(workspace_id=test_workspace.id), CodeListTreeArgs())
     assert no_src["ok"] is False and no_src["error_code"] == "NO_CODE_SOURCE"

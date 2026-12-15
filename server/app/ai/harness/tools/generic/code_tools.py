@@ -60,14 +60,14 @@ def _resolve_bridge_or_error(ctx: AgentToolContext) -> tuple[Any | None, dict[st
         return None, teaching_error(
             "DEVICE_OFFLINE",
             "本地守护进程当前离线且无临时代码包可用，请启动本地守护进程（interviewbuddy daemon start）后重试。",
-            suggestions=["启动本地守护进程（interviewbuddy daemon start）", "前往 /plugins 检查设备状态"],
-            ui_navigate="/plugins",
+            suggestions=["启动本地守护进程（interviewbuddy daemon start）", "前往 /settings?tab=devices 检查设备状态"],
+            ui_navigate="/settings?tab=devices",
         )
     return None, teaching_error(
         "NO_CODE_SOURCE",
         "当前会话尚未连接可用的代码源（未绑定项目仓库、无临时代码包且无在线配对设备）。",
-        suggestions=["前往 /library/projects 绑定项目或上传源码包", "前往 /plugins 配对本地设备并运行 interviewbuddy daemon start"],
-        ui_navigate="/plugins",
+        suggestions=["前往 /library/projects 绑定项目", "前往 /settings?tab=devices 配对本地设备并运行 interviewbuddy daemon start"],
+        ui_navigate="/settings?tab=devices",
     )
 
 

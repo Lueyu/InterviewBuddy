@@ -386,7 +386,7 @@ async def test_ingest_plugin_resources_jd_profile_experience_and_workflow(db_ses
     assert off_res["ok"] is False
     assert off_res["status"] == "failed"
     assert off_res["error_code"] == "DEVICE_OFFLINE"
-    assert off_res["ui_navigate"] == "/plugins"
+    assert off_res["ui_navigate"] == "/settings?tab=devices"
     assert off_res["card"]["stage"] == "failed"
     assert gh_calls == 0
     demo_projs = (

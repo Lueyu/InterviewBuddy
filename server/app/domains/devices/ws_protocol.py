@@ -118,9 +118,9 @@ def daemon_upgrade_required_error(method: str, device_id: int) -> dict[str, Any]
         "message": f"当前在线的本地边缘守护进程不支持 `{method}` RPC（可能是旧版 v1 进程未重启），请先升级或重启本地守护进程。",
         "suggestions": [
             "若已装新版 CLI，直接执行 `interviewbuddy daemon restart`",
-            "或重跑一键安装脚本（现已支持升级后自动重启守护进程）",
+            "在「设置与设备」查看本机升级步骤，升级后重新连接",
         ],
-        "ui_navigate": "/plugins",
+        "ui_navigate": "/settings?tab=devices",
         "device_id": device_id,
         "transport": "wss",
     }
