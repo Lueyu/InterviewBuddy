@@ -26,6 +26,7 @@ import { setLocale, useLocale, useT } from "../../i18n";
 import { useOptionalInterviewAppearance } from "../appearance";
 import { setTactileSoundEnabled } from "../kit/tactileFeedback";
 import { PolicyDecisionCard } from "./PolicyDecisionCard";
+import { readLocalFolderSelection, requireLocalFolderRuntime } from "./authorizedFolder";
 import { uploadProjectMaterial } from "../kit/safeMaterialUpload";
 import { applyClientEffects, completedLiveReply, detectDirectUploadIntent, type LiveTurn } from "./clientEffects";
 import { useScrollbarGutter } from "../../lib/useScrollbarGutter";
@@ -818,6 +819,7 @@ function Conversation({
 
   useEffect(() => {
     setStagingOverride(undefined);
+    setFolderAuthorizing(false);
     setPendingFiles([]);
     setCommitCardOpen(false);
     setActiveSkills([]);
@@ -1124,42 +1126,70 @@ function Conversation({
     }
   }
 
-  async function handleAuthorizeFolder(payload: AuthorizedFolderPayload) {
+  const currentFolderDraft = () => active.current && activeDraftKeyRef.current === activeDraftKey;
+
+  async function handleAuthorizeFolder(files: File[]) {
+    setFolderAuthorizing(true);
+    setError(null);
+    try {
+      const payload = await readLocalFolderSelection(files);
+      if (!currentFolderDraft()) return;
+      if (!payload) throw new Error(label(
+        "该目录内未找到可读的文本或代码文件，已跳过敏感文件与二进制文件。",
+        "No readable text or code files found in this folder.",
+      ));
+      if (!sessionId) {
+        setPendingFolderPayload(payload);
+        setAuthorizedFolder({
+          folder_name: payload.folder_name,
+          file_count: payload.files.length,
+          sample_paths: payload.files.slice(0, 40).map((f) => f.path),
+        });
+        return;
+      }
+      await requireLocalFolderRuntime("send");
+      if (!currentFolderDraft()) return;
+      const res = await api.post<{ session_id: number; authorized_folder: AuthorizedFolderMeta }>(
+        sessionPath(sessionId) + "/authorized-folder",
+        payload,
+      );
+      if (res.session_id !== sessionId || !(res.authorized_folder?.file_count > 0)) {
+        throw new Error(label("未确认文件夹授权，请刷新后重试。", "Folder access unconfirmed. Refresh and try again."));
+      }
+      if (currentFolderDraft()) {
+        setAuthorizedFolder(res.authorized_folder);
+        setPendingFolderPayload(null);
+      }
+    } catch (reason) {
+      if (currentFolderDraft()) throw new Error(normalizeError(reason).message);
+    } finally {
+      if (currentFolderDraft()) setFolderAuthorizing(false);
+    }
+  }
+
+  async function handleRevokeFolder() {
     if (!sessionId) {
-      setPendingFolderPayload(payload);
-      setAuthorizedFolder({
-        folder_name: payload.folder_name,
-        file_count: payload.files.length,
-        sample_paths: payload.files.slice(0, 40).map((f) => f.path),
-      });
+      setPendingFolderPayload(null);
+      setAuthorizedFolder(null);
       return;
     }
     setFolderAuthorizing(true);
     setError(null);
     try {
-      const res = await api.post<{ authorized_folder: AuthorizedFolderMeta }>(
-        `${sessionPath(sessionId)}/authorized-folder`,
-        payload,
+      const receipt = await api.del<{ session_id: number; revoked: boolean }>(
+        sessionPath(sessionId) + "/authorized-folder",
       );
-      if (active.current) {
-        setAuthorizedFolder(res.authorized_folder);
+      if (receipt.session_id !== sessionId || receipt.revoked !== true) {
+        throw new Error(label("未确认撤销文件夹访问，请重试。", "Folder revocation unconfirmed. Please retry."));
+      }
+      if (currentFolderDraft()) {
         setPendingFolderPayload(null);
+        setAuthorizedFolder(null);
       }
     } catch (reason) {
-      if (active.current) setError(normalizeError(reason));
+      if (currentFolderDraft()) setError(normalizeError(reason));
     } finally {
-      if (active.current) setFolderAuthorizing(false);
-    }
-  }
-
-  async function handleRevokeFolder() {
-    setPendingFolderPayload(null);
-    setAuthorizedFolder(null);
-    if (!sessionId) return;
-    try {
-      await api.del(`${sessionPath(sessionId)}/authorized-folder`);
-    } catch {
-      // Ignore cleanup errors if session already changed.
+      if (currentFolderDraft()) setFolderAuthorizing(false);
     }
   }
 
@@ -1350,6 +1380,7 @@ function Conversation({
           }
         : {}),
     };
+    if (details.authorizedFolder) await requireLocalFolderRuntime("send");
     const signature = JSON.stringify(body);
     const requestId =
       pendingSend.current?.signature === signature
@@ -1737,6 +1768,7 @@ function Conversation({
   }
 
   async function send() {
+    if (folderAuthorizing) return;
     if (
       (!input.trim() &&
         pendingFiles.length === 0 &&
@@ -3562,7 +3594,7 @@ function Conversation({
             }}
             start={(id) => void start(id)}
             open={open}
-            disabled={busy || unavailable}
+            disabled={busy || unavailable || folderAuthorizing}
             submitting={uploadingImport || busy}
             running={!!generating}
             status={

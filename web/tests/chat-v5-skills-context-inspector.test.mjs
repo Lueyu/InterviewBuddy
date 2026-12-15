@@ -226,10 +226,19 @@ test("Add Context reflects live multimodal status bar, offers local docs/folder/
   const env = setupEnv();
   const posted = [];
   const folderPosts = [];
+  let topology = "cloud";
+  let revoked = false;
 
   globalThis.fetch = async (url, options = {}) => {
     const u = new URL(String(url), "http://localhost");
     const method = (options.method || "GET").toUpperCase();
+    if (u.pathname.endsWith("/runtime/capabilities")) {
+      if (topology === "unavailable") throw new Error("offline");
+      return Response.json({ topology });
+    }
+    if (u.pathname.endsWith("/study/sessions/12/authorized-folder") && method === "DELETE") {
+      return Response.json({ revoked, session_id: 12 });
+    }
     if (u.pathname.endsWith("/settings/models")) return Response.json(MODELS_REGISTRY_FIXTURE);
     if (u.pathname.endsWith("/study/sessions/12") && method === "GET") {
       return Response.json({ id: 12, title: "Context Session", status: "active", context: {}, messages: [] });
@@ -285,15 +294,49 @@ test("Add Context reflects live multimodal status bar, offers local docs/folder/
     // Authorize a local folder via folder input
     const mockFile = new File(["def run(): return 1\n"], "main.py", { type: "text/plain" });
     Object.defineProperty(mockFile, "webkitRelativePath", { value: "demo-repo/src/main.py" });
-    await act(async () => {
+    let reads = 0;
+    mockFile.text = async () => {
+      reads += 1;
+      return "def run(): return 1\n";
+    };
+    const pick = () => act(async () => {
       view.root.findByProps({ "data-testid": "composer-folder-input" }).props.onChange({
         target: { files: [mockFile], value: "" },
       });
       await new Promise((r) => setTimeout(r, 25));
     });
+    for (topology of ["cloud", "unknown", "unavailable"]) {
+      await pick();
+      assert.equal(reads, 0);
+      assert.equal(folderPosts.length, 0);
+      assert.equal(view.root.findAllByProps({ "data-testid": "composer-authorized-folder-chip" }).length, 0);
+      assert.match(textContent(view.root), /未读取文件/);
+    }
+    topology = "self_hosted";
+    const read = mockFile.text;
+    mockFile.text = async () => {
+      topology = "cloud";
+      return read();
+    };
+    await pick();
+    assert.equal(reads, 1);
+    assert.equal(folderPosts.length, 0);
+    assert.match(textContent(view.root), /未发送文件/);
+    topology = "self_hosted";
+    mockFile.text = read;
+    await pick();
+    assert.equal(reads, 2);
     assert.equal(folderPosts.length, 1);
     assert.equal(folderPosts[0].folder_name, "demo-repo");
     assert.equal(view.root.findAllByProps({ "data-testid": "composer-authorized-folder-chip" }).length, 1);
+    for (revoked of [false, true]) {
+      await act(async () => {
+        view.root.findByProps({ "data-testid": "composer-revoke-folder-btn" }).props.onClick();
+        await new Promise((r) => setTimeout(r, 25));
+      });
+      assert.equal(view.root.findAllByProps({ "data-testid": "composer-authorized-folder-chip" }).length, revoked ? 0 : 1);
+      if (!revoked) assert.match(textContent(view.root), /撤销/);
+    }
 
     // Switch model to DeepSeek Chat (V3) (text-only) -> yellow status bar + disabled image button
     await act(async () => {

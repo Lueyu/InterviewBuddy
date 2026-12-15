@@ -152,10 +152,10 @@ export function AddContextPopover({
               )
             : label(
                 effectiveRepoScan
-                  ? `${zhModelPrefix} 仅支持纯文本：文档/压缩包/文件夹可用，图片视觉理解不可用`
+                  ? `${zhModelPrefix} 仅支持纯文本：支持文档，不支持图片理解`
                   : `${zhModelPrefix} 仅支持纯文本：PPTX/PDF 案例文档可用，Exhibit 图片视觉理解不可用`,
                 effectiveRepoScan
-                  ? `${enModelPrefix} is text-only: docs/archives/folders work; image vision unavailable`
+                  ? `${enModelPrefix} is text-only: documents supported, no image vision`
                   : `${enModelPrefix} is text-only: PPTX/PDF decks work; exhibit image vision unavailable`,
               )}
         </span>
@@ -309,7 +309,7 @@ export function AddContextPopover({
                   <small>
                     {hasAuthorizedFolder && authorizedFolderName
                       ? label(`已授权：${authorizedFolderName}`, `Active: ${authorizedFolderName}`)
-                      : label("授权 Agent 只读访问目录代码与文档", "Grant read-only folder access")}
+                      : label("仅本机自托管，所选模型可读取片段", "Self-hosted only. Your model can read excerpts.")}
                   </small>
                 </span>
               </button>

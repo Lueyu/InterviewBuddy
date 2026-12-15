@@ -31,7 +31,6 @@ import { AddContextPopover } from "./AddContextPopover";
 import {
   BUILTIN_SKILLS,
   getDefaultSkillParams,
-  SHARED_SKILL_SPEC,
   type BuiltinSkillSpec,
 } from "./builtinSkills";
 import type { InspectorTab } from "./ContextInspector";
@@ -40,7 +39,6 @@ import {
   roles,
   type ActiveExamFocus,
   type AuthorizedFolderMeta,
-  type AuthorizedFolderPayload,
   type ContextAttachment,
   type Intent,
   type InterviewerPressure,
@@ -79,68 +77,6 @@ type PaletteAction = {
 
 function isImageFile(file: File): boolean {
   return /^image\//i.test(file.type) || /\.(png|jpe?g|webp|gif)$/i.test(file.name);
-}
-
-const FOLDER_IGNORED_SEGMENTS = new Set(
-  SHARED_SKILL_SPEC.folder_filter.ignored_dirs.map((d) => d.toLowerCase()),
-);
-const FOLDER_SENSITIVE_FILENAMES = new Set(
-  SHARED_SKILL_SPEC.folder_filter.sensitive_filenames.map((f) => f.toLowerCase()),
-);
-const FOLDER_SENSITIVE_PREFIXES = SHARED_SKILL_SPEC.folder_filter.sensitive_filename_prefixes.map(
-  (p) => p.toLowerCase(),
-);
-const FOLDER_BLOCKED_EXTS = new Set(
-  SHARED_SKILL_SPEC.folder_filter.blocked_extensions.map((e) => e.toLowerCase()),
-);
-
-const MAX_CLIENT_FOLDER_FILES = 200;
-const MAX_CLIENT_FILE_BYTES = 200 * 1024;
-const MAX_CLIENT_TOTAL_BYTES = 3.8 * 1024 * 1024;
-
-async function readLocalFolderSelection(fileList: FileList): Promise<AuthorizedFolderPayload | null> {
-  const rawFiles = Array.from(fileList);
-  if (!rawFiles.length) return null;
-  let folderName = "local-folder";
-  const collected: Array<{ path: string; content: string }> = [];
-  let totalBytes = 0;
-
-  for (const file of rawFiles) {
-    if (collected.length >= MAX_CLIENT_FOLDER_FILES) break;
-    const relRaw = ((file as File & { webkitRelativePath?: string }).webkitRelativePath || file.name)
-      .replace(/\\/g, "/")
-      .replace(/^\/+/, "");
-    const parts = relRaw.split("/").filter(Boolean);
-    if (parts.length >= 2 && folderName === "local-folder") {
-      folderName = parts[0];
-    }
-    const relPath = parts.length >= 2 ? parts.slice(1).join("/") : parts[0] || file.name;
-    if (!relPath) continue;
-    const segs = relPath.split("/");
-    if (segs.slice(0, -1).some((seg) => FOLDER_IGNORED_SEGMENTS.has(seg.toLowerCase()))) continue;
-    const leaf = segs[segs.length - 1].toLowerCase();
-    if (
-      FOLDER_SENSITIVE_FILENAMES.has(leaf) ||
-      FOLDER_SENSITIVE_PREFIXES.some((prefix) => leaf.startsWith(prefix))
-    ) {
-      continue;
-    }
-    const dotIdx = leaf.lastIndexOf(".");
-    const ext = dotIdx >= 0 ? leaf.slice(dotIdx) : "";
-    if (FOLDER_BLOCKED_EXTS.has(ext)) continue;
-    if (file.size <= 0 || file.size > MAX_CLIENT_FILE_BYTES) continue;
-    if (totalBytes + file.size > MAX_CLIENT_TOTAL_BYTES) continue;
-    try {
-      const text = await file.text();
-      if (text.includes("\u0000")) continue;
-      collected.push({ path: relPath, content: text });
-      totalBytes += text.length;
-    } catch {
-      // Skip unreadable file cleanly.
-    }
-  }
-  if (!collected.length) return null;
-  return { folder_name: folderName, files: collected };
 }
 
 function renderContextIcon(kind: ContextAttachment["kind"]) {
@@ -256,7 +192,7 @@ export default function Composer({
   onClearSkill?: () => void;
   onChangeSkillParam?: (key: string, value: string, skillId?: string) => void;
   authorizedFolder?: AuthorizedFolderMeta | null;
-  onAuthorizeFolder?: (payload: AuthorizedFolderPayload) => void | Promise<void>;
+  onAuthorizeFolder?: (files: File[]) => Promise<void>;
   onRevokeFolder?: () => void | Promise<void>;
   folderAuthorizing?: boolean;
   contextAttachments?: ContextAttachment[];
@@ -800,22 +736,11 @@ export default function Composer({
           aria-label={label("授权本地文件夹只读访问", "Authorize read-only local folder")}
           disabled={disabled || running || folderAuthorizing}
           onChange={(event) => {
-            const files = event.target.files;
-            if (!files || files.length === 0) return;
-            void readLocalFolderSelection(files).then((payload) => {
-              if (!payload) {
-                setFolderWarning(
-                  label(
-                    "该目录内未找到可读的文本/代码文件（已跳过 node_modules/.git/.env 与二进制文件）。",
-                    "No readable text/code files found in this folder.",
-                  ),
-                );
-                return;
-              }
-              setFolderWarning("");
-              void onAuthorizeFolder?.(payload);
-            });
+            const files = Array.from(event.target.files ?? []);
             event.target.value = "";
+            if (!files.length) return;
+            setFolderWarning("");
+            void onAuthorizeFolder?.(files).catch((error) => setFolderWarning(error.message));
           }}
         />
 
@@ -998,6 +923,7 @@ export default function Composer({
                   <button
                     type="button"
                     className="cp-composer-attach-rm"
+                    disabled={folderAuthorizing}
                     data-testid="composer-revoke-folder-btn"
                     aria-label={label(
                       `撤销文件夹 ${authorizedFolder.folder_name} 访问权限`,
