@@ -537,6 +537,18 @@ async def test_hybrid_router_degrades_gracefully_when_semantic_prototype_raises(
         reset_default_rag_providers()
 
 
+def test_coaching_format_limits_apply_to_the_entire_reply():
+    from app.domains.study.interview_workflow import ROLE_INSTRUCTIONS
+    from app.domains.study.teaching_strategy import teaching_prompt
+
+    zh = teaching_prompt("explain", "zh-CN")
+    en = teaching_prompt("explain", "en")
+    assert "整条回复" in zh and "行数" in zh and "字数" in zh
+    assert "entire reply" in en and "line count" in en
+    assert "only when" in ROLE_INSTRUCTIONS["coach"]
+    assert "practice" in ROLE_INSTRUCTIONS["coach"]
+
+
 def test_b2_prompt_hygiene_neutral_domain_user_override_and_memory_header():
     from app.domains.study.chat.channels import fit_messages
     from app.platform.i18n.core import message
