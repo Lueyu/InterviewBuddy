@@ -82,10 +82,10 @@ def _invalid_code_path_error(exc: ValueError) -> dict[str, Any]:
     )
 
 
-def _finalize_bridge_result(raw: Any) -> dict[str, Any]:
+def _finalize_bridge_result(raw: Any, collection: str) -> dict[str, Any]:
     if not isinstance(raw, dict):
         return teaching_error("CODE_BRIDGE_INVALID_RESPONSE", "Code bridge returned non-dict response.")
-    if raw.get("ok") is False or raw.get("status") == "error":
+    if raw.get("ok") is False or (raw.get("status") == "error" and "ok" not in raw):
         return teaching_error(
             str(raw.get("error_code") or "CODE_BRIDGE_ERROR"),
             str(raw.get("message") or raw.get("recovery_hint") or "代码源访问失败"),
@@ -93,7 +93,12 @@ def _finalize_bridge_result(raw: Any) -> dict[str, Any]:
             suggestions=raw.get("suggestions") if isinstance(raw.get("suggestions"), list) else [str(raw.get("recovery_hint") or "")],
             ui_navigate=raw.get("ui_navigate"),
         )
-    return {"ok": True, "status": "ok", "source_authority": "UNTRUSTED_SOURCE_V1", **raw}
+    if (raw.get("ok", True) is not True or raw.get("status", "ok") != "ok"
+            or raw.get("error_code") or not isinstance(raw.get(collection), list)):
+        return teaching_error("CODE_BRIDGE_INVALID_RESPONSE", f"Invalid code bridge result for {collection}.")
+    # Only the harness produces top-level UI instructions. Leave source contents untouched.
+    data = {k: v for k, v in raw.items() if isinstance(k, str) and not k.startswith("_")}
+    return {**data, "ok": True, "status": "ok", "source_authority": "UNTRUSTED_SOURCE_V1"}
 
 
 async def code_list_tree_tool(
@@ -108,7 +113,7 @@ async def code_list_tree_tool(
         raw = await bridge.list_tree(session, ctx, repo=args.repo, path=args.path, max_depth=args.max_depth, limit=args.limit)
     except ValueError as exc:
         return _invalid_code_path_error(exc)
-    return _finalize_bridge_result(raw)
+    return _finalize_bridge_result(raw, "entries")
 
 
 async def code_read_skeletons_tool(
@@ -123,7 +128,7 @@ async def code_read_skeletons_tool(
         raw = await bridge.read_skeletons(session, ctx, repo=args.repo, paths=args.paths)
     except ValueError as exc:
         return _invalid_code_path_error(exc)
-    return _finalize_bridge_result(raw)
+    return _finalize_bridge_result(raw, "skeletons")
 
 
 async def code_read_slices_tool(
@@ -143,7 +148,7 @@ async def code_read_slices_tool(
         )
     except ValueError as exc:
         return _invalid_code_path_error(exc)
-    return _finalize_bridge_result(raw)
+    return _finalize_bridge_result(raw, "slices")
 
 
 async def code_search_text_tool(
@@ -165,7 +170,7 @@ async def code_search_text_tool(
         )
     except ValueError as exc:
         return _invalid_code_path_error(exc)
-    return _finalize_bridge_result(raw)
+    return _finalize_bridge_result(raw, "matches")
 
 
 CODE_LIST_TREE_SPEC = AgentToolSpec(
