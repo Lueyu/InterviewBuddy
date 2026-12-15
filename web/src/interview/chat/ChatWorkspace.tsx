@@ -22,7 +22,6 @@ import { TeachingLayoutComposer } from "../teaching/TeachingLayoutComposer";
 import { ChatFountainPenDoodle, WarmBrushHighlight } from "../kit/ConsoleArtwork";
 import { ReplyMoreMenu } from "./ReplyMoreMenu";
 import { useIsMobile } from "../mobile/useMobileViewport";
-import { humanizeInternalEnum } from "../kit/EditorialProvenance";
 import { setLocale, useLocale, useT } from "../../i18n";
 import { useOptionalInterviewAppearance } from "../appearance";
 import { setTactileSoundEnabled } from "../kit/tactileFeedback";
@@ -964,7 +963,8 @@ function Conversation({
     };
   }, [report]);
 
-  // Auto-consume ?prompt= deep-link arriving from ExamReport (once per prompt signature)
+  // A report may arrive before its model, session or draft. Check readiness after
+  // each render and consume the signature before dispatch so re-renders cannot resend it.
   useEffect(() => {
     if (!externalPrompt || promptNeedsModel || unavailable || generating || busy) return;
     const sig = JSON.stringify([sessionId, report, externalFocusOrder, externalRubricCriterion, externalPrompt]);
@@ -997,10 +997,7 @@ function Conversation({
         put(externalPrompt);
       }
     });
-  }, [
-    externalPrompt, promptNeedsModel, selectedModel?.id, unavailable, generating, busy, sessionId,
-    report, activeReportId, externalFocusOrder, externalRubricCriterion, boundExamTitle, reviewMode,
-  ]);
+  });
 
   const isMinimalEmpty =
     !sessionId &&

@@ -15,8 +15,12 @@ export interface ClientEffectHandlers {
 }
 
 export function isSafeInternalRoute(route: string | null | undefined): route is string {
-  return typeof route === "string" && route.startsWith("/") && !route.startsWith("//") &&
-    !/[\\\u0000-\u001f\u007f]/.test(route);
+  if (typeof route !== "string" || !route.startsWith("/") || route.startsWith("//") || route.includes("\\")) return false;
+  for (let i = 0; i < route.length; i++) {
+    const code = route.charCodeAt(i);
+    if (code < 32 || code === 127) return false;
+  }
+  return true;
 }
 
 // The first send moves /chat to /chat/:id and remounts Conversation. Keep the

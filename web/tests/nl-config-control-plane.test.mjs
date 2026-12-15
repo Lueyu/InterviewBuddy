@@ -21,10 +21,11 @@ test("only a reply requested here can apply client effects, including after the 
   const retry = { ...turn, afterAttempt: 1 };
   assert.equal(completedLiveReply(retry, 7, [reply]), undefined);
   assert.equal(completedLiveReply(retry, 7, [{ ...reply, attempt: 2 }]).attempt, 2);
-  for (const invalid of ["//outside", "/\\outside", "/\n/outside", "bad", null]) {
+  for (const invalid of ["//outside", "/\\outside", "/\n/outside", "/\x00", "/\x1f", "/\x7f", "bad", null]) {
     assert.equal(isSafeInternalRoute(invalid), false);
   }
   assert.equal(isSafeInternalRoute("/settings?tab=devices"), true);
+  assert.equal(isSafeInternalRoute("/chat?prompt=复盘📝"), true);
 });
 
 test("a settings recovery card is a readable link without raw route jargon", async () => {
