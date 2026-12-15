@@ -670,31 +670,35 @@
   max-height: 76vh;
 }
 
-@media (max-width: 768px) {
-  .cp-prose {
-    font-size: 14.5px;
-    line-height: 1.68;
+@media (max-width: 768px), (pointer: coarse) and (max-width: 1120px) and (max-height: 500px) {
+  .cp-prose,
+  .interview-app .cp-prose :is(p, li) {
+    font-size: var(--cp-reading-size, .875rem);
+    line-height: 1.56;
   }
 
-  .cp-prose p,
-  .cp-prose li {
-    font-size: 14.5px;
-    line-height: 1.68;
+  .cp-prose :is(ul, ol) {
+    padding-inline-start: 1.3em;
+    margin-block: 7px;
+  }
+
+  .cp-prose li + li {
+    margin-top: 4px;
   }
 
   .cp-prose h1 {
-    font-size: 19px;
-    margin: 18px 0 8px;
+    font-size: var(--cp-page-title-size, 18px);
+    margin: 14px 0 6px;
   }
 
   .cp-prose h2 {
-    font-size: 17px;
-    margin: 16px 0 8px;
+    font-size: var(--cp-section-title-size, 16px);
+    margin: 12px 0 6px;
   }
 
   .cp-prose h3 {
-    font-size: 15.5px;
-    margin: 14px 0 6px;
+    font-size: 1.08em;
+    margin: 10px 0 5px;
   }
 
   .cp-prose .cp-prose-code {
@@ -709,7 +713,8 @@
   }
 
   .cp-prose .cp-prose-table-wrap {
-    margin: 12px 0;
+    margin: 9px 0;
+    max-width: 100%;
     scrollbar-width: thin;
   }
 
@@ -720,7 +725,7 @@
 
   .cp-prose .cp-prose-table thead th,
   .cp-prose .cp-prose-table tbody td {
-    padding: 7px 9px;
+    padding: 5px 8px;
   }
 
   .cp-prose .cp-prose-table tbody td {
