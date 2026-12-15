@@ -591,6 +591,13 @@ test("IB-18: ModelsRegistryPanel decouples candidate save from verified default,
   await act(async () => {
     view.root.findByProps({ "data-testid": "preset-chip-qwen" }).props.onClick();
   });
+  const providers = view.root.findAllByProps({ className: "lms-chip-row" }).flatMap(
+    (row) => row.findAllByType("button"),
+  );
+  assert.deepEqual(
+    providers.filter((button) => button.props["aria-pressed"]).map((button) => button.props["data-testid"]),
+    ["preset-chip-qwen"],
+  );
   assert.equal(
     view.root.findByProps({ "data-testid": "local-byok-key-input" }).props.value,
     "",

@@ -234,7 +234,7 @@
 }
 
 .lms-rec-tag {
-  font-size: 10.5px;
+  font-size: .6875rem;
   padding: 1px 6px;
   border-radius: 999px;
   background: var(--cp-status-gap-bg);
@@ -658,14 +658,34 @@
     gap: 2px 8px;
   }
 
-  .lms-chip-group,
-  .lms-chip-row {
-    gap: 6px;
+  .lms-chip-group {
+    gap: 3px;
   }
 
-  .lms-chip {
-    padding: 6px clamp(7px, 2vw, 12px);
-    font-size: .78125rem;
+  .lms-chip-row {
+    gap: 0 6px;
+  }
+
+  /* Figma 3:54 filter pills. The transparent border is part of the tap area. */
+  .lms-root .lms-chip {
+    gap: 4px;
+    justify-content: center;
+    padding: 2px clamp(7px, 2.1vw, 12px);
+    border: 0;
+    border-block: 6px solid transparent;
+    border-radius: 999px;
+    font-size: .8125rem;
+    font-weight: 400;
+    background-clip: padding-box;
+    box-shadow: inset 0 0 0 1px var(--cp-border-default);
+  }
+
+  .lms-root .lms-chip.is-active {
+    box-shadow: none;
+  }
+
+  .lms-root .lms-rec-tag {
+    padding-inline: 5px;
   }
 
   .lms-focal-card,

@@ -1291,7 +1291,7 @@
 
 .ib-docs-nav-num {
   font-family: var(--font-mono);
-  font-size: 10.5px;
+  font-size: .71875rem;
   color: var(--text-accent);
 }
 
@@ -1516,7 +1516,7 @@
 
   .ib-docs-arch-m-kicker {
     font-family: var(--font-mono);
-    font-size: 10.5px;
+    font-size: .71875rem;
     font-weight: 600;
     color: var(--text-accent);
   }

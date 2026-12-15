@@ -109,11 +109,6 @@ function LocalKeySpotDoodle() {
   );
 }
 
-const CN_PRESETS = MODEL_PROVIDER_PRESETS.filter((p) => p.region === "cn" && !p.custom);
-const GLOBAL_AND_CUSTOM_PRESETS = MODEL_PROVIDER_PRESETS.filter(
-  (p) => p.region !== "cn" || p.custom,
-);
-
 export function LocalModelSetupPanel({
   highlightTest = false,
   asrDefaultOpen = false,
@@ -718,34 +713,21 @@ export function LocalModelSetupPanel({
                   {text("国内直连推荐优先，填一次即可", "Direct mainland endpoints recommended")}
                 </span>
               </div>
-              <div className="lms-chip-row">
-                {CN_PRESETS.map((p) => (
+              <div className="lms-chip-row" role="group" aria-label={text("选择服务商", "Choose provider")}>
+                {MODEL_PROVIDER_PRESETS.map((p) => (
                   <button
                     key={p.id}
                     type="button"
                     disabled={isDemo}
+                    aria-pressed={selectedPresetId === p.id}
                     data-testid={`preset-chip-${p.id}`}
-                    className={`lms-chip${selectedPresetId === p.id ? " is-active" : ""}`}
+                    className={`lms-chip${p.region !== "cn" || p.custom ? " is-secondary" : ""}${selectedPresetId === p.id ? " is-active" : ""}`}
                     onClick={() => handleSelectPreset(p)}
                   >
                     <span>{isEn ? p.nameEn : p.name}</span>
-                    {p.recommended ? (
+                    {p.recommended && (
                       <span className="lms-rec-tag">{text("推荐", "Best")}</span>
-                    ) : null}
-                  </button>
-                ))}
-              </div>
-              <div className="lms-chip-row">
-                {GLOBAL_AND_CUSTOM_PRESETS.map((p) => (
-                  <button
-                    key={p.id}
-                    type="button"
-                    disabled={isDemo}
-                    data-testid={`preset-chip-${p.id}`}
-                    className={`lms-chip is-secondary${selectedPresetId === p.id ? " is-active" : ""}`}
-                    onClick={() => handleSelectPreset(p)}
-                  >
-                    <span>{isEn ? p.nameEn : p.name}</span>
+                    )}
                   </button>
                 ))}
               </div>
