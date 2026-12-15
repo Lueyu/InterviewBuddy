@@ -2464,6 +2464,98 @@
   }
 }
 
+/* Figma 160:158. The rail follows the tab silhouette, each action keeps its full hit area. */
+.ia-action-short {
+  display: none;
+}
+
+.ia-minimal-reply-footer[data-mobile] {
+  padding-top: 0;
+  border-top: 0;
+}
+
+.ia-minimal-reply-footer[data-mobile] .ia-minimal-reply-actions {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  width: 100%;
+  justify-content: space-between;
+  gap: 0;
+}
+
+.ia-minimal-reply-footer[data-mobile] .ia-minimal-reply-actions::before {
+  content: "";
+  position: absolute;
+  inset: calc((var(--cp-touch) - var(--cp-tab-height)) / 2) 0;
+  z-index: -1;
+  border-radius: var(--cp-radius-sm);
+  background: var(--cp-bg-subtle);
+  pointer-events: none;
+}
+
+.ia-chat .ia-minimal-reply-footer[data-mobile] :is(button.ia-minimal-action-btn, .ia-chat-note > button, .ia-chat-note > a) {
+  min-width: var(--cp-touch);
+  min-height: var(--cp-touch);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  padding-inline: 0;
+  font-size: var(--cp-control-label);
+}
+
+.ia-minimal-reply-footer[data-mobile] .ia-chat-note > :is(button, a) {
+  border-color: transparent;
+  background: transparent;
+  color: var(--cp-accent-text);
+}
+
+.ia-minimal-reply-footer[data-mobile] .ia-msg-feedback-btns {
+  gap: 4px;
+}
+
+.ia-minimal-reply-footer[data-mobile] .ia-msg-feedback:has(.ia-msg-feedback-receipt, .ia-msg-feedback-error),
+.ia-minimal-reply-footer[data-mobile] .cp-chat-tts-notice {
+  order: 10;
+  flex-basis: 100%;
+}
+
+.ia-minimal-reply-footer[data-mobile] .ia-minimal-action-btn > svg {
+  display: block;
+  width: 16px;
+  height: 16px;
+}
+
+.ia-minimal-reply-footer[data-mobile] :is(.ia-msg-fb-btn > span, .ia-copy-label, .ia-minimal-more-wrap > button span[aria-hidden]) {
+  display: none;
+}
+
+.ia-minimal-reply-footer[data-mobile] .ia-minimal-more-wrap {
+  margin-inline-start: 0;
+}
+
+.ia-minimal-reply-footer[data-mobile] .ia-minimal-more-menu button {
+  min-height: var(--cp-touch);
+}
+
+@container reply (max-width: 22rem) {
+  .ia-minimal-reply-footer[data-mobile] .ia-action-short {
+    display: inline;
+  }
+
+  .ia-minimal-reply-footer[data-mobile] .ia-action-full {
+    display: none;
+  }
+}
+
+@media (orientation: landscape) and (max-height: 500px) {
+  .ia-minimal-reply-footer[data-mobile] .ia-minimal-more-menu {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    width: min(330px, 100vw - 44px);
+  }
+}
+
 .ia-chat-live-tasks,
 .ia-chat-handoff-notices {
   display: flex;

@@ -1,7 +1,43 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { useLocale, useT } from "../../i18n";
 
-export function ReplyMoreMenu({ onSelect }: { onSelect: (action: "practice" | "quiz") => void }) {
+interface CoachActions {
+  messageId: number;
+  muted: boolean;
+  onRetake: () => void;
+  onToggle?: () => void;
+}
+
+export function ReplyCoachActions({ coach, close }: { coach: CoachActions; close?: () => void }) {
+  const english = useLocale() === "en";
+  const item = close ? { role: "menuitem", tabIndex: -1 } : { className: "ia-minimal-action-btn" };
+  const { messageId, muted, onRetake, onToggle } = coach;
+  return (
+    <>
+      <button type="button" {...item} data-testid={`message-retake-btn-${messageId}`}
+        onClick={() => { close?.(); onRetake(); }}
+      >
+        <span>{english ? "Retake" : "改口重练"}</span>
+      </button>
+      {onToggle && (
+        <button type="button" {...item} data-testid={`message-mute-coach-btn-${messageId}`}
+          aria-pressed={close ? undefined : muted}
+          aria-label={muted
+            ? (english ? "Resume coach for this chat" : "恢复点评（仅本会话）")
+            : (english ? "Mute coach for this chat" : "暂停点评（仅本会话）")}
+          onClick={() => { close?.(); onToggle(); }}
+        >
+          <span>{muted ? (english ? "Resume coach" : "恢复点评") : (english ? "Mute coach" : "暂停点评")}</span>
+        </button>
+      )}
+    </>
+  );
+}
+
+export function ReplyMoreMenu({ onSelect, coach }: {
+  onSelect?: (action: "practice" | "quiz") => void;
+  coach?: CoachActions;
+}) {
   const t = useT();
   const english = useLocale() === "en";
   const title = english ? "More actions" : "更多操作";
@@ -63,7 +99,7 @@ export function ReplyMoreMenu({ onSelect }: { onSelect: (action: "practice" | "q
       </button>
       {open && (
         <div className="ia-minimal-more-menu" role="menu" aria-label={title} id={id} ref={menu}>
-          {(["practice", "quiz"] as const).map((action) => (
+          {onSelect && (["practice", "quiz"] as const).map((action) => (
             <button type="button" role="menuitem" key={action} tabIndex={-1}
               onClick={() => {
                 close();
@@ -73,6 +109,7 @@ export function ReplyMoreMenu({ onSelect }: { onSelect: (action: "practice" | "q
               {action === "practice" ? t("interview.message.practice") : t("interview.message.quiz")}
             </button>
           ))}
+          {coach && <ReplyCoachActions coach={coach} close={close} />}
         </div>
       )}
     </div>

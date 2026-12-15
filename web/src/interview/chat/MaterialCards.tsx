@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import { api, workspaceStorageKey } from "../../api/client";
 import { useAppQuery } from "../../query/client";
 import { queryKeys } from "../../query/keys";
-import { useT } from "../../i18n";
+import { useLocale, useT } from "../../i18n";
 import { errorText, positiveId } from "./model";
 import { sessionPath } from "./useConversation";
 import { Card } from "./ui";
@@ -292,6 +292,7 @@ export function SaveNote({
   history: Map<string, NoteJob>;
 }) {
   const t = useT();
+  const shortLabel = useLocale() === "en" ? "Save" : "记笔记";
   const requestId = "interview-message-" + messageId;
   const [latest, setJob] = useState<NoteJob>();
   const job = latest ?? history.get(requestId);
@@ -350,12 +351,17 @@ export function SaveNote({
           {job.conflict ? t("interview.note.draft") : t("interview.note.view")}
         </Link>
       ) : (
-        <button disabled={busy || !!pending} onClick={() => void save()}>
+        <button disabled={busy || !!pending} onClick={() => void save()}
+          aria-label={pending || busy || job?.status === "FAILED" ? undefined : t("interview.note.save")}
+        >
           {pending || busy
             ? t("interview.note.saving")
             : job?.status === "FAILED"
               ? t("interview.note.retry")
-              : t("interview.note.save")}
+              : <>
+                  <span className="ia-action-full">{t("interview.note.save")}</span>
+                  <span className="ia-action-short">{shortLabel}</span>
+                </>}
         </button>
       )}
       {(error || job?.error) && <span role="alert">{error || job?.error}</span>}

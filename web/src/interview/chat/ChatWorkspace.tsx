@@ -20,7 +20,7 @@ import { chatHeroQuery, packsListQuery, queryKeys, STALE_TIMES } from "../../que
 import { canInspectPromptDiagnostics, useWorkspaceSession } from "../../components/WorkspaceLogin";
 import { TeachingLayoutComposer } from "../teaching/TeachingLayoutComposer";
 import { ChatFountainPenDoodle, WarmBrushHighlight } from "../kit/ConsoleArtwork";
-import { ReplyMoreMenu } from "./ReplyMoreMenu";
+import { ReplyCoachActions, ReplyMoreMenu } from "./ReplyMoreMenu";
 import { useIsMobile } from "../mobile/useMobileViewport";
 import { setLocale, useLocale, useT } from "../../i18n";
 import { useOptionalInterviewAppearance } from "../appearance";
@@ -2801,6 +2801,15 @@ function Conversation({
                 const hasMoreActions = Boolean(
                   text && !message.workflow && !isActionReply(message) && message.status === "completed" && sessionId,
                 );
+                const coach = message.status === "completed" ? {
+                  messageId: message.id,
+                  muted: coachFeedbackMuted,
+                  onRetake: () => setManualRetakeMsgId((cur) => (cur === message.id ? null : message.id)),
+                  onToggle: sessionId ? () => void handleToggleCoachFeedback() : undefined,
+                } : undefined;
+                const compactCoach = isMobileViewport && sessionId ? coach : undefined;
+                const copyLabel = copiedMessageId === message.id ? label("已复制", "Copied") : label("复制", "Copy");
+                const listenLabel = label("听口语要点", "Listen");
 
                 return (
                   <article
@@ -3133,20 +3142,18 @@ function Conversation({
                       )}
 
                     {message.status !== "generating" && (
-                      <footer className="ia-minimal-reply-footer">
+                      <footer className="ia-minimal-reply-footer" data-mobile={isMobileViewport || undefined}>
                         <div className="ia-minimal-reply-actions">
                           {text && (
                             <button
                               type="button"
                               className="ia-minimal-action-btn"
+                              aria-label={copyLabel}
+                              title={copyLabel}
                               onClick={() => void copyReplyText(message.id, text)}
                             >
-                              <KitIcon name={copiedMessageId === message.id ? "check" : "clipboard"} size={13} />
-                              <span>
-                                {copiedMessageId === message.id
-                                  ? label("已复制", "Copied")
-                                  : label("复制", "Copy")}
-                              </span>
+                              <KitIcon name={copiedMessageId === message.id ? "check" : "clipboard"} size={isMobileViewport ? 16 : 13} />
+                              <span className="ia-copy-label">{copyLabel}</span>
                             </button>
                           )}
                           {text && message.status === "completed" && (
@@ -3154,16 +3161,23 @@ function Conversation({
                               type="button"
                               className={`ia-minimal-action-btn cp-chat-tts-btn${speakingMessageId === message.id ? " is-speaking" : ""}`}
                               data-testid={`message-tts-toggle-${message.id}`}
+                              aria-label={speakingMessageId === message.id ? undefined : listenLabel}
                               aria-pressed={speakingMessageId === message.id}
                               onClick={() => handleToggleMessageTts(message.id, text)}
                             >
-                              <span>
-                                {speakingMessageId === message.id
-                                  ? chatTts.state.speaking || chatTts.state.ttfaMs !== null
+                              {speakingMessageId === message.id ? (
+                                <span>
+                                  {chatTts.state.speaking || chatTts.state.ttfaMs !== null
                                     ? label("⏹ 停止播报", "⏹ Stop")
-                                    : label("取消朗读", "Cancel")
-                                  : label("听口语要点", "Listen")}
-                              </span>
+                                    : label("取消朗读", "Cancel")}
+                                </span>
+                              ) : (
+                                <>
+                                  {isMobileViewport && <KitIcon name="play" size={16} />}
+                                  <span className="ia-action-full">{listenLabel}</span>
+                                  <span className="ia-action-short">{label("朗读", "Listen")}</span>
+                                </>
+                              )}
                               {speakingMessageId === message.id && chatTts.state.degradedToBrowser && (
                                 <span className="cp-chat-tts-badge">{label("浏览器语音", "Browser TTS")}</span>
                               )}
@@ -3181,36 +3195,7 @@ function Conversation({
                           {text && !message.workflow && message.status === "completed" && sessionId && (
                             <SaveNote sessionId={sessionId} messageId={message.id} history={noteJobs} />
                           )}
-                          {message.status === "completed" && (
-                            <>
-                              <button
-                                type="button"
-                                className="ia-minimal-action-btn"
-                                data-testid={`message-retake-btn-${message.id}`}
-                                onClick={() =>
-                                  setManualRetakeMsgId((cur) => (cur === message.id ? null : message.id))
-                                }
-                              >
-                                <span>{label("改口重练", "Retake")}</span>
-                              </button>
-                              {sessionId && (
-                                <button
-                                  type="button"
-                                  className="ia-minimal-action-btn"
-                                  data-testid={`message-mute-coach-btn-${message.id}`}
-                                  aria-pressed={coachFeedbackMuted}
-                                  aria-label={coachFeedbackMuted ? label("恢复点评（仅本会话）", "Resume coach for this chat") : label("暂停点评（仅本会话）", "Mute coach for this chat")}
-                                  onClick={() => void handleToggleCoachFeedback()}
-                                >
-                                  <span>
-                                    {coachFeedbackMuted
-                                      ? label("恢复点评", "Resume coach")
-                                      : label("暂停点评", "Mute coach")}
-                                  </span>
-                                </button>
-                              )}
-                            </>
-                          )}
+                          {coach && !compactCoach && <ReplyCoachActions coach={coach} />}
                           {message.status === "completed" && sessionId && (
                             <MessageFeedbackBar
                               sessionId={sessionId}
@@ -3246,8 +3231,11 @@ function Conversation({
                               )}
                             />
                           )}
-                          {hasMoreActions && (
-                            <ReplyMoreMenu onSelect={(action) => open(action, undefined, message.id)} />
+                          {(hasMoreActions || compactCoach) && (
+                            <ReplyMoreMenu
+                              onSelect={hasMoreActions ? (action) => open(action, undefined, message.id) : undefined}
+                              coach={compactCoach}
+                            />
                           )}
                         </div>
                         {canInspectPrompt ? (

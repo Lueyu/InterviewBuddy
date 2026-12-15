@@ -10,6 +10,7 @@ import ChatWorkspace from "../src/interview/chat/ChatWorkspace.tsx";
 import Composer from "../src/interview/chat/Composer.tsx";
 import { ContextInspector } from "../src/interview/chat/ContextInspector.tsx";
 import MockInterviewGuide from "../src/interview/chat/MockInterviewGuide.tsx";
+import { ReplyMoreMenu } from "../src/interview/chat/ReplyMoreMenu.tsx";
 import { useConversation } from "../src/interview/chat/useConversation.ts";
 
 const CHAT_CSS_PATH = new URL("../src/interview/chat/chat.css", import.meta.url);
@@ -132,6 +133,68 @@ function makeDashboardFixture() {
 // ============================================================================
 // 2. Clean 80% default Chat canvas & on-demand MockInterviewGuide reveal
 // ============================================================================
+
+test("Phone replies keep accessible copy, listen and note controls and group coach actions under More", async () => {
+  const env = setupEnv({ mobileOverlay: true });
+  globalThis.fetch = async (url) => {
+    const path = new URL(String(url), "http://localhost").pathname;
+    if (path.endsWith("/study/sessions/9")) return Response.json({
+      id: 9, status: "active", context: {}, title: "检索",
+      messages: [{ id: 51, request_id: "r1", role: "assistant", agent_role: "coach",
+        status: "completed", content: "建立倒排索引。", attempt: 1 }],
+    });
+    return Response.json(path.endsWith("/dashboard") ? makeDashboardFixture() : { items: [] });
+  };
+  const router = createMemoryRouter([{ path: "/chat/:sessionId", element: h(ChatWorkspace) }], {
+    initialEntries: ["/chat/9"],
+  });
+  let view;
+  try {
+    setLocale("zh-CN");
+    await act(async () => { view = create(h(RouterProvider, { router })); });
+    const footer = view.root.findByProps({ className: "ia-minimal-reply-footer" });
+    assert.equal(footer.props["data-mobile"], true);
+    for (const name of ["复制", "听口语要点", "保存为学习笔记", "有帮助", "待改进", "更多操作"]) {
+      assert.equal(footer.findByProps({ "aria-label": name }).type, "button");
+    }
+    assert.equal(footer.findAllByProps({ "data-testid": "message-retake-btn-51" }).length, 0);
+    const trigger = footer.findByProps({ "aria-label": "更多操作" });
+    await act(async () => trigger.props.onClick());
+    const items = footer.findAllByProps({ role: "menuitem" });
+    assert.equal(items.length, 4);
+    assert.equal(items[2].props["data-testid"], "message-retake-btn-51");
+    assert.equal(items[3].props["aria-label"], "暂停点评（仅本会话）");
+    await act(async () => items[2].props.onClick());
+    assert.equal(trigger.props["aria-expanded"], false);
+  } finally {
+    if (view) await act(async () => view.unmount());
+    router.dispose();
+    env.cleanup();
+  }
+});
+
+test("Coach-only replies never gain practice or quiz actions when compact", async () => {
+  const env = setupEnv({ mobileOverlay: true });
+  const calls = [];
+  const coach = { messageId: 11, muted: true,
+    onRetake: () => calls.push("retake"), onToggle: () => calls.push("resume") };
+  let view;
+  try {
+    setLocale("en");
+    await act(async () => { view = create(h(ReplyMoreMenu, { coach })); });
+    const trigger = view.root.findByProps({ "aria-label": "More actions" });
+    await act(async () => trigger.props.onClick());
+    const items = view.root.findAllByProps({ role: "menuitem" });
+    assert.equal(items.length, 2);
+    assert.equal(items[1].props["aria-label"], "Resume coach for this chat");
+    await act(async () => items[1].props.onClick());
+    assert.deepEqual(calls, ["resume"]);
+    assert.equal(trigger.props["aria-expanded"], false);
+  } finally {
+    if (view) await act(async () => view.unmount());
+    env.cleanup();
+  }
+});
 
 test("Phone chat keeps three actions together and expands the composer for a draft or skill", async () => {
   const env = setupEnv({ mobileOverlay: true });
