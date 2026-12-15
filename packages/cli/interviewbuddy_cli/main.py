@@ -283,6 +283,16 @@ def _cmd_research(args: argparse.Namespace, ib_home: Path, *, http_client: httpx
         console.print(f"[red]{exc}[/red]")
         return 1
 
+    if args.deep and res["generation_mode"] != "llm":
+        mode = res["generation_mode"]
+        reason = {
+            "degraded_no_llm": "未配置本机模型。请先运行 interviewbuddy model setup。",
+            "insufficient_evidence": "本次分析缺少已读取的源码行证据，请核对仓库路径和模型的工具调用能力。",
+        }.get(mode, "本机模型未能完成分析，请检查模型连接和返回格式。")
+        console.print_json(data={"ok": False, "generation_mode": mode, "pushed": False,
+                                 "message": reason + " 未导出或上传项目卡。"})
+        return 1
+
     output: dict[str, Any] = {
         "ok": True,
         "generation_mode": res["generation_mode"],

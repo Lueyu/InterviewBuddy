@@ -366,6 +366,12 @@ async def run_local_react_loop(
                 "ok": bool(tool_out.get("ok")),
                 "error_code": tool_out.get("error_code"),
             }
+            if tc.name == "code_read_slices" and rec["ok"]:
+                rec["read_ranges"] = [
+                    (item["path"], item["start_line"], item["end_line"])
+                    for item in tool_out.get("slices", ())
+                    if item.get("found") and item.get("content")
+                ]
             trace.append(rec)
             if spec is not None and spec.tier in ("T1", "T2"):
                 actions_taken.append(
@@ -387,7 +393,7 @@ async def run_local_react_loop(
                 }
             )
 
-    parsed_json = _extract_json_object(final_answer) if require_json_final else _extract_json_object(final_answer)
+    parsed_json = _extract_json_object(final_answer)
     if require_json_final and parsed_json is None and llm_calls > 0:
         messages.append(
             {

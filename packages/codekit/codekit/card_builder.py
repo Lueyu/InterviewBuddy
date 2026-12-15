@@ -388,8 +388,7 @@ def build_deep_card(
     root = Path(repo_root).resolve()
     rep = dict(autopilot_report or {})
     if not rep:
-        fast["phase"] = "deep"
-        return validate_project_card_v1(_fit_card_size(fast))
+        return fast
 
     modules = [
         {

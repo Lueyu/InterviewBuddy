@@ -83,6 +83,40 @@ def _run_coro_sync(coro: Any) -> Any:
         return pool.submit(asyncio.run, coro).result()
 
 
+def _grounded_report(report: dict[str, Any], trace: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """Keep only claims citing source ranges actually read during this request."""
+    ranges = [span for step in trace for span in step.get("read_ranges", ())]
+    if not ranges or not isinstance(report.get("summary"), str) or not report["summary"].strip():
+        return None
+
+    def observed(ref: Any) -> bool:
+        if not isinstance(ref, dict):
+            return False
+        start, end = ref.get("line_start"), ref.get("line_end")
+        return type(start) is int and type(end) is int and any(
+            path == ref.get("path") and lo <= start <= end <= hi for path, lo, hi in ranges
+        )
+
+    result: dict[str, Any] = {"summary": report["summary"]}
+    for key, field in (("decisions", "citations"), ("issues", "evidence")):
+        items = report.get(key, [])
+        if not isinstance(items, list):
+            return None
+        kept = []
+        for item in items:
+            if not isinstance(item, dict) or not isinstance(item.get("title"), str) or not item["title"].strip():
+                continue
+            refs = item.get(field)
+            if not isinstance(refs, list) or not refs or not all(observed(ref) for ref in refs):
+                continue
+            if key == "issues" and not isinstance(item.get("followups", []), list):
+                continue
+            clean_refs = [{k: r[k] for k in ("path", "line_start", "line_end")} for r in refs]
+            kept.append({**item, field: clean_refs})
+        result[key] = kept
+    return result if result["decisions"] or result["issues"] else None
+
+
 def _synthesize_deep_report_via_byok(
     *,
     ib_home: Path,
@@ -121,10 +155,13 @@ def _synthesize_deep_report_via_byok(
         "agent_mode": "local_react",
     }
     report = agent_out.get("report")
-    if agent_out.get("ok") and isinstance(report, dict) and ("summary" in report or "decisions" in report):
-        tokens = max(int(agent_out.get("tokens_used") or 0), 1)
-        return report, "llm", tokens, meta
-    return None, "degraded_no_llm", 0, meta
+    tokens = int(agent_out.get("tokens_used") or 0)
+    if agent_out.get("ok") and isinstance(report, dict):
+        grounded = _grounded_report(report, meta["agent_trace"])
+        if grounded:
+            return grounded, "llm", tokens, meta
+        return None, "insufficient_evidence", tokens, meta
+    return None, "research_failed", tokens, meta
 
 
 def run_research(
@@ -205,7 +242,7 @@ def run_research(
                 home_dir=home_dir,
                 llm_caller=llm_caller,
             )
-            card = build_deep_card(
+            card = fast_card if not rep else build_deep_card(
                 root,
                 autopilot_report=rep,
                 allow_excerpts=allow_excerpts,
@@ -248,7 +285,7 @@ def run_research(
         validate_project_card_v1(card)
 
         exported_path: Path | None = None
-        if export_card_path is not None:
+        if export_card_path is not None and (not deep or generation_mode == "llm"):
             target = Path(export_card_path).expanduser().resolve()
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_text(json.dumps(card, ensure_ascii=False, indent=2), encoding="utf-8")
