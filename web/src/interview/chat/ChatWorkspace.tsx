@@ -20,6 +20,7 @@ import { chatHeroQuery, packsListQuery, queryKeys, STALE_TIMES } from "../../que
 import { canInspectPromptDiagnostics, useWorkspaceSession } from "../../components/WorkspaceLogin";
 import { TeachingLayoutComposer } from "../teaching/TeachingLayoutComposer";
 import { ChatFountainPenDoodle, WarmBrushHighlight } from "../kit/ConsoleArtwork";
+import { ReplyMoreMenu } from "./ReplyMoreMenu";
 import { useIsMobile } from "../mobile/useMobileViewport";
 import { humanizeInternalEnum } from "../kit/EditorialProvenance";
 import { setLocale, useLocale, useT } from "../../i18n";
@@ -597,7 +598,6 @@ function Conversation({
   const [benchmarkRevision, setBenchmarkRevision] = useState(0);
   const [hiddenReports, setHiddenReports] = useState<number[]>([]);
   const [copiedMessageId, setCopiedMessageId] = useState<number | null>(null);
-  const [moreMenuMessageId, setMoreMenuMessageId] = useState<number | null>(null);
   const [pendingFiles, setPendingFiles] = useState<File[]>([]);
   const [stagingOverride, setStagingOverride] = useState<ImportStagingState | undefined>(undefined);
   const [commitCardOpen, setCommitCardOpen] = useState(false);
@@ -2830,7 +2830,6 @@ function Conversation({
                   typeof cacheHitRate === "number" && cacheHitRate > 0
                     ? ` · ${Math.round(cacheHitRate * 100)}% cached`
                     : "";
-                const moreOpen = moreMenuMessageId === message.id;
                 const matchedUserPressure = user ? matchPressureIntent(user.content) : null;
                 const showInlinePressure =
                   message.status !== "generating" &&
@@ -3208,7 +3207,7 @@ function Conversation({
                                   ? chatTts.state.speaking || chatTts.state.ttfaMs !== null
                                     ? label("⏹ 停止播报", "⏹ Stop")
                                     : label("取消朗读", "Cancel")
-                                  : label("🔊 听口语要点", "🔊 Listen")}
+                                  : label("听口语要点", "Listen")}
                               </span>
                               {speakingMessageId === message.id && chatTts.state.degradedToBrowser && (
                                 <span className="cp-chat-tts-badge">{label("浏览器语音", "Browser TTS")}</span>
@@ -3237,7 +3236,7 @@ function Conversation({
                                   setManualRetakeMsgId((cur) => (cur === message.id ? null : message.id))
                                 }
                               >
-                                <span>{label("帮我改口重练", "Retake")}</span>
+                                <span>{label("改口重练", "Retake")}</span>
                               </button>
                               {sessionId && (
                                 <button
@@ -3245,12 +3244,13 @@ function Conversation({
                                   className="ia-minimal-action-btn"
                                   data-testid={`message-mute-coach-btn-${message.id}`}
                                   aria-pressed={coachFeedbackMuted}
+                                  aria-label={coachFeedbackMuted ? label("恢复点评（仅本会话）", "Resume coach for this chat") : label("暂停点评（仅本会话）", "Mute coach for this chat")}
                                   onClick={() => void handleToggleCoachFeedback()}
                                 >
                                   <span>
                                     {coachFeedbackMuted
-                                      ? label("已开启静默（点此恢复点评）", "Coach muted (resume)")
-                                      : label("本会话别点评", "Mute coach")}
+                                      ? label("恢复点评", "Resume coach")
+                                      : label("暂停点评", "Mute coach")}
                                   </span>
                                 </button>
                               )}
@@ -3292,45 +3292,7 @@ function Conversation({
                             />
                           )}
                           {hasMoreActions && (
-                            <div className="ia-minimal-more-wrap">
-                              <button
-                                type="button"
-                                className="ia-minimal-action-btn"
-                                aria-expanded={moreOpen}
-                                aria-label={label("更多操作", "More actions")}
-                                onClick={() =>
-                                  setMoreMenuMessageId((cur) =>
-                                    cur === message.id ? null : message.id,
-                                  )
-                                }
-                              >
-                                <span>{label("更多 ···", "More ···")}</span>
-                              </button>
-                              {moreOpen && (
-                                <div className="ia-minimal-more-menu" role="menu">
-                                  <button
-                                    type="button"
-                                    role="menuitem"
-                                    onClick={() => {
-                                      setMoreMenuMessageId(null);
-                                      open("practice", undefined, message.id);
-                                    }}
-                                  >
-                                    {t("interview.message.practice")}
-                                  </button>
-                                  <button
-                                    type="button"
-                                    role="menuitem"
-                                    onClick={() => {
-                                      setMoreMenuMessageId(null);
-                                      open("quiz", undefined, message.id);
-                                    }}
-                                  >
-                                    {t("interview.message.quiz")}
-                                  </button>
-                                </div>
-                              )}
-                            </div>
+                            <ReplyMoreMenu onSelect={(action) => open(action, undefined, message.id)} />
                           )}
                         </div>
                         {canInspectPrompt ? (

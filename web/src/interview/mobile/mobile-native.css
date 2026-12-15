@@ -1422,6 +1422,17 @@
     white-space: nowrap;
   }
 
+  @media (max-width: 359px) {
+    .interview-app.interview-app .ia-chat button.cp-model-picker-btn {
+      padding-inline: 4px;
+      gap: 2px;
+    }
+
+    .interview-app .cp-model-picker-btn .cp-model-picker-caret {
+      display: none;
+    }
+  }
+
   /* Voice always visible independently next to Send (Q8 B) */
   .interview-app.interview-app .ia-composer-minimal-right .cp-voice-trigger--bar {
     width: 44px;

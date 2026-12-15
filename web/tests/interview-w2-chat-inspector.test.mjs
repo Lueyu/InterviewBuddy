@@ -539,7 +539,15 @@ test("Assistant reply renders collapsed trust bar opening inspector tabs and AIT
       moreBtn.props.onClick();
     });
     const moreMenu = view.root.findByProps({ role: "menu" });
+    assert.equal(moreBtn.props["aria-controls"], moreMenu.props.id);
+    assert.equal(moreBtn.props["aria-expanded"], true);
+    assert.equal(moreMenu.findAllByProps({ role: "menuitem" }).length, 2);
     assert.equal(/完整解析|执行轨迹/.test(textContent(moreMenu)), false, "More menu must NOT contain Full reference or Execution trace");
+    await act(async () => {
+      moreBtn.parent.props.onKeyDown({ key: "Escape", stopPropagation() {}, preventDefault() {} });
+    });
+    assert.equal(moreBtn.props["aria-expanded"], false);
+    assert.equal(view.root.findAllByProps({ role: "menu" }).length, 0);
 
     // Clicking reply metadata footer opens ContextInspector on Prompt Assembly tab pinned to message #51
     await act(async () => {

@@ -2264,30 +2264,36 @@
   color: var(--cp-accent-text);
 }
 
-/* Minimal 3-action assistant reply footer */
+/* Let the available reply width account for sidebars and open inspectors. */
 .ia-minimal-reply-footer {
+  container: reply / inline-size;
+  min-width: 0;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: 3px 10px;
   flex-wrap: wrap;
-  padding-top: 8px;
-  margin-top: 8px;
+  padding-top: 4px;
+  margin-top: 6px;
   border-top: 1px solid var(--cp-border-subtle);
 }
 
 .ia-minimal-reply-actions {
   display: flex;
+  min-width: 0;
   align-items: center;
-  gap: 6px;
+  gap: 2px 4px;
   flex-wrap: wrap;
 }
 
 .ia-chat button.ia-minimal-action-btn {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  padding: 4px 9px;
+  justify-content: center;
+  min-height: 36px;
+  min-width: 36px;
+  gap: 4px;
+  padding: 4px 7px;
   border-radius: var(--cp-radius-sm);
   border: 1px solid transparent;
   background: transparent;
@@ -2302,6 +2308,7 @@
 
 .ia-minimal-more-wrap {
   position: relative;
+  margin-inline-start: auto;
 }
 
 /* M1 Explicit Message Feedback Bar (Figma 306:680) */
@@ -2369,10 +2376,11 @@
 
 .ia-minimal-more-menu {
   position: absolute;
-  left: 0;
+  right: 0;
   bottom: calc(100% + 6px);
   z-index: 25;
   min-width: 140px;
+  scroll-margin-block: 54px 12px;
   padding: 5px;
   border-radius: var(--cp-radius-md);
   background: var(--cp-bg-elevated);
@@ -2385,6 +2393,7 @@
 
 .ia-chat .ia-minimal-more-menu button {
   width: 100%;
+  min-height: 38px;
   justify-content: flex-start;
   padding: 6px 10px;
   border: 0;
@@ -2399,7 +2408,17 @@
   background: var(--cp-bg-hover);
 }
 
+.ia-minimal-reply-footer .ia-minimal-reply-meta {
+  min-width: 0;
+  font-size: .75rem;
+  line-height: 1.4;
+  color: var(--cp-text-muted);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 .ia-chat button.ia-minimal-reply-meta {
+  min-height: 36px;
   padding: 3px 6px;
   border: 0;
   border-radius: var(--cp-radius-sm);
@@ -2412,6 +2431,39 @@
 .ia-chat button.ia-minimal-reply-meta:not(:disabled):hover {
   background: var(--cp-bg-hover);
   color: var(--cp-text-primary);
+}
+
+@container reply (max-width: 44rem) {
+  .ia-minimal-reply-actions {
+    width: 100%;
+    gap: 2px 3px;
+  }
+
+  .ia-chat .ia-minimal-reply-actions :is(button.ia-minimal-action-btn, .ia-chat-note > button, .ia-chat-note > a) {
+    min-height: 38px;
+    padding-inline: 5px;
+    font-size: .75rem;
+    line-height: 1.35;
+  }
+
+  .ia-minimal-reply-actions .ia-chat-note > a {
+    display: inline-flex;
+    align-items: center;
+  }
+
+  .ia-minimal-more-wrap > button span[aria-hidden] {
+    display: none;
+  }
+}
+
+@container reply (max-width: 21rem) {
+  .ia-chat .ia-minimal-reply-actions :is(button.ia-minimal-action-btn, .ia-chat-note > button) {
+    padding-inline: 3px;
+  }
+
+  .ia-minimal-reply-actions > button.ia-minimal-action-btn > svg {
+    display: none;
+  }
 }
 
 .ia-chat-live-tasks,
