@@ -172,6 +172,53 @@ async def test_project_card_import_idempotent_upsert_and_memories(db_session, te
 
 
 @pytest.mark.asyncio
+async def test_refresh_preserves_deep_card_attribution_and_retires_missing_claims(db_session, test_workspace):
+    from app.domains.project.card_import import import_project_card
+    from app.models import ProjectCard
+
+    ws = test_workspace
+    project = Project(workspace_id=ws.id, name="Remote", repo_url="https://github.com/one/rag-demo",
+                      owner="one", repo="rag-demo", meta={"kind": "github"}, last_seen_sha="a" * 40)
+    db_session.add(project)
+    await db_session.flush()
+    deep = _make_valid_card()
+    fast = {**deep, "phase": "fast", "summary": "Fast only", "decisions": [], "weak_points": []}
+    original = await import_project_card(db_session, ws, fast, project=project)
+    enriched = await import_project_card(db_session, ws, deep)
+    assert enriched["project_id"] == original["project_id"] == project.id
+    assert project.meta["kind"] == "github" and project.meta["latest_card_phase"] == "deep"
+    saved = await db_session.get(ProjectCard, original["id"])
+    before = saved.updated_at
+    receipt = await import_project_card(db_session, ws, fast, project=project)
+    assert receipt["phase"] == "deep" and saved.updated_at == before
+    assert saved.summary == deep["summary"] and saved.card_json["decisions"]
+
+    async def active():
+        return (await db_session.scalars(select(MemoryItem).where(
+            MemoryItem.workspace_id == ws.id, MemoryItem.status == "ACTIVE",
+            MemoryItem.meta["project_id"].as_integer() == project.id,
+        ))).all()
+
+    current = {m.mtype: m for m in await active()}
+    assert set(current) == {"ProjectUnderstanding", "ProjectDecision", "ProjectIssue"}
+    decision = current["ProjectDecision"]
+    content = decision.content
+    decision.status = MemoryItem.STATUS_DISMISSED
+    await db_session.commit()
+    await import_project_card(db_session, ws, {**deep, "weak_points": [], "summary": "Revised"})
+    assert [m.mtype for m in await active()] == ["ProjectUnderstanding"]
+    assert current["ProjectIssue"].status == current["ProjectUnderstanding"].status == "SUPERSEDED"
+    assert decision.status == "DISMISSED" and decision.content == content
+
+    unrelated = await import_project_card(db_session, ws, _make_valid_card(card_id="other", commit_sha="b" * 40))
+    assert unrelated["project_id"] != project.id
+    assert project.last_commit_sha == "a" * 40
+    with pytest.raises(ValueError, match="项目卡与当前项目不匹配"):
+        await import_project_card(db_session, ws, deep, project=await db_session.get(Project, unrelated["project_id"]))
+    assert saved.project_id == project.id
+
+
+@pytest.mark.asyncio
 async def test_project_card_import_scrubs_secrets_and_rejects_oversized_or_long_excerpts(db_session, test_workspace):
     from app.models import ProjectCard
 
