@@ -111,7 +111,13 @@ async def render_visual_tool(
 
 RENDER_VISUAL_SPEC = AgentToolSpec(
     name="render_visual",
-    description="Render one declarative interactive visual teaching block (diagram, analogy_card, table, step_stepper, interactive_lab, code_block, chart, micro_check, interview_playbook, formula_breakdown, mindmap).",
+    description=(
+        "Render one declarative interactive visual teaching block (diagram, analogy_card, table, "
+        "step_stepper, interactive_lab, code_block, chart, micro_check, interview_playbook, "
+        'formula_breakdown, mindmap). Teaching diagrams use spec.basis="teaching", sources=[] '
+        'even when illustrating code. Use basis="project" only with explicit verified numeric '
+        'source indices, never inferred from tool calls, paths or line numbers.'
+    ),
     args_model=RenderVisualArgs,
     side_effect_level="READ_ONLY",
     handler=render_visual_tool,

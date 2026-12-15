@@ -1566,6 +1566,33 @@ def test_visual_inspection_matches_multiple_terms_and_known_aliases_only():
     assert visuals.describe("diagram fabricated_filter") == []
 
 
+def test_diagram_retry_names_only_actual_evidence_indices_and_a_safe_example_mode():
+    from app.ai.harness.tools.generic.visual_tool import RENDER_VISUAL_SPEC, validate_render_visual_call
+
+    spec = {"title": "State", "summary": "Explain transitions", "kind": "state",
+            "nodes": ["start", "end"], "edges": [[0, 1, "advance"]], "basis": "project", "sources": [0, 1]}
+    unavailable = [
+        {"kind": "scope_gap"}, {"kind": "user_memory"},
+        {"kind": "project_code", "path": "private.txt"},
+        {"kind": "project_code", "path": "claimed.py", "provenance": "user_statement"},
+    ]
+    for sources in ([], unavailable, [{"kind": "scope_gap"}]):
+        block, error = validate_render_visual_call("diagram", spec, sources)
+        assert block is None and error["error_code"] == "VISUAL_VALIDATION_FAILED"
+        assert "No verified code indices" in error["message"]
+        assert 'basis="teaching"' in error["message"] and "sources=[]" in error["message"]
+    for i in (2, 3):
+        assert validate_render_visual_call("diagram", {**spec, "sources": [i]}, unavailable)[0] is None
+    real = [*unavailable, {"kind": "project_code", "path": "verified.py"}]
+    block, error = validate_render_visual_call("diagram", spec, real)
+    assert block is None and "Verified code indices: [4]" in error["message"]
+    assert all(path not in error["message"] for path in ("private.txt", "claimed.py", "verified.py"))
+    block, error = validate_render_visual_call("diagram", {**spec, "sources": [4]}, real)
+    assert error is None and block["basis"] == "project" and block["sources"] == [4]
+    assert 'basis="teaching"' in RENDER_VISUAL_SPEC.description and "sources=[]" in RENDER_VISUAL_SPEC.description
+    assert spec["basis"] == "project" and spec["sources"] == [0, 1]
+
+
 def test_diagram_repair_reports_safe_fields_and_never_invents_project_sources():
     from app.ai.harness.tools.generic.visual_tool import validate_render_visual_call
 
