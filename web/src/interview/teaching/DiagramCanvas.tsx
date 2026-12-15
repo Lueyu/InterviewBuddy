@@ -9,22 +9,25 @@ type Link = Point & { d: string; labelWidth: number; rotate?: number };
 // Size the graph for its card, which may be in a grid, a sidebar or the zoom dialog.
 function layout(block: DiagramBlock, available: number) {
   const count = Math.max(1, block.nodes.length);
-  const sequence = block.kind === "sequence";
-  const tree = block.kind === "decision_tree";
+  // Parallel or opposing transitions need their own rows. Only a true
+  // sequence carries step numbers, so the state graph implies no ordering.
+  const pairs = new Set(block.edges.map(([a, b]) => Math.min(a, b) * count + Math.max(a, b)));
+  const lanes = block.kind === "sequence" || pairs.size < block.edges.length;
+  const tree = !lanes && block.kind === "decision_tree";
   const depth = Math.floor(Math.log2(count));
-  const columns = sequence ? count : tree ? 2 ** depth
+  const columns = lanes ? count : tree ? 2 ** depth
     : available < 480 ? 1 : Math.min(count, available < 648 ? 2 : 3);
-  const stacked = !sequence && !tree && columns === 1;
+  const stacked = !lanes && !tree && columns === 1;
   // Swimlanes and tree leaves share a coordinate system. Pan those inside the card.
-  const width = sequence || tree
-    ? Math.max(columns * 144, Math.min(available, columns * 232))
+  const width = lanes || tree
+    ? Math.max(columns * (lanes && columns === 2 ? 128 : 144), Math.min(available, columns * 232))
     : Math.min(available, stacked ? 404 : columns * 280);
   const step = width / columns;
   const hasBranch = stacked && block.edges.some(([a, b]) => Math.abs(a - b) > 1);
-  const gutter = sequence || tree ? 20 : hasBranch ? 80 : 72;
+  const gutter = lanes || tree ? 20 : hasBranch ? 80 : 72;
   const nodeWidth = Math.floor(Math.min(stacked ? 248 : 196, step - gutter));
   const points = block.nodes.map((_, i) => {
-    if (sequence) return { x: (i + 0.5) * step, y: 38 };
+    if (lanes) return { x: (i + 0.5) * step, y: 38 };
     if (tree) {
       const level = Math.floor(Math.log2(i + 1));
       const cells = 2 ** level;
@@ -34,18 +37,18 @@ function layout(block: DiagramBlock, available: number) {
     const col = row % 2 ? columns - 1 - i % columns : i % columns;
     return { x: (col + 0.5) * step, y: stacked ? 38 + row * 80 : 60 + row * 132 };
   });
-  const height = sequence ? 86 + block.edges.length * 50 : (points[count - 1]?.y || 38) + 38;
-  return { points, width, height, nodeWidth, step, stacked, sequence };
+  const height = lanes ? 86 + block.edges.length * 50 : (points[count - 1]?.y || 38) + 38;
+  return { points, width, height, nodeWidth, step, stacked, lanes };
 }
 
 function connector(graph: ReturnType<typeof layout>, a: Point, b: Point, i: number): Link {
-  const { nodeWidth, step, stacked, sequence, width } = graph;
+  const { nodeWidth, step, stacked, lanes, width } = graph;
   const half = nodeWidth / 2;
   const x = (a.x + b.x) / 2;
   const y = (a.y + b.y) / 2;
   const dx = Math.sign(b.x - a.x);
   const dy = Math.sign(b.y - a.y);
-  if (sequence) {
+  if (lanes) {
     const line = 94 + i * 50;
     return {
       d: a === b ? `M ${a.x} ${line} h 36 v 16 h -36` : `M ${a.x} ${line} H ${b.x}`,
@@ -140,7 +143,8 @@ export function DiagramCanvas({ block, selected, onSelect }: {
   }, []);
 
   const graph = layout(block, available);
-  const { points, width, height, nodeWidth, sequence } = graph;
+  const { points, width, height, nodeWidth, lanes } = graph;
+  const sequence = block.kind === "sequence";
   return (
     <div className="cp-tb-svg-scroll" ref={scroll}>
       <svg className="cp-tb-svg" role="group" aria-label={block.title}
@@ -151,7 +155,7 @@ export function DiagramCanvas({ block, selected, onSelect }: {
             <path d="M 0 0 L 10 5 L 0 10 z" className="cp-tb-svg-arrow" />
           </marker>
         </defs>
-        {sequence && points.map(({ x }, i) => (
+        {lanes && points.map(({ x }, i) => (
           <line key={i} x1={x} x2={x} y1={60} y2={height - 10} className="cp-tb-svg-lifeline" />
         ))}
         {block.edges.map(([from, to, label], i) => {

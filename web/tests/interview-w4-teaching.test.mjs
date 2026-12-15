@@ -241,6 +241,30 @@ test("composeTeachingGrid handles 0, 1, 2, 6, and 11 cards with equal-height pai
   );
 });
 
+test("parallel and reverse state transitions get distinct unnumbered arrow paths and labels", () => {
+  const block = { ...ALL_11_BLOCKS[1], nodes: ["等待", "执行"], node_details: [],
+    edges: [[0, 1, "开始"], [1, 0, "重试"], [0, 1, "重新激活"]] };
+  for (const clientWidth of [260, 788]) {
+    let view;
+    act(() => {
+      view = create(h(TeachingLayoutComposer, { messageId: 22, blocks: [block] }), {
+        createNodeMock: el => el.props.className === "cp-tb-svg-scroll" ? { clientWidth } : null,
+      });
+    });
+    try {
+      const svg = view.root.findByProps({ className: "cp-tb-svg" });
+      const links = svg.findAll(n => n.type === "g" && n.props.className?.includes("cp-tb-edge"));
+      const texts = links.map(link => link.findByType("text"));
+      assert.deepEqual(texts.map(t => t.children.join("")), ["开始", "重试", "重新激活"]);
+      assert.equal(new Set(texts.map(t => [t.props.x, t.props.y].join(","))).size, 3);
+      assert.equal(new Set(links.map(n => n.findByType("path").props.d)).size, 3);
+      assert.ok(svg.props.width <= clientWidth);
+    } finally {
+      act(() => view.unmount());
+    }
+  }
+});
+
 test("a narrow teaching card stacks full-height states and exposes unabridged transitions", () => {
   const block = { ...ALL_11_BLOCKS[1], edges: [...ALL_11_BLOCKS[1].edges, [2, 0, "重新处理"], [2, 2, "自检"]] };
   let view;
