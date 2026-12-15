@@ -904,19 +904,18 @@ export default function Composer({
           >
             {authorizedFolder && (
               <span
-                className="cp-composer-attach-chip is-pinned"
+                className="cp-composer-attach-chip cp-composer-folder is-pinned"
                 data-testid="composer-authorized-folder-chip"
-                title={label(
-                  `已授权 Agent 只读访问「${authorizedFolder.folder_name}」内的 ${authorizedFolder.file_count} 个文件`,
-                  `Agent has read-only access to ${authorizedFolder.file_count} files in ${authorizedFolder.folder_name}`,
-                )}
+                title={sessionId
+                  ? label(`已授权只读访问「${authorizedFolder.folder_name}」`, `Read-only access to ${authorizedFolder.folder_name}`)
+                  : label(`「${authorizedFolder.folder_name}」将在发送时授权只读访问`, `Grant read-only access to ${authorizedFolder.folder_name} on send`)}
               >
                 <FolderOpen size={12} aria-hidden="true" />
                 <span className="cp-composer-attach-name">{authorizedFolder.folder_name}</span>
                 <small className="cp-tabular">
                   {label(
-                    `${authorizedFolder.file_count} 个文件 · 只读已授权`,
-                    `${authorizedFolder.file_count} files · read-only`,
+                    `${authorizedFolder.file_count} 个文件 · ${sessionId ? "只读" : "待发送"}`,
+                    `${authorizedFolder.file_count} files · ${sessionId ? "read-only" : "pending"}`,
                   )}
                 </small>
                 {onRevokeFolder && (

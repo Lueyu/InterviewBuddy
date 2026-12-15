@@ -1344,6 +1344,15 @@
     padding: 0 2px 0 8px;
   }
 
+  .interview-app .cp-composer-folder > small {
+    flex: none;
+    font-size: var(--cp-control-label);
+  }
+
+  .interview-app .cp-composer-folder > svg {
+    flex: none;
+  }
+
   .interview-app .ia-chat :is(button.cp-chip-pin-btn, button.cp-composer-attach-rm) {
     flex: 0 0 44px;
     min-width: 44px;
@@ -1719,9 +1728,18 @@
     min-height: 44px;
   }
 
-  .interview-app .cp-ctx-section input {
-    min-height: 44px;
-    font-size: 16px;
+  .interview-app .ia-chat .cp-add-context-popover {
+    gap: var(--cp-control-gap);
+    padding-top: 8px;
+  }
+
+  .interview-app .cp-add-context-popover .cp-ctx-section {
+    gap: 2px;
+  }
+
+  .interview-app .cp-add-context-popover .cp-ctx-capability-bar {
+    padding: 6px 9px;
+    gap: 4px;
   }
 
   .interview-app .cp-ctx-upload-btn > svg {

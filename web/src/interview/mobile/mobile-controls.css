@@ -37,9 +37,11 @@
      have their own targets. The chat composer, sliders and editors stay native. */
   .interview-app :is(
     .cp-debrief-panel__meta-row input[type="text"],
+    .cp-add-context-popover .cp-ctx-section > input,
     .feedback-form input,
     .cp-auth-field .cp-auth-input,
     .ia-settings-form input,
+    .ia-settings-appearance .language-selector,
     .lms-field .lms-input, .lms-field .lms-select,
     .cp-exam-side-block input[type="search"],
     input.ib-v5-plugin-scope-input,
@@ -134,7 +136,8 @@
   }
 
   /* Paint one inset track behind each row of segmented controls. */
-  .interview-app :is(.cp-auth-card .cp-auth-seg, .lms-root .lms-mode-segmented, .ia-settings .ia-settings-tablist) {
+  .interview-app :is(.cp-auth-card .cp-auth-seg, .lms-root .lms-mode-segmented,
+    .ia-settings .ia-settings-tablist, .ia-settings-appearance .cp-segmented) {
     --tab-trim: calc((var(--cp-touch) - var(--cp-tab-height)) / 2);
     position: relative;
     isolation: isolate;
@@ -174,11 +177,15 @@
       padding-inline: 3px;
       font-size: clamp(.75rem, 3.45vw, .8125rem);
     }
-    & > .cp-auth-seg-thumb {
+    & > :is(.cp-auth-seg-thumb, .cp-segmented-thumb) {
       inset-block: var(--tab-trim);
       border-radius: 7px;
       box-shadow: none;
     }
+  }
+
+  .interview-app .ia-settings-appearance {
+    gap: var(--cp-control-gap);
   }
 
   .interview-app .cp-auth-label-row .cp-auth-link-btn { margin-bottom: 0; }
