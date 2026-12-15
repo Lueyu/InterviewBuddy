@@ -18,6 +18,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.ai.telemetry.agent_metrics import percentile, summarize_agent
 from app.api.deps import require_local_owner
 from app.db import get_session
 from app.models import AgentMetric, StudyMessage, StudySession, TelemetryEvent, Trace, TraceSpan, Workspace
@@ -26,14 +27,6 @@ from app.platform.runtime.failure_signals import FailureCode, failure_snapshot, 
 router = APIRouter()
 
 _DAY = func.date_trunc("day", func.timezone("Asia/Shanghai", AgentMetric.created_at))
-
-
-def _percentile(values: list[int], ratio: float) -> int:
-    if not values:
-        return 0
-    ordered = sorted(values)
-    index = min(len(ordered) - 1, max(0, int(round(ratio * (len(ordered) - 1)))))
-    return int(ordered[index])
 
 
 def _window_start(days: int) -> datetime:
@@ -131,197 +124,30 @@ async def _telemetry_block(session: AsyncSession) -> dict:
     return summary
 
 
-async def _agent_block(session: AsyncSession, days: int = 14) -> dict:
-    """工程/质量/成本指标: AgentMetric 聚合。"""
-    out: dict = {
-        "calls": 0,
-        "ok_rate": None,
-        "errors": {},
-        "latency_ms": {"p50": 0, "p95": 0, "p99": 0, "avg": 0},
-        "ttft_ms": {"p50": None, "p95": None},
-        "tokens": {"prompt": 0, "completion": 0, "total": 0},
-        "cache": {"cached_tokens": 0, "cache_creation_tokens": 0, "hit_rate": None, "savings_cny": 0.0},
-        "cache_hit_rate": None,
-        "cache_savings_cny": 0.0,
-        "cost_estimate_cny": None,
-        "configured_cost_cny": 0.0, "unknown_cost_calls": 0, "cost_basis": "unknown",
-        "by_model": [],
-        "finish_reasons": [],
-        "stream_share": None,
-    }
+def _agent_query(days: int | None, model: str | None):
+    query = select(AgentMetric).where(
+        AgentMetric.is_eval.is_(False),
+        AgentMetric.provider.is_distinct_from("fixture") | AgentMetric.billing_call_id.is_not(None),
+    )
+    if days is not None:
+        query = query.where(AgentMetric.created_at >= _window_start(days))
+    if model:
+        if model == "unknown":
+            query = query.where(func.coalesce(func.nullif(AgentMetric.model, ""), "unknown") == model)
+        else:
+            query = query.where(AgentMetric.model == model)
+    return query.order_by(AgentMetric.id.desc())
+
+
+async def _agent_block(session: AsyncSession, days: int = 14, model: str | None = None) -> dict:
+    limit = 5000
     try:
         async with session.begin_nested():
-            metrics = (
-                await session.execute(
-                    select(AgentMetric)
-                    .where(
-                        AgentMetric.is_eval.is_(False),
-                        ((AgentMetric.provider.is_distinct_from("fixture")) | (AgentMetric.billing_call_id.is_not(None))),
-                        AgentMetric.created_at >= _window_start(days),
-                    )
-                    .order_by(AgentMetric.id.desc()).limit(5000)
-                )
-            ).scalars().all()
+            rows = (await session.execute(_agent_query(days, model).limit(limit + 1))).scalars().all()
     except Exception:
         record_failure(FailureCode.OPS_AGENT)
-        return out
-    total = len(metrics)
-    if not total:
-        return out
-    ok = sum(1 for m in metrics if m.ok)
-    durations = [int(m.duration_ms or 0) for m in metrics]
-    ttfts = [int(m.ttft_ms) for m in metrics if m.ttft_ms is not None]
-    out["calls"] = total
-    out["ok_rate"] = round(100.0 * ok / total, 1)
-    out["errors"] = dict(Counter(m.error_kind for m in metrics if m.error_kind).most_common(12))
-    out["latency_ms"] = {
-        "p50": _percentile(durations, 0.50),
-        "p95": _percentile(durations, 0.95),
-        "p99": _percentile(durations, 0.99),
-        "avg": int(sum(durations) / total),
-    }
-    out["ttft_ms"] = {
-        "p50": _percentile(ttfts, 0.50) if ttfts else None,
-        "p95": _percentile(ttfts, 0.95) if ttfts else None,
-    }
-    prompt_sum = sum(int(m.prompt_tokens or 0) for m in metrics)
-    cached_sum = sum(int(getattr(m, "cached_tokens", 0) or 0) for m in metrics)
-    cache_create_sum = sum(int(getattr(m, "cache_creation_tokens", 0) or 0) for m in metrics)
-    out["tokens"] = {
-        "prompt": prompt_sum,
-        "completion": sum(int(m.completion_tokens or 0) for m in metrics),
-        "total": sum(int(m.total_tokens or 0) for m in metrics),
-    }
-    hit_rate = round(cached_sum / prompt_sum, 4) if prompt_sum > 0 else None
-    savings_cny = round(
-        sum(float(getattr(m, "cache_savings_cny", 0.0) or 0.0) for m in metrics), 9
-    )
-    out["cache"] = {
-        "cached_tokens": cached_sum,
-        "cache_creation_tokens": cache_create_sum,
-        "hit_rate": hit_rate,
-        "savings_cny": savings_cny,
-    }
-    out["cache_hit_rate"] = hit_rate
-    out["cache_savings_cny"] = savings_cny
-    out["configured_cost_cny"] = round(sum(float(m.cost_cny or 0) for m in metrics if m.cost_basis == "configured_price"), 9)
-    out["unknown_cost_calls"] = sum(m.cost_basis not in ("configured_price", "token_only") for m in metrics)
-    token_only_count = sum(m.cost_basis == "token_only" for m in metrics)
-    if out["unknown_cost_calls"]:
-        out["cost_basis"] = "unknown"
-    elif token_only_count and out["configured_cost_cny"] == 0:
-        out["cost_basis"] = "token_only"
-    else:
-        out["cost_basis"] = "configured_price"
-    out["cost_estimate_cny"] = None if (out["unknown_cost_calls"] or out["cost_basis"] == "token_only") else out["configured_cost_cny"]
-    out["finish_reasons"] = [
-        {"name": name, "count": int(count)}
-        for name, count in Counter(m.finish_reason for m in metrics if m.finish_reason).most_common(8)
-    ]
-    out["stream_share"] = round(100.0 * sum(1 for m in metrics if m.stream) / total, 1)
-    by_model: dict = defaultdict(lambda: {"calls": 0, "errors": 0, "total_ms": 0, "ttfts": [], "tokens": 0, "prompt_tokens": 0, "cached_tokens": 0, "transports": Counter(), "cost": 0.0, "unknown_cost_calls": 0})
-    by_transport: dict = defaultdict(lambda: {"calls": 0, "errors": 0, "total_ms": 0, "ttfts": [], "tokens": 0, "prompt_tokens": 0, "cached_tokens": 0})
-    for m in metrics:
-        tr = getattr(m, "transport", None) or "server_env"
-        bucket = by_model[m.model or "unknown"]
-        bucket["calls"] += 1
-        if not m.ok:
-            bucket["errors"] += 1
-        bucket["total_ms"] += int(m.duration_ms or 0)
-        if m.ttft_ms is not None:
-            bucket["ttfts"].append(int(m.ttft_ms))
-        bucket["tokens"] += int(m.total_tokens or 0)
-        bucket["prompt_tokens"] += int(m.prompt_tokens or 0)
-        bucket["cached_tokens"] += int(getattr(m, "cached_tokens", 0) or 0)
-        bucket["transports"][tr] += 1
-        if m.cost_basis == "configured_price":
-            bucket["cost"] += float(m.cost_cny or 0)
-        elif m.cost_basis != "token_only":
-            bucket["unknown_cost_calls"] += 1
-
-        tb = by_transport[tr]
-        tb["calls"] += 1
-        if not m.ok:
-            tb["errors"] += 1
-        tb["total_ms"] += int(m.duration_ms or 0)
-        if m.ttft_ms is not None:
-            tb["ttfts"].append(int(m.ttft_ms))
-        tb["tokens"] += int(m.total_tokens or 0)
-        tb["prompt_tokens"] += int(m.prompt_tokens or 0)
-        tb["cached_tokens"] += int(getattr(m, "cached_tokens", 0) or 0)
-    out["by_model"] = [
-        {
-            "model": name,
-            "calls": b["calls"],
-            "errors": b["errors"],
-            "avg_ms": int(b["total_ms"] / b["calls"]) if b["calls"] else 0,
-            "p95_ttft_ms": _percentile(b["ttfts"], 0.95) if b["ttfts"] else None,
-            "tokens": b["tokens"],
-            "avg_tokens": int(b["tokens"] / b["calls"]) if b["calls"] else 0,
-            "cache_hit_rate": round(b["cached_tokens"] / b["prompt_tokens"], 4) if b["prompt_tokens"] > 0 else None,
-            "primary_transport": b["transports"].most_common(1)[0][0] if b["transports"] else "server_env",
-            "cost_cny": round(b["cost"], 9) if (not b["unknown_cost_calls"] and b["cost"] > 0) else None,
-            "configured_cost_cny": round(b["cost"], 9), "unknown_cost_calls": b["unknown_cost_calls"],
-        }
-        for name, b in sorted(by_model.items(), key=lambda kv: -kv[1]["calls"])
-    ][:10]
-    out["by_transport"] = [
-        {
-            "transport": tr_name,
-            "calls": tb["calls"],
-            "errors": tb["errors"],
-            "ok_rate": round(100.0 * (tb["calls"] - tb["errors"]) / tb["calls"], 1) if tb["calls"] else None,
-            "avg_ms": int(tb["total_ms"] / tb["calls"]) if tb["calls"] else 0,
-            "p95_ttft_ms": _percentile(tb["ttfts"], 0.95) if tb["ttfts"] else None,
-            "tokens": tb["tokens"],
-            "avg_tokens": int(tb["tokens"] / tb["calls"]) if tb["calls"] else 0,
-            "cache_hit_rate": round(tb["cached_tokens"] / tb["prompt_tokens"], 4) if tb["prompt_tokens"] > 0 else None,
-        }
-        for tr_name, tb in sorted(by_transport.items(), key=lambda kv: -kv[1]["calls"])
-    ]
-
-    by_prompt: dict[str, dict] = defaultdict(lambda: {
-        "calls": 0, "ok": 0, "durations": [], "ttfts": [], "prompt_tokens": 0, "cached_tokens": 0, "cost": 0.0,
-    })
-    by_release: dict[str, dict] = defaultdict(lambda: {
-        "calls": 0, "ok": 0, "durations": [], "ttfts": [], "prompt_tokens": 0, "cached_tokens": 0, "cost": 0.0,
-    })
-    for m in metrics:
-        for bucket_map, key_val in (
-            (by_prompt, m.prompt_bundle_version or "unversioned"),
-            (by_release, getattr(m, "release_sha", None) or "unknown"),
-        ):
-            bk = bucket_map[key_val]
-            bk["calls"] += 1
-            if m.ok:
-                bk["ok"] += 1
-            bk["durations"].append(int(m.duration_ms or 0))
-            if m.ttft_ms is not None:
-                bk["ttfts"].append(int(m.ttft_ms))
-            bk["prompt_tokens"] += int(m.prompt_tokens or 0)
-            bk["cached_tokens"] += int(getattr(m, "cached_tokens", 0) or 0)
-            if m.cost_basis == "configured_price":
-                bk["cost"] += float(m.cost_cny or 0.0)
-
-    def _serialize_cohort(label_key: str, data_map: dict[str, dict], limit: int = 12) -> list[dict]:
-        rows_out = []
-        for k, bk in sorted(data_map.items(), key=lambda kv: -kv[1]["calls"])[:limit]:
-            c = bk["calls"]
-            rows_out.append({
-                label_key: k,
-                "calls": c,
-                "ok_rate": round(100.0 * bk["ok"] / c, 1) if c else None,
-                "avg_ms": int(sum(bk["durations"]) / c) if c else 0,
-                "p95_ms": _percentile(bk["durations"], 0.95) if bk["durations"] else None,
-                "ttft_p95_ms": _percentile(bk["ttfts"], 0.95) if bk["ttfts"] else None,
-                "cache_hit_rate": round(bk["cached_tokens"] / bk["prompt_tokens"], 4) if bk["prompt_tokens"] > 0 else None,
-                "configured_cost_cny": round(bk["cost"], 6),
-            })
-        return rows_out
-
-    out["by_prompt_version"] = _serialize_cohort("prompt_bundle_version", by_prompt, 12)
-    out["by_release_sha"] = _serialize_cohort("release_sha", by_release, 10)
-    return out
+        return {**summarize_agent([]), "unavailable": True}
+    return summarize_agent(rows[:limit], truncated=len(rows) > limit)
 
 
 async def _quality_block(session: AsyncSession) -> dict:
@@ -577,7 +403,7 @@ async def _trajectory_block(session: AsyncSession, days: int = 14) -> dict:
                 "abstention_rate": round(100.0 * rag_abstained / rag_diag_seen, 1) if rag_diag_seen else None,
                 "rewrite_rate": round(100.0 * rag_rewrites / rag_diag_seen, 1) if rag_diag_seen else None,
                 "avg_ms": int(sum(rag_durations) / rag_calls) if rag_calls else None,
-                "p95_ms": _percentile(rag_durations, 0.95) if rag_durations else None,
+                "p95_ms": percentile(rag_durations, 0.95) if rag_durations else None,
             }
 
             react_turns = sum(react_stops.values())
@@ -700,13 +526,14 @@ async def _feedback_block(session: AsyncSession, days: int = 14) -> dict:
 
 @router.get("/ops/metrics/summary")
 async def ops_summary(
+    model: str | None = Query(None, max_length=120),
     days: int = Query(14, ge=1, le=90),
     session: AsyncSession = Depends(get_session),
     _owner=Depends(require_local_owner),
 ):
     """云服务指标汇总: 业务 / 工程 / 质量 / 成本 / 轨迹 / 反馈 / 趋势。仅本地所有者可见。"""
     business = await _telemetry_block(session)
-    agent = await _agent_block(session, days)
+    agent = await _agent_block(session, days, model)
     quality = await _quality_block(session)
     engine = await _engine_block(session)
     trajectory = await _trajectory_block(session, days)
@@ -730,20 +557,14 @@ async def ops_summary(
 
 @router.get("/ops/metrics/recent")
 async def ops_recent(
+    model: str | None = Query(None, max_length=120),
+    days: int | None = Query(None, ge=1, le=90),
     limit: int = Query(50, ge=1, le=200),
     session: AsyncSession = Depends(get_session),
     _owner=Depends(require_local_owner),
 ):
     """最近调用明细(drill-down)。"""
-    rows = (
-        await session.execute(
-            select(AgentMetric).where(
-                AgentMetric.is_eval.is_(False),
-                ((AgentMetric.provider.is_distinct_from("fixture")) | (AgentMetric.billing_call_id.is_not(None))),
-            )
-            .order_by(AgentMetric.id.desc()).limit(limit)
-        )
-    ).scalars().all()
+    rows = (await session.execute(_agent_query(days, model).limit(limit))).scalars().all()
     return {
         "items": [
             {
@@ -753,7 +574,8 @@ async def ops_recent(
                 "provider": m.provider,
                 "transport": getattr(m, "transport", None) or "server_env",
                 "duration_ms": m.duration_ms,
-                "ttft_ms": m.ttft_ms,
+                "ttft_ms": m.ttft_ms if m.stream else None,
+                "response_headers_ms": None if m.stream else m.ttft_ms,
                 "total_tokens": m.total_tokens,
                 "cost_cny": m.cost_cny, "cost_basis": m.cost_basis,
                 "billing_call_id": m.billing_call_id,
@@ -929,7 +751,7 @@ async def ops_diagnostics_export(
     from app.ai.telemetry.analytics import export_diagnostics_bundle
 
     summary_snapshot = {
-        "agent": await _agent_block(session, days),
+        "agent": await _agent_block(session, days, model),
         "quality": await _quality_block(session),
         "engine": await _engine_block(session),
         "trajectory": await _trajectory_block(session, days),

@@ -30,7 +30,7 @@ class AgentMetric(Base):
     model: Mapped[str | None] = mapped_column(String(120), nullable=True)
     transport: Mapped[str | None] = mapped_column(String(32), nullable=True)
     duration_ms: Mapped[int] = mapped_column(Integer, default=0)
-    ttft_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)  # 首字节/首 token 延迟
+    ttft_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)  # 仅流式为首次正文或工具输出，非流式保存响应头耗时
     prompt_tokens: Mapped[int | None] = mapped_column(Integer, nullable=True)
     completion_tokens: Mapped[int | None] = mapped_column(Integer, nullable=True)
     total_tokens: Mapped[int | None] = mapped_column(Integer, nullable=True)

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import {
   devTelemetryApi,
@@ -69,7 +69,7 @@ const FEEDBACK_SOURCE_LABELS: Record<string, string> = {
 
 function fmtMs(val: number | null | undefined): string {
   if (val === null || val === undefined || !Number.isFinite(val)) return "--";
-  if (val >= 1000) return `${(val / 1000).toFixed(2)}s`;
+  if (val >= 1000) return `${(Math.round(val / 10) / 100).toFixed(2)}s`;
   return `${Math.round(val)}ms`;
 }
 
@@ -275,19 +275,34 @@ export default function DevTelemetryPage() {
     }, 2600);
   }, []);
 
+  const [modelOptions, setModelOptions] = useState<string[]>([]);
+  const overviewRequest = useRef<AbortController | null>(null);
   // 1. Overview & Health loader (runs on Overview tab or window/model change)
   const loadOverview = useCallback(async () => {
+    overviewRequest.current?.abort();
+    const controller = new AbortController();
+    overviewRequest.current = controller;
+    const { signal } = controller;
+    const scope = { days, model: modelFilter === "all" ? undefined : modelFilter };
     setLoading(true);
     setLoadError(null);
     try {
       const [sumRes, anaRes, healthRes, errRes, alertRes, recentRes] = await Promise.all([
-        devTelemetryApi.summary(days),
-        devTelemetryApi.analytics({ days, model: modelFilter === "all" ? undefined : modelFilter }),
-        devTelemetryApi.health(),
-        devTelemetryApi.httpErrors(),
-        devTelemetryApi.alerts(),
-        devTelemetryApi.recentCalls(40),
+        devTelemetryApi.summary(days, signal, scope.model),
+        devTelemetryApi.analytics(scope, signal),
+        devTelemetryApi.health(signal),
+        devTelemetryApi.httpErrors(signal),
+        devTelemetryApi.alerts(signal),
+        devTelemetryApi.recentCalls(40, signal, scope),
       ]);
+      if (signal.aborted) return;
+      if (sumRes.agent?.unavailable) throw new Error("暂时无法读取模型调用统计，请刷新重试。");
+      if (!scope.model) {
+        setModelOptions([
+          ...(anaRes?.available_models ?? []),
+          ...(sumRes.agent?.by_model ?? []).map((row) => row.model),
+        ]);
+      }
       setSummary(sumRes);
       setAnalytics(anaRes);
       setHealth(healthRes);
@@ -295,16 +310,20 @@ export default function DevTelemetryPage() {
       setAlerts(alertRes);
       setRecentCalls(recentRes.items ?? []);
     } catch (err) {
+      if (signal.aborted) return;
       setLoadError(err instanceof Error ? err.message : "加载开发者遥测失败，请确认管理员会话状态。");
     } finally {
-      setLoading(false);
+      if (!signal.aborted) setLoading(false);
     }
   }, [days, modelFilter]);
 
   useEffect(() => {
     if (tab === "overview") {
       void loadOverview();
+      return () => overviewRequest.current?.abort();
     }
+    setLoading(false);
+    setLoadError(null);
   }, [tab, loadOverview]);
 
   // 2. Lazy RSI Flywheel loader
@@ -607,11 +626,12 @@ export default function DevTelemetryPage() {
   }, [httpErrors]);
 
   const availableModels = useMemo(() => {
-    const set = new Set<string>();
+    const set = new Set<string>(modelOptions);
+    if (modelFilter !== "all") set.add(modelFilter);
     for (const m of analytics?.available_models ?? []) set.add(m);
     for (const row of summary?.agent?.by_model ?? []) set.add(row.model);
     return Array.from(set).sort();
-  }, [analytics, summary]);
+  }, [analytics, summary, modelOptions, modelFilter]);
 
   const newFeedbackCount = useMemo(
     () => feedbackItems.filter((f) => f.status === "NEW").length,
@@ -643,20 +663,22 @@ export default function DevTelemetryPage() {
         </div>
 
         <div className="cp-dev-topbar-right">
-          <div className="cp-dev-window-group" role="group" aria-label="统计窗口">
-            {WINDOW_OPTIONS.map((w) => (
-              <button
-                key={w}
-                type="button"
-                className={`cp-dev-window-btn cp-dev-tabular${days === w ? " is-active" : ""}`}
-                onClick={() => setDays(w)}
-              >
-                {w === 1 ? "24h" : `${w}d`}
-              </button>
-            ))}
-          </div>
+          {tab !== "trajectory" && (
+            <div className="cp-dev-window-group" role="group" aria-label="统计窗口">
+              {WINDOW_OPTIONS.map((w) => (
+                <button
+                  key={w}
+                  type="button"
+                  className={`cp-dev-window-btn cp-dev-tabular${days === w ? " is-active" : ""}`}
+                  onClick={() => setDays(w)}
+                >
+                  {w === 1 ? "24h" : `${w}d`}
+                </button>
+              ))}
+            </div>
+          )}
 
-          {availableModels.length > 0 && (
+          {(tab === "overview" || tab === "repro") && availableModels.length > 0 && (
             <select
               className="cp-dev-select"
               aria-label="按模型筛选"
@@ -781,7 +803,8 @@ export default function DevTelemetryPage() {
         )}
 
         {/* ==================== TAB 1: OVERVIEW & HEALTH ==================== */}
-        {tab === "overview" && (
+        {tab === "overview" && loading && <p role="status">正在读取运行指标…</p>}
+        {tab === "overview" && !loading && !loadError && summary && (
           <div className="cp-dev-split-overview" data-testid="dev-view-overview">
             <div className="cp-dev-main-col">
               {/* Real-Time System Health, Edge WSS Fleet & RSI Judge Strip */}
@@ -789,7 +812,7 @@ export default function DevTelemetryPage() {
                 <div className="cp-dev-health-pills">
                   <span className={`cp-dev-status-pill ${health?.database ? "is-ok" : "is-err"}`}>
                     <span className="cp-dev-dot" />
-                    DB {health?.database ? "正常" : "异常"}
+                    DB {health?.database == null ? "未知" : health.database ? "正常" : "异常"}
                   </span>
                   <span
                     className={`cp-dev-status-pill ${
@@ -800,7 +823,7 @@ export default function DevTelemetryPage() {
                     {health?.llm?.byok_mode === "local_only"
                       ? health?.llm?.configured
                         ? `本地 BYOK (${health.llm.model || "服务端兜底就绪"})`
-                        : "本地 BYOK 模式（密钥留存用户端）"
+                        : "浏览器提供模型配置"
                       : health?.llm?.configured
                         ? `LLM ${health.llm.model || "已配置"}`
                         : "LLM 未配置"}
@@ -852,20 +875,20 @@ export default function DevTelemetryPage() {
                         : "is-warn"
                   }`}
                 >
-                  告警总线：{alerts?.health || "N/A"}
+                  告警 {({ OK: "正常", WARNING: "有警告", WARN: "有警告", CRITICAL: "严重" } as Record<string, string>)[alerts?.health || ""] ?? "暂无数据"}
                 </span>
               </section>
 
               {/* Core 6 KPIs (Zero CNY, Fixed DAU/WAU/MAU & HTTP Error Total) */}
               <div className="cp-dev-kpi-grid">
                 <article className="cp-dev-kpi-card" data-testid="kpi-ttft">
-                  <span className="cp-dev-kpi-label">首字延迟 P95 TTFT</span>
+                  <span className="cp-dev-kpi-label">流式首个输出 P95 (TTFT)</span>
                   <strong className="cp-dev-kpi-value cp-dev-tabular">
                     {fmtMs(summary?.agent?.ttft_ms?.p95)}
                   </strong>
                   <span className="cp-dev-kpi-sub cp-dev-tabular">
-                    P50 {fmtMs(summary?.agent?.ttft_ms?.p50)} · 流式占比{" "}
-                    {fmtPct(summary?.agent?.stream_share)}
+                    P50 {fmtMs(summary.agent.ttft_ms?.p50)} · 流式占比 {fmtPct(summary.agent.stream_share)}
+                    {summary.agent.ttft_ms?.count != null && ` · 有效样本 ${summary.agent.ttft_ms.count} 次`}
                   </span>
                 </article>
 
@@ -886,7 +909,7 @@ export default function DevTelemetryPage() {
                     {fmtPct(summary?.agent?.ok_rate)}
                   </strong>
                   <span className="cp-dev-kpi-sub cp-dev-tabular">
-                    总调用 {fmtNum(summary?.agent?.calls)} · 进程 HTTP 错 {fmtNum(httpErrorTotal)}
+                    {summary.agent.truncated ? "最近" : "总调用"} {fmtNum(summary.agent.calls)} · 进程 HTTP 错 {fmtNum(httpErrorTotal)}
                   </span>
                 </article>
 
@@ -913,12 +936,12 @@ export default function DevTelemetryPage() {
                 </article>
 
                 <article className="cp-dev-kpi-card" data-testid="kpi-tokens-cost">
-                  <span className="cp-dev-kpi-label">活跃用户 / Token 吞吐</span>
+                  <span className="cp-dev-kpi-label">全站活跃用户 / 调用总词元</span>
                   <strong className="cp-dev-kpi-value cp-dev-tabular">
                     {fmtTokens(summary?.agent?.tokens?.total)} tok
                   </strong>
                   <span className="cp-dev-kpi-sub cp-dev-tabular">
-                    DAU {activeUsers.dau} / WAU {activeUsers.wau} / MAU {activeUsers.mau} · 缓存命中{" "}
+                    DAU {activeUsers.dau} / WAU {activeUsers.wau} / MAU {activeUsers.mau} · 输入缓存命中{" "}
                     {summary?.agent?.cache_hit_rate != null
                       ? `${(summary.agent.cache_hit_rate * 100).toFixed(1)}%`
                       : "--"}
@@ -932,7 +955,7 @@ export default function DevTelemetryPage() {
                   <div>
                     <h3>传输通道与模型矩阵（Local BYOK × Edge WSS）</h3>
                     <span className="cp-dev-card-sub">
-                      纯 Token 吞吐、KV-Cache 命中率与首字延迟观测（已彻底剥离云端计费）
+                      耗时覆盖全部调用。TTFT 只统计流式首段正文或工具调用。缓存命中率按输入词元加权。
                     </span>
                   </div>
                 </div>
@@ -942,7 +965,7 @@ export default function DevTelemetryPage() {
                     {summary!.agent.by_transport!.map((tr) => (
                       <span key={tr.transport} className="cp-dev-tag-chip cp-dev-tabular">
                         <strong>{TRANSPORT_LABELS[tr.transport] || tr.transport}</strong> ·{" "}
-                        {tr.calls} 次 · 成功 {fmtPct(tr.ok_rate)} · P95 {fmtMs(tr.p95_ttft_ms)} ·{" "}
+                        {tr.calls} 次 · 成功 {fmtPct(tr.ok_rate)} · TTFT P95 {fmtMs(tr.p95_ttft_ms)} ·{" "}
                         {fmtTokens(tr.tokens)} tok
                       </span>
                     ))}

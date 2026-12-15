@@ -78,6 +78,7 @@ test("devTelemetry.css uses Warm Xuan-Paper Day & Pine-Soot Night tokens (zero d
 test("Rebuilt DevTelemetryPage supports Day/Night toggle, lazy tab loads, real DAU/HTTP/Transport/Edge Fleet, RSI Ledger & Create, and Feedback Triage", async () => {
   const cleanup = setupBrowser();
   const requested = [];
+  const overviewQueries = [];
   const createdExps = [];
   const patchedFeedbacks = [];
 
@@ -85,6 +86,7 @@ test("Rebuilt DevTelemetryPage supports Day/Night toggle, lazy tab loads, real D
     const u = new URL(String(url), "http://localhost");
     const method = (init.method || "GET").toUpperCase();
     requested.push(`${method} ${u.pathname}`);
+    if (u.pathname.includes("/ops/metrics/")) overviewQueries.push(u);
 
     if (u.pathname.endsWith("/ops/metrics/summary")) {
       return Response.json({
@@ -105,7 +107,7 @@ test("Rebuilt DevTelemetryPage supports Day/Night toggle, lazy tab loads, real D
           ok_rate: 96.0,
           errors: {},
           latency_ms: { p50: 1100, p95: 3200, p99: 4500, avg: 1500 },
-          ttft_ms: { p50: 320, p95: 780 },
+          ttft_ms: { p50: 320, p95: 780, count: 15 },
           tokens: { prompt: 30000, completion: 15000, total: 45000 },
           cache_hit_rate: 0.42,
           cost_basis: "token_only",
@@ -253,6 +255,17 @@ test("Rebuilt DevTelemetryPage supports Day/Night toggle, lazy tab loads, real D
     assert.match(overviewText, /Edge WSS\s*2\s*台在线/);
     assert.match(overviewText, /浏览器本地 BYOK/);
     assert.doesNotMatch(overviewText, /¥/);
+
+    assert.match(overviewText, /有效样本 15 次/);
+    await act(async () => {
+      view.root.findByProps({ "aria-label": "按模型筛选" }).props.onChange({ target: { value: "deepseek-chat" } });
+    });
+    const filtered = overviewQueries.slice(-2);
+    assert.deepEqual(filtered.map((u) => u.pathname.split("/").at(-1)), ["summary", "recent"]);
+    assert.ok(filtered.every((u) => u.searchParams.get("days") === "14" && u.searchParams.get("model") === "deepseek-chat"));
+    await act(async () => {
+      view.root.findByProps({ "aria-label": "按模型筛选" }).props.onChange({ target: { value: "all" } });
+    });
 
     // 2b. Clickable recent call row with string OTel trace_id hits /ops/traces/{ref} and mounts GenAISpanTree
     const callRow = view.root.findAllByType("tr").find((r) => String(r.props.className || "").includes("is-clickable"));

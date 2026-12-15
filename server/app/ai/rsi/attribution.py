@@ -17,18 +17,11 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.rsi.online_judge import check_judge_safety_fuse
+from app.ai.telemetry.agent_metrics import percentile, stream_ttfts
 from app.models.metric import AgentMetric
 from app.models.rsi import MessageFeedback, RsiEvalJob, RsiExperiment, RsiOnlineEval
 
 CONTEXT_BUCKETS: tuple[str, ...] = ("short_lt_2k", "medium_2k_8k", "long_ge_8k")
-
-
-def _percentile(values: list[int], ratio: float) -> int | None:
-    if not values:
-        return None
-    ordered = sorted(values)
-    idx = min(len(ordered) - 1, max(0, int(round(ratio * (len(ordered) - 1)))))
-    return int(ordered[idx])
 
 
 def _iso(dt: datetime | None) -> str | None:
@@ -89,7 +82,7 @@ def _summarize_metric_rows(
     calls = len(clean_metrics)
     errors = sum(1 for m in clean_metrics if not m.ok)
     durations = [int(m.duration_ms or 0) for m in clean_metrics]
-    ttfts = [int(m.ttft_ms) for m in clean_metrics if m.ttft_ms is not None]
+    ttfts = stream_ttfts(clean_metrics)
     costs = [float(m.cost_cny or 0.0) for m in clean_metrics if m.cost_basis == "configured_price"]
     tokens_list = [int(m.total_tokens) for m in clean_metrics if (m.total_tokens or 0) > 0]
     distinct_workspaces = len({int(m.workspace_id) for m in clean_metrics if m.workspace_id is not None})
@@ -104,12 +97,12 @@ def _summarize_metric_rows(
         bucket_rows[context_length_bucket(m.prompt_tokens)].append(m)
     context_buckets: dict[str, dict[str, Any]] = {}
     for b_name, rows in sorted(bucket_rows.items()):
-        b_ttfts = [int(r.ttft_ms) for r in rows if r.ttft_ms is not None]
+        b_ttfts = stream_ttfts(rows)
         b_costs = [float(r.cost_cny or 0.0) for r in rows if r.cost_basis == "configured_price"]
         context_buckets[b_name] = {
             "calls": len(rows),
             "ttft_count": len(b_ttfts),
-            "p95_ttft_ms": _percentile(b_ttfts, 0.95),
+            "p95_ttft_ms": percentile(b_ttfts, 0.95),
             "avg_cost_cny": round(sum(b_costs) / len(b_costs), 6) if b_costs else None,
         }
 
@@ -147,8 +140,8 @@ def _summarize_metric_rows(
         "calls": calls,
         "errors": errors,
         "error_rate_pct": round(100.0 * errors / calls, 2) if calls else None,
-        "p95_latency_ms": _percentile(durations, 0.95),
-        "p95_ttft_ms": _percentile(ttfts, 0.95),
+        "p95_latency_ms": percentile(durations, 0.95),
+        "p95_ttft_ms": percentile(ttfts, 0.95),
         "ttft_count": len(ttfts),
         "avg_total_tokens": round(sum(tokens_list) / len(tokens_list), 1) if tokens_list else None,
         "avg_cost_cny": round(sum(costs) / len(costs), 6) if costs else None,
