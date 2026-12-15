@@ -5,6 +5,7 @@ import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { act, create } from "react-test-renderer";
 
 import { api } from "../src/api/client.ts";
+import { packsApi } from "../src/api/packs.ts";
 import { setLocale } from "../src/i18n.ts";
 import { WorkspaceSessionProviderForTest } from "../src/interview/auth/AuthGate.tsx";
 import ChatWorkspace from "../src/interview/chat/ChatWorkspace.tsx";
@@ -547,6 +548,7 @@ test("IB-02/B-02: ChatWorkspace honors ?retest_task_id=418 and launches bound ta
   setupDom(t, "/chat", "?retest_task_id=418");
   const postCalls = [];
 
+  t.mock.method(packsApi, "list", async () => ({ default_pack_id: "ai-engineering", packs: [] }));
   t.mock.method(api, "get", async (path) => {
     if (path === "/learning/tasks/418") {
       return { id: 418, title: "Agent Harness 超时边界复测", due_date: "2026-12-14", status: "PENDING" };

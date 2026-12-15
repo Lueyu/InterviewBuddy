@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { api } from "../src/api/client.ts";
 import { createElement as h } from "react";
 import { MemoryRouter } from "react-router-dom";
 import { act, create } from "react-test-renderer";
@@ -239,7 +240,11 @@ test("InChatBankCommitCard supports inline edit, duplicate skip, POST /import-st
   }
 });
 
-test("Composer renders attach button, attachment preview chips, and allows sending files even when text is empty", () => {
+test("Composer renders attach button, attachment preview chips, and allows sending files even when text is empty", (t) => {
+  t.mock.method(api, "get", async (path) => {
+    if (path === "/settings/models") return { models: [], default_model_id: null };
+    throw new Error("Unexpected composer request");
+  });
   const origLocal = globalThis.localStorage;
   globalThis.localStorage = createMemoryStorage({ "interviewbuddy.locale": "zh-CN" });
 

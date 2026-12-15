@@ -4,7 +4,7 @@ import { test } from "node:test";
 import { createElement as h, useState } from "react";
 import { act, create } from "react-test-renderer";
 import { createMemoryRouter, MemoryRouter, RouterProvider } from "react-router-dom";
-import { workspaceStorageKey } from "../src/api/client.ts";
+import { api, workspaceStorageKey } from "../src/api/client.ts";
 import { getLocale, setLocale } from "../src/i18n.ts";
 import ChatWorkspace from "../src/interview/chat/ChatWorkspace.tsx";
 import Composer from "../src/interview/chat/Composer.tsx";
@@ -954,7 +954,11 @@ test("chat.css enforces 3-tier breakpoints (1120px/768px only), --cp-* tokens, z
 //    attempt-scoped trace cache, mode switching, listbox ARIA, MemoryPanel refreshTrigger
 // ============================================================================
 
-test("ContextInspector and Composer respect desktop docked Escape stacking (higher modal -> podcast -> palette -> docked inspector)", async () => {
+test("ContextInspector and Composer respect desktop docked Escape stacking (higher modal -> podcast -> palette -> docked inspector)", async (t) => {
+  t.mock.method(api, "get", async (path) => {
+    if (path === "/settings/models") return { models: [], default_model_id: null };
+    throw new Error("Unexpected composer request");
+  });
   const env = setupEnv({ mobileOverlay: false });
   const activeSelectors = new Set();
   globalThis.document.querySelector = (selector) => {
@@ -1057,7 +1061,11 @@ test("ContextInspector and Composer respect desktop docked Escape stacking (high
   }
 });
 
-test("ContextInspector overlay (<=1120px) keeps Tab trap & Escape priority above occluded popovers while yielding to higher modals", async () => {
+test("ContextInspector overlay (<=1120px) keeps Tab trap & Escape priority above occluded popovers while yielding to higher modals", async (t) => {
+  t.mock.method(api, "get", async (path) => {
+    if (path === "/settings/models") return { models: [], default_model_id: null };
+    throw new Error("Unexpected composer request");
+  });
   const env = setupEnv({ mobileOverlay: true });
   const activeSelectors = new Set();
   globalThis.document.querySelector = (selector) => {
@@ -1498,7 +1506,11 @@ test("ChatWorkspace allows switching Composer mode back to chat after completed 
   }
 });
 
-test("Composer places all role=option items inside role=listbox, disables shortcuts when busy, and ignores IME keyCode 229", async () => {
+test("Composer places all role=option items inside role=listbox, disables shortcuts when busy, and ignores IME keyCode 229", async (t) => {
+  t.mock.method(api, "get", async (path) => {
+    if (path === "/settings/models") return { models: [], default_model_id: null };
+    throw new Error("Unexpected composer request");
+  });
   const env = setupEnv();
   let paletteOpen = true;
   let sendCount = 0;

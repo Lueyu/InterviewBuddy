@@ -6,6 +6,7 @@ import { createElement as h } from "react";
 import { act, create } from "react-test-renderer";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { api } from "../src/api/client.ts";
+import { knowledgeApi } from "../src/api/knowledge.ts";
 import { WorkspaceSessionProviderForTest } from "../src/interview/auth/AuthGate.tsx";
 import { Materials, Projects } from "../src/interview/library/Collections.tsx";
 import InterviewNotes from "../src/interview/library/InterviewNotes.tsx";
@@ -343,6 +344,9 @@ test("Library home displays 6 orthogonal modules (2x3), keeps mini podcast bar, 
 
 test("Materials dual-tab switches cleanly and renders study note body via UnifiedProse", async (t) => {
   setupEnv(t);
+  t.mock.method(knowledgeApi, "listDocuments", async () => ({
+    items: [], supported_suffixes: [], max_file_bytes: 52428800,
+  }));
   t.mock.method(api, "get", async (reqPath) => {
     if (reqPath.startsWith("/study/notes?")) {
       return { items: [{ id: 5, title: "Agent 容错设计笔记", updated_at: "2026-12-06T09:00:00Z" }] };
@@ -359,7 +363,6 @@ test("Materials dual-tab switches cleanly and renders study note body via Unifie
       };
     }
     if (reqPath === "/podcasts") return { episodes: [], playlists: [] };
-    if (reqPath.startsWith("/knowledge/documents")) return { items: [], supported_suffixes: [], max_file_bytes: 52428800 };
     throw new Error(`Unexpected GET ${reqPath}`);
   });
 

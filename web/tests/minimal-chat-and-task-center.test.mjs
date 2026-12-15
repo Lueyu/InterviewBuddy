@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
+import { api } from "../src/api/client.ts";
 import { createElement as h } from "react";
 import { act, create } from "react-test-renderer";
 import { createMemoryRouter, RouterProvider } from "react-router-dom";
@@ -761,7 +762,11 @@ test("Retry replaces failed inline card, dismiss deletes task, and Clear persist
   }
 });
 
-test("Composer inner textarea is borderless/transparent, auto-grows cleanly, and enables vertical scrolling only past max height", async () => {
+test("Composer inner textarea is borderless/transparent, auto-grows cleanly, and enables vertical scrolling only past max height", async (t) => {
+  t.mock.method(api, "get", async (path) => {
+    if (path === "/settings/models") return { models: [], default_model_id: null };
+    throw new Error("Unexpected composer request");
+  });
   const env = setupBrowserGlobals();
   const prevGetComputedStyle = globalThis.window.getComputedStyle;
   globalThis.window.getComputedStyle = () => ({
