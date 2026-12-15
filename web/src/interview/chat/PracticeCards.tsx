@@ -77,19 +77,38 @@ function WrittenFeedback({ submission }: { submission: Submission }) {
   );
 }
 
-export function PracticeCard({
-  sessionId,
-  focus,
-  kind = "quiz",
-  disabled,
-}: {
+interface PracticeProps {
   sessionId: number;
   focus?: number;
   kind?: "quiz" | "explain";
   disabled: boolean;
-}) {
+}
+
+export function PracticeCard(props: PracticeProps) {
+  const kind = props.kind ?? "quiz";
+  const [drafts, setDrafts] = useState({ quiz: "", explain: "" });
+  // Only drafts survive a mode switch. Re-mount the request, hint and grading state.
+  return (
+    <PracticeForm
+      {...props}
+      key={kind}
+      answer={drafts[kind]}
+      setAnswer={(value, submitted) => setDrafts((current) =>
+        submitted !== undefined && current[kind] !== submitted ? current : { ...current, [kind]: value },
+      )}
+    />
+  );
+}
+
+function PracticeForm({
+  sessionId,
+  focus,
+  kind = "quiz",
+  disabled,
+  answer,
+  setAnswer,
+}: PracticeProps & { answer: string; setAnswer: (value: string, submitted?: string) => void }) {
   const [item, setItem] = useState<Practice>();
-  const [answer, setAnswer] = useState("");
   const [help, setHelp] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -164,8 +183,8 @@ export function PracticeCard({
     <div className="ia-chat-output">
       <p>
         {kind === "quiz"
-          ? "先用自己的话回答，再看评分理由。练习会记录提示和参考材料的使用情况。"
-          : "试着把刚学到的机制讲给别人。写清输入、关键步骤及适用条件，评分会指出哪里还需要补证据。"}
+          ? "结合刚才的讲解举例。查看提示和参考会记入本次练习。"
+          : "用自己的话解释输入、关键步骤和适用条件。"}
       </p>
       <Card
         title={kind === "quiz" ? "随堂测验" : "解释练习"}
@@ -239,7 +258,7 @@ export function PracticeCard({
                         parent_submission_id: sub?.submission_id,
                       });
                       setItem(result);
-                      setAnswer("");
+                      setAnswer("", answer);
                     });
                   }}
                 >

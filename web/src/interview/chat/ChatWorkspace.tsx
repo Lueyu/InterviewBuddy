@@ -2045,6 +2045,10 @@ function Conversation({
     }
   }
 
+  function isActionReply(message?: Message) {
+    return Boolean(message?.config_cards?.length || message?.tool_proposals?.length);
+  }
+
   function renderPanel(activePanel: Panel, reply?: Message) {
     const { intent, topic, focus } = activePanel;
     switch (intent) {
@@ -2110,9 +2114,12 @@ function Conversation({
         );
       case "practice":
       case "quiz":
+        if (isActionReply(focus ? messages.find((item) => item.id === focus) : reply ?? latest)) {
+          return <p>{label("请在知识讲解下选择练习，操作回执不能用来出题。", "Choose a lesson to practice. Action receipts cannot be used as questions.")}</p>;
+        }
         return sessionId ? (
           <PracticeCard
-            key={focus ?? reply?.id ?? latest?.id ?? "pending"}
+            key={`${sessionId}:${focus ?? reply?.id ?? latest?.id ?? "pending"}`}
             sessionId={sessionId}
             focus={focus ?? reply?.id ?? latest?.id}
             kind={intent === "quiz" ? "quiz" : "explain"}
@@ -2844,7 +2851,7 @@ function Conversation({
                     src.provenance === "inline_url",
                 );
                 const hasMoreActions = Boolean(
-                  text && !message.workflow && message.status === "completed" && sessionId,
+                  text && !message.workflow && !isActionReply(message) && message.status === "completed" && sessionId,
                 );
 
                 return (

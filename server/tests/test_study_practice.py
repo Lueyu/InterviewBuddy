@@ -70,6 +70,34 @@ async def setup_lesson(session, ws, monkeypatch, *, with_card=False):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("coach", [
+    {"config_cards": [{"card_kind": "receipt"}]},
+    {"tool_proposals": [{"tool_name": "propose_resource_change"}]},
+])
+async def test_operational_replies_cannot_seed_a_graded_exercise(db_session, test_workspace, monkeypatch, coach):
+    db, ws = db_session, test_workspace
+    chat, *_ = await setup_lesson(db, ws, monkeypatch)
+    lesson = await db.scalar(select(StudyMessage).where(StudyMessage.session_id == chat.id, StudyMessage.role == 'assistant'))
+    receipt = StudyMessage(session_id=chat.id, role='assistant', action='explain', request_id='operation',
+                           status='completed', content=lesson.content, coach=coach)
+    db.add(receipt)
+    await db.commit()
+    for focus in [None, receipt.id]:
+        with pytest.raises(HTTPException) as rejected:
+            await api.create(chat.id, api.CreatePractice(kind='quiz', focus_message_id=focus,
+                                                        request_key='receipt'), ws, db)
+        assert rejected.value.status_code == 409
+        await db.rollback()
+        await db.refresh(chat)
+        await db.refresh(ws)
+        await db.refresh(lesson)
+    assert not (await api.history(chat.id, ws, db))['items']
+    practice = await api.create(chat.id, api.CreatePractice(kind='quiz', focus_message_id=lesson.id,
+                                                           request_key='lesson'), ws, db)
+    assert practice['source']['focus_message_id'] == lesson.id
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize('help_kind', [None, 'same_chat', 'separate_chat', 'card'])
 async def test_study_practice_and_fresh_exam_share_grading_without_double_credit(
         db_session, test_workspace, monkeypatch, help_kind):
