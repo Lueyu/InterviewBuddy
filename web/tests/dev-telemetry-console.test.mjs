@@ -341,7 +341,8 @@ test("Non-owner session redirects away from /dev/telemetry to /chat and hides si
   const env = setupBrowserGlobals();
   globalThis.fetch = async (url) => {
     const u = new URL(String(url), "http://localhost");
-    if (u.pathname.endsWith("/auth/session")) {
+    if (u.pathname.endsWith("/auth/providers")) return Response.json({ session_cookie_present: true });
+    if (u.pathname.endsWith("/auth/me")) {
       return Response.json({
         authenticated: true,
         auth_method: "cookie",

@@ -186,6 +186,12 @@ function setupShellEnv({
     const query = parsed.search;
     requests.push({ path, query, searchParams: parsed.searchParams, method: options.method ?? "GET" });
 
+    if (authenticated && path.endsWith("/auth/me")) {
+      return Response.json({
+        authenticated: true, auth_method: "pat", account: null, is_owner: true,
+        workspace: { slug: "personal" },
+      });
+    }
     if (path.endsWith("/settings/overview")) {
       return Response.json({
         account: { display_name: "Alice", email: "alice@example.com" },
@@ -675,7 +681,7 @@ test("CommandPalette supports ArrowUp wraparound, quick commands (new chat, mock
   }
 });
 
-test("mobile slide-out drawer exposes New Chat, recent chats, Demo badge, Workspace Switcher, Sign Out, and closes on Escape", async () => {
+test("mobile slide-out drawer exposes New Chat, recent chats, profile and Sign Out without demo or workspace picker, and closes on Escape", async () => {
   setLocale("zh-CN");
   const env = setupShellEnv({ isDemo: true, authenticated: true });
   try {
