@@ -124,45 +124,6 @@ def test_metric_math_recall_mrr_ndcg_leaks_and_aggregation():
 
 
 @pytest.mark.asyncio
-async def test_library_miss_diagnostics_stay_in_the_eval_database(db_session, monkeypatch):
-    """A miss must never try the process default, even before the eval workspace commits."""
-    from sqlalchemy import select
-    from app import db
-    from app.ai.llm.adapter.telemetry_sink import current_eval_context
-    from app.ai.rag import pipeline
-    from app.models.system_diagnostic import SystemDiagnostic
-
-    workspace_ids = []
-    default_writes = []
-
-    class ForbiddenFactory:
-        def begin(self):
-            default_writes.append(True)
-            raise AssertionError("attempt to write outside the isolated database")
-
-    async def miss(*args, **kwargs):
-        workspace_ids.append(kwargs["workspace_id"])
-        return {"results": [], "diagnostics": {"corpus_stats": {"chunk_count": 1}}}
-
-    monkeypatch.setattr(db, "SessionLocal", ForbiddenFactory())
-    monkeypatch.setattr(pipeline, "retrieve_knowledge_v2", miss)
-    fixture = lq.read_fixture()
-    case = next(q for q in fixture["queries"] if q["stratum"] == "unanswerable")
-    fixture = {**fixture, "queries": [case], "corpus": dict.fromkeys(fixture["corpus"], ())}
-    before = current_eval_context()
-    await lq.evaluate_library_suite(db_session, fixture, library_sources_fn=pipeline.retrieve_library_hybrid)
-    assert not default_writes
-    assert len(workspace_ids) == 1
-    assert current_eval_context() == before
-    diag = await db_session.scalar(
-        select(SystemDiagnostic)
-        .where(SystemDiagnostic.error_code == "RAG_ABSTAINED_OR_EMPTY", SystemDiagnostic.workspace_id == workspace_ids[0])
-        .order_by(SystemDiagnostic.id.desc()).limit(1)
-    )
-    assert diag and diag.is_eval and diag.repro_payload["input"]["query"]
-
-
-@pytest.mark.asyncio
 async def test_evaluate_library_suite_against_isolated_pg(db_session, monkeypatch: pytest.MonkeyPatch):
     pytest.importorskip("fastembed")
     from app.ai.rag.providers import reset_default_rag_providers

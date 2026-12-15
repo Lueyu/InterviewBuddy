@@ -4,7 +4,9 @@ from __future__ import annotations
 import asyncio
 from collections import Counter
 from datetime import timedelta
+from functools import lru_cache
 import logging
+import math
 import re
 from typing import Any
 from uuid import uuid4
@@ -18,7 +20,7 @@ _HEADING_RE = re.compile(r"^(#{1,4})\s+(.+?)\s*$")
 _TABLE_SEP_RE = re.compile(r"^\s*\|?(?:\s*:?-{2,}:?\s*\|)+\s*:?-{2,}:?\s*\|?\s*$")
 _LATIN_IDENT_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_./+=-]{1,63}|\d+(?:\.\d+)?(?:ms|s|mb|gb|kb|%)?", re.IGNORECASE)
 _CJK_RUN_RE = re.compile(r"[\u4e00-\u9fff]{2,}")
-_SENTENCE_SPLIT_RE = re.compile(r"(?<=[。！？.!?\n])\s+")
+_SENTENCE_SPLIT_RE = re.compile(r"(?<=[。！？])\s*|(?<=[.!?\n])\s+")
 
 _STOP_TERMS = frozenset(
     {
@@ -101,6 +103,43 @@ _STOP_TERMS = frozenset(
 _ACTIVE_BG_TASKS: set[asyncio.Task[Any]] = set()
 _WORKER_ID = f"kb-worker-{uuid4().hex[:8]}"
 _LEASE_DURATION = timedelta(seconds=90)
+
+
+_CJK_CHAR_COUNT_RE = re.compile(r"[\u4e00-\u9fff]")
+_TIKTOKEN_ENC: Any | None = None
+_TIKTOKEN_PROBED = False
+
+
+def _get_tiktoken_encoding() -> Any | None:
+    """Lazily load `cl100k_base` once; fall back safely when offline without cached BPE ranks."""
+    global _TIKTOKEN_ENC, _TIKTOKEN_PROBED
+    if _TIKTOKEN_PROBED:
+        return _TIKTOKEN_ENC
+    _TIKTOKEN_PROBED = True
+    try:
+        import tiktoken
+
+        _TIKTOKEN_ENC = tiktoken.get_encoding("cl100k_base")
+    except Exception:
+        _TIKTOKEN_ENC = None
+    return _TIKTOKEN_ENC
+
+
+@lru_cache(maxsize=4096)
+def count_tokens(text_input: str) -> int:
+    """Estimate exact LLM/embedding tokens via `tiktoken(cl100k_base)` with deterministic offline fallback."""
+    src = text_input or ""
+    if not src:
+        return 0
+    enc = _get_tiktoken_encoding()
+    if enc is not None:
+        try:
+            return len(enc.encode(src, disallowed_special=()))
+        except Exception:
+            pass
+    cjk_chars = len(_CJK_CHAR_COUNT_RE.findall(src))
+    non_cjk_chars = max(0, len(src) - cjk_chars)
+    return max(1, int(math.ceil(cjk_chars * 1.45 + non_cjk_chars / 3.8)))
 
 
 def scope_key_for_workspace(workspace_id: int | None) -> str:

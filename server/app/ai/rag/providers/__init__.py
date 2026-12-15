@@ -14,10 +14,12 @@ from app.ai.rag.providers.local_onnx import (
 )
 from app.ai.rag.providers.registry import (
     get_embedding_provider,
+    get_local_rag_override,
     get_optional_embedding_provider,
     get_optional_rerank_provider,
     get_rerank_provider,
     reset_default_rag_providers,
+    set_local_rag_override,
     using_rag_providers,
 )
 from app.ai.rag.providers.remote_http import (
@@ -39,6 +41,7 @@ __all__ = [
     "RerankProvider",
     "cosine_similarity",
     "get_embedding_provider",
+    "get_local_rag_override",
     "get_optional_embedding_provider",
     "get_optional_rerank_provider",
     "get_rerank_provider",
@@ -48,6 +51,7 @@ __all__ = [
     "remote_http",
     "reset_default_rag_providers",
     "resolve_fastembed_cache_dir",
+    "set_local_rag_override",
     "sigmoid_prob",
     "using_rag_providers",
 ]

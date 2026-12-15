@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import ast
 from collections import OrderedDict
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Iterator
 from contextlib import contextmanager
 import contextvars
 from dataclasses import dataclass
@@ -22,25 +22,31 @@ _RETRIEVAL_MODE_VAR: contextvars.ContextVar[RetrievalMode] = contextvars.Context
 BM25_K1 = 1.2
 BM25_B = 0.75
 
-# RRF & Candidate Pool Budgets
+# RRF & Candidate Pool Budgets (weighted RRF calibrated on golden-v3 DEV split)
 RRF_K = 20
+RRF_BM25_WEIGHT = 0.35
+RRF_DENSE_WEIGHT = 0.65
+RRF_DYNAMIC_QUERY_WEIGHTING = False
 BM25_CANDIDATE_LIMIT = 200
 DENSE_CANDIDATE_LIMIT = 100
-RERANK_POOL_LIMIT = 22
+RERANK_POOL_LIMIT = 12
 MAX_CHILDREN_PER_DOC_IN_POOL = 2
 MAX_PARENTS_PER_DOC = 3
+RERANK_HOT_TIMEOUT_SECONDS = 2.5
+RERANK_HOT_WALL_BUDGET_SECONDS = 3.0
 
-# Dev-calibrated Cross-Encoder Sigmoid thresholds (calibrated on dev_split, locked before blind_test)
-MIN_CE_ANSWERABLE_SCORE = 0.045
-MIN_CE_KEEP_SCORE = 0.0025
+# Dev-calibrated Cross-Encoder Sigmoid thresholds (calibrated on golden-v3 DEV split for Qwen3-Reranker-4B)
+MIN_CE_ANSWERABLE_SCORE = 0.50
+MIN_CE_KEEP_SCORE = 0.05
 RELATIVE_CE_KEEP_RATIO = 0.005
 
 # Independent dev-calibrated thresholds when Cross-Encoder reranking is unavailable (`rerank_unavailable`)
-DEGRADED_RRF_ANSWERABLE_SCORE = 0.044
+DEGRADED_RRF_ANSWERABLE_SCORE = 0.022
 DEGRADED_RRF_MIN_DENSE_SIM = 0.44
 DEGRADED_RRF_KEEP_RATIO = 0.45
-DEGRADED_BM25_ANSWERABLE_SCORE = 2.8
+DEGRADED_BM25_ANSWERABLE_SCORE = 2.2
 DEGRADED_BM25_KEEP_RATIO = 0.45
+DEGRADED_BM25_MIN_TERM_COVERAGE = 0.22
 
 _VEC_COL_CACHE: dict[tuple[str, str], bool] = {}
 _SYNC_FINGERPRINT_CACHE: OrderedDict[tuple[str, int, bool], tuple[tuple[Any, ...], int]] = OrderedDict()

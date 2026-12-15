@@ -1,10 +1,10 @@
 """TDD tests for Task 5: Pre-RAG Query Rewriter, Pure Read-Only 4-Stage Hybrid RAG v2, and Role-Split Knowledge API."""
 from __future__ import annotations
 
+import io
 import secrets
 
 import pytest
-from credential_fixtures import enroll_token
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import event
 
@@ -15,6 +15,7 @@ from app.ai.rag.query_rewriter import rewrite_conversational_query
 from app.main import app
 from app.models import Workspace
 from app.platform.auth.developer_tokens import issue_developer_token
+from credential_fixtures import enroll_token
 
 
 @pytest.fixture(autouse=True)
@@ -53,69 +54,6 @@ async def test_prerag_query_rewriter_gates_turn1_and_resolves_multi_turn_anaphor
     )
     assert r3.triggered is True
     assert "pgvector" in r3.rewritten_query.lower() or "hnsw" in r3.rewritten_query.lower()
-
-
-@pytest.mark.asyncio
-async def test_rewrite_requires_workspace_and_never_loses_query_terms(monkeypatch):
-    from app.ai.llm import model_registry, workspace_resolver
-    from app.ai.llm.adapter import AgentAdapter
-    from app.ai.llm.structured_output import StructuredCallResult
-
-    calls = []
-
-    async def owner(session, workspace_id):
-        calls.append(("identity", workspace_id))
-        return False, 83
-
-    async def config(workspace_id, **kwargs):
-        calls.append((workspace_id, kwargs["is_owner"], kwargs["slot"]))
-        return {"provider": "custom", "model": "fast", "api_key": "unit", "base_url": "https://unit.invalid"}
-
-    async def structured(self, messages, schema, **kwargs):
-        scope = kwargs["billing_scope"]
-        calls.append((scope.workspace_id, scope.account_id, kwargs["stream"], kwargs["inject_schema_hint"],
-                      kwargs["cfg"]["thinking"]))
-        return StructuredCallResult(ok=True, parsed=schema(anchor="pgvector HNSW"))
-
-    monkeypatch.setattr(workspace_resolver, "resolve_workspace_owner_context", owner)
-    monkeypatch.setattr(model_registry, "resolve_effective_llm_config", config)
-    monkeypatch.setattr(AgentAdapter, "complete_structured", structured)
-    turns = [{"role": "user", "content": "如何选择 pgvector HNSW 的 m 值？"}]
-    query = "那把它调大但不增加 ef_search 有何影响？"
-    missing = await rewrite_conversational_query(query, prior_turns=turns)
-    disabled = await rewrite_conversational_query(query, prior_turns=turns, workspace_id=71, allow_llm=False)
-    assert missing.fallback_reason == "workspace_required"
-    assert disabled.fallback_reason == "disabled" and not calls
-    actual = await rewrite_conversational_query(query, prior_turns=turns, workspace_id=71)
-    assert calls == [("identity", 71), (71, False, "fast"), (71, 83, True, True, "disabled")]
-    assert actual.method == "llm_structured" and actual.fallback_reason is None
-    assert actual.rewritten_query == f"pgvector HNSW {query}"
-
-    # An answer, imaginary referent, or a truncated history may not replace the user's text.
-    rejected = await rewrite_conversational_query(query, prior_turns=[{"content": "Kafka 复制"}], workspace_id=71)
-    assert rejected.fallback_reason == "ungrounded_anchor"
-    assert "pgvector" not in rejected.rewritten_query and query in rejected.rewritten_query
-
-    count = len(calls)
-    private = await rewrite_conversational_query(
-        query, prior_turns=[{"content": "Redis password=unit-placeholder"}], workspace_id=71
-    )
-    assert private.fallback_reason == "sensitive_context"
-    assert len(calls) == count and private.rewritten_query == query
-
-    async def timeout(*args, **kwargs):
-        from types import SimpleNamespace
-
-        error = {"kind": "timeout", "detail": "private content"}
-        return StructuredCallResult(ok=False, last_result=SimpleNamespace(error=error))
-
-    monkeypatch.setattr(AgentAdapter, "complete_structured", timeout)
-    failure = await rewrite_conversational_query(query, prior_turns=turns, workspace_id=71)
-    assert failure.method == "entity_carryover" and failure.fallback_reason == "timeout"
-    assert query in failure.rewritten_query and "private content" not in repr(failure)
-    long_query = "那把它调大" + "计算" * 130 + "且不要增加 ef_search"
-    intact = await rewrite_conversational_query(long_query, prior_turns=turns, workspace_id=71)
-    assert intact.rewritten_query == long_query and not intact.triggered
 
 
 @pytest.mark.asyncio

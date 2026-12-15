@@ -84,13 +84,13 @@ def test_siliconflow_preset_resolves_remote_embed_and_rerank_by_default(monkeypa
     rr = get_rerank_provider()
     assert isinstance(emb, OpenAICompatibleEmbeddingProvider)
     assert emb.base_url == "https://api.siliconflow.cn/v1"
-    assert emb.model_id == "Qwen/Qwen3-Embedding-0.6B"
+    assert emb.model_id == "Qwen/Qwen3-Embedding-4B"
     assert emb.dim == 512
     assert emb.batch_size == 24
 
     assert isinstance(rr, HttpRerankProvider)
     assert rr.base_url == "https://api.siliconflow.cn/v1"
-    assert rr.model_id == "BAAI/bge-reranker-v2-m3"
+    assert rr.model_id == "Qwen/Qwen3-Reranker-4B"
 
 
 def test_siliconflow_missing_key_fails_closed_for_graceful_degradation(monkeypatch: pytest.MonkeyPatch) -> None:

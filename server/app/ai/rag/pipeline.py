@@ -6,7 +6,7 @@ import re
 from typing import Any
 
 from sqlalchemy import and_, func, or_, select
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.rag.chunking import _LIBRARY_WRAPPER_NOISE_RE, _clean_library_query_focus
 from app.ai.rag.indexer import _ensure_unindexed_fixtures_mirrored_if_needed
@@ -245,12 +245,17 @@ async def retrieve_library_hybrid(
             top_children = raw_diag.get("top_child_candidates") or []
             top_ce = None
             for ch in top_children:
-                if isinstance(ch, dict) and ch.get("rerank_score") is not None:
-                    top_ce = round(float(ch["rerank_score"]), 5)
-                    break
+                if isinstance(ch, dict):
+                    raw_prob = ch.get("ce_eff_prob")
+                    if raw_prob is None:
+                        raw_prob = ch.get("rerank_score")
+                    if raw_prob is not None:
+                        top_ce = round(float(raw_prob), 5)
+                        break
             corpus_chunks = int((raw_diag.get("corpus_stats") or {}).get("chunk_count") or 0)
             docs_returned = int(stage_counts.get("documents_returned") or len(hits))
             abstained = bool(focused_q.strip() and corpus_chunks > 0 and docs_returned == 0)
+            retrieval_confidence = str(raw_diag.get("retrieval_confidence") or rag_out.get("retrieval_confidence") or "none")
             rag_diag_summary: dict[str, Any] | None = {
                 "mode": raw_diag.get("mode"),
                 "rewrite_triggered": bool(raw_diag.get("rewrite_triggered")),
@@ -261,6 +266,7 @@ async def retrieve_library_hybrid(
                 "documents_returned": docs_returned,
                 "top_ce_score": top_ce,
                 "abstained": abstained,
+                "retrieval_confidence": retrieval_confidence,
                 "degraded": bool(raw_diag.get("degraded")),
                 "rerank_unavailable": bool(raw_diag.get("rerank_unavailable")),
                 "total_ms": timings.get("total_ms"),
@@ -270,12 +276,7 @@ async def retrieve_library_hybrid(
                     from app.ai.telemetry.diagnostics import record_diagnostic
                     from app.models.system_diagnostic import SystemDiagnostic
 
-                    # The evaluator can use a different engine than the running app.
-                    # Keep the write independent without crossing that database boundary.
                     await record_diagnostic(
-                        session_factory=async_sessionmaker(
-                            session.bind, autoflush=False, expire_on_commit=False, join_transaction_mode="create_savepoint"
-                        ),
                         category=SystemDiagnostic.CATEGORY_RAG_MISS,
                         outcome=SystemDiagnostic.OUTCOME_FAILED,
                         severity="warning",
@@ -417,6 +418,14 @@ async def retrieve_library_hybrid(
         ]
     if not sources:
         summary["提示"] = "资料库中未找到与检索词匹配的条目。可以上传资料文档、导入面经或在题库添加相关题目后再问。"
+    elif "rag_diag_summary" in locals() and isinstance(rag_diag_summary, dict) and (
+        rag_diag_summary.get("retrieval_confidence") == "lexical_only"
+        or bool(rag_diag_summary.get("rerank_unavailable"))
+    ):
+        summary["证据核验提示"] = (
+            "当前处于关键词检索模式（未启用语义精排），回答前请先核对上述摘录是否直接回答了用户问题；"
+            "若仅关键词碰巧重合而缺乏直接依据，请明确说明资料库未覆盖，严禁强行编造。"
+        )
     sources.insert(0, excerpt("library_summary", 0, "资料库检索结果", summary, "scope"))
     out: dict[str, Any] = {"sources": sources, "inventory": None, "linked_context": linked_context}
     if spend_fuse_tripped:

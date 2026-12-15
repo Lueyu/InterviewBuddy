@@ -13,6 +13,7 @@ from app.ai.rag.chunking import (
     DEFAULT_RETRIEVAL_MODE,
     DEGRADED_BM25_ANSWERABLE_SCORE,
     DEGRADED_BM25_KEEP_RATIO,
+    DEGRADED_BM25_MIN_TERM_COVERAGE,
     DEGRADED_RRF_ANSWERABLE_SCORE,
     DEGRADED_RRF_KEEP_RATIO,
     DEGRADED_RRF_MIN_DENSE_SIM,
@@ -22,7 +23,12 @@ from app.ai.rag.chunking import (
     MIN_CE_ANSWERABLE_SCORE,
     MIN_CE_KEEP_SCORE,
     RELATIVE_CE_KEEP_RATIO,
+    RERANK_HOT_TIMEOUT_SECONDS,
+    RERANK_HOT_WALL_BUDGET_SECONDS,
     RERANK_POOL_LIMIT,
+    RRF_BM25_WEIGHT,
+    RRF_DENSE_WEIGHT,
+    RRF_DYNAMIC_QUERY_WEIGHTING,
     RRF_K,
     LegacyChunkView,
     RetrievalMode,
@@ -36,6 +42,7 @@ from app.ai.rag.indexer import sync_workspace_library_chunks
 from app.ai.rag.knowledge_v2 import retrieve_knowledge_v2
 from app.ai.rag.pipeline import retrieve_library_hybrid, search_bank_paginated
 from app.ai.rag.providers import cosine_similarity
+from app.ai.rag.rrf_fusion import compute_rrf_weights
 
 __all__ = [
     "BM25_B",
@@ -44,6 +51,7 @@ __all__ = [
     "DEFAULT_RETRIEVAL_MODE",
     "DEGRADED_BM25_ANSWERABLE_SCORE",
     "DEGRADED_BM25_KEEP_RATIO",
+    "DEGRADED_BM25_MIN_TERM_COVERAGE",
     "DEGRADED_RRF_ANSWERABLE_SCORE",
     "DEGRADED_RRF_KEEP_RATIO",
     "DEGRADED_RRF_MIN_DENSE_SIM",
@@ -54,7 +62,12 @@ __all__ = [
     "MIN_CE_ANSWERABLE_SCORE",
     "MIN_CE_KEEP_SCORE",
     "RELATIVE_CE_KEEP_RATIO",
+    "RERANK_HOT_TIMEOUT_SECONDS",
+    "RERANK_HOT_WALL_BUDGET_SECONDS",
     "RERANK_POOL_LIMIT",
+    "RRF_BM25_WEIGHT",
+    "RRF_DENSE_WEIGHT",
+    "RRF_DYNAMIC_QUERY_WEIGHTING",
     "RRF_K",
     "RetrievalMode",
     "_SYNC_FINGERPRINT_CACHE",
@@ -63,6 +76,7 @@ __all__ = [
     "chunk_source_line_ranges",
     "chunking",
     "compute_okapi_bm25_idf",
+    "compute_rrf_weights",
     "cosine_similarity",
     "current_retrieval_mode",
     "indexer",
@@ -73,6 +87,7 @@ __all__ = [
     "query_rewriter",
     "retrieve_knowledge_v2",
     "retrieve_library_hybrid",
+    "rrf_fusion",
     "score_chunk_okapi_bm25",
     "search_bank_paginated",
     "sync_workspace_library_chunks",

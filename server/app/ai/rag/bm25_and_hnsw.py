@@ -215,6 +215,7 @@ async def _stage1b_pgvector_hnsw(
     workspace_id: int,
     include_public: bool,
     query_vec: Sequence[float],
+    embedding_model: str | None = None,
     document_id: int | None = None,
     source_kinds: Sequence[str] | None = None,
     limit: int = DENSE_CANDIDATE_LIMIT,
@@ -222,6 +223,7 @@ async def _stage1b_pgvector_hnsw(
     dim = len(query_vec)
     col_name = "embedding_512" if dim == 512 else ("embedding_1024" if dim == 1024 else "")
     vec_type = await _search_vec_col_type(session, col_name) if col_name else None
+    clean_embed_model = (embedding_model or "").strip()
     if col_name and vec_type:
         vec_lit = "[" + ",".join(f"{float(v):.6f}" for v in query_vec) + "]"
         where_parts = [
@@ -229,6 +231,9 @@ async def _stage1b_pgvector_hnsw(
             f"{col_name} IS NOT NULL",
         ]
         params: dict[str, Any] = {"ws_id": workspace_id, "qvec": vec_lit, "lim": limit}
+        if clean_embed_model:
+            where_parts.append("embedding_model = :embed_model")
+            params["embed_model"] = clean_embed_model
         if document_id is not None:
             where_parts.append("document_id = :doc_id")
             params["doc_id"] = document_id
@@ -276,12 +281,18 @@ async def _stage1b_pgvector_hnsw(
         if include_public
         else (SearchChunk.workspace_id == workspace_id)
     )
-    stmt = select(SearchChunk).where(ws_pred)
+    stmt = (
+        select(SearchChunk)
+        .options(defer(SearchChunk.segmented_tokens))
+        .where(ws_pred)
+    )
+    if clean_embed_model:
+        stmt = stmt.where(SearchChunk.embedding_model == clean_embed_model)
     if document_id is not None:
         stmt = stmt.where(SearchChunk.document_id == document_id)
     if source_kinds:
         stmt = stmt.where(SearchChunk.source_kind.in_(list(source_kinds)))
-    rows = (await session.scalars(stmt.limit(800))).all()
+    rows = (await session.scalars(stmt.limit(10000))).all()
     scored = [
         {"row": r, "dense_sim": round(cosine_similarity(query_vec, r.embedding_json), 6)}
         for r in rows

@@ -335,8 +335,8 @@ async def seed_fixture_corpus(session, fixture: dict) -> tuple[int, dict[tuple[s
     )
 
     tag = uuid4().hex[:8]
-    ws = Workspace(slug=f"a4-eval-{tag}", name="A4 Eval Workspace", is_eval=True)
-    other_ws = Workspace(slug=f"a4-foreign-{tag}", name="A4 Foreign Workspace", is_eval=True)
+    ws = Workspace(slug=f"a4-eval-{tag}", name="A4 Eval Workspace")
+    other_ws = Workspace(slug=f"a4-foreign-{tag}", name="A4 Foreign Workspace")
     session.add_all([ws, other_ws])
     await session.flush()
 
@@ -482,9 +482,7 @@ async def evaluate_library_suite(session, fixture: dict, *, library_sources_fn=N
 
     ws_id, key_by_item, foreign_items = await seed_fixture_corpus(session, fixture)
     rows: list[dict] = []
-    from app.ai.llm.adapter.telemetry_sink import eval_context
-
-    with eval_context(), block_outbound_network():
+    with block_outbound_network():
         for case in fixture["queries"]:
             t0 = perf_counter()
             result = await library_sources_fn(session, ws_id, case["query"])

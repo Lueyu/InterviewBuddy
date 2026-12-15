@@ -26,6 +26,7 @@ import {
   MODEL_PROVIDER_PRESETS,
   type ProviderPresetItem,
 } from "./modelPresets";
+import { RagRetrievalSection } from "./RagRetrievalSection";
 import { VoiceModelSection } from "./VoiceModelSection";
 import "./local-model-setup.css";
 
@@ -1131,6 +1132,9 @@ export function LocalModelSetupPanel({
           </div>
         )}
       </section>
+
+      {/* Wave 2 · Desktop-only RAG Retrieval Enhancement (hidden on mobile & compact onboarding) */}
+      {!compact && <RagRetrievalSection />}
 
       {/* De-boxed hairline progressive disclosures (hidden in compact onboarding step) */}
       {!compact && (
