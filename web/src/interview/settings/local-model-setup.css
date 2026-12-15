@@ -606,3 +606,257 @@
     width: 100%;
   }
 }
+
+/* Wave 2 · RAG Retrieval Enhancement (Desktop Only · Matches Figma 15:2 Day & 15:83 Night) */
+.rag-section {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding-top: 8px;
+}
+
+.rag-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.rag-head-copy h3 {
+  margin: 0 0 6px;
+  font-family: var(--cp-font-serif);
+  font-size: 23px;
+  font-weight: 500;
+  line-height: 1.3;
+  letter-spacing: -0.015em;
+  color: var(--cp-text-primary);
+}
+
+.rag-head-copy p {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.6;
+  color: var(--cp-text-secondary);
+}
+
+.rag-doodle {
+  flex: 0 0 auto;
+  color: var(--cp-text-primary);
+  opacity: 0.9;
+}
+
+.rag-dot-neutral {
+  background: var(--cp-status-pass-fg);
+}
+
+.rag-strip-meta {
+  font-size: 12px;
+  color: var(--cp-text-muted);
+  white-space: nowrap;
+}
+
+.rag-text-action {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  padding: 0;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--cp-status-gap-fg);
+  cursor: pointer;
+}
+
+.rag-vermilion-link {
+  color: var(--cp-status-gap-fg);
+}
+
+.rag-text-action:hover:not(:disabled) {
+  text-decoration: underline;
+}
+
+.rag-text-action:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.rag-reindex-strip {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding: 13px 16px;
+  border-radius: var(--cp-radius-md);
+  background: var(--cp-status-partial-bg);
+  border: 1px solid var(--cp-status-partial-border);
+}
+
+.rag-reindex-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.rag-reindex-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--cp-text-primary);
+}
+
+.rag-reindex-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--cp-status-partial-fg);
+  flex: 0 0 auto;
+}
+
+.rag-reindex-pct {
+  font-family: var(--cp-font-mono);
+  font-size: 12px;
+  color: var(--cp-status-partial-fg);
+}
+
+.rag-progress-track {
+  width: 100%;
+  height: 4px;
+  border-radius: 999px;
+  background: var(--cp-border-default);
+  overflow: hidden;
+}
+
+.rag-progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--cp-status-partial-fg);
+  transition: width 260ms ease;
+}
+
+.rag-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.rag-card-head-left {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.rag-seal-badge {
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  border: 1px solid var(--cp-status-gap-fg);
+  background: var(--cp-status-gap-bg);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+}
+
+.rag-seal-inner {
+  width: 10px;
+  height: 10px;
+  border-radius: 2.5px;
+  border: 1.5px solid var(--cp-status-gap-fg);
+}
+
+.rag-card-title {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--cp-text-primary);
+}
+
+.rag-card-sub {
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--cp-text-muted);
+}
+
+.rag-field-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.rag-masked-box {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 44px;
+  padding: 0 14px;
+  border-radius: 10px;
+  border: 1px solid var(--cp-border-control);
+  background: var(--cp-bg-canvas);
+}
+
+.rag-masked-code {
+  font-family: var(--cp-font-mono);
+  font-size: 13px;
+  color: var(--cp-text-secondary);
+}
+
+.rag-masked-meta {
+  font-family: var(--cp-font-mono);
+  font-size: 12px;
+  color: var(--cp-status-pass-fg);
+}
+
+.rag-test-btn {
+  min-height: 42px;
+  padding: 9px 18px;
+}
+
+.rag-adv-wrap {
+  border-top: 1px solid var(--cp-border-default);
+  padding-top: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.rag-adv-trigger {
+  width: 100%;
+  appearance: none;
+  border: 0;
+  background: transparent;
+  padding: 2px 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 13px;
+  color: var(--cp-text-secondary);
+  cursor: pointer;
+  text-align: left;
+}
+
+.rag-adv-trigger:hover {
+  color: var(--cp-text-primary);
+}
+
+.rag-adv-state {
+  font-size: 12px;
+  color: var(--cp-text-muted);
+}
+
+.rag-adv-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.rag-footnote {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.65;
+  color: var(--cp-text-muted);
+}

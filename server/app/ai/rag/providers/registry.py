@@ -6,6 +6,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 import os
 import threading
+from typing import Any
 
 from app.ai.rag.providers.local_onnx import (
     DEFAULT_LOCAL_EMBED_DIM,
@@ -27,18 +28,82 @@ from app.ai.rag.providers.remote_http import (
 
 _DEFAULT_EMBEDDER: EmbeddingProvider | None = None
 _DEFAULT_RERANKER: RerankProvider | None = None
+_LOCAL_RAG_OVERRIDE: dict[str, Any] | None = None
 _PROVIDER_LOCK = threading.Lock()
 
 _EMBEDDER_OVERRIDE: ContextVar[EmbeddingProvider | None] = ContextVar("rag_embedder_override", default=None)
 _RERANKER_OVERRIDE: ContextVar[RerankProvider | None] = ContextVar("rag_reranker_override", default=None)
 
 
-def reset_default_rag_providers() -> None:
+def set_local_rag_override(config: dict[str, Any] | None) -> None:
+    """Install or clear local self-hosted RAG provider override loaded from encrypted AppSetting."""
+    global _LOCAL_RAG_OVERRIDE, _DEFAULT_EMBEDDER, _DEFAULT_RERANKER
+    with _PROVIDER_LOCK:
+        _LOCAL_RAG_OVERRIDE = dict(config) if isinstance(config, dict) else None
+        _DEFAULT_EMBEDDER = None
+        _DEFAULT_RERANKER = None
+
+
+def get_local_rag_override() -> dict[str, Any] | None:
+    """Return a shallow copy of the active local RAG provider override, if any."""
+    with _PROVIDER_LOCK:
+        return dict(_LOCAL_RAG_OVERRIDE) if _LOCAL_RAG_OVERRIDE is not None else None
+
+
+def reset_default_rag_providers(*, clear_override: bool = False) -> None:
     """Reset cached singleton RAG providers (used in tests and config reloads)."""
-    global _DEFAULT_EMBEDDER, _DEFAULT_RERANKER
+    global _DEFAULT_EMBEDDER, _DEFAULT_RERANKER, _LOCAL_RAG_OVERRIDE
     with _PROVIDER_LOCK:
         _DEFAULT_EMBEDDER = None
         _DEFAULT_RERANKER = None
+        if clear_override:
+            _LOCAL_RAG_OVERRIDE = None
+
+
+def _build_override_embedder(cfg: dict[str, Any]) -> EmbeddingProvider:
+    mode = str(cfg.get("mode") or "remote").strip().lower()
+    if mode == "lexical_only":
+        raise RemoteRagUnavailableError("Local RAG is configured in lexical-only basic search mode.")
+    base_url = str(cfg.get("base_url") or _SILICONFLOW_DEFAULT_BASE_URL).strip().rstrip("/")
+    api_key = str(cfg.get("api_key") or "").strip()
+    if not base_url:
+        raise RemoteRagUnavailableError("Local RAG base_url is missing.")
+    if "siliconflow" in base_url.lower() and not api_key:
+        raise RemoteRagUnavailableError("SiliconFlow API key is required.")
+    default_model = "Qwen/Qwen3-Embedding-4B" if "siliconflow" in base_url.lower() else "BAAI/bge-m3"
+    model_id = str(cfg.get("embedding_model") or default_model).strip() or default_model
+    dim = int(cfg.get("embedding_dim") or 512)
+    return OpenAICompatibleEmbeddingProvider(
+        base_url=base_url,
+        api_key=api_key,
+        model_id=model_id,
+        dim=dim,
+        batch_size=int(os.environ.get("RAG_EMBEDDING_BATCH_SIZE", "24")),
+        query_timeout=float(os.environ.get("RAG_EMBEDDING_QUERY_TIMEOUT_SECONDS", "3.5")),
+    )
+
+
+def _build_override_reranker(cfg: dict[str, Any]) -> RerankProvider:
+    mode = str(cfg.get("mode") or "remote").strip().lower()
+    if mode == "lexical_only":
+        raise RemoteRagUnavailableError("Local RAG is configured in lexical-only basic search mode.")
+    rerank_model = str(cfg.get("rerank_model") or "").strip()
+    if not rerank_model:
+        raise RemoteRagUnavailableError("Local RAG rerank model is unset.")
+    base_url = str(cfg.get("base_url") or _SILICONFLOW_DEFAULT_BASE_URL).strip().rstrip("/")
+    api_key = str(cfg.get("api_key") or "").strip()
+    if not base_url:
+        raise RemoteRagUnavailableError("Local RAG base_url is missing.")
+    if "siliconflow" in base_url.lower() and not api_key:
+        raise RemoteRagUnavailableError("SiliconFlow API key is required for reranking.")
+    return HttpRerankProvider(
+        base_url=base_url,
+        api_key=api_key,
+        model_id=rerank_model,
+        batch_size=int(os.environ.get("RAG_RERANK_BATCH_SIZE", "64")),
+        timeout=float(os.environ.get("RAG_RERANK_TIMEOUT_SECONDS", "2.5")),
+        wall_budget=float(os.environ.get("RAG_RERANK_WALL_BUDGET_SECONDS", "3.0")),
+    )
 
 
 def get_embedding_provider() -> EmbeddingProvider:
@@ -49,6 +114,9 @@ def get_embedding_provider() -> EmbeddingProvider:
     if _DEFAULT_EMBEDDER is None:
         with _PROVIDER_LOCK:
             if _DEFAULT_EMBEDDER is None:
+                if _LOCAL_RAG_OVERRIDE is not None:
+                    _DEFAULT_EMBEDDER = _build_override_embedder(_LOCAL_RAG_OVERRIDE)
+                    return _DEFAULT_EMBEDDER
                 kind = os.environ.get("RAG_EMBEDDING_PROVIDER", "").strip().lower()
                 sf_key = os.environ.get("SILICONFLOW_API_KEY", "").strip()
                 embed_key = os.environ.get("RAG_EMBEDDING_API_KEY", "").strip()
@@ -72,7 +140,7 @@ def get_embedding_provider() -> EmbeddingProvider:
                             "SILICONFLOW_API_KEY or RAG_EMBEDDING_API_KEY is required for SiliconFlow embeddings."
                         )
                     default_model = (
-                        "Qwen/Qwen3-Embedding-0.6B"
+                        "Qwen/Qwen3-Embedding-4B"
                         if "siliconflow" in resolved_url.lower() or kind == "siliconflow"
                         else "BAAI/bge-m3"
                     )
@@ -82,6 +150,7 @@ def get_embedding_provider() -> EmbeddingProvider:
                         model_id=os.environ.get("RAG_EMBEDDING_MODEL", default_model).strip() or default_model,
                         dim=int(os.environ.get("RAG_EMBEDDING_DIM", "512")),
                         batch_size=int(os.environ.get("RAG_EMBEDDING_BATCH_SIZE", "24")),
+                        query_timeout=float(os.environ.get("RAG_EMBEDDING_QUERY_TIMEOUT_SECONDS", "3.5")),
                     )
                 else:
                     _assert_local_onnx_allowed()
@@ -100,6 +169,9 @@ def get_rerank_provider() -> RerankProvider:
     if _DEFAULT_RERANKER is None:
         with _PROVIDER_LOCK:
             if _DEFAULT_RERANKER is None:
+                if _LOCAL_RAG_OVERRIDE is not None:
+                    _DEFAULT_RERANKER = _build_override_reranker(_LOCAL_RAG_OVERRIDE)
+                    return _DEFAULT_RERANKER
                 kind = os.environ.get("RAG_RERANK_PROVIDER", "").strip().lower()
                 sf_key = os.environ.get("SILICONFLOW_API_KEY", "").strip()
                 api_key = (
@@ -131,9 +203,11 @@ def get_rerank_provider() -> RerankProvider:
                     _DEFAULT_RERANKER = HttpRerankProvider(
                         base_url=resolved_url,
                         api_key=api_key,
-                        model_id=os.environ.get("RAG_RERANK_MODEL", "BAAI/bge-reranker-v2-m3").strip()
-                        or "BAAI/bge-reranker-v2-m3",
+                        model_id=os.environ.get("RAG_RERANK_MODEL", "Qwen/Qwen3-Reranker-4B").strip()
+                        or "Qwen/Qwen3-Reranker-4B",
                         batch_size=int(os.environ.get("RAG_RERANK_BATCH_SIZE", "64")),
+                        timeout=float(os.environ.get("RAG_RERANK_TIMEOUT_SECONDS", "2.5")),
+                        wall_budget=float(os.environ.get("RAG_RERANK_WALL_BUDGET_SECONDS", "3.0")),
                     )
                 else:
                     _assert_local_onnx_allowed()
