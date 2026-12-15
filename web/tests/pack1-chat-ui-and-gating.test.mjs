@@ -262,6 +262,20 @@ test("citation labels and matching assistant memory references hide database ids
   assert.equal(chatModel.toolDisplayName("not_a_public_enum", false), "工具调用");
 });
 
+test("project provenance in a Markdown aside remains readable without matching card metadata", () => {
+  const quote = "只允许确认队头票据（`repository_observation`，见该文件第 1–22 行）。";
+  const gap = [{ kind: "scope_gap", provenance: "scope_limitation", text: "范围有限" }];
+  assert.equal(chatModel.presentReply(quote, gap, false), "只允许确认队头票据（代码仓库观测，见该文件第 1–22 行）。");
+  assert.equal(chatModel.presentReply("我按 `user_statement` 处理", [], false), "我按 用户自述 处理");
+  assert.equal(chatModel.presentReply("Evidence (`repository_observation`, see file)", [], true),
+    "Evidence (repository observation, see file)");
+  const literal = "字段 `repository_observation` 和 `log(user_statement)`。\n\n~~~py\nprint('（`repository_observation`，见文件）')\n~~~";
+  assert.equal(chatModel.presentReply(literal, gap, false), literal);
+  const call = "检查 render(`repository_observation`, field)";
+  assert.equal(chatModel.presentReply(call, gap, false), call);
+  assert.equal(gap[0].text, "范围有限");
+});
+
 test("assistant project and grouped memory references use the attached evidence only", () => {
   const sources = [
     { kind: "project_profile", id: 3, label: "项目资料", provenance: "user_statement" },

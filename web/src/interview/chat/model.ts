@@ -1084,7 +1084,7 @@ function replyParts(text: string): string[] {
 
 // Translate diagnostic labels in assistant prose. Only resolve citations backed by this turn.
 export function presentReply(text: string, sources: ChatSource[] | undefined, english: boolean): string {
-  if (!sources?.length && !/烈度|[A-Z_]{6}/.test(text)) return text;
+  if (!sources?.length && !/烈度|_|[A-Z]{6}/.test(text)) return text;
   const memories = new Map<string, string>();
   const projects = new Set<string>();
   const exams = new Set<string>();
@@ -1142,7 +1142,15 @@ export function presentReply(text: string, sources: ChatSource[] | undefined, en
         const label = diagnostic(token);
         if (label !== token) return label;
       }
-      return token.includes("_") && tags.has(token) && Object.prototype.hasOwnProperty.call(PROVENANCE_ZH, token) ? provenance(token) : part;
+      // Device reads may be cited in prose without a matching source card.
+      if (token.includes("_") && Object.prototype.hasOwnProperty.call(PROVENANCE_ZH, token)) {
+        const before = parts[index - 1].slice(-48);
+        const after = parts[index + 1] || "";
+        const aside = /(?:（|(?:^|\s)\()[ \t]*$/.test(before) && /^[ \t]*[，,。；;）)]/.test(after);
+        const label = /(?:来源|归因|依据|标注为|我按|\bprovenance|\bsource)[ \t:：]*$/i.test(before);
+        if (tags.has(token) || aside || label) return provenance(token);
+      }
+      return part;
     }
     const display = part
       .replace(/\b[A-Z_]{8,}\b/g, (code) => accessCode.test(code) ? diagnostic(code) : code)
