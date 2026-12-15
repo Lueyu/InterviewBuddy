@@ -10,6 +10,43 @@ from app.domains.study import authorized_folder as folders
 from app.models.study_chat import StudyMessage, StudySession
 
 
+def test_temporary_sources_skip_raw_replay_and_prompt_debug_only():
+    from app.ai.harness.loop.trajectory import TrajectoryCapture, record_study_step0
+    from app.ai.llm.adapter import LLMCallResult
+    from app.domains.study.chat.tool_fit import attach_prompt_debug
+
+    messages = [{"role": "user", "content": "read my selected directory"}]
+    result = LLMCallResult(ok=True, content="answer", finish_reason="stop")
+    args = dict(messages=messages, tools=None, result=result, model="qa", provider="local")
+    turn = {}
+    assert isinstance(record_study_step0(turn, **args), TrajectoryCapture)
+    turn["has_ephemeral_code_upload"] = True
+    assert record_study_step0(turn, **args) is None
+    assert "trajectory_capture" not in turn
+    trace = {"agent_react": {"tool_calls_executed": 2}, "prompt_debug": {"raw_messages": messages}}
+    attach_prompt_debug(trace, messages=messages, call_tools=None, selected=None, call={}, turn=turn,
+                        allowance=100, fit_meta={}, tools_fallback_used=False)
+    assert "prompt_debug" not in trace
+    assert trace["agent_react"]["tool_calls_executed"] == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("self_hosted_source_runtime")
+async def test_ordinary_turn_cannot_read_folder_mounted_after_turn_start(db_session, test_workspace, folder):
+    from app.ai.harness.tools import AgentToolContext
+    from app.domains.project.code_bridge import ProjectCodeSourceBridge
+
+    ctx = AgentToolContext(workspace_id=test_workspace.id, session_id=55)
+    folders.save_authorized_folder(ctx.workspace_id, ctx.session_id, folder["folder_name"], folder["files"])
+    bridge = ProjectCodeSourceBridge()
+    for response in (
+        await bridge.list_tree(db_session, ctx),
+        await bridge.search_text(db_session, ctx, query="SAMPLE_LINE"),
+        await bridge.read_slices(db_session, ctx, slices=[{"path": "src/main.py"}]),
+    ):
+        assert not response["ok"] and "SAMPLE_LINE" not in json.dumps(response)
+
+
 @pytest.fixture
 def folder(monkeypatch, tmp_path):
     monkeypatch.setattr(folders, "_LEGACY_FOLDER_DIR", tmp_path / "legacy")

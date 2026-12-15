@@ -363,8 +363,11 @@ def record_study_step0(
     result: Any,
     model: str | None,
     provider: str | None,
-) -> TrajectoryCapture:
-    """Create or overwrite Step 0 in `turn['trajectory_capture']` on the final effective attempt."""
+) -> TrajectoryCapture | None:
+    """Retain replay inputs only for turns without temporary source grants."""
+    if turn.get("has_ephemeral_code_upload"):
+        turn.pop("trajectory_capture", None)
+        return None
     capture = turn.get("trajectory_capture")
     if not isinstance(capture, TrajectoryCapture):
         capture = TrajectoryCapture()
@@ -413,7 +416,7 @@ async def persist_study_chat_trajectory_safe(
     status: str,
 ) -> tuple[int | None, str | None]:
     """Fail-open savepoint persistence for `study_chat` trajectories linked to `otel_trace`."""
-    if not isinstance(turn, Mapping):
+    if not isinstance(turn, Mapping) or turn.get("has_ephemeral_code_upload"):
         return None, None
     traj_capture = turn.get("trajectory_capture")
     if traj_capture is None or not getattr(traj_capture, "steps_by_index", None):

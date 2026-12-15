@@ -24,6 +24,13 @@ from app.platform.runtime.capabilities import resolve_runtime_capabilities
 from app.platform.runtime.profile import get_profile_defaults
 
 
+def _can_use_session_folder(ctx: Any) -> bool:
+    # An ordinary turn can be recorded for replay. Never give it a grant added later.
+    return bool(getattr(ctx, "has_ephemeral_code_upload", False)) and has_authorized_folder(
+        ctx.workspace_id, ctx.session_id,
+    )
+
+
 def _source_transfer_denied(empty_key: str) -> dict[str, Any]:
     return {"ok": False, "status": "error", "error_code": "SOURCE_ANALYSIS_LOCAL_ONLY", "message": "云端仅使用已授权的脱敏证据卡，不读取源码正文、骨架或搜索片段。请在自托管本地会话使用源码能力。", empty_key: []}
 
@@ -334,7 +341,7 @@ class ProjectCodeSourceBridge:
                     sample_paths = [p for p in sample_paths if p.startswith(prefix)]
                 return {"ok": True, "project_id": proj.id, "entries": [{"path": p} for p in sample_paths[:cap]]}
 
-        if has_authorized_folder(ws_id, sid):
+        if _can_use_session_folder(ctx):
             result = list_authorized_folder_files(ws_id, sid, prefix=prefix or None, limit=limit)
             if result.get("ok") is True:
                 result["entries"] = result.pop("files", None)
@@ -399,7 +406,7 @@ class ProjectCodeSourceBridge:
         ws_id = int(ctx.workspace_id)
         sid = getattr(ctx, "session_id", None)
         if proj is None:
-            if has_authorized_folder(ws_id, sid) and not (repo and get_edge_ws_hub().has_live_connection(ws_id)):
+            if _can_use_session_folder(ctx) and not (repo and get_edge_ws_hub().has_live_connection(ws_id)):
                 out = []
                 for p, s, e in validated:
                     item = read_authorized_folder_lines(ws_id, sid, path=p, start_line=s, end_line=e)
@@ -457,7 +464,7 @@ class ProjectCodeSourceBridge:
         ws_id = int(ctx.workspace_id)
         sid = getattr(ctx, "session_id", None)
         if proj is None:
-            if has_authorized_folder(ws_id, sid) and not (repo and get_edge_ws_hub().has_live_connection(ws_id)):
+            if _can_use_session_folder(ctx) and not (repo and get_edge_ws_hub().has_live_connection(ws_id)):
                 result = search_authorized_folder_files(ws_id, sid, query=q, path_prefix=prefix or None, max_results=limit)
                 if result.get("ok") is True:
                     result["matches"] = result.pop("items", None)
