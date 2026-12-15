@@ -408,6 +408,9 @@ export default function Composer({
   }, [slashQuery, visibleSkills]);
 
   const selected = roles.find((item) => item.id === role);
+  const idleMobile = mobile && !input && !hasSendableContent && !submitting && !running &&
+    !selected && !activeExamFocus && !mockMode?.active && !status && !voiceRecording &&
+    !folderWarning && !placeholderOverride;
 
   const slashRef = useRef(slash);
   slashRef.current = slash;
@@ -461,7 +464,7 @@ export default function Composer({
       window.removeEventListener?.("resize", syncHeight);
       window.visualViewport?.removeEventListener?.("resize", syncHeight);
     };
-  }, [input, mobile, placeholderOverride, activeSkills.length, mockMode?.active]);
+  }, [input, mobile, idleMobile, placeholderOverride, activeSkills.length, mockMode?.active]);
 
   useEffect(() => {
     setActiveIndex(0);
@@ -753,7 +756,8 @@ export default function Composer({
       <form
         data-tour-id="composer"
         className={`ia-chat-composer-box${mockMode?.active ? " is-mock-answer" : ""}${dragActive ? " is-drag-active" : ""}`}
-        data-airy-empty={showPaperSwallow ? "true" : undefined}
+        data-airy-empty={!mobile && showPaperSwallow ? "true" : undefined}
+        data-idle-mobile={idleMobile || undefined}
         onDragOver={handleDragOver}
         onDragLeave={handleDragLeave}
         onDrop={handleDrop}
@@ -762,7 +766,7 @@ export default function Composer({
           send();
         }}
       >
-        {showPaperSwallow ? <ComposerSwallowDoodle /> : null}
+        {!mobile && showPaperSwallow ? <ComposerSwallowDoodle /> : null}
         {onAddFiles && (
           <input
             ref={(el) => {
@@ -1146,7 +1150,7 @@ export default function Composer({
                 ? label("写下回答，再点发送…", "Write your answer…")
                 : activeSkills.length
                   ? label("补充要求，或直接发送…", "Add details or tap send…")
-                  : label("聊项目、贴 JD、练口述…", "Ask or paste a job ad…")
+                  : label("输入或点语音…", "Type or speak…")
               : undefined) ||
             (mockMode?.active
               ? label(

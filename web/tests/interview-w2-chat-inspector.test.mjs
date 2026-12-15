@@ -133,6 +133,48 @@ function makeDashboardFixture() {
 // 2. Clean 80% default Chat canvas & on-demand MockInterviewGuide reveal
 // ============================================================================
 
+test("Phone chat keeps three actions together and expands the composer for a draft or skill", async () => {
+  const env = setupEnv({ mobileOverlay: true });
+  globalThis.fetch = async (url) => {
+    const path = new URL(String(url), "http://localhost").pathname;
+    return Response.json(path.endsWith("/dashboard") ? makeDashboardFixture() : { items: [] });
+  };
+  const router = createMemoryRouter(
+    [{ path: "/chat", element: h(ChatWorkspace) }],
+    { initialEntries: ["/chat"] },
+  );
+  let view;
+  try {
+    setLocale("zh-CN");
+    await act(async () => {
+      view = create(h(RouterProvider, { router }));
+    });
+    const get = (id) => view.root.findByProps({ "data-testid": id });
+    const compact = () => view.root.findByProps({ "data-tour-id": "composer" }).props["data-idle-mobile"];
+    const actions = get("empty-hero-core-skills").findAllByType("button");
+    assert.deepEqual(actions.map((btn) => btn.props["data-testid"]), [
+      "hero-skill-grill", "hero-voice-call-pod-btn", "hero-skill-exam",
+    ]);
+    assert.equal(get("chat-fountain-pen-doodle").props.viewBox, "0 0 112 46");
+    assert.equal(compact(), true);
+    const type = async (value) => act(async () => {
+      const field = { value, selectionStart: value.length };
+      view.root.findByType("textarea").props.onChange({ target: field, currentTarget: field });
+    });
+    await type("请追问项目");
+    assert.equal(compact(), undefined);
+    await type("");
+    assert.equal(compact(), true);
+    await act(async () => get("hero-skill-grill").props.onClick());
+    assert.equal(compact(), undefined);
+    assert.match(textContent(get("composer-active-skill-pill")), /极限追问拷打|Grill/);
+  } finally {
+    if (view) await act(async () => view.unmount());
+    router.dispose();
+    env.cleanup();
+  }
+});
+
 test("Blank /chat hides MockInterviewGuide by default and reveals it via Composer mock tab or ?skill=mock", async () => {
   const env = setupEnv();
   globalThis.fetch = async (url) => {
@@ -153,13 +195,13 @@ test("Blank /chat hides MockInterviewGuide by default and reveals it via Compose
       view = create(h(RouterProvider, { router }));
     });
 
-    // Blank /chat must NOT dump MockInterviewGuide intro card; renders dynamic v5 hero + 2x2 core skills
+    // Blank /chat must NOT dump MockInterviewGuide intro card; renders the practice shortcuts
     assert.equal(view.root.findAllByType(MockInterviewGuide).length, 0, "Blank /chat must not mount MockInterviewGuide by default");
     assert.equal(view.root.findAllByProps({ "data-testid": "minimal-chat-hero" }).length, 1, "Blank /chat should render minimal hero");
-    assert.equal(view.root.findAllByProps({ "data-testid": "empty-hero-core-skills" }).length, 1, "Blank /chat should render 2x2 core skills");
+    assert.equal(view.root.findAllByProps({ "data-testid": "empty-hero-core-skills" }).length, 1, "Blank /chat should render practice shortcuts");
     assert.equal(view.root.findAllByType("textarea").length, 1, "Blank /chat should render exactly one textarea");
 
-    // Click 2x2 hero bar "/grill" -> mounts /grill skill pill with quick params in Composer
+    // Click hero shortcut "/grill" -> mounts /grill skill pill with quick params in Composer
     const grillBar = view.root.findByProps({ "data-testid": "hero-skill-grill" });
     assert.ok(grillBar, "Expected /grill core skill bar in hero");
     await act(async () => {

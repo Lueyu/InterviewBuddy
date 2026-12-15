@@ -86,7 +86,30 @@ export function SidebarPaperPlaneWatermark() {
 }
 
 /** Hub 1 (/chat): Fountain-Pen Nib, Ink Trail, Refracting Mini-Lens & Node Constellation (244x92). */
-export function ChatFountainPenDoodle() {
+export function ChatFountainPenDoodle({ compact = false }: { compact?: boolean }) {
+  if (compact) {
+    return (
+      <svg
+        aria-hidden="true"
+        className="ib-v32-spot-doodle"
+        data-testid="chat-fountain-pen-doodle"
+        width="112"
+        height="46"
+        viewBox="0 0 112 46"
+        fill="none"
+        strokeWidth="1.35"
+        strokeLinejoin="round"
+        strokeLinecap="round"
+      >
+        <path d="M12 31 27 16 32 21 17 36 10 38Z" stroke="var(--text-primary)" />
+        <path d="M32 26C32.435 25.565 32.8595 25.2246 33.2758 24.9647M50 25C49.5529 25.3912 49.1182 25.7231 48.695 26.0021M36.4103 24.3251C37.4309 24.4945 38.436 24.9647 39.4669 25.4809M42.451 26.8382C43.463 27.1835 44.5281 27.3709 45.677 27.2099" stroke="var(--text-muted)" strokeWidth="1.25" />
+        <rect x="52" y="10" width="24" height="26" rx="6" stroke="var(--text-accent)" />
+        <path d="M76 23 90 17 100 24" stroke="var(--text-accent)" />
+        <circle cx="64" cy="23" r="2.4" fill="var(--text-seal)" />
+        <circle cx="100" cy="24" r="2.4" fill="var(--text-seal)" />
+      </svg>
+    );
+  }
   return (
     <svg
       width="244"
