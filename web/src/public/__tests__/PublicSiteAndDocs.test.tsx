@@ -4,7 +4,7 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import App from '../../App';
 import TelemetryTracker from '../../components/TelemetryTracker';
 import { setLocale } from '../../i18n';
-import { DOC_GUIDES } from '../docsContent';
+import { DOC_GUIDES, searchDocsCatalog } from '../docsContent';
 import {
   IB_OS_TAB_STORAGE_KEY,
   IB_THEME_STORAGE_KEY,
@@ -385,6 +385,20 @@ export function runPublicSiteAndDocsSuite({ test, assert }: TestHarness): void {
     });
   });
 
+  test('docs cover the current CLI, locate tables and callouts, and require a fresh pairing code', () => {
+    const sections = DOC_GUIDES.flatMap((guide) => guide.sections);
+    const pairing = sections.find((s) => s.command?.id === 'quickstart-pair')?.command;
+    assert.ok(pairing);
+    assert.match(pairing!.powershell, /Read-Host.*pair \$code .*--server/);
+    assert.match(pairing!.posix, /read -r code.*pair "\$code" .*--server/);
+    assert.doesNotMatch(JSON.stringify(sections), /pair \d{6}|15[~–]30\s?ms|1GB Docs|无缝降级/);
+    const cli = sections.find((s) => s.id === 'eight-commands')?.table;
+    assert.equal(cli?.rows.map(([group]) => group.en).join(','),
+      'pair,daemon,model,agent,policy,research,plugin,byok,mcp,selfhost');
+    assert.equal(searchDocsCatalog('agent doctor --readonly', true)[0]?.sectionId, 'eight-commands');
+    assert.equal(searchDocsCatalog('配对电脑离线', false)[0]?.sectionId, 'topology');
+  });
+
   test('/docs/cli-edge enforces pure PowerShell 5.1 syntax (zero &&), persists OS tabs, copies dynamic origin commands, and navigates Cmd/Ctrl+K modal', async () => {
     for (const guide of DOC_GUIDES) {
       for (const sec of guide.sections) {
@@ -500,7 +514,7 @@ export function runPublicSiteAndDocsSuite({ test, assert }: TestHarness): void {
       });
       const docsRoot = renderer.root.findByProps({ 'data-testid': 'ib-docs-center' });
       assert.equal(docsRoot.props['data-ib-theme'], 'night');
-      assert.match(collectText(renderer.toJSON()), /Grading Isolation/);
+      assert.match(collectText(renderer.toJSON()), /Read your report/);
       act(() => renderer.unmount());
 
       // Switch back to zh-CN and verify zero "台式机" on /docs and /login
@@ -538,12 +552,12 @@ export function runPublicSiteAndDocsSuite({ test, assert }: TestHarness): void {
   test('all 5 documentation chapters render cleanly and Cmd+K supports ArrowDown/ArrowUp/Escape keyboard navigation', async () => {
     await withMockPublicBrowser({}, async ({ dispatchKeyDown }) => {
       const expectedChecks: Array<[string, RegExp]> = [
-        ['/docs', /2C2G/],
-        ['/docs/quickstart', /80%/],
+        ['/docs', /配对电脑离线/],
+        ['/docs/quickstart', /独立提交/],
         ['/docs/cli-edge', /install\.ps1/],
-        ['/docs/feynman-loop', /degraded_no_llm/],
-        ['/docs/local-plugins', /call_local_plugin/],
-        ['/docs/selfhost-byok', /2048/],
+        ['/docs/feynman-loop', /未配置或评分未完成/],
+        ['/docs/local-plugins', /不会启动动态插件/],
+        ['/docs/selfhost-byok', /无需再追加/],
       ];
 
       for (const [route, pattern] of expectedChecks) {
