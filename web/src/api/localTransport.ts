@@ -161,8 +161,18 @@ const modelReads = new Set([
 ]);
 const modelWrites = new Set([
   'bank', 'benchmark', 'captures', 'debrief', 'exams', 'knowledge', 'learning',
-  'memory', 'projects', 'question-generation', 'study', 'twin',
+  'memory', 'projects', 'question-generation', 'twin',
 ]);
+
+function studyCredentials(route: string): LocalByokKind[] {
+  if (/^\/study\/sessions\/\d+\/messages(?:\/\d+\/retry)?$/.test(route)) return ['llm', 'tts'];
+  if (/^\/study\/sessions\/\d+\/(?:note-jobs|interview-question|import-materials|import-staging\/commit)$/.test(route)) {
+    return ['llm'];
+  }
+  // Practice answers enqueue grading immediately. Hints and reference reads use the saved lesson.
+  return /^\/study\/(?:practices\/\d+\/answers|note-jobs\/\d+\/retry|notes\/\d+\/cards)$/.test(route)
+    ? ['llm'] : [];
+}
 
 function credentialsFor(path: string, method = 'GET'): LocalByokKind[] {
   const route = path.split(/[?#]/, 1)[0].replace(/\/$/, '');
@@ -184,10 +194,7 @@ function credentialsFor(path: string, method = 'GET'): LocalByokKind[] {
         return action === 'errors' || route.endsWith('/cancel') ? [] : ['llm'];
       }
       if (group === 'exams' && (route.endsWith('/answers') || route.endsWith('/abort'))) return [];
-      if (group === 'study' && action === 'sessions') {
-        if (route.endsWith('/messages') || route.endsWith('/retry')) return ['llm', 'tts'];
-        if (route.endsWith('/feedback') || route.endsWith('/interrupt') || route.endsWith('/authorized-folder')) return [];
-      }
+      if (group === 'study') return studyCredentials(route);
       if (group === 'voice-mock') return ['llm', 'asr', 'tts'];
       if (group === 'podcasts') {
         if (action === 'import') return ['llm'];

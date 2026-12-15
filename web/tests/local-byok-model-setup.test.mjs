@@ -273,6 +273,10 @@ test("browser vault only accompanies operations that need each credential", asyn
       "/auth/logout", "/devices/pair/start", "/telemetry/events", "/product-feedback",
       "/feedback/snapshot", "/tasks/errors/report", "/settings/local-byok/test", "/tasks/id/cancel",
       "/study/sessions/2/messages/3/interrupt", "/exams/1/answers", "/new-api",
+      "/study/sessions", "/study/sessions/2/practices", "/study/practices/4/assistance",
+      "/study/practices/4/skip", "/study/practices/4/retest", "/study/cards/5/review",
+      "/study/cards/5/reveal", "/study/sessions/3/unknown", "/study/other/7/answers",
+      "/study/practices/4/answers/debug", "/study/sessions/2/messages/3/feedback",
     ]) await check(path, [], "POST");
     await check("/settings/models", ["llm"]);
     await check("/settings/overview?force=1", ["llm"]);
@@ -291,6 +295,12 @@ test("browser vault only accompanies operations that need each credential", asyn
     await check("/tasks/live-exam", ["llm"], "POST");
     await check("/study/sessions/2/messages", ["llm", "tts"], "POST");
     await check("/study/sessions/2/messages/3/retry", ["llm", "tts"], "POST");
+    for (const path of [
+      "/study/practices/4/answers", "/study/practices/4/answers/?view=short",
+      "/study/sessions/2/note-jobs", "/study/sessions/3/interview-question",
+      "/study/sessions/2/import-materials", "/study/sessions/2/import-staging/commit",
+      "/study/note-jobs/4/retry", "/study/notes/3/cards",
+    ]) await check(path, ["llm"], "POST");
   } finally {
     env.cleanup();
   }
