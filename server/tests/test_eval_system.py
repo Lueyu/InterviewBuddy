@@ -1224,10 +1224,32 @@ def test_ops_eval_auth_and_end_to_end_lifecycle(eval_env):
                 assert up1_body["judge_verdicts_saved"] == 7
                 assert up1_body["judge_advisory"] is True
 
+                # An inconsistent total cannot make this run green.
+                inconsistent = await client.post(
+                    "/api/v1/ops/eval/runs", headers=_owner_headers(eval_env),
+                    json={**upload_payload, "run": {**upload_payload["run"], "passed_cases": 7}},
+                )
+                assert inconsistent.status_code == 422
+                assert inconsistent.json()["detail"]["code"] == "EVAL_CASE_COUNT_MISMATCH"
+
+                partial = {**upload_payload["run"], "judge_kappa": 0.98, "judge_advisory": False, "budget_cap_cny": 0}
+                for count in ("passed_cases", "total_cases", "redline_fail_count"):
+                    partial.pop(count)
+                implicit = await client.post(
+                    "/api/v1/ops/eval/runs", headers=_owner_headers(eval_env), json={**upload_payload, "run": partial},
+                )
+                assert implicit.status_code == 200 and implicit.json()["judge_advisory"] is True
+                inferred = await client.get(f"/api/v1/ops/eval/runs/{run_id}", headers=_owner_headers(eval_env))
+                summary = inferred.json()["run"]
+                assert (summary["passed_cases"], summary["total_cases"], summary["redline_fail_count"]) == (4, 7, 1)
+                assert summary["budget_cap_cny"] == 0
+                assert "_eval_upload_sha256" not in summary["manifest"]
+
                 # Idempotent re-upload returns 200
                 up2 = await client.post("/api/v1/ops/eval/runs", headers=_owner_headers(eval_env), json=upload_payload)
                 assert up2.status_code == 200
                 assert up2.headers.get("cache-control") == "no-store"
+                assert up2.json()["judge_kappa"] is None
 
                 # Overview & Run Detail & Case Detail
                 ov = await client.get("/api/v1/ops/eval/overview?days=30&target=local", headers=_owner_headers(eval_env))
@@ -1382,6 +1404,21 @@ def test_ops_eval_auth_and_end_to_end_lifecycle(eval_env):
                 assert cal_high.json()["kappa_defined"] is True
                 high_detail = await client.get(f"/api/v1/ops/eval/runs/{run_id}", headers=_owner_headers(eval_env))
                 assert any(not v["advisory"] for v in high_detail.json()["calibration_queue"])
+
+                # An identical resend must not delete the reviews, IDs, or promoted ticket.
+                again = await client.post("/api/v1/ops/eval/runs", headers=_owner_headers(eval_env), json=upload_payload)
+                assert again.status_code == 200
+                assert again.json()["reused"] and again.json()["tickets_created"] == 0
+                stable = await client.get(f"/api/v1/ops/eval/runs/{run_id}", headers=_owner_headers(eval_env))
+                assert stable.json()["calibration_queue"] == high_detail.json()["calibration_queue"]
+                assert stable.json()["tickets"] == high_detail.json()["tickets"]
+                assert stable.json()["run"]["judge_advisory"] is False
+                upload_payload["cases"][0]["judge_verdicts"][0]["evidence_span"] = "Different inputs"
+                changed = await client.post("/api/v1/ops/eval/runs", headers=_owner_headers(eval_env), json=upload_payload)
+                assert changed.status_code == 409
+                assert changed.json()["detail"]["code"] == "EVAL_RUN_REVIEWED"
+                stable = await client.get(f"/api/v1/ops/eval/runs/{run_id}", headers=_owner_headers(eval_env))
+                assert stable.json()["calibration_queue"] == high_detail.json()["calibration_queue"]
         finally:
             async with eval_env["SessionLocal"]() as s:
                 async with s.begin():

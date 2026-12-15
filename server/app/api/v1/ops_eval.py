@@ -156,9 +156,9 @@ class EvalRunIn(StrictEvalInput):
     budget_cap_cny: float = Field(default=0.0, ge=0.0)
     total_cost_cny: float = Field(default=0.0, ge=0.0)
     cost_per_success_cny: float | None = Field(default=None, ge=0.0)
-    total_cases: int = Field(default=0, ge=0)
-    passed_cases: int = Field(default=0, ge=0)
-    redline_fail_count: int = Field(default=0, ge=0)
+    total_cases: int | None = Field(default=None, ge=0)
+    passed_cases: int | None = Field(default=None, ge=0)
+    redline_fail_count: int | None = Field(default=None, ge=0)
     pass_at_1: float | None = Field(default=None, ge=0.0, le=1.0)
     pass_pow_3: float | None = Field(default=None, ge=0.0, le=1.0)
     flakiness_rate: float | None = Field(default=None, ge=0.0, le=1.0)
@@ -169,7 +169,7 @@ class EvalRunIn(StrictEvalInput):
     domain_breakdown: dict[str, Any] = Field(default_factory=dict)
     attribution_breakdown: dict[str, Any] = Field(default_factory=dict)
     manifest: dict[str, Any] = Field(default_factory=dict)
-    judge_kappa: float | None = None
+    judge_kappa: float | None = Field(default=None, ge=-1.0, le=1.0)
     judge_advisory: bool | None = None
     created_at: str | None = None
     finished_at: str | None = None

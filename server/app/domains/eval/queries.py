@@ -19,6 +19,10 @@ from app.models.eval import (
 )
 
 
+# Stored with the run so a retransmission cannot erase later human work.
+UPLOAD_FINGERPRINT = "_eval_upload_sha256"
+
+
 def _iso(dt_val: datetime | None) -> str | None:
     return dt_val.isoformat() if dt_val is not None else None
 
@@ -50,7 +54,7 @@ def serialize_run(row: EvalRun) -> dict[str, Any]:
         "l1_summary": dict(row.l1_summary or {}),
         "domain_breakdown": dict(row.domain_breakdown or {}),
         "attribution_breakdown": dict(row.attribution_breakdown or {}),
-        "manifest": dict(row.manifest or {}),
+        "manifest": {k: v for k, v in (row.manifest or {}).items() if k != UPLOAD_FINGERPRINT},
         "judge_kappa": row.judge_kappa,
         "judge_advisory": bool(row.judge_advisory),
         "created_at": _iso(row.created_at),

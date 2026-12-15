@@ -39,7 +39,7 @@ async def promote_ticket_to_regression(
     """Record DB-only regression promotion on `EvalDefectTicket`, gating strictly on `recheck_passed is True`."""
     normalized_code = ticket_code.strip().upper()
     ticket = await session.scalar(
-        select(EvalDefectTicket).where(EvalDefectTicket.ticket_code == normalized_code)
+        select(EvalDefectTicket).where(EvalDefectTicket.ticket_code == normalized_code).with_for_update()
     )
     if ticket is None:
         raise HTTPException(404, detail={"code": "EVAL_TICKET_NOT_FOUND", "ticket_code": normalized_code})
