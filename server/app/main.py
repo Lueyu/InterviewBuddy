@@ -378,7 +378,7 @@ if static_dir:
     _static_files = StaticFiles(directory=_static_root, check_dir=False)
     _has_assets = (_static_root / "assets").is_dir()
 
-    _SPA_PUBLIC_EXACT = {"", "welcome", "docs", "login", "register"}
+    _SPA_PUBLIC_EXACT = {"", "index.html", "welcome", "docs", "login", "register"}
 
     @app.api_route("/{full_path:path}", methods=["GET", "HEAD"], include_in_schema=False)
     async def spa_fallback(request: Request, full_path: str):
@@ -387,13 +387,14 @@ if static_dir:
         if namespace in ("api", "downloads") or normalized in ("install.ps1", "install.sh", "openapi.json"):
             raise HTTPException(status_code=404, detail="Not Found")
 
-        if normalized in _SPA_PUBLIC_EXACT or normalized.startswith("docs/"):
-            return await _static_files.get_response("index.html", request.scope)
+        if normalized not in _SPA_PUBLIC_EXACT and not normalized.startswith("docs/"):
+            try:
+                return await _static_files.get_response(full_path, request.scope)
+            except HTTPException as exc:
+                if exc.status_code != 404 or (_has_assets and full_path.startswith("assets/")):
+                    raise
 
-        try:
-            return await _static_files.get_response(full_path, request.scope)
-        except HTTPException as exc:
-            if exc.status_code != 404 or (_has_assets and full_path.startswith("assets/")):
-                raise
-
-        return await _static_files.get_response("index.html", request.scope)
+        # Revalidate the entrypoint before using its build-specific asset URLs.
+        response = await _static_files.get_response("index.html", request.scope)
+        response.headers["Cache-Control"] = "no-cache"
+        return response
