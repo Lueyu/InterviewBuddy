@@ -385,7 +385,7 @@ export default function InterviewNotes() {
     void feedbackAction.run(async () => {
       await api.post(`/bank/curation/${item.trace_id}/feedback`, { action: "dismiss" });
       setLastImport(undefined);
-      setToast("已移到过滤池，30 天内可以找回。");
+      setToast("已标记为「不适合我」，30 天内可从过滤池找回。");
       filtered.reload();
       admitted.reload();
     });
