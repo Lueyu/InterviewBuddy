@@ -34,6 +34,7 @@ import { useOnboarding } from "./onboarding/OnboardingContext";
 import { TaskCenterProvider, useTaskCenter } from "./tasks/TaskCenterContext";
 import { TaskCenterDrawer } from "./tasks/TaskCenterDrawer";
 import { MobileBottomSheet } from "./mobile/MobileBottomSheet";
+import { MobileFullscreenAction } from "./mobile/MobileFullscreenAction";
 import { useIsMobile, useMediaQuery, useMobileKeyboardOpen } from "./mobile/useMobileViewport";
 import { MoonIcon, SunIcon } from "../public/EditorialArtwork";
 import {
@@ -1197,6 +1198,8 @@ function InterviewShellInner() {
               </span>
               <Icon name="chevron-right" size={15} />
             </button>
+
+            <MobileFullscreenAction onClose={() => setMobileMoreOpen(false)} />
 
             <button
               type="button"

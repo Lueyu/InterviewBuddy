@@ -184,10 +184,71 @@ test("InterviewShell opens mobile contextual More sheet and exposes Search, Them
     const sheet = view.root.findByProps({ "data-testid": "mobile-topbar-more-sheet" });
     assert.ok(sheet, "Mobile More BottomSheet must open");
     assert.ok(view.root.findByProps({ "data-testid": "mobile-more-search" }));
+    const home = view.root.findByProps({ "data-testid": "mobile-more-fullscreen" });
+    assert.equal(home.props["aria-expanded"], false);
+    await act(async () => home.props.onClick());
+    assert.equal(home.props["aria-expanded"], true);
+    assert.match(JSON.stringify(view.toJSON()), /作为网页 App 打开/);
     assert.ok(view.root.findByProps({ "data-testid": "mobile-more-theme" }));
     assert.equal(view.root.findAllByProps({ "data-testid": "mobile-more-workspace" }).length, 0);
     assert.ok(view.root.findByProps({ "data-testid": "mobile-more-settings" }));
+    await act(async () => view.unmount());
   } finally {
+    env.cleanup();
+  }
+});
+
+test("Mobile fullscreen follows the page, system exits, rejection and standalone mode", async () => {
+  const { MobileFullscreenAction } = await import("../src/interview/mobile/MobileFullscreenAction.tsx");
+  setLocale("zh-CN");
+  const env = setupMobileEnv();
+  const root = document.documentElement;
+  let view, closed = 0;
+  const change = (element) => {
+    document.fullscreenElement = element;
+    document.dispatchEvent(new Event("fullscreenchange"));
+  };
+  const action = () => view.root.findByProps({ "data-testid": "mobile-more-fullscreen" });
+  const render = () => act(async () => {
+    view = create(h(MobileFullscreenAction, { onClose: () => closed++ }));
+  });
+  try {
+    document.fullscreenEnabled = true;
+    let blocked = false;
+    root.requestFullscreen = async () => {
+      if (blocked) throw new Error("denied");
+      change(root);
+    };
+    document.exitFullscreen = async () => change(null);
+    await render();
+    assert.match(JSON.stringify(view.toJSON()), /进入全屏/);
+    await act(async () => action().props.onClick());
+    assert.equal(closed, 1);
+    assert.match(JSON.stringify(view.toJSON()), /退出全屏/);
+    await act(async () => change(null));
+    assert.match(JSON.stringify(view.toJSON()), /进入全屏/);
+    await act(async () => change(root));
+    await act(async () => action().props.onClick());
+    assert.equal(document.fullscreenElement, null);
+    assert.equal(closed, 2);
+    blocked = true;
+    await act(async () => action().props.onClick());
+    assert.equal(closed, 2);
+    assert.match(JSON.stringify(view.toJSON()), /未能进入全屏/);
+    assert.match(JSON.stringify(view.toJSON()), /添加到主屏幕/);
+    await act(async () => change({ nodeName: "VIDEO" }));
+    assert.equal(view.toJSON(), null);
+    await act(async () => view.unmount());
+    document.fullscreenElement = null;
+    document.fullscreenEnabled = false;
+    await render();
+    assert.equal(action().props["aria-expanded"], false);
+    await act(async () => view.unmount());
+    env.viewport.navigator.standalone = true;
+    await render();
+    assert.equal(view.toJSON(), null);
+  } finally {
+    await act(async () => view?.unmount());
     env.cleanup();
   }
 });

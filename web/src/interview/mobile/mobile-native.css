@@ -3127,6 +3127,17 @@
     border-top: 0;
   }
 
+  .cp-m-fullscreen-help {
+    padding: 0 2px 12px 29px;
+    color: var(--cp-text-secondary);
+    font-size: var(--cp-reading-size);
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+  }
+
+  .cp-m-fullscreen-help p { margin: 0; }
+  .cp-m-fullscreen-help p + p { margin-top: 6px; }
+
   .cp-m-more-row-left svg,
   .cp-m-more-row-right svg {
     flex-shrink: 0;
