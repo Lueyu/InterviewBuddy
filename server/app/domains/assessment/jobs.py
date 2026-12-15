@@ -19,6 +19,7 @@ from app.domains.assessment.runtime_cfg import runtime_config
 from app.ai.telemetry.tracing import emit_event, start_trace
 
 ACTIVE=('QUEUED','RUNNING','RETRY_WAIT')
+LOCAL_GRADING_IDLE = timedelta(minutes=2)
 TERMINAL=('COMPLETED','CANCELLED','FAILED','NEEDS_REVIEW')
 
 def now():return datetime.now(timezone.utc)
@@ -182,6 +183,36 @@ async def lock_run(session, run_id, *, skip_locked=False):
         ScoringRun.workspace_id==workspace_id,ScoringRun.exam_id==exam_id)
         .with_for_update(skip_locked=skip_locked).execution_options(populate_existing=True))
     return run,exam
+
+
+def expire_abandoned_local_steps(run, pending, at):
+    """Called under the reconciliation locks. No worker can recreate a browser key."""
+    if not (run.meta or {}).get("ephemeral_local_byok") or not pending:
+        return
+    cutoff = at - LOCAL_GRADING_IDLE
+    if run.updated_at > cutoff or any(
+        (s.lease_expires_at and s.lease_expires_at > cutoff)
+        or (s.next_retry_at and s.next_retry_at > cutoff)
+        or s.updated_at > cutoff
+        for s in pending
+    ):
+        return
+    uncertain = any(step.status == "RUNNING" for step in pending)
+    message = "本地评分中断，已完成的题目会保留。请使用相同的模型配置重试。"
+    if uncertain:
+        message += "中断前的模型调用可能已计费。"
+    for step in pending:
+        if step.status == "RUNNING":
+            step.attempts = [*step.attempts, {
+                "attempt": step.attempt_count, "outcome": "OUTCOME_UNKNOWN", "at": at.isoformat(),
+                "reason": "local grading lease expired; provider billing may have occurred",
+            }]
+        step.error_category = "LOCAL_GRADING_INTERRUPTED"
+        step.error = message
+        step.status = "FAILED"
+        step.lease_owner = step.lease_expires_at = step.next_retry_at = None
+        step.updated_at = at
+        step.fencing_token += 1
 
 
 async def claim_step(session, owner, lease_seconds=45, at=None, *, only_run_id: int | None = None):
@@ -396,6 +427,8 @@ async def resume(session,ws,exam):
             step.input_hash = digest({'input':step.input_json,'judge':JUDGE_VERSION,'model':run.model_fingerprint})
         step.attempts=[*step.attempts, retry]
         step.status='QUEUED';step.next_retry_at=None;step.retry_count=0;step.repair_count=0
+        step.error = step.error_category = None
+        step.updated_at = now()
         step.fencing_token+=1;step.lease_owner=None;step.lease_expires_at=None
     run.status='QUEUED';run.error=None;run.error_category=None;run.updated_at=now()
     meta_updates={}

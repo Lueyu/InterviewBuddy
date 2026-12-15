@@ -454,7 +454,8 @@ async def reconcile(factory):
             rows=(await session.scalars(select(ScoringStep).where(ScoringStep.run_id==run.id)
                 .order_by(ScoringStep.order_no).with_for_update())).all()
             if not rows:continue
-            pending=[s for s in rows if s.status in ('QUEUED','RUNNING','RETRY_WAIT')]
+            jobs.expire_abandoned_local_steps(run, [s for s in rows if s.status in jobs.ACTIVE], jobs.now())
+            pending=[s for s in rows if s.status in jobs.ACTIVE]
             if pending:
                 waiting=all(s.status=='RETRY_WAIT' for s in pending)
                 run.status='RETRY_WAIT' if waiting else 'RUNNING'
