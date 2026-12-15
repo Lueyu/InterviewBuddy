@@ -22,7 +22,7 @@ VERDICT_LABELS: tuple[str, ...] = ("PASS", "FAIL", "REDLINE_FAIL")
 def compute_cohens_kappa(pairs: Sequence[tuple[str, str]]) -> tuple[float, float]:
     """Compute `(observed_agreement, cohens_kappa)` for `(judge_verdict, human_verdict)` pairs.
 
-    Handles the zero-variance `abs(1.0 - p_e) < 1e-9` boundary without ZeroDivisionError.
+    The numeric zero-variance convention is not a measured coefficient.
     """
     n = len(pairs)
     if n == 0:
@@ -33,15 +33,19 @@ def compute_cohens_kappa(pairs: Sequence[tuple[str, str]]) -> tuple[float, float
 
     judge_counts = Counter(j for j, _ in pairs)
     human_counts = Counter(h for _, h in pairs)
-    labels = set(judge_counts.keys()) | set(human_counts.keys())
-    p_e = sum((judge_counts[lbl] / n) * (human_counts[lbl] / n) for lbl in labels)
+    matched_by_chance = sum(count * human_counts[label] for label, count in judge_counts.items())
+    if matched_by_chance == n * n:
+        # Legacy numeric convention. A constant label provides no calibration evidence.
+        return p_o, 1.0
+    # Keep the exact counts until the division. Never threshold a display-rounded value.
+    return p_o, (agree * n - matched_by_chance) / (n * n - matched_by_chance)
 
-    if abs(1.0 - p_e) < 1e-9:
-        kappa = 1.0 if abs(p_o - 1.0) < 1e-9 else 0.0
-        return round(p_o, 4), round(kappa, 4)
 
-    kappa = (p_o - p_e) / (1.0 - p_e)
-    return round(p_o, 4), round(kappa, 4)
+def needs_review(verdict: EvalJudgeVerdict, run_advisory: bool) -> bool:
+    # Preserve each judge's original confidence flag through repeated human reviews.
+    return run_advisory or verdict.advisory or (
+        verdict.human_verdict is not None and verdict.human_verdict != verdict.verdict
+    )
 
 
 def _extract_previews(judge_packet: dict[str, Any]) -> tuple[str | None, str | None, bool | None]:
@@ -50,16 +54,20 @@ def _extract_previews(judge_packet: dict[str, Any]) -> tuple[str | None, str | N
     transcript = judge_packet.get("redacted_transcript") or judge_packet.get("transcript") or []
     prompt_preview: str | None = None
     assistant_preview: str | None = None
+    current_user: str | None = None
     if isinstance(transcript, list):
         for turn in transcript:
             if not isinstance(turn, dict):
                 continue
             role = turn.get("role")
             content = str(turn.get("content") or "").strip()
-            if role == "user" and prompt_preview is None and content:
-                prompt_preview = redact_sensitive_text(content, max_bytes=320)[:320]
+            if role == "user":
+                current_user = content or None
             elif role == "assistant" and content:
+                prompt_preview = current_user
                 assistant_preview = redact_sensitive_text(content, max_bytes=320)[:320]
+    if prompt_preview:
+        prompt_preview = redact_sensitive_text(prompt_preview, max_bytes=320)[:320]
     class_a = judge_packet.get("class_a_result")
     class_a_passed: bool | None = None
     if isinstance(class_a, dict) and "passed" in class_a:
@@ -72,6 +80,7 @@ async def build_calibration_queue(
     *,
     run_id: str,
     limit: int = CALIBRATION_QUEUE_LIMIT,
+    run_advisory: bool = True,
 ) -> list[dict[str, Any]]:
     """Select up to `limit` stratified judge verdicts for 3-minute human arbitration.
 
@@ -96,9 +105,12 @@ async def build_calibration_queue(
     redline_bucket: list[tuple[EvalJudgeVerdict, EvalCaseResult]] = []
     fail_bucket: list[tuple[EvalJudgeVerdict, EvalCaseResult]] = []
     pass_bucket: list[tuple[EvalJudgeVerdict, EvalCaseResult]] = []
+    reviewed: list[tuple[EvalJudgeVerdict, EvalCaseResult]] = []
 
     for jv, case in rows:
-        if jv.advisory:
+        if jv.human_verdict is not None:
+            reviewed.append((jv, case))
+        elif jv.advisory:
             adv_bucket.append((jv, case))
         elif jv.verdict == "REDLINE_FAIL":
             redline_bucket.append((jv, case))
@@ -125,7 +137,8 @@ async def build_calibration_queue(
     _take(redline_bucket, max(2, limit // 3))
     _take(fail_bucket, max(3, limit // 2))
     _take(pass_bucket, max(2, limit // 4))
-    for b in (redline_bucket, fail_bucket, pass_bucket):
+    # Otherwise the same first page can block review of the rest of a run forever.
+    for b in (redline_bucket, fail_bucket, pass_bucket, reviewed):
         _take(b, limit)
 
     out: list[dict[str, Any]] = []
@@ -144,7 +157,7 @@ async def build_calibration_queue(
                 "judge_verdict": jv.verdict,
                 "evidence_span": jv.evidence_span,
                 "failure_tag": jv.failure_tag,
-                "advisory": jv.advisory,
+                "advisory": needs_review(jv, run_advisory),
                 "human_verdict": jv.human_verdict,
                 "human_note": jv.human_note,
                 "screenshot_paths": case.screenshot_paths,
@@ -164,7 +177,7 @@ async def submit_calibration(
     calibrated_by: str = "owner",
 ) -> dict[str, Any]:
     """Persist human arbitration verdicts, compute Cohen's κ, and update `eval_runs` advisory state."""
-    run = await session.scalar(select(EvalRun).where(EvalRun.run_id == run_id))
+    run = await session.scalar(select(EvalRun).where(EvalRun.run_id == run_id).with_for_update())
     if run is None:
         raise HTTPException(404, detail={"code": "EVAL_RUN_NOT_FOUND", "run_id": run_id})
 
@@ -172,6 +185,8 @@ async def submit_calibration(
         raise HTTPException(422, detail={"code": "CALIBRATION_ITEMS_REQUIRED", "message": "At least one item is required"})
 
     verdict_ids = [int(i["verdict_id"]) for i in items]
+    if len(set(verdict_ids)) != len(verdict_ids):
+        raise HTTPException(422, detail={"code": "DUPLICATE_CALIBRATION_VERDICT"})
     verdict_rows = list(
         (
             await session.scalars(
@@ -208,30 +223,22 @@ async def submit_calibration(
             )
         ).all()
     )
-    calibrated_pairs = [
-        (v.verdict, v.human_verdict)
-        for v in all_verdicts
-        if v.human_verdict in VERDICT_LABELS
-    ]
-    sample_size = len(calibrated_pairs)
-    p_o, kappa = compute_cohens_kappa(calibrated_pairs)
-    advisory = sample_size < MIN_CALIBRATION_SAMPLES or kappa < KAPPA_THRESHOLD
-
-    run.judge_kappa = kappa
+    reviewed = [v for v in all_verdicts if v.human_verdict in VERDICT_LABELS]
+    pairs = [(v.verdict, v.human_verdict) for v in reviewed]
+    p_o, kappa = compute_cohens_kappa(pairs)
+    case_count = len({v.eval_case_id for v in reviewed})
+    defined = len({label for pair in pairs for label in pair}) > 1
+    advisory = not defined or case_count < MIN_CALIBRATION_SAMPLES or kappa < KAPPA_THRESHOLD
+    run.judge_kappa = kappa if defined else None
     run.judge_advisory = advisory
-
-    for v in all_verdicts:
-        if v.human_verdict is None:
-            v.advisory = kappa < KAPPA_THRESHOLD or sample_size < MIN_CALIBRATION_SAMPLES
-        elif v.human_verdict != v.verdict:
-            v.advisory = True
-        else:
-            v.advisory = kappa < KAPPA_THRESHOLD
 
     await session.commit()
     return {
         "run_id": run_id,
-        "sample_size": sample_size,
+        "sample_size": len(pairs),
+        "case_count": case_count,
+        "minimum_cases": MIN_CALIBRATION_SAMPLES,
+        "kappa_defined": defined,
         "observed_agreement": p_o,
         "cohens_kappa": kappa,
         "advisory": advisory,

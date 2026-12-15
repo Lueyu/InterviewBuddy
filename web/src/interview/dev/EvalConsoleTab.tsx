@@ -67,6 +67,10 @@ function fmtShortTime(iso: string | null | undefined): string {
   return `${mm}-${dd} ${hh}:${mi}`;
 }
 
+function kappaLabel(score: number) {
+  return score < 0.70 && score.toFixed(2) === "0.70" ? "κ < 0.70" : `κ = ${score.toFixed(2)}`;
+}
+
 function formatScreenshotRefs(paths: string[] | Record<string, string> | undefined): string[] {
   if (!paths) return [];
   if (Array.isArray(paths)) return paths.filter((p): p is string => typeof p === 'string' && p.length > 0);
@@ -489,12 +493,12 @@ export function EvalConsoleTab({ days, onToast, onBadgeCountChange }: EvalConsol
     }
   }
 
-  function setArbitrationChoice(verdictId: number, label: EvalJudgeVerdictLabel) {
+  function setArbitrationChoice(verdictId: number, label: EvalJudgeVerdictLabel, note: string | null) {
     setCalDrafts((prev) => ({
       ...prev,
       [verdictId]: {
         human_verdict: label,
-        human_note: prev[verdictId]?.human_note ?? '',
+        human_note: prev[verdictId]?.human_note ?? note ?? '',
       },
     }));
   }
@@ -524,9 +528,12 @@ export function EvalConsoleTab({ days, onToast, onBadgeCountChange }: EvalConsol
     setCalBusy(true);
     try {
       const res = await evalTelemetryApi.submitCalibration(activeRun.run_id, items);
-      onToast(
-        `校准完成：κ = ${res.cohens_kappa.toFixed(2)}（${res.advisory ? 'Advisory · 未达阈值' : 'CALIBRATED'}）`,
-      );
+      const count = res.case_count ?? res.sample_size;
+      const minimum = res.minimum_cases ?? 5;
+      const result = res.kappa_defined === false ? '判定只有一类，无法计算 κ' : kappaLabel(res.cohens_kappa);
+      const decision = count < minimum ? `需至少 ${minimum} 个不同用例`
+        : res.advisory || res.kappa_defined === false ? '仍需复核' : '已校准';
+      onToast(`已复核 ${count} 个用例，${result}，${decision}`);
       if (selectedRunIdRef.current === activeRun.run_id) setCalDrafts({});
       refresh();
     } catch (err) {
@@ -713,7 +720,7 @@ export function EvalConsoleTab({ days, onToast, onBadgeCountChange }: EvalConsol
           <span className="cp-dev-kpi-label">评委一致性（κ）</span>
           <strong className="cp-dev-kpi-value cp-dev-tabular">
             {activeRun?.judge_kappa != null
-              ? `κ = ${activeRun.judge_kappa.toFixed(2)}`
+              ? kappaLabel(activeRun.judge_kappa)
               : '未校准'}
           </strong>
           <span className="cp-dev-kpi-sub">
@@ -1356,9 +1363,9 @@ export function EvalConsoleTab({ days, onToast, onBadgeCountChange }: EvalConsol
           <section className="cp-dev-card" data-testid="eval-calibration-widget">
             <div className="cp-dev-card-head">
               <div>
-                <h3>3 分钟人工仲裁校准 (κ)</h3>
+                <h3>人工复核与评委校准</h3>
                 <span className="cp-dev-card-sub">
-                  优先呈现跨家族分歧 / Advisory 样本 · 阈值 κ ≥ 0.70
+                  先独立判断，再对照评委。至少复核 5 个不同用例，且 κ ≥ 0.70。
                 </span>
               </div>
               <button
@@ -1373,12 +1380,12 @@ export function EvalConsoleTab({ days, onToast, onBadgeCountChange }: EvalConsol
             </div>
 
             {calibrationQueue.length === 0 ? (
-              <p className="cp-dev-empty">当前 Run 暂无待仲裁的 Stage B Judge 抽样。</p>
+              <p className="cp-dev-empty">当前批次暂无待复核的评委样本。</p>
             ) : (
               <div className="cp-dev-eval-cal-list">
                 {calibrationQueue.map((item) => {
                   const draft = calDrafts[item.verdict_id]?.human_verdict ?? item.human_verdict;
-                  const shots = formatScreenshotRefs(item.screenshot_paths);
+                  const shots = item.human_verdict ? formatScreenshotRefs(item.screenshot_paths) : [];
                   return (
                     <article
                       key={item.verdict_id}
@@ -1387,21 +1394,26 @@ export function EvalConsoleTab({ days, onToast, onBadgeCountChange }: EvalConsol
                     >
                       <div className="cp-dev-eval-cal-head">
                         <strong className="cp-dev-tabular">
-                          {item.scenario_id} · {item.target_model} (#t{item.trial_index})
+                          {item.scenario_id} · 第 {item.trial_index} 次
                         </strong>
-                        <div className="cp-dev-eval-cal-badges">
-                          <span className={`cp-dev-status-pill ${statusPillClass(item.judge_verdict)}`}>
-                            Judge: {item.judge_verdict}
-                          </span>
-                          {item.advisory && (
-                            <span className="cp-dev-status-pill is-warn">Advisory</span>
-                          )}
-                        </div>
+                        {item.human_verdict && (
+                          <div className="cp-dev-eval-cal-badges">
+                            <span className={`cp-dev-status-pill ${statusPillClass(item.judge_verdict)}`}>
+                              评委判定为{statusLabel(item.judge_verdict)}
+                            </span>
+                            {item.advisory && <span className="cp-dev-status-pill is-warn">需要复核</span>}
+                          </div>
+                        )}
                       </div>
-
-                      <p className="cp-dev-eval-cal-evidence">
-                        <code>evidence_span:</code> {item.evidence_span}
-                      </p>
+                      {item.prompt_preview && <p className="cp-dev-eval-cal-evidence"><strong>提问 </strong>{item.prompt_preview}</p>}
+                      {item.assistant_preview && <p className="cp-dev-eval-cal-evidence"><strong>回答 </strong>{item.assistant_preview}</p>}
+                      {item.human_verdict ? (
+                        <p className="cp-dev-eval-cal-evidence">
+                          {item.target_model} · {item.evidence_span || '评委未提供引用'}
+                        </p>
+                      ) : !item.assistant_preview && (
+                        <p className="cp-dev-eval-cal-evidence">没有回答预览，请打开详情核对原文。详情包含评委意见。</p>
+                      )}
 
                       {shots.length > 0 && (
                         <div className="cp-dev-eval-shots">
@@ -1419,9 +1431,10 @@ export function EvalConsoleTab({ days, onToast, onBadgeCountChange }: EvalConsol
                             key={lbl}
                             type="button"
                             className={`cp-dev-btn cp-dev-eval-arb-btn${draft === lbl ? ` is-active is-${lbl.toLowerCase()}` : ''}`}
-                            onClick={() => setArbitrationChoice(item.verdict_id, lbl)}
+                            aria-pressed={draft === lbl}
+                            onClick={() => setArbitrationChoice(item.verdict_id, lbl, item.human_note)}
                           >
-                            {lbl}
+                            {statusLabel(lbl)}
                           </button>
                         ))}
                         <button
@@ -1429,7 +1442,7 @@ export function EvalConsoleTab({ days, onToast, onBadgeCountChange }: EvalConsol
                           className="cp-dev-btn"
                           onClick={() => void handleInspectCase(item.eval_case_id)}
                         >
-                          看原文
+                          查看详情（含评委意见）
                         </button>
                       </div>
 
@@ -1437,6 +1450,7 @@ export function EvalConsoleTab({ days, onToast, onBadgeCountChange }: EvalConsol
                         <input
                           type="text"
                           className="cp-dev-input"
+                          aria-label="人工复核备注"
                           placeholder="可选仲裁备注（如误判原因）…"
                           value={calDrafts[item.verdict_id].human_note}
                           onChange={(e) => setArbitrationNote(item.verdict_id, e.target.value)}

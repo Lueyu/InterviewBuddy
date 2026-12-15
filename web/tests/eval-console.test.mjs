@@ -678,7 +678,11 @@ test('DevTelemetryPage renders 5th eval tab and EvalConsoleTab handles redlines,
 
   // Submit 3-minute human arbitration and confirm Advisory clears when kappa >= 0.70
   const calCard = renderer.root.findByProps({ 'data-testid': 'eval-cal-item-901' });
-  const arbitrateBtn = calCard.find((el) => el.type === 'button' && el.children?.some?.((c) => c === 'REDLINE_FAIL'));
+  const beforeReview = collectText(calCard);
+  assert.match(beforeReview, /Explain fencing token/);
+  assert.match(beforeReview, /See \[KB-99\]/);
+  assert.doesNotMatch(beforeReview, /deepseek-v4-flash|Cited \[KB-99\]|REDLINE_FAIL/);
+  const arbitrateBtn = calCard.find((el) => el.type === 'button' && el.children?.includes('触碰红线'));
   await act(async () => {
     arbitrateBtn.props.onClick();
   });
@@ -690,6 +694,9 @@ test('DevTelemetryPage renders 5th eval tab and EvalConsoleTab handles redlines,
 
   const calCall = apiCalls.find((c) => c.u.includes('/ops/eval/calibration'));
   assert.ok(calCall);
+  const afterReview = collectText(renderer.root.findByProps({ 'data-testid': 'eval-cal-item-901' }));
+  assert.match(afterReview, /Cited \[KB-99\]/);
+  assert.match(afterReview, /评委判定为触碰红线/);
   const updatedBadge = renderer.root.findByProps({ 'data-testid': 'eval-judge-advisory-badge' });
   assert.ok(String(updatedBadge.children.join('')).includes('已校准'));
 

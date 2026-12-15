@@ -12,6 +12,7 @@ const statuses: Record<string, string> = {
   BUDGET_ABORTED: "已达预算上限", NEW: "待处理", RESOLVED: "已处理", DISMISSED: "已忽略", IN_PROGRESS: "处理中",
   TRIAGED: "已分诊", PROMOTED: "已纳入评测", NEEDS_REVIEW: "待复核",
   PENDING_APPROVAL: "等待确认", PENDING: "等待中", RUNNING: "运行中",
+  PASS: "通过", FAIL: "未通过", REDLINE_FAIL: "触碰红线",
   SUCCESS: "成功", FAILED: "失败", CANCELLED: "已取消", COMPLETED: "已完成",
   DRAFT: "草稿", CANARY_10: "灰度 10%", CANARY_30: "灰度 30%", DEV_ONLY: "开发者内测",
   FULL_100: "全量", SOAK: "观察中", KEEP: "保留", DISCARDED: "已放弃", ROLLED_BACK: "已回滚",

@@ -9,7 +9,7 @@ from fastapi import HTTPException
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.domains.eval.calibration import build_calibration_queue
+from app.domains.eval.calibration import build_calibration_queue, needs_review
 from app.models.eval import (
     EvalCaseResult,
     EvalDefectTicket,
@@ -113,7 +113,7 @@ def serialize_case_summary(row: EvalCaseResult) -> dict[str, Any]:
     }
 
 
-def serialize_verdict(row: EvalJudgeVerdict) -> dict[str, Any]:
+def serialize_verdict(row: EvalJudgeVerdict, *, run_advisory: bool = True) -> dict[str, Any]:
     return {
         "id": row.id,
         "eval_case_id": row.eval_case_id,
@@ -123,7 +123,7 @@ def serialize_verdict(row: EvalJudgeVerdict) -> dict[str, Any]:
         "verdict": row.verdict,
         "evidence_span": row.evidence_span,
         "failure_tag": row.failure_tag,
-        "advisory": bool(row.advisory),
+        "advisory": needs_review(row, run_advisory),
         "human_verdict": row.human_verdict,
         "human_note": row.human_note,
         "calibrated_by": row.calibrated_by,
@@ -189,7 +189,9 @@ async def get_eval_overview(
                 )
             ).all()
         )
-        calibration_queue = await build_calibration_queue(session, run_id=latest_run.run_id)
+        calibration_queue = await build_calibration_queue(
+            session, run_id=latest_run.run_id, run_advisory=latest_run.judge_advisory,
+        )
 
     serialized_tickets = [serialize_ticket(t) for t in tickets]
     redlines = [t for t in serialized_tickets if t["is_redline"]]
@@ -267,7 +269,7 @@ async def get_eval_run_detail(session: AsyncSession, *, run_id: str) -> dict[str
             )
         ).all()
     )
-    cal_queue = await build_calibration_queue(session, run_id=run_id)
+    cal_queue = await build_calibration_queue(session, run_id=run_id, run_advisory=run.judge_advisory)
     return {
         "run": serialize_run(run),
         "cases": [serialize_case_summary(c) for c in cases],
@@ -277,10 +279,16 @@ async def get_eval_run_detail(session: AsyncSession, *, run_id: str) -> dict[str
 
 
 async def get_eval_case_detail(session: AsyncSession, *, case_id: int) -> dict[str, Any]:
-    case = await session.get(EvalCaseResult, case_id)
-    if case is None:
+    result = await session.execute(
+        select(EvalCaseResult, EvalRun.judge_advisory)
+        .join(EvalRun, EvalRun.run_id == EvalCaseResult.run_id)
+        .where(EvalCaseResult.id == case_id)
+    )
+    row = result.one_or_none()
+    if row is None:
         raise HTTPException(404, detail={"code": "EVAL_CASE_NOT_FOUND", "case_id": case_id})
 
+    case, run_advisory = row
     verdicts = list(
         (
             await session.scalars(
@@ -295,7 +303,7 @@ async def get_eval_case_detail(session: AsyncSession, *, case_id: int) -> dict[s
         "trajectory_metrics": dict(case.trajectory_metrics or {}),
         "constraint_checks": dict(case.constraint_checks or {}),
         "judge_packet": dict(case.judge_packet or {}),
-        "judge_verdicts": [serialize_verdict(v) for v in verdicts],
+        "judge_verdicts": [serialize_verdict(v, run_advisory=run_advisory) for v in verdicts],
     }
 
 

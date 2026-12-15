@@ -233,6 +233,9 @@ export interface EvalCalibrationRequestItem {
 }
 
 export interface EvalCalibrationResponse {
+  case_count?: number;
+  minimum_cases?: number;
+  kappa_defined?: boolean;
   run_id: string;
   sample_size: number;
   observed_agreement: number;
