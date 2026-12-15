@@ -1146,7 +1146,7 @@ export default function Composer({
                 ? label("写下回答，再点发送…", "Write your answer…")
                 : activeSkills.length
                   ? label("补充要求，或直接发送…", "Add details or tap send…")
-                  : label("聊项目、贴 JD，或开口练习…", "Share a project or a job description…")
+                  : label("聊项目、贴 JD、练口述…", "Ask or paste a job ad…")
               : undefined) ||
             (mockMode?.active
               ? label(

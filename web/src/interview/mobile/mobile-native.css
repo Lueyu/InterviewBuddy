@@ -1150,6 +1150,22 @@
     max-height: min(112px, calc(var(--cp-visual-height, 100dvh) * 0.26));
   }
 
+  /* Use the space around a plain input for focus, leaving the toolbar on its own row. */
+  @media (pointer: coarse) {
+    .interview-app .ia-chat-workspace:not([data-split-exam="true"]) .ia-chat-composer-box:not(:has(> :not(input, textarea, .ia-composer-minimal-bar))) {
+      padding-block: 0 4px;
+      row-gap: 0;
+    }
+
+    .interview-app .ia-chat-composer--minimal .ia-composer-minimal-bar {
+      padding-top: 0;
+    }
+
+    .interview-app.interview-app .ia-chat .ia-chat-composer .ia-chat-composer-box textarea.ia-composer-input {
+      padding-block: 9px;
+    }
+  }
+
   /* The selected skill and its form fields must remain reachable with a keyboard up. */
   .interview-app .cp-composer-skill-strip,
   .interview-app .cp-composer-context-chips {
@@ -1265,6 +1281,10 @@
 
     .interview-app.interview-app .ia-chat .ia-chat-composer .ia-chat-composer-box textarea.ia-composer-input {
       max-height: 52px;
+    }
+
+    .interview-app.interview-app .ia-chat .ia-chat-composer .ia-chat-composer-box textarea.ia-composer-input:not(:placeholder-shown) {
+      padding-block: 4px;
     }
   }
 

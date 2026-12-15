@@ -2294,8 +2294,7 @@
   min-width: 0;
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 3px 10px;
+  gap: 2px 4px;
   flex-wrap: wrap;
   padding-top: 4px;
   margin-top: 6px;
@@ -2387,6 +2386,7 @@
 }
 
 .ia-minimal-reply-footer .ia-minimal-reply-meta {
+  margin-inline-start: auto;
   min-width: 0;
   font-size: .75rem;
   line-height: 1.4;
@@ -2412,9 +2412,9 @@
 }
 
 @container reply (max-width: 44rem) {
+  /* Let the model share the last line with feedback when it fits. */
   .ia-minimal-reply-actions {
-    width: 100%;
-    gap: 2px 3px;
+    display: contents;
   }
 
   .ia-chat .ia-minimal-reply-actions :is(button.ia-minimal-action-btn, .ia-chat-note > button, .ia-chat-note > a) {
@@ -2441,6 +2441,26 @@
 
   .ia-minimal-reply-actions > button.ia-minimal-action-btn > svg {
     display: none;
+  }
+}
+
+@media (pointer: coarse) {
+  .ia-chat-composer--minimal .ia-chat-composer-box {
+    padding-block: 3px 6px;
+    row-gap: 2px;
+  }
+
+  .ia-chat .ia-minimal-reply-footer :is(button.ia-minimal-action-btn, .ia-chat-note > button, .ia-chat-note > a, button.ia-minimal-reply-meta),
+  .ia-chat button:is(.ia-composer-toolbar-pill, .cp-model-picker-btn, .cp-hero-prep-capsule, .ib-v5-skill-pill),
+  .ia-chat .cp-cfg-card__link {
+    min-height: 44px;
+    min-width: 44px;
+  }
+
+  .ia-chat .ia-chat-composer .ia-chat-composer-box textarea.ia-composer-input {
+    min-height: 44px;
+    padding-block: 9px;
+    font-size: max(1rem, 16px);
   }
 }
 
@@ -6036,6 +6056,7 @@
 
 .cp-cfg-card__link,
 .cp-cfg-card__cta {
+  min-height: 28px;
   font-size: 12px;
   font-weight: 500;
   color: var(--accent, #2563eb);
