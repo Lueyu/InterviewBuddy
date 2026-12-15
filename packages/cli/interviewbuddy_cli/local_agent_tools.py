@@ -552,7 +552,7 @@ async def _tool_code_read_skeletons(ctx: LocalAgentContext, params: Mapping[str,
     if not safe_paths:
         return {"ok": False, "error_code": "NO_ALLOWED_PATHS", "message": "No valid non-blocked paths provided."}
     res = await asyncio.to_thread(
-        lambda: LocalRepoSourceProvider(repo_root, allow_excerpts=True).read_skeletons(safe_paths)
+        lambda: LocalRepoSourceProvider(repo_root, allow_excerpts=True).read_skeletons(paths=safe_paths)
     )
     return scrub_outbound_payload({"ok": True, "repo": repo_root.name, "skeletons": res.get("skeletons") or []})
 
