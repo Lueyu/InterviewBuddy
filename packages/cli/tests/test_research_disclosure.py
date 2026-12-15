@@ -19,6 +19,21 @@ def test_multiline_prose_cannot_bypass_the_copy_check_when_slices_start_mid_bloc
         assert "LakeNine" not in sources.prose("该实现面向 LakeNine 客户。")
 
 
+def test_project_terms_and_declared_fields_remain_readable_without_exposing_values():
+    sources = ResearchSources()
+    sources.observe({"repo": "sample-lru", "slices": [{
+        "path": "src/storage.py", "found": True, "start_line": 1,
+        "content": '1: """Bounded LRU cache."""\n2: class Index:\n3:     def __init__(self):\n'
+                   '4:         self.members = set()\n5:         self.limit = 12536\n'
+                   '6:         self.name = "LakeNine"\n7:         # LRU',
+    }]}, 6000)
+    text = "这个 LRU 的 members 受 limit 限制。"
+    assert sources.prose(text) == text
+    assert not sources.prose("self.limit = 12536")
+    assert not sources.prose("LakeNine")
+    assert not sources.prose("self.members = set()")
+
+
 def test_copy_check_preserves_observed_references_without_permitting_raw_statements():
     sources = ResearchSources()
     sources.observe({"slices": [{

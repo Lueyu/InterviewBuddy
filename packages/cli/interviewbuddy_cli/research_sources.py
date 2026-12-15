@@ -28,6 +28,7 @@ class ResearchSources:
     def __init__(self) -> None:
         self._spans: dict[int, set[str]] = {}
         self._paths: set[str] = set()
+        self._repo_terms: set[str] = set()
         self._names = set(keyword.kwlist) | set(dir(builtins))
 
     def _index(self, text: str) -> None:
@@ -52,6 +53,9 @@ class ResearchSources:
         for node in ast.walk(module):
             if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
                 self._names.add(node.name)
+            elif (isinstance(node, ast.Attribute) and isinstance(node.ctx, ast.Store)
+                  and isinstance(node.value, ast.Name) and node.value.id in {"self", "cls"}):
+                self._names.update((node.attr, f"{node.value.id}.{node.attr}"))
             elif isinstance(node, (ast.Import, ast.ImportFrom)):
                 if isinstance(node, ast.ImportFrom) and node.module:
                     self._names.add(node.module)
@@ -59,6 +63,10 @@ class ResearchSources:
 
     def observe(self, result: Mapping[str, Any], limit: int) -> None:
         """Only exact paths and symbol names from structural observations are references."""
+        # The repository name already appears on the card. Keep its individual
+        # terms readable in prose without allowing a quoted value or a statement.
+        self._repo_terms.update(re.findall(r"[a-z0-9]+", str(result.get("repo") or "").casefold()))
+
         def passages() -> Iterator[str]:
             for item in result.get("slices", ()):
                 if item.get("found"):
@@ -88,7 +96,8 @@ class ResearchSources:
                     break
 
     def _reference(self, text: str) -> bool:
-        return text in self._names or all(part in self._names for part in text.split("."))
+        return (text in self._names or text.casefold() in self._repo_terms
+                or all(part in self._names for part in text.split(".")))
 
     def prose(self, value: Any) -> str:
         """Mask copied spans, leaving citations and independently worded analysis intact."""
