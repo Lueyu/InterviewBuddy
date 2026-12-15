@@ -540,6 +540,31 @@ test("translate only cited memory categories in prose, including compact code la
   assert.equal(chatModel.presentReply("CareerGoal 记忆", [], false), "CareerGoal 记忆");
 });
 
+test("backed memory source lines show readable labels without changing technical examples", () => {
+  const rows = [{ id: 28, kind: "user_memory", text: '{"type":"CareerGoal"}' }];
+  const display = (s, en = false) => chatModel.presentReply(s, rows, en);
+  const sample = "- 依据来源：CareerGoal（类型：职业目标）个人自述，已确认。";
+  assert.equal(display(sample), "- 依据来源：求职目标（类型：职业目标）个人自述，已确认。");
+  assert.equal(display("**来源：** `CareerGoal`，已确认。"), "**来源：** 求职目标，已确认。");
+  assert.equal(display("证据来源：**CareerGoal**。"), "证据来源：**求职目标**。");
+  assert.equal(display("Memory source: CareerGoal (type: goal).", true), "Memory source: Career goal (type: goal).");
+  assert.equal(display("Source: `CareerGoal`.", true), "Source: Career goal.");
+  assert.equal(chatModel.presentReply(sample, [], false), sample);
+  for (const literal of [
+    "依据来源：ProjectIssue（类型：项目风险）", "依据来源：CareerGoal.ts", "Source: CareerGoal()", "来源：CareerGoal/README.md",
+    "来源：CareerGoal::identifier", "来源：CareerGoal.prototype", "代码来源：CareerGoal", "DataSource: CareerGoal",
+    "Source: CareerGoal(profile)", "来源：CareerGoal(id, name)", "来源：CareerGoal [示例](./demo)",
+    "来源：CareerGoal (id, name)", "来源：`CareerGoal` (id, name)", "来源：CareerGoal (input)",
+    "Source: CareerGoal(type = profile)", "来源：`CareerGoal` (type = profile)",
+    "Source: CareerGoal(confirmed)", "Source: CareerGoal(type)", "来源：CareerGoal(type == other)",
+    "Source: CareerGoal (confirmed)", "来源：CareerGoal(type := val)", "来源：CareerGoal(type::id)",
+    "参数 `kind` 的依据来源：CareerGoal。", "字段 `source`，来源：`CareerGoal`。",
+    "```txt\n依据来源：CareerGoal\n```",
+    "来源：`CareerGoal`，请向 `type` 原样传入。", "Source: CareerGoal (pass the string verbatim).",
+    "参看 [来源：CareerGoal](./guide)", "来源：CareerGoal = 1",
+  ]) assert.equal(display(literal), literal);
+});
+
 test("localize confirmed memory titles and attributed counts, keeping identifiers in code", () => {
   const source = (id, type) => ({ kind: "user_memory", id, text: JSON.stringify({ type }) });
   const sources = [source(26, "CareerGoal"), source(7, "ProjectDecision"), source(5, "ProjectDecision")];

@@ -1150,7 +1150,11 @@ export function presentReply(
   const citedCategory = (token: string, before: string, after: string) => {
     if (!citedTypes.has(token)) return "";
     const prefix = before.slice(-64);
-    const isLabel = /(?:记忆(?:类型|分类|类别)|\bmemory (?:category|type))[\s:：*·-]*$/i.test(prefix)
+    // The assistant may use the cited category as a source heading. A file,
+    // qualified identifier or call after the same prefix is still literal.
+    const sourceHeading = /(?:^|[\s，。；：|>*-])(?:依据来源|证据来源|记忆来源|资料来源|参考来源|来源|依据|(?:memory )?source|evidence)[ \t*]*[:：·][ \t*]*$/i.test(prefix)
+      && /^\**[ \t]*(?:$|[\n\r，。；、,;|）)]|\.(?:\s|$)|（已确认）|[（(][ \t]*(?:类型|type)[ \t]*[:：](?![=:]))/i.test(after);
+    const isLabel = sourceHeading || /(?:记忆(?:类型|分类|类别)|\bmemory (?:category|type))[\s:：*·-]*$/i.test(prefix)
       || /(?:已确认的?记忆|\bconfirmed memory)[ \t]*(?:[·:：-]|[（(]类型)[ \t*]*$/i.test(prefix)
       || /^[* \t]*(?:记忆|类记忆|\bmemor(?:y|ies)\b)/i.test(after)
       || (/[一二两三四五六七八九十\d]+条[ \t*]*$/.test(prefix) && /^[* \t]*(?:属于|来自|源自)/.test(after));
