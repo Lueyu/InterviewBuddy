@@ -576,16 +576,16 @@ export default function InterviewSettings() {
         <h1>{label("设置", "Settings")}</h1>
         <p>
           {label(
-            "配置模型、配对本地设备，管理界面偏好与账号安全。",
-            "Configure models, pair local devices, and manage appearance and account security.",
+            "管理模型、设备、外观和账号安全。",
+            "Models, devices, appearance and account security.",
           )}
         </p>
         <div className="ib-v5-pill-strip">
           <Link to="/plugins" className="ia-secondary" data-testid="settings-plugins-link">
-            {label("能力包与本地设备管控台 →", "Packs & Local Devices Console →")}
+            {label("能力包与设备 →", "Packs & devices →")}
           </Link>
           <Link to="/twin" className="ia-secondary" data-testid="settings-twin-link">
-            {label("分身眼中的你 · 数字分身 & JD 战场 →", "Digital Twin & JD Battleground →")}
+            {label("备战档案与 JD →", "Profile & job fit →")}
           </Link>
         </div>
       </header>

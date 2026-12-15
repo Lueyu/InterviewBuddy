@@ -2652,20 +2652,6 @@
     font-size: 11px;
   }
 
-  .ia-settings {
-    width: calc(100% - 20px);
-    padding-top: 12px;
-    gap: 12px;
-  }
-
-  .ia-settings-heading h1 {
-    font-size: 21px;
-  }
-
-  .ia-settings-heading p {
-    font-size: 13px;
-  }
-
   .ia-settings-card-head {
     flex-wrap: wrap;
   }

@@ -32,6 +32,8 @@
   --cp-page-title-size: clamp(1.0625rem, .8125rem + 1.35vw, 1.375rem);
   --cp-section-title-size: clamp(.9375rem, .75rem + .95vw, 1.125rem);
   --cp-page-gutter: clamp(.75rem, 3.5vw, 1.25rem);
+  --cp-page-right: max(var(--cp-page-gutter), env(safe-area-inset-right, 0px));
+  --cp-page-left: max(var(--cp-page-gutter), env(safe-area-inset-left, 0px));
 
   /* Canonical v3 Warm Xuan-Paper Day Aliases (100% Opaque) */
   --bg-paper: #f6f3ec;

@@ -294,7 +294,7 @@ export function LocalModelSetupPanel({
       ready: false,
       text: isEn
         ? "No model configured yet — pick a provider, paste your API key, and click Test & Enable."
-        : "尚未配置个人模型 · 选一家服务商，粘入 Key 后一键测试即可开始面试",
+        : "尚未配置个人模型。选择服务商，填入密钥并测试。",
       source: "none" as const,
     };
   }, [vault.llm, edgeModels, serverModels, isEn, modelsQuery.isPending, remote]);
