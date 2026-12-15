@@ -276,7 +276,10 @@ test("InterviewShell mobile Quick Tools sheet omits workspace switcher/demo and 
     assert.equal(view.root.findAllByProps({ "data-testid": "mobile-quick-switch-demo" }).length, 0);
     assert.ok(view.root.findByProps({ "data-testid": "mobile-more-tts" }));
     assert.ok(view.root.findByProps({ "data-testid": "mobile-more-settings" }));
-    assert.ok(view.root.findByProps({ "data-testid": "mobile-more-edge" }));
+    const edgeEntry = view.root.findByProps({ "data-testid": "mobile-more-edge" });
+    assert.equal(edgeEntry.findAllByProps({ className: "cp-m-more-tag" }).length, 0,
+      "The shortcut has no sync receipt. Only show device state in the live status sheet.");
+    assert.doesNotMatch(JSON.stringify(view.toJSON()), /云端已同步|Cloud synced/i);
     assert.ok(view.root.findByProps({ "data-testid": "mobile-more-feedback" }));
   } finally {
     env.cleanup();

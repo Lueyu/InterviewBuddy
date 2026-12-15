@@ -357,6 +357,11 @@ test("IB-32: 5-item sidebar, /plugins active match, mobile /twin title != podcas
       await router.navigate("/twin");
     });
     assert.equal(env.doc.title, "Prep Dossier · InterviewBuddy");
+    assert.equal(textContent(view.root.findByProps({ className: "ia-location" })).trim(), "Dossier");
+    await act(async () => { await router.navigate("/settings"); });
+    assert.equal(env.doc.title, "Settings & Devices · InterviewBuddy");
+    assert.equal(textContent(view.root.findByProps({ className: "ia-location" })).trim(), "Settings");
+    await act(async () => { await router.navigate("/twin"); });
     assert.equal(
       view.root.findByProps({ "data-testid": "mobile-topbar-settings-btn" }).props["aria-label"],
       "Settings",

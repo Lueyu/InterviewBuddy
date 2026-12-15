@@ -159,14 +159,13 @@ export function matchSidebarDestinationIndex(pathname: string): number {
   return idx;
 }
 
-export function resolveRouteTitle(pathname: string, english: boolean): string {
+export function resolveRouteTitle(pathname: string, english: boolean, mobile = false): string {
   if (pathname === "/plugins" || pathname.startsWith("/plugins/")) {
+    if (mobile) return english ? "Plugins" : "本地插件";
     return english ? "Plugins & Local Devices" : "插件与本地设备";
   }
-  if (pathname === "/settings" || pathname.startsWith("/settings/")) {
-    return english ? "Settings & Devices" : "设置与设备";
-  }
   if (pathname === "/dev/telemetry" || pathname.startsWith("/dev/telemetry/")) {
+    if (mobile) return english ? "Developer" : "开发者";
     return english ? "Developer Console" : "开发者控制台";
   }
   if (pathname === "/onboarding" || pathname.startsWith("/onboarding/")) {
@@ -175,6 +174,7 @@ export function resolveRouteTitle(pathname: string, english: boolean): string {
   const idx = matchSidebarDestinationIndex(pathname);
   if (idx >= 0) {
     const dest = SIDEBAR_NAV_DESTINATIONS[idx];
+    if (english && mobile) return dest.mobileEn;
     return english ? dest.en : dest.zh;
   }
   return english ? "Companion" : "伴学对话";

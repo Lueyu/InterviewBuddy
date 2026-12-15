@@ -152,7 +152,7 @@ export function EdgePairingDrawer({
                   )
                 : label(
                     "仍可用题库、播客和已有项目摘要练习。如需更新本机仓库，请在电脑终端启动连接。",
-                    "All mobile drills, quick tests, and podcasts run via cloud sync. To scan a private repo or refresh project summaries, run the CLI locally on your computer.",
+                    "You can use questions, podcasts and existing project summaries. To refresh a local repository, reconnect from your computer.",
                   )}
             </p>
             <p className="ib-v33-mob-edge-desc" data-testid="mobile-edge-last-sync">
@@ -634,6 +634,7 @@ export function EdgeStatusCapsule({
           type="button"
           className={`ib-v5-edge-capsule ${isDemo ? "is-demo" : isOnline ? "is-online" : "is-offline"}`}
           data-testid="edge-status-capsule"
+          aria-label={isMobile && isOnline ? label("本地电脑在线", "PC online") : undefined}
           data-status={isDemo ? "demo" : isOnline ? "online" : "offline"}
           onClick={() => setDrawerOpen(true)}
           title={
@@ -651,12 +652,13 @@ export function EdgeStatusCapsule({
           }
         >
           <span className="ib-v5-edge-dot" aria-hidden="true" />
+          {isMobile && isOnline && <Icon name="terminal" size={16} className="cp-m-edge-terminal" />}
           <span>
             {isDemo
               ? label("只读 Demo", "Read-Only Demo")
               : isOnline
                 ? isMobile
-                  ? label("电脑在线", "Desktop On")
+                  ? label("电脑在线", "PC online")
                   : label("本地电脑在线", "Local Computer Online")
                 : label("本地电脑未连接", "Local Computer Offline")}
           </span>

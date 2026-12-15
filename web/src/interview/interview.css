@@ -1074,9 +1074,9 @@
 
 .ia-settings-nav-label {
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
 }
 
 .ia-settings-content {
@@ -1519,12 +1519,6 @@
     font-size: .8125rem;
     line-height: 1.35;
     text-align: center;
-  }
-
-  .ia-settings-nav-label {
-    white-space: normal;
-    overflow-wrap: anywhere;
-    text-wrap: balance;
   }
 }
 

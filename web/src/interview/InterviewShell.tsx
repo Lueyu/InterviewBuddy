@@ -313,7 +313,7 @@ function InterviewShellInner() {
 
   const matchedHubIdx = matchDestinationIndex(location.pathname);
   const page = matchedHubIdx >= 0 ? SIDEBAR_NAV_DESTINATIONS[matchedHubIdx] : undefined;
-  const currentTitle = resolveRouteTitle(location.pathname, english);
+  const currentTitle = resolveRouteTitle(location.pathname, english, isMobile);
   const stageRef = useRef<HTMLElement>(null);
   const settingsTab = location.pathname === "/settings" ? new URLSearchParams(location.search).get("tab") : null;
 
@@ -1250,7 +1250,6 @@ function InterviewShellInner() {
                 <span>{label("电脑端代码协同（可选）", "Desktop code sync (optional)")}</span>
               </span>
               <span className="cp-m-more-row-right">
-                <span className="cp-m-more-tag">{label("云端已同步", "Cloud synced")}</span>
                 <Icon name="chevron-right" size={15} />
               </span>
             </button>
