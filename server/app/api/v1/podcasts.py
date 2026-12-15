@@ -106,15 +106,17 @@ async def synthesize_commute_episode(
     try:
         if body.confirm_save_question != (body.preview is not None):
             raise InvalidPreview
+        queued_audio: list[int] = []
         out = await synthesize_commute_podcast_handler(
             session,
             {"workspace_id": ws.id},
             CommutePodcastSynthesizeArgs(**body.model_dump(exclude={"preview", "duration_minutes"})),
             preview=body.preview,
+            queued_audio=queued_audio,
         )
     except InvalidPreview:
         raise HTTPException(409, detail="预览已过期或内容有变。请重新生成并核对讲稿后再保存。") from None
-    await session.commit()
+    await jobs.commit_queued(session, ws.id, queued_audio, EpisodeStatus.SYNTHESIZING)
     response.headers.update(PRIVATE_HEADERS)
     return out
 

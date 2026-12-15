@@ -134,6 +134,47 @@ async def test_browser_synthesis_gets_only_tts_and_is_idempotent(db_session, tes
 
 
 @pytest.mark.asyncio
+async def test_commute_confirmation_preclaims_browser_audio_once(db_session, test_workspace, content, monkeypatch):
+    from app.platform import tts
+
+    monkeypatch.setattr(tts, "resolve_workspace_tts_config", resolve_workspace_tts_config)
+    configured = []
+    started, release = asyncio.Event(), asyncio.Event()
+
+    async def synthesize(script, *, cfg):
+        bundle = get_request_local_byok()
+        configured.append((bundle.llm is None, cfg["source"], cfg["api_key"] == "speech-only", script))
+        started.set()
+        await release.wait()
+        return b"ID3", 5.0
+
+    monkeypatch.setattr(content, "synthesize_mp3", synthesize)
+    async with client(test_workspace) as api:
+        payload = {"tts": {"api_key": "speech-only", "provider": "custom"}}
+        api.headers[LOCAL_BYOK_HEADER.decode()] = base64.b64encode(json.dumps(payload).encode()).decode()
+        request = {"topic": "跨设备复盘消息边界"}
+        response = await api.post(f"{ROOT}/commute", json=request)
+        assert response.status_code == 200
+        draft = response.json()
+        assert draft["requires_bank_confirmation"] and draft["degraded"]
+        request.update(confirm_save_question=True, preview={k: draft[k] for k in ("title", "script", "draft_receipt")})
+        try:
+            response = await api.post(f"{ROOT}/commute", json=request)
+            assert response.status_code == 200 and response.json()["status"] == "synthesizing"
+            assert jobs._active, "The durable worker cannot access browser-local voice settings"
+            await asyncio.wait_for(started.wait(), 10)
+            retried = await api.post(f"{ROOT}/commute", json=request)
+            assert retried.status_code == 200 and retried.json()["episode_id"] == response.json()["episode_id"]
+        finally:
+            release.set()
+            await asyncio.wait_for(asyncio.gather(*jobs._active), 10)
+        ep = (await library(api))["episodes"][0]
+        assert ep["status"] == "ready" and not ep["error"]
+        assert "speech-only" not in json.dumps(ep)
+        assert configured == [(True, "local_byok", True, draft["script"])]
+
+
+@pytest.mark.asyncio
 async def test_shutdown_cancels_but_does_not_release_browser_lease(db_session, test_workspace, content, monkeypatch):
     item = await question(db_session, test_workspace)
     started, cancelled = asyncio.Event(), asyncio.Event()

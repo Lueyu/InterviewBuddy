@@ -488,11 +488,10 @@ function LibraryHome() {
               : `已保存《${resolvedTitle}》，当前为云端可播状态（尚未缓存至本机离线）。`,
           );
         } else {
-          setPodcastStatus(
-            english
-              ? `Saved script draft "${resolvedTitle}" (audio not synthesized yet; TTS is unconfigured). Transcript only.`
-              : `已保存讲稿草稿《${resolvedTitle}》（未配置语音服务，音频未合成，仅支持阅读逐字稿）。`,
-          );
+          const audio = res.audio_status === "audio_config_unavailable"
+            ? text("语音服务暂不可用，可以阅读逐字稿。", "Audio service unavailable. You can read the transcript.")
+            : tierStatusExplanation(tierMeta, Boolean(res.tts_configured), english);
+          setPodcastStatus(text(`已保存讲稿草稿《${resolvedTitle}》。${audio}`, `Saved script draft “${resolvedTitle}”. ${audio}`));
         }
         if (queryClient) {
           invalidateTwinAndLibrary(queryClient);

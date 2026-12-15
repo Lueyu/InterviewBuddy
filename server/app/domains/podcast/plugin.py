@@ -21,6 +21,7 @@ from app.domains.podcast.preview import (
 from app.models import Evidence, LearningTask, MemoryItem, ProjectCard, Question
 from app.models.podcast import EpisodeStatus, PodcastEpisode, PodcastLanguage, PodcastSource
 from app.models.question import SOURCE_PRIVATE
+from app.platform.auth.secret_storage import SecretStorageError
 
 
 class CommutePodcastItemModel(BaseModel):
@@ -157,6 +158,7 @@ async def synthesize_commute_podcast_handler(
     params: CommutePodcastSynthesizeArgs,
     *,
     preview: CommutePreview | None = None,
+    queued_audio: list[int] | None = None,
 ) -> dict[str, Any]:
     """Synthesize a single-host or dual-host commute podcast episode from weak topics or missed questions."""
     ws_id = _ws_id(ctx)
@@ -192,8 +194,9 @@ async def synthesize_commute_podcast_handler(
         )
 
     tts_configured = False
-    store_available = False
+    audio_status = "tts_unconfigured"
     try:
+        from app.platform.runtime.local_byok import resolve_local_byok_tts
         from app.platform.storage import get_object_store
         from app.platform.tts import resolve_workspace_tts_config
 
@@ -201,11 +204,15 @@ async def synthesize_commute_podcast_handler(
         tts_configured = bool(str(tts_cfg.get("api_key") or "").strip())
         if tts_configured:
             get_object_store()
-            store_available = True
-    except Exception:
-        store_available = False
+            # A durable worker cannot recover browser credentials once the request ends.
+            if tts_cfg.get("source") == "local_byok" and (queued_audio is None or not resolve_local_byok_tts()):
+                audio_status = "manual_synthesis_required"
+            else:
+                audio_status = "synthesizing"
+    except (RuntimeError, ValueError, SecretStorageError):
+        audio_status = "audio_config_unavailable"
 
-    can_auto_synthesize = tts_configured and store_available
+    can_auto_synthesize = audio_status == "synthesizing"
     if q_row is None and not params.confirm_save_question:
         return {
             "ok": True,
@@ -221,7 +228,7 @@ async def synthesize_commute_podcast_handler(
             "language": lang,
             "status": EpisodeStatus.DRAFT,
             "tts_configured": tts_configured,
-            "audio_status": "draft_preview" if can_auto_synthesize else "tts_unconfigured",
+            "audio_status": "draft_preview" if can_auto_synthesize else audio_status,
             "offline_cached": False,
             "script_preview": script_text[:360],
             "script": script_text,
@@ -275,7 +282,6 @@ async def synthesize_commute_podcast_handler(
         select(PodcastEpisode).where(PodcastEpisode.source_id == src.id, PodcastEpisode.part == 1)
     )
     next_status = EpisodeStatus.SYNTHESIZING if can_auto_synthesize else EpisodeStatus.DRAFT
-    audio_status = "synthesizing" if can_auto_synthesize else "tts_unconfigured"
 
     tts_meta = {
         "host_mode": params.host_mode,
@@ -295,10 +301,14 @@ async def synthesize_commute_podcast_handler(
         )
         session.add(ep)
         await session.flush()
+        if can_auto_synthesize and queued_audio is not None:
+            queued_audio.append(ep.id)
     else:
         ep = existing_ep
-        if ep.status != EpisodeStatus.READY and can_auto_synthesize:
+        if ep.status == EpisodeStatus.DRAFT and can_auto_synthesize:
             ep.status = EpisodeStatus.SYNTHESIZING
+            if queued_audio is not None:
+                queued_audio.append(ep.id)
         if ep.status == EpisodeStatus.READY:
             audio_status = "playable"
         elif ep.status == EpisodeStatus.AUDIO_FAILED:
