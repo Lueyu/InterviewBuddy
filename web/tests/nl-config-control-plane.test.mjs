@@ -6,7 +6,40 @@ import { act, create } from "react-test-renderer";
 import { MemoryRouter } from "react-router-dom";
 import { api } from "../src/api/client.ts";
 import { PolicyDecisionCard } from "../src/interview/chat/PolicyDecisionCard.tsx";
-import { applyClientEffects, detectDirectUploadIntent } from "../src/interview/chat/clientEffects.ts";
+import { applyClientEffects, completedLiveReply, detectDirectUploadIntent, isSafeInternalRoute } from "../src/interview/chat/clientEffects.ts";
+
+test("only a reply requested here can apply client effects, including after the first send changes route", () => {
+  const turn = { sessionId: 7, requestId: "fresh" };
+  const reply = { role: "assistant", request_id: "fresh", status: "completed", attempt: 1,
+    client_effects: [{ type: "navigate", target: "/settings?tab=devices" }] };
+  assert.equal(completedLiveReply(undefined, 7, [reply]), undefined);
+  assert.equal(completedLiveReply(turn, 9, [reply]), undefined);
+  assert.equal(completedLiveReply(turn, 7, [{ ...reply, request_id: "old" }]), undefined);
+  assert.equal(completedLiveReply(turn, 7, [reply, { role: "user" }]), undefined);
+  assert.equal(completedLiveReply(turn, 7, [{ ...reply, status: "generating" }]), undefined);
+  assert.equal(completedLiveReply(turn, 7, [reply]), reply);
+  const retry = { ...turn, afterAttempt: 1 };
+  assert.equal(completedLiveReply(retry, 7, [reply]), undefined);
+  assert.equal(completedLiveReply(retry, 7, [{ ...reply, attempt: 2 }]).attempt, 2);
+  for (const invalid of ["//outside", "/\\outside", "/\n/outside", "bad", null]) {
+    assert.equal(isSafeInternalRoute(invalid), false);
+  }
+  assert.equal(isSafeInternalRoute("/settings?tab=devices"), true);
+});
+
+test("a settings recovery card is a readable link without raw route jargon", async () => {
+  let view;
+  await act(async () => {
+    view = create(h(MemoryRouter, null, h(PolicyDecisionCard, { card: {
+      card_kind: "status_card", reason_code: "NAVIGATE_READY", risk_tier: "T0",
+      ui_navigate: "/settings?tab=devices", message: "前往页面 /settings?tab=devices",
+    } })));
+  });
+  assert.equal(view.root.findByType("a").props.href, "/settings?tab=devices");
+  assert.match(view.root.findByType("h4").children.join(""), /设置与设备|Settings & Devices/);
+  assert.equal(view.root.findAllByType("p").length, 0);
+  await act(async () => view.unmount());
+});
 
 function setupEnv(t) {
   const prev = {

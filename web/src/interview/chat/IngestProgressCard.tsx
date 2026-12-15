@@ -4,6 +4,7 @@ import { requireProjectReceipt } from "../kit/safeMaterialUpload";
 import { api, normalizeError } from "../../api/client";
 import { useLocale } from "../../i18n";
 import type { ClientEffect } from "./model";
+import { isSafeInternalRoute } from "./clientEffects";
 
 export type IngestProgressStage =
   | "analyzing_url"
@@ -107,10 +108,6 @@ function safeExternalHttpUrl(raw: string | null | undefined): string | null {
   if (typeof raw !== "string") return null;
   const trimmed = raw.trim();
   return /^https?:\/\//i.test(trimmed) ? trimmed : null;
-}
-
-function isSafeInternalRoute(route: string | null | undefined): route is string {
-  return typeof route === "string" && route.startsWith("/") && !route.startsWith("//");
 }
 
 function resolveExtensionId(explicit?: string | null): string {

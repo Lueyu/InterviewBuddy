@@ -27,7 +27,7 @@ import { useOptionalInterviewAppearance } from "../appearance";
 import { setTactileSoundEnabled } from "../kit/tactileFeedback";
 import { PolicyDecisionCard } from "./PolicyDecisionCard";
 import { uploadProjectMaterial } from "../kit/safeMaterialUpload";
-import { applyClientEffects, detectDirectUploadIntent } from "./clientEffects";
+import { applyClientEffects, completedLiveReply, detectDirectUploadIntent, type LiveTurn } from "./clientEffects";
 import { useScrollbarGutter } from "../../lib/useScrollbarGutter";
 import { ErrorNotice, type ErrorLike } from "../kit/ErrorNotice";
 import { Icon as KitIcon } from "../kit/Icon";
@@ -268,8 +268,9 @@ function AnswerQuestion({
 function Conversation({
   sessionId,
   invalidId,
+  liveTurn,
   renderExamConfig,
-}: Props & { sessionId?: number; invalidId: boolean }) {
+}: Props & { sessionId?: number; invalidId: boolean; liveTurn: { current: LiveTurn | undefined } }) {
   const t = useT();
   const locale = useLocale();
   const { isOwner, isDeveloper, accountTier, activeWorkspace, switchWorkspace, refreshSession } = useWorkspaceSession();
@@ -408,11 +409,11 @@ function Conversation({
   }
 
   useEffect(() => {
-    for (const m of messages) {
-      if (m.role !== "assistant" || m.status !== "completed" || !m.client_effects?.length) continue;
-      dispatchChatClientEffects(m.client_effects, `msg:${m.id}`);
-    }
-  }, [messages]);
+    const reply = completedLiveReply(liveTurn.current, sessionId, messages);
+    if (!reply) return;
+    liveTurn.current = undefined;
+    if (reply.client_effects?.length) dispatchChatClientEffects(reply.client_effects, `msg:${reply.id}:${reply.attempt}`);
+  }, [liveTurn, messages, sessionId]);
 
   useEffect(() => {
     for (let i = messages.length - 1; i >= 0; i -= 1) {
@@ -1329,6 +1330,7 @@ function Conversation({
         ? pendingSend.current.requestId
         : crypto.randomUUID();
     pendingSend.current = { signature, requestId };
+    liveTurn.current = { sessionId: id, requestId };
     await api.post(sessionPath(id) + "/messages", { ...body, request_id: requestId });
     pendingSend.current = undefined;
   }
@@ -1792,7 +1794,9 @@ function Conversation({
               form.set("skill_params", JSON.stringify(mergedParams));
             }
           }
-          form.set("request_id", crypto.randomUUID());
+          const requestId = crypto.randomUUID();
+          form.set("request_id", requestId);
+          liveTurn.current = { sessionId: id, requestId };
           const res = await api.upload<{ import_staging?: ImportStagingState | null; import_pending?: boolean }>(
             sessionPath(id) + "/import-materials",
             form,
@@ -2014,6 +2018,9 @@ function Conversation({
 
   async function changeReply(message: Message, operation: "interrupt" | "retry") {
     if (!sessionId) return;
+    liveTurn.current = operation === "retry"
+      ? { sessionId, requestId: message.request_id, afterAttempt: message.attempt }
+      : undefined;
     try {
       track(operation === "interrupt" ? "chat.stop_stream" : "chat.regenerate", undefined, {
         message_id: message.id,
@@ -3852,10 +3859,15 @@ function Conversation({
 export default function ChatWorkspace(props: Props) {
   const { sessionId: raw } = useParams();
   const sessionId = positiveId(raw);
+  const liveTurn = useRef<LiveTurn>();
+  useEffect(() => {
+    if (liveTurn.current?.sessionId !== sessionId) liveTurn.current = undefined;
+  }, [sessionId]);
   return (
     <Conversation
       key={getWorkspace() + ":" + (raw ?? "new")}
       {...props}
+      liveTurn={liveTurn}
       sessionId={sessionId}
       invalidId={!!raw && !sessionId}
     />

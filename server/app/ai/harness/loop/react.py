@@ -497,6 +497,11 @@ async def run_bounded_react_loop(
         trajectory_capture.final_text = final_text
         trajectory_capture.total_tokens = total_tokens
 
+    # A recovery link must not take the user away from the failure explanation.
+    # The navigation card is still actionable. Keep any other successful effects.
+    if any(step.status == "error" for step in steps):
+        client_effects = [effect for effect in client_effects if effect.get("type") != "navigate"]
+
     return BoundedReActOutcome(
         final_result=current_result,
         final_text=final_text,

@@ -2123,3 +2123,41 @@ async def test_source_denial_gates_only_the_same_explicit_repository_in_one_batc
         assert "没有新源码证据" in skipped["recovery_hint"]
         assert result.steps[1].side_effect_level == "POLICY_GATE"
         assert result.steps[1].status == "error"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("blocked", [True, False])
+async def test_recovery_navigation_keeps_the_link_without_leaving_the_answer(blocked):
+    from app.ai.harness.loop.react_helpers import ReActStepRecord
+
+    target = "/settings?tab=devices"
+    card = {"card_kind": "status_card", "ui_navigate": target}
+    nav = {"type": "navigate", "target": target}
+    refresh = {"type": "refresh_context"}
+
+    async def execute(_sf, _ctx, *, tc_id, tc_name, tc_arguments, round_no, registry, budget):
+        failed = blocked and tc_name == "code_read_slices"
+        step = ReActStepRecord(round_no, tc_id, tc_name, "READ_ONLY", "error" if failed else "ok", 1.0)
+        if failed:
+            step.error_code = "SOURCE_DISCLOSURE_NOT_AUTHORIZED"
+        if tc_name == "ui_navigate":
+            step.config_cards = [card]
+            step.client_effects = [nav, refresh]
+        return {"role": "tool", "tool_call_id": tc_id, "content": json.dumps({"ok": not failed})}, step, None
+
+    async def followup(msgs, tools, tool_choice, round_no):
+        if round_no == 1:
+            call = ToolCallItem(id="link", name="ui_navigate", arguments=json.dumps({"target": target}))
+            return LLMCallResult(ok=True, content="", finish_reason="tool_calls", tool_calls=(call,))
+        return LLMCallResult(ok=True, content="Done", finish_reason="stop")
+
+    read = ToolCallItem(id="read", name="code_read_slices", arguments='{"repo":"A"}')
+    result = await run_bounded_react_loop(
+        initial_result=LLMCallResult(ok=True, content="", finish_reason="tool_calls", tool_calls=(read,)),
+        base_messages=[{"role": "user", "content": "read and open settings"}],
+        tools=[{"type": "function", "function": {"name": name}} for name in ("code_read_slices", "ui_navigate")],
+        llm_caller=followup, session_factory=lambda: _DummyAsyncSessionCtx(),
+        ctx=AgentToolContext(workspace_id=1), tool_executor=execute,
+    )
+    assert result.config_cards == [card]
+    assert result.client_effects == ([refresh] if blocked else [nav, refresh])

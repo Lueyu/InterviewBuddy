@@ -6,6 +6,8 @@ import { inferLocalModelCapabilities, makeLocalModelId, saveLocalAsr, saveLocalL
 import { useLocale } from "../../i18n";
 import { requireProjectReceipt, uploadProjectMaterial } from "../kit/safeMaterialUpload";
 import { studyPreview } from "./studyPreview";
+import { resolveRouteTitle } from "../routes";
+import { isSafeInternalRoute } from "./clientEffects";
 import { IngestProgressCard, type IngestProgressCardPayload } from "./IngestProgressCard";
 import type {
   ClientEffect,
@@ -22,10 +24,6 @@ export interface PolicyDecisionCardProps {
   onClientEffects?: (effects: ClientEffect[]) => void;
   onMutated?: () => void;
   onUpdated?: (next: ToolProposalBlock) => void;
-}
-
-function isSafeInternalRoute(route: string | null | undefined): route is string {
-  return typeof route === "string" && route.startsWith("/") && !route.startsWith("//");
 }
 
 function resolveSecretTarget(card?: PolicyDecisionCardPayload | null): string {
@@ -199,9 +197,12 @@ export function PolicyDecisionCard({
   const fallback = card?.reason_code === "SETTINGS_READ" ? copy("设置查询", "Settings")
     : kind === "receipt" || kind === "audit_receipt" ? copy("变更记录", "Change history")
     : copy("操作详情", "Action details");
-  const title = study?.title || hitlState?.title || card?.title || fallback;
-  const summaryText = study ? study.summary : hitlState?.summary || card?.message || card?.summary || "";
   const navLink = card?.ui_navigate ?? card?.link_to ?? null;
+  const navigation = card?.reason_code === "NAVIGATE_READY" || card?.reason_code === "GUARDED_NAVIGATE";
+  const destination = navigation && isSafeInternalRoute(navLink)
+    ? resolveRouteTitle(navLink.split(/[?#]/)[0], english) : undefined;
+  const title = study?.title || hitlState?.title || card?.title || destination || fallback;
+  const summaryText = navigation ? "" : study ? study.summary : hitlState?.summary || card?.message || card?.summary || "";
   const navLabel = card?.link_label || copy("前往对应页面", "Open Page");
   const isDeny = kind === "deny" || kind === "deny_with_link" || kind === "guarded_link";
   const riskTier = hitlState?.risk_tier || card?.risk_tier;
