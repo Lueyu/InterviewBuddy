@@ -72,7 +72,7 @@ def get_embedding_provider() -> EmbeddingProvider:
                             "SILICONFLOW_API_KEY or RAG_EMBEDDING_API_KEY is required for SiliconFlow embeddings."
                         )
                     default_model = (
-                        "Qwen/Qwen3-Embedding-0.6B"
+                        "Qwen/Qwen3-Embedding-4B"
                         if "siliconflow" in resolved_url.lower() or kind == "siliconflow"
                         else "BAAI/bge-m3"
                     )
@@ -82,6 +82,7 @@ def get_embedding_provider() -> EmbeddingProvider:
                         model_id=os.environ.get("RAG_EMBEDDING_MODEL", default_model).strip() or default_model,
                         dim=int(os.environ.get("RAG_EMBEDDING_DIM", "512")),
                         batch_size=int(os.environ.get("RAG_EMBEDDING_BATCH_SIZE", "24")),
+                        query_timeout=float(os.environ.get("RAG_EMBEDDING_QUERY_TIMEOUT_SECONDS", "3.5")),
                     )
                 else:
                     _assert_local_onnx_allowed()
@@ -131,9 +132,11 @@ def get_rerank_provider() -> RerankProvider:
                     _DEFAULT_RERANKER = HttpRerankProvider(
                         base_url=resolved_url,
                         api_key=api_key,
-                        model_id=os.environ.get("RAG_RERANK_MODEL", "BAAI/bge-reranker-v2-m3").strip()
-                        or "BAAI/bge-reranker-v2-m3",
+                        model_id=os.environ.get("RAG_RERANK_MODEL", "Qwen/Qwen3-Reranker-4B").strip()
+                        or "Qwen/Qwen3-Reranker-4B",
                         batch_size=int(os.environ.get("RAG_RERANK_BATCH_SIZE", "64")),
+                        timeout=float(os.environ.get("RAG_RERANK_TIMEOUT_SECONDS", "2.5")),
+                        wall_budget=float(os.environ.get("RAG_RERANK_WALL_BUDGET_SECONDS", "3.0")),
                     )
                 else:
                     _assert_local_onnx_allowed()

@@ -239,6 +239,7 @@ async def _replace_document_chunks(
                 "locator_label": c_spec.locator_label,
                 "parent_index": c_spec.parent_index,
                 "raw_chars": len(c_spec.raw_body),
+                "token_count": int(getattr(c_spec, "token_count", 0) or 0),
             },
         )
         session.add(c_row)

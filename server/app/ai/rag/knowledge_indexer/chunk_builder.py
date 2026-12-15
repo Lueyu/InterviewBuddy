@@ -12,8 +12,13 @@ from app.ai.rag.knowledge_indexer.tokenizer import (
     _LOCATOR_RE,
     _SENTENCE_SPLIT_RE,
     _TABLE_SEP_RE,
+    count_tokens,
     tokenize_for_bm25,
 )
+
+DEFAULT_PARENT_TARGET_TOKENS = 900
+DEFAULT_CHILD_TARGET_TOKENS = 220
+DEFAULT_CHILD_OVERLAP_TOKENS = 40
 
 @dataclass(slots=True)
 class ParentChunkSpec:
@@ -22,6 +27,7 @@ class ParentChunkSpec:
     locator_label: str
     body_markdown: str
     char_count: int
+    token_count: int = 0
 
 
 @dataclass(slots=True)
@@ -37,6 +43,7 @@ class ChildChunkSpec:
     doc_len: int
     token_freq: dict[str, int]
     segmented_tokens: str
+    token_count: int = 0
 
 
 @dataclass(slots=True)
@@ -166,84 +173,118 @@ def _parse_markdown_blocks(doc_title: str, markdown_text: str) -> list[_Semantic
     return blocks
 
 
-def _split_oversized_table(header: str, rows: list[str], max_chars: int) -> list[str]:
+def _split_oversized_table(header: str, rows: list[str], max_tokens: int) -> list[str]:
     if not rows:
         return [header]
     slices: list[str] = []
     cur_rows: list[str] = []
-    cur_len = len(header)
+    header_toks = count_tokens(header)
+    cur_toks = header_toks
     for row in rows:
-        projected = cur_len + 1 + len(row)
-        if cur_rows and projected > max_chars:
+        row_toks = count_tokens(row) + 1
+        projected = cur_toks + row_toks
+        if cur_rows and projected > max_tokens:
             slices.append(header + "\n" + "\n".join(cur_rows))
             cur_rows = [row]
-            cur_len = len(header) + 1 + len(row)
+            cur_toks = header_toks + row_toks
         else:
             cur_rows.append(row)
-            cur_len = projected
+            cur_toks = projected
     if cur_rows:
         slices.append(header + "\n" + "\n".join(cur_rows))
     return slices
 
 
-def _split_prose_with_overlap(text_body: str, *, target_chars: int = 310, overlap_chars: int = 50) -> list[str]:
+def _split_long_span_by_tokens(text_span: str, target_tokens: int, overlap_tokens: int) -> list[str]:
+    """Hard fallback for punctuation-free oversized spans while respecting token budget."""
+    pieces: list[str] = []
+    step_tokens = max(16, target_tokens - max(0, overlap_tokens))
+    # Approximate char-per-token density on this span for fast linear slicing
+    total_toks = max(1, count_tokens(text_span))
+    chars_per_tok = max(0.8, len(text_span) / total_toks)
+    step_chars = max(16, int(step_tokens * chars_per_tok))
+    win_chars = max(step_chars, int(target_tokens * chars_per_tok))
+    off = 0
+    n = len(text_span)
+    while off < n:
+        end = min(n, off + win_chars)
+        cand = text_span[off:end].strip()
+        while len(cand) > 24 and count_tokens(cand) > target_tokens + 12:
+            end = max(off + 24, int(off + (end - off) * 0.85))
+            cand = text_span[off:end].strip()
+        if cand:
+            pieces.append(cand)
+        if end >= n:
+            break
+        off = max(off + 1, end - int(max(0, overlap_tokens) * chars_per_tok))
+    return pieces
+
+
+def _split_prose_with_overlap(
+    text_body: str,
+    *,
+    target_tokens: int = DEFAULT_CHILD_TARGET_TOKENS,
+    overlap_tokens: int = DEFAULT_CHILD_OVERLAP_TOKENS,
+) -> list[str]:
     clean = text_body.strip()
     if not clean:
         return []
-    if len(clean) <= target_chars + 40:
+    if count_tokens(clean) <= target_tokens + 24:
         return [clean]
 
     raw_units = [u.strip() for u in _SENTENCE_SPLIT_RE.split(clean) if u.strip()]
     units: list[str] = []
     for u in raw_units:
-        if len(u) <= target_chars:
+        if count_tokens(u) <= target_tokens:
             units.append(u)
         else:
-            # Further split long run-on units on commas/semicolons or fixed step
             sub_parts = [s.strip() for s in re.split(r"(?<=[，；,;])\s*", u) if s.strip()]
             buf = ""
             for sp in sub_parts:
-                if len(buf) + len(sp) <= target_chars:
-                    buf = f"{buf}{sp}" if not buf else f"{buf} {sp}"
+                cand_buf = sp if not buf else f"{buf} {sp}"
+                if count_tokens(cand_buf) <= target_tokens:
+                    buf = cand_buf
                 else:
                     if buf:
                         units.append(buf)
-                    if len(sp) <= target_chars:
+                    if count_tokens(sp) <= target_tokens:
                         buf = sp
                     else:
-                        for off in range(0, len(sp), target_chars - overlap_chars):
-                            units.append(sp[off : off + target_chars])
+                        units.extend(_split_long_span_by_tokens(sp, target_tokens, overlap_tokens))
                         buf = ""
             if buf:
                 units.append(buf)
 
     chunks: list[str] = []
     cur: list[str] = []
-    cur_len = 0
+    cur_toks = 0
 
     for unit in units:
-        sep_len = 1 if cur else 0
-        if cur and (cur_len + sep_len + len(unit)) > target_chars:
+        u_toks = count_tokens(unit)
+        sep_toks = 1 if cur else 0
+        if cur and (cur_toks + sep_toks + u_toks) > target_tokens:
             joined = " ".join(cur).strip()
             chunks.append(joined)
-            # Build ~15% sentence-boundary overlap seed for next child chunk
             carry: list[str] = []
-            carry_len = 0
+            carry_toks = 0
+            max_carry = max(overlap_tokens, int(overlap_tokens * 1.5))
             for prev_u in reversed(cur):
-                if carry and (carry_len + len(prev_u)) > overlap_chars * 2:
+                pt = count_tokens(prev_u)
+                if (carry_toks + pt) > max_carry:
                     break
                 carry.insert(0, prev_u)
-                carry_len += len(prev_u)
-                if carry_len >= overlap_chars:
+                carry_toks += pt
+                if carry_toks >= overlap_tokens:
                     break
-            if not carry and joined:
-                carry = [joined[-overlap_chars:]]
-                carry_len = len(carry[0])
+            if not carry and joined and overlap_tokens > 0:
+                tail_seed = _split_long_span_by_tokens(joined[-max(32, overlap_tokens * 4) :], overlap_tokens, 0)
+                if tail_seed:
+                    carry = [tail_seed[-1]]
             cur = carry + [unit]
-            cur_len = sum(len(x) for x in cur) + max(0, len(cur) - 1)
+            cur_toks = count_tokens(" ".join(cur))
         else:
             cur.append(unit)
-            cur_len += sep_len + len(unit)
+            cur_toks += sep_toks + u_toks
 
     if cur:
         tail = " ".join(cur).strip()
@@ -252,24 +293,26 @@ def _split_prose_with_overlap(text_body: str, *, target_chars: int = 310, overla
     return chunks
 
 
-def _split_code_block(code_text: str, max_chars: int) -> list[str]:
-    if len(code_text) <= max_chars:
+def _split_code_block(code_text: str, max_tokens: int) -> list[str]:
+    if count_tokens(code_text) <= max_tokens:
         return [code_text]
     lines = code_text.splitlines()
     first = lines[0] if lines and lines[0].strip().startswith(("```", "~~~")) else "```"
     closing = "~~~" if first.startswith("~~~") else "```"
     body_lines = lines[1:-1] if (len(lines) >= 2 and lines[-1].strip().startswith(("```", "~~~"))) else lines[1:]
+    fence_toks = count_tokens(first) + count_tokens(closing) + 2
     out: list[str] = []
     cur: list[str] = []
-    cur_len = len(first) + len(closing) + 2
+    cur_toks = fence_toks
     for ln in body_lines:
-        if cur and (cur_len + len(ln) + 1) > max_chars:
+        ln_toks = count_tokens(ln) + 1
+        if cur and (cur_toks + ln_toks) > max_tokens:
             out.append(first + "\n" + "\n".join(cur) + "\n" + closing)
             cur = [ln]
-            cur_len = len(first) + len(closing) + len(ln) + 3
+            cur_toks = fence_toks + ln_toks
         else:
             cur.append(ln)
-            cur_len += len(ln) + 1
+            cur_toks += ln_toks
     if cur:
         out.append(first + "\n" + "\n".join(cur) + "\n" + closing)
     return out
@@ -279,21 +322,40 @@ def build_small_to_big_chunks(
     *,
     doc_title: str,
     markdown_text: str,
-    parent_target_chars: int = 1500,
-    child_target_chars: int = 310,
-    child_overlap_chars: int = 50,
+    parent_target_tokens: int | None = None,
+    child_target_tokens: int | None = None,
+    child_overlap_tokens: int | None = None,
+    parent_target_chars: int | None = None,
+    child_target_chars: int | None = None,
+    child_overlap_chars: int | None = None,
 ) -> tuple[list[ParentChunkSpec], list[ChildChunkSpec]]:
-    """Build Small-to-Big `(parents, children)` preserving code fences, repeating split table headers, and overlapping sentences."""
+    """Build token-budgeted Small-to-Big `(parents, children)` preserving code fences, table headers & overlap."""
+    p_budget = (
+        int(parent_target_tokens)
+        if parent_target_tokens is not None
+        else (max(120, int(parent_target_chars * 0.6)) if parent_target_chars is not None else DEFAULT_PARENT_TARGET_TOKENS)
+    )
+    c_budget = (
+        int(child_target_tokens)
+        if child_target_tokens is not None
+        else (max(64, int(child_target_chars * 0.65)) if child_target_chars is not None else DEFAULT_CHILD_TARGET_TOKENS)
+    )
+    c_overlap = (
+        int(child_overlap_tokens)
+        if child_overlap_tokens is not None
+        else (max(0, int(child_overlap_chars * 0.65)) if child_overlap_chars is not None else DEFAULT_CHILD_OVERLAP_TOKENS)
+    )
     clean_title = (doc_title or "未命名资料").strip()
     blocks = _parse_markdown_blocks(clean_title, markdown_text)
     if not blocks:
         return [], []
 
-    # Step 1: Normalize blocks that individually exceed `parent_target_chars`
+    # Step 1: Normalize blocks that individually exceed `p_budget` tokens
     expanded_blocks: list[_SemanticBlock] = []
     for blk in blocks:
-        if blk.kind == "table" and len(blk.text) > parent_target_chars:
-            for tbl_slice in _split_oversized_table(blk.table_header, blk.table_rows or [], parent_target_chars):
+        blk_toks = count_tokens(blk.text)
+        if blk.kind == "table" and blk_toks > p_budget:
+            for tbl_slice in _split_oversized_table(blk.table_header, blk.table_rows or [], p_budget):
                 slice_lines = tbl_slice.splitlines()
                 expanded_blocks.append(
                     _SemanticBlock(
@@ -305,8 +367,8 @@ def build_small_to_big_chunks(
                         table_rows=slice_lines[2:],
                     )
                 )
-        elif blk.kind == "code" and len(blk.text) > parent_target_chars:
-            for code_slice in _split_code_block(blk.text, parent_target_chars):
+        elif blk.kind == "code" and blk_toks > p_budget:
+            for code_slice in _split_code_block(blk.text, p_budget):
                 expanded_blocks.append(
                     _SemanticBlock(
                         kind="code",
@@ -315,9 +377,9 @@ def build_small_to_big_chunks(
                         text=code_slice,
                     )
                 )
-        elif blk.kind == "prose" and len(blk.text) > parent_target_chars:
+        elif blk.kind == "prose" and blk_toks > p_budget:
             for prose_slice in _split_prose_with_overlap(
-                blk.text, target_chars=parent_target_chars - 120, overlap_chars=80
+                blk.text, target_tokens=max(120, p_budget - 80), overlap_tokens=max(24, c_overlap + 16)
             ):
                 expanded_blocks.append(
                     _SemanticBlock(
@@ -330,10 +392,10 @@ def build_small_to_big_chunks(
         else:
             expanded_blocks.append(blk)
 
-    # Step 2: Group contiguous blocks sharing `(section_path, locator_label)` into Parent chunks (1,200-1,800 chars)
+    # Step 2: Group contiguous blocks sharing `(section_path, locator_label)` into Parent chunks (~900 tokens)
     parent_groups: list[list[_SemanticBlock]] = []
     cur_group: list[_SemanticBlock] = []
-    cur_chars = 0
+    cur_toks = 0
 
     for blk in expanded_blocks:
         same_ctx = (
@@ -343,14 +405,15 @@ def build_small_to_big_chunks(
                 and (not blk.locator_label or cur_group[-1].locator_label == blk.locator_label)
             )
         )
-        projected = cur_chars + (2 if cur_group else 0) + len(blk.text)
-        if cur_group and (not same_ctx or projected > parent_target_chars):
+        blk_toks = count_tokens(blk.text)
+        projected = cur_toks + (2 if cur_group else 0) + blk_toks
+        if cur_group and (not same_ctx or projected > p_budget):
             parent_groups.append(cur_group)
             cur_group = [blk]
-            cur_chars = len(blk.text)
+            cur_toks = blk_toks
         else:
             cur_group.append(blk)
-            cur_chars = projected
+            cur_toks = projected
     if cur_group:
         parent_groups.append(cur_group)
 
@@ -370,6 +433,7 @@ def build_small_to_big_chunks(
                 locator_label=loc_label,
                 body_markdown=parent_md,
                 char_count=len(parent_md),
+                token_count=count_tokens(parent_md),
             )
         )
 
@@ -380,8 +444,7 @@ def build_small_to_big_chunks(
             ctx_bits.append(f"章节: {sec_path}")
         ctx_header = "[" + " | ".join(ctx_bits) + "]"
 
-        # Carve fine-grained Child chunks inside this Parent
-        raw_child_bodies: list[tuple[str, str]] = []  # (locator, body)
+        raw_child_bodies: list[tuple[str, str]] = []
         prose_acc: list[str] = []
         prose_loc = loc_label
 
@@ -391,7 +454,7 @@ def build_small_to_big_chunks(
                 return
             joined_prose = "\n\n".join(prose_acc)
             for piece in _split_prose_with_overlap(
-                joined_prose, target_chars=child_target_chars, overlap_chars=child_overlap_chars
+                joined_prose, target_tokens=c_budget, overlap_tokens=c_overlap
             ):
                 raw_child_bodies.append((prose_loc, piece))
             prose_acc = []
@@ -400,13 +463,12 @@ def build_small_to_big_chunks(
             b_loc = blk.locator_label or loc_label
             if blk.kind == "table":
                 _flush_prose_acc()
-                for tbl_child in _split_oversized_table(
-                    blk.table_header, blk.table_rows or [], max(child_target_chars + 80, len(blk.table_header) + 120)
-                ):
+                tbl_budget = max(c_budget + 60, count_tokens(blk.table_header) + 80)
+                for tbl_child in _split_oversized_table(blk.table_header, blk.table_rows or [], tbl_budget):
                     raw_child_bodies.append((b_loc, tbl_child))
             elif blk.kind == "code":
                 _flush_prose_acc()
-                for code_child in _split_code_block(blk.text, child_target_chars + 120):
+                for code_child in _split_code_block(blk.text, c_budget + 80):
                     raw_child_bodies.append((b_loc, code_child))
             else:
                 prose_loc = b_loc
@@ -432,6 +494,7 @@ def build_small_to_big_chunks(
                     doc_len=d_len,
                     token_freq=t_freq,
                     segmented_tokens=seg_toks,
+                    token_count=count_tokens(full_chunk_text),
                 )
             )
 

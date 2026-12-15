@@ -22,6 +22,7 @@ from app.ai.rag.knowledge_indexer.store import (
     reindex_knowledge_document,
 )
 from app.ai.rag.knowledge_indexer.tokenizer import (
+    count_tokens,
     extract_query_terms,
     scope_key_for_workspace,
     tokenize_for_bm25,
@@ -32,6 +33,7 @@ __all__ = [
     "ParentChunkSpec",
     "build_small_to_big_chunks",
     "chunk_builder",
+    "count_tokens",
     "create_pending_knowledge_document",
     "delete_knowledge_document_index",
     "extract_query_terms",
