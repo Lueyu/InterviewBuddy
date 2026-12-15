@@ -1556,6 +1556,70 @@ class _DummyAsyncSessionCtx:
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("next_read", [False, True])
+async def test_visual_retry_keeps_current_bounded_reads_without_unmasking_history(next_read):
+    from app.ai.harness.loop.react_helpers import PER_TOOL_OUTPUT_BUDGET, ReActStepRecord
+
+    # The names can collide with an earlier turn. Pin observations by their wire position.
+    old = {"role": "tool", "tool_call_id": "src", "content": "old" * 400}
+    limits = PER_TOOL_OUTPUT_BUDGET.max_chars
+    outputs = {"src": "s" * 1048, "test": "t" * 593, "denied": "d" * 800,
+               "change": "c" * 600, "extra": "x" * (limits - 800), "new": "n" * 900}
+    seen = []
+
+    async def execute(_sf, _ctx, *, tc_id, tc_name, round_no, **kwargs):
+        error = "denied" if tc_id == "denied" else None
+        level = "WRITE" if tc_id == "change" else "READ_ONLY"
+        return (
+            {"role": "tool", "tool_call_id": tc_id, "content": outputs[tc_id]},
+            ReActStepRecord(round_no, tc_id, tc_name, level, "error" if error else "ok", 1, error_code=error),
+            None,
+        )
+
+    def read(key):
+        return ToolCallItem(id=key, name="code_read_slices", arguments=json.dumps({"path": key}))
+
+    def calls(*items):
+        return LLMCallResult(ok=True, content="", finish_reason="tool_calls", tool_calls=items,
+                             usage={"total_tokens": 4000})
+
+    async def followup(msgs, tools, tool_choice, round_no):
+        seen.append([m["content"] for m in msgs if m["role"] == "tool"])
+        if round_no == 1:
+            return calls(ToolCallItem(id="bad", name="render_diagram", arguments="{}"))
+        if round_no == 2:
+            return calls(ToolCallItem(id="fixed", name="render_analogy_card",
+                                      arguments=json.dumps(_sample_analogy_args())))
+        if round_no == 3 and next_read:
+            return calls(read("new"))
+        return LLMCallResult(ok=True, content="done", finish_reason="stop")
+
+    outcome = await run_bounded_react_loop(
+        initial_result=calls(*(read(key) for key in outputs if key != "new")),
+        base_messages=[{"role": "assistant", "content": "", "tool_calls": [
+            {"id": "src", "type": "function", "function": {"name": "code_read_slices", "arguments": "{}"}}
+        ]}, old, {"role": "user", "content": "compare the implementation and test"}],
+        tools=get_study_chat_native_tools(include_project_tools=True, include_web_search_tools=False),
+        llm_caller=followup, session_factory=_DummyAsyncSessionCtx,
+        ctx=AgentToolContext(workspace_id=1, session_id=1, message_id=1),
+        budget=BoundedReActBudget(max_visual_followup_retries=int(next_read)),
+        tool_executor=execute,
+    )
+    assert outcome.stop_reason == "completed"
+    assert len(seen) == 3 + int(next_read)
+    assert [step.status for step in outcome.steps[5:7]] == ["error", "rendered"]
+    for batch in seen[1:3]:
+        assert batch[1:3] == [outputs["src"], outputs["test"]]
+        assert all(batch[i].startswith("[observation_masked ") for i in (0, 3, 4, 5))
+    if next_read:
+        assert seen[-1][-1] == outputs["new"]
+        assert all(m.startswith("[observation_masked ") for m in seen[-1][:6])
+    history = [m["content"] for m in outcome.messages_history if m["role"] == "tool"]
+    assert all(m.startswith("[observation_masked ") for m in history[:6])
+    assert old["content"] == "old" * 400
+
+
+@pytest.mark.asyncio
 async def test_eval_m2_non_visual_dedup_repeat_cap_and_visual_retry_exhaustion():
     exec_calls: list[tuple[str, str]] = []
 
