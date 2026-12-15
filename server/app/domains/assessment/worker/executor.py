@@ -82,6 +82,12 @@ async def execute_claim(claim,worker_id,factory,lease_seconds=45,heartbeat_secon
                         return
                 step=await session.get(ScoringStep,claim.step_id)
                 repair = step.error_category if step.repair_count or step.error_category == 'OUTPUT_TRUNCATED' else None
+                # Manual resume resets the retry budget. Keep a known quotation
+                # failure for that same frozen answer without replaying its raw response.
+                if (not repair and len(step.attempts or []) >= 2
+                        and step.attempts[-1].get('outcome') == 'RETRY_AUTHORIZED'
+                        and step.attempts[-2].get('outcome') == 'INVALID_QUOTE'):
+                    repair = 'INVALID_QUOTE'
                 unknown=bool(step.attempts and step.attempts[-1].get('outcome')=='OUTCOME_UNKNOWN')
                 local_mirror=_pkg().OUTBOX_ROOT!=_DEFAULT_OUTBOX_ROOT
                 path=outbox_path(str(session.get_bind().url),claim) if local_mirror else None

@@ -117,6 +117,7 @@ async def test_retry_preserves_successful_answer_and_reclaims_only_failure(db_se
 @pytest.mark.parametrize('category,max_attempts,delay', [
     ('RATE_LIMITED', 3, 90), ('PROVIDER_5XX', 3, 0), ('NETWORK_TRANSIENT', 3, 0),
     ('REQUEST_TIMEOUT', 3, 0), ('AUTH_BLOCKED', 1, 0), ('INVALID_SCHEMA', 2, 0), ('INVALID_JSON', 2, 0),
+    ('INVALID_QUOTE', 2, 0),
 ])
 async def test_error_retries_are_bounded_and_retry_after_is_obeyed(db_session, test_workspace, monkeypatch, category, max_attempts, delay):
     exam, run, _ = await prepared(db_session, test_workspace, monkeypatch)
@@ -141,6 +142,44 @@ async def test_error_retries_are_bounded_and_retry_after_is_obeyed(db_session, t
         else:
             assert step.status == 'FAILED' and step.next_retry_at is None
             assert await jobs.claim_step(db_session, 'beyond-bound') is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("category", ["INVALID_QUOTE", "AUTH_BLOCKED"])
+async def test_manual_resume_only_reuses_an_invalid_quote_diagnostic(db_session, test_workspace, monkeypatch, category):
+    from sqlalchemy.ext.asyncio import async_sessionmaker
+    from app.domains.assessment import worker
+
+    exam, run, _ = await prepared(db_session, test_workspace, monkeypatch)
+    for _ in range(2):
+        claim = await jobs.claim_step(db_session, "prior")
+        assert await jobs.fail_step(db_session, claim, AssessmentJudgeError(category, "Test failure"))
+        step = await db_session.get(ScoringStep, claim.step_id)
+        if step.status == "FAILED":
+            break
+        step.next_retry_at = jobs.now() - timedelta(seconds=1)
+        await db_session.commit()
+    assert step.status == "FAILED"
+    run.status = "FAILED"
+    exam.status = "SCORING_FAILED"
+    await db_session.commit()
+    await jobs.resume(db_session, test_workspace, exam)
+    await db_session.commit()
+    dispatch = []
+
+    async def evaluate(claim, config, repair=None):
+        dispatch.append(repair)
+        return result_for(claim)
+
+    factory = async_sessionmaker(db_session.bind, expire_on_commit=False, autoflush=False)
+    monkeypatch.setattr(worker, "runtime_config", jobs.runtime_config)
+    monkeypatch.setattr(worker, "evaluate", evaluate)
+    resumed = await jobs.claim_step(db_session, "resumed")
+    assert resumed.input_hash == claim.input_hash
+    await worker.execute_claim(resumed, resumed.owner, factory)
+    assert dispatch == [category if category == "INVALID_QUOTE" else None]
+    await db_session.refresh(step)
+    assert step.status == "SUCCEEDED" and step.repair_count == 0
 
 
 @pytest.mark.asyncio
