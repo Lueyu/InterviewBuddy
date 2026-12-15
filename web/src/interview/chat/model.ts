@@ -1082,6 +1082,22 @@ function replyParts(text: string): string[] {
   return parts;
 }
 
+function isLiteralSourceValue(text: string, start: number, end: number): boolean {
+  // A definition can span several Markdown nodes. Read the original sentence,
+  // including intervening field names, before interpreting an aside as a source.
+  const sentence = text.slice(Math.max(0, start - 512), start).split(/[。！？；\n|]|\.\s+/).pop() || "";
+  if (/枚举|字段|字符串|字面量|变量|参数|标识符|取值|常量|元组|传参|实参|\b(?:enum|field|literal|string|identifier|parameter|constant|value|tuple|argument)s?\b/i.test(sentence)) {
+    return true;
+  }
+  // A literal can also be qualified by the instruction after the code span.
+  const following = text.slice(end, end + 512).split(/[。！？\n|]|\.\s+/, 1)[0];
+  if (/(?:合法|允许|可选)(?:的)?来源|\b(?:allowed|valid|accepted) source\b/i.test(sentence)
+    || /原样|照抄|传入|\b(?:verbatim|unchanged|as[- ]is)\b/i.test(sentence + " " + following)) {
+    return true;
+  }
+  return false;
+}
+
 // Translate diagnostic labels in assistant prose. Only resolve citations backed by this turn.
 export function presentReply(text: string, sources: ChatSource[] | undefined, english: boolean): string {
   if (!sources?.length && !/烈度|_|[A-Z]{6}/.test(text)) return text;
@@ -1100,8 +1116,11 @@ export function presentReply(text: string, sources: ChatSource[] | undefined, en
   const citedTypes = new Set(memories.values());
   const citedCategory = (token: string, before: string, after: string) => {
     if (!citedTypes.has(token)) return "";
-    const isLabel = /(?:记忆(?:类型|分类|类别)|\bmemory (?:category|type))[\s:：*·-]*$/i.test(before.slice(-48))
-      || /^[* \t]*(?:记忆|类记忆|\bmemor(?:y|ies)\b)/i.test(after);
+    const prefix = before.slice(-64);
+    const isLabel = /(?:记忆(?:类型|分类|类别)|\bmemory (?:category|type))[\s:：*·-]*$/i.test(prefix)
+      || /(?:已确认的?记忆|\bconfirmed memory)[ \t]*(?:[·:：-]|[（(]类型)[ \t*]*$/i.test(prefix)
+      || /^[* \t]*(?:记忆|类记忆|\bmemor(?:y|ies)\b)/i.test(after)
+      || (/[一二两三四五六七八九十\d]+条[ \t*]*$/.test(prefix) && /^[* \t]*(?:属于|来自|源自)/.test(after));
     return isLabel ? memoryTypeLabel(token, english) : "";
   };
   const provenance = (token: string) => english ? token.replace(/_/g, " ") : PROVENANCE_ZH[token];
@@ -1135,7 +1154,7 @@ export function presentReply(text: string, sources: ChatSource[] | undefined, en
       if (!/^`[A-Za-z_]+`$/.test(part)) return part;
       const token = part.slice(1, -1);
       const category = citedCategory(token, parts[index - 1], parts[index + 1] || "");
-      if (category) return category;
+      if (category) return isLiteralSourceValue(text, start, offset) ? part : category;
       if (accessCode.test(token) && (accessPrefix.test(parts[index - 1].slice(-64)) ||
         /^\*{0,2}[ \t]*(?:[|｜\t]|[：:][ \t]*(?:本机|设备|未授权|无权))/.test(parts[index + 1]))) {
         return diagnostic(token);
@@ -1151,18 +1170,7 @@ export function presentReply(text: string, sources: ChatSource[] | undefined, en
       if (token.includes("_") && Object.prototype.hasOwnProperty.call(PROVENANCE_ZH, token)) {
         const before = parts[index - 1].slice(-48);
         const after = parts[index + 1] || "";
-        // A definition can span several Markdown nodes. Read the original sentence,
-        // including intervening field names, before interpreting an aside as a source.
-        const sentence = text.slice(Math.max(0, start - 512), start).split(/[。！？；\n|]|\.\s+/).pop() || "";
-        if (/枚举|字段|字符串|字面量|变量|参数|标识符|取值|常量|元组|传参|实参|\b(?:enum|field|literal|string|identifier|parameter|constant|value|tuple|argument)s?\b/i.test(sentence)) {
-          return part;
-        }
-        // A literal can also be qualified by the instruction after the code span.
-        const following = text.slice(offset, offset + 512).split(/[。！？\n|]|\.\s+/, 1)[0];
-        if (/(?:合法|允许|可选)(?:的)?来源|\b(?:allowed|valid|accepted) source\b/i.test(sentence)
-          || /原样|照抄|传入|\b(?:verbatim|unchanged|as[- ]is)\b/i.test(sentence + " " + following)) {
-          return part;
-        }
+        if (isLiteralSourceValue(text, start, offset)) return part;
         // A repeated label may precede a version or a separate Markdown link.
         // Defer punctuation edits so the source offsets still refer to the original.
         const aside = /[（(][ \t]*$/.exec(before);
@@ -1189,7 +1197,17 @@ export function presentReply(text: string, sources: ChatSource[] | undefined, en
       }
       return part;
     }
+    // Match against the original prose before changing its length. A field name
+    // or literal instruction can be on the other side of a Markdown code span.
     const display = part
+      .replace(/(已确认的?记忆)[ \t]+memory:(\d+)([ \t]*[（(]类型[ \t:：]+)([A-Za-z]+)\b|\b[A-Z][a-zA-Z]{1,31}\b/g,
+        (match, title, id, separator, type, index) => {
+          const end = index + match.length;
+          if (title && memories.get(id) !== type) return match;
+          const label = title ? memoryTypeLabel(type, english) : citedCategory(match, part.slice(0, index), part.slice(end));
+          if (!label || isLiteralSourceValue(text, start + index, start + end)) return match;
+          return title ? title + separator + label : label;
+        })
       .replace(/\b[A-Z_]{8,}\b/g, (code) => accessCode.test(code) ? diagnostic(code) : code)
       .replace(/(待确认|待审批|等待批准)[（(]PENDING_APPROVAL[）)]/g, "$1")
       .replace(/(练习(?:任务)?)[（(]PRACTICE[）)]/g, "$1")
@@ -1222,8 +1240,6 @@ export function presentReply(text: string, sources: ChatSource[] | undefined, en
           return display.length ? label + (english ? ` (${display.join(", ")})` : `（${display.join("、")}）`) : label;
         },
       )
-      .replace(/\b[A-Z][a-zA-Z]{1,31}\b/g, (token, offset, line) =>
-        citedCategory(token, line.slice(0, offset), line.slice(offset + token.length)) || token)
       .replace(/( ?)\b(user_statement|repository_observation|learning_record|code_ast|scope_limitation)\b/g,
         (_, space, token, offset, line) => {
           const gap = !english && /[\u3400-\u9fff]/.test(line[offset - 1] || "") ? "" : space;

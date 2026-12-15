@@ -494,6 +494,43 @@ test("translate only cited memory categories in prose, including compact code la
   assert.equal(chatModel.presentReply("CareerGoal 记忆", [], false), "CareerGoal 记忆");
 });
 
+test("localize confirmed memory titles and attributed counts, keeping identifiers in code", () => {
+  const source = (id, type) => ({ kind: "user_memory", id, text: JSON.stringify({ type }) });
+  const sources = [source(26, "CareerGoal"), source(7, "ProjectDecision"), source(5, "ProjectDecision")];
+  const display = (s, en = false) => chatModel.presentReply(s, sources, en);
+  assert.equal(display("依据「已确认记忆 · CareerGoal（个人自述，用户口述）」的记录"),
+    "依据「已确认记忆 · 求职目标（个人自述，用户口述）」的记录");
+  assert.equal(display("已确认记忆 · `CareerGoal`（版本 2）"), "已确认记忆 · 求职目标（版本 2）");
+  assert.equal(display("Confirmed memory · **CareerGoal**", true), "Confirmed memory · **Career goal**");
+  assert.equal(display("之前的两条 ProjectDecision 属于**用户自述**，我逐条做了核对。"),
+    "之前的两条 项目决策 属于**用户自述**，我逐条做了核对。");
+  assert.equal(display("这两条 `ProjectDecision` 来自项目资料。"), "这两条 项目决策 来自项目资料。");
+  assert.equal(display("用户记忆 #26。已确认记忆 · CareerGoal。参数 `items` 中的两条 ProjectDecision 来自旧接口。"),
+    "用户记忆（求职目标）。已确认记忆 · 求职目标。参数 `items` 中的两条 ProjectDecision 来自旧接口。");
+  assert.equal(display("已确认记忆 memory:26（类型 CareerGoal，来源标注 user_statement）"),
+    "已确认记忆（类型 求职目标，来源标注用户自述）");
+  for (const literal of [
+    "已确认记忆 · WorkingFocus", "memory:26 MB", "已确认记忆 memory:18（类型 CareerGoal）",
+    "已确认记忆 memory:26（类型 ProjectDecision）", "两条 `ProjectDecision` 实例",
+    "参数里这两条 `ProjectDecision` 来自旧接口，类型名请原样传入。",
+    "参数里这两条 ProjectDecision 来自旧接口，类型名请原样传入。",
+    "字段 `kind` 的两条 ProjectDecision 来自旧接口。",
+    "两条 ProjectDecision 来自旧接口，向 `type` 原样传入。",
+    "两条 `ProjectDecision` 来自旧接口，向 `type` 原样传入。",
+    "The field `kind` takes the value from Confirmed memory · `CareerGoal`.",
+    "const x = new ProjectDecision();", "~~~txt\n已确认记忆 · CareerGoal\n~~~",
+  ]) assert.equal(display(literal), literal);
+  const known = ["Identity", "StandingRule", "CareerGoal", "Preference", "LearningPreference",
+    "ProjectDecision", "ProjectUnderstanding", "ProjectIssue", "KnowledgeGapSignal", "LearningObservation",
+    "WorkingFocus", "EpisodicNote", "Feedback"];
+  for (const type of known) {
+    const title = "已确认记忆 · " + type;
+    const translated = chatModel.presentReply(title, [source(42, type)], false);
+    assert.match(translated, /^已确认记忆 · [\u3400-\u9fff]+$/);
+    assert.equal(chatModel.presentReply(title, [], false), title);
+  }
+});
+
 test("translations respect Markdown code boundaries and preserve original source bytes", () => {
   const sources = [{ kind: "user_memory", id: 2, text: JSON.stringify({ type: "CareerGoal" }) }];
   const code = 'const label = "CareerGoal 记忆";';
