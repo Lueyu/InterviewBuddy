@@ -337,10 +337,10 @@ function DiagnosticsCard({ label }: { label: Label }) {
   return (
     <SettingsCard
       title={label("运行诊断与追踪", "Runtime diagnostics & traces")}
-      detail={label(
+      detail={canReadHealth ? label(
         "检查数据库、模型配置、后台 Worker 心跳与最近执行链路。",
         "Inspect database, LLM readiness, worker heartbeat, and recent execution traces.",
-      )}
+      ) : label("查看最近的执行记录与耗时。", "Review recent traces and their duration.")}
       icon="chart"
       sectionId="diagnostics"
       actions={
@@ -363,8 +363,8 @@ function DiagnosticsCard({ label }: { label: Label }) {
         {health.kind === "restricted" && (
           <p className="ia-diag-notice">
             {label(
-              "运行健康探测仅对本地所有者或开发者账号开放。",
-              "Runtime health probes are restricted to local owners or developer accounts.",
+              "只有实例管理员可查看运行健康状态。",
+              "Only the instance owner can view runtime health.",
             )}
           </p>
         )}
@@ -484,20 +484,14 @@ function DiagnosticsCard({ label }: { label: Label }) {
           ))}
       </div>
 
-      <div className="ia-diag-otel-slot" data-slot="otel-export">
-        <span className="ia-diag-otel-tag cp-tabular">OpenTelemetry · RSI</span>
-        <p>
-          {label(
-            "全链路 Span 瀑布图、本地传输通道监控与 RSI 自进化闭环已整合至开发者控制台。",
-            "Full OTel span trees, local transport telemetry, and the RSI flywheel live in the Developer Console.",
-          )}
-        </p>
-        {isOwner && (
+      {isOwner && (
+        <div className="ia-diag-otel-slot" data-slot="otel-export">
+          <span className="ia-diag-otel-tag cp-tabular">OpenTelemetry · RSI</span>
           <Link to="/dev/telemetry" className="ia-secondary">
             {label("打开开发者控制台 →", "Open Developer Console →")}
           </Link>
-        )}
-      </div>
+        </div>
+      )}
     </SettingsCard>
   );
 }

@@ -101,9 +101,9 @@ function makeSession(overrides = {}) {
   };
 }
 
-async function mountDiagnostics(sessionValue) {
+async function mountDiagnostics(sessionValue, tokenRequest) {
   const requestedPaths = [];
-  globalThis.fetch = async (url) => {
+  globalThis.fetch = async (url, options) => {
     const parsed = new URL(String(url), "http://localhost:5173");
     requestedPaths.push(parsed.pathname);
     if (parsed.pathname.endsWith("/ops/health")) {
@@ -128,6 +128,9 @@ async function mountDiagnostics(sessionValue) {
           },
         ],
       });
+    }
+    if (tokenRequest && parsed.pathname.includes("/auth/developer-tokens")) {
+      return tokenRequest(parsed.pathname, options.method || "GET");
     }
     if (parsed.pathname.endsWith("/auth/developer-tokens")) {
       return Response.json({ items: [] });
@@ -228,8 +231,47 @@ test("developer-tier account fetches /observatory/traces normally on /settings",
     );
     const text = textContent(view.toJSON());
     assert.match(text, /TR-DEV77/);
+    assert.doesNotMatch(text, /OpenTelemetry|or developer accounts/);
+    assert.ok(!mounted.requestedPaths.some((path) => path.includes("/ops/")));
+    assert.equal(view.root.findAllByProps({ "data-testid": "cp-developer-tokens-card" }).length, 0);
   } finally {
     if (view) await act(async () => { view.unmount(); });
+    cleanup();
+  }
+});
+
+test("owner token errors are actionable and revocation removes the one-time secret", async () => {
+  const cleanup = setupBrowserEnv();
+  setLocale("zh-CN");
+  let view;
+  let fail = true;
+  try {
+    ({ view } = await mountDiagnostics(makeSession({}), (path, method) => {
+      if (method === "GET") return Response.json({ items: [] });
+      if (fail) return Response.json({ detail: "private detail" }, { status: 503 });
+      if (path.endsWith("/revoke")) return Response.json({ id: 21, status: "REVOKED" });
+      return Response.json({ id: 21, token_prefix: "issued", token: "shown-once", status: "ACTIVE" });
+    }));
+    const card = view.root.findByProps({ "data-testid": "cp-developer-tokens-card" });
+    const submit = () => card.findByType("form").props.onSubmit({ preventDefault() {} });
+    const content = () => textContent(view.toJSON());
+    await act(submit);
+    assert.match(content(), /未能确认签发/);
+    assert.doesNotMatch(content(), /private detail/);
+    fail = false;
+    await act(submit);
+    assert.match(content(), /shown-once/);
+    assert.doesNotMatch(content(), /ACTIVE|未能确认签发/);
+    const revoke = () => card.findAllByType("button").find((b) => textContent(b) === "吊销").props.onClick();
+    fail = true;
+    await act(revoke);
+    assert.match(content(), /未能确认吊销/);
+    fail = false;
+    await act(revoke);
+    assert.match(content(), /已吊销/);
+    assert.doesNotMatch(content(), /shown-once|REVOKED|未能确认吊销/);
+  } finally {
+    if (view) await act(async () => view.unmount());
     cleanup();
   }
 });

@@ -341,7 +341,9 @@ test("AccountSecuritySection renders tier badge and explicit API_TOKEN Owner cla
       assert.match(summary.props.children, /单账号独享专属学习档案|private profile per account/i);
       assert.doesNotMatch(summary.props.children, /u-alice|最多可拥有 3/);
       assert.doesNotMatch(beforeText, /物理隔离|physical tenant isolation/i);
-      assert.match(beforeText, /实例管理员（Owner）显式认领门禁|Explicit Instance Owner Claim Gate/);
+      assert.match(beforeText, /认领实例管理员|Claim instance ownership/);
+      assert.match(beforeText, /不会迁移|will not move/);
+      assert.doesNotMatch(beforeText, /会话方式：password/);
 
       const tokenInput = tree.root.findByProps({ "data-testid": "cp-claim-owner-input" });
       const claimBtn = tree.root.findByProps({ "data-testid": "cp-claim-owner-btn" });

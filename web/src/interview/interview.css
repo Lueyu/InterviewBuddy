@@ -1429,8 +1429,15 @@
 
 .cp-sec-dev-grid {
   display: grid;
-  grid-template-columns: 1fr 120px auto;
+  grid-template-columns: minmax(0, 1fr) 120px auto;
   gap: 10px;
+}
+
+.cp-sec-dev-grid > input,
+.cp-sec-mint-banner > div,
+.cp-sec-token-meta {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .cp-sec-mint-banner {
@@ -1438,7 +1445,8 @@
 }
 
 .cp-sec-mint-code {
-  margin-left: 8px;
+  display: block;
+  overflow-wrap: anywhere;
   user-select: all;
   font-family: var(--cp-font-mono);
 }
@@ -1520,16 +1528,32 @@
     margin-inline-start: 0;
   }
 
-  .ia-models-routing-grid,
-  .cp-sec-dev-grid {
+  .ia-models-routing-grid {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .cp-sec-dev-grid {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 8px;
+  }
+
+  .cp-sec-dev-grid > :first-child {
+    grid-column: 1 / -1;
   }
 }
 
 @media (max-width: 768px), (pointer: coarse) and (max-width: 1120px) and (max-height: 500px) {
-  .ia-models-routing-grid,
-  .cp-sec-dev-grid {
+  .ia-models-routing-grid {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .cp-sec-dev-grid {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 8px;
+  }
+
+  .cp-sec-dev-grid > :first-child {
+    grid-column: 1 / -1;
   }
 
   .ia-settings-card {
