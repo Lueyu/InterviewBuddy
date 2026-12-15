@@ -5,7 +5,7 @@ from datetime import datetime, timedelta, timezone
 import secrets
 
 from fastapi import HTTPException, Request, Response
-from sqlalchemy import select
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
@@ -226,10 +226,17 @@ async def authenticate_cookie_session(request: Request) -> AuthenticatedPrincipa
     from app import db
 
     token_hash = auth_digest("session", raw)
-    now = datetime.now(timezone.utc)
     async with db.SessionLocal() as session, session.begin():
         generation = await require_normal(session)
-        row = await session.get(AuthSession, token_hash)
+        # Read and touch the same live row. If logout wins, RETURNING yields
+        # nothing instead of flushing a stale ORM update after authorization.
+        row = await session.scalar(
+            update(AuthSession)
+            .where(AuthSession.token_hash == token_hash)
+            .values(last_seen_at=func.greatest(AuthSession.last_seen_at, datetime.now(timezone.utc)))
+            .returning(AuthSession)
+        )
+        now = datetime.now(timezone.utc)  # A competing transaction may have held the row.
         if row is None or row.expires_at <= now:
             if row is not None:
                 await session.delete(row)
@@ -243,7 +250,6 @@ async def authenticate_cookie_session(request: Request) -> AuthenticatedPrincipa
             if cred is None or cred.revoked_at is not None or cred.expires_at <= now or cred.generation != generation:
                 await session.delete(row)
                 return None
-            row.last_seen_at = now
             return AuthenticatedPrincipal(
                 credential_id=cred.id,
                 generation=generation,
@@ -275,7 +281,6 @@ async def authenticate_cookie_session(request: Request) -> AuthenticatedPrincipa
                 await session.delete(row)
                 return None
 
-        row.last_seen_at = now
         return AuthenticatedPrincipal(
             credential_id=f"acct:{account.id}",
             generation=generation,
