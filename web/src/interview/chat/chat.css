@@ -326,6 +326,12 @@
   margin-top: 9px;
 }
 
+/* Preserve short, line-oriented answers. Markdown already emits a newline
+   after each explicit <br>, so keep its own spacing in those paragraphs. */
+.ia-chat-prose .cp-prose p:not(:has(br)) {
+  white-space: pre-line;
+}
+
 .ia-chat-prose :is(h1, h2, h3, h4) {
   line-height: 1.35;
   font-size: 1.05rem;

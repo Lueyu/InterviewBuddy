@@ -444,6 +444,24 @@ test("InterviewSettings v5 renders 4-tab left secondary navigation synced to ?ta
   }
 });
 
+test("short chat answers retain line breaks while Markdown hard breaks stay single", async () => {
+  const css = await readFile(new URL("../src/interview/chat/chat.css", import.meta.url), "utf8");
+  assert.match(css, /\.ia-chat-prose \.cp-prose p:not\(:has\(br\)\)\s*{\s*white-space:\s*pre-line;/);
+  const env = setupBrowserEnv();
+  let view;
+  try {
+    await act(async () => {
+      view = create(h(UnifiedProse, { text: "海棠\n商户号与退款单号\n\n上行  \n下行" }));
+    });
+    const paragraphs = view.root.findAllByType("p");
+    assert.deepEqual(paragraphs[0].children, ["海棠\n商户号与退款单号"]);
+    assert.equal(paragraphs[1].findAllByType("br").length, 1);
+  } finally {
+    if (view) await act(async () => view.unmount());
+    env.cleanup();
+  }
+});
+
 test("Static hygiene invariants: tokens-v4 prose vars, OAuth & Memory removal, zero inline styles across v5 files", async () => {
   const [tokensCss, proseTsx, proseCss, settingsTsx, accountSecTsx, modelsPanelTsx] =
     await Promise.all([
