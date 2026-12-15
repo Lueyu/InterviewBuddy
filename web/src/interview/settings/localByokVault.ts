@@ -1,3 +1,5 @@
+import { getLocale } from "../../i18n";
+
 /**
  * Account and workspace scoped browser storage. PAT credentials stay in this tab.
  * The backend receives the selected credentials through X-IB-Local-Model-Config for a request.
@@ -294,6 +296,7 @@ export function saveLocalLlm(
   return writeVault({
     ...cur,
     llm: entry,
+    fast_llm: cur.fast_llm?.model_id === entry.model_id ? entry : cur.fast_llm,
     extra_models: dedupedExtras,
   });
 }
@@ -341,9 +344,12 @@ function encodeUtf8Base64(text: string): string {
   return btoa(binary);
 }
 
-export type LocalByokKind = "llm" | "tts" | "asr";
+export type LocalByokKind = "llm" | "tts" | "asr" | "catalogue";
 
-export function encodeLocalByokHeader(kinds: readonly LocalByokKind[] = ["llm", "tts", "asr"]): string | null {
+export function encodeLocalByokHeader(
+  kinds: readonly LocalByokKind[] = ["llm", "tts", "asr"],
+  requestedModel?: string,
+): string | null {
   if (!kinds.length) return null;
   const vault = readLocalByokVault();
   const payload: Record<string, unknown> = {};
@@ -354,9 +360,17 @@ export function encodeLocalByokHeader(kinds: readonly LocalByokKind[] = ["llm", 
     const verifiedModels = vault.extra_models.filter((m) =>
       m.verified !== false && m.model_id !== primary?.model_id && m.model_id !== fast?.model_id,
     );
-    if (primary) payload.llm = primary;
-    if (fast) payload.fast_llm = fast;
-    if (verifiedModels.length) payload.models = verifiedModels;
+    const selected = requestedModel
+      ? [primary, fast, ...verifiedModels].find(m => m?.model_id === requestedModel)
+      : primary;
+    if (!selected && requestedModel?.startsWith("local::")) {
+      throw new Error(getLocale() === "en"
+        ? "That browser model is unavailable. Choose a verified model before sending."
+        : "所选的浏览器模型不可用，请重新选择已验证的模型。");
+    }
+    if (selected) payload.llm = selected;
+    if (fast && fast.model_id !== selected?.model_id && (!requestedModel || selected)) payload.fast_llm = fast;
+    if (kinds.includes("catalogue") && verifiedModels.length) payload.models = verifiedModels;
   }
   if (kinds.includes("tts") && vault.tts) payload.tts = vault.tts;
   if (kinds.includes("asr") && vault.asr) payload.asr = vault.asr;

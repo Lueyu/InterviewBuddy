@@ -156,7 +156,7 @@ export function switchLocalWorkspace(slug: string, options?: { silent?: boolean 
 // Only consumers of the request-scoped vault belong here. In particular, an
 // SSE reconnect reads an existing reply and does not start another model call.
 const modelReads = new Set([
-  '/settings/models', '/settings/overview', '/settings/llm', '/settings/llm/readiness',
+  '/settings/overview', '/settings/llm', '/settings/llm/readiness',
   '/settings/workspace-llm', '/onboarding/state', '/twin/profile',
 ]);
 const modelWrites = new Set([
@@ -164,9 +164,13 @@ const modelWrites = new Set([
   'memory', 'projects', 'question-generation', 'twin',
 ]);
 
+const chatRequest = /^\/study\/sessions\/\d+\/messages(?:\/\d+\/retry)?$/;
+
 function studyCredentials(route: string): LocalByokKind[] {
-  if (/^\/study\/sessions\/\d+\/messages(?:\/\d+\/retry)?$/.test(route)) return ['llm', 'tts'];
-  if (/^\/study\/sessions\/\d+\/(?:note-jobs|interview-question|import-materials|import-staging\/commit)$/.test(route)) {
+  if (chatRequest.test(route)) return ['llm', 'tts'];
+  // Import can use a different verified vision model for images.
+  if (/^\/study\/sessions\/\d+\/import-materials$/.test(route)) return ['llm', 'catalogue'];
+  if (/^\/study\/sessions\/\d+\/(?:note-jobs|interview-question|import-staging\/commit)$/.test(route)) {
     return ['llm'];
   }
   // Practice answers enqueue grading immediately. Hints and reference reads use the saved lesson.
@@ -191,11 +195,11 @@ function podcastCredentials(route: string, body: RequestInit['body']): LocalByok
   }
 }
 
-function credentialsFor(path: string, method = 'GET', body?: RequestInit['body'], approvalTool?: string): LocalByokKind[] {
-  const route = path.split(/[?#]/, 1)[0].replace(/\/$/, '');
+function credentialsFor(route: string, method = 'GET', body?: RequestInit['body'], approvalTool?: string): LocalByokKind[] {
   const [, group, action] = route.split('/');
   switch (method.toUpperCase()) {
     case 'GET':
+      if (route === '/settings/models') return ['llm', 'catalogue'];
       if (route === '/audio/capabilities' || route === '/library/summary') return ['asr', 'tts'];
       if (route === '/settings/asr') return ['asr'];
       if (route === '/settings/tts') return ['tts'];
@@ -212,7 +216,8 @@ function credentialsFor(path: string, method = 'GET', body?: RequestInit['body']
       }
       if (group === 'exams' && (route.endsWith('/answers') || route.endsWith('/abort'))) return [];
       if (group === 'study') return studyCredentials(route);
-      if (group === 'voice-mock') return ['llm', 'asr', 'tts'];
+      // Voice sessions may resume a model selected on an earlier chat turn.
+      if (group === 'voice-mock') return ['llm', 'catalogue', 'asr', 'tts'];
       if (group === 'podcasts') return podcastCredentials(route, body);
       if (/^\/debrief\/\d+\/audit$/.test(route)) return ['llm'];
       // Only generic operations can start inference or speech on approval. Dedicated
@@ -226,7 +231,17 @@ function credentialsFor(path: string, method = 'GET', body?: RequestInit['body']
   }
 }
 
-export function localFetch(path: string, options: RequestInit = {}, approvalTool?: string) {
+function chatModel(body: RequestInit['body']): string | undefined {
+  if (typeof body !== 'string') return undefined;
+  try {
+    const id = JSON.parse(body)?.model_id;
+    return typeof id === 'string' ? id.trim() : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+export async function localFetch(path: string, options: RequestInit = {}, approvalTool?: string) {
   const acct = localAccountScope();
   const rawWs = localWorkspace();
   const ws = rawWs === 'demo' ? 'personal' : rawWs;
@@ -238,7 +253,10 @@ export function localFetch(path: string, options: RequestInit = {}, approvalTool
   if (!auth && staleCookieSession()) {
     return Promise.reject(new Error('当前账号已变更，请重新登录。'));
   }
-  const localByokHeader = encodeLocalByokHeader(credentialsFor(path, options.method, options.body, approvalTool));
+  const route = path.split(/[?#]/, 1)[0].replace(/\/$/, '');
+  const kinds = credentialsFor(route, options.method, options.body, approvalTool);
+  const target = chatRequest.test(route) && kinds.includes('llm') ? chatModel(options.body) : undefined;
+  const localByokHeader = encodeLocalByokHeader(kinds, target);
 
   return fetch(resolveDefaultApiBase() + path, {
     credentials: 'include',

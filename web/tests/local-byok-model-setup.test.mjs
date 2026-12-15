@@ -247,6 +247,66 @@ test("A candidate cannot bypass verification via the fast slot, and storage fail
   }
 });
 
+test("chat and retry attach the chosen model, never unrelated verified candidates", async () => {
+  const env = setupMockStorage();
+  const wire = [];
+  globalThis.fetch = async (_, init) => {
+    const raw = new Headers(init.headers).get(LOCAL_BYOK_HEADER_NAME);
+    wire.push(raw ? JSON.parse(Buffer.from(raw, "base64").toString("utf8")) : {});
+    return Response.json({});
+  };
+  try {
+    const entry = (provider, model) => ({
+      provider, provider_id: provider, label: model, model,
+      base_url: "https://example.invalid/v1", api_key: "fixture-" + provider,
+    });
+    saveLocalLlm(entry("first", "same"));
+    saveLocalLlm(entry("second", "same"));
+    saveLocalLlm(entry("main", "core"));
+    saveLocalLlmCandidate(entry("unchecked", "pending"));
+    const send = (path, model_id) => localFetch(path, { method: "POST", body: JSON.stringify({ model_id }) });
+    const path = "/study/sessions/1/messages";
+    await send(path);
+    assert.deepEqual(Object.keys(wire.at(-1)), ["llm"]);
+    assert.equal(wire.at(-1).llm.provider, "main");
+    for (const route of [path, path + "/3/retry?from=history"]) {
+      await send(route, "local::first::same");
+      assert.deepEqual(Object.keys(wire.at(-1)), ["llm"]);
+      assert.equal(wire.at(-1).llm.api_key, "fixture-first");
+    }
+    await send(path, "edge::machine::same");
+    assert.deepEqual(wire.at(-1), {});
+    const before = wire.length;
+    await assert.rejects(async () => send(path, "local::unchecked::pending"), /模型|model/i);
+    await assert.rejects(async () => send(path, "local::missing::same"), /模型|model/i);
+    assert.equal(wire.length, before);
+    await localFetch("/settings/models?fresh=1");
+    assert.deepEqual(wire.at(-1).models.map(m => m.provider).sort(), ["first", "second"]);
+    assert.equal(wire.at(-1).llm.provider, "main");
+    await localFetch("/settings/overview");
+    assert.deepEqual(Object.keys(wire.at(-1)), ["llm"]);
+    await send("/study/sessions/1/import-materials");
+    assert.equal(wire.at(-1).models.length, 2);
+    await send("/study/sessions/1/messages/3/interrupt", "local::first::same");
+    assert.deepEqual(wire.at(-1), {});
+    const other = readLocalByokVault().extra_models.find(m => m.provider === "second");
+    saveLocalFastLlm(other);
+    await send(path);
+    assert.equal(wire.at(-1).llm.provider, "main");
+    assert.equal(wire.at(-1).fast_llm.provider, "second");
+    assert.equal(wire.at(-1).models, undefined);
+    await send(path, other.model_id);
+    assert.deepEqual(Object.keys(wire.at(-1)), ["llm"]);
+    assert.equal(wire.at(-1).llm.provider, "second");
+    await send(path, "edge::machine::same");
+    assert.deepEqual(wire.at(-1), {});
+    saveLocalLlm({ ...other, api_key: "rotated-fixture" });
+    assert.equal(readLocalByokVault().fast_llm.api_key, "rotated-fixture");
+  } finally {
+    env.cleanup();
+  }
+});
+
 test("browser vault only accompanies operations that need each credential", async () => {
   const env = setupMockStorage();
   let kinds;
