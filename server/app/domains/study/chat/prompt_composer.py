@@ -215,7 +215,6 @@ def _compose_request(turn: dict[str, Any], trace: dict[str, Any], language: Loca
         )
         turn_directives["role_directive"] = (
             f"{ROLE_INSTRUCTIONS[agent_role]}\n"
-            "Provide a concise, high-signal written takeaway alongside any structured block without repeating its contents. "
             f"Put each table row on its own line with matching columns. {fence_rule}"
         )
         trace["agent_role"] = agent_role

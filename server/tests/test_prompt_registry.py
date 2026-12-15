@@ -196,7 +196,7 @@ def test_auto_recognition_across_production_bundles():
             tools=TEACHING_VISUAL_TOOLS,
         )
         assert fp_study.bundle_id == "study_chat.system"
-        assert fp_study.bundle_version == "study-chat-prompts-v6"
+        assert fp_study.bundle_version == "study-chat-prompts-v7"
         assert fp_study.tool_schema_sha256 == tools_schema_sha256(TEACHING_VISUAL_TOOLS)
 
     # 5. LIVE_EXAM_SYSTEM_PROMPT (exact + repair suffix)
@@ -335,7 +335,7 @@ async def test_agent_adapter_persists_prompt_lineage_to_metric_and_trace_span(db
     assert res_study.ok
     expected_study_sha = canonical_sha256([study_sys])
     expected_tool_sha = tools_schema_sha256(TEACHING_VISUAL_TOOLS)
-    assert res_study.meta["prompt_bundle_version"] == "study-chat-prompts-v6"
+    assert res_study.meta["prompt_bundle_version"] == "study-chat-prompts-v7"
     assert res_study.meta["prompt_sha256"] == expected_study_sha
     assert res_study.meta["tool_schema_sha256"] == expected_tool_sha
 
@@ -383,7 +383,7 @@ async def test_agent_adapter_persists_prompt_lineage_to_metric_and_trace_span(db
     by_kind = {m.kind: m for m in metrics}
     assert set(by_kind) >= {"study_chat.d4", "unreg.d4", "struct.d4"}
 
-    assert by_kind["study_chat.d4"].prompt_bundle_version == "study-chat-prompts-v6"
+    assert by_kind["study_chat.d4"].prompt_bundle_version == "study-chat-prompts-v7"
     assert by_kind["study_chat.d4"].prompt_sha256 == expected_study_sha
     assert by_kind["study_chat.d4"].tool_schema_sha256 == expected_tool_sha
 
@@ -399,7 +399,7 @@ async def test_agent_adapter_persists_prompt_lineage_to_metric_and_trace_span(db
     spans = (await db_session.scalars(select(TraceSpan).where(TraceSpan.trace_id == trace.id))).all()
     spans_by_name = {s.name: s for s in spans}
 
-    assert spans_by_name["study_chat.d4"].detail["prompt_bundle_version"] == "study-chat-prompts-v6"
+    assert spans_by_name["study_chat.d4"].detail["prompt_bundle_version"] == "study-chat-prompts-v7"
     assert spans_by_name["study_chat.d4"].detail["prompt_sha256"] == expected_study_sha
     assert spans_by_name["study_chat.d4"].detail["tool_schema_sha256"] == expected_tool_sha
 

@@ -150,6 +150,9 @@ async def test_native_chat_envelope_uses_the_admitted_language_on_every_call(
         transcript = envelope_block.removeprefix("<context_materials>\n").removesuffix("\n</context_materials>")
         wrapper, _, question = tail.partition("\n")
         assert wrapper.startswith("Answer the latest user message below in English" if english else "请用简体中文回答下面这条最新用户消息")
+        assert ("only those lines" if english else "只写指定的行") in wrapper
+        assert ("entire reply" if english else "整条回复") in wrapper
+        assert "takeaway alongside any structured block" not in transcript
         assert question == current
         if english:
             assert not any("\u4e00" <= char <= "\u9fff" for char in system + wrapper)
