@@ -143,12 +143,6 @@ export interface DevicePluginsListResponse {
   items: TierCLocalPluginItem[];
 }
 
-export interface UpdatePluginPolicyPatch {
-  enabled?: boolean;
-  workspace_scope?: string;
-  approval_tier?: PluginApprovalTier;
-}
-
 export type EdgeRpcMethod =
   | "fast_search"
   | "git_forensics"
@@ -254,15 +248,6 @@ export const devicesApi = {
     ),
   listPlugins: (deviceId: number, signal?: AbortSignal) =>
     api.get<DevicePluginsListResponse>(`/devices/${deviceId}/plugins`, signal),
-  updatePluginPolicy: (
-    deviceId: number,
-    pluginId: string,
-    patch: UpdatePluginPolicyPatch,
-  ) =>
-    api.patch<TierCLocalPluginItem>(
-      `/devices/${deviceId}/plugins/${encodeURIComponent(pluginId)}`,
-      patch,
-    ),
   callRpc: <T = Record<string, unknown>>(
     method: EdgeRpcMethod,
     params: Record<string, unknown>,

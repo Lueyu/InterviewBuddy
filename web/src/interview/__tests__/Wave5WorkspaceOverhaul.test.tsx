@@ -675,6 +675,17 @@ export function runWave5WorkspaceSuite({ test, assert }: TestHarness): void {
           // D1A keeps the manifest visible while freezing new execution controls.
           assert.equal(view!.root.findByProps({ "data-testid": "plugin-tier-toggle-local-ast-slicer" }).props.disabled, true);
           assert.equal(view!.root.findByProps({ "data-testid": "plugin-enable-toggle-local-ast-slicer" }).props.disabled, true);
+          for (const action of ["plugin-tier-toggle", "plugin-enable-toggle", "plugin-scope-save"]) {
+            const control = view!.root.findByProps({ "data-testid": action + "-local-ast-slicer" });
+            assert.equal(control.props.disabled, true);
+            assert.equal(control.props.onClick, undefined, action + " has no write handler");
+          }
+          const scope = view!.root.findByProps({ "data-testid": "plugin-scope-input-local-ast-slicer" });
+          assert.equal(scope.props.value, "D:/agent-interview");
+          assert.equal(scope.props.disabled, true);
+          assert.equal(scope.props.onChange, undefined);
+          assert.equal(view!.root.findByProps({ "id": "ib-plugin-enable-local-ast-slicer" }).props.onChange, undefined);
+          assert.equal(view!.root.findByProps({ "data-testid": "nl-skill-apply-btn" }).props.onClick, undefined);
           assert.equal(patches.length, 0);
         } finally {
           if (view) await act(async () => view!.unmount());

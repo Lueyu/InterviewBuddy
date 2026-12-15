@@ -7,12 +7,10 @@ import {
   isLiveDevice,
   openEdgePairingDrawer,
   type PairedDeviceItem,
-  type PluginApprovalTier,
   type TierCLocalPluginItem,
 } from "../../api/devices";
 import { useAppQuery, useOptionalQueryClient } from "../../query/client";
-import { devicePluginsQuery, devicesListQuery, queryKeys } from "../../query/keys";
-import { useWorkspaceSession } from "../../components/WorkspaceLogin";
+import { devicePluginsQuery, devicesListQuery } from "../../query/keys";
 import { useLocale } from "../../i18n";
 import { OsCommandTerminal } from "../../public/PublicChrome";
 import { resolveServerOrigin } from "../../public/editorialTheme";
@@ -98,7 +96,6 @@ export function PluginsAndEdgeCenter({
       ? "Add vLLM inference optimization follow-up skill"
       : "新增大模型推理优化 vLLM 追问技能",
   );
-  const [appliedSkillId, setAppliedSkillId] = useState<string | null>(null);
   const [exportCopyState, setExportCopyState] = useState<{ ok: boolean; message: string } | null>(null);
 
   // Tier C: Paired Edge Devices & Local Zero-Cloud Plugins
@@ -147,38 +144,15 @@ export function PluginsAndEdgeCenter({
   );
   const plugins: TierCLocalPluginItem[] = pluginsOverride ?? pluginsQuery.data ?? [];
 
-  const [scopeDrafts, setScopeDrafts] = useState<Record<string, string>>(() => {
-    const init: Record<string, string> = {};
-    for (const p of initialPlugins ?? []) {
-      init[p.plugin_id] = p.workspace_scope || "*";
-    }
-    return init;
-  });
   const loadingPlugins =
     useRemoteDevices &&
     ((devicesQuery.isPending && !devicesQuery.data) ||
       (selectedDeviceId != null && pluginsQuery.isPending && !pluginsQuery.data));
-  const [mutatingPluginId, setMutatingPluginId] = useState<string | null>(null);
-  const [pluginNotice, setPluginNotice] = useState<string>("");
-  const [mutationError, setMutationError] = useState<ErrorLike>(null);
+  const [selectionError, setSelectionError] = useState<ErrorLike>(null);
   const pluginError: ErrorLike =
-    mutationError ??
+    selectionError ??
     (devicesQuery.error ? normalizeError(devicesQuery.error) : null) ??
     (pluginsQuery.error ? normalizeError(pluginsQuery.error) : null);
-
-  useEffect(() => {
-    setScopeDrafts({});
-  }, [selectedDeviceId]);
-
-  useEffect(() => {
-    if (!pluginsQuery.data) return;
-    setPluginsOverride(null);
-    const next: Record<string, string> = {};
-    for (const item of pluginsQuery.data) {
-      next[item.plugin_id] = item.workspace_scope || "*";
-    }
-    setScopeDrafts(next);
-  }, [pluginsQuery.data, selectedDeviceId]);
 
   const { refetch: refetchDevices } = devicesQuery;
   const { refetch: refetchPlugins } = pluginsQuery;
@@ -202,121 +176,17 @@ export function PluginsAndEdgeCenter({
     };
   }, [useRemoteDevices, queryClient, refetchDevices, refetchPlugins, selectedDeviceId]);
 
-  const applyPluginUpdate = (updater: (prev: TierCLocalPluginItem[]) => TierCLocalPluginItem[]) => {
-    const next = updater(plugins);
-    if (queryClient && selectedDeviceId != null && useRemoteDevices) {
-      queryClient.setQueryData(queryKeys.devicePlugins(selectedDeviceId), next);
-    } else {
-      setPluginsOverride(next);
-    }
-  };
-
   async function handleSelectDevice(deviceId: number) {
     setManualDeviceId(deviceId);
     setPluginsOverride(null);
-    setMutationError(null);
+    setSelectionError(null);
     if (isDemo || useRemoteDevices) return;
     try {
       const plugRes = await devicesApi.listPlugins(deviceId);
       const items = plugRes.items ?? [];
       setPluginsOverride(items);
-      setScopeDrafts((prev) => {
-        const next = { ...prev };
-        for (const item of items) {
-          next[item.plugin_id] = item.workspace_scope || "*";
-        }
-        return next;
-      });
     } catch (err) {
-      setMutationError(normalizeError(err));
-    }
-  }
-
-  async function handleTogglePluginEnabled(plugin: TierCLocalPluginItem, nextEnabled: boolean) {
-    if (selectedDeviceId == null || isDemo) return;
-    setMutatingPluginId(plugin.plugin_id);
-    setMutationError(null);
-    setPluginNotice("");
-    try {
-      const updated = await devicesApi.updatePluginPolicy(selectedDeviceId, plugin.plugin_id, {
-        enabled: nextEnabled,
-      });
-      applyPluginUpdate((prev) =>
-        prev.map((item) =>
-          item.plugin_id === plugin.plugin_id ? { ...item, ...updated, enabled: nextEnabled } : item,
-        ),
-      );
-      setPluginNotice(
-        nextEnabled
-          ? label(`已启用本地插件 ${plugin.plugin_id}`, `Enabled ${plugin.plugin_id}`)
-          : label(`已停用本地插件 ${plugin.plugin_id}`, `Disabled ${plugin.plugin_id}`),
-      );
-    } catch (err) {
-      setMutationError(normalizeError(err));
-    } finally {
-      setMutatingPluginId(null);
-    }
-  }
-
-  async function handleToggleApprovalTier(
-    plugin: TierCLocalPluginItem,
-    nextTier: PluginApprovalTier,
-  ) {
-    if (selectedDeviceId == null || isDemo) return;
-    setMutatingPluginId(plugin.plugin_id);
-    setMutationError(null);
-    setPluginNotice("");
-    try {
-      const updated = await devicesApi.updatePluginPolicy(selectedDeviceId, plugin.plugin_id, {
-        approval_tier: nextTier,
-      });
-      applyPluginUpdate((prev) =>
-        prev.map((item) =>
-          item.plugin_id === plugin.plugin_id
-            ? { ...item, ...updated, approval_tier: nextTier }
-            : item,
-        ),
-      );
-      setPluginNotice(
-        label(
-          `已将 ${plugin.plugin_id} 切换为 ${nextTier === "ask" ? "每次询问" : "项目内自动放行"}`,
-          `Updated ${plugin.plugin_id} approval tier to ${nextTier}`,
-        ),
-      );
-    } catch (err) {
-      setMutationError(normalizeError(err));
-    } finally {
-      setMutatingPluginId(null);
-    }
-  }
-
-  async function handleSaveWorkspaceScope(plugin: TierCLocalPluginItem) {
-    if (selectedDeviceId == null || isDemo) return;
-    const scopeVal = (scopeDrafts[plugin.plugin_id] ?? "*").trim() || "*";
-    setMutatingPluginId(plugin.plugin_id);
-    setMutationError(null);
-    setPluginNotice("");
-    try {
-      const updated = await devicesApi.updatePluginPolicy(selectedDeviceId, plugin.plugin_id, {
-        workspace_scope: scopeVal,
-      });
-      applyPluginUpdate((prev) =>
-        prev.map((item) =>
-          item.plugin_id === plugin.plugin_id
-            ? { ...item, ...updated, workspace_scope: scopeVal }
-            : item,
-        ),
-      );
-      setPluginNotice(
-        label(
-          `已绑定 ${plugin.plugin_id} 工作区作用域为 ${scopeVal}`,
-          `Updated ${plugin.plugin_id} workspace scope to ${scopeVal}`,
-        ),
-      );
-    } catch (err) {
-      setMutationError(normalizeError(err));
-    } finally {
-      setMutatingPluginId(null);
+      setSelectionError(normalizeError(err));
     }
   }
 
@@ -478,10 +348,7 @@ export function PluginsAndEdgeCenter({
                 data-testid="nl-skill-prompt-input"
                 aria-label={label("一句话新增专属追问方向", "Add custom follow-up skill")}
                 value={nlPrompt}
-                onChange={(ev) => {
-                  setNlPrompt(ev.target.value);
-                  setAppliedSkillId(null);
-                }}
+                onChange={(ev) => setNlPrompt(ev.target.value)}
                 placeholder={label("一句话新增专属追问方向…", "Describe a custom follow-up direction…")}
               />
               <TactileButton
@@ -494,11 +361,8 @@ export function PluginsAndEdgeCenter({
                   "Custom rule saving is frozen; preview or export JSON instead",
                 )}
                 disabled={true}
-                onClick={() => setAppliedSkillId(nlPreview.skillId)}
               >
-                {appliedSkillId === nlPreview.skillId
-                  ? label("已生效", "Added")
-                  : label("添加（已冻结）", "Add (Frozen)")}
+                {label("添加（已冻结）", "Add (Frozen)")}
               </TactileButton>
             </div>
 
@@ -595,11 +459,6 @@ export function PluginsAndEdgeCenter({
           </div>
 
           <ErrorNotice error={pluginError} />
-          {pluginNotice ? (
-            <p role="status" className="ia-settings-inline-status">
-              {pluginNotice}
-            </p>
-          ) : null}
 
           {devices.length > 1 && (
             <div
@@ -645,8 +504,6 @@ export function PluginsAndEdgeCenter({
           ) : (
             <ul className="ib-v5-plugin-list" data-testid="tier-c-plugin-list">
               {plugins.map((plugin) => {
-                const isMutating = mutatingPluginId === plugin.plugin_id;
-                const scopeVal = scopeDrafts[plugin.plugin_id] ?? plugin.workspace_scope ?? "*";
                 const toolNames = (plugin.tools ?? []).map((t) => t.name).join(" / ");
                 return (
                   <li
@@ -667,7 +524,6 @@ export function PluginsAndEdgeCenter({
                         checked={plugin.enabled}
                         disabled={true}
                         tactile={false}
-                        onChange={(next) => void handleTogglePluginEnabled(plugin, next)}
                         label={label(`启用插件 ${plugin.plugin_id}`, `Enable ${plugin.plugin_id}`)}
                       />
                     </div>
@@ -697,11 +553,8 @@ export function PluginsAndEdgeCenter({
                         className="ib-v5-tab-pill"
                         data-testid={`plugin-enable-toggle-${plugin.plugin_id}`}
                         disabled={true}
-                        onClick={() => void handleTogglePluginEnabled(plugin, !plugin.enabled)}
                       >
-                        {plugin.enabled
-                          ? label("点击停用", "Disable")
-                          : label("点击启用", "Enable")}
+                        {label("只读", "Read only")}
                       </button>
 
                       <button
@@ -709,12 +562,6 @@ export function PluginsAndEdgeCenter({
                         className={`ib-v5-tab-pill ${plugin.approval_tier === "ask" ? "is-active" : ""}`}
                         data-testid={`plugin-tier-toggle-${plugin.plugin_id}`}
                         disabled={true}
-                        onClick={() =>
-                          void handleToggleApprovalTier(
-                            plugin,
-                            plugin.approval_tier === "workspace" ? "ask" : "workspace",
-                          )
-                        }
                       >
                         {plugin.approval_tier === "ask"
                           ? label("Ask (每次跨端询问)", "Ask (Cross-Device Prompt)")
@@ -726,14 +573,8 @@ export function PluginsAndEdgeCenter({
                         className="ib-v5-input"
                         data-testid={`plugin-scope-input-${plugin.plugin_id}`}
                         aria-label={label(`${plugin.plugin_id} 作用范围`, `${plugin.plugin_id} scope`)}
-                        value={scopeVal}
+                        value={plugin.workspace_scope || "*"}
                         disabled={true}
-                        onChange={(ev) =>
-                          setScopeDrafts((prev) => ({
-                            ...prev,
-                            [plugin.plugin_id]: ev.target.value,
-                          }))
-                        }
                         placeholder={label("作用范围或 *", "scope or *")}
                       />
                       <TactileButton
@@ -741,7 +582,6 @@ export function PluginsAndEdgeCenter({
                         size="sm"
                         data-testid={`plugin-scope-save-${plugin.plugin_id}`}
                         disabled={true}
-                        onClick={() => void handleSaveWorkspaceScope(plugin)}
                       >
                         {label("保存范围", "Save Scope")}
                       </TactileButton>
