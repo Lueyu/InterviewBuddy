@@ -1316,6 +1316,7 @@ async def run_industrial_benchmark_v2(session, *, allow_remote: bool = False) ->
                 mode="hybrid_rrf_rerank",
                 top_k_docs=12,
                 allow_llm_rewrite=False,
+                bypass_cache=True,
             )
             dt = (time.perf_counter() - t0) * 1000.0
             dev_raw_runs.append((qcase, out["results"], dt))
@@ -1387,6 +1388,7 @@ async def run_industrial_benchmark_v2(session, *, allow_remote: bool = False) ->
                     mode="hybrid_rrf_rerank",
                     top_k_docs=12,
                     allow_llm_rewrite=False,
+                    bypass_cache=True,
                 )
                 dt = (time.perf_counter() - t0) * 1000.0
                 dev_raw_degraded_runs.append((qcase, out["results"], dt, out))
@@ -1458,10 +1460,10 @@ async def run_industrial_benchmark_v2(session, *, allow_remote: bool = False) ->
         ):
             with ctx_mgr:
                 ws_res = await retrieve_knowledge_v2(
-                    session, workspace_id=ws.id, query=trap_q, include_public=False, include_debug=True, top_k_docs=8
+                    session, workspace_id=ws.id, query=trap_q, include_public=False, include_debug=True, top_k_docs=8, bypass_cache=True
                 )
                 f_res = await retrieve_knowledge_v2(
-                    session, workspace_id=foreign_ws.id, query="hnsw.iterative_scan relaxed_order", include_public=False, include_debug=True, top_k_docs=8
+                    session, workspace_id=foreign_ws.id, query="hnsw.iterative_scan relaxed_order", include_public=False, include_debug=True, top_k_docs=8, bypass_cache=True
                 )
             ws_leaks = sum(1 for r in ws_res["results"] if r.get("document_id") in foreign_doc_ids)
             f_leaks = sum(1 for r in f_res["results"] if r.get("document_id") not in foreign_doc_ids)
@@ -1508,6 +1510,7 @@ async def run_industrial_benchmark_v2(session, *, allow_remote: bool = False) ->
                         mode=mode_val,
                         top_k_docs=12,
                         allow_llm_rewrite=False,
+                        bypass_cache=True,
                     )
                     dt = (time.perf_counter() - t0) * 1000.0
                     stage_rows.append(

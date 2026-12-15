@@ -244,6 +244,7 @@ async def _run_split(
             mode=mode,  # type: ignore[arg-type]
             top_k_docs=12,
             allow_llm_rewrite=False,
+            bypass_cache=True,
             bm25_weight=bm25_weight,
             dense_weight=dense_weight,
             rrf_k=rrf_k,
@@ -514,6 +515,7 @@ async def run_golden_v3_matrix(
                 mode="dense_only",
                 include_debug=True,
                 allow_llm_rewrite=False,
+                bypass_cache=True,
             )
             vector_space_isolation_zero_cross_hits = (
                 int((iso_out.get("diagnostics") or {}).get("stage_counts", {}).get("dense_candidates", -1)) == 0
@@ -579,6 +581,7 @@ async def run_golden_v3_matrix(
                         mode="hybrid_rrf_rerank",
                         top_k_docs=12,
                         allow_llm_rewrite=False,
+                        bypass_cache=True,
                         bm25_weight=best_wb,
                         dense_weight=best_wd,
                         rrf_k=best_k,

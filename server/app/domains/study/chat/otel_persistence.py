@@ -94,6 +94,7 @@ def record_rag_pipeline_spans(
             "fused_docs": int(rag_debug.get("fused_docs", rag_debug.get("rrf_fused", counts.get("rrf_fused", 0))) or 0),
             "iterative_scan": bool(rag_debug.get("iterative_scan", True)),
             "duration_ms": timings.get("hybrid_ms") or timings.get("retrieve_ms") or rag_debug.get("total_ms"),
+            **({"rag_lineage": rag_debug["rag_lineage"]} if isinstance(rag_debug.get("rag_lineage"), Mapping) else {}),
         }
     if hr_info is not None:
         dur = _ms_int(hr_info.get("duration_ms") or hr_info.get("latency_ms"), 1)
@@ -360,7 +361,10 @@ async def _persist_study_chat_otel_trace(
             if gather_ms > 0 or branches:
                 sources = turn.get("sources") or []
                 rag_start = base_dt + timedelta(milliseconds=cursor_ms)
-                rag_diag = trace.get("rag_diagnostics") if isinstance(trace.get("rag_diagnostics"), dict) else None
+                from app.ai.rag.context_cache import enrich_rag_lineage_for_trace
+                rag_diag = enrich_rag_lineage_for_trace(trace.get("rag_diagnostics"), trace)
+                if rag_diag:
+                    trace["rag_diagnostics"] = rag_diag
                 rag_detail: dict[str, Any] = {
                     "gather_mode": trace.get("gather_mode", "single"),
                     "source_count": len(sources),

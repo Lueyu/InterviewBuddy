@@ -516,6 +516,7 @@ async def _trajectory_block(session: AsyncSession, days: int = 14) -> dict:
             rag_abstained = 0
             rag_rewrites = 0
             rag_diag_seen = 0
+            rag_latest_lineage: dict | None = None
             react_stops: Counter[str] = Counter()
             react_rounds: list[int] = []
             react_tool_counts: list[int] = []
@@ -539,6 +540,8 @@ async def _trajectory_block(session: AsyncSession, days: int = 14) -> dict:
                             rag_abstained += 1
                         if rdiag.get("rewrite_triggered"):
                             rag_rewrites += 1
+                        if isinstance(rdiag.get("rag_lineage"), dict):
+                            rag_latest_lineage = rdiag["rag_lineage"]
                 elif sp.name == "turn.study_chat":
                     sr = det.get("react_stop_reason")
                     if sr:
@@ -578,6 +581,7 @@ async def _trajectory_block(session: AsyncSession, days: int = 14) -> dict:
                 "rewrite_rate": round(100.0 * rag_rewrites / rag_diag_seen, 1) if rag_diag_seen else None,
                 "avg_ms": int(sum(rag_durations) / rag_calls) if rag_calls else None,
                 "p95_ms": _percentile(rag_durations, 0.95) if rag_durations else None,
+                "latest_lineage": rag_latest_lineage,
             }
 
             react_turns = sum(react_stops.values())

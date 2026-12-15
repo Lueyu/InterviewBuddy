@@ -10,6 +10,7 @@ from app.ai.rag.chunking import (
     BM25_B,
     BM25_CANDIDATE_LIMIT,
     BM25_K1,
+    CHUNKER_VERSION,
     DEFAULT_RETRIEVAL_MODE,
     DEGRADED_BM25_ANSWERABLE_SCORE,
     DEGRADED_BM25_KEEP_RATIO,
@@ -38,6 +39,13 @@ from app.ai.rag.chunking import (
     current_retrieval_mode,
     using_retrieval_mode,
 )
+from app.ai.rag.context_cache import (
+    DEFAULT_MAX_CONTEXT_TOKENS,
+    get_rag_cache_stats,
+    invalidate_rag_caches,
+    pack_parent_contexts,
+    shingle_jaccard,
+)
 from app.ai.rag.indexer import sync_workspace_library_chunks
 from app.ai.rag.knowledge_v2 import retrieve_knowledge_v2
 from app.ai.rag.pipeline import retrieve_library_hybrid, search_bank_paginated
@@ -48,6 +56,8 @@ __all__ = [
     "BM25_B",
     "BM25_CANDIDATE_LIMIT",
     "BM25_K1",
+    "CHUNKER_VERSION",
+    "DEFAULT_MAX_CONTEXT_TOKENS",
     "DEFAULT_RETRIEVAL_MODE",
     "DEGRADED_BM25_ANSWERABLE_SCORE",
     "DEGRADED_BM25_KEEP_RATIO",
@@ -77,11 +87,15 @@ __all__ = [
     "chunking",
     "compute_okapi_bm25_idf",
     "compute_rrf_weights",
+    "context_cache",
     "cosine_similarity",
     "current_retrieval_mode",
+    "get_rag_cache_stats",
     "indexer",
+    "invalidate_rag_caches",
     "knowledge_indexer",
     "knowledge_v2",
+    "pack_parent_contexts",
     "pipeline",
     "providers",
     "query_rewriter",
@@ -90,6 +104,7 @@ __all__ = [
     "rrf_fusion",
     "score_chunk_okapi_bm25",
     "search_bank_paginated",
+    "shingle_jaccard",
     "sync_workspace_library_chunks",
     "using_retrieval_mode",
 ]

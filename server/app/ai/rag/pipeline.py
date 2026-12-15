@@ -270,6 +270,9 @@ async def retrieve_library_hybrid(
                 "degraded": bool(raw_diag.get("degraded")),
                 "rerank_unavailable": bool(raw_diag.get("rerank_unavailable")),
                 "total_ms": timings.get("total_ms"),
+                "rag_lineage": raw_diag.get("rag_lineage"),
+                "context_packing": raw_diag.get("context_packing"),
+                "cache": raw_diag.get("cache"),
             }
             if abstained:
                 try:
