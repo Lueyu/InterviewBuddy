@@ -295,6 +295,7 @@ function InterviewShellInner() {
   useMobileKeyboardOpen(isMobile);
 
   const mobileMenuBtnRef = useRef<HTMLButtonElement>(null);
+  const mobileMoreBtnRef = useRef<HTMLButtonElement>(null);
   const drawerRef = useRef<HTMLElement>(null);
   const drawerCloseBtnRef = useRef<HTMLButtonElement>(null);
   const drawerPrevFocusRef = useRef<Focusable | null>(null);
@@ -1006,10 +1007,13 @@ function InterviewShellInner() {
                 type="button"
                 className={`cp-m-topbar-icon-btn cp-m-topbar-more-btn${promptInspectorOpen ? " has-indicator" : ""}`}
                 data-testid="mobile-topbar-more-trigger"
+                ref={mobileMoreBtnRef}
                 aria-expanded={mobileMoreOpen}
                 aria-label={label("更多操作", "More actions")}
                 title={label("更多操作", "More actions")}
                 onClick={() => {
+                  // WebKit may leave focus on the page when a button is tapped.
+                  mobileMoreBtnRef.current?.focus({ preventScroll: true });
                   setMobileDrawerOpen(false);
                   setMobileMoreOpen((open) => !open);
                 }}

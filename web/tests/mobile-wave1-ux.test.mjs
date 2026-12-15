@@ -262,8 +262,12 @@ test("InterviewShell mobile Quick Tools sheet omits workspace switcher/demo and 
       { initialEntries: ["/chat"] },
     );
     let view;
+    let focused = false;
     await act(async () => {
-      view = create(h(AppStateProvider, null, h(InterviewAppearance, null, h(RouterProvider, { router }))));
+      view = create(h(AppStateProvider, null, h(InterviewAppearance, null, h(RouterProvider, { router }))), {
+        createNodeMock: el => el.props["data-testid"] === "mobile-topbar-more-trigger"
+          ? { focus() { focused = true; } } : null,
+      });
       await new Promise((r) => setTimeout(r, 20));
     });
 
@@ -271,6 +275,7 @@ test("InterviewShell mobile Quick Tools sheet omits workspace switcher/demo and 
     await act(async () => {
       moreBtn.props.onClick();
     });
+    assert.ok(focused, "Remember the launcher even if the browser does not focus a tapped button");
 
     assert.equal(view.root.findAllByProps({ "data-testid": "mobile-more-workspace-card" }).length, 0);
     assert.equal(view.root.findAllByProps({ "data-testid": "mobile-quick-switch-demo" }).length, 0);
