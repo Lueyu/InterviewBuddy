@@ -1157,6 +1157,12 @@ export function presentReply(text: string, sources: ChatSource[] | undefined, en
         if (/枚举|字段|字符串|字面量|变量|参数|标识符|取值|常量|元组|传参|实参|\b(?:enum|field|literal|string|identifier|parameter|constant|value|tuple|argument)s?\b/i.test(sentence)) {
           return part;
         }
+        // A literal can also be qualified by the instruction after the code span.
+        const following = text.slice(offset, offset + 512).split(/[。！？\n|]|\.\s+/, 1)[0];
+        if (/(?:合法|允许|可选)(?:的)?来源|\b(?:allowed|valid|accepted) source\b/i.test(sentence)
+          || /原样|照抄|传入|\b(?:verbatim|unchanged|as[- ]is)\b/i.test(sentence + " " + following)) {
+          return part;
+        }
         // A repeated label may precede a version or a separate Markdown link.
         // Defer punctuation edits so the source offsets still refer to the original.
         const aside = /[（(][ \t]*$/.exec(before);
@@ -1177,7 +1183,7 @@ export function presentReply(text: string, sources: ChatSource[] | undefined, en
         const fileAside = fact && /^[ \t]*，[ \t]*`?[\w./-]+\.\w+(?::L?|#L)\d+\b/.test(text.slice(offset, offset + 256));
         const citation = (hasScopeGap || tags.has(token)) && (seeFile || fileAside);
         const label = /(?:来源|归因|依据|标注为|我按|\bprovenance|\bsource|\bevidence)[ \t:：（(]*$/i.test(before)
-          || (tags.has(token) && /(?:来源(?:类型|类别)?[是为]?|\bsource type(?: is)?)[ \t:：（(]*$/i.test(before));
+          || (tags.has(token) && /(?:^|[，,。:：|\n])[ \t]*(?:来源(?:类型|类别)[是为]?|source type(?: is)?)[ \t:：（(]*$/i.test(before));
         const cell = tags.has(token) && /(?:^|[|\n])[ \t]*$/.test(before) && /^[ \t]*(?:[|\n]|$)/.test(after);
         if (citation || label || cell) return provenance(token);
       }

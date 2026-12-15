@@ -313,6 +313,22 @@ test("a confirmed source name absorbs its code alias without dropping the versio
   ]) assert.equal(chatModel.presentReply(literal, source, false), literal);
 });
 
+test("source labels in API instructions retain the literal to pass", () => {
+  const source = [{ kind: "user_memory", provenance: "user_statement" }];
+  for (const literal of [
+    "合法来源类型为 `user_statement`，请原样传入。",
+    "来源类型为 `user_statement`，请原样传入。",
+    "来源类型为 `user_statement`，向 `source_type` 原样传入。",
+    "允许的来源类型为 `user_statement`，仅限该值。",
+    "合法来源类型为用户自述（`user_statement`，版本 2）。",
+    "用户自述（`user_statement`），请原样传入。",
+    "Allowed source type is `user_statement`; pass it unchanged.",
+    "Source type is `user_statement`; pass it unchanged.",
+    "Source type is `user_statement`; pass it to `source_type` unchanged.",
+    "Use User statement (`user_statement`) verbatim.",
+  ]) assert.equal(chatModel.presentReply(literal, source, !/[\u3400-\u9fff]/.test(literal)), literal);
+});
+
 test("a source tag can be followed by a separate Markdown file citation", () => {
   const source = [{ kind: "user_memory", provenance: "repository_observation" }];
   for (const ref of ["`src/receipt_queue.py:1-14`", "queue.py:9", "`src/job.ts#L9-L12`"]) {
