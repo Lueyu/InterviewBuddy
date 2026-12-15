@@ -49,6 +49,7 @@ class FocusableElement {
 
 function setupShellEnv({
   initialStorage = {},
+  navLink = null,
   initialSessionStorage = {},
   isDemo = false,
   memoryCount = 3,
@@ -125,22 +126,29 @@ function setupShellEnv({
   });
 
   const mediaListeners = new Set();
+  const narrowListeners = new Set();
+  let narrow = false;
   const matchMediaState = { matches: false };
   const viewport = Object.assign(new EventTarget(), {
     localStorage,
     sessionStorage,
     navigator: { language: "zh-CN", languages: ["zh-CN"] },
     matchMedia: (query) => {
+      const isNarrow = query.includes("(max-width: 980px)");
       const mql = {
         media: query,
         get matches() {
-          return query.includes("(max-width: 768px)") ? !matchMediaState.matches : false;
+          return isNarrow ? narrow : query.includes("(max-width: 768px)") && !matchMediaState.matches;
         },
         addEventListener(type, fn) {
           if (type === "change" && query.includes("(max-width: 768px)")) mediaListeners.add(fn);
+          if (type === "change" && isNarrow) narrowListeners.add(fn);
         },
         removeEventListener(type, fn) {
-          if (type === "change") mediaListeners.delete(fn);
+          if (type === "change") {
+            mediaListeners.delete(fn);
+            narrowListeners.delete(fn);
+          }
         },
       };
       return mql;
@@ -262,6 +270,7 @@ function setupShellEnv({
         createNodeMock: (node) => {
           if (node.props?.id === "ia-main-content") return stage;
           if (node.type === "input") return input;
+          if (node.props?.["data-testid"] === "hub-nav-settings") return navLink;
           if (node.props?.className === "cp-cmdk-dialog") return cmdDialogNode;
           if (node.props?.className === "cp-cmdk-close") return cmdCloseBtn;
           if (node.props?.className === "ia-drawer") return drawerNode;
@@ -310,6 +319,10 @@ function setupShellEnv({
     mobileMenuBtn,
     openNativeDialogs,
     activeModalSelectors,
+    setNarrow: (matches) => {
+      narrow = matches;
+      for (const fn of [...narrowListeners]) fn({ matches });
+    },
     setDesktopViewport: (matches) => {
       matchMediaState.matches = matches;
       for (const fn of [...mediaListeners]) fn({ matches: !matches });
@@ -1353,4 +1366,66 @@ test("mobile stage resets on a new page or settings tab without moving inline fi
   } finally {
     await env.cleanup();
   }
+});
+
+test("a narrow desktop rail responds to resizing without storing defaults or overriding explicit choices", async () => {
+  for (const saved of [null, "false", "true"]) {
+    const key = "cp-rail-collapsed";
+    const env = setupShellEnv({ initialStorage: saved == null ? {} : { [key]: saved } });
+    try {
+      env.setDesktopViewport(true);
+      env.setNarrow(true);
+      const view = await env.mount();
+      const collapsed = () => view.root.findByProps({ className: "ia-shell" }).props["data-rail-collapsed"];
+      assert.equal(collapsed(), saved ?? "true");
+      await act(async () => env.setNarrow(false));
+      assert.equal(collapsed(), saved ?? "false");
+      await act(async () => env.setNarrow(true));
+      assert.equal(collapsed(), saved ?? "true");
+      assert.equal(env.localStorage.getItem(key), saved);
+
+      await act(async () => view.root.findByProps({ className: "ia-rail-toggle" }).props.onClick());
+      const explicit = saved === "false" ? "true" : "false";
+      assert.equal(collapsed(), explicit);
+      assert.equal(env.localStorage.getItem(key), explicit);
+      await act(async () => env.setNarrow(false));
+      assert.equal(collapsed(), explicit);
+      await act(async () => env.setNarrow(true));
+      assert.equal(collapsed(), explicit);
+    } finally {
+      await env.cleanup();
+    }
+  }
+});
+
+test("the active sidebar mark follows final row dimensions after a width transition", async (t) => {
+  const navLink = { offsetTop: 478, offsetHeight: 44, parentElement: {} };
+  const env = setupShellEnv({ initialEntries: ["/settings"], navLink });
+  const old = globalThis.ResizeObserver;
+  const listeners = new Map();
+  globalThis.ResizeObserver = class {
+    constructor(fn) { this.fn = fn; }
+    observe(target) { listeners.set(target, this.fn); }
+    disconnect() {
+      for (const [target, fn] of listeners) if (fn === this.fn) listeners.delete(target);
+    }
+  };
+  t.after(() => {
+    if (old) globalThis.ResizeObserver = old;
+    else delete globalThis.ResizeObserver;
+  });
+  try {
+    env.setDesktopViewport(true);
+    const view = await env.mount();
+    const nav = view.root.findByProps({ className: "ia-nav" });
+    const mark = () => nav.findByProps({ className: "ia-nav-active-bar" }).props.style;
+    assert.equal(mark().transform, "translate3d(0, 489px, 0)");
+    navLink.offsetTop = 192;
+    act(() => listeners.get(navLink.parentElement)?.());
+    assert.equal(mark().transform, "translate3d(0, 203px, 0)");
+    assert.equal(mark().height, "22px");
+  } finally {
+    await env.cleanup();
+  }
+  assert.equal(listeners.size, 0);
 });

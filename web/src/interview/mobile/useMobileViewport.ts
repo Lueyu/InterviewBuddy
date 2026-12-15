@@ -3,34 +3,26 @@ import { useEffect, useState } from "react";
 export const MOBILE_VIEWPORT_QUERY =
   "(max-width: 768px), (pointer: coarse) and (max-width: 1120px) and (max-height: 500px)";
 
-function matchesMobileViewport(): boolean {
-  if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
-    return false;
-  }
-  return Boolean(window.matchMedia(MOBILE_VIEWPORT_QUERY).matches);
-}
-
-/**
- * Match narrow screens and short landscape touch screens, including rotation.
- * Safely defaults to false in SSR and desktop unit-test harnesses.
- */
-export function useIsMobile(): boolean {
-  const [mobile, setMobile] = useState<boolean>(matchesMobileViewport);
+export function useMediaQuery(query: string): boolean {
+  const [matches, setMatches] = useState(
+    () => typeof window !== "undefined" && Boolean(window.matchMedia?.(query).matches),
+  );
 
   useEffect(() => {
-    if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
-      return;
-    }
-    const mq = window.matchMedia(MOBILE_VIEWPORT_QUERY);
-    setMobile(Boolean(mq.matches));
-    const onChange = (event?: MediaQueryListEvent) => {
-      setMobile(Boolean(event ? event.matches : mq.matches));
-    };
+    if (typeof window === "undefined" || typeof window.matchMedia !== "function") return;
+    const mq = window.matchMedia(query);
+    setMatches(mq.matches);
+    const onChange = (event?: MediaQueryListEvent) => setMatches(event?.matches ?? mq.matches);
     mq.addEventListener?.("change", onChange);
     return () => mq.removeEventListener?.("change", onChange);
-  }, []);
+  }, [query]);
 
-  return mobile;
+  return matches;
+}
+
+/** Match narrow screens and short landscape touch screens, including rotation. */
+export function useIsMobile(): boolean {
+  return useMediaQuery(MOBILE_VIEWPORT_QUERY);
 }
 
 function isEditableTarget(target: EventTarget | null): boolean {

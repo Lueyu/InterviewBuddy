@@ -474,6 +474,28 @@
   margin-inline: auto;
 }
 
+/* Touch laptops and tablets can still use the desktop navigation. */
+@media (pointer: coarse) {
+  .interview-app .ia-rail :is(.ia-brand, .ia-rail-toggle, .ia-new, .ia-nav a, .ia-recent a,
+    .ia-account-switch, .ia-signout, .ia-dev-entry),
+  .interview-app .ia-topbar :is(.ib-v5-edge-capsule, .ia-cmdk-trigger, .ib-v5-theme-seg, .ia-task-center-trigger) {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .interview-app .ia-shell[data-rail-collapsed="true"] .ia-rail {
+    padding-inline: 9px;
+  }
+
+  .ia-shell[data-rail-collapsed="true"] .ia-rail .ia-brand {
+    justify-content: center;
+  }
+
+  .interview-app .ia-shell[data-rail-collapsed="true"] .ia-rail .ia-nav a {
+    min-height: 44px;
+  }
+}
+
 .ia-avatar {
   width: 32px;
   height: 32px;
@@ -965,16 +987,18 @@
 /* -------------------------------------------------------------------------- */
 
 .ia-settings {
+  container: settings / inline-size;
   width: min(100% - 40px, 1140px);
   margin-inline: auto;
-  padding-block: 28px 44px;
+  padding-block: clamp(14px, 1.4vw, 24px) 44px;
   display: grid;
-  gap: 18px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: clamp(12px, 1.2vw, 18px);
 }
 
 .ia-settings-layout {
   display: grid;
-  grid-template-columns: 220px minmax(0, 1fr);
+  grid-template-columns: clamp(188px, 20cqi, 220px) minmax(0, 1fr);
   gap: 20px;
   align-items: start;
 }
@@ -1452,34 +1476,57 @@
   opacity: 0.78;
 }
 
-@media (max-width: 768px), (pointer: coarse) and (max-width: 1120px) and (max-height: 500px) {
+/* Keep the form readable even when the user expands the workspace rail. */
+@container settings (max-width: 54rem) {
   .ia-settings-layout {
     grid-template-columns: minmax(0, 1fr);
-    gap: 12px;
+    gap: 14px;
   }
 
   .ia-settings-nav {
     position: static;
-    padding: 6px;
-    overflow: visible;
+    padding: 4px;
   }
 
   .ia-settings-tablist {
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 6px;
-    width: 100%;
-    min-width: 0;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 
   .interview-app button.ia-settings-nav-btn {
-    width: 100%;
     min-height: 40px;
+    min-width: 0;
+    gap: 6px;
     justify-content: center;
-    padding: 8px 10px;
-    font-size: 13px;
+    padding: 5px 4px;
+    font-size: .8125rem;
+    line-height: 1.35;
+    text-align: center;
   }
 
+  .ia-settings-nav-label {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    text-wrap: balance;
+  }
+}
+
+@container settings (max-width: 40rem) {
+  .ia-settings-nav-icon {
+    display: none;
+  }
+
+  .ia-settings-heading .ib-v5-pill-strip {
+    margin-inline-start: 0;
+  }
+
+  .ia-models-routing-grid,
+  .cp-sec-dev-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 768px), (pointer: coarse) and (max-width: 1120px) and (max-height: 500px) {
   .ia-models-routing-grid,
   .cp-sec-dev-grid {
     grid-template-columns: minmax(0, 1fr);
@@ -1574,10 +1621,32 @@
   }
 }
 
+.ia-settings-heading {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+}
+
 .ia-settings-heading h1 {
   color: var(--cp-text-primary);
-  font-size: clamp(24px, 4vw, 32px);
-  margin: 0 0 4px;
+  font-size: clamp(1.375rem, 1rem + .8cqi, 1.625rem);
+  line-height: 1.3;
+  margin: 0;
+}
+
+.ia-settings-heading .ib-v5-pill-strip {
+  margin-inline-start: auto;
+  flex-wrap: wrap;
+}
+
+@media (pointer: coarse) {
+  .interview-app .ia-settings button.ia-settings-nav-btn,
+  .ia-settings-heading .ia-secondary {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
 }
 
 .ia-settings-heading p,
@@ -2535,7 +2604,17 @@
 
 @media (max-width: 1120px) {
   .ia-shell {
-    grid-template-columns: 208px minmax(0, 1fr);
+    grid-template-columns: 228px minmax(0, 1fr);
+  }
+
+  .ia-rail {
+    gap: 12px;
+    padding: 12px 10px;
+  }
+
+  .ia-rail .ia-brand {
+    gap: 6px;
+    font-size: .9375rem;
   }
 
   .ia-shell[data-rail-collapsed="true"] {

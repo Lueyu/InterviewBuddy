@@ -36,6 +36,17 @@
   color: var(--cp-text-primary);
 }
 
+:where(.ia-settings) .lms-hero-copy h2 {
+  font-size: clamp(1.125rem, .75rem + 1cqi, 1.5rem);
+  text-wrap: balance;
+}
+
+@container settings (max-width: 54rem) {
+  .lms-root {
+    gap: 14px;
+  }
+}
+
 .lms-hero-copy p {
   margin: 0;
   font-size: 13.5px;
@@ -590,6 +601,10 @@
 
   .lms-root :is(.lms-input, .lms-select) {
     font-size: 16px;
+  }
+
+  .lms-root .lms-chip {
+    min-width: 44px;
   }
 
   .lms-root .lms-eye-btn {

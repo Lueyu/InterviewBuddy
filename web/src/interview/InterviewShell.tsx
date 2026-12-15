@@ -37,7 +37,7 @@ import { useOnboarding } from "./onboarding/OnboardingContext";
 import { TaskCenterProvider, useTaskCenter } from "./tasks/TaskCenterContext";
 import { TaskCenterDrawer } from "./tasks/TaskCenterDrawer";
 import { MobileBottomSheet } from "./mobile/MobileBottomSheet";
-import { useIsMobile, useMobileKeyboardOpen } from "./mobile/useMobileViewport";
+import { useIsMobile, useMediaQuery, useMobileKeyboardOpen } from "./mobile/useMobileViewport";
 import { MoonIcon, SunIcon } from "../public/EditorialArtwork";
 import {
   SidebarBrushMark,
@@ -64,11 +64,12 @@ function isFocusable(value: unknown): value is Focusable {
   );
 }
 
-function readRailCollapsed(storageKey: string): boolean {
+function readRailCollapsed(storageKey: string): boolean | null {
   try {
-    return localStorage.getItem(storageKey) === "true";
+    const value = localStorage.getItem(storageKey);
+    return value === "true" || value === "false" ? value === "true" : null;
   } catch {
-    return false;
+    return null;
   }
 }
 
@@ -114,15 +115,19 @@ function SlidingSidebarNav({
   useLayoutEffect(() => {
     if (activeIndex < 0) return;
     const el = linkRefs.current[activeIndex];
-    if (el && typeof el.offsetHeight === "number" && el.offsetHeight > 0) {
-      const barH = Math.max(16, Math.round(el.offsetHeight * 0.5));
-      setActiveBar({
-        top: el.offsetTop + Math.round((el.offsetHeight - barH) / 2),
-        height: barH,
-      });
-    } else {
-      setActiveBar({ top: activeIndex * 44 + 10, height: 20 });
-    }
+    const measure = () => {
+      const rowHeight = el?.offsetHeight || 40;
+      const height = Math.max(16, Math.round(rowHeight / 2));
+      const rowTop = el?.offsetHeight ? el.offsetTop : activeIndex * 44;
+      const top = rowTop + Math.round((rowHeight - height) / 2);
+      setActiveBar(prev => prev.top === top && prev.height === height ? prev : { top, height });
+    };
+    measure();
+    // Row labels can wrap temporarily while the rail expands, or after a font change.
+    if (!el?.parentElement || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(el.parentElement);
+    return () => observer.disconnect();
   }, [activeIndex, collapsed]);
 
   function handleItemHover(index: number, target: Pick<HTMLElement, "offsetLeft" | "offsetTop" | "offsetWidth" | "offsetHeight"> | null) {
@@ -288,7 +293,7 @@ function InterviewShellInner() {
   const packSwitcherRef = useRef<HTMLDivElement>(null);
   const recentQuery = useAppQuery(recentSessionsQuery(6));
   const recent: Recent[] = recentQuery.data ?? [];
-  const [railCollapsed, setRailCollapsed] = useState<boolean>(() =>
+  const [railPreference, setRailPreference] = useState<boolean | null>(() =>
     readRailCollapsed(railStorageKey),
   );
   const [cmdOpen, setCmdOpen] = useState(false);
@@ -297,6 +302,8 @@ function InterviewShellInner() {
   const [mobileFeedbackSignal, setMobileFeedbackSignal] = useState(0);
   const [promptInspectorOpen, setPromptInspectorOpen] = useState(false);
   const isMobile = useIsMobile();
+  const narrow = useMediaQuery("(max-width: 980px)");
+  const railCollapsed = railPreference ?? (narrow && !isMobile);
   useMobileKeyboardOpen(isMobile);
 
   const mobileMenuBtnRef = useRef<HTMLButtonElement>(null);
@@ -347,7 +354,7 @@ function InterviewShellInner() {
   }, [location.pathname, markCompetencyVisited]);
 
   useEffect(() => {
-    setRailCollapsed(readRailCollapsed(railStorageKey));
+    setRailPreference(readRailCollapsed(railStorageKey));
   }, [railStorageKey]);
 
   useEffect(() => {
@@ -623,15 +630,13 @@ function InterviewShellInner() {
   }, []);
 
   function toggleRail() {
-    setRailCollapsed((previous) => {
-      const next = !previous;
-      try {
-        localStorage.setItem(railStorageKey, String(next));
-      } catch {
-        /* Storage may be unavailable in private browsing. */
-      }
-      return next;
-    });
+    const next = !railCollapsed;
+    setRailPreference(next);
+    try {
+      localStorage.setItem(railStorageKey, String(next));
+    } catch {
+      /* Storage may be unavailable in private browsing. */
+    }
   }
 
   const handlePrefetchRoute = useCallback(
