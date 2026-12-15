@@ -312,3 +312,104 @@ async def test_debrief_api_router_and_demo_guard(db_session, test_workspace) -> 
         app.dependency_overrides[get_workspace] = lambda: demo_ws
         blocked = await client.post("/api/v1/debrief/import", json={"entry_type": "transcript", "transcript": "test"})
         assert blocked.status_code == 403
+
+
+async def _audited_review(session, ws, monkeypatch):
+    from app.domains.project import debrief_workflow as dw
+
+    ctx = SimpleNamespace(workspace_id=ws.id, is_owner=True, channel="web")
+    async def controlled(*args, qa_items, **kwargs):
+        return [
+            {**q, "color": "red", "reason": "受控合同测试", "feedback": None,
+             "status": "blindspot_or_risk", "script_90s": "<b>review</b>"} for q in qa_items
+        ], {"audit_contract": "grounded_v2", "degraded": False, "generation_mode": "llm"}
+
+    monkeypatch.setattr(dw, "execute_debrief_audit", controlled)
+    imported = await dw.run_debrief_action("import_transcript", session, ctx, {
+        "transcript": "面试官：甲？\n我：不会\n面试官：乙？\n我：待查", "company": "测试公司",
+    })
+    async def run(action, **params):
+        return await dw.run_debrief_action(action, session, ctx, {"debrief_id": imported["debrief_id"], **params})
+    reviewed = await run("audit")
+    return run, [q["id"] for q in reviewed["audit_items"]]
+
+
+@pytest.mark.asyncio
+async def test_approval_must_match_the_current_review(db_session, test_workspace, monkeypatch):
+    run, ids = await _audited_review(db_session, test_workspace, monkeypatch)
+    pending = await run("commit", selected_item_ids=ids)
+    await run("swap_speakers")
+    state = await run("status")
+    assert not state.get("audit_provenance") and not state["audit_items"]
+    assert (await run("commit", selected_item_ids=ids))["ok"] is False
+    with pytest.raises(HTTPException) as exc:
+        await approve_tool_invocation(db_session, test_workspace.id, pending["invocation_id"], channel="web", is_owner=True)
+    assert exc.value.status_code == 409
+    assert not await db_session.scalar(select(Question).where(Question.company == "测试公司", Question.workspace_id == test_workspace.id))
+
+
+@pytest.mark.asyncio
+async def test_overlapping_approvals_and_feedback_do_not_duplicate_questions(db_session, test_workspace, monkeypatch):
+    run, ids = await _audited_review(db_session, test_workspace, monkeypatch)
+    assert (await run("commit", selected_item_ids=[]))["ok"] is False
+    assert (await run("commit", selected_item_ids=[ids[0], "unknown"]))["ok"] is False
+    pending = await run("commit", selected_item_ids=ids)
+    other = await run("commit", selected_item_ids=ids[1:])
+    await run("feedback", item_id=ids[1], rating="accurate")
+    assert (await run("status"))["audit_items"][1]["feedback"] == "accurate"
+    assert (await run("commit", selected_item_ids=ids))["invocation_id"] == pending["invocation_id"]
+    for _ in range(2):
+        result = await approve_tool_invocation(db_session, test_workspace.id, other["invocation_id"], channel="web", is_owner=True)
+        assert result["status"] == ToolInvocation.STATUS_EXECUTED
+    with pytest.raises(HTTPException) as exc:
+        await approve_tool_invocation(db_session, test_workspace.id, pending["invocation_id"], channel="web", is_owner=True)
+    assert exc.value.status_code == 409
+    assert (await run("commit", selected_item_ids=ids[1:]))["ok"] is False
+    remaining = await run("commit", selected_item_ids=ids)
+    assert "已跳过" in remaining["summary"]
+    assert len(remaining["tool_proposal"]["arguments"]["selected_items"]) == 1
+    await approve_tool_invocation(db_session, test_workspace.id, remaining["invocation_id"], channel="web", is_owner=True)
+    saved = (await db_session.scalars(select(Question).where(
+        Question.company == "测试公司", Question.workspace_id == test_workspace.id))).all()
+    assert sorted(q.title for q in saved) == ["乙？", "甲？"]
+    assert all(q.answer_html == "<p>&lt;b&gt;review&lt;/b&gt;</p>" for q in saved)
+    retests = (await db_session.scalars(select(LearningTask).where(
+        LearningTask.workspace_id == test_workspace.id, LearningTask.kind == LearningTask.KIND_RETEST))).all()
+    assert len(retests) == 6
+
+
+@pytest.mark.asyncio
+async def test_slow_audit_cannot_replace_a_newer_import(db_session, test_workspace, monkeypatch):
+    from app.domains.project import debrief_workflow as dw
+    run, _ = await _audited_review(db_session, test_workspace, monkeypatch)
+    previous = await run("status")
+
+    async def racing(*args, **kwargs):
+        await dw.run_debrief_action("import_transcript", db_session, SimpleNamespace(workspace_id=test_workspace.id),
+                                    {"session_id": previous["debrief_id"], "transcript": "面试官：新题？\n我：新回答"})
+        return [], {"audit_contract": "grounded_v2", "degraded": False}
+    monkeypatch.setattr(dw, "execute_debrief_audit", racing)
+    result = await run("audit")
+    assert result["ok"] is False and "更新" in result["message"]
+    state = await run("status")
+    assert state["qa_items"][0]["question"] == "新题？" and not state["audit_items"]
+
+
+@pytest.mark.asyncio
+async def test_debrief_stale_tab_cannot_vote_or_select_after_a_new_audit(db_session, test_workspace, monkeypatch):
+    run, ids = await _audited_review(db_session, test_workspace, monkeypatch)
+    latest = await run("audit")
+    assert ids[0] != latest["audit_items"][0]["id"]
+    assert (await run("feedback", item_id=ids[0], rating="accurate"))["ok"] is False
+    assert (await run("commit", selected_item_ids=ids))["ok"] is False
+    assert (await run("status"))["audit_items"][0].get("feedback") is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("note", [{"text": " "}, {"text": "内容", "duration_seconds": "nan"},
+                                  {"text": "内容", "duration_seconds": "x"}])
+async def test_invalid_short_notes_are_rejected_without_a_partial_import(db_session, test_workspace, note):
+    from app.domains.project.debrief_workflow import run_debrief_action
+    result = await run_debrief_action("import_transcript", db_session, SimpleNamespace(workspace_id=test_workspace.id),
+                                      {"entry_type": "quick_notes", "quick_notes": [note]})
+    assert result["ok"] is False and "debrief_id" not in result

@@ -4,10 +4,13 @@ from __future__ import annotations
 import hashlib
 import html
 import json
+import math
 import re
 from datetime import datetime, timedelta, timezone
 from typing import Any, Literal
+from uuid import uuid4
 
+from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
@@ -43,9 +46,9 @@ class DebriefActionArgs(BaseModel):
     entry_type: Literal["transcript", "quick_notes"] = "transcript"
     transcript: str = ""
     quick_notes: list[dict[str, Any]] = Field(default_factory=list)
-    company: str = ""
-    role: str = ""
-    round_label: str = ""
+    company: str = Field(default="", max_length=120)
+    role: str = Field(default="", max_length=120)
+    round_label: str = Field(default="", max_length=80)
     item_id: str = ""
     rating: Literal["accurate", "inaccurate"] = "accurate"
     selected_item_ids: list[str] = Field(default_factory=list)
@@ -118,10 +121,17 @@ async def _import_transcript(session: AsyncSession, ws: Workspace, ctx: Any, arg
             return {"ok": False, "error_code": "VOICE_QUICK_NOTE_TOO_MANY", "message": f"语音速记最多支持 {MAX_QUICK_NOTES} 条。"}
         combined_texts: list[str] = []
         for idx, note in enumerate(notes):
-            dur = float(note.get("duration_seconds") or 0.0)
+            try:
+                dur = float(note.get("duration_seconds") or 0.0)
+            except (TypeError, ValueError, OverflowError):
+                dur = -1
+            if not math.isfinite(dur) or dur < 0:
+                return {"ok": False, "message": "语音时长无效，请重新录制。"}
             if dur > MAX_QUICK_NOTE_SECONDS:
                 return {"ok": False, "error_code": "VOICE_QUICK_NOTE_TOO_LONG", "message": "单条语音速记时长不可超过 180 秒（3 分钟）。"}
             txt = str(note.get("text") or "").strip()
+            if not txt:
+                return {"ok": False, "message": "速记没有转写文字，请重新录制。"}
             combined_texts.append(txt)
             turns.append({"turn_index": idx, "speaker": "candidate", "text": txt, "duration_seconds": dur})
         full_text = "\n".join(combined_texts)
@@ -151,8 +161,8 @@ async def _import_transcript(session: AsyncSession, ws: Workspace, ctx: Any, arg
         "audit_items": [],
         "raw_audio_persisted": False,
     }
-    sess_row = await session.get(StudySession, args.session_id) if args.session_id else None
-    if sess_row is None or sess_row.workspace_id != ws.id:
+    sess_row = await _read_session(session, ws.id, args.session_id, lock=True) if args.session_id else None
+    if sess_row is None:
         sess_row = StudySession(
             workspace_id=ws.id,
             title=f"真题复盘 · {args.company or args.role or '面经'}",
@@ -172,12 +182,19 @@ async def _import_transcript(session: AsyncSession, ws: Workspace, ctx: Any, arg
     }
 
 
-async def _get_debrief_session(session: AsyncSession, ws_id: int, debrief_id: int | None) -> tuple[StudySession, dict[str, Any]]:
+async def _read_session(session: AsyncSession, ws_id: int, row_id: int, *, lock: bool) -> StudySession | None:
+    query = select(StudySession).where(StudySession.id == row_id, StudySession.workspace_id == ws_id)
+    if lock:
+        query = query.with_for_update(of=StudySession).execution_options(populate_existing=True)
+    return await session.scalar(query)
+
+
+async def _get_debrief_session(session: AsyncSession, ws_id: int, debrief_id: int | None, *, lock=False):
     if not debrief_id:
-        raise ValueError("debrief_id is required")
-    sess_row = await session.get(StudySession, int(debrief_id))
-    if sess_row is None or sess_row.workspace_id != ws_id or "interview_debrief" not in (sess_row.context or {}):
-        raise ValueError("Interview debrief session not found")
+        raise ValueError("请先导入面试记录。")
+    sess_row = await _read_session(session, ws_id, int(debrief_id), lock=lock)
+    if sess_row is None or "interview_debrief" not in (sess_row.context or {}):
+        raise ValueError("没有找到这条面试复盘记录。")
     return sess_row, dict(sess_row.context["interview_debrief"])
 
 
@@ -187,25 +204,55 @@ def _question_code(ws_id, debrief_id, company, role, round_label, question):
     return "Q-DB-" + hashlib.sha256(identity.encode()).hexdigest()[:24]
 
 
+def _reviewed(item):
+    # Voting neither changes what was reviewed nor authorizes a new batch.
+    return {k: v for k, v in item.items() if k != "feedback"}
+
+
+def _audited(state):
+    provenance = state.get("audit_provenance") or {}
+    return provenance.get("audit_contract") == "grounded_v2" and provenance.get("degraded") is False
+
+
+async def _new_questions(session, ws_id, debrief_id, company, role, round_label, items):
+    unique = {}
+    for item in items:
+        code = _question_code(ws_id, debrief_id, company, role, round_label, item["question"].strip())
+        unique.setdefault(code, item)
+    existing = set(await session.scalars(select(Question.short_code).where(
+        Question.workspace_id == ws_id, Question.short_code.in_(unique.keys()),
+    )))
+    return {code: item for code, item in unique.items() if code not in existing}
+
+
 async def _commit_debrief_batch(session: AsyncSession, invocation: Any, now: datetime) -> dict[str, Any]:
     args = dict(invocation.arguments_json or {})
     ws_id, debrief_id = invocation.workspace_id, args.get("debrief_id")
     if args.get("audit_contract") != "grounded_v2":
         raise ValueError("历史复盘审批仅供查看，请重新运行模型审计后提交")
-    company = str(args.get("company") or "未知公司")[:100]
-    role = str(args.get("role") or "")[:60]
-    round_label = str(args.get("round_label") or "面经复盘")[:60]
+    company, role, round_label = args["company"], args["role"], args["round_label"]
     items = list(args.get("selected_items") or [])
+    try:
+        _, state = await _get_debrief_session(session, ws_id, debrief_id, lock=True)
+    except ValueError as exc:
+        raise HTTPException(409, "这份复盘已删除，请重新导入。") from exc
+    current = {it["id"]: _reviewed(it) for it in state.get("audit_items") or []}
+    if (not items or not _audited(state)
+            or any(current.get(it["id"]) != _reviewed(it) for it in items)):
+        raise HTTPException(409, "复盘结果已更新，请核对最新结果后重新选题。")
+    # Approval holds the workspace lock. Check again before writing anything.
+    fresh = await _new_questions(session, ws_id, debrief_id, company, role, round_label, items)
+    if len(fresh) != len(items):
+        raise HTTPException(409, "部分题目已保存，请重新核对选题。")
     today = now.astimezone(LOCAL_TZ).date()
 
     created_q_ids: list[int] = []
     created_links = 0
     retest_root_ids: list[int] = []
     tags = [t for t in (role, round_label, "面经真题") if t]
-    for item in items:
+    for code, item in fresh.items():
         question = str(item["question"]).strip()
         advice = str(item.get("script_90s") or item.get("reason") or "")
-        code = _question_code(ws_id, debrief_id, company, role, round_label, question)
         q_row = Question(
             short_code=code, workspace_id=ws_id, source_type=SOURCE_PRIVATE,
             title=question[:500], qtype="open", topic="面试复盘",
@@ -289,10 +336,16 @@ async def run_debrief_action(
     adp = llm_adapter or getattr(ctx, "llm_adapter", None)
     cfg = llm_config or getattr(ctx, "llm_config", None)
 
+    if action in {"import_transcript", "commit"}:
+        if scrub_chat_secrets("\n".join((args.company, args.role, args.round_label))).redacted:
+            return {"ok": False, "error_code": "RAW_SECRET_REJECTED", "message": "请先移除面试信息中的敏感凭据。"}
+
     if action == "import_transcript":
         return await _import_transcript(session, ws, ctx, args)
 
-    sess_row, state = await _get_debrief_session(session, ws_id, args.debrief_id or args.session_id)
+    sess_row, state = await _get_debrief_session(
+        session, ws_id, args.debrief_id or args.session_id, lock=action in ("swap_speakers", "feedback"),
+    )
     if action == "status":
         return {"ok": True, "debrief_id": sess_row.id, **state}
 
@@ -303,6 +356,7 @@ async def run_debrief_action(
         ]
         qa_items = _extract_qa_items(turns, entry_type=str(state.get("entry_type") or "transcript"))
         state["turns"], state["qa_items"], state["audit_items"] = turns, qa_items, []
+        state.pop("audit_provenance", None)
         sess_row.context = {**(sess_row.context or {}), "interview_debrief": state}
         await session.flush()
         return {"ok": True, "debrief_id": sess_row.id, "turns": turns, "qa_items": qa_items}
@@ -321,6 +375,14 @@ async def run_debrief_action(
             llm_adapter=adp,
             llm_config=cfg,
         )
+        # A different tab may have imported another transcript during inference.
+        sess_row, current = await _get_debrief_session(session, ws_id, sess_row.id, lock=True)
+        if current != state:
+            return {"ok": False, "message": "面试记录已更新，请核对最新内容后重新复盘。"}
+        # The model sees compact turn indices. UI selections must identify this specific
+        # review, so a stale tab cannot vote for or submit a newer review's first item.
+        review = uuid4().hex
+        audit_items = [{**it, "id": f"{review}-{it['id']}"} for it in audit_items]
         state["audit_items"] = audit_items
         state["audit_provenance"] = prov
         sess_row.context = {**(sess_row.context or {}), "interview_debrief": state}
@@ -328,16 +390,16 @@ async def run_debrief_action(
         return {"ok": True, "debrief_id": sess_row.id, "audit_items": audit_items, **prov}
 
     if action == "feedback":
-        if (state.get("audit_provenance") or {}).get("audit_contract") != "grounded_v2":
+        if not _audited(state):
             return {"ok": False, "message": "历史复盘记录仅供查看。"}
-        items = list(state.get("audit_items") or [])
+        items = [dict(it) for it in state.get("audit_items") or []]
         updated = False
         for it in items:
             if it["id"] == args.item_id:
                 it["feedback"] = args.rating
                 updated = True
         if not updated:
-            raise ValueError("Debrief audit item not found")
+            return {"ok": False, "message": "复盘已更新，请核对最新结果后重新反馈。"}
         state["audit_items"] = items
         sess_row.context = {**(sess_row.context or {}), "interview_debrief": state}
         pack_id = resolve_pack_id_for_workspace(ws)
@@ -350,14 +412,13 @@ async def run_debrief_action(
         return {"ok": True, "debrief_id": sess_row.id, "item_id": args.item_id, "rating": args.rating}
 
     if action == "commit":
-        provenance = state.get("audit_provenance") or {}
-        if provenance.get("audit_contract") != "grounded_v2" or provenance.get("degraded") is not False:
+        if not _audited(state):
             return {"ok": False, "message": "请先完成新的模型审计；历史及未审计记录仅供查看。"}
         all_items = list(state.get("audit_items") or [])
-        sel_set = set(args.selected_item_ids or [it["id"] for it in all_items])
-        chosen = [it for it in all_items if it["id"] in sel_set]
-        if not chosen:
-            raise ValueError("Select at least one debrief item to commit")
+        sel_set = set(args.selected_item_ids)
+        chosen = [_reviewed(it) for it in all_items if it["id"] in sel_set]
+        if not chosen or len(chosen) != len(sel_set):
+            return {"ok": False, "message": "选题已变化，请核对最新复盘结果后重试。"}
         pack_id = resolve_pack_id_for_workspace(ws)
         from app.ai.harness.tools.generic.errors import build_policy_principal, build_runtime_capabilities, persist_policy_proposal, resolve_pack_contract
         from app.ai.harness.tools.registry import AgentToolContext
@@ -373,14 +434,23 @@ async def run_debrief_action(
         company = args.company.strip() or state.get("company") or "面经来源"
         role = args.role.strip() or state.get("role") or ""
         round_label = args.round_label.strip() or state.get("round_label") or "复盘真题"
+        fresh = await _new_questions(session, ws_id, sess_row.id, company, role, round_label, chosen)
+        if not fresh:
+            return {"ok": False, "message": "所选题目已经保存，可在个人题库查看。"}
+        skipped = len(chosen) - len(fresh)
+        chosen = list(fresh.values())
+        notice = f"已跳过 {skipped} 道重复题。" if skipped else ""
         res = await persist_policy_proposal(
             session, ctx=tool_ctx, tool_name="debrief_batch_commit", decision=decision,
             title="保存面试题并安排复测",
-            summary=f"将 {len(chosen)} 道题保存到个人题库（{company} · {round_label}），关联复盘证据，并在第 1、3、7 天安排复测。",
-            arguments={"audit_contract": "grounded_v2", "debrief_id": sess_row.id, "company": company, "role": role, "round_label": round_label, "selected_items": chosen},
+            summary=f"{notice}将 {len(chosen)} 道题保存到个人题库（{company} · {round_label}），关联复盘证据，并在第 1、3、7 天安排复测。",
+            arguments={"audit_contract": "grounded_v2", "debrief_id": sess_row.id,
+                       "company": company, "role": role, "round_label": round_label, "selected_items": chosen},
             diff_fields=[{"label": "本次选题", "before": "未保存", "after": f"新增 {len(chosen)} 题"}],
         )
         block = dict(res.get("_ui_proposal_block") or {})
+        if block.get("status") == "REJECTED":
+            return {"ok": False, "message": "这次选题已驳回。重新复盘后可以再次提交。"}
         inv_id = res["invocation_id"]
         return {
             **block,
