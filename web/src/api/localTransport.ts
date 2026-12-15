@@ -1,5 +1,5 @@
 import { getLocale } from '../i18n';
-import { bindLocalByokScope, clearPatVaults, encodeLocalByokHeader, LOCAL_BYOK_HEADER_NAME } from '../interview/settings/localByokVault';
+import { type LocalByokKind, bindLocalByokScope, clearPatVaults, encodeLocalByokHeader, LOCAL_BYOK_HEADER_NAME } from '../interview/settings/localByokVault';
 
 function resolveDefaultApiBase(): string {
   const configured = import.meta.env?.VITE_API_BASE;
@@ -153,6 +153,51 @@ export function switchLocalWorkspace(slug: string, options?: { silent?: boolean 
   }
 }
 
+// Only consumers of the request-scoped vault belong here. In particular, an
+// SSE reconnect reads an existing reply and does not start another model call.
+const modelReads = new Set([
+  '/settings/models', '/settings/overview', '/settings/llm', '/settings/llm/readiness',
+  '/settings/workspace-llm', '/onboarding/state', '/twin/profile',
+]);
+const modelWrites = new Set([
+  'bank', 'benchmark', 'captures', 'debrief', 'exams', 'knowledge', 'learning',
+  'memory', 'projects', 'question-generation', 'study', 'twin',
+]);
+
+function credentialsFor(path: string, method = 'GET'): LocalByokKind[] {
+  const route = path.split(/[?#]/, 1)[0].replace(/\/$/, '');
+  const [, group, action] = route.split('/');
+  switch (method.toUpperCase()) {
+    case 'GET':
+      if (route === '/audio/capabilities' || route === '/library/summary') return ['asr', 'tts'];
+      if (route === '/settings/asr') return ['asr'];
+      if (route === '/settings/tts') return ['tts'];
+      return modelReads.has(route) ? ['llm'] : [];
+    case 'PATCH':
+    case 'PUT':
+      return group === 'onboarding' || group === 'memory' || group === 'projects' ? ['llm'] : [];
+    case 'POST':
+      if (route === '/audio/transcribe') return ['asr'];
+      if (route === '/audio/speech') return ['tts'];
+      if (route === '/onboarding/starter-pack/generate') return ['llm'];
+      if (group === 'tasks') {
+        return action === 'errors' || route.endsWith('/cancel') ? [] : ['llm'];
+      }
+      if (group === 'exams' && (route.endsWith('/answers') || route.endsWith('/abort'))) return [];
+      if (group === 'study' && action === 'sessions') {
+        if (route.endsWith('/messages') || route.endsWith('/retry')) return ['llm', 'tts'];
+        if (route.endsWith('/feedback') || route.endsWith('/interrupt') || route.endsWith('/authorized-folder')) return [];
+      }
+      if (group === 'voice-mock') return ['llm', 'asr', 'tts'];
+      if (group === 'podcasts' && action !== 'playlists') return ['llm', 'tts'];
+      if (group === 'tool-invocations' && route.endsWith('/approve')) return ['llm', 'tts'];
+      if (group === 'ops' && action === 'trajectories') return ['llm'];
+      return modelWrites.has(group) ? ['llm'] : [];
+    default:
+      return [];
+  }
+}
+
 export function localFetch(path: string, options: RequestInit = {}) {
   const acct = localAccountScope();
   const rawWs = localWorkspace();
@@ -165,9 +210,7 @@ export function localFetch(path: string, options: RequestInit = {}) {
   if (!auth && staleCookieSession()) {
     return Promise.reject(new Error('当前账号已变更，请重新登录。'));
   }
-  const localByokHeader = auth || path === '/devices' || path.startsWith('/devices/')
-    ? null
-    : encodeLocalByokHeader();
+  const localByokHeader = encodeLocalByokHeader(credentialsFor(path, options.method));
 
   return fetch(resolveDefaultApiBase() + path, {
     credentials: 'include',

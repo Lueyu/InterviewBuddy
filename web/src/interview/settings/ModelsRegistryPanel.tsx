@@ -7,6 +7,7 @@ import { useLocale } from "../../i18n";
 import { invalidateModelState, useAppQuery, useOptionalQueryClient } from "../../query/client";
 import { queryKeys, settingsModelsQuery, STALE_TIMES } from "../../query/keys";
 import {
+  BYOK_NOTICE,
   clearLocalByokVault,
   inferLocalModelCapabilities,
   makeLocalModelId,
@@ -541,7 +542,7 @@ export function LocalModelSetupPanel({
           ok: true,
           message: isEn
             ? `Local daemon model verified (${res.latency_ms ?? 0} ms).`
-            : `本机守护进程模型测通成功（${res.latency_ms ?? 0} ms），密钥全程未离开本机。`,
+            : `本机守护进程模型测通成功（${res.latency_ms ?? 0} ms），由本机直连服务商。`,
         });
       } else {
         setFeedback({
@@ -627,10 +628,7 @@ export function LocalModelSetupPanel({
           <div className="lms-hero-copy">
             <h2>{text("30 秒配好你的 AI 模型", "Set up your AI model in 30 seconds")}</h2>
             <p>
-              {text(
-                "API Key 仅留在你的本机（浏览器或本机守护进程），绝不写入云端数据库，零计费门槛。",
-                "Your API key stays strictly local (browser or local daemon) — never persisted to cloud DB, zero billing friction.",
-              )}
+              {text(BYOK_NOTICE.zh, BYOK_NOTICE.en)}
             </p>
           </div>
           <LocalKeySpotDoodle />
@@ -693,7 +691,7 @@ export function LocalModelSetupPanel({
           data-testid="mode-browser-local"
           onClick={() => setStorageMode("browser")}
         >
-          {text("本机浏览器保存 · 0 安装即开即用", "Browser Local · Zero install")}
+          {text("本机浏览器保存", "Browser storage")}
         </button>
         <button
           type="button"
@@ -703,7 +701,7 @@ export function LocalModelSetupPanel({
           data-testid="mode-edge-daemon"
           onClick={() => setStorageMode("daemon")}
         >
-          {text("本机守护进程 Keychain · 海外 / Ollama", "Local Daemon Keychain · Zero-egress")}
+          {text("本机守护进程 Keychain", "Local daemon")}
         </button>
       </div>
 
@@ -929,9 +927,9 @@ export function LocalModelSetupPanel({
               <span className="lms-action-hint">
                 {hostDisplay
                   ? isEn
-                    ? `Endpoint ${hostDisplay} · Stored strictly locally`
-                    : `已预设接口 ${hostDisplay} · 密钥仅存本机`
-                  : text("支持任意 OpenAI 兼容接口 · 密钥仅存本机", "Any OpenAI-compatible endpoint · Local only")}
+                    ? `Endpoint ${hostDisplay} · via app backend`
+                    : `经应用后端连接 ${hostDisplay}`
+                  : text("通过应用后端连接 OpenAI 兼容接口", "OpenAI-compatible endpoint via the app backend")}
               </span>
               <div className="lms-btn-row">
                 <button
@@ -1039,11 +1037,11 @@ export function LocalModelSetupPanel({
                   ? isEn
                     ? `Local daemon discovered ${edgeModels.length} model(s)`
                     : `本机守护进程已发现 ${edgeModels.length} 个本地密钥模型`
-                  : text("连接本机守护进程，实现零密钥出本机", "Connect Local Daemon for Zero-Egress Keys")}
+                  : text("连接本机守护进程，直接调用模型", "Connect the local daemon to call models directly")}
               </span>
               <span className="lms-pill-online">
                 {edgeModels.length > 0
-                  ? text("密钥留在本机 OS Keychain · 零出机", "OS Keychain · Zero-egress")
+                  ? text("密钥由本机系统钥匙串管理", "Managed by the OS keychain")
                   : text("支持海外官方接口与本机 Ollama", "Supports OpenAI / Claude / Ollama")}
               </span>
             </div>

@@ -177,10 +177,10 @@ test("Unowned keys, other accounts, stale tabs, auth and device pairing cannot u
     assert.equal(encodeLocalByokHeader(), null, "legacy vault has no proven owner");
     saveLocalAsr(asr);
     assert.ok(encodeLocalByokHeader());
-    for (const path of ["/auth/me", "/auth/login", "/auth/logout", "/devices/pair/start", "/settings/models"]) {
+    for (const path of ["/auth/me", "/auth/login", "/auth/logout", "/devices/pair/start", "/settings/models", "/audio/capabilities"]) {
       await localFetch(path);
     }
-    assert.deepEqual(sent, [false, false, false, false, true]);
+    assert.deepEqual(sent, [false, false, false, false, false, true], "ASR is visible to audio readiness only");
     switchLocalWorkspace("second");
     assert.equal(readLocalByokVault().asr, null);
     beginCookieWorkspace("personal", 202);
@@ -242,6 +242,50 @@ test("A candidate cannot bypass verification via the fast slot, and storage fail
     localStorage.setItem = () => { throw new Error("quota"); };
     assert.throws(() => saveLocalLlm({ ...candidate, verified: true }), /quota/);
     assert.equal(encodeLocalByokHeader(), null);
+  } finally {
+    env.cleanup();
+  }
+});
+
+test("browser vault only accompanies operations that need each credential", async () => {
+  const env = setupMockStorage();
+  let kinds;
+  globalThis.fetch = async (_, init) => {
+    const raw = new Headers(init.headers).get(LOCAL_BYOK_HEADER_NAME);
+    kinds = raw ? Object.keys(JSON.parse(Buffer.from(raw, "base64").toString("utf8"))).sort() : [];
+    return Response.json({});
+  };
+  try {
+    const entry = { provider: "test", base_url: "https://example.invalid", model: "fixture", api_key: "fixture" };
+    saveLocalLlm({ ...entry, provider_id: "test", label: "Test" });
+    saveLocalAsr(entry);
+    saveLocalTts({ ...entry, voice: "test" });
+    const check = async (path, expected, method = "GET") => {
+      await localFetch(path, { method });
+      assert.deepEqual(kinds, expected, method + " " + path);
+    };
+    for (const path of [
+      "/auth/me", "/devices?online=1", "/study/sessions/1/messages/2/stream", "/study/sessions",
+      "/packs", "/projects", "/bank?page=1", "/settings/export", "/tasks", "/tasks/abc/stream",
+      "/memory", "/exams/1/report", "/runtime/storage-quota", "/new-api",
+    ]) await check(path, []);
+    for (const path of [
+      "/auth/logout", "/devices/pair/start", "/telemetry/events", "/product-feedback",
+      "/feedback/snapshot", "/tasks/errors/report", "/settings/local-byok/test", "/tasks/id/cancel",
+      "/study/sessions/2/messages/3/interrupt", "/exams/1/answers", "/new-api",
+    ]) await check(path, [], "POST");
+    await check("/settings/models", ["llm"]);
+    await check("/settings/overview?force=1", ["llm"]);
+    await check("/onboarding/state", ["llm"]);
+    await check("/twin/profile", ["llm"]);
+    await check("/audio/capabilities", ["asr", "tts"]);
+    await check("/library/summary", ["asr", "tts"]);
+    await check("/audio/transcribe", ["asr"], "POST");
+    await check("/audio/speech", ["tts"], "POST");
+    await check("/exams/3/submit", ["llm"], "POST");
+    await check("/tasks/live-exam", ["llm"], "POST");
+    await check("/study/sessions/2/messages", ["llm", "tts"], "POST");
+    await check("/study/sessions/2/messages/3/retry", ["llm", "tts"], "POST");
   } finally {
     env.cleanup();
   }

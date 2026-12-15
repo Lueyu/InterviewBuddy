@@ -300,7 +300,7 @@ export function EdgePairingDrawer({
             <div className="cp-tactile-pref-row">
               <div className="cp-tactile-pref-copy">
                 <strong>
-                  {label("模型密钥仅存本机 · 零上传云端", "Local-Only Model Keys · Zero Cloud Storage")}
+                  {label("守护进程从本机钥匙串读取密钥", "The daemon uses the local keychain")}
                 </strong>
                 <p>
                   {label(

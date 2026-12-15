@@ -18,6 +18,7 @@ import { BrandEmblem } from '../kit/BrandEmblem';
 import { EvidenceGauge, type GaugeDomain } from '../kit/EvidenceGauge';
 import { Icon } from '../kit/Icon';
 import { uploadProjectMaterial } from '../kit/safeMaterialUpload';
+import { BYOK_NOTICE } from '../settings/localByokVault';
 import { LocalModelSetupPanel } from '../settings/ModelsRegistryPanel';
 import { useOnboarding } from './OnboardingContext';
 
@@ -907,10 +908,7 @@ export function OnboardingWizard() {
                   : text('30 秒配好你的本地 AI 模型，开启专属母题生成与实时面试官', 'Connect your local AI model in 30s')}
               </h2>
               <p>
-                {text(
-                  'API Key 仅保存在你的本机（浏览器或本机守护进程），绝不写入云端数据库，零计费门槛。',
-                  'Your API key stays strictly local on this device — never persisted to cloud DB, zero billing friction.',
-                )}
+                {text(BYOK_NOTICE.zh, BYOK_NOTICE.en)}
               </p>
             </div>
 

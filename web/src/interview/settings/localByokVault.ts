@@ -1,7 +1,12 @@
 /**
  * Account and workspace scoped browser storage. PAT credentials stay in this tab.
- * Attached ephemerally to application requests via `X-IB-Local-Model-Config` (same-origin `/api/v1/*` only).
+ * The backend receives the selected credentials through X-IB-Local-Model-Config for a request.
  */
+
+export const BYOK_NOTICE = {
+  zh: "浏览器保存的密钥会随相关请求发给应用后端。使用本机守护进程时，电脑直接连接模型服务商。服务商可能收费。",
+  en: "Browser keys are sent to the app backend for relevant requests. The local daemon connects directly to the model provider. Provider fees may apply.",
+};
 
 export const LOCAL_BYOK_STORAGE_KEY = "ib.local_byok.v1";
 export const LOCAL_BYOK_HEADER_NAME = "X-IB-Local-Model-Config";
@@ -336,15 +341,25 @@ function encodeUtf8Base64(text: string): string {
   return btoa(binary);
 }
 
-export function encodeLocalByokHeader(): string | null {
+export type LocalByokKind = "llm" | "tts" | "asr";
+
+export function encodeLocalByokHeader(kinds: readonly LocalByokKind[] = ["llm", "tts", "asr"]): string | null {
+  if (!kinds.length) return null;
   const vault = readLocalByokVault();
-  const verifiedModels = vault.extra_models.filter((m) => m.verified !== false);
   const payload: Record<string, unknown> = {};
-  if (vault.llm && vault.llm.verified !== false) payload.llm = vault.llm;
-  if (vault.fast_llm && vault.fast_llm.verified !== false) payload.fast_llm = vault.fast_llm;
-  if (verifiedModels.length) payload.models = verifiedModels;
-  if (vault.tts) payload.tts = vault.tts;
-  if (vault.asr) payload.asr = vault.asr;
+  if (kinds.includes("llm")) {
+    const primary = vault.llm?.verified === false ? null : vault.llm;
+    const fast = vault.fast_llm?.verified === false ? null : vault.fast_llm;
+    // The server merges both named slots into the catalogue by model_id.
+    const verifiedModels = vault.extra_models.filter((m) =>
+      m.verified !== false && m.model_id !== primary?.model_id && m.model_id !== fast?.model_id,
+    );
+    if (primary) payload.llm = primary;
+    if (fast) payload.fast_llm = fast;
+    if (verifiedModels.length) payload.models = verifiedModels;
+  }
+  if (kinds.includes("tts") && vault.tts) payload.tts = vault.tts;
+  if (kinds.includes("asr") && vault.asr) payload.asr = vault.asr;
   if (Object.keys(payload).length === 0) return null;
   try {
     return encodeUtf8Base64(JSON.stringify(payload));

@@ -110,12 +110,12 @@ export function DevicesPanel() {
         <div className="cp-tactile-pref-row">
           <div className="cp-tactile-pref-copy">
             <strong>
-              {label("本机密钥零上云 · 终端直接配模型", "Local-Only Keys · Configure Models on Device")}
+              {label("本机直连模型", "Connect models on this computer")}
             </strong>
             <p>
               {label(
-                "配对后直接在本机终端运行 `interviewbuddy model setup` 将模型密钥写入系统 Keychain，密钥永不上传云端，并自动支持海外模型与本机 Ollama。",
-                "After pairing, run `interviewbuddy model setup` locally to store keys strictly in your OS Keychain — zero cloud storage, supports overseas & Ollama models.",
+                "配对后，在终端运行 interviewbuddy model setup。密钥保存在系统钥匙串，电脑直接连接模型服务商或 Ollama。",
+                "After pairing, run interviewbuddy model setup in a terminal. The daemon uses your OS keychain and connects to the provider or Ollama directly.",
               )}
             </p>
           </div>
