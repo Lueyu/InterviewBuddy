@@ -1,4 +1,4 @@
-import type { ToolProposalBlock, ToolProposalPreviewField } from "./model";
+import { memoryTypeLabel, type ToolProposalBlock, type ToolProposalPreviewField } from "./model";
 
 // Creation cards have no previous values. Read only reviewed fields from the
 // persisted request, including older proposals with an incomplete summary.
@@ -7,14 +7,37 @@ export function studyPreview(proposal: ToolProposalBlock | null, english: boolea
   if (proposal?.tool_name !== "propose_resource_change" || !args) return null;
   const isNote = args.kind === "note" && args.op === "propose";
   const isPlan = args.kind === "plan_task" && args.op === "create";
-  if ((!isNote && !isPlan) || !args.params || typeof args.params !== "object") return null;
+  const isMemory = args.kind === "memory" && args.op === "create";
+  if ((!isNote && !isPlan && !isMemory) || !args.params || typeof args.params !== "object") return null;
   const fields = args.params as Record<string, unknown>;
-  if (typeof fields.title !== "string") return null;
   const label = (zh: string, en: string) => english ? en : zh;
   const rows: ToolProposalPreviewField[] = [];
   const add = (zh: string, en: string, value: unknown) => {
     if (typeof value === "string" && value.trim()) rows.push({ label: label(zh, en), value });
   };
+  if (isMemory) {
+    if (typeof fields.content !== "string" || !fields.content.trim()) return null;
+    const tier = fields.tier ?? "auto";
+    const type = typeof fields.mtype === "string" ? fields.mtype : "EpisodicNote";
+    add("正文", "Text", fields.content);
+    add("类别", "Category", memoryTypeLabel(type, english) || type);
+    add("保存方式", "Storage", tier === "core" ? label("核心置顶", "Pinned")
+      : tier === "long_term" ? label("长期", "Long-term")
+      : tier === "short_term" ? label("短期", "Short-term")
+      : tier === "auto" ? label("按类别自动选择", "Automatic by category") : tier);
+    if (typeof fields.ttl_days === "number") {
+      const days = fields.ttl_days;
+      add("短期时限", "Short-term only", label(`${days} 天`, days === 1 ? "1 day" : `${days} days`));
+    }
+    add("分组标记", "Group", fields.slot_key);
+    add("原因", "Reason", fields.reason);
+    return {
+      title: label("保存记忆", "Save memory"),
+      rows,
+      summary: label("同一主题的旧记忆可能会被更新。", "This may update an earlier memory on the same topic."),
+    };
+  }
+  if (typeof fields.title !== "string") return null;
   add("标题", "Title", fields.title);
   if (isNote) {
     if (typeof fields.body_markdown !== "string") return null;

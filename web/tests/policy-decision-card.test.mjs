@@ -5,6 +5,7 @@ import { act, create } from "react-test-renderer";
 import { MemoryRouter } from "react-router-dom";
 import { api } from "../src/api/client.ts";
 import { PolicyDecisionCard } from "../src/interview/chat/PolicyDecisionCard.tsx";
+import { studyPreview } from "../src/interview/chat/studyPreview.ts";
 import { applyClientEffects } from "../src/interview/chat/clientEffects.ts";
 
 function setupEnv(t) {
@@ -331,4 +332,40 @@ test("study approval shows one complete review of approved fields, including leg
     assert.equal(view.root.findByType("section").props["data-risk-tier"], "T2");
     assert.equal(view.root.findAllByType("button").length, 2);
   }
+});
+
+test("a proposed memory shows the entire requested text once, with readable metadata and unchanged controls", async (t) => {
+  setupEnv(t);
+  const full = "需要确认的内容。".repeat(40) + "\n最后一行仍需审核";
+  const params = { content: full, mtype: "KnowledgeGapSignal", tier: "long_term",
+    slot_key: null, ttl_days: null, reason: "两次作答遗漏同一前提", extra: "private marker" };
+  const diff = Object.entries(params).map(([label, value]) => ({ label, before: "—", after: String(value).slice(0, 200) }));
+  const proposal = { tool_name: "propose_resource_change", invocation_id: 12, revision: 4, risk_tier: "T2",
+    status: "PENDING_APPROVAL", title: "memory.create", summary: "由 memory.edit_approval 控制",
+    arguments: { kind: "memory", op: "create", params }, diff_fields: diff, preview_fields: diff };
+  const original = structuredClone(proposal);
+  let view;
+  await act(async () => { view = create(h(MemoryRouter, null, h(PolicyDecisionCard, { proposal }))); });
+  const text = collectText(view.toJSON());
+  for (const s of ["保存记忆", "薄弱信号", "长期", params.reason, "驳回", "批准执行"]) assert.ok(text.includes(s), s);
+  assert.equal(text.split(full).length, 2);
+  assert.equal(text.split(full.slice(0, 200)).length, 2);
+  assert.doesNotMatch(text, /memory\.|mtype|KnowledgeGapSignal|long_term|ttl_days|slot_key|private marker|未设置/);
+  assert.equal(view.root.findByType("section").props["data-risk-tier"], "T2");
+  assert.equal(view.root.findAllByType("button").length, 2);
+  assert.deepEqual(proposal, original);
+});
+
+test("memory previews distinguish storage, short-term expiry and grouping from the proposed text", () => {
+  const make = (params, op = "create") => ({ tool_name: "propose_resource_change",
+    arguments: { kind: "memory", op, params } });
+  const fields = { content: "复习索引", mtype: "WorkingFocus", tier: "short_term", ttl_days: 6, slot_key: "week-1" };
+  const shown = studyPreview(make(fields), true);
+  assert.equal(shown.title, "Save memory");
+  assert.deepEqual(shown.rows.map((r) => r.value), ["复习索引", "Working focus", "Short-term", "6 days", "week-1"]);
+  assert.match(JSON.stringify(studyPreview(make({ ...fields, tier: "core", ttl_days: null }), false)), /核心/);
+  assert.match(JSON.stringify(studyPreview(make({ ...fields, tier: "auto" }), false)), /自动/);
+  assert.equal(studyPreview(make({ ...fields, content: "" }), false), null);
+  assert.equal(studyPreview(make(fields, "update"), false), null);
+  assert.equal(studyPreview(make(fields, "delete"), false), null);
 });
