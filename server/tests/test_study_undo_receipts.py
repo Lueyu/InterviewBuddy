@@ -79,3 +79,62 @@ async def test_note_undo_rejects_derived_cards_and_wrong_version(db_session, tes
         await ops.undo_note_propose(db, ctx, receipt)
     assert exc.value.status_code == 409
     assert await db.get(StudyNote, receipt["note_id"]) is not None
+
+
+async def _audit(db, ctx, operation, result, *, nested=False):
+    from app.domains.config_control.audit import record_config_audit
+
+    row = await record_config_audit(
+        db, workspace_id=ctx.workspace_id, session_id=ctx.session_id, domain="plan_task",
+        action=f"plan_task.{operation}", summary=result["summary"], target_ref=result["target_ref"],
+        before={"_undo_kind": "resource_op", "_resource_kind": "plan_task", "_undo_op": operation,
+                "before": result["before"]},
+        after={"after": result["after"]} if nested else result["after"], undo_supported=True,
+    )
+    await db.commit()
+    return row
+
+
+async def test_plan_must_undo_in_order_without_overwriting_an_edit(db_session, test_workspace):
+    from app.domains.config_control.audit import undo_config_audit
+
+    db, ws = db_session, test_workspace
+    ctx = await _conversation(db, ws)
+    new = await ops.create_plan_task_op(db, ctx, {"title": "幂等重放", "est_minutes": 25})
+    task = {"task_id": new["after"]["id"]}
+    created = await _audit(db, ctx, "create", new, nested=True)
+    change = await ops.update_plan_task_op(db, ctx, {**task, "title": "保留新计划", "est_minutes": 30})
+    changed = await _audit(db, ctx, "update", change)
+    done = await _audit(db, ctx, "complete", await ops.complete_plan_task_op(db, ctx, task))
+    for earlier in (created, changed):
+        with pytest.raises(HTTPException) as exc:
+            await undo_config_audit(db, ws, earlier.id)
+        assert exc.value.status_code == 409
+        assert earlier.undone_at is None
+    assert (await ops.get_plan_task(db, ctx, task["task_id"]))["status"] == "DONE"
+    await undo_config_audit(db, ws, done.id)
+    assert (await undo_config_audit(db, ws, done.id))["already_undone"] is True
+    assert await ops.get_plan_task(db, ctx, task["task_id"]) == change["after"]
+    await undo_config_audit(db, ws, changed.id)
+    assert await ops.get_plan_task(db, ctx, task["task_id"]) == new["after"]
+    await undo_config_audit(db, ws, created.id)
+    assert await ops.get_plan_task(db, ctx, task["task_id"]) is None
+
+
+async def test_plan_reopen_restores_actual_completion_and_rejects_out_of_order_undo(db_session, test_workspace):
+    from app.domains.config_control.audit import undo_config_audit
+
+    db, ws = db_session, test_workspace
+    ctx = await _conversation(db, ws)
+    new = await ops.create_plan_task_op(db, ctx, {"title": "保留完成时间"})
+    task = {"task_id": new["after"]["id"]}
+    finished = await ops.complete_plan_task_op(db, ctx, task)
+    done = await _audit(db, ctx, "complete", finished)
+    reopened = await _audit(db, ctx, "update", await ops.update_plan_task_op(db, ctx, {**task, "status": "IN_PROGRESS"}))
+    with pytest.raises(HTTPException) as exc:
+        await undo_config_audit(db, ws, done.id)
+    assert exc.value.status_code == 409
+    await undo_config_audit(db, ws, reopened.id)
+    assert await ops.get_plan_task(db, ctx, task["task_id"]) == finished["after"]
+    await undo_config_audit(db, ws, done.id)
+    assert await ops.get_plan_task(db, ctx, task["task_id"]) == new["after"]

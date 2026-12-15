@@ -1,9 +1,9 @@
 """Unified ConfigAuditLog recording & registry-driven atomic Undo."""
 from __future__ import annotations
 
+import inspect
 from collections.abc import Awaitable, Callable, Mapping
 from datetime import datetime, timezone
-import inspect
 from typing import Any
 
 from fastapi import HTTPException
@@ -231,9 +231,15 @@ def _build_undo_context(
     )
 
 
-async def _invoke_op_undo(undo_fn: Callable[..., Awaitable[Any]], session: AsyncSession, ctx: Any, payload: dict[str, Any]) -> Any:
+async def _invoke_op_undo(
+    undo_fn: Callable[..., Awaitable[Any]], session: AsyncSession, ctx: Any, payload: dict[str, Any],
+    *, expected_after: dict[str, Any] | None = None,
+) -> Any:
+    kwargs = {}
     try:
         sig = inspect.signature(undo_fn)
+        if "expected_after" in sig.parameters:
+            kwargs["expected_after"] = expected_after
         pos_count = sum(
             1
             for p in sig.parameters.values()
@@ -243,8 +249,8 @@ async def _invoke_op_undo(undo_fn: Callable[..., Awaitable[Any]], session: Async
     except (TypeError, ValueError):
         pos_count, has_varargs = 3, False
     if not has_varargs and pos_count == 2:
-        return await undo_fn(ctx, payload)
-    return await undo_fn(session, ctx, payload)
+        return await undo_fn(ctx, payload, **kwargs)
+    return await undo_fn(session, ctx, payload, **kwargs)
 
 
 async def _dispatch_setting_undo(
@@ -321,7 +327,9 @@ async def _dispatch_resource_op_undo(
         raise HTTPException(409, f"暂不支持撤销资源操作：{kind}.{op_name}")
 
     ctx = _build_undo_context(ws, row, principal=principal, runtime=runtime, pack=pack)
-    res = await _invoke_op_undo(op_spec.undo, session, ctx, before_payload)
+    # Approved changes wrap the handler receipt, direct changes store the result itself.
+    after = row.after_json or {}
+    res = await _invoke_op_undo(op_spec.undo, session, ctx, before_payload, expected_after=after.get("after", after))
     _merge_client_effects(client_effects, res)
 
 
