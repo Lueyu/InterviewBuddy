@@ -96,6 +96,9 @@ function ConfigurationPage({ sessionId, topic }: { sessionId?: number; topic?: s
     if (status === "ACTIVE") return copy("继续作答 →", "Resume →");
     return copy("查看战报 →", "Report →");
   };
+  const loadingHistory = examsQuery.isPending
+    ? <p role="status" className="cp-m-empty-hint">{copy("正在读取测评记录…", "Loading assessment history…")}</p>
+    : null;
   const error: ErrorLike = examsQuery.error
     ? normalizeError(examsQuery.error, errorMessage(examsQuery.error))
     : null;
@@ -243,15 +246,16 @@ function ConfigurationPage({ sessionId, topic }: { sessionId?: number; topic?: s
               </li>
             ))}
           </ul>
-        ) : !error ? (
+        ) : loadingHistory ?? (!error ? (
           <p className="cp-m-empty-hint">
             {copy('完成首套速测后，成绩与复盘记录会展示在这里。', 'Completed quick tests appear here.')}
           </p>
-        ) : null}
+        ) : null)}
       </section>
-    ) : (attempts?.length || error) ? (
+    ) : (attempts?.length || error || loadingHistory) ? (
       <details className="ia-exam-card ia-exam-recent" open>
         <summary>{copy('最近测评与口述报告', 'Recent papers & voice reports')}</summary>
+        {loadingHistory}
         {error && <ErrorNotice error={error} compact onRetry={triggerRetry} />}
         <ul>{attempts?.map(attempt => <li key={attempt.id}>
           <span>

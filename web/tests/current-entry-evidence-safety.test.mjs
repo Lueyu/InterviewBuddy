@@ -64,3 +64,23 @@ test('starting a question with its server numeric id never fetches reference mat
  // this test must never pretend that an obsolete per-question button was clicked.
 });
 test('a successful reference read explains its effect on independent verification',async t=>{const {tree}=await bank(t,()=>Response.json({id:999,answer_html:'Recorded reference sentinel'}));await act(async()=>{button(tree,'参考讲解').props.onClick();await flush();});assert.match(JSON.stringify(tree.toJSON()),/Recorded reference sentinel/);assert.match(text(tree.toJSON()),/该题族不再用于未辅助独立复测|不再.*独立.*复测|影响.*独立.*判定/);});
+
+for (const mobile of [true, false]) test('assessment history waits for the list response before showing an empty state on ' + (mobile ? 'phone' : 'desktop'), async t => {
+  environment(t);
+  window.matchMedia = () => Object.assign(new EventTarget(), {matches: mobile});
+  let resolveHistory;
+  const pending = new Promise(resolve => { resolveHistory = resolve; });
+  globalThis.fetch = async url => new URL(String(url), 'http://fixture').pathname.endsWith('/exams')
+    ? pending : Response.json({items: []});
+  const tree = await mount(Exam, '/exam');
+  t.after(async () => { await act(async () => tree.unmount()); t.cleanupEnvironment(); });
+  assert.match(text(tree.toJSON()), /正在读取测评记录|Loading assessment history/);
+  assert.doesNotMatch(text(tree.toJSON()), /完成首套速测|Completed quick tests/);
+  await act(async () => {
+    resolveHistory(Response.json({history: [{id: 314, status: 'COMPLETED', title: '事务控制', interview_agent: true}]}));
+    await flush();
+  });
+  assert.doesNotMatch(text(tree.toJSON()), /正在读取测评记录|Loading assessment history/);
+  assert.ok(tree.root.findAllByType('a').some(link => link.props.href === '/exam/314/report'));
+  assert.equal(tree.root.findAllByProps({'data-testid': 'resume-active-exam-btn'}).length, 0);
+});
