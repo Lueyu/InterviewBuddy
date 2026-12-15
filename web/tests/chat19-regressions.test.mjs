@@ -116,6 +116,37 @@ test("UnifiedProse strips paired, single-bar, ASCII-bar, and unclosed streaming 
   }
 });
 
+test("the composer identifies a namespaced model in a narrow trigger and keeps the full route accessible", async () => {
+  const env = setupBrowserEnv();
+  const model = "channel/deepseek-v4.1-flash";
+  const entry = {
+    id: "custom::" + model, model, label: "Custom endpoint · " + model, provider: "custom",
+    enabled: true, has_key: true, capabilities: inferModelCapabilities(model),
+  };
+  globalThis.fetch = async () => Response.json({ models: [entry] });
+  let view;
+  try {
+    for (const matches of [true, false]) {
+      window.matchMedia = () => Object.assign(new EventTarget(), { matches });
+      await act(async () => {
+        view = create(h(MemoryRouter, null, h(ModelPickerButton, {
+          selectedModel: entry, onSelectModel: () => {},
+        })));
+      });
+      const trigger = view.root.findByProps({ "data-testid": "composer-model-picker" });
+      const visible = trigger.findByProps({ className: "cp-model-picker-label" });
+      assert.deepEqual(visible.children, ["deepseek-v4.1-flash"]);
+      assert.ok(trigger.props["aria-label"].includes(model));
+      assert.ok(trigger.props.title.includes(model));
+      await act(async () => view.unmount());
+      view = null;
+    }
+  } finally {
+    if (view) await act(async () => view.unmount());
+    env.cleanup();
+  }
+});
+
 test("inferModelCapabilities and ModelPickerButton recognize kimi-k3.1-pro vision even with stale false flags", async () => {
   const env = setupBrowserEnv({ "interviewbuddy.locale": "zh-CN" });
   setLocale("zh-CN");

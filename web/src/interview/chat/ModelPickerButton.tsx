@@ -364,6 +364,14 @@ export function ModelPickerButton({
   const activeBadges = formatCapabilityBadges(activeCaps);
   const triggerLabel =
     selectedModel?.label || selectedModel?.model || label("默认模型", "Default model");
+  const modelName = selectedModel?.model;
+  const visibleLabel =
+    modelName && (mobile || selectedModel.provider === "custom" || modelName === triggerLabel)
+      ? modelName.slice(modelName.lastIndexOf("/") + 1) || modelName
+      : triggerLabel;
+  const fullLabel = modelName && !triggerLabel.includes(modelName)
+    ? `${triggerLabel} · ${modelName}`
+    : triggerLabel;
   const showVisionWarning = Boolean(
     hasImageAttachment && selectedModel && !selectedModel.capabilities.vision,
   );
@@ -392,7 +400,8 @@ export function ModelPickerButton({
         data-testid="composer-model-picker"
         aria-haspopup="listbox"
         aria-expanded={open}
-        aria-label={label(`切换对话模型：${triggerLabel}`, `Switch model: ${triggerLabel}`)}
+        title={fullLabel}
+        aria-label={label(`切换对话模型：${fullLabel}`, `Switch model: ${fullLabel}`)}
         disabled={disabled}
         onClick={() => {
           const next = !open;
@@ -401,7 +410,7 @@ export function ModelPickerButton({
         }}
       >
         <Cpu size={13} aria-hidden="true" />
-        <span className="cp-model-picker-label">{mobile ? selectedModel?.model || triggerLabel : triggerLabel}</span>
+        <span className="cp-model-picker-label">{visibleLabel}</span>
         {activeBadges && (
           <span className="cp-model-picker-badges" aria-hidden="true">
             {activeBadges}
