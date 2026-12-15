@@ -1,9 +1,8 @@
-import { useEffect, useState, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { api } from "../../api/client";
 import {
   currentFeedbackRoute,
   currentFeedbackViewport,
-  getLastActiveTraceId,
 } from "../../api/feedback";
 import type {
   MessageFeedbackData,
@@ -71,6 +70,7 @@ export function MessageFeedbackBar({
   onUpdated,
   renderVoiceTrigger,
 }: Props) {
+  const feedbackRoot = useRef<HTMLDivElement>(null);
   const [saved, setSaved] = useState<MessageFeedbackData | null>(initial);
   const [draftOpen, setDraftOpen] = useState<boolean>(false);
   const [draftRating, setDraftRating] = useState<"up" | "down" | null>(initial?.rating ?? null);
@@ -80,6 +80,14 @@ export function MessageFeedbackBar({
   const [draftNote, setDraftNote] = useState<string>(initial?.note ?? "");
   const [busy, setBusy] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!draftOpen) return;
+    const root = feedbackRoot.current;
+    if (!root) return;
+    const scroll = root.closest(".ia-chat-scroll");
+    root.scrollIntoView({ block: scroll && root.clientHeight > scroll.clientHeight ? "start" : "nearest" });
+  }, [draftOpen]);
 
   useEffect(() => {
     setSaved(initial);
@@ -116,7 +124,6 @@ export function MessageFeedbackBar({
       return;
     }
     if (draftRating === nextRating) {
-      // Clicking the active draft rating again cancels if no committed record changed
       return;
     }
     setDraftRating(nextRating);
@@ -150,7 +157,6 @@ export function MessageFeedbackBar({
     setBusy(true);
     setError(null);
     const trimmedNote = draftNote.trim().slice(0, MAX_NOTE_LEN);
-    const resolvedTraceId = traceId ?? getLastActiveTraceId();
     const payload: Record<string, unknown> = {
       rating: draftRating,
       reason_tag: draftReason,
@@ -158,7 +164,7 @@ export function MessageFeedbackBar({
       route: currentFeedbackRoute(),
       viewport: currentFeedbackViewport(),
     };
-    if (resolvedTraceId) payload.trace_id = resolvedTraceId;
+    if (traceId) payload.trace_id = traceId;
     if (contextSummary && Object.keys(contextSummary).length > 0) {
       payload.context_summary = contextSummary;
     }
@@ -222,6 +228,7 @@ export function MessageFeedbackBar({
 
   return (
     <div
+      ref={feedbackRoot}
       className={`ia-msg-feedback${draftOpen ? " is-draft-open" : ""}`}
       data-testid={`msg-feedback-${messageId}`}
     >
@@ -313,22 +320,12 @@ export function MessageFeedbackBar({
           <div className="ia-msg-feedback-drawer-head">
             <span className="ia-msg-feedback-draft-hint">
               {draftRating === "down"
-                ? label(
-                    "已预选「待改进」（未提交，可随时切回「有帮助」）",
-                    'Draft: "Needs work" (not submitted yet — you can still switch)',
-                  )
-                : label(
-                    "已预选「有帮助」（未提交，可补充亮点或切换）",
-                    'Draft: "Helpful" (not submitted yet — optional details below)',
-                  )}
+                ? label("待改进 · 确认后提交", "Needs work · Confirm to send")
+                : label("有帮助 · 确认后提交", "Helpful · Confirm to send")}
             </span>
-            {(traceId ?? getLastActiveTraceId()) && (
-              <span
-                className="ia-msg-feedback-count cp-tabular"
-                data-testid={`msg-feedback-snapshot-badge-${messageId}`}
-              >
-                {label("抓拍", "Snapshot")}: {(traceId ?? getLastActiveTraceId() ?? "").slice(0, 12)} ·{" "}
-                {currentFeedbackViewport()}
+            {traceId && (
+              <span className="ia-msg-feedback-count" data-testid={`msg-feedback-snapshot-badge-${messageId}`}>
+                {label("关联本条回答", "Linked to this reply")}
               </span>
             )}
           </div>
@@ -366,12 +363,12 @@ export function MessageFeedbackBar({
               placeholder={
                 draftRating === "down"
                   ? label(
-                      "补充具体原因（可选）：例如期望的复盘方式、哪里没对齐考试上下文或体验卡点…",
-                      "Optional details: what went wrong, missing context, or UX friction…",
+                      "哪里不合适？可以写个例子（选填）",
+                      "What could improve? (optional)",
                     )
                   : label(
-                      "补充哪些点特别有帮助（可选），帮助系统沉淀优秀范例…",
-                      "Optional details: what made this reply especially helpful…",
+                      "哪一点最有帮助？（选填）",
+                      "What helped most? (optional)",
                     )
               }
               value={draftNote}

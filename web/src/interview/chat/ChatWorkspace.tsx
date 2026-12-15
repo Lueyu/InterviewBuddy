@@ -417,20 +417,15 @@ function Conversation({
   }, [liveTurn, messages, sessionId]);
 
   useEffect(() => {
-    for (let i = messages.length - 1; i >= 0; i -= 1) {
-      const m = messages[i];
-      if (m.role !== "assistant") continue;
-      const tid =
-        m.trace?.otel_trace_id ??
-        (typeof m.trace?.correlation_id === "string" ? m.trace.correlation_id : null) ??
-        m.trace?.trace_short_code ??
-        null;
-      if (tid) {
-        setLastActiveTraceId(tid);
-        return;
-      }
-    }
-  }, [messages]);
+    const latest = [...messages].reverse().find((message) => message.role === "assistant");
+    const trace = latest?.trace;
+    setLastActiveTraceId(
+      trace?.otel_trace_id ??
+      (typeof trace?.correlation_id === "string" ? trace.correlation_id : null) ??
+      trace?.trace_short_code,
+    );
+    return () => setLastActiveTraceId(null);
+  }, [messages, sessionId]);
 
   const run = session?.context.interview_workflow;
   const mockState = run?.id === "mock" ? mockInterviewProgress(run, messages) : undefined;

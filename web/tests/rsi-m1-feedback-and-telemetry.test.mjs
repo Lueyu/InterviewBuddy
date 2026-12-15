@@ -42,6 +42,8 @@ function withFetchMock(handler, fn) {
 }
 
 test("MessageFeedbackBar anti-misclick draft, switching, explicit confirm, edit and revoke", async () => {
+  const { setLastActiveTraceId } = await import("../src/api/feedback.ts");
+  setLastActiveTraceId("another-turn");
   const calls = [];
   await withFetchMock(
     async (url, init) => {
@@ -120,6 +122,8 @@ test("MessageFeedbackBar anti-misclick draft, switching, explicit confirm, edit 
       assert.equal(calls[0].body.rating, "up");
       assert.equal(calls[0].body.reason_tag, "clear_explanation");
       assert.equal(calls[0].body.note, "点错了，其实复盘很清晰");
+      assert.equal(calls[0].body.trace_id, undefined, "a reply without a trace cannot borrow another turn's trace");
+      setLastActiveTraceId(null);
 
       // 4. Receipt shows committed feedback with 撤销 (revoke)
       const receipt = tree.root.findByProps({ "data-testid": "msg-feedback-receipt-99" });

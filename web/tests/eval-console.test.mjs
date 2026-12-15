@@ -160,6 +160,9 @@ test('feedback.ts helpers and MessageFeedbackBar / FeedbackDialog capture full s
   installBrowserEnv({ pathname: '/chat/88', search: '?mode=rag', width: 390, height: 844 });
   setLastActiveTraceId('trace-abc-999');
   assert.equal(getLastActiveTraceId(), 'trace-abc-999');
+  window.location.pathname = '/chat/89';
+  assert.equal(getLastActiveTraceId(), null, 'another route cannot inherit this reply trace');
+  window.location.pathname = '/chat/88';
   assert.equal(currentFeedbackRoute(), '/chat/88?mode=rag');
   assert.equal(currentFeedbackViewport(), '390x844');
   assert.equal(parseSessionIdFromRoute('/chat/88?mode=rag'), 88);
@@ -223,6 +226,7 @@ test('feedback.ts helpers and MessageFeedbackBar / FeedbackDialog capture full s
 
   const badge = renderer.root.findByProps({ 'data-testid': 'msg-feedback-snapshot-badge-701' });
   assert.ok(badge);
+  assert.doesNotMatch(badge.children.join(''), /otel-trace/);
 
   const reasonBtn = renderer.root.find((el) => el.type === 'button' && el.children?.some?.((c) => c === '不知道我的上下文'));
   await act(async () => {
