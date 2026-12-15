@@ -241,6 +241,36 @@ test("composeTeachingGrid handles 0, 1, 2, 6, and 11 cards with equal-height pai
   );
 });
 
+test("a narrow teaching card stacks full-height states and exposes unabridged transitions", () => {
+  const block = { ...ALL_11_BLOCKS[1], edges: [...ALL_11_BLOCKS[1].edges, [2, 0, "重新处理"], [2, 2, "自检"]] };
+  let view;
+  act(() => {
+    view = create(h(TeachingLayoutComposer, { messageId: 15, blocks: [block] }), {
+      createNodeMock: el => el.props.className === "cp-tb-svg-scroll" ? { clientWidth: 260 } : null,
+    });
+  });
+  try {
+    const svg = view.root.findByProps({ className: "cp-tb-svg" });
+    assert.ok(svg.props.width <= 260);
+    const nodes = svg.findAllByProps({ role: "button" });
+    const boxes = nodes.map(node => node.findByType("rect").props);
+    assert.equal(boxes.length, 4);
+    assert.equal(new Set(boxes.map(b => b.x)).size, 1);
+    assert.ok(boxes.every((b,i) => b.height === 44 && (!i || b.y - boxes[i-1].y === 80)));
+    assert.equal(svg.findAll(n => n.props.markerEnd).length, 5);
+    assert.equal(nodes[2].props["aria-label"], "CONFIRMED");
+    act(() => nodes[2].props.onKeyDown({ key: "Enter", preventDefault() {} }));
+    assert.ok(nodes[2].props["aria-pressed"]);
+    const inspector = JSON.stringify(view.root.findByProps({ className: "cp-tb-inspector" })
+      .findAllByType("span").map(n => n.children.join("")));
+    assert.match(inspector, /ACK 确认成功/);
+    assert.match(inspector, /CONFIRMED → PENDING .重新处理/);
+    assert.match(inspector, /自检/);
+  } finally {
+    act(() => view.unmount());
+  }
+});
+
 test("TeachingLayoutComposer renders 0 cards as null, 2-card 5B with quick-nav, and all 11 interactive renderers cleanly", () => {
   const emptyView = renderEl(h(TeachingLayoutComposer, { messageId: 1, blocks: [] }));
   assert.equal(emptyView.toJSON(), null);

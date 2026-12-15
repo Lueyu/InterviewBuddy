@@ -20,6 +20,7 @@ import { Icon } from "../kit/Icon";
 import { VernierSlider } from "../kit/PrecisionControls";
 import { HardwareToggle, LiquidSegmented, TactileButton } from "../kit/TactileControls";
 import { triggerTactile } from "../kit/tactileFeedback";
+import { DiagramCanvas } from "./DiagramCanvas";
 import type {
   AnalogyCardBlock,
   CodeBlock,
@@ -81,7 +82,6 @@ function DiagramView({
   sources: TeachingEvidence[];
   copy: CopyFn;
 }) {
-  const markerId = useId().replace(/:/g, "");
   const [selectedIdx, setSelectedIdx] = useState<number>(0);
   const basisBadge =
     block.basis === "project"
@@ -151,164 +151,21 @@ function DiagramView({
     );
   }
 
-  const isSeq = block.kind === "sequence";
-  const isTree = block.kind === "decision_tree";
-  const count = Math.max(1, block.nodes.length);
   const nodeDetails = block.node_details ?? [];
   const activeLabel = block.nodes[selectedIdx] ?? block.nodes[0] ?? "";
-  const activeDetail =
-    nodeDetails[selectedIdx]?.detail ||
-    block.edges
+  const activeDetail = [
+    nodeDetails[selectedIdx]?.detail,
+    ...block.edges
       .filter(([from, to]) => from === selectedIdx || to === selectedIdx)
       .map(([from, to, lbl]) => `${block.nodes[from]} → ${block.nodes[to]} (${lbl})`)
-      .join(" · ");
-
-  const treeDepth = Math.max(0, Math.floor(Math.log2(Math.max(1, count))));
-  const width = isSeq
-    ? Math.max(460, count * 148)
-    : isTree
-      ? Math.max(620, 2 ** treeDepth * 144)
-      : Math.max(480, count * 146);
-  const height = isSeq
-    ? 92 + Math.max(1, block.edges.length) * 52
-    : isTree
-      ? 74 + (treeDepth + 1) * 86
-      : count <= 4
-        ? 188
-        : 64 + Math.ceil(count / 3) * 102;
-
-  const coords = block.nodes.map((_, i) => {
-    if (isSeq) {
-      return { x: ((i + 0.5) * width) / count, y: 34 };
-    }
-    if (isTree) {
-      if (i === 0) return { x: width / 2, y: 36 };
-      const depth = Math.floor(Math.log2(i + 1));
-      const rowCount = 2 ** depth;
-      const posInRow = i + 1 - rowCount;
-      return {
-        x: ((posInRow + 0.5) * width) / rowCount,
-        y: 36 + depth * 84,
-      };
-    }
-    if (count <= 4) {
-      return { x: ((i + 0.5) * width) / count, y: i % 2 === 0 ? 74 : 114 };
-    }
-    const cols = 3;
-    const col = i % cols;
-    const row = Math.floor(i / cols);
-    return { x: ((col + 0.5) * width) / cols, y: 46 + row * 94 };
-  });
+  ].filter(Boolean).join(" · ");
 
   return (
     <div className="cp-tb-diagram">
       <div className="cp-tb-basis-row">
         <span className={`cp-tb-badge cp-tb-badge-${basisBadge.tone}`}>{basisBadge.text}</span>
       </div>
-      <div className="cp-tb-svg-scroll">
-        <svg
-          className="cp-tb-svg"
-          role="img"
-          aria-label={block.title}
-          viewBox={`0 0 ${width} ${height}`}
-          width={width}
-          height={height}
-        >
-          <defs>
-            <marker
-              id={`arr-${markerId}`}
-              viewBox="0 0 10 10"
-              refX="8.5"
-              refY="5"
-              markerWidth="6.5"
-              markerHeight="6.5"
-              orient="auto-start-reverse"
-            >
-              <path d="M 0 0 L 10 5 L 0 10 z" className="cp-tb-svg-arrow" />
-            </marker>
-          </defs>
-          {isSeq
-            ? coords.map((pt, i) => (
-                <line
-                  key={`life-${i}`}
-                  x1={pt.x}
-                  x2={pt.x}
-                  y1={54}
-                  y2={height - 10}
-                  className="cp-tb-svg-lifeline"
-                />
-              ))
-            : null}
-          {block.edges.map(([from, to, edgeLabel], i) => {
-            const p1 = coords[from] ?? coords[0];
-            const p2 = coords[to] ?? coords[0];
-            const highlighted = from === selectedIdx || to === selectedIdx;
-            if (isSeq) {
-              const ly = 78 + i * 50;
-              const d =
-                from === to ? `M ${p1.x} ${ly} h 42 v 16 h -42` : `M ${p1.x} ${ly} H ${p2.x}`;
-              const tx = from === to ? p1.x + 48 : (p1.x + p2.x) / 2;
-              return (
-                <g key={`e-${i}`} className={highlighted ? "cp-tb-edge is-active" : "cp-tb-edge"}>
-                  <title>{`${block.nodes[from]} → ${block.nodes[to]}: ${edgeLabel}`}</title>
-                  <path d={d} markerEnd={`url(#arr-${markerId})`} />
-                  <text x={tx} y={ly - 7} textAnchor="middle">
-                    {`${i + 1}. ${edgeLabel.length > 18 ? edgeLabel.slice(0, 17) + "…" : edgeLabel}`}
-                  </text>
-                </g>
-              );
-            }
-            const midX = (p1.x + p2.x) / 2;
-            const midY = (p1.y + p2.y) / 2;
-            const arcLift = from === to ? -44 : i % 2 === 0 ? -24 : 24;
-            const d =
-              from === to
-                ? `M ${p1.x + 24} ${p1.y - 16} C ${p1.x + 68} ${p1.y - 54}, ${p1.x - 68} ${p1.y - 54}, ${p1.x - 24} ${p1.y - 16}`
-                : `M ${p1.x} ${p1.y} Q ${midX} ${midY + arcLift} ${p2.x} ${p2.y}`;
-            return (
-              <g key={`e-${i}`} className={highlighted ? "cp-tb-edge is-active" : "cp-tb-edge"}>
-                <title>{`${block.nodes[from]} → ${block.nodes[to]}: ${edgeLabel}`}</title>
-                <path d={d} markerEnd={`url(#arr-${markerId})`} />
-                <text x={midX} y={midY + arcLift * 0.55 - 5} textAnchor="middle">
-                  {edgeLabel.length > 16 ? edgeLabel.slice(0, 15) + "…" : edgeLabel}
-                </text>
-              </g>
-            );
-          })}
-          {block.nodes.map((node, i) => {
-            const pt = coords[i];
-            const selected = i === selectedIdx;
-            const tone = nodeDetails[i]?.tone ?? "neutral";
-            const rx = block.kind === "state" ? 18 : 9;
-            return (
-              <g
-                key={`n-${i}`}
-                role="button"
-                tabIndex={0}
-                aria-pressed={selected}
-                className={`cp-tb-node cp-tb-node-${tone}${selected ? " is-selected" : ""}`}
-                onClick={() => {
-                  triggerTactile("tick");
-                  setSelectedIdx(i);
-                }}
-                onKeyDown={(ev: KeyboardEvent<SVGGElement>) => {
-                  if (ev.key === "Enter" || ev.key === " ") {
-                    ev.preventDefault();
-                    triggerTactile("tick");
-                    setSelectedIdx(i);
-                  }
-                }}
-              >
-                <title>{node}</title>
-                <rect x={pt.x - 62} y={pt.y - 18} width={124} height={36} rx={rx} />
-                <text x={pt.x} y={pt.y + 4.5} textAnchor="middle">
-                  {node.length > 13 ? node.slice(0, 12) + "…" : node}
-                </text>
-              </g>
-            );
-          })}
-        </svg>
-      </div>
+      <DiagramCanvas block={block} selected={selectedIdx} onSelect={setSelectedIdx} />
       <div className="cp-tb-inspector" aria-live="polite">
         <span className="cp-tb-inspector-tag">
           {copy("节点详情", "Node")} · {activeLabel}
