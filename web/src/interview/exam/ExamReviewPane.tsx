@@ -783,7 +783,7 @@ function ReviewPane({
                 `第 ${item.order_no} / ${report.questions.length} 题 · 逐题诊断`,
                 `Q#${item.order_no} / ${report.questions.length} · Detail`,
               )}
-              subtitle={label + (item.skill ? ` · ${item.skill}` : "")}
+              subtitle={[label, formatLabel(fmt, copy), item.skill].filter(Boolean).join(" · ")}
               testId={`mobile-question-detail-${item.order_no}`}
               closeLabel={copy("返回诊断报告", "Back to report")}
               footer={complete && row.graded && (
@@ -821,12 +821,6 @@ function ReviewPane({
               )}
             >
               <div className="cp-m-qdetail-body">
-                <div className="cp-m-qdetail-head">
-                  <span className={`cp-verdict-pill is-${tier.toLowerCase()} cp-tabular`}>
-                    {label}
-                  </span>
-                  <span className="cp-report-format-chip">{formatLabel(fmt, copy)}</span>
-                </div>
                 <h3 className="cp-m-qdetail-title">{questionCaption(item.title)}</h3>
 
                 {row.graded && (row.feedback?.judge_reasoning || row.feedback?.advice) && (

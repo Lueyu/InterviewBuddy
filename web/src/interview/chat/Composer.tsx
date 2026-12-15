@@ -409,7 +409,7 @@ export default function Composer({
 
   const selected = roles.find((item) => item.id === role);
   const idleMobile = mobile && !input && !hasSendableContent && !submitting && !running &&
-    !selected && !activeExamFocus && !mockMode?.active && !status && !voiceRecording &&
+    !selected && !activeExamFocus && !onReturnToExamReport && !mockMode?.active && !status && !voiceRecording &&
     !folderWarning && !placeholderOverride;
 
   const slashRef = useRef(slash);

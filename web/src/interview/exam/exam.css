@@ -935,7 +935,7 @@
 }
 
 /* -------------------------------------------------------------------------- */
-/* Tri-State Exam Report                                                      */
+/* Exam Report                                                                */
 /* -------------------------------------------------------------------------- */
 
 .interview-app .cp-report-topbar {
@@ -962,6 +962,10 @@
   font-size: 16px;
   font-weight: 700;
   color: var(--cp-text-primary);
+}
+
+.cp-report-underline {
+  display: none;
 }
 
 .interview-app .cp-report-provenance {
@@ -1438,9 +1442,60 @@
     padding: 14px;
   }
 
+  /* On a short display the full title, report links and questions scroll together. */
+  .interview-app .cp-review-pane.is-compact {
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  .interview-app .cp-review-pane.is-compact .cp-review-pane-body {
+    overflow: visible;
+    flex: none;
+    gap: 10px;
+    padding: 12px var(--cp-page-right) 16px var(--cp-page-left);
+  }
+
+  .interview-app .cp-review-pane-head {
+    gap: 2px 6px;
+    padding: 10px var(--cp-page-right) 2px var(--cp-page-left);
+  }
+
+  .interview-app .cp-review-pane-title,
+  .interview-app .cp-review-pane-title-copy {
+    display: contents;
+  }
+
+  .interview-app .cp-review-pane-title-copy h2 {
+    flex-basis: 100%;
+    font-family: var(--font-serif);
+    font-size: 1rem;
+    font-weight: 500;
+    line-height: 1.45;
+    overflow-wrap: anywhere;
+    white-space: normal;
+    text-wrap: balance;
+  }
+
+  .interview-app .cp-review-pane-head-actions {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    margin-inline-start: auto;
+  }
+
+  .interview-app .cp-report-kpis.is-compact .cp-kpi-card {
+    padding: 0;
+  }
+
+  .interview-app .cp-report-kpis.is-compact .cp-kpi-num {
+    font-size: .875rem;
+  }
+
   .interview-app .cp-report-topbar {
     padding: max(3px, env(safe-area-inset-top, 0px)) var(--cp-page-right) 8px var(--cp-page-left);
-    gap: 8px;
+    gap: 6px;
+    background: var(--bg-surface);
+    border-color: var(--border-hairline);
+    backdrop-filter: none;
   }
 
   .interview-app .cp-report-top-left {
@@ -1452,8 +1507,31 @@
     flex-basis: 100%;
     order: 1;
     line-height: 1.4;
-    font-size: var(--cp-page-title-size);
-    text-wrap: pretty;
+    font-family: var(--font-serif);
+    font-size: clamp(1.1875rem, 1rem + 1.2vw, 1.375rem);
+    font-weight: 500;
+    text-wrap: balance;
+  }
+
+  .cp-report-underline {
+    display: block;
+    width: min(48%, 220px);
+    margin: 3px 0 5px;
+    color: var(--text-seal);
+  }
+
+  .interview-app .cp-report-provenance:not(.is-live) {
+    font-family: var(--cp-font-mono);
+    color: var(--text-seal);
+    background: var(--text-seal-bg);
+    border: 0;
+    border-radius: 4px;
+    font-weight: 500;
+  }
+
+  .interview-app .cp-exam-report-shell .cp-btn {
+    font-weight: 500;
+    box-shadow: none;
   }
 
   .interview-app .cp-report-top-actions {
@@ -1496,19 +1574,57 @@
   }
 
   .interview-app .cp-skill-breakdown {
-    padding: 8px 10px;
-    gap: 6px;
+    padding: 10px 0 0;
+    border: 0;
+    border-top: 1px solid var(--border-hairline);
+    background: none;
+    border-radius: 0;
+    gap: 4px;
+  }
+
+  .interview-app .cp-skill-breakdown-head h3 {
+    font-weight: 500;
+  }
+
+  .interview-app .cp-skill-bar-row:not(.is-selected) .cp-skill-bar-trigger {
+    padding-inline: 0;
+    border-color: transparent;
+    background: none;
+  }
+
+  .interview-app .cp-skill-bar-track {
+    height: 4px;
+    background: var(--border-hairline);
+  }
+
+  .interview-app .cp-skill-bar-fill.is-wrong {
+    background: var(--text-seal);
+  }
+
+  .interview-app .cp-skill-bar-fill.is-partial {
+    background: var(--text-amber);
+  }
+
+  .interview-app .cp-skill-bar-fill.is-pass {
+    background: var(--text-online);
   }
 
   .interview-app .cp-report-priority {
     display: grid;
     grid-template-columns: auto minmax(0, 1fr);
-    padding: 10px;
-    gap: 6px;
+    padding: 9px 12px 2px;
+    background: var(--bg-surface);
+    border-color: var(--border-hairline);
+    gap: 0 6px;
   }
 
   .interview-app .cp-report-priority .cp-btn {
     grid-column: 1 / -1;
+    justify-self: end;
+    background: none;
+    border-color: transparent;
+    color: var(--text-accent);
+    padding: 0 4px;
   }
 
   .interview-app .cp-report-filters {
@@ -1521,7 +1637,8 @@
 
   .interview-app .cp-report-priority-copy p {
     text-wrap: pretty;
-    line-height: 1.48;
+    line-height: 1.55;
+    font-size: .78125rem;
   }
 
   .interview-app .cp-report-filters .cp-filter-pill {
@@ -1532,6 +1649,8 @@
 
   .interview-app .cp-report-item {
     padding: clamp(10px, 3vw, 15px);
+    background: var(--bg-surface);
+    box-shadow: none;
   }
 
   .interview-app .cp-report-item-head {
@@ -1549,6 +1668,7 @@
     order: 1;
     flex-basis: 100%;
     font-size: max(.875rem, var(--cp-reading-size));
+    font-weight: 500;
     text-wrap: pretty;
   }
 
@@ -1556,6 +1676,8 @@
     margin-inline-start: auto;
     max-width: 100%;
     padding: 3px 7px;
+    border-radius: 5px;
+    font-weight: 500;
     white-space: normal;
   }
 
@@ -1565,6 +1687,12 @@
     -webkit-line-clamp: 4;
     overflow: hidden;
     overflow-wrap: anywhere;
+  }
+
+  .interview-app .cp-report-item-foot {
+    gap: 4px;
+    margin-top: 8px;
+    padding-top: 8px;
   }
 
   .interview-app .cp-report-item-actions {
@@ -1577,7 +1705,7 @@
 
   .interview-app .cp-report-kpis {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 6px;
+    gap: 8px clamp(12px, 4vw, 24px);
   }
 
   .interview-app .cp-kpi-card {
@@ -1586,17 +1714,27 @@
     justify-content: space-between;
     align-content: center;
     align-items: center;
-    gap: 4px;
-    padding: 8px;
+    gap: 2px 4px;
+    padding: 0;
   }
 
-  .interview-app .cp-kpi-label {
+  .interview-app .cp-report-kpis .cp-kpi-card {
+    background: transparent;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+  }
+
+  .interview-app .cp-report-kpis .cp-kpi-card .cp-kpi-label {
+    color: var(--cp-text-secondary);
+    font-weight: 500;
     font-size: .75rem;
     letter-spacing: 0;
   }
 
   .interview-app .cp-kpi-num {
-    font-size: var(--cp-section-title-size);
+    font-size: .875rem;
+    font-weight: 500;
     overflow-wrap: anywhere;
   }
 
@@ -1611,6 +1749,30 @@
     font-size: .71875rem;
     line-height: 1.4;
     text-wrap: pretty;
+  }
+
+  @media (max-height: 600px) {
+    .interview-app .cp-review-pane:not(.is-compact) .cp-review-pane-body > * + * {
+      margin-block-start: 6px;
+    }
+
+    .interview-app .cp-skill-breakdown {
+      padding-top: 6px;
+      gap: 0;
+    }
+  }
+
+  @media (max-width: 369px) {
+    .interview-app .cp-report-kpis .cp-kpi-card {
+      flex-direction: column;
+      align-items: start;
+      align-content: start;
+      justify-content: start;
+    }
+
+    .interview-app .cp-kpi-card p {
+      flex-basis: auto;
+    }
   }
 
   @media (min-width: 600px) {
@@ -1804,10 +1966,6 @@
 
 .cp-review-pane-body > .ia-exam-card + .cp-report-cards {
   margin-top: 12px;
-}
-
-.cp-m-qdetail-body {
-  overflow-wrap: anywhere;
 }
 
 .cp-review-pane.is-compact .cp-review-pane-body {

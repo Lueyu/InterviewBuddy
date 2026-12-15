@@ -102,9 +102,10 @@
 
 .cp-m-sheet-titles h2 {
   margin: 0;
-  font-size: 17px;
+  font-family: var(--font-serif);
+  font-size: var(--cp-section-title-size);
   line-height: 1.35;
-  font-weight: 700;
+  font-weight: 500;
   color: var(--cp-text-primary);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -147,7 +148,7 @@
 }
 
 .cp-m-sheet-foot {
-  padding: 10px 16px calc(10px + env(safe-area-inset-bottom, 0px));
+  padding: 10px 16px;
   border-top: 1px solid var(--cp-border-subtle);
   background: var(--cp-bg-elevated);
 }
@@ -403,21 +404,24 @@
 .cp-m-qdetail-body {
   display: flex;
   flex-direction: column;
-  gap: 14px;
-}
-
-.cp-m-qdetail-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
+  gap: 10px;
+  font-size: var(--cp-reading-size);
+  font-weight: 400;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
 }
 
 .cp-m-qdetail-title {
   margin: 0;
-  font-size: 17px;
-  line-height: 1.45;
+  font-size: clamp(.875rem, .75rem + .75vw, 1rem);
+  font-weight: 500;
+  line-height: 1.55;
   color: var(--cp-text-primary);
+}
+
+.cp-m-qdetail-body .cp-accordion-block h4 {
+  color: var(--text-accent);
+  font-weight: 500;
 }
 
 .cp-m-qdetail-foot {
@@ -2178,11 +2182,24 @@
     font-size: 13px;
   }
 
-  /* Exam Diagnostic Report 2x2 KPI Grid & Single-Column Diff */
-  .interview-app .cp-kpi-grid {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 8px;
+  /* A 30px ink pill inside a 44px touch target (Figma 31:104, 132:155). */
+  .interview-app .cp-review-pane .cp-report-filters button.cp-filter-pill,
+  .interview-app .cp-m-q-scope-pills button.cp-m-preset-pill {
+    min-height: 44px;
+    border: 7px solid transparent;
+    padding: 2px;
+    font-size: .78125rem;
+    font-weight: 400;
+    color: var(--text-primary);
+    background: var(--bg-surface) padding-box;
+    box-shadow: inset 0 0 0 1px var(--border-hairline);
+  }
+
+  .interview-app .cp-review-pane .cp-report-filters button.cp-filter-pill.is-active,
+  .interview-app .cp-m-q-scope-pills button.cp-m-preset-pill.is-active {
+    background-color: var(--bg-cta-primary);
+    color: var(--text-on-primary);
+    box-shadow: none;
   }
 
   .interview-app .cp-code-diff-split {
@@ -2226,15 +2243,25 @@
   }
 
   .interview-app .ial-page .ial-head h1 {
-    font-size: var(--cp-page-title-size);
+    font-family: var(--font-serif);
+    font-weight: 500;
+    font-size: clamp(1.1875rem, 1rem + 1.2vw, 1.375rem);
   }
 
   .interview-app .ial-page .ial-panel {
     padding: clamp(8px, 2.6vw, 14px);
   }
 
+  .interview-app .ial-page .ial-panel.ial-questions {
+    padding: 0;
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+  }
+
   .interview-app .ial-questions > .ial-toolbar {
     display: grid;
+    gap: 4px 8px;
     grid-template-columns: minmax(0, 1fr) auto;
   }
 
@@ -2259,15 +2286,81 @@
     height: 18px;
   }
 
+  .interview-app .ial-page .ial-questions > .ial-toolbar:first-child {
+    padding-bottom: 4px;
+    margin-bottom: 0;
+    border-color: var(--border-hairline);
+  }
+
+  .interview-app .ial-questions .ial-search {
+    background: var(--bg-surface);
+  }
+
+  .interview-app .ial-questions > .ial-toolbar .ial-primary {
+    background: var(--bg-cta-primary);
+    border-color: var(--bg-cta-primary);
+    color: var(--text-on-primary);
+    font-weight: 500;
+  }
+
+  .interview-app .ial-questions .ial-list {
+    gap: 0;
+  }
+
+  .interview-app .ial-questions .ial-row {
+    padding: 10px 0 6px;
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+    border-radius: 0;
+  }
+
+  .interview-app .ial-questions .ial-row + .ial-row {
+    border-top: 1px solid var(--border-hairline);
+  }
+
+  .interview-app .ial-questions .ial-row .ial-button {
+    color: var(--text-accent);
+    font-weight: 500;
+    box-shadow: none;
+    padding-inline: 5px;
+    border-color: transparent;
+    background: transparent;
+  }
+
+  .interview-app .ial-questions .ial-row .ial-button[aria-pressed="true"] {
+    color: var(--text-seal);
+    background: var(--text-seal-bg);
+  }
+
+  .interview-app .ial-questions .ial-row .ial-button[aria-expanded="true"] {
+    background: var(--text-accent-bg);
+  }
+
+  .interview-app .ial-questions .ial-icon-questions {
+    display: none;
+  }
+
+  .interview-app .ial-questions .ial-row-text strong {
+    display: flex;
+    align-items: baseline;
+    gap: 9px;
+    font-weight: 400;
+    line-height: 1.55;
+    text-wrap: pretty;
+  }
+
+  .ial-question-index {
+    font-family: var(--cp-font-mono);
+    font-size: .75rem;
+    color: var(--text-seal);
+    flex-shrink: 0;
+  }
+
   @media (max-width: 560px) {
     .interview-app .ial-questions .ial-row {
       align-items: center;
-      gap: 4px 6px;
-      padding: 8px;
-    }
-
-    .interview-app .ial-questions .ial-icon-questions {
-      display: none;
+      gap: 2px 5px;
     }
 
     .interview-app .ial-questions .ial-row-text {
@@ -2276,8 +2369,6 @@
 
     .interview-app .ial-questions .ial-row-text strong {
       flex-basis: 100%;
-      line-height: 1.48;
-      text-wrap: pretty;
     }
 
     .interview-app .ial-questions .ial-row-text small {

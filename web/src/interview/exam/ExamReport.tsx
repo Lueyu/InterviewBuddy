@@ -134,6 +134,14 @@ export function ExamReport({ attempt, routeSession }: { attempt: Attempt; routeS
           </Link>
           <h1 className="cp-report-top-title">
             {loadedReport?.title ?? attempt.title}
+            <svg className="cp-report-underline" aria-hidden="true" viewBox="0 0 220 14" fill="none">
+              <path
+                d="M3 9C42 3 98 11 152 5C182 2 204 8 217 6M18 12C74 7 148 12 206 9"
+                stroke="currentColor"
+                strokeWidth="1.65"
+                strokeLinecap="round"
+              />
+            </svg>
           </h1>
           <span className="cp-report-provenance">
             {practice ? copy("自由练习回顾", "Practice review") : copy("考试回顾", "Exam review")}

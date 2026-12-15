@@ -560,11 +560,20 @@ export default function Questions() {
           </div>
         ) : (
           <ul className="ial-list">
-            {visible.map((question) => (
+            {visible.map((question, index) => (
               <Row
                 icon="questions"
                 key={question.id}
-                title={questionCaption(question.title)}
+                title={
+                  <>
+                    {isMobile && (
+                      <span className="ial-question-index" aria-hidden="true">
+                        {String(offset + index + 1).padStart(2, "0")}
+                      </span>
+                    )}
+                    {questionCaption(question.title)}
+                  </>
+                }
                 subtitle={[
                   practiceTopic(question),
                   question.qtype ? formatLabel(canonicalFormat(question.qtype), copy) : "",
