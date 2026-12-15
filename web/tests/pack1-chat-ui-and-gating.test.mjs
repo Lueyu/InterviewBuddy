@@ -345,3 +345,12 @@ test("study dialogue localizes operation labels without rewriting code examples"
   const raw = "待审批（PENDING_APPROVAL），类型：练习任务（PRACTICE），状态：PENDING_APPROVAL\n" + code;
   assert.equal(chatModel.presentReply(raw, [], false), "待审批，类型：练习任务，状态：待确认\n" + code);
 });
+
+test("approval state in assistant narration is readable before and after a reload", () => {
+  const message = "待确认卡已生成，当前是 **`PENDING_APPROVAL`**，尚未入库。";
+  assert.equal(chatModel.presentReply(message, [], false), "待确认卡已生成，当前是 **待确认**，尚未入库。");
+  assert.equal(chatModel.presentReply("当前是 PENDING_APPROVAL，尚未入库。", [], false), "当前是 待确认，尚未入库。");
+  assert.equal(chatModel.presentReply("Status: `PENDING_APPROVAL`", [], true), "Status: awaiting approval");
+  const literal = "枚举 `PENDING_APPROVAL` 代表什么？\n```py\n状态：PENDING_APPROVAL\n```";
+  assert.equal(chatModel.presentReply(literal, [], false), literal);
+});

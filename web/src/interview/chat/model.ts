@@ -1082,10 +1082,15 @@ export function presentReply(text: string, sources: ChatSource[] | undefined, en
     if (code === "DEVICE_REQUIRED") return english ? "pair a device first" : "请先配对设备";
     return code;
   };
+  // Localize a labelled status, leaving bare literals and teaching examples intact.
+  const approvalPrefix = /(?:状态|类型|目前|当前|\bstatus)(?:[ \t]*(?:[：:＝=]|是|为|is))?[ \t]*\*{0,2}[ \t]*$/i;
   return text.split(/(```[\s\S]*?(?:```|$)|`[^`\n]*`)/).map((part, index, parts) => {
     if (index % 2) {
       // The model sometimes formats a cited source type alone as inline code.
       const token = part.slice(1, -1);
+      if (token === "PENDING_APPROVAL" && approvalPrefix.test(parts[index - 1])) {
+        return diagnostic(token);
+      }
       if (/[（(]$/.test(parts[index - 1]) && /^[）)]/.test(parts[index + 1])) {
         const label = diagnostic(token);
         if (label !== token) return label;
@@ -1095,7 +1100,9 @@ export function presentReply(text: string, sources: ChatSource[] | undefined, en
     const display = part
       .replace(/(待确认|待审批|等待批准)[（(]PENDING_APPROVAL[）)]/g, "$1")
       .replace(/(练习(?:任务)?)[（(]PRACTICE[）)]/g, "$1")
-      .replace(/((?:状态|类型)[：:＝=] *\*{0,2} *)(PENDING_APPROVAL|PRACTICE|RETEST|UNDERSTAND)\b/g,
+      .replace(/\bPENDING_APPROVAL\b/g, (code, offset, value) =>
+        approvalPrefix.test(value.slice(Math.max(0, offset - 64), offset)) ? diagnostic(code) : code)
+      .replace(/((?:状态|类型)[：:＝=] *\*{0,2} *)(PRACTICE|RETEST|UNDERSTAND)\b/g,
         (_, label, code) => label + diagnostic(code))
       .replace(/(烈度[：:＝=]\s*)devil\b/g, "$1高压追问")
       .replace(/(烈度[：:＝=]\s*)deep\b/g, "$1逐层深挖")
