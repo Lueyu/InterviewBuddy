@@ -1,7 +1,7 @@
 """Authenticated podcast library, playback state, and material delivery."""
 
-from datetime import datetime, timezone
 import sys
+from datetime import datetime, timezone
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, Response
@@ -9,13 +9,16 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field, StringConstraints
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.exc import SQLAlchemyError
-from app.platform.auth.secret_storage import SecretStorageError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import load_only, raiseload
 
 from app import db as app_db
 from app.api.deps import get_workspace
 from app.db import get_session
+from app.domains.bank.practice import visible_question_workspace_clause
+from app.domains.learning.exposure import record_reference_exposure
+from app.domains.podcast import jobs, library, voice
+from app.domains.podcast.plugin import CommutePodcastSynthesizeArgs, synthesize_commute_podcast_handler
 from app.models import Question, Workspace
 from app.models.podcast import (
     EpisodeStatus,
@@ -25,10 +28,7 @@ from app.models.podcast import (
     PodcastPlaylist,
     PodcastSource,
 )
-from app.domains.podcast import library, voice
-from app.domains.podcast.plugin import CommutePodcastSynthesizeArgs, synthesize_commute_podcast_handler
-from app.domains.bank.practice import visible_question_workspace_clause
-from app.domains.learning.exposure import record_reference_exposure
+from app.platform.auth.secret_storage import SecretStorageError
 from app.platform.storage import DEFAULT_PODCAST_TTL_DAYS, get_object_store, podcast_audio_object_key
 
 router = APIRouter(prefix="/podcasts")
@@ -149,9 +149,11 @@ async def get_sources(
 
 @router.post("/import")
 async def import_questions(body: ImportRequest, ws: WorkspaceDep, session: SessionDep):
-    return await library.import_sources(
+    payload, created = await library.import_sources(
         session, ws.id, body.question_ids, body.series, body.playlist_id, language=body.language
     )
+    await jobs.commit_queued(session, ws.id, created, EpisodeStatus.GENERATING)
+    return payload
 
 
 async def _deliver_material(session, ws, episode_id, field, source):
@@ -343,7 +345,8 @@ async def regenerate_audio_stream(episode_id: ResourceId, ws: WorkspaceDep, sess
     )
 
 
-async def _queue_episode(session, workspace_id, episode_id, transitions, intact):
+async def _queue_episode(session, ws, episode_id, transitions, intact):
+    workspace_id = ws.id
     owned = (PodcastEpisode.id == episode_id) & (PodcastEpisode.workspace_id == workspace_id)
     for old, new in transitions.items():
         queued = await session.scalar(
@@ -356,7 +359,9 @@ async def _queue_episode(session, workspace_id, episode_id, transitions, intact)
             .returning(PodcastEpisode.status)
         )
         if queued is not None:
-            await session.commit()
+            if new == EpisodeStatus.SYNTHESIZING:
+                await _workspace_audio_config(session, ws)
+            await jobs.commit_queued(session, workspace_id, [episode_id], new)
             return {"status": queued}
     status = await session.scalar(select(PodcastEpisode.status).where(owned))
     if status is None:
@@ -368,11 +373,10 @@ async def _queue_episode(session, workspace_id, episode_id, transitions, intact)
 
 @router.post("/episodes/{episode_id}/synthesize")
 async def synthesize(episode_id: ResourceId, ws: WorkspaceDep, session: SessionDep):
-    tts_cfg = await _workspace_audio_config(session, ws)
     status = EpisodeStatus
     return await _queue_episode(
         session,
-        ws.id,
+        ws,
         episode_id,
         {status.DRAFT: status.SYNTHESIZING},
         {
@@ -387,7 +391,7 @@ async def retry(episode_id: ResourceId, ws: WorkspaceDep, session: SessionDep):
     status = EpisodeStatus
     return await _queue_episode(
         session,
-        ws.id,
+        ws,
         episode_id,
         {
             status.SCRIPT_FAILED: status.GENERATING,

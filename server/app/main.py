@@ -90,7 +90,7 @@ from app.domains.devices.install_scripts import (
     render_install_sh,
 )
 from app.domains.devices.service import lookup_workspace_devices
-from app.domains.podcast.jobs import run_worker as run_podcast_worker
+from app.domains.podcast.jobs import run_worker as run_podcast_worker, shutdown_browser_batches
 from app.domains.study.chat import recover_interrupted as recover_study_chat
 from app.domains.study.chat import shutdown_active_generations
 from app.models import Base  # noqa: F401  (注册全部模型)
@@ -213,6 +213,7 @@ async def lifespan(app: FastAPI):
                         reason_code=type(exc).__name__,
                     )
         shutdown_steps = (
+            ("shutdown_podcast_batches", shutdown_browser_batches()),
             ("shutdown_live_exam_tasks", shutdown_live_exam_tasks()),
             ("shutdown_study_generations", shutdown_active_generations()),
             ("shutdown_knowledge_tasks", shutdown_knowledge_tasks()),

@@ -143,6 +143,7 @@ async def import_sources(session, workspace_id, question_ids, series, playlist_i
         existing.setdefault((question_id, version), []).append(episode_id)
 
     new = {key: snapshot for key, snapshot in snapshots.items() if key not in existing}
+    created = []
     if new:
         session.add_all(new.values())
         await session.flush()
@@ -159,6 +160,7 @@ async def import_sources(session, workspace_id, question_ids, series, playlist_i
         }
         session.add_all(seeds.values())
         await session.flush()
+        created = [episode.id for episode in seeds.values()]
         existing.update({key: [episode.id] for key, episode in seeds.items()})
 
     episode_ids = [episode_id for key in snapshots for episode_id in existing[key]]
@@ -177,12 +179,11 @@ async def import_sources(session, workspace_id, question_ids, series, playlist_i
             (eid for eid in episode_ids if eid not in members),
             start=0 if position is None else position + 1,
         )
-    await session.commit()
     return {
         "episode_ids": episode_ids,
         "source_ids": [source_ids[key] for key in snapshots],
         "skipped_question_ids": skipped_question_ids,
-    }
+    }, created
 
 
 def is_episode_audio_expired(episode: PodcastEpisode, *, now: datetime | None = None) -> bool:
@@ -213,7 +214,7 @@ def episode_payload(episode, question_id, question_code, topic, title, language)
         "duration_seconds": episode.duration_seconds,
         "position_seconds": episode.position_seconds,
         "familiarity": episode.familiarity,
-        "error": episode.error,
+        "error": episode.error if episode.status in (EpisodeStatus.SCRIPT_FAILED, EpisodeStatus.AUDIO_FAILED) else None,
         "audio_expired": is_episode_audio_expired(episode),
         "audio_expires_at": episode.audio_expires_at.isoformat() if episode.audio_expires_at else None,
         "tts_model": episode.tts_model,

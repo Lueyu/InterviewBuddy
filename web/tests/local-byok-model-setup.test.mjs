@@ -282,6 +282,11 @@ test("browser vault only accompanies operations that need each credential", asyn
     await check("/library/summary", ["asr", "tts"]);
     await check("/audio/transcribe", ["asr"], "POST");
     await check("/audio/speech", ["tts"], "POST");
+    await check("/podcasts/import", ["llm"], "POST");
+    await check("/podcasts/episodes/2/synthesize", ["tts"], "POST");
+    await check("/podcasts/episodes/2/regenerate-stream", ["tts"], "POST");
+    await check("/podcasts/episodes/2/retry", ["llm", "tts"], "POST");
+    await check("/podcasts/playlists", [], "POST");
     await check("/exams/3/submit", ["llm"], "POST");
     await check("/tasks/live-exam", ["llm"], "POST");
     await check("/study/sessions/2/messages", ["llm", "tts"], "POST");

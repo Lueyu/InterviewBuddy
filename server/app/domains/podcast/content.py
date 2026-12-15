@@ -12,13 +12,13 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.ai.llm.adapter import AgentAdapter
+from app.ai.llm.billing import BillingScope
+from app.ai.llm.endpoint_config import resolve_llm_config
 from app.config import get_settings
+from app.domains.podcast.voice import PodcastAudioError, render_mp3_in_worker
 from app.models import AppSetting
 from app.models.podcast import PodcastLanguage
-from app.ai.llm.adapter import AgentAdapter
-from app.ai.llm.endpoint_config import resolve_llm_config
-from app.domains.podcast.voice import PodcastAudioError, render_mp3_in_worker
-from app.ai.llm.billing import BillingScope
 from app.platform.auth.secret_storage import open_setting
 
 MAX_EPISODES = 4
@@ -284,35 +284,15 @@ def _read_drafts(
     return scripts
 
 
-async def make_scripts(
-    session: AsyncSession,
-    workspace_id: int,
-    *,
-    title: str,
-    answer: str,
-    topic: str,
-    series: bool,
-    source: str,
-    language: PodcastLanguage = "zh",
-) -> list[PodcastScript]:
-    title_text, title_links = _source_text(title)
-    answer_text, answer_links = _source_text(answer)
-    topic_text, topic_links = _source_text(topic)
-    source_text, source_links = _source_text(source)
-    if not any(char.isalnum() for char in answer_text):
-        raise PodcastScriptError("参考答案为空，请先补充题目的参考答案。")
-    links = _source_urls([
-        title_text, answer_text, topic_text, source_text, *title_links, *answer_links, *topic_links, *source_links,
-    ])
-    payload = {
-        "title": title_text,
-        "answer": answer_text,
-        "topic": topic_text,
-        "series": series,
-        "language": language,
-        "source": source_text,
-        "allowed_source_urls": links,
-    }
+async def _script_config(session: AsyncSession, workspace_id: int) -> dict:
+    from app.platform.runtime.local_byok import resolve_local_byok_llm
+    from app.platform.runtime.recovery_control import require_normal
+
+    await require_normal(session)
+    if local := resolve_local_byok_llm():
+        from app.ai.llm.model_registry import enrich_local_byok_capabilities
+
+        return enrich_local_byok_capabilities(local)
 
     ws_override: dict | None = None
     legacy_ws_override: dict | None = None
@@ -335,7 +315,7 @@ async def make_scripts(
                 ws_override = legacy_ws_override
 
         if isinstance(session, AsyncSession):
-            from sqlalchemy import or_, select
+            from sqlalchemy import select
 
             from app.models import Workspace
             from app.models.auth import AuthAccount
@@ -366,9 +346,6 @@ async def make_scripts(
                 global_override = open_setting("llm", global_row.value)
     except SQLAlchemyError:
         raise PodcastScriptError("无法读取模型配置，请重试。") from None
-    from app.platform.runtime.recovery_control import require_normal
-
-    await require_normal(session)
     settings = get_settings()
     config: dict = {"provider": "", "api_key": "", "base_url": "", "model": "", "source": "none"}
 
@@ -392,7 +369,7 @@ async def make_scripts(
                 and (v5_source in ("byok", "local_byok", "edge_daemon") or is_owner_workspace or allow_owner_llm)
             ):
                 config = {**config, **{k: v for k, v in v5_cfg.items() if v is not None}}
-                if not is_owner_workspace and v5_source != "byok" and shared_limit_cny is not None:
+                if not is_owner_workspace and v5_source not in ("byok", "local_byok", "edge_daemon") and shared_limit_cny is not None:
                     config = {**config, "source": "shared", "daily_limit_cny": shared_limit_cny}
         except SQLAlchemyError:
             raise PodcastScriptError("无法读取模型配置，请重试。") from None
@@ -411,7 +388,45 @@ async def make_scripts(
 
     if not all(str(config.get(field) or "").strip() for field in ("provider", "api_key", "base_url", "model")):
         raise PodcastScriptError("请先在 InterviewBuddy 设置里配置可用的语言模型。")
+    return config
 
+
+async def make_scripts(
+    session: AsyncSession,
+    workspace_id: int,
+    *,
+    title: str,
+    answer: str,
+    topic: str,
+    series: bool,
+    source: str,
+    language: PodcastLanguage = "zh",
+) -> list[PodcastScript]:
+    title_text, title_links = _source_text(title)
+    answer_text, answer_links = _source_text(answer)
+    topic_text, topic_links = _source_text(topic)
+    source_text, source_links = _source_text(source)
+    if not any(char.isalnum() for char in answer_text):
+        raise PodcastScriptError("参考答案为空，请先补充题目的参考答案。")
+    links = _source_urls([
+        title_text, answer_text, topic_text, source_text, *title_links, *answer_links, *topic_links, *source_links,
+    ])
+    payload = {
+        "title": title_text,
+        "answer": answer_text,
+        "topic": topic_text,
+        "series": series,
+        "language": language,
+        "source": source_text,
+        "allowed_source_urls": links,
+    }
+
+    owns_read = isinstance(session, AsyncSession) and not session.in_transaction()
+    config = await _script_config(session, workspace_id)
+    if owns_read:
+        # The adapter runs outside the short configuration transaction.
+        await session.rollback()
+    settings = get_settings()
     total_timeout = settings.podcast_script_timeout_seconds
     first_content_timeout = min(settings.podcast_first_content_timeout_seconds, total_timeout)
     from app.ai.llm.adapter import prompt_messages

@@ -189,7 +189,12 @@ function credentialsFor(path: string, method = 'GET'): LocalByokKind[] {
         if (route.endsWith('/feedback') || route.endsWith('/interrupt') || route.endsWith('/authorized-folder')) return [];
       }
       if (group === 'voice-mock') return ['llm', 'asr', 'tts'];
-      if (group === 'podcasts' && action !== 'playlists') return ['llm', 'tts'];
+      if (group === 'podcasts') {
+        if (action === 'import') return ['llm'];
+        if (action === 'commute' || route.endsWith('/retry')) return ['llm', 'tts'];
+        if (route.endsWith('/synthesize') || route.endsWith('/regenerate-stream')) return ['tts'];
+        return [];
+      }
       if (group === 'tool-invocations' && route.endsWith('/approve')) return ['llm', 'tts'];
       if (group === 'ops' && action === 'trajectories') return ['llm'];
       return modelWrites.has(group) ? ['llm'] : [];
