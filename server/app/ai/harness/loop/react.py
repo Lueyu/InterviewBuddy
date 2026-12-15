@@ -398,8 +398,10 @@ async def run_bounded_react_loop(
             if step_rec.project_import is not None:
                 project_import_payload = step_rec.project_import
             ctx = sync_ctx_after_step(ctx, step_rec)
-            if step_rec.config_cards:
-                config_cards.extend(step_rec.config_cards)
+            for card in step_rec.config_cards:
+                if card.get("reason_code") == "SOURCE_DISCLOSURE_NOT_AUTHORIZED" and card in config_cards:
+                    continue
+                config_cards.append(card)
             if step_rec.client_effects:
                 client_effects.extend(step_rec.client_effects)
             if step_rec.error_code in ("SESSION_READONLY", "SESSION_READONLY_LOCKED"):

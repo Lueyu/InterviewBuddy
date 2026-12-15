@@ -15,6 +15,7 @@ from app.ai.harness.context.token_counter import DEFAULT_TOKEN_COUNTER
 from app.ai.harness.context.untrusted_envelope import source_json
 from app.ai.harness.loop.trajectory import build_tool_observation_entry
 from app.ai.harness.tools import AgentToolContext, AgentToolSpec, validate_tool_arguments
+from app.ai.harness.tools.generic.errors import source_read_error
 from app.ai.llm.adapter.types import LLMCallResult
 from app.platform.security.chat_secret_guard import scrub_chat_secrets
 
@@ -253,6 +254,8 @@ async def execute_single_agent_tool(
         )
 
     elapsed = round((time.monotonic() - t0) * 1000.0, 2)
+    if spec.side_effect_level == "READ_ONLY" and isinstance(raw_out, dict) and raw_out.get("status") == "error":
+        raw_out = source_read_error(call_ctx, tc_name, raw_out)
     proposal_block = raw_out.pop("_ui_proposal_block", None) if isinstance(raw_out, dict) else None
     memory_event = raw_out.pop("_ui_memory_event", None) if isinstance(raw_out, dict) else None
     project_import_payload = raw_out.pop("_ui_project_import", None) if isinstance(raw_out, dict) else None

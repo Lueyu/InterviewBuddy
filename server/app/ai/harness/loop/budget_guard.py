@@ -339,7 +339,7 @@ def check_non_visual_dispatch_gates(
             payload={
                 "ok": False, "status": "error", "executed": False, "error_code": code,
                 "message": "已跳过，未发往设备，不计入尝试或读取次数。同批的先前请求已确认此仓库未获授权。",
-                "recovery_hint": "没有新源码证据。请直接说明缺少本机读取授权及恢复方式，勿罗列工具、次数或错误码，不要再试其他命令。",
+                "recovery_hint": "没有新源码证据。请说明缺少本机读取授权。勿代写授权命令、罗列工具或错误码，不要再试其他命令。",
                 "ui_navigate": "/settings?tab=devices",
             },
         )
