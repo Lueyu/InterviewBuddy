@@ -504,11 +504,13 @@ async def run_workspace_dream(
     if policy_res.get("tool_invocation_id") is not None and not confirm_reasons:
         confirm_reasons.append("policy_approval_required")
 
+    draft_status = drafts_res.get("draft_status")
+    no_generation = "NO_DRAFT_EVIDENCE" if draft_status == "no_evidence" else "LLM_UPSTREAM_UNAVAILABLE"
     final_prov = build_generation_provenance(
         active=bool(resolved_llm.active and tracker.used > 0),
         tokens_used=tracker.used,
         model_id=resolved_llm.model_id,
-        degraded_reason="LLM_UPSTREAM_UNAVAILABLE" if (resolved_llm.active and tracker.used == 0) else resolved_llm.degraded_reason,
+        degraded_reason=no_generation if (resolved_llm.active and tracker.used == 0) else resolved_llm.degraded_reason,
     )
     report = {
         **base, **final_prov, "run_id": run_id, "status": "completed", "tokens_used": tracker.used if final_prov["generation_mode"] == "llm" else 0,
@@ -517,7 +519,7 @@ async def run_workspace_dream(
         "agent_md_updated": bool(agent_md_res.get("updated")), "agent_md_audit_id": agent_md_res.get("audit_id"),
         "agent_md_summary": str(agent_md_res.get("summary") or ""), "delivery_habits_updated": int(habits_res.get("updated_count") or 0),
         "proposed_items": proposed_items, "pregenerated_retest_drafts": list(drafts_res.get("retest_drafts") or []),
-        "pregenerated_podcast_script": drafts_res.get("podcast_script"),
+        "draft_status": draft_status, "pregenerated_podcast_script": drafts_res.get("podcast_script"),
         "dream_summary": str(drafts_res.get("dream_summary") or ""),
         "approval_mode": policy_res.get("approval_mode", approval_mode),
         "requires_user_confirmation": bool(confirm_reasons or policy_res.get("tool_invocation_id") is not None),

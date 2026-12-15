@@ -262,6 +262,17 @@ async def get_latest_dream_report(session: AsyncSession, workspace: Workspace) -
     if report is None:
         return None
 
+    # Older versions used unrelated personal memories as project references.
+    # Do not redisplay those generated claims. Keep the original event and audit trail intact.
+    if not report.get("draft_status") and any(
+        not isinstance(draft, Mapping)
+        or str(draft.get("evidence_ref") or "").startswith("Memory:")
+        or draft.get("evidence_ref") in (None, "", "dreaming_default")
+        for draft in report.get("pregenerated_retest_drafts") or ()
+    ):
+        report.update(draft_status="invalid_reference", pregenerated_retest_drafts=[],
+                      pregenerated_podcast_script=None, dream_summary="旧版草稿缺少可核实的项目或测评依据。")
+
     tid = report.get("tool_invocation_id")
     if isinstance(tid, int) and tid > 0:
         inv = await session.scalar(
