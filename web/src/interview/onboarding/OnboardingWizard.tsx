@@ -1,4 +1,4 @@
-import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   authApi,
   FALLBACK_DOMAIN_PACKS,
@@ -263,12 +263,17 @@ export function OnboardingWizard() {
     showRepoConnector: activeIndustry.show_repo_connector,
   });
   const repoScanEnabled = activePack.ui_capabilities.repo_scan !== false;
+  const legacyPack = activePack.id !== 'ai-engineering';
   const deviceAlreadyPaired = Boolean(state?.onboarding?.device_paired);
   const showDeviceStep = repoScanEnabled && !deviceAlreadyPaired;
   const totalSteps = showDeviceStep ? 5 : 4;
 
   function handleSelectIndustry(ind: IndustryCategoryItem) {
     profileTouchedRef.current = true;
+    if (industryKey !== ind.key) {
+      setStarterPack(null);
+      setPackError(null);
+    }
     setIndustryKey(ind.key);
     const packForInd = resolveActivePack(packCatalog, { industryKey: ind.key });
     if (packForInd.tracks.length > 0) {
@@ -314,7 +319,7 @@ export function OnboardingWizard() {
   }
 
   async function handleStep2Next() {
-    if (activePack.id !== "ai-engineering") {
+    if (legacyPack) {
       setStep(3); // Preserve historical profile without rewriting a frozen industry.
       return;
     }
@@ -352,41 +357,64 @@ export function OnboardingWizard() {
       (state?.llm as { ready?: boolean } | undefined)?.ready,
   );
 
-  async function triggerStarterPackGeneration(force = false) {
-    if (activePack.id !== "ai-engineering") return;
+  const canGeneratePack = !legacyPack && llmConfigured;
+  const generationFailure = text(
+    '生成题目时遇到问题，可重试或直接进入工作台。',
+    'Could not generate questions. Retry or continue to your workspace.',
+  );
+  const readFailure = text(
+    '未能读取已有题目。可返回上一步后重试，或稍后到题库查看。',
+    'Could not load existing questions. Go back to retry or check the question bank later.',
+  );
+  const triggerStarterPackGeneration = useCallback(async (force = false) => {
+    if (!canGeneratePack || generatingPack) return;
     setGeneratingPack(true);
     setPackError(null);
     try {
       const res = await authApi.generateStarterPack({ count: 6, force });
       setStarterPack(res);
     } catch (err) {
-      setPackError(
-        err instanceof Error
-          ? err.message
-          : text('生成母题包时遇到问题，可重试或直接进入工作台。', 'Starter pack generation failed; retry or enter workspace.'),
-      );
+      setPackError(err instanceof Error ? err.message : generationFailure);
     } finally {
       setGeneratingPack(false);
     }
-  }
+  }, [canGeneratePack, generatingPack, generationFailure]);
 
   useEffect(() => {
-    if (step !== 4) return;
-    if (starterPack || generatingPack) return;
-    if (activePack.id !== "ai-engineering") {
-      void authApi.starterPack().then(setStarterPack).catch(() => setStarterPack({ status: "llm_unconfigured", generated_count: 0, items: [], message: text("咨询新建已冻结；已有资料仍可读取。", "Consulting creation is frozen; existing materials remain readable.") }));
-      return;
-    }
-    if (llmConfigured) {
+    if (step !== 4 || !legacyPack || starterPack) return;
+    let active = true;
+    setPackError(null);
+    void authApi.starterPack().then(
+      (pack) => { if (active) setStarterPack(pack); },
+      () => { if (active) setPackError(readFailure); },
+    );
+    return () => { active = false; };
+  }, [step, legacyPack, starterPack, readFailure]);
+
+  useEffect(() => {
+    // Recheck a missing model only after revisiting setup. Keep completed batches.
+    if (step === 3 && starterPack?.status === 'llm_unconfigured') setStarterPack(null);
+    if (step === 4 && canGeneratePack && !starterPack && !generatingPack && !packError) {
       void triggerStarterPackGeneration(false);
-    } else {
-      setStarterPack({
-        status: 'llm_unconfigured',
-        generated_count: 0,
-        items: [],
-      });
     }
-  }, [step, llmConfigured]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [step, canGeneratePack, starterPack, generatingPack, packError, triggerStarterPackGeneration]);
+
+  const waitingForModel = !legacyPack && starterPack?.status !== 'ready' &&
+    (!llmConfigured || starterPack?.status === 'llm_unconfigured');
+
+  function packHeading() {
+    if (generatingPack) return text('正在生成岗位母题…', 'Generating starter questions…');
+    if (packError && !legacyPack) return text('本次生成未完成', 'Generation incomplete');
+    if (starterPack?.status === 'ready') {
+      const count = starterPack.generated_count;
+      return starterPack.cached || legacyPack
+        ? text(`题库已有 ${count} 道岗位母题`, `${count} starter questions already in your bank`)
+        : text(`已生成 ${count} 道岗位母题`, `${count} starter questions ready`);
+    }
+    return waitingForModel
+      ? text('本次未生成岗位母题', 'No new questions generated')
+      : text('岗位母题', 'Starter questions');
+  }
 
   async function uploadExperienceFile(file: File, source: 'file' | 'paste' = 'file', pastedText?: string): Promise<boolean> {
     setUploadingExperienceFile(true);
@@ -965,19 +993,14 @@ export function OnboardingWizard() {
                 </span>
                 <span className="cp-auth-unknown-pill">{targetRole}</span>
               </div>
-              <h2>
-                {generatingPack
-                  ? text('正在生成岗位母题…', 'Generating starter questions…')
-                  : starterPack?.status === 'ready'
-                    ? text(`已生成 ${starterPack.generated_count} 道岗位母题`, `${starterPack.generated_count} starter questions ready`)
-                    : text('准备生成岗位母题', 'Prepare starter questions')}
-              </h2>
-              <p>
-                {text(
-                  '题目和评分标准通过校验后，会保存到你的个人题库。',
-                  'Questions and grading criteria are checked before saving to your personal question bank.',
-                )}
-              </p>
+              <h2>{packHeading()}</h2>
+              {!generatingPack && !packError && (legacyPack || waitingForModel) && (
+                <p role="status">
+                  {waitingForModel
+                    ? text('未连接可用模型。可返回上一步连接，也可稍后在题库生成。', 'No model connected. Go back to connect one, or generate questions later from the bank.')
+                    : text('此行业已停止新建练习，仍可查看已有题目。', 'New practice is disabled for this industry. You can still review existing questions.')}
+                </p>
+              )}
             </div>
 
             {generatingPack && (
@@ -985,7 +1008,7 @@ export function OnboardingWizard() {
                 <Icon name="sparkles" size={18} />
                 <span>
                   {text(
-                    `正在围绕「${focusDomains.slice(0, 3).join(' · ')}」编排多题型诊断母题与逐项 Rubric…`,
+                    `正在为「${focusDomains.slice(0, 3).join(' · ')}」准备题目和评分标准…`,
                     `Authoring multi-format questions & rubrics for "${focusDomains.slice(0, 3).join(' · ')}"…`,
                   )}
                 </span>
@@ -995,26 +1018,15 @@ export function OnboardingWizard() {
             {packError && (
               <div className="cp-auth-alert" role="alert">
                 <span>{packError}</span>
-                <button
-                  type="button"
-                  className="cp-auth-secondary-btn"
-                  onClick={() => void triggerStarterPackGeneration(true)}
-                >
-                  {text('重新生成', 'Retry generation')}
-                </button>
-              </div>
-            )}
-
-            {!generatingPack && starterPack?.status === 'llm_unconfigured' && (
-              <div className="cp-ob-prefill-banner" role="status">
-                <Icon name="sparkles" size={15} />
-                <span>
-                  {starterPack.message ||
-                    text(
-                      '暂未配置可用模型，因此保持纯净空题库（不塞入无关静态题）。进入工作台连接本地模型后，可在资料库一键生成专属母题包。',
-                      'No local model is configured yet, so your bank stays clean with zero unrelated static questions. Connect a model anytime in Settings to generate your starter pack.',
-                    )}
-                </span>
+                {canGeneratePack && (
+                  <button
+                    type="button"
+                    className="cp-auth-secondary-btn"
+                    onClick={() => void triggerStarterPackGeneration(starterPack?.status === 'ready')}
+                  >
+                    {text('重试生成', 'Retry generation')}
+                  </button>
+                )}
               </div>
             )}
 
@@ -1096,7 +1108,7 @@ export function OnboardingWizard() {
               )}
             </div>
 
-            {!generatingPack && llmConfigured && (
+            {!generatingPack && !packError && canGeneratePack && starterPack?.status === 'ready' && (
               <div className="cp-ob-pack-actions">
                 <button
                   type="button"

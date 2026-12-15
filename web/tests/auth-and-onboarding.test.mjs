@@ -14,6 +14,7 @@ import RecoveryCeremony from "../src/interview/auth/RecoveryCeremony.tsx";
 import GettingStartedChecklist from "../src/interview/onboarding/GettingStartedChecklist.tsx";
 import { OnboardingProvider } from "../src/interview/onboarding/OnboardingContext.tsx";
 import OnboardingWizard from "../src/interview/onboarding/OnboardingWizard.tsx";
+import { LocalModelSetupPanel } from "../src/interview/settings/ModelsRegistryPanel.tsx";
 import SpotlightTour from "../src/interview/onboarding/SpotlightTour.tsx";
 
 function createMemoryStorage(initial = {}) {
@@ -498,6 +499,58 @@ test("OnboardingWizard steps through 1->2->3 with shared-LLM green-light and per
       act(() => tree.unmount());
     },
   );
+});
+
+test("a skipped setup can recover on Back without regenerating an existing starter pack", async () => {
+  let generations = 0;
+  await withMockBrowser(async (url, init = {}) => {
+    if (String(url).endsWith("/onboarding/state")) {
+      return Response.json({
+        workspace: { id: 31, slug: "new-learner" },
+        onboarding: { should_show_wizard: true, focus_domains: [] },
+        llm: { configured: false },
+      });
+    }
+    if (String(url).endsWith("/onboarding/starter-pack/generate") && init.method === "POST") {
+      generations++;
+      return Response.json({ status: "ready", cached: true, generated_count: 1, items: [
+        { id: 7, title: "Existing question", format: "open", difficulty: 2 },
+      ] });
+    }
+    return Response.json({});
+  }, async () => {
+    let tree;
+    act(() => {
+      tree = create(h(MemoryRouter, { initialEntries: ["/onboarding"] },
+        h(OnboardingProvider, null, h(OnboardingWizard))));
+    });
+    const next = () => tree.root.findByProps({ className: "cp-ob-cta-btn" });
+    const back = () => tree.root.findAllByProps({ className: "cp-ob-step-pill is-done" })[2];
+    const press = async (button) => {
+      await act(async () => { await button.props.onClick(); });
+      await flush();
+    };
+    try {
+      await flush();
+      await press(next());
+      await press(next());
+      await press(tree.root.findAllByType("button").find(button =>
+        /跳过模型设置|Skip model setup/.test(button.children.join(""))));
+      assert.equal(generations, 0);
+      assert.doesNotMatch(collectText(tree.toJSON()), /准备生成|Preparing starter|空题库|bank stays clean/i);
+      await press(back());
+      await act(async () => tree.root.findByType(LocalModelSetupPanel).props.onModelReady(true));
+      await press(next());
+      assert.equal(generations, 1);
+      assert.match(collectText(tree.toJSON()), /Existing question/);
+      assert.match(collectText(tree.toJSON()), /题库已有|already in your bank/i);
+      await press(back());
+      await press(next());
+      assert.equal(generations, 1);
+    } finally {
+      act(() => tree.unmount());
+    }
+  });
 });
 
 test("tour skip waits for durable progress, deduplicates taps, and allows retry after failure", async () => {
