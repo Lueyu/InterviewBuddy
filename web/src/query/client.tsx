@@ -65,7 +65,6 @@ function invalidateWorkspaceContext(client: QueryClient | null = activeQueryClie
   invalidateKey(client, queryKeys.resource("/learning/daily-plan"));
   invalidateKey(client, queryKeys.settingsOverview());
   invalidateKey(client, queryKeys.onboardingState());
-  invalidateKey(client, queryKeys.packsCatalog());
   invalidateKey(client, queryKeys.packsList());
   invalidateKey(client, queryKeys.settingsModels());
   invalidateKey(client, queryKeys.chatHero());
@@ -76,7 +75,6 @@ function invalidateWorkspaceContext(client: QueryClient | null = activeQueryClie
 
 function invalidatePackSelection(client: QueryClient | null = activeQueryClient) {
   if (!client) return;
-  invalidateKey(client, queryKeys.packsCatalog());
   invalidateKey(client, queryKeys.packsList());
   invalidateKey(client, queryKeys.onboardingState());
   invalidateKey(client, queryKeys.settingsOverview());

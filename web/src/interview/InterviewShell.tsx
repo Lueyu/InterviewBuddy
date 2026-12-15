@@ -1,12 +1,10 @@
-import { Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import {
   authApi,
-  FALLBACK_DOMAIN_PACKS,
-  fetchDomainPacksCatalog,
+  normalizePackCatalogResponse,
   resolveActivePack,
   type DomainPackItem,
-  type PacksCatalogResult,
 } from "../api/auth";
 import { getWorkspace, sendLocalFeedback, workspaceStorageKey } from "../api/client";
 import { openEdgePairingDrawer } from "../api/devices";
@@ -19,8 +17,7 @@ import {
   useOptionalQueryClient,
 } from "../query/client";
 import {
-  packsCatalogQuery,
-  queryKeys,
+  packsListQuery,
   recentSessionsQuery,
   settingsOverviewQuery,
 } from "../query/keys";
@@ -276,18 +273,9 @@ function InterviewShellInner() {
   const queryClient = useOptionalQueryClient();
   const overviewQuery = useAppQuery(settingsOverviewQuery());
   const overview = overviewQuery.data;
-  const packsQuery = useAppQuery(packsCatalogQuery());
+  const packsQuery = useAppQuery(packsListQuery());
   const [optimisticPackId, setOptimisticPackId] = useState<string | null>(null);
-  const packCatalog: PacksCatalogResult = packsQuery.data
-    ? {
-        ...packsQuery.data,
-        activePackId: optimisticPackId ?? packsQuery.data.activePackId,
-      }
-    : {
-        packs: [...FALLBACK_DOMAIN_PACKS],
-        activePackId: optimisticPackId,
-        fromApi: false,
-      };
+  const packCatalog = useMemo(() => normalizePackCatalogResponse(packsQuery.data), [packsQuery.data]);
   const [packMenuOpen, setPackMenuOpen] = useState(false);
   const [switchingPack, setSwitchingPack] = useState(false);
   const packSwitcherRef = useRef<HTMLDivElement>(null);
@@ -470,7 +458,7 @@ function InterviewShellInner() {
     packId:
       onboardingState?.workspace?.pack_id ??
       (typeof ovWs?.pack_id === "string" ? ovWs.pack_id : null),
-    activePackId: packCatalog.activePackId,
+    activePackId: optimisticPackId ?? packCatalog.activePackId,
     industryKey:
       (typeof ovWs?.industry_key === "string" ? ovWs.industry_key : null) ??
       onboardingState?.workspace?.industry_key ??
@@ -484,13 +472,6 @@ function InterviewShellInner() {
     }
     setPackMenuOpen(false);
     setOptimisticPackId(pack.id);
-    if (queryClient) {
-      queryClient.setQueryData<PacksCatalogResult>(queryKeys.packsCatalog(), (prev) =>
-        prev
-          ? { ...prev, activePackId: pack.id }
-          : { packs: [...FALLBACK_DOMAIN_PACKS], activePackId: pack.id, fromApi: false },
-      );
-    }
     setSwitchingPack(true);
     try {
       const firstTrack = pack.tracks[0];
@@ -514,12 +495,7 @@ function InterviewShellInner() {
     } catch {
       /* non-blocking: refresh packs to restore server truth */
       setOptimisticPackId(null);
-      if (queryClient) {
-        const fresh = await fetchDomainPacksCatalog();
-        queryClient.setQueryData(queryKeys.packsCatalog(), fresh);
-      } else {
-        void packsQuery.refetch();
-      }
+      void refetchPacks();
     } finally {
       setSwitchingPack(false);
     }

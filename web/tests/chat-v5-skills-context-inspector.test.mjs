@@ -5,6 +5,7 @@ import { createElement as h } from "react";
 import { act, create } from "react-test-renderer";
 import { createMemoryRouter, MemoryRouter, RouterProvider } from "react-router-dom";
 import { workspaceStorageKey } from "../src/api/client.ts";
+import { AppQueryProvider } from "../src/query/client.tsx";
 import { AppStateProvider } from "../src/components/AppState.tsx";
 import { getLocale, setLocale } from "../src/i18n.ts";
 import { InterviewAppearance } from "../src/interview/appearance.tsx";
@@ -514,8 +515,13 @@ test("ChatWorkspace renders InlinePressureCard on pressure intent, InlineReferen
   const sseChunk =
     'data: {"id":603,"status":"generating","content":"### KV Cache 原理\\n```python\\ndef cache(k, v):\\n    return k","model":"gemini-2.5-pro","attempt":1,"error":null,"stage":"流式生成"}\n\n';
 
+  let packRequests = 0;
   globalThis.fetch = async (url) => {
     const u = new URL(String(url), "http://localhost");
+    if (u.pathname.endsWith("/packs")) {
+      packRequests++;
+      return Response.json({ default_pack_id: "ai-engineering", packs: [] });
+    }
     if (u.pathname.endsWith("/settings/overview")) {
       return Response.json({ account: { display_name: "Lueyu" }, workspace: { name: "个人工作区", is_demo: false } });
     }
@@ -618,9 +624,11 @@ test("ChatWorkspace renders InlinePressureCard on pressure intent, InlineReferen
   try {
     setLocale("zh-CN");
     await act(async () => {
-      view = create(h(RouterProvider, { router }));
+      view = create(h(AppQueryProvider, { scopeKey: "account-A:workspace-1" }, h(RouterProvider, { router })));
       await new Promise((r) => setTimeout(r, 35));
     });
+
+    assert.equal(packRequests, 1, "Shell and chat share a single industry pack read per workspace");
 
     // 1) InlinePressureCard rendered inline & syncs pressure + interrupt toggle to localStorage
     const pressureCard = view.root.findByProps({ "data-testid": "inline-pressure-card" });

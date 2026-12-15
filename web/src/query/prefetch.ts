@@ -10,7 +10,6 @@ import {
   librarySummaryQuery,
   memoryListQuery,
   onboardingStateQuery,
-  packsCatalogQuery,
   packsListQuery,
   queryKeys,
   resourceQuery,
@@ -154,7 +153,7 @@ export function scheduleWorkspaceWarmup(options?: PrefetchRouteOptions): () => v
     // Wave 2: lightweight aggregated read summaries for instant cold clicks
     wave2Timer = setTimeout(() => {
       if (cancelled) return;
-      safePrefetch(client, packsCatalogQuery());
+      safePrefetch(client, packsListQuery());
       safePrefetch(client, onboardingStateQuery());
       safePrefetch(client, settingsModelsQuery());
       safePrefetch(client, twinProfileQuery());
