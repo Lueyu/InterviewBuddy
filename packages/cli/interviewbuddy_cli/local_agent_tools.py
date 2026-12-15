@@ -619,31 +619,17 @@ async def _tool_code_search_text(ctx: LocalAgentContext, params: Mapping[str, An
                 idx.build_full(repo_root, commit_sha="working-tree", repo_key=repo_root.name)
             elif prepared is None:
                 idx.update_incremental(repo_root, target_sha="working-tree")
-            hits = idx.find_definitions(query, limit=limit) + idx.search(query, limit=limit)
+            hits = idx.source_hits(
+                repo_root, query, limit=limit, path_prefix=path_prefix,
+                allowed=lambda p: check_privacy_blocklist(p, home_dir=ctx.home_dir).allowed,
+            )
+            return [
+                {"path": hit["path"], "line": hit["line"], "symbol": hit.get("name"),
+                 "snippet": scrub_outbound_payload(lines[hit["line"] - 1].strip()[:220])}
+                for hit, lines in hits
+            ]
         finally:
             idx.close()
-        out: list[dict[str, Any]] = []
-        seen: set[tuple[str, int]] = set()
-        for h in hits:
-            rel = str(h.get("path") or "").replace("\\", "/")
-            if not rel or (path_prefix and not rel.startswith(path_prefix)):
-                continue
-            full = (repo_root / rel).resolve(strict=False)
-            if not full.is_file() or not check_privacy_blocklist(full, home_dir=ctx.home_dir).allowed:
-                continue
-            ln = max(1, int(h.get("line_start") or h.get("line") or 1))
-            if (rel, ln) in seen:
-                continue
-            seen.add((rel, ln))
-            snippet = ""
-            with suppress(OSError):
-                lines = full.read_text(encoding="utf-8", errors="replace").splitlines()
-                if ln <= len(lines):
-                    snippet = lines[ln - 1].strip()[:220]
-            out.append({"path": rel, "line": ln, "symbol": h.get("name"), "snippet": scrub_outbound_payload(snippet)})
-            if len(out) >= limit:
-                break
-        return out
 
     matches = await asyncio.to_thread(_search)
     return {"ok": True, "repo": repo_root.name, "query": query, "matches": matches}

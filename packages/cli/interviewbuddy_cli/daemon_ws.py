@@ -1677,21 +1677,23 @@ class EdgeDaemonWsClient:
                 if not rel:
                     continue
                 full = (repo_root / rel).resolve(strict=False)
-                if not full.is_file() or not check_privacy_blocklist(full, home_dir=self.home_dir).allowed:
+                if repo_root not in full.parents or not full.is_file() or not check_privacy_blocklist(full, home_dir=self.home_dir).allowed:
                     continue
                 snippet = ""
                 with suppress(OSError):
-                    for raw_ln in full.read_text(encoding="utf-8", errors="replace").splitlines():
+                    for ln, raw_ln in enumerate(full.read_text(encoding="utf-8", errors="replace").splitlines(), 1):
                         if raw_ln.strip():
                             snippet = raw_ln.strip()[:240]
                             break
+                if not snippet:
+                    continue
                 file_matches.append(
                     {
                         "path": rel,
-                        "line": 1,
+                        "line": ln,
                         "symbol": None,
                         "kind": "file",
-                        "citation": f"{rel}:1",
+                        "citation": f"{rel}:{ln}",
                         "snippet": scrub_outbound_payload(snippet),
                     }
                 )
@@ -1705,56 +1707,20 @@ class EdgeDaemonWsClient:
             }
 
         idx = self._get_or_build_repo_index(repo_root)
-        sym_hits = idx.find_definitions(query, limit=limit)
-        fts_hits = idx.search(query, limit=limit)
-
-        matches: list[dict[str, Any]] = []
-        seen: set[tuple[str, int]] = set()
-        for sh in sym_hits:
-            rel = str(sh["path"])
-            ln = max(1, int(sh.get("line_start") or 1))
-            full = repo_root / rel
-            if not full.is_file() or not check_privacy_blocklist(full, home_dir=self.home_dir).allowed:
-                continue
-            if (rel, ln) in seen:
-                continue
-            seen.add((rel, ln))
-            lines = full.read_text(encoding="utf-8", errors="replace").splitlines()
-            if ln <= len(lines):
-                matches.append(
-                    {
-                        "path": rel,
-                        "line": ln,
-                        "symbol": sh.get("name"),
-                        "kind": sh.get("kind"),
-                        "citation": f"{rel}:{ln}",
-                        "snippet": scrub_outbound_payload(lines[ln - 1].strip()[:240]),
-                    }
-                )
-
-        for fh in fts_hits:
-            rel = str(fh["path"])
-            ln = max(1, int(fh.get("line") or fh.get("line_start") or 1))
-            full = repo_root / rel
-            if not full.is_file() or not check_privacy_blocklist(full, home_dir=self.home_dir).allowed:
-                continue
-            if (rel, ln) in seen:
-                continue
-            seen.add((rel, ln))
-            lines = full.read_text(encoding="utf-8", errors="replace").splitlines()
-            if ln <= len(lines):
-                matches.append(
-                    {
-                        "path": rel,
-                        "line": ln,
-                        "symbol": None,
-                        "kind": "text",
-                        "citation": f"{rel}:{ln}",
-                        "snippet": scrub_outbound_payload(lines[ln - 1].strip()[:240]),
-                    }
-                )
-            if len(matches) >= limit:
-                break
+        matches = []
+        for hit, lines in idx.source_hits(
+            repo_root, query, limit=limit,
+            allowed=lambda p: check_privacy_blocklist(p, home_dir=self.home_dir).allowed,
+        ):
+            rel, ln = hit["path"], hit["line"]
+            matches.append({
+                "path": rel,
+                "line": ln,
+                "symbol": hit.get("name"),
+                "kind": hit.get("kind", "text"),
+                "citation": f"{rel}:{ln}",
+                "snippet": scrub_outbound_payload(lines[ln - 1].strip()[:240]),
+            })
 
         return {
             "repo": repo_root.name,
@@ -1779,26 +1745,28 @@ class EdgeDaemonWsClient:
         end_line = int(params.get("end_line") or (start_line + 59))
         if symbol and target_file is None:
             idx = self._get_or_build_repo_index(repo_root)
-            hits = idx.find_definitions(symbol, limit=5) or idx.search(symbol, limit=5)
-            if not hits:
+            hits = idx.source_hits(
+                repo_root, symbol, limit=5,
+                allowed=lambda p: check_privacy_blocklist(p, home_dir=self.home_dir).allowed,
+            )
+            match = next(hits, None)
+            if match is None:
                 return {"_rpc_error": True, "error_code": "SYMBOL_NOT_FOUND", "message": f"Symbol not found: {symbol!r}"}
-            best = hits[0]
-            rel_path = str(best["path"])
-            target_file = (repo_root / rel_path).resolve()
-            start_line = max(1, int(best.get("line_start") or best.get("line") or 1))
+            best, lines = match
+            rel_norm = best["path"]
+            start_line = best["line"]
             end_line = int(best.get("line_end") or (start_line + 40))
-
-        if target_file is None or not target_file.is_file():
-            return {"_rpc_error": True, "error_code": "FILE_NOT_FOUND", "message": f"File not found: {rel_path}"}
-        chk = check_privacy_blocklist(target_file, home_dir=self.home_dir)
-        if not chk.allowed:
-            return {"_rpc_error": True, "error_code": PRIVACY_BLOCKLIST_ERROR_CODE, "message": chk.reason}
-
-        lines = target_file.read_text(encoding="utf-8", errors="replace").splitlines()
+        else:
+            if target_file is None or not target_file.is_file() or repo_root not in target_file.parents:
+                return {"_rpc_error": True, "error_code": "FILE_NOT_FOUND", "message": f"File not found: {rel_path}"}
+            chk = check_privacy_blocklist(target_file, home_dir=self.home_dir)
+            if not chk.allowed:
+                return {"_rpc_error": True, "error_code": PRIVACY_BLOCKLIST_ERROR_CODE, "message": chk.reason}
+            rel_norm = target_file.relative_to(repo_root).as_posix()
+            lines = target_file.read_text(encoding="utf-8", errors="replace").splitlines()
         total = len(lines)
         lo = max(1, min(start_line, max(1, total)))
         hi = max(lo, min(end_line, total, lo + 149))
-        rel_norm = target_file.relative_to(repo_root).as_posix() if repo_root in target_file.parents else (rel_path or target_file.name)
         content = scrub_outbound_payload("\n".join(lines[lo - 1 : hi]))
         return {
             "repo": repo_root.name,

@@ -57,3 +57,28 @@ async def test_edge_index_cache_separates_equal_directory_names(tmp_path, checko
         assert a.db_path != b.db_path
     finally:
         await client.close()
+
+
+@pytest.mark.asyncio
+async def test_text_search_returns_the_matched_line_instead_of_the_file_header(tmp_path, checkouts):
+    state = ensure_ib_layout(tmp_path / "state")
+    first, _ = checkouts
+    (first / "app.py").write_text("# Overview\n\n# Restock needs reconciliation\n", encoding="utf-8")
+    hits = await _search(state, first, "reconciliation")
+    assert [(h["line"], h["snippet"]) for h in hits] == [(3, "# Restock needs reconciliation")]
+
+
+@pytest.mark.asyncio
+async def test_cached_hit_cannot_mix_an_old_symbol_with_a_new_source_file(tmp_path, checkouts):
+    from codekit.indexer import RepoStructuralIndex
+
+    state = ensure_ib_layout(tmp_path / "state")
+    first, _ = checkouts
+    db = state / "index" / "current.sqlite"
+    with RepoStructuralIndex(db) as index:
+        index.build_full(first)
+    (first / "app.py").write_text("class RevisedBook:\n    pass\n", encoding="utf-8")
+    ctx = LocalAgentContext(ib_home=state, repo_root_override=first, prebuilt_index=db)
+    result = await execute_local_tool(ctx, "code_search_text", {"query": "SettlementBook"})
+    assert not result["ok"] and "changed" in result["message"].lower()
+    assert "RevisedBook" not in str(result)

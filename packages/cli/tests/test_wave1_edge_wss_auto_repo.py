@@ -358,6 +358,14 @@ async def test_edge_wss_v2_rpcs_hello_and_sandbox_and_readonly_exec(
             r_sym = await srv.call_rpc("fast_search", {"repo": "demo", "query": "SquabbleEngine", "limit": 5})
             assert r_sym["type"] == "rpc_result"
             assert any(m["symbol"] == "SquabbleEngine" for m in r_sym["result"]["matches"])
+            r_text = await srv.call_rpc("fast_search", {"repo": "demo", "query": "prompt"})
+            assert r_text["type"] == "rpc_result"
+            assert r_text["result"]["matches"][0]["citation"] == "src/service.py:5"
+            r_read = await srv.call_rpc("read_symbol_slice", {"repo": "demo", "symbol": "evaluate_turn"})
+            assert r_read["type"] == "rpc_result"
+            assert r_read["result"]["start_line"] == 5
+            assert "def evaluate_turn" in r_read["result"]["content"]
+            assert "UnitTestSecretLeak" not in r_read["result"]["content"]
 
             # 7. run_readonly_command (valid + blocked + privacy-guarded)
             r_git = await srv.call_rpc("run_readonly_command", {"repo": "demo", "argv": ["git", "log", "-n", "1", "--oneline"]})
