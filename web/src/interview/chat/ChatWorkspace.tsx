@@ -520,6 +520,7 @@ function Conversation({
   const [contextAttachments, setContextAttachments] = useState<ContextAttachment[]>([]);
   const [unpinnedHistory, setUnpinnedHistory] = useState<ContextAttachment[]>([]);
   const [selectedModel, setSelectedModel] = useState<ModelOption | null>(null);
+  const sessionModelId = session?.id === sessionId ? session?.context?.active_model_id?.trim() : undefined;
   const heroStage: HeroStageSummary = useMemo(() => {
     const raw = heroQuery.data;
     if (!raw) {
@@ -1276,7 +1277,7 @@ function Conversation({
       };
     } = {},
   ) {
-    const effectiveModelId = details.modelId ?? selectedModel?.id;
+    const effectiveModelId = details.modelId ?? selectedModel?.id ?? sessionModelId;
     const body = {
       content,
       agent_role: role,
@@ -2016,6 +2017,8 @@ function Conversation({
 
   async function changeReply(message: Message, operation: "interrupt" | "retry") {
     if (!sessionId) return;
+    // A history row can be actionable before the model catalogue arrives.
+    const retryModelId = selectedModel?.id || message.model_id?.trim() || sessionModelId;
     liveTurn.current = operation === "retry"
       ? { sessionId, requestId: message.request_id, afterAttempt: message.attempt }
       : undefined;
@@ -2032,7 +2035,7 @@ function Conversation({
           "/" +
           operation +
           (operation === "interrupt" ? "?expected_attempt=" + message.attempt : ""),
-        operation === "retry" && selectedModel?.id ? { model_id: selectedModel.id } : undefined,
+        operation === "retry" && retryModelId ? { model_id: retryModelId } : undefined,
       );
       await moveTo(sessionId);
     });
@@ -3571,9 +3574,7 @@ function Conversation({
             selectedModel={selectedModel}
             onSelectModel={setSelectedModel}
             sessionId={sessionId}
-            sessionModelId={
-              session?.id === sessionId ? (session?.context?.active_model_id ?? null) : null
-            }
+            sessionModelId={sessionModelId ?? null}
             interrupt={() => {
               if (generating) void changeReply(generating, "interrupt");
             }}

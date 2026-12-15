@@ -4,7 +4,52 @@ import { createElement as h } from 'react';
 import { act, create } from 'react-test-renderer';
 import { createMemoryRouter, RouterProvider } from 'react-router-dom';
 import ChatWorkspace from '../src/interview/chat/ChatWorkspace.tsx';
-import { getLocale, setLocale } from '../src/i18n.ts';
+import { getLocale, setLocale, t } from '../src/i18n.ts';
+
+test('history retry and follow-up keep their model while the catalogue is loading', async () => {
+  const previous = { window: globalThis.window, localStorage: globalThis.localStorage, fetch: globalThis.fetch };
+  const storage = { getItem: () => null, setItem() {}, removeItem() {} };
+  globalThis.localStorage = storage;
+  globalThis.window = Object.assign(new EventTarget(), { localStorage: storage });
+  const sent = [];
+  let finish;
+  const catalogue = new Promise(resolve => { finish = resolve; });
+  globalThis.fetch = async (url, options) => {
+    const path = new URL(url, 'http://localhost').pathname;
+    if (path.endsWith('/settings/models')) return catalogue;
+    if (path.endsWith('/study/sessions/7')) {
+      return Response.json({ id: 7, title: '上次的对话', status: 'active',
+        context: { active_model_id: 'gateway::history' }, messages: [
+          { id: 1, role: 'user', request_id: 'q', content: '上次的问题', status: 'completed', attempt: 1 },
+          { id: 2, role: 'assistant', request_id: 'q', content: '', status: 'interrupted', attempt: 1,
+            model_id: 'gateway::interrupted' },
+        ] });
+    }
+    if (path.endsWith('/messages/2/retry') || path.endsWith('/messages')) {
+      sent.push([path.split('/').at(-1), options.body ? JSON.parse(options.body)?.model_id : null]);
+      return Response.json({ status: 'completed', assistant_message_id: 2 });
+    }
+    return Response.json({ items: [] });
+  };
+  const router = createMemoryRouter([{ path: '/chat/:sessionId', element: h(ChatWorkspace) }],
+    { initialEntries: ['/chat/7'] });
+  let view;
+  try {
+    await act(async () => { view = create(h(RouterProvider, { router })); });
+    const retry = view.root.findAllByType('button').find(b => b.children.includes(t('interview.message.retry')));
+    assert.ok(retry && !retry.props.disabled);
+    await act(async () => { retry.props.onClick(); });
+    assert.deepEqual(sent[0], ['retry', 'gateway::interrupted']);
+    await act(async () => view.root.findByProps({ 'aria-label': '聊天输入' }).props.onChange({ target: { value: '继续讲' } }));
+    await act(async () => { await view.root.findByProps({ className: 'ia-chat-composer-box' }).props.onSubmit({ preventDefault() {} }); });
+    assert.deepEqual(sent[1], ['messages', 'gateway::history']);
+  } finally {
+    if (view) await act(async () => view.unmount());
+    finish(Response.json({ models: [] }));
+    router.dispose();
+    Object.assign(globalThis, previous);
+  }
+});
 
 test('failed first send keeps its visible error, draft, session and retry ticket', async () => {
   const previous = { window: globalThis.window, localStorage: globalThis.localStorage, fetch: globalThis.fetch };

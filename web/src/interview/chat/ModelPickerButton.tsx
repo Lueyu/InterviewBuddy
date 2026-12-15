@@ -5,7 +5,7 @@ import { AlertTriangle, Check, ChevronDown, Cpu, X } from "lucide-react";
 import { workspaceStorageKey } from "../../api/client";
 import { useAppQuery, useOptionalQueryClient } from "../../query/client";
 import { settingsModelsQuery } from "../../query/keys";
-import { subscribeLocalByok } from "../settings/localByokVault";
+import { matchingModels, subscribeLocalByok } from "../settings/localByokVault";
 import { useLocale } from "../../i18n";
 import type { ModelCapabilities, ModelOption } from "./model";
 
@@ -232,11 +232,18 @@ export function ModelPickerButton({
     }
 
     const savedId = storageKey ? readStoredModel(storageKey) : draftModelRef.current;
-    const findModel = (target?: string | null) =>
-      target ? models.find((m) => m.id === target || m.model === target) : undefined;
+    const findModel = (target?: string | null) => {
+      const matches = matchingModels(models, target);
+      return matches.length === 1 ? matches[0] : undefined;
+    };
+    const history = findModel(sessionModelId);
+    if (sessionModelId && !history) {
+      if (selectedModelRef.current) onSelectModelRef.current(null);
+      return;
+    }
 
     const picked =
-      findModel(sessionModelId) ||
+      history ||
       findModel(savedId) ||
       (sessionId !== undefined && !sessionModelId
         ? findModel(selectedModelRef.current?.id)
@@ -301,7 +308,7 @@ export function ModelPickerButton({
   const activeCaps = selectedModel?.capabilities ?? null;
   const activeBadges = formatCapabilityBadges(activeCaps);
   const triggerLabel =
-    selectedModel?.label || selectedModel?.model || (modelsQuery.isError
+    selectedModel?.label || selectedModel?.model || (modelsQuery.isError || (loaded && sessionModelId)
       ? label("模型未确认", "Model unavailable")
       : label("默认模型", "Default model"));
   const modelName = selectedModel?.model;

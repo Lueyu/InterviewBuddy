@@ -141,6 +141,32 @@ test("a failed registry request is visible and never starts a legacy settings re
   }
 });
 
+test("history only restores unique model references, never the first of multiple providers", async () => {
+  const env = setupBrowserEnv();
+  const models = ["a", "b"].map(provider_id => ({
+    id: "local::" + provider_id + "::shared", model: "shared", provider_id, has_key: true,
+  }));
+  globalThis.fetch = async () => Response.json({ models, default_model_id: models[0].id });
+  let view;
+  let picked = null;
+  const render = sessionModelId => h(MemoryRouter, null, h(ModelPickerButton, {
+    sessionId: 9, sessionModelId, selectedModel: picked, onSelectModel: m => { picked = m; },
+  }));
+  try {
+    await act(async () => { view = create(render("b::shared")); });
+    assert.equal(picked?.id, models[1].id);
+    await act(async () => view.update(render("shared")));
+    assert.equal(picked, null);
+    await act(async () => view.update(render("local::a::shared")));
+    assert.equal(picked?.id, models[0].id);
+    await act(async () => view.update(render("local::deleted::shared")));
+    assert.equal(picked, null);
+  } finally {
+    if (view) await act(async () => view.unmount());
+    env.cleanup();
+  }
+});
+
 test("the composer identifies a namespaced model in a narrow trigger and keeps the full route accessible", async () => {
   const env = setupBrowserEnv();
   const model = "channel/deepseek-v4.1-flash";
