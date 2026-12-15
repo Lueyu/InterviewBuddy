@@ -42,6 +42,9 @@ def set_local_rag_override(config: dict[str, Any] | None) -> None:
         _LOCAL_RAG_OVERRIDE = dict(config) if isinstance(config, dict) else None
         _DEFAULT_EMBEDDER = None
         _DEFAULT_RERANKER = None
+    from app.ai.rag.context_cache import invalidate_rag_caches
+
+    invalidate_rag_caches()
 
 
 def get_local_rag_override() -> dict[str, Any] | None:
@@ -58,6 +61,9 @@ def reset_default_rag_providers(*, clear_override: bool = False) -> None:
         _DEFAULT_RERANKER = None
         if clear_override:
             _LOCAL_RAG_OVERRIDE = None
+    from app.ai.rag.context_cache import invalidate_rag_caches
+
+    invalidate_rag_caches()
 
 
 def _build_override_embedder(cfg: dict[str, Any]) -> EmbeddingProvider:

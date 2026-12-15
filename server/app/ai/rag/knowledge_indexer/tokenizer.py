@@ -15,6 +15,9 @@ import jieba
 
 log = logging.getLogger(__name__)
 
+# Chunker & Index version identifier (used in 4D rag_lineage & chunk metadata)
+CHUNKER_VERSION = "tiktoken_v3_900_220_40"
+
 _LOCATOR_RE = re.compile(r"<!--\s*cp:loc=([^\n>]+?)\s*-->")
 _HEADING_RE = re.compile(r"^(#{1,4})\s+(.+?)\s*$")
 _TABLE_SEP_RE = re.compile(r"^\s*\|?(?:\s*:?-{2,}:?\s*\|)+\s*:?-{2,}:?\s*\|?\s*$")

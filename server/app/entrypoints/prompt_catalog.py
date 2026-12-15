@@ -350,7 +350,7 @@ def register_default_prompts(registry: PromptRegistry) -> PromptRegistry:
         ),
         PromptBundleSpec(
             bundle_id="study_chat.agent_tools",
-            bundle_version="interviewbuddy-agent-tools-v4",
+            bundle_version="interviewbuddy-agent-tools-v5",
             category="tool_schema",
             description="Study chat native tool suite combining visual cards and bounded ReAct workspace evidence tools.",
             eval_gates=("auto_quality",),

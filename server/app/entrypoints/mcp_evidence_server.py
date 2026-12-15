@@ -216,7 +216,12 @@ def register_default_mcp_evidence_tools() -> None:
     )
     register_mcp_evidence_handlers(
         {
-            "search_bank": McpEvidenceToolBinding("search_bank", "Search workspace question bank, interview sets, and study notes.", SearchBankArgs, _exec_search_bank),
+            "search_bank": McpEvidenceToolBinding(
+                "search_bank",
+                "Search workspace question bank, interview sets, and study notes. For multi-entity comparisons or cross-document compound questions, decompose into 2-3 concise queries and call search_bank in parallel.",
+                SearchBankArgs,
+                _exec_search_bank,
+            ),
             "read_note": McpEvidenceToolBinding("read_note", "Read Markdown content of a workspace StudyNote.", ReadNoteArgs, _exec_read_note),
             "search_code": McpEvidenceToolBinding("search_code", "Search workspace project repository or snapshot for code evidence.", SearchCodeArgs, _exec_search_code),
             "read_file_lines": McpEvidenceToolBinding("read_file_lines", "Read bounded 1-based line window of a project source file.", ReadFileLinesArgs, _exec_read_file_lines),

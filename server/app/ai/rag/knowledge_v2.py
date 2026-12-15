@@ -19,6 +19,7 @@ from app.ai.rag.bm25_and_hnsw import (
     _stage1b_pgvector_hnsw,
 )
 from app.ai.rag.chunking import (
+    CHUNKER_VERSION,
     MAX_CHILDREN_PER_DOC_IN_POOL,
     MAX_PARENTS_PER_DOC,
     RERANK_POOL_LIMIT,
@@ -29,10 +30,23 @@ from app.ai.rag.chunking import (
     RetrievalMode,
     current_retrieval_mode,
 )
+from app.ai.rag.context_cache import (
+    DEFAULT_MAX_CONTEXT_TOKENS,
+    build_l2_cache_key,
+    build_rag_lineage,
+    compute_corpus_fingerprint,
+    l1_get_query_embedding,
+    l1_set_query_embedding,
+    l2_get_retrieval,
+    l2_set_retrieval,
+    pack_parent_contexts,
+)
 from app.ai.rag.knowledge_indexer import extract_query_terms
 from app.ai.rag.providers import (
     cosine_similarity,
     get_embedding_provider,
+    get_optional_embedding_provider,
+    get_optional_rerank_provider,
     get_rerank_provider,
 )
 from app.ai.rag.query_rewriter import rewrite_conversational_query
@@ -67,6 +81,10 @@ async def retrieve_knowledge_v2(
     rrf_k: int | None = None,
     dynamic_rrf: bool | None = None,
     rerank_pool_limit: int | None = None,
+    bypass_cache: bool = False,
+    max_context_tokens: int = DEFAULT_MAX_CONTEXT_TOKENS,
+    prompt_version: str | None = None,
+    chat_model: str | None = None,
 ) -> dict[str, Any]:
     """Execute 100% read-only 4-stage Small-to-Big Hybrid RAG retrieval."""
     cfg = _rag_cfg()
@@ -86,6 +104,55 @@ async def retrieve_knowledge_v2(
         if include_debug:
             empty_out["diagnostics"] = {"rewritten_query": "", "stage_timings_ms": timings}
         return empty_out
+
+    # L2 read-only retrieval cache (keyed by corpus fingerprint + active providers; skipped on custom overrides or bypass_cache)
+    use_l2 = (
+        not bypass_cache
+        and hasattr(session, "execute")
+        and bm25_weight is None
+        and dense_weight is None
+        and rrf_k is None
+        and dynamic_rrf is None
+        and rerank_pool_limit is None
+    )
+    l2_key: tuple[Any, ...] | None = None
+    corpus_fp = ""
+    if use_l2:
+        opt_emb = get_optional_embedding_provider()
+        opt_rr = get_optional_rerank_provider()
+        corpus_fp = await compute_corpus_fingerprint(
+            session, workspace_id=workspace_id, include_public=include_public
+        )
+        l2_key = build_l2_cache_key(
+            workspace_id=workspace_id,
+            include_public=include_public,
+            source_kinds=source_kinds,
+            document_id=document_id,
+            mode=active_mode,
+            embed_model=opt_emb.model_id if opt_emb is not None else "bm25_degraded",
+            rerank_model=opt_rr.model_id if opt_rr is not None else "none",
+            corpus_fingerprint=corpus_fp,
+            effective_q=effective_q,
+            top_k_docs=top_k_docs,
+            include_debug=include_debug,
+            max_context_tokens=max_context_tokens,
+        )
+        cached = l2_get_retrieval(l2_key)
+        if cached is not None:
+            if include_debug and isinstance(cached.get("diagnostics"), dict):
+                diag_c = cached["diagnostics"]
+                diag_c["cache"] = {
+                    "bypassed": False,
+                    "l1_embed_hit": False,
+                    "l2_hit": True,
+                    "corpus_fingerprint": corpus_fp,
+                }
+                if isinstance(diag_c.get("rag_lineage"), dict):
+                    if prompt_version:
+                        diag_c["rag_lineage"]["prompt_version"] = prompt_version
+                    if chat_model:
+                        diag_c["rag_lineage"]["chat_model"] = chat_model
+            return cached
 
     # Stage 1: Load BM25 stats, then parallelize PG BM25 query with remote Embedding HTTP call
     t1 = time.perf_counter()
@@ -123,20 +190,27 @@ async def retrieve_knowledge_v2(
         )
         return rows, round((time.perf_counter() - tb) * 1000.0, 3)
 
-    async def _run_embed_http() -> tuple[list[float] | None, str, bool, str | None, float]:
+    async def _run_embed_http() -> tuple[list[float] | None, str, int, bool, bool, str | None, float]:
         te = time.perf_counter()
         if not want_dense:
-            return None, "bm25_degraded", False, None, 0.0
+            return None, "bm25_degraded", 0, False, False, None, 0.0
         try:
             embedder = get_embedding_provider()
             m_id = embedder.model_id
+            m_dim = int(getattr(embedder, "dim", 512) or 512)
+            if not bypass_cache:
+                cached_vec = l1_get_query_embedding(m_id, m_dim, effective_q)
+                if cached_vec is not None:
+                    return cached_vec, m_id, m_dim, True, False, None, round((time.perf_counter() - te) * 1000.0, 3)
             vec = await embedder.embed_query(effective_q)
-            return vec, m_id, False, None, round((time.perf_counter() - te) * 1000.0, 3)
+            if not bypass_cache and vec:
+                l1_set_query_embedding(m_id, m_dim, effective_q, vec)
+            return vec, m_id, m_dim, False, False, None, round((time.perf_counter() - te) * 1000.0, 3)
         except Exception as exc:
             logger.warning("rag_dense_degraded_to_bm25 (%s)", type(exc).__name__)
-            return None, "bm25_degraded", True, f"dense:{type(exc).__name__}", round((time.perf_counter() - te) * 1000.0, 3)
+            return None, "bm25_degraded", 0, False, True, f"dense:{type(exc).__name__}", round((time.perf_counter() - te) * 1000.0, 3)
 
-    (bm25_list, bm25_ms), (q_vec, embed_model_id, degraded_dense, dense_err, embed_http_ms) = await asyncio.gather(
+    (bm25_list, bm25_ms), (q_vec, embed_model_id, embed_dim, l1_embed_hit, degraded_dense, dense_err, embed_http_ms) = await asyncio.gather(
         _run_bm25(),
         _run_embed_http(),
     )
@@ -295,11 +369,13 @@ async def retrieve_knowledge_v2(
             if r.chunk_index not in p_hit["child_indices"]:
                 p_hit["child_indices"].append(r.chunk_index)
 
-    ordered_doc_buckets = sorted(
-        grouped_docs.values(),
-        key=lambda b: b["best_score"],
-        reverse=True,
-    )[:top_k_docs]
+    ordered_doc_buckets, packing_stats = pack_parent_contexts(
+        list(grouped_docs.values()),
+        docs_by_id=docs_by_id,
+        max_parents_per_doc=MAX_PARENTS_PER_DOC,
+        top_k_docs=top_k_docs,
+        max_context_tokens=max_context_tokens,
+    )
 
     results: list[dict[str, Any]] = []
     for bucket in ordered_doc_buckets:
@@ -307,10 +383,7 @@ async def retrieve_knowledge_v2(
         kdoc = docs_by_id.get(int(bucket["document_id"])) if bucket["document_id"] else None
         meta = best_r.meta or {}
 
-        top_parents = sorted(bucket["parent_hits"].values(), key=lambda ph: ph["score"], reverse=True)[
-            :MAX_PARENTS_PER_DOC
-        ]
-        top_parents.sort(key=lambda ph: ph["parent_index"])
+        top_parents = list(bucket["_packed_parents"])
 
         combined_excerpt = "\n\n---\n\n".join(ph["body"] for ph in top_parents if ph["body"])
         locators = list(dict.fromkeys(ph["locator_label"] for ph in top_parents if ph["locator_label"]))
@@ -353,6 +426,16 @@ async def retrieve_knowledge_v2(
     timings["total_ms"] = round((time.perf_counter() - t0) * 1000.0, 3)
 
     is_degraded = bool(degraded_dense or degraded_rerank)
+    rag_lineage = build_rag_lineage(
+        results=results,
+        docs_by_id=docs_by_id,
+        chunker_version=CHUNKER_VERSION,
+        embedding_model=embed_model_id,
+        embed_dim=embed_dim,
+        rerank_model=rerank_model_id,
+        prompt_version=prompt_version,
+        chat_model=chat_model,
+    )
     response: dict[str, Any] = {"results": results, "retrieval_confidence": retrieval_confidence}
     if is_degraded:
         response["degraded"] = True
@@ -384,6 +467,14 @@ async def retrieve_knowledge_v2(
             "embedding_model": embed_model_id,
             "rerank_model": rerank_model_id,
             "retrieval_confidence": retrieval_confidence,
+            "rag_lineage": rag_lineage,
+            "context_packing": packing_stats,
+            "cache": {
+                "bypassed": bypass_cache,
+                "l1_embed_hit": l1_embed_hit,
+                "l2_hit": False,
+                "corpus_fingerprint": corpus_fp,
+            },
             "degraded": is_degraded,
             "degraded_dense": degraded_dense,
             "degraded_rerank": degraded_rerank,
@@ -413,4 +504,6 @@ async def retrieve_knowledge_v2(
                 for e in fused[:12]
             ],
         }
+    if use_l2 and l2_key is not None and not is_degraded:
+        l2_set_retrieval(l2_key, response)
     return response

@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "bundle_count": 24,
-  "manifest_sha256": "ee89c52021d387068487a3bc97b2f33599576915b4cdf14a93fbf06630b9686e",
+  "manifest_sha256": "1db2bde2aba448bf085148802aa12d517c0bc7625290ebc795082719442089f3",
   "bundles": [
     {
       "bundle_id": "answer.reference_gen",
@@ -316,18 +316,18 @@
     },
     {
       "bundle_id": "study_chat.agent_tools",
-      "bundle_version": "interviewbuddy-agent-tools-v4",
+      "bundle_version": "interviewbuddy-agent-tools-v5",
       "category": "tool_schema",
       "description": "Study chat native tool suite combining visual cards and bounded ReAct workspace evidence tools.",
       "eval_gates": [
         "auto_quality"
       ],
-      "bundle_sha256": "6a7c54bbd854370a07122063eca4ffc1e6cd1116a0ef04952cd1f9cf81460825",
+      "bundle_sha256": "52ca8b58d5e439aebb00c5661345f04a2ceca8c542f3dbb50d627ded4c78bfa4",
       "prompt_hashes": {
-        "en": "bfd73280e4ea7cc4b38a2ccd8f6f36c4a213df0f5546f7d96bba27829402cb2e",
-        "zh-CN": "94276651072ce5c08f4549f0018d1b0ea1538ba0f1e22a617a5038ef8236f266"
+        "en": "0dff90a5b362549c4ea8578b0f39c392941e7355feb11b718c0539caee90324d",
+        "zh-CN": "f43bbd65ae5fdf89d9f58ac1fb95ddf8c04b1a08efd9c6b13ca117eee845487b"
       },
-      "tool_schema_sha256": "50be2753241530c3bc9b6c29be44a1fdf39b24c39eeb808824afc2c53697c5cd"
+      "tool_schema_sha256": "a231435af6dcd5017c000e1a8d8098821522c3bebb5169b89b78127b366444fb"
     },
     {
       "bundle_id": "study_chat.intent_router",
