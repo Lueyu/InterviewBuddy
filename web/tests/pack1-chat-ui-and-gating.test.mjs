@@ -283,6 +283,36 @@ test("project provenance in a Markdown aside remains readable without matching c
   assert.equal(gap[0].text, "范围有限");
 });
 
+test("a confirmed source name absorbs its code alias without dropping the version", () => {
+  const source = [{ kind: "user_memory", provenance: "user_statement" }];
+  const text = "依据：已确认记忆，来源类型为用户自述（`user_statement`，版本 2），原文是 `x = 2`。";
+  assert.equal(chatModel.presentReply(text, source, false),
+    "依据：已确认记忆，来源类型为用户自述（版本 2），原文是 `x = 2`。");
+  assert.equal(chatModel.presentReply("用户自述（`user_statement`）。", source, false), "用户自述。");
+  assert.equal(chatModel.presentReply("**用户自述**（`user_statement`，版本 3）。", source, false),
+    "**用户自述**（版本 3）。");
+  assert.equal(chatModel.presentReply("User statement (`user_statement`, version 2).", source, true),
+    "User statement (version 2).");
+  assert.equal(chatModel.presentReply("User statement (`user_statement`) and more.", source, true),
+    "User statement and more.");
+  assert.equal(chatModel.presentReply("来源类型为 `user_statement`，版本 2。", source, false),
+    "来源类型为 用户自述，版本 2。");
+  assert.equal(chatModel.presentReply("依据为用户自述（`user_statement`，见 `a.md`）。用户自述（`user_statement`）。", source, false),
+    "依据为用户自述（见 `a.md`）。用户自述。");
+  const repo = [{ provenance: "repository_observation" }];
+  assert.equal(chatModel.presentReply("代码仓库观测（`repository_observation`，`a.py:9`）", repo, false),
+    "代码仓库观测（`a.py:9`）");
+  for (const withoutTag of [[], repo]) assert.equal(chatModel.presentReply(text, withoutTag, false), text);
+  for (const literal of [
+    "字段 `kind` 允许用户自述（`user_statement`，版本 2）。",
+    "输出用户自述（`repository_observation`，版本 2）。",
+    "~~~md\n用户自述（`user_statement`，版本 2）。\n~~~",
+    "用户自述（`user_statement` + id）。",
+    "NotAUser statement (`user_statement`).",
+    "该字段叫 `user_statement`。",
+  ]) assert.equal(chatModel.presentReply(literal, source, false), literal);
+});
+
 test("a source tag can be followed by a separate Markdown file citation", () => {
   const source = [{ kind: "user_memory", provenance: "repository_observation" }];
   for (const ref of ["`src/receipt_queue.py:1-14`", "queue.py:9", "`src/job.ts#L9-L12`"]) {

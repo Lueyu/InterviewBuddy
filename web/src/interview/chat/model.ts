@@ -1125,8 +1125,9 @@ export function presentReply(text: string, sources: ChatSource[] | undefined, en
   const approvalPrefix = /(?:状态|类型|目前|当前|\bstatus)(?:[ \t]*(?:[：:＝=]|是|为|is))?[ \t]*\*{0,2}[ \t]*$/i;
   const accessPrefix = /(?:错误码|错误代码|返回码|访问状态|错误|返回|拒绝|结果|\berror(?: code)?|\baccess status|\breturned|[|｜\t])(?:[ \t]*(?:[：:＝=]|是|为|is))?[ \t]*\*{0,2}[ \t]*$/i;
   const accessCode = /^(?:SOURCE_DISCLOSURE_NOT_AUTHORIZED|SOURCE_ANALYSIS_LOCAL_ONLY|DEVICE_OFFLINE|DEVICE_REQUIRED|LOCAL_REPOSITORY_CONSENT_REQUIRED|LOCAL_ACTION_REQUIRED|LOCAL_POLICY_DENIED)$/;
+  const aliases: number[] = [];
   let offset = 0;
-  return replyParts(text).map((part, index, parts) => {
+  const rendered = replyParts(text).map((part, index, parts) => {
     const start = offset;
     offset += part.length;
     if (index % 2) {
@@ -1156,6 +1157,18 @@ export function presentReply(text: string, sources: ChatSource[] | undefined, en
         if (/枚举|字段|字符串|字面量|变量|参数|标识符|取值|常量|元组|传参|实参|\b(?:enum|field|literal|string|identifier|parameter|constant|value|tuple|argument)s?\b/i.test(sentence)) {
           return part;
         }
+        // A repeated label may precede a version or a separate Markdown link.
+        // Defer punctuation edits so the source offsets still refer to the original.
+        const aside = /[（(][ \t]*$/.exec(before);
+        if (tags.has(token) && aside && /^[ \t]*[，,）)]/.test(after)) {
+          const name = before.slice(0, aside.index).replace(/\*{0,2}[ \t]*$/, "").toLowerCase();
+          const englishName = token.replace(/_/g, " ");
+          const named = name.endsWith(englishName) && !/\w/.test(name[name.length - englishName.length - 1] || "");
+          if (named || name.endsWith(PROVENANCE_ZH[token])) {
+            aliases.push(index);
+            return "";
+          }
+        }
         // A tag followed only by a path could be an argument pair. Require a
         // verified fact in prose for that shorthand, keeping tuples as written.
         const seeFile = /(?:（|(?:^|\s)\()[ \t]*$/.test(before)
@@ -1163,7 +1176,8 @@ export function presentReply(text: string, sources: ChatSource[] | undefined, en
         const fact = /(?:代码事实|仓库观察|代码证据|已核实|已核对|已验证)[\u3400-\u9fff]{0,12}（[ \t]*$/.test(before);
         const fileAside = fact && /^[ \t]*，[ \t]*`?[\w./-]+\.\w+(?::L?|#L)\d+\b/.test(text.slice(offset, offset + 256));
         const citation = (hasScopeGap || tags.has(token)) && (seeFile || fileAside);
-        const label = /(?:来源|归因|依据|标注为|我按|\bprovenance|\bsource|\bevidence)[ \t:：（(]*$/i.test(before);
+        const label = /(?:来源|归因|依据|标注为|我按|\bprovenance|\bsource|\bevidence)[ \t:：（(]*$/i.test(before)
+          || (tags.has(token) && /(?:来源(?:类型|类别)?[是为]?|\bsource type(?: is)?)[ \t:：（(]*$/i.test(before));
         const cell = tags.has(token) && /(?:^|[|\n])[ \t]*$/.test(before) && /^[ \t]*(?:[|\n]|$)/.test(after);
         if (citation || label || cell) return provenance(token);
       }
@@ -1209,7 +1223,16 @@ export function presentReply(text: string, sources: ChatSource[] | undefined, en
           const gap = !english && /[\u3400-\u9fff]/.test(line[offset - 1] || "") ? "" : space;
           return gap + provenance(token);
         });
-  }).join("");
+  });
+  for (const index of aliases) {
+    if (/^[ \t]*[）)]/.test(rendered[index + 1])) {
+      rendered[index - 1] = rendered[index - 1].replace(/[（(][ \t]*$/, "").trimEnd();
+      rendered[index + 1] = rendered[index + 1].replace(/^[ \t]*[）)]/, "");
+    } else {
+      rendered[index + 1] = rendered[index + 1].replace(/^[ \t]*[，,][ \t]*/, "");
+    }
+  }
+  return rendered.join("");
 }
 
 export function replyProgress(stage: string | null | undefined, english: boolean, fallback: string): string {
