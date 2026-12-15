@@ -7,6 +7,8 @@
     --cp-tab-height: 32px;
     --cp-primary-height: 38px;
     --cp-transcript-height: 96px;
+    --cp-transcript-inset: 4px;
+    --cp-transcript-side: 10px;
     --cp-control-gap: 8px;
     --cp-input-text: max(16px, 1rem);
     --cp-control-label: .75rem;
@@ -19,6 +21,7 @@
       --cp-tab-height: 34px;
       --cp-primary-height: 40px;
       --cp-transcript-height: 112px;
+      --cp-transcript-inset: 12px;
       --cp-control-gap: 10px;
     }
   }
@@ -29,6 +32,8 @@
       --cp-tab-height: 30px;
       --cp-primary-height: 36px;
       --cp-transcript-height: 80px;
+      --cp-transcript-inset: 7px;
+      --cp-transcript-side: 7px;
       --cp-control-gap: 6px;
     }
   }
@@ -277,13 +282,28 @@
     }
   }
 
+  /* Figma 16 · 336:292. Padding scrolls with the text. Keep the inset outside
+     the scrollport so the first and last views each fit whole 22px lines. */
   .interview-app :is(.cp-debrief-modal-card .cp-debrief-panel, .feedback-dialog .feedback-form, .cp-ob-exp-box, .cp-ob-section) textarea {
+    box-sizing: border-box;
     height: var(--cp-transcript-height);
     min-height: max(4.5em, 72px);
-    padding: 7px 9px;
+    padding: 0;
+    border: var(--cp-transcript-inset) solid transparent;
+    border-inline-width: var(--cp-transcript-side);
+    background-clip: border-box;
+    outline: 1px solid var(--cp-border-control);
+    outline-offset: -1px;
     border-radius: 7px;
     font-size: var(--cp-input-text);
     line-height: 1.375;
+
+    &:focus-visible {
+      outline: 2px solid var(--cp-focus-ring);
+      outline-offset: 0;
+    }
+
+    @media (pointer: coarse) { resize: none; }
   }
   .interview-app :is(.cp-debrief-modal-card .cp-debrief-panel, .feedback-dialog .feedback-form, .cp-ob-exp-box, .cp-ob-section) textarea::placeholder {
     font-size: var(--cp-control-hint);

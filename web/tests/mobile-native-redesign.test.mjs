@@ -479,6 +479,23 @@ test("Questions opens Mobile Multi-Dim Filter Sheet on <=768px", async () => {
   }
 });
 
+test("multiline controls reserve whole text rows inside their scrollable viewport", async () => {
+  const css = await readFile(new URL("../src/interview/mobile/mobile-controls.css", import.meta.url), "utf8");
+  const rule = css.match(/\.cp-ob-section\) textarea\s*\{([^{}]+)/)?.[1] ?? "";
+  assert.match(rule, /box-sizing:\s*border-box/);
+  assert.match(rule, /padding:\s*0;/);
+  assert.match(rule, /border:\s*var\(--cp-transcript-inset\) solid transparent/);
+  const line = Number(rule.match(/line-height:\s*([\d.]+);/)?.[1]) * 16;
+  assert.equal(line, 22);
+  const rows = [...css.matchAll(/:root\s*\{([^{}]+)\}/g)].flatMap(([, vars]) => {
+    const height = Number(vars.match(/--cp-transcript-height:\s*(\d+)px/)?.[1]);
+    if (!height) return [];
+    const inset = Number(vars.match(/--cp-transcript-inset:\s*(\d+)px/)?.[1]);
+    return [[height, (height - 2 * inset) / line]];
+  });
+  assert.deepEqual(rows.sort(([a], [b]) => a - b), [[80, 3], [96, 4], [112, 4]]);
+});
+
 test("onboarding gives one industry the whole row and uses the shared phone control sizes", async () => {
   const [mobile, wizard, sizes] = await Promise.all([
     readFile(MOBILE_CSS_PATH, "utf8"),
