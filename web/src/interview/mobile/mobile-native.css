@@ -496,29 +496,26 @@
 .cp-m-week-day.is-active .cp-m-week-dot { background: #ffffff; }
 
 /* Mobile Filter Sheet Groups */
-.cp-m-q-filter-bar {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  width: 100%;
+.interview-app .ial-questions > .ial-toolbar {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 6px;
 }
 
 .cp-m-q-scope-pills {
+  grid-column: 1 / -1;
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 6px;
+  grid-template-columns: .8fr 1.15fr 1fr 1.05fr;
+  gap: 4px;
 }
 
 .cp-m-q-scope-pills .cp-m-preset-pill {
   min-height: 44px;
-  padding-inline: 4px;
+  min-width: 0;
+  padding-inline: 3px;
+  font-size: clamp(.75rem, .62rem + .8vw, .8125rem);
   white-space: normal;
-}
-
-@media (min-width: 390px) {
-  .cp-m-q-scope-pills {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-  }
+  overflow-wrap: anywhere;
 }
 
 .cp-m-filter-group {
@@ -2096,15 +2093,123 @@
   /* --- E. 03 · Library 2x3 Tiles, Subpages & Docked 56px Mini Podcast Bar (Q10 A) --- */
   .interview-app .ial-page {
     width: min(100%, 984px);
-    padding: 12px 14px 20px;
+    padding: 10px max(var(--cp-page-gutter), env(safe-area-inset-right, 0px)) 16px max(var(--cp-page-gutter), env(safe-area-inset-left, 0px));
+    font-size: var(--cp-reading-size);
   }
 
-  .interview-app .ial-page :is(.ial-back, .ial-button, .cp-m-filter-pills button) {
+  .interview-app .ial-page:has(> .ial-back) {
+    padding-top: 0;
+  }
+
+  .interview-app .ial-page .ial-head {
+    margin: 0 0 8px;
+    gap: 6px;
+    align-items: center;
+  }
+
+  .interview-app .ial-page .ial-head > div {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 3px 9px;
+    min-width: 0;
+  }
+
+  .interview-app .ial-page .ial-head p {
+    margin: 0;
+    font-size: .94em;
+    line-height: 1.46;
+  }
+
+  .interview-app .ial-page .ial-head h1 {
+    font-size: var(--cp-page-title-size);
+  }
+
+  .interview-app .ial-page .ial-panel {
+    padding: clamp(8px, 2.6vw, 14px);
+  }
+
+  .interview-app .ial-page .ial-panel > .ial-toolbar:first-child {
+    padding-bottom: 7px;
+    margin-bottom: 7px;
+  }
+
+  .interview-app .ial-page .ial-search {
+    min-width: 0;
+    min-height: 44px;
+    padding: 0 6px;
+  }
+
+  .interview-app .ial-page .ial-search:focus-within {
+    outline: 2px solid var(--ia-accent);
+    outline-offset: 1px;
+  }
+
+  .interview-app .ial-page .ial-search .ial-icon {
+    width: 18px;
+    height: 18px;
+  }
+
+  @media (max-width: 560px) {
+    .interview-app .ial-questions .ial-row {
+      align-items: center;
+      gap: 4px 6px;
+      padding: 8px;
+    }
+
+    .interview-app .ial-questions .ial-icon-questions {
+      display: none;
+    }
+
+    .interview-app .ial-questions .ial-row-text {
+      display: contents;
+    }
+
+    .interview-app .ial-questions .ial-row-text strong {
+      flex-basis: 100%;
+      line-height: 1.48;
+      text-wrap: pretty;
+    }
+
+    .interview-app .ial-questions .ial-row-text small {
+      flex: 1 1 6.5rem;
+      margin: 0;
+      line-height: 1.4;
+      text-wrap: balance;
+      word-break: keep-all;
+    }
+
+    .interview-app .ial-questions .ial-row .ial-actions {
+      flex-basis: auto;
+      gap: 4px;
+    }
+  }
+
+  .interview-app .ial-page :is(.ial-back, .ial-button, .cp-segment-tab, .cp-m-filter-pills button) {
     min-height: 44px;
   }
 
+  @media (min-width: 560px) {
+    .interview-app .ial-page .ial-back:has(+ .ial-head) {
+      float: inline-start;
+      margin-inline-end: 12px;
+    }
+
+    .interview-app .ial-page .ial-back + .ial-head {
+      min-height: 44px;
+    }
+
+    .interview-app .ial-questions > .ial-toolbar {
+      grid-template-columns: minmax(0, 1fr) auto minmax(min(16rem, 54%), 1.15fr);
+    }
+
+    .cp-m-q-scope-pills {
+      grid-column: auto;
+    }
+  }
+
   .interview-app .ial-page .ial-back {
-    margin-bottom: 8px;
+    margin-bottom: 0;
   }
 
   .interview-app .ial-page .cp-m-filter-pills button {

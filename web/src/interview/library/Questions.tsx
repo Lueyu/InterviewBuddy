@@ -401,7 +401,7 @@ export default function Questions() {
             : undefined
         }
       />
-      <section className="ial-panel">
+      <section className="ial-panel ial-questions">
         <div className="ial-toolbar">
           <Search
             value={query}
@@ -413,7 +413,10 @@ export default function Questions() {
             placeholder="搜索题目"
           />
           {isMobile ? (
-            <div className="cp-m-q-filter-bar">
+            <>
+              <ButtonLink to={examLink(topic)} primary>
+                抽题考试
+              </ButtonLink>
               <div className="cp-m-q-scope-pills" role="group" aria-label="题目范围">
                 {(
                   [
@@ -451,10 +454,7 @@ export default function Questions() {
                   } ▾`}
                 </button>
               </div>
-              <ButtonLink to={examLink(topic)} primary>
-                抽题考试
-              </ButtonLink>
-            </div>
+            </>
           ) : (
             <>
               <select
