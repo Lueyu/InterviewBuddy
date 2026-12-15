@@ -2921,6 +2921,7 @@
 }
 
 .ia-msg-feedback-drawer {
+  scroll-margin-block: 4px;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -2941,10 +2942,10 @@
 }
 
 .ia-msg-feedback-drawer-head {
-  display: flex;
+  display: inline-flex;
+  align-items: center;
   flex-wrap: wrap;
-  justify-content: space-between;
-  gap: 4px;
+  gap: 4px 10px;
 }
 
 .ia-msg-feedback-draft-hint {
@@ -2979,6 +2980,7 @@
 }
 
 .ia-msg-feedback-note-wrap {
+  scroll-margin-block: 6px;
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -3060,6 +3062,42 @@
 
   .ia-msg-feedback-drawer-foot {
     gap: 4px;
+  }
+}
+
+@media (max-height: 450px) {
+  @container reply (min-width: 31rem) {
+    .ia-msg-feedback.is-draft-open {
+      gap: 3px;
+      scroll-margin-block: 3px;
+    }
+
+    .ia-msg-feedback-drawer {
+      gap: 4px;
+      padding: 6px;
+    }
+
+    .ia-msg-feedback-reasons,
+    .ia-msg-feedback-foot-left,
+    .ia-msg-feedback-foot-actions {
+      gap: 4px;
+    }
+
+    .ia-chat button.ia-msg-reason-chip {
+      padding-inline: 5px;
+    }
+
+    .ia-msg-feedback-note-wrap {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+    }
+
+    .ia-chat textarea.ia-msg-feedback-note {
+      min-width: 0;
+      height: 48px;
+      line-height: 1.25;
+      padding-block: 3px;
+    }
   }
 }
 

@@ -86,7 +86,23 @@ export function MessageFeedbackBar({
     const root = feedbackRoot.current;
     if (!root) return;
     const scroll = root.closest(".ia-chat-scroll");
-    root.scrollIntoView({ block: scroll && root.clientHeight > scroll.clientHeight ? "start" : "nearest" });
+    const reveal = () => {
+      const active = root.ownerDocument.activeElement;
+      const focused = root.contains(active) ? active : null;
+      const available = scroll?.clientHeight ?? Infinity;
+      // Prefer the entire form. Under a tall keyboard keep the field and submit together.
+      const sections = [root, root.querySelector(".ia-msg-feedback-drawer"), focused?.closest(".ia-msg-feedback-note-wrap")];
+      const target = sections.find((part) => part && part.clientHeight <= available) ?? focused ?? root;
+      target.scrollIntoView({ block: "nearest" });
+    };
+    reveal();
+    if (!scroll || typeof ResizeObserver === "undefined") return;
+    // The composer and the keyboard both change the actual scrollable area.
+    const observer = new ResizeObserver(() => {
+      if (root.contains(root.ownerDocument.activeElement)) reveal();
+    });
+    observer.observe(scroll);
+    return () => observer.disconnect();
   }, [draftOpen]);
 
   useEffect(() => {
@@ -283,6 +299,20 @@ export function MessageFeedbackBar({
           <span>{label("待改进", "Needs work")}</span>
         </button>
 
+        {draftOpen && (
+          <div className="ia-msg-feedback-drawer-head">
+            <span className="ia-msg-feedback-draft-hint">
+              {draftRating === "down"
+                ? label("待改进 · 确认后提交", "Needs work · Confirm to send")
+                : label("有帮助 · 确认后提交", "Helpful · Confirm to send")}
+            </span>
+            {traceId && (
+              <span className="ia-msg-feedback-count" data-testid={`msg-feedback-snapshot-badge-${messageId}`}>
+                {label("关联本条回答", "Linked to this reply")}
+              </span>
+            )}
+          </div>
+        )}
         {!draftOpen && saved && (
           <div className="ia-msg-feedback-receipt" data-testid={`msg-feedback-receipt-${messageId}`}>
             <span className={`ia-msg-receipt-pill is-${saved.rating}`}>
@@ -317,19 +347,6 @@ export function MessageFeedbackBar({
           role="region"
           aria-label={label("反馈详情草稿", "Feedback draft")}
         >
-          <div className="ia-msg-feedback-drawer-head">
-            <span className="ia-msg-feedback-draft-hint">
-              {draftRating === "down"
-                ? label("待改进 · 确认后提交", "Needs work · Confirm to send")
-                : label("有帮助 · 确认后提交", "Helpful · Confirm to send")}
-            </span>
-            {traceId && (
-              <span className="ia-msg-feedback-count" data-testid={`msg-feedback-snapshot-badge-${messageId}`}>
-                {label("关联本条回答", "Linked to this reply")}
-              </span>
-            )}
-          </div>
-
           <div
             className="ia-msg-feedback-reasons"
             role="group"
