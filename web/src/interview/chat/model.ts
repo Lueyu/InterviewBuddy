@@ -501,6 +501,7 @@ export interface ConfigCardPayload {
   summary?: string;
   message?: string;
   reason_code?: string | null;
+  setting_path?: string;
   risk_tier?: "T0" | "T1" | "T2" | "T3" | string;
   can_approve?: boolean;
   approval_channel?: "web" | string | null;

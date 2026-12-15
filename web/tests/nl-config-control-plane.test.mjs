@@ -41,6 +41,36 @@ test("a settings recovery card is a readable link without raw route jargon", asy
   await act(async () => view.unmount());
 });
 
+test("a settings lookup uses one heading, and only ordinary settings receipts share the compact treatment", async () => {
+  const base = { ui_navigate: "/settings?tab=models" };
+  const read = { ...base, card_kind: "status_card", reason_code: "SETTINGS_READ", risk_tier: "T0", message: "已读取 2 项设置。" };
+  const applied = { ...base, card_kind: "receipt", risk_tier: "T1", setting_path: "llm_runtime.thinking_mode",
+    message: "深度思考偏好已设为关闭。", audit_id: 17, undo_supported: true };
+  const render = (card) => h(MemoryRouter, null, h(PolicyDecisionCard, { card }));
+  let view;
+  await act(async () => { view = create(render(read)); });
+  assert.equal(view.root.findByType("section").props["data-setting-record"], "read");
+  assert.match(view.root.findByType("section").props["aria-label"], /设置查询|Settings/);
+  assert.equal(view.root.findByType("h4").children.join(""), read.message);
+  assert.equal(view.root.findAllByType("p").length, 0);
+  assert.match(view.root.findByType("a").children.join(""), /模型设置|Model settings/);
+  assert.equal(view.root.findByType("a").props.href, base.ui_navigate);
+  await act(async () => { view.unmount(); });
+  await act(async () => { view = create(render(applied)); });
+  assert.equal(view.root.findByType("section").props["data-setting-record"], "receipt");
+  assert.equal(view.root.findByType("p").children.join(""), applied.message);
+  assert.match(view.root.findByType("button").props["aria-label"], /撤销此次变更|Undo change/);
+  await act(async () => { view.update(render({ ...applied, undone: true })); });
+  assert.match(view.root.findByProps({ role: "status" }).children.join(""), /已撤销|Undone/);
+  assert.equal(view.root.findAllByType("button").length, 0);
+  await act(async () => { view.unmount(); });
+  await act(async () => { view = create(render({ ...read, risk_tier: "T3", title: "再次确认", link_label: "核对详情" })); });
+  assert.equal(view.root.findByType("section").props["data-setting-record"], undefined);
+  assert.equal(view.root.findByType("p").children.join(""), read.message);
+  assert.equal(view.root.findByType("a").children.join(""), "核对详情");
+  await act(async () => view.unmount());
+});
+
 function setupEnv(t) {
   const prev = {
     window: globalThis.window,

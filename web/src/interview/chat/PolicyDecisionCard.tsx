@@ -203,9 +203,14 @@ export function PolicyDecisionCard({
     ? resolveRouteTitle(navLink.split(/[?#]/)[0], english) : undefined;
   const title = study?.title || hitlState?.title || card?.title || destination || fallback;
   const summaryText = navigation ? "" : study ? study.summary : hitlState?.summary || card?.message || card?.summary || "";
-  const navLabel = card?.link_label || copy("前往对应页面", "Open Page");
+  const navLabel = card?.link_label || (navLink === "/settings?tab=models"
+    ? copy("模型设置", "Model settings") : copy("前往对应页面", "Open Page"));
   const isDeny = kind === "deny" || kind === "deny_with_link" || kind === "guarded_link";
   const riskTier = hitlState?.risk_tier || card?.risk_tier;
+  const compactRead = !hitlState && !errorMsg && kind === "status_card" && riskTier === "T0" &&
+    card?.reason_code === "SETTINGS_READ" && !card.title && !!summaryText;
+  const settingReceipt = !hitlState && !errorMsg && kind === "receipt" && riskTier === "T1" && !!card?.setting_path;
+  const undoneBadge = settingReceipt && undone;
   const canApprove = card?.can_approve !== false;
 
   const fileDiff = resolveFileDiff(card, hitlState);
@@ -450,6 +455,7 @@ export function PolicyDecisionCard({
     if (kind === "secret_form") return copy("加密输入", "Secure input");
     if (kind === "github_connect") return "GitHub";
     if (kind === "upload_handoff") return copy("文件直传", "Upload");
+    if (undoneBadge) return copy("已撤销", "Undone");
     if (undone || (hitlState && hitlState.status !== "PENDING_APPROVAL")) return copy("操作记录", "History");
     if (kind === "confirm_phrase" || riskTier === "T3") return copy("高风险 · 二次确认", "High risk · Confirm");
     if (kind === "diff_approve" || riskTier === "T2") return copy("待你确认", "Approval required");
@@ -466,6 +472,7 @@ export function PolicyDecisionCard({
     <section
       className={`cp-cfg-card cp-pdc-card cp-cfg-card--${kind} cp-pdc-card--${kind}`}
       data-policy-card-kind={kind}
+      data-setting-record={compactRead ? "read" : settingReceipt ? "receipt" : undefined}
       data-risk-tier={riskTier}
       data-config-card-kind={kind}
       role={isDeny ? "alert" : "region"}
@@ -473,8 +480,8 @@ export function PolicyDecisionCard({
     >
       <header className="cp-cfg-card__head">
         <div className="cp-cfg-card__title-wrap">
-          <span className="cp-cfg-card__badge cp-pdc-badge">{badgeText}</span>
-          <h4 className="cp-cfg-card__title">{title}</h4>
+          <span className="cp-cfg-card__badge cp-pdc-badge" role={undoneBadge ? "status" : undefined}>{badgeText}</span>
+          <h4 className="cp-cfg-card__title">{compactRead ? summaryText : title}</h4>
         </div>
         {isSafeInternalRoute(navLink) ? (
           <Link to={navLink} className="cp-cfg-card__link">
@@ -483,7 +490,7 @@ export function PolicyDecisionCard({
         ) : null}
       </header>
 
-      {summaryText ? <p className="cp-cfg-card__summary">{summaryText}</p> : null}
+      {summaryText && !compactRead ? <p className="cp-cfg-card__summary">{summaryText}</p> : null}
 
       {infoRows.length > 0 ? (
         <dl className="cp-cfg-card__dl">
@@ -588,7 +595,7 @@ export function PolicyDecisionCard({
         </div>
       ) : null}
 
-      {undone ? <div className="cp-pdc-result" role="status">{copy("已撤销", "Undone")}</div> : null}
+      {undone && !undoneBadge ? <div className="cp-pdc-result" role="status">{copy("已撤销", "Undone")}</div> : null}
       {!undone && (kind === "receipt" || kind === "audit_receipt") && undoAuditId && card?.undo_supported !== false ? (
         <div className="cp-cfg-card__actions">
           <button
