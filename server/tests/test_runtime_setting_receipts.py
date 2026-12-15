@@ -215,3 +215,26 @@ async def test_turn_and_form_never_raise_a_low_server_limit(test_workspace, cap)
             turn = resolve_effective_turn_runtime(ws.preferences, context, server_budget=cap)
             assert turn["effective_max_output_tokens"] == min(cap, target)
         assert get_llm_runtime_config(ws, server_budget=cap)["effective_max_output_tokens"] == min(cap, target)
+
+
+async def test_budget_read_explains_precise_limit_without_another_registry_scan(db_session, test_workspace):
+    from app.ai.harness.tools.generic.describe import DescribeCapabilitiesArgs, describe_capabilities_tool
+    from app.ai.harness.tools.generic.settings_tools import GetSettingsArgs, get_settings_tool
+
+    ensure_plugins_bootstrapped()
+    ctx = AgentToolContext(workspace_id=test_workspace.id, channel="web")
+    path = "llm_runtime.output_budget_preset"
+    limit = "llm_runtime.max_output_tokens"
+    query = GetSettingsArgs(paths=[path])
+    item, = (await get_settings_tool(db_session, ctx, query))["settings"]
+    assert item["value"] is None
+    assert limit in item["description"]
+    assert "null" in item["description"]
+    await apply(db_session, test_workspace, "max_output_tokens", 3072)
+    custom, = (await get_settings_tool(db_session, ctx, query))["settings"]
+    assert custom["value"] == "custom" and "custom" in custom["description"]
+    for q in ("输出上限", "max_tokens"):
+        desc = await describe_capabilities_tool(db_session, ctx, DescribeCapabilitiesArgs(scope="settings", query=q))
+        assert any(entry["path"] == limit for entry in desc["settings"])
+    current, = (await get_settings_tool(db_session, ctx, GetSettingsArgs(paths=[limit])))["settings"]
+    assert current["value"] == 3072 and path in current["description"]

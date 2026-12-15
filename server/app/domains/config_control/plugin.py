@@ -348,7 +348,10 @@ CONFIG_CONTROL_PLUGIN = CapabilityPlugin(
             path="llm_runtime.output_budget_preset",
             scope="workspace",
             value_model=Literal["concise", "standard", "detailed"],
-            description="回复长短与篇幅设置（别名：回答短一点/精简/详细展开/输出篇幅），收到“回答短一点/详细点”等偏好诉求必须直接修改此项：concise / standard / detailed。",
+            description=(
+                "输出篇幅：回答短一点用 concise，标准用 standard，回答详细一点用 detailed。选择后替换自定义上限。"
+                "读取时 null 表示沿用服务默认值，custom 表示自定义。精确上限请读写 llm_runtime.max_output_tokens。"
+            ),
             risk="T1",
             getter=get_output_budget_preset,
             setter=set_output_budget_preset,
@@ -370,12 +373,15 @@ CONFIG_CONTROL_PLUGIN = CapabilityPlugin(
             path="llm_runtime.max_output_tokens",
             scope="workspace",
             value_model=int | None,
-            description="单轮最大输出 Token 上限（别名：最大输出Token、Token上限、max tokens），范围 512..32000 或 null。",
+            description=(
+                "单轮输出上限（最大输出Token，max tokens），整数 512..32000 且不超过服务限制，null 清除自定义值。"
+                "设置具体数值会替换 llm_runtime.output_budget_preset 的篇幅偏好。"
+            ),
             risk="T1",
             getter=get_max_output_tokens,
             setter=set_max_output_tokens,
             ui_navigate="/settings?tab=models",
-            synonyms=("最大输出Token", "Token上限", "max tokens"),
+            synonyms=("最大输出Token", "Token上限", "max tokens", "max_tokens"),
         ),
         SettingSpec(
             path="llm.provider_secret",
