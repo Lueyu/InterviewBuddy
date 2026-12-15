@@ -247,6 +247,9 @@ async def judge_frozen_answer(adapter, *, question_id, answer_revision_id, title
         'title': title, 'skill_name': skill_name, 'rubric': scoring_rubric, 'answer': text,
         'reference_input_policy': 'frozen_criteria_authoritative_legacy_reference_not_sent',
         'output_schema': Judgement.model_json_schema()}
+    empty_truncation = repair_diagnostic == 'EMPTY_TRUNCATED_OUTPUT'
+    if empty_truncation:
+        repair_diagnostic = 'OUTPUT_TRUNCATED'
     if repair_diagnostic:
         # The worker supplies controlled categories, never provider/source text.
         payload['repair_request'] = {'category': str(repair_diagnostic) if str(repair_diagnostic) in
@@ -281,6 +284,12 @@ async def judge_frozen_answer(adapter, *, question_id, answer_revision_id, title
     if meta['input_chars'] > _MAX_JUDGE_INPUT_CHARS:
         raise AssessmentJudgeError('INPUT_TOO_LARGE', '完整评分输入超出单次上限，未截断原答或标准', request_meta=meta)
     options = {'json_mode': True, 'timeout': timeout, 'billing_scope': billing_scope}
+    # A reasoning model can exhaust the entire limit before emitting any JSON.
+    # Only the already-budgeted repair may ask for visible output in auto mode.
+    if (empty_truncation and llm_config and llm_config.get('source') == 'local_byok'
+            and all(llm_config.get(k) in (None, '', 'auto') for k in ('thinking', 'thinking_mode', 'reasoning_effort'))):
+        llm_config = {**llm_config, 'thinking': 'disabled'}
+        meta['auto_thinking_repair'] = 'requested_disabled_after_empty_output'
     if llm_config and llm_config.get('source') == 'local_byok' and 'output_limit' not in llm_config:
         from app.config import get_settings
         # Reasoning tokens share the reply ceiling with the per-criterion JSON and quotes.

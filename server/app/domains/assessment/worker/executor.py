@@ -48,6 +48,23 @@ def _pkg():
 _CURRENT_STOP_EVENT: ContextVar[asyncio.Event | None] = ContextVar("_assessment_stop_event", default=None)
 
 
+def _repair_diagnostic(step):
+    """Reuse only a controlled diagnostic from the same frozen input."""
+    attempts = step.attempts or []
+    prior = attempts[-1] if attempts else {}
+    repair = step.error_category if step.repair_count or step.error_category == 'OUTPUT_TRUNCATED' else None
+    if not repair and prior.get('outcome') == 'RETRY_AUTHORIZED' and 'prior_input_hash' not in prior:
+        prior = attempts[-2] if len(attempts) > 1 else {}
+        if prior.get('outcome') in ('INVALID_QUOTE', 'OUTPUT_TRUNCATED'):
+            repair = prior['outcome']
+    if repair == 'OUTPUT_TRUNCATED' and prior.get('outcome') == repair:
+        count = (prior.get('usage') or {}).get('completion_tokens')
+        chars = (prior.get('request_meta') or {}).get('output_chars')
+        if type(count) is int and count > 0 and type(chars) is int and chars == 0:
+            return 'EMPTY_TRUNCATED_OUTPUT'
+    return repair
+
+
 async def execute_claim(claim,worker_id,factory,lease_seconds=45,heartbeat_seconds=10,*,stop_event:asyncio.Event|None=None):
     active_stop = stop_event or _CURRENT_STOP_EVENT.get()
     try:
@@ -81,13 +98,7 @@ async def execute_claim(claim,worker_id,factory,lease_seconds=45,heartbeat_secon
                         await jobs.fail_step(session, claim, AssessmentJudgeError('SOURCE_CHANGED', str(error.detail)))
                         return
                 step=await session.get(ScoringStep,claim.step_id)
-                repair = step.error_category if step.repair_count or step.error_category == 'OUTPUT_TRUNCATED' else None
-                # Manual resume resets the retry budget. Keep a known quotation
-                # failure for that same frozen answer without replaying its raw response.
-                if (not repair and len(step.attempts or []) >= 2
-                        and step.attempts[-1].get('outcome') == 'RETRY_AUTHORIZED'
-                        and step.attempts[-2].get('outcome') == 'INVALID_QUOTE'):
-                    repair = 'INVALID_QUOTE'
+                repair = _repair_diagnostic(step)
                 unknown=bool(step.attempts and step.attempts[-1].get('outcome')=='OUTCOME_UNKNOWN')
                 local_mirror=_pkg().OUTBOX_ROOT!=_DEFAULT_OUTBOX_ROOT
                 path=outbox_path(str(session.get_bind().url),claim) if local_mirror else None

@@ -145,15 +145,21 @@ async def test_error_retries_are_bounded_and_retry_after_is_obeyed(db_session, t
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("category", ["INVALID_QUOTE", "AUTH_BLOCKED"])
-async def test_manual_resume_only_reuses_an_invalid_quote_diagnostic(db_session, test_workspace, monkeypatch, category):
+@pytest.mark.parametrize("category,chars,expected", [
+    ("INVALID_QUOTE", 0, "INVALID_QUOTE"), ("AUTH_BLOCKED", 0, None),
+    ("OUTPUT_TRUNCATED", 0, "EMPTY_TRUNCATED_OUTPUT"),
+    ("OUTPUT_TRUNCATED", 300, "OUTPUT_TRUNCATED"),
+])
+async def test_manual_resume_keeps_only_actionable_diagnostics(db_session, test_workspace, monkeypatch, category, chars, expected):
     from sqlalchemy.ext.asyncio import async_sessionmaker
     from app.domains.assessment import worker
 
     exam, run, _ = await prepared(db_session, test_workspace, monkeypatch)
     for _ in range(2):
         claim = await jobs.claim_step(db_session, "prior")
-        assert await jobs.fail_step(db_session, claim, AssessmentJudgeError(category, "Test failure"))
+        error = AssessmentJudgeError(category, "Test failure", request_meta={"output_chars": chars},
+                                     usage={"completion_tokens": 8192})
+        assert await jobs.fail_step(db_session, claim, error)
         step = await db_session.get(ScoringStep, claim.step_id)
         if step.status == "FAILED":
             break
@@ -177,7 +183,7 @@ async def test_manual_resume_only_reuses_an_invalid_quote_diagnostic(db_session,
     resumed = await jobs.claim_step(db_session, "resumed")
     assert resumed.input_hash == claim.input_hash
     await worker.execute_claim(resumed, resumed.owner, factory)
-    assert dispatch == [category if category == "INVALID_QUOTE" else None]
+    assert dispatch == [expected]
     await db_session.refresh(step)
     assert step.status == "SUCCEEDED" and step.repair_count == 0
 

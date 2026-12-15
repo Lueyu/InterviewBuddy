@@ -395,3 +395,43 @@ async def test_quote_repair_gives_verbatim_options_without_ever_fixing_the_judge
         assert 'verbatim_excerpts' not in sent[-1].get('repair_request', {})
         assert 'quote_repair_version' not in other['request_meta']
     assert len(sent) == 5
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("config,adjust", [
+    ({"source": "local_byok"}, True),
+    ({"source": "local_byok", "thinking": "auto", "output_limit": 2048}, True),
+    ({"source": "local_byok", "thinking": "enabled"}, False),
+    ({"source": "local_byok", "thinking_mode": "enabled"}, False),
+    ({"source": "local_byok", "thinking": "disabled"}, False),
+    ({"source": "local_byok", "reasoning_effort": "high"}, False),
+    ({"source": "shared"}, False),
+])
+async def test_zero_text_length_repair_is_scoped_to_auto_and_never_changes_saved_config(config, adjust):
+    from app.ai.eval.rubric_judge import judge_frozen_answer
+    from app.ai.llm.adapter import LLMCallResult
+    from app.config import get_settings
+
+    frozen = {**config, "model": "tested-model"}
+    calls = []
+
+    class Adapter:
+        async def complete(self, messages, **options):
+            calls.append((json.loads(messages[1]["content"]), options))
+            return LLMCallResult(ok=False, error={"kind": "invalid_response"}, finish_reason="length")
+
+    with pytest.raises(api().AssessmentJudgeError) as err:
+        await judge_frozen_answer(Adapter(), question_id=7, answer_revision_id="a1", title="Question",
+            skill_name="Test", rubric=compiled(), text="answer", llm_config=frozen,
+            repair_diagnostic="EMPTY_TRUNCATED_OUTPUT")
+    assert err.value.category == "OUTPUT_TRUNCATED"
+    assert len(calls) == 1
+    data, kwargs = calls[0]
+    assert data["repair_request"]["category"] == "OUTPUT_TRUNCATED"
+    assert frozen == {**config, "model": "tested-model"}
+    assert kwargs["cfg"] == ({**frozen, "thinking": "disabled"} if adjust else frozen)
+    assert ("auto_thinking_repair" in err.value.request_meta) is adjust
+    if "output_limit" in config or config["source"] == "shared" or "private_llm_max_output_tokens" in get_settings().model_fields_set:
+        assert "max_tokens" not in kwargs
+    else:
+        assert kwargs["max_tokens"] == 12288
