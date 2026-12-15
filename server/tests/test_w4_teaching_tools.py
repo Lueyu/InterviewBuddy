@@ -249,7 +249,13 @@ def test_visual_tools_strict_validation_honesty_and_security():
 
 
 @pytest.mark.asyncio
-async def test_study_chat_native_tool_calls_silent_degradation_and_followup(monkeypatch, db_session, test_workspace):
+@pytest.mark.parametrize(("question", "bad_tool"), [
+    ("一句话讲明白为什么不能在 system prompt 头部放时间戳？", "render_metric_chart"),
+    ("解释 Agent、队列、Worker 和外部存储之间怎么配合，失败以后怎么恢复？", "render_diagram"),
+])
+async def test_study_chat_native_tool_calls_silent_degradation_and_followup(
+    monkeypatch, db_session, test_workspace, question, bad_tool
+):
     factory = async_sessionmaker(db_session.bind, expire_on_commit=False, autoflush=False)
     monkeypatch.setattr(worker, "SessionLocal", factory)
 
@@ -278,7 +284,7 @@ async def test_study_chat_native_tool_calls_silent_degradation_and_followup(monk
                         ),
                         ToolCallItem(
                             id="call_bad",
-                            name="render_metric_chart",
+                            name=bad_tool,
                             arguments=json.dumps({"title": "Fake", "summary": "No origin", "unit": "ms", "points": []}),
                         ),
                     ),
@@ -299,7 +305,7 @@ async def test_study_chat_native_tool_calls_silent_degradation_and_followup(monk
     sid = (await api.create(api.StartSession(topic="KV Prefix Cache"), db_session, test_workspace))["id"]
     sent = await api.send(
         sid,
-        api.NewMessage(request_id="w4-tool-test-1", content="一句话讲明白为什么不能在 system prompt 头部放时间戳？"),
+        api.NewMessage(request_id="w4-tool-test-1", content=question),
         BackgroundTasks(),
         db_session,
         test_workspace,
@@ -320,7 +326,9 @@ async def test_study_chat_native_tool_calls_silent_degradation_and_followup(monk
     assert blocks[0]["type"] == "analogy_card"
     trace = (row.coach or {}).get("trace") or {}
     assert trace.get("visual_tools") == ["render_analogy_card"]
-    assert "validation_failed:render_metric_chart" in (trace.get("visual_tool_warnings") or [])
+    assert f"validation_failed:{bad_tool}" in (trace.get("visual_tool_warnings") or [])
+    if bad_tool == "render_diagram":
+        assert trace["diagram_result"] == "text_only"
 
 
 def test_w4_strict_validation_review_regressions():
