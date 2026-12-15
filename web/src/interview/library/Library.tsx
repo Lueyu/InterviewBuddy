@@ -160,8 +160,8 @@ function tierStatusExplanation(
   }
   if (!ttsConfigured) {
     return english
-      ? "Audio not synthesized (TTS unconfigured) — transcript only"
-      : "未配置语音服务，音频未合成，仅支持阅读逐字稿";
+      ? "Voice not configured. Transcript only."
+      : "未配置音色，仅可阅读逐字稿";
   }
   return english
     ? "Script draft only — audio has not been synthesized yet"
@@ -597,6 +597,18 @@ function LibraryHome() {
       }
     };
 
+    const generateScriptButton = (
+      <button
+        type="button"
+        className="ib-v33-mob-pill-cta"
+        data-testid="mobile-podcast-generate-btn"
+        disabled={synthesizingPodcast || confirmingBankSave}
+        onClick={() => void handleSynthesizeCommutePodcast(false)}
+      >
+        {synthesizingPodcast ? text("生成中…", "Generating…") : text("生成讲稿", "New script")}
+      </button>
+    );
+
     return (
       <section className="ib-v33-mob-defense-stage" data-testid="mobile-pocket-defense-stage">
         <div className="ib-v33-mob-def-head">
@@ -626,20 +638,12 @@ function LibraryHome() {
             </button>
           </div>
         ) : null}
-        {summary && !commutePreviewDraft ? (
+        {summary && mobileEpisodes.length > 0 && !commutePreviewDraft ? (
           <div className="cp-m-pod-hub-bar">
             <span className="cp-m-pod-hub-count">
-              {text("讲稿主题", "Script topic")} · {draftTopic}
+              {text("主题", "Topic")} · {draftTopic}
             </span>
-            <button
-              type="button"
-              className="cp-m-pod-gen-btn"
-              data-testid="mobile-podcast-generate-btn"
-              disabled={synthesizingPodcast || confirmingBankSave}
-              onClick={() => void handleSynthesizeCommutePodcast(false)}
-            >
-              {synthesizingPodcast ? text("生成中…", "Generating…") : text("生成讲稿", "New script")}
-            </button>
+            {generateScriptButton}
           </div>
         ) : null}
         <DegradedNoLlmBanner
@@ -677,7 +681,7 @@ function LibraryHome() {
             <div className="cp-m-pod-deck-foot">
               <button
                 type="button"
-                className="ib-v33-mob-pill-cta is-primary"
+                className="ib-v33-mob-pill-cta"
                 data-testid="commute-confirm-save-bank-btn"
                 disabled={confirmingBankSave}
                 onClick={() => void handleSynthesizeCommutePodcast(true)}
@@ -757,7 +761,7 @@ function LibraryHome() {
                     {hasMp3 ? (
                       <Link
                         to={`/library/podcasts?episode=${ep.id}`}
-                        className="ib-v33-mob-pill-cta is-primary"
+                        className="ib-v33-mob-pill-cta"
                         data-testid={
                           idx === 0
                             ? "mobile-podcast-open-player"
@@ -777,17 +781,17 @@ function LibraryHome() {
                               : "▶ 在线播放"}
                       </Link>
                     ) : tierMeta.tier === "synthesizing_audio" ? (
-                      <Link to="/library/podcasts" className="ib-v33-mob-pill-cta is-primary">
+                      <Link to="/library/podcasts" className="ib-v33-mob-pill-cta">
                         {english ? "Check Progress →" : "查看合成进度 →"}
                       </Link>
                     ) : ttsConfigured ? (
-                      <Link to="/library/podcasts" className="ib-v33-mob-pill-cta is-primary">
+                      <Link to="/library/podcasts" className="ib-v33-mob-pill-cta">
                         {english ? "Synthesize Audio →" : "去合成真人音频 →"}
                       </Link>
                     ) : (
                       <Link
                         to="/settings?tab=models&focus=tts"
-                        className="ib-v33-mob-pill-cta is-primary"
+                        className="ib-v33-mob-pill-cta"
                         data-testid={`mobile-podcast-setup-tts-${ep.id}`}
                       >
                         {english ? "Setup Natural Voice →" : "去配置真人音色 →"}
@@ -808,19 +812,25 @@ function LibraryHome() {
           </SwipeCardDeck>
         ) : summary && !commutePreviewDraft ? (
           <article
-            className="cp-m-swipe-card is-single-card"
+            className="cp-m-swipe-card cp-m-pod-deck-card is-single-card"
             data-testid="mobile-commute-podcast-card"
           >
-            <h2 className="cp-m-pod-deck-title">{text("通勤播客", "Commute podcasts")}</h2>
+            <div className="cp-m-card-top">
+              <span className="cp-m-card-badge">{text("通勤播客 · 讲稿主题", "Commute · Script topic")}</span>
+              <span className="cp-m-card-mono">{text("双人对谈", "Two hosts")}</span>
+            </div>
+            <h2 className="cp-m-pod-deck-title">{draftTopic}</h2>
             <p className="cp-m-pod-deck-meta">
-              {text(
-                "还没有节目。先生成双人讲稿，确认后再保存。合成音频需要配置音色。",
-                "No episodes yet. Preview a two-host script before saving. Audio requires a voice setup.",
-              )}
+              {ttsConfigured
+                ? text("还没有节目，可以先生成讲稿。", "No episodes yet. Start with a script.")
+                : text("还没有节目。可先读讲稿，配置音色后再听。", "No episodes yet. Read the script first or set up a voice for audio.")}
             </p>
-            <Link to="/library/podcasts" className="cp-m-inline-link">
-              {text("全部播客 →", "All episodes →")}
-            </Link>
+            <div className="cp-m-pod-deck-foot">
+              {generateScriptButton}
+              <Link to="/library/podcasts" className="cp-m-inline-link">
+                {text("全部播客 →", "All episodes →")}
+              </Link>
+            </div>
           </article>
         ) : null}
 
