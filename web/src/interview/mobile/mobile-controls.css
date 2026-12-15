@@ -84,6 +84,11 @@
     }
   }
 
+  /* WebKit adds intrinsic space to a native select at the narrowest tier. */
+  .interview-app .ial-page .ial-toolbar > select {
+    height: max(var(--cp-touch), calc(1.375em + 2 * var(--trim)));
+  }
+
   .interview-app :is(.ib-v5-dossier-add-form, .ib-v5-dossier-edit-inline) {
     gap: 2px var(--cp-control-gap);
   }
