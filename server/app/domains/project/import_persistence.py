@@ -289,6 +289,10 @@ async def enqueue_deep_repo_analysis_domain(
     acknowledge_source_transfer: bool = False,
 ) -> tuple[int | None, bool]:
     """Server never clones repos or queues unpinned local autopilot scans without a paired device."""
+    from app.platform.runtime.profile import get_profile_defaults
+
+    if not get_profile_defaults().can_transfer_source:
+        return None, False
     settings = await settings_for(session, ws.id)
     consent_required = not settings["enabled"] or settings.get("consent_version") != CONSENT_VERSION
     if not await has_paired_device(session, ws.id):

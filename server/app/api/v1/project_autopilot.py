@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_workspace
 from app.db import get_session
+from app.platform.runtime.profile import get_profile_defaults
 from app.platform.i18n.generation import saved_language
 from app.platform.i18n.core import message as localized_message
 from app.platform.i18n.core import request_language
@@ -84,13 +85,23 @@ async def worker_view(session):
             'last_seen_at': seen.isoformat() if seen else None}
 
 
+CLOUD_PROJECT_NOTICE = "云端仅使用已授权的项目摘要。源码深度分析需在本机自托管环境中进行。"
+
+
+def require_source_analysis():
+    if not get_profile_defaults().can_transfer_source:
+        raise HTTPException(403, detail={"code": "SOURCE_ANALYSIS_LOCAL_ONLY", "message": CLOUD_PROJECT_NOTICE})
+
+
 def run_actions(status, error_code=None):
     if status == 'WAITING_WORKER':
         return ['cancel']
     if status in project_jobs.ACTIVE:
         return ['pause', 'cancel']
     if status in ('PAUSED_USER', 'PAUSED_BUDGET', 'BLOCKED'):
-        return ['cancel'] if error_code == 'CONFIG_CHANGED' else ['resume', 'cancel']
+        if error_code == 'CONFIG_CHANGED' or not get_profile_defaults().can_transfer_source:
+            return ['cancel']
+        return ['resume', 'cancel']
     return []
 
 
@@ -156,8 +167,9 @@ def report_summary(project, row):
 
 
 async def autopilot_view(session, project):
-    settings = await settings_for(session, project.workspace_id)
-    consent_required = not settings['enabled'] or settings.get('consent_version') != CONSENT_VERSION
+    can_scan = get_profile_defaults().can_transfer_source
+    settings = await settings_for(session, project.workspace_id) if can_scan else {'enabled': False}
+    consent_required = can_scan and (not settings['enabled'] or settings.get('consent_version') != CONSENT_VERSION)
     worker = await worker_view(session)
     run = await latest_run(session, project)
     task = await run_view(session, run) if run else None
@@ -166,12 +178,14 @@ async def autopilot_view(session, project):
         MemoryItem.workspace_id == project.workspace_id, MemoryItem.mtype.in_(PROJECT_TYPES),
         MemoryItem.status == 'PENDING_REVIEW', MemoryItem.meta['project_id'].as_integer() == project.id))
     actions = ['remove'] if not project.archived_at else []
-    if not project.archived_at and project_kind(project) != 'manual':
+    if can_scan and not project.archived_at and project_kind(project) != 'manual':
         actions.append('ai_scan')
         if not consent_required:
             actions += ['check_updates', 'reanalyze']
     if project_kind(project) == 'manual':
         label = '手工登记的项目经历'
+    elif not can_scan:
+        label = CLOUD_PROJECT_NOTICE
     elif task and task['status'] in project_jobs.ACTIVE and not worker['online']:
         label = '已排队，等待本地后台服务启动'
     elif task:
@@ -192,6 +206,7 @@ async def autopilot_view(session, project):
 
 
 async def settings_view(session, workspace_id):
+    require_source_analysis()
     config, _, settings = await runtime_config(session, workspace_id, require_consent=False)
     profiles = config['auto_profiles']
     models = [f'{label} {profiles[tier]["model"]}' for tier, label in (('flash', '快速'), ('strong', '深入'))
@@ -206,6 +221,7 @@ async def get_settings(ws: Workspace = Depends(get_workspace), session: AsyncSes
 
 @router.put('/project-autopilot/settings')
 async def put_settings(req: SettingsIn, ws: Workspace = Depends(get_workspace), session: AsyncSession = Depends(get_session)):
+    require_source_analysis()
     if req.enabled and not req.acknowledge_source_transfer:
         raise HTTPException(400, localized_message("errors.confirm_which_source_files_may_be_transferred_before_enabling"))
     await session.execute(text('SELECT pg_advisory_xact_lock(20261119, :ws)'), {'ws':ws.id})
@@ -271,6 +287,8 @@ async def control_run(run_id: int, action: Literal['pause','resume','cancel'], w
     await owned_project(session, ws.id, run.project_id)
     if run.pipeline_version == 'legacy':
         raise HTTPException(409, localized_message("errors.this_older_analysis_cannot_resume_on_the_new_worker"))
+    if action == 'resume':
+        require_source_analysis()
     view = await run_view(session, run)
     if action not in view['allowed_actions']:
         raise HTTPException(409, localized_message("errors.this_action_is_unavailable_for_the_current_job_if"))
@@ -303,6 +321,7 @@ async def reanalyze(project_id: int, req: ReanalyzeIn, ws: Workspace = Depends(g
         raise HTTPException(409, localized_message("errors.this_manual_project_has_no_repository_to_analyze_you"))
     if not await has_paired_device(session, ws.id):
         raise HTTPException(status_code=403, detail=DEVICE_REQUIRED_DETAIL)
+    require_source_analysis()
     try:
         config, _, settings = await runtime_config(session, ws.id, require_consent=not req.acknowledge_source_transfer)
         await session.execute(text('SELECT pg_advisory_xact_lock(20261117, 0)'))
@@ -331,6 +350,7 @@ async def check_updates(project_id: int, ws: Workspace = Depends(get_workspace),
         raise HTTPException(409, localized_message("errors.this_manual_project_has_no_remote_repository"))
     if not await has_paired_device(session, ws.id):
         raise HTTPException(status_code=403, detail=DEVICE_REQUIRED_DETAIL)
+    require_source_analysis()
     settings = await settings_for(session, ws.id)
     if not settings['enabled'] or settings.get('consent_version') != CONSENT_VERSION:
         raise HTTPException(409, localized_message("errors.confirm_the_source_transfer_scope_and_enable_automatic_analysis"))

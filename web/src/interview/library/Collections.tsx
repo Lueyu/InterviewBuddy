@@ -146,15 +146,23 @@ function extractStackPills(project: EnrichedProject): string[] {
   return [...new Set([...fromMeta, ...fromProfile])].slice(0, 12);
 }
 
+function canScanProject(project: EnrichedProject): boolean {
+  return project.autopilot?.allowed_actions?.includes("ai_scan") === true;
+}
+
 function projectSummary(project: EnrichedProject): string {
   const profile = project.profile ?? project.meta?.profile;
-  return (
+  const summary =
     profile?.background?.trim() ||
     project.description?.trim() ||
     project.meta?.description?.trim() ||
     profile?.outcomes?.trim() ||
     profile?.responsibilities?.trim() ||
-    ""
+    "";
+  // Render the CodeKit receipt in the same language as the project card.
+  return summary.replace(
+    /^Fast local scan of .+ at [a-f0-9]{12} \((\d+) files, (\d+) symbols\)\.$/,
+    "本机已扫描 $1 个文件，识别出 $2 个代码符号。",
   );
 }
 
@@ -275,7 +283,7 @@ export function Projects({
     packCapabilities?.case_exhibit ?? resolvedPackCaps?.case_exhibit ?? false;
 
   const hasActiveDeepScan = (resource.data?.items ?? []).some((item) =>
-    isAutopilotRunActive(item.autopilot?.latest_run?.status),
+    canScanProject(item) && isAutopilotRunActive(item.autopilot?.latest_run?.status),
   );
 
   useEffect(() => {
@@ -461,7 +469,7 @@ export function Projects({
         title={repoScanEnabled ? "经历与项目库" : "商业案例与经历库"}
         intro={
           repoScanEnabled
-            ? "告别繁琐手工表单：粘贴在线链接或拖入本地简历/代码包，AI 自动提炼项目档案并同步长期记忆。"
+            ? "粘贴链接、经历文本或上传简历。导入代码仓库前，请先连接本机设备并授权该仓库。"
             : "专为管理咨询与战略分析打造：支持 PPTX / PDF 直接解析与零落盘内存提取，自动沉淀案例维度与个人经历。"
         }
       />
@@ -677,7 +685,7 @@ export function Projects({
             resource.data && !projects.length
               ? query
                 ? "没有符合条件的项目经历。"
-                : "暂无项目档案。在上方贴入 GitHub / 作品集链接，或拖入本地简历 / .zip 即可零落盘生成。"
+                : "还没有项目档案。可以先粘贴一段项目经历，或上传简历。"
               : undefined
           }
         />
@@ -685,6 +693,7 @@ export function Projects({
         {projects.length > 0 && (
           <div className="cp-proj-card-grid">
             {projects.map((project) => {
+              const canScan = canScanProject(project);
               const summary = projectSummary(project);
               const stacks = extractStackPills(project);
               const url = projectSourceUrl(project);
@@ -803,13 +812,9 @@ export function Projects({
                       {repoScanEnabled && (() => {
                         const ap = project.autopilot;
                         const run = ap?.latest_run;
-                        const activeRun = isAutopilotRunActive(run?.status);
+                        const activeRun = canScan && isAutopilotRunActive(run?.status);
                         const hasReport = Boolean(ap?.latest_valid_report);
-                        const isRepo =
-                          project.kind === "github" ||
-                          project.kind === "gitcode" ||
-                          /github\.com|gitcode\.com/i.test(url);
-                        if (!isRepo && !run && !hasReport) return null;
+                        if (!canScan && !run && !hasReport && (!url || !ap?.user_status)) return null;
                         const totalMods = run?.total_modules ?? 0;
                         const doneMods = run?.completed_modules ?? 0;
                         const pct =
@@ -870,12 +875,12 @@ export function Projects({
                                 />
                               </div>
                             )}
-                            {run?.error?.message && !activeRun && (
+                            {canScan && run?.error?.message && !activeRun && (
                               <p className="ial-muted" style={{ margin: "6px 0 0", fontSize: 12 }}>
                                 上次深扫受阻：{run.error.message}
                               </p>
                             )}
-                            {isRepo &&
+                            {canScan &&
                               !activeRun &&
                               (Boolean(ap?.consent_required) || run?.error?.code === "CONSENT_REQUIRED") && (
                                 <div style={{ marginTop: 8 }}>
@@ -911,9 +916,7 @@ export function Projects({
                           </ButtonLink>
                         )}
                         {repoScanEnabled &&
-                          (project.autopilot?.latest_valid_report ||
-                            project.autopilot?.latest_run ||
-                            /github\.com|gitcode\.com/i.test(url)) && (
+                          (project.autopilot?.latest_valid_report || project.autopilot?.latest_run || canScan) && (
                             <button
                               type="button"
                               className="ial-button"
@@ -973,11 +976,11 @@ export function Projects({
             projectName={reportDrawerProject.name}
             consentRequired={Boolean(reportDrawerProject.autopilot?.consent_required)}
             onClose={() => setReportDrawerProject(null)}
-            onTriggerRescan={() => {
+            onTriggerRescan={canScanProject(reportDrawerProject) ? () => {
               const target = reportDrawerProject;
               setReportDrawerProject(null);
               handleTriggerAiDeepScan(target);
-            }}
+            } : undefined}
           />
         )}
 

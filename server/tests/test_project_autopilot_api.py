@@ -34,11 +34,12 @@ def test_report_changes_use_the_saved_locale_without_rewriting_originals():
 
 def api(session, workspace):
     assert importlib.util.find_spec("app.api.v1.project_autopilot"), "Project Autopilot HTTP API is missing"
-    from app.api.v1 import project_autopilot
+    from app.api.v1 import project_analysis, project_autopilot
 
     app = FastAPI()
     app.add_middleware(LanguageMiddleware)
     app.include_router(project_autopilot.router, prefix="/api/v1")
+    app.include_router(project_analysis.router, prefix="/api/v1")
 
     async def db():
         yield session
@@ -448,3 +449,53 @@ async def test_excerpt_identity_keeps_distinct_source_versions_at_the_same_path(
     async with api(db_session, test_workspace) as client:
         value = (await client.get(f"/projects/{p.id}/report")).json()
         assert len(value["report"]["source_excerpts"]) == 2
+
+
+@pytest.mark.asyncio
+async def test_cloud_uses_evidence_only_even_when_paired_with_old_consent(db_session, test_workspace, monkeypatch):
+    from app.api.v1 import project_autopilot
+    from app.domains.project import jobs, runtime_cfg
+
+    async def paired(*args):
+        return True
+
+    monkeypatch.setattr(project_autopilot, "has_paired_device", paired)
+    monkeypatch.setattr(runtime_cfg, "has_paired_device", paired)
+    monkeypatch.setenv("DEPLOYMENT_PROFILE", "self_hosted")
+    item = await project(db_session, test_workspace)
+    fresh = await project_autopilot.autopilot_view(db_session, item)
+    assert "ai_scan" in fresh["allowed_actions"] and fresh["consent_required"]
+    await consent(db_session, test_workspace)
+    run = await jobs.enqueue(db_session, item, "prior-run")
+    run.status = "PAUSED_USER"
+    await db_session.commit()
+
+    monkeypatch.setenv("DEPLOYMENT_PROFILE", "cloud")
+    status = await project_autopilot.autopilot_view(db_session, item)
+    assert status["allowed_actions"] == ["remove"]
+    assert not status["enabled"] and not status["consent_required"]
+    assert "摘要" in status["user_status"] and "自托管" in status["user_status"]
+    assert status["latest_run"]["allowed_actions"] == ["cancel"]
+    async with api(db_session, test_workspace) as client:
+        settings = "/project-autopilot/settings"
+        requests = [
+            ("GET", settings, None),
+            ("PUT", settings, {"enabled": False}),
+            ("POST", f"/analysis-runs/{run.id}/resume", None),
+            ("POST", f"/projects/{item.id}/analyses/{run.id}/run", None),
+            ("POST", f"/projects/{item.id}/analyses", {}),
+            ("POST", f"/projects/{item.id}/check-updates", None),
+            ("POST", f"/projects/{item.id}/ai-scan", {"acknowledge_source_transfer": True}),
+            ("POST", f"/projects/{item.id}/reanalyze", {"acknowledge_source_transfer": True}),
+        ]
+        for method, url, payload in requests:
+            resp = await client.request(method, url, json=payload)
+            assert resp.status_code == 403, (url, resp.text)
+            assert resp.json()["detail"]["code"] == "SOURCE_ANALYSIS_LOCAL_ONLY"
+        assert (await client.get(f"/analysis-runs/{run.id}")).status_code == 200
+        assert (await client.get(f"/projects/{item.id}/analyses")).status_code == 200
+    assert (await runtime_cfg.settings_for(db_session, test_workspace.id))["enabled"]
+    assert await db_session.scalar(select(func.count(ProjectAnalysis.id)).where(ProjectAnalysis.project_id == item.id)) == 1
+    await db_session.refresh(run)
+    await db_session.refresh(item)
+    assert run.status == "PAUSED_USER" and item.next_check_at is None
