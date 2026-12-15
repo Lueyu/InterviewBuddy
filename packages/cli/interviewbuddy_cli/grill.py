@@ -26,6 +26,7 @@ from interviewbuddy_cli.privacy_guard import (
     check_privacy_blocklist,
     scrub_outbound_payload,
 )
+from interviewbuddy_cli.research_sources import ResearchSources
 from interviewbuddy_cli.state_db import ensure_ib_layout
 
 
@@ -83,10 +84,14 @@ def _run_coro_sync(coro: Any) -> Any:
         return pool.submit(asyncio.run, coro).result()
 
 
-def _grounded_report(report: dict[str, Any], trace: list[dict[str, Any]]) -> dict[str, Any] | None:
+def _grounded_report(
+    report: dict[str, Any], trace: list[dict[str, Any]], sources: ResearchSources | None = None,
+) -> dict[str, Any] | None:
     """Keep only claims citing source ranges actually read during this request."""
     ranges = [span for step in trace for span in step.get("read_ranges", ())]
-    if not ranges or not isinstance(report.get("summary"), str) or not report["summary"].strip():
+    prose = (sources or ResearchSources()).prose
+    summary = prose(report.get("summary"))
+    if not ranges or not summary:
         return None
 
     def observed(ref: Any) -> bool:
@@ -97,14 +102,14 @@ def _grounded_report(report: dict[str, Any], trace: list[dict[str, Any]]) -> dic
             path == ref.get("path") and lo <= start <= end <= hi for path, lo, hi in ranges
         )
 
-    result: dict[str, Any] = {"summary": report["summary"]}
+    result: dict[str, Any] = {"summary": summary}
     for key, field in (("decisions", "citations"), ("issues", "evidence")):
         items = report.get(key, [])
         if not isinstance(items, list):
             return None
         kept = []
         for item in items:
-            if not isinstance(item, dict) or not isinstance(item.get("title"), str) or not item["title"].strip():
+            if not isinstance(item, dict) or not (title := prose(item.get("title"))):
                 continue
             refs = item.get(field)
             if not isinstance(refs, list) or not refs or not all(observed(ref) for ref in refs):
@@ -112,7 +117,17 @@ def _grounded_report(report: dict[str, Any], trace: list[dict[str, Any]]) -> dic
             if key == "issues" and not isinstance(item.get("followups", []), list):
                 continue
             clean_refs = [{k: r[k] for k in ("path", "line_start", "line_end")} for r in refs]
-            kept.append({**item, field: clean_refs})
+            # Codekit also understands legacy aliases. Never let them supersede verified evidence.
+            clean: dict[str, Any] = {"title": title, field: clean_refs}
+            if key == "decisions":
+                clean.update(rationale=prose(item.get("rationale")), tradeoff=prose(item.get("tradeoff")))
+            else:
+                clean.update(
+                    detail=prose(item.get("detail")),
+                    status="observed" if item.get("status", "observed") == "observed" else "inferred",
+                    followups=[q for raw in item.get("followups", ()) if (q := prose(raw))],
+                )
+            kept.append(clean)
         result[key] = kept
     return result if result["decisions"] or result["issues"] else None
 
@@ -137,12 +152,14 @@ def _synthesize_deep_report_via_byok(
         if not plan.direct_vendor_call or not plan.api_key or not plan.base_url:
             return None, "degraded_no_llm", 0, {"llm_calls": 0, "agent_steps": 0, "agent_trace": [], "agent_mode": "degraded_no_llm"}
 
+    sources = ResearchSources()
     agent_out = _run_coro_sync(
         run_local_deep_research_agent(
             ib_home=ib_home,
             repo_root=repo_root,
             attachments=attachments,
             fast_card=fast_card,
+            research_sources=sources,
             home_dir=home_dir,
             llm_caller=llm_caller,
             llm_http_client=http_client,
@@ -157,7 +174,7 @@ def _synthesize_deep_report_via_byok(
     report = agent_out.get("report")
     tokens = int(agent_out.get("tokens_used") or 0)
     if agent_out.get("ok") and isinstance(report, dict):
-        grounded = _grounded_report(report, meta["agent_trace"])
+        grounded = _grounded_report(report, meta["agent_trace"], sources)
         if grounded:
             return grounded, "llm", tokens, meta
         return None, "insufficient_evidence", tokens, meta

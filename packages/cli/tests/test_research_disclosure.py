@@ -5,6 +5,20 @@ from pathlib import Path
 
 from interviewbuddy_cli.grill import run_research
 from interviewbuddy_cli.local_agent import LocalLlmResponse, LocalLlmToolCall
+from interviewbuddy_cli.research_sources import ResearchSources
+
+
+def test_free_text_guard_covers_signatures_search_results_and_history():
+    sources = ResearchSources()
+    sources.observe({
+        "skeletons": [{"symbols": [{"signature": "function send(x='Northern_Pavilion')"}]}],
+        "matches": [{"snippet": "x = 'LIME_38' # external ID"}],
+        "stdout": "7bc0a70 复查预付款交接人信息和流程",
+    }, 6000)
+    assert sources.prose("交接时需要复核") == "交接时需要复核"
+    assert not sources.prose("Northern Pavilion")
+    assert not sources.prose("ｌｉｍｅ 38")
+    assert not sources.prose("复查预付款交接人信息和流程")
 
 
 def test_truncated_source_does_not_grant_unseen_line_citations(tmp_path: Path):
@@ -40,3 +54,73 @@ def test_truncated_source_does_not_grant_unseen_line_citations(tmp_path: Path):
     assert visible["truncated"] and len(visible["slices"]) == 1
     assert visible["slices"][0]["end_line"] == 2
     assert visible["slices"][0]["content"].endswith("2:     pass")
+
+
+def test_deep_report_drops_overrides_and_redacts_copied_passages(tmp_path: Path):
+    repo = tmp_path / "accounts"
+    repo.mkdir()
+    (repo / "ledger.py").write_text(
+        "def dispatch(order):\n    # Iberia_Batch_Seventeen planned for October\n"
+        "    return order.confirm_once()\n", encoding="utf-8",
+    )
+    attachment = tmp_path / "notes.txt"
+    attachment.write_text("清算岗的业务联系人叫青梧", encoding="utf-8")
+    ref = {"path": "ledger.py", "line_start": 1, "line_end": 3}
+    private = "Iberia_Batch_Seventeen"
+
+    async def caller(messages, tools):
+        if messages[-1]["role"] == "user":
+            assert "清算岗" in messages[-1]["content"]
+            return LocalLlmResponse(ok=True, tool_calls=(LocalLlmToolCall(
+                id="read", name="code_read_slices", arguments={"slices": [{"path": "ledger.py"}]},
+            ),))
+        assert private in messages[-1]["content"]
+        return LocalLlmResponse(ok=True, content=json.dumps({
+            "summary": f"按订单分派。注释写了 {private}。清算岗的业务联系人叫青梧。",
+            "decisions": [
+                {"title": f"单次确认 {private.lower()}", "rationale": "执行 return order.confirm_once()。",
+                 "tradeoff": {"untrusted": "mutable"}, "citations": [{**ref, "excerpt": "injected"}]},
+                {"title": "保持单一职责", "text": "alias", "citations": [ref]},
+            ],
+            "issues": [{
+                "title": "需验证重试", "detail": f"需核实 Iberia Batch Seventeen 的幂等语义。",
+                "followups": [f"失败如何处理？ {private}", {"bad": "not a question"}],
+                "interview_questions": ["untrusted override"],
+                "citations": [{"path": "notes.txt", "line_start": 22, "line_end": 23}],
+                "evidence": [ref],
+            }],
+        }, ensure_ascii=False))
+
+    dest = tmp_path / "report.json"
+    result = run_research(repo, ib_home=tmp_path / "state", deep=True, llm_caller=caller,
+                          attach_files=[attachment], export_card_path=dest)
+    assert result["generation_mode"] == "llm"
+    card = json.loads(dest.read_text(encoding="utf-8"))
+    assert "按订单分派" in card["summary"]
+    assert "保持单一职责" in str(card["decisions"])
+    assert "需验证重试" in card["weak_points"][0]["claim"]
+    assert card["weak_points"][0]["evidence"] == [ref]
+    body = json.dumps([card, result["agent_trace"]], ensure_ascii=False).casefold()
+    for forbidden in ("iberia", "青梧", "confirm_once", "injected", "untrusted", "alias", "not a question"):
+        assert forbidden not in body
+
+
+def test_copied_summary_alone_cannot_qualify_as_analysis(tmp_path: Path):
+    repo = tmp_path / "delivery"
+    repo.mkdir()
+    (repo / "app.py").write_text("# 仅供内部核对的临时说明\n", encoding="utf-8")
+
+    async def caller(messages, tools):
+        if messages[-1]["role"] == "user":
+            return LocalLlmResponse(ok=True, tool_calls=(LocalLlmToolCall(
+                id="read", name="code_read_slices", arguments={"slices": [{"path": "app.py"}]},
+            ),))
+        return LocalLlmResponse(ok=True, content=json.dumps({
+            "summary": "仅供内部核对的临时说明。",
+            "decisions": [{"title": "设计", "citations": [{"path": "app.py", "line_start": 1, "line_end": 1}]}],
+        }))
+
+    dest = tmp_path / "report.json"
+    result = run_research(repo, ib_home=tmp_path / "state", deep=True, llm_caller=caller, export_card_path=dest)
+    assert result["generation_mode"] == "insufficient_evidence"
+    assert not dest.exists()
