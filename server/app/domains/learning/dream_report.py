@@ -281,7 +281,15 @@ async def get_latest_dream_report(session: AsyncSession, workspace: Workspace) -
         if inv is not None:
             from app.ai.harness.tools.hitl import serialize_invocation
 
-            report["tool_proposal"] = serialize_invocation(inv)
+            proposal = serialize_invocation(inv)
+            report["tool_proposal"] = proposal
+            batch_id = proposal.get("audit_id")
+            if type(batch_id) is int:
+                batch = await session.scalar(select(ConfigAuditLog).where(
+                    ConfigAuditLog.id == batch_id, ConfigAuditLog.workspace_id == workspace.id,
+                ))
+                proposal["undone"] = bool(batch and batch.undone_at is not None)
+                proposal["undo_supported"] = bool(batch and batch.undo_supported and not proposal["undone"])
 
     audit_id = report.get("agent_md_audit_id")
     if isinstance(audit_id, int) and audit_id > 0:

@@ -21,13 +21,13 @@ from app.ai.harness.policy import PolicyEngine, PolicyTarget
 from app.ai.llm.billing import BillingScope
 from app.ai.llm.workspace_resolver import build_generation_provenance, resolve_workspace_llm_adapter
 from app.ai.memory.long_term.conflict import detect_conflicting_active_memory
-from app.ai.memory.long_term.consolidator import apply_autonomous_memory_write
+from app.ai.memory.long_term.dream_batch import apply_batch_and_audit as _apply_batch_and_audit
 from app.ai.memory.long_term.dream_induction import (
     AGENT_MD_EXTERNAL_HEADER, AGENT_MD_INTERNAL_HEADER, AGENT_MD_MAX_CHARS, AGENT_MD_MAX_ENTRIES_PER_SECTION,
     AGENT_MD_PATH, build_degraded_dream_drafts, induce_agent_md_default, synthesize_dream_drafts_default,
 )
 from app.ai.memory.long_term.nli_resolver import find_similar_active_memories_pgvector, normalize_memory_text, resolve_memory_conflict_nli
-from app.ai.memory.long_term.taxonomy import SYSTEM_PROTECTED_TYPES, is_expired
+from app.ai.memory.long_term.taxonomy import AUTONOMOUS_WRITABLE_TYPES, is_expired, is_user_authoritative_source
 from app.ai.telemetry.tracing import emit_event
 from app.models import AppSetting, Evidence, Exam, ExamAnswer, ExamQuestion, KnowledgeLink, LearningTask, MemoryItem, StudyMessage, StudySession, Workspace
 from app.platform.auth.secret_storage import SecretStorageError, open_setting
@@ -193,15 +193,18 @@ async def _phase1_consolidate_and_link(
     proposals, seen_norms, unique_rows, contradictions_linked, consolidated_count = [], {}, [], 0, 0
     for row in rows:
         if row.tier == MemoryItem.TIER_SHORT_TERM and is_expired(row, now=now):
-            if row.mtype not in SYSTEM_PROTECTED_TYPES:
-                proposals.append({"kind": "memory_maintenance", "action": "expire_memory", "memory_id": row.id, "mtype": row.mtype, "content": row.content[:160], "reason": "short_term_ttl_expired"})
+            if row.mtype in AUTONOMOUS_WRITABLE_TYPES:
+                proposals.append({"kind": "memory_maintenance", "action": "expire_memory", "memory_id": row.id, "old_revision": row.revision, "mtype": row.mtype, "content": row.content[:160], "reason": "short_term_ttl_expired"})
                 consolidated_count += 1
             continue
-        norm = normalize_memory_text(row.content)
+        # Preserve meaningful punctuation in versions, decimals and names such as C++.
+        norm = row.content.strip().rstrip("。！？!?").strip()
         if norm and (row.mtype, norm) in seen_norms:
             keeper = seen_norms[(row.mtype, norm)]
-            if row.mtype not in SYSTEM_PROTECTED_TYPES:
-                proposals.append({"kind": "memory_maintenance", "action": "merge_memory", "keep_id": keeper.id, "remove_id": row.id, "mtype": row.mtype, "content": keeper.content[:160], "reason": "duplicate_memory_merge"})
+            if row.mtype in AUTONOMOUS_WRITABLE_TYPES:
+                proposals.append({"kind": "memory_maintenance", "action": "merge_memory", "keep_id": keeper.id, "remove_id": row.id, "old_revision": row.revision, "new_revision": keeper.revision, "mtype": row.mtype, "content": keeper.content[:160],
+                                  "before_content": row.content[:160], "major_conflict": is_user_authoritative_source(row.source) or row.tier == MemoryItem.TIER_CORE,
+                                  "reason": "duplicate_memory_merge"})
                 consolidated_count += 1
         else:
             if norm:
@@ -210,7 +213,7 @@ async def _phase1_consolidate_and_link(
 
     superseded_old: set[int] = set()
     for idx, newer in enumerate(unique_rows):
-        if newer.id in superseded_old or newer.mtype in SYSTEM_PROTECTED_TYPES or not (older_pool := [r for r in unique_rows[idx + 1 :] if r.id not in superseded_old]):
+        if newer.id in superseded_old or newer.mtype not in AUTONOMOUS_WRITABLE_TYPES or not (older_pool := [r for r in unique_rows[idx + 1 :] if r.id not in superseded_old]):
             continue
         hit, is_exact = detect_conflicting_active_memory(older_pool, mtype=newer.mtype, content=newer.content, slot=newer.slot_key)
         target_old: MemoryItem | None = hit if (hit is not None and not is_exact) else None
@@ -218,6 +221,8 @@ async def _phase1_consolidate_and_link(
             target_old = next((r for r in older_pool if r.mtype == newer.mtype and r.slot_key == newer.slot_key), None)
         rationale, confidence = "same_slot_or_topic_conflict", 0.85
         nli_used = False
+        if tracker.exhausted:
+            break
         if adapter is not None and llm_config is not None and tracker.can_spend():
             nli_scope = BillingScope(workspace.id, "dreaming:nli_resolve")
             try:
@@ -225,7 +230,7 @@ async def _phase1_consolidate_and_link(
                     v = await resolve_memory_conflict_nli({"mtype": newer.mtype, "content": newer.content, "semantic_topic": newer.slot_key or "", "is_correction": True}, [(target_old, 0.8)], adapter=adapter, llm_config=llm_config, billing_scope=nli_scope)  # type: ignore[arg-type]
                     nli_used = str(v.get("mode") or "").startswith("llm_")
                     rationale, confidence = str(v.get("rationale") or rationale), float(v.get("confidence") or 0.85)
-                    if v.get("decision") == "NOOP":
+                    if (v.get("decision") != "SUPERSEDE" or v.get("target_memory_id") != target_old.id):
                         target_old = None
                 elif (older_nb := [(it, s) for it, s in await find_similar_active_memories_pgvector(session, workspace_id=workspace.id, content=newer.content, mtype=newer.mtype, limit=3) if it.id < newer.id and it.id not in superseded_old]):
                     v = await resolve_memory_conflict_nli({"mtype": newer.mtype, "content": newer.content, "semantic_topic": newer.slot_key or ""}, older_nb, adapter=adapter, llm_config=llm_config, billing_scope=nli_scope)  # type: ignore[arg-type]
@@ -234,11 +239,14 @@ async def _phase1_consolidate_and_link(
                         target_old = next((it for it, _ in older_nb if it.id == v["target_memory_id"]), None)
                         rationale, confidence = str(v.get("rationale") or rationale), float(v.get("confidence") or 0.85)
             except _DreamBudgetExceeded:
-                pass
-        if target_old is not None and target_old.mtype not in SYSTEM_PROTECTED_TYPES:
+                break
+        if target_old is not None and target_old.mtype in AUTONOMOUS_WRITABLE_TYPES:
             needs_disambig = bool(
                 (isinstance(newer.meta, Mapping) and newer.meta.get("requires_disambiguation"))
                 or (nli_used and confidence < 0.72)
+                or (adapter is not None and not nli_used)
+                or is_user_authoritative_source(target_old.source)
+                or target_old.tier == MemoryItem.TIER_CORE
             )
             superseded_old.add(target_old.id)
             await session.execute(pg_insert(KnowledgeLink).values(
@@ -246,7 +254,8 @@ async def _phase1_consolidate_and_link(
                 relation="contradicts", provenance="dreaming", confidence=float(max(0.0, min(1.0, confidence))), meta={"rationale": rationale[:200], "major_conflict": needs_disambig},
             ).on_conflict_do_nothing(constraint="uq_knowledge_links_edge"))
             contradictions_linked += 1
-            proposals.append({"kind": "memory_maintenance", "action": "supersede_memory", "new_id": newer.id, "old_id": target_old.id, "mtype": target_old.mtype, "content": newer.content[:160], "reason": rationale, "major_conflict": needs_disambig})
+            proposals.append({"kind": "memory_maintenance", "action": "supersede_memory", "new_id": newer.id, "old_id": target_old.id, "old_revision": target_old.revision, "new_revision": newer.revision,
+                              "before_content": target_old.content[:160], "mtype": target_old.mtype, "content": newer.content[:160], "reason": rationale, "major_conflict": needs_disambig})
             consolidated_count += 1
         if tracker.exhausted:
             break
@@ -278,6 +287,10 @@ async def _phase2_extract_weak_spots(session: AsyncSession, workspace: Workspace
 
     existing_norms = {normalize_memory_text(c) for c in (await session.scalars(select(MemoryItem.content).where(MemoryItem.workspace_id == workspace.id, MemoryItem.status == MemoryItem.STATUS_ACTIVE))).all()}
     due_dt = (datetime.fromisoformat(date_shanghai).date() + timedelta(days=1)).isoformat()
+    scheduled = set(await session.scalars(select(LearningTask.why_ref).where(
+        LearningTask.workspace_id == workspace.id, LearningTask.kind == LearningTask.KIND_RETEST,
+        LearningTask.due_date == datetime.fromisoformat(due_dt).date(),
+    ))) if weak_spots else set()
     proposals, seen_titles = [], set()
     for spot in weak_spots[:3]:
         if (title := spot["title"]) in seen_titles:
@@ -286,9 +299,11 @@ async def _phase2_extract_weak_spots(session: AsyncSession, workspace: Workspace
         mem_content = f"薄弱信号：{title} — {spot['detail']}"[:240]
         if normalize_memory_text(mem_content) not in existing_norms:
             proposals.append({"kind": "memory_candidate", "action": "create_memory", "mtype": "KnowledgeGapSignal", "tier": MemoryItem.TIER_LONG_TERM, "content": mem_content, "source": "AI_AUTO", "source_ref": f"dream:{date_shanghai}", "reason": "Dreaming 夜间从评测与证据中提炼的薄弱点"})
+        if str(spot["evidence_ref"])[:64] in scheduled:
+            continue
         proposals.append({
             "kind": "plan_task", "action": "create_retest_task", "task_kind": LearningTask.KIND_RETEST, "title": f"复测：{title}"[:160],
-            "skill_id": spot.get("skill_id"), "why": f"基于 {spot['evidence_ref']} 发现的薄弱点安排明日复测",
+            "skill_id": spot.get("skill_id"), "why": f"复查上次作答中的缺失项：{title}",
             "why_ref": str(spot["evidence_ref"])[:64], "source_exam_id": spot.get("source_exam_id"), "source_evidence_id": spot.get("evidence_id"),
             "due_date": due_dt, "est_minutes": 15,
         })
@@ -297,59 +312,6 @@ async def _phase2_extract_weak_spots(session: AsyncSession, workspace: Workspace
 
 def _default_retest_and_podcast_drafts(weak_spots: Sequence[Mapping[str, Any]], date_shanghai: str) -> dict[str, Any]:
     return build_degraded_dream_drafts(weak_spots, date_shanghai)
-
-
-async def _apply_single_proposal(session: AsyncSession, workspace_id: int, prop: Mapping[str, Any]) -> dict[str, Any] | None:
-    action, now = str(prop.get("action") or ""), datetime.now(timezone.utc)
-    if action in ("expire_memory", "merge_memory", "supersede_memory"):
-        old_id = int(prop.get("memory_id") or prop.get("remove_id") or prop.get("old_id"))
-        row = await session.scalar(select(MemoryItem).where(MemoryItem.id == old_id, MemoryItem.workspace_id == workspace_id))
-        if row is not None and row.mtype not in SYSTEM_PROTECTED_TYPES:
-            prev_status = row.status
-            row.status = MemoryItem.STATUS_EXPIRED if action == "expire_memory" else MemoryItem.STATUS_SUPERSEDED
-            row.freshness = "OUTDATED"
-            if action != "expire_memory":
-                row.superseded_by = int(prop.get("keep_id") or prop.get("new_id"))
-            row.revision += 1
-            row.updated_at = now
-            await session.flush()
-            return {"kind": "delete", "before": {"memory_id": row.id, "prev_status": prev_status, "prev_freshness": "CURRENT"}}
-    elif action == "create_memory":
-        res = await apply_autonomous_memory_write(
-            session, workspace_id, mtype=str(prop.get("mtype") or "KnowledgeGapSignal"), content=str(prop.get("content") or ""),
-            tier=str(prop.get("tier") or MemoryItem.TIER_LONG_TERM), source=str(prop.get("source") or "AI_AUTO"),
-            source_ref=str(prop.get("source_ref") or "dreaming"), reason=str(prop.get("reason") or "Dreaming proposal"), embed=False,
-        )
-        if (item := res.get("item")) is not None:
-            return {"kind": "create", "before": {"created_id": item.id}}
-    elif action == "create_retest_task":
-        due_raw = prop.get("due_date")
-        due_dt = datetime.fromisoformat(str(due_raw)).date() if due_raw else (datetime.now(SHANGHAI_TZ).date() + timedelta(days=1))
-        task = LearningTask(
-            workspace_id=workspace_id, skill_id=prop.get("skill_id"), title=str(prop.get("title") or "复测任务")[:160],
-            kind=LearningTask.KIND_RETEST, why=str(prop.get("why") or ""), why_ref=str(prop.get("why_ref") or "")[:64] or None,
-            source_exam_id=prop.get("source_exam_id"), source_evidence_id=prop.get("source_evidence_id"),
-            due_date=due_dt, est_minutes=int(prop.get("est_minutes") or 15), status=LearningTask.STATUS_PENDING,
-        )
-        session.add(task)
-        await session.flush()
-        return {"kind": "retest_task", "task_id": task.id}
-    return None
-
-
-async def _apply_batch_and_audit(
-    session: AsyncSession, ctx: Any, proposals: Sequence[Mapping[str, Any]], *, risk_tier: str, summary: str, target_ref: str, run_id: Any,
-) -> tuple[int, int]:
-    from app.ai.harness.tools.generic.errors import write_config_audit_log
-
-    steps = [s for p in proposals if isinstance(p, Mapping) and (s := await _apply_single_proposal(session, ctx.workspace_id, p)) is not None]
-    mem_steps = [s for s in steps if s["kind"] in ("create", "delete")]
-    audit = await write_config_audit_log(
-        session, ctx=ctx, domain="learning", action="memory.import_diff", summary=summary, risk_tier=risk_tier, target_ref=target_ref,
-        before={"_undo_kind": "resource_op", "_resource_kind": "memory", "_undo_op": "import_diff", "before": {"steps": mem_steps}},
-        after={"applied_count": len(steps), "run_id": run_id}, undo_supported=bool(mem_steps) or risk_tier == "T1",
-    )
-    return audit.id, len(steps)
 
 
 async def _commit_dreaming_batch_proposal(session: AsyncSession, inv: Any, _committed_at: Any) -> dict[str, Any]:
@@ -361,7 +323,7 @@ async def _commit_dreaming_batch_proposal(session: AsyncSession, inv: Any, _comm
     audit_id, count = await _apply_batch_and_audit(
         session, ctx, proposals, risk_tier="T2", summary=f"批准 Dreaming 批量提案（应用 {len(proposals)} 项）", target_ref=f"dreaming:batch:{ws_id}", run_id=args.get("run_id"),
     )
-    return {"ok": True, "audit_id": audit_id, "applied_count": count, "client_effects": [{"type": "refresh_context"}]}
+    return {"ok": True, "audit_id": audit_id, "applied_count": count, "undo_supported": bool(count), "client_effects": [{"type": "refresh_context"}]}
 
 
 _DREAM_HITL_REGISTERED = False

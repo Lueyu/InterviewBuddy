@@ -229,20 +229,6 @@ async def undo_note_propose(session: AsyncSession, ctx: Any, before: dict[str, A
     return {"ok": True, "client_effects": [{"type": "refresh_context"}]}
 
 
-def _serialize_task(row: LearningTask) -> dict[str, Any]:
-    return {
-        "id": row.id,
-        "title": row.title,
-        "kind": row.kind,
-        "status": row.status,
-        "est_minutes": row.est_minutes,
-        "due_date": row.due_date.isoformat() if row.due_date else None,
-        "why": row.why,
-        "acceptance": row.acceptance,
-        "completed_at": row.completed_at.isoformat() if row.completed_at else None,
-    }
-
-
 async def list_plan_tasks(session: AsyncSession, ctx: Any, filters: dict[str, Any] | None = None, **_kw: Any) -> list[dict[str, Any]]:
     f = filters or {}
     stmt = select(LearningTask).where(LearningTask.workspace_id == _ctx_ws(ctx))
@@ -251,7 +237,7 @@ async def list_plan_tasks(session: AsyncSession, ctx: Any, filters: dict[str, An
     if f.get("kind"):
         stmt = stmt.where(LearningTask.kind == str(f["kind"]).upper())
     rows = (await session.scalars(stmt.order_by(LearningTask.id.desc()).limit(50))).all()
-    return [_serialize_task(r) for r in rows]
+    return [r.audit_snapshot() for r in rows]
 
 
 async def get_plan_task(session: AsyncSession, ctx: Any, resource_id: Any) -> dict[str, Any] | None:
@@ -260,7 +246,7 @@ async def get_plan_task(session: AsyncSession, ctx: Any, resource_id: Any) -> di
     except (TypeError, ValueError):
         return None
     row = await session.scalar(select(LearningTask).where(LearningTask.id == tid, LearningTask.workspace_id == _ctx_ws(ctx)))
-    return _serialize_task(row) if row is not None else None
+    return row.audit_snapshot() if row is not None else None
 
 
 async def create_plan_task_op(session: AsyncSession, ctx: Any, params: Any) -> dict[str, Any]:
@@ -288,7 +274,7 @@ async def create_plan_task_op(session: AsyncSession, ctx: Any, params: Any) -> d
         "summary": f"新增学习任务：{row.title}",
         "target_ref": f"plan_task:{row.id}",
         "before": {"op": "create", "task_id": row.id},
-        "after": _serialize_task(row),
+        "after": row.audit_snapshot(),
         "client_effects": [{"type": "refresh_context"}],
     }
 
@@ -308,7 +294,7 @@ async def _unchanged_task(
     row = await _lock_task(session, ctx, task_id) if type(task_id) is int else None
     if row is None:
         raise HTTPException(404, "找不到该学习任务，无法撤销。")
-    if not expected or _serialize_task(row) != expected:
+    if not expected or row.audit_snapshot() != expected:
         raise HTTPException(409, "任务已有其他更改，请先撤销后续操作或查看最新计划。")
     return row
 
@@ -332,7 +318,7 @@ async def update_plan_task_op(session: AsyncSession, ctx: Any, params: Any) -> d
     row = await _lock_task(session, ctx, args.task_id)
     if row is None:
         raise ValueError("未找到该学习任务，请刷新计划再试。")
-    before = _serialize_task(row)
+    before = row.audit_snapshot()
     before["task_id"] = before.pop("id")
     if args.title is not None:
         row.title = args.title
@@ -355,7 +341,7 @@ async def update_plan_task_op(session: AsyncSession, ctx: Any, params: Any) -> d
         "summary": f"更新学习任务：{row.title}",
         "target_ref": f"plan_task:{row.id}",
         "before": before,
-        "after": _serialize_task(row),
+        "after": row.audit_snapshot(),
         "client_effects": [{"type": "refresh_context"}],
     }
 
@@ -400,7 +386,7 @@ async def complete_plan_task_op(session: AsyncSession, ctx: Any, params: Any) ->
         "summary": f"已完成学习任务：{row.title}",
         "target_ref": f"plan_task:{row.id}",
         "before": before,
-        "after": _serialize_task(row),
+        "after": row.audit_snapshot(),
         "client_effects": [{"type": "refresh_context"}],
     }
 

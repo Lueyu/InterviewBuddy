@@ -20,7 +20,7 @@ from collections.abc import Sequence
 from typing import Any, Literal
 
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.harness.context.untrusted_envelope import SOURCE_AUTHORITY_CONTRACT, source_json
@@ -162,6 +162,12 @@ async def _persist_candidate_memory(
     return {"status": "candidate", "event": ev, "item": cand_row}
 
 
+async def lock_project_memories(session, workspace_id):
+    # Same transaction lock as question generation: a frozen prompt sees one
+    # coherent version while publication/correction/dismissal occurs atomically.
+    await session.execute(text('SELECT pg_advisory_xact_lock(20261116, :ws)'), {'ws': workspace_id})
+
+
 async def apply_autonomous_memory_write(
     session: AsyncSession,
     workspace_id: int,
@@ -181,6 +187,7 @@ async def apply_autonomous_memory_write(
     embed: bool = True,
     target_status: Literal["ACTIVE", "CANDIDATE"] = MemoryItem.STATUS_ACTIVE,
     allow_overwrite_user_authored: bool = True,
+    independent_observation: bool = False,
 ) -> dict[str, Any]:
     """Create, merge, supersede, or queue a user-writable `MemoryItem` with anti-pollution guards."""
     clean_mtype = (mtype or "").strip()
@@ -233,7 +240,7 @@ async def apply_autonomous_memory_write(
         # Punctuation can change a number or a technology name in a manual correction.
         is_exact = (conflicting.content == clean_content if authoritative_writer
                     else _normalize_text(conflicting.content) == _normalize_text(clean_content))
-    elif target_merge is None:
+    elif target_merge is None and not (independent_observation and clean_mtype == "KnowledgeGapSignal"):
         conflicting, is_exact = detect_conflicting_active_memory(
             eligible_active, mtype=clean_mtype, content=clean_content, slot=resolved_slot,
         )

@@ -15,6 +15,8 @@ from app.ai.memory.long_term import (
     rollback_memory_item,
 )
 from app.ai.memory.long_term.taxonomy import MAX_MANUAL_MEMORY_CHARS
+from app.domains.project.memory import lock_project_memories
+from app.domains.study.plugin_resources import undo_create_plan_task
 from app.domains.learning.memory import LEARNING_TYPES, invalidate_memory_dependents
 from app.models import MemoryItem
 
@@ -111,11 +113,23 @@ async def apply_memory_import_diff(session: AsyncSession, ws_id: int, diff: dict
     return {"steps": steps, "summary": summary, "counts": counts}
 
 
-async def undo_memory_import_diff(session: AsyncSession, ctx: Any, before: dict[str, Any]) -> dict[str, Any]:
+async def undo_memory_import_diff(
+    session: AsyncSession, ctx: Any, before: dict[str, Any], *, expected_after: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    steps = before.get("steps") or []
+    if (expected_after or {}).get("run_id") and (
+        len(steps) != expected_after.get("applied_count")
+        or any(step.get("kind") != "retest_task" and "applied_revision" not in (step.get("before") or {}) for step in steps)
+    ):
+        raise HTTPException(409, "旧版整理记录缺少完整的撤销依据，未更改记忆和复测任务。")
     ws_id = int(ctx.workspace_id)
+    await lock_project_memories(session, ws_id)
     async with session.begin_nested():
-        for step in reversed(before.get("steps") or ()):
+        for step in reversed(steps):
             kind, sb = step.get("kind"), step.get("before") or {}
+            if kind == "retest_task":
+                await undo_create_plan_task(session, ctx, sb, expected_after=sb.get("expected_after"))
+                continue
             target_id = sb.get("created_id") or sb.get("new_id") or sb.get("old_id") or sb.get("memory_id")
             if not target_id or kind not in ("create", "update", "delete"):
                 raise HTTPException(409, "缺少可核对的撤销记录。")
