@@ -15,6 +15,7 @@ from app.ai.harness.policy import PolicyEngine, PolicyTarget
 from app.ai.harness.registry import ensure_plugins_bootstrapped, get_harness_registry
 from app.ai.telemetry.diagnostics import redact_sensitive_payload
 from app.domains.config_control.llm_runtime import runtime_undo_target, undo_runtime_edit
+from app.domains.config_control.receipts import present_receipt
 from app.models import ConfigAuditLog, StudySession, Workspace
 from app.models.workspace_skill import WorkspaceSkill
 
@@ -57,13 +58,16 @@ async def hydrate_undo_state(
         ConfigAuditLog.workspace_id == workspace_id, ConfigAuditLog.session_id == session_id,
         ConfigAuditLog.id.in_(ids), ConfigAuditLog.undone_at.is_not(None),
     )))
-    if undone:
-        for message, key, cards in groups:
-            message[key] = [
-                {**card, "undone": True, "undo_supported": False}
-                if isinstance(card, dict) and type(card.get("audit_id")) is int and card["audit_id"] in undone
-                else card for card in cards
-            ]
+    def overlay(card):
+        if not isinstance(card, dict) or type(card.get("audit_id")) is not int:
+            return card
+        display = present_receipt(card)
+        if card["audit_id"] in undone:
+            return {**display, "undone": True, "undo_supported": False}
+        return display
+
+    for message, key, cards in groups:
+        message[key] = [overlay(card) for card in cards]
 
 
 async def record_config_audit(

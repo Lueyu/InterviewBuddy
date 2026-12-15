@@ -17,6 +17,7 @@ from app.domains.config_control.llm_runtime import (
     get_llm_runtime_config,
     update_llm_runtime_config,
 )
+from app.domains.config_control.receipts import setting_receipt
 from app.models import AuthAccount, User, Workspace, WorkspaceMember
 
 
@@ -65,7 +66,7 @@ async def set_output_budget_preset(session: AsyncSession, ctx: Any, value: Any) 
         "before": before.get("output_budget_preset"),
         "after": after.get("output_budget_preset"),
         "value": after.get("output_budget_preset"),
-        "summary": f"已调整输出篇幅档位为 {preset}",
+        "summary": setting_receipt("llm_runtime.output_budget_preset", preset),
         "client_effects": [{"type": "refresh_context"}],
     }
 
@@ -80,14 +81,14 @@ async def set_thinking_mode(session: AsyncSession, ctx: Any, value: Any) -> dict
     raw = "auto" if value is None else str(value).strip().lower()
     norm = {"on": "enabled", "off": "disabled"}.get(raw, raw)
     if norm not in ("auto", "enabled", "disabled"):
-        raise ValueError("thinking_mode 仅支持 auto / on / off (enabled / disabled)。")
+        raise ValueError("请选择自动、开启或关闭。")
     before, after = await update_llm_runtime_config(session, ws, thinking_mode=norm, scope="workspace")
     return {
         "ok": True,
         "before": before.get("thinking_mode"),
         "after": after.get("thinking_mode"),
         "value": after.get("thinking_mode"),
-        "summary": f"已切换深度思考模式为 {norm}",
+        "summary": setting_receipt("llm_runtime.thinking_mode", norm),
         "client_effects": [{"type": "refresh_context"}],
     }
 
@@ -114,7 +115,7 @@ async def set_max_output_tokens(session: AsyncSession, ctx: Any, value: Any) -> 
         "after": after["max_output_tokens"],
         "value": after["max_output_tokens"],
         "undo_state": {"before": budget_state(before), "after": budget_state(after)},
-        "summary": f"已将 max_output_tokens 上限设为 {tok}" if tok else "已清除显式 max_output_tokens 上限",
+        "summary": setting_receipt("llm_runtime.max_output_tokens", tok),
         "client_effects": [{"type": "refresh_context"}],
     }
 
@@ -156,7 +157,7 @@ async def set_ui_theme(session: AsyncSession, ctx: Any, value: Any) -> dict[str,
     prev = await get_ui_theme(session, ctx)
     norm = "system" if value is None else str(value).strip().lower()
     if norm not in ("light", "dark", "system"):
-        raise ValueError("ui.theme 仅支持 light / dark / system。")
+        raise ValueError("请选择浅色、深色或跟随系统。")
     prefs = dict(ws.preferences or {})
     ui = dict(prefs.get("ui") or {})
     ui["theme"] = norm
@@ -168,7 +169,7 @@ async def set_ui_theme(session: AsyncSession, ctx: Any, value: Any) -> dict[str,
         "before": prev,
         "after": norm,
         "value": norm,
-        "summary": f"已将界面主题切换为 {norm}",
+        "summary": setting_receipt("ui.theme", norm),
         "client_effects": [{"type": "set_theme", "value": norm}],
     }
 
@@ -185,7 +186,7 @@ async def set_ui_locale(session: AsyncSession, ctx: Any, value: Any) -> dict[str
     prev = await get_ui_locale(session, ctx)
     raw = "zh-CN" if value is None else str(value).strip()
     if raw not in ("zh-CN", "en", "en-US"):
-        raise ValueError("ui.locale 仅支持 zh-CN 或 en-US。")
+        raise ValueError("请选择中文或英文。")
     norm = "en" if raw in ("en", "en-US") else "zh-CN"
     prefs = dict(ws.preferences or {})
     ui = dict(prefs.get("ui") or {})
@@ -198,7 +199,7 @@ async def set_ui_locale(session: AsyncSession, ctx: Any, value: Any) -> dict[str
         "before": prev,
         "after": norm,
         "value": norm,
-        "summary": f"已将界面语言切换为 {norm}",
+        "summary": setting_receipt("ui.locale", norm),
         "client_effects": [{"type": "set_locale", "value": norm}],
     }
 
@@ -225,7 +226,7 @@ async def set_ui_sound(session: AsyncSession, ctx: Any, value: Any) -> dict[str,
         "before": prev,
         "after": norm,
         "value": norm,
-        "summary": f"已{'开启' if norm else '关闭'}按键触感反馈声效",
+        "summary": setting_receipt("ui.sound", norm),
         "client_effects": [{"type": "set_tactile_sound", "value": norm, "enabled": norm}],
     }
 
