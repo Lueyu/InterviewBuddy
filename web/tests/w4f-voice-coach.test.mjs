@@ -286,14 +286,92 @@ test("idle cleanup and natural completion leave other tabs' speech alone", async
   ctrl.bargeInStop();
   assert.equal(env.getSpeechCancelCalls(), 0);
   await ctrl.speakOnce("请中断我。");
+  await new Promise((resolve) => setImmediate(resolve));
   const staleError = env.spokenUtterances[2].onerror;
   ctrl.bargeInStop();
   ctrl.bargeInStop();
   await ctrl.speakOnce("继续。");
+  await new Promise((resolve) => setImmediate(resolve));
+  env.spokenUtterances[3].onstart?.();
   staleError();
   assert.equal(ctrl.getState().speaking, true);
   assert.equal(env.getSpeechCancelCalls(), 1);
   env.spokenUtterances[3].onend();
+});
+
+test("first-audio timing waits for playback and resets on a new request", async (t) => {
+  const env = setupBrowserEnv(t);
+  const plays = [];
+  globalThis.Audio = class extends env.win.Audio {
+    play() { return new Promise((resolve) => plays.push(resolve)); }
+  };
+  const ctrl = new SentenceTtsController({ synthesize: async () => new Blob(["audio"]) });
+  await ctrl.speakOnce("第一段。");
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(ctrl.getState().ttfaMs, null);
+  assert.equal(ctrl.getState().speaking, false);
+  plays[0]();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(ctrl.getState().speaking, true);
+  assert.ok(Number.isFinite(ctrl.getState().ttfaMs));
+  await ctrl.speakOnce("第二段。");
+  assert.equal(ctrl.getState().ttfaMs, null);
+  ctrl.bargeInStop();
+});
+
+test("a missing voice and an empty script cannot leave the UI in playback", async (t) => {
+  const env = setupBrowserEnv(t);
+  env.win.speechSynthesis.getVoices = () => [{ lang: "zh-CN", localService: false }];
+  const ctrl = new SentenceTtsController({ synthesize: async () => { throw new Error("offline"); } });
+  await ctrl.speakOnce("没有本地音色。下一句。");
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(ctrl.getState().failure, "unavailable");
+  assert.equal(ctrl.getState().ttfaMs, null);
+  assert.equal(env.spokenUtterances.length, 0);
+  await ctrl.speakOnce("   ");
+  assert.equal(ctrl.getState().failure, "empty");
+  assert.equal(ctrl.getState().active, false);
+});
+
+test("server voice availability is checked once per request and a missing flag cannot authorize audio", async (t) => {
+  const env = setupBrowserEnv(t);
+  let probes = 0;
+  let sent = 0;
+  t.mock.method(api, "get", async () => ++probes === 1 ? {} : { tts_configured: true });
+  globalThis.fetch = async () => {
+    sent++;
+    return new Response(new Uint8Array([1]), { headers: { "content-type": "audio/mpeg" } });
+  };
+  const ctrl = new SentenceTtsController();
+  await ctrl.speakOnce("手动试听。第二句。");
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(probes, 1);
+  assert.equal(sent, 0);
+  assert.equal(env.spokenUtterances.length, 1);
+  assert.equal(ctrl.getState().ttfaMs, null);
+  env.spokenUtterances[0].onstart?.();
+  assert.ok(Number.isFinite(ctrl.getState().ttfaMs));
+  await ctrl.speakOnce("配置已经更改。");
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(probes, 2);
+  assert.equal(sent, 1);
+  ctrl.bargeInStop();
+});
+
+test("timeout takes effect even when the pending synthesizer ignores abort", async (t) => {
+  const env = setupBrowserEnv(t);
+  let late;
+  const ctrl = new SentenceTtsController({
+    timeoutMs: 20,
+    synthesize: () => new Promise((resolve) => { late = resolve; }),
+  });
+  await ctrl.speakOnce("有界等待。");
+  await new Promise((resolve) => setTimeout(resolve, 45));
+  assert.equal(ctrl.getState().degradeReason, "TTS_TIMEOUT");
+  late(new Blob(["late"]));
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(env.spokenUtterances.length, 1);
+  assert.equal(ctrl.getState().active, false);
 });
 
 test("audio errors and rejected play promises cannot replay canceled or duplicated speech", async (t) => {
@@ -596,6 +674,7 @@ test("ChatWorkspace renders muted-by-default '🔊 听口语要点' button and o
 
   globalThis.fetch = async (url, opts = {}) => {
     const path = new URL(String(url), "http://localhost").pathname;
+    if (path.endsWith("/audio/capabilities")) return Response.json({ tts_configured: true });
     if (path.endsWith("/audio/speech")) {
       speechRequests.push(JSON.parse(String(opts.body)));
       return new Response(new Uint8Array([0xff, 0xfb, 0x90, 0x00]), {

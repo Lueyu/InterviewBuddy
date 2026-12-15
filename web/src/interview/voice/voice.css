@@ -217,11 +217,21 @@
 }
 
 .cp-chat-tts-badge {
-  font-size: 10.5px;
+  font-size: 0.75rem;
   padding: 1px 6px;
   border-radius: var(--cp-radius-full);
   background-color: var(--cp-bg-well);
   color: var(--cp-text-muted);
+}
+
+.cp-chat-tts-notice {
+  flex: 1 1 100%;
+  min-width: 0;
+  color: var(--cp-text-secondary);
+  font-size: var(--cp-reading-size);
+  line-height: 1.5;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .cp-voice-pod-launch-btn,

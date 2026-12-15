@@ -614,18 +614,14 @@ function Conversation({
   const [debriefOpen, setDebriefOpen] = useState<boolean>(false);
   const [manualRetakeMsgId, setManualRetakeMsgId] = useState<number | null>(null);
   const [coachFeedbackMuted, setCoachFeedbackMuted] = useState<boolean>(false);
-  const [speakingMessageId, setSpeakingMessageId] = useState<number | null>(null);
+  const [audioMessageId, setAudioMessageId] = useState<number | null>(null);
   const chatTts = useSentenceTts({ speed: pressure === "stress" ? 1.12 : 1.0 });
-  const wasChatSpeakingRef = useRef(false);
-
+  const speakingMessageId = chatTts.state.active ? audioMessageId : null;
+  const stopSpeech = chatTts.bargeInStop;
   useEffect(() => {
-    if (chatTts.state.speaking) {
-      wasChatSpeakingRef.current = true;
-    } else if (wasChatSpeakingRef.current) {
-      wasChatSpeakingRef.current = false;
-      setSpeakingMessageId(null);
-    }
-  }, [chatTts.state.speaking]);
+    stopSpeech();
+    setAudioMessageId(null);
+  }, [sessionId, locale, stopSpeech]);
 
   const {
     tasks: allWorkspaceTasks,
@@ -2202,15 +2198,13 @@ function Conversation({
 
   function handleToggleMessageTts(messageId: number, spokenText: string) {
     if (speakingMessageId === messageId) {
-      wasChatSpeakingRef.current = false;
       chatTts.bargeInStop();
-      setSpeakingMessageId(null);
+      setAudioMessageId(null);
       return;
     }
-    wasChatSpeakingRef.current = false;
     chatTts.unlockAudio();
-    setSpeakingMessageId(messageId);
-    void chatTts.speakOnce(spokenText);
+    setAudioMessageId(messageId);
+    void chatTts.speakOnce(spokenText, locale === "en");
   }
 
   async function handleToggleCoachFeedback() {
@@ -2228,7 +2222,7 @@ function Conversation({
 
   function openVoicePractice() {
     chatTts.bargeInStop();
-    setSpeakingMessageId(null);
+    setAudioMessageId(null);
     setVoiceCallOpen(true);
   }
 
@@ -3211,13 +3205,24 @@ function Conversation({
                             >
                               <span>
                                 {speakingMessageId === message.id
-                                  ? label("⏹ 停止播报", "⏹ Stop")
+                                  ? chatTts.state.speaking || chatTts.state.ttfaMs !== null
+                                    ? label("⏹ 停止播报", "⏹ Stop")
+                                    : label("取消朗读", "Cancel")
                                   : label("🔊 听口语要点", "🔊 Listen")}
                               </span>
                               {speakingMessageId === message.id && chatTts.state.degradedToBrowser && (
                                 <span className="cp-chat-tts-badge">{label("浏览器语音", "Browser TTS")}</span>
                               )}
                             </button>
+                          )}
+                          {audioMessageId === message.id && chatTts.state.failure && (
+                            <span role="status" className="cp-chat-tts-notice">
+                              {chatTts.state.failure === "busy"
+                                ? label("其他内容正在朗读，请稍后再试。", "Another voice is playing. Try again shortly.")
+                                : chatTts.state.failure === "empty"
+                                  ? label("这条消息没有可朗读的文字。", "No text to read in this message.")
+                                  : label("语音不可用，请阅读文字或检查语音设置。", "Audio unavailable. Read the text or check your voice settings.")}
+                            </span>
                           )}
                           {text && !message.workflow && message.status === "completed" && sessionId && (
                             <SaveNote sessionId={sessionId} messageId={message.id} history={noteJobs} />
