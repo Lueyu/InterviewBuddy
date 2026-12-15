@@ -498,8 +498,8 @@ export default function AccountForm({
                     </div>
                     <p className="cp-auth-role-desc">
                       {text(
-                        '练习、测评和管理个人资料。',
-                        'Practise, take tests and save notes.',
+                        '练习、测评和管理个人档案。',
+                        'Practise, take tests and manage your profile.',
                       )}
                     </p>
                   </button>

@@ -468,7 +468,7 @@ test("5-step OnboardingWizard walks Account -> Track -> Model -> Experience -> O
   assert.ok(patchActions.includes("complete_wizard"));
 });
 
-test("AuthGate exposes cloud requireAccount and allows browsable Demo workspace", async (t) => {
+test("AuthGate blocks obsolete unauthenticated demo responses even with a cookie hint", async (t) => {
   const restore = setupBrowserEnv("/chat");
   t.after(restore);
 
@@ -476,6 +476,7 @@ test("AuthGate exposes cloud requireAccount and allows browsable Demo workspace"
     const raw = String(url);
     if (raw.includes("/auth/providers")) {
       return jsonResponse({
+        session_cookie_present: true,
         registration_enabled: true,
         has_any_account: true,
         require_account: true,
@@ -518,6 +519,9 @@ test("AuthGate exposes cloud requireAccount and allows browsable Demo workspace"
   });
 
   const renderedText = textContent(renderer.toJSON());
-  assert.match(renderedText, /DEMO_WORKSPACE_CONTENT/);
+  assert.doesNotMatch(renderedText, /DEMO_WORKSPACE_CONTENT/);
+  assert.match(renderedText, /无法验证登录状态|Could not verify your session/);
+  assert.equal(renderer.root.findAllByType("form").length, 1);
   assert.doesNotMatch(renderedText, /只读体验/);
+  await act(async () => renderer.unmount());
 });
