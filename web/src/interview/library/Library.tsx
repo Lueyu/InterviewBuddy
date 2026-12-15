@@ -55,6 +55,7 @@ interface CommuteSynthesizeResponse {
   offline_cached?: boolean;
   script?: string;
   script_preview?: string;
+  draft_receipt?: Record<string, unknown>;
   generation_mode?: string | null;
   degraded?: boolean | null;
   degraded_reason?: string | null;
@@ -65,8 +66,7 @@ interface CommutePreviewDraft {
   title: string;
   script: string;
   script_preview: string;
-  tts_configured: boolean;
-  audio_status: string;
+  draft_receipt: Record<string, unknown>;
 }
 
 const sections = [
@@ -184,8 +184,9 @@ function LibraryHome() {
   const [podcastStatus, setPodcastStatus] = useState<string | null>(null);
   const [commutePreviewDraft, setCommutePreviewDraft] = useState<CommutePreviewDraft | null>(null);
   const [offlineCachedByEp, setOfflineCachedByEp] = useState<Record<number, boolean>>({});
-  const [scriptSummaryByEp, setScriptSummaryByEp] = useState<Record<number, string>>({});
+  const [scriptByEp, setScriptByEp] = useState<Record<number, string>>({});
   const [scriptErrorByEp, setScriptErrorByEp] = useState<Record<number, string>>({});
+  const [loadingScripts, setLoadingScripts] = useState<Record<number, boolean>>({});
   const [scriptDrawerEp, setScriptDrawerEp] = useState<PodcastEpisode | null>(null);
   const [mobileLibDrawerOpen, setMobileLibDrawerOpen] = useState(false);
   const [podcastDegraded, setPodcastDegraded] = useState<{
@@ -271,15 +272,15 @@ function LibraryHome() {
     if (selectedSourceId !== preferred.sourceId) {
       setSelectedSourceId(preferred.sourceId);
     }
-    if (!topicTouched && commuteTopicInput !== preferred.title) {
-      setCommuteTopicInput(preferred.title);
+    if (!topicTouched && commuteTopicInput !== preferred.title.slice(0, 160)) {
+      setCommuteTopicInput(preferred.title.slice(0, 160));
     }
   }, [commuteTopicInput, filteredSources, selectedSource, selectedSourceId, topicTouched]);
 
   const selectSource = (item: TraceableSourceItem) => {
     userSelectedSourceRef.current = true;
     setSelectedSourceId(item.sourceId);
-    setCommuteTopicInput(item.title);
+    setCommuteTopicInput(item.title.slice(0, 160));
     setTopicTouched(false);
   };
 
@@ -311,7 +312,6 @@ function LibraryHome() {
   const resumed = ready.find(
     (ep) => ep.position_seconds > 0 && ep.position_seconds < ep.duration_seconds,
   );
-  const episode = resumed ?? ready[0] ?? previewable[0] ?? allEpisodes[0];
   const displayedEpisodes = useMemo(() => {
     const ordered: PodcastEpisode[] = [];
     const seen = new Set<number>();
@@ -346,36 +346,6 @@ function LibraryHome() {
       cancelled = true;
     };
   }, [allEpisodes]);
-
-  const episodeTier = episode
-    ? resolvePodcastPlaybackTier(episode, { offlineCached: Boolean(offlineCachedByEp[episode.id]) })
-    : null;
-  const episodeHasMp3 = Boolean(episodeTier?.canPlayAudio);
-  const episodeProgress =
-    episode && episode.duration_seconds > 0
-      ? Math.min(1, Math.max(0, episode.position_seconds / episode.duration_seconds))
-      : 0;
-
-  useEffect(() => {
-    if (!episode || episodeHasMp3 || scriptSummaryByEp[episode.id]) return;
-    let cancelled = false;
-    void podcastApi
-      .script(episode.id)
-      .then((res) => {
-        if (cancelled || !res?.script) return;
-        const cleaned = res.script
-          .replace(/[#*`>_~]/g, " ")
-          .replace(/\s+/g, " ")
-          .trim();
-        if (cleaned) {
-          setScriptSummaryByEp((prev) => ({ ...prev, [episode.id]: cleaned }));
-        }
-      })
-      .catch(() => undefined);
-    return () => {
-      cancelled = true;
-    };
-  }, [episode, episodeHasMp3, scriptSummaryByEp]);
 
   const badgeFor = (id: string): { label: string; tone: "pass" | "partial" | "neutral" } | null => {
     if (id === "memory") {
@@ -455,23 +425,26 @@ function LibraryHome() {
 
   const draftTopic =
     commuteTopicInput.trim() ||
-    selectedSource?.title ||
+    selectedSource?.title.slice(0, 160) ||
     text("Agent 核心架构薄弱项复盘", "Agent Core Architecture Gap Review");
 
   async function handleSynthesizeCommutePodcast(confirmSaveQuestion = false) {
     if (synthesizingPodcast || confirmingBankSave) return;
+    const draft = confirmSaveQuestion ? commutePreviewDraft : null;
+    if (confirmSaveQuestion && !draft) return;
     if (confirmSaveQuestion) {
       setConfirmingBankSave(true);
     } else {
       setSynthesizingPodcast(true);
     }
     setPodcastStatus(null);
-    const effectiveTopic = (confirmSaveQuestion && commutePreviewDraft?.topic) || draftTopic;
+    const effectiveTopic = draft?.topic ?? draftTopic;
     try {
       const res = await api.post<CommuteSynthesizeResponse>("/podcasts/commute", {
         topic: effectiveTopic,
         duration_minutes: 8,
         confirm_save_question: confirmSaveQuestion,
+        preview: draft ? { title: draft.title, script: draft.script, draft_receipt: draft.draft_receipt } : undefined,
       });
       setPodcastDegraded({
         generation_mode: res.generation_mode,
@@ -480,13 +453,16 @@ function LibraryHome() {
       });
       const resolvedTitle = res.title || effectiveTopic;
       if (res.requires_bank_confirmation || res.saved_to_bank === false) {
+        if (!res.script || !res.title || !res.draft_receipt) {
+          setPodcastStatus(text("预览不完整，请刷新后重新生成。", "Incomplete preview. Refresh and try again."));
+          return;
+        }
         setCommutePreviewDraft({
           topic: effectiveTopic,
           title: resolvedTitle,
-          script: res.script || res.script_preview || "",
-          script_preview: res.script_preview || (res.script || "").slice(0, 360),
-          tts_configured: Boolean(res.tts_configured),
-          audio_status: res.audio_status || "tts_unconfigured",
+          script: res.script,
+          script_preview: res.script_preview || res.script.slice(0, 360),
+          draft_receipt: res.draft_receipt,
         });
         setPodcastStatus(
           english
@@ -525,6 +501,12 @@ function LibraryHome() {
         }
       }
     } catch (err) {
+      if (draft) {
+        setPodcastStatus(err instanceof Error && err.message
+          ? err.message
+          : text("保存失败，请稍后重试。", "Could not save the script. Try again later."));
+        return;
+      }
       setPodcastStatus(
         err instanceof Error && err.message
           ? english
@@ -570,6 +552,38 @@ function LibraryHome() {
     </button>
   );
 
+  const loadEpisodeScript = (ep: PodcastEpisode) => {
+    if (loadingScripts[ep.id]) return;
+    setLoadingScripts((prev) => ({ ...prev, [ep.id]: true }));
+    setScriptErrorByEp((prev) => {
+      if (!(ep.id in prev)) return prev;
+      const next = { ...prev };
+      delete next[ep.id];
+      return next;
+    });
+    return podcastApi
+      .script(ep.id)
+      .then((res) => {
+        if (res?.script) {
+          setScriptByEp((prev) => ({ ...prev, [ep.id]: res.script }));
+        } else {
+          setScriptErrorByEp((prev) => ({
+            ...prev,
+            [ep.id]: english ? "Transcript is not ready yet." : "该节目暂无可阅读的逐字稿。",
+          }));
+        }
+      })
+      .catch(() => {
+        setScriptErrorByEp((prev) => ({
+          ...prev,
+          [ep.id]: english
+            ? "Could not load transcript. Please retry."
+            : "逐字稿读取失败，请稍后重试。",
+        }));
+      })
+      .finally(() => setLoadingScripts((prev) => ({ ...prev, [ep.id]: false })));
+  };
+
   if (isMobile) {
     const readyIds = new Set(ready.map((ep) => ep.id));
     const mobileEpisodes = [
@@ -577,37 +591,9 @@ function LibraryHome() {
       ...allEpisodes.filter((ep) => !readyIds.has(ep.id)),
     ].slice(0, 6);
     const podcastsLoading = summaryLoading;
-    const loadEpisodeScript = (ep: PodcastEpisode) => {
-      setScriptErrorByEp((prev) => {
-        if (!(ep.id in prev)) return prev;
-        const next = { ...prev };
-        delete next[ep.id];
-        return next;
-      });
-      void podcastApi
-        .script(ep.id)
-        .then((res) => {
-          if (res?.script) {
-            setScriptSummaryByEp((prev) => ({ ...prev, [ep.id]: res.script }));
-          } else {
-            setScriptErrorByEp((prev) => ({
-              ...prev,
-              [ep.id]: english ? "Transcript is not ready yet." : "该节目暂无可阅读的逐字稿。",
-            }));
-          }
-        })
-        .catch(() => {
-          setScriptErrorByEp((prev) => ({
-            ...prev,
-            [ep.id]: english
-              ? "Could not load transcript. Please retry."
-              : "逐字稿读取失败，请稍后重试。",
-          }));
-        });
-    };
     const openEpisodeScript = (ep: PodcastEpisode) => {
       setScriptDrawerEp(ep);
-      if (!scriptSummaryByEp[ep.id]) {
+      if (!scriptByEp[ep.id]) {
         loadEpisodeScript(ep);
       }
     };
@@ -678,9 +664,17 @@ function LibraryHome() {
               <span className="cp-m-card-badge">{text("讲稿草稿 · 未入题库", "Script Draft · Unsaved")}</span>
             </div>
             <h2 className="cp-m-pod-deck-title">{commutePreviewDraft.title}</h2>
-            <p className="cp-m-pod-deck-meta" data-testid="commute-script-preview">
-              {commutePreviewDraft.script_preview}
-            </p>
+            {commutePreviewDraft.script.length > commutePreviewDraft.script_preview.length ? (
+              <details className="cp-m-draft-reader" data-testid="commute-script-preview">
+                <summary>
+                  <span className="cp-m-pod-deck-meta">{commutePreviewDraft.script_preview}…</span>
+                  {text("查看完整讲稿", "Full transcript")}
+                </summary>
+                <pre className="cp-m-script-pre">{commutePreviewDraft.script}</pre>
+              </details>
+            ) : (
+              <pre className="cp-m-script-pre" data-testid="commute-script-preview">{commutePreviewDraft.script}</pre>
+            )}
             <div className="cp-m-pod-deck-foot">
               <button
                 type="button"
@@ -862,8 +856,8 @@ function LibraryHome() {
           testId="mobile-podcast-script-sheet"
         >
           <div className="cp-m-script-sheet-body">
-            {scriptDrawerEp && scriptSummaryByEp[scriptDrawerEp.id] ? (
-              <pre className="cp-m-script-pre">{scriptSummaryByEp[scriptDrawerEp.id]}</pre>
+            {scriptDrawerEp && scriptByEp[scriptDrawerEp.id] ? (
+              <pre className="cp-m-script-pre">{scriptByEp[scriptDrawerEp.id]}</pre>
             ) : scriptDrawerEp && scriptErrorByEp[scriptDrawerEp.id] ? (
               <div style={{ display: "flex", flexDirection: "column", gap: "10px", paddingTop: "8px" }}>
                 <p className="cp-m-empty-hint">{scriptErrorByEp[scriptDrawerEp.id]}</p>
@@ -1165,6 +1159,7 @@ function LibraryHome() {
             type="text"
             className="ib-v5-input"
             data-testid="commute-topic-input"
+            maxLength={160}
             aria-label={text("通勤播客主题（可编辑）", "Editable commute podcast topic")}
             placeholder={text(
               "输入或微调通勤播客主题…",
@@ -1302,7 +1297,11 @@ function LibraryHome() {
                 className="ial-button"
                 data-testid="commute-dismiss-preview-btn"
                 disabled={confirmingBankSave}
-                onClick={() => setCommutePreviewDraft(null)}
+                onClick={() => {
+                  setCommutePreviewDraft(null);
+                  setPodcastStatus(null);
+                  setPodcastDegraded({});
+                }}
               >
                 {text("暂不保存", "Discard Preview")}
               </button>
@@ -1361,11 +1360,25 @@ function LibraryHome() {
                         .filter(Boolean)
                         .join(" · ")}
                     </small>
-                    {idx === 0 && !epPlayable && scriptSummaryByEp[ep.id] ? (
-                      <p className="ib-v5-section-sub" style={{ marginTop: 4 }}>
-                        {scriptSummaryByEp[ep.id].slice(0, 118)}
-                        {scriptSummaryByEp[ep.id].length > 118 ? "…" : ""}
-                      </p>
+                    {idx === 0 && !epPlayable && canPreview(ep) ? (
+                      scriptByEp[ep.id] ? (
+                        <p className="ib-v5-section-sub" style={{ marginTop: 4 }}>
+                          {scriptByEp[ep.id].slice(0, 118)}{scriptByEp[ep.id].length > 118 ? "…" : ""}
+                        </p>
+                      ) : (
+                        <div>
+                          {scriptErrorByEp[ep.id] && <small role="alert">{scriptErrorByEp[ep.id]}</small>}
+                          <button
+                            type="button"
+                            className="ial-button"
+                            disabled={loadingScripts[ep.id]}
+                            data-testid="podcast-preview-script"
+                            onClick={() => loadEpisodeScript(ep)}
+                          >
+                            {loadingScripts[ep.id] ? text("正在读取…", "Loading…") : text("预览讲稿", "Preview transcript")}
+                          </button>
+                        </div>
+                      )
                     ) : null}
                   </div>
                   <div className="ib-v5-hub-toolbar">

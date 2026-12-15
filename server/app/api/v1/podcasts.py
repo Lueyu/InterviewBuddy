@@ -19,6 +19,7 @@ from app.domains.bank.practice import visible_question_workspace_clause
 from app.domains.learning.exposure import record_reference_exposure
 from app.domains.podcast import jobs, library, voice
 from app.domains.podcast.plugin import CommutePodcastSynthesizeArgs, synthesize_commute_podcast_handler
+from app.domains.podcast.preview import CommutePreview, InvalidPreview
 from app.models import Question, Workspace
 from app.models.podcast import (
     EpisodeStatus,
@@ -90,6 +91,7 @@ class CommuteSynthesizeBody(BaseModel):
     question_ids: list[int] = Field(default_factory=list, max_length=4)
     series: bool = False
     confirm_save_question: bool = False
+    preview: CommutePreview | None = None
 
 
 @router.post("/commute")
@@ -101,18 +103,17 @@ async def synthesize_commute_episode(
 ):
     if ws.is_demo or ws.slug == "demo":
         raise HTTPException(status_code=403, detail="演示工作区仅支持只读浏览。")
-    out = await synthesize_commute_podcast_handler(
-        session,
-        {"workspace_id": ws.id},
-        CommutePodcastSynthesizeArgs(
-            topic=body.topic,
-            host_mode=body.host_mode,
-            question_ids=body.question_ids,
-            series=body.series,
-            language=body.language,
-            confirm_save_question=body.confirm_save_question,
-        ),
-    )
+    try:
+        if body.confirm_save_question != (body.preview is not None):
+            raise InvalidPreview
+        out = await synthesize_commute_podcast_handler(
+            session,
+            {"workspace_id": ws.id},
+            CommutePodcastSynthesizeArgs(**body.model_dump(exclude={"preview", "duration_minutes"})),
+            preview=body.preview,
+        )
+    except InvalidPreview:
+        raise HTTPException(409, detail="预览已过期或内容有变。请重新生成并核对讲稿后再保存。") from None
     await session.commit()
     response.headers.update(PRIVATE_HEADERS)
     return out

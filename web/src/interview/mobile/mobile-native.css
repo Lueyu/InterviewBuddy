@@ -3609,6 +3609,32 @@
     padding-top: 6px;
   }
 
+  .cp-m-draft-reader {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .cp-m-draft-reader summary {
+    min-height: 44px;
+    color: var(--cp-accent-text);
+    font-size: .8125rem;
+    line-height: 44px;
+    cursor: pointer;
+    list-style: none;
+  }
+
+  .cp-m-draft-reader summary span {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+    overflow: hidden;
+    line-height: 1.6;
+  }
+
+  .cp-m-draft-reader[open] summary span {
+    display: none;
+  }
+
   .cp-m-script-sheet-body {
     min-height: 200px;
     max-height: 62dvh;

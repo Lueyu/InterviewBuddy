@@ -386,6 +386,23 @@ test("IB-17: Podcast 4-state badges strictly distinguish Draft, Synthesizing, Pl
   assert.doesNotMatch(collectText(view.toJSON()), /可随时离线收听/);
 });
 
+test("IB-17: browsing the library does not mark an unseen transcript as exposed", async (t) => {
+  setupBrowserEnv(t);
+  const draft = {
+    id: 35, source_id: 35, question_id: 1, question_code: "Q-1", title: "异步重试",
+    topic: "消息队列", part: 1, status: "draft", duration_seconds: 0, position_seconds: 0,
+  };
+  mockLibraryReads(t, { episodes: [draft], scriptText: "A_B > C\n\n不丢失 **示例**" });
+  const view = await mountLibrary(t);
+  const reads = () => api.get.mock.calls.filter(({ arguments: [url] }) => url.endsWith("/script")).length;
+  assert.equal(reads(), 0);
+  await act(async () => {
+    await view.root.findByProps({ "data-testid": "podcast-preview-script" }).props.onClick();
+  });
+  assert.equal(reads(), 1);
+  assert.match(collectText(view.toJSON()), /A_B > C/);
+});
+
 test("IB-17: Commute podcast shows preview confirmation banner when requires_bank_confirmation=true and confirms on click", async (t) => {
   setupBrowserEnv(t);
   mockLibraryReads(t, { notes: [], projects: [], sets: [], episodes: [] });
@@ -405,7 +422,8 @@ test("IB-17: Commute podcast shows preview confirmation banner when requires_ban
         audio_status: "tts_unconfigured",
         tts_configured: false,
         offline_cached: false,
-        script: "面试官老陈：我们先聊边界条件。",
+        draft_receipt: { signature: "sample-receipt" },
+        script: "面试官老陈：我们先聊边界条件。\n\n然后讲故障恢复。",
         script_preview: "面试官老陈：我们先聊边界条件。",
         generation_mode: "degraded_no_llm",
         degraded: true,
@@ -453,6 +471,11 @@ test("IB-17: Commute podcast shows preview confirmation banner when requires_ban
   });
   assert.equal(postCalls.length, 2);
   assert.equal(postCalls[1][1].confirm_save_question, true);
+  assert.deepEqual(postCalls[1][1].preview, {
+    title: "自定义架构复盘",
+    script: "面试官老陈：我们先聊边界条件。\n\n然后讲故障恢复。",
+    draft_receipt: { signature: "sample-receipt" },
+  });
   assert.equal(view.root.findAllByProps({ "data-testid": "commute-bank-confirmation-banner" }).length, 0);
   assert.match(collectText(view.root.findByProps({ "data-testid": "commute-podcast-status" })), /讲稿草稿/);
 });
