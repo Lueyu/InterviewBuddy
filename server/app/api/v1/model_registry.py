@@ -23,7 +23,7 @@ from app.db import get_session
 from app.models import AppSetting, Workspace
 from app.platform.auth.local_credentials import AuthenticatedPrincipal
 from app.platform.runtime.edge_llm_bridge import get_edge_daemon_models
-from app.platform.runtime.local_byok import list_local_byok_models_masked
+from app.platform.runtime.local_byok import get_request_local_byok, list_local_byok_models_masked
 from app.platform.runtime.profile import get_profile_defaults
 from app.platform.security.outbound import validate_model_url
 
@@ -142,7 +142,11 @@ async def get_models_registry(
         or (next((m["id"] for m in edge_models if m.get("is_default")), edge_models[0]["id"]) if edge_models else None)
         or masked["default_model_id"]
     )
-    fast_id = masked["fast_model_id"] or default_id
+    local = get_request_local_byok()
+    if local and local.llm:
+        fast_id = (local.fast_llm or local.llm)["model_id"]
+    else:
+        fast_id = masked["fast_model_id"] or default_id
     local_only = not get_profile_defaults().allows_cloud_byok_persistence
     has_legacy_cloud = await _has_legacy_cloud_byok_keys(session, ws.id, is_owner=scope.is_owner)
 
