@@ -54,6 +54,18 @@ def folder(monkeypatch, tmp_path):
     return {"folder_name": "sample", "files": [{"path": "src/main.py", "content": "\n    SAMPLE_LINE = 73821\n"}]}
 
 
+@pytest.mark.parametrize("ending", ["", "\n", "\r\n"])
+def test_folder_line_locations_match_across_listing_search_and_read(folder, ending):
+    path = "src/main.py"
+    folder["files"][0]["content"] = "first\nneedle" + ending
+    folders.save_authorized_folder(8, 7, "sample", folder["files"])
+    listing, = folders.list_authorized_folder_files(8, 7)["files"]
+    result, = folders.search_authorized_folder_files(8, 7, query="needle")["items"]
+    read = folders.read_authorized_folder_lines(8, 7, path=path)
+    assert listing["lines"] == read["total_lines"] == result["end_line"] == 2
+    assert result["line"] == 2 and read["content"].endswith("2: needle")
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize("inline", [True, False])
 async def test_cloud_rejects_folder_before_storing_or_accepting_message(

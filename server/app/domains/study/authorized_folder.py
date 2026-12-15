@@ -251,7 +251,7 @@ def list_authorized_folder_files(
         "total_matching": len(paths),
         "truncated": len(paths) > cap,
         "files": [
-            {"path": p, "lines": files[p].count("\n") + 1, "chars": len(files[p])}
+            {"path": p, "lines": len(files[p].splitlines()), "chars": len(files[p])}
             for p in paths[:cap]
         ],
     }
@@ -290,6 +290,7 @@ def search_authorized_folder_files(
                 excerpt = "\n".join(f"{ln}: {lines[ln - 1]}" for ln in range(start, end + 1))
                 matches.append({
                     "path": path,
+                    "line": idx,
                     "start_line": start,
                     "end_line": end,
                     "excerpt": excerpt[:600],
