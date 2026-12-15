@@ -2119,5 +2119,7 @@ async def test_source_denial_gates_only_the_same_explicit_repository_in_one_batc
     if denied:
         skipped = json.loads(wires[1]["content"])
         assert skipped["error_code"] == code and not skipped["ok"] and not skipped["executed"]
+        assert "未发往设备" in skipped["message"]
+        assert "没有新源码证据" in skipped["recovery_hint"]
         assert result.steps[1].side_effect_level == "POLICY_GATE"
         assert result.steps[1].status == "error"

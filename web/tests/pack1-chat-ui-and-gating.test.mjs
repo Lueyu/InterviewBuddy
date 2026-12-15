@@ -360,6 +360,14 @@ test("local source denials in prose have readable labels, source examples stay v
   assert.equal(chatModel.presentReply("返回的错误码是 `"+id+"`。", [], false), "返回的错误码是 源码读取未授权。");
   assert.equal(chatModel.presentReply("访问被拒（"+id+"）", [], false), "访问被拒（源码读取未授权）");
   assert.equal(chatModel.presentReply("Error code: "+id, [], true), "Error code: source access not authorized");
+  for (const value of [id, "`"+id+"`"]) {
+    const row = "| 读取文件 | "+value+"：本机未授权 |\n";
+    assert.equal(chatModel.presentReply(row, [], false), "| 读取文件 | 源码读取未授权：本机未授权 |\n");
+  }
+  assert.equal(chatModel.presentReply("原因是 "+id+"。", [], false), "原因是 源码读取未授权。");
+  assert.equal(chatModel.presentReply("设备返回：`LOCAL_REPOSITORY_CONSENT_REQUIRED`", [], false), "设备返回：请在本机授权访问此仓库");
+  assert.equal(chatModel.presentReply("| **`LOCAL_ACTION_REQUIRED`** |", [], true), "| **action required on your device** |");
+  assert.equal(chatModel.presentReply("常量 `"+id+"` 的值", [], false), "常量 `"+id+"` 的值");
   const code = "枚举 `"+id+"` 的含义\n```text\n错误码是 "+id+"\n```";
   assert.equal(chatModel.presentReply(code, [], false), code);
 });

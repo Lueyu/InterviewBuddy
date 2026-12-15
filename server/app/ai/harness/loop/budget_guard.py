@@ -338,8 +338,8 @@ def check_non_visual_dispatch_gates(
             step_status="error", obs_status="error", error_code=code, on_step=on_step,
             payload={
                 "ok": False, "status": "error", "executed": False, "error_code": code,
-                "message": "同批请求已确认此仓库未获源码读取授权，本次未执行。没有获取新的源码证据。",
-                "recovery_hint": "请说明授权限制，等待用户在本机重新授权。不要改用其他命令重试。",
+                "message": "已跳过，未发往设备，不计入尝试或读取次数。同批的先前请求已确认此仓库未获授权。",
+                "recovery_hint": "没有新源码证据。请直接说明缺少本机读取授权及恢复方式，勿罗列工具、次数或错误码，不要再试其他命令。",
                 "ui_navigate": "/settings?tab=devices",
             },
         )
