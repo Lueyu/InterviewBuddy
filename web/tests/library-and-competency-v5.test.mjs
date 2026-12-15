@@ -147,10 +147,20 @@ test("Generated questions keep the real topic and authored tags but render reada
   assert.match(text, /单选/);
   assert.match(text, /填空/);
   assert.match(text, /trace_id/);
+  assert.doesNotMatch(text, /L\$/);
+  assert.equal(view.root.findAllByProps({ "aria-label": "难度 3 级" }).length, 2);
   assert.doesNotMatch(text, /ai_live|single_choice|mcq|agent-mcp-memory-rag|fill_blank|blank_\d/);
-  await act(async () => view.root.findAllByType("button").find(b => collectText(b).trim() === "参考讲解").props.onClick());
+  const origin = { isConnected: true, focus: t.mock.fn(), scrollIntoView: t.mock.fn() };
+  const oldFrame = globalThis.requestAnimationFrame;
+  globalThis.requestAnimationFrame = (callback) => callback(0);
+  t.after(() => { globalThis.requestAnimationFrame = oldFrame; });
+  await act(async () => view.root.findAllByType("button").find(b => collectText(b).trim() === "参考讲解")
+    .props.onClick({ currentTarget: origin }));
   const practice = view.root.findAllByType("a").find(a => collectText(a).includes("练习这个知识点"));
   assert.equal(new URL(practice.props.href, "http://localhost").searchParams.get("topic"), question.skill);
+  await act(async () => view.root.findAllByType("button").find(b => collectText(b).trim() === "关闭讲解").props.onClick());
+  assert.equal(origin.focus.mock.callCount(), 1);
+  assert.equal(origin.scrollIntoView.mock.calls[0].arguments[0].block, "center");
 });
 
 test("Questions renders question answers and rubrics via UnifiedProse", async (t) => {

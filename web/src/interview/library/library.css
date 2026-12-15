@@ -232,6 +232,12 @@
 .ial-page .ial-icon-button {
   padding: 4px;
 }
+@media (max-width: 768px), (pointer: coarse) {
+  .ial-page .ial-icon-button {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
 
 .ial-page .ial-list,
 .ial-page .ial-gap-list {

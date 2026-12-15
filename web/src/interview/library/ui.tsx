@@ -323,6 +323,22 @@ export function examLink(topic?: string) {
   return topic ? "/exam?" + new URLSearchParams({ topic }) : "/exam";
 }
 
+/** The detail panel follows the entire list. Return to the invoking row after it unmounts. */
+export function usePanelOrigin() {
+  const origin = useRef<HTMLButtonElement | null>(null);
+  function restore() {
+    const button = origin.current;
+    origin.current = null;
+    if (!button?.isConnected) return;
+    requestAnimationFrame(() => {
+      if (!button.isConnected) return;
+      button.focus({ preventScroll: true });
+      button.scrollIntoView({ block: "center", behavior: "instant" });
+    });
+  }
+  return { origin, restore };
+}
+
 export function reveal(element: HTMLElement | null) {
   if (!element) return;
   const bounds = element.getBoundingClientRect();

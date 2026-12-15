@@ -40,6 +40,7 @@ import {
   PageTitle,
   QueryState,
   reveal,
+  usePanelOrigin,
   Row,
   Search,
   type Items,
@@ -1371,6 +1372,7 @@ export function Materials({ initialTab = "notes" }: { initialTab?: "notes" | "po
   const parsedNoteId =
     noteParam && /^\d+$/.test(noteParam) ? Number.parseInt(noteParam, 10) : undefined;
   const opened = parsedNoteId;
+  const { origin, restore } = usePanelOrigin();
 
   useEffect(() => {
     if (urlRequestsPodcasts) setTab("podcasts");
@@ -1471,7 +1473,10 @@ export function Materials({ initialTab = "notes" }: { initialTab?: "notes" | "po
                   <button
                     className="ial-button"
                     aria-expanded={opened === note.id}
-                    onClick={() => setOpened(opened === note.id ? undefined : note.id)}
+                    onClick={(event) => {
+                      origin.current = event?.currentTarget;
+                      setOpened(opened === note.id ? undefined : note.id);
+                    }}
                   >
                     {opened === note.id ? "收起笔记" : "打开笔记"}
                   </button>
@@ -1483,7 +1488,10 @@ export function Materials({ initialTab = "notes" }: { initialTab?: "notes" | "po
                 id={opened}
                 key={opened}
                 onSaved={resource.reload}
-                onClose={() => setOpened(undefined)}
+                onClose={() => {
+                  setOpened(undefined);
+                  restore();
+                }}
               />
             )}
           </section>

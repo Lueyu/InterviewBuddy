@@ -379,7 +379,14 @@ test("Questions opens Mobile Multi-Dim Filter Sheet on <=768px", async () => {
     await act(async () => {
       trigger.props.onClick();
     });
-    assert.ok(view.root.findByProps({ "data-testid": "mobile-questions-filter-sheet" }));
+    const sheet = view.root.findByProps({ "data-testid": "mobile-questions-filter-sheet" });
+    assert.ok(sheet);
+    const option = (label) => sheet.findAllByType("button").find(b => b.children.join("") === label);
+    assert.equal(option("L4").props["aria-pressed"], false);
+    await act(async () => option("L4").props.onClick());
+    assert.equal(option("L4").props["aria-pressed"], true);
+    await act(async () => option("重置").props.onClick());
+    assert.equal(option("L4").props["aria-pressed"], false);
   } finally {
     env.cleanup();
   }

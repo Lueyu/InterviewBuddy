@@ -12,6 +12,7 @@ import {
   PageTitle,
   QueryState,
   reveal,
+  usePanelOrigin,
   Reference,
   Row,
   Search,
@@ -43,7 +44,8 @@ function generatedTopicLabels(items: Question[]) {
   const result = new Map<string, string>();
   for (const [topic, labels] of groups) {
     if (!authored.has(topic)) {
-      result.set(topic, labels.size === 1 ? [...labels][0] : topic.replace(/-/g, " · "));
+      const caption = [...labels].slice(0, 2).join("、");
+      result.set(topic, labels.size > 2 ? `${caption}等 ${labels.size} 个方向` : caption || topic.replace(/-/g, " · "));
     }
   }
   return result;
@@ -248,6 +250,7 @@ export default function Questions() {
   const [tag, setTag] = useState("");
   const [batchNotice, setBatchNotice] = useState("");
   const batch = useAction();
+  const { origin, restore } = usePanelOrigin();
   const [expanded, setExpanded] = useState<{ id: number; kind: "reference" | "edit" }>();
   const [favoriteError, setFavoriteError] = useState("");
   const key = workspaceStorageKey("interview-library-favorites");
@@ -291,6 +294,11 @@ export default function Questions() {
   const filtered = !!difficulty || scope === "favorites";
   const count = source.data && (!filtered ? source.data.total : rows.length);
   const countScope = filtered && !exactCount ? "（已加载范围）" : "";
+
+  function closeDetail() {
+    setExpanded(undefined);
+    restore();
+  }
 
   function toggleFavorite(code: string) {
     const next = favorites.includes(code)
@@ -364,18 +372,18 @@ export default function Questions() {
         <button
           className="ial-button"
           aria-expanded={expanded?.id === id && expanded.kind === "reference"}
-          onClick={() =>
-            setExpanded(
-              expanded?.id === id && expanded.kind === "reference"
-                ? undefined
-                : { id, kind: "reference" },
-            )
-          }
+          onClick={(event) => {
+            origin.current = event?.currentTarget;
+            setExpanded(expanded?.id === id && expanded.kind === "reference" ? undefined : { id, kind: "reference" });
+          }}
         >
           参考讲解
         </button>
         {editable && (
-          <button className="ial-button" onClick={() => setExpanded({ id, kind: "edit" })}>
+          <button className="ial-button" onClick={(event) => {
+            origin.current = event?.currentTarget;
+            setExpanded({ id, kind: "edit" });
+          }}>
             编辑
           </button>
         )}
@@ -565,7 +573,7 @@ export default function Questions() {
                 ]
                   .filter(Boolean)
                   .join(" · ")}
-                status={`${question.difficulty} / 5`}
+                status={<span aria-label={`难度 ${question.difficulty} 级`}>L{question.difficulty}</span>}
               >
                 {controls(question)}
               </Row>
@@ -576,7 +584,7 @@ export default function Questions() {
           <section className="ial-open" ref={reveal} aria-label={questionCaption(selected.title)}>
             <div className="ial-toolbar">
               <h3>{questionCaption(selected.title)}</h3>
-              <button className="ial-button" onClick={() => setExpanded(undefined)}>
+              <button className="ial-button" onClick={closeDetail}>
                 关闭讲解
               </button>
             </div>
@@ -594,10 +602,10 @@ export default function Questions() {
             key={selected.id}
             question={selected}
             onSaved={() => {
-              setExpanded(undefined);
+              closeDetail();
               source.reload();
             }}
-            onCancel={() => setExpanded(undefined)}
+            onCancel={closeDetail}
           />
         )}
         <div className="ial-footer">
@@ -615,7 +623,7 @@ export default function Questions() {
             </button>
           )}
           <ButtonLink to="/library/notes?import=1">导入题目</ButtonLink>
-          {(query || topic || difficulty || scope !== "all") && (
+          {(query || topic || difficulty || scope !== "all" || sort !== "default") && (
             <button
               className="ial-button"
               onClick={() => {
@@ -623,6 +631,7 @@ export default function Questions() {
                 setTopic("");
                 setDifficulty("");
                 setScope("all");
+                setSort("default");
                 setOffset(0);
                 setExpanded(undefined);
                 setSelection(undefined);
@@ -724,6 +733,7 @@ export default function Questions() {
             <div className="cp-m-filter-pills">
               <button
                 type="button"
+                aria-pressed={topic === ""}
                 className={`cp-m-preset-pill${topic === "" ? " is-active" : ""}`}
                 onClick={() => {
                   setTopic("");
@@ -741,6 +751,7 @@ export default function Questions() {
                 <button
                   key={value}
                   type="button"
+                  aria-pressed={topic === value}
                   className={`cp-m-preset-pill${topic === value ? " is-active" : ""}`}
                   onClick={() => {
                     setTopic(value);
@@ -758,6 +769,7 @@ export default function Questions() {
             <div className="cp-m-filter-pills">
               <button
                 type="button"
+                aria-pressed={difficulty === ""}
                 className={`cp-m-preset-pill${difficulty === "" ? " is-active" : ""}`}
                 onClick={() => {
                   setDifficulty("");
@@ -770,6 +782,7 @@ export default function Questions() {
                 <button
                   key={value}
                   type="button"
+                  aria-pressed={difficulty === String(value)}
                   className={`cp-m-preset-pill cp-tabular${difficulty === String(value) ? " is-active" : ""}`}
                   onClick={() => {
                     setDifficulty(String(value));
@@ -795,6 +808,7 @@ export default function Questions() {
                 <button
                   key={opt.id}
                   type="button"
+                  aria-pressed={sort === opt.id}
                   className={`cp-m-preset-pill${sort === opt.id ? " is-active" : ""}`}
                   onClick={() => {
                     setSort(opt.id);

@@ -13,6 +13,7 @@ import {
   PageTitle,
   QueryState,
   reveal,
+  usePanelOrigin,
   Row,
   Search,
   type Items,
@@ -300,6 +301,7 @@ export default function InterviewNotes() {
   const [actionFilter, setActionFilter] = useState("all");
   const [importOpen, setImportOpen] = useState(() => params.get("import") === "1");
   const [filteredOpen, setFilteredOpen] = useState(false);
+  const { origin, restore } = usePanelOrigin();
   const [selectedSet, setSelectedSet] = useState<InterviewSet>();
   const [toast, setToast] = useState("");
   const pending = useRef(new Set<string>());
@@ -564,7 +566,11 @@ export default function InterviewNotes() {
                   <button
                     type="button"
                     className="ial-button"
-                    onClick={() => setSelectedSet(paper)}
+                    aria-expanded={selectedSet === paper}
+                    onClick={(event) => {
+                      origin.current = event?.currentTarget;
+                      setSelectedSet(paper);
+                    }}
                   >
                     查看题集
                   </button>
@@ -579,7 +585,10 @@ export default function InterviewNotes() {
                   <button
                     type="button"
                     className="ial-button"
-                    onClick={() => setSelectedSet(undefined)}
+                    onClick={() => {
+                      setSelectedSet(undefined);
+                      restore();
+                    }}
                   >
                     关闭题集
                   </button>
