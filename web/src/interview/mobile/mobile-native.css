@@ -496,12 +496,6 @@
 .cp-m-week-day.is-active .cp-m-week-dot { background: #ffffff; }
 
 /* Mobile Filter Sheet Groups */
-.interview-app .ial-questions > .ial-toolbar {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 6px;
-}
-
 .cp-m-q-scope-pills {
   grid-column: 1 / -1;
   display: grid;
@@ -2127,6 +2121,11 @@
 
   .interview-app .ial-page .ial-panel {
     padding: clamp(8px, 2.6vw, 14px);
+  }
+
+  .interview-app .ial-questions > .ial-toolbar {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
   }
 
   .interview-app .ial-page .ial-panel > .ial-toolbar:first-child {

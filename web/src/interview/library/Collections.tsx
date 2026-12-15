@@ -470,39 +470,37 @@ export function Projects({
         title={repoScanEnabled ? "经历与项目库" : "商业案例与经历库"}
         intro={
           repoScanEnabled
-            ? "粘贴链接、经历文本或上传简历。导入代码仓库前，请先连接本机设备并授权该仓库。"
-            : "专为管理咨询与战略分析打造：支持 PPTX / PDF 直接解析与零落盘内存提取，自动沉淀案例维度与个人经历。"
+            ? "粘贴项目链接、经历文本或上传简历。"
+            : "粘贴已脱敏的咨询经历，或上传 PPTX、PDF 提取案例与个人经历。"
         }
-      />
+      >
+        {repoScanEnabled && <ButtonLink to="/settings?tab=devices">设备设置</ButtonLink>}
+      </PageTitle>
 
-      <section className="ial-panel cp-proj-ingest-panel" aria-label="AI 扫描与本地零落盘分析区">
+      <section className="ial-panel cp-proj-ingest-panel" aria-label="导入经历和项目">
         <div className="cp-proj-ingest-grid">
           {repoScanEnabled && ingestTab === "url" ? (
             <form className="cp-proj-url-box" onSubmit={handleUrlScan}>
               <div className="cp-proj-box-head">
-                <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-                  <h3>在线链接扫描</h3>
-                  <button
-                    type="button"
-                    className="ial-button"
-                    data-testid="project-switch-paste-tab"
-                    onClick={() => setIngestTab("paste")}
-                    style={{ fontSize: 12, padding: "2px 8px" }}
-                  >
-                    粘贴 LinkedIn / 招聘站经历
-                  </button>
-                </div>
-                <span className="cp-proj-hint-pill">GitHub · Gitee · GitLab · LinkedIn · 招聘站 · 作品集</span>
+                <h3>在线链接</h3>
+                <button
+                  type="button"
+                  className="ial-button"
+                  data-testid="project-switch-paste-tab"
+                  onClick={() => setIngestTab("paste")}
+                >
+                  改用粘贴经历
+                </button>
               </div>
               <p className="cp-proj-box-desc">
-                仓库由<Link to="/settings?tab=devices">配对的在线设备</Link>读取。作品集或简历若需登录，请粘贴经历或上传导出的 PDF。
+                GitHub、Gitee 等仓库由配对的在线设备读取。简历或作品集若需登录，请粘贴经历或上传 PDF。
               </p>
               <div className="cp-proj-url-row">
                 <input
                   type="url"
                   aria-label="项目或在线简历链接"
                   data-testid="project-url-input"
-                  placeholder="https://github.com/owner/repo · Gitee/GitLab · 作品集或在线简历 URL"
+                  placeholder="粘贴仓库、作品集或简历链接"
                   value={scanUrl}
                   disabled={scanAction.busy}
                   onChange={(event) => setScanUrl(event.target.value)}
@@ -521,15 +519,14 @@ export function Projects({
             <div className="cp-proj-url-box" data-testid="project-paste-box">
               <div className="cp-proj-box-head">
                 <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-                  <h3>{repoScanEnabled ? "粘贴经历文本导入" : "粘贴 Case / 咨询经历导入"}</h3>
+                  <h3>{repoScanEnabled ? "粘贴项目经历" : "粘贴咨询经历"}</h3>
                   {repoScanEnabled && (
                     <button
                       type="button"
                       className="ial-button"
                       data-testid="project-switch-url-tab"
                       onClick={() => setIngestTab("url")}
-                      style={{ fontSize: 12, padding: "2px 8px" }}
-                    >
+                      >
                       返回链接扫描
                     </button>
                   )}
@@ -550,8 +547,8 @@ export function Projects({
               </div>
               <p className="cp-proj-box-desc">
                 {repoScanEnabled
-                  ? "直接复制 LinkedIn、Boss直聘、猎聘、脉脉、拉勾、智联、前程无忧或简历中的项目段落，自动提取技术栈、量化指标并支持一次拆分多个项目。"
-                  : "直接粘贴已隐去客户实名的商业分析/咨询项目经历，自动提炼问题定义、假设树、关键发现与量化成果。"}
+                  ? "从招聘网站或简历复制项目经历，提取技术栈和量化成果。"
+                  : "请先隐去客户实名，再提取问题、假设和量化成果。"}
               </p>
               <textarea
                 rows={4}
@@ -559,23 +556,23 @@ export function Projects({
                 data-testid="project-paste-textarea"
                 placeholder={
                   repoScanEnabled
-                    ? "粘贴 1~6 段项目经历（例如：1. 智能客服 Agent 平台 ... 2. 实时风控网关 ...），至少 20 字"
-                    : "粘贴 1~6 段咨询 Case 或战略分析经历（例如：1. 某头部消费品客户A渠道盈利诊断 ...），至少 20 字"
+                    ? "粘贴 1 至 6 段项目经历，至少 20 字"
+                    : "粘贴 1 至 6 段咨询或战略分析经历，至少 20 字"
                 }
                 value={pasteText}
                 disabled={scanAction.busy}
                 onChange={(event) => setPasteText(event.target.value)}
-                style={{ width: "100%", padding: 8, borderRadius: 8, fontSize: 13 }}
+                className="cp-proj-paste-text"
               />
-              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, marginTop: 8, flexWrap: "wrap" }}>
-                <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12, color: "var(--cp-text-muted)" }}>
+              <div className="cp-proj-paste-actions">
+                <label>
                   <input
                     type="checkbox"
                     checked={pasteSplitMulti}
                     disabled={scanAction.busy}
                     onChange={(event) => setPasteSplitMulti(event.target.checked)}
                   />
-                  <span>自动识别并拆分为多个独立项目</span>
+                  <span>自动拆分项目</span>
                 </label>
                 <button
                   type="button"

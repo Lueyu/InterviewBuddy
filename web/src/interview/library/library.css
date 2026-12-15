@@ -4,7 +4,7 @@
   --ial-amber: var(--ia-sand, #fff0d8);
   width: min(100% - 44px, 984px);
   margin-inline: auto;
-  padding: 24px 0 36px;
+  padding: clamp(14px, 1.4vw, 22px) 0 36px;
   color: var(--ia-ink, #242638);
   font-size: 14px;
   min-width: 0;
@@ -17,7 +17,7 @@
   margin: 0;
 }
 .ial-page h1 {
-  font-size: clamp(24px, 4vw, 30px);
+  font-size: var(--cp-page-title-size, 1.375rem);
   line-height: 1.34;
   letter-spacing: -0.015em;
 }
@@ -45,7 +45,7 @@
   justify-content: space-between;
   align-items: center;
   gap: 14px;
-  margin: 2px 0 18px;
+  margin: 0 0 12px;
 }
 .ial-page .ial-head p {
   margin-top: 3px;
@@ -54,7 +54,7 @@
   display: inline-flex;
   align-items: center;
   gap: 3px;
-  margin-bottom: 20px;
+  margin-bottom: 8px;
   color: var(--ia-accent, #5145bd);
   text-decoration: none;
   font-size: 13px;
@@ -178,6 +178,43 @@
 .ial-page .ial-toolbar {
   margin-bottom: 10px;
 }
+/* The full filter bar is rendered only when the four selects are present. */
+.ial-questions {
+  container: questions / inline-size;
+}
+
+.ial-questions > .ial-toolbar:has(> select) {
+  display: grid;
+  grid-template-columns: minmax(0, 1.25fr) 7rem minmax(0, 1.45fr) 7rem 9rem auto auto;
+}
+.ial-questions > .ial-toolbar:has(> select) .ial-search {
+  min-width: 0;
+}
+.ial-questions > .ial-toolbar:has(> select) .ial-spacer {
+  display: none;
+}
+
+@container questions (max-width: 55rem) {
+  .ial-questions > .ial-toolbar:has(> select) {
+    grid-template-columns: minmax(0, 1.2fr) minmax(0, .85fr) minmax(0, 1.1fr) minmax(0, .85fr);
+  }
+  .ial-questions > .ial-toolbar:has(> select) .ial-spacer {
+    display: block;
+  }
+}
+
+@container questions (max-width: 37rem) {
+  .ial-questions > .ial-toolbar:has(> select) {
+    grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, 1fr);
+  }
+  .ial-questions > .ial-toolbar:has(> select) .ial-search {
+    grid-column: span 2;
+  }
+  .ial-questions > .ial-toolbar:has(> select) .ial-spacer {
+    display: none;
+  }
+}
+
 .ial-page .ial-panel > .ial-toolbar:first-child {
   padding-bottom: 11px;
   border-bottom: 1px solid var(--ia-line, #dedfeb);
@@ -585,9 +622,6 @@
     gap: 8px;
     margin-bottom: 10px;
   }
-  .ial-page .ial-head h1 {
-    font-size: 21px;
-  }
   .ial-page .ial-panel {
     padding: 12px;
     border-radius: 12px;
@@ -881,6 +915,11 @@
 /* Library 6-card balanced 3x2 grid, CTA contrast, badges & waveform preview */
 .interview-app .ial-page .ial-head {
   flex-wrap: wrap;
+}
+
+.interview-app .ial-page .ial-head:has(> .ial-button) > div {
+  flex: 1 1 10rem;
+  min-width: 0;
 }
 
 .interview-app .ial-page .ial-head > .ial-button {
@@ -1647,8 +1686,8 @@
 .interview-app .cp-proj-url-box {
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  padding: 16px;
+  gap: 9px;
+  padding: clamp(10px, 2vw, 16px);
   border-radius: var(--cp-radius-md);
   border: 1px solid var(--cp-border-default);
   background: var(--cp-bg-well);
@@ -1660,16 +1699,6 @@
   justify-content: space-between;
   gap: 8px;
   flex-wrap: wrap;
-}
-
-.interview-app .cp-proj-hint-pill {
-  padding: 2px 8px;
-  border-radius: var(--cp-radius-full);
-  font-size: 11px;
-  font-weight: 600;
-  background: var(--cp-bg-elevated);
-  color: var(--cp-text-secondary);
-  border: 1px solid var(--cp-border-subtle);
 }
 
 .interview-app .cp-proj-box-desc {
@@ -1699,8 +1728,44 @@
   }
 }
 
-.interview-app .cp-proj-url-row input {
+.interview-app .cp-proj-url-row .ial-button {
+  flex: none;
+}
+
+.interview-app .cp-proj-paste-actions,
+.interview-app .cp-proj-paste-actions label {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+
+.interview-app .cp-proj-paste-actions label {
+  min-height: 44px;
+  font-size: .8125rem;
+  color: var(--cp-text-secondary);
+  cursor: pointer;
+}
+
+.interview-app .cp-proj-paste-actions input {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+}
+
+.interview-app .cp-proj-paste-text {
+  width: 100%;
+  line-height: 1.5;
+  resize: vertical;
+}
+
+.interview-app .cp-proj-url-row input,
+.interview-app .cp-proj-url-box select,
+.interview-app .cp-proj-paste-text {
+  font-family: inherit;
   flex: 1 1 auto;
+  max-width: 100%;
   min-width: 0;
   padding: 8px 11px;
   border-radius: var(--cp-radius-sm);
@@ -2604,4 +2669,49 @@
   font-family: var(--cp-font-mono);
   font-size: 10.5px;
   font-weight: 600;
+}
+
+@media (min-width: 769px) {
+  .ial-page:has(> .ial-back) {
+    padding-top: 6px;
+  }
+
+  .ial-page .ial-head > div {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0 10px;
+    min-width: 0;
+  }
+
+  .ial-page .ial-head p {
+    font-size: .9375em;
+    line-height: 1.5;
+  }
+}
+
+@media (pointer: coarse), (max-width: 768px) {
+  .interview-app .ial-page :is(.ial-back, .ial-button, .cp-segment-tab, .cp-filter-pill, .ib-v5-btn),
+  .interview-app .ial-page .ial-toolbar > button {
+    min-height: 44px;
+    min-width: 44px;
+  }
+  .interview-app .ial-page :is(.ial-form, .ial-toolbar, .ial-version, .cp-proj-url-box, .ial-search) :is(input:not([type="checkbox"], [type="radio"]), select, textarea),
+  .interview-app .ial-page :is(.cp-kb-search-input, .ib-v5-input, .cp-ltm-create-form select) {
+    min-height: 44px;
+    max-width: 100%;
+    font-size: 1rem;
+  }
+  .interview-app .ial-page .ial-search {
+    min-width: 0;
+    min-height: 44px;
+  }
+  .interview-app .ial-page .cp-proj-recovery a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+  .interview-app .ial-page .ial-back {
+    margin-bottom: 0;
+  }
 }
