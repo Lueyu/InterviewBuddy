@@ -5,10 +5,10 @@ imports and zero environment-profile branching. Never mutates evidence tables.
 """
 from __future__ import annotations
 
+import sys
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
-import sys
 from typing import Any, Literal
 from uuid import uuid4
 
@@ -21,15 +21,26 @@ from app.ai.harness.policy import PolicyEngine, PolicyTarget
 from app.ai.llm.billing import BillingScope
 from app.ai.llm.workspace_resolver import build_generation_provenance, resolve_workspace_llm_adapter
 from app.ai.memory.long_term.conflict import detect_conflicting_active_memory
+from app.ai.memory.long_term.dream_assessment import recent_gaps
 from app.ai.memory.long_term.dream_batch import apply_batch_and_audit as _apply_batch_and_audit
 from app.ai.memory.long_term.dream_induction import (
-    AGENT_MD_EXTERNAL_HEADER, AGENT_MD_INTERNAL_HEADER, AGENT_MD_MAX_CHARS, AGENT_MD_MAX_ENTRIES_PER_SECTION,
-    AGENT_MD_PATH, build_degraded_dream_drafts, induce_agent_md_default, synthesize_dream_drafts_default,
+    AGENT_MD_EXTERNAL_HEADER,
+    AGENT_MD_INTERNAL_HEADER,
+    AGENT_MD_MAX_CHARS,
+    AGENT_MD_MAX_ENTRIES_PER_SECTION,
+    AGENT_MD_PATH,
+    build_degraded_dream_drafts,
+    induce_agent_md_default,
+    synthesize_dream_drafts_default,
 )
-from app.ai.memory.long_term.nli_resolver import find_similar_active_memories_pgvector, normalize_memory_text, resolve_memory_conflict_nli
+from app.ai.memory.long_term.nli_resolver import (
+    find_similar_active_memories_pgvector,
+    normalize_memory_text,
+    resolve_memory_conflict_nli,
+)
 from app.ai.memory.long_term.taxonomy import AUTONOMOUS_WRITABLE_TYPES, is_expired, is_user_authoritative_source
 from app.ai.telemetry.tracing import emit_event
-from app.models import AppSetting, Evidence, Exam, ExamAnswer, ExamQuestion, KnowledgeLink, LearningTask, MemoryItem, StudyMessage, StudySession, Workspace
+from app.models import AppSetting, Exam, KnowledgeLink, LearningTask, MemoryItem, StudyMessage, StudySession, Workspace
 from app.platform.auth.secret_storage import SecretStorageError, open_setting
 from app.platform.runtime.profile import get_profile_defaults
 from app.platform.runtime.spend_fuse import is_spend_fuse_tripped
@@ -263,49 +274,36 @@ async def _phase1_consolidate_and_link(
 
 
 async def _phase2_extract_weak_spots(session: AsyncSession, workspace: Workspace, *, date_shanghai: str) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    """Phase 2: Read completed exams & negative evidence to build memory + RETEST proposals."""
-    weak_spots: list[dict[str, Any]] = [
-        {"title": ev.title[:160], "detail": (ev.detail or ev.title)[:240], "skill_id": ev.skill_id, "evidence_id": ev.id, "evidence_ref": ev.short_code, "source_exam_id": None}
-        for ev in (await session.scalars(select(Evidence).where(Evidence.workspace_id == workspace.id, Evidence.support < 0).order_by(Evidence.id.desc()).limit(4))).all()
-    ]
-    if len(weak_spots) < 4:
-        for ex in (await session.scalars(select(Exam).where(Exam.workspace_id == workspace.id, Exam.status == Exam.STATUS_COMPLETED).order_by(Exam.id.desc()).limit(3))).all():
-            for eq in (await session.scalars(select(ExamQuestion).where(ExamQuestion.exam_id == ex.id).limit(6))).all():
-                ans = await session.scalar(select(ExamAnswer).where(ExamAnswer.exam_question_id == eq.id))
-                if ans is not None and ans.verdict in ("WRONG", "PARTIAL"):
-                    fb = ans.feedback if isinstance(ans.feedback, Mapping) else {}
-                    label = str((fb.get("missed_points") or [f"第 {eq.order_no} 题薄弱项"])[0])
-                    weak_spots.append({
-                        "title": label[:160], "detail": str(fb.get("advice") or label)[:240],
-                        "skill_id": getattr(eq.question, "skill_id", None) if getattr(eq, "question", None) else None,
-                        "evidence_id": None, "evidence_ref": f"exam:{ex.id}:q{eq.order_no}", "source_exam_id": ex.id,
-                    })
-                    if len(weak_spots) >= 4:
-                        break
-            if len(weak_spots) >= 4:
-                break
+    """Only use assessed answers with an identifiable missed criterion."""
+    weak_spots = await recent_gaps(session, workspace.id)
+    if not weak_spots:
+        return [], []
 
     existing_norms = {normalize_memory_text(c) for c in (await session.scalars(select(MemoryItem.content).where(MemoryItem.workspace_id == workspace.id, MemoryItem.status == MemoryItem.STATUS_ACTIVE))).all()}
     due_dt = (datetime.fromisoformat(date_shanghai).date() + timedelta(days=1)).isoformat()
     scheduled = set(await session.scalars(select(LearningTask.why_ref).where(
         LearningTask.workspace_id == workspace.id, LearningTask.kind == LearningTask.KIND_RETEST,
         LearningTask.due_date == datetime.fromisoformat(due_dt).date(),
-    ))) if weak_spots else set()
+    )))
     proposals, seen_titles = [], set()
     for spot in weak_spots[:3]:
         if (title := spot["title"]) in seen_titles:
             continue
         seen_titles.add(title)
-        mem_content = f"薄弱信号：{title} — {spot['detail']}"[:240]
+        mem_content = f"作答观察 · {title} — {spot['detail']}"
+        origin = {"source_exam_id": spot["source_exam_id"], "source_exam_question_id": spot["source_exam_question_id"],
+                  "source_evidence_id": spot["evidence_id"], "source_criterion": spot["source_criterion"],
+                  "observation": spot["observation"]}
         if normalize_memory_text(mem_content) not in existing_norms:
-            proposals.append({"kind": "memory_candidate", "action": "create_memory", "mtype": "KnowledgeGapSignal", "tier": MemoryItem.TIER_LONG_TERM, "content": mem_content, "source": "AI_AUTO", "source_ref": f"dream:{date_shanghai}", "reason": "Dreaming 夜间从评测与证据中提炼的薄弱点"})
+            proposals.append({**origin, "kind": "memory_candidate", "action": "create_memory", "mtype": "KnowledgeGapSignal",
+                              "tier": MemoryItem.TIER_LONG_TERM, "content": mem_content, "source": "AI_AUTO",
+                              "source_ref": spot["evidence_ref"], "reason": "仅记录这次测评中的具体失分项"})
         if str(spot["evidence_ref"])[:64] in scheduled:
             continue
         proposals.append({
-            "kind": "plan_task", "action": "create_retest_task", "task_kind": LearningTask.KIND_RETEST, "title": f"复测：{title}"[:160],
-            "skill_id": spot.get("skill_id"), "why": f"复查上次作答中的缺失项：{title}",
-            "why_ref": str(spot["evidence_ref"])[:64], "source_exam_id": spot.get("source_exam_id"), "source_evidence_id": spot.get("evidence_id"),
-            "due_date": due_dt, "est_minutes": 15,
+            **origin, "kind": "plan_task", "action": "create_retest_task", "task_kind": LearningTask.KIND_RETEST,
+            "title": f"复测：{title}", "skill_id": spot["skill_id"], "why": f"上次作答中，{spot['detail']}",
+            "why_ref": str(spot["evidence_ref"])[:64], "due_date": due_dt, "est_minutes": 15,
         })
     return weak_spots, proposals
 

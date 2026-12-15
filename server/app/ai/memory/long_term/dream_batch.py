@@ -10,6 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.memory.long_term.consolidator import apply_autonomous_memory_write, lock_project_memories
+from app.ai.memory.long_term.dream_assessment import recent_gaps
 from app.ai.memory.long_term.taxonomy import AUTONOMOUS_WRITABLE_TYPES, is_expired
 from app.models import Evidence, Exam, LearningTask, MemoryItem
 
@@ -97,6 +98,8 @@ async def _schedule_retest(session, workspace_id, prop) -> dict | None:
         workspace_id=workspace_id, skill_id=prop.get("skill_id"), title=str(prop["title"])[:160],
         kind=LearningTask.KIND_RETEST, why=str(prop.get("why") or ""), why_ref=why_ref,
         source_exam_id=prop.get("source_exam_id"), source_evidence_id=prop.get("source_evidence_id"),
+        source_exam_question_id=prop.get("source_exam_question_id"), source_criterion=prop.get("source_criterion"),
+        content={"observation": prop["observation"]} if prop.get("observation") else {},
         due_date=due_date, est_minutes=int(prop.get("est_minutes") or 15), status=LearningTask.STATUS_PENDING,
     )
     session.add(task)
@@ -115,6 +118,17 @@ async def apply_batch_and_audit(
         "create_memory": _create_observation, "create_retest_task": _schedule_retest,
     }
     await lock_project_memories(session, ctx.workspace_id)
+    linked = [p for p in proposals if p.get("source_exam_question_id") is not None]
+    if linked:
+        latest = {s["source_exam_question_id"]: s for s in await recent_gaps(session, ctx.workspace_id)}
+        for item in linked:
+            spot = latest.get(item["source_exam_question_id"])
+            if (not spot or item.get("source_exam_id") != spot["source_exam_id"]
+                    or item.get("source_evidence_id") != spot["evidence_id"]
+                    or item.get("source_criterion") != spot["source_criterion"]
+                    or item.get("observation") != spot["observation"]
+                    or spot["detail"] not in str(item.get("content") or item.get("why") or "")):
+                raise _conflict()
     async with session.begin_nested():
         steps = []
         for prop in proposals:
