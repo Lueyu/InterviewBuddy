@@ -935,15 +935,52 @@
   .interview-app .ia-chat-assistant .cp-prose-table-wrap {
     border-radius: 6px;
     box-shadow: none;
+    scroll-padding-inline-start: min(7.5em, 32vw);
+    /* The local layer covers the scroll hint at the end of the table. */
+    background:
+      linear-gradient(to left, var(--cp-bg-elevated) 46%, transparent) right center / 26px 100% no-repeat local,
+      linear-gradient(to left, var(--cp-border-default), transparent) right center / 12px 100% no-repeat scroll var(--cp-bg-elevated);
   }
 
   .interview-app .ia-chat-assistant .cp-prose-table thead th {
     font-weight: 500;
     background: var(--bg-canvas);
+    text-wrap: balance;
   }
 
   .interview-app .ia-chat .cp-prose-table :is(th, td) {
-    padding: 4px 6px;
+    min-width: 5.3em;
+    max-width: 52vw;
+    padding: 4px 3px;
+    white-space: normal;
+    overflow-wrap: break-word;
+  }
+
+  .interview-app .ia-chat .cp-prose-table :is(th, td) code {
+    margin: 0;
+    padding: 0 1px;
+    font-size: .92em;
+  }
+
+  .interview-app .ia-chat .cp-prose-table :is(th, td) + :is(th, td) {
+    box-shadow: inset 1px 0 var(--cp-border-subtle);
+  }
+
+  .interview-app .ia-chat .cp-prose-table :is(th, td):first-child:nth-last-child(n+3) {
+    position: sticky;
+    inset-inline-start: 0;
+    z-index: 1;
+    max-width: min(7.5em, 32vw);
+    overflow-wrap: anywhere;
+    background: var(--bg-canvas);
+    box-shadow: inset -1px 0 var(--cp-border-default);
+  }
+
+  @media (max-width: 379px) {
+    .interview-app .ia-chat .cp-prose-table :is(th, td) {
+      padding-inline: 5px;
+      min-width: min(7.2em, 31vw);
+    }
   }
 
   .interview-app .ia-chat .cp-prose-table td:first-child:nth-last-child(2) {

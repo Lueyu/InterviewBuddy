@@ -489,6 +489,18 @@ test("mobile-native.css enforces anti-zoom 16px inputs, >=44px touch targets, 56
   assert.match(css, /\.podcast-mini\s*\{[^}]*height:\s*56px;/, "Must dock global mini podcast bar at 56px above bottom tab bar");
 });
 
+test("wide chat tables scroll locally with an opaque, bounded row heading", async () => {
+  const css = await readFile(MOBILE_CSS_PATH, "utf8");
+  const prose = await readFile(new URL("../src/interview/kit/unifiedProse.css", import.meta.url), "utf8");
+  assert.match(prose, /\.cp-prose-table-wrap\s*\{[^}]*overflow-x:\s*auto/);
+  const heading = css.match(/\.cp-prose-table [^{]*:first-child:nth-last-child\(n\+3\)\s*\{([^}]+)\}/)?.[1] ?? "";
+  assert.match(heading, /position:\s*sticky/);
+  assert.match(heading, /inset-inline-start:\s*0/);
+  assert.match(heading, /max-width:\s*min\([^)]*vw\)/);
+  assert.match(heading, /background:\s*var\(--bg-canvas\)/);
+  assert.match(css, /\.cp-prose-table [^{]*code\s*\{[^}]*font-size:\s*\.92em/);
+});
+
 test("mobile deck and public carousel keep their tiny visual dots inside stable touch targets", async () => {
   const css = await readFile(new URL("../src/interview/mobile/mobile-native.css", import.meta.url), "utf8");
   const home = await readFile(new URL("../src/public/public.css", import.meta.url), "utf8");
