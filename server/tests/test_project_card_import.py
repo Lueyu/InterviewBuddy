@@ -183,7 +183,8 @@ async def test_refresh_preserves_deep_card_attribution_and_retires_missing_claim
     await db_session.flush()
     deep = _make_valid_card()
     fast = {**deep, "phase": "fast", "summary": "Fast only", "decisions": [], "weak_points": []}
-    original = await import_project_card(db_session, ws, fast, project=project)
+    original = await import_project_card(db_session, ws, {**fast, "weak_points": deep["weak_points"]}, project=project)
+    assert original["imported_memories_count"] == 1
     enriched = await import_project_card(db_session, ws, deep)
     assert enriched["project_id"] == original["project_id"] == project.id
     assert project.meta["kind"] == "github" and project.meta["latest_card_phase"] == "deep"

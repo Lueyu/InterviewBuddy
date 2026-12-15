@@ -84,7 +84,9 @@ async def _sync_card_memories(
         title = dec.get("title") or f"Decision {idx + 1}"
         rationale = dec.get("rationale") or ""
         entries.append((f"decision_{idx}", "ProjectDecision", f"[{card_dict['repo']['name']}] {title}: {rationale}".strip()))
-    for idx, wp in enumerate(card_dict.get("weak_points") or ()):
+    # Fast cards contain file and symbol prompts, not independently established issues.
+    issues = card_dict.get("weak_points") if card_dict.get("phase") == "deep" else ()
+    for idx, wp in enumerate(issues or ()):
         claim = wp.get("claim") or ""
         if claim:
             entries.append((f"weak_{idx}", "ProjectIssue", f"[{card_dict['repo']['name']}] {claim}".strip()))
