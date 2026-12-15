@@ -279,11 +279,15 @@ async def _phase2_extract_weak_spots(session: AsyncSession, workspace: Workspace
     if not weak_spots:
         return [], []
 
-    existing_norms = {normalize_memory_text(c) for c in (await session.scalars(select(MemoryItem.content).where(MemoryItem.workspace_id == workspace.id, MemoryItem.status == MemoryItem.STATUS_ACTIVE))).all()}
+    prior = await session.scalars(select(MemoryItem.content).where(
+        MemoryItem.workspace_id == workspace.id, MemoryItem.status == MemoryItem.STATUS_ACTIVE,
+        MemoryItem.mtype == "KnowledgeGapSignal",
+    ))
+    existing_norms = {normalize_memory_text(c) for c in prior}
     due_dt = (datetime.fromisoformat(date_shanghai).date() + timedelta(days=1)).isoformat()
     scheduled = set(await session.scalars(select(LearningTask.why_ref).where(
         LearningTask.workspace_id == workspace.id, LearningTask.kind == LearningTask.KIND_RETEST,
-        LearningTask.due_date == datetime.fromisoformat(due_dt).date(),
+        LearningTask.why_ref.in_([s["evidence_ref"] for s in weak_spots]),
     )))
     proposals, seen_titles = [], set()
     for spot in weak_spots[:3]:
@@ -302,7 +306,7 @@ async def _phase2_extract_weak_spots(session: AsyncSession, workspace: Workspace
             continue
         proposals.append({
             **origin, "kind": "plan_task", "action": "create_retest_task", "task_kind": LearningTask.KIND_RETEST,
-            "title": f"复测：{title}", "skill_id": spot["skill_id"], "why": f"上次作答中，{spot['detail']}",
+            "title": f"复测：{title}", "skill_id": spot["skill_id"], "why": f"上次作答记录 · {spot['detail']}",
             "why_ref": str(spot["evidence_ref"])[:64], "due_date": due_dt, "est_minutes": 15,
         })
     return weak_spots, proposals

@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import contains_eager
 
 from app.ai.eval.answer_gaps import criterion_observation, missed_criteria, point_title
-from app.models import Evidence, Exam, ExamAnswer, ExamQuestion, Question
+from app.models import Evidence, Exam, ExamAnswer, ExamQuestion, MemoryItem, Question
 
 
 def _credible(eq: ExamQuestion, evidence: Evidence | None) -> bool:
@@ -102,6 +102,12 @@ async def recent_gaps(session: AsyncSession, workspace_id: int) -> list[dict]:
         seen.add(key)
         if eq.answer.verdict in ("WRONG", "PARTIAL") and (spot := _review(eq, ev)):
             gaps.append(spot)
-        if len(gaps) >= 4:
-            break
-    return gaps
+    if not gaps:
+        return []
+    # Undo and explicit dismissal must also outlive the next automatic consolidation.
+    withdrawn = set(await session.scalars(select(MemoryItem.source_ref).where(
+        MemoryItem.workspace_id == workspace_id, MemoryItem.mtype == "KnowledgeGapSignal",
+        MemoryItem.status.in_((MemoryItem.STATUS_DISMISSED, MemoryItem.STATUS_SUPERSEDED)),
+        MemoryItem.source_ref.in_([s["evidence_ref"] for s in gaps]),
+    )))
+    return [s for s in gaps if s["evidence_ref"] not in withdrawn][:4]

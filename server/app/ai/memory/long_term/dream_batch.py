@@ -91,7 +91,7 @@ async def _schedule_retest(session, workspace_id, prop) -> dict | None:
     due_date = date.fromisoformat(prop["due_date"])
     if await session.scalar(select(LearningTask.id).where(
         LearningTask.workspace_id == workspace_id, LearningTask.kind == LearningTask.KIND_RETEST,
-        LearningTask.why_ref == why_ref, LearningTask.due_date == due_date,
+        LearningTask.why_ref == why_ref,
     ).limit(1)):
         return None
     task = LearningTask(

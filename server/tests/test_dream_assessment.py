@@ -119,3 +119,34 @@ async def test_newer_correct_attempt_suppresses_earlier_gap_for_same_question(db
     second.answer.verdict = "CORRECT"
     await db_session.flush()
     assert await _review(db_session, test_workspace) == ([], [])
+
+
+@pytest.mark.asyncio
+async def test_retracted_observation_cannot_be_regenerated_or_replayed(db_session, test_workspace):
+    from fastapi import HTTPException
+
+    from app.ai.harness.tools.registry import AgentToolContext
+    from app.domains.config_control.audit import undo_config_audit
+
+    await _seed(db_session, test_workspace)
+    _, batch = await _review(db_session, test_workspace)
+    ctx = AgentToolContext(workspace_id=test_workspace.id)
+
+    async def apply():
+        return await dreaming._apply_batch_and_audit(
+            db_session, ctx, batch, risk_tier="T1", summary="整理", target_ref="review", run_id="day1",
+        )
+
+    audit, count = await apply()
+    assert count == 2
+    _, next_day = await dreaming._phase2_extract_weak_spots(db_session, test_workspace, date_shanghai="2026-12-16")
+    assert next_day == []
+    await undo_config_audit(db_session, test_workspace, audit, is_owner=True)
+    assert await _review(db_session, test_workspace) == ([], [])
+    with pytest.raises(HTTPException) as reason:
+        await apply()
+    assert reason.value.status_code == 409
+    # A different attempt with its own source is still reviewable.
+    _, eq, _ = await _seed(db_session, test_workspace)
+    gaps, fresh = await _review(db_session, test_workspace)
+    assert len(gaps) == 1 and gaps[0]["source_exam_question_id"] == eq.id and len(fresh) == 2

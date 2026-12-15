@@ -229,7 +229,9 @@ def build_degraded_dream_drafts(
             "title": f"{date_shanghai} 测评回顾",
             "topic": topics[:120],
             "estimated_minutes": 1,
-            "script_text": "[离线整理] " + "。".join(str(s.get("detail") or s["title"])[:180] for s in spots),
+            "script_text": "[离线整理] " + " ".join(
+                f"{s['title']}，{str(s.get('detail') or s['title'])[:180].rstrip('。')}。" for s in spots
+            ),
         },
         "draft_status": "offline_recap", "tokens_used": 0, "used_llm": False,
     }
