@@ -346,19 +346,6 @@ function encodeUtf8Base64(text: string): string {
 
 export type LocalByokKind = "llm" | "tts" | "asr" | "catalogue";
 
-// Older sessions stored a bare name or provider::name. Never guess the
-// provider when two verified accounts offer the same model.
-export function matchingModels<T extends { id?: string; model_id?: string; provider_id?: string; model: string }>(
-  models: readonly T[], reference?: string | null,
-): T[] {
-  const target = reference?.trim();
-  if (!target) return [];
-  const exact = models.find(m => (m.model_id ?? m.id) === target);
-  if (exact) return [exact];
-  if (/^(?:local|edge|server)::/.test(target)) return [];
-  return models.filter(m => m.model === target || (m.provider_id && `${m.provider_id}::${m.model}` === target));
-}
-
 export function encodeLocalByokHeader(
   kinds: readonly LocalByokKind[] = ["llm", "tts", "asr"],
   requestedModel?: string,
@@ -373,11 +360,10 @@ export function encodeLocalByokHeader(
     const verifiedModels = vault.extra_models.filter((m) =>
       m.verified !== false && m.model_id !== primary?.model_id && m.model_id !== fast?.model_id,
     );
-    const choices = [primary, fast?.model_id !== primary?.model_id ? fast : null, ...verifiedModels]
-      .filter((m): m is LocalLlmConfig => m != null);
-    const matches = matchingModels(choices, requestedModel);
-    const selected = requestedModel ? matches[0] : primary;
-    if (matches.length > 1 || (!selected && requestedModel?.startsWith("local::"))) {
+    const selected = requestedModel
+      ? [primary, fast, ...verifiedModels].find(m => m?.model_id === requestedModel)
+      : primary;
+    if (!selected && requestedModel?.startsWith("local::")) {
       throw new Error(getLocale() === "en"
         ? "That browser model is unavailable. Choose a verified model before sending."
         : "所选的浏览器模型不可用，请重新选择已验证的模型。");

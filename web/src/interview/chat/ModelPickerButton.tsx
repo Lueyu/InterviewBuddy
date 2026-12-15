@@ -5,7 +5,7 @@ import { AlertTriangle, Check, ChevronDown, Cpu, X } from "lucide-react";
 import { workspaceStorageKey } from "../../api/client";
 import { useAppQuery, useOptionalQueryClient } from "../../query/client";
 import { settingsModelsQuery } from "../../query/keys";
-import { matchingModels, subscribeLocalByok } from "../settings/localByokVault";
+import { subscribeLocalByok } from "../settings/localByokVault";
 import { useLocale } from "../../i18n";
 import type { ModelCapabilities, ModelOption } from "./model";
 
@@ -232,8 +232,14 @@ export function ModelPickerButton({
     }
 
     const savedId = storageKey ? readStoredModel(storageKey) : draftModelRef.current;
+    // Resolve legacy references here, where both server and browser models
+    // are visible. An exact registry ID takes precedence over any alias.
     const findModel = (target?: string | null) => {
-      const matches = matchingModels(models, target);
+      if (!target) return;
+      const exact = models.find(m => m.id === target);
+      if (exact || /^(?:local|edge|server)::/.test(target)) return exact;
+      const matches = models.filter(m =>
+        m.model === target || (m.provider_id && `${m.provider_id}::${m.model}` === target));
       return matches.length === 1 ? matches[0] : undefined;
     };
     const history = findModel(sessionModelId);

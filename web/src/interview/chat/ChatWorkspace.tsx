@@ -520,7 +520,23 @@ function Conversation({
   const [contextAttachments, setContextAttachments] = useState<ContextAttachment[]>([]);
   const [unpinnedHistory, setUnpinnedHistory] = useState<ContextAttachment[]>([]);
   const [selectedModel, setSelectedModel] = useState<ModelOption | null>(null);
-  const sessionModelId = session?.id === sessionId ? session?.context?.active_model_id?.trim() : undefined;
+  const lastMessage = messages[messages.length - 1];
+  const previousReplyModel = lastMessage?.status === "interrupted" || lastMessage?.status === "failed"
+    ? lastMessage.model_id?.trim() : undefined;
+  const sessionModelId = session?.id === sessionId
+    ? session?.context?.active_model_id?.trim() || previousReplyModel : undefined;
+
+  function requestModelId(choice?: string, previous?: string | null) {
+    if (choice) return choice;
+    const history = previous?.trim() || sessionModelId;
+    if (history && !/^(?:local|edge)::/.test(history)) {
+      throw new Error(label(
+        "请在输入框旁确认这次对话使用的模型，再试一次。",
+        "Confirm the model next to the message box, then try again.",
+      ));
+    }
+    return history;
+  }
   const heroStage: HeroStageSummary = useMemo(() => {
     const raw = heroQuery.data;
     if (!raw) {
@@ -1277,7 +1293,7 @@ function Conversation({
       };
     } = {},
   ) {
-    const effectiveModelId = details.modelId ?? selectedModel?.id ?? sessionModelId;
+    const effectiveModelId = requestModelId(details.modelId ?? selectedModel?.id);
     const body = {
       content,
       agent_role: role,
@@ -2017,8 +2033,6 @@ function Conversation({
 
   async function changeReply(message: Message, operation: "interrupt" | "retry") {
     if (!sessionId) return;
-    // A history row can be actionable before the model catalogue arrives.
-    const retryModelId = selectedModel?.id || message.model_id?.trim() || sessionModelId;
     liveTurn.current = operation === "retry"
       ? { sessionId, requestId: message.request_id, afterAttempt: message.attempt }
       : undefined;
@@ -2028,6 +2042,7 @@ function Conversation({
       });
     } catch { /* best-effort */ }
     await perform(async () => {
+      const retryModelId = operation === "retry" ? requestModelId(selectedModel?.id, message.model_id) : undefined;
       await api.post(
         sessionPath(sessionId) +
           "/messages/" +
@@ -2035,7 +2050,7 @@ function Conversation({
           "/" +
           operation +
           (operation === "interrupt" ? "?expected_attempt=" + message.attempt : ""),
-        operation === "retry" && retryModelId ? { model_id: retryModelId } : undefined,
+        retryModelId ? { model_id: retryModelId } : undefined,
       );
       await moveTo(sessionId);
     });

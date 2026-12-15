@@ -22,7 +22,7 @@ test('history retry and follow-up keep their model while the catalogue is loadin
         context: { active_model_id: 'gateway::history' }, messages: [
           { id: 1, role: 'user', request_id: 'q', content: '上次的问题', status: 'completed', attempt: 1 },
           { id: 2, role: 'assistant', request_id: 'q', content: '', status: 'interrupted', attempt: 1,
-            model_id: 'gateway::interrupted' },
+            model_id: 'edge::device::interrupted' },
         ] });
     }
     if (path.endsWith('/messages/2/retry') || path.endsWith('/messages')) {
@@ -39,8 +39,14 @@ test('history retry and follow-up keep their model while the catalogue is loadin
     const retry = view.root.findAllByType('button').find(b => b.children.includes(t('interview.message.retry')));
     assert.ok(retry && !retry.props.disabled);
     await act(async () => { retry.props.onClick(); });
-    assert.deepEqual(sent[0], ['retry', 'gateway::interrupted']);
+    assert.deepEqual(sent[0], ['retry', 'edge::device::interrupted']);
     await act(async () => view.root.findByProps({ 'aria-label': '聊天输入' }).props.onChange({ target: { value: '继续讲' } }));
+    await act(async () => { await view.root.findByProps({ className: 'ia-chat-composer-box' }).props.onSubmit({ preventDefault() {} }); });
+    assert.equal(sent.length, 1, 'a legacy reference needs the complete catalogue first');
+    await act(async () => finish(Response.json({ models: [
+      { id: 'local::gateway::history', model: 'history', provider_id: 'gateway' },
+      { id: 'gateway::history', model: 'history', provider_id: 'gateway' },
+    ] })));
     await act(async () => { await view.root.findByProps({ className: 'ia-chat-composer-box' }).props.onSubmit({ preventDefault() {} }); });
     assert.deepEqual(sent[1], ['messages', 'gateway::history']);
   } finally {

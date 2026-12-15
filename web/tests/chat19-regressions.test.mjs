@@ -146,6 +146,8 @@ test("history only restores unique model references, never the first of multiple
   const models = ["a", "b"].map(provider_id => ({
     id: "local::" + provider_id + "::shared", model: "shared", provider_id, has_key: true,
   }));
+  models.push({ id: "a::shared", model: "shared", provider_id: "a", has_key: true });
+  models.push({ id: "local::a::unique", model: "unique", provider_id: "a", has_key: true });
   globalThis.fetch = async () => Response.json({ models, default_model_id: models[0].id });
   let view;
   let picked = null;
@@ -155,6 +157,10 @@ test("history only restores unique model references, never the first of multiple
   try {
     await act(async () => { view = create(render("b::shared")); });
     assert.equal(picked?.id, models[1].id);
+    await act(async () => view.update(render("a::shared")));
+    assert.equal(picked?.id, "a::shared");
+    await act(async () => view.update(render("unique")));
+    assert.equal(picked?.id, "local::a::unique");
     await act(async () => view.update(render("shared")));
     assert.equal(picked, null);
     await act(async () => view.update(render("local::a::shared")));

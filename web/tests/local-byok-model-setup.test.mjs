@@ -273,14 +273,12 @@ test("chat and retry attach the chosen model, never unrelated verified candidate
       await send(route, "local::first::same");
       assert.deepEqual(Object.keys(wire.at(-1)), ["llm"]);
       assert.equal(wire.at(-1).llm.api_key, "fixture-first");
-    await send(route, "first::same");
-    assert.deepEqual(Object.keys(wire.at(-1)), ["llm"]);
-    assert.equal(wire.at(-1).llm.api_key, "fixture-first");
-    await send(route, "core");
-    assert.equal(wire.at(-1).llm.api_key, "fixture-main");
-    const count = wire.length;
-    await assert.rejects(() => send(route, "same"), /模型|model/i);
-    assert.equal(wire.length, count);
+    // A fully qualified server ID can look like a browser alias. Only the
+    // picker can disambiguate that reference using the full registry.
+    for (const id of ["first::same", "core", "same"]) {
+      await send(route, id);
+      assert.deepEqual(wire.at(-1), {});
+    }
     }
     await send(path, "edge::machine::same");
     assert.deepEqual(wire.at(-1), {});
