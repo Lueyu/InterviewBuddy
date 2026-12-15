@@ -666,6 +666,12 @@ test("InterviewSettings shows Sign Out TactileButton when WorkspaceLogin session
   const env = setupBrowserEnv({ authenticated: true });
   globalThis.fetch = async (url) => {
     const path = new URL(String(url), "http://localhost").pathname;
+    if (path.endsWith("/auth/me")) {
+      return Response.json({
+        authenticated: true, auth_method: "pat", account: null, is_owner: true,
+        workspace: { slug: "personal" },
+      });
+    }
     if (path.endsWith("/settings/llm")) {
       return Response.json({ active: false, api_key_set: false, source: "none" });
     }

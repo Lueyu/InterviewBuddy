@@ -1118,7 +1118,76 @@ test("AuthStage enables EvidenceGauge legend, renders mobile tagline, and auth.c
 });
 
 
-test("read-only demo survives tab navigation without an authenticated cookie", async () => {
+test("a cancelled session check does not clear another tab's login or start a second provider request", async () => {
+  const { default: AuthGate } = await import("../src/interview/auth/AuthGate.tsx");
+  const { beginCookieWorkspace, clearLocalSession } = await import("../src/api/localTransport.ts");
+  const calls = [];
+  await withMockBrowser(async (url) => {
+    const path = new URL(String(url)).pathname;
+    calls.push(path);
+    if (path.endsWith("/auth/providers")) return Response.json({ session_cookie_present: true });
+    throw new TypeError("Load request cancelled");
+  }, async () => {
+    let view;
+    try {
+      beginCookieWorkspace("mine", 56);
+      await act(async () => {
+        view = create(h(MemoryRouter, { initialEntries: ["/chat"] },
+          h(AuthGate, null, h("p", null, "protected page"))));
+      });
+      await flush();
+      assert.equal(calls.filter(p => p.endsWith("/auth/providers")).length, 1);
+      assert.equal(calls.filter(p => p.endsWith("/auth/me")).length, 1);
+      assert.equal(localStorage.getItem("ib-has-session-v3"), "1");
+      assert.doesNotMatch(collectText(view.toJSON()), /protected page/);
+      assert.match(collectText(view.toJSON()), /无法验证登录状态|Could not verify/);
+    } finally {
+      if (view) await act(async () => view.unmount());
+      clearLocalSession();
+    }
+  });
+});
+
+test("an unverified stored access token must not mount protected pages", async () => {
+  const { default: AuthGate } = await import("../src/interview/auth/AuthGate.tsx");
+  const { beginLocalSession, clearLocalSession } = await import("../src/api/localTransport.ts");
+  let mounted = false;
+  const requests = [];
+  function Protected() { mounted = true; return null; }
+  await withMockBrowser(async (url) => {
+    const path = new URL(String(url)).pathname;
+    requests.push(path);
+    return path.endsWith("/auth/me")
+      ? Response.json({ detail: "expired" }, { status: 401 })
+      : Response.json({ session_cookie_present: false });
+  }, async () => {
+    let view;
+    try {
+      beginLocalSession("mine", "expired-pat");
+      await act(async () => {
+        view = create(h(MemoryRouter, { initialEntries: ["/chat"] }, h(AuthGate, null, h(Protected))));
+      });
+      await flush();
+      assert.equal(mounted, false);
+      assert.equal(requests.filter(p => p.endsWith("/auth/providers")).length, 1);
+      assert.equal(sessionStorage.getItem("cp-login-token"), null);
+    } finally {
+      if (view) await act(async () => view.unmount());
+      clearLocalSession();
+    }
+  });
+});
+
+test("an incomplete session response cannot unlock the workspace", async () => {
+  const { authApi } = await import("../src/api/auth.ts");
+  for (const payload of [{}, { authenticated: false }, { authenticated: true, workspace: {} }]) {
+    await withMockBrowser(async () => Response.json(payload), async () => {
+      await assert.rejects(authApi.me(), /session response/i);
+    });
+  }
+});
+
+test("unauthenticated demo links require login before showing protected tabs", async () => {
   const { default: AuthGate } = await import("../src/interview/auth/AuthGate.tsx");
   const { clearLocalSession, localWorkspace } = await import("../src/api/localTransport.ts");
   const calls = [];

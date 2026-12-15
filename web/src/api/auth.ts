@@ -319,7 +319,13 @@ async function authJson<T>(path: string, init: RequestInit = {}): Promise<T> {
 
 export const authApi = {
   providers: () => authJson<AuthProvidersResponse>('/auth/providers'),
-  me: () => authJson<AuthSessionResponse>('/auth/me'),
+  me: async () => {
+    const me = await authJson<AuthSessionResponse>('/auth/me');
+    if (me?.authenticated !== true || !me.workspace?.slug?.trim()) {
+      throw new Error('Invalid session response');
+    }
+    return me;
+  },
   register: (body: {
     username: string;
     password: string;
