@@ -602,6 +602,7 @@ async def run_local_deep_research_agent(
     *,
     attachments: Sequence[Mapping[str, Any]] = (),
     fast_card: Mapping[str, Any] | None = None,
+    prebuilt_index: Path | None = None,
     research_sources: ResearchSources | None = None,
     home_dir: Path | None = None,
     max_steps: int = 10,
@@ -618,6 +619,7 @@ async def run_local_deep_research_agent(
         allow_repair=False,
         allow_shell=False,
         repo_root_override=repo_root.resolve(),
+        prebuilt_index=prebuilt_index,
         progress_callback=progress_callback,
     )
     att_digest = [

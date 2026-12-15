@@ -34,7 +34,7 @@ from interviewbuddy_cli.local_policy import (
     match_local_repo_for_url,
 )
 from interviewbuddy_cli.privacy_guard import PRIVACY_BLOCKLIST_ERROR_CODE
-from interviewbuddy_cli.state_db import ensure_ib_layout, load_device_policy, save_device_policy
+from interviewbuddy_cli.state_db import ensure_ib_layout, load_device_policy, repo_index_path, save_device_policy
 
 
 def _find_free_port() -> int:
@@ -519,9 +519,10 @@ async def test_repo_resolve_or_fetch_local_match_and_zero_config_auto_clone(
             assert clone_calls[0][1] == expected_dest
             assert expected_dest.is_dir()
 
-            # Single build_full into wss_<name>.sqlite (no duplicate index DB)
-            expected_wss_db = ib_home / "index" / f"wss_{expected_dest.name}.sqlite"
+            # Single build_full into the checkout's WSS cache (no duplicate index DB).
+            expected_wss_db = repo_index_path(ib_home, expected_dest, wss=True)
             assert build_full_calls == [expected_wss_db]
+            assert not repo_index_path(ib_home, expected_dest).exists()
             assert not (ib_home / "index" / f"{expected_dest.name}.sqlite").exists()
 
             # Immediate fast_search symbol query reuses cached index with ZERO additional build_full calls!

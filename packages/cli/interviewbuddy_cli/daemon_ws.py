@@ -78,7 +78,7 @@ from interviewbuddy_cli.runtime_upgrade import (
     perform_same_origin_self_upgrade,
     spawn_detached_daemon_process,
 )
-from interviewbuddy_cli.state_db import ensure_ib_layout, load_config, load_device_policy
+from interviewbuddy_cli.state_db import ensure_ib_layout, load_config, load_device_policy, repo_index_path
 
 logger = logging.getLogger(__name__)
 
@@ -803,7 +803,7 @@ class EdgeDaemonWsClient:
                 cached[1].update_incremental(repo_root, target_sha="working-tree")
                 self._index_cache[key] = (now, cached[1])
             return cached[1]
-        db_file = self.ib_home / "index" / f"wss_{repo_root.name}.sqlite"
+        db_file = repo_index_path(self.ib_home, repo_root, wss=True)
         existed = db_file.is_file() and db_file.stat().st_size > 0
         idx = RepoStructuralIndex(db_file)
         if existed and int(idx.stats().get("file_count") or 0) > 0:
@@ -1619,10 +1619,10 @@ class EdgeDaemonWsClient:
             with suppress(Exception):
                 old_cached[1].close()
 
-        idx_wss_path = self.ib_home / "index" / f"wss_{repo_root.name}.sqlite"
+        idx_wss_path = repo_index_path(self.ib_home, repo_root, wss=True)
 
         def _index_and_summarize() -> tuple[dict[str, Any], dict[str, Any]]:
-            # Single full-repo structural index build inside `build_fast_card` into `wss_<name>.sqlite`
+            # Reuse the card's index for subsequent WSS reads.
             card_out = build_fast_card(repo_root, allow_excerpts=transfer_scope == "source", index_db_path=idx_wss_path)
             tree_out = LocalRepoSourceProvider(repo_root, allow_excerpts=False).list_tree(max_depth=4, limit=200)
             return card_out, tree_out

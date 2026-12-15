@@ -1,6 +1,7 @@
 """<IB_HOME> path resolver, config.toml, device.yaml policy I/O, and device.sqlite WAL store."""
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -35,6 +36,12 @@ def resolve_ib_home(ib_home: Path | str | None = None) -> Path:
     xdg = (os.environ.get("XDG_DATA_HOME") or "").strip()
     base = Path(xdg) if xdg else (Path.home() / ".local" / "share")
     return (base / "interviewbuddy").resolve()
+
+
+def repo_index_path(ib_home: Path, repo_root: Path, *, wss: bool = False) -> Path:
+    """A checkout owns its cache even when another checkout has the same folder name."""
+    identity = hashlib.sha256(os.fsencode(repo_root.resolve())).hexdigest()[:32]
+    return ib_home / "index" / f"{'wss' if wss else 'repo'}_{identity}.sqlite"
 
 
 def ensure_ib_layout(ib_home: Path | str | None = None) -> Path:

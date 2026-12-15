@@ -42,6 +42,7 @@ from interviewbuddy_cli.state_db import (
     ensure_ib_layout,
     load_config,
     load_device_policy,
+    repo_index_path,
 )
 
 
@@ -97,7 +98,7 @@ def get_task_handler(kind: str) -> TaskHandler | None:
 def _handle_project_scan(task: dict[str, Any], decision: LocalPolicyDecision, ctx: DeviceTaskContext) -> dict[str, Any]:
     repo_path = decision.resolved_repo_path
     assert repo_path is not None
-    idx_path = ctx.ib_home / "index" / f"{repo_path.name}.sqlite"
+    idx_path = repo_index_path(ctx.ib_home, repo_path)
     card = build_fast_card(repo_path, allow_excerpts=decision.allow_excerpts, index_db_path=idx_path)
     return {
         "card_id": card["card_id"],
@@ -111,7 +112,7 @@ def _handle_project_refresh_card(task: dict[str, Any], decision: LocalPolicyDeci
     repo_path = decision.resolved_repo_path
     assert repo_path is not None
     phase = str((task.get("params") or {}).get("phase") or "deep")
-    idx_path = ctx.ib_home / "index" / f"{repo_path.name}.sqlite"
+    idx_path = repo_index_path(ctx.ib_home, repo_path)
     builder = build_deep_card if phase == "deep" else build_fast_card
     card = builder(repo_path, allow_excerpts=decision.allow_excerpts, index_db_path=idx_path)
     return {
@@ -209,7 +210,7 @@ def _handle_knowledge_search(task: dict[str, Any], decision: LocalPolicyDecision
                     m.pop("excerpt", None)
             return {**res, "excerpts_allowed": decision.allow_excerpts}
         # Default structural search
-        idx = RepoStructuralIndex(ctx.ib_home / "index" / f"{decision.resolved_repo_path.name}.sqlite")
+        idx = RepoStructuralIndex(repo_index_path(ctx.ib_home, decision.resolved_repo_path))
         try:
             idx.build_full(decision.resolved_repo_path, repo_key=decision.resolved_repo_path.name)
             hits = idx.search_bm25(str(params.get("query") or ""), limit=int(params.get("top_k") or 8))
@@ -375,7 +376,7 @@ def _handle_source_import_url(task: dict[str, Any], decision: LocalPolicyDecisio
             raise RuntimeError(f"Git authentication failed for {host_dec.host}: {auth.message or auth.status}")
         fetch_res = _do_fetch(auth.token)
 
-    idx_path = ctx.ib_home / "index" / f"{dest_dir.name}.sqlite"
+    idx_path = repo_index_path(ctx.ib_home, Path(fetch_res.local_path))
     card = build_deep_card(
         fetch_res.local_path,
         allow_excerpts=decision.allow_excerpts,

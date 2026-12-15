@@ -59,7 +59,7 @@ from interviewbuddy_cli.runtime_upgrade import (
     perform_same_origin_self_upgrade,
     read_upgrade_state,
 )
-from interviewbuddy_cli.state_db import ensure_ib_layout, load_config
+from interviewbuddy_cli.state_db import ensure_ib_layout, load_config, repo_index_path
 
 ToolTier = Literal["T0", "T1", "T2"]
 ApprovalCallback = Callable[[str, str, str], Awaitable[tuple[bool, str | None]]]
@@ -93,6 +93,7 @@ class LocalAgentContext:
     http_client: httpx.Client | None = None
     pip_installer: Callable[[Path, Path], dict[str, Any]] | None = None
     repo_root_override: Path | None = None
+    prebuilt_index: Path | None = None
 
 
 @dataclass(frozen=True)
@@ -609,11 +610,15 @@ async def _tool_code_search_text(ctx: LocalAgentContext, params: Mapping[str, An
     limit = max(1, min(int(params.get("limit") or 20), 40))
 
     def _search() -> list[dict[str, Any]]:
-        db_file = ensure_ib_layout(ctx.ib_home) / "index" / f"wss_{repo_root.name}.sqlite"
+        # Only a fixed-root research session can supply the just-built card index.
+        prepared = ctx.prebuilt_index if ctx.repo_root_override == repo_root else None
+        db_file = prepared or repo_index_path(ctx.ib_home, repo_root)
         idx = RepoStructuralIndex(db_file)
         try:
             if int(idx.stats().get("file_count") or 0) == 0:
                 idx.build_full(repo_root, commit_sha="working-tree", repo_key=repo_root.name)
+            elif prepared is None:
+                idx.update_incremental(repo_root, target_sha="working-tree")
             hits = idx.find_definitions(query, limit=limit) + idx.search(query, limit=limit)
         finally:
             idx.close()
