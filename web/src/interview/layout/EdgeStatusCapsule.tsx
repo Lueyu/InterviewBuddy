@@ -25,7 +25,7 @@ import { useOptionalInterviewAppearance } from "../appearance";
 import { humanizeInternalEnum } from "../kit/EditorialProvenance";
 import { ErrorNotice, type ErrorLike } from "../kit/ErrorNotice";
 import { Icon } from "../kit/Icon";
-import { HardwareToggle, TactileButton } from "../kit/TactileControls";
+import { TactileButton } from "../kit/TactileControls";
 import { useDialogFocusTrap } from "../kit/useDialogFocusTrap";
 import { MobileBottomSheet } from "../mobile/MobileBottomSheet";
 import { useIsMobile } from "../mobile/useMobileViewport";

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { api, getWorkspace } from "../../api/client";
+import { api } from "../../api/client";
 import { authApi } from "../../api/auth";
 import { useWorkspaceSession } from "../../components/WorkspaceLogin";
 import { useLocale } from "../../i18n";

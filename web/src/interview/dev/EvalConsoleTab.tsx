@@ -4,7 +4,6 @@ import {
   evalTelemetryApi,
   type EvalCalibrationSampleItem,
   type EvalCaseDetail,
-  type EvalDefectTicket,
   type EvalExportTasksBundle,
   type EvalFeedbackSnapshot,
   type EvalJudgeVerdictLabel,

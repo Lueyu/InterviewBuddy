@@ -3,7 +3,6 @@ import { Link, useNavigate } from "react-router-dom";
 import {
   ApiError,
   api,
-  getWorkspace,
   normalizeError,
   workspaceStorageKey,
   type BackgroundTaskItem,

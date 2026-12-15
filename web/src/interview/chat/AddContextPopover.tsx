@@ -10,7 +10,7 @@ import {
 import { useLocale } from "../../i18n";
 import type { ModelOption } from "./model";
 import type { ContextAttachment } from "./model";
-import { api, getWorkspace } from "../../api/client";
+import { api } from "../../api/client";
 
 export interface AddContextPopoverProps {
   open: boolean;

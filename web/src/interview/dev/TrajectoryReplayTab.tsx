@@ -177,10 +177,7 @@ export function TrajectoryReplayTab({
   }, [availableModels, items]);
 
   const steps: TrajectoryStep[] = detail?.steps ?? [];
-  const activeStep: TrajectoryStep | null = useMemo(() => {
-    if (steps.length === 0) return null;
-    return steps.find((s) => s.step_index === activeStepIndex) ?? steps[0];
-  }, [steps, activeStepIndex]);
+  const activeStep = steps.find((step) => step.step_index === activeStepIndex) ?? steps[0] ?? null;
 
   const activeDiff: TrajectoryDiff | null =
     latestDiff ?? detail?.decision_diff ?? detail?.trajectory.decision_diff ?? null;

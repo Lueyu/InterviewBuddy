@@ -1,7 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, type PointerEvent } from "react";
 import { Link } from "react-router-dom";
 import { Mic, Square, X } from "lucide-react";
-import { getWorkspace } from "../../api/client";
 import { useVoiceRecorder } from "./useVoiceRecorder";
 import "./voice.css";
 import "./voiceInput.css";

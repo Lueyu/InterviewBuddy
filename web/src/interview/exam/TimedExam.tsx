@@ -107,7 +107,7 @@ function isTextEditableElement(target: EventTarget | null): boolean {
     const inputType = String(el.type ?? "text").toLowerCase();
     return !["radio", "checkbox", "button", "submit", "reset"].includes(inputType);
   }
-  if (Boolean(el.isContentEditable)) return true;
+  if (el.isContentEditable) return true;
   if (typeof el.closest === "function" && el.closest(".cm-editor")) return true;
   return false;
 }

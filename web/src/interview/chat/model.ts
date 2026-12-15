@@ -1320,7 +1320,7 @@ export function parseCitationSource(source: ChatSource, english = false): Parsed
 
   let categoryLabel = baseCategory;
   let title = cleanCitationLabel(source.label || "", baseCategory);
-  let body = "";
+  let body: string;
   let provenanceLabel: string | undefined;
   const metaTags: ParsedCitationTag[] = [];
 

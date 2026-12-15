@@ -46,7 +46,7 @@ const MD_EMPHASIS_RE = /(?:\*\*|__|~~|\*)/g;
 
 export function cleanTextForSpeech(raw: string): string {
   if (!raw) return "";
-  let text = raw
+  const text = raw
     .replace(FENCED_CODE_RE, " ")
     .replace(TAG_BLOCK_RE, " ")
     .replace(XML_TAG_RE, " ")

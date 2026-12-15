@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, getWorkspace, workspaceStorageKey, type AsrHotwordCorrection } from "../../api/client";
+import { api, workspaceStorageKey, type AsrHotwordCorrection } from "../../api/client";
 
 export type Answer = { transcript: string; raw_transcript: string; corrections?: AsrHotwordCorrection[] };
 type Pending = { path: string; body: Answer & { expected_version: number; turn_id: string } };

@@ -11,7 +11,7 @@ import { openEdgePairingDrawer } from "../api/devices";
 import { useAppState } from "../components/AppState";
 import FeedbackDialog from "../components/FeedbackDialog";
 import { canInspectPromptDiagnostics, useWorkspaceSession } from "../components/WorkspaceLogin";
-import { setLocale, useLocale, useT } from "../i18n";
+import { setLocale, useLocale } from "../i18n";
 import {
   useAppQuery,
   useOptionalQueryClient,
@@ -267,7 +267,6 @@ function InterviewShellInner() {
     replayTour,
     markCompetencyVisited,
   } = useOnboarding();
-  const t = useT();
   const workspace = activeWorkspace || getWorkspace();
   const railStorageKey = workspaceStorageKey("cp-rail-collapsed");
 

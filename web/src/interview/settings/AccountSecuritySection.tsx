@@ -1,6 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { authApi, type DeveloperTokenItem } from "../../api/auth";
-import { getWorkspace } from "../../api/client";
 import { beginCookieWorkspace } from "../../api/localTransport";
 import { useWorkspaceSession } from "../../components/WorkspaceLogin";
 import { useLocale } from "../../i18n";
@@ -263,7 +262,6 @@ export default function AccountSecuritySection({
     account,
     isOwner,
     accountTier,
-    activeWorkspace,
     authMethod,
     canSignOut,
     signOut,
@@ -274,7 +272,6 @@ export default function AccountSecuritySection({
     : authMethod === "pat" ? text("个人令牌", "Personal token")
     : authMethod === "oauth" ? text("第三方授权", "OAuth")
     : text("其他", "Other");
-  const currentWorkspace = activeWorkspace || getWorkspace();
 
   // Explicit Owner claim state
   const [claimToken, setClaimToken] = useState("");
