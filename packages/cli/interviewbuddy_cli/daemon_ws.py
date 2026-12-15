@@ -987,7 +987,16 @@ class EdgeDaemonWsClient:
             }
         repo_root = repo_dec.resolved_path
         if not source_disclosure_allowed(policy, repo_root, server_url=self.server_url, ib_home=self.ib_home, home_dir=self.home_dir):
-            return None, None, {"_rpc_error": True, "error_code": "SOURCE_DISCLOSURE_NOT_AUTHORIZED", "message": "本机未授权向此服务器披露该仓库源码。卡片授权及路径授权不包含源码读取；请在自托管会话对应的本机终端执行 policy grant-repository URL --scope source --yes。撤销后每次读取立即拒绝。"}
+            return None, None, {
+                "_rpc_error": True,
+                "error_code": "SOURCE_DISCLOSURE_NOT_AUTHORIZED",
+                "message": (
+                    "本机未授权向此服务器披露该仓库源码。卡片授权及路径授权不包含源码读取。"
+                    "若同意向已配对的自托管服务提供源码，请核对仓库地址，用它替换 REPO_URL 后在本机终端运行 "
+                    "`interviewbuddy policy grant-repository REPO_URL --scope source --yes`。"
+                    "撤销授权后会立即拒绝新的读取请求。"
+                ),
+            }
         target_file: Path | None = None
         scope_key = repo_dec.scope_key
         if rel_path:
@@ -1462,7 +1471,16 @@ class EdgeDaemonWsClient:
         purpose = "source_analysis" if transfer_scope == "source" else "repository_import"
         granted = any(isinstance(grant, dict) and grant.get("url") == url and grant.get("transfer_scope") == transfer_scope and grant.get("server_url") == self.server_url and grant.get("purpose") == purpose for grant in grants)
         if not granted:
-            return {"_rpc_error": True, "error_code": "LOCAL_REPOSITORY_CONSENT_REQUIRED", "message": f"On this computer run: interviewbuddy policy grant-repository {url} --scope {transfer_scope} --yes . Revoke with policy revoke-repository and the same URL/scope. Pairing and cloud approval do not grant source access."}
+            return {
+                "_rpc_error": True,
+                "error_code": "LOCAL_REPOSITORY_CONSENT_REQUIRED",
+                "message": (
+                    "Pairing and cloud approval do not grant source access. If you consent, replace REPO_URL "
+                    "with the verified repository URL and run this command on the paired computer. "
+                    f"`interviewbuddy policy grant-repository REPO_URL --scope {transfer_scope} --yes`. "
+                    f"To revoke, run `interviewbuddy policy revoke-repository REPO_URL --scope {transfer_scope}`."
+                ),
+            }
         cfg_path = self.ib_home / "device.yaml"
         trusted_pub = list(policy.get("trusted_public_hosts") or ()) + list(policy.get("trusted_hosts") or ())
         trusted_priv = list(policy.get("trusted_private_hosts") or ())
