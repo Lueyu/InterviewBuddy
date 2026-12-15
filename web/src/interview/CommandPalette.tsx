@@ -64,6 +64,7 @@ type PaletteItem = {
   icon: IconName;
   title: string;
   meta: string;
+  path?: string;
   keywords?: string;
   run: () => void;
 };
@@ -242,6 +243,7 @@ export default function CommandPalette({
 
   const groups = useMemo<PaletteGroup[]>(() => {
     const kw = trimmed.toLowerCase();
+    const destination = (path: string) => ({ path, run: () => navigate(path) });
 
     const quickCommands: PaletteItem[] = [
       {
@@ -272,33 +274,33 @@ export default function CommandPalette({
         id: "cmd-hub-exam",
         icon: "target",
         title: english ? "Open Exam & WASM Assessment" : "进入严肃测评（语音模拟面 / WASM 定级考）",
-        meta: english ? "Exam · /exam" : "严肃测评 · /exam",
+        meta: english ? "Exam" : "严肃测评",
         keywords: "严肃测评 严肃考核场 exam wasm pyodide 闭卷 定级 能力雷达",
-        run: () => navigate("/exam"),
+        ...destination("/exam"),
       },
       {
         id: "cmd-hub-twin",
         icon: "user",
         title: english ? "Open Prep Dossier & JD Battleground" : "打开备战档案与 JD 战场（1/3/10m 讲述稿）",
-        meta: english ? "Prep Dossier · /twin" : "备战档案 · /twin",
+        meta: english ? "Prep Dossier" : "备战档案",
         keywords: "备战档案 数字分身 twin jd 讲述稿 30问 简历脱敏",
-        run: () => navigate("/twin"),
+        ...destination("/twin"),
       },
       {
         id: "cmd-hub-devices",
         icon: "terminal",
         title: english ? "Open Local Devices & Pairing" : "打开本地设备与配对",
-        meta: english ? "Settings · /settings?tab=devices" : "设置与设备 · /settings?tab=devices",
+        meta: english ? "Settings" : "设置与设备",
         keywords: "本地设备 配对 daemon pair device settings devices",
-        run: () => navigate("/settings?tab=devices"),
+        ...destination("/settings?tab=devices"),
       },
       {
         id: "cmd-hub-plugins",
         icon: "settings",
         title: english ? "Open Plugins & Local Edge" : "打开能力包与本地插件",
-        meta: english ? "Plugins · /plugins" : "本地插件 · /plugins",
+        meta: english ? "Plugins" : "本地插件",
         keywords: "插件 plugins mcp edge 本地电脑 配对",
-        run: () => navigate("/plugins"),
+        ...destination("/plugins"),
       },
       {
         id: "cmd-llm-test",
@@ -358,7 +360,8 @@ export default function CommandPalette({
 
     const filteredCommands = kw
       ? quickCommands.filter((item) =>
-          `${item.title} ${item.meta} ${item.keywords ?? ""}`.toLowerCase().includes(kw),
+          [item.title, item.meta, item.path && `· ${item.path}`, item.keywords]
+            .filter(Boolean).join(" ").toLowerCase().includes(kw),
         )
       : quickCommands;
 
@@ -538,8 +541,8 @@ export default function CommandPalette({
             aria-activedescendant={activeDescendantId}
             placeholder={
               english
-                ? "Type a command or search chats, questions, notes…"
-                : "输入命令或搜索对话、题库题目、待审面经…"
+                ? "Search or type a command…"
+                : "搜索命令、对话、题目与面经…"
             }
           />
           <button
@@ -549,6 +552,7 @@ export default function CommandPalette({
             aria-label={english ? "Close command palette" : "关闭快捷命令面板"}
           >
             <Keycap aria-hidden="true">ESC</Keycap>
+            <Icon name="close" size={19} className="cp-cmdk-close-icon" />
           </button>
         </div>
 
@@ -570,7 +574,7 @@ export default function CommandPalette({
             aria-label={english ? "Command palette results" : "命令面板结果"}
           >
             {groups.map((group) => (
-              <div className="cp-cmdk-group" role="group" aria-label={group.label} key={group.id}>
+              <div className="cp-cmdk-group" data-group={group.id} role="group" aria-label={group.label} key={group.id}>
                 <div className="cp-cmdk-group-title" aria-hidden="true">
                   {group.label}
                 </div>
@@ -593,7 +597,12 @@ export default function CommandPalette({
                         <Icon name={item.icon} size={15} />
                       </span>
                       <span className="cp-cmdk-option-title">{item.title}</span>
-                      {item.meta && <span className="cp-cmdk-option-meta">{item.meta}</span>}
+                      {item.meta && (
+                        <span className="cp-cmdk-option-meta">
+                          {item.meta}
+                          {item.path && <span className="cp-cmdk-path"> · {item.path}</span>}
+                        </span>
+                      )}
                     </div>
                   );
                 })}

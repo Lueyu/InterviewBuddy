@@ -878,6 +878,10 @@
   border-radius: var(--cp-radius-xs);
 }
 
+.cp-cmdk-close-icon {
+  display: none;
+}
+
 .cp-cmdk-body {
   flex: 1 1 auto;
   overflow-y: auto;
@@ -896,11 +900,13 @@
 
 .cp-cmdk-listbox {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 10px;
 }
 
 .cp-cmdk-group {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 2px;
 }
 

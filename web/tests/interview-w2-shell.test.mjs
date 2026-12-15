@@ -458,10 +458,21 @@ test("Cmd+K CommandPalette opens via topbar button and keyboard shortcut, search
     assert.equal(view.root.findAllByProps({ role: "dialog" }).length, 1);
     assert.equal(globalThis.document.activeElement, env.input);
 
-    // Search for "ByteDance" -> filters pending notes client-side
     const searchInput = () => view.root.findByProps({ role: "combobox" });
     const options = () => view.root.findAllByProps({ role: "option" });
 
+    // A narrow screen can omit the route hint without losing path search.
+    const path = "/settings?tab=devices";
+    await act(async () => {
+      searchInput().props.onChange({ target: { value: path } });
+      await Promise.resolve();
+    });
+    const devices = options().find((option) => textContent(option).includes("打开本地设备与配对"));
+    assert.ok(devices);
+    assert.match(textContent(devices.findByProps({ className: "cp-cmdk-path" })), /\/settings\?tab=devices/);
+    assert.match(textContent(devices), /设置与设备/);
+
+    // Search for "ByteDance" -> filters pending notes client-side
     await act(async () => {
       searchInput().props.onChange({ target: { value: "ByteDance" } });
       await Promise.resolve();
@@ -1225,6 +1236,19 @@ test("shell rail, topbar, drawer, and command palette support full zh-CN / en bi
   } finally {
     await env.cleanup();
   }
+});
+
+test("command results fit both grid tracks and mobile search keeps full-sized touch targets", async () => {
+  const base = await readFile(INTERVIEW_CSS_PATH, "utf8");
+  const touch = await readFile(new URL("../src/interview/mobile/mobile-controls.css", import.meta.url), "utf8");
+  for (const track of ["listbox", "group"]) {
+    assert.match(base, new RegExp("\\.cp-cmdk-" + track + "\\s*\\{[^}]*grid-template-columns:\\s*minmax\\(0, 1fr\\)"));
+  }
+  for (const target of ["input", "close", "option"]) {
+    assert.match(touch, new RegExp("\\.cp-cmdk-" + target + "\\s*\\{[^}]*min-height:\\s*var\\(--cp-touch\\)"));
+  }
+  assert.match(touch, /\.cp-cmdk-path[^{]*\{[^}]*display:\s*none/);
+  assert.match(touch, /\.cp-cmdk-option-title\s*\{[^}]*white-space:\s*normal/);
 });
 
 test("interview.css uses strictly 3-tier breakpoints (1120px & 768px only), consumes --cp-* glass tokens, respects reduced motion, and has zero global leaks", async () => {

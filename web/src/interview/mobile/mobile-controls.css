@@ -33,6 +33,51 @@
     }
   }
 
+  /* Figma 15 · Quick Search (308:292). Keep the command visible beside its destination. */
+  .interview-app .cp-cmdk-header {
+    flex: none;
+    gap: 8px;
+    padding: 2px 6px 2px 14px;
+  }
+
+  .interview-app .cp-cmdk-input {
+    min-height: var(--cp-touch);
+    font-size: var(--cp-input-text);
+    padding: 0;
+
+    &::placeholder { font-size: var(--cp-control-hint); }
+  }
+
+  .interview-app .cp-cmdk-close {
+    min-width: var(--cp-touch);
+    min-height: var(--cp-touch);
+    justify-content: center;
+    color: var(--cp-text-secondary);
+  }
+
+  .interview-app .cp-cmdk-close-icon { display: block; }
+  .interview-app :is(.cp-cmdk-path, .cp-cmdk-close .cp-keycap, .cp-cmdk-footer) { display: none; }
+
+  .interview-app .cp-cmdk-group-title { line-height: 1rem; }
+
+  .interview-app .cp-cmdk-option {
+    min-height: var(--cp-touch);
+    padding-block: 5px;
+    gap: 8px;
+  }
+
+  .interview-app .cp-cmdk-option-title {
+    font-size: .8125rem;
+    line-height: 1.4;
+  }
+
+  .interview-app .cp-cmdk-group[data-group="commands"] .cp-cmdk-option-title {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .interview-app .cp-cmdk-option-meta { font-size: var(--cp-control-label); }
+
   /* Scope this to ordinary form controls. Nested search and password icons
      have their own targets. The chat composer, sliders and editors stay native. */
   .interview-app :is(
