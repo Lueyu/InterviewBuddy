@@ -260,8 +260,8 @@ test("browser vault only accompanies operations that need each credential", asyn
     saveLocalLlm({ ...entry, provider_id: "test", label: "Test" });
     saveLocalAsr(entry);
     saveLocalTts({ ...entry, voice: "test" });
-    const check = async (path, expected, method = "GET") => {
-      await localFetch(path, { method });
+    const check = async (path, expected, method = "GET", body) => {
+      await localFetch(path, { method, body });
       assert.deepEqual(kinds, expected, method + " " + path);
     };
     for (const path of [
@@ -287,6 +287,15 @@ test("browser vault only accompanies operations that need each credential", asyn
     await check("/audio/transcribe", ["asr"], "POST");
     await check("/audio/speech", ["tts"], "POST");
     await check("/podcasts/import", ["llm"], "POST");
+    await check("/podcasts/commute", ["llm", "tts"], "POST", JSON.stringify({ topic: "练习" }));
+    await check("/podcasts/commute", ["tts"], "POST", JSON.stringify({
+      confirm_save_question: true, preview: { script: "确认原文" },
+    }));
+    await check("/podcasts/commute", [], "POST", JSON.stringify({ confirm_save_question: true }));
+    await check("/podcasts/commute", [], "POST", "invalid");
+    await check("/podcasts/commute/history", [], "POST");
+    await check("/podcasts/episodes/invalid/retry", [], "POST");
+    await check("/podcasts/playlists/1/synthesize", [], "POST");
     await check("/podcasts/episodes/2/synthesize", ["tts"], "POST");
     await check("/podcasts/episodes/2/regenerate-stream", ["tts"], "POST");
     await check("/podcasts/episodes/2/retry", ["llm", "tts"], "POST");

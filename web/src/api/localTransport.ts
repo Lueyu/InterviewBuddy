@@ -174,7 +174,24 @@ function studyCredentials(route: string): LocalByokKind[] {
     ? ['llm'] : [];
 }
 
-function credentialsFor(path: string, method = 'GET'): LocalByokKind[] {
+function podcastCredentials(route: string, body: RequestInit['body']): LocalByokKind[] {
+  if (route === '/podcasts/import') return ['llm'];
+  if (/^\/podcasts\/episodes\/\d+\/retry$/.test(route)) return ['llm', 'tts'];
+  if (/^\/podcasts\/episodes\/\d+\/(?:synthesize|regenerate-stream)$/.test(route)) return ['tts'];
+  if (route !== '/podcasts/commute' || typeof body !== 'string') return [];
+  try {
+    const request = JSON.parse(body);
+    if (!request || typeof request !== 'object' || Array.isArray(request)) return [];
+    // Confirming an approved script can start audio, but never calls the language model again.
+    if (request.confirm_save_question === true) return request.preview ? ['tts'] : [];
+    if (request.preview || ![undefined, false].includes(request.confirm_save_question)) return [];
+    return ['llm', 'tts'];
+  } catch {
+    return [];
+  }
+}
+
+function credentialsFor(path: string, method = 'GET', body?: RequestInit['body']): LocalByokKind[] {
   const route = path.split(/[?#]/, 1)[0].replace(/\/$/, '');
   const [, group, action] = route.split('/');
   switch (method.toUpperCase()) {
@@ -196,12 +213,7 @@ function credentialsFor(path: string, method = 'GET'): LocalByokKind[] {
       if (group === 'exams' && (route.endsWith('/answers') || route.endsWith('/abort'))) return [];
       if (group === 'study') return studyCredentials(route);
       if (group === 'voice-mock') return ['llm', 'asr', 'tts'];
-      if (group === 'podcasts') {
-        if (action === 'import') return ['llm'];
-        if (action === 'commute' || route.endsWith('/retry')) return ['llm', 'tts'];
-        if (route.endsWith('/synthesize') || route.endsWith('/regenerate-stream')) return ['tts'];
-        return [];
-      }
+      if (group === 'podcasts') return podcastCredentials(route, body);
       if (group === 'tool-invocations' && route.endsWith('/approve')) return ['llm', 'tts'];
       if (group === 'ops' && action === 'trajectories') return ['llm'];
       return modelWrites.has(group) ? ['llm'] : [];
@@ -222,7 +234,7 @@ export function localFetch(path: string, options: RequestInit = {}) {
   if (!auth && staleCookieSession()) {
     return Promise.reject(new Error('当前账号已变更，请重新登录。'));
   }
-  const localByokHeader = encodeLocalByokHeader(credentialsFor(path, options.method));
+  const localByokHeader = encodeLocalByokHeader(credentialsFor(path, options.method, options.body));
 
   return fetch(resolveDefaultApiBase() + path, {
     credentials: 'include',
