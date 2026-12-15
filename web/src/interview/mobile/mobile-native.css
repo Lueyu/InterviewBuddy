@@ -894,6 +894,7 @@
   }
 
   .interview-app .ia-chat {
+    --cp-reading-size: clamp(.8125rem, .65rem + .7vw, .9375rem);
     font-size: var(--cp-reading-size);
   }
 
@@ -904,19 +905,84 @@
   }
 
   .interview-app .ia-chat-assistant {
+    --reply-gap: 7px;
     scroll-margin-top: 12px;
-    gap: 7px;
+    gap: var(--reply-gap);
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .interview-app .ia-chat-user p {
-    padding: 7px 10px;
+    padding: 8px 12px;
     line-height: 1.55;
+    background: var(--bg-canvas);
+    border-color: var(--border-hairline);
+    border-radius: 12px;
+  }
+
+  .interview-app .ia-chat-user > span {
+    background: var(--bg-subtle);
+    border: 0;
+    color: var(--text-secondary);
+    font-weight: 500;
+  }
+
+  /* Keep a reply on its own sheet. Inline forms and approvals remain independent. */
+  .interview-app .ia-chat-assistant > .ia-chat-prose,
+  .interview-app .ia-chat-assistant > header:has(+ .ia-chat-prose) {
+    border: 1px solid var(--border-hairline);
+    border-radius: 12px;
+    padding: 10px clamp(10px, 3vw, 16px);
+    background: var(--bg-surface);
+  }
+
+  .interview-app .ia-chat-assistant > header:has(+ .ia-chat-prose) {
+    border-bottom: 0;
+    border-end-start-radius: 0;
+    border-end-end-radius: 0;
+    padding-bottom: 0;
+    margin-bottom: calc(-1 * var(--reply-gap));
+  }
+
+  .interview-app .ia-chat-assistant > header + .ia-chat-prose {
+    border-top: 0;
+    border-start-start-radius: 0;
+    border-start-end-radius: 0;
+    padding-top: 7px;
+  }
+
+  .interview-app .ia-chat-assistant > header {
+    gap: 6px;
+    color: var(--text-accent);
+    font-size: .78125rem;
+  }
+
+  .interview-app .ia-chat-assistant > header strong {
+    font-weight: 500;
   }
 
   .interview-app .ia-chat-assistant > header .ia-chat-card-icon {
-    width: 26px;
-    height: 26px;
-    flex-basis: 26px;
+    width: 24px;
+    height: 24px;
+    flex-basis: 24px;
+    border-radius: 5px;
+  }
+
+  .interview-app .ia-chat-assistant .cp-prose-table-wrap {
+    border-radius: 6px;
+    box-shadow: none;
+  }
+
+  .interview-app .ia-chat-assistant .cp-prose-table thead th {
+    font-weight: 500;
+    background: var(--bg-canvas);
+  }
+
+  .interview-app .ia-chat .cp-prose-table :is(th, td) {
+    padding: 4px 6px;
+  }
+
+  .interview-app .ia-chat .cp-prose-table td:first-child:nth-last-child(2) {
+    min-width: 5.5em;
   }
 
   /* Mobile scrollbar hygiene: avoid ~15px Windows scrollbar gutter stealing 390px canvas width */
