@@ -284,7 +284,8 @@
 
   /* Figma 16 · 336:292. Padding scrolls with the text. Keep the inset outside
      the scrollport so the first and last views each fit whole 22px lines. */
-  .interview-app :is(.cp-debrief-modal-card .cp-debrief-panel, .feedback-dialog .feedback-form, .cp-ob-exp-box, .cp-ob-section) textarea {
+  .interview-app :is(.ia-chat .cp-debrief-modal-card .cp-debrief-panel,
+    .feedback-dialog .feedback-form, .cp-ob-exp-box, .cp-ob-section) textarea {
     box-sizing: border-box;
     height: var(--cp-transcript-height);
     min-height: max(4.5em, 72px);
@@ -298,15 +299,14 @@
     font-size: var(--cp-input-text);
     line-height: 1.375;
 
+    &::placeholder { font-size: var(--cp-control-hint); }
+
     &:focus-visible {
       outline: 2px solid var(--cp-focus-ring);
       outline-offset: 0;
     }
 
     @media (pointer: coarse) { resize: none; }
-  }
-  .interview-app :is(.cp-debrief-modal-card .cp-debrief-panel, .feedback-dialog .feedback-form, .cp-ob-exp-box, .cp-ob-section) textarea::placeholder {
-    font-size: var(--cp-control-hint);
   }
 
   .interview-app :is(
