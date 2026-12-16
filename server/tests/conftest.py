@@ -1,4 +1,5 @@
 """All database tests are isolated; never default to a personal database."""
+import asyncio
 import os
 import secrets
 import sys
@@ -77,8 +78,18 @@ async def dispose_default_pool():
     from app.db import engine
 
     yield
-    # Release idle asyncpg connections before pytest closes their owning loop.
-    await engine.dispose()
+    # HTTP errors spawn independent diagnostic writes. Let this loop finish
+    # their transactions before closing its pool and cancelling pending tasks.
+    from app.ai.telemetry.diagnostics import _BACKGROUND_DIAG_TASKS
+
+    loop = asyncio.get_running_loop()
+    writes = [task for task in _BACKGROUND_DIAG_TASKS if task.get_loop() is loop]
+    try:
+        if writes:
+            async with asyncio.timeout(10):
+                await asyncio.gather(*writes)
+    finally:
+        await engine.dispose()
 
 
 @pytest_asyncio.fixture
