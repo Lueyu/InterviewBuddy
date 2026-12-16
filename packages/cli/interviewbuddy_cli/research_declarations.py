@@ -5,21 +5,7 @@ import ast
 import re
 from collections.abc import Iterator
 
-from codekit.sources import MAX_FILE_READ_BYTES, extract_generic_skeleton
-
-# Additional declaration forms that the generic outline does not recognize.
-_DECLARATIONS = {
-    "go": re.compile(r"^\s*func\s+\([^\n)]+\)\s*([A-Za-z_]\w*)\s*[(\[]"),
-    "rs": re.compile(r"^\s*pub\([^)]*\)\s+(?:async\s+)?fn\s+([A-Za-z_]\w*)"),
-    "java": re.compile(
-        r"^\s*(?:(?:public|protected|private|static|final|synchronized|abstract|default)\s+)+"
-        r"[\w.$<>,?\[\]]+\s+([A-Za-z_$][\w$]*)\s*\("
-    ),
-}
-_ARROW = re.compile(
-    r"^\s*(?:export\s+)?(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*"
-    r"(?:async\s+)?(?:\([^)]*\)|[A-Za-z_$][\w$]*)\s*(?::[^=]+)?=>"
-)
+from codekit.sources import MAX_FILE_READ_BYTES
 
 
 def _python_names(text: str) -> Iterator[tuple[int, str]]:
@@ -41,30 +27,54 @@ def _python_names(text: str) -> Iterator[tuple[int, str]]:
                 yield alias.lineno, alias.asname or alias.name
 
 
-def _code_lines(suffix: str, text: str) -> list[str]:
-    # Use built-in lexers only. Keep line numbers, discarding comments and literals
-    # (including multi-line raw strings) before looking at declaration syntax.
-    from pygments.lexers import (
-        GoLexer, JavaLexer, JavascriptLexer, JsxLexer, RustLexer, TsxLexer, TypeScriptLexer,
-    )
-    from pygments.token import Comment, Error, String
+_DECLARATIONS = {
+    "function_declaration", "generator_function_declaration", "class_declaration",
+    "method_declaration", "method_definition", "constructor_declaration",
+    "type_spec", "type_alias_declaration", "interface_declaration", "enum_declaration",
+    "function_item", "struct_item", "enum_item", "trait_item", "type_item",
+}
 
-    lexer = {
-        "js": JavascriptLexer, "mjs": JavascriptLexer, "jsx": JsxLexer,
-        "ts": TypeScriptLexer, "tsx": TsxLexer, "rs": RustLexer, "go": GoLexer, "java": JavaLexer,
-    }.get(suffix)
-    if lexer is None:
-        return []
-    parts = []
-    for _, token, value in lexer().get_tokens_unprocessed(text):
-        if token in Error:
-            return []
-        parts.append(re.sub(r"[^\n]", " ", value) if token in Comment or token in String else value)
-    return "".join(parts).split("\n")
+
+def _parsed_names(suffix: str, source: bytes, start: int, end: int) -> Iterator[tuple[int, str]]:
+    # The TSX grammar accepts JS with JSX even when the project uses .js.
+    if suffix in {"js", "jsx", "mjs", "cjs", "tsx"}:
+        from tree_sitter_typescript import language_tsx as grammar
+    elif suffix in {"ts", "mts", "cts"}:
+        from tree_sitter_typescript import language_typescript as grammar
+    elif suffix == "go":
+        from tree_sitter_go import language as grammar
+    elif suffix == "java":
+        from tree_sitter_java import language as grammar
+    elif suffix == "rs":
+        from tree_sitter_rust import language as grammar
+    else:
+        return
+    from tree_sitter import Language, Parser
+
+    root = Parser(Language(grammar())).parse(source).root_node
+    if root.has_error:
+        return
+    stack = [root]
+    while stack:
+        node = stack.pop()
+        if node.end_point.row < start - 1 or node.start_point.row >= end:
+            continue
+        stack.extend(node.named_children)
+        if node.type == "variable_declarator":
+            value = node.child_by_field_name("value")
+            if not value or value.type not in {"arrow_function", "function_expression"}:
+                continue
+        elif node.type not in _DECLARATIONS:
+            continue
+        name = node.child_by_field_name("name")
+        if name and name.type in {"identifier", "type_identifier", "property_identifier", "field_identifier"}:
+            line = name.start_point.row + 1
+            if start <= line <= end:
+                yield line, source[name.start_byte:name.end_byte].decode()
 
 
 def declarations(path: str, text: str, start: int, end: int) -> Iterator[tuple[int, str]]:
-    """Use the same authorized read as the tool. No re-opening files after a check."""
+    """Use the same authorized read as the tool. Skip ambiguous line mappings."""
     if len(text) > MAX_FILE_READ_BYTES or re.search(r"[\r\v\f\x1c-\x1e\x85\u2028\u2029]", text):
         return
     suffix = path.lower().rpartition(".")[2]
@@ -73,15 +83,6 @@ def declarations(path: str, text: str, start: int, end: int) -> Iterator[tuple[i
             if start <= line <= end:
                 yield line, name
         return
-
-    try:
-        lines = _code_lines(suffix, text)[start - 1:end]
-    except (ValueError, RecursionError):
-        return
-    for item in extract_generic_skeleton(lines):
-        yield start + item["line"] - 1, item["name"]
-    pattern = _ARROW if suffix in {"js", "jsx", "mjs", "ts", "tsx"} else _DECLARATIONS.get(suffix)
-    if pattern:
-        for line, source in enumerate(lines, start):
-            if match := pattern.match(source):
-                yield line, match[1]
+    source = text.encode()
+    if len(source) <= MAX_FILE_READ_BYTES:
+        yield from _parsed_names(suffix, source, start, end)

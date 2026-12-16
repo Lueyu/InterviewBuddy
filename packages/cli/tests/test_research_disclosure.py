@@ -220,12 +220,14 @@ def test_observed_declarations_in_partial_slices_are_not_copied_statements():
         ("worker.rs", "pub(crate) async fn drain_queue() {", "drain_queue"),
     ]:
         sources = ResearchSources()
-        prefix = "class Validator:" if path.endswith(".py") else ""
+        prefix = {"api.py": "class Validator:", "Store.java": "class Store {", "api.go": "package api"}.get(path, "")
         indent = "        " if path.endswith(".py") else "    "
-        content = line + "\n" + indent + 'value = "LakeNine"'
-        sources.inspect_slice(path, "\n" * 17 + prefix + "\n" + content, 19, 20)
+        ending = "" if path.endswith((".py", ".go")) else ";"
+        content = line + "\n" + indent + 'value = "LakeNine"' + ending
+        closing = {"api.py": "", "Store.java": "\n}\n}"}.get(path, "\n}")
+        sources.inspect_slice(path, "\n" * 17 + prefix + "\n" + content + closing, 19, 20)
         sources.observe({"slices": [{
-            "found": True, "start_line": 19, "path": path, "content": f'19: {line}\n20: {indent}value = "LakeNine"',
+            "found": True, "start_line": 19, "path": path, "content": f'19: {line}\n20: {indent}value = "LakeNine"{ending}',
         }]}, 6000)
         summary = f"通过 {ref} 核对入口。"
         assert sources.prose(summary) == summary, path
@@ -308,3 +310,29 @@ def test_real_slice_uses_full_lexical_context_without_granting_unread_symbols(tm
     summary = json.loads(dest.read_text(encoding="utf-8"))["summary"]
     assert "validateSession" in summary
     assert "VaultRecipient" not in summary and "PrivateLabel" not in summary
+
+
+def test_jsx_text_attributes_and_comments_never_grant_symbol_exemptions():
+    lines = [
+        'const page = <><pre title="',
+        'class PrivateAttribute',
+        '">',
+        'class VaultRecipient',
+        'function PrivatePreview()',
+        '</pre></>;',
+        '/* function PrivateComment() {} */',
+        'export class VisibleStore {}',
+        'export function validateSession() { return <div />; }',
+        'export const handleSubmit = () => <span />;',
+    ]
+    for path in ("panel.jsx", "panel.tsx", "panel.js"):
+        sources = ResearchSources()
+        sources.inspect_slice(path, "\n".join(lines), 2, len(lines))
+        sources.observe({"slices": [{
+            "found": True, "start_line": 2, "path": path, "total_lines": len(lines),
+            "content": "\n".join(f"{i}: {line}" for i, line in enumerate(lines[1:], 2)),
+        }]}, 6000)
+        for private in ("PrivateAttribute", "VaultRecipient", "PrivatePreview", "PrivateComment"):
+            assert private not in sources.prose(f"通过 {private} 完成核对。"), path
+        for name in ("VisibleStore", "validateSession", "handleSubmit"):
+            assert sources.prose(f"通过 {name} 完成核对。") == f"通过 {name} 完成核对。", path
