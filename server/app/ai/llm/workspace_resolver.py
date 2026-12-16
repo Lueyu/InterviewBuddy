@@ -251,19 +251,18 @@ async def resolve_workspace_llm_adapter(
     )
 
 
-def extract_usage_total_tokens(usage: Mapping[str, Any] | None, *, fallback_if_ok: int = 0) -> int:
-    """Extract positive integer total token count from an LLM result usage mapping."""
-    if isinstance(usage, Mapping):
-        tot = usage.get("total_tokens")
-        if isinstance(tot, (int, float)) and not isinstance(tot, bool) and tot > 0:
-            return int(tot)
-        pt = usage.get("prompt_tokens")
-        ct = usage.get("completion_tokens")
-        p_val = int(pt) if isinstance(pt, (int, float)) and not isinstance(pt, bool) and pt > 0 else 0
-        c_val = int(ct) if isinstance(ct, (int, float)) and not isinstance(ct, bool) and ct > 0 else 0
-        if p_val + c_val > 0:
-            return p_val + c_val
-    return int(fallback_if_ok)
+def extract_usage_total_tokens(usage: Mapping[str, Any] | None) -> int:
+    """Count reported whole tokens only. Success alone says nothing about usage."""
+    if not isinstance(usage, Mapping):
+        return 0
+
+    def count(key: str) -> int:
+        value = usage.get(key)
+        if isinstance(value, float) and value.is_integer():
+            value = int(value)
+        return value if type(value) is int and value > 0 else 0
+
+    return count("total_tokens") or (count("prompt_tokens") + count("completion_tokens"))
 
 
 def build_generation_provenance(

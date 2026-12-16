@@ -274,6 +274,14 @@ async def get_latest_dream_report(session: AsyncSession, workspace: Workspace) -
         report.update(draft_status="invalid_reference", pregenerated_retest_drafts=[],
                       pregenerated_podcast_script=None, dream_summary="旧版草稿缺少可核实的项目或测评依据。")
 
+    # Legacy reports could attribute an earlier NLI call to rejected or offline drafts.
+    if report.get("draft_status") != "grounded" and report.get("generation_mode") == "llm":
+        reason = {
+            "no_evidence": "NO_DRAFT_EVIDENCE", "invalid_reference": "INVALID_DRAFT_REFERENCE",
+            "usage_unavailable": "LLM_USAGE_UNAVAILABLE",
+        }.get(report.get("draft_status"), "LLM_UPSTREAM_UNAVAILABLE")
+        report.update(generation_mode="degraded_no_llm", degraded=True, degraded_reason=reason)
+
     tid = report.get("tool_invocation_id")
     report["tool_proposal"] = None
     if type(tid) is int and tid > 0:

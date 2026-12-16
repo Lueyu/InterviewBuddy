@@ -147,9 +147,11 @@ async def induce_agent_md_default(
                 session=session,
             )
             if getattr(res, "ok", False) and getattr(res, "parsed", None) is not None:
+                tokens_used = extract_usage_total_tokens(getattr(res, "usage", None))
+                if not tokens_used:
+                    return {"updated": False, "audit_id": None, "summary": "", "tokens_used": 0}
                 rule = res.parsed.induced_style_rule.strip()
                 core_shift = bool(res.parsed.core_style_shift)
-                tokens_used = extract_usage_total_tokens(getattr(res, "usage", None), fallback_if_ok=1)
         except Exception as exc:
             if type(exc).__name__ == "_DreamBudgetExceeded":
                 raise
@@ -331,7 +333,9 @@ async def synthesize_dream_drafts_default(
         return build_degraded_dream_drafts(enriched_spots, day_label)
 
     parsed: _DreamSynthesisEnvelope = res.parsed
-    tokens = extract_usage_total_tokens(getattr(res, "usage", None), fallback_if_ok=1)
+    tokens = extract_usage_total_tokens(getattr(res, "usage", None))
+    if not tokens:
+        return _no_drafts("usage_unavailable", "模型未报告有效用量，未采用本次草稿。")
     retests_out: list[dict[str, Any]] = []
     for d in parsed.retest_drafts[:3]:
         clean_ref = d.evidence_ref.strip()
