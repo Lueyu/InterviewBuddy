@@ -13,7 +13,7 @@ from interviewbuddy_cli.research_declarations import declarations
 # Read windows can start inside a docstring, a block comment or a string literal.
 # Apply the same copy check to all lines, including ones without syntax markers.
 _WINDOW = 8
-_WORD = re.compile(r"[A-Za-z0-9]+|[^\W\d_a-zA-Z]+")
+_WORD = re.compile(r"[A-Za-z0-9_]+|[^\W\d_a-zA-Z]+")
 _QUOTED = re.compile(r"""['"\x60“‘「『]([^'"\x60”’」』\n]+)['"\x60”’」』]""")
 
 
@@ -74,6 +74,15 @@ class ResearchSources:
 
         candidates, self._pending = self._pending, {}
 
+        def references(path: str, line: int, passage: str, symbol: str | None) -> None:
+            if path:
+                self._paths.add(path)
+            # A regex-based outline or a search hit may be a comment. Only
+            # accept names parsed from the same authorized bytes, on this line.
+            for name in candidates.get((path, line), ()):
+                if name in passage[:limit] and (not symbol or name == symbol or symbol.endswith("." + name)):
+                    self._names.add(name)
+
         def passages() -> Iterator[str]:
             for item in result.get("slices", ()):
                 if item.get("found"):
@@ -92,10 +101,14 @@ class ResearchSources:
                                 self._names.add(name)
                 yield body
             for item in result.get("matches", ()):
-                yield item.get("snippet", "")
+                snippet = item.get("snippet", "")
+                references(item.get("path", ""), item.get("line", 0), snippet, item.get("symbol"))
+                yield snippet
             for outline in result.get("skeletons", ()):
                 for symbol in outline.get("symbols", ()):
-                    yield symbol.get("signature", "")
+                    signature = symbol.get("signature") or symbol.get("name", "")
+                    references(outline.get("path", ""), symbol.get("line", 0), signature, symbol.get("name"))
+                    yield signature
             yield result.get("stdout", "")
             yield result.get("stderr", "")
 

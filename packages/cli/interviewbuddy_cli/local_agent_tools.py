@@ -554,7 +554,8 @@ async def _tool_code_read_skeletons(ctx: LocalAgentContext, params: Mapping[str,
     if not safe_paths:
         return {"ok": False, "error_code": "NO_ALLOWED_PATHS", "message": "No valid non-blocked paths provided."}
     res = await asyncio.to_thread(
-        lambda: LocalRepoSourceProvider(repo_root, allow_excerpts=True).read_skeletons(paths=safe_paths)
+        LocalRepoSourceProvider(repo_root, allow_excerpts=True).read_skeletons,
+        paths=safe_paths, inspect_source=ctx.inspect_slice if ctx.mode == "local_cli" else None,
     )
     return scrub_outbound_payload({"ok": True, "repo": repo_root.name, "skeletons": res.get("skeletons") or []})
 
@@ -623,10 +624,19 @@ async def _tool_code_search_text(ctx: LocalAgentContext, params: Mapping[str, An
                 idx.build_full(repo_root, commit_sha="working-tree", repo_key=repo_root.name)
             elif prepared is None:
                 idx.update_incremental(repo_root, target_sha="working-tree")
-            hits = idx.verified_hits(
-                repo_root, query, limit=limit, path_prefix=path_prefix, refresh_empty=prepared is not None,
+            # Research is pinned to a ProjectCard. Unlike live Edge lookups it
+            # must reject changed files instead of advancing its snapshot.
+            inspect = ctx.inspect_slice if ctx.mode == "local_cli" else None
+            sources: dict[str, str] = {}
+            hits = list(idx.source_hits(
+                repo_root, query, limit=limit, path_prefix=path_prefix,
                 allowed=lambda p: check_privacy_blocklist(p, home_dir=ctx.home_dir).allowed,
-            )
+                collect_source=sources.__setitem__ if inspect else None,
+            ))
+            if inspect:
+                for path, source in sources.items():
+                    numbers = [hit["line"] for hit, _ in hits if hit["path"] == path]
+                    inspect(path, source, min(numbers), max(numbers))
             return [
                 {"path": hit["path"], "line": hit["line"], "symbol": hit.get("name"),
                  "snippet": scrub_outbound_payload(lines[hit["line"] - 1].strip()[:220])}

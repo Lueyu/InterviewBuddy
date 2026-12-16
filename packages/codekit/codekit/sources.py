@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import ast
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path, PurePosixPath
 import re
 from typing import Any, Protocol, runtime_checkable
@@ -338,7 +338,9 @@ class LocalRepoSourceProvider:
             return None
         return resolved
 
-    def _read_text(self, rel_posix: str) -> str | None:
+    def _read_text(
+        self, rel_posix: str, *, inspect_source: Callable[[str, str, int, int], None] | None = None,
+    ) -> str | None:
         fpath = self._safe_file(rel_posix)
         if fpath is None:
             return None
@@ -351,9 +353,12 @@ class LocalRepoSourceProvider:
         if b"\x00" in raw:
             return None
         try:
-            return redact_source(raw.decode("utf-8"))
+            source = raw.decode("utf-8")
         except UnicodeDecodeError:
             return None
+        if inspect_source is not None:
+            inspect_source(rel_posix, source, 1, source.count("\n") + 1)
+        return redact_source(source)
 
     def _iter_safe_paths(self, prefix: str = "", max_depth: int = 8) -> list[tuple[str, int]]:
         entries: list[tuple[str, int]] = []
@@ -414,8 +419,14 @@ class LocalRepoSourceProvider:
             "entries": [{"path": p, "size": sz} for p, sz in entries[:cap]],
         }
 
-    def read_skeletons(self, *, paths: Sequence[str] = ()) -> dict[str, Any]:
-        return {"ok": True, "skeletons": _skeletons_from_reader(paths, self._read_text)}
+    def read_skeletons(
+        self, *, paths: Sequence[str] = (),
+        inspect_source: Callable[[str, str, int, int], None] | None = None,
+    ) -> dict[str, Any]:
+        def read(path: str) -> str | None:
+            return self._read_text(path, inspect_source=inspect_source)
+
+        return {"ok": True, "skeletons": _skeletons_from_reader(paths, read)}
 
     def read_slices(self, *, slices: Sequence[Mapping[str, Any]] = ()) -> dict[str, Any]:
         validated = _validate_slice_specs(slices)

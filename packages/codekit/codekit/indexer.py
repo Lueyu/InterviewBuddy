@@ -593,6 +593,7 @@ class RepoStructuralIndex:
 
     def source_hits(
         self, root: Path, query: str, *, limit: int, allowed: Callable[[Path], bool], path_prefix: str = "",
+        collect_source: Callable[[str, str], None] | None = None,
     ) -> Iterator[tuple[dict[str, Any], list[str]]]:
         """Resolve cached hits against the same bytes in the authorized working tree."""
         provider = LocalRepoSourceProvider(root)
@@ -616,7 +617,8 @@ class RepoStructuralIndex:
                 raise SourceChangedError("File changed during source lookup.") from exc
             if not row or len(data) > MAX_FILE_READ_BYTES or hashlib.sha256(data).hexdigest() != row["blob_sha"]:
                 raise SourceChangedError("Source changed since indexing. Refresh the repository before citing lines.")
-            lines = redact_source(data.decode("utf-8")).splitlines()
+            source = data.decode("utf-8")
+            lines = redact_source(source).splitlines()
             # FTS5 ranks files, not lines. A path match alone cannot substantiate a line citation.
             line = hit.get("line_start") or next(
                 (n for n, text in enumerate(lines, 1) if any(term in text.casefold() for term in terms)), 0
@@ -624,6 +626,8 @@ class RepoStructuralIndex:
             if not 1 <= line <= len(lines) or (rel, line) in seen:
                 continue
             seen.add((rel, line))
+            if collect_source is not None:
+                collect_source(rel, source)
             yield {**hit, "line": line}, lines
             if len(seen) >= limit:
                 break
