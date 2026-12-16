@@ -603,7 +603,6 @@ export function LocalModelSetupPanel({
     }
   };
 
-  const guideSteps = isEn ? activePreset.guideStepsEn : activePreset.guideStepsZh;
   const hostDisplay = useMemo(() => {
     try {
       return baseUrlInput ? new URL(baseUrlInput).host : "";
@@ -620,7 +619,7 @@ export function LocalModelSetupPanel({
       {!compact && (
         <header className="lms-hero">
           <div className="lms-hero-copy">
-            <h2>{text("30 秒配好你的 AI 模型", "Set up your AI model in 30 seconds")}</h2>
+            <h2>{text("连接你的 AI 模型", "Connect your AI model")}</h2>
             <p>
               {text(BYOK_NOTICE.zh, BYOK_NOTICE.en)}
             </p>
@@ -734,20 +733,18 @@ export function LocalModelSetupPanel({
             {activePreset.region === "global" && (
               <div className="lms-overseas-tip" role="note">
                 {text(
-                  "提示：国内云端节点直连海外官方接口容易超时。若遇超时，推荐切到上方「本机守护进程 Keychain」走你电脑的网络直连，或改用 DeepSeek / 通义千问 / 智谱 / 硅基流动。",
-                  "Note: Mainland cloud servers may time out reaching overseas endpoints. Use Local Daemon Keychain to route through your own machine's network.",
+                  "云端连接海外接口可能超时。可改用本机守护进程，或选择国内服务商。",
+                  "If the cloud server times out, try the local daemon or a mainland provider.",
                 )}
               </div>
             )}
 
             <hr className="lms-hairline" />
 
-            {/* Step 2: Key + Model + 3-step beginner guide */}
+            {/* Step 2: credentials and destination */}
             <div className="lms-step-head">
               <span className="lms-step-title">
-                {isEn
-                  ? `Step 2 · Paste ${activePreset.nameEn} API Key`
-                  : `第二步 · 粘贴 ${activePreset.name} API Key`}
+                {text("第二步 · 填写模型信息", "Step 2 · Model details")}
               </span>
               {activePreset.docsUrl ? (
                 <a
@@ -757,22 +754,23 @@ export function LocalModelSetupPanel({
                   className="lms-docs-link"
                 >
                   {isEn
-                    ? `Get ${activePreset.nameEn} key ↗`
-                    : `没有 Key？去 ${activePreset.name} 控制台获取 ↗`}
+                    ? `Create and copy a key at ${activePreset.nameEn} ↗`
+                    : `去 ${activePreset.name} 创建并复制密钥 ↗`}
                 </a>
-              ) : null}
-            </div>
-
-            <div className="lms-guide-strip" aria-label={text("三步上手指引", "Quick setup guide")}>
-              <span>1. {guideSteps[0]}</span>
-              <span>2. {guideSteps[1]}</span>
-              <span>3. {guideSteps[2]}</span>
+              ) : (
+                <span className="lms-step-note">
+                  {text(
+                    "使用网关的模型 ID，接口地址填到 /v1。",
+                    "Use the exact model ID and a base URL ending in /v1.",
+                  )}
+                </span>
+              )}
             </div>
 
             <div className="lms-inputs-grid">
               <div className="lms-field">
                 <label htmlFor="lms-api-key-input">
-                  {text("API Key（仅存本机浏览器）", "API Key (Browser local only)")}
+                  {text("API Key（保存在此浏览器）", "API key (saved in this browser)")}
                 </label>
                 <div className="lms-input-wrap">
                   <input
@@ -798,7 +796,10 @@ export function LocalModelSetupPanel({
               </div>
 
               <div className="lms-field">
-                <label htmlFor="lms-model-input">{text("主力模型", "Primary Model")}</label>
+                <label htmlFor="lms-model-input" className="lms-model-label">
+                  {text("主力模型", "Primary model")}
+                  {!customModelMode && modelInput && <span>{modelInput}</span>}
+                </label>
                 {!customModelMode && activePreset.models.length > 0 ? (
                   <select
                     id="lms-model-input"
@@ -817,7 +818,7 @@ export function LocalModelSetupPanel({
                   >
                     {activePreset.models.map((m) => (
                       <option key={m.id} value={m.id}>
-                        {m.label} ({m.id})
+                        {m.label}
                       </option>
                     ))}
                     <option value="__custom__">{text("手动输入其他模型 ID…", "Enter custom model ID…")}</option>
@@ -888,18 +889,14 @@ export function LocalModelSetupPanel({
             <div className="lms-guide-strip" data-testid="model-scope-summary" role="note">
               <strong>
                 {isEn
-                  ? `Scope: ${scopeLabel} · Current Default: ${activeDefaultLabel || "None"}`
-                  : `当前作用域：${scopeLabel} · 当前主力默认：${activeDefaultLabel || "未设置"}`}
+                  ? `${scopeLabel} · Default: ${activeDefaultLabel || "None"}`
+                  : `${scopeLabel} · 当前主力：${activeDefaultLabel || "未设置"}`}
               </strong>
               <span>
-                {isEn
-                  ? `Save as Candidate: stores "${modelInput.trim() || activePreset.defaultModel}" locally as unverified; keeps current default unchanged.`
-                  : `「仅保存为候选」：写入本机候选列表（未校验连通性），当前主力默认保持不变。`}
-              </span>
-              <span>
-                {isEn
-                  ? `Test & Set Default: verifies connectivity first; switches default only on success, preserving current default if test fails.`
-                  : `「测试连通并设为主力」：先实测连通成功才切换主力默认；若测试失败，原默认保持不变。`}
+                {text(
+                  "「仅保存为候选」不验证、不切换。「测试连通并设为主力」成功后才会切换。",
+                  "Save as Candidate skips testing and keeps the default. Test & Set Default switches only on success.",
+                )}
               </span>
             </div>
 

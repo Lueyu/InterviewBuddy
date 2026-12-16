@@ -23,8 +23,6 @@ export interface ProviderPresetItem {
   region: "cn" | "global" | "local";
   recommended?: boolean;
   custom?: boolean;
-  guideStepsZh: [string, string, string];
-  guideStepsEn: [string, string, string];
   models: ModelPresetItem[];
 }
 
@@ -40,16 +38,6 @@ export const MODEL_PROVIDER_PRESETS: readonly ProviderPresetItem[] = [
     docsUrl: "https://platform.deepseek.com/api_keys",
     region: "cn",
     recommended: true,
-    guideStepsZh: [
-      "点右侧链接登录 DeepSeek 开放平台",
-      "在「API keys」点击创建并复制密钥",
-      "粘贴到下方，点「测试连接并启用」",
-    ],
-    guideStepsEn: [
-      "Open DeepSeek Platform using the link",
-      "Create and copy a new API key",
-      "Paste below and click Test & Enable",
-    ],
     models: [
       { id: "deepseek-chat", label: "DeepSeek Chat (V3)", recommended: true },
       { id: "deepseek-reasoner", label: "DeepSeek Reasoner (R1)", reasoning: true },
@@ -65,16 +53,6 @@ export const MODEL_PROVIDER_PRESETS: readonly ProviderPresetItem[] = [
     keyPlaceholder: "sk-...",
     docsUrl: "https://bailian.console.aliyun.com/",
     region: "cn",
-    guideStepsZh: [
-      "登录阿里云百炼控制台",
-      "在右上角「API-KEY 管理」新建并复制",
-      "粘贴到下方，点「测试连接并启用」",
-    ],
-    guideStepsEn: [
-      "Sign in to Alibaba Cloud Bailian Console",
-      "Create and copy a DashScope API key",
-      "Paste below and click Test & Enable",
-    ],
     models: [
       { id: "qwen-plus", label: "Qwen Plus", recommended: true },
       { id: "qwen-turbo", label: "Qwen Turbo" },
@@ -92,16 +70,6 @@ export const MODEL_PROVIDER_PRESETS: readonly ProviderPresetItem[] = [
     keyPlaceholder: "id.secret",
     docsUrl: "https://open.bigmodel.cn/usercenter/apikeys",
     region: "cn",
-    guideStepsZh: [
-      "打开智谱开放平台控制台",
-      "在「API 密钥」页复制已有或新建 Key",
-      "粘贴到下方，点「测试连接并启用」",
-    ],
-    guideStepsEn: [
-      "Open Zhipu BigModel Console",
-      "Copy an API key from API Keys",
-      "Paste below and click Test & Enable",
-    ],
     models: [
       { id: "glm-4.5-air", label: "GLM-4.5 Air", recommended: true },
       { id: "glm-4.5", label: "GLM-4.5" },
@@ -118,16 +86,6 @@ export const MODEL_PROVIDER_PRESETS: readonly ProviderPresetItem[] = [
     keyPlaceholder: "sk-...",
     docsUrl: "https://cloud.siliconflow.cn/account/ak",
     region: "cn",
-    guideStepsZh: [
-      "打开硅基流动控制台并登录",
-      "在「API 密钥」新建并复制密钥",
-      "粘贴到下方，点「测试连接并启用」",
-    ],
-    guideStepsEn: [
-      "Sign in to SiliconFlow Cloud",
-      "Create a new API key",
-      "Paste below and click Test & Enable",
-    ],
     models: [
       { id: "deepseek-ai/DeepSeek-V3", label: "DeepSeek-V3", recommended: true },
       { id: "deepseek-ai/DeepSeek-R1", label: "DeepSeek-R1", reasoning: true },
@@ -144,16 +102,6 @@ export const MODEL_PROVIDER_PRESETS: readonly ProviderPresetItem[] = [
     keyPlaceholder: "sk-...",
     docsUrl: "https://platform.moonshot.cn/console/api-keys",
     region: "cn",
-    guideStepsZh: [
-      "打开 Moonshot 开放平台控制台",
-      "在「API Key 管理」新建并复制密钥",
-      "粘贴到下方，点「测试连接并启用」",
-    ],
-    guideStepsEn: [
-      "Open Moonshot Platform Console",
-      "Create and copy an API key",
-      "Paste below and click Test & Enable",
-    ],
     models: [
       { id: "kimi-k2-0905-preview", label: "Kimi K2", recommended: true },
       { id: "kimi-k2.5", label: "Kimi K2.5", vision: true, reasoning: true },
@@ -170,16 +118,6 @@ export const MODEL_PROVIDER_PRESETS: readonly ProviderPresetItem[] = [
     keyPlaceholder: "sk-proj-...",
     docsUrl: "https://platform.openai.com/api-keys",
     region: "global",
-    guideStepsZh: [
-      "国内云端访问海外接口建议改走「本机守护进程」",
-      "或使用自定义兼容中转地址",
-      "在 OpenAI Platform 创建 Key 后粘贴",
-    ],
-    guideStepsEn: [
-      "Open OpenAI Platform API keys page",
-      "Create and copy a secret key",
-      "Paste below or run via local daemon",
-    ],
     models: [
       { id: "gpt-4.1-mini", label: "GPT-4.1 mini", recommended: true, vision: true, native_pdf: true },
       { id: "gpt-4.1", label: "GPT-4.1", vision: true, native_pdf: true },
@@ -197,16 +135,6 @@ export const MODEL_PROVIDER_PRESETS: readonly ProviderPresetItem[] = [
     keyPlaceholder: "sk-ant-...",
     docsUrl: "https://console.anthropic.com/settings/keys",
     region: "global",
-    guideStepsZh: [
-      "国内云端访问海外接口建议改走「本机守护进程」",
-      "在 Anthropic Console 创建 API Key",
-      "粘贴后点击「测试连接并启用」",
-    ],
-    guideStepsEn: [
-      "Open Anthropic Console API keys",
-      "Create and copy a Claude API key",
-      "Paste below or run via local daemon",
-    ],
     models: [
       { id: "claude-sonnet-4-6", label: "Claude Sonnet 4.6", recommended: true, vision: true, native_pdf: true, reasoning: true },
       { id: "claude-haiku-4-5", label: "Claude Haiku 4.5", vision: true, native_pdf: true },
@@ -223,16 +151,6 @@ export const MODEL_PROVIDER_PRESETS: readonly ProviderPresetItem[] = [
     keyPlaceholder: "AIza...",
     docsUrl: "https://aistudio.google.com/apikey",
     region: "global",
-    guideStepsZh: [
-      "国内云端访问海外接口建议改走「本机守护进程」",
-      "在 Google AI Studio 创建 API Key",
-      "粘贴后点击「测试连接并启用」",
-    ],
-    guideStepsEn: [
-      "Open Google AI Studio API Keys",
-      "Create a Gemini API key",
-      "Paste below or run via local daemon",
-    ],
     models: [
       { id: "gemini-2.5-flash", label: "Gemini 2.5 Flash", recommended: true, vision: true, native_pdf: true },
       { id: "gemini-2.5-pro", label: "Gemini 2.5 Pro", vision: true, native_pdf: true, reasoning: true },
@@ -248,16 +166,6 @@ export const MODEL_PROVIDER_PRESETS: readonly ProviderPresetItem[] = [
     keyPlaceholder: "sk-or-...",
     docsUrl: "https://openrouter.ai/keys",
     region: "global",
-    guideStepsZh: [
-      "在 OpenRouter 控制台创建 API Key",
-      "若云端直连超时，可切到「本机守护进程」走本机代理",
-      "选择或输入任意 OpenRouter 模型 ID",
-    ],
-    guideStepsEn: [
-      "Open OpenRouter Keys dashboard",
-      "Create and copy an API key",
-      "Pick or enter any OpenRouter model ID",
-    ],
     models: [
       { id: "anthropic/claude-sonnet-4", label: "Claude Sonnet 4", recommended: true, vision: true, reasoning: true },
       { id: "openai/gpt-4.1-mini", label: "GPT-4.1 mini", vision: true },
@@ -275,16 +183,6 @@ export const MODEL_PROVIDER_PRESETS: readonly ProviderPresetItem[] = [
     docsUrl: "",
     region: "cn",
     custom: true,
-    guideStepsZh: [
-      "填写任何 OpenAI 兼容网关地址（以 /v1 结尾）",
-      "粘贴你的 API Key 与模型名称",
-      "点「测试连接并启用」，仅保存在本机",
-    ],
-    guideStepsEn: [
-      "Enter any OpenAI-compatible Base URL",
-      "Paste API key and exact model ID",
-      "Click Test & Enable (stored locally only)",
-    ],
     models: [],
   },
 ];

@@ -1750,6 +1750,8 @@
 }
 
 .ia-settings-heading h1 {
+  font-family: var(--font-serif);
+  font-weight: 500;
   color: var(--cp-text-primary);
   font-size: clamp(1.375rem, 1rem + .8cqi, 1.625rem);
   line-height: 1.3;
