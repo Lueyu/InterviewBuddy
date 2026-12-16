@@ -55,6 +55,7 @@ test("CoachRetakeCard hides stripped delivery_issue, hides script_90s when degra
     React.createElement(CoachRetakeCard, { block: fullBlock, language: "en" }),
   );
   assert.match(enHtml, /Blind Retake|Practice Covered/i);
+  assert.doesNotMatch(enHtml, /Logged as assisted practice/);
   assert.match(enHtml, /Gateway outbox.py:L12-48/);
 
   // Degraded card: script_90s=null, delivery_issue=null -> must render outline-only notice without crash
@@ -81,6 +82,29 @@ test("CoachRetakeCard hides stripped delivery_issue, hides script_90s when degra
     React.createElement(TeachingBlockBody, { block: fullBlock, sources: [] }),
   );
   assert.match(dispatchHtml, /遮住重说|Practice Covered/i);
+});
+
+test("retakes without a supported script only offer outline practice", () => {
+  const card = (block, language) => renderToStaticMarkup(
+    React.createElement(CoachRetakeCard, { block: { content_points: ["目标"], ...block }, language }),
+  );
+  for (const data of [
+    {},
+    { script_90s: "无证据示范", evidence_anchors: [" "] },
+    { script_90s: "  ", evidence_anchors: ["用户自述"] },
+  ]) {
+    for (const locale of ["zh-CN", "en"]) {
+      const html = card(data, locale);
+      assert.doesNotMatch(html, /coach-retake-(cover-toggle|tts)-btn|含示范参考|Guided reference shown|无证据示范/);
+      assert.match(html, /coach-retake-enqueue-retest-btn/);
+      assert.match(html, /coach-retake-submit-btn/);
+      assert.match(html, locale === "en" ? /assisted practice/i : /辅助练习/);
+    }
+  }
+  const visible = card({ script_90s: "示范内容", evidence_anchors: ["用户自述"], covered_mode_available: false }, "zh-CN");
+  assert.match(visible, /示范内容/);
+  assert.match(visible, /coach-retake-tts-btn/);
+  assert.doesNotMatch(visible, /coach-retake-cover-toggle-btn/);
 });
 
 test("JdBattlegroundCard renders 3 zones and 15/30/45m mock controls", () => {

@@ -147,6 +147,9 @@ test("IB-01/05/06/07: CoachRetakeCard zero fake success, idempotent retry key, a
     view.root.findByProps({ "data-testid": "coach-retake-cover-toggle-btn" }).props.onClick();
   });
   assert.match(collectText(view.root.findByProps({ "data-testid": "coach-retake-assisted-notice" })), /辅助练习/);
+  assert.equal(view.root.findByProps({ "data-testid": "coach-retake-cover-toggle-btn" }).props["aria-pressed"], true);
+  assert.equal(view.root.findByProps({ className: "ib-v5-script-box" }).props["aria-hidden"], true);
+  assert.equal(view.root.findAllByProps({ "data-testid": "coach-retake-tts-btn" }).length, 0);
 
   // IB-01: Schedule failure MUST show inline error, NEVER green receipt
   await act(async () => {
@@ -200,6 +203,7 @@ test("IB-01/05/06/07: CoachRetakeCard zero fake success, idempotent retry key, a
   await act(async () => {
     view.root.findByProps({ "data-testid": "coach-retake-input" }).props.onChange({ target: { value: "第二轮复述" } });
   });
+  assert.doesNotMatch(collectText(assistedNote), /已记为/);
   await act(async () => {
     await view.root.findByProps({ "data-testid": "coach-retake-submit-btn" }).props.onClick();
     await flush();
@@ -207,6 +211,42 @@ test("IB-01/05/06/07: CoachRetakeCard zero fake success, idempotent retry key, a
   assert.equal(retakeCalls.length, 3);
   assert.notEqual(retakeCalls[2].client_submission_key, retakeCalls[1].client_submission_key);
 
+  await act(async () => view.unmount());
+});
+
+test("a lost retake response only reuses the submission key for the same answer", async (t) => {
+  setupDom(t, "/chat");
+  const attempts = [];
+  let release;
+  const wait = new Promise((resolve) => { release = resolve; });
+  let view;
+  await act(async () => {
+    view = create(h(CoachRetakeCard, {
+      block: { type: "coach_retake_card", content_points: ["先说结论"] },
+      onSubmitRetake: async (payload) => {
+        attempts.push(payload);
+        await wait;
+        if (attempts.length < 3) throw new Error("连接中断");
+      },
+    }));
+  });
+  const control = (key) => view.root.findByProps({ "data-testid": "coach-retake-" + key });
+  const change = (value) => act(async () => control("input").props.onChange({ target: { value } }));
+  const submit = () => control("submit-btn").props.onClick();
+  await change("第一版");
+  await act(async () => { submit(); });
+  assert.equal(control("input").props.readOnly, true);
+  await act(async () => { release(); });
+  assert.equal(control("input").props.readOnly, false);
+  await change(" 第一版 ");
+  await act(async () => { submit(); });
+  await change("修订版");
+  await act(async () => { submit(); });
+  assert.equal(attempts.length, 3);
+  assert.equal(attempts[0].client_submission_key, attempts[1].client_submission_key);
+  assert.notEqual(attempts[1].client_submission_key, attempts[2].client_submission_key);
+  assert.equal(attempts[2].covered_mode, false);
+  assert.equal(attempts[2].user_answer, "修订版");
   await act(async () => view.unmount());
 });
 

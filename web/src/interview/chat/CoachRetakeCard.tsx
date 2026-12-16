@@ -91,7 +91,7 @@ export function CoachRetakeCard({
   const lang = language || (ctxLocale === "en" ? "en" : "zh-CN");
   const isEn = lang === "en";
 
-  const [coveredMode, setCoveredMode] = useState(false);
+  const [coverRequested, setCoverRequested] = useState(false);
   const [retakeText, setRetakeText] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [submittedNotice, setSubmittedNotice] = useState<string | null>(null);
@@ -102,7 +102,7 @@ export function CoachRetakeCard({
   const [scheduleReceipt, setScheduleReceipt] = useState<ScheduleRetestReceipt | null>(null);
   const [scheduleError, setScheduleError] = useState<string | null>(null);
 
-  const retakeSubmissionKeyRef = useRef<string | null>(null);
+  const pendingRetake = useRef<{ signature: string; key: string } | null>(null);
   const scheduleSubmissionKeyRef = useRef<string | null>(null);
 
   const mqMobile = useIsMobile();
@@ -117,17 +117,26 @@ export function CoachRetakeCard({
     ? block.evidence_anchors.map((a) => String(a ?? "").trim()).filter(Boolean)
     : [];
   const points = Array.isArray(block.content_points) ? block.content_points.filter(Boolean) : [];
-  const hasScript = Boolean(block.script_90s && anchors.length > 0);
-  const speech = useLocalSpeech(hasScript ? block.script_90s ?? "" : "", isEn);
+  const script = anchors.length && typeof block.script_90s === "string" ? block.script_90s.trim() : "";
+  const canCover = Boolean(script) && block.covered_mode_available !== false;
+  const coveredMode = canCover && coverRequested;
+  const speech = useLocalSpeech(coveredMode ? "" : script, isEn);
   const issue = !habitDismissed && block.delivery_issue ? block.delivery_issue : null;
+
+  function editRetake(text: string) {
+    setRetakeText(text);
+    setSubmitError(null);
+    setSubmittedNotice(null);
+  }
 
   async function handleSubmit() {
     const trimmed = retakeText.trim();
     if (!trimmed || submitting) return;
-    if (!retakeSubmissionKeyRef.current) {
-      retakeSubmissionKeyRef.current = crypto.randomUUID();
+    const signature = JSON.stringify([sessionId, block.id, block.title, trimmed, coveredMode]);
+    if (pendingRetake.current?.signature !== signature) {
+      pendingRetake.current = { signature, key: crypto.randomUUID() };
     }
-    const submissionKey = retakeSubmissionKeyRef.current;
+    const submissionKey = pendingRetake.current.key;
     setSubmitting(true);
     setSubmitError(null);
     setSubmittedNotice(null);
@@ -155,7 +164,7 @@ export function CoachRetakeCard({
           : "已记为辅助练习（不升级独立掌握）。",
       );
       setRetakeText("");
-      retakeSubmissionKeyRef.current = null;
+      pendingRetake.current = null;
     } catch (err) {
       const detail =
         normalizeError(err).message || (isEn ? "Request failed" : "服务暂不可用");
@@ -208,6 +217,9 @@ export function CoachRetakeCard({
   }
 
   const compactDates = scheduleReceipt ? formatCompactScheduleDates(scheduleReceipt.scheduledDates) : "";
+  const practiceNote = script && !coveredMode
+    ? (isEn ? "Guided reference shown · Assisted practice only. Independent mastery stays unchanged." : "含示范参考 · 记为辅助练习（不升级独立掌握）")
+    : (isEn ? "Assisted practice only. Independent mastery stays unchanged." : "辅助练习，不计入独立掌握。");
 
   return (
     <section
@@ -226,7 +238,7 @@ export function CoachRetakeCard({
           {block.title || (isEn ? "Coach Retake Card" : "改口重练建议")}
         </strong>
         <div className="ib-v5-hub-toolbar">
-          {hasScript ? (
+          {script && !coveredMode ? (
             <button
               type="button"
               className="ib-v5-btn ib-v5-btn--sm"
@@ -259,20 +271,18 @@ export function CoachRetakeCard({
                   : "+ 排 1/3/7 天复测"}
             </button>
           ) : null}
-          <button
-            type="button"
-            className={`ib-v5-btn ib-v5-btn--sm${coveredMode ? " ib-v5-btn--primary" : ""}`}
-            data-testid="coach-retake-cover-toggle-btn"
-            onClick={() => setCoveredMode((v) => !v)}
-          >
-            {isEn
-              ? coveredMode
-                ? "Script Hidden (Assisted)"
-                : "Practice Covered (Hide Script)"
-              : coveredMode
-                ? "已遮住示范（辅助练习）"
-                : "遮住重说"}
-          </button>
+          {canCover && (
+            <button
+              type="button"
+              className={`ib-v5-btn ib-v5-btn--sm${coveredMode ? " ib-v5-btn--primary" : ""}`}
+              data-testid="coach-retake-cover-toggle-btn"
+              aria-pressed={coveredMode}
+              disabled={submitting}
+              onClick={() => setCoverRequested((v) => !v)}
+            >
+              {isEn ? "Practice Covered" : "遮住重说"}
+            </button>
+          )}
         </div>
       </div>
 
@@ -320,9 +330,10 @@ export function CoachRetakeCard({
         </div>
       )}
 
-      {hasScript ? (
+      {script ? (
         <div
           className="ib-v5-script-box"
+          aria-hidden={coveredMode}
           style={{
             padding: 12,
             borderRadius: 10,
@@ -334,13 +345,11 @@ export function CoachRetakeCard({
           <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 4 }}>
             {isEn ? "90s Reference Script" : "90 秒参考逐字稿"}
           </div>
-          <p style={{ margin: 0, fontSize: 13, lineHeight: 1.55 }}>{block.script_90s}</p>
+          <p style={{ margin: 0, fontSize: 13, lineHeight: 1.55 }}>{script}</p>
         </div>
       ) : (
         <div style={{ fontSize: 12, opacity: 0.72 }}>
-          {isEn
-            ? "Only an outline is available until you link verified evidence."
-            : "仅提供要点骨架：当前缺少用户真实证据锚点，未生成代答逐字稿。"}
+          {isEn ? "No reference script for this round." : "本轮没有参考逐字稿。"}
         </div>
       )}
 
@@ -446,10 +455,8 @@ export function CoachRetakeCard({
             data-testid="coach-retake-input"
             aria-label={isEn ? "Assisted retake" : "改口重练作答（辅助练习）"}
             value={retakeText}
-            onChange={(e) => {
-              setRetakeText(e.target.value);
-              if (submitError) setSubmitError(null);
-            }}
+            readOnly={submitting}
+            onChange={(e) => editRetake(e.target.value)}
             placeholder={
               coveredMode
                 ? isEn
@@ -465,10 +472,8 @@ export function CoachRetakeCard({
             value={retakeText}
             data-testid="coach-retake-input"
             aria-label={isEn ? "Assisted retake" : "改口重练作答（辅助练习）"}
-            onChange={(e) => {
-              setRetakeText(e.target.value);
-              if (submitError) setSubmitError(null);
-            }}
+            readOnly={submitting}
+            onChange={(e) => editRetake(e.target.value)}
             rows={2}
             className="cp-exam-textarea"
             placeholder={
@@ -510,12 +515,7 @@ export function CoachRetakeCard({
             data-testid="coach-retake-assisted-notice"
           >
             <span className="ib-v5-dot is-amber" aria-hidden="true" />
-            <span>
-              {submittedNotice ||
-                (isEn
-                  ? "Guided reference shown · Logged as assisted practice (does not raise independent mastery)"
-                  : "含示范参考 · 记为辅助练习（不升级独立掌握）")}
-            </span>
+            <span role="status">{submittedNotice || practiceNote}</span>
           </span>
           <button
             type="button"

@@ -507,6 +507,17 @@ test("multiline controls reserve whole text rows inside their scrollable viewpor
   assert.deepEqual(rows.sort(([a], [b]) => a - b), [[80, 3], [96, 4], [112, 4]]);
 });
 
+test("chat practice actions keep the phone touch area around short button faces", async () => {
+  const css = await readFile(new URL("../src/interview/mobile/mobile-controls.css", import.meta.url), "utf8");
+  const rules = css.slice(css.indexOf(".ia-chat-content :is(.ib-v5-btn, .ib-v5-quiet-link)"));
+  assert.match(rules, /min-height:\s*var\(--cp-touch,\s*44px\)/);
+  assert.match(rules, /min-width:\s*var\(--cp-touch,\s*44px\)/);
+  assert.match(rules, /--cp-tab-height/);
+  assert.match(rules, /--cp-primary-height/);
+  assert.match(rules, /background-clip:\s*padding-box/);
+  assert.match(rules, /:hover\s*\{\s*border-color:\s*transparent/);
+});
+
 test("onboarding gives one industry the whole row and uses the shared phone control sizes", async () => {
   const [mobile, wizard, sizes] = await Promise.all([
     readFile(MOBILE_CSS_PATH, "utf8"),
