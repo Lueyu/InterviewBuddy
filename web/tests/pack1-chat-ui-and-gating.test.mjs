@@ -565,6 +565,26 @@ test("backed memory source lines show readable labels without changing technical
   ]) assert.equal(display(literal), literal);
 });
 
+test("self-reported memory citations use the current source type without changing literal identifiers", () => {
+  const source = { id: 2, kind: "user_memory", text: '{"type":"CareerGoal","content_truncated":true}' };
+  const display = (text, en = false) => chatModel.presentReply(text, [source], en);
+  const claim = "来源是本人的 CareerGoal 自述记录（用户自述，属已确认记忆）。";
+  assert.equal(display(claim), "来源是本人的 求职目标 自述记录（用户自述，属已确认记忆）。");
+  assert.equal(display("依据用户的 **CareerGoal** 个人自述。"), "依据用户的 **求职目标** 个人自述。");
+  assert.equal(display("来自你的 `CareerGoal` 自述条目。"), "来自你的 求职目标 自述条目。");
+  assert.equal(display("From your self-reported CareerGoal entry.", true), "From your self-reported Career goal entry.");
+  assert.equal(chatModel.presentReply(claim, [], false), claim);
+  assert.equal(chatModel.presentReply(claim, [{ ...source, kind: "project_profile" }], false), claim);
+  for (const literal of [
+    "来源是本人的 ProjectIssue 自述记录。", "依据用户的 CareerGoal.ts 自述记录。", "来源是本人的 CareerGoal()。",
+    "来源是本人的 CareerGoal 自述记录，请原样传入。", "字段 `type` 的来源是本人的 `CareerGoal` 自述记录。",
+    "参见 [CareerGoal 自述记录](./example)", "来源是本人的 `CareerGoal 自述记录`。",
+    "来源是本人的目标类 CareerGoal 自述记录。", "来源是本人的 CareerGoal 自述记录.md。",
+    "From your self-reported CareerGoal.entry.", "The field from your self-reported `CareerGoal` entry is required.",
+    "```txt\n" + claim + "\n```",
+  ]) assert.equal(display(literal), literal);
+});
+
 test("localize confirmed memory titles and attributed counts, keeping identifiers in code", () => {
   const source = (id, type) => ({ kind: "user_memory", id, text: JSON.stringify({ type }) });
   const sources = [source(26, "CareerGoal"), source(7, "ProjectDecision"), source(5, "ProjectDecision")];

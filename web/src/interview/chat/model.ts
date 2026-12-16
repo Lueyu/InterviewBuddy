@@ -1154,7 +1154,11 @@ export function presentReply(
     // qualified identifier or call after the same prefix is still literal.
     const sourceHeading = /(?:^|[\s，。；：|>*-])(?:依据来源|证据来源|记忆来源|资料来源|参考来源|来源|依据|(?:memory )?source|evidence)[ \t*]*[:：·][ \t*]*$/i.test(prefix)
       && /^\**[ \t]*(?:$|[\n\r，。；、,;|）)]|\.(?:\s|$)|（已确认）|[（(][ \t]*(?:类型|type)[ \t]*[:：](?![=:]))/i.test(after);
-    const isLabel = sourceHeading || /(?:记忆(?:类型|分类|类别)|\bmemory (?:category|type))[\s:：*·-]*$/i.test(prefix)
+    const selfReport = /(?:^|[\s，。；：|>*-])(?:来源[是为]?|依据|来自|源自|根据)[ \t:：]*(?:本人|用户|你|我)的?[ \t*]*$/.test(prefix)
+      && /^[* \t]*(?:个人|用户|本人)?自述(?:记录|条目)?(?=$|[\s（(，。；、,;|）)]|\.(?:\s|$))/.test(after);
+    const isLabel = sourceHeading || selfReport
+      || (/\bself-reported[ \t*]+$/i.test(prefix) && /^[* \t]*(?:entry|record)(?=$|[\s,;:)]|\.(?:\s|$))/i.test(after))
+      || /(?:记忆(?:类型|分类|类别)|\bmemory (?:category|type))[\s:：*·-]*$/i.test(prefix)
       || /(?:已确认的?记忆|\bconfirmed memory)[ \t]*(?:[·:：-]|[（(]类型)[ \t*]*$/i.test(prefix)
       || /^[* \t]*(?:记忆|类记忆|\bmemor(?:y|ies)\b)/i.test(after)
       || (/[一二两三四五六七八九十\d]+条[ \t*]*$/.test(prefix) && /^[* \t]*(?:属于|来自|源自)/.test(after));
