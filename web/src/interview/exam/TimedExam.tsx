@@ -514,6 +514,8 @@ export function TimedExam({
   }
 
   const totalSeconds = Math.max(60, (attempt.duration_minutes || 30) * 60);
+  const [codeTitle, ...codeLines] = fmt === "code" ? question.title.trimStart().split(/\r?\n/) : [];
+  const codeRequirements = codeLines.join("\n");
   const blankSegments =
     fmt === "fill_blank" ? parseBlankSegments(question.title, question.blanks_count ?? 1) : [];
   const slotCount = blankSegments.filter((seg) => seg.kind === "blank").length;
@@ -839,8 +841,13 @@ export function TimedExam({
                 </div>
                 <div className="cp-exam-code-stem">
                   <h2 id="ia-exam-question-title" className="cp-exam-q-title">
-                    {question.order_no}. {question.title}
+                    {question.order_no}. {codeTitle}
                   </h2>
+                  {codeRequirements && (
+                    <p id="ia-code-requirements" className="cp-exam-code-requirements">
+                      {codeRequirements}
+                    </p>
+                  )}
                   {question.code_snippet ? (
                     <pre className="cp-exam-snippet">
                       <code>{question.code_snippet}</code>
@@ -857,6 +864,7 @@ export function TimedExam({
                 <fieldset
                   className="cp-exam-answer-fieldset cp-exam-code-ide-col"
                   aria-labelledby="ia-exam-question-title"
+                  aria-describedby={codeRequirements ? "ia-code-requirements" : undefined}
                   disabled={!entry || outOfTime || working || checkSubmission}
                 >
                   <CodeEditor

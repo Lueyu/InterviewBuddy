@@ -1,3 +1,4 @@
+import { examRequest, forgetExamRequest, type ExamRequest } from "./examRequest";
 import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import {
@@ -149,6 +150,17 @@ function minutesToStep(minutes: number): number {
 
 const DURATION_PRESETS = [15, 30, 45, 60] as const;
 
+// The shipped reviewed catalog can be entirely open-ended.
+const BANK_MIX: Record<CanonicalQuestionFormat, number> = {
+  single_choice: 0,
+  multi_choice: 0,
+  fill_blank: 0,
+  spot_bug: 0,
+  open: 3,
+  case_proposal: 0,
+  code: 0,
+};
+
 export function ExamConfiguration({
   sessionId,
   topic = "",
@@ -181,7 +193,7 @@ export function ExamConfiguration({
   // Industry defaults may arrive after the first click. They only describe
   // an untouched paper, never an edit to the user's chosen counts.
   const [customMix, setMix] = useState<Record<CanonicalQuestionFormat, number>>();
-  const mix = customMix ?? {
+  const mix = customMix ?? (source === "bank" ? BANK_MIX : {
     single_choice: 2,
     multi_choice: 1,
     fill_blank: 1,
@@ -189,7 +201,7 @@ export function ExamConfiguration({
     open: 1,
     case_proposal: defaultPracticalFmt === "case_proposal" ? 1 : 0,
     code: defaultPracticalFmt === "code" ? 1 : 0,
-  };
+  });
   const [difficulty, setDifficulty] = useState(0);
   const [durationStep, setDurationStep] = useState(() => minutesToStep(30));
   const [query, setQuery] = useState(topic.slice(0, 120));
@@ -216,7 +228,7 @@ export function ExamConfiguration({
   }, [isMobile, error]);
   const [llmErrorCode, setLlmErrorCode] = useState<string | null>(null);
   const activeRequest = useRef(false);
-  const lastRequest = useRef<{ signature: string; key: string }>();
+  const lastRequest = useRef<ExamRequest>();
   const storageKey = workspaceStorageKey("ia-exam-create:" + (positiveId(sessionId) ?? "new"));
 
   const minutes = stepToMinutes(durationStep);
@@ -260,50 +272,18 @@ export function ExamConfiguration({
   const switchToBankFallback = () => {
     triggerTactile("detent");
     setSource("bank");
-    // Bank defaults safely to single_choice + open so audited questions match immediately.
-    setMix({
-      single_choice: 2,
-      multi_choice: 0,
-      fill_blank: 0,
-      spot_bug: 0,
-      open: 2,
-      case_proposal: 0,
-      code: 0,
-    });
+    setMix(undefined);
     setError("");
     setLlmErrorCode(null);
   };
 
-  // A lost response must not create a second timed paper on either entry point.
-  async function creationKey(body: object) {
-    const signature = JSON.stringify(body);
-    let key = lastRequest.current?.signature === signature ? lastRequest.current.key : undefined;
-    const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(signature));
-    const fingerprint = Array.from(new Uint8Array(bytes)).join(".");
-    try {
-      const [storedFingerprint, storedKey] = (sessionStorage.getItem(storageKey) ?? "").split(
-        ":",
-      );
-      if (storedFingerprint === fingerprint && storedKey) key = storedKey;
-    } catch {
-      /* In-memory request identity covers retries on this page. */
-    }
-    key ??= crypto.randomUUID();
-    lastRequest.current = { signature, key };
-    try {
-      sessionStorage.setItem(storageKey, fingerprint + ":" + key);
-    } catch {
-      /* Optional storage. */
-    }
-    return key;
+  function creationKey(body: object) {
+    lastRequest.current = examRequest(storageKey, body, lastRequest.current);
+    return lastRequest.current.key;
   }
 
   function clearCreationKey() {
-    try {
-      sessionStorage.removeItem(storageKey);
-    } catch {
-      /* Optional storage. */
-    }
+    if (lastRequest.current) forgetExamRequest(lastRequest.current);
     lastRequest.current = undefined;
   }
 
@@ -339,7 +319,7 @@ export function ExamConfiguration({
       },
     };
     try {
-      const key = await creationKey(body);
+      const key = creationKey(body);
       if (source === "ai_live") {
         const createdTask = await launchLiveExamTask({
           question_count: totalCount,
@@ -437,7 +417,7 @@ export function ExamConfiguration({
     try {
       const attempt = await api.post<Attempt>("/exams", {
         ...mobileBody,
-        idempotency_key: await creationKey(mobileBody),
+        idempotency_key: creationKey(mobileBody),
       });
       clearCreationKey();
       invalidateExamState(queryClient);

@@ -1,3 +1,4 @@
+import { createRequestId } from "../../lib/requestId";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../../api/client";
@@ -177,7 +178,7 @@ function PracticeForm({
     inFlight.current = true;
     setBusy(true);
     setError("");
-    const key = keys.current.get(operation) ?? crypto.randomUUID();
+    const key = keys.current.get(operation) ?? createRequestId();
     keys.current.set(operation, key);
     try {
       await action(key);
@@ -358,7 +359,7 @@ function Flashcard({ item }: { item: ReviewCard }) {
   const [result, setResult] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const request = useRef(crypto.randomUUID());
+  const [requestId] = useState(createRequestId);
 
   async function review(rating?: "again" | "hard" | "good") {
     if (busy) return;
@@ -371,7 +372,7 @@ function Flashcard({ item }: { item: ReviewCard }) {
       } else {
         const data = await api.post<ReviewCard>("/study/cards/" + item.id + "/review", {
           rating,
-          request_id: request.current,
+          request_id: requestId,
         });
         setResult(
           data.next_review_at

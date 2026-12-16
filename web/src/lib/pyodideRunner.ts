@@ -1,3 +1,4 @@
+import { createRequestId } from "./requestId";
 import { PYTHON_WORKER_SOURCE, pythonFrameDocument } from "./pythonWorker";
 
 export interface PyodideRunResult {
@@ -90,7 +91,7 @@ export async function runPythonInBrowserWasm(
     frame.hidden = true;
     frame.setAttribute("sandbox", "allow-scripts");
     frame.setAttribute("aria-hidden", "true");
-    const id = crypto.randomUUID();
+    const id = createRequestId();
     let done = false,
       running = false;
     let timeout: ReturnType<typeof setTimeout>;

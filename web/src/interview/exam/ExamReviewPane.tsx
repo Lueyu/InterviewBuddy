@@ -1,3 +1,4 @@
+import { createRequestId } from "../../lib/requestId";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useLocale } from "../../i18n";
@@ -251,7 +252,7 @@ function ReviewPane({
     setRetestError(null);
     const scope = `${examId}:${skillKey}`;
     try {
-      const requestKey = retestRequests.current.get(scope) ?? crypto.randomUUID();
+      const requestKey = retestRequests.current.get(scope) ?? createRequestId();
       retestRequests.current.set(scope, requestKey);
       const created = await api.post<{ id: number }>("/exams", {
         kind: "focused",
