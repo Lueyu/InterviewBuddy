@@ -53,3 +53,37 @@ def test_import_deadline_covers_all_eight_review_batches_and_image_preprocessing
     assert plain > 8 * 75
     assert curation.curation_timeout([("notes.pdf", bytearray())]) == plain
     assert curation.curation_timeout([("image.PNG", bytearray())] * 12) >= plain + 4 * 120
+
+
+@pytest.mark.asyncio
+async def test_import_budget_covers_provider_schema_rejection_and_repair(monkeypatch):
+    import json
+    from types import SimpleNamespace
+    from app.ai.llm import structured_output
+
+    calls = []
+    # The endpoint capability cache can expire or evict between batches.
+    monkeypatch.setattr(structured_output, "_is_endpoint_schema_unsupported", lambda _: False)
+    monkeypatch.setattr(structured_output, "_mark_endpoint_schema_unsupported", lambda _: None)
+    monkeypatch.setattr(structured_output, "resolve_dialect", lambda *_: SimpleNamespace(supports_json_schema=True))
+
+    async def complete(messages, **kwargs):
+        calls.append(kwargs["total_timeout"])
+        if "response_format" in kwargs:
+            return SimpleNamespace(ok=False, error={"kind": "http", "status": 400, "schema_rejected": True})
+        assert kwargs["json_mode"]
+        valid = {"decisions": [
+            {"index": i, "ai_action": "SKIP", "confidence": 0.8, "rationale": "duplicate",
+             "skill_key": next(iter(curation.SKILL_TOPIC))} for i in range(1, 6)
+        ]}
+        content = json.dumps(valid) if messages[-2]["role"] == "assistant" else "{}"
+        return SimpleNamespace(ok=True, content=content, finish_reason="stop", error=None)
+
+    monkeypatch.setattr(curation.default_llm_adapter, "complete", complete)
+    decisions = await curation.evaluate_question_for_curation(
+        [{"title": f"question {i}", "answer": ""} for i in range(40)],
+        projects=[], memories=[], target_jd={}, existing_titles=[], cfg={"model": "fixture"},
+        workspace_id=1, task_id="coverage",
+    )
+    assert len(decisions) == 40 and calls == [75] * 24
+    assert curation.curation_timeout([]) >= sum(calls) + 180

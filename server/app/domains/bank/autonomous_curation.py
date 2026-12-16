@@ -39,7 +39,8 @@ from app.models.workspace import Workspace
 
 MAX_QUESTIONS = 40
 REVIEW_BATCH_SIZE = 5
-REVIEW_BATCH_TIMEOUT = 75
+REVIEW_REQUEST_TIMEOUT = 75
+REVIEW_REPAIR_SHOTS = 1
 TASK_KIND_IMPORT_NOTES = "import_interview_notes"
 logger = logging.getLogger(__name__)
 _PG_UNSAFE_CHARS_RE = re.compile(r"[\x00\ud800-\udfff]")
@@ -50,7 +51,10 @@ def curation_timeout(files) -> int:
     images = sum(Path(name).suffix.lower() in IMAGE_TYPES for name, _ in files)
     tiles = min(import_extract.MAX_TOTAL_VISION_TILES, images * import_extract.VISION_TALL_MAX_TILES)
     waves = math.ceil(tiles / (import_extract.VISION_BATCH_SIZE * import_extract.VISION_BATCH_CONCURRENCY))
-    review_seconds = math.ceil(MAX_QUESTIONS / REVIEW_BATCH_SIZE) * REVIEW_BATCH_TIMEOUT
+    # Each complete() gets a fresh request timeout, including a rejected strict
+    # schema, the JSON fallback, and the bounded validation repair.
+    requests = math.ceil(MAX_QUESTIONS / REVIEW_BATCH_SIZE) * (2 + REVIEW_REPAIR_SHOTS)
+    review_seconds = requests * REVIEW_REQUEST_TIMEOUT
     return 180 + review_seconds + math.ceil(waves * import_extract.VISION_REQUEST_TIMEOUT)
 
 
@@ -171,8 +175,8 @@ async def evaluate_question_for_curation(
         }
         result = await default_llm_adapter.complete_structured(
             prompt_messages(_PROMPT + "\n" + SOURCE_AUTHORITY_CONTRACT, source_json(payload)),
-            ReviewBatch, cfg={**cfg, "thinking": "disabled", "output_limit": 5200}, repair_shots=1,
-            timeout=45, stream=True, total_timeout=REVIEW_BATCH_TIMEOUT,
+            ReviewBatch, cfg={**cfg, "thinking": "disabled", "output_limit": 5200}, repair_shots=REVIEW_REPAIR_SHOTS,
+            timeout=45, stream=True, total_timeout=REVIEW_REQUEST_TIMEOUT,
             billing_scope=BillingScope(workspace_id, f"curation:{task_id}:{start}"),
         )
         if not result.ok or not result.parsed:
