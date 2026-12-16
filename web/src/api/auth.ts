@@ -398,7 +398,12 @@ export const authApi = {
     custom_level_label?: string | null;
     jd_excerpt?: string | null;
     focus_domains?: string[];
-  }) => authJson<OnboardingStatePayload>('/onboarding/state', { method: 'PATCH', body: JSON.stringify(body) }),
+  }) => authJson<OnboardingStatePayload>('/onboarding/state', {
+    method: 'PATCH',
+    body: JSON.stringify(body),
+    // A visit can end before the server has received this small progress marker.
+    keepalive: body.action === 'mark_competency_visited',
+  }),
   packs: () => fetchDomainPacksCatalog(),
   starterPack: () => authJson<StarterPackPayload>('/onboarding/starter-pack'),
   generateStarterPack: (body: { count?: number; force?: boolean } = {}) =>

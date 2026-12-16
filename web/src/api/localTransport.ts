@@ -195,6 +195,22 @@ function podcastCredentials(route: string, body: RequestInit['body']): LocalByok
   }
 }
 
+const trajectoryRequest = /^\/ops\/trajectories\/\d+\/(replay|fork)$/;
+
+function trajectoryCredentials(route: string, body: RequestInit['body']): LocalByokKind[] {
+  if (typeof body !== 'string') return [];
+  try {
+    const request = JSON.parse(body);
+    if (!request || typeof request !== 'object' || Array.isArray(request)) return [];
+    // Recorded replay never calls a provider. Fork and frozen-tools replay do.
+    if (route.endsWith('/replay') && request.replay_mode !== 'frozen_tools') return [];
+    if (request.model_override != null && typeof request.model_override !== 'string') return [];
+    return ['replay'];
+  } catch {
+    return [];
+  }
+}
+
 function credentialsFor(route: string, method = 'GET', body?: RequestInit['body'], approvalTool?: string): LocalByokKind[] {
   const [, group, action] = route.split('/');
   switch (method.toUpperCase()) {
@@ -224,17 +240,17 @@ function credentialsFor(route: string, method = 'GET', body?: RequestInit['body'
       // committers persist the already reviewed results and do not need the vault.
       if (/^\/tool-invocations\/\d+\/approve$/.test(route)
         && (approvalTool === 'run_workflow' || approvalTool === 'propose_resource_change')) return ['llm', 'tts'];
-      if (group === 'ops' && action === 'trajectories') return ['llm'];
+      if (trajectoryRequest.test(route)) return trajectoryCredentials(route, body);
       return modelWrites.has(group) ? ['llm'] : [];
     default:
       return [];
   }
 }
 
-function chatModel(body: RequestInit['body']): string | undefined {
+function requestModel(body: RequestInit['body'], field: 'model_id' | 'model_override'): string | undefined {
   if (typeof body !== 'string') return undefined;
   try {
-    const id = JSON.parse(body)?.model_id;
+    const id = JSON.parse(body)?.[field];
     return typeof id === 'string' ? id.trim() : undefined;
   } catch {
     return undefined;
@@ -255,7 +271,9 @@ export async function localFetch(path: string, options: RequestInit = {}, approv
   }
   const route = path.split(/[?#]/, 1)[0].replace(/\/$/, '');
   const kinds = credentialsFor(route, options.method, options.body, approvalTool);
-  const target = chatRequest.test(route) && kinds.includes('llm') ? chatModel(options.body) : undefined;
+  const target = kinds.includes('replay')
+    ? requestModel(options.body, 'model_override')
+    : chatRequest.test(route) && kinds.includes('llm') ? requestModel(options.body, 'model_id') : undefined;
   const localByokHeader = encodeLocalByokHeader(kinds, target);
 
   return fetch(resolveDefaultApiBase() + path, {

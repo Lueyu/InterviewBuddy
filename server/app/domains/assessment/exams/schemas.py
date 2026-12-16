@@ -6,7 +6,7 @@ import re
 from collections.abc import Mapping
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, field_validator, model_validator
 
 from app.models import Question
 from app.platform.i18n.core import request_language
@@ -181,9 +181,28 @@ class LiveExamQuestionSchema(BaseModel):
     advice: str = Field(default="", max_length=600)
 
 
+class GeneratedExamQuestion(LiveExamQuestionSchema):
+    """Only newly generated exams must populate the IDE. Historic items can omit it."""
+
+    model_config = ConfigDict(validate_default=True)
+
+    @model_validator(mode="before")
+    @classmethod
+    def validate_existing_question(cls, item: Any) -> Any:
+        # A typed item can also come from the legacy schema, which permits a missing starter.
+        return item.model_dump() if isinstance(item, LiveExamQuestionSchema) else item
+
+    @field_validator("starter_code")
+    @classmethod
+    def require_code_starter(cls, value: str | None, info: ValidationInfo) -> str | None:
+        if info.data.get("format") == "code" and not (value or "").strip():
+            raise ValueError("Provide a non-empty function or class skeleton in starter_code, separate from code_snippet")
+        return value
+
+
 class LiveExamPaperSchema(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    questions: list[LiveExamQuestionSchema] = Field(min_length=1, max_length=20)
+    questions: list[GeneratedExamQuestion] = Field(min_length=1, max_length=20)
 
 
 LIVE_EXAM_SYSTEM_PROMPT = """You are a senior AI Engineer technical interviewer authoring a strictly verifiable multi-format exam paper.
@@ -331,7 +350,9 @@ LIVE_EXAM_FORMAT_EXAMPLES: dict[QuestionFormat, dict[str, Any]] = {
         "answer_index": None,
         "answer_indices": None,
         "blanks": None,
-        "code_snippet": "class SlidingWindowLimiter:\n    def __init__(self, limit: int, window_sec: float = 1.0):\n        ...\n    async def allow(self, key: str) -> bool:\n        ...",
+        "code_snippet": "limiter = SlidingWindowLimiter(10)\nallowed = await limiter.allow('tenant')",
+        "code_language": "python",
+        "starter_code": "class SlidingWindowLimiter:\n    def __init__(self, limit: int, window_sec: float = 1.0):\n        ...\n    async def allow(self, key: str) -> bool:\n        ...",
         "rubric_points": [
             {"title": "时间窗口裁剪", "detail": "使用单调时钟 time.monotonic() 与 deque 高效淘汰过期时间戳。", "keywords": ["monotonic", "deque", "滑动窗口"]},
             {"title": "并发安全与边界", "detail": "防止协程竞态并正确处理 limit<=0 或高并发边界。", "keywords": ["Lock", "竞态", "边界"]},
@@ -394,9 +415,10 @@ def build_live_exam_system_prompt(
     if formats:
         if "code" in formats:
             extra_sections.append(
-                "CODE IDE FIELDS (OPTIONAL FOR `code` QUESTIONS): You may include `code_language` "
-                "(e.g. \"python\" | \"typescript\" | \"javascript\" | \"go\" | \"java\" | \"sql\") "
-                "and `starter_code` (clean function/class skeleton pre-filled in the candidate's mini-IDE)."
+                "Additional fields for every `code` item are part of the exact schema. "
+                "Set `code_language` to the requested language. Put a non-empty solution-free skeleton "
+                "(signatures and placeholders only, no Markdown fences) in `starter_code` for the IDE. "
+                "Use `code_snippet` only for a separate exhibit or call example, or set it to null."
             )
         examples = {"questions": [LIVE_EXAM_FORMAT_EXAMPLES[fmt] for fmt in formats]}
         extra_sections.append(
@@ -476,4 +498,3 @@ def _coerce_option_index(val: Any, options: list[str] | None) -> int | None:
                 if opt.strip() == s:
                     return idx
     return None
-

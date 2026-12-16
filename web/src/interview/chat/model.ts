@@ -1108,12 +1108,30 @@ function memorySourceAside(before: string, after: string): boolean {
   const match = /(?:已确认的?记忆|(?:个人|用户|本人)?自述记忆|\b(?:confirmed|self-reported) memory)\**(?:[ \t]*（|[ \t]+\()[ \t*]*$/i.exec(before);
   if (!match || !/^[* \t]*[，,；;）)]/.test(after)) return false;
   const context = before.slice(0, match.index).split(/[。！？\n]|\.\s+/).pop() || "";
-  if (/[./\\\[]\S*$/.test(context)
-    || /文件|目录|路径|链接|附件|\b(?:file(?:name)?s?|path|directory|folder|link|open)\b/i.test(context)) return false;
+  const fileContext = /文件|文档|目录|路径|链接|附件|\b(?:file(?:name)?s?|path|directory|folder|link|attachment|document)\b/i;
+  if (/[./\\\[]\S*$/.test(context) || fileContext.test(context) || /\bopen\b/i.test(context)) return false;
   const close = after.search(/[）)]/);
   if (close < 0) return false;
   const suffix = after.slice(close + 1);
-  if (!/^(?:$|[\s，。！？、；：,;:!?）)*」”]|\.(?:\s|$))/.test(suffix)) return false;
+  // Only a noun describing the name itself protects it. An instruction to
+  // read another file later in the sentence is still ordinary attribution.
+  const quoted = /[“‘「『《"'][^“”‘’「」『』《》"']*$/.test(context);
+  const tail = suffix.split(/[。！？\n]|\.\s+/, 1)[0];
+  const quoteEnd = quoted ? tail.search(/[”’」』》"']/) : -1;
+  const description = tail.slice(quoteEnd + 1).replace(/^[ \t*，,]*/, "");
+  const noun = description.search(fileContext);
+  if (noun >= 0) {
+    const relation = description.slice(0, noun).trim();
+    if (quoteEnd >= 0 && (!relation || /^(?:[的是为这那该]|作为|用作)\p{Script=Han}{0,4}$/u.test(relation))) return false;
+    if (quoteEnd < 0 && (/^[\p{Script=Han}\w -]{0,64}(?:[是为]|作为|用作|[这那][个份])(?:另?一?[个份])?[新旧]?$/u.test(relation)
+      || /(?:名为|名叫|\bnamed)[ \t*]*$/i.test(context))) return false;
+    if (/^is(?: an?| the)?$/i.test(relation)) return false;
+  }
+  // Chinese prose can continue directly after the closing parenthesis.
+  // Keep adjacent path components literal just like filename extensions.
+  if (/^\p{Script=Han}/u.test(suffix)) {
+    if (/^[^\s，。！？、；：,;:!?]*[/\\]/.test(suffix)) return false;
+  } else if (!/^(?:$|[\s，。！？、；：,;:!?）)*」』》”’"']|\.(?:\s|$))/.test(suffix)) return false;
   return !/^[^，。！？、；：,;:!?\n]*\.\w/.test(suffix);
 }
 

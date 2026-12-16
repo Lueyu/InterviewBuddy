@@ -1,3 +1,4 @@
+import { createRequestId } from "../../lib/requestId";
 import {
   createContext,
   useCallback,
@@ -655,10 +656,7 @@ export function TaskCenterProvider({ children }: { children: ReactNode }) {
       try {
         const attempt = await api.post<{ id: number; status: string }>("/exams", {
           kind: "bank_exam",
-          idempotency_key:
-            typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
-              ? crypto.randomUUID()
-              : `bank-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+          idempotency_key: createRequestId(),
           question_count: targetCount,
           duration_minutes: durationMinutes,
           interview_agent: {

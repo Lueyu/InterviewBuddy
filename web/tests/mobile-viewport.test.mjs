@@ -82,12 +82,29 @@ test("a short viewport after rotation is not a keyboard, and the keyboard releas
 });
 
 test("mobile shell and workspace styles match the same phone and landscape query as React", () => {
-  for (const file of ["interview", "mobile/mobile-native", "chat/chat", "exam/exam", "library/library", "styles/editorial-v5"]) {
+  for (const file of [
+    "interview", "mobile/mobile-native", "chat/chat", "exam/exam", "library/library", "styles/editorial-v5",
+    "library/knowledge", "tasks/tasks", "../public/public", "../podcasts/podcasts", "../components/observability/genaiSpanTree",
+  ]) {
     const css = readFileSync(new URL("../src/interview/" + file + ".css", import.meta.url), "utf8");
     assert.ok(css.includes("@media " + MOBILE_VIEWPORT_QUERY + " {"), file);
+    assert.ok(!css.includes("@media (max-width: 768px) {"), file + " must also adapt after phone rotation");
   }
   assert.match(MOBILE_VIEWPORT_QUERY, /pointer: coarse/);
   assert.match(MOBILE_VIEWPORT_QUERY, /max-height:/);
+});
+
+test("short fine-pointer windows bound both empty and active composers", () => {
+  const css = readFileSync(new URL("../src/interview/styles/editorial-v5.css", import.meta.url), "utf8");
+  const field = '.ia-chat-composer-box[data-airy-empty="true"] textarea.ia-composer-input';
+  const compact = css.lastIndexOf("@media (min-width: 769px) and (max-height: 520px) and (pointer: fine)");
+  assert.ok(css.indexOf(field) >= 0 && compact > css.indexOf(field));
+  const rule = css.slice(compact).split(field)[1]?.split("}")[0];
+  assert.match(rule, /min-height: 32px;/);
+  assert.match(rule, /max-height: min\(96px, 28dvh\);/);
+  const chat = readFileSync(new URL("../src/interview/chat/chat.css", import.meta.url), "utf8");
+  const shortChat = chat.split("@media (min-width: 769px) and (max-height: 520px) and (pointer: fine)")[1];
+  assert.match(shortChat?.split("\n}")[0], /\.ia-chat-composer-box textarea\.ia-composer-input\s*\{[^}]*max-height: min\(96px, 28dvh\)/);
 });
 
 test("the chat menu and status styles only refer to defined theme tokens", () => {

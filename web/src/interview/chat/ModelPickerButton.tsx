@@ -173,7 +173,7 @@ export function ModelPickerButton({
   const mobile = useIsMobile();
   // A choice made before the first message belongs to this draft, not every future chat.
   const storageKey = sessionId == null ? null : workspaceStorageKey(`cp-chat-model:${sessionId}`);
-  const draftModelRef = useRef<string | null>(null);
+  const preference = useRef<{ key: string | null; id: string }>();
 
   const queryClient = useOptionalQueryClient();
   const [open, setOpen] = useState(false);
@@ -205,8 +205,9 @@ export function ModelPickerButton({
     const onModelUpdated = (ev: Event) => {
       const detail = (ev as CustomEvent<{ modelId?: string }>).detail;
       if (detail && typeof detail.modelId === "string") {
-        if (storageKey) writeStoredModel(storageKey, detail.modelId);
-        else draftModelRef.current = detail.modelId;
+        const id = detail.modelId.trim();
+        preference.current = { key: storageKey, id };
+        if (storageKey) writeStoredModel(storageKey, id);
       }
       if (!queryClient) {
         void refetchModels();
@@ -224,14 +225,21 @@ export function ModelPickerButton({
   }, [storageKey, queryClient, refetchModels]);
 
   useEffect(() => {
-    if (storageKey) draftModelRef.current = null;
+    // Only a draft can transfer its choice into a newly created conversation.
+    // Keep a same-session preference even when browser storage is blocked.
+    const prior = preference.current;
+    if (prior && prior.key !== storageKey) {
+      preference.current = prior.key === null && !sessionModelId
+        ? { key: storageKey, id: prior.id }
+        : undefined;
+    }
     if (!loaded) return;
     if (models.length === 0) {
       if (selectedModelRef.current) onSelectModelRef.current(null);
       return;
     }
 
-    const savedId = storageKey ? readStoredModel(storageKey) : draftModelRef.current;
+    const savedId = preference.current?.id ?? (storageKey ? readStoredModel(storageKey) : "");
     // Resolve legacy references here, where both server and browser models
     // are visible. An exact registry ID takes precedence over any alias.
     const findModel = (target?: string | null) => {
@@ -242,31 +250,22 @@ export function ModelPickerButton({
         m.model === target || (m.provider_id && `${m.provider_id}::${m.model}` === target));
       return matches.length === 1 ? matches[0] : undefined;
     };
-    const history = findModel(sessionModelId);
-    if (sessionModelId && !history) {
+    const requested = savedId || sessionModelId;
+    const picked = requested ? findModel(requested) : findModel(defaultModelId) || models[0];
+    if (!picked) {
       if (selectedModelRef.current) onSelectModelRef.current(null);
       return;
     }
 
-    const picked =
-      history ||
-      findModel(savedId) ||
-      (sessionId !== undefined && !sessionModelId
-        ? findModel(selectedModelRef.current?.id)
-        : undefined) ||
-      findModel(defaultModelId) ||
-      models[0];
-
     const cur = selectedModelRef.current;
     const changed =
-      picked &&
-      (!cur ||
-        cur.id !== picked.id ||
-        cur.has_key !== picked.has_key ||
-        cur.capabilities?.vision !== picked.capabilities?.vision ||
-        cur.capabilities?.native_pdf !== picked.capabilities?.native_pdf ||
-        cur.capabilities?.reasoning !== picked.capabilities?.reasoning);
-    if (picked && changed) {
+      !cur ||
+      cur.id !== picked.id ||
+      cur.has_key !== picked.has_key ||
+      cur.capabilities?.vision !== picked.capabilities?.vision ||
+      cur.capabilities?.native_pdf !== picked.capabilities?.native_pdf ||
+      cur.capabilities?.reasoning !== picked.capabilities?.reasoning;
+    if (changed) {
       onSelectModelRef.current(picked);
     }
   }, [loaded, models, defaultModelId, storageKey, sessionModelId, sessionId, selectionTick]);
@@ -305,8 +304,8 @@ export function ModelPickerButton({
   }, [open]);
 
   function pick(option: ModelOption) {
+    preference.current = { key: storageKey, id: option.id };
     if (storageKey) writeStoredModel(storageKey, option.id);
-    else draftModelRef.current = option.id;
     onSelectModel(option);
     setOpen(false);
   }

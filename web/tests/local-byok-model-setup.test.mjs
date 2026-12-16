@@ -393,3 +393,51 @@ test("browser vault only accompanies operations that need each credential", asyn
     env.cleanup();
   }
 });
+
+test("live replay and fork send just the requested verified browser slot, no unrelated catalogue", async () => {
+  const env = setupMockStorage();
+  const calls = [];
+  globalThis.fetch = async (_, init) => {
+    const raw = new Headers(init.headers).get(LOCAL_BYOK_HEADER_NAME);
+    calls.push(raw ? JSON.parse(Buffer.from(raw, "base64").toString("utf8")) : {});
+    return Response.json({});
+  };
+  try {
+    const entry = (provider) => ({
+      provider, provider_id: provider, label: provider, model: "same",
+      base_url: "https://example.invalid/v1", api_key: "test-request-" + provider,
+    });
+    saveLocalLlm(entry("extra"));
+    saveLocalLlm(entry("other"));
+    saveLocalLlm(entry("main"));
+    saveLocalFastLlm({ ...entry("fast"), model_id: "local::fast::same", verified: true });
+    saveLocalLlmCandidate(entry("unchecked"));
+    const send = (action, body) => localFetch("/ops/trajectories/26/" + action + "?v=2",
+      { method: "POST", body: JSON.stringify(body) });
+    for (const action of ["replay", "fork"]) {
+      const options = action === "replay" ? { replay_mode: "frozen_tools" } : { fork_from_step: 0 };
+      for (const provider of ["main", "fast", "extra"]) {
+        await send(action, { ...options, model_override: " local::" + provider + "::same " });
+        assert.deepEqual(Object.keys(calls.at(-1)), ["llm"]);
+        assert.equal(calls.at(-1).llm.api_key, "test-request-" + provider);
+      }
+      const before = calls.length;
+      for (const provider of ["removed", "unchecked"]) {
+        await assert.rejects(send(action, { ...options, model_override: "local::" + provider + "::same" }), /模型|model/i);
+      }
+      assert.equal(calls.length, before);
+      await send(action, { ...options, model_override: "edge::daemon::same" });
+      assert.deepEqual(calls.at(-1), {});
+      await send(action, options);
+      assert.equal(calls.at(-1).llm.provider, "main");
+    }
+    await send("replay", { replay_mode: "frozen_recorded" });
+    assert.deepEqual(calls.at(-1), {});
+    await send("export", { model_override: "local::extra::same" });
+    assert.deepEqual(calls.at(-1), {});
+    await localFetch("/ops/trajectories/26/replay");
+    assert.deepEqual(calls.at(-1), {});
+  } finally {
+    env.cleanup();
+  }
+});

@@ -59,7 +59,30 @@ export class LocalSpeech {
         release();
         notify(status);
       };
-      utterance.onend = () => finish("idle");
+      utterance.onend = () => {
+        if (this.cancelCurrent !== cancel) return;
+        release();
+        // Some engines deliver onend before clearing their speaking flag.
+        // Wait only for the just-finished utterance. A stop during this gap
+        // must leave the browser's next (possibly unrelated) voice alone.
+        let retries = 5;
+        let pending: ReturnType<typeof setTimeout>;
+        const stopWaiting = () => {
+          clearTimeout(pending);
+          this.cancelCurrent = null;
+        };
+        const advance = () => {
+          if (this.cancelCurrent !== stopWaiting) return;
+          if (synth.speaking && !synth.pending && retries-- > 0) {
+            pending = setTimeout(advance, 16);
+            return;
+          }
+          this.cancelCurrent = null;
+          notify("idle");
+        };
+        this.cancelCurrent = stopWaiting;
+        advance();
+      };
       utterance.onerror = () => finish("unavailable");
       notify("starting");
       try {

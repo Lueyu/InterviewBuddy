@@ -1947,6 +1947,17 @@
   }
 }
 
+@media (min-width: 769px) and (max-height: 520px) and (pointer: fine) {
+  .ia-chat-composer .ia-chat-composer-box[data-airy-empty="true"] {
+    padding-block: 8px;
+  }
+
+  .ia-chat .ia-chat-composer .ia-chat-composer-box[data-airy-empty="true"] textarea.ia-composer-input {
+    min-height: 32px;
+    max-height: min(96px, 28dvh);
+  }
+}
+
 @media (max-height: 800px) {
   .interview-app .ib-v32-rail-craft-foot {
     gap: 4px;

@@ -1,3 +1,4 @@
+import { createRequestId } from "../../lib/requestId";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, workspaceStorageKey, type AsrHotwordCorrection } from "../../api/client";
 
@@ -288,7 +289,7 @@ export function usePracticeSession(english: boolean) {
     if (!room || locked.current || pending || stale || demo) return;
     const turn: Pending = {
       path: "/voice-mock/" + room.session_id + (hint ? "/stuck" : "/turn"),
-      body: { ...answer, turn_id: crypto.randomUUID(), expected_version: room.state.version },
+      body: { ...answer, turn_id: createRequestId(), expected_version: room.state.version },
     };
     if (!hint) setDraft(answer);
     setPending(turn);
