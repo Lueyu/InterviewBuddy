@@ -25,13 +25,52 @@ from app.platform.runtime.product_boundary import (
 )
 
 
+def metered_podcast_adapter(monkeypatch, usage):
+    """Deterministic API contract fixture. Live quality is verified separately."""
+    async def complete(_messages, schema, **kwargs):
+        parsed = schema(
+            episode_title="消息交付与恢复",
+            turns=[{"speaker": "面试官", "line": "如何发现重复投递？"},
+                   {"speaker": "教练", "line": "先比对消息的唯一标识。"}],
+            closing_interview_answer="在同一事务中保存幂等记录和处理结果。",
+        )
+        return SimpleNamespace(ok=True, parsed=parsed, usage=usage)
+
+    async def resolve(*args, **kwargs):
+        return SimpleNamespace(
+            active=True, adapter=SimpleNamespace(complete_structured=complete),
+            model_id="unit-test", degraded_reason=None,
+        )
+    monkeypatch.setattr("app.domains.podcast.preview.resolve_workspace_llm_adapter", resolve)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("usage", [None, {}, {"total_tokens": 0}, {"total_tokens": False}])
+async def test_missing_usage_never_authorizes_save_or_audio(db_session, test_workspace, monkeypatch, usage):
+    metered_podcast_adapter(monkeypatch, usage)
+    for confirm in (False, True):
+        queued = []
+        response = await synthesize_commute_podcast_handler(
+            db_session, {"workspace_id": test_workspace.id},
+            CommutePodcastSynthesizeArgs(topic="离线验收", confirm_save_question=confirm),
+            queued_audio=queued,
+        )
+        assert not response["ok"] and response["degraded"]
+        assert response["degraded_reason"] == "LLM_USAGE_UNAVAILABLE"
+        assert response["tokens_used"] == 0 and not response.get("draft_receipt")
+        assert not response["saved_to_bank"] and not response["requires_bank_confirmation"]
+        assert not queued
+    for model in (Question, PodcastSource, PodcastEpisode):
+        assert not await db_session.scalar(select(func.count(model.id)).where(model.workspace_id == test_workspace.id))
+
+
 class _DummyResponse:
     def __init__(self) -> None:
         self.headers: dict[str, str] = {}
 
 
 @pytest.mark.asyncio
-async def test_ib17_empty_workspace_returns_draft_preview_without_inserting_private_question(
+async def test_ib17_keyless_workspace_cannot_issue_preview_or_insert_private_question(
     db_session,
     test_workspace,
 ) -> None:
@@ -45,18 +84,17 @@ async def test_ib17_empty_workspace_returns_draft_preview_without_inserting_priv
         resp,
     )
 
-    assert out["ok"] is True
+    assert out["ok"] is False
     assert out["saved_to_bank"] is False
-    assert out["requires_bank_confirmation"] is True
+    assert out["requires_bank_confirmation"] is False and not out.get("draft_receipt")
     assert out["question_id"] is None
     assert out["episode_id"] is None
-    assert out["status"] == EpisodeStatus.DRAFT
-    assert out["audio_status"] in {"tts_unconfigured", "draft_preview"}
+    assert out["status"] == EpisodeStatus.SCRIPT_FAILED
+    assert out["audio_status"] == "generation_blocked"
     assert out["offline_cached"] is False
     assert out["generation_mode"] == "degraded_no_llm"
-    assert out["degraded"] is True
-    assert out["script"] and topic in out["script"]
-    assert out["script_preview"]
+    assert out["degraded"] is True and out["tokens_used"] == 0
+    assert not out.get("script") and not out.get("script_preview")
 
     q_count = await db_session.scalar(
         select(func.count(Question.id)).where(Question.workspace_id == test_workspace.id)
@@ -81,8 +119,9 @@ async def test_ib17_confirm_save_question_persists_question_and_honest_draft_sta
     """IB-17: Explicit confirm_save_question=True persists Question + PodcastSource + PodcastEpisode with honest status."""
     topic = "Agent Outbox 幂等状态机与补偿恢复"
     resp = _DummyResponse()
+    metered_podcast_adapter(monkeypatch, {"prompt_tokens": 18, "completion_tokens": 10})
     draft = await synthesize_commute_episode(CommuteSynthesizeBody(topic=topic), test_workspace, db_session, resp)
-    assert draft["requires_bank_confirmation"]
+    assert draft["requires_bank_confirmation"] and not draft["degraded"] and draft["tokens_used"] == 28
     preview = {key: draft[key] for key in ("title", "script", "draft_receipt")}
 
     async def no_second_generation(*args, **kwargs):
@@ -137,6 +176,7 @@ async def test_commute_confirmation_rejects_wrong_or_stale_preview_before_writes
 ) -> None:
     resp = _DummyResponse()
     topic = "消息队列消费失败时如何恢复"
+    metered_podcast_adapter(monkeypatch, {"prompt_tokens": 18, "completion_tokens": 10})
     draft = await synthesize_commute_episode(CommuteSynthesizeBody(topic=topic), test_workspace, db_session, resp)
     preview = {key: draft[key] for key in ("title", "script", "draft_receipt")}
     receipt = draft["draft_receipt"]
@@ -190,6 +230,7 @@ async def test_ib17_existing_matching_question_reuses_without_confirmation_and_t
     monkeypatch.setattr(tts_mod, "resolve_workspace_tts_config", _fake_tts_cfg)
     monkeypatch.setattr(storage_mod, "get_object_store", lambda: object())
 
+    metered_podcast_adapter(monkeypatch, {"total_tokens": 16})
     out = await synthesize_commute_podcast_handler(
         db_session,
         {"workspace_id": test_workspace.id},

@@ -19,7 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.ai.harness.contracts.specs import PolicyPrincipal, RuntimeCapabilities
 from app.ai.harness.policy import PolicyEngine, PolicyTarget
 from app.ai.llm.billing import BillingScope
-from app.ai.llm.workspace_resolver import build_generation_provenance, resolve_workspace_llm_adapter
+from app.ai.llm.workspace_resolver import build_generation_provenance, extract_usage_total_tokens, resolve_workspace_llm_adapter
 from app.ai.memory.long_term.conflict import detect_conflicting_active_memory
 from app.ai.memory.long_term.dream_assessment import recent_gaps
 from app.ai.memory.long_term.dream_batch import apply_batch_and_audit as _apply_batch_and_audit
@@ -63,8 +63,11 @@ class DreamBudgetTracker:
     budget: int = DEFAULT_NIGHTLY_TOKEN_BUDGET
     used: int = 0
     exhausted: bool = False
+    usage_unknown: bool = False
 
     def can_spend(self) -> bool:
+        if self.usage_unknown:
+            return False
         if self.used >= self.budget:
             self.exhausted = True
             return False
@@ -88,14 +91,9 @@ class _BudgetCountingAdapter:
         if not self._tracker.can_spend():
             raise _DreamBudgetExceeded()
         res = await getattr(self._inner, method)(*args, **kwargs)
-        usage = getattr(res, "usage", None)
-        toks = 1 if getattr(res, "ok", False) else 0
-        if isinstance(usage, Mapping):
-            tot = usage.get("total_tokens")
-            if isinstance(tot, (int, float)) and tot > 0:
-                toks = int(tot)
-            elif (pt := int(usage.get("prompt_tokens") or 0)) + (ct := int(usage.get("completion_tokens") or 0)) > 0:
-                toks = pt + ct
+        toks = extract_usage_total_tokens(getattr(res, "usage", None))
+        if not toks and getattr(res, "ok", False):
+            self._tracker.usage_unknown = True
         self._tracker.record(toks)
         return res
 
@@ -470,6 +468,7 @@ async def run_workspace_dream(
     habits_res = await _run_budgeted(active_hooks.maintain_delivery_habits(session, workspace, observations=(), llm_adapter=counted_adapter, llm_config=eff_cfg, budget_tracker=tracker), tracker, {"updated_count": 0}) if (tracker.can_spend() and active_hooks.maintain_delivery_habits) else {"updated_count": 0}
     drafts_fb = _default_retest_and_podcast_drafts(weak_spots, date_shanghai)
     draft_fn = active_hooks.generate_retest_and_podcast_drafts or synthesize_dream_drafts_default
+    before_drafts = tracker.used
     drafts_res = await _run_budgeted(draft_fn(session, workspace, weak_spots=weak_spots, date_shanghai=date_shanghai, llm_adapter=counted_adapter, llm_config=eff_cfg, budget_tracker=tracker), tracker, drafts_fb) if tracker.can_spend() else drafts_fb
     proposed_items = [*p1_props, *p2_props]
     policy_res = await active_hooks.submit_policy_proposal(session, workspace, proposals=proposed_items, approval_mode=approval_mode, date_shanghai=date_shanghai, run_id=run_id) if active_hooks.submit_policy_proposal else await _enforce_dream_policy(session, workspace, proposals=proposed_items, approval_mode=approval_mode, date_shanghai=date_shanghai, run_id=run_id, is_owner=is_owner, account_id=account_id)
@@ -483,15 +482,28 @@ async def run_workspace_dream(
         confirm_reasons.append("policy_approval_required")
 
     draft_status = drafts_res.get("draft_status")
-    no_generation = "NO_DRAFT_EVIDENCE" if draft_status == "no_evidence" else "LLM_UPSTREAM_UNAVAILABLE"
+    # Earlier consolidation can consume the entire budget even when no valid draft follows.
+    accepted = (
+        resolved_llm.active and draft_status == "grounded" and drafts_res.get("used_llm") is True
+        and tracker.used > before_drafts and not tracker.usage_unknown
+        and bool(drafts_res.get("retest_drafts") and drafts_res.get("podcast_script"))
+    )
+    reason = resolved_llm.degraded_reason
+    if resolved_llm.active and not accepted:
+        if tracker.usage_unknown:
+            reason = "LLM_USAGE_UNAVAILABLE"
+        elif draft_status == "invalid_reference":
+            reason = "INVALID_DRAFT_REFERENCE"
+        elif tracker.exhausted:
+            reason = "DREAM_BUDGET_EXHAUSTED"
+        else:
+            reason = "NO_DRAFT_EVIDENCE" if draft_status == "no_evidence" else "LLM_UPSTREAM_UNAVAILABLE"
     final_prov = build_generation_provenance(
-        active=bool(resolved_llm.active and tracker.used > 0),
-        tokens_used=tracker.used,
-        model_id=resolved_llm.model_id,
-        degraded_reason=no_generation if (resolved_llm.active and tracker.used == 0) else resolved_llm.degraded_reason,
+        active=accepted, tokens_used=tracker.used - before_drafts, model_id=resolved_llm.model_id, degraded_reason=reason,
     )
     report = {
-        **base, **final_prov, "run_id": run_id, "status": "completed", "tokens_used": tracker.used if final_prov["generation_mode"] == "llm" else 0,
+        **base, **final_prov, "run_id": run_id, "status": "completed", "tokens_used": tracker.used,
+        "usage_unknown": tracker.usage_unknown,
         "budget_exhausted": tracker.exhausted,
         "consolidated_count": consolidated_count, "contradictions_linked": contradictions_linked,
         "agent_md_updated": bool(agent_md_res.get("updated")), "agent_md_audit_id": agent_md_res.get("audit_id"),

@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import ast
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path, PurePosixPath
 import re
 from typing import Any, Protocol, runtime_checkable
@@ -248,6 +248,12 @@ def _normalize_rel_path(raw: str) -> str:
     return norm
 
 
+def within_prefix(path: str, prefix: str) -> bool:
+    """A selector is an exact file or directory, never a partial sibling name."""
+    root = prefix.rstrip("/")
+    return not root or path == root or path.startswith(root + "/")
+
+
 def _normalize_prefix(prefix: str) -> str:
     clean = str(prefix or "").replace("\\", "/").strip().lstrip("/")
     if clean and (".." in clean.split("/") or not is_safe_source_path(clean.rstrip("/") + "/a.py")):
@@ -332,7 +338,9 @@ class LocalRepoSourceProvider:
             return None
         return resolved
 
-    def _read_text(self, rel_posix: str) -> str | None:
+    def _read_text(
+        self, rel_posix: str, *, inspect_source: Callable[[str, str, int, int], None] | None = None,
+    ) -> str | None:
         fpath = self._safe_file(rel_posix)
         if fpath is None:
             return None
@@ -345,9 +353,12 @@ class LocalRepoSourceProvider:
         if b"\x00" in raw:
             return None
         try:
-            return redact_source(raw.decode("utf-8"))
+            source = raw.decode("utf-8")
         except UnicodeDecodeError:
             return None
+        if inspect_source is not None:
+            inspect_source(rel_posix, source, 1, source.count("\n") + 1)
+        return redact_source(source)
 
     def _iter_safe_paths(self, prefix: str = "", max_depth: int = 8) -> list[tuple[str, int]]:
         entries: list[tuple[str, int]] = []
@@ -378,7 +389,7 @@ class LocalRepoSourceProvider:
                     stack.append((resolved, depth + 1))
                 elif resolved.is_file():
                     rel = resolved.relative_to(self.root).as_posix()
-                    if prefix and not rel.startswith(prefix):
+                    if not within_prefix(rel, prefix):
                         continue
                     if is_safe_source_path(rel):
                         try:
@@ -408,8 +419,14 @@ class LocalRepoSourceProvider:
             "entries": [{"path": p, "size": sz} for p, sz in entries[:cap]],
         }
 
-    def read_skeletons(self, *, paths: Sequence[str] = ()) -> dict[str, Any]:
-        return {"ok": True, "skeletons": _skeletons_from_reader(paths, self._read_text)}
+    def read_skeletons(
+        self, *, paths: Sequence[str] = (),
+        inspect_source: Callable[[str, str, int, int], None] | None = None,
+    ) -> dict[str, Any]:
+        def read(path: str) -> str | None:
+            return self._read_text(path, inspect_source=inspect_source)
+
+        return {"ok": True, "skeletons": _skeletons_from_reader(paths, read)}
 
     def read_slices(self, *, slices: Sequence[Mapping[str, Any]] = ()) -> dict[str, Any]:
         validated = _validate_slice_specs(slices)
@@ -472,7 +489,7 @@ class EphemeralUploadProvider:
         del max_depth
         prefix = _normalize_prefix(path)
         cap = max(1, min(int(limit), 500))
-        paths = [p for p in sorted(self._files) if not prefix or p.startswith(prefix)]
+        paths = [p for p in sorted(self._files) if within_prefix(p, prefix)]
         return {
             "ok": True,
             "total": len(paths),
@@ -505,7 +522,7 @@ class EphemeralUploadProvider:
         q_low = q.lower()
         matches: list[dict[str, Any]] = []
         for rel in sorted(self._files):
-            if prefix and not rel.startswith(prefix):
+            if not within_prefix(rel, prefix):
                 continue
             for idx, line in enumerate(self._files[rel].splitlines(), start=1):
                 if q_low in line.lower():

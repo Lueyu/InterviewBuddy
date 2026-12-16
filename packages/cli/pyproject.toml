@@ -11,6 +11,11 @@ dependencies = [
     "interviewbuddy-codekit",
     "httpx>=0.28",
     "rich>=13",
+    "tree-sitter>=0.25,<0.27",
+    "tree-sitter-typescript>=0.23.2,<0.24",
+    "tree-sitter-go>=0.23,<0.26",
+    "tree-sitter-java>=0.23,<0.24",
+    "tree-sitter-rust>=0.23,<0.25",
     "pydantic>=2",
     "websockets>=12.0",
 ]

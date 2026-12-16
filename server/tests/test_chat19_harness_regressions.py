@@ -2216,7 +2216,8 @@ async def test_eval_m2_tool_calls_wire_arg_sanitization_and_transient_reasoning_
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("devices, upload, denied", [(("one",), False, True), (("one", "two"), False, False), (("one",), True, False)])
-async def test_source_denial_gates_only_the_same_explicit_repository_in_one_batch(devices, upload, denied):
+@pytest.mark.parametrize("implicit_tree", [False, True])
+async def test_source_denial_gates_only_the_same_repository_in_one_batch(devices, upload, denied, implicit_tree):
     from app.ai.harness.loop.react_helpers import ReActStepRecord
 
     dispatched, wires = [], []
@@ -2233,7 +2234,9 @@ async def test_source_denial_gates_only_the_same_explicit_repository_in_one_batc
         )
 
     def read(id_, repo, query):
-        args = {"repo": repo, "query": query}
+        args = {"query": query}
+        if repo is not None or not implicit_tree:
+            args["repo"] = repo
         return ToolCallItem(id=id_, name="code_search_text", arguments=json.dumps(args))
 
     async def followup(msgs, tools, tool_choice, round_no):
@@ -2243,12 +2246,14 @@ async def test_source_denial_gates_only_the_same_explicit_repository_in_one_batc
         return LLMCallResult(ok=True, content="Done", finish_reason="stop")
 
     first = ToolCallItem(id="first", name="run_readonly_command", arguments='{"repo":"A","argv":["git","status"]}')
+    if implicit_tree:
+        first = ToolCallItem(id="first", name="code_list_tree", arguments='{"path":"src"}')
     result = await run_bounded_react_loop(
         initial_result=LLMCallResult(ok=True, content="", finish_reason="tool_calls", tool_calls=(
-            first, read("same", "A", "head"), read("other", "B", "head"), read("implicit", None, "tail"),
+            first, read("same", None if implicit_tree else "A", "head"), read("other", "B", "head"), read("implicit", "A" if implicit_tree else None, "tail"),
         )),
         base_messages=[{"role": "user", "content": "read both"}],
-        tools=[{"type": "function", "function": {"name": name}} for name in ("run_readonly_command", "code_search_text")],
+        tools=[{"type": "function", "function": {"name": name}} for name in ("run_readonly_command", "code_search_text", "code_list_tree")],
         llm_caller=followup, session_factory=lambda: _DummyAsyncSessionCtx(),
         ctx=AgentToolContext(workspace_id=1, online_devices=devices, has_ephemeral_code_upload=upload),
         tool_executor=execute,

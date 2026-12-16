@@ -461,6 +461,11 @@ async def test_expired_claim_cannot_overwrite_successor_or_restore_deleted_audio
             )
             await db_session.commit()
             monkeypatch.setattr(content, "make_scripts", successor)
+            # The expired call may have incurred a charge. Only a deliberate retry
+            # can authorize the replacement worker, and the stale result still loses.
+            assert not await podcast_jobs.process_next()
+            assert (await library(api))["episodes"][0]["status"] == "script_failed"
+            assert (await api.post(f"{ROOT}/episodes/{episode_id}/retry")).status_code == 200
             assert await podcast_jobs.process_next()
         finally:
             resume.set()

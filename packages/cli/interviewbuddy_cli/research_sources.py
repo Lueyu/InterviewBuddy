@@ -1,7 +1,6 @@
 """Keep verbatim tool output out of the free-text fields of a ProjectCard."""
 from __future__ import annotations
 
-import ast
 import builtins
 import keyword
 import re
@@ -9,9 +8,12 @@ import unicodedata
 from collections.abc import Iterator, Mapping
 from typing import Any
 
+from interviewbuddy_cli.research_declarations import declarations
+
 # Read windows can start inside a docstring, a block comment or a string literal.
 # Apply the same copy check to all lines, including ones without syntax markers.
-_WINDOW = 4
+_WINDOW = 8
+_WORD = re.compile(r"[A-Za-z0-9_]+|[^\W\d_a-zA-Z]+")
 _QUOTED = re.compile(r"""['"\x60“‘「『]([^'"\x60”’」』\n]+)['"\x60”’」』]""")
 
 
@@ -22,11 +24,17 @@ def _letters(text: str) -> Iterator[tuple[str, int]]:
                 yield folded, pos
 
 
+def _continues_word(a: str, b: str) -> bool:
+    return a.isalnum() and b.isalnum() and a.isascii() == b.isascii()
+
+
 class ResearchSources:
     """Request-scoped copy check. Nothing from this index belongs in a trace or a card."""
 
     def __init__(self) -> None:
         self._spans: dict[int, set[str]] = {}
+        self._literals: set[str] = set()
+        self._pending: dict[tuple[str, int], set[str]] = {}
         self._paths: set[str] = set()
         self._repo_terms: set[str] = set()
         self._names = set(keyword.kwlist) | set(dir(builtins))
@@ -42,24 +50,23 @@ class ResearchSources:
     def add(self, text: str) -> None:
         for line in text.splitlines():
             self._index(line)
+            # Short tokens must stand on their own. Do not synthesize a match
+            # by stitching unrelated four-character fragments together.
+            # Match the copy guard's normalized length. Underscores bind a
+            # single identifier but do not contribute to its letter count.
+            for token in _WORD.findall(unicodedata.normalize("NFKC", line)):
+                if 4 <= sum(1 for _ in _letters(token)) < _WINDOW:
+                    self._index(token)
             for quoted in _QUOTED.finditer(line):
                 self._index(quoted[1])
+                flat = "".join(ch for ch, _ in _letters(quoted[1]))
+                if 4 <= len(flat) < _WINDOW:
+                    self._literals.add(flat)
 
-    def _python_names(self, text: str) -> None:
-        try:
-            module = ast.parse(text)
-        except (SyntaxError, ValueError, RecursionError):
-            return
-        for node in ast.walk(module):
-            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
-                self._names.add(node.name)
-            elif (isinstance(node, ast.Attribute) and isinstance(node.ctx, ast.Store)
-                  and isinstance(node.value, ast.Name) and node.value.id in {"self", "cls"}):
-                self._names.update((node.attr, f"{node.value.id}.{node.attr}"))
-            elif isinstance(node, (ast.Import, ast.ImportFrom)):
-                if isinstance(node, ast.ImportFrom) and node.module:
-                    self._names.add(node.module)
-                self._names.update(alias.asname or alias.name for alias in node.names)
+    def inspect_slice(self, path: str, source: str, start: int, end: int) -> None:
+        """Keep only candidates, pending the final visibility and redaction checks."""
+        for line, name in declarations(path, source, start, end):
+            self._pending.setdefault((path, line), set()).add(name)
 
     def observe(self, result: Mapping[str, Any], limit: int) -> None:
         """Only exact paths and symbol names from structural observations are references."""
@@ -67,24 +74,43 @@ class ResearchSources:
         # terms readable in prose without allowing a quoted value or a statement.
         self._repo_terms.update(re.findall(r"[a-z0-9]+", str(result.get("repo") or "").casefold()))
 
+        candidates, self._pending = self._pending, {}
+
+        def references(path: str, line: int, passage: str, symbol: str | None) -> None:
+            if path:
+                self._paths.add(path)
+            # A regex-based outline or a search hit may be a comment. Only
+            # accept names parsed from the same authorized bytes, on this line.
+            for name in candidates.get((path, line), ()):
+                if name in passage[:limit] and (not symbol or name == symbol or symbol.endswith("." + name)):
+                    self._names.add(name)
+
         def passages() -> Iterator[str]:
             for item in result.get("slices", ()):
                 if item.get("found"):
                     self._paths.add(item["path"])
                 body = re.sub(r"(?m)^\d+: ", "", item.get("content", ""))
-                if item.get("start_line") == 1 and item["path"].endswith(".py"):
-                    self._python_names(body[:limit])
+                if item.get("found"):
+                    start = item.get("start_line", 1)
+                    visible = body[:limit].splitlines()
+                    if start == 1 and "total_lines" not in item:
+                        # A standalone full-file observation has its own lexical context.
+                        for line, name in declarations(item["path"], body[:limit], 1, len(visible)):
+                            candidates.setdefault((item["path"], line), set()).add(name)
+                    for number, line in enumerate(visible, start):
+                        for name in candidates.get((item["path"], number), ()):
+                            if name in line:
+                                self._names.add(name)
                 yield body
             for item in result.get("matches", ()):
-                if item.get("symbol"):
-                    self._names.update(item["symbol"].split("."))
-                yield item.get("snippet", "")
+                snippet = item.get("snippet", "")
+                references(item.get("path", ""), item.get("line", 0), snippet, item.get("symbol"))
+                yield snippet
             for outline in result.get("skeletons", ()):
                 for symbol in outline.get("symbols", ()):
-                    if symbol.get("name"):
-                        self._names.add(symbol["name"])
-                    self._names.update(symbol.get("methods", ()))
-                    yield symbol.get("signature", "")
+                    signature = symbol.get("signature") or symbol.get("name", "")
+                    references(outline.get("path", ""), symbol.get("line", 0), signature, symbol.get("name"))
+                    yield signature
             yield result.get("stdout", "")
             yield result.get("stderr", "")
 
@@ -111,6 +137,13 @@ class ResearchSources:
                 if flat[i:i + width] not in spans:
                     continue
                 end = letters[i + width - 1][1] + 1
+                if width < _WINDOW and flat[i:i + width] not in self._literals:
+                    # Latin identifiers can be adjacent to Chinese prose, but
+                    # quoted "en" inside "agent" is not a disclosed value.
+                    if start and _continues_word(value[start - 1], value[start]):
+                        continue
+                    if end < len(value) and _continues_word(value[end - 1], value[end]):
+                        continue
                 if matches and matches[-1][1] > start:
                     prev, old_end = matches.pop()
                     matches.append((prev, max(end, old_end)))
