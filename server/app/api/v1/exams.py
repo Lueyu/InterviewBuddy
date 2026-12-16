@@ -51,7 +51,8 @@ from app.ai.llm.adapter import adapter as llm_adapter
 from app.ai.llm.adapter import prompt_messages
 from app.domains.learning.planner import plan_tasks_for_exam
 from app.domains.assessment.report_scores import (
-    Mark, restore_report_scores, score_diagnosis, score_totals, sort_scores, successful_orders,
+    Mark, feedback_failed, feedback_object, restore_report_scores, score_diagnosis, score_totals, sort_scores,
+    successful_orders,
 )
 from app.domains.assessment.retest_targets import load_retest_plan
 from app.domains.bank.selection import select_questions_for_exam
@@ -727,7 +728,7 @@ async def _finalize_exam(session: AsyncSession, ws: Workspace, exam: Exam, trace
         q = _assessment_question(eq)
         answer = eq.answer
         submitted = _submitted_answer(eq)
-        fb = (answer.feedback if answer else None) or {}
+        fb = feedback_object(answer.feedback) if answer else {}
         def normalize(values):
             return [str(p.get("title", "") if isinstance(p, dict) else p) for p in values]
         missed = normalize(fb.get("missed_points") or [])
@@ -1053,7 +1054,7 @@ def _skill_breakdown(eqs: list[ExamQuestion], *, succeeded: set[int] | None = No
         answer = eq.answer
         if succeeded is not None and eq.order_no not in succeeded:
             answer = None
-        if answer and (answer.feedback or {}).get("error"):
+        if answer and feedback_failed(answer.feedback):
             answer = None
         group["marks"].append(Mark(answer.points if answer else None, (q.rubric or {}).get("max_points", 5),
                                    answer.verdict if answer else None))
@@ -1166,9 +1167,9 @@ async def exam_report_deep(
     for eq in exam.questions:
         q = _assessment_question(eq)
         a = eq.answer
-        fb = (a.feedback if a else None) or {}
-        hits = "、".join((p.get("title", p) if isinstance(p, dict) else str(p)) for p in (fb.get("hit_points") or [])) or "无"
-        misses = "、".join((p.get("title", p) if isinstance(p, dict) else str(p)) for p in (fb.get("missed_points") or [])) or "无"
+        fb = feedback_object(a.feedback) if a else {}
+        hits = "、".join((str(p.get("title") or "") if isinstance(p, dict) else str(p)) for p in (fb.get("hit_points") or [])) or "无"
+        misses = "、".join((str(p.get("title") or "") if isinstance(p, dict) else str(p)) for p in (fb.get("missed_points") or [])) or "无"
         submitted = _submitted_answer(eq)
         yours = _answer_excerpt(submitted)
         block = "\n".join([
@@ -1291,9 +1292,9 @@ def _frozen_rubric_summary(snapshot: dict | None) -> dict | None:
 
 def _interim_feedback(eq: ExamQuestion, succeeded: set[int]) -> dict:
     answer = eq.answer
-    if (eq.order_no not in succeeded or answer.verdict not in ("CORRECT", "PARTIAL", "WRONG")
+    if (not answer or eq.order_no not in succeeded or answer.verdict not in ("CORRECT", "PARTIAL", "WRONG")
             or answer.points is None or not answer.max_points or not 0 <= answer.points <= answer.max_points
-            or not answer.feedback or answer.feedback.get("error")):
+            or not answer.feedback or feedback_failed(answer.feedback)):
         return {}
     if (eq.frozen_snapshot or {}).get("qtype") in ("open", "code", "case_proposal"):
         return answer.feedback
@@ -1404,7 +1405,7 @@ async def _exam_report(session: AsyncSession, ws: Workspace, exam_id: int) -> di
                         "max_points": eq.answer.max_points,
                         "verdict": eq.answer.verdict if not degraded or eq.order_no in succeeded else None,
                         "judge_version": eq.answer.judge_version if not degraded or eq.order_no in succeeded else None,
-                        "feedback": _interim_feedback(eq, succeeded) if degraded else eq.answer.feedback,
+                        "feedback": _interim_feedback(eq, succeeded) if degraded else feedback_object(eq.answer.feedback),
                         "evidence_refs": None if degraded else eq.answer.evidence_refs,
                     }
                     if eq.answer

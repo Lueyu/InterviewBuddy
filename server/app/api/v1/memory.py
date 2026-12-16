@@ -174,7 +174,10 @@ async def import_memory_diff(
                 except UnicodeDecodeError as exc:
                     raise HTTPException(status_code=400, detail="导入文件须为有效的 UTF-8 编码文本。") from exc
     else:
-        payload = await request.json()
+        try:
+            payload = await request.json()
+        except (ValueError, RecursionError) as exc:
+            raise HTTPException(status_code=422, detail="请求体须为有效的 JSON。") from exc
         if not isinstance(payload, dict):
             raise HTTPException(status_code=400, detail="请求体须为 JSON 对象。")
         default_tier = str(payload.get("tier") or "long_term").strip()
@@ -187,7 +190,11 @@ async def import_memory_diff(
         elif isinstance(payload.get("markdown"), str):
             docs_by_tier[_tier_from_filename("", default_tier)] = payload["markdown"]
 
-    if sum(len(v.encode("utf-8")) for v in docs_by_tier.values()) > MAX_IMPORT_UNCOMPRESSED_BYTES:
+    try:
+        total = sum(len(value.encode("utf-8")) for value in docs_by_tier.values())
+    except UnicodeEncodeError as exc:
+        raise HTTPException(status_code=422, detail="导入文本须为有效的 UTF-8 编码。") from exc
+    if total > MAX_IMPORT_UNCOMPRESSED_BYTES:
         raise HTTPException(status_code=413, detail=f"导入文本总大小超过上限（最大 {MAX_IMPORT_UNCOMPRESSED_BYTES} 字节）。")
     if not docs_by_tier:
         raise HTTPException(status_code=400, detail="请提供待导入的 Markdown 内容或文件。")
