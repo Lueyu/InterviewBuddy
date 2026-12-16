@@ -162,7 +162,7 @@ test("Minimal Chat Workspace streams inline AI Live Exam, handles concurrent cha
       return Response.json({ items: [{ id: 9, title: "Agent 架构讨论" }] });
     }
     if (u.pathname.endsWith("/study/sessions/9") && method === "GET") {
-      return Response.json({ id: 9, title: "Agent 架构讨论", status: "active", context: {}, messages: [] });
+      return Response.json({ id: 9, title: "Agent 架构讨论", status: "active", context: { archived_message_count: 12, archived_summary: "尚未展示的原文片段" }, messages: [] });
     }
     if (u.pathname.endsWith("/study/sessions/9/messages") && method === "POST") {
       postedChatMessage = true;
@@ -214,6 +214,8 @@ test("Minimal Chat Workspace streams inline AI Live Exam, handles concurrent cha
       view = create(h(RouterProvider, { router }));
       await new Promise((r) => setTimeout(r, 20));
     });
+    assert.match(textContent(view.root.findByProps({ "data-testid": "archived-chat-notice" })), /12.*已归档/);
+    assert.doesNotMatch(textContent(view.toJSON()), /尚未展示的原文片段/);
 
     // Open / Skills popover, mount AI 实时出卷, and expand inline ExamConfiguration
     await act(async () => {
@@ -726,6 +728,7 @@ test("Retry replaces failed inline card, dismiss deletes task, and Clear persist
       await new Promise((r) => setTimeout(r, 25));
     });
 
+    assert.equal(view.root.findAllByProps({ "data-testid": "archived-chat-notice" }).length, 0);
     // Initially 2 failed inline cards appear in chat
     const failedCardsBefore = view.root.findAllByProps({ "data-testid": "inline-exam-task-failed" });
     assert.equal(failedCardsBefore.length, 2);
@@ -844,7 +847,7 @@ test("Composer inner textarea is borderless/transparent, auto-grows cleanly, and
   }
 });
 
-test("A repeated prompt does not crowd out the first mobile reply or any of the four actions", async () => {
+test("The session header never repeats the first prompt and keeps all four actions together", async () => {
   const { ChatSessionHeader } = await import("../src/interview/chat/ChatSessionHeader.tsx");
   const first = "请解释   事务隔离性。\n举例。" + "具体说明".repeat(30);
   const called = [];
@@ -857,14 +860,19 @@ test("A repeated prompt does not crowd out the first mobile reply or any of the 
   let view;
   await act(async () => { view = create(h(ChatSessionHeader, props)); });
   const heading = () => view.root.findByType("h1");
-  assert.equal(heading().props.className, "cp-sr-only");
-  assert.equal(textContent(heading()), props.title);
-  for (const btn of view.root.findAllByType("button")) btn.props.onClick();
-  assert.deepEqual(called, ["intake", "podcast", "debrief", "voice"]);
-  for (const next of [{ title: "请解释" }, { firstPrompt: "" }, { mobile: false }, { title: "自定义复盘" }]) {
-    await act(async () => { view.update(h(ChatSessionHeader, { ...props, ...next })); });
-    assert.notEqual(heading().props.className, "cp-sr-only");
-    assert.equal(view.root.findAllByType("button").length, 4);
+  for (const mobile of [true, false]) {
+    await act(async () => { view.update(h(ChatSessionHeader, { ...props, mobile })); });
+    assert.equal(heading().props.className, "cp-sr-only");
+    assert.equal(textContent(heading()), props.title);
+    called.length = 0;
+    const group = view.root.findByProps({ "data-testid": "feynman-companion-strip" });
+    for (const btn of group.findAllByType("button")) btn.props.onClick();
+    assert.deepEqual(called, ["intake", "podcast", "debrief", "voice"]);
+    for (const next of [{ title: "请解释" }, { firstPrompt: "" }, { title: "自定义复盘" }]) {
+      await act(async () => { view.update(h(ChatSessionHeader, { ...props, mobile, ...next })); });
+      assert.notEqual(heading().props.className, "cp-sr-only");
+      assert.equal(view.root.findAllByType("button").length, 4);
+    }
   }
   await act(async () => { view.unmount(); });
 });

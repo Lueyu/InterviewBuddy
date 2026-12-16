@@ -630,8 +630,8 @@ export default function InterviewSettings() {
               <SettingsCard
                 title={label("能力包与本地插件中心", "Domain Packs & Local Plugins")}
                 detail={label(
-                  "前往插件中心管理行业能力包、本机代码插件与扩展工作流。",
-                  "Manage domain packs, local CLI plugins, and extended edge workflows in the Plugins Center.",
+                  "预览追问模板、导出配置，或查看已配对电脑的插件。",
+                  "Preview follow-up templates, export settings or view plugins on a paired computer.",
                 )}
                 icon="terminal"
                 sectionId="devices-plugins-entry"
@@ -647,8 +647,8 @@ export default function InterviewSettings() {
               >
                 <p className="ia-diag-muted">
                   {label(
-                    "本机守护进程在线后，对话与项目分析会自动挂载已授权仓库和本地插件，源码始终留在本地。",
-                    "Once your local daemon is online, chats and project reviews attach authorized repos and plugins while source code stays local.",
+                    "电脑在线时可核验已授权的仓库。插件配置当前只读，源码留在本地。",
+                    "Check authorized repositories while your computer is online. Plugin settings are read-only. Source stays local.",
                   )}
                 </p>
               </SettingsCard>

@@ -40,12 +40,13 @@
 }
 
 /* -------------------------------------------------------------------------- */
-/* Shell Grid & Collapsible Frosted-Glass Rail                                */
+/* Workspace geometry from Figma 111:65 and 111:75                            */
 /* -------------------------------------------------------------------------- */
 
 .ia-shell {
+  --ia-topbar-height: 52px;
   display: grid;
-  grid-template-columns: 244px minmax(0, 1fr);
+  grid-template-columns: 224px minmax(0, 1fr);
   min-height: 100dvh;
   transition: grid-template-columns var(--cp-dur-base) var(--cp-spring);
 }
@@ -59,14 +60,15 @@
   display: flex;
   position: sticky;
   top: 0;
-  height: 100dvh;
+  height: calc(100dvh - var(--cp-demo-offset, 0px));
   overflow-y: auto;
   overflow-x: hidden;
   overscroll-behavior: contain;
-  padding: 18px 14px 16px;
+  scrollbar-width: thin;
+  padding: 14px 12px 10px;
   flex-direction: column;
-  gap: 16px;
-  background-color: var(--bg-surface, var(--cp-bg-rail));
+  gap: clamp(6px, 5dvh - 30px, 12px);
+  background-color: var(--cp-bg-rail);
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
   border-right: 1px solid var(--cp-border-subtle);
@@ -207,6 +209,17 @@
   color: var(--cp-text-on-accent);
 }
 
+.ia-rail .ia-new:not(:hover) {
+  color: var(--cp-text-primary);
+  background-color: var(--cp-bg-elevated);
+  border-color: var(--cp-border-default);
+}
+
+.ia-rail .ia-new {
+  min-height: 34px;
+  padding-block: 5px;
+}
+
 .ia-shell[data-rail-collapsed="true"] .ia-rail .ia-new {
   width: 40px;
   height: 40px;
@@ -223,6 +236,10 @@
 
 .ia-nav {
   position: relative;
+}
+
+.ia-rail .ia-nav {
+  gap: 2px;
 }
 
 .ia-nav-hover-pill {
@@ -330,6 +347,23 @@
   color: var(--cp-accent-text);
 }
 
+.ia-rail .ia-nav a {
+  min-height: 36px;
+  padding-block: 6px;
+}
+
+.ia-rail .ia-nav a.active {
+  background: var(--cp-surface-recessed);
+  border-color: transparent;
+  color: var(--cp-text-primary);
+}
+
+.ia-rail .ia-recent a.active {
+  background: var(--cp-bg-hover);
+  color: var(--cp-text-primary);
+  font-weight: 600;
+}
+
 .ia-recent {
   flex: 1 1 auto;
   min-height: 84px;
@@ -339,6 +373,27 @@
   grid-auto-rows: max-content;
   border-top: 1px solid var(--cp-border-subtle);
   padding-top: 14px;
+}
+
+.ia-rail-activity {
+  display: flex;
+  flex-direction: column;
+  gap: inherit;
+  flex: 1 1 auto;
+  min-height: 76px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+
+.ia-rail-activity .ia-recent {
+  flex: 1 0 auto;
+  overflow: visible;
+  min-height: 0;
+  padding-top: 8px;
+}
+
+.ia-rail-activity .cp-checklist-card {
+  flex: none;
 }
 
 .ia-recent h2,
@@ -382,9 +437,29 @@
   margin-top: auto;
   width: 100%;
   border-top: 1px solid var(--cp-border-subtle);
-  padding-top: 12px;
+  padding-top: 8px;
   display: grid;
-  gap: 8px;
+  gap: 6px;
+  align-items: center;
+}
+
+.ia-shell[data-rail-collapsed="false"] .ia-account:has(.ia-signout) {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.ia-account .ia-dev-entry {
+  grid-column: 1 / -1;
+}
+
+.ia-account .ia-account-switch {
+  grid-template-columns: auto minmax(0, 1fr);
+  padding-inline: 2px;
+  min-width: 0;
+}
+
+.ia-account .ia-signout {
+  width: 34px;
+  padding: 0;
 }
 
 .ia-account-switch {
@@ -484,6 +559,19 @@
 
 /* Touch laptops and tablets can still use the desktop navigation. */
 @media (pointer: coarse) {
+  .ia-rail .ia-rail-head {
+    gap: 2px;
+  }
+
+  .interview-app .ia-rail .ia-brand {
+    gap: 4px;
+    font-size: 15px;
+  }
+
+  .interview-app .ia-rail {
+    padding-inline: 9px;
+  }
+
   .interview-app .ia-rail :is(.ia-brand, .ia-rail-toggle, .ia-new, .ia-nav a, .ia-recent a,
     .ia-account-switch, .ia-rail-feedback, .ia-signout, .ia-dev-entry,
     .ib-v5-rail-link, .ib-v32-rail-pack-pill, .cp-checklist-item-btn, .cp-checklist-dismiss),
@@ -533,7 +621,7 @@
 }
 
 .ia-topbar {
-  min-height: 60px;
+  min-height: var(--ia-topbar-height);
   position: sticky;
   z-index: 20;
   top: 0;
@@ -714,7 +802,7 @@
 }
 
 .ia-stage[data-page="chat"] {
-  height: calc(100dvh - 60px);
+  height: calc(100dvh - var(--ia-topbar-height) - var(--cp-demo-offset, 0px));
   min-height: 0;
   overflow: auto;
 }
@@ -1662,6 +1750,8 @@
 }
 
 .ia-settings-heading h1 {
+  font-family: var(--font-serif);
+  font-weight: 500;
   color: var(--cp-text-primary);
   font-size: clamp(1.375rem, 1rem + .8cqi, 1.625rem);
   line-height: 1.3;
@@ -1816,6 +1906,55 @@
   background: var(--cp-accent-tint);
   color: var(--cp-accent-text);
   font-size: 12.5px;
+  font-weight: 500;
+}
+
+.ia-settings-card.cp-storage-quota-card {
+  gap: 12px;
+  font-size: 13px;
+}
+.cp-storage-quota-card > header {
+  flex-wrap: wrap;
+  align-items: center;
+}
+.cp-storage-quota-card .ia-settings-card-title {
+  flex: 1 1 11rem;
+}
+.cp-storage-quota-card > [role="alert"] {
+  color: var(--cp-status-gap-fg);
+}
+.cp-storage-quota-card > [role="status"] {
+  color: var(--cp-status-pass-fg);
+}
+.cp-storage-meter {
+  height: 6px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: var(--cp-bg-subtle);
+}
+.cp-storage-meter > div {
+  height: 100%;
+}
+.cp-storage-breakdown {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, max(12rem, 30%)), 1fr));
+  gap: 6px 18px;
+  margin: 0;
+  font-size: 12.5px;
+}
+.cp-storage-breakdown > div {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+}
+.cp-storage-breakdown dt {
+  color: var(--cp-text-secondary);
+}
+.cp-storage-breakdown dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
   font-weight: 500;
 }
 
@@ -2646,12 +2785,7 @@
 /* -------------------------------------------------------------------------- */
 
 @media (max-width: 1120px) {
-  .ia-shell {
-    grid-template-columns: 228px minmax(0, 1fr);
-  }
-
   .ia-rail {
-    gap: 12px;
     padding: 12px 10px;
   }
 

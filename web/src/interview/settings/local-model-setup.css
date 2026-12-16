@@ -594,6 +594,98 @@
   border-color: var(--cp-accent-solid);
 }
 
+.lms-model-label {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 2px 8px;
+}
+
+.lms-model-label > span {
+  font-family: var(--cp-font-mono);
+  font-weight: 400;
+  overflow-wrap: anywhere;
+}
+
+@media (min-width: 769px) and (min-height: 501px), (min-width: 769px) and (pointer: fine) {
+  .ia-settings .lms-root {
+    margin-inline: 0;
+    max-width: 55rem;
+    gap: clamp(10px, 1.4vh, 16px);
+  }
+
+  :where(.ia-settings) .lms-hero-copy h2 {
+    margin-bottom: 3px;
+  }
+
+  :where(.ia-settings) .lms-hero-copy p {
+    font-size: 13px;
+    line-height: 1.5;
+  }
+
+  :where(.ia-settings) .lms-status-strip {
+    padding: 7px 12px;
+    gap: 8px;
+  }
+
+  :where(.ia-settings) .lms-status-strip .lms-secondary-btn {
+    flex-shrink: 0;
+  }
+
+  :where(.ia-settings) .lms-focal-card {
+    gap: clamp(9px, 1.3vh, 16px);
+    padding: clamp(14px, 2vh, 20px);
+  }
+
+  :where(.ia-settings) .lms-chip-group,
+  :where(.ia-settings) .lms-chip-row {
+    gap: 6px;
+  }
+
+  :where(.ia-settings) .lms-inputs-grid {
+    grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+    align-items: end;
+    gap: 12px;
+  }
+
+  :where(.ia-settings) .lms-field {
+    gap: 4px;
+  }
+
+  :where(.ia-settings) .lms-guide-strip {
+    gap: 3px 12px;
+    padding: 6px 10px;
+  }
+
+  :where(.ia-settings) .lms-action-bar {
+    gap: 6px 12px;
+  }
+
+  :where(.ia-settings) .lms-action-bar > .lms-action-hint {
+    flex: 1 1 14rem;
+  }
+}
+
+@media (min-width: 901px) and (pointer: fine) {
+  :where(.ia-settings) .lms-mode-btn,
+  :where(.ia-settings) .lms-chip {
+    min-height: 32px;
+    padding: 5px 10px;
+  }
+
+  :where(.ia-settings) .lms-input,
+  :where(.ia-settings) .lms-select,
+  :where(.ia-settings) .lms-primary-btn {
+    min-height: 36px;
+    padding-block: 6px;
+  }
+
+  :where(.ia-settings) .lms-select {
+    font-family: var(--cp-font-sans);
+  }
+}
+
 @media (max-width: 900px), (pointer: coarse) {
   .lms-root :is(button, .lms-input, .lms-select, .lms-checkbox-row, .lms-docs-link) {
     min-height: 44px;

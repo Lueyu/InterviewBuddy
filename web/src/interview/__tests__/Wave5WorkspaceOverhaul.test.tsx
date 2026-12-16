@@ -666,7 +666,10 @@ export function runWave5WorkspaceSuite({ test, assert }: TestHarness): void {
 
           const consoleEl = view!.root.findByProps({ "data-testid": "tier-c-plugins-console" });
           const fullText = collectText(view!.toJSON());
-          assert.match(fullText, /AI 工程与 Agent 架构求职旗舰包/);
+          const templateText = collectText(view!.root.findByProps({ "data-testid": "tier-b-pack-panel" }));
+          assert.match(templateText, /AI 工程求职包/);
+          assert.match(templateText, /模板预览/);
+          assert.doesNotMatch(templateText, /当前使用/);
           assert.doesNotMatch(fullText, /management-consulting/i, "Must not promote management-consulting in catalog");
           assert.match(collectText(consoleEl), /Local AST Symbol Slicer/);
           assert.match(collectText(consoleEl), /源码留在本地/);

@@ -210,7 +210,9 @@ test("InterviewSettings renders LiquidSegmented theme switcher, LanguageSelector
 
     const settingsRoot = view.root.findByProps({ className: "ia-settings" });
     // Default tab is models: verify Chinese labels first
-    assert.match(textContent(settingsRoot), /测试连接并启用/);
+    const primary = { "data-testid": "local-byok-test-enable-btn" };
+    assert.equal(textContent(settingsRoot.findByProps(primary)), "测试连通并设为主力");
+    assert.doesNotMatch(textContent(settingsRoot), /测试连接并启用/);
     assert.match(textContent(settingsRoot), /服务端默认内置模型/);
 
     // Switch to Appearance tab via 2-level left secondary navigation
@@ -258,7 +260,8 @@ test("InterviewSettings renders LiquidSegmented theme switcher, LanguageSelector
       settingsRoot.findByProps({ "data-testid": "settings-tab-models" }).props.onClick();
     });
     const enModelsText = textContent(view.toJSON());
-    assert.match(enModelsText, /Test & Enable/);
+    assert.equal(textContent(settingsRoot.findByProps(primary)), "Test & Set Default");
+    assert.doesNotMatch(enModelsText, /Test & Enable/);
     assert.match(enModelsText, /Deployment built-in/);
     assert.equal(
       /[\u4e00-\u9fff]/.test(enModelsText),

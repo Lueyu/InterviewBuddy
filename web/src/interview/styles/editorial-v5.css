@@ -584,53 +584,6 @@
   box-sizing: border-box;
 }
 
-/* ==================== FEYNMAN COMPANION HEADER & SKILL BAR ==================== */
-.interview-app .ib-v5-feynman-strip {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px 12px;
-  padding: 8px 14px;
-  border-bottom: 1px solid var(--border-hairline, #ddd7c8);
-  background-color: var(--bg-canvas, #faf8f3);
-}
-
-.interview-app .ib-v5-feynman-skills {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-}
-
-.interview-app .ib-v5-skill-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  height: 28px;
-  padding: 0 10px;
-  border-radius: 999px;
-  border: 1px solid var(--border-hairline, #ddd7c8);
-  background-color: var(--bg-surface, #fffefa);
-  color: var(--text-primary, #1c1a17);
-  font-size: 12px;
-  font-weight: 500;
-  white-space: nowrap;
-  cursor: pointer;
-}
-
-.interview-app .ib-v5-skill-chip:hover {
-  border-color: var(--text-accent, #2a5568);
-  color: var(--text-accent, #2a5568);
-}
-
-.interview-app .ib-v5-skill-chip.is-primary {
-  background-color: var(--text-primary, #1c1a17);
-  border-color: var(--text-primary, #1c1a17);
-  color: var(--bg-paper, #f6f3ec);
-}
-
 /* ==================== PYODIDE WASM LOCAL RUNNER & EDITORIAL BUTTONS ==================== */
 .interview-app .ib-v5-wasm-box,
 .interview-app [data-testid="mobile-spoken-reasoning-only"],
@@ -770,8 +723,7 @@
   color: var(--text-secondary, #57524a);
 }
 
-.interview-app .ib-v5-hub-toolbar,
-.interview-app .ib-v5-skill-pills {
+.interview-app .ib-v5-hub-toolbar {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -911,17 +863,6 @@
     display: none;
   }
 
-  .interview-app .ib-v5-feynman-skills {
-    flex-wrap: nowrap;
-    overflow-x: auto;
-    scrollbar-width: none;
-    max-width: 100%;
-  }
-
-  .interview-app .ib-v5-feynman-skills::-webkit-scrollbar {
-    display: none;
-  }
-
   .interview-app .ib-v5-ask-stack {
     left: 12px;
     right: 12px;
@@ -986,6 +927,11 @@
   pointer-events: none;
   overflow: hidden;
   z-index: 0;
+}
+
+/* Keep the drawing behind the cards without putting fixed dialogs below the top bar. */
+.ib-v32-paper-stage > :is(.ia-twin-profile, .ial-page, .ia-settings) {
+  position: relative;
 }
 
 .interview-app .ib-v32-stationery-corners {
@@ -1068,7 +1014,10 @@
   top: auto !important;
   left: 0 !important;
   right: 0 !important;
-  min-width: 210px;
+  min-width: 0;
+  max-height: min(52dvh, 360px);
+  overflow-y: auto;
+  overflow-wrap: anywhere;
   z-index: 65;
   background-color: var(--bg-surface, #fffefa) !important;
 }
@@ -1113,12 +1062,6 @@
 }
 
 /* 4. Hub 1 (/chat) Empty State: Fountain-Pen Doodle, Warm Brush & Paper Swallow */
-.interview-app .ib-v5-feynman-strip.is-compact {
-  justify-content: flex-end;
-  padding: 6px 14px;
-  background: transparent;
-}
-
 .interview-app .ib-v32-airy-empty-hero {
   display: flex;
   flex-direction: column;
@@ -1232,10 +1175,10 @@
 .interview-app .ib-v32-console-canvas {
   width: min(900px, calc(100% - 48px));
   margin: 0 auto;
-  padding: 32px 0 56px;
+  padding: clamp(16px, 4dvh - 8px, 32px) 0 clamp(24px, 6dvh - 16px, 48px);
   display: flex;
   flex-direction: column;
-  gap: 20px;
+  gap: clamp(12px, 3dvh - 7px, 20px);
   position: relative;
 }
 
@@ -1719,9 +1662,15 @@
 }
 
 /* 8. Hub 5 (/plugins) Balanced Two-Card Layout & Collapsible CLI */
+.interview-app .ib-v32-console-canvas > .ib-v5-split-grid {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 21rem), 1fr));
+  gap: 14px;
+  align-items: stretch;
+}
+
 .interview-app .ib-v32-pack-card {
-  padding: 22px 24px;
-  gap: 15px;
+  padding: 18px;
+  gap: 12px;
 }
 
 .interview-app .ib-v32-tag-chip {
@@ -1742,6 +1691,17 @@
   margin-top: 4px;
 }
 
+.interview-app .ib-v32-pack-card .ia-diag-muted {
+  margin: 0;
+}
+.interview-app .ib-v32-pack-card :is(.ib-v32-cli-fold, .ib-v32-nl-creator) {
+  margin-block-start: auto;
+}
+.interview-app .ib-v32-nl-input-bar:focus-within {
+  border-color: var(--cp-focus-ring);
+  outline: 2px solid var(--cp-focus-ring);
+  outline-offset: 2px;
+}
 .interview-app .ib-v32-nl-input-bar {
   display: flex;
   align-items: center;
@@ -1817,6 +1777,21 @@
 
   .interview-app .ib-v32-swiss-format-row {
     gap: 6px;
+  }
+}
+
+/* The two columns already share a paper surface (Figma 122:564).
+   Keep the inset card only when the setup stacks or is embedded in a chat. */
+@container exam-studio (width > 37.5rem) {
+  .ia-exam-setup-page .ib-v32-exam-side-card {
+    border: 0;
+    padding: 0;
+    background: transparent;
+    gap: clamp(10px, 2dvh - 3px, 16px);
+  }
+
+  .ia-exam-setup-page .cp-exam-side-block {
+    gap: 5px;
   }
 }
 
@@ -1908,25 +1883,79 @@
 }
 
 @media (min-width: 769px) and (min-height: 501px), (min-width: 769px) and (pointer: fine) {
-  .interview-app .ia-rail {
-    height: calc(100dvh - var(--cp-demo-offset, 0px));
-    padding: 14px 14px 12px;
-    gap: 11px;
+  .interview-app .ib-v32-greeting-wrap {
+    text-wrap: balance;
   }
 
   .interview-app .ib-v32-rail-craft-foot .ib-v32-rail-watermark {
-    max-height: 36px;
+    max-height: clamp(0px, 30dvh - 222px, 36px);
   }
 
-  .interview-app .ia-chat-main[data-minimal-empty="true"] {
-    justify-content: center;
-    padding-bottom: 36px;
+  /* The desktop hero, paper and shortcuts share one centered grid (122:296).
+     The first track alone can shrink while typing a long draft. */
+  .ia-chat-main[data-minimal-empty="true"] {
+    position: relative;
+    align-content: safe center;
+    grid-template-rows: minmax(0, max-content) auto auto;
+    overflow-y: auto;
   }
 
-  .interview-app .ia-chat-main[data-minimal-empty="true"] > .ia-chat-scroll.is-minimal-empty {
-    flex: 0 1 auto !important;
-    overflow: visible;
-    padding-bottom: 4px;
+  .ia-chat-scroll.is-minimal-empty {
+    align-items: flex-start;
+    isolation: isolate;
+  }
+
+  .ia-chat-scroll.is-minimal-empty .ia-chat-content {
+    padding-block: 0;
+  }
+
+  .interview-app .ib-v32-airy-empty-hero {
+    gap: clamp(10px, 4dvh - 14px, 22px);
+    padding: 0;
+  }
+
+  .ia-chat-main[data-minimal-empty="true"] .ia-chat-composer {
+    width: min(calc(100% - 40px), 680px);
+    padding: clamp(16px, 5dvh - 13px, 32px) 0 8px;
+    position: static;
+  }
+
+  .ia-chat-composer .ia-chat-composer-box[data-airy-empty="true"] {
+    padding: 14px 18px 12px;
+  }
+
+  .ia-chat .ia-chat-composer .ia-chat-composer-box[data-airy-empty="true"] textarea.ia-composer-input {
+    min-height: 52px;
+    max-height: clamp(84px, 50dvh - 118px, 200px);
+  }
+
+  /* End at the composer row, leaving the toolbar and active line reachable.
+     A long draft must not squeeze either list into the shrinking hero row. */
+  .ia-chat-main[data-minimal-empty="true"] .ia-chat-palette {
+    --composer-clearance: min(144px, 25dvh);
+    grid-row-end: 3;
+    inset: auto 0 var(--composer-clearance);
+    margin-inline: auto;
+    width: calc(100% - 40px);
+    max-height: calc(100% - var(--composer-clearance) - 12px);
+    overflow-y: auto;
+  }
+
+  .ia-chat-main[data-minimal-empty="true"] .cp-model-picker-menu {
+    max-height: min(40dvh, 360px);
+    overflow-y: auto;
+  }
+}
+
+@media (max-height: 800px) {
+  .interview-app .ib-v32-rail-craft-foot {
+    gap: 4px;
+    padding-top: 0;
+  }
+
+  .interview-app .ia-rail .cp-checklist-card {
+    padding: 6px 10px;
+    gap: 4px;
   }
 }
 
@@ -1990,10 +2019,10 @@
   width: 100%;
   max-width: 984px;
   margin: 0 auto;
-  padding: clamp(14px, 1.5vw, 22px) 24px 48px;
+  padding: clamp(14px, 3dvh - 5px, 22px) 24px 40px;
   display: flex;
   flex-direction: column;
-  gap: clamp(14px, 1.5vw, 22px);
+  gap: clamp(12px, 4dvh - 14px, 22px);
   color: var(--cp-text-primary);
 }
 
@@ -2066,6 +2095,8 @@
   font-size: 13.5px;
   line-height: 1.5;
   color: var(--cp-text-secondary);
+  text-wrap: pretty;
+  overflow-wrap: anywhere;
 }
 
 .interview-app .ib-v5-twin-hero-actions {
@@ -2075,6 +2106,42 @@
   flex-wrap: wrap;
   max-width: 100%;
   white-space: nowrap;
+}
+
+/* On wide screens the metadata gets the full row below the title and actions. */
+@container twin (min-width: 48rem) {
+  .interview-app .ib-v5-twin-hero {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) fit-content(50%);
+    align-items: center;
+    row-gap: 4px;
+  }
+
+  .interview-app .ib-v5-twin-hero-left {
+    display: contents;
+  }
+
+  .interview-app .ib-v5-twin-sub {
+    grid-column: 1 / -1;
+  }
+
+  .interview-app .ib-v5-twin-hero-actions {
+    grid-area: 1 / 2;
+    justify-content: flex-end;
+  }
+
+  .interview-app .ib-v5-twin-title-row .ib-v32-spot-doodle {
+    width: 84px;
+    height: 42px;
+  }
+}
+
+@container twin (min-width: 40rem) {
+  .interview-app .ib-v5-degraded-copy {
+    flex-flow: row wrap;
+    align-items: baseline;
+    gap: 2px 10px;
+  }
 }
 
 /* Editorial Underline Sub-Tabs (Zero Box Borders) */
@@ -2164,11 +2231,11 @@
   background-color: var(--cp-surface-card);
   border: 1px solid var(--cp-border-default);
   border-radius: 14px;
-  padding: 20px 24px 18px;
+  padding: clamp(14px, 3dvh - 7px, 20px) clamp(16px, 2.5cqi, 24px);
   box-shadow: var(--cp-shadow-sm);
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: clamp(9px, 3dvh - 13px, 14px);
 }
 
 .interview-app .ib-v5-focal-head {
@@ -2420,7 +2487,8 @@
   align-items: center;
   gap: 14px;
   width: 100%;
-  padding: 15px 4px;
+  min-height: 44px;
+  padding: clamp(10px, 3dvh - 12px, 15px) 4px;
   border: 0;
   background: transparent;
   color: inherit;

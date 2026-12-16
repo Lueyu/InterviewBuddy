@@ -7,6 +7,8 @@ import { createMemoryRouter, RouterProvider } from "react-router-dom";
 import { runtimeApi } from "../src/api/runtime.ts";
 import { podcastApi } from "../src/api/podcasts.ts";
 import { StorageQuotaCard } from "../src/interview/settings/StorageQuotaCard.tsx";
+import { AppQueryProvider, createAppQueryClient } from "../src/query/client.tsx";
+import { queryKeys } from "../src/query/keys.ts";
 import { EpisodeList } from "../src/podcasts/library/EpisodeList.tsx";
 import { AppStateProvider } from "../src/components/AppState.tsx";
 import { AuthGate, WorkspaceSessionContext } from "../src/interview/auth/AuthGate.tsx";
@@ -108,6 +110,9 @@ async function flushMicrotasks() {
 
 test("runtimeApi + StorageQuotaCard renders 300MB breakdown and archives sessions", async (t) => {
   const restore = setupBrowserEnv("/settings");
+  let renderer;
+  const client = createAppQueryClient();
+  t.after(async () => { await act(async () => renderer?.unmount()); client.clear(); });
   t.after(restore);
 
   const calls = [];
@@ -132,7 +137,7 @@ test("runtimeApi + StorageQuotaCard renders 300MB breakdown and archives session
   globalThis.fetch = async (url, init = {}) => {
     const raw = String(url);
     const method = (init.method || "GET").toUpperCase();
-    calls.push({ url: raw, method });
+    calls.push({ url: raw, method, body: init.body });
     if (raw.includes("/runtime/capabilities")) {
       return jsonResponse({
         topology: "cloud",
@@ -167,9 +172,10 @@ test("runtimeApi + StorageQuotaCard renders 300MB breakdown and archives session
   const caps = await runtimeApi.capabilities();
   assert.equal(caps.topology, "cloud");
 
-  let renderer;
+  const snapshot = { id: 1, messages: [{ content: "old raw text" }] };
+  client.setQueryData(queryKeys.chatSession(1), snapshot);
   await act(async () => {
-    renderer = create(h(StorageQuotaCard));
+    renderer = create(h(AppQueryProvider, { scopeKey: "archive", client }, h(StorageQuotaCard)));
     await flushMicrotasks();
   });
 
@@ -177,10 +183,12 @@ test("runtimeApi + StorageQuotaCard renders 300MB breakdown and archives session
   assert.match(renderedText, /300/);
   assert.match(renderedText, /资料文档/);
   assert.match(renderedText, /归档/);
+  const meter = renderer.root.findByProps({ role: "progressbar" });
+  assert.equal(meter.props["aria-valuenow"], 40);
 
   const archiveBtn = renderer.root
     .findAllByType("button")
-    .find((btn) => textContent(btn.props.children).includes("归档"));
+    .find((btn) => textContent(btn).includes("归档"));
   assert.ok(archiveBtn, "Expected archive sessions button");
 
   await act(async () => {
@@ -188,10 +196,26 @@ test("runtimeApi + StorageQuotaCard renders 300MB breakdown and archives session
     await flushMicrotasks();
   });
 
-  assert.ok(
-    calls.some((c) => c.url.includes("/runtime/storage-quota/archive-sessions") && c.method === "POST"),
-    "Expected POST archive-sessions call",
-  );
+  const posts = () => calls.filter((c) => c.url.endsWith("/runtime/storage-quota/archive-sessions") && c.method === "POST");
+  assert.equal(posts().length, 0, "Opening the dialog must not delete any messages");
+  const dialog = () => renderer.root.findByProps({ role: "dialog" });
+  assert.match(textContent(dialog()), /最近.*5.*会话/);
+  assert.match(textContent(dialog()), /删除.*原始消息/);
+  const clickAction = async (name) => {
+    await act(async () => {
+      dialog().findAllByType("button").find((btn) => textContent(btn) === name).props.onClick();
+      await flushMicrotasks();
+    });
+  };
+  await clickAction("取消");
+  assert.equal(posts().length, 0);
+  assert.deepEqual(client.getQueryData(queryKeys.chatSession(1)), snapshot);
+  await act(async () => { archiveBtn.props.onClick(); });
+  await clickAction("确认归档并删除原文");
+  assert.equal(posts().length, 1);
+  assert.deepEqual(JSON.parse(posts()[0].body), { keep_recent_sessions: 5, keep_recent_messages_per_session: 0 });
+  assert.equal(client.getQueryData(queryKeys.chatSession(1)), undefined);
+  assert.equal(renderer.root.findByProps({ role: "progressbar" }).props["aria-valuenow"], 34);
   const afterText = textContent(renderer.toJSON());
   assert.match(afterText, /已归档\s+3\s+个旧会话/);
 });

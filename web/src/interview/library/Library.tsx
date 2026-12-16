@@ -74,8 +74,8 @@ const sections = [
     id: "memory",
     titleZh: "长期记忆",
     titleEn: "Long-Term Memory",
-    descriptionZh: "个人身份底线、求职目标、项目认知与学习偏好（支持直接编辑）",
-    descriptionEn: "Core identity, career goals, project context & preferences (editable)",
+    descriptionZh: "修改求职目标、项目背景和学习偏好",
+    descriptionEn: "Edit goals, project context and preferences",
     unitZh: "条记忆",
     unitEn: "memories",
     Component: LongTermMemorySection,
@@ -84,8 +84,8 @@ const sections = [
     id: "projects",
     titleZh: "经历与项目库",
     titleEn: "Projects & Experience",
-    descriptionZh: "贴链接扫描与本地简历/ZIP 零落盘解析",
-    descriptionEn: "Link scan & zero-storage resume/ZIP parsing",
+    descriptionZh: "从简历或代码仓库整理项目经历",
+    descriptionEn: "Build your profile from a résumé or a repository",
     unitZh: "项经历",
     unitEn: "projects",
     Component: Projects,
@@ -94,8 +94,8 @@ const sections = [
     id: "questions",
     titleZh: "我的题库",
     titleEn: "Question Bank",
-    descriptionZh: "题目、标签、难度与收藏",
-    descriptionEn: "Questions, tags, difficulty & bookmarks",
+    descriptionZh: "按标签、难度或收藏筛选题目",
+    descriptionEn: "Filter by tag, difficulty or favorites",
     unitZh: "题",
     unitEn: "questions",
     Component: Questions,
@@ -104,8 +104,8 @@ const sections = [
     id: "notes",
     titleZh: "面经素材库",
     titleEn: "Interview Notes",
-    descriptionZh: "AI 筛选真题、误筛找回与批量导入",
-    descriptionEn: "AI-curated real questions, salvage & batch import",
+    descriptionZh: "从面经中提取真题并批量导入",
+    descriptionEn: "Extract and import interview questions",
     unitZh: "条真题",
     unitEn: "questions",
     Component: InterviewNotes,
@@ -114,8 +114,8 @@ const sections = [
     id: "materials",
     titleZh: "学习资料与播客",
     titleEn: "Materials & Podcasts",
-    descriptionZh: "复习笔记、多格式参考资料库与通勤播客",
-    descriptionEn: "Study notes, multi-format library & commute podcasts",
+    descriptionZh: "管理笔记、参考资料和通勤播客",
+    descriptionEn: "Review notes, references and podcasts",
     unitZh: "份资料",
     unitEn: "items",
     Component: Materials,
@@ -124,8 +124,8 @@ const sections = [
     id: "history",
     titleZh: "评测历史",
     titleEn: "Assessment History",
-    descriptionZh: "历次正式考试、模拟面试与评分报告",
-    descriptionEn: "Past formal exams, mock interviews & score reports",
+    descriptionZh: "查看考试与模拟面试的评分报告",
+    descriptionEn: "Review exam and mock interview reports",
     unitZh: "次",
     unitEn: "runs",
     Component: History,
@@ -355,12 +355,6 @@ function LibraryHome() {
             tone: "pass",
           }
         : { label: text("直接编辑", "Direct edit"), tone: "neutral" };
-    }
-    if (id === "projects") {
-      return { label: text("零落盘扫描", "Zero-storage scan"), tone: "neutral" };
-    }
-    if (id === "questions" && counts.questions != null && counts.questions > 0) {
-      return { label: text("已审核题库", "Reviewed bank"), tone: "pass" };
     }
     if (id === "notes") {
       return { label: text("智能筛选", "Smart curation"), tone: "neutral" };
@@ -927,8 +921,8 @@ function LibraryHome() {
             <h1 className="ib-v32-hub-title">{text("题库与资料", "Library & Podcasts")}</h1>
             <p className="ib-v32-hub-sub">
               {text(
-                "按真实来源编号回查笔记、项目与真题；通勤播客严格区分讲稿与可播放音频状态",
-                "Trace study notes, projects & real questions by unique source ID; clear 4-state commute podcast status",
+                "整理面经与项目，按来源编号查找原文。",
+                "Organize your materials and find sources by ID.",
               )}
             </p>
           </div>
@@ -952,14 +946,14 @@ function LibraryHome() {
       <section className="ib-v32-defense-bar" data-testid="library-due-retest-card">
         <div className="ib-v32-defense-left">
           <strong className="ib-v32-defense-title">
-            {text("今日待复测薄弱项", "Today's Due Weak Spots")}
+            {text("专项测评", "Practice exam")}
           </strong>
           <span className="ib-v32-status-chip is-ready">
-            {text("1 / 3 / 7 天隔日快测", "1 / 3 / 7-Day Spaced Retest")}
+            {text("自选题型、难度和时限", "Choose formats, difficulty and time limit")}
           </span>
         </div>
         <ButtonLink to="/exam" primary>
-          {text("开启 1 分钟复测 →", "Start 1-Min Retest →")}
+          {text("去组卷 →", "Set up exam →")}
         </ButtonLink>
       </section>
 
@@ -1003,19 +997,16 @@ function LibraryHome() {
       </div>
 
       {/* Real Personal Materials & Traceable Sources (replaces fake 5-node graph) */}
-      <section className="ib-v5-card" data-testid="library-source-list">
+      <section className="ib-v5-card ial-library-sources" data-testid="library-source-list">
         <div className="ib-v5-section-head">
           <div>
-            <span className="ib-v5-kicker">
-              {text("真实来源回查 · 唯一编号索引", "Traceable Personal Materials · Unique Source IDs")}
-            </span>
             <h2 className="ib-v5-section-title">
-              {text("个人资料与可回查来源", "Personal Materials & Traceable Sources")}
+              {text("个人资料与可回查来源", "Materials & Traceable Sources")}
             </h2>
             <p className="ib-v5-section-sub">
               {text(
-                "按唯一来源编号区分同名或同前缀笔记，支持键盘选择（方向键 / Enter / Space）并直达原文。",
-                "Every note, project, and interview set is distinguished by full title and unique source ID with keyboard selection.",
+                "用编号区分同名资料。用上下键选择播客素材。",
+                "IDs distinguish identical titles. Use ↑ or ↓ to select a podcast source.",
               )}
             </p>
           </div>
@@ -1051,8 +1042,8 @@ function LibraryHome() {
           <div className="ial-inset" data-testid="library-source-empty">
             <p style={{ margin: "0 0 10px" }}>
               {text(
-                "当前资料库为空，暂无学习笔记、项目档案或面经合集。导入你的真实资料后，即可在此按来源编号回查并生成通勤讲稿。",
-                "Your personal library is currently empty. Import study notes, projects, or interview sets below to trace real sources and generate commute scripts.",
+                "还没有来源。导入笔记、项目或面经后，就能在这里回看原文。",
+                "Add notes, projects or interviews to view the originals here.",
               )}
             </p>
             <div className="ib-v5-hub-toolbar">
@@ -1210,15 +1201,12 @@ function LibraryHome() {
           <div>
             <h2>
               <Icon name="podcasts" tile />
-              {text(
-                "继续通勤播客 · 讲稿与音频四态",
-                "Commute Podcast · 4-State Script & Audio",
-              )}
+              {text("继续通勤播客", "Commute Podcast")}
             </h2>
             <p className="ib-v5-section-sub" style={{ margin: "4px 0 0" }}>
               {text(
-                "严格区分「讲稿草稿」「音频合成中」「云端可播」「本机已缓存」；未确认前不写入正式私题库。",
-                "Strictly distinguishes Script Draft, Synthesizing Audio, Playable Online, and Cached Offline; temporary scripts require explicit confirmation before saving to your private bank.",
+                "讲稿合成音频后才能播放。保存到个人题库前会请你确认。",
+                "Listen once audio is ready. Saving to your question bank requires confirmation.",
               )}
             </p>
           </div>
@@ -1451,7 +1439,7 @@ export default function Library() {
     return (
       <div className="ial-page" key={getWorkspace() + ":podcasts"}>
         <Link className="ial-back" to="/library">
-          {english ? "Back to Library" : "返回资料库"} <Icon name="chevron" />
+          <Icon name="chevron" /> {english ? "Back to Library" : "返回资料库"}
         </Link>
         <Materials initialTab="podcasts" />
       </div>
@@ -1464,7 +1452,7 @@ export default function Library() {
       {selected ? (
         <>
           <Link className="ial-back" to="/library">
-            {english ? "Back to Library" : "返回资料库"} <Icon name="chevron" />
+            <Icon name="chevron" /> {english ? "Back to Library" : "返回资料库"}
           </Link>
           <selected.Component />
         </>

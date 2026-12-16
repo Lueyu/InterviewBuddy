@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   api,
   normalizeError,
@@ -6,7 +6,7 @@ import {
   type MessageStreamEvent,
   type StructuredError,
 } from "../../api/client";
-import { useOptionalQueryClient } from "../../query/client";
+import { getActiveQueryClient, useOptionalQueryClient } from "../../query/client";
 import { chatSessionQuery, queryKeys } from "../../query/keys";
 import {
   changeEvent,
@@ -22,6 +22,16 @@ export const sessionPath = (id: number) => sessionsPath + "/" + id;
 
 export function notifyHistory() {
   window.dispatchEvent(new Event(changeEvent));
+}
+
+const archiveEvent = "study-history-archived";
+
+export function notifyArchived(client: ReturnType<typeof useOptionalQueryClient>) {
+  // A previous workspace may finish archiving after an account switch.
+  if (client !== getActiveQueryClient()) return;
+  client?.removeQueries({ queryKey: ["study", "session"] });
+  window.dispatchEvent(new Event(archiveEvent));
+  notifyHistory();
 }
 
 interface StreamTelemetry {
@@ -69,10 +79,10 @@ export function useConversation(sessionId?: number) {
         options?.preferCache && queryClient
           ? await queryClient.fetchQuery(chatSessionQuery(sessionId))
           : await api.get<Session>(sessionPath(sessionId));
-      if (queryClient && !options?.preferCache) {
-        queryClient.setQueryData(queryKeys.chatSession(sessionId), data);
-      }
       if (sequence.current === version) {
+        if (queryClient && !options?.preferCache) {
+          queryClient.setQueryData(queryKeys.chatSession(sessionId), data);
+        }
         setSession(data);
         setError("");
         setErrorDetail(null);
@@ -126,6 +136,20 @@ export function useConversation(sessionId?: number) {
     void refresh({ preferCache: true }).catch(() => {});
     return invalidate;
   }, [sessionId, queryClient, refresh, invalidate]);
+
+  // Navigation can reopen a cached chat while the archive request is in flight.
+  useLayoutEffect(() => {
+    if (!sessionId || typeof window === "undefined") return;
+    const onArchive = () => {
+      trackerRef.current = undefined;
+      completedTracesRef.current.clear();
+      setStream(undefined);
+      setSession(undefined);
+      void refresh().catch(() => {});
+    };
+    window.addEventListener?.(archiveEvent, onArchive);
+    return () => window.removeEventListener?.(archiveEvent, onArchive);
+  }, [sessionId, refresh]);
 
   const generating = session?.messages.find((message) => message.status === "generating");
   const messageId = generating?.id;

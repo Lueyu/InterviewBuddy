@@ -351,6 +351,11 @@ test("desktop rail collapse toggles data-rail-collapsed, persists to localStorag
     assert.equal(toggle().props["aria-expanded"], true);
     assert.ok(view.root.findAllByProps({ "data-testid": "cp-brand-emblem" }).length >= 1);
     assert.equal(view.root.findAllByProps({ className: "ia-recent" }).length, 1);
+    const account = view.root.findByProps({ "data-testid": "cp-account-profile-trigger" });
+    const pack = view.root.findByProps({ "data-testid": "shell-pack-switcher" });
+    assert.match(textContent(account), /Alice/);
+    assert.doesNotMatch(textContent(pack), /Alice/, "The pack name must not be pushed out by a second account name");
+    assert.match(textContent(pack), /AI 工程包/);
     assert.ok(
       env1.requests.some((r) => r.path.endsWith("/study/sessions") && r.searchParams.get("limit") === "6"),
       "Expected rail recent chats request with limit=6",
@@ -1332,7 +1337,10 @@ test("interview.css uses strictly 3-tier breakpoints (1120px & 768px only), cons
   assert.ok(cmdkBackdropZ && Number(cmdkBackdropZ[1]) >= 80, "CommandPalette backdrop z-index must be >= 80");
   assert.ok(css.includes("overscroll-behavior: contain"), "Scroll containers must set overscroll-behavior: contain");
   assert.ok(css.includes(".ia-brand:focus-visible"), "Brand link must define focus-visible ring");
-  assert.match(css, /\.ia-shell\s*\{[^}]*grid-template-columns:\s*244px\s+minmax\(0,\s*1fr\);/, "Expanded rail must allocate 244px so InterviewBuddy brand never truncates");
+  assert.match(css, /\.ia-shell\s*\{[^}]*grid-template-columns:\s*224px\s+minmax\(0,\s*1fr\);/, "Match the fully expanded workspace rail in Figma 111:75");
+  assert.match(css, /\.ia-shell\s*\{[^}]*--ia-topbar-height:\s*52px;/);
+  assert.match(css, /\.ia-topbar\s*\{[^}]*min-height:\s*var\(--ia-topbar-height\);/);
+  assert.match(css, /\.ia-stage\[data-page="chat"\]\s*\{[^}]*height:\s*calc\(100dvh - var\(--ia-topbar-height\)/);
   assert.match(css, /\.ia-brand\s*\{[^}]*font-size:\s*15\.5px;/, "Sidebar brand wordmark must size cleanly at 15.5px without ellipsis");
   assert.match(css, /\.cp-cmdk-input\s*\{[^}]*font-size:\s*16px;/, "Mobile command palette input must use 16px font-size");
   assert.match(
