@@ -405,7 +405,7 @@
     overflow: visible;
   }
 
-  .ia-shell[data-rail-collapsed="true"] .ia-rail-scroll {
+  .ia-shell[data-rail-collapsed="true"] .ia-rail .ia-rail-scroll {
     align-items: center;
   }
 }
