@@ -52,8 +52,10 @@ class ResearchSources:
             self._index(line)
             # Short tokens must stand on their own. Do not synthesize a match
             # by stitching unrelated four-character fragments together.
-            for token in _WORD.findall(line):
-                if 4 <= len(token) < _WINDOW:
+            # Match the copy guard's normalized length. Underscores bind a
+            # single identifier but do not contribute to its letter count.
+            for token in _WORD.findall(unicodedata.normalize("NFKC", line)):
+                if 4 <= sum(1 for _ in _letters(token)) < _WINDOW:
                     self._index(token)
             for quoted in _QUOTED.finditer(line):
                 self._index(quoted[1])

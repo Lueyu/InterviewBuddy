@@ -137,3 +137,13 @@ def test_unseen_declarations_are_filtered_before_the_copy_guard(key):
     sources.inspect_slice(path, f"# customer\ndef {name}(): pass", 1, 2)
     sources.observe(visible, 6000)
     assert name not in sources.prose(f"入口为 {name}。")
+
+
+@pytest.mark.parametrize("label", ["Sea_Pine", "East_Sea", "Ea_s_tCo", "A_B_C_D_"])
+def test_short_private_names_use_the_same_normalization_as_matching(label):
+    sources = ResearchSources()
+    sources.add(f"# Integration for customer {label} is scheduled after release.")
+    for spelling in (label, label.replace("_", ""), label.replace("_", " ").strip(), label.lower()):
+        prose = sources.prose(f"Use {spelling} for review.")
+        assert spelling not in prose
+        assert "Use" in prose and "review" in prose
