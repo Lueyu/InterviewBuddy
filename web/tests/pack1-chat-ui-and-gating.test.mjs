@@ -658,6 +658,49 @@ test("a cited memory aside may lead straight into Chinese prose", () => {
   ]) assert.equal(display(literal), literal);
 });
 
+test("preserve folder names followed by a file description, including quoted labels", () => {
+  const source = { kind: "user_memory", id: 11, text: JSON.stringify({ type: "CareerGoal" }) };
+  const display = (text, en = false) => chatModel.presentReply(text, [source], en);
+  for (const literal of [
+    "请打开“已确认记忆（CareerGoal）备份”这个文件夹。",
+    "‘已确认记忆（CareerGoal）备份’是文件夹名称。",
+    "「已确认记忆（CareerGoal，用户自述）备份」，是目录名。",
+    "请用《已确认记忆（CareerGoal）备份》作为附件名。",
+    "\"已确认记忆（CareerGoal）备份\" is a folder.",
+    "Open the 'Confirmed memory (CareerGoal)备份' directory.",
+    "请打开“你的已确认记忆（CareerGoal）备份”这个文件夹。",
+    "『已确认的个人自述记忆（CareerGoal）备份』为旧文件名。",
+    "“**已确认记忆（CareerGoal）备份**”是另一个目录。",
+    "请打开名为 已确认记忆（CareerGoal）备份 的文件夹。",
+    "Confirmed memory (CareerGoal) is a filename.",
+    "已确认记忆（CareerGoal）备份是个文件夹。",
+    "已确认记忆（CareerGoal）是目录名。",
+    "请打开“已确认记忆（`CareerGoal`）备份”这个文件夹。",
+    "请打开“已确认记忆（**CareerGoal**）备份”这个文件夹。",
+  ]) {
+    assert.equal(display(literal), literal);
+    assert.equal(display(literal, true), literal);
+  }
+  const prose = "已有记录。你的已确认记忆（CareerGoal，个人自述）中写到“请先看这个文件”。";
+  assert.equal(display("你的已确认记忆（CareerGoal）里提到过文件。"), "你的已确认记忆（求职目标）里提到过文件。");
+  assert.equal(display("已确认记忆（CareerGoal）中有这条描述。下一句是目录名。"), "已确认记忆（求职目标）中有这条描述。下一句是目录名。");
+  for (const citation of [
+    "依据“已确认记忆（CareerGoal）”，请先核对项目文件。",
+    "根据“已确认记忆（CareerGoal）”整理附件。",
+    "依据“已确认记忆（CareerGoal）”中的目标，打开项目目录。",
+    "根据“已确认记忆（CareerGoal）”里的说明，文件名应保持不变。",
+    "依据‘已确认记忆（CareerGoal）’里的目标调整目录结构。",
+    "Based on \"Confirmed memory (CareerGoal)\", please review the file.",
+  ]) {
+    assert.equal(display(citation), citation.replace("CareerGoal", "求职目标"));
+    assert.equal(display(citation, true), citation.replace("CareerGoal", "Career goal"));
+  }
+  assert.equal(display(prose), prose.replace("CareerGoal", "求职目标"));
+  assert.equal(display("说明写着“已确认记忆（CareerGoal）里有方向”。"), "说明写着“已确认记忆（求职目标）里有方向”。");
+  assert.equal(display("依据已确认记忆（CareerGoal）记录的文件路径。"), "依据已确认记忆（求职目标）记录的文件路径。");
+  assert.equal(display("“已确认记忆（CareerGoal）中有说明”。打开文件。"), "“已确认记忆（求职目标）中有说明”。打开文件。");
+});
+
 test("localize confirmed memory titles and attributed counts, keeping identifiers in code", () => {
   const source = (id, type) => ({ kind: "user_memory", id, text: JSON.stringify({ type }) });
   const sources = [source(26, "CareerGoal"), source(7, "ProjectDecision"), source(5, "ProjectDecision")];
