@@ -102,7 +102,13 @@ export function CoachRetakeCard({
   const [scheduleReceipt, setScheduleReceipt] = useState<ScheduleRetestReceipt | null>(null);
   const [scheduleError, setScheduleError] = useState<string | null>(null);
 
-  const pendingRetake = useRef<{ signature: string; key: string } | null>(null);
+  const pendingRetake = useRef<{
+    signature: string;
+    key: string;
+    covered: boolean;
+    anchors: string[];
+    points: string[];
+  } | null>(null);
   const scheduleSubmissionKeyRef = useRef<string | null>(null);
 
   const mqMobile = useIsMobile();
@@ -132,11 +138,12 @@ export function CoachRetakeCard({
   async function handleSubmit() {
     const trimmed = retakeText.trim();
     if (!trimmed || submitting) return;
-    const signature = JSON.stringify([sessionId, block.id, block.title, trimmed, coveredMode]);
+    // A retry after a lost response must replay the first attempt, even if the script was hidden since.
+    const signature = JSON.stringify([sessionId, block.id, block.title || "", trimmed]);
     if (pendingRetake.current?.signature !== signature) {
-      pendingRetake.current = { signature, key: crypto.randomUUID() };
+      pendingRetake.current = { signature, key: crypto.randomUUID(), covered: coveredMode, anchors, points };
     }
-    const submissionKey = pendingRetake.current.key;
+    const attempt = pendingRetake.current;
     setSubmitting(true);
     setSubmitError(null);
     setSubmittedNotice(null);
@@ -145,17 +152,17 @@ export function CoachRetakeCard({
         session_id: sessionId,
         question: block.title || "",
         user_answer: trimmed,
-        covered_mode: coveredMode,
+        covered_mode: attempt.covered,
         force_retake: true,
-        client_submission_key: submissionKey,
+        client_submission_key: attempt.key,
       };
       if (onSubmitRetake) {
         await onSubmitRetake(payload);
       } else {
         await api.post("/twin/retake", {
           ...payload,
-          evidence_anchors: anchors,
-          content_points: points,
+          evidence_anchors: attempt.anchors,
+          content_points: attempt.points,
         });
       }
       setSubmittedNotice(

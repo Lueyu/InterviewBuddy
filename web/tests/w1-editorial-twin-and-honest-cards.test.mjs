@@ -222,7 +222,7 @@ test("a lost retake response only reuses the submission key for the same answer"
   let view;
   await act(async () => {
     view = create(h(CoachRetakeCard, {
-      block: { type: "coach_retake_card", content_points: ["先说结论"] },
+      block: { type: "coach_retake_card", content_points: ["先说结论"], evidence_anchors: ["用户自述"], script_90s: "技术取舍" },
       onSubmitRetake: async (payload) => {
         attempts.push(payload);
         await wait;
@@ -238,14 +238,18 @@ test("a lost retake response only reuses the submission key for the same answer"
   assert.equal(control("input").props.readOnly, true);
   await act(async () => { release(); });
   assert.equal(control("input").props.readOnly, false);
+  await act(async () => control("cover-toggle-btn").props.onClick());
+  assert.equal(control("cover-toggle-btn").props["aria-pressed"], true);
   await change(" 第一版 ");
   await act(async () => { submit(); });
+  assert.deepEqual(attempts[1], attempts[0], "toggling the reference must not create another submission");
   await change("修订版");
   await act(async () => { submit(); });
   assert.equal(attempts.length, 3);
   assert.equal(attempts[0].client_submission_key, attempts[1].client_submission_key);
   assert.notEqual(attempts[1].client_submission_key, attempts[2].client_submission_key);
-  assert.equal(attempts[2].covered_mode, false);
+  assert.equal(attempts[0].covered_mode, false);
+  assert.equal(attempts[2].covered_mode, true);
   assert.equal(attempts[2].user_answer, "修订版");
   await act(async () => view.unmount());
 });
