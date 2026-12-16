@@ -110,6 +110,9 @@ async function flushMicrotasks() {
 
 test("runtimeApi + StorageQuotaCard renders 300MB breakdown and archives sessions", async (t) => {
   const restore = setupBrowserEnv("/settings");
+  let renderer;
+  const client = createAppQueryClient();
+  t.after(async () => { await act(async () => renderer?.unmount()); client.clear(); });
   t.after(restore);
 
   const calls = [];
@@ -169,11 +172,8 @@ test("runtimeApi + StorageQuotaCard renders 300MB breakdown and archives session
   const caps = await runtimeApi.capabilities();
   assert.equal(caps.topology, "cloud");
 
-  const client = createAppQueryClient();
   const snapshot = { id: 1, messages: [{ content: "old raw text" }] };
   client.setQueryData(queryKeys.chatSession(1), snapshot);
-  t.after(() => client.clear());
-  let renderer;
   await act(async () => {
     renderer = create(h(AppQueryProvider, { scopeKey: "archive", client }, h(StorageQuotaCard)));
     await flushMicrotasks();

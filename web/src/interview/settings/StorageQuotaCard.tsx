@@ -3,7 +3,7 @@ import { runtimeApi, type ArchiveSessionsPayload } from "../../api/runtime";
 import { useLocale } from "../../i18n";
 import { useAppQuery, useOptionalQueryClient } from "../../query/client";
 import { queryKeys, storageQuotaQuery } from "../../query/keys";
-import { notifyHistory } from "../chat/useConversation";
+import { notifyArchived } from "../chat/useConversation";
 import { Icon } from "../kit/Icon";
 import { ConfirmDialog } from "../kit/MotionFeedback";
 import { TactileButton } from "../kit/TactileControls";
@@ -46,11 +46,7 @@ export function StorageQuotaCard() {
     try {
       const res = await runtimeApi.archiveSessions(KEEP_RECENT);
       setResult(res);
-      if (res.deleted_messages_count) {
-        // Chat renders cached messages synchronously, even when stale.
-        client?.removeQueries({ queryKey: ["study", "session"] });
-        notifyHistory();
-      }
+      if (res.deleted_messages_count) notifyArchived(client);
       if (client && res.quota) client.setQueryData(queryKeys.storageQuota(), res.quota);
       else await query.refetch();
     } catch (err) {
