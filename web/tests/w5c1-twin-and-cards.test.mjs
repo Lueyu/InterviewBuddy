@@ -184,6 +184,26 @@ test("TwinProfile renders editorial tabs: memory & core dossier, projects & habi
 });
 
 
+test("project intake opens a localized, editable chat topic without submitting or exposing project data", () => {
+  for (const [language, expected] of [["zh-CN", /项目.*负责/], ["en", /project.*responsible/i]]) {
+    const html = renderToStaticMarkup(React.createElement(TwinProfile, {
+      initialProfile: {
+        blocks: { target_focus: [], project_chips: ["Private-Demo"], combat_power: [], pinned_habits: [] },
+        facts: [], habits: [],
+      },
+      initialTab: "projects",
+      language,
+    }));
+    const link = html.match(/<a\b[^>]*data-testid="twin-jump-reverse-intake-btn"[^>]*>/)?.[0];
+    const href = link?.match(/href="([^"]+)"/)?.[1];
+    assert.ok(href?.startsWith("/chat?"));
+    const params = new URLSearchParams(href.slice(href.indexOf("?") + 1));
+    assert.deepEqual([...params.keys()], ["topic"]);
+    assert.match(params.get("topic"), expected);
+    assert.doesNotMatch(params.get("topic"), /Private-Demo/);
+  }
+});
+
 test("TwinProfile does not invent readiness, metrics or narrative evidence from project chips", () => {
   const html = renderToStaticMarkup(React.createElement(TwinProfile, {
     initialProfile: { blocks: { target_focus: [], project_chips: ["Demo project"], combat_power: [], pinned_habits: [] }, facts: [], habits: [] },

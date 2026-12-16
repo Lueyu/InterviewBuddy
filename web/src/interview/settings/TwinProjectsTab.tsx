@@ -107,6 +107,11 @@ export function TwinProjectsTab({
   const transferSummary = jdBattleground?.yellow_defense[0]?.requirement || unknownSummary;
   const gapSummary = jdBattleground?.red_danger[0]?.requirement || unknownSummary;
   const reverseIntakeLabel = isEn ? "Add project context →" : "补充项目事实 →";
+  const intakeUrl = "/chat?" + new URLSearchParams({
+    topic: isEn
+      ? "Help me describe a project. First ask what I was responsible for, then ask about trade-offs and results."
+      : "我想补充一段项目经历。请先问我负责了什么，再逐步追问技术取舍和结果。",
+  });
 
   const blockDefs: Array<{ key: keyof typeof blocks; title: string }> = [
     { key: "target_focus", title: isEn ? "Target Focus" : "求职靶心" },
@@ -186,7 +191,7 @@ export function TwinProjectsTab({
         </div>
         {inRouter ? (
           <Link
-            to="/chat?skill=profile"
+            to={intakeUrl}
             className="ib-v32-quiet-action"
             data-testid="twin-jump-reverse-intake-btn"
           >
@@ -194,7 +199,7 @@ export function TwinProjectsTab({
           </Link>
         ) : (
           <a
-            href="/chat?skill=profile"
+            href={intakeUrl}
             className="ib-v32-quiet-action"
             data-testid="twin-jump-reverse-intake-btn"
           >
