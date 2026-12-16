@@ -3531,6 +3531,7 @@
     .ib-v5-btn {
       padding-inline: 10px;
       white-space: normal;
+      text-wrap: balance;
       text-align: center;
     }
 

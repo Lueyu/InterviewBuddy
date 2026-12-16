@@ -501,6 +501,7 @@ test("voice and written resume cards give the title a column and keep the shared
   assert.match(card, /\.ib-v5-hub-toolbar\s*\{[^}]*grid-area:\s*1 \/ 2 \/ 3 \/ 3/);
   assert.match(card, /\.ib-v5-section-sub\s*\{[^}]*grid-column:\s*1 \/ -1/);
   assert.match(card, /\.ib-v5-btn\s*\{[^}]*white-space:\s*normal/);
+  assert.match(card, /\.ib-v5-btn\s*\{[^}]*text-wrap:\s*balance/, "avoid a line with only the arrow");
   const button = controls.split(".cp-active-frozen-exam-card .ib-v5-btn")[1]?.split("}")[0] ?? "";
   assert.match(button, /--cp-primary-height/);
   assert.match(button, /min-height:\s*var\(--cp-touch\)/);
