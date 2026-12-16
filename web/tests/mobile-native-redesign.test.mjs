@@ -479,6 +479,15 @@ test("Questions opens Mobile Multi-Dim Filter Sheet on <=768px", async () => {
   }
 });
 
+test("both mobile preference sheets keep compact tabs inside independent touch targets", async () => {
+  const css = await readFile(MOBILE_CSS_PATH, "utf8");
+  const shared = css.split(":is(.ib-v33-mob-seg, .cp-m-more-pref-seg) button {")[1]?.split("\n  }")[0] ?? "";
+  assert.match(shared, /min-width:\s*var\(--cp-touch\)/);
+  assert.match(shared, /min-height:\s*var\(--cp-touch\)/);
+  assert.match(shared, /&\.is-active::before\s*\{[^}]*pointer-events:\s*none/);
+  assert.match(shared, /inset:\s*calc\(\(var\(--cp-touch\) - var\(--cp-tab-height\)\) \/ 2\) 0/);
+});
+
 test("multiline controls reserve whole text rows inside their scrollable viewport", async () => {
   const css = await readFile(new URL("../src/interview/mobile/mobile-controls.css", import.meta.url), "utf8");
   // The later .ia-chat :is(input:not(...):not(...), select, textarea) has specificity 0,3,1.
