@@ -584,53 +584,6 @@
   box-sizing: border-box;
 }
 
-/* ==================== FEYNMAN COMPANION HEADER & SKILL BAR ==================== */
-.interview-app .ib-v5-feynman-strip {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px 12px;
-  padding: 8px 14px;
-  border-bottom: 1px solid var(--border-hairline, #ddd7c8);
-  background-color: var(--bg-canvas, #faf8f3);
-}
-
-.interview-app .ib-v5-feynman-skills {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-}
-
-.interview-app .ib-v5-skill-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  height: 28px;
-  padding: 0 10px;
-  border-radius: 999px;
-  border: 1px solid var(--border-hairline, #ddd7c8);
-  background-color: var(--bg-surface, #fffefa);
-  color: var(--text-primary, #1c1a17);
-  font-size: 12px;
-  font-weight: 500;
-  white-space: nowrap;
-  cursor: pointer;
-}
-
-.interview-app .ib-v5-skill-chip:hover {
-  border-color: var(--text-accent, #2a5568);
-  color: var(--text-accent, #2a5568);
-}
-
-.interview-app .ib-v5-skill-chip.is-primary {
-  background-color: var(--text-primary, #1c1a17);
-  border-color: var(--text-primary, #1c1a17);
-  color: var(--bg-paper, #f6f3ec);
-}
-
 /* ==================== PYODIDE WASM LOCAL RUNNER & EDITORIAL BUTTONS ==================== */
 .interview-app .ib-v5-wasm-box,
 .interview-app [data-testid="mobile-spoken-reasoning-only"],
@@ -770,8 +723,7 @@
   color: var(--text-secondary, #57524a);
 }
 
-.interview-app .ib-v5-hub-toolbar,
-.interview-app .ib-v5-skill-pills {
+.interview-app .ib-v5-hub-toolbar {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -908,17 +860,6 @@
   }
 
   .interview-app .ib-v5-theme-pill {
-    display: none;
-  }
-
-  .interview-app .ib-v5-feynman-skills {
-    flex-wrap: nowrap;
-    overflow-x: auto;
-    scrollbar-width: none;
-    max-width: 100%;
-  }
-
-  .interview-app .ib-v5-feynman-skills::-webkit-scrollbar {
     display: none;
   }
 
@@ -1116,12 +1057,6 @@
 }
 
 /* 4. Hub 1 (/chat) Empty State: Fountain-Pen Doodle, Warm Brush & Paper Swallow */
-.interview-app .ib-v5-feynman-strip.is-compact {
-  justify-content: flex-end;
-  padding: 6px 14px;
-  background: transparent;
-}
-
 .interview-app .ib-v32-airy-empty-hero {
   display: flex;
   flex-direction: column;
@@ -1915,15 +1850,50 @@
     max-height: clamp(0px, 30dvh - 222px, 36px);
   }
 
-  .interview-app .ia-chat-main[data-minimal-empty="true"] {
-    justify-content: center;
-    padding-bottom: 36px;
+  /* The desktop hero, paper and shortcuts share one centered grid (122:296).
+     The first track alone can shrink while typing a long draft. */
+  .ia-chat-main[data-minimal-empty="true"] {
+    position: relative;
+    align-content: safe center;
+    grid-template-rows: minmax(0, max-content) auto auto;
+    overflow-y: auto;
   }
 
-  .interview-app .ia-chat-main[data-minimal-empty="true"] > .ia-chat-scroll.is-minimal-empty {
-    flex: 0 1 auto !important;
-    overflow: visible;
-    padding-bottom: 4px;
+  .ia-chat-scroll.is-minimal-empty {
+    align-items: flex-start;
+  }
+
+  .ia-chat-scroll.is-minimal-empty .ia-chat-content {
+    padding-block: 0;
+  }
+
+  .interview-app .ib-v32-airy-empty-hero {
+    gap: clamp(10px, 4dvh - 14px, 22px);
+    padding: 0;
+  }
+
+  .ia-chat-main[data-minimal-empty="true"] .ia-chat-composer {
+    width: min(calc(100% - 40px), 680px);
+    padding: clamp(16px, 5dvh - 13px, 32px) 0 8px;
+    position: static;
+  }
+
+  .ia-chat-composer .ia-chat-composer-box[data-airy-empty="true"] {
+    padding: 14px 18px 12px;
+  }
+
+  .ia-chat .ia-chat-composer .ia-chat-composer-box[data-airy-empty="true"] textarea.ia-composer-input {
+    min-height: 52px;
+  }
+
+  /* Anchor lists to the available grid space above the input, even after resize. */
+  .ia-chat-main[data-minimal-empty="true"] .ia-chat-palette {
+    grid-row-end: 2;
+    inset: auto 0 0;
+    margin-inline: auto;
+    width: calc(100% - 40px);
+    max-height: calc(100% - 12px);
+    overflow-y: auto;
   }
 }
 

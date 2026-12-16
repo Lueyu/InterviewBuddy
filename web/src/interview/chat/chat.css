@@ -197,28 +197,36 @@
 
 .ia-chat-heading {
   display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 14px;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 16px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--chat-line);
 }
 
 .ia-chat-heading h1 {
+  min-width: 0;
+  font-size: 16px;
+  line-height: 1.4;
+  font-weight: 650;
   color: var(--chat-ink);
-  font-size: clamp(22px, 2.4vw, 30px);
-  line-height: 1.25;
-  letter-spacing: -0.025em;
 }
 
-.ia-chat-heading p {
-  color: var(--chat-muted);
-  font-size: 13px;
-  margin-top: 4px;
+.ia-session-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-inline-start: auto;
 }
 
-.ia-chat-heading button {
-  white-space: nowrap;
-  flex-shrink: 0;
-  background: var(--cp-bg-elevated);
+.ia-chat .ia-session-actions button {
+  min-height: 32px;
+  padding: 4px 11px;
+  gap: 5px;
+  border-radius: var(--cp-radius-full);
+  color: var(--cp-text-secondary);
+  font-size: 12.5px;
+  font-weight: 500;
 }
 
 .ia-chat-starters {
@@ -1948,14 +1956,6 @@
     padding-top: 10px;
   }
 
-  .ia-chat-heading {
-    flex-wrap: wrap;
-  }
-
-  .ia-chat-heading button {
-    font-size: 12px;
-  }
-
   .ia-chat-card {
     padding: 12px;
   }
@@ -2071,17 +2071,6 @@
   display: flex;
   align-items: center;
   justify-content: center;
-}
-
-.ia-chat-heading--minimal {
-  padding-bottom: 4px;
-  border-bottom: 0;
-}
-
-.ia-chat-heading--minimal h1 {
-  font-size: 16px;
-  font-weight: 650;
-  color: var(--cp-text-primary);
 }
 
 .ia-minimal-hero {
@@ -2451,7 +2440,7 @@
   }
 
   .ia-chat .ia-minimal-reply-footer :is(button.ia-minimal-action-btn, .ia-chat-note > button, .ia-chat-note > a, button.ia-minimal-reply-meta),
-  .ia-chat button:is(.ia-composer-toolbar-pill, .cp-model-picker-btn, .cp-hero-prep-capsule, .ib-v5-skill-pill),
+  .ia-chat button:is(.ia-composer-toolbar-pill, .cp-model-picker-btn, .cp-hero-prep-capsule, .ib-v5-skill-pill, .ia-session-actions button),
   .ia-chat .cp-cfg-card__link {
     min-height: 44px;
     min-width: 44px;
@@ -6978,7 +6967,6 @@
   }
 }
 
-.cp-chat-head-actions,
 .cp-hero-cta-row {
   display: flex;
   flex-wrap: wrap;
