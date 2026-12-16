@@ -620,6 +620,7 @@ async def run_local_deep_research_agent(
         allow_shell=False,
         repo_root_override=repo_root.resolve(),
         prebuilt_index=prebuilt_index,
+        inspect_slice=research_sources.inspect_slice if research_sources is not None else None,
         progress_callback=progress_callback,
     )
     att_digest = [

@@ -11,6 +11,7 @@ dependencies = [
     "interviewbuddy-codekit",
     "httpx>=0.28",
     "rich>=13",
+    "pygments>=2.18",
     "pydantic>=2",
     "websockets>=12.0",
 ]

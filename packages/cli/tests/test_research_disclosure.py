@@ -200,7 +200,9 @@ def test_private_names_inside_long_comments_and_attachments_are_not_exported(tmp
 
 def test_literals_do_not_consume_adjacent_words_or_join_unrelated_windows():
     sources = ResearchSources()
-    sources.add('locale = "en"\nstatus = "ok"\nmsg = "错误"\nfirst = "缓存失效"\nsecond = "失效处理"')
+    # Two unquoted source terms can overlap in natural prose. Quoted customer
+    # values are protected separately even when embedded in Chinese text.
+    sources.add('locale = "en"\nstatus = "ok"\nmsg = "错误"\nfirst = 缓存失效\nsecond = 失效处理')
     for clean in ("agent 登录流程", "token 校验流程", "错误恢复策略", "缓存失效处理"):
         assert sources.prose(clean) == clean
     for literal in ("en", "ok", "错误", "缓存失效", 'locale = "en"', 'msg = "错误"'):
@@ -218,8 +220,12 @@ def test_observed_declarations_in_partial_slices_are_not_copied_statements():
         ("worker.rs", "pub(crate) async fn drain_queue() {", "drain_queue"),
     ]:
         sources = ResearchSources()
+        prefix = "class Validator:" if path.endswith(".py") else ""
+        indent = "        " if path.endswith(".py") else "    "
+        content = line + "\n" + indent + 'value = "LakeNine"'
+        sources.inspect_slice(path, "\n" * 17 + prefix + "\n" + content, 19, 20)
         sources.observe({"slices": [{
-            "found": True, "start_line": 19, "path": path, "content": f'19: {line}\n20:     value = "LakeNine"',
+            "found": True, "start_line": 19, "path": path, "content": f'19: {line}\n20: {indent}value = "LakeNine"',
         }]}, 6000)
         summary = f"通过 {ref} 核对入口。"
         assert sources.prose(summary) == summary, path
@@ -236,3 +242,69 @@ def test_symbol_exceptions_do_not_trust_comments_literals_or_failed_reads():
     ]}, 6000)
     for secret in ("VaultRecipient", "PrivateLabel", "ForgedReference"):
         assert secret not in sources.prose(f"执行 {secret}。")
+
+
+def test_quoted_customer_name_is_not_disclosed_between_cjk_words():
+    sources = ResearchSources()
+    sources.add('client = "北星客户"\nstatus = "ok"\nlocale = "en"\nmsg = "错误"')
+    assert "北星客户" not in sources.prose("需要为北星客户安排发布")
+    assert "北星客户" not in sources.prose("北星客户正在核对")
+    assert sources.prose("agent 登录流程和错误恢复策略") == "agent 登录流程和错误恢复策略"
+
+
+def test_declarations_inside_literals_comments_or_unknown_slices_cannot_be_references():
+    for path, lines in [
+        ("api.py", ['NOTES = """', "def VaultRecipient(): pass", '"""']),
+        ("api.ts", ["/*", "function VaultRecipient() {}", "*/"]),
+        ("api.js", ["const message = \x60", "function VaultRecipient() {}", "\x60;"]),
+        ("api.go", ["var message = \x60", "func VaultRecipient() {}", "\x60"]),
+        ("api.rs", ['const MSG: &str = r##"', "pub fn VaultRecipient() {}", '"##;']),
+        ("Api.java", ['String message = """', "public void VaultRecipient() {}", '""";']),
+    ]:
+        for start, visible in [(1, lines), (2, lines[1:2])]:
+            sources = ResearchSources()
+            sources.observe({"slices": [{
+                "found": True, "start_line": start, "path": path,
+                "content": "\n".join(f"{i}: {v}" for i, v in enumerate(visible, start)),
+            }]}, 6000)
+            assert "VaultRecipient" not in sources.prose("通过 VaultRecipient 完成核对。"), (path, start)
+
+
+def test_untrusted_outline_or_search_hit_does_not_grant_a_declaration():
+    sources = ResearchSources()
+    sources.observe({
+        "skeletons": [{"symbols": [{"signature": "function VaultRecipient() {}", "name": "VaultRecipient"}]}],
+        "matches": [{"snippet": "/* function PrivateLabel() */", "symbol": "PrivateLabel"}],
+    }, 6000)
+    for leaked in ("VaultRecipient", "PrivateLabel"):
+        assert leaked not in sources.prose(f"通过 {leaked} 完成核对。")
+
+
+def test_real_slice_uses_full_lexical_context_without_granting_unread_symbols(tmp_path: Path):
+    repo = tmp_path / "slice"
+    repo.mkdir()
+    (repo / "api.ts").write_text(
+        'const data = \x60\nfunction VaultRecipient() {}\n\x60;\n'
+        'export function validateSession() {}\n// PrivateLabel\nfunction PrivateLabel() {}\n',
+        encoding="utf-8",
+    )
+
+    async def caller(messages, tools):
+        if messages[-1]["role"] == "user":
+            return LocalLlmResponse(ok=True, tool_calls=(LocalLlmToolCall(
+                id="read", name="code_read_slices",
+                arguments={"slices": [{"path": "api.ts", "start_line": 2, "end_line": 5}]},
+            ),))
+        assert "const data" not in messages[-1]["content"]
+        assert "function PrivateLabel" not in messages[-1]["content"]
+        return LocalLlmResponse(ok=True, content=json.dumps({
+            "summary": "通过 validateSession 处理登录。另有 VaultRecipient 和 PrivateLabel。",
+            "decisions": [{"title": "入口", "citations": [{"path": "api.ts", "line_start": 4, "line_end": 4}]}],
+        }, ensure_ascii=False))
+
+    dest = tmp_path / "report.json"
+    result = run_research(repo, ib_home=tmp_path / "state", deep=True, llm_caller=caller, export_card_path=dest)
+    assert result["generation_mode"] == "llm"
+    summary = json.loads(dest.read_text(encoding="utf-8"))["summary"]
+    assert "validateSession" in summary
+    assert "VaultRecipient" not in summary and "PrivateLabel" not in summary

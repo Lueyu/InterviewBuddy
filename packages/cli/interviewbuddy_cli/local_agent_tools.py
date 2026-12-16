@@ -94,6 +94,7 @@ class LocalAgentContext:
     pip_installer: Callable[[Path, Path], dict[str, Any]] | None = None
     repo_root_override: Path | None = None
     prebuilt_index: Path | None = None
+    inspect_slice: Callable[[str, str, int, int], None] | None = None
 
 
 @dataclass(frozen=True)
@@ -581,10 +582,13 @@ async def _tool_code_read_slices(ctx: LocalAgentContext, params: Mapping[str, An
         if not chk.allowed:
             out_slices.append({"path": rel, "found": False, "error_code": PRIVACY_BLOCKLIST_ERROR_CODE})
             continue
-        lines = full.read_text(encoding="utf-8", errors="replace").splitlines()
+        source = full.read_text(encoding="utf-8", errors="replace")
+        lines = source.splitlines()
         total = len(lines)
         start_l = max(1, min(int(item.get("start_line") or 1), max(1, total)))
         end_l = max(start_l, min(int(item.get("end_line") or (start_l + 79)), total, start_l + _MAX_SLICE_LINES - 1))
+        if ctx.inspect_slice is not None and ctx.mode == "local_cli":
+            ctx.inspect_slice(rel, source, start_l, end_l)
         numbered = "\n".join(f"{ln}: {lines[ln - 1]}" for ln in range(start_l, end_l + 1)) if total > 0 else ""
         out_slices.append(
             {
