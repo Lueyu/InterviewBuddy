@@ -375,13 +375,17 @@ async def archive_excess_sessions(
         .offset(max(0, keep_recent_sessions))
         .subquery()
     )
-    target_sessions = await session.scalars(
-        select(StudySession)
+    message_count = (
+        select(func.count(StudyMessage.id))
+        .where(StudyMessage.session_id == StudySession.id)
+        .scalar_subquery()
+    )
+    target_sessions = await session.execute(
+        select(StudySession, message_count)
         .join(older, StudySession.id == older.c.id)
         .where(
             StudySession.updated_at == older.c.updated_at,
             StudySession.hidden_at.is_(None),
-            select(StudyMessage.id).where(StudyMessage.session_id == StudySession.id).exists(),
         )
         .order_by(StudySession.id)
         .with_for_update(of=StudySession, skip_locked=True)
@@ -398,7 +402,9 @@ async def archive_excess_sessions(
     freed_bytes = 0
     now_iso = datetime.now(timezone.utc).isoformat()
 
-    for sess in target_sessions:
+    for sess, expected in target_sessions:
+        if expected <= keep_n:
+            continue
         # Only transfer the bounded excerpt and size, not the entire message or tool payloads.
         msgs = (await session.execute(
             select(
@@ -408,9 +414,11 @@ async def archive_excess_sessions(
             )
             .where(StudyMessage.session_id == sess.id)
             .order_by(StudyMessage.id.asc())
-            .with_for_update()
+            .with_for_update(skip_locked=True)
         )).all()
-        if any(m.status == "generating" for m in msgs):
+        # Reply finalization may hold a message lock before it updates the
+        # session. Do not wait in the opposite order or archive a partial turn.
+        if len(msgs) != expected or any(m.status == "generating" for m in msgs):
             continue
         to_delete = msgs[:-keep_n] if keep_n > 0 else msgs
         if not to_delete:
