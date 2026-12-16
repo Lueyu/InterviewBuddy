@@ -1068,7 +1068,10 @@
   top: auto !important;
   left: 0 !important;
   right: 0 !important;
-  min-width: 210px;
+  min-width: 0;
+  max-height: min(52dvh, 360px);
+  overflow-y: auto;
+  overflow-wrap: anywhere;
   z-index: 65;
   background-color: var(--bg-surface, #fffefa) !important;
 }
@@ -1908,14 +1911,8 @@
 }
 
 @media (min-width: 769px) and (min-height: 501px), (min-width: 769px) and (pointer: fine) {
-  .interview-app .ia-rail {
-    height: calc(100dvh - var(--cp-demo-offset, 0px));
-    padding: 14px 14px 12px;
-    gap: 11px;
-  }
-
   .interview-app .ib-v32-rail-craft-foot .ib-v32-rail-watermark {
-    max-height: 36px;
+    max-height: clamp(0px, 30dvh - 222px, 36px);
   }
 
   .interview-app .ia-chat-main[data-minimal-empty="true"] {
@@ -1927,6 +1924,18 @@
     flex: 0 1 auto !important;
     overflow: visible;
     padding-bottom: 4px;
+  }
+}
+
+@media (max-height: 800px) {
+  .interview-app .ib-v32-rail-craft-foot {
+    gap: 4px;
+    padding-top: 0;
+  }
+
+  .interview-app .ia-rail .cp-checklist-card {
+    padding: 6px 10px;
+    gap: 4px;
   }
 }
 

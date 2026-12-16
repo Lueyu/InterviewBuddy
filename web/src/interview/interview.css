@@ -40,12 +40,13 @@
 }
 
 /* -------------------------------------------------------------------------- */
-/* Shell Grid & Collapsible Frosted-Glass Rail                                */
+/* Workspace geometry from Figma 111:65 and 111:75                            */
 /* -------------------------------------------------------------------------- */
 
 .ia-shell {
+  --ia-topbar-height: 52px;
   display: grid;
-  grid-template-columns: 244px minmax(0, 1fr);
+  grid-template-columns: 224px minmax(0, 1fr);
   min-height: 100dvh;
   transition: grid-template-columns var(--cp-dur-base) var(--cp-spring);
 }
@@ -59,14 +60,15 @@
   display: flex;
   position: sticky;
   top: 0;
-  height: 100dvh;
+  height: calc(100dvh - var(--cp-demo-offset, 0px));
   overflow-y: auto;
   overflow-x: hidden;
   overscroll-behavior: contain;
-  padding: 18px 14px 16px;
+  scrollbar-width: thin;
+  padding: 14px 12px 10px;
   flex-direction: column;
-  gap: 16px;
-  background-color: var(--bg-surface, var(--cp-bg-rail));
+  gap: clamp(6px, 5dvh - 30px, 12px);
+  background-color: var(--cp-bg-rail);
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
   border-right: 1px solid var(--cp-border-subtle);
@@ -207,6 +209,17 @@
   color: var(--cp-text-on-accent);
 }
 
+.ia-rail .ia-new:not(:hover) {
+  color: var(--cp-text-primary);
+  background-color: var(--cp-bg-elevated);
+  border-color: var(--cp-border-default);
+}
+
+.ia-rail .ia-new {
+  min-height: 34px;
+  padding-block: 5px;
+}
+
 .ia-shell[data-rail-collapsed="true"] .ia-rail .ia-new {
   width: 40px;
   height: 40px;
@@ -223,6 +236,10 @@
 
 .ia-nav {
   position: relative;
+}
+
+.ia-rail .ia-nav {
+  gap: 2px;
 }
 
 .ia-nav-hover-pill {
@@ -330,6 +347,23 @@
   color: var(--cp-accent-text);
 }
 
+.ia-rail .ia-nav a {
+  min-height: 36px;
+  padding-block: 6px;
+}
+
+.ia-rail .ia-nav a.active {
+  background: var(--cp-surface-recessed);
+  border-color: transparent;
+  color: var(--cp-text-primary);
+}
+
+.ia-rail .ia-recent a.active {
+  background: var(--cp-bg-hover);
+  color: var(--cp-text-primary);
+  font-weight: 600;
+}
+
 .ia-recent {
   flex: 1 1 auto;
   min-height: 84px;
@@ -339,6 +373,11 @@
   grid-auto-rows: max-content;
   border-top: 1px solid var(--cp-border-subtle);
   padding-top: 14px;
+}
+
+.ia-rail .ia-recent {
+  min-height: 72px;
+  padding-top: 8px;
 }
 
 .ia-recent h2,
@@ -382,9 +421,29 @@
   margin-top: auto;
   width: 100%;
   border-top: 1px solid var(--cp-border-subtle);
-  padding-top: 12px;
+  padding-top: 8px;
   display: grid;
-  gap: 8px;
+  gap: 6px;
+  align-items: center;
+}
+
+.ia-shell[data-rail-collapsed="false"] .ia-account:has(.ia-signout) {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.ia-account .ia-dev-entry {
+  grid-column: 1 / -1;
+}
+
+.ia-account .ia-account-switch {
+  grid-template-columns: auto minmax(0, 1fr);
+  padding-inline: 2px;
+  min-width: 0;
+}
+
+.ia-account .ia-signout {
+  width: 34px;
+  padding: 0;
 }
 
 .ia-account-switch {
@@ -533,7 +592,7 @@
 }
 
 .ia-topbar {
-  min-height: 60px;
+  min-height: var(--ia-topbar-height);
   position: sticky;
   z-index: 20;
   top: 0;
@@ -714,7 +773,7 @@
 }
 
 .ia-stage[data-page="chat"] {
-  height: calc(100dvh - 60px);
+  height: calc(100dvh - var(--ia-topbar-height) - var(--cp-demo-offset, 0px));
   min-height: 0;
   overflow: auto;
 }
@@ -2646,12 +2705,7 @@
 /* -------------------------------------------------------------------------- */
 
 @media (max-width: 1120px) {
-  .ia-shell {
-    grid-template-columns: 228px minmax(0, 1fr);
-  }
-
   .ia-rail {
-    gap: 12px;
     padding: 12px 10px;
   }
 

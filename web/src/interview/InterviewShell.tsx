@@ -768,7 +768,6 @@ function InterviewShellInner() {
                 onClick={() => setPackMenuOpen((open) => !open)}
               >
                 <span className="ib-v32-rail-pack-label">
-                  {displayName.replace(/\s*[（(].*[)）]\s*$/, "").trim() || displayName} ·{" "}
                   {activePack.id === "ai-engineering"
                     ? label("AI 工程包", "AI Engineering")
                     : activePack.id === "management-consulting" ||
@@ -870,7 +869,6 @@ function InterviewShellInner() {
                 <small>{label("账号与资料设置", "Account & profile")}</small>
               </span>
             )}
-            {!railCollapsed && <Icon name="chevron" size={14} />}
           </button>
           {canSignOut && (
             <button
@@ -880,8 +878,7 @@ function InterviewShellInner() {
               title={label("退出登录", "Sign out")}
               aria-label={label("退出登录", "Sign out")}
             >
-              <Icon name="arrow-right" size={15} />
-              {!railCollapsed && <span>{label("退出登录", "Sign out")}</span>}
+              <Icon name="logout" size={16} />
             </button>
           )}
         </div>
