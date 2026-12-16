@@ -23,6 +23,7 @@ import {
   Sparkles,
   X,
 } from "lucide-react";
+import { normalizeError } from "../../api/client";
 import { useLocale, useT } from "../../i18n";
 import { ComposerSwallowDoodle } from "../kit/ConsoleArtwork";
 import { Icon as KitIcon } from "../kit/Icon";
@@ -740,7 +741,7 @@ export default function Composer({
             event.target.value = "";
             if (!files.length) return;
             setFolderWarning("");
-            void onAuthorizeFolder?.(files).catch((error) => setFolderWarning(error.message));
+            void onAuthorizeFolder?.(files).catch((error) => setFolderWarning(normalizeError(error).message));
           }}
         />
 

@@ -82,7 +82,7 @@ function setupEnv({ initialStorage = {}, mobileOverlay = false } = {}) {
   Object.defineProperty(globalThis, "document", {
     value: {
       activeElement: null,
-      documentElement: { dataset: {} },
+      documentElement: { lang: "zh-CN", dataset: {} },
     },
     configurable: true,
     writable: true,
@@ -783,7 +783,7 @@ function waitingMockSession() {
 }
 
 for (const action of ["grant", "revoke"]) {
-  for (const outcome of ["ok", "unconfirmed", "other-session"]) {
+  for (const outcome of ["ok", "unconfirmed", "offline", "other-session"]) {
     test("Folder " + action + " during mock draft change: " + outcome, async () => {
       const env = setupEnv();
       const first = waitingMockSession();
@@ -836,6 +836,10 @@ for (const action of ["grant", "revoke"]) {
           assert.ok(findButtonByText(view.root, "继续面试"));
         }
         await act(async () => {
+          if (outcome === "offline") {
+            pending.reject(new TypeError("Failed to fetch"));
+            return;
+          }
           const confirmed = outcome !== "unconfirmed";
           if (confirmed && action === "grant") first.context.authorized_folder = meta;
           if (confirmed && action === "revoke") delete first.context.authorized_folder;
@@ -846,6 +850,10 @@ for (const action of ["grant", "revoke"]) {
         assert.equal(hasChip(), visible);
         if (outcome === "other-session") return;
         if (outcome === "unconfirmed") assert.match(textContent(view.root), /未确认/);
+        if (outcome === "offline") {
+          assert.match(textContent(view.root), /无法连接到/);
+          assert.doesNotMatch(textContent(view.root), /Failed to fetch/);
+        }
         await act(async () => { findButtonByText(view.root, "继续面试").props.onClick(); });
         assert.ok(findButtonByText(view.root, "暂停面试"));
         assert.equal(field().props.disabled, false);

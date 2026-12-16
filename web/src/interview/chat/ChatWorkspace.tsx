@@ -1165,7 +1165,7 @@ function Conversation({
         setPendingFolderPayload(null);
       }
     } catch (reason) {
-      if (current()) throw new Error(normalizeError(reason).message);
+      if (current()) throw reason;
     } finally {
       if (current()) setFolderAuthorizing(false);
     }
