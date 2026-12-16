@@ -211,8 +211,9 @@ async def test_legacy_degraded_episodes_cannot_spend(db_session, test_workspace,
 
 
 @pytest.mark.asyncio
-async def test_shutdown_cancels_but_does_not_release_browser_lease(db_session, test_workspace, content, monkeypatch):
+async def test_shutdown_cancels_and_closes_paid_browser_lease_without_replay(db_session, test_workspace, content, monkeypatch):
     item = await question(db_session, test_workspace)
+    waiting = await question(db_session, test_workspace, title="Queued behind a paid request")
     started, cancelled = asyncio.Event(), asyncio.Event()
 
     async def delayed(*args, **kwargs):
@@ -225,13 +226,18 @@ async def test_shutdown_cancels_but_does_not_release_browser_lease(db_session, t
     monkeypatch.setattr(content, "make_scripts", delayed)
     async with client(test_workspace) as api:
         _browser(api, str(uuid4()))
-        (eid,) = await import_questions(api, item.id)
+        eid, remaining = await import_questions(api, item.id, waiting.id)
         await asyncio.wait_for(started.wait(), 3)
         await asyncio.wait_for(jobs.shutdown_browser_batches(), 3)
         assert cancelled.is_set() and not jobs._active
         assert not await jobs.process_next()
         ep = await db_session.get(PodcastEpisode, eid)
-        assert ep.lease_token and ep.error and ep.status == "generating"
+        assert ep.lease_token is None and ep.lease_until is None
+        assert ep.status == "script_failed" and ep.error == jobs.UNCONFIRMED
+        queued = await db_session.get(PodcastEpisode, remaining)
+        assert queued.lease_token is queued.lease_until is None
+        assert queued.status == "script_failed" and queued.error == jobs.INTERRUPTED
+        assert not await jobs.process_next()
 
 
 @pytest.mark.asyncio

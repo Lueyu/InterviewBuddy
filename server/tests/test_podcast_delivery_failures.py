@@ -191,3 +191,79 @@ async def test_browser_cleanup_drops_batch_before_locked_row_is_released(
         assert not await jobs.process_next()
         episode = await db_session.get(PodcastEpisode, eid)
         assert episode.status == EpisodeStatus.SCRIPT_FAILED and not episode.lease_token
+
+
+async def test_shutdown_before_first_tick_does_not_leave_queued_leases(db_session, test_workspace, content):
+    first = await question(db_session, test_workspace, title="First")
+    second = await question(db_session, test_workspace, title="Second")
+    async with client(test_workspace) as api:
+        ids = await import_questions(api, first.id, second.id)
+    # No yield between registration and shutdown. The coroutine's own finally
+    # cannot run if it has never started.
+    with jobs.bind_local_byok(jobs.LocalByokBundle(llm={"api_key": str(uuid4()), "model": "fixture"})):
+        await jobs.commit_queued(db_session, test_workspace.id, ids, EpisodeStatus.GENERATING)
+    assert len(jobs._active) == 1
+    task, = jobs._active
+    await jobs.shutdown_browser_batches()
+    assert task.cancelled() and not jobs._active
+    for eid in ids:
+        row = await db_session.get(PodcastEpisode, eid, populate_existing=True)
+        assert row.status == EpisodeStatus.SCRIPT_FAILED and row.error == jobs.INTERRUPTED
+        assert row.lease_until is row.lease_token is None
+    assert not await jobs.process_next()
+
+
+@pytest.mark.parametrize("failure", ["exception", "cancel", "early_return"])
+async def test_interrupted_batch_releases_credentials_and_only_its_own_rows(
+    db_session, test_workspace, content, monkeypatch, failure
+):
+    import gc
+    import weakref
+
+    items = [await question(db_session, test_workspace, title=str(n)) for n in range(3)]
+    async with client(test_workspace) as api:
+        ids = await import_questions(api, *(item.id for item in items))
+    token, successor = uuid4(), uuid4()
+    claims = [jobs.Claim(i, test_workspace.id, EpisodeStatus.GENERATING, token) for i in ids]
+    for i, eid in enumerate(ids):
+        row = await db_session.get(PodcastEpisode, eid)
+        row.lease_token = successor if i == 2 else token
+        row.lease_until = func.now() + jobs.LEASE
+        row.error = jobs.INTERRUPTED if i else jobs.UNCONFIRMED
+    await db_session.commit()
+    generation = await jobs.require_normal()
+    normal = jobs.require_normal
+    released = []
+
+    async def check_cleanup(session=None):
+        gc.collect()
+        released.append(bundle_ref() is None and jobs.get_request_local_byok() is None)
+        return await normal(session)
+
+    async def interrupted(claim, operation):
+        operation.close()
+        if failure == "exception":
+            raise OSError("renewal failed")
+        if failure == "cancel":
+            raise asyncio.CancelledError
+
+    monkeypatch.setattr(jobs, "_with_lease", interrupted)
+    monkeypatch.setattr(jobs, "require_normal", check_cleanup)
+    bundle = jobs.LocalByokBundle(llm={"api_key": str(uuid4())})
+    bundle_ref = weakref.ref(bundle)
+    batch = jobs._browser_batch(claims, bundle, generation)
+    del bundle
+    if failure == "cancel":
+        with pytest.raises(asyncio.CancelledError):
+            await batch
+    else:
+        await batch
+    assert released == [True]
+    for i, eid in enumerate(ids):
+        row = await db_session.get(PodcastEpisode, eid, populate_existing=True)
+        if i == 2:
+            assert row.status == EpisodeStatus.GENERATING and row.lease_token == successor
+        else:
+            assert row.status == EpisodeStatus.SCRIPT_FAILED and row.lease_token is row.lease_until is None
+            assert row.error == (jobs.INTERRUPTED if i else jobs.UNCONFIRMED)
+    assert not await jobs.process_next()

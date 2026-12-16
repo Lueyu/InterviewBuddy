@@ -39,7 +39,6 @@ BROWSER_BATCH_SECONDS = 600
 BROWSER_CLEANUP_SECONDS = 5
 UNCONFIRMED = "上次制作结果未确认，可能已产生费用。请先核对后再手动重试。"
 MAX_AUDIO_BYTES = 64 * 1024 * 1024
-_active: set[asyncio.Task] = set()
 _browser_slots = asyncio.Semaphore(2)
 INTERRUPTED = "本次制作使用的浏览器授权已中断，请在配置模型的浏览器里重试。"
 
@@ -64,6 +63,16 @@ class Claim:
             & (PodcastEpisode.lease_token == self.token)
             & (PodcastEpisode.lease_until > func.clock_timestamp())
         )
+
+
+@dataclass
+class _BatchLease:
+    first: Claim
+    generation: str
+    cleaning: bool = False
+
+
+_active: dict[asyncio.Task, _BatchLease] = {}
 
 
 async def _claim_next():
@@ -150,19 +159,27 @@ async def _browser_batch(claims, bundle, generation):
                     _browser_slots.release()
 
     first = claims[0]
+    cancelled = False
     try:
         async with asyncio.timeout(BROWSER_BATCH_SECONDS):
             await _with_lease(first, generate())
-    except TimeoutError:
-        # _with_lease has cancelled and drained the operation. Exit the exception
-        # handler before cleanup so no traceback or closure keeps the key alive.
-        pass
+    except asyncio.CancelledError:
+        cancelled = True
     except Exception as exc:
         logger.error("Podcast browser batch interrupted (%s)", type(exc).__name__)
-        return
-    else:
-        return
+
+    # _with_lease has drained the child. Drop credentials outside the exception
+    # handler, before any DB wait. Completed or reassigned rows no longer match.
     del bundle
+    lease = _active.get(asyncio.current_task())
+    if lease is not None:
+        lease.cleaning = True
+    await _close_browser_lease(first, generation)
+    if cancelled:
+        raise asyncio.CancelledError
+
+
+async def _close_browser_lease(first, generation):
     try:
         async with asyncio.timeout(BROWSER_CLEANUP_SECONDS):
             async with SessionLocal.begin() as session:
@@ -209,15 +226,21 @@ async def commit_queued(session, workspace_id, episode_ids, status):
     # Do not inherit unrelated model slots, headers or request-scoped sessions.
     batch = _browser_batch(claims, LocalByokBundle(llm=llm, tts=tts), generation)
     task = asyncio.create_task(batch, context=Context())
-    _active.add(task)
-    task.add_done_callback(_active.discard, context=Context())
+    _active[task] = _BatchLease(claims[0], generation)
+    task.add_done_callback(_active.pop, context=Context())
 
 
 async def shutdown_browser_batches():
-    tasks = tuple(_active)
-    for task in tasks:
-        task.cancel()
+    tasks = _active.copy()
+    for task, lease in tasks.items():
+        if not lease.cleaning:
+            task.cancel()
     await asyncio.gather(*tasks, return_exceptions=True)
+    # Cancellation before the coroutine's first tick skips its cleanup entirely.
+    await asyncio.gather(*(
+        _close_browser_lease(lease.first, lease.generation)
+        for lease in tasks.values() if not lease.cleaning
+    ))
 
 
 async def _release(claim):
