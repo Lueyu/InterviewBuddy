@@ -87,13 +87,19 @@ class Fixture:
         raise AssertionError('Interrupted fixture must actually enter its controlled provider')
 
     async def assert_renewed(self, order, start):
-        before = start['steps'][order]
+        # Sample after the restarted API has answered. Pre-dispatch heartbeats
+        # alone cannot prove the worker is still renewing during the slow call.
+        before = (await self.state())['steps'][order]
+        assert before['status'] == 'RUNNING' and before['id'] == start['steps'][order]['id']
+        assert before['attempts'] == start['steps'][order]['attempts'] == 1
+
         def renewed(state):
             step = state['steps'][order]
             assert step['id'] == before['id'] and step['status'] == 'RUNNING'
-            assert step['attempts'] == before['attempts'] == 1
+            assert step['attempts'] == 1
             return step['lease_expires_at'] > before['lease_expires_at']
-        await self.until(renewed)
+
+        await self.until(renewed, timeout=10)
 
     def start(self, kind, port=None, *, api_restart=False):
         env = dict(self.env)
