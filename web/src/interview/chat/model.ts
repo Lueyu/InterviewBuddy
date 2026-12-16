@@ -1063,14 +1063,15 @@ export function memoryTypeLabel(type: string, english: boolean): string {
 }
 
 // Slice the original Markdown at parser offsets so fences, indentation, escapes
-// and line endings survive intact. Even entries are prose, odd entries are code.
+// and line endings survive intact. Keep link targets, references and code literal.
 function replyParts(text: string): string[] {
-  if (!/[`~\t]| {4}/.test(text)) return [text];
+  if (!/[`~\t]| {4}/.test(text) && !text.includes("[")) return [text];
   const tree = fromMarkdown(text);
   const parts: string[] = [];
   let cursor = 0;
   function visit(node: typeof tree | (typeof tree.children)[number]) {
-    if (node.type === "code" || node.type === "inlineCode") {
+    if (node.type === "code" || node.type === "inlineCode" || node.type === "link" || node.type === "image"
+      || node.type === "definition" || node.type === "linkReference" || node.type === "imageReference") {
       const start = node.position?.start.offset;
       const end = node.position?.end.offset;
       if (start !== undefined && end !== undefined) {
@@ -1100,6 +1101,20 @@ function isLiteralSourceValue(text: string, start: number, end: number): boolean
     return true;
   }
   return false;
+}
+
+// Accept a source label in a prose aside, never a call or part of a file name.
+function memorySourceAside(before: string, after: string): boolean {
+  const match = /(?:已确认的?记忆|(?:个人|用户|本人)?自述记忆|\b(?:confirmed|self-reported) memory)\**(?:[ \t]*（|[ \t]+\()[ \t*]*$/i.exec(before);
+  if (!match || !/^[* \t]*[，,；;）)]/.test(after)) return false;
+  const context = before.slice(0, match.index).split(/[。！？\n]|\.\s+/).pop() || "";
+  if (/[./\\\[]\S*$/.test(context)
+    || /文件|目录|路径|链接|附件|\b(?:file(?:name)?s?|path|directory|folder|link|open)\b/i.test(context)) return false;
+  const close = after.search(/[）)]/);
+  if (close < 0) return false;
+  const suffix = after.slice(close + 1);
+  if (!/^(?:$|[\s，。！？、；：,;:!?）)*」”]|\.(?:\s|$))/.test(suffix)) return false;
+  return !/^[^，。！？、；：,;:!?\n]*\.\w/.test(suffix);
 }
 
 function planReceiptIds(cards: Message["config_cards"]): Set<string> {
@@ -1157,7 +1172,8 @@ export function presentReply(
       && /^\**[ \t]*(?:$|[\n\r，。；、,;|）)]|\.(?:\s|$)|（已确认）|[（(][ \t]*(?:类型|type)[ \t]*[:：](?![=:]))/i.test(after);
     const selfReport = /(?:^|[\s，。；：|>*-])(?:来源[是为]?|依据|来自|源自|根据)[ \t:：]*(?:本人|用户|你|我)的?[ \t*]*$/.test(prefix)
       && /^[* \t]*(?:个人|用户|本人)?自述(?:记录|条目)?(?=$|[\s（(，。；、,;|）)]|\.(?:\s|$))/.test(after);
-    const isLabel = sourceHeading || selfReport
+    const memoryAside = memorySourceAside(prefix, after.slice(0, 512));
+    const isLabel = sourceHeading || selfReport || memoryAside
       || (/\bself-reported[ \t*]+$/i.test(prefix) && /^[* \t]*(?:entry|record)(?=$|[\s,;:)]|\.(?:\s|$))/i.test(after))
       || /(?:记忆(?:类型|分类|类别)|\bmemory (?:category|type))[\s:：*·-]*$/i.test(prefix)
       || /(?:已确认的?记忆|\bconfirmed memory)[ \t]*(?:[·:：-]|[（(]类型)[ \t*]*$/i.test(prefix)
@@ -1195,7 +1211,7 @@ export function presentReply(
       // The model sometimes formats a cited source type alone as inline code.
       if (!/^`[A-Za-z_]+`$/.test(part)) return part;
       const token = part.slice(1, -1);
-      const category = citedCategory(token, parts[index - 1], parts[index + 1] || "");
+      const category = citedCategory(token, parts[index - 1], text.slice(offset));
       if (category) return isLiteralSourceValue(text, start, offset) ? part : category;
       if (accessCode.test(token) && (accessPrefix.test(parts[index - 1].slice(-64)) ||
         /^\*{0,2}[ \t]*(?:[|｜\t]|[：:][ \t]*(?:本机|设备|未授权|无权))/.test(parts[index + 1]))) {
@@ -1256,7 +1272,7 @@ export function presentReply(
           }
           if (title && memories.get(id) !== type) return match;
           if (!title && !citedTypes.has(match)) return match;
-          const label = title ? memoryTypeLabel(type, english) : citedCategory(match, part.slice(0, index), part.slice(end));
+          const label = title ? memoryTypeLabel(type, english) : citedCategory(match, part.slice(0, index), text.slice(start + end));
           if (!label || isLiteralSourceValue(text, start + index, start + end)) return match;
           return title ? title + separator + label : label;
         })

@@ -1,37 +1,22 @@
-"""伴学回合上下文加载、三级混合意图路由协同与四路并行证据收集（E4）。"""
+"""伴学回合上下文加载与本轮路由所需的会话状态。"""
 from __future__ import annotations
-import sys
-import asyncio
-import json
-import logging
-import re
-import time
-from contextlib import asynccontextmanager, suppress
-from dataclasses import dataclass, field
-from datetime import datetime, timedelta, timezone
-from typing import Any
 
-from sqlalchemy import case, func, literal, select, update
-from sqlalchemy.dialects.postgresql import JSONB, array
-from sqlalchemy.exc import SQLAlchemyError
-from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
+import re
+
+from sqlalchemy import func, select
 
 from app.config import get_settings
-from app.platform.i18n.core import message as localized_message
-from app.models.jd import JdSource
+from app.domains.study.chat.channels import branch_history, teaching_action
+from app.domains.study.chat.grill_turn import apply_persisted_grill_skill, resolve_turn_grill_state
+from app.domains.study.chat.nl_context_resolver import match_project_by_natural_language, resolve_turn_skills
+from app.domains.study.chat.turn_memory import (
+    _readonly_gather_session as _readonly_gather_session,
+    _resolve_turn_hybrid_routing as _resolve_turn_hybrid_routing,
+)
+from app.domains.study.chat.turn_sources import _gather_sources as _gather_sources
 from app.models.study_chat import StudyMessage, StudySession
 from app.models.workspace import Workspace
-from app.ai.llm.billing import BillingScope
-from app.domains.study.chat.channels import PROJECT_EVIDENCE_TIMEOUT_SECONDS, branch_history, teaching_action
-from app.domains.study.chat.grill_turn import apply_persisted_grill_skill, resolve_turn_grill_state
-from app.domains.study.chat.nl_context_resolver import (
-    fetch_inline_url_sources,
-    match_project_by_natural_language,
-    resolve_turn_skills,
-)
 
-def _pkg():
-    return sys.modules[__package__]
 
 async def _load_turn(session, message_id, attempt, coach, trace):
     """Load the live reply and its conversation branch. None means no live turn."""
@@ -356,195 +341,3 @@ async def _load_turn(session, message_id, attempt, coach, trace):
             **twin_pins,
             "web_search_enabled": web_search_enabled, "has_ephemeral_code_upload": has_ephemeral_code_upload,
             "session_write_mode": session_write_mode, "settings_values": settings_values, "is_demo": is_demo_ws, **dev_ctx}
-
-
-from app.domains.study.chat.turn_memory import (
-    _fetch_turn_memory,
-    _load_project_dossier_summary,
-    _readonly_gather_session,
-    _resolve_turn_hybrid_routing,
-)
-
-
-async def _gather_sources(session, turn, timeout, save):
-    """Collect project code evidence, active memories, and optional JD concurrently using isolated sessions."""
-    from app.domains.study.project_evidence import collect_project_evidence
-
-    gather_started = time.perf_counter()
-    question = turn["question"]
-    action = turn["action"]
-    project_id = turn["project_id"]
-    row = turn["row"]
-    history = turn["history"]
-    prior = turn["prior"]
-    sources = turn["sources"]
-    project_task = (
-        not bool(turn.get("is_project_import_turn"))
-        and (
-            action in ("project", "improve")
-            or getattr(row, "active_mode", None) == "project"
-            or bool(turn.get("nl_bound_project_id"))
-            or (
-                project_id
-                and (
-                    action in ("mechanism", "diagram", "why", "interview")
-                    or any(s in ("grill", "mianjing", "review", "repo", "sysdesign", "project", "star", "postmortem") for s in (turn.get("active_skills") or ()))
-                    or re.search(r"项目|代码|文件|调用链|project|source code|file|call chain", question, re.I)
-                )
-            )
-        )
-    )
-    need_project_fetch = bool(project_task and project_id)
-    need_dossier_fetch = bool(
-        turn.get("project_relevant")
-        and turn.get("has_unarchived_projects")
-        and not turn.get("nl_ambiguous_projects")
-    )
-    need_jd_fetch = action == "jd"
-    exam_review = turn.get("exam_review") if isinstance(turn.get("exam_review"), dict) else None
-    need_exam_fetch = bool(exam_review and isinstance(exam_review.get("exam_id"), int))
-    concurrent_branches = 1 + int(need_project_fetch) + int(need_dossier_fetch) + int(need_jd_fetch) + int(need_exam_fetch)
-    use_parallel = concurrent_branches > 1
-
-    if project_task:
-        await save("retrieving")
-        subject = question
-        if len(question) < 24:
-            previous_questions = [m.content[:200] for m in history[1:5] if m.role == "user"]
-            subject = " ".join([question, *previous_questions[:2]])
-
-    skill_ids = row.context.get("skill_ids", [])
-
-    async def _fetch_project():
-        async with _readonly_gather_session(session, force_independent=use_parallel) as sub:
-            return await asyncio.wait_for(
-                collect_project_evidence(sub, row.workspace_id, skill_ids, project_id, subject),
-                timeout=min(PROJECT_EVIDENCE_TIMEOUT_SECONDS, timeout),
-            )
-
-    async def _fetch_memory():
-        return await _fetch_turn_memory(session, turn, use_parallel=use_parallel)
-
-    async def _fetch_dossier():
-        async with _readonly_gather_session(session, force_independent=use_parallel) as sub:
-            return await _load_project_dossier_summary(sub, row.workspace_id, project_id=project_id)
-
-    async def _fetch_jd():
-        async with _readonly_gather_session(session, force_independent=use_parallel) as sub:
-            stmt = select(JdSource).where(JdSource.workspace_id == row.workspace_id)
-            return await sub.scalar(stmt.order_by(JdSource.created_at.desc(), JdSource.id.desc()).limit(1))
-
-    async def _fetch_exam():
-        from app.domains.study.exam_context import load_exam_review_sources
-
-        async with _readonly_gather_session(session, force_independent=use_parallel) as sub:
-            return await load_exam_review_sources(
-                sub,
-                row.workspace_id,
-                int(exam_review["exam_id"]),
-                order_no=exam_review.get("order_no"),
-                rubric_criterion=exam_review.get("rubric_criterion"),
-            )
-
-    async def _fetch_twin_tail():
-        from app.domains.study.coach_contract import load_twin_turn_tail_context
-
-        async with _readonly_gather_session(session, force_independent=True) as sub:
-            return await load_twin_turn_tail_context(sub, row, question)
-
-    branch_timings: dict[str, float] = {}
-
-    async def _timed_branch(branch_key: str, coro):
-        t0 = time.perf_counter()
-        try:
-            return await coro
-        finally:
-            branch_timings[branch_key] = round((time.perf_counter() - t0) * 1000, 2)
-
-    tasks: dict[str, Any] = {
-        "memory": _timed_branch("memory", _fetch_memory()),
-        "twin_tail": _timed_branch("twin_tail", _fetch_twin_tail()),
-    }
-    if need_project_fetch:
-        tasks["project"] = _timed_branch("project", _fetch_project())
-    if need_dossier_fetch:
-        tasks["dossier"] = _timed_branch("dossier", _fetch_dossier())
-    if need_jd_fetch:
-        tasks["jd"] = _timed_branch("jd", _fetch_jd())
-    if need_exam_fetch:
-        tasks["exam"] = _timed_branch("exam", _fetch_exam())
-    if "http://" in question.lower() or "https://" in question.lower():
-        tasks["inline_urls"] = _timed_branch("inline_urls", fetch_inline_url_sources(question, skip_repo_urls=turn.get("skip_repo_urls")))
-
-    keys = list(tasks)
-    if len(keys) == 1:
-        results = {keys[0]: await tasks[keys[0]]}
-    else:
-        raw_results = await asyncio.gather(*(tasks[k] for k in keys))
-        results = dict(zip(keys, raw_results))
-
-    if project_task:
-        if need_project_fetch:
-            found = results["project"]
-            turn["sources"] = [s for s in sources if not s["kind"].startswith("project_")] + found[:16]
-        else:
-            sources.append({"kind": "project_gap", "id": 0, "label": localized_message("project.missing_label"),
-                            "text": localized_message("project.select"), "provenance": "scope"})
-        from app.ai.harness.workflow import evaluate_project_subagent_signals
-
-        prior_proj_state = (row.context or {}).get("project_subagent_state") or {}
-        proj_eval, persisted_proj_state = evaluate_project_subagent_signals(
-            project_id=project_id, sources=turn["sources"], question=question,
-            action=action, prior_revision=int(prior_proj_state.get("revision", 0)),
-        )
-        turn["project_conditional_eval"] = proj_eval
-        turn["project_conditional_state"] = persisted_proj_state
-    elif prior:
-        # Carry the exact previous citations when continuing in the same project.
-        sources.extend(s for s in prior.sources or [] if (s["kind"].startswith("project_") or s["kind"] == "scope_gap") and
-                       project_id and s not in sources)
-
-    sources = turn["sources"]
-    memory_layered = results["memory"] or {}
-    core_memories = memory_layered.get("core_memories") or []
-    memory_excerpts = memory_layered.get("recalled_excerpts") or []
-    if memory_layered.get("retrieval_meta"):
-        turn["memory_retrieval_meta"] = memory_layered["retrieval_meta"]
-    if core_memories:
-        turn["core_memories"] = core_memories
-    if memory_excerpts:
-        sources.extend(memory_excerpts)
-    all_mem_ids = memory_layered.get("all_memory_ids") or [m["id"] for m in memory_excerpts if m.get("id")]
-    trace_obj = turn["coach"].setdefault("trace", {})
-    trace_obj["memory_context"] = {
-        "injected_count": len(core_memories) + len(memory_excerpts),
-        "core_count": len(core_memories),
-        "core_tokens": int(memory_layered.get("core_tokens") or 0),
-        "core_ids": list(memory_layered.get("core_ids") or []),
-        "recalled_ids": list(memory_layered.get("recalled_ids") or []),
-        "memory_ids": all_mem_ids,
-    }
-    if need_jd_fetch:
-        jd = results["jd"]
-        if jd:
-            sources.append({"kind": "jd", "id": jd.id, "label": jd.title, "text": jd.raw_text[:3500],
-                            "date": jd.created_at.isoformat(), "provenance": "imported_jd"})
-    if need_exam_fetch:
-        exam_excerpts = results.get("exam") or []
-        if exam_excerpts:
-            sources.extend(exam_excerpts)
-        trace_obj["exam_context"] = {
-            "exam_id": exam_review.get("exam_id"), "order_no": exam_review.get("order_no"),
-            "review_mode": exam_review.get("review_mode", "direct"), "injected_count": len(exam_excerpts),
-        }
-    if "dossier" in results and results["dossier"]:
-        turn["project_dossier_summary"] = results["dossier"]
-    if "inline_urls" in results and results["inline_urls"]:
-        sources.extend(results["inline_urls"])
-    if isinstance(results.get("twin_tail"), dict):
-        turn.update(results["twin_tail"])
-    gather_ms = round((time.perf_counter() - gather_started) * 1000, 2)
-    trace_obj.setdefault("latency", {})["gather_sources_ms"] = gather_ms
-    trace_obj["gather_mode"] = "parallel" if use_parallel else "single"
-    trace_obj["gather_branches"] = branch_timings
-

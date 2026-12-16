@@ -52,6 +52,8 @@ def _validate_edit(item: dict) -> str:
 
 
 async def apply_memory_import_diff(session: AsyncSession, ws_id: int, diff: dict[str, Any]) -> dict[str, Any]:
+    # Use the publication/undo lock before checking revisions or creating a savepoint.
+    await lock_project_memories(session, ws_id)
     steps: list[dict[str, Any]] = []
     now = dt.datetime.now(dt.timezone.utc)
     async with session.begin_nested():

@@ -189,6 +189,7 @@ async def _resolve_effective_replay_cfg(
     provider_override: str | None,
     cfg_override: dict[str, Any] | None,
 ) -> dict[str, Any]:
+    model_override = (model_override or "").strip()
     if cfg_override is not None:
         eff = dict(cfg_override)
     else:
@@ -196,22 +197,25 @@ async def _resolve_effective_replay_cfg(
         from app.platform.runtime.edge_llm_bridge import resolve_edge_daemon_llm
         from app.platform.runtime.local_byok import resolve_local_byok_llm
 
-        eff = {}
         if model_override:
             if model_override.startswith("edge::"):
-                edge_hit = resolve_edge_daemon_llm(workspace_id, override_model_id=model_override)
-                if edge_hit is not None:
-                    eff = dict(edge_hit)
-            if not eff:
-                local_hit = resolve_local_byok_llm(override_model_id=model_override)
-                if local_hit is not None:
-                    eff = dict(local_hit)
-        if not eff:
-            try:
-                eff = dict(await get_workspace_llm_config(workspace_id, is_owner=True))
-            except Exception:
-                eff = {}
-    if model_override and not str(model_override).startswith("edge::"):
+                selected = resolve_edge_daemon_llm(workspace_id, override_model_id=model_override)
+            else:
+                selected = resolve_local_byok_llm(override_model_id=model_override)
+            # A qualified ID must never select a same-named model in another slot.
+            if model_override.startswith(("local::", "edge::")) and (
+                not selected or selected.get("model_id") != model_override
+            ):
+                raise ValueError("replay_model_unavailable")
+            if selected:
+                if provider_override and provider_override != selected.get("provider"):
+                    raise ValueError("replay_model_provider_mismatch")
+                return dict(selected)
+        try:
+            eff = dict(await get_workspace_llm_config(workspace_id, is_owner=True))
+        except Exception:
+            eff = {}
+    if model_override and not model_override.startswith("edge::"):
         eff["model"] = model_override
     elif not eff.get("model") and parent.model:
         eff["model"] = parent.model
@@ -367,7 +371,7 @@ async def replay_trajectory(
     parent, parent_steps = await _load_trajectory_with_steps(session, trajectory_id)
     if not parent_steps:
         raise ValueError("Parent trajectory has no recorded steps")
-    eff_cfg = await _resolve_effective_replay_cfg(
+    eff_cfg = dict(cfg_override or {}) if replay_mode == "frozen_recorded" else await _resolve_effective_replay_cfg(
         workspace_id=parent.workspace_id,
         parent=parent,
         model_override=model_override,
@@ -389,8 +393,8 @@ async def replay_trajectory(
         kind="replay",
         replay_mode_label=replay_mode,
         fork_from_step_col=None,
-        model_override=model_override,
-        provider_override=provider_override,
+        model_override=(eff_cfg.get("model") or model_override) if model_override else None,
+        provider_override=eff_cfg.get("provider") or provider_override,
         system_prompt_override=system_prompt_override,
         freeze_tools=freeze_tools,
         tool_replay_policy=tool_replay_policy,
@@ -448,8 +452,8 @@ async def fork_trajectory_at_step(
         kind="fork",
         replay_mode_label="step_k_fork",
         fork_from_step_col=fork_from_step,
-        model_override=model_override,
-        provider_override=provider_override,
+        model_override=(eff_cfg.get("model") or model_override) if model_override else None,
+        provider_override=eff_cfg.get("provider") or provider_override,
         system_prompt_override=system_prompt_override,
         freeze_tools=freeze_tools,
         tool_replay_policy=tool_replay_policy,

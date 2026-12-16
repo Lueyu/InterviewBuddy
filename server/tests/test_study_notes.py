@@ -3,6 +3,7 @@ from datetime import timedelta
 from uuid import uuid4
 
 import pytest
+import pytest_asyncio
 from fastapi import HTTPException
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import async_sessionmaker
@@ -14,6 +15,19 @@ from app.models import Evidence, Workspace
 from app.models.study_chat import StudyMessage, StudySession
 from app.models.study_notes import StudyCardEvent, StudyNoteVersion
 from app.domains.study import notes as service
+
+
+@pytest_asyncio.fixture(autouse=True)
+async def drain_note_jobs(db_session, monkeypatch):
+    """Match lifespan shutdown before the test database connection and loop close."""
+    from app import db
+    from app.ai.rag.knowledge_indexer import jobs as index_jobs, shutdown_knowledge_tasks
+
+    # The module holds its own imported factory. Point it at this test loop's NullPool.
+    monkeypatch.setattr(index_jobs, "SessionLocal", db.SessionLocal)
+    yield
+    await service.shutdown_local_notes()
+    await shutdown_knowledge_tasks()
 
 
 def message(sid, role, text, status="completed"):

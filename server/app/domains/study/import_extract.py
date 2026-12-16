@@ -32,6 +32,7 @@ VISION_TALL_MAX_WIDTH = 1280
 VISION_TALL_TILE_HEIGHT = 2600
 VISION_TALL_OVERLAP = 160
 VISION_TALL_MAX_TILES = 4
+VISION_REQUEST_TIMEOUT = 120.0
 VISION_BATCH_SIZE = 4
 VISION_BATCH_CONCURRENCY = 2
 MAX_TOTAL_VISION_TILES = 32
@@ -366,7 +367,7 @@ async def extract_questions_via_vision(
                     cfg=fast_cfg,
                     json_mode=True,
                     billing_scope=billing_scope,
-                    timeout=120.0,
+                    timeout=VISION_REQUEST_TIMEOUT,
                 )
                 completed_batches += 1
                 if on_progress is not None:
