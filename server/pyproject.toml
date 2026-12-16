@@ -22,3 +22,5 @@ ignore = ["E501", "B008", "E701", "E702", "B905", "B904"]
 "app/models/__init__.py" = ["F401"]  # 模型转发导出层：名称供 `from app.models import X` 统一使用
 "tests/test_engines.py" = ["E402"]   # 分节测试文件：import 跟随分节注释
 
+[tool.pytest.ini_options]
+asyncio_default_fixture_loop_scope = "function"

@@ -11,7 +11,6 @@ import re
 import subprocess
 import sys
 import sysconfig
-import time
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -71,26 +70,12 @@ async def evaluate(claim,cfg,repair=None):
         result=validate_review_result(result,claim.payload)
     return result
 worker.evaluate=evaluate
-from app.entrypoints.workers import project_worker
-asyncio.run(project_worker.serve(poll_seconds=.05,lease_seconds=1.2,heartbeat_seconds=.2))
 '''
 
 
 @dataclass
 class LearningProcesses(Fixture):
     """Owns only handles it spawned; inherited state reads actual scoring tables."""
-
-    def model_calls(self):
-        path=self.folder/'model-calls.jsonl'
-        return [json.loads(line) for line in path.read_text('utf-8').splitlines()] if path.exists() else []
-
-    async def until_model_call(self, step_id):
-        deadline=time.monotonic()+15
-        while time.monotonic()<deadline:
-            calls=self.model_calls()
-            if any(call['step_id']==step_id for call in calls):return calls
-            await asyncio.sleep(.05)
-        raise AssertionError('Interrupted fixture must actually enter its controlled provider')
 
     async def read_only_snapshot(self):
         url=make_url(self.env['DATABASE_URL'])
@@ -102,13 +87,13 @@ class LearningProcesses(Fixture):
                 return await database_snapshot(connection)
         finally:await connection.close()
 
-    def start(self, kind, port=None):
+    def start(self, kind, port=None, *, api_restart=False):
         assert kind in ('worker','api')
         env=dict(self.env)
         env.update(FIXTURE_FOLDER=str(self.folder),FIXTURE_PYTHON_PATHS=json.dumps([
             str(SERVER),str(SERVER/'tests'),sysconfig.get_path('purelib')]))
         script=self.folder/f'{kind}-harness.py'
-        script.write_text(WORKER_HARNESS if kind=='worker' else COMMON_HARNESS+
+        script.write_text(self.worker_script(WORKER_HARNESS, api_restart=api_restart) if kind=='worker' else COMMON_HARNESS+
             f"\nimport uvicorn\nuvicorn.run('app.main:app',host='127.0.0.1',port={int(port)},log_level='warning')\n",encoding='utf-8')
         out=(self.folder/f'{kind}-{len(self.processes)}.out.log').open('wb')
         err=(self.folder/f'{kind}-{len(self.processes)}.err.log').open('wb')
@@ -235,10 +220,10 @@ async def transactional_dump_restore(source_url, folder):
     env={k:v for k,v in os.environ.items() if not k.startswith('PG')}
     env.update(PGHOST=source_url.host,PGPORT=str(source_url.port or 5432),
         PGUSER=source_url.username,PGPASSWORD=source_url.password)
-    async def invoke(args):
-        result=await asyncio.to_thread(subprocess.run,args,env=env,stdout=subprocess.PIPE,stderr=subprocess.PIPE)
+    async def invoke(args, *, stdin=None, stdout=subprocess.PIPE):
+        result=await asyncio.to_thread(subprocess.run,args,env=env,stdin=stdin,stdout=stdout,stderr=subprocess.PIPE)
         assert result.returncode==0,'PostgreSQL tool failed; private stderr intentionally withheld'
-        return result.stdout.decode('utf-8',errors='replace')
+        return (result.stdout or b'').decode('utf-8',errors='replace')
     source=await asyncpg.connect(database=source_url.database,server_settings={'default_transaction_read_only':'on'},**options(source_url))
     admin=await asyncpg.connect(database='postgres',**options(source_url))
     restored=None
@@ -247,16 +232,21 @@ async def transactional_dump_restore(source_url, folder):
         async with source.transaction(isolation='repeatable_read',readonly=True):
             snapshot=await source.fetchval('SELECT pg_export_snapshot()')
             before=await database_snapshot(source)
-            await invoke(['pg_dump','--no-password','--dbname='+source_url.database,
-                '--snapshot='+snapshot,'--format=custom','--file='+str(archive)])
-            listing=await invoke(['pg_restore','--list',str(archive)])
+            # The Windows CLI may lack access to pytest's private directory.
+            # Own the file here and pass only its handle to each PG tool.
+            with archive.open('xb') as output:
+                await invoke(['pg_dump','--no-password','--dbname='+source_url.database,
+                    '--snapshot='+snapshot,'--format=custom'], stdout=output)
+            with archive.open('rb') as stream:
+                listing=await invoke(['pg_restore','--list'], stdin=stream)
             entries=sum(bool(line.strip()) and not line.startswith(';') for line in listing.splitlines())
             assert archive.stat().st_size>0 and entries>0
             checksum=hashlib.sha256(archive.read_bytes()).hexdigest()
             (folder/'learning-feedback-fixture.dump.sha256').write_text(checksum+'\n',encoding='ascii')
             await admin.execute('CREATE DATABASE '+ident(target))
-            await invoke(['pg_restore','--no-password','--dbname='+target,
-                '--single-transaction','--exit-on-error','--no-owner','--no-privileges',str(archive)])
+            with archive.open('rb') as stream:
+                await invoke(['pg_restore','--no-password','--dbname='+target,
+                    '--single-transaction','--exit-on-error','--no-owner','--no-privileges'], stdin=stream)
             restored=await asyncpg.connect(database=target,server_settings={'default_transaction_read_only':'on'},**options(source_url))
             async with restored.transaction(isolation='repeatable_read',readonly=True):
                 after=await database_snapshot(restored)

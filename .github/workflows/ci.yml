@@ -34,20 +34,6 @@ jobs:
     name: Backend · isolated pytest (full suite, zero exemptions)
     runs-on: ubuntu-24.04
     timeout-minutes: 60
-    services:
-      postgres:
-        image: pgvector/pgvector:pg16
-        env:
-          POSTGRES_USER: careerpilot
-          POSTGRES_PASSWORD: careerpilot_ci_ephemeral_test_secret_20261130
-          POSTGRES_DB: postgres
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U careerpilot -d postgres"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 20
     defaults:
       run:
         working-directory: server
@@ -59,18 +45,14 @@ jobs:
       PYTHONUTF8: "1"
     steps:
       - uses: actions/checkout@v4
-      - name: Install PostgreSQL 16 client & age v1.3.2 (fail-closed version checks)
+      - name: Start private PostgreSQL 16 with pgvector and postgresql-client-16
+        working-directory: .
+        env:
+          POSTGRES_PASSWORD: careerpilot_ci_ephemeral_test_secret_20261130
+        run: bash .github/workflows/scripts/postgres16.sh start
+      - name: Install age v1.3.2 (fail-closed version check)
         working-directory: .
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends postgresql-client-16
-          test -x /usr/lib/postgresql/16/bin/pg_dump
-          test -x /usr/lib/postgresql/16/bin/pg_restore
-          /usr/lib/postgresql/16/bin/pg_dump --version | grep -E '\(PostgreSQL\) 16\.'
-          /usr/lib/postgresql/16/bin/pg_restore --version | grep -E '\(PostgreSQL\) 16\.'
-          echo "/usr/lib/postgresql/16/bin" >> "$GITHUB_PATH"
-          echo "F6_PG_BIN=/usr/lib/postgresql/16/bin" >> "$GITHUB_ENV"
-
           curl -fsSL https://github.com/FiloSottile/age/releases/download/v1.3.2/age-v1.3.2-linux-amd64.tar.gz -o /tmp/age.tar.gz
           tar -xzf /tmp/age.tar.gz -C /tmp
           sudo install -m 0755 /tmp/age/age /usr/local/bin/age
@@ -123,6 +105,10 @@ jobs:
         run: |
           pg_dump --version | grep -E '\(PostgreSQL\) 16\.'
           python run_isolated_tests.py tests -q --tb=short
+      - name: Stop job database
+        if: always()
+        working-directory: .
+        run: bash .github/workflows/scripts/postgres16.sh stop
 
   frontend:
     name: Frontend · test, typecheck & build
