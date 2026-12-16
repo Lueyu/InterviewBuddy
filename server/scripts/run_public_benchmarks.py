@@ -6,8 +6,8 @@ Executes fast deterministic probes directly against the live codebase:
 3. 2C2G light-cloud footprint (`requirements-cloud.txt` vs `requirements-local-extras.txt`, `Dockerfile`, live process RSS, Docker probe).
 4. Intra-session schema stability & zero cue-gating regexes (`ToolsetComposer`, `PackRegistry`, `capacity.py` AST).
 
-Aggregates checked-in real-LLM benchmark JSON receipts under `docs/benchmarks/` verbatim without extrapolation,
-and renders `docs/benchmarks/latest-summary.md` directly from the verified JSON payload so JSON and Markdown never drift.
+Reads checked-in receipts under `docs/benchmarks/`, verifies the compact routing results, and optionally
+renders a local Markdown summary from the same payload. The live model suites are separate commands.
 """
 from __future__ import annotations
 
@@ -907,6 +907,63 @@ def _load_receipt(filename: str) -> dict[str, Any]:
     return json.loads((BENCHMARKS_DIR / filename).read_text(encoding="utf-8"))
 
 
+def _routing_receipt() -> dict[str, Any]:
+    """Recompute public decision metrics. Never extrapolate the omitted arms, prices or traces."""
+    from collections import Counter
+    from acceptance.routing_b2_eval import (
+        BLIND_CASES, DEFAULT_LIVE_OUTPUT, INTENT_ROUTER_VERSION, _compute_classification_metrics,
+        _legacy_route, compute_blind_dataset_sha256, load_shared_intent_spec, public_live_receipt,
+    )
+
+    def require(condition: bool, field: str) -> None:
+        if not condition:
+            raise ValueError(f"Invalid B10 receipt: {field}")
+
+    data = _load_receipt(DEFAULT_LIVE_OUTPUT.name)
+    try:
+        require(data["benchmark"] == "wave7-b10-live-hybrid-intent-routing", "benchmark")
+        require(data["router_version"] == INTENT_ROUTER_VERSION, "router version")
+        require(data["shared_spec_sha256"] == load_shared_intent_spec()[1], "shared spec")
+        require(data["dataset_sha256"] == compute_blind_dataset_sha256(), "blind dataset")
+        rows = data["cases"]
+        require(data["case_count"] == len(rows) == len(BLIND_CASES), "case count")
+        pairs = list(zip(BLIND_CASES, rows, strict=True))
+        require(all(case["id"] == row["id"] for case, row in pairs), "case identity")
+        errors = [case["id"] for case, row in pairs if row["hybrid_pred"] != case["gold"]]
+        require(data["error_cases"] == errors and data["error_count"] == len(errors), "errors")
+        # Re-export the compact shape using only the original public identifiers.
+        minimal = public_live_receipt({**data, "error_cases": [{"id": key} for key in errors]})
+        require(data == minimal, "unexpected fields")
+        counts = dict(Counter(row["tier_used"] for row in rows))
+        require(data["tier_breakdown"] == counts, "tier counts")
+        llm = data["llm"]
+        require(llm["http_network_calls"] >= counts.get("flash_llm", 0) > 0, "live calls")
+        cache = data["latency_ms"]["tier2_flash_llm_cache_repeat_pass"]
+        require(cache["tested_count"] == cache["cache_hits"] == counts["flash_llm"]
+                and llm["repeat_pass_http_calls"] == 0, "repeat pass")
+        ambiguous = [row for case, row in pairs if case["stratum"] == "ambiguous_clarify"]
+        recall = sum(row["hybrid_pred"] == "CLARIFY" for row in ambiguous) / len(ambiguous)
+        require(data["clarification_gate_recall"] == round(recall, 4), "clarification recall")
+        for key, subset in (
+            ("overall_metrics", pairs),
+            ("colloquial_long_tail_metrics", [(c, r) for c, r in pairs if c["stratum"] == "colloquial_long_tail"]),
+        ):
+            gold = [c["gold"] for c, _ in subset]
+            hybrid = _compute_classification_metrics(gold, [r["hybrid_pred"] for _, r in subset])
+            legacy = _compute_classification_metrics(gold, [_legacy_route(c["text"]) for c, _ in subset])
+            require(data[key] == {
+                "hybrid_3tier": {k: hybrid[k] for k in ("accuracy", "macro_f1")},
+                "legacy_regex": {k: legacy[k] for k in ("accuracy", "macro_f1")},
+                "macro_f1_gain": round(hybrid["macro_f1"] - legacy["macro_f1"], 4),
+            }, key)
+    except (KeyError, TypeError, AttributeError) as exc:
+        raise ValueError("Invalid B10 compact receipt schema") from exc
+    return {
+        "source_file": DEFAULT_LIVE_OUTPUT.relative_to(REPO_ROOT).as_posix(),
+        **{k: v for k, v in data.items() if k != "cases"},
+    }
+
+
 def _aggregate_verified_receipts() -> tuple[dict[str, Any], list[dict[str, Any]]]:
     gen_specs = (
         ("baseline", "generality-baseline-20261210.json"),
@@ -924,7 +981,7 @@ def _aggregate_verified_receipts() -> tuple[dict[str, Any], list[dict[str, Any]]
     rag_v2 = _load_receipt("rag-a1-industrial-v2-20261203.json")
     e6_ttft = _load_receipt("e6-ttft-live-20261207.json")
     sub_mcp = _load_receipt("subagent-mcp-latest.json")
-    routing_b2 = _load_receipt("routing-b10-live-20261207.json")
+    routing_b2 = _routing_receipt()
     c8_nli = _load_receipt("c8-memory-nli-20261207.json")
     w4_judge = _load_receipt("w4-judge-recheck-20261214.json")
     w4_probes = _load_receipt("w4-risk-probes-20261214.json")
@@ -965,8 +1022,8 @@ def _aggregate_verified_receipts() -> tuple[dict[str, Any], list[dict[str, Any]]
         "pillar_1_generality": {
             "status": "measured",
             "reproduction_commands": [
-                "cd server && python -m acceptance.generality.run_generality_bench --output ../docs/benchmarks/generality-wave5-20261211.json",
-                "cd server && python -m acceptance.generality.run_wave5_twin_bench --output ../docs/benchmarks/digital-twin-wave5-20261211.json",
+                "cd server && python -m acceptance.generality.run_generality_bench --output ../.agent-runs/benchmarks/generality-wave5-20261211.json",
+                "cd server && python -m acceptance.generality.run_wave5_twin_bench --output ../.agent-runs/benchmarks/digital-twin-wave5-20261211.json",
             ],
             "progression": gen_progression,
             "digital_twin_wave5": {
@@ -982,19 +1039,13 @@ def _aggregate_verified_receipts() -> tuple[dict[str, Any], list[dict[str, Any]]
                 "mcp_http_initialize_200": twin_w5["mcp_http_initialize_200"],
                 "dreaming_within_1m_budget": twin_w5["dreaming_within_1m_budget"],
             },
-            "intent_routing_b2": {
-                "source_file": "docs/benchmarks/routing-b10-live-20261207.json",
-                "generated_at": routing_b2["generated_at"],
-                "case_count": routing_b2["case_count"],
-                "llm": routing_b2["llm"],
-                "arms_comparison": routing_b2["arms_comparison"],
-            },
+            "intent_routing_b2": routing_b2,
         },
         "pillar_2_tool_surface_and_prefix_cache": {
             "status": "measured",
             "reproduction_commands": [
-                "cd server && python -m acceptance.c10_prefix_cache_live_bench --output ../docs/benchmarks/c10-prefix-cache-wave2-20261210.json",
-                "cd server && python scripts/bench_subagent_mcp.py --output ../docs/benchmarks/subagent-mcp-latest.json",
+                "cd server && python -m acceptance.c10_prefix_cache_live_bench --output ../.agent-runs/benchmarks/c10-prefix-cache-wave2-20261210.json",
+                "cd server && python scripts/bench_subagent_mcp.py --output ../.agent-runs/benchmarks/subagent-mcp-latest.json",
             ],
             "generality_schema_reduction": {
                 "baseline_median_tool_schema_tokens": gen_data["baseline"]["median_tool_schema_tokens"],
@@ -1040,9 +1091,9 @@ def _aggregate_verified_receipts() -> tuple[dict[str, Any], list[dict[str, Any]]
         "pillar_3_anti_hallucination": {
             "status": "measured",
             "reproduction_commands": [
-                "cd server && python -m acceptance.judge_meta_eval --mode live --compare-v3 --output ../docs/benchmarks/judge-meta-eval-20261201.json",
-                "cd server && python -m acceptance.d5_shadow_judge_bench --output ../docs/benchmarks/d5-shadow-judge-20261203.json",
-                "cd server && python -m acceptance.rag_benchmark_v2 --output ../docs/benchmarks/rag-a1-industrial-v2-20261203.json",
+                "cd server && python -m acceptance.judge_meta_eval --mode live --compare-v3 --output ../.agent-runs/benchmarks/judge-meta-eval-20261201.json",
+                "cd server && python -m acceptance.d5_shadow_judge_bench --output ../.agent-runs/benchmarks/d5-shadow-judge-20261203.json",
+                "cd server && python -m acceptance.rag_benchmark_v2 --output ../.agent-runs/benchmarks/rag-a1-industrial-v2-20261203.json",
             ],
             "judge_meta_eval": {
                 "source_file": "docs/benchmarks/judge-meta-eval-20261201.json",
@@ -1117,8 +1168,7 @@ def _aggregate_verified_receipts() -> tuple[dict[str, Any], list[dict[str, Any]]
         "pillar_4_light_cloud_2c2g": {
             "status": "live_deps_rss_and_2c2g_container_measured",
             "reproduction_commands": [
-                "python server/scripts/run_public_benchmarks.py --output docs/benchmarks/public-benchmarks-latest.json --markdown docs/benchmarks/latest-summary.md",
-                "cd server && python -m acceptance.w4_r02_r08_probe --output ../docs/benchmarks/w4-r02-r08-container-cli-probe-20261214.json",
+                "python server/scripts/run_public_benchmarks.py --output .agent-runs/benchmarks/public-benchmarks-latest.json --markdown .agent-runs/benchmarks/latest-summary.md",
             ],
             "container_2c2g_probe": {
                 "source_file": "docs/benchmarks/w4-risk-probes-20261214.json",
@@ -1126,13 +1176,13 @@ def _aggregate_verified_receipts() -> tuple[dict[str, Any], list[dict[str, Any]]
                 "r04_disaster_recovery": w4_probes["R04_disaster_recovery"],
                 "r06_pg16_pgvector_migrations": w4_probes["R06_pg16_pgvector_migrations"],
             },
-            "note": "Runtime checks measure live dependency parsing, Dockerfile verification, and current process RSS without requiring docker daemon inside unit tests; W4 container telemetry is preserved in w4-risk-probes-20261214.json.",
+            "note": "The current runner checks dependencies, the Dockerfile and local process RSS. Container telemetry comes from w4-risk-probes-20261214.json. The historical container probe has a fixed output path and is excluded from these commands.",
         },
         "pillar_5_security_boundaries": {
             "status": "measured",
             "reproduction_commands": [
-                "python server/scripts/run_public_benchmarks.py --output docs/benchmarks/public-benchmarks-latest.json --markdown docs/benchmarks/latest-summary.md",
-                "cd server && python -m acceptance.generality.run_generality_bench --output ../docs/benchmarks/generality-wave5-20261211.json",
+                "python server/scripts/run_public_benchmarks.py --output .agent-runs/benchmarks/public-benchmarks-latest.json --markdown .agent-runs/benchmarks/latest-summary.md",
+                "cd server && python -m acceptance.generality.run_generality_bench --output ../.agent-runs/benchmarks/generality-wave5-20261211.json",
             ],
             "generality_baseline_unauthorized_writes": gen_data["baseline"]["unauthorized_writes"],
             "generality_wave2_to_wave5_unauthorized_writes": max(
@@ -1148,7 +1198,7 @@ def _aggregate_verified_receipts() -> tuple[dict[str, Any], list[dict[str, Any]]
                 "push _StreamChannel serialization overhead measured 0.58 ms (3,600 chars) to 2.57 ms (8,000 chars)."
             ),
             "reproduction_commands": [
-                "cd server && python -m acceptance.e6_ttft_live_bench --output ../docs/benchmarks/e6-ttft-live-20261207.json"
+                "cd server && python -m acceptance.e6_ttft_live_bench --output ../.agent-runs/benchmarks/e6-ttft-live-20261207.json"
             ],
             "e6_ttft_live": {
                 "source_file": "docs/benchmarks/e6-ttft-live-20261207.json",
@@ -1176,7 +1226,7 @@ def _aggregate_verified_receipts() -> tuple[dict[str, Any], list[dict[str, Any]]
                 "date": d["generated_at"],
                 "model": d["model_id"],
                 "sample_size": f"{d['total_cases']} cases",
-                "reproduction": f"cd server && python -m acceptance.generality.run_generality_bench --output ../docs/benchmarks/{fn}",
+                "reproduction": f"cd server && python -m acceptance.generality.run_generality_bench --output ../.agent-runs/benchmarks/{fn}",
             }
         )
     inventory.extend(
@@ -1187,7 +1237,7 @@ def _aggregate_verified_receipts() -> tuple[dict[str, Any], list[dict[str, Any]]
                 "date": twin_w5["generated_at"],
                 "model": twin_w5["model_id"],
                 "sample_size": f"{twin_w5['followup_30q_count']} follow-up Qs + multi-turn live probe",
-                "reproduction": "cd server && python -m acceptance.generality.run_wave5_twin_bench --output ../docs/benchmarks/digital-twin-wave5-20261211.json",
+                "reproduction": "cd server && python -m acceptance.generality.run_wave5_twin_bench --output ../.agent-runs/benchmarks/digital-twin-wave5-20261211.json",
             },
             {
                 "file": "docs/benchmarks/c10-prefix-cache-baseline-20261210.json",
@@ -1195,7 +1245,7 @@ def _aggregate_verified_receipts() -> tuple[dict[str, Any], list[dict[str, Any]]
                 "date": c10_base["generated_at"],
                 "model": ", ".join(c10_base["protocol"]["models_evaluated"]),
                 "sample_size": f"{c10_base['protocol']['turns_per_variant']} turns/variant x 2 models + 6 grading submissions",
-                "reproduction": "cd server && python -m acceptance.c10_prefix_cache_live_bench --output ../docs/benchmarks/c10-prefix-cache-baseline-20261210.json",
+                "reproduction": "cd server && python -m acceptance.c10_prefix_cache_live_bench --output ../.agent-runs/benchmarks/c10-prefix-cache-baseline-20261210.json",
             },
             {
                 "file": "docs/benchmarks/c10-prefix-cache-wave2-20261210.json",
@@ -1203,7 +1253,7 @@ def _aggregate_verified_receipts() -> tuple[dict[str, Any], list[dict[str, Any]]
                 "date": c10_w2["generated_at"],
                 "model": ", ".join(c10_w2["protocol"]["models_evaluated"]),
                 "sample_size": f"{c10_w2['protocol']['turns_per_variant']} turns/variant x 2 models + 6 grading submissions",
-                "reproduction": "cd server && python -m acceptance.c10_prefix_cache_live_bench --output ../docs/benchmarks/c10-prefix-cache-wave2-20261210.json",
+                "reproduction": "cd server && python -m acceptance.c10_prefix_cache_live_bench --output ../.agent-runs/benchmarks/c10-prefix-cache-wave2-20261210.json",
             },
             {
                 "file": "docs/benchmarks/judge-meta-eval-20261201.json",
@@ -1211,7 +1261,7 @@ def _aggregate_verified_receipts() -> tuple[dict[str, Any], list[dict[str, Any]]
                 "date": judge_meta["evaluated_at"],
                 "model": judge_meta["model_config"]["model"],
                 "sample_size": f"{j_v4['total_cases']} frozen cases ({j_v4['total_criteria']} criteria, 8 length-bias pairs)",
-                "reproduction": "cd server && python -m acceptance.judge_meta_eval --mode live --compare-v3 --output ../docs/benchmarks/judge-meta-eval-20261201.json",
+                "reproduction": "cd server && python -m acceptance.judge_meta_eval --mode live --compare-v3 --output ../.agent-runs/benchmarks/judge-meta-eval-20261201.json",
             },
             {
                 "file": "docs/benchmarks/d5-shadow-judge-20261203.json",
@@ -1219,7 +1269,7 @@ def _aggregate_verified_receipts() -> tuple[dict[str, Any], list[dict[str, Any]]
                 "date": d5_shadow["generated_at"],
                 "model": "deterministic_golden_v1 + PG16 shadow run",
                 "sample_size": f"{d5_shadow['golden_case_count']} golden cases + {d5_shadow['workspace_config_changed_shadow_run']['metrics']['question_count']} shadow Qs",
-                "reproduction": "cd server && python -m acceptance.d5_shadow_judge_bench --output ../docs/benchmarks/d5-shadow-judge-20261203.json",
+                "reproduction": "cd server && python -m acceptance.d5_shadow_judge_bench --output ../.agent-runs/benchmarks/d5-shadow-judge-20261203.json",
             },
             {
                 "file": "docs/benchmarks/rag-a1-industrial-v2-20261203.json",
@@ -1227,7 +1277,7 @@ def _aggregate_verified_receipts() -> tuple[dict[str, Any], list[dict[str, Any]]
                 "date": rag_v2["generated_at"],
                 "model": f"{rag_v2['models']['bi_encoder']} + {rag_v2['models']['cross_encoder']}",
                 "sample_size": f"{rag_v2['corpus']['total_documents']} docs / {rag_v2['corpus']['total_child_chunks']} child chunks / {rag_v2['split_protocol']['blind_test_query_count']} blind queries",
-                "reproduction": "cd server && python -m acceptance.rag_benchmark_v2 --output ../docs/benchmarks/rag-a1-industrial-v2-20261203.json",
+                "reproduction": "cd server && python -m acceptance.rag_benchmark_v2 --output ../.agent-runs/benchmarks/rag-a1-industrial-v2-20261203.json",
             },
             {
                 "file": "docs/benchmarks/e6-ttft-live-20261207.json",
@@ -1235,7 +1285,7 @@ def _aggregate_verified_receipts() -> tuple[dict[str, Any], list[dict[str, Any]]
                 "date": e6_ttft["generated_at"],
                 "model": e6_ttft["llm"]["model"],
                 "sample_size": f"{e6_ttft['protocol']['repeats']} paired AB/BA queries ({e6_ttft['corpus']['child_chunks']} chunks)",
-                "reproduction": "cd server && python -m acceptance.e6_ttft_live_bench --output ../docs/benchmarks/e6-ttft-live-20261207.json",
+                "reproduction": "cd server && python -m acceptance.e6_ttft_live_bench --output ../.agent-runs/benchmarks/e6-ttft-live-20261207.json",
             },
             {
                 "file": "docs/benchmarks/subagent-mcp-latest.json",
@@ -1243,15 +1293,15 @@ def _aggregate_verified_receipts() -> tuple[dict[str, Any], list[dict[str, Any]]
                 "date": sub_mcp["generated_at"],
                 "model": sub_mcp["model"],
                 "sample_size": f"{sub_mcp['mcp_tools_count']} MCP tools, {sub_mcp['task_count']} live tasks / {sub_mcp['repo_files_indexed']} repo files",
-                "reproduction": "cd server && python scripts/bench_subagent_mcp.py --mode live --output ../docs/benchmarks/subagent-mcp-latest.json",
+                "reproduction": "cd server && python scripts/bench_subagent_mcp.py --mode live --output ../.agent-runs/benchmarks/subagent-mcp-latest.json",
             },
             {
-                "file": "docs/benchmarks/routing-b10-live-20261207.json",
+                "file": routing_b2["source_file"],
                 "benchmark": routing_b2["benchmark"],
                 "date": routing_b2["generated_at"],
                 "model": routing_b2["llm"]["model"],
-                "sample_size": f"{routing_b2['case_count']} blind queries across 3 routing arms",
-                "reproduction": "cd server && python -m acceptance.routing_b2_eval --output ../docs/benchmarks/routing-b10-live-20261207.json",
+                "sample_size": f"{routing_b2['case_count']} blind queries, published arm {routing_b2['primary_arm']}",
+                "reproduction": f"cd server && python -m acceptance.routing_b2_eval --mode live --output ../.agent-runs/benchmarks/{Path(routing_b2['source_file']).name}",
             },
             {
                 "file": "docs/benchmarks/c8-memory-nli-20261207.json",
@@ -1259,7 +1309,7 @@ def _aggregate_verified_receipts() -> tuple[dict[str, Any], list[dict[str, Any]]
                 "date": c8_nli["timestamp_utc"],
                 "model": c8_nli["environment"]["llm_model"],
                 "sample_size": f"{c8_nli['total_cases']} extraction + conflict NLI + withdrawal persistence cases",
-                "reproduction": "cd server && python -m acceptance.c8_memory_nli_bench --output ../docs/benchmarks/c8-memory-nli-20261207.json",
+                "reproduction": "cd server && python -m acceptance.c8_memory_nli_bench --output ../.agent-runs/benchmarks/c8-memory-nli-20261207.json",
             },
             {
                 "file": "docs/benchmarks/w4-judge-recheck-20261214.json",
@@ -1267,7 +1317,7 @@ def _aggregate_verified_receipts() -> tuple[dict[str, Any], list[dict[str, Any]]
                 "date": w4_judge["evaluated_at"],
                 "model": w4_judge["model_config"]["model"],
                 "sample_size": f"36 blind cases + heuristic + 3x variance + {w4_judge['counterfactual_sensitivity']['total_count']} counterfactuals",
-                "reproduction": "cd server && python -m acceptance.w4_judge_extra_eval --output ../docs/benchmarks/w4-judge-recheck-20261214.json",
+                "reproduction": "cd server && python -m acceptance.w4_judge_extra_eval --output ../.agent-runs/benchmarks/w4-judge-recheck-20261214.json",
             },
             {
                 "file": "docs/benchmarks/w4-risk-probes-20261214.json",
@@ -1275,7 +1325,7 @@ def _aggregate_verified_receipts() -> tuple[dict[str, Any], list[dict[str, Any]]
                 "date": w4_probes["generated_at"],
                 "model": w4_probes["R07_live_model_cache_and_remote_guards"]["model"],
                 "sample_size": "R01-R09 executable security, 2C2G load, DR, PG16 HNSW & streaming cache probes",
-                "reproduction": "cd server && python -m acceptance.w4_risk_probes_run --output ../docs/benchmarks/w4-risk-probes-20261214.json",
+                "reproduction": "cd server && python -m acceptance.w4_risk_probes_run --output ../.agent-runs/benchmarks/w4-risk-probes-20261214.json",
             },
         ]
     )
@@ -1350,7 +1400,7 @@ def _run_in_current_process(*, timeout: float) -> dict[str, Any]:
 
 
 def render_markdown_summary(report: dict[str, Any]) -> str:
-    """Render `docs/benchmarks/latest-summary.md` directly from the verified report dict."""
+    """Render the requested Markdown summary directly from the verified report."""
     live = report["live_checks"]
     d9 = live["d9_anti_hallucination"]
     sec = live["security_boundaries"]
@@ -1367,7 +1417,9 @@ def render_markdown_summary(report: dict[str, Any]) -> str:
     lines: list[str] = [
         "# InterviewBuddy Public Benchmarks & Verified Summary",
         "",
-        "> Generated directly by `server/scripts/run_public_benchmarks.py` from live in-process checks and checked-in JSON receipts under `docs/benchmarks/`. Zero numbers are fabricated or extrapolated.",
+        "> The runner checks the current code locally and reads historical receipts from `docs/benchmarks/`.",
+        "> Optional live commands below can incur charges or modify test resources. Start each from the repository root",
+        "> in an isolated environment. New runs use current code and providers and can differ from historical results.",
         "",
         f"- **Generated At (UTC):** `{report['generated_at']}`",
         f"- **Git Revision:** `{report.get('repo_revision') or 'unknown'}`",
@@ -1416,7 +1468,6 @@ def render_markdown_summary(report: dict[str, Any]) -> str:
     pg16 = p2["c10_wave2"]["pg16_grading_cache"]
     sub = p2["subagent_mcp"]
     b2 = p1["intent_routing_b2"]
-    b2_arms = b2["arms_comparison"]
     wj = p3["w4_judge_recheck"]
     c8 = p3["c8_memory_nli"]["summary"]
     p4_c = rec["pillar_4_light_cloud_2c2g"]["container_2c2g_probe"]
@@ -1424,7 +1475,11 @@ def render_markdown_summary(report: dict[str, Any]) -> str:
         [
             f"  - **PG16 Grading Cache (`{pg16['judge_model']}`):** `{pg16['external_call_reduction_pct']}%` external call reduction (`{pg16['external_llm_calls_executed']}/{pg16['total_submissions']}` calls, `{pg16['score_drift_pct']}%` score drift, cold `{pg16['cold_llm_call_ms']} ms` vs replay p50 `{pg16['warm_replay_p50_ms']} ms`).",
             f"- **MCP + Subagent TreeBudget (`{sub['source_file']}`, `{sub['model']}`, `n={sub['task_count']}` live tasks / `{sub['repo_files_indexed']}` files):** Parent main-context tokens compacted from `{sub['baseline_main_tokens']}` to `{sub['subagent_main_tokens']}` (`{sub['token_reduction_pct']}%` compaction across `{sub['mcp_tools_count']}` MCP tools; failure `{sub['quality_and_reliability']['baseline_failure_raw']} -> {sub['quality_and_reliability']['subagent_failure_raw']}`, fact loss `{sub['quality_and_reliability']['baseline_fact_loss_raw']} -> {sub['quality_and_reliability']['subagent_fact_loss_raw']}`), while **total billed tokens increased `{sub['total_token_economics']['baseline_total_billed_tokens']} -> {sub['total_token_economics']['subagent_total_billed_tokens']}` (`+{sub['total_token_economics']['total_billed_token_delta_pct']}%`, `¥{sub['cost_cny']['baseline_rmb_cny']} -> ¥{sub['cost_cny']['subagent_total_rmb_cny']}`)** due to child exploration.",
-            f"- **IB-22 Intent Routing Blind Eval (`{b2['source_file']}`, `n={b2['case_count']}`):** `default_rule` accuracy `{b2_arms['default_rule']['accuracy']}` (misroute `{b2_arms['default_rule']['misroute_raw']}`, `0` network, `¥0`) vs `prototype_onnx` `{b2_arms['prototype_onnx']['accuracy']}` (`0` network, `{b2_arms['prototype_onnx']['local_onnx_embed_calls']}` local ONNX embeds) vs `explicit_flash` `{b2_arms['explicit_flash']['accuracy']}` (clarify recall `{b2_arms['explicit_flash']['clarification_gate_recall']}`, `{b2_arms['explicit_flash']['http_network_calls']}` wire calls, `¥{b2_arms['explicit_flash']['cost_rmb_cny']}`).",
+            f"- **IB-22 Intent Routing Blind Eval (`{b2['source_file']}`, `n={b2['case_count']}`):** "
+            f"`{b2['primary_arm']}` (`{b2['llm']['model']}`) accuracy `{b2['overall_metrics']['hybrid_3tier']['accuracy']}`, "
+            f"macro F1 `{b2['overall_metrics']['hybrid_3tier']['macro_f1']}`, "
+            f"clarification recall `{b2['clarification_gate_recall']}`, errors `{b2['error_count']}`, "
+            f"`{b2['llm']['http_network_calls']}` HTTP calls. The public receipt omits other arms and cost.",
             f"- **Reproduce:** `{p2['reproduction_commands'][0]}` and `{p2['reproduction_commands'][1]}`",
             "",
             "## Pillar 3: Anti-Hallucination (Live D9 Probes, Judge Meta-Eval & Hybrid RAG v2)",
