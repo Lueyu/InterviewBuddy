@@ -2161,6 +2161,10 @@
     gap: 3px;
     padding: 6px 12px;
   }
+
+  .ia-chat .ia-chat-composer .ia-chat-composer-box textarea.ia-composer-input {
+    max-height: min(96px, 28dvh);
+  }
 }
 
 .ia-chat-composer--minimal .ia-composer-minimal-bar {

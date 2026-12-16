@@ -94,7 +94,7 @@ test("mobile shell and workspace styles match the same phone and landscape query
   assert.match(MOBILE_VIEWPORT_QUERY, /max-height:/);
 });
 
-test("short fine-pointer windows override the empty composer in its owning stylesheet", () => {
+test("short fine-pointer windows bound both empty and active composers", () => {
   const css = readFileSync(new URL("../src/interview/styles/editorial-v5.css", import.meta.url), "utf8");
   const field = '.ia-chat-composer-box[data-airy-empty="true"] textarea.ia-composer-input';
   const compact = css.lastIndexOf("@media (min-width: 769px) and (max-height: 520px) and (pointer: fine)");
@@ -102,6 +102,9 @@ test("short fine-pointer windows override the empty composer in its owning style
   const rule = css.slice(compact).split(field)[1]?.split("}")[0];
   assert.match(rule, /min-height: 32px;/);
   assert.match(rule, /max-height: min\(96px, 28dvh\);/);
+  const chat = readFileSync(new URL("../src/interview/chat/chat.css", import.meta.url), "utf8");
+  const shortChat = chat.split("@media (min-width: 769px) and (max-height: 520px) and (pointer: fine)")[1];
+  assert.match(shortChat?.split("\n}")[0], /\.ia-chat-composer-box textarea\.ia-composer-input\s*\{[^}]*max-height: min\(96px, 28dvh\)/);
 });
 
 test("the chat menu and status styles only refer to defined theme tokens", () => {
