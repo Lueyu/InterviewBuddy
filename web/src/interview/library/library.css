@@ -930,7 +930,8 @@
   flex: 1 1 17rem;
 }
 .interview-app .ial-library-sources .ib-v5-section-head .ib-v5-input {
-  width: min(100%, 14rem);
+  width: 14rem;
+  max-width: 100%;
 }
 .interview-app .ial-library-sources li > button {
   min-width: 0;
