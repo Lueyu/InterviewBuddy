@@ -124,8 +124,9 @@ def interrupt_content(row):
     return row.content
 
 
-def lease_deadline():
-    return datetime.now(timezone.utc) + timedelta(seconds=_pkg().GENERATION_LEASE_SECONDS)
+def lease_deadline(at: datetime | None = None):
+    """Persisted leases must use the same database clock as the generation worker."""
+    return (at or datetime.now(timezone.utc)) + timedelta(seconds=_pkg().GENERATION_LEASE_SECONDS)
 
 
 def expired_reply_error():
@@ -204,7 +205,7 @@ def fit_messages(
             "[Verified Global Core Memory — Honor Standing Communication Rules & User Identity; "
             "Career/Role/Schedule Background Is Optional Context Only and MUST Yield Whenever "
             "the User's Current Query Is in Another Domain or Explicitly Overrides It]\n"
-            f"<session_memory>\n{source_json(normalized_mem)}\n</session_memory>"
+            f"<session_memory>\n{source_json(normalized_mem, sort_keys=True)}\n</session_memory>"
         )
         if "\n\n" in system_content:
             head, sep, tail_lang = system_content.rpartition("\n\n")
@@ -269,22 +270,39 @@ async def publish(message_id, attempt, **values):
 
 
 async def branch_history(session, reply):
-    """Follow saved edges. Legacy messages before migration have linear ancestry."""
-    query = select(StudyMessage).where(StudyMessage.session_id == reply.session_id,
-        StudyMessage.project_id.is_not_distinct_from(reply.project_id), StudyMessage.status == "completed")
+    """Follow saved edges in a single SQL query (zero N+1 SELECTs). Legacy rows walk linear ancestry."""
+    rows = (
+        await session.scalars(
+            select(StudyMessage)
+            .where(
+                StudyMessage.session_id == reply.session_id,
+                StudyMessage.project_id.is_not_distinct_from(reply.project_id),
+                StudyMessage.status == "completed",
+                StudyMessage.id < reply.id,
+            )
+            .order_by(StudyMessage.id.desc())
+            .limit(160)
+        )
+    ).all()
+    if not rows:
+        return []
+    by_id = {m.id: m for m in rows}
+    ordered_desc = list(rows)
     previous = reply
-    history = []
+    history: list[StudyMessage] = []
     for _ in range(80):
         meta = previous.coach or {}
         if "parent_message_id" in meta:
-            if not meta["parent_message_id"]:
+            parent_id = meta["parent_message_id"]
+            if not parent_id:
                 break
-            step = query.where(StudyMessage.id == meta["parent_message_id"])
+            nxt = by_id.get(parent_id)
+            if nxt is None or nxt.id >= previous.id:
+                break
         else:
-            step = query.order_by(StudyMessage.id.desc())
-        previous = await session.scalar(step.where(StudyMessage.id < previous.id).limit(1))
-        if previous is None:
-            break
-        history.append(previous)
+            nxt = next((m for m in ordered_desc if m.id < previous.id), None)
+            if nxt is None:
+                break
+        history.append(nxt)
+        previous = nxt
     return history
-

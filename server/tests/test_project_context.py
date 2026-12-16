@@ -1,4 +1,5 @@
 """Project facts are learning context, never proof of a user's contribution."""
+from datetime import datetime, timezone
 import importlib
 import importlib.util
 from uuid import uuid4
@@ -30,6 +31,26 @@ async def test_manual_projects_have_no_fake_repository_and_persist_profile(db_se
     assert first["profile"]["role"] == "后端开发"
     result = await projects.list_projects(ws=test_workspace, session=db_session)
     assert next(p for p in result["items"] if p["id"] == first["id"])["profile"] == first["profile"]
+
+
+@pytest.mark.asyncio
+async def test_archived_project_profile_is_never_mutated_on_404(db_session, test_workspace):
+    result = await projects.create_project(
+        projects.ProjectIn(name="归档前", kind="manual", profile={"role": "原作者"}),
+        ws=test_workspace, session=db_session,
+    )
+    row = await db_session.get(Project, result["id"])
+    row.archived_at = datetime.now(timezone.utc)
+    await db_session.commit()
+    original = dict(row.meta)
+    with pytest.raises(HTTPException) as exc:
+        await projects.update_project_profile(
+            row.id, projects.ProjectProfileIn(profile={"role": "改写"}),
+            ws=test_workspace, session=db_session,
+        )
+    assert exc.value.status_code == 404
+    await db_session.refresh(row)
+    assert row.meta == original
 
 
 @pytest.mark.asyncio

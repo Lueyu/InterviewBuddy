@@ -82,6 +82,7 @@ from app.api.v1 import (
 )
 from app.config import get_settings
 from app.db import SessionLocal, engine
+from app.domains.assessment.local_runner import shutdown_local_grading
 from app.domains.assessment.live_tasks import recover_interrupted as recover_live_exam_tasks
 from app.domains.assessment.live_tasks import shutdown_active_tasks as shutdown_live_exam_tasks
 from app.domains.devices.install_scripts import (
@@ -92,6 +93,7 @@ from app.domains.devices.install_scripts import (
 )
 from app.domains.devices.service import lookup_workspace_devices
 from app.domains.podcast.jobs import run_worker as run_podcast_worker, shutdown_browser_batches
+from app.domains.study.notes import shutdown_local_notes
 from app.domains.study.chat import recover_interrupted as recover_study_chat
 from app.domains.study.chat import shutdown_active_generations
 from app.models import Base  # noqa: F401  (注册全部模型)
@@ -216,9 +218,18 @@ async def lifespan(app: FastAPI):
                         stage=stage_name,
                         reason_code=type(exc).__name__,
                     )
+        # A completed note can enqueue its index just as the server is stopping.
+        # Drain the producer before cancelling outstanding indexing work.
+        try:
+            await shutdown_local_notes()
+        except Exception as exc:
+            get_logger("interviewbuddy.lifecycle").warning(
+                "lifecycle.shutdown_degraded", stage="shutdown_local_notes", reason_code=type(exc).__name__,
+            )
         shutdown_steps = (
             ("shutdown_podcast_batches", shutdown_browser_batches()),
             ("shutdown_live_exam_tasks", shutdown_live_exam_tasks()),
+            ("shutdown_local_grading", shutdown_local_grading()),
             ("shutdown_study_generations", shutdown_active_generations()),
             ("shutdown_knowledge_tasks", shutdown_knowledge_tasks()),
             ("shutdown_mcp_http_managers", mcp_http.shutdown_mcp_http_managers()),

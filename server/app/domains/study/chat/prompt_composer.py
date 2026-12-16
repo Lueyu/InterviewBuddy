@@ -17,7 +17,7 @@ from app.platform.i18n.generation import generation_message
 from app.ai.memory.short_term import (
     extract_pinned_facts_from_turns,
     load_pinned_facts,
-    load_rolling_summary,
+    select_branch_checkpoint,
 )
 
 
@@ -97,25 +97,39 @@ def _compose_request(turn: dict[str, Any], trace: dict[str, Any], language: Loca
     ):
         context["topic"] = question
 
-    recent = list(reversed(history[:24]))
+    # Branch-safe Epoch Append-Only window: never double-bill compacted turns and never shift
+    # historical messages left at Round 13 (`history[:24]` sliding cliff eliminated).
+    ancestor_ids = {int(m.id) for m in history if isinstance(getattr(m, "id", None), int)}
+    active_ckpt = select_branch_checkpoint(context, ancestor_ids=ancestor_ids)
+    covered_until = int(active_ckpt["covered_until_message_id"]) if active_ckpt else 0
+    chronological = list(reversed(history))
+    uncompacted = [m for m in chronological if m.id > covered_until] if covered_until > 0 else chronological
+    if not uncompacted and chronological:
+        uncompacted = [chronological[-1]]
+    recent = uncompacted[-64:]
     request_data = json.loads(render_conversation(context, recent, sources))
-    if history[24:]:
-        request_data["earlier_excerpts"] = [
-            {"id": m.id, "speaker": m.role, "excerpt": m.content[:200]}
-            for m in reversed(history[24:])
-        ]
     request_data["turns"] = request_data["turns"][:-1]
-    existing_pinned = load_pinned_facts(context)
+    existing_pinned = (
+        list(active_ckpt.get("pinned_facts") or [])
+        if active_ckpt is not None
+        else (load_pinned_facts(context) if not context.get("context_checkpoints") and not context.get("rolling_summary") else [])
+    )
     updated_pinned, _ = extract_pinned_facts_from_turns(
         [*request_data["turns"], {"id": getattr(reply, "id", None), "speaker": "user", "text": question}],
         existing_pinned,
     )
     if updated_pinned:
         request_data["pinned_facts"] = updated_pinned
-    persisted_summary = load_rolling_summary(context)
-    if persisted_summary is not None:
-        request_data["rolling_summary"] = persisted_summary
-    core_memories = turn.get("core_memories") or []
+    if active_ckpt is not None and active_ckpt.get("rolling_summary") is not None:
+        request_data["rolling_summary"] = active_ckpt["rolling_summary"]
+
+    # Freeze session-level core_memories on Turn 1 so mid-session core writes never bust messages[0]
+    # (mid-session core deltas take effect immediately via tail `mid_session_updates`).
+    if "pinned_core_memories" in context and isinstance(context.get("pinned_core_memories"), list):
+        core_memories = context["pinned_core_memories"]
+    else:
+        core_memories = list(turn.get("core_memories") or [])
+        turn["pinned_core_memories_to_save"] = core_memories
     if core_memories:
         request_data["session_memory"] = core_memories
 
@@ -167,7 +181,13 @@ def _compose_request(turn: dict[str, Any], trace: dict[str, Any], language: Loca
     authored_agent_md = str(turn.get("authored_agent_md") or context.get("authored_agent_md") or "").strip()
     if authored_agent_md:
         prefix_parts.append(f"<workspace_agent_instructions>\n{authored_agent_md}\n</workspace_agent_instructions>")
-    skill_index = _compact_skill_index_prompt(language, pack_id=pack_id, workspace_id=workspace_id)
+    pinned_skill_map = context.get("pinned_skill_index")
+    lang_key = "en" if language == "en" else "zh-CN"
+    if isinstance(pinned_skill_map, dict) and lang_key in pinned_skill_map:
+        skill_index = str(pinned_skill_map.get(lang_key) or "")
+    else:
+        skill_index = _compact_skill_index_prompt(language, pack_id=pack_id, workspace_id=workspace_id)
+        turn["pinned_skill_index_to_save"] = {**(pinned_skill_map if isinstance(pinned_skill_map, dict) else {}), lang_key: skill_index}
     if skill_index:
         prefix_parts.append(skill_index)
     append_twin_prefix_parts(prefix_parts, turn, context, language)
@@ -487,7 +507,7 @@ def _compose_request(turn: dict[str, Any], trace: dict[str, Any], language: Loca
         action=action,
         mode=mode,
         project_id=project_id,
-        message_ids=[m.id for m in reversed(history[:24])],
+        message_ids=[m.id for m in recent],
         preferred_tier=intent.preferred_tier if mode == "auto" else mode,
         role=canonical_role,
         agent_role=canonical_role,

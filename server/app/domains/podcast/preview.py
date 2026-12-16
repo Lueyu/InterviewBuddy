@@ -59,7 +59,8 @@ class CommutePreview(BaseModel):
         receipt = self.draft_receipt
         metadata = receipt.model_dump(exclude={"signature"})
         expected = _signature(context, self.title, self.script, metadata)
-        if time() >= receipt.expires_at or not hmac.compare_digest(receipt.signature, expected):
+        if (receipt.tokens_used <= 0 or receipt.degraded_reason is not None or legacy_offline_script(self.script, None)
+                or time() >= receipt.expires_at or not hmac.compare_digest(receipt.signature, expected)):
             raise InvalidPreview
         # Preserve generation provenance. Confirming a draft consumes no additional tokens.
         prov = build_generation_provenance(
@@ -74,10 +75,12 @@ def _signature(context: list[Any], title: str, script: str, metadata: dict[str, 
     # An unconfigured local installation has no shared signing secret across restarts.
     shared = len((cfg.auth_session_secret or "").strip()) >= 32 or (cfg.api_token or "").strip()
     payload = [context, title, script, metadata, "" if shared else _LOCAL_NONCE]
-    return auth_digest("commute-preview-v1", json.dumps(payload, sort_keys=True, ensure_ascii=True))
+    return auth_digest("commute-preview-v2", json.dumps(payload, sort_keys=True, ensure_ascii=True))
 
 
 def issue_receipt(context: list[Any], title: str, script: str, prov: dict[str, Any]) -> dict[str, Any]:
+    if prov.get("degraded") or prov.get("generation_mode") != "llm" or not prov.get("tokens_used"):
+        raise InvalidPreview
     metadata = {key: prov[key] for key in ("tokens_used", "model_id", "degraded_reason")}
     metadata["expires_at"] = int(time()) + 1800
     return {**metadata, "signature": _signature(context, title, script, metadata)}
@@ -98,17 +101,10 @@ class _CommutePodcastDraftEnvelope(BaseModel):
     closing_interview_answer: str = Field(min_length=10, max_length=3200)
 
 
-def _render_degraded_podcast_script(title: str, host_mode: str, facts: list[str]) -> str:
-    fact_line = "；".join(facts[:3]) or f"围绕「{title}」梳理架构链路、边界条件与取舍代价"
-    if host_mode == "dual":
-        return (
-            f"面试官老陈：通勤路上我们来快速复盘一下「{title}」。如果当场追问核心边界，最容易漏掉哪一点？\n\n"
-            f"架构教练小林：[离线降级讲稿] 结合当前工作区证据（{fact_line}），作答时要先抛结论，再交代异常窗口与兜底策略。\n\n"
-            f"面试示范回答：在我的工程实践里，针对「{title}」，核心结论是围绕真实证据控制延迟与一致性代价，并用监控与降级锁死故障半径。"
-        )
-    return (
-        f"[离线降级单人讲稿] 今天通勤我们聚焦「{title}」。核心复盘依据：{fact_line}。"
-        f"面试作答时请坚持结论先行，讲清关键模块职责、性能指标口径与失效兜底。"
+def legacy_offline_script(script: str | None, metadata: dict[str, Any] | None) -> bool:
+    """Reject historical fallback rows, including audio rows whose voice data replaced provenance."""
+    return (metadata or {}).get("generation_mode") == "degraded_no_llm" or any(
+        marker in (script or "") for marker in ("[离线降级讲稿]", "[离线降级单人讲稿]")
     )
 
 
@@ -162,13 +158,16 @@ async def generate_script(
             lines = [f"{t.speaker.strip()}：{t.line.strip()}" for t in res.parsed.turns if t.line.strip()]
             lines.append(f"考场示范回答：{res.parsed.closing_interview_answer.strip()}")
             script_text = "\n\n".join(lines)
-            tokens_used = extract_usage_total_tokens(res.usage, fallback_if_ok=1)
+            tokens_used = extract_usage_total_tokens(getattr(res, "usage", None))
+            if not tokens_used:
+                degraded_reason = "LLM_USAGE_UNAVAILABLE"
+            elif len(lines) < 3 or not res.parsed.closing_interview_answer.strip() or legacy_offline_script(script_text, None):
+                script_text = None
+                degraded_reason = "LLM_INVALID_SCRIPT"
         else:
             degraded_reason = "LLM_UPSTREAM_UNAVAILABLE"
 
     used_llm = script_text is not None and tokens_used > 0
-    if not script_text:
-        script_text = _render_degraded_podcast_script(ep_title, params.host_mode, evidence_facts)
 
     prov = build_generation_provenance(
         active=used_llm,
@@ -176,4 +175,4 @@ async def generate_script(
         model_id=resolved_llm.model_id,
         degraded_reason=None if used_llm else degraded_reason,
     )
-    return ep_title, script_text, prov
+    return ep_title, (script_text or "") if used_llm else "", prov

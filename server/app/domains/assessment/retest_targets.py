@@ -7,6 +7,7 @@ from sqlalchemy import select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import Exam, ExamQuestion, LearningGoal, LearningTask, Question, RetestCriterionMapping, Workspace
+from app.domains.assessment.report_scores import feedback_object
 from app.domains.assessment.versions import question_snapshot
 
 
@@ -201,12 +202,15 @@ def _evaluate_target(target: dict, match: tuple[ExamQuestion, dict] | None) -> d
     eq, binding = match
     frozen = eq.frozen_snapshot or {}
     rubric = frozen.get("rubric") or {}
-    answer = eq.answer.feedback or {} if eq.answer else {}
+    answer = feedback_object(eq.answer.feedback) if eq.answer else {}
     independence = (frozen.get("independence") or {}).get("eligible_for_independent_verification")
     outcome.update(status="UNVERIFIED", covered=True, independent=independence,
                    binding={**binding, "exam_question_id": eq.id,
                             "answer_revision_id": frozen.get("answer_revision_id")})
-    rows = [row for row in answer.get("criterion_scores", []) if row.get("criterion_id") == binding["criterion_id"]]
+    scores = answer.get("criterion_scores")
+    if not isinstance(scores, list):
+        return outcome
+    rows = [row for row in scores if isinstance(row, dict) and row.get("criterion_id") == binding["criterion_id"]]
     if (rubric.get("schema_version") != 2 or rubric.get("rubric_version") != binding["rubric_version"]
             or not any(c["criterion_id"] == binding["criterion_id"] for c in rubric["criteria"])
             or answer.get("validation_status") != "VALID" or answer.get("rubric_version") != binding["rubric_version"]

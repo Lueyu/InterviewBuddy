@@ -295,6 +295,7 @@ async def build_turn_auto_recall(
                 meta.get("corrected")
                 or mem.source in ("user_statement", "voice_mock_report")
                 or mem.supersedes_id is not None
+                or (mem.tier == MemoryItem.TIER_CORE and mem.source in ("AI_AUTO", "USER", "CHAT_AUTO"))
             ):
                 mid_session_updates.append(
                     {

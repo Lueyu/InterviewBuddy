@@ -90,11 +90,79 @@ async def test_assessment_only_prompt_uses_human_skill_labels_and_verified_refs(
 async def test_reloading_legacy_drafts_does_not_publish_or_mutate_unverified_claims(db_session, test_workspace):
     from app.domains.learning.dream_report import get_latest_dream_report
 
-    old = {"status": "completed", "pregenerated_retest_drafts": [{"evidence_ref": "Memory:1"}],
+    old = {"status": "completed", "generation_mode": "llm", "degraded": False, "pregenerated_retest_drafts": [{"evidence_ref": "Memory:1"}],
            "pregenerated_podcast_script": {"title": "Personal preference as a project"}, "consolidated_count": 2}
     test_workspace.preferences = {"dreaming": {"latest_report": old}}
     result = await get_latest_dream_report(db_session, test_workspace)
     assert result["consolidated_count"] == 2 and result["draft_status"] == "invalid_reference"
     assert not result["pregenerated_retest_drafts"] and not result["pregenerated_podcast_script"]
+    assert result["degraded"] is True and result["generation_mode"] == "degraded_no_llm"
+    assert old["degraded"] is False
     assert old["pregenerated_retest_drafts"] == [{"evidence_ref": "Memory:1"}]
     assert old["pregenerated_podcast_script"]["title"] == "Personal preference as a project"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("outcome", "status", "reason", "expected_total"), [
+    ("success", "grounded", None, 140),
+    ("unsupported", "invalid_reference", "INVALID_DRAFT_REFERENCE", 140),
+    ("no_usage", "usage_unavailable", "LLM_USAGE_UNAVAILABLE", 17),
+    ("upstream", "unavailable", "LLM_UPSTREAM_UNAVAILABLE", 17),
+])
+async def test_final_drafts_are_attributed_to_synthesis_not_prior_spend(
+    db_session, test_workspace, monkeypatch, outcome, status, reason, expected_total
+):
+    from app.ai.memory.long_term import dreaming
+    from app.domains.learning.dream_report import get_latest_dream_report
+    from test_dreaming import _self_hosted_defaults
+
+    monkeypatch.setattr(dreaming, "get_profile_defaults", _self_hosted_defaults)
+    await _project(db_session, test_workspace, "Service")
+    adapter = _adapter("ProjectCard:Service" if outcome != "unsupported" else "Other:1")
+    if outcome == "no_usage":
+        adapter.complete_structured.return_value.usage = None
+    if outcome == "upstream":
+        adapter.complete_structured.side_effect = ConnectionError("no draft")
+    adapter.complete = AsyncMock(return_value=SimpleNamespace(ok=True, usage={"total_tokens": 17}))
+
+    async def consolidate(session, workspace, llm_adapter, **kwargs):
+        await llm_adapter.complete([])
+        return {"updated": False}
+
+    hooks = dreaming.DreamingHooks(induce_agent_md=consolidate)
+    result = await dreaming.run_workspace_dream(db_session, test_workspace, force=True, llm_adapter=adapter, hooks=hooks)
+    adapter.complete_structured.assert_awaited_once()
+    assert result["tokens_used"] == expected_total
+    assert result["draft_status"] == status and result["degraded_reason"] == reason
+    assert result["degraded"] is bool(reason)
+    assert result["generation_mode"] == ("degraded_no_llm" if reason else "llm")
+    assert bool(result["pregenerated_retest_drafts"]) is (reason is None)
+    assert bool(result["pregenerated_podcast_script"]) is (reason is None)
+    stored = await get_latest_dream_report(db_session, test_workspace)
+    for field in ("degraded", "generation_mode", "degraded_reason", "tokens_used"):
+        assert stored[field] == result[field]
+
+
+@pytest.mark.asyncio
+async def test_unmeasured_success_is_not_one_token_or_authority_for_more_calls():
+    from app.ai.memory.long_term import dreaming
+
+    usage = dreaming.DreamBudgetTracker()
+    client = SimpleNamespace(active=True, complete=AsyncMock(return_value=SimpleNamespace(ok=True, usage={})))
+    adapter = dreaming._BudgetCountingAdapter(client, usage)
+    await adapter.complete([])
+    assert usage.used == 0 and not usage.can_spend()
+    with pytest.raises(dreaming._DreamBudgetExceeded):
+        await adapter.complete([])
+    client.complete.assert_awaited_once()
+
+
+@pytest.mark.parametrize(("usage", "expected"), [
+    (None, 0), ({}, 0), ({"total_tokens": True}, 0), ({"total_tokens": 0}, 0),
+    ({"total_tokens": "3"}, 0), ({"total_tokens": float("inf")}, 0),
+    ({"total_tokens": 0, "prompt_tokens": 8, "completion_tokens": 10}, 18),
+    ({"total_tokens": 1, "prompt_tokens": 1}, 1),
+])
+def test_usage_counts_reported_tokens_without_inventing_a_minimum(usage, expected):
+    from app.ai.llm.workspace_resolver import extract_usage_total_tokens
+    assert extract_usage_total_tokens(usage) == expected

@@ -256,6 +256,34 @@ def _visible_source_slices(result: Mapping[str, Any]) -> dict[str, Any]:
     return visible
 
 
+def _visible_structure(result: Mapping[str, Any]) -> dict[str, Any]:
+    """Fit complete search hits and declarations before granting references."""
+    clean = scrub_outbound_payload(dict(result))
+    if len(json.dumps(clean, ensure_ascii=False)) <= _MAX_TOOL_OBSERVATION_CHARS:
+        return clean
+    key = "skeletons" if "skeletons" in clean else "matches"
+    visible = {**clean, key: [], "truncated": True}
+    # A pathological query can itself exceed the available response budget.
+    visible.pop("query", None)
+    for item in clean.get(key, ()):
+        visible[key].append(item)
+        if len(json.dumps(visible, ensure_ascii=False)) <= _MAX_TOOL_OBSERVATION_CHARS:
+            continue
+        visible[key].pop()
+        if key == "skeletons":
+            partial = {**item, "symbols": []}
+            visible[key].append(partial)
+            for symbol in item.get("symbols", ()):
+                partial["symbols"].append(symbol)
+                if len(json.dumps(visible, ensure_ascii=False)) > _MAX_TOOL_OBSERVATION_CHARS:
+                    partial["symbols"].pop()
+                    break
+            if not partial["symbols"]:
+                visible[key].pop()
+        break
+    return visible
+
+
 def _format_observation(result: Mapping[str, Any]) -> str:
     clean = scrub_outbound_payload(dict(result))
     raw = json.dumps(clean, ensure_ascii=False)
@@ -411,6 +439,9 @@ async def run_local_react_loop(
                     for item in tool_out.get("slices", ())
                     if item.get("found") and item.get("content")
                 ]
+            elif research_sources is not None and rec["ok"] and tc.name in {"code_read_skeletons", "code_search_text"}:
+                tool_out = _visible_structure(tool_out)
+                observation = json.dumps(tool_out, ensure_ascii=False)
             else:
                 observation = _format_observation(tool_out)
             if research_sources is not None and rec["ok"]:
@@ -620,6 +651,7 @@ async def run_local_deep_research_agent(
         allow_shell=False,
         repo_root_override=repo_root.resolve(),
         prebuilt_index=prebuilt_index,
+        inspect_slice=research_sources.inspect_slice if research_sources is not None else None,
         progress_callback=progress_callback,
     )
     att_digest = [

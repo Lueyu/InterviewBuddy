@@ -772,9 +772,9 @@ async def test_keyless_no_silent_fallback_silent_dreaming_conflict_and_podcast_n
         ctx,
         synth_op.args_model(topic="Outbound WSS 断线重连与 KV Cache 保活", host_mode="dual", language="zh"),
     )
-    assert pod_preview["ok"] is True
+    assert pod_preview["ok"] is False and not pod_preview.get("draft_receipt")
     assert pod_preview["saved_to_bank"] is False
-    assert pod_preview["requires_bank_confirmation"] is True
+    assert pod_preview["requires_bank_confirmation"] is False
     assert pod_preview["client_effects"] == []
     _assert_degraded_provenance(pod_preview, "podcast_degraded_preview")
 
@@ -788,10 +788,10 @@ async def test_keyless_no_silent_fallback_silent_dreaming_conflict_and_podcast_n
             confirm_save_question=True,
         ),
     )
-    assert pod_degraded["ok"] is True
-    assert pod_degraded["saved_to_bank"] is True
+    assert pod_degraded["ok"] is False and not pod_degraded.get("draft_receipt")
+    assert pod_degraded["saved_to_bank"] is False and pod_degraded["episode_id"] is None
     _assert_degraded_provenance(pod_degraded, "podcast_degraded")
-    assert pod_degraded["client_effects"] == [{"type": "refresh_podcasts"}]
+    assert pod_degraded["client_effects"] == []
 
     # Live-LLM dual-host commute podcast synthesis (runs whenever live gateway credential is available)
     live_api_key = _try_load_live_gateway_api_key()
@@ -816,12 +816,12 @@ async def test_keyless_no_silent_fallback_silent_dreaming_conflict_and_podcast_n
 
         list_op = wf.actions["list"]
         listed = await list_op.handler(db_session, ctx, list_op.args_model(limit=10))
-        assert listed["ok"] is True and listed["total_count"] >= 2
+        assert listed["ok"] is True and listed["total_count"] == 1
         assert any(it["id"] == pod_live["episode_id"] and it["host_mode"] == "dual" for it in listed["items"])
     else:
         list_op = wf.actions["list"]
         listed = await list_op.handler(db_session, ctx, list_op.args_model(limit=10))
-        assert listed["ok"] is True and listed["total_count"] >= 1
+        assert listed["ok"] is True and listed["total_count"] == 0
 
 
 @pytest.mark.asyncio

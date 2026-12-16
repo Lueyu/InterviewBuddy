@@ -174,7 +174,7 @@ async def _generate_llm_reverse_questions(
     )
     if not res.ok or res.parsed is None:
         return None, 0
-    tokens = extract_usage_total_tokens(res.usage, fallback_if_ok=1)
+    tokens = extract_usage_total_tokens(getattr(res, "usage", None))
     out = [{"dimension": q.dimension, "question": q.question.strip(), "priority": q.priority, "target_hole": q.target_hole.strip()} for q in res.parsed.questions[:limit]]
     return out, tokens
 
@@ -198,12 +198,15 @@ async def _intake_start_with_bank(
         questions, rev_tokens = await _generate_llm_reverse_questions(session, resolved_llm, bundle, jd, limit=5)
         if questions is None:
             degraded_reason = "LLM_UPSTREAM_UNAVAILABLE"
+        elif not rev_tokens:
+            questions, degraded_reason = None, "LLM_USAGE_UNAVAILABLE"
 
     if questions is not None:
         prov = build_generation_provenance(active=True, tokens_used=rev_tokens + int(bank.get("tokens_used") or 0), model_id=resolved_llm.model_id)
     else:
         questions = _build_degraded_reverse_questions(bundle, limit=5)
         prov = build_generation_provenance(active=False, model_id=resolved_llm.model_id, degraded_reason=degraded_reason)
+        prov["tokens_used"] = int(bank.get("tokens_used") or 0)
 
     payload = {
         "project_id": proj.id, "project_name": proj.name, "covered_dimensions": covered, "total_dimensions": len(CORE_DIMENSIONS),
@@ -345,8 +348,8 @@ async def run_cold_start_flow(
                 prompt_messages(sys_prompt, json.dumps(u_payload, ensure_ascii=False, indent=2)),
                 _JdQuickMockEnvelope, repair_shots=1, max_tokens=2048, span_name="project:cold_start_jd_mock", session=session,
             )
-            if jd_res.ok and jd_res.parsed is not None:
-                extra_jd_tokens = extract_usage_total_tokens(jd_res.usage, fallback_if_ok=1)
+            extra_jd_tokens = extract_usage_total_tokens(getattr(jd_res, "usage", None))
+            if jd_res.ok and jd_res.parsed is not None and extra_jd_tokens:
                 for idx, item in enumerate(jd_res.parsed.questions[:2], start=len(quick_mock_questions) + 1):
                     anchors = [r for r in dict.fromkeys(item.evidence_anchors) if r in allowed_refs] or [jd_ref]
                     generated_jd_qs.append({"index": idx, "dimension": "jd_calibration", "question": item.question.strip(), "answerable": True, "evidence_anchors": anchors})

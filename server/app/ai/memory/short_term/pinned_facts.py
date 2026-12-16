@@ -26,6 +26,8 @@ FactCategory = Literal[
     "domain_context",
     "numeric_constraint",
     "exclusion",
+    "negative_taboo",
+    "superseded_decision",
     "preference",
     "technical_scope",
     "numeric_sla",

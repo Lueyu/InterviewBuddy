@@ -29,6 +29,8 @@ _SUMMARY_COMMITMENT_CATS = frozenset(
         "domain_context",
         "technical_scope",
         "exclusion",
+        "negative_taboo",
+        "superseded_decision",
         "rejection",
     }
 )

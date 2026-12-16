@@ -1,7 +1,10 @@
 """Durable grading claims. LLM work must happen after these transactions close."""
+import os
 import random
+from functools import lru_cache
 from copy import deepcopy
 from dataclasses import dataclass
+from uuid import uuid4
 from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import select, text
@@ -20,9 +23,36 @@ from app.ai.telemetry.tracing import emit_event, start_trace
 
 ACTIVE=('QUEUED','RUNNING','RETRY_WAIT')
 LOCAL_GRADING_IDLE = timedelta(minutes=2)
+LOCAL_RETRY_LIMIT = timedelta(minutes=10)
 TERMINAL=('COMPLETED','CANCELLED','FAILED','NEEDS_REVIEW')
 
 def now():return datetime.now(timezone.utc)
+
+
+@lru_cache(maxsize=1)
+def _process_nonce(pid):
+    # Re-key after a fork. Neither PIDs nor credentials enter the run metadata.
+    return uuid4().hex
+
+
+def browser_owner(epoch):
+    return f"local-byok-{_process_nonce(os.getpid())}-{epoch}"
+
+
+def _execution_meta(cfg):
+    from app.platform.runtime.local_byok import get_request_local_byok
+
+    local = cfg.get("source") == "local_byok" and get_request_local_byok() is not None
+    epoch = uuid4().hex if local else None
+    return {"ephemeral_local_byok": local, "local_grading_epoch": epoch,
+            "local_grading_owner": browser_owner(epoch) if local else None}
+
+
+def current_browser_run(run, epoch, owner):
+    meta = run.meta or {}
+    return (run.status in ACTIVE and meta.get("ephemeral_local_byok")
+            and (meta.get("local_grading_epoch") or "") == epoch
+            and meta.get("local_grading_owner") in (None, owner))
 
 
 def scoring_route(inputs):
@@ -114,14 +144,13 @@ async def enqueue(session, ws, exam, *, mode='OFFICIAL'):
     cfg = scoring_config(cfg, route)
     exam.scoring_generation=(exam.scoring_generation or 0)+1
     trace=await start_trace(session,ws.id,'assessment_scoring',f'评分：{exam.title}',trigger='user',trigger_ref=f'exam:{exam.id}')
-    from app.platform.runtime.local_byok import get_request_local_byok
     run_meta = {'scoring_route':route,'model':cfg.get('model'),'provider':cfg.get('provider'),'cost_known':False,
                 'raw_response_visibility':'private_database_only','prompt_version':JUDGE_PROMPT_VERSION,
                 'version_semantics':{
                     'question_version':'outer immutable question snapshot fingerprint, including rubric and question metadata',
                     'rubric.question_version':'question material identity bound by the rubric author/compiler; not the outer snapshot hash'},
                 'question_count':len(inputs),
-                'ephemeral_local_byok': bool(cfg.get('source') == 'local_byok' and get_request_local_byok() is not None)}
+                **_execution_meta(cfg)}
     if corr_id := current_correlation_id():
         run_meta['correlation_id'] = corr_id
     if trace_hdr := current_trace_id():
@@ -197,6 +226,11 @@ def expire_abandoned_local_steps(run, pending, at):
         for s in pending
     ):
         return
+    interrupt_local_steps(pending, at)
+
+
+def interrupt_local_steps(pending, at):
+    """Preserve terminal results. Never silently replay a possibly billed call."""
     uncertain = any(step.status == "RUNNING" for step in pending)
     message = "本地评分中断，已完成的题目会保留。请使用相同的模型配置重试。"
     if uncertain:
@@ -215,7 +249,7 @@ def expire_abandoned_local_steps(run, pending, at):
         step.fencing_token += 1
 
 
-async def claim_step(session, owner, lease_seconds=45, at=None, *, only_run_id: int | None = None):
+async def claim_step(session, owner, lease_seconds=45, at=None, *, only_run_id: int | None = None, local_epoch: str | None = None):
     at=at or now()
     await session.execute(text('SELECT pg_advisory_xact_lock(20261117, 0)'))
     if only_run_id is None:
@@ -231,6 +265,18 @@ async def claim_step(session, owner, lease_seconds=45, at=None, *, only_run_id: 
         run,exam=await lock_run(session,run_id,skip_locked=True)
         if not run or run.status not in ACTIVE or exam.active_scoring_run_id!=run.id or \
             exam.scoring_generation!=run.generation or exam.status in ('ABORTED','COMPLETED'):continue
+        if local_epoch is not None:
+            # Multiple API processes may observe the same rescore. Serialize the
+            # entire browser run and reject tasks left behind by a route switch.
+            if only_run_id != run.id or not current_browser_run(run, local_epoch, owner):
+                break
+            if await session.scalar(select(ScoringStep.id).where(
+                ScoringStep.run_id == run.id, ScoringStep.status == 'RUNNING').limit(1)):
+                break
+            # Pre-upgrade runs have no reservation. Retain their first owner even
+            # between steps and during provider backoff, when step leases are clear.
+            if not run.meta.get('local_grading_owner'):
+                run.meta = {**run.meta, 'local_grading_owner': owner}
         if only_run_id is None and (run.meta or {}).get('ephemeral_local_byok'):
             continue
         step=await session.scalar(select(ScoringStep).where(ScoringStep.id==step_id,ScoringStep.run_id==run.id)
@@ -357,6 +403,11 @@ async def fail_step(session,claim,error):
     retry=(transient and step.retry_count<3) or (repair and step.repair_count<2)
     step.status='RETRY_WAIT' if retry else 'FAILED'
     delay=max(float((data.get('request_meta') or {}).get('retry_after') or 0), min(120,5*2**step.retry_count)+random.uniform(0,2))
+    if retry and (run.meta or {}).get("ephemeral_local_byok") and delay > LOCAL_RETRY_LIMIT.total_seconds():
+        # A provider cannot retain a browser credential indefinitely.
+        retry = False
+        step.status = "FAILED"
+        safe_message = step.error = "服务方要求的等待时间过长，本次浏览器评分已停止。请稍后手动重试。"
     step.next_retry_at=now()+timedelta(seconds=delay) if retry else None
     step.lease_owner=None;step.lease_expires_at=None;step.updated_at=now()
     run.error_category=category;run.error=safe_message;run.updated_at=now()
@@ -369,7 +420,6 @@ async def fail_step(session,claim,error):
 
 def _bind_first_scoring_model(run, rows, cfg) -> bool:
     """Bind a real judge to an unconfigured run only before the first model call."""
-    from app.platform.runtime.local_byok import get_request_local_byok
 
     keys = ('provider', 'model', 'base_url', 'api_key')
     meta = run.meta or {}
@@ -396,7 +446,6 @@ def _bind_first_scoring_model(run, rows, cfg) -> bool:
     run.meta = {
         **meta, 'initial_model_fingerprint': run.model_fingerprint, 'first_model_bound_at': now().isoformat(),
         'model': cfg['model'], 'provider': cfg['provider'],
-        'ephemeral_local_byok': cfg.get('source') == 'local_byok' and get_request_local_byok() is not None,
     }
     run.model_fingerprint = model_fingerprint(cfg)
     return True
@@ -410,12 +459,22 @@ async def resume(session,ws,exam):
     if not run:return await enqueue(session,ws,exam)
     if run.workspace_id!=ws.id or run.exam_id!=exam.id:raise ValueError('任务作用域不匹配')
     exam=locked_exam
-    if run.status in ACTIVE:return run
     if run.status=='COMPLETED':return run
     if run.status=='CANCELLED':raise ValueError('已取消的任务不能恢复')
     cfg,_,_=await runtime_config(session,ws.id)
     cfg=scoring_config(cfg,(run.meta or {}).get('scoring_route','default'))
     rows=(await session.scalars(select(ScoringStep).where(ScoringStep.run_id==run.id).with_for_update())).all()
+    execution = _execution_meta(cfg)
+    if run.status in ACTIVE:
+        if any(s.status == 'RUNNING' for s in rows):
+            return run
+        if (bool((run.meta or {}).get('ephemeral_local_byok')) != execution['ephemeral_local_byok']
+                and any(s.status in ('QUEUED', 'RETRY_WAIT') for s in rows)):
+            if model_fingerprint(cfg) != run.model_fingerprint or run.judge_version != JUDGE_VERSION:
+                raise ValueError(localized_message('errors.scoring_config_changed_shadow_review'))
+            run.meta = {**(run.meta or {}), **execution}
+            run.updated_at = now()
+        return run
     first_binding = model_fingerprint(cfg) != run.model_fingerprint
     if run.judge_version != JUDGE_VERSION or (first_binding and not _bind_first_scoring_model(run, rows, cfg)):
         raise ValueError(localized_message('errors.scoring_config_changed_shadow_review'))
@@ -431,7 +490,7 @@ async def resume(session,ws,exam):
         step.updated_at = now()
         step.fencing_token+=1;step.lease_owner=None;step.lease_expires_at=None
     run.status='QUEUED';run.error=None;run.error_category=None;run.updated_at=now()
-    meta_updates={}
+    meta_updates=execution
     if corr_id := current_correlation_id():
         meta_updates['correlation_id']=corr_id
     if trace_hdr := current_trace_id():

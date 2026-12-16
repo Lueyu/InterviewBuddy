@@ -325,7 +325,9 @@ async def test_dreaming_token_budget_cap_stops_immediately(db_session, test_work
     )
     assert res["status"] == "completed"
     assert res["budget_exhausted"] is True
-    assert res["tokens_used"] >= 10_000
+    assert res["tokens_used"] == 12_000
+    assert res["generation_mode"] == "degraded_no_llm" and res["degraded"]
+    assert res["degraded_reason"] == "DREAM_BUDGET_EXHAUSTED"
     assert res["nightly_token_budget"] == 10_000
     # Stopped after the single call pushed tokens_used >= budget
     assert len(calls) == 1

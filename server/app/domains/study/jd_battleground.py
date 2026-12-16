@@ -263,13 +263,15 @@ async def build_jd_battleground_card(
         span_name="study:jd_battleground",
         session=session,
     )
-    if not res.ok or res.parsed is None:
+    tokens = extract_usage_total_tokens(getattr(res, "usage", None))
+    if not res.ok or res.parsed is None or not tokens:
         green, yellow, red = _degraded_partition(reqs, evidence_blobs, skill_blobs)
         prov = build_generation_provenance(
             active=False,
             model_id=resolved_llm.model_id,
-            degraded_reason="LLM_UPSTREAM_UNAVAILABLE",
+            degraded_reason="LLM_USAGE_UNAVAILABLE" if res.ok and res.parsed else "LLM_UPSTREAM_UNAVAILABLE",
         )
+        prov["tokens_used"] = tokens
         return {**base_card, "green_home": green, "yellow_defense": yellow, "red_danger": red, **prov}
 
     by_idx = {c.requirement_index: c for c in res.parsed.classifications}
@@ -311,7 +313,6 @@ async def build_jd_battleground_card(
         else:
             red_danger.append(entry)
 
-    tokens = extract_usage_total_tokens(res.usage, fallback_if_ok=1)
     prov = build_generation_provenance(active=True, tokens_used=tokens, model_id=resolved_llm.model_id)
     return {
         **base_card,

@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+from contextvars import Context
 from datetime import timedelta
 from typing import Literal
 
@@ -15,7 +16,7 @@ from app.platform.i18n.core import Locale, request_language, using_language
 from app.platform.i18n.core import message as localized_message
 from app.models.study_chat import StudyMessage, StudySession
 from app.models.study_notes import StudyCard, StudyNote, StudyNoteJob, StudyNoteVersion
-from app.platform.runtime.local_byok import resolve_local_byok_llm
+from app.platform.runtime.local_byok import LocalByokBundle, bind_local_byok, resolve_local_byok_llm
 from app.platform.runtime.recovery_control import require_normal
 from app.platform.runtime.failure_signals import FailureCode, record_failure
 from app.platform.runtime.lease_execution import ConfirmedLease, LostLease, run_with_lease
@@ -28,7 +29,7 @@ from app.domains.study.teaching_strategy import teaching_prompt
 log = logging.getLogger(__name__)
 NOTE_LEASE_SECONDS = 120
 NOTE_HEARTBEAT_SECONDS = 20
-_local_jobs: set[asyncio.Task] = set()
+_local_jobs: dict[asyncio.Task, tuple] = {}
 
 
 class Citation(BaseModel):
@@ -234,7 +235,7 @@ async def finish_job(db, job_id, generation, result=None, error=None):
     if not error and not job.conflict:
         from app.ai.rag.knowledge_indexer import schedule_study_note_index
 
-        schedule_study_note_index(note.workspace_id, note.id)
+        Context().run(schedule_study_note_index, note.workspace_id, note.id)
     return True
 
 
@@ -262,19 +263,49 @@ def _claim(job):
 
 async def dispatch(db, job):
     """Claim before commit so a separate worker cannot race the browser's credentials."""
-    if resolve_local_byok_llm() is None:
+    llm = resolve_local_byok_llm()
+    if llm is None:
         await db.commit()
         return
     await require_normal(db)
     await db.flush()
     lease = _claim(job)
     await db.commit()
-    # The new task inherits the request context. Pass only detached values, never
-    # a request session, credentials in the snapshot, or another queued job.
     factory = async_sessionmaker(db.bind, expire_on_commit=False, autoflush=False)
-    task = asyncio.create_task(_execute_job(factory, lease, job.id, job.generation, job.workspace_id, job.snapshot))
-    _local_jobs.add(task)
-    task.add_done_callback(_local_jobs.discard)
+    job_id, generation, workspace_id, snapshot = job.id, job.generation, job.workspace_id, job.snapshot
+
+    async def run():
+        # Rebind only the selected model. The request session, callbacks, speech
+        # keys and unrelated models stay out of the background task.
+        with bind_local_byok(LocalByokBundle(llm=llm)):
+            await _execute_job(factory, lease, job_id, generation, workspace_id, snapshot)
+
+    def done(task):
+        _local_jobs.pop(task, None)
+        if not task.cancelled() and task.exception() is not None:
+            record_failure(FailureCode.NOTE_FAILED)
+
+    task = asyncio.create_task(run(), context=Context())
+    _local_jobs[task] = (factory, job_id, generation, note_output_language(snapshot))
+    task.add_done_callback(done, context=Context())
+
+
+async def _stop_note(factory, job_id, generation, language):
+    # Fenced and idempotent even if cancellation preceded the first task turn.
+    try:
+        async with asyncio.timeout(2):
+            async with factory() as db:
+                await finish_job(db, job_id, generation, error=localized_message("note.interrupted", language))
+    except Exception:
+        record_failure(FailureCode.NOTE_FAILED)
+
+
+async def shutdown_local_notes():
+    entries = dict(_local_jobs)
+    for task in entries:
+        task.cancel()
+    await asyncio.gather(*entries, return_exceptions=True)
+    await asyncio.gather(*(_stop_note(*data) for task, data in entries.items() if task.cancelled()))
 
 
 async def process_next_note_job(factory):
@@ -319,13 +350,7 @@ async def _execute_job(factory, lease, job_id, generation, workspace_id, snapsho
     except LostLease:
         return True
     except asyncio.CancelledError:
-        # Explicit shutdown releases only this generation. It never requeues unknown work.
-        try:
-            async with asyncio.timeout(2):
-                async with factory() as db:
-                    await finish_job(db, job_id, generation, error=localized_message('note.interrupted', language))
-        except Exception:
-            record_failure(FailureCode.NOTE_FAILED)
+        await _stop_note(factory, job_id, generation, language)
         raise
     except Exception:
         record_failure(FailureCode.NOTE_FAILED)

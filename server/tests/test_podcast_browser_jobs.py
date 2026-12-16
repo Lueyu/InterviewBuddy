@@ -6,6 +6,7 @@ from uuid import uuid4
 
 import pytest
 from sqlalchemy import func, select, update
+from test_w3_library_podcast_boundary import metered_podcast_adapter
 from test_podcasts import ROOT, client, import_questions, library, question
 from test_podcasts import content as content
 from test_podcasts import isolated_api_engine as isolated_api_engine
@@ -152,11 +153,12 @@ async def test_commute_confirmation_preclaims_browser_audio_once(db_session, tes
     async with client(test_workspace) as api:
         payload = {"tts": {"api_key": "speech-only", "provider": "custom"}}
         api.headers[LOCAL_BYOK_HEADER.decode()] = base64.b64encode(json.dumps(payload).encode()).decode()
+        metered_podcast_adapter(monkeypatch, {"total_tokens": 28})
         request = {"topic": "跨设备复盘消息边界"}
         response = await api.post(f"{ROOT}/commute", json=request)
         assert response.status_code == 200
         draft = response.json()
-        assert draft["requires_bank_confirmation"] and draft["degraded"]
+        assert draft["requires_bank_confirmation"] and not draft["degraded"] and draft["tokens_used"] == 28
         request.update(confirm_save_question=True, preview={k: draft[k] for k in ("title", "script", "draft_receipt")})
         try:
             response = await api.post(f"{ROOT}/commute", json=request)
@@ -174,9 +176,44 @@ async def test_commute_confirmation_preclaims_browser_audio_once(db_session, tes
         assert configured == [(True, "local_byok", True, draft["script"])]
 
 
+
 @pytest.mark.asyncio
-async def test_shutdown_cancels_but_does_not_release_browser_lease(db_session, test_workspace, content, monkeypatch):
+@pytest.mark.parametrize("signature", ["[离线降级讲稿]", "[离线降级单人讲稿]", None])
+async def test_legacy_degraded_episodes_cannot_spend(db_session, test_workspace, content, monkeypatch, signature):
+    source = await question(db_session, test_workspace)
+    charges = []
+
+    async def should_not_run(*args, **kwargs):
+        charges.append(True)
+        return b"ID3", 2
+
+    monkeypatch.setattr(content, "synthesize_mp3", should_not_run)
+    async with client(test_workspace) as api:
+        (eid,) = await import_questions(api, source.id)
+        assert await jobs.process_next()
+        ep = await db_session.get(PodcastEpisode, eid)
+        if signature:
+            ep.script = f"主持人：{signature} 旧草稿"
+        else:
+            ep.tts_params_json = {"generation_mode": "degraded_no_llm"}
+        await db_session.commit()
+        for path in ("synthesize", "regenerate-stream"):
+            assert (await api.post(f"{ROOT}/episodes/{eid}/{path}")).status_code == 409
+        await db_session.refresh(ep)
+        assert ep.status == "draft" and not jobs._active
+        ep.status = "synthesizing"
+        await db_session.commit()
+        assert await jobs.process_next()
+        await db_session.refresh(ep)
+        assert ep.status == "audio_failed"
+        assert (await api.post(f"{ROOT}/episodes/{eid}/retry")).status_code == 409
+        assert not charges
+
+
+@pytest.mark.asyncio
+async def test_shutdown_cancels_and_closes_paid_browser_lease_without_replay(db_session, test_workspace, content, monkeypatch):
     item = await question(db_session, test_workspace)
+    waiting = await question(db_session, test_workspace, title="Queued behind a paid request")
     started, cancelled = asyncio.Event(), asyncio.Event()
 
     async def delayed(*args, **kwargs):
@@ -189,13 +226,18 @@ async def test_shutdown_cancels_but_does_not_release_browser_lease(db_session, t
     monkeypatch.setattr(content, "make_scripts", delayed)
     async with client(test_workspace) as api:
         _browser(api, str(uuid4()))
-        (eid,) = await import_questions(api, item.id)
+        eid, remaining = await import_questions(api, item.id, waiting.id)
         await asyncio.wait_for(started.wait(), 3)
         await asyncio.wait_for(jobs.shutdown_browser_batches(), 3)
         assert cancelled.is_set() and not jobs._active
         assert not await jobs.process_next()
         ep = await db_session.get(PodcastEpisode, eid)
-        assert ep.lease_token and ep.error and ep.status == "generating"
+        assert ep.lease_token is None and ep.lease_until is None
+        assert ep.status == "script_failed" and ep.error == jobs.UNCONFIRMED
+        queued = await db_session.get(PodcastEpisode, remaining)
+        assert queued.lease_token is queued.lease_until is None
+        assert queued.status == "script_failed" and queued.error == jobs.INTERRUPTED
+        assert not await jobs.process_next()
 
 
 @pytest.mark.asyncio

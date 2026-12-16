@@ -6,6 +6,8 @@ import datetime as dt
 import hashlib
 import json
 import logging
+import math
+from pathlib import Path
 import re
 from contextlib import suppress
 from typing import Any, Literal
@@ -21,7 +23,8 @@ from app.domains.assessment.live_tasks.state import _ACTIVE_TASKS, _publish, ser
 from app.ai.harness.context.untrusted_envelope import SOURCE_AUTHORITY_CONTRACT, source_json
 from app.ai.llm.billing import BillingScope
 from app.ai.llm.model_registry import resolve_effective_llm_config
-from app.domains.bank.curation_inputs import CurationError, read_sources
+from app.domains.bank.curation_inputs import IMAGE_TYPES, CurationError, read_sources
+from app.domains.study import import_extract
 from app.domains.bank.import_helpers import SKILL_TOPIC, normalized_title
 from app.domains.bank.import_text import extract_structured_questions
 from app.domains.bank.practice import visible_question_workspace_clause
@@ -34,9 +37,25 @@ from app.models.question import SOURCE_PRIVATE, Question
 from app.models.skill import Skill
 from app.models.workspace import Workspace
 
+MAX_QUESTIONS = 40
+REVIEW_BATCH_SIZE = 5
+REVIEW_REQUEST_TIMEOUT = 75
+REVIEW_REPAIR_SHOTS = 1
 TASK_KIND_IMPORT_NOTES = "import_interview_notes"
 logger = logging.getLogger(__name__)
 _PG_UNSAFE_CHARS_RE = re.compile(r"[\x00\ud800-\udfff]")
+
+
+def curation_timeout(files) -> int:
+    """Allow source preparation, every bounded vision and review batch, and publication."""
+    images = sum(Path(name).suffix.lower() in IMAGE_TYPES for name, _ in files)
+    tiles = min(import_extract.MAX_TOTAL_VISION_TILES, images * import_extract.VISION_TALL_MAX_TILES)
+    waves = math.ceil(tiles / (import_extract.VISION_BATCH_SIZE * import_extract.VISION_BATCH_CONCURRENCY))
+    # Each complete() gets a fresh request timeout, including a rejected strict
+    # schema, the JSON fallback, and the bounded validation repair.
+    requests = math.ceil(MAX_QUESTIONS / REVIEW_BATCH_SIZE) * (2 + REVIEW_REPAIR_SHOTS)
+    review_seconds = requests * REVIEW_REQUEST_TIMEOUT
+    return 180 + review_seconds + math.ceil(waves * import_extract.VISION_REQUEST_TIMEOUT)
 
 
 def _sanitize_pg_text(value: str | None) -> str:
@@ -105,7 +124,7 @@ def _extract_candidates_from_text(text: str, *, company: str | None = None, role
         for ln in (line.strip() for line in raw.splitlines()):
             if len(ln) >= 6 and not ln.startswith("```") and (ln.endswith(("?", "？")) or re.match(r"^(?:[-*•]|\d+[.、)]|Q\d*[:：])", ln, re.I)):
                 _add(ln, "", 0.65)
-    if len(candidates) > 40:
+    if len(candidates) > MAX_QUESTIONS:
         raise CurationError("每次最多处理 40 题，请分批导入。")
     return candidates
 
@@ -124,7 +143,7 @@ class Review(BaseModel):
 
 class ReviewBatch(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    decisions: list[Review] = Field(min_length=1, max_length=5)
+    decisions: list[Review] = Field(min_length=1, max_length=REVIEW_BATCH_SIZE)
 
 
 _PROMPT = """你是面试题审核员。对输入每一道题按原序号审核，只输出 JSON 对象，
@@ -145,8 +164,8 @@ async def evaluate_question_for_curation(
     names = {p["name"] for p in projects}
     existing = {normalized_title(t) for t in existing_titles if t}
     decisions = []
-    for start in range(0, len(candidates), 5):
-        batch = candidates[start:start + 5]
+    for start in range(0, len(candidates), REVIEW_BATCH_SIZE):
+        batch = candidates[start:start + REVIEW_BATCH_SIZE]
         payload = {
             "questions": [{"index": i, "title": q["title"], "answer": q["answer"][:800],
                            "duplicate": normalized_title(q["title"]) in existing}
@@ -156,8 +175,8 @@ async def evaluate_question_for_curation(
         }
         result = await default_llm_adapter.complete_structured(
             prompt_messages(_PROMPT + "\n" + SOURCE_AUTHORITY_CONTRACT, source_json(payload)),
-            ReviewBatch, cfg={**cfg, "thinking": "disabled", "output_limit": 5200}, repair_shots=1,
-            timeout=45, stream=True, total_timeout=75,
+            ReviewBatch, cfg={**cfg, "thinking": "disabled", "output_limit": 5200}, repair_shots=REVIEW_REPAIR_SHOTS,
+            timeout=45, stream=True, total_timeout=REVIEW_REQUEST_TIMEOUT,
             billing_scope=BillingScope(workspace_id, f"curation:{task_id}:{start}"),
         )
         if not result.ok or not result.parsed:
@@ -264,7 +283,7 @@ async def _run_curation_background_task(
     files_mem: list[tuple[str, bytearray]], source_kind: str, company: str | None, role: str | None, is_owner: bool,
 ) -> None:
     try:
-        async with asyncio.timeout(180), app_db.SessionLocal() as session:
+        async with asyncio.timeout(curation_timeout(files_mem)), app_db.SessionLocal() as session:
             row = await session.get(BackgroundTask, task_id, with_for_update=True)
             if row is None or row.status != BackgroundTask.STATUS_QUEUED or row.workspace_id != workspace_id:
                 return
@@ -288,7 +307,7 @@ async def _run_curation_background_task(
                 if not extracted:
                     raise CurationError("有材料未提取到面试题，请按一行一题补充题号或问号。")
                 candidates.extend(extracted)
-            if not candidates or len(candidates) > 40:
+            if not candidates or len(candidates) > MAX_QUESTIONS:
                 raise CurationError("请提交 1 到 40 道可辨识的面试题。")
             await session.refresh(row, with_for_update=True)
             if row.status != BackgroundTask.STATUS_RUNNING:
@@ -395,7 +414,7 @@ async def enqueue_interview_note_import_task(
     row = BackgroundTask(
         id=task_id, workspace_id=ws.id, kind=TASK_KIND_IMPORT_NOTES, status=BackgroundTask.STATUS_QUEUED,
         title=f"面经智能导入与筛选{title_suffix}"[:200], target_count=0, completed_count=0, retry_round=0,
-        max_retry_rounds=1, timeout_seconds=180, stage="queued", progress_pct=5,
+        max_retry_rounds=1, timeout_seconds=curation_timeout(owned_files), stage="queued", progress_pct=5,
         config_json=_sanitize_pg_json({"task_type": TASK_KIND_IMPORT_NOTES, "source_kind": norm_source, "has_url": bool(url and url.strip()), "file_count": len(owned_files), "company": clean_company, "role": clean_role}),
         stages_json=_stage_payload(-1), thinking_log=[], created_at=now, updated_at=now,
     )

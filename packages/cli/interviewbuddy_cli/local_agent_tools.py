@@ -94,6 +94,7 @@ class LocalAgentContext:
     pip_installer: Callable[[Path, Path], dict[str, Any]] | None = None
     repo_root_override: Path | None = None
     prebuilt_index: Path | None = None
+    inspect_slice: Callable[[str, str, int, int], None] | None = None
 
 
 @dataclass(frozen=True)
@@ -553,7 +554,8 @@ async def _tool_code_read_skeletons(ctx: LocalAgentContext, params: Mapping[str,
     if not safe_paths:
         return {"ok": False, "error_code": "NO_ALLOWED_PATHS", "message": "No valid non-blocked paths provided."}
     res = await asyncio.to_thread(
-        lambda: LocalRepoSourceProvider(repo_root, allow_excerpts=True).read_skeletons(paths=safe_paths)
+        LocalRepoSourceProvider(repo_root, allow_excerpts=True).read_skeletons,
+        paths=safe_paths, inspect_source=ctx.inspect_slice if ctx.mode == "local_cli" else None,
     )
     return scrub_outbound_payload({"ok": True, "repo": repo_root.name, "skeletons": res.get("skeletons") or []})
 
@@ -581,10 +583,13 @@ async def _tool_code_read_slices(ctx: LocalAgentContext, params: Mapping[str, An
         if not chk.allowed:
             out_slices.append({"path": rel, "found": False, "error_code": PRIVACY_BLOCKLIST_ERROR_CODE})
             continue
-        lines = full.read_text(encoding="utf-8", errors="replace").splitlines()
+        source = full.read_text(encoding="utf-8", errors="replace")
+        lines = source.splitlines()
         total = len(lines)
         start_l = max(1, min(int(item.get("start_line") or 1), max(1, total)))
         end_l = max(start_l, min(int(item.get("end_line") or (start_l + 79)), total, start_l + _MAX_SLICE_LINES - 1))
+        if ctx.inspect_slice is not None and ctx.mode == "local_cli":
+            ctx.inspect_slice(rel, source, start_l, end_l)
         numbered = "\n".join(f"{ln}: {lines[ln - 1]}" for ln in range(start_l, end_l + 1)) if total > 0 else ""
         out_slices.append(
             {
@@ -619,10 +624,19 @@ async def _tool_code_search_text(ctx: LocalAgentContext, params: Mapping[str, An
                 idx.build_full(repo_root, commit_sha="working-tree", repo_key=repo_root.name)
             elif prepared is None:
                 idx.update_incremental(repo_root, target_sha="working-tree")
-            hits = idx.source_hits(
+            # Research is pinned to a ProjectCard. Unlike live Edge lookups it
+            # must reject changed files instead of advancing its snapshot.
+            inspect = ctx.inspect_slice if ctx.mode == "local_cli" else None
+            sources: dict[str, str] = {}
+            hits = list(idx.source_hits(
                 repo_root, query, limit=limit, path_prefix=path_prefix,
                 allowed=lambda p: check_privacy_blocklist(p, home_dir=ctx.home_dir).allowed,
-            )
+                collect_source=sources.__setitem__ if inspect else None,
+            ))
+            if inspect:
+                for path, source in sources.items():
+                    numbers = [hit["line"] for hit, _ in hits if hit["path"] == path]
+                    inspect(path, source, min(numbers), max(numbers))
             return [
                 {"path": hit["path"], "line": hit["line"], "symbol": hit.get("name"),
                  "snippet": scrub_outbound_payload(lines[hit["line"] - 1].strip()[:220])}
@@ -631,7 +645,12 @@ async def _tool_code_search_text(ctx: LocalAgentContext, params: Mapping[str, An
         finally:
             idx.close()
 
-    matches = await asyncio.to_thread(_search)
+    from codekit.indexer import SourceChangedError
+
+    try:
+        matches = await asyncio.to_thread(_search)
+    except SourceChangedError:
+        return {"ok": False, "error_code": "SOURCE_CHANGED", "message": "Source changed during lookup. Retry after saving."}
     return {"ok": True, "repo": repo_root.name, "query": query, "matches": matches}
 
 

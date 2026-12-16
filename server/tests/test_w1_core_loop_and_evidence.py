@@ -710,9 +710,10 @@ async def test_ib13_text_only_request_keeps_non_visual_tools_and_executes_react(
     row = await db_session.scalar(select(StudyMessage).where(StudyMessage.id == sent["assistant_message_id"]))
     assert row is not None and row.status == "completed"
     assert len(seen_tool_names) == 2
-    # Non-visual tools MUST stay available (> 0) and visual tools (`render_*`) MUST be excluded
+    # Mask, don't remove (Slice 1): wire `tools` array stays constant across TEXT_ONLY turns to preserve
+    # Prefix KV-Cache; visual tools are suppressed at execution time (`allow_visual_tools=False`) + tail directive.
     assert len(seen_tool_names[0]) >= 10
-    assert not any(n == "render_visual" or n.startswith("render_") for n in seen_tool_names[0])
+    assert seen_tool_names[0] == seen_tool_names[1]
     assert "search_knowledge" in seen_tool_names[0]
     assert "query_resources" in seen_tool_names[0]
     assert "describe_capabilities" in seen_tool_names[0]

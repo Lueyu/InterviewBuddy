@@ -48,18 +48,8 @@ def _pair_code_digest(code: str) -> str:
 
 
 def is_device_online(device: Device, *, now: datetime | None = None) -> bool:
-    if device.revoked_at is not None:
-        return False
-    hub = get_edge_ws_hub()
-    if hub.is_connected(device.id):
-        return True
-    if hub.was_ws_disconnected(device.id):
-        return False
-    if device.last_seen_at is None:
-        return False
-    ref = now or utcnow()
-    last = device.last_seen_at if device.last_seen_at.tzinfo else device.last_seen_at.replace(tzinfo=timezone.utc)
-    return (ref - last) <= timedelta(seconds=DEVICE_ONLINE_WINDOW_SECONDS)
+    """Only the active WSS channel can handle interactive RPCs, regardless of mailbox age."""
+    return device.revoked_at is None and get_edge_ws_hub().is_connected(device.id)
 
 
 def serialize_device(device: Device, *, queued_count: int = 0) -> dict[str, Any]:
@@ -357,15 +347,13 @@ async def update_device_heartbeat(
     capabilities: Sequence[str] | None = None,
     repos: Sequence[Mapping[str, Any]] | None = None,
 ) -> dict[str, Any]:
-    now = utcnow()
-    get_edge_ws_hub().clear_disconnected_marker(device.id)
-    device.last_seen_at = now
+    device.last_seen_at = utcnow()
     if capabilities is not None:
         device.capabilities_json = sorted({str(c).strip()[:64] for c in capabilities if str(c).strip()})[:32]
     if repos is not None:
         device.repos_json = _clean_repos(repos)
     await session.flush()
-    return serialize_device(device, now=now)
+    return serialize_device(device)
 
 
 async def lookup_workspace_devices(
@@ -382,16 +370,13 @@ async def lookup_workspace_devices(
         stmt = stmt.where(Device.account_id == account_id)
     all_rows = (await session.scalars(stmt.order_by(Device.id.asc()))).all()
     rows = [d for d in all_rows if set(d.scopes_json or ()) != {CAPTURE_WRITE_SCOPE}]
-    now = utcnow()
-    paired = tuple(str(d.id) for d in rows)
-    online = tuple(str(d.id) for d in rows if is_device_online(d, now=now))
-    cap_source = [d for d in rows if is_device_online(d, now=now)] or list(rows)
-    caps = frozenset(str(c) for d in cap_source for c in (d.capabilities_json or ()) if c)
+    devices = [serialize_device(d) for d in rows]
+    online = [d for d in devices if d["online"]]
     return {
-        "paired_devices": paired,
-        "online_devices": online,
-        "device_capabilities": caps,
-        "devices": [serialize_device(d) for d in rows],
+        "paired_devices": tuple(str(d["id"]) for d in devices),
+        "online_devices": tuple(str(d["id"]) for d in online),
+        "device_capabilities": frozenset(str(c) for d in online or devices for c in d["capabilities"] if c),
+        "devices": devices,
     }
 
 

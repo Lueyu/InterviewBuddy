@@ -291,9 +291,9 @@ def make_db_turn_cancel_check(
 
 
 def source_read_scope(ctx: AgentToolContext, signature: tuple[str, str]) -> tuple[int | None, str] | None:
-    """Only a single device and an explicit, unchanged repository identify the same source."""
+    """Group identical selectors on one live device, never conflating implicit and named roots."""
     name, arguments = signature
-    if name not in {"run_readonly_command", "code_read_skeletons", "code_read_slices", "code_search_text"}:
+    if name not in {"run_readonly_command", "code_list_tree", "code_read_skeletons", "code_read_slices", "code_search_text"}:
         return None
     if ctx.has_ephemeral_code_upload or len(ctx.online_devices or ()) != 1:
         return None
@@ -301,8 +301,12 @@ def source_read_scope(ctx: AgentToolContext, signature: tuple[str, str]) -> tupl
         values = json.loads(arguments)
     except (ValueError, RecursionError):
         return None
-    repo = values.get("repo") if isinstance(values, dict) else None
-    return (ctx.project_id, repo.strip()) if isinstance(repo, str) and repo.strip() else None
+    if not isinstance(values, dict):
+        return None
+    repo = values.get("repo")
+    if repo is not None and not isinstance(repo, str):
+        return None
+    return ctx.project_id, (repo or "").strip()
 
 
 def check_non_visual_dispatch_gates(
