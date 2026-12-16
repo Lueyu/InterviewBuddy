@@ -13,6 +13,10 @@ export default defineConfig({
     outDir: "dist",
     sourcemap: false,
     rollupOptions: {
+      onwarn(warning, forward) {
+        if (warning.code === "CIRCULAR_CHUNK") throw new Error(warning.message);
+        forward(warning);
+      },
       input: [
         fileURLToPath(new URL('./index.html', import.meta.url)),
       ],
@@ -23,14 +27,14 @@ export default defineConfig({
           if (/node_modules[\\/](react|react-dom|scheduler|react-router|@remix-run)[\\/]/.test(id)) return 'react';
           if (/node_modules[\\/](@codemirror[\\/]lang-|@lezer[\\/](?!common|highlight|lr))/.test(id)) return 'codemirror-langs';
           if (/node_modules[\\/](@codemirror|@lezer|style-mod|w3c-keyname|crelt)[\\/]/.test(id)) return 'codemirror-core';
-          if (/node_modules[\\/]/.test(id)) return 'vendor';
           if (/[\\/]src[\\/]locales[\\/]/.test(id)) return 'locales';
-          if (/[\\/]src[\\/]public[\\/]/.test(id)) return 'public-site';
-          if (/[\\/]src[\\/]podcasts[\\/]/.test(id)) return 'podcasts';
-          if (/[\\/]src[\\/]interview[\\/]exam[\\/](?!examState\.ts$|ExamReviewPane\.tsx$)/.test(id)) return 'interview-exam';
-          if (/[\\/]src[\\/]interview[\\/](settings[\\/]|InterviewSettings\.tsx$)/.test(id)) return 'interview-settings';
-          if (/[\\/]src[\\/]interview[\\/]library[\\/](?!KnowledgeCitationCard\.tsx$)/.test(id)) return 'interview-library';
-          if (/[\\/]src[\\/]interview[\\/](teaching|kit)[\\/]|[\\/]src[\\/]interview[\\/]chat[\\/](DreamReportCard|CoachRetakeCard|JdBattlegroundCard)\.tsx$/.test(id)) return 'interview-kit';
+          // Anchor at entry modules. Assigning whole folders pulls shared helpers
+          // and editor dependencies into the public page and creates cycles.
+          if (id.endsWith('/src/main.tsx')) return 'entry';
+          if (id.endsWith('/interview/InterviewSettings.tsx')) return 'settings';
+          if (id.endsWith('/interview/exam/ExamWorkspace.tsx')) return 'exam';
+          if (id.endsWith('/interview/teaching/TeachingRenderers.tsx')) return 'teaching';
+          if (id.endsWith('/interview/kit/UnifiedProse.tsx')) return 'prose';
         },
       },
     },
