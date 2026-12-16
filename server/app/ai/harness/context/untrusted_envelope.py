@@ -49,9 +49,9 @@ _PATTERNS = tuple((reason, re.compile(pattern, re.IGNORECASE | re.MULTILINE)) fo
 ))
 
 
-def source_json(value: object) -> str:
+def source_json(value: object, *, sort_keys: bool = False) -> str:
     """Escape container delimiters only in model messages; decoding preserves data."""
-    return json.dumps(value, ensure_ascii=False).replace('<', '\\u003c').replace('>', '\\u003e')
+    return json.dumps(value, ensure_ascii=False, sort_keys=sort_keys).replace('<', '\\u003c').replace('>', '\\u003e')
 
 
 def source_review(parts: list[tuple[str, str]]) -> SourceReview:

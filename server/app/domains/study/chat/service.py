@@ -271,48 +271,11 @@ async def _execute_reply(message_id: int, attempt: int, *, submitted_at=None, ac
                 with using_language(language):
                     await _resolve_turn_hybrid_routing(turn, trace, settings)
                     await _pkg()._gather_sources(session, turn, timeout, save)
-                    if not coach.get("workflow") and len(turn["history"]) > 1:
-                        raw_turns = [
-                            {"id": m.id, "speaker": m.role, "text": m.content}
-                            for m in reversed(turn["history"])
-                        ]
-                        if len(raw_turns) >= 12:
-                            try:
-                                if is_owner_ws:
-                                    summary_cfg = await _pkg().get_llm_config()
-                                else:
-                                    ws_eff = await _pkg().AgentAdapter()._effective_for_workspace(turn["row"].workspace_id)
-                                    summary_cfg = ws_eff if isinstance(ws_eff, dict) and ws_eff.get("api_key") else None
-                            except Exception as exc:
-                                _log_study_chat_degraded("memory_summary_config", exc)
-                                summary_cfg = None
-                            scope_billing = BillingScope(
-                                turn["row"].workspace_id,
-                                f"study_chat:summary:{turn['row'].id}:{message_id}",
-                            )
-                        else:
-                            summary_cfg = None
-                            scope_billing = None
-                        c2_facts, c2_summary, c2_meta = await compact_session_memory_epoch(
-                            raw_turns,
-                            context=turn["row"].context or {},
-                            adapter=_pkg().AgentAdapter() if summary_cfg else None,
-                            llm_config=summary_cfg,
-                            billing_scope=scope_billing,
-                        )
-                        ctx_mut = dict(turn["row"].context or {})
-                        if c2_facts:
-                            ctx_mut["pinned_facts"] = c2_facts
-                        if c2_summary is not None:
-                            ctx_mut["rolling_summary"] = c2_summary
-                        turn["row"].context = ctx_mut
-                        trace["context_memory"] = c2_meta
-                        if c2_meta.get("facts_updated") or c2_meta.get("epoch_compacted"):
-                            turn["c2_context_updates"] = (c2_facts, c2_summary)
+                    # Pillar 2 (0ms TTFT impact): Epoch compaction runs asynchronously in `post_turn.py`
+                    # after the user's streaming reply completes, never blocking pre-stream TTFT.
                     _compose_request(turn, trace, language)
                 if (
                     turn.get("project_conditional_state") is not None
-                    or turn.get("c2_context_updates") is not None
                     or turn.get("grill_state") is not None
                     or bool(turn.get("retired_habit_notices"))
                 ):
@@ -322,19 +285,12 @@ async def _execute_reply(message_id: int, attempt: int, *, submitted_at=None, ac
 
                         async with _pkg().SessionLocal() as proj_session:
                             await proj_session.execute(sql_text("SET LOCAL lock_timeout = '150ms'"))
-                            if (turn.get("project_conditional_state") is not None or turn.get("c2_context_updates") is not None or turn.get("grill_state") is not None):
+                            if (turn.get("project_conditional_state") is not None or turn.get("grill_state") is not None):
                                 ctx_expr = func.coalesce(StudySession.context, literal({}, type_=JSONB))
                                 if turn.get("project_conditional_state") is not None:
                                     ctx_expr = func.jsonb_set(ctx_expr, array(["project_subagent_state"]), literal(turn["project_conditional_state"], type_=JSONB), True)
                                 if turn.get("grill_state") is not None:
                                     ctx_expr = func.jsonb_set(ctx_expr, array(["grill_state"]), literal(turn["grill_state"], type_=JSONB), True)
-                                c2_upd = turn.get("c2_context_updates")
-                                if c2_upd is not None:
-                                    c2_facts, c2_summary = c2_upd
-                                    if c2_facts:
-                                        ctx_expr = func.jsonb_set(ctx_expr, array(["pinned_facts"]), literal(c2_facts, type_=JSONB), True)
-                                    if c2_summary is not None:
-                                        ctx_expr = func.jsonb_set(ctx_expr, array(["rolling_summary"]), literal(c2_summary, type_=JSONB), True)
                                 await proj_session.execute(update(StudySession).where(StudySession.id == turn["row"].id).values(context=ctx_expr))
                             if turn.get("retired_habit_notices"):
                                 await ack_retired_habit_notices(

@@ -57,8 +57,9 @@ def fit_c2_messages(
 
     def render() -> list[dict[str, Any]]:
         envelope = dict(material)
+        effective_summary: dict[str, Any] | None = None
         if evicted_buffer:
-            envelope["rolling_summary"] = summarize_turns_deterministic(
+            effective_summary = summarize_turns_deterministic(
                 evicted_buffer,
                 prior_summary=existing_summary,
                 pinned_facts=pinned,
@@ -68,11 +69,38 @@ def fit_c2_messages(
                 for old in evicted_buffer[-12:]
             ]
         elif existing_summary is not None:
-            envelope["rolling_summary"] = existing_summary
+            effective_summary = existing_summary
+
+        # Pillar 1 (4-Zone Prefix Layout): When a persisted Epoch checkpoint exists (rolling_summary),
+        # freeze PinnedFacts + RollingSummary in Zone 1 (`messages[1]`) rather than volatile tail `messages[-1]`.
+        use_zone1_checkpoint = effective_summary is not None
+        if use_zone1_checkpoint:
+            envelope.pop("pinned_facts", None)
+            envelope.pop("rolling_summary", None)
+        elif pinned:
+            envelope["pinned_facts"] = [{"category": f["category"], "statement": f["statement"]} for f in pinned]
+
         envelope["recent_turn_ids"] = [t["id"] for t in turns if t.get("id") is not None]
         ctx_json = source_json(envelope)
         final_user = f"<context_materials>\n{ctx_json}\n</context_materials>\n\n{tail}"
         msgs: list[dict[str, Any]] = [{"role": "system", "content": instruction}]
+        if use_zone1_checkpoint:
+            ckpt_payload: dict[str, Any] = {}
+            if pinned:
+                ckpt_payload["pinned_facts"] = [
+                    {"slot": f["slot"], "category": f["category"], "statement": f["statement"]}
+                    for f in pinned
+                ]
+            ckpt_payload["rolling_summary"] = effective_summary
+            msgs.append(
+                {
+                    "role": "user",
+                    "content": f"<epoch_checkpoint>\n{source_json(ckpt_payload, sort_keys=True)}\n</epoch_checkpoint>",
+                }
+            )
+            # Keep strict user/assistant role alternation across all model providers when next turn is user
+            if not turns or turns[0].get("speaker") != "assistant":
+                msgs.append({"role": "assistant", "content": "[epoch_checkpoint_acknowledged]"})
         for t in turns:
             role = "assistant" if t["speaker"] == "assistant" else "user"
             msgs.append({"role": role, "content": t["text"]})

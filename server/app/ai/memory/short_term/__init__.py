@@ -1,4 +1,15 @@
 """会话内短期记忆引擎（C2/D6/C9）：结构化钉住事实、分代滚动摘要与上下文溢出缩容装配。"""
+from app.ai.memory.short_term.checkpoints import (
+    COMPACT_RECENT_WINDOW,
+    COMPACT_TRIGGER_HISTORY_TOKENS,
+    EPOCH_COMPACTION_UNIFIED_SYSTEM,
+    MAX_SESSION_CHECKPOINTS,
+    EpochCompactionResult,
+    compact_session_memory_epoch_v2,
+    merge_session_checkpoint,
+    select_branch_checkpoint,
+    should_trigger_epoch_compaction,
+)
 from app.ai.memory.short_term.pinned_facts import (
     EPOCH_CHUNK_SIZE,
     MAX_FACT_CHARS,
@@ -29,10 +40,15 @@ from app.ai.memory.short_term.shrink_refit import (
 )
 
 __all__ = [
+    "COMPACT_RECENT_WINDOW",
+    "COMPACT_TRIGGER_HISTORY_TOKENS",
     "EPOCH_CHUNK_SIZE",
+    "EPOCH_COMPACTION_UNIFIED_SYSTEM",
+    "EpochCompactionResult",
     "FactCategory",
     "MAX_FACT_CHARS",
     "MAX_PINNED_FACTS",
+    "MAX_SESSION_CHECKPOINTS",
     "PINNED_FACTS_EXTRACT_SYSTEM",
     "PINNED_FACTS_VERSION",
     "PinnedFact",
@@ -45,10 +61,14 @@ __all__ = [
     "canonicalize_slot",
     "compact_react_messages_for_retry",
     "compact_session_memory_epoch",
+    "compact_session_memory_epoch_v2",
     "extract_pinned_facts_from_turns",
     "extract_pinned_facts_structured",
     "fit_c2_messages",
     "load_pinned_facts",
     "load_rolling_summary",
+    "merge_session_checkpoint",
+    "select_branch_checkpoint",
+    "should_trigger_epoch_compaction",
     "summarize_turns_deterministic",
 ]

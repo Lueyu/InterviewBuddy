@@ -23,7 +23,6 @@ from app.domains.study.chat.streaming import execute_study_react_turn, record_ca
 from app.domains.study.chat.visual_dedup import (
     _dedup_and_order_blocks,
     assemble_study_blocks_and_prose,
-    filter_non_visual_tools,
 )
 
 def _pkg():
@@ -92,8 +91,6 @@ async def _generate(turn, settings, deadline, trace, save, fail, language: Local
             fit_meta=fit_meta,
             shrink_ratio=shrink_ratio,
             target_prompt_limit=target_prompt_limit,
-            tool_filter=filter_non_visual_tools if text_only_request else None,
-            tool_filter_reason="text_only_visual_suppressed" if text_only_request else None,
             fit_messages_fn=fit_messages,
             messages_tokens_fn=_messages_tokens,
         )

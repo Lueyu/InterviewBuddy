@@ -174,11 +174,13 @@ class ObservationMasker:
     keep_recent_rounds: int = 2
     fold_threshold_chars: int = 400
     preview_chars: int = 140
+    min_total_obs_chars: int = 0
+    never_mask_tools: frozenset[str] = frozenset({"load_skill"})
 
     def mask_messages(
         self, messages: Sequence[Mapping[str, Any]], *, keep_indices: Collection[int] = (),
     ) -> list[dict[str, Any]]:
-        """Fold stale observations except for explicitly retained positions in this request."""
+        """Fold stale observations except for explicitly retained positions or exempt skill tools."""
         copied = [_deep_copy_message(m) for m in messages]
         round_by_msg_index: dict[int, int] = {}
         tool_name_by_call_id: dict[str, str] = {}
@@ -205,6 +207,23 @@ class ObservationMasker:
         if total_rounds <= self.keep_recent_rounds:
             return copied
 
+        # Watermark-batched folding (Pillar 2 Tier 1): skip in-place mutation on short/moderate ReAct
+        # turns so intra-turn Prefix KV-Cache stays 100% hot until total non-exempt obs exceed watermark.
+        if self.min_total_obs_chars > 0:
+            total_non_exempt_chars = 0
+            for idx in round_by_msg_index:
+                msg = copied[idx]
+                content = msg.get("content")
+                if not isinstance(content, str) or content.startswith("[observation_masked "):
+                    continue
+                tc_id = str(msg.get("tool_call_id") or "unknown")
+                t_name = str(msg.get("name") or tool_name_by_call_id.get(tc_id) or "tool")
+                if t_name in self.never_mask_tools:
+                    continue
+                total_non_exempt_chars += len(content)
+            if total_non_exempt_chars < self.min_total_obs_chars:
+                return copied
+
         cutoff_round = total_rounds - self.keep_recent_rounds
         for idx, round_no in round_by_msg_index.items():
             if round_no >= cutoff_round or idx in keep_indices:
@@ -217,6 +236,8 @@ class ObservationMasker:
                 continue
             tc_id = str(msg.get("tool_call_id") or "unknown")
             tool_name = str(msg.get("name") or tool_name_by_call_id.get(tc_id) or "tool")
+            if tool_name in self.never_mask_tools:
+                continue
             is_err = _detect_tool_error_status(msg, content)
             status = "error" if is_err else "ok"
             anchors = _extract_anchor_refs(content)
