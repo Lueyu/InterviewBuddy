@@ -170,6 +170,11 @@ class Settings(BaseSettings):
     tavily_api_key: str = ""
     brave_search_api_key: str = ""
     searxng_base_url: str = ""
+    # web_search 防滥用护栏(单轮上限 / 进程内分钟与日配额 / 归一化查询缓存 TTL)
+    web_search_max_calls_per_turn: int = Field(default=2, ge=1, le=5)
+    web_search_per_minute_limit: int = Field(default=5, ge=1, le=120)
+    web_search_daily_limit: int = Field(default=30, ge=1, le=5000)
+    web_search_cache_ttl_seconds: int = Field(default=900, ge=0, le=86400)
     portal_target_repo: str = "Lueyu/agent-interview"   # 内容仓库 owner/repo
     portal_base_branch: str = "master"              # 发布目标默认分支
     portal_content_dir: str = "portal/content"      # 仓库内内容目录

@@ -66,6 +66,9 @@ from app.ai.harness.tools.generic.search_tool import (
     search_knowledge_tool,
     web_search_tool,
 )
+from app.ai.harness.tools.generic.web_search_guard import (
+    reset_web_search_guard_state,
+)
 from app.ai.harness.tools.generic.settings_tools import (
     GET_SETTINGS_SPEC,
     PROPOSE_SETTINGS_PATCH_SPEC,
@@ -194,6 +197,7 @@ __all__ = [
     "query_resources_tool",
     "register_local_plugin_gateway",
     "render_visual_tool",
+    "reset_web_search_guard_state",
     "run_readonly_command_tool",
     "run_workflow_tool",
     "sandbox_run_tool",

@@ -19,6 +19,14 @@ from app.ai.harness.tools.generic.errors import (
     build_runtime_capabilities,
     resolve_pack_contract,
 )
+from app.ai.harness.tools.generic.web_search_guard import (
+    build_provider_error_response,
+    build_quota_denied_response,
+    extract_http_error_detail,
+    get_web_search_guard,
+    normalize_web_query,
+    sanitize_provider_error,
+)
 from app.ai.harness.tools.registry import AgentToolContext, AgentToolSpec, StrictToolArgs
 from app.ai.rag import retrieve_knowledge_v2, search_bank_paginated
 from app.ai.rag.indexer import _ensure_unindexed_fixtures_mirrored_if_needed
@@ -203,6 +211,15 @@ async def _vet_origin(url: str, *, timeout: float = 4.0) -> str | None:
         return None
 
 
+def _read_web_search_limits() -> tuple[int, int, int]:
+    s = get_settings()
+    per_min = int(getattr(s, "web_search_per_minute_limit", 5) or 5)
+    daily = int(getattr(s, "web_search_daily_limit", 30) or 30)
+    raw_ttl = getattr(s, "web_search_cache_ttl_seconds", 900)
+    ttl = 900 if raw_ttl is None else int(raw_ttl)
+    return max(1, per_min), max(1, daily), max(0, ttl)
+
+
 async def _http_request_json(
     method: str,
     url: str,
@@ -211,28 +228,35 @@ async def _http_request_json(
     json_body: dict[str, Any] | None = None,
     timeout: float = 8.0,
     transport: httpx.AsyncBaseTransport | None = None,
-) -> tuple[bool, int, dict[str, Any]]:
+) -> tuple[bool, int, dict[str, Any], str]:
+    def _parse_resp(resp: httpx.Response) -> tuple[bool, int, dict[str, Any], str]:
+        if 200 <= resp.status_code < 300:
+            try:
+                parsed = resp.json()
+            except Exception as exc:
+                return False, resp.status_code, {}, sanitize_provider_error(f"invalid_json:{type(exc).__name__}")
+            if not isinstance(parsed, dict):
+                return False, resp.status_code, {}, "invalid_json_root"
+            return True, resp.status_code, parsed, ""
+        return False, resp.status_code, {}, extract_http_error_detail(resp)
+
     if transport is not None:
         try:
             async with httpx.AsyncClient(transport=transport, timeout=timeout, follow_redirects=False) as client:
                 resp = await (client.post(url, json=json_body, headers=headers) if method == "POST" else client.get(url, headers=headers))
-                if 200 <= resp.status_code < 300:
-                    return True, resp.status_code, resp.json()
-                return False, resp.status_code, {}
-        except Exception:
-            return False, 0, {}
+                return _parse_resp(resp)
+        except Exception as exc:
+            return False, 0, {}, sanitize_provider_error(f"{type(exc).__name__}: {exc}")
 
     origin_url = await _vet_origin(url, timeout=min(4.0, timeout))
     if origin_url is None:
-        return False, 0, {}
+        return False, 0, {}, "outbound_policy_blocked"
     try:
         async with model_client(origin_url, timeout=timeout) as client:
             resp = await (client.post(url, json=json_body, headers=headers) if method == "POST" else client.get(url, headers=headers))
-            if 200 <= resp.status_code < 300:
-                return True, resp.status_code, resp.json()
-            return False, resp.status_code, {}
-    except Exception:
-        return False, 0, {}
+            return _parse_resp(resp)
+    except Exception as exc:
+        return False, 0, {}, sanitize_provider_error(f"{type(exc).__name__}: {exc}")
 
 
 async def _search_github_repos(
@@ -240,15 +264,15 @@ async def _search_github_repos(
     max_results: int,
     *,
     transport: httpx.AsyncBaseTransport | None = None,
-) -> list[dict[str, Any]]:
+) -> tuple[bool, int, list[dict[str, Any]], str]:
     headers = {"Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28"}
     env_tok = os.environ.get("GITHUB_TOKEN", "").strip()
     if env_tok:
         headers["Authorization"] = f"Bearer {env_tok}"
     url = f"https://api.github.com/search/repositories?q={quote(query)}&per_page={max_results}"
-    ok, _status, data = await _http_request_json("GET", url, headers=headers, transport=transport)
+    ok, status, data, detail = await _http_request_json("GET", url, headers=headers, transport=transport)
     if not ok:
-        return []
+        return False, status, [], detail
     items = data.get("items") or []
     results: list[dict[str, Any]] = []
     for it in items[:max_results]:
@@ -261,7 +285,7 @@ async def _search_github_repos(
                 "snippet": f"[{it.get('language') or 'Repo'} | ★{it.get('stargazers_count', 0)}] {str(it.get('description') or '')[:240]}",
             }
         )
-    return results
+    return True, status, results, ""
 
 
 async def web_search_tool(
@@ -300,27 +324,66 @@ async def web_search_tool(
         return build_deny_response(decision)
 
     keys = _configured_search_keys()
-    if args.focus == "github":
-        gh_hits = await _search_github_repos(args.query, args.max_results, transport=transport)
-        return {
-            "ok": True,
-            "status": "ok",
-            "provider": "github_public_search",
-            "general_web_search_configured": bool(keys),
-            "query": args.query,
-            "results": gh_hits,
-            "source_authority": _UNTRUSTED,
-            "untrusted": True,
-        }
+    per_min_limit, daily_limit, cache_ttl = _read_web_search_limits()
+    provider_scope = "github" if args.focus == "github" else (",".join(keys.keys()) if keys else "github_fallback")
+    cache_key = (provider_scope, args.focus, normalize_web_query(args.query), args.max_results)
+    guard = get_web_search_guard()
+    cached = guard.get_cached(cache_key, ttl_seconds=cache_ttl)
+    if cached is not None:
+        return cached
 
+    quota = guard.check_and_consume(
+        getattr(_ctx, "workspace_id", None),
+        per_minute_limit=per_min_limit,
+        daily_limit=daily_limit,
+    )
+    if not quota.allowed:
+        logger.warning(
+            "web_search_quota_blocked workspace_id=%s code=%s used=%s limit=%s",
+            getattr(_ctx, "workspace_id", None),
+            quota.reason_code,
+            quota.used,
+            quota.limit,
+        )
+        return build_quota_denied_response(quota, query=args.query, untrusted_tag=_UNTRUSTED)
+
+    def _finish_ok(payload: dict[str, Any]) -> dict[str, Any]:
+        payload["cached"] = False
+        guard.put_cached(cache_key, payload, ttl_seconds=cache_ttl)
+        return payload
+
+    if args.focus == "github":
+        gh_ok, gh_status, gh_hits, gh_detail = await _search_github_repos(args.query, args.max_results, transport=transport)
+        if not gh_ok:
+            logger.warning("web_search_provider_failed provider=github_public_search status=%s detail=%s", gh_status, gh_detail)
+            return build_provider_error_response(
+                provider="github_public_search", http_status=gh_status, detail=gh_detail,
+                query=args.query, general_web_search_configured=bool(keys), untrusted_tag=_UNTRUSTED,
+            )
+        return _finish_ok(
+            {
+                "ok": True, "status": "ok", "provider": "github_public_search",
+                "general_web_search_configured": bool(keys), "query": args.query,
+                "results": gh_hits, "source_authority": _UNTRUSTED, "untrusted": True,
+            }
+        )
+
+    failures: list[dict[str, Any]] = []
     if "bocha" in keys:
-        ok, _status, data = await _http_request_json(
+        ok, status, data, detail = await _http_request_json(
             "POST",
             "https://api.bochaai.com/v1/web-search",
             json_body={"query": args.query, "count": args.max_results, "summary": True},
             headers={"Authorization": f"Bearer {keys['bocha']}", "Content-Type": "application/json"},
             transport=transport,
         )
+        if ok and data.get("code") not in (None, 200, "200", 0, "0"):
+            ok = False
+            detail = sanitize_provider_error(str(data.get("msg") or data.get("message") or f"code={data.get('code')}"))
+            try:
+                status = int(data.get("code") or status)
+            except (TypeError, ValueError):
+                pass
         if ok:
             pages = ((data.get("data") or {}).get("webPages") or {}).get("value") or []
             hits = [
@@ -328,10 +391,12 @@ async def web_search_tool(
                 for p in pages[: args.max_results]
                 if isinstance(p, dict)
             ]
-            return {"ok": True, "status": "ok", "provider": "bocha", "general_web_search_configured": True, "query": args.query, "results": hits, "source_authority": _UNTRUSTED, "untrusted": True}
+            return _finish_ok({"ok": True, "status": "ok", "provider": "bocha", "general_web_search_configured": True, "query": args.query, "results": hits, "source_authority": _UNTRUSTED, "untrusted": True})
+        logger.warning("web_search_provider_failed provider=bocha status=%s detail=%s", status, detail)
+        failures.append({"provider": "bocha", "http_status": status, "detail": detail})
 
     if "tavily" in keys:
-        ok, _status, data = await _http_request_json(
+        ok, status, data, detail = await _http_request_json(
             "POST",
             "https://api.tavily.com/search",
             json_body={"api_key": keys["tavily"], "query": args.query, "max_results": args.max_results, "search_depth": "basic"},
@@ -344,10 +409,12 @@ async def web_search_tool(
                 for r in (data.get("results") or [])[: args.max_results]
                 if isinstance(r, dict)
             ]
-            return {"ok": True, "status": "ok", "provider": "tavily", "general_web_search_configured": True, "query": args.query, "results": hits, "source_authority": _UNTRUSTED, "untrusted": True}
+            return _finish_ok({"ok": True, "status": "ok", "provider": "tavily", "general_web_search_configured": True, "query": args.query, "results": hits, "source_authority": _UNTRUSTED, "untrusted": True})
+        logger.warning("web_search_provider_failed provider=tavily status=%s detail=%s", status, detail)
+        failures.append({"provider": "tavily", "http_status": status, "detail": detail})
 
     if "brave" in keys:
-        ok, _status, data = await _http_request_json(
+        ok, status, data, detail = await _http_request_json(
             "GET",
             f"https://api.search.brave.com/res/v1/web/search?q={quote(args.query)}&count={args.max_results}",
             headers={"Accept": "application/json", "X-Subscription-Token": keys["brave"]},
@@ -359,10 +426,12 @@ async def web_search_tool(
                 for r in ((data.get("web") or {}).get("results") or [])[: args.max_results]
                 if isinstance(r, dict)
             ]
-            return {"ok": True, "status": "ok", "provider": "brave", "general_web_search_configured": True, "query": args.query, "results": hits, "source_authority": _UNTRUSTED, "untrusted": True}
+            return _finish_ok({"ok": True, "status": "ok", "provider": "brave", "general_web_search_configured": True, "query": args.query, "results": hits, "source_authority": _UNTRUSTED, "untrusted": True})
+        logger.warning("web_search_provider_failed provider=brave status=%s detail=%s", status, detail)
+        failures.append({"provider": "brave", "http_status": status, "detail": detail})
 
     if "searxng" in keys:
-        ok, _status, data = await _http_request_json(
+        ok, status, data, detail = await _http_request_json(
             "GET",
             f"{keys['searxng']}/search?q={quote(args.query)}&format=json",
             headers={"Accept": "application/json"},
@@ -374,20 +443,47 @@ async def web_search_tool(
                 for r in (data.get("results") or [])[: args.max_results]
                 if isinstance(r, dict)
             ]
-            return {"ok": True, "status": "ok", "provider": "searxng", "general_web_search_configured": True, "query": args.query, "results": hits, "source_authority": _UNTRUSTED, "untrusted": True}
+            return _finish_ok({"ok": True, "status": "ok", "provider": "searxng", "general_web_search_configured": True, "query": args.query, "results": hits, "source_authority": _UNTRUSTED, "untrusted": True})
+        logger.warning("web_search_provider_failed provider=searxng status=%s detail=%s", status, detail)
+        failures.append({"provider": "searxng", "http_status": status, "detail": detail})
 
-    gh_hits = await _search_github_repos(args.query, args.max_results, transport=transport)
-    return {
-        "ok": True,
-        "status": "ok",
-        "provider": "github_public_fallback",
-        "general_web_search_configured": False,
-        "configuration_hint": "未配置通用全网搜索 Key（BOCHA_API_KEY / TAVILY_API_KEY / BRAVE_SEARCH_API_KEY / SEARXNG_BASE_URL），已自动通过 GitHub 公开仓库搜索检索。",
-        "query": args.query,
-        "results": gh_hits,
-        "source_authority": _UNTRUSTED,
-        "untrusted": True,
-    }
+    if failures:
+        last = failures[-1]
+        return build_provider_error_response(
+            provider=last["provider"],
+            http_status=last["http_status"],
+            detail=last["detail"],
+            query=args.query,
+            general_web_search_configured=True,
+            untrusted_tag=_UNTRUSTED,
+            attempted_providers=failures,
+        )
+
+    gh_ok, gh_status, gh_hits, gh_detail = await _search_github_repos(args.query, args.max_results, transport=transport)
+    if not gh_ok:
+        logger.warning("web_search_provider_failed provider=github_public_fallback status=%s detail=%s", gh_status, gh_detail)
+        return build_provider_error_response(
+            provider="github_public_fallback",
+            http_status=gh_status,
+            detail=gh_detail,
+            query=args.query,
+            general_web_search_configured=False,
+            untrusted_tag=_UNTRUSTED,
+            configuration_hint="未配置通用全网搜索 Key（BOCHA_API_KEY / TAVILY_API_KEY / BRAVE_SEARCH_API_KEY / SEARXNG_BASE_URL），降级检索 GitHub 公开仓库亦失败。",
+        )
+    return _finish_ok(
+        {
+            "ok": True,
+            "status": "ok",
+            "provider": "github_public_fallback",
+            "general_web_search_configured": False,
+            "configuration_hint": "未配置通用全网搜索 Key（BOCHA_API_KEY / TAVILY_API_KEY / BRAVE_SEARCH_API_KEY / SEARXNG_BASE_URL），已自动通过 GitHub 公开仓库搜索检索。",
+            "query": args.query,
+            "results": gh_hits,
+            "source_authority": _UNTRUSTED,
+            "untrusted": True,
+        }
+    )
 
 
 SEARCH_KNOWLEDGE_SPEC = AgentToolSpec(
@@ -403,7 +499,12 @@ SEARCH_KNOWLEDGE_SPEC = AgentToolSpec(
 
 WEB_SEARCH_SPEC = AgentToolSpec(
     name="web_search",
-    description="Read-only SSRF-guarded external search across public web or GitHub repositories (returns UNTRUSTED_SOURCE_V1).",
+    description=(
+        "Read-only SSRF-guarded external search across public web or GitHub repositories (returns UNTRUSTED_SOURCE_V1). "
+        "Use sparingly: ONLY when the user explicitly requests web lookup, for time-sensitive/post-cutoff facts, "
+        "or for public docs/repos absent from workspace knowledge (`search_knowledge`) and local code (`code_*`). "
+        "NEVER use for stable textbook concepts or local files; prefer 1 focused query (hard cap 2/turn)."
+    ),
     args_model=WebSearchArgs,
     side_effect_level="READ_ONLY",
     handler=web_search_tool,

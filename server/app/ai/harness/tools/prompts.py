@@ -129,9 +129,13 @@ def agent_tools_prompt(
     )
     if include_web_search_tools:
         extra = (
-            "\n5) External web lookup (`web_search`): allowed for public documentation/repos when local evidence is insufficient."
+            "\n5) External web lookup (`web_search`): OFF by default; NEVER call for stable fundamentals/textbook concepts, "
+            "uploaded workspace documents (use `search_knowledge`), or bound repository code (use `code_*`). "
+            "Invoke ONLY when the user explicitly requests web search, needs time-sensitive/post-cutoff facts, or requires public docs/repos absent locally. "
+            "Prefer 1 focused query (hard cap 2 per turn); never loop query reformulations."
             if is_en
-            else "\n5) 只读外部联网搜索（`web_search`）：仅当本地依据不足且需查询公开文档/仓库时调用。"
+            else "\n5) 只读外部联网搜索（`web_search`）：默认不调用；严禁对经典原理/八股、已上传知识库（优先 `search_knowledge`）或本地项目源码（优先 `code_*`）联网。"
+            "仅在用户明确要求联网、需核验时效性/最新动态或查阅本地缺失的公开文档/仓库时调用；单轮优先 1 次精准查询（硬上限 2 次），禁止连续换词反复搜索。"
         )
         return base + extra
     return base
