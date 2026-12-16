@@ -6,21 +6,17 @@ Run both suites from this repository root with the InterviewBuddy server environ
 $python = 'python'  # Run in the activated InterviewBuddy server environment.
 $out = Join-Path ([System.IO.Path]::GetTempPath()) 'interviewbuddy-auto-quality'
 New-Item -ItemType Directory -Force -Path $out | Out-Null
-$frozenRouter = (Get-FileHash server/app/domains/study/routing_policy.py -Algorithm SHA256).Hash.ToLowerInvariant()
-$acceptedRouterBytes = @(
-    '466b838af7dc8e0aa4052bb94fc1588b08ce928b1972ea076c959f7e9fec5ba4', # LF
-    '664bfe65b28b22340a3c0a7f140ae6bd72dcaed79748ef4bd327889d7a04e97b'  # CRLF
-)
-if ($frozenRouter -notin $acceptedRouterBytes) { throw 'Unexpected study-auto-v2.2 router content' }
 foreach ($suite in 'primary', 'confirmation') {
     & $python server/acceptance/auto_quality.py --suite $suite --baseline 70660b2 --output (Join-Path $out "$suite-baseline.json")
     if ($LASTEXITCODE -ne 0) { throw "Baseline failed for $suite" }
-    & $python server/acceptance/auto_quality.py --suite $suite --expect-policy-version study-auto-v2.2 --expect-router-sha256 $frozenRouter --output (Join-Path $out "$suite-candidate.json")
+    & $python server/acceptance/auto_quality.py --suite $suite --frozen-candidate --output (Join-Path $out "$suite-candidate.json")
     if ($LASTEXITCODE -ne 0) { throw "Candidate failed for $suite" }
 }
 ```
 
-The baseline archives the exact dev commit. The candidate snapshots the current `server/app` working tree. The two candidate checks require the frozen router bytes and the expected policy version on every production routing trace. When evaluating a later snapshot, choose the expected version and router digest for that snapshot. Each JSON records suite identity, source and scorer digests, aggregate metrics, strata, and per-case outcomes.
+The baseline archives the exact dev commit. The candidate snapshots the current `server/app` working tree. The required backend CI job runs both candidate suites with `--frozen-candidate --compare-parent` using a two-commit checkout. This compares with the first parent of the tested commit, including the base of a pull request's preview merge. A policy edit must change the version and update both pins in `auto_quality.py` together. Every recorded initial route must carry `study-auto-v2.3`. This version identifies the existing policy under the new gate. Its decisions are unchanged.
+
+The gate requires all 44 and 24 initial routes, respectively, with at least 25 and 18 correct, macro F1 at least 0.5625 and 0.7333, and no errors or invalid classifications. These are regression floors. The B10 intent benchmark measures a separate routing decision. Each JSON records suite identity, source and scorer digests, aggregate metrics, strata, and per-case outcomes.
 
 | Suite | Adjacent fixture | SHA-256 |
 | --- | --- | --- |

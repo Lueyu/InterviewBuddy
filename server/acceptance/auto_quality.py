@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import ast
 import asyncio
 import hashlib
 import io
@@ -45,6 +46,36 @@ FIXTURE_SUITES = {
 }
 CURRENT = "a" * 40
 OLD = "b" * 40
+
+
+GATE_VERSION = "study-auto-v2.3"
+GATE_ROUTER_LF = "b2394c12f9f5974ead186a956f5a251c91cb2cae4a76c4fc93b96ab8f334c1e6"
+GATE_ROUTER_CRLF = "ec4261a8f6e3113f940c75fbc2fab17ae52f6ad3b123dccf94f4038bb7d7c74b"
+# Regression floors for the frozen fixtures. Neither set is training data.
+ROUTING_FLOORS = {"primary": (44, 25, 0.5625), "confirmation": (24, 18, 0.7333)}
+
+
+def check_frozen_router(sha256, previous=None):
+    if sha256 not in (GATE_ROUTER_LF, GATE_ROUTER_CRLF):
+        raise ValueError("Unexpected frozen router digest")
+    if previous is None or digest(previous.replace(b"\r\n", b"\n")) == GATE_ROUTER_LF:
+        return
+    versions = [
+        ast.literal_eval(node.value) for node in ast.parse(previous).body
+        if isinstance(node, ast.Assign) and any(
+            isinstance(target, ast.Name) and target.id == "POLICY_VERSION" for target in node.targets
+        )
+    ]
+    if len(versions) != 1 or versions[0] == GATE_VERSION:
+        raise ValueError("A changed Auto policy needs a new version and frozen digest")
+
+
+def check_routing_floor(suite, metrics):
+    count, correct, macro_f1 = ROUTING_FLOORS[suite]
+    if (metrics["count"] != count or metrics["correct"] < correct
+            or not (metrics["macro_f1"] or 0.0) >= macro_f1
+            or metrics["errors"] or metrics["abstain_or_invalid"]):
+        raise ValueError(f"Frozen Auto routing quality regressed on {suite}")
 
 
 def digest(data):
@@ -485,7 +516,15 @@ def main():
     parser.add_argument("--expect-policy-version", help="Require this version in every production routing trace")
     parser.add_argument("--expect-router-sha256", help="Require this digest for the captured router source")
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--frozen-candidate", action="store_true", help="Require pinned policy, traces and suite floors")
+    parser.add_argument("--compare-parent", action="store_true", help="Reject policy edits reusing the first parent's version")
     args = parser.parse_args()
+    if args.compare_parent and not args.frozen_candidate:
+        parser.error("--compare-parent requires --frozen-candidate")
+    if args.frozen_candidate:
+        if args.baseline or args.fixtures or args.expect_policy_version or args.expect_router_sha256:
+            parser.error("Frozen policy and fixture pins cannot be overridden")
+        args.expect_policy_version = GATE_VERSION
 
     verify_scorer()
     fixture_name, fixture_sha256 = FIXTURE_SUITES[args.suite]
@@ -496,6 +535,9 @@ def main():
         runtime = Path(directory)
         code = runtime / "source"
         identity = materialize_source(args.repo.resolve(), code, args.baseline)
+        if args.frozen_candidate:
+            previous = git(args.repo.resolve(), "show", f"HEAD^1:{APP_PREFIX}{ROUTER_PATH}") if args.compare_parent else None
+            check_frozen_router(identity["router_sha256"], previous)
         if args.expect_router_sha256 and identity["router_sha256"] != args.expect_router_sha256:
             raise ValueError("Captured router bytes differ from the expected frozen digest")
         sys.path.insert(0, str(code / "server"))
@@ -532,6 +574,8 @@ def main():
     for section in ("routing", "retrieval"):
         print(section, json.dumps(result[section]["metrics"], ensure_ascii=True))
     print("routing_policy", json.dumps(result["routing"]["policy_identity"]))
+    if args.frozen_candidate:
+        check_routing_floor(args.suite, result["routing"]["metrics"])
     return int(not policy_matches or any(result[section]["metrics"]["errors"] for section in ("routing", "retrieval")))
 
 

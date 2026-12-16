@@ -7,7 +7,7 @@ from urllib.parse import urlsplit
 from app.config import Settings, get_settings
 from app.platform.i18n.core import message
 
-POLICY_VERSION = "study-auto-v2.2"
+POLICY_VERSION = "study-auto-v2.3"
 STREAM_CAPABILITIES = frozenset({"text", "stream"})
 PROJECT_REFERENCE = re.compile(r"项目|仓库|源码|代码|文件|调用链|\b(?:repo(?:sitory)?|project|source code|file|call chain)\b", re.I)
 DIRECT_DEFINITION = re.compile(
