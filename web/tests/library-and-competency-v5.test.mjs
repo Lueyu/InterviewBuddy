@@ -321,6 +321,10 @@ test("Library home displays 6 orthogonal modules (2x3), keeps mini podcast bar, 
   assert.match(homeText, /评测历史/);
   assert.match(homeText, /继续通勤播客/);
   assert.match(homeText, /导入面经/);
+  const assessment = view.root.findByProps({ "data-testid": "library-due-retest-card" });
+  assert.equal(assessment.findByType("a").props.href, "/exam");
+  assert.match(collectText(assessment), /组卷/);
+  assert.doesNotMatch(homeText, /1 分钟复测|今日待复测|零落盘|四态/);
   // Memory count excludes short_term WorkingFocus (2 durable memories, not 3)
   const memoryCard = view.root.find(
     (node) => node.type === "a" && node.props?.["data-testid"] === "library-card-memory",
