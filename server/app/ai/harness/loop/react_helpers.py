@@ -56,6 +56,7 @@ class BoundedReActBudget:
     min_remaining_wall_seconds: float = 3.0
     max_visual_followup_retries: int = 0
     max_same_tool_calls_per_turn: int = 8
+    max_web_search_calls_per_turn: int = 2
     max_visual_schema_retries: int = 2
     max_visual_blocks_per_turn: int = 3
 

@@ -452,6 +452,7 @@ async def execute_study_react_turn(
         per_tool_timeout_seconds=20.0,
         min_remaining_wall_seconds=3.0,
         max_same_tool_calls_per_turn=8,
+        max_web_search_calls_per_turn=int(getattr(settings, "web_search_max_calls_per_turn", 2) or 2),
         max_visual_schema_retries=2,
     )
     try:

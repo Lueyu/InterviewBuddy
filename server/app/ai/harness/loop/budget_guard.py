@@ -369,19 +369,37 @@ def check_non_visual_dispatch_gates(
             },
         )
         return "budget"
-    if tc_name in _READ_ONLY_REPEAT_CAPPED_TOOLS and tool_name_counts.get(tc_name, 0) >= budget.max_same_tool_calls_per_turn:
-        _append_synthetic_observation(
-            tool_wire_msgs=tool_wire_msgs, steps=steps, step_observations=step_observations,
-            round_no=round_no, tc_id=tc_id, tc_name=tc_name, side_effect_level="BUDGET_GATE",
-            step_status="error", obs_status="error", error_code="tool_repeat_cap_reached",
-            payload={
-                "ok": False, "status": "error", "error_code": "tool_repeat_cap_reached", "tool": tc_name,
-                "max_same_tool_calls_per_turn": budget.max_same_tool_calls_per_turn,
-                "recovery_hint": "Maximum calls for this retrieval tool reached; synthesize the final answer immediately from gathered observations.",
-            },
-            on_step=on_step,
+    if tc_name in _READ_ONLY_REPEAT_CAPPED_TOOLS:
+        per_tool_cap = (
+            min(budget.max_same_tool_calls_per_turn, max(1, int(budget.max_web_search_calls_per_turn)))
+            if tc_name == "web_search"
+            else budget.max_same_tool_calls_per_turn
         )
-        return "repeat_cap"
+        if tool_name_counts.get(tc_name, 0) >= per_tool_cap:
+            is_web = tc_name == "web_search"
+            err_code = "web_search_turn_cap_reached" if is_web else "tool_repeat_cap_reached"
+            payload: dict[str, Any] = {
+                "ok": False,
+                "status": "error",
+                "error_code": err_code,
+                "tool": tc_name,
+                "max_same_tool_calls_per_turn": per_tool_cap,
+                "recovery_hint": (
+                    "Per-turn web_search limit reached; synthesize the final answer immediately from gathered evidence without calling web_search again."
+                    if is_web
+                    else "Maximum calls for this retrieval tool reached; synthesize the final answer immediately from gathered observations."
+                ),
+            }
+            if is_web:
+                payload["max_web_search_calls_per_turn"] = per_tool_cap
+            _append_synthetic_observation(
+                tool_wire_msgs=tool_wire_msgs, steps=steps, step_observations=step_observations,
+                round_no=round_no, tc_id=tc_id, tc_name=tc_name, side_effect_level="BUDGET_GATE",
+                step_status="error", obs_status="error", error_code=err_code,
+                payload=payload,
+                on_step=on_step,
+            )
+            return "repeat_cap"
     if _is_readonly_unlock_blocked(
         ctx, tc_name, tc_arguments, violation_seen=readonly_violation_seen,
         prior_calls=non_visual_tool_calls_executed, batch_size=batch_size,
