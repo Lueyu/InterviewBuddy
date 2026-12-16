@@ -34,7 +34,6 @@ class EdgeWsHub:
     def __init__(self) -> None:
         self._connections: dict[int, EdgeWsConnection] = {}
         self._device_epochs: dict[int, int] = {}
-        self._ws_disconnected_ids: set[int] = set()
         self._last_device_meta: dict[int, dict[str, Any]] = {}
         self._plugin_manifests: dict[int, dict[str, dict[str, Any]]] = {}
         self._plugin_overrides: dict[tuple[int, str], dict[str, Any]] = {}
@@ -51,7 +50,6 @@ class EdgeWsHub:
                 rpc.future.set_result(offline_error())
         self._connections.clear()
         self._device_epochs.clear()
-        self._ws_disconnected_ids.clear()
         self._last_device_meta.clear()
         self._plugin_manifests.clear()
         self._plugin_overrides.clear()
@@ -110,12 +108,6 @@ class EdgeWsHub:
                 pass
         return sent
 
-    def was_ws_disconnected(self, device_id: int) -> bool:
-        return device_id in self._ws_disconnected_ids and device_id not in self._connections
-
-    def clear_disconnected_marker(self, device_id: int) -> None:
-        self._ws_disconnected_ids.discard(device_id)
-
     def get_device_telemetry(self, device_id: int) -> dict[str, Any]:
         conn = self._connections.get(device_id)
         plugins_count = len(self._plugin_manifests.get(device_id) or {})
@@ -159,7 +151,6 @@ class EdgeWsHub:
         )
         self._connections[device_id] = conn
         self._device_workspaces[device_id] = workspace_id
-        self._ws_disconnected_ids.discard(device_id)
         # Publish first. A third concurrent reconnect must supersede this one.
         if prev is not None:
             self._fail_inflight_for_token(prev.conn_token, "Superseded by newer daemon WebSocket connection.")
@@ -183,7 +174,6 @@ class EdgeWsHub:
             self._approval_store.invalidate_for_disconnect(device_id=device_id, conn_token=conn_token)
             return False
         self._connections.pop(device_id, None)
-        self._ws_disconnected_ids.add(device_id)
         self._last_device_meta[device_id] = snapshot_meta(curr)
         self._fail_inflight_for_token(conn_token, "电脑已断开连接，本次请求的结果未知。")
         self._approval_store.invalidate_for_disconnect(device_id=device_id, connection_epoch=curr.connection_epoch, conn_token=conn_token)

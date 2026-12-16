@@ -588,12 +588,41 @@ async def test_offline_degradation_across_turn_loader_code_bridge_and_sandbox(
         assert tail_off["device_status"]["online"] is False
         assert "device_status_notice" in tail_off.get("turn_directives", {})
 
+        # Mailbox contact alone cannot establish an interactive session.
+        from app.domains.devices.pairing import lookup_workspace_devices
+        from app.platform.runtime.capabilities import default_device_lookup_hook
+
+        heartbeat = await client.post(
+            "/api/v1/devices/heartbeat", headers={"Authorization": f"Bearer {dev['device_token']}"},
+            json={"capabilities": ["docker", "codekit"], "repos": [{"alias": "updated"}]},
+        )
+        assert heartbeat.status_code == 200
+        assert heartbeat.json()["online"] is False and heartbeat.json()["transport"] == "offline"
+        previous = dev_row.last_seen_at
+        await db_session.refresh(dev_row)
+        assert dev_row.last_seen_at > previous
+        assert dev_row.capabilities_json == ["codekit", "docker"]
+        assert dev_row.repos_json[0]["alias"] == "updated"
+        for lookup in (lookup_workspace_devices, default_device_lookup_hook):
+            status = await lookup(db_session, test_workspace.id, None)
+            assert status["online_devices"] == ()
+            assert not any(d["online"] for d in status["devices"])
+
         # Bring device back online -> prefix MUST remain byte-identical, tail updates cleanly!
-        dev_row.last_seen_at = datetime.now(timezone.utc)
-        await db_session.commit()
+        conn = await hub.register_connection(
+            device_id=dev_row.id, workspace_id=test_workspace.id, account_id=None,
+            device_name=dev_row.name, send_json=_ws_send, close_ws=_ws_close,
+        )
         coach_on: dict = {}
         trace_on: dict = {"calls": [], "latency": {}}
-        turn_on = await turn_loader._load_turn(db_session, a_msg.id, 1, coach_on, trace_on)
+        try:
+            status = await lookup_workspace_devices(db_session, test_workspace.id, None)
+            assert status["online_devices"] == (str(dev_row.id),)
+            assert next(d for d in status["devices"] if d["id"] == dev_row.id)["online"]
+            turn_on = await turn_loader._load_turn(db_session, a_msg.id, 1, coach_on, trace_on)
+        finally:
+            hub.unregister_connection(dev_row.id, conn.conn_token)
+        assert (await lookup_workspace_devices(db_session, test_workspace.id, None))["online_devices"] == ()
         assert turn_on is not None and len(turn_on["online_devices"]) >= 1
         prompt_composer._compose_request(turn_on, trace_on, "zh-CN")
         assert turn_on["instruction"] == prefix_off

@@ -3,7 +3,6 @@ from __future__ import annotations
 
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta, timezone
 import os
 from typing import Any, Literal
 
@@ -44,28 +43,19 @@ async def default_device_lookup_hook(
         stmt = stmt.where(Device.account_id == account_id)
 
     rows = (await session.scalars(stmt.order_by(Device.id.asc()))).all()
-    now = datetime.now(timezone.utc)
-    cutoff = now - timedelta(seconds=DEVICE_ONLINE_WINDOW_SECONDS)
+    # Without the domain hook there is no live transport signal. Keep pairing and
+    # capability metadata available for the offline mailbox only.
     paired = tuple(str(d.id) for d in rows)
-    online_ids: list[str] = []
     dev_views: list[dict[str, Any]] = []
-    online_caps: set[str] = set()
     all_caps: set[str] = set()
     for d in rows:
-        seen = d.last_seen_at
-        if seen is not None and seen.tzinfo is None:
-            seen = seen.replace(tzinfo=timezone.utc)
-        is_online = bool(seen is not None and seen >= cutoff)
         caps_list = [str(c) for c in (d.capabilities_json or ()) if c]
         all_caps.update(caps_list)
-        if is_online:
-            online_ids.append(str(d.id))
-            online_caps.update(caps_list)
         dev_views.append(
             {
                 "id": d.id,
                 "name": d.name,
-                "online": is_online,
+                "online": False,
                 "last_seen_at": d.last_seen_at.isoformat() if d.last_seen_at else None,
                 "capabilities": caps_list,
                 "repos": list(d.repos_json or ()),
@@ -73,8 +63,8 @@ async def default_device_lookup_hook(
         )
     return {
         "paired_devices": paired,
-        "online_devices": tuple(online_ids),
-        "device_capabilities": frozenset(online_caps if online_ids else all_caps),
+        "online_devices": (),
+        "device_capabilities": frozenset(all_caps),
         "devices": dev_views,
     }
 
