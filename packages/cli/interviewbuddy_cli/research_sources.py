@@ -5,13 +5,30 @@ import ast
 import builtins
 import keyword
 import re
+import textwrap
 import unicodedata
 from collections.abc import Iterator, Mapping
 from typing import Any
 
+from codekit.sources import extract_generic_skeleton
+
 # Read windows can start inside a docstring, a block comment or a string literal.
 # Apply the same copy check to all lines, including ones without syntax markers.
-_WINDOW = 4
+_WINDOW = 8
+_WORD = re.compile(r"[A-Za-z0-9]+|[^\W\d_a-zA-Z]+")
+# Additional declaration forms that the generic outline does not recognize.
+_DECLARATIONS = {
+    "go": re.compile(r"^\s*func\s+\([^\n)]+\)\s*([A-Za-z_]\w*)\s*[(\[]"),
+    "rs": re.compile(r"^\s*pub\([^)]*\)\s+(?:async\s+)?fn\s+([A-Za-z_]\w*)"),
+    "java": re.compile(
+        r"^\s*(?:(?:public|protected|private|static|final|synchronized|abstract|default)\s+)+"
+        r"[\w.$<>,?\[\]]+\s+([A-Za-z_$][\w$]*)\s*\("
+    ),
+}
+_ARROW = re.compile(
+    r"^\s*(?:export\s+)?(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*"
+    r"(?:async\s+)?(?:\([^)]*\)|[A-Za-z_$][\w$]*)\s*(?::[^=]+)?=>"
+)
 _QUOTED = re.compile(r"""['"\x60“‘「『]([^'"\x60”’」』\n]+)['"\x60”’」』]""")
 
 
@@ -20,6 +37,10 @@ def _letters(text: str) -> Iterator[tuple[str, int]]:
         for folded in unicodedata.normalize("NFKC", char).casefold():
             if folded.isalnum():
                 yield folded, pos
+
+
+def _continues_word(a: str, b: str) -> bool:
+    return a.isalnum() and b.isalnum() and a.isascii() == b.isascii()
 
 
 class ResearchSources:
@@ -42,6 +63,11 @@ class ResearchSources:
     def add(self, text: str) -> None:
         for line in text.splitlines():
             self._index(line)
+            # Short tokens must stand on their own. Do not synthesize a match
+            # by stitching unrelated four-character fragments together.
+            for token in _WORD.findall(line):
+                if 4 <= len(token) < _WINDOW:
+                    self._index(token)
             for quoted in _QUOTED.finditer(line):
                 self._index(quoted[1])
 
@@ -61,6 +87,18 @@ class ResearchSources:
                     self._names.add(node.module)
                 self._names.update(alias.asname or alias.name for alias in node.names)
 
+    def _declared_names(self, path: str, body: str) -> None:
+        suffix = path.lower().rpartition(".")[2]
+        if suffix in {"py", "pyi"}:
+            self._python_names(textwrap.dedent(body))
+        elif suffix not in {"js", "jsx", "mjs", "ts", "tsx", "rs", "go", "java"}:
+            return
+        lines = body.splitlines()
+        self._names.update(item["name"] for item in extract_generic_skeleton(lines))
+        pattern = _ARROW if suffix in {"js", "jsx", "mjs", "ts", "tsx"} else _DECLARATIONS.get(suffix)
+        if pattern:
+            self._names.update(m[1] for line in lines if (m := pattern.match(line)))
+
     def observe(self, result: Mapping[str, Any], limit: int) -> None:
         """Only exact paths and symbol names from structural observations are references."""
         # The repository name already appears on the card. Keep its individual
@@ -72,8 +110,8 @@ class ResearchSources:
                 if item.get("found"):
                     self._paths.add(item["path"])
                 body = re.sub(r"(?m)^\d+: ", "", item.get("content", ""))
-                if item.get("start_line") == 1 and item["path"].endswith(".py"):
-                    self._python_names(body[:limit])
+                if item.get("found"):
+                    self._declared_names(item["path"], body[:limit])
                 yield body
             for item in result.get("matches", ()):
                 if item.get("symbol"):
@@ -111,6 +149,13 @@ class ResearchSources:
                 if flat[i:i + width] not in spans:
                     continue
                 end = letters[i + width - 1][1] + 1
+                if width < _WINDOW:
+                    # Latin identifiers can be adjacent to Chinese prose, but
+                    # quoted "en" inside "agent" is not a disclosed value.
+                    if start and _continues_word(value[start - 1], value[start]):
+                        continue
+                    if end < len(value) and _continues_word(value[end - 1], value[end]):
+                        continue
                 if matches and matches[-1][1] > start:
                     prev, old_end = matches.pop()
                     matches.append((prev, max(end, old_end)))

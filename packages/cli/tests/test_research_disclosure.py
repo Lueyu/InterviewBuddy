@@ -196,3 +196,43 @@ def test_private_names_inside_long_comments_and_attachments_are_not_exported(tmp
     assert "核对调度入口" in dest.read_text(encoding="utf-8")
     assert "LakeNine" not in dest.read_text(encoding="utf-8")
     assert "SeaPine" not in dest.read_text(encoding="utf-8")
+
+
+def test_literals_do_not_consume_adjacent_words_or_join_unrelated_windows():
+    sources = ResearchSources()
+    sources.add('locale = "en"\nstatus = "ok"\nmsg = "错误"\nfirst = "缓存失效"\nsecond = "失效处理"')
+    for clean in ("agent 登录流程", "token 校验流程", "错误恢复策略", "缓存失效处理"):
+        assert sources.prose(clean) == clean
+    for literal in ("en", "ok", "错误", "缓存失效", 'locale = "en"', 'msg = "错误"'):
+        assert not sources.prose(literal)
+    assert "en" not in sources.prose("配置值为 en。")
+
+
+def test_observed_declarations_in_partial_slices_are_not_copied_statements():
+    for path, line, ref in [
+        ("api.py", "    async def validate_session(self):", "validate_session"),
+        ("api.ts", "export async function validateSession(req: Request) {", "validateSession"),
+        ("api.tsx", "export const openDialog = (node: Node) => {", "openDialog"),
+        ("api.go", "func (s *Service) ReindexCache(ctx context.Context) error {", "ReindexCache"),
+        ("Store.java", "    public static boolean verifyCache(String id) {", "verifyCache"),
+        ("worker.rs", "pub(crate) async fn drain_queue() {", "drain_queue"),
+    ]:
+        sources = ResearchSources()
+        sources.observe({"slices": [{
+            "found": True, "start_line": 19, "path": path, "content": f'19: {line}\n20:     value = "LakeNine"',
+        }]}, 6000)
+        summary = f"通过 {ref} 核对入口。"
+        assert sources.prose(summary) == summary, path
+        assert not sources.prose(line), path
+        assert "LakeNine" not in sources.prose("客户 LakeNine。")
+
+
+def test_symbol_exceptions_do_not_trust_comments_literals_or_failed_reads():
+    sources = ResearchSources()
+    sources.observe({"slices": [
+        {"found": True, "start_line": 9, "path": "x.ts",
+         "content": '9: // function VaultRecipient() {\n10: const label = "function PrivateLabel() {}";'},
+        {"found": False, "path": "x.py", "content": "def ForgedReference(): pass"},
+    ]}, 6000)
+    for secret in ("VaultRecipient", "PrivateLabel", "ForgedReference"):
+        assert secret not in sources.prose(f"执行 {secret}。")
