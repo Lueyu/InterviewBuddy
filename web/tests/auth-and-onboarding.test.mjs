@@ -1333,3 +1333,19 @@ test("phone tour docks opposite its target on short landscape touch screens", as
   assert.match(style, /pointer: coarse\) and \(max-width: 1120px\) and \(max-height: 500px/);
   assert.match(style, /\.cp-tour-popover\[data-dock="top"\][^}]*bottom: auto/);
 });
+
+test("only the automatic competency visit survives a hard navigation", async () => {
+  const { authApi } = await import("../src/api/auth.ts");
+  const sent = [];
+  await withMockBrowser(async (url, init) => {
+    assert.ok(String(url).endsWith("/onboarding/state"));
+    assert.equal(init.method, "PATCH");
+    sent.push([JSON.parse(init.body).action, Boolean(init.keepalive)]);
+    return Response.json({ checklist: { material_or_competency_checked: true } });
+  }, async () => {
+    await authApi.patchOnboarding({ action: "mark_competency_visited" });
+    await authApi.patchOnboarding({ action: "save_profile", target_role: "Engineer" });
+    await authApi.patchOnboarding({ action: "init_device_pair" });
+    assert.deepEqual(sent, [["mark_competency_visited", true], ["save_profile", false], ["init_device_pair", false]]);
+  });
+});
