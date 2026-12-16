@@ -801,55 +801,110 @@
     padding-bottom: env(safe-area-inset-bottom, 0px);
   }
 
-  /* Left History Drawer: ZERO duplicate 4-tab main nav (Q3 A) */
+  /* Figma 17 · history drawer (407:292). The whole drawer scrolls on short screens. */
   .interview-app .ia-drawer {
     width: min(312px, 84vw);
     border-radius: 0 24px 24px 0;
     background: var(--cp-bg-elevated);
-    padding: max(14px, env(safe-area-inset-top, 0px)) 16px calc(16px + env(safe-area-inset-bottom, 0px));
+    padding: max(8px, env(safe-area-inset-top, 0px)) 16px calc(10px + env(safe-area-inset-bottom, 0px));
+    padding-left: max(16px, calc(8px + env(safe-area-inset-left, 0px)));
+    gap: 8px;
   }
 
   .interview-app .ia-drawer-nav {
     display: none;
   }
 
-  .interview-app .ia-drawer .ia-new {
-    min-height: 46px;
-    border-radius: var(--cp-radius-md);
-    font-size: 15px;
-    font-weight: 600;
-    justify-content: center;
+  .interview-app .ia-drawer :is(.ia-brand, .ia-account-switch, .ia-drawer-recent a) {
+    min-height: var(--cp-touch);
   }
 
-  .interview-app .ia-drawer-recent a {
-    min-height: 44px;
-    padding: 10px 12px;
-    border-radius: var(--cp-radius-md);
-    font-size: 14px;
+  .interview-app .ia-drawer :is(.ia-drawer-close, .ia-new, .cp-m-drawer-quick-btn, .ia-signout) {
+    --visible: var(--cp-field-height);
+    --trim: calc((var(--cp-touch) - var(--visible)) / 2);
+    box-sizing: border-box;
+    min-width: var(--cp-touch);
+    min-height: var(--cp-touch);
+    justify-content: center;
+    padding-block: 2px;
+    border: 0 solid transparent;
+    border-block-width: var(--trim);
+    border-radius: var(--cp-radius-sm) / calc(var(--cp-radius-sm) + var(--trim));
+    background-clip: padding-box;
+    box-shadow: inset 0 0 0 1px var(--edge, var(--cp-border-default));
+    font-size: var(--cp-control-hint);
+
+    &:hover { border-color: transparent; }
+  }
+
+  .interview-app .ia-drawer .ia-drawer-close {
+    --visible: var(--cp-tab-height);
+    --edge: var(--cp-border-subtle);
+    padding: 0;
+    border-width: var(--trim);
+    border-radius: calc(var(--cp-radius-sm) + var(--trim));
+  }
+
+  .interview-app .ia-drawer .ia-new {
+    --visible: var(--cp-primary-height);
+    --edge: var(--cp-accent-border);
+    border-radius: var(--cp-radius-md) / calc(var(--cp-radius-md) + var(--trim));
+    gap: 8px;
+  }
+
+  .interview-app .ia-drawer-recent {
+    padding-top: 4px;
+
+    & h2 {
+      margin: 0;
+      line-height: 24px;
+      font-size: var(--cp-control-label);
+    }
+
+    & a {
+      padding: 8px 12px;
+      border-radius: var(--cp-radius-md);
+      font-size: var(--cp-control-hint);
+    }
+  }
+
+  .interview-app .ia-drawer-footer {
+    padding-top: 8px;
+    gap: 2px;
   }
 
   .interview-app .cp-m-drawer-quick-row {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(110px, 100%), 1fr));
     gap: 8px;
-    margin-bottom: 8px;
   }
 
   .interview-app .cp-m-drawer-quick-btn {
-    min-height: 42px;
-    padding: 8px 10px;
-    border-radius: var(--cp-radius-md);
-    border: 1px solid var(--cp-border-subtle);
+    padding-inline: 6px;
     background: var(--cp-bg-subtle);
     color: var(--cp-text-primary);
-    font-size: 13px;
     font-weight: 500;
     display: inline-flex;
     align-items: center;
-    justify-content: center;
     gap: 6px;
     text-decoration: none;
     cursor: pointer;
+    overflow-wrap: anywhere;
+  }
+
+  @media (max-height: 500px) {
+    .interview-app .ia-drawer {
+      gap: 2px;
+      padding-block: max(4px, env(safe-area-inset-top, 0px)) calc(4px + env(safe-area-inset-bottom, 0px));
+    }
+
+    .interview-app :is(.ia-drawer-footer, .ia-drawer-recent) {
+      padding-top: 4px;
+      gap: 0;
+    }
+
+    .interview-app .ia-drawer-recent h2 { line-height: 16px; }
+    .interview-app .ia-drawer .ia-account-switch { padding-block: 3px; }
   }
 
   /* --- C. 01 · Chat Workspace & Dual-Key Capsule Composer (Q8 B, Q13 A) --- */

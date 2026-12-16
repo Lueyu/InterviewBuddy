@@ -479,6 +479,20 @@ test("Questions opens Mobile Multi-Dim Filter Sheet on <=768px", async () => {
   }
 });
 
+test("history drawer fits compact button faces inside separate touch targets, including landscape", async () => {
+  const css = await readFile(MOBILE_CSS_PATH, "utf8");
+  const drawer = css.slice(css.indexOf(".interview-app .ia-drawer {"));
+  const buttons = drawer.match(/\.ia-drawer :is\(\.ia-drawer-close, \.ia-new, \.cp-m-drawer-quick-btn, \.ia-signout\) \{([^]+?)\n  \}/)?.[1] ?? "";
+  assert.match(buttons, /min-width:\s*var\(--cp-touch\)/);
+  assert.match(buttons, /min-height:\s*var\(--cp-touch\)/);
+  assert.match(buttons, /border-block-width:\s*var\(--trim\)/);
+  assert.match(buttons, /background-clip:\s*padding-box/);
+  assert.match(buttons, /&:hover\s*\{[^}]*border-color:\s*transparent/);
+  assert.match(drawer, /\.ia-drawer-close\s*\{[^}]*--visible:\s*var\(--cp-tab-height\)[^}]*border-width:\s*var\(--trim\)/);
+  assert.match(drawer, /\.ia-new\s*\{[^}]*--visible:\s*var\(--cp-primary-height\)/);
+  assert.match(drawer, /@media \(max-height:\s*500px\)\s*\{\s*\.interview-app \.ia-drawer\s*\{[^}]*safe-area-inset-bottom/);
+});
+
 test("both mobile preference sheets keep compact tabs inside independent touch targets", async () => {
   const css = await readFile(MOBILE_CSS_PATH, "utf8");
   const shared = css.split(":is(.ib-v33-mob-seg, .cp-m-more-pref-seg) button {")[1]?.split("\n  }")[0] ?? "";
