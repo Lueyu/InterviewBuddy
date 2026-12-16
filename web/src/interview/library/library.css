@@ -60,6 +60,11 @@
   font-size: 13px;
   font-weight: 600;
 }
+.ial-page .ial-back .ial-icon {
+  width: 16px;
+  height: 16px;
+  transform: rotate(180deg);
+}
 .ial-page :is(.ial-back, .ial-button, .ial-destination):focus-visible {
   outline: 2px solid var(--ia-accent, #5145bd);
   outline-offset: 3px;
@@ -345,6 +350,10 @@
   border-radius: 8px;
   padding: 0 6px;
   min-width: 135px;
+}
+.ial-page .ial-search:focus-within {
+  outline: 2px solid var(--cp-accent-solid);
+  outline-offset: 2px;
 }
 .ial-page .ial-search input {
   border: 0;
@@ -2875,6 +2884,11 @@
     align-items: baseline;
     gap: 0 10px;
     min-width: 0;
+  }
+
+  .ial-page .ial-head h1 {
+    font-family: var(--font-serif);
+    font-weight: 500;
   }
 
   .ial-page .ial-head p {

@@ -405,7 +405,7 @@ export default function InterviewNotes() {
     <>
       <PageTitle
         title="面经素材库"
-        intro="AI 智能筛选并结合经历改写高价值真题；不合适可一键移除，误筛题目随时在 30 天过滤池一键找回。"
+        intro="AI 会结合你的经历筛选和改写真题。移除的题目可在 30 天内找回。"
       >
         <button
           type="button"
@@ -437,7 +437,7 @@ export default function InterviewNotes() {
 
       <section className="ial-panel">
         <div className="ial-toolbar">
-          <Search value={query} onChange={setQuery} placeholder="搜索真题、公司、关联项目或 AI 理由" />
+          <Search value={query} onChange={setQuery} placeholder="搜题目、公司或项目" label="搜索真题、公司、关联项目或 AI 理由" />
           <select
             aria-label="AI 入库方式筛选"
             value={actionFilter}
@@ -461,7 +461,7 @@ export default function InterviewNotes() {
             admitted.data && !admittedItems.length && !interviewSets.length
               ? query || actionFilter !== "all"
                 ? "没有符合筛选条件的入库面经。"
-                : "暂无 AI 自主入库的面经真题。点击右上角「导入面经」提交文件、链接或文本即可后台异步解析。"
+                : "还没有真题。选择「导入面经」，添加文件、链接或文本。"
               : undefined
           }
         />
@@ -614,7 +614,7 @@ export default function InterviewNotes() {
           onClick={() => setFilteredOpen((open) => !open)}
         >
           <span className="cp-filtered-toggle-title">
-            <strong>🗂️ AI 自动过滤池（近 30 天）</strong>
+            <strong>AI 自动过滤池（近 30 天）</strong>
             <small>查看未收录或手动移除的题目，按需找回。</small>
           </span>
           <span className="cp-filtered-count-pill cp-tabular">

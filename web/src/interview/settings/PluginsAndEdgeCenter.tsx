@@ -23,6 +23,10 @@ import { useIsMobile } from "../mobile/useMobileViewport";
 import { DevicesPanel } from "./DevicesPanel";
 import { BYOK_NOTICE } from "./localByokVault";
 
+function defaultSkillPrompt(english: boolean): string {
+  return english ? "vLLM performance" : "vLLM 推理优化追问";
+}
+
 function slugifySkillPrompt(prompt: string): string {
   const lower = prompt.toLowerCase();
   if (lower.includes("vllm")) return "custom.vllm-inference-tuning";
@@ -36,7 +40,7 @@ function buildNlSkillDiffPreview(prompt: string, english: boolean): {
   diffLines: string[];
   exportedJson: string;
 } {
-  const trimmed = prompt.trim() || (english ? "Add vLLM inference optimization skill" : "新增大模型推理优化 vLLM 追问技能");
+  const trimmed = prompt.trim() || defaultSkillPrompt(english);
   const skillId = slugifySkillPrompt(trimmed);
   const hotwords =
     skillId === "custom.vllm-inference-tuning"
@@ -92,11 +96,7 @@ export function PluginsAndEdgeCenter({
   const isDemo = false;
 
   // Tier B: NL Skill Creator state
-  const [nlPrompt, setNlPrompt] = useState(
-    english
-      ? "Add vLLM inference optimization follow-up skill"
-      : "新增大模型推理优化 vLLM 追问技能",
-  );
+  const [nlPrompt, setNlPrompt] = useState(defaultSkillPrompt(english));
   const [exportCopyState, setExportCopyState] = useState<{ ok: boolean; message: string } | null>(null);
 
   // Tier C: Paired Edge Devices & Local Zero-Cloud Plugins

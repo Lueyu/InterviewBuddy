@@ -1439,7 +1439,7 @@ export default function Library() {
     return (
       <div className="ial-page" key={getWorkspace() + ":podcasts"}>
         <Link className="ial-back" to="/library">
-          {english ? "Back to Library" : "返回资料库"} <Icon name="chevron" />
+          <Icon name="chevron" /> {english ? "Back to Library" : "返回资料库"}
         </Link>
         <Materials initialTab="podcasts" />
       </div>
@@ -1452,7 +1452,7 @@ export default function Library() {
       {selected ? (
         <>
           <Link className="ial-back" to="/library">
-            {english ? "Back to Library" : "返回资料库"} <Icon name="chevron" />
+            <Icon name="chevron" /> {english ? "Back to Library" : "返回资料库"}
           </Link>
           <selected.Component />
         </>
