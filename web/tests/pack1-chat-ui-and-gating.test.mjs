@@ -613,6 +613,23 @@ test("self-reported memory citations use the current source type without changin
   ]) assert.equal(display(literal), literal);
 });
 
+test("translate a parenthesized memory attribution without rewriting examples or ordinals", () => {
+  const source = { kind: "user_memory", id: 9, text: JSON.stringify({ type: "CareerGoal" }) };
+  const display = (text, en = false) => chatModel.presentReply(text, [source], en);
+  const quote = "依据你已确认的个人自述记忆（CareerGoal，第八项记录了目标）。";
+  assert.equal(display(quote), "依据你已确认的个人自述记忆（求职目标，第八项记录了目标）。");
+  assert.equal(display("个人自述记忆（`CareerGoal`，版本 2）"), "个人自述记忆（求职目标，版本 2）");
+  assert.equal(display("Confirmed memory (**CareerGoal**, item 38).", true),
+    "Confirmed memory (**Career goal**, item 38).");
+  assert.equal(chatModel.presentReply(quote, [], false), quote);
+  for (const literal of [
+    "已确认记忆（ProjectDecision，历史）", "已确认记忆（CareerGoal.json，见文件）",
+    "已确认记忆（CareerGoal()）", "记忆函数（CareerGoal，arg）",
+    "字段 kind 的已确认记忆（CareerGoal，枚举）", "用户自述记忆（`CareerGoal`，原样传入）。",
+    "~~~txt\n" + quote + "\n~~~",
+  ]) assert.equal(display(literal), literal);
+});
+
 test("localize confirmed memory titles and attributed counts, keeping identifiers in code", () => {
   const source = (id, type) => ({ kind: "user_memory", id, text: JSON.stringify({ type }) });
   const sources = [source(26, "CareerGoal"), source(7, "ProjectDecision"), source(5, "ProjectDecision")];

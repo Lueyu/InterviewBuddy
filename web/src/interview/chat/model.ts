@@ -1157,7 +1157,9 @@ export function presentReply(
       && /^\**[ \t]*(?:$|[\n\r，。；、,;|）)]|\.(?:\s|$)|（已确认）|[（(][ \t]*(?:类型|type)[ \t]*[:：](?![=:]))/i.test(after);
     const selfReport = /(?:^|[\s，。；：|>*-])(?:来源[是为]?|依据|来自|源自|根据)[ \t:：]*(?:本人|用户|你|我)的?[ \t*]*$/.test(prefix)
       && /^[* \t]*(?:个人|用户|本人)?自述(?:记录|条目)?(?=$|[\s（(，。；、,;|）)]|\.(?:\s|$))/.test(after);
-    const isLabel = sourceHeading || selfReport
+    const memoryAside = /(?:已确认的?记忆|(?:个人|用户|本人)?自述记忆|\b(?:confirmed|self-reported) memory)[ \t*]*[（(][ \t*]*$/i.test(prefix)
+      && /^[* \t]*[，,；;）)]/.test(after);
+    const isLabel = sourceHeading || selfReport || memoryAside
       || (/\bself-reported[ \t*]+$/i.test(prefix) && /^[* \t]*(?:entry|record)(?=$|[\s,;:)]|\.(?:\s|$))/i.test(after))
       || /(?:记忆(?:类型|分类|类别)|\bmemory (?:category|type))[\s:：*·-]*$/i.test(prefix)
       || /(?:已确认的?记忆|\bconfirmed memory)[ \t]*(?:[·:：-]|[（(]类型)[ \t*]*$/i.test(prefix)
