@@ -140,8 +140,8 @@ export function StorageQuotaCard() {
         danger
         title={text("归档旧会话并删除原文？", "Archive chats and delete original messages?")}
         description={text(
-          `保留最近更新的 ${KEEP_RECENT} 个可见会话。更早的会话将保留摘要，删除原始消息，无法撤销。长期记忆不变。正在生成回复的会话会跳过。`,
-          `Your ${KEEP_RECENT} most recently updated visible chats stay intact. Older chats keep summaries, but their original messages are permanently deleted. Memories are kept. Chats generating replies are skipped.`,
+          `保留最近更新的 ${KEEP_RECENT} 个可见会话。更早的会话将保留摘要（可能含原文片段），删除原始消息，无法撤销。长期记忆不变。正在生成回复的会话会跳过。`,
+          `Your ${KEEP_RECENT} most recently updated visible chats stay intact. Older chats keep summaries that may include excerpts. Their original messages are permanently deleted. Memories are kept. Chats generating replies are skipped.`,
         )}
         confirmLabel={text("确认归档并删除原文", "Archive and delete messages")}
         cancelLabel={text("取消", "Cancel")}

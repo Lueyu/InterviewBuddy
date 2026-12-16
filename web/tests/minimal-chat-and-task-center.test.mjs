@@ -162,7 +162,7 @@ test("Minimal Chat Workspace streams inline AI Live Exam, handles concurrent cha
       return Response.json({ items: [{ id: 9, title: "Agent 架构讨论" }] });
     }
     if (u.pathname.endsWith("/study/sessions/9") && method === "GET") {
-      return Response.json({ id: 9, title: "Agent 架构讨论", status: "active", context: {}, messages: [] });
+      return Response.json({ id: 9, title: "Agent 架构讨论", status: "active", context: { archived_message_count: 12, archived_summary: "尚未展示的原文片段" }, messages: [] });
     }
     if (u.pathname.endsWith("/study/sessions/9/messages") && method === "POST") {
       postedChatMessage = true;
@@ -214,6 +214,8 @@ test("Minimal Chat Workspace streams inline AI Live Exam, handles concurrent cha
       view = create(h(RouterProvider, { router }));
       await new Promise((r) => setTimeout(r, 20));
     });
+    assert.match(textContent(view.root.findByProps({ "data-testid": "archived-chat-notice" })), /12.*已归档/);
+    assert.doesNotMatch(textContent(view.toJSON()), /尚未展示的原文片段/);
 
     // Open / Skills popover, mount AI 实时出卷, and expand inline ExamConfiguration
     await act(async () => {
@@ -726,6 +728,7 @@ test("Retry replaces failed inline card, dismiss deletes task, and Clear persist
       await new Promise((r) => setTimeout(r, 25));
     });
 
+    assert.equal(view.root.findAllByProps({ "data-testid": "archived-chat-notice" }).length, 0);
     // Initially 2 failed inline cards appear in chat
     const failedCardsBefore = view.root.findAllByProps({ "data-testid": "inline-exam-task-failed" });
     assert.equal(failedCardsBefore.length, 2);

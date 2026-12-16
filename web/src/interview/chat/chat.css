@@ -195,6 +195,22 @@
   overflow-wrap: anywhere;
 }
 
+.ia-archive-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0;
+  padding: 12px 14px;
+  border-radius: var(--cp-radius-md);
+  background: var(--cp-bg-surface);
+  color: var(--cp-text-secondary);
+  font-size: 13px;
+  line-height: 1.6;
+}
+.ia-archive-notice svg {
+  flex: none;
+  margin-top: 2px;
+}
 .ia-chat-heading {
   display: flex;
   flex-wrap: wrap;

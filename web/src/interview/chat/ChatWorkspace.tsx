@@ -2436,6 +2436,15 @@ function Conversation({
                   onVoice={openVoicePractice}
                 />
               )}
+              {session?.context?.archived_message_count ? (
+                <p className="ia-archive-notice" role="status" data-testid="archived-chat-notice">
+                  <KitIcon name="history" size={16} />
+                  {label(
+                    `此前 ${session.context.archived_message_count} 条消息已归档。会话摘要已保留，原文已删除。`,
+                    `${session.context.archived_message_count} earlier messages archived. The summary was kept and the original messages were deleted.`,
+                  )}
+                </p>
+              ) : null}
 
               {session?.active_mode && session.active_mode !== "free" && session.active_mode !== "voice_mock" && (
                 <ConditionalWorkflowBanner

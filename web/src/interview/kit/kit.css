@@ -1203,6 +1203,13 @@
     color var(--cp-dur-fast) var(--cp-ease-out);
 }
 
+@media (pointer: coarse) {
+  .interview-app .cp-dialog-header button.cp-dialog-close {
+    flex: 0 0 44px;
+    height: 44px;
+  }
+}
+
 .interview-app button.cp-dialog-close:not(:disabled):hover {
   background: var(--cp-bg-hover);
   color: var(--cp-text-primary);
