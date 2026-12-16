@@ -386,6 +386,7 @@ async def _run_live_exam_task(
                         config=interview_cfg,
                         model_name=model_name,
                         expected_formats=expected_fmts,
+                        live_generation=True,
                     )
                     if outcome.repairs_applied:
                         diag_repairs_applied.extend(outcome.repairs_applied)

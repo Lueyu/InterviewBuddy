@@ -334,6 +334,59 @@ async def test_async_live_exam_streams_safe_progress_and_persists_exam(
 
 
 @pytest.mark.asyncio
+async def test_repair_an_empty_ide_without_replacing_an_accepted_question(
+    test_workspace, session_override, monkeypatch
+):
+    from app.domains.assessment.exams import LIVE_EXAM_FORMAT_EXAMPLES
+
+    calls = []
+    code = LIVE_EXAM_FORMAT_EXAMPLES["code"]
+    valid = _valid_open(1)
+
+    async def effective():
+        return _fake_cfg()
+
+    async def complete(messages, **kwargs):
+        request = json.loads(messages[-1]["content"])
+        calls.append(request)
+        if len(calls) == 1:
+            items = [valid, dict(code, code_snippet=code["starter_code"], starter_code=None)]
+        else:
+            items = [code]
+        raw = json.dumps({"questions": items}, ensure_ascii=False)
+        if kwargs.get("on_content"):
+            await kwargs["on_content"](raw)
+        return LLMCallResult(ok=True, content=raw, usage={"prompt_tokens": 150, "completion_tokens": 300})
+
+    monkeypatch.setattr(llm_adapter, "_effective", effective)
+    monkeypatch.setattr(llm_adapter, "complete", complete)
+    async with _client(test_workspace) as http:
+        response = await http.post("tasks/live-exam", json={
+            "question_count": 2,
+            "duration_minutes": 25,
+            "idempotency_key": uuid4().hex,
+            "interview_agent": {
+                "mode": "test", "source": "ai_live", "topic": "并发控制",
+                "question_mix": {"open": 1, "code": 1},
+            },
+        })
+        task = response.raise_for_status().json()["id"]
+        bg = live_exam_tasks._ACTIVE_TASKS.get(task)
+        if bg is not None:
+            await asyncio.wait_for(bg, timeout=10.0)
+        detail = (await http.get(f"tasks/{task}")).raise_for_status().json()
+        assert detail["status"] == "completed" and detail["retry_round"] == 1
+        assert len(calls) == 2 and calls[1]["question_mix"] == {"code": 1}
+        assert calls[1]["avoid_duplicate_titles"] == [valid["title"]]
+        assert "starter_code" in " ".join(calls[1]["previous_validation_issues_to_fix"])
+        exam = (await http.get(f"exams/{detail['result_exam_id']}")).raise_for_status().json()
+        by_title = {q["title"]: q for q in exam["questions"]}
+        assert set(by_title) == {valid["title"], code["title"]}
+        assert by_title[code["title"]]["starter_code"] == code["starter_code"]
+        assert by_title[code["title"]]["code_snippet"] == code["code_snippet"]
+
+
+@pytest.mark.asyncio
 async def test_partial_success_auto_recovery_retains_valid_and_regenerates_missing(
     db_session, test_workspace, session_override, monkeypatch
 ):

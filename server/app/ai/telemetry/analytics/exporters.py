@@ -356,6 +356,7 @@ async def export_single_diagnostic(
             "    normalized, repairs = normalize_live_question_item(raw_item)\n"
             "    outcome = validate_and_build_live_question_detailed(\n"
             "        raw_item,\n"
+            "        live_generation=True,\n"
             "        workspace_id=1,\n"
             "        skill=skill,\n"
             "        config=cfg,\n"

@@ -11,6 +11,7 @@ from pydantic import ValidationError
 
 from app.domains.assessment.exams.normalizer import normalize_live_question_item
 from app.domains.assessment.exams.schemas import (
+    GeneratedExamQuestion,
     InterviewExamConfig,
     LiveExamQuestionSchema,
     QuestionFormat,
@@ -156,15 +157,15 @@ def validate_and_build_live_question_detailed(
     config: InterviewExamConfig,
     model_name: str | None,
     expected_formats: list[QuestionFormat] | None = None,
+    live_generation: bool = False,
 ) -> LiveValidationOutcome:
     """Normalize and validate a single AI-generated item with structured field diagnostics."""
     repairs: list[str] = []
     try:
-        if isinstance(raw_item, LiveExamQuestionSchema):
-            item = raw_item
-        else:
-            normalized, repairs = normalize_live_question_item(raw_item, expected_formats=expected_formats)
-            item = LiveExamQuestionSchema.model_validate(normalized)
+        schema = GeneratedExamQuestion if live_generation else LiveExamQuestionSchema
+        if not isinstance(raw_item, LiveExamQuestionSchema):
+            raw_item, repairs = normalize_live_question_item(raw_item, expected_formats=expected_formats)
+        item = schema.model_validate(raw_item)
         q = _build_question_from_live_item(
             item,
             workspace_id=workspace_id,
@@ -227,4 +228,3 @@ def validate_and_build_live_question(
         model_name=model_name,
     )
     return outcome.question, outcome.error_message
-
