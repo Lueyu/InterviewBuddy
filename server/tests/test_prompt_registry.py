@@ -166,7 +166,7 @@ def test_auto_recognition_across_production_bundles():
         tools=TEACHING_VISUAL_TOOLS,
     )
     assert fp_tools_only.bundle_id == "study_chat.visual_tools"
-    assert fp_tools_only.bundle_version == "interviewbuddy-visual-tools-v4"
+    assert fp_tools_only.bundle_version == "interviewbuddy-visual-tools-v5"
     assert fp_tools_only.prompt_sha256 is None
     assert fp_tools_only.tool_schema_sha256 == tools_schema_sha256(TEACHING_VISUAL_TOOLS)
 
@@ -175,7 +175,7 @@ def test_auto_recognition_across_production_bundles():
         tools=TEACHING_VISUAL_TOOLS,
     )
     assert fp_tools_custom.bundle_id == "study_chat.visual_tools"
-    assert fp_tools_custom.bundle_version == "interviewbuddy-visual-tools-v4"
+    assert fp_tools_custom.bundle_version == "interviewbuddy-visual-tools-v5"
     assert fp_tools_custom.tool_schema_sha256 == tools_schema_sha256(TEACHING_VISUAL_TOOLS)
 
     # 4. study_chat dynamic composite system prompt (zh-CN & en, with visual tools)

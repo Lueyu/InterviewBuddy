@@ -11,7 +11,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_valida
 from app.platform.i18n.core import Locale
 
 
-TOOL_SCHEMAS_VERSION = "interviewbuddy-visual-tools-v4"
+TOOL_SCHEMAS_VERSION = "interviewbuddy-visual-tools-v5"
 MAX_VISUAL_BLOCKS = 11
 
 _BLANK_RE = re.compile(r"\{\{\s*blank_(\d+)\s*\}\}")

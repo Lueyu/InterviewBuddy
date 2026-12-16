@@ -341,7 +341,7 @@ def register_default_prompts(registry: PromptRegistry) -> PromptRegistry:
         ),
         PromptBundleSpec(
             bundle_id="study_chat.visual_tools",
-            bundle_version="interviewbuddy-visual-tools-v4",
+            bundle_version="interviewbuddy-visual-tools-v5",
             category="tool_schema",
             description="11 declarative visual teaching tool OpenAI function schemas and guidance.",
             eval_gates=("auto_quality",),
@@ -350,7 +350,7 @@ def register_default_prompts(registry: PromptRegistry) -> PromptRegistry:
         ),
         PromptBundleSpec(
             bundle_id="study_chat.agent_tools",
-            bundle_version="interviewbuddy-agent-tools-v5",
+            bundle_version="interviewbuddy-agent-tools-v6",
             category="tool_schema",
             description="Study chat native tool suite combining visual cards and bounded ReAct workspace evidence tools.",
             eval_gates=("auto_quality",),

@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "bundle_count": 24,
-  "manifest_sha256": "1db2bde2aba448bf085148802aa12d517c0bc7625290ebc795082719442089f3",
+  "manifest_sha256": "dbd83d3027dd772b1c9a3706b76921cb40c241a213bf7d7f2c5e0b92fb82bc33",
   "bundles": [
     {
       "bundle_id": "answer.reference_gen",
@@ -316,18 +316,18 @@
     },
     {
       "bundle_id": "study_chat.agent_tools",
-      "bundle_version": "interviewbuddy-agent-tools-v5",
+      "bundle_version": "interviewbuddy-agent-tools-v6",
       "category": "tool_schema",
       "description": "Study chat native tool suite combining visual cards and bounded ReAct workspace evidence tools.",
       "eval_gates": [
         "auto_quality"
       ],
-      "bundle_sha256": "52ca8b58d5e439aebb00c5661345f04a2ceca8c542f3dbb50d627ded4c78bfa4",
+      "bundle_sha256": "84e16e6d305e064e01d5e46f084d641a7a3987c9948537610181e2e861d5de61",
       "prompt_hashes": {
         "en": "0dff90a5b362549c4ea8578b0f39c392941e7355feb11b718c0539caee90324d",
         "zh-CN": "f43bbd65ae5fdf89d9f58ac1fb95ddf8c04b1a08efd9c6b13ca117eee845487b"
       },
-      "tool_schema_sha256": "a231435af6dcd5017c000e1a8d8098821522c3bebb5169b89b78127b366444fb"
+      "tool_schema_sha256": "4f62cc06eded490cf56672b7f7ed2908e89c7ae36b1a6789d0aa3376ec5342e7"
     },
     {
       "bundle_id": "study_chat.intent_router",
@@ -453,18 +453,18 @@
     },
     {
       "bundle_id": "study_chat.visual_tools",
-      "bundle_version": "interviewbuddy-visual-tools-v4",
+      "bundle_version": "interviewbuddy-visual-tools-v5",
       "category": "tool_schema",
       "description": "11 declarative visual teaching tool OpenAI function schemas and guidance.",
       "eval_gates": [
         "auto_quality"
       ],
-      "bundle_sha256": "ec2bbe9d06d83b4e10ee1a87c1e7a4f772778428a55b84690f77dd0271a3bc5a",
+      "bundle_sha256": "b497cf87aaeb55ba1d8d28020a92a62265503eeb045c0f31d42bc744388c5bd8",
       "prompt_hashes": {
         "en": "284575698a2ba2b50d33b5e1dddb41b97ce1d17bcc781b3f31727327df487083",
         "zh-CN": "fdef2e0d54af5ddedb26a382241a1ef73ea092571a1c9649b2255a78eb126451"
       },
-      "tool_schema_sha256": "f0359c06b40e0ff39c4231c2c27c405d94808126794355319b06ba607a957bf1"
+      "tool_schema_sha256": "8a8dbc67992d7c1beb83fa5edb2927ef07aaed5e24de0468c794701091b27c34"
     },
     {
       "bundle_id": "study_notes.summarize",
