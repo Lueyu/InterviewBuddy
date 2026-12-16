@@ -1,20 +1,23 @@
 import { useState } from "react";
-import {
-  runtimeApi,
-  type ArchiveSessionsPayload,
-  type StorageQuotaPayload,
-} from "../../api/runtime";
+import { runtimeApi, type ArchiveSessionsPayload } from "../../api/runtime";
+import { useLocale } from "../../i18n";
 import { useAppQuery, useOptionalQueryClient } from "../../query/client";
 import { queryKeys, storageQuotaQuery } from "../../query/keys";
+import { notifyHistory } from "../chat/useConversation";
+import { Icon } from "../kit/Icon";
+import { ConfirmDialog } from "../kit/MotionFeedback";
+import { TactileButton } from "../kit/TactileControls";
 
-const CATEGORY_LABELS: ReadonlyArray<{ key: string; label: string }> = [
-  { key: "knowledge_documents", label: "资料文档" },
-  { key: "search_chunks", label: "索引分块与向量" },
-  { key: "study_messages", label: "对话原始消息" },
-  { key: "memories", label: "长期记忆（永久）" },
-  { key: "podcasts", label: "播客讲稿与配置" },
-  { key: "projects", label: "项目分析档案" },
-];
+const CATEGORY_LABELS = [
+  ["knowledge_documents", "资料文档", "Documents"],
+  ["search_chunks", "索引分块与向量", "Search chunks and vectors"],
+  ["study_messages", "对话原始消息", "Chat messages"],
+  ["memories", "长期记忆", "Long-term memory"],
+  ["podcasts", "播客讲稿与配置", "Podcast scripts and settings"],
+  ["projects", "项目分析档案", "Project reports"],
+] as const;
+
+const KEEP_RECENT = 5;
 
 function formatBytes(bytes: number): string {
   const safe = Math.max(0, Number(bytes) || 0);
@@ -24,160 +27,128 @@ function formatBytes(bytes: number): string {
 }
 
 export function StorageQuotaCard() {
-  const queryClient = useOptionalQueryClient();
-  const quotaQuery = useAppQuery(storageQuotaQuery());
-  const [quotaOverride, setQuotaOverride] = useState<StorageQuotaPayload | null>(null);
-  const quota = quotaOverride ?? quotaQuery.data ?? null;
-  const loading = quotaQuery.isPending && !quota;
+  const en = useLocale() === "en";
+  const text = (zh: string, english: string) => en ? english : zh;
+  const client = useOptionalQueryClient();
+  const query = useAppQuery(storageQuotaQuery());
+  const quota = query.data;
+  const [confirming, setConfirming] = useState(false);
   const [archiving, setArchiving] = useState(false);
-  const [archiveResult, setArchiveResult] = useState<ArchiveSessionsPayload | null>(null);
-  const [actionError, setActionError] = useState<string | null>(null);
-  const error =
-    actionError ??
-    (quotaQuery.error
-      ? quotaQuery.error instanceof Error
-        ? quotaQuery.error.message
-        : "无法获取账号存储配额"
-      : null);
+  const [result, setResult] = useState<ArchiveSessionsPayload | null>(null);
+  const [error, setError] = useState("");
 
-  const loadQuota = async () => {
-    setActionError(null);
-    setQuotaOverride(null);
-    await quotaQuery.refetch();
-  };
-
-  const handleArchive = async () => {
+  const archive = async () => {
+    setConfirming(false);
+    if (!quota || archiving) return;
     setArchiving(true);
-    setActionError(null);
+    setError("");
+    setResult(null);
     try {
-      const res = await runtimeApi.archiveSessions(2);
-      setArchiveResult(res);
-      if (res.quota) {
-        if (queryClient) {
-          queryClient.setQueryData(queryKeys.storageQuota(), res.quota);
-          setQuotaOverride(null);
-        } else {
-          setQuotaOverride(res.quota);
-        }
-      } else {
-        await loadQuota();
+      const res = await runtimeApi.archiveSessions(KEEP_RECENT);
+      setResult(res);
+      if (res.deleted_messages_count) {
+        // Chat renders cached messages synchronously, even when stale.
+        client?.removeQueries({ queryKey: ["study", "session"] });
+        notifyHistory();
       }
+      if (client && res.quota) client.setQueryData(queryKeys.storageQuota(), res.quota);
+      else await query.refetch();
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : "归档旧会话失败");
+      setError(err instanceof Error ? err.message : text("归档旧会话失败", "Could not archive chats."));
     } finally {
       setArchiving(false);
     }
   };
 
-  const quotaMb = quota?.quota_bytes ? Math.round(quota.quota_bytes / (1024 * 1024)) : null;
-  const pct = quota ? Math.min(100, Math.max(0, Math.round(quota.usage_pct || 0))) : 0;
-
+  const pct = Math.min(100, Math.max(0, quota?.usage_pct ?? 0));
+  const limit = quota?.quota_bytes;
+  const usage = quota ? formatBytes(quota.used_bytes) : "";
   return (
-    <section
-      className="ia-settings-card cp-storage-quota-card"
-      data-testid="storage-quota-card"
-      style={{
-        padding: "16px 18px",
-        borderRadius: "12px",
-        border: "1px solid var(--cp-border-default, rgba(148, 163, 184, 0.24))",
-        background: "var(--cp-bg-surface, transparent)",
-        display: "flex",
-        flexDirection: "column",
-        gap: "12px",
-      }}
-    >
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: "12px" }}>
-        <div>
-          <h3 style={{ margin: 0, fontSize: "15px", fontWeight: 700 }}>存储配额与会话归档</h3>
-          <p style={{ margin: "4px 0 0", fontSize: "12px", opacity: 0.75 }}>
-            {quota
-              ? quotaMb !== null
-                ? `当前已用 ${formatBytes(quota.used_bytes)} / ${quotaMb} MB（${pct}%）`
-                : `本地模式不限配额 · 当前已用 ${formatBytes(quota.used_bytes)}`
-              : loading
-                ? "正在读取存储占用..."
-                : "暂无配额数据"}
+    <section className="ia-settings-card cp-storage-quota-card" data-testid="storage-quota-card">
+      <header>
+        <span className="ia-settings-icon" aria-hidden="true"><Icon name="memory" /></span>
+        <div className="ia-settings-card-title">
+          <h2>{text("存储配额与会话归档", "Storage and chat history")}</h2>
+          <p>
+            {!quota
+              ? query.isPending ? text("正在读取存储占用…", "Checking usage…") : text("暂无配额数据", "Usage unavailable")
+              : limit == null
+                ? text(`已用 ${usage} · 不限配额`, `${usage} used · No limit`)
+                : text(
+                    `已用 ${usage} / ${formatBytes(limit)}（${pct}%）`,
+                    `${usage} of ${formatBytes(limit)} used (${pct}%)`,
+                  )}
           </p>
         </div>
-        <button
-          type="button"
-          className="ia-btn-secondary"
-          disabled={loading || archiving}
-          onClick={handleArchive}
+        <TactileButton
+          variant="secondary"
+          data-testid="archive-older-chats"
+          disabled={!quota || archiving}
+          onClick={() => setConfirming(true)}
         >
-          {archiving ? "归档中..." : "归档旧会话原始消息"}
-        </button>
-      </div>
+          {archiving ? text("归档中…", "Archiving…") : text("归档旧会话…", "Archive older chats…")}
+        </TactileButton>
+      </header>
 
-      {quota && quotaMb !== null && (
+      {quota && limit != null && (
         <div
-          aria-label="存储使用进度"
-          style={{
-            height: "8px",
-            borderRadius: "999px",
-            background: "rgba(148, 163, 184, 0.2)",
-            overflow: "hidden",
-          }}
+          className="cp-storage-meter"
+          role="progressbar"
+          aria-label={text("存储使用进度", "Storage used")}
+          aria-valuenow={pct}
+          aria-valuemin={0}
+          aria-valuemax={100}
         >
-          <div
-            style={{
-              width: `${pct}%`,
-              height: "100%",
-              background: quota.exceeded
-                ? "var(--cp-danger, #ef4444)"
-                : pct >= 80
-                  ? "var(--cp-warning, #f59e0b)"
-                  : "var(--cp-accent, #2563eb)",
-              transition: "width 160ms ease",
-            }}
-          />
+          <div style={{
+            width: `${pct}%`,
+            background: quota.exceeded ? "var(--cp-status-gap-fg)"
+              : pct >= 80 ? "var(--cp-status-partial-fg)" : "var(--cp-accent-solid)",
+          }} />
         </div>
       )}
 
       {quota?.breakdown && (
-        <div
-          style={{
-            display: "grid",
-            gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))",
-            gap: "8px",
-            fontSize: "12px",
-          }}
-        >
-          {CATEGORY_LABELS.map(({ key, label }) => (
-            <div
-              key={key}
-              style={{
-                display: "flex",
-                justifyContent: "space-between",
-                padding: "6px 10px",
-                borderRadius: "8px",
-                border: "1px solid var(--cp-border-subtle, rgba(148, 163, 184, 0.16))",
-              }}
-            >
-              <span>{label}</span>
-              <strong>{formatBytes(quota.breakdown[key] ?? 0)}</strong>
+        <dl className="cp-storage-breakdown">
+          {CATEGORY_LABELS.map(([key, zh, english]) => (
+            <div key={key}>
+              <dt>{text(zh, english)}</dt>
+              <dd>{formatBytes(quota.breakdown[key] ?? 0)}</dd>
             </div>
           ))}
-        </div>
+        </dl>
       )}
 
-      {archiveResult && (
-        <div style={{ fontSize: "12px", color: "var(--cp-success, #16a34a)" }} role="status">
-          已归档 {archiveResult.archived_sessions_count} 个旧会话（清理 {archiveResult.deleted_messages_count} 条原始消息，释放 {formatBytes(archiveResult.freed_bytes)}），已保留 {archiveResult.preserved_memories_count} 条长期记忆与 {archiveResult.preserved_summaries_count} 份会话摘要。
-        </div>
+      {result && (
+        <p role="status">
+          {result.archived_sessions_count === 0
+            ? text("当前没有可归档的旧会话。", "No older chats to archive right now.")
+            : text(
+                `已归档 ${result.archived_sessions_count} 个旧会话，删除 ${result.deleted_messages_count} 条原始消息（${formatBytes(result.freed_bytes)}）。保留 ${result.preserved_memories_count} 条长期记忆和 ${result.preserved_summaries_count} 份会话摘要。`,
+                `Archived ${result.archived_sessions_count} chats and removed ${result.deleted_messages_count} messages (${formatBytes(result.freed_bytes)}). Memories kept: ${result.preserved_memories_count}. Summaries kept: ${result.preserved_summaries_count}.`,
+              )}
+        </p>
       )}
+      {quota?.exceeded && <p role="alert">{text(
+        "存储已超额。可在资料库删除不再需要的文件，或归档旧会话。",
+        "Over quota. Remove unused files from your library or archive older chats.",
+      )}</p>}
+      {error && <p role="alert">{error}</p>}
+      {query.isError && <p role="alert">{text("无法读取存储占用，请刷新重试。", "Could not load storage usage. Refresh to retry.")}</p>}
 
-      {quota?.exceeded && (
-        <div style={{ fontSize: "12px", color: "var(--cp-danger, #ef4444)" }} role="alert">
-          已达到 300 MB 配额上限，建议删除大文档、改用“本地资料集合”原地索引，或点击上方归档旧会话消息。
-        </div>
-      )}
-
-      {error && (
-        <div style={{ fontSize: "12px", color: "var(--cp-danger, #ef4444)" }} role="alert">
-          {error}
-        </div>
-      )}
+      <ConfirmDialog
+        open={confirming}
+        danger
+        title={text("归档旧会话并删除原文？", "Archive chats and delete original messages?")}
+        description={text(
+          `保留最近更新的 ${KEEP_RECENT} 个可见会话。更早的会话将保留摘要，删除原始消息，无法撤销。长期记忆不变。正在生成回复的会话会跳过。`,
+          `Your ${KEEP_RECENT} most recently updated visible chats stay intact. Older chats keep summaries, but their original messages are permanently deleted. Memories are kept. Chats generating replies are skipped.`,
+        )}
+        confirmLabel={text("确认归档并删除原文", "Archive and delete messages")}
+        cancelLabel={text("取消", "Cancel")}
+        closeLabel={text("关闭", "Close")}
+        onCancel={() => setConfirming(false)}
+        onConfirm={() => void archive()}
+      />
     </section>
   );
 }

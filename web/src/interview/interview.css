@@ -1909,6 +1909,55 @@
   font-weight: 500;
 }
 
+.ia-settings-card.cp-storage-quota-card {
+  gap: 12px;
+  font-size: 13px;
+}
+.cp-storage-quota-card > header {
+  flex-wrap: wrap;
+  align-items: center;
+}
+.cp-storage-quota-card .ia-settings-card-title {
+  flex: 1 1 11rem;
+}
+.cp-storage-quota-card > [role="alert"] {
+  color: var(--cp-status-gap-fg);
+}
+.cp-storage-quota-card > [role="status"] {
+  color: var(--cp-status-pass-fg);
+}
+.cp-storage-meter {
+  height: 6px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: var(--cp-bg-subtle);
+}
+.cp-storage-meter > div {
+  height: 100%;
+}
+.cp-storage-breakdown {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, max(12rem, 30%)), 1fr));
+  gap: 6px 18px;
+  margin: 0;
+  font-size: 12.5px;
+}
+.cp-storage-breakdown > div {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+}
+.cp-storage-breakdown dt {
+  color: var(--cp-text-secondary);
+}
+.cp-storage-breakdown dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+  font-weight: 500;
+}
+
 .ia-settings-form {
   display: grid;
   gap: 12px;
