@@ -124,8 +124,9 @@ def interrupt_content(row):
     return row.content
 
 
-def lease_deadline():
-    return datetime.now(timezone.utc) + timedelta(seconds=_pkg().GENERATION_LEASE_SECONDS)
+def lease_deadline(at: datetime | None = None):
+    """Persisted leases must use the same database clock as the generation worker."""
+    return (at or datetime.now(timezone.utc)) + timedelta(seconds=_pkg().GENERATION_LEASE_SECONDS)
 
 
 def expired_reply_error():
@@ -287,4 +288,3 @@ async def branch_history(session, reply):
             break
         history.append(previous)
     return history
-

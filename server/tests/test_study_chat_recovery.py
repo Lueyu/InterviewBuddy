@@ -1,6 +1,6 @@
 """Recovery and attempt fencing for a committed study turn."""
 import asyncio
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 import pytest
 from fastapi import BackgroundTasks
@@ -115,3 +115,30 @@ async def test_stalled_generation_cannot_renew_past_its_timeout_and_cleanup_wind
         await asyncio.wait_for(generation, timeout=5)
 
 pytestmark = pytest.mark.usefixtures("mock_private_billing")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("skew", [-300, 300])
+async def test_initial_and_retry_leases_use_the_database_clock(db_session, test_workspace, monkeypatch, skew):
+    from app.api.v1 import study_chat_accept
+    from app.domains.study.chat import channels
+
+    class HostTime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime.now(tz) + timedelta(seconds=skew)
+
+    monkeypatch.setattr(channels, "datetime", HostTime)
+    monkeypatch.setattr(study_chat_accept, "datetime", HostTime)
+    sid = (await api.create(api.StartSession(), db_session, test_workspace))["id"]
+    tasks = BackgroundTasks()
+    ticket = await api.send(sid, api.NewMessage(request_id="clock-shift", content="解释事务"),
+                            tasks, db_session, test_workspace)
+    rid = ticket["assistant_message_id"]
+    assert len(tasks.tasks) == 1
+    assert timedelta(0) < await lease_remaining(db_session, rid) <= timedelta(seconds=30)
+    await api.interrupt(sid, rid, db_session, test_workspace)
+    retry = BackgroundTasks()
+    receipt = await api.retry(sid, rid, retry, db_session, test_workspace)
+    assert receipt["attempt"] == 2 and len(retry.tasks) == 1
+    assert timedelta(0) < await lease_remaining(db_session, rid) <= timedelta(seconds=30)

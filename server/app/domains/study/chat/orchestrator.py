@@ -1,34 +1,27 @@
-"""伴学双轨制生成主控：模型档位选择、工具拒绝降级、D6 缩容重试、产物修复与并发准入。"""
+"""伴学双轨制生成主控：模型档位选择、工具拒绝降级、D6 缩容重试与产物修复。"""
 from __future__ import annotations
-import asyncio
 import logging
 import sys
 import time
-from contextlib import suppress
-from datetime import datetime, timedelta, timezone
-
-from sqlalchemy import func, select
-from sqlalchemy.exc import SQLAlchemyError
 
 from app.platform.i18n.generation import generation_message
 from app.platform.i18n.core import Locale
 from app.platform.i18n.core import message as localized_message
-from app.models.study_chat import StudyMessage
-from app.ai.telemetry.http_middleware import bind_correlation_context, current_correlation_id, current_trace_id
+from app.ai.telemetry.http_middleware import current_correlation_id
 from app.platform.errors import build_error_object, classify_llm_error
 from app.ai.llm.adapter import LLMCallResult, is_context_length_result
 from app.ai.llm.stream import strip_dsml_markup
-from app.domains.study.chat.capacity import generation_event
+from app.domains.study.chat.generation_lifecycle import (
+    _keep_generation_lease as _keep_generation_lease,
+    generate_reply as generate_reply,
+)
 from app.domains.study.routing_policy import transient_failure, tutoring_profiles
-from app.domains.study.chat.channels import _messages_tokens, execution_slots, fit_messages
+from app.domains.study.chat.channels import _messages_tokens, fit_messages
 from app.domains.study.chat.prompt_composer import attempt_deadline, resolve_turn_tool_gating
 from app.domains.study.chat.tool_fit import attach_prompt_debug, fit_candidate_with_tools, new_fit_meta
 from app.domains.study.chat.streaming import execute_study_react_turn, record_call_telemetry, run_stream_attempt
 from app.domains.study.chat.visual_dedup import (
-    _VISUAL_PRIORITY,
     _dedup_and_order_blocks,
-    _normalize_block_title,
-    _recover_block_summary_prose,
     assemble_study_blocks_and_prose,
     filter_non_visual_tools,
 )
@@ -466,85 +459,4 @@ async def _generate(turn, settings, deadline, trace, save, fail, language: Local
         await save("failed", status="failed", content=fail_content,
                    error=err_obj["message"], expires_at=None)
         return
-
-
-async def _keep_generation_lease(message_id: int, attempt: int, stop_at: float):
-    """Renew only this attempt, including when the provider is quiet."""
-    while (started := time.monotonic()) < stop_at:
-        remaining = stop_at - started
-        extension = timedelta(seconds=min(remaining, _pkg().GENERATION_LEASE_SECONDS))
-        try:
-            async with asyncio.timeout(min(remaining, _pkg().GENERATION_HEARTBEAT_SECONDS)):
-                if not await _pkg().publish(message_id, attempt, expires_at=func.statement_timestamp() + extension):
-                    return
-        except (SQLAlchemyError, TimeoutError) as exc:
-            logging.getLogger(__name__).warning(
-                "study lease renewal failed for message %s attempt %s (%s)", message_id, attempt, type(exc).__name__)
-        await asyncio.sleep(max(0, started + _pkg().GENERATION_HEARTBEAT_SECONDS - time.monotonic()))
-
-
-async def generate_reply(
-    message_id: int,
-    attempt: int,
-    *,
-    submitted_at=None,
-    accepted_at=None,
-    correlation_id: str | None = None,
-    trace_id: str | None = None,
-):
-    current_task = asyncio.current_task()
-    if current_task is not None:
-        _pkg()._ACTIVE_GENERATIONS.add(current_task)
-    try:
-        async with _pkg().SessionLocal() as session:
-            reply = await session.scalar(select(StudyMessage).where(
-                StudyMessage.id == message_id, StudyMessage.attempt == attempt,
-                StudyMessage.status == "generating", StudyMessage.expires_at > func.clock_timestamp(),
-            ))
-        if reply is None:
-            return
-        saved_trace = (reply.coach or {}).get("trace") or {}
-        resolved_corr = correlation_id or saved_trace.get("correlation_id") or current_correlation_id()
-        resolved_trace = trace_id if trace_id is not None else (saved_trace.get("trace_id") or current_trace_id())
-        with bind_correlation_context(resolved_corr, resolved_trace):
-            slots = execution_slots()
-            remaining = (reply.expires_at - datetime.now(timezone.utc)).total_seconds()
-            try:
-                settings = _pkg().get_settings()
-                if _pkg()._WAITING_GENERATIONS >= settings.study_generation_global_limit:
-                    raise TimeoutError
-                _pkg()._WAITING_GENERATIONS += 1
-                try:
-                    await asyncio.wait_for(slots.acquire(), min(settings.study_generation_wait_seconds, max(0, remaining)))
-                finally:
-                    _pkg()._WAITING_GENERATIONS -= 1
-            except (TimeoutError, asyncio.CancelledError) as exc:
-                coach = {**reply.coach, "trace": dict((reply.coach or {}).get("trace") or {})}
-                cancelled = isinstance(exc, asyncio.CancelledError)
-                trace = coach["trace"]
-                trace.update(stage="interrupted" if cancelled else "failed", error_kind="cancelled" if cancelled else "capacity")
-                generation_event(trace, "cancelled" if cancelled else "failed", attempt)
-                with suppress(Exception):
-                    async with asyncio.timeout(2):
-                        await _pkg().publish(
-                            message_id,
-                            attempt,
-                            coach=coach,
-                            status="interrupted" if cancelled else "failed",
-                            expires_at=None,
-                            error=localized_message(
-                                "study.error.interrupted" if cancelled else "study.error.failed",
-                                coach.get("response_language", "zh-CN"),
-                            ),
-                        )
-                if cancelled:
-                    raise
-                return
-            try:
-                await _pkg()._execute_reply(message_id, attempt, submitted_at=submitted_at, accepted_at=accepted_at)
-            finally:
-                slots.release()
-    finally:
-        if current_task is not None:
-            _pkg()._ACTIVE_GENERATIONS.discard(current_task)
 

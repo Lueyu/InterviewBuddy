@@ -98,6 +98,7 @@ def is_writeback_fenced(
     *,
     expected_attempt: int,
     expected_version: int,
+    checked_at: datetime,
 ) -> bool:
     """Return True if reply was cancelled, superseded by a newer attempt/version, completed, or expired."""
     if reply is None:
@@ -111,7 +112,7 @@ def is_writeback_fenced(
         return True
     if int(coach.get("accept_version") or 0) != expected_version:
         return True
-    if reply.expires_at is not None and reply.expires_at <= datetime.now(timezone.utc):
+    if reply.expires_at is not None and reply.expires_at <= checked_at:
         return True
     return False
 
@@ -477,7 +478,7 @@ async def accept_turn_short_tx(
         project_id=project_id,
         request_id=body.request_id,
         status="generating",
-        expires_at=lease_deadline(),
+        expires_at=lease_deadline(await session.scalar(select(func.clock_timestamp()))),
         coach=coach,
     )
     session.add(reply)
@@ -635,6 +636,7 @@ async def finalize_turn_materials_tx(
         reply,
         expected_attempt=plan.attempt,
         expected_version=plan.accept_version,
+        checked_at=await session.scalar(select(func.clock_timestamp())),
     ):
         await session.commit()
         if reply is None:
@@ -750,6 +752,7 @@ async def fail_turn_on_prep_error_tx(
                 reply,
                 expected_attempt=plan.attempt,
                 expected_version=plan.accept_version,
+                checked_at=await cleanup_session.scalar(select(func.clock_timestamp())),
             ):
                 assert reply is not None
                 coach = dict(reply.coach or {})

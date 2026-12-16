@@ -996,7 +996,7 @@ async def retry(
     generation_event(reply.coach["trace"], "retry", reply.attempt)
     generation_event(reply.coach["trace"], "accepted", reply.attempt)
     reply.status, reply.content, reply.error, reply.model = "generating", "", None, None
-    reply.expires_at = lease_deadline()
+    reply.expires_at = lease_deadline(await session.scalar(select(func.clock_timestamp())))
     row.updated_at = datetime.now(timezone.utc)
     tasks.add_task(
         generate_reply,
@@ -1591,7 +1591,7 @@ async def import_chat_materials(
         project_id=(row.context or {}).get("project_id"),
         request_id=req_id,
         status="generating",
-        expires_at=lease_deadline(),
+        expires_at=lease_deadline(await session.scalar(select(func.clock_timestamp()))),
         coach=coach,
     )
     session.add(reply)
