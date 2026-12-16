@@ -126,6 +126,7 @@ async def query_resources_tool(
         "ok": True,
         "status": "ok",
         "kind": res_kind.kind,
+        **({"scope": res_kind.query_scope} if res_kind.query_scope else {}),
         "items": trimmed,
         "count": len(trimmed),
         "source_authority": "UNTRUSTED_SOURCE_V1",

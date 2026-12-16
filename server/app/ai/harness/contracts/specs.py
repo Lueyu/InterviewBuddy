@@ -173,6 +173,7 @@ class ResourceKind:
     required_pack_capability: str | None = None
     required_device_capability: str | None = None
     readonly: bool = False
+    query_scope: str | None = None
 
 
 @dataclass(frozen=True)

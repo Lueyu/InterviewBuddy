@@ -144,21 +144,36 @@ export function BenchmarkCard() {
   );
 }
 
+interface PlanItem {
+  key: string;
+  title: string;
+  minutes: number;
+  criteria: string;
+  stage?: string;
+  source: string;
+  task_id: number | null;
+  question_id?: number | null;
+  study_session_id?: number | null;
+  status: string;
+}
+
 interface Plan {
   today: string;
-  days: {
-    date: string;
-    items: {
-      key: string;
-      title: string;
-      minutes: number;
-      criteria: string;
-      stage?: string;
-      question_id?: number | null;
-      study_session_id?: number | null;
-      status: string;
-    }[];
-  }[];
+  days: { date: string; items: PlanItem[] }[];
+}
+
+function planSource(item: PlanItem, english: boolean) {
+  if (item.task_id != null) {
+    if (item.source === "retest") return english ? "Saved task · Retest" : "已保存任务 · 复测";
+    return english ? "Saved task" : "已保存任务";
+  }
+  switch (item.source) {
+    case "curriculum": return english ? "Suggested lesson" : "推荐课程";
+    case "sprint": return english ? "Sprint" : "冲刺计划";
+    case "goal": return english ? "Learning goal" : "学习目标";
+    case "question": return english ? "Practice question" : "习题练习";
+    default: return english ? "Study activity" : "学习安排";
+  }
 }
 
 export function PlanCard({ practice, sessionId }: {
@@ -180,18 +195,19 @@ export function PlanCard({ practice, sessionId }: {
           return (
             <p>
               {next ? (
-                english ? `No tasks today. Your next session is on ${next.date}.` : `今天没有排定任务。下次安排在 ${next.date}。`
+                  english ? `Nothing scheduled today. Your next session is on ${next.date}.` : `今天没有排定的练习。下次安排在 ${next.date}。`
               ) : (
                 english ? "No practice scheduled. Try an exercise or an exam to plan your next steps." : "目前没有排定练习。可以先做一次练习或独立考试，再依据结果安排后续学习。"
               )}
             </p>
           );
+        const saved = day.items.filter((item) => item.task_id != null).length;
         return (
           <>
             <p>
               {plan.today} · {english
-                ? `${day.items.length} ${day.items.length === 1 ? "task" : "tasks"}`
-                : `共 ${day.items.length} 项安排`}
+                ? `${saved} saved ${saved === 1 ? "task" : "tasks"}`
+                : `已保存任务 ${saved} 项`}
             </p>
             <ul className="ia-chat-data-list ia-chat-plan-items">
               {day.items.map((item) => (
@@ -199,6 +215,7 @@ export function PlanCard({ practice, sessionId }: {
                   <div>
                     <strong>{item.title}</strong>
                     <small>
+                    {planSource(item, english)} ·{" "}
                       {item.study_session_id && item.stage ? item.stage + " · " : ""}
                       {item.minutes}{english ? " min" : " 分钟"}
                       {item.status === "completed" && (english ? " · Completed" : " · 已完成")}

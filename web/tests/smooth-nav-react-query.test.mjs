@@ -465,6 +465,49 @@ test("prefetchRoute enforces standard vs owner isolation and InterviewShell keep
   );
 });
 
+test("today's plan distinguishes saved tasks from course suggestions, goals and sprint blocks", async (t) => {
+  setupBrowserEnv(t);
+  const client = createAppQueryClient();
+  const practice = [];
+  const today = "2026-10-03";
+  const item = (key, source, task_id = null, status = "scheduled") =>
+    ({ key, title: key, source, task_id, status, minutes: 20, criteria: "" });
+  let items = [item("第一课", "curriculum")];
+  t.mock.method(api, "get", async () => ({
+    today, days: [{ date: today, items }, { date: "2026-10-04", items: [item("明日复测", "retest", 4)] }],
+  }));
+  let tree;
+  await act(async () => {
+    tree = create(h(MemoryRouter, null, h(AppQueryProvider, { scopeKey: "learner", client },
+      h(PlanCard, { practice: (title) => practice.push(title) }))));
+  });
+  t.after(async () => { await act(async () => tree.unmount()); client.clear(); });
+  const rendered = async () => {
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    return collectText(tree.toJSON());
+  };
+  const initial = await rendered();
+  assert.match(initial, /已保存任务 0 项/);
+  assert.match(initial, /推荐课程/);
+  assert.doesNotMatch(initial, /明日复测|共 1 项安排/);
+  await act(async () => tree.root.findByType("button").props.onClick());
+  assert.deepEqual(practice, ["第一课"]);
+
+  items = [...items, item("来自任务", "goal", 2), item("独立目标", "goal"),
+    item("笔试", "retest", 3, "completed"), item("模拟冲刺", "sprint")];
+  await act(async () => { window.dispatchEvent(new Event("interview-context-changed")); });
+  const mixed = await rendered();
+  assert.match(mixed, /已保存任务 2 项/);
+  assert.match(mixed, /来自任务.*已保存任务.*独立目标.*学习目标.*笔试.*复测.*已完成.*模拟冲刺.*冲刺计划/);
+  assert.equal(tree.root.findAllByType("button").length, 4);
+
+  items = [];
+  await act(async () => { window.dispatchEvent(new Event("interview-context-changed")); });
+  const empty = await rendered();
+  assert.match(empty, /下次安排在 2026-10-04/);
+  assert.doesNotMatch(empty, /推荐课程|已保存任务|明日复测/);
+});
+
 test("visible plan cards share a request and refresh after an approved change or undo", async (t) => {
   setupBrowserEnv(t);
   const client = createAppQueryClient();
