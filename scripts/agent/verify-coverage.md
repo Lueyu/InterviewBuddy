@@ -1,4 +1,4 @@
-# verify.ps1 coverage migration (2026-12-13)
+# verify.ps1 coverage migration (2026-12-15)
 
 All **35** previous required cases remain required. No CI files, gates, thresholds or assertions are disabled. Removed source files are replaced by tests against current components; genuine product failures stay failed. No artificial failing checks are created for retired DOM wrappers.
 
@@ -7,10 +7,10 @@ All **35** previous required cases remain required. No CI files, gates, threshol
 | Frozen question/rubric/answer controls grading | Existing `test_core_scoring.py::test_frozen_question_rubric_and_answer_control_scoring` |
 | Open question fails closed without a configured judge | Existing `test_open_question_fails_closed_without_model`; old `_and_warms_configuration` name was removed upstream. This tests no invented score, not obsolete cache warming |
 | Zero remains an observation but domain unknown; canonical deduplication; imports not mastery; failed breakdown not zero (4) | Existing same-named core scoring regressions |
-| Personal default/export scope, unknown vs zero, coverage wording, failed submission preservation, atomic revisions, explicit exam identity, concurrent request identity (8) | Existing same-named `core-loop.test.mjs` regressions |
+| Personal default/export scope, unknown vs zero, coverage wording, failed submission preservation, atomic revisions, explicit exam identity, concurrent request identity (8) | The eight named core-loop tests now include the live TwinOverviewTab. They expand unmeasured and real-zero domains, and distinguish independent observation counts from reliability in both languages |
 | Dashboard never substitutes demo on outage | Current `/chat` home, ChatWorkspace: personal pack request actually fails, neutral new-conversation view remains, no demo fetch/evidence |
 | Profile never substitutes demo on outage | Current `/twin`, TwinProfile: personal profile request fails, failure visible, fabricated default code-evidence advantage forbidden |
-| ProfileDetail never substitutes demo on outage | Current `/competency`, Competency: personal benchmark fails, error visible, no demo substitution |
+| ProfileDetail never substitutes demo on outage | Resolve the legacy /competency destination and request the current Twin profile with its capability details. Outage must not render a fabricated capability row or substitute demo data |
 | ExamCenter never substitutes demo on outage | Current `/exam`, ExamWorkspace: personal exam request fails, error visible, no invented graded questions |
 | DiagnosisReport never substitutes demo on outage | Current ExamReviewPane `/exam/93/report`: actual report request fails, error visible, no invented graded question |
 | Learning never substitutes demo on outage | Current `/chat/42`: actual saved study-session request fails, error visible, no demo substitution |
@@ -19,9 +19,9 @@ All **35** previous required cases remain required. No CI files, gates, threshol
 | Failed reference recording/read cannot reveal reference | Current Questions: actual reference toggle requests server detail; 503 response includes a secret reference sentinel; error visible, sentinel never rendered |
 | Practice entry does not prefetch reference; numeric identity stays server-owned | Current Questions `从题库抽题` link really navigates to current ExamWorkspace; no question-detail request. The old per-question numeric-ID button no longer exists. Companion PostgreSQL test `test_numeric_bank_practice_preserves_identity_without_reference_exposure` exercises numeric question creation, exact short code, forbids bank_detail invocation, checks no exposure event. These are separate frontend/server observations; not a claim that the old button still exists |
 | Successful reference explains independence impact | Current Questions renders returned reference plus explicit notice; bank_detail records exposure and commits **before** return, independence_snapshot excludes the question family from unassisted independent verification |
-| Mapping reads no answer and requires explicit approval; revocation names exact historical rubric version (2) | `retest-mapping-review.test.mjs` mounts current RetestMappingReview, exercises GET/PUT/DELETE, confirms no answer path, exact version on DELETE. Required unconditionally |
+| Mapping responses exclude the reference answer and require explicit approval. Revocation names the exact historical rubric version (2) | The retired RetestMappingReview component has no current UI. The two required Python cases in test_retest_mapping_contract.py exercise the real GET, PUT and DELETE handlers with an in-memory session double. The full server suite separately runs test_retest_mapping_review.py against isolated PostgreSQL, including cross-workspace isolation, strict confirmation, version changes and idempotent revocation. No browser coverage is claimed for this retired control. |
 
-The seven outage mappings and three reference/practice mappings are in `current-entry-evidence-safety.test.mjs`. They use actual component render/interaction and synthetic transport. They do not establish real browser layout, actual providers, microphone devices or deployment readiness.
+The seven outage mappings (including two distinct checks on Twin) and three reference/practice mappings are in `current-entry-evidence-safety.test.mjs`. They use actual component render/interaction and synthetic transport. They do not establish real browser layout, actual providers, microphone devices or deployment readiness.
 
 ## Evidence and limitations
 

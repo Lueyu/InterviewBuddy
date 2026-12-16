@@ -74,6 +74,7 @@ function TeachingCard({
 }) {
   const [zoom, setZoom] = useState(false);
   const dialogRef = useRef<HTMLDialogElement>(null);
+  const zoomTrigger = useRef<HTMLButtonElement>(null);
   const meta = blockCategoryMeta(block, copy);
 
   const closeZoom = () => {
@@ -83,6 +84,8 @@ function TeachingCard({
 
   useEffect(() => {
     if (zoom && dialogRef.current && !dialogRef.current.open) {
+      // WebKit does not focus a tapped button. Give the native dialog a return target.
+      zoomTrigger.current?.focus({ preventScroll: true });
       dialogRef.current.showModal?.();
     }
   }, [zoom]);
@@ -108,6 +111,7 @@ function TeachingCard({
           <h4 className="cp-tb-card-title">{block.title}</h4>
         </div>
         <button
+          ref={zoomTrigger}
           type="button"
           className="cp-tb-zoom-btn"
           aria-label={copy(`放大查看：${block.title}`, `Expand: ${block.title}`)}

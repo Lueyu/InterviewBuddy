@@ -20,12 +20,11 @@ from app.ai.memory.long_term import (
     AUTONOMOUS_WRITABLE_TYPES,
     SYSTEM_PROTECTED_TYPES,
     VALID_MEMORY_TIERS,
-    apply_autonomous_memory_write,
     normalize_tier,
-    rollback_memory_item,
 )
+from app.ai.memory.long_term.taxonomy import MAX_MANUAL_MEMORY_CHARS
 from app.domains.config_control.audit import record_config_audit
-from app.domains.learning.memory import LEARNING_TYPES, invalidate_memory_dependents
+from app.domains.learning.memory_changes import apply_memory_import_diff
 from app.models import MemoryItem, ToolInvocation, Workspace
 from app.platform.security.chat_secret_guard import scrub_chat_secrets
 from app.platform.workspace.authored_store import LocalFileStore
@@ -150,6 +149,8 @@ def parse_memory_markdown(markdown_text: str, *, default_tier: str = "long_term"
             if mm:
                 key, val = mm.group(1), mm.group(2).strip()
                 if key == "memory_id" and val.isdigit():
+                    if cur["memory_id"] is not None and cur["memory_id"] != int(val):
+                        raise HTTPException(400, "标题与属性中的记忆编号不一致。")
                     cur["memory_id"] = int(val)
                 elif key == "memory_type" and val:
                     cur["mtype"] = val
@@ -177,8 +178,13 @@ async def compute_memory_import_diff(
     submitted_tiers: set[str] = set()
     for tier, md_text in docs_by_tier.items():
         norm_tier = tier if tier in VALID_MEMORY_TIERS else "long_term"
+        entries = parse_memory_markdown(md_text, default_tier=norm_tier)
+        if not entries:
+            if md_text.strip() != f"# Memory Export ({norm_tier})":
+                raise HTTPException(400, "未找到可识别的记忆条目，请使用导出的 Markdown 格式。")
+            continue
         submitted_tiers.add(norm_tier)
-        parsed_entries.extend(parse_memory_markdown(md_text, default_tier=norm_tier))
+        parsed_entries.extend(entries)
 
     active_rows = (
         await session.scalars(
@@ -196,7 +202,11 @@ async def compute_memory_import_diff(
     for entry in parsed_entries:
         mid = entry["memory_id"]
         mtype = str(entry["mtype"] or "").strip()
-        content = re.sub(r"\s+", " ", str(entry["content"] or "").strip())[:600]
+        content = re.sub(r"\s+", " ", str(entry["content"] or "").strip())
+        if not content or (mtype in AUTONOMOUS_WRITABLE_TYPES and len(content) > MAX_MANUAL_MEMORY_CHARS):
+            raise HTTPException(400, f"每条记忆需填写内容，最多 {MAX_MANUAL_MEMORY_CHARS} 个字符。")
+        if mid is not None and (mid in seen_ids or mid not in by_id):
+            raise HTTPException(409, "记忆编号重复或已失效，请重新导出后核对差异。")
         target_tier = normalize_tier(entry["tier"], mtype if mtype in AUTONOMOUS_WRITABLE_TYPES else None)
 
         if mid is not None and mid in by_id:
@@ -208,11 +218,14 @@ async def compute_memory_import_diff(
                 continue
             if mtype not in AUTONOMOUS_WRITABLE_TYPES:
                 raise HTTPException(status_code=400, detail=f"不支持的记忆类型：{mtype}")
-            if content != existing.content.strip() or target_tier != existing.tier:
+            if mtype != existing.mtype:
+                raise HTTPException(400, "请保留原记忆类别。")
+            if content != re.sub(r"\s+", " ", existing.content.strip()) or target_tier != existing.tier:
                 modified.append({
                     "memory_id": existing.id,
                     "mtype": mtype,
                     "tier": target_tier,
+                    "expected_revision": existing.revision,
                     "before_content": existing.content,
                     "before_tier": existing.tier,
                     "after_content": content,
@@ -231,7 +244,7 @@ async def compute_memory_import_diff(
         if row.mtype in SYSTEM_PROTECTED_TYPES or row.mtype not in AUTONOMOUS_WRITABLE_TYPES:
             continue
         if row.tier in submitted_tiers and int(row.id) not in seen_ids:
-            removed.append({"memory_id": row.id, "mtype": row.mtype, "tier": row.tier, "content": row.content})
+            removed.append({"memory_id": row.id, "expected_revision": row.revision, "mtype": row.mtype, "tier": row.tier, "content": row.content})
 
     diff_fields: list[dict[str, Any]] = []
     for item in added:
@@ -242,62 +255,6 @@ async def compute_memory_import_diff(
         diff_fields.append({"field": f"memory:{item['memory_id']}", "label": f"移除 {item['mtype']} #{item['memory_id']}", "before": item["content"][:160], "after": "归档移除"})
 
     return {"added": added, "modified": modified, "removed": removed, "diff_fields": diff_fields}
-
-
-async def apply_memory_import_diff(
-    session: AsyncSession,
-    ws_id: int,
-    diff: dict[str, Any],
-) -> dict[str, Any]:
-    undo_steps: list[dict[str, Any]] = []
-    now = dt.datetime.now(dt.timezone.utc)
-
-    for item in diff.get("modified") or ():
-        row = await session.scalar(
-            select(MemoryItem).where(MemoryItem.id == int(item["memory_id"]), MemoryItem.workspace_id == ws_id).with_for_update()
-        )
-        if row is None:
-            continue
-        prev = {"old_id": row.id, "tier": row.tier, "new_id": None}
-        if item["after_content"] != row.content.strip():
-            res = await apply_autonomous_memory_write(
-                session, ws_id, mtype=row.mtype, content=item["after_content"], tier=item["tier"],
-                slot_key=row.slot_key, source="USER", source_ref=f"memory:{row.id}",
-                confidence=1.0, reason="Markdown 差异导入更新", supersedes_id=row.id, embed=False,
-            )
-            new_item = res.get("item")
-            if new_item is not None:
-                prev["new_id"] = int(new_item.id)
-        else:
-            row.tier = item["tier"]
-            row.updated_at = now
-            await session.flush()
-        undo_steps.append({"kind": "update", "before": prev})
-
-    for item in diff.get("added") or ():
-        res = await apply_autonomous_memory_write(
-            session, ws_id, mtype=item["mtype"], content=item["content"], tier=item["tier"],
-            source="USER", source_ref="memory:markdown_import", confidence=1.0, reason="Markdown 导入新增", embed=False,
-        )
-        created = res.get("item")
-        if created is not None:
-            undo_steps.append({"kind": "create", "before": {"created_id": int(created.id)}})
-
-    for item in diff.get("removed") or ():
-        row = await session.scalar(
-            select(MemoryItem).where(MemoryItem.id == int(item["memory_id"]), MemoryItem.workspace_id == ws_id).with_for_update()
-        )
-        if row is None or row.status != MemoryItem.STATUS_ACTIVE:
-            continue
-        undo_steps.append({"kind": "delete", "before": {"memory_id": row.id, "prev_status": row.status, "prev_freshness": row.freshness}})
-        row.status = MemoryItem.STATUS_DISMISSED
-        row.revision = int(row.revision or 1) + 1
-        row.updated_at = now
-        if row.mtype in LEARNING_TYPES:
-            await invalidate_memory_dependents(session, ws_id, row.id, "Markdown 导入移除")
-        await session.flush()
-
-    return {"steps": undo_steps, "summary": f"应用 Markdown 记忆变更：新增 {len(diff.get('added') or ())}、修改 {len(diff.get('modified') or ())}、移除 {len(diff.get('removed') or ())}"}
 
 
 def _validate_precomputed_diff(raw_diff: dict[str, Any]) -> dict[str, list[dict[str, Any]]]:
@@ -347,32 +304,10 @@ async def import_diff_memory_op(session: AsyncSession, ctx: Any, params: Any) ->
         "summary": applied["summary"],
         "target_ref": f"memory:batch:{ws_id}",
         "before": {"steps": applied["steps"]},
-        "after": {"added": len(diff["added"]), "modified": len(diff["modified"]), "removed": len(diff["removed"])},
+        "after": applied["counts"],
+        "undo_supported": bool(applied["steps"]),
         "client_effects": [{"type": "refresh_context"}],
     }
-
-
-async def undo_memory_import_diff(session: AsyncSession, ctx: Any, before: dict[str, Any]) -> dict[str, Any]:
-    ws_id = int(getattr(ctx, "workspace_id"))
-    for step in reversed(before.get("steps") or ()):
-        kind = step.get("kind")
-        sb = step.get("before") or {}
-        if kind == "create" and sb.get("created_id"):
-            await rollback_memory_item(session, ws_id, int(sb["created_id"]))
-        elif kind == "update":
-            if sb.get("new_id"):
-                await rollback_memory_item(session, ws_id, int(sb["new_id"]))
-            elif sb.get("old_id") and sb.get("tier"):
-                row = await session.scalar(select(MemoryItem).where(MemoryItem.id == int(sb["old_id"]), MemoryItem.workspace_id == ws_id))
-                if row is not None:
-                    row.tier = str(sb["tier"])
-        elif kind == "delete" and sb.get("memory_id"):
-            row = await session.scalar(select(MemoryItem).where(MemoryItem.id == int(sb["memory_id"]), MemoryItem.workspace_id == ws_id))
-            if row is not None:
-                row.status = str(sb.get("prev_status") or MemoryItem.STATUS_ACTIVE)
-                row.freshness = str(sb.get("prev_freshness") or "CURRENT")
-    await session.flush()
-    return {"ok": True, "client_effects": [{"type": "refresh_context"}]}
 
 
 async def execute_memory_import_diff(
@@ -485,6 +420,8 @@ async def execute_memory_import_diff(
         }
 
     applied = await apply_memory_import_diff(session, ws.id, diff)
+    if not applied["steps"]:
+        return {"status": "noop", "applied": False, "diff": diff, "diff_fields": []}
     audit = await record_config_audit(
         session,
         workspace_id=ws.id,
@@ -495,7 +432,7 @@ async def execute_memory_import_diff(
         target_ref=f"memory:batch:{ws.id}",
         summary=applied["summary"],
         before={"_undo_kind": "resource_op", "_resource_kind": "memory", "_undo_op": "import_diff", "before": {"steps": applied["steps"]}},
-        after={"added": len(diff["added"]), "modified": len(diff["modified"]), "removed": len(diff["removed"])},
+        after=applied["counts"],
         undo_supported=True,
     )
     await session.commit()

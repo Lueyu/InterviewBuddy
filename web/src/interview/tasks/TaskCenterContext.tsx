@@ -189,7 +189,7 @@ export function TaskCenterProvider({ children }: { children: ReactNode }) {
 
   const streamsRef = useRef<Map<string, AbortController>>(new Map());
   const reconnectTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
-  const refreshSeqRef = useRef(0);
+  const refreshRef = useRef<AbortController | null>(null);
   const mountedRef = useRef(true);
   const recordedTaskErrorsRef = useRef<Set<string>>(new Set());
   const telemetrySyncRef = useRef(createErrorTelemetrySync(reportClientErrorsSilently));
@@ -268,7 +268,6 @@ export function TaskCenterProvider({ children }: { children: ReactNode }) {
     recordedTaskErrorsRef.current.clear();
     telemetrySyncRef.current.flushNow();
     telemetrySyncRef.current.reset();
-    refreshSeqRef.current += 1;
     for (const controller of streamsRef.current.values()) {
       controller.abort();
     }
@@ -328,11 +327,14 @@ export function TaskCenterProvider({ children }: { children: ReactNode }) {
   }, [reportError]);
 
   const refresh = useCallback(async () => {
-    const seq = ++refreshSeqRef.current;
+    if (!mountedRef.current) return;
+    refreshRef.current?.abort();
+    const controller = new AbortController();
+    refreshRef.current = controller;
     setLoading(true);
     try {
-      const data = await listTasks(40);
-      if (!mountedRef.current || seq !== refreshSeqRef.current) return;
+      const data = await listTasks(40, controller.signal);
+      if (controller.signal.aborted) return;
       const incoming = Array.isArray(data?.tasks) ? data.tasks : [];
       setTasks((prev) => {
         const prevMap = new Map(prev.map((item) => [item.id, item]));
@@ -354,7 +356,7 @@ export function TaskCenterProvider({ children }: { children: ReactNode }) {
       });
       setConcurrency(
         data?.concurrency ?? {
-          active: incoming.filter((t) => t.source === "background_task" && isActiveStatus(t.status))
+          active: incoming.filter((t) => t.kind === "ai_live_exam" && isActiveStatus(t.status))
             .length,
           limit: 3,
         },
@@ -362,13 +364,20 @@ export function TaskCenterProvider({ children }: { children: ReactNode }) {
     } catch {
       /* Initial/background poll errors stay non-blocking */
     } finally {
-      if (mountedRef.current && seq === refreshSeqRef.current) setLoading(false);
+      if (refreshRef.current === controller) {
+        refreshRef.current = null;
+        if (mountedRef.current) setLoading(false);
+      }
     }
   }, []);
 
   useEffect(() => {
     void refresh();
-  }, [workspace, refresh]);
+    return () => {
+      refreshRef.current?.abort();
+      refreshRef.current = null;
+    };
+  }, [workspace, errorStorageKey, refresh]);
 
   // Maintain live SSE subscriptions for all active background_task entries (with auto-reconnect on transient drop)
   const activeStreamKey = useMemo(

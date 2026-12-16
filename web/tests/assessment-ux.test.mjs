@@ -166,3 +166,40 @@ test('a slow save from the previous exam cannot block autosave in a different ex
     t.mock.timers.reset();
   }
 });
+
+test('a code template opens ready to edit without becoming a submitted answer', async t => {
+  const { answered } = await import('../src/interview/exam/examState.ts');
+  const { answerPayload } = await import('../src/lib/coreLoop.ts');
+  const starter = 'def count(items):\n    pass';
+  const q = { order_no: 1, qtype: 'code', starter_code: starter };
+  const reset = { ...q, order_no: 2, answer: { revision: 2, text_answer: '' } };
+  const edited = { ...q, order_no: 3, answer: { revision: 4, text_answer: 'return 1' } };
+  const attempt = { id: 193, questions: [q, reset, edited] };
+  const post = t.mock.method(api, 'post', async () => ({ ok: true, revision: 1, saved_at: 'now' }));
+  let draft;
+  function Probe() {
+    draft = useExamDraft(attempt, true);
+    return null;
+  }
+  const tree = await mount(Probe);
+  try {
+    assert.equal(draft.entries[0].value, starter);
+    assert.deepEqual(draft.entries[1], { value: starter, revision: 2, dirty: false });
+    assert.deepEqual(draft.entries[2], { value: 'return 1', revision: 4, dirty: false });
+    assert.equal(draft.entries[0].dirty, false);
+    await act(async () => { await draft.flush(); });
+    assert.equal(post.mock.calls.length, 0);
+    assert.equal(answered(draft.entries[0].value, q), false);
+    assert.equal(draft.payload()[0].text_answer, '');
+    assert.equal(answerPayload(q, starter.replace('\n', '\r\n') + '\n').text_answer, '');
+    const real = 'def count(items):\n    return len(items)';
+    await act(async () => draft.edit(0, real));
+    assert.equal(answered(draft.entries[0].value, q), true);
+    assert.equal(draft.payload()[0].text_answer, real);
+    await act(async () => draft.edit(0, starter));
+    assert.equal(draft.payload()[0].text_answer, '');
+    assert.equal(answerPayload({ ...q, qtype: 'open' }, starter).text_answer, starter);
+  } finally {
+    await act(async () => tree.unmount());
+  }
+});

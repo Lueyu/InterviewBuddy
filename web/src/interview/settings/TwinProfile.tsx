@@ -12,7 +12,7 @@ import type { JdBattlegroundCardData } from "../chat/JdBattlegroundCard";
 import { SkeletonCard } from "../kit/MotionFeedback";
 import { TwinCompassDoodle } from "../kit/ConsoleArtwork";
 import { DegradedNoLlmBanner, humanizeInlineTokens } from "../kit/EditorialProvenance";
-import { buildDirectUploadForm } from "../kit/safeMaterialUpload";
+import { uploadProjectMaterial } from "../kit/safeMaterialUpload";
 import { useIsMobile } from "../mobile/useMobileViewport";
 import { TwinMemoryTab } from "./TwinMemoryTab";
 import { TwinOverviewTab } from "./TwinOverviewTab";
@@ -39,6 +39,14 @@ export type {
   TwinSprintTimeline,
   TwinTabId,
 } from "./twinTypes";
+
+interface IntakePreview {
+  degraded_reason?: string | null;
+  generation_mode?: string;
+  degraded?: boolean;
+  reverse_questions?: { question: string }[];
+  quick_mock_questions?: { question: string }[];
+}
 
 interface TwinProfileProps {
   initialProfile?: TwinProfileData;
@@ -121,6 +129,8 @@ export function TwinProfile({
   const errorMsg = actionError ?? queryError;
   const setErrorMsg = setActionError;
   const [uploadingDirect, setUploadingDirect] = useState(false);
+  const [preparing, setPreparing] = useState(false);
+  const [intake, setIntake] = useState<IntakePreview | null>(null);
 
   const directFileInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -175,16 +185,11 @@ export function TwinProfile({
     const file = files?.[0];
     if (!file || uploadingDirect) return;
     setUploadingDirect(true);
+    setIntake(null);
     setStatusMsg(null);
     setErrorMsg(null);
     try {
-      const form = buildDirectUploadForm(file, { sourcePlatform: "resume" });
-      const res = await api.upload<{ imported?: boolean }>("/projects/scan-ephemeral-upload", form);
-      if (res?.imported !== true) {
-        throw new Error(
-          isEn ? "Server did not confirm persistence." : "服务器未返回持久化确认。",
-        );
-      }
+      await uploadProjectMaterial(file, { sourcePlatform: "resume" });
       setStatusMsg(
         isEn
           ? `Imported "${file.name}" directly into your prep dossier.`
@@ -254,15 +259,28 @@ export function TwinProfile({
   }
 
   async function handleColdStart() {
-    if (onColdStart) {
-      await onColdStart();
-      return;
-    }
+    if (preparing) return;
+    setPreparing(true);
+    setStatusMsg(null);
+    setErrorMsg(null);
+    setIntake(null);
     try {
-      await api.post("/twin/cold-start", {});
+      if (onColdStart) {
+        await onColdStart();
+        return;
+      }
+      const result = await api.post<IntakePreview>("/twin/cold-start", {});
+      if (!result?.reverse_questions?.length && !result?.quick_mock_questions?.length) {
+        setErrorMsg(isEn ? "No questions returned. Check your project details." : "未返回问题，请检查项目资料。");
+        return;
+      }
+      setIntake(result);
       await refreshAll();
-    } catch {
-      setErrorMsg(isEn ? "Failed to run cold start." : "冷启动建档失败。");
+    } catch (error) {
+      const detail = normalizeError(error).message;
+      setErrorMsg(detail || (isEn ? "Could not prepare questions." : "未能整理项目问题，请稍后重试。"));
+    } finally {
+      setPreparing(false);
     }
   }
 
@@ -396,24 +414,37 @@ export function TwinProfile({
             </h1>
             <TwinCompassDoodle />
           </div>
-          <div className="ib-v5-twin-sub-row">
-            <p className="ib-v5-twin-sub" data-testid="twin-hero-sub">
-              {subtitleParts.join(" · ")}
-            </p>
-            {profile?.needs_cold_start ? (
-              <button
-                type="button"
-                className="ib-v5-inline-link"
-                data-testid="twin-cold-start-btn"
-                onClick={() => void handleColdStart()}
-              >
-                {isEn ? "Quick Cold-Start →" : "快速冷启动建档 →"}
-              </button>
-            ) : null}
-          </div>
+          <p className="ib-v5-twin-sub" data-testid="twin-hero-sub">
+            {subtitleParts.join(" · ")}
+          </p>
         </div>
 
         <div className="ib-v5-twin-hero-actions">
+          {profile?.needs_cold_start && (
+            profile.has_active_project === false && !onColdStart ? (
+              inRouter ? (
+                <Link className="ib-v5-btn" to="/library/projects">
+                  {isEn ? "Add project" : "添加项目"}
+                </Link>
+              ) : (
+                <a className="ib-v5-btn" href="/library/projects">
+                  {isEn ? "Add project" : "添加项目"}
+                </a>
+              )
+            ) : (
+              <button
+                type="button"
+                className="ib-v5-btn"
+                data-testid="twin-cold-start-btn"
+                onClick={() => void handleColdStart()}
+                disabled={preparing || uploadingDirect}
+              >
+                {preparing
+                  ? isEn ? "Preparing…" : "整理中…"
+                  : isEn ? "Project questions" : "整理项目追问"}
+              </button>
+            )
+          )}
           {inRouter ? (
             <Link to="/exam" className="ib-v5-btn ib-v5-twin-exam-btn">
               {isEn ? "Focused Exam" : "专项测评"}
@@ -427,7 +458,7 @@ export function TwinProfile({
             type="button"
             className="ib-v5-btn ib-v5-btn--primary ib-v5-twin-import-btn"
             data-testid="twin-header-import-btn"
-            disabled={uploadingDirect}
+            disabled={uploadingDirect || preparing}
             onClick={() => directFileInputRef.current?.click()}
           >
             {uploadingDirect
@@ -505,6 +536,31 @@ export function TwinProfile({
           {errorMsg}
         </div>
       ) : null}
+
+      {intake && (
+        <section className="ib-v5-twin-intake" data-testid="twin-intake-result">
+          <p role="status">
+            {intake.generation_mode === "llm" && !intake.degraded
+              ? isEn ? "Questions for your latest project" : "已根据最近的项目整理追问"
+              : intake.degraded_reason === "NO_ACTIVE_LLM_CREDENTIALS"
+                ? isEn ? "Offline checklist. No model connected." : "未连接模型，以下是离线自检问题。"
+                : isEn ? "Model output incomplete. Includes offline prompts." : "模型生成不完整，以下包含离线提示。"}
+          </p>
+          {[intake.reverse_questions, intake.quick_mock_questions].map((items, index) =>
+            items?.length ? (
+              <details key={index} open={index === 0}>
+                <summary>
+                  {index === 0 ? isEn ? "Follow-ups" : "待补充的项目细节" : isEn ? "Practice" : "练习题"}
+                  {" · "}{items.length}
+                </summary>
+                <ol>
+                  {items.map((item, n) => <li key={n}>{humanizeInlineTokens(item.question, isEn)}</li>)}
+                </ol>
+              </details>
+            ) : null,
+          )}
+        </section>
+      )}
 
       {activeTab === "overview" ? (
         <TwinOverviewTab

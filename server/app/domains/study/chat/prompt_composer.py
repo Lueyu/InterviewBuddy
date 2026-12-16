@@ -87,7 +87,9 @@ def _compose_request(turn: dict[str, Any], trace: dict[str, Any], language: Loca
     reply = turn["reply"]
     row = turn["row"]
     mode = coach.get("mode", "auto")
-    context = dict(row.context or {})
+    from app.domains.study.authorized_folder import live_session_context
+
+    context = live_session_context(row)
     if (
         (reply.project_id is not None and not any(m.role == "assistant" for m in history))
         or reply.project_id != context.get("project_id")
@@ -215,7 +217,6 @@ def _compose_request(turn: dict[str, Any], trace: dict[str, Any], language: Loca
         )
         turn_directives["role_directive"] = (
             f"{ROLE_INSTRUCTIONS[agent_role]}\n"
-            "Provide a concise, high-signal written takeaway alongside any structured block without repeating its contents. "
             f"Put each table row on its own line with matching columns. {fence_rule}"
         )
         trace["agent_role"] = agent_role
@@ -354,10 +355,10 @@ def _compose_request(turn: dict[str, Any], trace: dict[str, Any], language: Loca
         q_order = exam_review.get("order_no")
         rubric_focus = exam_review.get("rubric_criterion")
         focus_note = (
-            f"Focused on Exam #{exam_review['exam_id']} Question #{q_order}"
+            f"Review question {q_order} of the linked exam"
             + (f" (rubric criterion: {rubric_focus})" if rubric_focus else "")
             if q_order
-            else f"Focused on full Exam #{exam_review['exam_id']} report summary"
+            else "Review the linked exam report as a whole"
         )
         mode_guidance = (
             "Use Socratic review mode: ask a targeted guiding question before revealing the full fix. "
@@ -378,6 +379,8 @@ def _compose_request(turn: dict[str, Any], trace: dict[str, Any], language: Loca
         single_sid = str(coach.get("active_skill")).strip().lstrip("/").lower()
         if single_sid and single_sid not in active_skills_list:
             active_skills_list.insert(0, single_sid)
+    apply_device_status_context(turn, request_data, turn_directives)
+    source_allowed = pack_allows_code and request_data["device_status"]["source_transfer_allowed"]
     grill_state = turn.get("grill_state") if isinstance(turn.get("grill_state"), dict) else None
     if active_skills_list:
         from app.domains.study.builtin_skills import build_multi_skill_directive
@@ -394,7 +397,7 @@ def _compose_request(turn: dict[str, Any], trace: dict[str, Any], language: Loca
             skill_parts.append(build_grill_turn_directive(
                 grill_state, has_project_evidence=bool(project_id or turn.get("has_bound_project")),
                 import_staging=import_staging if isinstance(import_staging, dict) else None,
-                language=language, allow_code_tools=pack_allows_code,
+                language=language, allow_code_tools=source_allowed and bool(turn.get("online_wss")),
             ))
             request_data["grill_state"] = {
                 "target": grill_state.get("target"), "intensity": grill_state.get("intensity"),
@@ -419,7 +422,7 @@ def _compose_request(turn: dict[str, Any], trace: dict[str, Any], language: Loca
             trace["active_skill"] = active_skills_list[0]
 
     auth_folder = context.get("authorized_folder")
-    if isinstance(auth_folder, dict) and auth_folder.get("file_count"):
+    if source_allowed and isinstance(auth_folder, dict) and auth_folder.get("file_count"):
         request_data["authorized_local_folder"] = {
             "folder_name": auth_folder.get("folder_name"),
             "file_count": auth_folder.get("file_count"),
@@ -455,8 +458,6 @@ def _compose_request(turn: dict[str, Any], trace: dict[str, Any], language: Loca
             "Invoke `propose_resource_change(kind='project', op='import_url', params=...)` or `propose_resource_change(kind='project', op='import_text', params=...)` when source content is present, "
             "or guide them to share a URL, pasted text, or upload in `/library/projects`."
         )
-
-    apply_device_status_context(turn, request_data, turn_directives)
 
     if turn_directives:
         request_data["turn_directives"] = turn_directives

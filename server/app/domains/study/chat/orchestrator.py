@@ -359,9 +359,12 @@ async def _generate(turn, settings, deadline, trace, save, fail, language: Local
             else:
                 call["outcome"] = "completed"
                 if proactive_diagram and not clarification_active and not any(block['type'] == 'diagram' for block in blocks):
-                    fallback = teaching_diagram_fallback(question, language)
+                    # The optional teaching example may supplement a plain answer.
+                    # It must never stand in for an artifact or a failed tool, or evict a real block.
+                    can_supplement = not (artifact or has_tool_calls or blocks) and content.strip()
+                    fallback = teaching_diagram_fallback(question, language) if can_supplement else None
                     if fallback:
-                        blocks = _dedup_and_order_blocks([*blocks[: MAX_VISUAL_BLOCKS - 1], fallback], [], max_blocks=MAX_VISUAL_BLOCKS)
+                        blocks = _dedup_and_order_blocks([fallback], [], max_blocks=MAX_VISUAL_BLOCKS)
                         trace['diagram_result'] = 'teaching_fallback'
                     else:
                         trace["diagram_result"] = "text_only"

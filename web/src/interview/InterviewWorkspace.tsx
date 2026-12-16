@@ -23,6 +23,7 @@ import "./styles/tokens-v4.css";
 import "./kit/kit.css";
 import "./styles/editorial-v5.css";
 import "./mobile/mobile-native.css";
+import "./mobile/mobile-controls.css";
 
 const Library = lazy(loadLibraryChunk);
 const DevTelemetryPage = lazy(loadDevTelemetryChunk);

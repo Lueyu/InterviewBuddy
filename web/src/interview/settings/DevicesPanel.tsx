@@ -3,6 +3,8 @@ import { normalizeError } from "../../api/client";
 import {
   buildVerifiedPairingCommands,
   devicesApi,
+  deviceLatency,
+  isLiveDevice,
   notifyDevicesChanged,
   type PairedDeviceItem,
   type StartPairingResponse,
@@ -16,7 +18,7 @@ import "../../public/terminal.css";
 import { humanizeInternalEnum } from "../kit/EditorialProvenance";
 import { ErrorNotice, type ErrorLike } from "../kit/ErrorNotice";
 import { Icon } from "../kit/Icon";
-import { HardwareToggle, TactileButton } from "../kit/TactileControls";
+import { TactileButton } from "../kit/TactileControls";
 
 export function DevicesPanel() {
   const english = useLocale() === "en";
@@ -27,7 +29,6 @@ export function DevicesPanel() {
   const devices: PairedDeviceItem[] = devicesQuery.data?.items ?? [];
   const loading = devicesQuery.isPending && !devicesQuery.data;
   const [busy, setBusy] = useState(false);
-  const [byokConsent, setByokConsent] = useState(true);
   const [pairing, setPairing] = useState<StartPairingResponse | null>(null);
   const [pendingRevokeId, setPendingRevokeId] = useState<number | null>(null);
   const [actionError, setActionError] = useState<ErrorLike>(null);
@@ -47,7 +48,7 @@ export function DevicesPanel() {
     setBusy(true);
     setError(null);
     try {
-      const res = await devicesApi.startPairing(byokConsent);
+      const res = await devicesApi.startPairing();
       setPairing(res);
     } catch (err) {
       setError(normalizeError(err));
@@ -71,20 +72,6 @@ export function DevicesPanel() {
     }
   }
 
-  async function handleToggleByok(device: PairedDeviceItem, nextVal: boolean) {
-    setBusy(true);
-    setError(null);
-    try {
-      await devicesApi.setByokConsent(device.id, nextVal);
-      await loadAll();
-      notifyDevicesChanged();
-    } catch (err) {
-      setError(normalizeError(err));
-    } finally {
-      setBusy(false);
-    }
-  }
-
   const origin = resolveServerOrigin();
   const cmdPair = pairing ? buildVerifiedPairingCommands(pairing, origin) : null;
 
@@ -97,12 +84,12 @@ export function DevicesPanel() {
           </span>
           <div className="ia-settings-card-title">
             <div className="ia-settings-card-title-row">
-              <h2>{label("连接本地电脑 (出站 WebSocket 守护进程)", "Connect Local Computer (Outbound WSS)")}</h2>
+              <h2>{label("连接本地电脑", "Connect a computer")}</h2>
             </div>
             <p>
               {label(
-                "免 Docker · 源码与 .env 私钥 0 字节上云；本机通过加密出站隧道提供本地源码实证分析。",
-                "Zero Docker · 0 bytes source/secrets uploaded; connects via encrypted outbound tunnel for local code verification.",
+                "在存放项目的电脑上运行配对命令。配对后启动本地设备服务，即可导入仓库。",
+                "Run the pairing command on your computer, then start the local service to import a repository.",
               )}
             </p>
           </div>
@@ -123,12 +110,12 @@ export function DevicesPanel() {
         <div className="cp-tactile-pref-row">
           <div className="cp-tactile-pref-copy">
             <strong>
-              {label("本机密钥零上云 · 终端直接配模型", "Local-Only Keys · Configure Models on Device")}
+              {label("本机直连模型", "Connect models on this computer")}
             </strong>
             <p>
               {label(
-                "配对后直接在本机终端运行 `interviewbuddy model setup` 将模型密钥写入系统 Keychain，密钥永不上传云端，并自动支持海外模型与本机 Ollama。",
-                "After pairing, run `interviewbuddy model setup` locally to store keys strictly in your OS Keychain — zero cloud storage, supports overseas & Ollama models.",
+                "配对后，在终端运行 interviewbuddy model setup。密钥保存在系统钥匙串，电脑直接连接模型服务商或 Ollama。",
+                "After pairing, run interviewbuddy model setup in a terminal. The daemon uses your OS keychain and connects to the provider or Ollama directly.",
               )}
             </p>
           </div>
@@ -164,8 +151,8 @@ export function DevicesPanel() {
             </div>
             <p>
               {label(
-                "在线状态反映出站 WebSocket 心跳与实时 RTT；离线时自动降级读取最近同步的项目厚证据包。",
-                "Online status reflects live WebSocket RTT; offline sessions fall back seamlessly to thick ProjectCard evidence.",
+                "电脑与此账号建立实时连接后才显示在线。离线时仍可用已有的项目摘要练习。",
+                "Online means a live connection. Saved summaries remain available offline.",
               )}
             </p>
           </div>
@@ -188,6 +175,7 @@ export function DevicesPanel() {
           <ul className="cp-device-list">
             {devices.map((dev) => {
               const revoked = Boolean(dev.revoked_at);
+              const connected = isLiveDevice(dev);
               return (
                 <li
                   key={dev.id}
@@ -198,18 +186,18 @@ export function DevicesPanel() {
                     <div className="cp-device-item-title">
                       <strong>{dev.name}</strong>
                       <span
-                        className={`cp-device-badge ${revoked ? "is-revoked" : dev.online ? "is-online" : "is-offline"}`}
+                        className={`cp-device-badge ${revoked ? "is-revoked" : connected ? "is-online" : "is-offline"}`}
                       >
                         {revoked
                           ? label("已吊销", "Revoked")
-                          : dev.online
+                          : connected
                             ? label(
-                                `在线${dev.rtt_ms != null ? ` · ${dev.rtt_ms}ms` : ""}`,
-                                `Online${dev.rtt_ms != null ? ` · ${dev.rtt_ms}ms` : ""}`,
+                                `在线${deviceLatency(dev)}`,
+                                `Online${deviceLatency(dev)}`,
                               )
-                            : label("离线 · 厚证据包", "Offline · Thick Card")}
+                            : label("已配对，未连接", "Paired, offline")}
                       </span>
-                      {dev.policy_mode && !revoked && (
+                      {dev.policy_mode && connected && (
                         <span
                           className="cp-device-cap-pill"
                           title={label("权限档位仅限在本机通过 interviewbuddy policy mode 切换", "Switch policy mode locally via interviewbuddy policy mode")}
@@ -218,7 +206,7 @@ export function DevicesPanel() {
                         </span>
                       )}
                     </div>
-                    <div className="cp-device-caps">
+                    {!revoked && <div className="cp-device-caps">
                       {(dev.capabilities ?? []).map((cap) => (
                         <span key={cap} className="cp-device-cap-pill">
                           {humanizeInternalEnum(cap, english)}
@@ -234,12 +222,7 @@ export function DevicesPanel() {
                           {label(`${dev.repos.length} 个仓库`, `${dev.repos.length} repos`)}
                         </span>
                       )}
-                      {!revoked && (
-                        <span className="cp-device-cap-pill">
-                          {label("权限仅限本机 CLI 切档", "Local CLI Policy Only")}
-                        </span>
-                      )}
-                    </div>
+                    </div>}
                   </div>
                   {!revoked && (
                     <div className="cp-device-item-actions">

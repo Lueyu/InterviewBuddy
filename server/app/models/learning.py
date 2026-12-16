@@ -49,3 +49,16 @@ class LearningTask(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
     skill = relationship("Skill", lazy="joined")
+
+    def audit_snapshot(self) -> dict:
+        return {
+            "id": self.id,
+            "title": self.title,
+            "kind": self.kind,
+            "status": self.status,
+            "est_minutes": self.est_minutes,
+            "due_date": self.due_date.isoformat() if self.due_date else None,
+            "why": self.why,
+            "acceptance": self.acceptance,
+            "completed_at": self.completed_at.isoformat() if self.completed_at else None,
+        }

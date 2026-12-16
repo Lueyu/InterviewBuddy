@@ -2,7 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { authApi, AuthRequestError, type AuthSessionResponse } from '../../api/auth';
 import { useLocale } from '../../i18n';
 import { Icon } from '../kit/Icon';
-import { evaluatePasswordStrength } from './AccountForm';
+import { evaluatePasswordStrength } from './passwordStrength';
 
 interface PasswordResetViewProps {
   onRecovered: (resp: AuthSessionResponse) => void;
@@ -24,7 +24,7 @@ export default function PasswordResetView({ onRecovered, onBack }: PasswordReset
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const strength = evaluatePasswordStrength(newPassword);
+  const strength = evaluatePasswordStrength(newPassword, username);
   const showWeakError = (pwTouched || submitted) && strength.tier === 1;
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -41,8 +41,8 @@ export default function PasswordResetView({ onRecovered, onBack }: PasswordReset
       setError(text('请输入 32 位安全恢复码。', 'Please enter your 32-character recovery code.'));
       return;
     }
-    if (newPassword.length < 8) {
-      setError(text('新密码至少需要 8 位字符。', 'New password must be at least 8 characters.'));
+    if (strength.tier < 2) {
+      setError(text(strength.zh, strength.en));
       return;
     }
 
@@ -117,7 +117,7 @@ export default function PasswordResetView({ onRecovered, onBack }: PasswordReset
 
         <div className="cp-auth-field">
           <div className="cp-auth-label-row">
-            <label htmlFor="cp-reset-pw">{text('设置新密码（≥8 位）', 'New password (8+ chars)')}</label>
+            <label htmlFor="cp-reset-pw">{text('设置新密码', 'New password')}</label>
           </div>
           <div className="cp-auth-input-wrap">
             <input

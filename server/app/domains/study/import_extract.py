@@ -51,6 +51,7 @@ VISION_EXTRACT_SYSTEM = (
     "- 保留原题干的技术细节与追问要点，不要杜撰未出现的题目。\n"
     "- 将“反问2min”“很多小问题忘记了”“#标签”和面试官风格吐槽放入 interview_notes，不要当成正式面试题。\n"
     "- 最多返回 20 题；如果图片中没有面试题，questions 返回 []。\n"
+    "- 如果不是面经，在 interview_notes 中按图片顺序忠实描述图中事实。保留原文、字母大小写、数字、单位、位置及图形关系；看不清不要猜。\n"
     + SOURCE_AUTHORITY_CONTRACT
 )
 
@@ -316,9 +317,10 @@ async def extract_questions_via_vision(
                 "tiles": len(chunks),
             }
         )
+        if len(prepared_tiles) + len(chunks) > MAX_TOTAL_VISION_TILES:
+            meta_entries[meta_idx].update(mode="vision_skipped", error="图片切片超出上限，请分批上传。")
+            continue
         for chunk_bytes, mime in chunks:
-            if len(prepared_tiles) >= MAX_TOTAL_VISION_TILES:
-                break
             prepared_tiles.append((meta_idx, name, chunk_bytes, mime))
 
     if not prepared_tiles:
@@ -425,9 +427,8 @@ async def extract_questions_via_vision(
                 failed_meta_err.setdefault(midx, err_msg)
 
     for midx, err_msg in failed_meta_err.items():
-        if midx not in succeeded_meta:
-            meta_entries[midx]["mode"] = "vision_failed"
-            meta_entries[midx]["error"] = err_msg
+        meta_entries[midx]["mode"] = "vision_partial" if midx in succeeded_meta else "vision_failed"
+        meta_entries[midx]["error"] = err_msg
 
     if merged_q:
         out_q = merged_q[:MAX_CHAT_IMPORT_QUESTIONS]

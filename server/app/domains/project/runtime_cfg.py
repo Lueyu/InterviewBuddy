@@ -15,16 +15,14 @@ from app.platform.repos.credentials import repository_credentials
 CONSENT_VERSION = "source-analysis-v1"
 DEFAULT_BUDGET = {"max_model_calls": 120, "max_source_bytes": 10_000_000}
 SOURCE_NOTICE = (
-    "启用后，本空间已导入但尚无报告的仓库，以及以后新导入的仓库，会逐个自动分析；"
-    "必要源码片段将发送给你当前配置的模型服务。不会执行仓库代码；报告自动保存，长期记忆需你确认。"
-    "单次分析默认最多 120 次模型调用、读取 1000 万字节，达到上限时暂停；"
-    "每次模型请求还受私有模型每日货币预算约束。"
+    "请在配对电脑的仓库目录运行 interviewbuddy research . --deep --push。"
+    "本机模型会读取代码，确认后同步项目卡。网页不会代你启动源码分析。"
 )
 
 DEVICE_REQUIRED_DETAIL = {
     "code": "DEVICE_REQUIRED",
-    "message": "源码深度分析在本地设备运行，请先在设置页配对本地设备或使用 CLI 上传项目卡。",
-    "ui_navigate": "/plugins",
+    "message": "源码深度分析在本地设备运行，请在「设置与设备」中配对电脑，再运行 interviewbuddy daemon start。",
+    "ui_navigate": "/settings?tab=devices",
 }
 
 

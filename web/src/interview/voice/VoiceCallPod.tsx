@@ -116,6 +116,7 @@ export function VoiceCallPod({ sessionId, defaultDurationMinutes = 30, pressure,
   const [player] = useState(() => new VoicePlayer());
   const [recorder] = useState(() => new VoiceRecorder());
   const dialog = useRef<HTMLDialogElement>(null);
+  const question = useRef<HTMLElement>(null);
   const upload = useRef<AbortController | null>(null);
   const playId = useRef(0);
   const captureId = useRef(0);
@@ -212,7 +213,22 @@ export function VoiceCallPod({ sessionId, defaultDurationMinutes = 30, pressure,
     setChecks(room?.calibration_questions ?? []);
     setHidden(false);
     if (dialog.current) dialog.current.scrollTop = 0;
+    if (question.current) question.current.scrollTop = 0;
   }, [room]);
+
+  useEffect(() => {
+    const pane = question.current;
+    if (room?.status !== "SUBMITTED" || !pane || typeof ResizeObserver === "undefined") return;
+    // A touch keyboard can shrink the dialog after the browser has already focused the field.
+    const observer = new ResizeObserver(() => {
+      const field = document.activeElement;
+      if (field instanceof HTMLTextAreaElement && pane.contains(field)) {
+        field.scrollIntoView({ block: "nearest", behavior: "instant" });
+      }
+    });
+    observer.observe(pane);
+    return () => observer.disconnect();
+  }, [room?.status]);
 
   async function submit(answer: Answer) {
     stop();
@@ -314,7 +330,7 @@ export function VoiceCallPod({ sessionId, defaultDurationMinutes = 30, pressure,
   }
 
   const durations = [10, 15, 25].includes(defaultDurationMinutes) ? [10, 15, 25] : [15, 30, 45];
-  const prompt = label("真人语音面", "Voice Studio");
+  const prompt = label("口述练习", "Voice Studio");
   const statusLine =
     orbState === "recording"
       ? label("正在收音 · 说完再点一次", "Listening · tap again when done")
@@ -349,7 +365,7 @@ export function VoiceCallPod({ sessionId, defaultDurationMinutes = 30, pressure,
             <span>{prompt}</span>
           </span>
             <span className="vp-head-clock" data-testid="voice-pod-clock">
-              {room ? (room.status === "COMPLETED" ? label("战报已出", "Report ready") : time(remaining)) : label("真题实测", "Live Mock")}
+              {room ? (room.status === "COMPLETED" ? label("练习结束", "Finished") : time(remaining)) : label("模拟面试", "Practice")}
             </span>
           <button
             type="button"
@@ -378,12 +394,12 @@ export function VoiceCallPod({ sessionId, defaultDurationMinutes = 30, pressure,
                 </span>
               </span>
             </div>
-            <small>{label("模拟面试 · 通话级练习", "Live Voice Practice")}</small>
+            <small>{label("口述或打字作答", "Speak or type")}</small>
             <h2>{label("把想法说清楚。", "Talk it through.")}</h2>
             <p className="vp-setup-sub">
               {demo
                 ? label("演示空间仅供浏览，切回个人工作台即可开始语音面。", "Switch to your personal workspace to practice.")
-                : label("结合你的项目、资料库与岗位要求逐轮追问；答完自动出深度报告并同步给你的 Agent 针对性辅导。", "Grounded in your projects, materials & target role. Generates a full report and syncs to your Agent.")}
+                : label("先按题单作答，可直接打字。结束后核对记录，确认后生成练习报告。", "Start with the question list. You can type your answers. Review and confirm them to generate a practice report.")}
             </p>
             {audioNotReady &&
               (inRouter ? (
@@ -407,20 +423,16 @@ export function VoiceCallPod({ sessionId, defaultDurationMinutes = 30, pressure,
         )}
 
         {room && state && (
-          <section className="vp-question" aria-live="polite">
+          <section ref={question} className="vp-question" aria-live="polite">
             {room.status === "SUBMITTED" ? (
               <section className="vp-confirm-stage" data-testid="voice-pod-confirm-panel">
-                <h2>{label("核对记录并生成深度战报", "Confirm & generate report")}</h2>
+                <h2>{label("核对作答记录", "Review your answers")}</h2>
                 <p>
-                  {checks.length > 0
-                    ? label(
-                        "核对以下关键题口述转写，点击确认后将结合你的项目、资料库与岗位要求生成多维诊断战报，并同步至你的 Agent。",
-                        "Review key transcripts below. Confirming generates your grounded battle report and syncs to your Agent.",
-                      )
-                    : label(
-                        "本次语音口述已完整收录，点击下方按钮立即生成多维诊断战报，并同步能力短板至你的 Agent。",
-                        "Your spoken turns are recorded. Generate your grounded battle report and sync weak spots to your Agent.",
-                      )}
+                  {checks.length > 0 && label("可直接修改以下重点题的作答。", "Edit the selected answers below. ")}
+                  {label(
+                    "确认后，模型将根据作答和可用资料生成练习报告。成功后会同步到伴学记忆和训练计划。",
+                    "Confirm to use your answers and available materials for a practice report. A successful report updates your coaching memory and training plan.",
+                  )}
                 </p>
                 {checks.map((check, i) => (
                   <label key={check.order_no}>
@@ -435,21 +447,6 @@ export function VoiceCallPod({ sessionId, defaultDurationMinutes = 30, pressure,
                     />
                   </label>
                 ))}
-                <button
-                  type="button"
-                  className={primary}
-                  data-testid="voice-pod-confirm-submit-btn"
-                  disabled={locked}
-                  onClick={() =>
-                    void control("confirm-transcript", {
-                      confirmations: checks.map(({ order_no, transcript }) => ({ order_no, transcript })),
-                    })
-                  }
-                >
-                  {session.busy
-                    ? label("正在生成战报并同步 Agent…", "Generating report & syncing…")
-                    : label("生成深度诊断战报", "Generate battle report")}
-                </button>
               </section>
             ) : room.status === "COMPLETED" ? (
               <VoiceBattleReportView
@@ -500,7 +497,7 @@ export function VoiceCallPod({ sessionId, defaultDurationMinutes = 30, pressure,
                 <div className="vp-subtitle-card">
                   <h2 data-testid="voice-pod-subtitle-box" data-blurred={String(hidden)}>
                     {hidden
-                      ? label("字幕已收起，专注倾听", "Subtitles hidden")
+                      ? label("字幕已收起", "Subtitles hidden")
                       : renderFormattedSubtitle(subtitle || label("题单已答完", "All questions answered"))}
                   </h2>
 
@@ -561,6 +558,23 @@ export function VoiceCallPod({ sessionId, defaultDurationMinutes = 30, pressure,
         )}
 
         <div className="vp-actions">
+          {room?.status === "SUBMITTED" && (
+            <button
+              type="button"
+              className={primary}
+              data-testid="voice-pod-confirm-submit-btn"
+              disabled={locked}
+              onClick={() =>
+                void control("confirm-transcript", {
+                  confirmations: checks.map(({ order_no, transcript }) => ({ order_no, transcript })),
+                })
+              }
+            >
+              {session.busy
+                ? label("正在生成报告…", "Generating report…")
+                : label("确认并生成报告", "Confirm and generate report")}
+            </button>
+          )}
           {error && <p role="alert">{error}</p>}
           {!demo && !session.ready && !session.busy && (
             <button type="button" className={primary} onClick={session.reload}>
@@ -703,11 +717,11 @@ export function VoiceCallPod({ sessionId, defaultDurationMinutes = 30, pressure,
                     <div className="vp-no-asr-hint">
                       {inRouter ? (
                         <Link to="/settings?tab=models&focus=asr" className="vp-setup-link">
-                          {label("未配置语音转写 · 去本机配置或直接打字 →", "ASR not configured · Setup locally or type →")}
+                          {label("未配置语音转写 · 去设置 →", "Speech recognition is off · Settings →")}
                         </Link>
                       ) : (
                         <a href="/settings?tab=models&focus=asr" className="vp-setup-link">
-                          {label("未配置语音转写 · 去本机配置或直接打字 →", "ASR not configured · Setup locally or type →")}
+                          {label("未配置语音转写 · 去设置 →", "Speech recognition is off · Settings →")}
                         </a>
                       )}
                       <button
@@ -811,7 +825,7 @@ export function VoiceCallPod({ sessionId, defaultDurationMinutes = 30, pressure,
               </div>
             </>
           )}
-          {session.busy && <p role="status">{label("正在同步…", "Syncing…")}</p>}
+          {session.busy && room?.status !== "SUBMITTED" && <p role="status">{label("正在同步…", "Syncing…")}</p>}
         </div>
       </div>
     </dialog>

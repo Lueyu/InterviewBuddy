@@ -19,6 +19,7 @@ from app.domains.assessment.runtime_cfg import runtime_config
 from app.ai.telemetry.tracing import emit_event, start_trace
 
 ACTIVE=('QUEUED','RUNNING','RETRY_WAIT')
+LOCAL_GRADING_IDLE = timedelta(minutes=2)
 TERMINAL=('COMPLETED','CANCELLED','FAILED','NEEDS_REVIEW')
 
 def now():return datetime.now(timezone.utc)
@@ -184,6 +185,36 @@ async def lock_run(session, run_id, *, skip_locked=False):
     return run,exam
 
 
+def expire_abandoned_local_steps(run, pending, at):
+    """Called under the reconciliation locks. No worker can recreate a browser key."""
+    if not (run.meta or {}).get("ephemeral_local_byok") or not pending:
+        return
+    cutoff = at - LOCAL_GRADING_IDLE
+    if run.updated_at > cutoff or any(
+        (s.lease_expires_at and s.lease_expires_at > cutoff)
+        or (s.next_retry_at and s.next_retry_at > cutoff)
+        or s.updated_at > cutoff
+        for s in pending
+    ):
+        return
+    uncertain = any(step.status == "RUNNING" for step in pending)
+    message = "本地评分中断，已完成的题目会保留。请使用相同的模型配置重试。"
+    if uncertain:
+        message += "中断前的模型调用可能已计费。"
+    for step in pending:
+        if step.status == "RUNNING":
+            step.attempts = [*step.attempts, {
+                "attempt": step.attempt_count, "outcome": "OUTCOME_UNKNOWN", "at": at.isoformat(),
+                "reason": "local grading lease expired; provider billing may have occurred",
+            }]
+        step.error_category = "LOCAL_GRADING_INTERRUPTED"
+        step.error = message
+        step.status = "FAILED"
+        step.lease_owner = step.lease_expires_at = step.next_retry_at = None
+        step.updated_at = at
+        step.fencing_token += 1
+
+
 async def claim_step(session, owner, lease_seconds=45, at=None, *, only_run_id: int | None = None):
     at=at or now()
     await session.execute(text('SELECT pg_advisory_xact_lock(20261117, 0)'))
@@ -336,6 +367,41 @@ async def fail_step(session,claim,error):
     await session.commit();return True
 
 
+def _bind_first_scoring_model(run, rows, cfg) -> bool:
+    """Bind a real judge to an unconfigured run only before the first model call."""
+    from app.platform.runtime.local_byok import get_request_local_byok
+
+    keys = ('provider', 'model', 'base_url', 'api_key')
+    meta = run.meta or {}
+    if (run.status != 'FAILED' or run.report or meta.get('publication') or meta.get('model')
+            or meta.get('prompt_version') != JUDGE_PROMPT_VERSION
+            or run.model_fingerprint != model_fingerprint(dict.fromkeys(keys, ''))
+            or not all(cfg.get(k) for k in keys) or not rows
+            or meta.get('question_count') != len(rows)):
+        return False
+    for step in rows:
+        deterministic = (step.status == 'SUCCEEDED' and
+                         (step.result_json or {}).get('judge_version') == 'rule-v2')
+        missing = step.status == 'FAILED' and step.error_category == 'NOT_CONFIGURED'
+        if not (deterministic or missing) or not step.attempts:
+            return False
+        for attempt in step.attempts:
+            expected = 'SUCCEEDED' if deterministic else 'NOT_CONFIGURED'
+            if (attempt.get('outcome') not in ('RETRY_AUTHORIZED', expected)
+                    or (attempt.get('request_meta') or {}).get('request_started')
+                    or attempt.get('raw_response') is not None):
+                return False
+    if not any(s.status == 'FAILED' for s in rows):
+        return False
+    run.meta = {
+        **meta, 'initial_model_fingerprint': run.model_fingerprint, 'first_model_bound_at': now().isoformat(),
+        'model': cfg['model'], 'provider': cfg['provider'],
+        'ephemeral_local_byok': cfg.get('source') == 'local_byok' and get_request_local_byok() is not None,
+    }
+    run.model_fingerprint = model_fingerprint(cfg)
+    return True
+
+
 async def resume(session,ws,exam):
     if exam.kind == Exam.KIND_VOICE_MOCK:
         raise ValueError('语音练习尚未接入统一正式评估，不能恢复评分发布')
@@ -349,13 +415,20 @@ async def resume(session,ws,exam):
     if run.status=='CANCELLED':raise ValueError('已取消的任务不能恢复')
     cfg,_,_=await runtime_config(session,ws.id)
     cfg=scoring_config(cfg,(run.meta or {}).get('scoring_route','default'))
-    if model_fingerprint(cfg)!=run.model_fingerprint or run.judge_version!=JUDGE_VERSION:
-        raise ValueError(localized_message('errors.scoring_config_changed_shadow_review'))
     rows=(await session.scalars(select(ScoringStep).where(ScoringStep.run_id==run.id).with_for_update())).all()
+    first_binding = model_fingerprint(cfg) != run.model_fingerprint
+    if run.judge_version != JUDGE_VERSION or (first_binding and not _bind_first_scoring_model(run, rows, cfg)):
+        raise ValueError(localized_message('errors.scoring_config_changed_shadow_review'))
     for step in rows:
         if step.status=='SUCCEEDED':continue
-        step.attempts=[*step.attempts,{'attempt':step.attempt_count,'outcome':'RETRY_AUTHORIZED','at':now().isoformat()}]
+        retry = {'attempt':step.attempt_count,'outcome':'RETRY_AUTHORIZED','at':now().isoformat()}
+        if first_binding:
+            retry['prior_input_hash'] = step.input_hash
+            step.input_hash = digest({'input':step.input_json,'judge':JUDGE_VERSION,'model':run.model_fingerprint})
+        step.attempts=[*step.attempts, retry]
         step.status='QUEUED';step.next_retry_at=None;step.retry_count=0;step.repair_count=0
+        step.error = step.error_category = None
+        step.updated_at = now()
         step.fencing_token+=1;step.lease_owner=None;step.lease_expires_at=None
     run.status='QUEUED';run.error=None;run.error_category=None;run.updated_at=now()
     meta_updates={}

@@ -37,6 +37,7 @@ async def test_profile_card_empty_blocks_and_needs_cold_start(db_session, test_w
     card = await build_profile_card(db_session, test_workspace.id, pack_id="ai-engineering")
     assert isinstance(card, ProfileCard)
     assert card.needs_cold_start is True
+    assert card.to_dict()["has_active_project"] is False
     assert card.empty_block_count >= 2
     prompt_text = card.to_prompt_text()
     assert EMPTY_BLOCK_FALLBACK in prompt_text

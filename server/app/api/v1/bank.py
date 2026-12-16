@@ -118,7 +118,8 @@ async def list_bank(
     company_filter = (Question.company.in_(companies) if companies else
                       Question.company.icontains(company, autoescape=True) if company else True)
     topic_filter = Question.topic.in_(topics or [topic]) if topics or topic else True
-    source_filter = Question.source_type.in_(sources) if sources else True
+    source = Question.bank_source
+    source_filter = source.in_(sources) if sources else True
     if skill:
         sm = await _skill_map(session)
         sk = sm.get(skill)
@@ -151,9 +152,9 @@ async def list_bank(
             .order_by(Question.topic)
         )
     ).all()
-    source_counts = (await session.execute(select(Question.source_type, func.count(Question.id))
-        .where(base.where(company_filter, topic_filter).whereclause).group_by(Question.source_type)
-        .order_by(Question.source_type))).all()
+    source_counts = (await session.execute(select(source, func.count(Question.id))
+        .where(base.where(company_filter, topic_filter).whereclause).group_by(source)
+        .order_by(source))).all()
 
     return {
         "total": total,
@@ -168,10 +169,10 @@ async def list_bank(
                 "skill_key": r.skill.key if r.skill else None,
                 "difficulty": r.difficulty,
                 "company": r.company,
-                "source_type": r.source_type,
+                "source_type": r.bank_source,
                 "review_only": r.is_study_chat_review,
                 "study_session_id": study_session_id,
-                "tags": r.tags or [],
+                "tags": r.bank_tags,
                 "occurred_on": r.occurred_on.isoformat() if r.occurred_on else None,
             }
             for r, study_session_id in rows
@@ -250,10 +251,10 @@ async def bank_detail(
         "role": question.role,
         "level": question.level,
         "occurred_on": question.occurred_on.isoformat() if question.occurred_on else None,
-        "source_type": question.source_type,
+        "source_type": question.bank_source,
         "review_only": question.is_study_chat_review,
         "study_session_id": study_session_id,
-        "tags": question.tags or [],
+        "tags": question.bank_tags,
         "keywords": question.keywords or [],
         "generation_meta": question.generation_meta,
         "variants": [v.short_code for v in question.variants if v.workspace_id in (None, ws.id)

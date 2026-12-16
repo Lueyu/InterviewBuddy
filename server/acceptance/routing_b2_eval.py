@@ -45,7 +45,7 @@ from app.ai.llm.structured_output import run_structured_completion  # noqa: E402
 from app.ai.rag import providers as rag_providers_mod  # noqa: E402
 
 DEFAULT_SECRETS_PATH = Path(r"D:\agent-interview\personal\rsi-secrets.local.env")
-DEFAULT_LIVE_OUTPUT = REPO_ROOT / "docs" / "benchmarks" / "routing-b10-live-20261207.json"
+DEFAULT_LIVE_OUTPUT = REPO_ROOT / "docs" / "benchmarks" / "routing-b10-live-20261215.json"
 DEFAULT_FASTEMBED_CACHE = Path(r"C:\Users\97956\AppData\Local\Temp\fastembed_cache")
 
 
@@ -55,6 +55,7 @@ class _LiveRoutingBenchAdapter:
     def __init__(self) -> None:
         self.call_count = 0
         self.http_network_calls = 0
+        self.disabled_payloads = 0
         self.provider_prompt_cache_calls = 0
         self.http_errors = 0
         self.total_usage = {
@@ -102,6 +103,8 @@ class _LiveRoutingBenchAdapter:
             cache_prefix=cache_prefix,
             prompt_cache_key=prompt_cache_key,
         )
+        # A generic OpenAI dialect can omit the requested provider option.
+        disabled = payload.get("thinking") == {"type": "disabled"} or payload.get("enable_thinking") is False
         t0 = time.perf_counter()
         t0_ref = [t0]
         call_meta: dict[str, Any] = {"transport_events": []}
@@ -125,6 +128,7 @@ class _LiveRoutingBenchAdapter:
             outcome_sink=outcome_sink,
         )
         self.call_count += 1
+        self.disabled_payloads += int(disabled)
         http_posts = sum(
             1
             for ev in (call_meta.get("transport_events") or ())
@@ -575,6 +579,7 @@ async def _run_routing_arm(
 
             pass1_http = live_adapter.http_network_calls if live_adapter else 0
             pass1_calls = live_adapter.call_count if live_adapter else 0
+            disabled_payloads = live_adapter.disabled_payloads if live_adapter else 0
 
             cache_repeat_latencies: list[float] = []
             cache_repeat_hits = 0
@@ -712,6 +717,7 @@ async def _run_routing_arm(
             "route_invocations_pass1": len(BLIND_CASES),
             "llm_adapter_calls_pass1": pass1_calls,
             "llm_http_network_calls_pass1": pass1_http,
+            "thinking_disabled_payloads": disabled_payloads,
             "llm_http_network_calls_repeat_pass": repeat_http,
             "llm_http_errors": live_adapter.http_errors if live_adapter else 0,
             "embedding_http_network_calls": embed_counters["http_remote"],
@@ -793,7 +799,7 @@ async def run_b2_routing_benchmark(
         llm_meta = {
             "provider": provider,
             "model": model_name,
-            "thinking": "disabled",
+            "thinking": "unverified",
         }
 
     golds = [c["gold"] for c in BLIND_CASES]
@@ -843,6 +849,9 @@ async def run_b2_routing_benchmark(
         llm_meta["total_calls"] = arm_flash["network_and_call_telemetry"]["llm_adapter_calls_pass1"]
         llm_meta["http_network_calls"] = arm_flash["network_and_call_telemetry"]["llm_http_network_calls_pass1"]
         llm_meta["repeat_pass_http_calls"] = arm_flash["network_and_call_telemetry"]["llm_http_network_calls_repeat_pass"]
+        disabled = arm_flash["network_and_call_telemetry"]["thinking_disabled_payloads"]
+        if disabled == llm_meta["total_calls"] == llm_meta["http_network_calls"] and disabled > 0:
+            llm_meta["thinking"] = "disabled"
         llm_meta["total_usage"] = arm_flash["usage"]
         llm_meta["cost_cny"] = arm_flash["cost_cny"]
 
@@ -900,6 +909,38 @@ async def run_b2_routing_benchmark(
     }
 
 
+def public_live_receipt(report: Mapping[str, Any]) -> dict[str, Any]:
+    """Keep auditable decisions, never benchmark text, rationales or raw call traces."""
+    if report["mode"] != "live" or report["live_real_llm"] is not True or report["primary_arm"] != "explicit_flash":
+        raise ValueError("A public B10 receipt requires an explicit live Flash run")
+    if report["llm"]["thinking"] != "disabled":
+        raise ValueError("Cannot confirm disabled thinking on all B10 requests")
+
+    def pick(source, *fields):
+        return {key: source[key] for key in fields}
+
+    cache_key = "tier2_flash_llm_cache_repeat_pass"
+    receipt = pick(
+        report, "benchmark", "generated_at", "router_version", "mode", "live_real_llm",
+        "shared_spec_sha256", "dataset_sha256", "case_count", "primary_arm",
+        "tier_breakdown", "clarification_gate_recall", "error_count",
+    )
+    receipt["llm"] = pick(report["llm"], "provider", "model", "thinking", "http_network_calls", "repeat_pass_http_calls")
+    for name in ("overall_metrics", "colloquial_long_tail_metrics"):
+        metrics = report[name]
+        receipt[name] = {
+            "hybrid_3tier": pick(metrics["hybrid_3tier"], "accuracy", "macro_f1"),
+            "legacy_regex": pick(metrics["legacy_regex"], "accuracy", "macro_f1"),
+            "macro_f1_gain": metrics["macro_f1_gain"],
+        }
+    receipt["latency_ms"] = {
+        cache_key: pick(report["latency_ms"][cache_key], "tested_count", "cache_hits", "cache_source", "p95"),
+    }
+    receipt["cases"] = [pick(row, "id", "hybrid_pred", "tier_used") for row in report["cases"]]
+    receipt["error_cases"] = [row["id"] for row in report["error_cases"]]
+    return receipt
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Run Wave 7 B10 + W4 3-arm cross-industry intent routing benchmark.")
     parser.add_argument("--mode", choices=("live", "offline", "all"), default="live")
@@ -919,7 +960,9 @@ def main() -> None:
     )
     out = args.output
     out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    public = out.resolve().is_relative_to(DEFAULT_LIVE_OUTPUT.parent.resolve())
+    payload = public_live_receipt(report) if public else report
+    out.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
     ov = report["overall_metrics"]
     lat = report["latency_ms"]

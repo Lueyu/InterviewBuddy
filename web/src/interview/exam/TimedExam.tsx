@@ -20,10 +20,10 @@ import { Keycap, TactileButton } from "../kit/TactileControls";
 import { triggerTactile } from "../kit/tactileFeedback";
 import { HoldToTalkButton } from "../voice/HoldToTalkButton";
 import { MobileBottomSheet } from "../mobile/MobileBottomSheet";
-import { useIsMobile } from "../mobile/useMobileViewport";
+import { useIsMobile, useMobileKeyboardOpen } from "../mobile/useMobileViewport";
 import { trackCodeIdeSession } from "../uxTelemetry";
 import {
-  CODE_LANGUAGE_OPTIONS,
+  appendCodeNote,
   CodeEditor,
   inferCodeLanguage,
   type SupportedCodeLang,
@@ -107,7 +107,7 @@ function isTextEditableElement(target: EventTarget | null): boolean {
     const inputType = String(el.type ?? "text").toLowerCase();
     return !["radio", "checkbox", "button", "submit", "reset"].includes(inputType);
   }
-  if (Boolean(el.isContentEditable)) return true;
+  if (el.isContentEditable) return true;
   if (typeof el.closest === "function" && el.closest(".cm-editor")) return true;
   return false;
 }
@@ -140,6 +140,8 @@ export function TimedExam({
       typeof window.innerWidth === "number" &&
       window.innerWidth > 0 &&
       window.innerWidth <= 768);
+  // The focused exam route runs outside InterviewShell.
+  useMobileKeyboardOpen(isMobile, { revealField: true, stickyHeader: ".cp-exam-topbar" });
   const english = useLocale() === "en";
   const navigate = useNavigate();
   const storageKey = workspaceStorageKey("ia-exam-position:" + attempt.id);
@@ -161,7 +163,6 @@ export function TimedExam({
   const [mobileMatrixOpen, setMobileMatrixOpen] = useState(false);
   const [mobileCodeTab, setMobileCodeTab] = useState<"stem" | "code" | "voice">("stem");
   const swipeTouchStartRef = useRef<{ x: number; y: number } | null>(null);
-  const seededStarterOrdersRef = useRef<Set<number>>(new Set());
   const ideStatsRef = useRef<{
     orderNo: number;
     language: string;
@@ -187,11 +188,11 @@ export function TimedExam({
   const rawQuestionFormat = String(question?.answer_format ?? question?.qtype ?? "").toLowerCase();
   const isCodingQuestion = fmt === "code" || rawQuestionFormat === "coding";
   const entry = draft.entries[index];
-  const complete = draft.entries.filter((item) => answered(item.value)).length;
+  const complete = draft.entries.filter((item, i) => answered(item.value, questions[i])).length;
   const hasConflict = draft.entries.some((item) => item.conflict);
   const marked = position.marked.includes(order);
   const origin = chatHref(attempt.origin_session_id ?? routeSession);
-  const isAiLive = attempt.source === "ai_live" || Boolean(question?.ai_live);
+  const isAiLive = question?.ai_live ?? attempt.source === "ai_live";
 
   useEffect(() => {
     try {
@@ -233,16 +234,9 @@ export function TimedExam({
     return () => controller.abort();
   }, [isCodingQuestion, probe]);
 
-  // Pre-fill starter_code once if a code question is untouched and empty
   useEffect(() => {
-    if (!question || fmt !== "code" || !entry || !question.starter_code) return;
-    if (seededStarterOrdersRef.current.has(question.order_no)) return;
-    const currentText = typeof entry.value === "string" ? entry.value : "";
-    seededStarterOrdersRef.current.add(question.order_no);
-    if (!currentText.trim()) {
-      draft.edit(index, question.starter_code);
-    }
-  }, [draft, entry, fmt, index, question]);
+    setMobileCodeTab("stem");
+  }, [attempt.id, order]);
 
   // Emit zero-PII UX-RSI Mini-IDE telemetry when leaving a code question
   useEffect(() => {
@@ -273,6 +267,9 @@ export function TimedExam({
 
   const select = (newOrder: number) => {
     triggerTactile("tick");
+    if (isMobile && newOrder !== order) {
+      window.scrollTo?.({ top: 0, behavior: "instant" });
+    }
     setPosition((previous) => ({ ...previous, current: newOrder }));
   };
 
@@ -430,6 +427,12 @@ export function TimedExam({
   const currentSandboxError = question ? sandboxErrorByOrder[question.order_no] : undefined;
   const sandboxRunning = question ? sandboxRunningOrder === question.order_no : false;
   const currentCodeText = typeof entry?.value === "string" ? entry.value : "";
+  const appendSpokenNote = (spoken: string) => {
+    if (!spoken.trim()) return;
+    const note = `${copy("思路备注", "Note")}: ${spoken}`;
+    draft.edit(index, appendCodeNote(currentCodeText, activeCodeLang, note));
+    if (isMobile) setMobileCodeTab("code");
+  };
 
   const formatGroups = useMemo(() => {
     const groups: { format: CanonicalQuestionFormat; indices: number[] }[] = [];
@@ -513,6 +516,7 @@ export function TimedExam({
   const totalSeconds = Math.max(60, (attempt.duration_minutes || 30) * 60);
   const blankSegments =
     fmt === "fill_blank" ? parseBlankSegments(question.title, question.blanks_count ?? 1) : [];
+  const slotCount = blankSegments.filter((seg) => seg.kind === "blank").length;
   const multiSelected =
     entry?.value && typeof entry.value === "object" && Array.isArray(entry.value.choice_indices)
       ? entry.value.choice_indices
@@ -549,12 +553,12 @@ export function TimedExam({
               <span className="cp-exam-meta-pill">
                 {attempt.kind === "practice"
                   ? copy("自由练习卷", "Practice")
-                  : copy("正式计入画像", "Official · Updates profile")}
+                  : copy("正式测评", "Formal assessment")}
               </span>
               {isAiLive ? (
                 <span className="cp-exam-meta-pill is-live">
                   <Icon name="sparkles" size={12} />
-                  {copy("AI 实时出卷", "AI Live")}
+                  {copy("本题由 AI 生成", "AI-generated item")}
                 </span>
               ) : null}
               <small className="cp-exam-save-state">
@@ -624,7 +628,7 @@ export function TimedExam({
               <ul>
                 {formatGroups.map((group) => {
                   const doneCount = group.indices.filter((idx) =>
-                    answered(draft.entries[idx]?.value),
+                    answered(draft.entries[idx]?.value, questions[idx]),
                   ).length;
                   const activeInGroup = group.indices.includes(index);
                   return (
@@ -652,7 +656,7 @@ export function TimedExam({
           <nav className="cp-exam-matrix-wrap" aria-label={copy("题目矩阵", "Question matrix")}>
             <div className="cp-exam-matrix">
               {questions.map((item, offset) => {
-                const isDone = answered(draft.entries[offset]?.value);
+                const isDone = answered(draft.entries[offset]?.value, questions[offset]);
                 const isFlagged = position.marked.includes(item.order_no);
                 const isCurrent = index === offset;
                 return (
@@ -717,7 +721,7 @@ export function TimedExam({
               aria-label={copy(`答题进度 ${index + 1} / ${questions.length}`, `Progress ${index + 1} / ${questions.length}`)}
             >
               {questions.map((item, offset) => {
-                const isDone = answered(draft.entries[offset]?.value);
+                const isDone = answered(draft.entries[offset]?.value, questions[offset]);
                 const isCurrent = offset === index;
                 return (
                   <span
@@ -731,12 +735,14 @@ export function TimedExam({
           <div
             className={`cp-exam-question-card${fmt === "code" ? " is-code-split" : ""}`}
             onTouchStart={(event) => {
-              if (!isMobile || fmt === "code" || questions.length <= 1) return;
-              if (isTextEditableElement(event.target)) return;
+              swipeTouchStartRef.current = null;
+              if (!isMobile || fmt === "code" || questions.length <= 1 || event.touches?.length !== 1) return;
+              if (isTextEditableElement(event.target) || (event.target as Element).closest?.("pre, button, label")) return;
               const touch = event.touches?.[0];
               if (!touch) return;
               swipeTouchStartRef.current = { x: touch.clientX, y: touch.clientY };
             }}
+            onTouchCancel={() => { swipeTouchStartRef.current = null; }}
             onTouchEnd={(event) => {
               const start = swipeTouchStartRef.current;
               swipeTouchStartRef.current = null;
@@ -778,10 +784,9 @@ export function TimedExam({
                   </span>
                 ) : fmt === "fill_blank" ? (
                   <span className="cp-exam-q-rule">
-                    {copy(
-                      "关键词 + 语义双轨判分 · Tab 切换空位",
-                      "Keyword + semantic scoring · Tab switches slots",
-                    )}
+                    {isMobile
+                      ? copy("点击空位填写，按回车切换下一空", "Tap a blank and press Enter for the next")
+                      : copy("关键词 + 语义双轨判分 · Tab 切换空位", "Keyword + semantic scoring · Tab switches slots")}
                   </span>
                 ) : null}
               </div>
@@ -816,8 +821,8 @@ export function TimedExam({
                   {(
                     [
                       { id: "stem" as const, zh: "题干要求", en: "Prompt" },
-                      { id: "code" as const, zh: "代码编辑", en: "Code" },
-                      { id: "voice" as const, zh: "思路/语音", en: "Voice Notes" },
+                      { id: "code" as const, zh: "思路要点", en: "Notes" },
+                      { id: "voice" as const, zh: "语音备注", en: "Voice" },
                     ] as const
                   ).map((tab) => (
                     <button
@@ -843,8 +848,8 @@ export function TimedExam({
                   ) : null}
                   <p className="cp-exam-code-guide">
                     {copy(
-                      "请写清数据结构、边界条件和异常处理。提交后按评分标准逐项检查，评分时不运行代码。",
-                      "Tip: Focus on core data structures, edge cases, and error handling. Graded statically against the rubric (no code execution).",
+                      "请说明数据结构、边界条件和异常处理。只保留起始模板会视为未作答。",
+                      "Explain your data structures, edge cases, and error handling. An unchanged starter counts as unanswered.",
                     )}
                   </p>
                 </div>
@@ -855,6 +860,7 @@ export function TimedExam({
                   disabled={!entry || outOfTime || working || checkSubmission}
                 >
                   <CodeEditor
+                    key={`${attempt.id}-${question.order_no}`}
                     value={typeof entry?.value === "string" ? entry.value : ""}
                     onChange={(next) => draft.edit(index, next)}
                     language={activeCodeLang}
@@ -886,16 +892,7 @@ export function TimedExam({
                         english={english}
                         disabled={!entry || outOfTime || working || checkSubmission}
                         testId="exam-code-voice-note"
-                        onTranscript={(spoken) => {
-                          const prefix =
-                            CODE_LANGUAGE_OPTIONS.find((o) => o.id === activeCodeLang)?.comment ?? "#";
-                          const current = typeof entry?.value === "string" ? entry.value : "";
-                          const sep = current && !current.endsWith("\n") ? "\n" : "";
-                          draft.edit(
-                            index,
-                            `${current}${sep}${prefix} ${copy("思路备注", "Note")}: ${spoken}\n`,
-                          );
-                        }}
+                        onTranscript={appendSpokenNote}
                       />
                     }
                   />
@@ -965,12 +962,14 @@ export function TimedExam({
                             role="status"
                           >
                             {probeFailed
-                              ? copy("检查失败，请重试或在浏览器试跑", "Check failed. Retry or run in the browser.")
+                              ? copy("连接检查失败，请重试", "Could not check the connection. Try again.")
                               : targetDevice
                                 ? copy("代码将经服务器发送至设备", "Code goes via the server to device") + " " + targetDevice
                                 : sandboxStatus?.online_devices?.length
                                   ? copy("请选择在线电脑", "Choose a connected computer")
-                                  : copy("运行前请连接电脑，也可以在上方浏览器中试跑", "Connect a computer or try the browser above")}
+                                  : isMobile
+                                    ? copy("连接电脑后可试跑 Python 代码", "Connect a computer to test Python code")
+                                    : copy("运行前请连接电脑，也可以在上方浏览器中试跑", "Connect a computer or try the browser above")}
                           </span>
                         ) : null}
                       </div>
@@ -1051,17 +1050,7 @@ export function TimedExam({
                     english={english}
                     disabled={!entry || outOfTime || working || checkSubmission}
                     testId="exam-code-mobile-voice-note"
-                    onTranscript={(spoken) => {
-                      const prefix =
-                        CODE_LANGUAGE_OPTIONS.find((o) => o.id === activeCodeLang)?.comment ?? "#";
-                      const current = typeof entry?.value === "string" ? entry.value : "";
-                      const sep = current && !current.endsWith("\n") ? "\n" : "";
-                      draft.edit(
-                        index,
-                        `${current}${sep}${prefix} ${copy("思路备注", "Note")}: ${spoken}\n`,
-                      );
-                      setMobileCodeTab("code");
-                    }}
+                    onTranscript={appendSpokenNote}
                   />
                 </div>
               </div>
@@ -1088,6 +1077,7 @@ export function TimedExam({
                               }
                             }}
                             type="text"
+                            enterKeyHint={ordinal + 1 < slotCount ? "next" : "done"}
                             className={`cp-blank-slot${(blanksValues[seg.index] ?? "").trim() ? " is-filled" : ""}`}
                             aria-label={copy(`第 ${seg.index + 1} 空`, `Blank ${seg.index + 1}`)}
                             placeholder={copy(`第 ${seg.index + 1} 空…`, `Slot ${seg.index + 1}…`)}
@@ -1107,12 +1097,16 @@ export function TimedExam({
                               draft.edit(index, { blanks: next });
                             }}
                             onKeyDown={(event) => {
-                              if (event.key === "Tab" && !event.shiftKey) {
+                              if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
+                              if ((event.key === "Tab" || event.key === "Enter") && !event.shiftKey) {
                                 const nextInput = blankInputRefs.current.get(`${order}:${ordinal + 1}`);
                                 if (nextInput) {
                                   event.preventDefault();
                                   triggerTactile("tick");
                                   nextInput.focus();
+                                } else if (event.key === "Enter") {
+                                  event.preventDefault();
+                                  event.currentTarget.blur();
                                 }
                               }
                             }}
@@ -1612,7 +1606,7 @@ export function TimedExam({
         </div>
         <div className="cp-m-matrix-grid">
           {questions.map((item, offset) => {
-            const isDone = answered(draft.entries[offset]?.value);
+            const isDone = answered(draft.entries[offset]?.value, questions[offset]);
             const isFlagged = position.marked.includes(item.order_no);
             const isCurrent = index === offset;
             return (
@@ -1669,7 +1663,7 @@ export function TimedExam({
         open={confirmation === "leave"}
         title={copy("暂存并返回聊天？", "Save and return to chat?")}
         description={copy(
-          "当前作答会先同步到服务器，计时器仍按本次截止时间继续运行，你可以随时回到本考场继续作答。",
+          "当前作答会先同步到服务器。离开后继续计时，请在截止前回来作答。",
           "Current answers will sync first. The exam deadline keeps running so you can resume anytime.",
         )}
         confirmLabel={working ? copy("正在保存…", "Saving…") : copy("保存并离开", "Save & leave")}

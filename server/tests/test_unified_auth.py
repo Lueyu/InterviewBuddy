@@ -1,12 +1,13 @@
 """Tests for InterviewBuddy v4.7 unified auth (register, first-owner claim, NIST password, Cookie, CSRF, PAT, recovery)."""
 from __future__ import annotations
 
+import asyncio
 import secrets
 
 import pytest
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
-from sqlalchemy import delete
+from sqlalchemy import delete, select, text
 
 from app.main import app
 from app.models.auth import AuthAccount, AuthSession, AuthThrottle, OAuthState, UserIdentity
@@ -217,6 +218,78 @@ async def test_csrf_blocks_cross_origin_cookie_writes_and_pat_stays_compatible(d
         assert pat_login.status_code == 200
         assert "cp_session" in pat_login.cookies
         assert (await client.get("/api/v1/auth/me")).status_code == 200
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("method", ["password", "pat"])
+@pytest.mark.parametrize("stage", ["admission", "route"])
+@pytest.mark.parametrize("commit_logout", [True, False])
+async def test_cookie_check_racing_logout_respects_committed_state(
+    db_session, clean_auth, test_workspace, monkeypatch, method, stage, commit_logout,
+):
+    from app.api import rate_limits
+    from app.platform.auth.security import auth_digest
+
+    transport = ASGITransport(app=app, raise_app_exceptions=False)
+    async with AsyncClient(transport=transport, base_url="http://127.0.0.1:18000") as client:
+        if method == "pat":
+            token = secrets.token_urlsafe(32)
+            await enroll_token(db_session, token, workspace=test_workspace.slug)
+            response = await client.post("/api/v1/auth/pat-login", json={"workspace": test_workspace.slug, "token": token})
+            assert response.status_code == 200
+        else:
+            response = await client.post(
+                "/api/v1/auth/register",
+                json={"username": "pending_logout", "password": "separatephrases"},
+            )
+            assert response.status_code == 201
+        token_hash = auth_digest("session", client.cookies["cp_session"])
+        # Hold logout's DELETE open until the other connection really tries to touch this row.
+        match = AuthSession.token_hash == token_hash
+        deleting = asyncio.Event()
+
+        async def start_logout():
+            assert (await db_session.execute(delete(AuthSession).where(match))).rowcount == 1
+            deleting.set()
+
+        if stage == "admission":
+            await start_logout()
+        else:
+            admit = rate_limits.admit
+
+            async def logout_after_admission(*args, **kwargs):
+                await admit(*args, **kwargs)
+                await start_logout()
+
+            monkeypatch.setattr(rate_limits, "admit", logout_after_admission)
+
+        request = asyncio.create_task(client.get("/api/v1/tasks"))
+        try:
+            async with asyncio.timeout(10):
+                await deleting.wait()
+                while not await db_session.scalar(text(
+                    "SELECT EXISTS(SELECT 1 FROM pg_locks WHERE NOT granted "
+                    "AND pg_backend_pid() = ANY(pg_blocking_pids(pid)))"
+                )):
+                    assert not request.done()
+                    await asyncio.sleep(0.01)
+            if commit_logout:
+                await db_session.commit()
+            else:
+                await db_session.rollback()
+            result = await asyncio.wait_for(request, 10)
+            assert result.status_code == (401 if commit_logout else 200)
+            remaining = await db_session.scalar(select(AuthSession).where(match))
+            if commit_logout:
+                assert remaining is None
+                assert (await client.get("/api/v1/auth/me")).status_code == 401
+            else:
+                assert remaining.last_seen_at > remaining.created_at
+        finally:
+            await db_session.rollback()
+            if not request.done():
+                request.cancel()
+            await asyncio.gather(request, return_exceptions=True)
 
 
 @pytest.mark.asyncio

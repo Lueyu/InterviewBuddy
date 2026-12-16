@@ -5,7 +5,7 @@ import { MemoryRouter } from "react-router-dom";
 import { act, create } from "react-test-renderer";
 import { ExamReviewPane } from "../src/interview/exam/ExamReviewPane.tsx";
 import { computeLineDiff } from "../src/interview/exam/CodeDiffView.tsx";
-import { CodeEditor, inferCodeLanguage } from "../src/interview/exam/CodeEditor.tsx";
+import { CodeEditor, inferCodeLanguage, appendCodeNote } from "../src/interview/exam/CodeEditor.tsx";
 import { HoldToTalkButton } from "../src/interview/voice/HoldToTalkButton.tsx";
 
 function textOf(node) {
@@ -194,6 +194,13 @@ test("ExamReviewPane separates UNKNOWN KPI, filters by skill_breakdown, and trig
   });
   assert.equal(asked.length, 2);
   assert.equal(asked[1].rubricCriterion, "时间窗口裁剪");
+});
+
+test("spoken notes remain comments across line breaks and preserve the existing answer", () => {
+  assert.equal(appendCodeNote("pass", "python", "思路\r\nprint(42)\rreturn"), "pass\n# 思路\n# print(42)\n# return\n");
+  assert.equal(appendCodeNote("SELECT 1;\n", "sql", "O(n)\nSELECT 2;"), "SELECT 1;\n-- O(n)\n-- SELECT 2;\n");
+  assert.equal(appendCodeNote("", "typescript", "first\u2028second"), "// first\n// second\n");
+  assert.equal(appendCodeNote("answer", "plaintext", " \t "), "answer");
 });
 
 test("CodeEditor infers languages, inserts 4 spaces on Tab, resets template, and shows ADR-0007 badge", async () => {

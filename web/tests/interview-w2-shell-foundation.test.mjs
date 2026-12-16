@@ -28,30 +28,36 @@ function createMemoryStorage(initial = {}) {
   };
 }
 
-function withBrowserSessionEnv({ authenticated = true } = {}, fn) {
+async function withBrowserSessionEnv(fn) {
+  const prevFetch = globalThis.fetch;
   const prevWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
   const prevLocalStorage = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
   const prevSessionStorage = Object.getOwnPropertyDescriptor(globalThis, "sessionStorage");
   const prevSecure = Object.getOwnPropertyDescriptor(globalThis, "isSecureContext");
 
   const dispatchedEvents = [];
-  const localStorage = createMemoryStorage(
-    authenticated
-      ? {
-          "careerpilot-podcast-device-account": "acct-hash-1",
-          "careerpilot-podcast-device-session": "epoch-1",
-        }
-      : {},
-  );
-  const sessionStorage = createMemoryStorage(
-    authenticated
-      ? {
-          "cp-login-workspace": "personal",
-          "cp-login-token": "secret-token-1",
-          "careerpilot-podcast-device-account": "acct-hash-1",
-        }
-      : {},
-  );
+  const localStorage = createMemoryStorage({
+    "careerpilot-podcast-device-account": "acct-hash-1",
+    "careerpilot-podcast-device-session": "epoch-1",
+  });
+  const sessionStorage = createMemoryStorage({
+    "cp-login-workspace": "personal",
+    "cp-login-token": "secret-token-1",
+    "careerpilot-podcast-device-account": "acct-hash-1",
+  });
+
+  globalThis.fetch = async (url) => {
+    const path = new URL(String(url)).pathname;
+    if (path.endsWith("/auth/me")) {
+      return Response.json({
+        authenticated: true, auth_method: "pat", account: null, is_owner: true,
+        workspace: { slug: "personal" },
+      });
+    }
+    if (path.endsWith("/auth/providers")) return Response.json({ session_cookie_present: false });
+    if (path.endsWith("/auth/logout")) return Response.json({ ok: true });
+    throw new Error("Unexpected auth request");
+  };
 
   const mockWindow = {
     localStorage,
@@ -71,17 +77,26 @@ function withBrowserSessionEnv({ authenticated = true } = {}, fn) {
   Object.defineProperty(globalThis, "isSecureContext", { value: true, configurable: true, writable: true });
 
   try {
-    return fn({ localStorage, sessionStorage, dispatchedEvents });
+    return await fn({ localStorage, sessionStorage, dispatchedEvents });
   } finally {
     const restore = (key, desc) => {
       if (desc) Object.defineProperty(globalThis, key, desc);
       else delete globalThis[key];
     };
+    globalThis.fetch = prevFetch;
     restore("window", prevWindow);
     restore("localStorage", prevLocalStorage);
     restore("sessionStorage", prevSessionStorage);
     restore("isSecureContext", prevSecure);
   }
+}
+
+async function renderSession(element) {
+  let view;
+  await act(async () => {
+    view = create(element);
+  });
+  return view;
 }
 
 function renderElement(element) {
@@ -187,15 +202,15 @@ test("useWorkspaceSession returns safe no-op default outside WorkspaceLogin", ()
   }
 });
 
-test("WorkspaceLogin with hideTopSignOut omits top sign-out button, exposes session context, and signs out cleanly", () => {
-  withBrowserSessionEnv({ authenticated: true }, ({ localStorage, sessionStorage, dispatchedEvents }) => {
+test("WorkspaceLogin with hideTopSignOut omits top sign-out button, exposes session context, and signs out cleanly", async () => {
+  await withBrowserSessionEnv(async ({ localStorage, sessionStorage, dispatchedEvents }) => {
     let session;
     function WorkspaceRoot() {
       session = useWorkspaceSession();
       return h("main", { "data-testid": "workspace-root" }, "ready");
     }
 
-    const view = renderElement(h(WorkspaceLogin, { hideTopSignOut: true }, h(WorkspaceRoot)));
+    const view = await renderSession(h(WorkspaceLogin, { hideTopSignOut: true }, h(WorkspaceRoot)));
     try {
       assert.equal(
         view.root.findAllByType("button").length,
@@ -222,15 +237,15 @@ test("WorkspaceLogin with hideTopSignOut omits top sign-out button, exposes sess
   });
 });
 
-test("WorkspaceLogin signOut still resets ready state even if session storage throws", () => {
-  withBrowserSessionEnv({ authenticated: true }, ({ sessionStorage }) => {
+test("WorkspaceLogin signOut still resets ready state even if session storage throws", async () => {
+  await withBrowserSessionEnv(async ({ sessionStorage }) => {
     let session;
     function WorkspaceRoot() {
       session = useWorkspaceSession();
       return h("main", null, "ready");
     }
 
-    const view = renderElement(h(WorkspaceLogin, { hideTopSignOut: true }, h(WorkspaceRoot)));
+    const view = await renderSession(h(WorkspaceLogin, { hideTopSignOut: true }, h(WorkspaceRoot)));
     try {
       sessionStorage.removeItem = () => {
         throw new Error("storage unavailable");
@@ -255,15 +270,15 @@ test("WorkspaceLogin signOut still resets ready state even if session storage th
   });
 });
 
-test("WorkspaceLogin without hideTopSignOut preserves backwards-compatible top sign-out button", () => {
-  withBrowserSessionEnv({ authenticated: true }, ({ sessionStorage }) => {
+test("WorkspaceLogin without hideTopSignOut preserves backwards-compatible top sign-out button", async () => {
+  await withBrowserSessionEnv(async ({ sessionStorage }) => {
     let session;
     function Child() {
       session = useWorkspaceSession();
       return h("main", null, "legacy-child");
     }
 
-    const view = renderElement(h(WorkspaceLogin, null, h(Child)));
+    const view = await renderSession(h(WorkspaceLogin, null, h(Child)));
     try {
       const buttons = view.root.findAllByType("button");
       assert.equal(buttons.length, 1, "Default WorkspaceLogin must still render the legacy sign-out button");

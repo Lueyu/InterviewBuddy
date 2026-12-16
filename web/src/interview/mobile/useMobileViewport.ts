@@ -1,35 +1,28 @@
 import { useEffect, useState } from "react";
 
-export const MOBILE_VIEWPORT_QUERY = "(max-width: 768px)";
+export const MOBILE_VIEWPORT_QUERY =
+  "(max-width: 768px), (pointer: coarse) and (max-width: 1120px) and (max-height: 500px)";
 
-function matchesMobileViewport(): boolean {
-  if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
-    return false;
-  }
-  return Boolean(window.matchMedia(MOBILE_VIEWPORT_QUERY).matches);
-}
-
-/**
- * Reactive viewport hook matching InterviewBuddy's canonical <=768px mobile breakpoint.
- * Safely defaults to false in SSR and desktop unit-test harnesses.
- */
-export function useIsMobile(): boolean {
-  const [mobile, setMobile] = useState<boolean>(matchesMobileViewport);
+export function useMediaQuery(query: string): boolean {
+  const [matches, setMatches] = useState(
+    () => typeof window !== "undefined" && Boolean(window.matchMedia?.(query).matches),
+  );
 
   useEffect(() => {
-    if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
-      return;
-    }
-    const mq = window.matchMedia(MOBILE_VIEWPORT_QUERY);
-    setMobile(Boolean(mq.matches));
-    const onChange = (event?: MediaQueryListEvent) => {
-      setMobile(Boolean(event ? event.matches : mq.matches));
-    };
+    if (typeof window === "undefined" || typeof window.matchMedia !== "function") return;
+    const mq = window.matchMedia(query);
+    setMatches(mq.matches);
+    const onChange = (event?: MediaQueryListEvent) => setMatches(event?.matches ?? mq.matches);
     mq.addEventListener?.("change", onChange);
     return () => mq.removeEventListener?.("change", onChange);
-  }, []);
+  }, [query]);
 
-  return mobile;
+  return matches;
+}
+
+/** Match narrow screens and short landscape touch screens, including rotation. */
+export function useIsMobile(): boolean {
+  return useMediaQuery(MOBILE_VIEWPORT_QUERY);
 }
 
 function isEditableTarget(target: EventTarget | null): boolean {
@@ -45,67 +38,83 @@ function isEditableTarget(target: EventTarget | null): boolean {
   return false;
 }
 
-/**
- * Detects soft-keyboard presence on mobile via visualViewport delta and text-field focus,
- * syncing `data-cp-mobile-keyboard="open"` on documentElement so fixed bottom bars
- * (4-Tab Bar and 56px Mini Podcast Bar) cleanly yield vertical space.
- */
-export function useMobileKeyboardOpen(enabled: boolean): boolean {
+/** The visual viewport can shrink independently of the layout viewport on a phone. */
+export function useMobileKeyboardOpen(
+  enabled: boolean,
+  { revealField = false, stickyHeader }: { revealField?: boolean; stickyHeader?: string } = {},
+): boolean {
   const [keyboardOpen, setKeyboardOpen] = useState(false);
 
   useEffect(() => {
-    if (typeof document === "undefined" || !document.documentElement) return;
-    if (!enabled) {
+    if (typeof document === "undefined" || !document.documentElement || !enabled) {
       setKeyboardOpen(false);
-      delete document.documentElement.dataset.cpMobileKeyboard;
       return;
     }
+    const root = document.documentElement;
+    const visual = window.visualViewport;
+    let width = window.innerWidth;
+    let restingHeight = window.innerHeight;
+    let wasOpen = false;
+    let disposed = false;
 
-    let focusedEditable = isEditableTarget(document.activeElement);
-    let baselineHeight =
-      typeof window !== "undefined" && typeof window.innerHeight === "number"
-        ? window.innerHeight
-        : 0;
-
-    const recompute = () => {
-      const vv = typeof window !== "undefined" ? window.visualViewport : undefined;
-      let viewportShrunk = false;
-      if (vv && typeof vv.height === "number" && baselineHeight > 0) {
-        if (vv.height > baselineHeight) baselineHeight = vv.height;
-        viewportShrunk = baselineHeight - vv.height > 130;
+    const reset = () => {
+      delete root.dataset.cpMobileKeyboard;
+      root.style?.removeProperty?.("--cp-visual-height");
+      root.style?.removeProperty?.("--cp-visual-top");
+    };
+    const measure = (event?: Event) => {
+      if (disposed) return;
+      const focused = isEditableTarget(document.activeElement);
+      // Rebase on rotation. A portrait maximum would leave the navigation hidden in landscape.
+      if (width !== window.innerWidth || (!focused && !wasOpen)) {
+        width = window.innerWidth;
+        restingHeight = window.innerHeight;
       }
-      const next = viewportShrunk || focusedEditable;
-      setKeyboardOpen(next);
-      if (next) {
-        document.documentElement.dataset.cpMobileKeyboard = "open";
-      } else {
-        delete document.documentElement.dataset.cpMobileKeyboard;
+      restingHeight = Math.max(restingHeight, window.innerHeight);
+      const height = visual?.height ?? window.innerHeight;
+      // Blur can precede pointerup. Restoring a sticky footer at that point
+      // can intercept the click intended for the button next to the field.
+      const open = visual
+        ? (focused || wasOpen) && visual.scale === 1 && restingHeight - height > 100
+        : focused;
+      wasOpen = open;
+      setKeyboardOpen(open);
+      if (!open) {
+        reset();
+        return;
       }
+      root.dataset.cpMobileKeyboard = "open";
+      root.style?.setProperty?.("--cp-visual-height", String(height) + "px");
+      const top = visual?.offsetTop ?? 0;
+      root.style?.setProperty?.("--cp-visual-top", String(top) + "px");
+      // Only assist focus/keyboard changes. A scroll back to the prompt must stay put.
+      if (!focused || !revealField || (event?.type !== "resize" && event?.type !== "focusin")) return;
+      const box = document.activeElement?.getBoundingClientRect?.();
+      if (!box || box.height === 0) return;
+      const header = stickyHeader && document.querySelector(stickyHeader);
+      const start = Math.max(top, header ? header.getBoundingClientRect().bottom : 0) + 12;
+      const end = top + height - 12;
+      const delta = Math.min(box.top - start, Math.max(0, box.bottom - end));
+      if (delta) window.scrollBy({ top: delta, behavior: "instant" });
     };
+    const afterBlur = () => queueMicrotask(measure);
 
-    const onFocusIn = (event: Event) => {
-      focusedEditable = isEditableTarget(event.target);
-      recompute();
-    };
-    const onFocusOut = () => {
-      window.setTimeout(() => {
-        focusedEditable = isEditableTarget(document.activeElement);
-        recompute();
-      }, 60);
-    };
-
-    recompute();
-    document.addEventListener?.("focusin", onFocusIn);
-    document.addEventListener?.("focusout", onFocusOut);
-    window.visualViewport?.addEventListener?.("resize", recompute);
-
+    measure();
+    document.addEventListener?.("focusin", measure);
+    document.addEventListener?.("focusout", afterBlur);
+    window.addEventListener?.("resize", measure);
+    visual?.addEventListener?.("resize", measure);
+    visual?.addEventListener?.("scroll", measure);
     return () => {
-      document.removeEventListener?.("focusin", onFocusIn);
-      document.removeEventListener?.("focusout", onFocusOut);
-      window.visualViewport?.removeEventListener?.("resize", recompute);
-      delete document.documentElement.dataset.cpMobileKeyboard;
+      disposed = true;
+      document.removeEventListener?.("focusin", measure);
+      document.removeEventListener?.("focusout", afterBlur);
+      window.removeEventListener?.("resize", measure);
+      visual?.removeEventListener?.("resize", measure);
+      visual?.removeEventListener?.("scroll", measure);
+      reset();
     };
-  }, [enabled]);
+  }, [enabled, revealField, stickyHeader]);
 
   return keyboardOpen;
 }

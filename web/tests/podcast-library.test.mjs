@@ -174,9 +174,9 @@ test("library labels explicit episode languages and treats old episodes as Chine
     onPlay() {},
   }));
   assert.deepEqual(root.findAllByType("small").map(({ children }) => children.at(-1)), [
-    "Q-1 · Agent 工程 · 中文",
-    "Q-2 · Agent 工程 · 英文",
-    "Q-3 · Agent 工程 · 中英双语",
+    "Agent 工程 · 中文",
+    "Agent 工程 · 英文",
+    "Agent 工程 · 中英双语",
   ]);
 });
 
@@ -224,7 +224,7 @@ test("reading preview exposes one draft on demand, confirms only selected parts 
   );
   assert.deepEqual(scripts, []);
   assert.deepEqual(root.findByType("ul").findAllByType("small").map(({ children }) => children[0]), [
-    "Q-1 · 第 1 集 · 中文", "Q-1 · 第 2 集 · 英文", "Q-2 · 第 1 集 · 中文",
+    "Agent 工程 · 第 1 集 · 中文", "Agent 工程 · 第 2 集 · 英文", "Agent 工程 · 第 1 集 · 中文",
   ]);
   act(() => root.findByProps({ "aria-label": "删除节目，失败集" }).props.onClick());
   assert.deepEqual(deleted, [8]);
@@ -249,4 +249,21 @@ test("reading preview exposes one draft on demand, confirms only selected parts 
   assert.deepEqual(synthesized, [[5]]);
   act(() => labelButton(root, "只重试这一集").props.onClick());
   assert.deepEqual(retried, [8]);
+});
+
+test("a missing voice provider keeps the script readable and never offers a broken synthesis", (t) => {
+  const root = render(t, h(PodcastProduction, {
+    episodes: [
+      { ...episode(29, 5, "待确认", "draft"), question_code: "SP-PRIVATE" },
+      episode(30, 6, "缺语音", "audio_failed"),
+      episode(31, 7, "缺讲稿", "script_failed"),
+    ],
+    audioSetup: h("a", { href: "/settings?tab=models&focus=tts" }, "设置语音合成"),
+  }));
+  assert.equal(root.findAllByProps({ type: "checkbox" }).length, 0);
+  assert.equal(root.findAllByProps({ href: "/settings?tab=models&focus=tts" }).length, 1);
+  const actions = root.findAllByType("button").flatMap(({ children }) => children);
+  assert.ok(actions.includes("预览讲稿") && actions.includes("重试这集讲稿"));
+  assert.ok(!actions.includes("只重试这一集"));
+  assert.ok(!JSON.stringify(root.findByType("ul").findAllByType("small").map(n => n.children)).includes("SP-PRIVATE"));
 });

@@ -20,6 +20,18 @@ class RenderVisualArgs(StrictToolArgs):
     spec: dict[str, Any] = Field(description="Declarative JSON payload matching the visual kind schema.")
 
 
+def _spec_issue(exc: ValidationError, schema: dict[str, Any]) -> str:
+    # Extra keys and validator messages can echo arbitrary model input into the trace.
+    fields = schema.get("properties", {})
+    issues = []
+    for error in exc.errors(include_input=False, include_context=False, include_url=False)[:3]:
+        path = error["loc"]
+        field = f"spec.{path[0]}" if path and path[0] in fields else "spec"
+        issues.append(f"{field} {error['type']}")
+    allowed = ", ".join(fields)[:180]
+    return "，".join(issues) + (f"。spec 只接受 {allowed}。" if allowed else "")
+
+
 def validate_render_visual_call(
     kind: str,
     spec: dict[str, Any],
@@ -45,7 +57,7 @@ def validate_render_visual_call(
                 return block, None
         return None, teaching_error(
             "UNKNOWN_VISUAL_KIND",
-            f"未注册的视觉卡片类型：{kind!r}",
+            f"未注册的视觉卡片类型，可用 kind 为 {', '.join(available_kinds)[:300]}。",
             expected_schema={"kind": available_kinds, "spec": "object"},
             suggestions=available_kinds,
         )
@@ -61,10 +73,11 @@ def validate_render_visual_call(
     try:
         vis_spec.args_model.model_validate(spec)
     except ValidationError as exc:
+        schema = describe_type_schema(vis_spec.args_model)
         return None, teaching_error(
             "INVALID_VISUAL_SPEC",
-            f"视觉卡片 {vis_spec.kind!r} 参数校验失败：{exc.errors()[0].get('msg', 'invalid')}",
-            expected_schema=describe_type_schema(vis_spec.args_model),
+            f"视觉卡片 {vis_spec.kind!r} 参数校验失败。{_spec_issue(exc, schema)} {vis_spec.description[:300]}"[:630],
+            expected_schema=schema,
             suggestions=[f"修正 {vis_spec.kind} 字段后重试"],
         )
 
@@ -72,7 +85,7 @@ def validate_render_visual_call(
     if warn or block is None:
         return None, teaching_error(
             "VISUAL_VALIDATION_FAILED",
-            f"视觉卡片 {vis_spec.kind!r} 校验未通过：{warn or 'invalid_spec'}",
+            f"视觉卡片 {vis_spec.kind!r} 校验未通过。{warn or 'invalid_spec'}。{vis_spec.description[:300]}",
             expected_schema=describe_type_schema(vis_spec.args_model),
             suggestions=[f"修正 {vis_spec.kind} 证据引用或结构后重试"],
         )
@@ -98,7 +111,13 @@ async def render_visual_tool(
 
 RENDER_VISUAL_SPEC = AgentToolSpec(
     name="render_visual",
-    description="Render one declarative interactive visual teaching block (diagram, analogy_card, table, step_stepper, interactive_lab, code_block, chart, micro_check, interview_playbook, formula_breakdown, mindmap).",
+    description=(
+        "Render one declarative interactive visual teaching block (diagram, analogy_card, table, "
+        "step_stepper, interactive_lab, code_block, chart, micro_check, interview_playbook, "
+        'formula_breakdown, mindmap). Teaching diagrams use spec.basis="teaching", sources=[] '
+        'even when illustrating code. Use basis="project" only with explicit verified numeric '
+        'source indices, never inferred from tool calls, paths or line numbers.'
+    ),
     args_model=RenderVisualArgs,
     side_effect_level="READ_ONLY",
     handler=render_visual_tool,

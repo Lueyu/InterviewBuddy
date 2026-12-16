@@ -910,9 +910,7 @@
 .cp-tc-meta-cell strong {
   font-size: 13px;
   color: var(--cp-text-primary);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 .cp-tc-timeline {

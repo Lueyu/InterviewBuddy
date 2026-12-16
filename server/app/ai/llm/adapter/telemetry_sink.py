@@ -104,7 +104,7 @@ async def write_agent_metric(
                 kind=kind,
                 ok=ok,
                 duration_ms=duration_ms,
-                ttft_ms=ttft_ms,
+                ttft_ms=ttft_ms if stream else None,
                 prompt_tokens=usage.get("prompt_tokens"),
                 completion_tokens=usage.get("completion_tokens"),
                 cached_tokens=cached_tokens,

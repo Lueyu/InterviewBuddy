@@ -1,17 +1,11 @@
 """Plan from observed answer gaps, never from absence of domain evidence."""
 from __future__ import annotations
 
-import re
-
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.ai.eval.answer_gaps import criterion_observation, missed_criteria, point_title
 from app.models import Evidence, LearningTask
-
-
-def _criterion_key(value):
-    title = value.get("title", "") if isinstance(value, dict) else str(value)
-    return re.sub(r"^(?:要点|评分项)\s*[:：]\s*", "", title.strip()).casefold()
 
 
 async def plan_tasks_for_workspace(session: AsyncSession, workspace_id: int, limit: int = 3):
@@ -42,10 +36,8 @@ async def plan_tasks_for_exam(session: AsyncSession, workspace_id: int, exam, li
             continue
         snapshot = eq.frozen_snapshot or {}
         rubric = snapshot.get("rubric") or eq.question.rubric or {}
-        rubric_criteria=rubric.get('criteria') or rubric.get('points') or []
-        by_title = {_criterion_key(p): p for p in rubric_criteria}
-        feedback = answer.feedback or {}
-        matches = [by_title[_criterion_key(p)] for p in feedback.get("missed_points") or [] if _criterion_key(p) in by_title]
+        feedback = answer.feedback if isinstance(answer.feedback, dict) else {}
+        matches = missed_criteria(rubric, feedback)
         if not matches and answer.verdict != "CORRECT" and (snapshot.get("qtype") or eq.question.qtype) == "mcq":
             matches = [{"title": "本题选项判断", "detail": "说明选项依据，并用不同情境重新验证。"}]
         followups = feedback.get("followups") or []
@@ -62,6 +54,7 @@ async def plan_tasks_for_exam(session: AsyncSession, workspace_id: int, exam, li
                 excerpt = frozen_answer.get("text_answer") or frozen_answer.get("transcript") or ""
             else:
                 excerpt = (evidence.meta or {}).get("answer_excerpt") or answer.text_answer or ""
+            score, reason = criterion_observation(criterion, feedback)
             observation = {
                 "exam_id": exam.id, "exam_question_id": eq.id, "question_id": eq.question_id,
                 "evidence_id": evidence.id, "evidence_ref": evidence.short_code,
@@ -70,9 +63,9 @@ async def plan_tasks_for_exam(session: AsyncSession, workspace_id: int, exam, li
                 "criterion_id":criterion.get('criterion_id') if isinstance(criterion,dict) else None,
                 "rubric_version":rubric.get('rubric_version','legacy-unversioned'),
                 "answer_revision_id":snapshot.get('answer_revision_id'),
-                "criterion_result":next((r for r in feedback.get('criterion_scores',[]) if r['criterion_id']==criterion.get('criterion_id')),None) if isinstance(criterion,dict) else None,
+                "criterion_result": score,
                 "answer_excerpt": excerpt[:2000],
-                "reasoning": feedback.get("judge_reasoning") or feedback.get("advice") or "本题评分项尚未满足。",
+                "reasoning": reason,
                 "points": answer.points, "max_points": answer.max_points,
                 "judge_version": answer.judge_version,
                 "scope_note": "这是本题的表现观察，不代表整个能力域等级。",
@@ -82,7 +75,7 @@ async def plan_tasks_for_exam(session: AsyncSession, workspace_id: int, exam, li
                 title=f"补强：{title}", kind="UNDERSTAND", status="PENDING",
                 source_exam_id=exam.id, source_exam_question_id=eq.id, source_evidence_id=evidence.id,
                 source_criterion=title, gap_type=gap_type, why_ref=evidence.short_code,
-                why=f"考试 {exam.id} 第 {eq.order_no} 题未满足「{title}」。依据：{observation['reasoning']}",
+                why=f"第 {eq.order_no} 题未满足「{point_title(criterion)}」。{reason}",
                 acceptance=f"用自己的话解释「{title}」，给一个可验证的实例；再独立回答一道新题。{detail}",
                 est_minutes=25, content={"observation": observation, "steps": [
                     f"对照自己的原回答，定位「{title}」的缺失。", f"解释并练习：{detail or title}。",
@@ -98,8 +91,8 @@ async def plan_tasks_for_exam(session: AsyncSession, workspace_id: int, exam, li
     # mastery evidence. Keep existing task IDs and user progress intact.
     from fastapi import HTTPException
 
-    from app.models import Workspace
     from app.domains.learning.feedback import ensure_goal
+    from app.models import Workspace
     workspace = await session.get(Workspace, workspace_id)
     for task in tasks:
         try:

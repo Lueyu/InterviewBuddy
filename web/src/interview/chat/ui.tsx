@@ -1,6 +1,7 @@
-import { useEffect, useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { useT } from "../../i18n";
-import { api } from "../../api/client";
+import { useAppQuery } from "../../query/client";
+import { resourceQuery } from "../../query/keys";
 import { errorText } from "./model";
 import arrow from "./assets/arrow.svg";
 import check from "./assets/check.svg";
@@ -41,38 +42,6 @@ export function Card({
   );
 }
 
-type Resource<T> =
-  | { kind: "loading"; path: string }
-  | { kind: "error"; path: string; error: string }
-  | { kind: "ready"; path: string; data: T };
-
-export function useResource<T>(path: string) {
-  const [revision, setRevision] = useState(0);
-  const [value, setValue] = useState<Resource<T>>({ kind: "loading", path });
-  useEffect(() => {
-    let active = true;
-    api
-      .get<T>(path)
-      .then((data) => {
-        if (active) setValue({ kind: "ready", data, path });
-      })
-      .catch((error) => {
-        if (active) setValue({ kind: "error", error: errorText(error), path });
-      });
-    return () => {
-      active = false;
-    };
-  }, [path, revision]);
-  const state: Resource<T> = value.path === path ? value : { kind: "loading", path };
-  return {
-    state,
-    refresh: () => {
-      setValue({ kind: "loading", path });
-      setRevision((current) => current + 1);
-    },
-  };
-}
-
 export function ReadCard<T>({
   path,
   title,
@@ -83,17 +52,17 @@ export function ReadCard<T>({
   render: (data: T) => ReactNode;
 }) {
   const t = useT();
-  const { state, refresh } = useResource<T>(path);
+  const query = useAppQuery({ ...resourceQuery<T>(path), staleTime: 0 });
   return (
     <Card title={title}>
-      {state.kind === "loading" && <p role="status">{t("interview.loading")}</p>}
-      {state.kind === "error" && (
+      {query.isPending && <p role="status">{t("interview.loading")}</p>}
+      {query.isError && (
         <div role="alert">
-          <p>{state.error}</p>
-          <button onClick={refresh}>{t("interview.reload")}</button>
+          <p>{errorText(query.error)}</p>
+          <button type="button" onClick={() => void query.refetch()}>{t("interview.reload")}</button>
         </div>
       )}
-      {state.kind === "ready" && render(state.data)}
+      {query.isSuccess && render(query.data)}
     </Card>
   );
 }

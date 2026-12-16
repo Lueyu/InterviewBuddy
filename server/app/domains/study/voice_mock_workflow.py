@@ -270,7 +270,7 @@ async def build_voice_mock_battle_report(
 ) -> dict[str, Any]:
     vm = (sess_row.context or {}).get("voice_mock") or {}
     saved_report = vm.get("battle_report")
-    if isinstance(saved_report, dict) and saved_report.get("generation_mode") == "llm":
+    if isinstance(saved_report, dict) and saved_report.get("generation_mode") in ("llm", "degraded_no_llm"):
         return dict(saved_report)
     exam_summary = getattr(exam_row, "summary", None)
     if isinstance(exam_summary, dict) and isinstance(exam_summary.get("voice_battle_report"), dict):
@@ -361,7 +361,7 @@ async def _start_voice_mock(session: AsyncSession, ctx: Any, args: VoiceMockActi
     dur_min = int(args.duration_minutes or (15 if args.fast_8q else blueprint.get("default_duration_minutes", 30)))
     cal_qs = await _select_calibration_questions(session, ws, loaded, cal_count, pack_id, weak_skill_keys=grounding.weak_skill_keys)
     exam_row = Exam(
-        workspace_id=ws_id, title=f"{'8题极速' if args.fast_8q else '真人语音'}模拟面试 ({dur_min}m)",
+        workspace_id=ws_id, title=f"{'8题极速' if args.fast_8q else '语音'}模拟面试 ({dur_min}m)",
         kind=Exam.KIND_VOICE_MOCK, status=Exam.STATUS_ACTIVE, duration_minutes=dur_min, total_points=0.0,
         started_at=datetime.now(timezone.utc),
         interview_config={"duration_minutes": dur_min, "pressure": args.pressure, "pack_id": pack_id, "fast_8q": args.fast_8q,
@@ -491,45 +491,36 @@ async def run_voice_mock_action(action: str, session: AsyncSession, ctx: Any, pa
         if vm.get("status") != Exam.STATUS_SUBMITTED:
             raise ValueError("请先结束练习，再逐题确认转写。")
         cal_res, _ = await _score_calibration_exam(session, ws, exam_row, vm, args.confirmations)
-        cfg = await _resolve_llm_cfg_for_ws(session, ws.id, sess_row.context.get("active_model_id"))
-        report, grounding, rag_matches = await generate_voice_mock_battle_report(
-            session, ws, sess_row, exam_row, cal_results=cal_res, llm_config=cfg,
-        )
-        if report.get("generation_mode") == "llm":
-            sync_res = await sync_voice_mock_to_agent(
-                session, ws, sess_row, exam_row, report, grounding=grounding, rag_matches=rag_matches,
-            )
-            report["agent_sync"] = sync_res
-            exam_row.score = float(report["overall_score"]) if report.get("overall_score") is not None else None
-        exam_row.summary = {"voice_battle_report": report, "agent_sync": report.get("agent_sync"), "session_id": sess_row.id}
-        report["retest_batch_proposal"] = None
-        vm.update({"status": Exam.STATUS_COMPLETED, "calibration_results": cal_res, "battle_report": report})
-        receipt = {**practice.snapshot(sess_row, vm), "battle_report": report}
-        vm["confirmation_receipt"] = receipt
-        await _save_vm(session, sess_row, vm, "free")
-        return receipt
-
-    if action == "regenerate_report":
-        if vm.get("status") != Exam.STATUS_COMPLETED:
-            raise ValueError("仅支持对已完成的语音面试重新生成深度报告。")
+    elif action == "regenerate_report":
+        if status != Exam.STATUS_COMPLETED:
+            raise ValueError("仅支持对已完成的语音面试重新生成报告。")
         cal_res = list(vm.get("calibration_results") or [])
-        cfg = await _resolve_llm_cfg_for_ws(session, ws.id, sess_row.context.get("active_model_id"))
-        report, grounding, rag_matches = await generate_voice_mock_battle_report(
-            session, ws, sess_row, exam_row, cal_results=cal_res, llm_config=cfg,
+    else:
+        raise ValueError(f"Unsupported voice_mock action: {action}")
+
+    cfg = await _resolve_llm_cfg_for_ws(session, ws.id, sess_row.context.get("active_model_id"))
+    report, grounding, rag_matches = await generate_voice_mock_battle_report(
+        session, ws, sess_row, exam_row, cal_results=cal_res, llm_config=cfg,
+    )
+    if report.get("generation_mode") == "llm":
+        report["agent_sync"] = await sync_voice_mock_to_agent(
+            session, ws, sess_row, exam_row, report, grounding=grounding, rag_matches=rag_matches,
         )
-        if report.get("generation_mode") == "llm":
-            sync_res = await sync_voice_mock_to_agent(
-                session, ws, sess_row, exam_row, report, grounding=grounding, rag_matches=rag_matches,
-            )
-            report["agent_sync"] = sync_res
-            exam_row.score = float(report["overall_score"]) if report.get("overall_score") is not None else None
-        exam_row.summary = {"voice_battle_report": report, "agent_sync": report.get("agent_sync"), "session_id": sess_row.id}
-        vm["battle_report"] = report
-        receipt = {**practice.snapshot(sess_row, vm), "battle_report": report}
-        vm["confirmation_receipt"] = receipt
-        await _save_vm(session, sess_row, vm)
-        return receipt
-    raise ValueError(f"Unsupported voice_mock action: {action}")
+        exam_row.score = float(report["overall_score"])
+    elif action == "regenerate_report":
+        previous = await build_voice_mock_battle_report(session, ws, sess_row, exam_row)
+        if previous.get("generation_mode") == "llm":
+            return {**practice.snapshot(sess_row, vm), "ok": False, "battle_report": previous,
+                    "message": "重新评估未完成，已保留上一份报告和评分。",
+                    "degraded_reason": report.get("degraded_reason"), "tokens_used": report.get("tokens_used")}
+
+    report["retest_batch_proposal"] = None
+    exam_row.summary = {"voice_battle_report": report, "agent_sync": report.get("agent_sync"), "session_id": sess_row.id}
+    vm.update(status=Exam.STATUS_COMPLETED, calibration_results=cal_res, battle_report=report)
+    receipt = {**practice.snapshot(sess_row, vm), "battle_report": report}
+    vm["confirmation_receipt"] = receipt
+    await _save_vm(session, sess_row, vm, "free" if action == "confirm_transcript" else None)
+    return receipt
 
 
 def _make_action_handler(action_name: str):

@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../../api/client";
-import { buildDirectUploadForm } from "../kit/safeMaterialUpload";
+import { requireProjectReceipt, uploadProjectMaterial } from "../kit/safeMaterialUpload";
 import type { ProjectImportItem, ProjectImportPayload } from "./model";
 
 const PLATFORM_OPTIONS: Array<{ value: string; label: string }> = [
@@ -38,33 +38,9 @@ export function ProjectImportCard({
       : "pasted_text",
   );
   const [busy, setBusy] = useState(false);
-  const [deepScanBusyId, setDeepScanBusyId] = useState<number | null>(null);
   const [statusMsg, setStatusMsg] = useState("");
   const [errMsg, setErrMsg] = useState("");
   const fileRef = useRef<HTMLInputElement | null>(null);
-
-  async function handleStartDeepScan(proj: ProjectImportItem) {
-    setDeepScanBusyId(proj.id);
-    setErrMsg("");
-    try {
-      const res = await api.post<{ run?: { id?: number } }>(`/projects/${proj.id}/ai-scan`, {
-        acknowledge_source_transfer: true,
-        mode: "full",
-      });
-      setLocalPayload((prev) => ({
-        ...prev,
-        consent_required: false,
-        deep_scan_run_id: res?.run?.id ?? prev.deep_scan_run_id ?? 1,
-      }));
-      setStatusMsg(`已授权并排队「${proj.name}」的 9 阶段深度源码扫描。`);
-      window.dispatchEvent(new Event("interview-context-changed"));
-      onImported?.();
-    } catch (err) {
-      setErrMsg(err instanceof Error ? err.message : "启动深扫失败，请稍后重试。");
-    } finally {
-      setDeepScanBusyId(null);
-    }
-  }
 
   async function handleFallbackPasteSubmit() {
     const trimmed = pasteText.trim();
@@ -79,9 +55,7 @@ export function ProjectImportCard({
         source_url: localPayload.source_url || undefined,
         split_multiple: true,
       });
-      if (res.imported !== true || ![res.project?.id, ...(res.projects || []).map((project) => project.id)].some((id) => typeof id === "number" && id > 0)) {
-        throw new Error("未收到已保存项目的回执，原输入已保留，请重试。");
-      }
+      requireProjectReceipt(res);
       const list = (res.projects?.length ? res.projects : res.project ? [res.project] : []).map(
         (p): ProjectImportItem => ({
           id: p.id,
@@ -121,10 +95,7 @@ export function ProjectImportCard({
     setBusy(true);
     setErrMsg("");
     try {
-      const form = buildDirectUploadForm(file, {
-        sourcePlatform: platform,
-      });
-      const res = await api.upload<ImportResponse>("/projects/scan-ephemeral-upload", form);
+      const res = await uploadProjectMaterial<ImportResponse>(file, { sourcePlatform: platform });
       const list = (res.projects?.length ? res.projects : res.project ? [res.project] : []).map(
         (p): ProjectImportItem => ({
           id: p.id,
@@ -245,17 +216,9 @@ export function ProjectImportCard({
                 <Link to="/library/projects" style={{ fontSize: 12 }}>
                   在项目库查看 →
                 </Link>
-                {proj.can_deep_scan && localPayload.consent_required && !localPayload.deep_scan_run_id ? (
-                  <button
-                    type="button"
-                    className="ial-button"
-                    data-testid={`chat-import-deep-scan-${proj.id}`}
-                    disabled={deepScanBusyId === proj.id}
-                    onClick={() => void handleStartDeepScan(proj)}
-                  >
-                    {deepScanBusyId === proj.id ? "启动中…" : "授权并启动 9 阶段源码深扫"}
-                  </button>
-                ) : null}
+                {proj.can_deep_scan && (
+                  <span className="ial-muted">请在配对电脑上运行源码分析，确认后可将项目卡同步到项目库。</span>
+                )}
               </div>
             </div>
           ))}

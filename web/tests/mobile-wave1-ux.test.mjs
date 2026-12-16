@@ -105,7 +105,7 @@ test("EdgeStatusCapsule on <=768px hides offline pill and only renders compact p
       "Mobile topbar must NOT show alarming offline Local Computer pill",
     );
 
-    await act(async () => {
+    const refresh = (transport) => act(async () => {
       view.update(
         h(EdgeStatusCapsule, {
           isDemo: false,
@@ -119,6 +119,7 @@ test("EdgeStatusCapsule on <=768px hides offline pill and only renders compact p
                 name: "Lueyu-PC",
                 platform: "win32",
                 online: true,
+                transport,
                 rtt_ms: 14,
                 plugins_count: 3,
                 policy_mode: "workspace",
@@ -130,6 +131,10 @@ test("EdgeStatusCapsule on <=768px hides offline pill and only renders compact p
         }),
       );
     });
+    // A heartbeat alone is not a working connection, even if an old server marked it online.
+    await refresh("offline");
+    assert.equal(view.root.findAllByProps({ "data-testid": "edge-status-capsule" }).length, 0);
+    await refresh("wss");
     const pill = view.root.findByProps({ "data-testid": "edge-status-capsule" });
     assert.equal(pill.props["data-status"], "online");
   } finally {
@@ -257,8 +262,12 @@ test("InterviewShell mobile Quick Tools sheet omits workspace switcher/demo and 
       { initialEntries: ["/chat"] },
     );
     let view;
+    let focused = false;
     await act(async () => {
-      view = create(h(AppStateProvider, null, h(InterviewAppearance, null, h(RouterProvider, { router }))));
+      view = create(h(AppStateProvider, null, h(InterviewAppearance, null, h(RouterProvider, { router }))), {
+        createNodeMock: el => el.props["data-testid"] === "mobile-topbar-more-trigger"
+          ? { focus() { focused = true; } } : null,
+      });
       await new Promise((r) => setTimeout(r, 20));
     });
 
@@ -266,12 +275,16 @@ test("InterviewShell mobile Quick Tools sheet omits workspace switcher/demo and 
     await act(async () => {
       moreBtn.props.onClick();
     });
+    assert.ok(focused, "Remember the launcher even if the browser does not focus a tapped button");
 
     assert.equal(view.root.findAllByProps({ "data-testid": "mobile-more-workspace-card" }).length, 0);
     assert.equal(view.root.findAllByProps({ "data-testid": "mobile-quick-switch-demo" }).length, 0);
     assert.ok(view.root.findByProps({ "data-testid": "mobile-more-tts" }));
     assert.ok(view.root.findByProps({ "data-testid": "mobile-more-settings" }));
-    assert.ok(view.root.findByProps({ "data-testid": "mobile-more-edge" }));
+    const edgeEntry = view.root.findByProps({ "data-testid": "mobile-more-edge" });
+    assert.equal(edgeEntry.findAllByProps({ className: "cp-m-more-tag" }).length, 0,
+      "The shortcut has no sync receipt. Only show device state in the live status sheet.");
+    assert.doesNotMatch(JSON.stringify(view.toJSON()), /云端已同步|Cloud synced/i);
     assert.ok(view.root.findByProps({ "data-testid": "mobile-more-feedback" }));
   } finally {
     env.cleanup();

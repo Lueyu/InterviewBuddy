@@ -44,102 +44,111 @@ export interface DocGuide {
   slug: DocSlug;
   order: string;
   shortTitle: LocalizedText;
+  tab: LocalizedText;
   title: LocalizedText;
   lead: LocalizedText;
   sections: DocSection[];
 }
 
+const statusLabels = {
+  active_new: { zh: '可新建', en: 'Active' },
+  historical_readonly: { zh: '只读', en: 'Read only' },
+  manual_only: { zh: '手动', en: 'Manual' },
+  frozen: { zh: '已冻结', en: 'Frozen' },
+};
+
 export const DOC_GUIDES: ReadonlyArray<DocGuide> = [
   {
     slug: 'quickstart',
     order: '01',
+    tab: { zh: '入门', en: 'Start' },
     shortTitle: {
-      zh: '端云协同总览 & 快速接入',
-      en: 'Edge-Cloud Overview & Quickstart',
+      zh: '快速入门',
+      en: 'Quick start',
     },
     title: {
-      zh: '2C2G 随身云 + 本地电脑端云协同总览',
-      en: '2C2G Pocket Cloud + Always-On Desktop Edge Architecture',
+      zh: '在手机和电脑上练习',
+      en: 'Practise on your phone and computer',
     },
     lead: {
-      zh: 'InterviewBuddy v3 以“云端零代码克隆、本地电脑零 Docker 负担、伴学零虚假刷分”为核心工程哲学，让 2C2G 轻量云实例与本地电脑通过单条出站 WebSocket 隧道无缝协同。',
-      en: 'InterviewBuddy v3 pairs a lightweight 2C2G cloud brain with your home desktop over a single outbound WebSocket tunnel — zero Docker, zero Electron, and zero private source-code cloning.',
+      zh: '登录后，先用自己的话回答一道题，再对照反馈练习。想结合项目追问，可以上传文字材料，或配对一台有权访问仓库的电脑。',
+      en: 'Start by answering a question in your own words. Review the feedback and try another one. For project questions, share a written account or pair a computer with access to the repository.',
     },
     sections: [
       {
         id: 'topology',
         heading: {
-          zh: '端云职责切分与 15~30ms 反向 WSS 隧道',
-          en: 'Edge-Cloud Topology & 15–30ms Outbound WSS Tunnel',
+          zh: '哪些内容需要电脑在线',
+          en: 'When your computer needs to be online',
         },
         paragraphs: [
           {
-            zh: '传统云端 AI 面试工具要么只靠一页简历胡编八股追问，要么强迫开发者把私有代码仓整库上传云端跑重型容器。InterviewBuddy v3 将控制面与重算力彻底解耦：2C2G 随身云仅托管脱敏三层记忆、能力坐标与多端会话；本地电脑主动拨号至 /api/v1/devices/ws，空闲态 0 数据库轮询。',
-            en: 'Traditional AI interview tools either hallucinate generic questions from a 1-page resume or demand full cloud repo uploads. InterviewBuddy v3 decouples orchestration from local disk: 2C2G cloud stores redacted 3-tier memory, while your desktop dials outbound to /api/v1/devices/ws with zero idle DB polling.',
+            zh: '浏览器可以直接打开对话、题库和测评。使用云端服务时，电脑主动通过加密连接接收本机任务。仓库保留在本机。授权读取后，相关结果可能包含代码片段，也可能发给所选模型。只授权你有权分享的内容。',
+            en: 'Use your browser for chat, questions and exams. In a hosted setup, your computer opens an outbound connection for local requests. The repository stays on that computer. Authorised results can include excerpts sent to the service and the selected model. Share only what you may disclose.',
           },
         ],
         diagram: 'edge-cloud-arch',
         callout: {
-          zh: '离线厚证据包兜底：当本地电脑休眠或断网时，云端 RPC 自动返回 fallback_mode="thick_evidence_pack"，无缝降级至上次同步的 ProjectCard 厚证据包，通勤语音伴学绝不中断。',
-          en: 'Thick Evidence Pack Fallback: When your desktop sleeps, cloud RPC cleanly degrades to fallback_mode="thick_evidence_pack" using your last synced ProjectCard without interrupting mobile voice coaching.',
+          zh: '配对电脑离线时，仍可查看已同步的项目材料。导入仓库和核对最新代码需要重新连接。在电脑上运行 interviewbuddy daemon start，再到「设置与设备」查看在线状态和授权范围。',
+          en: 'You can still review saved material when the paired computer is offline. Importing repositories or checking current code requires a live connection. Run interviewbuddy daemon start on that computer and check the device status and permissions in Settings.',
         },
-        keywords: ['2c2g', 'websocket', 'wss', 'devices/ws', 'thick_evidence_pack', 'docker', 'architecture'],
+        keywords: ['2c2g', 'websocket', 'wss', 'devices/ws', 'docker', 'architecture'],
       },
       {
         id: 'two-modes',
         heading: {
-          zh: '80% 费曼语音伴学 vs 20% 严肃实战考核',
-          en: '80% Feynman Voice Companion vs 20% Graded Verification',
+          zh: '怎样练习，怎样验证进步',
+          en: 'Practice and assessment',
         },
         paragraphs: [
           {
-            zh: '我们将日常备战严格切分为“高频无压输入输出”与“低频防伪盲测”两套状态机，从根源上杜绝传统题库刷分带来的虚假熟练度。',
-            en: 'Daily preparation is strictly partitioned into unpressured Feynman voice coaching and rigorous blind verification so practice volume never masquerades as mastery.',
+            zh: '日常练习时，可以看资料、提问、尝试解释。希望确认自己是否掌握时，换一道没看过的题，先独立提交，再看报告。',
+            en: 'Ask questions and use references while practising. To check your progress, answer an unseen question independently before looking at the report.',
           },
         ],
         table: {
           headers: [
-            { zh: '维度', en: 'Dimension' },
-            { zh: '80% 费曼伴学台 (/chat)', en: '80% Feynman Studio (/chat)' },
-            { zh: '20% 严肃考核场 (/exam)', en: '20% Exam & Mock (/exam)' },
+            { zh: '任务', en: 'Task' },
+            { zh: '伴学', en: 'Study' },
+            { zh: '测评', en: 'Assessment' },
           ],
           rows: [
             [
-              { zh: '核心交互', en: 'Interaction' },
-              { zh: '靶向出题 → 口述理解 → 双源源码核验 → <=25行微教学', en: 'Prompt -> Spoken intuition -> Dual-source audit -> <=25-line micro-lesson' },
-              { zh: '100% 不透明全屏盲听模拟面 & 桌面 Pyodide WASM 闭卷', en: '100% opaque blind-listening voice mock & desktop Pyodide WASM' },
+              { zh: '入口', en: 'Start' },
+              { zh: '在对话中讲解思路、追问细节', en: 'Explain your approach and ask follow-up questions in chat.' },
+              { zh: '在测评页选题、作答并提交', en: 'Select questions, answer and submit in Exams.' },
             ],
             [
-              { zh: '手机 390px 体验', en: 'Mobile 390px UX' },
-              { zh: '通勤单手语音口述 + 1 分钟 1/3/7d 闪回复测', en: 'One-handed commute voice + 1-min 1/3/7d recall' },
-              { zh: '彻底砍掉手机代码编辑框，算法与架构全口述复杂度与权衡', en: 'Zero mobile code editor — spoken algorithm & tradeoff defense only' },
+              { zh: '手机', en: 'Phone' },
+              { zh: '打字练习，语音可用时也可口述', en: 'Type or speak when voice input is available.' },
+              { zh: '先记下解题思路，代码可回桌面继续', en: 'Save your approach and continue coding on desktop.' },
             ],
             [
-              { zh: '能力分影响', en: 'SkillState Mutation' },
-              { zh: '仅更新薄弱点记忆权重，绝不调高 SkillState (+0.00)', en: 'Updates weakness memory weights only; SkillState +0.00' },
-              { zh: 'Judge-v2 双评委盲评通过后正式点亮能力雷达并盖朱砂印', en: 'Judge-v2 consensus advances SkillState & stamps Cinnabar seal' },
+              { zh: '复盘', en: 'Review' },
+              { zh: '根据对话找出还说不清的地方', en: 'Identify gaps in your explanation.' },
+              { zh: '结合原答和失分项，用新题复测', en: 'Review your answer and missed criteria, then try a fresh question.' },
             ],
           ],
         },
-        keywords: ['80%', '20%', 'feynman', 'exam', 'pyodide', 'wasm', 'skillstate'],
+        keywords: ['feynman', 'exam', 'pyodide', 'wasm', 'skillstate'],
       },
       {
         id: 'one-minute-pair',
         heading: {
-          zh: '60 秒完成本地电脑边缘守护进程接入',
-          en: '60-Second Desktop Edge Daemon Pairing',
+          zh: '配对本地电脑',
+          en: 'Pair your computer',
         },
         paragraphs: [
           {
-            zh: '在网页工作台右上角点击连接边缘节点获取 6 位一次性配对短码（10 分钟有效），随后在本地电脑终端粘贴以下一行命令即可完成安装、配对与后台常驻自启：',
-            en: 'Generate a 6-digit pairing code (valid for 10 minutes) from the workspace Edge capsule, then run the verified one-liner on your home desktop:',
+            zh: '先按「命令行」一章安装客户端。在「设置与设备」的本地设备页生成一次性配对码。在这台电脑的终端运行下方命令，按提示输入当前六位配对码。过期后请回网页重新生成。',
+            en: 'Install the client using the CLI guide. Generate a single-use code on the devices page in Settings. Run the command on that computer and enter the current six-digit code when prompted. Generate a new one if it expires.',
           },
         ],
         command: {
           id: 'quickstart-pair',
-          title: { zh: '一键安装并启动边缘守护进程', en: 'One-liner install, pair & daemon start' },
-          powershell: `irm {ORIGIN}/install.ps1 | iex; if ($?) { interviewbuddy pair 482910 --server {ORIGIN}; if ($LASTEXITCODE -eq 0) { interviewbuddy daemon install-autostart; interviewbuddy daemon start } }`,
-          posix: `curl -fsSL {ORIGIN}/install.sh | sh && interviewbuddy pair 482910 --server {ORIGIN} && interviewbuddy daemon install-autostart && interviewbuddy daemon start`,
+          title: { zh: '配对成功后启动连接', en: 'Pair and start the connection' },
+          powershell: `$code = Read-Host 'Pairing code'; interviewbuddy pair $code --server '{ORIGIN}'; if ($LASTEXITCODE -eq 0) { interviewbuddy daemon start }`,
+          posix: `printf 'Pairing code ' && IFS= read -r code && interviewbuddy pair "$code" --server '{ORIGIN}' && interviewbuddy daemon start`,
         },
         keywords: ['install.ps1', 'install.sh', 'pair', 'daemon', 'quickstart'],
       },
@@ -148,141 +157,152 @@ export const DOC_GUIDES: ReadonlyArray<DocGuide> = [
   {
     slug: 'cli-edge',
     order: '02',
+    tab: { zh: '命令', en: 'CLI' },
     shortTitle: {
-      zh: '边缘守护进程与 8 命令 CLI',
-      en: 'Edge Daemon & 8-Command CLI',
+      zh: '命令行与设备',
+      en: 'CLI and devices',
     },
     title: {
-      zh: '本地边缘守护进程与 8 命令 CLI 完整手册',
-      en: 'Local Edge Daemon & 8-Command CLI Reference Manual',
+      zh: '连接、诊断和本机授权',
+      en: 'Connect and manage a device',
     },
     lead: {
-      zh: '收敛冗余子命令后，interviewbuddy CLI 仅保留职责正交的 8 大顶层命令组，原生兼容 Windows PowerShell 5.1 (;) 与 macOS / Linux POSIX 终端 (&&)。',
-      en: 'Converged to 8 orthogonal command groups with native Windows PowerShell 5.1 (;) and POSIX (&&) shell compatibility.',
+      zh: '在需要访问仓库的电脑上使用命令行工具。先确认所连接的站点，再运行安装命令。可以用 interviewbuddy --help 查看当前版本提供的命令。',
+      en: 'Use the command line on the computer with the repository. Check which site you are connecting to before installing. Run interviewbuddy --help for commands in your version.',
     },
     sections: [
       {
         id: 'install-scripts',
         heading: {
-          zh: '无 Docker 原生安装脚本 (/install.ps1 & /install.sh)',
-          en: 'Zero-Docker Native Installers (/install.ps1 & /install.sh)',
+          zh: '安装与检查',
+          en: 'Install and verify',
         },
         paragraphs: [
           {
-            zh: '服务端根路径直接托管经过 AST 语法校验的 Windows PowerShell 5.1 安装脚本 (/install.ps1，严格使用分号 ; 与 $LASTEXITCODE，零 && 语法错误) 与 POSIX sh 脚本 (/install.sh)。',
-            en: 'The root server serves AST-verified Windows PowerShell 5.1 (/install.ps1 using ; and $LASTEXITCODE, zero && tokens) and POSIX sh (/install.sh) installers.',
+            zh: '选择你的终端，检查命令中的站点地址。安装后如果找不到命令，重新打开终端，再运行 interviewbuddy --help。设备尚未配对时，状态检查可能显示未连接。',
+            en: 'Choose your shell and check the address in the command. If the client is missing after installation, reopen your terminal and try interviewbuddy --help. Status can show a disconnected device until pairing.',
           },
         ],
         command: {
           id: 'cli-install',
-          title: { zh: '从当前实例拉取安装器并验证版本', en: 'Install CLI from current server origin' },
-          powershell: `irm {ORIGIN}/install.ps1 | iex; if ($LASTEXITCODE -eq 0) { interviewbuddy --help; interviewbuddy daemon status }`,
-          posix: `curl -fsSL {ORIGIN}/install.sh | sh && interviewbuddy --help && interviewbuddy daemon status`,
+          title: { zh: '从当前站点安装并检查状态', en: 'Install from this site and check status' },
+          powershell: `Invoke-RestMethod '{ORIGIN}/install.ps1' | Invoke-Expression; if ($?) { interviewbuddy --help; if ($LASTEXITCODE -eq 0) { interviewbuddy daemon status } }`,
+          posix: `curl -fsSL '{ORIGIN}/install.sh' | sh && interviewbuddy --help && interviewbuddy daemon status`,
         },
         keywords: ['install.ps1', 'install.sh', 'powershell 5.1', 'LASTEXITCODE', 'pip'],
       },
       {
         id: 'eight-commands',
         heading: {
-          zh: '8 大公开命令组参数速查表',
-          en: 'Complete 8-Command CLI Reference Table',
+          zh: '命令速查',
+          en: 'Command reference',
         },
         paragraphs: [
           {
-            zh: '所有状态文件、PID 锁与大文件流式拆解临时目录均隔离在用户目录 <IB_HOME> 下，绝不污染业务 Git 工作区。',
-            en: 'All daemon PID state, plugin registries, and document extraction scratch directories live cleanly under <IB_HOME> without polluting your Git repo.',
+            zh: '每条命令以 interviewbuddy 开头。例如，查看设备连接状态可运行 interviewbuddy daemon status。完整用法见各命令的 --help。',
+            en: 'Start each command with interviewbuddy. For instance, run interviewbuddy daemon status to inspect your connection. Use --help on any command for its full syntax.',
           },
         ],
         table: {
           headers: [
-            { zh: '命令组', en: 'Command' },
-            { zh: '核心子命令与参数', en: 'Subcommands & Flags' },
-            { zh: '工程用途', en: 'Purpose' },
+            { zh: '命令', en: 'Command' },
+            { zh: '用法示例', en: 'Usage' },
+            { zh: '用途', en: 'Purpose' },
           ],
           rows: [
             [
               { zh: 'pair', en: 'pair' },
-              { zh: 'interviewbuddy pair <code> --server <url>', en: 'interviewbuddy pair <code> --server <url>' },
-              { zh: '兑换 6 位短码签发设备专属令牌 ib_dev_* 并绑定工作区', en: 'Exchange 6-digit code for scoped ib_dev_* device token' },
+              { zh: 'pair <配对码> --server <地址>', en: 'pair <code> --server <url>' },
+              { zh: '把当前电脑绑定到生成配对码的账号。', en: 'Connect this computer to the account that issued the code.' },
             ],
             [
               { zh: 'daemon', en: 'daemon' },
-              { zh: 'start | stop | status | install-autostart', en: 'start | stop | status | install-autostart' },
-              { zh: '维护 /api/v1/devices/ws 反向 WSS 隧道、RTT 心跳与断线指数退避重连', en: 'Maintain /api/v1/devices/ws outbound tunnel & exponential reconnect' },
+              { zh: 'daemon status', en: 'daemon status' },
+              { zh: '检查连接。也可用 start、stop 或 restart 管理进程。', en: 'Check the connection. Use start, stop or restart to manage it.' },
+            ],
+            [
+              { zh: 'model', en: 'model' },
+              { zh: 'model setup', en: 'model setup' },
+              { zh: '设置命令行使用的模型。', en: 'Set up a model for CLI use.' },
+            ],
+            [
+              { zh: 'agent', en: 'agent' },
+              { zh: 'agent doctor --readonly', en: 'agent doctor --readonly' },
+              { zh: '只读诊断本机连接。', en: 'Run local checks in read-only mode.' },
             ],
             [
               { zh: 'policy', en: 'policy' },
-              { zh: 'mode <ask|workspace|global> | add <dir> | remove | status', en: 'mode <ask|workspace|global> | add <dir> | remove | status' },
-              { zh: '仅限本机终端调整三档读取权限与白名单代码仓根目录', en: 'Local-only 3-tier read policy & authorized repo roots' },
+              { zh: 'policy --help', en: 'policy --help' },
+              { zh: '在本机管理目录和仓库授权。', en: 'Manage access to folders and repositories locally.' },
             ],
             [
               { zh: 'research', en: 'research' },
-              { zh: '<path_or_url> [--attach <file>] [--deep] [--push]', en: '<path_or_url> [--attach <file>] [--deep] [--push]' },
-              { zh: '<=300ms 快速符号/Git 取证，或流式提取 .pptx/.pdf/.xlsx/.ipynb/.sqlite 生成厚证据包', en: '<=300ms symbol/Git lookup or deep >10MB doc extraction into ProjectCard' },
+              { zh: 'research .', en: 'research .' },
+              { zh: '分析当前项目。加 --deep 时需要本机模型，--push 会上传项目卡。', en: 'Inspect this project. Use --deep with a configured model. Adding --push uploads a project card.' },
             ],
             [
               { zh: 'plugin', en: 'plugin' },
-              { zh: 'add <dir> | remove | list | enable | disable', en: 'add <dir> | remove | list | enable | disable' },
-              { zh: '本地动态插件执行已冻结；仅保留已有配置读取', en: 'Dynamic local plugin execution is frozen; installed configuration remains readable' },
+              { zh: 'plugin list', en: 'plugin list' },
+              { zh: '查看本地配置。伴学中已停用动态插件执行。', en: 'List local configurations. Dynamic execution in chat is disabled.' },
             ],
             [
               { zh: 'byok', en: 'byok' },
-              { zh: 'set --base-url ... --model ... | status | sync | clear', en: 'set --base-url ... --model ... | status | sync | clear' },
-              { zh: '本机系统钥匙串配置 OpenAI 兼容模型网关，按需授权同步工作区', en: 'Store OpenAI-compatible gateway credentials in OS keychain' },
+              { zh: 'byok status', en: 'byok status' },
+              { zh: '查看本机模型密钥的配置状态。旧同步命令已停用。', en: 'Inspect local key status. Cloud key sync is retired.' },
             ],
             [
               { zh: 'mcp', en: 'mcp' },
-              { zh: 'install | serve', en: 'install | serve' },
-              { zh: '向 Claude Code / Cursor 写入零明文密钥 .mcp.json 桥接配置', en: 'Write zero-secret .mcp.json for Claude Code & Cursor' },
+              { zh: 'mcp --help', en: 'mcp --help' },
+              { zh: '查看如何安装或启动本机工具桥接服务。', en: 'Inspect options to install or start the local bridge.' },
             ],
             [
               { zh: 'selfhost', en: 'selfhost' },
-              { zh: 'up | down | status', en: 'up | down | status' },
-              { zh: '一键拉起或检查本地开源离线自托管服务栈', en: 'Manage local open-source self-hosted server stack' },
+              { zh: 'selfhost status', en: 'selfhost status' },
+              { zh: '查看自托管服务状态。', en: 'Check your self-hosted instance.' },
             ],
           ],
         },
         command: {
           id: 'cli-research-example',
-          title: { zh: '本地授权白名单并执行代码仓 + PPTX 架构文档深度精读', en: 'Authorize workspace root & run deep repo + PPTX research' },
-          powershell: `interviewbuddy policy mode workspace; if ($LASTEXITCODE -eq 0) { interviewbuddy policy add .; interviewbuddy research . --attach .\\docs\\arch-review.pptx --deep --push }`,
-          posix: `interviewbuddy policy mode workspace && interviewbuddy policy add . && interviewbuddy research . --attach ./docs/arch-review.pptx --deep --push`,
+          title: { zh: '在当前项目目录开始检查', en: 'Inspect the current project' },
+          powershell: `interviewbuddy research .`,
+          posix: `interviewbuddy research .`,
         },
-        keywords: ['pair', 'daemon', 'policy', 'research', 'grill', 'plugin', 'byok', 'mcp', 'selfhost', 'pptx', 'sqlite'],
+        keywords: ['pair', 'daemon', 'model', 'agent', 'policy', 'research', 'plugin', 'byok', 'mcp', 'selfhost'],
       },
       {
         id: 'privacy-blocklist',
         heading: {
-          zh: '三档本机权限 (Ask / Workspace / Global) 与硬编码物理黑名单',
-          en: 'Local-Only Policy Tiers & Hardcoded Physical Privacy Blocklist',
+          zh: '限制本机访问范围',
+          en: 'Limit local access',
         },
         paragraphs: [
           {
-            zh: '权限切档仅能通过本地电脑本地 CLI 执行，云端绝无远程修改 policy_mode 的接口。在 Ask 档下，每次跨目录只读切片都会向你的手机或网页端推送单次审批卡 (POST /api/v1/devices/approvals/{id}/decide)。更重要的是，以下高危路径在 privacy_guard.py 中被硬编码物理封死——即便切至 Global 档亦返回拒绝且 0 字节出站：',
-            en: 'Policy tiers can only be changed locally via CLI. In Ask mode, reads trigger live mobile/web approval cards. Regardless of mode — even in Global — privacy_guard.py physically blocks the following paths locally:',
+            zh: '配对后，请在电脑上检查目录和仓库授权。项目摘要与源代码读取分开授权。分享前检查文件和输出，敏感内容也可能出现在普通文档中。以下是客户端拦截的部分示例。',
+            en: 'Check folder and repository permissions on the paired computer. Project summaries and source access are separate grants. Review files and output before sharing. Ordinary documents can also contain sensitive data. The client blocks paths such as those below.',
           },
         ],
         table: {
           headers: [
-            { zh: '黑名单类别', en: 'Blocked Category' },
-            { zh: '硬编码拦截路径模式', en: 'Hardcoded Path Patterns' },
-            { zh: '出站行为', en: 'Outbound Behavior' },
+            { zh: '类型', en: 'Type' },
+            { zh: '示例', en: 'Examples' },
+            { zh: '处理', en: 'Action' },
           ],
           rows: [
             [
-              { zh: 'SSH 与云厂商密钥', en: 'SSH & Cloud Keys' },
-              { zh: '~/.ssh, ~/.aws, ~/.aliyun, ~/.kube, ~/.gnupg, ~/.codex, id_rsa*, id_ed25519*', en: '~/.ssh, ~/.aws, ~/.aliyun, ~/.kube, ~/.gnupg, ~/.codex, id_rsa*, id_ed25519*' },
-              { zh: '本机直接阻断 (0 Bytes)', en: 'Blocked locally (0 Bytes)' },
+              { zh: '身份凭据', en: 'Credentials' },
+              { zh: '.ssh、.aws', en: '.ssh, .aws' },
+              { zh: '拒绝读取', en: 'Read denied' },
             ],
             [
-              { zh: '环境变量与证书私钥', en: 'Env & Certificates' },
-              { zh: '.env, .env.*, *.pem, *.key, .git/config (含凭据 URL)', en: '.env, .env.*, *.pem, *.key, .git/config (with credentials)' },
-              { zh: '本机直接阻断 + scrub_outbound_payload 二次脱敏', en: 'Blocked locally + outbound regex scrubber' },
+              { zh: '配置与证书', en: 'Config and certificates' },
+              { zh: '.env、.env.*、*.pem、*.key', en: '.env, .env.*, *.pem, *.key' },
+              { zh: '拒绝读取', en: 'Read denied' },
             ],
             [
-              { zh: '浏览器与即时通讯隐私库', en: 'Browser & IM Databases' },
-              { zh: 'Chrome/Edge Cookies, Login Data, History, WeChat/DingTalk/Feishu 本地库', en: 'Browser Cookies, Login Data, History, WeChat/DingTalk/Feishu DBs' },
-              { zh: '永久物理拒绝', en: 'Permanently denied' },
+              { zh: '仓库配置', en: 'Git configuration' },
+              { zh: '含凭据链接的 .git/config', en: '.git/config with credentials in a URL' },
+              { zh: '拒绝读取', en: 'Read denied' },
             ],
           ],
         },
@@ -293,180 +313,162 @@ export const DOC_GUIDES: ReadonlyArray<DocGuide> = [
   {
     slug: 'feynman-loop',
     order: '03',
+    tab: { zh: '练习', en: 'Study' },
     shortTitle: {
-      zh: '费曼闭环与计分防伪铁律',
-      en: 'Feynman Loop & Grading Isolation',
+      zh: '练习与复测',
+      en: 'Practice and retests',
     },
     title: {
-      zh: '费曼伴学闭环、内置技能与计分防伪铁律',
-      en: 'Feynman Companion Loop, Built-In Skills & Anti-Fake Grading Rules',
+      zh: '用一道新题检查进步',
+      en: 'Check progress with a new question',
     },
     lead: {
-      zh: '把真实社招面试拆解为“口述直觉 → 源码行号对账 → 定制微教学 → 1/3/7 天变体复测”的科学闭环，同时严守反“壳通脑假”透明契约。',
-      en: 'Turns senior interview prep into a closed loop of spoken intuition, desktop code verification, <=25-line micro-teaching, and 1/3/7-day variant retests.',
+      zh: '先独立作答，再查看失分原因。把没讲清楚的部分带回对话练习，最后换个情境验证。',
+      en: 'Answer first, inspect missed criteria, practise what you struggled to explain and try a fresh example.',
     },
     sections: [
       {
         id: 'four-step-loop',
         heading: {
-          zh: '四步费曼双源核验闭环',
-          en: 'Four-Step Dual-Source Feynman Verification',
+          zh: '如何练习项目题',
+          en: 'Practise a project question',
         },
         paragraphs: [
           {
-            zh: '在费曼伴学台 (/chat) 中，导师不会一上来就贴出长篇大论的标准答案，而是按照四步节奏逼出你的真实工程盲区：',
-            en: 'Inside /chat, your mentor never dumps encyclopedic textbook answers upfront — it drives a disciplined 4-step calibration cycle:',
+            zh: '例如，面试官问「任务重试时如何避免重复写入」，可以按下面的顺序练习。',
+            en: 'Try this interview question. How would you prevent duplicate writes when a job retries?',
           },
         ],
         bullets: [
           {
-            zh: '① 靶向出题：结合你的目标 JD 差距卡、历史失分记忆与本人 ProjectCard 模块拓扑提出具体边界追问。',
-            en: '1. Targeted Prompt: Synthesizes follow-ups from your JD battleground gaps, mistake memory, and ProjectCard topology.',
+            zh: '选一个你参与的具体模块，说明你负责的范围。',
+            en: 'Pick a module you worked on and describe your contribution.',
           },
           {
-            zh: '② 开口讲理解：支持语音或自然口述（内置技术术语 ASR 热词纠偏），鼓励先讲架构取舍再讲实现细节。',
-            en: '2. Spoken Intuition: Speak naturally with domain-calibrated ASR terminology normalization.',
+            zh: '先用自己的话解释重试会在哪里发生，写入为何可能重复。语音不可用时可以打字。',
+            en: 'Explain where retries occur and why they might repeat a write. Type your answer if voice input is unavailable.',
           },
           {
-            zh: '③ 本地电脑双源核验：同时对照云端 Rubric 与 15~30ms WSS 拉取的本人真实源码行号切片，精准指出“口述与代码不一致”之处。',
-            en: '3. Dual-Source Audit: Cross-checks your spoken claim against both cloud rubrics and live 15–30ms WSS source slices.',
+            zh: '要求结合证据检查你的解释。区分本人实现、同事实现和尚未核实的部分。只有在设备在线并已授权时才能核对当前代码。',
+            en: 'Ask for evidence. Separate your work from that of teammates and mark unverified details. Checking current source requires an online, authorised device.',
           },
           {
-            zh: '④ <=25 行本人代码微教学：仅截取不超过 25 行的高亮本人源码 + 架构微图 + 1 句高分社招口语示范 TTS，一键排入 1/3/7 天碎片复测。',
-            en: '4. <=25-Line Micro-Lesson: Highlights <=25 lines of your own code + spoken model TTS + 1-click 1/3/7d retest scheduling.',
+            zh: '找出漏讲的条件，换一道新题独立作答。例如，两次写入同时到达时会发生什么？',
+            en: 'Name the missing condition and try a fresh question without hints. What happens if the writes arrive at the same time?',
           },
         ],
-        keywords: ['feynman', 'micro-lesson', '25行', 'asr', 'tts', '1/3/7'],
+        keywords: ['feynman', 'micro-lesson', 'asr', 'tts', '1/3/7'],
       },
       {
         id: 'builtin-skills',
         heading: {
-          zh: '高频内置工作流技能：/反向访谈冷启动 与 /考后口述复盘',
-          en: 'Built-In Workflows: Reverse-Interview Cold Start & Post-Interview Debrief',
+          zh: '整理项目和面试复盘',
+          en: 'Organise project and interview notes',
         },
         paragraphs: [
           {
-            zh: '除日常自由伴学外，系统内置两项全真结构化 LLM 推理技能（100% 绑定真实证据锚点，零静态填空模板）：',
-            en: 'Two structured real-LLM workflows help before you have a polished resume and right after a live company interview:',
+            zh: '在对话的技能菜单中查看当前可用的练习。先选好相关材料，缺少模型时按界面提示配置。',
+            en: 'Check the skills menu in chat for available exercises. Select relevant material first and follow setup instructions if a model is missing.',
           },
         ],
         bullets: [
           {
-            zh: '/反向访谈冷启动 (project_intake)：针对尚未整理简历或离线无仓库场景，由真 LLM 基于 6 大工程维度缺口动态生成高优先级反向采访追问，快速凝练出第一张结构化 ProjectCard。',
-            en: 'Reverse-Interview Cold Start (project_intake): Dynamically generates gap-targeted reverse-interview questions across 6 engineering dimensions.',
+            zh: '反向访谈适合梳理未写进简历的项目。先说清目标、职责和约束，再根据追问补充真实细节。',
+            en: 'An intake interview can help you describe work missing from your CV. Begin with goals, responsibilities and constraints. Add specific details in response to follow-ups.',
           },
           {
-            zh: '/考后口述复盘 (debrief_audit)：刚面完走出会议室，用手机语音复述面试官追问与你的现场回答；系统对照你的 ProjectCard 与记忆库输出红/黄/绿三色语义审计与 90 秒重讲示范稿。',
-            en: 'Post-Interview Oral Debrief (debrief_audit): Speak what happened right after an interview to get a green/yellow/red semantic audit against your ProjectCard plus a 90s spoken rewrite.',
+            zh: '考后复盘时，分别记录面试官原话、你的原答和事后补充。保留原答，便于对照。',
+            en: 'To review an interview, record the question, your original answer and later corrections separately. Preserve the original for comparison.',
           },
         ],
-        keywords: ['反向访谈冷启动', '考后口述复盘', 'project_intake', 'debrief', 'script_90s'],
+        keywords: ['反向访谈冷启动', '考后口述复盘', 'project_intake', 'debrief', 'review'],
       },
       {
         id: 'grading-isolation-and-honesty',
         heading: {
-          zh: '计分防伪铁律与 degraded_no_llm 诚实降级契约',
-          en: 'Grading Isolation & Explicit degraded_no_llm Provenance Contract',
+          zh: '怎样看懂评分',
+          en: 'Read your report',
         },
         paragraphs: [
           {
-            zh: '为保证能力雷达对真实社招面试具有高预测效度，系统执行两条不可逾越的防伪红线：其一，伴学会话与严肃计分严格物理隔离（伴学绝不调高 SkillState）；其二，所有 AI 生成与审计接口均返回五元组溯源头，未配置模型 Key 时显式标记 degraded_no_llm，绝不静默套模板冒充 AI。',
-            en: 'Two non-negotiable anti-fake invariants protect assessment integrity: Feynman study turns never mutate SkillState upward, and every AI payload carries explicit 5-key provenance metadata.',
+            zh: '日常对话用于练习。测评报告以提交的作答为依据。查看每个失分项时，对照题目、原答和评分说明。规则判分与模型评语的依据不同。若模型未配置或评分未完成，请按提示重试，暂时缺少结论的部分仍待验证。',
+            en: 'Use chat for practice. Reports assess the answer you submitted. Compare each missed criterion with the question, your words and the explanation. Rule-based marks and model feedback use different evidence. If setup or scoring is incomplete, follow the retry instructions and leave unresolved items open.',
           },
         ],
-        codeBlock: {
-          label: 'Canonical 5-Key AI Provenance Header (Live LLM vs Explicit Keyless Fallback)',
-          code: `// 1. Live OpenAI-Compatible LLM Call (tokens_used > 0, grounded evidence_refs)
-{
-  "generation_mode": "llm",
-  "degraded": false,
-  "degraded_reason": null,
-  "tokens_used": 3440,
-  "model_id": "deepseek-v4-flash"
-}
-
-// 2. Unconfigured Keyless Fallback (Explicit warm-amber UI disclosure, zero silent faking)
-{
-  "generation_mode": "degraded_no_llm",
-  "degraded": true,
-  "degraded_reason": "NO_ACTIVE_LLM_CREDENTIALS",
-  "tokens_used": 0,
-  "model_id": null
-}`,
-        },
-        keywords: ['degraded_no_llm', 'generation_mode', 'tokens_used', 'anti-fake', '壳通脑假', 'skillstate'],
+        keywords: ['score', 'grading', 'rubric', '评语', '计分'],
       },
     ],
   },
   {
     slug: 'local-plugins',
     order: '04',
+    tab: { zh: '能力', en: 'Tools' },
     shortTitle: {
-      zh: '能力包、历史插件与 MCP 桥接',
-      en: 'Packs, Historical Plugins & MCP',
+      zh: '能力与插件',
+      en: 'Features and plugins',
     },
     title: {
-      zh: 'AI 工程能力与历史插件契约（动态执行已冻结）',
-      en: 'AI Engineering and Historical Plugin Contracts (Execution Frozen)',
+      zh: '当前可用的能力',
+      en: 'Available features',
     },
     lead: {
-      zh: '聚焦开放新建的 AI 工程旗舰主线，明确划分历史只读、手动操作与已冻结能力边界，同时保持大模型 Prefix KV Cache 字节级恒定。',
-      en: 'Focuses active creation on the ai-engineering flagship track with an explicit boundary separating historical read-only, manual-only, and frozen capabilities while keeping Prefix KV-Cache stable.',
+      zh: 'AI 工程是当前练习方向。旧配置和历史记录的保留方式取决于各项能力的状态。',
+      en: 'AI engineering is the active track. The table explains what you can create, read or export.',
     },
     sections: [
       {
         id: 'three-tiers',
         heading: {
-          zh: '单一产品能力边界（active_new / historical_readonly / manual_only / frozen）',
-          en: 'Single Product Capability Boundary (active_new / historical_readonly / manual_only / frozen)',
+          zh: '新建和历史记录',
+          en: 'New and existing work',
         },
         paragraphs: [
           {
-            zh: '文档、新手引导与后端运行门禁共享同一份能力边界真值表：当前仅开放 AI 工程主线新建，历史管理咨询空间保留只读与导出并可切换至 AI 工程，冻结能力明确阻断且不上传可执行代码：',
-            en: 'Docs, onboarding, and runtime guards share one authoritative capability matrix: new creation is open exclusively for AI Engineering, legacy consulting stays readable/exportable and can switch to AI Engineering, and frozen features fail closed:',
+            zh: '先查看练习方向，再决定是否切换。历史工作区的入口只用于查看和导出已有内容。',
+            en: 'Check the active track before switching. Legacy workspaces support reading and exporting existing content.',
           },
         ],
         table: {
           headers: [
-            { zh: '能力项', en: 'Capability' },
+            { zh: '能力', en: 'Feature' },
             { zh: '状态', en: 'Status' },
-            { zh: '当前行为边界', en: 'Runtime Behavior' },
+            { zh: '可以做什么', en: 'Available actions' },
           ],
           rows: [
             [
-              { zh: 'AI 工程主线 (ai-engineering)', en: 'AI Engineering Pack (ai-engineering)' },
-              { zh: 'active_new（开放新建）', en: 'active_new' },
-              { zh: '开放新建练习、模拟考核、备战档案 (/twin) 与本地 CLI 源码只读核验 (/settings?tab=devices)', en: 'Open for new practice, exams, /twin dossier, and local CLI source checks (/settings?tab=devices)' },
+              { zh: 'AI 工程', en: 'AI engineering' },
+              statusLabels.active_new,
+              { zh: '练习、测评和维护备战档案。', en: 'Practise, take exams and update your profile.' },
             ],
             [
-              { zh: '管理咨询历史包 (management-consulting)', en: 'Management Consulting (legacy)' },
-              { zh: 'historical_readonly（历史只读）', en: 'historical_readonly' },
-              { zh: '禁止新建练习；已有工作区可读取与导出历史数据，并可切换至 AI 工程主线', en: 'New creation frozen; existing spaces remain readable/exportable and can switch to AI Engineering' },
+              { zh: '历史管理咨询', en: 'Legacy consulting' },
+              statusLabels.historical_readonly,
+              { zh: '查看和导出历史记录，或切换到 AI 工程。', en: 'Read and export history or switch to AI engineering.' },
             ],
             [
-              { zh: '记忆编辑与事实纠错', en: 'Memory Edits & Fact Corrections' },
-              { zh: 'manual_only（仅手动）', en: 'manual_only' },
-              { zh: '由用户在 /twin 或资料库中手动修订，不后台自动改写', en: 'Triggered explicitly by the user in /twin or Library without automatic background rewrites' },
+              { zh: '记忆纠错', en: 'Memory corrections' },
+              statusLabels.manual_only,
+              { zh: '在资料库的记忆页核对、修改或撤回。', en: 'Review, correct or withdraw memories in the library.' },
             ],
             [
-              { zh: '自定义 Pack / 规则保存 · 本地动态插件 · 浏览器扩展 · 夜间自动整理', en: 'Custom Pack Save · Local Dynamic Plugins · Browser Extension · Nightly Auto Dreaming' },
-              { zh: 'frozen（已冻结）', en: 'frozen' },
-              { zh: '禁止新建/自动执行；保留模板预览、JSON 导出、历史配置与历史报告只读', en: 'Creation and automatic execution frozen; template preview, JSON export, and historical reads preserved' },
+              { zh: '自定义规则和动态插件', en: 'Custom rules and plugins' },
+              statusLabels.frozen,
+              { zh: '可预览和导出规则，查看历史配置。', en: 'Preview and export rules or view prior configurations.' },
             ],
           ],
         },
         bullets: [
           {
-            zh: '官方旗舰包 (ai-engineering)：聚焦 LLM Harness、RAG 检索校准、Agent 状态机容错、防伪评测与推理缓存优化的深度工业级评分量表。',
-            en: 'Flagship Pack (ai-engineering): Production rubrics covering Agent Harness, RAG grounding, fault-tolerant state machines, and KV-cache economics.',
+            zh: '练习和测评以当前方向及你提交的资料为准。',
+            en: 'Exercises and exams depend on your active track and submitted material.',
           },
           {
-            zh: '自然语言规则预览（已冻结保存）：仅支持在网页端输入意图预览模板 Diff 与导出 JSON，保存自定义规则当前已冻结。',
-            en: 'NL Skill Template Preview (saving frozen): Preview generated config diffs and export JSON; saving custom rules is currently frozen.',
+            zh: '规则预览可帮助理解模板变化。导出的 JSON 文件不会改变当前练习规则。',
+            en: 'Preview a rule to inspect a template change. Exporting JSON does not update active exercises.',
           },
           {
-            zh: '历史本地插件契约（动态执行已冻结）：已有本地配置可读取，源码与数据库 0 字节上云，云端拒收任何可执行代码上传。',
-            en: 'Historical Local Plugin Contract (execution frozen): Existing local manifests remain readable with zero cloud code upload.',
+            zh: '浏览器扩展和夜间自动整理功能也已冻结。',
+            en: 'Browser extensions and automatic nightly organisation are also frozen.',
           },
         ],
         keywords: ['ai-engineering', 'management-consulting', 'active_new', 'historical_readonly', 'manual_only', 'frozen', 'CLOUD_PLUGIN_CODE_UPLOAD_FORBIDDEN'],
@@ -474,17 +476,17 @@ export const DOC_GUIDES: ReadonlyArray<DocGuide> = [
       {
         id: 'plugin-json-contract',
         heading: {
-          zh: '历史 plugin.json 配置格式（仅供读取和导出）',
-          en: 'Historical plugin.json Format (Read and Export Only)',
+          zh: '查看历史 plugin.json',
+          en: 'Inspect a legacy plugin.json',
         },
         paragraphs: [
           {
-            zh: '在本地电脑任意本地目录创建 plugin.json（支持 Python module:function entrypoint 或任意语言 stdio MCP Server mcp_command），此历史格式仅供导出和兼容性参考；动态调用与新建推广已冻结：',
-            en: 'Create a plugin.json in any local folder using either a Python module:func entrypoint or an mcp_command stdio JSON-RPC server, this historical format is for configuration export only; execution and installation promotion are frozen:',
+            zh: '以下是旧配置的格式示例，便于核对已有记录。可在电脑上列出现有配置。',
+            en: 'Use this legacy format as a reference when checking existing records. List the configurations on your computer with the command below.',
           },
         ],
         codeBlock: {
-          label: 'plugin.json (Zero-Cloud Local Plugin Manifest)',
+          label: 'plugin.json',
           code: `{
   "plugin_id": "sqlite-profiler",
   "name": "Local SQLite Query Profiler",
@@ -507,7 +509,7 @@ export const DOC_GUIDES: ReadonlyArray<DocGuide> = [
         },
         command: {
           id: 'plugin-add-and-mcp',
-          title: { zh: '读取已有本地插件配置（执行已冻结）', en: 'Read installed configuration (execution frozen)' },
+          title: { zh: '列出本机插件配置', en: 'List local plugin configurations' },
           powershell: `interviewbuddy plugin list`,
           posix: `interviewbuddy plugin list`,
         },
@@ -516,50 +518,51 @@ export const DOC_GUIDES: ReadonlyArray<DocGuide> = [
       {
         id: 'constant-gateway-kv-cache',
         heading: {
-          zh: '恒定单网关工具与 Prefix KV Cache 稳定复用',
-          en: 'Constant Tool Gateway & Prefix KV-Cache Stability',
+          zh: '工具与设备状态',
+          en: 'Tools and device status',
         },
         paragraphs: [
           {
-            zh: '如果把用户随时启停的几十个本地工具直接注入顶层 LLM tools 数组，每次变更都会破坏 System+Tools 前缀字节流，导致推理网关 Prefix KV Cache 失效。InterviewBuddy 在顶层保持恒定单网关工具 call_local_plugin 并按需懒披露在线能力描述，兼顾能力扩展与稳定的前缀缓存复用。',
-            en: 'Injecting dynamic local tools directly into the top-level LLM tools array invalidates Prefix KV Cache whenever tools toggle. InterviewBuddy keeps a constant top-level gateway tool call_local_plugin and discloses active capabilities lazily to preserve prefix cache reuse.',
+            zh: '聊天会保留本轮会话可用的工具定义。在线状态和授权会随设备变化。即使对话中出现过某个工具，重新读取时仍需满足当前权限。历史插件配置不会启动动态插件。',
+            en: 'Chat keeps tool definitions for the session. Availability and permissions change as devices connect and disconnect. Each read needs current permission, even if a previous turn used the same tool. Legacy configurations do not enable dynamic plugins.',
           },
         ],
-        keywords: ['call_local_plugin', 'describe_capabilities', 'kv cache', 'ab7019bd', 'prefix'],
+        keywords: ['call_local_plugin', 'describe_capabilities', 'kv cache', 'prefix'],
       },
     ],
   },
   {
     slug: 'selfhost-byok',
     order: '05',
+    tab: { zh: '部署', en: 'Host' },
     shortTitle: {
-      zh: '开源自托管与 OpenAI BYOK',
-      en: 'Self-Hosting & OpenAI BYOK',
+      zh: '自托管与模型',
+      en: 'Self-hosting and models',
     },
     title: {
-      zh: '开源离线自托管与 OpenAI 兼容网关 BYOK 配置',
-      en: 'Open-Source Self-Hosting & OpenAI-Compatible BYOK Configuration',
+      zh: '在本机运行和连接模型',
+      en: 'Run locally and connect a model',
     },
     lead: {
-      zh: '完整支持个人本地或私有云服务器自托管部署，原生适配任何 OpenAI 兼容 /v1/chat/completions 推理网关与带思维链 (reasoning_content) 的新一代高性价比模型。',
-      en: 'Run completely self-hosted on your own machine or VPS with first-class support for any OpenAI-compatible /v1/chat/completions gateway and reasoning models.',
+      zh: '你可以在本机运行服务，也可以在浏览器连接已有站点。选择远程模型时，请先确认哪些材料可以发给该服务。',
+      en: 'Run the service on your computer or use an existing site in your browser. Check what you may share before choosing a remote model.',
     },
     sections: [
       {
         id: 'selfhost-stack',
         heading: {
-          zh: '一键拉起本地自托管服务栈 (interviewbuddy selfhost)',
-          en: 'Launch Local Self-Hosted Stack (interviewbuddy selfhost)',
+          zh: '自托管服务',
+          en: 'Self-hosted service',
         },
         paragraphs: [
           {
-            zh: '无需复杂微服务编排，单台 2C2G Linux 云主机或本机开发环境即可承载 FastAPI 后端、PostgreSQL 数据库与构建后的 web/dist 静态前端（设置 STATIC_DIR=web/dist 后自动为 /、/welcome、/docs/* 与 /login 提供 SPA 托管）。',
-            en: 'A single 2C2G Linux VM or local workstation runs FastAPI, PostgreSQL, and web/dist static hosting (set STATIC_DIR=web/dist for zero-config SPA routing across /, /welcome, /docs/*, and /login).',
+            zh: '先按项目说明准备 Python 环境、PostgreSQL 数据库和前端构建产物，确认本地服务端口可用。运行 interviewbuddy selfhost up --help 检查启动选项。模型、语音等依赖外部服务的能力需要另外配置。',
+            en: 'Prepare Python, PostgreSQL and the built web app as described in the project setup guide. Check local ports and review interviewbuddy selfhost up --help. Models and speech services may need separate configuration.',
           },
         ],
         command: {
           id: 'selfhost-up',
-          title: { zh: '启动并检查本地自托管实例健康状态', en: 'Start and verify local self-hosted stack' },
+          title: { zh: '启动并检查本机服务', en: 'Start and check the local instance' },
           powershell: `interviewbuddy selfhost up; if ($LASTEXITCODE -eq 0) { interviewbuddy selfhost status }`,
           posix: `interviewbuddy selfhost up && interviewbuddy selfhost status`,
         },
@@ -568,26 +571,26 @@ export const DOC_GUIDES: ReadonlyArray<DocGuide> = [
       {
         id: 'byok-openai-gateway',
         heading: {
-          zh: '配置 OpenAI 兼容网关 BYOK（系统钥匙串安全托管）',
-          en: 'Configure OpenAI-Compatible BYOK via OS Keychain',
+          zh: '连接 OpenAI 兼容模型',
+          en: 'Connect an OpenAI-compatible model',
         },
         paragraphs: [
           {
-            zh: '无论是本地电脑本地深度精读 (interviewbuddy research --deep) 还是工作区云端伴学，均可接入任意兼容 OpenAI /v1/chat/completions 协议的模型网关（如 DeepSeek、GLM、Volcengine Ark、vLLM 或 LiteLLM）。密钥默认写入操作系统原生钥匙串，绝不落盘明文配置文件：',
-            en: 'Connect any OpenAI-compatible /v1/chat/completions endpoint (DeepSeek, GLM, Volcengine Ark, vLLM, LiteLLM) for both local deep research and workspace coaching. API keys are stored in your OS keychain, never in plaintext repo files:',
+            zh: '在网页的「设置与设备」中配置聊天模型。选择自定义服务时填入模型提供方的基础地址和模型名称，按提示测试连接。如果服务要求地址以 /v1 结尾，请保留它，无需再追加 /chat/completions。',
+            en: 'Configure chat in Settings. For a custom provider, enter its base URL and model name and test the connection. If the provider requires /v1, keep it in the base URL. Leave off /chat/completions.',
           },
         ],
         command: {
           id: 'byok-set',
-          title: { zh: '30 秒交互式配置本机模型（密钥仅存 OS Keychain，不上传云端）', en: '30s interactive local model setup (OS Keychain only)' },
+          title: { zh: '配置并查看命令行使用的本机模型', en: 'Configure and list models used by the CLI' },
           powershell: `interviewbuddy model setup; if ($LASTEXITCODE -eq 0) { interviewbuddy model list }`,
           posix: `interviewbuddy model setup && interviewbuddy model list`,
         },
         callout: {
-          zh: '推理模型 (Reasoning Models) 最佳实践：针对输出包含 reasoning_content 思考链的模型（如 deepseek-v4-flash / glm-5.3-flash），内置适配器已自动保障结构化调用 max_tokens >= 2048 并容错提取最终 JSON，避免思考链耗尽窗口导致正文字段截断。',
-          en: 'Reasoning Model Best Practice: For models emitting reasoning_content (e.g. deepseek-v4-flash / glm-5.3-flash), the built-in adapter enforces max_tokens >= 2048 and extracts structured JSON cleanly without reasoning truncation.',
+          zh: '网页和命令行的模型配置相互独立。本机深度分析会把选定材料发送给配置的模型。请在终端提示处输入密钥，并检查提供方是否支持工具调用。',
+          en: 'Web and CLI model settings are separate. Local deep analysis sends selected material to the configured model. Enter your key at the terminal prompt and check that your provider supports tool calls.',
         },
-        keywords: ['byok', 'openai', 'chat/completions', 'deepseek-v4-flash', 'glm-5.3-flash', 'max_tokens', '2048', 'reasoning_content'],
+        keywords: ['byok', 'openai', 'chat/completions', 'max_tokens', 'reasoning_content'],
       },
     ],
   },
@@ -612,10 +615,13 @@ export function searchDocsCatalog(query: string, english: boolean): DocSearchHit
       const guideTitle = pick(guide.shortTitle);
       const body = sec.paragraphs.map(pick).join(' ');
       const bullets = (sec.bullets || []).map(pick).join(' ');
-      const cmd = sec.command ? `${sec.command.powershell} ${sec.command.posix}` : '';
+      const table = sec.table ? [...sec.table.headers, ...sec.table.rows.flat()].map(pick).join(' ') : '';
+      const callout = sec.callout ? pick(sec.callout) : '';
+      const cmd = sec.command ? `${pick(sec.command.title)} ${sec.command.powershell} ${sec.command.posix}` : '';
       const code = sec.codeBlock ? sec.codeBlock.code : '';
       const kws = (sec.keywords || []).join(' ');
-      const haystack = `${guideTitle} ${pick(guide.title)} ${heading} ${body} ${bullets} ${cmd} ${code} ${kws}`.toLowerCase();
+      const haystack = [guideTitle, pick(guide.title), heading, body, bullets, table, callout, cmd, code, kws]
+        .join(' ').toLowerCase();
 
       if (!q || haystack.includes(q)) {
         hits.push({

@@ -92,8 +92,16 @@ def _process_rss_mb() -> float:
 
         counters = _ProcessMemoryCounters()
         counters.cb = ctypes.sizeof(counters)
-        handle = ctypes.windll.kernel32.GetCurrentProcess()
-        if ctypes.windll.psapi.GetProcessMemoryInfo(handle, ctypes.byref(counters), counters.cb):
+        # The pseudo-handle is pointer-sized. ctypes defaults to a 32-bit int.
+        from ctypes import wintypes
+
+        current_process = ctypes.WinDLL("kernel32").GetCurrentProcess
+        current_process.argtypes = []
+        current_process.restype = wintypes.HANDLE
+        memory_info = ctypes.WinDLL("psapi").GetProcessMemoryInfo
+        memory_info.argtypes = [wintypes.HANDLE, ctypes.POINTER(_ProcessMemoryCounters), wintypes.DWORD]
+        memory_info.restype = wintypes.BOOL
+        if memory_info(current_process(), ctypes.byref(counters), counters.cb):
             return round(counters.WorkingSetSize / (1024 * 1024), 2)
 
     statm = Path("/proc/self/statm")
@@ -1297,6 +1305,18 @@ def _assert_no_secrets_in_text(payload: str) -> None:
 
 
 def run_public_benchmarks(*, timeout: float = 10.0) -> dict[str, Any]:
+    """Measure all three RSS snapshots in a clean process, even after local ML work."""
+    proc = subprocess.run(
+        [sys.executable, "-X", "utf8", str(Path(__file__).resolve()), "--json-only", "--timeout", str(timeout)],
+        capture_output=True, text=True, encoding="utf-8", timeout=2 * timeout + 30,
+    )
+    # The CLI also emits a complete, failing report on an unmet benchmark gate.
+    if proc.returncode not in (0, 1) or not proc.stdout.strip():
+        raise RuntimeError(f"Public benchmark subprocess failed (status {proc.returncode})")
+    return json.loads(proc.stdout)
+
+
+def _run_in_current_process(*, timeout: float) -> dict[str, Any]:
     """Run all deterministic live probes and aggregate verified checked-in receipts."""
     t0 = time.perf_counter()
 
@@ -1481,7 +1501,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
 
-    report = run_public_benchmarks(timeout=args.timeout)
+    report = _run_in_current_process(timeout=args.timeout)
     formatted_json = json.dumps(report, ensure_ascii=False, indent=2) + "\n"
     _assert_no_secrets_in_text(formatted_json)
 

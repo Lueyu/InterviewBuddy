@@ -1,5 +1,4 @@
 import { useEffect, useId, useRef, type ReactNode } from "react";
-import { PageHead } from "../../components/PageHead";
 
 const icons = {
   add: new URL("./assets/add.svg", import.meta.url).href,
@@ -49,15 +48,16 @@ export function PodcastHeading({
         <button
           type="button"
           className="podlib-button podlib-outline podlib-back"
+          aria-label={back.label}
           onClick={back.onClick}
         >
           <PodcastIcon name="back" />
-          {back.label}
+          <span>{back.label}</span>
         </button>
       )}
-      <PageHead title={title} sub={sub}>
-        {children}
-      </PageHead>
+      <h2>{title}</h2>
+      {children && <div className="podlib-actions">{children}</div>}
+      {sub && <p>{sub}</p>}
     </header>
   );
 }

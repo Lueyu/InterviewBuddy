@@ -150,8 +150,9 @@ async def ui_navigate_tool(
 UI_NAVIGATE_SPEC = AgentToolSpec(
     name="ui_navigate",
     description=(
-        "Guide the user to an in-app page/tab with optional highlight anchor "
-        "(e.g. /settings?tab=models, /settings?tab=devices, /twin, /plugins, /exam)."
+        "Open an in-app page/tab only when explicitly requested "
+        "(e.g. /settings?tab=models, /settings?tab=devices, /twin, /plugins, /exam). "
+        "For recovery after an error the user gets a link and stays in the conversation."
     ),
     args_model=UiNavigateArgs,
     side_effect_level="READ_ONLY",

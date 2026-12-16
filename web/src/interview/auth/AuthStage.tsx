@@ -139,7 +139,7 @@ export default function AuthStage({ children }: { children: ReactNode }) {
                 testId="cp-auth-open-docs"
                 className="cp-auth-nav-link"
               >
-                {text('阅读文档 /docs', 'Read Docs /docs')}
+                {text('阅读文档', 'Read Docs')}
               </SafeAuthLink>
             </nav>
           </div>
@@ -166,7 +166,7 @@ export default function AuthStage({ children }: { children: ReactNode }) {
               <div className="cp-auth-instrument-head">
                 <span className="cp-auth-live-title">
                   <span className="cp-auth-live-dot" aria-hidden="true" />
-                  {text('真实证据闭环 · 伴学不虚增能力分', 'Honest Evidence Loop · Study Never Inflates Mastery')}
+                  {text('独立作答后再更新能力评分', 'Skill scores update after independent answers')}
                 </span>
               </div>
 
@@ -186,7 +186,7 @@ export default function AuthStage({ children }: { children: ReactNode }) {
                     }}
                   />
                   <span className="cp-auth-gauge-caption">
-                    {text('6 能力域实证进度', '6-domain evidence progress')}
+                    {text('示例 · 6 项能力进度', 'Example · Six skills')}
                   </span>
                 </div>
 
@@ -265,6 +265,7 @@ export default function AuthStage({ children }: { children: ReactNode }) {
               >
                 <Icon name="globe" size={14} />
                 <span>{english ? '简体中文' : 'English'}</span>
+                <span className="cp-auth-lang-short" aria-hidden="true">{english ? '中' : 'EN'}</span>
               </button>
 
               <div
@@ -300,21 +301,21 @@ export default function AuthStage({ children }: { children: ReactNode }) {
 
           <p className="cp-auth-mobile-tagline">
             {text(
-              '真正懂你背景的个性化面试官 · 本地电脑源码核对 · 隔天变体复测',
-              'Your personal interviewer · Local computer code proof · Spaced retests',
+              '独立作答找差距，再用新题复测',
+              'Find gaps in your answers. Practise with new questions.',
             )}
           </p>
+
+          {children}
 
           <div className="cp-auth-mobile-quicklinks">
             <SafeAuthLink to="/welcome" className="cp-auth-nav-link">
               {text('← 产品首页', '← Home')}
             </SafeAuthLink>
             <SafeAuthLink to="/docs" className="cp-auth-nav-link">
-              {text('文档 /docs', 'Docs /docs')}
+              {text('使用文档', 'Docs')}
             </SafeAuthLink>
           </div>
-
-          {children}
         </main>
       </div>
 

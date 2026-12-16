@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import {
   normalizePackCatalogResponse,
   resolveActivePack,
@@ -21,13 +21,12 @@ interface ProjectRecord {
   meta?: { kind?: string; profile?: ProjectProfile };
   repo_url?: string;
 }
-import { buildDirectUploadForm } from "../kit/safeMaterialUpload";
+import { requireProjectReceipt, uploadProjectMaterial } from "../kit/safeMaterialUpload";
 import { UnifiedProse } from "../kit/UnifiedProse";
 import KnowledgeBaseWorkspace from "./KnowledgeBaseWorkspace";
 import Podcasts from "./Podcasts";
 import {
-  describeAutopilotStage,
-  isAutopilotRunActive,
+  localizeScanSummary,
   ProjectDeepReportDrawer,
   type ProjectAutopilotStatus,
 } from "./ProjectDeepReportDrawer";
@@ -40,6 +39,7 @@ import {
   PageTitle,
   QueryState,
   reveal,
+  usePanelOrigin,
   Row,
   Search,
   type Items,
@@ -57,6 +57,7 @@ type ProjectDossierMeta = {
   source_url?: string | null;
   source_kind?: string | null;
   source_filename?: string | null;
+  latest_card_phase?: "fast" | "deep";
   platform_label?: string | null;
   fetch_status?: string | null;
   fetch_warning?: string | null;
@@ -90,7 +91,6 @@ type ProjectScanResponse = {
   };
   memories_updated?: Array<{ id: number; content: string; mtype: string }>;
   raw_file_persisted?: boolean;
-  deep_scan_run_id?: number | null;
   autopilot?: ProjectAutopilotStatus | null;
   fetch_status?: string;
   fetch_warning?: string;
@@ -133,7 +133,8 @@ const KIND_BADGE_LABELS: Record<string, string> = {
   feishu: "飞书文档",
   pasted_text: "文本导入",
   resume: "简历解析",
-  ephemeral_upload: "零落盘解析",
+  ephemeral_upload: "文件导入",
+  local_card: "本机项目卡",
 };
 
 function extractStackPills(project: EnrichedProject): string[] {
@@ -148,14 +149,14 @@ function extractStackPills(project: EnrichedProject): string[] {
 
 function projectSummary(project: EnrichedProject): string {
   const profile = project.profile ?? project.meta?.profile;
-  return (
+  const summary =
     profile?.background?.trim() ||
     project.description?.trim() ||
     project.meta?.description?.trim() ||
     profile?.outcomes?.trim() ||
     profile?.responsibilities?.trim() ||
-    ""
-  );
+    "";
+  return localizeScanSummary(summary);
 }
 
 function projectSourceUrl(project: EnrichedProject): string {
@@ -183,7 +184,7 @@ function projectSourceBadge(project: EnrichedProject): string {
     return "在线链接";
   }
   if (project.meta?.raw_file_persisted === false || kind === "ephemeral_upload") {
-    return "零落盘解析";
+    return "文件导入";
   }
   return "项目档案";
 }
@@ -200,7 +201,6 @@ export function Projects({
   );
   const [resolvedPackCaps, setResolvedPackCaps] = useState<PackUiCapabilities | null>(null);
   const [scanUrl, setScanUrl] = useState("");
-  const [scanConsent, setScanConsent] = useState(false);
   const [pastePlatform, setPastePlatform] = useState("pasted_text");
   const [pasteText, setPasteText] = useState("");
   const [pasteSplitMulti, setPasteSplitMulti] = useState(true);
@@ -218,6 +218,17 @@ export function Projects({
   const scanAction = useAction();
   const cardAction = useAction();
   const resource = useRead<Items<EnrichedProject>>("/projects");
+  const feedbackRef = useRef<HTMLDivElement | null>(null);
+  const deviceRequired = [scanAction.errorDetail, cardAction.errorDetail].some(
+    (err) => err?.code === "DEVICE_REQUIRED" || err?.code === "DEVICE_OFFLINE",
+  );
+
+  useEffect(() => {
+    if (scanAction.busy || cardAction.busy) return;
+    if (scanAction.error || cardAction.error || scanWarning || scanStatus) {
+      feedbackRef.current?.scrollIntoView({ block: "nearest" });
+    }
+  }, [scanAction.busy, cardAction.busy, scanAction.error, cardAction.error, scanWarning, scanStatus]);
 
   useEffect(() => {
     let active = true;
@@ -264,18 +275,6 @@ export function Projects({
   const caseExhibitEnabled =
     packCapabilities?.case_exhibit ?? resolvedPackCaps?.case_exhibit ?? false;
 
-  const hasActiveDeepScan = (resource.data?.items ?? []).some((item) =>
-    isAutopilotRunActive(item.autopilot?.latest_run?.status),
-  );
-
-  useEffect(() => {
-    if (!hasActiveDeepScan) return;
-    const timer = window.setInterval(() => {
-      resource.reload();
-    }, 3500);
-    return () => window.clearInterval(timer);
-  }, [hasActiveDeepScan, resource.reload]);
-
   const projects = (resource.data?.items ?? []).filter((item) =>
     matches(
       query,
@@ -292,12 +291,12 @@ export function Projects({
     const trimmed = scanUrl.trim();
     if (!trimmed) return;
     setScanWarning("");
-    setScanStatus("正在通过在线链接抓取与分析项目架构、技术栈并同步长期记忆…");
+    setScanStatus("正在导入链接…");
     void scanAction.run(async () => {
       try {
         const res = await api.post<ProjectScanResponse>("/projects/scan-url", {
           url: trimmed,
-          acknowledge_source_transfer: scanConsent,
+          acknowledge_source_transfer: false,
         });
         if (res.imported === false) {
           const detectedProvider = res.dossier?.provider || "";
@@ -312,17 +311,16 @@ export function Projects({
           );
           return;
         }
+        requireProjectReceipt(res);
         const memCount = res.memories_updated?.length ?? 0;
         setScanUrl("");
         if (res.fetch_warning) {
           setScanWarning([res.fetch_warning, res.platform_guidance].filter(Boolean).join(" "));
         }
         setScanStatus(
-          res.deep_scan_run_id
-            ? `已登记「${res.project?.name || "项目"}」并启动 9 阶段源码深度扫描（任务 #${res.deep_scan_run_id}），后台将逐模块精读代码并生成架构报告。`
-            : res.autopilot?.consent_required && /github\.com|gitcode\.com/i.test(trimmed)
-              ? `已导入「${res.project?.name || "项目"}」基础档案${memCount ? `（同步 ${memCount} 条长期记忆）` : ""}。9 阶段源码深扫需先确认源码传输授权，可在下方项目卡片一键授权启动。`
-              : `已完成「${res.project?.name || "项目"}」在线链接扫描${memCount ? `，同步 ${memCount} 条长期记忆` : ""}。`,
+          res.fetch_status === "live_edge"
+            ? `已通过在线设备导入「${res.project?.name || "项目"}」。`
+            : `已导入「${res.project?.name || "项目"}」${memCount ? `，同步 ${memCount} 条长期记忆` : ""}。`,
         );
         resource.reload();
       } catch (err) {
@@ -341,13 +339,11 @@ export function Projects({
       try {
         const res = await api.post<ProjectScanResponse>("/projects/import-text", {
           text: trimmed,
-        allow_external_model: false,
+          allow_external_model: false,
           source_platform: pastePlatform,
           split_multiple: pasteSplitMulti,
         });
-      if (res.imported !== true || ![res.project?.id, ...(res.projects || []).map((project) => project.id)].some((id) => typeof id === "number" && id > 0)) {
-        throw new Error("未收到已保存项目的回执，原输入已保留，请重试。");
-      }
+        requireProjectReceipt(res);
         const count = res.projects?.length || (res.project ? 1 : 0);
         const memCount = res.memories_updated?.length ?? 0;
         const label =
@@ -366,17 +362,16 @@ export function Projects({
 
   function performEphemeralUpload(file: File) {
     setScanWarning("");
-    setScanStatus("正在内存流解析上传文件（提炼项目档案，原文件零落盘）…");
+    setScanStatus("正在检查并导入文件…");
     void scanAction.run(async () => {
       try {
-        const form = buildDirectUploadForm(file);
-        const res = await api.upload<ProjectScanResponse>("/projects/scan-ephemeral-upload", form);
+        const res = await uploadProjectMaterial<ProjectScanResponse>(file);
         const memCount = res.memories_updated?.length ?? 0;
         const count = res.projects?.length || (res.project ? 1 : 0);
         setScanStatus(
           count > 1
-            ? `已自动拆出 ${count} 个项目档案并同步 ${memCount} 条项目记忆（原文件未落盘）。`
-            : `已解析「${res.project?.name || "项目档案"}」并同步 ${memCount} 条项目记忆（原文件未落盘）。`,
+            ? `已自动拆出 ${count} 个项目档案并同步 ${memCount} 条项目记忆。`
+            : `已解析「${res.project?.name || "项目档案"}」并同步 ${memCount} 条项目记忆。`,
         );
         resource.reload();
       } catch (err) {
@@ -391,6 +386,11 @@ export function Projects({
   function handleEphemeralUpload(fileList: FileList | null) {
     const file = fileList?.[0];
     if (!file || scanAction.busy) return;
+    if (fileList && fileList.length > 1) {
+      setScanStatus("");
+      setScanWarning("每次只能导入一个项目文件，本次文件未上传。");
+      return;
+    }
     performEphemeralUpload(file);
   }
 
@@ -402,31 +402,11 @@ export function Projects({
         const res = await api.post<ProjectScanResponse>(`/projects/${project.id}/resync`, {
           acknowledge_source_transfer: false,
         });
+        if (res?.project?.id !== project.id || !["live", "live_edge"].includes(res.fetch_status ?? "")) {
+          throw new Error("未收到该项目的同步回执，请刷新后重试。");
+        }
         const memCount = res.memories_updated?.length ?? 0;
-        setScanStatus(
-          res.deep_scan_run_id
-            ? `已为「${project.name}」触发 9 阶段深度源码扫描（任务 #${res.deep_scan_run_id}），可实时查看模块精读进度。`
-            : res.autopilot?.consent_required
-              ? `已同步「${project.name}」基础元信息。如需启动 9 阶段源码深度扫描，请点击「确认源码传输并启动 9 阶段深扫」。`
-              : `已同步「${project.name}」最新在线链接信息${memCount ? `，刷新 ${memCount} 条项目记忆` : ""}。`,
-        );
-        resource.reload();
-      } finally {
-        setResyncingId(null);
-      }
-    });
-  }
-
-  function handleTriggerAiDeepScan(project: EnrichedProject) {
-    setResyncingId(project.id);
-    setScanStatus("");
-    void cardAction.run(async () => {
-      try {
-        await api.post(`/projects/${project.id}/ai-scan`, {
-          acknowledge_source_transfer: true,
-          mode: "full",
-        });
-        setScanStatus(`已为「${project.name}」重新排队全量 9 阶段源码深度扫描。`);
+        setScanStatus(`已同步「${project.name}」最新链接信息${memCount ? `，刷新 ${memCount} 条项目记忆` : ""}。`);
         resource.reload();
       } finally {
         setResyncingId(null);
@@ -454,39 +434,37 @@ export function Projects({
         title={repoScanEnabled ? "经历与项目库" : "商业案例与经历库"}
         intro={
           repoScanEnabled
-            ? "告别繁琐手工表单：粘贴在线链接或拖入本地简历/代码包，AI 自动提炼项目档案并同步长期记忆。"
-            : "专为管理咨询与战略分析打造：支持 PPTX / PDF 直接解析与零落盘内存提取，自动沉淀案例维度与个人经历。"
+            ? "粘贴项目链接、经历文本或上传简历。"
+            : "粘贴已脱敏的咨询经历，或上传 PPTX、PDF 提取案例与个人经历。"
         }
-      />
+      >
+        {repoScanEnabled && <ButtonLink to="/settings?tab=devices">设备设置</ButtonLink>}
+      </PageTitle>
 
-      <section className="ial-panel cp-proj-ingest-panel" aria-label="AI 扫描与本地零落盘分析区">
+      <section className="ial-panel cp-proj-ingest-panel" aria-label="导入经历和项目">
         <div className="cp-proj-ingest-grid">
           {repoScanEnabled && ingestTab === "url" ? (
             <form className="cp-proj-url-box" onSubmit={handleUrlScan}>
               <div className="cp-proj-box-head">
-                <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-                  <h3>在线链接扫描</h3>
-                  <button
-                    type="button"
-                    className="ial-button"
-                    data-testid="project-switch-paste-tab"
-                    onClick={() => setIngestTab("paste")}
-                    style={{ fontSize: 12, padding: "2px 8px" }}
-                  >
-                    粘贴 LinkedIn / 招聘站经历
-                  </button>
-                </div>
-                <span className="cp-proj-hint-pill">GitHub · Gitee · GitLab · LinkedIn · 招聘站 · 作品集</span>
+                <h3>在线链接</h3>
+                <button
+                  type="button"
+                  className="ial-button"
+                  data-testid="project-switch-paste-tab"
+                  onClick={() => setIngestTab("paste")}
+                >
+                  改用粘贴经历
+                </button>
               </div>
               <p className="cp-proj-box-desc">
-                支持 GitHub/Gitee/GitLab/GitCode 仓库、个人作品集或在线简历链接（遇 LinkedIn/Boss直聘登录墙将自动引导粘贴或上传 PDF）。
+                GitHub、Gitee 等仓库由配对的在线设备读取。简历或作品集若需登录，请粘贴经历或上传 PDF。
               </p>
               <div className="cp-proj-url-row">
                 <input
                   type="url"
                   aria-label="项目或在线简历链接"
                   data-testid="project-url-input"
-                  placeholder="https://github.com/owner/repo · Gitee/GitLab · 作品集或在线简历 URL"
+                  placeholder="粘贴仓库、作品集或简历链接"
                   value={scanUrl}
                   disabled={scanAction.busy}
                   onChange={(event) => setScanUrl(event.target.value)}
@@ -500,43 +478,19 @@ export function Projects({
                   {scanAction.busy ? "扫描中…" : "扫描链接"}
                 </button>
               </div>
-              <label
-                className="cp-proj-consent-check"
-                style={{
-                  display: "flex",
-                  alignItems: "flex-start",
-                  gap: 8,
-                  marginTop: 8,
-                  fontSize: 12,
-                  color: "var(--cp-text-muted)",
-                  cursor: "pointer",
-                }}
-              >
-                <input
-                  type="checkbox"
-                  data-testid="project-scan-consent-checkbox"
-                  checked={scanConsent}
-                  disabled={scanAction.busy}
-                  onChange={(event) => setScanConsent(event.target.checked)}
-                />
-                <span>
-                  确认将仓库源码片段发送给已配置的 LLM 以启动 9 阶段深度源码扫描（未勾选仅同步仓库摘要与 README）
-                </span>
-              </label>
             </form>
           ) : (
             <div className="cp-proj-url-box" data-testid="project-paste-box">
               <div className="cp-proj-box-head">
                 <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-                  <h3>{repoScanEnabled ? "粘贴经历文本导入" : "粘贴 Case / 咨询经历导入"}</h3>
+                  <h3>{repoScanEnabled ? "粘贴项目经历" : "粘贴咨询经历"}</h3>
                   {repoScanEnabled && (
                     <button
                       type="button"
                       className="ial-button"
                       data-testid="project-switch-url-tab"
                       onClick={() => setIngestTab("url")}
-                      style={{ fontSize: 12, padding: "2px 8px" }}
-                    >
+                      >
                       返回链接扫描
                     </button>
                   )}
@@ -557,8 +511,8 @@ export function Projects({
               </div>
               <p className="cp-proj-box-desc">
                 {repoScanEnabled
-                  ? "直接复制 LinkedIn、Boss直聘、猎聘、脉脉、拉勾、智联、前程无忧或简历中的项目段落，自动提取技术栈、量化指标并支持一次拆分多个项目。"
-                  : "直接粘贴已隐去客户实名的商业分析/咨询项目经历，自动提炼问题定义、假设树、关键发现与量化成果。"}
+                  ? "从招聘网站或简历复制项目经历，提取技术栈和量化成果。"
+                  : "请先隐去客户实名，再提取问题、假设和量化成果。"}
               </p>
               <textarea
                 rows={4}
@@ -566,23 +520,23 @@ export function Projects({
                 data-testid="project-paste-textarea"
                 placeholder={
                   repoScanEnabled
-                    ? "粘贴 1~6 段项目经历（例如：1. 智能客服 Agent 平台 ... 2. 实时风控网关 ...），至少 20 字"
-                    : "粘贴 1~6 段咨询 Case 或战略分析经历（例如：1. 某头部消费品客户A渠道盈利诊断 ...），至少 20 字"
+                    ? "粘贴 1 至 6 段项目经历，至少 20 字"
+                    : "粘贴 1 至 6 段咨询或战略分析经历，至少 20 字"
                 }
                 value={pasteText}
                 disabled={scanAction.busy}
                 onChange={(event) => setPasteText(event.target.value)}
-                style={{ width: "100%", padding: 8, borderRadius: 8, fontSize: 13 }}
+                className="cp-proj-paste-text"
               />
-              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, marginTop: 8, flexWrap: "wrap" }}>
-                <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12, color: "var(--cp-text-muted)" }}>
+              <div className="cp-proj-paste-actions">
+                <label>
                   <input
                     type="checkbox"
                     checked={pasteSplitMulti}
                     disabled={scanAction.busy}
                     onChange={(event) => setPasteSplitMulti(event.target.checked)}
                   />
-                  <span>自动识别并拆分为多个独立项目</span>
+                  <span>自动拆分项目</span>
                 </label>
                 <button
                   type="button"
@@ -600,7 +554,16 @@ export function Projects({
           <div
             className={`cp-proj-dropzone${dragging ? " is-dragging" : ""}`}
             data-testid="project-ephemeral-dropzone"
-            onClick={() => fileInputRef.current?.click()}
+            role="button"
+            tabIndex={scanAction.busy ? -1 : 0}
+            aria-disabled={scanAction.busy}
+            onKeyDown={(event) => {
+              if (event.key === "Enter" || event.key === " ") {
+                event.preventDefault();
+                if (!scanAction.busy) fileInputRef.current?.click();
+              }
+            }}
+            onClick={() => { if (!scanAction.busy) fileInputRef.current?.click(); }}
             onDragOver={(event) => {
               event.preventDefault();
               setDragging(true);
@@ -623,36 +586,41 @@ export function Projects({
             />
             <div className="cp-proj-drop-title">
               {scanAction.busy
-                ? "正在内存流瞬时分析文件…"
+                ? "导入中…"
                 : pptxRedactionEnabled
-                  ? "拖拽 Case PPTX / PDF / 简历到此处直接上传"
-                  : "拖拽 LinkedIn/招聘站导出简历 或 项目 .zip 到此处上传"}
+                  ? "点击或拖入案例 PPTX、PDF 或简历"
+                  : "选择或拖入简历、项目材料"}
             </div>
             <p className="cp-proj-drop-formats">
               {pptxRedactionEnabled
                 ? "支持 PPTX（含演讲者备注）· PDF · DOCX · Markdown · TXT · 选择后直接解析"
-                : "支持 PPTX · PDF · DOCX · HTML · JSON Resume · Markdown · .zip（简历支持自动拆分多项目）"}
+                : "支持 PPTX、PDF、DOCX、HTML、JSON、Markdown、TXT。项目 ZIP 仅限本机自托管。"}
             </p>
             <div className="cp-privacy-badge" data-testid="ephemeral-privacy-badge">
-              {pptxRedactionEnabled
-                ? "仅在内存流瞬时分析并提取案例与经历摘要，绝不存储用户原文件"
-                : "🔒 仅在内存流瞬时分析并提炼项目与长期记忆，绝不存储用户原文件"}
+              保存提取的项目档案与记忆，不长期保存原文件。
             </div>
           </div>
         </div>
 
-        <QueryState error={scanAction.error} errorDetail={scanAction.errorDetail} />
-        <QueryState error={cardAction.error} errorDetail={cardAction.errorDetail} />
-        {scanWarning && (
-          <p className="cp-status-toast" role="alert" data-testid="project-scan-warning" style={{ color: "var(--cp-warning-text, #b45309)" }}>
-            {scanWarning}
-          </p>
-        )}
-        {scanStatus && (
-          <p className="cp-status-toast" role="status">
-            {scanStatus}
-          </p>
-        )}
+        <div ref={feedbackRef}>
+          <QueryState error={scanAction.error} errorDetail={scanAction.errorDetail} />
+          <QueryState error={cardAction.error} errorDetail={cardAction.errorDetail} />
+          {scanWarning && (
+            <p className="cp-status-toast" role="alert" data-testid="project-scan-warning" style={{ color: "var(--cp-warning-text, #b45309)" }}>
+              {scanWarning}
+            </p>
+          )}
+          {scanStatus && (
+            <p className="cp-status-toast" role="status">
+              {scanStatus}
+            </p>
+          )}
+          {deviceRequired && (
+            <p className="cp-proj-recovery">
+              请在<Link to="/settings?tab=devices">设备设置</Link>中完成配对，在本机终端运行 <code>interviewbuddy daemon start</code> 后重试。
+            </p>
+          )}
+        </div>
       </section>
 
       <section className="ial-panel">
@@ -679,7 +647,7 @@ export function Projects({
             resource.data && !projects.length
               ? query
                 ? "没有符合条件的项目经历。"
-                : "暂无项目档案。在上方贴入 GitHub / 作品集链接，或拖入本地简历 / .zip 即可零落盘生成。"
+                : "还没有项目档案。可以先粘贴一段项目经历，或上传简历。"
               : undefined
           }
         />
@@ -687,10 +655,12 @@ export function Projects({
         {projects.length > 0 && (
           <div className="cp-proj-card-grid">
             {projects.map((project) => {
+              const phase = project.meta?.latest_card_phase;
+              const history = project.autopilot?.latest_valid_report || project.autopilot?.latest_run;
               const summary = projectSummary(project);
               const stacks = extractStackPills(project);
               const url = projectSourceUrl(project);
-              const highlights = project.meta?.key_highlights ?? [];
+              const highlights = (project.meta?.key_highlights ?? []).filter((item) => item && !summary.includes(item));
               const probes = project.meta?.interview_probes ?? [];
               const isEditing = editingId === project.id;
 
@@ -772,7 +742,7 @@ export function Projects({
                       ) : null}
 
                       <p className="cp-proj-summary">
-                        {summary || "AI 已记录该项目基础信息，可在聊天中进一步深挖个人核心贡献。"}
+                        {summary || "暂无摘要，可编辑补充个人贡献。"}
                       </p>
 
                       {stacks.length > 0 && (
@@ -802,101 +772,11 @@ export function Projects({
                         </p>
                       )}
 
-                      {repoScanEnabled && (() => {
-                        const ap = project.autopilot;
-                        const run = ap?.latest_run;
-                        const activeRun = isAutopilotRunActive(run?.status);
-                        const hasReport = Boolean(ap?.latest_valid_report);
-                        const isRepo =
-                          project.kind === "github" ||
-                          project.kind === "gitcode" ||
-                          /github\.com|gitcode\.com/i.test(url);
-                        if (!isRepo && !run && !hasReport) return null;
-                        const totalMods = run?.total_modules ?? 0;
-                        const doneMods = run?.completed_modules ?? 0;
-                        const pct =
-                          activeRun && totalMods > 0
-                            ? Math.max(12, Math.min(95, Math.round((doneMods / totalMods) * 100)))
-                            : activeRun
-                              ? 20
-                              : hasReport
-                                ? 100
-                                : 0;
-                        return (
-                          <div
-                            className="ial-inset"
-                            data-testid={`project-deep-scan-status-${project.id}`}
-                            style={{ padding: "10px 12px", marginTop: 8, marginBottom: 8 }}
-                          >
-                            <div
-                              style={{
-                                display: "flex",
-                                justifyContent: "space-between",
-                                alignItems: "center",
-                                gap: 8,
-                                fontSize: 12,
-                              }}
-                            >
-                              <strong>
-                                {activeRun
-                                  ? `深度源码扫描中 · ${describeAutopilotStage(run?.stage)}`
-                                  : hasReport
-                                    ? "✅ 已完成多阶段源码深度架构分析"
-                                    : ap?.user_status || "尚未执行全量源码深度扫描"}
-                              </strong>
-                              <span className="ial-muted cp-tabular">
-                                {activeRun && totalMods > 0
-                                  ? `${doneMods}/${totalMods} 模块`
-                                  : hasReport && ap?.latest_valid_report?.as_of
-                                    ? dateText(ap.latest_valid_report.as_of)
-                                    : ""}
-                              </span>
-                            </div>
-                            {activeRun && (
-                              <div
-                                style={{
-                                  marginTop: 6,
-                                  height: 5,
-                                  borderRadius: 999,
-                                  background: "var(--cp-border-subtle)",
-                                  overflow: "hidden",
-                                }}
-                              >
-                                <div
-                                  style={{
-                                    width: `${pct}%`,
-                                    height: "100%",
-                                    background: "var(--cp-accent)",
-                                    transition: "width 0.35s ease",
-                                  }}
-                                />
-                              </div>
-                            )}
-                            {run?.error?.message && !activeRun && (
-                              <p className="ial-muted" style={{ margin: "6px 0 0", fontSize: 12 }}>
-                                上次深扫受阻：{run.error.message}
-                              </p>
-                            )}
-                            {isRepo &&
-                              !activeRun &&
-                              (Boolean(ap?.consent_required) || run?.error?.code === "CONSENT_REQUIRED") && (
-                                <div style={{ marginTop: 8 }}>
-                                  <button
-                                    type="button"
-                                    className="ial-button ial-primary"
-                                    data-testid={`project-consent-deep-scan-${project.id}`}
-                                    disabled={cardAction.busy}
-                                    onClick={() => handleTriggerAiDeepScan(project)}
-                                  >
-                                    {resyncingId === project.id
-                                      ? "启动深扫中…"
-                                      : "确认源码传输并启动 9 阶段深扫"}
-                                  </button>
-                                </div>
-                              )}
-                          </div>
-                        );
-                      })()}
+                      {repoScanEnabled && (phase || url && project.autopilot?.user_status) && (
+                        <p className="ial-muted cp-proj-receipt">
+                          {phase === "deep" ? "已同步本机分析结果。" : project.autopilot?.user_status}
+                        </p>
+                      )}
 
                       <div className="cp-proj-card-actions">
                         <ButtonLink
@@ -913,16 +793,14 @@ export function Projects({
                           </ButtonLink>
                         )}
                         {repoScanEnabled &&
-                          (project.autopilot?.latest_valid_report ||
-                            project.autopilot?.latest_run ||
-                            /github\.com|gitcode\.com/i.test(url)) && (
+                          (history || phase) && (
                             <button
                               type="button"
                               className="ial-button"
                               data-testid={`project-deep-report-${project.id}`}
                               onClick={() => setReportDrawerProject(project)}
                             >
-                              📄 深度架构报告
+                              {phase === "fast" ? "查看项目卡" : phase ? "查看本机分析" : "查看历史报告"}
                             </button>
                           )}
                         {repoScanEnabled && url && (
@@ -933,7 +811,7 @@ export function Projects({
                             disabled={cardAction.busy}
                             onClick={() => handleResync(project)}
                           >
-                            {resyncingId === project.id ? "启动深扫中…" : "↻ 深度重扫仓库"}
+                            {resyncingId === project.id ? "同步中…" : "同步链接"}
                           </button>
                         )}
                         <button
@@ -973,13 +851,7 @@ export function Projects({
           <ProjectDeepReportDrawer
             projectId={reportDrawerProject.id}
             projectName={reportDrawerProject.name}
-            consentRequired={Boolean(reportDrawerProject.autopilot?.consent_required)}
             onClose={() => setReportDrawerProject(null)}
-            onTriggerRescan={() => {
-              const target = reportDrawerProject;
-              setReportDrawerProject(null);
-              handleTriggerAiDeepScan(target);
-            }}
           />
         )}
 
@@ -988,6 +860,7 @@ export function Projects({
             <p>
               将「{removing.name}」从经历与项目库归档？关联的项目记忆将停用，正在运行的分析将取消。
             </p>
+            {projectSummary(removing) && <p className="cp-proj-summary">{projectSummary(removing).slice(0, 160)}</p>}
             <div className="ial-actions">
               <button
                 type="button"
@@ -1159,10 +1032,22 @@ export type StudyNoteSummary = { id: number; title: string; updated_at: string }
 type StudyNote = StudyNoteSummary & {
   version_id: number;
   body: string;
-  sources?: { quote?: string }[];
+  sources?: { message_id?: number; quote?: string }[];
   versions?: { id: number; conflict?: boolean }[];
 };
 type NoteDraft = { title: string; body: string; version: number };
+
+function noteSources(note?: StudyNote) {
+  const numbers = new Map<number, number>();
+  for (const { message_id } of note?.sources ?? []) {
+    if (message_id && !numbers.has(message_id)) numbers.set(message_id, numbers.size + 1);
+  }
+  const body = note?.body.replace(/\[(?:消息|Message) (\d+)\]/g, (token, id) => {
+    const n = numbers.get(Number(id));
+    return n ? `[来源 ${n}]` : token;
+  });
+  return { body: body ?? "", numbers };
+}
 
 function NoteEditor({
   id,
@@ -1182,9 +1067,16 @@ function NoteEditor({
   const action = useAction();
   const note = resource.data;
   const viewing = versionId ? revision.data : note;
+  const { body, numbers } = noteSources(viewing);
+  const panel = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (!note?.id || !panel.current) return;
+    const frame = requestAnimationFrame(() => panel.current?.scrollIntoView({ block: "start" }));
+    return () => cancelAnimationFrame(frame);
+  }, [note?.id]);
 
   return (
-    <section className="ial-open" ref={reveal} aria-label="笔记详情">
+    <section className="ial-open cp-note-editor" ref={panel} aria-label="笔记详情">
       <div className="ial-toolbar">
         <h3>{note?.title ?? "笔记详情"}</h3>
         <span className="ial-spacer" />
@@ -1203,26 +1095,31 @@ function NoteEditor({
                 onChange={(event) => setVersionId(Number(event.target.value) || undefined)}
               >
                 <option value="">当前版本</option>
-                {note.versions
-                  ?.filter((version) => version.id !== note.version_id)
-                  .map((version) => (
+                {note.versions?.map((version, index, all) =>
+                  version.id === note.version_id ? null : (
                     <option key={version.id} value={version.id}>
-                      版本 {version.id}
+                      版本 {all.length - index}
                       {version.conflict ? "（冲突副本）" : ""}
                     </option>
-                  ))}
+                  ),
+                )}
               </select>
             </label>
           )}
           {versionId && <QueryState {...revision} retry={revision.reload} />}
           {viewing && (
             <div className="ial-inset cp-study-note-prose">
-              <UnifiedProse text={viewing.body} allowLinks={false} />
+              <UnifiedProse text={body} allowLinks={false} />
               {!!viewing.sources?.length && (
                 <details>
                   <summary>原始摘录</summary>
                   {viewing.sources.map((source, index) => (
-                    <blockquote key={index}>{source.quote}</blockquote>
+                    <blockquote key={index}>
+                      {source.message_id && numbers.has(source.message_id) && (
+                        <strong>来源 {numbers.get(source.message_id)} · </strong>
+                      )}
+                      {source.quote}
+                    </blockquote>
                   ))}
                 </details>
               )}
@@ -1241,7 +1138,7 @@ function NoteEditor({
                     await api.patch(path, {
                       expected_version_id: draft.version,
                       title: draft.title,
-                      body: draft.body,
+                      body: draft.body === body ? note.body : draft.body,
                     });
                   } catch (error) {
                     resource.reload();
@@ -1315,7 +1212,7 @@ function NoteEditor({
                   className="ial-button"
                   onClick={() => {
                     setNotice("");
-                    setDraft({ title: note.title, body: note.body, version: note.version_id });
+                    setDraft({ title: note.title, body, version: note.version_id });
                   }}
                 >
                   编辑笔记
@@ -1344,18 +1241,23 @@ export function Materials({ initialTab = "notes" }: { initialTab?: "notes" | "po
   const noteParam = params.get("note");
   const parsedNoteId =
     noteParam && /^\d+$/.test(noteParam) ? Number.parseInt(noteParam, 10) : undefined;
-  const [opened, setOpened] = useState<number | undefined>(parsedNoteId);
+  const opened = parsedNoteId;
+  const { origin, restore } = usePanelOrigin();
 
   useEffect(() => {
     if (urlRequestsPodcasts) setTab("podcasts");
   }, [urlRequestsPodcasts]);
 
   useEffect(() => {
-    if (parsedNoteId !== undefined) {
-      setTab("notes");
-      setOpened(parsedNoteId);
-    }
+    if (parsedNoteId !== undefined) setTab("notes");
   }, [parsedNoteId]);
+
+  function setOpened(id?: number) {
+    const updated = new URLSearchParams(params);
+    if (id) updated.set("note", String(id));
+    else updated.delete("note");
+    setParams(updated, { replace: true });
+  }
 
   const resource = useRead<Items<StudyNoteSummary>>(
     tab === "notes" ? "/study/notes?" + new URLSearchParams({ q: query.trim() }) : null,
@@ -1365,6 +1267,7 @@ export function Materials({ initialTab = "notes" }: { initialTab?: "notes" | "po
 
   function selectTab(next: "notes" | "podcasts") {
     setTab(next);
+    if (next === "podcasts" && opened) setOpened();
     if (next === "notes" && params.get("tab") === "podcasts") {
       const updated = new URLSearchParams(params);
       updated.delete("tab");
@@ -1374,33 +1277,30 @@ export function Materials({ initialTab = "notes" }: { initialTab?: "notes" | "po
 
   return (
     <>
-      <PageTitle
-        title="学习资料与播客"
-        intro="在一个入口统一管理复习笔记、多格式参考资料库与通勤播客音频。"
-      />
-
-      <div className="cp-materials-tabs" role="tablist" aria-label="学习资料与播客视图切换">
-        <button
-          type="button"
-          role="tab"
-          aria-selected={tab === "notes"}
-          data-testid="materials-tab-notes"
-          className={`cp-segment-tab${tab === "notes" ? " is-active" : ""}`}
-          onClick={() => selectTab("notes")}
-        >
-          复习笔记
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={tab === "podcasts"}
-          data-testid="materials-tab-podcasts"
-          className={`cp-segment-tab${tab === "podcasts" ? " is-active" : ""}`}
-          onClick={() => selectTab("podcasts")}
-        >
-          通勤播客
-        </button>
-      </div>
+      <PageTitle title="学习资料与播客">
+        <div className="cp-materials-tabs" role="tablist" aria-label="学习资料与播客视图切换">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === "notes"}
+            data-testid="materials-tab-notes"
+            className={`cp-segment-tab${tab === "notes" ? " is-active" : ""}`}
+            onClick={() => selectTab("notes")}
+          >
+            复习笔记
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === "podcasts"}
+            data-testid="materials-tab-podcasts"
+            className={`cp-segment-tab${tab === "podcasts" ? " is-active" : ""}`}
+            onClick={() => selectTab("podcasts")}
+          >
+            通勤播客
+          </button>
+        </div>
+      </PageTitle>
 
       {tab === "podcasts" ? (
         <Podcasts />
@@ -1440,9 +1340,12 @@ export function Materials({ initialTab = "notes" }: { initialTab?: "notes" | "po
                   <button
                     className="ial-button"
                     aria-expanded={opened === note.id}
-                    onClick={() => setOpened(opened === note.id ? undefined : note.id)}
+                    onClick={(event) => {
+                      origin.current = event?.currentTarget;
+                      setOpened(opened === note.id ? undefined : note.id);
+                    }}
                   >
-                    打开笔记
+                    {opened === note.id ? "收起笔记" : "打开笔记"}
                   </button>
                 </Row>
               ))}
@@ -1452,7 +1355,10 @@ export function Materials({ initialTab = "notes" }: { initialTab?: "notes" | "po
                 id={opened}
                 key={opened}
                 onSaved={resource.reload}
-                onClose={() => setOpened(undefined)}
+                onClose={() => {
+                  setOpened(undefined);
+                  restore();
+                }}
               />
             )}
           </section>

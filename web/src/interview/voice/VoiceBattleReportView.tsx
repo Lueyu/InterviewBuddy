@@ -9,6 +9,7 @@ interface Props {
   regenerating?: boolean;
   onRegenerate?: () => void;
   onStartCoach?: (href: string) => void;
+  onCoachPrompt?: (prompt: string) => void;
 }
 
 const READINESS_LABELS: Record<string, { zh: string; en: string; tone: "pass" | "amber" | "seal" }> = {
@@ -27,31 +28,47 @@ const VERDICT_LABELS: Record<string, { zh: string; en: string; tone: "pass" | "a
 
 const DEGRADED_HINTS: Record<string, { zh: string; en: string }> = {
   missing_key: {
-    zh: "尚未配置评估模型密钥，通话记录已完整保存。配置后可一键生成深度战报并同步给你的 Agent。",
+    zh: "尚未配置评估模型密钥，已保存练习记录。配置后可重新生成报告。",
     en: "No evaluation model configured yet. Your transcript is saved — configure a model to generate the full report.",
   },
   quota: {
-    zh: "评估模型额度不足，通话记录已保存。检查额度或切换模型后可重新生成深度报告。",
+    zh: "评估模型额度不足，已保存练习记录。检查额度或切换模型后可重新生成报告。",
     en: "Model quota exhausted. Check your model settings and regenerate the report.",
   },
+  invalid_output: {
+    zh: "模型返回的报告格式有误。已保留作答，未评分，也未同步记忆。可重新生成。",
+    en: "The report format was invalid. Answers were saved without scoring or memory updates. Try again.",
+  },
+  truncated: {
+    zh: "模型报告被截断。已保留作答，未评分，也未同步记忆。可重新生成。",
+    en: "The report was cut short. Answers were saved without scoring or memory updates. Try again.",
+  },
+  invalid_evidence: {
+    zh: "报告引用与作答原文不符，或关联了错误的题目。未评分，也未同步记忆。可重新生成。",
+    en: "The report did not match your answers or questions. No score or memory changes. Try again.",
+  },
+  denied: {
+    zh: "评估模型拒绝访问。请检查模型设置后重新生成。本场未评分，也未同步记忆。",
+    en: "Access to the model was denied. No score or memory updates. Check settings and retry.",
+  },
+  upstream: {
+    zh: "评估服务暂时不可用。已保留作答，未评分，也未同步记忆。请稍后重新生成。",
+    en: "The evaluation service is unavailable. Answers were saved without scoring or memory updates. Try again later.",
+  },
   no_answered_turns: {
-    zh: "本场尚未采集到有效口述回答，无法生成能力诊断报告。",
-    en: "No spoken answers were recorded in this session yet.",
+    zh: "本场没有可供评估的作答，无法生成能力诊断报告。",
+    en: "No answers were available for assessment.",
   },
 };
 
-function buildCoachHref(report: VoiceBattleReport, english: boolean, customPrompt?: string): string {
-  const params = new URLSearchParams();
-  if (report.exam_id) params.set("report", String(report.exam_id));
+function coachPrompt(report: VoiceBattleReport, english: boolean): string {
   const weakSkills = (report.skill_assessments ?? [])
     .filter((s) => s.verdict === "WEAK" || s.verdict === "PARTIAL")
     .map((s) => s.skill_name)
     .slice(0, 3);
-  const defaultPrompt = english
-    ? `Coach me step-by-step on my latest voice mock report (#${report.exam_id ?? ""})${weakSkills.length ? ` focusing on ${weakSkills.join(", ")}` : ""}, connecting my study materials and real projects.`
-    : `请结合我刚完成的真人语音面诊断报告${weakSkills.length ? `（优先补强：${weakSkills.join("、")}）` : ""}，调取我的知识库资料和项目档案，用通俗易懂的方式由浅入深一对一辅导我，直到我能流畅高分作答。`;
-  params.set("prompt", customPrompt || defaultPrompt);
-  return `/chat?${params.toString()}`;
+  return english
+    ? `Coach me step-by-step on my latest voice mock report${weakSkills.length ? ` focusing on ${weakSkills.join(", ")}` : ""}, connecting my study materials and real projects.`
+    : `请结合我刚完成的口述练习报告${weakSkills.length ? `（优先补强：${weakSkills.join("、")}）` : ""}，调取我的知识库资料和项目档案，用通俗易懂的方式由浅入深一对一辅导我，直到我能流畅高分作答。`;
 }
 
 function scoreTone(score: number): "pass" | "amber" | "seal" {
@@ -67,10 +84,19 @@ export function VoiceBattleReportView({
   regenerating = false,
   onRegenerate,
   onStartCoach,
+  onCoachPrompt,
 }: Props) {
   const inRouter = useInRouterContext();
   const t = (zh: string, en: string) => (english ? en : zh);
   const isEvaluated = report.generation_mode === "llm" && typeof report.overall_score === "number";
+
+  const confirmedAnswers = report.calibration_results?.map((q) => (
+    <details key={q.order_no} className="vp-report-transcript-item">
+      <summary>{q.title}</summary>
+      {q.assisted && <small>{t("含提示或修改", "Assisted or edited")}</small>}
+      <p>{q.transcript || t("未回答", "Unanswered")}</p>
+    </details>
+  ));
 
   if (!isEvaluated) {
     const reasonKey = String(report.degraded_reason || "");
@@ -78,7 +104,7 @@ export function VoiceBattleReportView({
     return (
       <section className="vp-report vp-report--unscored" data-testid="voice-pod-battle-report">
         <h2>{t("练习已完成", "Practice complete")}</h2>
-        <p className="vp-report-lead">
+        <p className="vp-report-lead" role="status">
           {degradedHint
             ? t(degradedHint.zh, degradedHint.en)
             : t("本场为练习，未做独立测评，不更新能力画像。", "Practice only. No score or skills update.")}
@@ -88,17 +114,12 @@ export function VoiceBattleReportView({
           {(report.calibration_results?.length ?? 0) > 0 &&
           (report.calibration_results?.length ?? 0) !== (report.valid_answer_count ?? 0)
             ? t(
-                `（含开场与追问；已核对结构化题 ${report.calibration_results?.length ?? 0} 题）`,
+                `（含开场与追问，已核对重点题 ${report.calibration_results?.length ?? 0} 题）`,
                 ` (incl. opening/follow-ups; ${report.calibration_results?.length ?? 0} structured items confirmed)`,
               )
             : ""}
         </p>
-        {report.calibration_results?.map((q) => (
-          <details key={q.order_no} className="vp-report-transcript-item">
-            <summary>{q.title}</summary>
-            <p>{q.transcript || t("未回答", "Unanswered")}</p>
-          </details>
-        ))}
+        {confirmedAnswers}
         <div className="vp-report-recovery-actions">
           {onRegenerate && reasonKey !== "no_answered_turns" ? (
             <button
@@ -129,27 +150,39 @@ export function VoiceBattleReportView({
 
   const readinessMeta = READINESS_LABELS[String(report.readiness_level || "needs_work")] ?? READINESS_LABELS.needs_work;
   const sync = report.agent_sync;
-  const coachHref = buildCoachHref(report, english);
+  const defaultPrompt = coachPrompt(report, english);
 
-  const renderLink = (href: string, labelText: string, className: string, testId?: string) => {
+  const renderLink = (prompt: string, labelText: string, className: string, testId?: string, subject?: string) => {
+    const aria = subject ? labelText + " " + subject : undefined;
+    if (onCoachPrompt) {
+      return (
+        <button type="button" className={className} data-testid={testId} aria-label={aria} onClick={() => onCoachPrompt(prompt)}>
+          {labelText}
+        </button>
+      );
+    }
+    const params = new URLSearchParams();
+    if (report.exam_id) params.set("report", String(report.exam_id));
+    params.set("prompt", prompt);
+    const href = `/chat?${params.toString()}`;
     const handleClick = onStartCoach ? () => onStartCoach(href) : undefined;
     return inRouter ? (
-      <Link className={className} to={href} data-testid={testId} onClick={handleClick}>
+      <Link className={className} to={href} data-testid={testId} aria-label={aria} onClick={handleClick}>
         {labelText}
       </Link>
     ) : (
-      <a className={className} href={href} data-testid={testId} onClick={handleClick}>
+      <a className={className} href={href} data-testid={testId} aria-label={aria} onClick={handleClick}>
         {labelText}
       </a>
     );
   };
 
   const renderPlanAction = (item: VoiceCoachingPlanItem, idx: number) => {
-    const href = buildCoachHref(report, english, item.suggested_chat_prompt);
+    const prompt = item.suggested_chat_prompt?.trim() || defaultPrompt;
     return (
       <li key={`${item.priority}-${idx}`} className="vp-plan-item">
         <div className="vp-plan-head">
-          <span className="vp-plan-num cp-tabular">0{item.priority}</span>
+          <span className="vp-plan-num cp-tabular">{String(item.priority).padStart(2, "0")}</span>
           <strong>{item.title}</strong>
         </div>
         <p className="vp-plan-why">{item.why}</p>
@@ -159,7 +192,7 @@ export function VoiceBattleReportView({
             {item.linked_doc_titles.join(" · ")}
           </p>
         ) : null}
-        {renderLink(href, t("让 Agent 带我练这一项 →", "Drill this with Agent →"), "vp-inline-coach-btn")}
+        {renderLink(prompt, t("让 Agent 带我练这一项 →", "Drill this with Agent →"), "vp-inline-coach-btn", undefined, item.title)}
       </li>
     );
   };
@@ -215,7 +248,7 @@ export function VoiceBattleReportView({
                       <span className={`vp-dim-score cp-tabular is-${tone}`}>{dim.score} / 100</span>
                     </div>
                     <div className="vp-bar-track" aria-hidden="true">
-                      <span className={`vp-bar-fill is-${tone}`} style={{ width: `${Math.max(6, Math.min(100, dim.score))}%` }} />
+                      <span className={`vp-bar-fill is-${tone}`} style={{ width: `${Math.max(0, Math.min(100, dim.score))}%` }} />
                     </div>
                     <p className="vp-dim-analysis">{dim.analysis}</p>
                     {dim.evidence_quote ? (
@@ -230,7 +263,7 @@ export function VoiceBattleReportView({
 
         {(report.skill_assessments?.length ?? 0) > 0 ? (
           <div className="vp-report-block" data-testid="voice-report-skills">
-            <h3 className="vp-report-heading">{t("已同步的能力画像评估", "Synced Skill Profile")}</h3>
+            <h3 className="vp-report-heading">{t("本次练习的能力反馈", "Skill feedback for this practice")}</h3>
             <ul className="vp-skill-list">
               {report.skill_assessments!.map((sk) => {
                 const vm = VERDICT_LABELS[sk.verdict] ?? VERDICT_LABELS.PARTIAL;
@@ -294,7 +327,7 @@ export function VoiceBattleReportView({
                       {qr.improved_answer_90s ? (
                         <div className="vp-script-box">
                           <span className="vp-script-label">
-                            {t("90 秒高分改口示范（基于你的项目与资料）", "90s Grounded Retake Script")}
+                            {t("90 秒高分改口示范（请核实其中的个人经历和数据）", "90s retake example (verify personal details and figures)")}
                           </span>
                           <p className="vp-script-text">{qr.improved_answer_90s}</p>
                         </div>
@@ -304,6 +337,12 @@ export function VoiceBattleReportView({
                 );
               })}
             </div>
+          </div>
+        ) : null}
+        {confirmedAnswers?.length ? (
+          <div className="vp-report-block">
+            <h3 className="vp-report-heading">{t("核对后的重点题作答", "Confirmed answers")}</h3>
+            {confirmedAnswers}
           </div>
         ) : null}
       </div>
@@ -377,8 +416,8 @@ export function VoiceBattleReportView({
 
         <div className="vp-cta-stack">
           {renderLink(
-            coachHref,
-            t("让我的 Agent 针对短板一对一辅导 →", "Coach my weak spots with Agent →"),
+            defaultPrompt,
+            t("和 Agent 复盘薄弱项 →", "Coach my weak spots with Agent →"),
             "vp-coach-cta",
             "voice-report-open-coach-btn",
           )}
@@ -405,7 +444,10 @@ export function VoiceBattleReportView({
           </div>
           {report.model_id ? (
             <p className="vp-cost-footnote" data-testid="voice-pod-cost-summary">
-              {`${report.model_id} · ${report.tokens_used ?? 0} tokens`}
+              {report.model_id}
+              {report.tokens_used != null && report.tokens_used > 0
+                ? ` · ${report.tokens_used}\u00a0tokens`
+                : t(" · 用量未知", " · Usage unavailable")}
             </p>
           ) : null}
         </div>

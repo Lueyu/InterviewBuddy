@@ -1,9 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { AlertTriangle, Check, ChevronDown, Cpu } from "lucide-react";
-import { authApi } from "../../api/auth";
-import { api, workspaceStorageKey } from "../../api/client";
-import { useWorkspaceSession } from "../../components/WorkspaceLogin";
+import { useIsMobile } from "../mobile/useMobileViewport";
+import { AlertTriangle, Check, ChevronDown, Cpu, X } from "lucide-react";
+import { workspaceStorageKey } from "../../api/client";
 import { useAppQuery, useOptionalQueryClient } from "../../query/client";
 import { settingsModelsQuery } from "../../query/keys";
 import { subscribeLocalByok } from "../settings/localByokVault";
@@ -38,13 +37,6 @@ interface RawModelsRegistryResponse {
   fast_model_id?: string | null;
   models?: RawRegistryModel[];
   providers?: RawRegistryProvider[];
-}
-
-interface RawLegacyLlmResponse {
-  provider?: string | null;
-  model?: string | null;
-  active?: boolean;
-  api_key_set?: boolean;
 }
 
 export interface ModelPickerButtonProps {
@@ -178,16 +170,13 @@ export function ModelPickerButton({
 }: ModelPickerButtonProps) {
   const english = useLocale() === "en";
   const label = (zh: string, en: string) => (english ? en : zh);
-  const { isOwner } = useWorkspaceSession();
-  const storageKey = workspaceStorageKey(`cp-chat-model:${sessionId ?? "new"}`);
+  const mobile = useIsMobile();
+  // A choice made before the first message belongs to this draft, not every future chat.
+  const storageKey = sessionId == null ? null : workspaceStorageKey(`cp-chat-model:${sessionId}`);
+  const draftModelRef = useRef<string | null>(null);
 
   const queryClient = useOptionalQueryClient();
   const [open, setOpen] = useState(false);
-  const [legacyFallback, setLegacyFallback] = useState<{
-    models: ModelOption[];
-    defaultId: string | null;
-    done: boolean;
-  }>({ models: [], defaultId: null, done: false });
   const [selectionTick, setSelectionTick] = useState(0);
 
   const modelsQuery = useAppQuery(settingsModelsQuery<RawModelsRegistryResponse>());
@@ -199,16 +188,11 @@ export function ModelPickerButton({
   const selectedModelRef = useRef(selectedModel);
   selectedModelRef.current = selectedModel;
 
-  const normalizedRegistry = useMemo(
-    () => (modelsQuery.data ? normalizeModelList(modelsQuery.data) : null),
+  const { models, defaultModelId } = useMemo(
+    () => normalizeModelList(modelsQuery.data),
     [modelsQuery.data],
   );
-
-  const models = normalizedRegistry ? normalizedRegistry.models : legacyFallback.models;
-  const defaultModelId = normalizedRegistry
-    ? normalizedRegistry.defaultModelId
-    : legacyFallback.defaultId;
-  const loaded = Boolean(normalizedRegistry) || legacyFallback.done;
+  const loaded = modelsQuery.isSuccess;
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -221,7 +205,8 @@ export function ModelPickerButton({
     const onModelUpdated = (ev: Event) => {
       const detail = (ev as CustomEvent<{ modelId?: string }>).detail;
       if (detail && typeof detail.modelId === "string") {
-        writeStoredModel(storageKey, detail.modelId);
+        if (storageKey) writeStoredModel(storageKey, detail.modelId);
+        else draftModelRef.current = detail.modelId;
       }
       if (!queryClient) {
         void refetchModels();
@@ -238,57 +223,33 @@ export function ModelPickerButton({
     };
   }, [storageKey, queryClient, refetchModels]);
 
-  // Fallback to legacy endpoint ONLY if /settings/models errored
   useEffect(() => {
-    if (!modelsQuery.isError) return;
-    let active = true;
-    const ctrl = typeof AbortController !== "undefined" ? new AbortController() : undefined;
-    const loadLegacy = async () => {
-      let resolvedList: ModelOption[] = [];
-      let defaultId: string | null = null;
-      try {
-        const legacy: RawLegacyLlmResponse | null = isOwner
-          ? await api.get<RawLegacyLlmResponse>("/settings/llm", ctrl?.signal)
-          : await authApi.workspaceLlm();
-        if (legacy?.model) {
-          const prov = legacy.provider || "default";
-          const entry: ModelOption = {
-            id: `${prov}::${legacy.model}`,
-            model: legacy.model,
-            label: legacy.model,
-            provider_id: prov,
-            provider: prov,
-            provider_name: prov,
-            enabled: true,
-            has_key: Boolean(legacy.api_key_set ?? legacy.active),
-            capabilities: inferModelCapabilities(legacy.model),
-          };
-          resolvedList = [entry];
-          defaultId = entry.id;
-        }
-      } catch {
-        // Graceful empty state without owner-only 403 noise
-      }
-      if (active) {
-        setLegacyFallback({ models: resolvedList, defaultId, done: true });
-      }
-    };
-    void loadLegacy();
-    return () => {
-      active = false;
-      ctrl?.abort();
-    };
-  }, [modelsQuery.isError, isOwner]);
+    if (storageKey) draftModelRef.current = null;
+    if (!loaded) return;
+    if (models.length === 0) {
+      if (selectedModelRef.current) onSelectModelRef.current(null);
+      return;
+    }
 
-  useEffect(() => {
-    if (!loaded || models.length === 0) return;
-
-    const savedId = readStoredModel(storageKey);
-    const findModel = (target?: string | null) =>
-      target ? models.find((m) => m.id === target || m.model === target) : undefined;
+    const savedId = storageKey ? readStoredModel(storageKey) : draftModelRef.current;
+    // Resolve legacy references here, where both server and browser models
+    // are visible. An exact registry ID takes precedence over any alias.
+    const findModel = (target?: string | null) => {
+      if (!target) return;
+      const exact = models.find(m => m.id === target);
+      if (exact || /^(?:local|edge|server)::/.test(target)) return exact;
+      const matches = models.filter(m =>
+        m.model === target || (m.provider_id && `${m.provider_id}::${m.model}` === target));
+      return matches.length === 1 ? matches[0] : undefined;
+    };
+    const history = findModel(sessionModelId);
+    if (sessionModelId && !history) {
+      if (selectedModelRef.current) onSelectModelRef.current(null);
+      return;
+    }
 
     const picked =
-      findModel(sessionModelId) ||
+      history ||
       findModel(savedId) ||
       (sessionId !== undefined && !sessionModelId
         ? findModel(selectedModelRef.current?.id)
@@ -344,7 +305,8 @@ export function ModelPickerButton({
   }, [open]);
 
   function pick(option: ModelOption) {
-    writeStoredModel(storageKey, option.id);
+    if (storageKey) writeStoredModel(storageKey, option.id);
+    else draftModelRef.current = option.id;
     onSelectModel(option);
     setOpen(false);
   }
@@ -352,7 +314,17 @@ export function ModelPickerButton({
   const activeCaps = selectedModel?.capabilities ?? null;
   const activeBadges = formatCapabilityBadges(activeCaps);
   const triggerLabel =
-    selectedModel?.label || selectedModel?.model || label("默认模型", "Default model");
+    selectedModel?.label || selectedModel?.model || (modelsQuery.isError || (loaded && sessionModelId)
+      ? label("模型未确认", "Model unavailable")
+      : label("默认模型", "Default model"));
+  const modelName = selectedModel?.model;
+  const visibleLabel =
+    modelName && (mobile || selectedModel.provider === "custom" || modelName === triggerLabel)
+      ? modelName.slice(modelName.lastIndexOf("/") + 1) || modelName
+      : triggerLabel;
+  const fullLabel = modelName && !triggerLabel.includes(modelName)
+    ? `${triggerLabel} · ${modelName}`
+    : triggerLabel;
   const showVisionWarning = Boolean(
     hasImageAttachment && selectedModel && !selectedModel.capabilities.vision,
   );
@@ -381,16 +353,20 @@ export function ModelPickerButton({
         data-testid="composer-model-picker"
         aria-haspopup="listbox"
         aria-expanded={open}
-        aria-label={label(`切换对话模型：${triggerLabel}`, `Switch model: ${triggerLabel}`)}
+        title={fullLabel}
+        aria-label={label(`切换对话模型：${fullLabel}`, `Switch model: ${fullLabel}`)}
         disabled={disabled}
         onClick={() => {
           const next = !open;
-          if (next) onWillOpen?.();
+          if (next) {
+            onWillOpen?.();
+            if (modelsQuery.isError) void refetchModels();
+          }
           setOpen(next);
         }}
       >
         <Cpu size={13} aria-hidden="true" />
-        <span className="cp-model-picker-label">{triggerLabel}</span>
+        <span className="cp-model-picker-label">{visibleLabel}</span>
         {activeBadges && (
           <span className="cp-model-picker-badges" aria-hidden="true">
             {activeBadges}
@@ -408,10 +384,25 @@ export function ModelPickerButton({
         >
           <div className="cp-model-picker-menu-head">
             <span>{label("选择当前对话模型", "Select session model")}</span>
-            <small>{label("视觉 · PDF · 思考", "Vision · PDF · Reason")}</small>
+            {mobile ? (
+              <button
+                type="button"
+                className="cp-popover-close-btn"
+                aria-label={label("关闭模型列表", "Close model list")}
+                onClick={() => setOpen(false)}
+              >
+                <X size={18} aria-hidden="true" />
+              </button>
+            ) : (
+              <small>{label("视觉 · PDF · 思考", "Vision · PDF · Reason")}</small>
+            )}
           </div>
 
-          {models.length === 0 ? (
+          {modelsQuery.isError ? (
+            <p role="alert" className="cp-model-picker-empty">
+              {label("模型列表读取失败，请检查网络后重试。", "Could not load models. Check your connection and try again.")}
+            </p>
+          ) : models.length === 0 ? (
             <p className="cp-model-picker-empty">
               {loaded
                 ? label("尚未配置多模型池，当前沿用默认配置", "No custom model pool configured yet")
@@ -433,8 +424,12 @@ export function ModelPickerButton({
                     onClick={() => pick(item)}
                   >
                     <span className="cp-model-option-copy">
-                      <strong>{item.label}</strong>
-                      <small>{item.provider_name || item.provider || item.model}</small>
+                      <strong>{item.provider === "custom" ? item.model : item.label}</strong>
+                      <small>
+                        {item.provider === "custom"
+                          ? label("自定义兼容接口", "Custom endpoint")
+                          : item.provider_name || item.provider || item.model}
+                      </small>
                     </span>
                     <span className="cp-model-option-meta">
                       {badges && <span className="cp-model-option-caps">{badges}</span>}

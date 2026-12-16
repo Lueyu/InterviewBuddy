@@ -135,18 +135,17 @@ def parse_local_byok_header(raw_header: str | bytes | None) -> LocalByokBundle |
     llm = _normalize_llm_entry(payload.get("llm"))
     fast_llm = _normalize_llm_entry(payload.get("fast_llm"))
     models_raw = payload.get("models")
-    models_list: list[dict[str, Any]] = []
-    seen_ids: set[str] = set()
+    # Named slots take precedence over any repeated catalogue entries. The first
+    # model shown by the browser picker is also its default.
+    if llm and fast_llm and llm["model_id"] == fast_llm["model_id"]:
+        fast_llm = llm
+    models_by_id = {m["model_id"]: m for m in (llm, fast_llm) if m is not None}
     if isinstance(models_raw, list):
         for item in models_raw[:24]:
             norm = _normalize_llm_entry(item)
-            if norm and norm["model_id"] not in seen_ids:
-                seen_ids.add(norm["model_id"])
-                models_list.append(norm)
-    for primary_or_fast in (llm, fast_llm):
-        if primary_or_fast and primary_or_fast["model_id"] not in seen_ids:
-            seen_ids.add(primary_or_fast["model_id"])
-            models_list.insert(0, primary_or_fast)
+            if norm:
+                models_by_id.setdefault(norm["model_id"], norm)
+    models_list = list(models_by_id.values())
     if llm is None and models_list:
         llm = models_list[0]
 

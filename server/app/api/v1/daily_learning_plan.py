@@ -1,4 +1,4 @@
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, timedelta
 import re
 from typing import Any, Literal
 
@@ -11,15 +11,13 @@ from app.platform.i18n.core import message as localized_message
 from app.api.deps import get_workspace
 from app.db import get_session
 from app.models import LearningTask, MemoryItem, Skill, Workspace
-from app.models.learning_feedback import LearningGoal
 from app.domains.bank.benchmark_jd import SKILL_KEYWORDS
-from app.domains.learning.daily_plan import AGENT_INTERVIEW_SPRINT, DEFAULT_CAPACITY, MAX_DAYS, PREFERENCE_KEY, PlanItem, next_workday, pace_baseline
-from app.domains.learning.personal_daily_plan import DEFAULT_DEADLINE, build_plan
+from app.domains.learning.daily_plan import AGENT_INTERVIEW_SPRINT, DEFAULT_CAPACITY, MAX_DAYS, PREFERENCE_KEY, next_workday, pace_baseline
+from app.domains.learning.personal_daily_plan import DEFAULT_DEADLINE, LOCAL_TIME, build_plan, load_plan_items
 from app.domains.learning.task_memory import record_daily_plan_evidence
 from app.domains.learning.twin_dashboard import build_due_retests, build_sprint_timeline
 
 router = APIRouter(prefix='/learning/daily-plan', tags=['daily-learning-plan'])
-LOCAL_TIME = timezone(timedelta(hours=8))
 
 
 class PlanSettings(BaseModel):
@@ -51,39 +49,9 @@ def _is_new_plan(ws: Workspace) -> bool:
     return PREFERENCE_KEY not in (ws.preferences or {})
 
 
-async def _items(session: AsyncSession, workspace_id: int) -> list[PlanItem]:
-    goals = (await session.scalars(select(LearningGoal).where(LearningGoal.workspace_id == workspace_id)
-                                    .order_by(LearningGoal.id))).all()
-    by_task = {goal.source_task_id: goal for goal in goals if goal.source_task_id is not None}
-    tasks = (await session.scalars(select(LearningTask).where(LearningTask.workspace_id == workspace_id)
-                                    .order_by(LearningTask.id))).all()
-    items = []
-    for task in tasks:
-        goal = by_task.get(task.id)
-        completed_on = task.completed_at.astimezone(LOCAL_TIME).date().isoformat() if (
-            task.status == LearningTask.STATUS_DONE and task.completed_at) else None
-        if not completed_on and (task.status == LearningTask.STATUS_DONE or
-                                goal and goal.status in {'PAUSED', 'WITHDRAWN', 'NEEDS_REVIEW'}):
-            continue
-        items.append(PlanItem(
-            f'task:{task.id}', task.title, '当前学习目标' if task.kind != 'RETEST' else '延迟复测',
-            'retest' if task.kind == 'RETEST' else 'goal' if goal else 'task', task.est_minutes or 25,
-            task.acceptance or (goal.target_behavior if goal else '完成任务中的要求，并在任务页保存结果。'),
-            task_id=task.id, goal_id=goal.id if goal else None,
-            due=task.due_date.isoformat() if task.due_date else None, completed_on=completed_on,
-            verification=goal.verification if goal else None,
-        ))
-    for goal in goals:
-        if goal.source_task_id is None and goal.status == 'ACTIVE':
-            items.append(PlanItem(f'goal:{goal.id}', goal.target_behavior, '当前学习目标', 'goal', 25,
-                                  goal.target_behavior, goal_id=goal.id, verification=goal.verification,
-                                  study_session_id=(goal.origin_refs or {}).get('study_session_id')))
-    return items
-
-
 async def _render(session: AsyncSession, ws: Workspace, today: date, state: dict, *, reschedule=False,
                   reset_baseline=False):
-    items = await _items(session, ws.id)
+    items = await load_plan_items(session, ws.id)
     capture_baseline = reset_baseline or (_is_new_plan(ws) and pace_baseline(state) is None)
     plan = build_plan(state, today, items,
                       reschedule=reschedule or capture_baseline or state.get('planned_on') != today.isoformat(),
@@ -145,7 +113,7 @@ async def record_evidence(body: EvidenceIn, ws: Workspace = Depends(get_workspac
     state = _load(ws, today)
     roll_sprint = (state.get('schedule_profile') == AGENT_INTERVIEW_SPRINT
                    and state.get('planned_on') != today.isoformat())
-    plan = build_plan(state, today, await _items(session, ws.id), reschedule=roll_sprint,
+    plan = build_plan(state, today, await load_plan_items(session, ws.id), reschedule=roll_sprint,
                       capture_baseline=_is_new_plan(ws))
     eligible = next((item for day in plan['days'] if day['date'] <= today.isoformat()
                      for item in day['items'] if item['key'] == body.item_key and
@@ -449,7 +417,7 @@ async def auto_complete_plan_item_for_activity(
             matched_title = task.title
             matched_task_id = task.id
     else:
-        plan = build_plan(state, today, await _items(session, ws.id), capture_baseline=_is_new_plan(ws))
+        plan = build_plan(state, today, await load_plan_items(session, ws.id), capture_baseline=_is_new_plan(ws))
         open_items = [
             (d['date'], item)
             for d in plan['days']

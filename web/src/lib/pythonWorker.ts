@@ -67,5 +67,5 @@ export function pythonFrameDocument(): string {
     worker.onerror = () => parent.postMessage({id:data.id, result:{ok:false, executed:false, stdout:'', stderr:'Python worker failed to initialize'}}, '*');
     worker.postMessage({assets:data.assets, code:data.code});
   });
-  <\/script>`;
+  </script>`;
 }

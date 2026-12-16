@@ -1,4 +1,3 @@
-import type { CSSProperties } from "react";
 import type { CanonicalQuestionFormat } from "../exam/examState";
 
 /**
@@ -87,7 +86,30 @@ export function SidebarPaperPlaneWatermark() {
 }
 
 /** Hub 1 (/chat): Fountain-Pen Nib, Ink Trail, Refracting Mini-Lens & Node Constellation (244x92). */
-export function ChatFountainPenDoodle() {
+export function ChatFountainPenDoodle({ compact = false }: { compact?: boolean }) {
+  if (compact) {
+    return (
+      <svg
+        aria-hidden="true"
+        className="ib-v32-spot-doodle"
+        data-testid="chat-fountain-pen-doodle"
+        width="112"
+        height="46"
+        viewBox="0 0 112 46"
+        fill="none"
+        strokeWidth="1.35"
+        strokeLinejoin="round"
+        strokeLinecap="round"
+      >
+        <path d="M12 31 27 16 32 21 17 36 10 38Z" stroke="var(--text-primary)" />
+        <path d="M32 26C32.435 25.565 32.8595 25.2246 33.2758 24.9647M50 25C49.5529 25.3912 49.1182 25.7231 48.695 26.0021M36.4103 24.3251C37.4309 24.4945 38.436 24.9647 39.4669 25.4809M42.451 26.8382C43.463 27.1835 44.5281 27.3709 45.677 27.2099" stroke="var(--text-muted)" strokeWidth="1.25" />
+        <rect x="52" y="10" width="24" height="26" rx="6" stroke="var(--text-accent)" />
+        <path d="M76 23 90 17 100 24" stroke="var(--text-accent)" />
+        <circle cx="64" cy="23" r="2.4" fill="var(--text-seal)" />
+        <circle cx="100" cy="24" r="2.4" fill="var(--text-seal)" />
+      </svg>
+    );
+  }
   return (
     <svg
       width="244"
@@ -262,73 +284,6 @@ export function TwinCompassDoodle() {
   );
 }
 
-/** Carved -6deg Cinnabar Square Seal for verified code/evidence artifacts (52x52). */
-export function CarvedCodeProofSeal({
-  english = false,
-  style,
-}: {
-  english?: boolean;
-  style?: CSSProperties;
-}) {
-  return (
-    <span
-      className="ib-v32-carved-seal"
-      style={style}
-      role="img"
-      aria-label={english ? "[Code Proof]" : "[代码实证]"}
-      title={english ? "[Code Proof] Verified against repository" : "[代码实证] 已核对源码与实证锚点"}
-      data-testid="twin-carved-code-seal"
-    >
-      <span className="ib-v32-sr-only">{english ? "[Code Proof]" : "[代码实证]"}</span>
-      <svg width="48" height="48" viewBox="0 0 48 48" fill="none" aria-hidden="true">
-        <rect
-          x="2"
-          y="2"
-          width="44"
-          height="44"
-          rx="4"
-          fill="var(--text-seal-bg, #F7EAE7)"
-          fillOpacity="0.62"
-          stroke="var(--text-seal, #A8382B)"
-          strokeWidth="2.1"
-        />
-        <rect
-          x="5.5"
-          y="5.5"
-          width="37"
-          height="37"
-          rx="2"
-          stroke="var(--text-seal, #A8382B)"
-          strokeWidth="0.9"
-          strokeDasharray="6 2.2"
-        />
-        <text
-          x="24"
-          y="20.5"
-          textAnchor="middle"
-          fill="var(--text-seal, #A8382B)"
-          fontSize={english ? "9.5" : "12"}
-          fontWeight="700"
-          fontFamily="var(--font-serif)"
-        >
-          {english ? "CODE" : "代码"}
-        </text>
-        <text
-          x="24"
-          y="34.5"
-          textAnchor="middle"
-          fill="var(--text-seal, #A8382B)"
-          fontSize={english ? "9.5" : "12"}
-          fontWeight="700"
-          fontFamily="var(--font-serif)"
-        >
-          {english ? "PROOF" : "实证"}
-        </text>
-      </svg>
-    </span>
-  );
-}
-
 /** Watercolor highlighter brush stroke behind key numerals (42x14). */
 export function MetricWatercolorBrush({
   value,
@@ -358,7 +313,22 @@ export function MetricWatercolorBrush({
 }
 
 /** Hub 2 (/exam): Tuning-Fork, Hourglass & Red-Pen Checkmark Doodle (124x50). */
-export function ExamTuningForkDoodle() {
+export function ExamTuningForkDoodle({ compact = false }: { compact?: boolean }) {
+  if (compact) {
+    return (
+      <svg width="46" height="42" viewBox="0 0 46 42" fill="none" strokeLinecap="round"
+        aria-hidden="true" data-testid="exam-tuning-fork-doodle">
+        <path d="M16 9V20C16 24 26 24 26 20V9M21 23V35" strokeWidth="1.4" stroke="var(--text-accent)" />
+        <path
+          d="M9 12Q4.5 19 9 26M33 12Q37.5 19 33 26"
+          strokeDasharray="1.5 2.3"
+          strokeWidth="1.3"
+          stroke="var(--text-seal)"
+        />
+      </svg>
+    );
+  }
+
   return (
     <svg
       width="124"

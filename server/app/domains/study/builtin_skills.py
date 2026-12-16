@@ -106,13 +106,13 @@ SKILL_SPECS: tuple[BuiltinSkillSpec, ...] = (
             "[技能激活：/grill 极限追问拷打与模拟面试]\n"
             "1. 按当前会话绑定的行业 Pack 决策树逐层追问（每轮 1–2 记尖锐追问），严禁过早说教、严禁放过空洞套话。\n"
             "2. `mode=mock` 时调用 `run_workflow(workflow='mock', ...)` 与 `propose_settings_patch(path='session.interviewer_pressure', ...)` 同步状态与压力挡位；\n"
-            "3. 卡壳时先调用 `render_visual` / `code_read_slices` 讲透核心对比再当场换角复测；关键盲区通过 `propose_resource_change(kind='memory', op='create', ...)` 沉淀，收尾输出《防守盲区卡 (Defense Blindspot Card)》。"
+            "3. 卡壳时先调用 `render_visual` 讲透核心对比（仅本机自托管且已获授权时可用 `code_read_slices`）再当场换角复测；关键盲区通过 `propose_resource_change(kind='memory', op='create', ...)` 沉淀，收尾输出《防守盲区卡 (Defense Blindspot Card)》。"
         ),
         directive_en=(
             "[Active Skill: /grill Decision-Tree Deep Probing & Mock Mode]\n"
             "1. 1-2 Sharp Probes per turn following the active domain pack tree; never lecture prematurely or accept buzzwords.\n"
             "2. In `mode=mock`, drive `run_workflow(workflow='mock', ...)` and `propose_settings_patch(path='session.interviewer_pressure', ...)`.\n"
-            "3. On stalls, call `render_visual` / `code_read_slices` FIRST then retest from a fresh angle; persist high-signal gaps via `propose_resource_change(kind='memory', op='create', ...)`, concluding with a Defense Blindspot Card."
+            "3. On stalls, call `render_visual` FIRST (use `code_read_slices` only if self-hosted and authorized) then retest from a fresh angle; persist high-signal gaps via `propose_resource_change(kind='memory', op='create', ...)`, concluding with a Defense Blindspot Card."
         ),
     ),
     BuiltinSkillSpec(

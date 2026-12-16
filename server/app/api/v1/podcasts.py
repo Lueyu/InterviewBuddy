@@ -1,7 +1,7 @@
 """Authenticated podcast library, playback state, and material delivery."""
 
-from datetime import datetime, timezone
 import sys
+from datetime import datetime, timezone
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, Response
@@ -9,13 +9,17 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field, StringConstraints
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.exc import SQLAlchemyError
-from app.platform.auth.secret_storage import SecretStorageError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import load_only, raiseload
 
 from app import db as app_db
 from app.api.deps import get_workspace
 from app.db import get_session
+from app.domains.bank.practice import visible_question_workspace_clause
+from app.domains.learning.exposure import record_reference_exposure
+from app.domains.podcast import jobs, library, voice
+from app.domains.podcast.plugin import CommutePodcastSynthesizeArgs, synthesize_commute_podcast_handler
+from app.domains.podcast.preview import CommutePreview, InvalidPreview
 from app.models import Question, Workspace
 from app.models.podcast import (
     EpisodeStatus,
@@ -25,10 +29,7 @@ from app.models.podcast import (
     PodcastPlaylist,
     PodcastSource,
 )
-from app.domains.podcast import library, voice
-from app.domains.podcast.plugin import CommutePodcastSynthesizeArgs, synthesize_commute_podcast_handler
-from app.domains.bank.practice import visible_question_workspace_clause
-from app.domains.learning.exposure import record_reference_exposure
+from app.platform.auth.secret_storage import SecretStorageError
 from app.platform.storage import DEFAULT_PODCAST_TTL_DAYS, get_object_store, podcast_audio_object_key
 
 router = APIRouter(prefix="/podcasts")
@@ -90,6 +91,7 @@ class CommuteSynthesizeBody(BaseModel):
     question_ids: list[int] = Field(default_factory=list, max_length=4)
     series: bool = False
     confirm_save_question: bool = False
+    preview: CommutePreview | None = None
 
 
 @router.post("/commute")
@@ -101,19 +103,20 @@ async def synthesize_commute_episode(
 ):
     if ws.is_demo or ws.slug == "demo":
         raise HTTPException(status_code=403, detail="演示工作区仅支持只读浏览。")
-    out = await synthesize_commute_podcast_handler(
-        session,
-        {"workspace_id": ws.id},
-        CommutePodcastSynthesizeArgs(
-            topic=body.topic,
-            host_mode=body.host_mode,
-            question_ids=body.question_ids,
-            series=body.series,
-            language=body.language,
-            confirm_save_question=body.confirm_save_question,
-        ),
-    )
-    await session.commit()
+    try:
+        if body.confirm_save_question != (body.preview is not None):
+            raise InvalidPreview
+        queued_audio: list[int] = []
+        out = await synthesize_commute_podcast_handler(
+            session,
+            {"workspace_id": ws.id},
+            CommutePodcastSynthesizeArgs(**body.model_dump(exclude={"preview", "duration_minutes"})),
+            preview=body.preview,
+            queued_audio=queued_audio,
+        )
+    except InvalidPreview:
+        raise HTTPException(409, detail="预览已过期或内容有变。请重新生成并核对讲稿后再保存。") from None
+    await jobs.commit_queued(session, ws.id, queued_audio, EpisodeStatus.SYNTHESIZING)
     response.headers.update(PRIVATE_HEADERS)
     return out
 
@@ -149,9 +152,11 @@ async def get_sources(
 
 @router.post("/import")
 async def import_questions(body: ImportRequest, ws: WorkspaceDep, session: SessionDep):
-    return await library.import_sources(
+    payload, created = await library.import_sources(
         session, ws.id, body.question_ids, body.series, body.playlist_id, language=body.language
     )
+    await jobs.commit_queued(session, ws.id, created, EpisodeStatus.GENERATING)
+    return payload
 
 
 async def _deliver_material(session, ws, episode_id, field, source):
@@ -188,7 +193,7 @@ async def _deliver_material(session, ws, episode_id, field, source):
 async def get_script(episode_id: ResourceId, ws: WorkspaceDep, session: SessionDep, response: Response):
     title, script = await _deliver_material(session, ws, episode_id, PodcastEpisode.script, "podcast_script")
     response.headers.update(PRIVATE_HEADERS)
-    return {"title": title, "script": script}
+    return {"title": library.podcast_caption(title), "script": library.podcast_caption(script)}
 
 
 @router.get("/episodes/{episode_id}/audio", response_class=Response, responses={200: {"content": {"audio/mpeg": {}}}})
@@ -343,7 +348,8 @@ async def regenerate_audio_stream(episode_id: ResourceId, ws: WorkspaceDep, sess
     )
 
 
-async def _queue_episode(session, workspace_id, episode_id, transitions, intact):
+async def _queue_episode(session, ws, episode_id, transitions, intact):
+    workspace_id = ws.id
     owned = (PodcastEpisode.id == episode_id) & (PodcastEpisode.workspace_id == workspace_id)
     for old, new in transitions.items():
         queued = await session.scalar(
@@ -356,7 +362,9 @@ async def _queue_episode(session, workspace_id, episode_id, transitions, intact)
             .returning(PodcastEpisode.status)
         )
         if queued is not None:
-            await session.commit()
+            if new == EpisodeStatus.SYNTHESIZING:
+                await _workspace_audio_config(session, ws)
+            await jobs.commit_queued(session, workspace_id, [episode_id], new)
             return {"status": queued}
     status = await session.scalar(select(PodcastEpisode.status).where(owned))
     if status is None:
@@ -368,11 +376,10 @@ async def _queue_episode(session, workspace_id, episode_id, transitions, intact)
 
 @router.post("/episodes/{episode_id}/synthesize")
 async def synthesize(episode_id: ResourceId, ws: WorkspaceDep, session: SessionDep):
-    tts_cfg = await _workspace_audio_config(session, ws)
     status = EpisodeStatus
     return await _queue_episode(
         session,
-        ws.id,
+        ws,
         episode_id,
         {status.DRAFT: status.SYNTHESIZING},
         {
@@ -387,7 +394,7 @@ async def retry(episode_id: ResourceId, ws: WorkspaceDep, session: SessionDep):
     status = EpisodeStatus
     return await _queue_episode(
         session,
-        ws.id,
+        ws,
         episode_id,
         {
             status.SCRIPT_FAILED: status.GENERATING,

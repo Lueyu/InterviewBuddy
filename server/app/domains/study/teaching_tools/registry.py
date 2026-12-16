@@ -9,6 +9,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 
 from app.platform.i18n.core import Locale
+from app.domains.study.source_verification import is_verified_code_source
 
 from app.domains.study.teaching_tools.schemas_a import (
     MAX_VISUAL_BLOCKS,
@@ -25,6 +26,7 @@ from app.domains.study.teaching_tools.schemas_b import (
     FormulaBreakdownArgs,
     InterviewPlaybookArgs,
     MetricChartArgs,
+    MetricPoint,
     MicroCheckArgs,
     MindmapArgs,
 )
@@ -39,7 +41,9 @@ _TOOL_REGISTRY: tuple[tuple[str, str, str, type[BaseModel]], ...] = (
     (
         "render_diagram",
         "diagram",
-        "Render an interactive SVG architecture, flow, state machine, sequence, or decision tree diagram.",
+        'SVG diagram. Set title, summary, kind (state machine="state", flow, sequence, decision_tree, '
+        'architecture, layered_architecture), nodes ["A","B"], edges [[0,1,"label"]]. Optional node_details=[{label,detail}]. '
+        'basis="project" needs verified code indices. Examples use basis="teaching", sources=[].',
         DiagramArgs,
     ),
     (
@@ -133,16 +137,24 @@ def _build_openai_tools() -> tuple[dict[str, Any], ...]:
 TEACHING_VISUAL_TOOLS: tuple[dict[str, Any], ...] = _build_openai_tools()
 
 
+class _DiagramEvidenceError(ValueError):
+    """Safe corrective feedback. Only indices from the turn may appear here."""
+
+
 def _verify_project_sources(refs: list[int], sources: list[dict[str, Any]]) -> None:
-    if any(not 0 <= i < len(sources) for i in refs):
-        raise ValueError("source index out of range")
-    has_code = any(
-        sources[i].get("kind") in ("project_code", "project_test", "project_caller", "code")
-        and not str(sources[i].get("path") or "").lower().endswith((".md", ".rst"))
-        for i in refs
-    )
-    if not has_code:
-        raise ValueError("project diagram requires verified code source")
+    eligible = [
+        i for i, src in enumerate(sources)
+        if src.get("kind") in ("project_code", "project_test", "project_caller", "code")
+        and is_verified_code_source(src)
+    ]
+    if not eligible:
+        raise _DiagramEvidenceError(
+            'No verified code indices this turn. Paths and tool results are not indices. '
+            'For an illustration only, retry with basis="teaching", sources=[]. '
+            'Keep code evidence separate in prose.'
+        )
+    if any(not 0 <= i < len(sources) for i in refs) or not set(refs).intersection(eligible):
+        raise _DiagramEvidenceError(f"Verified code indices: {eligible[:16]}. Cite relevant integers only.")
 
 
 def _verify_observed_metric(point: MetricPoint, sources: list[dict[str, Any]]) -> None:
@@ -179,10 +191,10 @@ def _to_block(tool_name: str, parsed: BaseModel, sources: list[dict[str, Any]], 
             "tags": parsed.tags,
         }
     if isinstance(parsed, DiagramArgs):
-        if any(not 0 <= i < len(sources) for i in parsed.sources):
-            raise ValueError("diagram source index out of range")
         if parsed.basis == "project":
             _verify_project_sources(parsed.sources, sources)
+        elif any(not 0 <= i < len(sources) for i in parsed.sources):
+            raise ValueError("diagram source index out of range")
         is_wide = parsed.kind == "layered_architecture" or bool(parsed.layers) or len(parsed.nodes) > 5
         return {
             "id": bid,
@@ -371,6 +383,8 @@ def validate_visual_tool_call(
         parsed = schema.model_validate(args_dict)
         block = _to_block(name, parsed, sources or [], position)
         return block, None
+    except _DiagramEvidenceError as exc:
+        return None, str(exc)
     except (ValueError, KeyError, TypeError, ValidationError, json.JSONDecodeError):
         return None, f"validation_failed:{name}"
 

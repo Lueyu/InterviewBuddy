@@ -115,15 +115,12 @@ def _principal_from_ctx(ctx: Any) -> PolicyPrincipal:
 
 
 async def _resolve_project(session: AsyncSession, workspace_id: int, project_id: int | None) -> Project:
+    stmt = select(Project).where(Project.workspace_id == workspace_id, Project.archived_at.is_(None))
     if project_id is not None:
-        proj = await session.scalar(select(Project).where(Project.id == project_id, Project.workspace_id == workspace_id))
-        if proj is not None:
-            return proj
-    proj = await session.scalar(
-        select(Project).where(Project.workspace_id == workspace_id, Project.archived_at.is_(None)).order_by(Project.id.desc()).limit(1)
-    )
+        stmt = stmt.where(Project.id == project_id)
+    proj = await session.scalar(stmt.order_by(Project.id.desc()).limit(1))
     if proj is None:
-        raise ValueError(f"No active project found in workspace {workspace_id}")
+        raise ValueError("请先在经历与项目库中导入项目，或选择仍可用的项目。")
     return proj
 
 
@@ -187,7 +184,7 @@ async def _intake_start_with_bank(
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     ws_id = _ws_id_from_ctx(ctx)
     adp, cfg = _ctx_llm_overrides(ctx, llm_adapter, llm_config)
-    proj = await _resolve_project(session, ws_id, params.project_id or getattr(ctx, "project_id", None))
+    proj = await _resolve_project(session, ws_id, params.project_id if params.project_id is not None else getattr(ctx, "project_id", None))
     bundle = await collect_project_evidence_bundle(session, ws_id, proj.id)
     jd = await session.scalar(select(JdSource).where(JdSource.workspace_id == ws_id, JdSource.status == "active").order_by(JdSource.id.desc()).limit(1))
     bank = await generate_followup_bank_30(session, ws_id, proj.id, llm_adapter=adp, llm_config=cfg)
@@ -228,7 +225,7 @@ async def _intake_answer_with_bank(
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     ws_id = _ws_id_from_ctx(ctx)
     adp, cfg = _ctx_llm_overrides(ctx, llm_adapter, llm_config)
-    proj = await _resolve_project(session, ws_id, params.project_id or getattr(ctx, "project_id", None))
+    proj = await _resolve_project(session, ws_id, params.project_id if params.project_id is not None else getattr(ctx, "project_id", None))
     approval_mode = await get_memory_edit_approval(session, ctx)
     target_status = MemoryItem.STATUS_ACTIVE if approval_mode == "auto" else MemoryItem.STATUS_CANDIDATE
     now = datetime.now(timezone.utc)
@@ -325,6 +322,7 @@ async def run_cold_start_flow(
     jd = await session.scalar(select(JdSource).where(JdSource.workspace_id == workspace_id, JdSource.status == "active").order_by(JdSource.id.desc()).limit(1))
     quick_mock_questions = list(bank["questions"][:6])
     extra_jd_tokens = 0
+    used_offline_jd = False
     resolved_llm = await resolve_workspace_llm_adapter(session, workspace_id, llm_adapter=llm_adapter, llm_config=llm_config)
 
     if jd is not None:
@@ -353,6 +351,7 @@ async def run_cold_start_flow(
                     anchors = [r for r in dict.fromkeys(item.evidence_anchors) if r in allowed_refs] or [jd_ref]
                     generated_jd_qs.append({"index": idx, "dimension": "jd_calibration", "question": item.question.strip(), "answerable": True, "evidence_anchors": anchors})
         if not generated_jd_qs:
+            used_offline_jd = bool(jd_reqs)
             for idx, req_txt in enumerate(jd_reqs[:2], start=len(quick_mock_questions) + 1):
                 generated_jd_qs.append({
                     "index": idx, "dimension": "jd_calibration",
@@ -366,11 +365,15 @@ async def run_cold_start_flow(
 
     card = await build_profile_card(session, workspace_id)
     total_tokens = int(start_res.get("tokens_used") or 0) + int((answer_res or {}).get("tokens_used") or 0) + extra_jd_tokens
-    is_llm = start_res.get("generation_mode") == "llm" and bank.get("generation_mode") == "llm"
-    prov = build_generation_provenance(
-        active=is_llm, tokens_used=total_tokens, model_id=resolved_llm.model_id,
-        degraded_reason=None if is_llm else (start_res.get("degraded_reason") or bank.get("degraded_reason")),
+    fully_generated = (
+        not used_offline_jd and start_res.get("generation_mode") == "llm" and bank.get("generation_mode") == "llm"
     )
+    prov = build_generation_provenance(
+        active=fully_generated, tokens_used=total_tokens, model_id=resolved_llm.model_id,
+        degraded_reason=start_res.get("degraded_reason") or bank.get("degraded_reason") or "LLM_INCOMPLETE",
+    )
+    if not fully_generated and total_tokens:
+        prov["tokens_used"] = total_tokens
     return {
         "project_id": resolved_pid, "reverse_questions": start_res["questions"][:5], "intake_result": answer_res,
         "answerability_rate": bank["answerability_rate"], "quick_mock_questions": quick_mock_questions[:8],
@@ -382,7 +385,7 @@ async def intake_cold_start_handler(session: AsyncSession, ctx: Any, params: Int
     ws_id = _ws_id_from_ctx(ctx)
     adp, cfg = _ctx_llm_overrides(ctx, None, None)
     return await run_cold_start_flow(
-        session, ws_id, project_id=params.project_id or getattr(ctx, "project_id", None),
+        session, ws_id, project_id=params.project_id if params.project_id is not None else getattr(ctx, "project_id", None),
         intake_answers=[a.model_dump() for a in params.answers], explain_style_preference=params.explain_style_preference,
         llm_adapter=adp, llm_config=cfg,
     )

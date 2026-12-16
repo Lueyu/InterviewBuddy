@@ -59,7 +59,7 @@ from interviewbuddy_cli.runtime_upgrade import (
     perform_same_origin_self_upgrade,
     read_upgrade_state,
 )
-from interviewbuddy_cli.state_db import ensure_ib_layout, load_config
+from interviewbuddy_cli.state_db import ensure_ib_layout, load_config, repo_index_path
 
 ToolTier = Literal["T0", "T1", "T2"]
 ApprovalCallback = Callable[[str, str, str], Awaitable[tuple[bool, str | None]]]
@@ -93,6 +93,7 @@ class LocalAgentContext:
     http_client: httpx.Client | None = None
     pip_installer: Callable[[Path, Path], dict[str, Any]] | None = None
     repo_root_override: Path | None = None
+    prebuilt_index: Path | None = None
 
 
 @dataclass(frozen=True)
@@ -552,7 +553,7 @@ async def _tool_code_read_skeletons(ctx: LocalAgentContext, params: Mapping[str,
     if not safe_paths:
         return {"ok": False, "error_code": "NO_ALLOWED_PATHS", "message": "No valid non-blocked paths provided."}
     res = await asyncio.to_thread(
-        lambda: LocalRepoSourceProvider(repo_root, allow_excerpts=True).read_skeletons(safe_paths)
+        lambda: LocalRepoSourceProvider(repo_root, allow_excerpts=True).read_skeletons(paths=safe_paths)
     )
     return scrub_outbound_payload({"ok": True, "repo": repo_root.name, "skeletons": res.get("skeletons") or []})
 
@@ -609,36 +610,26 @@ async def _tool_code_search_text(ctx: LocalAgentContext, params: Mapping[str, An
     limit = max(1, min(int(params.get("limit") or 20), 40))
 
     def _search() -> list[dict[str, Any]]:
-        db_file = ensure_ib_layout(ctx.ib_home) / "index" / f"wss_{repo_root.name}.sqlite"
+        # Only a fixed-root research session can supply the just-built card index.
+        prepared = ctx.prebuilt_index if ctx.repo_root_override == repo_root else None
+        db_file = prepared or repo_index_path(ctx.ib_home, repo_root)
         idx = RepoStructuralIndex(db_file)
         try:
             if int(idx.stats().get("file_count") or 0) == 0:
                 idx.build_full(repo_root, commit_sha="working-tree", repo_key=repo_root.name)
-            hits = idx.find_definitions(query, limit=limit) + idx.search(query, limit=limit)
+            elif prepared is None:
+                idx.update_incremental(repo_root, target_sha="working-tree")
+            hits = idx.source_hits(
+                repo_root, query, limit=limit, path_prefix=path_prefix,
+                allowed=lambda p: check_privacy_blocklist(p, home_dir=ctx.home_dir).allowed,
+            )
+            return [
+                {"path": hit["path"], "line": hit["line"], "symbol": hit.get("name"),
+                 "snippet": scrub_outbound_payload(lines[hit["line"] - 1].strip()[:220])}
+                for hit, lines in hits
+            ]
         finally:
             idx.close()
-        out: list[dict[str, Any]] = []
-        seen: set[tuple[str, int]] = set()
-        for h in hits:
-            rel = str(h.get("path") or "").replace("\\", "/")
-            if not rel or (path_prefix and not rel.startswith(path_prefix)):
-                continue
-            full = (repo_root / rel).resolve(strict=False)
-            if not full.is_file() or not check_privacy_blocklist(full, home_dir=ctx.home_dir).allowed:
-                continue
-            ln = max(1, int(h.get("line_start") or h.get("line") or 1))
-            if (rel, ln) in seen:
-                continue
-            seen.add((rel, ln))
-            snippet = ""
-            with suppress(OSError):
-                lines = full.read_text(encoding="utf-8", errors="replace").splitlines()
-                if ln <= len(lines):
-                    snippet = lines[ln - 1].strip()[:220]
-            out.append({"path": rel, "line": ln, "symbol": h.get("name"), "snippet": scrub_outbound_payload(snippet)})
-            if len(out) >= limit:
-                break
-        return out
 
     matches = await asyncio.to_thread(_search)
     return {"ok": True, "repo": repo_root.name, "query": query, "matches": matches}

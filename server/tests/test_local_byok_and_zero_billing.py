@@ -130,6 +130,32 @@ async def test_cloud_mode_blocks_db_byok_persistence_and_supports_ephemeral_head
         assert any(m["model"] == "deepseek-chat" and m["storage"] == "browser_local" for m in data["models"])
         assert "sk-browser-only-secret-999" not in r_models.text
 
+        def local_entry(model: str):
+            return {
+                "provider": "custom", "base_url": "https://models.example.test/v1",
+                "model": model, "api_key": "fixture-" + model,
+            }
+
+        slots = {
+            "llm": local_entry("main"),
+            "fast_llm": local_entry("fast"),
+            "models": [local_entry("other"), local_entry("main")],
+        }
+        parsed = parse_local_byok_header(_encode_local_header(slots))
+        assert parsed is not None
+        assert [item["model"] for item in parsed.models] == ["main", "fast", "other"]
+        headers_with_local[LOCAL_BYOK_HEADER.decode("ascii")] = _encode_local_header(slots)
+        two = await client.get("/api/v1/settings/models", headers=headers_with_local)
+        assert two.status_code == 200
+        assert two.json()["default_model_id"] == "local::custom::main"
+        assert two.json()["fast_model_id"] == "local::custom::fast"
+        assert "fixture-" not in two.text
+
+        slots["fast_llm"] = {**slots["llm"], "api_key": "old-fixture"}
+        rotated = parse_local_byok_header(_encode_local_header(slots))
+        assert rotated and rotated.llm == rotated.fast_llm == rotated.models[0]
+        assert rotated.llm["api_key"] == "fixture-main"
+
         # ContextVar must be cleared after request completes
         assert get_request_local_byok() is None
 

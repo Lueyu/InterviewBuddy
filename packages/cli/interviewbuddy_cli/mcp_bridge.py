@@ -17,7 +17,7 @@ from interviewbuddy_cli.privacy_guard import (
     check_privacy_blocklist,
     scrub_outbound_payload,
 )
-from interviewbuddy_cli.state_db import ensure_ib_layout, load_config, load_device_policy
+from interviewbuddy_cli.state_db import ensure_ib_layout, load_config, load_device_policy, repo_index_path
 
 
 def install_mcp_config(
@@ -150,7 +150,7 @@ def _dispatch_mcp_tool(tool_name: str, args: dict[str, Any], *, ib_home: Path) -
         dec = evaluate_edge_path_access(policy, repo=args.get("repo"))
         if not dec.allowed or dec.resolved_path is None:
             return {"ok": False, "error_code": dec.error_code or PRIVACY_BLOCKLIST_ERROR_CODE, "message": dec.message}
-        idx_db = ib_home / "index" / f"{dec.resolved_path.name}.sqlite"
+        idx_db = repo_index_path(ib_home, dec.resolved_path)
         idx = RepoStructuralIndex(idx_db)
         try:
             idx.build_full(dec.resolved_path, commit_sha="working-tree", repo_key=dec.resolved_path.name)

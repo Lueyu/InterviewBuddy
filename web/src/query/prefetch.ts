@@ -10,7 +10,6 @@ import {
   librarySummaryQuery,
   memoryListQuery,
   onboardingStateQuery,
-  packsCatalogQuery,
   packsListQuery,
   queryKeys,
   resourceQuery,
@@ -140,12 +139,26 @@ export function scheduleWorkspaceWarmup(options?: PrefetchRouteOptions): () => v
     return () => {};
   }
 
-  let cancelled = false;
+  let pending = true;
   let idleHandle: number | null = null;
   let wave2Timer: ReturnType<typeof setTimeout> | null = null;
+  const host = window;
+
+  // A refresh can start before React unmounts. Only guard pending speculative work.
+  const release = () => {
+    if (!pending) return;
+    pending = false;
+    host.removeEventListener?.("beforeunload", release);
+    host.removeEventListener?.("pagehide", release);
+    if (idleHandle !== null) host.cancelIdleCallback?.(idleHandle);
+    if (wave2Timer !== null) clearTimeout(wave2Timer);
+  };
+  host.addEventListener?.("beforeunload", release);
+  host.addEventListener?.("pagehide", release);
 
   const runWarmup = () => {
-    if (cancelled) return;
+    if (!pending) return;
+    idleHandle = null;
     // Wave 1: static JS chunks only (served from CDN/nginx, zero API load)
     preloadOnce("twin", loadTwinProfileChunk);
     preloadOnce("library", loadLibraryChunk);
@@ -153,8 +166,10 @@ export function scheduleWorkspaceWarmup(options?: PrefetchRouteOptions): () => v
 
     // Wave 2: lightweight aggregated read summaries for instant cold clicks
     wave2Timer = setTimeout(() => {
-      if (cancelled) return;
-      safePrefetch(client, packsCatalogQuery());
+      if (!pending) return;
+      wave2Timer = null;
+      release();
+      safePrefetch(client, packsListQuery());
       safePrefetch(client, onboardingStateQuery());
       safePrefetch(client, settingsModelsQuery());
       safePrefetch(client, twinProfileQuery());
@@ -163,23 +178,11 @@ export function scheduleWorkspaceWarmup(options?: PrefetchRouteOptions): () => v
     }, 450);
   };
 
-  const ric = (window as unknown as { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number })
-    .requestIdleCallback;
-  const cic = (window as unknown as { cancelIdleCallback?: (id: number) => void }).cancelIdleCallback;
-
-  if (typeof ric === "function") {
-    idleHandle = ric(runWarmup, { timeout: 1200 });
+  if (typeof host.requestIdleCallback === "function") {
+    idleHandle = host.requestIdleCallback(runWarmup, { timeout: 1200 });
   } else {
     wave2Timer = setTimeout(runWarmup, 350);
   }
 
-  return () => {
-    cancelled = true;
-    if (idleHandle !== null && typeof cic === "function") {
-      cic(idleHandle);
-    }
-    if (wave2Timer !== null) {
-      clearTimeout(wave2Timer);
-    }
-  };
+  return release;
 }

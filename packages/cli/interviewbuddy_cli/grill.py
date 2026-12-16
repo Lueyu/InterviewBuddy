@@ -26,7 +26,8 @@ from interviewbuddy_cli.privacy_guard import (
     check_privacy_blocklist,
     scrub_outbound_payload,
 )
-from interviewbuddy_cli.state_db import ensure_ib_layout
+from interviewbuddy_cli.research_sources import ResearchSources
+from interviewbuddy_cli.state_db import ensure_ib_layout, repo_index_path
 
 
 def _verify_repo_evidence_refs(repo_root: Path, card: dict[str, Any], attached_names: set[str]) -> dict[str, int]:
@@ -83,11 +84,60 @@ def _run_coro_sync(coro: Any) -> Any:
         return pool.submit(asyncio.run, coro).result()
 
 
+def _grounded_report(
+    report: dict[str, Any], trace: list[dict[str, Any]], sources: ResearchSources | None = None,
+) -> dict[str, Any] | None:
+    """Keep only claims citing source ranges actually read during this request."""
+    ranges = [span for step in trace for span in step.get("read_ranges", ())]
+    prose = (sources or ResearchSources()).prose
+    summary = prose(report.get("summary"))
+    if not ranges or not summary:
+        return None
+
+    def observed(ref: Any) -> bool:
+        if not isinstance(ref, dict):
+            return False
+        start, end = ref.get("line_start"), ref.get("line_end")
+        return type(start) is int and type(end) is int and any(
+            path == ref.get("path") and lo <= start <= end <= hi for path, lo, hi in ranges
+        )
+
+    result: dict[str, Any] = {"summary": summary}
+    for key, field in (("decisions", "citations"), ("issues", "evidence")):
+        items = report.get(key, [])
+        if not isinstance(items, list):
+            return None
+        kept = []
+        for item in items:
+            if not isinstance(item, dict) or not (title := prose(item.get("title"))):
+                continue
+            refs = item.get(field)
+            if not isinstance(refs, list) or not refs or not all(observed(ref) for ref in refs):
+                continue
+            if key == "issues" and not isinstance(item.get("followups", []), list):
+                continue
+            clean_refs = [{k: r[k] for k in ("path", "line_start", "line_end")} for r in refs]
+            # Codekit also understands legacy aliases. Never let them supersede verified evidence.
+            clean: dict[str, Any] = {"title": title, field: clean_refs}
+            if key == "decisions":
+                clean.update(rationale=prose(item.get("rationale")), tradeoff=prose(item.get("tradeoff")))
+            else:
+                clean.update(
+                    detail=prose(item.get("detail")),
+                    status="observed" if item.get("status", "observed") == "observed" else "inferred",
+                    followups=[q for raw in item.get("followups", ()) if (q := prose(raw))],
+                )
+            kept.append(clean)
+        result[key] = kept
+    return result if result["decisions"] or result["issues"] else None
+
+
 def _synthesize_deep_report_via_byok(
     *,
     ib_home: Path,
     repo_root: Path,
     fast_card: dict[str, Any],
+    index_path: Path,
     attachments: list[dict[str, Any]],
     http_client: httpx.Client | None = None,
     home_dir: Path | None = None,
@@ -103,12 +153,15 @@ def _synthesize_deep_report_via_byok(
         if not plan.direct_vendor_call or not plan.api_key or not plan.base_url:
             return None, "degraded_no_llm", 0, {"llm_calls": 0, "agent_steps": 0, "agent_trace": [], "agent_mode": "degraded_no_llm"}
 
+    sources = ResearchSources()
     agent_out = _run_coro_sync(
         run_local_deep_research_agent(
             ib_home=ib_home,
             repo_root=repo_root,
             attachments=attachments,
             fast_card=fast_card,
+            prebuilt_index=index_path,
+            research_sources=sources,
             home_dir=home_dir,
             llm_caller=llm_caller,
             llm_http_client=http_client,
@@ -121,10 +174,13 @@ def _synthesize_deep_report_via_byok(
         "agent_mode": "local_react",
     }
     report = agent_out.get("report")
-    if agent_out.get("ok") and isinstance(report, dict) and ("summary" in report or "decisions" in report):
-        tokens = max(int(agent_out.get("tokens_used") or 0), 1)
-        return report, "llm", tokens, meta
-    return None, "degraded_no_llm", 0, meta
+    tokens = int(agent_out.get("tokens_used") or 0)
+    if agent_out.get("ok") and isinstance(report, dict):
+        grounded = _grounded_report(report, meta["agent_trace"], sources)
+        if grounded:
+            return grounded, "llm", tokens, meta
+        return None, "insufficient_evidence", tokens, meta
+    return None, "research_failed", tokens, meta
 
 
 def run_research(
@@ -185,11 +241,12 @@ def run_research(
             doc_info["text"] = scrub_outbound_payload(doc_info["text"])
             extracted_attachments.append(doc_info)
 
-        idx_path = (
-            Path(index_db_path)
-            if index_db_path is not None
-            else (resolved_ib / "index" / f"{root.name}.sqlite")
-        )
+        if index_db_path is not None:
+            idx_path = Path(index_db_path)
+        elif cloned_temp is not None:
+            idx_path = scratch_dir / "research.sqlite"
+        else:
+            idx_path = repo_index_path(resolved_ib, root)
         fast_card = build_fast_card(root, allow_excerpts=allow_excerpts, index_db_path=idx_path)
 
         generation_mode = "deterministic_fast"
@@ -200,12 +257,13 @@ def run_research(
                 ib_home=resolved_ib,
                 repo_root=root,
                 fast_card=fast_card,
+                index_path=idx_path,
                 attachments=extracted_attachments,
                 http_client=llm_http_client,
                 home_dir=home_dir,
                 llm_caller=llm_caller,
             )
-            card = build_deep_card(
+            card = fast_card if not rep else build_deep_card(
                 root,
                 autopilot_report=rep,
                 allow_excerpts=allow_excerpts,
@@ -217,7 +275,7 @@ def run_research(
         attached_names = {a["name"] for a in extracted_attachments}
         if extracted_attachments:
             att_purpose = "; ".join(
-                f"{a['name']} ({a['format']}, {a['line_count']}L): {a['text'][:180].replace(chr(10), ' ')}"
+                f"{a['name']} ({a['format']}, {a['line_count']}L)"
                 for a in extracted_attachments[:6]
             )
             card["modules"] = list(card.get("modules") or []) + [
@@ -229,14 +287,20 @@ def run_research(
                     "dependencies": [],
                 }
             ]
+        if allow_excerpts:
             for a in extracted_attachments[:5]:
-                snippet_head = (a["text"].splitlines() or [a["name"]])[0][:240]
+                snippet_head = a["text"].partition("\n")[0][:240].strip()
+                if not snippet_head:
+                    continue
+                report = card["redaction_report"]
+                report["excerpts_included"] = True
+                report["max_excerpt_lines"] = max(1, report["max_excerpt_lines"])
                 card["weak_points"] = list(card.get("weak_points") or []) + [
                     {
                         "claim": scrub_outbound_payload(f"[{a['name']}] {snippet_head}"),
                         "kind": "DOC_CLAIM",
                         "followups": [f"结合附件 {a['name']} 与代码实现，验证该设计声明在极端边界下是否成立？"],
-                        "evidence": [{"path": a["name"], "line_start": 1, "line_end": max(1, min(a["line_count"], 10))}],
+                        "evidence": [{"path": a["name"], "line_start": 1, "line_end": 1}],
                         "provenance": "repository_observation",
                     }
                 ]
@@ -248,7 +312,7 @@ def run_research(
         validate_project_card_v1(card)
 
         exported_path: Path | None = None
-        if export_card_path is not None:
+        if export_card_path is not None and (not deep or generation_mode == "llm"):
             target = Path(export_card_path).expanduser().resolve()
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_text(json.dumps(card, ensure_ascii=False, indent=2), encoding="utf-8")

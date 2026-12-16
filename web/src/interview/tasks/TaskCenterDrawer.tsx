@@ -13,10 +13,12 @@ function isActive(status: string): boolean {
   return status === "queued" || status === "running";
 }
 
-function sourceLabel(source: BackgroundTaskItem["source"], english: boolean): string {
+function sourceLabel({ source, kind }: BackgroundTaskItem, english: boolean): string {
   switch (source) {
     case "background_task":
-      return english ? "AI Live Exam" : "AI 实时出卷";
+      if (kind === "import_interview_notes") return english ? "Interview notes" : "面经导入";
+      if (kind === "ai_live_exam") return english ? "AI Live Exam" : "AI 实时出卷";
+      return english ? "Background task" : "后台任务";
     case "exam_scoring":
       return english ? "Exam Scoring" : "答卷评分";
     case "project_analysis":
@@ -192,6 +194,7 @@ export function TaskCenterDrawer() {
   function renderTaskDetail(task: BackgroundTaskItem) {
     const running = isActive(task.status);
     const pct = Math.max(running ? 4 : 0, Math.min(100, task.progress_pct || (task.status === "completed" ? 100 : 0)));
+    const importing = task.kind === "import_interview_notes";
     const examLink = task.result_url || (task.result_exam_id ? `/exam/${task.result_exam_id}` : null);
 
     return (
@@ -234,14 +237,14 @@ export function TaskCenterDrawer() {
               <span className={`cp-task-pill is-${task.status}`}>
                 {statusLabel(task.status, english)}
               </span>
-              <span className="cp-tc-source-tag">{sourceLabel(task.source, english)}</span>
+              <span className="cp-tc-source-tag">{sourceLabel(task, english)}</span>
             </div>
             <h3>{task.title}</h3>
           </div>
 
           <div className="cp-tc-meta-grid">
             <div className="cp-tc-meta-cell">
-              <span>{label("题目进度", "Progress")}</span>
+              <span>{importing && task.target_count > 0 ? label("已收录 / 提取", "Saved / extracted") : label("进度", "Progress")}</span>
               <strong className="cp-tabular">
                 {task.target_count > 0
                   ? `${task.completed_count} / ${task.target_count} ${label("题", "items")}`
@@ -258,12 +261,14 @@ export function TaskCenterDrawer() {
               <span>{label("当前模型", "Model")}</span>
               <strong className="cp-tabular">{task.model_name || label("默认模型", "Default")}</strong>
             </div>
-            <div className="cp-tc-meta-cell">
-              <span>{label("自动补题轮次", "Auto-repair rounds")}</span>
-              <strong className="cp-tabular">
-                {task.retry_round} / {task.max_retry_rounds || 3}
-              </strong>
-            </div>
+            {task.kind === "ai_live_exam" && (
+              <div className="cp-tc-meta-cell">
+                <span>{label("自动补题轮次", "Auto-repair rounds")}</span>
+                <strong className="cp-tabular">
+                  {task.retry_round} / {task.max_retry_rounds || 3}
+                </strong>
+              </div>
+            )}
           </div>
 
           {task.stages.length > 0 && (
@@ -292,7 +297,7 @@ export function TaskCenterDrawer() {
 
           {task.error_detail && (
             <section className="cp-tc-section">
-              <ErrorNotice
+              {importing ? <p role="alert">{task.error_detail.message}</p> : <ErrorNotice
                 error={task.error_detail}
                 compact
                 onRetry={
@@ -300,15 +305,15 @@ export function TaskCenterDrawer() {
                     ? () => void runAction(task.id, () => retryTaskById(task.id))
                     : undefined
                 }
-              />
+              />}
             </section>
           )}
 
-          <section className="cp-tc-section">
+          {!importing && <section className="cp-tc-section">
             <div className="cp-tc-log-head">
               <h4>
                 {running && <span className="cp-live-dot" aria-hidden="true" />}
-                {label("AI 实时思考与流式日志", "Live AI thinking & stream log")}
+                {label("任务进度记录", "Task progress")}
               </h4>
               {task.thinking_log.length > 0 && (
                 <button
@@ -316,7 +321,7 @@ export function TaskCenterDrawer() {
                   className="cp-task-link-btn"
                   onClick={() => {
                     const joined = task.thinking_log
-                      .map((entry) => `[${formatClock(entry.ts_ms)}] (${entry.kind}) ${entry.text}`)
+                      .map((entry) => `[${formatClock(entry.ts_ms)}] ${entry.text}`)
                       .join("\n");
                     void copyLogText(joined).then((ok) => {
                       if (ok) {
@@ -333,7 +338,7 @@ export function TaskCenterDrawer() {
             <div className="cp-tc-thinking-log" ref={logContainerRef}>
               {task.thinking_log.length === 0 ? (
                 <p className="cp-exam-thinking-empty">
-                  {label("暂无思考流记录。", "No streaming trace recorded yet.")}
+                  {label("暂无进度记录。", "No progress recorded yet.")}
                 </p>
               ) : (
                 task.thinking_log.map((entry, idx) => (
@@ -344,17 +349,26 @@ export function TaskCenterDrawer() {
                 ))
               )}
             </div>
-          </section>
+          </section>}
         </div>
 
         <footer className="cp-tc-footer">
+          {importing && !running && (
+            <button
+              type="button"
+              className="cp-btn cp-btn--primary cp-btn--sm"
+              onClick={() => openDestination(task.status === "completed" ? "/library/notes" : "/library/notes?import=1")}
+            >
+              {task.status === "completed" ? label("查看面经", "View questions") : label("重新提交材料", "Resubmit materials")}
+            </button>
+          )}
           {task.status === "completed" && examLink ? (
             <button
               type="button"
               className="cp-btn cp-btn--primary cp-btn--sm"
               onClick={() => openDestination(examLink)}
             >
-              {label("立即开考", "Start exam")} →
+              {label("打开试卷", "Open paper")} →
             </button>
           ) : null}
 
@@ -434,8 +448,8 @@ export function TaskCenterDrawer() {
         </div>
 
         <div className="cp-tc-card-meta">
-          <span>{sourceLabel(task.source, english)}</span>
-          {task.retry_round > 0 && (
+          <span>{sourceLabel(task, english)}</span>
+          {task.kind === "ai_live_exam" && task.retry_round > 0 && (
             <span className="cp-tc-repair-tag">
               {label(`自动补题 ${task.retry_round}/${task.max_retry_rounds}`, `Repair ${task.retry_round}/${task.max_retry_rounds}`)}
             </span>
@@ -454,7 +468,7 @@ export function TaskCenterDrawer() {
 
         {task.status === "failed" && task.error_detail && (
           <p className="cp-tc-card-err-msg">
-            <code>{task.error_detail.code}</code> · {task.error_detail.message}
+            {task.error_detail.message}
           </p>
         )}
 
@@ -466,7 +480,7 @@ export function TaskCenterDrawer() {
               onClick={() => selectTask(task.id)}
             >
               {running
-                ? label("查看思考流 →", "View thinking →")
+                ? label("查看进度 →", "View progress →")
                 : label("查看详情 →", "Inspect →")}
             </button>
           )}
@@ -478,7 +492,7 @@ export function TaskCenterDrawer() {
               onClick={() => openDestination(task.result_url)}
             >
               {task.source === "background_task"
-                ? label("立即开考 →", "Start exam →")
+                ? label("打开试卷 →", "Open paper →")
                 : task.source === "exam_scoring"
                   ? label("查看评分报告 →", "View report →")
                   : label("打开结果 →", "Open →")}
@@ -567,8 +581,8 @@ export function TaskCenterDrawer() {
                     <h2>{label("任务与消息中心", "Task & Message Center")}</h2>
                     <small>
                       {label(
-                        "统一追踪后台任务、AI 思考流与结构化错误",
-                        "Track background tasks, AI thinking streams & errors",
+                        "查看后台任务进度和失败原因",
+                        "Track background tasks and errors",
                       )}
                     </small>
                   </div>

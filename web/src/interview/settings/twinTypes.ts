@@ -141,6 +141,7 @@ export interface TwinProfileData {
   due_retests?: TwinDueRetest[];
   sprint_timeline?: TwinSprintTimeline | null;
   needs_cold_start?: boolean;
+  has_active_project?: boolean;
   empty_block_count?: number;
   token_count?: number;
   generation_mode?: string | null;

@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_workspace, get_workspace_principal
 from app.db import get_session
+from app.domains.config_control.receipts import setting_receipt
 from app.domains.config_control import (
     delete_workspace_github_pat,
     get_github_connection_status,
@@ -100,6 +101,7 @@ async def put_workspace_llm_runtime(
     principal: AuthenticatedPrincipal | None = Depends(get_workspace_principal),
 ):
     _is_owner, account_id = _resolve_principal(ws, principal)
+    await session.refresh(ws, attribute_names=["preferences"], with_for_update=True)
     try:
         before, after = await update_llm_runtime_config(
             session,
@@ -119,7 +121,11 @@ async def put_workspace_llm_runtime(
         action="set_llm_runtime",
         risk_tier="T1",
         target_ref="workspace",
-        summary=f"更新工作区模型运行参数：thinking={after['thinking_mode']}, preset={after['output_budget_preset']}",
+        summary=" ".join(filter(None, [
+            setting_receipt(f"llm_runtime.{key}", after[key])
+            for key in ("thinking_mode", "output_budget_preset", "max_output_tokens")
+            if getattr(body, key) is not None
+        ])) or "模型偏好未更改。",
         before=before,
         after=after,
         undo_supported=True,

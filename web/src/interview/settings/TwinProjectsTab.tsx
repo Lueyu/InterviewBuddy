@@ -1,3 +1,4 @@
+import { useLocalSpeech } from "../voice/useLocalSpeech";
 import { useState } from "react";
 import { Link, useInRouterContext } from "react-router-dom";
 import { Cpu, FileUp, Volume2 } from "lucide-react";
@@ -46,7 +47,6 @@ export function TwinProjectsTab({
 }: TwinProjectsTabProps) {
   const inRouter = useInRouterContext();
   const [narrativeTab, setNarrativeTab] = useState<"1m" | "3m" | "10m">("1m");
-  const [speakingNarrative, setSpeakingNarrative] = useState(false);
   const [jdComposerOpen, setJdComposerOpen] = useState(false);
   const [jdDraft, setJdDraft] = useState("");
   const [jdAnalyzing, setJdAnalyzing] = useState(false);
@@ -59,28 +59,7 @@ export function TwinProjectsTab({
         ? effectiveNarratives.narrative_3m || ""
         : effectiveNarratives.deep_dive_10m || "";
 
-  function handleSpeakNarrative() {
-    if (!activeNarrativeText || typeof window === "undefined" || !("speechSynthesis" in window)) {
-      return;
-    }
-    try {
-      window.speechSynthesis.cancel();
-      if (speakingNarrative) {
-        setSpeakingNarrative(false);
-        return;
-      }
-      const Utter = globalThis.SpeechSynthesisUtterance;
-      if (!Utter) return;
-      const u = new Utter(activeNarrativeText);
-      u.lang = isEn ? "en-US" : "zh-CN";
-      u.onend = () => setSpeakingNarrative(false);
-      u.onerror = () => setSpeakingNarrative(false);
-      setSpeakingNarrative(true);
-      window.speechSynthesis.speak(u);
-    } catch {
-      setSpeakingNarrative(false);
-    }
-  }
+  const speech = useLocalSpeech(narratives ? humanizeInlineTokens(activeNarrativeText, isEn) : "", isEn);
 
   async function handleAnalyzeJd() {
     if (!jdDraft.trim() || jdAnalyzing) return;
@@ -128,6 +107,11 @@ export function TwinProjectsTab({
   const transferSummary = jdBattleground?.yellow_defense[0]?.requirement || unknownSummary;
   const gapSummary = jdBattleground?.red_danger[0]?.requirement || unknownSummary;
   const reverseIntakeLabel = isEn ? "Add project context →" : "补充项目事实 →";
+  const intakeUrl = "/chat?" + new URLSearchParams({
+    topic: isEn
+      ? "Help me describe a project. First ask what I was responsible for, then ask about trade-offs and results."
+      : "我想补充一段项目经历。请先问我负责了什么，再逐步追问技术取舍和结果。",
+  });
 
   const blockDefs: Array<{ key: keyof typeof blocks; title: string }> = [
     { key: "target_focus", title: isEn ? "Target Focus" : "求职靶心" },
@@ -186,7 +170,7 @@ export function TwinProjectsTab({
           </div>
         </div>
         <div className="ib-v5-direct-upload-formats cp-tabular">
-          {isEn ? "Supports .md · .txt · .pdf · .docx · .pptx · .zip" : "支持 .md · .txt · .pdf · .docx · .pptx · .zip"}
+          {isEn ? "Supports .md · .txt · .pdf · .docx · .pptx · .zip (self-hosted only)" : "支持 .md · .txt · .pdf · .docx · .pptx · .zip（仅本机自托管）"}
         </div>
         {deepResearchStatus ? (
           <div className="ib-v5-section-sub" role="status" data-testid="twin-deep-research-status">
@@ -207,7 +191,7 @@ export function TwinProjectsTab({
         </div>
         {inRouter ? (
           <Link
-            to="/chat?skill=profile"
+            to={intakeUrl}
             className="ib-v32-quiet-action"
             data-testid="twin-jump-reverse-intake-btn"
           >
@@ -215,7 +199,7 @@ export function TwinProjectsTab({
           </Link>
         ) : (
           <a
-            href="/chat?skill=profile"
+            href={intakeUrl}
             className="ib-v32-quiet-action"
             data-testid="twin-jump-reverse-intake-btn"
           >
@@ -325,12 +309,12 @@ export function TwinProjectsTab({
               type="button"
               className="ib-v32-tts-link"
               data-testid="twin-narrative-tts-btn"
-              disabled={!narratives}
-              onClick={handleSpeakNarrative}
+              disabled={!narratives || !activeNarrativeText.trim()}
+              onClick={speech.toggle}
             >
               <Volume2 size={14} aria-hidden="true" />
               <span>
-                {speakingNarrative
+                {speech.status === "starting" ? (isEn ? "Cancel" : "取消朗读") : speech.active
                   ? isEn
                     ? "Stop Audio"
                     : "停止试听"
@@ -342,6 +326,7 @@ export function TwinProjectsTab({
           </div>
         </div>
 
+        {speech.notice && <p role="status">{speech.notice}</p>}
         <p className="ib-v32-narrative-body" data-testid="twin-narrative-active-body">
           {humanizeInlineTokens(activeNarrativeText, isEn)}
         </p>

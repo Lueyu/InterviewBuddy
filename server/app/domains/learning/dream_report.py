@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.memory.long_term.dream_induction import synthesize_dream_drafts_default
 from app.ai.memory.long_term.dreaming import (
+    DREAM_BATCH_TOOL_NAME,
     DEFAULT_NIGHTLY_TOKEN_BUDGET,
     DREAM_REPORT_EVENT_KIND,
     DreamingHooks,
@@ -262,15 +263,37 @@ async def get_latest_dream_report(session: AsyncSession, workspace: Workspace) -
     if report is None:
         return None
 
+    # Older versions used unrelated personal memories as project references.
+    # Do not redisplay those generated claims. Keep the original event and audit trail intact.
+    if not report.get("draft_status") and any(
+        not isinstance(draft, Mapping)
+        or str(draft.get("evidence_ref") or "").startswith("Memory:")
+        or draft.get("evidence_ref") in (None, "", "dreaming_default")
+        for draft in report.get("pregenerated_retest_drafts") or ()
+    ):
+        report.update(draft_status="invalid_reference", pregenerated_retest_drafts=[],
+                      pregenerated_podcast_script=None, dream_summary="旧版草稿缺少可核实的项目或测评依据。")
+
     tid = report.get("tool_invocation_id")
-    if isinstance(tid, int) and tid > 0:
+    report["tool_proposal"] = None
+    if type(tid) is int and tid > 0:
         inv = await session.scalar(
             select(ToolInvocation).where(ToolInvocation.id == tid, ToolInvocation.workspace_id == workspace.id)
         )
-        if inv is not None:
+        if (inv is not None and inv.tool_name == DREAM_BATCH_TOOL_NAME
+                and isinstance(inv.arguments_json, Mapping)
+                and inv.arguments_json.get("run_id") == report.get("run_id")):
             from app.ai.harness.tools.hitl import serialize_invocation
 
-            report["tool_proposal"] = serialize_invocation(inv)
+            proposal = serialize_invocation(inv)
+            report["tool_proposal"] = proposal
+            batch_id = proposal.get("audit_id")
+            if type(batch_id) is int:
+                batch = await session.scalar(select(ConfigAuditLog).where(
+                    ConfigAuditLog.id == batch_id, ConfigAuditLog.workspace_id == workspace.id,
+                ))
+                proposal["undone"] = bool(batch and batch.undone_at is not None)
+                proposal["undo_supported"] = bool(batch and batch.undo_supported and not proposal["undone"])
 
     audit_id = report.get("agent_md_audit_id")
     if isinstance(audit_id, int) and audit_id > 0:

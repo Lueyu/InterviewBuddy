@@ -5,6 +5,7 @@ import { createElement as h } from "react";
 import { act, create } from "react-test-renderer";
 import { createMemoryRouter, MemoryRouter, RouterProvider } from "react-router-dom";
 import { workspaceStorageKey } from "../src/api/client.ts";
+import { AppQueryProvider } from "../src/query/client.tsx";
 import { AppStateProvider } from "../src/components/AppState.tsx";
 import { getLocale, setLocale } from "../src/i18n.ts";
 import { InterviewAppearance } from "../src/interview/appearance.tsx";
@@ -225,10 +226,19 @@ test("Add Context reflects live multimodal status bar, offers local docs/folder/
   const env = setupEnv();
   const posted = [];
   const folderPosts = [];
+  let topology = "cloud";
+  let revoked = false;
 
   globalThis.fetch = async (url, options = {}) => {
     const u = new URL(String(url), "http://localhost");
     const method = (options.method || "GET").toUpperCase();
+    if (u.pathname.endsWith("/runtime/capabilities")) {
+      if (topology === "unavailable") throw new Error("offline");
+      return Response.json({ topology });
+    }
+    if (u.pathname.endsWith("/study/sessions/12/authorized-folder") && method === "DELETE") {
+      return Response.json({ revoked, session_id: 12 });
+    }
     if (u.pathname.endsWith("/settings/models")) return Response.json(MODELS_REGISTRY_FIXTURE);
     if (u.pathname.endsWith("/study/sessions/12") && method === "GET") {
       return Response.json({ id: 12, title: "Context Session", status: "active", context: {}, messages: [] });
@@ -284,15 +294,49 @@ test("Add Context reflects live multimodal status bar, offers local docs/folder/
     // Authorize a local folder via folder input
     const mockFile = new File(["def run(): return 1\n"], "main.py", { type: "text/plain" });
     Object.defineProperty(mockFile, "webkitRelativePath", { value: "demo-repo/src/main.py" });
-    await act(async () => {
+    let reads = 0;
+    mockFile.text = async () => {
+      reads += 1;
+      return "def run(): return 1\n";
+    };
+    const pick = () => act(async () => {
       view.root.findByProps({ "data-testid": "composer-folder-input" }).props.onChange({
         target: { files: [mockFile], value: "" },
       });
       await new Promise((r) => setTimeout(r, 25));
     });
+    for (topology of ["cloud", "unknown", "unavailable"]) {
+      await pick();
+      assert.equal(reads, 0);
+      assert.equal(folderPosts.length, 0);
+      assert.equal(view.root.findAllByProps({ "data-testid": "composer-authorized-folder-chip" }).length, 0);
+      assert.match(textContent(view.root), /未读取文件/);
+    }
+    topology = "self_hosted";
+    const read = mockFile.text;
+    mockFile.text = async () => {
+      topology = "cloud";
+      return read();
+    };
+    await pick();
+    assert.equal(reads, 1);
+    assert.equal(folderPosts.length, 0);
+    assert.match(textContent(view.root), /未发送文件/);
+    topology = "self_hosted";
+    mockFile.text = read;
+    await pick();
+    assert.equal(reads, 2);
     assert.equal(folderPosts.length, 1);
     assert.equal(folderPosts[0].folder_name, "demo-repo");
     assert.equal(view.root.findAllByProps({ "data-testid": "composer-authorized-folder-chip" }).length, 1);
+    for (revoked of [false, true]) {
+      await act(async () => {
+        view.root.findByProps({ "data-testid": "composer-revoke-folder-btn" }).props.onClick();
+        await new Promise((r) => setTimeout(r, 25));
+      });
+      assert.equal(view.root.findAllByProps({ "data-testid": "composer-authorized-folder-chip" }).length, revoked ? 0 : 1);
+      if (!revoked) assert.match(textContent(view.root), /撤销/);
+    }
 
     // Switch model to DeepSeek Chat (V3) (text-only) -> yellow status bar + disabled image button
     await act(async () => {
@@ -514,8 +558,13 @@ test("ChatWorkspace renders InlinePressureCard on pressure intent, InlineReferen
   const sseChunk =
     'data: {"id":603,"status":"generating","content":"### KV Cache 原理\\n```python\\ndef cache(k, v):\\n    return k","model":"gemini-2.5-pro","attempt":1,"error":null,"stage":"流式生成"}\n\n';
 
+  let packRequests = 0;
   globalThis.fetch = async (url) => {
     const u = new URL(String(url), "http://localhost");
+    if (u.pathname.endsWith("/packs")) {
+      packRequests++;
+      return Response.json({ default_pack_id: "ai-engineering", packs: [] });
+    }
     if (u.pathname.endsWith("/settings/overview")) {
       return Response.json({ account: { display_name: "Lueyu" }, workspace: { name: "个人工作区", is_demo: false } });
     }
@@ -618,9 +667,11 @@ test("ChatWorkspace renders InlinePressureCard on pressure intent, InlineReferen
   try {
     setLocale("zh-CN");
     await act(async () => {
-      view = create(h(RouterProvider, { router }));
+      view = create(h(AppQueryProvider, { scopeKey: "account-A:workspace-1" }, h(RouterProvider, { router })));
       await new Promise((r) => setTimeout(r, 35));
     });
+
+    assert.equal(packRequests, 1, "Shell and chat share a single industry pack read per workspace");
 
     // 1) InlinePressureCard rendered inline & syncs pressure + interrupt toggle to localStorage
     const pressureCard = view.root.findByProps({ "data-testid": "inline-pressure-card" });
@@ -930,5 +981,90 @@ test("Project picker guides empty libraries and never offers a Demo write", asyn
       if (view) await act(async () => view.unmount());
       env.cleanup();
     }
+  }
+});
+
+test("library topic opens an editable composer with no automatic send and preserves the ordinary draft", async () => {
+  const env = setupEnv();
+  const sends = [];
+  globalThis.fetch = async (url, options) => {
+    const path = new URL(String(url), "http://localhost").pathname;
+    if (options?.method === "POST" && path.includes("/study/sessions")) sends.push(path);
+    return Response.json(path.endsWith("/settings/models") ? MODELS_REGISTRY_FIXTURE : { items: [] });
+  };
+  const router = createMemoryRouter([{ path: "/chat", element: h(ChatWorkspace) }], { initialEntries: ["/chat"] });
+  let view;
+  try {
+    setLocale("zh-CN");
+    await act(async () => {
+      view = create(h(RouterProvider, { router }));
+      await new Promise((r) => setTimeout(r, 30));
+    });
+    const field = () => view.root.findByProps({ "aria-label": "聊天输入" });
+    const topic = "结合知识库里的《设计评审》讲解重点";
+    await act(async () => field().props.onChange({ target: { value: "保留原草稿" } }));
+    await act(async () => { await router.navigate("/chat?" + new URLSearchParams({ topic })); });
+    assert.equal(field().props.value, topic);
+    await act(async () => field().props.onChange({ target: { value: topic + "和证据" } }));
+    await act(async () => { await router.navigate("/chat"); });
+    assert.equal(field().props.value, "保留原草稿");
+    await act(async () => { await router.navigate(-1); });
+    assert.equal(field().props.value, topic + "和证据");
+    assert.deepEqual(sends, []);
+  } finally {
+    if (view) await act(async () => view.unmount());
+    router.dispose();
+    env.cleanup();
+  }
+});
+
+test("a restored project cannot be duplicated or silently carried into the turn that removes it", async () => {
+  const env = setupEnv();
+  const posted = [];
+  const project = { id: 42, name: "挂载幂等检查" };
+  const pinned = { kind: "project", ref_id: 42, label: project.name, pinned: true };
+  globalThis.fetch = async (url, options = {}) => {
+    const { pathname } = new URL(String(url), "http://localhost");
+    if (pathname.endsWith("/settings/models")) return Response.json(MODELS_REGISTRY_FIXTURE);
+    if (pathname.endsWith("/projects")) return Response.json({ items: [project] });
+    if (pathname.endsWith("/study/sessions/73")) return Response.json({
+      id: 73, title: "Pinned", status: "active", messages: [],
+      context: { pinned_contexts: posted.length ? [] : [pinned] },
+    });
+    if (pathname.endsWith("/study/sessions/73/messages") && options.method === "POST") {
+      posted.push(JSON.parse(String(options.body)));
+      return Response.json({ status: "completed", assistant_message_id: 903 });
+    }
+    return Response.json({ items: [] });
+  };
+  const router = createMemoryRouter([{ path: "/chat/:sessionId", element: h(ChatWorkspace) }], {
+    initialEntries: ["/chat/73"],
+  });
+  let view;
+  try {
+    await act(async () => {
+      view = create(h(RouterProvider, { router }));
+      await new Promise((r) => setTimeout(r, 25));
+    });
+    const input = () => view.root.findByProps({ "aria-label": "聊天输入" });
+    const strips = () => view.root.findAll(n => String(n.props["data-testid"] || "").startsWith("composer-context-chip-"));
+    assert.equal(strips().length, 1);
+    await act(async () => input().props.onChange({ target: { value: "@", selectionStart: 1 } }));
+    await act(async () => view.root.findByProps({ "data-testid": "ctx-project-42" }).props.onClick());
+    assert.equal(strips().length, 1, "restored and selected project are the same reference");
+    await act(async () => view.root.findByProps({ "data-testid": "context-rm-project-42" }).props.onClick());
+    assert.equal(strips().length, 0);
+    await act(async () => input().props.onChange({ target: { value: "解释索引", selectionStart: 4 } }));
+    await act(async () => {
+      input().props.onKeyDown({ key: "Enter", nativeEvent: {}, preventDefault() {} });
+      await new Promise((r) => setTimeout(r, 30));
+    });
+    assert.equal(posted.length, 1);
+    assert.equal(posted[0].project_id, undefined);
+    assert.deepEqual(posted[0].context_attachments, [{ ...pinned, pinned: false, unpin: true }]);
+  } finally {
+    if (view) await act(async () => view.unmount());
+    router.dispose();
+    env.cleanup();
   }
 });

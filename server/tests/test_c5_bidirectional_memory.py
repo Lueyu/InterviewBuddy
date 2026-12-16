@@ -121,6 +121,32 @@ async def test_get_memory_is_strictly_read_only_no_sql_writes(db_session, test_w
         assert "CAPTURE_EXAM_COMPLETION_MEMORY" not in upper
 
 
+@pytest.mark.parametrize(("source", "meta", "expected"), [
+    ("RULE_EXTRACT", {"source_kind": "text_import"}, "user_statement"),
+    ("AI_AUTO", {"source_kind": "ephemeral_upload"}, "user_statement"),
+    ("user_statement", {"corrected": True}, "user_statement"),
+    ("SYSTEM", {"scope": "user_statement"}, "user_statement"),
+    ("SYSTEM", {"provenance": "user_statement", "source_revision": "abc"}, "user_statement"),
+    ("voice_mock_report", {"exam_id": 7}, "learning_record"),
+    ("SYSTEM", {"scope": "repository_observation"}, "repository_observation"),
+    ("RULE_EXTRACT", {"source_kind": "url_scan"}, "unverified"),
+    ("RULE_EXTRACT", {}, "unverified"),
+    ("RULE_EXTRACT", {"source_kind": "edge_wss_repo"}, "repository_observation"),
+])
+def test_project_memory_provenance_follows_material_not_extractor(source, meta, expected):
+    from app.ai.memory.long_term.taxonomy import memory_provenance
+
+    row = MemoryItem(mtype="ProjectUnderstanding", source=source, meta=meta)
+    assert memory_provenance(row) == expected
+
+
+@pytest.mark.parametrize("provenance", ["unverified", "learning_record", "user_statement"])
+def test_project_source_tags_cannot_grant_code_evidence(provenance):
+    from app.domains.study.source_verification import is_verified_code_source
+
+    assert not is_verified_code_source({"kind": "project_code", "path": "src/demo.py", "provenance": provenance})
+
+
 @pytest.mark.asyncio
 async def test_build_memory_context_and_get_user_memory_boundaries(db_session, test_workspace):
     """C5-2: Unified budgeted context injects all eligible confirmed types with strict provenance."""

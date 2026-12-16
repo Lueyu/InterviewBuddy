@@ -21,7 +21,9 @@ export interface OpsSummaryData {
     ok_rate: number | null;
     errors: Record<string, number>;
     latency_ms: { p50: number | null; p95: number | null; p99: number | null; avg: number | null };
-    ttft_ms: { p50: number | null; p95: number | null };
+    ttft_ms: { p50: number | null; p95: number | null; count?: number };
+    truncated?: boolean;
+    unavailable?: boolean;
     tokens: { prompt: number; completion: number; total: number };
     cache?: {
       cached_tokens: number;
@@ -357,10 +359,10 @@ function buildQuery(params: Record<string, string | number | boolean | null | un
 }
 
 export const devTelemetryApi = {
-  summary: (days: number, signal?: AbortSignal) =>
-    api.get<OpsSummaryData>(`/ops/metrics/summary?days=${days}`, signal),
-  recentCalls: (limit = 60, signal?: AbortSignal) =>
-    api.get<{ items: OpsRecentCall[] }>(`/ops/metrics/recent?limit=${limit}`, signal),
+  summary: (days: number, signal?: AbortSignal, model?: string) =>
+    api.get<OpsSummaryData>(`/ops/metrics/summary${buildQuery({ days, model })}`, signal),
+  recentCalls: (limit = 60, signal?: AbortSignal, scope: { days?: number; model?: string } = {}) =>
+    api.get<{ items: OpsRecentCall[] }>(`/ops/metrics/recent${buildQuery({ limit, ...scope })}`, signal),
   health: (signal?: AbortSignal) => api.get<OpsHealthData>('/ops/health', signal),
   httpErrors: (signal?: AbortSignal) => api.get<OpsHttpErrorsData>('/ops/http-errors', signal),
   alerts: (signal?: AbortSignal) => api.get<OpsAlertsData>('/ops/alerts', signal),

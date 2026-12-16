@@ -17,7 +17,7 @@ export function episodeLanguageLabel(episode: PodcastEpisode) {
 }
 
 export const episodeStatus = {
-  generating: "讲稿草稿（生成中）",
+  generating: "正在生成讲稿",
   draft: "讲稿草稿",
   synthesizing: "音频合成中",
   ready: "云端可播",

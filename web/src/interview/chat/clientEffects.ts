@@ -1,6 +1,6 @@
 import { workspaceStorageKey } from "../../api/client";
 import type { Locale } from "../../i18n";
-import type { ClientEffect, InterviewerPressure } from "./model";
+import type { ClientEffect, InterviewerPressure, Message } from "./model";
 
 export interface ClientEffectHandlers {
   setTheme?: (pref: "light" | "dark" | "system") => void;
@@ -14,14 +14,35 @@ export interface ClientEffectHandlers {
   highlight?: (target: string) => void;
 }
 
-function isSafeInternalRoute(target: string): boolean {
-  return target.startsWith("/") && !target.startsWith("//");
+export function isSafeInternalRoute(route: string | null | undefined): route is string {
+  if (typeof route !== "string" || !route.startsWith("/") || route.startsWith("//") || route.includes("\\")) return false;
+  for (let i = 0; i < route.length; i++) {
+    const code = route.charCodeAt(i);
+    if (code < 32 || code === 127) return false;
+  }
+  return true;
+}
+
+// The first send moves /chat to /chat/:id and remounts Conversation. Keep the
+// receipt with its parent, never in history or persistent browser storage.
+export type LiveTurn = { sessionId: number; requestId: string; afterAttempt?: number };
+
+export function completedLiveReply(
+  turn: LiveTurn | undefined,
+  sessionId: number | undefined,
+  messages: readonly Message[],
+): Message | undefined {
+  if (!turn || turn.sessionId !== sessionId) return;
+  const reply = messages[messages.length - 1];
+  if (reply?.role !== "assistant" || reply.status !== "completed" || reply.request_id !== turn.requestId) return;
+  if (turn.afterAttempt !== undefined && reply.attempt <= turn.afterAttempt) return;
+  return reply;
 }
 
 function triggerHighlightElement(section: string): void {
   if (typeof document === "undefined" || typeof document.querySelector !== "function") return;
-  const escaped = section.replace(/"/g, '\\"');
-  const el = document.querySelector(`[data-section="${escaped}"]`);
+  if (!/^[\w.-]{1,120}$/.test(section)) return;
+  const el = document.querySelector(`[data-section="${section}"]`);
   if (!el || typeof el.setAttribute !== "function") return;
   el.setAttribute("data-highlight", "true");
   if (typeof (el as { scrollIntoView?: unknown }).scrollIntoView === "function") {

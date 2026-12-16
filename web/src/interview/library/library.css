@@ -4,7 +4,7 @@
   --ial-amber: var(--ia-sand, #fff0d8);
   width: min(100% - 44px, 984px);
   margin-inline: auto;
-  padding: 24px 0 36px;
+  padding: clamp(14px, 1.4vw, 22px) 0 36px;
   color: var(--ia-ink, #242638);
   font-size: 14px;
   min-width: 0;
@@ -17,7 +17,7 @@
   margin: 0;
 }
 .ial-page h1 {
-  font-size: clamp(24px, 4vw, 30px);
+  font-size: var(--cp-page-title-size, 1.375rem);
   line-height: 1.34;
   letter-spacing: -0.015em;
 }
@@ -45,7 +45,7 @@
   justify-content: space-between;
   align-items: center;
   gap: 14px;
-  margin: 2px 0 18px;
+  margin: 0 0 12px;
 }
 .ial-page .ial-head p {
   margin-top: 3px;
@@ -54,7 +54,7 @@
   display: inline-flex;
   align-items: center;
   gap: 3px;
-  margin-bottom: 20px;
+  margin-bottom: 8px;
   color: var(--ia-accent, #5145bd);
   text-decoration: none;
   font-size: 13px;
@@ -178,6 +178,43 @@
 .ial-page .ial-toolbar {
   margin-bottom: 10px;
 }
+/* The full filter bar is rendered only when the four selects are present. */
+.ial-questions {
+  container: questions / inline-size;
+}
+
+.ial-questions > .ial-toolbar:has(> select) {
+  display: grid;
+  grid-template-columns: minmax(0, 1.25fr) 7rem minmax(0, 1.45fr) 7rem 9rem auto auto;
+}
+.ial-questions > .ial-toolbar:has(> select) .ial-search {
+  min-width: 0;
+}
+.ial-questions > .ial-toolbar:has(> select) .ial-spacer {
+  display: none;
+}
+
+@container questions (max-width: 55rem) {
+  .ial-questions > .ial-toolbar:has(> select) {
+    grid-template-columns: minmax(0, 1.2fr) minmax(0, .85fr) minmax(0, 1.1fr) minmax(0, .85fr);
+  }
+  .ial-questions > .ial-toolbar:has(> select) .ial-spacer {
+    display: block;
+  }
+}
+
+@container questions (max-width: 37rem) {
+  .ial-questions > .ial-toolbar:has(> select) {
+    grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, 1fr);
+  }
+  .ial-questions > .ial-toolbar:has(> select) .ial-search {
+    grid-column: span 2;
+  }
+  .ial-questions > .ial-toolbar:has(> select) .ial-spacer {
+    display: none;
+  }
+}
+
 .ial-page .ial-panel > .ial-toolbar:first-child {
   padding-bottom: 11px;
   border-bottom: 1px solid var(--ia-line, #dedfeb);
@@ -231,6 +268,12 @@
 }
 .ial-page .ial-icon-button {
   padding: 4px;
+}
+@media (max-width: 768px), (pointer: coarse) {
+  .ial-page .ial-icon-button {
+    min-width: 44px;
+    min-height: 44px;
+  }
 }
 
 .ial-page .ial-list,
@@ -579,9 +622,6 @@
     gap: 8px;
     margin-bottom: 10px;
   }
-  .ial-page .ial-head h1 {
-    font-size: 21px;
-  }
   .ial-page .ial-panel {
     padding: 12px;
     border-radius: 12px;
@@ -875,6 +915,11 @@
 /* Library 6-card balanced 3x2 grid, CTA contrast, badges & waveform preview */
 .interview-app .ial-page .ial-head {
   flex-wrap: wrap;
+}
+
+.interview-app .ial-page .ial-head:has(> .ial-button) > div {
+  flex: 1 1 10rem;
+  min-width: 0;
 }
 
 .interview-app .ial-page .ial-head > .ial-button {
@@ -1225,7 +1270,7 @@
   max-width: 100%;
 }
 
-@media (max-width: 768px) {
+@media (max-width: 768px), (pointer: coarse) and (max-width: 1120px) and (max-height: 500px) {
   .interview-app button.cp-pod-speed-pill {
     flex: 1 1 calc(25% - 6px);
     min-width: 68px;
@@ -1382,6 +1427,15 @@
   padding-top: 4px;
 }
 
+.ial-page .ial-open.cp-note-editor {
+  scroll-margin-top: calc(64px + env(safe-area-inset-top, 0px));
+}
+
+.ial-page .cp-note-editor .ial-toolbar > button {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
 /* Dual-Tab Materials Switcher */
 .interview-app .cp-materials-tabs,
 .interview-app .cp-plan-view-toggle {
@@ -1394,8 +1448,25 @@
   background: var(--cp-bg-well);
 }
 
-.interview-app .cp-materials-tabs {
-  margin-bottom: 16px;
+.interview-app .ial-page .ial-head:has(.cp-materials-tabs) {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.interview-app .ial-page .ial-head > .cp-materials-tabs {
+  flex: 0 0 auto;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: 2px;
+  padding: 2px;
+}
+
+@media (max-width: 440px) {
+  .interview-app .cp-materials-tabs .cp-segment-tab {
+    padding-inline: clamp(6px, 2vw, 9px);
+  }
 }
 
 .interview-app .cp-segment-tab {
@@ -1425,60 +1496,105 @@
 }
 
 /* Long-Term Memory Section */
-.interview-app .cp-ltm-banner {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 12px;
-  padding: 12px 16px;
-  margin-bottom: 16px;
-  border-radius: var(--cp-radius-md);
-  border: 1px solid var(--cp-accent-border);
-  background: var(--cp-accent-tint);
-}
-
-.interview-app .cp-ltm-banner-text {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-  flex: 1 1 320px;
-}
-
-.interview-app .cp-ltm-banner-text strong {
-  font-size: 13px;
-  color: var(--cp-accent-text);
-}
-
-.interview-app .cp-ltm-banner-text span {
-  font-size: 12.5px;
-  color: var(--cp-text-secondary);
-}
-
 .interview-app .cp-ltm-banner-meta {
   display: flex;
+  margin-block: 2px 8px;
   align-items: center;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 0 8px;
 }
 
 .interview-app .cp-ltm-budget-pill {
-  padding: 4px 10px;
-  border-radius: var(--cp-radius-full);
-  font-size: 11.5px;
-  font-weight: 600;
-  background: var(--cp-bg-elevated);
-  color: var(--cp-text-primary);
-  border: 1px solid var(--cp-border-default);
+  margin-inline-end: auto;
+  font-size: .8125rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--cp-text-secondary);
 }
 
-.interview-app .cp-ltm-filter-row {
+.interview-app .ial-page .ial-back:has(+ .ial-head + .cp-ltm-banner-meta) {
+  float: inline-start;
+  margin-inline-end: clamp(6px, 2vw, 16px);
+}
+
+.interview-app .ial-page .ial-head:has(+ .cp-ltm-banner-meta) {
+  align-items: center;
+  min-height: 44px;
+  margin-bottom: 0;
+}
+
+.interview-app .ial-page .ial-head:has(+ .cp-ltm-banner-meta) > div {
+  flex-basis: auto;
+}
+
+.interview-app .cp-ltm-banner-meta + .ib-dream-card {
+  margin-bottom: 10px;
+}
+
+@media (min-width: 660px) and (max-height: 500px) {
+  .interview-app .ial-page:has(> .cp-ltm-banner-meta):not(:has(> .cp-ltm-banner-meta details[open])) {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) minmax(0, 1.45fr);
+    align-content: start;
+    align-items: center;
+    column-gap: 8px;
+  }
+  .interview-app .ial-page > .cp-ltm-banner-meta {
+    margin-block: 0;
+  }
+  .interview-app .ial-page > .cp-ltm-banner-meta ~ * {
+    grid-column: 1 / -1;
+  }
+}
+
+.interview-app .cp-ltm-filter-row,
+.interview-app .cp-ltm-filters {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: 8px;
+}
+
+.interview-app .cp-ltm-filter-row {
   margin-bottom: 14px;
+}
+
+@media (min-width: 641px) and (max-width: 1120px) {
+  .interview-app .cp-ltm-filters {
+    gap: 4px;
+  }
+  .interview-app .cp-ltm-filters .cp-filter-pill {
+    gap: 4px;
+    padding-inline: clamp(4px, 3vw - 16px, 12px);
+  }
+  .interview-app .cp-ltm-filter-row .ial-spacer {
+    display: none;
+  }
+  .interview-app .cp-ltm-filter-row .ial-search {
+    flex: 1 1 9rem;
+    max-width: 100%;
+  }
+}
+
+@media (max-width: 640px) {
+  .interview-app .cp-ltm-filters {
+    display: grid;
+    width: 100%;
+    gap: 4px;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .interview-app .cp-ltm-filters .cp-filter-pill {
+    padding-inline: 3px;
+    justify-content: center;
+    gap: 4px;
+    white-space: normal;
+    line-height: 1.3;
+  }
+  .interview-app .cp-ltm-filter-row .ial-spacer {
+    display: none;
+  }
+  .interview-app .cp-ltm-filter-row .ial-search {
+    width: 100%;
+  }
 }
 
 .interview-app .cp-filter-pill {
@@ -1662,8 +1778,8 @@
 .interview-app .cp-proj-url-box {
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  padding: 16px;
+  gap: 9px;
+  padding: clamp(10px, 2vw, 16px);
   border-radius: var(--cp-radius-md);
   border: 1px solid var(--cp-border-default);
   background: var(--cp-bg-well);
@@ -1677,20 +1793,16 @@
   flex-wrap: wrap;
 }
 
-.interview-app .cp-proj-hint-pill {
-  padding: 2px 8px;
-  border-radius: var(--cp-radius-full);
-  font-size: 11px;
-  font-weight: 600;
-  background: var(--cp-bg-elevated);
-  color: var(--cp-text-secondary);
-  border: 1px solid var(--cp-border-subtle);
-}
-
 .interview-app .cp-proj-box-desc {
   font-size: 12.5px;
   color: var(--cp-text-secondary);
   line-height: 1.5;
+}
+
+.interview-app .cp-proj-recovery {
+  margin: 4px 0 0;
+  font-size: 14px;
+  overflow-wrap: anywhere;
 }
 
 .interview-app .cp-proj-url-row {
@@ -1699,8 +1811,53 @@
   margin-top: auto;
 }
 
-.interview-app .cp-proj-url-row input {
+@media (max-width: 480px) {
+  .interview-app .cp-proj-url-row {
+    flex-direction: column;
+  }
+  .interview-app .cp-proj-url-row > * {
+    min-height: 44px;
+  }
+}
+
+.interview-app .cp-proj-url-row .ial-button {
+  flex: none;
+}
+
+.interview-app .cp-proj-paste-actions,
+.interview-app .cp-proj-paste-actions label {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+
+.interview-app .cp-proj-paste-actions label {
+  min-height: 44px;
+  font-size: .8125rem;
+  color: var(--cp-text-secondary);
+  cursor: pointer;
+}
+
+.interview-app .cp-proj-paste-actions input {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+}
+
+.interview-app .cp-proj-paste-text {
+  width: 100%;
+  line-height: 1.5;
+  resize: vertical;
+}
+
+.interview-app .cp-proj-url-row input,
+.interview-app .cp-proj-url-box select,
+.interview-app .cp-proj-paste-text {
+  font-family: inherit;
   flex: 1 1 auto;
+  max-width: 100%;
   min-width: 0;
   padding: 8px 11px;
   border-radius: var(--cp-radius-sm);
@@ -1827,6 +1984,111 @@
   color: var(--cp-text-secondary);
 }
 
+.interview-app .cp-proj-receipt {
+  margin: 0;
+  font-size: .78rem;
+  line-height: 1.5;
+}
+
+.ial-page .cp-proj-report {
+  --report-gap: clamp(12px, 2vw, 20px);
+  margin: 0 0 0 auto;
+  padding: 0;
+  border: 0;
+  width: min(100%, 46rem);
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  overflow: hidden;
+  background: var(--cp-surface-card);
+  color: var(--cp-text-primary);
+  font: inherit;
+}
+
+.ial-page .cp-proj-report::backdrop {
+  background: rgb(10 13 17 / 63%);
+}
+
+.ial-page .cp-proj-report-content {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: var(--report-gap);
+  height: 100%;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-inline: max(var(--report-gap), env(safe-area-inset-left)) max(var(--report-gap), env(safe-area-inset-right));
+  padding-bottom: max(var(--report-gap), env(safe-area-inset-bottom));
+  scroll-padding-top: 6rem;
+  font-size: var(--cp-reading-size, .875rem);
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.ial-page .cp-proj-report-content > * {
+  flex: none;
+  min-width: 0;
+}
+
+.ial-page .cp-proj-report-content > header {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--cp-surface-card);
+  border-bottom: 1px solid var(--cp-border-subtle);
+  padding-block: max(8px, env(safe-area-inset-top)) 8px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  font-size: .78rem;
+}
+
+.ial-page .cp-proj-report-content > header .ial-button {
+  flex: 0 0 44px;
+  height: 44px;
+}
+
+.ial-page .cp-proj-report h2,
+.ial-page .cp-proj-report h3 {
+  margin: 0;
+  font-size: var(--cp-section-title-size, 1rem);
+  line-height: 1.4;
+}
+
+.ial-page .cp-proj-report summary {
+  cursor: pointer;
+  padding-block: 10px;
+  min-height: 42px;
+}
+
+.ial-page .cp-proj-report details {
+  border-bottom: 1px solid var(--cp-border-subtle);
+}
+
+.ial-page .cp-proj-report details p {
+  margin-block: 0 8px;
+}
+
+.ial-page .cp-proj-report pre {
+  max-width: 100%;
+  overflow: auto;
+}
+
+.ial-page .cp-proj-report code {
+  font-size: .92em;
+  overflow-wrap: anywhere;
+}
+
+.ial-page .cp-proj-sources {
+  display: grid;
+  gap: 4px;
+  padding: 8px;
+  margin-bottom: 10px;
+  border-radius: 6px;
+  background: var(--cp-surface-recessed);
+}
+
 .interview-app .cp-proj-card-actions {
   display: flex;
   align-items: center;
@@ -1880,6 +2142,32 @@
   justify-content: space-between;
   gap: 12px;
   margin-bottom: 12px;
+}
+
+.interview-app .cp-async-import-panel {
+  scroll-margin-top: calc(64px + env(safe-area-inset-top, 0px));
+}
+.interview-app .cp-async-import-head > button,
+.interview-app .cp-import-picked > button {
+  flex: none;
+  white-space: nowrap;
+}
+.interview-app .cp-import-picked {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  overflow-wrap: anywhere;
+}
+.interview-app :is(.cp-curation-title-wrap, .cp-filtered-row-main, .cp-async-import-head > div) {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 640px) {
+  .interview-app .cp-curation-answer > summary {
+    min-height: 44px;
+    padding-block: 12px;
+  }
 }
 
 .interview-app .cp-curation-list {
@@ -2016,6 +2304,7 @@
 }
 
 .interview-app .cp-filtered-drawer-toggle {
+  min-height: 44px;
   width: 100%;
   display: flex;
   align-items: center;
@@ -2454,6 +2743,11 @@
   .interview-app .cp-lib-podcast-row {
     grid-template-columns: minmax(0, 1fr);
   }
+  .interview-app .cp-ltm-create-form select,
+  .interview-app .cp-ltm-filter-row .cp-filter-pill {
+    min-height: 44px;
+  }
+
   .interview-app .cp-ltm-list,
   .interview-app .cp-proj-ingest-grid,
   .interview-app .cp-proj-card-grid,
@@ -2499,36 +2793,38 @@
  * Pack 3B · Memory 2.0 Legacy Noise Cleanup & SUPERSEDE Trail
  * ============================================================================ */
 
-.cp-ltm-noise-banner {
-  display: grid;
-  gap: 10px;
-  padding: 14px 16px;
-  margin-bottom: 14px;
+.cp-ltm-noise-banner[open] {
+  flex-basis: 100%;
+  margin-top: 6px;
+  padding-inline: clamp(10px, 2vw, 16px);
   border-radius: var(--cp-radius-md);
-  background: var(--cp-status-partial-bg);
-  border: 1px solid var(--cp-status-partial-border);
+  background: var(--cp-bg-elevated);
+  border: 1px solid var(--cp-border-default);
 }
 
-.cp-ltm-noise-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 10px;
+.cp-ltm-noise-banner summary {
+  align-content: center;
+  min-height: 44px;
+  color: var(--cp-accent-text);
+  font-size: var(--cp-reading-size);
+  font-weight: 600;
+  cursor: pointer;
 }
 
-.cp-ltm-noise-head strong {
-  color: var(--cp-status-partial-fg);
-  font-size: 13px;
-}
-
-.cp-ltm-noise-head p {
-  margin: 2px 0 0;
-  font-size: 12px;
+.cp-ltm-noise-banner p {
+  margin: 0 0 8px;
+  font-size: .8125rem;
   color: var(--cp-text-secondary);
 }
 
+.cp-ltm-noise-banner > button {
+  margin-block: 10px;
+}
+
 .cp-ltm-noise-list {
+  max-height: min(40dvh, 24rem);
+  overflow: auto;
+  overflow-wrap: anywhere;
   list-style: none;
   margin: 0;
   padding: 0;
@@ -2546,12 +2842,6 @@
   background: var(--cp-bg-well);
   font-size: 12px;
   color: var(--cp-text-secondary);
-}
-
-.cp-ltm-noise-row code {
-  font-family: var(--cp-font-mono);
-  font-size: 11px;
-  color: var(--cp-status-gap-fg);
 }
 
 .cp-ltm-noise-row small {
@@ -2579,4 +2869,49 @@
   font-family: var(--cp-font-mono);
   font-size: 10.5px;
   font-weight: 600;
+}
+
+@media (min-width: 769px) {
+  .ial-page:has(> .ial-back) {
+    padding-top: 6px;
+  }
+
+  .ial-page .ial-head > div {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0 10px;
+    min-width: 0;
+  }
+
+  .ial-page .ial-head p {
+    font-size: .9375em;
+    line-height: 1.5;
+  }
+}
+
+@media (pointer: coarse), (max-width: 768px) {
+  .interview-app .ial-page :is(.ial-back, .ial-button, .cp-segment-tab, .cp-filter-pill, .ib-v5-btn),
+  .interview-app .ial-page .ial-toolbar > button {
+    min-height: 44px;
+    min-width: 44px;
+  }
+  .interview-app .ial-page :is(.ial-form, .ial-toolbar, .ial-version, .cp-proj-url-box, .ial-search) :is(input:not([type="checkbox"], [type="radio"]), select, textarea),
+  .interview-app .ial-page :is(.cp-kb-search-input, .ib-v5-input, .cp-ltm-create-form select) {
+    min-height: 44px;
+    max-width: 100%;
+    font-size: 1rem;
+  }
+  .interview-app .ial-page .ial-search {
+    min-width: 0;
+    min-height: 44px;
+  }
+  .interview-app .ial-page .cp-proj-recovery a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+  .interview-app .ial-page .ial-back {
+    margin-bottom: 0;
+  }
 }

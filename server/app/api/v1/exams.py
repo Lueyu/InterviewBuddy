@@ -39,15 +39,20 @@ from app.models import (
     SkillState,
     Workspace,
 )
-from app.domains.bank.practice import is_bank_practice_snapshot, is_private_library_question, is_shared_public_bank_allowed, visible_question_workspace_clause
+from app.domains.bank.practice import bank_list_question_clause, is_bank_practice_snapshot, is_private_library_question, is_shared_public_bank_allowed, visible_question_workspace_clause
 from app.domains.assessment.competency import recompute_skill_states
 from app.domains.bank.experienced_pack import catalog_questions, is_owned_question, load_catalog
 from app.platform.i18n.generation import with_output_language
-from app.domains.assessment.exams import InterviewExamConfig, answer_format, localized, select_interview_paper
+from app.domains.assessment.exams import (
+    CANONICAL_FORMATS, InterviewExamConfig, answer_format, live_paper_origin, localized, select_interview_paper,
+)
 from app.domains.learning.loop import complete_retest_for_exam
 from app.ai.llm.adapter import adapter as llm_adapter
 from app.ai.llm.adapter import prompt_messages
 from app.domains.learning.planner import plan_tasks_for_exam
+from app.domains.assessment.report_scores import (
+    Mark, restore_report_scores, score_diagnosis, score_totals, sort_scores, successful_orders,
+)
 from app.domains.assessment.retest_targets import load_retest_plan
 from app.domains.bank.selection import select_questions_for_exam
 from app.ai.telemetry.tracing import add_span, emit_event, finish_trace, start_trace
@@ -162,6 +167,27 @@ def _exam_history_query(ws: Workspace):
 
 
 def _exam_list_data(history: Sequence[Exam], counts: dict[str, int]) -> dict:
+    # Match the locked detail endpoint on read. Loading the list must not change rows.
+    now = dt.datetime.now(dt.timezone.utc)
+
+    def summary(e: Exam) -> dict:
+        deadline = _exam_deadline(e) if e.status == Exam.STATUS_ACTIVE and e.kind != Exam.KIND_VOICE_MOCK else None
+        return {
+            "id": e.id,
+            "title": e.title,
+            "kind": e.kind,
+            "experienced_bank_practice": _is_experienced_practice(e),
+            "status": Exam.STATUS_EXPIRED if deadline and now >= deadline else e.status,
+            "deadline_at": deadline.isoformat() if deadline else None,
+            "question_count": len(e.questions),
+            "score": e.score,
+            "created_at": e.created_at.isoformat(),
+            "started_at": e.started_at.isoformat() if e.started_at else None,
+            "completed_at": e.completed_at.isoformat() if e.completed_at else None,
+            **({"interview_agent": True, "origin_session_id": e.interview_config.get("origin_session_id")}
+               if e.interview_config else {}),
+        }
+
     return {
         "kinds": [
             {
@@ -173,23 +199,7 @@ def _exam_list_data(history: Sequence[Exam], counts: dict[str, int]) -> dict:
             }
             for kind, meta in EXAM_KINDS.items()
         ],
-        "history": [
-            {
-                "id": e.id,
-                "title": e.title,
-                "kind": e.kind,
-                "experienced_bank_practice": _is_experienced_practice(e),
-                "status": e.status,
-                "question_count": len(e.questions),
-                "score": e.score,
-                "created_at": e.created_at.isoformat(),
-                "started_at": e.started_at.isoformat() if e.started_at else None,
-                "completed_at": e.completed_at.isoformat() if e.completed_at else None,
-                **({"interview_agent": True, "origin_session_id": e.interview_config.get("origin_session_id")}
-                   if e.interview_config else {}),
-            }
-            for e in history
-        ],
+        "history": [summary(e) for e in history],
     }
 
 
@@ -220,6 +230,14 @@ async def issue_exam(
     ):
         raise HTTPException(422, localized("聊天组卷不能与其他选题参数混用。",
                                            "Interview Agent configuration cannot be combined with other selectors."))
+    # A report's focused retest is a timed bank assessment, not an adaptive
+    # diagnosis. Keep scheduled retests and explicit exclusions on their own selectors.
+    focus_skill = None
+    if (req.kind == Exam.KIND_FOCUSED and req.skill_key and not req.retest_task_id
+            and not req.exclude_question_ids and not req.question_ids and not req.experienced_bank
+            and req.project_generation_id is None and study_practice is None and interview_set is None):
+        focus_skill = req.skill_key
+        config = InterviewExamConfig(mode="test", source="bank", question_types=list(CANONICAL_FORMATS))
     effective_count = (
         sum(config.question_mix.values())
         if config and config.question_mix
@@ -234,6 +252,8 @@ async def issue_exam(
         {**config.model_dump(), "question_count": effective_count, "duration_minutes": effective_duration}
         if config else None
     )
+    if focus_skill and config_snapshot is not None:
+        config_snapshot["focus_skill_key"] = focus_skill
     if req.experienced_bank and (
         req.kind != Exam.KIND_BANK or not req.question_ids or req.retest_task_id is not None
         or req.project_generation_id is not None or interview_set is not None or study_practice is not None
@@ -391,18 +411,22 @@ async def issue_exam(
                 selected.append(q)
                 seen.add(root.id)
     source_project = None
+    bank_ids: set[int] = set()
     if preselected_live_questions is not None:
-        # Attach pre-generated AI live questions (and any seamless bank-backfill questions)
-        # inside the short persistence transaction.
+        # Generated rows are transient until this flush. Capture bank membership first,
+        # even when a reused bank item was originally created by a previous AI run.
+        bank_ids = {q.id for q in preselected_live_questions if q.id is not None}
+        bank_rows = {}
+        if bank_ids:
+            bank_rows = {q.id: q for q in (await session.scalars(
+                select(Question).where(Question.id.in_(bank_ids), bank_list_question_clause(ws.id))
+            )).all()}
+            if set(bank_rows) != bank_ids:
+                raise HTTPException(409, localized_message("errors.the_question_s_source_record_is_unavailable"))
         attached: list[Question] = []
         for q in preselected_live_questions:
             if q.id is not None:
-                existing_q = await session.get(Question, q.id)
-                if existing_q is not None:
-                    if existing_q.skill_id is not None and existing_q.skill is None:
-                        existing_q.skill = await session.get(Skill, existing_q.skill_id)
-                    attached.append(existing_q)
-                    continue
+                q = bank_rows[q.id]
             if q.skill_id is not None and q.skill is None:
                 q.skill = await session.get(Skill, q.skill_id)
             elif q.skill is not None and q.skill not in session:
@@ -412,7 +436,9 @@ async def issue_exam(
         await session.flush()
         selected = attached
     elif config:
-        selected, source_project = await select_interview_paper(session, ws.id, config, effective_count)
+        selected, source_project = await select_interview_paper(
+            session, ws.id, config, effective_count, focus_skill_key=focus_skill,
+        )
     bank_practice = experienced_practice or private_practice or bool(config and config.mode == "practice")
     meta = EXAM_KINDS[req.kind]
 
@@ -430,9 +456,15 @@ async def issue_exam(
     )
     if config:
         topic_suffix = f" · {config.topic.strip()}" if config.topic.strip() else ""
-        live_suffix = localized(" (AI 实时出卷)", " (AI Live)") if config.source == "ai_live" else ""
+        live_suffix = ""
+        if config.source == "ai_live":
+            name, origin_detail = live_paper_origin(len(selected) - len(bank_ids), len(bank_ids))
+            live_suffix = f" ({name})"
         base_title = localized("模拟考试", "Mock exam") if config.mode == "test" else localized("限时练习", "Timed practice")
-        exam.title = f"{base_title}{topic_suffix}{live_suffix}"[:200]
+        if focus_skill:
+            base_title = localized("定向微复测", "Focused retest")
+            topic_suffix = f" · {selected[0].skill.name}"
+        exam.title = f"{base_title}{live_suffix}{topic_suffix}"[:200]
     session.add(exam)
     await session.flush()
 
@@ -509,11 +541,9 @@ async def issue_exam(
         reason += " " + scope
     if config:
         if config.source == "ai_live":
-            reason = (
-                localized("AI 实时出卷（练习模式，成绩仅用于回顾）。", "AI Live Exam (practice mode, results are for review).")
-                if bank_practice
-                else localized("AI 实时出卷并经严格 Schema 与 Rubric 校验，独立作答结果计入能力画像。",
-                               "AI Live Exam validated with strict schema and rubric checks; independent answers inform competency profile.")
+            reason = origin_detail + (
+                localized("。练习评分仅用于回顾。", ". Practice scores are for review.")
+                if bank_practice else localized("。独立作答结果用于评估能力。", ". Independent answers inform skill estimates.")
             )
         else:
             reason = (localized("练习评分仅用于回顾。", "Practice scores are for review.")
@@ -521,8 +551,7 @@ async def issue_exam(
                                                       "The paper uses unseen questions that match your settings."))
         for question, snapshot in zip(questions, snapshots, strict=True):
             snapshot["answer_format"] = answer_format(question)
-            if config.source == "ai_live":
-                snapshot["ai_live"] = True
+            snapshot["ai_live"] = config.source == "ai_live" and question.id not in bank_ids
             if config.interview_set_id:
                 snapshot["interview_reference"] = {
                     "set_id": config.interview_set_id,
@@ -531,6 +560,9 @@ async def issue_exam(
                 }
             snapshot["question_version"] = digest({key: value for key, value in snapshot.items()
                                                    if key != "question_version"})
+        if any(q.skill_id is None for q in questions) and not bank_practice:
+            reason += localized("未归属能力域的题目保留得分，不计入单项能力。",
+                                "Unassigned questions count toward the paper but not a specific skill.")
     add_span(session, trace, "select_questions", int((time.perf_counter() - t0) * 1000), detail={"count": len(questions), "reason": reason})
     await finish_trace(session, trace, "SUCCESS", int((time.perf_counter() - t0) * 1000))
     exam.selection_reason = reason
@@ -612,12 +644,12 @@ def _assessment_question(eq: ExamQuestion):
         code_language=snap.get("code_language") or gen_meta.get("code_language"),
         starter_code=snap.get("starter_code") or gen_meta.get("starter_code"),
         blanks_count=len(rubric.get("blanks") or []) if snap.get("qtype", q.qtype) == "fill_blank" else 0,
-        ai_live=bool(snap.get("ai_live") or gen_meta.get("source") == "ai_live"),
+        ai_live=bool(snap.get("ai_live", gen_meta.get("source") == "ai_live")),
         answer_html=snap.get("answer_html", q.answer_html),
         skill_id=snap.get("skill_id", q.skill_id),
         skill=SimpleNamespace(
-            key=snap.get("skill_key", skill.key if skill else "general"),
-            name=snap.get("skill_name", skill.name if skill else "综合"),
+            key=snap.get("skill_key", skill.key if skill else None) or "",
+            name=snap.get("skill_name", skill.name if skill else None) or localized("未归属能力域", "No skill assigned"),
         ),
         difficulty=snap.get("difficulty", q.difficulty),
     )
@@ -933,6 +965,16 @@ async def _get_own_exam(session: AsyncSession, ws: Workspace, exam_id: int, *, l
     return exam
 
 
+def _delivered_source(exam: Exam, items=None) -> str | None:
+    source = (exam.interview_config or {}).get("source")
+    questions = exam.questions if items is None else items
+    if source == "ai_live" and questions and all(
+        (eq.frozen_snapshot or eq.creation_snapshot or {}).get("ai_live") is False for eq in questions
+    ):
+        return "bank"
+    return source
+
+
 async def _exam_detail(session: AsyncSession, ws: Workspace, exam_id: int) -> dict:
     # Expiration mutates state: serialize with submit, then refresh any stale
     # ACTIVE identity-map value before deciding whether the exam is overdue.
@@ -955,7 +997,7 @@ async def _exam_detail(session: AsyncSession, ws: Workspace, exam_id: int) -> di
         "server_now": dt.datetime.now(dt.timezone.utc).isoformat(),
         "origin_session_id": (exam.interview_config or {}).get("origin_session_id"),
         "interview_agent": bool(exam.interview_config),
-        "source": (exam.interview_config or {}).get("source"),
+        "source": _delivered_source(exam),
         "questions": [
             {
                 "order_no": eq.order_no,
@@ -998,89 +1040,35 @@ def _strip_html(text: str | None, limit: int = 800) -> str:
     return plain[:limit] + ("…" if len(plain) > limit else "")
 
 
-def _skill_breakdown(eqs: list[ExamQuestion]) -> list[dict]:
-    """按能力域聚合本次考试各题得分, 薄弱的排前面。"""
+def _skill_breakdown(eqs: list[ExamQuestion], *, succeeded: set[int] | None = None) -> list[dict]:
+    """只用同一轮已确认的原始分数分档，未完成的能力域排在最前。"""
     groups: dict[str, dict] = {}
     for eq in eqs:
         q = _assessment_question(eq)
-        key = q.skill.key if q.skill else "general"
-        name = q.skill.name if q.skill else "综合"
-        a = eq.answer
-        pts = a.points if a is not None and a.points is not None else 0.0
-        mp = (q.rubric or {}).get("max_points", 5.0)
-        g = groups.setdefault(key, {
-            "skill_key": key, "skill_name": name, "q_count": 0,
-            "earned": 0.0, "max": 0.0, "scoring_complete": True,
-            "verdicts": {"CORRECT": 0, "PARTIAL": 0, "WRONG": 0},
-            "order_nos": [],
+        key = q.skill.key
+        group = groups.setdefault(key, {
+            "skill_key": key, "skill_name": q.skill.name, "order_nos": [], "marks": [],
         })
-        g["q_count"] += 1
-        g["earned"] += pts
-        if a is None or a.points is None:
-            g["scoring_complete"] = False
-        g["max"] += mp
-        if a is not None and a.verdict in g["verdicts"]:
-            g["verdicts"][a.verdict] += 1
-        g["order_nos"].append(eq.order_no)
-    out = []
-    for g in groups.values():
-        g["earned"] = round(g["earned"], 1) if g["scoring_complete"] else None
-        g["max"] = round(g["max"], 1)
-        g["ratio"] = (round(g["earned"] / g["max"], 2) if g["max"] else 0.0) if g["scoring_complete"] else None
-        out.append(g)
-    out.sort(key=lambda x: x["ratio"] if x["ratio"] is not None else -1)
+        group["order_nos"].append(eq.order_no)
+        answer = eq.answer
+        if succeeded is not None and eq.order_no not in succeeded:
+            answer = None
+        if answer and (answer.feedback or {}).get("error"):
+            answer = None
+        group["marks"].append(Mark(answer.points if answer else None, (q.rubric or {}).get("max_points", 5),
+                                   answer.verdict if answer else None))
+
+    out = list(groups.values())
+    for group in out:
+        group["q_count"] = len(group["order_nos"])
+        group.update(score_totals(group.pop("marks")))
+    sort_scores(out)
     return out
 
 
 def _overall_diagnosis(breakdown: list[dict], exam: Exam, states_map: dict[str, SkillState]) -> dict:
-    """确定性诊断结论(无 LLM 也成立): 覆盖域/强项/薄弱/优先行动。"""
-    assessed = [g for g in breakdown if g["ratio"] is not None]
-    strong = [g for g in assessed if g["ratio"] >= 0.8]
-    mid = [g for g in assessed if 0.6 <= g["ratio"] < 0.8]
-    weak = [g for g in assessed if g["ratio"] < 0.6]
-    weakest = weak[0] if weak else (mid[0] if mid else (assessed[0] if assessed else None))
-
-    parts: list[str] = []
-    if breakdown:
-        parts.append(f"本次诊断覆盖了 {len(breakdown)} 个能力域：{'、'.join(g['skill_name'] for g in breakdown)}。")
-    if strong:
-        parts.append(f"本次题目中，{'、'.join(g['skill_name'] for g in strong)} 得分率较高。")
-    if mid:
-        parts.append(f"本次题目中，{'、'.join(g['skill_name'] for g in mid)} 仍有缺失评分项。")
-    if weak:
-        parts.append(f"本次题目中，{'、'.join(g['skill_name'] for g in weak)} 得分率较低，需针对缺失评分项练习。")
-    else:
-        parts.append("这些结果仅描述本次作答；整体能力需要多道独立题目的有效证据。")
-    if any(not states_map.get(g["skill_key"]) or states_map[g["skill_key"]].estimated_level is None for g in breakdown):
-        parts.append("独立证据不足的能力域仍为 UNKNOWN，不把单题分数视为整个能力域水平。")
-
-    priority: dict | None = None
-    if weakest is not None:
-        st = states_map.get(weakest["skill_key"])
-        cur = st.estimated_level if st else None
-        status = st.status if st else "UNKNOWN"
-        priority = {
-            "skill_key": weakest["skill_key"],
-            "skill_name": weakest["skill_name"],
-            "ratio": weakest["ratio"],
-            "current_level": cur,
-            "status": status,
-            "advice": (
-                (f"优先补「{weakest['skill_name']}」：" if weakest['ratio'] < 1 else
-                 f"继续验证「{weakest['skill_name']}」：本次没有记录缺失评分项。")
-                + f"本次得分率 {int(weakest['ratio'] * 100)}%，"
-                + (f"当前启发式估计 {cur:.1f}/5（{status}）。" if cur is not None else "整体能力仍未知；当前观察已记录，需更多独立题目验证。")
-                + (" 已关联本次缺失评分项的学习任务。" if (exam.summary or {}).get("learning_tasks") else "")
-            ),
-        }
-
-    return {
-        "conclusion": "".join(parts),
-        "strong": [g["skill_name"] for g in strong],
-        "mid": [g["skill_name"] for g in mid],
-        "weak": [g["skill_name"] for g in weak],
-        "priority": priority,
-    }
+    estimates = {key: (state.estimated_level, state.status) for key, state in states_map.items()}
+    return score_diagnosis(breakdown, estimates, has_tasks=bool((exam.summary or {}).get("learning_tasks")))
 
 
 async def _states_map(session: AsyncSession, ws: Workspace, breakdown: list[dict]) -> dict[str, SkillState]:
@@ -1168,9 +1156,11 @@ async def exam_report_deep(
     lines.append("能力域统计（得分率升序）：")
     for g in breakdown:
         st = states_map.get(g["skill_key"])
-        cur = f"当前估计 {st.estimated_level:.1f}/5 · {st.status}" if st and st.estimated_level is not None else "当前 UNKNOWN"
+        cur = f"当前估计 {st.estimated_level:.1f}/5" if st and st.estimated_level is not None else "当前证据不足"
         v = g["verdicts"]
-        lines.append(f"- {g['skill_name']}：{g['earned']}/{g['max']}（{int(g['ratio'] * 100)}%），题号 {g['order_nos']}，判定 ✓{v['CORRECT']} △{v['PARTIAL']} ✗{v['WRONG']}，{cur}")
+        score = (f"{g['earned']}/{g['max']}（{g['percentage']:g}%）"
+                 if g["percentage"] is not None else "未评分")
+        lines.append(f"- {g['skill_name']}：{score}，题号 {g['order_nos']}，判定 ✓{v['CORRECT']} △{v['PARTIAL']} ✗{v['WRONG']}，{cur}")
     lines.append("")
     q_material: dict[int, str] = {}
     for eq in exam.questions:
@@ -1319,21 +1309,23 @@ async def _exam_report(session: AsyncSession, ws: Workspace, exam_id: int) -> di
         expect = {str(eq.order_no) for eq in exam.questions}
         per_q = _sanitize_pq(deep.get("per_question"), expect)
         deep = {**deep, "per_question": per_q, "coverage": _deep_coverage(expect, per_q)}
-    if exam.status=='COMPLETED' and getattr(exam,'active_scoring_run_id',None):
+    if exam.status == Exam.STATUS_COMPLETED and exam.active_scoring_run_id:
         from app.models import ScoringRun
-        stored=await session.get(ScoringRun,exam.active_scoring_run_id)
-        if stored and stored.workspace_id==ws.id and stored.status=='COMPLETED' and stored.report:
-            result=deepcopy(stored.report)
-            if deep:result.update(diagnosis_deep=deep,has_deep=True)
+        stored = await session.get(ScoringRun, exam.active_scoring_run_id)
+        if (stored and stored.workspace_id == ws.id and stored.exam_id == exam.id
+                and stored.status == 'COMPLETED' and stored.report):
+            result = deepcopy(stored.report)
+            restore_report_scores(result)
+            if deep:
+                result.update(diagnosis_deep=deep, has_deep=True)
             return result
     if exam.status not in (Exam.STATUS_COMPLETED, Exam.STATUS_SCORING_FAILED,'SCORING','SCORING_RETRY_WAIT','NEEDS_REVIEW','FROZEN'):
         raise HTTPException(status_code=409, detail="exam not completed yet")
     degraded = exam.status != Exam.STATUS_COMPLETED
     from app.domains.assessment.jobs import view as scoring_view
-    scoring_task=await scoring_view(session,exam.active_scoring_run_id)
-    succeeded = {step["order_no"] for step in (scoring_task or {}).get("questions", [])
-                 if step["status"] == "SUCCEEDED"}
-    breakdown = _skill_breakdown(exam.questions)
+    scoring_task = await scoring_view(session, exam.active_scoring_run_id)
+    succeeded = successful_orders(scoring_task)
+    breakdown = _skill_breakdown(exam.questions, succeeded=succeeded if scoring_task or degraded else None)
     states_map = await _states_map(session, ws, breakdown)
     experienced_practice = _is_experienced_practice(exam)
     return {
@@ -1387,7 +1379,7 @@ async def _exam_report(session: AsyncSession, ws: Workspace, exam_id: int) -> di
                     for b in (q.rubric.get("blanks") or [])
                 ] if q.qtype == "fill_blank" and not degraded else None,
                 "provenance": {
-                    "source": (exam.interview_config or {}).get("source"),
+                    "source": _delivered_source(exam, [eq]),
                     "ai_live": q.ai_live,
                     "question_version": (eq.frozen_snapshot or {}).get("question_version"),
                     "answer_revision": (eq.frozen_snapshot or {}).get("answer_revision"),
@@ -1408,10 +1400,10 @@ async def _exam_report(session: AsyncSession, ws: Workspace, exam_id: int) -> di
                         "choice_index": _submitted_answer(eq).get("choice_index"),
                         "text_answer": _submitted_answer(eq).get("text_answer"),
                         "structured_answer": _submitted_answer(eq).get("structured_answer"),
-                        "points": eq.answer.points,
+                        "points": eq.answer.points if not degraded or eq.order_no in succeeded else None,
                         "max_points": eq.answer.max_points,
-                        "verdict": eq.answer.verdict,
-                        "judge_version": eq.answer.judge_version,
+                        "verdict": eq.answer.verdict if not degraded or eq.order_no in succeeded else None,
+                        "judge_version": eq.answer.judge_version if not degraded or eq.order_no in succeeded else None,
                         "feedback": _interim_feedback(eq, succeeded) if degraded else eq.answer.feedback,
                         "evidence_refs": None if degraded else eq.answer.evidence_refs,
                     }

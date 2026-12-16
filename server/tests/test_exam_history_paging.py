@@ -98,3 +98,21 @@ async def test_exam_history_pages_and_legacy_resume(db_session, test_workspace, 
 
 
 pytestmark = pytest.mark.usefixtures("enrolled_default_owner")
+
+
+def test_exam_lists_use_the_written_deadline_without_mutating_legacy_or_voice_rows():
+    now = dt.datetime.now(dt.timezone.utc)
+    rows = [
+        Exam(id=i, workspace_id=1, title="Exam", kind=kind, status="ACTIVE", created_at=now,
+             started_at=now - dt.timedelta(minutes=age), duration_minutes=10, interview_config=config)
+        for i, (kind, age, config) in enumerate([
+            ("bank_exam", 11, {"mode": "test"}), ("bank_exam", 8, {"mode": "test"}),
+            ("diagnosis", 11, None), ("voice_mock", 20, None),
+        ], start=1)
+    ]
+    data = exams._exam_list_data(rows, {})
+    assert [row["status"] for row in data["history"]] == ["EXPIRED", "ACTIVE", "ACTIVE", "ACTIVE"]
+    assert data["history"][1]["deadline_at"] == exams._exam_deadline(rows[1]).isoformat()
+    assert data["history"][3]["deadline_at"] is None
+    assert set(data) == {"history", "kinds"}
+    assert all(row.status == "ACTIVE" for row in rows), "only the locked lifecycle writes expiration"

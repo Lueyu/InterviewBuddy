@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
+import { api } from "../src/api/client.ts";
 import { createElement as h } from "react";
 import { act, create } from "react-test-renderer";
 import { createMemoryRouter, RouterProvider } from "react-router-dom";
@@ -281,6 +282,11 @@ test("Minimal Chat Workspace streams inline AI Live Exam, handles concurrent cha
       progress_pct: 100,
       result_exam_id: 88,
       result_url: "/exam/88",
+      title: "AI 与题库组卷 · RAG 与 Agent",
+      stages: [
+        { key: "generating", label: "生成试题", status: "done", detail: "AI 生成 4 题，已审核题库补齐 2 题" },
+        { key: "repairing", label: "自动补题", status: "done", detail: "题库补题可能与指定主题或题型不同" },
+      ],
       can_cancel: false,
     });
     currentTasks = [completedSnap];
@@ -297,6 +303,10 @@ test("Minimal Chat Workspace streams inline AI Live Exam, handles concurrent cha
     const readyCard = view.root.findByProps({ "data-testid": "inline-exam-task-ready" });
     const startLink = readyCard.findByType("a");
     assert.equal(startLink.props.href, "/exam/88");
+    assert.match(textContent(readyCard), /已审核题库补齐 2 题/);
+    assert.match(textContent(readyCard), /题型不同/);
+    assert.match(textContent(readyCard), /已开始计时/);
+    assert.doesNotMatch(textContent(readyCard), /立即开考|Schema|Rubric/);
   } finally {
     sse.close();
     if (view) await act(async () => view.unmount());
@@ -455,7 +465,12 @@ test("Task & Message Center Drawer displays 3-slot concurrency, 2nd-level task d
     },
   });
 
-  const mockTasks = [failedTask];
+  const importTask = makeTaskSnapshot({
+    id: "task_import_5", kind: "import_interview_notes", title: "北海复盘", status: "failed",
+    stage: "failed", can_cancel: false, can_retry: false, can_fallback_bank: false,
+    error_detail: { code: "CURATION_FAILED", message: "请重新提交材料" },
+  });
+  const mockTasks = [failedTask, importTask];
   globalThis.fetch = async (url, options = {}) => {
     const u = new URL(String(url), "http://localhost");
     const method = (options.method || "GET").toUpperCase();
@@ -515,6 +530,10 @@ test("Task & Message Center Drawer displays 3-slot concurrency, 2nd-level task d
     });
     const drawer = view.root.findByProps({ "data-testid": "task-center-drawer" });
     assert.match(textContent(drawer.findByProps({ "data-testid": "task-center-concurrency" })), /2 \/ 3/);
+
+    const importCard = drawer.findByProps({ "data-testid": "task-center-card-task_import_5" });
+    assert.match(textContent(importCard), /面经导入/);
+    assert.doesNotMatch(textContent(importCard), /AI 实时出卷|CURATION_FAILED|自动补题|重新生成/);
 
     // Drill down into 2nd-level Task Detail view
     const inspectBtn = drawer.findAllByType("button").find((b) => /查看详情/.test(textContent(b)));
@@ -743,7 +762,11 @@ test("Retry replaces failed inline card, dismiss deletes task, and Clear persist
   }
 });
 
-test("Composer inner textarea is borderless/transparent, auto-grows cleanly, and enables vertical scrolling only past max height", async () => {
+test("Composer inner textarea is borderless/transparent, auto-grows cleanly, and enables vertical scrolling only past max height", async (t) => {
+  t.mock.method(api, "get", async (path) => {
+    if (path === "/settings/models") return { models: [], default_model_id: null };
+    throw new Error("Unexpected composer request");
+  });
   const env = setupBrowserGlobals();
   const prevGetComputedStyle = globalThis.window.getComputedStyle;
   globalThis.window.getComputedStyle = () => ({
@@ -819,4 +842,29 @@ test("Composer inner textarea is borderless/transparent, auto-grows cleanly, and
     if (view) act(() => view.unmount());
     env.cleanup();
   }
+});
+
+test("A repeated prompt does not crowd out the first mobile reply or any of the four actions", async () => {
+  const { ChatSessionHeader } = await import("../src/interview/chat/ChatSessionHeader.tsx");
+  const first = "请解释   事务隔离性。\n举例。" + "具体说明".repeat(30);
+  const called = [];
+  const props = {
+    mobile: true, english: false, firstPrompt: first,
+    title: first.replace(/\s+/g, " ").slice(0, 80),
+    onIntake: () => called.push("intake"), onPodcast: () => called.push("podcast"),
+    onDebrief: () => called.push("debrief"), onVoice: () => called.push("voice"),
+  };
+  let view;
+  await act(async () => { view = create(h(ChatSessionHeader, props)); });
+  const heading = () => view.root.findByType("h1");
+  assert.equal(heading().props.className, "cp-sr-only");
+  assert.equal(textContent(heading()), props.title);
+  for (const btn of view.root.findAllByType("button")) btn.props.onClick();
+  assert.deepEqual(called, ["intake", "podcast", "debrief", "voice"]);
+  for (const next of [{ title: "请解释" }, { firstPrompt: "" }, { mobile: false }, { title: "自定义复盘" }]) {
+    await act(async () => { view.update(h(ChatSessionHeader, { ...props, ...next })); });
+    assert.notEqual(heading().props.className, "cp-sr-only");
+    assert.equal(view.root.findAllByType("button").length, 4);
+  }
+  await act(async () => { view.unmount(); });
 });

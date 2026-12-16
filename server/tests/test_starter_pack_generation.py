@@ -9,7 +9,7 @@ from __future__ import annotations
 import httpx
 import pytest
 pytestmark = pytest.mark.usefixtures("self_hosted_source_runtime")
-from sqlalchemy import delete, select
+from sqlalchemy import delete, select, update
 
 from types import SimpleNamespace
 
@@ -97,9 +97,12 @@ async def test_starter_pack_gracefully_degrades_when_llm_unconfigured_and_genera
         await db_session.commit()
 
         captured_prompts: list[str] = []
+        limits = []
+        faulty = None
 
         async def fake_complete_structured(self, messages, schema_cls, **kwargs):
             captured_prompts.append(str(messages))
+            limits.append(kwargs["cfg"].get("output_limit"))
             paper = LiveExamPaperSchema(
                 questions=[
                     LiveExamQuestionSchema(
@@ -157,6 +160,21 @@ async def test_starter_pack_gracefully_degrades_when_llm_unconfigured_and_genera
                     ),
                 ]
             )
+            data = paper.model_dump()
+            assert "focus_domain" in str(schema_cls.model_json_schema())
+            data["questions"][0]["focus_domain"] = "指标体系与 A/B 实验"
+            data["questions"][1]["focus_domain"] = "不存在的方向"
+            data["questions"][2]["focus_domain"] = "商业模式与增长漏斗"
+            if faulty == "duplicate":
+                data["questions"][-1]["title"] = "  " + data["questions"][0]["title"]
+            if faulty == "short":
+                data["questions"].pop()
+            if faulty == "rubric":
+                data["questions"][1]["answer_indices"] = [89, 90]
+            if faulty == "changed":
+                await db_session.execute(update(Workspace).where(Workspace.id == ws_id).values(target_role="检索工程师"))
+                await db_session.commit()
+            paper = schema_cls.model_validate(data)
             return SimpleNamespace(ok=True, parsed=paper, raw_text="{}", attempts=1, repairs_applied=())
 
         from app.ai.llm.adapter import AgentAdapter
@@ -190,6 +208,21 @@ async def test_starter_pack_gracefully_degrades_when_llm_unconfigured_and_genera
         assert gen_cached.status_code == 200
         assert gen_cached.json()["generated_count"] == 4
         assert len(captured_prompts) == 1
+        assert limits == [8192]
+        # Incorrect order, missing or unknown domains may never manufacture mastery.
+        assert [q.generation_meta.get("focus_domain") for q in sorted(q_rows, key=lambda q: q.id)] == [
+            "指标体系与 A/B 实验", "", "商业模式与增长漏斗", "",
+        ]
+        assert body["items"][1]["skill_name"] == "未归属能力域"
+        assert sorted(bool(q.skill_id) for q in q_rows) == [False, False, True, True]
+        for faulty in ("short", "duplicate", "rubric", "changed"):
+            bad = await c.post(
+                "/api/v1/onboarding/starter-pack/generate",
+                headers={"X-Workspace": ws_slug},
+                json={"count": 4, "force": True},
+            )
+            assert bad.status_code == (409 if faulty == "changed" else 502)
+            assert len((await db_session.scalars(select(Question).where(Question.workspace_id == ws_id))).all()) == 4
 
     await db_session.execute(delete(Question).where(Question.workspace_id == ws_id))
     await db_session.execute(

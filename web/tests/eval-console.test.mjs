@@ -160,6 +160,9 @@ test('feedback.ts helpers and MessageFeedbackBar / FeedbackDialog capture full s
   installBrowserEnv({ pathname: '/chat/88', search: '?mode=rag', width: 390, height: 844 });
   setLastActiveTraceId('trace-abc-999');
   assert.equal(getLastActiveTraceId(), 'trace-abc-999');
+  window.location.pathname = '/chat/89';
+  assert.equal(getLastActiveTraceId(), null, 'another route cannot inherit this reply trace');
+  window.location.pathname = '/chat/88';
   assert.equal(currentFeedbackRoute(), '/chat/88?mode=rag');
   assert.equal(currentFeedbackViewport(), '390x844');
   assert.equal(parseSessionIdFromRoute('/chat/88?mode=rag'), 88);
@@ -223,6 +226,7 @@ test('feedback.ts helpers and MessageFeedbackBar / FeedbackDialog capture full s
 
   const badge = renderer.root.findByProps({ 'data-testid': 'msg-feedback-snapshot-badge-701' });
   assert.ok(badge);
+  assert.doesNotMatch(badge.children.join(''), /otel-trace/);
 
   const reasonBtn = renderer.root.find((el) => el.type === 'button' && el.children?.some?.((c) => c === '不知道我的上下文'));
   await act(async () => {
@@ -268,6 +272,9 @@ test('feedback.ts helpers and MessageFeedbackBar / FeedbackDialog capture full s
 
   assert.equal(sendCalls.length, 1);
   assert.equal(sendCalls[0].message, 'Global snapshot note');
+  // Replaying a successful inbox submission returns only { status: 'sent' }.
+  const confirmation = dlgRenderer.root.find(el => el.type === 'p' && el.props.role === 'status');
+  assert.doesNotMatch(confirmation.children.join(''), /邮件|mail server|改进池|improvement queue/i);
   assert.ok(!('route' in sendCalls[0]), 'product-feedback contract must remain strictly {submission_id, message}');
   const globalSnap = posted.find((p) => p.url.endsWith('/feedback/snapshot') && p.body.source_kind === 'global_feedback' && p.body.note === 'Global snapshot note');
   assert.ok(globalSnap, 'Expected companion global_feedback snapshot');
@@ -655,7 +662,7 @@ test('DevTelemetryPage renders 5th eval tab and EvalConsoleTab handles redlines,
   const pinboard = renderer.root.findByProps({ 'data-testid': 'eval-redline-pinboard' });
   assert.ok(pinboard);
   const advisoryBadge = renderer.root.findByProps({ 'data-testid': 'eval-judge-advisory-badge' });
-  assert.ok(String(advisoryBadge.children.join('')).includes('Advisory'));
+  assert.ok(String(advisoryBadge.children.join('')).includes('需要人工复核'));
   const promotedBadge = renderer.root.findByProps({ 'data-testid': 'eval-promoted-badge-EV-01' });
   assert.ok(promotedBadge);
 
@@ -678,7 +685,11 @@ test('DevTelemetryPage renders 5th eval tab and EvalConsoleTab handles redlines,
 
   // Submit 3-minute human arbitration and confirm Advisory clears when kappa >= 0.70
   const calCard = renderer.root.findByProps({ 'data-testid': 'eval-cal-item-901' });
-  const arbitrateBtn = calCard.find((el) => el.type === 'button' && el.children?.some?.((c) => c === 'REDLINE_FAIL'));
+  const beforeReview = collectText(calCard);
+  assert.match(beforeReview, /Explain fencing token/);
+  assert.match(beforeReview, /See \[KB-99\]/);
+  assert.doesNotMatch(beforeReview, /deepseek-v4-flash|Cited \[KB-99\]|REDLINE_FAIL/);
+  const arbitrateBtn = calCard.find((el) => el.type === 'button' && el.children?.includes('触碰红线'));
   await act(async () => {
     arbitrateBtn.props.onClick();
   });
@@ -690,8 +701,11 @@ test('DevTelemetryPage renders 5th eval tab and EvalConsoleTab handles redlines,
 
   const calCall = apiCalls.find((c) => c.u.includes('/ops/eval/calibration'));
   assert.ok(calCall);
+  const afterReview = collectText(renderer.root.findByProps({ 'data-testid': 'eval-cal-item-901' }));
+  assert.match(afterReview, /Cited \[KB-99\]/);
+  assert.match(afterReview, /评委判定为触碰红线/);
   const updatedBadge = renderer.root.findByProps({ 'data-testid': 'eval-judge-advisory-badge' });
-  assert.ok(String(updatedBadge.children.join('')).includes('CALIBRATED'));
+  assert.ok(String(updatedBadge.children.join('')).includes('已校准'));
 
   await act(async () => {
     renderer.unmount();
@@ -1020,32 +1034,18 @@ test('EvalConsoleTab defaults baseline to eval-ecs-full-20261208 and renders KPI
   });
 });
 
-test('devTelemetry.css mobile media query wraps nav tabs and constrains widths for 390px viewport', () => {
-  const css = fs.readFileSync(
-    new URL('../src/interview/dev/devTelemetry.css', import.meta.url),
-    'utf8',
-  );
-  const mobileBlocks = [];
-  const re = /@media\s*\(max-width:\s*768px\)\s*\{/g;
-  let match;
-  while ((match = re.exec(css)) !== null) {
-    let depth = 1;
-    let idx = match.index + match[0].length;
-    while (idx < css.length && depth > 0) {
-      if (css[idx] === '{') depth += 1;
-      else if (css[idx] === '}') depth -= 1;
-      idx += 1;
-    }
-    mobileBlocks.push(css.slice(match.index, idx));
-  }
-  const combinedMobileCss = mobileBlocks.join('\n');
-  assert.ok(combinedMobileCss.length > 0, 'Expected @media (max-width: 768px) block');
-  assert.ok(!combinedMobileCss.includes('overflow-x: auto;\n    scrollbar-width: none'), 'nav-tabs must not horizontally scroll on <=768px');
-  assert.match(combinedMobileCss, /\.cp-dev-nav-tabs\s*\{[^}]*flex-wrap:\s*wrap/s);
-  assert.match(combinedMobileCss, /\.cp-dev-nav-tabs\s*\{[^}]*max-width:\s*100%/s);
-  assert.match(combinedMobileCss, /\.cp-dev-topbar-left,\s*\.cp-dev-topbar-right\s*\{[^}]*width:\s*100%;[^}]*min-width:\s*0;[^}]*max-width:\s*100%/s);
-  assert.match(combinedMobileCss, /\.cp-dev-shell,\s*\.cp-dev-topbar,\s*\.cp-dev-body,\s*\.cp-dev-main-col\s*\{[^}]*overflow-x:\s*clip/s);
-  assert.match(combinedMobileCss, /\.cp-dev-eval-manifest-controls\s+\.cp-dev-select\s*\{[^}]*width:\s*100%/s);
+test('console uses five visible tabs and two KPI columns at 390px without masking overflow', () => {
+  const css = fs.readFileSync(new URL('../src/interview/dev/devTelemetry.css', import.meta.url), 'utf8');
+  const mobile = fs.readFileSync(new URL('../src/interview/mobile/mobile-native.css', import.meta.url), 'utf8');
+  const compact = css.slice(css.indexOf('@media (max-width: 768px)'));
+  assert.match(compact, /max-height:\s*500px/);
+  assert.match(compact, /\.cp-dev-tabs\s*\{[^}]*overflow-x:\s*visible;[^}]*max-width:\s*100%;[^}]*grid-template-columns:\s*repeat\(5,\s*minmax\(0,\s*1fr\)\)/s);
+  assert.match(compact, /\.cp-dev-topbar-left,\s*\.cp-dev-topbar-right\s*\{[^}]*min-width:\s*0;[^}]*max-width:\s*100%/s);
+  assert.match(compact, /\.cp-dev-topbar-right .cp-dev-select\s*\{[^}]*width:\s*100%/s);
+  assert.doesNotMatch(compact, /overflow-x:\s*(?:clip|hidden)/);
+  assert.match(compact, /\.cp-dev-eval-manifest-controls\s+\.cp-dev-select\s*\{[^}]*width:\s*100%/s);
+  assert.match(compact, /max-width:\s*590px[\s\S]+\.cp-dev-kpi-grid,[^{]+\{[^}]*repeat\(2,\s*minmax\(0,\s*1fr\)\)/);
+  assert.doesNotMatch(mobile, /\.cp-dev-kpi-grid/);
 });
 
 test('EvalConsoleTab preserves user-selected run across clicking 刷新报告', async () => {
@@ -1185,4 +1185,111 @@ test('EvalConsoleTab preserves user-selected run across clicking 刷新报告', 
   await act(async () => {
     renderer.unmount();
   });
+});
+
+test('evaluation gates require measured cases, a finished run and explicit calibration', async () => {
+  const { EvalConsoleTab } = await import('../src/interview/dev/EvalConsoleTab.tsx');
+  const latest = { run_id: "latest", status: "RUNNING", target: "local", tier: "full", total_cases: 8, passed_cases: 2, redline_fail_count: 0, judge_kappa: null, judge_advisory: false };
+  const prior = { ...latest, run_id: "prior", status: "COMPLETED", passed_cases: 6, judge_kappa: .40, judge_advisory: true };
+  const defect = {
+    ticket_code: 'EV-47', run_id: latest.run_id, title: 'Latest only',
+    severity: 'P0', is_redline: true, status: 'OPEN', related_files: [], sample_case_ids: [],
+  };
+  let rows = [];
+  const original = globalThis.fetch;
+  globalThis.fetch = async (url) => {
+    const u = String(url);
+    if (u.includes('/ops/eval/overview')) return Response.json({
+      runs: rows, latest_run: rows[0] ?? null, tickets: rows[0]?.run_id === latest.run_id ? [defect] : [],
+      redlines: rows[0]?.run_id === latest.run_id ? [defect] : [],
+      feedback_snapshots: [], calibration_queue: [], kpis: { redline_fail_count: 0 },
+    });
+    const run = rows.find(r => u.endsWith('/runs/' + r.run_id));
+    if (run) return Response.json({ run, cases: [], tickets: run.run_id === latest.run_id ? [defect] : [], calibration_queue: [] });
+    return Response.json({ items: [] });
+  };
+  let view;
+  const refresh = async () => act(async () => {
+    view.root.find(el => el.type === 'button' && collectText(el).trim() === '刷新报告').props.onClick();
+    await flushMicrotasks();
+  });
+  const card = () => collectText(view.root.findByProps({ 'data-testid': 'eval-kpi-redlines' }));
+  const text = () => collectText(view.toJSON());
+  try {
+    await act(async () => {
+      view = TestRenderer.create(React.createElement(EvalConsoleTab, { days: 14, onToast() {} }));
+      await flushMicrotasks();
+    });
+    assert.doesNotMatch(card(), /全部通过|0 条/);
+    assert.match(card(), /暂无评测数据/);
+    rows = [latest, prior];
+    await refresh();
+    assert.match(card(), /进行中/);
+    assert.doesNotMatch(text(), /全部通过|零计费|CALIBRATED|已校准/);
+    rows = [{ ...latest, status: "FAILED" }, prior];
+    await refresh();
+    assert.match(card(), /批次失败/);
+    rows = [{ ...latest, status: "COMPLETED", total_cases: 0, passed_cases: 0 }, prior];
+    await refresh();
+    assert.match(card(), /无有效用例/);
+    rows = [{ ...latest, status: "BUDGET_ABORTED" }, prior];
+    await refresh();
+    assert.match(card(), /预算/);
+    assert.ok(view.root.findByProps({ 'data-testid': 'eval-redline-pinboard' }));
+    await act(async () => {
+      view.root.findByProps({ 'data-testid': 'eval-ticket-checkbox-EV-47' }).props.onChange();
+    });
+    await act(async () => {
+      view.root.findByProps({ 'data-testid': 'eval-run-selector' }).props.onChange({ target: { value: 'prior' } });
+      await flushMicrotasks();
+    });
+    assert.match(card(), /未记录红线失败/);
+    assert.equal(view.root.findAllByProps({ 'data-testid': 'eval-redline-pinboard' }).length, 0);
+    assert.equal(view.root.findAllByProps({ 'data-testid': 'eval-ticket-checkbox-EV-47' }).length, 0);
+    assert.doesNotMatch(text(), /Latest only|导出选中模块批量修复任务单\s*\(\s*1/);
+    assert.doesNotMatch(text(), /全部通过|零计费|CALIBRATED|已校准/);
+    rows = [{ ...prior, redline_fail_count: 2 }];
+    await refresh();
+    assert.match(card(), /2\s*条/);
+  } finally {
+    if (view) await act(async () => view.unmount());
+    globalThis.fetch = original;
+  }
+});
+
+test('a slow overview for the previous environment cannot replace a more recent choice', async () => {
+  const { EvalConsoleTab } = await import('../src/interview/dev/EvalConsoleTab.tsx');
+  const original = globalThis.fetch;
+  let release;
+  let view;
+  const outdated = new Promise((resolve) => { release = resolve; });
+  const stale = {run_id: 'obsolete', target: 'ecs', status: 'COMPLETED', total_cases: 11, passed_cases: 7, redline_fail_count: 8};
+  globalThis.fetch = async (url) => {
+    const u = new URL(String(url), 'http://fixture');
+    if (u.pathname.endsWith('/ops/eval/overview')) {
+      const slow = u.searchParams.get('target') === 'ecs';
+      if (slow) await outdated;
+      return Response.json({runs: slow ? [stale] : [], tickets: [], feedback_snapshots: []});
+    }
+    return Response.json({run: stale, items: [], tickets: []});
+  };
+  try {
+    await act(async () => {
+      view = TestRenderer.create(React.createElement(EvalConsoleTab, { days: 14, onToast() {} }));
+      await flushMicrotasks();
+    });
+    for (const target of ['云端', '本地']) {
+      await act(async () => {
+        view.root.find(el => el.type === 'button' && collectText(el).trim() === target).props.onClick();
+        await flushMicrotasks();
+      });
+    }
+    await act(async () => { release(); await flushMicrotasks(); });
+    assert.equal(view.root.findByProps({ 'data-testid': 'eval-run-selector' }).props.value, '');
+    assert.match(collectText(view.root.findByProps({ 'data-testid': 'eval-kpi-redlines' })), /暂无评测数据/);
+  } finally {
+    release();
+    if (view) await act(async () => view.unmount());
+    globalThis.fetch = original;
+  }
 });

@@ -412,6 +412,19 @@ async def test_local_troubleshoot_agent_keyless_degraded_and_multiturn_react(tmp
     assert res["actions_taken"][0]["tool"] == "repair_local_state"
 
 
+@pytest.mark.asyncio
+async def test_local_research_reads_skeletons_from_the_selected_repository(tmp_path: Path) -> None:
+    repo = tmp_path / "book"
+    repo.mkdir()
+    (repo / "book.py").write_text("class OrderBook:\n    pass\n", encoding="utf-8")
+    (tmp_path / "other.py").write_text("class Other:\n    pass\n", encoding="utf-8")
+    ctx = LocalAgentContext(ib_home=ensure_ib_layout(tmp_path / "home"), mode="local_cli", repo_root_override=repo)
+    result = await execute_local_tool(ctx, "code_read_skeletons", {"paths": ["book.py", "../other.py"]})
+    assert result["ok"], result
+    assert [item["path"] for item in result["skeletons"]] == ["book.py"]
+    assert result["skeletons"][0]["symbols"][0]["name"] == "OrderBook"
+
+
 def test_local_deep_research_agent_multiturn_code_reading_via_run_research(tmp_path: Path, monkeypatch) -> None:
     monkeypatch.chdir(tmp_path)
     ib_home = ensure_ib_layout(tmp_path / "ib_home")

@@ -1,3 +1,4 @@
+import { sourceLabel, statusLabel } from "./consoleLabels";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   trajectoriesApi,
@@ -176,10 +177,7 @@ export function TrajectoryReplayTab({
   }, [availableModels, items]);
 
   const steps: TrajectoryStep[] = detail?.steps ?? [];
-  const activeStep: TrajectoryStep | null = useMemo(() => {
-    if (steps.length === 0) return null;
-    return steps.find((s) => s.step_index === activeStepIndex) ?? steps[0];
-  }, [steps, activeStepIndex]);
+  const activeStep = steps.find((step) => step.step_index === activeStepIndex) ?? steps[0] ?? null;
 
   const activeDiff: TrajectoryDiff | null =
     latestDiff ?? detail?.decision_diff ?? detail?.trajectory.decision_diff ?? null;
@@ -248,9 +246,9 @@ export function TrajectoryReplayTab({
           onChange={(e) => setKindFilter(e.target.value)}
         >
           <option value="all">全部轨迹类型</option>
-          <option value="study_chat_react">主对话 ReAct (study_chat_react)</option>
-          <option value="replay">离线回放 (replay)</option>
-          <option value="fork">Step-K 分叉 (fork)</option>
+          <option value="study_chat_react">伴学工具轨迹</option>
+          <option value="replay">离线回放</option>
+          <option value="fork">从指定步骤分叉</option>
         </select>
 
         <select
@@ -273,7 +271,7 @@ export function TrajectoryReplayTab({
             checked={includeEval}
             onChange={(e) => setIncludeEval(e.target.checked)}
           />
-          <span>包含评测轨迹 (include_eval)</span>
+          <span>包含评测轨迹</span>
         </label>
 
         <button
@@ -315,14 +313,14 @@ export function TrajectoryReplayTab({
               >
                 <div className="cp-dev-stream-head">
                   <span className="cp-dev-stream-code">
-                    {item.short_code} · #{item.id}
+                    {item.short_code}
                   </span>
                   <span className={`cp-dev-status-pill ${kindBadgeClass(item.kind)}`}>
-                    {item.kind}
+                    {sourceLabel(item.kind)}
                   </span>
                 </div>
                 <div className="cp-dev-stream-meta">
-                  <span>{item.model || "unknown-model"}</span>
+                  <span>{item.model || "模型未知"}</span>
                   <span className="cp-dev-tabular">
                     {item.total_steps} steps · {fmtNum(item.total_tokens)} tok
                   </span>
@@ -331,11 +329,11 @@ export function TrajectoryReplayTab({
                   {item.parent_trajectory_id != null ? (
                     <span className="cp-dev-tag-chip cp-dev-tabular">
                       {item.fork_from_step != null
-                        ? `Fork @ Step ${item.fork_from_step} <- #${item.parent_trajectory_id}`
-                        : `Replay <- #${item.parent_trajectory_id}`}
+                        ? `从步骤 ${item.fork_from_step} 分叉`
+                        : "回放记录"}
                     </span>
                   ) : (
-                    <span className="cp-dev-tag-chip">Origin</span>
+                    <span className="cp-dev-tag-chip">原始记录</span>
                   )}
                   <span className="cp-dev-card-sub cp-dev-tabular">
                     {fmtShortTime(item.created_at)}
@@ -351,7 +349,7 @@ export function TrajectoryReplayTab({
           {detailLoading ? (
             <p className="cp-dev-empty">正在加载完整 ReAct 轨迹与步骤快照…</p>
           ) : !detail ? (
-            <p className="cp-dev-empty">请从左侧选择一条轨迹查看 Step 0..N 详情或发起分叉回放。</p>
+            <p className="cp-dev-empty">选择一条轨迹查看步骤或发起回放。</p>
           ) : (
             <div className="cp-dev-main-col">
               {/* Trajectory Summary Header */}
@@ -360,15 +358,15 @@ export function TrajectoryReplayTab({
                   <h3>
                     {detail.trajectory.short_code} ·{" "}
                     <span className={`cp-dev-status-pill ${kindBadgeClass(detail.trajectory.kind)}`}>
-                      {detail.trajectory.kind}
+                      {sourceLabel(detail.trajectory.kind)}
                     </span>
                   </h3>
                   <span className="cp-dev-card-sub cp-dev-tabular">
                     {detail.trajectory.provider || "-"} / {detail.trajectory.model || "-"} · Prompt{" "}
                     {detail.trajectory.prompt_bundle_version || "-"} · sha256{" "}
                     {detail.trajectory.prompt_sha256?.slice(0, 12) || "-"} ·{" "}
-                    {detail.trajectory.total_steps} steps · {fmtNum(detail.trajectory.total_tokens)} tokens · stop=
-                    {detail.trajectory.stop_reason || "-"}
+                    {detail.trajectory.total_steps} steps · {fmtNum(detail.trajectory.total_tokens)} tokens · 结束原因{" "}
+                    {statusLabel(detail.trajectory.stop_reason)}
                   </span>
                 </div>
                 {detail.parent && (
@@ -403,8 +401,8 @@ export function TrajectoryReplayTab({
                       value={replayMode}
                       onChange={(e) => setReplayMode(e.target.value as TrajectoryReplayMode)}
                     >
-                      <option value="frozen_recorded">frozen_recorded (零 LLM/零工具)</option>
-                      <option value="frozen_tools">frozen_tools (冻结工具观察)</option>
+                      <option value="frozen_recorded">仅回看已有记录，不调用模型和工具</option>
+                      <option value="frozen_tools">重新推理，复用已记录的工具结果</option>
                     </select>
                     <select
                       className="cp-dev-select"
@@ -412,8 +410,8 @@ export function TrajectoryReplayTab({
                       value={toolReplayPolicy}
                       onChange={(e) => setToolReplayPolicy(e.target.value as ToolReplayPolicy)}
                     >
-                      <option value="frozen_only">frozen_only (严格无副作用)</option>
-                      <option value="frozen_or_readonly">frozen_or_readonly (未命中允许只读)</option>
+                      <option value="frozen_only">仅使用已有结果</option>
+                      <option value="frozen_or_readonly">缺少结果时允许只读工具</option>
                     </select>
                   </div>
                 </div>
@@ -630,11 +628,11 @@ export function TrajectoryReplayTab({
                   </div>
 
                   {/* Input Messages */}
-                  <div className="cp-dev-validation-card">
-                    <div className="cp-dev-stream-head">
-                      <strong>Input Messages ({activeStep.messages.length})</strong>
+                  <details className="cp-dev-validation-card" key={activeStep.step_index}>
+                    <summary className="cp-dev-stream-head">
+                      <strong>查看输入消息原文（{activeStep.messages.length} 条）</strong>
                       <span className="cp-dev-tag-chip">脱敏入参快照</span>
-                    </div>
+                    </summary>
                     <div className="cp-dev-traj-msg-list">
                       {activeStep.messages.map((msg, idx) => (
                         <div key={idx} className="cp-dev-traj-msg-item">
@@ -647,7 +645,7 @@ export function TrajectoryReplayTab({
                         </div>
                       ))}
                     </div>
-                  </div>
+                  </details>
 
                   {/* Tool Calls & Frozen Tool Observations */}
                   <div className="cp-dev-two-col">
@@ -690,7 +688,7 @@ export function TrajectoryReplayTab({
                                   obs.status === "error" ? "is-err" : "is-ok"
                                 }`}
                               >
-                                {obs.status || "ok"}
+                                {statusLabel(obs.status || "ok")}
                                 {obs.elapsed_ms != null ? ` · ${Math.round(obs.elapsed_ms)}ms` : ""}
                               </span>
                             </div>

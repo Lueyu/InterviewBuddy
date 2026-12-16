@@ -1447,13 +1447,13 @@ class _EvalCodeBridge:
 
     async def list_tree(self, session, ctx, *, repo=None, path="", max_depth=3, limit=200):
         files = await self._load_files(session, ctx)
-        entries = [str(f.get("path") or "") for f in files if str(f.get("path") or "").startswith(path or "")][:limit]
+        entries = [{"path": f["path"]} for f in files if f.get("path") and f["path"].startswith(path or "")][:limit]
         return {"entries": entries, "count": len(entries)}
 
     async def read_skeletons(self, session, ctx, *, repo=None, paths=()):
         files = await self._load_files(session, ctx)
         wanted = set(paths)
-        return {"files": [{"path": f.get("path"), "chars": len(str(f.get("content") or ""))} for f in files if f.get("path") in wanted]}
+        return {"skeletons": [{"path": f.get("path"), "chars": len(str(f.get("content") or ""))} for f in files if f.get("path") in wanted]}
 
     async def read_slices(self, session, ctx, *, repo=None, slices=()):
         files = {str(f.get("path") or ""): str(f.get("content") or "") for f in await self._load_files(session, ctx)}
@@ -1466,7 +1466,7 @@ class _EvalCodeBridge:
             start = max(1, int(s.get("start_line") or 1))
             end = min(len(lines), int(s.get("end_line") or len(lines)))
             out.append({"path": p, "start_line": start, "end_line": end, "content": "\n".join(lines[start - 1 : end])})
-        return {"files": out, "returned": len(out)}
+        return {"slices": out, "returned": len(out)}
 
     async def search_text(self, session, ctx, *, repo=None, query="", path_prefix="", limit=30):
         files = await self._load_files(session, ctx)

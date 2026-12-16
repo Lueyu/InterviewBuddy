@@ -38,6 +38,7 @@ from app.ai.llm.prompts import PROMPT_REGISTRY, _cli, canonical_sha256, diff_man
 from app.domains.bank.question_generation import QUESTION_DRAFT_SYSTEM
 from app.ai.harness.tools import get_study_chat_native_tools
 from app.domains.study.blocks import block_prompt
+from app.domains.study.interview_workflow import ROLE_INSTRUCTIONS
 from app.domains.study.teaching_strategy import teaching_prompt
 from app.domains.study.teaching_tools import TEACHING_VISUAL_TOOLS
 from app.domains.study.seven_step_teaching import HELP_SYSTEM, TEACH_SYSTEM
@@ -79,7 +80,7 @@ def test_canonical_hashing_and_extractors():
     assert th is not None and HEX64_RE.match(th)
 
 
-def test_all_17_bundles_resolve_and_match_frozen_manifest():
+def test_all_bundles_resolve_and_match_frozen_manifest():
     live = PROMPT_REGISTRY.snapshot()
     assert live["schema_version"] == 1
     assert live["bundle_count"] == 24
@@ -120,6 +121,9 @@ def test_all_17_bundles_resolve_and_match_frozen_manifest():
         assert bundle["prompt_hashes"], f"{bundle['bundle_id']} has empty prompt_hashes"
         for key, digest in bundle["prompt_hashes"].items():
             assert HEX64_RE.match(digest), f"invalid sha256 for {bundle['bundle_id']}:{key}"
+        if bundle["bundle_id"] == "study_chat.system":
+            for role, text in ROLE_INSTRUCTIONS.items():
+                assert bundle["prompt_hashes"][f"role:{role}"] == canonical_sha256(text)
         if bundle["bundle_id"] == "study_chat.visual_tools":
             assert bundle["tool_schema_sha256"] == tools_schema_sha256(TEACHING_VISUAL_TOOLS)
             assert HEX64_RE.match(bundle["tool_schema_sha256"])
@@ -162,7 +166,7 @@ def test_auto_recognition_across_production_bundles():
         tools=TEACHING_VISUAL_TOOLS,
     )
     assert fp_tools_only.bundle_id == "study_chat.visual_tools"
-    assert fp_tools_only.bundle_version == "interviewbuddy-visual-tools-v4"
+    assert fp_tools_only.bundle_version == "interviewbuddy-visual-tools-v5"
     assert fp_tools_only.prompt_sha256 is None
     assert fp_tools_only.tool_schema_sha256 == tools_schema_sha256(TEACHING_VISUAL_TOOLS)
 
@@ -171,7 +175,7 @@ def test_auto_recognition_across_production_bundles():
         tools=TEACHING_VISUAL_TOOLS,
     )
     assert fp_tools_custom.bundle_id == "study_chat.visual_tools"
-    assert fp_tools_custom.bundle_version == "interviewbuddy-visual-tools-v4"
+    assert fp_tools_custom.bundle_version == "interviewbuddy-visual-tools-v5"
     assert fp_tools_custom.tool_schema_sha256 == tools_schema_sha256(TEACHING_VISUAL_TOOLS)
 
     # 4. study_chat dynamic composite system prompt (zh-CN & en, with visual tools)
@@ -192,7 +196,7 @@ def test_auto_recognition_across_production_bundles():
             tools=TEACHING_VISUAL_TOOLS,
         )
         assert fp_study.bundle_id == "study_chat.system"
-        assert fp_study.bundle_version == "study-chat-prompts-v4"
+        assert fp_study.bundle_version == "study-chat-prompts-v7"
         assert fp_study.tool_schema_sha256 == tools_schema_sha256(TEACHING_VISUAL_TOOLS)
 
     # 5. LIVE_EXAM_SYSTEM_PROMPT (exact + repair suffix)
@@ -241,7 +245,7 @@ def test_auto_recognition_across_production_bundles():
 
     note_sys = teaching_prompt("notes", "zh-CN") + "\n" + localized_message("note.schema", "zh-CN")
     fp_notes = resolve_call_fingerprint(prompt_messages(note_sys, "[]"))
-    assert (fp_notes.bundle_id, fp_notes.bundle_version) == ("study_notes.summarize", "study-notes-prompts-v2")
+    assert (fp_notes.bundle_id, fp_notes.bundle_version) == ("study_notes.summarize", "study-notes-prompts-v3")
 
     fp_rewrite = resolve_call_fingerprint(prompt_messages(with_output_language(INTERVIEW_REWRITE_SYSTEM, "zh-CN"), "{}"))
     assert (fp_rewrite.bundle_id, fp_rewrite.bundle_version) == ("interview.rewrite", "interview-rewrite-prompts-v2")
@@ -331,7 +335,7 @@ async def test_agent_adapter_persists_prompt_lineage_to_metric_and_trace_span(db
     assert res_study.ok
     expected_study_sha = canonical_sha256([study_sys])
     expected_tool_sha = tools_schema_sha256(TEACHING_VISUAL_TOOLS)
-    assert res_study.meta["prompt_bundle_version"] == "study-chat-prompts-v4"
+    assert res_study.meta["prompt_bundle_version"] == "study-chat-prompts-v7"
     assert res_study.meta["prompt_sha256"] == expected_study_sha
     assert res_study.meta["tool_schema_sha256"] == expected_tool_sha
 
@@ -379,7 +383,7 @@ async def test_agent_adapter_persists_prompt_lineage_to_metric_and_trace_span(db
     by_kind = {m.kind: m for m in metrics}
     assert set(by_kind) >= {"study_chat.d4", "unreg.d4", "struct.d4"}
 
-    assert by_kind["study_chat.d4"].prompt_bundle_version == "study-chat-prompts-v4"
+    assert by_kind["study_chat.d4"].prompt_bundle_version == "study-chat-prompts-v7"
     assert by_kind["study_chat.d4"].prompt_sha256 == expected_study_sha
     assert by_kind["study_chat.d4"].tool_schema_sha256 == expected_tool_sha
 
@@ -395,7 +399,7 @@ async def test_agent_adapter_persists_prompt_lineage_to_metric_and_trace_span(db
     spans = (await db_session.scalars(select(TraceSpan).where(TraceSpan.trace_id == trace.id))).all()
     spans_by_name = {s.name: s for s in spans}
 
-    assert spans_by_name["study_chat.d4"].detail["prompt_bundle_version"] == "study-chat-prompts-v4"
+    assert spans_by_name["study_chat.d4"].detail["prompt_bundle_version"] == "study-chat-prompts-v7"
     assert spans_by_name["study_chat.d4"].detail["prompt_sha256"] == expected_study_sha
     assert spans_by_name["study_chat.d4"].detail["tool_schema_sha256"] == expected_tool_sha
 

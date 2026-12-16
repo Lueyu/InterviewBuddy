@@ -23,16 +23,14 @@ from app.domains.assessment.exams.schemas import (
     answer_format,
     build_live_exam_system_prompt,
     canonical_format,
+    live_paper_origin,
     localized,
 )
 from app.domains.assessment.exams.validator import (
     LiveValidationOutcome,
+    _build_question_from_live_item,
     _resolve_live_skill,
     validate_and_build_live_question,
-    _build_question_from_live_item,
-    _build_question_from_live_item,
-    _build_question_from_live_item,
-    _build_question_from_live_item,
     validate_and_build_live_question_detailed,
 )
 
@@ -50,6 +48,7 @@ __all__ = [
     "LiveValidationOutcome",
     "QuestionFormat",
     "QuestionFormatInput",
+    "_build_question_from_live_item",
     "_resolve_live_skill",
     "answer_format",
     "build_live_exam_system_prompt",
@@ -57,6 +56,7 @@ __all__ = [
     "fill_missing_live_questions_from_bank",
     "generate_ai_live_paper",
     "llm_adapter",
+    "live_paper_origin",
     "localized",
     "normalize_live_question_item",
     "resolve_live_exam_llm_config",

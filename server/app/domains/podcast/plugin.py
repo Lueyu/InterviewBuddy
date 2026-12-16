@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from html import escape
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -10,16 +11,17 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.harness.contracts import CapabilityPlugin, OpSpec, ResourceKind, WorkflowSpec
-from app.ai.llm.adapter.types import prompt_messages
-from app.ai.llm.workspace_resolver import (
-    build_generation_provenance,
-    extract_usage_total_tokens,
-    resolve_workspace_llm_adapter,
+from app.domains.podcast.library import episode_payload, episode_rows, lock_workspace
+from app.domains.podcast.preview import (
+    CommutePodcastSynthesizeArgs,
+    CommutePreview,
+    generate_script,
+    issue_receipt,
 )
-from app.domains.podcast.library import episode_payload, episode_rows
 from app.models import Evidence, LearningTask, MemoryItem, ProjectCard, Question
 from app.models.podcast import EpisodeStatus, PodcastEpisode, PodcastLanguage, PodcastSource
 from app.models.question import SOURCE_PRIVATE
+from app.platform.auth.secret_storage import SecretStorageError
 
 
 class CommutePodcastItemModel(BaseModel):
@@ -34,37 +36,11 @@ class CommutePodcastItemModel(BaseModel):
     duration_seconds: float = 0.0
 
 
-class CommutePodcastSynthesizeArgs(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    topic: str = Field(default="", max_length=160)
-    host_mode: Literal["single", "dual"] = "dual"
-    question_ids: list[int] = Field(default_factory=list, max_length=4)
-    series: bool = False
-    language: Literal["zh", "en", "bilingual"] = "zh"
-    confirm_save_question: bool = False
-
-
 class CommutePodcastListArgs(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     limit: int = Field(default=10, ge=1, le=50)
     status: str | None = Field(default=None, max_length=24)
-
-
-class _CommuteDialogueTurn(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    speaker: str = Field(min_length=1, max_length=64)
-    line: str = Field(min_length=4, max_length=2400)
-
-
-class _CommutePodcastDraftEnvelope(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    episode_title: str = Field(min_length=2, max_length=240)
-    turns: list[_CommuteDialogueTurn] = Field(min_length=2, max_length=28)
-    closing_interview_answer: str = Field(min_length=10, max_length=3200)
 
 
 def _ws_id(ctx: Any) -> int:
@@ -158,7 +134,8 @@ async def _create_private_commute_question(
     eff_topic: str,
     evidence_facts: list[str],
 ) -> Question:
-    grounded_html = "<p>" + "；".join(evidence_facts[:4] or [f"围绕「{eff_topic}」拆解核心机制、失效边界与量化取舍。"]) + "</p>"
+    facts = evidence_facts[:4] or [f"围绕「{eff_topic}」拆解核心机制、失效边界与量化取舍。"]
+    grounded_html = "<p>" + escape("；".join(facts)) + "</p>"
     created_q = Question(
         workspace_id=workspace_id,
         short_code=short_code,
@@ -175,24 +152,13 @@ async def _create_private_commute_question(
     return created_q
 
 
-def _render_degraded_podcast_script(title: str, host_mode: str, facts: list[str]) -> str:
-    fact_line = "；".join(facts[:3]) or f"围绕「{title}」梳理架构链路、边界条件与取舍代价"
-    if host_mode == "dual":
-        return (
-            f"面试官老陈：通勤路上我们来快速复盘一下「{title}」。如果当场追问核心边界，最容易漏掉哪一点？\n\n"
-            f"架构教练小林：[离线降级讲稿] 结合当前工作区证据（{fact_line}），作答时要先抛结论，再交代异常窗口与兜底策略。\n\n"
-            f"面试示范回答：在我的工程实践里，针对「{title}」，核心结论是围绕真实证据控制延迟与一致性代价，并用监控与降级锁死故障半径。"
-        )
-    return (
-        f"[离线降级单人讲稿] 今天通勤我们聚焦「{title}」。核心复盘依据：{fact_line}。"
-        f"面试作答时请坚持结论先行，讲清关键模块职责、性能指标口径与失效兜底。"
-    )
-
-
 async def synthesize_commute_podcast_handler(
     session: AsyncSession,
     ctx: Any,
     params: CommutePodcastSynthesizeArgs,
+    *,
+    preview: CommutePreview | None = None,
+    queued_audio: list[int] | None = None,
 ) -> dict[str, Any]:
     """Synthesize a single-host or dual-host commute podcast episode from weak topics or missed questions."""
     ws_id = _ws_id(ctx)
@@ -210,71 +176,27 @@ async def synthesize_commute_podcast_handler(
     digest = hashlib.sha256(f"{ws_id}:{eff_topic}".encode("utf-8")).hexdigest()[:8]
     short_code = f"POD-{ws_id}-{digest}"[:32]
 
-    q_row = await _find_existing_question(
-        session, ws_id, topic_hint=clean_topic, question_ids=params.question_ids, short_code_hint=short_code
-    )
-    resolved_llm = await resolve_workspace_llm_adapter(
-        session,
-        ws_id,
-        llm_adapter=getattr(ctx, "llm_adapter", None),
-        llm_config=getattr(ctx, "llm_config", None),
-    )
-
-    ep_title = clean_topic or (q_row.title if q_row is not None else eff_topic)
-    script_text: str | None = None
-    tokens_used = 0
-    degraded_reason = resolved_llm.degraded_reason
-
-    if resolved_llm.active and resolved_llm.adapter is not None:
-        mode_desc = (
-            "双人对谈模式（speaker 交替使用「面试官老陈」与「架构教练小林」，在追问与拆解中把薄弱点讲透）"
-            if params.host_mode == "dual"
-            else "单人深度伴学口播模式（speaker 统一为「架构教练小林」，分段循序渐进讲清因果）"
+    context = [ws_id, params.model_dump(exclude={"confirm_save_question"}), eff_topic, evidence_facts[:6]]
+    if preview is not None:
+        prov = preview.verify(context)
+        ep_title, script_text = preview.title, preview.script
+        # Serialize retries only during the save. Never hold the lock across model generation.
+        await lock_workspace(session, ws_id)
+        q_row = await session.scalar(
+            select(Question).where(Question.workspace_id == ws_id, Question.short_code == short_code)
         )
-        sys_prompt = (
-            f"你是 InterviewBuddy 通勤播客总编。请基于候选人的薄弱专题与真实项目/错题证据，创作一期自然口语化的通勤播客讲稿：{mode_desc}。\n"
-            "铁律：口播严禁包含 Markdown 代码块或表格，把机制与取舍讲成耳朵一听就懂的口语，并在 closing_interview_answer 给出一段第一人称考场满分示范回答。"
-            "只输出符合 Schema 的 JSON。"
+    else:
+        q_row = await _find_existing_question(
+            session, ws_id, topic_hint=clean_topic, question_ids=params.question_ids, short_code_hint=short_code
         )
-        u_payload = {
-            "topic": ep_title,
-            "host_mode": params.host_mode,
-            "language": lang,
-            "question_title": q_row.title if q_row is not None else eff_topic,
-            "reference_answer": ((q_row.answer_html if q_row is not None else "") or "")[:1600],
-            "workspace_weak_evidence": evidence_facts[:6],
-        }
-        res = await resolved_llm.adapter.complete_structured(
-            prompt_messages(sys_prompt, json.dumps(u_payload, ensure_ascii=False, indent=2)),
-            _CommutePodcastDraftEnvelope,
-            repair_shots=1,
-            max_tokens=3072,
-            span_name="podcast:commute_synthesize",
-            session=session,
+        ep_title, script_text, prov = await generate_script(
+            session, ctx, params, ws_id, eff_topic, q_row, evidence_facts,
         )
-        if res.ok and res.parsed is not None:
-            ep_title = (res.parsed.episode_title.strip() or ep_title)[:180]
-            lines = [f"{t.speaker.strip()}：{t.line.strip()}" for t in res.parsed.turns if t.line.strip()]
-            lines.append(f"考场示范回答：{res.parsed.closing_interview_answer.strip()}")
-            script_text = "\n\n".join(lines)
-            tokens_used = extract_usage_total_tokens(res.usage, fallback_if_ok=1)
-        else:
-            degraded_reason = "LLM_UPSTREAM_UNAVAILABLE"
-
-    used_llm = script_text is not None and tokens_used > 0
-    if not script_text:
-        script_text = _render_degraded_podcast_script(ep_title, params.host_mode, evidence_facts)
-
-    prov = build_generation_provenance(
-        active=used_llm,
-        tokens_used=tokens_used,
-        model_id=resolved_llm.model_id,
-        degraded_reason=None if used_llm else degraded_reason,
-    )
 
     tts_configured = False
-    store_available = False
+    audio_status = "tts_unconfigured"
     try:
+        from app.platform.runtime.local_byok import resolve_local_byok_tts
         from app.platform.storage import get_object_store
         from app.platform.tts import resolve_workspace_tts_config
 
@@ -282,16 +204,21 @@ async def synthesize_commute_podcast_handler(
         tts_configured = bool(str(tts_cfg.get("api_key") or "").strip())
         if tts_configured:
             get_object_store()
-            store_available = True
-    except Exception:
-        store_available = False
+            # A durable worker cannot recover browser credentials once the request ends.
+            if tts_cfg.get("source") == "local_byok" and (queued_audio is None or not resolve_local_byok_tts()):
+                audio_status = "manual_synthesis_required"
+            else:
+                audio_status = "synthesizing"
+    except (RuntimeError, ValueError, SecretStorageError):
+        audio_status = "audio_config_unavailable"
 
-    can_auto_synthesize = tts_configured and store_available
+    can_auto_synthesize = audio_status == "synthesizing"
     if q_row is None and not params.confirm_save_question:
         return {
             "ok": True,
             "saved_to_bank": False,
             "requires_bank_confirmation": True,
+            "draft_receipt": issue_receipt(context, ep_title, script_text, prov),
             "episode_id": None,
             "source_id": None,
             "question_id": None,
@@ -301,7 +228,7 @@ async def synthesize_commute_podcast_handler(
             "language": lang,
             "status": EpisodeStatus.DRAFT,
             "tts_configured": tts_configured,
-            "audio_status": "draft_preview" if can_auto_synthesize else "tts_unconfigured",
+            "audio_status": "draft_preview" if can_auto_synthesize else audio_status,
             "offline_cached": False,
             "script_preview": script_text[:360],
             "script": script_text,
@@ -321,7 +248,7 @@ async def synthesize_commute_podcast_handler(
         )
 
     ver_seed = json.dumps(
-        [q_row.short_code, ep_title, params.host_mode, lang, script_text[:240]], ensure_ascii=False
+        [q_row.short_code, ep_title, params.host_mode, lang, script_text], ensure_ascii=False
     )
     version = hashlib.sha256(ver_seed.encode("utf-8")).hexdigest()
 
@@ -355,7 +282,6 @@ async def synthesize_commute_podcast_handler(
         select(PodcastEpisode).where(PodcastEpisode.source_id == src.id, PodcastEpisode.part == 1)
     )
     next_status = EpisodeStatus.SYNTHESIZING if can_auto_synthesize else EpisodeStatus.DRAFT
-    audio_status = "synthesizing" if can_auto_synthesize else "tts_unconfigured"
 
     tts_meta = {
         "host_mode": params.host_mode,
@@ -375,12 +301,14 @@ async def synthesize_commute_podcast_handler(
         )
         session.add(ep)
         await session.flush()
+        if can_auto_synthesize and queued_audio is not None:
+            queued_audio.append(ep.id)
     else:
         ep = existing_ep
-        ep.title = ep_title
-        ep.script = script_text
-        if ep.status != EpisodeStatus.READY and can_auto_synthesize:
+        if ep.status == EpisodeStatus.DRAFT and can_auto_synthesize:
             ep.status = EpisodeStatus.SYNTHESIZING
+            if queued_audio is not None:
+                queued_audio.append(ep.id)
         if ep.status == EpisodeStatus.READY:
             audio_status = "playable"
         elif ep.status == EpisodeStatus.AUDIO_FAILED:
@@ -388,7 +316,7 @@ async def synthesize_commute_podcast_handler(
         elif ep.status == EpisodeStatus.SYNTHESIZING:
             audio_status = "synthesizing"
         tts_meta["audio_status"] = audio_status
-        ep.tts_params_json = tts_meta
+        ep.tts_params_json = {**(ep.tts_params_json or {}), **tts_meta}
         await session.flush()
 
     return {

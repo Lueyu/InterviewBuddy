@@ -9,6 +9,7 @@ from typing import Any
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.harness.contracts.specs import (
+    CODE_TOOL_ORDER,
     PackContract,
     PolicyPrincipal,
     RuntimeCapabilities,
@@ -18,6 +19,8 @@ from app.ai.harness.registry import HarnessRegistry, ensure_plugins_bootstrapped
 from app.ai.harness.tools.registry import AgentToolContext
 from app.ai.telemetry.diagnostics import redact_sensitive_payload
 from app.models import ConfigAuditLog
+from app.platform.i18n.core import request_language
+from app.platform.runtime.profile import get_profile_defaults
 from app.platform.security.chat_secret_guard import scrub_chat_secrets
 
 
@@ -45,6 +48,39 @@ def teaching_error(
         for k, v in extra.items():
             out[k] = v
     return out
+
+
+def source_read_error(ctx: AgentToolContext, name: str, result: dict[str, Any]) -> dict[str, Any]:
+    """Keep the local consent example in the read-only card, outside model-authored prose."""
+    if (name not in (*CODE_TOOL_ORDER, "run_readonly_command") or ctx.channel != "web" or ctx.is_demo
+            or result.get("error_code") != "SOURCE_DISCLOSURE_NOT_AUTHORIZED"
+            or result.get("ok") is not False or not get_profile_defaults().can_transfer_source):
+        return result
+    english = request_language() == "en"
+    decision = PolicyDecision(
+        kind="deny", reason_code=result["error_code"],
+        message=(
+            "Only if you agree to share source with the paired self-hosted server, verify its address and the "
+            "repository URL. Replace REPO_URL with that URL and run this on the paired computer before retrying."
+            if english else
+            "仅当你同意向已配对的自托管服务提供源码时，请核对服务和仓库地址。"
+            "用仓库地址替换 REPO_URL，在配对电脑的终端手动执行后再重试。"
+        ),
+    )
+    card = decision.to_card_payload()
+    card["title"] = "Source read denied" if english else "本次源码读取未获授权"
+    card["items"] = [{
+        "label": "Example" if english else "命令示例",
+        "value": "interviewbuddy policy grant-repository REPO_URL --scope source --yes",
+    }]
+    return teaching_error(
+        decision.reason_code, "本机拒绝向此服务提供该仓库源码，本次读取未取得新证据。路径或项目卡授权不包含源码。",
+        suggestions=[
+            "仅可在配对电脑的本机终端恢复，聊天和设备设置页都没有源码授权开关。"
+            "由用户自行决定是否按下方授权提示恢复。不要编写命令、代填地址、索要粘贴文件或换工具绕过拒绝。"
+        ],
+        extra={"_ui_config_card": card},
+    )
 
 
 def resolve_harness_registry() -> HarnessRegistry:
@@ -142,8 +178,15 @@ async def write_config_audit_log(
     before: dict[str, Any] | None = None,
     after: dict[str, Any] | None = None,
     undo_supported: bool = False,
+    setting_result: Any = None,
 ) -> ConfigAuditLog:
     """Persist redacted ConfigAuditLog row directly in the ai layer (zero domains imports)."""
+    # A setter can change coupled preferences. Keep that extra state in the
+    # redacted audit only. The tool and UI still receive the single typed value.
+    if isinstance(setting_result, Mapping) and isinstance(setting_result.get("undo_state"), Mapping):
+        state = setting_result["undo_state"]
+        before = {**(before or {}), "setting_state": state["before"]}
+        after = {**(after or {}), "setting_state": state["after"]}
     safe_before = redact_sensitive_payload(before or {}, max_str_bytes=4096)
     safe_after = redact_sensitive_payload(after or {}, max_str_bytes=4096)
     row = ConfigAuditLog(

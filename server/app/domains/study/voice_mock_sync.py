@@ -410,7 +410,7 @@ async def sync_voice_mock_to_agent(
     # 4. Sync verified delivery habits detected during turns
     vm = (sess_row.context or {}).get("voice_mock") or {}
     pack_id = str(vm.get("pack_id") or "ai-engineering")
-    for hit in (vm.get("habit_hits") or [])[:4]:
+    for hit in (report.get("habit_hits") or [])[:4]:
         hid = str(hit.get("habit_id") or "").strip()
         quote = str(hit.get("quote") or "").strip()
         if not hid or not quote:

@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "bundle_count": 24,
-  "manifest_sha256": "295a3a0393548604f0f2ba38d050abe70b33d7d7623ffd44bb7d2c59ebf75a2b",
+  "manifest_sha256": "dbd83d3027dd772b1c9a3706b76921cb40c241a213bf7d7f2c5e0b92fb82bc33",
   "bundles": [
     {
       "bundle_id": "answer.reference_gen",
@@ -316,33 +316,33 @@
     },
     {
       "bundle_id": "study_chat.agent_tools",
-      "bundle_version": "interviewbuddy-agent-tools-v4",
+      "bundle_version": "interviewbuddy-agent-tools-v6",
       "category": "tool_schema",
       "description": "Study chat native tool suite combining visual cards and bounded ReAct workspace evidence tools.",
       "eval_gates": [
         "auto_quality"
       ],
-      "bundle_sha256": "c699f023c6f4fe141e8962003704885370be8d6bd7503b6a852929a7af1f2e27",
+      "bundle_sha256": "84e16e6d305e064e01d5e46f084d641a7a3987c9948537610181e2e861d5de61",
       "prompt_hashes": {
-        "en": "adc75746c9296472dc30a623406bc82c13117a55d3c8e118469b2309c57f7406",
-        "zh-CN": "86f6c0e0d90e82a3a8a541241912ce13d1d044c1a7d4076193fcac60c03bfeb0"
+        "en": "0dff90a5b362549c4ea8578b0f39c392941e7355feb11b718c0539caee90324d",
+        "zh-CN": "f43bbd65ae5fdf89d9f58ac1fb95ddf8c04b1a08efd9c6b13ca117eee845487b"
       },
-      "tool_schema_sha256": "f83a02a3a1721411c60a082ae3c7cd75bd4e79a0b4abf84fb7958f5b8d029ef0"
+      "tool_schema_sha256": "4f62cc06eded490cf56672b7f7ed2908e89c7ae36b1a6789d0aa3376ec5342e7"
     },
     {
       "bundle_id": "study_chat.intent_router",
-      "bundle_version": "interviewbuddy-intent-router-v1.1",
+      "bundle_version": "interviewbuddy-intent-router-v1.2",
       "category": "router",
       "description": "Three-tier hybrid intent router prompt, output schema, and shared frontend/backend rules.",
       "eval_gates": [
         "routing_b2_eval",
         "auto_quality"
       ],
-      "bundle_sha256": "2c683ffb2321abaccc33b2cf3f3bf92eecb8af6f8eb04a32b1d8a9782edd558d",
+      "bundle_sha256": "def4b96730b68697d4af9e14f5720a29e214605376832436c36118e849724929",
       "prompt_hashes": {
         "flash_system": "f87576deb0d78932e66c9a5c83a1200b31c01b2cfed668ceb34fece6fafe77b6",
         "output_schema": "112e6198108eb54828b4ff56ac5c6e6c3218feb9a6cf640bf0a903c4225128bf",
-        "shared_rules": "0e231bb75b501b78d3994b5500a3760497ca5790dbdeb04d6b00f35548e407f6"
+        "shared_rules": "34d9e800be053f2acb67600957d4baef1a85f7ba53afa69b9108efa1a40a4de8"
       },
       "tool_schema_sha256": null
     },
@@ -393,86 +393,92 @@
     },
     {
       "bundle_id": "study_chat.system",
-      "bundle_version": "study-chat-prompts-v4",
+      "bundle_version": "study-chat-prompts-v7",
       "category": "study_chat",
       "description": "Study chat system instructions, teaching strategies, and context contract.",
       "eval_gates": [
         "A4",
         "auto_quality"
       ],
-      "bundle_sha256": "4c411fd63fc8f06c6c42ac6add29c60ec081c95d5ba3c455e645505e8ae67a6b",
+      "bundle_sha256": "57522d2fd946b5d8d61333a96b3af05d20f64f60ab82ab9032f692211a2c4ecb",
       "prompt_hashes": {
         "en:blocks.instructions": "61be4702f00e9d49a6187a0a049789215145b5d8f88503bfedd65ac23e9ef471",
         "en:blocks.proactive": "43ca010648b6a7a6ab365a42424ba30f46b14b49a88c0d6607e32736100039cd",
         "en:blocks.text_only": "e6a83fdaa66741b4102dfd7569a57b217cfd8fd5254f208f7a7825ee10997ef6",
         "en:study_chat.artifact_repair": "fe846f83043f3562484391f19edbbe02765026e26b47c583f97e4d3a17ffa8e0",
         "en:study_chat.context_contract": "ca4d2d0faa8091e6ded545cafd383fc5a9805d3725567cdac77de145349b7156",
-        "en:study_chat.current_turn": "43304fc59e8dc66651394513470f8c7600e047eb74d5a7a490b36cfbc0257c7d",
+        "en:study_chat.current_turn": "ff6a01c3d5104beb8af762920c1930181148ff021b12335de8de30c74471afe0",
         "en:study_chat.output_language": "941298f07f6282c381f311864629d8316c309796e188b5badbffe17015ae9693",
-        "en:teaching.critique": "eaa73fca94be60a8c5a6b423f06c0319dc76460c48945d0cf7ba687e987ee5f3",
-        "en:teaching.demo": "e135cf8b32d048604d49e2afedd1d08d57d2bc603bf72afc2747a63bf38e3e06",
-        "en:teaching.diagram": "16443bb302b41fa0527f3649ef15ac388775b52e3568b1f9bb732119e9fdeb47",
-        "en:teaching.example": "b610428496ec9a1b2165352c28efdad83ee7a9515efe7ba91c26f364533be952",
-        "en:teaching.explain": "8d7534006d39c548dd9e3213ce04312d5b14328fcd29ab64355543f02540e007",
-        "en:teaching.improve": "5d730b54cc6955488d55410a43327eb412c6484837d209edb446c7bfa447b998",
+        "en:teaching.critique": "db727cde7b3dab4aeff808243e633a43299971208cd8e06f6569ad60e67fca5a",
+        "en:teaching.demo": "5ae4f750ec920fe59a6795be8d4642e2ad1ba047926e1777ff617b0a0b8bf245",
+        "en:teaching.diagram": "3bcd4a2ae5dc1404c31e91419ffe281fb8d411dbd1caf7d70964a14e3f219b36",
+        "en:teaching.example": "36c9dfd0ac5a66fbbe26c4b7df78134b2a8ade38bc53d214d8d6efc7a71fe217",
+        "en:teaching.explain": "19b941e0211222ca2c586ef63b908be29add0baea2daca778e3a5cb2a8bc42a8",
+        "en:teaching.improve": "82c73476ac420adc48013b2826c2a2456ce4bbf9bd69015fd5804b0dcd9d7cbc",
         "en:teaching.interview": "401328c71386544a5ac02cf24acadaa3b88790bb346094437641866131791189",
         "en:teaching.interview_question": "e78bb9c19c5e0404c15937ad3cad39f00e84b0622ca122a2a4e8be3ee251661d",
-        "en:teaching.jd": "4839be6d8bc593deca2bd78f1b8ed2bf754fecb5729d3a8a69328fe87b1bba76",
-        "en:teaching.mechanism": "f090ac085378a9a028e064ddb2c992515e2bf1eb4741c9cea3ef88185552cad2",
-        "en:teaching.project": "9ac3299382432df404d7d9a45da90a8e6104a3b6ddd7afe2f1ddad1f30d7e4a4",
-        "en:teaching.simplify": "a7a671d4c5146560027ee1dfd786c9e0a897603ed33848f35b89bb3b28e4dd1c",
-        "en:teaching.why": "c1d5fb67fee139d114f3fbcf20aaa2a55d6e709277527bbb83fe1e49cbfb6dce",
+        "en:teaching.jd": "da09bb4194b12605659f150f8e06ab35c6da932b71c7843b4a27edb46fa850c3",
+        "en:teaching.mechanism": "21525a74b26e0af86bf9459046a59b4aee35e8d20c0f36a233ec7d56b3a13c06",
+        "en:teaching.project": "1c08a7f48d31a5bc545638a87ac65aa26b0d4b8b8b79928b1a536319bad7f753",
+        "en:teaching.simplify": "7cb30aa8d93225412bbb6e862795810f065f67a24ae9bb938d77c8e751cb6d6d",
+        "en:teaching.why": "8874e7076a2cb90aa3d4e6eadda4c247548702034a352d737d42a2f6bcdd18b9",
+        "role:analyst": "827dc4f33d8608fc526ec88a8967a5564e6675bdef362e8bc2d8f6f8cfabddfa",
+        "role:coach": "3ecb7af92c2167b9ca1062f6b7b5afbc8aed28b3ec2b5484a58d394d00f8be61",
+        "role:collect": "2af69d6ba073cd0bee694dc60dc493daeb8437cef294c0542ca57757b1dbc634",
+        "role:exam": "f1d79bd1da2a5d356a7fe7c3d2cff12588c5d8b67fe72be084a1ee95187e2cac",
+        "role:interviewer": "ecf0068c1234d5826b85bf3934d8e8a79ad20ae04be601cac8c80968a7f0c86b",
+        "role:resume": "56a7b90617775c53854286f822445fd117ebd6d5c107e11b7bd5b1d8c3c549ca",
         "zh-CN:blocks.instructions": "fd22aa017dfebd2bf848167e6e6516458be4b3bf694ea57a2b380912a9d0a5bc",
         "zh-CN:blocks.proactive": "c1b3dcb8c12021c5b37ed0d335731ea2d3ac05050aca733cbbd163952d4eefaa",
         "zh-CN:blocks.text_only": "03587af525c14a2f03811da0088721c971fd3fbe28473f8aab8b06742faf243e",
         "zh-CN:study_chat.artifact_repair": "e2c766368ba1213e1747e6781973f89d708bf5f7ed352435135d606db23b4c20",
         "zh-CN:study_chat.context_contract": "376709590230552c2508b8e27e72a39ae06db42a9e8999d2a0140d57b47a26c0",
-        "zh-CN:study_chat.current_turn": "87a2b7d8d98788fd0c7b0ede240b3085fd57717a9240f7884e518bf68e71a4a4",
+        "zh-CN:study_chat.current_turn": "c7954561f0b95ab0e6680471c3ace4783c4df50b0daf7a5b7eefed60e17f4a4b",
         "zh-CN:study_chat.output_language": "370dd5db8976ee724bedf19a09e6edf0ce64d0815288487a71ae0526bf841c39",
-        "zh-CN:teaching.critique": "6ebbd1afdc98fb992ce655c62426e28cb57b78e9b925be11b157ba79c17e52c0",
-        "zh-CN:teaching.demo": "a0da0d0a7e8e3f5af0f5ece6fa002b0ffda5ad056a05495f8db30dbad539b21a",
-        "zh-CN:teaching.diagram": "071bc81d7a590cacf0f1342421569b64045e16ee51e77f35e815d44aa39a9676",
-        "zh-CN:teaching.example": "3a007cd837e8e17d8f084b870ed8f377942b5cb44acddc28077dc81b0824e780",
-        "zh-CN:teaching.explain": "4c45ec848d1cc3b6956d99048836c878ed8585ee4d9ea189f59f57ba4dc5908b",
-        "zh-CN:teaching.improve": "ef5f79b0b4a21767b356772f176b9052fa24f159953485a85bb3df8fa9cfd873",
+        "zh-CN:teaching.critique": "97a4d95ee81c968903e1a68b649d14465e3bb5b15de7a1562fa8b2d16f43c380",
+        "zh-CN:teaching.demo": "8e9232d74040b6857e98c35a1aab595c31e1de3e5fe55d185073c37ef5b7dc0b",
+        "zh-CN:teaching.diagram": "b6217c5064e89eb6e15daf6f58055a5d0ed25c5cd4da70963703f15ba0f14583",
+        "zh-CN:teaching.example": "eaeda59dd5c300ab9695898c1b9ba3557555ef329cdb317ef660901921a40ccb",
+        "zh-CN:teaching.explain": "335340afd153415d28f1a988356a04caa64f00248bcf3f3cd3538cfb49db8bc2",
+        "zh-CN:teaching.improve": "da9bc65537dafad66b6de43c2573dc6000e5c8b66b93971b73b9a362d273c069",
         "zh-CN:teaching.interview": "32d4cd562ef461e2b149e716c7c1fab7e75d7e122741b44f74e79d8833ecc92b",
         "zh-CN:teaching.interview_question": "3380149177151ddcdc1aa41bfce66581ae9425a58f6f4e25d5aed8de14ac1ca5",
-        "zh-CN:teaching.jd": "8846bd3205583eb93f8e6a701183e4d1508eb1b12a97ac9a7529e0bcb4f3fe34",
-        "zh-CN:teaching.mechanism": "6693a3baa9407c963f71312215d4623c60c749e26d2f306488681adca8528280",
-        "zh-CN:teaching.project": "443216bb78eded3dce8faee619627f1ced027099b6816f6d76b506fe5abb87f4",
-        "zh-CN:teaching.simplify": "3039ca6913ba9cb77c4e8c51d514da5911f036a744083301dc28d27f2f871595",
-        "zh-CN:teaching.why": "0bc499edb9dcfdd94e3b2a7ff26596961166efbe5b6a1df511cb3f1f90a7bf8f"
+        "zh-CN:teaching.jd": "b1fcf6e6019d5da616b19d65e10ce19ffb78e6b83ed6f97215383cab0209ccc1",
+        "zh-CN:teaching.mechanism": "7a9c713493f1aece3ac83d774490a9edfd23df0cf3796506477fa59de7ffdaca",
+        "zh-CN:teaching.project": "6158104226a85e8707da26c9122cda1f167a8003f1b05d5a6a58e939bff0a6df",
+        "zh-CN:teaching.simplify": "38f3cc64dd8c26451077f2895ae271839f8e2bc116c686ff6c34409921e84e3a",
+        "zh-CN:teaching.why": "83f639e6557d60926a95a08b7491f82440831e38b2d1662a9dd5d3c517440c3a"
       },
       "tool_schema_sha256": null
     },
     {
       "bundle_id": "study_chat.visual_tools",
-      "bundle_version": "interviewbuddy-visual-tools-v4",
+      "bundle_version": "interviewbuddy-visual-tools-v5",
       "category": "tool_schema",
       "description": "11 declarative visual teaching tool OpenAI function schemas and guidance.",
       "eval_gates": [
         "auto_quality"
       ],
-      "bundle_sha256": "ec2bbe9d06d83b4e10ee1a87c1e7a4f772778428a55b84690f77dd0271a3bc5a",
+      "bundle_sha256": "b497cf87aaeb55ba1d8d28020a92a62265503eeb045c0f31d42bc744388c5bd8",
       "prompt_hashes": {
         "en": "284575698a2ba2b50d33b5e1dddb41b97ce1d17bcc781b3f31727327df487083",
         "zh-CN": "fdef2e0d54af5ddedb26a382241a1ef73ea092571a1c9649b2255a78eb126451"
       },
-      "tool_schema_sha256": "f0359c06b40e0ff39c4231c2c27c405d94808126794355319b06ba607a957bf1"
+      "tool_schema_sha256": "8a8dbc67992d7c1beb83fa5edb2927ef07aaed5e24de0468c794701091b27c34"
     },
     {
       "bundle_id": "study_notes.summarize",
-      "bundle_version": "study-notes-prompts-v2",
+      "bundle_version": "study-notes-prompts-v3",
       "category": "study_notes",
       "description": "Study session note summarization and review card generation prompts.",
       "eval_gates": [],
-      "bundle_sha256": "1e58c9f601c3c63ff1d5103cd33b4cb083d5d4f1c42fddc232020faca348af43",
+      "bundle_sha256": "1bbea9943e3c2f2248fd65f0a9058cf17ef36d46f9c1dc956a3317a966147959",
       "prompt_hashes": {
         "card_schema": "c67cdacf15e395b4c1f576c689db4e8da43168bf7534d77d3d260878bc9509d5",
         "cards:en": "1e17fe86f64ff240af3dfadab975b4777f81725c3245308189e7c223fad3baea",
         "cards:zh-CN": "73808a90380a1b562c5860d9867ac8bc0260db881fe9f62ba5b2f2d26d179571",
-        "note:en": "91214d00d8e859b03863ec74c339c907aff35facb9fc0f41dd02a9188f7bd251",
-        "note:zh-CN": "aa7d8d59b311e228ea262efe1542a44e71792be2c71e448f21365d7918d2efc2",
+        "note:en": "f46bb6a3282e129ace11d48b82d827e6e0f1ae5f3802b9060a35f82aff79fca1",
+        "note:zh-CN": "b444020690b8555655a858f4b0be2b417a083c869a2c0fdac389364e4184ff5c",
         "note_schema": "7e5f5e5af7976b5036c5163e692f05d4b584fc8de41909eeb4024d7112a732a8"
       },
       "tool_schema_sha256": null

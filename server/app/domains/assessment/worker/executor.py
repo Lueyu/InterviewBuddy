@@ -48,6 +48,23 @@ def _pkg():
 _CURRENT_STOP_EVENT: ContextVar[asyncio.Event | None] = ContextVar("_assessment_stop_event", default=None)
 
 
+def _repair_diagnostic(step):
+    """Reuse only a controlled diagnostic from the same frozen input."""
+    attempts = step.attempts or []
+    prior = attempts[-1] if attempts else {}
+    repair = step.error_category if step.repair_count or step.error_category == 'OUTPUT_TRUNCATED' else None
+    if not repair and prior.get('outcome') == 'RETRY_AUTHORIZED' and 'prior_input_hash' not in prior:
+        prior = attempts[-2] if len(attempts) > 1 else {}
+        if prior.get('outcome') in ('INVALID_QUOTE', 'OUTPUT_TRUNCATED'):
+            repair = prior['outcome']
+    if repair == 'OUTPUT_TRUNCATED' and prior.get('outcome') == repair:
+        count = (prior.get('usage') or {}).get('completion_tokens')
+        chars = (prior.get('request_meta') or {}).get('output_chars')
+        if type(count) is int and count > 0 and type(chars) is int and chars == 0:
+            return 'EMPTY_TRUNCATED_OUTPUT'
+    return repair
+
+
 async def execute_claim(claim,worker_id,factory,lease_seconds=45,heartbeat_seconds=10,*,stop_event:asyncio.Event|None=None):
     active_stop = stop_event or _CURRENT_STOP_EVENT.get()
     try:
@@ -81,7 +98,7 @@ async def execute_claim(claim,worker_id,factory,lease_seconds=45,heartbeat_secon
                         await jobs.fail_step(session, claim, AssessmentJudgeError('SOURCE_CHANGED', str(error.detail)))
                         return
                 step=await session.get(ScoringStep,claim.step_id)
-                repair=step.error if step.repair_count else None
+                repair = _repair_diagnostic(step)
                 unknown=bool(step.attempts and step.attempts[-1].get('outcome')=='OUTCOME_UNKNOWN')
                 local_mirror=_pkg().OUTBOX_ROOT!=_DEFAULT_OUTBOX_ROOT
                 path=outbox_path(str(session.get_bind().url),claim) if local_mirror else None
@@ -454,7 +471,8 @@ async def reconcile(factory):
             rows=(await session.scalars(select(ScoringStep).where(ScoringStep.run_id==run.id)
                 .order_by(ScoringStep.order_no).with_for_update())).all()
             if not rows:continue
-            pending=[s for s in rows if s.status in ('QUEUED','RUNNING','RETRY_WAIT')]
+            jobs.expire_abandoned_local_steps(run, [s for s in rows if s.status in jobs.ACTIVE], jobs.now())
+            pending=[s for s in rows if s.status in jobs.ACTIVE]
             if pending:
                 waiting=all(s.status=='RETRY_WAIT' for s in pending)
                 run.status='RETRY_WAIT' if waiting else 'RUNNING'

@@ -83,7 +83,7 @@ export function OsCommandTerminal({
               setCopied(false);
             }}
           >
-            PowerShell 5.1 (;)
+          PowerShell<span className="ib-os-tab-extra"> 5.1</span>
           </button>
           <button
             type="button"
@@ -96,7 +96,7 @@ export function OsCommandTerminal({
               setCopied(false);
             }}
           >
-            macOS / Linux (&amp;&amp;)
+          macOS / Linux
           </button>
         </div>
 
@@ -176,7 +176,7 @@ export function PublicNavbar({
         <Link to={homePath} className="ib-ed-brand-link ib-pub-brand">
           <EditorialBrandMark size={26} />
           <span className="ib-ed-brand-title">
-            {activeSection === 'docs' ? text('InterviewBuddy 文档', 'InterviewBuddy Docs') : 'InterviewBuddy'}
+            InterviewBuddy{activeSection === 'docs' && <span className="ib-ed-brand-section">{text(' 文档', ' Docs')}</span>}
           </span>
         </Link>
 
@@ -276,7 +276,7 @@ export function PublicNavbar({
             type="button"
             className="ib-ed-mobile-menu-btn"
             data-testid="ib-mobile-menu-btn"
-            aria-label={text('展开导航菜单', 'Toggle navigation menu')}
+            aria-label={mobileOpen ? text('收起导航菜单', 'Close navigation menu') : text('展开导航菜单', 'Open navigation menu')}
             aria-expanded={mobileOpen}
             onClick={() => setMobileOpen((v) => !v)}
           >

@@ -1,3 +1,5 @@
+import { fromMarkdown } from "mdast-util-from-markdown";
+import { reviewCitation } from "./reviewCitation";
 import type { StructuredError } from "../../api/client";
 import type { TeachingBlock } from "../teaching/teachingTypes";
 import sharedIntentSpec from "./intent_routing_v1.json";
@@ -403,7 +405,7 @@ export interface LibraryInventory {
   }[];
 }
 
-interface ToolProposalPreviewField {
+export interface ToolProposalPreviewField {
   label: string;
   value: string;
 }
@@ -500,6 +502,7 @@ export interface ConfigCardPayload {
   summary?: string;
   message?: string;
   reason_code?: string | null;
+  setting_path?: string;
   risk_tier?: "T0" | "T1" | "T2" | "T3" | string;
   can_approve?: boolean;
   approval_channel?: "web" | string | null;
@@ -515,6 +518,10 @@ export interface ConfigCardPayload {
   link_to?: string;
   link_label?: string;
   audit_id?: number | null;
+  resource_ref?: string;
+  before_summary?: string;
+  after_summary?: string;
+  undone?: boolean;
   undo_supported?: boolean;
   client_effects?: ClientEffect[] | null;
   secret_target?: "llm_provider" | "asr_provider" | "github_pat" | "gitcode_pat" | string;
@@ -557,6 +564,8 @@ export interface ToolProposalBlock {
   required_role?: "owner" | string | null;
   confirm_phrase?: string | null;
   audit_id?: number | null;
+  undone?: boolean;
+  undo_supported?: boolean;
   client_effects?: ClientEffect[];
   arguments?: Record<string, unknown>;
   result?: Record<string, unknown> | null;
@@ -1012,6 +1021,9 @@ const INTERNAL_CITATION_KEYS = new Set([
   "rrf_rank",
   "score",
   "memory_id",
+  "project_id",
+  "source_kind",
+  "source_revision",
   "question_id",
   "id",
   "revision",
@@ -1044,16 +1056,315 @@ const MEMORY_TYPE_ZH: Record<string, string> = {
   Feedback: "教练反馈",
 };
 
+export function memoryTypeLabel(type: string, english: boolean): string {
+  if (!Object.prototype.hasOwnProperty.call(MEMORY_TYPE_ZH, type)) return "";
+  return english ? type.replace(/[A-Z]/g, (letter, index) => index ? " " + letter.toLowerCase() : letter) : MEMORY_TYPE_ZH[type];
+}
+
+// Slice the original Markdown at parser offsets so fences, indentation, escapes
+// and line endings survive intact. Even entries are prose, odd entries are code.
+function replyParts(text: string): string[] {
+  if (!/[`~\t]| {4}/.test(text)) return [text];
+  const tree = fromMarkdown(text);
+  const parts: string[] = [];
+  let cursor = 0;
+  function visit(node: typeof tree | (typeof tree.children)[number]) {
+    if (node.type === "code" || node.type === "inlineCode") {
+      const start = node.position?.start.offset;
+      const end = node.position?.end.offset;
+      if (start !== undefined && end !== undefined) {
+        parts.push(text.slice(cursor, start), text.slice(start, end));
+        cursor = end;
+      }
+    } else if ("children" in node) {
+      node.children.forEach(visit);
+    }
+  }
+  visit(tree);
+  parts.push(text.slice(cursor));
+  return parts;
+}
+
+function isLiteralSourceValue(text: string, start: number, end: number): boolean {
+  // A definition can span several Markdown nodes. Read the original sentence,
+  // including intervening field names, before interpreting an aside as a source.
+  const sentence = text.slice(Math.max(0, start - 512), start).split(/[。！？；\n|]|\.\s+/).pop() || "";
+  if (/枚举|字段|字符串|字面量|变量|参数|标识符|取值|常量|元组|传参|实参|\b(?:enum|field|literal|string|identifier|parameter|constant|value|tuple|argument)s?\b/i.test(sentence)) {
+    return true;
+  }
+  // A literal can also be qualified by the instruction after the code span.
+  const following = text.slice(end, end + 512).split(/[。！？\n|]|\.\s+/, 1)[0];
+  if (/(?:合法|允许|可选)(?:的)?来源|\b(?:allowed|valid|accepted) source\b/i.test(sentence)
+    || /原样|照抄|传入|\b(?:verbatim|unchanged|as[- ]is)\b/i.test(sentence + " " + following)) {
+    return true;
+  }
+  return false;
+}
+
+function planReceiptIds(cards: Message["config_cards"]): Set<string> {
+  const ids = new Set<string>();
+  for (const card of cards ?? []) {
+    if ((card.card_kind ?? card.kind) !== "receipt") continue;
+    if (card.resource_ref != null) {
+      if (typeof card.resource_ref !== "string") continue;
+      const id = /^plan_task:([1-9]\d*)$/.exec(card.resource_ref)?.[1];
+      if (id) ids.add(id);
+      continue;
+    }
+    // Older receipts only have snapshots. A clipped JSON string is not proof.
+    const before = typeof card.before_summary === "string" ? tryParseJsonObject(card.before_summary) : null;
+    const after = typeof card.after_summary === "string" ? tryParseJsonObject(card.after_summary) : null;
+    const id = before?.task_id ?? (after && "due_date" in after && "est_minutes" in after ? after.id : null);
+    if (typeof id === "number" && Number.isSafeInteger(id) && id > 0) ids.add(String(id));
+  }
+  return ids;
+}
+
+// Match in one pass so earlier substitutions never shift source offsets.
+const REPLY_LABELS = new RegExp([
+  /([（(][ \t]*)(计划任务|学习任务|plan task|learning task|记忆|memory)[ \t]+#?([1-9]\d*)(?=[ \t]*(?:[）)]|[：:](?![ \t]*\d)|$))/.source,
+  /(已确认的?记忆)[ \t]+memory:(\d+)([ \t]*[（(]类型[ \t:：]+)([A-Za-z]+)\b/.source,
+  /\b[a-z]{2,32}\b/.source,
+].join("|"), "gi");
+
+// Translate diagnostic labels in assistant prose. Only resolve citations backed by this turn.
+export function presentReply(
+  text: string, sources: ChatSource[] | undefined, english: boolean,
+  message?: Pick<Message, "config_cards" | "status">,
+): string {
+  if (!sources?.length && !/烈度|_|[A-Z]{6}|任务/.test(text) && !/task/i.test(text)) return text;
+  const tasks = planReceiptIds(message?.config_cards);
+  const memories = new Map<string, string>();
+  const projects = new Set<string>();
+  const exams = new Set<string>();
+  for (const source of sources ?? []) {
+    const id = String(source.id);
+    if (!/^[1-9]\d*$/.test(id)) continue;
+    if (source.kind === "project_profile") projects.add(id);
+    if (source.kind === "exam_report") exams.add(id);
+    if (source.kind !== "user_memory") continue;
+    const raw = tryParseJsonObject(source.text || "");
+    memories.set(id, String(raw?.type || raw?.mtype || ""));
+  }
+  const citedTypes = new Set(memories.values());
+  const citedCategory = (token: string, before: string, after: string) => {
+    if (!citedTypes.has(token)) return "";
+    const prefix = before.slice(-64);
+    // The assistant may use the cited category as a source heading. A file,
+    // qualified identifier or call after the same prefix is still literal.
+    const sourceHeading = /(?:^|[\s，。；：|>*-])(?:依据来源|证据来源|记忆来源|资料来源|参考来源|来源|依据|(?:memory )?source|evidence)[ \t*]*[:：·][ \t*]*$/i.test(prefix)
+      && /^\**[ \t]*(?:$|[\n\r，。；、,;|）)]|\.(?:\s|$)|（已确认）|[（(][ \t]*(?:类型|type)[ \t]*[:：](?![=:]))/i.test(after);
+    const selfReport = /(?:^|[\s，。；：|>*-])(?:来源[是为]?|依据|来自|源自|根据)[ \t:：]*(?:本人|用户|你|我)的?[ \t*]*$/.test(prefix)
+      && /^[* \t]*(?:个人|用户|本人)?自述(?:记录|条目)?(?=$|[\s（(，。；、,;|）)]|\.(?:\s|$))/.test(after);
+    const isLabel = sourceHeading || selfReport
+      || (/\bself-reported[ \t*]+$/i.test(prefix) && /^[* \t]*(?:entry|record)(?=$|[\s,;:)]|\.(?:\s|$))/i.test(after))
+      || /(?:记忆(?:类型|分类|类别)|\bmemory (?:category|type))[\s:：*·-]*$/i.test(prefix)
+      || /(?:已确认的?记忆|\bconfirmed memory)[ \t]*(?:[·:：-]|[（(]类型)[ \t*]*$/i.test(prefix)
+      || /^[* \t]*(?:记忆|类记忆|\bmemor(?:y|ies)\b)/i.test(after)
+      || (/[一二两三四五六七八九十\d]+条[ \t*]*$/.test(prefix) && /^[* \t]*(?:属于|来自|源自)/.test(after));
+    return isLabel ? memoryTypeLabel(token, english) : "";
+  };
+  const provenance = (token: string) => english ? token.replace(/_/g, " ") : PROVENANCE_ZH[token];
+  const tags = new Set((sources ?? []).map((s) => s.provenance));
+  const hasScopeGap = sources?.some((s) => s.kind === "scope_gap");
+  const diagnostic = (code: string) => {
+    if (code === "SOURCE_DISCLOSURE_NOT_AUTHORIZED") return english ? "source access not authorized" : "源码读取未授权";
+    if (code === "SOURCE_ANALYSIS_LOCAL_ONLY") return english ? "self-hosted only" : "仅限本机自托管";
+    if (code === "LOCAL_REPOSITORY_CONSENT_REQUIRED") return english ? "repository permission needed on your device" : "请在本机授权访问此仓库";
+    if (code === "LOCAL_ACTION_REQUIRED") return english ? "action required on your device" : "请在本机操作";
+    if (code === "LOCAL_POLICY_DENIED") return english ? "blocked by local policy" : "本机策略不允许此操作";
+    if (code === "DEVICE_OFFLINE") return english ? "device offline" : "设备离线";
+    if (code === "PENDING_APPROVAL") return english ? "awaiting approval" : "待确认";
+    if (code === "PRACTICE") return english ? "practice" : "练习";
+    if (code === "UNDERSTAND") return english ? "study" : "理解";
+    if (code === "RETEST") return english ? "retest" : "复测";
+    if (code === "DEVICE_REQUIRED") return english ? "pair a device first" : "请先配对设备";
+    return code;
+  };
+  // Preserve code examples. A label or result cell can also contain a Markdown code span.
+  const approvalPrefix = /(?:状态|类型|目前|当前|\bstatus)(?:[ \t]*(?:[：:＝=]|是|为|is))?[ \t]*\*{0,2}[ \t]*$/i;
+  const accessPrefix = /(?:错误码|错误代码|返回码|访问状态|错误|返回|拒绝|结果|\berror(?: code)?|\baccess status|\breturned|[|｜\t])(?:[ \t]*(?:[：:＝=]|是|为|is))?[ \t]*\*{0,2}[ \t]*$/i;
+  const accessCode = /^(?:SOURCE_DISCLOSURE_NOT_AUTHORIZED|SOURCE_ANALYSIS_LOCAL_ONLY|DEVICE_OFFLINE|DEVICE_REQUIRED|LOCAL_REPOSITORY_CONSENT_REQUIRED|LOCAL_ACTION_REQUIRED|LOCAL_POLICY_DENIED)$/;
+  const aliases: number[] = [];
+  let offset = 0;
+  const rendered = replyParts(text).map((part, index, parts) => {
+    const start = offset;
+    offset += part.length;
+    if (index % 2) {
+      // The model sometimes formats a cited source type alone as inline code.
+      if (!/^`[A-Za-z_]+`$/.test(part)) return part;
+      const token = part.slice(1, -1);
+      const category = citedCategory(token, parts[index - 1], parts[index + 1] || "");
+      if (category) return isLiteralSourceValue(text, start, offset) ? part : category;
+      if (accessCode.test(token) && (accessPrefix.test(parts[index - 1].slice(-64)) ||
+        /^\*{0,2}[ \t]*(?:[|｜\t]|[：:][ \t]*(?:本机|设备|未授权|无权))/.test(parts[index + 1]))) {
+        return diagnostic(token);
+      }
+      if (token === "PENDING_APPROVAL" && approvalPrefix.test(parts[index - 1])) {
+        return diagnostic(token);
+      }
+      if (/[（(]$/.test(parts[index - 1]) && /^[）)]/.test(parts[index + 1])) {
+        const label = diagnostic(token);
+        if (label !== token) return label;
+      }
+      // Device reads may be cited in prose without a matching source card.
+      if (token.includes("_") && Object.prototype.hasOwnProperty.call(PROVENANCE_ZH, token)) {
+        const before = parts[index - 1].slice(-48);
+        const after = parts[index + 1] || "";
+        if (isLiteralSourceValue(text, start, offset)) return part;
+        // A repeated label may precede a version or a separate Markdown link.
+        // Defer punctuation edits so the source offsets still refer to the original.
+        const aside = /[（(][ \t]*$/.exec(before);
+        if (tags.has(token) && aside && /^[ \t]*[，,）)]/.test(after)) {
+          const name = before.slice(0, aside.index).replace(/\*{0,2}[ \t]*$/, "").toLowerCase();
+          const englishName = token.replace(/_/g, " ");
+          const named = name.endsWith(englishName) && !/\w/.test(name[name.length - englishName.length - 1] || "");
+          if (named || name.endsWith(PROVENANCE_ZH[token])) {
+            aliases.push(index);
+            return "";
+          }
+        }
+        // A tag followed only by a path could be an argument pair. Require a
+        // verified fact in prose for that shorthand, keeping tuples as written.
+        const seeFile = /(?:（|(?:^|\s)\()[ \t]*$/.test(before)
+          && /^[ \t]*[，,][ \t]*(?:(?:见|参见|详见)(?:该|本)?(?:文件|源码|第\s*\d+\s*行)|see (?:file|line|source)\b)/i.test(after);
+        const fact = /(?:代码事实|仓库观察|代码证据|已核实|已核对|已验证)[\u3400-\u9fff]{0,12}（[ \t]*$/.test(before);
+        const fileAside = fact && /^[ \t]*，[ \t]*`?[\w./-]+\.\w+(?::L?|#L)\d+\b/.test(text.slice(offset, offset + 256));
+        const citation = (hasScopeGap || tags.has(token)) && (seeFile || fileAside);
+        const label = /(?:来源|归因|依据|标注为|我按|\bprovenance|\bsource|\bevidence)[ \t:：（(]*$/i.test(before)
+          || (tags.has(token) && /(?:^|[，,。:：|\n])[ \t]*(?:来源(?:类型|类别)[是为]?|source type(?: is)?)[ \t:：（(]*$/i.test(before));
+        const cell = tags.has(token) && /(?:^|[|\n])[ \t]*$/.test(before) && /^[ \t]*(?:[|\n]|$)/.test(after);
+        if (citation || label || cell) return provenance(token);
+      }
+      return part;
+    }
+    // Match against the original prose before changing its length. A field name
+    // or literal instruction can be on the other side of a Markdown code span.
+    const display = part
+      .replace(REPLY_LABELS,
+        (match, open, name, ref, title, id, separator, type, index) => {
+          const end = index + match.length;
+          if (open) {
+            if (isLiteralSourceValue(text, start + index, start + end)) return match;
+            if (/^(?:记忆|memory)$/i.test(name)) {
+              if (!memories.has(ref)) return match;
+              return open + (memoryTypeLabel(memories.get(ref) || "", english) || name);
+            }
+            // Receipts arrive after streamed text. A completed reply must match this turn.
+            return tasks.has(ref) || message?.status === "generating" ? open + name : match;
+          }
+          if (title && memories.get(id) !== type) return match;
+          if (!title && !citedTypes.has(match)) return match;
+          const label = title ? memoryTypeLabel(type, english) : citedCategory(match, part.slice(0, index), part.slice(end));
+          if (!label || isLiteralSourceValue(text, start + index, start + end)) return match;
+          return title ? title + separator + label : label;
+        })
+      .replace(/\b[A-Z_]{8,}\b/g, (code) => accessCode.test(code) ? diagnostic(code) : code)
+      .replace(/(待确认|待审批|等待批准)[（(]PENDING_APPROVAL[）)]/g, "$1")
+      .replace(/(练习(?:任务)?)[（(]PRACTICE[）)]/g, "$1")
+      .replace(/\bPENDING_APPROVAL\b/g, (code, offset, value) =>
+        approvalPrefix.test(value.slice(Math.max(0, offset - 64), offset)) ? diagnostic(code) : code)
+      .replace(/((?:状态|类型)[：:＝=] *\*{0,2} *)(PRACTICE|RETEST|UNDERSTAND)\b/g,
+        (_, label, code) => label + diagnostic(code))
+      .replace(/(烈度[：:＝=]\s*)devil\b/g, "$1高压追问")
+      .replace(/(烈度[：:＝=]\s*)deep\b/g, "$1逐层深挖")
+      .replace(/([（(])([A-Z_]+)([）)])/g, (_, open, code, close) => open + diagnostic(code) + close);
+    if (!sources?.length) return display;
+    return display
+      .replace(
+        /(语音模拟面试|语音面试|语音面|考试|试卷|报告|\bexam|\bmock interview)[ \t]*#(\d+)\b([ \t]*)/gi,
+        (match, name: string, id: string, gap: string) =>
+          exams.has(id) ? name + (/^[a-z]/i.test(name) ? gap : "") : match,
+      )
+      .replace(
+        /(?:项目资料[ \t]+)?\bproject_(?:profile|id)[ \t]*(?:[#=:：][ \t]*)?(\d+)\b/gi,
+        (match, id) => projects.has(id) ? (english ? "Project profile" : "项目资料") : match,
+      )
+      .replace(
+        /(?:记忆(?:条目|记录)|\buser_memory|(?:记忆|\bmemory)[ \t]*#)[ \t]*#?(\d+(?:[ \t]*\/[ \t]*#?\d+)*)\b(?:[，,]\s*(?:类型|type)\s*([a-zA-Z_]+)|\s*\(([a-zA-Z_]+)\))?/gi,
+        (match, refs: string, typed, bracketed) => {
+          const ids = refs.split(/[ \t]*\/[ \t]*#?/);
+          const types = new Set(ids.map((id) => memories.get(id)));
+          if (types.has(undefined) || ((typed || bracketed) && !types.has(typed || bracketed))) return match;
+          const display = [...types].map((type) => memoryTypeLabel(type || "", english)).filter(Boolean);
+          const label = english ? "Memory" : "记忆";
+          return display.length ? label + (english ? ` (${display.join(", ")})` : `（${display.join("、")}）`) : label;
+        },
+      )
+      .replace(/( ?)\b(user_statement|repository_observation|learning_record|code_ast|scope_limitation)\b/g,
+        (_, space, token, offset, line) => {
+          const gap = !english && /[\u3400-\u9fff]/.test(line[offset - 1] || "") ? "" : space;
+          return gap + provenance(token);
+        });
+  });
+  for (const index of aliases) {
+    if (/^[ \t]*[）)]/.test(rendered[index + 1])) {
+      rendered[index - 1] = rendered[index - 1].replace(/[（(][ \t]*$/, "").trimEnd();
+      rendered[index + 1] = rendered[index + 1].replace(/^[ \t]*[）)]/, "");
+    } else {
+      rendered[index + 1] = rendered[index + 1].replace(/^[ \t]*[，,][ \t]*/, "");
+    }
+  }
+  return rendered.join("");
+}
+
+export function replyProgress(stage: string | null | undefined, english: boolean, fallback: string): string {
+  const batch = /^parsing_vision:(\d+(?:\/\d+)?)$/.exec(stage ?? "")?.[1];
+  if (batch) return english ? `Extracting questions from images (${batch})…` : `正在识图解析面经（批次 ${batch}）…`;
+  switch (stage) {
+    case "parsing_attachments": return english ? "Reading uploaded attachments…" : "正在读取附件内容…";
+    case "extracting_questions": return english ? "Extracting interview questions…" : "正在识别面试题清单…";
+    case "starting":
+    case "queued": return english ? "Preparing reply…" : "正在准备回复…";
+    case "routing": return english ? "Understanding the question…" : "正在理解问题…";
+    case "retrieving":
+    case "检索知识库": return english ? "Searching the library…" : "正在检索知识库…";
+    case "generating": return english ? "Writing a reply…" : "正在生成回复…";
+    default: return fallback;
+  }
+}
+
+const TOOL_NAMES: Record<string, [string, string]> = {
+  query_resources: ["检索资料", "Search resources"],
+  get_resource: ["读取资料", "Read resource"],
+  search_knowledge: ["检索知识库", "Search library"],
+  load_skill: ["加载专项指导", "Load skill"],
+  code_search_text: ["搜索代码", "Search code"],
+  code_list_tree: ["查看目录", "List files"],
+  code_read_skeletons: ["查看代码结构", "Read code structure"],
+  code_read_slices: ["读取代码片段", "Read excerpts"],
+  run_readonly_command: ["只读检查", "Read-only check"],
+  sandbox_run: ["隔离运行", "Sandbox run"],
+  run_workflow: ["执行工作流", "Run workflow"],
+  propose_resource_change: ["准备变更", "Prepare change"],
+  deep_dive_project_source: ["分析项目源码", "Analyze source"],
+};
+
+export function toolDisplayName(tool: string, english: boolean): string {
+  return TOOL_NAMES[tool]?.[english ? 1 : 0] || (english ? "Tool call" : "工具调用");
+}
+
 const PROVENANCE_ZH: Record<string, string> = {
+  scope: "检索范围",
+  knowledge_document: "知识库文档",
   user_statement: "用户自述",
   repository_observation: "代码仓库观测",
+  code_ast: "源码分析",
+  scope_limitation: "核验范围",
+  learning_record: "练习记录",
+  unverified: "待核实",
   system_assessment: "评测实证",
+  assessment: "评测结果",
+  voice_mock_report: "语音练习报告",
+  question_material: "试题材料",
+  knowledge_base_rag: "知识库摘录",
   system_generated: "系统沉淀",
 };
 
 const CATEGORY_ZH: Record<string, string> = {
   user_memory: "记忆",
   project_memory: "项目记忆",
+  project_profile: "项目资料",
   skill_state: "能力域状态",
   question: "题库原题",
   library_question: "题库题目",
@@ -1062,6 +1373,7 @@ const CATEGORY_ZH: Record<string, string> = {
   assessment: "评测记录",
   task: "学习任务",
   goal: "备战目标",
+  knowledge_document: "知识库文档",
   knowledge_doc: "知识库文档",
   library_note: "学习笔记",
 };
@@ -1069,6 +1381,7 @@ const CATEGORY_ZH: Record<string, string> = {
 const CATEGORY_EN: Record<string, string> = {
   user_memory: "Memory",
   project_memory: "Project Memory",
+  project_profile: "Project profile",
   skill_state: "Skill State",
   question: "Question",
   library_question: "Library Question",
@@ -1077,13 +1390,14 @@ const CATEGORY_EN: Record<string, string> = {
   assessment: "Assessment",
   task: "Task",
   goal: "Goal",
+  knowledge_document: "Library document",
   knowledge_doc: "Knowledge Doc",
   library_note: "Study Note",
 };
 
 function cleanCitationLabel(rawLabel: string, fallback: string): string {
   const cleaned = (rawLabel || "")
-    .replace(/\s*\((?:user_statement|repository_observation|system_assessment|system_generated)\)\s*/gi, "")
+    .replace(/\s*\((?:user_statement|repository_observation|learning_record|unverified|system_assessment|system_generated)\)\s*/gi, "")
     .trim();
   return cleaned || fallback;
 }
@@ -1124,27 +1438,30 @@ export function parseCitationSource(source: ChatSource, english = false): Parsed
   const kind = String(source.kind || "reference").toLowerCase();
   const baseCategory = (english ? CATEGORY_EN[kind] : CATEGORY_ZH[kind]) || (english ? "Reference" : "参考依据");
   const rawText = typeof source.text === "string" ? source.text.trim() : "";
-  const parsed = rawText ? tryParseJsonObject(rawText) : null;
 
   let categoryLabel = baseCategory;
   let title = cleanCitationLabel(source.label || "", baseCategory);
-  let body = "";
+  let body: string;
   let provenanceLabel: string | undefined;
   const metaTags: ParsedCitationTag[] = [];
 
+  const review = reviewCitation(kind, title, source.text || "", english);
+  const parsed = !review && rawText ? tryParseJsonObject(rawText) : null;
   const rawProv = String(source.provenance || (parsed?.provenance as string) || "").trim();
-  if (rawProv) {
-    provenanceLabel = english ? rawProv.replace(/_/g, " ") : PROVENANCE_ZH[rawProv] || rawProv;
+  if (rawProv && Object.prototype.hasOwnProperty.call(PROVENANCE_ZH, rawProv)) {
+    provenanceLabel = english ? rawProv.replace(/_/g, " ") : PROVENANCE_ZH[rawProv];
   }
+
+  if (review) return { kind, ...review, provenanceLabel };
 
   if (parsed) {
     if (kind === "user_memory") {
       const mtype = String(parsed.type || parsed.mtype || "").trim();
-      const mappedType = !english && mtype && MEMORY_TYPE_ZH[mtype] ? MEMORY_TYPE_ZH[mtype] : mtype;
+      const mappedType = memoryTypeLabel(mtype, english);
       categoryLabel = mappedType
         ? `${baseCategory} · ${mappedType}`
         : baseCategory;
-      title = mappedType || title;
+      title = mappedType || baseCategory;
       body = typeof parsed.content === "string" ? parsed.content.trim() : formatSourcePreviewText(rawText);
       return { kind, categoryLabel, title, body, provenanceLabel, metaTags };
     }

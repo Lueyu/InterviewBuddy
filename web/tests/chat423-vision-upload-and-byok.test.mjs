@@ -1,10 +1,10 @@
+import { beginCookieWorkspace } from "../src/api/localTransport.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 
 import {
-  LOCAL_BYOK_STORAGE_KEY,
   readLocalByokVault,
   saveLocalLlm,
   inferLocalModelCapabilities,
@@ -27,10 +27,11 @@ function installMemoryStorage() {
 
 test("inferLocalModelCapabilities detects kimi-k3.1-pro vision and upgrades legacy localStorage vault", () => {
   installMemoryStorage();
+  beginCookieWorkspace("personal", 101);
 
   // Simulate legacy localStorage saved BEFORE this fix (vision: false for custom kimi-k3.1-pro)
   globalThis.localStorage.setItem(
-    LOCAL_BYOK_STORAGE_KEY,
+    "cp:u:101:ws:personal:ib.local_byok.v1",
     JSON.stringify({
       version: 1,
       llm: {

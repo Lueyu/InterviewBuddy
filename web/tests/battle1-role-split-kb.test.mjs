@@ -131,6 +131,11 @@ test('Standard User Knowledge Base hides all RAG/vector/chunk/parser jargon whil
     });
     const readerOut = renderJsonText(stdTree);
     assert.match(readerOut, /共享缓冲区调优/);
+    const ask = stdTree.root.findAllByType('a').find((link) => link.props.href?.startsWith('/chat?'));
+    const params = new URL(ask.props.href, 'http://localhost').searchParams;
+    assert.match(params.get('topic'), /PostgreSQL 生产调优指南/);
+    assert.match(params.get('topic'), /pg_tuning.pdf/);
+    assert.equal(params.has('prompt'), false);
     assert.doesNotMatch(readerOut, /开发者工程透视台|检索调试沙盒|Parent Chunks/);
   } finally {
     await act(async () => stdTree.unmount());

@@ -20,17 +20,19 @@ import { chatHeroQuery, packsListQuery, queryKeys, STALE_TIMES } from "../../que
 import { canInspectPromptDiagnostics, useWorkspaceSession } from "../../components/WorkspaceLogin";
 import { TeachingLayoutComposer } from "../teaching/TeachingLayoutComposer";
 import { ChatFountainPenDoodle, WarmBrushHighlight } from "../kit/ConsoleArtwork";
+import { ReplyCoachActions, ReplyMoreMenu } from "./ReplyMoreMenu";
 import { useIsMobile } from "../mobile/useMobileViewport";
-import { humanizeInternalEnum } from "../kit/EditorialProvenance";
 import { setLocale, useLocale, useT } from "../../i18n";
 import { useOptionalInterviewAppearance } from "../appearance";
 import { setTactileSoundEnabled } from "../kit/tactileFeedback";
 import { PolicyDecisionCard } from "./PolicyDecisionCard";
-import { buildDirectUploadForm } from "../kit/safeMaterialUpload";
-import { applyClientEffects, detectDirectUploadIntent } from "./clientEffects";
+import { readLocalFolderSelection, requireLocalFolderRuntime } from "./authorizedFolder";
+import { uploadProjectMaterial } from "../kit/safeMaterialUpload";
+import { applyClientEffects, completedLiveReply, detectDirectUploadIntent, type LiveTurn } from "./clientEffects";
 import { useScrollbarGutter } from "../../lib/useScrollbarGutter";
 import { ErrorNotice, type ErrorLike } from "../kit/ErrorNotice";
 import { Icon as KitIcon } from "../kit/Icon";
+import { ChatSessionHeader, titleForPrompt } from "./ChatSessionHeader";
 import { AIThinkingOrb } from "../kit/MotionFeedback";
 import { stripDsmlMarkup, UnifiedProse } from "../kit/UnifiedProse";
 import { InlineExamTaskCard } from "../tasks/InlineExamTaskCard";
@@ -65,11 +67,12 @@ import {
 import { InlinePressureCard } from "./InlinePressureCard";
 import { InlineReferenceCard, isQuestionLinkedReply } from "./InlineReferenceCard";
 import { CoachRetakeCard } from "./CoachRetakeCard";
+import { useDialogFocusTrap } from "../kit/useDialogFocusTrap";
 import { DebriefPanel } from "./DebriefPanel";
 import { ProjectImportCard } from "./ProjectImportCard";
 import { CitationSourceItem } from "./CitationSourceItem";
 import { GrillProgressBar } from "./GrillProgressBar";
-import { JdCard, MaterialCard, SaveNote } from "./MaterialCards";
+import { JdCard, MaterialCard, SaveNote, useSessionNoteJobs } from "./MaterialCards";
 import { MemoryWritePill } from "./MemoryWritePill";
 import { SessionInterviewChecklistBar } from "./SessionInterviewChecklistBar";
 import { InChatBankCommitCard } from "./InChatBankCommitCard";
@@ -106,6 +109,9 @@ import {
   type Workflow,
   type WorkflowOperation,
   type WorkflowRun,
+  presentReply,
+  replyProgress,
+  toolDisplayName,
 } from "./model";
 import { Flashcards, PracticeCard } from "./PracticeCards";
 import { ConditionalWorkflowBanner } from "./ConditionalWorkflowBanner";
@@ -115,7 +121,6 @@ import { ExamReviewPane, type ExamReviewAskPayload } from "../exam/ExamReviewPan
 import { HoldToTalkButton } from "../voice/HoldToTalkButton";
 import { useSentenceTts } from "../voice/useSentenceTts";
 import { VoiceCallPod } from "../voice/VoiceCallPod";
-import { SwipeCardDeck } from "../mobile/SwipeCardDeck";
 import "../voice/voice.css";
 import {
   trackReportChatBounce,
@@ -190,6 +195,17 @@ function readPressure(key: string): InterviewerPressure {
   return "realistic";
 }
 
+function attachmentLabel(file: { kind?: string; mode?: string }, english: boolean) {
+  if (file.mode === "vision") return english ? "Vision" : "视觉识别";
+  if (file.mode === "ocr" || file.mode === "ocr_fallback") return "OCR";
+  if (file.mode === "vision_partial") return english ? "Partial" : "部分识别";
+  if (["failed", "vision_failed", "vision_skipped"].includes(file.mode ?? "")) {
+    return english ? "Read failed" : "识别失败";
+  }
+  if (file.kind === "image") return english ? "Image" : "图片";
+  return english ? "Document" : "文档";
+}
+
 function formatTrustDuration(ms?: number): string | null {
   if (typeof ms !== "number" || !Number.isFinite(ms) || ms < 0) return null;
   if (ms < 1000) return `${Math.round(ms)}ms`;
@@ -254,19 +270,16 @@ function AnswerQuestion({
 function Conversation({
   sessionId,
   invalidId,
+  liveTurn,
   renderExamConfig,
-}: Props & { sessionId?: number; invalidId: boolean }) {
+}: Props & { sessionId?: number; invalidId: boolean; liveTurn: { current: LiveTurn | undefined } }) {
   const t = useT();
   const locale = useLocale();
-  const { isOwner, isDeveloper, accountTier, activeWorkspace, switchWorkspace, refreshSession } = useWorkspaceSession();
+  const workspaceSession = useWorkspaceSession();
+  const { isDeveloper, switchWorkspace, refreshSession } = workspaceSession;
   const appearanceCtx = useOptionalInterviewAppearance();
   const setThemePreference = appearanceCtx?.setPreference;
-  const canInspectPrompt = canInspectPromptDiagnostics({
-    isOwner,
-    isDeveloper,
-    accountTier,
-    activeWorkspace,
-  });
+  const canInspectPrompt = canInspectPromptDiagnostics(workspaceSession);
   const english = locale === "en";
   const isMobileViewport = useIsMobile();
   const label = (zh: string, en: string) => (english ? en : zh);
@@ -283,6 +296,7 @@ function Conversation({
     refresh,
     applyWorkflow,
   } = useConversation(sessionId);
+  const noteJobs = useSessionNoteJobs(session?.id === sessionId ? sessionId : undefined);
 
   const [githubConnectedNotice, setGithubConnectedNotice] = useState(false);
   const retestTaskId = positiveId(params.get("retest_task_id") ?? undefined);
@@ -393,27 +407,22 @@ function Conversation({
   }
 
   useEffect(() => {
-    for (const m of messages) {
-      if (m.role !== "assistant" || m.status !== "completed" || !m.client_effects?.length) continue;
-      dispatchChatClientEffects(m.client_effects, `msg:${m.id}`);
-    }
-  }, [messages]);
+    const reply = completedLiveReply(liveTurn.current, sessionId, messages);
+    if (!reply) return;
+    liveTurn.current = undefined;
+    if (reply.client_effects?.length) dispatchChatClientEffects(reply.client_effects, `msg:${reply.id}:${reply.attempt}`);
+  }, [liveTurn, messages, sessionId]);
 
   useEffect(() => {
-    for (let i = messages.length - 1; i >= 0; i -= 1) {
-      const m = messages[i];
-      if (m.role !== "assistant") continue;
-      const tid =
-        m.trace?.otel_trace_id ??
-        (typeof m.trace?.correlation_id === "string" ? m.trace.correlation_id : null) ??
-        m.trace?.trace_short_code ??
-        null;
-      if (tid) {
-        setLastActiveTraceId(tid);
-        return;
-      }
-    }
-  }, [messages]);
+    const latest = [...messages].reverse().find((message) => message.role === "assistant");
+    const trace = latest?.trace;
+    setLastActiveTraceId(
+      trace?.otel_trace_id ??
+      (typeof trace?.correlation_id === "string" ? trace.correlation_id : null) ??
+      trace?.trace_short_code,
+    );
+    return () => setLastActiveTraceId(null);
+  }, [messages, sessionId]);
 
   const run = session?.context.interview_workflow;
   const mockState = run?.id === "mock" ? mockInterviewProgress(run, messages) : undefined;
@@ -436,7 +445,10 @@ function Conversation({
       (mockState?.phase === "answer" || mockCanReanswerSameStage),
   );
 
-  const chatDraftKey = workspaceStorageKey("ia-chat-draft:" + (sessionId ?? "new"));
+  const externalTopic = params.get("topic")?.trim().slice(0, 500);
+  // A library handoff is an editable draft. Keep unsent free-form chat and mock answers separate.
+  const draftTopic = !sessionId && !params.has("prompt") && !params.has("new") ? externalTopic : undefined;
+  const chatDraftKey = workspaceStorageKey("ia-chat-draft:" + (sessionId ?? (draftTopic ? "topic:" + draftTopic : "new")));
   const activeDraftKey =
     isMockAnswerActive && run
       ? workspaceStorageKey(
@@ -447,7 +459,9 @@ function Conversation({
   const pressureStorageKey = workspaceStorageKey("cp-interviewer-pressure");
   const interruptStorageKey = workspaceStorageKey("cp-interviewer-interrupt");
 
-  const [input, setInput] = useState(() => restore(activeDraftKey));
+  const [input, setInput] = useState(() => restore(activeDraftKey) || draftTopic || "");
+  const currentInput = useRef(input);
+  currentInput.current = input;
   const [selectedRole, setLocalRole] = useState<Role | null>(null);
   const [activeSkills, setActiveSkills] = useState<BuiltinSkillSpec[]>([]);
   const [skillParamsById, setSkillParamsById] = useState<Record<string, Record<string, string>>>({});
@@ -501,9 +515,30 @@ function Conversation({
   const [authorizedFolder, setAuthorizedFolder] = useState<AuthorizedFolderMeta | null>(null);
   const [pendingFolderPayload, setPendingFolderPayload] = useState<AuthorizedFolderPayload | null>(null);
   const [folderAuthorizing, setFolderAuthorizing] = useState(false);
+  const folderRequest = useRef(0);
   const [contextAttachments, setContextAttachments] = useState<ContextAttachment[]>([]);
   const [unpinnedHistory, setUnpinnedHistory] = useState<ContextAttachment[]>([]);
-  const [selectedModel, setSelectedModel] = useState<ModelOption | null>(null);
+  const lastMessage = messages[messages.length - 1];
+  const previousReplyModel = lastMessage?.status === "interrupted" || lastMessage?.status === "failed"
+    ? lastMessage.model_id?.trim() : undefined;
+  const sessionModelId = session?.id === sessionId
+    ? session?.context?.active_model_id?.trim() || previousReplyModel : undefined;
+  // The catalogue can load before history. Its initial default must not
+  // override a different model when the session arrives.
+  const [modelChoice, setModelChoice] = useState<{ history?: string; model: ModelOption | null }>();
+  const selectedModel = modelChoice?.history === sessionModelId ? modelChoice?.model ?? null : null;
+
+  function requestModelId(choice?: string, previous?: string | null) {
+    if (choice) return choice;
+    const history = previous?.trim() || sessionModelId;
+    if (history && !/^(?:local|edge)::/.test(history)) {
+      throw new Error(label(
+        "请在输入框旁确认这次对话使用的模型，再试一次。",
+        "Confirm the model next to the message box, then try again.",
+      ));
+    }
+    return history;
+  }
   const heroStage: HeroStageSummary = useMemo(() => {
     const raw = heroQuery.data;
     if (!raw) {
@@ -578,7 +613,6 @@ function Conversation({
   const [benchmarkRevision, setBenchmarkRevision] = useState(0);
   const [hiddenReports, setHiddenReports] = useState<number[]>([]);
   const [copiedMessageId, setCopiedMessageId] = useState<number | null>(null);
-  const [moreMenuMessageId, setMoreMenuMessageId] = useState<number | null>(null);
   const [pendingFiles, setPendingFiles] = useState<File[]>([]);
   const [stagingOverride, setStagingOverride] = useState<ImportStagingState | undefined>(undefined);
   const [commitCardOpen, setCommitCardOpen] = useState(false);
@@ -587,24 +621,28 @@ function Conversation({
   const [activeExamFocus, setActiveExamFocus] = useState<ActiveExamFocus | null>(null);
   const [boundExamTitle, setBoundExamTitle] = useState<string>("");
   const [splitDismissed, setSplitDismissed] = useState<boolean>(false);
-  const [mobileSplitTab, setMobileSplitTab] = useState<"report" | "chat">("report");
+  const [mobileSplitTab, setMobileSplitTab] = useState<"report" | "chat">(
+    params.has("report") && !params.has("prompt") ? "report" : "chat",
+  );
   const [voiceCallOpen, setVoiceCallOpen] = useState<boolean>(false);
   const [voiceMockDuration, setVoiceMockDuration] = useState<number>(30);
-  const [debriefOpen, setDebriefOpen] = useState<boolean>(false);
+  const [debriefOpen, setDebriefOpen] = useState(false);
+  const debriefCard = useRef<HTMLDivElement>(null);
+  const debriefTrigger = useRef<HTMLButtonElement>(null);
+  useDialogFocusTrap({
+    open: debriefOpen, containerRef: debriefCard, fallbackRestoreRef: debriefTrigger,
+    onClose: () => setDebriefOpen(false),
+  });
   const [manualRetakeMsgId, setManualRetakeMsgId] = useState<number | null>(null);
   const [coachFeedbackMuted, setCoachFeedbackMuted] = useState<boolean>(false);
-  const [speakingMessageId, setSpeakingMessageId] = useState<number | null>(null);
+  const [audioMessageId, setAudioMessageId] = useState<number | null>(null);
   const chatTts = useSentenceTts({ speed: pressure === "stress" ? 1.12 : 1.0 });
-  const wasChatSpeakingRef = useRef(false);
-
+  const speakingMessageId = chatTts.state.active ? audioMessageId : null;
+  const stopSpeech = chatTts.bargeInStop;
   useEffect(() => {
-    if (chatTts.state.speaking) {
-      wasChatSpeakingRef.current = true;
-    } else if (wasChatSpeakingRef.current) {
-      wasChatSpeakingRef.current = false;
-      setSpeakingMessageId(null);
-    }
-  }, [chatTts.state.speaking]);
+    stopSpeech();
+    setAudioMessageId(null);
+  }, [sessionId, locale, stopSpeech]);
 
   const {
     tasks: allWorkspaceTasks,
@@ -617,7 +655,7 @@ function Conversation({
   const currentSessionKey = sessionId != null ? String(sessionId) : "new";
   const sessionTasks = allWorkspaceTasks.filter(
     (task) =>
-      task.source === "background_task" &&
+      task.source === "background_task" && task.kind === "ai_live_exam" &&
       (chatTaskBindings[task.id]?.sessionKey === currentSessionKey ||
         (sessionId != null && task.origin_session_id === sessionId)),
   );
@@ -662,8 +700,8 @@ function Conversation({
   const reports = [
     ...new Set([...(report ? [report] : []), ...(session?.exam_reports ?? [])]),
   ].filter((id) => !hiddenReports.includes(id) && id !== activeReportId);
-  const externalTopic = params.get("topic")?.trim().slice(0, 500);
   const externalPrompt = params.get("prompt")?.trim().slice(0, 4000);
+  const promptNeedsModel = Boolean(externalPrompt && sessionModelId && !selectedModel);
   const externalFocusOrder = positiveId(params.get("focus"));
   const externalRubricCriterion = params.get("rubric")?.trim().slice(0, 200) || null;
   const externalSkill = params.get("skill");
@@ -699,9 +737,9 @@ function Conversation({
   useEffect(() => {
     if (prevDraftKeyRef.current !== activeDraftKey) {
       prevDraftKeyRef.current = activeDraftKey;
-      setInput(restore(activeDraftKey));
+      setInput(restore(activeDraftKey) || draftTopic || "");
     }
-  }, [activeDraftKey]);
+  }, [activeDraftKey, draftTopic]);
 
   // Sync inspector open state with InterviewShell topbar button
   useEffect(() => {
@@ -748,7 +786,9 @@ function Conversation({
       setContextAttachments(
         pinned.map((item, idx) => ({
           ...item,
-          id: item.id || `${item.kind}:${item.ref_id ?? item.label ?? idx}`,
+          id: item.kind === "project" && item.ref_id != null
+            ? `project-${item.ref_id}`
+            : item.id || `${item.kind}:${item.ref_id ?? item.label ?? idx}`,
           pinned: true,
         })),
       );
@@ -776,6 +816,8 @@ function Conversation({
 
   useEffect(() => {
     setStagingOverride(undefined);
+    folderRequest.current++;
+    setFolderAuthorizing(false);
     setPendingFiles([]);
     setCommitCardOpen(false);
     setActiveSkills([]);
@@ -869,6 +911,8 @@ function Conversation({
       setActiveExamFocus(null);
       return;
     }
+    // A URL may arrive before its session. Don't latch an empty focus while it loads.
+    if (sessionId && !session) return;
     setSplitDismissed(false);
     setActiveExamFocus((prev) => {
       if (prev && prev.examId === activeReportId) {
@@ -879,28 +923,29 @@ function Conversation({
       return {
         examId: activeReportId,
         examTitle: boundExamTitle || undefined,
-        orderNo: externalFocusOrder ?? session?.context.active_question_order ?? null,
+        orderNo: externalFocusOrder ?? (session?.context.active_exam_id === activeReportId
+          ? session.context.active_question_order ?? null : null),
         rubricCriterion: externalRubricCriterion,
       };
     });
-  }, [activeReportId, boundExamTitle, externalFocusOrder, externalRubricCriterion, session?.context.active_question_order]);
+  }, [activeReportId, boundExamTitle, externalFocusOrder, externalRubricCriterion, sessionId, session]);
 
   useEffect(() => {
     if (!sessionId || !report || unavailable) return;
     const key = `${sessionId}:${report}`;
     if (syncedExamBindRef.current === key) return;
-    if (session?.context.active_exam_id === report) {
-      syncedExamBindRef.current = key;
-      return;
-    }
     syncedExamBindRef.current = key;
+    // A submitted tutoring turn already binds the exam and order atomically.
+    if (externalPrompt || session?.context.active_exam_id === report) return;
     void api
       .patch(sessionPath(sessionId), {
         active_exam_id: report,
-        ...(externalFocusOrder ? { active_question_order: externalFocusOrder } : {}),
+        active_question_order: externalFocusOrder ?? null,
       })
-      .catch(() => {});
-  }, [sessionId, report, externalFocusOrder, session?.context.active_exam_id, unavailable]);
+      .catch((err) => {
+        if (active.current) setError(normalizeError(err));
+      });
+  }, [sessionId, report, externalFocusOrder, externalPrompt, session?.context.active_exam_id, unavailable]);
 
   // UX-RSI telemetry: detect fast bounce out of ?report= chat without engaging
   useEffect(() => {
@@ -918,10 +963,11 @@ function Conversation({
     };
   }, [report]);
 
-  // Auto-consume ?prompt= deep-link arriving from ExamReport (once per prompt signature)
+  // A report may arrive before its model, session or draft. Check readiness after
+  // each render and consume the signature before dispatch so re-renders cannot resend it.
   useEffect(() => {
-    if (!externalPrompt || unavailable || generating || busy) return;
-    const sig = `${sessionId ?? "new"}:${report ?? 0}:${externalFocusOrder ?? 0}:${externalPrompt}`;
+    if (!externalPrompt || promptNeedsModel || unavailable || generating || busy) return;
+    const sig = JSON.stringify([sessionId, report, externalFocusOrder, externalRubricCriterion, externalPrompt]);
     if (consumedPromptRef.current === sig) return;
     consumedPromptRef.current = sig;
     removeQuery("prompt", "focus", "rubric");
@@ -945,14 +991,35 @@ function Conversation({
             rubricCriterion: externalRubricCriterion,
           }
         : undefined,
+    }).then((accepted) => {
+      if (!accepted && active.current && !isMockAnswerActive && consumedPromptRef.current === sig
+        && activeDraftKeyRef.current === activeDraftKey && !currentInput.current) {
+        put(externalPrompt);
+      }
     });
-  }, [externalPrompt, unavailable, generating, busy, sessionId, report, activeReportId, externalFocusOrder, externalRubricCriterion, boundExamTitle, reviewMode]);
+  });
+
+  const isMinimalEmpty =
+    !sessionId &&
+    !invalidId &&
+    messages.length === 0 &&
+    !report &&
+    !visiblePanel &&
+    !showMockIntro &&
+    sessionTasks.length === 0;
 
   const lastReplyText = messages[messages.length - 1]?.content;
   useEffect(() => {
     const element = scroll.current;
-    if (element && stickToEnd.current) element.scrollTop = element.scrollHeight;
+    if (!element) return;
+    if (isMinimalEmpty) {
+      element.scrollTop = 0;
+      stickToEnd.current = true;
+    } else if (stickToEnd.current) {
+      element.scrollTop = element.scrollHeight;
+    }
   }, [
+    isMinimalEmpty,
     messages.length,
     lastReplyText,
     visiblePanel?.intent,
@@ -1057,42 +1124,75 @@ function Conversation({
     }
   }
 
-  async function handleAuthorizeFolder(payload: AuthorizedFolderPayload) {
-    if (!sessionId) {
-      setPendingFolderPayload(payload);
-      setAuthorizedFolder({
-        folder_name: payload.folder_name,
-        file_count: payload.files.length,
-        sample_paths: payload.files.slice(0, 40).map((f) => f.path),
-      });
-      return;
-    }
+  function beginFolderRequest() {
+    // The same session keeps its grant when the interview switches between drafts.
+    const request = ++folderRequest.current;
     setFolderAuthorizing(true);
     setError(null);
+    return () => active.current && request === folderRequest.current;
+  }
+
+  async function handleAuthorizeFolder(files: File[]) {
+    const current = beginFolderRequest();
     try {
-      const res = await api.post<{ authorized_folder: AuthorizedFolderMeta }>(
-        `${sessionPath(sessionId)}/authorized-folder`,
+      const payload = await readLocalFolderSelection(files);
+      if (!current()) return;
+      if (!payload) throw new Error(label(
+        "该目录内未找到可读的文本或代码文件，已跳过敏感文件与二进制文件。",
+        "No readable text or code files found in this folder.",
+      ));
+      if (!sessionId) {
+        if (activeDraftKeyRef.current !== activeDraftKey) return;
+        setPendingFolderPayload(payload);
+        setAuthorizedFolder({
+          folder_name: payload.folder_name,
+          file_count: payload.files.length,
+          sample_paths: payload.files.slice(0, 40).map((f) => f.path),
+        });
+        return;
+      }
+      await requireLocalFolderRuntime("send");
+      if (!current()) return;
+      const res = await api.post<{ session_id: number; authorized_folder: AuthorizedFolderMeta }>(
+        sessionPath(sessionId) + "/authorized-folder",
         payload,
       );
-      if (active.current) {
+      if (res.session_id !== sessionId || !(res.authorized_folder?.file_count > 0)) {
+        throw new Error(label("未确认文件夹授权，请刷新后重试。", "Folder access unconfirmed. Refresh and try again."));
+      }
+      if (current()) {
         setAuthorizedFolder(res.authorized_folder);
         setPendingFolderPayload(null);
       }
     } catch (reason) {
-      if (active.current) setError(normalizeError(reason));
+      if (current()) throw reason;
     } finally {
-      if (active.current) setFolderAuthorizing(false);
+      if (current()) setFolderAuthorizing(false);
     }
   }
 
   async function handleRevokeFolder() {
-    setPendingFolderPayload(null);
-    setAuthorizedFolder(null);
-    if (!sessionId) return;
+    if (!sessionId) {
+      setPendingFolderPayload(null);
+      setAuthorizedFolder(null);
+      return;
+    }
+    const current = beginFolderRequest();
     try {
-      await api.del(`${sessionPath(sessionId)}/authorized-folder`);
-    } catch {
-      // Ignore cleanup errors if session already changed.
+      const receipt = await api.del<{ session_id: number; revoked: boolean }>(
+        sessionPath(sessionId) + "/authorized-folder",
+      );
+      if (receipt.session_id !== sessionId || receipt.revoked !== true) {
+        throw new Error(label("未确认撤销文件夹访问，请重试。", "Folder revocation unconfirmed. Please retry."));
+      }
+      if (current()) {
+        setPendingFolderPayload(null);
+        setAuthorizedFolder(null);
+      }
+    } catch (reason) {
+      if (current()) setError(normalizeError(reason));
+    } finally {
+      if (current()) setFolderAuthorizing(false);
     }
   }
 
@@ -1101,37 +1201,30 @@ function Conversation({
       if (prev.some((existing) => existing.id === item.id)) return prev;
       return [...prev, item];
     });
-    setUnpinnedHistory((prev) => prev.filter((u) => u.id !== item.id));
+    // A re-added one-turn reference does not cancel a pending unpin.
+    if (item.pinned) setUnpinnedHistory((prev) => prev.filter((u) => u.id !== item.id));
+  }
+
+  function rememberUnpin(item: ContextAttachment) {
+    setUnpinnedHistory((hist) => [
+      ...hist.filter((entry) => entry.id !== item.id),
+      { ...item, pinned: false, unpin: true },
+    ]);
   }
 
   function handleRemoveContext(id: string) {
-    setContextAttachments((prev) => {
-      const removed = prev.find((item) => item.id === id);
-      if (removed?.pinned) {
-        setUnpinnedHistory((hist) => [
-          ...hist.filter((h) => h.id !== id),
-          { ...removed, pinned: false, unpin: true },
-        ]);
-      }
-      return prev.filter((item) => item.id !== id);
-    });
+    const removed = contextAttachments.find((item) => item.id === id);
+    if (removed?.pinned) rememberUnpin(removed);
+    setContextAttachments((prev) => prev.filter((item) => item.id !== id));
   }
 
   function handleTogglePinContext(id: string) {
+    const current = contextAttachments.find((item) => item.id === id);
+    if (!current) return;
+    if (current.pinned) rememberUnpin(current);
+    else setUnpinnedHistory((hist) => hist.filter((h) => h.id !== id));
     setContextAttachments((prev) =>
-      prev.map((item) => {
-        if (item.id !== id) return item;
-        const nextPinned = !item.pinned;
-        if (!nextPinned) {
-          setUnpinnedHistory((hist) => [
-            ...hist.filter((h) => h.id !== id),
-            { ...item, pinned: false, unpin: true },
-          ]);
-        } else {
-          setUnpinnedHistory((hist) => hist.filter((h) => h.id !== id));
-        }
-        return { ...item, pinned: nextPinned };
-      }),
+      prev.map((item) => item.id === id ? { ...item, pinned: !item.pinned } : item),
     );
   }
 
@@ -1181,7 +1274,7 @@ function Conversation({
     const created = await api.post<Session>(sessionsPath, {
       source_type: "free",
       topic: topic.slice(0, 8000),
-      title: topic.replace(/\s+/g, " ").slice(0, 80),
+      title: titleForPrompt(topic),
       ...(activeReportId ? { active_exam_id: activeReportId } : {}),
       ...(urlProjectId ? { project_id: urlProjectId } : {}),
       ...(urlImportId ? { import_id: urlImportId } : {}),
@@ -1198,7 +1291,7 @@ function Conversation({
     return created.id;
   }
 
-  async function moveTo(id: number) {
+  async function moveTo(id: number, openTutor = false) {
     notifyHistory();
     if (!active.current) return;
     if (id === sessionId) {
@@ -1207,7 +1300,7 @@ function Conversation({
       if (!sessionId) {
         rebindUnscopedTasks(id);
       }
-      navigate(chatUrl(id, report), { replace: true });
+      navigate(chatUrl(id, openTutor ? undefined : report), { replace: true });
     }
   }
 
@@ -1244,7 +1337,7 @@ function Conversation({
       };
     } = {},
   ) {
-    const effectiveModelId = details.modelId ?? selectedModel?.id;
+    const effectiveModelId = requestModelId(details.modelId ?? selectedModel?.id);
     const body = {
       content,
       agent_role: role,
@@ -1254,7 +1347,7 @@ function Conversation({
           : details.actionOverride ?? studyAction(role, content, details.questionId),
       mode: "auto",
       project_id: details.projectId ?? positiveId(String(details.contextAttachments?.find(
-        (item) => item.kind === "project",
+        (item) => item.kind === "project" && !item.unpin,
       )?.ref_id ?? "")) ?? urlProjectId ?? session?.context?.project_id,
       agent_question_id: details.questionId,
       ...(effectiveModelId ? { model_id: effectiveModelId } : {}),
@@ -1290,12 +1383,14 @@ function Conversation({
           }
         : {}),
     };
+    if (details.authorizedFolder) await requireLocalFolderRuntime("send");
     const signature = JSON.stringify(body);
     const requestId =
       pendingSend.current?.signature === signature
         ? pendingSend.current.requestId
         : crypto.randomUUID();
     pendingSend.current = { signature, requestId };
+    liveTurn.current = { sessionId: id, requestId };
     await api.post(sessionPath(id) + "/messages", { ...body, request_id: requestId });
     pendingSend.current = undefined;
   }
@@ -1359,7 +1454,30 @@ function Conversation({
         }
       }
       stickToEnd.current = true;
-      await moveTo(id);
+      // Once accepted, hydrate the binding from the new session and open the answer.
+      await moveTo(id, Boolean(options.examReview));
+    });
+  }
+
+  function clearExamFocus(closePane = false) {
+    const keepExam = !closePane && activeExamFocus?.orderNo != null;
+    return perform(async () => {
+      const id = sessionId ?? createdSession.current;
+      if (id) {
+        await api.patch(sessionPath(id), {
+          active_exam_id: keepExam ? activeReportId : null,
+          active_question_order: null,
+        });
+      }
+      if (keepExam && activeExamFocus) {
+        setActiveExamFocus({ examId: activeExamFocus.examId, examTitle: activeExamFocus.examTitle, orderNo: null });
+        removeQuery("focus", "rubric", "prompt");
+      } else {
+        setSplitDismissed(true);
+        setActiveExamFocus(null);
+        syncedExamBindRef.current = "";
+        removeQuery("report", "focus", "rubric", "prompt");
+      }
     });
   }
 
@@ -1380,14 +1498,6 @@ function Conversation({
       reviewMode,
       viaRubric: Boolean(payload.rubricCriterion),
     });
-    if (sessionId && payload.orderNo != null) {
-      void api
-        .patch(sessionPath(sessionId), {
-          active_exam_id: payload.examId,
-          active_question_order: payload.orderNo,
-        })
-        .catch(() => {});
-    }
     void sendMessage(payload.prompt, "coach", {
       modelId: selectedModel?.id,
       examReview: {
@@ -1661,6 +1771,7 @@ function Conversation({
   }
 
   async function send() {
+    if (folderAuthorizing) return;
     if (
       (!input.trim() &&
         pendingFiles.length === 0 &&
@@ -1683,8 +1794,10 @@ function Conversation({
         await perform(async () => {
           setUploadingImport(true);
           try {
-            const form = buildDirectUploadForm(filesToSend[0]);
-            await api.upload("/projects/scan-ephemeral-upload", form);
+            if (filesToSend.length !== 1) {
+              throw new Error(locale === "en" ? "Import one project file at a time." : "项目材料每次只能导入一个文件，请先移除多余的附件。");
+            }
+            await uploadProjectMaterial(filesToSend[0]);
             remember(draftKeyBeforeSend, "");
             if (active.current) {
               setPendingFiles([]);
@@ -1742,7 +1855,9 @@ function Conversation({
               form.set("skill_params", JSON.stringify(mergedParams));
             }
           }
-          form.set("request_id", crypto.randomUUID());
+          const requestId = crypto.randomUUID();
+          form.set("request_id", requestId);
+          liveTurn.current = { sessionId: id, requestId };
           const res = await api.upload<{ import_staging?: ImportStagingState | null; import_pending?: boolean }>(
             sessionPath(id) + "/import-materials",
             form,
@@ -1964,12 +2079,16 @@ function Conversation({
 
   async function changeReply(message: Message, operation: "interrupt" | "retry") {
     if (!sessionId) return;
+    liveTurn.current = operation === "retry"
+      ? { sessionId, requestId: message.request_id, afterAttempt: message.attempt }
+      : undefined;
     try {
       track(operation === "interrupt" ? "chat.stop_stream" : "chat.regenerate", undefined, {
         message_id: message.id,
       });
     } catch { /* best-effort */ }
     await perform(async () => {
+      const retryModelId = operation === "retry" ? requestModelId(selectedModel?.id, message.model_id) : undefined;
       await api.post(
         sessionPath(sessionId) +
           "/messages/" +
@@ -1977,7 +2096,7 @@ function Conversation({
           "/" +
           operation +
           (operation === "interrupt" ? "?expected_attempt=" + message.attempt : ""),
-        operation === "retry" && selectedModel?.id ? { model_id: selectedModel.id } : undefined,
+        retryModelId ? { model_id: retryModelId } : undefined,
       );
       await moveTo(sessionId);
     });
@@ -1990,6 +2109,10 @@ function Conversation({
     } else {
       put("请带我练习「" + title + "」。先说明这项练习考察什么，再给我一道题。");
     }
+  }
+
+  function isActionReply(message?: Message) {
+    return Boolean(message?.config_cards?.length || message?.tool_proposals?.length);
   }
 
   function renderPanel(activePanel: Panel, reply?: Message) {
@@ -2027,7 +2150,7 @@ function Conversation({
       case "history":
         return <HistoryCard sessionId={sessionId} />;
       case "plan":
-        return <PlanCard practice={pickQuestion} />;
+        return <PlanCard sessionId={sessionId} practice={pickQuestion} />;
       case "questions":
         return <QuestionSearchCard content={topic ?? ""} select={pickQuestion} />;
       case "jd":
@@ -2057,9 +2180,12 @@ function Conversation({
         );
       case "practice":
       case "quiz":
+        if (isActionReply(focus ? messages.find((item) => item.id === focus) : reply ?? latest)) {
+          return <p>{label("请在知识讲解下选择练习，操作回执不能用来出题。", "Choose a lesson to practice. Action receipts cannot be used as questions.")}</p>;
+        }
         return sessionId ? (
           <PracticeCard
-            key={focus ?? reply?.id ?? latest?.id ?? "pending"}
+            key={`${sessionId}:${focus ?? reply?.id ?? latest?.id ?? "pending"}`}
             sessionId={sessionId}
             focus={focus ?? reply?.id ?? latest?.id}
             kind={intent === "quiz" ? "quiz" : "explain"}
@@ -2129,15 +2255,6 @@ function Conversation({
       : (run.steps[mockStageIndex] ?? "")
     : "";
 
-  const isMinimalEmpty =
-    !sessionId &&
-    !invalidId &&
-    messages.length === 0 &&
-    !report &&
-    !visiblePanel &&
-    !showMockIntro &&
-    sessionTasks.length === 0;
-
   async function copyReplyText(messageId: number, content: string) {
     try {
       if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
@@ -2154,15 +2271,13 @@ function Conversation({
 
   function handleToggleMessageTts(messageId: number, spokenText: string) {
     if (speakingMessageId === messageId) {
-      wasChatSpeakingRef.current = false;
       chatTts.bargeInStop();
-      setSpeakingMessageId(null);
+      setAudioMessageId(null);
       return;
     }
-    wasChatSpeakingRef.current = false;
     chatTts.unlockAudio();
-    setSpeakingMessageId(messageId);
-    void chatTts.speakOnce(spokenText);
+    setAudioMessageId(messageId);
+    void chatTts.speakOnce(spokenText, locale === "en");
   }
 
   async function handleToggleCoachFeedback() {
@@ -2180,7 +2295,7 @@ function Conversation({
 
   function openVoicePractice() {
     chatTts.bargeInStop();
-    setSpeakingMessageId(null);
+    setAudioMessageId(null);
     setVoiceCallOpen(true);
   }
 
@@ -2202,7 +2317,7 @@ function Conversation({
             className={`ia-split-mobile-tab${mobileSplitTab === "report" ? " is-active" : ""}`}
             onClick={() => setMobileSplitTab("report")}
           >
-            {label(`诊断报告 #${activeReportId}`, `Report #${activeReportId}`)}
+            {label("诊断报告", "Report")}
           </button>
           <button
             type="button"
@@ -2227,14 +2342,11 @@ function Conversation({
               examId={activeReportId}
               compact
               activeOrderNo={activeExamFocus?.orderNo ?? null}
+              revealActive={mobileSplitTab === "report"}
               originSessionId={sessionId}
               onAskQuestion={handleAskFromExamPane}
               onReportLoaded={(loaded) => setBoundExamTitle(loaded.title)}
-              onClose={() => {
-                setSplitDismissed(true);
-                setActiveExamFocus(null);
-                removeQuery("report", "focus", "rubric");
-              }}
+              onClose={() => clearExamFocus(true)}
             />
           </aside>
         )}
@@ -2249,8 +2361,8 @@ function Conversation({
                 <KitIcon name="target" size={13} />
                 <span>
                   {label(
-                    `已绑定考试 #${activeReportId}${boundExamTitle ? ` · ${boundExamTitle}` : ""}`,
-                    `Bound Exam #${activeReportId}${boundExamTitle ? ` · ${boundExamTitle}` : ""}`,
+                    `已绑定考试${boundExamTitle ? ` · ${boundExamTitle}` : ""}`,
+                    `Bound Exam${boundExamTitle ? ` · ${boundExamTitle}` : ""}`,
                   )}
                 </span>
               </div>
@@ -2290,74 +2402,39 @@ function Conversation({
           >
             <div className="ia-chat-content">
               {!isMinimalEmpty && (
-                <div className="ib-v5-feynman-strip is-compact" data-testid="feynman-companion-strip">
-                  <div className="ib-v5-skill-pills">
-                    <button
-                      type="button"
-                      className="ib-v5-skill-pill"
-                      data-testid="feynman-pill-cold-start"
-                      onClick={() => {
-                        const intakeResolved = resolveSkillAlias("profile", availableSkills);
-                        const sk = intakeResolved.skill ?? getBuiltinSkill("grill", availableSkills);
-                        if (sk) {
-                          handleSelectSkill(sk, undefined, intakeResolved.defaultParams);
-                        } else {
-                          put(
-                            label(
-                              "启动反向访谈冷启动建档：结合我的简历与代码库，帮我梳理核心架构亮点与 30 问防线。",
-                              "Start reverse-interview cold-start intake on my resume and repository.",
-                            ),
-                          );
-                        }
-                        composerTextareaRef.current?.focus?.();
-                      }}
-                    >
-                      <span>{label("项目建档", "Profile Intake")}</span>
-                    </button>
-                    <button
-                      type="button"
-                      className="ib-v5-skill-pill"
-                      data-testid="feynman-pill-podcast"
-                      onClick={() => {
-                        put(
-                          label(
-                            "请把本轮薄弱考点与项目证据合成为一期 8 分钟双人通勤播客（面试官追问 + 架构师拆解）。",
-                            "Synthesize my current weak spots and project evidence into an 8-minute dual-host commute podcast.",
-                          ),
-                        );
-                        composerTextareaRef.current?.focus?.();
-                      }}
-                    >
-                      <span>{label("合成通勤播客", "Commute Podcast")}</span>
-                    </button>
-                  </div>
-                </div>
-              )}
-
-              {!isMinimalEmpty && (
-                <header className="ia-chat-heading ia-chat-heading--minimal">
-                  <h1>{session?.title || t("interview.heading")}</h1>
-                  <div className="cp-chat-head-actions">
-                    <button
-                      type="button"
-                      className="cp-voice-pod-launch-btn"
-                      data-testid="open-debrief-panel-btn"
-                      onClick={() => setDebriefOpen(true)}
-                    >
-                      <KitIcon name="history" size={14} />
-                      <span>{label("面后复盘", "Debrief")}</span>
-                    </button>
-                    <button
-                      type="button"
-                      className="cp-voice-pod-launch-btn"
-                      data-testid="open-voice-call-pod-btn"
-                      onClick={openVoicePractice}
-                    >
-                      <KitIcon name="audio" size={14} />
-                      <span>{label("语音模拟面", "Voice Mock")}</span>
-                    </button>
-                  </div>
-                </header>
+                <ChatSessionHeader
+                  mobile={isMobileViewport}
+                  english={english}
+                  title={session?.title || t("interview.heading")}
+                  firstPrompt={messages.find(message => message.role === "user")?.content}
+                  onIntake={() => {
+                    const intakeResolved = resolveSkillAlias("profile", availableSkills);
+                    const sk = intakeResolved.skill ?? getBuiltinSkill("grill", availableSkills);
+                    if (sk) {
+                      handleSelectSkill(sk, undefined, intakeResolved.defaultParams);
+                    } else {
+                      put(
+                        label(
+                          "启动反向访谈冷启动建档：结合我的简历与代码库，帮我梳理核心架构亮点与 30 问防线。",
+                          "Start reverse-interview cold-start intake on my resume and repository.",
+                        ),
+                      );
+                    }
+                    composerTextareaRef.current?.focus?.();
+                  }}
+                  onPodcast={() => {
+                    put(
+                      label(
+                        "请把本轮薄弱考点与项目证据合成为一期 8 分钟双人通勤播客（面试官追问 + 架构师拆解）。",
+                        "Synthesize my current weak spots and project evidence into an 8-minute dual-host commute podcast.",
+                      ),
+                    );
+                    composerTextareaRef.current?.focus?.();
+                  }}
+                  debriefTrigger={debriefTrigger}
+                  onDebrief={() => setDebriefOpen(true)}
+                  onVoice={openVoicePractice}
+                />
               )}
 
               {session?.active_mode && session.active_mode !== "free" && session.active_mode !== "voice_mock" && (
@@ -2421,15 +2498,15 @@ function Conversation({
                 <div
                   className="ib-v5-retest-banner"
                   data-testid="chat-retest-task-banner"
+                  data-task-id={retestTaskId}
                   role="region"
                   aria-label={label("定向复测任务入口", "Bound retest task")}
                 >
                   <div className="ib-v5-retest-banner-copy">
                     <div className="ib-v5-retest-banner-title">
-                      <span className="ib-v5-task-code cp-tabular">{`#${retestTaskId}`}</span>
                       <strong>
                         {retestTaskMeta?.title ||
-                          label(`独立复测任务 #${retestTaskId}`, `Independent Retest #${retestTaskId}`)}
+                          label("独立复测任务", "Independent Retest")}
                       </strong>
                     </div>
                     <span className="ib-v5-retest-banner-sub">
@@ -2523,9 +2600,6 @@ function Conversation({
                 const mobileGrillSkill =
                   availableSkills.find((sk) => sk.id === "grill") ??
                   FEATURED_EMPTY_SKILLS.find((sk) => sk.id === "grill");
-                const mobileExamSkill =
-                  availableSkills.find((sk) => sk.id === "exam") ??
-                  FEATURED_EMPTY_SKILLS.find((sk) => sk.id === "exam");
                 return (
                   <section
                     className="ia-minimal-hero cp-v5-empty-hero ib-v32-airy-empty-hero"
@@ -2533,10 +2607,10 @@ function Conversation({
                     data-hero-stage={!heroStage.loaded ? "loading" : isColdStart ? "cold_start" : "personalized"}
                     aria-label={label("开始对话", "Start conversation")}
                   >
-                    <ChatFountainPenDoodle />
+                    <ChatFountainPenDoodle compact={isMobileViewport} />
                     <h1 className="ib-v32-empty-greeting">
                       <span className="ib-v32-greeting-wrap">
-                        <WarmBrushHighlight />
+                        {!isMobileViewport && <WarmBrushHighlight />}
                         <span>
                           {label(
                             isMobileViewport ? "今天想练哪一段项目？" : "今天想练哪一段项目或追问？",
@@ -2545,16 +2619,29 @@ function Conversation({
                         </span>
                       </span>
                     </h1>
-                    {isMobileViewport ? (
+                    {isMobileViewport && (
                       <>
                         <p className="ib-v33-mob-empty-sub">
-                          {label(
-                            "直接开口讲，或滑选下方一张练习卡",
-                            "Speak aloud, or swipe a practice card below",
-                          )}
+                          {label("说说项目里最难的一次取舍，为什么这样选？", "Talk through a tough decision and why you made it.")}
                         </p>
+                        <div className="ib-v33-mob-hero-pills" data-testid="empty-hero-core-skills">
+                          <button
+                            type="button"
+                            data-testid="hero-skill-grill"
+                            disabled={!mobileGrillSkill}
+                            onClick={() => mobileGrillSkill && handleSelectSkill(mobileGrillSkill)}
+                          >
+                            <span>{label("项目追问", "Project")}</span>
+                          </button>
+                          <button type="button" data-testid="hero-voice-call-pod-btn" onClick={openVoicePractice}>
+                            <span>{label("语音模考", "Voice mock")}</span>
+                          </button>
+                          <button type="button" data-testid="hero-skill-exam" onClick={() => navigate("/exam")}>
+                            <span>{label("随身速测", "Quick test")}</span>
+                          </button>
+                        </div>
                       </>
-                    ) : null}
+                    )}
 
                     {isColdStart ? (
                       <button
@@ -2610,72 +2697,7 @@ function Conversation({
                         </button>
                       )
                     )}
-
-                    {isMobileViewport && (
-                      <div className="cp-m-chat-deck-wrap" data-testid="empty-hero-core-skills">
-                        <SwipeCardDeck
-                          count={3}
-                          heading={label("滑动选练", "Swipe to start")}
-                          ariaLabel={label("滑动选练卡片", "Quick practice cards")}
-                          testId="mobile-chat-starter-deck"
-                          showDots={false}
-                        >
-                          <button
-                            type="button"
-                            className="cp-m-swipe-card cp-m-starter-card is-primary"
-                            data-testid="hero-skill-grill"
-                            onClick={() => {
-                              if (mobileGrillSkill) handleSelectSkill(mobileGrillSkill);
-                            }}
-                          >
-                            <span className="cp-m-card-badge is-seal">{label("项目深挖", "Deep Grill")}</span>
-                            <strong className="cp-m-card-title">
-                              {label("压力追问我的核心项目", "Grill my flagship project")}
-                            </strong>
-                            <p className="cp-m-card-sub">
-                              {label("逐轮反问指标、边界与故障兜底", "Probe metrics, edge cases & recovery")}
-                            </p>
-                            <span className="cp-m-card-cta is-seal">{label("立即开聊 →", "Start drill →")}</span>
-                          </button>
-
-                          <button
-                            type="button"
-                            className="cp-m-swipe-card cp-m-starter-card"
-                            data-testid="hero-voice-call-pod-btn"
-                            onClick={openVoicePractice}
-                          >
-                            <span className="cp-m-card-badge">{label("语音模考", "Voice Mock")}</span>
-                            <strong className="cp-m-card-title">
-                              {label("15 分钟真人语音模拟面", "15-min voice mock interview")}
-                            </strong>
-                            <p className="cp-m-card-sub">
-                              {label("开口作答，支持随时打断与转写", "Speak aloud with live follow-ups")}
-                            </p>
-                            <span className="cp-m-card-cta">{label("进入语音面 →", "Open voice studio →")}</span>
-                          </button>
-
-                          <button
-                            type="button"
-                            className="cp-m-swipe-card cp-m-starter-card"
-                            data-testid="hero-skill-exam"
-                            onClick={() => {
-                              if (mobileExamSkill) navigate("/exam");
-                              else navigate("/exam");
-                            }}
-                          >
-                            <span className="cp-m-card-badge">{label("随身速测", "Quick Cards")}</span>
-                            <strong className="cp-m-card-title">
-                              {label("薄弱项三题滑卡速测", "3-card weakness check")}
-                            </strong>
-                            <p className="cp-m-card-sub">
-                              {label("8 分钟抽查核心概念与情境排错", "8-min focused drill & rubric check")}
-                            </p>
-                            <span className="cp-m-card-cta">{label("去刷速测卡 →", "Open quick test →")}</span>
-                          </button>
-                        </SwipeCardDeck>
-                      </div>
-                    )}
-                    </section>
+                  </section>
                 );
               })()}
 
@@ -2750,11 +2772,7 @@ function Conversation({
                                 <KitIcon name={att.kind === "image" ? "file" : "paperclip"} size={12} />
                                 <span>{att.name}</span>
                                 <small>
-                                  {att.mode === "vision"
-                                    ? "Vision"
-                                    : att.mode === "ocr" || att.mode === "ocr_fallback"
-                                      ? "OCR"
-                                      : "Doc"}
+                                  {attachmentLabel(att, english)}
                                 </small>
                               </span>
                             ))}
@@ -2783,9 +2801,9 @@ function Conversation({
                 const citations = inventory
                   ? message.sources?.filter(({ kind }) => kind !== "library_summary")
                   : message.sources;
-                const text = stripDsmlMarkup(
+                const text = presentReply(stripDsmlMarkup(
                   message.content.split(/(?:^|\n)```study-blocks\s*(?:\n|$)/, 1)[0],
-                ).trim();
+                ), citations, english, message);
                 const allBlocks = message.blocks ?? [];
                 const primaryVisualBlocks = allBlocks.filter(
                   (blk) => !POST_PROSE_BLOCK_TYPES.has(blk.type),
@@ -2802,7 +2820,6 @@ function Conversation({
                   typeof cacheHitRate === "number" && cacheHitRate > 0
                     ? ` · ${Math.round(cacheHitRate * 100)}% cached`
                     : "";
-                const moreOpen = moreMenuMessageId === message.id;
                 const matchedUserPressure = user ? matchPressureIntent(user.content) : null;
                 const showInlinePressure =
                   message.status !== "generating" &&
@@ -2817,7 +2834,19 @@ function Conversation({
                     src.provenance === "inline_url",
                 );
                 const hasMoreActions = Boolean(
-                  text && !message.workflow && message.status === "completed" && sessionId,
+                  text && !message.workflow && !isActionReply(message) && message.status === "completed" && sessionId,
+                );
+                const coach = message.status === "completed" ? {
+                  messageId: message.id,
+                  muted: coachFeedbackMuted,
+                  onRetake: () => setManualRetakeMsgId((cur) => (cur === message.id ? null : message.id)),
+                  onToggle: sessionId ? () => void handleToggleCoachFeedback() : undefined,
+                } : undefined;
+                const compactCoach = isMobileViewport && sessionId ? coach : undefined;
+                const copyLabel = copiedMessageId === message.id ? label("已复制", "Copied") : label("复制", "Copy");
+                const listenLabel = label("听口语要点", "Listen");
+                const voiceSource = speakingMessageId === message.id && chatTts.state.degradedToBrowser && (
+                  <span className="cp-chat-tts-badge">{label("浏览器语音", "Browser TTS")}</span>
                 );
 
                 return (
@@ -2835,9 +2864,13 @@ function Conversation({
                       {message.status !== "generating" && (
                         <small
                           className="ia-chat-message-ref cp-tabular"
-                          title={t("interview.message.reference")}
+                          data-status={message.status}
                         >
-                          {`#${message.id}`}
+                          {message.status === "completed"
+                            ? label("已回复", "Answered")
+                            : message.status === "interrupted"
+                              ? label("已中断", "Interrupted")
+                              : label("生成失败", "Failed")}
                         </small>
                       )}
                     </header>
@@ -2845,23 +2878,7 @@ function Conversation({
                     {message.status === "generating" && (
                       <div className="ia-chat-thinking">
                         <AIThinkingOrb
-                          label={
-                            message.trace?.stage?.startsWith("parsing_vision:")
-                              ? (() => {
-                                  const prog = message.trace.stage.slice("parsing_vision:".length);
-                                  return label(
-                                    `正在识图解析面经（批次 ${prog}）…`,
-                                    `Extracting questions from images (${prog})…`,
-                                  );
-                                })()
-                              : message.trace?.stage === "parsing_attachments"
-                                ? label("正在读取附件内容…", "Reading uploaded attachments…")
-                                : message.trace?.stage === "extracting_questions"
-                                  ? label("正在识别面试题清单…", "Extracting interview questions…")
-                                  : message.trace?.stage === "starting" || message.trace?.stage === "queued"
-                                    ? label("正在启动首轮回复…", "Preparing first reply…")
-                                    : message.trace?.stage || t("interview.message.preparing")
-                          }
+                          label={replyProgress(message.trace?.stage, english, t("interview.message.preparing"))}
                           defaultAriaLabel={label("思考中", "Thinking")}
                         />
                         {message.trace?.live_tool_steps?.length ? (
@@ -2872,7 +2889,7 @@ function Conversation({
                                 key={`${st.tool}:${sIdx}`}
                                 className={`cp-live-tool-pill is-${st.status}`}
                               >
-                                {st.tool}
+                                {toolDisplayName(st.tool, english)}
                                 {typeof st.duration_ms === "number" ? ` · ${st.duration_ms}ms` : ""}
                               </span>
                             ))}
@@ -2891,7 +2908,7 @@ function Conversation({
                               key={`${st.tool}:${sIdx}`}
                               className={`cp-live-tool-pill ${st.ok === false ? "is-failed" : "is-done"}`}
                             >
-                              {st.tool}
+                              {toolDisplayName(st.tool, english)}
                             </span>
                           ))}
                         </div>
@@ -3163,20 +3180,18 @@ function Conversation({
                       )}
 
                     {message.status !== "generating" && (
-                      <footer className="ia-minimal-reply-footer">
+                      <footer className="ia-minimal-reply-footer" data-mobile={isMobileViewport || undefined}>
                         <div className="ia-minimal-reply-actions">
                           {text && (
                             <button
                               type="button"
                               className="ia-minimal-action-btn"
+                              aria-label={copyLabel}
+                              title={copyLabel}
                               onClick={() => void copyReplyText(message.id, text)}
                             >
-                              <KitIcon name={copiedMessageId === message.id ? "check" : "clipboard"} size={13} />
-                              <span>
-                                {copiedMessageId === message.id
-                                  ? label("已复制", "Copied")
-                                  : label("复制", "Copy")}
-                              </span>
+                              <KitIcon name={copiedMessageId === message.id ? "check" : "clipboard"} size={isMobileViewport ? 16 : 13} />
+                              <span className="ia-copy-label">{copyLabel}</span>
                             </button>
                           )}
                           {text && message.status === "completed" && (
@@ -3184,51 +3199,39 @@ function Conversation({
                               type="button"
                               className={`ia-minimal-action-btn cp-chat-tts-btn${speakingMessageId === message.id ? " is-speaking" : ""}`}
                               data-testid={`message-tts-toggle-${message.id}`}
+                              aria-label={speakingMessageId === message.id ? undefined : listenLabel}
                               aria-pressed={speakingMessageId === message.id}
                               onClick={() => handleToggleMessageTts(message.id, text)}
                             >
-                              <span>
-                                {speakingMessageId === message.id
-                                  ? label("⏹ 停止播报", "⏹ Stop")
-                                  : label("🔊 听口语要点", "🔊 Listen")}
-                              </span>
-                              {speakingMessageId === message.id && chatTts.state.degradedToBrowser && (
-                                <span className="cp-chat-tts-badge">{label("浏览器语音", "Browser TTS")}</span>
+                              {speakingMessageId === message.id ? (
+                                <span>
+                                  {chatTts.state.speaking || chatTts.state.ttfaMs !== null
+                                    ? label("⏹ 停止播报", "⏹ Stop")
+                                    : label("取消朗读", "Cancel")}
+                                </span>
+                              ) : (
+                                <>
+                                  {isMobileViewport && <KitIcon name="play" size={16} />}
+                                  <span className="ia-action-full">{listenLabel}</span>
+                                  <span className="ia-action-short">{label("朗读", "Listen")}</span>
+                                </>
                               )}
+                              {!isMobileViewport && voiceSource}
                             </button>
                           )}
+                          {audioMessageId === message.id && chatTts.state.failure && (
+                            <span role="status" className="cp-chat-tts-notice">
+                              {chatTts.state.failure === "busy"
+                                ? label("其他内容正在朗读，请稍后再试。", "Another voice is playing. Try again shortly.")
+                                : chatTts.state.failure === "empty"
+                                  ? label("这条消息没有可朗读的文字。", "No text to read in this message.")
+                                  : label("语音不可用，请阅读文字或检查语音设置。", "Audio unavailable. Read the text or check your voice settings.")}
+                            </span>
+                          )}
                           {text && !message.workflow && message.status === "completed" && sessionId && (
-                            <SaveNote sessionId={sessionId} messageId={message.id} />
+                            <SaveNote sessionId={sessionId} messageId={message.id} history={noteJobs} />
                           )}
-                          {message.status === "completed" && (
-                            <>
-                              <button
-                                type="button"
-                                className="ia-minimal-action-btn"
-                                data-testid={`message-retake-btn-${message.id}`}
-                                onClick={() =>
-                                  setManualRetakeMsgId((cur) => (cur === message.id ? null : message.id))
-                                }
-                              >
-                                <span>{label("帮我改口重练", "Retake")}</span>
-                              </button>
-                              {sessionId && (
-                                <button
-                                  type="button"
-                                  className="ia-minimal-action-btn"
-                                  data-testid={`message-mute-coach-btn-${message.id}`}
-                                  aria-pressed={coachFeedbackMuted}
-                                  onClick={() => void handleToggleCoachFeedback()}
-                                >
-                                  <span>
-                                    {coachFeedbackMuted
-                                      ? label("已开启静默（点此恢复点评）", "Coach muted (resume)")
-                                      : label("本会话别点评", "Mute coach")}
-                                  </span>
-                                </button>
-                              )}
-                            </>
-                          )}
+                          {coach && !compactCoach && <ReplyCoachActions coach={coach} />}
                           {message.status === "completed" && sessionId && (
                             <MessageFeedbackBar
                               sessionId={sessionId}
@@ -3264,48 +3267,14 @@ function Conversation({
                               )}
                             />
                           )}
-                          {hasMoreActions && (
-                            <div className="ia-minimal-more-wrap">
-                              <button
-                                type="button"
-                                className="ia-minimal-action-btn"
-                                aria-expanded={moreOpen}
-                                aria-label={label("更多操作", "More actions")}
-                                onClick={() =>
-                                  setMoreMenuMessageId((cur) =>
-                                    cur === message.id ? null : message.id,
-                                  )
-                                }
-                              >
-                                <span>{label("更多 ···", "More ···")}</span>
-                              </button>
-                              {moreOpen && (
-                                <div className="ia-minimal-more-menu" role="menu">
-                                  <button
-                                    type="button"
-                                    role="menuitem"
-                                    onClick={() => {
-                                      setMoreMenuMessageId(null);
-                                      open("practice", undefined, message.id);
-                                    }}
-                                  >
-                                    {t("interview.message.practice")}
-                                  </button>
-                                  <button
-                                    type="button"
-                                    role="menuitem"
-                                    onClick={() => {
-                                      setMoreMenuMessageId(null);
-                                      open("quiz", undefined, message.id);
-                                    }}
-                                  >
-                                    {t("interview.message.quiz")}
-                                  </button>
-                                </div>
-                              )}
-                            </div>
+                          {(hasMoreActions || compactCoach) && (
+                            <ReplyMoreMenu
+                              onSelect={hasMoreActions ? (action) => open(action, undefined, message.id) : undefined}
+                              coach={compactCoach}
+                            />
                           )}
                         </div>
+                        {isMobileViewport && voiceSource}
                         {canInspectPrompt ? (
                           <button
                             type="button"
@@ -3601,6 +3570,12 @@ function Conversation({
               {params.has("report") && !report && (
                 <p role="alert">{t("interview.report.invalid")}</p>
               )}
+              {promptNeedsModel && !unavailable && (
+                <p role="status">{label(
+                  "已保留复盘问题，确认对话模型后会自动发送。",
+                  "Your review question will be sent once the chat model is confirmed.",
+                )}</p>
+              )}
               {error && <ErrorNotice error={error} />}
             </div>
           </div>
@@ -3622,7 +3597,7 @@ function Conversation({
             }}
             start={(id) => void start(id)}
             open={open}
-            disabled={busy || unavailable}
+            disabled={busy || unavailable || folderAuthorizing}
             submitting={uploadingImport || busy}
             running={!!generating}
             status={
@@ -3654,11 +3629,9 @@ function Conversation({
             onRemoveContext={handleRemoveContext}
             onTogglePinContext={handleTogglePinContext}
             selectedModel={selectedModel}
-            onSelectModel={setSelectedModel}
+            onSelectModel={(model) => setModelChoice({ history: sessionModelId, model })}
             sessionId={sessionId}
-            sessionModelId={
-              session?.id === sessionId ? (session?.context?.active_model_id ?? null) : null
-            }
+            sessionModelId={sessionModelId ?? null}
             interrupt={() => {
               if (generating) void changeReply(generating, "interrupt");
             }}
@@ -3682,11 +3655,11 @@ function Conversation({
                 : activeExamFocus
                   ? label(
                       activeExamFocus.orderNo
-                        ? `针对考试 #${activeExamFocus.examId} 第 ${activeExamFocus.orderNo} 题继续追问，或使用语音…`
-                        : `直接问整场考试 #${activeExamFocus.examId} 的复盘问题，或点击左侧任意题目精讲…`,
+                        ? `针对第 ${activeExamFocus.orderNo} 题继续追问，或使用语音…`
+                        : `直接问整场考试的复盘问题，或点选任意题目精讲…`,
                       activeExamFocus.orderNo
-                        ? `Ask follow-ups on Exam #${activeExamFocus.examId} Q#${activeExamFocus.orderNo}, or use voice…`
-                        : `Ask about Exam #${activeExamFocus.examId}, or click any question on the left…`,
+                        ? `Ask follow-ups on question ${activeExamFocus.orderNo}, or use voice…`
+                        : `Ask about this exam, or choose any question…`,
                     )
                   : undefined
             }
@@ -3694,23 +3667,7 @@ function Conversation({
             onReturnToExamReport={
               isSplitExamOpen && activeReportId ? () => setMobileSplitTab("report") : undefined
             }
-            onClearExamFocus={
-              activeExamFocus
-                ? () => {
-                    if (activeExamFocus.orderNo != null) {
-                      setActiveExamFocus({
-                        examId: activeExamFocus.examId,
-                        examTitle: activeExamFocus.examTitle,
-                        orderNo: null,
-                        questionTitle: null,
-                        rubricCriterion: null,
-                      });
-                    } else {
-                      setActiveExamFocus(null);
-                    }
-                  }
-                : undefined
-            }
+            onClearExamFocus={activeExamFocus ? () => clearExamFocus() : undefined}
             mockMode={
               isMockAnswerActive && run
                 ? {
@@ -3777,6 +3734,8 @@ function Conversation({
                   type="button"
                   className="ib-v32-quick-pill"
                   data-testid="hero-debrief-panel-btn"
+                  aria-haspopup="dialog"
+                  ref={debriefTrigger}
                   style={{
                     background: "var(--bg-surface)",
                     color: "var(--text-primary)",
@@ -3822,11 +3781,11 @@ function Conversation({
           className="cp-debrief-modal-backdrop"
           role="dialog"
           aria-modal="true"
-          aria-label={label("面试后复盘与真题入库", "Post-Interview Debrief")}
+          aria-labelledby="cp-debrief-label"
         >
-          <div className="cp-debrief-modal-card">
+          <div className="cp-debrief-modal-card" ref={debriefCard}>
             <div className="cp-debrief-modal-head">
-              <strong>{label("面后真题复盘与三色审校", "Post-Interview Debrief & Evidence Audit")}</strong>
+              <strong id="cp-debrief-label">{label("面试复盘", "Interview debrief")}</strong>
               <button
                 type="button"
                 className="ia-minimal-action-btn"
@@ -3853,10 +3812,15 @@ function Conversation({
 export default function ChatWorkspace(props: Props) {
   const { sessionId: raw } = useParams();
   const sessionId = positiveId(raw);
+  const liveTurn = useRef<LiveTurn>();
+  useEffect(() => {
+    if (liveTurn.current?.sessionId !== sessionId) liveTurn.current = undefined;
+  }, [sessionId]);
   return (
     <Conversation
       key={getWorkspace() + ":" + (raw ?? "new")}
       {...props}
+      liveTurn={liveTurn}
       sessionId={sessionId}
       invalidId={!!raw && !sessionId}
     />

@@ -198,7 +198,13 @@ test("VoiceCallPod managed voice_mock flow handles start, extend +10m, stuck, fi
       view.root.findByProps({ "data-testid": "voice-pod-finish-btn" }).props.onClick();
       await new Promise((r) => setTimeout(r, 20));
     });
-    assert.ok(view.root.findByProps({ "data-testid": "voice-pod-confirm-panel" }));
+    const confirmPanel = view.root.findByProps({ "data-testid": "voice-pod-confirm-panel" });
+    assert.match(textOf(confirmPanel), /核对.*作答/);
+    assert.match(textOf(confirmPanel), /成功后会同步到伴学记忆和训练计划/);
+    assert.doesNotMatch(textOf(confirmPanel), /深度战报|将结合你的项目|同步至你的 Agent/);
+    const submit = view.root.findByProps({ "data-testid": "voice-pod-confirm-submit-btn" });
+    assert.match(submit.parent.props.className, /\bvp-actions\b/);
+    assert.match(textOf(submit), /确认.*报告/);
 
     await act(async () => {
       view.root.findByProps({ "data-testid": "voice-pod-confirm-submit-btn" }).props.onClick();
@@ -298,9 +304,16 @@ test("DebriefPanel shows compliance disclaimer, imports transcript directly with
     // 1. Compliance banner must be present
     const banner = view.root.findByProps({ "data-testid": "debrief-compliance-banner" });
     assert.match(textOf(banner), /当地法律/);
+    const meta = view.root.findByProps({ className: "cp-debrief-panel__meta-row" });
+    assert.equal(meta.findAllByType("label").length, 3);
+    assert.deepEqual(meta.findAllByType("input").map(({ props }) => props.maxLength), [120, 120, 80]);
+    const tabs = view.root.findByProps({ className: "cp-debrief-panel__tabs" });
+    assert.deepEqual(tabs.findAllByType("button").map(({ props }) => props["aria-pressed"]), [true, false]);
 
     // 2. Paste transcript and import directly with zero NDA modal gate
     const textarea = view.root.findByProps({ "data-testid": "debrief-transcript-input" });
+    assert.ok(textarea.props["aria-label"]);
+    assert.equal(textarea.props.maxLength, 60000);
     await act(async () => {
       textarea.props.onChange({
         target: { value: "面试官：请介绍某客户企业A的项目\n我：我们优化了检索" },
@@ -330,12 +343,15 @@ test("DebriefPanel shows compliance disclaimer, imports transcript directly with
     });
     const auditCard = view.root.findByProps({ "data-testid": "debrief-audit-item-qa-1" });
     assert.match(textOf(auditCard), /91%/);
+    assert.ok(auditCard.findByProps({ type: "checkbox" }).props["aria-label"].includes("请介绍项目"));
+    assert.doesNotMatch(textOf(auditCard), /missed_flex|Missed Flex/);
 
     await act(async () => {
       view.root.findByProps({ "data-testid": "debrief-feedback-accurate-qa-1" }).props.onClick();
       await new Promise((r) => setTimeout(r, 15));
     });
     assert.ok(apiCalls.some((c) => c.path === "/debrief/701/feedback" && c.body.rating === "accurate"));
+    assert.equal(view.root.findByProps({ "data-testid": "debrief-feedback-accurate-qa-1" }).props["aria-pressed"], true);
 
     // 5. Commit -> renders PolicyDecisionCard
     await act(async () => {
@@ -344,6 +360,10 @@ test("DebriefPanel shows compliance disclaimer, imports transcript directly with
     });
     assert.ok(apiCalls.some((c) => c.path === "/debrief/701/commit"));
     assert.ok(view.root.findByProps({ "data-testid": "debrief-policy-card" }));
+    const pick = view.root.findByProps({ type: "checkbox" });
+    await act(async () => pick.props.onChange({ target: { checked: false } }));
+    assert.equal(view.root.findAllByProps({ "data-testid": "debrief-policy-card" }).length, 0);
+    assert.equal(view.root.findByProps({ "data-testid": "debrief-commit-btn" }).props.disabled, true);
   } finally {
     if (view) await act(async () => view.unmount());
   }
@@ -369,6 +389,7 @@ test("DebriefPanel retains keyless source answers without colors, scripts or com
     assert.match(textOf(view.toJSON()), /尚未审计/);
     assert.doesNotMatch(textOf(view.toJSON()), /扎实掌握|卡壳 \/ 风险点|unassessed|degraded_no_llm|90秒/);
     assert.equal(view.root.findByProps({ "data-testid": "debrief-commit-btn" }).props.disabled, true);
+    assert.equal(view.root.findAllByProps({ "data-testid": "debrief-feedback-accurate-q1" }).length, 0);
   } finally { if (view) await act(async () => view.unmount()); }
 });
 

@@ -127,6 +127,9 @@ test('FeedbackDialog displays inbox confirmation and passes submission_id to sna
     });
 
     const textarea = renderer.root.find((el) => el.type === 'textarea');
+    const notice = renderer.root.findByProps({ id: textarea.props['aria-describedby'] }).children.join('');
+    assert.match(notice, /改进池|improvement queue/i);
+    assert.match(notice, /启用邮件时|if email is enabled/i);
     await act(async () => {
       textarea.props.onChange({ target: { value: '自动深度扫描 GitHub 项目' } });
     });

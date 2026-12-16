@@ -118,3 +118,29 @@ async def test_existing_keyless_override_cannot_inherit_env_key(isolated, monkey
         assert config["auto_profiles"]["strong"]["api_key"] == expected
 
 pytestmark = pytest.mark.usefixtures("synthetic_model_dns")
+
+
+@pytest.mark.asyncio
+async def test_local_probe_allows_reasoning_but_never_accepts_missing_content(isolated, monkeypatch):
+    _, session, _ = isolated
+    body = settings.LocalByokTestBody(
+        provider="custom", base_url="https://gateway.invalid/v1", model="reasoning", api_key="synthetic-key",
+    )
+    monkeypatch.setattr(settings, "validate_model_url", AsyncMock())
+    kwargs = dict(ws=SimpleNamespace(id=1), scope=SimpleNamespace(), session=session)
+    probe = await settings.test_local_byok_ephemeral(body, **kwargs)
+    assert probe["ok"] and probe["reply_preview"] == "OK" and not probe["saved_to_cloud"]
+    sent = settings.adapter.complete.call_args.kwargs
+    assert 128 <= sent["max_tokens"] <= 512
+    assert sent["cfg"]["model"] == body.model
+    settings.adapter.complete.return_value = llm.LLMCallResult(ok=False, error={"kind": "invalid_response"})
+    failed = await settings.test_local_byok_ephemeral(body, **kwargs)
+    assert not failed["ok"] and not failed["saved_to_cloud"]
+    assert failed["error_detail"]["code"] == "LLM_INVALID_RESPONSE"
+    assert "Base URL" not in failed["hint"] and "正文" in failed["hint"]
+    settings.adapter.complete.return_value = llm.LLMCallResult(ok=False, error={"kind": "http", "status": 401})
+    denied = await settings.test_local_byok_ephemeral(body, **kwargs)
+    assert not denied["ok"] and denied["error_detail"]["code"] == "LLM_AUTH_INVALID"
+    assert "API Key" in denied["hint"] and "Base URL" not in denied["hint"]
+    session.add.assert_not_called()
+    session.commit.assert_not_awaited()

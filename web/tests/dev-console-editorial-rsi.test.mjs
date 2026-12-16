@@ -78,6 +78,7 @@ test("devTelemetry.css uses Warm Xuan-Paper Day & Pine-Soot Night tokens (zero d
 test("Rebuilt DevTelemetryPage supports Day/Night toggle, lazy tab loads, real DAU/HTTP/Transport/Edge Fleet, RSI Ledger & Create, and Feedback Triage", async () => {
   const cleanup = setupBrowser();
   const requested = [];
+  const overviewQueries = [];
   const createdExps = [];
   const patchedFeedbacks = [];
 
@@ -85,6 +86,7 @@ test("Rebuilt DevTelemetryPage supports Day/Night toggle, lazy tab loads, real D
     const u = new URL(String(url), "http://localhost");
     const method = (init.method || "GET").toUpperCase();
     requested.push(`${method} ${u.pathname}`);
+    if (u.pathname.includes("/ops/metrics/")) overviewQueries.push(u);
 
     if (u.pathname.endsWith("/ops/metrics/summary")) {
       return Response.json({
@@ -105,7 +107,7 @@ test("Rebuilt DevTelemetryPage supports Day/Night toggle, lazy tab loads, real D
           ok_rate: 96.0,
           errors: {},
           latency_ms: { p50: 1100, p95: 3200, p99: 4500, avg: 1500 },
-          ttft_ms: { p50: 320, p95: 780 },
+          ttft_ms: { p50: 320, p95: 780, count: 15 },
           tokens: { prompt: 30000, completion: 15000, total: 45000 },
           cache_hit_rate: 0.42,
           cost_basis: "token_only",
@@ -248,11 +250,23 @@ test("Rebuilt DevTelemetryPage supports Day/Night toggle, lazy tab loads, real D
 
     // 2. Fixed BUG-1 (DAU/WAU/MAU), BUG-2 (HTTP total=3), Transport & Edge Fleet, zero CNY
     const overviewText = textContent(view.root.findByProps({ "data-testid": "dev-view-overview" }));
-    assert.match(overviewText, /DAU\s*5\s*\/\s*WAU\s*14\s*\/\s*MAU\s*31/);
+    const usageText = textContent(view.root.findByProps({ "data-testid": "kpi-tokens-cost" }));
+    assert.match(usageText, /DAU\s*5\s*WAU\s*14\s*MAU\s*31/);
     assert.match(overviewText, /进程 HTTP 错\s*3/);
     assert.match(overviewText, /Edge WSS\s*2\s*台在线/);
     assert.match(overviewText, /浏览器本地 BYOK/);
     assert.doesNotMatch(overviewText, /¥/);
+
+    assert.match(overviewText, /有效样本\s+15\s+次/);
+    await act(async () => {
+      view.root.findByProps({ "aria-label": "按模型筛选" }).props.onChange({ target: { value: "deepseek-chat" } });
+    });
+    const filtered = overviewQueries.slice(-2);
+    assert.deepEqual(filtered.map((u) => u.pathname.split("/").at(-1)), ["summary", "recent"]);
+    assert.ok(filtered.every((u) => u.searchParams.get("days") === "14" && u.searchParams.get("model") === "deepseek-chat"));
+    await act(async () => {
+      view.root.findByProps({ "aria-label": "按模型筛选" }).props.onChange({ target: { value: "all" } });
+    });
 
     // 2b. Clickable recent call row with string OTel trace_id hits /ops/traces/{ref} and mounts GenAISpanTree
     const callRow = view.root.findAllByType("tr").find((r) => String(r.props.className || "").includes("is-clickable"));
@@ -281,6 +295,8 @@ test("Rebuilt DevTelemetryPage supports Day/Night toggle, lazy tab loads, real D
     assert.match(rsiText, /125\.0k\s*\/\s*2\.00M\s*tok/);
     assert.match(rsiText, /无Key跳过\s*2/);
     assert.match(rsiText, /冷却中/);
+    assert.match(rsiText, /已回滚/);
+    assert.doesNotMatch(rsiText, /DISCARDED|ROLLED_BACK|DEV_ONLY|零用户延迟/);
     assert.match(rsiText, /20261213-02/);
     assert.doesNotMatch(rsiText, /¥/);
 
@@ -319,5 +335,90 @@ test("Rebuilt DevTelemetryPage supports Day/Night toggle, lazy tab loads, real D
     if (view) await act(async () => view.unmount());
     router.dispose();
     cleanup();
+  }
+});
+
+test("feedback triage removes handled rows from the open filter and ignores late lists", async (t) => {
+  const cleanup = setupBrowser();
+  t.after(cleanup);
+  const rows = Array.from({ length: 21 }, (_, index) => 301 + index).map((id) => ({
+    id, status: "NEW", note: "待核对 " + id, route: "/exam", source_kind: "global_feedback",
+    created_at: "2026-12-14T00:00:00Z",
+  }));
+  const writes = [];
+  let deferList;
+  let failList = false;
+  let diagnostics = 0;
+  globalThis.fetch = async (url, init = {}) => {
+    const u = new URL(String(url), "http://localhost");
+    if (u.pathname.endsWith("/ops/metrics/summary")) return Response.json({ agent: { unavailable: true } });
+    if (u.pathname.endsWith("/ops/diagnostics")) diagnostics++;
+    if (u.pathname.endsWith("/ops/eval/feedback-snapshots")) {
+      if (failList) throw new Error("offline");
+      const status = u.searchParams.get("status");
+      const res = Response.json({ items: rows.filter((row) => status === "all" || row.status === status) });
+      if (deferList) await deferList;
+      return res;
+    }
+    if (init.method === "PATCH" && u.pathname.includes("/ops/eval/feedback-snapshots/")) {
+      const row = rows.find((r) => r.id === Number(u.pathname.split("/").at(-1)));
+      row.status = JSON.parse(init.body).status;
+      writes.push([row.id, row.status]);
+      return Response.json(row);
+    }
+    return Response.json({ items: [] });
+  };
+  const router = createMemoryRouter([{ path: "/dev/telemetry", element: h(DevTelemetryPage) }], {
+    initialEntries: ["/dev/telemetry"],
+  });
+  let view;
+  try {
+    await act(async () => { view = create(h(RouterProvider, { router })); });
+    const byId = (id) => view.root.findByProps({ "data-testid": id });
+    const body = () => textContent(byId("dev-feedback-triage"));
+    const filter = async (value) => {
+      await act(async () => {
+        view.root.findByProps({ "aria-label": "筛选反馈状态" }).props.onChange({ target: { value } });
+      });
+    };
+    const click = async (id) => act(async () => { byId(id).props.onClick(); });
+    await click("dev-tab-repro");
+    await filter("NEW");
+    assert.match(body(), /待核对 301/);
+    assert.match(body(), /待核对 321/, "all fetched rows must be reachable");
+    await click("dev-feedback-resolve-301");
+    assert.doesNotMatch(body(), /待核对 301/);
+    assert.match(body(), /待核对 302/);
+    await click("dev-feedback-dismiss-302");
+    assert.doesNotMatch(body(), /待核对 302/);
+    assert.deepEqual(writes, [[301, "RESOLVED"], [302, "DISMISSED"]]);
+
+    let release;
+    deferList = new Promise((resolve) => { release = resolve; });
+    await filter("RESOLVED");
+    deferList = null;
+    await filter("DISMISSED");
+    assert.match(body(), /待核对 302/);
+    await act(async () => release());
+    assert.match(body(), /待核对 302/);
+    assert.doesNotMatch(body(), /待核对 301/);
+
+    failList = true;
+    await filter("NEW");
+    assert.doesNotMatch(body(), /待核对|暂无用户反馈/);
+    assert.match(body(), /反馈.*失败/);
+    failList = false;
+    await act(async () => {
+      byId("dev-feedback-triage").findAllByType("button").find((b) => textContent(b) === "刷新反馈").props.onClick();
+    });
+    assert.match(body(), /待核对 321/);
+    assert.doesNotMatch(body(), /待核对 30[12]/);
+    await filter("all");
+    assert.match(body(), /待核对 301/);
+    assert.match(body(), /待核对 302/);
+    assert.equal(diagnostics, 1, "feedback-only changes must not repeat diagnostic requests");
+  } finally {
+    if (view) await act(async () => view.unmount());
+    router.dispose();
   }
 });

@@ -2,17 +2,21 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { createElement as h } from "react";
-import { MemoryRouter, useNavigate } from "react-router-dom";
+import { MemoryRouter, useLocation, useNavigate } from "react-router-dom";
 import { act, create } from "react-test-renderer";
 import { InterviewAppearance } from "../src/interview/appearance.tsx";
+import { evaluatePasswordStrength } from "../src/interview/auth/passwordStrength.ts";
 import AccountForm from "../src/interview/auth/AccountForm.tsx";
 import AuthStage from "../src/interview/auth/AuthStage.tsx";
 import DeveloperPatView from "../src/interview/auth/DeveloperPatView.tsx";
 import PasswordResetView from "../src/interview/auth/PasswordResetView.tsx";
 import RecoveryCeremony from "../src/interview/auth/RecoveryCeremony.tsx";
 import GettingStartedChecklist from "../src/interview/onboarding/GettingStartedChecklist.tsx";
-import { OnboardingProvider } from "../src/interview/onboarding/OnboardingContext.tsx";
+import { OnboardingProvider, useOnboarding } from "../src/interview/onboarding/OnboardingContext.tsx";
+import { AppQueryProvider, createAppQueryClient } from "../src/query/client.tsx";
+import { queryKeys } from "../src/query/keys.ts";
 import OnboardingWizard from "../src/interview/onboarding/OnboardingWizard.tsx";
+import { LocalModelSetupPanel } from "../src/interview/settings/ModelsRegistryPanel.tsx";
 import SpotlightTour from "../src/interview/onboarding/SpotlightTour.tsx";
 
 function createMemoryStorage(initial = {}) {
@@ -119,7 +123,19 @@ async function withMockBrowser(fetchImpl, fn) {
   }
 }
 
-test("AccountForm switches to register mode, explains workspace permissions, NIST soft meter, and dynamic OAuth visibility", async () => {
+test("registration and recovery count code points within the same bounds as the server", () => {
+  assert.equal(evaluatePasswordStrength("🪁🪂🛶🗻").tier, 1);
+  assert.match(evaluatePasswordStrength("🪁🪂🛶🗻").zh, /还差 4/);
+  assert.equal(evaluatePasswordStrength("🪁🪂🛶🗻hello").tier, 2);
+  assert.equal(evaluatePasswordStrength("aB".repeat(64)).tier, 2);
+  assert.equal(evaluatePasswordStrength("aB".repeat(64) + "c").tier, 1);
+  assert.equal(evaluatePasswordStrength("aA".repeat(8)).tier, 1);
+  assert.equal(evaluatePasswordStrength("        ").tier, 1);
+  assert.equal(evaluatePasswordStrength(" AlicesName ", "alicesname").tier, 1);
+  assert.doesNotMatch(evaluatePasswordStrength("12345678").en, /NIST|certified|accepted|strong/i);
+});
+
+test("AccountForm switches to register mode, explains workspace permissions, password length guidance, and dynamic OAuth visibility", async () => {
   await withMockBrowser(async () => Response.json({}), async () => {
     const providersWithOAuth = {
       registration_enabled: true,
@@ -156,22 +172,22 @@ test("AccountForm switches to register mode, explains workspace permissions, NIS
     act(() => registerTab.props.onClick());
 
     const regText = collectText(tree.toJSON());
-    assert.match(regText, /注册后即自动启用独立个人档案|Your new account gets a private isolated profile/);
+    assert.match(regText, /每个账号都有独立的学习档案|Your study profile is private/);
     assert.doesNotMatch(regText, /工作区|工作空间/);
     assert.doesNotMatch(regText, /首个注册将自动成为管理员|automatically claim Owner/);
 
-    // Complete Step 1 (Role + Username) -> Step 2 (Password + NIST meter)
+    // Complete Step 1 (Role + Username) -> Step 2 (Password + meter)
     const regUserInput = tree.root.findByProps({ id: "cp-auth-username" });
     act(() => regUserInput.props.onChange({ target: { value: "lueyu" } }));
     await act(async () => {
       await tree.root.findByType("form").props.onSubmit({ preventDefault() {} });
     });
 
-    // Type 12+ char passphrase on Step 2 and confirm strong NIST tier without symbol torture
+    // Check the longer passphrase feedback on step 2.
     const pwInput = tree.root.findByProps({ id: "cp-auth-password" });
     act(() => pwInput.props.onChange({ target: { value: "my-career-2026" } }));
     const meterText = collectText(tree.toJSON());
-    assert.match(meterText, /优秀|Strong/);
+    assert.match(meterText, /14 个字符|14 characters/);
 
     // When no OAuth providers configured, hide OAuth buttons
     act(() => {
@@ -324,6 +340,51 @@ test("DeveloperPatView trims pasted token whitespace and submits to /auth/pat", 
   );
 });
 
+test("a late initial read cannot reopen the wizard after skipping it", async () => {
+  const client = createAppQueryClient();
+  const key = queryKeys.onboardingState();
+  const state = (open) => ({ onboarding: { should_show_wizard: open, should_show_tour: !open } });
+  let release, controls, path, reads = 0;
+  function Capture() {
+    controls = useOnboarding();
+    path = useLocation().pathname;
+    return null;
+  }
+  await withMockBrowser(async (url, init) => {
+    assert.ok(String(url).endsWith("/onboarding/state"));
+    if (init.method === "PATCH") {
+      assert.equal(JSON.parse(init.body).action, "skip_wizard");
+      return Response.json(state(false));
+    }
+    if (++reads === 1) await new Promise((resolve) => { release = resolve; });
+    return Response.json(state(true));
+  }, async () => {
+    let tree;
+    try {
+      await act(async () => {
+        tree = create(h(AppQueryProvider, { scopeKey: "fresh", client },
+          h(MemoryRouter, { initialEntries: ["/onboarding"] }, h(OnboardingProvider, null, h(Capture)))));
+      });
+      assert.equal(reads, 1);
+      assert.equal(controls.loading, true);
+      await act(async () => { await controls.skipWizard(); });
+      assert.equal(path, "/chat");
+      await act(async () => { release(); });
+      await flush();
+      assert.equal(path, "/chat");
+      assert.deepEqual(client.getQueryData(key), state(false));
+      assert.equal(client.isFetching({ queryKey: key }), 0);
+      assert.equal(controls.tourOpen, true);
+      await act(async () => { await controls.refresh(); });
+      assert.equal(reads, 2);
+      assert.equal(path, "/onboarding");
+    } finally {
+      await act(async () => tree?.unmount());
+      client.clear();
+    }
+  });
+});
+
 test("OnboardingWizard steps through 1->2->3 with shared-LLM green-light and persists profile", async () => {
   const actions = [];
   const statePayload = {
@@ -424,12 +485,22 @@ test("OnboardingWizard steps through 1->2->3 with shared-LLM green-light and per
       assert.doesNotMatch(collectText(tree.toJSON()), /完全独立的题库|切换行业|学完自动安排|strictly isolated questions|switch industries/i);
       assert.doesNotMatch(collectText(tree.toJSON()), /\bUNKNOWN\b/);
 
+      const steps = () => tree.root.findAllByType("button")
+        .filter((b) => b.props.className?.startsWith("cp-ob-step-pill"));
+      assert.equal(steps()[0].props["aria-current"], "step");
+      assert.ok(steps().every((b) => b.props.disabled), "only completed steps are clickable");
+      assert.equal(tree.root.findByType("main").props.tabIndex, -1);
+
       // Advance Step 1 -> Step 2
       const next1 = tree.root
         .findAllByType("button")
         .find((b) => String(b.props.className || "").includes("cp-ob-cta-btn"));
       act(() => next1.props.onClick());
       assert.match(collectText(tree.toJSON()), /目标岗位|Target role/);
+
+      assert.equal(steps()[1].props["aria-current"], "step");
+      assert.equal(steps()[0].props.disabled, false);
+      assert.ok(steps().slice(1).every(b => b.props.disabled));
 
       // Save Step 2 -> Step 3
       const next2 = tree.root
@@ -475,6 +546,97 @@ test("OnboardingWizard steps through 1->2->3 with shared-LLM green-light and per
       act(() => tree.unmount());
     },
   );
+});
+
+test("a skipped setup can recover on Back without regenerating an existing starter pack", async () => {
+  let generations = 0;
+  await withMockBrowser(async (url, init = {}) => {
+    if (String(url).endsWith("/onboarding/state")) {
+      return Response.json({
+        workspace: { id: 31, slug: "new-learner" },
+        onboarding: { should_show_wizard: true, focus_domains: [] },
+        llm: { configured: false },
+      });
+    }
+    if (String(url).endsWith("/onboarding/starter-pack/generate") && init.method === "POST") {
+      generations++;
+      return Response.json({ status: "ready", cached: true, generated_count: 1, items: [
+        { id: 7, title: "Existing question", format: "open", difficulty: 2 },
+      ] });
+    }
+    return Response.json({});
+  }, async () => {
+    let tree;
+    act(() => {
+      tree = create(h(MemoryRouter, { initialEntries: ["/onboarding"] },
+        h(OnboardingProvider, null, h(OnboardingWizard))));
+    });
+    const next = () => tree.root.findByProps({ className: "cp-ob-cta-btn" });
+    const back = () => tree.root.findAllByProps({ className: "cp-ob-step-pill is-done" })[2];
+    const press = async (button) => {
+      await act(async () => { await button.props.onClick(); });
+      await flush();
+    };
+    try {
+      await flush();
+      await press(next());
+      await press(next());
+      await press(tree.root.findAllByType("button").find(button =>
+        /跳过模型设置|Skip model setup/.test(button.children.join(""))));
+      assert.equal(generations, 0);
+      assert.doesNotMatch(collectText(tree.toJSON()), /准备生成|Preparing starter|空题库|bank stays clean/i);
+      await press(back());
+      await act(async () => tree.root.findByType(LocalModelSetupPanel).props.onModelReady(true));
+      await press(next());
+      assert.equal(generations, 1);
+      assert.match(collectText(tree.toJSON()), /Existing question/);
+      assert.match(collectText(tree.toJSON()), /题库已有|already in your bank/i);
+      await press(back());
+      await press(next());
+      assert.equal(generations, 1);
+    } finally {
+      act(() => tree.unmount());
+    }
+  });
+});
+
+test("tour skip waits for durable progress, deduplicates taps, and allows retry after failure", async () => {
+  const actions = [];
+  let finish;
+  const receipt = new Promise(resolve => { finish = resolve; });
+  const onboarding = { should_show_wizard: false, should_show_tour: true };
+  await withMockBrowser(async (_url, init = {}) => {
+    if (init.method !== "PATCH") return Response.json({ onboarding });
+    actions.push(JSON.parse(init.body).action);
+    if (actions.length === 1) return receipt;
+    return Response.json({ onboarding: { ...onboarding, should_show_tour: false } });
+  }, async ({ mockWindow }) => {
+    let tree;
+    act(() => {
+      tree = create(h(MemoryRouter, { initialEntries: ["/chat"] }, h(OnboardingProvider, null, h(SpotlightTour))));
+    });
+    await flush();
+    const skip = () => tree.root.findByProps({ className: "cp-auth-link-btn" });
+    act(() => {
+      const save = skip().props.onClick;
+      save();
+      save();
+      mockWindow.dispatchWindowEvent("keydown", { key: "Escape", preventDefault() {} });
+    });
+    await flush();
+    assert.deepEqual(actions, ["skip_tour"]);
+    assert.equal(skip().props.disabled, true);
+    assert.equal(tree.root.findByProps({ role: "dialog" }).props["aria-busy"], true);
+    finish(Response.json({ detail: "test" }, { status: 409 }));
+    await flush();
+    assert.match(collectText(tree.toJSON()), /未能保存|未保存/);
+    assert.equal(skip().props.disabled, false);
+    await act(async () => { skip().props.onClick(); });
+    await flush();
+    assert.deepEqual(actions, ["skip_tour", "skip_tour"]);
+    assert.equal(tree.root.findAllByProps({ role: "dialog" }).length, 0);
+    act(() => tree.unmount());
+  });
 });
 
 test("SpotlightTour advances through all 5 stops via keyboard and finishes cleanly", async () => {
@@ -1043,7 +1205,10 @@ test("AuthStage enables EvidenceGauge legend, renders mobile tagline, and auth.c
   assert.match(authCss, /\.cp-auth-seg-thumb\s*\{/);
   assert.match(authCss, /\.cp-auth-theme-thumb\s*\{/);
   assert.match(authCss, /@keyframes\s+cp-auth-icon-pop/);
-  assert.match(authCss, /\.cp-auth-step-stage\s*\{[\s\S]*height:\s*16\.75rem;/);
+  for (const rule of authCss.matchAll(/\.cp-auth-step-(?:stage|pane)\s*\{([^}]*)\}/g)) {
+    assert.doesNotMatch(rule[1], /\bheight:\s*\d/, "form height must follow the visible inputs");
+  }
+  assert.match(authCss, /\.cp-auth-step-stage\s*\{\s*height:\s*auto;/);
   assert.match(authCss, /html:has\(\.cp-auth-root\)[\s\S]*overflow:\s*hidden;/);
   assert.equal(/\.cp-auth-form--account\s*\{[\s\S]*min-height:/m.test(authCss), false, "Login form must not force dead whitespace min-height");
 
@@ -1053,7 +1218,76 @@ test("AuthStage enables EvidenceGauge legend, renders mobile tagline, and auth.c
 });
 
 
-test("read-only demo survives tab navigation without an authenticated cookie", async () => {
+test("a cancelled session check does not clear another tab's login or start a second provider request", async () => {
+  const { default: AuthGate } = await import("../src/interview/auth/AuthGate.tsx");
+  const { beginCookieWorkspace, clearLocalSession } = await import("../src/api/localTransport.ts");
+  const calls = [];
+  await withMockBrowser(async (url) => {
+    const path = new URL(String(url)).pathname;
+    calls.push(path);
+    if (path.endsWith("/auth/providers")) return Response.json({ session_cookie_present: true });
+    throw new TypeError("Load request cancelled");
+  }, async () => {
+    let view;
+    try {
+      beginCookieWorkspace("mine", 56);
+      await act(async () => {
+        view = create(h(MemoryRouter, { initialEntries: ["/chat"] },
+          h(AuthGate, null, h("p", null, "protected page"))));
+      });
+      await flush();
+      assert.equal(calls.filter(p => p.endsWith("/auth/providers")).length, 1);
+      assert.equal(calls.filter(p => p.endsWith("/auth/me")).length, 1);
+      assert.equal(localStorage.getItem("ib-has-session-v3"), "1");
+      assert.doesNotMatch(collectText(view.toJSON()), /protected page/);
+      assert.match(collectText(view.toJSON()), /无法验证登录状态|Could not verify/);
+    } finally {
+      if (view) await act(async () => view.unmount());
+      clearLocalSession();
+    }
+  });
+});
+
+test("an unverified stored access token must not mount protected pages", async () => {
+  const { default: AuthGate } = await import("../src/interview/auth/AuthGate.tsx");
+  const { beginLocalSession, clearLocalSession } = await import("../src/api/localTransport.ts");
+  let mounted = false;
+  const requests = [];
+  function Protected() { mounted = true; return null; }
+  await withMockBrowser(async (url) => {
+    const path = new URL(String(url)).pathname;
+    requests.push(path);
+    return path.endsWith("/auth/me")
+      ? Response.json({ detail: "expired" }, { status: 401 })
+      : Response.json({ session_cookie_present: false });
+  }, async () => {
+    let view;
+    try {
+      beginLocalSession("mine", "expired-pat");
+      await act(async () => {
+        view = create(h(MemoryRouter, { initialEntries: ["/chat"] }, h(AuthGate, null, h(Protected))));
+      });
+      await flush();
+      assert.equal(mounted, false);
+      assert.equal(requests.filter(p => p.endsWith("/auth/providers")).length, 1);
+      assert.equal(sessionStorage.getItem("cp-login-token"), null);
+    } finally {
+      if (view) await act(async () => view.unmount());
+      clearLocalSession();
+    }
+  });
+});
+
+test("an incomplete session response cannot unlock the workspace", async () => {
+  const { authApi } = await import("../src/api/auth.ts");
+  for (const payload of [{}, { authenticated: false }, { authenticated: true, workspace: {} }]) {
+    await withMockBrowser(async () => Response.json(payload), async () => {
+      await assert.rejects(authApi.me(), /session response/i);
+    });
+  }
+});
+
+test("unauthenticated demo links require login before showing protected tabs", async () => {
   const { default: AuthGate } = await import("../src/interview/auth/AuthGate.tsx");
   const { clearLocalSession, localWorkspace } = await import("../src/api/localTransport.ts");
   const calls = [];
@@ -1088,4 +1322,14 @@ test("read-only demo survives tab navigation without an authenticated cookie", a
       clearLocalSession();
     }
   });
+});
+
+test("phone tour docks opposite its target on short landscape touch screens", async () => {
+  const tour = await readFile(new URL("../src/interview/onboarding/SpotlightTour.tsx", import.meta.url), "utf8");
+  const style = await readFile(new URL("../src/interview/onboarding/onboarding.css", import.meta.url), "utf8");
+  assert.match(tour, /useIsMobile\(\)/);
+  assert.match(tour, /data-dock=\{dockTop \? 'top' : 'bottom'\}/);
+  assert.match(tour, /useDialogFocusTrap\(/);
+  assert.match(style, /pointer: coarse\) and \(max-width: 1120px\) and \(max-height: 500px/);
+  assert.match(style, /\.cp-tour-popover\[data-dock="top"\][^}]*bottom: auto/);
 });

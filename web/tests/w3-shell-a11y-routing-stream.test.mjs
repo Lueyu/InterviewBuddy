@@ -3,7 +3,8 @@ import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { createElement as h, useEffect } from "react";
 import { act, create } from "react-test-renderer";
-import { createMemoryRouter, Navigate, RouterProvider, useLocation } from "react-router-dom";
+import { createMemoryRouter, MemoryRouter, Navigate, RouterProvider, useLocation } from "react-router-dom";
+import { selectWorkspace } from "../src/api/client.ts";
 import { AppStateProvider } from "../src/components/AppState.tsx";
 import { getLocale, setLocale } from "../src/i18n.ts";
 import { InterviewAppearance } from "../src/interview/appearance.tsx";
@@ -357,6 +358,11 @@ test("IB-32: 5-item sidebar, /plugins active match, mobile /twin title != podcas
       await router.navigate("/twin");
     });
     assert.equal(env.doc.title, "Prep Dossier · InterviewBuddy");
+    assert.equal(textContent(view.root.findByProps({ className: "ia-location" })).trim(), "Dossier");
+    await act(async () => { await router.navigate("/settings"); });
+    assert.equal(env.doc.title, "Settings & Devices · InterviewBuddy");
+    assert.equal(textContent(view.root.findByProps({ className: "ia-location" })).trim(), "Settings");
+    await act(async () => { await router.navigate("/twin"); });
     assert.equal(
       view.root.findByProps({ "data-testid": "mobile-topbar-settings-btn" }).props["aria-label"],
       "Settings",
@@ -607,6 +613,50 @@ test("IB-33: MobileBottomSheet, EdgePairingDrawer & TaskCenterDrawer trap Tab/Sh
     await act(async () => tcView.unmount());
     tcRouter.dispose();
   } finally {
+    env.cleanup();
+  }
+});
+
+test("task list cancels superseded reads, workspace switches and sign-out without restoring stale data", async () => {
+  const pending = [];
+  const env = setupBrowserEnv({
+    fetchImpl: (url, init) => {
+      assert.match(String(url), /\/tasks\?limit=40$/);
+      return new Promise((resolve) => pending.push({ signal: init.signal, resolve }));
+    },
+  });
+  let center;
+  let view;
+  function Probe() {
+    center = useTaskCenter();
+    return null;
+  }
+  const tree = () => h(MemoryRouter, null, h(TaskCenterProvider, null, h(Probe)));
+  try {
+    await act(async () => { view = create(tree()); });
+    assert.equal(pending[0].signal?.aborted, false);
+    await act(async () => { void center.refresh(); });
+    assert.equal(pending[0].signal.aborted, true);
+    assert.equal(pending[1].signal.aborted, false);
+    selectWorkspace("other-workspace");
+    await act(async () => { view.update(tree()); });
+    assert.equal(pending[1].signal.aborted, true);
+    assert.equal(pending[2].signal.aborted, false);
+    await act(async () => {
+      pending[1].resolve(Response.json({ tasks: [{ id: "previous" }] }));
+      pending[0].resolve(Response.json({ tasks: [{ id: "superseded" }] }));
+    });
+    assert.deepEqual(center.tasks, []);
+    assert.equal(center.loading, true);
+    await act(async () => view.unmount());
+    assert.equal(pending[2].signal.aborted, true);
+    await center.refresh();
+    assert.equal(pending.length, 3);
+  } finally {
+    await act(async () => {
+      view?.unmount();
+      for (const call of pending) call.resolve(Response.json({ tasks: [] }));
+    });
     env.cleanup();
   }
 });

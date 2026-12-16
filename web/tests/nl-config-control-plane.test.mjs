@@ -1,3 +1,4 @@
+import { beginCookieWorkspace } from "../src/api/localTransport.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createElement as h } from "react";
@@ -5,7 +6,71 @@ import { act, create } from "react-test-renderer";
 import { MemoryRouter } from "react-router-dom";
 import { api } from "../src/api/client.ts";
 import { PolicyDecisionCard } from "../src/interview/chat/PolicyDecisionCard.tsx";
-import { applyClientEffects, detectDirectUploadIntent } from "../src/interview/chat/clientEffects.ts";
+import { applyClientEffects, completedLiveReply, detectDirectUploadIntent, isSafeInternalRoute } from "../src/interview/chat/clientEffects.ts";
+
+test("only a reply requested here can apply client effects, including after the first send changes route", () => {
+  const turn = { sessionId: 7, requestId: "fresh" };
+  const reply = { role: "assistant", request_id: "fresh", status: "completed", attempt: 1,
+    client_effects: [{ type: "navigate", target: "/settings?tab=devices" }] };
+  assert.equal(completedLiveReply(undefined, 7, [reply]), undefined);
+  assert.equal(completedLiveReply(turn, 9, [reply]), undefined);
+  assert.equal(completedLiveReply(turn, 7, [{ ...reply, request_id: "old" }]), undefined);
+  assert.equal(completedLiveReply(turn, 7, [reply, { role: "user" }]), undefined);
+  assert.equal(completedLiveReply(turn, 7, [{ ...reply, status: "generating" }]), undefined);
+  assert.equal(completedLiveReply(turn, 7, [reply]), reply);
+  const retry = { ...turn, afterAttempt: 1 };
+  assert.equal(completedLiveReply(retry, 7, [reply]), undefined);
+  assert.equal(completedLiveReply(retry, 7, [{ ...reply, attempt: 2 }]).attempt, 2);
+  for (const invalid of ["//outside", "/\\outside", "/\n/outside", "/\x00", "/\x1f", "/\x7f", "bad", null]) {
+    assert.equal(isSafeInternalRoute(invalid), false);
+  }
+  assert.equal(isSafeInternalRoute("/settings?tab=devices"), true);
+  assert.equal(isSafeInternalRoute("/chat?prompt=复盘📝"), true);
+});
+
+test("a settings recovery card is a readable link without raw route jargon", async () => {
+  let view;
+  await act(async () => {
+    view = create(h(MemoryRouter, null, h(PolicyDecisionCard, { card: {
+      card_kind: "status_card", reason_code: "NAVIGATE_READY", risk_tier: "T0",
+      ui_navigate: "/settings?tab=devices", message: "前往页面 /settings?tab=devices",
+    } })));
+  });
+  assert.equal(view.root.findByType("a").props.href, "/settings?tab=devices");
+  assert.match(view.root.findByType("h4").children.join(""), /设置与设备|Settings & Devices/);
+  assert.equal(view.root.findAllByType("p").length, 0);
+  await act(async () => view.unmount());
+});
+
+test("a settings lookup uses one heading, and only ordinary settings receipts share the compact treatment", async () => {
+  const base = { ui_navigate: "/settings?tab=models" };
+  const read = { ...base, card_kind: "status_card", reason_code: "SETTINGS_READ", risk_tier: "T0", message: "已读取 2 项设置。" };
+  const applied = { ...base, card_kind: "receipt", risk_tier: "T1", setting_path: "llm_runtime.thinking_mode",
+    message: "深度思考偏好已设为关闭。", audit_id: 17, undo_supported: true };
+  const render = (card) => h(MemoryRouter, null, h(PolicyDecisionCard, { card }));
+  let view;
+  await act(async () => { view = create(render(read)); });
+  assert.equal(view.root.findByType("section").props["data-setting-record"], "read");
+  assert.match(view.root.findByType("section").props["aria-label"], /设置查询|Settings/);
+  assert.equal(view.root.findByType("h4").children.join(""), read.message);
+  assert.equal(view.root.findAllByType("p").length, 0);
+  assert.match(view.root.findByType("a").children.join(""), /模型设置|Model settings/);
+  assert.equal(view.root.findByType("a").props.href, base.ui_navigate);
+  await act(async () => { view.unmount(); });
+  await act(async () => { view = create(render(applied)); });
+  assert.equal(view.root.findByType("section").props["data-setting-record"], "receipt");
+  assert.equal(view.root.findByType("p").children.join(""), applied.message);
+  assert.match(view.root.findByType("button").props["aria-label"], /撤销此次变更|Undo change/);
+  await act(async () => { view.update(render({ ...applied, undone: true })); });
+  assert.match(view.root.findByProps({ role: "status" }).children.join(""), /已撤销|Undone/);
+  assert.equal(view.root.findAllByType("button").length, 0);
+  await act(async () => { view.unmount(); });
+  await act(async () => { view = create(render({ ...read, risk_tier: "T3", title: "再次确认", link_label: "核对详情" })); });
+  assert.equal(view.root.findByType("section").props["data-setting-record"], undefined);
+  assert.equal(view.root.findByType("p").children.join(""), read.message);
+  assert.equal(view.root.findByType("a").children.join(""), "核对详情");
+  await act(async () => view.unmount());
+});
 
 function setupEnv(t) {
   const prev = {
@@ -79,6 +144,7 @@ test("applyClientEffects dispatches theme/locale/model/sound once per dedupKey a
 
 test("ConfigCard submits masked LLM API key directly to encrypted settings endpoint and supports T1 audit undo", async (t) => {
   setupEnv(t);
+  beginCookieWorkspace("personal", 101);
   const putCalls = [];
   const postCalls = [];
   t.mock.method(api, "put", async (path, body) => {
@@ -118,7 +184,7 @@ test("ConfigCard submits masked LLM API key directly to encrypted settings endpo
     await form.props.onSubmit({ preventDefault() {} });
   });
   assert.equal(putCalls.length, 0, "LLM API key must NEVER be pushed to cloud DB");
-  const savedLocalRaw = globalThis.localStorage.getItem("ib.local_byok.v1");
+  const savedLocalRaw = globalThis.localStorage.getItem("cp:u:101:ws:personal:ib.local_byok.v1");
   assert.ok(savedLocalRaw && savedLocalRaw.includes("sk-test-1234567890abcdef"), "LLM API key must be stored strictly in local browser vault");
 
   // 2. Audit receipt Undo button

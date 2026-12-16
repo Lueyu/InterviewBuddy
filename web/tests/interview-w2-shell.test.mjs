@@ -49,6 +49,7 @@ class FocusableElement {
 
 function setupShellEnv({
   initialStorage = {},
+  navLink = null,
   initialSessionStorage = {},
   isDemo = false,
   memoryCount = 3,
@@ -125,22 +126,29 @@ function setupShellEnv({
   });
 
   const mediaListeners = new Set();
+  const narrowListeners = new Set();
+  let narrow = false;
   const matchMediaState = { matches: false };
   const viewport = Object.assign(new EventTarget(), {
     localStorage,
     sessionStorage,
     navigator: { language: "zh-CN", languages: ["zh-CN"] },
     matchMedia: (query) => {
+      const isNarrow = query.includes("(max-width: 980px)");
       const mql = {
         media: query,
         get matches() {
-          return query === "(min-width: 769px)" ? matchMediaState.matches : false;
+          return isNarrow ? narrow : query.includes("(max-width: 768px)") && !matchMediaState.matches;
         },
         addEventListener(type, fn) {
-          if (type === "change" && query === "(min-width: 769px)") mediaListeners.add(fn);
+          if (type === "change" && query.includes("(max-width: 768px)")) mediaListeners.add(fn);
+          if (type === "change" && isNarrow) narrowListeners.add(fn);
         },
         removeEventListener(type, fn) {
-          if (type === "change") mediaListeners.delete(fn);
+          if (type === "change") {
+            mediaListeners.delete(fn);
+            narrowListeners.delete(fn);
+          }
         },
       };
       return mql;
@@ -178,6 +186,12 @@ function setupShellEnv({
     const query = parsed.search;
     requests.push({ path, query, searchParams: parsed.searchParams, method: options.method ?? "GET" });
 
+    if (authenticated && path.endsWith("/auth/me")) {
+      return Response.json({
+        authenticated: true, auth_method: "pat", account: null, is_owner: true,
+        workspace: { slug: "personal" },
+      });
+    }
     if (path.endsWith("/settings/overview")) {
       return Response.json({
         account: { display_name: "Alice", email: "alice@example.com" },
@@ -215,6 +229,7 @@ function setupShellEnv({
     return Response.json({ items: [] });
   };
 
+  const stage = { scrollTop: 0 };
   let currentLocation = { pathname: "", search: "" };
   let latestAppState = null;
 
@@ -259,7 +274,9 @@ function setupShellEnv({
     await act(async () => {
       view = create(h(RouterProvider, { router }), {
         createNodeMock: (node) => {
+          if (node.props?.id === "ia-main-content") return stage;
           if (node.type === "input") return input;
+          if (node.props?.["data-testid"] === "hub-nav-settings") return navLink;
           if (node.props?.className === "cp-cmdk-dialog") return cmdDialogNode;
           if (node.props?.className === "cp-cmdk-close") return cmdCloseBtn;
           if (node.props?.className === "ia-drawer") return drawerNode;
@@ -294,6 +311,7 @@ function setupShellEnv({
   return {
     mount,
     cleanup,
+    stage,
     router,
     viewport,
     localStorage,
@@ -307,9 +325,13 @@ function setupShellEnv({
     mobileMenuBtn,
     openNativeDialogs,
     activeModalSelectors,
+    setNarrow: (matches) => {
+      narrow = matches;
+      for (const fn of [...narrowListeners]) fn({ matches });
+    },
     setDesktopViewport: (matches) => {
       matchMediaState.matches = matches;
-      for (const fn of [...mediaListeners]) fn({ matches });
+      for (const fn of [...mediaListeners]) fn({ matches: !matches });
     },
     getView: () => view,
     getLocation: () => `${currentLocation.pathname}${currentLocation.search}`,
@@ -351,6 +373,11 @@ test("desktop rail collapse toggles data-rail-collapsed, persists to localStorag
     assert.ok(view.root.findAllByProps({ "data-testid": "cp-brand-emblem" }).length >= 1);
     const railNavLinks = view.root.findByProps({ className: "ia-nav" }).findAllByType("a");
     assert.equal(railNavLinks.length, 5);
+    const feedback = view.root.findByProps({ className: "ia-rail" })
+      .findByProps({ "data-testid": "shell-global-feedback-trigger" });
+    assert.ok(feedback.props["aria-label"]);
+    assert.equal(feedback.props.title, feedback.props["aria-label"]);
+    assert.equal(feedback.props["aria-haspopup"], "dialog");
     for (const link of railNavLinks) {
       assert.ok(link.props.title, "Collapsed nav link must retain tooltip title");
       assert.ok(link.props["aria-label"], "Collapsed nav link must retain aria-label");
@@ -431,10 +458,21 @@ test("Cmd+K CommandPalette opens via topbar button and keyboard shortcut, search
     assert.equal(view.root.findAllByProps({ role: "dialog" }).length, 1);
     assert.equal(globalThis.document.activeElement, env.input);
 
-    // Search for "ByteDance" -> filters pending notes client-side
     const searchInput = () => view.root.findByProps({ role: "combobox" });
     const options = () => view.root.findAllByProps({ role: "option" });
 
+    // A narrow screen can omit the route hint without losing path search.
+    const path = "/settings?tab=devices";
+    await act(async () => {
+      searchInput().props.onChange({ target: { value: path } });
+      await Promise.resolve();
+    });
+    const devices = options().find((option) => textContent(option).includes("打开本地设备与配对"));
+    assert.ok(devices);
+    assert.match(textContent(devices.findByProps({ className: "cp-cmdk-path" })), /\/settings\?tab=devices/);
+    assert.match(textContent(devices), /设置与设备/);
+
+    // Search for "ByteDance" -> filters pending notes client-side
     await act(async () => {
       searchInput().props.onChange({ target: { value: "ByteDance" } });
       await Promise.resolve();
@@ -659,7 +697,7 @@ test("CommandPalette supports ArrowUp wraparound, quick commands (new chat, mock
   }
 });
 
-test("mobile slide-out drawer exposes New Chat, recent chats, Demo badge, Workspace Switcher, Sign Out, and closes on Escape", async () => {
+test("mobile slide-out drawer exposes New Chat, recent chats, profile and Sign Out without demo or workspace picker, and closes on Escape", async () => {
   setLocale("zh-CN");
   const env = setupShellEnv({ isDemo: true, authenticated: true });
   try {
@@ -1200,6 +1238,19 @@ test("shell rail, topbar, drawer, and command palette support full zh-CN / en bi
   }
 });
 
+test("command results fit both grid tracks and mobile search keeps full-sized touch targets", async () => {
+  const base = await readFile(INTERVIEW_CSS_PATH, "utf8");
+  const touch = await readFile(new URL("../src/interview/mobile/mobile-controls.css", import.meta.url), "utf8");
+  for (const track of ["listbox", "group"]) {
+    assert.match(base, new RegExp("\\.cp-cmdk-" + track + "\\s*\\{[^}]*grid-template-columns:\\s*minmax\\(0, 1fr\\)"));
+  }
+  for (const target of ["input", "close", "option"]) {
+    assert.match(touch, new RegExp("\\.cp-cmdk-" + target + "\\s*\\{[^}]*min-height:\\s*var\\(--cp-touch\\)"));
+  }
+  assert.match(touch, /\.cp-cmdk-path[^{]*\{[^}]*display:\s*none/);
+  assert.match(touch, /\.cp-cmdk-option-title\s*\{[^}]*white-space:\s*normal/);
+});
+
 test("interview.css uses strictly 3-tier breakpoints (1120px & 768px only), consumes --cp-* glass tokens, respects reduced motion, and has zero global leaks", async () => {
   const raw = await readFile(INTERVIEW_CSS_PATH, "utf8");
   const css = raw.replace(/\r\n/g, "\n").replace(/\/\*[\s\S]*?\*\//g, "");
@@ -1212,7 +1263,9 @@ test("interview.css uses strictly 3-tier breakpoints (1120px & 768px only), cons
   assert.equal(/(^|[\s,}])(:root|html|body)\b/m.test(css), false, "interview.css must not leak global selectors");
 
   // Strictly 3 tiers: only max-width: 1120px and max-width: 768px (zero 780px or 365px)
-  const maxWidths = [...css.matchAll(/@media[^{]*max-width\s*:\s*([^)\s]+)/gi)].map((m) => m[1]);
+  const maxWidths = [...css.matchAll(/@media[^{]+/gi)].flatMap(([query]) =>
+    [...query.matchAll(/max-width\s*:\s*([^)\s]+)/gi)].map((match) => match[1]),
+  );
   assert.ok(maxWidths.includes("1120px"), "interview.css must include tablet breakpoint @media (max-width: 1120px)");
   assert.ok(maxWidths.includes("768px"), "interview.css must include mobile breakpoint @media (max-width: 768px)");
   assert.equal(maxWidths.includes("780px"), false, "Legacy 780px breakpoint must be removed");
@@ -1328,4 +1381,86 @@ test("Sidebar nav renders sliding hover pill and vertical active indicator acros
   } finally {
     await env.cleanup();
   }
+});
+
+test("mobile stage resets on a new page or settings tab without moving inline filters or deep links", async () => {
+  const env = setupShellEnv({ initialEntries: ["/library/projects"] });
+  try {
+    await env.mount();
+    env.stage.scrollTop = 660;
+    await act(async () => { await env.router.navigate("/library/projects?q=rag"); });
+    assert.equal(env.stage.scrollTop, 660);
+    await act(async () => { await env.router.navigate("/settings?tab=devices"); });
+    assert.equal(env.stage.scrollTop, 0);
+    env.stage.scrollTop = 320;
+    await act(async () => { await env.router.navigate("/settings?tab=account"); });
+    assert.equal(env.stage.scrollTop, 0);
+    env.stage.scrollTop = 320;
+    await act(async () => { await env.router.navigate("/settings?tab=models#tts"); });
+    assert.equal(env.stage.scrollTop, 320);
+  } finally {
+    await env.cleanup();
+  }
+});
+
+test("a narrow desktop rail responds to resizing without storing defaults or overriding explicit choices", async () => {
+  for (const saved of [null, "false", "true"]) {
+    const key = "cp-rail-collapsed";
+    const env = setupShellEnv({ initialStorage: saved == null ? {} : { [key]: saved } });
+    try {
+      env.setDesktopViewport(true);
+      env.setNarrow(true);
+      const view = await env.mount();
+      const collapsed = () => view.root.findByProps({ className: "ia-shell" }).props["data-rail-collapsed"];
+      assert.equal(collapsed(), saved ?? "true");
+      await act(async () => env.setNarrow(false));
+      assert.equal(collapsed(), saved ?? "false");
+      await act(async () => env.setNarrow(true));
+      assert.equal(collapsed(), saved ?? "true");
+      assert.equal(env.localStorage.getItem(key), saved);
+
+      await act(async () => view.root.findByProps({ className: "ia-rail-toggle" }).props.onClick());
+      const explicit = saved === "false" ? "true" : "false";
+      assert.equal(collapsed(), explicit);
+      assert.equal(env.localStorage.getItem(key), explicit);
+      await act(async () => env.setNarrow(false));
+      assert.equal(collapsed(), explicit);
+      await act(async () => env.setNarrow(true));
+      assert.equal(collapsed(), explicit);
+    } finally {
+      await env.cleanup();
+    }
+  }
+});
+
+test("the active sidebar mark follows final row dimensions after a width transition", async (t) => {
+  const navLink = { offsetTop: 478, offsetHeight: 44, parentElement: {} };
+  const env = setupShellEnv({ initialEntries: ["/settings"], navLink });
+  const old = globalThis.ResizeObserver;
+  const listeners = new Map();
+  globalThis.ResizeObserver = class {
+    constructor(fn) { this.fn = fn; }
+    observe(target) { listeners.set(target, this.fn); }
+    disconnect() {
+      for (const [target, fn] of listeners) if (fn === this.fn) listeners.delete(target);
+    }
+  };
+  t.after(() => {
+    if (old) globalThis.ResizeObserver = old;
+    else delete globalThis.ResizeObserver;
+  });
+  try {
+    env.setDesktopViewport(true);
+    const view = await env.mount();
+    const nav = view.root.findByProps({ className: "ia-nav" });
+    const mark = () => nav.findByProps({ className: "ia-nav-active-bar" }).props.style;
+    assert.equal(mark().transform, "translate3d(0, 489px, 0)");
+    navLink.offsetTop = 192;
+    act(() => listeners.get(navLink.parentElement)?.());
+    assert.equal(mark().transform, "translate3d(0, 203px, 0)");
+    assert.equal(mark().height, "22px");
+  } finally {
+    await env.cleanup();
+  }
+  assert.equal(listeners.size, 0);
 });

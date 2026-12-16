@@ -116,6 +116,94 @@ test("UnifiedProse strips paired, single-bar, ASCII-bar, and unclosed streaming 
   }
 });
 
+test("a failed registry request is visible and never starts a legacy settings read", async () => {
+  const env = setupBrowserEnv();
+  const calls = [];
+  globalThis.fetch = async (url) => {
+    calls.push(new URL(String(url)).pathname);
+    throw new TypeError("Load request cancelled");
+  };
+  let view;
+  try {
+    await act(async () => {
+      view = create(h(MemoryRouter, null, h(ModelPickerButton, {
+        selectedModel: null, onSelectModel: () => assert.fail("do not reset the selection"),
+      })));
+    });
+    await act(async () => new Promise(resolve => setTimeout(resolve, 30)));
+    assert.equal(calls.length, 1);
+    assert.match(calls[0], /\/settings\/models$/);
+    await act(async () => view.root.findByProps({ "data-testid": "composer-model-picker" }).props.onClick());
+    assert.match(textContent(view.toJSON()), /模型列表读取失败|Could not load models/);
+  } finally {
+    if (view) await act(async () => view.unmount());
+    env.cleanup();
+  }
+});
+
+test("history only restores unique model references, never the first of multiple providers", async () => {
+  const env = setupBrowserEnv();
+  const models = ["a", "b"].map(provider_id => ({
+    id: "local::" + provider_id + "::shared", model: "shared", provider_id, has_key: true,
+  }));
+  models.push({ id: "a::shared", model: "shared", provider_id: "a", has_key: true });
+  models.push({ id: "local::a::unique", model: "unique", provider_id: "a", has_key: true });
+  globalThis.fetch = async () => Response.json({ models, default_model_id: models[0].id });
+  let view;
+  let picked = null;
+  const render = sessionModelId => h(MemoryRouter, null, h(ModelPickerButton, {
+    sessionId: 9, sessionModelId, selectedModel: picked, onSelectModel: m => { picked = m; },
+  }));
+  try {
+    await act(async () => { view = create(render("b::shared")); });
+    assert.equal(picked?.id, models[1].id);
+    await act(async () => view.update(render("a::shared")));
+    assert.equal(picked?.id, "a::shared");
+    await act(async () => view.update(render("unique")));
+    assert.equal(picked?.id, "local::a::unique");
+    await act(async () => view.update(render("shared")));
+    assert.equal(picked, null);
+    await act(async () => view.update(render("local::a::shared")));
+    assert.equal(picked?.id, models[0].id);
+    await act(async () => view.update(render("local::deleted::shared")));
+    assert.equal(picked, null);
+  } finally {
+    if (view) await act(async () => view.unmount());
+    env.cleanup();
+  }
+});
+
+test("the composer identifies a namespaced model in a narrow trigger and keeps the full route accessible", async () => {
+  const env = setupBrowserEnv();
+  const model = "channel/deepseek-v4.1-flash";
+  const entry = {
+    id: "custom::" + model, model, label: "Custom endpoint · " + model, provider: "custom",
+    enabled: true, has_key: true, capabilities: inferModelCapabilities(model),
+  };
+  globalThis.fetch = async () => Response.json({ models: [entry] });
+  let view;
+  try {
+    for (const matches of [true, false]) {
+      window.matchMedia = () => Object.assign(new EventTarget(), { matches });
+      await act(async () => {
+        view = create(h(MemoryRouter, null, h(ModelPickerButton, {
+          selectedModel: entry, onSelectModel: () => {},
+        })));
+      });
+      const trigger = view.root.findByProps({ "data-testid": "composer-model-picker" });
+      const visible = trigger.findByProps({ className: "cp-model-picker-label" });
+      assert.deepEqual(visible.children, ["deepseek-v4.1-flash"]);
+      assert.ok(trigger.props["aria-label"].includes(model));
+      assert.ok(trigger.props.title.includes(model));
+      await act(async () => view.unmount());
+      view = null;
+    }
+  } finally {
+    if (view) await act(async () => view.unmount());
+    env.cleanup();
+  }
+});
+
 test("inferModelCapabilities and ModelPickerButton recognize kimi-k3.1-pro vision even with stale false flags", async () => {
   const env = setupBrowserEnv({ "interviewbuddy.locale": "zh-CN" });
   setLocale("zh-CN");
@@ -316,7 +404,12 @@ test("ChatWorkspace renders ocr_fallback chip, strips DSML in prose/Copy, positi
         request_id: "req-65",
         content: "导入面经",
         status: "completed",
-        attachments: [{ name: "微信图片_面经.jpg", kind: "image", mode: "ocr_fallback" }],
+        attachments: [
+          { name: "微信图片_面经.jpg", kind: "image", mode: "ocr_fallback" },
+          { name: "failed.png", kind: "image", mode: "vision_failed" },
+          { name: "board.jpg", kind: "image", mode: "pending" },
+          { name: "board.png", kind: "image", mode: "vision" },
+        ],
       },
       {
         id: 72,
@@ -392,6 +485,12 @@ test("ChatWorkspace renders ocr_fallback chip, strips DSML in prose/Copy, positi
     if (path.endsWith("/study/sessions/19/import-staging") && options.method === "PATCH") {
       return Response.json({ staging: sessionPayload.context.interview_import });
     }
+    if (path.endsWith("/study/sessions/19/note-jobs")) {
+      return Response.json({ items: [
+        { id: 88, request_id: "interview-message-70", status: "FAILED", error: "other reply" },
+        { id: 75, request_id: "interview-message-72", status: "SUCCEEDED", note_id: 984 },
+      ] });
+    }
     if (path.endsWith("/study/sessions/19")) {
       return Response.json(sessionPayload);
     }
@@ -418,10 +517,17 @@ test("ChatWorkspace renders ocr_fallback chip, strips DSML in prose/Copy, positi
       await new Promise((r) => setTimeout(r, 40));
     });
 
+    const note = view.root.findByProps({ className: "ia-chat-note" });
+    assert.equal(note.findByType("a").props.href, "/library/materials?note=984");
+    assert.doesNotMatch(textContent(note), /other reply/);
+
     // 1. User attachment chip shows OCR (never "Doc") for mode === "ocr_fallback"
     const attachStrip = view.root.findByProps({ "data-testid": "user-message-attachments" });
     const attachText = textContent(attachStrip);
     assert.match(attachText, /OCR/);
+    assert.match(attachText, /识别失败|Read failed/);
+    assert.match(attachText, /图片|Image/);
+    assert.match(attachText, /视觉识别|Vision/);
     assert.ok(!attachText.includes("Doc"), "ocr_fallback must not display Doc chip");
 
     // 2. DSML stripped from rendered assistant message
@@ -552,6 +658,18 @@ test("ModelPickerButton preserves chosen kimi-k3.1-pro across new->sessionId tra
       await new Promise((r) => setTimeout(r, 20));
     });
     assert.equal(picked?.id, "gateway::kimi-k3.1-pro", "Must not revert to default deepseek-chat during session load");
+
+    await act(async () => {
+      view.update(renderPicker(99, "gateway::kimi-k3.1-pro"));
+    });
+    await act(async () => {
+      view.update(renderPicker(undefined, null));
+    });
+    assert.equal(picked?.id, "gateway::deepseek-chat", "a new chat must use the configured default");
+    await act(async () => {
+      view.update(renderPicker(99, "gateway::kimi-k3.1-pro"));
+    });
+    assert.equal(picked?.id, "gateway::kimi-k3.1-pro", "history keeps the model used in that chat");
   } finally {
     if (view) await act(async () => view.unmount());
     env.cleanup();

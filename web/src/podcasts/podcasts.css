@@ -7,24 +7,35 @@
   padding-bottom: 28px;
 }
 .podlib-heading {
-  margin-bottom: 22px;
-}
-.podlib-heading .page-head {
-  align-items: center;
-  margin: 0;
-}
-.podlib-heading .page-title {
-  font-size: clamp(27px, 3vw, 32px);
-  line-height: 1.35;
-}
-.podlib-heading .page-sub {
-  margin-top: 4px;
-}
-.podlib-heading .page-actions {
+  display: flex;
   flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  margin-bottom: clamp(8px, 1.1vw, 16px);
 }
-.podlib-back {
-  margin-bottom: 22px;
+.ial-podcasts .ial-toolbar :is(h2, .ial-button),
+.podlib-choice-topics button,
+.podlib-panel .podlib-field select {
+  min-width: 0;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.podlib-heading h2 {
+  min-width: 0;
+  margin: 0;
+  font-size: var(--cp-section-title-size, 1.125rem);
+  overflow-wrap: anywhere;
+  line-height: 1.4;
+}
+.podlib-heading p {
+  margin: 0;
+  color: var(--text-2);
+  font-size: var(--cp-reading-size, .875rem);
+}
+.podlib-heading .podlib-actions {
+  order: 1;
+  margin-inline-start: auto;
 }
 .podlib-actions {
   display: flex;
@@ -44,7 +55,7 @@
   color: var(--text);
   background: var(--card);
   font: inherit;
-  font-size: 14px;
+  font-size: var(--cp-reading-size, .875rem);
   font-weight: 550;
   line-height: 1.35;
   text-align: center;
@@ -121,7 +132,7 @@
 .podlib-dialog h2 {
   margin: 0;
   color: var(--text);
-  font-size: 20px;
+  font-size: var(--cp-section-title-size, 1.125rem);
   font-weight: 700;
   line-height: 1.4;
 }
@@ -169,12 +180,12 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  font-size: 14px;
+  font-size: var(--cp-reading-size, .875rem);
 }
 .podlib-hero h2 {
   margin: 12px 0 6px;
   color: inherit;
-  font-size: clamp(22px, 2.8vw, 30px);
+  font-size: var(--cp-page-title-size, 1.375rem);
   line-height: 1.4;
   overflow-wrap: anywhere;
 }
@@ -394,7 +405,10 @@
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-  margin-bottom: 22px !important;
+  margin-bottom: clamp(10px, 1vw, 16px) !important;
+}
+.podlib-heading .podlib-steps {
+  margin-bottom: 0 !important;
 }
 .podlib-steps li {
   padding: 3px 10px;
@@ -421,7 +435,8 @@
   margin-bottom: 12px;
 }
 .podlib-source-form {
-  max-width: 750px;
+  max-width: 52rem;
+  margin-inline: auto;
 }
 .podlib-choices {
   display: grid;
@@ -499,7 +514,13 @@
   width: min(300px, 100%);
 }
 .podlib-selection {
-  margin-top: 12px;
+  margin-top: 6px;
+}
+.podlib-selection summary {
+  min-height: 44px;
+  line-height: 44px;
+  cursor: pointer;
+  font-weight: 600;
 }
 .podlib-selection ul {
   display: flex;
@@ -567,7 +588,9 @@
 }
 .podlib-transcript {
   margin-top: 12px;
-  max-height: 54vh;
+  max-height: 60dvh;
+  max-width: 46em;
+  font-size: var(--cp-reading-size, .9375rem);
   overflow-y: auto;
   color: var(--text);
   white-space: pre-wrap;
@@ -656,27 +679,65 @@
   }
 }
 
-@media (max-width: 760px) {
-  .podcasts {
-    padding: 2px 2px 22px;
-  }
-  .podlib-heading {
-    margin-bottom: 14px;
-  }
-  .podlib-heading .page-head {
-    align-items: flex-start;
-  }
+@media (max-width: 768px), (pointer: coarse) {
   .podlib-button,
-  .podlib-search input,
   .podlib-check,
+  .podlib-nav-row,
+  .podlib-search input,
   .podlib-field :is(input, select) {
     min-height: 44px;
+  }
+  .podlib-search input,
+  .podlib-field :is(input, select) {
+    font-size: 1rem;
   }
   .podlib-icon-button {
     width: 44px;
   }
-  .podlib-back {
-    margin-bottom: 14px;
+}
+@media (max-width: 768px) {
+  .podcasts {
+    padding-bottom: 16px;
+  }
+  .podlib-heading {
+    gap: 4px 8px;
+  }
+  .podlib-heading:has(.podlib-steps) .podlib-actions {
+    margin-inline-start: 0;
+  }
+  .podlib-heading .podlib-steps li {
+    padding-inline: 5px;
+  }
+  .podlib-heading p {
+    order: 2;
+    flex-basis: 100%;
+    font-size: .9375em;
+  }
+  .podlib-heading .podlib-back {
+    padding: 0;
+    width: 44px;
+  }
+  .podlib-back > span:not(.podlib-icon) {
+    display: none;
+  }
+  .podlib-button {
+    padding-inline: 10px;
+    gap: 5px;
+  }
+  .podlib-choices {
+    gap: 6px;
+    margin-block: 8px !important;
+  }
+  .podlib-choice {
+    gap: 8px;
+    padding: 7px 9px;
+    line-height: 1.5;
+  }
+  .podlib-jobs li {
+    padding: 8px 0;
+  }
+  .podlib-review-grid {
+    gap: 12px;
   }
   .podlib-hero {
     grid-template-columns: minmax(0, 1fr);
@@ -713,7 +774,7 @@
     display: none;
   }
   .podlib-panel {
-    padding: 14px;
+    padding: clamp(10px, 3vw, 14px);
   }
   .podlib-library-list .podlib-search {
     width: min(100%, 145px);
@@ -742,13 +803,38 @@
     margin-top: 0;
   }
   .podlib-steps {
-    margin-bottom: 14px !important;
+    gap: 5px;
+  }
+  .podlib-steps li {
+    padding: 3px 7px;
+    font-size: .9375em;
   }
   .podlib-transcript {
     max-height: none;
+    overflow-y: visible;
+    margin-top: 8px;
   }
 }
 
+@media (min-width: 600px) and (max-height: 500px) {
+  .podlib-panel {
+    padding: 8px 10px;
+  }
+  .podlib-heading,
+  .podlib-steps {
+    margin-bottom: 6px !important;
+  }
+  .podlib-choices {
+    gap: 4px;
+    margin-block: 6px !important;
+  }
+  .podlib-choice {
+    padding-block: 5px;
+  }
+  .podlib-heading p {
+    flex-basis: auto;
+  }
+}
 @media (max-width: 375px) {
   .podlib-library-list .podlib-search {
     width: 100%;

@@ -428,7 +428,8 @@ class AgentAdapter:
                     call_meta["error_code"] = classified_code
                 call_meta["error"] = error_info
             ttft_ms = (
-                call_meta.get("first_content_ms") or call_meta.get("first_tool_call_ms")
+                min((call_meta[k] for k in ("first_content_ms", "first_tool_call_ms") if call_meta.get(k) is not None),
+                    default=None)
                 if stream
                 else call_meta.get("response_headers_ms")
             )

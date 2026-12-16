@@ -11,7 +11,7 @@ Prevents Context Rot in multi-step ReAct loops (Wave 2 B1):
 """
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 import copy
 from dataclasses import dataclass
 import hashlib
@@ -175,8 +175,10 @@ class ObservationMasker:
     fold_threshold_chars: int = 400
     preview_chars: int = 140
 
-    def mask_messages(self, messages: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
-        """Return a deep-copied messages list with stale bulky tool outputs folded into prefix-stable placeholders."""
+    def mask_messages(
+        self, messages: Sequence[Mapping[str, Any]], *, keep_indices: Collection[int] = (),
+    ) -> list[dict[str, Any]]:
+        """Fold stale observations except for explicitly retained positions in this request."""
         copied = [_deep_copy_message(m) for m in messages]
         round_by_msg_index: dict[int, int] = {}
         tool_name_by_call_id: dict[str, str] = {}
@@ -205,7 +207,7 @@ class ObservationMasker:
 
         cutoff_round = total_rounds - self.keep_recent_rounds
         for idx, round_no in round_by_msg_index.items():
-            if round_no >= cutoff_round:
+            if round_no >= cutoff_round or idx in keep_indices:
                 continue
             msg = copied[idx]
             content = msg.get("content")

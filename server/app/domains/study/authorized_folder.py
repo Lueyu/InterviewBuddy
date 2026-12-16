@@ -199,6 +199,18 @@ def delete_authorized_folder(workspace_id: int, session_id: int) -> bool:
     return existed
 
 
+def live_session_context(row: Any) -> dict[str, Any]:
+    """A saved folder label is not a grant after expiry, process restart or a topology change."""
+    from app.platform.runtime.profile import get_profile_defaults
+
+    ctx = dict(row.context) if isinstance(row.context, dict) else {}
+    if "authorized_folder" in ctx and (
+        not get_profile_defaults().can_transfer_source or not has_authorized_folder(row.workspace_id, row.id)
+    ):
+        ctx.pop("authorized_folder")
+    return ctx
+
+
 def has_authorized_folder(workspace_id: int, session_id: int | None) -> bool:
     return _load_snapshot(workspace_id, session_id) is not None
 
@@ -239,7 +251,7 @@ def list_authorized_folder_files(
         "total_matching": len(paths),
         "truncated": len(paths) > cap,
         "files": [
-            {"path": p, "lines": files[p].count("\n") + 1, "chars": len(files[p])}
+            {"path": p, "lines": len(files[p].splitlines()), "chars": len(files[p])}
             for p in paths[:cap]
         ],
     }
@@ -278,6 +290,7 @@ def search_authorized_folder_files(
                 excerpt = "\n".join(f"{ln}: {lines[ln - 1]}" for ln in range(start, end + 1))
                 matches.append({
                     "path": path,
+                    "line": idx,
                     "start_line": start,
                     "end_line": end,
                     "excerpt": excerpt[:600],
@@ -323,7 +336,7 @@ def read_authorized_folder_lines(
             "status": "error",
             "error_code": "file_not_found",
             "path": norm,
-            "recovery_hint": "Call list_authorized_folder first to see exact relative file paths.",
+            "recovery_hint": "Call code_list_tree first to see exact relative file paths.",
         }
     lines = files[resolved].splitlines()
     total = len(lines)

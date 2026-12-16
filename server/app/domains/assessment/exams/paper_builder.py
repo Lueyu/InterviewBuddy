@@ -1,48 +1,37 @@
 """3 层审计题库兜底补齐、同步 AI 出卷入口与混合题型抽卷器。"""
 from __future__ import annotations
 
-from app.domains.assessment.exams.schemas import answer_format, localized
-from app.domains.assessment.exams.validator import _build_question_from_live_item
-import sys
-
-import html
 import json
-import re
+import sys
 from collections.abc import Mapping
-from dataclasses import dataclass, field
-from typing import Any, Literal
+from typing import Any
 from uuid import uuid4
 
 from fastapi import HTTPException
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 from sqlalchemy import Text, cast, func, or_, select
 
-from app.platform.i18n.generation import with_output_language
-from app.platform.i18n.core import request_language
-from app.models import Exam, ExamQuestion, ImportSession, Question, Skill
-from app.models.question import SOURCE_GENERATED
-from app.domains.assessment.versions import BLANK_PLACEHOLDER_RE, question_snapshot
-from app.domains.bank.practice import bank_list_question_clause, is_private_library_question
-from app.domains.bank.experienced_pack import owned_question_clause
-from app.domains.learning.exposure import exposed_families
-from app.ai.llm.adapter import adapter as llm_adapter
 from app.ai.llm.adapter import prompt_messages
 from app.ai.llm.billing import BillingScope
-
 from app.domains.assessment.exams.schemas import (
-    CANONICAL_FORMATS,
-    CASE_PROPOSAL_TAGS,
-    CODE_TAGS,
     InterviewExamConfig,
     LiveExamPaperSchema,
     QuestionFormat,
+    answer_format,
     build_live_exam_system_prompt,
     canonical_format,
+    localized,
 )
 from app.domains.assessment.exams.validator import (
+    _build_question_from_live_item,
     _resolve_live_skill,
-    validate_and_build_live_question,
 )
+from app.domains.assessment.versions import question_snapshot
+from app.domains.bank.experienced_pack import owned_question_clause
+from app.domains.bank.practice import bank_list_question_clause, is_private_library_question
+from app.domains.learning.exposure import exposed_families
+from app.models import Exam, ExamQuestion, ImportSession, Question, Skill
+from app.platform.i18n.generation import with_output_language
+
 
 def _pkg():
     return sys.modules[__package__]
@@ -213,21 +202,14 @@ async def generate_ai_live_paper(
             },
         )
 
-    from app.models import Workspace
     from app.domains.bank.taxonomy import ensure_workspace_skills, get_industry_meta, seniority_label
+    from app.models import Workspace
 
     mix = config.target_mix(count)
     total = sum(mix.values())
     ws = await session.get(Workspace, workspace_id)
     ws_skills = await ensure_workspace_skills(session, ws) if ws is not None else []
-    skill = await _resolve_live_skill(session, config.topic)
-    if ws_skills and (skill is None or all(r.skill_id != skill.id for r in ws_skills)):
-        clean_t = config.topic.strip().lower()
-        matched_ws = next(
-            (r for r in ws_skills if clean_t and (clean_t in r.name.lower() or clean_t == r.key.lower())),
-            ws_skills[0],
-        )
-        skill = matched_ws.skill or skill
+    skill = _resolve_live_skill(ws_skills, config.topic)
 
     ind_meta = get_industry_meta(ws.industry_key if ws else None)
     role_name = ((ws.target_role or "").strip() if ws else "") or ind_meta["role_suggestions"][0]["zh"]
@@ -348,7 +330,10 @@ async def select_interview_paper(
     count: int,
     *,
     persist: bool = True,
+    focus_skill_key: str | None = None,
 ):
+    if focus_skill_key and (config.source != "bank" or config.mode != "test"):
+        raise ValueError("Focused retests require an assessment-ready bank source")
     if config.source == "ai_live":
         return await generate_ai_live_paper(session, workspace_id, config, count, persist=persist)
 
@@ -397,6 +382,13 @@ async def select_interview_paper(
             & (Question.generation_meta["assessment_use"].as_string().is_distinct_from("PRACTICE_ONLY"))
             & Question.skill_id.is_not(None)
         )
+
+        if focus_skill_key:
+            source = (
+                source & Question.skill.has(Skill.key == focus_skill_key)
+                & Question.is_demo.is_(False)
+                & ((Question.workspace_id == workspace_id) | public_curated_exam_clause)
+            )
 
     allowed_formats = config.normalized_types()
     stored_types = _stored_qtypes_for_formats(allowed_formats)
@@ -464,7 +456,7 @@ async def select_interview_paper(
     raise HTTPException(
         409,
         localized(
-            f"符合条件且具备评分标准的题目有 {len(chosen)} 道，本次需要 {target_total} 道。请调整组卷条件或切换「AI 实时出卷」。",
-            f"{len(chosen)} scorable questions match these settings. This paper needs {target_total}. Adjust the configuration or switch to AI Live Exam.",
+            f"符合条件且具备评分标准的题目有 {len(chosen)} 道，本次需要 {target_total} 道。请换一套题或调整组卷条件。",
+            f"{len(chosen)} scorable questions match these settings. This paper needs {target_total}. Choose a different deck or adjust the settings.",
         ),
     )

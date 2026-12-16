@@ -1,62 +1,75 @@
-"""In-process ephemeral grading runner for browser-local BYOK scoring runs."""
+"""Bounded in-process grading with the requesting browser's ephemeral BYOK context."""
 from __future__ import annotations
 
 import asyncio
-from datetime import datetime, timezone
+import logging
 from typing import Any
 
 from sqlalchemy import select
 
 from app.domains.assessment import jobs
 from app.domains.assessment.worker import execute_claim, reconcile
-from app.models import ScoringStep
+from app.models import ScoringRun, ScoringStep
 from app.platform.runtime.local_byok import bind_local_byok, get_request_local_byok
+
+_active: set[asyncio.Task] = set()
+log = logging.getLogger("interviewbuddy.assessment_worker")
+
+
+async def _pending_delay(factory, run_id: int) -> float | None:
+    # SKIP LOCKED can miss every step during another short transaction.
+    # Observe without taking another lock and never hold a connection during backoff.
+    async with factory() as session:
+        rows = (await session.execute(
+            select(ScoringStep.next_retry_at)
+            .join(ScoringRun)
+            .where(ScoringRun.id == run_id, ScoringRun.status.in_(jobs.ACTIVE),
+                   ScoringStep.status.in_(("QUEUED", "RETRY_WAIT")))
+        )).scalars().all()
+    if not rows:
+        return None
+    at = jobs.now()
+    due = min((retry_at - at).total_seconds() if retry_at else 0 for retry_at in rows)
+    return max(0.25, min(due + 0.1, 8.0))
+
+
+async def _grade(run_id: int, factory) -> None:
+    owner = f"local-byok-{run_id}"
+    clock = asyncio.get_running_loop().time
+    idle_since = clock()
+    while clock() - idle_since < jobs.LOCAL_GRADING_IDLE.total_seconds():
+        async with factory() as session:
+            claim = await jobs.claim_step(session, owner, only_run_id=run_id)
+        if claim is not None:
+            await execute_claim(claim, owner, factory)
+            idle_since = clock()
+            continue
+        delay = await _pending_delay(factory, run_id)
+        if delay is None:
+            break
+        await asyncio.sleep(delay)
+    await reconcile(factory)
 
 
 def schedule_ephemeral_local_grading(run_id: int | None, run_meta: dict[str, Any] | None) -> bool:
-    """Spawn an in-process task bound to the caller's ephemeral browser-local BYOK ContextVar."""
+    """Keep credentials in memory only. Durable worker reconciliation handles process loss."""
     if not run_id or not (run_meta or {}).get("ephemeral_local_byok"):
         return False
     captured_bundle = get_request_local_byok()
     if captured_bundle is None:
         return False
 
-    from app.db import SessionLocal as eval_session_factory
-
-    owner = f"local-byok-{run_id}"
+    from app.db import SessionLocal
 
     async def _run() -> None:
-        retry_waits = 0
-        with bind_local_byok(captured_bundle):
-            for _ in range(64):
-                async with eval_session_factory() as cs:
-                    claim = await jobs.claim_step(cs, owner, only_run_id=run_id)
-                if claim is not None:
-                    await execute_claim(claim, owner, eval_session_factory)
-                    continue
-                # Check if any step is briefly waiting for RETRY_WAIT backoff before breaking.
-                if retry_waits < 3:
-                    async with eval_session_factory() as cs:
-                        next_at = await cs.scalar(
-                            select(ScoringStep.next_retry_at)
-                            .where(
-                                ScoringStep.run_id == run_id,
-                                ScoringStep.status == "RETRY_WAIT",
-                                ScoringStep.next_retry_at.is_not(None),
-                            )
-                            .order_by(ScoringStep.next_retry_at.asc())
-                            .limit(1)
-                        )
-                    if next_at is not None:
-                        now_utc = datetime.now(timezone.utc)
-                        if next_at.tzinfo is None:
-                            next_at = next_at.replace(tzinfo=timezone.utc)
-                        delay = max(0.2, min((next_at - now_utc).total_seconds() + 0.25, 8.0))
-                        retry_waits += 1
-                        await asyncio.sleep(delay)
-                        continue
-                break
-            await reconcile(eval_session_factory)
+        try:
+            with bind_local_byok(captured_bundle):
+                await _grade(run_id, SessionLocal)
+        except Exception as err:
+            # Do not log SQL parameters, credentials or raw model responses.
+            log.error("Local grading interrupted for run %s (%s)", run_id, type(err).__name__)
 
-    asyncio.create_task(_run())
+    task = asyncio.create_task(_run())
+    _active.add(task)
+    task.add_done_callback(_active.discard)
     return True

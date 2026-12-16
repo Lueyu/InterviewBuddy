@@ -1,9 +1,9 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { statusLabel } from './consoleLabels';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   evalTelemetryApi,
   type EvalCalibrationSampleItem,
   type EvalCaseDetail,
-  type EvalDefectTicket,
   type EvalExportTasksBundle,
   type EvalFeedbackSnapshot,
   type EvalJudgeVerdictLabel,
@@ -64,6 +64,10 @@ function fmtShortTime(iso: string | null | undefined): string {
   const hh = String(d.getHours()).padStart(2, '0');
   const mi = String(d.getMinutes()).padStart(2, '0');
   return `${mm}-${dd} ${hh}:${mi}`;
+}
+
+function kappaLabel(score: number) {
+  return score < 0.70 && score.toFixed(2) === "0.70" ? "κ < 0.70" : `κ = ${score.toFixed(2)}`;
 }
 
 function formatScreenshotRefs(paths: string[] | Record<string, string> | undefined): string[] {
@@ -234,7 +238,9 @@ export function EvalConsoleTab({ days, onToast, onBadgeCountChange }: EvalConsol
   const [selectedRunId, setSelectedRunId] = useState<string>('');
   const selectedRunIdRef = useRef<string>(selectedRunId);
   selectedRunIdRef.current = selectedRunId;
-  const [runDetail, setRunDetail] = useState<EvalRunDetailData | null>(null);
+  const [loadedRun, setLoadedRun] = useState<EvalRunDetailData | null>(null);
+  const runDetail = loadedRun?.run.run_id === selectedRunId ? loadedRun : null;
+  const [detailError, setDetailError] = useState(false);
   const [baselineRunId, setBaselineRunId] = useState<string>('');
   const [baselineDetail, setBaselineDetail] = useState<EvalRunDetailData | null>(null);
   const [loading, setLoading] = useState<boolean>(false);
@@ -263,63 +269,73 @@ export function EvalConsoleTab({ days, onToast, onBadgeCountChange }: EvalConsol
   const [snapFilter, setSnapFilter] = useState<string>('all');
   const [snapshots, setSnapshots] = useState<EvalFeedbackSnapshot[]>([]);
 
-  const loadOverview = useCallback(async () => {
+  const [revision, setRevision] = useState(0);
+  const refresh = () => setRevision((n) => n + 1);
+
+  useEffect(() => {
+    setOverview(null);
+    setLoadedRun(null);
+    setBaselineDetail(null);
+    setSnapshots([]);
+  }, [days, targetFilter]);
+
+  useEffect(() => {
+    let active = true;
     setLoading(true);
     setLoadError(null);
-    try {
-      const data = await evalTelemetryApi.overview({ days, target: targetFilter });
+    void evalTelemetryApi.overview({ days, target: targetFilter }).then((data) => {
+      if (!active) return;
       setOverview(data);
-      setSnapshots(data.feedback_snapshots ?? []);
-      const openRedlineOrTicket = (data.tickets ?? []).filter(
-        (t) => t.status === 'OPEN' || t.status === 'SELECTED',
-      ).length;
-      onBadgeCountChange?.(openRedlineOrTicket);
-
+      setLoadedRun(null);
+      setBaselineDetail(null);
       const runs = data.runs ?? [];
-      const firstRunId = data.latest_run?.run_id || runs[0]?.run_id || '';
-      const curSelected = selectedRunIdRef.current;
-      const nextSelectedRunId =
-        curSelected && runs.some((r) => r.run_id === curSelected) ? curSelected : firstRunId;
-      selectedRunIdRef.current = nextSelectedRunId;
-      setSelectedRunId(nextSelectedRunId);
+      const previous = selectedRunIdRef.current;
+      const selected = runs.some((r) => r.run_id === previous)
+        ? previous : data.latest_run?.run_id || runs[0]?.run_id || '';
+      selectedRunIdRef.current = selected;
+      setSelectedRunId(selected);
       setBaselineRunId((cur) => {
         if (runs.length < 2) return '';
-        if (cur && cur !== nextSelectedRunId && runs.some((r) => r.run_id === cur)) return cur;
-        return pickDefaultBaselineRunId(runs, nextSelectedRunId);
+        if (cur && cur !== selected && runs.some((r) => r.run_id === cur)) return cur;
+        return pickDefaultBaselineRunId(runs, selected);
       });
-    } catch (err) {
-      setLoadError(err instanceof Error ? err.message : '加载全栈测评看板失败');
-    } finally {
-      setLoading(false);
-    }
-  }, [days, targetFilter, onBadgeCountChange]);
+    }).catch((err) => {
+      if (!active) return;
+      setOverview(null);
+      setLoadedRun(null);
+      setBaselineDetail(null);
+      setLoadError(err instanceof Error ? err.message : '加载测评看板失败');
+    }).finally(() => {
+      if (active) setLoading(false);
+    });
+    return () => { active = false; };
+  }, [days, targetFilter, revision]);
 
   useEffect(() => {
-    void loadOverview();
-  }, [loadOverview]);
+    setSelectedCodes([]);
+    setCalDrafts({});
+    setInspectedCase(null);
+    setExportBundle(null);
+  }, [selectedRunId, days, targetFilter]);
 
   useEffect(() => {
-    if (!selectedRunId) {
-      setRunDetail(null);
-      return;
-    }
+    setDetailError(false);
+    if (!selectedRunId || !overview) return;
     let active = true;
-    void evalTelemetryApi
-      .getRun(selectedRunId)
-      .then((detail) => {
-        if (active) setRunDetail(detail);
-      })
-      .catch(() => {
-        if (active) setRunDetail(null);
-      });
-    return () => {
-      active = false;
-    };
-  }, [selectedRunId]);
+    void evalTelemetryApi.getRun(selectedRunId).then((detail) => {
+      if (!active) return;
+      if (detail.run?.run_id === selectedRunId) setLoadedRun(detail);
+      else setDetailError(true);
+    }).catch(() => {
+      if (active) setDetailError(true);
+    });
+    return () => { active = false; };
+  }, [selectedRunId, overview]);
 
   const overviewRunCount = overview?.runs?.length ?? 0;
 
   useEffect(() => {
+    if (!overview) return;
     if (overviewRunCount < 2) {
       if (baselineRunId) setBaselineRunId('');
       return;
@@ -347,21 +363,23 @@ export function EvalConsoleTab({ days, onToast, onBadgeCountChange }: EvalConsol
     return () => {
       active = false;
     };
-  }, [overviewRunCount, baselineRunId, selectedRunId]);
+  }, [overviewRunCount, baselineRunId, selectedRunId, overview]);
 
   useEffect(() => {
-    if (snapFilter === 'all' && overview?.feedback_snapshots) {
+    if (!overview) return;
+    if (snapFilter === 'all' && overview.feedback_snapshots) {
       setSnapshots(overview.feedback_snapshots);
       return;
     }
     let active = true;
+    setSnapshots([]);
     void evalTelemetryApi
       .listFeedbackSnapshots({ status: snapFilter, limit: 50 })
       .then((res) => {
         if (active) setSnapshots(res.items ?? []);
       })
       .catch(() => {
-        /* keep existing */
+        if (active) setLoadError("反馈记录未能加载，请重试。");
       });
     return () => {
       active = false;
@@ -376,16 +394,22 @@ export function EvalConsoleTab({ days, onToast, onBadgeCountChange }: EvalConsol
     return overview?.latest_run ?? overview?.runs?.[0] ?? null;
   }, [runDetail, selectedRunId, overview]);
 
-  const allTickets: EvalDefectTicket[] = useMemo(() => {
-    if (runDetail?.tickets?.length) return runDetail.tickets;
-    return overview?.tickets ?? [];
-  }, [runDetail, overview]);
-
-  const redlineTickets = useMemo(() => {
-    const pinned = allTickets.filter((t) => t.is_redline);
-    if (pinned.length > 0) return pinned;
-    return overview?.redlines ?? [];
-  }, [allTickets, overview]);
+  // The overview only carries tickets and calibration for the newest run.
+  const latest = overview?.latest_run ?? overview?.runs?.[0];
+  const fallback = latest?.run_id === selectedRunId ? overview : null;
+  const allTickets = useMemo(
+    () => runDetail?.tickets ?? fallback?.tickets ?? [],
+    [runDetail, fallback],
+  );
+  const redlineTickets = useMemo(
+    () => !runDetail && fallback?.redlines
+      ? fallback.redlines
+      : allTickets.filter((ticket) => ticket.is_redline),
+    [runDetail, fallback, allTickets],
+  );
+  useEffect(() => {
+    onBadgeCountChange?.(allTickets.filter((t) => t.status === 'OPEN' || t.status === 'SELECTED').length);
+  }, [allTickets, onBadgeCountChange]);
 
   const filteredTickets = useMemo(() => {
     return allTickets.filter((t) => {
@@ -398,42 +422,23 @@ export function EvalConsoleTab({ days, onToast, onBadgeCountChange }: EvalConsol
   }, [allTickets, taxFilter, attrFilter, sevFilter, statusFilter]);
 
   const calibrationQueue: EvalCalibrationSampleItem[] = useMemo(() => {
-    const items = runDetail?.calibration_queue ?? overview?.calibration_queue ?? [];
+    const items = runDetail?.calibration_queue ?? fallback?.calibration_queue ?? [];
     return items.slice(0, 12);
-  }, [runDetail, overview]);
+  }, [runDetail, fallback]);
 
-  const kpis = useMemo(() => {
-    if (activeRun) {
-      return {
-        pass_at_1: activeRun.pass_at_1,
-        pass_pow_3: activeRun.pass_pow_3,
-        flakiness_rate: activeRun.flakiness_rate,
-        ttft_p50_ms: activeRun.ttft_p50_ms,
-        ttft_p95_ms: activeRun.ttft_p95_ms,
-        e2e_p95_ms: activeRun.e2e_p95_ms,
-        cost_per_success_cny: activeRun.cost_per_success_cny,
-        total_cost_cny: activeRun.total_cost_cny,
-        budget_cap_cny: activeRun.budget_cap_cny,
-        redline_fail_count: activeRun.redline_fail_count,
-        judge_kappa: activeRun.judge_kappa,
-        judge_advisory: activeRun.judge_advisory,
-      };
-    }
-    return {
-      pass_at_1: overview?.kpis?.pass_at_1 ?? null,
-      pass_pow_3: overview?.kpis?.pass_pow_3 ?? null,
-      flakiness_rate: overview?.kpis?.flakiness_rate ?? null,
-      ttft_p50_ms: overview?.kpis?.ttft_p50_ms ?? null,
-      ttft_p95_ms: overview?.kpis?.ttft_p95_ms ?? null,
-      e2e_p95_ms: overview?.kpis?.e2e_p95_ms ?? null,
-      cost_per_success_cny: overview?.kpis?.cost_per_success_cny ?? null,
-      total_cost_cny: overview?.kpis?.total_cost_cny ?? null,
-      budget_cap_cny: overview?.kpis?.budget_cap_cny ?? null,
-      redline_fail_count: overview?.kpis?.redline_fail_count ?? 0,
-      judge_kappa: overview?.kpis?.judge_kappa ?? null,
-      judge_advisory: overview?.kpis?.judge_advisory ?? true,
-    };
-  }, [activeRun, overview]);
+  const failures = activeRun?.redline_fail_count;
+  const measured = activeRun && activeRun.total_cases > 0;
+  const calibrated = activeRun?.judge_advisory === false
+    && activeRun.judge_kappa != null && activeRun.judge_kappa >= 0.70;
+  const gateSummary = () => {
+    if (!activeRun) return loading ? '正在读取批次' : '暂无评测数据';
+    if (activeRun.status === 'RUNNING') return '评测进行中';
+    if (activeRun.status === 'BUDGET_ABORTED') return '已达预算上限，评测中止';
+    if (activeRun.status === 'FAILED') return '批次失败，结果不完整';
+    if (!measured) return '无有效用例';
+    if (activeRun.status !== 'COMPLETED' || failures == null) return '结果待核实';
+    return failures > 0 ? '触发红线，高分不能抵消' : '本批次未记录红线失败';
+  };
 
   function toggleTicketSelect(code: string) {
     setSelectedCodes((prev) =>
@@ -451,11 +456,7 @@ export function EvalConsoleTab({ days, onToast, onBadgeCountChange }: EvalConsol
     try {
       await evalTelemetryApi.patchTicketStatus(code, nextStatus);
       onToast(`缺陷单 ${code} 状态已更新为 ${nextStatus}`);
-      await loadOverview();
-      if (selectedRunId) {
-        const refreshed = await evalTelemetryApi.getRun(selectedRunId).catch(() => null);
-        if (refreshed) setRunDetail(refreshed);
-      }
+      refresh();
     } catch (err) {
       onToast(err instanceof Error ? err.message : `更新 ${code} 状态失败`);
     }
@@ -469,9 +470,9 @@ export function EvalConsoleTab({ days, onToast, onBadgeCountChange }: EvalConsol
     setExportBusy(true);
     try {
       const res = await evalTelemetryApi.exportTicketTasks(selectedCodes, 'module');
-      setExportBundle(res);
+      if (selectedRunId === selectedRunIdRef.current) setExportBundle(res);
       onToast(`已按模块生成 ${res.bundles.length} 组修复任务单`);
-      await loadOverview();
+      refresh();
     } catch (err) {
       onToast(err instanceof Error ? err.message : '导出批量修复任务单失败');
     } finally {
@@ -483,20 +484,20 @@ export function EvalConsoleTab({ days, onToast, onBadgeCountChange }: EvalConsol
     setCaseBusy(true);
     try {
       const detail = await evalTelemetryApi.getCase(caseId);
-      setInspectedCase(detail);
+      if (selectedRunId === selectedRunIdRef.current) setInspectedCase(detail);
     } catch (err) {
-      onToast(err instanceof Error ? err.message : `加载用例 #${caseId} 详情失败`);
+      onToast(err instanceof Error ? err.message : '加载用例详情失败');
     } finally {
       setCaseBusy(false);
     }
   }
 
-  function setArbitrationChoice(verdictId: number, label: EvalJudgeVerdictLabel) {
+  function setArbitrationChoice(verdictId: number, label: EvalJudgeVerdictLabel, note: string | null) {
     setCalDrafts((prev) => ({
       ...prev,
       [verdictId]: {
         human_verdict: label,
-        human_note: prev[verdictId]?.human_note ?? '',
+        human_note: prev[verdictId]?.human_note ?? note ?? '',
       },
     }));
   }
@@ -526,13 +527,14 @@ export function EvalConsoleTab({ days, onToast, onBadgeCountChange }: EvalConsol
     setCalBusy(true);
     try {
       const res = await evalTelemetryApi.submitCalibration(activeRun.run_id, items);
-      onToast(
-        `校准完成：κ = ${res.cohens_kappa.toFixed(2)}（${res.advisory ? 'Advisory · 未达阈值' : 'CALIBRATED'}）`,
-      );
-      setCalDrafts({});
-      await loadOverview();
-      const refreshed = await evalTelemetryApi.getRun(activeRun.run_id).catch(() => null);
-      if (refreshed) setRunDetail(refreshed);
+      const count = res.case_count ?? res.sample_size;
+      const minimum = res.minimum_cases ?? 5;
+      const result = res.kappa_defined === false ? '判定只有一类，无法计算 κ' : kappaLabel(res.cohens_kappa);
+      const decision = count < minimum ? `需至少 ${minimum} 个不同用例`
+        : res.advisory || res.kappa_defined === false ? '仍需复核' : '已校准';
+      onToast(`已复核 ${count} 个用例，${result}，${decision}`);
+      if (selectedRunIdRef.current === activeRun.run_id) setCalDrafts({});
+      refresh();
     } catch (err) {
       onToast(err instanceof Error ? err.message : '提交人工仲裁校准失败');
     } finally {
@@ -596,7 +598,7 @@ export function EvalConsoleTab({ days, onToast, onBadgeCountChange }: EvalConsol
                   className={`cp-dev-window-btn${targetFilter === t ? ' is-active' : ''}`}
                   onClick={() => setTargetFilter(t)}
                 >
-                  {t === 'all' ? '全部环境' : t.toUpperCase()}
+                  {t === 'all' ? '全部环境' : t === 'ecs' ? '云端' : '本地'}
                 </button>
               ))}
             </div>
@@ -613,11 +615,11 @@ export function EvalConsoleTab({ days, onToast, onBadgeCountChange }: EvalConsol
               }}
             >
               {(!overview?.runs || overview.runs.length === 0) && (
-                <option value="">暂无测评 Run（请本地运行 eval_cli.py）</option>
+                <option value="">暂无测评批次</option>
               )}
               {(overview?.runs ?? []).map((r) => (
                 <option key={r.run_id} value={r.run_id}>
-                  {r.run_id} · {r.target} · {r.tier} · {r.status}
+                  {r.run_id} · {r.target === 'ecs' ? '云端' : '本地'} · {r.tier === 'smoke' ? '冒烟' : r.tier === 'full' ? '完整' : '复查'} · {statusLabel(r.status)}
                 </option>
               ))}
             </select>
@@ -625,7 +627,7 @@ export function EvalConsoleTab({ days, onToast, onBadgeCountChange }: EvalConsol
             <button
               type="button"
               className="cp-dev-btn"
-              onClick={() => void loadOverview()}
+              onClick={refresh}
               disabled={loading}
             >
               {loading ? '刷新中…' : '刷新报告'}
@@ -636,7 +638,7 @@ export function EvalConsoleTab({ days, onToast, onBadgeCountChange }: EvalConsol
             {activeRun ? (
               <>
                 <span className={`cp-dev-status-pill ${statusPillClass(activeRun.status)}`}>
-                  {activeRun.status}
+                  {statusLabel(activeRun.status)}
                 </span>
                 <span className="cp-dev-eval-chip">
                   SHA: <code>{activeRun.release_sha?.slice(0, 7) || '--'}</code>
@@ -654,13 +656,14 @@ export function EvalConsoleTab({ days, onToast, onBadgeCountChange }: EvalConsol
               </>
             ) : (
               <span className="cp-dev-card-sub">
-                ECS 只读展现 · 本地执行：<code>python scripts/eval/eval_cli.py smoke --target ecs</code>
+                这里仅显示评测报告。请在本机运行 <code>python scripts/eval/eval_cli.py smoke --target {targetFilter === 'ecs' ? 'ecs' : 'local'}</code>
               </span>
             )}
           </div>
         </div>
       </section>
 
+      {detailError && <p role="alert" className="cp-dev-error-banner">当前批次的详情未能加载，请刷新报告。</p>}
       {loadError && (
         <div className="cp-dev-error-banner" role="alert">
           <span>加载 Eval 看板数据失败：{loadError}</span>
@@ -670,64 +673,61 @@ export function EvalConsoleTab({ days, onToast, onBadgeCountChange }: EvalConsol
       {/* 2. 5-Card Headline KPI Strip */}
       <div className="cp-dev-eval-kpi-grid">
         <article className="cp-dev-kpi-card">
-          <span className="cp-dev-kpi-label">pass@1 / pass^3 (k=3 稳定率)</span>
+          <span className="cp-dev-kpi-label">pass@1 / pass^3</span>
           <strong className="cp-dev-kpi-value cp-dev-tabular">
-            {fmtPctRatio(kpis.pass_at_1)} / {fmtPctRatio(kpis.pass_pow_3)}
+            {fmtPctRatio(activeRun?.pass_at_1)} / {fmtPctRatio(activeRun?.pass_pow_3)}
           </strong>
           <span className="cp-dev-kpi-sub cp-dev-tabular">
-            Flakiness {fmtPctRatio(kpis.flakiness_rate)} · 用例 {activeRun?.passed_cases ?? 0}/
-            {activeRun?.total_cases ?? 0}
+            结果不稳定率 {fmtPctRatio(activeRun?.flakiness_rate)}
           </span>
         </article>
 
         <article className="cp-dev-kpi-card">
           <span className="cp-dev-kpi-label">TTFT P50 / P95</span>
           <strong className="cp-dev-kpi-value cp-dev-tabular">
-            {fmtMs(kpis.ttft_p50_ms)} / {fmtMs(kpis.ttft_p95_ms)}
+            {fmtMs(activeRun?.ttft_p50_ms)} / {fmtMs(activeRun?.ttft_p95_ms)}
           </strong>
           <span className="cp-dev-kpi-sub cp-dev-tabular">
-            E2E P95: {fmtMs(kpis.e2e_p95_ms)}
+            E2E P95: {fmtMs(activeRun?.e2e_p95_ms)}
           </span>
         </article>
 
         <article className="cp-dev-kpi-card">
-          <span className="cp-dev-kpi-label">评测规模 / 通过率</span>
+          <span className="cp-dev-kpi-label">通过用例 / 总数</span>
           <strong className="cp-dev-kpi-value cp-dev-tabular">
-            {activeRun?.passed_cases ?? 0} / {activeRun?.total_cases ?? 0}
+            {measured ? `${activeRun.passed_cases} / ${activeRun.total_cases}` : '--'}
           </strong>
           <span className="cp-dev-kpi-sub cp-dev-tabular">
-            Flakiness {fmtPctRatio(kpis.flakiness_rate)} · 本地 BYOK 零计费
+            用例通过率 {fmtPctRatio(measured ? activeRun.passed_cases / activeRun.total_cases : null)}
           </span>
         </article>
 
         <article
-          className={`cp-dev-kpi-card${kpis.redline_fail_count > 0 ? ' is-redline-alert' : ''}`}
+          className={`cp-dev-kpi-card${(failures ?? 0) > 0 ? ' is-redline-alert' : ''}`}
           data-testid="eval-kpi-redlines"
         >
-          <span className="cp-dev-kpi-label">P0 红线拦截 (不可补偿)</span>
+          <span className="cp-dev-kpi-label">P0 红线拦截</span>
           <strong className="cp-dev-kpi-value cp-dev-tabular">
-            {kpis.redline_fail_count} 条
+            {measured && failures != null ? `${failures} 条` : '--'}
           </strong>
           <span className="cp-dev-kpi-sub">
-            {kpis.redline_fail_count > 0
-              ? '触发 REDLINE_FAIL · 禁止高分抵消'
-              : '7 条红线全部通过'}
+            {gateSummary()}
           </span>
         </article>
 
         <article className="cp-dev-kpi-card" data-testid="eval-kpi-kappa">
-          <span className="cp-dev-kpi-label">Judge 一致率 (κ) / Advisory</span>
+          <span className="cp-dev-kpi-label">评委一致性（κ）</span>
           <strong className="cp-dev-kpi-value cp-dev-tabular">
-            {kpis.judge_kappa !== null && kpis.judge_kappa !== undefined
-              ? `κ = ${kpis.judge_kappa.toFixed(2)}`
+            {activeRun?.judge_kappa != null
+              ? kappaLabel(activeRun.judge_kappa)
               : '未校准'}
           </strong>
           <span className="cp-dev-kpi-sub">
             <span
-              className={`cp-dev-status-pill ${kpis.judge_advisory ? 'is-warn' : 'is-ok'}`}
+              className={`cp-dev-status-pill ${calibrated ? 'is-ok' : 'is-warn'}`}
               data-testid="eval-judge-advisory-badge"
             >
-              {kpis.judge_advisory ? 'Advisory (需人工复核)' : 'CALIBRATED ≥ 0.70'}
+              {calibrated ? '已校准' : '需要人工复核'}
             </span>
           </span>
         </article>
@@ -986,7 +986,7 @@ export function EvalConsoleTab({ days, onToast, onBadgeCountChange }: EvalConsol
           <div className="cp-dev-card-head">
             <div className="cp-dev-eval-redline-head">
               <span className="cp-dev-status-pill is-err">P0 不可补偿红线置顶</span>
-              <h3>触发 7 条红线任一即标 REDLINE_FAIL，不参与总分平均补偿</h3>
+              <h3>红线失败需逐项复核，高分不能抵消</h3>
             </div>
             <span className="cp-dev-card-sub cp-dev-tabular">{redlineTickets.length} 项置顶拦截</span>
           </div>
@@ -1362,9 +1362,9 @@ export function EvalConsoleTab({ days, onToast, onBadgeCountChange }: EvalConsol
           <section className="cp-dev-card" data-testid="eval-calibration-widget">
             <div className="cp-dev-card-head">
               <div>
-                <h3>3 分钟人工仲裁校准 (κ)</h3>
+                <h3>人工复核与评委校准</h3>
                 <span className="cp-dev-card-sub">
-                  优先呈现跨家族分歧 / Advisory 样本 · 阈值 κ ≥ 0.70
+                  先独立判断，再对照评委。至少复核 5 个不同用例，且 κ ≥ 0.70。
                 </span>
               </div>
               <button
@@ -1379,12 +1379,12 @@ export function EvalConsoleTab({ days, onToast, onBadgeCountChange }: EvalConsol
             </div>
 
             {calibrationQueue.length === 0 ? (
-              <p className="cp-dev-empty">当前 Run 暂无待仲裁的 Stage B Judge 抽样。</p>
+              <p className="cp-dev-empty">当前批次暂无待复核的评委样本。</p>
             ) : (
               <div className="cp-dev-eval-cal-list">
                 {calibrationQueue.map((item) => {
                   const draft = calDrafts[item.verdict_id]?.human_verdict ?? item.human_verdict;
-                  const shots = formatScreenshotRefs(item.screenshot_paths);
+                  const shots = item.human_verdict ? formatScreenshotRefs(item.screenshot_paths) : [];
                   return (
                     <article
                       key={item.verdict_id}
@@ -1393,21 +1393,26 @@ export function EvalConsoleTab({ days, onToast, onBadgeCountChange }: EvalConsol
                     >
                       <div className="cp-dev-eval-cal-head">
                         <strong className="cp-dev-tabular">
-                          {item.scenario_id} · {item.target_model} (#t{item.trial_index})
+                          {item.scenario_id} · 第 {item.trial_index} 次
                         </strong>
-                        <div className="cp-dev-eval-cal-badges">
-                          <span className={`cp-dev-status-pill ${statusPillClass(item.judge_verdict)}`}>
-                            Judge: {item.judge_verdict}
-                          </span>
-                          {item.advisory && (
-                            <span className="cp-dev-status-pill is-warn">Advisory</span>
-                          )}
-                        </div>
+                        {item.human_verdict && (
+                          <div className="cp-dev-eval-cal-badges">
+                            <span className={`cp-dev-status-pill ${statusPillClass(item.judge_verdict)}`}>
+                              评委判定为{statusLabel(item.judge_verdict)}
+                            </span>
+                            {item.advisory && <span className="cp-dev-status-pill is-warn">需要复核</span>}
+                          </div>
+                        )}
                       </div>
-
-                      <p className="cp-dev-eval-cal-evidence">
-                        <code>evidence_span:</code> {item.evidence_span}
-                      </p>
+                      {item.prompt_preview && <p className="cp-dev-eval-cal-evidence"><strong>提问 </strong>{item.prompt_preview}</p>}
+                      {item.assistant_preview && <p className="cp-dev-eval-cal-evidence"><strong>回答 </strong>{item.assistant_preview}</p>}
+                      {item.human_verdict ? (
+                        <p className="cp-dev-eval-cal-evidence">
+                          {item.target_model} · {item.evidence_span || '评委未提供引用'}
+                        </p>
+                      ) : !item.assistant_preview && (
+                        <p className="cp-dev-eval-cal-evidence">没有回答预览，请打开详情核对原文。详情包含评委意见。</p>
+                      )}
 
                       {shots.length > 0 && (
                         <div className="cp-dev-eval-shots">
@@ -1425,9 +1430,10 @@ export function EvalConsoleTab({ days, onToast, onBadgeCountChange }: EvalConsol
                             key={lbl}
                             type="button"
                             className={`cp-dev-btn cp-dev-eval-arb-btn${draft === lbl ? ` is-active is-${lbl.toLowerCase()}` : ''}`}
-                            onClick={() => setArbitrationChoice(item.verdict_id, lbl)}
+                            aria-pressed={draft === lbl}
+                            onClick={() => setArbitrationChoice(item.verdict_id, lbl, item.human_note)}
                           >
-                            {lbl}
+                            {statusLabel(lbl)}
                           </button>
                         ))}
                         <button
@@ -1435,7 +1441,7 @@ export function EvalConsoleTab({ days, onToast, onBadgeCountChange }: EvalConsol
                           className="cp-dev-btn"
                           onClick={() => void handleInspectCase(item.eval_case_id)}
                         >
-                          看原文
+                          查看详情（含评委意见）
                         </button>
                       </div>
 
@@ -1443,6 +1449,7 @@ export function EvalConsoleTab({ days, onToast, onBadgeCountChange }: EvalConsol
                         <input
                           type="text"
                           className="cp-dev-input"
+                          aria-label="人工复核备注"
                           placeholder="可选仲裁备注（如误判原因）…"
                           value={calDrafts[item.verdict_id].human_note}
                           onChange={(e) => setArbitrationNote(item.verdict_id, e.target.value)}

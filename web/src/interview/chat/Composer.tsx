@@ -1,3 +1,4 @@
+import { useIsMobile } from "../mobile/useMobileViewport";
 import {
   useEffect,
   useLayoutEffect,
@@ -22,6 +23,7 @@ import {
   Sparkles,
   X,
 } from "lucide-react";
+import { normalizeError } from "../../api/client";
 import { useLocale, useT } from "../../i18n";
 import { ComposerSwallowDoodle } from "../kit/ConsoleArtwork";
 import { Icon as KitIcon } from "../kit/Icon";
@@ -30,7 +32,6 @@ import { AddContextPopover } from "./AddContextPopover";
 import {
   BUILTIN_SKILLS,
   getDefaultSkillParams,
-  SHARED_SKILL_SPEC,
   type BuiltinSkillSpec,
 } from "./builtinSkills";
 import type { InspectorTab } from "./ContextInspector";
@@ -39,7 +40,6 @@ import {
   roles,
   type ActiveExamFocus,
   type AuthorizedFolderMeta,
-  type AuthorizedFolderPayload,
   type ContextAttachment,
   type Intent,
   type InterviewerPressure,
@@ -78,68 +78,6 @@ type PaletteAction = {
 
 function isImageFile(file: File): boolean {
   return /^image\//i.test(file.type) || /\.(png|jpe?g|webp|gif)$/i.test(file.name);
-}
-
-const FOLDER_IGNORED_SEGMENTS = new Set(
-  SHARED_SKILL_SPEC.folder_filter.ignored_dirs.map((d) => d.toLowerCase()),
-);
-const FOLDER_SENSITIVE_FILENAMES = new Set(
-  SHARED_SKILL_SPEC.folder_filter.sensitive_filenames.map((f) => f.toLowerCase()),
-);
-const FOLDER_SENSITIVE_PREFIXES = SHARED_SKILL_SPEC.folder_filter.sensitive_filename_prefixes.map(
-  (p) => p.toLowerCase(),
-);
-const FOLDER_BLOCKED_EXTS = new Set(
-  SHARED_SKILL_SPEC.folder_filter.blocked_extensions.map((e) => e.toLowerCase()),
-);
-
-const MAX_CLIENT_FOLDER_FILES = 200;
-const MAX_CLIENT_FILE_BYTES = 200 * 1024;
-const MAX_CLIENT_TOTAL_BYTES = 3.8 * 1024 * 1024;
-
-async function readLocalFolderSelection(fileList: FileList): Promise<AuthorizedFolderPayload | null> {
-  const rawFiles = Array.from(fileList);
-  if (!rawFiles.length) return null;
-  let folderName = "local-folder";
-  const collected: Array<{ path: string; content: string }> = [];
-  let totalBytes = 0;
-
-  for (const file of rawFiles) {
-    if (collected.length >= MAX_CLIENT_FOLDER_FILES) break;
-    const relRaw = ((file as File & { webkitRelativePath?: string }).webkitRelativePath || file.name)
-      .replace(/\\/g, "/")
-      .replace(/^\/+/, "");
-    const parts = relRaw.split("/").filter(Boolean);
-    if (parts.length >= 2 && folderName === "local-folder") {
-      folderName = parts[0];
-    }
-    const relPath = parts.length >= 2 ? parts.slice(1).join("/") : parts[0] || file.name;
-    if (!relPath) continue;
-    const segs = relPath.split("/");
-    if (segs.slice(0, -1).some((seg) => FOLDER_IGNORED_SEGMENTS.has(seg.toLowerCase()))) continue;
-    const leaf = segs[segs.length - 1].toLowerCase();
-    if (
-      FOLDER_SENSITIVE_FILENAMES.has(leaf) ||
-      FOLDER_SENSITIVE_PREFIXES.some((prefix) => leaf.startsWith(prefix))
-    ) {
-      continue;
-    }
-    const dotIdx = leaf.lastIndexOf(".");
-    const ext = dotIdx >= 0 ? leaf.slice(dotIdx) : "";
-    if (FOLDER_BLOCKED_EXTS.has(ext)) continue;
-    if (file.size <= 0 || file.size > MAX_CLIENT_FILE_BYTES) continue;
-    if (totalBytes + file.size > MAX_CLIENT_TOTAL_BYTES) continue;
-    try {
-      const text = await file.text();
-      if (text.includes("\u0000")) continue;
-      collected.push({ path: relPath, content: text });
-      totalBytes += text.length;
-    } catch {
-      // Skip unreadable file cleanly.
-    }
-  }
-  if (!collected.length) return null;
-  return { folder_name: folderName, files: collected };
 }
 
 function renderContextIcon(kind: ContextAttachment["kind"]) {
@@ -255,7 +193,7 @@ export default function Composer({
   onClearSkill?: () => void;
   onChangeSkillParam?: (key: string, value: string, skillId?: string) => void;
   authorizedFolder?: AuthorizedFolderMeta | null;
-  onAuthorizeFolder?: (payload: AuthorizedFolderPayload) => void | Promise<void>;
+  onAuthorizeFolder?: (files: File[]) => Promise<void>;
   onRevokeFolder?: () => void | Promise<void>;
   folderAuthorizing?: boolean;
   contextAttachments?: ContextAttachment[];
@@ -271,6 +209,7 @@ export default function Composer({
   const t = useT();
   const english = useLocale() === "en";
   const label = (zh: string, en: string) => (english ? en : zh);
+  const mobile = useIsMobile();
 
   const localTextarea = useRef<HTMLTextAreaElement | null>(null);
   const localFileInput = useRef<HTMLInputElement | null>(null);
@@ -292,7 +231,6 @@ export default function Composer({
   const [localSkills, setLocalSkills] = useState<BuiltinSkillSpec[]>([]);
   const [localSkillParamsById, setLocalSkillParamsById] = useState<Record<string, Record<string, string>>>({});
   const [localModel, setLocalModel] = useState<ModelOption | null>(null);
-  const [pinnedFileKeys, setPinnedFileKeys] = useState<Set<string>>(() => new Set());
   const [folderWarning, setFolderWarning] = useState("");
   const [voiceRecording, setVoiceRecording] = useState(false);
 
@@ -407,6 +345,9 @@ export default function Composer({
   }, [slashQuery, visibleSkills]);
 
   const selected = roles.find((item) => item.id === role);
+  const idleMobile = mobile && !input && !hasSendableContent && !submitting && !running &&
+    !selected && !activeExamFocus && !onReturnToExamReport && !mockMode?.active && !status && !voiceRecording &&
+    !folderWarning && !placeholderOverride;
 
   const slashRef = useRef(slash);
   slashRef.current = slash;
@@ -435,10 +376,18 @@ export default function Composer({
         const padY =
           (Number.isFinite(parsedPadTop) ? parsedPadTop : 4) +
           (Number.isFinite(parsedPadBottom) ? parsedPadBottom : 4);
-        const maxHeight = Math.min(MAX_COMPOSER_HEIGHT, Math.round(lineHeight * 8 + padY));
+        const cssLimit = parseFloat(computedStyle?.maxHeight || "");
+        const maxHeight = Math.min(
+          MAX_COMPOSER_HEIGHT,
+          Math.round(lineHeight * 8 + padY),
+          Number.isFinite(cssLimit) && cssLimit > 0 ? cssLimit : Infinity,
+        );
         const clamped = Math.min(scrollHeight, maxHeight);
         el.style.height = `${clamped}px`;
         el.style.overflowY = scrollHeight > maxHeight ? "auto" : "hidden";
+        if (el === document.activeElement && el.selectionStart === input.length && scrollHeight > maxHeight) {
+          el.scrollTop = el.scrollHeight;
+        }
       } else {
         el.style.height = "";
         el.style.overflowY = "hidden";
@@ -447,8 +396,12 @@ export default function Composer({
     syncHeight();
     if (typeof window === "undefined" || typeof window.addEventListener !== "function") return;
     window.addEventListener("resize", syncHeight);
-    return () => window.removeEventListener?.("resize", syncHeight);
-  }, [input]);
+    window.visualViewport?.addEventListener?.("resize", syncHeight);
+    return () => {
+      window.removeEventListener?.("resize", syncHeight);
+      window.visualViewport?.removeEventListener?.("resize", syncHeight);
+    };
+  }, [input, mobile, idleMobile, placeholderOverride, activeSkills.length, mockMode?.active]);
 
   useEffect(() => {
     setActiveIndex(0);
@@ -740,7 +693,8 @@ export default function Composer({
       <form
         data-tour-id="composer"
         className={`ia-chat-composer-box${mockMode?.active ? " is-mock-answer" : ""}${dragActive ? " is-drag-active" : ""}`}
-        data-airy-empty={showPaperSwallow ? "true" : undefined}
+        data-airy-empty={!mobile && showPaperSwallow ? "true" : undefined}
+        data-idle-mobile={idleMobile || undefined}
         onDragOver={handleDragOver}
         onDragLeave={handleDragLeave}
         onDrop={handleDrop}
@@ -749,7 +703,7 @@ export default function Composer({
           send();
         }}
       >
-        {showPaperSwallow ? <ComposerSwallowDoodle /> : null}
+        {!mobile && showPaperSwallow ? <ComposerSwallowDoodle /> : null}
         {onAddFiles && (
           <input
             ref={(el) => {
@@ -783,22 +737,11 @@ export default function Composer({
           aria-label={label("授权本地文件夹只读访问", "Authorize read-only local folder")}
           disabled={disabled || running || folderAuthorizing}
           onChange={(event) => {
-            const files = event.target.files;
-            if (!files || files.length === 0) return;
-            void readLocalFolderSelection(files).then((payload) => {
-              if (!payload) {
-                setFolderWarning(
-                  label(
-                    "该目录内未找到可读的文本/代码文件（已跳过 node_modules/.git/.env 与二进制文件）。",
-                    "No readable text/code files found in this folder.",
-                  ),
-                );
-                return;
-              }
-              setFolderWarning("");
-              void onAuthorizeFolder?.(payload);
-            });
+            const files = Array.from(event.target.files ?? []);
             event.target.value = "";
+            if (!files.length) return;
+            setFolderWarning("");
+            void onAuthorizeFolder?.(files).catch((error) => setFolderWarning(normalizeError(error).message));
           }}
         />
 
@@ -809,12 +752,12 @@ export default function Composer({
               <strong>
                 {activeExamFocus.orderNo
                   ? label(
-                      `当前聚焦：考试 #${activeExamFocus.examId} · 第 ${activeExamFocus.orderNo} 题`,
-                      `Focused: Exam #${activeExamFocus.examId} · Q#${activeExamFocus.orderNo}`,
+                      `当前聚焦：第 ${activeExamFocus.orderNo} 题`,
+                      `Focused: Question ${activeExamFocus.orderNo}`,
                     )
                   : label(
-                      `当前绑定：考试 #${activeExamFocus.examId} · 整场复盘`,
-                      `Bound: Exam #${activeExamFocus.examId} · Full review`,
+                      `当前绑定：整场复盘`,
+                      `Bound: Full review`,
                     )}
               </strong>
               {activeExamFocus.questionTitle && (
@@ -962,25 +905,25 @@ export default function Composer({
           >
             {authorizedFolder && (
               <span
-                className="cp-composer-attach-chip is-pinned"
+                className="cp-composer-attach-chip cp-composer-folder is-pinned"
                 data-testid="composer-authorized-folder-chip"
-                title={label(
-                  `已授权 Agent 只读访问「${authorizedFolder.folder_name}」内的 ${authorizedFolder.file_count} 个文件`,
-                  `Agent has read-only access to ${authorizedFolder.file_count} files in ${authorizedFolder.folder_name}`,
-                )}
+                title={sessionId
+                  ? label(`已授权只读访问「${authorizedFolder.folder_name}」`, `Read-only access to ${authorizedFolder.folder_name}`)
+                  : label(`「${authorizedFolder.folder_name}」将在发送时授权只读访问`, `Grant read-only access to ${authorizedFolder.folder_name} on send`)}
               >
                 <FolderOpen size={12} aria-hidden="true" />
                 <span className="cp-composer-attach-name">{authorizedFolder.folder_name}</span>
                 <small className="cp-tabular">
                   {label(
-                    `${authorizedFolder.file_count} 个文件 · 只读已授权`,
-                    `${authorizedFolder.file_count} files · read-only`,
+                    `${authorizedFolder.file_count} 个文件 · ${sessionId ? "只读" : "待发送"}`,
+                    `${authorizedFolder.file_count} files · ${sessionId ? "read-only" : "pending"}`,
                   )}
                 </small>
                 {onRevokeFolder && (
                   <button
                     type="button"
                     className="cp-composer-attach-rm"
+                    disabled={folderAuthorizing}
                     data-testid="composer-revoke-folder-btn"
                     aria-label={label(
                       `撤销文件夹 ${authorizedFolder.folder_name} 访问权限`,
@@ -997,38 +940,13 @@ export default function Composer({
               const isImg = isImageFile(file);
               const kb = Math.max(1, Math.round(file.size / 1024));
               const fileKey = `${file.name}:${file.size}:${idx}`;
-              const isPinned = pinnedFileKeys.has(fileKey);
               return (
-                <span
-                  key={fileKey}
-                  className={`cp-composer-attach-chip${isPinned ? " is-pinned" : ""}`}
-                >
+                <span key={fileKey} className="cp-composer-attach-chip">
                   {isImg ? <ImageIcon size={12} aria-hidden="true" /> : <FileText size={12} aria-hidden="true" />}
                   <span className="cp-composer-attach-name" title={file.name}>
                     {file.name}
                   </span>
                   <small className="cp-tabular">{kb}KB</small>
-                  <button
-                    type="button"
-                    className={`cp-chip-pin-btn${isPinned ? " is-pinned" : ""}`}
-                    data-testid={`context-pin-file-${idx}`}
-                    aria-pressed={isPinned}
-                    title={
-                      isPinned
-                        ? label("已固定为会话常驻，点击取消", "Pinned to session; click to unpin")
-                        : label("点击固定为当前会话常驻", "Click to pin for this session")
-                    }
-                    onClick={() =>
-                      setPinnedFileKeys((prev) => {
-                        const next = new Set(prev);
-                        if (next.has(fileKey)) next.delete(fileKey);
-                        else next.add(fileKey);
-                        return next;
-                      })
-                    }
-                  >
-                    <Pin size={11} aria-hidden="true" />
-                  </button>
                   {onRemoveFile && (
                     <button
                       type="button"
@@ -1058,25 +976,27 @@ export default function Composer({
                   {isPinned && (
                     <small className="cp-chip-pin-tag">{label("常驻", "Pinned")}</small>
                   )}
-                  <button
-                    type="button"
-                    className={`cp-chip-pin-btn${isPinned ? " is-pinned" : ""}`}
-                    data-testid={`context-pin-${chip.id}`}
-                    aria-pressed={isPinned}
-                    aria-label={
-                      isPinned
-                        ? label(`取消固定 ${chip.label}`, `Unpin ${chip.label}`)
-                        : label(`固定 ${chip.label} 为会话常驻`, `Pin ${chip.label} to session`)
-                    }
-                    title={
-                      isPinned
-                        ? label("已固定为会话常驻 · 点击取消", "Pinned to session · click to unpin")
-                        : label("仅本条消息消费 · 点击 📌 固定常驻", "Turn-scoped · click 📌 to pin for session")
-                    }
-                    onClick={() => onTogglePinContext?.(chip.id)}
-                  >
-                    <Pin size={11} aria-hidden="true" />
-                  </button>
+                  {onTogglePinContext && (
+                    <button
+                      type="button"
+                      className={`cp-chip-pin-btn${isPinned ? " is-pinned" : ""}`}
+                      data-testid={`context-pin-${chip.id}`}
+                      aria-pressed={isPinned}
+                      aria-label={
+                        isPinned
+                          ? label(`取消固定 ${chip.label}`, `Unpin ${chip.label}`)
+                          : label(`固定 ${chip.label} 为会话常驻`, `Pin ${chip.label} to session`)
+                      }
+                      title={
+                        isPinned
+                          ? label("已固定为会话常驻 · 点击取消", "Pinned to session · click to unpin")
+                          : label("仅本条消息消费 · 点击 📌 固定常驻", "Turn-scoped · click 📌 to pin for session")
+                      }
+                      onClick={() => onTogglePinContext(chip.id)}
+                    >
+                      <Pin size={11} aria-hidden="true" />
+                    </button>
+                  )}
                   {onRemoveContext && (
                     <button
                       type="button"
@@ -1151,6 +1071,13 @@ export default function Composer({
           }}
           placeholder={
             placeholderOverride ||
+            (mobile
+              ? mockMode?.active
+                ? label("写下回答，再点发送…", "Write your answer…")
+                : activeSkills.length
+                  ? label("补充要求，或直接发送…", "Add details or tap send…")
+                  : label("输入或点语音…", "Type or speak…")
+              : undefined) ||
             (mockMode?.active
               ? label(
                   "写下你对当前面试问题的回答，完成后点击右侧提交回答…",
@@ -1168,6 +1095,7 @@ export default function Composer({
           }
         />
 
+        {mobile && status && <span role="status">{status}</span>}
         <div className="ia-chat-actions ia-chat-composer-actions ia-composer-minimal-bar">
           <div className="ia-composer-minimal-left" data-tour-id="composer-pills">
             <button
@@ -1223,7 +1151,7 @@ export default function Composer({
               </span>
             </button>
 
-            {status && <span role="status">{status}</span>}
+            {!mobile && status && <span role="status">{status}</span>}
           </div>
 
           <div className="ia-composer-minimal-right">

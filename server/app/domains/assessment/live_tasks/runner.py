@@ -23,17 +23,19 @@ from app.domains.assessment.live_tasks.state import (
     _HARD_NO_BANK_FALLBACK_CODES,
     _checkpoint,
     _default_stages,
-    _format_label,
     _mark_stage,
     _mix_summary,
     _utc_now,
     dynamic_timeout_seconds,
     plan_batches,
 )
+from sqlalchemy import select
+
 from app.models.background_task import BackgroundTask
+from app.models.workspace_skill import WorkspaceSkill
 from app.models.question import Question
 from app.models.system_diagnostic import SystemDiagnostic
-from app.platform.errors import build_error_object, classify_llm_error, sanitize_upstream_text
+from app.platform.errors import build_error_object, classify_llm_error
 from app.platform.i18n.core import Locale, using_language
 from app.platform.security.outbound import OutboundPolicyError
 
@@ -63,7 +65,7 @@ async def _run_live_exam_task(
 
     def append_log(kind: str, text: str) -> None:
         ts_ms = int((time.monotonic() - t_start) * 1000)
-        thinking_log.append({"ts_ms": ts_ms, "kind": kind, "text": text[:360]})
+        thinking_log.append({"ts_ms": ts_ms, "kind": kind, "text": text[:360], "progress_only": True})
         if len(thinking_log) > MAX_THINKING_ENTRIES:
             del thinking_log[:-MAX_THINKING_ENTRIES]
 
@@ -111,7 +113,10 @@ async def _run_live_exam_task(
 
         model_name = str(cfg.get("model") or "")
         async with app_db.SessionLocal() as db:
-            skill = await _resolve_live_skill(db, interview_cfg.topic)
+            skills = list((await db.scalars(
+                select(WorkspaceSkill).where(WorkspaceSkill.workspace_id == workspace_id)
+            )).all())
+            skill = _resolve_live_skill(skills, interview_cfg.topic)
             skill_id = skill.id if skill else None
             skill_key = skill.key if skill else "ai-engineering"
             skill_name = skill.name if skill else "AI Agent & LLM Engineering"
@@ -127,9 +132,9 @@ async def _run_live_exam_task(
         append_log(
             "plan",
             (
-                f"Target {target_total} questions ({mix_text}); split into {len(batches)} streaming batch(es), adaptive timeout {timeout_sec // 60}m."
+                f"Target {target_total} questions ({mix_text}); split into {len(batches)} streaming batch(es), time limit {timeout_sec} seconds."
                 if english
-                else f"目标共 {target_total} 题（{mix_text}），按 {len(batches)} 个流式批次生成并逐题校验；动态超时上限 {timeout_sec // 60} 分钟（1 题 1 分钟）。"
+                else f"目标共 {target_total} 题（{mix_text}），按 {len(batches)} 个流式批次生成并逐题校验；最长等待 {timeout_sec} 秒。"
             ),
         )
         plan_ms = int((time.monotonic() - t_plan) * 1000)
@@ -260,26 +265,16 @@ async def _run_live_exam_task(
 
                 seen_in_batch = 0
 
-                async def on_reasoning_line(text: str) -> None:
-                    append_log("reasoning", text)
-                    await _checkpoint(
-                        task_id,
-                        thinking_log=thinking_log,
-                        event_type="thinking",
-                    )
-
-                async def on_question_seen(raw_obj: dict[str, Any]) -> None:
+                async def on_question_seen() -> None:
                     nonlocal seen_in_batch
                     seen_in_batch += 1
-                    fmt = str(raw_obj.get("format") or "question")
-                    raw_title = sanitize_upstream_text(str(raw_obj.get("title") or ""), max_len=68) or ""
                     provisional_idx = min(target_total, len(accepted_questions) + seen_in_batch)
                     append_log(
                         "stream",
                         (
-                            f"▸ Streamed item #{provisional_idx}/{target_total} ({_format_label(fmt, True)}): {raw_title}"
+                            f"Received item {provisional_idx}/{target_total}, awaiting validation."
                             if english
-                            else f"▸ 正在流式生成第 {provisional_idx}/{target_total} 题（{_format_label(fmt, False)}）：{raw_title}"
+                            else f"已收到第 {provisional_idx}/{target_total} 题，等待校验。"
                         ),
                     )
                     pct = 12 + int((min(target_total, len(accepted_questions) + seen_in_batch * 0.6) / target_total) * 76)
@@ -303,7 +298,6 @@ async def _run_live_exam_task(
                         round_idx=round_idx,
                         batch_idx=b_idx,
                         remaining_deadline_sec=remaining_time,
-                        on_reasoning_line=on_reasoning_line,
                         on_question_seen=on_question_seen,
                     )
                 except OutboundPolicyError as exc:
@@ -449,9 +443,6 @@ async def _run_live_exam_task(
                     })
 
                 if batch_accepted > 0 or batch_rejected > 0:
-                    first_err_hint = ""
-                    if batch_rejected and round_issues:
-                        first_err_hint = f"（{sanitize_upstream_text(round_issues[-1], max_len=120)}）"
                     append_log(
                         "validate",
                         (
@@ -459,7 +450,7 @@ async def _run_live_exam_task(
                             + (f", {batch_rejected} queued for auto-fill." if batch_rejected else ".")
                             if english
                             else f"✓ 第 {b_idx}/{len(round_batches)} 批校验完成：通过 +{batch_accepted} 题（累计 {len(accepted_questions)}/{target_total}）"
-                            + (f"，{batch_rejected} 题未通过校验{first_err_hint}，将自动补齐。" if batch_rejected else "。")
+                            + (f"，{batch_rejected} 题未通过校验，将自动补齐。" if batch_rejected else "。")
                         ),
                     )
                 cur_stage = "repairing" if is_repair_round else "generating"

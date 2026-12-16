@@ -5,6 +5,7 @@ import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { act, create } from "react-test-renderer";
 
 import { api } from "../src/api/client.ts";
+import { packsApi } from "../src/api/packs.ts";
 import { setLocale } from "../src/i18n.ts";
 import { WorkspaceSessionProviderForTest } from "../src/interview/auth/AuthGate.tsx";
 import ChatWorkspace from "../src/interview/chat/ChatWorkspace.tsx";
@@ -146,6 +147,9 @@ test("IB-01/05/06/07: CoachRetakeCard zero fake success, idempotent retry key, a
     view.root.findByProps({ "data-testid": "coach-retake-cover-toggle-btn" }).props.onClick();
   });
   assert.match(collectText(view.root.findByProps({ "data-testid": "coach-retake-assisted-notice" })), /辅助练习/);
+  assert.equal(view.root.findByProps({ "data-testid": "coach-retake-cover-toggle-btn" }).props["aria-pressed"], true);
+  assert.equal(view.root.findByProps({ className: "ib-v5-script-box" }).props["aria-hidden"], true);
+  assert.equal(view.root.findAllByProps({ "data-testid": "coach-retake-tts-btn" }).length, 0);
 
   // IB-01: Schedule failure MUST show inline error, NEVER green receipt
   await act(async () => {
@@ -166,13 +170,16 @@ test("IB-01/05/06/07: CoachRetakeCard zero fake success, idempotent retry key, a
   assert.equal(scheduleCalls.length, 2);
   assert.equal(scheduleCalls[1].client_submission_key, scheduleCalls[0].client_submission_key);
   const receipt = view.root.findByProps({ "data-testid": "coach-retake-schedule-receipt" });
-  assert.match(collectText(receipt), /已创建学习任务 #418/);
+  assert.equal(receipt.props["data-task-id"], 418);
+  assert.match(collectText(receipt), /已创建学习任务/);
+  assert.doesNotMatch(collectText(receipt), /#418|幂等/);
   assert.match(collectText(receipt), /12-15 \/ 12-17 \/ 12-21/);
   assert.match(collectText(receipt), /本次仅建复测任务，未自动写入私题库/);
   assert.equal(view.root.findByProps({ "data-testid": "coach-retake-twin-link" }).props.to, "/twin");
 
   // IB-07: Retake failure preserves draft & retries with exact same client_submission_key
   const textarea = view.root.findByProps({ "data-testid": "coach-retake-input" });
+  assert.ok(textarea.props["aria-label"], "retake keeps its accessible name after typing");
   await act(async () => {
     textarea.props.onChange({ target: { value: "我先开短事务写幂等键再释放行锁" } });
   });
@@ -196,6 +203,7 @@ test("IB-01/05/06/07: CoachRetakeCard zero fake success, idempotent retry key, a
   await act(async () => {
     view.root.findByProps({ "data-testid": "coach-retake-input" }).props.onChange({ target: { value: "第二轮复述" } });
   });
+  assert.doesNotMatch(collectText(assistedNote), /已记为/);
   await act(async () => {
     await view.root.findByProps({ "data-testid": "coach-retake-submit-btn" }).props.onClick();
     await flush();
@@ -203,6 +211,46 @@ test("IB-01/05/06/07: CoachRetakeCard zero fake success, idempotent retry key, a
   assert.equal(retakeCalls.length, 3);
   assert.notEqual(retakeCalls[2].client_submission_key, retakeCalls[1].client_submission_key);
 
+  await act(async () => view.unmount());
+});
+
+test("a lost retake response only reuses the submission key for the same answer", async (t) => {
+  setupDom(t, "/chat");
+  const attempts = [];
+  let release;
+  const wait = new Promise((resolve) => { release = resolve; });
+  let view;
+  await act(async () => {
+    view = create(h(CoachRetakeCard, {
+      block: { type: "coach_retake_card", content_points: ["先说结论"], evidence_anchors: ["用户自述"], script_90s: "技术取舍" },
+      onSubmitRetake: async (payload) => {
+        attempts.push(payload);
+        await wait;
+        if (attempts.length < 3) throw new Error("连接中断");
+      },
+    }));
+  });
+  const control = (key) => view.root.findByProps({ "data-testid": "coach-retake-" + key });
+  const change = (value) => act(async () => control("input").props.onChange({ target: { value } }));
+  const submit = () => control("submit-btn").props.onClick();
+  await change("第一版");
+  await act(async () => { submit(); });
+  assert.equal(control("input").props.readOnly, true);
+  await act(async () => { release(); });
+  assert.equal(control("input").props.readOnly, false);
+  await act(async () => control("cover-toggle-btn").props.onClick());
+  assert.equal(control("cover-toggle-btn").props["aria-pressed"], true);
+  await change(" 第一版 ");
+  await act(async () => { submit(); });
+  assert.deepEqual(attempts[1], attempts[0], "toggling the reference must not create another submission");
+  await change("修订版");
+  await act(async () => { submit(); });
+  assert.equal(attempts.length, 3);
+  assert.equal(attempts[0].client_submission_key, attempts[1].client_submission_key);
+  assert.notEqual(attempts[1].client_submission_key, attempts[2].client_submission_key);
+  assert.equal(attempts[0].covered_mode, false);
+  assert.equal(attempts[2].covered_mode, true);
+  assert.equal(attempts[2].user_answer, "修订版");
   await act(async () => view.unmount());
 });
 
@@ -285,7 +333,9 @@ test("IB-01 & IB-06: TeachingRenderers InterviewPlaybook honest schedule receipt
   assert.equal(scheduleCalls.length, 2);
   assert.equal(scheduleCalls[1].client_submission_key, scheduleCalls[0].client_submission_key);
   const receipt = view.root.findByProps({ "data-testid": "playbook-schedule-receipt" });
-  assert.match(collectText(receipt), /已创建学习任务 #509/);
+  assert.equal(receipt.props["data-task-id"], 509);
+  assert.match(collectText(receipt), /已创建学习任务/);
+  assert.doesNotMatch(collectText(receipt), /#509|幂等/);
   assert.match(collectText(receipt), /本次仅建复测任务，未自动写入私题库/);
 
   await act(async () => view.unmount());
@@ -449,7 +499,8 @@ test("Task 3 Pack-Configurable TwinProfile: renders ai-engineering AND managemen
   const overviewText = collectText(aiView.toJSON());
   assert.match(overviewText, /AI Agent 备战档案/);
   assert.match(overviewText, /6 个能力域/);
-  assert.match(overviewText, /#418/);
+  assert.match(overviewText, /Agent Harness 超时边界与纯文字工具解耦/);
+  assert.doesNotMatch(overviewText, /#418|#72/);
   assert.match(overviewText, /检测到 14 条历史自动沉淀的低价值记忆，另有 1 条新偏好待你确认/);
   assert.doesNotMatch(overviewText, /AI_AUTO/);
 
@@ -509,6 +560,9 @@ test("Task 3 Pack-Configurable TwinProfile: renders ai-engineering AND managemen
   await act(async () => {
     aiView.root.findByProps({ "data-testid": "core-fact-edit-101" }).props.onClick();
   });
+  assert.equal(aiView.root.findAllByProps({ "data-testid": "core-fact-edit-101" }).length, 0);
+  assert.equal(aiView.root.findAllByProps({ "data-testid": "core-fact-delete-101" }).length, 0);
+  assert.ok(aiView.root.findByProps({ "data-testid": "core-fact-input-101" }).props["aria-label"]);
   await act(async () => {
     aiView.root.findByProps({ "data-testid": "core-fact-input-101" }).props.onChange({ target: { value: "上海 AI Agent 社招（2027-03）" } });
   });
@@ -542,6 +596,7 @@ test("IB-02/B-02: ChatWorkspace honors ?retest_task_id=418 and launches bound ta
   setupDom(t, "/chat", "?retest_task_id=418");
   const postCalls = [];
 
+  t.mock.method(packsApi, "list", async () => ({ default_pack_id: "ai-engineering", packs: [] }));
   t.mock.method(api, "get", async (path) => {
     if (path === "/learning/tasks/418") {
       return { id: 418, title: "Agent Harness 超时边界复测", due_date: "2026-12-14", status: "PENDING" };
@@ -580,7 +635,8 @@ test("IB-02/B-02: ChatWorkspace honors ?retest_task_id=418 and launches bound ta
   });
 
   const banner = view.root.findByProps({ "data-testid": "chat-retest-task-banner" });
-  assert.match(collectText(banner), /#418/);
+  assert.equal(banner.props["data-task-id"], 418);
+  assert.doesNotMatch(collectText(banner), /#418/);
   assert.match(collectText(banner), /Agent Harness 超时边界复测/);
 
   await act(async () => {

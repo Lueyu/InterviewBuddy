@@ -73,6 +73,7 @@ test("the full report header counts current results without asserting calibratio
   const view = await render(t, h(ExamReport, { attempt: pending }));
   const output = text(view.toJSON());
   assert.match(output, /已评分 0\/1/);
+  assert.doesNotMatch(output, /#81\b/);
   assert.match(output, /等待评分 · —\/5/);
   assert.doesNotMatch(output, /正式独立证据|盲测|盲评|校准|专项复盘|分屏 AI|80%|4\/5|old /);
 });
@@ -168,5 +169,109 @@ test("a full historical two-point criterion never gets the four-point partial la
     h(ExamReviewPane, { examId: report.id, initialReport: report, activeOrderNo: 1 }),
   );
   assert.match(text(view.toJSON()), /Legacy/);
+  assert.doesNotMatch(text(view.toJSON()), /#81\b/);
   assert.doesNotMatch(text(view.toJSON()), /已有部分依据|尚未达标|校准|已计入画像/);
+});
+
+test("an unassigned live question keeps its score without offering an unrelated skill retest", async (t) => {
+  const report = {
+    ...pending, status: "COMPLETED", scoring_task: null,
+    questions: [{ ...first, skill_key: "", skill: "未归属能力域", answer: { ...answer, verdict: "WRONG", points: 0 } }],
+    skill_breakdown: [{ skill_key: "", skill_name: "未归属能力域", q_count: 1, ratio: 0, order_nos: [1] }],
+  };
+  const view = await render(t, h(ExamReviewPane, { examId: report.id, initialReport: report }));
+  const output = text(view.toJSON());
+  assert.match(output, /未归属能力域/);
+  assert.match(output, /0%/);
+  assert.doesNotMatch(output, /微复测/);
+});
+
+test("the frozen diagnosis displays its estimate without exposing a legacy status", async (t) => {
+  const priority = { skill_key: "rag", skill_name: "RAG", status: "BELOW_TARGET", advice: "当前估计 3.3/5（BELOW_TARGET）。" };
+  const report = {
+    ...pending, status: "COMPLETED", scoring_task: null, questions: [first],
+    skill_breakdown: [{ skill_key: "rag", skill_name: "RAG", q_count: 1, ratio: 0.8, order_nos: [1] }],
+    overall: { priority },
+  };
+  const view = await render(t, h(ExamReviewPane, { examId: report.id, initialReport: report }));
+  const output = text(view.toJSON());
+  assert.match(output, /当前估计 3.3\/5。/);
+  assert.doesNotMatch(output, /BELOW_TARGET/);
+  assert.match(output, /微复测/);
+  assert.match(priority.advice, /BELOW_TARGET/);
+});
+
+test("a failed retest preserves the current report, shows the reason and reuses an uncertain request", async (t) => {
+  const report = {
+    ...pending, status: "COMPLETED", scoring_task: null,
+    questions: [{ ...first, skill_key: "rag", skill: "检索" }],
+    skill_breakdown: [{ skill_key: "rag", skill_name: "检索", q_count: 1, ratio: 0.6, order_nos: [1] }],
+  };
+  const requests = [];
+  t.mock.method(api, "post", async (url, body) => {
+    requests.push([url, body]);
+    throw new Error("本次提交未收到回执");
+  });
+  const view = await render(t, h(ExamReviewPane, { examId: report.id, initialReport: report }));
+  for (let n = 0; n < 2; n++) {
+    await act(async () => {
+      view.root.findByProps({ className: "cp-skill-retest-btn" }).props.onClick();
+    });
+    assert.match(text(view.toJSON()), /本次提交未收到回执/);
+    assert.match(text(view.toJSON()), /First/);
+  }
+  assert.equal(requests.length, 2);
+  assert.equal(requests[0][1].skill_key, "rag");
+  assert.ok(requests[0][1].idempotency_key);
+  assert.deepEqual(requests[0], requests[1]);
+});
+
+for (const mode of ["llm", "degraded_no_llm", "legacy"]) {
+  test("chat review shows only the matching voice report, including " + mode, async (t) => {
+    const voice = {
+      exam_id: mode === "legacy" ? 82 : 81,
+      generation_mode: mode,
+      overall_score: mode === "llm" ? 68 : null,
+      executive_summary: "Confirmed summary",
+      valid_answer_count: 2,
+      calibration_results: [{ order_no: 1, title: "Reviewed", transcript: "Edited only" }],
+      degraded_reason: "invalid_output",
+    };
+    const attempt = { ...pending, status: "COMPLETED", kind: "voice_mock", score: 68, summary: { voice_battle_report: voice } };
+    const asks = [];
+    const view = await render(t, h(ExamReviewPane, {
+      examId: attempt.id, initialReport: attempt, activeOrderNo: 1, compact: true,
+      onAskQuestion: (q) => asks.push(q),
+    }));
+    const content = text(view.toJSON());
+    assert.doesNotMatch(content, /my response|old hit|old evaluation|Frozen title|第 1 题|Q#?0?1|4\/5/);
+    assert.equal(view.root.findAllByProps({ "data-testid": "voice-pod-battle-report" }).length, mode === "legacy" ? 0 : 1);
+    if (mode === "llm") {
+      assert.match(content, /Confirmed summary/);
+      assert.match(content, /Edited only/);
+      await act(async () => view.root.findByProps({ "data-testid": "voice-report-open-coach-btn" }).props.onClick());
+      assert.equal(asks.length, 1);
+      assert.equal(asks[0].examId, 81);
+      assert.equal(asks[0].orderNo, null);
+      assert.match(content, /68/);
+    } else if (mode === "degraded_no_llm") {
+      assert.match(content, /Edited only/);
+      assert.doesNotMatch(content, /68%/);
+    } else {
+      assert.match(content, /全屏|Full/);
+    }
+  });
+}
+
+test("skill score matches the raw grade without rounding to an integer or hiding a low band", async (t) => {
+  const report = {
+    ...pending, status: "COMPLETED", score: 59.5, scoring_task: undefined, gained_points: 2.975,
+    questions: [{ ...first, skill_key: "rag", answer: { ...answer, points: 2.975, verdict: "PARTIAL" } }],
+    skill_breakdown: [{ skill_key: "rag", skill_name: "RAG", q_count: 1, ratio: .595, percentage: 59.5, order_nos: [1] }],
+  };
+  t.mock.method(api, "get", async () => report);
+  const view = await render(t, h(ExamReviewPane, { examId: 81 }));
+  const bars = view.root.findByProps({ "data-testid": "exam-skill-breakdown" });
+  assert.match(text(view.toJSON()), /59\.5% · 1 题/);
+  assert.equal(bars.findAllByProps({ className: "cp-skill-bar-fill is-wrong" }).length, 1);
 });

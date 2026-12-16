@@ -245,6 +245,19 @@ async def test_cloud_hub_blocks_every_source_output_before_dispatch(monkeypatch,
     send.assert_not_called()
     hub.clear()
 
+def _assert_policy_help(message, action, scope):
+    import re
+    from interviewbuddy_cli.main import build_parser
+    parser = build_parser()
+    command, = re.findall(r'`(interviewbuddy policy ' + action + r'-repository [^`]+)`', message)
+    binary, *argv = command.split()
+    assert binary == parser.prog
+    parsed = parser.parse_args(argv)
+    assert parsed.command == 'policy' and parsed.policy_action == f'{action}-repository'
+    assert parsed.url == 'REPO_URL' and parsed.scope == scope
+    assert parsed.yes == (action == 'grant')
+
+
 @pytest.mark.asyncio
 async def test_card_only_then_source_grant_then_revoke_blocks_cached_reads(monkeypatch, tmp_path):
     monkeypatch.chdir(tmp_path)
@@ -280,6 +293,7 @@ async def test_card_only_then_source_grant_then_revoke_blocks_cached_reads(monke
     for method, params in requests:
         result = await getattr(client, method)('test', params)
         assert result['error_code'] == 'SOURCE_DISCLOSURE_NOT_AUTHORIZED', (method, result)
+    _assert_policy_help(result['message'], 'grant', 'source')
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize('extra', [{'repo': 'local'}, {'command_key': 'unit'}, {'command': ['pytest']}, {'argv': ['cat', 'a.py']}, {'mounts': ['/private']}, {'kind': 'sandbox.run_repo_tests'}])
@@ -360,3 +374,6 @@ async def test_repository_grant_requires_matching_local_purpose(monkeypatch, tmp
     monkeypatch.setattr(daemon_ws, 'load_device_policy', lambda _: {'repository_import_grants': [{'url': url, 'transfer_scope': 'evidence_card', 'server_url': 'http://127.0.0.1:8000', 'purpose': purpose}]})
     result = await daemon_ws.EdgeDaemonWsClient._rpc_repo_resolve_or_fetch(SimpleNamespace(ib_home=tmp_path, server_url='http://127.0.0.1:8000'), 'test', {'url': url})
     assert result['error_code'] == 'LOCAL_REPOSITORY_CONSENT_REQUIRED'
+    assert url not in result['message']
+    _assert_policy_help(result['message'], 'grant', 'evidence_card')
+    _assert_policy_help(result['message'], 'revoke', 'evidence_card')

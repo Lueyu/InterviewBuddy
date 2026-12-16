@@ -303,6 +303,7 @@ test("case_proposal format renders structured 3-section studio and composes answ
 
 test("OnboardingWizard reads legacy consulting metadata without resaving or generating consulting practice", async () => {
   const savedPayloads = [];
+  const packs = [];
   const statePayload = {
     onboarding: {
       version: 2,
@@ -358,6 +359,13 @@ test("OnboardingWizard reads legacy consulting metadata without resaving or gene
         if (body.action === "save_profile") savedPayloads.push(body);
         return Response.json(statePayload);
       }
+      if (path.includes("/onboarding/starter-pack")) {
+        packs.push([init.method || "GET", path.split("/").pop()]);
+        if (packs.length === 1) return Response.json({ detail: "read interrupted" }, { status: 503 });
+        return Response.json({ status: "ready", generated_count: 1, items: [
+          { id: 43, title: "Historical case", format: "open", difficulty: 2 },
+        ] });
+      }
       return Response.json({});
     },
     async () => {
@@ -383,6 +391,17 @@ test("OnboardingWizard reads legacy consulting metadata without resaving or gene
       });
       assert.equal(savedPayloads.length, 0);
       assert.equal(statePayload.workspace.industry_key, "finance_consulting");
+      const load = async () => {
+        await act(async () => tree.root.findByProps({ className: "cp-ob-cta-btn" }).props.onClick());
+        await flush();
+        assert.doesNotMatch(collectText(tree.toJSON()), /再生成一批|重新生成|Generate another batch|Retry generation/);
+      };
+      await load();
+      assert.match(collectText(tree.toJSON()), /未能读取已有题目|Could not load existing questions/);
+      await act(async () => tree.root.findAllByProps({ className: "cp-ob-step-pill is-done" })[2].props.onClick());
+      await load();
+      assert.match(collectText(tree.toJSON()), /Historical case/);
+      assert.deepEqual(packs, [["GET", "starter-pack"], ["GET", "starter-pack"]]);
       act(() => tree.unmount());
     },
   );

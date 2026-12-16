@@ -269,8 +269,8 @@ export function TwinOverviewTab({
               const isLaunching = launchingTaskId === item.task_id;
               const originText = item.source_exam_id
                 ? isEn
-                  ? `From Assessment #${item.source_exam_id} · Independent Retest`
-                  : `来源：专项测评 #${item.source_exam_id} · 独立复测`
+                  ? "From Assessment · Independent Retest"
+                  : "来源：专项测评 · 独立复测"
                 : isEn
                   ? "Scheduled Review · Independent Retest"
                   : "来源：间隔复测排程 · 独立复测";
@@ -281,7 +281,6 @@ export function TwinOverviewTab({
                   data-testid={`twin-retest-item-${item.task_id}`}
                 >
                   <div className="ib-v5-retest-meta">
-                    <span className="ib-v5-task-code cp-tabular">{`#${item.task_id}`}</span>
                     <div className="ib-v5-retest-copy">
                       <strong className="ib-v5-retest-title">{item.title}</strong>
                       <span className="ib-v5-retest-origin">
@@ -444,7 +443,14 @@ export function TwinOverviewTab({
                       <span className="ib-v5-dom-name">{displayName}</span>
                       <span
                         className={`ib-v5-pips is-${visual}`}
-                        aria-label={isEn ? `${filledPips} of 3 mastery beads` : `掌握度 ${filledPips}/3`}
+                        aria-hidden={visual === "unknown" || undefined}
+                        aria-label={
+                          visual === "unknown"
+                            ? undefined
+                            : isEn
+                              ? `${filledPips} of 3 mastery beads`
+                              : `掌握度 ${filledPips}/3`
+                        }
                       >
                         {[0, 1, 2].map((pipIdx) => (
                           <span
