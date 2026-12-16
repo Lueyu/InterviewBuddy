@@ -786,6 +786,14 @@ test("B-04: CommandPalette empty results + Enter is a strict no-op, ArrowDown/Up
 /* 4. IB-34: Control Border Contrast >= 3:1 (Light & Dark) + CSS checks       */
 /* -------------------------------------------------------------------------- */
 
+test("library back link keeps its full touch target above the following heading", async () => {
+  const css = await readFile(LIBRARY_CSS_PATH, "utf8");
+  const touch = extractThemeBlock(css, "@media (pointer: coarse), (max-width: 768px)");
+  const back = extractThemeBlock(touch, ".interview-app .ial-page .ial-back");
+  assert.match(back, /position:\s*relative\s*;/);
+  assert.match(touch, /:is\(\.ial-back,[^{]+\{[^}]*min-height:\s*44px\s*;/);
+});
+
 test("IB-34: tokens-v4.css --cp-border-control meets >= 3.0 WCAG contrast in Light & Dark and library search input has focus ring", async () => {
   const [tokensCss, libraryCss, interviewCss] = await Promise.all([
     readFile(TOKENS_CSS_PATH, "utf8"),
