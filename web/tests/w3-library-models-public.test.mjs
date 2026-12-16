@@ -814,6 +814,14 @@ test("IB-36: PluginsAndEdgeCenter explains frozen controls and reports clipboard
   });
   await flush();
   trackView(t, desktopView);
+  const template = desktopView.root.findByProps({ "data-testid": "tier-b-pack-panel" });
+  assert.match(collectText(template), /模板预览/);
+  assert.doesNotMatch(collectText(template), /当前使用/);
+  assert.doesNotMatch(collectText(desktopView.toJSON()), /30 秒模型向导/);
+  const modelCard = desktopView.root.findByProps({ "data-testid": "openai-byok-quick-card" });
+  assert.equal(modelCard.findAllByType("a").length, 1);
+  assert.equal(modelCard.findByType("a").props.href, "/settings?tab=models");
+  assert.match(collectText(modelCard), /发给应用后端/);
 
   assert.match(
     collectText(desktopView.root.findByProps({ "data-testid": "nl-skill-frozen-reason" })),

@@ -1090,7 +1090,7 @@ export default function Composer({
                   )
                 : label(
                     "输入项目细节、粘贴目标 JD，或直接开口讲思路…",
-                    "Share project details, paste a target JD, or hold to speak…",
+                    "Share project details, paste a target JD, or tap to speak…",
                   ))
           }
         />

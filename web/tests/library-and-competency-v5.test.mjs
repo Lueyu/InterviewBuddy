@@ -321,6 +321,10 @@ test("Library home displays 6 orthogonal modules (2x3), keeps mini podcast bar, 
   assert.match(homeText, /评测历史/);
   assert.match(homeText, /继续通勤播客/);
   assert.match(homeText, /导入面经/);
+  const assessment = view.root.findByProps({ "data-testid": "library-due-retest-card" });
+  assert.equal(assessment.findByType("a").props.href, "/exam");
+  assert.match(collectText(assessment), /组卷/);
+  assert.doesNotMatch(homeText, /1 分钟复测|今日待复测|零落盘|四态/);
   // Memory count excludes short_term WorkingFocus (2 durable memories, not 3)
   const memoryCard = view.root.find(
     (node) => node.type === "a" && node.props?.["data-testid"] === "library-card-memory",
@@ -663,6 +667,8 @@ test("Projects removes manual ProjectForm modal and supports URL scan, ephemeral
 
   const view = await mountView(t, h(Projects), { route: "/library/projects" });
   const text = collectText(view.toJSON());
+  const search = view.root.findByProps({ "aria-label": "搜索项目名、技术栈或摘要" });
+  assert.equal(search.props.placeholder, "搜项目或技术栈");
 
   // Zero manual creation modal
   assert.doesNotMatch(text, /新增项目/);
@@ -828,6 +834,8 @@ test("InterviewNotes supports non-blocking async import, renders AI rationale + 
 
   const view = await mountView(t, h(InterviewNotes), { route: "/library/notes" });
   const initialOut = JSON.stringify(view.toJSON());
+  const search = view.root.findByProps({ "aria-label": "搜索真题、公司、关联项目或 AI 理由" });
+  assert.equal(search.props.placeholder, "搜题目、公司或项目");
 
   // Old manual batch approval queue is completely gone
   assert.doesNotMatch(initialOut, /审核入库/);

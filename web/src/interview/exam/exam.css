@@ -8,7 +8,7 @@
 }
 
 .interview-app .ia-exam-workspace {
-  min-height: 100dvh;
+  min-height: calc(100dvh - var(--ia-topbar-height, 0px) - var(--cp-demo-offset, 0px));
   background: var(--cp-bg-canvas);
 }
 

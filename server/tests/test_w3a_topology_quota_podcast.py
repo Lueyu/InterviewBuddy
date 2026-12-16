@@ -83,6 +83,82 @@ def test_profile_defaults_cloud_vs_self_hosted(monkeypatch: pytest.MonkeyPatch) 
 
 
 @pytest.mark.asyncio
+async def test_archive_keeps_visible_history_order_and_skips_live_and_hidden_threads(
+    db_session, test_workspace,
+) -> None:
+    from app.platform.runtime.storage_quota import archive_excess_sessions
+
+    base = datetime.now(timezone.utc) - timedelta(days=3)
+    rows = [
+        StudySession(
+            workspace_id=test_workspace.id,
+            title=title,
+            updated_at=base + timedelta(hours=i),
+            hidden_at=base if title == "hidden" else None,
+        )
+        for i, title in enumerate(("old", "generating", "recent", "hidden"))
+    ]
+    db_session.add_all(rows)
+    await db_session.flush()
+    for row in rows:
+        db_session.add(StudyMessage(
+            session_id=row.id, role="assistant", request_id=str(uuid4()), action="explain",
+            content="测试原文", status="generating" if row.title == "generating" else "completed",
+        ))
+    await db_session.commit()
+
+    first = await archive_excess_sessions(db_session, test_workspace.id, keep_recent_sessions=1)
+    await db_session.commit()
+    assert first.deleted_messages_count == first.archived_sessions_count == 1
+    assert first.freed_bytes == len("测试原文".encode())
+    await db_session.refresh(rows[0])
+    assert rows[0].updated_at == base
+    assert rows[0].context["archived_message_count"] == 1
+
+    again = await archive_excess_sessions(db_session, test_workspace.id, keep_recent_sessions=1)
+    assert again.deleted_messages_count == again.archived_sessions_count == 0
+    assert again.preserved_summaries_count == 1
+    remaining = await db_session.scalars(
+        select(StudyMessage.session_id).where(StudyMessage.session_id.in_([r.id for r in rows]))
+    )
+    assert set(remaining) == {r.id for r in rows[1:]}
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("reply_status", ["generating", "completed"])
+async def test_archive_does_not_wait_for_locked_reply_or_archive_half_a_turn(
+    db_session, test_workspace, reply_status,
+) -> None:
+    from sqlalchemy.ext.asyncio import async_sessionmaker
+    from app.platform.runtime.storage_quota import archive_excess_sessions
+
+    row = StudySession(workspace_id=test_workspace.id, title="busy")
+    db_session.add(row)
+    await db_session.flush()
+    messages = [
+        StudyMessage(session_id=row.id, role=role, request_id="turn", action="explain", content=role, status=status)
+        for role, status in [("user", "completed"), ("assistant", reply_status)]
+    ]
+    db_session.add_all(messages)
+    await db_session.commit()
+
+    factory = async_sessionmaker(db_session.bind, expire_on_commit=False)
+    async with factory() as finalizer:
+        # The reply writer locks this message before updating its parent session.
+        await finalizer.execute(select(StudyMessage.id).where(StudyMessage.id == messages[1].id).with_for_update())
+        await db_session.execute(text("SET LOCAL lock_timeout = '800ms'"))
+        result = await archive_excess_sessions(db_session, test_workspace.id, keep_recent_sessions=0)
+        assert result.deleted_messages_count == result.archived_sessions_count == 0
+        await db_session.commit()
+        await finalizer.execute(select(StudySession.id).where(StudySession.id == row.id).with_for_update(nowait=True))
+    await db_session.refresh(row)
+    assert not row.context.get("archived_message_count")
+    assert await db_session.scalar(
+        select(func.count(StudyMessage.id)).where(StudyMessage.session_id == row.id)
+    ) == 2
+
+
+
+@pytest.mark.asyncio
 async def test_spend_fuse_daily_cny_and_plan_b_relay_cap(db_session, test_workspace, monkeypatch: pytest.MonkeyPatch) -> None:
     from app.platform.runtime.spend_fuse import (
         CHINA_TZ,
@@ -414,6 +490,8 @@ async def test_storage_quota_breakdown_archive_and_knowledge_413(
     assert arch.freed_bytes >= 8000
 
     await db_session.refresh(old_sess)
+    repeated = await archive_excess_sessions(db_session, test_workspace.id, keep_recent_sessions=1)
+    assert repeated.deleted_messages_count == 0
     assert old_sess.context.get("archived_summary")
     assert old_sess.context.get("messages_archived_at")
     assert (

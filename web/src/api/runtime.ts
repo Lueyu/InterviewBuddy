@@ -65,8 +65,9 @@ export const runtimeApi = {
     api.get<RuntimeCapabilitiesPayload>('/runtime/capabilities', signal),
   storageQuota: (signal?: AbortSignal) =>
     api.get<StorageQuotaPayload>('/runtime/storage-quota', signal),
-  archiveSessions: (keepRecentCount = 2) =>
+  archiveSessions: (keepRecentSessions: number) =>
     api.post<ArchiveSessionsPayload>('/runtime/storage-quota/archive-sessions', {
-      keep_recent_count: keepRecentCount,
+      keep_recent_sessions: keepRecentSessions,
+      keep_recent_messages_per_session: 0,
     }),
 };

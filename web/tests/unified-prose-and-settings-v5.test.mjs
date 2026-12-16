@@ -367,7 +367,8 @@ test("InterviewSettings v5 renders 4-tab left secondary navigation synced to ?ta
 
     // 2. Verify Models tab renders guided local-BYOK setup (zero CNY billing clutter)
     const modelsText = textContent(view.toJSON());
-    assert.match(modelsText, /30 秒配好你的 AI 模型/);
+    assert.match(modelsText, /连接你的 AI 模型/);
+    assert.doesNotMatch(modelsText, /30 秒配好/);
     assert.match(modelsText, /本机守护进程 Keychain/);
     assert.match(modelsText, /浏览器保存的密钥会随相关请求发给应用后端/);
     assert.doesNotMatch(modelsText, /零计费门槛|密钥仅留在你的本机/);
@@ -381,6 +382,11 @@ test("InterviewSettings v5 renders 4-tab left secondary navigation synced to ?ta
     await act(async () => {
       view.root.findByProps({ "data-testid": "preset-chip-deepseek" }).props.onClick();
     });
+    const selected = view.root.findByProps({ "data-testid": "local-byok-model-select" });
+    const option = selected.findAllByType("option").find((item) => item.props.value === selected.props.value);
+    assert.ok(option);
+    assert.equal(textContent(option), "DeepSeek Chat (V3)");
+    assert.match(textContent(view.root.findByProps({ htmlFor: "lms-model-input" })), /deepseek-chat/);
     await act(async () => {
       view.root.findByProps({ "data-testid": "local-byok-key-input" }).props.onChange({
         target: { value: "sk-local-v5-test" },

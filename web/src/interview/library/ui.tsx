@@ -10,6 +10,7 @@ import {
 import { queryKeys } from "../../query/keys";
 import { ErrorNotice, type ErrorLike } from "../kit/ErrorNotice";
 import { UnifiedProse } from "../kit/UnifiedProse";
+import { Icon as AppIcon } from "../kit/Icon";
 import arrow from "./assets/arrow.svg";
 import bookmark from "./assets/bookmark.svg";
 import chart from "./assets/chart.svg";
@@ -136,17 +137,20 @@ export function Search({
   value,
   onChange,
   placeholder = "搜索",
+  label = placeholder,
 }: {
   value: string;
   onChange: (value: string) => void;
   placeholder?: string;
+  label?: string;
 }) {
   return (
     <label className="ial-search">
-      <Icon name="filter" />
+      <AppIcon name="search" size={16} className="ial-icon" />
       <input
         type="search"
-        aria-label={placeholder}
+        aria-label={label}
+        title={label}
         placeholder={placeholder}
         value={value}
         onChange={(event) => onChange(event.target.value)}

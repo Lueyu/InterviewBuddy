@@ -625,7 +625,7 @@ export function Projects({
 
       <section className="ial-panel">
         <div className="ial-toolbar">
-          <Search value={query} onChange={setQuery} placeholder="搜索项目名、技术栈或摘要" />
+          <Search value={query} onChange={setQuery} placeholder="搜项目或技术栈" label="搜索项目名、技术栈或摘要" />
           <select
             aria-label="项目排序"
             value={sort}

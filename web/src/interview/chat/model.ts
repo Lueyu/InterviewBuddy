@@ -794,6 +794,7 @@ export interface Session {
   grill_state?: GrillSessionState | null;
   conditional_workflow?: (MockConditionalState | ProjectSubagentState) | null;
   context: {
+    archived_message_count?: number;
     interview_workflow?: WorkflowRun;
     project_subagent_state?: ProjectSubagentState;
     interview_import?: ImportStagingState;

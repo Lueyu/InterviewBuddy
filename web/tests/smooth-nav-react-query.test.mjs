@@ -18,6 +18,8 @@ import { prefetchRoute, scheduleWorkspaceWarmup } from "../src/query/prefetch.ts
 import { EdgeStatusCapsule } from "../src/interview/layout/EdgeStatusCapsule.tsx";
 import { DevicesPanel } from "../src/interview/settings/DevicesPanel.tsx";
 import { TwinProfile } from "../src/interview/settings/TwinProfile.tsx";
+import { StorageQuotaCard } from "../src/interview/settings/StorageQuotaCard.tsx";
+import { useConversation } from "../src/interview/chat/useConversation.ts";
 import { PlanCard } from "../src/interview/chat/DataCards.tsx";
 import Library from "../src/interview/library/Library.tsx";
 
@@ -89,6 +91,58 @@ async function flush() {
     await Promise.resolve();
   }
 }
+
+test("an archive receipt clears an already reopened chat and rejects a late pre-archive read", async (t) => {
+  let view;
+  const client = createAppQueryClient();
+  t.after(async () => { await act(async () => view?.unmount()); client.clear(); });
+  setupBrowserEnv(t);
+  const quota = { quota_bytes: 10000, used_bytes: 246, usage_pct: 2.46, exceeded: false };
+  const key = queryKeys.chatSession(17);
+  const old = { id: 17, context: {}, messages: [{ id: 43, content: "raw message" }] };
+  const fresh = { ...old, context: { archived_message_count: 1 }, messages: [] };
+  client.setQueryData(key, old);
+  client.setQueryData(queryKeys.storageQuota(), quota);
+
+  const archive = Promise.withResolvers();
+  const late = Promise.withResolvers();
+  const reread = Promise.withResolvers();
+  const post = t.mock.method(runtimeApi, "archiveSessions", () => archive.promise);
+  let readCount = 0;
+  const read = t.mock.method(api, "get", (path) => {
+    assert.equal(path, "/study/sessions/17");
+    return ++readCount === 1 ? late.promise : reread.promise;
+  });
+
+  let active;
+  function Conversation() {
+    active = useConversation(17);
+    return h("p", null, active.messages[0]?.content ?? "");
+  }
+  const page = (child) => h(AppQueryProvider, { scopeKey: "archive", client }, child);
+  await act(async () => { view = create(page(h(StorageQuotaCard))); });
+  await act(async () => { view.root.findByProps({ "data-testid": "archive-older-chats" }).props.onClick(); });
+  await act(async () => { view.root.findByProps({ role: "dialog" }).findAllByType("button").at(-1).props.onClick(); });
+  assert.equal(post.mock.callCount(), 1);
+  await act(async () => { view.update(page(h(Conversation))); });
+  assert.equal(collectText(view.toJSON()), "raw message");
+  assert.equal(read.mock.callCount(), 0);
+
+  let oldRead;
+  await act(async () => { oldRead = active.refresh(); });
+  assert.equal(read.mock.callCount(), 1);
+  await act(async () => {
+    archive.resolve({ deleted_messages_count: 1, archived_sessions_count: 1, quota });
+    await flush();
+  });
+  assert.equal(collectText(view.toJSON()), "");
+  assert.equal(read.mock.callCount(), 2);
+  await act(async () => { reread.resolve(fresh); await flush(); });
+  assert.deepEqual(active.session, fresh);
+  await act(async () => { late.resolve(old); await oldRead; });
+  assert.deepEqual(active.session, fresh);
+  assert.deepEqual(client.getQueryData(key), fresh);
+});
 
 test("AppQueryProvider deduplicates simultaneous /devices requests across EdgeStatusCapsule and DevicesPanel", async (t) => {
   setupBrowserEnv(t);
@@ -466,8 +520,10 @@ test("prefetchRoute enforces standard vs owner isolation and InterviewShell keep
 });
 
 test("today's plan distinguishes saved tasks from course suggestions, goals and sprint blocks", async (t) => {
-  setupBrowserEnv(t);
   const client = createAppQueryClient();
+  let tree;
+  t.after(async () => { await act(async () => tree?.unmount()); client.clear(); });
+  setupBrowserEnv(t);
   const practice = [];
   const today = "2026-10-03";
   const item = (key, source, task_id = null, status = "scheduled") =>
@@ -476,12 +532,10 @@ test("today's plan distinguishes saved tasks from course suggestions, goals and 
   t.mock.method(api, "get", async () => ({
     today, days: [{ date: today, items }, { date: "2026-10-04", items: [item("明日复测", "retest", 4)] }],
   }));
-  let tree;
   await act(async () => {
     tree = create(h(MemoryRouter, null, h(AppQueryProvider, { scopeKey: "learner", client },
       h(PlanCard, { practice: (title) => practice.push(title) }))));
   });
-  t.after(async () => { await act(async () => tree.unmount()); client.clear(); });
   const rendered = async () => {
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
     return collectText(tree.toJSON());
