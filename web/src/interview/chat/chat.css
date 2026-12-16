@@ -2151,6 +2151,23 @@
   padding: 12px 14px 10px;
 }
 
+@media (min-width: 769px) and (max-height: 520px) and (pointer: fine) {
+  .ia-chat .ia-chat-composer--minimal,
+  .ia-chat .ia-chat-main[data-minimal-empty="true"] .ia-chat-composer {
+    padding-block: 4px 8px;
+  }
+
+  .ia-chat .ia-chat-composer--minimal .ia-chat-composer-box {
+    gap: 3px;
+    padding: 6px 12px;
+  }
+
+  .ia-chat .ia-chat-composer .ia-chat-composer-box[data-airy-empty="true"] textarea.ia-composer-input {
+    min-height: 32px;
+    max-height: min(96px, 28dvh);
+  }
+}
+
 .ia-chat-composer--minimal .ia-composer-minimal-bar {
   border-top: 0;
   padding-top: 2px;

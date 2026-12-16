@@ -260,6 +260,28 @@
 .cp-prose .cp-prose-code-copy {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  border-radius: var(--cp-radius-full);
+  background: transparent;
+  cursor: pointer;
+}
+
+@media (max-width: 768px), (pointer: coarse) {
+  .cp-prose .cp-prose-code-head {
+    padding-block: 0;
+  }
+
+  .cp-prose .cp-prose-code-copy {
+    min-height: 44px;
+    min-width: 44px;
+  }
+}
+
+.cp-prose .cp-prose-code-pill {
+  display: inline-flex;
+  align-items: center;
   gap: 5px;
   padding: 3px 9px;
   border-radius: var(--cp-radius-full);
@@ -277,13 +299,13 @@
     color var(--cp-dur-fast) var(--cp-ease-out);
 }
 
-.cp-prose .cp-prose-code-copy:hover {
+.cp-prose .cp-prose-code-copy:hover .cp-prose-code-pill {
   background: var(--cp-bg-elevated);
   border-color: var(--cp-border-default);
   color: var(--cp-text-primary);
 }
 
-.cp-prose .cp-prose-code-copy.is-copied {
+.cp-prose .cp-prose-code-copy.is-copied .cp-prose-code-pill {
   background: var(--cp-status-pass-bg);
   border-color: var(--cp-status-pass-border);
   color: var(--cp-status-pass-fg);

@@ -706,141 +706,143 @@ function InterviewShellInner() {
           </button>
         </div>
 
-        <Link
-          className="ia-new"
-          to="/chat?new=1"
-          title={label("新对话", "New conversation")}
-          aria-label={label("新对话", "New conversation")}
-        >
-          <Icon name="plus" size={17} />
-          {!railCollapsed && <span>{label("新对话", "New conversation")}</span>}
-        </Link>
+        <div className="ia-rail-scroll">
+          <Link
+            className="ia-new"
+            to="/chat?new=1"
+            title={label("新对话", "New conversation")}
+            aria-label={label("新对话", "New conversation")}
+          >
+            <Icon name="plus" size={17} />
+            {!railCollapsed && <span>{label("新对话", "New conversation")}</span>}
+          </Link>
 
-        {renderNav("ia-nav", { collapsed: railCollapsed, tourId: "sidebar-nav" })}
+          {renderNav("ia-nav", { collapsed: railCollapsed, tourId: "sidebar-nav" })}
 
-        {railCollapsed && (
-          <FeedbackDialog
-            key={`${workspace}-collapsed`}
-            triggerClassName="ia-rail-feedback"
-            triggerLabelClassName="ib-v32-sr-only"
-            triggerTestId="shell-global-feedback-trigger"
-            send={sendLocalFeedback}
-          />
-        )}
+          {railCollapsed && (
+            <FeedbackDialog
+              key={`${workspace}-collapsed`}
+              triggerClassName="ia-rail-feedback"
+              triggerLabelClassName="ib-v32-sr-only"
+              triggerTestId="shell-global-feedback-trigger"
+              send={sendLocalFeedback}
+            />
+          )}
 
-        {!railCollapsed && (
-          <div className="ia-rail-activity">
-            <section className="ia-recent" aria-label={label("最近对话", "Recent conversations")}>
-              <h2>{label("最近对话", "Recent conversations")}</h2>
-              {recent.length === 0 && (
-                <p>{label("保存的对话会显示在这里", "Saved conversations appear here")}</p>
-              )}
-              {recent.map((item) => (
-                <NavLink
-                  end
-                  key={item.id}
-                  to={"/chat/" + item.id}
-                  title={item.title}
-                  onMouseEnter={() => handlePrefetchRoute("/chat/" + item.id)}
-                  onFocus={() => handlePrefetchRoute("/chat/" + item.id)}
-                >
-                  <Icon name="chat" size={14} />
-                  <span>{item.title}</span>
-                </NavLink>
-              ))}
-            </section>
-            <GettingStartedChecklist />
-          </div>
-        )}
-
-        {!railCollapsed && (
-          <div className="ib-v32-rail-craft-foot" data-testid="rail-active-pack-card">
-            <SidebarPaperPlaneWatermark />
-            <div className="cp-pack-switcher ib-v32-rail-pack-switcher" ref={packSwitcherRef}>
-              <button
-                type="button"
-                className={`ib-v32-rail-pack-pill${packMenuOpen ? " is-open" : ""}`}
-                data-testid="shell-pack-switcher"
-                aria-expanded={packMenuOpen}
-                aria-haspopup="menu"
-                aria-label={label("切换行业能力包", "Switch domain pack")}
-                title={label("切换行业能力包", "Switch Domain Pack")}
-                disabled={switchingPack}
-                onClick={() => setPackMenuOpen((open) => !open)}
-              >
-                <span className="ib-v32-rail-pack-label">
-                  {activePack.id === "ai-engineering"
-                    ? label("AI 工程包", "AI Engineering")
-                    : activePack.id === "management-consulting" ||
-                        activePack.industry_key === "management_consulting"
-                      ? label("管理咨询包", "Management Consulting")
-                      : english
-                        ? activePack.en_name || activePack.name
-                        : activePack.zh_name || activePack.name}
-                </span>
-                <span className="ib-v32-rail-pack-caret" aria-hidden="true">
-                  ▾
-                </span>
-              </button>
-              {packMenuOpen && (
-                <div
-                  className="cp-pack-menu ib-v32-rail-pack-menu"
-                  role="menu"
-                  data-testid="shell-pack-menu"
-                  aria-label={label("可用行业能力包", "Available domain packs")}
-                >
-                  {packCatalog.packs
-                    .filter(
-                      (pack) =>
-                        pack.id === "ai-engineering" ||
-                        pack.id === activePack.id,
-                    )
-                    .map((pack) => {
-                      const selected = pack.id === activePack.id;
-                      const capTag = pack.ui_capabilities.case_exhibit
-                        ? label("案例推演 · 图表分析", "Case · Exhibit Analysis")
-                        : label("代码实证 · 本地插件", "Code Proof · Local Plugins");
-                      return (
-                        <button
-                          key={pack.id}
-                          type="button"
-                          role="menuitemradio"
-                          aria-checked={selected}
-                          disabled={switchingPack || pack.id !== "ai-engineering"}
-                          data-testid={`shell-pack-option-${pack.id}`}
-                          className={`cp-pack-menu-item${selected ? " is-selected" : ""}`}
-                          onClick={() => void handleSelectPack(pack)}
-                        >
-                          <div className="cp-pack-menu-title">
-                            <strong>
-                              {english ? pack.en_name || pack.name : pack.zh_name || pack.name}
-                            </strong>
-                            {selected && <Icon name="check" size={13} />}
-                          </div>
-                          <small>{capTag}</small>
-                        </button>
-                      );
-                    })}
-                </div>
-              )}
+          {!railCollapsed && (
+            <div className="ia-rail-activity">
+              <section className="ia-recent" aria-label={label("最近对话", "Recent conversations")}>
+                <h2>{label("最近对话", "Recent conversations")}</h2>
+                {recent.length === 0 && (
+                  <p>{label("保存的对话会显示在这里", "Saved conversations appear here")}</p>
+                )}
+                {recent.map((item) => (
+                  <NavLink
+                    end
+                    key={item.id}
+                    to={"/chat/" + item.id}
+                    title={item.title}
+                    onMouseEnter={() => handlePrefetchRoute("/chat/" + item.id)}
+                    onFocus={() => handlePrefetchRoute("/chat/" + item.id)}
+                  >
+                    <Icon name="chat" size={14} />
+                    <span>{item.title}</span>
+                  </NavLink>
+                ))}
+              </section>
+              <GettingStartedChecklist />
             </div>
-            <div className="ib-v5-rail-links">
-              <Link to="/docs" className="ib-v5-rail-link" data-testid="rail-docs-link">
-                {label("架构文档", "Docs")}
-              </Link>
-              <Link to="/welcome" className="ib-v5-rail-link" data-testid="rail-welcome-link">
-                {label("产品首页", "Home")}
-              </Link>
-              <FeedbackDialog
-                key={workspace}
-                triggerClassName="ib-v5-rail-link ib-v32-rail-feedback-btn"
-                triggerLabelClassName="ib-v32-rail-feedback-label"
-                triggerTestId="shell-global-feedback-trigger"
-                send={sendLocalFeedback}
-              />
+          )}
+
+          {!railCollapsed && (
+            <div className="ib-v32-rail-craft-foot" data-testid="rail-active-pack-card">
+              <SidebarPaperPlaneWatermark />
+              <div className="cp-pack-switcher ib-v32-rail-pack-switcher" ref={packSwitcherRef}>
+                <button
+                  type="button"
+                  className={`ib-v32-rail-pack-pill${packMenuOpen ? " is-open" : ""}`}
+                  data-testid="shell-pack-switcher"
+                  aria-expanded={packMenuOpen}
+                  aria-haspopup="menu"
+                  aria-label={label("切换行业能力包", "Switch domain pack")}
+                  title={label("切换行业能力包", "Switch Domain Pack")}
+                  disabled={switchingPack}
+                  onClick={() => setPackMenuOpen((open) => !open)}
+                >
+                  <span className="ib-v32-rail-pack-label">
+                    {activePack.id === "ai-engineering"
+                      ? label("AI 工程包", "AI Engineering")
+                      : activePack.id === "management-consulting" ||
+                          activePack.industry_key === "management_consulting"
+                        ? label("管理咨询包", "Management Consulting")
+                        : english
+                          ? activePack.en_name || activePack.name
+                          : activePack.zh_name || activePack.name}
+                  </span>
+                  <span className="ib-v32-rail-pack-caret" aria-hidden="true">
+                    ▾
+                  </span>
+                </button>
+                {packMenuOpen && (
+                  <div
+                    className="cp-pack-menu ib-v32-rail-pack-menu"
+                    role="menu"
+                    data-testid="shell-pack-menu"
+                    aria-label={label("可用行业能力包", "Available domain packs")}
+                  >
+                    {packCatalog.packs
+                      .filter(
+                        (pack) =>
+                          pack.id === "ai-engineering" ||
+                          pack.id === activePack.id,
+                      )
+                      .map((pack) => {
+                        const selected = pack.id === activePack.id;
+                        const capTag = pack.ui_capabilities.case_exhibit
+                          ? label("案例推演 · 图表分析", "Case · Exhibit Analysis")
+                          : label("代码实证 · 本地插件", "Code Proof · Local Plugins");
+                        return (
+                          <button
+                            key={pack.id}
+                            type="button"
+                            role="menuitemradio"
+                            aria-checked={selected}
+                            disabled={switchingPack || pack.id !== "ai-engineering"}
+                            data-testid={`shell-pack-option-${pack.id}`}
+                            className={`cp-pack-menu-item${selected ? " is-selected" : ""}`}
+                            onClick={() => void handleSelectPack(pack)}
+                          >
+                            <div className="cp-pack-menu-title">
+                              <strong>
+                                {english ? pack.en_name || pack.name : pack.zh_name || pack.name}
+                              </strong>
+                              {selected && <Icon name="check" size={13} />}
+                            </div>
+                            <small>{capTag}</small>
+                          </button>
+                        );
+                      })}
+                  </div>
+                )}
+              </div>
+              <div className="ib-v5-rail-links">
+                <Link to="/docs" className="ib-v5-rail-link" data-testid="rail-docs-link">
+                  {label("架构文档", "Docs")}
+                </Link>
+                <Link to="/welcome" className="ib-v5-rail-link" data-testid="rail-welcome-link">
+                  {label("产品首页", "Home")}
+                </Link>
+                <FeedbackDialog
+                  key={workspace}
+                  triggerClassName="ib-v5-rail-link ib-v32-rail-feedback-btn"
+                  triggerLabelClassName="ib-v32-rail-feedback-label"
+                  triggerTestId="shell-global-feedback-trigger"
+                  send={sendLocalFeedback}
+                />
+              </div>
             </div>
-          </div>
-        )}
+          )}
+        </div>
 
         <div className="ia-account">
           {isOwner && (

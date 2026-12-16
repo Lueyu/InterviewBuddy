@@ -82,9 +82,13 @@ test("a short viewport after rotation is not a keyboard, and the keyboard releas
 });
 
 test("mobile shell and workspace styles match the same phone and landscape query as React", () => {
-  for (const file of ["interview", "mobile/mobile-native", "chat/chat", "exam/exam", "library/library", "styles/editorial-v5"]) {
+  for (const file of [
+    "interview", "mobile/mobile-native", "chat/chat", "exam/exam", "library/library", "styles/editorial-v5",
+    "library/knowledge", "tasks/tasks", "../public/public", "../podcasts/podcasts", "../components/observability/genaiSpanTree",
+  ]) {
     const css = readFileSync(new URL("../src/interview/" + file + ".css", import.meta.url), "utf8");
     assert.ok(css.includes("@media " + MOBILE_VIEWPORT_QUERY + " {"), file);
+    assert.ok(!css.includes("@media (max-width: 768px) {"), file + " must also adapt after phone rotation");
   }
   assert.match(MOBILE_VIEWPORT_QUERY, /pointer: coarse/);
   assert.match(MOBILE_VIEWPORT_QUERY, /max-height:/);
