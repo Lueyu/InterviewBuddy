@@ -84,7 +84,13 @@ async def run_bounded_react_loop(
         registry = {k: v for k, v in registry.items() if k in allowed_tool_names}
     runtime_max_visual_blocks, visual_validator = get_visual_tools_runtime()
     max_visual_blocks = min(runtime_max_visual_blocks, max(0, int(budget.max_visual_blocks_per_turn)))
-    masker = ObservationMasker(keep_recent_rounds=1, fold_threshold_chars=360, preview_chars=140)
+    masker = ObservationMasker(
+        keep_recent_rounds=1,
+        fold_threshold_chars=360,
+        preview_chars=140,
+        min_total_obs_chars=8_000,
+        never_mask_tools=frozenset({"load_skill"}),
+    )
     effective_tool_executor = tool_executor or execute_single_agent_tool
 
     working_messages: list[dict[str, Any]] = [dict(m) for m in base_messages]
