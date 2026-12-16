@@ -37,9 +37,17 @@ const ENUM_MAP_ZH: Record<string, string> = {
   hedge_language: "模糊口头禅",
   missing_quant_metrics: "缺少量化实测指标",
   no_top_down_conclusion: "缺少结论先行",
-  workspace: "Workspace 项目内免问",
-  ask: "Ask 每次跨端询问",
-  global: "Global 本机授权目录",
+  workspace: "已授权项目内免问",
+  ask: "每次询问",
+  global: "本机授权目录",
+  codekit: "代码分析",
+  git: "Git",
+  wss: "实时连接",
+  heterogeneous_docs: "多格式文档",
+  local_llm_proxy: "本机模型代理",
+  local_plugins: "本机插件",
+  readonly_exec: "只读命令",
+  source_disclosure_v1: "仓库授权控制",
 };
 
 const ENUM_MAP_EN: Record<string, string> = {
@@ -78,6 +86,14 @@ const ENUM_MAP_EN: Record<string, string> = {
   missing_quant_metrics: "Missing Quant Metrics",
   no_top_down_conclusion: "Missing Top-Down Lead",
   workspace: "Workspace Auto-Allow",
+  codekit: "Code analysis",
+  git: "Git",
+  wss: "Live connection",
+  heterogeneous_docs: "Document parsing",
+  local_llm_proxy: "Local model proxy",
+  local_plugins: "Local plugins",
+  readonly_exec: "Read-only commands",
+  source_disclosure_v1: "Repository permissions",
   ask: "Ask Cross-Device",
   global: "Global Authorized",
 };
@@ -431,6 +447,7 @@ export function DegradedNoLlmBanner({
   const isDegraded = generationMode === "degraded_no_llm" || degraded === true;
   if (!isDegraded) return null;
 
+  const needsSetup = degradedReason === "NO_ACTIVE_LLM_CREDENTIALS";
   const reasonNote =
     degradedReason === "LLM_UPSTREAM_UNAVAILABLE"
       ? english
@@ -441,24 +458,20 @@ export function DegradedNoLlmBanner({
         : degradedReason && degradedReason !== "NO_ACTIVE_LLM_CREDENTIALS"
           ? english ? "Generation was not completed. Source records remain available." : "本次生成未完成，原始记录仍可查看。"
           : english
-        ? "No active LLM API credentials configured in this workspace."
-        : "当前未配置可用模型凭据，尚未生成分析或审计结论。可前往模型设置配置。";
+        ? "Connect a model to generate analyses from your records."
+        : "连接模型后才能生成分析。已有资料仍可查看。";
 
-  const linkText = english ? "Configure OpenAI BYOK →" : "配置 OpenAI 兼容 BYOK →";
+  const linkText = english ? "Model settings →" : "模型设置 →";
 
   return (
     <aside className="ib-v5-degraded-banner" role="status" data-testid={testId}>
       <div className="ib-v5-degraded-copy">
         <span className="ib-v5-degraded-tag">
-          {english
-            ? "GENERATION NOT COMPLETED"
-            : "本次生成未完成"}
+          {needsSetup
+            ? english ? "No model configured" : "尚未配置模型"
+            : english ? "Generation incomplete" : "本次生成未完成"}
         </span>
-        <span>
-          {english
-            ? `${reasonNote} Configure an OpenAI-compatible BYOK endpoint to unlock real LLM reasoning.`
-            : reasonNote}
-        </span>
+        <span>{reasonNote}</span>
       </div>
       {inRouter ? (
         <Link

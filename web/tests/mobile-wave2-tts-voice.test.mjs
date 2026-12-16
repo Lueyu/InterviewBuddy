@@ -182,6 +182,9 @@ test("VoiceCallPod renders living acoustic orb, minimal setup copy, and voice se
     assert.equal(setupLink.props.href, "/settings?tab=models&focus=tts");
 
     const fullText = textOf(view.toJSON());
+    assert.match(fullText, /打字/);
+    assert.match(fullText, /确认/);
+    assert.doesNotMatch(fullText, /真题实测|自动出深度报告/);
     assert.doesNotMatch(fullText, /录音由语音服务转写，文字用于生成追问/);
   } finally {
     if (view) await act(async () => view.unmount());

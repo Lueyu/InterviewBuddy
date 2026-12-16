@@ -51,10 +51,11 @@ def _with_lang_variants(raw_prompt: str, *, key_prefix: str = "") -> dict[str, s
 
 # 1. study_chat.system
 def _resolve_study_chat_prompts() -> dict[str, Any]:
+    from app.domains.study.interview_workflow import ROLE_INSTRUCTIONS
     from app.platform.i18n.core import message
     from app.domains.study.teaching_strategy import teaching_prompt
 
-    out: dict[str, Any] = {}
+    out: dict[str, Any] = {f"role:{role}": text for role, text in ROLE_INSTRUCTIONS.items()}
     for lang in LOCALES:
         cat = _generation_catalog(lang)
         for key, value in sorted(cat.items()):
@@ -330,7 +331,7 @@ def register_default_prompts(registry: PromptRegistry) -> PromptRegistry:
     specs = (
         PromptBundleSpec(
             bundle_id="study_chat.system",
-            bundle_version="study-chat-prompts-v4",
+            bundle_version="study-chat-prompts-v7",
             category="study_chat",
             description="Study chat system instructions, teaching strategies, and context contract.",
             eval_gates=("A4", "auto_quality"),
@@ -340,7 +341,7 @@ def register_default_prompts(registry: PromptRegistry) -> PromptRegistry:
         ),
         PromptBundleSpec(
             bundle_id="study_chat.visual_tools",
-            bundle_version="interviewbuddy-visual-tools-v4",
+            bundle_version="interviewbuddy-visual-tools-v5",
             category="tool_schema",
             description="11 declarative visual teaching tool OpenAI function schemas and guidance.",
             eval_gates=("auto_quality",),
@@ -349,7 +350,7 @@ def register_default_prompts(registry: PromptRegistry) -> PromptRegistry:
         ),
         PromptBundleSpec(
             bundle_id="study_chat.agent_tools",
-            bundle_version="interviewbuddy-agent-tools-v4",
+            bundle_version="interviewbuddy-agent-tools-v6",
             category="tool_schema",
             description="Study chat native tool suite combining visual cards and bounded ReAct workspace evidence tools.",
             eval_gates=("auto_quality",),
@@ -358,7 +359,7 @@ def register_default_prompts(registry: PromptRegistry) -> PromptRegistry:
         ),
         PromptBundleSpec(
             bundle_id="study_chat.intent_router",
-            bundle_version="interviewbuddy-intent-router-v1.1",
+            bundle_version="interviewbuddy-intent-router-v1.2",
             category="router",
             description="Three-tier hybrid intent router prompt, output schema, and shared frontend/backend rules.",
             eval_gates=("routing_b2_eval", "auto_quality"),
@@ -459,7 +460,7 @@ def register_default_prompts(registry: PromptRegistry) -> PromptRegistry:
         ),
         PromptBundleSpec(
             bundle_id="study_notes.summarize",
-            bundle_version="study-notes-prompts-v2",
+            bundle_version="study-notes-prompts-v3",
             category="study_notes",
             description="Study session note summarization and review card generation prompts.",
             eval_gates=(),

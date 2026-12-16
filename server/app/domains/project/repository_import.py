@@ -37,24 +37,37 @@ async def import_repository(session: AsyncSession, ctx: Any, ws: Workspace, args
                 "message": msg,
                 "suggestions": [
                     "在本地终端运行 `interviewbuddy daemon start` 后重试",
-                    "前往 `/plugins` 配对或检查本地设备连接状态",
+                    "前往 `/settings?tab=devices` 配对或检查本地设备连接状态",
                 ],
-                "ui_navigate": "/plugins",
+                "ui_navigate": "/settings?tab=devices",
             }
 
         live = hub.get_workspace_live_telemetry(ws.id)
         device_id = next((int(raw) for raw in live.get("online_device_ids", []) if str(raw).isdigit() and "repo_resolve_or_fetch_v2" in hub.get_device_telemetry(int(raw)).get("rpc_methods", [])), None)
         if device_id is None:
             return {"ok": False, "status": "error", "error_code": "LOCAL_REPOSITORY_CONSENT_REQUIRED", "message": "请在本机手动更新并重启守护进程以支持仓库范围授权；未向旧客户端发送拉取请求。", "source_ready": False}
+        allow_source = get_profile_defaults().can_transfer_source
+        scope = "source" if allow_source else "evidence_card"
         rpc_res = await hub.dispatch_rpc(
             workspace_id=ws.id,
             device_id=device_id,
             method="repo_resolve_or_fetch_v2",
-            params={"url": target_url, "branch": parsed.get("branch") or "", "name": args.name or "", "transfer_scope": "source" if get_profile_defaults().can_transfer_source else "evidence_card"},
+            params={"url": target_url, "branch": parsed.get("branch") or "", "name": args.name or "", "transfer_scope": scope},
             timeout_ms=150_000,
             _allow_auto_upgrade=False,
         )
         if not rpc_res.get("ok"):
+            if rpc_res.get("error_code") == "LOCAL_REPOSITORY_CONSENT_REQUIRED":
+                disclosure = "分析源码" if allow_source else "仅上传脱敏的项目摘要"
+                return {
+                    "ok": False, "status": "error", "error_code": "LOCAL_REPOSITORY_CONSENT_REQUIRED",
+                    "source_ready": False, "ui_navigate": "/settings?tab=devices",
+                    "message": (
+                        f"设备已连接，但此仓库尚未授权。若同意{disclosure}，请核对仓库地址，"
+                        f"用它替换 REPO_URL，在本机终端运行 interviewbuddy policy grant-repository REPO_URL "
+                        f"--scope {scope} --yes 后重试。"
+                    ),
+                }
             return {
                 "ok": False,
                 "status": "error",
@@ -65,11 +78,11 @@ async def import_repository(session: AsyncSession, ctx: Any, ws: Workspace, args
                     rpc_res.get("suggestions")
                     or ["检查本地 Git 凭据与仓库地址后重试", "在本地终端执行 `interviewbuddy daemon status` 检查状态"]
                 ),
-                "ui_navigate": str(rpc_res.get("ui_navigate") or "/plugins"),
+                "ui_navigate": str(rpc_res.get("ui_navigate") or "/settings?tab=devices"),
             }
 
         res_data = rpc_res.get("result") if isinstance(rpc_res.get("result"), dict) else {}
-        if not res_data or (not get_profile_defaults().can_transfer_source and (res_data.get("transfer_scope") != "evidence_card" or _has_source_body(res_data))):
+        if not res_data or (not allow_source and (res_data.get("transfer_scope") != "evidence_card" or _has_source_body(res_data))):
             return {"ok": False, "status": "error", "error_code": "EVIDENCE_CARD_REQUIRED", "message": "设备未返回允许传输的脱敏证据卡，未创建或替换项目。", "source_ready": False}
         if not str(res_data.get("commit_sha") or "").strip():
             return {"ok": False, "status": "error", "error_code": "SOURCE_REVISION_REQUIRED", "message": "设备未返回仓库版本，未创建或替换项目。", "source_ready": False}
@@ -113,6 +126,7 @@ async def import_repository(session: AsyncSession, ctx: Any, ws: Workspace, args
             "interview_probes": list(res_data.get("interview_probes") or []),
             "memories": list(res_data.get("memories") or []),
         }
+        created_ids: list[int] = []
         project, mems = await upsert_scanned_project_and_memories(
             session,
             ws,
@@ -124,6 +138,7 @@ async def import_repository(session: AsyncSession, ctx: Any, ws: Workspace, args
             name_override=args.name,
             project_id=getattr(ctx, "target_import_project_id", None),
             commit=False,
+            created_ids=created_ids,
         )
         proj_id = int(project.id)
         after_payload = {**serialize(project), "memories_count": len(mems)}
@@ -171,6 +186,7 @@ async def import_repository(session: AsyncSession, ctx: Any, ws: Workspace, args
             "project_id": proj_id,
             "repo_alias": repo_alias,
             "source_ready": True,
+            "source_transfer_allowed": allow_source,
             "source_origin": source_origin,
             "file_count": len(file_tree),
             "file_tree_sample": file_tree[:40],
@@ -178,7 +194,8 @@ async def import_repository(session: AsyncSession, ctx: Any, ws: Workspace, args
             "commit_sha": commit_sha,
             "summary": summary_text,
             "target_ref": f"project:{proj_id}",
-            "before": {"project_ids": [proj_id]},
+            "before": {"project_ids": created_ids},
+            "undo_supported": bool(created_ids),
             "after": after_payload,
             "client_effects": [{"type": "refresh_context"}],
         }

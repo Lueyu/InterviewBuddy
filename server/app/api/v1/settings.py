@@ -17,13 +17,12 @@ import re
 import time
 import uuid
 from datetime import datetime, timezone
-from decimal import Decimal
 from typing import Literal
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Request
 from fastapi.responses import Response
 from pydantic import BaseModel
-from sqlalchemy import and_, delete, func, or_, select, text, update
+from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import (
@@ -71,7 +70,7 @@ from app.ai.llm.endpoint_config import endpoint, resolve_llm_config
 from app.ai.llm.presets import detect_preset_id, normalize_base_url, serialize_presets
 from app.platform.auth.local_credentials import AuthenticatedPrincipal, tenant_workspace_ids
 from app.platform.security.outbound import validate_model_url
-from app.ai.llm.billing import BILLING_SETTING_KEY, CHINA, NANO_CNY, BillingOverride, BillingScope, billing_today_spent_cny, money, resolve_model_billing
+from app.ai.llm.billing import BILLING_SETTING_KEY, BillingOverride, BillingScope, money
 from app.platform.auth.secret_storage import open_setting, seal_setting
 from app.ai.harness.registry import get_harness_registry
 from app.ai.packs import industry_key_for_pack, pack_id_for_industry, resolve_pack_id_for_workspace
@@ -211,22 +210,6 @@ def _sync_workspace_pack_and_industry(
     resolved_pack = pack_id_for_industry(raw_ind, registry=packs_reg)
     require_new_pack(resolved_pack)
     return resolved_pack, raw_ind
-
-
-async def _allocate_slug(session: AsyncSession, name: str) -> str:
-    """由名称生成唯一 slug: ASCII 化 -> 截 48 -> 冲突或全中文时追加短随机后缀。"""
-    base = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")[:48]
-    if not base or base in {"personal", "demo"}:
-        return f"ws-{uuid.uuid4().hex[:8]}"
-    candidate = base
-    for _ in range(8):
-        exists = (
-            await session.execute(select(Workspace.id).where(Workspace.slug == candidate))
-        ).scalar_one_or_none()
-        if exists is None:
-            return candidate
-        candidate = f"{base}-{uuid.uuid4().hex[:8]}"
-    return f"ws-{uuid.uuid4().hex[:12]}"
 
 
 async def _allocate_account_workspace_slug(session: AsyncSession, username: str, name: str) -> str:
@@ -835,32 +818,6 @@ async def get_llm_readiness(
 
     cfgv = await get_workspace_llm_config(ws.id, is_owner=scope.is_owner)
     return LlmReadiness(configured=_llm_configured(cfgv), source=str(cfgv.get("source", "none")))
-
-
-async def _load_billing_snapshot(cfgv: dict) -> dict:
-    env = get_settings()
-    ui_billing: dict | None = None
-    spent_today = 0.0
-    try:
-        from app.db import SessionLocal
-
-        async with SessionLocal() as s:
-            row = await s.get(AppSetting, BILLING_SETTING_KEY)
-            if row and isinstance(row.value, dict):
-                ui_billing = row.value
-            spent_today = await billing_today_spent_cny(s)
-    except Exception:
-        ui_billing = None
-        spent_today = 0.0
-    resolved = resolve_model_billing(cfgv, env, ui_billing=ui_billing)
-    return {
-        "daily_budget_cny": resolved.daily_budget_cny,
-        "spent_today_cny": spent_today,
-        "billing_mode": resolved.billing_mode,
-        "price_source": resolved.price_source,
-        "input_cny_per_million": resolved.input_cny_per_million,
-        "output_cny_per_million": resolved.output_cny_per_million,
-    }
 
 
 async def _llm_payload() -> dict:
@@ -1619,11 +1576,17 @@ class LocalByokTestBody(BaseModel):
 _OVERSEAS_HOSTS = ("api.openai.com", "api.anthropic.com", "generativelanguage.googleapis.com", "openrouter.ai")
 
 
-def _friendly_connectivity_hint(err_code: str, base_url: str, transport: str) -> str:
+def _friendly_connectivity_hint(err_code: str, base_url: str, transport: str, lang: str = "zh-CN") -> str:
+    if err_code == "LLM_INVALID_RESPONSE":
+        if lang == "en":
+            return "If reasoning used the output budget before a reply appeared, try a model with shorter reasoning."
+        return "如果模型在输出正文前就达到输出上限，可换用推理较短的模型再测。"
     low_url = (base_url or "").lower()
     is_overseas = any(h in low_url for h in _OVERSEAS_HOSTS)
-    if err_code in ("LLM_AUTH_FAILED", "UNAUTHORIZED"):
-        return "API Key 无效或已过期，请核对控制台复制的完整密钥（注意不要多复制空格）。"
+    if err_code == "LLM_AUTH_INVALID":
+        if lang == "en":
+            return "Check that the API key is current and has access to this model."
+        return "请检查 API Key 是否完整、是否已过期，以及能否访问此模型。"
     if err_code in ("LLM_MODEL_NOT_FOUND", "NOT_FOUND"):
         return "服务商提示找不到该模型名称，请检查模型 ID 拼写或切换预设列表中的模型。"
     if err_code in ("LLM_RATE_LIMITED", "LLM_INSUFFICIENT_BALANCE"):
@@ -1732,7 +1695,8 @@ async def test_local_byok_ephemeral(
         prompt_messages("你是连接测试助手。", "请只回复两个字符: OK"),
         cfg=cfgv,
         timeout=25.0,
-        max_tokens=32,
+        # The completion budget can include hidden reasoning before the first visible token.
+        max_tokens=512,
         billing_scope=BillingScope(ws.id, "settings:local_byok_test"),
     )
     latency_ms = int((time.monotonic() - t0) * 1000)
@@ -1750,7 +1714,7 @@ async def test_local_byok_ephemeral(
             "latency_ms": latency_ms,
             "model": cfgv.get("model"),
             "error": err_obj["message"],
-            "hint": _friendly_connectivity_hint(err_code, str(cfgv.get("base_url") or ""), body.transport),
+            "hint": _friendly_connectivity_hint(err_code, str(cfgv.get("base_url") or ""), body.transport, lang),
             "error_detail": err_obj,
         }
     return {

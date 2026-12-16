@@ -189,6 +189,7 @@ async def parse_and_stage_chat_materials(
     model_id: str | None = None,
     is_owner: bool = True,
     on_stage: Callable[[str], Awaitable[None]] | None = None,
+    allow_image_context: bool = False,
 ) -> dict[str, Any]:
     """Parse uploaded images/docs + pasted text fast, persist ImportSession/ImportItems, and bind to StudySession."""
 
@@ -222,8 +223,6 @@ async def parse_and_stage_chat_materials(
 
     # 1. Images: route through Vision LLM when supported; fallback parser returns structured OCR hint otherwise
     if image_items:
-        vision_ok = False
-        vision_err_meta: list[dict[str, Any]] = []
         if model_supports_vision(cfg):
             vis_kwargs: dict[str, Any] = {"cfg": cfg or {}, "billing_scope": billing, "return_notes": True}
             if on_stage is not None and "on_progress" in inspect.signature(_extract_questions_via_vision).parameters:
@@ -234,40 +233,51 @@ async def parse_and_stage_chat_materials(
             else:
                 vis_cands, vis_meta = vis_res
                 vis_notes = []
-            if vis_cands:
-                vision_ok = True
-                parse_modes.add("vision")
-                attachments_meta.extend(vis_meta)
-                for vc in vis_cands:
-                    add_import_candidate(
-                        vc,
-                        (vc.get("source_files") or [image_items[0][0]])[0],
-                        by_norm=by_norm,
-                        candidates=candidates,
-                    )
-                merge_interview_notes(interview_notes, vis_notes)
-            else:
-                vision_err_meta = [m for m in vis_meta if m.get("error")]
-
-        if not vision_ok:
-            if vision_err_meta:
-                parse_modes.add("vision")
-                attachments_meta.extend(vision_err_meta)
-            else:
-                ocr_batch = await extract_many_async(image_items, policy=PERSONAL_POLICY)
-                parse_modes.add("ocr_fallback")
-                for f in ocr_batch.files:
-                    attachments_meta.append(
-                        {
-                            "name": f.name,
-                            "kind": "image",
-                            "mode": "ocr_fallback",
-                            "chars": f.chars,
-                            "error": f.error or None,
-                        }
-                    )
-                for f in ocr_batch.ok_files:
-                    text_parts.append((f.name, f.text))
+            parse_modes.add("vision")
+            attachments_meta.extend(vis_meta)
+            for vc in vis_cands or []:
+                add_import_candidate(
+                    vc,
+                    (vc.get("source_files") or [image_items[0][0]])[0],
+                    by_norm=by_norm,
+                    candidates=candidates,
+                )
+            merge_interview_notes(interview_notes, vis_notes)
+            if not candidates and len(image_items) == len(raw_items) and not clean_paste:
+                errors = [str(m["error"]) for m in vis_meta if m.get("error")]
+                if errors:
+                    raise HTTPException(422, "；".join(errors)[:800])
+                if not interview_notes or len(vis_meta) != len(image_items):
+                    raise HTTPException(422, "视觉模型未能读出有效的图片内容，请更换清晰图片或粘贴文字。")
+                if not allow_image_context:
+                    raise HTTPException(422, "图片中没有识别到面试题。请附上你希望了解的问题后重新发送。")
+                # Visual facts belong only to this message. Do not create an empty
+                # import or replace an existing interview checklist.
+                label = build_source_label(vis_meta, company, level)
+                return {
+                    "parse_mode": "vision",
+                    "source_label": label,
+                    "attachments": vis_meta,
+                    "image_context": {
+                        "kind": "image", "label": label, "untrusted": True,
+                        "content_preview": "\n".join(interview_notes)[:3600],
+                    },
+                }
+        else:
+            ocr_batch = await extract_many_async(image_items, policy=PERSONAL_POLICY)
+            parse_modes.add("ocr_fallback")
+            for f in ocr_batch.files:
+                attachments_meta.append(
+                    {
+                        "name": f.name,
+                        "kind": "image",
+                        "mode": "ocr_fallback",
+                        "chars": f.chars,
+                        "error": f.error or None,
+                    }
+                )
+            for f in ocr_batch.ok_files:
+                text_parts.append((f.name, f.text))
 
     # 2a. Fast in-process path for plain text (.txt / .md <= 2MB) — avoids Windows subprocess startup
     for fname, data in fast_text_items:

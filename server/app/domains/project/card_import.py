@@ -5,10 +5,11 @@ from datetime import datetime, timezone
 import hashlib
 from typing import Any
 
-from sqlalchemy import select, text
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.domains.project.card_schema import ProjectCardV1, parse_project_card_v1
+from app.domains.project.memory import lock_project_memories
 from app.models import MemoryItem, Project, ProjectCard, Workspace
 from app.platform.security.chat_secret_guard import scrub_chat_secrets
 
@@ -26,44 +27,44 @@ def _scrub_card_value(value: Any, detected_kinds: set[str]) -> Any:
     return value
 
 
-async def _find_or_create_project(session: AsyncSession, workspace_id: int, card: ProjectCardV1) -> Project:
-    repo_name = card.repo.name
-    stmt = (
-        select(Project)
-        .where(Project.workspace_id == workspace_id, Project.repo == repo_name, Project.archived_at.is_(None))
-        .order_by(Project.id.desc())
-        .limit(1)
-    )
-    proj = await session.scalar(stmt)
-    now = datetime.now(timezone.utc)
-    meta_patch = {
-        "kind": "local_card",
-        "languages": card.repo.languages,
+async def _bind_project(
+    session: AsyncSession, workspace_id: int, card: ProjectCardV1, project: Project | None, existing: ProjectCard | None
+) -> Project:
+    """A CLI card has no remote owner. A matching directory name alone proves no attribution."""
+    bound_id = existing.project_id if existing else None
+    if project is not None:
+        if project.workspace_id != workspace_id or project.archived_at or (bound_id and project.id != bound_id):
+            raise ValueError("项目卡与当前项目不匹配，原有证据已保留。")
+    elif bound_id:
+        project = await session.scalar(select(Project).where(
+            Project.workspace_id == workspace_id, Project.id == bound_id, Project.archived_at.is_(None),
+        ))
+        if project is None or (project.repo_url and project.last_seen_sha and project.last_seen_sha != card.repo.commit_sha):
+            raise ValueError("项目已归档或版本已变化，请先同步当前的仓库链接。")
+    else:
+        project = await session.scalar(select(Project).where(
+            Project.workspace_id == workspace_id, Project.archived_at.is_(None),
+            Project.repo == card.repo.name, Project.meta["kind"].as_string() == "local_card",
+            Project.meta["latest_card_id"].as_string() == card.card_id,
+        ))
+        if project is None:
+            project = Project(workspace_id=workspace_id, name=card.repo.name, repo_url="", owner="local",
+                              repo=card.repo.name, branch=card.repo.branch or "main", meta={"kind": "local_card"})
+            session.add(project)
+
+    meta = project.meta or {}
+    project.branch = card.repo.branch or project.branch
+    project.status = "SUCCESS"
+    project.last_commit_sha = card.repo.commit_sha
+    project.last_scanned_at = datetime.now(timezone.utc)
+    project.meta = {
+        **meta,
+        "languages": list(card.repo.languages or meta.get("languages") or []),
         "latest_card_id": card.card_id,
         "latest_card_phase": card.phase,
     }
-    if proj is None:
-        proj = Project(
-            workspace_id=workspace_id,
-            name=repo_name,
-            repo_url="",
-            owner="local",
-            repo=repo_name,
-            branch=card.repo.branch or "main",
-            status="SUCCESS",
-            last_commit_sha=card.repo.commit_sha,
-            last_scanned_at=now,
-            meta=meta_patch,
-        )
-        session.add(proj)
-        await session.flush()
-    else:
-        proj.branch = card.repo.branch or proj.branch
-        proj.status = "SUCCESS"
-        proj.last_commit_sha = card.repo.commit_sha
-        proj.last_scanned_at = now
-        proj.meta = {**(proj.meta or {}), **meta_patch}
-    return proj
+    await session.flush()
+    return project
 
 
 async def _sync_card_memories(
@@ -83,22 +84,31 @@ async def _sync_card_memories(
         title = dec.get("title") or f"Decision {idx + 1}"
         rationale = dec.get("rationale") or ""
         entries.append((f"decision_{idx}", "ProjectDecision", f"[{card_dict['repo']['name']}] {title}: {rationale}".strip()))
-    for idx, wp in enumerate(card_dict.get("weak_points") or ()):
+    # Fast cards contain file and symbol prompts, not independently established issues.
+    issues = card_dict.get("weak_points") if card_dict.get("phase") == "deep" else ()
+    for idx, wp in enumerate(issues or ()):
         claim = wp.get("claim") or ""
         if claim:
             entries.append((f"weak_{idx}", "ProjectIssue", f"[{card_dict['repo']['name']}] {claim}".strip()))
 
-    count = 0
+    prior = (await session.scalars(select(MemoryItem).where(
+        MemoryItem.workspace_id == workspace_id,
+        MemoryItem.slot_key.startswith(f"card:{project.id}:"),
+        MemoryItem.meta["project_id"].as_integer() == project.id,
+    ).order_by(MemoryItem.id))).all()
+    latest = {item.slot_key: item for item in prior}
     synced_rows: list[MemoryItem] = []
     for fact_key, mtype, content in entries[:25]:
         slot_suffix = hashlib.sha256(f"{card_id}:{fact_key}".encode("utf-8")).hexdigest()[:16]
         slot_key = f"card:{project.id}:{slot_suffix}"[:64]
-        existing = await session.scalar(
-            select(MemoryItem).where(
-                MemoryItem.workspace_id == workspace_id,
-                MemoryItem.slot_key == slot_key,
-            ).limit(1)
-        )
+        existing = latest.get(slot_key)
+        if existing and (
+            existing.source != "card_import" or
+            (existing.status != MemoryItem.STATUS_ACTIVE and not (
+                existing.status == MemoryItem.STATUS_SUPERSEDED and (existing.meta or {}).get("replaced_by_card")
+            ))
+        ):
+            continue  # Never revive a dismissal or replace a user's correction.
         meta = {
             "project_id": project.id,
             "card_id": card_id,
@@ -107,34 +117,27 @@ async def _sync_card_memories(
             "fact_key": fact_key,
             "provenance": "repository_observation",
         }
-        if existing is None:
-            row_mem = MemoryItem(
-                workspace_id=workspace_id,
-                mtype=mtype,
-                content=content,
-                tier=MemoryItem.TIER_LONG_TERM,
-                slot_key=slot_key,
-                source="card_import",
-                source_ref=f"project_card:{card_id}@{commit_sha[:12]}",
-                status=MemoryItem.STATUS_ACTIVE,
-                meta=meta,
-                confirmed_at=now,
-                freshness="CURRENT",
-            )
-            session.add(row_mem)
-            synced_rows.append(row_mem)
-        else:
-            existing.mtype = mtype
-            existing.content = content
-            existing.source = "card_import"
-            existing.source_ref = f"project_card:{card_id}@{commit_sha[:12]}"
-            existing.meta = {**(existing.meta or {}), **meta}
-            existing.updated_at = now
-            existing.revision = int(existing.revision or 1) + 1
+        if (existing and existing.status == MemoryItem.STATUS_ACTIVE and existing.content == content
+                and existing.mtype == mtype and (existing.meta or {}).get("commit_sha") == commit_sha):
             synced_rows.append(existing)
-        count += 1
+            continue
+        row = MemoryItem(
+            workspace_id=workspace_id, mtype=mtype, content=content,
+            tier=MemoryItem.TIER_LONG_TERM, slot_key=slot_key, source="card_import",
+            source_ref=f"project_card:{card_id}@{commit_sha[:12]}",
+            status=MemoryItem.STATUS_ACTIVE, meta=meta, confirmed_at=now, freshness="CURRENT",
+        )
+        session.add(row)
+        synced_rows.append(row)
+    # Removed observations and their embeddings stay in history only.
+    for item in prior:
+        if item.source == "card_import" and item.status == MemoryItem.STATUS_ACTIVE and item not in synced_rows:
+            item.status = MemoryItem.STATUS_SUPERSEDED
+            item.revision += 1
+            item.updated_at = now
+            item.meta = {**item.meta, "replaced_by_card": card_id}
     await session.flush()
-    return count, synced_rows
+    return len(synced_rows), synced_rows
 
 
 async def import_project_card(
@@ -170,23 +173,7 @@ async def import_project_card(
         report["patterns_matched"] = patterns[:50]
         scrubbed_card["redaction_report"] = report
 
-    await session.execute(text("SELECT pg_advisory_xact_lock(20261210, :ws)"), {"ws": workspace.id})
-    if project is not None:
-        now = datetime.now(timezone.utc)
-        project.branch = parsed.repo.branch or project.branch
-        project.last_commit_sha = parsed.repo.commit_sha or project.last_commit_sha
-        project.last_scanned_at = now
-        existing_meta = dict(project.meta or {})
-        project.meta = {
-            **existing_meta,
-            "languages": list(parsed.repo.languages or existing_meta.get("languages") or []),
-            "latest_card_id": parsed.card_id,
-            "latest_card_phase": parsed.phase,
-        }
-        await session.flush()
-    else:
-        project = await _find_or_create_project(session, workspace.id, parsed)
-
+    await lock_project_memories(session, workspace.id)
     existing = await session.scalar(
         select(ProjectCard)
         .where(
@@ -196,6 +183,14 @@ async def import_project_card(
         )
         .with_for_update()
     )
+    if existing and existing.repo_name != parsed.repo.name:
+        raise ValueError("项目卡所属仓库不匹配，原有证据已保留。")
+    keep_deep = existing is not None and existing.phase == "deep" and parsed.phase == "fast"
+    if keep_deep:
+        # A routine WSS refresh of the same revision cannot downgrade a reviewed card.
+        parsed = parse_project_card_v1(existing.card_json)
+        scrubbed_card = existing.card_json
+    project = await _bind_project(session, workspace.id, parsed, project, existing)
     created = existing is None
     if existing is None:
         row = ProjectCard(
@@ -218,6 +213,8 @@ async def import_project_card(
         )
         session.add(row)
         await session.flush()
+    elif keep_deep:
+        row = existing
     else:
         row = existing
         row.project_id = project.id

@@ -147,7 +147,10 @@ async def _seed_rich_project(db_session, ws):
 
 @pytest.mark.asyncio
 @pytest.mark.usefixtures("self_hosted_source_runtime")
-async def test_project_intake_workflow_questions_approval_governance_links_and_style(db_session, test_workspace):
+async def test_project_intake_workflow_questions_approval_governance_links_and_style(
+    db_session, test_workspace, monkeypatch, tmp_path,
+):
+    monkeypatch.chdir(tmp_path)  # The self-hosted authored store lives under the working directory.
     assert set(PROJECT_INTAKE_WORKFLOW_SPEC.actions.keys()) >= {"start", "answer", "cold_start", "status"}
     proj_id, _ = await _seed_rich_project(db_session, test_workspace)
     ctx = _ctx(test_workspace.id, proj_id)
@@ -246,3 +249,30 @@ async def test_cold_start_and_evidence_anchored_narratives_plus_30q_bank(db_sess
     assert bank["questions"] == []
     assert bank["answerability_rate"] is None
     assert all("evidence_anchors" in q and "question" in q and "dimension" in q for q in bank["questions"])
+
+
+@pytest.mark.asyncio
+async def test_intake_never_substitutes_a_project_or_opens_an_archived_one(db_session, test_workspace):
+    from datetime import datetime, timezone
+    from app.domains.learning.profile_card import build_profile_card
+    from app.domains.project.intake_workflow import _resolve_project
+
+    active, archived = [
+        Project(workspace_id=test_workspace.id, name=name, owner="test", repo=name,
+                repo_url=f"https://github.com/test/{name}", status="active")
+        for name in ("visible", "archived")
+    ]
+    archived.archived_at = datetime.now(timezone.utc)
+    db_session.add_all([active, archived])
+    await db_session.flush()
+    card = await build_profile_card(db_session, test_workspace.id)
+    assert card.to_dict()["has_active_project"] is True
+    assert not card.blocks["project_chips"]  # No project evidence yet.
+    assert await _resolve_project(db_session, test_workspace.id, None) == active
+    for invalid_id in (archived.id, -1):
+        with pytest.raises(ValueError, match="项目"):
+            await _resolve_project(db_session, test_workspace.id, invalid_id)
+    active.archived_at = datetime.now(timezone.utc)
+    await db_session.flush()
+    with pytest.raises(ValueError, match="导入项目"):
+        await _resolve_project(db_session, test_workspace.id, None)

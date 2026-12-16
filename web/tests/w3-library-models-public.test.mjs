@@ -1,3 +1,4 @@
+import { beginCookieWorkspace, clearLocalSession } from "../src/api/localTransport.ts";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -124,6 +125,7 @@ function setupBrowserEnv(t, { mobile = false, clipboard = null, caches = null } 
     for (const view of views) {
       await act(async () => view.unmount());
     }
+    clearLocalSession();
     setLocale("zh-CN");
     for (const [k, desc] of saved.entries()) {
       if (desc) Object.defineProperty(globalThis, k, desc);
@@ -221,6 +223,31 @@ async function mountLibrary(t, route = "/library") {
 // ============================================================================
 // IB-16: Traceable Sources (Empty, Project-Only, Same-Prefix Notes, Keyboard, EN)
 // ============================================================================
+
+test("Mobile library offers every collection and an honest, single draft action", async (t) => {
+  setupBrowserEnv(t, { mobile: true });
+  mockLibraryReads(t, { projects: [{ id: 706, name: "Gateway Notes" }] });
+  const view = await mountLibrary(t);
+  const menu = view.root.findByProps({ "data-testid": "mobile-library-drawer-trigger" });
+  assert.equal(menu.props["aria-expanded"], false);
+  const text = collectText(view.toJSON());
+  assert.doesNotMatch(text, /4 项|5-8m|高频追问防线|生成首期讲稿/);
+  assert.match(text, /Gateway Notes/);
+  assert.match(text, /示例追问/);
+  assert.equal(view.root.findAllByProps({ "data-testid": "mobile-podcast-generate-btn" }).length, 1);
+  await act(async () => menu.props.onClick());
+  const panel = view.root.findByProps({ "data-testid": "mobile-library-hub-sheet" });
+  assert.deepEqual(panel.findAllByType("a").map((a) => a.props.href).sort(), [
+    "/library/history", "/library/materials", "/library/memory", "/library/notes",
+    "/library/podcasts", "/library/projects", "/library/questions", "/twin",
+  ]);
+  const pack = panel.findAllByType("button").find(b => b.children.includes("生成岗位母题"));
+  assert.equal(typeof pack?.props.onClick, "function", "mobile can request the same starter pack");
+  assert.equal(pack.props.disabled, false);
+  const link = (href) => panel.findAllByType("a").find((a) => a.props.href === href);
+  assert.match(collectText(link("/library/projects")), /1/);
+  assert.doesNotMatch(collectText(link("/twin")), /1/);
+});
 
 test("IB-16: Empty library shows honest empty state with import CTAs and zero fake causal graph nodes", async (t) => {
   setupBrowserEnv(t);
@@ -359,6 +386,23 @@ test("IB-17: Podcast 4-state badges strictly distinguish Draft, Synthesizing, Pl
   assert.doesNotMatch(collectText(view.toJSON()), /可随时离线收听/);
 });
 
+test("IB-17: browsing the library does not mark an unseen transcript as exposed", async (t) => {
+  setupBrowserEnv(t);
+  const draft = {
+    id: 35, source_id: 35, question_id: 1, question_code: "Q-1", title: "异步重试",
+    topic: "消息队列", part: 1, status: "draft", duration_seconds: 0, position_seconds: 0,
+  };
+  mockLibraryReads(t, { episodes: [draft], scriptText: "A_B > C\n\n不丢失 **示例**" });
+  const view = await mountLibrary(t);
+  const reads = () => api.get.mock.calls.filter(({ arguments: [url] }) => url.endsWith("/script")).length;
+  assert.equal(reads(), 0);
+  await act(async () => {
+    await view.root.findByProps({ "data-testid": "podcast-preview-script" }).props.onClick();
+  });
+  assert.equal(reads(), 1);
+  assert.match(collectText(view.toJSON()), /A_B > C/);
+});
+
 test("IB-17: Commute podcast shows preview confirmation banner when requires_bank_confirmation=true and confirms on click", async (t) => {
   setupBrowserEnv(t);
   mockLibraryReads(t, { notes: [], projects: [], sets: [], episodes: [] });
@@ -378,7 +422,8 @@ test("IB-17: Commute podcast shows preview confirmation banner when requires_ban
         audio_status: "tts_unconfigured",
         tts_configured: false,
         offline_cached: false,
-        script: "面试官老陈：我们先聊边界条件。",
+        draft_receipt: { signature: "sample-receipt" },
+        script: "面试官老陈：我们先聊边界条件。\n\n然后讲故障恢复。",
         script_preview: "面试官老陈：我们先聊边界条件。",
         generation_mode: "degraded_no_llm",
         degraded: true,
@@ -426,6 +471,11 @@ test("IB-17: Commute podcast shows preview confirmation banner when requires_ban
   });
   assert.equal(postCalls.length, 2);
   assert.equal(postCalls[1][1].confirm_save_question, true);
+  assert.deepEqual(postCalls[1][1].preview, {
+    title: "自定义架构复盘",
+    script: "面试官老陈：我们先聊边界条件。\n\n然后讲故障恢复。",
+    draft_receipt: { signature: "sample-receipt" },
+  });
   assert.equal(view.root.findAllByProps({ "data-testid": "commute-bank-confirmation-banner" }).length, 0);
   assert.match(collectText(view.root.findByProps({ "data-testid": "commute-podcast-status" })), /讲稿草稿/);
 });
@@ -436,6 +486,7 @@ test("IB-17: Commute podcast shows preview confirmation banner when requires_ban
 
 test("IB-18: ModelsRegistryPanel decouples candidate save from verified default, prevents key bleed, and preserves default on failed test", async (t) => {
   setupBrowserEnv(t);
+  beginCookieWorkspace("personal", 101);
   clearLocalByokVault();
 
   // Seed verified DeepSeek default
@@ -540,6 +591,13 @@ test("IB-18: ModelsRegistryPanel decouples candidate save from verified default,
   await act(async () => {
     view.root.findByProps({ "data-testid": "preset-chip-qwen" }).props.onClick();
   });
+  const providers = view.root.findAllByProps({ className: "lms-chip-row" }).flatMap(
+    (row) => row.findAllByType("button"),
+  );
+  assert.deepEqual(
+    providers.filter((button) => button.props["aria-pressed"]).map((button) => button.props["data-testid"]),
+    ["preset-chip-qwen"],
+  );
   assert.equal(
     view.root.findByProps({ "data-testid": "local-byok-key-input" }).props.value,
     "",
@@ -588,6 +646,32 @@ test("IB-18: ModelsRegistryPanel decouples candidate save from verified default,
     collectText(view.root.findByProps({ "data-testid": "candidate-verified-badge-local::qwen::qwen-plus" })),
     /已校验/,
   );
+
+  const el = (id) => view.root.findByProps({ "data-testid": id });
+  const change = (id, value) => act(async () => el(id).props.onChange({ target: { value } }));
+  const click = (id) => act(async () => { await el(id).props.onClick(); });
+  await click("local-byok-save-candidate-btn");
+  assert.equal(readLocalByokVault().extra_models.find(m => m.model === "qwen-plus").verified, true);
+  assert.match(collectText(el("local-byok-feedback")), /已是主力/);
+  await click("preset-chip-custom");
+  await change("local-byok-model-input", "gpt-4o");
+  assert.equal(view.root.findAllByProps({ "data-testid": "local-byok-vision-checkbox" }).length, 0);
+  assert.match(collectText(el("local-byok-vision-inferred")), /模型名/);
+  await change("local-byok-model-input", "my-text-only");
+  assert.equal(el("local-byok-vision-checkbox").props.checked, false);
+  await act(async () => el("local-byok-vision-checkbox").props.onChange({ target: { checked: true } }));
+  await change("local-byok-model-input", "another-model");
+  assert.equal(el("local-byok-vision-checkbox").props.checked, false);
+  await click("candidate-set-default-local::deepseek::deepseek-chat");
+  assert.equal(el("local-byok-key-input").props.value, "sk-deepseek-verified");
+  assert.equal(el("local-byok-key-input").props.type, "password");
+  await click("candidate-remove-local::deepseek::deepseek-chat");
+  assert.equal(readLocalByokVault().llm?.model, "qwen-plus");
+  assert.equal(el("local-byok-key-input").props.value, "sk-qwen-candidate");
+  await click("candidate-remove-local::qwen::qwen-plus");
+  assert.equal(readLocalByokVault().llm, null);
+  assert.equal(el("local-byok-key-input").props.value, "");
+  assert.doesNotMatch(collectText(el("local-byok-feedback")), /连接成功/);
 });
 
 test("IB-18: VoiceModelSection respects defaultFocus (tts and asr)", async (t) => {

@@ -1,21 +1,18 @@
 """One-paste Link Ingest workflow (`start`, `select_repos`, `poll`) emitting `IngestProgressCard` payloads."""
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
 from typing import Any, Literal
 
 import httpx
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app import models
-from app.domains.devices.ws_hub import get_edge_ws_hub
+from app.domains.devices.service import get_device_task
 from app.domains.ingest.router import IngestRouteDecision, classify_ingest_url
-from app.domains.project.ephemeral_scanner import _distill_dossier, scan_external_project_url
+from app.domains.project.ephemeral_scanner import _distill_dossier
 from app.domains.project.import_persistence import upsert_scanned_project_and_memories
 from app.domains.project.source_ingest import fetch_external_source_bundle
-from app.models import JdSource, MemoryItem, Project, StudySession, Workspace
+from app.models import JdSource, MemoryItem, Workspace
 from app.platform.security.chat_secret_guard import scrub_chat_secrets
 
 _TEST_TRANSPORT: httpx.AsyncBaseTransport | None = None
@@ -93,103 +90,6 @@ def _build_progress_card(*, stage: str, title: str, summary: str, **extra: Any) 
     return card
 
 
-async def _lookup_workspace_device(session: AsyncSession, workspace_id: int, *, device_id: int | str | None = None) -> dict[str, Any]:
-    device_model = getattr(models, "Device", None)
-    if device_model is None:
-        return {"paired": False, "online": False, "device_id": None}
-
-    stmt = select(device_model)
-    if hasattr(device_model, "revoked_at"):
-        stmt = stmt.where(device_model.revoked_at.is_(None))
-    if hasattr(device_model, "workspace_id"):
-        stmt = stmt.where(device_model.workspace_id == workspace_id)
-    elif hasattr(device_model, "account_id"):
-        ws = await session.get(Workspace, workspace_id)
-        acct_id = getattr(ws, "owner_account_id", None) if ws is not None else None
-        if acct_id is not None:
-            stmt = stmt.where(device_model.account_id == acct_id)
-    if device_id is not None and str(device_id).isdigit():
-        stmt = stmt.where(device_model.id == int(device_id))
-    stmt = stmt.order_by(
-        device_model.last_seen_at.desc().nullslast() if hasattr(device_model, "last_seen_at") else device_model.id.desc(),
-        device_model.id.desc(),
-    )
-    rows = (await session.scalars(stmt.limit(5))).all()
-    if not rows:
-        return {"paired": False, "online": False, "device_id": None}
-
-    cutoff = datetime.now(timezone.utc) - timedelta(seconds=60)
-    online_row = None
-    for row in rows:
-        seen = getattr(row, "last_seen_at", None)
-        if seen is not None:
-            seen_utc = seen if seen.tzinfo is not None else seen.replace(tzinfo=timezone.utc)
-            if seen_utc >= cutoff:
-                online_row = row
-                break
-    chosen = online_row or rows[0]
-    return {"paired": True, "online": online_row is not None, "device_id": getattr(chosen, "id", None)}
-
-
-async def _enqueue_ingest_device_task(
-    session: AsyncSession,
-    *,
-    workspace_id: int,
-    account_id: int | None,
-    device_id: int | None,
-    decision: IngestRouteDecision,
-) -> Any:
-    from app.domains.devices.service import enqueue_device_task
-
-    params: dict[str, Any] = {"url": decision.url}
-    if decision.focus_path:
-        params["focus_path"] = decision.focus_path
-    if decision.branch:
-        params["branch"] = decision.branch
-    return await enqueue_device_task(
-        session,
-        workspace_id=workspace_id,
-        account_id=account_id,
-        kind="source.import_url",
-        params=params,
-        device_id=device_id,
-    )
-
-
-async def _load_device_task_row(session: AsyncSession, workspace_id: int, task_id: str) -> dict[str, Any] | None:
-    from app.domains.devices.service import get_device_task
-
-    return await get_device_task(session, workspace_id=workspace_id, task_id=task_id)
-
-
-async def _create_placeholder_project(session: AsyncSession, ws: Workspace, decision: IngestRouteDecision, *, task_id: str | None) -> Project:
-    slug = f"{decision.owner}/{decision.repo}".strip("/") or decision.host
-    existing = await session.scalar(
-        select(Project).where(Project.workspace_id == ws.id, Project.repo_url == decision.url, Project.archived_at.is_(None)).limit(1)
-    )
-    meta = {
-        **(dict(existing.meta or {}) if existing else {}),
-        "kind": decision.provider,
-        "fetch_mode": "queued_offline",
-        "fetch_status": "queued_offline",
-        "source_url": decision.url,
-        "focus_path": decision.focus_path,
-        "focus_ref": decision.focus_ref,
-        "queued_task_id": task_id,
-    }
-    if existing is not None:
-        existing.meta = meta
-        await session.flush()
-        return existing
-    row = Project(
-        workspace_id=ws.id, name=(decision.repo or slug)[:255], repo_url=decision.url,
-        owner=decision.owner[:255], repo=decision.repo[:255], branch=(decision.branch or "main")[:128], status="NEVER", meta=meta,
-    )
-    session.add(row)
-    await session.flush()
-    return row
-
-
 def _route_card_fields(decision: IngestRouteDecision) -> dict[str, Any]:
     return {
         "url": decision.url,
@@ -213,8 +113,8 @@ async def _persist_static_webpage(
     if fstatus in ("auth_required", "anti_bot_blocked", "login_wall_requires_capture"):
         card = _build_progress_card(
             stage="login_wall", title=f"{decision.platform_label} 页面受登录或反爬保护",
-            summary=str(bundle.get("fetch_warning") or decision.guidance_zh), **base_fields,
-            execution_location="browser_extension_or_screenshot",
+            summary=str(bundle.get("fetch_warning") or decision.guidance_zh),
+            **{**base_fields, "execution_location": "browser_extension_or_screenshot"},
             guidance_zh=str(bundle.get("platform_guidance") or decision.guidance_zh),
             fallback_actions=bundle.get("fallback_actions") or ("browser_extension", "screenshot_upload", "paste_text"),
         )
@@ -327,7 +227,7 @@ async def ingest_select_repos_wf(session: AsyncSession, ctx: Any, params: Any) -
 
 async def ingest_poll_wf(session: AsyncSession, ctx: Any, params: Any) -> dict[str, Any]:
     args = params if isinstance(params, IngestPollArgs) else IngestPollArgs.model_validate(params)
-    row = await _load_device_task_row(session, _ws_id(ctx), args.task_id)
+    row = await get_device_task(session, workspace_id=_ws_id(ctx), task_id=args.task_id)
     if row is None:
         return {"ok": False, "status": "failed", "task_id": args.task_id, "card": _build_progress_card(stage="failed", title="未找到导入任务", summary=f"任务 #{args.task_id} 不存在。", task_id=args.task_id, error="TASK_NOT_FOUND")}
 

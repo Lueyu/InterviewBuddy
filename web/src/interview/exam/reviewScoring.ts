@@ -2,6 +2,23 @@ import { answered, canonicalFormat, type Report, type useCopy } from "./examStat
 
 export type ReportQuestion = Report["questions"][number];
 
+export function pendingScoreMessage(report: Report, copy: ReturnType<typeof useCopy>) {
+  const task = report.scoring_task;
+  const steps = task?.questions ?? [];
+  // The worker can mark a run active before it claims its first question.
+  if (steps.some((step) => step.status === "RUNNING")) {
+    return copy("正在逐题评分，完成后会自动刷新。", "Grading each question. Results will refresh automatically.");
+  }
+  if (task?.status === "QUEUED" || steps.some((step) => step.status === "QUEUED")) {
+    return copy("评分任务正在排队，无需再次交卷。", "Grading is queued. You don’t need to submit again.");
+  }
+  if (report.status === "SCORING_RETRY_WAIT" || task?.status === "RETRY_WAIT"
+      || steps.some((step) => step.status === "RETRY_WAIT")) {
+    return copy("评分暂时受阻，系统将自动重试。", "Grading is delayed. A retry is scheduled.");
+  }
+  return copy("正在更新报告，完成后会自动刷新。", "Updating your report. It will refresh automatically.");
+}
+
 export function submittedValue(question: ReportQuestion) {
   const ans = question.answer;
   if (!ans) return undefined;

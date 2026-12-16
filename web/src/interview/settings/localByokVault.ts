@@ -1,7 +1,14 @@
+import { getLocale } from "../../i18n";
+
 /**
- * Browser-Local BYOK Vault (`localStorage` only — NEVER persisted to Cloud DB).
- * Attached ephemerally per request via `X-IB-Local-Model-Config` (same-origin `/api/v1/*` only).
+ * Account and workspace scoped browser storage. PAT credentials stay in this tab.
+ * The backend receives the selected credentials through X-IB-Local-Model-Config for a request.
  */
+
+export const BYOK_NOTICE = {
+  zh: "浏览器保存的密钥会随相关请求发给应用后端。使用本机守护进程时，电脑直接连接模型服务商。服务商可能收费。",
+  en: "Browser keys are sent to the app backend for relevant requests. The local daemon connects directly to the model provider. Provider fees may apply.",
+};
 
 export const LOCAL_BYOK_STORAGE_KEY = "ib.local_byok.v1";
 export const LOCAL_BYOK_HEADER_NAME = "X-IB-Local-Model-Config";
@@ -62,14 +69,38 @@ const EMPTY_VAULT: LocalByokVault = {
   asr: null,
 };
 
-function getStorage(): Storage | null {
-  try {
-    return typeof globalThis !== "undefined" && "localStorage" in globalThis
-      ? globalThis.localStorage
-      : null;
-  } catch {
-    return null;
+const PAT_PREFIX = "cp:pat:byok:";
+let scope: { storage: Storage; key: string; stale: () => boolean } | null = null;
+
+// The old origin-wide key has no verifiable owner. Never adopt it on first login.
+export function bindLocalByokScope(account: string, workspace: string, stale: () => boolean) {
+  if (!account || account === "cookie") {
+    scope = null;
+    return;
   }
+  const pat = account === "pat";
+  const storage = pat ? globalThis.sessionStorage : globalThis.localStorage;
+  if (!storage) {
+    scope = null;
+    return;
+  }
+  const key = pat ? PAT_PREFIX + workspace : `cp:u:${account}:ws:${workspace}:${LOCAL_BYOK_STORAGE_KEY}`;
+  if (scope?.key === key && scope.storage === storage) return;
+  scope = { storage, key, stale };
+}
+
+export function clearPatVaults() {
+  if (scope?.key.startsWith(PAT_PREFIX)) scope = null;
+  const storage = globalThis.sessionStorage;
+  if (!storage) return;
+  for (let i = storage.length - 1; i >= 0; i--) {
+    const key = storage.key(i);
+    if (key?.startsWith(PAT_PREFIX)) storage.removeItem(key);
+  }
+}
+
+export function currentLocalByokScope() {
+  return scope && !scope.stale() ? scope : null;
 }
 
 const VISION_MODEL_TOKENS = [
@@ -169,10 +200,10 @@ export function makeLocalModelId(providerId: string, model: string): string {
 }
 
 export function readLocalByokVault(): LocalByokVault {
-  const storage = getStorage();
-  if (!storage) return { ...EMPTY_VAULT, extra_models: [] };
+  const active = currentLocalByokScope();
+  if (!active) return { ...EMPTY_VAULT, extra_models: [] };
   try {
-    const raw = storage.getItem(LOCAL_BYOK_STORAGE_KEY);
+    const raw = active.storage.getItem(active.key);
     if (!raw) return { ...EMPTY_VAULT, extra_models: [] };
     const parsed = JSON.parse(raw) as Partial<LocalByokVault> | null;
     if (!parsed || typeof parsed !== "object") {
@@ -202,20 +233,13 @@ export function readLocalByokVault(): LocalByokVault {
 }
 
 function writeVault(vault: LocalByokVault): LocalByokVault {
-  const storage = getStorage();
-  if (storage) {
-    try {
-      const hasAny = Boolean(
-        vault.llm || vault.fast_llm || vault.extra_models.length || vault.tts || vault.asr,
-      );
-      if (hasAny) {
-        storage.setItem(LOCAL_BYOK_STORAGE_KEY, JSON.stringify(vault));
-      } else {
-        storage.removeItem(LOCAL_BYOK_STORAGE_KEY);
-      }
-    } catch {
-      /* ignore quota errors */
-    }
+  const active = currentLocalByokScope();
+  if (!active) throw new Error("当前会话已变更，请重新登录后保存。");
+  const { storage, key } = active;
+  if (vault.llm || vault.fast_llm || vault.extra_models.length || vault.tts || vault.asr) {
+    storage.setItem(key, JSON.stringify(vault));
+  } else {
+    storage.removeItem(key);
   }
   try {
     if (typeof window !== "undefined") {
@@ -249,7 +273,7 @@ export function saveLocalLlmCandidate(
   input: Omit<LocalLlmConfig, "model_id"> & { model_id?: string },
 ): LocalByokVault {
   const cur = readLocalByokVault();
-  const entry = normalizeLlmConfig(input, false);
+  const entry = normalizeLlmConfig({ ...input, verified: false }, false);
   const dedupedExtras = [
     entry,
     ...cur.extra_models.filter((m) => m.model_id !== entry.model_id),
@@ -272,12 +296,14 @@ export function saveLocalLlm(
   return writeVault({
     ...cur,
     llm: entry,
+    fast_llm: cur.fast_llm?.model_id === entry.model_id ? entry : cur.fast_llm,
     extra_models: dedupedExtras,
   });
 }
 
 export function saveLocalFastLlm(entry: LocalLlmConfig | null): LocalByokVault {
   const cur = readLocalByokVault();
+  if (entry?.verified === false) throw new Error("请先验证候选模型。");
   return writeVault({ ...cur, fast_llm: entry });
 }
 
@@ -318,19 +344,37 @@ function encodeUtf8Base64(text: string): string {
   return btoa(binary);
 }
 
-export function encodeLocalByokHeader(): string | null {
+export type LocalByokKind = "llm" | "tts" | "asr" | "catalogue";
+
+export function encodeLocalByokHeader(
+  kinds: readonly LocalByokKind[] = ["llm", "tts", "asr"],
+  requestedModel?: string,
+): string | null {
+  if (!kinds.length) return null;
   const vault = readLocalByokVault();
-  const verifiedModels = vault.extra_models.filter((m) => m.verified !== false);
-  const hasAny = Boolean(
-    vault.llm || vault.fast_llm || verifiedModels.length || vault.tts || vault.asr,
-  );
-  if (!hasAny) return null;
   const payload: Record<string, unknown> = {};
-  if (vault.llm) payload.llm = vault.llm;
-  if (vault.fast_llm) payload.fast_llm = vault.fast_llm;
-  if (verifiedModels.length) payload.models = verifiedModels;
-  if (vault.tts) payload.tts = vault.tts;
-  if (vault.asr) payload.asr = vault.asr;
+  if (kinds.includes("llm")) {
+    const primary = vault.llm?.verified === false ? null : vault.llm;
+    const fast = vault.fast_llm?.verified === false ? null : vault.fast_llm;
+    // The server merges both named slots into the catalogue by model_id.
+    const verifiedModels = vault.extra_models.filter((m) =>
+      m.verified !== false && m.model_id !== primary?.model_id && m.model_id !== fast?.model_id,
+    );
+    const selected = requestedModel
+      ? [primary, fast, ...verifiedModels].find(m => m?.model_id === requestedModel)
+      : primary;
+    if (!selected && requestedModel?.startsWith("local::")) {
+      throw new Error(getLocale() === "en"
+        ? "That browser model is unavailable. Choose a verified model before sending."
+        : "所选的浏览器模型不可用，请重新选择已验证的模型。");
+    }
+    if (selected) payload.llm = selected;
+    if (fast && fast.model_id !== selected?.model_id && (!requestedModel || selected)) payload.fast_llm = fast;
+    if (kinds.includes("catalogue") && verifiedModels.length) payload.models = verifiedModels;
+  }
+  if (kinds.includes("tts") && vault.tts) payload.tts = vault.tts;
+  if (kinds.includes("asr") && vault.asr) payload.asr = vault.asr;
+  if (Object.keys(payload).length === 0) return null;
   try {
     return encodeUtf8Base64(JSON.stringify(payload));
   } catch {
@@ -342,7 +386,7 @@ export function subscribeLocalByok(listener: () => void): () => void {
   if (typeof window === "undefined") return () => {};
   const onCustom = () => listener();
   const onStorage = (e: StorageEvent) => {
-    if (e.key === LOCAL_BYOK_STORAGE_KEY || e.key === null) listener();
+    if (e.key === currentLocalByokScope()?.key || e.key === null) listener();
   };
   window.addEventListener(LOCAL_BYOK_CHANGED_EVENT, onCustom);
   window.addEventListener("storage", onStorage);

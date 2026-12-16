@@ -155,6 +155,7 @@
 }
 
 .cp-kb-reader-head {
+  scroll-margin-top: 12px;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -398,9 +399,32 @@
     gap: 10px;
     padding: 12px;
   }
-  .cp-kb-search,
-  .cp-kb-search input {
+  .cp-kb-search-input {
     width: 100%;
+    max-width: 100%;
+  }
+}
+
+.cp-kb-panel :is(.cp-kb-doc-title, .cp-kb-doc-meta, .cp-kb-reader-head, .cp-kb-error) {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.cp-kb-dropzone:focus-visible {
+  outline: 2px solid var(--cp-accent-solid);
+  outline-offset: 3px;
+}
+.interview-app[data-interview-theme="dark"] .cp-kb-status-pill.is-ready { color: #6ee7b7; }
+.interview-app[data-interview-theme="dark"] .cp-kb-status-pill.is-busy { color: #a9c9ff; }
+.interview-app[data-interview-theme="dark"] .cp-kb-status-pill.is-failed { color: #fca5a5; }
+@media (max-width: 600px) {
+  .cp-kb-search-input { min-height: 44px; }
+  .cp-kb-reader-card { padding: 12px; min-width: 0; }
+  .cp-kb-reader-prose { overflow-wrap: anywhere; }
+  .cp-kb-reader-title-group, .cp-kb-reader-actions, .cp-kb-row-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
     max-width: 100%;
   }
 }

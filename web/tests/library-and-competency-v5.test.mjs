@@ -6,6 +6,7 @@ import { createElement as h } from "react";
 import { act, create } from "react-test-renderer";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { api } from "../src/api/client.ts";
+import { knowledgeApi } from "../src/api/knowledge.ts";
 import { WorkspaceSessionProviderForTest } from "../src/interview/auth/AuthGate.tsx";
 import { Materials, Projects } from "../src/interview/library/Collections.tsx";
 import InterviewNotes from "../src/interview/library/InterviewNotes.tsx";
@@ -129,6 +130,38 @@ test("Reference renders Markdown via UnifiedProse and wraps sanitized HTML in .c
   const div = htmlView.root.findByProps({ className: "cp-prose ial-prose" });
   assert.match(div.props.dangerouslySetInnerHTML.__html, /标准/);
   assert.doesNotMatch(div.props.dangerouslySetInnerHTML.__html, /<script>/i);
+});
+
+test("Generated questions keep the real topic and authored tags but render readable formats and blanks", async (t) => {
+  setupEnv(t);
+  const topic = "agent-mcp-memory-rag";
+  const question = { id: 100, short_code: "SP-ABCD", title: "模型通过哪种协议连接工具？", qtype: "mcq",
+    source_type: "GENERATED", topic, skill: "工具调用与 MCP", tags: ["ai_live", "single_choice", "MCP"], difficulty: 3 };
+  t.mock.method(api, "get", async (url) => url.startsWith("/bank?") ? {
+    total: 2, items: [question, { ...question, id: 101, short_code: "SP-EF", qtype: "fill_blank",
+      title: "调用前需校验 {{blank_0}}，调用后校验 {{blank_1}}", tags: ["ai_live","fill_blank","trace_id"] }],
+    facets: { topics: [{ name: topic, count: 2 }] },
+  } : { ...question, answer_html: "协议说明" });
+  const view = await mountView(t, h(Questions), { route: "/library/questions" });
+  const text = collectText(view.toJSON());
+  assert.match(text, /工具调用与 MCP/);
+  assert.match(text, /单选/);
+  assert.match(text, /填空/);
+  assert.match(text, /trace_id/);
+  assert.doesNotMatch(text, /L\$/);
+  assert.equal(view.root.findAllByProps({ "aria-label": "难度 3 级" }).length, 2);
+  assert.doesNotMatch(text, /ai_live|single_choice|mcq|agent-mcp-memory-rag|fill_blank|blank_\d/);
+  const origin = { isConnected: true, focus: t.mock.fn(), scrollIntoView: t.mock.fn() };
+  const oldFrame = globalThis.requestAnimationFrame;
+  globalThis.requestAnimationFrame = (callback) => callback(0);
+  t.after(() => { globalThis.requestAnimationFrame = oldFrame; });
+  await act(async () => view.root.findAllByType("button").find(b => collectText(b).trim() === "参考讲解")
+    .props.onClick({ currentTarget: origin }));
+  const practice = view.root.findAllByType("a").find(a => collectText(a).includes("练习这个知识点"));
+  assert.equal(new URL(practice.props.href, "http://localhost").searchParams.get("topic"), question.skill);
+  await act(async () => view.root.findAllByType("button").find(b => collectText(b).trim() === "关闭讲解").props.onClick());
+  assert.equal(origin.focus.mock.callCount(), 1);
+  assert.equal(origin.scrollIntoView.mock.calls[0].arguments[0].block, "center");
 });
 
 test("Questions renders question answers and rubrics via UnifiedProse", async (t) => {
@@ -311,6 +344,9 @@ test("Library home displays 6 orthogonal modules (2x3), keeps mini podcast bar, 
 
 test("Materials dual-tab switches cleanly and renders study note body via UnifiedProse", async (t) => {
   setupEnv(t);
+  t.mock.method(knowledgeApi, "listDocuments", async () => ({
+    items: [], supported_suffixes: [], max_file_bytes: 52428800,
+  }));
   t.mock.method(api, "get", async (reqPath) => {
     if (reqPath.startsWith("/study/notes?")) {
       return { items: [{ id: 5, title: "Agent 容错设计笔记", updated_at: "2026-12-06T09:00:00Z" }] };
@@ -320,12 +356,13 @@ test("Materials dual-tab switches cleanly and renders study note body via Unifie
         id: 5,
         title: "Agent 容错设计笔记",
         updated_at: "2026-12-06T09:00:00Z",
-        version_id: 1,
-        body: "## 幂等键设计\n\n> [!WARNING]\n> 工具重试必须保证外部副作用幂等。",
+        version_id: 6325,
+        versions: [{id: 6325}, {id: 5155}, {id: 3299}],
+        sources: [{message_id: 8227, quote: "保证外部副作用幂等。"}, {message_id: 8431, quote: "工具重试"}],
+        body: "## 幂等键设计\n\n> [!WARNING]\n> 工具重试必须保证外部副作用幂等。 [消息 8227] [Message 8431]\n\n用户自己的 [消息 10]",
       };
     }
     if (reqPath === "/podcasts") return { episodes: [], playlists: [] };
-    if (reqPath.startsWith("/knowledge/documents")) return { items: [], supported_suffixes: [], max_file_bytes: 52428800 };
     throw new Error(`Unexpected GET ${reqPath}`);
   });
 
@@ -340,6 +377,18 @@ test("Materials dual-tab switches cleanly and renders study note body via Unifie
     await flush();
   });
   assert.match(JSON.stringify(view.toJSON()), /cp-prose-callout--warning/);
+
+  assert.doesNotMatch(collectText(view.root), /8227|8431|5155|3299/);
+  assert.match(collectText(view.root), /来源 1/);
+  assert.match(collectText(view.root), /来源 2/);
+  assert.match(collectText(view.root), /消息 10/);
+  const versions = view.root.findAllByType("option").filter((n) => typeof n.props.value === "number");
+  assert.deepEqual(versions.map((n) => [n.props.value, collectText(n).trim()]), [[5155, "版本 2"], [3299, "版本 1"]]);
+  await act(async () => {
+    view.root.findAllByType("button").find((item) => collectText(item) === "编辑笔记").props.onClick();
+    await flush();
+  });
+  assert.doesNotMatch(view.root.findByType("textarea").props.value, /8227|8431/);
 
   const podTab = view.root.findByProps({ "data-testid": "materials-tab-podcasts" });
   await act(async () => {
@@ -375,6 +424,22 @@ test("LongTermMemorySection filters out short_term memories and supports direct 
       revision: 1,
     },
     {
+      id: 204,
+      mtype: "ProjectUnderstanding",
+      tier: "long_term",
+      content: "项目只记录本人贡献",
+      source: "RULE_EXTRACT",
+      status: "ACTIVE",
+    },
+    {
+      id: 205,
+      mtype: "FuturePrivateKind",
+      tier: "long_term",
+      content: "不识别的分类仍保留内容",
+      source: "UNKNOWN_FUTURE_SOURCE",
+      status: "ACTIVE",
+    },
+    {
       id: 103,
       mtype: "WorkingFocus",
       tier: "short_term",
@@ -387,6 +452,7 @@ test("LongTermMemorySection filters out short_term memories and supports direct 
   const calls = { post: [], patch: [], del: [] };
 
   t.mock.method(api, "get", async (reqPath) => {
+    if (reqPath === "/memory/dream-reports/latest") return { report: null };
     if (reqPath === "/memory") {
       return { items, core_budget: { used_tokens: 80, limit_tokens: 500 } };
     }
@@ -394,6 +460,7 @@ test("LongTermMemorySection filters out short_term memories and supports direct 
   });
   t.mock.method(api, "post", async (reqPath, body) => {
     calls.post.push([reqPath, body]);
+    if (calls.post.length === 1) return { action: "rejected" };
     const created = { id: 104, status: "ACTIVE", revision: 1, source: "USER", ...body };
     items = [created, ...items];
     return { item: created, action: "added" };
@@ -408,7 +475,7 @@ test("LongTermMemorySection filters out short_term memories and supports direct 
     calls.del.push(reqPath);
     const id = Number(reqPath.split("/").pop());
     items = items.filter((it) => it.id !== id);
-    return { deleted: true };
+    return { id, status: "DISMISSED" };
   });
 
   const view = await mountView(t, h(LongTermMemorySection), { route: "/library/memory" });
@@ -416,6 +483,9 @@ test("LongTermMemorySection filters out short_term memories and supports direct 
   assert.match(initialText, /5 年分布式与 AI Agent 架构经验/);
   assert.match(initialText, /目标拿到一线大厂 AI 应用架构师 Offer/);
   assert.doesNotMatch(initialText, /今天临时练习的一道 SQL 题/);
+  assert.match(initialText, /规则提取/);
+  assert.match(initialText, /不识别的分类仍保留内容/);
+  assert.doesNotMatch(initialText, /RULE_EXTRACT|FuturePrivateKind|UNKNOWN_FUTURE_SOURCE/);
   // Standard user must NOT see Prompt Inspector link or copy
   assert.doesNotMatch(initialText, /Prompt 透视/);
 
@@ -453,6 +523,12 @@ test("LongTermMemorySection filters out short_term memories and supports direct 
     view.root.findByType("form").props.onSubmit({ preventDefault() {} });
     await flush();
   });
+  assert.match(collectText(view.toJSON()), /未确认记忆已保存/);
+  assert.equal(view.root.findByProps({ "aria-label": "记忆内容" }).props.value, "回答系统设计题优先讲清 SLA 与故障降级边界");
+  await act(async () => {
+    view.root.findByType("form").props.onSubmit({ preventDefault() {} });
+    await flush();
+  });
   assert.equal(calls.post[0][0], "/memory");
   assert.equal(calls.post[0][1].content, "回答系统设计题优先讲清 SLA 与故障降级边界");
   assert.match(collectText(view.toJSON()), /SLA 与故障降级边界/);
@@ -462,7 +538,7 @@ test("LongTermMemorySection filters out short_term memories and supports direct 
     view.root.findByProps({ "data-testid": "ltm-pin-102" }).props.onClick();
     await flush();
   });
-  assert.deepEqual(calls.patch[0], ["/memory/102", { tier: "core" }]);
+  assert.deepEqual(calls.patch[0], ["/memory/102", { tier: "core", expected_revision: 1 }]);
 
   // Inline edit on item 101
   const card101 = view.root.findByProps({ "data-testid": "ltm-card-101" });
@@ -474,7 +550,7 @@ test("LongTermMemorySection filters out short_term memories and supports direct 
     editBtn.props.onClick();
     await flush();
   });
-  const textarea = view.root.findByProps({ "aria-label": "编辑记忆 101" });
+  const textarea = view.root.findByProps({ "aria-label": "编辑记忆内容" });
   await act(async () => {
     textarea.props.onChange({ target: { value: "6 年高并发与多智能体架构经验" } });
   });
@@ -488,6 +564,21 @@ test("LongTermMemorySection filters out short_term memories and supports direct 
   // Delete item 102
   await act(async () => {
     view.root.findByProps({ "data-testid": "ltm-delete-102" }).props.onClick();
+    await flush();
+  });
+  assert.deepEqual(calls.del, []);
+  const dialog = () => view.root.findByProps({ role: "dialog" });
+  await act(async () => {
+    dialog().findAllByType("button").find((n) => collectText(n).trim() === "取消").props.onClick({});
+    await flush();
+  });
+  assert.deepEqual(calls.del, []);
+  await act(async () => {
+    view.root.findByProps({ "data-testid": "ltm-delete-102" }).props.onClick();
+    await flush();
+  });
+  await act(async () => {
+    dialog().findAllByType("button").find((n) => collectText(n).trim() === "确认删除").props.onClick({});
     await flush();
   });
   assert.deepEqual(calls.del, ["/memory/102"]);
@@ -516,8 +607,14 @@ test("Projects removes manual ProjectForm modal and supports URL scan, ephemeral
     },
   ];
   const calls = { post: [], upload: [], patch: [] };
+  let topology = "cloud";
+  let receipt = true;
 
   t.mock.method(api, "get", async (reqPath) => {
+    if (reqPath === "/runtime/capabilities") {
+      if (topology === "offline") throw new Error("unreachable");
+      return { topology };
+    }
     if (reqPath === "/projects") return { items: projectItems };
     throw new Error(`Unexpected GET ${reqPath}`);
   });
@@ -533,15 +630,16 @@ test("Projects removes manual ProjectForm modal and supports URL scan, ephemeral
         meta: { stack: ["Python", "LangGraph"], raw_file_persisted: false },
       };
       projectItems = [created, ...projectItems];
-      return { project: created, memories_updated: [{ id: 1, content: "m1", mtype: "ProjectUnderstanding" }] };
+      return { imported: true, project: created, memories_updated: [{ id: 1, content: "m1", mtype: "ProjectUnderstanding" }] };
     }
     if (reqPath === "/projects/21/resync") {
-      return { project: projectItems[0], memories_updated: [{ id: 2, content: "m2", mtype: "ProjectUnderstanding" }] };
+      return { project: projectItems.find((item) => item.id === 21), fetch_status: "live_edge", memories_updated: [{ id: 2, content: "m2", mtype: "ProjectUnderstanding" }] };
     }
     throw new Error(`Unexpected POST ${reqPath}`);
   });
   t.mock.method(api, "upload", async (reqPath, form) => {
     calls.upload.push([reqPath, form]);
+    if (!receipt) return { imported: true };
     const created = {
       id: 23,
       name: "Resume Portfolio",
@@ -552,6 +650,7 @@ test("Projects removes manual ProjectForm modal and supports URL scan, ephemeral
     };
     projectItems = [created, ...projectItems];
     return {
+      imported: true,
       project: created,
       memories_updated: [{ id: 3, content: "m3", mtype: "ProjectUnderstanding" }],
       raw_file_persisted: false,
@@ -569,7 +668,7 @@ test("Projects removes manual ProjectForm modal and supports URL scan, ephemeral
   assert.doesNotMatch(text, /新增项目/);
   // Prominent privacy badge
   const privacyBadge = view.root.findByProps({ "data-testid": "ephemeral-privacy-badge" });
-  assert.match(collectText(privacyBadge), /绝不存储用户原文件/);
+  assert.match(collectText(privacyBadge), /不长期保存原文件/);
   // /grill CTA present
   assert.match(text, /在聊天中深挖 \(\/grill\)/);
 
@@ -582,15 +681,24 @@ test("Projects removes manual ProjectForm modal and supports URL scan, ephemeral
     view.root.findByType("form").props.onSubmit({ preventDefault() {} });
     await flush();
   });
-  const consentCheckbox = view.root.findByProps({ "data-testid": "project-scan-consent-checkbox" });
-  assert.equal(consentCheckbox.props.checked, false);
+  assert.equal(view.root.findAllByProps({ "data-testid": "project-scan-consent-checkbox" }).length, 0);
+  assert.match(text, /配对的在线设备/);
   assert.deepEqual(calls.post[0], [
     "/projects/scan-url",
     { url: "https://github.com/example/agentops", acknowledge_source_transfer: false },
   ]);
 
-  // Ephemeral upload sends the selected file directly without any NDA redaction modal
+  // Check deployment before sending ZIP bytes. Plain documents still upload directly.
   const fileInput = view.root.findByProps({ "data-testid": "project-ephemeral-file" });
+  for (topology of ["cloud", "unknown", "offline"]) {
+    await act(async () => {
+      fileInput.props.onChange({ target: { files: [new File(["PK"], "repo.ZIP")] } });
+      await flush();
+    });
+    assert.equal(calls.upload.length, 0);
+    assert.match(collectText(view.toJSON()), /文件未上传/);
+  }
+  topology = "self_hosted";
   const fakeZip = new File(["PK"], "portfolio.zip", { type: "application/zip" });
   await act(async () => {
     fileInput.props.onChange({ target: { files: [fakeZip] } });
@@ -601,6 +709,16 @@ test("Projects removes manual ProjectForm modal and supports URL scan, ephemeral
   assert.equal(calls.upload[0][0], "/projects/scan-ephemeral-upload");
   assert.equal(calls.upload[0][1].has("redaction_map"), false);
   assert.equal(calls.upload[0][1].get("file")?.name, "portfolio.zip");
+
+  topology = "cloud";
+  receipt = false;
+  await act(async () => {
+    fileInput.props.onChange({ target: { files: [new File(["text"], "resume.txt")] } });
+    await flush();
+  });
+  assert.equal(calls.upload.length, 2);
+  assert.match(collectText(view.toJSON()), /未返回已保存资料的回执/);
+  assert.doesNotMatch(collectText(view.toJSON()), /已解析「项目档案」/);
 
   // Resync button on URL-backed project
   await act(async () => {
@@ -648,6 +766,9 @@ test("InterviewNotes supports non-blocking async import, renders AI rationale + 
       difficulty: 4,
       company: "字节跳动",
       trace_id: 501,
+      decision_source: "llm",
+      skill: "检索增强生成",
+      original_title: "向量检索怎样降级？",
       ai_action: "ADAPT",
       confidence: 0.94,
       ai_rationale: "高匹配你的 HybridRAG Engine 项目栈，已改写为项目深挖视角。",
@@ -714,6 +835,8 @@ test("InterviewNotes supports non-blocking async import, renders AI rationale + 
 
   // AI rationale badge + matched project + UnifiedProse answer rendered
   assert.match(initialOut, /🤖 AI 入库理由/);
+  assert.match(collectText(view.root), /向量检索怎样降级/);
+  assert.match(collectText(view.root), /检索增强生成/);
   assert.match(initialOut, /结合经历改写/);
   assert.match(initialOut, /94%/);
   assert.match(initialOut, /HybridRAG Engine/);
@@ -761,6 +884,8 @@ test("InterviewNotes supports non-blocking async import, renders AI rationale + 
   const drawerText = collectText(view.root.findByProps({ "data-testid": "curation-filtered-list" }));
   assert.match(drawerText, /什么是 RAG 中的 RRF 融合算法/);
   assert.match(drawerText, /语义高度重复/);
+  assert.doesNotMatch(drawerText, /来源 text|置信度/);
+  assert.match(drawerText, /粘贴文本/);
 
   await act(async () => {
     view.root.findByProps({ "data-testid": "curation-salvage-502" }).props.onClick();

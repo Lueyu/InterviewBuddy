@@ -149,7 +149,7 @@ test("IB-10: mobile edge sheet removes remote deep_research lie, shows local gui
     assert.equal(sheet.findAllByProps({ "data-testid": "mobile-wake-deep-research-btn" }).length, 0);
 
     const lastSyncEl = sheet.findByProps({ "data-testid": "mobile-edge-last-sync" });
-    assert.match(collectText(lastSyncEl), /最近同步时间：2026-12-12/);
+    assert.match(collectText(lastSyncEl), /设备最近活动：2026-12-12/);
 
     const guidanceEl = sheet.findByProps({ "data-testid": "mobile-edge-local-guidance" });
     const guidanceText = collectText(guidanceEl);
@@ -157,6 +157,8 @@ test("IB-10: mobile edge sheet removes remote deep_research lie, shows local gui
     assert.match(guidanceText, /interviewbuddy daemon start/);
 
     const sheetText = collectText(sheet);
+    assert.match(sheetText, /在线 · 15ms/);
+    assert.doesNotMatch(sheetText, /18ms|最近同步时间|云端资料已同步/);
     assert.doesNotMatch(sheetText, /已向本地电脑发送|已发送刷新|已排队|可远程刷新项目深扫/);
 
     // Clipboard failure must report honest failure, never fake "已复制"
@@ -253,4 +255,14 @@ test("IB-12: buildVerifiedPairingCommands uses explicit installed CLI path for b
   assert.match(cmds.posix, /"\$\{IB_BIN_DIR:-\$HOME\/\.local\/bin\}"\/interviewbuddy pair 778899/);
   assert.match(cmds.posix, /"\$\{IB_BIN_DIR:-\$HOME\/\.local\/bin\}"\/interviewbuddy daemon start/);
   assert.doesNotMatch(cmds.posix, /\| sh && interviewbuddy /);
+});
+
+test("Pairing or mailbox traffic alone cannot advertise a connection or an invented latency", async () => {
+  const { isLiveDevice, deviceLatency } = await import("../src/api/devices.ts");
+  const paired = { online: true, transport: "offline", rtt_ms: 14 };
+  assert.equal(isLiveDevice(paired), false);
+  assert.equal(deviceLatency(paired), "");
+  assert.equal(deviceLatency({ ...paired, transport: "wss", rtt_ms: null }), "");
+  assert.equal(deviceLatency({ ...paired, transport: "wss", rtt_ms: 0 }), "");
+  assert.equal(isLiveDevice({ ...paired, transport: "wss", revoked_at: "2026-01-01" }), false);
 });

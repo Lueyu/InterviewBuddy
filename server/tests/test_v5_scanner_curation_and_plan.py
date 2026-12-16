@@ -145,10 +145,16 @@ async def test_ephemeral_zip_and_markdown_upload_zero_disk_persistence_and_url_s
         resync=await client.post(f'/projects/{pid}/resync')
         assert resync.status_code==403,resync.text
         detail=resync.json()['detail']
-        assert detail['code']=='DEVICE_REQUIRED' and detail['ui_navigate']=='/plugins'
+        assert detail['code'] == 'DEVICE_REQUIRED' and detail['ui_navigate'] == '/settings?tab=devices'
+        assert detail['source_ready'] is False
+        assert any('interviewbuddy daemon start' in s for s in detail['suggestions'])
 
 @pytest.mark.asyncio
-async def test_async_interview_notes_curation_and_rl_feedback_loop(db_session, test_workspace):
+async def test_async_interview_notes_curation_and_rl_feedback_loop(db_session, test_workspace, monkeypatch):
+    from tests.curation_fixtures import inject_curation_reply
+
+    # The adapter deliberately admits an exact duplicate. The database must still reject it.
+    calls = inject_curation_reply(monkeypatch, actions=("ADAPT", "ADMIT", "ADMIT", "SKIP", "SKIP"))
     ws = test_workspace
     ws.target_role = "AI Agent 应用开发工程师"
     # Seed one project dossier + one existing bank question to trigger ADAPT, ADMIT, and SKIP (dedup + noise)
@@ -220,6 +226,7 @@ async def test_async_interview_notes_curation_and_rl_feedback_loop(db_session, t
         assert len(matching_tasks) == 1
         assert matching_tasks[0]["status"] == BackgroundTask.STATUS_COMPLETED
         assert matching_tasks[0]["progress_pct"] == 100
+        assert [stage["status"] for stage in matching_tasks[0]["stages"]] == ["done"] * 4
 
         # Verify CurationDecisionTrace rows contain ADMIT, ADAPT, and SKIP
         traces = (
@@ -229,7 +236,9 @@ async def test_async_interview_notes_curation_and_rl_feedback_loop(db_session, t
                 .order_by(CurationDecisionTrace.id)
             )
         ).all()
+        assert len(calls) == 1 and calls[0][1].workspace_id == ws.id
         assert len(traces) == 5
+        assert sum(t.implicit_signals_json["review"]["decision_source"] == "exact_duplicate" for t in traces) == 1
         actions = {t.ai_action for t in traces}
         assert CurationDecisionTrace.ACTION_ADAPT in actions
         assert CurationDecisionTrace.ACTION_ADMIT in actions
@@ -263,6 +272,20 @@ async def test_async_interview_notes_curation_and_rl_feedback_loop(db_session, t
 
         admitted_after_dismiss = (await client.get("/bank/curation/admitted")).json()["items"]
         assert all(i["trace_id"] != dismiss_trace_id for i in admitted_after_dismiss)
+
+        recoverable = (await client.get("/bank/curation/filtered")).json()["items"]
+        removed = next(item for item in recoverable if item["trace_id"] == dismiss_trace_id)
+        assert removed["explicit_reward"] == -1
+        restored = await client.post(f"/bank/curation/{dismiss_trace_id}/feedback", json={"action": "salvage"})
+        original_id = admitted_items[0]["question_id"]
+        assert restored.json()["admitted_question_id"] == original_id
+        restored_row = await db_session.get(Question, original_id, populate_existing=True)
+        assert not restored_row.generation_meta["archived"]
+        assert restored_row.generation_meta["assessment_use"] == "PRACTICE_ONLY"
+        assert restored_row.generation_meta["origin"] == "library_import"
+        assert adapted_item["original_title"].startswith("在高并发 RAG")
+        assert adapted_item["decision_source"] == "llm"
+        assert any(i["decision_source"] == "exact_duplicate" for i in filtered_items)
 
         # Salvage a SKIP item -> explicit_reward = +1, creates Question, moves from filtered -> admitted
         salvage_trace_id = filtered_items[0]["trace_id"]

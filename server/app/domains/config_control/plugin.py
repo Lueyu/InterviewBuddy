@@ -7,17 +7,16 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.ai.harness.contracts import CapabilityPlugin, OpSpec, ResourceKind, SettingSpec
+from app.ai.harness.contracts import CapabilityPlugin, ResourceKind, SettingSpec
 from app.platform.asr import serialize_asr_settings
 from app.ai.llm.model_registry import get_llm_registry, mask_llm_registry_for_api
 from app.domains.config_control.github_access import get_github_connection_status
 from app.domains.config_control.llm_runtime import (
-    MIN_OUTPUT_TOKENS,
-    OUTPUT_BUDGET_PRESETS,
-    _server_hard_cap,
+    budget_state,
     get_llm_runtime_config,
     update_llm_runtime_config,
 )
+from app.domains.config_control.receipts import setting_receipt
 from app.models import AuthAccount, User, Workspace, WorkspaceMember
 
 
@@ -43,29 +42,32 @@ def _ws_id(ctx: Any) -> int:
 
 
 async def _require_ws(session: AsyncSession, ctx: Any) -> Workspace:
-    ws = await session.scalar(select(Workspace).where(Workspace.id == _ws_id(ctx)).with_for_update())
+    ws = await session.scalar(select(Workspace).where(Workspace.id == _ws_id(ctx)).with_for_update().execution_options(populate_existing=True))
     if ws is None:
         raise ValueError("工作区不存在。")
     return ws
 
 
-async def get_output_budget_preset(session: AsyncSession, ctx: Any) -> str:
+async def get_output_budget_preset(session: AsyncSession, ctx: Any) -> str | None:
     ws = await session.get(Workspace, _ws_id(ctx))
-    return str(get_llm_runtime_config(ws).get("output_budget_preset") or "standard")
+    return budget_state(get_llm_runtime_config(ws))["output_budget_preset"]
 
 
 async def set_output_budget_preset(session: AsyncSession, ctx: Any, value: Any) -> dict[str, Any]:
     ws = await _require_ws(session, ctx)
-    preset = "standard" if value is None else str(value).strip().lower()
-    if preset not in OUTPUT_BUDGET_PRESETS:
-        raise ValueError(f"output_budget_preset 仅支持 {', '.join(OUTPUT_BUDGET_PRESETS)}。")
-    before, after = await update_llm_runtime_config(session, ws, output_budget_preset=preset, scope="workspace")
+    # None can only come from a receipt restoring the previous inherited limit.
+    preset = None if value is None else str(value).strip().lower()
+    before, after = await update_llm_runtime_config(
+        session, ws, output_budget_preset=preset, inherit_budget=preset is None,
+    )
+    old, new = budget_state(before), budget_state(after)
     return {
         "ok": True,
-        "before": before.get("output_budget_preset"),
-        "after": after.get("output_budget_preset"),
-        "value": after.get("output_budget_preset"),
-        "summary": f"已调整输出篇幅档位为 {preset}",
+        "undo_state": {"before": old, "after": new},
+        "before": old["output_budget_preset"],
+        "after": new["output_budget_preset"],
+        "value": new["output_budget_preset"],
+        "summary": setting_receipt("llm_runtime.output_budget_preset", preset),
         "client_effects": [{"type": "refresh_context"}],
     }
 
@@ -80,14 +82,14 @@ async def set_thinking_mode(session: AsyncSession, ctx: Any, value: Any) -> dict
     raw = "auto" if value is None else str(value).strip().lower()
     norm = {"on": "enabled", "off": "disabled"}.get(raw, raw)
     if norm not in ("auto", "enabled", "disabled"):
-        raise ValueError("thinking_mode 仅支持 auto / on / off (enabled / disabled)。")
+        raise ValueError("请选择自动、开启或关闭。")
     before, after = await update_llm_runtime_config(session, ws, thinking_mode=norm, scope="workspace")
     return {
         "ok": True,
         "before": before.get("thinking_mode"),
         "after": after.get("thinking_mode"),
         "value": after.get("thinking_mode"),
-        "summary": f"已切换深度思考模式为 {norm}",
+        "summary": setting_receipt("llm_runtime.thinking_mode", norm),
         "client_effects": [{"type": "refresh_context"}],
     }
 
@@ -99,28 +101,18 @@ async def get_max_output_tokens(session: AsyncSession, ctx: Any) -> int | None:
 
 async def set_max_output_tokens(session: AsyncSession, ctx: Any, value: Any) -> dict[str, Any]:
     ws = await _require_ws(session, ctx)
-    prev = await get_max_output_tokens(session, ctx)
-    if value is None:
-        prefs = dict(ws.preferences or {})
-        rt = dict(prefs.get("llm_runtime") or {})
-        rt["max_output_tokens"] = None
-        if rt.get("output_budget_preset") == "custom":
-            rt["output_budget_preset"] = "standard"
-        prefs["llm_runtime"] = rt
-        ws.preferences = prefs
-        await session.flush()
-        return {"ok": True, "before": prev, "after": None, "value": None, "summary": "已清除显式 max_output_tokens 上限", "client_effects": [{"type": "refresh_context"}]}
-    tok = int(value)
-    cap = _server_hard_cap()
-    if tok < MIN_OUTPUT_TOKENS or tok > cap:
-        raise ValueError(f"max_output_tokens 须在 {MIN_OUTPUT_TOKENS} 到 {cap} 之间。")
-    _before, after = await update_llm_runtime_config(session, ws, max_output_tokens=tok, scope="workspace")
+    tok = None if value is None else int(value)
+    clear_custom = tok is None and get_llm_runtime_config(ws)["max_output_tokens"] is not None
+    before, after = await update_llm_runtime_config(
+        session, ws, max_output_tokens=tok, inherit_budget=clear_custom,
+    )
     return {
         "ok": True,
-        "before": prev,
-        "after": after.get("max_output_tokens"),
-        "value": after.get("max_output_tokens"),
-        "summary": f"已将 max_output_tokens 上限设为 {tok}",
+        "before": before["max_output_tokens"],
+        "after": after["max_output_tokens"],
+        "value": after["max_output_tokens"],
+        "undo_state": {"before": budget_state(before), "after": budget_state(after)},
+        "summary": setting_receipt("llm_runtime.max_output_tokens", tok),
         "client_effects": [{"type": "refresh_context"}],
     }
 
@@ -162,7 +154,7 @@ async def set_ui_theme(session: AsyncSession, ctx: Any, value: Any) -> dict[str,
     prev = await get_ui_theme(session, ctx)
     norm = "system" if value is None else str(value).strip().lower()
     if norm not in ("light", "dark", "system"):
-        raise ValueError("ui.theme 仅支持 light / dark / system。")
+        raise ValueError("请选择浅色、深色或跟随系统。")
     prefs = dict(ws.preferences or {})
     ui = dict(prefs.get("ui") or {})
     ui["theme"] = norm
@@ -174,7 +166,7 @@ async def set_ui_theme(session: AsyncSession, ctx: Any, value: Any) -> dict[str,
         "before": prev,
         "after": norm,
         "value": norm,
-        "summary": f"已将界面主题切换为 {norm}",
+        "summary": setting_receipt("ui.theme", norm),
         "client_effects": [{"type": "set_theme", "value": norm}],
     }
 
@@ -191,7 +183,7 @@ async def set_ui_locale(session: AsyncSession, ctx: Any, value: Any) -> dict[str
     prev = await get_ui_locale(session, ctx)
     raw = "zh-CN" if value is None else str(value).strip()
     if raw not in ("zh-CN", "en", "en-US"):
-        raise ValueError("ui.locale 仅支持 zh-CN 或 en-US。")
+        raise ValueError("请选择中文或英文。")
     norm = "en" if raw in ("en", "en-US") else "zh-CN"
     prefs = dict(ws.preferences or {})
     ui = dict(prefs.get("ui") or {})
@@ -204,7 +196,7 @@ async def set_ui_locale(session: AsyncSession, ctx: Any, value: Any) -> dict[str
         "before": prev,
         "after": norm,
         "value": norm,
-        "summary": f"已将界面语言切换为 {norm}",
+        "summary": setting_receipt("ui.locale", norm),
         "client_effects": [{"type": "set_locale", "value": norm}],
     }
 
@@ -231,7 +223,7 @@ async def set_ui_sound(session: AsyncSession, ctx: Any, value: Any) -> dict[str,
         "before": prev,
         "after": norm,
         "value": norm,
-        "summary": f"已{'开启' if norm else '关闭'}按键触感反馈声效",
+        "summary": setting_receipt("ui.sound", norm),
         "client_effects": [{"type": "set_tactile_sound", "value": norm, "enabled": norm}],
     }
 
@@ -356,7 +348,10 @@ CONFIG_CONTROL_PLUGIN = CapabilityPlugin(
             path="llm_runtime.output_budget_preset",
             scope="workspace",
             value_model=Literal["concise", "standard", "detailed"],
-            description="回复长短与篇幅设置（别名：回答短一点/精简/详细展开/输出篇幅），收到“回答短一点/详细点”等偏好诉求必须直接修改此项：concise / standard / detailed。",
+            description=(
+                "输出篇幅：回答短一点用 concise，标准用 standard，回答详细一点用 detailed。选择后替换自定义上限。"
+                "读取时 null 表示沿用服务默认值，custom 表示自定义。精确上限请读写 llm_runtime.max_output_tokens。"
+            ),
             risk="T1",
             getter=get_output_budget_preset,
             setter=set_output_budget_preset,
@@ -378,12 +373,15 @@ CONFIG_CONTROL_PLUGIN = CapabilityPlugin(
             path="llm_runtime.max_output_tokens",
             scope="workspace",
             value_model=int | None,
-            description="单轮最大输出 Token 上限（别名：最大输出Token、Token上限、max tokens），范围 512..32000 或 null。",
+            description=(
+                "单轮输出上限（最大输出Token，max tokens），整数 512..32000 且不超过服务限制，null 清除自定义值。"
+                "设置具体数值会替换 llm_runtime.output_budget_preset 的篇幅偏好。"
+            ),
             risk="T1",
             getter=get_max_output_tokens,
             setter=set_max_output_tokens,
             ui_navigate="/settings?tab=models",
-            synonyms=("最大输出Token", "Token上限", "max tokens"),
+            synonyms=("最大输出Token", "Token上限", "max tokens", "max_tokens"),
         ),
         SettingSpec(
             path="llm.provider_secret",

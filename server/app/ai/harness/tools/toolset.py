@@ -41,16 +41,6 @@ def _pack_allows_code(pack: PackContract | None = None) -> bool:
     return pack.allows_capability("repo_scan")
 
 
-def _has_code_access(runtime: RuntimeCapabilities, pack: PackContract | None = None) -> bool:
-    del runtime
-    return _pack_allows_code(pack)
-
-
-def _allows_readonly_exec(runtime: RuntimeCapabilities, pack: PackContract | None = None) -> bool:
-    del runtime
-    return _pack_allows_code(pack)
-
-
 def _allows_sandbox_run(runtime: RuntimeCapabilities, pack: PackContract | None = None) -> bool:
     if not _has_live_device(runtime) or "docker" not in runtime.device_capabilities:
         return False
@@ -59,12 +49,6 @@ def _allows_sandbox_run(runtime: RuntimeCapabilities, pack: PackContract | None 
     if "sandbox" in pack.ui_capabilities:
         return bool(pack.ui_capabilities["sandbox"])
     return pack.allows_capability("sandbox") or pack.allows_capability("repo_scan")
-
-
-def _allows_local_plugins(runtime: RuntimeCapabilities, pack: PackContract | None = None) -> bool:
-    """Tier-C local plugin execution (`call_local_plugin`) is frozen; never expose in candidate toolsets."""
-    del runtime, pack
-    return False
 
 
 def _generic_specs_by_name() -> dict[str, AgentToolSpec]:
@@ -96,14 +80,11 @@ class ToolsetComposer:
         ordered_names: list[str] = list(CORE_TOOL_ORDER)
         if runtime.web_search_enabled:
             ordered_names.append(WEB_TOOL_NAME)
-        if _has_code_access(runtime, pack):
+        if _pack_allows_code(pack):
             ordered_names.extend(CODE_TOOL_ORDER)
-        if _allows_readonly_exec(runtime, pack):
             ordered_names.append(EXEC_TOOL_ORDER[0])
         if _allows_sandbox_run(runtime, pack):
             ordered_names.append(EXEC_TOOL_ORDER[1])
-        if _allows_local_plugins(runtime, pack) and len(ordered_names) < MAX_TOOLS_PER_SESSION:
-            ordered_names.append(LOCAL_PLUGIN_TOOL_NAME)
         ordered_names = [name for name in ordered_names if name not in FROZEN_TOOL_NAMES]
         if pack is not None and pack.allowed_tools is not None:
             allowed = set(pack.allowed_tools)
@@ -146,7 +127,6 @@ class ToolsetComposer:
             has_code = bool(pinned["code"])
             has_paired = bool(pinned.get("paired", False))
             has_docker = bool(pinned.get("docker", False)) and has_paired
-            has_local_plugins = False
             if "local_plugins" in pinned:
                 cleaned_pinned = {k: v for k, v in dict(pinned).items() if k != "local_plugins"}
                 session_ctx["toolset_pinned_flags"] = cleaned_pinned
@@ -185,10 +165,10 @@ class ToolsetComposer:
                 }
         else:
             has_web = bool(runtime.web_search_enabled)
-            has_code = _has_code_access(runtime, effective_pack)
-            has_paired = _allows_readonly_exec(runtime, effective_pack)
+            has_code = _pack_allows_code(effective_pack)
+            # The persisted v2 "paired" flag pins the read-only schema, not live device state.
+            has_paired = has_code
             has_docker = _allows_sandbox_run(runtime, effective_pack)
-            has_local_plugins = False
             flags: dict[str, Any] = {
                 "web": has_web,
                 "code": has_code,

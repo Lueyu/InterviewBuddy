@@ -494,6 +494,8 @@ async def test_settings_and_resource_policy_engine_tiers_audit_undo_and_cards(
     )
     assert res_t1["ok"] is True and res_t1["status"] == "applied"
     assert res_t1["_ui_config_card"]["card_kind"] == "receipt"
+    assert res_t1["_ui_config_card"]["resource_ref"] == f"plan_task:{res_t1['id']}"
+    assert "resource_ref" not in res_t1
     created_id = res_t1["id"]
     assert created_id in fake_harness["state"]["tasks"]
     await db_session.commit()
@@ -644,7 +646,7 @@ async def test_skill_visual_navigate_search_and_code_bridge_tools(
     fake_harness["registry"]._code_bridge_owner = None
     off_res = await code_list_tree_tool(db_session, ctx_offline, CodeListTreeArgs())
     assert off_res["ok"] is False and off_res["error_code"] == "DEVICE_OFFLINE"
-    assert off_res["ui_navigate"] == "/plugins"
+    assert off_res["ui_navigate"] == "/settings?tab=devices"
 
     no_src = await code_list_tree_tool(db_session, AgentToolContext(workspace_id=test_workspace.id), CodeListTreeArgs())
     assert no_src["ok"] is False and no_src["error_code"] == "NO_CODE_SOURCE"

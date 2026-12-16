@@ -25,6 +25,8 @@ NON_CODE_PROVENANCES: frozenset[str] = frozenset(
         "note",
         "memory",
         "inferred",
+        "learning_record",
+        "unverified",
         "scope_limitation",
         "imported_jd",
     }

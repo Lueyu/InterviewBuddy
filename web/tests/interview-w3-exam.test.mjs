@@ -6,6 +6,7 @@ import { act, create } from "react-test-renderer";
 import { answerPayload } from "../src/lib/coreLoop.ts";
 import { answered, canonicalFormat, parseBlankSegments } from "../src/interview/exam/examState.ts";
 import { ExamConfiguration } from "../src/interview/exam/ExamConfiguration.tsx";
+import { OnboardingProvider } from "../src/interview/onboarding/OnboardingContext.tsx";
 import { TimedExam } from "../src/interview/exam/TimedExam.tsx";
 
 function renderElement(el, options) {
@@ -118,6 +119,48 @@ test("ExamConfiguration renders all 7 format cards with PrecisionSteppers, AI Li
   }
 });
 
+for (const edit of ["toggle", "stepper", "untouched"]) {
+  test("late industry defaults respect the exam mix · " + edit, async () => {
+    const previous = { window: globalThis.window, fetch: globalThis.fetch };
+    globalThis.window = new EventTarget();
+    let release;
+    const ready = new Promise(resolve => { release = resolve; });
+    globalThis.fetch = async url => {
+      if (!String(url).endsWith("/onboarding/state")) return Response.json({ items: [] });
+      await ready;
+      return Response.json({ workspace: { default_practical_format: edit === "toggle" ? "code" : "case_proposal" },
+        onboarding: { should_show_wizard: false, should_show_tour: false } });
+    };
+    let view;
+    try {
+      await act(async () => {
+        view = create(h(MemoryRouter, { initialEntries: ["/exam"] },
+          h(OnboardingProvider, null, h(ExamConfiguration))));
+      });
+      const row = format => view.root.findByProps({ "data-format": format });
+      const counts = () => ["case_proposal", "code"].map(fmt =>
+        row(fmt).findByProps({ role: "spinbutton" }).props["aria-valuenow"]);
+      assert.deepEqual(counts(), [0, 1]);
+      if (edit === "toggle") {
+        for (const fmt of ["case_proposal", "code"]) {
+          act(() => row(fmt).findByProps({ className: "ib-v32-swiss-format-label" }).props.onClick());
+        }
+      } else if (edit === "stepper") {
+        act(() => row("code").findAllByType("button").find(b => b.props["aria-label"]?.endsWith("+")).props.onClick());
+      }
+      const edited = counts();
+      await act(async () => { release(); });
+      assert.deepEqual(counts(), edit === "untouched" ? [1, 0] : edited);
+      if (edit === "stepper") assert.deepEqual(edited, [0, 2]);
+      if (edit === "toggle") assert.deepEqual(edited, [1, 0]);
+    } finally {
+      if (view) await act(async () => view.unmount());
+      release();
+      Object.assign(globalThis, previous);
+    }
+  });
+}
+
 test("ExamConfiguration duration radio pills switch cleanly across 15m / 30m / 45m / 60m via click and keyboard", () => {
   const view = renderElement(h(MemoryRouter, null, h(ExamConfiguration, { topic: "Agent 幂等" })));
   try {
@@ -190,6 +233,7 @@ test("TimedExam renders Smoked Obsidian cockpit with inline fill_blank slots and
       },
     ],
   };
+  const focused = [];
   const view = renderElement(
     h(
       MemoryRouter,
@@ -200,10 +244,21 @@ test("TimedExam renders Smoked Obsidian cockpit with inline fill_blank slots and
         refresh: async () => attempt,
       }),
     ),
+    { createNodeMock: ({ type, props }) => type === "input" ? {
+      focus: () => focused.push(props["aria-label"]),
+    } : null },
   );
   try {
     const blanks = view.root.findAllByProps({ type: "text" });
     assert.equal(blanks.length, 2);
+    assert.deepEqual(blanks.map(b => b.props.enterKeyHint), ["next", "done"]);
+    const enter = (isComposing) => blanks[0].props.onKeyDown({
+      key: "Enter", nativeEvent: { isComposing }, preventDefault() {},
+    });
+    act(() => enter(true));
+    assert.deepEqual(focused, [], "IME confirmation must not change slots");
+    act(() => enter(false));
+    assert.deepEqual(focused, [blanks[1].props["aria-label"]]);
     const navButtons = view.root.findAll(
       (n) => n.type === "button" && n.props?.className?.includes("cp-matrix-key"),
     );

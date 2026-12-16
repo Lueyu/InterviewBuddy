@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  getWorkspace,
   type AsrHotwordCorrection,
   type AsrTranscribeResult,
 } from "../../api/client";

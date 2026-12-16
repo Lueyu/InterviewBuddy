@@ -431,6 +431,27 @@ async def test_r3_tree_budget_subagent_isolation_and_timeout_override(db_session
     assert DEFAULT_TOKEN_COUNTER.count_text(summary.model_dump_json()).tokens <= 1500
 
 
+def test_project_directives_limit_tool_hints_to_the_current_read_only_catalog() -> None:
+    import re
+    from app.ai.harness.contracts.specs import CODE_TOOL_ORDER
+
+    for spans, action, expected in [
+        (0, "project", "LOCATE_ENTRY_SYMBOLS"),
+        (1, "improve", "PROPOSE_GAP_REMEDIATION"),
+        (1, "project", "TRACE_CALL_CHAIN"),
+        (2, "project", "SYNTHESIZE_STAR_DEFENSE"),
+    ]:
+        ev, _ = evaluate_project_subagent_signals(
+            project_id=7, sources=[{"kind": "project_code"}] * spans, question="Review this", action=action,
+        )
+        assert ev.transition == expected
+        names = set(re.findall(r"`([a-z_]+)`", ev.prompt_directive))
+        assert names <= set(CODE_TOOL_ORDER)
+        if spans < 2:
+            assert "code_read_slices" in names
+        assert "user claims" in ev.prompt_directive and "provenance keys" in ev.prompt_directive
+
+
 def test_r3_existing_deterministic_state_machines_remain_intact() -> None:
     proj_eval, proj_meta = evaluate_project_subagent_signals(
         project_id=None,

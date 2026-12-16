@@ -2,14 +2,15 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Mapping, Sequence
 import json
 import re
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.ai.harness.context.token_counter import DEFAULT_TOKEN_COUNTER
 from app.ai.memory.long_term import conflict as _conflict_mod
 from app.ai.memory.long_term.conflict import _default_rank_memories
 from app.ai.memory.long_term.taxonomy import (
@@ -17,6 +18,7 @@ from app.ai.memory.long_term.taxonomy import (
     CHAT_MEMORY_TYPES,
     CORE_DEFAULT_TYPES,
     CORE_MEMORY_TOKEN_BUDGET,
+    MAX_MANUAL_MEMORY_CHARS,
     MEMORY_RECALL_MIN_SCORE,
     PROJECT_TYPES,
     detect_legacy_noise_memory,
@@ -26,7 +28,41 @@ from app.ai.memory.long_term.taxonomy import (
 )
 from app.models import MemoryItem, Skill
 from app.platform.runtime.excerpts import excerpt
-from app.ai.harness.context.token_counter import DEFAULT_TOKEN_COUNTER
+
+
+def _bounded_content(payload: dict[str, Any], limit: int) -> dict[str, Any]:
+    text = payload["content"]
+    if len(text) <= limit:
+        return payload
+    gap = "\n…（中段已省略）…\n"
+    side = (limit - len(gap)) // 2
+    return {**payload, "content": text[:side] + gap + text[-side:], "content_truncated": True}
+
+
+def _fit_memory(
+    payload: dict[str, Any], budget: int, *, label: str | None = None, first: bool,
+    provider: str | None, model: str | None,
+) -> tuple[dict[str, Any], int] | None:
+    """Measure the serialized item and shrink only the first match to fit the token budget."""
+    if budget <= 0:
+        return None
+    limit = min(len(payload["content"]), 900 if label is not None else 360)
+    while True:
+        item = _bounded_content(payload, limit)
+        whole = True
+        if label is not None:
+            body = json.dumps(item, ensure_ascii=False)
+            item = excerpt("user_memory", item["memory_id"], label, body, item["provenance"])
+            whole = item["text"] == body  # Never forward a sliced JSON value.
+        cost = DEFAULT_TOKEN_COUNTER.count_text(
+            json.dumps(item, ensure_ascii=False), provider=provider, model=model
+        ).tokens
+        if whole and cost <= budget:
+            return item, cost
+        if not first or limit <= 32:
+            return None
+        limit = max(32, limit * 2 // 3)
+
 
 def _format_memory_payload(
     row: MemoryItem,
@@ -55,7 +91,7 @@ def _format_memory_payload(
         "memory_id": row.id,
         "type": row.mtype,
         "tier": getattr(row, "tier", MemoryItem.TIER_LONG_TERM),
-        "content": row.content[:900],
+        "content": row.content,
         "provenance": provenance,
         "revision": row.revision,
         "relevance_score": round(score, 4),
@@ -68,7 +104,7 @@ def _format_memory_payload(
         payload["confirmed_at"] = row.confirmed_at.isoformat()
     if row.source_ref:
         payload["source_ref"] = row.source_ref
-    if row.mtype == "LearningObservation":
+    if provenance == "learning_record":
         payload["boundary_note"] = "仅作教学背景参考，不等同于独立考试能力评分证据"
     if row.mtype in PROJECT_TYPES:
         payload["project_id"] = pid
@@ -183,8 +219,6 @@ async def build_memory_context(
     if not isinstance(session, AsyncSession) or token_budget <= 0 or max_items <= 0:
         return []
 
-    sess_info = getattr(session, "info", None)
-    before_backfilled = int(sess_info.get("memory_embeddings_backfilled") or 0) if isinstance(sess_info, dict) else 0
     rows = await load_eligible_active_memories(
         session,
         workspace_id,
@@ -193,8 +227,6 @@ async def build_memory_context(
         include_project_memories=include_project_memories,
         ambiguous_project_names=ambiguous_project_names,
     )
-    after_backfilled = int(sess_info.get("memory_embeddings_backfilled") or 0) if isinstance(sess_info, dict) else 0
-    embeddings_backfilled = max(0, after_backfilled - before_backfilled)
     active_projects_map, _ = await _load_active_project_names(session, workspace_id) if rows else ({}, set())
     ranked = await asyncio.to_thread(_default_rank_memories, rows, query) if rows else []
 
@@ -203,18 +235,15 @@ async def build_memory_context(
     for row, score in ranked[: max_items * 2]:
         if len(excerpts) >= max_items:
             break
-        label, payload, provenance = _format_memory_payload(row, score, project_names=active_projects_map)
-        item = excerpt("user_memory", row.id, label, payload, provenance)
-        serialized = json.dumps(item, ensure_ascii=False)
-        cost = DEFAULT_TOKEN_COUNTER.count_text(serialized, provider=provider, model=model).tokens
-        if excerpts and used_tokens + cost > token_budget:
+        label, payload, _ = _format_memory_payload(row, score, project_names=active_projects_map)
+        # The legacy flat API reserves a 256-token floor for its first evidence envelope.
+        fitted = _fit_memory(
+            payload, token_budget - used_tokens if excerpts else max(token_budget, 256),
+            label=label, first=not excerpts, provider=provider, model=model,
+        )
+        if fitted is None:
             continue
-        if not excerpts and cost > max(token_budget, 256):
-            payload["content"] = row.content[:320]
-            item = excerpt("user_memory", row.id, label, payload, provenance)
-            cost = DEFAULT_TOKEN_COUNTER.count_text(
-                json.dumps(item, ensure_ascii=False), provider=provider, model=model
-            ).tokens
+        item, cost = fitted
         used_tokens += cost
         excerpts.append(item)
 
@@ -347,16 +376,15 @@ async def build_layered_memory_context(
             "mtype": row.mtype,
             "tier": MemoryItem.TIER_CORE,
             "slot": getattr(row, "slot_key", None) or (row.meta or {}).get("slot"),
-            "content": (row.content or "")[:360],
+            "content": row.content or "",
             "provenance": memory_provenance(row),
         }
-        cost = DEFAULT_TOKEN_COUNTER.count_text(
-            json.dumps(entry, ensure_ascii=False),
-            provider=provider,
-            model=model,
-        ).tokens
-        if core_memories and core_tokens + cost > core_token_budget:
+        fitted = _fit_memory(
+            entry, core_token_budget - core_tokens, first=not core_memories, provider=provider, model=model,
+        )
+        if fitted is None:
             continue
+        entry, cost = fitted
         core_tokens += cost
         core_memories.append(entry)
         if row.id is not None:
@@ -406,18 +434,14 @@ async def build_layered_memory_context(
             continue
         if len(recalled_excerpts) >= max_recall_items:
             continue
-        label, payload, provenance = _format_memory_payload(row, score, project_names=active_projects_map)
-        item = excerpt("user_memory", row.id, label, payload, provenance)
-        serialized = json.dumps(item, ensure_ascii=False)
-        cost = DEFAULT_TOKEN_COUNTER.count_text(serialized, provider=provider, model=model).tokens
-        if recalled_excerpts and used_tokens + cost > recall_token_budget:
+        label, payload, _ = _format_memory_payload(row, score, project_names=active_projects_map)
+        fitted = _fit_memory(
+            payload, recall_token_budget - used_tokens,
+            label=label, first=not recalled_excerpts, provider=provider, model=model,
+        )
+        if fitted is None:
             continue
-        if not recalled_excerpts and cost > max(recall_token_budget, 256):
-            payload["content"] = row.content[:320]
-            item = excerpt("user_memory", row.id, label, payload, provenance)
-            cost = DEFAULT_TOKEN_COUNTER.count_text(
-                json.dumps(item, ensure_ascii=False), provider=provider, model=model
-            ).tokens
+        item, cost = fitted
         used_tokens += cost
         recalled_excerpts.append(item)
         if row.id is not None:
@@ -490,10 +514,12 @@ async def get_user_memory(
     active_projects_map, _ = await _load_active_project_names(session, workspace_id) if rows else ({}, set())
     ranked = await asyncio.to_thread(_default_rank_memories, rows, query) if rows else []
     selected = ranked[:bounded_limit]
+    # Multi-match reads stay compact. A targeted, single match can return a full manual entry.
+    content_limit = MAX_MANUAL_MEMORY_CHARS if len(selected) == 1 else 900
     items = []
     for row, score in selected:
         _, payload, _ = _format_memory_payload(row, score, project_names=active_projects_map)
-        items.append(payload)
+        items.append(_bounded_content(payload, content_limit))
 
     review_cases: list[dict[str, Any]] = []
     if skill_keys:
@@ -504,6 +530,5 @@ async def get_user_memory(
         "review_feedback_cases": review_cases,
         "total_active": len(ranked),
         "returned": len(items),
-        "truncated": len(ranked) > len(items),
+        "truncated": len(ranked) > len(items) or any(item.get("content_truncated") for item in items),
     }
-

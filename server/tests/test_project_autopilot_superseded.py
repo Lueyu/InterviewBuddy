@@ -75,7 +75,7 @@ async def test_current_child_failure_is_not_replaced_by_superseded_parent_error(
     assert response.status_code == 200
     assert response.json()['error'] == {
         'code': 'INVALID_CITATION', 'message': '当前子阶段的引用未通过校验',
-        'recoverable': True,
+        'recoverable': False,
     }
 
 

@@ -1,5 +1,4 @@
-import { useContext, useEffect, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   authApi,
   FALLBACK_DOMAIN_PACKS,
@@ -7,12 +6,10 @@ import {
   resolveActivePack,
   type DomainPackItem,
   type IndustryCategoryItem,
-  type LlmPresetItem,
   type PackTrackItem,
   type SeniorityLevelItem,
   type StarterPackPayload,
 } from '../../api/auth';
-import { api } from '../../api/client';
 import { buildVerifiedPairingCommands } from '../../api/devices';
 import { OsCommandTerminal } from '../../public/PublicChrome';
 import { useLocale } from '../../i18n';
@@ -20,7 +17,9 @@ import { WorkspaceSessionContext } from '../auth/AuthGate';
 import { BrandEmblem } from '../kit/BrandEmblem';
 import { EvidenceGauge, type GaugeDomain } from '../kit/EvidenceGauge';
 import { Icon } from '../kit/Icon';
-import { buildDirectUploadForm } from '../kit/safeMaterialUpload';
+import { uploadProjectMaterial } from '../kit/safeMaterialUpload';
+import { useIsMobile, useMobileKeyboardOpen } from '../mobile/useMobileViewport';
+import { BYOK_NOTICE } from '../settings/localByokVault';
 import { LocalModelSetupPanel } from '../settings/ModelsRegistryPanel';
 import { useOnboarding } from './OnboardingContext';
 
@@ -116,14 +115,6 @@ const FALLBACK_SENIORITY: SeniorityLevelItem[] = [
   { id: 'lead_mgmt', zh: '管理 / 团队负责人', en: 'Manager / Team Lead', target_level: 4.5 },
 ];
 
-const FALLBACK_PRESETS: LlmPresetItem[] = [
-  { id: 'deepseek', label: 'DeepSeek', provider: 'deepseek', base_url: 'https://api.deepseek.com/v1', default_model: 'deepseek-chat', models: [] },
-  { id: 'openai', label: 'OpenAI', provider: 'openai', base_url: 'https://api.openai.com/v1', default_model: 'gpt-4o-mini', models: [] },
-  { id: 'anthropic', label: 'Anthropic', provider: 'anthropic', base_url: 'https://api.anthropic.com/v1', default_model: 'claude-3-5-sonnet-latest', models: [] },
-  { id: 'gemini', label: 'Gemini', provider: 'gemini', base_url: 'https://generativelanguage.googleapis.com/v1beta/openai', default_model: 'gemini-2.5-flash', models: [] },
-  { id: 'custom', label: 'OpenAI 兼容', provider: 'openai', base_url: '', default_model: '', models: [], custom: true },
-];
-
 const FORMAT_BADGE_LABELS: Record<string, { zh: string; en: string }> = {
   single_choice: { zh: '单选题', en: 'Single Choice' },
   mcq: { zh: '单选题', en: 'Single Choice' },
@@ -136,9 +127,10 @@ const FORMAT_BADGE_LABELS: Record<string, { zh: string; en: string }> = {
 };
 
 export function OnboardingWizard() {
+  const mobile = useIsMobile();
+  useMobileKeyboardOpen(mobile, { revealField: true });
   const english = useLocale() === 'en';
   const text = (zh: string, en: string) => (english ? en : zh);
-  const navigate = useNavigate();
   const session = useContext(WorkspaceSessionContext);
   const {
     state,
@@ -159,6 +151,12 @@ export function OnboardingWizard() {
   const seniorityLevels = state?.seniority_levels?.length ? state.seniority_levels : FALLBACK_SENIORITY;
 
   const [step, setStep] = useState<1 | 2 | 3 | 4 | 5>(1);
+  const currentStep = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    const main = currentStep.current;
+    main?.focus({ preventScroll: true });
+    main?.parentElement?.scrollIntoView({ block: 'start', behavior: 'instant' });
+  }, [step]);
   const [packCatalog, setPackCatalog] = useState<DomainPackItem[]>(() => [...FALLBACK_DOMAIN_PACKS]);
   const [selectedTrackId, setSelectedTrackId] = useState<string>('ai_agent');
   const [experienceDraft, setExperienceDraft] = useState('');
@@ -189,22 +187,12 @@ export function OnboardingWizard() {
   const profileTouchedRef = useRef(false);
   const hydratedWorkspaceIdRef = useRef<number | null>(null);
 
-  // Step 3 BYOK state
-  const presets = state?.llm?.presets?.length ? state.llm.presets : FALLBACK_PRESETS;
-  const [selectedPreset, setSelectedPreset] = useState<string>('deepseek');
-  const [baseUrl, setBaseUrl] = useState('https://api.deepseek.com/v1');
-  const [modelName, setModelName] = useState('deepseek-chat');
-  const [apiKey, setApiKey] = useState('');
-  const [showAdvanced, setShowAdvanced] = useState(false);
-  const [showOverrideForm, setShowOverrideForm] = useState(false);
-  const [testing, setTesting] = useState(false);
-  const [testResult, setTestResult] = useState<{ ok: boolean; message: string; latencyMs?: number } | null>(null);
-
   // Step 4 Starter Pack ceremony state
   const [starterPack, setStarterPack] = useState<StarterPackPayload | null>(null);
   const [generatingPack, setGeneratingPack] = useState(false);
   const [packError, setPackError] = useState<string | null>(null);
   const [finishing, setFinishing] = useState(false);
+  const [progressFailed, setProgressFailed] = useState(false);
 
   useEffect(() => {
     let mounted = true;
@@ -267,12 +255,6 @@ export function OnboardingWizard() {
         setFocusDomains(state.onboarding.focus_domains);
       }
     }
-    const matched = presets.find((p) => p.id === state.llm?.preset_id) ?? presets[0];
-    if (matched) {
-      setSelectedPreset(matched.id);
-      setBaseUrl(state.llm?.base_url || matched.base_url);
-      setModelName(state.llm?.model || matched.default_model);
-    }
   }, [state]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const activeIndustry = industries.find((ind) => ind.key === industryKey) ?? industries[0];
@@ -281,12 +263,17 @@ export function OnboardingWizard() {
     showRepoConnector: activeIndustry.show_repo_connector,
   });
   const repoScanEnabled = activePack.ui_capabilities.repo_scan !== false;
+  const legacyPack = activePack.id !== 'ai-engineering';
   const deviceAlreadyPaired = Boolean(state?.onboarding?.device_paired);
   const showDeviceStep = repoScanEnabled && !deviceAlreadyPaired;
   const totalSteps = showDeviceStep ? 5 : 4;
 
   function handleSelectIndustry(ind: IndustryCategoryItem) {
     profileTouchedRef.current = true;
+    if (industryKey !== ind.key) {
+      setStarterPack(null);
+      setPackError(null);
+    }
     setIndustryKey(ind.key);
     const packForInd = resolveActivePack(packCatalog, { industryKey: ind.key });
     if (packForInd.tracks.length > 0) {
@@ -331,21 +318,13 @@ export function OnboardingWizard() {
     setCustomDirectionInput('');
   }
 
-  function handlePresetSelect(preset: LlmPresetItem) {
-    setSelectedPreset(preset.id);
-    if (!preset.custom) {
-      setBaseUrl(preset.base_url);
-      setModelName(preset.default_model);
-    }
-    setTestResult(null);
-  }
-
   async function handleStep2Next() {
-    if (activePack.id !== "ai-engineering") {
+    if (legacyPack) {
       setStep(3); // Preserve historical profile without rewriting a frozen industry.
       return;
     }
     setSavingStep2(true);
+    setProgressFailed(false);
     try {
       const fallbackRole = english
         ? activeIndustry.role_suggestions[0]?.en || 'Target Role'
@@ -364,48 +343,10 @@ export function OnboardingWizard() {
         focus_domains: effectiveDomains,
       });
       setStep(3);
+    } catch {
+      setProgressFailed(true);
     } finally {
       setSavingStep2(false);
-    }
-  }
-
-  async function handleTestAndSaveByok() {
-    const activePreset = presets.find((p) => p.id === selectedPreset) ?? presets[0];
-    if (!apiKey.trim()) {
-      setTestResult({ ok: false, message: text('请先粘贴 API Key。', 'Please paste an API key first.') });
-      return;
-    }
-    setTesting(true);
-    setTestResult(null);
-    try {
-      const res = await authApi.testWorkspaceLlm({
-        provider: activePreset?.provider || 'openai',
-        base_url: baseUrl.trim() || activePreset?.base_url || '',
-        model: modelName.trim() || activePreset?.default_model || '',
-        api_key: apiKey.trim(),
-        save_on_success: true,
-      });
-      if (res.ok) {
-        setApiKey('');
-        setTestResult({
-          ok: true,
-          latencyMs: res.latency_ms,
-          message: text(
-            `连通验证成功 · ${res.model || modelName} · 首响延迟 ${res.latency_ms} ms · 已保存`,
-            `Connected · ${res.model || modelName} · ${res.latency_ms} ms · Saved`,
-          ),
-        });
-        await refresh();
-      } else {
-        setTestResult({ ok: false, message: res.error || text('连接测试失败，请检查密钥与地址。', 'Connection test failed.') });
-      }
-    } catch (err) {
-      setTestResult({
-        ok: false,
-        message: err instanceof Error ? err.message : text('测通请求失败，请检查网络。', 'Connection check failed.'),
-      });
-    } finally {
-      setTesting(false);
     }
   }
 
@@ -416,52 +357,70 @@ export function OnboardingWizard() {
       (state?.llm as { ready?: boolean } | undefined)?.ready,
   );
 
-  async function triggerStarterPackGeneration(force = false) {
-    if (activePack.id !== "ai-engineering") return;
+  const canGeneratePack = !legacyPack && llmConfigured;
+  const generationFailure = text(
+    '生成题目时遇到问题，可重试或直接进入工作台。',
+    'Could not generate questions. Retry or continue to your workspace.',
+  );
+  const readFailure = text(
+    '未能读取已有题目。可返回上一步后重试，或稍后到题库查看。',
+    'Could not load existing questions. Go back to retry or check the question bank later.',
+  );
+  const triggerStarterPackGeneration = useCallback(async (force = false) => {
+    if (!canGeneratePack || generatingPack) return;
     setGeneratingPack(true);
     setPackError(null);
     try {
       const res = await authApi.generateStarterPack({ count: 6, force });
       setStarterPack(res);
     } catch (err) {
-      setPackError(
-        err instanceof Error
-          ? err.message
-          : text('生成母题包时遇到问题，可重试或直接进入工作台。', 'Starter pack generation failed; retry or enter workspace.'),
-      );
+      setPackError(err instanceof Error ? err.message : generationFailure);
     } finally {
       setGeneratingPack(false);
     }
-  }
+  }, [canGeneratePack, generatingPack, generationFailure]);
 
   useEffect(() => {
-    if (step !== 4) return;
-    if (starterPack || generatingPack) return;
-    if (activePack.id !== "ai-engineering") {
-      void authApi.starterPack().then(setStarterPack).catch(() => setStarterPack({ status: "llm_unconfigured", generated_count: 0, items: [], message: text("咨询新建已冻结；已有资料仍可读取。", "Consulting creation is frozen; existing materials remain readable.") }));
-      return;
-    }
-    if (llmConfigured) {
+    if (step !== 4 || !legacyPack || starterPack) return;
+    let active = true;
+    setPackError(null);
+    void authApi.starterPack().then(
+      (pack) => { if (active) setStarterPack(pack); },
+      () => { if (active) setPackError(readFailure); },
+    );
+    return () => { active = false; };
+  }, [step, legacyPack, starterPack, readFailure]);
+
+  useEffect(() => {
+    // Recheck a missing model only after revisiting setup. Keep completed batches.
+    if (step === 3 && starterPack?.status === 'llm_unconfigured') setStarterPack(null);
+    if (step === 4 && canGeneratePack && !starterPack && !generatingPack && !packError) {
       void triggerStarterPackGeneration(false);
-    } else {
-      setStarterPack({
-        status: 'llm_unconfigured',
-        generated_count: 0,
-        items: [],
-      });
     }
-  }, [step, llmConfigured]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [step, canGeneratePack, starterPack, generatingPack, packError, triggerStarterPackGeneration]);
+
+  const waitingForModel = !legacyPack && starterPack?.status !== 'ready' &&
+    (!llmConfigured || starterPack?.status === 'llm_unconfigured');
+
+  function packHeading() {
+    if (generatingPack) return text('正在生成岗位母题…', 'Generating starter questions…');
+    if (packError && !legacyPack) return text('本次生成未完成', 'Generation incomplete');
+    if (starterPack?.status === 'ready') {
+      const count = starterPack.generated_count;
+      return starterPack.cached || legacyPack
+        ? text(`题库已有 ${count} 道岗位母题`, `${count} starter questions already in your bank`)
+        : text(`已生成 ${count} 道岗位母题`, `${count} starter questions ready`);
+    }
+    return waitingForModel
+      ? text('本次未生成岗位母题', 'No new questions generated')
+      : text('岗位母题', 'Starter questions');
+  }
 
   async function uploadExperienceFile(file: File, source: 'file' | 'paste' = 'file', pastedText?: string): Promise<boolean> {
     setUploadingExperienceFile(true);
     setExperienceUploadStatus(null);
     try {
-      const form = buildDirectUploadForm(file);
-      const result = await api.upload<{ imported?: boolean; project?: { id?: number }; projects?: { id?: number }[] }>('/projects/scan-ephemeral-upload', form);
-      const projectIds = [result.project?.id, ...(result.projects || []).map((project) => project.id)];
-      if (result.imported !== true || !projectIds.some((id) => typeof id === 'number' && id > 0)) {
-        throw new Error(text('服务器未返回已保存资料的回执，经历尚未标记完成。', 'No persisted material receipt was returned. Experience is not marked complete.'));
-      }
+      await uploadProjectMaterial(file);
       await markExperienceImported();
       if (source === 'paste' && pastedText !== undefined) {
         setExperienceDraft(pastedText);
@@ -530,10 +489,15 @@ export function OnboardingWizard() {
     }
   }
 
-  async function handleFinish(destination?: string) {
+  async function handleFinish(destination?: string, skip = false) {
+    if (finishing) return;
     setFinishing(true);
+    setProgressFailed(false);
     try {
-      await completeWizard(destination);
+      if (skip) await skipWizard();
+      else await completeWizard(destination);
+    } catch {
+      setProgressFailed(true);
     } finally {
       setFinishing(false);
     }
@@ -580,9 +544,9 @@ export function OnboardingWizard() {
               key={item.n}
               type="button"
               className={`cp-ob-step-pill${step === item.n ? ' is-active' : step > item.n ? ' is-done' : ''}`}
-              onClick={() => {
-                if (item.n < step) setStep(item.n);
-              }}
+              aria-current={step === item.n ? 'step' : undefined}
+              disabled={item.n >= step || savingStep2 || finishing || uploadingExperienceFile || pairingLoading}
+              onClick={() => setStep(item.n)}
             >
               <span className="cp-ob-step-num">{step > item.n ? '✓' : item.n}</span>
               <span>{text(item.zh, item.en)}</span>
@@ -590,12 +554,25 @@ export function OnboardingWizard() {
           ))}
         </nav>
 
-        <button type="button" className="cp-ob-skip-btn" onClick={() => void skipWizard()}>
+        <button type="button" className="cp-ob-skip-btn" disabled={finishing || savingStep2 || uploadingExperienceFile || pairingLoading}
+          onClick={() => void handleFinish(undefined, true)}>
           {text('跳过向导 →', 'Skip wizard →')}
         </button>
       </header>
 
-      <main className="cp-ob-main">
+      <main
+        className="cp-ob-main"
+        ref={currentStep}
+        tabIndex={-1}
+        onFocus={({ target }) => {
+          if (mobile && target.matches('input:not([type="file"]), textarea')) {
+            target.scrollIntoView({ block: 'nearest', behavior: 'instant' });
+          }
+        }}
+      >
+        {progressFailed && (
+          <p role="alert">{text('未能保存向导进度，请检查连接后重试。', 'Could not save setup progress. Check your connection and retry.')}</p>
+        )}
         {step === 1 && (
           <>
             <span className="cp-ob-step-tag">
@@ -622,8 +599,8 @@ export function OnboardingWizard() {
             <div className="cp-ob-hero">
               <h1>
                 {text(
-                  '欢迎来到 InterviewBuddy，面试实证进阶工作台',
-                  'Welcome to InterviewBuddy — Evidence-Driven Interview Mastery',
+                  '欢迎来到 InterviewBuddy',
+                  'Welcome to InterviewBuddy',
                 )}
               </h1>
               <p>
@@ -707,17 +684,17 @@ export function OnboardingWizard() {
               <span className="cp-ob-step-tag">
                 {text(`Step 2 / ${totalSteps} · 行业与目标方向`, `Step 2 / ${totalSteps} · Track & Focus`)}
               </span>
-              <h2>{text('选择所属行业赛道、目标岗位与学习内容方向', 'Select your industry, target role & study directions')}</h2>
+              <h2>{text('选择岗位和练习方向', 'Choose a role and focus')}</h2>
               <p>
                 {text(
-                  '选择目标岗位和想练习的方向。之后可以在设置里重新调整。',
-                  'Choose a target role and the skills you want to practice. You can revisit this choice in settings.',
+                  '之后可以在设置里修改。',
+                  'You can change these choices in settings.',
                 )}
               </p>
             </div>
 
             <div className="cp-ob-section">
-              <span className="cp-ob-section-label">{text('1. 选择行业赛道', '1. Choose industry vertical')}</span>
+              <span className="cp-ob-section-label">{text('1. 选择行业', '1. Industry')}</span>
               <div className="cp-ob-industry-grid" role="radiogroup" aria-label={text('行业赛道', 'Industry sector')}>
                 {industries.filter((ind) => ind.key === "tech_ai" || ind.key === industryKey).map((ind) => {
                   const active = ind.key === industryKey;
@@ -775,9 +752,9 @@ export function OnboardingWizard() {
                 </div>
               )}
               {activePack.tracks.length > 0 && (
-                <div className="cp-ob-track-row" role="radiogroup" aria-label={text('细分出口轨', 'Career Track')}>
+                <div className="cp-ob-track-row" role="radiogroup" aria-label={text('细分方向', 'Career track')}>
                   <span className="cp-ob-section-label">
-                    {text('选择细分出口轨 (Track)', 'Select exit track')}
+                    {text('细分方向', 'Career track')}
                   </span>
                   <div className="cp-ob-chip-row">
                     {activePack.tracks.map((track) => {
@@ -802,7 +779,7 @@ export function OnboardingWizard() {
             </div>
 
             <div className="cp-ob-section">
-              <span className="cp-ob-section-label">{text('2. 目标岗位与可选 JD 摘要', '2. Target role & optional JD excerpt')}</span>
+              <span className="cp-ob-section-label">{text('2. 目标岗位', '2. Target role')}</span>
               <div className="cp-ob-chip-row">
                 {activeIndustry.role_suggestions.map((preset) => {
                   const val = text(preset.zh, preset.en);
@@ -833,7 +810,7 @@ export function OnboardingWizard() {
                 }}
                 placeholder={
                   activePack.id === 'ai-engineering'
-                    ? text('输入具体目标岗位，如：AI Agent 工程师 / 后端架构师 / 全栈工程师', 'e.g. AI Agent Engineer / Backend Architect / Full-Stack Engineer')
+                    ? text('输入具体目标岗位，如 AI Agent 工程师', 'e.g. AI Agent Engineer')
                     : text('输入具体目标岗位（当前为历史管理咨询空间）', 'Target role (legacy Management Consulting workspace)')
                 }
               />
@@ -845,7 +822,7 @@ export function OnboardingWizard() {
               >
                 {showJdBox
                   ? text('收起岗位 JD 摘要 ▴', 'Hide JD excerpt ▴')
-                  : text('+ 粘贴目标岗位 JD 核心要求（可选，让母题生成更贴合）▾', '+ Paste target JD requirements (optional) ▾')}
+                  : text('+ 添加岗位要求（可选）▾', '+ Add role requirements (optional) ▾')}
               </button>
               {showJdBox && (
                 <textarea
@@ -861,7 +838,7 @@ export function OnboardingWizard() {
             </div>
 
             <div className="cp-ob-section">
-              <span className="cp-ob-section-label">{text('3. 通用资历阶段与职级刻度', '3. Seniority stage')}</span>
+              <span className="cp-ob-section-label">{text('3. 工作年限与职级', '3. Experience level')}</span>
               <div className="cp-ob-level-seg" role="radiogroup" aria-label={text('目标资历阶段', 'Seniority stage')}>
                 {seniorityLevels.map((lvl) => (
                   <button
@@ -892,7 +869,7 @@ export function OnboardingWizard() {
 
             <div className="cp-ob-section">
               <span className="cp-ob-section-label">
-                {text('4. 要重点学习与考核的内容方向（多选或自定义，将直接生成专属能力树与母题）', '4. Learning & assessment directions (multi-select or add custom)')}
+                {text('4. 练习方向（可多选或自定义）', '4. Choose or add practice topics')}
               </span>
               <div className="cp-ob-domain-grid">
                 {candidateDirections.map((label) => {
@@ -943,7 +920,7 @@ export function OnboardingWizard() {
                   }}
                   placeholder={
                     activePack.id === 'ai-engineering'
-                      ? text('输入细分学习专题（如：Agent 架构 / RAG 召回评测 / 分布式事务）回车添加', 'Type a custom topic (e.g. Agent Architecture / RAG Eval) and press Enter')
+                      ? text('输入专题，如 RAG 召回评测', 'Add a topic, e.g. RAG evaluation')
                       : text('输入细分学习专题回车添加', 'Type a custom topic and press Enter')
                   }
                 />
@@ -967,14 +944,11 @@ export function OnboardingWizard() {
               </span>
               <h2>
                 {llmConfigured
-                  ? text('AI 模型已就绪，下一步导入经历与生成专属母题包', 'AI model ready — next import experience & generate starter pack')
-                  : text('30 秒配好你的本地 AI 模型，开启专属母题生成与实时面试官', 'Connect your local AI model in 30s')}
+                  ? text('AI 模型已就绪', 'AI model ready')
+                  : text('连接你的 AI 模型', 'Connect your AI model')}
               </h2>
               <p>
-                {text(
-                  'API Key 仅保存在你的本机（浏览器或本机守护进程），绝不写入云端数据库，零计费门槛。',
-                  'Your API key stays strictly local on this device — never persisted to cloud DB, zero billing friction.',
-                )}
+                {text(BYOK_NOTICE.zh, BYOK_NOTICE.en)}
               </p>
             </div>
 
@@ -1019,19 +993,14 @@ export function OnboardingWizard() {
                 </span>
                 <span className="cp-auth-unknown-pill">{targetRole}</span>
               </div>
-              <h2>
-                {generatingPack
-                  ? text('正在按你的岗位与学习方向实时锻造专属母题包…', 'Generating your role-tailored starter question pack…')
-                  : starterPack?.status === 'ready'
-                    ? text(`已为你生成 ${starterPack.generated_count} 道岗位专属母题`, `${starterPack.generated_count} tailored starter questions ready`)
-                    : text('准备生成岗位专属母题包', 'Tailored Starter Question Pack')}
-              </h2>
-              <p>
-                {text(
-                  '所有母题均经严格结构化 Schema 与逐项评分标准校验，仅保存在你当前的个人题库中。',
-                  'Every question is validated against strict rubric schemas and saved exclusively in your private question bank.',
-                )}
-              </p>
+              <h2>{packHeading()}</h2>
+              {!generatingPack && !packError && (legacyPack || waitingForModel) && (
+                <p role="status">
+                  {waitingForModel
+                    ? text('未连接可用模型。可返回上一步连接，也可稍后在题库生成。', 'No model connected. Go back to connect one, or generate questions later from the bank.')
+                    : text('此行业已停止新建练习，仍可查看已有题目。', 'New practice is disabled for this industry. You can still review existing questions.')}
+                </p>
+              )}
             </div>
 
             {generatingPack && (
@@ -1039,7 +1008,7 @@ export function OnboardingWizard() {
                 <Icon name="sparkles" size={18} />
                 <span>
                   {text(
-                    `正在围绕「${focusDomains.slice(0, 3).join(' · ')}」编排多题型诊断母题与逐项 Rubric…`,
+                    `正在为「${focusDomains.slice(0, 3).join(' · ')}」准备题目和评分标准…`,
                     `Authoring multi-format questions & rubrics for "${focusDomains.slice(0, 3).join(' · ')}"…`,
                   )}
                 </span>
@@ -1049,26 +1018,15 @@ export function OnboardingWizard() {
             {packError && (
               <div className="cp-auth-alert" role="alert">
                 <span>{packError}</span>
-                <button
-                  type="button"
-                  className="cp-auth-secondary-btn"
-                  onClick={() => void triggerStarterPackGeneration(true)}
-                >
-                  {text('重新生成', 'Retry generation')}
-                </button>
-              </div>
-            )}
-
-            {!generatingPack && starterPack?.status === 'llm_unconfigured' && (
-              <div className="cp-ob-prefill-banner" role="status">
-                <Icon name="sparkles" size={15} />
-                <span>
-                  {starterPack.message ||
-                    text(
-                      '暂未配置可用模型，因此保持纯净空题库（不塞入无关静态题）。进入工作台连接本地模型后，可在资料库一键生成专属母题包。',
-                      'No local model is configured yet, so your bank stays clean with zero unrelated static questions. Connect a model anytime in Settings to generate your starter pack.',
-                    )}
-                </span>
+                {canGeneratePack && (
+                  <button
+                    type="button"
+                    className="cp-auth-secondary-btn"
+                    onClick={() => void triggerStarterPackGeneration(starterPack?.status === 'ready')}
+                  >
+                    {text('重试生成', 'Retry generation')}
+                  </button>
+                )}
               </div>
             )}
 
@@ -1093,7 +1051,7 @@ export function OnboardingWizard() {
             <div className="cp-ob-exp-box">
               <label className="cp-ob-section-label" htmlFor="cp-ob-exp-input">
                 {repoScanEnabled
-                  ? text('粘贴简历 / 项目经历摘要或代码仓库说明（可选）', 'Paste resume/project highlights or repo note (optional)')
+                  ? text('简历、项目摘要或仓库说明（可选）', 'Resume, project or repo notes (optional)')
                   : text('粘贴 Case 经历摘要或直接上传 PPTX / PDF 报告', 'Paste case highlights or upload PPTX / PDF deck')}
               </label>
               <textarea
@@ -1105,8 +1063,8 @@ export function OnboardingWizard() {
                 placeholder={
                   repoScanEnabled
                     ? text(
-                        '例如：主导 RAG 多路召回系统，PG halfvec 降内存 50%……（稍后也可在工作台上传 PDF 或绑定本地代码仓）',
-                        'e.g., Built multi-stage RAG retrieval pipeline with halfvec...',
+                        '粘贴你负责的内容和验证结果…',
+                        'Paste your contribution and how you verified it…',
                       )
                     : text(
                         '例如：主导某头部零售客户渠道盈利诊断与定价策略（已隐去客户实名）……',
@@ -1150,7 +1108,7 @@ export function OnboardingWizard() {
               )}
             </div>
 
-            {!generatingPack && llmConfigured && (
+            {!generatingPack && !packError && canGeneratePack && starterPack?.status === 'ready' && (
               <div className="cp-ob-pack-actions">
                 <button
                   type="button"
@@ -1208,7 +1166,9 @@ export function OnboardingWizard() {
       <footer className={`cp-ob-footer${step > 1 ? ' is-narrow' : ''}`}>
         {step === 1 ? (
           <span className="cp-ob-footer-hint">
-            {text('可以先跳过，稍后在设置里重新打开向导。', 'You can skip this guide and reopen it from settings.')}
+            {mobile
+              ? text('可跳过，稍后在设置的「外观」页重开。', 'Reopen anytime from Settings → Look.')
+              : text('可跳过，稍后在设置的「界面与偏好」页重开。', 'Reopen anytime from Settings → Appearance & Preferences.')}
           </span>
         ) : (
           <button

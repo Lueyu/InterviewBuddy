@@ -6,6 +6,7 @@ import {MemoryRouter,Routes,Route} from 'react-router-dom';
 import {api,selectWorkspace} from '../src/api/client.ts';
 import Chat from '../src/interview/chat/ChatWorkspace.tsx';
 import Twin from '../src/interview/settings/TwinProfile.tsx';
+import { LEGACY_REDIRECTS } from '../src/interview/routes.ts';
 import Exam from '../src/interview/exam/ExamWorkspace.tsx';
 import {ExamReviewPane} from '../src/interview/exam/ExamReviewPane.tsx';
 import {Materials} from '../src/interview/library/Collections.tsx';
@@ -26,6 +27,7 @@ async function mount(Component,path='/',props={}){let tree;await act(async()=>{t
 const entries=[
  ['Dashboard',Chat,'/chat',{},'/packs'],
  ['Profile',Twin,'/twin',{},'/twin/profile'],
+ ['ProfileDetail',Twin,LEGACY_REDIRECTS['/competency'],{},'/twin/profile'],
  ['ExamCenter',Exam,'/exam',{},'/exams'],
  ['DiagnosisReport',ExamReviewPane,'/exam/93/report',{examId:93},'/exams/93/report'],
  ['Learning',Chat,'/chat/42',{},'/study/sessions/42'],
@@ -38,6 +40,11 @@ for(const [old,Component,path,props,endpoint] of entries)test(`${old} never subs
  assert.ok(calls.some(c=>c.path.includes(endpoint)),`${old} must actually try its personal data endpoint: ${JSON.stringify(calls)}`);
  assert.ok(calls.filter(c=>c.path.includes(endpoint)).every(c=>c.workspace==='personal'),'targeted outage must belong to the personal workspace');
  assert.ok(calls.every(c=>c.workspace!=='demo'),'must not request demo evidence after personal failure');
+ if (old === 'ProfileDetail') {
+   assert.equal(path, '/twin');
+   assert.equal(tree.root.findAll(n => String(n.props['data-testid'] ?? '').startsWith('twin-domain-row-')).length, 0);
+   assert.doesNotMatch(text(tree.toJSON()), /独立证据覆盖\s*\d+\s*\/\s*\d+|掌握度\s*\d+\/3/);
+ }
  const output=text(tree.toJSON());if(old==='Dashboard')assert.match(output,/今天想练哪一段项目或追问/,'new chat stays an empty start view');else assert.match(output,/PERSONAL_OUTAGE_SENTINEL|加载数字分身档案失败/,'must visibly surface personal data failure');
  assert.doesNotMatch(output,/演示数据|Demo data|DEMO_EVIDENCE_SENTINEL|核心架构链路与状态机边界均有实测代码与量化指标支撑/);
  assert.equal(tree.root.findAll(n=>String(n.props['data-testid']??'').startsWith('review-question-card-')).length,0,'no fabricated graded question');
@@ -57,3 +64,23 @@ test('starting a question with its server numeric id never fetches reference mat
  // this test must never pretend that an obsolete per-question button was clicked.
 });
 test('a successful reference read explains its effect on independent verification',async t=>{const {tree}=await bank(t,()=>Response.json({id:999,answer_html:'Recorded reference sentinel'}));await act(async()=>{button(tree,'参考讲解').props.onClick();await flush();});assert.match(JSON.stringify(tree.toJSON()),/Recorded reference sentinel/);assert.match(text(tree.toJSON()),/该题族不再用于未辅助独立复测|不再.*独立.*复测|影响.*独立.*判定/);});
+
+for (const mobile of [true, false]) test('assessment history waits for the list response before showing an empty state on ' + (mobile ? 'phone' : 'desktop'), async t => {
+  environment(t);
+  window.matchMedia = () => Object.assign(new EventTarget(), {matches: mobile});
+  let resolveHistory;
+  const pending = new Promise(resolve => { resolveHistory = resolve; });
+  globalThis.fetch = async url => new URL(String(url), 'http://fixture').pathname.endsWith('/exams')
+    ? pending : Response.json({items: []});
+  const tree = await mount(Exam, '/exam');
+  t.after(async () => { await act(async () => tree.unmount()); t.cleanupEnvironment(); });
+  assert.match(text(tree.toJSON()), /正在读取测评记录|Loading assessment history/);
+  assert.doesNotMatch(text(tree.toJSON()), /完成首套速测|Completed quick tests/);
+  await act(async () => {
+    resolveHistory(Response.json({history: [{id: 314, status: 'COMPLETED', title: '事务控制', interview_agent: true}]}));
+    await flush();
+  });
+  assert.doesNotMatch(text(tree.toJSON()), /正在读取测评记录|Loading assessment history/);
+  assert.ok(tree.root.findAllByType('a').some(link => link.props.href === '/exam/314/report'));
+  assert.equal(tree.root.findAllByProps({'data-testid': 'resume-active-exam-btn'}).length, 0);
+});

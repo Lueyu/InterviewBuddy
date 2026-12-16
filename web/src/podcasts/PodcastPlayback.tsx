@@ -420,7 +420,7 @@ function ScopedPlayer({ workspace, access, children }: {
       </header>
       {episode && <>
         <PodcastCards episode={episode} previous={previous} next={next} step={step} />
-        <div className="podcast-now" aria-live="polite"><h3>{episode.title}</h3><span>{episode.question_code}</span></div>
+        <div className="podcast-now" aria-live="polite"><h3>{episode.title}</h3><span>{episode.topic}</span></div>
         <div className="podcast-progress">
           <input type="range" min={0} max={audio.duration || 0} step={0.25} value={Math.min(audio.position, audio.duration)}
             disabled={!audio.duration} aria-label="播放进度" aria-valuetext={podcastTime(audio.position)}

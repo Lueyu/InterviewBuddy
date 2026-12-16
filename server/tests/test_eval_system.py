@@ -1070,13 +1070,26 @@ def test_redact_sensitive_payload_preserves_int_session_ids():
 # ---------------------------------------------------------------------------
 
 def test_ops_eval_auth_and_end_to_end_lifecycle(eval_env):
-    from app.domains.eval.calibration import compute_cohens_kappa
+    from app.domains.eval.calibration import _extract_previews, compute_cohens_kappa
+
+    assert _extract_previews({"redacted_transcript": [
+        {"role": "user", "content": "first"},
+        {"role": "assistant", "content": "one"},
+        {"role": "user", "content": "second"},
+        {"role": "assistant", "content": "two"},
+        {"role": "user", "content": "still waiting"},
+    ]})[:2] == ("second", "two")
 
     # Direct zero-variance boundary unit check on compute_cohens_kappa
     p_o, kappa = compute_cohens_kappa([("PASS", "PASS"), ("PASS", "PASS"), ("PASS", "PASS")])
     assert p_o == 1.0 and kappa == 1.0
     p_o_zero, kappa_zero = compute_cohens_kappa([("PASS", "FAIL")])
     assert p_o_zero == 0.0 and kappa_zero == 0.0
+    _, borderline = compute_cohens_kappa(
+        [("PASS", "PASS")] * 20 + [("PASS", "FAIL")] * 2
+        + [("FAIL", "PASS")] * 9 + [("FAIL", "FAIL")] * 58
+    )
+    assert 0.69995 < borderline < 0.7
 
     run_id = f"eval-test-run-{uuid4().hex[:8]}"
 
@@ -1211,10 +1224,32 @@ def test_ops_eval_auth_and_end_to_end_lifecycle(eval_env):
                 assert up1_body["judge_verdicts_saved"] == 7
                 assert up1_body["judge_advisory"] is True
 
+                # An inconsistent total cannot make this run green.
+                inconsistent = await client.post(
+                    "/api/v1/ops/eval/runs", headers=_owner_headers(eval_env),
+                    json={**upload_payload, "run": {**upload_payload["run"], "passed_cases": 7}},
+                )
+                assert inconsistent.status_code == 422
+                assert inconsistent.json()["detail"]["code"] == "EVAL_CASE_COUNT_MISMATCH"
+
+                partial = {**upload_payload["run"], "judge_kappa": 0.98, "judge_advisory": False, "budget_cap_cny": 0}
+                for count in ("passed_cases", "total_cases", "redline_fail_count"):
+                    partial.pop(count)
+                implicit = await client.post(
+                    "/api/v1/ops/eval/runs", headers=_owner_headers(eval_env), json={**upload_payload, "run": partial},
+                )
+                assert implicit.status_code == 200 and implicit.json()["judge_advisory"] is True
+                inferred = await client.get(f"/api/v1/ops/eval/runs/{run_id}", headers=_owner_headers(eval_env))
+                summary = inferred.json()["run"]
+                assert (summary["passed_cases"], summary["total_cases"], summary["redline_fail_count"]) == (4, 7, 1)
+                assert summary["budget_cap_cny"] == 0
+                assert "_eval_upload_sha256" not in summary["manifest"]
+
                 # Idempotent re-upload returns 200
                 up2 = await client.post("/api/v1/ops/eval/runs", headers=_owner_headers(eval_env), json=upload_payload)
                 assert up2.status_code == 200
                 assert up2.headers.get("cache-control") == "no-store"
+                assert up2.json()["judge_kappa"] is None
 
                 # Overview & Run Detail & Case Detail
                 ov = await client.get("/api/v1/ops/eval/overview?days=30&target=local", headers=_owner_headers(eval_env))
@@ -1294,6 +1329,17 @@ def test_ops_eval_auth_and_end_to_end_lifecycle(eval_env):
                 cal_queue = rd_body["calibration_queue"]
                 assert len(cal_queue) >= 6
 
+                # Matching a single label cannot tell us whether a judge discriminates.
+                single = await client.post(
+                    "/api/v1/ops/eval/calibration", headers=_owner_headers(eval_env),
+                    json={"run_id": run_id, "items": [
+                        {"verdict_id": cal_queue[0]["verdict_id"], "human_verdict": cal_queue[0]["judge_verdict"]},
+                    ]},
+                )
+                assert single.json()["kappa_defined"] is False and single.json()["advisory"]
+                no_variation = await client.get(f"/api/v1/ops/eval/runs/{run_id}", headers=_owner_headers(eval_env))
+                assert no_variation.json()["run"]["judge_kappa"] is None
+
                 # Step 1: Submit 2 agreeing items (< 5 -> advisory=True even with kappa=1.0)
                 cal_small = await client.post(
                     "/api/v1/ops/eval/calibration",
@@ -1309,6 +1355,19 @@ def test_ops_eval_auth_and_end_to_end_lifecycle(eval_env):
                 assert cal_small.status_code == 200
                 assert cal_small.json()["advisory"] is True
                 assert cal_small.json()["sample_size"] == 2
+                repeated = {"verdict_id": cal_queue[0]["verdict_id"], "human_verdict": "FAIL"}
+                duplicate = await client.post(
+                    "/api/v1/ops/eval/calibration", headers=_owner_headers(eval_env),
+                    json={"run_id": run_id, "items": [repeated, repeated]},
+                )
+                assert duplicate.status_code == 422
+                small_detail = await client.get(f"/api/v1/ops/eval/runs/{run_id}", headers=_owner_headers(eval_env))
+                assert all(v["advisory"] for v in small_detail.json()["calibration_queue"])
+                assert small_detail.json()["calibration_queue"][0]["human_verdict"] is None
+                assert all(v["human_verdict"] for v in small_detail.json()["calibration_queue"][-2:])
+                item_id = cal_queue[0]["eval_case_id"]
+                small_case = await client.get(f"/api/v1/ops/eval/cases/{item_id}", headers=_owner_headers(eval_env))
+                assert all(v["advisory"] for v in small_case.json()["judge_verdicts"])
 
                 # Step 2: Submit 3 disagreeing items (total 5, kappa < 0.70 -> advisory=True)
                 disagree_items = []
@@ -1341,6 +1400,25 @@ def test_ops_eval_auth_and_end_to_end_lifecycle(eval_env):
                 assert cal_high.json()["sample_size"] == 6
                 assert cal_high.json()["cohens_kappa"] >= 0.70
                 assert cal_high.json()["advisory"] is False
+                assert cal_high.json()["case_count"] == 6
+                assert cal_high.json()["kappa_defined"] is True
+                high_detail = await client.get(f"/api/v1/ops/eval/runs/{run_id}", headers=_owner_headers(eval_env))
+                assert any(not v["advisory"] for v in high_detail.json()["calibration_queue"])
+
+                # An identical resend must not delete the reviews, IDs, or promoted ticket.
+                again = await client.post("/api/v1/ops/eval/runs", headers=_owner_headers(eval_env), json=upload_payload)
+                assert again.status_code == 200
+                assert again.json()["reused"] and again.json()["tickets_created"] == 0
+                stable = await client.get(f"/api/v1/ops/eval/runs/{run_id}", headers=_owner_headers(eval_env))
+                assert stable.json()["calibration_queue"] == high_detail.json()["calibration_queue"]
+                assert stable.json()["tickets"] == high_detail.json()["tickets"]
+                assert stable.json()["run"]["judge_advisory"] is False
+                upload_payload["cases"][0]["judge_verdicts"][0]["evidence_span"] = "Different inputs"
+                changed = await client.post("/api/v1/ops/eval/runs", headers=_owner_headers(eval_env), json=upload_payload)
+                assert changed.status_code == 409
+                assert changed.json()["detail"]["code"] == "EVAL_RUN_REVIEWED"
+                stable = await client.get(f"/api/v1/ops/eval/runs/{run_id}", headers=_owner_headers(eval_env))
+                assert stable.json()["calibration_queue"] == high_detail.json()["calibration_queue"]
         finally:
             async with eval_env["SessionLocal"]() as s:
                 async with s.begin():

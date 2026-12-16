@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
-import { api, getWorkspace, normalizeError } from "../../api/client";
+import { api, normalizeError } from "../../api/client";
 import { invalidateModelState } from "../../query/client";
 import { ErrorNotice, type ErrorLike } from "../kit/ErrorNotice";
 import { Icon } from "../kit/Icon";
@@ -314,6 +314,7 @@ export function CloudTtsCard({
   }
 
   const isTtsActive = Boolean(config?.active ?? config?.configured);
+  const hasSavedKey = config?.api_key_set ?? config?.configured;
   const maskedHint = config?.key_masked ? ` · ${config.key_masked}` : "";
 
   return (
@@ -396,10 +397,10 @@ export function CloudTtsCard({
 
           <label>
             {label(
-              Boolean(config?.api_key_set ?? config?.configured)
+              hasSavedKey
                 ? "API Key（已加密保存，留空保持不变）"
                 : "API Key（仅加密保存至个人账号）",
-              Boolean(config?.api_key_set ?? config?.configured)
+              hasSavedKey
                 ? "API Key (encrypted — leave blank to keep)"
                 : "API Key (encrypted for your account)",
             )}
@@ -410,7 +411,7 @@ export function CloudTtsCard({
               value={apiKey}
               onChange={(event) => setApiKey(event.target.value)}
               placeholder={
-                Boolean(config?.api_key_set ?? config?.configured)
+                hasSavedKey
                   ? `${config?.key_masked || "sk-****"}`
                   : presetId === "minimax"
                     ? "eyJ... / sk-..."

@@ -76,10 +76,19 @@ async def test_ib17_empty_workspace_returns_draft_preview_without_inserting_priv
 async def test_ib17_confirm_save_question_persists_question_and_honest_draft_status(
     db_session,
     test_workspace,
+    monkeypatch,
 ) -> None:
     """IB-17: Explicit confirm_save_question=True persists Question + PodcastSource + PodcastEpisode with honest status."""
     topic = "Agent Outbox 幂等状态机与补偿恢复"
     resp = _DummyResponse()
+    draft = await synthesize_commute_episode(CommuteSynthesizeBody(topic=topic), test_workspace, db_session, resp)
+    assert draft["requires_bank_confirmation"]
+    preview = {key: draft[key] for key in ("title", "script", "draft_receipt")}
+
+    async def no_second_generation(*args, **kwargs):
+        pytest.fail("Saving the preview must not resolve or charge a model again")
+
+    monkeypatch.setattr("app.domains.podcast.preview.resolve_workspace_llm_adapter", no_second_generation)
     out = await synthesize_commute_episode(
         CommuteSynthesizeBody(
             topic=topic,
@@ -87,6 +96,7 @@ async def test_ib17_confirm_save_question_persists_question_and_honest_draft_sta
             duration_minutes=8,
             language="zh",
             confirm_save_question=True,
+            preview=preview,
         ),
         test_workspace,
         db_session,
@@ -102,11 +112,54 @@ async def test_ib17_confirm_save_question_persists_question_and_honest_draft_sta
     assert out["audio_status"] == "tts_unconfigured"
     assert out["tts_configured"] is False
     assert out["offline_cached"] is False
+    assert out["generation_mode"] == draft["generation_mode"]
+    assert out["script"] == draft["script"]
+    assert out["title"] == draft["title"]
+    assert out["tokens_used"] == 0
+    ep = await db_session.get(PodcastEpisode, out["episode_id"])
+    await db_session.refresh(ep, attribute_names=["script"])
+    assert ep.script == draft["script"]
+    repeated = await synthesize_commute_episode(
+        CommuteSynthesizeBody(topic=topic, confirm_save_question=True, preview=preview),
+        test_workspace, db_session, resp,
+    )
+    assert repeated["episode_id"] == ep.id
 
     saved_q = await db_session.get(Question, out["question_id"])
     assert saved_q is not None
     assert saved_q.workspace_id == test_workspace.id
     assert saved_q.source_type == SOURCE_PRIVATE
+
+
+@pytest.mark.asyncio
+async def test_commute_confirmation_rejects_wrong_or_stale_preview_before_writes(
+    db_session, test_workspace, monkeypatch,
+) -> None:
+    resp = _DummyResponse()
+    topic = "消息队列消费失败时如何恢复"
+    draft = await synthesize_commute_episode(CommuteSynthesizeBody(topic=topic), test_workspace, db_session, resp)
+    preview = {key: draft[key] for key in ("title", "script", "draft_receipt")}
+    receipt = draft["draft_receipt"]
+    args = dict(topic=topic, confirm_save_question=True, preview=preview)
+
+    async def reject(ws=test_workspace, **overrides):
+        with pytest.raises(HTTPException) as caught:
+            await synthesize_commute_episode(CommuteSynthesizeBody(**(args | overrides)), ws, db_session, resp)
+        assert caught.value.status_code == 409
+
+    await reject(preview=None)
+    await reject(confirm_save_question=False)
+    await reject(topic=topic + "？")
+    await reject(host_mode="single")
+    await reject(question_ids=[123])
+    await reject(preview={**preview, "script": draft["script"] + "被改写"})
+    await reject(preview={**preview, "title": "被改写"})
+    await reject(preview={**preview, "draft_receipt": {**receipt, "tokens_used": 1200}})
+    await reject(SimpleNamespace(id=test_workspace.id + 100, is_demo=False, slug="other"))
+    monkeypatch.setattr("app.domains.podcast.preview.time", lambda: receipt["expires_at"] + 1)
+    await reject()
+    for model in (Question, PodcastSource, PodcastEpisode):
+        assert not await db_session.scalar(select(func.count(model.id)).where(model.workspace_id == test_workspace.id))
 
 
 @pytest.mark.asyncio

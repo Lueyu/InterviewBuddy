@@ -1,15 +1,17 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { api, getWorkspace } from "../../api/client";
+import { api } from "../../api/client";
 import { authApi } from "../../api/auth";
 import { useWorkspaceSession } from "../../components/WorkspaceLogin";
 import { useLocale } from "../../i18n";
 import { invalidateModelState, useAppQuery, useOptionalQueryClient } from "../../query/client";
 import { queryKeys, settingsModelsQuery, STALE_TIMES } from "../../query/keys";
 import {
+  BYOK_NOTICE,
   clearLocalByokVault,
   inferLocalModelCapabilities,
   makeLocalModelId,
+  currentLocalByokScope,
   readLocalByokVault,
   removeLocalLlmModel,
   saveLocalFastLlm,
@@ -107,11 +109,6 @@ function LocalKeySpotDoodle() {
   );
 }
 
-const CN_PRESETS = MODEL_PROVIDER_PRESETS.filter((p) => p.region === "cn" && !p.custom);
-const GLOBAL_AND_CUSTOM_PRESETS = MODEL_PROVIDER_PRESETS.filter(
-  (p) => p.region !== "cn" || p.custom,
-);
-
 export function LocalModelSetupPanel({
   highlightTest = false,
   asrDefaultOpen = false,
@@ -139,7 +136,7 @@ export function LocalModelSetupPanel({
     modelsQuery.data?.edge_models?.length && !readLocalByokVault().llm ? "daemon" : "browser",
   );
 
-  const initialPreset = findPresetById(vault.llm?.provider || "deepseek");
+  const initialPreset = findPresetById(vault.llm?.provider_id || vault.llm?.provider || "deepseek");
   const [selectedPresetId, setSelectedPresetId] = useState<string>(initialPreset.id);
   const [apiKeyInput, setApiKeyInput] = useState<string>(vault.llm?.api_key || "");
   const [showKey, setShowKey] = useState<boolean>(false);
@@ -161,7 +158,7 @@ export function LocalModelSetupPanel({
       vault.llm?.capabilities,
     ).vision,
   );
-  const [fastModelId, setFastModelId] = useState<string>(vault.fast_llm?.model_id || "");
+  const verifiedModels = vault.extra_models.filter((model) => model.verified !== false);
 
   const [testing, setTesting] = useState(false);
   const [feedback, setFeedback] = useState<{
@@ -169,6 +166,10 @@ export function LocalModelSetupPanel({
     message: string;
     hint?: string;
   } | null>(null);
+  const feedbackRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (feedback) feedbackRef.current?.scrollIntoView?.({ block: "nearest" });
+  }, [feedback]);
   const [voiceOpen, setVoiceOpen] = useState<boolean>(Boolean(asrDefaultOpen || ttsDefaultOpen));
   const [advancedOpen, setAdvancedOpen] = useState<boolean>(false);
   const [copiedCmd, setCopiedCmd] = useState<boolean>(false);
@@ -248,8 +249,8 @@ export function LocalModelSetupPanel({
   const serverModels = remote?.server_models ?? [];
   const activeSummary = useMemo(() => {
     if (vault.llm) {
-      const preset = findPresetById(vault.llm.provider);
-      const lat = vault.llm.latency_ms ? `，延迟 ${vault.llm.latency_ms} ms` : "";
+      const preset = findPresetById(vault.llm.provider_id || vault.llm.provider);
+      const lat = vault.llm.latency_ms ? `，启用时延迟 ${vault.llm.latency_ms} ms` : "";
       return {
         ready: true,
         text: isEn
@@ -287,9 +288,7 @@ export function LocalModelSetupPanel({
     }
     return {
       ready: false,
-      text: isEn
-        ? "No model configured yet — pick a provider, paste your API key, and click Test & Enable."
-        : "尚未配置个人模型 · 选一家服务商，粘入 Key 后一键测试即可开始面试",
+      text: isEn ? "No model configured yet." : "尚未配置个人模型。",
       source: "none" as const,
     };
   }, [vault.llm, edgeModels, serverModels, isEn, modelsQuery.isPending, remote]);
@@ -330,35 +329,47 @@ export function LocalModelSetupPanel({
     return isEn ? "Browser Local" : "本机浏览器";
   }, [storageMode, remote?.scope, isEn]);
 
-  const handleSelectPreset = (preset: ProviderPresetItem) => {
+  const loadBrowserForm = (preset: ProviderPresetItem, entry?: LocalLlmConfig | null) => {
+    const model = entry?.model ?? preset.defaultModel;
     setSelectedPresetId(preset.id);
-    setBaseUrlInput(preset.baseUrl);
+    setBaseUrlInput(entry?.base_url ?? preset.baseUrl);
+    setApiKeyInput(entry?.api_key ?? "");
+    setShowKey(false);
+    setModelInput(model);
+    setCustomModelMode(Boolean(preset.custom || !preset.models.some((m) => m.id === model)));
+    setCustomVisionEnabled(Boolean(entry?.capabilities?.vision));
+    setFeedback(null);
+  };
+
+  const handleSelectPreset = (preset: ProviderPresetItem) => {
     const existing = vault.extra_models.find(
       (m) =>
         m.provider_id === preset.id ||
         (!preset.custom && m.provider_id !== "custom" && m.provider === preset.provider),
     );
-    if (existing) {
-      setApiKeyInput(existing.api_key);
-      setModelInput(existing.model);
-      setBaseUrlInput(existing.base_url);
-      setCustomModelMode(
-        Boolean(preset.custom || !preset.models.some((m) => m.id === existing.model)),
-      );
-    } else {
-      setApiKeyInput("");
-      if (preset.custom) {
-        setCustomModelMode(true);
-        setModelInput("");
-      } else {
-        setCustomModelMode(false);
-        setModelInput(preset.defaultModel);
-      }
+    loadBrowserForm(preset, existing);
+  };
+
+  const handleRemoveModel = (entry: LocalLlmConfig) => {
+    const next = removeLocalLlmModel(entry.model_id);
+    setVault(next);
+    if (entry.model_id === makeLocalModelId(activePreset.id, modelInput)) {
+      loadBrowserForm(next.llm ? findPresetById(next.llm.provider_id || next.llm.provider) : activePreset, next.llm);
     }
+    setFeedback({
+      ok: true,
+      message: text("已移除模型 ", "Removed model ") + entry.model,
+    });
+  };
+
+  const changeCustomModel = (model: string) => {
+    const saved = vault.extra_models.find((m) => m.model_id === makeLocalModelId(activePreset.id, model));
+    setModelInput(model);
+    setCustomVisionEnabled(Boolean(saved?.capabilities?.vision));
     setFeedback(null);
   };
 
-  const validateBrowserForm = () => {
+  const validateBrowserForm = (): LocalLlmConfig | null => {
     const cleanKey = apiKeyInput.trim();
     const cleanModel = modelInput.trim();
     const cleanUrl = (baseUrlInput.trim() || activePreset.baseUrl).replace(/\/+$/, "");
@@ -397,163 +408,114 @@ export function LocalModelSetupPanel({
       reasoning: Boolean(presetModelMeta?.reasoning),
     });
     return {
-      cleanKey,
-      cleanModel,
-      cleanUrl,
+      provider: activePreset.provider,
+      provider_id: activePreset.id,
+      model: cleanModel,
+      model_id: makeLocalModelId(activePreset.id, cleanModel),
+      base_url: cleanUrl,
+      api_key: cleanKey,
       label: presetModelMeta?.label || `${activePreset.name} · ${cleanModel}`,
-      resolvedCaps,
+      capabilities: resolvedCaps,
     };
+  };
+
+  const updateLocalKeys = (action: () => void) => {
+    try {
+      action();
+    } catch {
+      setFeedback({
+        ok: false,
+        message: text(
+          "密钥未保存。请检查当前登录状态和浏览器的存储权限。",
+          "Changes were not saved. Check your session and browser storage permissions.",
+        ),
+      });
+    }
   };
 
   const handleSaveCandidate = () => {
     if (isDemo) return;
     const validated = validateBrowserForm();
     if (!validated) return;
-    const prevDefault = readLocalByokVault().llm?.model || activeDefaultLabel;
-    const nextVault = saveLocalLlmCandidate({
-      provider: activePreset.provider,
-      provider_id: activePreset.id,
-      label: validated.label,
-      base_url: validated.cleanUrl,
-      model: validated.cleanModel,
-      model_id: makeLocalModelId(activePreset.id, validated.cleanModel),
-      api_key: validated.cleanKey,
-      capabilities: validated.resolvedCaps,
-      verified: false,
-    });
-    setVault(nextVault);
+    const current = readLocalByokVault().llm;
+    if (current?.model_id === validated.model_id) {
+      setFeedback({
+        ok: false,
+        message: text(
+          "该模型已是主力。如需更新连接信息，请测试连通并设为主力。",
+          "This model is already active. Test and set it as default to update its connection.",
+        ),
+      });
+      return;
+    }
+    const prevDefault = current?.model || activeDefaultLabel;
+    setVault(saveLocalLlmCandidate(validated));
     setFeedback({
       ok: true,
       message: isEn
-        ? `Saved "${validated.cleanModel}" as an unverified candidate. Active default remains unchanged${prevDefault ? ` (${prevDefault})` : " (none active)"}.`
+        ? `Saved "${validated.model}" as an unverified candidate. Active default remains unchanged${prevDefault ? ` (${prevDefault})` : " (none active)"}.`
         : `已保存为候选（未校验连通性），当前主力默认保持不变${prevDefault ? `（仍为 ${prevDefault}）` : "（当前尚未设置主力默认）"}。`,
     });
   };
 
-  const handleTestAndEnableBrowserKey = async () => {
-    if (isDemo) return;
-    const validated = validateBrowserForm();
-    if (!validated) return;
-
-    const prevDefault = readLocalByokVault().llm?.model || activeDefaultLabel;
+  const testBrowserModel = async (
+    action: "enable" | "promote" | "retest",
+    model: LocalLlmConfig | null,
+  ) => {
+    if (isDemo || testing || !model) return;
+    const scope = currentLocalByokScope();
+    const previous = readLocalByokVault().llm?.model || activeDefaultLabel;
+    const failure = (reason: string, hint?: string) => {
+      const unchanged = previous && action !== "retest"
+        ? text(" 原主力默认 " + previous + " 保持不变。", " Previous default (" + previous + ") remains active.")
+        : "";
+      setFeedback({ ok: false, message: reason + unchanged, hint });
+    };
+    if (action === "promote") setPromotingModelId(model.model_id);
     setTesting(true);
     setFeedback(null);
     try {
       const res = await api.post<LocalTestResponse>("/settings/local-byok/test", {
         kind: "llm",
         transport: "browser_local",
-        provider: activePreset.provider,
-        base_url: validated.cleanUrl,
-        model: validated.cleanModel,
-        api_key: validated.cleanKey,
+        provider: model.provider,
+        base_url: model.base_url,
+        model: model.model,
+        api_key: model.api_key,
       });
+      if (scope !== currentLocalByokScope()) return;
       if (!res.ok) {
-        const baseErr = res.error || text("连接测试未通过。", "Connection test failed.");
-        setFeedback({
-          ok: false,
-          message: prevDefault
-            ? isEn
-              ? `${baseErr} Previous default (${prevDefault}) remains active.`
-              : `${baseErr}；原主力默认 ${prevDefault} 保持不变。`
-            : baseErr,
-          hint: res.hint,
-        });
+        failure(res.error || text("连接测试未通过。", "Connection test failed."), res.hint);
+        return;
+      }
+      const latency = res.latency_ms == null ? "" : " (" + res.latency_ms + " ms)";
+      if (action === "retest") {
+        setFeedback({ ok: true, message: model.model + text(" 连接正常", " is reachable") + latency });
         return;
       }
       const nextVault = saveLocalLlm({
-        provider: activePreset.provider,
-        provider_id: activePreset.id,
-        label: validated.label,
-        base_url: validated.cleanUrl,
-        model: validated.cleanModel,
-        model_id: makeLocalModelId(activePreset.id, validated.cleanModel),
-        api_key: validated.cleanKey,
-        capabilities: validated.resolvedCaps,
+        ...model,
         verified: true,
         tested_at: new Date().toISOString(),
         latency_ms: res.latency_ms,
       });
       setVault(nextVault);
-      await loadRemote();
-      setFeedback({
-        ok: true,
-        message: isEn
-          ? `Connected (${res.latency_ms ?? 0} ms) and set as default locally — never uploaded to cloud DB.`
-          : `连接成功（${res.latency_ms ?? 0} ms），已设为主力默认并保存到本机浏览器。`,
-      });
-    } catch (err) {
-      const baseErr =
-        err instanceof Error
-          ? err.message
-          : text("连接测试失败，请稍后重试。", "Connection test failed.");
-      setFeedback({
-        ok: false,
-        message: prevDefault
-          ? isEn
-            ? `${baseErr} Previous default (${prevDefault}) remains active.`
-            : `${baseErr}；原主力默认 ${prevDefault} 保持不变。`
-          : baseErr,
-      });
-    } finally {
-      setTesting(false);
-    }
-  };
-
-  const handlePromoteCandidateToDefault = async (candidate: LocalLlmConfig) => {
-    if (isDemo || testing || promotingModelId) return;
-    const prevDefault = readLocalByokVault().llm?.model || activeDefaultLabel;
-    setPromotingModelId(candidate.model_id);
-    setTesting(true);
-    setFeedback(null);
-    try {
-      const res = await api.post<LocalTestResponse>("/settings/local-byok/test", {
-        kind: "llm",
-        transport: "browser_local",
-        provider: candidate.provider,
-        base_url: candidate.base_url,
-        model: candidate.model,
-        api_key: candidate.api_key,
-      });
-      if (!res.ok) {
-        const baseErr = res.error || text("候选模型连通测试未通过。", "Candidate connection test failed.");
-        setFeedback({
-          ok: false,
-          message: prevDefault
-            ? isEn
-              ? `${baseErr} Previous default (${prevDefault}) remains active.`
-              : `${baseErr}；原主力默认 ${prevDefault} 保持不变。`
-            : baseErr,
-          hint: res.hint,
-        });
-        return;
+      if (action === "promote") {
+        loadBrowserForm(findPresetById(model.provider_id || model.provider), model);
       }
-      const nextVault = saveLocalLlm({
-        ...candidate,
-        verified: true,
-        tested_at: new Date().toISOString(),
-        latency_ms: res.latency_ms,
-      });
-      setVault(nextVault);
-      await loadRemote();
+      setShowKey(false);
       setFeedback({
         ok: true,
-        message: isEn
-          ? `Verified "${candidate.model}" (${res.latency_ms ?? 0} ms) and switched active default.`
-          : `候选模型 ${candidate.model} 测通成功（${res.latency_ms ?? 0} ms），已切换为当前主力默认。`,
+        message: text("连接成功", "Connected") + latency + text(
+          "，已设为主力默认并保存到本机浏览器。",
+          " and set as default locally.",
+        ),
       });
+      void loadRemote();
     } catch (err) {
-      const baseErr =
-        err instanceof Error
-          ? err.message
-          : text("候选模型连通测试失败。", "Candidate connection test failed.");
-      setFeedback({
-        ok: false,
-        message: prevDefault
-          ? isEn
-            ? `${baseErr} Previous default (${prevDefault}) remains active.`
-            : `${baseErr}；原主力默认 ${prevDefault} 保持不变。`
-          : baseErr,
-      });
+      if (scope === currentLocalByokScope()) {
+        failure(err instanceof Error ? err.message : text("连接测试失败，请稍后重试。", "Connection test failed."));
+      }
     } finally {
       setPromotingModelId(null);
       setTesting(false);
@@ -574,7 +536,7 @@ export function LocalModelSetupPanel({
           ok: true,
           message: isEn
             ? `Local daemon model verified (${res.latency_ms ?? 0} ms).`
-            : `本机守护进程模型测通成功（${res.latency_ms ?? 0} ms），密钥全程未离开本机。`,
+            : `本机守护进程模型测通成功（${res.latency_ms ?? 0} ms），由本机直连服务商。`,
         });
       } else {
         setFeedback({
@@ -660,10 +622,7 @@ export function LocalModelSetupPanel({
           <div className="lms-hero-copy">
             <h2>{text("30 秒配好你的 AI 模型", "Set up your AI model in 30 seconds")}</h2>
             <p>
-              {text(
-                "API Key 仅留在你的本机（浏览器或本机守护进程），绝不写入云端数据库，零计费门槛。",
-                "Your API key stays strictly local (browser or local daemon) — never persisted to cloud DB, zero billing friction.",
-              )}
+              {text(BYOK_NOTICE.zh, BYOK_NOTICE.en)}
             </p>
           </div>
           <LocalKeySpotDoodle />
@@ -680,7 +639,7 @@ export function LocalModelSetupPanel({
           <span className="lms-dot" aria-hidden="true" />
           <span className="lms-status-text">{activeSummary.text}</span>
         </div>
-        {activeSummary.ready && !isDemo && (
+        {activeSummary.ready && activeSummary.source !== "server_env" && !isDemo && (
           <button
             type="button"
             className="lms-secondary-btn"
@@ -688,7 +647,7 @@ export function LocalModelSetupPanel({
             onClick={() =>
               void (activeSummary.source === "edge_daemon"
                 ? handleTestDaemonModel()
-                : handleTestAndEnableBrowserKey())
+                : testBrowserModel("retest", vault.llm))
             }
           >
             {testing ? text("测速中…", "Testing…") : text("重新测速", "Retest")}
@@ -726,7 +685,7 @@ export function LocalModelSetupPanel({
           data-testid="mode-browser-local"
           onClick={() => setStorageMode("browser")}
         >
-          {text("本机浏览器保存 · 0 安装即开即用", "Browser Local · Zero install")}
+          {text("本机浏览器保存", "Browser storage")}
         </button>
         <button
           type="button"
@@ -736,7 +695,7 @@ export function LocalModelSetupPanel({
           data-testid="mode-edge-daemon"
           onClick={() => setStorageMode("daemon")}
         >
-          {text("本机守护进程 Keychain · 海外 / Ollama", "Local Daemon Keychain · Zero-egress")}
+          {text("本机守护进程 Keychain", "Local daemon")}
         </button>
       </div>
 
@@ -749,37 +708,24 @@ export function LocalModelSetupPanel({
               <div className="lms-step-head">
                 <span className="lms-step-title">{text("第一步 · 选择服务商", "Step 1 · Choose Provider")}</span>
                 <span className="lms-step-note">
-                  {text("国内直连推荐优先，填一次即可", "Direct mainland endpoints recommended")}
+                  {text("建议优先选国内直连", "Direct mainland endpoints recommended")}
                 </span>
               </div>
-              <div className="lms-chip-row">
-                {CN_PRESETS.map((p) => (
+              <div className="lms-chip-row" role="group" aria-label={text("选择服务商", "Choose provider")}>
+                {MODEL_PROVIDER_PRESETS.map((p) => (
                   <button
                     key={p.id}
                     type="button"
                     disabled={isDemo}
+                    aria-pressed={selectedPresetId === p.id}
                     data-testid={`preset-chip-${p.id}`}
-                    className={`lms-chip${selectedPresetId === p.id ? " is-active" : ""}`}
+                    className={`lms-chip${p.region !== "cn" || p.custom ? " is-secondary" : ""}${selectedPresetId === p.id ? " is-active" : ""}`}
                     onClick={() => handleSelectPreset(p)}
                   >
                     <span>{isEn ? p.nameEn : p.name}</span>
-                    {p.recommended ? (
+                    {p.recommended && (
                       <span className="lms-rec-tag">{text("推荐", "Best")}</span>
-                    ) : null}
-                  </button>
-                ))}
-              </div>
-              <div className="lms-chip-row">
-                {GLOBAL_AND_CUSTOM_PRESETS.map((p) => (
-                  <button
-                    key={p.id}
-                    type="button"
-                    disabled={isDemo}
-                    data-testid={`preset-chip-${p.id}`}
-                    className={`lms-chip is-secondary${selectedPresetId === p.id ? " is-active" : ""}`}
-                    onClick={() => handleSelectPreset(p)}
-                  >
-                    <span>{isEn ? p.nameEn : p.name}</span>
+                    )}
                   </button>
                 ))}
               </div>
@@ -863,7 +809,7 @@ export function LocalModelSetupPanel({
                     onChange={(e) => {
                       if (e.target.value === "__custom__") {
                         setCustomModelMode(true);
-                        setModelInput("");
+                        changeCustomModel("");
                       } else {
                         setModelInput(e.target.value);
                       }
@@ -885,13 +831,7 @@ export function LocalModelSetupPanel({
                     value={modelInput}
                     disabled={isDemo}
                     placeholder="deepseek-chat"
-                    onChange={(e) => {
-                      const nextModel = e.target.value;
-                      setModelInput(nextModel);
-                      if (inferLocalModelCapabilities(nextModel).vision) {
-                        setCustomVisionEnabled(true);
-                      }
-                    }}
+                    onChange={(e) => changeCustomModel(e.target.value)}
                   />
                 )}
               </div>
@@ -899,21 +839,30 @@ export function LocalModelSetupPanel({
 
             {customModelMode && (
               <div className="lms-field">
-                <label className="lms-checkbox-row">
-                  <input
-                    type="checkbox"
-                    data-testid="local-byok-vision-checkbox"
-                    checked={customVisionEnabled || inferLocalModelCapabilities(modelInput).vision}
-                    disabled={isDemo}
-                    onChange={(e) => setCustomVisionEnabled(e.target.checked)}
-                  />
-                  <span>
+                {inferLocalModelCapabilities(modelInput).vision ? (
+                  <div className="lms-action-hint" data-testid="local-byok-vision-inferred">
                     {text(
-                      "支持视觉识图（Vision，用于面经截图 / 照片解析）",
-                      "Supports Vision (image / screenshot parsing)",
+                      "根据模型名推测支持图片，实际能力取决于所用接口。",
+                      "The model name suggests image support. Availability depends on your endpoint.",
                     )}
-                  </span>
-                </label>
+                  </div>
+                ) : (
+                  <label className="lms-checkbox-row">
+                    <input
+                      type="checkbox"
+                      data-testid="local-byok-vision-checkbox"
+                      checked={customVisionEnabled}
+                      disabled={isDemo}
+                      onChange={(e) => setCustomVisionEnabled(e.target.checked)}
+                    />
+                    <span>
+                      {text(
+                        "支持视觉识图（用于面经截图和照片解析）",
+                        "Supports images and screenshots",
+                      )}
+                    </span>
+                  </label>
+                )}
               </div>
             )}
 
@@ -959,9 +908,9 @@ export function LocalModelSetupPanel({
               <span className="lms-action-hint">
                 {hostDisplay
                   ? isEn
-                    ? `Endpoint ${hostDisplay} · Stored strictly locally`
-                    : `已预设接口 ${hostDisplay} · 密钥仅存本机`
-                  : text("支持任意 OpenAI 兼容接口 · 密钥仅存本机", "Any OpenAI-compatible endpoint · Local only")}
+                    ? `Endpoint ${hostDisplay} · via app backend`
+                    : `经应用后端连接 ${hostDisplay}`
+                  : text("通过应用后端连接 OpenAI 兼容接口", "OpenAI-compatible endpoint via the app backend")}
               </span>
               <div className="lms-btn-row">
                 <button
@@ -969,7 +918,7 @@ export function LocalModelSetupPanel({
                   data-testid="local-byok-save-candidate-btn"
                   className="lms-secondary-btn"
                   disabled={isDemo || testing}
-                  onClick={handleSaveCandidate}
+                  onClick={() => updateLocalKeys(handleSaveCandidate)}
                 >
                   {text("仅保存为候选", "Save as Candidate")}
                 </button>
@@ -980,7 +929,7 @@ export function LocalModelSetupPanel({
                   data-highlight={highlightTest ? "true" : undefined}
                   className="lms-primary-btn"
                   disabled={isDemo || testing}
-                  onClick={() => void handleTestAndEnableBrowserKey()}
+                  onClick={() => void testBrowserModel("enable", validateBrowserForm())}
                 >
                   {testing
                     ? text("正在测通…", "Testing…")
@@ -1021,7 +970,7 @@ export function LocalModelSetupPanel({
                               className="lms-secondary-btn"
                               data-testid={`candidate-set-default-${m.model_id}`}
                               disabled={isDemo || testing}
-                              onClick={() => void handlePromoteCandidateToDefault(m)}
+                              onClick={() => void testBrowserModel("promote", m)}
                             >
                               {promotingModelId === m.model_id
                                 ? text("正在测通…", "Testing…")
@@ -1035,7 +984,7 @@ export function LocalModelSetupPanel({
                             className="lms-secondary-btn lms-danger-btn"
                             data-testid={`candidate-remove-${m.model_id}`}
                             disabled={isDemo || testing}
-                            onClick={() => removeLocalLlmModel(m.model_id)}
+                            onClick={() => updateLocalKeys(() => handleRemoveModel(m))}
                           >
                             {text("移除", "Remove")}
                           </button>
@@ -1069,11 +1018,11 @@ export function LocalModelSetupPanel({
                   ? isEn
                     ? `Local daemon discovered ${edgeModels.length} model(s)`
                     : `本机守护进程已发现 ${edgeModels.length} 个本地密钥模型`
-                  : text("连接本机守护进程，实现零密钥出本机", "Connect Local Daemon for Zero-Egress Keys")}
+                  : text("连接本机守护进程，直接调用模型", "Connect the local daemon to call models directly")}
               </span>
               <span className="lms-pill-online">
                 {edgeModels.length > 0
-                  ? text("密钥留在本机 OS Keychain · 零出机", "OS Keychain · Zero-egress")
+                  ? text("密钥由本机系统钥匙串管理", "Managed by the OS keychain")
                   : text("支持海外官方接口与本机 Ollama", "Supports OpenAI / Claude / Ollama")}
               </span>
             </div>
@@ -1154,6 +1103,7 @@ export function LocalModelSetupPanel({
         {feedback && (
           <div
             role={feedback.ok ? "status" : "alert"}
+            ref={feedbackRef}
             data-testid="local-byok-feedback"
             className={`lms-feedback ${feedback.ok ? "is-ok" : "is-err"}`}
           >
@@ -1226,7 +1176,7 @@ export function LocalModelSetupPanel({
 
             {advancedOpen && (
               <div className="lms-disclosure-body" data-testid="advanced-local-options">
-                {vault.extra_models.length > 1 && (
+                {verifiedModels.length > 1 && (
                   <div className="lms-field">
                     <label htmlFor="lms-fast-slot-select">
                       {text("轻量任务路由模型（摘要 / 路由，可选）", "Fast Route Model (Optional)")}
@@ -1234,16 +1184,15 @@ export function LocalModelSetupPanel({
                     <select
                       id="lms-fast-slot-select"
                       className="lms-select"
-                      value={fastModelId}
+                      value={vault.fast_llm?.model_id || ""}
                       onChange={(e) => {
                         const nextId = e.target.value;
-                        setFastModelId(nextId);
-                        const match = vault.extra_models.find((m) => m.model_id === nextId) ?? null;
-                        saveLocalFastLlm(match);
+                        const match = verifiedModels.find((m) => m.model_id === nextId) ?? null;
+                        updateLocalKeys(() => saveLocalFastLlm(match));
                       }}
                     >
                       <option value="">{text("跟随主力模型（推荐）", "Same as primary (Recommended)")}</option>
-                      {vault.extra_models.map((m) => (
+                      {verifiedModels.map((m) => (
                         <option key={m.model_id} value={m.model_id}>
                           {m.label} ({m.model})
                         </option>
@@ -1281,17 +1230,18 @@ export function LocalModelSetupPanel({
                     type="button"
                     data-testid="clear-local-byok-btn"
                     className="lms-secondary-btn lms-danger-btn"
-                    disabled={isDemo}
-                    onClick={() => {
+                    disabled={isDemo || testing}
+                    onClick={() => updateLocalKeys(() => {
                       clearLocalByokVault();
-                      setApiKeyInput("");
+                      setVoiceOpen(false);
+                      loadBrowserForm(activePreset);
                       setFeedback({
                         ok: true,
-                        message: text("已清除当前浏览器保存的所有模型与语音密钥。", "Cleared all locally stored keys from this browser."),
+                        message: text("已清除当前账号在此工作区的本地模型与语音密钥。", "Cleared all locally stored keys for this account and workspace."),
                       });
-                    }}
+                    })}
                   >
-                    {text("清除本机浏览器全部密钥", "Clear All Browser-Local Keys")}
+                    {text("清除此工作区的本地密钥", "Clear Local Keys for This Workspace")}
                   </button>
                 </div>
               </div>

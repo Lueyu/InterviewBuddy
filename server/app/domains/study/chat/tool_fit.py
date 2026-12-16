@@ -512,16 +512,14 @@ def attach_prompt_debug(
     tools_fallback_used: bool,
     react_outcome: Any = None,
 ) -> None:
-    """Safely build and attach the redacted Prompt Inspector 2.0 payload onto trace."""
+    """Exclude temporary source material from the prompt inspector."""
+    if turn.get("has_ephemeral_code_upload"):
+        trace.pop("prompt_debug", None)
+        return
     try:
         refresh_prompt_assembly_snapshot(
-            trace,
-            messages=messages,
-            call_tools=call_tools,
-            selected=selected,
-            turn=turn,
-            fit_meta=fit_meta,
-            react_outcome=react_outcome,
+            trace, messages=messages, call_tools=call_tools, selected=selected,
+            turn=turn, fit_meta=fit_meta, react_outcome=react_outcome,
         )
     except Exception:
         pass

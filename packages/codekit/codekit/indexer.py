@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import ast
-from collections.abc import Sequence
+from collections.abc import Callable, Iterator, Sequence
 from datetime import datetime, timezone
 import hashlib
 from pathlib import Path, PurePosixPath
@@ -10,7 +10,7 @@ import re
 import sqlite3
 from typing import Any
 
-from codekit.sources import MAX_FILE_READ_BYTES, _SKIP_PARTS, is_safe_source_path, redact_source
+from codekit.sources import MAX_FILE_READ_BYTES, LocalRepoSourceProvider, _SKIP_PARTS, is_safe_source_path, redact_source
 
 _JS_TS_SUFFIXES = frozenset({".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx"})
 _GO_SUFFIXES = frozenset({".go"})
@@ -232,11 +232,12 @@ def _iter_repo_files(root: Path) -> list[tuple[str, Path]]:
     return sorted(out, key=lambda pair: pair[0])
 
 
+def _fts_terms(raw: str) -> list[str]:
+    return re.findall(r"[A-Za-z0-9_\u4e00-\u9fff]+", raw or "")[:12]
+
+
 def _fts_query(raw: str) -> str:
-    tokens = [tok for tok in re.findall(r"[A-Za-z0-9_\u4e00-\u9fff]+", raw or "") if tok]
-    if not tokens:
-        return ""
-    return " OR ".join(f'"{t}"' for t in tokens[:12])
+    return " OR ".join(f'"{t}"' for t in _fts_terms(raw))
 
 
 class RepoStructuralIndex:
@@ -585,6 +586,37 @@ class RepoStructuralIndex:
             }
             for row in rows
         ]
+
+    def source_hits(
+        self, root: Path, query: str, *, limit: int, allowed: Callable[[Path], bool], path_prefix: str = "",
+    ) -> Iterator[tuple[dict[str, Any], list[str]]]:
+        """Resolve cached hits against the same bytes in the authorized working tree."""
+        provider = LocalRepoSourceProvider(root)
+        seen: set[tuple[str, int]] = set()
+        terms = _fts_terms(query.casefold())
+        for hit in self.find_definitions(query, limit=limit) + self.search(query, limit=limit):
+            rel = hit["path"]
+            if not rel.startswith(path_prefix) or not is_safe_source_path(rel):
+                continue
+            path = provider._safe_file(rel)
+            if path is None or not allowed(path):
+                continue
+            row = self._conn.execute("SELECT blob_sha FROM files WHERE path = ?", (rel,)).fetchone()
+            with path.open("rb") as stream:
+                data = stream.read(MAX_FILE_READ_BYTES + 1)
+            if not row or len(data) > MAX_FILE_READ_BYTES or hashlib.sha256(data).hexdigest() != row["blob_sha"]:
+                raise ValueError("Source changed since indexing. Refresh the repository before citing lines.")
+            lines = redact_source(data.decode("utf-8")).splitlines()
+            # FTS5 ranks files, not lines. A path match alone cannot substantiate a line citation.
+            line = hit.get("line_start") or next(
+                (n for n, text in enumerate(lines, 1) if any(term in text.casefold() for term in terms)), 0
+            )
+            if not 1 <= line <= len(lines) or (rel, line) in seen:
+                continue
+            seen.add((rel, line))
+            yield {**hit, "line": line}, lines
+            if len(seen) >= limit:
+                break
 
     def find_definitions(self, symbol: str, *, limit: int = 20) -> list[dict[str, Any]]:
         """Locate where `symbol` is defined."""

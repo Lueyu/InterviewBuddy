@@ -3,7 +3,7 @@
 Automatically detects:
 1. Inline `/skill` commands in message text (e.g. `/grill InterviewBuddy`).
 2. Workspace `Project` names / `owner/repo` / repo URLs mentioned in natural language.
-3. External public URLs / GitHub links mentioned in natural language (SSRF-guarded preview).
+3. Public webpage previews. Repository reads require the authorized device path.
 """
 from __future__ import annotations
 
@@ -220,48 +220,6 @@ def extract_inline_urls(question: str) -> list[str]:
         if len(found) >= _MAX_INLINE_URLS:
             break
     return found
-
-
-async def _fetch_github_preview(owner: str, repo: str, url: str) -> dict[str, Any] | None:
-    api_url = f"https://api.github.com/repos/{owner}/{repo}"
-    readme_url = f"https://api.github.com/repos/{owner}/{repo}/readme"
-    headers = {"Accept": "application/vnd.github+json", "User-Agent": "InterviewBuddy-InlineUrl/1.0"}
-    parts: list[str] = [f"GitHub 仓库：{owner}/{repo} ({url})"]
-    try:
-        await validate_model_url(api_url)
-        async with model_client(api_url, timeout=_INLINE_URL_TIMEOUT_S) as client:
-            meta_resp = await client.get(api_url, headers=headers)
-            if meta_resp.status_code == 200:
-                meta = meta_resp.json()
-                desc = str(meta.get("description") or "").strip()
-                lang = str(meta.get("language") or "").strip()
-                topics = ", ".join(str(t) for t in (meta.get("topics") or [])[:8])
-                if desc:
-                    parts.append(f"简介：{desc}")
-                if lang or topics:
-                    parts.append(f"语言/标签：{lang}{(' | ' + topics) if topics else ''}")
-            rm_resp = await client.get(
-                readme_url,
-                headers={**headers, "Accept": "application/vnd.github.raw+json"},
-            )
-            if rm_resp.status_code == 200 and rm_resp.text:
-                parts.append("README 摘录：\n" + rm_resp.text[:2400].strip())
-    except OutboundPolicyError as exc:
-        logger.debug("inline_github_blocked url=%s reason=%s", url, exc)
-        return None
-    except Exception:
-        logger.debug("inline_github_fetch_failed url=%s", url, exc_info=True)
-        return None
-    body = "\n".join(parts)[:_MAX_URL_EXCERPT_CHARS]
-    return {
-        "kind": "inline_url_context",
-        "id": f"url:{owner}/{repo}",
-        "label": f"外部仓库预览·未验证：{owner}/{repo}",
-        "text": f"{_UNTRUSTED_WRAPPER}\n\n{body}",
-        "provenance": "inline_url",
-        "source_authority": _UNTRUSTED_AUTHORITY,
-        "untrusted": True,
-    }
 
 
 async def _fetch_generic_url_preview(url: str) -> dict[str, Any] | None:

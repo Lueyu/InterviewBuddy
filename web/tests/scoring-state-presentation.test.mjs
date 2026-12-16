@@ -15,6 +15,29 @@ test.beforeEach(()=>{const values=new Map();globalThis.localStorage=globalThis.s
 async function mount(value){globalThis.fetch=async()=>Response.json(value);let tree;await act(async()=>{tree=create(React.createElement(MemoryRouter,{initialEntries:['/exam/diagnosis/report?id=93'],future:{v7_startTransition:true,v7_relativeSplatPath:true}},React.createElement(ExamReviewPane,{examId:93,initialReport:value,activeOrderNo:1})));await flush();});return tree;}
 async function close(tree){await act(async()=>tree.unmount());}
 
+for (const [status, step, expected, absent] of [
+  ['QUEUED', 'QUEUED', /正在排队/, /正在逐题评分/],
+  ['RUNNING', 'QUEUED', /正在排队/, /正在逐题评分/],
+  ['RUNNING', 'RUNNING', /正在逐题评分/, /正在排队/],
+  ['RUNNING', 'RETRY_WAIT', /自动重试/, /正在逐题评分/],
+  ['RETRY_WAIT', 'RETRY_WAIT', /自动重试/, /正在逐题评分/],
+]) {
+  test('report describes the actual pending question state ' + status + ' / ' + step, async () => {
+    const task = {
+      id: 5, status, completed_count: 0, total_count: 1, can_retry: false,
+      questions: [{ order_no: 1, status: step, can_retry: false }],
+    };
+    const tree = await mount({ ...report, scoring_task: task });
+    try {
+      assert.match(text(tree), expected);
+      assert.doesNotMatch(text(tree), absent);
+      assert.doesNotMatch(text(tree), /QUEUED|RETRY_WAIT|RUNNING|重试评分|Stale/);
+    } finally {
+      await close(tree);
+    }
+  });
+}
+
 for(const status of ['QUEUED','RUNNING','RETRY_WAIT','FAILED','NEEDS_REVIEW'])test(`${status} is a current scoring state, not missing historical evidence or an evaluation`,async()=>{
  const task={id:5,status,completed_count:0,total_count:1,can_retry:status==='FAILED',questions:[{order_no:1,status,can_retry:status==='FAILED',error:status==='FAILED'?{message:'Safe provider timeout'}:null}]};
  const tree=await mount({...report,status:status==='FAILED'?'SCORING_FAILED':status==='NEEDS_REVIEW'?'NEEDS_REVIEW':'SCORING',scoring_task:task,questions:[status==='FAILED'?{...question,answer:{...question.answer,points:3,verdict:'PARTIAL'}}:question]});try{const output=text(tree);assert.doesNotMatch(output,/Stale/);assert.match(output,/尚未有效评分|后台评分进行中|评分失败|需要人工|报告尚未生成/);assert.match(output,/The user original answer/);assert.match(output,/Frozen retry boundary/);assert.match(output,/rubric-fixed-v2/);assert.doesNotMatch(output,/历史记录未保存|没有逐项引用|命中要点|缺失要点|Stale/);assert.doesNotMatch(output,/3\s*\/\s*5/);}finally{await close(tree);}

@@ -10,21 +10,29 @@ import {
   saveLocalAsr,
   saveLocalFastLlm,
   saveLocalLlm,
+  saveLocalLlmCandidate,
+  currentLocalByokScope,
   saveLocalTts,
 } from "../src/interview/settings/localByokVault.ts";
-import { localFetch, switchLocalWorkspace } from "../src/api/localTransport.ts";
+import { beginCookieWorkspace, beginLocalSession, clearLocalSession, localFetch, switchLocalWorkspace } from "../src/api/localTransport.ts";
 
 function setupMockStorage() {
   const prevStorage = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+  const prevSession = Object.getOwnPropertyDescriptor(globalThis, "sessionStorage");
   const prevWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
   const prevFetch = Object.getOwnPropertyDescriptor(globalThis, "fetch");
-  const map = new Map();
-  const storage = {
-    getItem: (k) => (map.has(k) ? map.get(k) : null),
-    setItem: (k, v) => map.set(k, String(v)),
-    removeItem: (k) => map.delete(k),
-    clear: () => map.clear(),
-  };
+  function memoryStorage() {
+    const map = new Map();
+    return {
+      get length() { return map.size; },
+      key: (i) => Array.from(map.keys())[i],
+      getItem: (k) => (map.has(k) ? map.get(k) : null),
+      setItem: (k, v) => map.set(k, String(v)),
+      removeItem: (k) => map.delete(k),
+      clear: () => map.clear(),
+    };
+  }
+  const storage = memoryStorage();
   const dispatched = [];
   const win = {
     location: { origin: "http://127.0.0.1:5173", pathname: "/settings", search: "" },
@@ -38,9 +46,14 @@ function setupMockStorage() {
   };
   Object.defineProperty(globalThis, "localStorage", { value: storage, configurable: true, writable: true });
   Object.defineProperty(globalThis, "window", { value: win, configurable: true, writable: true });
+  Object.defineProperty(globalThis, "sessionStorage", { value: memoryStorage(), configurable: true, writable: true });
+  beginCookieWorkspace("personal", 101);
   return {
     dispatched,
     cleanup() {
+      clearLocalSession();
+      if (prevSession) Object.defineProperty(globalThis, "sessionStorage", prevSession);
+      else delete globalThis.sessionStorage;
       if (prevStorage) Object.defineProperty(globalThis, "localStorage", prevStorage);
       else delete globalThis.localStorage;
       if (prevWindow) Object.defineProperty(globalThis, "window", prevWindow);
@@ -103,14 +116,14 @@ test("localByokVault persists LLM/TTS/ASR strictly in localStorage and encodes U
     assert.equal(readLocalByokVault().fast_llm, null);
 
     clearLocalByokVault();
-    assert.equal(globalThis.localStorage.getItem(LOCAL_BYOK_STORAGE_KEY), null);
+    assert.equal(globalThis.localStorage.getItem("cp:u:101:ws:personal:ib.local_byok.v1"), null);
     assert.equal(encodeLocalByokHeader(), null);
   } finally {
     env.cleanup();
   }
 });
 
-test("localFetch attaches X-IB-Local-Model-Config for real workspaces and omits it in demo workspace", async () => {
+test("localFetch attaches X-IB-Local-Model-Config for the active workspace, including the retired demo alias", async () => {
   const env = setupMockStorage();
   const captured = [];
   globalThis.fetch = async (url, init = {}) => {
@@ -147,6 +160,236 @@ test("localFetch attaches X-IB-Local-Model-Config for real workspaces and omits 
   } finally {
     switchLocalWorkspace("personal", { silent: true });
     clearLocalByokVault();
+    env.cleanup();
+  }
+});
+
+test("Unowned keys, other accounts, stale tabs, auth and device pairing cannot use this vault", async () => {
+  const env = setupMockStorage();
+  const sent = [];
+  globalThis.fetch = async (_, init) => {
+    sent.push(new Headers(init.headers).has(LOCAL_BYOK_HEADER_NAME));
+    return Response.json({});
+  };
+  const asr = { provider: "test", model: "speech", base_url: "https://example.invalid", api_key: "local-only" };
+  try {
+    localStorage.setItem(LOCAL_BYOK_STORAGE_KEY, JSON.stringify({ asr }));
+    assert.equal(encodeLocalByokHeader(), null, "legacy vault has no proven owner");
+    saveLocalAsr(asr);
+    assert.ok(encodeLocalByokHeader());
+    for (const path of ["/auth/me", "/auth/login", "/auth/logout", "/devices/pair/start", "/settings/models", "/audio/capabilities"]) {
+      await localFetch(path);
+    }
+    assert.deepEqual(sent, [false, false, false, false, false, true], "ASR is visible to audio readiness only");
+    switchLocalWorkspace("second");
+    assert.equal(readLocalByokVault().asr, null);
+    beginCookieWorkspace("personal", 202);
+    assert.equal(encodeLocalByokHeader(), null);
+    clearLocalByokVault();
+    beginCookieWorkspace("personal", 101);
+    assert.deepEqual(readLocalByokVault().asr, asr);
+    localStorage.setItem("cp-cookie-account", "202");
+    assert.equal(encodeLocalByokHeader(), null, "cookie changed in another tab");
+    assert.throws(() => saveLocalAsr(asr));
+    clearLocalSession();
+    assert.equal(localStorage.getItem("cp-cookie-account"), "202", "stale tab cannot clear current identity");
+    assert.equal(encodeLocalByokHeader(), null);
+    assert.throws(() => saveLocalAsr(asr));
+    beginCookieWorkspace("personal");
+    assert.equal(encodeLocalByokHeader(), null);
+  } finally {
+    env.cleanup();
+  }
+});
+
+test("PAT vault stays in its tab and expires on replacement or logout", () => {
+  const env = setupMockStorage();
+  try {
+    beginLocalSession("personal", "pat-one");
+    const asr = { provider: "test", model: "speech", base_url: "https://example.invalid", api_key: "speech-only" };
+    saveLocalAsr(asr);
+    assert.deepEqual(readLocalByokVault().asr, asr);
+    const original = currentLocalByokScope();
+    beginLocalSession("personal", "pat-new");
+    assert.notEqual(currentLocalByokScope(), original, "late responses cannot write into a replacement PAT vault");
+    assert.equal(encodeLocalByokHeader(), null);
+    saveLocalAsr(asr);
+    const dump = (s) => Array.from({ length: s.length }, (_, i) => s.getItem(s.key(i))).join();
+    assert.doesNotMatch(dump(localStorage), /speech-only/);
+    switchLocalWorkspace("second");
+    assert.equal(encodeLocalByokHeader(), null);
+    beginLocalSession("personal", "pat-two");
+    assert.equal(encodeLocalByokHeader(), null);
+    assert.doesNotMatch(dump(sessionStorage), /speech-only/);
+    saveLocalAsr(asr);
+    clearLocalSession();
+    assert.doesNotMatch(dump(sessionStorage), /speech-only/);
+  } finally {
+    env.cleanup();
+  }
+});
+
+test("A candidate cannot bypass verification via the fast slot, and storage failures never report success", () => {
+  const env = setupMockStorage();
+  try {
+    const { extra_models: [candidate] } = saveLocalLlmCandidate({
+      provider: "custom", provider_id: "custom", label: "candidate",
+      base_url: "https://gateway.invalid/v1", model: "pending", api_key: "test-only",
+      capabilities: { vision: false, native_pdf: false, reasoning: false },
+    });
+    assert.throws(() => saveLocalFastLlm(candidate));
+    assert.equal(encodeLocalByokHeader(), null);
+    localStorage.setItem = () => { throw new Error("quota"); };
+    assert.throws(() => saveLocalLlm({ ...candidate, verified: true }), /quota/);
+    assert.equal(encodeLocalByokHeader(), null);
+  } finally {
+    env.cleanup();
+  }
+});
+
+test("chat and retry attach the chosen model, never unrelated verified candidates", async () => {
+  const env = setupMockStorage();
+  const wire = [];
+  globalThis.fetch = async (_, init) => {
+    const raw = new Headers(init.headers).get(LOCAL_BYOK_HEADER_NAME);
+    wire.push(raw ? JSON.parse(Buffer.from(raw, "base64").toString("utf8")) : {});
+    return Response.json({});
+  };
+  try {
+    const entry = (provider, model) => ({
+      provider, provider_id: provider, label: model, model,
+      base_url: "https://example.invalid/v1", api_key: "fixture-" + provider,
+    });
+    saveLocalLlm(entry("first", "same"));
+    saveLocalLlm(entry("second", "same"));
+    saveLocalLlm(entry("main", "core"));
+    saveLocalLlmCandidate(entry("unchecked", "pending"));
+    const send = (path, model_id) => localFetch(path, { method: "POST", body: JSON.stringify({ model_id }) });
+    const path = "/study/sessions/1/messages";
+    await send(path);
+    assert.deepEqual(Object.keys(wire.at(-1)), ["llm"]);
+    assert.equal(wire.at(-1).llm.provider, "main");
+    for (const route of [path, path + "/3/retry?from=history"]) {
+      await send(route, "local::first::same");
+      assert.deepEqual(Object.keys(wire.at(-1)), ["llm"]);
+      assert.equal(wire.at(-1).llm.api_key, "fixture-first");
+    // A fully qualified server ID can look like a browser alias. Only the
+    // picker can disambiguate that reference using the full registry.
+    for (const id of ["first::same", "core", "same"]) {
+      await send(route, id);
+      assert.deepEqual(wire.at(-1), {});
+    }
+    }
+    await send(path, "edge::machine::same");
+    assert.deepEqual(wire.at(-1), {});
+    const before = wire.length;
+    await assert.rejects(async () => send(path, "local::unchecked::pending"), /模型|model/i);
+    await assert.rejects(async () => send(path, "local::missing::same"), /模型|model/i);
+    assert.equal(wire.length, before);
+    await localFetch("/settings/models?fresh=1");
+    assert.deepEqual(wire.at(-1).models.map(m => m.provider).sort(), ["first", "second"]);
+    assert.equal(wire.at(-1).llm.provider, "main");
+    await localFetch("/settings/overview");
+    assert.deepEqual(Object.keys(wire.at(-1)), ["llm"]);
+    await send("/study/sessions/1/import-materials");
+    assert.equal(wire.at(-1).models.length, 2);
+    await send("/study/sessions/1/messages/3/interrupt", "local::first::same");
+    assert.deepEqual(wire.at(-1), {});
+    const other = readLocalByokVault().extra_models.find(m => m.provider === "second");
+    saveLocalFastLlm(other);
+    await send(path);
+    assert.equal(wire.at(-1).llm.provider, "main");
+    assert.equal(wire.at(-1).fast_llm.provider, "second");
+    assert.equal(wire.at(-1).models, undefined);
+    await send(path, other.model_id);
+    assert.deepEqual(Object.keys(wire.at(-1)), ["llm"]);
+    assert.equal(wire.at(-1).llm.provider, "second");
+    await send(path, "edge::machine::same");
+    assert.deepEqual(wire.at(-1), {});
+    saveLocalLlm({ ...other, api_key: "rotated-fixture" });
+    assert.equal(readLocalByokVault().fast_llm.api_key, "rotated-fixture");
+  } finally {
+    env.cleanup();
+  }
+});
+
+test("browser vault only accompanies operations that need each credential", async () => {
+  const env = setupMockStorage();
+  let kinds;
+  globalThis.fetch = async (_, init) => {
+    const raw = new Headers(init.headers).get(LOCAL_BYOK_HEADER_NAME);
+    kinds = raw ? Object.keys(JSON.parse(Buffer.from(raw, "base64").toString("utf8"))).sort() : [];
+    return Response.json({});
+  };
+  try {
+    const entry = { provider: "test", base_url: "https://example.invalid", model: "fixture", api_key: "fixture" };
+    saveLocalLlm({ ...entry, provider_id: "test", label: "Test" });
+    saveLocalAsr(entry);
+    saveLocalTts({ ...entry, voice: "test" });
+    const check = async (path, expected, method = "GET", body, approvalTool) => {
+      await localFetch(path, { method, body }, approvalTool);
+      assert.deepEqual(kinds, expected, method + " " + path);
+    };
+    for (const path of [
+      "/auth/me", "/devices?online=1", "/study/sessions/1/messages/2/stream", "/study/sessions",
+      "/packs", "/projects", "/bank?page=1", "/settings/export", "/tasks", "/tasks/abc/stream",
+      "/memory", "/exams/1/report", "/runtime/storage-quota", "/new-api",
+    ]) await check(path, []);
+    for (const path of [
+      "/auth/logout", "/devices/pair/start", "/telemetry/events", "/product-feedback",
+      "/feedback/snapshot", "/tasks/errors/report", "/settings/local-byok/test", "/tasks/id/cancel",
+      "/study/sessions/2/messages/3/interrupt", "/exams/1/answers", "/new-api",
+      "/study/sessions", "/study/sessions/2/practices", "/study/practices/4/assistance",
+      "/study/practices/4/skip", "/study/practices/4/retest", "/study/cards/5/review",
+      "/study/cards/5/reveal", "/study/sessions/3/unknown", "/study/other/7/answers",
+      "/study/practices/4/answers/debug", "/study/sessions/2/messages/3/feedback",
+    ]) await check(path, [], "POST");
+    await check("/settings/models", ["llm"]);
+    await check("/settings/overview?force=1", ["llm"]);
+    await check("/onboarding/state", ["llm"]);
+    await check("/twin/profile", ["llm"]);
+    await check("/audio/capabilities", ["asr", "tts"]);
+    await check("/library/summary", ["asr", "tts"]);
+    await check("/audio/transcribe", ["asr"], "POST");
+    await check("/debrief/7/audit", ["llm"], "POST");
+    for (const path of ["/debrief/import", "/debrief/7/swap-speakers", "/debrief/7/feedback",
+      "/debrief/7/commit", "/debrief/7/audit/debug", "/debrief/not-a-number/audit"]) {
+      await check(path, [], "POST");
+    }
+    for (const name of ["debrief_batch_commit", "voice_mock_retest_batch", "propose_settings_patch", undefined]) {
+      await check("/tool-invocations/2/approve", [], "POST", "{}", name);
+    }
+    for (const name of ["run_workflow", "propose_resource_change"]) {
+      await check("/tool-invocations/2/approve", ["llm", "tts"], "POST", "{}", name);
+      await check("/tool-invocations/2/reject", [], "POST", "{}", name);
+      await check("/tool-invocations/2/changes/approve", [], "POST", "{}", name);
+    }
+    await check("/audio/speech", ["tts"], "POST");
+    await check("/podcasts/import", ["llm"], "POST");
+    await check("/podcasts/commute", ["llm", "tts"], "POST", JSON.stringify({ topic: "练习" }));
+    await check("/podcasts/commute", ["tts"], "POST", JSON.stringify({
+      confirm_save_question: true, preview: { script: "确认原文" },
+    }));
+    await check("/podcasts/commute", [], "POST", JSON.stringify({ confirm_save_question: true }));
+    await check("/podcasts/commute", [], "POST", "invalid");
+    await check("/podcasts/commute/history", [], "POST");
+    await check("/podcasts/episodes/invalid/retry", [], "POST");
+    await check("/podcasts/playlists/1/synthesize", [], "POST");
+    await check("/podcasts/episodes/2/synthesize", ["tts"], "POST");
+    await check("/podcasts/episodes/2/regenerate-stream", ["tts"], "POST");
+    await check("/podcasts/episodes/2/retry", ["llm", "tts"], "POST");
+    await check("/podcasts/playlists", [], "POST");
+    await check("/exams/3/submit", ["llm"], "POST");
+    await check("/tasks/live-exam", ["llm"], "POST");
+    await check("/study/sessions/2/messages", ["llm", "tts"], "POST");
+    await check("/study/sessions/2/messages/3/retry", ["llm", "tts"], "POST");
+    for (const path of [
+      "/study/practices/4/answers", "/study/practices/4/answers/?view=short",
+      "/study/sessions/2/note-jobs", "/study/sessions/3/interview-question",
+      "/study/sessions/2/import-materials", "/study/sessions/2/import-staging/commit",
+      "/study/note-jobs/4/retry", "/study/notes/3/cards",
+    ]) await check(path, ["llm"], "POST");
+  } finally {
     env.cleanup();
   }
 });

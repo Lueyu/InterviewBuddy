@@ -7,6 +7,8 @@
   flex-direction: column;
   gap: 20px;
   max-width: 780px;
+  min-width: 0;
+  overflow-wrap: anywhere;
   width: 100%;
   margin: 0 auto;
   color: var(--cp-text-primary);
@@ -32,6 +34,17 @@
   line-height: 1.25;
   letter-spacing: -0.015em;
   color: var(--cp-text-primary);
+}
+
+:where(.ia-settings) .lms-hero-copy h2 {
+  font-size: clamp(1.125rem, .75rem + 1cqi, 1.5rem);
+  text-wrap: balance;
+}
+
+@container settings (max-width: 54rem) {
+  .lms-root {
+    gap: 14px;
+  }
 }
 
 .lms-hero-copy p {
@@ -221,7 +234,7 @@
 }
 
 .lms-rec-tag {
-  font-size: 10.5px;
+  font-size: .6875rem;
   padding: 1px 6px;
   border-radius: 999px;
   background: var(--cp-status-gap-bg);
@@ -447,6 +460,13 @@
   border: 1px solid var(--cp-border-default);
 }
 
+.lms-daemon-row > *,
+.lms-daemon-name-row > *,
+.lms-status-left,
+.lms-guide-strip > * {
+  min-width: 0;
+}
+
 .lms-daemon-row.is-default {
   border-color: var(--cp-border-active);
   background: var(--cp-bg-subtle);
@@ -574,23 +594,126 @@
   border-color: var(--cp-accent-solid);
 }
 
-@media (max-width: 720px) {
-  .lms-hero-copy h2 {
-    font-size: 21px;
+@media (max-width: 900px), (pointer: coarse) {
+  .lms-root :is(button, .lms-input, .lms-select, .lms-checkbox-row, .lms-docs-link) {
+    min-height: 44px;
   }
+
+  .lms-root :is(.lms-input, .lms-select) {
+    font-size: 16px;
+  }
+
+  .lms-root .lms-chip {
+    min-width: 44px;
+  }
+
+  .lms-root .lms-eye-btn {
+    min-width: 44px;
+    right: 4px;
+  }
+
+  .lms-root .lms-docs-link {
+    display: inline-flex;
+    align-items: center;
+  }
+}
+
+@media (max-width: 768px), (pointer: coarse) and (max-width: 1120px) and (max-height: 500px) {
+  .lms-root,
+  .lms-root.is-compact {
+    gap: 8px;
+  }
+
+  .lms-hero-copy h2 {
+    font-size: var(--cp-section-title-size, 1rem);
+    margin-bottom: 4px;
+  }
+
+  .lms-hero-copy p,
+  .lms-status-strip {
+    font-size: clamp(.78125rem, .65rem + .7vw, .875rem);
+    line-height: 1.46;
+  }
+
+  .lms-status-strip {
+    gap: 6px;
+    padding: 8px 10px;
+  }
+
+  .lms-status-strip:not(.is-ready) {
+    padding: 0;
+    background: transparent;
+    border: 0;
+  }
+
+  .lms-status-strip:not(.is-ready) .lms-status-left {
+    gap: 6px;
+  }
+
+  .lms-mode-segmented {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    padding: 3px;
+    gap: 2px;
+  }
+
+  .lms-mode-btn {
+    min-width: 0;
+    padding: 5px;
+    font-size: .78125rem;
+    line-height: 1.35;
+    text-wrap: balance;
+  }
+
+  .lms-step-head {
+    gap: 2px 8px;
+  }
+
+  .lms-chip-group {
+    gap: 3px;
+  }
+
+  .lms-chip-row {
+    gap: 0 6px;
+  }
+
+  /* Figma 3:54 filter pills. The transparent border is part of the tap area. */
+  .lms-root .lms-chip {
+    gap: 4px;
+    justify-content: center;
+    padding: 2px clamp(7px, 2.1vw, 12px);
+    border: 0;
+    border-block: 6px solid transparent;
+    border-radius: 999px;
+    font-size: .8125rem;
+    font-weight: 400;
+    background-clip: padding-box;
+    box-shadow: inset 0 0 0 1px var(--cp-border-default);
+  }
+
+  .lms-root .lms-chip.is-active {
+    box-shadow: none;
+  }
+
+  .lms-root .lms-rec-tag {
+    padding-inline: 5px;
+  }
+
+  .lms-focal-card,
+  .lms-voice-block {
+    padding: clamp(10px, 3vw, 16px);
+    gap: 12px;
+  }
+}
+
+@media (max-width: 720px) {
 
   .lms-doodle {
     display: none;
   }
 
-  .lms-mode-segmented,
   .lms-inputs-grid,
   .lms-subgrid {
     grid-template-columns: 1fr;
-  }
-
-  .lms-focal-card {
-    padding: 16px;
   }
 
   .lms-status-strip,

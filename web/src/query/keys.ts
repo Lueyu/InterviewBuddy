@@ -1,13 +1,11 @@
 import { queryOptions } from "@tanstack/react-query";
 import {
   authApi,
-  fetchDomainPacksCatalog,
   type OnboardingStatePayload,
-  type PacksCatalogResult,
 } from "../api/auth";
 import { api, type SettingsOverview } from "../api/client";
 import { devicesApi, type DevicesListResponse, type TierCLocalPluginItem } from "../api/devices";
-import { packsApi, type PackSummary } from "../api/packs";
+import { packsApi } from "../api/packs";
 import type { PodcastLibrary } from "../api/podcasts";
 import { runtimeApi, type StorageQuotaPayload } from "../api/runtime";
 import type { Session } from "../interview/chat/model";
@@ -76,6 +74,8 @@ export interface ChatHeroData {
 
 export interface ExamAttemptSummary {
   id: number;
+  started_at?: string | null;
+  deadline_at?: string | null;
   title: string;
   kind: string;
   status: string;
@@ -94,11 +94,6 @@ export interface InterviewSetSummary {
   [key: string]: unknown;
 }
 
-export interface PacksListPayload {
-  packs?: PackSummary[];
-  default_pack_id?: string | null;
-}
-
 export const STALE_TIMES = {
   /** Slowly changing workspace metadata (packs, models, overview). */
   meta: 60_000,
@@ -114,7 +109,6 @@ export const queryKeys = {
   llmSharing: () => ["auth", "llm-sharing"] as const,
   storageQuota: () => ["runtime", "storage-quota"] as const,
   onboardingState: () => ["onboarding", "state"] as const,
-  packsCatalog: () => ["packs", "catalog"] as const,
   packsList: () => ["packs", "list"] as const,
   devicesList: () => ["devices", "list"] as const,
   devicePlugins: (deviceId: number) => ["devices", "plugins", deviceId] as const,
@@ -157,17 +151,10 @@ export const onboardingStateQuery = () =>
     staleTime: STALE_TIMES.meta,
   });
 
-export const packsCatalogQuery = () =>
-  queryOptions({
-    queryKey: queryKeys.packsCatalog(),
-    queryFn: () => fetchDomainPacksCatalog() as Promise<PacksCatalogResult>,
-    staleTime: STALE_TIMES.meta,
-  });
-
 export const packsListQuery = () =>
   queryOptions({
     queryKey: queryKeys.packsList(),
-    queryFn: () => packsApi.list() as Promise<PacksListPayload>,
+    queryFn: () => packsApi.list(),
     staleTime: STALE_TIMES.meta,
   });
 

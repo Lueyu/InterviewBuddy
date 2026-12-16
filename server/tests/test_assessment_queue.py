@@ -60,3 +60,27 @@ async def test_answer_revision_conflict_preserves_last_saved_text(db_session,tes
     await db_session.refresh(test_workspace)
     fetched=await exams._exam_detail(db_session,test_workspace,detail['id'])
     assert fetched['questions'][0]['answer']['text_answer']=='First'
+
+
+@pytest.mark.asyncio
+async def test_unmodified_starter_is_not_a_candidate_solution(db_session, test_workspace):
+    starter = "def count(items):\n    pass"
+    q = Question(
+        short_code="C-" + uuid4().hex[:12], workspace_id=test_workspace.id,
+        title="Count items", qtype="code", topic="python", difficulty=2,
+        generation_meta={"starter_code": starter, "answer_format": "code"},
+        rubric={"max_points": 5, "points": [{"title": "Count", "detail": "Return the length."}]},
+    )
+    db_session.add(q)
+    await db_session.commit()
+    detail = await exams.create_exam(
+        exams.CreateExamReq(kind="bank_exam", question_ids=[q.id]), test_workspace, db_session,
+    )
+    assert detail["questions"][0]["starter_code"] == starter
+    for index, text in enumerate((starter, starter.replace("pass", "return len(items)"), starter + "\r\n")):
+        await exams.save_answer(
+            detail["id"], exams.SaveAnswerReq(order_no=1, text_answer=text, expected_revision=index),
+            test_workspace, db_session,
+        )
+        current = await exams._exam_detail(db_session, test_workspace, detail["id"])
+        assert current["questions"][0]["answer"]["text_answer"] == (text if index == 1 else "")

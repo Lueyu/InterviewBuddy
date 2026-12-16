@@ -521,8 +521,8 @@ export function EdgeCloudArchDiagram({ english = false }: { english?: boolean })
         role="img"
         aria-label={
           english
-            ? '2C2G Pocket Cloud and Local Computer Outbound WebSocket Architecture'
-            : '2C2G 随身云与本地电脑出站 WebSocket 端云协同架构图'
+            ? 'Browser, hosted service and paired computer'
+            : '浏览器、云端服务与配对电脑的连接方式'
         }
       >
         {/* Left: Mobile / Web Client */}
@@ -540,16 +540,16 @@ export function EdgeCloudArchDiagram({ english = false }: { english?: boolean })
           CLIENT · WEB &amp; 390px MOBILE
         </text>
         <text x="30" y="88" fill="var(--text-primary)" fontFamily="var(--font-serif)" fontSize="15" fontWeight="600">
-          {english ? 'Anywhere Voice Study' : '通勤手机 / 桌面浏览器'}
+          {english ? 'Web and mobile' : '手机和桌面浏览器'}
         </text>
         <text x="30" y="114" fill="var(--text-secondary)" fontFamily="var(--font-sans)" fontSize="12">
-          {english ? '• 80% Feynman Voice Loop' : '• 80% 费曼语音伴学台'}
+          {english ? '• Chat and practice' : '• 对话与练习'}
         </text>
         <text x="30" y="134" fill="var(--text-secondary)" fontFamily="var(--font-sans)" fontSize="12">
-          {english ? '• 20% Full-Screen Mock' : '• 20% 严肃全屏语音模拟'}
+          {english ? '• Exams and reports' : '• 测评和报告'}
         </text>
         <text x="30" y="154" fill="var(--text-seal)" fontFamily="var(--font-mono)" fontSize="11">
-          {english ? '• Mobile Ask Approval' : '• 跨端 Ask 读写秒批'}
+          {english ? '• Review changes' : '• 确认修改'}
         </text>
 
         {/* Center: 2C2G Cloud */}
@@ -564,22 +564,22 @@ export function EdgeCloudArchDiagram({ english = false }: { english?: boolean })
           strokeWidth="1.45"
         />
         <text x="294" y="52" fill="var(--text-seal)" fontFamily="var(--font-mono)" fontSize="11" fontWeight="600">
-          2C2G CLOUD · ZERO CODE CLONE
+          HOSTED SERVICE
         </text>
         <text x="294" y="78" fill="var(--text-primary)" fontFamily="var(--font-serif)" fontSize="15" fontWeight="600">
-          {english ? 'Lightweight Brain Hub' : '2C2G 极简随身云中枢'}
+          {english ? 'Study workspace' : '云端学习空间'}
         </text>
         <text x="294" y="104" fill="var(--text-secondary)" fontFamily="var(--font-sans)" fontSize="12">
-          {english ? '• 3-Tier Redacted Memory' : '• 脱敏三层记忆与题库排程'}
+          {english ? '• Conversations' : '• 对话与学习记录'}
         </text>
         <text x="294" y="124" fill="var(--text-secondary)" fontFamily="var(--font-sans)" fontSize="12">
-          {english ? '• Constant Tool Prefix' : '• 固定工具前缀保缓存复用'}
+          {english ? '• Coordinate tools' : '• 协调工具调用'}
         </text>
         <text x="294" y="144" fill="var(--text-online)" fontFamily="var(--font-mono)" fontSize="11">
-          {english ? '• Thick Card Fallback' : '• 离线无缝降级厚证据包'}
+          {english ? '• Saved project notes' : '• 已同步的项目材料'}
         </text>
         <text x="294" y="165" fill="var(--text-muted)" fontFamily="var(--font-mono)" fontSize="10.5">
-          0 Bytes Private Repo Stored
+          {english ? 'No repository clone' : '仓库保留在本机'}
         </text>
 
         {/* Right: Home Desktop Edge Daemon */}
@@ -594,56 +594,56 @@ export function EdgeCloudArchDiagram({ english = false }: { english?: boolean })
           strokeWidth="1.5"
         />
         <text x="566" y="62" fill="var(--text-online)" fontFamily="var(--font-mono)" fontSize="11" fontWeight="600">
-          HOME EDGE · ZERO DOCKER
+          PAIRED COMPUTER
         </text>
         <text x="566" y="88" fill="var(--text-primary)" fontFamily="var(--font-serif)" fontSize="15" fontWeight="600">
-          {english ? 'Local Computer Daemon' : '本地电脑常驻守护进程'}
+          {english ? 'Local client' : '本机客户端'}
         </text>
         <text x="566" y="114" fill="var(--text-secondary)" fontFamily="var(--font-sans)" fontSize="12">
-          {english ? '• 100k+ LOC & 1GB Docs' : '• 10w+ 行代码 & 1GB 大资料'}
+          {english ? '• Local repositories' : '• 本机仓库'}
         </text>
         <text x="566" y="134" fill="var(--text-secondary)" fontFamily="var(--font-sans)" fontSize="12">
-          {english ? '• Read-Only Local Slices' : '• 本地脱敏代码与文档切片'}
+          {english ? '• Authorised reads' : '• 按授权读取'}
         </text>
         <text x="566" y="154" fill="var(--text-seal)" fontFamily="var(--font-mono)" fontSize="11">
-          {english ? '• Hardcoded Secret Shield' : '• 硬编码封死 ~/.ssh 与 .env'}
+          {english ? '• Path restrictions' : '• 检查受限路径'}
         </text>
 
         {/* Connectors */}
         <path d="M212 94 H274" stroke="var(--text-accent)" strokeWidth="1.6" strokeLinecap="round" />
         <path d="M274 114 H212" stroke="var(--text-muted)" strokeWidth="1.3" strokeDasharray="4 3" />
         <text x="220" y="86" fill="var(--text-accent)" fontFamily="var(--font-mono)" fontSize="10">
-          HTTPS / TTS
+          HTTPS
         </text>
 
         <path d="M548 92 H488" stroke="var(--text-online)" strokeWidth="1.8" strokeLinecap="round" />
         <path d="M488 116 H548" stroke="var(--text-seal)" strokeWidth="1.4" strokeDasharray="5 3" />
         <text x="492" y="83" fill="var(--text-online)" fontFamily="var(--font-mono)" fontSize="10" fontWeight="600">
-          WSS Tunnel
+          WSS
         </text>
         <text x="492" y="132" fill="var(--text-muted)" fontFamily="var(--font-mono)" fontSize="9.5">
-          outbound
+          {english ? 'outbound' : '本机发起'}
         </text>
       </svg>
 
       {/* Mobile stacked representation (prevents horizontal clipping at 390px) */}
-      <div className="ib-docs-arch-mobile" aria-hidden="true">
+      <div className="ib-docs-arch-mobile">
         <div className="ib-docs-arch-m-node">
           <span className="ib-docs-arch-m-kicker">CLIENT · WEB &amp; MOBILE</span>
-          <strong>{english ? 'Anywhere Voice Study' : '通勤手机 / 桌面浏览器'}</strong>
-          <span>{english ? 'Feynman voice drills · Mock exams · Cross-device approval' : '费曼语音伴学 · 严肃模拟考核 · 跨端读写确认'}</span>
+          <strong>{english ? 'Web and mobile' : '手机和桌面浏览器'}</strong>
+          <span>{english ? 'Chat, take exams and review changes' : '对话练习、测评与确认修改'}</span>
         </div>
-        <div className="ib-docs-arch-m-arrow">↕ HTTPS / TTS</div>
+        <div className="ib-docs-arch-m-arrow">↕ HTTPS</div>
         <div className="ib-docs-arch-m-node is-center">
-          <span className="ib-docs-arch-m-kicker">2C2G CLOUD · ZERO CODE CLONE</span>
-          <strong>{english ? 'Lightweight Brain Hub' : '2C2G 极简随身云中枢'}</strong>
-          <span>{english ? '3-tier redacted memory · Fixed tool prefix · Offline fallback' : '脱敏三层记忆与题库排程 · 固定工具前缀 · 离线降级厚证据包'}</span>
+          <span className="ib-docs-arch-m-kicker">HOSTED SERVICE</span>
+          <strong>{english ? 'Study workspace' : '云端学习空间'}</strong>
+          <span>{english ? 'Coordinate tools and review project notes' : '保存学习记录和项目材料，协调工具调用'}</span>
         </div>
-        <div className="ib-docs-arch-m-arrow">↕ {english ? 'Encrypted Outbound WSS Tunnel' : '本机加密出站 WSS 隧道'}</div>
+        <div className="ib-docs-arch-m-arrow">↕ {english ? 'Outbound WSS' : '本机发起 WSS 连接'}</div>
         <div className="ib-docs-arch-m-node is-edge">
-          <span className="ib-docs-arch-m-kicker">HOME EDGE · ZERO DOCKER</span>
-          <strong>{english ? 'Local Computer Daemon' : '本地电脑常驻守护进程'}</strong>
-          <span>{english ? 'Large repos & docs stay local · Hardcoded ~/.ssh & .env shield' : '代码仓与大文档留在本地 · 硬编码阻断 ~/.ssh 与 .env'}</span>
+          <span className="ib-docs-arch-m-kicker">PAIRED COMPUTER</span>
+          <strong>{english ? 'Local client' : '本机客户端'}</strong>
+          <span>{english ? 'Check paths and read authorised files' : '检查路径和权限，按授权读取文件'}</span>
         </div>
       </div>
     </div>

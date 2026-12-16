@@ -147,6 +147,12 @@ async def test_pairing_scopes_card_import_revocation_and_byok_handoff(
         assert dev_token.startswith("ib_dev_")
         assert set(dev_info["scopes"]) >= {"tasks:pull", "tasks:report", "cards:write", "profile:write", "byok:read"}
 
+        # Issuing a credential is not a live WSS connection.
+        listing = (await client.get("/api/v1/devices")).json()
+        paired = next(item for item in listing["items"] if item["id"] == dev_id)
+        assert not paired["online"] and paired["transport"] == "offline" and paired["rtt_ms"] is None
+        assert listing["online_count"] == 0
+
         # Reusing consumed 6-digit code must fail
         r_reuse = await client.post(
             "/api/v1/devices/pair/complete",
@@ -650,3 +656,19 @@ async def test_replaced_connection_cannot_steal_newer_slot_or_complete_cancelled
     with pytest.raises(asyncio.CancelledError):
         await fresh
     assert frame["request_id"] not in hub._pending_rpcs
+
+@pytest.mark.parametrize("profile,allowed", [("cloud", False), ("self_hosted", True)])
+def test_live_source_instructions_follow_deployment_not_just_transport(monkeypatch, profile, allowed):
+    from app.domains.study.coach_contract import apply_device_status_context
+
+    monkeypatch.setenv("DEPLOYMENT_PROFILE", profile)
+    request, directives = {}, {}
+    apply_device_status_context({"online_wss": True, "online_devices": ["1"]}, request, directives)
+    assert request["device_status"]["source_transfer_allowed"] is allowed
+    notice = directives["device_status_notice"]
+    assert "import_url" in notice
+    assert ("Never try code_*" in notice) == (not allowed)
+    assert ("For authorized repositories" in notice) == allowed
+    apply_device_status_context({}, request, directives)
+    assert "/settings?tab=devices" in directives["device_status_notice"]
+    assert "interviewbuddy daemon start" in directives["device_status_notice"]

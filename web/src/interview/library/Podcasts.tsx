@@ -69,7 +69,11 @@ export default function Podcasts() {
   );
   const workspaceRef = useRef(getWorkspace());
   const action = useAction();
-  const resource = useRead<PodcastLibrary>("/podcasts", 3500);
+  const resource = useRead<PodcastLibrary>("/podcasts", (data) =>
+    data?.episodes.some((ep) => ep.status === "generating" || ep.status === "synthesizing")
+      ? 3500
+      : false,
+  );
   const library = resource.data ?? empty;
   const questions = params.get("questions");
   const linkEpisode = params.get("episode");
@@ -79,6 +83,9 @@ export default function Podcasts() {
   const jobs = activeBatch
     ? batchEpisodes
     : library.episodes.filter((episode) => episode.status !== "ready");
+  const needsVoice = screen.kind === "production" &&
+    jobs.some((ep) => ep.status === "draft" || ep.status === "audio_failed");
+  const voice = useRead<{ tts_configured: boolean }>(needsVoice ? "/audio/capabilities" : null);
   const ready = readyEpisodes(library.episodes);
   const eligible = scopeEpisodes(library, scope);
   const playlist =
@@ -284,6 +291,15 @@ export default function Podcasts() {
       {screen.kind === "production" && (
         <PodcastProduction
           episodes={jobs}
+          onRead={resource.reload}
+          audioSetup={needsVoice && !voice.data?.tts_configured && (
+            voice.error || voice.loading
+              ? <QueryState {...voice} retry={voice.reload} />
+              : <div className="podlib-actions">
+                  <span className="podlib-note">可先读讲稿，合成音频需设置语音。</span>
+                  <ButtonLink to="/settings?tab=models&focus=tts">设置语音合成</ButtonLink>
+                </div>
+          )}
           waiting={!!activeBatch?.ids.length && !batchEpisodes.length && resource.loading}
           missingQuestions={activeBatch?.skippedCount ?? 0}
           busy={action.busy}

@@ -119,7 +119,10 @@ async def _material(session, chat, card_id, focus_message_id=None):
             raise HTTPException(404, localized_message("errors.the_saved_study_message_could_not_be_found_in"))
         query = query.where(StudyMessage.request_id == focus.request_id)
     reply = await session.scalar(query.order_by(StudyMessage.id.desc()).limit(1))
-    if reply is None or not reply.content.strip():
+    # Action receipts and approval prompts also have completed assistant text.
+    # They cannot serve as a rubric or evidence of a lesson.
+    coach = (reply.coach or {}) if reply is not None else {}
+    if reply is None or not reply.content.strip() or coach.get('config_cards') or coach.get('tool_proposals'):
         raise HTTPException(409, localized_message("errors.get_a_complete_explanation_of_your_current_question_before"))
     source = await session.scalar(select(StudyMessage).where(StudyMessage.session_id == chat.id,
         StudyMessage.request_id == reply.request_id, StudyMessage.role == 'user'))

@@ -259,11 +259,12 @@ test("EpisodeList renders expired audio badge and podcastApi.regenerateStream po
 
   const fullText = textContent(renderer.toJSON());
   assert.match(fullText, /音频已过期/);
+  assert.doesNotMatch(fullText, /Q-77/);
   assert.match(fullText, /一键重新生成/);
 
-  // Ensure <small> structure compatibility for podcast-library.test.mjs
+  // Keep the topic and language readable without the internal source identifier.
   const smallTexts = renderer.root.findAllByType("small").map((node) => node.children.at(-1));
-  assert.deepEqual(smallTexts, ["Q-77 · RAG · 中文"]);
+  assert.deepEqual(smallTexts, ["RAG · 中文"]);
 
   const regenBtn = renderer.root
     .findAllByType("button")
@@ -467,7 +468,7 @@ test("5-step OnboardingWizard walks Account -> Track -> Model -> Experience -> O
   assert.ok(patchActions.includes("complete_wizard"));
 });
 
-test("AuthGate exposes cloud requireAccount and allows browsable Demo workspace", async (t) => {
+test("AuthGate blocks obsolete unauthenticated demo responses even with a cookie hint", async (t) => {
   const restore = setupBrowserEnv("/chat");
   t.after(restore);
 
@@ -475,6 +476,7 @@ test("AuthGate exposes cloud requireAccount and allows browsable Demo workspace"
     const raw = String(url);
     if (raw.includes("/auth/providers")) {
       return jsonResponse({
+        session_cookie_present: true,
         registration_enabled: true,
         has_any_account: true,
         require_account: true,
@@ -517,6 +519,9 @@ test("AuthGate exposes cloud requireAccount and allows browsable Demo workspace"
   });
 
   const renderedText = textContent(renderer.toJSON());
-  assert.match(renderedText, /DEMO_WORKSPACE_CONTENT/);
+  assert.doesNotMatch(renderedText, /DEMO_WORKSPACE_CONTENT/);
+  assert.match(renderedText, /无法验证登录状态|Could not verify your session/);
+  assert.equal(renderer.root.findAllByType("form").length, 1);
   assert.doesNotMatch(renderedText, /只读体验/);
+  await act(async () => renderer.unmount());
 });

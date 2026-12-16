@@ -6,6 +6,11 @@ from typing import Any
 
 from app.ai.harness.workflow.session_mode import ProjectTransition, _CALL_CHAIN_QUERY_RE
 
+_EVIDENCE_GUIDANCE = (
+    " Distinguish code evidence, user claims and inference. In prose use labels in the user's language "
+    "(e.g. 代码事实、用户自述、推测). Keep provenance keys in structured data only."
+)
+
 
 @dataclass(frozen=True)
 class ProjectConditionalEval:
@@ -64,7 +69,7 @@ def evaluate_project_subagent_signals(
             signals=signals,
             prompt_directive=(
                 "[Project Subagent State: REQUIRE_PROJECT_BINDING]\n"
-                "No project repository is currently bound (`project_id=None`). Help structure the user's "
+                "No project repository is currently bound. Help structure the user's "
                 "experience based strictly on their statements, and explicitly note which code-level evidence "
                 "requires binding a project repository first."
             ),
@@ -88,9 +93,9 @@ def evaluate_project_subagent_signals(
             signals=signals,
             prompt_directive=(
                 "[Project Subagent State: LOCATE_ENTRY_SYMBOLS]\n"
-                "Pre-gathered sources contain 0 code file spans. Before making claims about implementation details, "
-                "use read-only tools (`search_project_symbols` and `read_repo_file_span`) to locate exact files and "
-                "line ranges, separating `repository_observation` from `user_statement`."
+                "No code spans are available yet. Before making implementation claims, use "
+                "`code_search_text` to locate entry points and `code_read_slices` to verify the lines. "
+                "If access is unavailable, explain what remains unverified." + _EVIDENCE_GUIDANCE
             ),
         )
     elif action == "improve" or len(gap_sources) > 0:
@@ -113,7 +118,8 @@ def evaluate_project_subagent_signals(
             prompt_directive=(
                 "[Project Subagent State: PROPOSE_GAP_REMEDIATION]\n"
                 "Ground every architectural bottleneck and remediation step in verified repository file spans "
-                "(or invoke `read_repo_file_span` to inspect adjacent lines). Never claim unimplemented work was done."
+                "(use `code_read_slices` to inspect adjacent lines). Never claim unimplemented work was done."
+                + _EVIDENCE_GUIDANCE
             ),
         )
     elif wants_chain or len(code_sources) < 2:
@@ -136,8 +142,8 @@ def evaluate_project_subagent_signals(
             prompt_directive=(
                 "[Project Subagent State: TRACE_CALL_CHAIN]\n"
                 "Trace the concrete execution path from entry point to downstream effect boundaries. "
-                "If a downstream callee is referenced but not yet in sources, call `search_project_symbols` / "
-                "`read_repo_file_span` (read-only) to verify it before citing."
+                "For missing callees, use `code_search_text` and `code_read_slices` to verify them before citing."
+                + _EVIDENCE_GUIDANCE
             ),
         )
     else:
@@ -160,8 +166,7 @@ def evaluate_project_subagent_signals(
             prompt_directive=(
                 "[Project Subagent State: SYNTHESIZE_STAR_DEFENSE]\n"
                 "Multiple repository code spans are verified. Synthesize an interview-ready STAR narrative and "
-                "anticipate 2 deep interviewer follow-ups, strictly distinguishing `repository_observation` from "
-                "`user_statement`."
+                "anticipate 2 deep interviewer follow-ups." + _EVIDENCE_GUIDANCE
             ),
         )
 

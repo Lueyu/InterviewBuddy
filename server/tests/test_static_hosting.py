@@ -38,14 +38,26 @@ async def test_configured_build_serves_assets_and_spa_alongside_api(tmp_path, mo
             assert response.json()["code"] == "NOT_FOUND"
             assert response.json()["request_id"] == response.headers["X-Request-ID"]
 
-        for path in ("/", "/study/session"):
+        for path in ("/", "/index.html", "/login", "/docs/guide", "/chat/2", "/study/session"):
             response = await client.get(path)
             assert response.status_code == 200
             assert response.text == "<main>InterviewBuddy fixture</main>"
+            assert response.headers.get("cache-control") == "no-cache"
+            cached = await client.get(path, headers={"If-None-Match": response.headers["etag"]})
+            assert cached.status_code == 304
+            assert cached.headers["cache-control"] == "no-cache"
+            assert (await client.head(path)).headers["cache-control"] == "no-cache"
+
+        # A new HTML build must replace the shell even on a deep link.
+        (build / "index.html").write_text("<main>Second release</main>", encoding="utf-8")
+        replaced = await client.get("/chat/2", headers={"If-None-Match": response.headers["etag"]})
+        assert replaced.status_code == 200
+        assert replaced.text == "<main>Second release</main>"
 
         assert (await client.get("/robots.txt")).text == "User-agent: *"
         asset = await client.get("/assets/bundle.js")
         assert asset.status_code == 200
+        assert asset.headers.get("cache-control") != "no-cache"
         assert asset.text == "console.log('fixture')"
         assert (await client.head("/assets/bundle.js")).status_code == 200
         assert (await client.get("/assets/missing.js")).status_code == 404

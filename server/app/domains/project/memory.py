@@ -1,17 +1,12 @@
 """Versioned project observations, kept separate from personal performance."""
 from copy import deepcopy
 
-from sqlalchemy import or_, select, text
+from sqlalchemy import or_, select
 
+from app.ai.memory.long_term.consolidator import lock_project_memories
 from app.models import MemoryItem, Project, ProjectAnalysis
 
 PROJECT_TYPES = ('ProjectUnderstanding', 'ProjectIssue')
-
-
-async def lock_project_memories(session, workspace_id):
-    # Same transaction lock as question generation: a frozen prompt sees one
-    # coherent version while publication/correction/dismissal occurs atomically.
-    await session.execute(text('SELECT pg_advisory_xact_lock(20261116, :ws)'), {'ws': workspace_id})
 
 
 async def active_project_memories(session, workspace_id, project_id):

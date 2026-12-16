@@ -221,13 +221,15 @@ function canonicalResourceKey(path: string | null) {
   return queryKeys.resource(path);
 }
 
-export function useRead<T>(path: string | null, interval = 0) {
+export function useRead<T>(path: string | null, interval: number | ((data?: T) => number | false) = 0) {
   const queryClient = useOptionalQueryClient();
   const query = useAppQuery<T>({
     queryKey: canonicalResourceKey(path),
     queryFn: ({ signal }) => api.get<T>(path!, signal),
     enabled: Boolean(path),
-    refetchInterval: interval > 0 ? interval : false,
+    refetchInterval: typeof interval === "function"
+      ? (query) => interval(query.state.data)
+      : interval > 0 ? interval : false,
   });
 
   const { refetch } = query;
@@ -321,6 +323,22 @@ export function chatPromptLink(
 
 export function examLink(topic?: string) {
   return topic ? "/exam?" + new URLSearchParams({ topic }) : "/exam";
+}
+
+/** The detail panel follows the entire list. Return to the invoking row after it unmounts. */
+export function usePanelOrigin() {
+  const origin = useRef<HTMLButtonElement | null>(null);
+  function restore() {
+    const button = origin.current;
+    origin.current = null;
+    if (!button?.isConnected) return;
+    requestAnimationFrame(() => {
+      if (!button.isConnected) return;
+      button.focus({ preventScroll: true });
+      button.scrollIntoView({ block: "center", behavior: "instant" });
+    });
+  }
+  return { origin, restore };
 }
 
 export function reveal(element: HTMLElement | null) {

@@ -26,16 +26,15 @@ function VoiceExamReport({ attempt, origin }: { attempt: Attempt; origin?: numbe
       const res = await api.get<{ ok: boolean; session_id?: number; battle_report?: VoiceBattleReport }>(
         `/voice-mock/by-exam/${attempt.id}/report`,
       );
-      if (res.battle_report) {
-        setReport(res.battle_report);
-        setVoiceSessionId(res.session_id ?? res.battle_report.session_id ?? null);
-      }
+      if (!res.ok || !res.battle_report) throw new Error(english ? "Could not load the report." : "未能读取练习报告。");
+      setReport(res.battle_report);
+      setVoiceSessionId(res.session_id ?? res.battle_report.session_id ?? null);
     } catch (err) {
       setError(normalizeError(err, errorMessage(err)));
     } finally {
       setLoading(false);
     }
-  }, [attempt.id]);
+  }, [attempt.id, english]);
 
   useEffect(() => {
     void loadReport();
@@ -51,7 +50,10 @@ function VoiceExamReport({ attempt, origin }: { attempt: Attempt; origin?: numbe
         `/voice-mock/${sid}/regenerate-report`,
         {},
       );
-      if (res.battle_report) setReport(res.battle_report);
+      if (!res.ok || !res.battle_report) {
+        throw new Error(copy("重新评估未完成，已保留上一份报告。", "Re-evaluation failed. Your previous report is still available."));
+      }
+      setReport(res.battle_report);
     } catch (err) {
       setError(normalizeError(err, errorMessage(err)));
     } finally {
@@ -68,10 +70,10 @@ function VoiceExamReport({ attempt, origin }: { attempt: Attempt; origin?: numbe
             <span>{copy("返回模拟考核", "Back to exams")}</span>
           </Link>
           <h1 className="cp-report-top-title">
-            {attempt.title} <span className="cp-tabular">(#{attempt.id})</span>
+            {attempt.title}
           </h1>
           <span className="cp-report-provenance">
-            {copy("真人语音面战报", "Voice Mock Report")}
+            {copy("口述练习报告", "Voice Mock Report")}
           </span>
         </div>
         <div className="cp-report-top-actions">
@@ -103,7 +105,7 @@ export function ExamReport({ attempt, routeSession }: { attempt: Attempt; routeS
   const [loaded, setLoadedReport] = useState<Report | null>(null);
 
   if (attempt.kind === "voice_mock") {
-    return <VoiceExamReport attempt={attempt} origin={attempt.origin_session_id ?? routeSession} />;
+    return <VoiceExamReport key={attempt.id} attempt={attempt} origin={attempt.origin_session_id ?? routeSession} />;
   }
 
   const loadedReport = loaded?.id === attempt.id ? loaded : null;
@@ -111,9 +113,10 @@ export function ExamReport({ attempt, routeSession }: { attempt: Attempt; routeS
   const origin = loadedReport?.origin_session_id ?? attempt.origin_session_id ?? routeSession;
   const practice =
     (loadedReport?.kind ?? attempt.kind) === "practice" || Boolean(attempt.interview_set_id);
-  const isAiLive =
-    attempt.source === "ai_live" ||
-    Boolean(loadedReport?.questions?.some((q) => q.provenance?.ai_live || q.ai_live));
+  const itemOrigins = loadedReport?.questions?.map((q) => q.provenance?.ai_live ?? q.ai_live)
+    ?? attempt.questions.map((q) => q.ai_live);
+  const isAiLive = itemOrigins.some(Boolean) || (attempt.source === "ai_live" && !itemOrigins.includes(false));
+  const mixed = isAiLive && itemOrigins.includes(false);
 
   const rows = loadedReport?.questions.map((q) => reviewQuestion(loadedReport, q)) ?? [];
   const gapCount = rows.filter((q) => {
@@ -127,11 +130,18 @@ export function ExamReport({ attempt, routeSession }: { attempt: Attempt; routeS
         <div className="cp-report-top-left">
           <Link className="cp-btn cp-btn--ghost cp-btn--sm" to={chatHref(origin)}>
             <Icon name="arrow-left" size={15} />
-            <span>{copy("返回聊天工作台", "Back to chat")}</span>
+            <span>{copy("返回聊天", "Back to chat")}</span>
           </Link>
           <h1 className="cp-report-top-title">
-            {loadedReport?.title ?? attempt.title}{" "}
-            <span className="cp-tabular">(#{attempt.id})</span>
+            {loadedReport?.title ?? attempt.title}
+            <svg className="cp-report-underline" aria-hidden="true" viewBox="0 0 220 14" fill="none">
+              <path
+                d="M3 9C42 3 98 11 152 5C182 2 204 8 217 6M18 12C74 7 148 12 206 9"
+                stroke="currentColor"
+                strokeWidth="1.65"
+                strokeLinecap="round"
+              />
+            </svg>
           </h1>
           <span className="cp-report-provenance">
             {practice ? copy("自由练习回顾", "Practice review") : copy("考试回顾", "Exam review")}
@@ -144,14 +154,14 @@ export function ExamReport({ attempt, routeSession }: { attempt: Attempt; routeS
           {isAiLive ? (
             <span className="cp-report-provenance is-live">
               <Icon name="sparkles" size={12} />
-              {copy("AI 实时出卷", "AI Live")}
+              {mixed ? copy("AI 与题库组卷", "AI + question bank") : copy("AI 实时出卷", "AI Live")}
             </span>
           ) : null}
         </div>
         {loadedReport?.status === "COMPLETED" && rows.some((q) => q.graded) && (
           <div className="cp-report-top-actions">
             <Link className="cp-btn cp-btn--secondary cp-btn--sm" to={chatHref(origin, attempt.id)}>
-              {copy("进入分屏 AI 复盘工作台", "Open split-screen AI review")}
+              {copy("打开 AI 复盘", "Open AI review")}
             </Link>
             {gapCount > 0 ? (
               <Link
@@ -160,12 +170,12 @@ export function ExamReport({ attempt, routeSession }: { attempt: Attempt; routeS
                   origin,
                   attempt.id,
                   copy(
-                    `请结合考试 #${attempt.id} 中的 ${gapCount} 项失分与部分覆盖题，带我逐题复盘并安排针对练习。`,
-                    `Review my ${gapCount} gap/partial questions from exam #${attempt.id} and plan targeted follow-up drills.`,
+                    `请结合这份试卷中的 ${gapCount} 项失分与部分覆盖题，带我逐题复盘并安排针对练习。`,
+                    `Review my ${gapCount} gap/partial questions from this exam and plan targeted follow-up drills.`,
                   ),
                 )}
               >
-                {copy(`带 ${gapCount} 项失分进入专项复盘 →`, `Review ${gapCount} gaps in chat →`)}
+                {copy(`专项复盘 · ${gapCount} 题`, `Review ${gapCount} gaps`)}
               </Link>
             ) : null}
           </div>

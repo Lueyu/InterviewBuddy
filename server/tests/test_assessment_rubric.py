@@ -318,3 +318,120 @@ def test_d9_critical_errors_populate_quote_spans_and_reject_filler_quotes():
     assert len(spans) == 1 and spans[0]['matched_mode'] == 'ellipsis'
     assert answer[spans[0]['start']:spans[0]['end']] == '跳过幂等校验直接扣款'
 
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("category, explicit_cap, expected", [
+    ("OUTPUT_TRUNCATED", None, 12288), ("OUTPUT_TRUNCATED", 3072, None),
+    ("INVALID_QUOTE", None, 8192), (None, None, 8192),
+    ("OUTPUT_TRUNCATED", "settings", None),
+])
+async def test_local_frozen_judge_reserves_output_for_reasoning_without_overriding_explicit_limits(
+    category, explicit_cap, expected, monkeypatch,
+):
+    from app.ai.eval.rubric_judge import judge_frozen_answer
+    from app.ai.llm.adapter import LLMCallResult
+    from types import SimpleNamespace
+    fields = {"private_llm_max_output_tokens"} if explicit_cap == "settings" else set()
+    monkeypatch.setattr("app.config.get_settings", lambda: SimpleNamespace(model_fields_set=fields))
+    config = {"source": "local_byok", "model": "test"}
+    if isinstance(explicit_cap, int):
+        config["output_limit"] = explicit_cap
+    capture = {}
+
+    class Adapter:
+        async def complete(self, messages, **kwargs):
+            capture.update(kwargs)
+            capture["payload"] = json.loads(messages[1]["content"])
+            return LLMCallResult(ok=False, error={"kind": "invalid_response"}, finish_reason="length")
+
+    with pytest.raises(api().AssessmentJudgeError) as exc:
+        await judge_frozen_answer(Adapter(), question_id=7, answer_revision_id="a1", title="Question",
+            skill_name="RAG", rubric=compiled(), text="Unchanged answer", llm_config=config,
+            repair_diagnostic=category, use_cache=False)
+    assert exc.value.category == "OUTPUT_TRUNCATED"
+    assert capture.get("max_tokens") == expected
+    assert capture["cfg"] == config
+    if category:
+        assert capture["payload"]["repair_request"]["category"] == category
+
+
+@pytest.mark.asyncio
+async def test_quote_repair_gives_verbatim_options_without_ever_fixing_the_judges_quote():
+    from app.ai.eval.rubric_judge import judge_frozen_answer
+    from app.ai.llm.adapter import LLMCallResult
+
+    answer = '线上取实测峰值，暂按每秒 11.6 次演练。不可跨租户共享。\nRead the logs. Keep ACL checks.'
+    rubric = compiled()
+    sent = []
+    quote = '线上取实测峰值，按每秒 11.6 次演练。'
+
+    class Adapter:
+        async def complete(self, messages, **kwargs):
+            sent.append(json.loads(messages[1]['content']))
+            return LLMCallResult(ok=True, content=json.dumps(response(rubric, text=quote)))
+
+    async def judge(category, text=answer):
+        return await judge_frozen_answer(Adapter(), question_id=7, answer_revision_id='a1', title='Question',
+            skill_name='Systems', rubric=rubric, text=text, repair_diagnostic=category)
+
+    # Deleting a qualifier in the middle changes the answer, even by one character.
+    with pytest.raises(api().AssessmentJudgeError) as invalid:
+        await judge('INVALID_QUOTE')
+    assert invalid.value.category == 'INVALID_QUOTE'
+    assert len(sent) == 1
+    options = sent[0]['repair_request']['verbatim_excerpts']
+    assert sent[0]['answer'] == answer
+    assert '暂按每秒 11.6 次演练。' in options and '不可跨租户共享。' in options
+    assert 'Read the logs.' in options and all(item in answer for item in options)
+    quote = options[1]
+    valid = await judge('INVALID_QUOTE')
+    assert valid['request_meta']['quote_repair_version'] == 'verbatim-v1'
+    span = valid['criterion_scores'][0]['quote_spans'][0]
+    assert span['matched_mode'] == 'exact' and answer[span['start']:span['end']] == quote
+    assert json.loads(valid['raw_response'])['criterion_scores'][0]['answer_quotes'] == [quote]
+    for reason, text in [(None, answer), ('INVALID_JSON', answer), ('INVALID_QUOTE', answer * 200)]:
+        other = await judge(reason, text)
+        assert sent[-1]['answer'] == text
+        assert 'verbatim_excerpts' not in sent[-1].get('repair_request', {})
+        assert 'quote_repair_version' not in other['request_meta']
+    assert len(sent) == 5
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("config,adjust", [
+    ({"source": "local_byok"}, True),
+    ({"source": "local_byok", "thinking": "auto", "output_limit": 2048}, True),
+    ({"source": "local_byok", "thinking": "enabled"}, False),
+    ({"source": "local_byok", "thinking_mode": "enabled"}, False),
+    ({"source": "local_byok", "thinking": "disabled"}, False),
+    ({"source": "local_byok", "reasoning_effort": "high"}, False),
+    ({"source": "shared"}, False),
+])
+async def test_zero_text_length_repair_is_scoped_to_auto_and_never_changes_saved_config(config, adjust):
+    from app.ai.eval.rubric_judge import judge_frozen_answer
+    from app.ai.llm.adapter import LLMCallResult
+    from app.config import get_settings
+
+    frozen = {**config, "model": "tested-model"}
+    calls = []
+
+    class Adapter:
+        async def complete(self, messages, **options):
+            calls.append((json.loads(messages[1]["content"]), options))
+            return LLMCallResult(ok=False, error={"kind": "invalid_response"}, finish_reason="length")
+
+    with pytest.raises(api().AssessmentJudgeError) as err:
+        await judge_frozen_answer(Adapter(), question_id=7, answer_revision_id="a1", title="Question",
+            skill_name="Test", rubric=compiled(), text="answer", llm_config=frozen,
+            repair_diagnostic="EMPTY_TRUNCATED_OUTPUT")
+    assert err.value.category == "OUTPUT_TRUNCATED"
+    assert len(calls) == 1
+    data, kwargs = calls[0]
+    assert data["repair_request"]["category"] == "OUTPUT_TRUNCATED"
+    assert frozen == {**config, "model": "tested-model"}
+    assert kwargs["cfg"] == ({**frozen, "thinking": "disabled"} if adjust else frozen)
+    assert ("auto_thinking_repair" in err.value.request_meta) is adjust
+    if "output_limit" in config or config["source"] == "shared" or "private_llm_max_output_tokens" in get_settings().model_fields_set:
+        assert "max_tokens" not in kwargs
+    else:
+        assert kwargs["max_tokens"] == 12288

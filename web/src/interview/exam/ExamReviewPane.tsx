@@ -1,20 +1,23 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
+import { useLocale } from "../../i18n";
+import { VoiceBattleReportView } from "../voice/VoiceBattleReportView";
 import { api, normalizeError } from "../../api/client";
 import { invalidateExamState } from "../../query/client";
 import ShadowJudgePanel from "../../components/ShadowJudgePanel";
-import { canInspectPromptDiagnostics, useWorkspaceSession } from "../../components/WorkspaceLogin";
+import { canOpenWorkspaceDiagnostics, useWorkspaceSession } from "../../components/WorkspaceLogin";
 import { ErrorNotice, type ErrorLike } from "../kit/ErrorNotice";
 import { Icon } from "../kit/Icon";
 import { TactileButton } from "../kit/TactileControls";
 import { triggerTactile } from "../kit/tactileFeedback";
 import { reviewEvidence } from "./reviewEvidence";
-import { reviewQuestion, statusLabel, verdictTier, type ReviewQuestion } from "./reviewScoring";
+import { pendingScoreMessage, reviewQuestion, statusLabel, verdictTier, type ReviewQuestion } from "./reviewScoring";
 import { MobileBottomSheet } from "../mobile/MobileBottomSheet";
 import { useIsMobile } from "../mobile/useMobileViewport";
 import "./exam.css";
 import {
   canonicalFormat,
+  questionCaption,
   durationLabel,
   errorMessage,
   examHref,
@@ -42,6 +45,7 @@ export interface ExamReviewPaneProps {
   examId: number;
   initialReport?: Report | null;
   activeOrderNo?: number | null;
+  revealActive?: boolean;
   compact?: boolean;
   originSessionId?: number | null;
   onAskQuestion?: (payload: ExamReviewAskPayload) => void;
@@ -52,7 +56,7 @@ export interface ExamReviewPaneProps {
 function ratioTone(ratio: number | null): "pass" | "partial" | "wrong" | "unknown" {
   if (ratio == null) return "unknown";
   if (ratio >= 0.8) return "pass";
-  if (ratio >= 0.5) return "partial";
+  if (ratio >= 0.6) return "partial";
   return "wrong";
 }
 
@@ -64,6 +68,7 @@ function ReviewPane({
   examId,
   initialReport: initial,
   activeOrderNo = null,
+  revealActive = false,
   compact = false,
   originSessionId,
   onAskQuestion,
@@ -72,10 +77,10 @@ function ReviewPane({
 }: ExamReviewPaneProps) {
   const initialReport = initial?.id === examId ? initial : null;
   const copy = useCopy();
+  const english = useLocale() === "en";
   const isMobile = useIsMobile();
   const navigate = useNavigate();
-  const { isOwner, isDeveloper, accountTier } = useWorkspaceSession();
-  const showShadowJudge = canInspectPromptDiagnostics({ isOwner, isDeveloper, accountTier });
+  const showShadowJudge = canOpenWorkspaceDiagnostics(useWorkspaceSession());
   const [report, setReport] = useState<Report | null>(initialReport);
   const [error, setError] = useState<ErrorLike>(null);
   const [revision, setRevision] = useState(0);
@@ -85,6 +90,13 @@ function ReviewPane({
   const [skillFilter, setSkillFilter] = useState<string | null>(null);
   const [rescoring, setRescoring] = useState(false);
   const [retestingKey, setRetestingKey] = useState<string | null>(null);
+  const [retestError, setRetestError] = useState<ErrorLike>(null);
+  const retestNotice = useRef<HTMLDivElement>(null);
+  const retestRequests = useRef(new Map<string, string>());
+  useEffect(() => {
+    if (retestError) retestNotice.current?.scrollIntoView?.({ block: "center" });
+  }, [retestError]);
+  useEffect(() => setRetestError(null), [examId]);
   const actionRef = useRef(false);
   const onReportLoadedRef = useRef(onReportLoaded);
   onReportLoadedRef.current = onReportLoaded;
@@ -101,6 +113,17 @@ function ReviewPane({
       setExpandedOrder(activeOrderNo);
     }
   }, [activeOrderNo]);
+
+  const focusedCard = useRef<HTMLLIElement>(null);
+  useEffect(() => {
+    if (!isMobile || !revealActive || !activeOrderNo || !report?.id) return;
+    if (!focusedCard.current) {
+      setFilter("ALL");
+      setSkillFilter(null);
+    }
+    const frame = requestAnimationFrame(() => focusedCard.current?.scrollIntoView({ block: "start" }));
+    return () => cancelAnimationFrame(frame);
+  }, [isMobile, revealActive, activeOrderNo, report?.id]);
 
   useEffect(() => {
     if (initialReport && revision === 0) return;
@@ -121,7 +144,7 @@ function ReviewPane({
         setReport(result);
         setError(null);
         onReportLoadedRef.current?.(result);
-        if (pendingStatuses.has(result.status)) {
+        if (result.kind !== "voice_mock" && pendingStatuses.has(result.status)) {
           timer = setTimeout(load, 1800);
         }
       } catch (failure) {
@@ -140,8 +163,10 @@ function ReviewPane({
   const origin = report?.origin_session_id ?? originSessionId ?? undefined;
   const practice = (report?.kind ?? "") === "practice";
 
-  const rows = useMemo(() => report?.questions.map((q) => reviewQuestion(report, q)) ?? [], [report]);
-  const complete = status === "COMPLETED";
+  const voice = report?.kind === "voice_mock";
+  const voiceReport = voice ? report.summary?.voice_battle_report : undefined;
+  const rows = useMemo(() => voice ? [] : report?.questions.map((q) => reviewQuestion(report, q)) ?? [], [report, voice]);
+  const complete = !voice && status === "COMPLETED";
   const showResults = complete && rows.length > 0 && rows.every((q) => q.graded);
   const counts = useMemo(() => {
     const list = rows;
@@ -220,26 +245,31 @@ function ReviewPane({
     navigate(`/chat${origin ? `/${origin}` : ""}?${qs.toString()}`);
   }
 
-  async function startMicroRetest(skillKey?: string | null, skillName?: string | null) {
-    const tag = skillKey || skillName || "priority";
-    if (retestingKey) return;
-    setRetestingKey(tag);
+  async function startMicroRetest(skillKey?: string | null) {
+    if (retestingKey || !skillKey) return;
+    setRetestingKey(skillKey);
+    setRetestError(null);
+    const scope = `${examId}:${skillKey}`;
     try {
+      const requestKey = retestRequests.current.get(scope) ?? crypto.randomUUID();
+      retestRequests.current.set(scope, requestKey);
       const created = await api.post<{ id: number }>("/exams", {
         kind: "focused",
         question_count: 2,
         duration_minutes: 10,
-        skill_key: skillKey || undefined,
+        skill_key: skillKey,
+        idempotency_key: requestKey,
       });
+      if (!created?.id) throw new Error(copy("未收到试卷信息，请重试。", "No paper returned. Please retry."));
+      retestRequests.current.delete(scope);
       invalidateExamState();
-      if (created?.id) {
-        navigate(examHref(created.id, false, origin));
-        return;
+      navigate(examHref(created.id, false, origin));
+    } catch (failure) {
+      const problem = normalizeError(failure, errorMessage(failure));
+      if (problem.status && problem.status >= 400 && problem.status < 500) {
+        retestRequests.current.delete(scope);
       }
-      navigate(examHref(undefined, false, origin, skillKey || skillName || undefined));
-    } catch {
-      // Bank may not have unused questions for this skill; gracefully open AI Live Exam config pre-filled
-      navigate(examHref(undefined, false, origin, skillName || skillKey || undefined));
+      setRetestError(problem);
     } finally {
       setRetestingKey(null);
     }
@@ -247,41 +277,35 @@ function ReviewPane({
 
   const prioritySkillKey =
     report?.overall?.priority?.skill_key ??
-    report?.skill_breakdown?.find((s) => (s.ratio ?? 1) < 0.8)?.skill_key ??
+    report?.skill_breakdown?.find((s) => s.skill_key && (s.ratio ?? 1) < 0.8)?.skill_key ??
     null;
-  const prioritySkillName =
-    report?.overall?.priority?.skill_name ??
-    report?.skill_breakdown?.find((s) => (s.ratio ?? 1) < 0.8)?.skill_name ??
-    null;
-
   return (
     <section
       className={`cp-review-pane${compact ? " is-compact" : ""}`}
       data-testid={`exam-review-pane-${examId}`}
-      aria-label={copy(`考试 #${examId} 交互式诊断报告`, `Exam #${examId} interactive diagnostic report`)}
+      aria-label={copy("考试交互式诊断报告", "Interactive exam report")}
     >
       {compact && (
         <header className="cp-review-pane-head">
           <div className="cp-review-pane-title">
-            <span className="cp-review-pane-badge cp-tabular">#{examId}</span>
             <div className="cp-review-pane-title-copy">
-              <h2>{report?.title || copy(`考试报告 #${examId}`, `Exam Report #${examId}`)}</h2>
+              <h2>{report?.title || copy("考试报告", "Exam report")}</h2>
               <small className="cp-tabular">
-                {showResults && Number.isFinite(report?.score) ? `${report?.score}%` : "—"}
+                {voice ? copy("口述练习", "Practice") : showResults && Number.isFinite(report?.score) ? `${report?.score}%` : "—"}
                 {showResults && report?.gained_points != null && report?.total_points != null
                   ? ` · ${report.gained_points}/${report.total_points}`
                   : ""}
-                {Number.isFinite(elapsed) && elapsed >= 0 ? ` · ${durationLabel(elapsed)}` : ""}
+                {!voice && Number.isFinite(elapsed) && elapsed >= 0 ? ` · ${durationLabel(elapsed)}` : ""}
               </small>
             </div>
           </div>
           <div className="cp-review-pane-head-actions">
-            {showResults && (
+            {showResults && prioritySkillKey && (
               <button
                 type="button"
                 className="cp-btn cp-btn--secondary cp-btn--sm"
                 disabled={Boolean(retestingKey)}
-                onClick={() => void startMicroRetest(prioritySkillKey, prioritySkillName)}
+                onClick={() => void startMicroRetest(prioritySkillKey)}
               >
                 <Icon name="sparkles" size={13} />
                 <span>
@@ -303,7 +327,7 @@ function ReviewPane({
                 type="button"
                 className="cp-btn cp-btn--ghost cp-btn--sm"
                 onClick={onClose}
-                aria-label={copy("收起考试面板", "Close exam pane")}
+                aria-label={copy("解除考试聚焦并收起考试面板", "Clear exam focus and close exam pane")}
               >
                 <Icon name="close" size={14} />
               </button>
@@ -325,14 +349,28 @@ function ReviewPane({
           </section>
         )}
 
-        {report && pendingStatuses.has(status) && (
+        {retestError && (
+          <div ref={retestNotice}>
+            <ErrorNotice error={retestError} />
+          </div>
+        )}
+
+        {voice && (
+          voiceReport?.exam_id === examId ? (
+            <VoiceBattleReportView
+              report={voiceReport}
+              english={english}
+              onCoachPrompt={(prompt) => dispatchAsk({ examId, examTitle: report.title, orderNo: null, prompt })}
+            />
+          ) : (
+            <p role="status">{copy("请打开全屏报告查看本场口述记录。", "Open the full report to see your practice record.")}</p>
+          )
+        )}
+
+        {report && !voice && pendingStatuses.has(status) && (
           <section className="ia-exam-card" role="status">
-            <h3>{copy("原答已冻结，后台评分进行中", "Answers locked — scoring in progress")}</h3>
-            <p>
-              {status === "SCORING_RETRY_WAIT"
-                ? copy("评分暂时受阻，系统将自动重试。", "Scoring delayed — automatic retry scheduled.")
-                : copy("正在逐题评分，完成后会自动刷新。", "Grading each question. Results will refresh automatically.")}
-            </p>
+            <h3>{copy("已交卷，原答已保留", "Submitted. Your answers are saved.")}</h3>
+            <p>{pendingScoreMessage(report, copy)}</p>
             {report.scoring_task && (
               <progress
                 value={counts.total - counts.unknown}
@@ -343,7 +381,7 @@ function ReviewPane({
           </section>
         )}
 
-        {report && (status === "SCORING_FAILED" || status === "NEEDS_REVIEW") && (
+        {report && !voice && (status === "SCORING_FAILED" || status === "NEEDS_REVIEW") && (
           <section className="ia-exam-card">
             <p role="status">
               {status === "NEEDS_REVIEW"
@@ -446,9 +484,12 @@ function ReviewPane({
                   {report.skill_breakdown.map((sk) => {
                     const hasScore = showResults || (sk.order_nos?.length > 0 &&
                       sk.order_nos.every((n) => rows.some((q) => q.item.order_no === n && q.graded)));
-                    const pct = hasScore && sk.ratio != null ? Math.round(sk.ratio * 100) : null;
+                    const pct = hasScore && sk.ratio != null
+                      ? sk.percentage ?? Math.round(sk.ratio * 1000) / 10
+                      : null;
                     const tone = ratioTone(hasScore ? sk.ratio : null);
-                    const isSelected = skillFilter === sk.skill_key || skillFilter === sk.skill_name;
+                    const filterValue = sk.skill_key || sk.skill_name;
+                    const isSelected = skillFilter === filterValue;
                     return (
                       <div
                         key={sk.skill_key}
@@ -460,7 +501,7 @@ function ReviewPane({
                           aria-pressed={isSelected}
                           onClick={() => {
                             triggerTactile("tick");
-                            setSkillFilter((cur) => (cur === sk.skill_key ? null : sk.skill_key));
+                            setSkillFilter((cur) => (cur === filterValue ? null : filterValue));
                           }}
                         >
                           <div className="cp-skill-bar-label">
@@ -476,12 +517,12 @@ function ReviewPane({
                             />
                           </div>
                         </button>
-                        {hasScore && (sk.ratio ?? 1) < 0.9 && (
+                        {hasScore && sk.skill_key && (sk.ratio ?? 1) < 0.9 && (
                           <button
                             type="button"
                             className="cp-skill-retest-btn"
                             disabled={Boolean(retestingKey)}
-                            onClick={() => void startMicroRetest(sk.skill_key, sk.skill_name)}
+                            onClick={() => void startMicroRetest(sk.skill_key)}
                             title={copy(`围绕「${sk.skill_name}」生成 2 题定向微复测`, `Start 2Q micro-retest on ${sk.skill_name}`)}
                           >
                             {copy("微复测", "Retest")}
@@ -501,7 +542,9 @@ function ReviewPane({
                   <strong>
                     {copy("优先补强域", "Priority domain")} · {report.overall.priority.skill_name}
                   </strong>
-                  <p>{report.overall.priority.advice}</p>
+                  <p>
+                    {report.overall.priority.advice.replace(`（${report.overall.priority.status}）`, "")}
+                  </p>
                 </div>
                 {gapCount > 0 && (
                   <button
@@ -513,8 +556,8 @@ function ReviewPane({
                         examTitle: report.title,
                         orderNo: null,
                         prompt: copy(
-                          `请结合考试 #${examId}「${report.title}」的整体诊断结果（重点关注 ${gapCount} 道失分/部分覆盖题和优先补强域「${report.overall?.priority?.skill_name ?? ""}」），先给出全局失分归因，再带我逐题复盘。`,
-                          `Review exam #${examId} ("${report.title}") focusing on my ${gapCount} gap/partial questions and priority domain "${report.overall?.priority?.skill_name ?? ""}".`,
+                          `请结合考试「${report.title}」的整体诊断结果（重点关注 ${gapCount} 道失分/部分覆盖题和优先补强域「${report.overall?.priority?.skill_name ?? ""}」），先给出全局失分归因，再带我逐题复盘。`,
+                          `Review this exam ("${report.title}") focusing on my ${gapCount} gap/partial questions and priority domain "${report.overall?.priority?.skill_name ?? ""}".`,
                         ),
                       })
                     }
@@ -560,7 +603,7 @@ function ReviewPane({
           </>
         )}
 
-        {report && reportStatuses.has(status) && (
+        {report && !voice && reportStatuses.has(status) && (
           <ul className="cp-report-cards">
               {sortedFilteredQuestions.map((row) => {
                 const { item, verdict, graded, feedback: fb } = row;
@@ -583,6 +626,7 @@ function ReviewPane({
                 return (
                   <li
                     key={item.order_no}
+                    ref={isFocused ? focusedCard : undefined}
                     data-testid={`review-question-card-${item.order_no}`}
                     className={`cp-report-item is-${tier.toLowerCase()}${isExpanded ? " is-expanded" : ""}${isFocused ? " is-focused" : ""}`}
                   >
@@ -611,7 +655,7 @@ function ReviewPane({
                     >
                       <div className="cp-report-item-title">
                         <strong className="cp-tabular">
-                          Q#{String(item.order_no).padStart(2, "0")}
+                          {copy(`第 ${item.order_no} 题`, `Q${item.order_no}`)}
                         </strong>
                         <span className="cp-report-format-chip">{formatLabel(fmt, copy)}</span>
                         {isFocused && (
@@ -619,7 +663,7 @@ function ReviewPane({
                             {copy("当前题目", "Selected")}
                           </span>
                         )}
-                        <h3>{item.title}</h3>
+                        <h3>{questionCaption(item.title)}</h3>
                       </div>
                       <span className={`cp-verdict-pill is-${tier.toLowerCase()} cp-tabular`}>
                         {statusLabel(row, copy)}
@@ -644,17 +688,17 @@ function ReviewPane({
                               examId,
                               examTitle: report.title,
                               orderNo: item.order_no,
-                              questionTitle: item.title,
+                              questionTitle: questionCaption(item.title),
                               verdict,
                               prompt:
                                 tier === "PASS"
                                   ? copy(
-                                      `我在考试 #${examId} 第 ${item.order_no} 题「${item.title.slice(0, 60)}」已达标，请帮我做 L2 生产级深挖追问，检查有没有隐藏的边界或扩展考点。`,
-                                      `I passed Q${item.order_no} ("${item.title.slice(0, 60)}") in exam #${examId}. Challenge me with a production-level L2 follow-up on edge cases and tradeoffs.`,
+                                      `我在这份试卷第 ${item.order_no} 题「${questionCaption(item.title).slice(0, 60)}」已达标，请帮我做 L2 生产级深挖追问，检查有没有隐藏的边界或扩展考点。`,
+                                      `I passed Q${item.order_no} ("${questionCaption(item.title).slice(0, 60)}") in this exam. Challenge me with a production-level L2 follow-up on edge cases and tradeoffs.`,
                                     )
                                   : copy(
-                                      `请帮我精讲考试 #${examId} 第 ${item.order_no} 题「${item.title.slice(0, 60)}」：对照我的原答和评分细则，指出根因缺口并教我改进。`,
-                                      `Teach me Q${item.order_no} ("${item.title.slice(0, 60)}") from exam #${examId}: compare my answer against the rubric, pinpoint gaps, and guide me to fix them.`,
+                                      `请帮我精讲这份试卷第 ${item.order_no} 题「${questionCaption(item.title).slice(0, 60)}」：对照我的原答和评分细则，指出根因缺口并教我改进。`,
+                                      `Teach me Q${item.order_no} ("${questionCaption(item.title).slice(0, 60)}") from this exam: compare my answer against the rubric, pinpoint gaps, and guide me to fix them.`,
                                     ),
                             })
                           }
@@ -664,12 +708,12 @@ function ReviewPane({
                             : copy("进入 AI 精讲 →", "Tutor with AI →")}
                         </button>}
 
-                        {complete && graded && tier !== "PASS" && (
+                        {complete && graded && item.skill_key && tier !== "PASS" && (
                           <button
                             type="button"
                             className="cp-btn cp-btn--secondary cp-btn--sm"
                             disabled={Boolean(retestingKey)}
-                            onClick={() => void startMicroRetest(item.skill_key, item.skill)}
+                            onClick={() => void startMicroRetest(item.skill_key)}
                           >
                             {copy("同域微复测", "Micro-retest")}
                           </button>
@@ -734,7 +778,7 @@ function ReviewPane({
                 `第 ${item.order_no} / ${report.questions.length} 题 · 逐题诊断`,
                 `Q#${item.order_no} / ${report.questions.length} · Detail`,
               )}
-              subtitle={label + (item.skill ? ` · ${item.skill}` : "")}
+              subtitle={[label, formatLabel(fmt, copy), item.skill].filter(Boolean).join(" · ")}
               testId={`mobile-question-detail-${item.order_no}`}
               closeLabel={copy("返回诊断报告", "Back to report")}
               footer={complete && row.graded && (
@@ -749,17 +793,17 @@ function ReviewPane({
                         examId,
                         examTitle: report.title,
                         orderNo: item.order_no,
-                        questionTitle: item.title,
+                        questionTitle: questionCaption(item.title),
                         verdict,
                         prompt:
                           tier === "PASS"
                             ? copy(
-                                `我在考试 #${examId} 第 ${item.order_no} 题「${item.title.slice(0, 60)}」已达标，请帮我做 L2 生产级深挖追问，检查有没有隐藏的边界或扩展考点。`,
-                                `I passed Q${item.order_no} ("${item.title.slice(0, 60)}") in exam #${examId}. Challenge me with a production-level L2 follow-up.`,
+                                `我在这份试卷第 ${item.order_no} 题「${questionCaption(item.title).slice(0, 60)}」已达标，请帮我做 L2 生产级深挖追问，检查有没有隐藏的边界或扩展考点。`,
+                                `I passed Q${item.order_no} ("${questionCaption(item.title).slice(0, 60)}") in this exam. Challenge me with a production-level L2 follow-up.`,
                               )
                             : copy(
-                                `请帮我精讲考试 #${examId} 第 ${item.order_no} 题「${item.title.slice(0, 60)}」：对照我的原答和评分细则，指出根因缺口并教我改进。`,
-                                `Teach me Q${item.order_no} ("${item.title.slice(0, 60)}") from exam #${examId}: compare my answer against the rubric and guide me to fix gaps.`,
+                                `请帮我精讲这份试卷第 ${item.order_no} 题「${questionCaption(item.title).slice(0, 60)}」：对照我的原答和评分细则，指出根因缺口并教我改进。`,
+                                `Teach me Q${item.order_no} ("${questionCaption(item.title).slice(0, 60)}") from this exam: compare my answer against the rubric and guide me to fix gaps.`,
                               ),
                       });
                     }}
@@ -772,14 +816,14 @@ function ReviewPane({
               )}
             >
               <div className="cp-m-qdetail-body">
-                <div className="cp-m-qdetail-head">
-                  <span className={`cp-verdict-pill is-${tier.toLowerCase()} cp-tabular`}>
-                    {label}
-                  </span>
-                  <span className="cp-report-format-chip">{formatLabel(fmt, copy)}</span>
-                </div>
-                <h3 className="cp-m-qdetail-title">{item.title}</h3>
+                <h3 className="cp-m-qdetail-title">{questionCaption(item.title)}</h3>
 
+                {row.graded && (row.feedback?.judge_reasoning || row.feedback?.advice) && (
+                  <details className="cp-accordion-provenance">
+                    <summary>{copy("完整评分说明", "Full grading explanation")}</summary>
+                    <p>{row.feedback.judge_reasoning || row.feedback.advice}</p>
+                  </details>
+                )}
                 {reviewEvidence(report, row, copy, (payload) => {
                   setMobileDetailOrder(null);
                   dispatchAsk(payload);

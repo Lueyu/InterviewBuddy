@@ -1,17 +1,15 @@
-"""Domain persistence for scanned/imported projects, ProjectUnderstanding memories, and autopilot enqueue."""
+"""Domain persistence for scanned/imported projects and ProjectUnderstanding memories."""
 from __future__ import annotations
 
 from datetime import datetime, timezone
-from uuid import uuid4
 
 from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.domains.project import jobs as project_jobs
-from app.domains.project.context import project_kind, project_profile
-from app.domains.project.runtime_cfg import CONSENT_VERSION, has_paired_device, model_fingerprint, runtime_config, settings_for
-from app.domains.project.scheduler import versions
-from app.models import AnalysisStep, MemoryItem, Project, Workspace
+from app.domains.project.context import project_profile
+from app.domains.project.memory import lock_project_memories
+from app.models import AnalysisStep, MemoryItem, Project, ProjectAnalysis, Workspace
 
 
 async def upsert_scanned_project_and_memories(
@@ -26,11 +24,16 @@ async def upsert_scanned_project_and_memories(
     kind: str = "ephemeral_upload",
     name_override: str | None = None,
     commit: bool = True,
+    created_ids: list[int] | None = None,
 ) -> tuple[Project, list[dict]]:
     if dossier.get("fetch_status") and dossier["fetch_status"] not in {"live", "live_edge"}:
         raise ValueError("FETCH_FAILED: unsuccessful imports cannot replace projects or create memories")
     now = datetime.now(timezone.utc)
     project_name = (name_override or "").strip() or dossier["name"]
+    await lock_project_memories(session, ws.id)
+    # Pasted descriptions can share a title. A repeated paste must not replace
+    # another project, recreate dismissed memories or undo the user's edits.
+    text_digest = dossier.get("text_sha256") if dossier.get("source_kind") in {"text_import", "ephemeral_upload"} else None
     p: Project | None = None
     if project_id is not None:
         p = await session.scalar(
@@ -42,6 +45,19 @@ async def upsert_scanned_project_and_memories(
         )
         if p is None:
             raise LookupError("project_not_found")
+    elif text_digest and not repo_url:
+        p = await session.scalar(
+            select(Project).where(
+                Project.workspace_id == ws.id,
+                Project.archived_at.is_(None),
+                Project.meta["kind"].as_string() == kind,
+                Project.meta["text_sha256"].as_string() == text_digest,
+            ).limit(1)
+        )
+        if p is not None:
+            if commit:
+                await session.commit()
+            return p, []
     elif repo_url:
         p = (
             await session.execute(
@@ -111,6 +127,8 @@ async def upsert_scanned_project_and_memories(
         "needs_manual_supplement": bool(dossier.get("needs_manual_supplement", False)),
         "raw_file_persisted": False,
     }
+    if text_digest:
+        next_meta["text_sha256"] = text_digest
     if dossier.get("repo_alias"):
         next_meta["repo_alias"] = str(dossier["repo_alias"]).strip()[:160]
     if dossier.get("source_origin"):
@@ -135,6 +153,8 @@ async def upsert_scanned_project_and_memories(
         )
         session.add(p)
         await session.flush()
+        if created_ids is not None:
+            created_ids.append(p.id)
     else:
         p.name = project_name[:255]
         if repo_url:
@@ -152,7 +172,9 @@ async def upsert_scanned_project_and_memories(
 
     memories_updated: list[dict] = []
     for entry in dossier.get("memories") or []:
-        slot_key = str(entry.get("slot_key") or "")[:64] or None
+        old_slot = str(entry.get("slot_key") or "")[:64]
+        suffix = old_slot.rsplit(":", 1)[-1] if old_slot.startswith("project:") else old_slot
+        slot_key = f"project:{p.id}:{suffix}"[:64] if suffix else None
         content = str(entry.get("content") or "").strip()
         if not content:
             continue
@@ -163,7 +185,8 @@ async def upsert_scanned_project_and_memories(
                     select(MemoryItem).where(
                         MemoryItem.workspace_id == ws.id,
                         MemoryItem.mtype == "ProjectUnderstanding",
-                        MemoryItem.slot_key == slot_key,
+                        MemoryItem.meta["project_id"].as_integer() == p.id,
+                        MemoryItem.slot_key.in_((slot_key, old_slot)),
                         MemoryItem.status == MemoryItem.STATUS_ACTIVE,
                     ).limit(1)
                 )
@@ -179,6 +202,7 @@ async def upsert_scanned_project_and_memories(
             "generation_mode": gen_mode,
         }
         if existing_mem is not None:
+            existing_mem.slot_key = slot_key
             existing_mem.content = content
             existing_mem.tier = MemoryItem.TIER_LONG_TERM
             existing_mem.importance = float(entry.get("importance") or 0.85)
@@ -218,55 +242,36 @@ async def upsert_scanned_project_and_memories(
     return p, memories_updated
 
 
-async def enqueue_deep_repo_analysis_domain(
-    session: AsyncSession,
-    ws: Workspace,
-    project: Project,
-    *,
-    force_new: bool = False,
-    acknowledge_source_transfer: bool = False,
-) -> tuple[int | None, bool]:
-    """Server never clones repos or queues unpinned local autopilot scans without a paired device."""
-    settings = await settings_for(session, ws.id)
-    consent_required = not settings["enabled"] or settings.get("consent_version") != CONSENT_VERSION
-    if not await has_paired_device(session, ws.id):
-        return None, False
-    if project_kind(project) not in ("github", "gitcode") or not (project.owner and project.repo):
-        return None, consent_required
-    try:
-        config, _, rt_settings = await runtime_config(session, ws.id, require_consent=False)
-        workspace_consented = bool(rt_settings["enabled"] and rt_settings.get("consent_version") == CONSENT_VERSION)
-        if not acknowledge_source_transfer and not workspace_consented:
-            return None, True
-        await session.execute(text("SELECT pg_advisory_xact_lock(20261117, 0)"))
-        pipeline, prompt = versions()
-        run = await project_jobs.enqueue(
-            session,
-            project,
-            uuid4().hex,
-            mode="full",
-            budget=rt_settings["budget"],
-            reuse_open=not force_new,
-            model_config_fingerprint=model_fingerprint(config),
-            pipeline_version=pipeline,
-            prompt_bundle_version=prompt,
-        )
-        if run.status in project_jobs.OPEN:
-            await session.flush()
-            await session.refresh(run, with_for_update=True)
-            if acknowledge_source_transfer:
-                run.result_meta = {**(run.result_meta or {}), "source_transfer_consent": CONSENT_VERSION}
-                await session.flush()
-            if run.status == "BLOCKED" and await session.scalar(
-                select(AnalysisStep.id).where(
-                    AnalysisStep.run_id == run.id,
-                    AnalysisStep.status == "BLOCKED",
-                    AnalysisStep.error_category == "CONSENT_REQUIRED",
-                ).limit(1)
-            ):
-                await project_jobs.control_run(session, run.id, ws.id, "resume")
-        await session.commit()
-        return run.id, not workspace_consented
-    except Exception:
-        await session.rollback()
-        return None, consent_required
+async def archive_project(session: AsyncSession, workspace_id: int, project_id: int) -> bool:
+    """Use the same memory and lease fences for user archive and import undo."""
+    await session.execute(text("SELECT pg_advisory_xact_lock(20261117, 0)"))
+    await lock_project_memories(session, workspace_id)
+    project = await session.scalar(select(Project).where(
+        Project.id == project_id, Project.workspace_id == workspace_id, Project.archived_at.is_(None),
+    ))
+    if project is None:
+        return False
+    memories = await session.scalars(select(MemoryItem).where(
+        MemoryItem.workspace_id == workspace_id, MemoryItem.meta["project_id"].as_integer() == project_id,
+    ))
+    for memory in memories:
+        if memory.status in (MemoryItem.STATUS_ACTIVE, MemoryItem.STATUS_CANDIDATE, "PENDING_REVIEW"):
+            memory.status = MemoryItem.STATUS_SUPERSEDED
+        memory.revision += 1
+        memory.meta = {**(memory.meta or {}), "project_deleted": True}
+    project.archived_at = datetime.now(timezone.utc)
+    project.pending_update = None
+    runs = await session.scalars(select(ProjectAnalysis).where(
+        ProjectAnalysis.project_id == project_id, ProjectAnalysis.status.in_(project_jobs.OPEN),
+    ).with_for_update())
+    for run in runs:
+        run.status = "CANCELLED"
+        steps = await session.scalars(select(AnalysisStep).where(
+            AnalysisStep.run_id == run.id, AnalysisStep.status != "SUCCEEDED",
+        ))
+        for step in steps:
+            step.status = "CANCELLED"
+            step.fencing_token += 1
+            step.lease_owner = step.lease_expires_at = None
+    await session.flush()
+    return True

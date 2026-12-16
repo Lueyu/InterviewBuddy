@@ -14,10 +14,11 @@ import {
   invalidateTwinAndLibrary,
 } from "../src/query/client.tsx";
 import { queryKeys } from "../src/query/keys.ts";
-import { prefetchRoute } from "../src/query/prefetch.ts";
+import { prefetchRoute, scheduleWorkspaceWarmup } from "../src/query/prefetch.ts";
 import { EdgeStatusCapsule } from "../src/interview/layout/EdgeStatusCapsule.tsx";
 import { DevicesPanel } from "../src/interview/settings/DevicesPanel.tsx";
 import { TwinProfile } from "../src/interview/settings/TwinProfile.tsx";
+import { PlanCard } from "../src/interview/chat/DataCards.tsx";
 import Library from "../src/interview/library/Library.tsx";
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
@@ -73,6 +74,7 @@ function setupBrowserEnv(t) {
     globalThis.localStorage = prevLocalStorage;
     globalThis.sessionStorage = prevSessionStorage;
   });
+  return listeners;
 }
 
 function collectText(node) {
@@ -382,6 +384,53 @@ test("AppQueryProvider isolates cache across account/workspace scopeKey changes"
   }
 });
 
+test("workspace warmup releases its listeners and skips scheduled reads when the document leaves", (t) => {
+  const listeners = setupBrowserEnv(t);
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const client = createAppQueryClient();
+  const reads = t.mock.method(client, "prefetchQuery", async () => {});
+
+  for (const event of ["beforeunload", "pagehide"]) {
+    const stop = scheduleWorkspaceWarmup({ client });
+    t.mock.timers.tick(350);
+    window.dispatchEvent({ type: event });
+    t.mock.timers.tick(500);
+    assert.equal(reads.mock.callCount(), 0, event);
+    stop();
+  }
+
+  const stop = scheduleWorkspaceWarmup({ client });
+  t.mock.timers.tick(350);
+  t.mock.timers.tick(450);
+  assert.deepEqual(reads.mock.calls.map(c => c.arguments[0].queryKey), [
+    queryKeys.packsList(), queryKeys.onboardingState(), queryKeys.settingsModels(),
+    queryKeys.twinProfile(), queryKeys.librarySummary(), queryKeys.examsList(),
+  ]);
+  for (const event of ["beforeunload", "pagehide"]) {
+    assert.equal(listeners.get(event)?.size, 0);
+  }
+  stop();
+  client.clear();
+});
+
+test("workspace departure cancels pending idle callbacks before loading route chunks", (t) => {
+  setupBrowserEnv(t);
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  let queued;
+  window.requestIdleCallback = cb => { queued = cb; return 7; };
+  window.cancelIdleCallback = t.mock.fn();
+  const client = createAppQueryClient();
+  const reads = t.mock.method(client, "prefetchQuery", async () => {});
+  const stop = scheduleWorkspaceWarmup({ client });
+  window.dispatchEvent({ type: "pagehide" });
+  assert.deepEqual(window.cancelIdleCallback.mock.calls.map(c => c.arguments[0]), [7]);
+  queued();
+  t.mock.timers.tick(500);
+  assert.equal(reads.mock.callCount(), 0);
+  stop();
+  client.clear();
+});
+
 test("prefetchRoute enforces standard vs owner isolation and InterviewShell keeps Suspense inside Outlet", async (t) => {
   setupBrowserEnv(t);
   const paths = [];
@@ -414,4 +463,83 @@ test("prefetchRoute enforces standard vs owner isolation and InterviewShell keep
     /\[workspace,\s*location\.pathname\]/,
     "InterviewShell must not refetch /study/sessions on every location.pathname transition",
   );
+});
+
+test("today's plan distinguishes saved tasks from course suggestions, goals and sprint blocks", async (t) => {
+  setupBrowserEnv(t);
+  const client = createAppQueryClient();
+  const practice = [];
+  const today = "2026-10-03";
+  const item = (key, source, task_id = null, status = "scheduled") =>
+    ({ key, title: key, source, task_id, status, minutes: 20, criteria: "" });
+  let items = [item("第一课", "curriculum")];
+  t.mock.method(api, "get", async () => ({
+    today, days: [{ date: today, items }, { date: "2026-10-04", items: [item("明日复测", "retest", 4)] }],
+  }));
+  let tree;
+  await act(async () => {
+    tree = create(h(MemoryRouter, null, h(AppQueryProvider, { scopeKey: "learner", client },
+      h(PlanCard, { practice: (title) => practice.push(title) }))));
+  });
+  t.after(async () => { await act(async () => tree.unmount()); client.clear(); });
+  const rendered = async () => {
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    return collectText(tree.toJSON());
+  };
+  const initial = await rendered();
+  assert.match(initial, /已保存任务 0 项/);
+  assert.match(initial, /推荐课程/);
+  assert.doesNotMatch(initial, /明日复测|共 1 项安排/);
+  await act(async () => tree.root.findByType("button").props.onClick());
+  assert.deepEqual(practice, ["第一课"]);
+
+  items = [...items, item("来自任务", "goal", 2), item("独立目标", "goal"),
+    item("笔试", "retest", 3, "completed"), item("模拟冲刺", "sprint")];
+  await act(async () => { window.dispatchEvent(new Event("interview-context-changed")); });
+  const mixed = await rendered();
+  assert.match(mixed, /已保存任务 2 项/);
+  assert.match(mixed, /来自任务.*已保存任务.*独立目标.*学习目标.*笔试.*复测.*已完成.*模拟冲刺.*冲刺计划/);
+  assert.equal(tree.root.findAllByType("button").length, 4);
+
+  items = [];
+  await act(async () => { window.dispatchEvent(new Event("interview-context-changed")); });
+  const empty = await rendered();
+  assert.match(empty, /下次安排在 2026-10-04/);
+  assert.doesNotMatch(empty, /推荐课程|已保存任务|明日复测/);
+});
+
+test("visible plan cards share a request and refresh after an approved change or undo", async (t) => {
+  setupBrowserEnv(t);
+  const client = createAppQueryClient();
+  let count = 0;
+  let name = "批准前";
+  t.mock.method(api, "get", async (path) => {
+    assert.equal(path, "/learning/daily-plan");
+    count++;
+    const task = { key: "sample", title: name, minutes: 25, status: "planned", criteria: name, study_session_id: 42 };
+    return { today: "2026-10-03", days: [{ date: "2026-10-03", items: [task] }] };
+  });
+  let tree;
+  await act(async () => {
+    tree = create(h(MemoryRouter, null,
+      h(AppQueryProvider, { scopeKey: "u2:personal", client },
+        h(PlanCard, { practice() {}, sessionId: 42 }), h(PlanCard, { practice() {}, sessionId: 17 }))));
+  });
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+  assert.equal(count, 1);
+  assert.equal(collectText(tree.toJSON()).split(name).length, 3);
+  assert.deepEqual(tree.root.findAllByType("a").map(a => a.props.href), ["/chat/42"]);
+  assert.match(collectText(tree.toJSON()), /当前对话/);
+  for (const next of ["批准后", "撤销后"]) {
+    const previous = name;
+    name = next;
+    await act(async () => { window.dispatchEvent(new Event("interview-context-changed")); });
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    const text = collectText(tree.toJSON());
+    assert.equal(text.split(next).length, 3);
+    assert.ok(!text.includes(previous));
+  }
+  assert.equal(count, 3);
+  await act(async () => tree.unmount());
+  client.clear();
 });

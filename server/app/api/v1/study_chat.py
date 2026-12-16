@@ -14,13 +14,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.packs import resolve_pack_id_for_workspace
 from app.platform.runtime.product_boundary import require_new_pack
-from app.ai.llm.billing import BillingScope
 from app.ai.memory.long_term import build_memory_context
 from app.ai.telemetry.http_middleware import current_correlation_id, current_trace_id
 from app.api.deps import get_workspace, get_workspace_principal
 from app.db import SessionLocal, get_session
 from app.domains.learning.exposure import record_reference_exposure
-from app.domains.study import mock_interview
+from app.domains.study import message_feedback, mock_interview
 from app.domains.study.answer_guides import example_for
 from app.domains.study.answer_guides import for_question as teaching_guide_for
 from app.domains.study.chat import (
@@ -30,18 +29,13 @@ from app.domains.study.chat import (
     lease_deadline,
     message_stream,
     notify_stream,
-    teaching_action,
 )
 from app.domains.study.chat.capacity import admit_generation, generation_event, interrupted_coach
 from app.domains.study.context_snapshot import (
-    current_skill_sources,
     entry_context,
     excerpt,
-    inventory_reply,
-    is_library_inventory,
     library_sources,
     project_sources,
-    topic_skills,
     visible_question,
 )
 from app.domains.study.conversation_questions import InterviewQuestionResult, generate_question, saved_result
@@ -99,6 +93,27 @@ class InterviewQuestionRequest(Input):
 ReviewMode = Literal["direct", "socratic", "interviewer"]
 
 
+class AuthorizedFolderFileIn(Input):
+    model_config = ConfigDict(str_strip_whitespace=False)
+    path: str = Field(min_length=1, max_length=320)
+    content: str = Field(max_length=250000)
+
+
+class AuthorizedFolderIn(Input):
+    folder_name: str = Field(min_length=1, max_length=120)
+    files: list[AuthorizedFolderFileIn] = Field(min_length=1, max_length=250)
+
+    def mount(self, workspace_id: int, session_id: int) -> dict:
+        from app.domains.study.authorized_folder import save_authorized_folder
+
+        try:
+            return save_authorized_folder(
+                workspace_id, session_id, self.folder_name, [item.model_dump() for item in self.files],
+            )
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+
+
 class NewMessage(Input):
     purpose: Literal["mock_question", "mock_answer", "mock_report"] | None = None
     workflow_run_id: str | None = Field(default=None, min_length=1, max_length=80)
@@ -123,18 +138,17 @@ class NewMessage(Input):
     skill_params: dict | None = None
     skill_params_map: dict[str, dict] | None = None
     context_attachments: list[dict] | None = None
-    authorized_folder: dict | None = None
+    authorized_folder: AuthorizedFolderIn | None = Field(default=None, exclude=True, repr=False)
     disable_nl_project_bind: bool = False
 
+    def replay_signature(self) -> dict:
+        from hashlib import sha256
 
-class AuthorizedFolderFileIn(Input):
-    path: str = Field(min_length=1, max_length=320)
-    content: str = Field(max_length=250000)
-
-
-class AuthorizedFolderIn(Input):
-    folder_name: str = Field(min_length=1, max_length=120)
-    files: list[AuthorizedFolderFileIn] = Field(min_length=1, max_length=250)
+        # Compare retries without copying the transient folder into StudyMessage.coach.
+        signature = self.model_dump(exclude_none=True)
+        if self.authorized_folder is not None:
+            signature["folder_sha256"] = sha256(self.authorized_folder.model_dump_json().encode()).hexdigest()
+        return signature
 
 
 FeedbackReasonTag = Literal[
@@ -185,7 +199,9 @@ async def _resolve_mock_signal_llm(ws_id: int, *, is_owner: bool = True) -> tupl
 def session_item(row, *, is_developer: bool = False):
     from app.ai.harness.workflow import sanitize_conditional_state_for_audience
 
-    ctx = dict(row.context or {})
+    from app.domains.study.authorized_folder import live_session_context
+
+    ctx = live_session_context(row)
     ctx.pop("voice_mock_checkpoint", None)
     if "voice_mock" in ctx:
         ctx["voice_mock"] = {k: ctx["voice_mock"].get(k) for k in ("status", "version", "duration_minutes")}
@@ -522,6 +538,7 @@ async def detail(
         for fb in fb_rows
     }
     from app.ai.harness.workflow import sanitize_conditional_state_for_audience
+    from app.domains.config_control.audit import hydrate_undo_state
     from app.domains.study.import_staging import hydrate_import_staging
 
     is_dev = _is_developer_principal(principal, ws)
@@ -533,6 +550,7 @@ async def detail(
         "messages": [message_item(m, live_by_inv_id, feedback_by_msg_id, is_developer=is_dev) for m in messages],
         "exam_reports": list(reports),
     }
+    await hydrate_undo_state(session, ws.id, row.id, payload["messages"])
     if hydrated_import is not None:
         payload["context"] = {**(payload.get("context") or {}), "interview_import": hydrated_import}
     return payload
@@ -725,18 +743,11 @@ async def archive(session_id: int, session: Db, ws: Owner):
 
 @router.post("/{session_id}/authorized-folder")
 async def authorize_session_folder(session_id: int, body: AuthorizedFolderIn, session: Db, ws: Owner):
-    from app.domains.study.authorized_folder import save_authorized_folder
+    from app.api.v1.project_autopilot import require_source_analysis
 
+    require_source_analysis()
     row = await owned(session, ws.id, session_id, lock=True)
-    try:
-        meta = save_authorized_folder(
-            ws.id,
-            row.id,
-            body.folder_name,
-            [{"path": f.path, "content": f.content} for f in body.files],
-        )
-    except ValueError as exc:
-        raise HTTPException(422, str(exc)) from exc
+    meta = body.mount(ws.id, row.id)
     row.context = {**(row.context or {}), "authorized_folder": meta}
     await session.commit()
     return {"session_id": row.id, "authorized_folder": meta}
@@ -824,6 +835,10 @@ async def send(session_id: int, body: NewMessage, tasks: BackgroundTasks, sessio
     )
     from app.platform.security.chat_secret_guard import scrub_chat_secrets
 
+    if body.authorized_folder is not None:
+        from app.api.v1.project_autopilot import require_source_analysis
+
+        require_source_analysis()
     scrub_res = scrub_chat_secrets(body.content)
     if scrub_res.redacted:
         body = body.model_copy(update={"content": scrub_res.scrubbed_text})
@@ -1027,169 +1042,45 @@ async def submit_message_feedback(
 ):
     """Record or update explicit user thumbs-up/down feedback for an assistant message."""
     row = await owned(session, ws.id, session_id)
-    reply = await session.scalar(
-        select(StudyMessage).where(
-            StudyMessage.id == message_id,
-            StudyMessage.session_id == row.id,
-            StudyMessage.role == "assistant",
-        )
-    )
-    if reply is None:
-        raise HTTPException(404, localized_message("errors.reply_not_found"))
-
-    from app.ai.rsi.context import current_rsi_attribution
-    from app.models.rsi import MessageFeedback
-
+    user_id, reply = await owned_reply(session, row, message_id)
+    now_utc = datetime.now(timezone.utc)
     reason_tag = body.reason_tag
     note = (body.note or "").strip()[:1000] or None
-    now_utc = datetime.now(timezone.utc)
-    rsi_attr = current_rsi_attribution()
-    coach_meta = reply.coach if isinstance(reply.coach, dict) else {}
-    trace_meta = coach_meta.get("trace") if isinstance(coach_meta.get("trace"), dict) else {}
-    rsi_trace = trace_meta.get("rsi") if isinstance(trace_meta.get("rsi"), dict) else {}
-    fb_release_sha = rsi_trace.get("release_sha") or rsi_attr.release_sha
-    fb_experiment_id = (
-        rsi_trace.get("experiment_id")
-        if rsi_trace.get("experiment_id") is not None
-        else rsi_attr.experiment_id
+    fb = await message_feedback.save_choice(
+        session, ws, reply, rating=body.rating, reason_tag=reason_tag, note=note, now=now_utc,
     )
-    fb_variant = rsi_trace.get("variant") or rsi_attr.variant
-    if fb_experiment_id is None:
-        from app.models.rsi import RsiEvalJob
-
-        eval_job = await session.scalar(
-            select(RsiEvalJob).where(
-                RsiEvalJob.target_kind == "study_chat",
-                RsiEvalJob.target_id == f"msg:{reply.id}",
-            )
-        )
-        if eval_job is not None:
-            fb_release_sha = fb_release_sha or eval_job.release_sha
-            fb_experiment_id = eval_job.experiment_id
-            fb_variant = eval_job.variant
-
-    ws_is_eval = bool(getattr(ws, "is_eval", False))
-    existing = await session.scalar(
-        select(MessageFeedback).where(MessageFeedback.message_id == reply.id)
-    )
-    if existing is None:
-        fb = MessageFeedback(
-            workspace_id=ws.id,
-            session_id=row.id,
-            message_id=reply.id,
-            rating=body.rating,
-            reason_tag=reason_tag,
-            note=note,
-            release_sha=fb_release_sha,
-            experiment_id=fb_experiment_id,
-            variant=fb_variant,
-            is_eval=ws_is_eval,
-            created_at=now_utc,
-            updated_at=now_utc,
-        )
-        session.add(fb)
-    else:
-        existing.rating = body.rating
-        existing.reason_tag = reason_tag
-        existing.note = note
-        existing.is_eval = ws_is_eval
-        existing.updated_at = now_utc
-        fb = existing
-    await session.commit()
-
     if body.rating == "down" or any(
         v is not None for v in (body.trace_id, body.route, body.viewport, body.context_summary)
     ):
-        try:
-            from app.api.v1.feedback_snapshot import FeedbackSnapshotInput, persist_feedback_snapshot
+        from app.api.product_feedback import FeedbackSnapshotInput, persist_feedback_snapshot
 
-            resolved_trace = (
-                (body.trace_id or "").strip()
-                or str(trace_meta.get("otel_trace_id") or trace_meta.get("trace_id") or trace_meta.get("correlation_id") or "").strip()
-                or None
-            )
-            snap_ctx: dict[str, Any] = {
-                "session_id": row.id,
-                "message_id": reply.id,
-                "rating": body.rating,
-                "action": reply.action,
-                "mode": coach_meta.get("mode"),
-                "model": reply.model or coach_meta.get("model_id"),
-            }
-            if isinstance(body.context_summary, dict):
-                snap_ctx.update(body.context_summary)
-            await persist_feedback_snapshot(
-                session,
-                workspace=ws,
-                payload=FeedbackSnapshotInput(
-                    source_kind="chat_dislike" if body.rating == "down" else "chat_like",
-                    session_id=row.id,
-                    message_id=reply.id,
-                    trace_id=resolved_trace,
-                    route=(body.route or f"/chat/{row.id}")[:255],
-                    viewport=(body.viewport or "1440x900")[:32],
-                    reason_tag=reason_tag,
-                    note=note,
-                    context_summary=snap_ctx,
-                ),
-                commit=True,
-            )
-            if body.rating == "up":
-                from app.models.eval import EvalFeedbackSnapshot
-
-                await session.execute(
-                    update(EvalFeedbackSnapshot)
-                    .where(
-                        EvalFeedbackSnapshot.workspace_id == ws.id,
-                        EvalFeedbackSnapshot.source_kind == "chat_dislike",
-                        EvalFeedbackSnapshot.message_id == reply.id,
-                        EvalFeedbackSnapshot.status.in_(("NEW", "TRIAGED")),
-                    )
-                    .values(
-                        status="DISMISSED",
-                        resolved_note="user_switched_to_thumbs_up",
-                        resolved_at=now_utc,
-                    )
-                )
-                await session.commit()
-        except Exception:
-            await session.rollback()
+        await persist_feedback_snapshot(
+            session,
+            workspace=ws,
+            payload=FeedbackSnapshotInput(
+                source_kind="chat_dislike" if body.rating == "down" else "chat_like",
+                session_id=row.id,
+                message_id=reply.id,
+                route=(body.route or f"/chat/{row.id}")[:255],
+                viewport=body.viewport if body.viewport and len(body.viewport) >= 3 else "unknown",
+                reason_tag=reason_tag,
+                note=note,
+                context_summary=body.context_summary or {},
+            ),
+            commit=False,
+        )
+    await session.commit()
 
     try:
         from app.ai.telemetry.diagnostics import record_diagnostic
         from app.models.system_diagnostic import SystemDiagnostic
 
-        # Always supersede any previous active down-feedback diagnostic for this message so
-        # the user's final choice (changed to 'up' or updated 'down' reason/note) is authoritative.
-        await session.execute(
-            update(SystemDiagnostic)
-            .where(
-                SystemDiagnostic.category == SystemDiagnostic.CATEGORY_STUDY_CHAT,
-                SystemDiagnostic.source_task_id == f"study_msg:{reply.id}",
-                SystemDiagnostic.workspace_id == ws.id,
-                SystemDiagnostic.outcome == SystemDiagnostic.OUTCOME_FAILED,
-            )
-            .values(
-                outcome=SystemDiagnostic.OUTCOME_SUPERSEDED,
-                user_action="feedback_changed",
-                user_action_at=now_utc,
-            )
-        )
-        await session.commit()
-
         if body.rating == "down":
             coach_data = reply.coach if isinstance(reply.coach, dict) else {}
             trace_data = coach_data.get("trace") if isinstance(coach_data.get("trace"), dict) else {}
-            user_prompt = await session.scalar(
-                select(StudyMessage.content)
-                .where(
-                    StudyMessage.session_id == row.id,
-                    StudyMessage.role == "user",
-                    StudyMessage.id < reply.id,
-                )
-                .order_by(StudyMessage.id.desc())
-                .limit(1)
-            )
+            user_prompt = await session.scalar(select(StudyMessage.content).where(
+                StudyMessage.session_id == row.id, StudyMessage.id == user_id,
+            ))
             await record_diagnostic(
                 category=SystemDiagnostic.CATEGORY_STUDY_CHAT,
                 outcome=SystemDiagnostic.OUTCOME_FAILED,
@@ -1222,7 +1113,9 @@ async def submit_message_feedback(
                 },
             )
     except Exception:
-        pass
+        from app.platform.runtime.failure_signals import FailureCode, record_failure
+
+        record_failure(FailureCode.DIAGNOSTIC_WRITE)
 
     return {
         "message_id": reply.id,
@@ -1242,45 +1135,8 @@ async def delete_message_feedback(
 ):
     """Revoke explicit feedback on a message and supersede any linked down-feedback diagnostic."""
     row = await owned(session, ws.id, session_id)
-    reply = await session.scalar(
-        select(StudyMessage).where(
-            StudyMessage.id == message_id,
-            StudyMessage.session_id == row.id,
-            StudyMessage.role == "assistant",
-        )
-    )
-    if reply is None:
-        raise HTTPException(404, localized_message("errors.reply_not_found"))
-
-    from app.models.rsi import MessageFeedback
-    from app.models.system_diagnostic import SystemDiagnostic
-
-    existing = await session.scalar(
-        select(MessageFeedback).where(
-            MessageFeedback.message_id == reply.id,
-            MessageFeedback.workspace_id == ws.id,
-        )
-    )
-    deleted = False
-    if existing is not None:
-        await session.delete(existing)
-        deleted = True
-
-    now_utc = datetime.now(timezone.utc)
-    await session.execute(
-        update(SystemDiagnostic)
-        .where(
-            SystemDiagnostic.category == SystemDiagnostic.CATEGORY_STUDY_CHAT,
-            SystemDiagnostic.source_task_id == f"study_msg:{reply.id}",
-            SystemDiagnostic.workspace_id == ws.id,
-            SystemDiagnostic.outcome == SystemDiagnostic.OUTCOME_FAILED,
-        )
-        .values(
-            outcome=SystemDiagnostic.OUTCOME_SUPERSEDED,
-            user_action="feedback_revoked",
-            user_action_at=now_utc,
-        )
-    )
+    _, reply = await owned_reply(session, row, message_id)
+    deleted = await message_feedback.revoke_choice(session, ws.id, reply.id, datetime.now(timezone.utc))
     await session.commit()
     return {"deleted": deleted, "message_id": reply.id}
 
@@ -1372,7 +1228,11 @@ async def _process_chat_import_and_reply(
             async with SessionLocal() as err_db:
                 umsg = await err_db.scalar(select(StudyMessage).where(StudyMessage.id == user_msg_id))
                 if umsg is not None and isinstance(umsg.coach, dict) and umsg.coach.get("import_pending"):
-                    umsg.coach = {**umsg.coach, "import_pending": False}
+                    pending = umsg.coach.get("attachments") or []
+                    umsg.coach = {
+                        **umsg.coach, "import_pending": False,
+                        "attachments": [{**a, "mode": "failed"} for a in pending if isinstance(a, dict)],
+                    }
                 rmsg = await err_db.scalar(select(StudyMessage).where(StudyMessage.id == reply_id))
                 coach = dict((rmsg.coach if rmsg else None) or {})
                 lang = str(coach.get("response_language") or "zh-CN")
@@ -1437,9 +1297,10 @@ async def _process_chat_import_and_reply(
                     model_id=model_id,
                     is_owner=is_owner_ws,
                     on_stage=_publish_stage,
+                    allow_image_context=bool(instruction.strip()) and not grill_intent,
                 )
                 import_parse_ms = round((time.monotonic() - parse_started_at) * 1000, 2)
-                staging = {**staging, "just_imported": True}
+                image_context = staging.get("image_context")
 
                 q_count = len(staging.get("items") or [])
                 notes = staging.get("interview_notes") or []
@@ -1458,11 +1319,12 @@ async def _process_chat_import_and_reply(
                     )
 
                 if row.title in {localized_message("session.new", "zh-CN"), localized_message("session.new", "en")}:
-                    prefix = "面经拷打" if grill_intent else "面经精讲"
+                    prefix = "图片问答" if image_context else ("面经拷打" if grill_intent else "面经精讲")
                     row.title = f"{prefix} · {staging['source_label']}"[:80]
                 ctx = dict(row.context or {})
                 ctx["topic"] = ctx.get("topic") or staging["source_label"]
-                ctx["interview_import"] = staging
+                if not image_context:
+                    ctx["interview_import"] = {**staging, "just_imported": True}
                 if model_id:
                     ctx["active_model_id"] = model_id
                 row.context = ctx
@@ -1474,7 +1336,7 @@ async def _process_chat_import_and_reply(
                     umsg.coach = {
                         **(umsg.coach or {}),
                         "attachments": staging.get("attachments") or [],
-                        "import_id": staging["import_id"],
+                        **({"import_id": staging["import_id"]} if not image_context else {}),
                         "import_parse_ms": import_parse_ms,
                         "import_pending": False,
                     }
@@ -1493,6 +1355,8 @@ async def _process_chat_import_and_reply(
                         "parser_engine": staging.get("parse_mode") or "import",
                         "status": "OK",
                     }
+                    if image_context:
+                        rcoach["context_attachments"] = [image_context]
                     rcoach["import_parse_ms"] = import_parse_ms
                     rcoach["trace"] = rtrace
                     rmsg.coach = rcoach

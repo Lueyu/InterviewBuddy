@@ -32,6 +32,7 @@ from app.ai.harness.tools.generic.errors import (
     write_config_audit_log,
 )
 from app.ai.harness.tools.registry import AgentToolContext, AgentToolSpec, StrictToolArgs
+from app.platform.i18n.core import request_language
 
 
 class GetSettingsArgs(StrictToolArgs):
@@ -132,7 +133,7 @@ async def get_settings_tool(
         "_ui_config_card": {
             "card_kind": "status_card",
             "reason_code": "SETTINGS_READ",
-            "message": f"已读取 {len(items)} 项设置。",
+            "message": f"Settings read ({len(items)})." if request_language() == "en" else f"已读取 {len(items)} 项设置。",
             "risk_tier": "T0",
             "approval_channel": "web",
             "scope": args.scope or "all",
@@ -335,6 +336,7 @@ async def propose_settings_patch_tool(
             "value": actual_before,
         },
         after={"path": spec.path, "value": actual_after},
+        setting_result=setter_res,
         undo_supported=True,
     )
 
@@ -360,6 +362,11 @@ async def propose_settings_patch_tool(
         "audit_id": audit_row.id,
         "undo_supported": True,
         "summary": summary_text,
+        "response_guidance": (
+            "Confirm the saved preference briefly in the user's language using the summary. "
+            "Keep field names, enum values and audit identifiers internal unless asked. "
+            "Saving a preference does not verify provider behavior or enable one-turn overrides."
+        ),
         "_ui_config_card": card,
         "_client_effects": client_effects,
     }

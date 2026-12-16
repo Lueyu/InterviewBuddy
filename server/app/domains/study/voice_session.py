@@ -152,6 +152,7 @@ async def accept_turn(
         assert director is not None
         log = {
             "turn_id": args.turn_id, "block_id": item["block_id"], "title": item["title"],
+            "order_no": order, "assisted": bool(item.get("assisted")),
             "question": vm.get("interviewer_text", item["title"]), "transcript": text,
             "interviewer_text": response, "generation_mode": result.generation_mode,
             "answer_quote": result.answer_quote, "tokens_used": result.tokens_used,

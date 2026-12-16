@@ -285,7 +285,7 @@ async def _load_voice_mock_review_sources(
         excerpt(
             "exam_report",
             exam.id,
-            f"真人语音模拟面试 #{exam.id} 诊断战报：{exam.title}",
+            f"语音练习报告 · {exam.title}",
             {
                 "exam_id": exam.id,
                 "kind": exam.kind,
@@ -308,7 +308,7 @@ async def _load_voice_mock_review_sources(
             excerpt(
                 "exam_question_assessment",
                 exam.id,
-                f"真人语音面 #{exam.id} 逐题表现、失分点与 90 秒改口示范",
+                "语音面试逐题表现、失分点与 90 秒回答示范",
                 q_reviews[:8],
                 "voice_mock_report",
             )
@@ -371,7 +371,7 @@ async def load_exam_review_sources(
         excerpt(
             "exam_report",
             exam.id,
-            f"当前关联考试 #{exam.id} 诊断摘要：{exam.title}",
+            f"考试诊断摘要 · {exam.title}",
             overview,
             "assessment",
         )
@@ -385,7 +385,7 @@ async def load_exam_review_sources(
                 excerpt(
                     "exam_question_stem",
                     target.id,
-                    f"考试 #{exam.id} 第 {target.order_no} 题冻结题面",
+                    f"本场考试第 {target.order_no} 题原题",
                     {
                         "exam_id": exam.id,
                         "order_no": target.order_no,
@@ -403,7 +403,7 @@ async def load_exam_review_sources(
                 excerpt(
                     "exam_user_answer",
                     target.id,
-                    f"考试 #{exam.id} 第 {target.order_no} 题考生原答",
+                    f"本场考试第 {target.order_no} 题原答",
                     detail["user_answer"],
                     "user_statement",
                 )
@@ -426,7 +426,7 @@ async def load_exam_review_sources(
                 excerpt(
                     "exam_question_assessment",
                     target.id,
-                    f"考试 #{exam.id} 第 {target.order_no} 题评分依据与失分 Rubric",
+                    f"本场考试第 {target.order_no} 题评分依据与失分点",
                     assessment_payload,
                     "assessment",
                 )

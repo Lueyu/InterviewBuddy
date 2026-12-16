@@ -1,26 +1,23 @@
-import { Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import {
   authApi,
-  FALLBACK_DOMAIN_PACKS,
-  fetchDomainPacksCatalog,
+  normalizePackCatalogResponse,
   resolveActivePack,
   type DomainPackItem,
-  type PacksCatalogResult,
 } from "../api/auth";
 import { getWorkspace, sendLocalFeedback, workspaceStorageKey } from "../api/client";
 import { openEdgePairingDrawer } from "../api/devices";
 import { useAppState } from "../components/AppState";
 import FeedbackDialog from "../components/FeedbackDialog";
 import { canInspectPromptDiagnostics, useWorkspaceSession } from "../components/WorkspaceLogin";
-import { setLocale, useLocale, useT } from "../i18n";
+import { setLocale, useLocale } from "../i18n";
 import {
   useAppQuery,
   useOptionalQueryClient,
 } from "../query/client";
 import {
-  packsCatalogQuery,
-  queryKeys,
+  packsListQuery,
   recentSessionsQuery,
   settingsOverviewQuery,
 } from "../query/keys";
@@ -37,7 +34,8 @@ import { useOnboarding } from "./onboarding/OnboardingContext";
 import { TaskCenterProvider, useTaskCenter } from "./tasks/TaskCenterContext";
 import { TaskCenterDrawer } from "./tasks/TaskCenterDrawer";
 import { MobileBottomSheet } from "./mobile/MobileBottomSheet";
-import { useIsMobile, useMobileKeyboardOpen } from "./mobile/useMobileViewport";
+import { MobileFullscreenAction } from "./mobile/MobileFullscreenAction";
+import { useIsMobile, useMediaQuery, useMobileKeyboardOpen } from "./mobile/useMobileViewport";
 import { MoonIcon, SunIcon } from "../public/EditorialArtwork";
 import {
   SidebarBrushMark,
@@ -64,11 +62,12 @@ function isFocusable(value: unknown): value is Focusable {
   );
 }
 
-function readRailCollapsed(storageKey: string): boolean {
+function readRailCollapsed(storageKey: string): boolean | null {
   try {
-    return localStorage.getItem(storageKey) === "true";
+    const value = localStorage.getItem(storageKey);
+    return value === "true" || value === "false" ? value === "true" : null;
   } catch {
-    return false;
+    return null;
   }
 }
 
@@ -114,15 +113,19 @@ function SlidingSidebarNav({
   useLayoutEffect(() => {
     if (activeIndex < 0) return;
     const el = linkRefs.current[activeIndex];
-    if (el && typeof el.offsetHeight === "number" && el.offsetHeight > 0) {
-      const barH = Math.max(16, Math.round(el.offsetHeight * 0.5));
-      setActiveBar({
-        top: el.offsetTop + Math.round((el.offsetHeight - barH) / 2),
-        height: barH,
-      });
-    } else {
-      setActiveBar({ top: activeIndex * 44 + 10, height: 20 });
-    }
+    const measure = () => {
+      const rowHeight = el?.offsetHeight || 40;
+      const height = Math.max(16, Math.round(rowHeight / 2));
+      const rowTop = el?.offsetHeight ? el.offsetTop : activeIndex * 44;
+      const top = rowTop + Math.round((rowHeight - height) / 2);
+      setActiveBar(prev => prev.top === top && prev.height === height ? prev : { top, height });
+    };
+    measure();
+    // Row labels can wrap temporarily while the rail expands, or after a font change.
+    if (!el?.parentElement || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(el.parentElement);
+    return () => observer.disconnect();
   }, [activeIndex, collapsed]);
 
   function handleItemHover(index: number, target: Pick<HTMLElement, "offsetLeft" | "offsetTop" | "offsetWidth" | "offsetHeight"> | null) {
@@ -256,7 +259,8 @@ export default function InterviewShell() {
 function InterviewShellInner() {
   const { dark, setPreference } = useInterviewAppearance();
   const { wsOpen } = useAppState();
-  const { canSignOut, signOut, account, isOwner, isDeveloper, accountTier, activeWorkspace } = useWorkspaceSession();
+  const session = useWorkspaceSession();
+  const { canSignOut, signOut, account, isOwner, activeWorkspace } = session;
   const {
     state: onboardingState,
     refresh: refreshOnboarding,
@@ -264,31 +268,21 @@ function InterviewShellInner() {
     replayTour,
     markCompetencyVisited,
   } = useOnboarding();
-  const t = useT();
   const workspace = activeWorkspace || getWorkspace();
   const railStorageKey = workspaceStorageKey("cp-rail-collapsed");
 
   const queryClient = useOptionalQueryClient();
   const overviewQuery = useAppQuery(settingsOverviewQuery());
   const overview = overviewQuery.data;
-  const packsQuery = useAppQuery(packsCatalogQuery());
+  const packsQuery = useAppQuery(packsListQuery());
   const [optimisticPackId, setOptimisticPackId] = useState<string | null>(null);
-  const packCatalog: PacksCatalogResult = packsQuery.data
-    ? {
-        ...packsQuery.data,
-        activePackId: optimisticPackId ?? packsQuery.data.activePackId,
-      }
-    : {
-        packs: [...FALLBACK_DOMAIN_PACKS],
-        activePackId: optimisticPackId,
-        fromApi: false,
-      };
+  const packCatalog = useMemo(() => normalizePackCatalogResponse(packsQuery.data), [packsQuery.data]);
   const [packMenuOpen, setPackMenuOpen] = useState(false);
   const [switchingPack, setSwitchingPack] = useState(false);
   const packSwitcherRef = useRef<HTMLDivElement>(null);
   const recentQuery = useAppQuery(recentSessionsQuery(6));
   const recent: Recent[] = recentQuery.data ?? [];
-  const [railCollapsed, setRailCollapsed] = useState<boolean>(() =>
+  const [railPreference, setRailPreference] = useState<boolean | null>(() =>
     readRailCollapsed(railStorageKey),
   );
   const [cmdOpen, setCmdOpen] = useState(false);
@@ -297,9 +291,12 @@ function InterviewShellInner() {
   const [mobileFeedbackSignal, setMobileFeedbackSignal] = useState(0);
   const [promptInspectorOpen, setPromptInspectorOpen] = useState(false);
   const isMobile = useIsMobile();
+  const narrow = useMediaQuery("(max-width: 980px)");
+  const railCollapsed = railPreference ?? (narrow && !isMobile);
   useMobileKeyboardOpen(isMobile);
 
   const mobileMenuBtnRef = useRef<HTMLButtonElement>(null);
+  const mobileMoreBtnRef = useRef<HTMLButtonElement>(null);
   const drawerRef = useRef<HTMLElement>(null);
   const drawerCloseBtnRef = useRef<HTMLButtonElement>(null);
   const drawerPrevFocusRef = useRef<Focusable | null>(null);
@@ -318,7 +315,13 @@ function InterviewShellInner() {
 
   const matchedHubIdx = matchDestinationIndex(location.pathname);
   const page = matchedHubIdx >= 0 ? SIDEBAR_NAV_DESTINATIONS[matchedHubIdx] : undefined;
-  const currentTitle = resolveRouteTitle(location.pathname, english);
+  const currentTitle = resolveRouteTitle(location.pathname, english, isMobile);
+  const stageRef = useRef<HTMLElement>(null);
+  const settingsTab = location.pathname === "/settings" ? new URLSearchParams(location.search).get("tab") : null;
+
+  useLayoutEffect(() => {
+    if (!location.hash && stageRef.current) stageRef.current.scrollTop = 0;
+  }, [location.pathname, settingsTab, location.hash]);
   const isChat = matchedHubIdx === 0;
 
   useEffect(() => {
@@ -341,7 +344,7 @@ function InterviewShellInner() {
   }, [location.pathname, markCompetencyVisited]);
 
   useEffect(() => {
-    setRailCollapsed(readRailCollapsed(railStorageKey));
+    setRailPreference(readRailCollapsed(railStorageKey));
   }, [railStorageKey]);
 
   useEffect(() => {
@@ -363,26 +366,11 @@ function InterviewShellInner() {
   }, []);
 
   useEffect(() => {
-    if (
-      !mobileDrawerOpen ||
-      typeof window === "undefined" ||
-      typeof window.matchMedia !== "function"
-    ) {
-      return;
-    }
-    const mq = window.matchMedia("(min-width: 769px)");
-    if (mq.matches) {
+    if (!isMobile) {
       setMobileDrawerOpen(false);
-      return;
+      setMobileMoreOpen(false);
     }
-    const onChange = (event?: MediaQueryListEvent) => {
-      if (event ? event.matches : mq.matches) {
-        setMobileDrawerOpen(false);
-      }
-    };
-    mq.addEventListener?.("change", onChange);
-    return () => mq.removeEventListener?.("change", onChange);
-  }, [mobileDrawerOpen]);
+  }, [isMobile]);
 
   useLayoutEffect(() => {
     if (mobileDrawerOpen) {
@@ -472,7 +460,7 @@ function InterviewShellInner() {
     packId:
       onboardingState?.workspace?.pack_id ??
       (typeof ovWs?.pack_id === "string" ? ovWs.pack_id : null),
-    activePackId: packCatalog.activePackId,
+    activePackId: optimisticPackId ?? packCatalog.activePackId,
     industryKey:
       (typeof ovWs?.industry_key === "string" ? ovWs.industry_key : null) ??
       onboardingState?.workspace?.industry_key ??
@@ -480,19 +468,9 @@ function InterviewShellInner() {
     showRepoConnector: onboardingState?.workspace?.show_repo_connector ?? null,
   });
   async function handleSelectPack(pack: DomainPackItem) {
-    if (switchingPack) {
-      setPackMenuOpen(false);
-      return;
-    }
     setPackMenuOpen(false);
+    if (switchingPack || pack.id === activePack.id) return;
     setOptimisticPackId(pack.id);
-    if (queryClient) {
-      queryClient.setQueryData<PacksCatalogResult>(queryKeys.packsCatalog(), (prev) =>
-        prev
-          ? { ...prev, activePackId: pack.id }
-          : { packs: [...FALLBACK_DOMAIN_PACKS], activePackId: pack.id, fromApi: false },
-      );
-    }
     setSwitchingPack(true);
     try {
       const firstTrack = pack.tracks[0];
@@ -516,12 +494,7 @@ function InterviewShellInner() {
     } catch {
       /* non-blocking: refresh packs to restore server truth */
       setOptimisticPackId(null);
-      if (queryClient) {
-        const fresh = await fetchDomainPacksCatalog();
-        queryClient.setQueryData(queryKeys.packsCatalog(), fresh);
-      } else {
-        void packsQuery.refetch();
-      }
+      void refetchPacks();
     } finally {
       setSwitchingPack(false);
     }
@@ -604,12 +577,7 @@ function InterviewShellInner() {
     return () => window.removeEventListener("keydown", onWindowKeyDown);
   }, [cmdOpen, mobileDrawerOpen, wsOpen]);
 
-  const canInspectPrompt = canInspectPromptDiagnostics({
-    isOwner,
-    isDeveloper,
-    accountTier,
-    activeWorkspace: workspace,
-  });
+  const canInspectPrompt = canInspectPromptDiagnostics({ ...session, activeWorkspace: workspace });
 
   const openMemory = useCallback(() => {
     if (!canInspectPrompt) {
@@ -632,15 +600,13 @@ function InterviewShellInner() {
   }, []);
 
   function toggleRail() {
-    setRailCollapsed((previous) => {
-      const next = !previous;
-      try {
-        localStorage.setItem(railStorageKey, String(next));
-      } catch {
-        /* Storage may be unavailable in private browsing. */
-      }
-      return next;
-    });
+    const next = !railCollapsed;
+    setRailPreference(next);
+    try {
+      localStorage.setItem(railStorageKey, String(next));
+    } catch {
+      /* Storage may be unavailable in private browsing. */
+    }
   }
 
   const handlePrefetchRoute = useCallback(
@@ -752,6 +718,16 @@ function InterviewShellInner() {
 
         {renderNav("ia-nav", { collapsed: railCollapsed, tourId: "sidebar-nav" })}
 
+        {railCollapsed && (
+          <FeedbackDialog
+            key={`${workspace}-collapsed`}
+            triggerClassName="ia-rail-feedback"
+            triggerLabelClassName="ib-v32-sr-only"
+            triggerTestId="shell-global-feedback-trigger"
+            send={sendLocalFeedback}
+          />
+        )}
+
         {!railCollapsed && (
           <section className="ia-recent" aria-label={label("最近对话", "Recent conversations")}>
             <h2>{label("最近对话", "Recent conversations")}</h2>
@@ -858,7 +834,7 @@ function InterviewShellInner() {
               <FeedbackDialog
                 key={workspace}
                 triggerClassName="ib-v5-rail-link ib-v32-rail-feedback-btn"
-                triggerLabelClassName="ia-theme-label"
+                triggerLabelClassName="ib-v32-rail-feedback-label"
                 triggerTestId="shell-global-feedback-trigger"
                 send={sendLocalFeedback}
               />
@@ -1007,15 +983,6 @@ function InterviewShellInner() {
                   <Icon name="edit" size={18} />
                 </Link>
               )}
-              {railCollapsed && (
-                <FeedbackDialog
-                  key={`${workspace}-collapsed`}
-                  triggerClassName="ib-v32-sr-feedback"
-                  triggerLabelClassName="ia-theme-label"
-                  triggerTestId="shell-global-feedback-trigger"
-                  send={sendLocalFeedback}
-                />
-              )}
               <TaskCenterTopbarButton
                 onBeforeOpen={() => {
                   if (mobileDrawerOpen) drawerSkipFocusRestoreRef.current = true;
@@ -1036,10 +1003,13 @@ function InterviewShellInner() {
                 type="button"
                 className={`cp-m-topbar-icon-btn cp-m-topbar-more-btn${promptInspectorOpen ? " has-indicator" : ""}`}
                 data-testid="mobile-topbar-more-trigger"
+                ref={mobileMoreBtnRef}
                 aria-expanded={mobileMoreOpen}
                 aria-label={label("更多操作", "More actions")}
                 title={label("更多操作", "More actions")}
                 onClick={() => {
+                  // WebKit may leave focus on the page when a button is tapped.
+                  mobileMoreBtnRef.current?.focus({ preventScroll: true });
                   setMobileDrawerOpen(false);
                   setMobileMoreOpen((open) => !open);
                 }}
@@ -1051,6 +1021,7 @@ function InterviewShellInner() {
         </header>
         <main
           id="ia-main-content"
+          ref={stageRef}
           tabIndex={-1}
           className="ia-stage ib-v32-paper-stage"
           data-page={page?.icon}
@@ -1227,6 +1198,8 @@ function InterviewShellInner() {
               <Icon name="chevron-right" size={15} />
             </button>
 
+            <MobileFullscreenAction onClose={() => setMobileMoreOpen(false)} />
+
             <button
               type="button"
               className="cp-m-more-row"
@@ -1279,7 +1252,6 @@ function InterviewShellInner() {
                 <span>{label("电脑端代码协同（可选）", "Desktop code sync (optional)")}</span>
               </span>
               <span className="cp-m-more-row-right">
-                <span className="cp-m-more-tag">{label("云端已同步", "Cloud synced")}</span>
                 <Icon name="chevron-right" size={15} />
               </span>
             </button>

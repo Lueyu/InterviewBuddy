@@ -26,7 +26,13 @@ from app.platform.auth.oauth import begin_oauth_flow, complete_oauth_callback, l
 from app.platform.auth.recovery import change_account_password, recover_account_password
 from app.platform.auth.registration import claim_owner_with_api_token, has_any_registered_account, register_account
 from app.platform.auth.security import auth_digest, clear_session_cookie, read_session_cookie, resolve_public_origin
-from app.platform.auth.sessions import issue_browser_session, list_account_identities, login_with_password, login_with_pat
+from app.platform.auth.sessions import (
+    has_browser_session,
+    issue_browser_session,
+    list_account_identities,
+    login_with_password,
+    login_with_pat,
+)
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
@@ -114,7 +120,7 @@ async def get_auth_providers(
     defaults = get_profile_defaults()
     invite_policy = await _read_invite_policy(session)
     return {
-        "session_cookie_present": bool(read_session_cookie(request)),
+        "session_cookie_present": await has_browser_session(session, request),
         "registration_enabled": bool(get_settings().auth_allow_registration),
         "has_any_account": await has_any_registered_account(session),
         "oauth": list_oauth_providers(include_disabled=False),

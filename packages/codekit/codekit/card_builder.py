@@ -275,7 +275,7 @@ def build_fast_card(
             if idx < 8:
                 weak_points.append(
                     {
-                        "claim": f"Symbol {sym['name']} in {sym['path']} handles core logic",
+                        "claim": f"{sym['path']} 第 {sym['line_start']} 行定义了 {sym['name']}",
                         "kind": "CODE_OBSERVED",
                         "followups": [f"请结合 {sym['path']} 说明 `{sym['name']}` 的边界条件、错误处理与扩展性。"],
                         "evidence": ev_list,
@@ -388,8 +388,7 @@ def build_deep_card(
     root = Path(repo_root).resolve()
     rep = dict(autopilot_report or {})
     if not rep:
-        fast["phase"] = "deep"
-        return validate_project_card_v1(_fit_card_size(fast))
+        return fast
 
     modules = [
         {
@@ -453,8 +452,7 @@ def build_deep_card(
                 "provenance": "repository_observation",
             }
         )
-    if not weak_points:
-        weak_points = fast["weak_points"]
+    # A symbol index supplies navigation only. It cannot establish an observed issue.
 
     provider = LocalRepoSourceProvider(root, allow_excerpts=allow_excerpts)
     included_paths = [p for p, _sz in provider._iter_safe_paths(max_depth=12)]

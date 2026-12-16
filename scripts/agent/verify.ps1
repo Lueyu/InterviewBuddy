@@ -137,8 +137,8 @@ $caseNames = @(
     'test_failed_question_breakdown_does_not_invent_zero_score'
 )
 $mappingCases = @(
-    'mapping review opens without loading the answer and requires an explicit approval'
-    'revoke an exact historical mapping when the current rubric cannot be reviewed'
+    'test_mapping_review_hides_the_answer_and_requires_explicit_approval'
+    'test_revoke_exact_historical_mapping_when_current_rubric_is_unreviewable'
 )
 $checks = @(
     [ordered]@{ name = 'scoring-and-evidence'; suite = 'server/tests/test_core_scoring.py'; runtime = 'python'; cases = $caseNames }
@@ -175,7 +175,7 @@ $checks = @(
         'starting a question with its server numeric id never fetches reference material'
         'a successful reference read explains its effect on independent verification'
     ) }
-    [ordered]@{ name = 'retest-mapping-review'; suite = 'web/tests/retest-mapping-review.test.mjs'; runtime = 'node'; required_cases = $mappingCases }
+    [ordered]@{ name = 'retest-mapping-review'; suite = 'server/tests/test_retest_mapping_contract.py'; runtime = 'python'; cases = $mappingCases }
 )
 foreach ($check in $checks) {
     $check.status = 'blocked'
@@ -267,7 +267,7 @@ try {
     }
 
     $report.coverage_scope = 'current-core-review-and-entry-equivalence'
-    $report.required_case_count = $caseNames.Count + ($checks.required_cases | Measure-Object).Count
+    $report.required_case_count = $caseNames.Count + $mappingCases.Count + ($checks.required_cases | Measure-Object).Count
 
     $python = Join-Path $root 'server/.venv/Scripts/python.exe'
     if (!(Test-Path -LiteralPath $python -PathType Leaf)) {
@@ -393,11 +393,11 @@ if (isMainThread) {
         }
         $log = "$($check.name).log"
         if ($check.runtime -eq 'python') {
-            $xml = Join-Path $attemptPath 'scoring-and-evidence.xml'
+            $xml = Join-Path $attemptPath "$($check.name).xml"
             $testPath = Join-Path $root $check.suite
             $arguments = @('-I', '-B', '-X', 'utf8', '-m', 'pytest', '-c', $pytestConfig,
                 '-p', 'pytest_asyncio.plugin', '-p', 'no:cacheprovider', '-vv', '--tb=short',
-                '--basetemp', (Join-Path $attemptPath 'pytest-tmp'), '--junitxml', $xml)
+                '--basetemp', (Join-Path $attemptPath "$($check.name)-tmp"), '--junitxml', $xml)
             $arguments += @($check.cases | ForEach-Object { "${testPath}::$_" })
         } else {
             $arguments = $nodeArgs + @('--import', './tests/register.mjs', '--test', '--test-reporter', 'tap', "./$($check.suite.Substring(4))")
@@ -411,7 +411,7 @@ if (isMainThread) {
             $check.exit_code = $result.code
             if ($check.runtime -eq 'python') {
                 if (Test-Path -LiteralPath $xml -PathType Leaf) {
-                    $check.evidence += 'scoring-and-evidence.xml'
+                    $check.evidence += [IO.Path]::GetFileName($xml)
                     [xml]$junit = [IO.File]::ReadAllText($xml)
                     $check.tests = $junit.SelectNodes('//testcase').Count
                     $passed = @($junit.SelectNodes('//testcase[not(skipped or failure or error)]') | ForEach-Object { $_.name })

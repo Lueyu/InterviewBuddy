@@ -16,10 +16,10 @@ from app.domains.learning.dream_report import (
     set_dreaming_enabled,
     set_dreaming_nightly_token_budget,
 )
+from app.domains.learning.memory_changes import undo_memory_import_diff
 from app.domains.learning.memory_export import (
     MemoryImportDiffArgs,
     import_diff_memory_op,
-    undo_memory_import_diff,
 )
 from app.domains.learning.plugin_helpers import (
     MemoryCreateArgs,

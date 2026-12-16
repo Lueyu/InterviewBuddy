@@ -85,8 +85,8 @@ test("ToolProposalCard renders Pending, Approves idempotently, and Rejects clean
     );
 
     const initialText = JSON.stringify(view.toJSON());
-    assert.match(initialText, /IDEM 8f3c9a12b4/);
-    assert.match(initialText, /TIER-1/);
+    assert.match(initialText, /待你确认|Approval required/);
+    assert.doesNotMatch(initialText, /IDEM|8f3c9a12b4|TIER-1/);
 
     const buttons = view.root.findAllByType("button");
     assert.equal(buttons.length, 2);
@@ -100,7 +100,12 @@ test("ToolProposalCard renders Pending, Approves idempotently, and Rejects clean
     assert.match(calls[0].url, /\/tool-invocations\/42\/approve$/);
     assert.equal(updatedPayload?.status, "EXECUTED");
     const afterApproveText = JSON.stringify(view.toJSON());
-    assert.match(afterApproveText, /#77/);
+    assert.equal(calls[0].method, "POST");
+    assert.deepEqual(JSON.parse(calls[0].body), { expected_revision: 1 });
+    assert.equal(updatedPayload.idempotency_key, SAMPLE_PENDING_PROPOSAL.idempotency_key);
+    assert.equal(view.root.findByProps({ "data-result-id": 77 }).type, "span");
+    assert.match(afterApproveText, /已批准执行|Approved/);
+    assert.doesNotMatch(afterApproveText, /#77|IDEM/);
 
     const viewReject = renderEl(h(PolicyDecisionCard, { proposal: SAMPLE_PENDING_PROPOSAL }));
     const rejectBtns = viewReject.root.findAllByType("button");

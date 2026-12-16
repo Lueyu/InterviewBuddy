@@ -146,7 +146,7 @@ test("IngestProgressCard renders awaiting_user_auth code & safe link, Top-3 repo
     "https://github.com/Lueyu/repo-3",
   ]);
 
-  // 3. queued_offline renders device queue status and /plugins link
+  // 3. A historical /plugins recovery link opens the paired computer settings.
   let offlineTree;
   await act(async () => {
     offlineTree = create(
@@ -167,6 +167,9 @@ test("IngestProgressCard renders awaiting_user_auth code & safe link, Top-3 repo
     );
   });
   assert.match(collectText(offlineTree.toJSON()), /离线|排队/);
+  assert.match(collectText(offlineTree.toJSON()), /interviewbuddy daemon start/);
+  assert.doesNotMatch(collectText(offlineTree.toJSON()), /source\.import_url/);
+  assert.ok(offlineTree.root.findAllByProps({ href: "/settings?tab=devices" }).length > 0);
 
   // 4. login_wall renders friendly extension & screenshot guidance without password input
   let lwTree;

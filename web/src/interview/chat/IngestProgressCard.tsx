@@ -1,8 +1,10 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
+import { requireProjectReceipt } from "../kit/safeMaterialUpload";
 import { api, normalizeError } from "../../api/client";
 import { useLocale } from "../../i18n";
 import type { ClientEffect } from "./model";
+import { isSafeInternalRoute } from "./clientEffects";
 
 export type IngestProgressStage =
   | "analyzing_url"
@@ -106,10 +108,6 @@ function safeExternalHttpUrl(raw: string | null | undefined): string | null {
   if (typeof raw !== "string") return null;
   const trimmed = raw.trim();
   return /^https?:\/\//i.test(trimmed) ? trimmed : null;
-}
-
-function isSafeInternalRoute(route: string | null | undefined): route is string {
-  return typeof route === "string" && route.startsWith("/") && !route.startsWith("//");
 }
 
 function resolveExtensionId(explicit?: string | null): string {
@@ -234,11 +232,9 @@ export function IngestProgressCard({
   const userCode = (card.user_code || "").trim();
   const safeAuthUri = safeExternalHttpUrl(card.verification_uri);
   const repoChoices = Array.isArray(card.repo_choices) ? card.repo_choices.slice(0, 3) : [];
-  const navRoute = isSafeInternalRoute(card.ui_navigate)
-    ? card.ui_navigate
-    : card.queued_offline || card.device_required
-      ? "/plugins"
-      : null;
+  const navRoute = card.queued_offline || card.device_required || card.ui_navigate === "/plugins"
+    ? "/settings?tab=devices"
+    : isSafeInternalRoute(card.ui_navigate) ? card.ui_navigate : null;
 
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -279,7 +275,7 @@ export function IngestProgressCard({
         await onSelectRepos(clean);
       } else {
         for (const url of clean) {
-          await api.post("/projects/scan-url", { url });
+          requireProjectReceipt(await api.post("/projects/scan-url", { url }));
         }
         onClientEffects?.([{ type: "refresh_context" }]);
         onMutated?.();
@@ -626,8 +622,8 @@ export function IngestProgressCard({
       {stage === "queued_offline" ? (
         <p className="cp-ingest-card__hint">
           {copy(
-            "本地设备当前离线，source.import_url 任务已安全排队；设备上线后自动拉取。",
-            "Local device is offline. Task is queued and will run automatically once online.",
+            "电脑已离线。请在该电脑运行 interviewbuddy daemon start，连接后刷新任务状态。",
+            "Your computer is offline. Run interviewbuddy daemon start there, then refresh the task status.",
           )}
         </p>
       ) : null}

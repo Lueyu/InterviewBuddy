@@ -354,6 +354,90 @@ async def test_pending_report_never_reconstructs_frozen_rubric_from_creation_or_
     assert result["questions"][0]["frozen_rubric_summary"] is None
 
 
+@pytest.mark.parametrize("points,percent,band", [
+    (3.125, 62.5, "mid"), (2.975, 59.5, "weak"), (3.975, 79.5, "mid"),
+    (3, 60, "mid"), (4, 80, "strong"), (5, 100, "strong"),
+])
+def test_skill_ratios_use_raw_frozen_points_until_presentation(points, percent, band):
+    exam = exam_fixture()
+    answer = exam.questions[0].answer
+    answer.points, answer.verdict, answer.max_points = points, "PARTIAL", 5
+    group, = exams._skill_breakdown(exam.questions)
+    assert group["earned"] == points
+    assert group["ratio"] == pytest.approx(points / 5)
+    assert group["percentage"] == percent
+    diagnosis = exams._overall_diagnosis([group], exam, {})
+    assert diagnosis[band] == ["RAG"]
+    assert f"{percent:g}%" in diagnosis["priority"]["advice"]
+
+
+@pytest.mark.parametrize("verdict,points,successful", [
+    ("SCORING_FAILED", 4, {1}), ("PARTIAL", 3.5, set()), ("CORRECT", 6, {1}), ("PARTIAL", -1, {1}),
+])
+def test_current_run_must_back_every_skill_result(verdict, points, successful):
+    exam = exam_fixture()
+    answer = exam.questions[0].answer
+    answer.points, answer.verdict, answer.max_points = points, verdict, 5
+    group, = exams._skill_breakdown(exam.questions, succeeded=successful)
+    assert group["earned"] is group["ratio"] is group["percentage"] is None
+    assert not any(group["verdicts"].values())
+
+
+@pytest.mark.asyncio
+async def test_stored_report_uses_its_own_exact_scores_without_regrading_or_writing(monkeypatch):
+    exam = exam_fixture()
+    exam.status, exam.active_scoring_run_id = "COMPLETED", 91
+    exam.questions[0].answer.points = 0
+    source = {
+        "id": exam.id, "status": "COMPLETED", "title": "Frozen",
+        "questions": [{"order_no": 1, "skill_key": "rag", "answer": {
+            "max_points": 5, "points": 3.125, "verdict": "PARTIAL", "feedback": {"judge_reasoning": "old"}}}],
+        "skill_breakdown": [{"skill_key": "rag", "skill_name": "RAG", "q_count": 1,
+                            "earned": 3.1, "max": 5, "ratio": .62, "order_nos": [1]}],
+        "overall": {"priority": {"skill_key": "rag", "ratio": .62, "advice": "本次得分率 62%，当前能力估计为 2.5/5。"}},
+    }
+    stored = NS(id=91, exam_id=exam.id, workspace_id=1, status="COMPLETED", report=source)
+    monkeypatch.setattr(exams, "_get_own_exam", AsyncMock(return_value=exam))
+    result = await exams._exam_report(NS(get=AsyncMock(return_value=stored)), Workspace(id=1), exam.id)
+    group = result["skill_breakdown"][0]
+    assert (group["earned"], group["max"], group["ratio"], group["percentage"]) == (3.125, 5, .625, 62.5)
+    assert result["overall"]["priority"]["advice"] == "本次得分率 62.5%，当前能力估计为 2.5/5。"
+    assert result["questions"] == source["questions"]
+    assert source["skill_breakdown"][0]["earned"] == 3.1
+    assert source["overall"]["priority"]["ratio"] == .62
+
+
+@pytest.mark.asyncio
+async def test_retry_hides_prior_answer_until_current_step_succeeds(monkeypatch):
+    exam = exam_fixture()
+    exam.status, exam.summary = "SCORING_RETRY_WAIT", {}
+    answer = exam.questions[0].answer
+    answer.verdict, answer.points, answer.feedback = "CORRECT", 5, {"judge_reasoning": "stale"}
+    monkeypatch.setattr(exams, "_get_own_exam", AsyncMock(return_value=exam))
+    monkeypatch.setattr(exams, "_states_map", AsyncMock(return_value={}))
+    result = await exams._exam_report(QueueSession(), Workspace(id=1), exam.id)
+    row = result["questions"][0]["answer"]
+    assert row["verdict"] is row["points"] is result["skill_breakdown"][0]["ratio"] is None
+    assert row["feedback"] == {}
+    assert row["text_answer"] == "original answer"
+
+
+def test_legacy_report_reclassifies_near_boundaries_and_leaves_unknown_skill_unassigned():
+    from app.domains.assessment.report_scores import restore_report_scores
+
+    groups = [{"skill_key": key, "skill_name": name, "order_nos": [i], "ratio": ratio}
+              for i, key, name, ratio in ((1, "x", "A", .8), (2, "y", "B", .6), (3, "", "C", .6))]
+    rows = [{"order_no": i, "skill_key": key, "answer": {"points": points, "max_points": 5, "verdict": "PARTIAL"}}
+            for i, key, points in ((1, "x", 3.975), (2, "y", 2.975), (3, "", 2.925))]
+    report = {"skill_breakdown": groups, "questions": rows, "overall": {"strong": ["A"], "mid": ["B"]}}
+    restore_report_scores(report)
+    assert [g["percentage"] for g in groups] == [58.5, 59.5, 79.5]
+    assert report["overall"]["weak"] == ["B"]
+    assert report["overall"]["mid"] == ["A"]
+    assert report["overall"]["strong"] == []
+    assert report["overall"]["priority"]["skill_key"] == "y"
+
+
 def test_failed_question_breakdown_does_not_invent_zero_score():
     exam = exam_fixture()
     exam.questions[0].answer.verdict = "SCORING_FAILED"

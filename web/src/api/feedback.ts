@@ -27,39 +27,16 @@ export interface FeedbackSnapshotResponse {
   status: string;
 }
 
-const LAST_TRACE_STORAGE_KEY = 'cp-last-active-trace-id';
-let inMemoryLastTraceId: string | null = null;
+// Only the visible route may contribute context to a global feedback draft.
+let activeTrace: { route: string; id: string } | null = null;
 
 export function setLastActiveTraceId(traceId: string | null | undefined): void {
-  const normalized = typeof traceId === 'string' && traceId.trim() ? traceId.trim().slice(0, 128) : null;
-  inMemoryLastTraceId = normalized;
-  try {
-    if (typeof window !== 'undefined') {
-      (window as unknown as Record<string, unknown>).__cpLastTraceId = normalized;
-    }
-    if (normalized) {
-      globalThis.sessionStorage?.setItem?.(LAST_TRACE_STORAGE_KEY, normalized);
-    } else {
-      globalThis.sessionStorage?.removeItem?.(LAST_TRACE_STORAGE_KEY);
-    }
-  } catch {
-    /* ignore storage failures */
-  }
+  const id = traceId?.trim().slice(0, 128);
+  activeTrace = id ? { route: currentFeedbackRoute(), id } : null;
 }
 
 export function getLastActiveTraceId(): string | null {
-  if (inMemoryLastTraceId) return inMemoryLastTraceId;
-  try {
-    if (typeof window !== 'undefined') {
-      const fromWindow = (window as unknown as Record<string, unknown>).__cpLastTraceId;
-      if (typeof fromWindow === 'string' && fromWindow.trim()) return fromWindow.trim();
-    }
-    const stored = globalThis.sessionStorage?.getItem?.(LAST_TRACE_STORAGE_KEY);
-    if (stored && stored.trim()) return stored.trim();
-  } catch {
-    /* ignore storage failures */
-  }
-  return null;
+  return activeTrace?.route === currentFeedbackRoute() ? activeTrace.id : null;
 }
 
 export function currentFeedbackRoute(): string {
@@ -138,15 +115,8 @@ export function feedbackResult(status: number, t = translate): string {
   }
 }
 
-export function feedbackWasSent(value: unknown): boolean {
+export function feedbackWasSent(value: unknown): value is { status: 'sent'; delivery?: unknown } {
   return typeof value === 'object' && value !== null && 'status' in value && value.status === 'sent';
-}
-
-export function feedbackDeliveryChannel(value: unknown): 'inbox' | 'email' {
-  if (typeof value === 'object' && value !== null && 'delivery' in value && (value as { delivery?: unknown }).delivery === 'inbox') {
-    return 'inbox';
-  }
-  return 'email';
 }
 
 const repository = 'https://github.com/Lueyu/InterviewBuddy';

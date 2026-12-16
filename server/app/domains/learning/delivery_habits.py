@@ -1,6 +1,7 @@
 """Opportunity-streak state machine for Pack-driven delivery habits."""
 from __future__ import annotations
 
+from collections.abc import Sequence
 from functools import lru_cache
 from datetime import datetime, timezone
 from typing import Any

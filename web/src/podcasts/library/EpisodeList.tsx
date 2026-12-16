@@ -40,7 +40,6 @@ export function EpisodeList({
                   {duration(episode.duration_seconds)} ·{" "}
                 </span>
                 {[
-                  episode.question_code,
                   episode.topic,
                   episodeLanguageLabel(episode),
                   episode.part > 1 ? `第 ${episode.part} 集` : "",

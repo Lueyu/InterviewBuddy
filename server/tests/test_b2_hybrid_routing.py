@@ -11,7 +11,7 @@ from fastapi import BackgroundTasks
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
-from acceptance.routing_b2_eval import BLIND_CASES, compute_blind_dataset_sha256
+from acceptance.routing_b2_eval import BLIND_CASES, DEFAULT_LIVE_OUTPUT, compute_blind_dataset_sha256
 from app.ai.harness import routing as router_mod
 from app.ai.harness.routing import (
     SHARED_SPEC_PATH,
@@ -35,7 +35,7 @@ from app.models.trace import DecisionRecord
 REPO_ROOT = Path(__file__).resolve().parents[2]
 APP_ROOT = REPO_ROOT / "server" / "app"
 WEB_SHARED_SPEC_PATH = REPO_ROOT / "web" / "src" / "interview" / "chat" / "intent_routing_v1.json"
-BENCHMARK_PATH = REPO_ROOT / "docs" / "benchmarks" / "routing-b10-live-20261207.json"
+BENCHMARK_PATH = DEFAULT_LIVE_OUTPUT
 
 
 def test_b2_frontend_and_backend_shared_intent_spec_byte_parity_and_contracts():
@@ -484,3 +484,48 @@ def test_b10_live_routing_benchmark_zero_leakage_and_receipt_integrity():
     assert cache_pass["p95"] < 5.0
     assert isinstance(frozen["error_cases"], list)
     assert len(frozen["error_cases"]) == frozen["error_count"]
+
+
+def test_b10_public_receipt_is_minimal_and_scores_are_reproducible():
+    from collections import Counter
+
+    from acceptance.routing_b2_eval import _compute_classification_metrics, _legacy_route, public_live_receipt
+
+    receipt = json.loads(BENCHMARK_PATH.read_text(encoding="utf-8"))
+    rows = receipt["cases"]
+    assert [row["id"] for row in rows] == [case["id"] for case in BLIND_CASES]
+    assert all(set(row) == {"id", "hybrid_pred", "tier_used"} for row in rows)
+    assert Counter(row["tier_used"] for row in rows) == receipt["tier_breakdown"]
+    assert receipt["llm"]["http_network_calls"] >= receipt["tier_breakdown"]["flash_llm"] > 0
+    assert receipt["llm"]["repeat_pass_http_calls"] == 0
+    pairs = list(zip(BLIND_CASES, rows, strict=True))
+    errors = [c["id"] for c, r in pairs if r["hybrid_pred"] != c["gold"]]
+    assert receipt["error_cases"] == errors
+    ambiguous = [r for c, r in pairs if c["stratum"] == "ambiguous_clarify"]
+    recall = sum(r["hybrid_pred"] == "CLARIFY" for r in ambiguous) / len(ambiguous)
+    assert receipt["clarification_gate_recall"] == round(recall, 4)
+
+    for scope, subset in (
+        ("overall_metrics", pairs),
+        ("colloquial_long_tail_metrics", [(c, r) for c, r in pairs if c["stratum"] == "colloquial_long_tail"]),
+    ):
+        golds = [c["gold"] for c, _ in subset]
+        legacy = _compute_classification_metrics(golds, [_legacy_route(c["text"]) for c, _ in subset])
+        hybrid = _compute_classification_metrics(golds, [r["hybrid_pred"] for _, r in subset])
+        assert receipt[scope] == {
+            "legacy_regex": {key: legacy[key] for key in ("accuracy", "macro_f1")},
+            "hybrid_3tier": {key: hybrid[key] for key in ("accuracy", "macro_f1")},
+            "macro_f1_gain": round(hybrid["macro_f1"] - legacy["macro_f1"], 4),
+        }
+
+    # Protect the export against additional raw fields, including nested error details.
+    raw = {
+        **receipt, "arms": {"text": "omit"}, "llm": {**receipt["llm"], "headers": "omit"},
+        "cases": [dict(row, text="omit", rationale="omit") for row in rows],
+        "error_cases": [{"id": case_id, "text": "omit"} for case_id in errors],
+    }
+    assert public_live_receipt(raw) == receipt
+    with pytest.raises(ValueError, match="live Flash"):
+        public_live_receipt({**raw, "mode": "offline", "live_real_llm": False})
+    with pytest.raises(ValueError, match="disabled thinking"):
+        public_live_receipt({**raw, "llm": {**raw["llm"], "thinking": "unverified"}})

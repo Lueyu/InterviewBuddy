@@ -267,7 +267,7 @@ async def _dispatch_sandbox_exec(
                 "error_code": str(rpc_res.get("error_code") or "EDGE_RPC_ERROR"),
                 "message": str(rpc_res.get("message") or "本地沙箱执行失败。"),
                 "suggestions": rpc_res.get("suggestions"),
-                "ui_navigate": str(rpc_res.get("ui_navigate") or "/plugins"),
+                "ui_navigate": str(rpc_res.get("ui_navigate") or "/settings?tab=devices"),
             }
         body = rpc_res.get("result") if isinstance(rpc_res.get("result"), dict) else {}
         if not isinstance(body.get("ok"), bool) or not body.get("status"):
@@ -321,7 +321,7 @@ async def run_readonly_command_tool(
     target = PolicyTarget(
         name="run_readonly_command", risk="T0",
         required_pack_capability="repo_scan" if pack is not None else None,
-        required_device_capability="readonly_exec", ui_navigate="/plugins",
+        required_device_capability="readonly_exec", ui_navigate="/settings?tab=devices",
     )
     if (pack is not None and not pack.allows_capability("repo_scan")) or principal.is_demo:
         decision = PolicyEngine().decide(principal, runtime, pack, target)
@@ -337,8 +337,8 @@ async def run_readonly_command_tool(
                 "DEVICE_REQUIRED",
                 "服务端不直接访问或执行本地仓库命令；请先配对并启动本地边缘守护进程（`interviewbuddy daemon start`）。",
                 expected_schema=describe_type_schema(RunReadonlyCommandArgs),
-                suggestions=["前往 `/plugins` 配对本地设备", "在本地终端运行 `interviewbuddy daemon start`"],
-                ui_navigate="/plugins",
+                suggestions=["前往 `/settings?tab=devices` 配对本地设备", "在本地终端运行 `interviewbuddy daemon start`"],
+                ui_navigate="/settings?tab=devices",
                 extra={"device_required": True, "server_exec": False, "_ui_config_card": decision.to_card_payload()},
             )
         return teaching_error(
@@ -346,7 +346,7 @@ async def run_readonly_command_tool(
             "本地设备未建立实时 WSS 连接，无法同步执行只读命令；请先运行 `interviewbuddy daemon start` 后重试。",
             expected_schema=describe_type_schema(RunReadonlyCommandArgs),
             suggestions=["在本地终端运行 `interviewbuddy daemon start` 后重试"],
-            ui_navigate="/plugins",
+            ui_navigate="/settings?tab=devices",
             extra={"paired_devices": list(runtime.paired_devices), "server_exec": False},
         )
 
@@ -365,7 +365,7 @@ async def run_readonly_command_tool(
             str(rpc_res.get("error_code") or "EDGE_RPC_ERROR"),
             str(rpc_res.get("message") or "本地边缘设备执行只读命令失败。"),
             suggestions=rpc_res.get("suggestions"),
-            ui_navigate=str(rpc_res.get("ui_navigate") or "/plugins"),
+            ui_navigate=str(rpc_res.get("ui_navigate") or "/settings?tab=devices"),
         )
     body = rpc_res.get("result") if isinstance(rpc_res.get("result"), dict) else {}
     cmd_ok = bool(body.get("ok", True))
@@ -421,7 +421,7 @@ async def sandbox_run_tool(
         risk="T2",
         required_pack_capability="sandbox" if pack is not None else None,
         required_device_capability="docker",
-        ui_navigate="/plugins",
+        ui_navigate="/settings?tab=devices",
     )
     decision = PolicyEngine().decide(principal, runtime, pack, target, payload=dumped)
     if decision.kind == "deny":

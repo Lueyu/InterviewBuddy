@@ -233,6 +233,9 @@ export interface EvalCalibrationRequestItem {
 }
 
 export interface EvalCalibrationResponse {
+  case_count?: number;
+  minimum_cases?: number;
+  kappa_defined?: boolean;
   run_id: string;
   sample_size: number;
   observed_agreement: number;
@@ -324,12 +327,13 @@ export const evalTelemetryApi = {
       items,
     }),
 
-  listFeedbackSnapshots: (params?: { status?: string; limit?: number }) =>
+  listFeedbackSnapshots: (params?: { status?: string; limit?: number }, signal?: AbortSignal) =>
     api.get<{ items: EvalFeedbackSnapshot[]; total?: number }>(
       `/ops/eval/feedback-snapshots${buildQuery({
         status: params?.status ?? 'all',
         limit: params?.limit ?? 50,
       })}`,
+      signal,
     ),
 
   patchFeedbackSnapshot: (

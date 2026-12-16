@@ -1,8 +1,8 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useSearchParams } from "react-router-dom";
 import { api, workspaceStorageKey, type BankData, type QuestionDetail } from "../../api/client";
 import { bankSourcePresentation } from "../../lib/bankSource";
-import { humanizeInternalEnum } from "../kit/EditorialProvenance";
+import { canonicalFormat, formatLabel, questionCaption, useCopy } from "../exam/examState";
 import { UnifiedProse } from "../kit/UnifiedProse";
 import { useBankInventory } from "./useBankInventory";
 import {
@@ -12,6 +12,7 @@ import {
   PageTitle,
   QueryState,
   reveal,
+  usePanelOrigin,
   Reference,
   Row,
   Search,
@@ -22,6 +23,37 @@ import { MobileBottomSheet } from "../mobile/MobileBottomSheet";
 import { useIsMobile } from "../mobile/useMobileViewport";
 
 type Question = BankData["items"][number];
+
+function systemTag(question: Question, tag: string) {
+  return question.source_type === "GENERATED" &&
+    (tag === "ai_live" || tag === question.qtype || tag === canonicalFormat(question.qtype));
+}
+
+function generatedTopicLabels(items: Question[]) {
+  const groups = new Map<string, Set<string>>();
+  const authored = new Set<string>();
+  for (const item of items) {
+    if (item.source_type !== "GENERATED") {
+      authored.add(item.topic);
+      continue;
+    }
+    const labels = groups.get(item.topic) ?? new Set<string>();
+    if (item.skill) labels.add(item.skill);
+    groups.set(item.topic, labels);
+  }
+  const result = new Map<string, string>();
+  for (const [topic, labels] of groups) {
+    if (!authored.has(topic)) {
+      const caption = [...labels].slice(0, 2).join("、");
+      result.set(topic, labels.size > 2 ? `${caption}等 ${labels.size} 个方向` : caption || topic.replace(/-/g, " · "));
+    }
+  }
+  return result;
+}
+
+function practiceTopic(question: Question) {
+  return question.source_type === "GENERATED" && question.skill ? question.skill : question.topic;
+}
 const pageSize = 40;
 
 function readFavorites(key: string): string[] {
@@ -47,7 +79,7 @@ function QuestionEditor({
   const [title, setTitle] = useState(question.title);
   const [topic, setTopic] = useState(question.topic);
   const [difficulty, setDifficulty] = useState(question.difficulty);
-  const [tags, setTags] = useState(question.tags?.join("，") ?? "");
+  const [tags, setTags] = useState(question.tags?.filter((tag) => !systemTag(question, tag)).join("，") ?? "");
   const action = useAction();
   const changed =
     title.trim() !== question.title ||
@@ -66,12 +98,10 @@ function QuestionEditor({
             topic: topic.trim(),
             difficulty,
             tags: [
-              ...new Set(
-                tags
-                  .split(/[,，]/)
-                  .map((value) => value.trim())
-                  .filter(Boolean),
-              ),
+              ...new Set([
+                ...(question.tags ?? []).filter((tag) => systemTag(question, tag)),
+                ...tags.split(/[,，]/).map((value) => value.trim()).filter(Boolean),
+              ]),
             ],
           });
           onSaved();
@@ -202,6 +232,7 @@ function QuestionReference({ question }: { question: Question }) {
 }
 
 export default function Questions() {
+  const copy = useCopy();
   const isMobile = useIsMobile();
   const [mobileFilterOpen, setMobileFilterOpen] = useState(false);
   const location = useLocation();
@@ -219,6 +250,7 @@ export default function Questions() {
   const [tag, setTag] = useState("");
   const [batchNotice, setBatchNotice] = useState("");
   const batch = useAction();
+  const { origin, restore } = usePanelOrigin();
   const [expanded, setExpanded] = useState<{ id: number; kind: "reference" | "edit" }>();
   const [favoriteError, setFavoriteError] = useState("");
   const key = workspaceStorageKey("interview-library-favorites");
@@ -246,6 +278,7 @@ export default function Questions() {
         scope: scope === "mine" ? "mine" : "all",
       }),
   );
+  const topicLabels = useMemo(() => generatedTopicLabels(source.data?.items ?? []), [source.data?.items]);
   const rows = (source.data?.items ?? []).filter(
     (question) =>
       (!difficulty || question.difficulty === Number(difficulty)) &&
@@ -259,6 +292,13 @@ export default function Questions() {
   const selected = visible.find((question) => question.id === expanded?.id);
   const exactCount = !source.data || source.data.items.length === source.data.total;
   const filtered = !!difficulty || scope === "favorites";
+  const count = source.data && (!filtered ? source.data.total : rows.length);
+  const countScope = filtered && !exactCount ? "（已加载范围）" : "";
+
+  function closeDetail() {
+    setExpanded(undefined);
+    restore();
+  }
 
   function toggleFavorite(code: string) {
     const next = favorites.includes(code)
@@ -308,7 +348,7 @@ export default function Questions() {
         {selection && editable && (
           <input
             type="checkbox"
-            aria-label={"选择 " + question.title}
+            aria-label={"选择 " + questionCaption(question.title)}
             checked={selection.includes(id)}
             disabled={batch.busy}
             onChange={(event) =>
@@ -323,7 +363,7 @@ export default function Questions() {
         <button
           className="ial-button ial-icon-button"
           title={saved ? "取消收藏" : "收藏"}
-          aria-label={(saved ? "取消收藏 " : "收藏 ") + question.title}
+          aria-label={(saved ? "取消收藏 " : "收藏 ") + questionCaption(question.title)}
           aria-pressed={saved}
           onClick={() => toggleFavorite(question.short_code)}
         >
@@ -332,18 +372,18 @@ export default function Questions() {
         <button
           className="ial-button"
           aria-expanded={expanded?.id === id && expanded.kind === "reference"}
-          onClick={() =>
-            setExpanded(
-              expanded?.id === id && expanded.kind === "reference"
-                ? undefined
-                : { id, kind: "reference" },
-            )
-          }
+          onClick={(event) => {
+            origin.current = event?.currentTarget;
+            setExpanded(expanded?.id === id && expanded.kind === "reference" ? undefined : { id, kind: "reference" });
+          }}
         >
           参考讲解
         </button>
         {editable && (
-          <button className="ial-button" onClick={() => setExpanded({ id, kind: "edit" })}>
+          <button className="ial-button" onClick={(event) => {
+            origin.current = event?.currentTarget;
+            setExpanded({ id, kind: "edit" });
+          }}>
             编辑
           </button>
         )}
@@ -357,11 +397,11 @@ export default function Questions() {
         title="我的题库"
         intro={
           source.data
-            ? `${filtered ? rows.length : source.data.total} 道题${filtered && !exactCount ? "（已加载范围）" : ""}`
+            ? `${count} 道题${countScope}`
             : undefined
         }
       />
-      <section className="ial-panel">
+      <section className="ial-panel ial-questions">
         <div className="ial-toolbar">
           <Search
             value={query}
@@ -373,7 +413,10 @@ export default function Questions() {
             placeholder="搜索题目"
           />
           {isMobile ? (
-            <div className="cp-m-q-filter-bar">
+            <>
+              <ButtonLink to={examLink(topic)} primary>
+                抽题考试
+              </ButtonLink>
               <div className="cp-m-q-scope-pills" role="group" aria-label="题目范围">
                 {(
                   [
@@ -411,10 +454,7 @@ export default function Questions() {
                   } ▾`}
                 </button>
               </div>
-              <ButtonLink to={examLink(topic)} primary>
-                抽题考试
-              </ButtonLink>
-            </div>
+            </>
           ) : (
             <>
               <select
@@ -447,7 +487,7 @@ export default function Questions() {
                     ...(source.data?.facets?.topics ?? []).map((item) => item.name),
                   ]),
                 ].map((value) => (
-                  <option key={value}>{value}</option>
+                  <option key={value} value={value}>{topicLabels.get(value) ?? value}</option>
                 ))}
               </select>
               <select
@@ -507,8 +547,8 @@ export default function Questions() {
               <tbody>
                 {visible.map((question) => (
                   <tr key={question.id}>
-                    <th scope="row">{question.title}</th>
-                    <td>{question.topic}</td>
+                    <th scope="row">{questionCaption(question.title)}</th>
+                    <td>{practiceTopic(question)}</td>
                     <td>{question.difficulty} / 5</td>
                     <td>
                       <div className="ial-actions">{controls(question)}</div>
@@ -520,20 +560,29 @@ export default function Questions() {
           </div>
         ) : (
           <ul className="ial-list">
-            {visible.map((question) => (
+            {visible.map((question, index) => (
               <Row
                 icon="questions"
                 key={question.id}
-                title={question.title}
+                title={
+                  <>
+                    {isMobile && (
+                      <span className="ial-question-index" aria-hidden="true">
+                        {String(offset + index + 1).padStart(2, "0")}
+                      </span>
+                    )}
+                    {questionCaption(question.title)}
+                  </>
+                }
                 subtitle={[
-                  question.topic,
-                  question.qtype ? humanizeInternalEnum(question.qtype, false) : "",
+                  practiceTopic(question),
+                  question.qtype ? formatLabel(canonicalFormat(question.qtype), copy) : "",
                   bankSourcePresentation({ ...question, company: question.company ?? "" }).company,
-                  ...(question.tags ?? []),
+                  ...(question.tags ?? []).filter((tag) => !systemTag(question, tag)),
                 ]
                   .filter(Boolean)
                   .join(" · ")}
-                status={`${question.difficulty} / 5`}
+                status={<span aria-label={`难度 ${question.difficulty} 级`}>L{question.difficulty}</span>}
               >
                 {controls(question)}
               </Row>
@@ -541,16 +590,16 @@ export default function Questions() {
           </ul>
         )}
         {selected && expanded?.kind === "reference" && (
-          <section className="ial-open" ref={reveal} aria-label={selected.title}>
+          <section className="ial-open" ref={reveal} aria-label={questionCaption(selected.title)}>
             <div className="ial-toolbar">
-              <h3>{selected.title}</h3>
-              <button className="ial-button" onClick={() => setExpanded(undefined)}>
+              <h3>{questionCaption(selected.title)}</h3>
+              <button className="ial-button" onClick={closeDetail}>
                 关闭讲解
               </button>
             </div>
             <QuestionReference key={selected.id} question={selected} />
             <div className="ial-actions">
-              <ButtonLink to={examLink(selected.topic)}>练习这个知识点</ButtonLink>
+              <ButtonLink to={examLink(practiceTopic(selected))}>练习这个知识点</ButtonLink>
               {!selected.review_only && (
                 <ButtonLink to={`/library/podcasts?questions=${selected.id}`}>制作播客</ButtonLink>
               )}
@@ -562,10 +611,10 @@ export default function Questions() {
             key={selected.id}
             question={selected}
             onSaved={() => {
-              setExpanded(undefined);
+              closeDetail();
               source.reload();
             }}
-            onCancel={() => setExpanded(undefined)}
+            onCancel={closeDetail}
           />
         )}
         <div className="ial-footer">
@@ -583,7 +632,7 @@ export default function Questions() {
             </button>
           )}
           <ButtonLink to="/library/notes?import=1">导入题目</ButtonLink>
-          {(query || topic || difficulty || scope !== "all") && (
+          {(query || topic || difficulty || scope !== "all" || sort !== "default") && (
             <button
               className="ial-button"
               onClick={() => {
@@ -591,6 +640,7 @@ export default function Questions() {
                 setTopic("");
                 setDifficulty("");
                 setScope("all");
+                setSort("default");
                 setOffset(0);
                 setExpanded(undefined);
                 setSelection(undefined);
@@ -682,7 +732,7 @@ export default function Questions() {
                 className="ial-button ial-primary"
                 onClick={() => setMobileFilterOpen(false)}
               >
-                {`查看 ${rows.length} 道匹配题目`}
+                {count == null ? "查看结果" : `查看 ${count} 道匹配题目${countScope}`}
               </button>
             </div>
           }
@@ -692,6 +742,7 @@ export default function Questions() {
             <div className="cp-m-filter-pills">
               <button
                 type="button"
+                aria-pressed={topic === ""}
                 className={`cp-m-preset-pill${topic === "" ? " is-active" : ""}`}
                 onClick={() => {
                   setTopic("");
@@ -709,13 +760,14 @@ export default function Questions() {
                 <button
                   key={value}
                   type="button"
+                  aria-pressed={topic === value}
                   className={`cp-m-preset-pill${topic === value ? " is-active" : ""}`}
                   onClick={() => {
                     setTopic(value);
                     setOffset(0);
                   }}
                 >
-                  {value}
+                  {topicLabels.get(value) ?? value}
                 </button>
               ))}
             </div>
@@ -726,6 +778,7 @@ export default function Questions() {
             <div className="cp-m-filter-pills">
               <button
                 type="button"
+                aria-pressed={difficulty === ""}
                 className={`cp-m-preset-pill${difficulty === "" ? " is-active" : ""}`}
                 onClick={() => {
                   setDifficulty("");
@@ -738,6 +791,7 @@ export default function Questions() {
                 <button
                   key={value}
                   type="button"
+                  aria-pressed={difficulty === String(value)}
                   className={`cp-m-preset-pill cp-tabular${difficulty === String(value) ? " is-active" : ""}`}
                   onClick={() => {
                     setDifficulty(String(value));
@@ -763,6 +817,7 @@ export default function Questions() {
                 <button
                   key={opt.id}
                   type="button"
+                  aria-pressed={sort === opt.id}
                   className={`cp-m-preset-pill${sort === opt.id ? " is-active" : ""}`}
                   onClick={() => {
                     setSort(opt.id);

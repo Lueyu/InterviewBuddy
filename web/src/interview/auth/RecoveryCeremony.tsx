@@ -156,7 +156,7 @@ export default function RecoveryCeremony({
       >
         {isPasswordReset
           ? text('进入工作台 →', 'Enter workbench →')
-          : text('继续 · 进入 60 秒就绪向导 →', 'Continue to 60s setup wizard →')}
+          : text('继续 · 进入新手向导 →', 'Continue to setup →')}
       </button>
     </section>
   );

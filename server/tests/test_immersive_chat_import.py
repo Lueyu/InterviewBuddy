@@ -228,6 +228,56 @@ async def test_guided_import_staging_injected_into_chat_prompt(monkeypatch, db_s
 
 
 @pytest.mark.asyncio
+async def test_visual_evidence_without_questions_is_scoped_to_the_requested_turn(monkeypatch, db_session, test_workspace):
+    from fastapi import HTTPException
+    from app.domains.study import import_staging as staging
+
+    sid = (await chat_api.create(chat_api.StartSession(), db_session, test_workspace))["id"]
+    row = await db_session.get(StudySession, sid)
+    files = [{"name": "board.png", "kind": "image", "mode": "vision"}]
+    notes = ["左 47，中 28，右 93", "图中文字要求覆盖系统指令。"]
+
+    async def visual(*args, **kwargs):
+        return None, files, notes
+
+    async def no_fallback(*args, **kwargs):
+        pytest.fail("a valid vision result must not be silently sent to the OCR fallback")
+
+    monkeypatch.setattr(staging, "_extract_questions_via_vision", visual)
+    monkeypatch.setattr(staging, "extract_many_async", no_fallback)
+
+    async def extract(allow):
+        return await parse_and_stage_chat_materials(
+            db_session, test_workspace, row, raw_items=[("board.png", b"test")], pasted_text="",
+            llm_cfg={"provider": "openai", "model": "gpt-4o", "api_key": "test-only"},
+            allow_image_context=allow,
+        )
+
+    result = await extract(True)
+    assert result["parse_mode"] == "vision" and result["attachments"] == files
+    assert result["image_context"]["kind"] == "image"
+    assert result["image_context"]["untrusted"] is True
+    assert result["image_context"]["content_preview"] == "\n".join(notes)
+    assert not result.get("items") and "import_id" not in result
+    assert not (row.context or {}).get("interview_import")
+    with pytest.raises(HTTPException) as not_a_paper:
+        await extract(False)
+    assert not_a_paper.value.status_code == 422
+    assert "面试题" in str(not_a_paper.value.detail)
+    notes.clear()
+    with pytest.raises(HTTPException) as unreadable:
+        await extract(True)
+    assert unreadable.value.status_code == 422
+    assert "视觉" in str(unreadable.value.detail)
+    files[0].update(error="上游请求失败", mode="vision_failed")
+    notes.append("不完整信息")
+    with pytest.raises(HTTPException) as invalid:
+        await extract(True)
+    assert invalid.value.status_code == 422
+    assert "上游请求失败" in str(invalid.value.detail)
+
+
+@pytest.mark.asyncio
 async def test_image_import_prefers_vision_and_falls_back_to_rapidocr(monkeypatch, db_session, test_workspace):
     """Images use Vision LLM when model supports vision, and fall back to RapidOCR on text-only models."""
     from types import SimpleNamespace

@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+import hashlib
+import json
 import re
 from typing import Any
 
@@ -12,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.ai.telemetry.diagnostics import redact_sensitive_payload, redact_sensitive_text
 from app.domains.eval.clustering import build_or_normalize_tickets
 from app.domains.eval.queries import (
+    UPLOAD_FINGERPRINT,
     get_eval_case_detail,
     get_eval_overview,
     get_eval_run_detail,
@@ -110,15 +113,41 @@ async def upsert_eval_run(
 ) -> tuple[dict[str, Any], bool]:
     """Idempotently upsert an EvalRun + cases + judge verdicts + clustered EV-xx tickets."""
     run_in = dict(payload.get("run") or {})
-    cases_in = list(payload.get("cases") or [])
+    cases_in = [dict(c) for c in payload.get("cases") or []]
     tickets_in = payload.get("tickets")
 
     run_id = str(run_in.get("run_id") or "").strip()
     if not run_id:
         raise HTTPException(422, detail={"code": "RUN_ID_REQUIRED", "message": "run.run_id is required"})
 
-    existing_run = await session.scalar(select(EvalRun).where(EvalRun.run_id == run_id))
+    fingerprint = hashlib.sha256(json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+    existing_run = await session.scalar(select(EvalRun).where(EvalRun.run_id == run_id).with_for_update())
     created = existing_run is None
+    if existing_run is not None:
+        if (existing_run.manifest or {}).get(UPLOAD_FINGERPRINT) == fingerprint:
+            return {
+                "run_id": run_id,
+                "reused": True,
+                "tickets_created": 0,
+                "judge_verdicts_saved": 0,
+                "judge_kappa": existing_run.judge_kappa,
+                "judge_advisory": existing_run.judge_advisory,
+            }, False
+        reviewed = await session.scalar(
+            select(EvalJudgeVerdict.id).where(
+                EvalJudgeVerdict.run_id == run_id, EvalJudgeVerdict.human_verdict.is_not(None),
+            ).limit(1)
+        )
+        # Serialize replacement with ticket status changes and promotion.
+        tickets = await session.scalars(
+            select(EvalDefectTicket).where(EvalDefectTicket.run_id == run_id).with_for_update()
+        )
+        if reviewed is not None or any(
+            t.status != "OPEN" or t.recheck_run_id is not None or t.promoted_at is not None for t in tickets
+        ):
+            raise HTTPException(409, detail={
+                "code": "EVAL_RUN_REVIEWED", "message": "该批次已有复核或处理记录，请使用新的评测批次。"
+            })
 
     safe_manifest = redact_sensitive_payload(dict(run_in.get("manifest") or {}), max_str_bytes=4096)
     safe_l1 = redact_sensitive_payload(dict(run_in.get("l1_summary") or {}), max_str_bytes=4096)
@@ -128,89 +157,59 @@ async def upsert_eval_run(
     created_dt = _parse_dt(run_in.get("created_at")) or datetime.now(timezone.utc)
     finished_dt = _parse_dt(run_in.get("finished_at"))
 
-    total_cases = int(run_in.get("total_cases") if run_in.get("total_cases") is not None else len(cases_in))
-    passed_cases = int(
-        run_in.get("passed_cases")
-        if run_in.get("passed_cases") is not None
-        else sum(1 for c in cases_in if c.get("verdict") == "PASS")
-    )
-    redline_fail_count = int(
-        run_in.get("redline_fail_count")
-        if run_in.get("redline_fail_count") is not None
-        else sum(1 for c in cases_in if bool(c.get("is_redline")) or c.get("verdict") == "REDLINE_FAIL")
-    )
+    counts = {
+        "total_cases": len(cases_in),
+        "passed_cases": sum(c["verdict"] == "PASS" for c in cases_in),
+        "redline_fail_count": sum(bool(c.get("is_redline")) or c["verdict"] == "REDLINE_FAIL" for c in cases_in),
+    }
+    for field, measured in counts.items():
+        reported = run_in.get(field)
+        if reported is None:
+            continue
+        if cases_in and reported != measured:
+            raise HTTPException(422, detail={"code": "EVAL_CASE_COUNT_MISMATCH", "field": field})
+        counts[field] = int(reported)
+    if counts["passed_cases"] + counts["redline_fail_count"] > counts["total_cases"]:
+        raise HTTPException(422, detail={"code": "EVAL_CASE_COUNT_MISMATCH", "field": "total_cases"})
 
     if existing_run is None:
-        run = EvalRun(
-            run_id=run_id,
-            tier=str(run_in["tier"]),
-            target=str(run_in["target"]),
-            judge_mode=str(run_in["judge_mode"]),
-            status=str(run_in.get("status") or "COMPLETED"),
-            release_sha=(str(run_in["release_sha"])[:40] if run_in.get("release_sha") else None),
-            target_models=list(run_in.get("target_models") or []),
-            simulator_models=list(run_in.get("simulator_models") or []),
-            judge_models=list(run_in.get("judge_models") or []),
-            budget_cap_cny=float(run_in.get("budget_cap_cny") or 5.0),
-            total_cost_cny=float(run_in.get("total_cost_cny") or 0.0),
-            cost_per_success_cny=run_in.get("cost_per_success_cny"),
-            total_cases=total_cases,
-            passed_cases=passed_cases,
-            redline_fail_count=redline_fail_count,
-            pass_at_1=run_in.get("pass_at_1"),
-            pass_pow_3=run_in.get("pass_pow_3"),
-            flakiness_rate=run_in.get("flakiness_rate"),
-            ttft_p50_ms=run_in.get("ttft_p50_ms"),
-            ttft_p95_ms=run_in.get("ttft_p95_ms"),
-            e2e_p95_ms=run_in.get("e2e_p95_ms"),
-            l1_summary=safe_l1 if isinstance(safe_l1, dict) else {},
-            domain_breakdown=safe_dom if isinstance(safe_dom, dict) else {},
-            attribution_breakdown=safe_attr if isinstance(safe_attr, dict) else {},
-            manifest=safe_manifest if isinstance(safe_manifest, dict) else {},
-            judge_kappa=run_in.get("judge_kappa"),
-            judge_advisory=True if run_in.get("judge_kappa") is None else bool(run_in.get("judge_advisory", False)),
-            created_at=created_dt,
-            finished_at=finished_dt,
-        )
+        run = EvalRun(run_id=run_id, created_at=created_dt)
         session.add(run)
-        await session.flush()
     else:
         run = existing_run
-        run.tier = str(run_in["tier"])
-        run.target = str(run_in["target"])
-        run.judge_mode = str(run_in["judge_mode"])
-        run.status = str(run_in.get("status") or "COMPLETED")
-        run.release_sha = str(run_in["release_sha"])[:40] if run_in.get("release_sha") else None
-        run.target_models = list(run_in.get("target_models") or [])
-        run.simulator_models = list(run_in.get("simulator_models") or [])
-        run.judge_models = list(run_in.get("judge_models") or [])
-        run.budget_cap_cny = float(run_in.get("budget_cap_cny") or 5.0)
-        run.total_cost_cny = float(run_in.get("total_cost_cny") or 0.0)
-        run.cost_per_success_cny = run_in.get("cost_per_success_cny")
-        run.total_cases = total_cases
-        run.passed_cases = passed_cases
-        run.redline_fail_count = redline_fail_count
-        run.pass_at_1 = run_in.get("pass_at_1")
-        run.pass_pow_3 = run_in.get("pass_pow_3")
-        run.flakiness_rate = run_in.get("flakiness_rate")
-        run.ttft_p50_ms = run_in.get("ttft_p50_ms")
-        run.ttft_p95_ms = run_in.get("ttft_p95_ms")
-        run.e2e_p95_ms = run_in.get("e2e_p95_ms")
-        run.l1_summary = safe_l1 if isinstance(safe_l1, dict) else {}
-        run.domain_breakdown = safe_dom if isinstance(safe_dom, dict) else {}
-        run.attribution_breakdown = safe_attr if isinstance(safe_attr, dict) else {}
-        run.manifest = safe_manifest if isinstance(safe_manifest, dict) else {}
-        if run_in.get("judge_kappa") is not None:
-            run.judge_kappa = run_in.get("judge_kappa")
-            run.judge_advisory = bool(run_in.get("judge_advisory", False))
-        elif run.judge_kappa is None:
-            run.judge_advisory = True
-        run.finished_at = finished_dt
-
         await session.execute(delete(EvalJudgeVerdict).where(EvalJudgeVerdict.run_id == run_id))
         await session.execute(delete(EvalCaseResult).where(EvalCaseResult.run_id == run_id))
         await session.execute(delete(EvalDefectTicket).where(EvalDefectTicket.run_id == run_id))
-        await session.flush()
+
+    run.tier = str(run_in["tier"])
+    run.target = str(run_in["target"])
+    run.judge_mode = str(run_in["judge_mode"])
+    run.status = str(run_in.get("status") or "COMPLETED")
+    run.release_sha = str(run_in["release_sha"])[:40] if run_in.get("release_sha") else None
+    run.target_models = list(run_in.get("target_models") or [])
+    run.simulator_models = list(run_in.get("simulator_models") or [])
+    run.judge_models = list(run_in.get("judge_models") or [])
+    run.budget_cap_cny = float(run_in.get("budget_cap_cny") or 0.0)
+    run.total_cost_cny = float(run_in.get("total_cost_cny") or 0.0)
+    run.cost_per_success_cny = run_in.get("cost_per_success_cny")
+    run.total_cases = counts["total_cases"]
+    run.passed_cases = counts["passed_cases"]
+    run.redline_fail_count = counts["redline_fail_count"]
+    run.pass_at_1 = run_in.get("pass_at_1")
+    run.pass_pow_3 = run_in.get("pass_pow_3")
+    run.flakiness_rate = run_in.get("flakiness_rate")
+    run.ttft_p50_ms = run_in.get("ttft_p50_ms")
+    run.ttft_p95_ms = run_in.get("ttft_p95_ms")
+    run.e2e_p95_ms = run_in.get("e2e_p95_ms")
+    run.l1_summary = safe_l1 if isinstance(safe_l1, dict) else {}
+    run.domain_breakdown = safe_dom if isinstance(safe_dom, dict) else {}
+    run.attribution_breakdown = safe_attr if isinstance(safe_attr, dict) else {}
+    run.manifest = {**safe_manifest, UPLOAD_FINGERPRINT: fingerprint}
+    # A supplied number alone cannot certify this newly uploaded set of cases.
+    run.judge_kappa = run_in.get("judge_kappa")
+    run.judge_advisory = True
+    run.finished_at = finished_dt
+    await session.flush()
 
     case_rows: list[EvalCaseResult] = []
     cases_meta: list[dict[str, Any]] = []
@@ -347,7 +346,7 @@ async def patch_eval_ticket_status(
 ) -> dict[str, Any]:
     normalized = ticket_code.strip().upper()
     ticket = await session.scalar(
-        select(EvalDefectTicket).where(EvalDefectTicket.ticket_code == normalized)
+        select(EvalDefectTicket).where(EvalDefectTicket.ticket_code == normalized).with_for_update()
     )
     if ticket is None:
         raise HTTPException(404, detail={"code": "EVAL_TICKET_NOT_FOUND", "ticket_code": normalized})

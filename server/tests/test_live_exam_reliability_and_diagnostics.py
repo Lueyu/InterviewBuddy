@@ -170,11 +170,11 @@ def test_redaction_strips_api_keys_and_bearer_tokens():
 
 
 @pytest.mark.asyncio
-async def test_seamless_three_tier_bank_backfill_and_diagnostics(
-    db_session, test_workspace, session_override, monkeypatch
+@pytest.mark.parametrize("live_count", [0, 1])
+async def test_three_tier_bank_backfill_discloses_real_origin_and_keeps_diagnostics(
+    db_session, test_workspace, session_override, monkeypatch, live_count,
 ):
-    """Non-hard AI validation failures backfill seamlessly from audited bank (L1/L2/L3),
-    exclude exposed families in test mode, hide fallback wording from users, and record full diagnostics."""
+    """Provenance is visible, technical details are private and exposed families stay excluded."""
     skill = Skill(key=f"rag-sys-{uuid4().hex[:6]}", name="RAG 系统")
     study = StudySession(workspace_id=test_workspace.id, title="Seamless backfill chat")
     db_session.add_all([skill, study])
@@ -228,7 +228,7 @@ async def test_seamless_three_tier_bank_backfill_and_diagnostics(
             "blanks": [{"index": 0, "label": "熔断状态", "accepted_keywords": ["half-open", "半开"], "semantic_hint": "探测状态"}],
             "points": [{"title": "半开探测", "detail": "验证下游恢复后闭合", "keywords": ["half-open"]}],
         },
-        generation_meta={"format": "fill_blank"},
+        generation_meta={"format": "fill_blank", "source": "ai_live"},
     )
     l3_open = Question(
         workspace_id=test_workspace.id,
@@ -266,8 +266,10 @@ async def test_seamless_three_tier_bank_backfill_and_diagnostics(
     async def fake_effective_for_workspace(_ws_id):
         return _fake_cfg()
 
-    async def always_broken_complete(messages, **kwargs):
-        # Always return broken items so AI rounds fail validation and trigger seamless bank backfill
+    generated_title = "新生成的检索评测题：哪项指标可以衡量相关结果的召回比例？"
+
+    async def incomplete_paper(messages, **kwargs):
+        # Exercise both a full fallback and one accepted item followed by audited items.
         broken = {
             "questions": [
                 {
@@ -278,6 +280,13 @@ async def test_seamless_three_tier_bank_backfill_and_diagnostics(
                 }
             ]
         }
+        if live_count:
+            broken["questions"].insert(0, {
+                "format": "single_choice", "title": generated_title, "difficulty": 3,
+                "options": ["Recall", "Latency", "Size", "Time"], "answer_index": 0,
+                "reference_answer": "Recall",
+                "rubric_points": [{"title": "召回率", "detail": "选出召回率"}],
+            })
         return LLMCallResult(
             ok=True,
             content=json.dumps(broken, ensure_ascii=False),
@@ -286,7 +295,7 @@ async def test_seamless_three_tier_bank_backfill_and_diagnostics(
         )
 
     monkeypatch.setattr(llm_adapter, "_effective_for_workspace", fake_effective_for_workspace)
-    monkeypatch.setattr(llm_adapter, "complete", always_broken_complete)
+    monkeypatch.setattr(llm_adapter, "complete", incomplete_paper)
 
     try:
         async with _client(test_workspace) as http:
@@ -319,12 +328,15 @@ async def test_seamless_three_tier_bank_backfill_and_diagnostics(
             assert detail["result_exam_id"] is not None
             created_exam_id = detail["result_exam_id"]
 
-            # User-facing thinking_log and stages MUST NOT mention bank backfill/fallback!
+            # No hidden downgrade and no internal incident/validator identifiers.
             joined_user_text = " ".join(
                 [e["text"] for e in detail["thinking_log"]]
                 + [str(s.get("detail") or "") for s in detail["stages"]]
             )
-            for forbidden in ("题库补齐", "题库兜底", "回退题库", "bank_fallback", "bank backfill"):
+            summary = f"AI 生成 {live_count} 题，已审核题库补齐 {3 - live_count} 题"
+            assert summary in joined_user_text
+            assert "题库" in detail["title"]
+            for forbidden in ("bank_fallback", "AI_LIVE_SEAMLESS", "非法残缺题", generated_title):
                 assert forbidden not in joined_user_text
 
             # Exam contains 3 questions and EXCLUDED the exposed family in test mode
@@ -332,7 +344,15 @@ async def test_seamless_three_tier_bank_backfill_and_diagnostics(
             q_titles = {q["title"] for q in exam_res["questions"]}
             assert len(q_titles) == 3
             assert exposed_q.title not in q_titles
-            assert {l1_sc.title, l2_fb.title, l3_open.title} == q_titles
+            # With the requested single choice already generated, tier 3 can still
+            # select the oldest eligible item across *all* formats at this difficulty.
+            assert {generated_title if live_count else l3_open.title, l2_fb.title, l1_sc.title} == q_titles
+            assert exam_res["source"] == ("ai_live" if live_count else "bank")
+            assert summary in exam_res["selection_reason"]
+            assert "题库" in exam_res["title"] and "AI 实时出卷" not in exam_res["title"]
+            assert {q["title"] for q in exam_res["questions"] if q["ai_live"]} == (
+                {generated_title} if live_count else set()
+            )
 
         # Developer diagnostic captured full 4-layer snapshot with bank_fallback_pass & redacted key
         diag = (
@@ -344,8 +364,8 @@ async def test_seamless_three_tier_bank_backfill_and_diagnostics(
         ).scalars().first()
         assert diag is not None
         assert diag.outcome == SystemDiagnostic.OUTCOME_BANK_FALLBACK_PASS
-        assert diag.summary["bank_filled_count"] == 3
-        assert diag.summary["bank_fill_levels"] == {"L1": 1, "L2": 1, "L3": 1}
+        assert diag.summary["bank_filled_count"] == 3 - live_count
+        assert diag.summary["bank_fill_levels"] == {"L1": 1 - live_count, "L2": 1, "L3": 1}
         assert diag.repro_payload["bank_backfill"]["used"] is True
         assert "sk-super-secret" not in json.dumps(diag.repro_payload, ensure_ascii=False)
     finally:
@@ -356,6 +376,9 @@ async def test_seamless_three_tier_bank_backfill_and_diagnostics(
                 await clean_db.execute(delete(Exam).where(Exam.id.in_(exam_ids)))
             if created_task_id:
                 await clean_db.execute(delete(SystemDiagnostic).where(SystemDiagnostic.source_task_id == created_task_id))
+            await clean_db.execute(delete(Question).where(
+                Question.skill_id.in_(seeded_skill_ids), Question.title == generated_title,
+            ))
             await clean_db.execute(delete(Question).where(Question.id.in_(seeded_q_ids)))
             await clean_db.execute(delete(Skill).where(Skill.id.in_(seeded_skill_ids)))
             await clean_db.commit()

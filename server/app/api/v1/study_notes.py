@@ -97,7 +97,7 @@ async def retry_job(job_id: int, ws=Depends(get_workspace), db=Depends(get_sessi
     if job.status == "FAILED" or expired(job):
         job.generation += 1
         job.status, job.error, job.lease_until = "QUEUED", None, None
-        await db.commit()
+        await service.dispatch(db, job)
     return job_view(job)
 
 

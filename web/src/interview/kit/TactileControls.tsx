@@ -121,12 +121,13 @@ export function TactileButton({
 
 type HardwareToggleProps = {
   checked: boolean;
-  onChange: (checked: boolean) => void;
   label: string;
-  disabled?: boolean;
   id?: string;
   tactile?: boolean;
-};
+} & (
+  | { disabled: true; onChange?: never }
+  | { disabled?: boolean; onChange: (checked: boolean) => void }
+);
 
 /** Machined toggle switch with LED phosphor glow, spring thumb recoil, and mechanical click feedback. */
 export function HardwareToggle({
@@ -156,7 +157,7 @@ export function HardwareToggle({
       disabled={disabled}
       className={`cp-hw-toggle${checked ? " is-on" : ""}${flipping ? " is-flipping" : ""}`}
       onClick={() => {
-        if (!disabled) {
+        if (!disabled && onChange) {
           const next = !checked;
           if (tactile) {
             triggerTactile(next ? "toggle-on" : "toggle-off");

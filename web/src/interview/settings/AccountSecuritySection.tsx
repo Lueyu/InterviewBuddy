@@ -1,9 +1,9 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { authApi, type DeveloperTokenItem } from "../../api/auth";
-import { getWorkspace } from "../../api/client";
 import { beginCookieWorkspace } from "../../api/localTransport";
 import { useWorkspaceSession } from "../../components/WorkspaceLogin";
 import { useLocale } from "../../i18n";
+import { evaluatePasswordStrength } from "../auth/passwordStrength";
 import { Icon } from "../kit/Icon";
 import { useOnboarding } from "../onboarding/OnboardingContext";
 
@@ -28,8 +28,8 @@ export function OnboardingReplayCard() {
           </div>
           <p>
             {text(
-              "随时重新体验 60 秒引导向导或 5 步聚光灯交互导览。",
-              "Replay the 60-second setup wizard or the 5-step interactive spotlight tour anytime.",
+              "重新设置岗位和练习方向，或查看界面导览。",
+              "Update your role and practice topics or replay the product tour.",
             )}
           </p>
         </div>
@@ -41,7 +41,7 @@ export function OnboardingReplayCard() {
           onClick={() => void replayWizard()}
         >
           <Icon name="sparkles" size={14} />
-          <span>{text("重新体验 60 秒就绪向导", "Replay 60s setup wizard")}</span>
+          <span>{text("重新打开新手向导", "Replay setup wizard")}</span>
         </button>
         <button
           type="button"
@@ -63,23 +63,78 @@ export function DeveloperTokensCard() {
 
   const [devTokens, setDevTokens] = useState<DeveloperTokenItem[]>([]);
   const [devNote, setDevNote] = useState("");
-  const [devDays, setDevDays] = useState(90);
-  const [newlyMintedToken, setNewlyMintedToken] = useState<string | null>(null);
-  const [devBusy, setDevBusy] = useState(false);
+  const [devDays, setDevDays] = useState("90");
+  const [minted, setMinted] = useState<{ id: number; token: string } | null>(null);
+  const [busy, setBusy] = useState<"load" | "issue" | number | null>("load");
+  const [failure, setFailure] = useState<"load" | "issue" | "revoke" | null>(null);
 
   useEffect(() => {
     if (!isOwner) return;
     let active = true;
-    void authApi
-      .listDeveloperTokens()
-      .then((res) => {
-        if (active) setDevTokens(Array.isArray(res?.items) ? res.items : []);
-      })
-      .catch(() => undefined);
+    void authApi.listDeveloperTokens().then(
+      ({ items }) => {
+        if (active) {
+          setDevTokens(items);
+          setBusy(null);
+        }
+      },
+      () => {
+        if (active) {
+          setFailure("load");
+          setBusy(null);
+        }
+      },
+    );
     return () => {
       active = false;
     };
   }, [isOwner]);
+
+  async function issue(e: FormEvent) {
+    e.preventDefault();
+    if (busy !== null) return;
+    setBusy("issue");
+    setFailure(null);
+    try {
+      const { token, ...item } = await authApi.issueDeveloperToken({
+        note: devNote.trim(),
+        days: Number(devDays),
+      });
+      if (!token) {
+        setFailure("issue");
+        return;
+      }
+      setMinted({ id: item.id, token });
+      setDevTokens((rows) => [item, ...rows]);
+      setDevNote("");
+    } catch {
+      setFailure("issue");
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function revoke(id: number) {
+    if (busy !== null) return;
+    setBusy(id);
+    setFailure(null);
+    try {
+      const result = await authApi.revokeDeveloperToken(id);
+      setDevTokens((rows) => rows.map((row) => row.id === id ? { ...row, ...result } : row));
+      setMinted((value) => value?.id === id ? null : value);
+    } catch {
+      setFailure("revoke");
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  function statusLabel(status: string) {
+    if (status === "ACTIVE") return text("有效", "Active");
+    if (status === "REVOKED") return text("已吊销", "Revoked");
+    if (status === "EXPIRED") return text("已过期", "Expired");
+    return text("状态未知", "Unknown");
+  }
 
   if (!isOwner) return null;
 
@@ -97,44 +152,27 @@ export function DeveloperTokensCard() {
           <div className="ia-settings-card-title-row">
             <h2>
               {text(
-                "开发者授权令牌签发与吊销（Owner 专属）",
-                "Developer Access Tokens (Owner Only)",
+                "开发者令牌",
+                "Developer access tokens",
               )}
             </h2>
           </div>
           <p>
             {text(
-              "签发高熵令牌 (cp_dev_live_...) 供开发者账号注册与登录以解锁知识库工程透视台。吊销后对应开发者会话立即失效。",
-              "Issue high-entropy tokens (cp_dev_live_...) for Developer accounts. Revoking immediately invalidates bound sessions.",
+              "仅管理员可签发。开发者注册和登录时需要令牌，吊销后对应会话立即失效。",
+              "Only owners can issue tokens for developer sign-up and login. Revoking immediately invalidates bound sessions.",
             )}
           </p>
         </div>
       </header>
 
-      <form
-        className="cp-auth-form cp-sec-dev-form"
-        onSubmit={async (e) => {
-          e.preventDefault();
-          if (devBusy) return;
-          setDevBusy(true);
-          try {
-            const created = await authApi.issueDeveloperToken({
-              note: devNote.trim(),
-              days: devDays,
-            });
-            setNewlyMintedToken(created.token || null);
-            setDevNote("");
-            const refreshed = await authApi.listDeveloperTokens();
-            setDevTokens(Array.isArray(refreshed?.items) ? refreshed.items : []);
-          } finally {
-            setDevBusy(false);
-          }
-        }}
-      >
+      <form className="cp-auth-form cp-sec-dev-form" onSubmit={issue}>
         <div className="cp-sec-dev-grid">
           <input
             type="text"
             className="cp-auth-input"
+            maxLength={200}
+            aria-label={text("令牌备注", "Token note")}
             value={devNote}
             onChange={(e) => setDevNote(e.target.value)}
             placeholder={text(
@@ -147,17 +185,27 @@ export function DeveloperTokensCard() {
             min={1}
             max={365}
             className="cp-auth-input is-mono"
+            required
             value={devDays}
-            onChange={(e) => setDevDays(Number(e.target.value) || 90)}
+            onChange={(e) => setDevDays(e.target.value)}
             aria-label={text("有效天数", "Valid days")}
           />
-          <button type="submit" className="cp-auth-secondary-btn" disabled={devBusy}>
-            {devBusy ? text("签发中…", "Issuing…") : text("+ 签发令牌", "+ Issue token")}
+          <button type="submit" className="cp-auth-secondary-btn" disabled={busy !== null || failure === "load"}>
+            {busy === "issue" ? text("签发中…", "Issuing…") : text("+ 签发令牌", "+ Issue token")}
           </button>
         </div>
       </form>
 
-      {newlyMintedToken && (
+      {failure && (
+        <div className="cp-auth-alert" role="alert">
+          {failure === "load"
+            ? text("令牌列表加载失败，请刷新页面。", "Could not load tokens. Reload the page.")
+            : failure === "issue"
+              ? text("未能确认签发，请先刷新核对令牌列表。", "Issuance unconfirmed. Reload and check the list first.")
+              : text("未能确认吊销，请刷新核对状态。", "Revocation unconfirmed. Reload to check the status.")}
+        </div>
+      )}
+      {minted && (
         <div className="cp-ob-prefill-banner cp-sec-mint-banner" role="status">
           <div>
             <strong>
@@ -166,7 +214,7 @@ export function DeveloperTokensCard() {
                 "New token issued (shown once): ",
               )}
             </strong>
-            <code className="cp-sec-mint-code">{newlyMintedToken}</code>
+            <code className="cp-sec-mint-code">{minted.token}</code>
           </div>
         </div>
       )}
@@ -181,19 +229,16 @@ export function DeveloperTokensCard() {
                   {tok.bound_username ? `@${tok.bound_username}` : text("未绑定", "Unbound")}
                 </span>
                 {tok.note && <span className="cp-sec-token-note">· {tok.note}</span>}
-                <span className="ia-inspector-chip">{tok.status}</span>
+                <span className="ia-inspector-chip">{statusLabel(tok.status)}</span>
               </div>
               {tok.status === "ACTIVE" && (
                 <button
                   type="button"
                   className="cp-auth-secondary-btn"
-                  onClick={async () => {
-                    await authApi.revokeDeveloperToken(tok.id);
-                    const refreshed = await authApi.listDeveloperTokens();
-                    setDevTokens(Array.isArray(refreshed?.items) ? refreshed.items : []);
-                  }}
+                  disabled={busy !== null}
+                  onClick={() => revoke(tok.id)}
                 >
-                  {text("吊销", "Revoke")}
+                  {busy === tok.id ? text("吊销中…", "Revoking…") : text("吊销", "Revoke")}
                 </button>
               )}
             </div>
@@ -217,14 +262,16 @@ export default function AccountSecuritySection({
     account,
     isOwner,
     accountTier,
-    activeWorkspace,
     authMethod,
     canSignOut,
     signOut,
     refreshSession,
   } = useWorkspaceSession();
   const effectiveTier = accountTier ?? account?.account_tier ?? "standard";
-  const currentWorkspace = activeWorkspace || getWorkspace();
+  const methodLabel = authMethod === "password" ? text("密码", "Password")
+    : authMethod === "pat" ? text("个人令牌", "Personal token")
+    : authMethod === "oauth" ? text("第三方授权", "OAuth")
+    : text("其他", "Other");
 
   // Explicit Owner claim state
   const [claimToken, setClaimToken] = useState("");
@@ -240,6 +287,11 @@ export default function AccountSecuritySection({
   async function handleChangePassword(e: FormEvent) {
     e.preventDefault();
     if (pwBusy) return;
+    const strength = evaluatePasswordStrength(newPassword, account?.username);
+    if (strength.tier < 2) {
+      setPwMessage({ ok: false, text: text(strength.zh, strength.en) });
+      return;
+    }
     setPwBusy(true);
     setPwMessage(null);
     try {
@@ -343,8 +395,8 @@ export default function AccountSecuritySection({
             <p>
               {account
                 ? text(
-                    `当前登录：${account.username}${account.is_owner ? "（管理员 Owner）" : ""} · 会话方式：${authMethod}`,
-                    `Signed in as ${account.username}${account.is_owner ? " (Owner)" : ""} · Method: ${authMethod}`,
+                    `当前登录：${account.username}${account.is_owner ? "（管理员 Owner）" : ""} · 会话方式：${methodLabel}`,
+                    `Signed in as ${account.username}${account.is_owner ? " (Owner)" : ""} · Method: ${methodLabel}`,
                   )
                 : text(
                     "当前为管理员 PAT 令牌会话。",
@@ -375,6 +427,7 @@ export default function AccountSecuritySection({
                 </div>
                 <input
                   id="cp-sec-cur-pw"
+                  autoComplete="current-password"
                   type="password"
                   required
                   className="cp-auth-input"
@@ -388,14 +441,15 @@ export default function AccountSecuritySection({
                 <label htmlFor="cp-sec-new-pw">
                   {account.has_password
                     ? text(
-                        "新密码（≥8 位，修改后注销其他设备并可同步恢复码）",
-                        "New password (8+ chars, signs out other devices)",
+                        "新密码（8–128 个字符，修改后注销其他设备）",
+                        "New password (8–128 characters, signs out other devices)",
                       )
-                    : text("补设登录密码（≥8 位，并生成恢复码）", "Set a password (8+ chars)")}
+                    : text("补设登录密码（8–128 个字符，并生成恢复码）", "Set a password (8–128 characters)")}
                 </label>
               </div>
               <input
                 id="cp-sec-new-pw"
+                autoComplete="new-password"
                 type="password"
                 required
                 className="cp-auth-input"
@@ -436,15 +490,15 @@ export default function AccountSecuritySection({
               <div className="ia-settings-card-title-row">
                 <h2>
                   {text(
-                    "实例管理员（Owner）显式认领门禁",
-                    "Explicit Instance Owner Claim Gate",
+                    "认领实例管理员（Owner）",
+                    "Claim instance ownership",
                   )}
                 </h2>
               </div>
               <p>
                 {text(
-                  "公网注册默认不自动授予管理员权限。若你是本实例部署者，请输入服务端环境变量配置的 API_TOKEN 显式认领 Owner 身份。",
-                  "Public sign-ups never auto-claim Owner rights. Enter the server API_TOKEN to explicitly claim Owner privileges and take over the personal workspace.",
+                  "仅限实例部署者。验证服务端 API_TOKEN 后将切换到管理员工作区，当前工作区的资料不会迁移，可能需要重新完成向导。",
+                  "For the instance operator only. The server API_TOKEN switches you to the owner workspace. Existing materials will not move. You may see setup again.",
                 )}
               </p>
             </div>

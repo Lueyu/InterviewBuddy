@@ -1,38 +1,25 @@
 """AI Live 单题严格 Schema + Rubric + 快照三重校验与 `Question` 实体构造器。"""
 from __future__ import annotations
-from __future__ import annotations
 
 import html
-import json
 import re
-from collections.abc import Mapping
 from dataclasses import dataclass, field
-from typing import Any, Literal
 from uuid import uuid4
 
 from fastapi import HTTPException
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
-from sqlalchemy import Text, cast, func, or_, select
-
-from app.platform.i18n.generation import with_output_language
-from app.platform.i18n.core import request_language
-from app.models import Exam, ExamQuestion, ImportSession, Question, Skill
-from app.models.question import SOURCE_GENERATED
-from app.domains.assessment.versions import BLANK_PLACEHOLDER_RE, question_snapshot
-from app.domains.bank.practice import bank_list_question_clause, is_private_library_question
-from app.domains.bank.experienced_pack import owned_question_clause
-from app.domains.learning.exposure import exposed_families
-from app.ai.llm.adapter import adapter as llm_adapter
-from app.ai.llm.adapter import prompt_messages
-from app.ai.llm.billing import BillingScope
+from pydantic import ValidationError
 
 from app.domains.assessment.exams.normalizer import normalize_live_question_item
 from app.domains.assessment.exams.schemas import (
-    CASE_PROPOSAL_TAGS,
-    CODE_TAGS,
     InterviewExamConfig,
     LiveExamQuestionSchema,
+    QuestionFormat,
 )
+from app.domains.assessment.versions import BLANK_PLACEHOLDER_RE, question_snapshot
+from app.models import Question, Skill
+from app.models.question import SOURCE_GENERATED
+from app.models.workspace_skill import WorkspaceSkill
+
 
 @dataclass(frozen=True)
 class LiveValidationOutcome:
@@ -42,21 +29,16 @@ class LiveValidationOutcome:
     repairs_applied: list[str] = field(default_factory=list)
 
 
-async def _resolve_live_skill(session, topic: str) -> Skill | None:
-    clean = topic.strip()
-    if clean:
-        matched = await session.scalar(
-            select(Skill).where(
-                or_(
-                    Skill.key == clean.lower(),
-                    Skill.name.icontains(clean, autoescape=True),
-                    Skill.key.icontains(clean.lower(), autoescape=True),
-                )
-            ).order_by(Skill.id).limit(1)
-        )
-        if matched is not None:
-            return matched
-    return await session.scalar(select(Skill).order_by(Skill.id).limit(1))
+def _resolve_live_skill(skills: list[WorkspaceSkill], topic: str) -> Skill | None:
+    """Only attribute a timed paper to one unambiguous workspace skill."""
+    clean = topic.strip().casefold()
+    if not clean:
+        return None
+    exact = [row for row in skills if clean in (row.key.casefold(), row.name.casefold())]
+    if exact:
+        return exact[0].skill if len(exact) == 1 else None
+    matches = [row for row in skills if clean in row.name.casefold()]
+    return matches[0].skill if len(clean) >= 2 and len(matches) == 1 else None
 
 
 def _build_question_from_live_item(

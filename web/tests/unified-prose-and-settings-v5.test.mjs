@@ -369,6 +369,8 @@ test("InterviewSettings v5 renders 4-tab left secondary navigation synced to ?ta
     const modelsText = textContent(view.toJSON());
     assert.match(modelsText, /30 秒配好你的 AI 模型/);
     assert.match(modelsText, /本机守护进程 Keychain/);
+    assert.match(modelsText, /浏览器保存的密钥会随相关请求发给应用后端/);
+    assert.doesNotMatch(modelsText, /零计费门槛|密钥仅留在你的本机/);
     assert.match(modelsText, /语音模型/);
     assert.equal(/每日预算|日预算|元\/百万/.test(modelsText), false);
 
@@ -438,6 +440,24 @@ test("InterviewSettings v5 renders 4-tab left secondary navigation synced to ?ta
   } finally {
     if (view) await act(async () => view.unmount());
     router.dispose();
+    env.cleanup();
+  }
+});
+
+test("short chat answers retain line breaks while Markdown hard breaks stay single", async () => {
+  const css = await readFile(new URL("../src/interview/chat/chat.css", import.meta.url), "utf8");
+  assert.match(css, /\.ia-chat-prose \.cp-prose p:not\(:has\(br\)\)\s*{\s*white-space:\s*pre-line;/);
+  const env = setupBrowserEnv();
+  let view;
+  try {
+    await act(async () => {
+      view = create(h(UnifiedProse, { text: "海棠\n商户号与退款单号\n\n上行  \n下行" }));
+    });
+    const paragraphs = view.root.findAllByType("p");
+    assert.deepEqual(paragraphs[0].children, ["海棠\n商户号与退款单号"]);
+    assert.equal(paragraphs[1].findAllByType("br").length, 1);
+  } finally {
+    if (view) await act(async () => view.unmount());
     env.cleanup();
   }
 });

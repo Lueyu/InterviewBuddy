@@ -28,6 +28,7 @@ from app.ai.harness.loop.budget_guard import (
     check_before_action,
     check_non_visual_dispatch_gates,
     execute_guarded_tool_call,
+    source_read_scope,
     sync_ctx_after_step,
 )
 from app.ai.harness.loop.trajectory import TrajectoryCapture, build_tool_observation_entry
@@ -116,6 +117,7 @@ async def run_bounded_react_loop(
     tool_name_counts: dict[str, int] = {}
     visual_schema_errors_by_tool: dict[str, int] = {}
     visual_round_prose_parts: list[str] = []
+    recent_reads: set[int] = set()
     readonly_violation_seen = False
     stop_reason = "completed"
 
@@ -147,7 +149,15 @@ async def run_bounded_react_loop(
         round_recoverable_visual_retry = False
         abort_reason: str | None = None
 
+        # Never cache authorization across batches, turns or users.
+        denied_sources: set[tuple[int | None, str]] = set()
         only_visual_calls = all(tc.name.startswith("render_") for tc in current_result.tool_calls)
+        # Rendering and looking up tool schemas add no evidence. Keep the last
+        # bounded batch of successful reads until a new substantive operation.
+        if any(not tc.name.startswith("render_") and tc.name != "describe_capabilities"
+               for tc in current_result.tool_calls):
+            recent_reads.clear()
+        read_chars_left = PER_TOOL_OUTPUT_BUDGET.max_chars
         for tc in current_result.tool_calls:
             if abort_reason is not None:
                 append_unexecuted_gate_observation(
@@ -289,7 +299,9 @@ async def run_bounded_react_loop(
                     )
                 continue
 
+            scope = source_read_scope(ctx, tc_sig) if len(current_result.tool_calls) > 1 else None
             gate_hit = check_non_visual_dispatch_gates(
+                source_denied=scope is not None and scope in denied_sources,
                 ctx=ctx, tc_id=tc.id, tc_name=tc.name, tc_arguments=tc.arguments, tc_sig=tc_sig,
                 seen_tool_signatures=seen_tool_signatures, non_visual_tool_calls_executed=non_visual_tool_calls_executed,
                 tool_name_counts=tool_name_counts, readonly_violation_seen=readonly_violation_seen,
@@ -346,11 +358,23 @@ async def run_bounded_react_loop(
                     rem_wall=rem_wall,
                     wall_deadline=wall_deadline,
                 )
+            if scope is not None and step_rec.error_code == "SOURCE_DISCLOSURE_NOT_AUTHORIZED":
+                denied_sources.add(scope)
             if wall_expired:
                 abort_reason = "wall_time_exhausted"
                 stop_reason = "wall_time_exhausted"
             total_tokens += max(0, int(active_tb.used_tokens) - tokens_before)
             non_visual_tool_calls_executed += max(0, int(active_tb.used_tool_calls) - calls_before)
+            content = wire_msg.get("content")
+            if (
+                tc.name != "describe_capabilities"
+                and step_rec.side_effect_level == "READ_ONLY" and step_rec.status == "ok"
+                and not step_rec.error_code and isinstance(content, str)
+                and masker.fold_threshold_chars < len(content) <= read_chars_left
+            ):
+                # Provider call IDs may be reused, so never pin by ID.
+                recent_reads.add(len(working_messages) + len(tool_wire_msgs))
+                read_chars_left -= len(content)
             tool_wire_msgs.append(wire_msg)
             steps.append(step_rec)
             step_observations.append(
@@ -374,8 +398,10 @@ async def run_bounded_react_loop(
             if step_rec.project_import is not None:
                 project_import_payload = step_rec.project_import
             ctx = sync_ctx_after_step(ctx, step_rec)
-            if step_rec.config_cards:
-                config_cards.extend(step_rec.config_cards)
+            for card in step_rec.config_cards:
+                if card.get("reason_code") == "SOURCE_DISCLOSURE_NOT_AUTHORIZED" and card in config_cards:
+                    continue
+                config_cards.append(card)
             if step_rec.client_effects:
                 client_effects.extend(step_rec.client_effects)
             if step_rec.error_code in ("SESSION_READONLY", "SESSION_READONLY_LOCKED"):
@@ -430,7 +456,7 @@ async def run_bounded_react_loop(
         if (only_visual_calls or round_recoverable_visual_retry) and clean_assistant_content.strip():
             visual_round_prose_parts.append(clean_assistant_content.strip())
 
-        masked_for_llm = masker.mask_messages(working_messages)
+        masked_for_llm = masker.mask_messages(working_messages, keep_indices=recent_reads)
         # Normal multi-round ReAct (including only_visual_calls) keeps tool_choice="auto"
         # so Prefix KV-Cache stays hot; only hard budget exhaustion forces tool_choice="none".
         next_tool_choice: str | None = (
@@ -489,6 +515,11 @@ async def run_bounded_react_loop(
         trajectory_capture.stop_reason = stop_reason
         trajectory_capture.final_text = final_text
         trajectory_capture.total_tokens = total_tokens
+
+    # A recovery link must not take the user away from the failure explanation.
+    # The navigation card is still actionable. Keep any other successful effects.
+    if any(step.status == "error" for step in steps):
+        client_effects = [effect for effect in client_effects if effect.get("type") != "navigate"]
 
     return BoundedReActOutcome(
         final_result=current_result,

@@ -248,7 +248,7 @@ export function runWave5WorkspaceSuite({ test, assert }: TestHarness): void {
                   byok_sync_consented: true,
                   online: true,
                   transport: "wss",
-                  rtt_ms: 18,
+                  rtt_ms: 23,
                   policy_mode: "workspace",
                   authorized_roots: ["D:/agent-interview"],
                   plugins_count: 2,
@@ -318,8 +318,9 @@ export function runWave5WorkspaceSuite({ test, assert }: TestHarness): void {
           });
           await flushMicrotasks();
           const drawer = renderer!.root.findByProps({ "data-testid": "edge-pairing-drawer" });
-          assert.match(collectText(drawer), /18ms/);
-          assert.match(collectText(drawer), /Workspace 档/);
+          assert.match(collectText(drawer), /在线 · 23ms/);
+          assert.match(collectText(drawer), /已授权项目内免问/);
+          assert.doesNotMatch(collectText(drawer), /18ms|Workspace 档|policy_mode/);
         } finally {
           if (renderer) await act(async () => renderer!.unmount());
         }
@@ -402,9 +403,10 @@ export function runWave5WorkspaceSuite({ test, assert }: TestHarness): void {
   });
 
   test("2. Edge Pairing Drawer & DevicesPanel render pure Windows PowerShell 5.1 (0 && tokens) & POSIX commands instead of broken pip install", async () => {
+    const consents: unknown[] = [];
     await withMockWorkspaceEnv(
       {
-        handleApi: ({ method, path }) => {
+        handleApi: ({ method, path, body }) => {
           if (method === "GET" && path.endsWith("/devices")) {
             return { items: [], total_count: 0, online_count: 0, queued_tasks_count: 0 };
           }
@@ -412,10 +414,11 @@ export function runWave5WorkspaceSuite({ test, assert }: TestHarness): void {
             return { items: [], total_count: 0 };
           }
           if (method === "POST" && path.endsWith("/devices/pair/start")) {
+            consents.push(body?.byok_sync_consented);
             return {
               pairing_code: "942817",
               expires_in_seconds: 600,
-              byok_sync_consented: true,
+              byok_sync_consented: false,
               server_url: "https://interview-buddy.com",
               cli_command: "interviewbuddy pair 942817 --server https://interview-buddy.com",
               cli_command_powershell:
@@ -483,6 +486,8 @@ export function runWave5WorkspaceSuite({ test, assert }: TestHarness): void {
           const panelText = collectText(panelView!.toJSON());
           assert.doesNotMatch(panelText, /pip install interviewbuddy-cli/);
           assert.match(panelText, /942817/);
+          assert.equal(consents.length, 2);
+          for (const consent of consents) assert.equal(consent, false, "Pairing alone never grants access to model keys");
         } finally {
           if (capsuleView) await act(async () => capsuleView!.unmount());
           if (panelView) await act(async () => panelView!.unmount());
@@ -670,6 +675,17 @@ export function runWave5WorkspaceSuite({ test, assert }: TestHarness): void {
           // D1A keeps the manifest visible while freezing new execution controls.
           assert.equal(view!.root.findByProps({ "data-testid": "plugin-tier-toggle-local-ast-slicer" }).props.disabled, true);
           assert.equal(view!.root.findByProps({ "data-testid": "plugin-enable-toggle-local-ast-slicer" }).props.disabled, true);
+          for (const action of ["plugin-tier-toggle", "plugin-enable-toggle", "plugin-scope-save"]) {
+            const control = view!.root.findByProps({ "data-testid": action + "-local-ast-slicer" });
+            assert.equal(control.props.disabled, true);
+            assert.equal(control.props.onClick, undefined, action + " has no write handler");
+          }
+          const scope = view!.root.findByProps({ "data-testid": "plugin-scope-input-local-ast-slicer" });
+          assert.equal(scope.props.value, "D:/agent-interview");
+          assert.equal(scope.props.disabled, true);
+          assert.equal(scope.props.onChange, undefined);
+          assert.equal(view!.root.findByProps({ "id": "ib-plugin-enable-local-ast-slicer" }).props.onChange, undefined);
+          assert.equal(view!.root.findByProps({ "data-testid": "nl-skill-apply-btn" }).props.onClick, undefined);
           assert.equal(patches.length, 0);
         } finally {
           if (view) await act(async () => view!.unmount());
@@ -707,18 +723,33 @@ export function runWave5WorkspaceSuite({ test, assert }: TestHarness): void {
         assert.doesNotMatch(collectText(veil), /如何实现幂等/);
 
         // Verify CodeEditor on <=768px mobile renders 0 textareas / 0 CodeMirror
+        let codeWithNote = "";
         await act(async () => {
           mobileEditor = create(
             React.createElement(CodeEditor, {
-              value: "def solve(nums):\n    return len(nums)\n",
-              onChange: () => undefined,
-              language: "python",
+              value: "function solve(nums) {}",
+              onChange: (v: string) => { codeWithNote = v; },
+              language: "typescript",
               onLanguageChange: () => undefined,
             }),
           );
         });
         assert.ok(mobileEditor!.root.findByProps({ "data-testid": "mobile-spoken-reasoning-only" }));
         assert.equal(mobileEditor!.root.findAllByType("textarea").length, 0, "Mobile CodeEditor must render 0 textareas");
+        const field = mobileEditor!.root.findByType("input");
+        await act(async () => field.props.onChange({ target: { value: "  O(n)  " } }));
+        await act(async () => field.props.onKeyDown({
+          key: "Enter", nativeEvent: { isComposing: true }, preventDefault() {},
+        }));
+        assert.equal(codeWithNote, "", "confirming an IME candidate must not save a note");
+        await act(async () => field.props.onKeyDown({
+          key: "Enter", nativeEvent: { isComposing: false }, preventDefault() {},
+        }));
+        assert.equal(codeWithNote, "function solve(nums) {}\n// O(n)\n");
+        assert.equal(field.props.value, "");
+        await act(async () => field.props.onChange({ target: { value: "empty input" } }));
+        await act(async () => mobileEditor!.root.findByType("button").props.onClick());
+        assert.equal(codeWithNote, "function solve(nums) {}\n// empty input\n");
       } finally {
         if (podView) await act(async () => podView!.unmount());
         if (mobileEditor) await act(async () => mobileEditor!.unmount());
@@ -802,7 +833,9 @@ export function runWave5WorkspaceSuite({ test, assert }: TestHarness): void {
         await flushMicrotasks();
 
         const banner = twinView!.root.findByProps({ "data-testid": "twin-degraded-no-llm-banner" });
-        assert.match(collectText(banner), /当前未配置可用模型凭据/);
+        assert.match(collectText(banner), /尚未配置模型/);
+        assert.match(collectText(banner), /连接模型后才能生成分析。已有资料仍可查看/);
+        assert.doesNotMatch(collectText(banner), /网关暂时不可达|额度受限/);
         const byokLink = twinView!.root.findByProps({ "data-testid": "twin-degraded-no-llm-banner-byok-link" });
         assert.equal(byokLink.props.to, "/settings?tab=models");
 

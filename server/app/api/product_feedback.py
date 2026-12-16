@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db import get_session
 from app.models.product_feedback import FeedbackAttempt, FeedbackSubmission
+from app.platform.i18n.core import message as localized_message
 from app.platform.security import feedback_delivery
 
 _MAX_BODY_BYTES = 32 * 1024
@@ -244,32 +245,34 @@ async def persist_feedback_snapshot(
     resolved_trace_id = (payload.trace_id or "").strip()[:128] or None
     resolved_session_id = payload.session_id if isinstance(payload.session_id, int) and payload.session_id > 0 else None
 
-    if payload.message_id is not None and (resolved_trace_id is None or resolved_session_id is None):
-        msg_row = await session.scalar(
+    raw_ctx = dict(payload.context_summary or {})
+    if payload.message_id is not None:
+        # Message evidence comes from this workspace's reply, even for clients
+        # that send a stale session, trace or rating from an earlier turn.
+        msg = await session.scalar(
             select(StudyMessage)
             .join(StudySession, StudyMessage.session_id == StudySession.id)
             .where(
                 StudyMessage.id == payload.message_id,
+                StudyMessage.role == "assistant",
                 StudySession.workspace_id == workspace.id,
+                StudySession.hidden_at.is_(None),
             )
         )
-        if msg_row is not None:
-            if resolved_session_id is None:
-                resolved_session_id = msg_row.session_id
-            if resolved_trace_id is None and isinstance(msg_row.coach, dict):
-                trace_meta = msg_row.coach.get("trace")
-                if isinstance(trace_meta, dict):
-                    raw_tid = (
-                        trace_meta.get("otel_trace_id")
-                        or trace_meta.get("trace_id")
-                        or trace_meta.get("correlation_id")
-                    )
-                    if raw_tid:
-                        resolved_trace_id = str(raw_tid).strip()[:128] or None
-
-    raw_ctx = dict(payload.context_summary or {})
-    if resolved_session_id is not None and "session_id" not in raw_ctx:
-        raw_ctx["session_id"] = resolved_session_id
+        if msg is None:
+            raise HTTPException(404, localized_message("errors.reply_not_found"))
+        resolved_session_id = msg.session_id
+        coach = msg.coach if isinstance(msg.coach, dict) else {}
+        trace = coach.get("trace") if isinstance(coach.get("trace"), dict) else {}
+        trace_value = trace.get("otel_trace_id") or trace.get("trace_id") or trace.get("correlation_id")
+        resolved_trace_id = str(trace_value or "").strip()[:128] or None
+        raw_ctx.update(
+            session_id=msg.session_id, message_id=msg.id, action=msg.action,
+            mode=coach.get("mode"), model=msg.model or coach.get("model_id"),
+        )
+        raw_ctx.pop("trace_id", None)
+        if payload.source_kind in ("chat_like", "chat_dislike"):
+            raw_ctx["rating"] = "up" if payload.source_kind == "chat_like" else "down"
     safe_ctx = redact_sensitive_payload(raw_ctx, max_str_bytes=2048)
     if not isinstance(safe_ctx, dict):
         safe_ctx = {}
@@ -336,8 +339,7 @@ async def persist_feedback_snapshot(
             existing_msg_snap.viewport = payload.viewport[:32]
             if resolved_session_id is not None:
                 existing_msg_snap.session_id = resolved_session_id
-            if resolved_trace_id is not None:
-                existing_msg_snap.trace_id = resolved_trace_id
+            existing_msg_snap.trace_id = resolved_trace_id
             existing_msg_snap.reason_tag = payload.reason_tag[:48] if payload.reason_tag else None
             existing_msg_snap.note = safe_note
             merged_ctx = dict(existing_msg_snap.context_summary or {})

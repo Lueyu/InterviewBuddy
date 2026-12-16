@@ -41,6 +41,7 @@ _AUTO_QUESTION_NOISE_RE = re.compile(
     re.I,
 )
 
+MAX_MANUAL_MEMORY_CHARS = 2000
 USER_AUTHORITATIVE_SOURCES: frozenset[str] = frozenset({"USER", "MANUAL", "CONFIRMED"})
 AUTO_GENERATED_SOURCES: frozenset[str] = frozenset({"AI_AUTO", "CHAT_AUTO"})
 
@@ -244,9 +245,25 @@ def review_feedback_eligible(row: MemoryItem) -> bool:
 
 
 def memory_provenance(row: MemoryItem) -> str:
-    """Preserve strict InterviewBuddy source boundaries (`user_statement` vs `repository_observation` vs `learning_record`)."""
+    """Only attribute project claims to a known source. Legacy rows without provenance are unverified."""
     if row.mtype in PROJECT_TYPES:
-        return "user_statement" if row.source == "USER" else "repository_observation"
+        # Extraction by a rule or model says nothing about the underlying evidence.
+        meta = row.meta if isinstance(row.meta, dict) else {}
+        if row.source == "voice_mock_report" or meta.get("provenance") in ("voice_mock_report", "learning_record"):
+            return "learning_record"
+        if (
+            row.source in ("USER", "user_statement")
+            or "user_statement" in (meta.get("provenance"), meta.get("scope"))
+            or meta.get("source_kind") in ("text_import", "pasted_text", "resume_text", "ephemeral_upload")
+        ):
+            return "user_statement"
+        if (
+            "repository_observation" in (meta.get("scope"), meta.get("provenance"))
+            or meta.get("source_kind") == "edge_wss_repo"
+            or meta.get("source_revision")
+        ):
+            return "repository_observation"
+        return "unverified"
     if row.mtype == "LearningObservation":
         return "learning_record"
     return "user_statement"

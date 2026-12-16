@@ -18,9 +18,12 @@ async def test_keyless_debrief_is_unassessed(monkeypatch):
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("drafts", [
+    [{"qa_id": "第1题", "color": "red", "reason": "缺少机制说明", "cited_refs": ["材料2"]}],
+    [{"qa_id": "第1题", "color": "red", "reason": "缺少机制说明", "cited_refs": ["memory:1"]}],
+    [{"qa_id": "第1题", "color": "yellow", "reason": "缺少机制说明", "cited_refs": []}],
     [{"qa_id": "wrong", "color": "red", "reason": "缺少机制说明", "cited_refs": []}],
-    [{"qa_id": "qa1", "color": "red", "reason": "缺少机制说明", "cited_refs": ["memory:999"]}],
-    [{"qa_id": "qa1", "color": "red", "reason": "缺少机制说明", "cited_refs": []}]*2,
+    [{"qa_id": "第1题", "color": "red", "reason": "缺少机制说明", "cited_refs": ["memory:999"]}],
+    [{"qa_id": "第1题", "color": "red", "reason": "缺少机制说明", "cited_refs": []}]*2,
 ])
 async def test_invalid_ids_or_refs_are_not_repaired(monkeypatch, drafts):
     async def complete(*args, **kwargs):
@@ -36,12 +39,19 @@ async def test_invalid_ids_or_refs_are_not_repaired(monkeypatch, drafts):
 
 @pytest.mark.asyncio
 async def test_valid_llm_retains_exact_refs_and_unknown_usage(monkeypatch):
-    async def complete(*args, **kwargs):
-        return SimpleNamespace(ok=True, parsed=audit._DebriefAuditEnvelope(items=[{"qa_id":"qa1", "color":"red", "reason":"需补充队列机制", "cited_refs":["memory:1"], "script_90s":""}]), usage={})
+    seen = []
+    async def complete(messages, *args, **kwargs):
+        seen.extend(m["content"] for m in messages)
+        return SimpleNamespace(ok=True, parsed=audit._DebriefAuditEnvelope(items=[
+            {"qa_id": "第1题", "color": "red", "reason": "需补充队列机制", "cited_refs": ["材料1"], "script_90s": ""}
+        ]), usage={})
     async def resolve(*args, **kwargs):
         return SimpleNamespace(active=True, adapter=SimpleNamespace(complete_structured=complete), model_id="fixture")
     monkeypatch.setattr(audit, "resolve_workspace_llm_adapter", resolve)
     items, prov = await audit.execute_debrief_audit(None, 1, qa_items=QA, snippets=SN)
+    assert "第1题" in seen[-1] and "材料1" in seen[-1]
+    assert all(token not in "".join(seen) for token in ("memory:1", "qa1", "missed_flex", "blindspot_or_risk", "solid"))
+    assert items[0]["id"] == "qa1"
     assert items[0]["evidence_links"][0]["ref"] == "memory:1"
     assert items[0]["script_90s"] == ""
     assert prov["generation_mode"] == "llm"

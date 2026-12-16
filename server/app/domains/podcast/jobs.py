@@ -4,6 +4,7 @@ import asyncio
 import logging
 import math
 from contextlib import suppress
+from contextvars import Context
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from importlib import import_module
@@ -11,14 +12,21 @@ from uuid import UUID, uuid4
 
 from sqlalchemy import func, or_, select, update
 
-from app.db import SessionLocal
-from app.models.podcast import EpisodeStatus, PodcastEpisode, PodcastSource
-from app.models.system_diagnostic import SystemDiagnostic
-from app.domains.podcast.library import extend_series_playlists, lock_workspace
-from app.domains.podcast.voice import estimate_tts_metadata
 from app.ai.llm.billing import BudgetPolicyError
 from app.ai.telemetry.diagnostics import record_diagnostic, redact_sensitive_text
-from app.platform.runtime.spend_fuse import SpendFuseTrippedError, require_spend_fuse_clear
+from app.db import SessionLocal
+from app.domains.podcast.library import episode_topic, extend_series_playlists, lock_workspace, podcast_caption
+from app.domains.podcast.voice import estimate_tts_metadata
+from app.models.podcast import EpisodeStatus, PodcastEpisode, PodcastSource
+from app.models.system_diagnostic import SystemDiagnostic
+from app.platform.runtime.local_byok import (
+    LocalByokBundle,
+    bind_local_byok,
+    get_request_local_byok,
+    resolve_local_byok_llm,
+    resolve_local_byok_tts,
+)
+from app.platform.runtime.recovery_control import require_normal
 from app.platform.storage import DEFAULT_PODCAST_TTL_DAYS, get_object_store, podcast_audio_object_key
 
 logger = logging.getLogger(__name__)
@@ -26,6 +34,9 @@ logger = logging.getLogger(__name__)
 LEASE = timedelta(seconds=45)
 POLL_SECONDS = 1
 MAX_AUDIO_BYTES = 64 * 1024 * 1024
+_active: set[asyncio.Task] = set()
+_browser_slots = asyncio.Semaphore(2)
+INTERRUPTED = "本次制作使用的浏览器授权已中断，请在配置模型的浏览器里重试。"
 
 FAILURES = {
     EpisodeStatus.GENERATING: (EpisodeStatus.SCRIPT_FAILED, "讲稿生成失败。请检查已配置的模型后重试。"),
@@ -58,6 +69,7 @@ async def _claim_next():
                     PodcastEpisode.id,
                     PodcastEpisode.workspace_id,
                     PodcastEpisode.status,
+                    PodcastEpisode.error,
                 )
                 .where(
                     PodcastEpisode.status.in_(FAILURES),
@@ -69,6 +81,16 @@ async def _claim_next():
             )
         ).one_or_none()
         if row is None:
+            return None
+
+        if row.error is not None:
+            # A browser lease carries its failure reason, never its credentials. Expiry
+            # cannot transfer the charge to a worker using a different identity.
+            await session.execute(
+                update(PodcastEpisode)
+                .where(PodcastEpisode.id == row.id)
+                .values(status=FAILURES[row.status][0], lease_token=None, lease_until=None)
+            )
             return None
 
         claim = Claim(row.id, row.workspace_id, EpisodeStatus(row.status), uuid4())
@@ -83,19 +105,85 @@ async def _claim_next():
         return claim
 
 
-async def _renew(claim):
-    async with SessionLocal.begin() as session:
-        return (
-            await session.scalar(
-                update(PodcastEpisode)
-                .where(claim.condition())
-                .values(
-                    lease_until=func.clock_timestamp() + LEASE,
+async def _with_lease(claim, operation):
+    """Renew outstanding rows in this batch, including time waiting for a browser slot."""
+    work = asyncio.create_task(operation)
+    try:
+        while True:
+            done, _ = await asyncio.wait({work}, timeout=LEASE.total_seconds() / 3)
+            if done:
+                return work.result()
+            async with SessionLocal.begin() as session:
+                renewed = await session.execute(
+                    update(PodcastEpisode)
+                    .where(
+                        PodcastEpisode.workspace_id == claim.workspace_id,
+                        PodcastEpisode.status == claim.status,
+                        PodcastEpisode.lease_token == claim.token,
+                        PodcastEpisode.lease_until > func.clock_timestamp(),
+                    )
+                    .values(lease_until=func.clock_timestamp() + LEASE)
                 )
-                .returning(PodcastEpisode.id)
-            )
-            is not None
+                if not renewed.rowcount:
+                    return
+    finally:
+        if not work.done():
+            work.cancel()
+        await asyncio.gather(work, return_exceptions=True)
+
+
+async def _browser_batch(claims, bundle, generation):
+    async def generate():
+        with bind_local_byok(bundle):
+            for claim in claims:
+                async with _browser_slots:
+                    if await require_normal() != generation:
+                        return
+                    await _run_claim(claim)
+
+    try:
+        await _with_lease(claims[0], generate())
+    except Exception as exc:
+        logger.error("Podcast browser batch interrupted (%s)", type(exc).__name__)
+
+
+async def commit_queued(session, workspace_id, episode_ids, status):
+    """Publish new work atomically. Only persisted settings may use the durable worker."""
+    llm = resolve_local_byok_llm() if status == EpisodeStatus.GENERATING else None
+    tts = resolve_local_byok_tts() if status == EpisodeStatus.SYNTHESIZING else None
+    if not episode_ids or not (llm or tts):
+        await session.commit()
+        return
+
+    token = uuid4()
+    generation = await require_normal(session)
+    leased = await session.execute(
+        update(PodcastEpisode)
+        .where(
+            PodcastEpisode.workspace_id == workspace_id,
+            PodcastEpisode.id.in_(episode_ids),
+            PodcastEpisode.status == status,
+            PodcastEpisode.lease_token.is_(None),
         )
+        .values(lease_token=token, lease_until=func.clock_timestamp() + LEASE, error=INTERRUPTED)
+    )
+    if leased.rowcount != len(episode_ids):
+        raise RuntimeError("Failed to claim new podcast episodes")
+    await session.commit()
+
+    claims = [Claim(eid, workspace_id, status, token) for eid in episode_ids]
+    # Do not inherit unrelated model slots, headers or request-scoped sessions.
+    batch = _browser_batch(claims, LocalByokBundle(llm=llm, tts=tts), generation)
+    task = asyncio.create_task(batch, context=Context())
+    _active.add(task)
+    task.add_done_callback(_active.discard, context=Context())
+
+
+async def shutdown_browser_batches():
+    tasks = tuple(_active)
+    for task in tasks:
+        task.cancel()
+    await asyncio.gather(*tasks, return_exceptions=True)
 
 
 async def _release(claim):
@@ -117,7 +205,7 @@ async def _generate_scripts(claim, content):
                 select(
                     PodcastSource.title,
                     PodcastSource.answer,
-                    PodcastSource.topic,
+                    episode_topic(claim.workspace_id),
                     PodcastSource.series,
                     PodcastSource.source_type,
                     PodcastSource.language,
@@ -134,9 +222,9 @@ async def _generate_scripts(claim, content):
         scripts = await content.make_scripts(
             session,
             claim.workspace_id,
-            title=source.title,
+            title=podcast_caption(source.title),
             answer=source.answer,
-            topic=source.topic,
+            topic=source.topic or "面试练习",
             series=source.series,
             source=source.source_type,
             **({"language": source.language} if source.language != "zh" else {}),
@@ -157,7 +245,7 @@ async def _generate_audio(claim, content):
     # Configuration may have changed after admission; reject before TTS spends.
     get_object_store()
     async with SessionLocal() as session:
-        from app.platform.tts import resolve_workspace_tts_config, TtsError
+        from app.platform.tts import TtsError, resolve_workspace_tts_config
         cfg = await resolve_workspace_tts_config(session, claim.workspace_id)
         if not cfg.get("api_key"):
             raise TtsError("TTS_UNCONFIGURED", "请先配置工作区语音 Key。", 503)
@@ -203,6 +291,7 @@ async def _save_scripts(claim, parts):
                 title=title,
                 script=script,
                 status=EpisodeStatus.DRAFT,
+                error=None,
                 lease_token=None,
                 lease_until=None,
             )
@@ -243,108 +332,97 @@ async def _finish(claim, **values) -> bool:
 
 
 async def _run_claim(claim):
-    work = asyncio.create_task(_generate(claim))
     try:
-        while True:
-            done, _ = await asyncio.wait({work}, timeout=LEASE.total_seconds() / 3)
-            if done:
-                break
-            if not await _renew(claim):
-                return
-        try:
-            result = work.result()
-        except (Exception, asyncio.CancelledError) as exc:
-            logger.warning("Podcast episode %s failed in %s (%s)", claim.episode_id, claim.status, type(exc).__name__)
-            status, error = FAILURES[claim.status]
-            is_budget = isinstance(exc, BudgetPolicyError)
-            if is_budget:
-                error = str(exc)
-            else:
-                content_mod = import_module("app.domains.podcast.content")
-                user_error_types = tuple(
-                    cls
-                    for cls in (
-                        getattr(content_mod, "PodcastScriptError", None),
-                        getattr(content_mod, "PodcastAudioError", None),
-                    )
-                    if isinstance(cls, type) and issubclass(cls, BaseException)
+        result = await _generate(claim)
+    except Exception as exc:
+        logger.warning("Podcast episode %s failed in %s (%s)", claim.episode_id, claim.status, type(exc).__name__)
+        status, error = FAILURES[claim.status]
+        is_budget = isinstance(exc, BudgetPolicyError)
+        if is_budget:
+            error = str(exc)
+        else:
+            content_mod = import_module("app.domains.podcast.content")
+            user_error_types = tuple(
+                cls
+                for cls in (
+                    getattr(content_mod, "PodcastScriptError", None),
+                    getattr(content_mod, "PodcastAudioError", None),
                 )
-                if user_error_types and isinstance(exc, user_error_types):
-                    user_msg = redact_sensitive_text(str(exc), max_bytes=400).strip()
-                    if user_msg:
-                        error = user_msg
-            await _finish(claim, status=status, error=error)
-            await record_diagnostic(
-                category=SystemDiagnostic.CATEGORY_PODCAST,
-                outcome=SystemDiagnostic.OUTCOME_FAILED,
-                severity="warning" if is_budget else "error",
-                workspace_id=claim.workspace_id,
-                source_task_id=f"podcast:{claim.episode_id}",
-                error_code="PODCAST_BUDGET_EXHAUSTED" if is_budget else f"PODCAST_{status.value.upper()}",
-                summary={
+                if isinstance(cls, type) and issubclass(cls, BaseException)
+            )
+            if user_error_types and isinstance(exc, user_error_types):
+                user_msg = redact_sensitive_text(str(exc), max_bytes=400).strip()
+                if user_msg:
+                    error = user_msg
+        await _finish(claim, status=status, error=error)
+        await record_diagnostic(
+            category=SystemDiagnostic.CATEGORY_PODCAST,
+            outcome=SystemDiagnostic.OUTCOME_FAILED,
+            severity="warning" if is_budget else "error",
+            workspace_id=claim.workspace_id,
+            source_task_id=f"podcast:{claim.episode_id}",
+            error_code="PODCAST_BUDGET_EXHAUSTED" if is_budget else f"PODCAST_{status.value.upper()}",
+            summary={
+                "episode_id": claim.episode_id,
+                "stage": claim.status.value,
+                "exception_type": type(exc).__name__,
+                "message": error,
+            },
+            repro_payload={
+                "input": {
                     "episode_id": claim.episode_id,
                     "stage": claim.status.value,
+                },
+                "error": {
                     "exception_type": type(exc).__name__,
-                    "message": error,
+                    "detail": error if get_request_local_byok() else redact_sensitive_text(str(exc), max_bytes=2048),
+                    "user_message": error,
                 },
-                repro_payload={
-                    "input": {
-                        "episode_id": claim.episode_id,
-                        "stage": claim.status.value,
-                    },
-                    "error": {
-                        "exception_type": type(exc).__name__,
-                        "detail": redact_sensitive_text(str(exc), max_bytes=2048),
-                        "user_message": error,
-                    },
-                },
-            )
-            return
+            },
+        )
+        return
 
-        if result is None:
-            return
-        if claim.status == EpisodeStatus.GENERATING:
-            await _save_scripts(claim, result)
-        else:
-            audio, seconds, tts_meta = result
-            store = get_object_store()
-            object_key = podcast_audio_object_key(claim.workspace_id, claim.episode_id)
-            obj_meta = await store.put(
-                object_key,
-                audio,
-                content_type="audio/mpeg",
-                ttl_days=DEFAULT_PODCAST_TTL_DAYS,
-            )
-            updated = await _finish(
-                claim,
-                status=EpisodeStatus.READY,
-                duration_seconds=seconds,
-                audio_object_key=obj_meta.key,
-                audio_expires_at=obj_meta.expires_at,
-                tts_model=tts_meta["tts_model"],
-                tts_voice=tts_meta["tts_voice"],
-                tts_speed=tts_meta["tts_speed"],
-                tts_params_json=tts_meta["tts_params_json"],
-                cost_cny=tts_meta["cost_cny"],
-                generated_at=datetime.now(timezone.utc),
-            )
-            if not updated:
-                with suppress(Exception):
-                    await store.delete(object_key)
-    finally:
-        if not work.done():
-            work.cancel()
-        await asyncio.gather(work, return_exceptions=True)
+    if result is None:
+        return
+    if claim.status == EpisodeStatus.GENERATING:
+        await _save_scripts(claim, result)
+    else:
+        audio, seconds, tts_meta = result
+        store = get_object_store()
+        # A stale upload must never overwrite or delete its successor's audio.
+        object_key = podcast_audio_object_key(claim.workspace_id, claim.episode_id, revision=uuid4())
+        obj_meta = await store.put(
+            object_key,
+            audio,
+            content_type="audio/mpeg",
+            ttl_days=DEFAULT_PODCAST_TTL_DAYS,
+        )
+        updated = await _finish(
+            claim,
+            status=EpisodeStatus.READY,
+            error=None,
+            duration_seconds=seconds,
+            audio_object_key=obj_meta.key,
+            audio_expires_at=obj_meta.expires_at,
+            tts_model=tts_meta["tts_model"],
+            tts_voice=tts_meta["tts_voice"],
+            tts_speed=tts_meta["tts_speed"],
+            tts_params_json=tts_meta["tts_params_json"],
+            cost_cny=tts_meta["cost_cny"],
+            generated_at=datetime.now(timezone.utc),
+        )
+        if not updated:
+            with suppress(Exception):
+                await store.delete(object_key)
 
 
 async def process_next():
-    from app.platform.runtime.recovery_control import require_normal
     await require_normal()
     claim = await _claim_next()
     if claim is None:
         return False
     try:
-        await _run_claim(claim)
+        await _with_lease(claim, _run_claim(claim))
     except asyncio.CancelledError:
         try:
             async with asyncio.timeout(5):

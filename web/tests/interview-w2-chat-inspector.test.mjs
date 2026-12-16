@@ -4,12 +4,13 @@ import { test } from "node:test";
 import { createElement as h, useState } from "react";
 import { act, create } from "react-test-renderer";
 import { createMemoryRouter, MemoryRouter, RouterProvider } from "react-router-dom";
-import { workspaceStorageKey } from "../src/api/client.ts";
+import { api, workspaceStorageKey } from "../src/api/client.ts";
 import { getLocale, setLocale } from "../src/i18n.ts";
 import ChatWorkspace from "../src/interview/chat/ChatWorkspace.tsx";
 import Composer from "../src/interview/chat/Composer.tsx";
 import { ContextInspector } from "../src/interview/chat/ContextInspector.tsx";
 import MockInterviewGuide from "../src/interview/chat/MockInterviewGuide.tsx";
+import { ReplyMoreMenu } from "../src/interview/chat/ReplyMoreMenu.tsx";
 import { useConversation } from "../src/interview/chat/useConversation.ts";
 
 const CHAT_CSS_PATH = new URL("../src/interview/chat/chat.css", import.meta.url);
@@ -81,7 +82,7 @@ function setupEnv({ initialStorage = {}, mobileOverlay = false } = {}) {
   Object.defineProperty(globalThis, "document", {
     value: {
       activeElement: null,
-      documentElement: { dataset: {} },
+      documentElement: { lang: "zh-CN", dataset: {} },
     },
     configurable: true,
     writable: true,
@@ -133,6 +134,110 @@ function makeDashboardFixture() {
 // 2. Clean 80% default Chat canvas & on-demand MockInterviewGuide reveal
 // ============================================================================
 
+test("Phone replies keep accessible copy, listen and note controls and group coach actions under More", async () => {
+  const env = setupEnv({ mobileOverlay: true });
+  globalThis.fetch = async (url) => {
+    const path = new URL(String(url), "http://localhost").pathname;
+    if (path.endsWith("/study/sessions/9")) return Response.json({
+      id: 9, status: "active", context: {}, title: "检索",
+      messages: [{ id: 51, request_id: "r1", role: "assistant", agent_role: "coach",
+        status: "completed", content: "建立倒排索引。", attempt: 1 }],
+    });
+    return Response.json(path.endsWith("/dashboard") ? makeDashboardFixture() : { items: [] });
+  };
+  const router = createMemoryRouter([{ path: "/chat/:sessionId", element: h(ChatWorkspace) }], {
+    initialEntries: ["/chat/9"],
+  });
+  let view;
+  try {
+    setLocale("zh-CN");
+    await act(async () => { view = create(h(RouterProvider, { router })); });
+    const footer = view.root.findByProps({ className: "ia-minimal-reply-footer" });
+    assert.equal(footer.props["data-mobile"], true);
+    for (const name of ["复制", "听口语要点", "保存为学习笔记", "有帮助", "待改进", "更多操作"]) {
+      assert.equal(footer.findByProps({ "aria-label": name }).type, "button");
+    }
+    assert.equal(footer.findAllByProps({ "data-testid": "message-retake-btn-51" }).length, 0);
+    const trigger = footer.findByProps({ "aria-label": "更多操作" });
+    await act(async () => trigger.props.onClick());
+    const items = footer.findAllByProps({ role: "menuitem" });
+    assert.equal(items.length, 4);
+    assert.equal(items[2].props["data-testid"], "message-retake-btn-51");
+    assert.equal(items[3].props["aria-label"], "暂停点评（仅本会话）");
+    await act(async () => items[2].props.onClick());
+    assert.equal(trigger.props["aria-expanded"], false);
+  } finally {
+    if (view) await act(async () => view.unmount());
+    router.dispose();
+    env.cleanup();
+  }
+});
+
+test("Coach-only replies never gain practice or quiz actions when compact", async () => {
+  const env = setupEnv({ mobileOverlay: true });
+  const calls = [];
+  const coach = { messageId: 11, muted: true,
+    onRetake: () => calls.push("retake"), onToggle: () => calls.push("resume") };
+  let view;
+  try {
+    setLocale("en");
+    await act(async () => { view = create(h(ReplyMoreMenu, { coach })); });
+    const trigger = view.root.findByProps({ "aria-label": "More actions" });
+    await act(async () => trigger.props.onClick());
+    const items = view.root.findAllByProps({ role: "menuitem" });
+    assert.equal(items.length, 2);
+    assert.equal(items[1].props["aria-label"], "Resume coach for this chat");
+    await act(async () => items[1].props.onClick());
+    assert.deepEqual(calls, ["resume"]);
+    assert.equal(trigger.props["aria-expanded"], false);
+  } finally {
+    if (view) await act(async () => view.unmount());
+    env.cleanup();
+  }
+});
+
+test("Phone chat keeps three actions together and expands the composer for a draft or skill", async () => {
+  const env = setupEnv({ mobileOverlay: true });
+  globalThis.fetch = async (url) => {
+    const path = new URL(String(url), "http://localhost").pathname;
+    return Response.json(path.endsWith("/dashboard") ? makeDashboardFixture() : { items: [] });
+  };
+  const router = createMemoryRouter(
+    [{ path: "/chat", element: h(ChatWorkspace) }],
+    { initialEntries: ["/chat"] },
+  );
+  let view;
+  try {
+    setLocale("zh-CN");
+    await act(async () => {
+      view = create(h(RouterProvider, { router }));
+    });
+    const get = (id) => view.root.findByProps({ "data-testid": id });
+    const compact = () => view.root.findByProps({ "data-tour-id": "composer" }).props["data-idle-mobile"];
+    const actions = get("empty-hero-core-skills").findAllByType("button");
+    assert.deepEqual(actions.map((btn) => btn.props["data-testid"]), [
+      "hero-skill-grill", "hero-voice-call-pod-btn", "hero-skill-exam",
+    ]);
+    assert.equal(get("chat-fountain-pen-doodle").props.viewBox, "0 0 112 46");
+    assert.equal(compact(), true);
+    const type = async (value) => act(async () => {
+      const field = { value, selectionStart: value.length };
+      view.root.findByType("textarea").props.onChange({ target: field, currentTarget: field });
+    });
+    await type("请追问项目");
+    assert.equal(compact(), undefined);
+    await type("");
+    assert.equal(compact(), true);
+    await act(async () => get("hero-skill-grill").props.onClick());
+    assert.equal(compact(), undefined);
+    assert.match(textContent(get("composer-active-skill-pill")), /极限追问拷打|Grill/);
+  } finally {
+    if (view) await act(async () => view.unmount());
+    router.dispose();
+    env.cleanup();
+  }
+});
+
 test("Blank /chat hides MockInterviewGuide by default and reveals it via Composer mock tab or ?skill=mock", async () => {
   const env = setupEnv();
   globalThis.fetch = async (url) => {
@@ -153,13 +258,13 @@ test("Blank /chat hides MockInterviewGuide by default and reveals it via Compose
       view = create(h(RouterProvider, { router }));
     });
 
-    // Blank /chat must NOT dump MockInterviewGuide intro card; renders dynamic v5 hero + 2x2 core skills
+    // Blank /chat must NOT dump MockInterviewGuide intro card; renders the practice shortcuts
     assert.equal(view.root.findAllByType(MockInterviewGuide).length, 0, "Blank /chat must not mount MockInterviewGuide by default");
     assert.equal(view.root.findAllByProps({ "data-testid": "minimal-chat-hero" }).length, 1, "Blank /chat should render minimal hero");
-    assert.equal(view.root.findAllByProps({ "data-testid": "empty-hero-core-skills" }).length, 1, "Blank /chat should render 2x2 core skills");
+    assert.equal(view.root.findAllByProps({ "data-testid": "empty-hero-core-skills" }).length, 1, "Blank /chat should render practice shortcuts");
     assert.equal(view.root.findAllByType("textarea").length, 1, "Blank /chat should render exactly one textarea");
 
-    // Click 2x2 hero bar "/grill" -> mounts /grill skill pill with quick params in Composer
+    // Click hero shortcut "/grill" -> mounts /grill skill pill with quick params in Composer
     const grillBar = view.root.findByProps({ "data-testid": "hero-skill-grill" });
     assert.ok(grillBar, "Expected /grill core skill bar in hero");
     await act(async () => {
@@ -539,7 +644,15 @@ test("Assistant reply renders collapsed trust bar opening inspector tabs and AIT
       moreBtn.props.onClick();
     });
     const moreMenu = view.root.findByProps({ role: "menu" });
+    assert.equal(moreBtn.props["aria-controls"], moreMenu.props.id);
+    assert.equal(moreBtn.props["aria-expanded"], true);
+    assert.equal(moreMenu.findAllByProps({ role: "menuitem" }).length, 2);
     assert.equal(/完整解析|执行轨迹/.test(textContent(moreMenu)), false, "More menu must NOT contain Full reference or Execution trace");
+    await act(async () => {
+      moreBtn.parent.props.onKeyDown({ key: "Escape", stopPropagation() {}, preventDefault() {} });
+    });
+    assert.equal(moreBtn.props["aria-expanded"], false);
+    assert.equal(view.root.findAllByProps({ role: "menu" }).length, 0);
 
     // Clicking reply metadata footer opens ContextInspector on Prompt Assembly tab pinned to message #51
     await act(async () => {
@@ -636,17 +749,7 @@ test("Composer slash menu supports ArrowDown/ArrowUp/Enter/Escape keyboard navig
   }
 });
 
-test("Mock Interview answer phase renders EXACTLY ONE textarea across ChatWorkspace, persists step draft, and submits strict mock_answer JSON", async () => {
-  const env = setupEnv({
-    initialStorage: {
-      [workspaceStorageKey("cp-interviewer-pressure")]: "stress",
-      [workspaceStorageKey("cp-interviewer-interrupt")]: "1",
-    },
-  });
-
-  const postedPayloads = [];
-  let shouldFailOnce = true;
-
+function waitingMockSession() {
   const mockRun = {
     id: "mock",
     run_id: "run-99",
@@ -659,7 +762,7 @@ test("Mock Interview answer phase renders EXACTLY ONE textarea across ChatWorksp
     completed_steps: [],
     boundary_message_id: 10,
   };
-  const sessionFixture = {
+  return {
     id: 15,
     title: "完整模拟面试",
     status: "active",
@@ -677,6 +780,105 @@ test("Mock Interview answer phase renders EXACTLY ONE textarea across ChatWorksp
       },
     ],
   };
+}
+
+for (const action of ["grant", "revoke"]) {
+  for (const outcome of ["ok", "unconfirmed", "offline", "other-session"]) {
+    test("Folder " + action + " during mock draft change: " + outcome, async () => {
+      const env = setupEnv();
+      const first = waitingMockSession();
+      const meta = { folder_name: "one", file_count: 1, sample_paths: ["main.py"] };
+      if (action === "revoke") first.context.authorized_folder = meta;
+      const pending = Promise.withResolvers();
+      let started = false;
+      globalThis.fetch = async (url, options = {}) => {
+        const path = new URL(String(url), "http://localhost").pathname;
+        if (path.endsWith("/runtime/capabilities")) return Response.json({ topology: "self_hosted" });
+        if (path.endsWith("/study/sessions/15/authorized-folder")) {
+          started = true;
+          return pending.promise;
+        }
+        if (path.endsWith("/study/sessions/15/interview-workflow")) {
+          const run = first.context.interview_workflow;
+          run.status = JSON.parse(options.body).operation === "pause" ? "paused" : "running";
+          run.revision++;
+          return Response.json(run);
+        }
+        if (path.endsWith("/study/sessions/15")) return Response.json(first);
+        if (path.endsWith("/study/sessions/16")) return Response.json({ id: 16, status: "active", context: {}, messages: [] });
+        return Response.json({ items: [] });
+      };
+      const router = createMemoryRouter(
+        [{ path: "/chat/:sessionId", element: h(ChatWorkspace) }], { initialEntries: ["/chat/15"] },
+      );
+      let view;
+      const find = (id) => view.root.findByProps({ "data-testid": id });
+      const hasChip = () => !!view.root.findAllByProps({ "data-testid": "composer-authorized-folder-chip" }).length;
+      const field = () => view.root.findByType("textarea");
+      try {
+        setLocale("zh-CN");
+        await act(async () => { view = create(h(RouterProvider, { router })); });
+        assert.ok(findButtonByText(view.root, "暂停面试"));
+        await act(async () => {
+          if (action === "grant") {
+            const file = new File(["pass"], "main.py");
+            Object.defineProperty(file, "webkitRelativePath", { value: "one/main.py" });
+            find("composer-folder-input").props.onChange({ target: { files: [file], value: "" } });
+          } else {
+            find("composer-revoke-folder-btn").props.onClick();
+          }
+        });
+        assert.ok(started && field().props.disabled);
+        if (outcome === "other-session") {
+          await act(async () => router.navigate("/chat/16"));
+        } else {
+          await act(async () => { findButtonByText(view.root, "暂停面试").props.onClick(); });
+          assert.ok(findButtonByText(view.root, "继续面试"));
+        }
+        await act(async () => {
+          if (outcome === "offline") {
+            pending.reject(new TypeError("Failed to fetch"));
+            return;
+          }
+          const confirmed = outcome !== "unconfirmed";
+          if (confirmed && action === "grant") first.context.authorized_folder = meta;
+          if (confirmed && action === "revoke") delete first.context.authorized_folder;
+          pending.resolve(Response.json({ session_id: 15, revoked: confirmed, authorized_folder: confirmed ? meta : null }));
+        });
+        assert.equal(field().props.disabled, false, "a late receipt must release its own pending state");
+        const visible = outcome !== "other-session" && !!first.context.authorized_folder;
+        assert.equal(hasChip(), visible);
+        if (outcome === "other-session") return;
+        if (outcome === "unconfirmed") assert.match(textContent(view.root), /未确认/);
+        if (outcome === "offline") {
+          assert.match(textContent(view.root), /无法连接到/);
+          assert.doesNotMatch(textContent(view.root), /Failed to fetch/);
+        }
+        await act(async () => { findButtonByText(view.root, "继续面试").props.onClick(); });
+        assert.ok(findButtonByText(view.root, "暂停面试"));
+        assert.equal(field().props.disabled, false);
+        assert.equal(hasChip(), visible);
+      } finally {
+        if (view) await act(async () => view.unmount());
+        router.dispose();
+        env.cleanup();
+      }
+    });
+  }
+}
+
+test("Mock Interview answer phase renders EXACTLY ONE textarea across ChatWorkspace, persists step draft, and submits strict mock_answer JSON", async () => {
+  const env = setupEnv({
+    initialStorage: {
+      [workspaceStorageKey("cp-interviewer-pressure")]: "stress",
+      [workspaceStorageKey("cp-interviewer-interrupt")]: "1",
+    },
+  });
+
+  const postedPayloads = [];
+  let shouldFailOnce = true;
+
+  const sessionFixture = waitingMockSession();
 
   globalThis.fetch = async (url, options = {}) => {
     const path = new URL(String(url), "http://localhost").pathname;
@@ -877,7 +1079,9 @@ test("chat.css enforces 3-tier breakpoints (1120px/768px only), --cp-* tokens, z
   const css = rawCss.replace(/\r\n/g, "\n").replace(/\/\*[\s\S]*?\*\//g, "");
 
   // Strictly ONLY 1120px and 768px max-width breakpoints
-  const maxWidths = [...css.matchAll(/@media[^{]*max-width\s*:\s*([^)\s]+)/gi)].map((m) => m[1]);
+  const maxWidths = [...css.matchAll(/@media[^{]+/gi)].flatMap(([query]) =>
+    [...query.matchAll(/max-width\s*:\s*([^)\s]+)/gi)].map((match) => match[1]),
+  );
   assert.deepEqual(
     [...new Set(maxWidths)].sort(),
     ["1120px", "768px"],
@@ -944,7 +1148,11 @@ test("chat.css enforces 3-tier breakpoints (1120px/768px only), --cp-* tokens, z
 //    attempt-scoped trace cache, mode switching, listbox ARIA, MemoryPanel refreshTrigger
 // ============================================================================
 
-test("ContextInspector and Composer respect desktop docked Escape stacking (higher modal -> podcast -> palette -> docked inspector)", async () => {
+test("ContextInspector and Composer respect desktop docked Escape stacking (higher modal -> podcast -> palette -> docked inspector)", async (t) => {
+  t.mock.method(api, "get", async (path) => {
+    if (path === "/settings/models") return { models: [], default_model_id: null };
+    throw new Error("Unexpected composer request");
+  });
   const env = setupEnv({ mobileOverlay: false });
   const activeSelectors = new Set();
   globalThis.document.querySelector = (selector) => {
@@ -1047,7 +1255,11 @@ test("ContextInspector and Composer respect desktop docked Escape stacking (high
   }
 });
 
-test("ContextInspector overlay (<=1120px) keeps Tab trap & Escape priority above occluded popovers while yielding to higher modals", async () => {
+test("ContextInspector overlay (<=1120px) keeps Tab trap & Escape priority above occluded popovers while yielding to higher modals", async (t) => {
+  t.mock.method(api, "get", async (path) => {
+    if (path === "/settings/models") return { models: [], default_model_id: null };
+    throw new Error("Unexpected composer request");
+  });
   const env = setupEnv({ mobileOverlay: true });
   const activeSelectors = new Set();
   globalThis.document.querySelector = (selector) => {
@@ -1488,7 +1700,11 @@ test("ChatWorkspace allows switching Composer mode back to chat after completed 
   }
 });
 
-test("Composer places all role=option items inside role=listbox, disables shortcuts when busy, and ignores IME keyCode 229", async () => {
+test("Composer places all role=option items inside role=listbox, disables shortcuts when busy, and ignores IME keyCode 229", async (t) => {
+  t.mock.method(api, "get", async (path) => {
+    if (path === "/settings/models") return { models: [], default_model_id: null };
+    throw new Error("Unexpected composer request");
+  });
   const env = setupEnv();
   let paletteOpen = true;
   let sendCount = 0;

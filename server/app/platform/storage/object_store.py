@@ -9,6 +9,7 @@ import hashlib
 import hmac
 import json
 import os
+from uuid import UUID
 from pathlib import Path, PurePosixPath
 import tempfile
 from typing import Any, Protocol, runtime_checkable
@@ -63,8 +64,9 @@ def normalize_object_key(key: str) -> str:
     return "/".join(parts)
 
 
-def podcast_audio_object_key(workspace_id: int, episode_id: int) -> str:
-    return f"podcasts/ws-{int(workspace_id)}/ep-{int(episode_id)}.mp3"
+def podcast_audio_object_key(workspace_id: int, episode_id: int, *, revision: UUID | None = None) -> str:
+    suffix = f"-{revision.hex}" if revision is not None else ""
+    return f"podcasts/ws-{int(workspace_id)}/ep-{int(episode_id)}{suffix}.mp3"
 
 
 def _parse_iso_dt(raw: str | None) -> datetime | None:

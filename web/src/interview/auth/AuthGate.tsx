@@ -10,6 +10,7 @@ import {
 import { useInRouterContext, useLocation, useNavigate } from 'react-router-dom';
 import {
   authApi,
+  AuthRequestError,
   type AccountTier,
   type AuthAccountInfo,
   type AuthMethod,
@@ -24,6 +25,7 @@ import {
   clearLocalSession,
   localAccountScope,
   localWorkspace,
+  staleCookieSession,
   switchLocalWorkspace,
 } from '../../api/localTransport';
 import { useLocale, useT } from '../../i18n';
@@ -33,6 +35,7 @@ import '../styles/tokens-v4.css';
 import '../kit/kit.css';
 import './auth.css';
 import '../mobile/mobile-auth.css';
+import '../mobile/mobile-controls.css';
 import AccountForm from './AccountForm';
 import AuthStage from './AuthStage';
 import DeveloperPatView from './DeveloperPatView';
@@ -65,11 +68,21 @@ export interface PromptDiagnosticsAccessInput {
   isDemo?: boolean;
 }
 
-export function canInspectPromptDiagnostics(input: PromptDiagnosticsAccessInput): boolean {
+export function canOpenWorkspaceDiagnostics(input: PromptDiagnosticsAccessInput): boolean {
   if (input.isDemo || input.activeWorkspace === 'demo') {
     return false;
   }
   return Boolean(input.isOwner || input.isDeveloper || input.accountTier === 'developer');
+}
+
+export function canInspectPromptDiagnostics(
+  input: PromptDiagnosticsAccessInput & Pick<WorkspaceSessionValue, 'account'>,
+): boolean {
+  if (!canOpenWorkspaceDiagnostics(input)) return false;
+  // Match AuthenticatedPrincipal.can_view_developer_diagnostics. A claimed
+  // owner still has an account, whereas an owner PAT has no account.
+  if (input.accountTier !== 'developer') return Boolean(input.isOwner && !input.account);
+  return !input.account || Boolean(input.isOwner) || input.account.workspace_slug === input.activeWorkspace;
 }
 
 export const WorkspaceSessionContext = createContext<WorkspaceSessionValue>({
@@ -209,9 +222,9 @@ function AuthGateCore({
 
   const isExplicitAuthRoute = nav.pathname === '/login' || nav.pathname === '/register';
 
-  const initialReady = !requiresLocalLogin || hasStoredPatSession();
-  const [ready, setReady] = useState(initialReady);
-  const [checking, setChecking] = useState(() => requiresLocalLogin && !initialReady);
+  const [ready, setReady] = useState(false);
+  const [checking, setChecking] = useState(true);
+  const [sessionCheckFailed, setSessionCheckFailed] = useState(false);
   const [session, setSession] = useState<AuthSessionResponse | null>(null);
   const [providers, setProviders] = useState<AuthProvidersResponse | null>(null);
   const [screen, setScreen] = useState<AuthScreenMode>('account');
@@ -243,8 +256,22 @@ function AuthGateCore({
       setActiveWorkspace(localWorkspace());
       setAccountScope(localAccountScope());
     };
+    const checkAccount = () => {
+      if (!staleCookieSession()) return;
+      clearLocalSession();
+      setReady(false);
+      setSession(null);
+      setPendingRecovery(null);
+      setScreen('account');
+    };
     window.addEventListener('cp-session-changed', onSessionChanged);
-    return () => window.removeEventListener('cp-session-changed', onSessionChanged);
+    window.addEventListener('storage', checkAccount);
+    window.addEventListener('pageshow', checkAccount);
+    return () => {
+      window.removeEventListener('cp-session-changed', onSessionChanged);
+      window.removeEventListener('storage', checkAccount);
+      window.removeEventListener('pageshow', checkAccount);
+    };
   }, []);
 
   const oauthError = useMemo(() => {
@@ -253,6 +280,7 @@ function AuthGateCore({
   }, [nav.search]);
 
   const syncWorkspaceAndPodcast = useCallback((resp: AuthSessionResponse, rawPat?: string) => {
+    setSessionCheckFailed(false);
     const slug = resp.workspace?.slug || 'personal';
     try {
       const existingPat =
@@ -297,30 +325,10 @@ function AuthGateCore({
 
   useEffect(() => {
     let active = true;
-    if (!requiresLocalLogin) {
-      setChecking(false);
-      void (async () => {
-        try {
-          const [prov, me] = await Promise.all([
-            authApi.providers().catch(() => null),
-            authApi.me().catch(() => null),
-          ]);
-          if (!active) return;
-          if (prov) setProviders(prov);
-          if (me && (me.workspace || me.account)) {
-            setSession(me);
-          }
-        } catch {
-          /* best-effort topology probe on local dev */
-        }
-      })();
-      return () => {
-        active = false;
-      };
-    }
     void (async () => {
+      const storedPat = hasStoredPatSession();
       try {
-        if (!initialReady) {
+        if (!storedPat) {
           const prov = await authApi.providers();
           if (!active) return;
           setProviders(prov);
@@ -336,23 +344,25 @@ function AuthGateCore({
         syncWorkspaceAndPodcast(me);
         setSession(me);
         setReady(true);
-      } catch {
+      } catch (error) {
         if (!active) return;
-        if (!initialReady) {
+        // Interrupted reads during navigation say nothing about the shared login.
+        if (error instanceof AuthRequestError && (error.status === 401 || error.status === 403)) {
           try {
             clearLocalSession();
+            // PAT validation skips discovery. Fetch login options only on confirmed expiry.
+            if (storedPat) {
+              const prov = await authApi.providers();
+              if (active) setProviders(prov);
+            }
           } catch {
-            /* ignore storage errors */
+            if (active) setSessionCheckFailed(true);
           }
-          setSession(null);
-          setReady(false);
-          try {
-            const prov = await authApi.providers();
-            if (active) setProviders(prov);
-          } catch {
-            /* fallback to default providers */
-          }
+        } else {
+          setSessionCheckFailed(true);
         }
+        setSession(null);
+        setReady(false);
       } finally {
         if (active) setChecking(false);
       }
@@ -360,10 +370,9 @@ function AuthGateCore({
     return () => {
       active = false;
     };
-  }, [initialReady, syncWorkspaceAndPodcast]);
+  }, [syncWorkspaceAndPodcast]);
 
   const signOut = useCallback(() => {
-    if (!requiresLocalLogin) return;
     void authApi.logout().catch(() => undefined);
     try {
       clearLocalSession();
@@ -495,7 +504,9 @@ function AuthGateCore({
           <AccountForm
             providers={providers}
             initialMode={nav.pathname === '/register' ? 'register' : 'login'}
-            initialError={oauthError}
+            initialError={oauthError ?? (sessionCheckFailed
+              ? text('无法验证登录状态，请检查网络后刷新页面。', 'Could not verify your session. Check the connection and reload.')
+              : null)}
             onAuthenticated={(resp, isNewRegistration) => {
               if (isNewRegistration && resp.recovery_code) {
                 setPendingRecovery({ session: resp, code: resp.recovery_code, isReset: false });

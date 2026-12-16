@@ -1,9 +1,9 @@
 """Unified ConfigAuditLog recording & registry-driven atomic Undo."""
 from __future__ import annotations
 
+import inspect
 from collections.abc import Awaitable, Callable, Mapping
 from datetime import datetime, timezone
-import inspect
 from typing import Any
 
 from fastapi import HTTPException
@@ -14,6 +14,8 @@ from app.ai.harness.contracts import Channel, PackContract, PolicyPrincipal, Run
 from app.ai.harness.policy import PolicyEngine, PolicyTarget
 from app.ai.harness.registry import ensure_plugins_bootstrapped, get_harness_registry
 from app.ai.telemetry.diagnostics import redact_sensitive_payload
+from app.domains.config_control.llm_runtime import runtime_undo_target, undo_runtime_edit
+from app.domains.config_control.receipts import present_receipt
 from app.models import ConfigAuditLog, StudySession, Workspace
 from app.models.workspace_skill import WorkspaceSkill
 
@@ -35,6 +37,37 @@ def serialize_audit(row: ConfigAuditLog) -> dict[str, Any]:
         "undone_at": row.undone_at.isoformat() if row.undone_at else None,
         "created_at": row.created_at.isoformat() if row.created_at else None,
     }
+
+
+async def hydrate_undo_state(
+    session: AsyncSession, workspace_id: int, session_id: int, messages: list[dict[str, Any]],
+) -> None:
+    """Overlay current undo state on chat cards without mutating the original message JSON."""
+    groups = [
+        (message, key, message[key])
+        for message in messages for key in ("tool_proposals", "config_cards")
+        if isinstance(message.get(key), list)
+    ]
+    ids = {
+        card["audit_id"] for _, _, cards in groups for card in cards
+        if isinstance(card, dict) and type(card.get("audit_id")) is int
+    }
+    if not ids:
+        return
+    undone = set(await session.scalars(select(ConfigAuditLog.id).where(
+        ConfigAuditLog.workspace_id == workspace_id, ConfigAuditLog.session_id == session_id,
+        ConfigAuditLog.id.in_(ids), ConfigAuditLog.undone_at.is_not(None),
+    )))
+    def overlay(card):
+        if not isinstance(card, dict) or type(card.get("audit_id")) is not int:
+            return card
+        display = present_receipt(card)
+        if card["audit_id"] in undone:
+            return {**display, "undone": True, "undo_supported": False}
+        return display
+
+    for message, key, cards in groups:
+        message[key] = [overlay(card) for card in cards]
 
 
 async def record_config_audit(
@@ -113,17 +146,19 @@ async def _undo_legacy_llm_runtime(
     session: AsyncSession, ws: Workspace, row: ConfigAuditLog, before: dict[str, Any]
 ) -> None:
     scope = str(before.get("scope") or "workspace")
-    restore_val = {
-        "thinking_mode": before.get("thinking_mode", "auto"),
-        "output_budget_preset": before.get("output_budget_preset", "standard"),
-        "max_output_tokens": before.get("max_output_tokens"),
-    }
-    if scope == "session" and row.session_id:
-        srow = await session.get(StudySession, row.session_id)
-        if srow is not None and srow.workspace_id == ws.id:
-            srow.context = {**(srow.context or {}), "llm_runtime": restore_val}
+    after = row.after_json or {}
+    if scope == "session":
+        srow = await session.scalar(select(StudySession).where(
+            StudySession.workspace_id == ws.id, StudySession.id == row.session_id,
+        ).with_for_update().execution_options(populate_existing=True))
+        if srow is None:
+            raise HTTPException(409, "原会话不存在，无法撤销。")
+        ctx = srow.context or {}
+        srow.context = {**ctx, "llm_runtime": undo_runtime_edit(ctx.get("llm_runtime"), before, after)}
     else:
-        ws.preferences = {**(ws.preferences or {}), "llm_runtime": restore_val}
+        await session.refresh(ws, attribute_names=["preferences"], with_for_update=True)
+        prefs = ws.preferences or {}
+        ws.preferences = {**prefs, "llm_runtime": undo_runtime_edit(prefs.get("llm_runtime"), before, after)}
 
 
 async def _undo_legacy_benchmark_profile(
@@ -231,9 +266,15 @@ def _build_undo_context(
     )
 
 
-async def _invoke_op_undo(undo_fn: Callable[..., Awaitable[Any]], session: AsyncSession, ctx: Any, payload: dict[str, Any]) -> Any:
+async def _invoke_op_undo(
+    undo_fn: Callable[..., Awaitable[Any]], session: AsyncSession, ctx: Any, payload: dict[str, Any],
+    *, expected_after: dict[str, Any] | None = None,
+) -> Any:
+    kwargs = {}
     try:
         sig = inspect.signature(undo_fn)
+        if "expected_after" in sig.parameters:
+            kwargs["expected_after"] = expected_after
         pos_count = sum(
             1
             for p in sig.parameters.values()
@@ -243,8 +284,8 @@ async def _invoke_op_undo(undo_fn: Callable[..., Awaitable[Any]], session: Async
     except (TypeError, ValueError):
         pos_count, has_varargs = 3, False
     if not has_varargs and pos_count == 2:
-        return await undo_fn(ctx, payload)
-    return await undo_fn(session, ctx, payload)
+        return await undo_fn(ctx, payload, **kwargs)
+    return await undo_fn(session, ctx, payload, **kwargs)
 
 
 async def _dispatch_setting_undo(
@@ -272,8 +313,17 @@ async def _dispatch_setting_undo(
     if spec.setter is None:
         raise HTTPException(409, f"暂不支持撤销设置项：{setting_path or row.action}")
 
+    if setting_path in {"llm_runtime.thinking_mode", "llm_runtime.output_budget_preset", "llm_runtime.max_output_tokens"}:
+        await session.refresh(ws, attribute_names=["preferences"], with_for_update=True)
+        target, restore_val = runtime_undo_target(ws, setting_path, before, row.after_json or {})
+        if target != setting_path:
+            spec = reg.settings.require(target)
+            _enforce_undo_policy(principal, runtime, pack, spec, payload={"value": restore_val})
     ctx = _build_undo_context(ws, row, principal=principal, runtime=runtime, pack=pack)
-    res = await spec.setter(session, ctx, restore_val)
+    try:
+        res = await spec.setter(session, ctx, restore_val)
+    except ValueError as exc:
+        raise HTTPException(409, "原设置已不再适用，请核对当前配置。") from exc
     _merge_client_effects(client_effects, res, fallback_effect=spec.client_effect)
 
 
@@ -321,7 +371,9 @@ async def _dispatch_resource_op_undo(
         raise HTTPException(409, f"暂不支持撤销资源操作：{kind}.{op_name}")
 
     ctx = _build_undo_context(ws, row, principal=principal, runtime=runtime, pack=pack)
-    res = await _invoke_op_undo(op_spec.undo, session, ctx, before_payload)
+    # Approved changes wrap the handler receipt, direct changes store the result itself.
+    after = row.after_json or {}
+    res = await _invoke_op_undo(op_spec.undo, session, ctx, before_payload, expected_after=after.get("after", after))
     _merge_client_effects(client_effects, res)
 
 

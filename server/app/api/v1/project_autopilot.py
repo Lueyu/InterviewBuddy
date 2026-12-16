@@ -1,5 +1,4 @@
-"""Short, workspace-scoped HTTP operations over the durable local project worker."""
-from datetime import timedelta
+"""Workspace-scoped project reports, history and compatibility responses for retired worker actions."""
 from typing import Literal
 from uuid import uuid4
 
@@ -10,28 +9,23 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_workspace
 from app.db import get_session
+from app.platform.runtime.profile import get_profile_defaults
 from app.platform.i18n.generation import saved_language
 from app.platform.i18n.core import message as localized_message
-from app.platform.i18n.core import request_language
-from app.models import AnalysisStep, AppSetting, MemoryItem, Project, ProjectAnalysis, WorkerHeartbeat, Workspace
+from app.models import AnalysisStep, AppSetting, MemoryItem, Project, ProjectAnalysis, Workspace
 from app.domains.project import candidates as project_candidates
 from app.domains.project import jobs as project_jobs
 from app.domains.project.runtime_cfg import (
-    CONSENT_VERSION,
     DEVICE_REQUIRED_DETAIL,
     SOURCE_NOTICE,
     has_paired_device,
-    model_fingerprint,
-    runtime_config,
     settings_for,
 )
 from app.domains.project.context import project_kind
 from app.domains.project.memory import PROJECT_TYPES, source_excerpts
 from app.domains.project.report_i18n import report_message
-from app.domains.project.scheduler import versions
 
 router = APIRouter(tags=['project-autopilot'])
-utcnow = project_jobs.utcnow
 
 
 class BudgetIn(BaseModel):
@@ -79,19 +73,27 @@ async def owned_run(session, workspace_id, run_id):
 
 
 async def worker_view(session):
-    seen = await session.scalar(select(func.max(WorkerHeartbeat.last_seen_at)))
-    return {'online': bool(seen and seen >= utcnow() - timedelta(seconds=45)),
-            'last_seen_at': seen.isoformat() if seen else None}
+    # The shared worker heartbeat covers exams and notes, never source scans.
+    return {"online": False, "last_seen_at": None}
 
 
-def run_actions(status, error_code=None):
-    if status == 'WAITING_WORKER':
-        return ['cancel']
+CLOUD_PROJECT_NOTICE = "云端仅使用已授权的项目摘要。请在配对电脑上分析，或使用本机自托管环境。"
+
+
+def require_source_analysis():
+    if not get_profile_defaults().can_transfer_source:
+        raise HTTPException(403, detail={"code": "SOURCE_ANALYSIS_LOCAL_ONLY", "message": CLOUD_PROJECT_NOTICE})
+
+
+def local_research_required():
+    require_source_analysis()
+    raise HTTPException(409, detail={"code": "LOCAL_ACTION_REQUIRED", "message": SOURCE_NOTICE})
+
+
+def run_actions(status):
     if status in project_jobs.ACTIVE:
-        return ['pause', 'cancel']
-    if status in ('PAUSED_USER', 'PAUSED_BUDGET', 'BLOCKED'):
-        return ['cancel'] if error_code == 'CONFIG_CHANGED' else ['resume', 'cancel']
-    return []
+        return ["pause", "cancel"]
+    return ["cancel"] if status in project_jobs.OPEN else []
 
 
 async def run_view(session, row, include_steps=False):
@@ -102,16 +104,16 @@ async def run_view(session, row, include_steps=False):
     current = next((s for s in current_steps if s.status == 'RUNNING'), None) or failed or next((s for s in current_steps if s.status != 'SUCCEEDED'), None)
     status = {'SUCCESS': 'COMPLETED', 'FAILED': 'FAILED_FINAL', 'READY': 'BLOCKED'}.get(row.status, row.status)
     code = failed.error_category if failed else (row.result_meta or {}).get('error_category') or status
-    error = {'code': code, 'message': row.error[:600], 'recoverable': bool('resume' in run_actions(status, code))} if row.error else None
+    error = {'code': code, 'message': row.error[:600], 'recoverable': False} if row.error else None
     if row.status == 'READY' and row.pipeline_version == 'legacy':
-        error = {'code':'LEGACY_TASK', 'message':'旧版待启动任务不会由后台执行，请完整重新分析。', 'recoverable':False}
+        error = {'code':'LEGACY_TASK', 'message':'旧版任务已停止，请在配对电脑上重新分析。', 'recoverable':False}
     modules = [s for s in steps if s.stage in ('module', 'reuse_module')]
     completed_modules = sum(s.status == 'SUCCEEDED' for s in modules)
     coverage_status = 'PARTIAL' if completed_modules and row.coverage_status != 'COMPLETE' else row.coverage_status
     view = {'id': row.id, 'project_id': row.project_id, 'status': status,
         'stage': current.stage if current else None, 'coverage_status': coverage_status,
         'completed_modules': completed_modules, 'total_modules': len(modules),
-        'error': error, 'allowed_actions': run_actions(status, code) if row.pipeline_version != 'legacy' else [],
+        'error': error, 'allowed_actions': run_actions(status) if row.pipeline_version != 'legacy' else [],
         'created_at': row.created_at.isoformat() if row.created_at else None,
         'updated_at': row.updated_at.isoformat() if row.updated_at else None,
         'trace_id': (row.result_meta or {}).get('trace_id'),
@@ -156,9 +158,6 @@ def report_summary(project, row):
 
 
 async def autopilot_view(session, project):
-    settings = await settings_for(session, project.workspace_id)
-    consent_required = not settings['enabled'] or settings.get('consent_version') != CONSENT_VERSION
-    worker = await worker_view(session)
     run = await latest_run(session, project)
     task = await run_view(session, run) if run else None
     report = await valid_report(session, project)
@@ -166,37 +165,23 @@ async def autopilot_view(session, project):
         MemoryItem.workspace_id == project.workspace_id, MemoryItem.mtype.in_(PROJECT_TYPES),
         MemoryItem.status == 'PENDING_REVIEW', MemoryItem.meta['project_id'].as_integer() == project.id))
     actions = ['remove'] if not project.archived_at else []
-    if not project.archived_at and project_kind(project) != 'manual':
-        actions.append('ai_scan')
-        if not consent_required:
-            actions += ['check_updates', 'reanalyze']
-    if project_kind(project) == 'manual':
-        label = '手工登记的项目经历'
-    elif task and task['status'] in project_jobs.ACTIVE and not worker['online']:
-        label = '已排队，等待本地后台服务启动'
-    elif task:
-        label = {'WAITING_WORKER':'等待后台升级，扫描已排队', 'QUEUED':'已导入，等待分析', 'RUNNING':'正在了解项目',
-            'RETRY_WAIT':'暂时无法继续，进度已保存', 'COMPLETED':'已完成，可查看报告',
-            'PAUSED_USER':'已暂停，进度已保存', 'PAUSED_BUDGET':'达到自动分析预算，进度已保存',
-            'BLOCKED':'暂时无法继续，进度已保存', 'FAILED_FINAL':'暂时无法继续，进度已保存',
-            'CANCELLED':'分析已取消，历史记录保留'}.get(task['status'], '正在读取任务状态')
-        if task['coverage_status'] == 'PARTIAL' and task['completed_modules'] and task['status'] in ('RUNNING','QUEUED','COMPLETED'):
-            label = '已完成部分分析，正在处理剩余内容' if task['status'] != 'COMPLETED' else '已完成部分分析，仍有内容未覆盖'
-        elif report and report.id != run.id and task['status'] in project_jobs.ACTIVE:
-            label = '检测到更新，正在更新报告'
+    if project_kind(project) == "manual":
+        label = "手工登记的项目经历"
+    elif not get_profile_defaults().can_transfer_source:
+        label = CLOUD_PROJECT_NOTICE
     else:
-        label = '已完成，可查看报告' if report else '可开始 AI 扫描'
-    return {'user_status':label, 'enabled':settings['enabled'], 'consent_required':consent_required,
-        'worker':worker, 'latest_run':task, 'latest_valid_report':report_summary(project, report),
-        'pending_candidate_count':pending or 0, 'allowed_actions':actions}
+        label = "源码分析由你在配对电脑上启动，网页只读取已同步的结果。"
+    return {"user_status": label, "enabled": False, "consent_required": False,
+            "worker": await worker_view(session), "latest_run": task,
+            "latest_valid_report": report_summary(project, report),
+            "pending_candidate_count": pending or 0, "allowed_actions": actions}
 
 
 async def settings_view(session, workspace_id):
-    config, _, settings = await runtime_config(session, workspace_id, require_consent=False)
-    profiles = config['auto_profiles']
-    models = [f'{label} {profiles[tier]["model"]}' for tier, label in (('flash', '快速'), ('strong', '深入'))
-              if profiles.get(tier) and profiles[tier].get('model')]
-    return {**settings, 'source_notice':SOURCE_NOTICE, 'provider_display_name':'Auto · ' + ' / '.join(models) if models else '尚未配置模型'}
+    require_source_analysis()
+    settings = await settings_for(session, workspace_id)
+    return {**settings, "enabled": False, "source_notice": SOURCE_NOTICE,
+            "provider_display_name": "配对电脑上的模型"}
 
 
 @router.get('/project-autopilot/settings')
@@ -206,57 +191,16 @@ async def get_settings(ws: Workspace = Depends(get_workspace), session: AsyncSes
 
 @router.put('/project-autopilot/settings')
 async def put_settings(req: SettingsIn, ws: Workspace = Depends(get_workspace), session: AsyncSession = Depends(get_session)):
+    require_source_analysis()
     if req.enabled and not req.acknowledge_source_transfer:
         raise HTTPException(400, localized_message("errors.confirm_which_source_files_may_be_transferred_before_enabling"))
-    await session.execute(text('SELECT pg_advisory_xact_lock(20261119, :ws)'), {'ws':ws.id})
-    before = await settings_for(session, ws.id)
-    value = {**before, 'enabled':req.enabled, 'budget':req.budget.model_dump(exclude_none=True) if req.budget else before['budget']}
-    if req.check_interval_hours is not None:
-        value['check_interval_hours'] = req.check_interval_hours
     if req.enabled:
-        value.update(consent_version=CONSENT_VERSION, consented_at=before.get('consented_at') or utcnow().isoformat())
+        local_research_required()
+    await session.execute(text('SELECT pg_advisory_xact_lock(20261119, :ws)'), {'ws': ws.id})
     row = await session.get(AppSetting, f'project-autopilot:{ws.id}')
     if row:
-        row.value = value
-    else:
-        session.add(AppSetting(key=f'project-autopilot:{ws.id}', value=value))
-    # Imported-but-not-consented runs carry provisional defaults. Persist the
-    # explicitly accepted budget before enabling the worker to claim those runs.
-    if req.enabled and not before['enabled'] and await has_paired_device(session, ws.id):
-        pending_runs = (await session.scalars(select(ProjectAnalysis).where(ProjectAnalysis.workspace_id == ws.id,
-            ProjectAnalysis.pipeline_version != 'legacy', ProjectAnalysis.status.in_(project_jobs.OPEN)))).all()
-        for pending in pending_runs:
-            if (pending.result_meta or {}).get('source_transfer_consent') != CONSENT_VERSION:
-                pending.budget = dict(value['budget'])
-    await session.commit()
-    if req.enabled and not before['enabled'] and await has_paired_device(session, ws.id):
-        config, _, _ = await runtime_config(session, ws.id)
-        pipeline, prompt = versions()
-        projects = (await session.scalars(select(Project).where(Project.workspace_id == ws.id, Project.archived_at.is_(None)))).all()
-        for project in projects:
-            if project_kind(project) == 'manual':
-                continue
-            existing = await session.scalar(select(ProjectAnalysis).where(ProjectAnalysis.project_id == project.id,
-                ProjectAnalysis.workspace_id == ws.id, ProjectAnalysis.pipeline_version != 'legacy',
-                ProjectAnalysis.status.in_(project_jobs.OPEN)).order_by(ProjectAnalysis.id.desc()).limit(1))
-            if existing:
-                consent_block = await session.scalar(select(AnalysisStep.id).where(AnalysisStep.run_id == existing.id,
-                    AnalysisStep.workspace_id == ws.id, AnalysisStep.status == 'BLOCKED',
-                    AnalysisStep.error_category == 'CONSENT_REQUIRED').limit(1))
-                if existing.status == 'BLOCKED' and consent_block and existing.model_config_fingerprint == model_fingerprint(config):
-                    await project_jobs.control_run(session, existing.id, ws.id, 'resume')
-                continue
-            if not await valid_report(session, project):
-                await project_jobs.enqueue(session, project, uuid4().hex, budget=value['budget'],
-                    model_config_fingerprint=model_fingerprint(config), pipeline_version=pipeline, prompt_bundle_version=prompt)
-                project.next_check_at = utcnow() + timedelta(hours=value['check_interval_hours'])
+        row.value = {**row.value, "enabled": False, "consent_version": None, "consented_at": None}
         await session.commit()
-    elif before['enabled'] and not req.enabled:
-        ids = (await session.scalars(select(ProjectAnalysis.id).where(ProjectAnalysis.workspace_id == ws.id,
-            ProjectAnalysis.pipeline_version != 'legacy', ProjectAnalysis.status.in_(project_jobs.ACTIVE),
-            ProjectAnalysis.result_meta['source_transfer_consent'].as_string().is_distinct_from(CONSENT_VERSION)))).all()
-        for run_id in ids:
-            await project_jobs.control_run(session, run_id, ws.id, 'pause')
     return await settings_view(session, ws.id)
 
 
@@ -271,23 +215,10 @@ async def control_run(run_id: int, action: Literal['pause','resume','cancel'], w
     await owned_project(session, ws.id, run.project_id)
     if run.pipeline_version == 'legacy':
         raise HTTPException(409, localized_message("errors.this_older_analysis_cannot_resume_on_the_new_worker"))
-    view = await run_view(session, run)
-    if action not in view['allowed_actions']:
+    if action == "resume":
+        local_research_required()
+    if action not in run_actions(run.status):
         raise HTTPException(409, localized_message("errors.this_action_is_unavailable_for_the_current_job_if"))
-    if action == 'resume':
-        try:
-            one_run_consent = (run.result_meta or {}).get('source_transfer_consent') == CONSENT_VERSION
-            config, _, settings = await runtime_config(session, ws.id, require_consent=not one_run_consent)
-        except PermissionError as exc:
-            raise HTTPException(409, str(exc)) from exc
-        if run.model_config_fingerprint and run.model_config_fingerprint != model_fingerprint(config):
-            raise HTTPException(409, localized_message("errors.the_model_configuration_changed_cancel_the_old_job_and"))
-        if run.status == 'PAUSED_BUDGET':
-            limit = settings['budget'].get('max_model_calls')
-            if limit is not None and limit <= (run.usage or {}).get('model_calls',0):
-                raise HTTPException(409, localized_message("errors.the_budget_is_still_too_low_raise_it_in"))
-            run.budget = dict(settings['budget'])
-            await session.commit()
     try:
         run = await project_jobs.control_run(session, run_id, ws.id, action)
     except (LookupError, ValueError) as exc:
@@ -295,53 +226,16 @@ async def control_run(run_id: int, action: Literal['pause','resume','cancel'], w
     return await run_view(session, run)
 
 
-@router.post('/projects/{project_id}/ai-scan', status_code=202)
-@router.post('/projects/{project_id}/reanalyze', status_code=202)
-async def reanalyze(project_id: int, req: ReanalyzeIn, ws: Workspace = Depends(get_workspace), session: AsyncSession = Depends(get_session)):
+@router.post('/projects/{project_id}/ai-scan')
+@router.post('/projects/{project_id}/reanalyze')
+@router.post('/projects/{project_id}/check-updates')
+async def reanalyze(project_id: int, req: ReanalyzeIn | None = None, ws: Workspace = Depends(get_workspace), session: AsyncSession = Depends(get_session)):
     project = await owned_project(session, ws.id, project_id)
     if project_kind(project) == 'manual':
         raise HTTPException(409, localized_message("errors.this_manual_project_has_no_repository_to_analyze_you"))
     if not await has_paired_device(session, ws.id):
         raise HTTPException(status_code=403, detail=DEVICE_REQUIRED_DETAIL)
-    try:
-        config, _, settings = await runtime_config(session, ws.id, require_consent=not req.acknowledge_source_transfer)
-        await session.execute(text('SELECT pg_advisory_xact_lock(20261117, 0)'))
-        pipeline, prompt = versions()
-        run = await project_jobs.enqueue(session, project, req.request_key, mode='full', budget=settings['budget'], reuse_open=True,
-            model_config_fingerprint=model_fingerprint(config), pipeline_version=pipeline, prompt_bundle_version=prompt)
-        if req.acknowledge_source_transfer and run.status in project_jobs.OPEN:
-            await session.flush()
-            await session.refresh(run, with_for_update=True)
-            run.result_meta = {**(run.result_meta or {}), 'source_transfer_consent': CONSENT_VERSION}
-            await session.flush()
-            if run.status == 'BLOCKED' and await session.scalar(select(AnalysisStep.id).where(
-                AnalysisStep.run_id == run.id, AnalysisStep.status == 'BLOCKED',
-                AnalysisStep.error_category == 'CONSENT_REQUIRED').limit(1)):
-                await project_jobs.control_run(session, run.id, ws.id, 'resume')
-        await session.commit()
-    except (PermissionError, ValueError) as exc:
-        raise HTTPException(409, str(exc)) from exc
-    return await run_view(session, run)
-
-
-@router.post('/projects/{project_id}/check-updates', status_code=202)
-async def check_updates(project_id: int, ws: Workspace = Depends(get_workspace), session: AsyncSession = Depends(get_session)):
-    project = await owned_project(session, ws.id, project_id)
-    if project_kind(project) == 'manual':
-        raise HTTPException(409, localized_message("errors.this_manual_project_has_no_remote_repository"))
-    if not await has_paired_device(session, ws.id):
-        raise HTTPException(status_code=403, detail=DEVICE_REQUIRED_DETAIL)
-    settings = await settings_for(session, ws.id)
-    if not settings['enabled'] or settings.get('consent_version') != CONSENT_VERSION:
-        raise HTTPException(409, localized_message("errors.confirm_the_source_transfer_scope_and_enable_automatic_analysis"))
-    await session.execute(text('SELECT pg_advisory_xact_lock(20261117, :id)'), {'id': project.id})
-    await session.refresh(project)
-    if project.archived_at:
-        raise HTTPException(404, localized_message("errors.the_project_does_not_exist_or_has_been_removed"))
-    project.pending_update = {**(project.pending_update or {}), 'generation_language': request_language()}
-    project.next_check_at = utcnow()
-    await session.commit()
-    return {'project_id':project.id, 'status':'CHECK_QUEUED', 'next_check_at':project.next_check_at.isoformat()}
+    local_research_required()
 
 
 def normalized_report(report):

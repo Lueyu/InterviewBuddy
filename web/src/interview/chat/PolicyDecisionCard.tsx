@@ -4,7 +4,10 @@ import { api, normalizeError } from "../../api/client";
 import { findPresetById } from "../settings/modelPresets";
 import { inferLocalModelCapabilities, makeLocalModelId, saveLocalAsr, saveLocalLlm } from "../settings/localByokVault";
 import { useLocale } from "../../i18n";
-import { buildDirectUploadForm } from "../kit/safeMaterialUpload";
+import { requireProjectReceipt, uploadProjectMaterial } from "../kit/safeMaterialUpload";
+import { studyPreview } from "./studyPreview";
+import { resolveRouteTitle } from "../routes";
+import { isSafeInternalRoute } from "./clientEffects";
 import { IngestProgressCard, type IngestProgressCardPayload } from "./IngestProgressCard";
 import type {
   ClientEffect,
@@ -21,10 +24,6 @@ export interface PolicyDecisionCardProps {
   onClientEffects?: (effects: ClientEffect[]) => void;
   onMutated?: () => void;
   onUpdated?: (next: ToolProposalBlock) => void;
-}
-
-function isSafeInternalRoute(route: string | null | undefined): route is string {
-  return typeof route === "string" && route.startsWith("/") && !route.startsWith("//");
 }
 
 function resolveSecretTarget(card?: PolicyDecisionCardPayload | null): string {
@@ -154,7 +153,8 @@ export function PolicyDecisionCard({
 
   const [hitlState, setHitlState] = useState<ToolProposalBlock | null>(initialProposal);
   const [confirmInput, setConfirmInput] = useState("");
-  const [undone, setUndone] = useState(false);
+  const [locallyUndone, setUndone] = useState(false);
+  const undone = locallyUndone || card?.undone === true || proposal?.undone === true;
   const [undoAuditId, setUndoAuditId] = useState<number | null>(
     card?.audit_id ??
       proposal?.audit_id ??
@@ -193,12 +193,24 @@ export function PolicyDecisionCard({
       />
     );
   }
-  const title = hitlState?.title || card?.title || copy("策略确认", "Policy Decision");
-  const summaryText = hitlState?.summary || card?.message || card?.summary || "";
+  const study = studyPreview(hitlState, english);
+  const fallback = card?.reason_code === "SETTINGS_READ" ? copy("设置查询", "Settings")
+    : kind === "receipt" || kind === "audit_receipt" ? copy("变更记录", "Change history")
+    : copy("操作详情", "Action details");
   const navLink = card?.ui_navigate ?? card?.link_to ?? null;
-  const navLabel = card?.link_label || copy("前往对应页面", "Open Page");
+  const navigation = card?.reason_code === "NAVIGATE_READY" || card?.reason_code === "GUARDED_NAVIGATE";
+  const destination = navigation && isSafeInternalRoute(navLink)
+    ? resolveRouteTitle(navLink.split(/[?#]/)[0], english) : undefined;
+  const title = study?.title || hitlState?.title || card?.title || destination || fallback;
+  const summaryText = navigation ? "" : study ? study.summary : hitlState?.summary || card?.message || card?.summary || "";
+  const navLabel = card?.link_label || (navLink === "/settings?tab=models"
+    ? copy("模型设置", "Model settings") : copy("前往对应页面", "Open Page"));
   const isDeny = kind === "deny" || kind === "deny_with_link" || kind === "guarded_link";
-  const riskTier = hitlState?.risk_tier || card?.risk_tier || (hitlState ? "TIER-1" : null);
+  const riskTier = hitlState?.risk_tier || card?.risk_tier;
+  const compactRead = !hitlState && !errorMsg && kind === "status_card" && riskTier === "T0" &&
+    card?.reason_code === "SETTINGS_READ" && !card.title && !!summaryText;
+  const settingReceipt = !hitlState && !errorMsg && kind === "receipt" && riskTier === "T1" && !!card?.setting_path;
+  const undoneBadge = settingReceipt && undone;
   const canApprove = card?.can_approve !== false;
 
   const fileDiff = resolveFileDiff(card, hitlState);
@@ -207,9 +219,11 @@ export function PolicyDecisionCard({
     hitlState?.file_path ||
     card?.file_path ||
     (typeof hitlState?.result?.file_path === "string" ? hitlState.result.file_path : null);
-  const rawDiffRows = hitlState?.diff_fields || card?.diff_fields || [];
+  const rawDiffRows = study ? [] : hitlState?.diff_fields || card?.diff_fields || [];
   const diffRows = fileDiff ? rawDiffRows.filter((row) => row.label !== fileDiff.file_path) : rawDiffRows;
-  const previewRows = hitlState?.preview_fields || [];
+  const previewRows = study?.rows ?? (hitlState?.preview_fields ?? []).filter(
+    (field) => typeof field.value === "string" && !diffRows.some((diff) => diff.label === field.label && diff.after === field.value),
+  );
   const infoRows = [...(card?.items || []), ...(card?.details || [])];
 
   async function handleAuditUndo(targetAuditId: number | null) {
@@ -221,12 +235,17 @@ export function PolicyDecisionCard({
         `/config-actions/audit/${targetAuditId}/undo`,
         {},
       );
+      if (res?.ok !== true) {
+        setErrorMsg(copy("未确认撤销成功，请刷新后重试。", "Undo was not confirmed. Refresh and try again."));
+        return;
+      }
       setUndone(true);
-      setStatusMsg(copy("已撤销该次变更并恢复原有配置。", "Change undone cleanly."));
+      setStatusMsg(null);
+      if (hitlState) onUpdated?.({ ...hitlState, undone: true, undo_supported: false });
       if (Array.isArray(res?.client_effects) && res.client_effects.length > 0) {
         onClientEffects?.(res.client_effects);
       }
-      if (typeof window !== "undefined" && typeof window.dispatchEvent === "function") {
+      if (!res.client_effects?.some((effect) => effect.type === "refresh_context") && typeof window !== "undefined" && typeof window.dispatchEvent === "function") {
         window.dispatchEvent(new Event("interview-context-changed"));
       }
       onMutated?.();
@@ -249,6 +268,8 @@ export function PolicyDecisionCard({
       const next = await api.post<ToolProposalBlock>(
         `/tool-invocations/${hitlState.invocation_id}/approve`,
         body,
+        undefined,
+        hitlState.tool_name,
       );
       setHitlState(next);
       const nextEffects = next?.client_effects || hitlState.client_effects;
@@ -346,7 +367,7 @@ export function PolicyDecisionCard({
     setScanningRepo(repoUrl);
     setErrorMsg(null);
     try {
-      await api.post("/projects/scan-url", { url: repoUrl });
+      requireProjectReceipt(await api.post("/projects/scan-url", { url: repoUrl }));
       setStatusMsg(copy(`已导入仓库：${repoUrl}`, `Imported repository: ${repoUrl}`));
       if (typeof window !== "undefined" && typeof window.dispatchEvent === "function") {
         window.dispatchEvent(new Event("interview-context-changed"));
@@ -379,8 +400,7 @@ export function PolicyDecisionCard({
     setErrorMsg(null);
     setStatusMsg(null);
     try {
-      const form = buildDirectUploadForm(file);
-      await api.upload("/projects/scan-ephemeral-upload", form);
+      await uploadProjectMaterial(file);
       setStatusMsg(
         copy("已解析并导入项目材料。", "Project material imported."),
       );
@@ -431,14 +451,17 @@ export function PolicyDecisionCard({
   }
 
   const badgeText = (() => {
-    if (kind === "confirm_phrase") return riskTier || "T3";
-    if (kind === "diff_approve") return riskTier || "TIER-1";
-    if (kind === "secret_form") return copy("加密输入", "SECRET");
-    if (kind === "github_connect") return "GITHUB";
-    if (kind === "upload_handoff") return copy("文件直传", "UPLOAD");
-    if (kind === "deny" || kind === "deny_with_link" || kind === "guarded_link") return riskTier || copy("策略拦截", "GUARD");
-    if (kind === "receipt" || kind === "audit_receipt") return riskTier || copy("已应用", "RECEIPT");
-    return riskTier || copy("状态", "STATUS");
+    if (isDeny) return copy("操作受限", "Restricted");
+    if (kind === "secret_form") return copy("加密输入", "Secure input");
+    if (kind === "github_connect") return "GitHub";
+    if (kind === "upload_handoff") return copy("文件直传", "Upload");
+    if (undoneBadge) return copy("已撤销", "Undone");
+    if (undone || (hitlState && hitlState.status !== "PENDING_APPROVAL")) return copy("操作记录", "History");
+    if (kind === "confirm_phrase" || riskTier === "T3") return copy("高风险 · 二次确认", "High risk · Confirm");
+    if (kind === "diff_approve" || riskTier === "T2") return copy("待你确认", "Approval required");
+    if (riskTier === "T0") return copy("只读", "Read only");
+    if (kind === "receipt" || kind === "audit_receipt") return copy("已应用", "Applied");
+    return copy("提示", "Info");
   })();
 
   const confirmPhrase = hitlState?.confirm_phrase?.trim() || "";
@@ -449,20 +472,16 @@ export function PolicyDecisionCard({
     <section
       className={`cp-cfg-card cp-pdc-card cp-cfg-card--${kind} cp-pdc-card--${kind}`}
       data-policy-card-kind={kind}
+      data-setting-record={compactRead ? "read" : settingReceipt ? "receipt" : undefined}
+      data-risk-tier={riskTier}
       data-config-card-kind={kind}
       role={isDeny ? "alert" : "region"}
       aria-label={title}
     >
       <header className="cp-cfg-card__head">
         <div className="cp-cfg-card__title-wrap">
-          <span className="cp-cfg-card__badge cp-pdc-badge">{badgeText}</span>
-          {hitlState?.idempotency_key ? (
-            <span className="cp-hitl-idem">{`IDEM ${hitlState.idempotency_key.slice(0, 10)}`}</span>
-          ) : null}
-          {card?.reason_code ? (
-            <span className="cp-pdc-reason">{card.reason_code}</span>
-          ) : null}
-          <h4 className="cp-cfg-card__title">{title}</h4>
+          <span className="cp-cfg-card__badge cp-pdc-badge" role={undoneBadge ? "status" : undefined}>{badgeText}</span>
+          <h4 className="cp-cfg-card__title">{compactRead ? summaryText : title}</h4>
         </div>
         {isSafeInternalRoute(navLink) ? (
           <Link to={navLink} className="cp-cfg-card__link">
@@ -471,7 +490,7 @@ export function PolicyDecisionCard({
         ) : null}
       </header>
 
-      {summaryText ? <p className="cp-cfg-card__summary">{summaryText}</p> : null}
+      {summaryText && !compactRead ? <p className="cp-cfg-card__summary">{summaryText}</p> : null}
 
       {infoRows.length > 0 ? (
         <dl className="cp-cfg-card__dl">
@@ -485,7 +504,7 @@ export function PolicyDecisionCard({
       ) : null}
 
       {previewRows.length > 0 ? (
-        <dl className="cp-cfg-card__dl">
+        <dl className={study ? "cp-cfg-card__dl cp-pdc-study" : "cp-cfg-card__dl"}>
           {previewRows.map((it, idx) => (
             <div key={`prev-${idx}`} className="cp-cfg-card__row">
               <dt>{it.label}</dt>
@@ -562,31 +581,36 @@ export function PolicyDecisionCard({
           {diffRows.map((row, idx) => (
             <div key={`diff-${idx}`} className="cp-pdc-diff__row">
               <span className="cp-pdc-diff__label">{row.label}</span>
-              <span className="cp-pdc-diff__vals">
-                <del className="cp-pdc-diff__before">{row.before}</del>
-                <span aria-hidden="true">→</span>
-                <ins className="cp-pdc-diff__after">{row.after}</ins>
-              </span>
+              {row.before === "" ? (
+                <ins className="cp-pdc-diff__after cp-pdc-diff__new">{row.after}</ins>
+              ) : (
+                <span className="cp-pdc-diff__vals">
+                  <del className="cp-pdc-diff__before">{row.before}</del>
+                  <span aria-hidden="true">→</span>
+                  <ins className="cp-pdc-diff__after">{row.after}</ins>
+                </span>
+              )}
             </div>
           ))}
         </div>
       ) : null}
 
-      {(kind === "receipt" || kind === "audit_receipt") && undoAuditId && card?.undo_supported !== false ? (
+      {undone && !undoneBadge ? <div className="cp-pdc-result" role="status">{copy("已撤销", "Undone")}</div> : null}
+      {!undone && (kind === "receipt" || kind === "audit_receipt") && undoAuditId && card?.undo_supported !== false ? (
         <div className="cp-cfg-card__actions">
           <button
             type="button"
             className="cp-cfg-card__ghost"
-            disabled={busy || disabled || undone}
-            aria-label={copy("撤销此次配置变更", "Undo change")}
+            disabled={busy || disabled}
+            aria-label={copy("撤销此次变更", "Undo change")}
             onClick={() => void handleAuditUndo(undoAuditId)}
           >
-            {undone ? copy("已撤销", "Undone") : copy("撤销", "Undo")}
+            {copy("撤销", "Undo")}
           </button>
         </div>
       ) : null}
 
-      {hitlState ? (
+      {!undone && hitlState ? (
         hitlState.status === "PENDING_APPROVAL" ? (
           canApprove ? (
             <div className="cp-pdc-approval">
@@ -631,15 +655,16 @@ export function PolicyDecisionCard({
           )
         ) : hitlState.status === "EXECUTED" || hitlState.status === "APPROVED" ? (
           <div className="cp-pdc-result">
-            <span>
+            <span data-result-id={resultEntityId ?? undefined}>
               {hitlState.result?.pending_execution === true
                 ? copy("已排队，等待电脑返回结果", "Queued, awaiting the device result")
                 : hitlState.result?.ok === false
                   ? copy("未确认执行成功，请检查设备记录", "Execution unconfirmed. Check the device.")
-                  : copy("已批准执行", "Approved")}
-              {resultEntityId !== null ? ` #${resultEntityId}` : ""}
+                  : study && hitlState.result?.ok === true
+                    ? copy("已保存", "Saved")
+                    : copy("已批准执行", "Approved")}
             </span>
-            {undoAuditId && !undone ? (
+            {undoAuditId && hitlState.undo_supported !== false && hitlState.result?.undo_supported !== false && hitlState.result?.ok !== false && !hitlState.result?.pending_execution ? (
               <button
                 type="button"
                 className="cp-cfg-card__ghost"
@@ -652,7 +677,7 @@ export function PolicyDecisionCard({
           </div>
         ) : (
           <div className="cp-pdc-result cp-pdc-result--rejected">
-            <span>{copy("已驳回 · REJECTED", "REJECTED")}</span>
+            <span>{copy("已驳回", "Rejected")}</span>
           </div>
         )
       ) : null}

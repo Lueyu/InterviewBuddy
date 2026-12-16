@@ -95,7 +95,8 @@ export function SwipeCardDeck({
       if (track && target && firstItem) {
         const left = Math.max(0, target.offsetLeft - firstItem.offsetLeft);
         if (typeof track.scrollTo === "function") {
-          track.scrollTo({ left, behavior: "smooth" });
+          const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+          track.scrollTo({ left, behavior: reduce ? "instant" : "smooth" });
         } else {
           track.scrollLeft = left;
         }

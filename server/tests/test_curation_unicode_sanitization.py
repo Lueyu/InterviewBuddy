@@ -9,6 +9,7 @@ from app.domains.project.ephemeral_scanner import extract_text_from_upload_bytes
 from app.models.background_task import BackgroundTask
 from app.models.curation_trace import CurationDecisionTrace
 from app.models.question import Question
+from tests.curation_fixtures import inject_curation_reply
 
 
 @pytest.mark.asyncio
@@ -24,7 +25,7 @@ async def test_extract_text_strips_nul_bytes_and_surrogates():
 
 
 @pytest.mark.asyncio
-async def test_curation_sanitizes_nul_bytes_and_surrogates_before_pg_insert(db_session, test_workspace):
+async def test_curation_sanitizes_nul_bytes_and_surrogates_before_pg_insert(db_session, test_workspace, monkeypatch):
     """Uploaded bytes or text with NUL (\\x00) / lone UTF-16 surrogates must never crash PostgreSQL JSONB inserts."""
     raw_file = (
         "1. 在 RAG 系统中\x00如何设计混合检索与重排\x00以降低 P95 延迟？\n"
@@ -34,6 +35,7 @@ async def test_curation_sanitizes_nul_bytes_and_surrogates_before_pg_insert(db_s
 
     pasted_with_surrogate = "3. 如何设计 LLM 评测集\ud800并防止测试集泄漏？\n"
 
+    inject_curation_reply(monkeypatch)
     ws_id = test_workspace.id
     res = await curation.enqueue_interview_note_import_task(
         db_session,
@@ -76,13 +78,10 @@ async def test_curation_sanitizes_nul_bytes_and_surrogates_before_pg_insert(db_s
 @pytest.mark.asyncio
 async def test_curation_error_detail_never_leaks_raw_sql(db_session, test_workspace, monkeypatch):
     """Unexpected DB/internal errors during curation must never leak raw SQL statements into error_detail."""
-    async def _boom(*args, **kwargs):
-        raise RuntimeError(
-            "(sqlalchemy.dialects.postgresql.asyncpg.Error) unsupported Unicode escape sequence\n"
-            "[SQL: INSERT INTO curation_decision_traces (workspace_id, task_id) VALUES ($1, $2)]"
-        )
-
-    monkeypatch.setattr(curation, "evaluate_question_for_curation", _boom)
+    inject_curation_reply(monkeypatch, error=RuntimeError(
+        "(sqlalchemy.dialects.postgresql.asyncpg.Error) unsupported Unicode escape sequence"
+        "[SQL: INSERT INTO curation_decision_traces (workspace_id, task_id) VALUES ($1, $2)]"
+    ))
 
     res = await curation.enqueue_interview_note_import_task(
         db_session,
@@ -102,3 +101,111 @@ async def test_curation_error_detail_never_leaks_raw_sql(db_session, test_worksp
     assert "[SQL:" not in msg
     assert "INSERT INTO" not in msg
     assert "sqlalchemy" not in msg.lower()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("mode", ["missing", "broken", "empty", "repo", "invalid_file"])
+async def test_import_fails_closed_without_real_decisions_or_readable_sources(
+    db_session, test_workspace, monkeypatch, mode, caplog
+):
+    from types import SimpleNamespace
+
+    attempts = []
+
+    async def config(*args, **kwargs):
+        return {} if mode == "missing" else {"provider": "fixture", "api_key": "test", "model": "test"}
+
+    async def unavailable(*args, **kwargs):
+        attempts.append("provider")
+        return SimpleNamespace(ok=False, parsed=None, raw_content="private-reply", last_result=None)
+
+    async def forbidden(*args, **kwargs):
+        attempts.append("repository")
+        raise RuntimeError("never fetch a repository")
+
+    monkeypatch.setattr(curation, "resolve_effective_llm_config", config)
+    monkeypatch.setattr(curation.default_llm_adapter, "complete_structured", unavailable)
+    from app.domains.bank import curation_inputs
+    monkeypatch.setattr(curation_inputs, "safe_fetch_external_url", forbidden)
+    question = "怎样在 RAG 系统中设计缓存索引与混合检索？"
+    task = await curation.enqueue_interview_note_import_task(
+        db_session, test_workspace, pasted_text="   " if mode == "empty" else question,
+        url="https://github.com/example/notes" if mode == "repo" else None,
+        files_mem=[("broken.pdf", b"not pdf")] if mode == "invalid_file" else [],
+    )
+    await curation.await_curation_task(task["id"], timeout=22.0)
+    row = await db_session.get(BackgroundTask, task["id"], populate_existing=True)
+    assert row.status == BackgroundTask.STATUS_FAILED and row.error_detail["message"]
+    assert not await db_session.scalar(select(CurationDecisionTrace).where(CurationDecisionTrace.task_id == task["id"]))
+    assert attempts == (["provider"] if mode == "broken" else [])
+    assert "private-reply" not in str(row.error_detail) + caplog.text
+    assert row.completed_count == 0
+
+
+@pytest.mark.asyncio
+async def test_cancelled_curation_does_not_publish_or_regenerate_an_exam(db_session, test_workspace, monkeypatch):
+    import asyncio
+
+    from fastapi import HTTPException
+
+    from app.domains.assessment.live_tasks import cancel_live_exam_task, retry_live_exam_task
+
+    inject_curation_reply(monkeypatch)
+    started = asyncio.Event()
+    cancelled = asyncio.Event()
+
+    async def gated(*args, **kwargs):
+        started.set()
+        try:
+            await asyncio.Future()
+        finally:
+            cancelled.set()
+
+    monkeypatch.setattr(curation.default_llm_adapter, "complete_structured", gated)
+    task = await curation.enqueue_interview_note_import_task(db_session, test_workspace, pasted_text="怎么设计可靠的重试策略？")
+    await asyncio.wait_for(started.wait(), 5)
+    ws_id = test_workspace.id
+    result = await cancel_live_exam_task(db_session, ws_id, task["id"])
+    assert result["status"] == "cancelled" and not result["can_retry"] and not result["can_fallback_bank"]
+    await asyncio.wait_for(cancelled.wait(), 5)
+    with pytest.raises(HTTPException) as denied:
+        await retry_live_exam_task(db_session, test_workspace, task["id"])
+    assert denied.value.status_code == 409
+    row = await db_session.get(BackgroundTask, task["id"], populate_existing=True)
+    assert row.status == "cancelled"
+    assert not await db_session.scalar(select(CurationDecisionTrace).where(CurationDecisionTrace.task_id == task["id"]))
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("invalid", ["repeat_index", "foreign_project", "missing", "unknown_skill", "too_few_points"])
+async def test_invalid_model_verdict_leaves_neither_trace_nor_question(db_session, test_workspace, monkeypatch, invalid):
+    inject_curation_reply(monkeypatch)
+    respond = curation.default_llm_adapter.complete_structured
+
+    async def broken(*args, **kwargs):
+        res = await respond(*args, **kwargs)
+        rows = res.parsed.decisions
+        if invalid == "repeat_index":
+            rows[-1].index = rows[0].index
+        elif invalid == "missing":
+            rows.pop()
+        elif invalid == "foreign_project":
+            rows[-1].ai_action = "ADAPT"
+            rows[-1].adapted_title = "重新表述"
+            rows[-1].matched_project_name = "another account"
+        elif invalid == "unknown_skill":
+            rows[-1].skill_key = "invented"
+        else:
+            rows[-1].answer_points = ["缺少边界"]
+        return res
+
+    monkeypatch.setattr(curation.default_llm_adapter, "complete_structured", broken)
+    text = "1. 海棠评测用例中的长尾损失如何界定？\n2. 怎样证明海棠评测集合没有泄漏？"
+    task = await curation.enqueue_interview_note_import_task(db_session, test_workspace, pasted_text=text)
+    await curation.await_curation_task(task["id"])
+    row = await db_session.get(BackgroundTask, task["id"], populate_existing=True)
+    assert row.status == "failed" and row.error_detail["message"]
+    assert not await db_session.scalar(select(CurationDecisionTrace).where(CurationDecisionTrace.task_id == task["id"]))
+    assert not await db_session.scalar(select(Question).where(
+        Question.workspace_id == test_workspace.id, Question.title.contains("海棠评测")
+    ))

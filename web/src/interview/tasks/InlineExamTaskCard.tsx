@@ -152,13 +152,15 @@ export function InlineExamTaskCard({
 
   // Completed ready card — emerald highlight, never forcibly hijacks chat navigation
   if (isCompleted) {
+    const origin = task.stages.find((stage) => stage.key === "generating" && stage.status === "done")?.detail;
+    const repair = task.stages.find((stage) => stage.key === "repairing" && stage.status === "done")?.detail;
     const examLink = task.result_url || (task.result_exam_id ? `/exam/${task.result_exam_id}` : "/exam");
     return (
       <section
         className="cp-exam-task-card is-completed"
         data-testid="inline-exam-task-ready"
         data-task-id={task.id}
-        aria-label={label("AI 实时试卷已就绪", "AI Live Exam ready")}
+        aria-label={label("试卷已就绪", "Paper ready")}
       >
         <div className="cp-exam-task-ready-row">
           <div className="cp-exam-task-ready-copy">
@@ -168,16 +170,19 @@ export function InlineExamTaskCard({
             <div>
               <strong>{task.title}</strong>
               <p>
+                {[origin, repair].filter(Boolean).join(" · ")}
+              </p>
+              <p>
                 {label(
-                  `共 ${task.completed_count || task.target_count} 道题目已通过严格 Schema 与 Rubric 校验，用时 ${formatClock(elapsedMs)}。`,
-                  `${task.completed_count || task.target_count} questions passed strict schema & rubric checks in ${formatClock(elapsedMs)}.`,
+                  `组卷用时 ${formatClock(elapsedMs)}，试卷生成时已开始计时。`,
+                  `Prepared in ${formatClock(elapsedMs)}. The timer started when the paper was ready.`,
                 )}
               </p>
             </div>
           </div>
           <div className="cp-exam-task-ready-actions">
             <Link to={examLink} className="cp-btn cp-btn--primary cp-btn--sm">
-              {label("立即开考", "Start exam")} →
+              {label("打开试卷", "Open paper")} →
             </Link>
             <button
               type="button"
@@ -214,7 +219,7 @@ export function InlineExamTaskCard({
               className="cp-task-link-btn"
               onClick={() => openDrawer(isFailed ? "errors" : "all", task.id)}
             >
-              {label("查看思考流详情", "Inspect details")} ↗
+              {label("查看进度详情", "Inspect details")} ↗
             </button>
             <button
               type="button"
@@ -368,7 +373,7 @@ export function InlineExamTaskCard({
             onClick={() => setThinkingExpanded((v) => !v)}
           >
             <span className="cp-live-dot" aria-hidden="true" />
-            <span>{label("AI 实时思考与流式出题过程", "Live AI thinking & streaming trace")}</span>
+            <span>{label("组卷与校验进度", "Paper generation and checks")}</span>
             {task.model_name && <code className="cp-task-model-tag">{task.model_name}</code>}
             <Icon
               name="chevron"
@@ -377,7 +382,7 @@ export function InlineExamTaskCard({
             />
           </button>
           <span className="cp-exam-thinking-hint">
-            {label("可随时继续发消息，组卷会自动后台运行", "Feel free to keep chatting; runs in background")}
+            {label("组卷在后台继续，试卷生成后立即计时。", "The timer starts as soon as the paper is ready.")}
           </span>
         </div>
 

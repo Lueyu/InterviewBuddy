@@ -6,10 +6,10 @@ Run both suites from this repository root with the InterviewBuddy server environ
 $python = 'python'  # Run in the activated InterviewBuddy server environment.
 $out = Join-Path ([System.IO.Path]::GetTempPath()) 'interviewbuddy-auto-quality'
 New-Item -ItemType Directory -Force -Path $out | Out-Null
-$frozenRouter = (Get-FileHash server/app/services/study_routing.py -Algorithm SHA256).Hash.ToLowerInvariant()
+$frozenRouter = (Get-FileHash server/app/domains/study/routing_policy.py -Algorithm SHA256).Hash.ToLowerInvariant()
 $acceptedRouterBytes = @(
-    '487edc2928fa906111595f41f8f21182d650d63904802220b10499a3eb1c9312', # LF
-    'ddf3be9076b4c9706528ec6755b257707c40762bb888313565abb29540d6a33f'  # CRLF
+    '466b838af7dc8e0aa4052bb94fc1588b08ce928b1972ea076c959f7e9fec5ba4', # LF
+    '664bfe65b28b22340a3c0a7f140ae6bd72dcaed79748ef4bd327889d7a04e97b'  # CRLF
 )
 if ($frozenRouter -notin $acceptedRouterBytes) { throw 'Unexpected study-auto-v2.2 router content' }
 foreach ($suite in 'primary', 'confirmation') {
@@ -29,4 +29,4 @@ The baseline archives the exact dev commit. The candidate snapshots the current 
 
 Keep the adjacent `.gitattributes` with both fixtures. Its `-text` rules disable Git line-ending conversion for these paths, including checkouts with `core.autocrlf=true`. Use `Get-FileHash` for the file SHA-256. Use `git check-attr text -- server/acceptance/auto_quality_v1.json server/acceptance/auto_quality_confirmation_v1.json` to verify that both text attributes are unset.
 
-Both suites run offline with synthetic rows and repositories. The primary suite evaluates initial tier and retrieval. The confirmation suite evaluates initial tier on new questions and returns zero retrieval cases. Keep judgement labels and case results out of future policy tuning.
+Both suites run offline with synthetic rows and repositories. The archived baseline uses its original services. The candidate uses the domain modules and assembly hooks. Source, runner and session binding digests identify the code used for each run. The runner captures Auto's initial tier at the generation boundary. It blocks connections and never scores an LLM answer, a live provider choice, a database write or an Edge RPC. The primary suite evaluates initial tier and retrieval. The confirmation suite evaluates initial tier on new questions and returns zero retrieval cases. Keep judgement labels and case results out of future policy tuning.

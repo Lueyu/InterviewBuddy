@@ -2,8 +2,9 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { api, normalizeError } from "../../api/client";
 import { useLocale } from "../../i18n";
+import { useIsMobile } from "../mobile/useMobileViewport";
 import { PolicyDecisionCard } from "./PolicyDecisionCard";
-import type { ClientEffect, ToolProposalBlock } from "./model";
+import { memoryTypeLabel, type ClientEffect, type ToolProposalBlock } from "./model";
 
 export interface DreamRetestDraft {
   title: string;
@@ -25,6 +26,8 @@ export interface DreamProposedItem {
   action?: string;
   mtype?: string;
   task_kind?: string;
+  due_date?: string;
+  before_content?: string;
   title?: string;
   content?: string;
   reason?: string;
@@ -46,6 +49,7 @@ export interface DreamReportPayload {
   agent_md_summary?: string;
   delivery_habits_updated: number;
   proposed_items?: DreamProposedItem[];
+  draft_status?: string | null;
   pregenerated_retest_drafts?: DreamRetestDraft[];
   pregenerated_podcast_script?: DreamPodcastDraft | null;
   approval_mode?: "required" | "auto" | string;
@@ -71,30 +75,36 @@ export interface DreamReportCardProps {
   onMutated?: () => void;
 }
 
-function formatBudgetLabel(budget: number): string {
-  if (budget === 1_000_000) return "1M (1,000,000)";
-  return budget.toLocaleString("en-US");
-}
-
-function buildFallbackProposal(report: DreamReportPayload, english: boolean): ToolProposalBlock | null {
-  if (report.tool_proposal) return report.tool_proposal;
-  if (!report.tool_invocation_id) return null;
-  const items = report.proposed_items || [];
+// Auto mode may already have applied part of the report. Only preview the bound batch.
+function reviewBatch(proposal: ToolProposalBlock, english: boolean): ToolProposalBlock {
+  const copy = (zh: string, en: string) => english ? en : zh;
+  const items = proposal.arguments?.proposals;
+  const retest = copy("复测任务", "Retest task");
+  const memory = copy("记忆", "Memory");
+  const diffs = Array.isArray(items) ? items.map((item: DreamProposedItem) => {
+    const type = memoryTypeLabel(item.mtype || "", english) || memory;
+    const content = item.content || item.title || "—";
+    const expires = item.action === "expire_memory";
+    const added = item.action === "create_memory" || item.action === "create_retest_task";
+    const label = item.task_kind === "RETEST" ? [retest, item.due_date].filter(Boolean).join(" · ")
+      : item.action === "merge_memory" ? type + copy(" · 去重", " · Merge")
+      : expires ? type + copy(" · 到期", " · Expire") : type;
+    return {
+      label, before: added ? "" : expires ? content : item.before_content || "—",
+      after: expires ? copy("标为过期", "Mark expired") : content,
+    };
+  }) : (proposal.diff_fields ?? []).map((field) => ({
+    ...field,
+    label: field.label.startsWith("RETEST") ? retest : memoryTypeLabel(field.label, english) || memory,
+  }));
+  const applied = proposal.result?.applied_count;
+  const pending = proposal.status === "PENDING_APPROVAL";
   return {
-    invocation_id: report.tool_invocation_id,
-    tool_name: "dreaming_batch_apply",
-    side_effect_level: "PROPOSAL_WRITE",
-    idempotency_key: `dream-${report.run_id}`,
-    status: "PENDING_APPROVAL",
-    risk_tier: "T2",
-    title: english ? `Approve Dreaming Batch (${items.length})` : `确认昨夜 Dreaming 批量提案（${items.length} 项）`,
-    summary: english ? "Review memory updates and RETEST tasks before committing." : "请确认将要写入的记忆更新与明日复测任务。",
-    diff_fields: items.slice(0, 6).map((p) => ({
-      label: String(p.mtype || p.task_kind || p.action || "item"),
-      before: "—",
-      after: String(p.content || p.title || p.reason || ""),
-    })),
-    revision: 1,
+    ...proposal, diff_fields: diffs,
+    title: copy(`整理变更（${diffs.length} 项）`, `Changes (${diffs.length})`),
+    summary: pending ? copy("批准后将一起应用以下变更。", "Approval applies all changes below.")
+      : !proposal.undone && proposal.result?.ok === true && typeof applied === "number"
+        ? copy(`已应用 ${applied} 项`, `Applied ${applied} changes`) : "",
   };
 }
 
@@ -108,13 +118,27 @@ const CARD_STYLES = `
   color: var(--text-primary);
   border: 1px solid var(--border-subtle);
   border-radius: var(--cp-radius-md, 12px);
-  padding: 14px 16px;
+  container: dream / inline-size;
+  padding: clamp(10px, 2vw, 16px);
+  font-size: var(--cp-reading-size, .875rem);
+  line-height: 1.6;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 10px;
   max-width: 100%;
   box-sizing: border-box;
   overflow-wrap: anywhere;
+}
+.ib-dream-card--quiet {
+  padding-block: 7px;
+  gap: 5px;
+}
+.ib-dream-card--quiet .ib-dream-card__summary {
+  flex: 1 1 10rem;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 3px 16px;
 }
 .ib-dream-card__head {
   display: flex;
@@ -144,7 +168,6 @@ const CARD_STYLES = `
 .ib-dream-card__meter-fill {
   height: 100%;
   background: var(--cp-accent-solid, #4b46c8);
-  transition: width 180ms ease;
 }
 .ib-dream-card__section {
   border-top: 1px solid var(--border-subtle);
@@ -153,12 +176,58 @@ const CARD_STYLES = `
   flex-direction: column;
   gap: 6px;
 }
-@media (max-width: 480px) {
-  .ib-dream-card {
-    padding: 12px;
-  }
+.ib-dream-card small {
+  font-size: max(.75rem, .9em);
+  color: var(--text-secondary);
+}
+.ib-dream-card .cp-pdc-diff__row {
+  font-size: max(.8125rem, .93em);
+  gap: 3px 10px;
+  justify-content: start;
+}
+.ib-dream-card .cp-pdc-diff__new {
+  flex: 1 1 16rem;
+  min-width: 0;
+}
+.ib-dream-card .cp-pdc-diff__row + .cp-pdc-diff__row {
+  border-top: 1px solid var(--border-subtle);
+  padding-top: 5px;
+}
+.ib-dream-card .cp-pdc-diff__before {
+  opacity: 1;
+  color: var(--cp-text-secondary);
+  text-decoration: none;
+}
+.ib-dream-card .cp-pdc-diff__vals {
+  min-width: 0;
+  flex: 1 1 20rem;
+}
+.ib-dream-card .cp-pdc-diff__vals > :is(del, ins) {
+  flex: 1 1 10rem;
+  min-width: 0;
+}
+@container dream (max-width: 30rem) {
   .ib-dream-card__stats {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 5px;
+  }
+  .ib-dream-card__stat {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px;
+    padding: 4px 8px;
+  }
+  .ib-dream-card .cp-pdc-diff__new {
+    flex-basis: 100%;
+  }
+  .ib-dream-card .cp-pdc-diff__vals {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 2px 6px;
+  }
+  .ib-dream-card .cp-pdc-diff__before {
+    grid-column: 1 / -1;
   }
 }
 `;
@@ -177,8 +246,9 @@ export function DreamReportCard({
   const [busy, setBusy] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [undone, setUndone] = useState(Boolean(controlledReport?.agent_md_undone));
-  const [undoMsg, setUndoMsg] = useState<string | null>(null);
-  const [showDrafts, setShowDrafts] = useState(true);
+  const compact = useIsMobile();
+  const [expanded, setExpanded] = useState<boolean | null>(null);
+  const showDrafts = expanded ?? !compact;
   const [localProposal, setLocalProposal] = useState<ToolProposalBlock | null>(null);
 
   useEffect(() => {
@@ -210,7 +280,11 @@ export function DreamReportCard({
   }, [controlledReport]);
 
   const activeReport = controlledReport !== undefined ? controlledReport : fetchedReport;
-  const effectiveProposal = localProposal ?? (activeReport ? buildFallbackProposal(activeReport, english) : null);
+  const bound = activeReport?.tool_proposal;
+  const selected = localProposal && localProposal.invocation_id === bound?.invocation_id ? localProposal : bound;
+  const effectiveProposal = selected?.invocation_id && selected.revision &&
+    (!activeReport?.tool_invocation_id || activeReport.tool_invocation_id === selected.invocation_id)
+    ? reviewBatch(selected, english) : null;
 
   async function handleRunNow() {
     if (busy || disabled) return;
@@ -218,12 +292,18 @@ export function DreamReportCard({
     setErrorMsg(null);
     try {
       const next = await api.post<DreamReportPayload>("/memory/dream/run", { force: true });
-      if (controlledReport === undefined && next?.run_id) {
+      if (!next?.run_id || !["completed", "skipped", "empty"].includes(next.status)) {
+        throw new Error(copy("未收到整理结果，请刷新后重试。", "No report was returned. Refresh and retry."));
+      }
+      if (controlledReport === undefined) {
         setFetchedReport(next);
+        setExpanded(null);
+        setUndone(Boolean(next.agent_md_undone));
+        setLocalProposal(null);
       }
       onMutated?.();
     } catch (err) {
-      setErrorMsg(normalizeError(err).message || copy("触发 Dreaming 失败。", "Failed to run Dreaming."));
+      setErrorMsg(normalizeError(err).message || copy("启动记忆整理失败。", "Failed to run Dreaming."));
     } finally {
       setBusy(false);
     }
@@ -235,8 +315,10 @@ export function DreamReportCard({
     setErrorMsg(null);
     try {
       const res = await api.post<{ ok?: boolean; client_effects?: ClientEffect[] }>(`/config-actions/audit/${auditId}/undo`, {});
+      if (res?.ok !== true) {
+        throw new Error(copy("未确认撤销成功，请刷新后重试。", "Undo was not confirmed. Refresh and retry."));
+      }
       setUndone(true);
-      setUndoMsg(copy("已撤销 agent.md 沟通偏好更新。", "Reverted agent.md update."));
       if (Array.isArray(res?.client_effects) && res.client_effects.length > 0) {
         onClientEffects?.(res.client_effects);
       }
@@ -250,40 +332,58 @@ export function DreamReportCard({
 
   const budget = Math.max(1, Number(activeReport?.nightly_token_budget || 1_000_000));
   const used = Math.max(0, Number(activeReport?.tokens_used || 0));
-  const pct = Math.min(100, Math.round((used / budget) * 100));
-  const proposedItems = activeReport?.proposed_items || [];
+  const pct = Math.min(100, (used / budget) * 100);
+  const pending = effectiveProposal?.status === "PENDING_APPROVAL" ? effectiveProposal.diff_fields?.length || 0 : 0;
   const retestDrafts = activeReport?.pregenerated_retest_drafts || [];
   const podcast = activeReport?.pregenerated_podcast_script || null;
+
+  const noChanges = activeReport?.status === "completed" && activeReport.consolidated_count === 0 &&
+    activeReport.contradictions_linked === 0 && activeReport.delivery_habits_updated === 0 &&
+    !activeReport.budget_exhausted && !activeReport.agent_md_updated &&
+    !activeReport.tool_invocation_id && !activeReport.tool_proposal && !activeReport.proposed_items?.length &&
+    !retestDrafts.length && !podcast;
 
   const skipLabel = (code?: string | null) => {
     switch (code) {
       case "BYOK_REQUIRED":
-        return copy("云端夜间 Dreaming 须先配置自带模型 Key（BYOK），不消耗平台共享额度。", "Cloud Dreaming requires your own BYOK key before running.");
+        return copy("请先配置自带模型 Key，本次整理仅使用你的模型额度。", "Cloud Dreaming requires your own BYOK key before running.");
       case "SPEND_FUSE_TRIPPED":
+        return copy("今日全站费用已达上限，已跳过本次整理。", "The daily site spending limit was reached.");
       case "DAILY_BUDGET_EXHAUSTED":
-        return copy("今日全站消费熔断已触发，已跳过夜间整理。", "Daily spend fuse tripped; nightly Dreaming skipped.");
+        return copy("今日预算已用完，已跳过本次整理。", "The daily budget was exhausted.");
       case "DREAMING_DISABLED":
-        return copy("当前账号未开启夜间 Dreaming。", "Nightly Dreaming is disabled for this account.");
+        return copy("当前账号未开启夜间整理。", "Nightly Dreaming is disabled for this account.");
       case "ALREADY_RAN_TODAY":
         return copy("今日已完成过一次夜间整理。", "Dreaming has already completed today.");
+      case "NOT_IDLE_ENOUGH":
+        return copy("尚未满足空闲条件，已跳过本次整理。", "The account has not been idle long enough.");
+      case "DEMO_READ_ONLY":
+        return copy("演示账号只读，无法整理记忆。", "Memory maintenance is unavailable for read-only demos.");
       default:
-        return copy("账号空闲不足 2 小时，暂未触发夜间整理。", "Account idle time is under 2 hours.");
+        return copy("本次整理已跳过，未提供具体原因。", "This run was skipped without a specific reason.");
     }
   };
 
   return (
-    <section className="ib-dream-card" aria-label={copy("梦境晨报", "Dream Morning Report")}>
+    <section className={noChanges ? "ib-dream-card ib-dream-card--quiet" : "ib-dream-card"} aria-label={copy("梦境晨报", "Dream Morning Report")}>
       <style>{CARD_STYLES}</style>
       <header className="ib-dream-card__head">
-        <div>
-          <strong>{copy("梦境晨报 · Dreaming", "Dream Morning Report")}</strong>
-          {activeReport?.date_shanghai ? <small> · {activeReport.date_shanghai}</small> : null}
+        <div className="ib-dream-card__summary">
+          <span>
+            <strong>{copy("梦境晨报", "Dream Morning Report")}</strong>
+            {activeReport?.date_shanghai ? <small> · {activeReport.date_shanghai}</small> : null}
+          </span>
+          {noChanges && (
+            <small>
+              {copy("无变更", "No memory changes")} · {used.toLocaleString("en-US")} / {budget.toLocaleString("en-US")} tokens
+            </small>
+          )}
         </div>
-        <div style={{ display: "flex", gap: "8px", alignItems: "center" }}>
+        <div className="ib-dream-card__head">
           {activeReport?.budget_exhausted ? (
             <span className="ib-dream-badge">{copy("预算已触顶", "Budget Exhausted")}</span>
           ) : null}
-          <button type="button" disabled={disabled || busy} onClick={() => void handleRunNow()}>
+          <button type="button" className="cp-btn cp-btn--md cp-btn--secondary" disabled={disabled || busy || loading} onClick={() => void handleRunNow()}>
             {busy ? copy("整理中…", "Running…") : copy("立即整理", "Run Now")}
           </button>
         </div>
@@ -292,57 +392,79 @@ export function DreamReportCard({
       {loading ? <p>{copy("正在读取最近一次梦境晨报…", "Loading latest Dream Report…")}</p> : null}
       {errorMsg ? <p role="alert">{errorMsg}</p> : null}
 
+      {!loading && !errorMsg && (!activeReport || activeReport.status === "empty") ? (
+        <small>{copy("暂无整理报告。", "There is no memory report yet.")}</small>
+      ) : null}
+
       {activeReport && activeReport.status === "skipped" ? (
         <div className="ib-dream-card__section">
           <p>{skipLabel(activeReport.reason_code)}</p>
           {activeReport.reason_code === "BYOK_REQUIRED" ? (
-            <Link to="/settings">{copy("前往配置 BYOK Key", "Configure BYOK Key")}</Link>
+            <Link to="/settings?tab=models">{copy("前往模型设置", "Configure models")}</Link>
           ) : null}
         </div>
       ) : null}
 
       {activeReport && activeReport.status === "completed" ? (
         <>
-          <div className="ib-dream-card__stats">
-            <div className="ib-dream-card__stat">
-              <small>{copy("合并/衰减", "Consolidated")}</small>
-              <div><strong>{activeReport.consolidated_count}</strong></div>
-            </div>
-            <div className="ib-dream-card__stat">
-              <small>{copy("冲突关联", "Contradictions")}</small>
-              <div><strong>{activeReport.contradictions_linked}</strong></div>
-            </div>
-            <div className="ib-dream-card__stat">
-              <small>{copy("表达病灶", "Habits Updated")}</small>
-              <div><strong>{activeReport.delivery_habits_updated}</strong></div>
-            </div>
-            <div className="ib-dream-card__stat">
-              <small>{copy("待批提案", "Proposed Items")}</small>
-              <div><strong>{proposedItems.length}</strong></div>
-            </div>
-          </div>
+          {!noChanges && (
+            <>
+              <div className="ib-dream-card__stats">
+                <div className="ib-dream-card__stat">
+                  <small>{copy("合并与清理", "Maintenance")}</small>
+                  <div><strong>{activeReport.consolidated_count}</strong></div>
+                </div>
+                <div className="ib-dream-card__stat">
+                  <small>{copy("冲突关联", "Contradictions")}</small>
+                  <div><strong>{activeReport.contradictions_linked}</strong></div>
+                </div>
+                <div className="ib-dream-card__stat">
+                  <small>{copy("表达习惯", "Habits Updated")}</small>
+                  <div><strong>{activeReport.delivery_habits_updated}</strong></div>
+                </div>
+                <div className="ib-dream-card__stat">
+                  <small>{copy("待确认", "Pending")}</small>
+                  <div><strong>{pending}</strong></div>
+                </div>
+              </div>
 
-          <div className="ib-dream-card__section">
-            <div style={{ display: "flex", justifyContent: "space-between", gap: "8px", flexWrap: "wrap" }}>
-              <small>{copy("每晚 Token 预算", "Nightly Token Budget")}</small>
-              <small>
-                {used.toLocaleString("en-US")} / {formatBudgetLabel(budget)} ({pct}%)
-              </small>
-            </div>
-            <div className="ib-dream-card__meter" role="progressbar" aria-valuenow={used} aria-valuemin={0} aria-valuemax={budget}>
-              <div className="ib-dream-card__meter-fill" style={{ width: `${pct}%` }} />
-            </div>
-          </div>
+              <div className="ib-dream-card__section">
+                <div className="ib-dream-card__head">
+                  <small>{copy("本次用量 / 上限", "Tokens / Token Budget")}</small>
+                  <small>
+                    {used.toLocaleString("en-US")} / {budget.toLocaleString("en-US")} ({pct > 0 && pct < 1 ? "<1%" : `${Math.floor(pct)}%`})
+                  </small>
+                </div>
+                <div className="ib-dream-card__meter" role="progressbar" aria-label={copy("本次用量 / 上限", "Tokens / Token budget")} aria-valuenow={Math.min(budget, used)} aria-valuemin={0} aria-valuemax={budget}>
+                  <div className="ib-dream-card__meter-fill" style={{ width: `${pct}%` }} />
+                </div>
+              </div>
+            </>
+          )}
+
+          {activeReport.tool_invocation_id && !effectiveProposal ? (
+            <small role="status">{copy("无法核实审批状态，请刷新后再试。", "Could not verify the approval status. Refresh to retry.")}</small>
+          ) : null}
+          {activeReport.draft_status === "no_evidence" ? (
+            <small>{copy("没有可用的项目或测评记录，本次未生成练习。", "No suitable project or assessment was available for practice.")}</small>
+          ) : activeReport.draft_status === "invalid_reference" ? (
+            <small>{copy("草稿引用的材料无法核实，已隐藏本次草稿。", "Drafts hidden because their sources could not be verified.")}</small>
+          ) : activeReport.draft_status === "offline_recap" ? (
+            <small>{copy("以下内容来自已有测评记录，未使用模型生成。", "Offline recap from existing assessment records.")}</small>
+          ) : activeReport.draft_status === "unavailable" ? (
+            <small>{copy("本次未能生成练习草稿。", "Practice drafts were unavailable.")}</small>
+          ) : null}
 
           {activeReport.agent_md_updated ? (
             <div className="ib-dream-card__section">
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+              <div className="ib-dream-card__head">
                 <span>
                   <strong>agent.md</strong> · {activeReport.agent_md_summary || copy("已更新对内讲解风格", "Updated internal coaching style")}
                 </span>
                 {activeReport.agent_md_audit_id && !undone ? (
                   <button
                     type="button"
+                    className="cp-btn cp-btn--md cp-btn--secondary"
                     disabled={disabled || busy}
                     onClick={() => void handleUndoAgentMd(activeReport.agent_md_audit_id!)}
                   >
@@ -350,15 +472,15 @@ export function DreamReportCard({
                   </button>
                 ) : null}
               </div>
-              {undoMsg ? <small>{undoMsg}</small> : null}
+              {undone ? <small>{copy("已撤销偏好更新。", "Preference update reverted.")}</small> : null}
             </div>
           ) : null}
 
           {(retestDrafts.length > 0 || podcast) ? (
             <div className="ib-dream-card__section">
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                <strong>{copy("预生成明日复测与播客草稿", "Pre-generated Retest & Podcast Drafts")}</strong>
-                <button type="button" onClick={() => setShowDrafts((v) => !v)}>
+              <div className="ib-dream-card__head">
+                <strong>{copy("复习草稿", "Review drafts")} · {retestDrafts.length + Number(Boolean(podcast))}</strong>
+                <button type="button" className="cp-btn cp-btn--md cp-btn--secondary" aria-expanded={showDrafts} onClick={() => setExpanded(!showDrafts)}>
                   {showDrafts ? copy("收起草稿", "Hide Drafts") : copy("展开草稿", "Show Drafts")}
                 </button>
               </div>
@@ -384,13 +506,11 @@ export function DreamReportCard({
           {effectiveProposal ? (
             <div className="ib-dream-card__section">
               <PolicyDecisionCard
+                key={`${effectiveProposal.invocation_id}:${effectiveProposal.revision}:${effectiveProposal.status}:${Boolean(effectiveProposal.undone)}:${english}`}
                 proposal={effectiveProposal}
-                disabled={disabled}
+                disabled={disabled || busy || !effectiveProposal.diff_fields?.length}
                 onClientEffects={onClientEffects}
-                onUpdated={(next) => {
-                  setLocalProposal(next);
-                  onMutated?.();
-                }}
+                onUpdated={setLocalProposal}
                 onMutated={onMutated}
               />
             </div>

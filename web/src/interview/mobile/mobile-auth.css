@@ -1,39 +1,157 @@
-/* Mobile AuthGate layout overrides (imported by AuthGate.tsx so mobile-native.css stays last in InterviewWorkspace) */
-@media (max-width: 768px) {
-  .cp-auth-root {
-    padding: max(8px, env(safe-area-inset-top, 0px)) 0 calc(20px + env(safe-area-inset-bottom, 0px));
-    width: 100%;
-    max-width: 100%;
-    box-sizing: border-box;
-    overflow-x: clip;
+/* AuthGate owns this layout even after the workspace has been opened and closed. */
+.cp-auth-lang-short {
+  display: none;
+}
+
+@media (max-width: 1120px) {
+  .cp-auth-panel {
+    padding: clamp(8px, 2dvh, 20px) clamp(12px, 4vw, 24px);
+    gap: clamp(8px, 1.2dvh, 14px);
+    justify-content: flex-start;
+  }
+
+  .cp-auth-card {
+    margin: 0;
+    padding: clamp(12px, 3.6vw, 24px);
+    gap: clamp(8px, 1.4dvh, 14px);
+  }
+
+  .cp-auth-card-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 3px 10px;
+  }
+
+  .cp-auth-card-head h2 {
+    margin: 0;
+    font-size: clamp(1.125rem, 1rem + 1vw, 1.375rem);
+    line-height: 1.35;
+  }
+
+  .cp-auth-card-head p {
+    min-height: 0;
+    line-height: 1.4;
+  }
+
+  .cp-auth-mobile-tagline {
+    margin: 0;
+    text-wrap: balance;
+  }
+
+  .cp-auth-form,
+  .cp-auth-step-pane {
+    gap: clamp(6px, 1.2dvh, 12px);
   }
 
   .cp-auth-root input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
   .cp-auth-root textarea,
   .cp-auth-root select {
-    font-size: 16px;
+    font-size: max(1rem, 16px);
+    scroll-margin-block: 1rem;
   }
+}
 
-  .cp-auth-shell {
-    grid-template-columns: 1fr;
-    gap: 16px;
-    max-width: 420px;
-    margin: 0 auto;
+@media (max-width: 768px), (pointer: coarse) {
+  .cp-auth-root {
+    padding-top: env(safe-area-inset-top, 0px);
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+    padding-left: env(safe-area-inset-left, 0px);
+    padding-right: env(safe-area-inset-right, 0px);
+    box-sizing: border-box;
   }
+  .cp-auth-card button[type="submit"] {
+    min-height: 3rem;
+    font-size: .9375rem;
+    font-weight: 600;
+  }
+}
 
-  .cp-auth-stage-panel .cp-auth-instrument-card,
-  .cp-auth-stage-panel .cp-auth-stage-metrics {
+@media (max-width: 400px) {
+  .cp-auth-topbar,
+  .cp-auth-util-group,
+  .cp-auth-mobile-brand {
+    gap: 4px;
+  }
+  .cp-auth-mobile-brand {
+    font-size: .875rem;
+  }
+  .cp-auth-mobile-brand svg {
+    width: 20px;
+  }
+  .cp-auth-util-btn {
+    min-width: 2.75rem;
+    padding-inline: .375rem;
+  }
+  .cp-auth-util-btn > svg,
+  .cp-auth-util-btn > span:not(.cp-auth-lang-short) {
     display: none;
   }
-
-  .cp-auth-card {
-    padding: 20px 18px;
-    border-radius: var(--cp-radius-xl, 22px);
+  .cp-auth-lang-short {
+    display: inline;
   }
+}
 
-  .cp-auth-card button[type="submit"] {
-    min-height: 48px;
-    font-size: 15px;
-    font-weight: 600;
+@media (max-width: 400px) and (max-height: 620px) {
+  .cp-auth-panel:has(.cp-auth-stepper) .cp-auth-mobile-tagline {
+    display: none;
+  }
+}
+
+@media (max-height: 500px) and (max-width: 1120px) {
+  .cp-auth-mobile-tagline {
+    display: none;
+  }
+  .cp-auth-panel {
+    padding-block: 5px;
+    gap: 6px;
+  }
+  .cp-auth-card {
+    padding-block: 10px;
+  }
+}
+
+@media (min-width: 540px) and (max-width: 1120px) and (max-height: 500px) {
+  .cp-auth-card:has(.cp-auth-seg) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(13rem, 49%);
+    max-width: 42rem;
+    padding-inline: 1rem;
+    align-items: center;
+  }
+  .cp-auth-card:has(.cp-auth-seg) > :not(.cp-auth-card-head, .cp-auth-seg) {
+    grid-column: 1 / -1;
+  }
+  .cp-auth-seg button {
+    padding-inline: .25rem;
+  }
+  .cp-auth-role-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .cp-auth-login-fields .cp-auth-label-row {
+    min-height: 2.75rem;
+  }
+  .cp-auth-login-fields {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: end;
+    gap: 6px 12px;
+  }
+  .cp-auth-login-fields > :nth-child(n + 3) {
+    grid-column: 1 / -1;
+  }
+  .cp-auth-login-fields .cp-auth-stage-footer {
+    margin: 0;
+  }
+}
+
+@media (min-width: 540px) and (max-width: 1120px) and (max-height: 360px) {
+  .cp-auth-panel {
+    padding-top: 0;
+    gap: 3px;
+  }
+  .cp-auth-card:has(.cp-auth-seg) {
+    padding-top: 6px;
+    row-gap: 4px;
   }
 }

@@ -70,6 +70,56 @@ async def setup_lesson(session, ws, monkeypatch, *, with_card=False):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("coach", [
+    {"config_cards": [{"card_kind": "receipt"}]},
+    {"tool_proposals": [{"tool_name": "propose_resource_change"}]},
+])
+async def test_operational_replies_cannot_seed_a_graded_exercise(db_session, test_workspace, monkeypatch, coach):
+    db, ws = db_session, test_workspace
+    chat, *_ = await setup_lesson(db, ws, monkeypatch)
+    lesson = await db.scalar(select(StudyMessage).where(StudyMessage.session_id == chat.id, StudyMessage.role == 'assistant'))
+    receipt = StudyMessage(session_id=chat.id, role='assistant', action='explain', request_id='operation',
+                           status='completed', content=lesson.content, coach=coach)
+    db.add(receipt)
+    await db.commit()
+    for focus in [None, receipt.id]:
+        with pytest.raises(HTTPException) as rejected:
+            await api.create(chat.id, api.CreatePractice(kind='quiz', focus_message_id=focus,
+                                                        request_key='receipt'), ws, db)
+        assert rejected.value.status_code == 409
+        await db.rollback()
+        await db.refresh(chat)
+        await db.refresh(ws)
+        await db.refresh(lesson)
+    assert not (await api.history(chat.id, ws, db))['items']
+    practice = await api.create(chat.id, api.CreatePractice(kind='quiz', focus_message_id=lesson.id,
+                                                           request_key='lesson'), ws, db)
+    assert practice['source']['focus_message_id'] == lesson.id
+
+
+@pytest.mark.asyncio
+async def test_daily_plan_describes_each_practice_and_uses_the_owned_session(db_session, test_workspace, monkeypatch):
+    from app.api.v1 import daily_learning_plan
+    from app.models.learning_feedback import LearningGoal
+
+    db, ws = db_session, test_workspace
+    chat, *_ = await setup_lesson(db, ws, monkeypatch)
+    for kind in ('explain', 'quiz'):
+        await api.create(chat.id, api.CreatePractice(kind=kind, request_key='plan-' + kind), ws, db)
+    goals = (await db.scalars(select(LearningGoal).where(LearningGoal.workspace_id == ws.id))).all()
+    for goal in goals:
+        goal.origin_refs = {**goal.origin_refs, 'study_session_id': chat.id + 500}
+    await db.commit()
+    plan = await daily_learning_plan.get_plan(ws, db)
+    items = [item for day in plan['days'] for item in day['items'] if item['source'] == 'goal']
+    assert len(items) == 2
+    assert all(item['study_session_id'] == chat.id for item in items)
+    assert all(item['criteria'] != item['title'] for item in items)
+    assert {item['stage'] for item in items} == {'解释练习', '随堂测验'}
+    assert len({item['criteria'] for item in items}) == 2
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize('help_kind', [None, 'same_chat', 'separate_chat', 'card'])
 async def test_study_practice_and_fresh_exam_share_grading_without_double_credit(
         db_session, test_workspace, monkeypatch, help_kind):

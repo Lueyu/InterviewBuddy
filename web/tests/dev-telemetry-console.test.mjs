@@ -319,7 +319,8 @@ test("DevTelemetryPage renders KPIs, exam funnel, Zero-LLM insights, 4-layer Rep
     const streamText = textContent(view.root.findByProps({ "data-testid": "dev-diag-stream" }));
     assert.match(streamText, /用户已清空 · 仅后台留存/);
     const inspectorText = textContent(view.root.findByProps({ "data-testid": "dev-repro-inspector" }));
-    assert.match(inspectorText, /Diagnostic #\s*42/);
+    assert.match(inspectorText, /诊断详情/);
+    assert.doesNotMatch(streamText + inspectorText, /#\s*42|ai_first_pass|bank_fallback_pass/);
     assert.match(inspectorText, /placeholder mismatch/);
 
     await act(async () => {
@@ -340,7 +341,8 @@ test("Non-owner session redirects away from /dev/telemetry to /chat and hides si
   const env = setupBrowserGlobals();
   globalThis.fetch = async (url) => {
     const u = new URL(String(url), "http://localhost");
-    if (u.pathname.endsWith("/auth/session")) {
+    if (u.pathname.endsWith("/auth/providers")) return Response.json({ session_cookie_present: true });
+    if (u.pathname.endsWith("/auth/me")) {
       return Response.json({
         authenticated: true,
         auth_method: "cookie",

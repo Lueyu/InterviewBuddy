@@ -330,6 +330,11 @@ async def save_revision(session, eq, req):
     options = snapshot.get("options", eq.question.options) or []
 
     payload = {key: getattr(req, key, None) for key in ("choice_index", "text_answer", "transcript")}
+    if (ans_fmt or qtype) in ("code", "coding") and snapshot.get("starter_code"):
+        # Older clients also autosave the template on first render.
+        starter = snapshot["starter_code"].replace("\r\n", "\n").strip()
+        if (payload["text_answer"] or "").replace("\r\n", "\n").strip() == starter:
+            payload["text_answer"] = ""
     raw_structured = getattr(req, "structured_answer", None)
     if raw_structured is not None:
         normalized_structured = _normalize_structured_answer(

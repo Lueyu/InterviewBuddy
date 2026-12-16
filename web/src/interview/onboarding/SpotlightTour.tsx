@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useLocale } from '../../i18n';
+import { useIsMobile } from '../mobile/useMobileViewport';
+import { useDialogFocusTrap } from '../kit/useDialogFocusTrap';
 import { Keycap } from '../kit/TactileControls';
 import { useOnboarding } from './OnboardingContext';
 
@@ -18,48 +20,49 @@ const TOUR_STEPS: ReadonlyArray<TourStepDef> = [
   {
     id: 'composer',
     selector: '[data-tour-id="composer"]',
-    titleZh: '极净对话画布与 / 快捷指令',
-    titleEn: 'Serene chat canvas & / slash commands',
-    bodyZh: '直接输入问题或贴入代码即可对话。输入 / 随时唤出模拟面试、专项练习、实时出卷与知识卡等全部模式。',
-    bodyEn: 'Ask anything or paste code directly. Type / anytime to summon mock interviews, drills, live exams, or study tools.',
+    titleZh: '提问或开始练习',
+    titleEn: 'Ask a question or practice',
+    bodyZh: '在输入框里写下问题，或粘贴一段代码。输入 / 可以选择练习方式。',
+    bodyEn: 'Ask a question or paste code. Type / for practice options.',
     preferPlacement: 'top',
   },
   {
     id: 'composer-pills',
     selector: '[data-tour-id="composer-pills"]',
-    titleZh: '按需召唤工业仪器，画布始终极净',
-    titleEn: 'On-demand precision instruments',
-    bodyZh: '点击左下角 + 或底栏工具胶囊，按需呼出「面试官压力旋钮」「6 题型实时出卷舱」与「通勤播客」，用完即收不占屏。',
-    bodyEn: 'Click + or the composer pills to summon the Pressure Knob, 6-format Live Exam builder, and Commute Podcasts on demand.',
+    titleZh: '添加材料或切换工具',
+    titleEn: 'Use materials and tools',
+    bodyZh: '点击输入框旁的加号，选择要带入对话的材料或工具。',
+    bodyEn: 'Use the plus button beside the message box to add materials or choose a tool.',
     preferPlacement: 'top',
   },
   {
     id: 'cmdk',
     selector: '[data-tour-id="cmdk-trigger"]',
     mobileSelector: '[data-tour-id="mobile-drawer-trigger"]',
-    titleZh: '全局快速跳转 ⌘K（移动端抽屉菜单）',
-    titleEn: 'Global Command Palette ⌘K',
-    bodyZh: '随时按 ⌘K / Ctrl+K 秒搜历史对话、题库题目与待审面经，或一键重播向导与导览；手机端轻点左上角抽屉键即可查看全部入口。',
-    bodyEn: 'Press ⌘K / Ctrl+K to jump across chats, questions, review drafts, or replay this tour. On mobile, use the top-left drawer.',
+    titleZh: '找回以前的对话',
+    titleEn: 'Return to a conversation',
+    bodyZh: '打开左上角菜单查看历史对话。电脑上也可以按 Ctrl+K 或 ⌘K 搜索。',
+    bodyEn: 'Open the top-left menu to find past chats. On a computer, press Ctrl+K or ⌘K to search.',
     preferPlacement: 'bottom',
   },
   {
     id: 'sidebar',
     selector: '[data-tour-id="sidebar-nav"]',
     mobileSelector: '[data-tour-id="mobile-nav"]',
-    titleZh: '核心功能模块与数字分身',
-    titleEn: 'Five workspaces & Digital Twin',
-    bodyZh: '在「费曼伴学台」「严肃考核场」「数字分身 & JD」「题库·笔记·播客」与「插件与本地边缘」间流畅切换，侧栏支持一键折叠。',
-    bodyEn: 'Switch between Feynman Companion, Assessment Arena, Digital Twin & JD, Library (bank, notes & podcasts), and Plugins & Edge.',
+    titleZh: '测评、档案和资料',
+    titleEn: 'Assessments, profile and library',
+    bodyZh: '用导航栏开始测评、查看备战档案，或回到资料库里的题目和笔记。',
+    bodyEn: 'Use the navigation bar to start an assessment, open your profile, or find questions and notes in the library.',
     preferPlacement: 'right',
   },
   {
     id: 'tasks-account',
     selector: '[data-tour-id="topbar-tasks-account"]',
-    titleZh: '消息中心与账号安全管理',
-    titleEn: 'Task Center & Account Security',
-    bodyZh: '后台 AI 组卷与长耗时任务会在这里实时播报进度；在设置 → 账号安全中可绑定 Google / 微信 / GitHub、切换 Demo 或重播导览。',
-    bodyEn: 'Track background live-exam & scan tasks here. Link Google/WeChat/GitHub, switch Demo, or replay tours in Settings.',
+    mobileSelector: '[data-testid="mobile-topbar-settings-btn"]',
+    titleZh: '设置和账号',
+    titleEn: 'Settings and account',
+    bodyZh: '在设置中检查模型和账号，也可以重新打开向导与导览。',
+    bodyEn: 'Open settings to check your model and account or revisit this tour.',
     preferPlacement: 'bottom',
   },
 ];
@@ -72,16 +75,23 @@ interface RectBox {
 }
 
 export default function SpotlightTour() {
+  const isMobileViewport = useIsMobile();
   const english = useLocale() === 'en';
   const text = (zh: string, en: string) => (english ? en : zh);
-  const { tourOpen, completeTour, skipTour } = useOnboarding();
+  const { tourOpen, completeTour, skipTour, closeTourForVisit } = useOnboarding();
   const [index, setIndex] = useState(0);
+  const pending = useRef(false);
+  const [saving, setSaving] = useState(false);
+  const [saveFailed, setSaveFailed] = useState(false);
   const [rect, setRect] = useState<RectBox | null>(null);
   const [measuredPopHeight, setMeasuredPopHeight] = useState(240);
   const popoverRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    if (tourOpen) setIndex(0);
+    if (tourOpen) {
+      setIndex(0);
+      setSaveFailed(false);
+    }
   }, [tourOpen]);
 
   const current = TOUR_STEPS[index] ?? TOUR_STEPS[0];
@@ -89,8 +99,7 @@ export default function SpotlightTour() {
   const measure = useCallback(
     (allowScroll = false) => {
       if (!tourOpen || typeof window === 'undefined') return;
-      const isMobile = window.innerWidth <= 768;
-      const sel = isMobile && current.mobileSelector ? current.mobileSelector : current.selector;
+      const sel = isMobileViewport && current.mobileSelector ? current.mobileSelector : current.selector;
       const el = document.querySelector<HTMLElement>(sel) ?? document.querySelector<HTMLElement>(current.selector);
       if (!el) {
         setRect(null);
@@ -98,10 +107,10 @@ export default function SpotlightTour() {
       }
       let box = el.getBoundingClientRect();
       if (allowScroll && typeof el.scrollIntoView === 'function') {
-        const bottomBound = isMobile ? window.innerHeight - 250 : window.innerHeight - 20;
+        const bottomBound = window.innerHeight - 8;
         if (box.top < 8 || box.bottom > bottomBound) {
           try {
-            el.scrollIntoView({ behavior: 'instant' as ScrollBehavior, block: isMobile ? 'center' : 'nearest' });
+            el.scrollIntoView({ behavior: 'instant' as ScrollBehavior, block: isMobileViewport ? 'center' : 'nearest' });
           } catch {
             el.scrollIntoView();
           }
@@ -128,7 +137,7 @@ export default function SpotlightTour() {
         if (ph > 80) setMeasuredPopHeight(Math.ceil(ph));
       }
     },
-    [tourOpen, current],
+    [tourOpen, current, isMobileViewport],
   );
 
   useLayoutEffect(() => {
@@ -145,25 +154,45 @@ export default function SpotlightTour() {
     };
   }, [tourOpen, index, measure]);
 
+  const finish = useCallback(async (save: () => Promise<void>) => {
+    if (pending.current) return;
+    pending.current = true;
+    setSaving(true);
+    setSaveFailed(false);
+    try {
+      await save();
+    } catch {
+      setSaveFailed(true);
+    } finally {
+      pending.current = false;
+      setSaving(false);
+    }
+  }, []);
+
+  useDialogFocusTrap({
+    open: tourOpen,
+    containerRef: popoverRef,
+    onClose: () => saveFailed ? closeTourForVisit() : void finish(skipTour),
+  });
+
   const goNext = useCallback(() => {
+    if (pending.current) return;
     if (index + 1 >= TOUR_STEPS.length) {
-      void completeTour();
+      void finish(completeTour);
     } else {
       setIndex((i) => i + 1);
     }
-  }, [index, completeTour]);
+  }, [index, completeTour, finish]);
 
   const goPrev = useCallback(() => {
-    setIndex((i) => Math.max(0, i - 1));
+    if (!pending.current) setIndex((i) => Math.max(0, i - 1));
   }, []);
 
   useEffect(() => {
     if (!tourOpen) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        void skipTour();
-      } else if (e.key === 'ArrowRight' || e.key === 'Enter') {
+      if (e.defaultPrevented || e.isComposing || pending.current) return;
+      if (e.key === 'ArrowRight' || (e.key === 'Enter' && e.target === popoverRef.current)) {
         e.preventDefault();
         goNext();
       } else if (e.key === 'ArrowLeft') {
@@ -173,11 +202,11 @@ export default function SpotlightTour() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [tourOpen, goNext, goPrev, skipTour]);
+  }, [tourOpen, goNext, goPrev]);
 
   if (!tourOpen) return null;
 
-  const isMobileViewport = typeof window !== 'undefined' && window.innerWidth <= 768;
+  const dockTop = isMobileViewport && rect && rect.top + rect.height / 2 > window.innerHeight / 2;
   const popWidth = isMobileViewport ? Math.min(window.innerWidth - 24, 366) : 432;
   const popHeight = measuredPopHeight;
   const gap = 20;
@@ -207,6 +236,7 @@ export default function SpotlightTour() {
       className="cp-tour-layer"
       role="dialog"
       aria-modal="true"
+      aria-busy={saving}
       aria-labelledby="cp-tour-title"
       data-testid="cp-spotlight-tour"
     >
@@ -222,8 +252,12 @@ export default function SpotlightTour() {
 
       <div
         ref={popoverRef}
+        tabIndex={-1}
         className="cp-tour-popover"
-        style={isMobileViewport ? undefined : { top: popTop, left: popLeft }}
+        data-dock={dockTop ? 'top' : 'bottom'}
+        style={isMobileViewport
+          ? rect ? { maxHeight: Math.max(100, (dockTop ? rect.top : window.innerHeight - rect.top - rect.height) - 6) } : undefined
+          : { top: popTop, left: popLeft }}
       >
         <div className="cp-tour-pop-head">
           <div className="cp-tour-step-group">
@@ -243,7 +277,8 @@ export default function SpotlightTour() {
             type="button"
             className="cp-auth-link-btn"
             style={{ color: 'var(--cp-text-muted)' }}
-            onClick={() => void skipTour()}
+            disabled={saving}
+            onClick={() => void finish(skipTour)}
           >
             {text('跳过导览', 'Skip tour')}
           </button>
@@ -252,6 +287,15 @@ export default function SpotlightTour() {
         <h3 id="cp-tour-title">{text(current.titleZh, current.titleEn)}</h3>
         <p>{text(current.bodyZh, current.bodyEn)}</p>
 
+        {saving && <span role="status">{text('正在保存导览进度…', 'Saving tour progress…')}</span>}
+        {saveFailed && (
+          <div role="alert">
+            {text('导览进度未保存，请重试。', 'Tour progress was not saved. Try again.')}
+            <button type="button" className="cp-tour-btn-ghost" onClick={closeTourForVisit}>
+              {text('仅本次关闭', 'Close for this visit')}
+            </button>
+          </div>
+        )}
         <div className="cp-tour-pop-foot">
           <div className="cp-tour-keys" aria-hidden="true">
             <Keycap>←</Keycap>
@@ -260,13 +304,13 @@ export default function SpotlightTour() {
           </div>
           <div className="cp-tour-actions">
             {index > 0 && (
-              <button type="button" className="cp-tour-btn-ghost" onClick={goPrev}>
+              <button type="button" className="cp-tour-btn-ghost" disabled={saving} onClick={goPrev}>
                 {text('上一步', 'Back')}
               </button>
             )}
-            <button type="button" className="cp-tour-btn-primary" onClick={goNext}>
+            <button type="button" className="cp-tour-btn-primary" disabled={saving} onClick={goNext}>
               {index + 1 >= TOUR_STEPS.length
-                ? text('完成导览，开始练习 ✓', 'Finish tour ✓')
+                ? text('完成导览 ✓', 'Finish tour ✓')
                 : text(`下一步 (${index + 2}/${TOUR_STEPS.length}) →`, `Next (${index + 2}/${TOUR_STEPS.length}) →`)}
             </button>
           </div>

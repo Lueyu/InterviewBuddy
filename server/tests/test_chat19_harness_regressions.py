@@ -1555,6 +1555,146 @@ class _DummyAsyncSessionCtx:
         return False
 
 
+def test_visual_inspection_matches_multiple_terms_and_known_aliases_only():
+    from app.ai.harness.tools.generic.errors import resolve_harness_registry
+
+    visuals = resolve_harness_registry().visuals
+    for query in ["diagram state machine", "STATE   render_diagram", "state machine diagram"]:
+        [item] = visuals.describe(query)
+        assert item["kind"] == "diagram"
+        assert item["args_schema"]["properties"]["node_details"]["type"] == "array"
+    assert visuals.describe("diagram fabricated_filter") == []
+
+
+def test_diagram_retry_names_only_actual_evidence_indices_and_a_safe_example_mode():
+    from app.ai.harness.tools.generic.visual_tool import RENDER_VISUAL_SPEC, validate_render_visual_call
+
+    spec = {"title": "State", "summary": "Explain transitions", "kind": "state",
+            "nodes": ["start", "end"], "edges": [[0, 1, "advance"]], "basis": "project", "sources": [0, 1]}
+    unavailable = [
+        {"kind": "scope_gap"}, {"kind": "user_memory"},
+        {"kind": "project_code", "path": "private.txt"},
+        {"kind": "project_code", "path": "claimed.py", "provenance": "user_statement"},
+    ]
+    for sources in ([], unavailable, [{"kind": "scope_gap"}]):
+        block, error = validate_render_visual_call("diagram", spec, sources)
+        assert block is None and error["error_code"] == "VISUAL_VALIDATION_FAILED"
+        assert "No verified code indices" in error["message"]
+        assert 'basis="teaching"' in error["message"] and "sources=[]" in error["message"]
+    for i in (2, 3):
+        assert validate_render_visual_call("diagram", {**spec, "sources": [i]}, unavailable)[0] is None
+    real = [*unavailable, {"kind": "project_code", "path": "verified.py"}]
+    block, error = validate_render_visual_call("diagram", spec, real)
+    assert block is None and "Verified code indices: [4]" in error["message"]
+    assert all(path not in error["message"] for path in ("private.txt", "claimed.py", "verified.py"))
+    block, error = validate_render_visual_call("diagram", {**spec, "sources": [4]}, real)
+    assert error is None and block["basis"] == "project" and block["sources"] == [4]
+    assert 'basis="teaching"' in RENDER_VISUAL_SPEC.description and "sources=[]" in RENDER_VISUAL_SPEC.description
+    assert spec["basis"] == "project" and spec["sources"] == [0, 1]
+
+
+def test_diagram_repair_reports_safe_fields_and_never_invents_project_sources():
+    from app.ai.harness.tools.generic.visual_tool import validate_render_visual_call
+
+    spec = {"title": "Flow", "summary": "Exercise", "kind": "state",
+            "nodes": ["start", "end"], "edges": [[0, 1, "advance"]]}
+    private = "untrusted-field-do-not-echo"
+    block, err = validate_render_visual_call("diagram", {**spec, "type": "diagram", private: private})
+    assert block is None and err["error_code"] == "INVALID_VISUAL_SPEC"
+    assert "extra_forbidden" in err["message"] and "nodes" in err["message"]
+    assert private not in json.dumps(err) and len(err["message"]) < 640
+    block, err = validate_render_visual_call("diagram", {**spec, "title": {"payload": private}})
+    assert block is None and "spec.title" in err["message"] and private not in json.dumps(err)
+    for invalid in ([private, private], {"0": private}):
+        block, err = validate_render_visual_call("diagram", {**spec, "node_details": invalid})
+        assert block is None and err["error_code"] == "INVALID_VISUAL_SPEC"
+        assert "spec.node_details" in err["message"] and private not in json.dumps(err)
+        assert "label" in err["message"] and "detail" in err["message"] and "optional" in err["message"].lower()
+        assert len(err["message"]) < 640
+    project = {**spec, "basis": "project", "sources": [0]}
+    block, err = validate_render_visual_call("diagram", project, [{"kind": "scope_gap"}])
+    assert block is None and err["error_code"] == "VISUAL_VALIDATION_FAILED"
+    assert 'basis="teaching"' in err["message"] and "sources" in err["message"]
+    assert project["basis"] == "project"
+    block, err = validate_render_visual_call("diagram", project, [{"kind": "project_code", "path": "app.py"}])
+    assert err is None and block["basis"] == "project"
+    block, err = validate_render_visual_call("diagram", spec)
+    assert err is None and block["basis"] == "teaching" and not block["sources"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("next_read", [False, True])
+@pytest.mark.parametrize("describe", [False, True])
+async def test_visual_retry_keeps_current_bounded_reads_without_unmasking_history(next_read, describe):
+    from app.ai.harness.loop.react_helpers import PER_TOOL_OUTPUT_BUDGET, ReActStepRecord
+
+    # The names can collide with an earlier turn. Pin observations by their wire position.
+    old = {"role": "tool", "tool_call_id": "src", "content": "old" * 400}
+    limits = PER_TOOL_OUTPUT_BUDGET.max_chars
+    outputs = {"src": "s" * 1048, "test": "t" * 593, "denied": "d" * 800,
+            "change": "c" * 600, "extra": "x" * (limits - 800), "new": "n" * 900, "meta": "m" * 2608}
+    seen = []
+
+    async def execute(_sf, _ctx, *, tc_id, tc_name, round_no, **kwargs):
+        error = "denied" if tc_id == "denied" else None
+        level = "WRITE" if tc_id == "change" else "READ_ONLY"
+        return (
+            {"role": "tool", "tool_call_id": tc_id, "content": outputs[tc_id]},
+            ReActStepRecord(round_no, tc_id, tc_name, level, "error" if error else "ok", 1, error_code=error),
+            None,
+        )
+
+    def read(key):
+        return ToolCallItem(id=key, name="code_read_slices", arguments=json.dumps({"path": key}))
+
+    def calls(*items):
+        return LLMCallResult(ok=True, content="", finish_reason="tool_calls", tool_calls=items,
+                             usage={"total_tokens": 4000})
+
+    async def followup(msgs, tools, tool_choice, round_no):
+        seen.append([m["content"] for m in msgs if m["role"] == "tool"])
+        if round_no == 1:
+            return calls(ToolCallItem(id="bad", name="render_diagram", arguments="{}"))
+        if round_no == 2 and describe:
+            return calls(ToolCallItem(id="meta", name="describe_capabilities",
+                                      arguments='{"scope":"visuals","query":"diagram"}'))
+        if round_no == 2 + int(describe):
+            return calls(ToolCallItem(id="fixed", name="render_analogy_card",
+                                      arguments=json.dumps(_sample_analogy_args())))
+        if round_no == 3 + int(describe) and next_read:
+            return calls(read("new"))
+        return LLMCallResult(ok=True, content="done", finish_reason="stop")
+
+    outcome = await run_bounded_react_loop(
+        initial_result=calls(*(read(key) for key in outputs if key not in {"new", "meta"})),
+        base_messages=[{"role": "assistant", "content": "", "tool_calls": [
+            {"id": "src", "type": "function", "function": {"name": "code_read_slices", "arguments": "{}"}}
+        ]}, old, {"role": "user", "content": "compare the implementation and test"}],
+        tools=get_study_chat_native_tools(include_project_tools=True, include_web_search_tools=False),
+        llm_caller=followup, session_factory=_DummyAsyncSessionCtx,
+        ctx=AgentToolContext(workspace_id=1, session_id=1, message_id=1),
+        budget=BoundedReActBudget(max_visual_followup_retries=int(next_read)),
+        tool_executor=execute,
+    )
+    assert outcome.stop_reason == "completed"
+    assert len(seen) == 3 + int(describe) + int(next_read)
+    assert [step.status for step in outcome.steps[5:7 + int(describe)]] == (
+        ["error", "ok", "rendered"] if describe else ["error", "rendered"]
+    )
+    for batch in seen[1:3 + int(describe)]:
+        assert batch[1:3] == [outputs["src"], outputs["test"]]
+        assert all(batch[i].startswith("[observation_masked ") for i in (0, 3, 4, 5))
+    if describe:
+        assert seen[2][-1] == outputs["meta"]
+        assert seen[3][-2].startswith("[observation_masked ")
+    if next_read:
+        assert seen[-1][-1] == outputs["new"]
+        assert all(m.startswith("[observation_masked ") for m in seen[-1][:6])
+    history = [m["content"] for m in outcome.messages_history if m["role"] == "tool"]
+    assert all(m.startswith("[observation_masked ") for m in history[:6])
+    assert old["content"] == "old" * 400
+
+
 @pytest.mark.asyncio
 async def test_eval_m2_non_visual_dedup_repeat_cap_and_visual_retry_exhaustion():
     exec_calls: list[tuple[str, str]] = []
@@ -2072,3 +2212,92 @@ async def test_eval_m2_tool_calls_wire_arg_sanitization_and_transient_reasoning_
     assert res.finish_reason == "tool_calls"
     assert res.meta.get("_transient_reasoning_content") == "流式推理内容"
 
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("devices, upload, denied", [(("one",), False, True), (("one", "two"), False, False), (("one",), True, False)])
+async def test_source_denial_gates_only_the_same_explicit_repository_in_one_batch(devices, upload, denied):
+    from app.ai.harness.loop.react_helpers import ReActStepRecord
+
+    dispatched, wires = [], []
+    code = "SOURCE_DISCLOSURE_NOT_AUTHORIZED"
+
+    async def execute(_sf, _ctx, *, tc_id, tc_name, tc_arguments, round_no, registry, budget):
+        dispatched.append(tc_id)
+        error = code if tc_id == "first" else None
+        status = "error" if error else "ok"
+        return (
+            {"role": "tool", "tool_call_id": tc_id, "content": json.dumps({"ok": not error, "status": status, "error_code": error})},
+            ReActStepRecord(round_no, tc_id, tc_name, "READ_ONLY", status, 3.0, error_code=error),
+            None,
+        )
+
+    def read(id_, repo, query):
+        args = {"repo": repo, "query": query}
+        return ToolCallItem(id=id_, name="code_search_text", arguments=json.dumps(args))
+
+    async def followup(msgs, tools, tool_choice, round_no):
+        if round_no == 1:
+            wires.extend(msg for msg in msgs if msg["role"] == "tool")
+            return LLMCallResult(ok=True, content="", finish_reason="tool_calls", tool_calls=(read("later", "A", "another"),))
+        return LLMCallResult(ok=True, content="Done", finish_reason="stop")
+
+    first = ToolCallItem(id="first", name="run_readonly_command", arguments='{"repo":"A","argv":["git","status"]}')
+    result = await run_bounded_react_loop(
+        initial_result=LLMCallResult(ok=True, content="", finish_reason="tool_calls", tool_calls=(
+            first, read("same", "A", "head"), read("other", "B", "head"), read("implicit", None, "tail"),
+        )),
+        base_messages=[{"role": "user", "content": "read both"}],
+        tools=[{"type": "function", "function": {"name": name}} for name in ("run_readonly_command", "code_search_text")],
+        llm_caller=followup, session_factory=lambda: _DummyAsyncSessionCtx(),
+        ctx=AgentToolContext(workspace_id=1, online_devices=devices, has_ephemeral_code_upload=upload),
+        tool_executor=execute,
+    )
+    assert [msg["tool_call_id"] for msg in wires] == ["first", "same", "other", "implicit"]
+    assert dispatched == (["first", "other", "implicit", "later"] if denied else ["first", "same", "other", "implicit", "later"])
+    assert result.non_visual_tool_calls_executed == len(dispatched)
+    if denied:
+        skipped = json.loads(wires[1]["content"])
+        assert skipped["error_code"] == code and not skipped["ok"] and not skipped["executed"]
+        assert "未发往设备" in skipped["message"]
+        assert "没有新源码证据" in skipped["recovery_hint"]
+        assert result.steps[1].side_effect_level == "POLICY_GATE"
+        assert result.steps[1].status == "error"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("blocked", [True, False])
+async def test_recovery_navigation_keeps_the_link_without_leaving_the_answer(blocked):
+    from app.ai.harness.loop.react_helpers import ReActStepRecord
+
+    target = "/settings?tab=devices"
+    card = {"card_kind": "status_card", "ui_navigate": target}
+    nav = {"type": "navigate", "target": target}
+    refresh = {"type": "refresh_context"}
+
+    async def execute(_sf, _ctx, *, tc_id, tc_name, tc_arguments, round_no, registry, budget):
+        failed = blocked and tc_name == "code_read_slices"
+        step = ReActStepRecord(round_no, tc_id, tc_name, "READ_ONLY", "error" if failed else "ok", 1.0)
+        if failed:
+            step.error_code = "SOURCE_DISCLOSURE_NOT_AUTHORIZED"
+        if tc_name == "ui_navigate":
+            step.config_cards = [card]
+            step.client_effects = [nav, refresh]
+        return {"role": "tool", "tool_call_id": tc_id, "content": json.dumps({"ok": not failed})}, step, None
+
+    async def followup(msgs, tools, tool_choice, round_no):
+        if round_no == 1:
+            call = ToolCallItem(id="link", name="ui_navigate", arguments=json.dumps({"target": target}))
+            return LLMCallResult(ok=True, content="", finish_reason="tool_calls", tool_calls=(call,))
+        return LLMCallResult(ok=True, content="Done", finish_reason="stop")
+
+    read = ToolCallItem(id="read", name="code_read_slices", arguments='{"repo":"A"}')
+    result = await run_bounded_react_loop(
+        initial_result=LLMCallResult(ok=True, content="", finish_reason="tool_calls", tool_calls=(read,)),
+        base_messages=[{"role": "user", "content": "read and open settings"}],
+        tools=[{"type": "function", "function": {"name": name}} for name in ("code_read_slices", "ui_navigate")],
+        llm_caller=followup, session_factory=lambda: _DummyAsyncSessionCtx(),
+        ctx=AgentToolContext(workspace_id=1), tool_executor=execute,
+    )
+    assert result.config_cards == [card]
+    assert result.client_effects == ([refresh] if blocked else [nav, refresh])

@@ -1,3 +1,4 @@
+import { useLocalSpeech } from "../voice/useLocalSpeech";
 import { useRef, useState, type CSSProperties } from "react";
 import { Link, useInRouterContext } from "react-router-dom";
 import { api, normalizeError } from "../../api/client";
@@ -90,7 +91,7 @@ export function CoachRetakeCard({
   const lang = language || (ctxLocale === "en" ? "en" : "zh-CN");
   const isEn = lang === "en";
 
-  const [coveredMode, setCoveredMode] = useState(false);
+  const [coverRequested, setCoverRequested] = useState(false);
   const [retakeText, setRetakeText] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [submittedNotice, setSubmittedNotice] = useState<string | null>(null);
@@ -100,9 +101,14 @@ export function CoachRetakeCard({
   const [scheduling, setScheduling] = useState(false);
   const [scheduleReceipt, setScheduleReceipt] = useState<ScheduleRetestReceipt | null>(null);
   const [scheduleError, setScheduleError] = useState<string | null>(null);
-  const [speakingScript, setSpeakingScript] = useState(false);
 
-  const retakeSubmissionKeyRef = useRef<string | null>(null);
+  const pendingRetake = useRef<{
+    signature: string;
+    key: string;
+    covered: boolean;
+    anchors: string[];
+    points: string[];
+  } | null>(null);
   const scheduleSubmissionKeyRef = useRef<string | null>(null);
 
   const mqMobile = useIsMobile();
@@ -117,16 +123,27 @@ export function CoachRetakeCard({
     ? block.evidence_anchors.map((a) => String(a ?? "").trim()).filter(Boolean)
     : [];
   const points = Array.isArray(block.content_points) ? block.content_points.filter(Boolean) : [];
-  const hasScript = Boolean(block.script_90s && anchors.length > 0);
+  const script = anchors.length && typeof block.script_90s === "string" ? block.script_90s.trim() : "";
+  const canCover = Boolean(script) && block.covered_mode_available !== false;
+  const coveredMode = canCover && coverRequested;
+  const speech = useLocalSpeech(coveredMode ? "" : script, isEn);
   const issue = !habitDismissed && block.delivery_issue ? block.delivery_issue : null;
+
+  function editRetake(text: string) {
+    setRetakeText(text);
+    setSubmitError(null);
+    setSubmittedNotice(null);
+  }
 
   async function handleSubmit() {
     const trimmed = retakeText.trim();
     if (!trimmed || submitting) return;
-    if (!retakeSubmissionKeyRef.current) {
-      retakeSubmissionKeyRef.current = crypto.randomUUID();
+    // A retry after a lost response must replay the first attempt, even if the script was hidden since.
+    const signature = JSON.stringify([sessionId, block.id, block.title || "", trimmed]);
+    if (pendingRetake.current?.signature !== signature) {
+      pendingRetake.current = { signature, key: crypto.randomUUID(), covered: coveredMode, anchors, points };
     }
-    const submissionKey = retakeSubmissionKeyRef.current;
+    const attempt = pendingRetake.current;
     setSubmitting(true);
     setSubmitError(null);
     setSubmittedNotice(null);
@@ -135,17 +152,17 @@ export function CoachRetakeCard({
         session_id: sessionId,
         question: block.title || "",
         user_answer: trimmed,
-        covered_mode: coveredMode,
+        covered_mode: attempt.covered,
         force_retake: true,
-        client_submission_key: submissionKey,
+        client_submission_key: attempt.key,
       };
       if (onSubmitRetake) {
         await onSubmitRetake(payload);
       } else {
         await api.post("/twin/retake", {
           ...payload,
-          evidence_anchors: anchors,
-          content_points: points,
+          evidence_anchors: attempt.anchors,
+          content_points: attempt.points,
         });
       }
       setSubmittedNotice(
@@ -154,7 +171,7 @@ export function CoachRetakeCard({
           : "已记为辅助练习（不升级独立掌握）。",
       );
       setRetakeText("");
-      retakeSubmissionKeyRef.current = null;
+      pendingRetake.current = null;
     } catch (err) {
       const detail =
         normalizeError(err).message || (isEn ? "Request failed" : "服务暂不可用");
@@ -176,29 +193,6 @@ export function CoachRetakeCard({
       await api.post(`/twin/habits/${issue.memory_id}/dismiss`, {});
     }
     setHabitDismissed(true);
-  }
-
-  function handleSpeakScript() {
-    if (!block.script_90s || typeof window === "undefined" || !("speechSynthesis" in window)) {
-      return;
-    }
-    try {
-      window.speechSynthesis.cancel();
-      if (speakingScript) {
-        setSpeakingScript(false);
-        return;
-      }
-      const Utter = globalThis.SpeechSynthesisUtterance;
-      if (!Utter) return;
-      const u = new Utter(block.script_90s);
-      u.lang = isEn ? "en-US" : "zh-CN";
-      u.onend = () => setSpeakingScript(false);
-      u.onerror = () => setSpeakingScript(false);
-      setSpeakingScript(true);
-      window.speechSynthesis.speak(u);
-    } catch {
-      setSpeakingScript(false);
-    }
   }
 
   async function handleEnqueueRetest() {
@@ -230,6 +224,9 @@ export function CoachRetakeCard({
   }
 
   const compactDates = scheduleReceipt ? formatCompactScheduleDates(scheduleReceipt.scheduledDates) : "";
+  const practiceNote = script && !coveredMode
+    ? (isEn ? "Guided reference shown · Assisted practice only. Independent mastery stays unchanged." : "含示范参考 · 记为辅助练习（不升级独立掌握）")
+    : (isEn ? "Assisted practice only. Independent mastery stays unchanged." : "辅助练习，不计入独立掌握。");
 
   return (
     <section
@@ -248,14 +245,14 @@ export function CoachRetakeCard({
           {block.title || (isEn ? "Coach Retake Card" : "改口重练建议")}
         </strong>
         <div className="ib-v5-hub-toolbar">
-          {hasScript ? (
+          {script && !coveredMode ? (
             <button
               type="button"
               className="ib-v5-btn ib-v5-btn--sm"
               data-testid="coach-retake-tts-btn"
-              onClick={handleSpeakScript}
+              onClick={speech.toggle}
             >
-              {speakingScript
+              {speech.status === "starting" ? (isEn ? "Cancel" : "取消朗读") : speech.active
                 ? isEn
                   ? "Stop Audio"
                   : "停止朗读"
@@ -281,23 +278,22 @@ export function CoachRetakeCard({
                   : "+ 排 1/3/7 天复测"}
             </button>
           ) : null}
-          <button
-            type="button"
-            className={`ib-v5-btn ib-v5-btn--sm${coveredMode ? " ib-v5-btn--primary" : ""}`}
-            data-testid="coach-retake-cover-toggle-btn"
-            onClick={() => setCoveredMode((v) => !v)}
-          >
-            {isEn
-              ? coveredMode
-                ? "Script Hidden (Assisted)"
-                : "Practice Covered (Hide Script)"
-              : coveredMode
-                ? "已遮住示范（辅助练习）"
-                : "遮住重说"}
-          </button>
+          {canCover && (
+            <button
+              type="button"
+              className={`ib-v5-btn ib-v5-btn--sm${coveredMode ? " ib-v5-btn--primary" : ""}`}
+              data-testid="coach-retake-cover-toggle-btn"
+              aria-pressed={coveredMode}
+              disabled={submitting}
+              onClick={() => setCoverRequested((v) => !v)}
+            >
+              {isEn ? "Practice Covered" : "遮住重说"}
+            </button>
+          )}
         </div>
       </div>
 
+      {speech.notice && <p role="status">{speech.notice}</p>}
       {points.length > 0 && (
         <div>
           <div style={{ fontSize: 12, fontWeight: 600, opacity: 0.8, marginBottom: 4 }}>
@@ -341,9 +337,10 @@ export function CoachRetakeCard({
         </div>
       )}
 
-      {hasScript ? (
+      {script ? (
         <div
           className="ib-v5-script-box"
+          aria-hidden={coveredMode}
           style={{
             padding: 12,
             borderRadius: 10,
@@ -355,13 +352,11 @@ export function CoachRetakeCard({
           <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 4 }}>
             {isEn ? "90s Reference Script" : "90 秒参考逐字稿"}
           </div>
-          <p style={{ margin: 0, fontSize: 13, lineHeight: 1.55 }}>{block.script_90s}</p>
+          <p style={{ margin: 0, fontSize: 13, lineHeight: 1.55 }}>{script}</p>
         </div>
       ) : (
         <div style={{ fontSize: 12, opacity: 0.72 }}>
-          {isEn
-            ? "Outline-only mode: script_90s omitted because no verified evidence anchor is bound yet."
-            : "仅提供要点骨架：当前缺少用户真实证据锚点，未生成代答逐字稿。"}
+          {isEn ? "No reference script for this round." : "本轮没有参考逐字稿。"}
         </div>
       )}
 
@@ -370,12 +365,13 @@ export function CoachRetakeCard({
           className="ib-v5-receipt-box is-success"
           role="status"
           data-testid="coach-retake-schedule-receipt"
+          data-task-id={scheduleReceipt.taskId}
         >
           <div className="ib-v5-receipt-head">
             <strong>
               {isEn
-                ? `Created learning task #${scheduleReceipt.taskId}`
-                : `已创建学习任务 #${scheduleReceipt.taskId}`}
+                ? "Created learning task"
+                : "已创建学习任务"}
             </strong>
             {compactDates ? (
               <span className="ib-v5-receipt-dates cp-tabular">{compactDates}</span>
@@ -383,13 +379,10 @@ export function CoachRetakeCard({
           </div>
           <p className="ib-v5-receipt-sub">
             {isEn
-              ? `Created learning task #${scheduleReceipt.taskId}${compactDates ? ` (${compactDates})` : ""}; scheduled retest only, not added to private bank.`
-              : `已创建学习任务 #${scheduleReceipt.taskId}${compactDates ? `（${compactDates}）` : ""}；本次仅建复测任务，未自动写入私题库`}
+              ? "Retest scheduled. Your private question bank is unchanged."
+              : "本次仅建复测任务，未自动写入私题库"}
           </p>
           <div className="ib-v5-receipt-foot">
-            <span className="ib-v5-receipt-meta">
-              {isEn ? "Idempotent submission persisted" : "同次提交已幂等去重"}
-            </span>
             {inRouter ? (
               <Link to="/twin" className="ib-v5-quiet-link" data-testid="coach-retake-twin-link">
                 {isEn ? "View due retests in Prep Dossier →" : "在备战档案查看今日复测 →"}
@@ -467,29 +460,27 @@ export function CoachRetakeCard({
             type="text"
             className="ib-v5-plugin-scope-input"
             data-testid="coach-retake-input"
+            aria-label={isEn ? "Assisted retake" : "改口重练作答（辅助练习）"}
             value={retakeText}
-            onChange={(e) => {
-              setRetakeText(e.target.value);
-              if (submitError) setSubmitError(null);
-            }}
+            readOnly={submitting}
+            onChange={(e) => editRetake(e.target.value)}
             placeholder={
               coveredMode
                 ? isEn
-                  ? "Speak/enter covered retake (assisted practice)..."
-                  : "遮住示范后按骨架复述（记为辅助练习，不升级独立掌握）..."
+                  ? "Retell from the outline…"
+                  : "遮住示范，按骨架复述…"
                 : isEn
-                  ? "Enter your refined spoken retake (assisted practice)..."
-                  : "输入改口重练后的作答（记为辅助练习）..."
+                  ? "Enter your retake…"
+                  : "输入改口重练后的作答…"
             }
           />
         ) : (
           <textarea
             value={retakeText}
             data-testid="coach-retake-input"
-            onChange={(e) => {
-              setRetakeText(e.target.value);
-              if (submitError) setSubmitError(null);
-            }}
+            aria-label={isEn ? "Assisted retake" : "改口重练作答（辅助练习）"}
+            readOnly={submitting}
+            onChange={(e) => editRetake(e.target.value)}
             rows={2}
             className="cp-exam-textarea"
             placeholder={
@@ -531,12 +522,7 @@ export function CoachRetakeCard({
             data-testid="coach-retake-assisted-notice"
           >
             <span className="ib-v5-dot is-amber" aria-hidden="true" />
-            <span>
-              {submittedNotice ||
-                (isEn
-                  ? "Guided reference shown · Logged as assisted practice (does not raise independent mastery)"
-                  : "含示范参考 · 记为辅助练习（不升级独立掌握）")}
-            </span>
+            <span role="status">{submittedNotice || practiceNote}</span>
           </span>
           <button
             type="button"

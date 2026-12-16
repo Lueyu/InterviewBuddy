@@ -470,36 +470,74 @@ def test_deep_research_keyless_degraded_no_llm_and_live_byok_grounding(tmp_path:
 
     repo = _create_sample_repo(tmp_path)
     ib_home_keyless = tmp_path / "ib_keyless"
-    res_keyless = run_research(repo, ib_home=ib_home_keyless, deep=True, allow_excerpts=True)
+    export = tmp_path / "no-report.json"
+    res_keyless = run_research(repo, ib_home=ib_home_keyless, deep=True, allow_excerpts=True, export_card_path=export)
     assert res_keyless["generation_mode"] == "degraded_no_llm"
     assert res_keyless["tokens_used"] == 0
+    assert res_keyless["card"]["phase"] == "fast"
+    assert res_keyless["exported_path"] is None and not export.exists()
+    assert main(["--ib-home", str(ib_home_keyless), "research", str(repo), "--deep", "--push", "--yes"]) == 1
 
-    codex_env = Path.home() / ".codex" / ".env"
-    live_key = ""
-    if codex_env.is_file():
-        for raw_line in codex_env.read_text(encoding="utf-8", errors="ignore").splitlines():
-            line = raw_line.strip()
-            if line.startswith("AI_GATEWAY_API_KEY="):
-                live_key = line.split("=", 1)[1].strip().strip("'\"")
-                break
-
+    # Live traffic requires an explicitly provisioned test gateway. Never mine the developer's home.
+    live_key = os.environ.get("IB_TEST_RESEARCH_KEY")
     if live_key:
+        live_url = os.environ["IB_TEST_RESEARCH_BASE_URL"]
         ib_home_live = tmp_path / "ib_live"
         kc = KeychainStore(fallback_path=ib_home_live / ".credentials")
         set_local_key(
             kc,
             provider="openai_compatible",
             api_key=live_key,
-            base_url="https://st8tp3ajl0df3n8b8l8qu.apigateway-cn-beijing.volceapi.com/v1",
+            base_url=live_url,
             model="deepseek-v4-flash",
         )
-        res_live = run_research(repo, ib_home=ib_home_live, deep=True, allow_excerpts=True)
+        from interviewbuddy_cli.byok_sync import clear_local_key
+
+        try:
+            res_live = run_research(repo, ib_home=ib_home_live, deep=True, allow_excerpts=True)
+        finally:
+            clear_local_key(kc)
         assert res_live["generation_mode"] == "llm"
         assert res_live["tokens_used"] > 0
-        # Every surviving citation in the synthesized ProjectCard MUST exist on disk!
+        assert res_live["grounding"]["verified_refs"] > 0
         for dec in res_live["card"].get("decisions") or []:
             for cit in dec.get("citations") or []:
                 assert (repo / cit["path"]).is_file()
+
+
+@pytest.mark.parametrize("allow_excerpts", [False, True])
+def test_research_attachment_preview_does_not_authorize_export(tmp_path: Path, allow_excerpts: bool):
+    from interviewbuddy_cli.grill import run_research
+
+    repo = tmp_path / "docs"
+    repo.mkdir()
+    attachment = tmp_path / "guide.txt"
+    private_text = "内部审批事项由待定小组接收"
+    attachment.write_text(private_text + "\n补充例外说明", encoding="utf-8")
+    dest = tmp_path / "card.json"
+    result = run_research(
+        repo, ib_home=tmp_path / "home", attach_files=[attachment],
+        allow_excerpts=allow_excerpts, export_card_path=dest,
+    )
+    assert private_text in result["attachments"][0]["preview"]
+    assert "guide.txt" in dest.read_text(encoding="utf-8")
+    assert (private_text in dest.read_text(encoding="utf-8")) is allow_excerpts
+    assert any(w["kind"] == "DOC_CLAIM" for w in result["card"]["weak_points"]) is allow_excerpts
+    assert result["preview"]["excerpts_included"] is allow_excerpts
+
+
+def test_deep_research_needs_observed_ranges_and_discards_untrusted_excerpts():
+    from interviewbuddy_cli.grill import _grounded_report
+
+    ref = {"path": "app.py", "line_start": 3, "line_end": 5}
+    claim = {"title": "decision", "citations": [{**ref, "excerpt": "invented"}]}
+    report = {"summary": "summary", "decisions": [claim]}
+    assert _grounded_report(report, []) is None
+    assert _grounded_report({**report, "issues": 1}, [{"read_ranges": [("app.py", 3, 5)]}]) is None
+    for span in [("app.py", 4, 7), ("other.py", 1, 12), ("app.py", 1, 4)]:
+        assert _grounded_report(report, [{"read_ranges": [span]}]) is None
+    result = _grounded_report(report, [{"read_ranges": [("app.py", 3, 5)]}])
+    assert result["decisions"][0]["citations"] == [ref]
 
 
 def test_install_ps1_and_pairing_powershell_parse_cleanly_in_real_powershell_51() -> None:

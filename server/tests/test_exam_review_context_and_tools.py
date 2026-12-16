@@ -114,6 +114,9 @@ async def test_exam_review_sources_and_react_tools_workspace_isolated(db_session
         kinds = {s["kind"]: s for s in sources}
         assert "exam_report" in kinds
         assert "exam_question_stem" in kinds
+        assert kinds["exam_report"]["id"] == exam.id
+        assert all(f"#{exam.id}" not in source["label"] for source in sources)
+        assert "第 1 题" in kinds["exam_question_stem"]["label"]
         assert kinds["exam_user_answer"]["provenance"] == "user_statement"
         assert "time.time()" in kinds["exam_user_answer"]["text"]
         assert kinds["exam_question_assessment"]["provenance"] == "assessment"
@@ -229,6 +232,7 @@ async def test_study_chat_binds_exam_and_injects_into_turn_without_polluting_pre
             assert "exam_review_directive" in directives
             assert "Socratic" in directives["exam_review_directive"]
             assert "时间窗口裁剪" in directives["exam_review_directive"]
+            assert f"Exam #{exam.id}" not in directives["exam_review_directive"]
             # Static system instruction stays free of volatile exam IDs for Prefix KV-Cache
             assert f"Exam #{exam.id}" not in turn["instruction"]
     finally:

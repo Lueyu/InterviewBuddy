@@ -1,0 +1,380 @@
+/* InterviewBuddy v3 · 09 手机控件与输入比例 (Figma 142:150).
+   Shrink the painted surface, keeping each control's own 44px hit box. */
+@media (max-width: 768px), (pointer: coarse) and (max-width: 1120px) and (max-height: 500px) {
+  :root {
+    --cp-touch: 44px;
+    --cp-field-height: 34px;
+    --cp-tab-height: 32px;
+    --cp-primary-height: 38px;
+    --cp-transcript-height: 96px;
+    --cp-transcript-inset: 4px;
+    --cp-transcript-side: 10px;
+    --cp-control-gap: 8px;
+    --cp-input-text: max(16px, 1rem);
+    --cp-control-label: .75rem;
+    --cp-control-hint: .8125rem;
+  }
+
+  @media (min-width: 413px) {
+    :root {
+      --cp-field-height: 36px;
+      --cp-tab-height: 34px;
+      --cp-primary-height: 40px;
+      --cp-transcript-height: 112px;
+      --cp-transcript-inset: 12px;
+      --cp-control-gap: 10px;
+    }
+  }
+
+  @media (max-width: 359px), (max-height: 500px) and (orientation: landscape) {
+    :root {
+      --cp-field-height: 32px;
+      --cp-tab-height: 30px;
+      --cp-primary-height: 36px;
+      --cp-transcript-height: 80px;
+      --cp-transcript-inset: 7px;
+      --cp-transcript-side: 7px;
+      --cp-control-gap: 6px;
+    }
+  }
+
+  /* Figma 15 · Quick Search (308:292). Keep the command visible beside its destination. */
+  .interview-app .cp-cmdk-header {
+    flex: none;
+    gap: 8px;
+    padding: 2px 6px 2px 14px;
+  }
+
+  .interview-app .cp-cmdk-input {
+    min-height: var(--cp-touch);
+    font-size: var(--cp-input-text);
+    padding: 0;
+
+    &::placeholder { font-size: var(--cp-control-hint); }
+  }
+
+  .interview-app .cp-cmdk-close {
+    min-width: var(--cp-touch);
+    min-height: var(--cp-touch);
+    justify-content: center;
+    color: var(--cp-text-secondary);
+  }
+
+  .interview-app .cp-cmdk-close-icon { display: block; }
+  .interview-app :is(.cp-cmdk-path, .cp-cmdk-close .cp-keycap, .cp-cmdk-footer) { display: none; }
+
+  .interview-app .cp-cmdk-group-title { line-height: 1rem; }
+
+  .interview-app .cp-cmdk-option {
+    min-height: var(--cp-touch);
+    padding-block: 5px;
+    gap: 8px;
+  }
+
+  .interview-app .cp-cmdk-option-title {
+    font-size: .8125rem;
+    line-height: 1.4;
+  }
+
+  .interview-app .cp-cmdk-group[data-group="commands"] .cp-cmdk-option-title {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .interview-app .cp-cmdk-option-meta { font-size: var(--cp-control-label); }
+
+  /* Scope this to ordinary form controls. Nested search and password icons
+     have their own targets. The chat composer, sliders and editors stay native. */
+  .interview-app :is(
+    .cp-debrief-panel__meta-row input[type="text"],
+    .cp-add-context-popover .cp-ctx-section > input,
+    .feedback-form input,
+    .cp-auth-field .cp-auth-input,
+    .cp-ob-section input.cp-auth-input,
+    .ia-settings-form input,
+    .ia-settings-appearance .language-selector,
+    .lms-field .lms-input, .lms-field .lms-select,
+    .cp-exam-side-block input[type="search"],
+    input.ib-v5-plugin-scope-input,
+    .ib-v5-dossier-add-form > select,
+    .ial-page .cp-kb-search-input,
+    .ial-page .ib-v5-input,
+    .ial-page .cp-plan-natural-row input,
+    .ial-page .cp-proj-inline-form input,
+    .ial-page .cp-proj-url-row input,
+    .ial-page .ial-form input,
+    .ial-page :is(.ial-form, .cp-ltm-create-form, .cp-proj-url-box, .ial-version) select,
+    .ial-page .ial-toolbar > select
+  ):not([type="checkbox"], [type="radio"], [type="hidden"], [type="range"], [type="file"]) {
+    --trim: calc((var(--cp-touch) - var(--cp-field-height)) / 2);
+    min-height: var(--cp-touch);
+    min-width: 0;
+    box-sizing: border-box;
+    font-size: var(--cp-input-text);
+    line-height: 1.375;
+    padding-block: 0;
+    border: 0 solid transparent;
+    border-block-width: var(--trim);
+    background-clip: padding-box;
+    border-radius: 7px / calc(7px + var(--trim));
+    box-shadow: inset 0 0 0 1px var(--control-line, var(--cp-border-control));
+    outline-offset: calc(-1 * var(--trim));
+
+    &::placeholder {
+      font-size: var(--cp-control-hint);
+      color: var(--cp-text-placeholder);
+      opacity: 1;
+    }
+    &:focus {
+      --control-line: var(--cp-focus-ring);
+      outline: 2px solid transparent;
+      box-shadow: inset 0 0 0 2px var(--control-line);
+    }
+    &[aria-invalid="true"] {
+      --control-line: var(--cp-status-gap-fg);
+    }
+  }
+
+  /* WebKit adds intrinsic space to a native select at the narrowest tier. */
+  .interview-app .ial-page .ial-toolbar > select {
+    height: max(var(--cp-touch), calc(1.375em + 2 * var(--trim)));
+  }
+
+  .interview-app :is(.ib-v5-dossier-add-form, .ib-v5-dossier-edit-inline) {
+    gap: 2px var(--cp-control-gap);
+  }
+
+  .interview-app .ib-v5-dossier-actions .ib-v5-text-action {
+    min-height: var(--cp-touch);
+    min-width: var(--cp-touch);
+  }
+
+  /* Search draws around both the glyph and the editable area. */
+  .interview-app .ial-page .ial-search {
+    position: relative;
+    isolation: isolate;
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+    min-height: var(--cp-touch);
+
+    &::before {
+      content: "";
+      z-index: -1;
+      pointer-events: none;
+      position: absolute;
+      inset: calc((var(--cp-touch) - var(--cp-field-height)) / 2) 0;
+      background: var(--cp-bg-elevated);
+      border: 1px solid var(--cp-border-control);
+      border-radius: 7px;
+    }
+    & input[type="search"] {
+      background: transparent;
+      font-size: var(--cp-input-text);
+      line-height: 1.375;
+      min-height: var(--cp-touch);
+      padding-block: 0;
+    }
+    & input::placeholder {
+      color: var(--cp-text-placeholder);
+      font-size: var(--cp-control-hint);
+      opacity: 1;
+    }
+  }
+
+  .interview-app :is(.cp-auth-field, .lms-field, .ia-settings-form label, .ial-form label) {
+    row-gap: 0;
+  }
+
+  .interview-app :is(.cp-auth-label-row label, .lms-field > label:not(.lms-checkbox-row), .cp-exam-field-label) {
+    font-size: var(--cp-control-label);
+    line-height: 1.5;
+  }
+
+  /* Paint one inset track behind each row of segmented controls. */
+  .interview-app :is(.cp-auth-card .cp-auth-seg, .lms-root .lms-mode-segmented,
+    .ia-settings .ia-settings-tablist, .ia-settings-appearance .cp-segmented) {
+    --tab-trim: calc((var(--cp-touch) - var(--cp-tab-height)) / 2);
+    position: relative;
+    isolation: isolate;
+    padding-block: 0;
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+
+    &::before {
+      content: "";
+      pointer-events: none;
+      z-index: -1;
+      position: absolute;
+      inset: calc(var(--tab-trim) - 3px) 0;
+      background: var(--cp-bg-subtle);
+      border-radius: 10px;
+    }
+    & > button {
+      padding-block: 2px;
+      min-height: var(--cp-touch);
+      font-size: var(--cp-control-hint);
+      line-height: 1.4;
+      border: 0 solid transparent;
+      border-block-width: var(--tab-trim);
+      border-radius: 7px / calc(7px + var(--tab-trim));
+      background-clip: padding-box;
+      box-shadow: none;
+    }
+    & > button:is(.is-active, :hover) {
+      background-clip: padding-box;
+      border-color: transparent;
+    }
+    & > .ia-settings-nav-btn.is-active {
+      box-shadow: inset 0 0 0 1px var(--cp-accent-border);
+    }
+    & > .lms-mode-btn {
+      padding-inline: 3px;
+      font-size: clamp(.75rem, 3.45vw, .8125rem);
+    }
+    & > :is(.cp-auth-seg-thumb, .cp-segmented-thumb) {
+      inset-block: var(--tab-trim);
+      border-radius: 7px;
+      box-shadow: none;
+    }
+  }
+
+  .interview-app .ia-settings-appearance {
+    gap: var(--cp-control-gap);
+  }
+
+  .interview-app .cp-auth-label-row .cp-auth-link-btn { margin-bottom: 0; }
+
+  .interview-app :is(.cp-ltm-filters button.cp-filter-pill, .cp-ob-page .cp-ob-chip, .cp-ob-page .cp-ob-skip-btn) {
+    min-height: var(--cp-touch);
+    border: 0 solid transparent;
+    border-block-width: calc((var(--cp-touch) - var(--cp-tab-height)) / 2);
+    background: var(--cp-bg-elevated) padding-box;
+    box-shadow: inset 0 0 0 1px var(--cp-border-default);
+    padding-block: 2px;
+    line-height: 1.4;
+
+    &.is-active {
+      border-color: transparent;
+      background: var(--cp-accent-tint) padding-box;
+      box-shadow: inset 0 0 0 1px var(--cp-accent-border);
+    }
+  }
+
+  .interview-app :is(.cp-auth-primary-btn, .cp-ob-cta-btn, .lms-primary-btn, .ib-v33-mob-cta.is-primary,
+    .cp-active-frozen-exam-card .ib-v5-btn,
+    .ia-settings-actions .cp-btn--primary, .ial-page .ial-button.ial-primary) {
+    --trim: calc((var(--cp-touch) - var(--cp-primary-height)) / 2);
+    min-height: var(--cp-touch);
+    box-sizing: border-box;
+    padding-block: 3px;
+    border: 0 solid transparent;
+    border-block-width: var(--trim);
+    border-radius: 7px / calc(7px + var(--trim));
+    background-clip: padding-box;
+    box-shadow: none;
+    font-size: var(--cp-control-hint);
+    line-height: 1.4;
+
+    &:hover:not(:disabled) {
+      border-color: transparent;
+      background-clip: padding-box;
+    }
+  }
+
+  /* Figma 16 · 336:292. Padding scrolls with the text. Keep the inset outside
+     the scrollport so the first and last views each fit whole 22px lines. */
+  .interview-app :is(.ia-chat .cp-debrief-modal-card .cp-debrief-panel,
+    .feedback-dialog .feedback-form, .cp-ob-exp-box, .cp-ob-section) textarea {
+    box-sizing: border-box;
+    height: var(--cp-transcript-height);
+    min-height: max(4.5em, 72px);
+    padding: 0;
+    border: var(--cp-transcript-inset) solid transparent;
+    border-inline-width: var(--cp-transcript-side);
+    background-clip: border-box;
+    outline: 1px solid var(--cp-border-control);
+    outline-offset: -1px;
+    border-radius: 7px;
+    font-size: var(--cp-input-text);
+    line-height: 1.375;
+
+    &::placeholder { font-size: var(--cp-control-hint); }
+
+    &:focus-visible {
+      outline: 2px solid var(--cp-focus-ring);
+      outline-offset: 0;
+    }
+
+    @media (pointer: coarse) { resize: none; }
+  }
+
+  .interview-app :is(
+    .cp-debrief-panel .cp-debrief-panel__tabs button, .cp-debrief-panel .cp-debrief-main,
+    .feedback-dialog .feedback-tabs button, .feedback-dialog .feedback-form .btn-primary
+  ) {
+    --visible: var(--cp-tab-height);
+    --trim: calc((var(--cp-touch) - var(--visible)) / 2);
+    position: relative;
+    box-sizing: border-box;
+    padding-block: 3px;
+    font-size: var(--cp-control-hint);
+    line-height: 1.4;
+    border: 0 solid transparent;
+    border-block-width: var(--trim);
+    border-radius: 7px / calc(7px + var(--trim));
+    background-clip: padding-box;
+
+    &:is(.cp-debrief-main, .btn-primary) { --visible: var(--cp-primary-height); }
+    &:is(.is-active, [aria-selected="true"], :hover, .cp-debrief-main, .btn-primary) {
+      border-color: transparent;
+      background-clip: padding-box;
+    }
+    &::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      border-radius: 7px;
+      border: 1px solid var(--cp-border-default);
+      pointer-events: none;
+    }
+    &:is(.is-active, [aria-selected="true"])::before { border-color: var(--cp-accent-text); }
+    &:disabled::before { border-style: dashed; }
+    &:is(.cp-debrief-main, .btn-primary):not(:disabled)::before { border-color: transparent; }
+  }
+}
+
+@media (max-width: 768px), (pointer: coarse) {
+  .interview-app .ia-chat-content :is(.ib-v5-btn, .ib-v5-quiet-link) {
+    display: inline-flex;
+    align-items: center;
+    box-sizing: border-box;
+    min-width: var(--cp-touch, 44px);
+    min-height: var(--cp-touch, 44px);
+    max-width: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+
+    &.ib-v5-btn {
+      --visible: var(--cp-tab-height, 34px);
+      --trim: calc((var(--cp-touch, 44px) - var(--visible)) / 2);
+      padding-block: 2px;
+      border: 0 solid transparent;
+      border-block-width: var(--trim);
+      border-radius: 7px / calc(7px + var(--trim));
+      background-clip: padding-box;
+      box-shadow: inset 0 0 0 1px var(--cp-border-default);
+
+      &:hover { border-color: transparent; }
+    }
+    &:is(.ib-v5-btn--primary, .ib-v5-btn--cinnabar) {
+      --visible: var(--cp-primary-height, 40px);
+      box-shadow: none;
+    }
+  }
+
+  .interview-app .cp-coach-retake-card textarea.cp-exam-textarea {
+    font-size: var(--cp-input-text, max(16px, 1rem));
+  }
+}

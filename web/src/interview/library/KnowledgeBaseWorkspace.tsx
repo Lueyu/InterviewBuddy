@@ -6,9 +6,10 @@ import {
   type KnowledgeDocumentItem,
 } from '../../api/knowledge';
 import { useWorkspaceSession } from '../../components/WorkspaceLogin';
+import { ConfirmDialog } from '../kit/MotionFeedback';
 import { UnifiedProse } from '../kit/UnifiedProse';
 import DeveloperRagDrawer from './DeveloperRagDrawer';
-import { ButtonLink, chatLink } from './ui';
+import { ButtonLink, chatLink, reveal } from './ui';
 import './knowledge.css';
 
 function formatBytes(bytes: number): string {
@@ -31,7 +32,7 @@ function friendlyStatus(doc: KnowledgeDocumentItem): { label: string; cls: strin
     case 'FAILED':
       return { label: doc.error_message || '处理未完成，请重试', cls: 'is-failed' };
     default:
-      return { label: doc.status, cls: 'is-busy' };
+      return { label: '状态待确认', cls: 'is-busy' };
   }
 }
 
@@ -47,28 +48,41 @@ export default function KnowledgeBaseWorkspace() {
   const [dragging, setDragging] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
-  const [selectedId, setSelectedId] = useState<number | null>(() => {
-    const fromUrl = Number(searchParams.get('doc') || '');
-    return Number.isInteger(fromUrl) && fromUrl > 0 ? fromUrl : null;
-  });
+  const docKey = Number(searchParams.get('doc'));
+  const selectedId = Number.isSafeInteger(docKey) && docKey > 0 ? docKey : null;
+  const [removing, setRemoving] = useState<KnowledgeDocumentItem | null>(null);
+  const [pendingId, setPendingId] = useState<number | null>(null);
+  const [readError, setReadError] = useState('');
+  const [listError, setListError] = useState('');
+  const listVersion = useRef(0);
+  const currentQuery = useRef(query);
   const [detail, setDetail] = useState<KnowledgeDocumentDetail | null>(null);
+  const readerRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    if (detail?.id === selectedId) readerRef.current?.scrollIntoView({ block: 'start' });
+  }, [detail?.id, selectedId]);
   const [lensOpen, setLensOpen] = useState(false);
 
   const loadList = useCallback(async () => {
+    if (query !== currentQuery.current) return;
+    const version = ++listVersion.current;
     try {
       const res = await knowledgeApi.listDocuments({ q: query });
+      if (version !== listVersion.current) return;
       setDocs(res.items);
-      setErr(null);
+      setListError('');
     } catch (e) {
-      setErr(e instanceof Error ? e.message : String(e));
+      if (version === listVersion.current) setListError(e instanceof Error ? e.message : String(e));
     } finally {
-      setLoading(false);
+      if (version === listVersion.current) setLoading(false);
     }
   }, [query]);
 
   useEffect(() => {
+    currentQuery.current = query;
     void loadList();
-  }, [loadList]);
+    return () => { listVersion.current++; };
+  }, [loadList, query]);
 
   // Auto-poll while any document is actively parsing or indexing
   const hasInFlight = docs.some((d) =>
@@ -83,11 +97,14 @@ export default function KnowledgeBaseWorkspace() {
   }, [hasInFlight, loadList]);
 
   useEffect(() => {
+    setReadError('');
     if (selectedId == null) {
       setDetail(null);
       setLensOpen(false);
       return;
     }
+    setDetail(null);
+    setLensOpen(false);
     let cancelled = false;
     void knowledgeApi
       .getDocument(selectedId)
@@ -95,7 +112,7 @@ export default function KnowledgeBaseWorkspace() {
         if (!cancelled) setDetail(res);
       })
       .catch((e) => {
-        if (!cancelled) setErr(e instanceof Error ? e.message : String(e));
+        if (!cancelled) setReadError(e instanceof Error ? e.message : String(e));
       });
     return () => {
       cancelled = true;
@@ -107,7 +124,10 @@ export default function KnowledgeBaseWorkspace() {
     setUploading(true);
     setErr(null);
     try {
-      await knowledgeApi.uploadDocuments(Array.from(fileList));
+      const result = await knowledgeApi.uploadDocuments(Array.from(fileList));
+      if (!result?.items?.length || !result.items.every((doc) => doc.id > 0)) {
+        throw new Error('未收到文档导入回执，请刷新后核对。');
+      }
       await loadList();
     } catch (e) {
       setErr(e instanceof Error ? e.message : String(e));
@@ -117,8 +137,28 @@ export default function KnowledgeBaseWorkspace() {
     }
   }
 
+  async function changeDocument(doc: KnowledgeDocumentItem, operation: 'delete' | 'retry') {
+    if (pendingId !== null) return;
+    setPendingId(doc.id);
+    setErr(null);
+    try {
+      if (operation === 'delete') {
+        const result = await knowledgeApi.deleteDocument(doc.id);
+        if (!result?.deleted || result.id !== doc.id) throw new Error('未确认移除结果，请刷新后核对。');
+      } else {
+        const result = await knowledgeApi.retryDocument(doc.id);
+        if (result?.id !== doc.id) throw new Error('未确认重试结果，请刷新后核对。');
+      }
+      await loadList();
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : String(e));
+    } finally {
+      setPendingId(null);
+    }
+  }
+
   function openReader(id: number) {
-    setSelectedId(id);
+    setErr(null);
     setSearchParams((prev) => {
       const next = new URLSearchParams(prev);
       next.set('doc', String(id));
@@ -127,8 +167,8 @@ export default function KnowledgeBaseWorkspace() {
   }
 
   function closeReader() {
-    setSelectedId(null);
     setDetail(null);
+    setReadError('');
     setLensOpen(false);
     setSearchParams((prev) => {
       const next = new URLSearchParams(prev);
@@ -139,11 +179,23 @@ export default function KnowledgeBaseWorkspace() {
 
   return (
     <section className="ial-panel cp-kb-panel" aria-label="多格式个人知识库">
+      <ConfirmDialog
+        open={removing != null}
+        title="从资料库移除这份文档？"
+        description={removing?.file_name}
+        confirmLabel="确认移除"
+        danger
+        onCancel={() => setRemoving(null)}
+        onConfirm={() => {
+          if (removing) void changeDocument(removing, 'delete');
+          setRemoving(null);
+        }}
+      />
       <div className="cp-kb-head-row">
         <div>
           <h2 className="cp-kb-heading">多格式参考资料库</h2>
           <p className="cp-kb-subtitle">
-            导入技术书籍、面经文档、架构讲义或源码文件，在对话中随时提问并定位原文出处。
+            上传可分享的学习资料，处理完成后可在对话中查证原文。请勿上传私有源码或密钥。
           </p>
         </div>
         <input
@@ -158,7 +210,16 @@ export default function KnowledgeBaseWorkspace() {
 
       <div
         className={`cp-kb-dropzone${dragging ? ' is-dragging' : ''}`}
-        onClick={() => fileInputRef.current?.click()}
+        role="button"
+        tabIndex={uploading ? -1 : 0}
+        aria-disabled={uploading}
+        onClick={() => { if (!uploading) fileInputRef.current?.click(); }}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            if (!uploading) fileInputRef.current?.click();
+          }
+        }}
         onDragOver={(e) => {
           e.preventDefault();
           setDragging(true);
@@ -191,10 +252,15 @@ export default function KnowledgeBaseWorkspace() {
         </div>
       </div>
 
-      {err && (
-        <p role="alert" className="cp-kb-error">
-          {err}
-        </p>
+      {(err || listError || readError) && (
+        <div role="alert" className="cp-kb-error" ref={reveal}>
+          {readError || err || listError}
+          {readError && <button type="button" className="ial-button" onClick={closeReader}>返回资料列表</button>}
+          {listError && <button type="button" className="ial-button" onClick={() => void loadList()}>重试</button>}
+        </div>
+      )}
+      {!loading && !listError && query && !docs.length && selectedId == null && (
+        <p role="status">没有匹配的文档，请更换关键词。</p>
       )}
 
       {!loading && docs.length > 0 && selectedId == null && (
@@ -236,7 +302,8 @@ export default function KnowledgeBaseWorkspace() {
                     <button
                       type="button"
                       className="ial-button"
-                      onClick={() => void knowledgeApi.retryDocument(doc.id).then(loadList).catch((e) => setErr(String(e)))}
+                      disabled={pendingId !== null}
+                      onClick={() => void changeDocument(doc, 'retry')}
                     >
                       重试
                     </button>
@@ -244,7 +311,8 @@ export default function KnowledgeBaseWorkspace() {
                   <button
                     type="button"
                     className="ial-button"
-                    onClick={() => void knowledgeApi.deleteDocument(doc.id).then(loadList)}
+                    disabled={pendingId !== null}
+                    onClick={() => setRemoving(doc)}
                   >
                     移除
                   </button>
@@ -255,10 +323,11 @@ export default function KnowledgeBaseWorkspace() {
         </div>
       )}
 
-      {selectedId != null && detail && (
+      {selectedId != null && !readError && !detail && <p role="status">正在读取文档…</p>}
+      {selectedId != null && detail?.id === selectedId && (
         <div className={`cp-kb-reader-shell${isDeveloper && lensOpen ? ' has-dev-drawer' : ''}`}>
           <div className="cp-kb-reader-card">
-            <div className="cp-kb-reader-head">
+            <div className="cp-kb-reader-head" ref={readerRef}>
               <div>
                 <div className="cp-kb-reader-title-group">
                   <button type="button" className="ial-button" onClick={closeReader}>
@@ -270,7 +339,7 @@ export default function KnowledgeBaseWorkspace() {
               </div>
 
               <div className="cp-kb-reader-actions">
-                <ButtonLink to={chatLink('review', `结合知识库里的《${detail.title}》讲解重点`)} primary>
+                <ButtonLink to={chatLink('review', `请查阅知识库里的《${detail.title}》（${detail.file_name}），讲解重点并注明原文出处。`)} primary>
                   围绕本文提问 →
                 </ButtonLink>
                 {isDeveloper && (
@@ -286,7 +355,7 @@ export default function KnowledgeBaseWorkspace() {
               </div>
             </div>
 
-            {detail.outline.length > 0 && (
+            {(detail.outline.length > 1 || detail.outline[0]?.locator_label) && (
               <div className="cp-kb-outline-bar" aria-label="文档章节目录">
                 {detail.outline.slice(0, 14).map((sec) => (
                   <span key={sec.id} className="cp-kb-outline-chip">

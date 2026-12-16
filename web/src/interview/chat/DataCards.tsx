@@ -144,26 +144,46 @@ export function BenchmarkCard() {
   );
 }
 
-interface Plan {
-  today: string;
-  days: {
-    date: string;
-    items: {
-      key: string;
-      title: string;
-      minutes: number;
-      criteria: string;
-      question_id?: number | null;
-      study_session_id?: number | null;
-      status: string;
-    }[];
-  }[];
+interface PlanItem {
+  key: string;
+  title: string;
+  minutes: number;
+  criteria: string;
+  stage?: string;
+  source: string;
+  task_id: number | null;
+  question_id?: number | null;
+  study_session_id?: number | null;
+  status: string;
 }
 
-export function PlanCard({ practice }: { practice: (title: string, questionId?: number) => void }) {
+interface Plan {
+  today: string;
+  days: { date: string; items: PlanItem[] }[];
+}
+
+function planSource(item: PlanItem, english: boolean) {
+  if (item.task_id != null) {
+    if (item.source === "retest") return english ? "Saved task · Retest" : "已保存任务 · 复测";
+    return english ? "Saved task" : "已保存任务";
+  }
+  switch (item.source) {
+    case "curriculum": return english ? "Suggested lesson" : "推荐课程";
+    case "sprint": return english ? "Sprint" : "冲刺计划";
+    case "goal": return english ? "Learning goal" : "学习目标";
+    case "question": return english ? "Practice question" : "习题练习";
+    default: return english ? "Study activity" : "学习安排";
+  }
+}
+
+export function PlanCard({ practice, sessionId }: {
+  practice: (title: string, questionId?: number) => void;
+  sessionId?: number;
+}) {
+  const english = useLocale() === "en";
   return (
     <ReadCard<Plan>
-      title="每日学习计划"
+      title={english ? "Daily study plan" : "每日学习计划"}
       path="/learning/daily-plan"
       render={(plan) => {
         const day = plan.days.find((item) => item.date === plan.today);
@@ -174,35 +194,45 @@ export function PlanCard({ practice }: { practice: (title: string, questionId?: 
         if (!day?.items.length)
           return (
             <p>
-              {next
-                ? "今天没有排定任务。最近一次安排在 " +
-                  next.date +
-                  "，可以先在这里做一题，确认接下来需要补什么。"
-                : "目前没有排定练习。可以先做一次练习或独立考试，再依据结果安排后续学习。"}
+              {next ? (
+                  english ? `Nothing scheduled today. Your next session is on ${next.date}.` : `今天没有排定的练习。下次安排在 ${next.date}。`
+              ) : (
+                english ? "No practice scheduled. Try an exercise or an exam to plan your next steps." : "目前没有排定练习。可以先做一次练习或独立考试，再依据结果安排后续学习。"
+              )}
             </p>
           );
+        const saved = day.items.filter((item) => item.task_id != null).length;
         return (
           <>
             <p>
-              {plan.today} 有 {day.items.length}{" "}
-              项安排。先读验收要求，再做题或复习，便于判断这次学习是否解决了原来的失分点。
+              {plan.today} · {english
+                ? `${saved} saved ${saved === 1 ? "task" : "tasks"}`
+                : `已保存任务 ${saved} 项`}
             </p>
-            <ul className="ia-chat-data-list">
-              {day.items.slice(0, 8).map((item) => (
+            <ul className="ia-chat-data-list ia-chat-plan-items">
+              {day.items.map((item) => (
                 <li key={item.key}>
                   <div>
                     <strong>{item.title}</strong>
                     <small>
-                      {item.minutes} 分钟{item.status === "completed" ? " · 已完成" : ""}
+                    {planSource(item, english)} ·{" "}
+                      {item.study_session_id && item.stage ? item.stage + " · " : ""}
+                      {item.minutes}{english ? " min" : " 分钟"}
+                      {item.status === "completed" && (english ? " · Completed" : " · 已完成")}
+                      {item.study_session_id && item.study_session_id === sessionId
+                        ? (english ? " · This conversation" : " · 当前对话")
+                        : ""}
                     </small>
                   </div>
-                  {item.criteria && <p>{item.criteria}</p>}
+                  {item.criteria && item.criteria.trim() !== item.title.trim() && <p>{item.criteria}</p>}
                   {item.study_session_id ? (
-                    <Link to={chatUrl(item.study_session_id)}>继续对应对话</Link>
+                    item.study_session_id !== sessionId && (
+                      <Link to={chatUrl(item.study_session_id)}>{english ? "Continue conversation" : "继续对应对话"}</Link>
+                    )
                   ) : (
                     item.status !== "completed" && (
                       <button onClick={() => practice(item.title, item.question_id ?? undefined)}>
-                        在聊天内练习
+                        {english ? "Practice in chat" : "在聊天内练习"}
                       </button>
                     )
                   )}

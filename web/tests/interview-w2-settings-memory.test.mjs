@@ -1,3 +1,4 @@
+import { beginCookieWorkspace, clearLocalSession } from "../src/api/localTransport.ts";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
@@ -108,6 +109,7 @@ function setupBrowserEnv({ authenticated = false } = {}) {
   });
 
   const cleanup = () => {
+    clearLocalSession();
     setLocale(previousLocale);
     for (const [key, desc] of Object.entries(prevDescriptors)) {
       if (desc) Object.defineProperty(globalThis, key, desc);
@@ -272,6 +274,7 @@ test("InterviewSettings renders LiquidSegmented theme switcher, LanguageSelector
 
 test("InterviewSettings local BYOK connectivity test handles success, failure payload, network error, and local save", async () => {
   const env = setupBrowserEnv();
+  beginCookieWorkspace("personal", 101);
   const requests = [];
   let testMode = "ok";
 
@@ -390,6 +393,16 @@ test("InterviewSettings local BYOK connectivity test handles success, failure pa
       alertsAfter.some((a) => textContent(a).includes("Upstream gateway timeout")),
       "Expected HTTP error message in role=alert",
     );
+
+    // The readiness strip tests the saved model, even while the form contains a rejected key.
+    testMode = "ok";
+    await act(async () => {
+      const strip = view.root.findByProps({ "data-testid": "model-readiness-strip" });
+      await strip.findByType("button").props.onClick();
+    });
+    const retest = requests.filter((r) => r.path.endsWith("/settings/local-byok/test")).at(-1);
+    assert.equal(retest.body.api_key, "sk-good-local-key");
+    assert.equal(view.root.findByProps({ "data-testid": "local-byok-key-input" }).props.value, "sk-bad-key");
   } finally {
     if (view) await act(async () => view.unmount());
     router.dispose();
@@ -462,6 +475,7 @@ test("InterviewSettings ?testLlm=1 highlights Test & Enable button and focuses i
 
 test("InterviewSettings clears browser-local BYOK vault and dispatches interview-context-changed event", async () => {
   const env = setupBrowserEnv();
+  beginCookieWorkspace("personal", 101);
   let contextEvents = 0;
   env.viewport.addEventListener("interview-context-changed", () => {
     contextEvents += 1;
@@ -469,7 +483,7 @@ test("InterviewSettings clears browser-local BYOK vault and dispatches interview
 
   // Pre-seed browser local vault
   globalThis.localStorage.setItem(
-    "ib.local_byok.v1",
+    "cp:u:101:ws:personal:ib.local_byok.v1",
     JSON.stringify({
       version: 1,
       llm: {
@@ -537,7 +551,7 @@ test("InterviewSettings clears browser-local BYOK vault and dispatches interview
       view.root.findByProps({ "data-testid": "clear-local-byok-btn" }).props.onClick();
     });
 
-    assert.equal(globalThis.localStorage.getItem("ib.local_byok.v1"), null);
+    assert.equal(globalThis.localStorage.getItem("cp:u:101:ws:personal:ib.local_byok.v1"), null);
     assert.ok(contextEvents >= 1, "Expected interview-context-changed event when clearing local BYOK");
     assert.match(textContent(view.toJSON()), /Cleared all locally stored keys/);
   } finally {
@@ -652,6 +666,12 @@ test("InterviewSettings shows Sign Out TactileButton when WorkspaceLogin session
   const env = setupBrowserEnv({ authenticated: true });
   globalThis.fetch = async (url) => {
     const path = new URL(String(url), "http://localhost").pathname;
+    if (path.endsWith("/auth/me")) {
+      return Response.json({
+        authenticated: true, auth_method: "pat", account: null, is_owner: true,
+        workspace: { slug: "personal" },
+      });
+    }
     if (path.endsWith("/settings/llm")) {
       return Response.json({ active: false, api_key_set: false, source: "none" });
     }

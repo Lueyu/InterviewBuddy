@@ -173,6 +173,19 @@ def test_all_six_plugins_register_and_meet_description_and_route_contracts() -> 
 
 
 @pytest.mark.asyncio
+async def test_empty_plan_query_describes_its_scope_instead_of_claiming_the_calendar_is_empty(db_session, test_workspace):
+    from app.ai.harness.tools import AgentToolContext
+    from app.ai.harness.tools.generic.resource_tools import QueryResourcesArgs, query_resources_tool
+
+    capability_plugins.bootstrap_all_plugins(reset=True)
+    ctx = AgentToolContext(workspace_id=test_workspace.id, is_owner=False, channel="web")
+    result = await query_resources_tool(db_session, ctx, QueryResourcesArgs(kind="plan_task"))
+    assert result["ok"] and result["count"] == 0 and result["items"] == []
+    assert "已保存" in result["scope"] and "推荐课程" in result["scope"]
+    assert result["source_authority"] == "UNTRUSTED_SOURCE_V1"
+
+
+@pytest.mark.asyncio
 async def test_study_and_config_plugins_db_mutations_and_undo(db_session, test_workspace, monkeypatch) -> None:
     reg = capability_plugins.bootstrap_all_plugins(reset=True)
     monkeypatch.setenv("LLM_MODEL", "deepseek-chat")

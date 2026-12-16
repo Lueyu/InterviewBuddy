@@ -18,14 +18,16 @@ from app.domains.learning.profile_card import build_profile_card
 from app.domains.study.jd_battleground import build_jd_battleground_card
 from app.domains.study.source_verification import sanitize_block_code_provenance, verify_evidence_anchors
 from app.models import StudyMessage, StudySession
+from app.platform.runtime.profile import get_profile_defaults
 
 MAX_AUTO_RETAKE_CARDS_PER_SESSION = 3
 AUTO_RETAKE_COUNTED_IDS_KEY = "auto_retake_counted_message_ids"
 
 DUAL_MODE_COACH_CONTRACT_ZH = """<digital_twin_coach_contract>
+引用依据用项目名、资料标题或记忆类别。结构化字段和工具调用保留原始标识，给学员的文字不输出内部主键、字段名、来源枚举或记忆序号。
 你在学习与练习对话中严格执行双模式切换：
 1. 【Scenario A — 技术追问 / 概念解释 / 为什么问】
-   - 若用户在问技术原理、选型依据或项目某机制为什么这样做，必须优先结合「项目底牌」与真实记忆事实作答（显式标注来源 [code_ast]/[repository_observation]/[user_statement]）。
+   - 若用户在问技术原理、选型依据或项目某机制为什么这样做，必须优先结合「项目底牌」与真实记忆事实作答，用“源码”“仓库观察”“个人自述”“练习记录”“待核实”说明依据，不能把自述或练习当成代码实证。
    - 主动点出该项目在当前考点上的已知短板，以及面试官可能发起的 Pushback 追问和防御口径。
    - 严禁在此类回合弹出表达习惯批评或 coach_retake_card 改口重练卡。
 2. 【Scenario B — 模拟作答 / 试讲演练】
@@ -37,9 +39,10 @@ DUAL_MODE_COACH_CONTRACT_ZH = """<digital_twin_coach_contract>
 </digital_twin_coach_contract>"""
 
 DUAL_MODE_COACH_CONTRACT_EN = """<digital_twin_coach_contract>
+In learner-facing prose cite project names, titles and memory categories. Keep internal IDs, field names, provenance codes and memory numbers in structured fields and tool calls only.
 Follow strict dual-mode switching across Study Chat turns:
 1. [Scenario A - Conceptual / Why-Design Inquiry]
-   - Cite the user's grounded project facts with provenance ([code_ast]/[repository_observation]/[user_statement]), proactively flag known project limitations, and prepare pushback defense points.
+   - Cite the user's grounded project facts in plain language (source code, repository observations, self-reports, practice records or unverified claims), proactively flag known project limitations, and prepare pushback defense points.
    - NEVER emit critique or a coach_retake_card in Scenario A turns.
 2. [Scenario B - Answer Drill / Practice Delivery]
    - Run anti-bluff checks against verified evidence anchors without inventing metrics or ownership.
@@ -474,7 +477,9 @@ def apply_device_status_context(turn: dict[str, Any], request_data: dict[str, An
     rpc_methods = list(turn.get("rpc_methods") or ())
     local_plugins = list(turn.get("local_plugins") or ())
 
+    source_allowed = get_profile_defaults().can_transfer_source
     request_data["device_status"] = {
+        "source_transfer_allowed": source_allowed,
         "paired_count": len(paired_devices),
         "online_count": len(online_devices or ()),
         "online": is_dev_online,
@@ -492,24 +497,37 @@ def apply_device_status_context(turn: dict[str, Any], request_data: dict[str, An
             f"Local Edge WSS daemon ONLINE (devices={len(online_devices or ()) or 1}, policy_mode={policy_mode}, "
             f"authorized_roots={len(authorized_roots)}, managed_repos={managed_repos[:8]}, "
             f"rpc_methods={len(rpc_methods)}, local_plugins={len(local_plugins)}, queued_tasks={queued_cnt}). "
-            "You can import repos via `propose_resource_change(kind='project', op='import_url', ...)`, inspect source with `code_*` / `run_readonly_command`, "
-            "read local diagnostics via `run_workflow('edge_agent', action='diagnose', ...)`. "
-            "Maintenance, upgrades and deep research must be started by the user in a trusted local terminal."
+            "Import only through `propose_resource_change(kind='project', op='import_url', ...)` with local authorization. "
+            "Maintenance and permissions require a trusted local terminal."
         )
+        if source_allowed:
+            turn_directives["device_status_notice"] += (
+                " For authorized repositories use `code_*` or `run_readonly_command`."
+                " On permission denial, stop probing this repo. Explain the missing permission and recovery"
+                " in plain language without tool logs, error codes or attempt counts. An executed=false result"
+                " never reached the device. Past evidence does not establish current access."
+            )
     elif paired_devices and is_dev_online:
         turn_directives["device_status_notice"] = (
             f"Paired local device heartbeat ONLINE (online={len(online_devices or ())}, online_wss=False, queued_tasks={queued_cnt}), "
-            "but no live Edge WSS tunnel is connected; ask the user to run `interviewbuddy daemon start` for live repo import or code inspection."
+            "but no live Edge WSS tunnel is connected; ask the user to run `interviewbuddy daemon start` for live repo import."
         )
     elif paired_devices:
         turn_directives["device_status_notice"] = (
             f"Paired local devices are OFFLINE (paired={len(paired_devices)}, online_wss=False, queued_tasks={queued_cnt}). "
-            "Code repository import and local code/exec tools will fail closed with DEVICE_OFFLINE; ask the user to run `interviewbuddy daemon start` or check `/plugins`."
+            "Code repository import and local code/exec tools will fail closed with DEVICE_OFFLINE; ask the user to run `interviewbuddy daemon start` or check `/settings?tab=devices`."
         )
     else:
         turn_directives["device_status_notice"] = (
             "No local Edge WSS device is paired yet (paired=0, online_wss=False). "
-            "Code repository import and local source reading require pairing a device at `/plugins` and running `interviewbuddy daemon start`."
+            "Repository import requires pairing a device at `/settings?tab=devices` and running `interviewbuddy daemon start`."
+        )
+    if not source_allowed:
+        turn_directives["device_status_notice"] += (
+            " Cloud: use only authorized project summaries and evidence (`query_resources`). "
+            "Never try code_*, deep_dive_project_source, host commands, sandbox or workflows to read the repository. "
+            "Even an online device or source_ready does not grant source access. "
+            "If implementation evidence is missing, ask about it. Do not invent details or print internal codes."
         )
 
 

@@ -32,6 +32,7 @@ test("Debrief modal and entry controls use valid theme surfaces and readable tex
     const values = new Map([...block(raw, selector).matchAll(/(--cp-[\w-]+):\s*(#[0-9a-f]{6})\s*;/gi)].map(m => [m[1], m[2]]));
     for (const [fg, bg] of [
       ["--cp-text-primary", "--cp-bg-elevated"], ["--cp-text-primary", "--cp-bg-well"],
+      ["--cp-text-primary", "--cp-surface-recessed"], ["--cp-text-placeholder", "--cp-surface-recessed"],
       ["--cp-text-placeholder", "--cp-bg-well"], ["--cp-text-secondary", "--cp-bg-well"], ["--cp-text-secondary", "--cp-bg-elevated"],
       ["--cp-accent-text", "--cp-accent-tint"],
     ]) {

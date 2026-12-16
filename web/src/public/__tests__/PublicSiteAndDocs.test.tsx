@@ -4,7 +4,7 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import App from '../../App';
 import TelemetryTracker from '../../components/TelemetryTracker';
 import { setLocale } from '../../i18n';
-import { DOC_GUIDES } from '../docsContent';
+import { DOC_GUIDES, searchDocsCatalog } from '../docsContent';
 import {
   IB_OS_TAB_STORAGE_KEY,
   IB_THEME_STORAGE_KEY,
@@ -324,7 +324,7 @@ export function runPublicSiteAndDocsSuite({ test, assert }: TestHarness): void {
       assert.doesNotMatch(fullLandingText, /台式机/, 'Public landing must use 本地电脑 instead of 台式机');
       assert.doesNotMatch(fullLandingText, /12-COL|LIVE SANDBOX/, 'Public landing must not leak PRD layout eyebrows');
 
-      // Bento 1: Feynman spoken -> 22ms ws_hub.py:L142 -> <=25-line micro-lesson + audio toggle
+      // No browser voice exists in this renderer. The sample must stay readable.
       const step0 = renderer.root.findByProps({ 'data-testid': 'ib-feynman-step-0' });
       act(() => step0.props.onClick());
       assert.match(
@@ -339,7 +339,9 @@ export function runPublicSiteAndDocsSuite({ test, assert }: TestHarness): void {
       );
       const audioBtn = renderer.root.findByProps({ 'data-testid': 'ib-feynman-audio-btn' });
       act(() => audioBtn.props.onClick());
-      assert.match(collectText(audioBtn.children), /停止/);
+      assert.doesNotMatch(collectText(audioBtn.children), /停止/);
+      const example = renderer.root.findByProps({ 'data-testid': 'ib-feynman-example' });
+      assert.match(collectText(example.children), /无法朗读.*短事务/);
 
       // Bento 2: Physical -2deg / -9deg Twin card-deck flip
       const card0 = renderer.root.findByProps({ 'data-testid': 'ib-deck-card-0' });
@@ -355,14 +357,14 @@ export function runPublicSiteAndDocsSuite({ test, assert }: TestHarness): void {
       act(() => renderer.root.findByProps({ 'data-testid': 'ib-privacy-tier-global' }).props.onClick());
       act(() => renderer.root.findByProps({ 'data-testid': 'ib-privacy-probe-env' }).props.onClick());
       const envBlockedText = collectText(renderer.root.findByProps({ 'data-testid': 'ib-privacy-telemetry' }).children);
-      assert.match(envBlockedText, /本机已物理阻断/);
-      assert.match(envBlockedText, /不上传内容/);
+      assert.match(envBlockedText, /本机已阻断/);
+      assert.match(collectText(renderer.root.findByProps({ 'data-testid': 'ib-bento-privacy' }).children), /不上传内容/);
       assert.doesNotMatch(envBlockedText, /PRIVACY_BLOCKLIST_DENIED|0 Bytes Uploaded|ws_hub\.py/);
 
       act(() => renderer.root.findByProps({ 'data-testid': 'ib-privacy-tier-ask' }).props.onClick());
       act(() => renderer.root.findByProps({ 'data-testid': 'ib-privacy-probe-repo' }).props.onClick());
       const askText = collectText(renderer.root.findByProps({ 'data-testid': 'ib-privacy-telemetry' }).children);
-      assert.match(askText, /等待跨端单次批准/);
+      assert.match(askText, /等待确认/);
       assert.doesNotMatch(askText, /ASK_APPROVAL_REQUIRED|ws_hub\.py|EXAMPLE_READ_ONLY/);
 
       // Bento 4: 1/3/7d retention & frosted blind-listening veil toggle (zero SkillState +0.00 leak)
@@ -371,6 +373,7 @@ export function runPublicSiteAndDocsSuite({ test, assert }: TestHarness): void {
       assert.match(retestText, /仅记录薄弱点/);
       assert.doesNotMatch(retestText, /SkillState \+0\.00/);
       const veilBox = renderer.root.findByProps({ 'data-testid': 'ib-blind-veil-box' });
+      assert.equal(veilBox.type, 'button');
       assert.equal(veilBox.props['data-unveiled'], 'false');
       act(() => veilBox.props.onClick());
       assert.equal(renderer.root.findByProps({ 'data-testid': 'ib-blind-veil-box' }).props['data-unveiled'], 'true');
@@ -383,6 +386,20 @@ export function runPublicSiteAndDocsSuite({ test, assert }: TestHarness): void {
 
       act(() => renderer.unmount());
     });
+  });
+
+  test('docs cover the current CLI, locate tables and callouts, and require a fresh pairing code', () => {
+    const sections = DOC_GUIDES.flatMap((guide) => guide.sections);
+    const pairing = sections.find((s) => s.command?.id === 'quickstart-pair')?.command;
+    assert.ok(pairing);
+    assert.match(pairing!.powershell, /Read-Host.*pair \$code .*--server/);
+    assert.match(pairing!.posix, /read -r code.*pair "\$code" .*--server/);
+    assert.doesNotMatch(JSON.stringify(sections), /pair \d{6}|15[~–]30\s?ms|1GB Docs|无缝降级/);
+    const cli = sections.find((s) => s.id === 'eight-commands')?.table;
+    assert.equal(cli?.rows.map(([group]) => group.en).join(','),
+      'pair,daemon,model,agent,policy,research,plugin,byok,mcp,selfhost');
+    assert.equal(searchDocsCatalog('agent doctor --readonly', true)[0]?.sectionId, 'eight-commands');
+    assert.equal(searchDocsCatalog('配对电脑离线', false)[0]?.sectionId, 'topology');
   });
 
   test('/docs/cli-edge enforces pure PowerShell 5.1 syntax (zero &&), persists OS tabs, copies dynamic origin commands, and navigates Cmd/Ctrl+K modal', async () => {
@@ -500,7 +517,7 @@ export function runPublicSiteAndDocsSuite({ test, assert }: TestHarness): void {
       });
       const docsRoot = renderer.root.findByProps({ 'data-testid': 'ib-docs-center' });
       assert.equal(docsRoot.props['data-ib-theme'], 'night');
-      assert.match(collectText(renderer.toJSON()), /Grading Isolation/);
+      assert.match(collectText(renderer.toJSON()), /Read your report/);
       act(() => renderer.unmount());
 
       // Switch back to zh-CN and verify zero "台式机" on /docs and /login
@@ -538,12 +555,12 @@ export function runPublicSiteAndDocsSuite({ test, assert }: TestHarness): void {
   test('all 5 documentation chapters render cleanly and Cmd+K supports ArrowDown/ArrowUp/Escape keyboard navigation', async () => {
     await withMockPublicBrowser({}, async ({ dispatchKeyDown }) => {
       const expectedChecks: Array<[string, RegExp]> = [
-        ['/docs', /2C2G/],
-        ['/docs/quickstart', /80%/],
+        ['/docs', /配对电脑离线/],
+        ['/docs/quickstart', /独立提交/],
         ['/docs/cli-edge', /install\.ps1/],
-        ['/docs/feynman-loop', /degraded_no_llm/],
-        ['/docs/local-plugins', /call_local_plugin/],
-        ['/docs/selfhost-byok', /2048/],
+        ['/docs/feynman-loop', /未配置或评分未完成/],
+        ['/docs/local-plugins', /不会启动动态插件/],
+        ['/docs/selfhost-byok', /无需再追加/],
       ];
 
       for (const [route, pattern] of expectedChecks) {
@@ -570,9 +587,15 @@ export function runPublicSiteAndDocsSuite({ test, assert }: TestHarness): void {
       act(() => dispatchKeyDown({ key: 'k', ctrlKey: true }));
       const modal = renderer.root.findByProps({ 'data-testid': 'ib-docs-cmdk-modal' });
       assert.equal(renderer.root.findByProps({ 'data-testid': 'ib-docs-cmdk-hit-0' }).props['aria-selected'], true);
+      const input = renderer.root.findByProps({ 'data-testid': 'ib-docs-cmdk-input' });
+      assert.equal(input.props['aria-activedescendant'], 'doc-option-0');
+      act(() => modal.props.onKeyDown({ key: 'Enter', nativeEvent: { isComposing: true } }));
+      act(() => modal.props.onKeyDown({ key: 'Enter', keyCode: 229 }));
+      assert.ok(renderer.root.findByProps({ 'data-testid': 'ib-docs-cmdk-input' }));
 
       act(() => modal.props.onKeyDown({ key: 'ArrowDown', preventDefault: () => {} }));
       assert.equal(renderer.root.findByProps({ 'data-testid': 'ib-docs-cmdk-hit-1' }).props['aria-selected'], true);
+      assert.equal(input.props['aria-activedescendant'], 'doc-option-1');
 
       act(() => modal.props.onKeyDown({ key: 'ArrowUp', preventDefault: () => {} }));
       assert.equal(renderer.root.findByProps({ 'data-testid': 'ib-docs-cmdk-hit-0' }).props['aria-selected'], true);

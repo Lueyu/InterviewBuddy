@@ -165,6 +165,7 @@ async def test_outbox_replay_survives_writer_process_exit_without_provider(db_se
     import os
     import subprocess
     import sys
+    import sysconfig
     from pathlib import Path
 
     _, _, cfg = await prepared(db_session, test_workspace, monkeypatch)
@@ -182,7 +183,7 @@ async def test_outbox_replay_survives_writer_process_exit_without_provider(db_se
         "save_outbox(Path(data['path']),SimpleNamespace(**data['claim']),data['result']); os._exit(23)")
     env = {key:value for key,value in os.environ.items() if not key.endswith('_API_KEY')}
     env['PYTHONPATH'] = os.pathsep.join([str(Path(__file__).resolve().parents[1]),
-        str(Path(sys.executable).parents[1]/'Lib/site-packages')])
+        sysconfig.get_path('purelib')])
     process = subprocess.run([sys._base_executable,'-c',script,str(fixture)],env=env,
         capture_output=True, timeout=15)
     assert process.returncode == 23

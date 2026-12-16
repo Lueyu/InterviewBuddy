@@ -4,19 +4,32 @@ from __future__ import annotations
 from datetime import date, datetime, timedelta, timezone
 from typing import Any, Literal
 
+from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.ai.rag.knowledge_indexer import delete_knowledge_document_index
 from app.domains.config_control.benchmark_targets import inspect_benchmark_state
 from app.domains.study import note_store
-from app.models import LearningTask, Skill, StudyNote, StudyNoteVersion, StudySession, Workspace
+from app.models import (
+    Exam,
+    KnowledgeDocument,
+    LearningTask,
+    Skill,
+    StudyMessage,
+    StudyNote,
+    StudyNoteJob,
+    StudyNoteVersion,
+    StudySession,
+    Workspace,
+)
 
 _LOCAL_TZ = timezone(timedelta(hours=8))
 
 
 def _ctx_ws(ctx: Any) -> int:
-    return int(getattr(ctx, "workspace_id"))
+    return int(ctx.workspace_id)
 
 
 def _ctx_sid(ctx: Any) -> int | None:
@@ -128,12 +141,18 @@ async def propose_note_op(session: AsyncSession, ctx: Any, params: Any) -> dict[
     origin_sid = _ctx_sid(ctx)
     lineage: list[int] = [origin_sid] if origin_sid else []
     if origin_sid is not None:
+        origin = await session.scalar(
+            select(StudySession.id)
+            .where(StudySession.id == origin_sid, StudySession.workspace_id == ws_id)
+            .with_for_update()
+        )
+        if origin is None:
+            raise HTTPException(404, "未找到笔记所属对话。")
         occupied = await session.scalar(
             select(StudyNote.id).where(StudyNote.workspace_id == ws_id, StudyNote.origin_session_id == origin_sid)
         )
         if occupied is not None:
             origin_sid = None
-    created_anchor_sid: int | None = None
     if origin_sid is None:
         anchor = StudySession(
             workspace_id=ws_id,
@@ -144,7 +163,6 @@ async def propose_note_op(session: AsyncSession, ctx: Any, params: Any) -> dict[
         session.add(anchor)
         await session.flush()
         origin_sid = anchor.id
-        created_anchor_sid = anchor.id
         if not lineage:
             lineage.append(origin_sid)
     note = StudyNote(workspace_id=ws_id, origin_session_id=origin_sid, title=args.title, updated_at=now)
@@ -165,39 +183,50 @@ async def propose_note_op(session: AsyncSession, ctx: Any, params: Any) -> dict[
         "ok": True,
         "summary": f"已保存学习笔记《{note.title}》",
         "target_ref": f"note:{note.id}",
-        "before": {"note_id": note.id, "anchor_session_id": created_anchor_sid},
+        "before": {"note_id": note.id, "version_id": ver.id},
         "after": {"note_id": note.id, "version_id": ver.id, "title": note.title},
         "client_effects": [{"type": "refresh_context"}],
     }
 
 
 async def undo_note_propose(session: AsyncSession, ctx: Any, before: dict[str, Any]) -> dict[str, Any]:
-    nid = before.get("note_id")
-    if nid:
-        row = await session.scalar(select(StudyNote).where(StudyNote.id == int(nid), StudyNote.workspace_id == _ctx_ws(ctx)))
-        if row is not None:
-            await session.delete(row)
-    anchor_sid = before.get("anchor_session_id")
-    if anchor_sid:
-        srow = await session.scalar(select(StudySession).where(StudySession.id == int(anchor_sid), StudySession.workspace_id == _ctx_ws(ctx)))
-        if srow is not None:
-            await session.delete(srow)
+    # Session identifiers are redacted in persisted audits. Derive ownership from the note.
+    ws_id = _ctx_ws(ctx)
+    if type(before.get("note_id")) is not int:
+        raise HTTPException(409, "缺少原笔记记录，无法撤销。")
+    note = await note_store.own_note(session, ws_id, before["note_id"], lock=True)
+    versions = (await session.scalars(
+        select(StudyNoteVersion).where(StudyNoteVersion.note_id == note.id).limit(2).with_for_update()
+    )).all()
+    if (
+        len(versions) != 1 or versions[0].author != "HITL_APPROVED" or versions[0].model != "plugin"
+        or versions[0].id != note.current_version_id or versions[0].cards_generated
+        or before.get("version_id", versions[0].id) != versions[0].id
+        or await session.scalar(select(StudyNoteJob.id).where(StudyNoteJob.note_id == note.id).limit(1))
+    ):
+        raise HTTPException(409, "笔记已有更新或关联学习记录，无法撤销创建。")
+    mirrors = await session.scalars(select(KnowledgeDocument).where(
+        KnowledgeDocument.workspace_id == ws_id, KnowledgeDocument.external_ref_id == str(note.id),
+        KnowledgeDocument.source_kind.in_(("library_note", "study_note")),
+    ).with_for_update())
+    for doc in mirrors.all():
+        await delete_knowledge_document_index(session, doc)
+    anchor = await session.scalar(
+        select(StudySession).where(
+            StudySession.id == note.origin_session_id, StudySession.workspace_id == ws_id,
+            StudySession.hidden_at.is_not(None),
+        ).with_for_update()
+    )
+    await session.delete(note)
     await session.flush()
+    if (
+        anchor and anchor.id != _ctx_sid(ctx)
+        and (anchor.context or {}).get("origin") == "plugin_note_proposal"
+        and not await session.scalar(select(StudyMessage.id).where(StudyMessage.session_id == anchor.id).limit(1))
+    ):
+        await session.delete(anchor)
+        await session.flush()
     return {"ok": True, "client_effects": [{"type": "refresh_context"}]}
-
-
-def _serialize_task(row: LearningTask) -> dict[str, Any]:
-    return {
-        "id": row.id,
-        "title": row.title,
-        "kind": row.kind,
-        "status": row.status,
-        "est_minutes": row.est_minutes,
-        "due_date": row.due_date.isoformat() if row.due_date else None,
-        "why": row.why,
-        "acceptance": row.acceptance,
-        "completed_at": row.completed_at.isoformat() if row.completed_at else None,
-    }
 
 
 async def list_plan_tasks(session: AsyncSession, ctx: Any, filters: dict[str, Any] | None = None, **_kw: Any) -> list[dict[str, Any]]:
@@ -208,7 +237,7 @@ async def list_plan_tasks(session: AsyncSession, ctx: Any, filters: dict[str, An
     if f.get("kind"):
         stmt = stmt.where(LearningTask.kind == str(f["kind"]).upper())
     rows = (await session.scalars(stmt.order_by(LearningTask.id.desc()).limit(50))).all()
-    return [_serialize_task(r) for r in rows]
+    return [r.audit_snapshot() for r in rows]
 
 
 async def get_plan_task(session: AsyncSession, ctx: Any, resource_id: Any) -> dict[str, Any] | None:
@@ -217,7 +246,7 @@ async def get_plan_task(session: AsyncSession, ctx: Any, resource_id: Any) -> di
     except (TypeError, ValueError):
         return None
     row = await session.scalar(select(LearningTask).where(LearningTask.id == tid, LearningTask.workspace_id == _ctx_ws(ctx)))
-    return _serialize_task(row) if row is not None else None
+    return row.audit_snapshot() if row is not None else None
 
 
 async def create_plan_task_op(session: AsyncSession, ctx: Any, params: Any) -> dict[str, Any]:
@@ -245,33 +274,52 @@ async def create_plan_task_op(session: AsyncSession, ctx: Any, params: Any) -> d
         "summary": f"新增学习任务：{row.title}",
         "target_ref": f"plan_task:{row.id}",
         "before": {"op": "create", "task_id": row.id},
-        "after": _serialize_task(row),
+        "after": row.audit_snapshot(),
         "client_effects": [{"type": "refresh_context"}],
     }
 
 
-async def undo_create_plan_task(session: AsyncSession, ctx: Any, before: dict[str, Any]) -> dict[str, Any]:
-    tid = before.get("task_id")
-    if tid:
-        row = await session.scalar(select(LearningTask).where(LearningTask.id == int(tid), LearningTask.workspace_id == _ctx_ws(ctx)))
-        if row is not None:
-            await session.delete(row)
-            await session.flush()
+async def _lock_task(session: AsyncSession, ctx: Any, task_id: int) -> LearningTask | None:
+    return await session.scalar(
+        select(LearningTask)
+        .where(LearningTask.id == task_id, LearningTask.workspace_id == _ctx_ws(ctx))
+        .with_for_update(of=LearningTask).execution_options(populate_existing=True)
+    )
+
+
+async def _unchanged_task(
+    session: AsyncSession, ctx: Any, before: dict[str, Any], expected: dict[str, Any] | None,
+) -> LearningTask:
+    task_id = before.get("task_id")
+    row = await _lock_task(session, ctx, task_id) if type(task_id) is int else None
+    if row is None:
+        raise HTTPException(404, "找不到该学习任务，无法撤销。")
+    if not expected or row.audit_snapshot() != expected:
+        raise HTTPException(409, "任务已有其他更改，请先撤销后续操作或查看最新计划。")
+    return row
+
+
+async def undo_create_plan_task(
+    session: AsyncSession, ctx: Any, before: dict[str, Any], *, expected_after: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    row = await _unchanged_task(session, ctx, before, expected_after)
+    if (
+        await session.scalar(select(LearningTask.id).where(LearningTask.retest_of == row.id).limit(1))
+        or await session.scalar(select(Exam.id).where(Exam.retest_task_id == row.id).limit(1))
+    ):
+        raise HTTPException(409, "该任务已关联复测记录，不能撤销创建。")
+    await session.delete(row)
+    await session.flush()
     return {"ok": True, "client_effects": [{"type": "refresh_context"}]}
 
 
 async def update_plan_task_op(session: AsyncSession, ctx: Any, params: Any) -> dict[str, Any]:
     args = params if isinstance(params, PlanTaskUpdateArgs) else PlanTaskUpdateArgs.model_validate(params)
-    row = await session.scalar(
-        select(LearningTask).where(LearningTask.id == args.task_id, LearningTask.workspace_id == _ctx_ws(ctx)).with_for_update(of=LearningTask)
-    )
+    row = await _lock_task(session, ctx, args.task_id)
     if row is None:
-        raise ValueError(f"学习任务 #{args.task_id} 不存在。")
-    before = {
-        "task_id": row.id, "title": row.title, "kind": row.kind, "est_minutes": row.est_minutes,
-        "why": row.why, "due_date": row.due_date.isoformat() if row.due_date else None,
-        "acceptance": row.acceptance, "status": row.status,
-    }
+        raise ValueError("未找到该学习任务，请刷新计划再试。")
+    before = row.audit_snapshot()
+    before["task_id"] = before.pop("id")
     if args.title is not None:
         row.title = args.title
     if args.kind is not None:
@@ -284,7 +332,7 @@ async def update_plan_task_op(session: AsyncSession, ctx: Any, params: Any) -> d
         row.due_date = date.fromisoformat(args.due_date)
     if args.acceptance is not None:
         row.acceptance = args.acceptance
-    if args.status is not None:
+    if args.status is not None and row.status != args.status:
         row.status = args.status
         row.completed_at = datetime.now(timezone.utc) if args.status == LearningTask.STATUS_DONE else None
     await session.flush()
@@ -293,36 +341,38 @@ async def update_plan_task_op(session: AsyncSession, ctx: Any, params: Any) -> d
         "summary": f"更新学习任务：{row.title}",
         "target_ref": f"plan_task:{row.id}",
         "before": before,
-        "after": _serialize_task(row),
+        "after": row.audit_snapshot(),
         "client_effects": [{"type": "refresh_context"}],
     }
 
 
-async def undo_update_plan_task(session: AsyncSession, ctx: Any, before: dict[str, Any]) -> dict[str, Any]:
-    tid = before.get("task_id")
-    if tid:
-        row = await session.scalar(select(LearningTask).where(LearningTask.id == int(tid), LearningTask.workspace_id == _ctx_ws(ctx)))
-        if row is not None:
-            row.title = before.get("title", row.title)
-            row.kind = before.get("kind", row.kind)
-            row.est_minutes = int(before.get("est_minutes", row.est_minutes))
-            row.why = before.get("why")
-            row.due_date = date.fromisoformat(before["due_date"]) if before.get("due_date") else None
-            row.acceptance = before.get("acceptance")
-            row.status = before.get("status", LearningTask.STATUS_PENDING)
-            if row.status != LearningTask.STATUS_DONE:
-                row.completed_at = None
-            await session.flush()
+async def undo_update_plan_task(
+    session: AsyncSession, ctx: Any, before: dict[str, Any], *, expected_after: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    row = await _unchanged_task(session, ctx, before, expected_after)
+    if (
+        (before.get("status") == LearningTask.STATUS_DONE and "completed_at" not in before)
+        or any(key not in before for key in ("title", "kind", "est_minutes", "why", "due_date", "acceptance", "status"))
+        or any("[REDACTED]" in str(v) for v in before.values())
+    ):
+        raise HTTPException(409, "缺少完整的原任务记录，无法安全撤销。")
+    row.title = before["title"]
+    row.kind = before["kind"]
+    row.est_minutes = before["est_minutes"]
+    row.why = before["why"]
+    row.due_date = date.fromisoformat(before["due_date"]) if before["due_date"] else None
+    row.acceptance = before["acceptance"]
+    row.status = before["status"]
+    row.completed_at = datetime.fromisoformat(before["completed_at"]) if before.get("completed_at") else None
+    await session.flush()
     return {"ok": True, "client_effects": [{"type": "refresh_context"}]}
 
 
 async def complete_plan_task_op(session: AsyncSession, ctx: Any, params: Any) -> dict[str, Any]:
     args = params if isinstance(params, PlanTaskCompleteArgs) else PlanTaskCompleteArgs.model_validate(params)
-    row = await session.scalar(
-        select(LearningTask).where(LearningTask.id == args.task_id, LearningTask.workspace_id == _ctx_ws(ctx)).with_for_update(of=LearningTask)
-    )
+    row = await _lock_task(session, ctx, args.task_id)
     if row is None:
-        raise ValueError(f"学习任务 #{args.task_id} 不存在。")
+        raise ValueError("未找到该学习任务，请刷新计划再试。")
     before = {
         "task_id": row.id,
         "prev_status": row.status,
@@ -336,20 +386,21 @@ async def complete_plan_task_op(session: AsyncSession, ctx: Any, params: Any) ->
         "summary": f"已完成学习任务：{row.title}",
         "target_ref": f"plan_task:{row.id}",
         "before": before,
-        "after": _serialize_task(row),
+        "after": row.audit_snapshot(),
         "client_effects": [{"type": "refresh_context"}],
     }
 
 
-async def undo_complete_plan_task(session: AsyncSession, ctx: Any, before: dict[str, Any]) -> dict[str, Any]:
-    tid = before.get("task_id")
-    if tid:
-        row = await session.scalar(select(LearningTask).where(LearningTask.id == int(tid), LearningTask.workspace_id == _ctx_ws(ctx)))
-        if row is not None:
-            row.status = str(before.get("prev_status") or LearningTask.STATUS_PENDING)
-            prev_ts = before.get("prev_completed_at")
-            row.completed_at = datetime.fromisoformat(prev_ts) if prev_ts else None
-            await session.flush()
+async def undo_complete_plan_task(
+    session: AsyncSession, ctx: Any, before: dict[str, Any], *, expected_after: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    row = await _unchanged_task(session, ctx, before, expected_after)
+    if not before.get("prev_status") or "prev_completed_at" not in before:
+        raise HTTPException(409, "缺少原完成记录，无法安全撤销。")
+    row.status = before["prev_status"]
+    prev_ts = before["prev_completed_at"]
+    row.completed_at = datetime.fromisoformat(prev_ts) if prev_ts else None
+    await session.flush()
     return {"ok": True, "client_effects": [{"type": "refresh_context"}]}
 
 

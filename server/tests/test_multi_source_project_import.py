@@ -317,3 +317,128 @@ async def test_repository_url_server_ingress_never_calls_local_adapter(monkeypat
     with pytest.raises(ValueError,match='DEVICE_REQUIRED'):
         await ephemeral_scanner.scan_external_project_url(url,transport=httpx.MockTransport(forbidden))
     assert calls==[]
+
+
+@pytest.mark.parametrize("split", [True, False])
+def test_single_project_uses_its_title_and_never_assigns_the_target_role(split):
+    from app.domains.project.source_text import extract_projects_from_text
+
+    for prefix in ("", "项目名称：", "## ", "Project: "):
+        dossier, = extract_projects_from_text(
+            f"{prefix}淡竹检索服务\n我负责应用层检索和引用核对，运维由同事负责。",
+            role_hint="架构负责人", split_multiple=split,
+        )
+        assert dossier["name"] == "淡竹检索服务"
+        assert not dossier["profile"]["role"]
+        assert "架构负责人" not in str(dossier["memories"])
+    declared, = extract_projects_from_text("项目：梧桐对账\n角色：后台开发\n我负责索引设计，对账由同事负责。")
+    assert declared["profile"]["role"] == "后台开发"
+    title_only, = extract_projects_from_text("项目名称：梧桐异步对账服务\n我负责对账任务的失败恢复，由同事处理财务核算。")
+    assert "项目名称" not in title_only["summary"]
+    assert not title_only["profile"]["decisions"]
+    assert len(title_only["memories"]) == 1
+    goal, = extract_projects_from_text("项目：梧桐对账\n目标职位：架构师\n我负责索引设计，对账由同事负责。")
+    assert not goal["profile"]["role"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("limit", ["部署由同事负责。", "我未上线。", "非本人", "Not mine."])
+async def test_paste_short_limits_reach_project_evidence_without_inferring_ownership(
+    db_session, test_workspace, limit,
+):
+    from app.domains.project.import_persistence import upsert_scanned_project_and_memories
+    from app.domains.project.memory import active_project_memories
+    from app.domains.project.source_text import extract_projects_from_text
+    from app.domains.study.project_evidence import collect_project_evidence
+
+    text = (
+        "淡竹检索流程\n我负责应用层的检索和证据核对。把资料按章节切成小段，先用关键词和向量并行检索，再按排名融合并交给重排模型。\n"
+        "我用试验数据核对租户边界。" + limit
+    )
+    dossier, = extract_projects_from_text(text, role_hint="部署负责人")
+    project, _ = await upsert_scanned_project_and_memories(
+        db_session, test_workspace, dossier, kind=dossier["provider"], commit=False,
+    )
+    sources = await collect_project_evidence(db_session, test_workspace.id, [], project.id, "部署由谁负责？")
+    profile, = [x for x in sources if x["kind"] == "project_profile"]
+    assert profile["provenance"] == "user_statement"
+    assert limit in profile["text"] and "检索和证据核对" in profile["text"]
+    assert "部署负责人" not in profile["text"] and "内存扫描生成" not in profile["text"]
+    assert not dossier["profile"]["responsibilities"]
+    assert not project.meta["raw_file_persisted"] and "raw_excerpt" not in project.meta
+    memories = await active_project_memories(db_session, test_workspace.id, project.id)
+    assert any(limit in memory.content for memory in memories)
+
+
+def test_paste_short_segments_respect_project_boundaries_and_keep_non_text_noise_filter():
+    from app.domains.project.ephemeral_scanner import _distill_dossier
+    from app.domains.project.source_text import extract_projects_from_text
+
+    first, second = extract_projects_from_text(
+        "项目名称：青色账本\n我维护记录校验和历史差异核对。\n未上线。\n验证样本均为独立生成的测试数据。\n"
+        "项目名称：紫色账本\n我负责核销前后的记录比对。\n已上线。\n" + "其余事项由当班维护组负责。" * 55
+    )
+    assert "未上线。" in first["summary"] and "已上线。" not in first["summary"]
+    assert "已上线。" in second["summary"] and "未上线。" not in second["summary"]
+    assert len(second["summary"]) <= 360 and len(second["key_highlights"]) <= 5
+    scanned = _distill_dossier(
+        name="sample", text="短标题。\nREADME\n这是扫描器已有的长句摘录。", file_tree=[],
+        source_kind="ephemeral_upload", file_kind="zip",
+    )
+    assert scanned["summary"] == "这是扫描器已有的长句摘录。"
+
+
+@pytest.mark.asyncio
+async def test_paste_separates_same_title_and_memory_slots_but_repeating_is_idempotent(db_session, test_workspace):
+    from app.domains.project.import_persistence import upsert_scanned_project_and_memories
+    from app.domains.project.memory import active_project_memories
+    from app.domains.project.source_text import extract_projects_from_text
+
+    async def paste(text):
+        dossier, = extract_projects_from_text(text)
+        return await upsert_scanned_project_and_memories(
+            db_session, test_workspace, dossier, kind=dossier["provider"], commit=False,
+        )
+
+    one = "项目名称：Echo 服务\n我负责调用链追溯和索引管理，核对引用来源并修复回归。"
+    two = "项目名称：Echo 服务\n由我负责异步核账和入库校验，并记录脱敏后的流水摘要。"
+    first, _ = await paste(one)
+    second, _ = await paste(two)
+    assert first.id != second.id
+    original = await active_project_memories(db_session, test_workspace.id, first.id)
+    assert original and all("异步核账" not in entry.content for entry in original)
+    latest = await active_project_memories(db_session, test_workspace.id, second.id)
+    assert latest and any("异步核账" in entry.content for entry in latest)
+    assert {m.slot_key for m in original}.isdisjoint(m.slot_key for m in latest)
+    repeated, changed = await paste(one.replace("\n", "\r\n"))
+    assert repeated.id == first.id
+    assert not changed
+    assert "调用链追溯" in first.meta["description"]
+    assert "异步核账" in second.meta["description"]
+    assert len(await active_project_memories(db_session, test_workspace.id, first.id)) == len(original)
+
+
+@pytest.mark.asyncio
+async def test_undo_text_paste_archives_only_new_projects_and_retires_related_memories(db_session, test_workspace):
+    from types import SimpleNamespace
+    from app.domains.project.memory import active_project_memories
+    from app.domains.project.plugin import import_text_op, undo_import_project
+    from app.models import Project
+
+    ctx = SimpleNamespace(workspace_id=test_workspace.id)
+    params = {"pasted_text": "项目名称：月桂队列\n我负责服务端入队和去重，队列溢出有告警。"}
+    original = await import_text_op(db_session, ctx, params)
+    pid = original["project_id"]
+    again = await import_text_op(db_session, ctx, params)
+    assert again["project_id"] == pid
+    assert original["undo_supported"] and not again["undo_supported"]
+    assert not again["before"]["project_ids"]
+    await undo_import_project(db_session, ctx, again["before"])
+    assert (await db_session.get(Project, pid)).archived_at is None
+    assert await active_project_memories(db_session, test_workspace.id, pid)
+    await undo_import_project(db_session, ctx, original["before"])
+    assert (await db_session.get(Project, pid)).archived_at is not None
+    assert not await active_project_memories(db_session, test_workspace.id, pid)
+    restored = await import_text_op(db_session, ctx, params)
+    assert restored["project_id"] != pid
+    assert await active_project_memories(db_session, test_workspace.id, restored["project_id"])

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { ArrowLeftRight, Check, Mic, ShieldCheck, Sparkles, Square, ThumbsDown, ThumbsUp } from "lucide-react";
 import { api } from "../../api/client";
 import { DegradedNoLlmBanner } from "../kit/EditorialProvenance";
@@ -44,372 +44,307 @@ interface QuickNoteDraft {
   duration_seconds: number;
 }
 
+interface DebriefResponse {
+  ok?: boolean;
+  message?: string;
+  debrief_id?: number;
+  turns?: DebriefTurn[];
+  audit_items?: DebriefAuditItem[];
+  generation_mode?: string | null;
+  degraded?: boolean | null;
+  degraded_reason?: string | null;
+  tool_proposal?: ToolProposalBlock;
+}
+
 export function DebriefPanel({ sessionId, english = false, onCommitted }: DebriefPanelProps) {
   const label = (zh: string, en: string) => (english ? en : zh);
-
-  const [entryMode, setEntryMode] = useState<"transcript" | "quick_notes">("transcript");
-  const [rawTranscript, setRawTranscript] = useState<string>("");
+  const [voice, setVoice] = useState(false);
+  const [rawTranscript, setRawTranscript] = useState("");
   const [quickNotes, setQuickNotes] = useState<QuickNoteDraft[]>([]);
-  const [company, setCompany] = useState<string>("");
-  const [role, setRole] = useState<string>("");
-  const [roundLabel, setRoundLabel] = useState<string>("");
+  const [company, setCompany] = useState("");
+  const [role, setRole] = useState("");
+  const [roundLabel, setRoundLabel] = useState("");
 
   const [debriefId, setDebriefId] = useState<number | null>(null);
   const [turns, setTurns] = useState<DebriefTurn[]>([]);
-  const [auditItems, setAuditItems] = useState<DebriefAuditItem[]>([]);
+  const [audit, setAudit] = useState<DebriefResponse | null>(null);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
-  const [commitProposal, setCommitProposal] = useState<ToolProposalBlock | null>(null);
-  const [auditProvenance, setAuditProvenance] = useState<{
-    generation_mode?: string | null;
-    degraded?: boolean | null;
-    degraded_reason?: string | null;
-  }>({});
-  const [busy, setBusy] = useState<boolean>(false);
-  const [errorMsg, setErrorMsg] = useState<string>("");
+  const [proposal, setProposal] = useState<ToolProposalBlock | null>(null);
+  const [pending, setPending] = useState("");
+  const [error, setError] = useState("");
+  const busy = Boolean(pending);
+  const entry = !turns.length;
+  const heading = useRef<HTMLHeadingElement>(null);
+  const receipt = useRef<HTMLDivElement>(null);
+  const alert = useRef<HTMLParagraphElement>(null);
+  const stage = entry ? "entry" : audit ? "result" : "check";
+  const previousStage = useRef(stage);
+  const meta = { company: company.trim(), role: role.trim(), round_label: roundLabel.trim() };
+
+  useLayoutEffect(() => {
+    if (previousStage.current !== stage) {
+      previousStage.current = stage;
+      heading.current?.focus({ preventScroll: true });
+      heading.current?.closest(".cp-debrief-panel")?.scrollTo({ top: 0 });
+    }
+  }, [stage]);
+  useLayoutEffect(() => {
+    if (error) alert.current?.focus();
+    else if (proposal) receipt.current?.focus();
+  }, [error, proposal]);
 
   const recorder = useVoiceRecorder({
     maxSeconds: 180,
     english,
     onTranscript: (text) => {
       if (!text.trim() || quickNotes.length >= 3) return;
-      setQuickNotes((prev) => [
-        ...prev,
-        { text: text.trim(), duration_seconds: Math.min(180, Math.max(5, recorder.elapsedSeconds || 30)) },
-      ]);
+      const duration_seconds = Math.min(180, Math.max(1, recorder.elapsedSeconds));
+      setQuickNotes((prev) => [...prev, { text: text.trim(), duration_seconds }]);
     },
   });
+  const recording = recorder.phase === "recording";
+  const voiceActive = recorder.phase !== "idle" && recorder.phase !== "error";
 
-  async function importTranscript(rawText: string) {
-    setBusy(true);
-    setErrorMsg("");
+  function resetResult() {
+    setAudit(null);
+    setSelectedIds([]);
+    setProposal(null);
+    setError("");
+  }
+
+  async function perform(action: string, body: Record<string, unknown>, apply: (result: DebriefResponse) => void) {
+    if (busy) return;
+    setPending(action);
+    setError("");
     try {
-      const res = (await api.post("/debrief/import", {
-        session_id: sessionId ?? null,
-        entry_type: "transcript",
-        transcript: rawText,
-        company,
-        role,
-        round_label: roundLabel,
-      })) as { ok?: boolean; error_code?: string; message?: string; debrief_id?: number; turns?: DebriefTurn[] };
-      if (res.ok === false) {
-        setErrorMsg(res.message || label("导入失败", "Import failed"));
-        return;
-      }
-      if (res.debrief_id) setDebriefId(res.debrief_id);
-      setTurns(res.turns ?? []);
-      setAuditItems([]);
-      setCommitProposal(null);
+      const path = action === "import" ? "/debrief/import" : `/debrief/${debriefId}/${action}`;
+      const result = await api.post<DebriefResponse>(path, body);
+      if (result?.ok === false) throw new Error(result.message);
+      apply(result);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : label("导入失败，请稍后重试", "Import failed, please retry"));
+      setError((err instanceof Error && err.message) || label("操作未完成，请重试。", "Could not finish. Try again."));
     } finally {
-      setBusy(false);
+      setPending("");
     }
   }
 
-  async function importQuickNotes() {
-    if (!quickNotes.length) return;
-    setBusy(true);
-    setErrorMsg("");
-    try {
-      const res = (await api.post("/debrief/import", {
-        session_id: sessionId ?? null,
-        entry_type: "quick_notes",
-        quick_notes: quickNotes,
-        company,
-        role,
-        round_label: roundLabel,
-      })) as { ok?: boolean; error_code?: string; message?: string; debrief_id?: number; turns?: DebriefTurn[] };
-      if (res.ok === false) {
-        setErrorMsg(res.message || label("速记导入失败", "Quick-note import failed"));
-        return;
-      }
-      if (res.debrief_id) setDebriefId(res.debrief_id);
-      setTurns(res.turns ?? []);
-      setAuditItems([]);
-      setCommitProposal(null);
-    } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : label("速记导入失败，请稍后重试", "Quick-note import failed, please retry"));
-    } finally {
-      setBusy(false);
-    }
+  function showTurns(result: DebriefResponse) {
+    if (!result.turns?.length || !result.debrief_id) throw new Error(label("没有解析出对话，请检查文本。", "No turns found. Check the text."));
+    setDebriefId(result.debrief_id);
+    setTurns(result.turns);
+    resetResult();
   }
 
-  async function handleSwapSpeakers() {
-    if (!debriefId) return;
-    setBusy(true);
-    setErrorMsg("");
-    try {
-      const res = (await api.post(`/debrief/${debriefId}/swap-speakers`, {})) as { turns?: DebriefTurn[] };
-      setTurns(res.turns ?? []);
-      setAuditItems([]);
-    } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : label("切换角色失败，请重试", "Swap speakers failed, please retry"));
-    } finally {
-      setBusy(false);
-    }
+  function submit() {
+    const content = voice ? { entry_type: "quick_notes", quick_notes: quickNotes }
+      : { entry_type: "transcript", transcript: rawTranscript.trim() };
+    return perform("import", { session_id: debriefId ?? sessionId ?? null, ...meta, ...content }, showTurns);
   }
 
-  async function handleRunAudit() {
-    if (!debriefId) return;
-    setBusy(true);
-    setErrorMsg("");
-    try {
-      const res = (await api.post(`/debrief/${debriefId}/audit`, {})) as {
-        audit_items?: DebriefAuditItem[];
-        generation_mode?: string | null;
-        degraded?: boolean | null;
-        degraded_reason?: string | null;
-      };
-      const list = res.audit_items ?? [];
-      setAuditItems(list);
-      setSelectedIds(list.filter((it) => it.color != null).map((it) => it.id));
-      setAuditProvenance({
-        generation_mode: res.generation_mode,
-        degraded: res.degraded,
-        degraded_reason: res.degraded_reason,
+  function runAudit() {
+    resetResult();
+    return perform("audit", {}, (result) => {
+      if (!result.audit_items?.length) throw new Error(label("没有可复盘的问答，请检查原文。", "No questions found. Check the transcript."));
+      setAudit(result);
+      if (!result.degraded) setSelectedIds(result.audit_items.filter((it) => it.color).map((it) => it.id));
+    });
+  }
+
+  function vote(id: string, rating: "accurate" | "inaccurate") {
+    return perform("feedback", { item_id: id, rating }, (result) => {
+      if (!result.ok) throw new Error(label("反馈尚未确认，请重试。", "Feedback not confirmed. Try again."));
+      setAudit((prev) => prev && {
+        ...prev, audit_items: prev.audit_items?.map((it) => it.id === id ? { ...it, feedback: rating } : it),
       });
-    } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : label("三色审计失败，请检查模型配置后重试", "Audit failed, check model settings and retry"));
-    } finally {
-      setBusy(false);
-    }
+    });
   }
 
-  async function handleFeedback(itemId: string, rating: "accurate" | "inaccurate") {
-    if (!debriefId) return;
-    setErrorMsg("");
-    try {
-      await api.post(`/debrief/${debriefId}/feedback`, { item_id: itemId, rating });
-      setAuditItems((prev) => prev.map((it) => (it.id === itemId ? { ...it, feedback: rating } : it)));
-    } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : label("提交反馈失败，请重试", "Feedback submission failed"));
-    }
+  function requestCommit() {
+    if (!selectedIds.length) return;
+    return perform("commit", { selected_item_ids: selectedIds, ...meta }, (result) => {
+      const card = result.tool_proposal ?? (result as ToolProposalBlock);
+      if (!card?.invocation_id) throw new Error(label("尚未生成确认卡，请重试。", "No confirmation received. Try again."));
+      setProposal(card);
+    });
   }
 
-  async function handleCommitBatch() {
-    if (!debriefId || !selectedIds.length) return;
-    setBusy(true);
-    setErrorMsg("");
-    try {
-      const res = (await api.post(`/debrief/${debriefId}/commit`, {
-        selected_item_ids: selectedIds,
-        company,
-        role,
-        round_label: roundLabel,
-      })) as ToolProposalBlock & { tool_proposal?: ToolProposalBlock; ok?: boolean; message?: string };
-      if (res.ok === false) { setErrorMsg(res.message || label("请先完成模型审计", "Run the model audit first")); return; }
-      setCommitProposal(res.tool_proposal ?? res);
-    } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : label("生成入库提案失败，请重试", "Commit proposal failed, please retry"));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  const colorBadge = (color: DebriefAuditItem["color"]) =>
-    color == null ? label("尚未审计", "Not assessed") : color === "green"
-      ? label("扎实掌握", "Solid")
-      : color === "yellow"
-        ? label("Missed Flex（有证据未讲）", "Missed Flex")
-        : label("卡壳 / 风险点", "Blindspot / Risk");
+  const colors = {
+    green: label("回答扎实", "Solid answer"),
+    yellow: label("有证据待补充", "Evidence to include"),
+    red: label("需要补强", "Needs practice"),
+  };
+  const title = entry ? label("还原面试现场", "Recall the interview")
+    : audit ? label("逐题复盘", "Review each answer") : label("核对问答", "Check the transcript");
+  const reviewed = audit?.generation_mode === "llm" && !audit.degraded;
+  const done = proposal?.status === "EXECUTED";
 
   return (
-    <section className="cp-debrief-panel" data-testid="debrief-panel">
-      <div className="cp-debrief-panel__notice" data-testid="debrief-compliance-banner" role="note">
-        <ShieldCheck size={16} aria-hidden="true" />
-        <span>
-          {label(
-            "合规提示：录音须符合当地法律与面试方要求；本面板支持粘贴转写文本或 ≤3 分钟语音速记（零原始长音频留存）。",
-            "Compliance: Audio capture must follow local laws and consent; zero raw long audio is stored on server.",
-          )}
-        </span>
-      </div>
-
-      <div className="cp-debrief-panel__meta-row">
-        <input
-          type="text"
-          placeholder={label("目标公司（可选）", "Company")}
-          value={company}
-          onChange={(e) => setCompany(e.target.value)}
-        />
-        <input
-          type="text"
-          placeholder={label("面试岗位", "Role")}
-          value={role}
-          onChange={(e) => setRole(e.target.value)}
-        />
-        <input
-          type="text"
-          placeholder={label("轮次（一面 / Case面）", "Round")}
-          value={roundLabel}
-          onChange={(e) => setRoundLabel(e.target.value)}
-        />
-      </div>
-
-      <div className="cp-debrief-panel__tabs">
-        <button
-          type="button"
-          className={entryMode === "transcript" ? "is-active" : ""}
-          onClick={() => setEntryMode("transcript")}
-        >
-          {label("方式 1：粘贴面试转写", "Option 1: Paste transcript")}
-        </button>
-        <button
-          type="button"
-          className={entryMode === "quick_notes" ? "is-active" : ""}
-          onClick={() => setEntryMode("quick_notes")}
-        >
-          {label("方式 2：会后语音速记（≤3 分钟）", "Option 2: Voice quick-note (<=3m)")}
-        </button>
-      </div>
-
-      {entryMode === "transcript" ? (
-        <div className="cp-debrief-panel__entry">
-          <textarea
-            rows={5}
-            data-testid="debrief-transcript-input"
-            placeholder={label("粘贴面试逐字稿或面经问答，直接解析入档…", "Paste interview transcript...")}
-            value={rawTranscript}
-            onChange={(e) => setRawTranscript(e.target.value)}
-          />
-          <button
-            type="button"
-            data-testid="debrief-import-transcript-btn"
-            disabled={!rawTranscript.trim() || busy}
-            onClick={() => void importTranscript(rawTranscript.trim())}
-          >
-            <Check size={14} aria-hidden="true" />
-            <span>{label("直接导入转写", "Import transcript")}</span>
+    <section className="cp-debrief-panel" data-testid="debrief-panel" aria-busy={busy}>
+      <div className="cp-debrief-panel__title">
+        <h2 ref={heading} tabIndex={-1}>{title}</h2>
+        {reviewed && <span>{label("模型已复盘", "Model reviewed")}</span>}
+        {audit?.degraded && <span>{label("尚未审计", "Not assessed")}</span>}
+        {!entry && !audit && (
+          <button type="button" disabled={busy} onClick={() => { resetResult(); setTurns([]); }}>
+            {label("修改内容", "Edit")}
           </button>
-        </div>
-      ) : (
-        <div className="cp-debrief-panel__entry">
-          <button
-            type="button"
-            data-testid="debrief-quick-note-mic-btn"
-            disabled={quickNotes.length >= 3 || busy}
-            onClick={() => (recorder.phase === "recording" ? recorder.stopAndTranscribe() : void recorder.startRecording())}
-          >
-            {recorder.phase === "recording" ? <Square size={14} /> : <Mic size={14} />}
-            <span>
-              {recorder.phase === "recording"
-                ? label("停止并转写速记", "Stop quick-note")
-                : label(`录制语音速记 (${quickNotes.length}/3 · ≤180s)`, `Record quick-note (${quickNotes.length}/3)`)}
-            </span>
-          </button>
-          {quickNotes.map((n, idx) => (
-            <p key={idx}>#{idx + 1} ({n.duration_seconds}s): {n.text}</p>
-          ))}
-          <button
-            type="button"
-            data-testid="debrief-import-quick-notes-btn"
-            disabled={!quickNotes.length || busy}
-            onClick={importQuickNotes}
-          >
-            <span>{label("导入语音速记", "Import quick-notes")}</span>
-          </button>
-        </div>
-      )}
-
-      {errorMsg && <p role="alert">{errorMsg}</p>}
-
-      {debriefId != null && (
-        <div className="cp-debrief-panel__workflow">
-          <div className="cp-debrief-panel__actions">
-            <button type="button" data-testid="debrief-swap-speakers-btn" disabled={busy} onClick={handleSwapSpeakers}>
-              <ArrowLeftRight size={14} aria-hidden="true" />
-              <span>{label("反转面试官/我身份", "Swap speakers")}</span>
+        )}
+      </div>
+      {entry ? (
+        <>
+          <div className="cp-debrief-panel__tabs" role="group" aria-label={label("录入方式", "Input method")}>
+            <button type="button" aria-pressed={!voice} className={!voice ? "is-active" : ""} disabled={busy || voiceActive}
+              onClick={() => { setVoice(false); recorder.clearFeedback(); setError(""); }}>
+              {label("粘贴转写", "Transcript")}
             </button>
-            <button type="button" data-testid="debrief-run-audit-btn" disabled={busy} onClick={handleRunAudit}>
-              <Sparkles size={14} aria-hidden="true" />
-              <span>{label("三色证据交叉审计", "Run 3-color audit")}</span>
+            <button type="button" aria-pressed={voice} className={voice ? "is-active" : ""} disabled={busy}
+              onClick={() => { setVoice(true); setError(""); }}>
+              {label("语音速记", "Voice notes")}
             </button>
           </div>
-
-          {turns.length > 0 && (
-            <ul className="cp-debrief-panel__turns">
-              {turns.map((t) => (
-                <li key={t.turn_index}>
-                  <strong>{t.speaker === "interviewer" ? label("面试官", "Interviewer") : label("我", "Candidate")}：</strong>
-                  <span>{t.text}</span>
-                </li>
-              ))}
-            </ul>
-          )}
-
-          {auditItems.length > 0 && (
-            <div className="cp-debrief-panel__audit-list">
-              <DegradedNoLlmBanner
-                generationMode={auditProvenance.generation_mode}
-                degraded={auditProvenance.degraded}
-                degradedReason={auditProvenance.degraded_reason}
-                testId="debrief-degraded-banner"
-              />
-              {auditItems.map((item) => (
-                <article key={item.id} data-testid={`debrief-audit-item-${item.id}`} data-color={item.color}>
-                  <header>
-                    <input
-                      type="checkbox"
-                      disabled={item.color == null}
-                      checked={selectedIds.includes(item.id)}
-                      onChange={(e) =>
-                        setSelectedIds((prev) =>
-                          e.target.checked ? [...prev, item.id] : prev.filter((id) => id !== item.id),
-                        )
-                      }
-                    />
-                    <span>{colorBadge(item.color)}</span>
-                    <strong>{item.question}</strong>
-                  </header>
-                  <p>{item.reason}</p>
-                  {item.evidence_links.length > 0 && (
-                    <ul>
-                      {item.evidence_links.map((lnk, li) => (
-                        <li key={li}>{lnk.kind === "memory" ? label("历史记录", "Recorded memory") : label("项目卡摘要", "Project card summary")} · {lnk.title}: {lnk.excerpt}</li>
-                      ))}
-                    </ul>
-                  )}
-                  {item.script_90s && <p><strong>{label("答题建议（需本人核对归因与指标）", "Suggested answer (verify ownership and metrics)")}: </strong>{item.script_90s}</p>}
-                  <div>
-                    <button
-                      type="button"
-                      data-testid={`debrief-feedback-accurate-${item.id}`}
-                      onClick={() => handleFeedback(item.id, "accurate")}
-                    >
-                      <ThumbsUp size={13} aria-hidden="true" />
-                      <span>{label("准", "Accurate")}</span>
-                    </button>
-                    <button
-                      type="button"
-                      data-testid={`debrief-feedback-inaccurate-${item.id}`}
-                      onClick={() => handleFeedback(item.id, "inaccurate")}
-                    >
-                      <ThumbsDown size={13} aria-hidden="true" />
-                      <span>{label("不准", "Inaccurate")}</span>
-                    </button>
-                  </div>
-                </article>
-              ))}
-
-              <button
-                type="button"
-                data-testid="debrief-commit-btn"
-                disabled={!selectedIds.length || busy}
-                onClick={handleCommitBatch}
-              >
-                <Check size={14} aria-hidden="true" />
-                <span>{label("批量入库真题与排入 RETEST", "Batch commit to bank & RETEST")}</span>
+          <div className="cp-debrief-panel__meta-row">
+            <label>{label("公司", "Company")}<input type="text" maxLength={120} value={company} disabled={busy}
+              placeholder={label("选填", "Optional")} onChange={(e) => setCompany(e.target.value)} /></label>
+            <label>{label("岗位", "Role")}<input type="text" maxLength={120} value={role} disabled={busy}
+              placeholder={label("选填", "Optional")} onChange={(e) => setRole(e.target.value)} /></label>
+            <label>{label("轮次", "Round")}<input type="text" maxLength={80} value={roundLabel} disabled={busy}
+              placeholder={label("选填", "Optional")} onChange={(e) => setRoundLabel(e.target.value)} /></label>
+          </div>
+          {voice ? (
+            <>
+              <button type="button" data-testid="debrief-quick-note-mic-btn"
+                disabled={quickNotes.length >= 3 || busy || (voiceActive && !recording)}
+                onClick={() => recording ? recorder.stopAndTranscribe() : void recorder.startRecording()}>
+                {recording ? <Square size={14} aria-hidden="true" /> : <Mic size={16} aria-hidden="true" />}
+                {recording ? label(`停止并转写 · ${recorder.elapsedSeconds} 秒`, `Stop · ${recorder.elapsedSeconds}s`)
+                  : recorder.phase === "transcribing" ? label("正在转写…", "Transcribing…")
+                    : voiceActive ? label("等待麦克风…", "Waiting for microphone…")
+                      : label(`录制速记 · ${quickNotes.length}/3`, `Record · ${quickNotes.length}/3`)}
               </button>
+              {recorder.error && <p role="alert">{recorder.error}</p>}
+              {quickNotes.map((n, i) => <p key={i}>{i + 1}. {n.text}</p>)}
+            </>
+          ) : (
+            <textarea rows={4} maxLength={60000} data-testid="debrief-transcript-input" disabled={busy}
+              aria-label={label("面试转写", "Interview transcript")}
+              placeholder={label("每次发言占一行，标注「面试官」和「我」", "One turn per line. Label speakers Interviewer and Candidate.")}
+              value={rawTranscript} onChange={(e) => setRawTranscript(e.target.value)} />
+          )}
+          <div className="cp-debrief-panel__notice" data-testid="debrief-compliance-banner" role="note">
+            <ShieldCheck size={15} aria-hidden="true" />
+            <span>{voice
+              ? label("每条最多 3 分钟。录音请遵守当地法律和面试方要求，复盘只保存转写。", "Up to 3 min each. Follow local laws and consent rules. Only text is saved in the review.")
+              : label("请先移除敏感信息。录音须遵守当地法律和面试方要求。", "Remove sensitive details and follow local recording and consent rules.")}
+            </span>
+          </div>
+          <button type="button" className="cp-debrief-main" data-testid={voice ? "debrief-import-quick-notes-btn" : "debrief-import-transcript-btn"}
+            disabled={busy || voiceActive || (voice ? !quickNotes.length : !rawTranscript.trim())} onClick={submit}>
+            {busy ? label("正在导入…", "Importing…") : label("导入并核对", "Import and check")}
+          </button>
+        </>
+      ) : (
+        <>
+          {!audit && (
+            <>
+              {Object.values(meta).some(Boolean) && <p>{Object.values(meta).filter(Boolean).join(" · ")}</p>}
+              <ol className="cp-debrief-panel__turns">
+                {turns.map((t) => (
+                  <li key={t.turn_index}>
+                    <strong>{t.speaker === "interviewer" ? label("面试官", "Interviewer") : label("我", "Me")}</strong>
+                    {t.text}
+                  </li>
+                ))}
+              </ol>
+            </>
+          )}
+          {audit && (
+            <>
+              <DegradedNoLlmBanner generationMode={audit.generation_mode} degraded={audit.degraded}
+                degradedReason={audit.degraded_reason} testId="debrief-degraded-banner" />
+              <div className="cp-debrief-panel__audit-list">
+                {audit.audit_items?.map((item) => {
+                  const editable = Boolean(item.color) && !audit.degraded;
+                  return (
+                    <article key={item.id} data-testid={`debrief-audit-item-${item.id}`} data-color={item.color}>
+                      <label>
+                        {editable && <input type="checkbox" disabled={busy} checked={selectedIds.includes(item.id)}
+                          aria-label={label(`选择题目「${item.question}」`, `Select “${item.question}”`)}
+                          onChange={(e) => {
+                            const checked = e.target.checked;
+                            setProposal(null);
+                            setError("");
+                            setSelectedIds((prev) => checked ? [...prev, item.id] : prev.filter((id) => id !== item.id));
+                          }} />}
+                        <strong>{item.question}</strong>
+                      </label>
+                      {item.answer && <p className="cp-debrief-panel__answer">{label("我的回答", "My answer")} · {item.answer}</p>}
+                      {item.color && editable && <p><b>{colors[item.color]}</b> {item.reason}</p>}
+                      {item.evidence_links?.map((link) => (
+                        <p key={link.ref}>
+                          {link.kind === "memory" ? label("历史记录", "Memory") : link.title || label("项目摘要", "Project")} · {link.excerpt}
+                        </p>
+                      ))}
+                      {editable && item.script_90s && (
+                        <p><strong>{label("答题建议（请核对个人贡献与指标）", "Suggested answer (check ownership and numbers)")}</strong> {item.script_90s}</p>
+                      )}
+                      {editable && (
+                        <div className="cp-debrief-panel__votes">
+                          <button type="button" data-testid={`debrief-feedback-accurate-${item.id}`}
+                            disabled={busy} aria-pressed={item.feedback === "accurate"} onClick={() => vote(item.id, "accurate")}>
+                            <ThumbsUp size={14} aria-hidden="true" />{label("准", "Accurate")}
+                          </button>
+                          <button type="button" data-testid={`debrief-feedback-inaccurate-${item.id}`}
+                            disabled={busy} aria-pressed={item.feedback === "inaccurate"} onClick={() => vote(item.id, "inaccurate")}>
+                            <ThumbsDown size={14} aria-hidden="true" />{label("不准", "Inaccurate")}
+                          </button>
+                        </div>
+                      )}
+                    </article>
+                  );
+                })}
+              </div>
+            </>
+          )}
+          {!proposal && (
+            <div className="cp-debrief-panel__actions">
+              {audit ? (
+                <>
+                  <button type="button" disabled={busy} onClick={resetResult}>{label("返回核对", "Review text")}</button>
+                  <button type="button" data-testid="debrief-commit-btn" className="cp-debrief-main"
+                    disabled={!selectedIds.length || busy} onClick={requestCommit}>
+                    <Check size={15} aria-hidden="true" />
+                    {label(`确认选题 · ${selectedIds.length}`, `Review · ${selectedIds.length}`)}
+                  </button>
+                </>
+              ) : (
+                <>
+                  {!voice && (
+                    <button type="button" data-testid="debrief-swap-speakers-btn" disabled={busy}
+                      onClick={() => perform("swap-speakers", {}, showTurns)}>
+                      <ArrowLeftRight size={16} aria-hidden="true" />{label("交换身份", "Swap roles")}
+                    </button>
+                  )}
+                  <button type="button" className="cp-debrief-main" data-testid="debrief-run-audit-btn" disabled={busy}
+                    onClick={runAudit}>
+                    <Sparkles size={15} aria-hidden="true" />
+                    {pending === "audit" ? label("正在复盘…", "Reviewing…") : label("开始复盘", "Run review")}
+                  </button>
+                </>
+              )}
             </div>
           )}
-
-          {commitProposal && (
-            <div data-testid="debrief-policy-card">
-              <PolicyDecisionCard proposal={commitProposal} onMutated={onCommitted} />
+          {proposal && (
+            <div ref={receipt} tabIndex={-1} data-testid="debrief-policy-card">
+              <PolicyDecisionCard key={proposal.invocation_id} proposal={proposal} onUpdated={setProposal} onMutated={onCommitted} />
+              {done && <p role="status">{label("题目已保存，可在个人题库查看。", "Saved in your question bank.")}</p>}
+              {proposal.status === "REJECTED" && (
+                <button type="button" onClick={resetResult}>{label("返回核对", "Review text")}</button>
+              )}
             </div>
           )}
-        </div>
+        </>
       )}
+      {error && <p ref={alert} tabIndex={-1} role="alert">{error}</p>}
     </section>
   );
 }

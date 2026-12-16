@@ -102,6 +102,8 @@ test("VoiceBattleReportView renders evaluated battle report, Agent sync receipt,
     assert.match(fullText, /90 秒高分改口示范/);
 
     const coachBtn = view.root.findByProps({ "data-testid": "voice-report-open-coach-btn" });
+    const drill = view.root.findAllByProps({ className: "vp-inline-coach-btn" })[0];
+    assert.ok(drill.props["aria-label"].includes(report.coaching_plan[0].title));
     assert.match(coachBtn.props.to, /^\/chat\?report=88&prompt=/);
   } finally {
     if (view) await act(async () => view.unmount());
@@ -150,3 +152,31 @@ test("VoiceBattleReportView renders honest degraded fallback with regenerate but
     if (view) await act(async () => view.unmount());
   }
 });
+
+for (const [reason, message] of [
+  ["invalid_output", /报告格式/],
+  ["invalid_evidence", /作答原文/],
+  ["truncated", /截断/],
+  ["upstream", /暂时不可用/],
+  ["denied", /访问/],
+]) {
+  test("Explain the report failure after a completed practice session " + reason, async () => {
+    let view;
+    try {
+      await act(async () => {
+        view = create(h(VoiceBattleReportView, {
+          report: { generation_mode: "degraded_no_llm", degraded_reason: reason, valid_answer_count: 1 },
+          english: false,
+          onRegenerate: () => {},
+        }));
+      });
+      const content = textOf(view.toJSON());
+      assert.match(content, message);
+      assert.match(content, /未评分/);
+      assert.match(content, /重新生成/);
+      assert.doesNotMatch(content, /已同步|未配置评估模型密钥|0 tokens/);
+    } finally {
+      if (view) await act(async () => view.unmount());
+    }
+  });
+}

@@ -1,34 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ApiError, fetchAudioCapabilities, getWorkspace, synthesizeSpeechAudio } from "../../api/client";
-
-let lastProbedFetch: unknown = null;
-const serverTtsCapCache = new Map<string, Promise<boolean>>();
-
-function probeServerTtsAvailable(): Promise<boolean> {
-  const ws = getWorkspace();
-  if (lastProbedFetch !== globalThis.fetch) {
-    serverTtsCapCache.clear();
-    lastProbedFetch = globalThis.fetch;
-  }
-  const existing = serverTtsCapCache.get(ws);
-  if (existing) return existing;
-  const probe = fetchAudioCapabilities()
-    .then((cap) => {
-      if (cap && typeof cap.tts_configured === "boolean") {
-        return cap.tts_configured;
-      }
-      return true;
-    })
-    .catch(() => false);
-  serverTtsCapCache.set(ws, probe);
-  return probe;
-}
+import { ApiError, fetchAudioCapabilities, synthesizeSpeechAudio } from "../../api/client";
+import { LocalSpeech, prepareLocalSpeech } from "./useLocalSpeech";
 
 export const DEFAULT_TTS_TIMEOUT_MS = 3000;
 export const DEFAULT_TTS_PREFETCH_AHEAD = 2;
 
 export interface SentenceTtsState {
+  active: boolean;
   speaking: boolean;
+  failure: "empty" | "busy" | "unavailable" | null;
   activeIndex: number;
   totalCount: number;
   currentText: string;
@@ -66,7 +46,7 @@ const MD_EMPHASIS_RE = /(?:\*\*|__|~~|\*)/g;
 
 export function cleanTextForSpeech(raw: string): string {
   if (!raw) return "";
-  let text = raw
+  const text = raw
     .replace(FENCED_CODE_RE, " ")
     .replace(TAG_BLOCK_RE, " ")
     .replace(XML_TAG_RE, " ")
@@ -154,7 +134,9 @@ interface QueueItem {
 }
 
 const EMPTY_STATE: SentenceTtsState = {
+  active: false,
   speaking: false,
+  failure: null,
   activeIndex: -1,
   totalCount: 0,
   currentText: "",
@@ -177,7 +159,10 @@ export class SentenceTtsController {
   private fedSentenceCount = 0;
   private playIndex = 0;
   private isPlaying = false;
-  private firstAudioStartedAt: number | null = null;
+  private requestStartedAt: number | null = null;
+  private readonly localSpeech = new LocalSpeech();
+  private serverAvailable?: Promise<boolean>;
+  private english = false;
   private activeAudio: HTMLAudioElement | null = null;
   private activeObjectUrl: string | null = null;
   private audioCtx: AudioContext | null = null;
@@ -245,21 +230,23 @@ export class SentenceTtsController {
     const { sentences } = splitCompletedSentences(cleaned, { final: opts.final });
     if (sentences.length <= this.fedSentenceCount) return;
 
-    if (this.firstAudioStartedAt === null) {
-      this.firstAudioStartedAt = Date.now();
+    if (this.requestStartedAt === null) {
+      this.requestStartedAt = performance.now();
+      prepareLocalSpeech();
     }
     for (let i = this.fedSentenceCount; i < sentences.length; i += 1) {
       this.queue.push({ text: sentences[i], status: "queued" });
     }
     this.fedSentenceCount = sentences.length;
-    this.updateState({ totalCount: this.queue.length });
+    this.updateState({ active: true, totalCount: this.queue.length });
     this.schedule();
   }
 
-  async speakOnce(rawText: string): Promise<void> {
+  async speakOnce(rawText: string, english = false): Promise<void> {
     this.bargeInStop();
-    this.firstAudioStartedAt = Date.now();
+    this.english = english;
     this.feedSnapshot(rawText, { final: true });
+    if (!this.fedSentenceCount) this.updateState({ failure: "empty" });
   }
 
   bargeInStop(): void {
@@ -282,14 +269,10 @@ export class SentenceTtsController {
     this.fedSentenceCount = 0;
     this.playIndex = 0;
     this.isPlaying = false;
-    this.firstAudioStartedAt = null;
+    this.requestStartedAt = null;
+    this.serverAvailable = undefined;
     this.stopCurrentPlayback();
-    this.updateState({
-      speaking: false,
-      activeIndex: -1,
-      totalCount: 0,
-      currentText: "",
-    });
+    this.updateState(EMPTY_STATE);
   }
 
   private stopCurrentPlayback(): void {
@@ -312,13 +295,7 @@ export class SentenceTtsController {
       }
       this.activeObjectUrl = null;
     }
-    if (typeof window !== "undefined" && window.speechSynthesis) {
-      try {
-        window.speechSynthesis.cancel();
-      } catch {
-        /* ignore */
-      }
-    }
+    this.localSpeech.stop();
   }
 
   private updateState(patch: Partial<SentenceTtsState>): void {
@@ -329,9 +306,9 @@ export class SentenceTtsController {
   private schedule(): void {
     const myEpoch = this.epoch;
     if (this.playIndex >= this.queue.length) {
-      if (this.isPlaying || this.state.speaking) {
+      if (this.state.active) {
         this.isPlaying = false;
-        this.updateState({ speaking: false, activeIndex: -1, currentText: "" });
+        this.updateState({ active: false, speaking: false, activeIndex: -1, currentText: "" });
       }
       return;
     }
@@ -377,6 +354,12 @@ export class SentenceTtsController {
     }
   }
 
+  private probeServerTtsAvailable(signal: AbortSignal): Promise<boolean> {
+    // Share a probe only with other sentences in the current playback.
+    this.serverAvailable ??= fetchAudioCapabilities(signal).then((cap) => cap?.tts_configured === true);
+    return this.serverAvailable;
+  }
+
   private startSynthesis(index: number, item: QueueItem, myEpoch: number): void {
     if (this.state.degradedToBrowser) {
       item.status = "fallback";
@@ -385,32 +368,22 @@ export class SentenceTtsController {
     item.status = "fetching";
     const ctrl = new AbortController();
     item.controller = ctrl;
-    let timedOut = false;
     item.timer = setTimeout(() => {
-      timedOut = true;
-      ctrl.abort();
+      if (myEpoch === this.epoch && item.status === "fetching") {
+        this.degradeAllPendingToBrowser("TTS_TIMEOUT", myEpoch);
+      }
     }, this.timeoutMs);
 
     const runSynthesis = async () => {
       if (this.usesDefaultServerTts) {
-        const available = await probeServerTtsAvailable();
+        const available = await this.probeServerTtsAvailable(ctrl.signal);
+        if (ctrl.signal.aborted) return;
         if (!available) {
-          throw new ApiError(503, "TTS_UNAVAILABLE", {
-            code: "TTS_UNAVAILABLE",
-            category: "service",
-            title: "TTS_UNAVAILABLE",
-            message: "Browser speech fallback active",
-            hint: "",
-            action: null,
-            retryable: false,
-            retry_after: null,
-            status: 503,
-            details: {},
-            request_id: null,
-          });
+          this.degradeAllPendingToBrowser("TTS_UNAVAILABLE", myEpoch);
+          return;
         }
       }
-      return await this.synthesize(item.text, { speed: this.speed, signal: ctrl.signal });
+      return this.synthesize(item.text, { speed: this.speed, signal: ctrl.signal });
     };
 
     void runSynthesis()
@@ -420,7 +393,7 @@ export class SentenceTtsController {
           item.timer = undefined;
         }
         item.controller = undefined;
-        if (myEpoch !== this.epoch) return;
+        if (myEpoch !== this.epoch || item.status !== "fetching" || !blob) return;
         item.blob = blob;
         item.status = "ready";
         if (index === this.playIndex && !this.isPlaying) {
@@ -433,12 +406,8 @@ export class SentenceTtsController {
           item.timer = undefined;
         }
         item.controller = undefined;
-        if (myEpoch !== this.epoch) return;
-        const code = timedOut
-          ? "TTS_TIMEOUT"
-          : err instanceof ApiError
-            ? err.code
-            : "TTS_SYNTHESIS_FAILED";
+        if (myEpoch !== this.epoch || item.status !== "fetching") return;
+        const code = err instanceof ApiError ? err.code : "TTS_SYNTHESIS_FAILED";
         this.degradeAllPendingToBrowser(code, myEpoch);
       });
   }
@@ -449,27 +418,46 @@ export class SentenceTtsController {
     if (!item || (item.status !== "ready" && item.status !== "fallback")) return;
 
     this.isPlaying = true;
-    const ttfaMs =
-      this.state.ttfaMs === null && this.firstAudioStartedAt !== null
-        ? Math.max(0, Date.now() - this.firstAudioStartedAt)
-        : this.state.ttfaMs;
-    this.updateState({
-      speaking: true,
-      activeIndex: this.playIndex,
-      currentText: item.text,
-      ttfaMs,
-    });
-
+    this.updateState({ speaking: false, activeIndex: this.playIndex, currentText: item.text });
+    const isCurrent = () => myEpoch === this.epoch && this.queue[this.playIndex] === item;
+    const markPlaying = () => {
+      if (!isCurrent() || this.requestStartedAt === null) return;
+      this.updateState({
+        speaking: true,
+        ttfaMs: this.state.ttfaMs ?? Math.max(0, performance.now() - this.requestStartedAt),
+      });
+    };
     const advance = () => {
-      if (myEpoch !== this.epoch) return;
+      if (!isCurrent()) return;
       item.status = "done";
       this.isPlaying = false;
       this.stopCurrentPlayback();
       this.playIndex += 1;
+      this.updateState({ speaking: false });
       this.schedule();
     };
 
+    const speakLocally = () => {
+      this.localSpeech.play(item.text, this.english, this.speed, (status) => {
+        if (!isCurrent()) return;
+        if (status === "speaking") markPlaying();
+        else if (status === "idle") advance();
+        else if (status === "unavailable" || status === "busy") {
+          const { ttfaMs, degradeReason } = this.state;
+          this.bargeInStop();
+          this.updateState({ failure: status, ttfaMs, degradeReason });
+        }
+      });
+    };
+
     if (item.status === "ready" && item.blob && typeof Audio !== "undefined") {
+      const fallback = (reason: string) => {
+        if (!isCurrent() || item.status !== "ready") return;
+        item.status = "fallback";
+        this.stopCurrentPlayback();
+        this.updateState({ speaking: false, degradedToBrowser: true, degradeReason: reason });
+        speakLocally();
+      };
       try {
         const hasUrlApi =
           typeof URL !== "undefined" && typeof URL.createObjectURL === "function";
@@ -479,39 +467,19 @@ export class SentenceTtsController {
         audio.playbackRate = this.speed;
         this.activeAudio = audio;
         audio.onended = advance;
-        audio.onerror = () => {
-          this.updateState({ degradedToBrowser: true, degradeReason: "AUDIO_PLAY_ERROR" });
-          this.speakViaBrowser(item.text, advance);
-        };
+        audio.onerror = () => fallback("AUDIO_PLAY_ERROR");
         await audio.play();
-        return;
+        if (this.activeAudio === audio) markPlaying();
       } catch {
-        this.updateState({ degradedToBrowser: true, degradeReason: "AUDIO_AUTOPLAY_BLOCKED" });
+        fallback("AUDIO_AUTOPLAY_BLOCKED");
       }
-    }
-
-    this.speakViaBrowser(item.text, advance);
-  }
-
-  private speakViaBrowser(text: string, onDone: () => void): void {
-    if (
-      typeof window === "undefined" ||
-      !window.speechSynthesis ||
-      typeof SpeechSynthesisUtterance === "undefined"
-    ) {
-      onDone();
       return;
     }
-    try {
-      const utt = new SpeechSynthesisUtterance(text);
-      utt.rate = this.speed;
-      utt.lang = "zh-CN";
-      utt.onend = onDone;
-      utt.onerror = onDone;
-      window.speechSynthesis.speak(utt);
-    } catch {
-      onDone();
+
+    if (!this.state.degradedToBrowser) {
+      this.updateState({ degradedToBrowser: true, degradeReason: "AUDIO_UNAVAILABLE" });
     }
+    speakLocally();
   }
 }
 
@@ -544,8 +512,8 @@ export function useSentenceTts(options: { speed?: number; voice?: string } = {})
     ctrlRef.current?.feedSnapshot(text, opts);
   }, []);
 
-  const speakOnce = useCallback(async (text: string) => {
-    await ctrlRef.current?.speakOnce(text);
+  const speakOnce = useCallback(async (text: string, english = false) => {
+    await ctrlRef.current?.speakOnce(text, english);
   }, []);
 
   const bargeInStop = useCallback(() => {

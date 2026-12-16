@@ -38,6 +38,13 @@ const pendingStatuses = new Set([
   "SCORING_RETRY_WAIT",
 ]);
 
+function gradingLabel(entry: Submission) {
+  if (!pendingStatuses.has(entry.status)) return "";
+  if (entry.status === "QUEUED") return " · 等待评分";
+  if (entry.status === "RETRY_WAIT" || entry.status === "SCORING_RETRY_WAIT") return " · 等待自动重试";
+  return entry.error ? " · 正在重新评分" : " · 正在评分";
+}
+
 function WrittenFeedback({ submission }: { submission: Submission }) {
   const feedback = submission.feedback;
   const criteria = feedback?.criterion_scores ?? [];
@@ -77,21 +84,41 @@ function WrittenFeedback({ submission }: { submission: Submission }) {
   );
 }
 
-export function PracticeCard({
-  sessionId,
-  focus,
-  kind = "quiz",
-  disabled,
-}: {
+interface PracticeProps {
   sessionId: number;
   focus?: number;
   kind?: "quiz" | "explain";
   disabled: boolean;
-}) {
+}
+
+export function PracticeCard(props: PracticeProps) {
+  const kind = props.kind ?? "quiz";
+  const [drafts, setDrafts] = useState({ quiz: "", explain: "" });
+  // Only drafts survive a mode switch. Re-mount the request, hint and grading state.
+  return (
+    <PracticeForm
+      {...props}
+      key={kind}
+      answer={drafts[kind]}
+      setAnswer={(value, submitted) => setDrafts((current) =>
+        submitted !== undefined && current[kind] !== submitted ? current : { ...current, [kind]: value },
+      )}
+    />
+  );
+}
+
+function PracticeForm({
+  sessionId,
+  focus,
+  kind = "quiz",
+  disabled,
+  answer,
+  setAnswer,
+}: PracticeProps & { answer: string; setAnswer: (value: string, submitted?: string) => void }) {
   const [item, setItem] = useState<Practice>();
-  const [answer, setAnswer] = useState("");
   const [help, setHelp] = useState("");
   const [error, setError] = useState("");
+  const [refreshError, setRefreshError] = useState("");
   const [busy, setBusy] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const inFlight = useRef(false);
@@ -124,21 +151,24 @@ export function PracticeCard({
   }, [base, focus, kind]);
   useEffect(load, [load]);
   useEffect(() => {
+    setRefreshError("");
     if (!pending || !path) return;
     let active = true;
-    const timer = setInterval(() => {
-      void api
-        .get<Practice>(path)
-        .then((value) => {
-          if (active) setItem(value);
-        })
-        .catch((err) => {
-          if (active) setError(errorText(err));
-        });
-    }, 1600);
+    const refresh = async () => {
+      try {
+        const value = await api.get<Practice>(path);
+        if (!active) return;
+        setRefreshError("");
+        setItem(value);
+      } catch (err) {
+        if (active) setRefreshError(errorText(err));
+      }
+      if (active) timer = setTimeout(refresh, 1600);
+    };
+    let timer = setTimeout(refresh, 1600);
     return () => {
       active = false;
-      clearInterval(timer);
+      clearTimeout(timer);
     };
   }, [pending, path]);
 
@@ -164,14 +194,15 @@ export function PracticeCard({
     <div className="ia-chat-output">
       <p>
         {kind === "quiz"
-          ? "先用自己的话回答，再看评分理由。练习会记录提示和参考材料的使用情况。"
-          : "试着把刚学到的机制讲给别人。写清输入、关键步骤及适用条件，评分会指出哪里还需要补证据。"}
+          ? "结合刚才的讲解举例。查看提示和参考会记入本次练习。"
+          : "用自己的话解释输入、关键步骤和适用条件。"}
       </p>
       <Card
         title={kind === "quiz" ? "随堂测验" : "解释练习"}
         detail={item?.skill_name ?? undefined}
       >
         {error && <p role="alert">{error}</p>}
+        {pending && refreshError && <p role="status">暂时未能刷新评分，将自动重试。{refreshError}</p>}
         {!loaded && !error && <p role="status">正在读取练习…</p>}
         {!loaded && error && <button onClick={() => void load()}>重新读取</button>}
         {!item && loaded && (
@@ -201,13 +232,15 @@ export function PracticeCard({
               <details key={entry.submission_id} open>
                 <summary>
                   第 {item.submissions.indexOf(entry) + 1} 次作答
-                  {pendingStatuses.has(entry.status) ? " · 正在评分" : ""}
+                  {gradingLabel(entry)}
                 </summary>
                 <blockquote>{entry.payload.text_answer}</blockquote>
-                {entry.feedback && <WrittenFeedback submission={entry} />}
-                {entry.error && <p role="alert">{entry.error.message || "这次评分未成功。"}</p>}
+                {entry.feedback && entry.status === "COMPLETED" && <WrittenFeedback submission={entry} />}
+                {entry.error && !pendingStatuses.has(entry.status) && entry.status !== "COMPLETED" && (
+                  <p role="alert">{entry.error.message || "这次评分未成功。"}</p>
+                )}
                 {entry.status === "NEEDS_REVIEW" && <p>这次评分需要复核，暂时没有可确认的反馈。</p>}
-                {entry.can_retry && (
+                {entry.can_retry && !pendingStatuses.has(entry.status) && (
                   <button
                     disabled={busy}
                     onClick={() =>
@@ -239,7 +272,7 @@ export function PracticeCard({
                         parent_submission_id: sub?.submission_id,
                       });
                       setItem(result);
-                      setAnswer("");
+                      setAnswer("", answer);
                     });
                   }}
                 >

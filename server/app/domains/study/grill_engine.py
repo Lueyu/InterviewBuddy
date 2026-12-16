@@ -383,7 +383,8 @@ def build_grill_turn_directive(
 
     idx = max(0, min(len(pack.stages) - 1, int(grill_state.get("current_stage_index") or 0)))
     cur_stage = pack.stages[idx]
-    intensity = str(grill_state.get("intensity") or "devil")
+    deep = grill_state.get("intensity") == "deep"
+    intensity = ("Deep probe" if deep else "Devil's advocate") if is_en else ("逐层深挖" if deep else "高压追问")
     stalled = bool(grill_state.get("stalled_this_turn"))
     round_no = int(grill_state.get("round_in_stage") or 1)
 
@@ -396,7 +397,7 @@ def build_grill_turn_directive(
         parts.append(pack.rubric_en)
         parts.append(
             f"Current Stage Focus ({cur_stage.label_en}): {cur_stage.hint_en}. "
-            "Ask 1-2 sharp, concrete questions at a time. Never accept vague claims without mechanisms, trade-offs, or ownership."
+            "Start with 1-2 concrete questions. Do not print the skill header, IDs or machine codes. Never accept vague claims without mechanisms, trade-offs, or ownership."
         )
         if stalled:
             code_hint = (
@@ -434,7 +435,7 @@ def build_grill_turn_directive(
         parts.append(pack.rubric_zh)
         parts.append(
             f"当前阶段重点（{cur_stage.label_zh}）：{cur_stage.hint_zh}。"
-            "每轮严格聚焦 1–2 个尖锐追问，先引用用户原话点出薄弱/漏答点再追问，不放过空洞套话。"
+            "直接提出 1–2 个尖锐追问，勿复述技能参数、内部编号或错误码。先引用用户原话点出薄弱/漏答点再追问，不放过空洞套话。"
         )
         if stalled:
             code_hint = (

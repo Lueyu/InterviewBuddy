@@ -1,6 +1,7 @@
 import { useLocale } from "../../i18n";
 import type { ExamDetail, ExamReportData, StructuredExamAnswer } from "../../api/client";
-import type { ExamDraftValue } from "../../lib/coreLoop";
+import type { VoiceBattleReport } from "../voice/usePracticeSession";
+import { isStarterCode, type CodeTemplate, type ExamDraftValue } from "../../lib/coreLoop";
 
 export type ExamMode = "test" | "practice";
 export type ExamSource = "ai_live" | "bank" | "catalog" | "library" | "interview_set";
@@ -73,7 +74,8 @@ export type Attempt = Omit<ExamDetail, "questions"> & {
   server_now?: string;
 };
 
-export type Report = Omit<ExamReportData, "questions" | "observations"> & {
+export type Report = Omit<ExamReportData, "questions" | "observations" | "summary"> & {
+  summary?: (NonNullable<ExamReportData["summary"]> & { voice_battle_report?: VoiceBattleReport }) | null;
   started_at?: string | null;
   submitted_at?: string | null;
   origin_session_id?: number | null;
@@ -147,10 +149,10 @@ export const reportStatuses = new Set([
   "NEEDS_REVIEW",
 ]);
 
-export function answered(value: ExamDraftValue | undefined | null): boolean {
+export function answered(value: ExamDraftValue | undefined | null, question?: CodeTemplate): boolean {
   if (value == null) return false;
   if (typeof value === "number") return value >= 0;
-  if (typeof value === "string") return Boolean(value.trim());
+  if (typeof value === "string") return Boolean(value.trim()) && !isStarterCode(question, value);
   const sa = value as StructuredExamAnswer;
   if (Array.isArray(sa.choice_indices)) return sa.choice_indices.length > 0;
   if (Array.isArray(sa.blanks)) return sa.blanks.some((slot) => Boolean(String(slot ?? "").trim()));
@@ -170,6 +172,10 @@ export function durationLabel(seconds: number) {
 export type BlankSegment = { kind: "text"; text: string } | { kind: "blank"; index: number };
 
 const BLANK_RE = /\{\{\s*blank_(\d+)\s*\}\}/g;
+
+export function questionCaption(title: string): string {
+  return title.replace(BLANK_RE, (_, index) => `＿＿（${Number(index) + 1}）`);
+}
 
 export function parseBlankSegments(title: string, blanksCount = 1): BlankSegment[] {
   const segments: BlankSegment[] = [];

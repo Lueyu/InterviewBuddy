@@ -243,6 +243,11 @@ def test_build_fast_and_deep_cards_respect_schema_excerpts_and_size(tmp_path: Pa
     assert fast["provenance"] == "repository_observation"
     assert fast["redaction_report"]["excerpts_included"] is False
     assert fast["redaction_report"]["byte_size"] <= MAX_CARD_BYTES
+    assert fast["weak_points"]
+    assert all("handles core logic" not in item["claim"] for item in fast["weak_points"])
+    assert build_deep_card(repo)["phase"] == "fast"
+    no_issues = build_deep_card(repo, autopilot_report={"summary": "Observed code", "issues": []})
+    assert no_issues["weak_points"] == []
     for wp in fast["weak_points"]:
         for ev in wp["evidence"]:
             assert not ev.get("excerpt")

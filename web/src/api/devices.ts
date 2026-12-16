@@ -31,6 +31,15 @@ export interface PairedDeviceItem {
   queued_tasks_count: number;
 }
 
+export function isLiveDevice(device: PairedDeviceItem): boolean {
+  return !device.revoked_at && device.online && device.transport === "wss";
+}
+
+export function deviceLatency(device: PairedDeviceItem | null | undefined): string {
+  const ms = device?.rtt_ms;
+  return device && isLiveDevice(device) && ms != null && Number.isFinite(ms) && ms > 0 ? ` · ${ms}ms` : "";
+}
+
 export interface DevicesListResponse {
   items: PairedDeviceItem[];
   total_count: number;
@@ -134,12 +143,6 @@ export interface DevicePluginsListResponse {
   items: TierCLocalPluginItem[];
 }
 
-export interface UpdatePluginPolicyPatch {
-  enabled?: boolean;
-  workspace_scope?: string;
-  approval_tier?: PluginApprovalTier;
-}
-
 export type EdgeRpcMethod =
   | "fast_search"
   | "git_forensics"
@@ -231,13 +234,11 @@ export function buildVerifiedPairingCommands(
 
 export const devicesApi = {
   list: (signal?: AbortSignal) => api.get<DevicesListResponse>("/devices", signal),
-  startPairing: (byokSyncConsented: boolean) =>
+  startPairing: () =>
     api.post<StartPairingResponse>("/devices/pair/start", {
-      byok_sync_consented: byokSyncConsented,
+      byok_sync_consented: false,
     }),
   revoke: (deviceId: number) => api.post<PairedDeviceItem>(`/devices/${deviceId}/revoke`),
-  setByokConsent: (deviceId: number, consented: boolean) =>
-    api.patch<PairedDeviceItem>(`/devices/${deviceId}/byok-consent`, { consented }),
   listPendingApprovals: (signal?: AbortSignal) =>
     api.get<PendingApprovalsListResponse>("/devices/approvals/pending", signal),
   decideApproval: (approvalId: string, decision: AskApprovalDecision) =>
@@ -247,15 +248,6 @@ export const devicesApi = {
     ),
   listPlugins: (deviceId: number, signal?: AbortSignal) =>
     api.get<DevicePluginsListResponse>(`/devices/${deviceId}/plugins`, signal),
-  updatePluginPolicy: (
-    deviceId: number,
-    pluginId: string,
-    patch: UpdatePluginPolicyPatch,
-  ) =>
-    api.patch<TierCLocalPluginItem>(
-      `/devices/${deviceId}/plugins/${encodeURIComponent(pluginId)}`,
-      patch,
-    ),
   callRpc: <T = Record<string, unknown>>(
     method: EdgeRpcMethod,
     params: Record<string, unknown>,

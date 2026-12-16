@@ -165,6 +165,9 @@ def test_grill_state_persists_detects_stall_visual_teach_and_exits(tmp_path: Pat
         directive = build_grill_turn_directive(s2, has_project_evidence=True)
         assert "render_visual" in directive and "code_read_slices" in directive
         assert "propose_resource_change" in directive
+        limited = build_grill_turn_directive(s2, has_project_evidence=True, allow_code_tools=False)
+        assert "code_read_slices" not in limited and "query_resources" in limited
+        assert "烈度=devil" not in limited and "烈度=deep" not in limited
 
         # Turn 3: explicit stage transition -> advances to Design layer
         s3 = advance_grill_session_state(
