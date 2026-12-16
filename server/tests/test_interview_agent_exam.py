@@ -2,8 +2,9 @@ from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 
 import pytest
+import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
-from sqlalchemy import func, select, update
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from app.api.v1 import exams
@@ -186,10 +187,8 @@ async def test_configuration_and_exact_expiry(db_session, test_workspace, factor
 pytestmark = pytest.mark.usefixtures("enrolled_default_owner")
 
 
-@pytest.mark.asyncio
-async def test_focused_retest_draws_two_fresh_curated_items_only_from_the_requested_skill(
-    db_session, test_workspace, factory,
-):
+@pytest_asyncio.fixture
+async def focused_bank(db_session, test_workspace):
     from app.models.question import SOURCE_PRIVATE
 
     test_workspace.slug = "u-" + uuid4().hex[:12]
@@ -206,13 +205,34 @@ async def test_focused_retest_draws_two_fresh_curated_items_only_from_the_reques
             **changes,
         })
 
-    db_session.add_all([
+    questions = [
         item("Foreign", workspace_id=other_workspace.id), item("Other", skill_id=other_skill.id),
         item("Private global", source_type=SOURCE_PRIVATE), item("Demo", is_demo=True),
         item("Practice", generation_meta={"assessment_use": "PRACTICE_ONLY"}),
         item("Previous paper"), item("Held-out one"), item("Held-out two"),
-    ])
+    ]
+    db_session.add_all(questions)
     await db_session.commit()
+    skill_ids = (skill.id, other_skill.id)
+    codes = [q.short_code for q in questions]
+    workspace_id, foreign_id = test_workspace.id, other_workspace.id
+    try:
+        yield skill, other_skill
+    finally:
+        # These exams reference the public rows, which outlive normal workspace cleanup.
+        await db_session.rollback()
+        await db_session.execute(delete(Exam).where(Exam.workspace_id == workspace_id))
+        await db_session.execute(delete(Question).where(Question.short_code.in_(codes)))
+        await db_session.execute(delete(Workspace).where(Workspace.id == foreign_id))
+        await db_session.execute(delete(Skill).where(Skill.id.in_(skill_ids)))
+        await db_session.commit()
+
+
+@pytest.mark.asyncio
+async def test_focused_retest_draws_two_fresh_curated_items_only_from_the_requested_skill(
+    db_session, test_workspace, factory, focused_bank,
+):
+    skill, other_skill = focused_bank
     async with client(test_workspace) as http:
         first = request_body(None, mode="test", types=["open"], topic="Previous paper", difficulty=None)
         previous = (await http.post("exams", json=first)).raise_for_status().json()

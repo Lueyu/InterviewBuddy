@@ -5,6 +5,7 @@ from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
+import pytest_asyncio
 from fastapi import HTTPException
 from sqlalchemy import delete, select
 
@@ -252,7 +253,10 @@ async def test_debrief_redaction_quick_notes_swap_speakers_three_color_audit_and
         ).all()
         assert len(retests) >= 3  # 1, 3, 7d RETEST chain
     finally:
-        await db_session.execute(delete(TelemetryEvent).where(TelemetryEvent.event == "debrief.flex_feedback"))
+        await db_session.execute(delete(TelemetryEvent).where(
+            TelemetryEvent.event == "debrief.flex_feedback",
+            TelemetryEvent.props["debrief_id"].as_integer() == debrief_id,
+        ))
         await db_session.commit()
 
 
@@ -348,9 +352,23 @@ async def test_approval_must_match_the_current_review(db_session, test_workspace
     assert not await db_session.scalar(select(Question).where(Question.company == "测试公司", Question.workspace_id == test_workspace.id))
 
 
-@pytest.mark.asyncio
-async def test_overlapping_approvals_and_feedback_do_not_duplicate_questions(db_session, test_workspace, monkeypatch):
+@pytest_asyncio.fixture
+async def review_with_feedback(db_session, test_workspace, monkeypatch):
     run, ids = await _audited_review(db_session, test_workspace, monkeypatch)
+    yield run, ids
+    await db_session.rollback()
+    await db_session.execute(delete(TelemetryEvent).where(
+        TelemetryEvent.event == "debrief.flex_feedback",
+        TelemetryEvent.props["item_id"].as_string().in_(ids),
+    ))
+    await db_session.commit()
+
+
+@pytest.mark.asyncio
+async def test_overlapping_approvals_and_feedback_do_not_duplicate_questions(
+    db_session, test_workspace, review_with_feedback,
+):
+    run, ids = review_with_feedback
     assert (await run("commit", selected_item_ids=[]))["ok"] is False
     assert (await run("commit", selected_item_ids=[ids[0], "unknown"]))["ok"] is False
     pending = await run("commit", selected_item_ids=ids)
