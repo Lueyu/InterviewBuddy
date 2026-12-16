@@ -335,6 +335,7 @@ test("a missing voice and an empty script cannot leave the UI in playback", asyn
 
 test("server voice availability is checked once per request and a missing flag cannot authorize audio", async (t) => {
   const env = setupBrowserEnv(t);
+  env.win.speechSynthesis.speak = (utterance) => env.spokenUtterances.push(utterance);
   let probes = 0;
   let sent = 0;
   t.mock.method(api, "get", async () => ++probes === 1 ? {} : { tts_configured: true });
@@ -349,8 +350,15 @@ test("server voice availability is checked once per request and a missing flag c
   assert.equal(sent, 0);
   assert.equal(env.spokenUtterances.length, 1);
   assert.equal(ctrl.getState().ttfaMs, null);
+  assert.equal(env.spokenUtterances[0].text, "手动试听。");
   env.spokenUtterances[0].onstart?.();
   assert.ok(Number.isFinite(ctrl.getState().ttfaMs));
+  env.spokenUtterances[0].onend();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(env.spokenUtterances.length, 2);
+  assert.equal(env.spokenUtterances[1].text, "第二句。");
+  assert.equal(probes, 1);
+  assert.equal(sent, 0);
   await ctrl.speakOnce("配置已经更改。");
   await new Promise((resolve) => setImmediate(resolve));
   assert.equal(probes, 2);
