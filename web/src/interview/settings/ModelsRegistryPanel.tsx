@@ -1057,8 +1057,8 @@ export function LocalModelSetupPanel({
               </div>
             ) : (
               <div className="lms-guide-strip">
-                <span>1. {text("在「设备与账号」完成本机 6 位配对码配对", "Pair this computer under Devices & Account")}</span>
-                <span>2. {text("终端运行下方 30 秒模型向导命令", "Run the 30s guided CLI command below")}</span>
+                <span>1. {text("在「本地设备与配对」用 6 位配对码连接电脑", "Pair this computer in Local Devices & Pairing")}</span>
+                <span>2. {text("在终端运行下方命令", "Run the command below in your terminal")}</span>
                 <span>3. {text("启动守护进程后，此处自动显示你的本机模型", "Start the daemon and models appear automatically")}</span>
               </div>
             )}

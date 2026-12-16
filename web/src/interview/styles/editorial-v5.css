@@ -1662,9 +1662,15 @@
 }
 
 /* 8. Hub 5 (/plugins) Balanced Two-Card Layout & Collapsible CLI */
+.interview-app .ib-v32-console-canvas > .ib-v5-split-grid {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 21rem), 1fr));
+  gap: 14px;
+  align-items: stretch;
+}
+
 .interview-app .ib-v32-pack-card {
-  padding: 22px 24px;
-  gap: 15px;
+  padding: 18px;
+  gap: 12px;
 }
 
 .interview-app .ib-v32-tag-chip {
@@ -1685,6 +1691,17 @@
   margin-top: 4px;
 }
 
+.interview-app .ib-v32-pack-card .ia-diag-muted {
+  margin: 0;
+}
+.interview-app .ib-v32-pack-card :is(.ib-v32-cli-fold, .ib-v32-nl-creator) {
+  margin-block-start: auto;
+}
+.interview-app .ib-v32-nl-input-bar:focus-within {
+  border-color: var(--cp-focus-ring);
+  outline: 2px solid var(--cp-focus-ring);
+  outline-offset: 2px;
+}
 .interview-app .ib-v32-nl-input-bar {
   display: flex;
   align-items: center;

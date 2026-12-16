@@ -21,6 +21,7 @@ import { ErrorNotice, type ErrorLike } from "../kit/ErrorNotice";
 import { HardwareToggle, TactileButton } from "../kit/TactileControls";
 import { useIsMobile } from "../mobile/useMobileViewport";
 import { DevicesPanel } from "./DevicesPanel";
+import { BYOK_NOTICE } from "./localByokVault";
 
 function slugifySkillPrompt(prompt: string): string {
   const lower = prompt.toLowerCase();
@@ -303,15 +304,15 @@ export function PluginsAndEdgeCenter({
             <h2 className="ib-v5-card-title">
               {label("AI 工程求职包", "AI Engineering Pack")}
             </h2>
-            <span className="ib-v32-status-chip is-ready">
-              {label("当前使用", "Active")}
+            <span className="ib-v32-status-chip is-warn">
+              {label("模板预览", "Template preview")}
             </span>
           </div>
 
           <p className="ia-diag-muted">
             {label(
-              "AI 工程与 Agent 架构求职旗舰包：覆盖 Agent 编排、RAG 评测与推理网关高频追问与语音热词。",
-              "AI Engineering & Agent Architecture Flagship Pack: covers Agent orchestration, RAG eval, and inference gateway hotwords.",
+              "用 AI 工程方向的示例预览追问规则、语音热词和评分要点。",
+              "Preview follow-up questions, speech terms and scoring criteria for AI engineering.",
             )}
           </p>
 
@@ -333,11 +334,10 @@ export function PluginsAndEdgeCenter({
               className="ia-diag-muted"
               data-testid="nl-skill-frozen-reason"
               role="note"
-              style={{ margin: "0 0 8px" }}
             >
               {label(
-                "自定义规则保存与本地动态插件执行当前已冻结，仅支持模板预览、读取历史配置或导出 JSON。「添加」按钮已锁定。",
-                "Saving custom rules and executing local dynamic plugins are currently frozen; only template preview, reading installed configs, and exporting JSON are available. The Add button is disabled.",
+                "规则保存已冻结。可编辑下方示例，预览并导出 JSON。",
+                "Saving rules is frozen. Edit the example to preview and export JSON.",
               )}
             </p>
             <div className="ib-v32-nl-input-bar">
@@ -346,9 +346,12 @@ export function PluginsAndEdgeCenter({
                 type="text"
                 className="ib-v32-nl-input"
                 data-testid="nl-skill-prompt-input"
-                aria-label={label("一句话新增专属追问方向", "Add custom follow-up skill")}
+                aria-label={label("追问模板示例", "Follow-up template example")}
                 value={nlPrompt}
-                onChange={(ev) => setNlPrompt(ev.target.value)}
+                onChange={(ev) => {
+                  setNlPrompt(ev.target.value);
+                  setExportCopyState(null);
+                }}
                 placeholder={label("一句话新增专属追问方向…", "Describe a custom follow-up direction…")}
               />
               <TactileButton
@@ -370,11 +373,12 @@ export function PluginsAndEdgeCenter({
               <button
                 type="button"
                 className="ib-v32-quiet-toggle"
+                aria-expanded={diffOpen}
                 onClick={() => setDiffOpen((v) => !v)}
               >
                 {diffOpen
                   ? label("收起配置预览 ▴", "Hide config preview ▴")
-                  : label("预览生成配置 ▾", "Preview generated config ▾")}
+                  : label("预览配置 ▾", "Preview config ▾")}
               </button>
               <button
                 type="button"
@@ -406,7 +410,7 @@ export function PluginsAndEdgeCenter({
                   }
                 }}
               >
-                {label("导出 JSON", "Export JSON")}
+                {label("导出 JSON 到剪贴板", "Copy JSON")}
               </button>
               {exportCopyState ? (
                 <small
@@ -426,7 +430,7 @@ export function PluginsAndEdgeCenter({
                 data-testid="nl-skill-manual-copy-box"
                 aria-label={label("手动复制配置 JSON", "Manual copy JSON configuration")}
                 value={nlPreview.exportedJson}
-                style={{ width: "100%", marginTop: "8px", fontFamily: "var(--cp-font-mono)" }}
+                style={{ width: "100%", height: "auto", fontFamily: "var(--cp-font-mono)" }}
               />
             )}
 
@@ -440,23 +444,23 @@ export function PluginsAndEdgeCenter({
 
         {/* Right Column: Connected Local Plugins Console */}
         <section className="ib-v5-card ib-v32-pack-card" data-testid="tier-c-plugins-console">
-          <p id="ib-tier-c-frozen-reason" role="status" data-testid="tier-c-frozen-reason">
-            {label(
-              "自定义规则保存与本地动态插件执行当前已冻结，仅支持模板预览、读取历史配置或导出 JSON。下方开关与策略控件已锁定为只读。",
-              "Custom rule saving and local dynamic plugin execution are currently frozen; only template preview, reading installed configs, and exporting JSON are available. Controls below are read-only.",
-            )}
-          </p>
           <div className="ib-v5-plugin-top">
             <h2 className="ib-v5-card-title">
               {label(
-                `已连接本地插件 (${plugins.length})`,
-                `Connected Local Plugins (${plugins.length})`,
+                `本地插件 (${plugins.length})`,
+                `Local Plugins (${plugins.length})`,
               )}
             </h2>
             <span className="ib-v32-quiet-note" data-testid="tier-c-zero-cloud-seal">
               {label("源码留在本地 · 安装与目录权限仅限本机 CLI", "Source Stays Local · Install & Host Policy via Local CLI")}
             </span>
           </div>
+          <p className="ia-diag-muted" id="ib-tier-c-frozen-reason" role="status" data-testid="tier-c-frozen-reason">
+            {label(
+              "本地动态插件执行已冻结。现有配置仅供查看。",
+              "Local plugin execution is frozen. Existing settings are read-only.",
+            )}
+          </p>
 
           <ErrorNotice error={pluginError} />
 
@@ -492,12 +496,12 @@ export function PluginsAndEdgeCenter({
               <p className="ia-diag-muted">
                 {devices.length === 0
                   ? label(
-                      "尚未连接本地电脑。点击右上角「连接新电脑」可配对本机进行源码核验；本地动态插件调用已冻结，仅支持读取已有配置。",
-                      "No local computer connected yet. Use Connect Computer above to pair for source verification; dynamic plugin calls are frozen (read-only).",
+                      "还没有配对设备。通过「连接新电脑」配对后，可在本机核验源码。",
+                      "No paired computers. Use Connect Computer to verify source code locally.",
                     )
                   : label(
-                      "已连接的本地电脑暂未发现已有插件配置，可在下方查看只读查询命令。",
-                      "No installed plugin configuration found on the connected computer. View the read-only CLI command below.",
+                      "此电脑没有插件配置。下方提供了在本机查看配置的命令。",
+                      "No plugin settings found for this computer. Use the command below to check locally.",
                     )}
               </p>
             </div>
@@ -617,23 +621,15 @@ export function PluginsAndEdgeCenter({
           <section className="ib-v5-card" data-testid="openai-byok-quick-card">
             <div className="ib-v5-plugin-top">
               <h2 className="ib-v5-card-title">
-                {label("本机模型配置（零云端存 Key）", "Local-Only Model Setup")}
+                {label("模型连接与密钥", "Models and API keys")}
               </h2>
               <Link to="/settings?tab=models" className="ib-v5-rail-link">
                 {label("前往配置模型 →", "Configure Models →")}
               </Link>
             </div>
             <p className="ia-diag-muted">
-              {label(
-                "BYOK 密钥统一在本机浏览器或本机守护进程 Keychain 中配置（终端可执行 interviewbuddy model setup），不再写入云端数据库。",
-                "Configure BYOK strictly locally in your browser or via `interviewbuddy model setup` in OS Keychain — never stored in cloud DB.",
-              )}
+                {label(BYOK_NOTICE.zh, BYOK_NOTICE.en)}
             </p>
-            <div className="ia-settings-actions">
-              <Link to="/settings?tab=models" className="ib-v5-btn-primary">
-                {label("打开 30 秒模型向导 →", "Open 30s Model Setup →")}
-              </Link>
-            </div>
           </section>
 
         {/* Bottom-Right: Silent Nightly Dreaming Status Card */}
