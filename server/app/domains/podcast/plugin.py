@@ -193,6 +193,17 @@ async def synthesize_commute_podcast_handler(
             session, ctx, params, ws_id, eff_topic, q_row, evidence_facts,
         )
 
+    if prov["degraded"] or prov["generation_mode"] != "llm" or not script_text.strip():
+        # Neither a matching question nor explicit confirmation authorizes a fallback.
+        return {
+            "ok": False, "error_code": "PODCAST_SCRIPT_UNVERIFIED",
+            "message": "未能核实讲稿生成结果。请检查模型配置和用量返回后重试。未写入题库或合成音频。",
+            "saved_to_bank": False, "requires_bank_confirmation": False,
+            "episode_id": None, "source_id": None, "question_id": None,
+            "status": EpisodeStatus.SCRIPT_FAILED, "audio_status": "generation_blocked",
+            "offline_cached": False, "client_effects": [], **prov,
+        }
+
     tts_configured = False
     audio_status = "tts_unconfigured"
     try:

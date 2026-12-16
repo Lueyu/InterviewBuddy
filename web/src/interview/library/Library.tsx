@@ -445,6 +445,15 @@ function LibraryHome() {
         degraded: res.degraded,
         degraded_reason: res.degraded_reason,
       });
+      if (res.ok === false || res.degraded || res.generation_mode === "degraded_no_llm") {
+        setCommutePreviewDraft(null);
+        setPodcastStatus(res.degraded_reason === "LLM_USAGE_UNAVAILABLE"
+          ? text("模型没有返回有效用量。讲稿未保存，音频未合成。请检查模型服务后重试。",
+            "The model returned no valid usage. No script was saved or audio generated. Check the provider and retry.")
+          : text("讲稿生成失败，未保存到题库，也未合成音频。请检查模型配置后重试。",
+            "Could not generate the script. Nothing was saved or synthesized. Check your model settings and retry."));
+        return;
+      }
       const resolvedTitle = res.title || effectiveTopic;
       if (res.requires_bank_confirmation || res.saved_to_bank === false) {
         if (!res.script || !res.title || !res.draft_receipt) {

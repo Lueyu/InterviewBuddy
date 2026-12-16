@@ -403,6 +403,28 @@ test("IB-17: browsing the library does not mark an unseen transcript as exposed"
   assert.match(collectText(view.toJSON()), /A_B > C/);
 });
 
+test("IB-17: Unverified scripts never expose a save or audio path, even with an old receipt", async (t) => {
+  setupBrowserEnv(t);
+  mockLibraryReads(t, { notes: [], projects: [], sets: [], episodes: [] });
+  const requests = [];
+  t.mock.method(api, "post", async (path) => {
+    requests.push(path);
+    return {
+      ok: true, saved_to_bank: false, requires_bank_confirmation: true,
+      script: "[离线降级讲稿] 不得合成", title: "未生成", draft_receipt: { signature: "legacy" },
+      degraded: true, generation_mode: "degraded_no_llm", degraded_reason: "LLM_USAGE_UNAVAILABLE",
+    };
+  });
+  const view = await mountLibrary(t);
+  await act(async () => {
+    await view.root.findByProps({ "data-testid": "library-synthesize-commute-podcast-btn" }).props.onClick();
+  });
+  assert.deepEqual(requests, ["/podcasts/commute"]);
+  assert.equal(view.root.findAllByProps({ "data-testid": "commute-confirm-save-bank-btn" }).length, 0);
+  assert.match(collectText(view.root.findByProps({ "data-testid": "commute-podcast-status" })), /未保存.*未合成/);
+  assert.doesNotMatch(collectText(view.toJSON()), /不得合成/);
+});
+
 test("IB-17: Commute podcast shows preview confirmation banner when requires_bank_confirmation=true and confirms on click", async (t) => {
   setupBrowserEnv(t);
   mockLibraryReads(t, { notes: [], projects: [], sets: [], episodes: [] });
@@ -425,9 +447,9 @@ test("IB-17: Commute podcast shows preview confirmation banner when requires_ban
         draft_receipt: { signature: "sample-receipt" },
         script: "面试官老陈：我们先聊边界条件。\n\n然后讲故障恢复。",
         script_preview: "面试官老陈：我们先聊边界条件。",
-        generation_mode: "degraded_no_llm",
-        degraded: true,
-        degraded_reason: "NO_ACTIVE_LLM_CREDENTIALS",
+        generation_mode: "llm",
+        degraded: false,
+        degraded_reason: null,
       };
     }
     return {
@@ -444,8 +466,8 @@ test("IB-17: Commute podcast shows preview confirmation banner when requires_ban
       offline_cached: false,
       script: "面试官老陈：我们先聊边界条件。",
       script_preview: "面试官老陈：我们先聊边界条件。",
-      generation_mode: "degraded_no_llm",
-      degraded: true,
+      generation_mode: "llm",
+      degraded: false,
     };
   });
 

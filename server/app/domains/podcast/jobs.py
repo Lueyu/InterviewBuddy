@@ -16,6 +16,7 @@ from app.ai.llm.billing import BudgetPolicyError
 from app.ai.telemetry.diagnostics import record_diagnostic, redact_sensitive_text
 from app.db import SessionLocal
 from app.domains.podcast.library import episode_topic, extend_series_playlists, lock_workspace, podcast_caption
+from app.domains.podcast.preview import legacy_offline_script
 from app.domains.podcast.voice import estimate_tts_metadata
 from app.models.podcast import EpisodeStatus, PodcastEpisode, PodcastSource
 from app.models.system_diagnostic import SystemDiagnostic
@@ -273,13 +274,15 @@ async def _generate_audio(claim, content):
             raise TtsError("TTS_UNCONFIGURED", "请先配置工作区语音 Key。", 503)
         episode = (
             await session.execute(
-                select(PodcastEpisode.script, PodcastSource.language)
+                select(PodcastEpisode.script, PodcastEpisode.tts_params_json, PodcastSource.language)
                 .join(PodcastSource)
                 .where(claim.condition())
             )
         ).one_or_none()
-    if episode is None or episode.script is None:
+    if episode is None:
         return None
+    if not (episode.script or "").strip() or legacy_offline_script(episode.script, episode.tts_params_json):
+        raise ValueError("Podcast script not eligible for paid synthesis")
 
     audio, seconds = await content.synthesize_mp3(
         episode.script, cfg=cfg, **({"language": episode.language} if episode.language != "zh" else {})

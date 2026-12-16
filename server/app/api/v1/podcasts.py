@@ -19,7 +19,7 @@ from app.domains.bank.practice import visible_question_workspace_clause
 from app.domains.learning.exposure import record_reference_exposure
 from app.domains.podcast import jobs, library, voice
 from app.domains.podcast.plugin import CommutePodcastSynthesizeArgs, synthesize_commute_podcast_handler
-from app.domains.podcast.preview import CommutePreview, InvalidPreview
+from app.domains.podcast.preview import CommutePreview, InvalidPreview, legacy_offline_script
 from app.models import Question, Workspace
 from app.models.podcast import (
     EpisodeStatus,
@@ -274,8 +274,7 @@ async def regenerate_audio_stream(episode_id: ResourceId, ws: WorkspaceDep, sess
     if row is None:
         raise HTTPException(404, "Episode not found")
     question, ep, raw_script, language = row
-    if not (raw_script or "").strip():
-        raise HTTPException(409, "Podcast script is not ready")
+    _require_synthesizable(raw_script, ep.tts_params_json)
 
     script_text = raw_script
     ws_id = ws.id
@@ -348,10 +347,23 @@ async def regenerate_audio_stream(episode_id: ResourceId, ws: WorkspaceDep, sess
     )
 
 
+def _require_synthesizable(script, metadata):
+    if not (script or "").strip() or legacy_offline_script(script, metadata):
+        raise HTTPException(409, "当前讲稿无法用于语音合成。请配置模型并重新生成讲稿。")
+
+
 async def _queue_episode(session, ws, episode_id, transitions, intact):
     workspace_id = ws.id
     owned = (PodcastEpisode.id == episode_id) & (PodcastEpisode.workspace_id == workspace_id)
     for old, new in transitions.items():
+        if new == EpisodeStatus.SYNTHESIZING:
+            row = (await session.execute(
+                select(PodcastEpisode.script, PodcastEpisode.tts_params_json)
+                .where(owned, PodcastEpisode.status == old).with_for_update()
+            )).one_or_none()
+            if row is None:
+                continue
+            _require_synthesizable(*row)
         queued = await session.scalar(
             update(PodcastEpisode)
             .where(
