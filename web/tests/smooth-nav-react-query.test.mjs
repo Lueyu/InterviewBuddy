@@ -14,7 +14,7 @@ import {
   invalidateTwinAndLibrary,
 } from "../src/query/client.tsx";
 import { queryKeys } from "../src/query/keys.ts";
-import { prefetchRoute } from "../src/query/prefetch.ts";
+import { prefetchRoute, scheduleWorkspaceWarmup } from "../src/query/prefetch.ts";
 import { EdgeStatusCapsule } from "../src/interview/layout/EdgeStatusCapsule.tsx";
 import { DevicesPanel } from "../src/interview/settings/DevicesPanel.tsx";
 import { TwinProfile } from "../src/interview/settings/TwinProfile.tsx";
@@ -74,6 +74,7 @@ function setupBrowserEnv(t) {
     globalThis.localStorage = prevLocalStorage;
     globalThis.sessionStorage = prevSessionStorage;
   });
+  return listeners;
 }
 
 function collectText(node) {
@@ -381,6 +382,53 @@ test("AppQueryProvider isolates cache across account/workspace scopeKey changes"
   } finally {
     if (view) await act(async () => view.unmount());
   }
+});
+
+test("workspace warmup releases its listeners and skips scheduled reads when the document leaves", (t) => {
+  const listeners = setupBrowserEnv(t);
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const client = createAppQueryClient();
+  const reads = t.mock.method(client, "prefetchQuery", async () => {});
+
+  for (const event of ["beforeunload", "pagehide"]) {
+    const stop = scheduleWorkspaceWarmup({ client });
+    t.mock.timers.tick(350);
+    window.dispatchEvent({ type: event });
+    t.mock.timers.tick(500);
+    assert.equal(reads.mock.callCount(), 0, event);
+    stop();
+  }
+
+  const stop = scheduleWorkspaceWarmup({ client });
+  t.mock.timers.tick(350);
+  t.mock.timers.tick(450);
+  assert.deepEqual(reads.mock.calls.map(c => c.arguments[0].queryKey), [
+    queryKeys.packsList(), queryKeys.onboardingState(), queryKeys.settingsModels(),
+    queryKeys.twinProfile(), queryKeys.librarySummary(), queryKeys.examsList(),
+  ]);
+  for (const event of ["beforeunload", "pagehide"]) {
+    assert.equal(listeners.get(event)?.size, 0);
+  }
+  stop();
+  client.clear();
+});
+
+test("workspace departure cancels pending idle callbacks before loading route chunks", (t) => {
+  setupBrowserEnv(t);
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  let queued;
+  window.requestIdleCallback = cb => { queued = cb; return 7; };
+  window.cancelIdleCallback = t.mock.fn();
+  const client = createAppQueryClient();
+  const reads = t.mock.method(client, "prefetchQuery", async () => {});
+  const stop = scheduleWorkspaceWarmup({ client });
+  window.dispatchEvent({ type: "pagehide" });
+  assert.deepEqual(window.cancelIdleCallback.mock.calls.map(c => c.arguments[0]), [7]);
+  queued();
+  t.mock.timers.tick(500);
+  assert.equal(reads.mock.callCount(), 0);
+  stop();
+  client.clear();
 });
 
 test("prefetchRoute enforces standard vs owner isolation and InterviewShell keeps Suspense inside Outlet", async (t) => {
