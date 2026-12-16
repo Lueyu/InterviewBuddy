@@ -259,7 +259,8 @@ export default function InterviewShell() {
 function InterviewShellInner() {
   const { dark, setPreference } = useInterviewAppearance();
   const { wsOpen } = useAppState();
-  const { canSignOut, signOut, account, isOwner, isDeveloper, accountTier, activeWorkspace } = useWorkspaceSession();
+  const session = useWorkspaceSession();
+  const { canSignOut, signOut, account, isOwner, activeWorkspace } = session;
   const {
     state: onboardingState,
     refresh: refreshOnboarding,
@@ -576,12 +577,7 @@ function InterviewShellInner() {
     return () => window.removeEventListener("keydown", onWindowKeyDown);
   }, [cmdOpen, mobileDrawerOpen, wsOpen]);
 
-  const canInspectPrompt = canInspectPromptDiagnostics({
-    isOwner,
-    isDeveloper,
-    accountTier,
-    activeWorkspace: workspace,
-  });
+  const canInspectPrompt = canInspectPromptDiagnostics({ ...session, activeWorkspace: workspace });
 
   const openMemory = useCallback(() => {
     if (!canInspectPrompt) {

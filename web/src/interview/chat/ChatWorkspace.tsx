@@ -275,15 +275,11 @@ function Conversation({
 }: Props & { sessionId?: number; invalidId: boolean; liveTurn: { current: LiveTurn | undefined } }) {
   const t = useT();
   const locale = useLocale();
-  const { isOwner, isDeveloper, accountTier, activeWorkspace, switchWorkspace, refreshSession } = useWorkspaceSession();
+  const workspaceSession = useWorkspaceSession();
+  const { isDeveloper, switchWorkspace, refreshSession } = workspaceSession;
   const appearanceCtx = useOptionalInterviewAppearance();
   const setThemePreference = appearanceCtx?.setPreference;
-  const canInspectPrompt = canInspectPromptDiagnostics({
-    isOwner,
-    isDeveloper,
-    accountTier,
-    activeWorkspace,
-  });
+  const canInspectPrompt = canInspectPromptDiagnostics(workspaceSession);
   const english = locale === "en";
   const isMobileViewport = useIsMobile();
   const label = (zh: string, en: string) => (english ? en : zh);

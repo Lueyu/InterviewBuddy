@@ -178,13 +178,7 @@ export function ContextInspector({
   const english = useLocale() === "en";
   const t = useT();
   const label = (zh: string, en: string) => (english ? en : zh);
-  const { isDeveloper, accountTier, isOwner, activeWorkspace } = useWorkspaceSession();
-  const canInspectPrompt = canInspectPromptDiagnostics({
-    isOwner,
-    isDeveloper,
-    accountTier,
-    activeWorkspace,
-  });
+  const canInspectPrompt = canInspectPromptDiagnostics(useWorkspaceSession());
   const canInspectOtel = canInspectPrompt;
   const effectiveTab: InspectorTab = tab === "trace" && canInspectOtel ? "trace" : "prompt";
 

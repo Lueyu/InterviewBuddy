@@ -68,11 +68,21 @@ export interface PromptDiagnosticsAccessInput {
   isDemo?: boolean;
 }
 
-export function canInspectPromptDiagnostics(input: PromptDiagnosticsAccessInput): boolean {
+export function canOpenWorkspaceDiagnostics(input: PromptDiagnosticsAccessInput): boolean {
   if (input.isDemo || input.activeWorkspace === 'demo') {
     return false;
   }
   return Boolean(input.isOwner || input.isDeveloper || input.accountTier === 'developer');
+}
+
+export function canInspectPromptDiagnostics(
+  input: PromptDiagnosticsAccessInput & Pick<WorkspaceSessionValue, 'account'>,
+): boolean {
+  if (!canOpenWorkspaceDiagnostics(input)) return false;
+  // Match AuthenticatedPrincipal.can_view_developer_diagnostics. A claimed
+  // owner still has an account, whereas an owner PAT has no account.
+  if (input.accountTier !== 'developer') return Boolean(input.isOwner && !input.account);
+  return !input.account || Boolean(input.isOwner) || input.account.workspace_slug === input.activeWorkspace;
 }
 
 export const WorkspaceSessionContext = createContext<WorkspaceSessionValue>({

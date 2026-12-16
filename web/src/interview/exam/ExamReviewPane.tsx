@@ -5,7 +5,7 @@ import { VoiceBattleReportView } from "../voice/VoiceBattleReportView";
 import { api, normalizeError } from "../../api/client";
 import { invalidateExamState } from "../../query/client";
 import ShadowJudgePanel from "../../components/ShadowJudgePanel";
-import { canInspectPromptDiagnostics, useWorkspaceSession } from "../../components/WorkspaceLogin";
+import { canOpenWorkspaceDiagnostics, useWorkspaceSession } from "../../components/WorkspaceLogin";
 import { ErrorNotice, type ErrorLike } from "../kit/ErrorNotice";
 import { Icon } from "../kit/Icon";
 import { TactileButton } from "../kit/TactileControls";
@@ -80,8 +80,7 @@ function ReviewPane({
   const english = useLocale() === "en";
   const isMobile = useIsMobile();
   const navigate = useNavigate();
-  const { isOwner, isDeveloper, accountTier } = useWorkspaceSession();
-  const showShadowJudge = canInspectPromptDiagnostics({ isOwner, isDeveloper, accountTier });
+  const showShadowJudge = canOpenWorkspaceDiagnostics(useWorkspaceSession());
   const [report, setReport] = useState<Report | null>(initialReport);
   const [error, setError] = useState<ErrorLike>(null);
   const [revision, setRevision] = useState(0);

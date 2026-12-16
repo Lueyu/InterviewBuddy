@@ -7,7 +7,7 @@ import {
   normalizeError,
 } from "../api/client";
 import LanguageSelector from "../components/LanguageSelector";
-import { canInspectPromptDiagnostics, useWorkspaceSession } from "../components/WorkspaceLogin";
+import { canOpenWorkspaceDiagnostics, useWorkspaceSession } from "../components/WorkspaceLogin";
 import { useLocale } from "../i18n";
 import { useAppQuery } from "../query/client";
 import { settingsOverviewQuery } from "../query/keys";
@@ -504,13 +504,7 @@ export default function InterviewSettings() {
   const { soundEnabled, setSoundEnabled } = useTactileSoundPreference();
   const [searchParams, setSearchParams] = useSearchParams();
 
-  const { isOwner, isDeveloper, accountTier, activeWorkspace } = useWorkspaceSession();
-  const canInspectDiagnostics = canInspectPromptDiagnostics({
-    isOwner,
-    isDeveloper,
-    accountTier,
-    activeWorkspace,
-  });
+  const canInspectDiagnostics = canOpenWorkspaceDiagnostics(useWorkspaceSession());
 
   const rawTab = resolveActiveTab(searchParams);
   const activeTab: SettingsTabId =

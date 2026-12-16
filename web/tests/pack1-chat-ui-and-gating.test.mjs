@@ -232,6 +232,34 @@ test("Prompt Inspector is strictly gated to Owner/Developer (hidden for standard
   );
   assert.equal(standardHtml, "", "ContextInspector must render nothing for standard users");
 
+  const claimed = {
+    ...standardSession,
+    account: { ...standardSession.account, is_owner: true, workspace_slug: "personal" },
+    isOwner: true,
+    isDeveloper: true,
+    activeWorkspace: "personal",
+  };
+  for (const authMethod of ["password", "oauth"]) {
+    const session = { ...claimed, authMethod };
+    assert.equal(authMod.canInspectPromptDiagnostics(session), false, "ownership does not change a standard account's trace tier");
+    const markup = renderToStaticMarkup(h(WorkspaceSessionContext.Provider, { value: session },
+      h(MemoryRouter, null, h(ContextInspector, { open: true, tab: "prompt", inspectedMessage: null }))));
+    assert.equal(markup, "");
+  }
+  const developer = {
+    ...standardSession,
+    account: { ...standardSession.account, workspace_slug: "u9", account_tier: "developer" },
+    isDeveloper: true,
+    accountTier: "developer",
+  };
+  assert.equal(authMod.canInspectPromptDiagnostics(developer), true);
+  assert.equal(authMod.canInspectPromptDiagnostics({ ...developer, activeWorkspace: "unrelated" }), false);
+  assert.equal(authMod.canInspectPromptDiagnostics({ ...developer, activeWorkspace: "demo" }), false);
+  const ownerPat = { ...claimed, account: null, authMethod: "pat" };
+  assert.equal(authMod.canInspectPromptDiagnostics(ownerPat), true);
+  assert.equal(authMod.canInspectPromptDiagnostics({ ...ownerPat, isOwner: false }), false);
+  assert.equal(authMod.canInspectPromptDiagnostics({ ...ownerPat, activeWorkspace: "demo" }), false);
+
   // Static check that InterviewShell and ChatWorkspace gate prompt inspector triggers via canInspectPromptDiagnostics
   const shellSrc = await readFile(new URL("../src/interview/InterviewShell.tsx", import.meta.url), "utf8");
   const chatSrc = await readFile(new URL("../src/interview/chat/ChatWorkspace.tsx", import.meta.url), "utf8");

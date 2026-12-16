@@ -169,13 +169,7 @@ function tooShort(text: string) {
 }
 
 export default function LongTermMemorySection() {
-  const { isOwner, isDeveloper, accountTier, activeWorkspace } = useWorkspaceSession();
-  const canInspectPrompt = canInspectPromptDiagnostics({
-    isOwner,
-    isDeveloper,
-    accountTier,
-    activeWorkspace,
-  });
+  const canInspectPrompt = canInspectPromptDiagnostics(useWorkspaceSession());
   const resource = useRead<MemoryListPayload>("/memory");
   const action = useAction();
 
