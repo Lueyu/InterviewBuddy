@@ -39,7 +39,7 @@ from codekit.git_fetch import (
     hardened_archive_fetch,
     hardened_git_clone,
 )
-from codekit.indexer import RepoStructuralIndex
+from codekit.indexer import RepoStructuralIndex, SourceChangedError
 
 from interviewbuddy_cli import device_agent
 from interviewbuddy_cli.auth_ladder import resolve_git_auth
@@ -1655,6 +1655,20 @@ class EdgeDaemonWsClient:
         }
         return scrub_outbound_payload(payload)
 
+    def _verified_source_hits(self, repo_root: Path, query: str, limit: int):
+        cached = self._index_cache.get(str(repo_root))
+        idx = self._get_or_build_repo_index(repo_root)
+        return idx.verified_hits(
+            repo_root, query, limit=limit,
+            allowed=lambda p: check_privacy_blocklist(p, home_dir=self.home_dir).allowed,
+            refresh_empty=cached is not None and self._index_cache.get(str(repo_root)) is cached,
+        )
+
+    @staticmethod
+    def _source_changed():
+        return {"_rpc_error": True, "error_code": "SOURCE_CHANGED",
+                "message": "文件在读取过程中发生变化。请在保存完成后重新读取。"}
+
     async def _rpc_fast_search(self, request_id: str, params: Mapping[str, Any]) -> dict[str, Any]:
         t0 = time.perf_counter()
         repo_root, _, err = await self._check_repo_policy_and_ask(
@@ -1706,12 +1720,12 @@ class EdgeDaemonWsClient:
                 "local_elapsed_ms": max(0, int(round((time.perf_counter() - t0) * 1000))),
             }
 
-        idx = self._get_or_build_repo_index(repo_root)
+        try:
+            hits = self._verified_source_hits(repo_root, query, limit)
+        except SourceChangedError:
+            return self._source_changed()
         matches = []
-        for hit, lines in idx.source_hits(
-            repo_root, query, limit=limit,
-            allowed=lambda p: check_privacy_blocklist(p, home_dir=self.home_dir).allowed,
-        ):
+        for hit, lines in hits:
             rel, ln = hit["path"], hit["line"]
             matches.append({
                 "path": rel,
@@ -1744,12 +1758,11 @@ class EdgeDaemonWsClient:
         start_line = int(params.get("start_line") or 1)
         end_line = int(params.get("end_line") or (start_line + 59))
         if symbol and target_file is None:
-            idx = self._get_or_build_repo_index(repo_root)
-            hits = idx.source_hits(
-                repo_root, symbol, limit=5,
-                allowed=lambda p: check_privacy_blocklist(p, home_dir=self.home_dir).allowed,
-            )
-            match = next(hits, None)
+            try:
+                hits = self._verified_source_hits(repo_root, symbol, 5)
+            except SourceChangedError:
+                return self._source_changed()
+            match = hits[0] if hits else None
             if match is None:
                 return {"_rpc_error": True, "error_code": "SYMBOL_NOT_FOUND", "message": f"Symbol not found: {symbol!r}"}
             best, lines = match

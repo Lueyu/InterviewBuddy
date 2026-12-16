@@ -10,7 +10,7 @@ import re
 import sqlite3
 from typing import Any
 
-from codekit.sources import MAX_FILE_READ_BYTES, LocalRepoSourceProvider, _SKIP_PARTS, is_safe_source_path, redact_source
+from codekit.sources import MAX_FILE_READ_BYTES, LocalRepoSourceProvider, _SKIP_PARTS, is_safe_source_path, redact_source, within_prefix
 
 _JS_TS_SUFFIXES = frozenset({".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx"})
 _GO_SUFFIXES = frozenset({".go"})
@@ -238,6 +238,10 @@ def _fts_terms(raw: str) -> list[str]:
 
 def _fts_query(raw: str) -> str:
     return " OR ".join(f'"{t}"' for t in _fts_terms(raw))
+
+
+class SourceChangedError(ValueError):
+    """An indexed location cannot safely be attributed to the current file."""
 
 
 class RepoStructuralIndex:
@@ -558,7 +562,7 @@ class RepoStructuralIndex:
         self._conn.commit()
         return {"updated": updated, "deleted": deleted}
 
-    def search(self, query: str, *, limit: int = 20) -> list[dict[str, Any]]:
+    def search(self, query: str, *, limit: int = 20, path_prefix: str = "") -> list[dict[str, Any]]:
         """BM25 search across paths, symbol names, imports, and redacted excerpts."""
         fts_q = _fts_query(query)
         if not fts_q:
@@ -570,11 +574,11 @@ class RepoStructuralIndex:
                    snippet(files_fts, 3, '', '', '...', 24) AS excerpt
             FROM files_fts
             JOIN files f ON f.path = files_fts.path
-            WHERE files_fts MATCH ?
+            WHERE files_fts MATCH ? AND (? = '' OR f.path = ? OR instr(f.path, ? || '/') = 1)
             ORDER BY rank
             LIMIT ?
             """,
-            (fts_q, cap),
+            (fts_q, path_prefix, path_prefix, path_prefix, cap),
         ).fetchall()
         return [
             {
@@ -594,18 +598,24 @@ class RepoStructuralIndex:
         provider = LocalRepoSourceProvider(root)
         seen: set[tuple[str, int]] = set()
         terms = _fts_terms(query.casefold())
-        for hit in self.find_definitions(query, limit=limit) + self.search(query, limit=limit):
+        path_prefix = path_prefix.rstrip("/")
+        candidates = self.find_definitions(query, limit=limit, path_prefix=path_prefix)
+        candidates += self.search(query, limit=limit, path_prefix=path_prefix)
+        for hit in candidates:
             rel = hit["path"]
-            if not rel.startswith(path_prefix) or not is_safe_source_path(rel):
+            if not within_prefix(rel, path_prefix) or not is_safe_source_path(rel):
                 continue
             path = provider._safe_file(rel)
             if path is None or not allowed(path):
                 continue
             row = self._conn.execute("SELECT blob_sha FROM files WHERE path = ?", (rel,)).fetchone()
-            with path.open("rb") as stream:
-                data = stream.read(MAX_FILE_READ_BYTES + 1)
+            try:
+                with path.open("rb") as stream:
+                    data = stream.read(MAX_FILE_READ_BYTES + 1)
+            except OSError as exc:
+                raise SourceChangedError("File changed during source lookup.") from exc
             if not row or len(data) > MAX_FILE_READ_BYTES or hashlib.sha256(data).hexdigest() != row["blob_sha"]:
-                raise ValueError("Source changed since indexing. Refresh the repository before citing lines.")
+                raise SourceChangedError("Source changed since indexing. Refresh the repository before citing lines.")
             lines = redact_source(data.decode("utf-8")).splitlines()
             # FTS5 ranks files, not lines. A path match alone cannot substantiate a line citation.
             line = hit.get("line_start") or next(
@@ -618,7 +628,25 @@ class RepoStructuralIndex:
             if len(seen) >= limit:
                 break
 
-    def find_definitions(self, symbol: str, *, limit: int = 20) -> list[dict[str, Any]]:
+    def verified_hits(
+        self, root: Path, query: str, *, limit: int, allowed: Callable[[Path], bool],
+        path_prefix: str = "", refresh_empty: bool = False,
+    ) -> list[tuple[dict[str, Any], list[str]]]:
+        """Discard partial matches and try one fresh index on a racing edit or a cached miss."""
+        def read():
+            return list(self.source_hits(root, query, limit=limit, allowed=allowed, path_prefix=path_prefix))
+
+        try:
+            hits = read()
+        except SourceChangedError:
+            pass
+        else:
+            if hits or not refresh_empty:
+                return hits
+        self.update_incremental(root, target_sha="working-tree")
+        return read()
+
+    def find_definitions(self, symbol: str, *, limit: int = 20, path_prefix: str = "") -> list[dict[str, Any]]:
         """Locate where `symbol` is defined."""
         q = (symbol or "").strip()
         if not q:
@@ -627,11 +655,12 @@ class RepoStructuralIndex:
             """
             SELECT path, name, kind, line_start, line_end, signature
             FROM symbols
-            WHERE name = ? OR name LIKE ?
+            WHERE (name = ? OR name LIKE ?)
+              AND (? = '' OR path = ? OR instr(path, ? || '/') = 1)
             ORDER BY CASE WHEN name = ? THEN 0 ELSE 1 END, path, line_start
             LIMIT ?
             """,
-            (q, f"%.{q}", q, max(1, min(int(limit), 100))),
+            (q, f"%.{q}", path_prefix, path_prefix, path_prefix, q, max(1, min(int(limit), 100))),
         ).fetchall()
         return [dict(row) for row in rows]
 

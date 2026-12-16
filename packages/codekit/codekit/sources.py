@@ -248,6 +248,12 @@ def _normalize_rel_path(raw: str) -> str:
     return norm
 
 
+def within_prefix(path: str, prefix: str) -> bool:
+    """A selector is an exact file or directory, never a partial sibling name."""
+    root = prefix.rstrip("/")
+    return not root or path == root or path.startswith(root + "/")
+
+
 def _normalize_prefix(prefix: str) -> str:
     clean = str(prefix or "").replace("\\", "/").strip().lstrip("/")
     if clean and (".." in clean.split("/") or not is_safe_source_path(clean.rstrip("/") + "/a.py")):
@@ -378,7 +384,7 @@ class LocalRepoSourceProvider:
                     stack.append((resolved, depth + 1))
                 elif resolved.is_file():
                     rel = resolved.relative_to(self.root).as_posix()
-                    if prefix and not rel.startswith(prefix):
+                    if not within_prefix(rel, prefix):
                         continue
                     if is_safe_source_path(rel):
                         try:
@@ -472,7 +478,7 @@ class EphemeralUploadProvider:
         del max_depth
         prefix = _normalize_prefix(path)
         cap = max(1, min(int(limit), 500))
-        paths = [p for p in sorted(self._files) if not prefix or p.startswith(prefix)]
+        paths = [p for p in sorted(self._files) if within_prefix(p, prefix)]
         return {
             "ok": True,
             "total": len(paths),
@@ -505,7 +511,7 @@ class EphemeralUploadProvider:
         q_low = q.lower()
         matches: list[dict[str, Any]] = []
         for rel in sorted(self._files):
-            if prefix and not rel.startswith(prefix):
+            if not within_prefix(rel, prefix):
                 continue
             for idx, line in enumerate(self._files[rel].splitlines(), start=1):
                 if q_low in line.lower():

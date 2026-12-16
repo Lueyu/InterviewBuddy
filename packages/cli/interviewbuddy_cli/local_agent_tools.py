@@ -623,8 +623,8 @@ async def _tool_code_search_text(ctx: LocalAgentContext, params: Mapping[str, An
                 idx.build_full(repo_root, commit_sha="working-tree", repo_key=repo_root.name)
             elif prepared is None:
                 idx.update_incremental(repo_root, target_sha="working-tree")
-            hits = idx.source_hits(
-                repo_root, query, limit=limit, path_prefix=path_prefix,
+            hits = idx.verified_hits(
+                repo_root, query, limit=limit, path_prefix=path_prefix, refresh_empty=prepared is not None,
                 allowed=lambda p: check_privacy_blocklist(p, home_dir=ctx.home_dir).allowed,
             )
             return [
@@ -635,7 +635,12 @@ async def _tool_code_search_text(ctx: LocalAgentContext, params: Mapping[str, An
         finally:
             idx.close()
 
-    matches = await asyncio.to_thread(_search)
+    from codekit.indexer import SourceChangedError
+
+    try:
+        matches = await asyncio.to_thread(_search)
+    except SourceChangedError:
+        return {"ok": False, "error_code": "SOURCE_CHANGED", "message": "Source changed during lookup. Retry after saving."}
     return {"ok": True, "repo": repo_root.name, "query": query, "matches": matches}
 
 
