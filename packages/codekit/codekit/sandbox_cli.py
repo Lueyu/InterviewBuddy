@@ -374,16 +374,11 @@ async def force_kill_and_remove(
 ) -> bool:
     if backend not in ("native", "wsl") or not container_name:
         return True
-    ok = True
-    for subcmd in (("kill", container_name), ("rm", "-f", container_name)):
-        try:
-            rc, _out, err = await runner(docker_cmd(config, backend, *subcmd), timeout=10.0)
-            if subcmd[0] == "rm" and rc != 0 and "no such container" not in err.lower():
-                ok = False
-        except Exception:
-            if subcmd[0] == "rm":
-                ok = False
-    return ok
+    try:
+        await runner(docker_cmd(config, backend, "kill", container_name), timeout=10.0)
+    except Exception:
+        pass  # rm -f still terminates the container and confirms removal.
+    return await force_remove_container(config, backend, container_name, runner=runner)
 
 
 async def force_remove_container(
@@ -395,11 +390,23 @@ async def force_remove_container(
 ) -> bool:
     if backend not in ("native", "wsl") or not container_name:
         return True
+    cmd = docker_cmd(config, backend, "rm", "-f", container_name)
     try:
-        rc, _out, err = await runner(docker_cmd(config, backend, "rm", "-f", container_name), timeout=10.0)
-        return rc == 0 or "no such container" in err.lower()
+        # Docker --rm may start deleting the container between kill and rm.
+        # Require confirmation within the original cleanup deadline.
+        async with asyncio.timeout(10.0):
+            for delay in (0, 0.05, 0.1, 0.2, 0.4, 0.8):
+                if delay:
+                    await asyncio.sleep(delay)
+                rc, _out, err = await runner(cmd, timeout=10.0)
+                message = err.lower()
+                if rc == 0 or "no such container" in message:
+                    return True
+                if "removal of container" not in message or "already in progress" not in message:
+                    return False
     except Exception:
         return False
+    return False
 
 
 async def reap_labeled_containers(

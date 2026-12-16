@@ -17,6 +17,7 @@ from codekit.sandbox import (
     SandboxConfig,
     SandboxExecRequest,
 )
+from codekit.sandbox_cli import force_kill_and_remove, force_remove_container
 
 REQUIRED_SECURITY_FLAG_PREFIXES = (
     "--network=none",
@@ -220,6 +221,45 @@ async def test_repo_ro_mount_and_command_args_and_secret_scrubbing(
     )
     assert res_code.ok is True
     assert f"{repo.resolve()}:/repo:ro" in " ".join(captured_cmds[0])
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("kill_first", [False, True])
+@pytest.mark.parametrize(
+    ("last_rc", "last_error", "expected"),
+    [(0, "", True), (1, "No such container: cp-test", True), (1, "permission denied", False)],
+)
+async def test_cleanup_confirms_auto_removal_after_docker_conflict(
+    kill_first: bool, last_rc: int, last_error: str, expected: bool
+) -> None:
+    operations = []
+
+    async def run(cmd, *, timeout):
+        assert cmd[-1] == "cp-test" and 0 < timeout <= 10
+        operations.append(cmd[1])
+        if cmd[1] == "kill":
+            return 0, "", ""
+        if operations.count("rm") == 1:
+            return 1, "", "Error response from daemon: removal of container cp-test is already in progress"
+        return last_rc, "", last_error
+
+    cleanup = force_kill_and_remove if kill_first else force_remove_container
+    assert await cleanup(SandboxConfig(), "native", "cp-test", runner=run) is expected
+    assert operations == (["kill"] if kill_first else []) + ["rm", "rm"]
+
+
+@pytest.mark.asyncio
+async def test_cleanup_does_not_assume_stuck_removal_succeeded() -> None:
+    attempts = 0
+
+    async def run(cmd, *, timeout):
+        nonlocal attempts
+        attempts += 1
+        assert cmd[-3:] == ["rm", "-f", "cp-test"]
+        return 1, "", "removal of container cp-test is already in progress"
+
+    assert not await force_remove_container(SandboxConfig(), "wsl", "cp-test", runner=run)
+    assert 1 < attempts <= 6
 
 
 @pytest.mark.asyncio
