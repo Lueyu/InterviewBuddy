@@ -640,6 +640,24 @@ test("translate a parenthesized memory attribution without rewriting examples or
   ]) assert.equal(display(literal), literal);
 });
 
+test("a cited memory aside may lead straight into Chinese prose", () => {
+  const memory = { kind: "user_memory", id: 11, text: JSON.stringify({ type: "CareerGoal" }) };
+  const display = (text, english = false) => chatModel.presentReply(text, [memory], english);
+  const raw = "你的已确认记忆（CareerGoal，个人自述）中明确写到“保留验证时间”。";
+  assert.equal(display(raw), "你的已确认记忆（求职目标，个人自述）中明确写到“保留验证时间”。");
+  assert.equal(display(raw, true), "你的已确认记忆（Career goal，个人自述）中明确写到“保留验证时间”。");
+  assert.equal(display("已确认的记忆（`CareerGoal`）里有这条记录。"), "已确认的记忆（求职目标）里有这条记录。");
+  assert.equal(display("已确认记忆（**CareerGoal**）记录了方向。"), "已确认记忆（**求职目标**）记录了方向。");
+  assert.equal(chatModel.presentReply(raw, [], false), raw);
+  assert.equal(chatModel.presentReply(raw, [{ ...memory, kind: "project_profile" }], false), raw);
+  for (const literal of [
+    "已确认记忆（ProjectIssue）中有说明。", "已确认记忆（CareerGoal）样本.csv",
+    "已确认记忆（CareerGoal）归档/原文", "已确认记忆（CareerGoal）备份\\文件",
+    "字段值为已确认记忆（CareerGoal）里的类型。", "已确认记忆（CareerGoal）原样传入。",
+    "`" + raw + "`", "~~~text\n" + raw + "\n~~~", "[查看](./已确认记忆（CareerGoal）示例)",
+  ]) assert.equal(display(literal), literal);
+});
+
 test("localize confirmed memory titles and attributed counts, keeping identifiers in code", () => {
   const source = (id, type) => ({ kind: "user_memory", id, text: JSON.stringify({ type }) });
   const sources = [source(26, "CareerGoal"), source(7, "ProjectDecision"), source(5, "ProjectDecision")];

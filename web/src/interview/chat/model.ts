@@ -1113,7 +1113,11 @@ function memorySourceAside(before: string, after: string): boolean {
   const close = after.search(/[）)]/);
   if (close < 0) return false;
   const suffix = after.slice(close + 1);
-  if (!/^(?:$|[\s，。！？、；：,;:!?）)*」”]|\.(?:\s|$))/.test(suffix)) return false;
+  // Chinese prose can continue directly after the closing parenthesis.
+  // Keep adjacent path components literal just like filename extensions.
+  if (/^\p{Script=Han}/u.test(suffix)) {
+    if (/^[^\s，。！？、；：,;:!?]*[/\\]/.test(suffix)) return false;
+  } else if (!/^(?:$|[\s，。！？、；：,;:!?）)*」”]|\.(?:\s|$))/.test(suffix)) return false;
   return !/^[^，。！？、；：,;:!?\n]*\.\w/.test(suffix);
 }
 
