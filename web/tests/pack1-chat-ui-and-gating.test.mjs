@@ -625,6 +625,11 @@ test("translate a parenthesized memory attribution without rewriting examples or
   for (const literal of [
     "已确认记忆（ProjectDecision，历史）", "已确认记忆（CareerGoal.json，见文件）",
     "已确认记忆（CareerGoal()）", "记忆函数（CareerGoal，arg）",
+    "[下载](docs/已确认记忆(CareerGoal).md)", "[下载](docs/已确认记忆（CareerGoal）.md)",
+    "docs/已确认记忆（CareerGoal）.md", "执行已确认记忆(`CareerGoal`, profile)",
+    "运行已确认记忆(CareerGoal, profile)", "![引用](docs/自述记忆（CareerGoal）.jpg)",
+    "[doc]: docs/已确认记忆（CareerGoal）.md", "[已确认记忆（CareerGoal）][raw]",
+    "Confirmed memory (CareerGoal).md", "user.confirmed memory (CareerGoal, key)",
     "字段 kind 的已确认记忆（CareerGoal，枚举）", "用户自述记忆（`CareerGoal`，原样传入）。",
     "~~~txt\n" + quote + "\n~~~",
   ]) assert.equal(display(literal), literal);
