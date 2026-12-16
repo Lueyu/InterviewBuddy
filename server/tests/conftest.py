@@ -71,6 +71,16 @@ async def prepare_schema():
         await engine.dispose()
 
 
+@pytest_asyncio.fixture(autouse=True)
+async def dispose_default_pool():
+    """Background services may use the process-wide engine outside db_session."""
+    from app.db import engine
+
+    yield
+    # Release idle asyncpg connections before pytest closes their owning loop.
+    await engine.dispose()
+
+
 @pytest_asyncio.fixture
 async def db_session(monkeypatch):
     await prepare_schema()
