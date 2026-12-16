@@ -1103,6 +1103,20 @@ function isLiteralSourceValue(text: string, start: number, end: number): boolean
   return false;
 }
 
+// Accept a source label in a prose aside, never a call or part of a file name.
+function memorySourceAside(before: string, after: string): boolean {
+  const match = /(?:已确认的?记忆|(?:个人|用户|本人)?自述记忆|\b(?:confirmed|self-reported) memory)\**(?:[ \t]*（|[ \t]+\()[ \t*]*$/i.exec(before);
+  if (!match || !/^[* \t]*[，,；;）)]/.test(after)) return false;
+  const context = before.slice(0, match.index).split(/[。！？\n]|\.\s+/).pop() || "";
+  if (/[./\\\[]\S*$/.test(context)
+    || /文件|目录|路径|链接|附件|\b(?:file(?:name)?s?|path|directory|folder|link|open)\b/i.test(context)) return false;
+  const close = after.search(/[）)]/);
+  if (close < 0) return false;
+  const suffix = after.slice(close + 1);
+  if (!/^(?:$|[\s，。！？、；：,;:!?）)*」”]|\.(?:\s|$))/.test(suffix)) return false;
+  return !/^[^，。！？、；：,;:!?\n]*\.\w/.test(suffix);
+}
+
 function planReceiptIds(cards: Message["config_cards"]): Set<string> {
   const ids = new Set<string>();
   for (const card of cards ?? []) {
@@ -1158,11 +1172,7 @@ export function presentReply(
       && /^\**[ \t]*(?:$|[\n\r，。；、,;|）)]|\.(?:\s|$)|（已确认）|[（(][ \t]*(?:类型|type)[ \t]*[:：](?![=:]))/i.test(after);
     const selfReport = /(?:^|[\s，。；：|>*-])(?:来源[是为]?|依据|来自|源自|根据)[ \t:：]*(?:本人|用户|你|我)的?[ \t*]*$/.test(prefix)
       && /^[* \t]*(?:个人|用户|本人)?自述(?:记录|条目)?(?=$|[\s（(，。；、,;|）)]|\.(?:\s|$))/.test(after);
-    // A source aside can quote a numbered item. Never interpret an unspaced
-    // ASCII call, a path component or an unresolved reference as an attribution.
-    const memoryAside = /(?:已确认的?记忆|(?:个人|用户|本人)?自述记忆|\b(?:confirmed|self-reported) memory)\**(?:[ \t]*（|[ \t]+\()[ \t*]*$/i.test(prefix)
-      && !/[./\\\[][^ \t，。；：]*[ \t]*(?:memory[ \t]*)?[（(][ \t*]*$/i.test(prefix)
-      && /^[* \t]*(?:[，,；;]|[）)](?![\\/\w]|\.\w))/.test(after);
+    const memoryAside = memorySourceAside(prefix, after.slice(0, 512));
     const isLabel = sourceHeading || selfReport || memoryAside
       || (/\bself-reported[ \t*]+$/i.test(prefix) && /^[* \t]*(?:entry|record)(?=$|[\s,;:)]|\.(?:\s|$))/i.test(after))
       || /(?:记忆(?:类型|分类|类别)|\bmemory (?:category|type))[\s:：*·-]*$/i.test(prefix)

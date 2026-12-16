@@ -630,6 +630,11 @@ test("translate a parenthesized memory attribution without rewriting examples or
     "运行已确认记忆(CareerGoal, profile)", "![引用](docs/自述记忆（CareerGoal）.jpg)",
     "[doc]: docs/已确认记忆（CareerGoal）.md", "[已确认记忆（CareerGoal）][raw]",
     "Confirmed memory (CareerGoal).md", "user.confirmed memory (CareerGoal, key)",
+    "Open Confirmed memory (CareerGoal)-v2.md", "打开文件：已确认记忆（CareerGoal）备份.md",
+    "文件名为 已确认记忆（CareerGoal，用户自述）", "Confirmed memory (CareerGoal, self-report).txt",
+    "文件路径是 /tmp/已确认记忆（CareerGoal，2026）/README", "C:\\Docs\\已确认记忆（CareerGoal，副本）.txt",
+    "See the file Confirmed memory (CareerGoal, revision two)", "已确认记忆（CareerGoal）_2026",
+    "Open Confirmed memory (CareerGoal) final.md", "参见文件夹 已确认记忆（CareerGoal）。",
     "字段 kind 的已确认记忆（CareerGoal，枚举）", "用户自述记忆（`CareerGoal`，原样传入）。",
     "~~~txt\n" + quote + "\n~~~",
   ]) assert.equal(display(literal), literal);
