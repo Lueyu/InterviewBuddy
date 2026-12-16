@@ -86,7 +86,10 @@ export function OnboardingProvider({ children }: { children: ReactNode }) {
   const applyState = useCallback(
     (next: OnboardingStatePayload) => {
       if (queryClient) {
-        queryClient.setQueryData(queryKeys.onboardingState(), next);
+        // A new account can skip the wizard while its first GET is still in flight.
+        const queryKey = queryKeys.onboardingState();
+        void queryClient.cancelQueries({ queryKey, exact: true });
+        queryClient.setQueryData(queryKey, next);
         setOverrideState(null);
       } else {
         setOverrideState(next);

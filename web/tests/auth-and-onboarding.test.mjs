@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { createElement as h } from "react";
-import { MemoryRouter, useNavigate } from "react-router-dom";
+import { MemoryRouter, useLocation, useNavigate } from "react-router-dom";
 import { act, create } from "react-test-renderer";
 import { InterviewAppearance } from "../src/interview/appearance.tsx";
 import { evaluatePasswordStrength } from "../src/interview/auth/passwordStrength.ts";
@@ -12,7 +12,9 @@ import DeveloperPatView from "../src/interview/auth/DeveloperPatView.tsx";
 import PasswordResetView from "../src/interview/auth/PasswordResetView.tsx";
 import RecoveryCeremony from "../src/interview/auth/RecoveryCeremony.tsx";
 import GettingStartedChecklist from "../src/interview/onboarding/GettingStartedChecklist.tsx";
-import { OnboardingProvider } from "../src/interview/onboarding/OnboardingContext.tsx";
+import { OnboardingProvider, useOnboarding } from "../src/interview/onboarding/OnboardingContext.tsx";
+import { AppQueryProvider, createAppQueryClient } from "../src/query/client.tsx";
+import { queryKeys } from "../src/query/keys.ts";
 import OnboardingWizard from "../src/interview/onboarding/OnboardingWizard.tsx";
 import { LocalModelSetupPanel } from "../src/interview/settings/ModelsRegistryPanel.tsx";
 import SpotlightTour from "../src/interview/onboarding/SpotlightTour.tsx";
@@ -336,6 +338,51 @@ test("DeveloperPatView trims pasted token whitespace and submits to /auth/pat", 
       act(() => tree.unmount());
     },
   );
+});
+
+test("a late initial read cannot reopen the wizard after skipping it", async () => {
+  const client = createAppQueryClient();
+  const key = queryKeys.onboardingState();
+  const state = (open) => ({ onboarding: { should_show_wizard: open, should_show_tour: !open } });
+  let release, controls, path, reads = 0;
+  function Capture() {
+    controls = useOnboarding();
+    path = useLocation().pathname;
+    return null;
+  }
+  await withMockBrowser(async (url, init) => {
+    assert.ok(String(url).endsWith("/onboarding/state"));
+    if (init.method === "PATCH") {
+      assert.equal(JSON.parse(init.body).action, "skip_wizard");
+      return Response.json(state(false));
+    }
+    if (++reads === 1) await new Promise((resolve) => { release = resolve; });
+    return Response.json(state(true));
+  }, async () => {
+    let tree;
+    try {
+      await act(async () => {
+        tree = create(h(AppQueryProvider, { scopeKey: "fresh", client },
+          h(MemoryRouter, { initialEntries: ["/onboarding"] }, h(OnboardingProvider, null, h(Capture)))));
+      });
+      assert.equal(reads, 1);
+      assert.equal(controls.loading, true);
+      await act(async () => { await controls.skipWizard(); });
+      assert.equal(path, "/chat");
+      await act(async () => { release(); });
+      await flush();
+      assert.equal(path, "/chat");
+      assert.deepEqual(client.getQueryData(key), state(false));
+      assert.equal(client.isFetching({ queryKey: key }), 0);
+      assert.equal(controls.tourOpen, true);
+      await act(async () => { await controls.refresh(); });
+      assert.equal(reads, 2);
+      assert.equal(path, "/onboarding");
+    } finally {
+      await act(async () => tree?.unmount());
+      client.clear();
+    }
+  });
 });
 
 test("OnboardingWizard steps through 1->2->3 with shared-LLM green-light and persists profile", async () => {
