@@ -139,3 +139,55 @@ async def test_browser_slot_wait_has_an_upper_bound_and_releases_pending_rows(
         assert ep.status == EpisodeStatus.SCRIPT_FAILED and ep.lease_token is None and ep.error
         assert not jobs._active
         assert not await jobs.process_next()
+
+
+async def test_database_unavailable_after_script_generation_does_not_repeat_spend(
+    db_session, test_workspace, content, monkeypatch
+):
+    item = await question(db_session, test_workspace)
+    generated = []
+
+    async def lost_store(*args, **kwargs):
+        raise ConnectionError("commit unavailable")
+
+    async with client(test_workspace) as api:
+        (eid,) = await import_questions(api, item.id)
+        with monkeypatch.context() as patch:
+            async def generate(*args, **kwargs):
+                generated.append(eid)
+                for name in ("_mark_paid_attempt", "_finish", "_save_scripts"):
+                    patch.setattr(jobs, name, lost_store)
+                return [{"title": "Paid result", "script": "Completed exactly once"}]
+
+            patch.setattr(content, "make_scripts", generate)
+            assert await jobs.process_next()
+        await db_session.execute(
+            update(PodcastEpisode).where(PodcastEpisode.id == eid).values(lease_until=func.now() - jobs.LEASE)
+        )
+        await db_session.commit()
+        assert not await jobs.process_next()
+        episode = await db_session.get(PodcastEpisode, eid)
+        assert episode.status == EpisodeStatus.SCRIPT_FAILED and not episode.lease_token
+        assert episode.error and generated == [eid]
+
+
+async def test_browser_cleanup_drops_batch_before_locked_row_is_released(
+    db_session, test_workspace, content, monkeypatch
+):
+    item = await question(db_session, test_workspace)
+    monkeypatch.setattr(jobs, "_browser_slots", asyncio.Semaphore(0))
+    monkeypatch.setattr(jobs, "BROWSER_WAIT_SECONDS", 1)
+    monkeypatch.setattr(jobs, "BROWSER_CLEANUP_SECONDS", 0.2)
+    async with client(test_workspace) as api:
+        _browser(api, str(uuid4()))
+        (eid,) = await import_questions(api, item.id)
+        async with jobs.SessionLocal.begin() as locker:
+            row = await locker.get(PodcastEpisode, eid, with_for_update=True)
+            assert row.lease_token and row.error == jobs.INTERRUPTED
+            assert jobs._active
+            await asyncio.wait_for(asyncio.gather(*jobs._active), 3)
+            assert not jobs._active
+            row.lease_until = func.now() - jobs.LEASE
+        assert not await jobs.process_next()
+        episode = await db_session.get(PodcastEpisode, eid)
+        assert episode.status == EpisodeStatus.SCRIPT_FAILED and not episode.lease_token

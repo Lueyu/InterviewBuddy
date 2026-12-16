@@ -36,6 +36,7 @@ LEASE = timedelta(seconds=45)
 POLL_SECONDS = 1
 BROWSER_WAIT_SECONDS = 30
 BROWSER_BATCH_SECONDS = 600
+BROWSER_CLEANUP_SECONDS = 5
 UNCONFIRMED = "上次制作结果未确认，可能已产生费用。请先核对后再手动重试。"
 MAX_AUDIO_BYTES = 64 * 1024 * 1024
 _active: set[asyncio.Task] = set()
@@ -153,21 +154,31 @@ async def _browser_batch(claims, bundle, generation):
         async with asyncio.timeout(BROWSER_BATCH_SECONDS):
             await _with_lease(first, generate())
     except TimeoutError:
-        # The operation has been cancelled and drained. Do not keep credentials
-        # alive while waiting for the worker to notice the lease expired.
-        async with SessionLocal.begin() as session:
-            if await require_normal(session) == generation:
-                await session.execute(
-                    update(PodcastEpisode)
-                    .where(
-                        PodcastEpisode.workspace_id == first.workspace_id,
-                        PodcastEpisode.status == first.status,
-                        PodcastEpisode.lease_token == first.token,
-                    )
-                    .values(status=FAILURES[first.status][0], lease_token=None, lease_until=None)
-                )
+        # _with_lease has cancelled and drained the operation. Exit the exception
+        # handler before cleanup so no traceback or closure keeps the key alive.
+        pass
     except Exception as exc:
         logger.error("Podcast browser batch interrupted (%s)", type(exc).__name__)
+        return
+    else:
+        return
+    del bundle
+    try:
+        async with asyncio.timeout(BROWSER_CLEANUP_SECONDS):
+            async with SessionLocal.begin() as session:
+                if await require_normal(session) == generation:
+                    await session.execute(
+                        update(PodcastEpisode)
+                        .where(
+                            PodcastEpisode.workspace_id == first.workspace_id,
+                            PodcastEpisode.status == first.status,
+                            PodcastEpisode.lease_token == first.token,
+                        )
+                        .values(status=FAILURES[first.status][0], lease_token=None, lease_until=None)
+                    )
+    except Exception as exc:
+        # The existing interruption marker also fences a late lease recovery.
+        logger.warning("Podcast cleanup deferred until lease expiry (%s)", type(exc).__name__)
 
 
 async def commit_queued(session, workspace_id, episode_ids, status):
@@ -420,14 +431,13 @@ async def _record_failure(claim, exc):
 async def _run_claim(claim):
     object_key = None
     try:
-        if claim.status == EpisodeStatus.SYNTHESIZING and not await _mark_paid_attempt(claim):
+        if not await _mark_paid_attempt(claim):
             return
         result = await _generate(claim)
         if result is None:
             return
         if claim.status == EpisodeStatus.GENERATING:
-            if await _mark_paid_attempt(claim):
-                await _save_scripts(claim, result)
+            await _save_scripts(claim, result)
             return
 
         audio, seconds, tts_meta = result
