@@ -337,3 +337,88 @@ test("Rebuilt DevTelemetryPage supports Day/Night toggle, lazy tab loads, real D
     cleanup();
   }
 });
+
+test("feedback triage removes handled rows from the open filter and ignores late lists", async (t) => {
+  const cleanup = setupBrowser();
+  t.after(cleanup);
+  const rows = Array.from({ length: 21 }, (_, index) => 301 + index).map((id) => ({
+    id, status: "NEW", note: "待核对 " + id, route: "/exam", source_kind: "global_feedback",
+    created_at: "2026-12-14T00:00:00Z",
+  }));
+  const writes = [];
+  let deferList;
+  let failList = false;
+  let diagnostics = 0;
+  globalThis.fetch = async (url, init = {}) => {
+    const u = new URL(String(url), "http://localhost");
+    if (u.pathname.endsWith("/ops/metrics/summary")) return Response.json({ agent: { unavailable: true } });
+    if (u.pathname.endsWith("/ops/diagnostics")) diagnostics++;
+    if (u.pathname.endsWith("/ops/eval/feedback-snapshots")) {
+      if (failList) throw new Error("offline");
+      const status = u.searchParams.get("status");
+      const res = Response.json({ items: rows.filter((row) => status === "all" || row.status === status) });
+      if (deferList) await deferList;
+      return res;
+    }
+    if (init.method === "PATCH" && u.pathname.includes("/ops/eval/feedback-snapshots/")) {
+      const row = rows.find((r) => r.id === Number(u.pathname.split("/").at(-1)));
+      row.status = JSON.parse(init.body).status;
+      writes.push([row.id, row.status]);
+      return Response.json(row);
+    }
+    return Response.json({ items: [] });
+  };
+  const router = createMemoryRouter([{ path: "/dev/telemetry", element: h(DevTelemetryPage) }], {
+    initialEntries: ["/dev/telemetry"],
+  });
+  let view;
+  try {
+    await act(async () => { view = create(h(RouterProvider, { router })); });
+    const byId = (id) => view.root.findByProps({ "data-testid": id });
+    const body = () => textContent(byId("dev-feedback-triage"));
+    const filter = async (value) => {
+      await act(async () => {
+        view.root.findByProps({ "aria-label": "筛选反馈状态" }).props.onChange({ target: { value } });
+      });
+    };
+    const click = async (id) => act(async () => { byId(id).props.onClick(); });
+    await click("dev-tab-repro");
+    await filter("NEW");
+    assert.match(body(), /待核对 301/);
+    assert.match(body(), /待核对 321/, "all fetched rows must be reachable");
+    await click("dev-feedback-resolve-301");
+    assert.doesNotMatch(body(), /待核对 301/);
+    assert.match(body(), /待核对 302/);
+    await click("dev-feedback-dismiss-302");
+    assert.doesNotMatch(body(), /待核对 302/);
+    assert.deepEqual(writes, [[301, "RESOLVED"], [302, "DISMISSED"]]);
+
+    let release;
+    deferList = new Promise((resolve) => { release = resolve; });
+    await filter("RESOLVED");
+    deferList = null;
+    await filter("DISMISSED");
+    assert.match(body(), /待核对 302/);
+    await act(async () => release());
+    assert.match(body(), /待核对 302/);
+    assert.doesNotMatch(body(), /待核对 301/);
+
+    failList = true;
+    await filter("NEW");
+    assert.doesNotMatch(body(), /待核对|暂无用户反馈/);
+    assert.match(body(), /反馈.*失败/);
+    failList = false;
+    await act(async () => {
+      byId("dev-feedback-triage").findAllByType("button").find((b) => textContent(b) === "刷新反馈").props.onClick();
+    });
+    assert.match(body(), /待核对 321/);
+    assert.doesNotMatch(body(), /待核对 30[12]/);
+    await filter("all");
+    assert.match(body(), /待核对 301/);
+    assert.match(body(), /待核对 302/);
+    assert.equal(diagnostics, 1, "feedback-only changes must not repeat diagnostic requests");
+  } finally {
+    if (view) await act(async () => view.unmount());
+    router.dispose();
+  }
+});

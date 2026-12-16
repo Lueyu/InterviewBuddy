@@ -1,5 +1,5 @@
 import { sourceLabel, statusLabel } from "./consoleLabels";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import {
   devTelemetryApi,
@@ -255,9 +255,14 @@ export default function DevTelemetryPage() {
   const [activeLayerTab, setActiveLayerTab] = useState<ReproLayerTab>("validation");
 
   const [feedbackStatusFilter, setFeedbackStatusFilter] = useState<string>("all");
-  const [feedbackItems, setFeedbackItems] = useState<EvalFeedbackSnapshot[]>([]);
-  const [feedbackLoading, setFeedbackLoading] = useState<boolean>(false);
-  const [busyFeedbackId, setBusyFeedbackId] = useState<number | null>(null);
+  const [feedbackRows, setFeedbackRows] = useState<EvalFeedbackSnapshot[]>([]);
+  const [feedbackRevision, refreshFeedback] = useReducer((n: number) => n + 1, 0);
+  const [feedbackState, setFeedbackState] = useState<"loading" | "ready" | "failed">("loading");
+  const [busyFeedbackIds, setBusyFeedbackIds] = useState<Set<number>>(new Set());
+  const feedbackItems = useMemo(
+    () => feedbackRows.filter((item) => feedbackStatusFilter === "all" || item.status === feedbackStatusFilter),
+    [feedbackRows, feedbackStatusFilter],
+  );
 
   // Single-incident Agent Repro Bundle Builder state
   const [exportLayers, setExportLayers] = useState<string[]>(() =>
@@ -372,27 +377,29 @@ export default function DevTelemetryPage() {
     }
   }, [days, diagCategory, diagOutcome, modelFilter, diagSearch]);
 
-  const loadFeedbackSnapshots = useCallback(async () => {
-    setFeedbackLoading(true);
-    try {
-      const res = await evalTelemetryApi.listFeedbackSnapshots({
-        status: feedbackStatusFilter,
-        limit: 40,
-      });
-      setFeedbackItems(res.items ?? []);
-    } catch {
-      /* non-fatal */
-    } finally {
-      setFeedbackLoading(false);
-    }
-  }, [feedbackStatusFilter]);
+  useEffect(() => {
+    if (tab === "repro") void loadDiagnostics();
+  }, [tab, loadDiagnostics]);
 
   useEffect(() => {
-    if (tab === "repro") {
-      void loadDiagnostics();
-      void loadFeedbackSnapshots();
-    }
-  }, [tab, loadDiagnostics, loadFeedbackSnapshots]);
+    if (tab !== "repro") return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    setFeedbackState("loading");
+    void evalTelemetryApi
+      .listFeedbackSnapshots({ status: feedbackStatusFilter, limit: 40 }, signal)
+      .then((res) => {
+        if (signal.aborted) return;
+        setFeedbackRows(res.items ?? []);
+        setFeedbackState("ready");
+      })
+      .catch(() => {
+        if (signal.aborted) return;
+        setFeedbackRows([]);
+        setFeedbackState("failed");
+      });
+    return () => controller.abort();
+  }, [tab, feedbackStatusFilter, feedbackRevision]);
 
   // Load selected diagnostic detail
   useEffect(() => {
@@ -482,7 +489,7 @@ export default function DevTelemetryPage() {
   // Feedback triage mutations
   const handleResolveFeedback = useCallback(
     async (snapshotId: number, nextStatus: "RESOLVED" | "DISMISSED") => {
-      setBusyFeedbackId(snapshotId);
+      setBusyFeedbackIds((ids) => new Set(ids).add(snapshotId));
       try {
         const updated = await evalTelemetryApi.patchFeedbackSnapshot(snapshotId, {
           status: nextStatus,
@@ -491,14 +498,19 @@ export default function DevTelemetryPage() {
               ? "Marked resolved from Developer Console"
               : "Dismissed from Developer Console",
         });
-        setFeedbackItems((prev) =>
+        setFeedbackRows((prev) =>
           prev.map((item) => (item.id === snapshotId ? { ...item, ...updated } : item)),
         );
+        refreshFeedback();
         showToast(nextStatus === "RESOLVED" ? "已标记处理" : "已忽略");
       } catch (err) {
         showToast(err instanceof Error ? err.message : "更新反馈状态失败");
       } finally {
-        setBusyFeedbackId(null);
+        setBusyFeedbackIds((ids) => {
+          const remaining = new Set(ids);
+          remaining.delete(snapshotId);
+          return remaining;
+        });
       }
     },
     [showToast],
@@ -705,7 +717,7 @@ export default function DevTelemetryPage() {
               else if (tab === "rsi") void loadRsi();
               else if (tab === "repro") {
                 void loadDiagnostics();
-                void loadFeedbackSnapshots();
+                refreshFeedback();
               } else {
                 setSubTabRefreshNonce((n) => n + 1);
               }
@@ -1393,16 +1405,20 @@ export default function DevTelemetryPage() {
                   <button
                     type="button"
                     className="cp-dev-btn is-sm"
-                    disabled={feedbackLoading}
-                    onClick={() => void loadFeedbackSnapshots()}
+                    disabled={feedbackState === "loading"}
+                    onClick={refreshFeedback}
                   >
                     刷新反馈
                   </button>
                 </div>
               </div>
 
-              {feedbackItems.length === 0 ? (
-                <p className="cp-dev-empty">当前筛选条件下暂无用户反馈快照。</p>
+              {feedbackState === "failed" ? (
+                <div className="cp-dev-error-banner" role="alert">加载反馈失败，请刷新反馈后重试。</div>
+              ) : feedbackItems.length === 0 ? (
+                <p className="cp-dev-empty" role="status">
+                  {feedbackState === "loading" ? "正在加载反馈…" : "当前筛选条件下暂无用户反馈快照。"}
+                </p>
               ) : (
                 <div className="cp-dev-table-wrap">
                   <table className="cp-dev-table">
@@ -1417,8 +1433,8 @@ export default function DevTelemetryPage() {
                       </tr>
                     </thead>
                     <tbody>
-                      {feedbackItems.slice(0, 20).map((fb) => {
-                        const isBusy = busyFeedbackId === fb.id;
+                      {feedbackItems.map((fb) => {
+                        const isBusy = busyFeedbackIds.has(fb.id);
                         const isOpen = fb.status !== "RESOLVED" && fb.status !== "DISMISSED";
                         return (
                           <tr key={fb.id} data-testid={`dev-feedback-row-${fb.id}`}>
