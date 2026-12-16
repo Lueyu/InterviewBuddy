@@ -1846,6 +1846,10 @@
 }
 
 @media (min-width: 769px) and (min-height: 501px), (min-width: 769px) and (pointer: fine) {
+  .interview-app .ib-v32-greeting-wrap {
+    text-wrap: balance;
+  }
+
   .interview-app .ib-v32-rail-craft-foot .ib-v32-rail-watermark {
     max-height: clamp(0px, 30dvh - 222px, 36px);
   }

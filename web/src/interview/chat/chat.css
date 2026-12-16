@@ -2440,7 +2440,8 @@
   }
 
   .ia-chat .ia-minimal-reply-footer :is(button.ia-minimal-action-btn, .ia-chat-note > button, .ia-chat-note > a, button.ia-minimal-reply-meta),
-  .ia-chat button:is(.ia-composer-toolbar-pill, .cp-model-picker-btn, .cp-hero-prep-capsule, .ib-v5-skill-pill, .ia-session-actions button),
+  .ia-chat button:is(.ia-composer-toolbar-pill, .cp-model-picker-btn, .cp-hero-prep-capsule, .ib-v5-skill-pill, .ia-chat-send),
+  .ia-chat .ia-session-actions button,
   .ia-chat .cp-cfg-card__link {
     min-height: 44px;
     min-width: 44px;

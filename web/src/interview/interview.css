@@ -375,9 +375,25 @@
   padding-top: 14px;
 }
 
-.ia-rail .ia-recent {
-  min-height: 72px;
+.ia-rail-activity {
+  display: flex;
+  flex-direction: column;
+  gap: inherit;
+  flex: 1 1 auto;
+  min-height: 76px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+
+.ia-rail-activity .ia-recent {
+  flex: 1 0 auto;
+  overflow: visible;
+  min-height: 0;
   padding-top: 8px;
+}
+
+.ia-rail-activity .cp-checklist-card {
+  flex: none;
 }
 
 .ia-recent h2,
@@ -543,6 +559,19 @@
 
 /* Touch laptops and tablets can still use the desktop navigation. */
 @media (pointer: coarse) {
+  .ia-rail .ia-rail-head {
+    gap: 2px;
+  }
+
+  .interview-app .ia-rail .ia-brand {
+    gap: 4px;
+    font-size: 15px;
+  }
+
+  .interview-app .ia-rail {
+    padding-inline: 9px;
+  }
+
   .interview-app .ia-rail :is(.ia-brand, .ia-rail-toggle, .ia-new, .ia-nav a, .ia-recent a,
     .ia-account-switch, .ia-rail-feedback, .ia-signout, .ia-dev-entry,
     .ib-v5-rail-link, .ib-v32-rail-pack-pill, .cp-checklist-item-btn, .cp-checklist-dismiss),

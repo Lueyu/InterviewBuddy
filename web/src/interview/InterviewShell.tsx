@@ -729,28 +729,29 @@ function InterviewShellInner() {
         )}
 
         {!railCollapsed && (
-          <section className="ia-recent" aria-label={label("最近对话", "Recent conversations")}>
-            <h2>{label("最近对话", "Recent conversations")}</h2>
-            {recent.length === 0 && (
-              <p>{label("保存的对话会显示在这里", "Saved conversations appear here")}</p>
-            )}
-            {recent.map((item) => (
-              <NavLink
-                end
-                key={item.id}
-                to={"/chat/" + item.id}
-                title={item.title}
-                onMouseEnter={() => handlePrefetchRoute("/chat/" + item.id)}
-                onFocus={() => handlePrefetchRoute("/chat/" + item.id)}
-              >
-                <Icon name="chat" size={14} />
-                <span>{item.title}</span>
-              </NavLink>
-            ))}
-          </section>
+          <div className="ia-rail-activity">
+            <section className="ia-recent" aria-label={label("最近对话", "Recent conversations")}>
+              <h2>{label("最近对话", "Recent conversations")}</h2>
+              {recent.length === 0 && (
+                <p>{label("保存的对话会显示在这里", "Saved conversations appear here")}</p>
+              )}
+              {recent.map((item) => (
+                <NavLink
+                  end
+                  key={item.id}
+                  to={"/chat/" + item.id}
+                  title={item.title}
+                  onMouseEnter={() => handlePrefetchRoute("/chat/" + item.id)}
+                  onFocus={() => handlePrefetchRoute("/chat/" + item.id)}
+                >
+                  <Icon name="chat" size={14} />
+                  <span>{item.title}</span>
+                </NavLink>
+              ))}
+            </section>
+            <GettingStartedChecklist />
+          </div>
         )}
-
-        {!railCollapsed && <GettingStartedChecklist />}
 
         {!railCollapsed && (
           <div className="ib-v32-rail-craft-foot" data-testid="rail-active-pack-card">
@@ -828,7 +829,7 @@ function InterviewShellInner() {
                 {label("架构文档", "Docs")}
               </Link>
               <Link to="/welcome" className="ib-v5-rail-link" data-testid="rail-welcome-link">
-                {label("产品首页", "Product Home")}
+                {label("产品首页", "Home")}
               </Link>
               <FeedbackDialog
                 key={workspace}
@@ -865,7 +866,7 @@ function InterviewShellInner() {
             <span className="ia-avatar">{avatar}</span>
             {!railCollapsed && (
               <span className="ia-account-meta">
-                <strong>{displayName}</strong>
+                <strong title={displayName}>{displayName}</strong>
                 <small>{label("账号与资料设置", "Account & profile")}</small>
               </span>
             )}
