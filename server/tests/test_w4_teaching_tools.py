@@ -485,12 +485,15 @@ async def test_study_chat_tool_followup_prefix_cache_http400_fallback_and_text_o
     assert calls2[0]["billing_call_id"] == "bill-400" and calls2[0]["outcome"] == "failed" and calls2[0]["http_status"] == 400
     assert calls2[1]["retry_kind"] == "tools_fallback" and calls2[1]["billing_call_id"] == "bill-fb" and calls2[1]["outcome"] == "completed"
 
-    # Case C: TEXT_ONLY suppresses ONLY visual rendering tools (`render_*`), keeping non-visual tools & stripping blocks (IB-13)
+    # Case C: TEXT_ONLY keeps wire `tools` constant for Prefix KV-Cache (Mask, don't remove),
+    # injects `text_only_request` tail directive, and blocks visual rendering at execution time (`allow_visual_tools=False`).
     text_only_tools = []
+    text_only_tails = []
 
     class TextOnlyAdapter:
         async def complete(self, messages, *, tools=None, on_content=None, **kwargs):
             text_only_tools.append(tools)
+            text_only_tails.append(str(messages[-1].get("content") or ""))
             if on_content:
                 await on_content("纯文字说明。")
             return LLMCallResult(ok=True, content="纯文字说明。", finish_reason="stop")
@@ -502,9 +505,9 @@ async def test_study_chat_tool_followup_prefix_cache_http400_fallback_and_text_o
     assert row3 is not None and row3.status == "completed"
     assert len(text_only_tools) == 1 and text_only_tools[0] is not None
     to_names = [str((t.get("function") or t).get("name") or "") for t in text_only_tools[0] if isinstance(t, dict)]
-    assert len(to_names) == expected_tool_count - 1
-    assert not any(n == "render_visual" or n.startswith("render_") for n in to_names)
+    assert len(to_names) == expected_tool_count
     assert "search_knowledge" in to_names
+    assert "text_only_request" in text_only_tails[0]
     assert ((row3.coach or {}).get("blocks") or []) == []
 
 
