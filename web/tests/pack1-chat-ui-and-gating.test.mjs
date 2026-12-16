@@ -662,6 +662,18 @@ test("preserve folder names followed by a file description, including quoted lab
   const source = { kind: "user_memory", id: 11, text: JSON.stringify({ type: "CareerGoal" }) };
   const display = (text, en = false) => chatModel.presentReply(text, [source], en);
   for (const literal of [
+    "请打开“已确认记忆（CareerGoal）备份”文件夹。",
+    "请打开名为“已确认记忆（CareerGoal）备份”的文件夹。",
+    "请阅读“已确认记忆（CareerGoal）摘要”附件。",
+    "检查 **“已确认记忆（CareerGoal）备份”** 文件夹。",
+    "请检查名为 **「你的已确认记忆（CareerGoal）备份」** 的文件夹。",
+    "下载“已确认记忆（CareerGoal）摘要”这个文档。",
+    "把「已确认记忆（CareerGoal）导出」的目录名贴出来。",
+    "将 “已确认记忆（CareerGoal）导出” 作为工作目录。",
+    "在『已确认记忆（CareerGoal）摘要』这一文件夹里查找。",
+    "查看名为‘已确认记忆（CareerGoal）导出’的原始文件。",
+    "See the ‘Confirmed memory (CareerGoal) archive’ folder.",
+    "The \"Confirmed memory (CareerGoal)\" filename cannot change.",
     "请打开“已确认记忆（CareerGoal）备份”这个文件夹。",
     "‘已确认记忆（CareerGoal）备份’是文件夹名称。",
     "「已确认记忆（CareerGoal，用户自述）备份」，是目录名。",
