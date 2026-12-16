@@ -31,12 +31,12 @@ class _Runner:
 _active: dict[int, _Runner] = {}
 
 
-async def _pending_delay(factory, run_id: int, epoch: str) -> float | None:
+async def _pending_delay(factory, run_id: int, runner: _Runner) -> float | None:
     # A skipped workspace lock is not an empty queue. Never hold a connection
     # during backoff. Distinguish a scheduled provider wait from lock contention.
     async with factory() as session:
         run = await session.get(ScoringRun, run_id)
-        if not run or not jobs.current_browser_run(run, epoch):
+        if not run or not jobs.current_browser_run(run, runner.epoch, runner.owner):
             return None
         rows = (await session.execute(
             select(ScoringStep.status, ScoringStep.next_retry_at)
@@ -54,7 +54,7 @@ async def _interrupt(run_id, runner, factory) -> None:
         async with asyncio.timeout(5):
             async with factory() as session:
                 run, exam = await jobs.lock_run(session, run_id)
-                if not run or not jobs.current_browser_run(run, runner.epoch) or (
+                if not run or not jobs.current_browser_run(run, runner.epoch, runner.owner) or (
                     exam.active_scoring_run_id != run_id or exam.scoring_generation != run.generation
                 ):
                     return
@@ -86,7 +86,7 @@ async def _grade(run_id: int, factory, runner: _Runner | None = None, bundle=Non
             deadline = clock() + idle
             limit = deadline + max_backoff
             continue
-        delay = await _pending_delay(factory, run_id, runner.epoch)
+        delay = await _pending_delay(factory, run_id, runner)
         if delay is None:
             break
         if delay > max_backoff:
@@ -117,12 +117,15 @@ def schedule_ephemeral_local_grading(run_id: int | None, run_meta: dict[str, Any
     from app.db import SessionLocal
 
     epoch = run_meta.get("local_grading_epoch") or ""
+    owner = jobs.browser_owner(epoch) if epoch else f"local-byok-{run_id}-{uuid4().hex}"
+    if run_meta.get("local_grading_owner") not in (None, owner):
+        return False
     previous = _active.get(run_id)
     if previous and previous.task and not previous.task.done():
         if previous.epoch == epoch:
             return False
         previous.task.cancel()
-    runner = _Runner(f"local-byok-{run_id}-{uuid4().hex}", epoch)
+    runner = _Runner(owner, epoch)
 
     async def _run() -> None:
         nonlocal bundle

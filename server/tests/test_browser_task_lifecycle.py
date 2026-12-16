@@ -93,7 +93,9 @@ async def test_resume_switches_executor_only_for_identical_judge(db_session, tes
     assert not await jobs.claim_step(db_session, "stale", only_run_id=run.id, local_epoch="old")
     if to_browser:
         assert run.meta["local_grading_epoch"] and run.meta["local_grading_epoch"] != "old"
-        assert await jobs.claim_step(db_session, "new", only_run_id=run.id, local_epoch=run.meta["local_grading_epoch"])
+        assert run.meta["local_grading_owner"] == jobs.browser_owner(run.meta["local_grading_epoch"])
+        assert await jobs.claim_step(db_session, run.meta["local_grading_owner"], only_run_id=run.id,
+                                     local_epoch=run.meta["local_grading_epoch"])
     else:
         assert await jobs.claim_step(db_session, "durable")
 
@@ -223,3 +225,47 @@ async def test_wall_clock_skew_cannot_renew_an_idle_browser_grant_forever(monkey
     with pytest.raises(TimeoutError):
         await local_runner._grade(42, db.SessionLocal)
     assert 135 <= elapsed <= 720
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("between", ["backoff", "queued"])
+async def test_duplicate_process_cannot_interrupt_or_take_over_between_calls(
+    db_session, test_workspace, monkeypatch, between,
+):
+    _, run, _ = await local_run(db_session, test_workspace, monkeypatch, count=2 if between == "queued" else 1)
+    claim = await jobs.claim_step(db_session, "first", only_run_id=run.id, local_epoch="")
+    if between == "backoff":
+        assert await jobs.fail_step(db_session, claim, AssessmentJudgeError(
+            "RATE_LIMITED", "throttled", request_meta={"retry_after": 135},
+        ))
+    else:
+        assert await jobs.complete_step(db_session, claim, result_for(claim))
+    # A second process may still have the original, pre-claim run metadata.
+    observer = local_runner._Runner("duplicate", "")
+    await local_runner._interrupt(run.id, observer, db.SessionLocal)
+    await db_session.refresh(run)
+    assert run.status in jobs.ACTIVE
+    at = jobs.now() + timedelta(seconds=136)
+    assert not await jobs.claim_step(db_session, observer.owner, only_run_id=run.id, local_epoch="", at=at)
+    resumed = await jobs.claim_step(db_session, "first", only_run_id=run.id, local_epoch="", at=at)
+    assert resumed and resumed.owner == "first"
+    assert await jobs.complete_step(db_session, resumed, result_for(resumed))
+
+
+@pytest.mark.asyncio
+async def test_new_browser_grant_rejects_other_process_even_before_first_claim(
+    db_session, test_workspace, monkeypatch,
+):
+    _, run, _ = await local_run(db_session, test_workspace, monkeypatch)
+    with bind_local_byok(LocalByokBundle(llm={"model": "fixture"})):
+        run.meta = {**run.meta, **jobs._execution_meta({"source": "local_byok"})}
+        await db_session.commit()
+        epoch = run.meta["local_grading_epoch"]
+        with monkeypatch.context() as other:
+            other.setattr(jobs, "browser_owner", lambda _: "other-process")
+            assert not local_runner.schedule_ephemeral_local_grading(run.id, run.meta)
+        await local_runner._interrupt(run.id, local_runner._Runner("other-process", epoch), db.SessionLocal)
+        await db_session.refresh(run)
+        assert run.status in jobs.ACTIVE
+        assert not await jobs.claim_step(db_session, "other-process", only_run_id=run.id, local_epoch=epoch)
+        assert await jobs.claim_step(db_session, run.meta["local_grading_owner"], only_run_id=run.id, local_epoch=epoch)

@@ -1,5 +1,7 @@
 """Durable grading claims. LLM work must happen after these transactions close."""
+import os
 import random
+from functools import lru_cache
 from copy import deepcopy
 from dataclasses import dataclass
 from uuid import uuid4
@@ -27,17 +29,30 @@ TERMINAL=('COMPLETED','CANCELLED','FAILED','NEEDS_REVIEW')
 def now():return datetime.now(timezone.utc)
 
 
+@lru_cache(maxsize=1)
+def _process_nonce(pid):
+    # Re-key after a fork. Neither PIDs nor credentials enter the run metadata.
+    return uuid4().hex
+
+
+def browser_owner(epoch):
+    return f"local-byok-{_process_nonce(os.getpid())}-{epoch}"
+
+
 def _execution_meta(cfg):
     from app.platform.runtime.local_byok import get_request_local_byok
 
     local = cfg.get("source") == "local_byok" and get_request_local_byok() is not None
-    return {"ephemeral_local_byok": local, "local_grading_epoch": uuid4().hex if local else None}
+    epoch = uuid4().hex if local else None
+    return {"ephemeral_local_byok": local, "local_grading_epoch": epoch,
+            "local_grading_owner": browser_owner(epoch) if local else None}
 
 
-def current_browser_run(run, epoch):
+def current_browser_run(run, epoch, owner):
     meta = run.meta or {}
     return (run.status in ACTIVE and meta.get("ephemeral_local_byok")
-            and (meta.get("local_grading_epoch") or "") == epoch)
+            and (meta.get("local_grading_epoch") or "") == epoch
+            and meta.get("local_grading_owner") in (None, owner))
 
 
 def scoring_route(inputs):
@@ -253,11 +268,15 @@ async def claim_step(session, owner, lease_seconds=45, at=None, *, only_run_id: 
         if local_epoch is not None:
             # Multiple API processes may observe the same rescore. Serialize the
             # entire browser run and reject tasks left behind by a route switch.
-            if only_run_id != run.id or not current_browser_run(run, local_epoch):
+            if only_run_id != run.id or not current_browser_run(run, local_epoch, owner):
                 break
             if await session.scalar(select(ScoringStep.id).where(
                 ScoringStep.run_id == run.id, ScoringStep.status == 'RUNNING').limit(1)):
                 break
+            # Pre-upgrade runs have no reservation. Retain their first owner even
+            # between steps and during provider backoff, when step leases are clear.
+            if not run.meta.get('local_grading_owner'):
+                run.meta = {**run.meta, 'local_grading_owner': owner}
         if only_run_id is None and (run.meta or {}).get('ephemeral_local_byok'):
             continue
         step=await session.scalar(select(ScoringStep).where(ScoringStep.id==step_id,ScoringStep.run_id==run.id)
