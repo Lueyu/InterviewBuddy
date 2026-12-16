@@ -161,8 +161,8 @@ function ConfigurationPage({ sessionId, topic }: { sessionId?: number; topic?: s
           </h2>
           <p className="ib-v5-section-sub">
             {copy(
-              '有一场尚未结束的全屏口述模拟练习，可随时恢复继续作答（不计入正式笔试成绩）。',
-              'An active voice mock practice session is ready to resume (unscored practice).',
+              '可随时继续口述，不计入笔试成绩。',
+              'Resume anytime. This practice does not affect your written score.',
             )}
           </p>
         </div>
@@ -193,12 +193,12 @@ function ConfigurationPage({ sessionId, topic }: { sessionId?: number; topic?: s
           </h2>
           <p className="ib-v5-section-sub">
             {copy(
-              `有一份尚未交卷的答卷${
-                activeAttempt.question_count ? `（共 ${activeAttempt.question_count} 题）` : ''
-              }，离开后仍会计时。`,
-              `An active paper${
-                activeAttempt.question_count ? ` (${activeAttempt.question_count} questions)` : ''
-              } is still being timed.`,
+              activeAttempt.question_count
+                ? `共 ${activeAttempt.question_count} 题，离开后仍会计时。`
+                : '离开后仍会计时。',
+              activeAttempt.question_count
+                ? `The timer keeps running on this ${activeAttempt.question_count}-question paper while you're away.`
+                : "The timer keeps running while you're away.",
             )}
           </p>
         </div>

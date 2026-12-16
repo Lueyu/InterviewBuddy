@@ -3487,6 +3487,62 @@
     font-size: var(--cp-reading-size);
   }
 
+  /* Figma 18 · 410:292. Keep resume actions beside the title even when both modes are active. */
+  .interview-app .cp-active-frozen-exam-card {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) fit-content(45%);
+    gap: 3px 8px;
+    padding: 8px 12px;
+    margin-bottom: 4px;
+    border: 1px solid var(--border-hairline);
+    border-radius: 12px;
+    box-shadow: none;
+    overflow-wrap: anywhere;
+
+    .ib-v5-page-title-block { display: contents; }
+
+    .ib-v5-prov-badge {
+      justify-self: start;
+      max-width: 100%;
+      white-space: normal;
+      padding: 2px 6px;
+      border: 0;
+      font: 500 .71875rem/1.4 var(--font-sans);
+    }
+
+    .ib-v5-section-title {
+      margin: 0;
+      font-size: .9375rem;
+      line-height: 1.4;
+      text-wrap: balance;
+    }
+
+    .ib-v5-section-sub {
+      grid-column: 1 / -1;
+      margin: 0;
+      font-size: var(--cp-control-hint);
+      line-height: 1.5;
+    }
+
+    .ib-v5-hub-toolbar {
+      grid-area: 1 / 2 / 3 / 3;
+    }
+
+    .ib-v5-btn {
+      padding-inline: 10px;
+      white-space: normal;
+      text-align: center;
+    }
+
+    @media (min-width: 413px) {
+      .ib-v5-section-title { font-size: 1rem; }
+    }
+
+    @media (max-width: 359px), (max-height: 500px) and (orientation: landscape) {
+      .ib-v5-section-title { font-size: .875rem; }
+    }
+  }
+
   .interview-app .ib-v33-mob-exam-stage {
     padding: clamp(4px, 1.6dvh, 16px) 0 0;
     gap: 8px;

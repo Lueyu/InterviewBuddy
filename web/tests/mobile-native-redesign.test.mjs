@@ -493,6 +493,20 @@ test("history drawer fits compact button faces inside separate touch targets, in
   assert.match(drawer, /@media \(max-height:\s*500px\)\s*\{\s*\.interview-app \.ia-drawer\s*\{[^}]*safe-area-inset-bottom/);
 });
 
+test("voice and written resume cards give the title a column and keep the shared phone hit area", async () => {
+  const css = await readFile(MOBILE_CSS_PATH, "utf8");
+  const controls = await readFile(new URL("../src/interview/mobile/mobile-controls.css", import.meta.url), "utf8");
+  const card = css.split(".interview-app .cp-active-frozen-exam-card {")[1]?.split("\n  }")[0] ?? "";
+  assert.match(card, /grid-template-columns:\s*minmax\(0, 1fr\) fit-content\(45%\)/);
+  assert.match(card, /\.ib-v5-hub-toolbar\s*\{[^}]*grid-area:\s*1 \/ 2 \/ 3 \/ 3/);
+  assert.match(card, /\.ib-v5-section-sub\s*\{[^}]*grid-column:\s*1 \/ -1/);
+  assert.match(card, /\.ib-v5-btn\s*\{[^}]*white-space:\s*normal/);
+  const button = controls.split(".cp-active-frozen-exam-card .ib-v5-btn")[1]?.split("}")[0] ?? "";
+  assert.match(button, /--cp-primary-height/);
+  assert.match(button, /min-height:\s*var\(--cp-touch\)/);
+  assert.match(button, /background-clip:\s*padding-box/);
+});
+
 test("both mobile preference sheets keep compact tabs inside independent touch targets", async () => {
   const css = await readFile(MOBILE_CSS_PATH, "utf8");
   const shared = css.split(":is(.ib-v33-mob-seg, .cp-m-more-pref-seg) button {")[1]?.split("\n  }")[0] ?? "";
