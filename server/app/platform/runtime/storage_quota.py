@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -37,8 +37,7 @@ _UNSET: Any = object()
 
 
 def _guidance_items() -> list[dict[str, str]]:
-    # Only advertise an existing user-facing deletion path. Archiving and local
-    # collection migration have no complete account settings entry yet.
+    # Prefer a targeted deletion path. Bulk session archiving requires explicit confirmation in Settings.
     return [{"action": "delete_large_documents", "title": "删除不再需要的资料或播客",
              "description": "在资料库中检查并删除不再需要的内容。",
              "ui_navigate": "/library"}]
@@ -366,67 +365,85 @@ async def archive_excess_sessions(
     keep_recent_sessions: int = 5,
     keep_recent_messages_per_session: int = 0,
 ) -> ArchiveSessionsResult:
-    """Archive raw StudyMessage rows from older sessions while keeping session summaries & all memories permanent."""
-    sessions = list(
-        (
-            await session.scalars(
-                select(StudySession)
-                .where(StudySession.workspace_id == workspace_id)
-                .order_by(StudySession.updated_at.desc(), StudySession.id.desc())
-            )
-        ).all()
+    """Archive older visible chats without moving them to the top of the history."""
+    # Rank before filtering out busy/empty sessions. A skipped row must never
+    # displace one of the recent sessions the user was promised would survive.
+    older = (
+        select(StudySession.id, StudySession.updated_at)
+        .where(StudySession.workspace_id == workspace_id, StudySession.hidden_at.is_(None))
+        .order_by(StudySession.updated_at.desc(), StudySession.id.desc())
+        .offset(max(0, keep_recent_sessions))
+        .subquery()
+    )
+    target_sessions = await session.scalars(
+        select(StudySession)
+        .join(older, StudySession.id == older.c.id)
+        .where(
+            StudySession.updated_at == older.c.updated_at,
+            StudySession.hidden_at.is_(None),
+            select(StudyMessage.id).where(StudyMessage.session_id == StudySession.id).exists(),
+        )
+        .order_by(StudySession.id)
+        .with_for_update(of=StudySession, skip_locked=True)
+        .execution_options(populate_existing=True)
     )
     preserved_memories = await _scalar_int(
         session,
         select(func.count(MemoryItem.id)).where(MemoryItem.workspace_id == workspace_id),
     )
 
-    target_sessions = sessions[max(0, keep_recent_sessions) :]
+    keep_n = max(0, keep_recent_messages_per_session)
     archived_sessions_count = 0
     deleted_messages_count = 0
     freed_bytes = 0
     now_iso = datetime.now(timezone.utc).isoformat()
 
     for sess in target_sessions:
-        msgs = list(
-            (
-                await session.scalars(
-                    select(StudyMessage)
-                    .where(StudyMessage.session_id == sess.id)
-                    .order_by(StudyMessage.id.asc())
-                )
-            ).all()
-        )
-        if not msgs:
+        # Only transfer the bounded excerpt and size, not the entire message or tool payloads.
+        msgs = (await session.execute(
+            select(
+                StudyMessage.id, StudyMessage.role, StudyMessage.status,
+                func.left(StudyMessage.content, 140).label("snippet"),
+                func.octet_length(StudyMessage.content).label("nbytes"),
+            )
+            .where(StudyMessage.session_id == sess.id)
+            .order_by(StudyMessage.id.asc())
+            .with_for_update()
+        )).all()
+        if any(m.status == "generating" for m in msgs):
             continue
-        keep_n = max(0, keep_recent_messages_per_session)
         to_delete = msgs[:-keep_n] if keep_n > 0 else msgs
         if not to_delete:
             continue
 
         ctx = dict(sess.context or {}) if isinstance(sess.context, dict) else {}
         if not ctx.get("archived_summary"):
-            snippets = [f"[{m.role}] {(m.content or '').strip()[:140]}" for m in to_delete[:6] if (m.content or "").strip()]
+            snippets = [f"[{m.role}] {m.snippet.strip()}" for m in to_delete[:6] if m.snippet.strip()]
             ctx["archived_summary"] = (
                 f"{sess.title} · 已归档 {len(to_delete)} 条原始消息。"
                 + (" " + " | ".join(snippets) if snippets else "")
             )[:1200]
         ctx["messages_archived_at"] = now_iso
         ctx["archived_message_count"] = int(ctx.get("archived_message_count") or 0) + len(to_delete)
-        sess.context = ctx
-
-        del_ids = [m.id for m in to_delete]
-        freed_bytes += sum(len((m.content or "").encode("utf-8")) for m in to_delete)
-        await session.execute(delete(StudyMessage).where(StudyMessage.id.in_(del_ids)))
+        # StudySession.updated_at has an automatic on-update timestamp. Advancing it
+        # here would cause a second archive to delete a previously protected chat.
+        await session.execute(
+            update(StudySession).where(StudySession.id == sess.id)
+            .values(context=ctx, updated_at=StudySession.updated_at)
+        )
+        await session.execute(
+            delete(StudyMessage).where(StudyMessage.session_id == sess.id, StudyMessage.id <= to_delete[-1].id)
+        )
+        freed_bytes += sum(m.nbytes for m in to_delete)
         archived_sessions_count += 1
-        deleted_messages_count += len(del_ids)
+        deleted_messages_count += len(to_delete)
 
-    await session.flush()
-
-    preserved_summaries = sum(
-        1
-        for s in sessions
-        if isinstance(s.context, dict) and bool(s.context.get("archived_summary"))
+    preserved_summaries = await _scalar_int(
+        session,
+        select(func.count(StudySession.id)).where(
+            StudySession.workspace_id == workspace_id,
+            StudySession.context["archived_summary"].as_string() != "",
+        ),
     )
     return ArchiveSessionsResult(
         archived_sessions_count=archived_sessions_count,
