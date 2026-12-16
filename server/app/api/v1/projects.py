@@ -233,7 +233,7 @@ async def update_project_profile(
     session: AsyncSession = Depends(get_session),
 ):
     p = (await session.execute(select(Project).where(
-        Project.id == project_id, Project.workspace_id == ws.id,
+        Project.id == project_id, Project.workspace_id == ws.id, Project.archived_at.is_(None),
     ).with_for_update())).scalar_one_or_none()
     if p is None:
         raise HTTPException(status_code=404, detail="项目不存在或已归档。")
@@ -242,8 +242,10 @@ async def update_project_profile(
     p.meta = {**meta, "profile": {**project_profile(p), **changes},
               "profile_version": int(meta.get("profile_version") or 0) + 1,
               "profile_updated_at": datetime.now(timezone.utc).isoformat()}
+    await session.flush()
+    result = _project_view(p)
     await session.commit()
-    return await get_project(project_id, ws=ws, session=session)
+    return result
 
 
 @router.delete("/projects/{project_id}")
