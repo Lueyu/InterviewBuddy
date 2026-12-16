@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { createRequestId } from "../../lib/requestId";
+import { memo, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import {
   Link,
   useLocation,
@@ -34,7 +35,8 @@ import { ErrorNotice, type ErrorLike } from "../kit/ErrorNotice";
 import { Icon as KitIcon } from "../kit/Icon";
 import { ChatSessionHeader, titleForPrompt } from "./ChatSessionHeader";
 import { AIThinkingOrb } from "../kit/MotionFeedback";
-import { stripDsmlMarkup, UnifiedProse } from "../kit/UnifiedProse";
+import { UnifiedProse } from "../kit/UnifiedProse";
+import { useReplyPresentation } from "./replyPresentation";
 import { InlineExamTaskCard } from "../tasks/InlineExamTaskCard";
 import { useTaskCenter } from "../tasks/TaskCenterContext";
 import {
@@ -109,7 +111,6 @@ import {
   type Workflow,
   type WorkflowOperation,
   type WorkflowRun,
-  presentReply,
   replyProgress,
   toolDisplayName,
 } from "./model";
@@ -295,7 +296,9 @@ function Conversation({
     errorDetail: readErrorDetail,
     refresh,
     applyWorkflow,
+    applyInterruption,
   } = useConversation(sessionId);
+  const presentMessage = useReplyPresentation(session?.messages, english);
   const noteJobs = useSessionNoteJobs(session?.id === sessionId ? sessionId : undefined);
 
   const [githubConnectedNotice, setGithubConnectedNotice] = useState(false);
@@ -1388,7 +1391,7 @@ function Conversation({
     const requestId =
       pendingSend.current?.signature === signature
         ? pendingSend.current.requestId
-        : crypto.randomUUID();
+        : createRequestId();
     pendingSend.current = { signature, requestId };
     liveTurn.current = { sessionId: id, requestId };
     await api.post(sessionPath(id) + "/messages", { ...body, request_id: requestId });
@@ -1855,7 +1858,7 @@ function Conversation({
               form.set("skill_params", JSON.stringify(mergedParams));
             }
           }
-          const requestId = crypto.randomUUID();
+          const requestId = createRequestId();
           form.set("request_id", requestId);
           liveTurn.current = { sessionId: id, requestId };
           const res = await api.upload<{ import_staging?: ImportStagingState | null; import_pending?: boolean }>(
@@ -2089,7 +2092,7 @@ function Conversation({
     } catch { /* best-effort */ }
     await perform(async () => {
       const retryModelId = operation === "retry" ? requestModelId(selectedModel?.id, message.model_id) : undefined;
-      await api.post(
+      const ticket = await api.post<{ status: string; assistant_message_id: number; attempt: number }>(
         sessionPath(sessionId) +
           "/messages/" +
           message.id +
@@ -2098,6 +2101,15 @@ function Conversation({
           (operation === "interrupt" ? "?expected_attempt=" + message.attempt : ""),
         retryModelId ? { model_id: retryModelId } : undefined,
       );
+      // An interrupt is committed before the server issues this ticket. A slow
+      // follow-up read should not keep the composer locked after confirmation.
+      if (active.current && operation === "interrupt" && ticket?.status === "interrupted"
+        && ticket.assistant_message_id === message.id && ticket.attempt === message.attempt) {
+        applyInterruption(message.id, message.attempt);
+        notifyHistory();
+        void refresh().catch(() => {});
+        return;
+      }
       await moveTo(sessionId);
     });
   }
@@ -2807,12 +2819,7 @@ function Conversation({
                       : label("口述练习 · 题单", "Practice questions"))
                   : (role && t("interview.role." + role.id)) ?? t("interview.assistant");
                 const inventory = message.library_inventory;
-                const citations = inventory
-                  ? message.sources?.filter(({ kind }) => kind !== "library_summary")
-                  : message.sources;
-                const text = presentReply(stripDsmlMarkup(
-                  message.content.split(/(?:^|\n)```study-blocks\s*(?:\n|$)/, 1)[0],
-                ), citations, english, message);
+                const { citations, text } = presentMessage(message, index);
                 const allBlocks = message.blocks ?? [];
                 const primaryVisualBlocks = allBlocks.filter(
                   (blk) => !POST_PROSE_BLOCK_TYPES.has(blk.type),
@@ -2985,7 +2992,7 @@ function Conversation({
 
                     {text && (
                       <div className="ia-chat-prose">
-                        <UnifiedProse
+                        <ReplyProse
                           text={text}
                           streaming={message.status === "generating"}
                           allowLinks={false}
@@ -3817,6 +3824,8 @@ function Conversation({
     </section>
   );
 }
+
+const ReplyProse = memo(UnifiedProse);
 
 export default function ChatWorkspace(props: Props) {
   const { sessionId: raw } = useParams();
