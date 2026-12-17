@@ -25,14 +25,38 @@ class FixtureSession:
         # Parallel context branches see the same immutable fixture, never a database.
         yield self
 
+    def _live_reply(self, params, now):
+        reply = self.messages.get(params["id_1"])
+        if (reply is not None and reply.status == params["status_1"]
+                and reply.attempt == params["attempt_1"] and reply.expires_at is not None and reply.expires_at > now):
+            return reply
+        return None
+
     async def execute(self, statement):
         from sqlalchemy.engine.result import IteratorResult, SimpleResultMetaData
+
+        names = [c["name"] for c in statement.column_descriptions] if statement.is_select else []
+        if names == ["StudyMessage", "clock_timestamp"]:
+            now = datetime.now(timezone.utc)
+            reply = self._live_reply(statement.compile().params, now)
+            rows = [(reply, now)] if reply is not None else []
+            return IteratorResult(SimpleResultMetaData(names), iter(rows))
 
         # There are no account overlays, exam scores or skill history in either suite.
         return IteratorResult(SimpleResultMetaData(["value"]), iter(()))
 
     async def scalars(self, statement):
         column = statement.column_descriptions[0]
+        if column["name"] == "StudyMessage":
+            # Bind the completed rows only. Production follows the selected parent chain.
+            params = statement.compile().params
+            messages = [
+                msg for msg in self.messages.values()
+                if msg.id < params["id_1"] and msg.session_id == params["session_id_1"]
+                and msg.project_id == params.get("project_id_1") and msg.status == params["status_1"]
+            ]
+            messages.sort(key=lambda msg: msg.id, reverse=True)
+            return SimpleNamespace(all=lambda: messages, first=lambda: messages[0] if messages else None)
         row = self.rows.get(column["entity"].__name__)
         value = getattr(row, column["name"], row)
         return SimpleNamespace(all=lambda: [] if value is None else [value], first=lambda: value)
@@ -54,7 +78,10 @@ class FixtureSession:
         name = statement.column_descriptions[0]["name"]
         if name != "StudyMessage":
             return self.rows[name]
-        ids = [value for key, value in statement.compile().params.items() if key.startswith("id_")]
+        params = statement.compile().params
+        if "attempt_1" in params:
+            return self._live_reply(params, datetime.now(timezone.utc))
+        ids = [value for key, value in params.items() if key.startswith("id_")]
         if not ids:
             raise ValueError("Unexpected study message query")
         return self.messages.get(ids[0])

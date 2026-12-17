@@ -83,6 +83,16 @@ class CIGateContract(unittest.TestCase):
         self.assertNotIn("allow-unauthenticated", script)
         self.assertNotIn("trusted=yes", script)
 
+    def test_frozen_study_auto_candidates_are_required(self) -> None:
+        body = self.jobs["backend"]
+        self.assertIn("fetch-depth: 2", body)
+        for suite in ("primary", "confirmation"):
+            self.assertIn(
+                f'python acceptance/auto_quality.py --suite {suite} --frozen-candidate --compare-parent '
+                f'--output "$RUNNER_TEMP/study-auto-{suite}.json"',
+                body,
+            )
+
     def test_ephemeral_secrets_satisfy_g6_minimums_and_match_url(self) -> None:
         for label, text in (("ci.yml", CI_TEXT), ("nightly", NIGHTLY_TEXT)):
             pw_match = re.search(r"POSTGRES_PASSWORD:\s*(\S+)", text)
@@ -121,6 +131,12 @@ class CIGateContract(unittest.TestCase):
 
     def test_gate_contract_is_executed_by_ci(self) -> None:
         self.assertIn("python .github/workflows/tests/test_ci_gate.py", self.jobs["gate-contract"])
+
+    def test_release_review_checks_are_required(self) -> None:
+        self.assertIn(
+            "pwsh -NoProfile -NonInteractive -File .github/workflows/tests/test_release_acceptance.ps1",
+            self.jobs["gate-contract"],
+        )
 
     def test_nightly_probe_is_opt_in(self) -> None:
         self.assertIn("workflow_dispatch:", NIGHTLY_TEXT)

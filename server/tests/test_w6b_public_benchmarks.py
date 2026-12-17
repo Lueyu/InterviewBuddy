@@ -99,6 +99,58 @@ def test_run_public_benchmarks_live_deterministic_checks() -> None:
     assert schema["profiles"]["core_default"]["tool_count"] <= schema["max_tools_per_session"]
 
 
+def test_public_b10_summary_uses_the_current_compact_receipt_and_only_measured_fields():
+    from acceptance.routing_b2_eval import DEFAULT_LIVE_OUTPUT
+    from scripts.run_public_benchmarks import _aggregate_verified_receipts
+
+    current = _read_receipt(DEFAULT_LIVE_OUTPUT.name)
+    assert "arms_comparison" not in current
+    receipts, inventory = _aggregate_verified_receipts()
+    summary = receipts["pillar_1_generality"]["intent_routing_b2"]
+    assert summary["source_file"] == DEFAULT_LIVE_OUTPUT.relative_to(REPO_ROOT).as_posix()
+    for key in ("case_count", "llm", "primary_arm", "overall_metrics", "clarification_gate_recall",
+                "tier_breakdown", "error_count", "latency_ms", "dataset_sha256", "shared_spec_sha256"):
+        assert summary[key] == current[key]
+    assert "cases" not in summary and "arms_comparison" not in summary
+    [entry] = [x for x in inventory if x["file"] == summary["source_file"]]
+    assert entry["reproduction"].endswith(f"--output ../.agent-runs/benchmarks/{DEFAULT_LIVE_OUTPUT.name}")
+    for item in inventory:
+        assert "--output ../.agent-runs/benchmarks/" in item["reproduction"]
+    for pillar in receipts.values():
+        for command in pillar.get("reproduction_commands", []):
+            assert "w4_r02_r08_probe" not in command  # Historical script ignores --output.
+            if "run_public_benchmarks.py" in command:
+                assert "--output .agent-runs/benchmarks/" in command
+                assert "--markdown .agent-runs/benchmarks/" in command
+            else:
+                assert "--output ../.agent-runs/benchmarks/" in command
+    assert "3 routing arms" not in entry["sample_size"]
+
+
+@pytest.mark.parametrize("damage", ["spec", "dataset", "wrong_prediction", "metrics", "calls", "mode", "raw"])
+def test_public_b10_summary_rejects_stale_or_noncompact_receipts(damage, monkeypatch):
+    from acceptance.routing_b2_eval import DEFAULT_LIVE_OUTPUT
+    from scripts import run_public_benchmarks as runner
+
+    current = _read_receipt(DEFAULT_LIVE_OUTPUT.name)
+    if damage in {"spec", "dataset"}:
+        current["shared_spec_sha256" if damage == "spec" else "dataset_sha256"] = "0" * 64
+    elif damage == "wrong_prediction":
+        current["cases"][0]["hybrid_pred"] = "INVALID"
+    elif damage == "metrics":
+        current["overall_metrics"]["hybrid_3tier"]["accuracy"] = 1.0
+    elif damage == "calls":
+        current["llm"]["http_network_calls"] = 0
+    elif damage == "mode":
+        current["mode"] = "offline"
+    else:
+        current["cases"][0]["rationale"] = "private text"
+    load = runner._load_receipt
+    monkeypatch.setattr(runner, "_load_receipt", lambda name: current if name == DEFAULT_LIVE_OUTPUT.name else load(name))
+    with pytest.raises(ValueError, match="B10"):
+        runner._aggregate_verified_receipts()
+
+
 def test_verified_receipts_match_checked_in_json_verbatim() -> None:
     from scripts.run_public_benchmarks import render_markdown_summary, run_public_benchmarks
 
@@ -145,6 +197,9 @@ def test_verified_receipts_match_checked_in_json_verbatim() -> None:
     assert p6["e6_ttft_live"]["paired_comparison"]["gather_speedup_ratio"] == e6_ttft["summary"]["paired_comparison"]["gather_speedup_ratio"]
 
     markdown = render_markdown_summary(report)
+    routing = p1["intent_routing_b2"]
+    assert routing["source_file"] in markdown
+    assert str(routing["overall_metrics"]["hybrid_3tier"]["accuracy"]) in markdown
     assert "W3-E" in markdown
     assert "e6-ttft-live-20261207.json" in markdown
     assert "generality-wave5-20261211.json" in markdown
