@@ -22,6 +22,8 @@ from app.ai.rag.chunking import (
     CHUNKER_VERSION,
     MAX_CHILDREN_PER_DOC_IN_POOL,
     MAX_PARENTS_PER_DOC,
+    RERANK_ALL_SCOPE_MAX_PER_KIND,
+    RERANK_ALL_SCOPE_POOL_LIMIT,
     RERANK_POOL_LIMIT,
     RRF_BM25_WEIGHT,
     RRF_DENSE_WEIGHT,
@@ -260,8 +262,17 @@ async def retrieve_knowledge_v2(
         base_dense_weight=base_wd,
         dynamic=use_dynamic,
     )
-    eff_pool_limit = int(
-        rerank_pool_limit if rerank_pool_limit is not None else getattr(cfg, "RERANK_POOL_LIMIT", RERANK_POOL_LIMIT)
+    is_all_scope = source_kinds is None and document_id is None
+    if rerank_pool_limit is not None:
+        eff_pool_limit = int(rerank_pool_limit)
+    elif is_all_scope:
+        eff_pool_limit = int(getattr(cfg, "RERANK_ALL_SCOPE_POOL_LIMIT", RERANK_ALL_SCOPE_POOL_LIMIT))
+    else:
+        eff_pool_limit = int(getattr(cfg, "RERANK_POOL_LIMIT", RERANK_POOL_LIMIT))
+    eff_max_per_kind = (
+        int(getattr(cfg, "RERANK_ALL_SCOPE_MAX_PER_KIND", RERANK_ALL_SCOPE_MAX_PER_KIND))
+        if is_all_scope
+        else None
     )
     fused = fuse_maxp_weighted_rrf(
         bm25_list=bm25_list,
@@ -274,6 +285,7 @@ async def retrieve_knowledge_v2(
         max_children_per_doc=int(getattr(cfg, "MAX_CHILDREN_PER_DOC_IN_POOL", MAX_CHILDREN_PER_DOC_IN_POOL)),
         top_k_docs=top_k_docs,
         document_id=document_id,
+        max_per_source_kind=eff_max_per_kind,
     )
     timings["rrf_ms"] = round((time.perf_counter() - t2) * 1000.0, 3)
 
@@ -400,6 +412,19 @@ async def retrieve_knowledge_v2(
             "section_path": " · ".join(sections[:2]),
             "excerpt": combined_excerpt,
         }
+        pmeta = kdoc.parser_meta if (kdoc is not None and isinstance(kdoc.parser_meta, dict)) else {}
+        if bucket["source_kind"] == "jd_source":
+            clean_item["asset_meta"] = {
+                "company": pmeta.get("company") or "",
+                "role": pmeta.get("role") or "",
+                "level": pmeta.get("level") or "",
+                "collection_state": pmeta.get("collection_state") or "SHORTLISTED",
+            }
+        elif bucket["source_kind"] == "project_dossier":
+            clean_item["asset_meta"] = {
+                "project_id": pmeta.get("project_id"),
+                "stack": list(pmeta.get("stack") or [])[:8],
+            }
         if include_debug:
             be = bucket["best_entry"]
             raw_eff = be.get("ce_eff_prob")

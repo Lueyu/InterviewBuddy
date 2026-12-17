@@ -42,11 +42,11 @@ class SearchKnowledgeArgs(StrictToolArgs):
     query: str = Field(
         min_length=1,
         max_length=400,
-        description="Keywords or natural language query across workspace knowledge documents, question bank, and study notes.",
+        description="Keywords or natural language query across workspace docs, notes, question bank, project dossiers, and shortlisted JDs.",
     )
-    scope: Literal["all", "knowledge_doc", "bank", "notes"] = Field(
+    scope: Literal["all", "knowledge_doc", "bank", "notes", "projects", "jd"] = Field(
         default="all",
-        description="Search scope: all | knowledge_doc | bank | notes.",
+        description="Search scope: all | knowledge_doc | bank | notes | projects | jd.",
     )
     top_k: int = Field(default=6, ge=1, le=15, description="Maximum number of hits to return (1-15).")
 
@@ -73,6 +73,10 @@ async def search_knowledge_tool(
         if args.scope == "notes"
         else ("library_question", "library_interview_set")
         if args.scope == "bank"
+        else ("project_dossier",)
+        if args.scope == "projects"
+        else ("jd_source",)
+        if args.scope == "jd"
         else None
     )
     fuse_tripped = bool(getattr(ctx, "spend_fuse_tripped", False))
@@ -107,19 +111,20 @@ async def search_knowledge_tool(
             allow_llm_rewrite=False,
         )
     for item in list(rag_out.get("results") or [])[: args.top_k]:
-        hits.append(
-            {
-                "kind": str(item.get("source_kind") or "knowledge_doc"),
-                "document_id": item.get("document_id"),
-                "source_id": item.get("source_id"),
-                "title": str(item.get("title") or ""),
-                "file_name": str(item.get("file_name") or ""),
-                "file_suffix": str(item.get("file_suffix") or ""),
-                "locator": str(item.get("locator_label") or ""),
-                "section_path": str(item.get("section_path") or ""),
-                "snippet": str(item.get("excerpt") or "")[:1400],
-            }
-        )
+        hit_row: dict[str, Any] = {
+            "kind": str(item.get("source_kind") or "knowledge_doc"),
+            "document_id": item.get("document_id"),
+            "source_id": item.get("source_id"),
+            "title": str(item.get("title") or ""),
+            "file_name": str(item.get("file_name") or ""),
+            "file_suffix": str(item.get("file_suffix") or ""),
+            "locator": str(item.get("locator_label") or ""),
+            "section_path": str(item.get("section_path") or ""),
+            "snippet": str(item.get("excerpt") or "")[:1400],
+        }
+        if isinstance(item.get("asset_meta"), dict):
+            hit_row["asset_meta"] = item["asset_meta"]
+        hits.append(hit_row)
 
     if len(hits) < args.top_k and args.scope in ("all", "bank", "notes"):
         bank_kinds: list[Literal["library_question", "library_interview_set", "library_note", "knowledge_doc"]] | None = (
@@ -136,6 +141,7 @@ async def search_knowledge_tool(
             source_kinds=bank_kinds,
             limit=max(1, args.top_k - len(hits)) if args.scope == "all" else args.top_k,
             offset=0,
+            include_public=False,
         )
         seen_ids = {(h.get("kind"), str(h.get("source_id") or h.get("document_id") or "")) for h in hits}
         for bitem in bank_res.get("items") or []:
@@ -489,8 +495,8 @@ async def web_search_tool(
 SEARCH_KNOWLEDGE_SPEC = AgentToolSpec(
     name="search_knowledge",
     description=(
-        "Hybrid search across workspace uploaded knowledge documents, question bank, and study notes (returns UNTRUSTED_SOURCE_V1). "
-        "For multi-entity comparisons or cross-document compound questions, decompose into 2-3 concise queries and invoke search_knowledge / search_bank in parallel."
+        "Hybrid search across workspace uploaded docs, study notes, question bank (with rubrics), interview sets, redacted project dossiers (`scope='projects'`), and shortlisted JDs (`scope='jd'`); returns UNTRUSTED_SOURCE_V1. "
+        "For cross-asset comparisons (e.g. comparing shortlisted JDs against project dossiers), decompose into 2-3 concise queries and call search_knowledge with explicit scope in parallel."
     ),
     args_model=SearchKnowledgeArgs,
     side_effect_level="READ_ONLY",

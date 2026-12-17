@@ -1,33 +1,40 @@
-"""工作区题库/面经/学习笔记增量指纹同步与测试夹具自动补齐镜像。"""
+"""工作区题库/面经/学习笔记/脱敏项目档案/收藏 JD 增量指纹同步与测试夹具自动补齐镜像。"""
 from __future__ import annotations
 
 import hashlib
-import json
 from typing import Any
 
-from sqlalchemy import delete, func, or_, select
+from sqlalchemy import String, cast, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import defer
 
+from app.ai.rag.asset_mirrors import (
+    LEGACY_STALE_SOURCE_KINDS,
+    MIRRORED_SOURCE_KINDS,
+    build_jd_source_mirror,
+    build_project_dossier_mirror,
+    build_question_mirror,
+    get_jd_collection_state,
+    JD_STATE_ARCHIVED,
+)
 from app.ai.rag.chunking import _MAX_SYNC_CACHE_ENTRIES, _SYNC_FINGERPRINT_CACHE
 from app.ai.rag.knowledge_indexer import (
-    build_small_to_big_chunks,
     delete_knowledge_document_index,
-    scope_key_for_workspace,
-    tokenize_for_bm25,
-    upsert_mirrored_markdown_source,
     upsert_mirrored_markdown_sources_batch,
 )
 from app.ai.rag.providers import get_embedding_provider
 from app.models import (
     ImportSession,
+    JdSource,
     KnowledgeDocument,
+    Project,
+    ProjectCard,
+    ProjectResumeDraft,
     Question,
     SearchChunk,
-    Skill,
     StudyNote,
     StudyNoteVersion,
 )
+
 
 async def _workspace_sync_fingerprint(
     session: AsyncSession, workspace_id: int, *, effective_public: bool
@@ -39,7 +46,22 @@ async def _workspace_sync_fingerprint(
         await session.execute(
             select(
                 func.count(Question.id),
-                func.coalesce(func.sum(func.hashtext(func.coalesce(Question.title, "") + "|" + func.coalesce(Question.topic, ""))), 0),
+                func.coalesce(
+                    func.sum(
+                        func.hashtext(
+                            func.coalesce(Question.title, "")
+                            + "|"
+                            + func.coalesce(Question.topic, "")
+                            + "|"
+                            + func.coalesce(Question.company, "")
+                            + "|"
+                            + func.coalesce(cast(Question.tags, String), "")
+                            + "|"
+                            + func.coalesce(cast(Question.rubric, String), "")
+                        )
+                    ),
+                    0,
+                ),
             ).where(q_clause)
         )
     ).one()
@@ -58,6 +80,80 @@ async def _workspace_sync_fingerprint(
             )
         )
     ).one()
+    proj_row = (
+        await session.execute(
+            select(
+                func.count(Project.id),
+                func.coalesce(
+                    func.sum(
+                        func.hashtext(
+                            func.coalesce(Project.name, "")
+                            + "|"
+                            + func.coalesce(cast(Project.meta, String), "")
+                        )
+                    ),
+                    0,
+                ),
+            ).where(Project.workspace_id == workspace_id, Project.archived_at.is_(None))
+        )
+    ).one()
+    card_row = (
+        await session.execute(
+            select(func.count(ProjectCard.id), func.coalesce(func.max(ProjectCard.updated_at), None)).where(
+                ProjectCard.workspace_id == workspace_id
+            )
+        )
+    ).one()
+    draft_row = (
+        await session.execute(
+            select(
+                func.count(ProjectResumeDraft.project_id),
+                func.coalesce(func.sum(ProjectResumeDraft.revision), 0),
+                func.coalesce(
+                    func.sum(
+                        func.hashtext(
+                            func.coalesce(ProjectResumeDraft.contribution, "")
+                            + "|"
+                            + func.coalesce(ProjectResumeDraft.outcome, "")
+                            + "|"
+                            + func.coalesce(ProjectResumeDraft.content, "")
+                        )
+                    ),
+                    0,
+                ),
+            ).where(ProjectResumeDraft.workspace_id == workspace_id)
+        )
+    ).one()
+    jd_row = (
+        await session.execute(
+            select(
+                func.count(JdSource.id),
+                func.coalesce(
+                    func.sum(
+                        func.hashtext(
+                            func.coalesce(JdSource.title, "")
+                            + "|"
+                            + func.coalesce(JdSource.raw_text, "")
+                            + "|"
+                            + func.coalesce(cast(JdSource.parsed, String), "")
+                        )
+                    ),
+                    0,
+                ),
+            ).where(JdSource.workspace_id == workspace_id)
+        )
+    ).one()
+    stale_cnt = int(
+        (
+            await session.scalar(
+                select(func.count(KnowledgeDocument.id)).where(
+                    KnowledgeDocument.workspace_id == workspace_id,
+                    KnowledgeDocument.source_kind.in_(list(LEGACY_STALE_SOURCE_KINDS)),
+                )
+            )
+        )
+        or 0
+    )
     ws_chunk_pred = (
         or_(SearchChunk.workspace_id == workspace_id, SearchChunk.workspace_id.is_(None))
         if effective_public
@@ -71,7 +167,33 @@ async def _workspace_sync_fingerprint(
         int(n_row[1] or 0),
         int(imp_row[0] or 0),
         int(imp_row[1] or 0),
+        int(proj_row[0] or 0),
+        int(proj_row[1] or 0),
+        int(card_row[0] or 0),
+        card_row[1].isoformat() if card_row[1] is not None else "",
+        int(draft_row[0] or 0),
+        int(draft_row[1] or 0),
+        int(draft_row[2] or 0),
+        int(jd_row[0] or 0),
+        int(jd_row[1] or 0),
+        stale_cnt,
         chunk_cnt,
+    )
+
+
+def _is_unchanged(
+    prev: KnowledgeDocument | None,
+    *,
+    docs_with_chunks: set[int],
+    sha: str,
+    embed_model: str,
+) -> bool:
+    return bool(
+        prev
+        and prev.id in docs_with_chunks
+        and prev.raw_sha256 == sha
+        and prev.active_embedding_model == embed_model
+        and prev.status == KnowledgeDocument.STATUS_READY
     )
 
 
@@ -81,8 +203,8 @@ async def sync_workspace_library_chunks(
     *,
     include_public: bool = False,
 ) -> dict[str, Any]:
-    """Out-of-band incremental sync of `StudyNote`, `Question`, and `ImportSession` sets into v2 Small-to-Big index."""
-    from app.platform.workspace.visibility import is_shared_public_bank_allowed
+    """Out-of-band incremental sync of notes, questions, interview sets, project dossiers, and shortlisted JDs."""
+    from app.platform.workspace.visibility import bank_list_question_clause, is_shared_public_bank_allowed
 
     effective_public = bool(include_public and await is_shared_public_bank_allowed(session, workspace_id))
     bind = session.get_bind()
@@ -101,15 +223,14 @@ async def sync_workspace_library_chunks(
     except Exception:
         embed_model = "bm25-lexical-fallback"
 
+    all_kinds = [*MIRRORED_SOURCE_KINDS, *LEGACY_STALE_SOURCE_KINDS]
     existing_docs = (
         await session.scalars(
             select(KnowledgeDocument).where(
                 or_(KnowledgeDocument.workspace_id == workspace_id, KnowledgeDocument.workspace_id.is_(None))
                 if effective_public
                 else (KnowledgeDocument.workspace_id == workspace_id),
-                KnowledgeDocument.source_kind.in_(
-                    ["library_note", "library_question", "library_interview_set"]
-                ),
+                KnowledgeDocument.source_kind.in_(all_kinds),
             )
         )
     ).all()
@@ -123,15 +244,45 @@ async def sync_workspace_library_chunks(
             int(did)
             for did in (
                 await session.scalars(
-                    select(SearchChunk.document_id)
-                    .where(SearchChunk.document_id.in_(doc_ids_present))
-                    .distinct()
+                    select(SearchChunk.document_id).where(SearchChunk.document_id.in_(doc_ids_present)).distinct()
                 )
             ).all()
             if did is not None
         }
+
     seen_keys: set[tuple[int | None, str, str]] = set()
     pending_batch: list[dict[str, Any]] = []
+
+    def _enqueue_if_changed(
+        *,
+        ws_id: int | None,
+        source_kind: str,
+        external_ref_id: str,
+        title: str,
+        markdown_body: str,
+        parser_meta: dict[str, Any],
+    ) -> None:
+        nonlocal skipped
+        key = (ws_id, source_kind, external_ref_id)
+        seen_keys.add(key)
+        norm_title = title[:240]
+        body = markdown_body.strip()
+        if not body:
+            return
+        sha = hashlib.sha256(f"{norm_title}\n{body}".encode("utf-8")).hexdigest()
+        if _is_unchanged(existing_map.get(key), docs_with_chunks=docs_with_chunks, sha=sha, embed_model=embed_model):
+            skipped += 1
+            return
+        pending_batch.append(
+            {
+                "workspace_id": ws_id,
+                "source_kind": source_kind,
+                "external_ref_id": external_ref_id,
+                "title": norm_title,
+                "markdown_body": body,
+                "parser_meta": parser_meta,
+            }
+        )
 
     # 1. StudyNotes (`library_note`)
     note_rows = (
@@ -142,81 +293,35 @@ async def sync_workspace_library_chunks(
         )
     ).all()
     for note, ver in note_rows:
-        key = (workspace_id, "library_note", str(note.id))
-        seen_keys.add(key)
         title = note.title or f"学习笔记 #{note.id}"
-        body = (ver.body or "").strip()
-        sha = hashlib.sha256(f"{title}\n{body}".encode("utf-8")).hexdigest()
-        prev = existing_map.get(key)
-        if (
-            prev
-            and prev.id in docs_with_chunks
-            and prev.raw_sha256 == sha
-            and prev.active_embedding_model == embed_model
-            and prev.status == KnowledgeDocument.STATUS_READY
-        ):
-            skipped += 1
-            continue
-        pending_batch.append(
-            {
-                "workspace_id": workspace_id,
-                "source_kind": "library_note",
-                "external_ref_id": str(note.id),
+        _enqueue_if_changed(
+            ws_id=workspace_id,
+            source_kind="library_note",
+            external_ref_id=str(note.id),
+            title=title,
+            markdown_body=ver.body or "",
+            parser_meta={
+                "id": note.id,
                 "title": title,
-                "markdown_body": body,
-                "parser_meta": {
-                    "id": note.id,
-                    "title": title,
-                    "updated_at": note.updated_at.isoformat() if note.updated_at else "",
-                },
-            }
+                "updated_at": note.updated_at.isoformat() if note.updated_at else "",
+            },
         )
 
-    # 2. Questions (`library_question`)
-    from app.platform.workspace.visibility import bank_list_question_clause
-
+    # 2. Questions (`library_question`, enriched with `rubric` only — never `answer_html`)
     q_clause = bank_list_question_clause(workspace_id, mine=not effective_public)
     q_rows = (await session.scalars(select(Question).where(q_clause))).all()
     for q in q_rows:
-        key = (q.workspace_id, "library_question", str(q.id))
-        seen_keys.add(key)
-        skill_name = q.skill.name if getattr(q, "skill", None) is not None else ""
-        kw_list = q.keywords if isinstance(q.keywords, list) else ([q.keywords] if isinstance(q.keywords, str) else [])
-        kw_txt = " ".join([*(q.tags or []), *kw_list, q.topic or "", q.company or "", skill_name])
-        md_body = "\n\n".join(p for p in [f"# {q.title}", kw_txt] if p).strip()
-        sha = hashlib.sha256(f"{q.title}\n{md_body}".encode("utf-8")).hexdigest()
-        prev = existing_map.get(key)
-        if (
-            prev
-            and prev.id in docs_with_chunks
-            and prev.raw_sha256 == sha
-            and prev.active_embedding_model == embed_model
-            and prev.status == KnowledgeDocument.STATUS_READY
-        ):
-            skipped += 1
-            continue
-        pending_batch.append(
-            {
-                "workspace_id": q.workspace_id,
-                "source_kind": "library_question",
-                "external_ref_id": str(q.id),
-                "title": q.title,
-                "markdown_body": md_body,
-                "parser_meta": {
-                    "id": q.id,
-                    "title": q.title,
-                    "qtype": q.qtype,
-                    "difficulty": q.difficulty,
-                    "company": q.company,
-                    "topic": q.topic,
-                    "tags": list(q.tags or []),
-                    "keywords": list(q.keywords or []),
-                    "source_type": q.source_type,
-                },
-            }
+        q_title, q_body, q_meta = build_question_mirror(q)
+        _enqueue_if_changed(
+            ws_id=q.workspace_id,
+            source_kind="library_question",
+            external_ref_id=str(q.id),
+            title=q_title,
+            markdown_body=q_body,
+            parser_meta=q_meta,
         )
 
-    # 3. Imported Interview Sets (`library_interview_set`) — project `(id, meta)` only to avoid `paste_text` & `import_items`
+    # 3. Imported Interview Sets (`library_interview_set`)
     imp_rows = (
         await session.execute(
             select(ImportSession.id, ImportSession.meta).where(ImportSession.workspace_id == workspace_id)
@@ -230,47 +335,94 @@ async def sync_workspace_library_chunks(
             if not isinstance(entry, dict):
                 continue
             ext_id = str(entry.get("id") or f"{imp_id}:{ord_idx}")
-            key = (workspace_id, "library_interview_set", ext_id)
-            seen_keys.add(key)
             s_title = str(entry.get("title") or f"面经套题 #{ord_idx}")
             raw_qs = entry.get("questions") if isinstance(entry.get("questions"), list) else []
-            q_list = [
-                str(q_item.get("title") or "")
-                for q_item in raw_qs
-                if isinstance(q_item, dict) and q_item.get("title")
-            ]
+            q_list = [str(qi.get("title") or "") for qi in raw_qs if isinstance(qi, dict) and qi.get("title")]
             q_bodies = [
-                f"### {q_item.get('title')}\n{q_item.get('answer') or q_item.get('notes') or ''}"
-                for q_item in raw_qs
-                if isinstance(q_item, dict) and q_item.get("title")
+                f"### {qi.get('title')}\n{qi.get('answer') or qi.get('notes') or ''}"
+                for qi in raw_qs
+                if isinstance(qi, dict) and qi.get("title")
             ]
             md_body = (f"# {s_title}\n项目: {entry.get('project_name') or ''}\n\n" + "\n\n".join(q_bodies)).strip()
-            sha = hashlib.sha256(f"{s_title}\n{md_body}".encode("utf-8")).hexdigest()
-            prev = existing_map.get(key)
-            if (
-                prev
-                and prev.id in docs_with_chunks
-                and prev.raw_sha256 == sha
-                and prev.active_embedding_model == embed_model
-                and prev.status == KnowledgeDocument.STATUS_READY
-            ):
-                skipped += 1
-                continue
-            pending_batch.append(
-                {
-                    "workspace_id": workspace_id,
-                    "source_kind": "library_interview_set",
-                    "external_ref_id": ext_id,
+            _enqueue_if_changed(
+                ws_id=workspace_id,
+                source_kind="library_interview_set",
+                external_ref_id=ext_id,
+                title=s_title,
+                markdown_body=md_body,
+                parser_meta={
+                    "id": ext_id,
                     "title": s_title,
-                    "markdown_body": md_body,
-                    "parser_meta": {
-                        "id": ext_id,
-                        "title": s_title,
-                        "project_name": entry.get("project_name"),
-                        "questions": q_list,
-                    },
-                }
+                    "project_name": entry.get("project_name"),
+                    "questions": q_list,
+                },
             )
+
+    # 4. Active Projects (`project_dossier`, redacted summary + ProjectCard + ProjectResumeDraft)
+    active_projects = (
+        await session.scalars(
+            select(Project).where(Project.workspace_id == workspace_id, Project.archived_at.is_(None))
+        )
+    ).all()
+    if active_projects:
+        pids = [int(p.id) for p in active_projects]
+        cards = (
+            await session.scalars(
+                select(ProjectCard)
+                .where(ProjectCard.workspace_id == workspace_id, ProjectCard.project_id.in_(pids))
+                .order_by(ProjectCard.updated_at.desc(), ProjectCard.id.desc())
+            )
+        ).all()
+        card_by_pid: dict[int, ProjectCard] = {}
+        for c in cards:
+            if c.project_id is not None and int(c.project_id) not in card_by_pid:
+                card_by_pid[int(c.project_id)] = c
+        drafts = (
+            await session.scalars(
+                select(ProjectResumeDraft).where(
+                    ProjectResumeDraft.workspace_id == workspace_id,
+                    ProjectResumeDraft.project_id.in_(pids),
+                )
+            )
+        ).all()
+        draft_by_pid = {int(d.project_id): d for d in drafts}
+        for proj in active_projects:
+            built = build_project_dossier_mirror(
+                proj,
+                card=card_by_pid.get(int(proj.id)),
+                resume_draft=draft_by_pid.get(int(proj.id)),
+            )
+            if built is None:
+                continue
+            p_title, p_body, p_meta = built
+            _enqueue_if_changed(
+                ws_id=workspace_id,
+                source_kind="project_dossier",
+                external_ref_id=str(proj.id),
+                title=p_title,
+                markdown_body=p_body,
+                parser_meta=p_meta,
+            )
+
+    # 5. Shortlisted Target JDs (`jd_source`, excluding `ARCHIVED`)
+    jd_rows = (
+        await session.scalars(
+            select(JdSource).where(JdSource.workspace_id == workspace_id).order_by(JdSource.id.desc())
+        )
+    ).all()
+    for jd in jd_rows:
+        built_jd = build_jd_source_mirror(jd)
+        if built_jd is None:
+            continue
+        j_title, j_body, j_meta = built_jd
+        _enqueue_if_changed(
+            ws_id=workspace_id,
+            source_kind="jd_source",
+            external_ref_id=str(jd.id),
+            title=j_title,
+            markdown_body=j_body,
+            parser_meta=j_meta,
+        )
 
     if pending_batch:
         synced_docs = await upsert_mirrored_markdown_sources_batch(
@@ -280,7 +432,7 @@ async def sync_workspace_library_chunks(
         )
         synced += len(synced_docs)
 
-    # Remove deleted mirrored items cleanly
+    # Remove deleted, archived, or legacy `study_note` mirrored items cleanly
     for key, stale_doc in existing_map.items():
         if key not in seen_keys:
             await delete_knowledge_document_index(session, stale_doc)
@@ -298,7 +450,7 @@ async def sync_workspace_library_chunks(
 async def _ensure_unindexed_fixtures_mirrored_if_needed(
     session: AsyncSession, workspace_id: int, *, include_public: bool = False
 ) -> None:
-    """Fast O(1) count check so raw unit-test `db_session.add(Question/StudyNote)` fixtures mirror seamlessly."""
+    """Fast O(1) count check so raw unit-test DB fixtures mirror seamlessly without polluting prod hot path."""
     from app.platform.workspace.visibility import bank_list_question_clause, is_shared_public_bank_allowed
 
     effective_public = bool(include_public and await is_shared_public_bank_allowed(session, workspace_id))
@@ -331,6 +483,19 @@ async def _ensure_unindexed_fixtures_mirrored_if_needed(
         )
         or 0
     )
+    live_projs = int(
+        (
+            await session.scalar(
+                select(func.count(Project.id)).where(
+                    Project.workspace_id == workspace_id, Project.archived_at.is_(None)
+                )
+            )
+        )
+        or 0
+    )
+    jd_rows = (await session.scalars(select(JdSource).where(JdSource.workspace_id == workspace_id))).all()
+    live_jds = sum(1 for j in jd_rows if get_jd_collection_state(j) != JD_STATE_ARCHIVED)
+
     ws_doc_pred = (
         or_(KnowledgeDocument.workspace_id == workspace_id, KnowledgeDocument.workspace_id.is_(None))
         if effective_public
@@ -341,7 +506,9 @@ async def _ensure_unindexed_fixtures_mirrored_if_needed(
             await session.scalar(
                 select(func.count(KnowledgeDocument.id)).where(
                     ws_doc_pred,
-                    KnowledgeDocument.source_kind.in_(["library_note", "library_question"]),
+                    KnowledgeDocument.source_kind.in_(
+                        ["library_note", "library_question", "project_dossier", "jd_source"]
+                    ),
                 )
             )
         )
@@ -358,5 +525,5 @@ async def _ensure_unindexed_fixtures_mirrored_if_needed(
         )
         or 0
     )
-    if mirrored != (live_notes + live_qs) or (live_imps > 0 and mirrored_sets == 0):
+    if mirrored != (live_notes + live_qs + live_projs + live_jds) or (live_imps > 0 and mirrored_sets == 0):
         await sync_workspace_library_chunks(session, workspace_id, include_public=effective_public)

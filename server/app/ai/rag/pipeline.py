@@ -53,6 +53,8 @@ async def _expand_rag_knowledge_links(
                 seeds.add(("knowledge_doc", sid))
         elif kind == "library_interview_set" and sid:
             seeds.add(("import_session", sid))
+        elif kind == "project_dossier" and sid:
+            seeds.add(("project", sid))
     if not seeds:
         return []
 
@@ -321,7 +323,14 @@ async def retrieve_library_hybrid(
 
     sources: list[dict[str, Any]] = []
     per_kind_counts: dict[str, int] = {}
-    caps = {"library_question": 12, "library_interview_set": 6, "library_note": 3, "knowledge_doc": 6}
+    caps = {
+        "library_question": 12,
+        "library_interview_set": 6,
+        "library_note": 3,
+        "knowledge_doc": 6,
+        "project_dossier": 4,
+        "jd_source": 4,
+    }
 
     for hit in hits:
         kind = str(hit["source_kind"])
@@ -377,6 +386,39 @@ async def retrieve_library_hybrid(
                     "learning_record",
                 )
             )
+        elif kind == "project_dossier":
+            pid = pmeta.get("project_id") or pmeta.get("id") or hit["source_id"]
+            sources.append(
+                excerpt(
+                    "project_dossier",
+                    pid,
+                    f"项目档案 · {hit['title']}",
+                    {
+                        "项目": pmeta.get("name") or hit["title"],
+                        "技术栈": (pmeta.get("stack") or [])[:8],
+                        "章节": hit.get("section_path") or "",
+                        "摘录": hit["excerpt"][:1200],
+                    },
+                    "project_dossier",
+                )
+            )
+        elif kind == "jd_source":
+            jid = pmeta.get("jd_id") or pmeta.get("id") or hit["source_id"]
+            sources.append(
+                excerpt(
+                    "jd_source",
+                    jid,
+                    f"收藏 JD · {hit['title']}",
+                    {
+                        "公司": pmeta.get("company") or "",
+                        "岗位": pmeta.get("role") or "",
+                        "职级": pmeta.get("level") or "",
+                        "状态": pmeta.get("collection_state") or "SHORTLISTED",
+                        "摘录": hit["excerpt"][:1200],
+                    },
+                    "jd_source",
+                )
+            )
         else:
             # Uploaded Multi-Format Knowledge Document (`knowledge_doc`)
             doc_payload: dict[str, Any] = {
@@ -413,6 +455,8 @@ async def retrieve_library_hybrid(
         "学习资料命中": sum(
             1 for h in hits if h["source_kind"] in {"library_note", "knowledge_doc"}
         ),
+        "项目档案命中": sum(1 for h in hits if h["source_kind"] == "project_dossier"),
+        "收藏JD命中": sum(1 for h in hits if h["source_kind"] == "jd_source"),
     }
     if linked_context:
         summary["关联图谱"] = [
@@ -448,6 +492,7 @@ async def search_bank_paginated(
     source_kinds: Sequence[str] | None = None,
     limit: int = 8,
     offset: int = 0,
+    include_public: bool = True,
 ) -> dict[str, Any]:
     """Read-only Agent tool (`search_bank`) exposing `limit`/`offset` & `truncated` over Hybrid RAG v2."""
     bounded_limit = max(1, min(int(limit), 20))
@@ -461,6 +506,7 @@ async def search_bank_paginated(
         limit=bounded_offset + bounded_limit + 20,
         apply_per_kind_cap=False,
         source_kinds=source_kinds,
+        include_public=include_public,
     )
     items = [s for s in raw["sources"] if s["kind"] != "library_summary"]
     if source_kinds:

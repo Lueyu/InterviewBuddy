@@ -212,6 +212,7 @@ async def _replace_document_chunks(
     precomputed_chunks: tuple[list[Any], list[Any]] | None = None,
     precomputed_vectors: Sequence[list[float]] | None = None,
     precomputed_model_id: str | None = None,
+    precomputed_reuse_stats: tuple[int, int] | None = None,
     defer_bm25_bucket: dict[str, tuple[list[tuple[int, dict[str, int]]], list[tuple[int, dict[str, int]]]]] | None = None,
 ) -> tuple[int, int, str, dict[str, int]]:
     """Compute Small-to-Big chunks + incremental embeddings and atomically replace DB rows + BM25 stats."""
@@ -237,7 +238,10 @@ async def _replace_document_chunks(
     if precomputed_vectors is not None and precomputed_model_id is not None:
         vectors = list(precomputed_vectors)
         embed_model_id = precomputed_model_id
-        embedded_chunks = len(vectors) if embed_model_id != "bm25-lexical-fallback" else 0
+        if precomputed_reuse_stats is not None:
+            reused_chunks, embedded_chunks = int(precomputed_reuse_stats[0]), int(precomputed_reuse_stats[1])
+        else:
+            embedded_chunks = len(vectors) if embed_model_id != "bm25-lexical-fallback" else 0
     else:
         reusable_map = (
             await _load_existing_chunk_vectors(
@@ -426,6 +430,7 @@ async def reindex_knowledge_document(
     precomputed_chunks: tuple[list[Any], list[Any]] | None = None,
     precomputed_vectors: Sequence[list[float]] | None = None,
     precomputed_model_id: str | None = None,
+    precomputed_reuse_stats: tuple[int, int] | None = None,
     defer_bm25_bucket: dict[str, tuple[list[tuple[int, dict[str, int]]], list[tuple[int, dict[str, int]]]]] | None = None,
 ) -> KnowledgeDocument:
     """Re-chunk and re-embed an already-parsed `KnowledgeDocument` in-place."""
@@ -438,6 +443,7 @@ async def reindex_knowledge_document(
         precomputed_chunks=precomputed_chunks,
         precomputed_vectors=precomputed_vectors,
         precomputed_model_id=precomputed_model_id,
+        precomputed_reuse_stats=precomputed_reuse_stats,
         defer_bm25_bucket=defer_bm25_bucket,
     )
     doc.parent_chunk_count = p_cnt
