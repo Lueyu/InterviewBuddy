@@ -318,7 +318,10 @@ function InterviewShellInner() {
   const packSwitcherRef = useRef<HTMLDivElement>(null);
   const recentQuery = useAppQuery(recentSessionsQuery(6));
   const recent: Recent[] = recentQuery.data ?? [];
-  const [liveWorkingSessions, setLiveWorkingSessions] = useState<Record<number, { generating: boolean; stage?: string | null }>>({});
+  const [liveWorkingSessions, setLiveWorkingSessions] = useState<
+    Record<number, { generating: boolean; stage?: string | null; at: number }>
+  >({});
+  const railResizeCleanupRef = useRef<(() => void) | null>(null);
   const [railPreference, setRailPreference] = useState<boolean | null>(() =>
     readRailCollapsed(railStorageKey),
   );
@@ -386,11 +389,16 @@ function InterviewShellInner() {
 
   useEffect(() => {
     setRailPreference(readRailCollapsed(railStorageKey));
+    setLiveWorkingSessions({});
   }, [railStorageKey]);
 
   useEffect(() => {
     setRailWidth(readRailWidth(railWidthStorageKey));
   }, [railWidthStorageKey]);
+
+  useEffect(() => () => {
+    railResizeCleanupRef.current?.();
+  }, []);
 
   // Listen to immediate session generation activity events so the sidebar working badge updates with 0ms lag
   useEffect(() => {
@@ -398,18 +406,56 @@ function InterviewShellInner() {
     const onActivity = (event: Event) => {
       const detail = (event as CustomEvent<SessionActivityDetail>).detail;
       if (!detail || typeof detail.sessionId !== "number") return;
+      const now = Date.now();
       setLiveWorkingSessions((prev) => {
         const cur = prev[detail.sessionId];
-        if (cur?.generating === detail.generating && cur?.stage === detail.stage) return prev;
+        if (cur?.generating === detail.generating && cur?.stage === (detail.stage ?? null)) return prev;
         return {
           ...prev,
-          [detail.sessionId]: { generating: detail.generating, stage: detail.stage ?? null },
+          [detail.sessionId]: { generating: detail.generating, stage: detail.stage ?? null, at: now },
         };
       });
     };
     window.addEventListener(sessionActivityEvent, onActivity);
     return () => window.removeEventListener(sessionActivityEvent, onActivity);
   }, []);
+
+  const recentRefetchRef = useRef(recentQuery.refetch);
+  recentRefetchRef.current = recentQuery.refetch;
+  const recentDataUpdatedAt = (recentQuery as { dataUpdatedAt?: number }).dataUpdatedAt ?? 0;
+
+  // Reconcile optimistic sidebar activity overrides once fresh server session data catches up
+  useEffect(() => {
+    if (!recentQuery.data) return;
+    const serverTs = recentDataUpdatedAt || Date.now();
+    const byId = new Map<number, Recent>();
+    for (const item of recentQuery.data) byId.set(item.id, item);
+    setLiveWorkingSessions((prev) => {
+      const keys = Object.keys(prev);
+      if (keys.length === 0) return prev;
+      let changed = false;
+      const next: Record<number, { generating: boolean; stage?: string | null; at: number }> = {};
+      const now = Date.now();
+      for (const key of keys) {
+        const sid = Number(key);
+        const entry = prev[sid];
+        if (!entry) continue;
+        const srv = byId.get(sid);
+        if (srv) {
+          const srvGen = Boolean(srv.is_generating);
+          if (srvGen === entry.generating || serverTs >= entry.at + 1500) {
+            changed = true;
+            continue;
+          }
+        } else if (now - entry.at > 15_000) {
+          changed = true;
+          continue;
+        }
+        next[sid] = entry;
+      }
+      return changed ? next : prev;
+    });
+  }, [recentQuery.data, recentDataUpdatedAt]);
 
   const isSessionWorking = useCallback(
     (item: Recent): boolean => {
@@ -434,11 +480,11 @@ function InterviewShellInner() {
       if (queryClient) {
         void queryClient.invalidateQueries({ queryKey: queryKeys.recentSessions(6) });
       } else {
-        void recentQuery.refetch();
+        void recentRefetchRef.current();
       }
     }, 4000);
     return () => clearInterval(timer);
-  }, [anySessionWorking, queryClient, recentQuery]);
+  }, [anySessionWorking, queryClient]);
 
   const persistRailWidth = useCallback(
     (nextWidth: number) => {
@@ -457,6 +503,7 @@ function InterviewShellInner() {
     (event: React.PointerEvent<HTMLDivElement>) => {
       if (railCollapsed || isMobile || event.button !== 0) return;
       event.preventDefault();
+      railResizeCleanupRef.current?.();
       const startX = event.clientX;
       const startWidth = railWidthRef.current;
       setRailResizing(true);
@@ -469,15 +516,20 @@ function InterviewShellInner() {
         const next = clampRailWidth(startWidth + (moveEvt.clientX - startX));
         setRailWidth(next);
       };
-      const onUp = () => {
+      const cleanup = (commit: boolean) => {
         window.removeEventListener("pointermove", onMove);
         window.removeEventListener("pointerup", onUp);
         window.removeEventListener("pointercancel", onUp);
         document.body.style.cursor = prevCursor;
         document.body.style.userSelect = prevSelect;
+        railResizeCleanupRef.current = null;
         setRailResizing(false);
-        persistRailWidth(railWidthRef.current);
+        if (commit) {
+          persistRailWidth(railWidthRef.current);
+        }
       };
+      const onUp = () => cleanup(true);
+      railResizeCleanupRef.current = () => cleanup(false);
       window.addEventListener("pointermove", onMove);
       window.addEventListener("pointerup", onUp);
       window.addEventListener("pointercancel", onUp);

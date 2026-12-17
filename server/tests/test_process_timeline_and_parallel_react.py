@@ -424,3 +424,78 @@ async def test_study_chat_api_process_timeline_standard_visibility_and_session_i
         await db_session.execute(delete(StudySession).where(StudySession.id.in_([sess_busy.id, sess_idle.id])))
         await db_session.execute(delete(Workspace).where(Workspace.id == ws.id))
         await db_session.commit()
+
+
+def test_process_timeline_live_streaming_snapshot_scrubs_secrets_and_internal_ids():
+    """P0 regression: live streaming snapshot() & accumulated_reasoning() must scrub BEFORE finish_thought."""
+    collector = ProcessTimelineCollector()
+    collector.append_thought_delta(1, "先确认令牌 sk-live-secret1234567890abcd ")
+    # Split a GitHub PAT across two SSE chunks to verify cross-chunk scrubbing on read
+    collector.append_thought_delta(1, "以及 ghp_1234567890")
+    collector.append_thought_delta(1, "abcdef1234567890abcdef123456 card_ab12cd34 mem_99887766")
+
+    live_snap = collector.snapshot()
+    assert len(live_snap) == 1
+    assert live_snap[0]["status"] == "streaming"
+    assert "sk-live-secret1234567890abcd" not in live_snap[0]["text"]
+    assert "ghp_1234567890abcdef1234567890abcdef123456" not in live_snap[0]["text"]
+    assert "card_ab12cd34" not in live_snap[0]["text"]
+    assert "mem_99887766" not in live_snap[0]["text"]
+
+    live_reasoning = collector.accumulated_reasoning() or ""
+    assert "sk-live-secret1234567890abcd" not in live_reasoning
+    assert "ghp_1234567890abcdef1234567890abcdef123456" not in live_reasoning
+    assert "card_ab12cd34" not in live_reasoning
+
+
+@pytest.mark.asyncio
+async def test_parallel_react_rechecks_cancel_between_wave1_and_wave2_and_rolls_back_counts():
+    """P1 regression: cancellation during Wave 1 must prevent Wave 2 dispatch and roll back pre-counted calls."""
+    registry = get_agent_tool_registry(include_config_tools=True)
+    tools = [registry["code_list_tree"].to_openai_schema(), registry["code_read_slices"].to_openai_schema()]
+    initial = LLMCallResult(
+        ok=True,
+        content="",
+        finish_reason="tool_calls",
+        tool_calls=(
+            ToolCallItem(id="tc_w1", name="code_list_tree", arguments="{}"),
+            ToolCallItem(id="tc_w2", name="code_read_slices", arguments='{"slices":[{"path":"a.py","start_line":1,"end_line":2}]}'),
+        ),
+    )
+    executed: list[str] = []
+    cancelled = False
+
+    async def fake_tool_executor(session_factory, ctx, *, tc_id, tc_name, tc_arguments, round_no, registry, budget, **_kw):
+        nonlocal cancelled
+        executed.append(tc_id)
+        cancelled = True  # Cancel flips while Wave 1 is executing
+        step = ReActStepRecord(
+            round_no=round_no,
+            tool_call_id=tc_id,
+            tool_name=tc_name,
+            side_effect_level="READ_ONLY",
+            status="ok",
+            elapsed_ms=10.0,
+            result_preview="ok",
+        )
+        return {"role": "tool", "tool_call_id": tc_id, "content": json.dumps({"ok": True})}, step, None
+
+    async def fake_llm(messages, tools_arg, tool_choice, round_no):
+        return LLMCallResult(ok=True, content="不应继续", finish_reason="stop")
+
+    ctx = AgentToolContext(workspace_id=1, session_id=1, message_id=1, project_id=9, online_devices=())
+    outcome = await run_bounded_react_loop(
+        initial_result=initial,
+        base_messages=[{"role": "user", "content": "看源码"}],
+        tools=tools,
+        llm_caller=fake_llm,
+        session_factory=None,  # type: ignore[arg-type]
+        ctx=ctx,
+        budget=BoundedReActBudget(max_rounds=2, max_tool_calls=6),
+        tool_executor=fake_tool_executor,
+        cancel_check=lambda: cancelled,
+    )
+    assert executed == ["tc_w1"]
+    assert outcome.stop_reason == "cancelled"
+    assert outcome.tool_calls_executed == 1
+    assert any(s.tool_call_id == "tc_w2" and s.error_code == "turn_cancelled" for s in outcome.steps)

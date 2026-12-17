@@ -1,4 +1,4 @@
-"""User-facing sanitized process timeline collector and parallel read-only tool dispatcher.
+"""User-facing sanitized process timeline collector for study-chat turns.
 
 Captures interleaved thinking segments and tool execution lifecycle (`running` -> `done`/`error`)
 with redacted argument summaries, 1-2 line hit summaries, and real wall-clock timings.
@@ -6,11 +6,10 @@ Strictly bounded to <= 24 KiB UTF-8 JSON for safe `StudyMessage.coach["process_t
 """
 from __future__ import annotations
 
-import asyncio
 import json
 import re
 import time
-from collections.abc import Awaitable, Callable, Mapping, Sequence
+from collections.abc import Mapping
 from typing import Any
 
 from app.platform.security.chat_secret_guard import scrub_chat_secrets
@@ -293,6 +292,12 @@ def summarize_tool_result(
     return "已完成查证并纳入本轮推导"
 
 
+def _sanitize_thought_text(text: str) -> str:
+    """Scrub secrets and internal opaque IDs from both live streaming and completed thoughts."""
+    cleaned = scrub_chat_secrets(str(text or "")).scrubbed_text
+    return _INTERNAL_ID_RE.sub("", cleaned)
+
+
 class ProcessTimelineCollector:
     """Turn-scoped ordered collector for interleaved thoughts and tool steps."""
 
@@ -340,8 +345,7 @@ class ProcessTimelineCollector:
             entry["elapsed_ms"] = elapsed
             self._total_thinking_ms += elapsed
             entry["status"] = "done"
-        cleaned = scrub_chat_secrets(str(entry.get("text") or "")).scrubbed_text
-        cleaned = _INTERNAL_ID_RE.sub("", cleaned).strip()
+        cleaned = _sanitize_thought_text(str(entry.get("text") or "")).strip()
         if not cleaned:
             self._items = [it for it in self._items if it.get("id") != item_id]
             self._by_id.pop(item_id, None)
@@ -421,11 +425,13 @@ class ProcessTimelineCollector:
         return entry
 
     def accumulated_reasoning(self) -> str | None:
-        parts = [
-            str(it.get("text") or "").strip()
-            for it in self._items
-            if it.get("kind") == "thought" and str(it.get("text") or "").strip()
-        ]
+        parts: list[str] = []
+        for it in self._items:
+            if it.get("kind") != "thought":
+                continue
+            cleaned = _sanitize_thought_text(str(it.get("text") or "")).strip()
+            if cleaned:
+                parts.append(cleaned)
         return "\n\n".join(parts) if parts else None
 
     def tool_steps_compat(self) -> list[dict[str, Any]]:
@@ -447,8 +453,16 @@ class ProcessTimelineCollector:
         return out
 
     def snapshot(self, *, max_bytes: int = MAX_TIMELINE_BYTES) -> list[dict[str, Any]]:
-        """Return a shallow-copied, UTF-8 byte-bounded timeline list safe for SSE & DB."""
-        items = [dict(it) for it in self._items]
+        """Return a shallow-copied, secret-scrubbed, UTF-8 byte-bounded timeline list safe for SSE & DB."""
+        items: list[dict[str, Any]] = []
+        for it in self._items:
+            copied = dict(it)
+            if copied.get("kind") == "thought":
+                cleaned = _sanitize_thought_text(str(copied.get("text") or "")).strip()
+                if not cleaned:
+                    continue
+                copied["text"] = cleaned
+            items.append(copied)
         if not items:
             return []
         encoded_size = len(json.dumps(items, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
@@ -479,22 +493,10 @@ class ProcessTimelineCollector:
         }
 
 
-async def run_readonly_tools_in_parallel(
-    tool_calls: Sequence[Any],
-    *,
-    execute_one: Callable[[Any], Awaitable[Any]],
-) -> list[Any]:
-    """Execute independent read-only tool calls concurrently, preserving original order."""
-    if len(tool_calls) <= 1:
-        return [await execute_one(tc) for tc in tool_calls]
-    return list(await asyncio.gather(*(execute_one(tc) for tc in tool_calls)))
-
-
 __all__ = [
     "MAX_TIMELINE_BYTES",
     "ProcessTimelineCollector",
     "TOOL_DISPLAY_META",
-    "run_readonly_tools_in_parallel",
     "summarize_tool_args",
     "summarize_tool_result",
     "tool_display_titles",

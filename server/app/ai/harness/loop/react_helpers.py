@@ -134,11 +134,12 @@ async def execute_single_agent_tool(
 ) -> tuple[dict[str, Any], ReActStepRecord, dict[str, Any] | None]:
     """Validate and execute one agent tool call safely, returning `(wire_msg, step_record, proposal_block)`."""
     t0 = time.monotonic()
-    arg_preview = (
+    raw_arg_preview = (
         tc_arguments[:180]
         if isinstance(tc_arguments, str)
         else json.dumps(tc_arguments, ensure_ascii=False)[:180]
     )
+    arg_preview = scrub_chat_secrets(raw_arg_preview).scrubbed_text[:180]
 
     spec = registry.get(tc_name)
     if spec is None:

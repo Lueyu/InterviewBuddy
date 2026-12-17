@@ -114,7 +114,7 @@ async def execute_parallel_readonly_round(
     n = len(tool_calls)
     slots: list[dict[str, Any] | None] = [None] * n
     wave1: list[tuple[int, Any, tuple[int | None, str] | None]] = []
-    wave2: list[tuple[int, Any, tuple[int | None, str] | None]] = []
+    wave2: list[tuple[int, Any, tuple[int | None, str] | None, tuple[str, str]]] = []
     seen_scopes_wave1: set[tuple[int | None, str]] = set()
     budget_hit_mid_round = False
     round_repeat_cap_hit = False
@@ -180,7 +180,7 @@ async def execute_parallel_readonly_round(
         round_new_info_count += 1
         w_scope = _wave_scope(ctx, tc_sig, scope)
         if w_scope is not None and w_scope in seen_scopes_wave1:
-            wave2.append((idx, tc, scope))
+            wave2.append((idx, tc, scope, tc_sig))
         else:
             if w_scope is not None:
                 seen_scopes_wave1.add(w_scope)
@@ -249,22 +249,39 @@ async def execute_parallel_readonly_round(
                 "scope": scope,
             }
 
+    def _undo_wave2_reservation(tc_name: str, tc_sig: tuple[str, str]) -> None:
+        nonlocal tool_calls_delta, non_visual_delta, round_new_info_count
+        tool_calls_delta = max(0, tool_calls_delta - 1)
+        non_visual_delta = max(0, non_visual_delta - 1)
+        round_new_info_count = max(0, round_new_info_count - 1)
+        cur_cnt = tool_name_counts.get(tc_name, 0)
+        if cur_cnt > 1:
+            tool_name_counts[tc_name] = cur_cnt - 1
+        else:
+            tool_name_counts.pop(tc_name, None)
+        seen_tool_signatures.discard(tc_sig)
+
     with tb_cm, sf_cm:
         await _run_wave(wave1)
 
         if wave2:
+            if abort_reason is None:
+                gate_stop, rem_wall = await check_before_action(
+                    wall_deadline=wall_deadline,
+                    cancel_check=cancel_check,
+                )
+                if gate_stop is not None:
+                    abort_reason = gate_stop
+                    stop_reason = gate_stop
+
             runnable_wave2: list[tuple[int, Any, tuple[int | None, str] | None]] = []
-            for idx, tc, scope in wave2:
+            for idx, tc, scope, tc_sig in wave2:
                 if abort_reason is not None or (scope is not None and scope in denied_sources):
-                    tc_sig = _canonical_tool_signature(tc.name, tc.arguments)
-                    tmp_wire: list[dict[str, Any]] = []
-                    tmp_steps: list[ReActStepRecord] = []
-                    tmp_obs: list[dict[str, Any]] = []
-                    if scope is not None and scope in denied_sources:
-                        # Undo pre-counted delta since gate short-circuits execution.
-                        tool_calls_delta = max(0, tool_calls_delta - 1)
-                        non_visual_delta = max(0, non_visual_delta - 1)
-                        round_new_info_count = max(0, round_new_info_count - 1)
+                    _undo_wave2_reservation(tc.name, tc_sig)
+                    if abort_reason is None and scope is not None and scope in denied_sources:
+                        tmp_wire: list[dict[str, Any]] = []
+                        tmp_steps: list[ReActStepRecord] = []
+                        tmp_obs: list[dict[str, Any]] = []
                         check_non_visual_dispatch_gates(
                             source_denied=True,
                             ctx=ctx, tc_id=tc.id, tc_name=tc.name, tc_arguments=tc.arguments, tc_sig=tc_sig,
