@@ -103,7 +103,12 @@ async def test_benchmark_over_loopback_production_routes(monkeypatch, db_session
                     order = ("accepted_ms", "worker_start_ms", "context_ready_ms", "provider_start_ms",
                              "first_visible_body_ms", "finalizing_ms")
                     assert [latency[key] for key in order] == sorted(latency[key] for key in order)
-                    assert "fixture reasoning" not in json.dumps(reply)
+                    assert "fixture reasoning" not in reply["content"]
+                    assert "fixture reasoning" not in json.dumps(reply.get("trace") or {})
+                    assert any(
+                        it.get("kind") == "thought" and "fixture reasoning" in str(it.get("text") or "")
+                        for it in (reply.get("process_timeline") or [])
+                    )
             print("same-candidate HTTP fixture summary", json.dumps(report["summary"]))
         finally:
             for server in servers:
