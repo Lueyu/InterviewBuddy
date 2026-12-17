@@ -63,6 +63,7 @@ class TurnDomainHooks:
     fit_messages_fn: Callable[..., tuple[list[dict[str, Any]], int]] = fit_context_messages
     messages_tokens_fn: Callable[..., int] = default_messages_tokens
     attempt_deadline_fn: Callable[[float, int, Any], float] = _default_attempt_deadline
+    resolve_turn_tool_gating_fn: Callable[[dict[str, Any], str], tuple[bool, bool, bool]] = resolve_turn_tool_gating
     run_stream_attempt_fn: Callable[..., Awaitable[tuple[LLMCallResult, list[str]]]] | None = None
     execute_react_turn_fn: Callable[..., Awaitable[Any]] | None = None
     live_push_interval_seconds: float = DEFAULT_LIVE_PUSH_SECONDS
@@ -114,7 +115,7 @@ async def run_turn(
     profiles, skipped = hooks.tutoring_profiles_fn(base, settings, mode, intent)
     trace.update(profile_skips=skipped, max_output_tokens=budget)
     text_only_request = bool(hooks.text_only_pattern.search(question))
-    clarification_active, _is_grill_active, allow_native_tools = resolve_turn_tool_gating(turn, question)
+    clarification_active, _is_grill_active, allow_native_tools = hooks.resolve_turn_tool_gating_fn(turn, question)
     fit_meta = new_fit_meta()
 
     def fit(

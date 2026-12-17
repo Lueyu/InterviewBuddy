@@ -301,10 +301,15 @@ class StudyTurnRuntimePorts:
 
 def build_study_turn_hooks(
     *,
+    tutoring_profiles_fn: Callable[..., Any] | None = None,
+    fit_messages_fn: Callable[..., Any] | None = None,
+    messages_tokens_fn: Callable[..., int] | None = None,
+    resolve_turn_tool_gating_fn: Callable[..., Any] | None = None,
     run_stream_attempt_fn: Callable[..., Any] | None = None,
     execute_react_turn_fn: Callable[..., Any] | None = None,
 ) -> Any:
     """Build `TurnDomainHooks` wiring Study-domain policies into `ai/harness/loop.run_turn`."""
+    from app.ai.harness.context import resolve_turn_tool_gating
     from app.ai.harness.loop import TurnDomainHooks
     from app.domains.study.blocks import TEXT_ONLY, extract_blocks, teaching_diagram_fallback
     from app.domains.study.chat.channels import STREAM_LIVE_PUSH_SECONDS, _messages_tokens, fit_messages
@@ -315,7 +320,7 @@ def build_study_turn_hooks(
     from app.domains.study.teaching_tools import MAX_VISUAL_BLOCKS
 
     return TurnDomainHooks(
-        tutoring_profiles_fn=tutoring_profiles,
+        tutoring_profiles_fn=tutoring_profiles_fn or tutoring_profiles,
         transient_failure_fn=transient_failure,
         text_only_pattern=TEXT_ONLY,
         extract_blocks_fn=extract_blocks,
@@ -324,9 +329,10 @@ def build_study_turn_hooks(
         validate_retake_card_fn=validate_coach_retake_card,
         sanitize_block_provenance_fn=sanitize_block_code_provenance,
         record_auto_retake_fn=record_persisted_auto_retake_card,
-        fit_messages_fn=fit_messages,
-        messages_tokens_fn=_messages_tokens,
+        fit_messages_fn=fit_messages_fn or fit_messages,
+        messages_tokens_fn=messages_tokens_fn or _messages_tokens,
         attempt_deadline_fn=attempt_deadline,
+        resolve_turn_tool_gating_fn=resolve_turn_tool_gating_fn or resolve_turn_tool_gating,
         run_stream_attempt_fn=run_stream_attempt_fn,
         execute_react_turn_fn=execute_react_turn_fn,
         live_push_interval_seconds=STREAM_LIVE_PUSH_SECONDS,
