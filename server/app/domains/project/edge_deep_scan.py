@@ -3,7 +3,8 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import Mapping
+import time
+from collections.abc import AsyncIterator, Mapping
 from datetime import datetime, timezone
 from typing import Any
 
@@ -14,6 +15,12 @@ from app.ai.llm.model_registry import get_llm_registry, normalize_llm_registry_p
 from app.domains.devices.task_kinds import scrub_payload_secrets
 from app.domains.project.card_import import import_project_card
 from app.domains.project.card_schema import parse_project_card_v1
+from app.domains.project.edge_scan_tasks import (
+    EDGE_SCAN_TIMEOUT_SECONDS,
+    append_scan_log,
+    serialize_edge_scan_task,
+    stream_edge_scan_events,
+)
 from app.domains.project.import_persistence import upsert_scanned_project_and_memories
 from app.models import AppSetting, Project, ProjectCard, StudySession, Workspace
 from app.platform.auth.secret_storage import open_setting
@@ -247,17 +254,45 @@ async def persist_deep_scan_card(
 
 
 class EdgeDeepScanJobStore:
-    """In-process tracker for async Edge deep scan jobs with automatic DB persistence on completion."""
+    """In-process tracker for async Edge deep scan jobs with real-time SSE streaming & DB persistence."""
 
     def __init__(self) -> None:
         self._jobs: dict[str, dict[str, Any]] = {}
         self._events: dict[str, asyncio.Event] = {}
+        self._subscribers: dict[str, set[asyncio.Queue[dict[str, Any]]]] = {}
 
     def clear(self) -> None:
         for ev in self._events.values():
             ev.set()
         self._jobs.clear()
         self._events.clear()
+        self._subscribers.clear()
+
+    def _notify_subscribers(self, job_id: str, event_name: str, rec: Mapping[str, Any]) -> None:
+        subs = self._subscribers.get(job_id)
+        if not subs:
+            return
+        snap = serialize_edge_scan_task(rec, english=False)
+        for q in list(subs):
+            try:
+                if q.full():
+                    q.get_nowait()
+                q.put_nowait({"event": event_name, "data": snap})
+            except Exception:
+                pass
+
+    def serialize_task(self, rec: Mapping[str, Any], *, english: bool = False) -> dict[str, Any]:
+        return serialize_edge_scan_task(rec, english=english)
+
+    def list_tasks_for_workspace(self, workspace_id: int, *, english: bool = False) -> list[dict[str, Any]]:
+        matched = [r for r in self._jobs.values() if r.get("workspace_id") == workspace_id]
+        matched.sort(key=lambda r: str(r.get("updated_at") or r.get("started_at") or ""), reverse=True)
+        return [serialize_edge_scan_task(r, english=english) for r in matched[:12]]
+
+    def stream_job_events(self, workspace_id: int, job_id: str, *, english: bool = False) -> AsyncIterator[str]:
+        return stream_edge_scan_events(
+            self._jobs, self._subscribers, workspace_id=workspace_id, job_id=job_id, english=english
+        )
 
     def register_job(
         self,
@@ -269,7 +304,8 @@ class EdgeDeepScanJobStore:
         repo_alias: str,
         mode: str,
     ) -> dict[str, Any]:
-        rec = {
+        now = _utc_iso()
+        rec: dict[str, Any] = {
             "job_id": job_id,
             "workspace_id": workspace_id,
             "session_id": session_id,
@@ -277,19 +313,30 @@ class EdgeDeepScanJobStore:
             "repo_alias": repo_alias,
             "mode": mode,
             "status": "running",
-            "stage": "starting",
+            "stage": "mapping",
             "detail": f"正在本机启动 {repo_alias} 深度分析",
-            "started_at": _utc_iso(),
-            "updated_at": _utc_iso(),
+            "files_read_count": 0,
+            "active_subagents": 0,
+            "tokens_used": 0,
+            "llm_calls": 0,
+            "model_name": "",
+            "timeout_seconds": EDGE_SCAN_TIMEOUT_SECONDS,
+            "thinking_log": [],
+            "_started_mono": time.monotonic(),
+            "started_at": now,
+            "updated_at": now,
+            "finished_at": None,
             "persisted": False,
         }
+        append_scan_log(rec, rec["detail"], kind="stage")
         self._jobs[job_id] = rec
         self._events[job_id] = asyncio.Event()
         if len(self._jobs) > 200:
             oldest = next(iter(self._jobs))
             self._jobs.pop(oldest, None)
             self._events.pop(oldest, None)
-        return dict(rec)
+            self._subscribers.pop(oldest, None)
+        return self.get_job(job_id) or {}
 
     def bind_device(
         self,
@@ -313,6 +360,7 @@ class EdgeDeepScanJobStore:
         if ev is not None:
             ev.set()
         self._jobs.pop(job_id, None)
+        self._subscribers.pop(job_id, None)
 
     def get_job(self, job_id: str, *, workspace_id: int | None = None) -> dict[str, Any] | None:
         rec = self._jobs.get(job_id)
@@ -320,7 +368,7 @@ class EdgeDeepScanJobStore:
             return None
         if workspace_id is not None and rec.get("workspace_id") != workspace_id:
             return None
-        return dict(rec)
+        return {k: v for k, v in rec.items() if not k.startswith("_")}
 
     def record_progress(self, job_id: str, device_id: int, progress: Mapping[str, Any]) -> None:
         rec = self._jobs.get(job_id)
@@ -329,9 +377,18 @@ class EdgeDeepScanJobStore:
         if rec.get("device_id") is None:
             rec["device_id"] = device_id
         safe = scrub_payload_secrets(dict(progress))
-        rec["stage"] = str(safe.get("stage") or rec.get("stage") or "analyzing")
-        rec["detail"] = str(safe.get("detail") or rec.get("detail") or "")[:300]
+        stage = str(safe.get("stage") or rec.get("stage") or "exploring")
+        detail = str(safe.get("detail") or rec.get("detail") or "")[:300]
+        rec["stage"] = stage
+        rec["detail"] = detail
+        for k in ("files_read_count", "active_subagents", "tokens_used", "llm_calls"):
+            if k in safe and safe[k] is not None:
+                rec[k] = int(safe[k])
+        if safe.get("model"):
+            rec["model_name"] = str(safe["model"])[:120]
         rec["updated_at"] = _utc_iso()
+        append_scan_log(rec, detail, kind="stage" if stage in ("mapping", "grounding", "completed") else "info")
+        self._notify_subscribers(job_id, "progress", rec)
 
     async def record_completion(
         self,
@@ -348,8 +405,17 @@ class EdgeDeepScanJobStore:
         if rec.get("device_id") is None:
             rec["device_id"] = device_id
         if rec.get("persisted"):
-            return dict(rec)
+            return self.get_job(job_id)
         safe_result = scrub_payload_secrets(dict(result))
+        rec["_finished_mono"] = time.monotonic()
+        now = _utc_iso()
+        rec["finished_at"] = now
+        for k in ("tokens_used", "llm_calls", "files_read_count"):
+            if safe_result.get(k) is not None:
+                rec[k] = int(safe_result[k])
+        if safe_result.get("model"):
+            rec["model_name"] = str(safe_result["model"])[:120]
+        rec["active_subagents"] = 0
         if status == "completed" and safe_result.get("ok"):
             try:
                 async with session.begin_nested():
@@ -362,38 +428,31 @@ class EdgeDeepScanJobStore:
                         outcome=safe_result,
                     )
                 if saved.get("ok"):
-                    rec.update({"status": "completed", "stage": "completed", "persisted": True, "updated_at": _utc_iso(), **saved})
+                    done_msg = f"深度扫描完成：{saved.get('decisions_count', 0)} 项架构决策 · {saved.get('weak_points_count', 0)} 项薄弱点"
+                    rec.update({"status": "completed", "stage": "completed", "detail": done_msg, "persisted": True, "updated_at": now, **saved})
+                    append_scan_log(rec, done_msg, kind="success")
                 else:
-                    rec.update({"status": "failed", "stage": "failed", "persisted": True, "updated_at": _utc_iso(), **saved})
+                    rec.update({"status": "failed", "stage": "failed", "persisted": True, "updated_at": now, **saved})
+                    append_scan_log(rec, str(saved.get("message") or "项目卡校验失败"), kind="error")
             except Exception as exc:
                 logger.warning("edge_deep_scan persist failed job=%s: %s", job_id, exc)
-                rec.update(
-                    {
-                        "status": "failed",
-                        "stage": "failed",
-                        "persisted": True,
-                        "updated_at": _utc_iso(),
-                        "ok": False,
-                        "error_code": "CARD_PERSIST_FAILED",
-                        "message": f"项目卡入库失败：{type(exc).__name__}",
-                    }
-                )
+                rec.update({
+                    "status": "failed", "stage": "failed", "persisted": True, "updated_at": now,
+                    "ok": False, "error_code": "CARD_PERSIST_FAILED", "message": f"项目卡入库失败：{type(exc).__name__}",
+                })
+                append_scan_log(rec, rec["message"], kind="error")
         else:
-            rec.update(
-                {
-                    "status": "failed",
-                    "stage": "failed",
-                    "persisted": True,
-                    "updated_at": _utc_iso(),
-                    "ok": False,
-                    "error_code": str(safe_result.get("error_code") or "DEEP_SCAN_FAILED"),
-                    "message": str(safe_result.get("message") or "本机深度扫描失败。"),
-                }
-            )
+            rec.update({
+                "status": "failed", "stage": "failed", "persisted": True, "updated_at": now,
+                "ok": False, "error_code": str(safe_result.get("error_code") or "DEEP_SCAN_FAILED"),
+                "message": str(safe_result.get("message") or "本机深度扫描失败。"),
+            })
+            append_scan_log(rec, rec["message"], kind="error")
+        self._notify_subscribers(job_id, rec["status"], rec)
         ev = self._events.get(job_id)
         if ev is not None:
             ev.set()
-        return dict(rec)
+        return self.get_job(job_id)
 
     async def wait_for_job(self, job_id: str, timeout_s: float) -> dict[str, Any] | None:
         ev = self._events.get(job_id)

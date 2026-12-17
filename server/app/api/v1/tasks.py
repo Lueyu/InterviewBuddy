@@ -18,6 +18,8 @@ from app.models import Workspace
 from app.models.background_task import BackgroundTask
 from app.domains.assessment.exams import InterviewExamConfig
 from app.domains.assessment.live_tasks import cancel_live_exam_task, clear_workspace_task_errors, create_live_exam_task, delete_or_dismiss_task, list_unified_workspace_tasks, retry_live_exam_task, serialize_background_task, stream_task_events
+from app.domains.project.edge_deep_scan import get_edge_scan_job_store
+from app.platform.i18n.core import request_language
 
 router = APIRouter(prefix="/tasks", tags=["tasks"])
 
@@ -60,6 +62,11 @@ async def get_task(
     ws: Workspace = Depends(get_workspace),
     session: AsyncSession = Depends(get_session),
 ):
+    if task_id.startswith("scan_"):
+        store = get_edge_scan_job_store()
+        rec = store.get_job(task_id, workspace_id=ws.id)
+        if rec is not None:
+            return store.serialize_task(rec, english=request_language() == "en")
     row = await session.scalar(
         select(BackgroundTask).where(BackgroundTask.id == task_id, BackgroundTask.workspace_id == ws.id)
     )
@@ -74,6 +81,20 @@ async def stream_task(
     ws: Workspace = Depends(get_workspace),
     session: AsyncSession = Depends(get_session),
 ):
+    if task_id.startswith("scan_"):
+        store = get_edge_scan_job_store()
+        rec = store.get_job(task_id, workspace_id=ws.id)
+        if rec is not None:
+            english = request_language() == "en"
+            await session.close()
+            return StreamingResponse(
+                store.stream_job_events(ws.id, task_id, english=english),
+                media_type="text/event-stream",
+                headers={
+                    "Cache-Control": "no-cache, no-transform",
+                    "X-Accel-Buffering": "no",
+                },
+            )
     row = await session.scalar(
         select(BackgroundTask.id).where(BackgroundTask.id == task_id, BackgroundTask.workspace_id == ws.id)
     )

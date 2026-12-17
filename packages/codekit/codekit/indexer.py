@@ -202,34 +202,10 @@ def _extract_structure(path: str, text: str) -> tuple[list[dict[str, Any]], list
 
 
 def _iter_repo_files(root: Path) -> list[tuple[str, Path]]:
-    resolved_root = root.resolve()
-    out: list[tuple[str, Path]] = []
-    if not resolved_root.is_dir():
-        return out
-    stack: list[Path] = [resolved_root]
-    while stack:
-        cur = stack.pop()
-        try:
-            items = sorted(cur.iterdir(), key=lambda p: p.name)
-        except OSError:
-            continue
-        for item in items:
-            if item.is_symlink():
-                continue
-            try:
-                res = item.resolve()
-            except OSError:
-                continue
-            if not res.is_relative_to(resolved_root):
-                continue
-            if res.is_dir():
-                if item.name.casefold() not in _SKIP_PARTS:
-                    stack.append(res)
-            elif res.is_file():
-                rel = res.relative_to(resolved_root).as_posix()
-                if is_safe_source_path(rel):
-                    out.append((rel, res))
-    return sorted(out, key=lambda pair: pair[0])
+    from codekit.fast_repo import list_repo_safe_files
+
+    entries, _ = list_repo_safe_files(root, max_depth=16)
+    return [(rel, path) for rel, path, _sz in entries]
 
 
 def _fts_terms(raw: str) -> list[str]:
@@ -250,8 +226,18 @@ class RepoStructuralIndex:
     def __init__(self, db_path: Path | str) -> None:
         self.db_path = Path(db_path)
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
-        self._conn = sqlite3.connect(str(self.db_path))
+        # Auto-heal pathologically bloated legacy index DBs (> 128 MB) instead of locking/OOMing.
+        try:
+            if self.db_path.is_file() and self.db_path.stat().st_size > 128 * 1024 * 1024:
+                for suffix in ("", "-wal", "-shm"):
+                    cand = Path(f"{self.db_path}{suffix}")
+                    if cand.exists():
+                        cand.unlink(missing_ok=True)
+        except OSError:
+            pass
+        self._conn = sqlite3.connect(str(self.db_path), timeout=5.0)
         self._conn.row_factory = sqlite3.Row
+        self._conn.execute("PRAGMA busy_timeout=5000")
         self._conn.execute("PRAGMA journal_mode=WAL")
         self._conn.execute("PRAGMA foreign_keys=ON")
         self._init_schema()
@@ -538,8 +524,8 @@ class RepoStructuralIndex:
                     updated += 1
         else:
             existing = {
-                row["path"]: row["blob_sha"]
-                for row in self._conn.execute("SELECT path, blob_sha FROM files").fetchall()
+                row["path"]: (row["blob_sha"], int(row["size_bytes"]), float(row["mtime"]))
+                for row in self._conn.execute("SELECT path, blob_sha, size_bytes, mtime FROM files").fetchall()
             }
             disk = dict(_iter_repo_files(resolved_root))
             for p in sorted(set(existing) - set(disk)):
@@ -547,11 +533,18 @@ class RepoStructuralIndex:
                 deleted += 1
             for rel, fpath in sorted(disk.items()):
                 try:
+                    st = fpath.stat()
+                except OSError:
+                    continue
+                prev = existing.get(rel)
+                if prev is not None and prev[1] == int(st.st_size) and abs(prev[2] - float(st.st_mtime)) < 1e-6:
+                    continue
+                try:
                     raw = fpath.read_bytes()
                 except OSError:
                     continue
                 sha = hashlib.sha256(raw).hexdigest()
-                if existing.get(rel) != sha:
+                if prev is None or prev[0] != sha:
                     self._index_file(rel, fpath)
                     updated += 1
 

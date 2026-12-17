@@ -495,3 +495,83 @@ async def test_edge_deep_scan_ignores_fast_card_and_handles_early_completion_rac
     # Outer db_session MUST still be alive & queryable after nested savepoint rollback!
     still_ok = await db_session.get(Project, proj.id)
     assert still_ok is not None and still_ok.id == proj.id
+
+
+@pytest.mark.asyncio
+async def test_edge_scan_task_center_live_sse_and_workflow_schema_resilience(
+    db_session, test_workspace
+):
+    from app.domains.assessment.live_tasks.task_center import list_unified_workspace_tasks
+    from app.domains.project.edge_code_workflow import EdgeDeepScanArgs, EdgeScanStatusArgs
+    from app.domains.project.edge_deep_scan import get_edge_scan_job_store
+
+    # 1. Extra params ignored & wait_seconds clamped instead of failing with INVALID_WORKFLOW_PARAMS
+    deep_args = EdgeDeepScanArgs.model_validate(
+        {"repo": "agent-interview", "wait_seconds": 45, "unexpected_flag": True}
+    )
+    assert deep_args.wait_seconds == 15
+    status_args = EdgeScanStatusArgs.model_validate(
+        {"job_id": "scan_123456", "wait_seconds": -5, "extra_field": "ignored"}
+    )
+    assert status_args.wait_seconds == 0
+
+    # 2. Active scan appears in unified Task Center and streams live SSE events
+    ws: Workspace = test_workspace
+    store = get_edge_scan_job_store()
+    store.clear()
+    try:
+        store.register_job(
+            "scan_live_sse_1",
+            workspace_id=ws.id,
+            session_id=None,
+            device_id=4,
+            repo_alias="agent-interview",
+            mode="full",
+        )
+        unified = await list_unified_workspace_tasks(db_session, ws.id, limit=20)
+        matched = [t for t in unified["tasks"] if t["id"] == "scan_live_sse_1"]
+        assert len(matched) == 1
+        item = matched[0]
+        assert item["source"] == "background_task"
+        assert item["kind"] == "edge_deep_scan"
+        assert item["timeout_seconds"] == 900
+        assert len(item["stages"]) >= 4
+        assert isinstance(item["thinking_log"], list) and len(item["thinking_log"]) >= 1
+
+        frames: list[str] = []
+
+        async def _consume() -> None:
+            async for chunk in store.stream_job_events(ws.id, "scan_live_sse_1"):
+                frames.append(chunk)
+                if "event: failed\n" in chunk or "event: completed\n" in chunk:
+                    break
+
+        consumer = asyncio.create_task(_consume())
+        await asyncio.sleep(0.05)
+        store.record_progress(
+            "scan_live_sse_1",
+            4,
+            {
+                "stage": "exploring",
+                "detail": "阅读 server/app/domains/devices/ws_hub.py:1-120",
+                "files_read_count": 3,
+                "tokens_used": 4200,
+                "active_subagents": 2,
+            },
+        )
+        await asyncio.sleep(0.05)
+        await store.record_completion(
+            db_session,
+            job_id="scan_live_sse_1",
+            device_id=4,
+            status="failed",
+            result={"ok": False, "error_code": "EDGE_STOPPED", "message": "stopped for test"},
+        )
+        await asyncio.wait_for(consumer, timeout=3.0)
+        joined = "".join(frames)
+        assert "event: snapshot\n" in joined
+        assert "event: progress\n" in joined
+        assert "ws_hub.py:1-120" in joined
+        assert "event: failed\n" in joined
+    finally:
+        store.clear()

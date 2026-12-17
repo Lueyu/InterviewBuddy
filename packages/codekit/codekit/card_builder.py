@@ -415,21 +415,64 @@ def build_deep_card(
     index_db_path: str | Path | None = None,
 ) -> dict[str, Any]:
     """Build Phase 2 deep ProjectCard v1 combining full autopilot report with thoroughness checks."""
-    fast = build_fast_card(
-        repo_root,
-        card_id=card_id,
-        author_email=author_email,
-        author_name=author_name,
-        dimensions=dimensions,
-        user_statements=user_statements,
-        resume_claims=resume_claims,
-        allow_excerpts=allow_excerpts,
-        index_db_path=index_db_path,
-    )
     root = Path(repo_root).resolve()
     rep = dict(autopilot_report or {})
     if not rep:
-        return fast
+        return build_fast_card(
+            repo_root,
+            card_id=card_id,
+            author_email=author_email,
+            author_name=author_name,
+            dimensions=dimensions,
+            user_statements=user_statements,
+            resume_claims=resume_claims,
+            allow_excerpts=allow_excerpts,
+            index_db_path=index_db_path,
+        )
+
+    # Zero-index fast metadata collection: never builds a temporary SQLite index inside the repo.
+    from codekit.fast_repo import list_repo_safe_files
+
+    commit_sha, branch = _detect_git_head(root)
+    safe_entries, _ = list_repo_safe_files(root, max_depth=16)
+    included_paths = [rel for rel, _path, _sz in safe_entries]
+    modules_by_dir: dict[str, list[str]] = {}
+    for rel in included_paths:
+        parts = rel.split("/")
+        mod_name = parts[0] if len(parts) > 1 else "root"
+        modules_by_dir.setdefault(mod_name, []).append(rel)
+    fallback_modules = [
+        {"key": f"m_{name}", "name": name, "purpose": f"Files under {name}", "paths": paths[:50], "dependencies": []}
+        for name, paths in sorted(modules_by_dir.items())[:20]
+    ]
+    langs = sorted({l for p in included_paths if (l := _language_from_path(p))})
+    resolved_id = card_id or ("card_" + hashlib.sha256(f"{root.name}:{commit_sha}".encode("utf-8")).hexdigest()[:16])
+    authorship = analyze_git_authorship(root, author_email=author_email, author_name=author_name)
+    fast = {
+        "card_id": resolved_id,
+        "schema_version": SCHEMA_VERSION,
+        "phase": "deep",
+        "generated_at": _utc_now(),
+        "repo": {
+            "name": root.name,
+            "commit_sha": commit_sha,
+            "branch": branch,
+            "languages": langs,
+            "file_count": len(included_paths),
+            "symbol_count": 0,
+        },
+        "summary": f"Deep local scan of {root.name} at {commit_sha[:12]} ({len(included_paths)} files).",
+        "modules": fallback_modules,
+        "authorship": authorship,
+        "redaction_report": {
+            "secrets_redacted_count": 0,
+            "patterns_matched": [],
+            "excerpts_included": False,
+            "max_excerpt_lines": 0,
+            "byte_size": 1,
+        },
+        "provenance": "repository_observation",
+    }
 
     modules = [
         {
@@ -494,9 +537,6 @@ def build_deep_card(
             }
         )
     # A symbol index supplies navigation only. It cannot establish an observed issue.
-
-    provider = LocalRepoSourceProvider(root, allow_excerpts=allow_excerpts)
-    included_paths = [p for p, _sz in provider._iter_safe_paths(max_depth=12)]
     authorship = fast["authorship"]
     cov = assess_coverage(
         modules=modules,

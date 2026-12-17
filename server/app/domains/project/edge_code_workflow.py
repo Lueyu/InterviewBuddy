@@ -5,7 +5,7 @@ from collections.abc import Mapping
 from typing import Any, Literal
 from uuid import uuid4
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.harness.contracts import OpSpec, WorkflowSpec
@@ -23,25 +23,41 @@ _MAX_LIVE_EVIDENCE_TOTAL_EXCERPT_LINES = 150
 
 
 class EdgeDeepScanArgs(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="ignore")
 
     repo: str | None = Field(default=None, max_length=320, description="Local directory path or authorized alias (e.g. 'D:\\agent-interview' or 'agent-interview').")
     mode: Literal["auto", "full", "incremental"] = Field(default="auto", description="'auto' uses incremental diff+1-hop if a prior card exists, else full.")
     allow_excerpts: bool = Field(default=True, description="Allow bounded <=50-line scrubbed code excerpts when permitted by host device.yaml.")
-    wait_seconds: int = Field(default=8, ge=0, le=15, description="Brief initial wait for instant cache hits or fast repos before returning async job_id.")
+    wait_seconds: int = Field(default=8, description="Brief initial wait (0-15s, clamped automatically) before returning async job_id with live Task Center progress.")
     device_id: int | None = Field(default=None, gt=0)
+
+    @field_validator("wait_seconds", mode="before")
+    @classmethod
+    def _clamp_wait(cls, v: Any) -> int:
+        try:
+            return max(0, min(int(v), 15))
+        except (TypeError, ValueError):
+            return 8
 
 
 class EdgeScanStatusArgs(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="ignore")
 
-    job_id: str = Field(min_length=4, max_length=64, description="Scan job ID returned by edge_code.deep_scan.")
-    wait_seconds: int = Field(default=8, ge=0, le=15)
+    job_id: str = Field(min_length=4, max_length=64, description="Required scan job ID returned by edge_code.deep_scan (e.g. 'scan_xxxx').")
+    wait_seconds: int = Field(default=8, description="Optional wait window (0-15s, clamped automatically) for live completion.")
     device_id: int | None = Field(default=None, gt=0)
+
+    @field_validator("wait_seconds", mode="before")
+    @classmethod
+    def _clamp_wait(cls, v: Any) -> int:
+        try:
+            return max(0, min(int(v), 15))
+        except (TypeError, ValueError):
+            return 8
 
 
 class EdgeQueryEvidenceArgs(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="ignore")
 
     question: str = Field(min_length=2, max_length=1000, description="Concrete technical question to verify against local repository code.")
     repo: str | None = Field(default=None, max_length=320, description="Optional authorized directory path or alias.")
@@ -142,15 +158,22 @@ async def edge_deep_scan_wf(session: AsyncSession, ctx: Any, params: Any) -> dic
             return {**cur, "ok": False, "status": "error"}
 
     cur = store.get_job(job_id, workspace_id=ws_id) or {}
+    recent = [e.get("text") for e in (cur.get("thinking_log") or ())[-8:] if isinstance(e, Mapping) and e.get("text")]
     return {
         "ok": True,
         "status": "running",
         "job_id": job_id,
+        "task_id": job_id,
         "device_id": device_id,
         "repo_alias": repo_alias,
-        "stage": cur.get("stage", "analyzing"),
+        "stage": cur.get("stage", "exploring"),
         "detail": cur.get("detail", f"本机正在后台深度扫描 {repo_alias}"),
-        "message": f"已下发本机深度扫描任务（{job_id}，当前阶段：{cur.get('stage', 'analyzing')}）。完成后会自动生成脱敏证据卡并绑定到当前会话，可随时调用 `edge_code.scan_status` 查看进度。",
+        "files_read_count": int(cur.get("files_read_count") or 0),
+        "active_subagents": int(cur.get("active_subagents") or 0),
+        "tokens_used": int(cur.get("tokens_used") or 0),
+        "recent_events": recent,
+        "client_effects": [{"type": "refresh_context"}],
+        "message": f"已下发本机深度扫描任务（{job_id}，当前阶段：{cur.get('detail') or cur.get('stage', 'exploring')}）。实时进度已同步至右上角「任务中心」，可随时点开观看探索轨迹或调用 `edge_code.scan_status` 查看最新进度。",
     }
 
 
@@ -197,9 +220,25 @@ async def edge_scan_status_wf(session: AsyncSession, ctx: Any, params: Any) -> d
                 if done and done.get("status") == "completed":
                     return {**done, "ok": True, "client_effects": [{"type": "refresh_context"}]}
                 return {**(done or {}), "ok": False, "status": "error"}
-            return {"ok": True, "job_id": args.job_id, "status": dev_res.get("status", "running"), "stage": dev_res.get("stage", "analyzing"), "detail": dev_res.get("detail", "")}
+            return {
+                "ok": True,
+                "job_id": args.job_id,
+                "task_id": args.job_id,
+                "status": dev_res.get("status", "running"),
+                "stage": dev_res.get("stage", "exploring"),
+                "detail": dev_res.get("detail", ""),
+                "files_read_count": int(dev_res.get("files_read_count") or (rec.get("files_read_count") if rec else 0) or 0),
+                "active_subagents": int(dev_res.get("active_subagents") or (rec.get("active_subagents") if rec else 0) or 0),
+                "tokens_used": int(dev_res.get("tokens_used") or (rec.get("tokens_used") if rec else 0) or 0),
+                "elapsed_s": float(dev_res.get("elapsed_s") or 0.0),
+                "recent_events": list(dev_res.get("recent_events") or ())[-10:],
+            }
     if rec is not None:
-        return {"ok": True, **rec}
+        return {
+            "ok": True,
+            **rec,
+            "recent_events": [e.get("text") for e in (rec.get("thinking_log") or ())[-10:] if isinstance(e, Mapping) and e.get("text")],
+        }
     return {"ok": False, "status": "error", "error_code": "SCAN_JOB_NOT_FOUND", "message": f"未找到扫描任务：{args.job_id}"}
 
 
@@ -226,7 +265,7 @@ async def edge_query_evidence_wf(session: AsyncSession, ctx: Any, params: Any) -
             "allow_excerpts": args.allow_excerpts,
             "llm_config": byok,
         },
-        timeout_ms=45_000,
+        timeout_ms=65_000,
     )
     if not rpc.get("ok"):
         return rpc

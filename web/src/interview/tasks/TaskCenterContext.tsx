@@ -380,6 +380,26 @@ export function TaskCenterProvider({ children }: { children: ReactNode }) {
     };
   }, [workspace, errorStorageKey, refresh]);
 
+  // Refresh task list when chat workflows (e.g., edge_code.deep_scan) emit refresh_context
+  useEffect(() => {
+    if (typeof window === "undefined" || typeof window.addEventListener !== "function") return;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const onContextChanged = () => {
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(() => {
+        timer = null;
+        if (mountedRef.current) {
+          void refresh();
+        }
+      }, 120);
+    };
+    window.addEventListener("interview-context-changed", onContextChanged);
+    return () => {
+      window.removeEventListener("interview-context-changed", onContextChanged);
+      if (timer) clearTimeout(timer);
+    };
+  }, [refresh]);
+
   // Maintain live SSE subscriptions for all active background_task entries (with auto-reconnect on transient drop)
   const activeStreamKey = useMemo(
     () =>

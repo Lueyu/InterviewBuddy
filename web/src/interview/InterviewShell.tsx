@@ -30,6 +30,7 @@ import { Icon } from "./kit/Icon";
 import { Keycap } from "./kit/TactileControls";
 import GettingStartedChecklist from "./onboarding/GettingStartedChecklist";
 import { EdgeStatusCapsule } from "./layout/EdgeStatusCapsule";
+import { useAutoSyncLegacyByokToCloud } from "./settings/cloudByokSync";
 import { useOnboarding } from "./onboarding/OnboardingContext";
 import { TaskCenterProvider, useTaskCenter } from "./tasks/TaskCenterContext";
 import { TaskCenterDrawer } from "./tasks/TaskCenterDrawer";
@@ -274,6 +275,10 @@ function InterviewShellInner() {
   const queryClient = useOptionalQueryClient();
   const overviewQuery = useAppQuery(settingsOverviewQuery());
   const overview = overviewQuery.data;
+  const isDemoWorkspace = Boolean(
+    overview?.workspace?.is_demo || onboardingState?.workspace?.is_demo,
+  );
+  useAutoSyncLegacyByokToCloud({ enabled: !isDemoWorkspace, workspace });
   const packsQuery = useAppQuery(packsListQuery());
   const [optimisticPackId, setOptimisticPackId] = useState<string | null>(null);
   const packCatalog = useMemo(() => normalizePackCatalogResponse(packsQuery.data), [packsQuery.data]);
