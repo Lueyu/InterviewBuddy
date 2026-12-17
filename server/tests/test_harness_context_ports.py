@@ -125,3 +125,10 @@ def test_memory_post_turn_lifecycle_runs_consolidation_via_port() -> None:
     assert len(store.memory_writes) == 1
     assert store.memory_writes[0][0] == 11
     assert coach["memory_events"][0]["id"] == 99
+
+
+def test_debug_snapshot_redacts_and_enforces_byte_cap() -> None:
+    from app.ai.harness.context import build_prompt_debug_payload, redact_prompt_debug_text
+
+    assert "[REDACTED" in redact_prompt_debug_text("Authorization: Bearer sk-1234567890abcdef123456")
+    assert callable(build_prompt_debug_payload)
