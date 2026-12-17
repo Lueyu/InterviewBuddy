@@ -6,13 +6,7 @@ import logging
 from collections.abc import Awaitable, Callable
 from typing import Any
 
-from app.ai.memory.long_term.conflict import classify_memory_turn_intent
 from app.ai.memory.ports import SessionMemoryStorePort
-from app.ai.memory.short_term import (
-    compact_session_memory_epoch_v2,
-    merge_session_checkpoint,
-    should_trigger_epoch_compaction,
-)
 
 _COMPACTION_SEMAPHORE = asyncio.Semaphore(2)
 _POST_TURN_COMPACTION_SEMAPHORE = _COMPACTION_SEMAPHORE
@@ -109,6 +103,7 @@ async def run_async_epoch_compaction_via_port(
     sess_id, ws_id = int(row.id), getattr(row, "workspace_id", None)
     ctx_snapshot = dict(getattr(row, "context", None) or {})
     from app.ai.llm.billing import BillingScope
+    from app.ai.memory.short_term import compact_session_memory_epoch_v2, merge_session_checkpoint
 
     async with _COMPACTION_SEMAPHORE:
         facts, summary, tel = await compact_session_memory_epoch_v2(
@@ -152,6 +147,9 @@ async def run_post_turn_memory_lifecycle(
 ) -> None:
     """Persist prefix pins, async Epoch compaction checkpoint, and long-term memories post-turn via port."""
     try:
+        from app.ai.memory.long_term.conflict import classify_memory_turn_intent
+        from app.ai.memory.short_term import should_trigger_epoch_compaction
+
         user_msg = turn["history"][0]
         existing_events = list(coach.get("memory_events") or [])
         raw_user_text = (user_msg.content or "").strip()

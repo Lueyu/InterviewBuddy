@@ -132,3 +132,11 @@ def test_debug_snapshot_redacts_and_enforces_byte_cap() -> None:
 
     assert "[REDACTED" in redact_prompt_debug_text("Authorization: Bearer sk-1234567890abcdef123456")
     assert callable(build_prompt_debug_payload)
+
+
+def test_context_tool_fit_facade_exports_and_meta() -> None:
+    from app.ai.harness.context import fit_candidate_with_tools, new_fit_meta
+
+    meta = new_fit_meta()
+    assert isinstance(meta, dict)
+    assert callable(fit_candidate_with_tools)
