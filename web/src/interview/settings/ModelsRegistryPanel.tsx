@@ -22,6 +22,11 @@ import {
   type LocalLlmConfig,
 } from "./localByokVault";
 import {
+  buildLegacyByokSyncMarker,
+  claimLegacyByokSyncMarker,
+  syncLocalModelToCloudAccount,
+} from "./cloudByokSync";
+import {
   findPresetById,
   MODEL_PROVIDER_PRESETS,
   type ProviderPresetItem,
@@ -250,31 +255,10 @@ export function LocalModelSetupPanel({
   const serverModels = remote?.server_models ?? [];
   const cloudByokEnabled = remote?.local_byok_only === false;
   const hasCloudByok = remote?.has_cloud_byok === true;
-  const syncModelToCloudAccount = useCallback(async (model: LocalLlmConfig): Promise<boolean> => {
-    try {
-      const pid = encodeURIComponent(model.provider_id || model.provider || "custom");
-      await api.put(`/settings/models/providers/${pid}`, {
-        provider: model.provider,
-        label: model.label,
-        base_url: model.base_url,
-        api_key: model.api_key,
-        models: [
-          {
-            model: model.model,
-            label: model.label,
-            enabled: true,
-            capabilities: model.capabilities,
-          },
-        ],
-      });
-      await api.put("/settings/models/routing", {
-        default_model_id: `${model.provider_id || model.provider || "custom"}::${model.model}`,
-      });
-      return true;
-    } catch {
-      return false;
-    }
-  }, []);
+  const syncModelToCloudAccount = useCallback(
+    (model: LocalLlmConfig) => syncLocalModelToCloudAccount(model),
+    [],
+  );
 
   const mountedRef = useRef(true);
   useEffect(() => {
@@ -284,16 +268,14 @@ export function LocalModelSetupPanel({
     };
   }, []);
 
-  const autoSyncedKeyRef = useRef<string | null>(null);
   useEffect(() => {
     if (isDemo || !cloudByokEnabled || hasCloudByok) return;
     const localLlm = vault.llm;
     if (!localLlm || !localLlm.api_key || localLlm.verified === false) return;
     const scope = currentLocalByokScope();
     if (!scope || scope.stale()) return;
-    const syncMarker = `${scope.key}:${localLlm.model_id}:${localLlm.tested_at ?? ""}:${localLlm.api_key.length}`;
-    if (autoSyncedKeyRef.current === syncMarker) return;
-    autoSyncedKeyRef.current = syncMarker;
+    const syncMarker = buildLegacyByokSyncMarker(scope.key, localLlm);
+    if (!claimLegacyByokSyncMarker(syncMarker)) return;
     void (async () => {
       const synced = await syncModelToCloudAccount(localLlm);
       if (!mountedRef.current || scope.stale()) return;

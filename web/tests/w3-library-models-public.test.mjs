@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
-import { createElement as h } from "react";
+import { createElement as h, StrictMode } from "react";
 import { act, create } from "react-test-renderer";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { api } from "../src/api/client.ts";
@@ -19,6 +19,10 @@ import {
   saveLocalLlm,
   saveLocalLlmCandidate,
 } from "../src/interview/settings/localByokVault.ts";
+import {
+  resetLegacyByokSyncMarkersForTest,
+  useAutoSyncLegacyByokToCloud,
+} from "../src/interview/settings/cloudByokSync.ts";
 import { LocalModelSetupPanel } from "../src/interview/settings/ModelsRegistryPanel.tsx";
 import { PluginsAndEdgeCenter } from "../src/interview/settings/PluginsAndEdgeCenter.tsx";
 import { VoiceModelSection } from "../src/interview/settings/VoiceModelSection.tsx";
@@ -1114,4 +1118,89 @@ test("IB-36: PublicLandingPage contains zero internal code/enum leaks and routes
     view.root.findByProps({ "data-testid": "ib-hero-start-btn" }).props.onClick();
   });
   assert.equal(lastPath, "/login");
+});
+
+test("Global useAutoSyncLegacyByokToCloud syncs verified legacy vault on any route once and skips HTTP when vault is empty", async (t) => {
+  setupBrowserEnv(t);
+  resetLegacyByokSyncMarkersForTest();
+  beginCookieWorkspace("personal", 202);
+  clearLocalByokVault();
+
+  let getCount = 0;
+  const putCalls = [];
+  t.mock.method(api, "get", async (reqPath) => {
+    getCount += 1;
+    if (reqPath === "/settings/models") {
+      return {
+        default_model_id: null,
+        fast_model_id: null,
+        models: [],
+        local_byok_only: false,
+        has_cloud_byok: false,
+      };
+    }
+    return {};
+  });
+  t.mock.method(api, "put", async (reqPath, body) => {
+    putCalls.push({ reqPath, body });
+    return { ok: true };
+  });
+
+  function ShellProbe({ enabled = true }) {
+    useAutoSyncLegacyByokToCloud({ enabled, workspace: "personal" });
+    return null;
+  }
+
+  // Case 1: Empty vault -> ZERO network requests!
+  let emptyView;
+  await act(async () => {
+    emptyView = create(h(ShellProbe, { enabled: true }));
+  });
+  await flush();
+  assert.equal(getCount, 0);
+  assert.equal(putCalls.length, 0);
+  await act(async () => {
+    emptyView.unmount();
+  });
+
+  // Case 2: Legacy verified vault present on /chat/438 -> auto-syncs once & emits interview-context-changed
+  saveLocalLlm({
+    provider: "deepseek",
+    provider_id: "deepseek",
+    label: "DeepSeek Chat",
+    base_url: "https://api.deepseek.com/v1",
+    model: "deepseek-chat",
+    api_key: "sk-global-shell-sync-777",
+    capabilities: { vision: false, native_pdf: false, reasoning: true },
+    verified: true,
+    latency_ms: 95,
+  });
+  let contextEvents = 0;
+  window.addEventListener("interview-context-changed", () => {
+    contextEvents += 1;
+  });
+
+  let syncedView;
+  await act(async () => {
+    syncedView = create(h(StrictMode, null, h(ShellProbe, { enabled: true })));
+  });
+  await flush();
+  await flush();
+  trackView(t, syncedView);
+
+  assert.equal(getCount, 1);
+  assert.equal(putCalls.length, 2);
+  assert.equal(putCalls[0].reqPath, "/settings/models/providers/deepseek");
+  assert.equal(putCalls[0].body.api_key, "sk-global-shell-sync-777");
+  assert.equal(putCalls[1].reqPath, "/settings/models/routing");
+  assert.equal(contextEvents, 1);
+
+  // Remounting another component for the same synced key must NOT double-PUT
+  let secondView;
+  await act(async () => {
+    secondView = create(h(ShellProbe, { enabled: true }));
+  });
+  await flush();
+  trackView(t, secondView);
+  assert.equal(putCalls.length, 2);
 });

@@ -26,6 +26,9 @@ _SKIP_PARTS = frozenset({
     "__pycache__", ".idea", ".vscode", ".ssh", ".aws", ".azure", "credentials",
     "secrets", "personal", "attachments", "exports", "backups", "data", "datasets",
     "logs", ".tmp", ".codex", ".agents",
+    ".agent-runs", ".worktrees", ".gemini", ".pytest_cache", ".ruff_cache",
+    ".mypy_cache", ".turbo", ".cache", ".audit", ".playwright-cli",
+    ".playwright-mcp", ".backup-rewrite", "target", "coverage", "htmlcov",
 })
 _SKIP_NAMES = frozenset({
     "package-lock.json", "yarn.lock", "pnpm-lock.yaml", "poetry.lock", "uv.lock",
@@ -385,45 +388,15 @@ class LocalRepoSourceProvider:
         return redact_source(source)
 
     def _iter_safe_paths(self, prefix: str = "", max_depth: int = 8) -> list[tuple[str, int]]:
-        entries: list[tuple[str, int]] = []
-        if not self.root.is_dir():
-            return entries
-        stack: list[tuple[Path, int]] = [(self.root, 0)]
-        while stack:
-            current, depth = stack.pop()
-            if depth > max_depth:
-                continue
-            try:
-                children = sorted(current.iterdir(), key=lambda p: p.name)
-            except OSError:
-                continue
-            for child in reversed(children):
-                if child.is_symlink():
-                    continue
-                try:
-                    resolved = child.resolve()
-                except OSError:
-                    continue
-                if not resolved.is_relative_to(self.root):
-                    continue
-                name_cf = child.name.casefold()
-                if resolved.is_dir():
-                    if name_cf in _SKIP_PARTS or depth + 1 > max_depth:
-                        continue
-                    stack.append((resolved, depth + 1))
-                elif resolved.is_file():
-                    rel = resolved.relative_to(self.root).as_posix()
-                    if not within_prefix(rel, prefix):
-                        continue
-                    if is_safe_source_path(rel):
-                        try:
-                            sz = resolved.stat().st_size
-                        except OSError:
-                            sz = 0
-                        entries.append((rel, sz))
-                        if len(entries) >= MAX_TREE_FILES:
-                            return sorted(entries)
-        return sorted(entries)
+        from codekit.fast_repo import list_repo_safe_files
+
+        entries, _ = list_repo_safe_files(
+            self.root,
+            path_prefix=prefix,
+            max_depth=max_depth,
+            max_files=MAX_TREE_FILES,
+        )
+        return [(rel, sz) for rel, _path, sz in entries]
 
     def list_tree(
         self,

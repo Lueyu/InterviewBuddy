@@ -18,6 +18,7 @@ function sourceLabel({ source, kind }: BackgroundTaskItem, english: boolean): st
     case "background_task":
       if (kind === "import_interview_notes") return english ? "Interview notes" : "面经导入";
       if (kind === "ai_live_exam") return english ? "AI Live Exam" : "AI 实时出卷";
+      if (kind === "edge_deep_scan") return english ? "Local Deep Scan" : "本机深度扫描";
       return english ? "Background task" : "后台任务";
     case "exam_scoring":
       return english ? "Exam Scoring" : "答卷评分";

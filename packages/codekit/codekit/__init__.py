@@ -13,6 +13,14 @@ from codekit.exec_readonly import (
     run_readonly_command,
     validate_readonly_argv,
 )
+from codekit.fast_repo import (
+    DEFAULT_TOOL_TIMEOUT_S,
+    MAX_REPO_FILES,
+    build_zero_index_repo_map,
+    fast_grep_repo,
+    git_hotspot_files,
+    list_repo_safe_files,
+)
 from codekit.indexer import RepoStructuralIndex
 from codekit.local_library import LocalLibraryIndex
 from codekit.sandbox import (
@@ -72,12 +80,16 @@ __all__ = [
     "build_deep_card",
     "build_fast_card",
     "build_security_flags",
+    "build_zero_index_repo_map",
     "classify_path",
     "detect_contradictions",
     "docker_cmd",
     "evaluate_answerability",
     "extract_generic_skeleton",
     "extract_python_skeleton",
+    "fast_grep_repo",
+    "git_hotspot_files",
+    "list_repo_safe_files",
     "generate_adversarial_questions",
     "get_warm_pool",
     "is_safe_source_path",

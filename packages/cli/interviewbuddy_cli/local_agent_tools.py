@@ -29,6 +29,7 @@ from typing import Any, Literal
 import httpx
 from codekit import LocalRepoSourceProvider
 from codekit.exec_readonly import run_readonly_command as codekit_run_readonly
+from codekit.fast_repo import build_zero_index_repo_map, fast_grep_repo
 from codekit.indexer import RepoStructuralIndex
 from codekit.sources import redact_source
 
@@ -70,8 +71,8 @@ _DANGEROUS_BINARIES: frozenset[str] = frozenset(
     {"format", "diskpart", "bcdedit", "shutdown", "reboot", "halt", "poweroff", "mkfs", "dd", "fdisk", "reg", "cipher", "vssadmin"}
 )
 _CATASTROPHIC_RM_RE = re.compile(r"(?:^|\s)(?:/|\*|[A-Za-z]:[/\\]?|~)(?:\s|$)")
-_MAX_SLICE_LINES = 150
-_MAX_SLICES_PER_CALL = 8
+_MAX_SLICE_LINES = 200
+_MAX_SLICES_PER_CALL = 12
 _MAX_CMD_OUTPUT_CHARS = 6000
 _TRUSTED_HOST_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9.-]{1,180}$")
 
@@ -95,6 +96,7 @@ class LocalAgentContext:
     repo_root_override: Path | None = None
     prebuilt_index: Path | None = None
     inspect_slice: Callable[[str, str, int, int], None] | None = None
+    subagent_runner: Callable[[str, list[str]], Awaitable[dict[str, Any]]] | None = None
 
 
 @dataclass(frozen=True)
@@ -518,19 +520,41 @@ async def _tool_code_list_tree(ctx: LocalAgentContext, params: Mapping[str, Any]
     if err is not None or repo_root is None:
         return err or {"ok": False, "error_code": "REPO_NOT_FOUND", "message": "Repo not found."}
     rel_path = str(params.get("path") or "").strip()
-    max_depth = max(1, min(int(params.get("max_depth") or 3), 6))
-    limit = max(1, min(int(params.get("limit") or 160), 300))
-    tree = await asyncio.to_thread(
-        lambda: LocalRepoSourceProvider(repo_root, allow_excerpts=True).list_tree(
-            path=rel_path, max_depth=max_depth, limit=limit
+    max_depth = max(1, min(int(params.get("max_depth") or 3), 8))
+    limit = max(1, min(int(params.get("limit") or 180), 400))
+    rmap = await asyncio.to_thread(
+        lambda: build_zero_index_repo_map(
+            repo_root, path_prefix=rel_path, max_depth=max_depth, limit=limit
         )
     )
     entries = [
         e
-        for e in (tree.get("entries") or ())
+        for e in (rmap.get("entries") or ())
         if e.get("path") and check_privacy_blocklist(repo_root / str(e["path"]), home_dir=ctx.home_dir).allowed
     ]
-    return scrub_outbound_payload({"ok": True, "repo": repo_root.name, "entries": entries[:limit], "truncated": bool(tree.get("truncated"))})
+    hotspots = [
+        h
+        for h in (rmap.get("hotspot_files") or ())
+        if h.get("path") and check_privacy_blocklist(repo_root / str(h["path"]), home_dir=ctx.home_dir).allowed
+    ]
+    key_files = [
+        kf
+        for kf in (rmap.get("key_files") or ())
+        if check_privacy_blocklist(repo_root / str(kf), home_dir=ctx.home_dir).allowed
+    ]
+    return scrub_outbound_payload(
+        {
+            "ok": True,
+            "repo": repo_root.name,
+            "total": int(rmap.get("total") or len(entries)),
+            "languages": rmap.get("languages") or [],
+            "directory_summary": rmap.get("directory_summary") or [],
+            "key_files": key_files,
+            "hotspot_files": hotspots,
+            "entries": entries[:limit],
+            "truncated": bool(rmap.get("truncated")),
+        }
+    )
 
 
 async def _tool_code_read_skeletons(ctx: LocalAgentContext, params: Mapping[str, Any]) -> dict[str, Any]:
@@ -612,20 +636,57 @@ async def _tool_code_search_text(ctx: LocalAgentContext, params: Mapping[str, An
     if not query:
         return {"ok": False, "error_code": "INVALID_PARAMS", "message": "`query` must be non-empty."}
     path_prefix = str(params.get("path_prefix") or "").replace("\\", "/").strip().lstrip("/")
-    limit = max(1, min(int(params.get("limit") or 20), 40))
+    limit = max(1, min(int(params.get("limit") or 30), 60))
+    is_regex = bool(params.get("is_regex"))
 
-    def _search() -> list[dict[str, Any]]:
-        # Only a fixed-root research session can supply the just-built card index.
-        prepared = ctx.prebuilt_index if ctx.repo_root_override == repo_root else None
-        db_file = prepared or repo_index_path(ctx.ib_home, repo_root)
-        idx = RepoStructuralIndex(db_file)
+    # Default Antigravity zero-index fast path (`git grep` / bounded scan; obeys .gitignore, zero SQLite).
+    # Only honor `ctx.prebuilt_index` when an explicit pinned snapshot index is supplied.
+    prepared = ctx.prebuilt_index if ctx.repo_root_override == repo_root else None
+    if prepared is None:
+        def _fast_search() -> dict[str, Any]:
+            res = fast_grep_repo(
+                repo_root,
+                query,
+                path_prefix=path_prefix,
+                is_regex=is_regex,
+                limit=limit,
+                timeout=15.0,
+                allowed=lambda p: check_privacy_blocklist(p, home_dir=ctx.home_dir).allowed,
+            )
+            inspect = ctx.inspect_slice if ctx.mode == "local_cli" else None
+            if inspect and res.get("ok"):
+                by_path: dict[str, list[int]] = {}
+                for hit in res.get("matches") or ():
+                    hp = str(hit.get("path") or "")
+                    ln = int(hit.get("line") or 0)
+                    if hp and ln > 0:
+                        by_path.setdefault(hp, []).append(ln)
+                for hp, lines in by_path.items():
+                    full = (repo_root / hp).resolve(strict=False)
+                    if repo_root in full.parents and full.is_file():
+                        with suppress(OSError):
+                            inspect(hp, full.read_text(encoding="utf-8", errors="replace"), min(lines), max(lines))
+            return res
+
+        res = await asyncio.to_thread(_fast_search)
+        if not res.get("ok"):
+            return scrub_outbound_payload(res)
+        return scrub_outbound_payload(
+            {
+                "ok": True,
+                "repo": repo_root.name,
+                "query": query,
+                "engine": res.get("engine", "git_grep"),
+                "truncated": bool(res.get("truncated")),
+                "matches": res.get("matches") or [],
+            }
+        )
+
+    def _search_pinned() -> list[dict[str, Any]]:
+        idx = RepoStructuralIndex(prepared)
         try:
             if int(idx.stats().get("file_count") or 0) == 0:
                 idx.build_full(repo_root, commit_sha="working-tree", repo_key=repo_root.name)
-            elif prepared is None:
-                idx.update_incremental(repo_root, target_sha="working-tree")
-            # Research is pinned to a ProjectCard. Unlike live Edge lookups it
-            # must reject changed files instead of advancing its snapshot.
             inspect = ctx.inspect_slice if ctx.mode == "local_cli" else None
             sources: dict[str, str] = {}
             hits = list(idx.source_hits(
@@ -648,10 +709,29 @@ async def _tool_code_search_text(ctx: LocalAgentContext, params: Mapping[str, An
     from codekit.indexer import SourceChangedError
 
     try:
-        matches = await asyncio.to_thread(_search)
+        matches = await asyncio.to_thread(_search_pinned)
     except SourceChangedError:
         return {"ok": False, "error_code": "SOURCE_CHANGED", "message": "Source changed during lookup. Retry after saving."}
     return {"ok": True, "repo": repo_root.name, "query": query, "matches": matches}
+
+
+async def _tool_explore_subagent(ctx: LocalAgentContext, params: Mapping[str, Any]) -> dict[str, Any]:
+    if ctx.subagent_runner is None:
+        return {
+            "ok": False,
+            "error_code": "SUBAGENT_UNAVAILABLE",
+            "message": "Subagent delegation is not enabled in this execution context; explore directly using code tools.",
+        }
+    goal = str(params.get("goal") or "").strip()
+    if not goal:
+        return {"ok": False, "error_code": "INVALID_PARAMS", "message": "`goal` must be a non-empty exploration objective."}
+    raw_focus = params.get("focus_paths")
+    focus_paths = [
+        str(p).replace("\\", "/").strip().lstrip("/")
+        for p in (raw_focus if isinstance(raw_focus, list) else [])
+        if str(p or "").strip()
+    ][:12]
+    return await ctx.subagent_runner(goal, focus_paths)
 
 
 async def _tool_code_git_history(ctx: LocalAgentContext, params: Mapping[str, Any]) -> dict[str, Any]:
@@ -981,7 +1061,7 @@ def build_local_tool_registry() -> dict[str, LocalToolSpec]:
             name="code_read_slices",
             tier="T0",
             group="code",
-            description="Read bounded 1-based line slices (<=150 lines each, up to 8 slices) from repository source files.",
+            description="Read bounded 1-based line slices (<=200 lines each, up to 12 slices) from repository source files.",
             parameters={
                 "type": "object",
                 "properties": {
@@ -989,7 +1069,7 @@ def build_local_tool_registry() -> dict[str, LocalToolSpec]:
                     "slices": {
                         "type": "array",
                         "minItems": 1,
-                        "maxItems": 8,
+                        "maxItems": 12,
                         "items": {
                             "type": "object",
                             "properties": {
@@ -1011,19 +1091,41 @@ def build_local_tool_registry() -> dict[str, LocalToolSpec]:
             name="code_search_text",
             tier="T0",
             group="code",
-            description="Search symbols and text across the target repository structural index.",
+            description="Zero-index instant grep (`git grep` / bounded scan, obeys .gitignore) across repository source files with exact line numbers.",
             parameters={
                 "type": "object",
                 "properties": {
                     "repo": {"type": "string"},
                     "query": {"type": "string", "minLength": 1},
                     "path_prefix": {"type": "string"},
-                    "limit": {"type": "integer", "minimum": 1, "maximum": 40},
+                    "is_regex": {"type": "boolean", "description": "Treat query as extended regular expression (default false = literal)."},
+                    "limit": {"type": "integer", "minimum": 1, "maximum": 60},
                 },
                 "required": ["query"],
                 "additionalProperties": False,
             },
             handler=_tool_code_search_text,
+        ),
+        LocalToolSpec(
+            name="explore_subagent",
+            tier="T0",
+            group="code",
+            description="Spawn an isolated read-only exploration subagent to deeply investigate one concrete subsystem or question and return a concise line-cited brief. Call multiple times in one turn to explore independent subsystems in parallel.",
+            parameters={
+                "type": "object",
+                "properties": {
+                    "goal": {"type": "string", "minLength": 4, "description": "Concrete subsystem, dataflow, or engineering question for the subagent to verify from source code."},
+                    "focus_paths": {
+                        "type": "array",
+                        "items": {"type": "string"},
+                        "maxItems": 12,
+                        "description": "Optional directory prefixes or key files to inspect first.",
+                    },
+                },
+                "required": ["goal"],
+                "additionalProperties": False,
+            },
+            handler=_tool_explore_subagent,
         ),
         LocalToolSpec(
             name="code_git_history",

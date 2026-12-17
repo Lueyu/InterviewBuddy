@@ -235,7 +235,8 @@ async def test_edge_deep_scan_full_and_incremental_diff_with_1hop_and_fail_close
     assert full_res["commit_sha"] == sha1
     assert full_res["card"]["phase"] == "deep"
     assert full_res["card"]["decisions"][0]["citations"][0]["excerpt"]
-    assert any(ev.get("stage") == "indexing" for ev in progress_events)
+    assert any(ev.get("stage") == "mapping" for ev in progress_events)
+    assert not any(ev.get("stage") == "indexing" for ev in progress_events)
 
     # 3a. A prior static `phase="fast"` card MUST NEVER short-circuit mode="auto" (anti-fake-AI gate!)
     fast_card = {**full_res["card"], "phase": "fast", "decisions": [], "weak_points": []}
