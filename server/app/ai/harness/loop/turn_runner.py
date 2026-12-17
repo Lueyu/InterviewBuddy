@@ -124,6 +124,10 @@ async def run_turn(
     instruction = f"{turn['instruction']}\n\n{output_language}"
 
     profiles, skipped = hooks.tutoring_profiles_fn(base, settings, mode, intent)
+    if effective_thinking in ("enabled", "disabled"):
+        for cand in profiles:
+            if isinstance(getattr(cand, "config", None), dict):
+                cand.config["thinking"] = effective_thinking
     trace.update(profile_skips=skipped, max_output_tokens=budget)
     text_only_request = bool(hooks.text_only_pattern.search(question))
     clarification_active, _is_grill_active, allow_native_tools = hooks.resolve_turn_tool_gating_fn(turn, question)
