@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from contextlib import asynccontextmanager
 from typing import Any
 
 from sqlalchemy import func, literal, select, update
@@ -163,6 +164,7 @@ async def resolve_fast_post_turn_cfg(pkg: Any, turn: dict[str, Any], coach: dict
 
 __all__ = [
     "StudySessionMemoryStore",
+    "StudyTraceSinkPort",
     "apply_prefix_pins_to_session",
     "build_study_context_hooks",
     "resolve_fast_post_turn_cfg",
@@ -209,3 +211,37 @@ def build_study_context_hooks(*, render_conversation_fn: Callable[..., str] | No
         policy_version=POLICY_VERSION,
         stream_capabilities=STREAM_CAPABILITIES,
     )
+
+
+class StudyTraceSinkPort:
+    """Implements `TraceSinkPort` via `_pkg().SessionLocal` with bounded lock timeout."""
+
+    def __init__(self, pkg: Any) -> None:
+        self._pkg = pkg
+
+    @asynccontextmanager
+    async def open_session(self):
+        from sqlalchemy import text as sql_text
+
+        session_factory = getattr(self._pkg, "SessionLocal", None)
+        if session_factory is None:
+            from app.db import SessionLocal as session_factory
+        async with session_factory() as otel_session:
+            await otel_session.execute(sql_text("SET LOCAL lock_timeout = '1s'"))
+            yield otel_session
+
+    async def link_decision_trace(
+        self,
+        session: Any,
+        *,
+        decision_record_id: int,
+        workspace_id: Any,
+        trace_id: Any,
+    ) -> None:
+        from app.models import DecisionRecord
+
+        await session.execute(
+            update(DecisionRecord)
+            .where(DecisionRecord.id == decision_record_id, DecisionRecord.workspace_id == workspace_id)
+            .values(trace_id=trace_id)
+        )

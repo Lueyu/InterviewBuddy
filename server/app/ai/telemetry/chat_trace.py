@@ -1,0 +1,335 @@
+"""ORM-free OpenTelemetry GenAI hierarchical Span Tree persistence via `TraceSinkPort`."""
+from __future__ import annotations
+
+import logging
+from collections.abc import Awaitable, Callable, Mapping
+from datetime import datetime, timedelta, timezone
+from typing import TYPE_CHECKING, Any
+
+from app.ai.telemetry.chat_span_builders import _ms_int, record_battle_spans
+from app.ai.telemetry.tracing import add_span, build_span_tree, finish_trace, serialize_span_node, start_trace
+
+if TYPE_CHECKING:
+    from app.ai.harness.contracts import TraceSinkPort
+
+_SPAN_OK = "OK"
+_SPAN_ERROR = "ERROR"
+_SPAN_HEALED = "HEALED"
+
+
+def _emit_llm_and_tool_spans(
+    otel_session: Any,
+    otel_trace: Any,
+    *,
+    root_span_id: str,
+    base_dt: datetime,
+    cursor_ms: int,
+    calls: list[dict[str, Any]],
+    react_steps: list[Any],
+) -> list[Any]:
+    emitted: list[Any] = []
+    round_parent_spans: dict[int, str] = {}
+    steps_by_round: dict[int, list[dict[str, Any]]] = {}
+    for st in react_steps:
+        if isinstance(st, dict):
+            steps_by_round.setdefault(int(st.get("round") or 1), []).append(st)
+
+    primary_round = 1
+    active_round = primary_round
+    for call_idx, c in enumerate(calls):
+        c_dur = max(1, int(round(float(c.get("elapsed_ms") or 1))))
+        c_start = base_dt + timedelta(milliseconds=cursor_ms)
+        rk = c.get("retry_kind")
+        outcome = c.get("outcome")
+        is_healed_retry = (
+            rk in ("tools_fallback", "context_shrink", "artifact_repair", "transport_failover")
+            and outcome == "completed"
+        )
+        is_err = outcome in ("failed", "denied") or bool(c.get("error"))
+        span_status = _SPAN_HEALED if is_healed_retry else (_SPAN_ERROR if is_err else _SPAN_OK)
+        if rk == "tool_followup":
+            active_round = 2
+        elif isinstance(rk, str) and rk.startswith("react_round_"):
+            try:
+                active_round = int(rk.rsplit("_", 1)[-1])
+            except ValueError:
+                active_round = len(round_parent_spans) + 1
+        elif rk in (None, "tools_fallback", "transport_failover"):
+            active_round = primary_round
+        round_num = active_round
+        label = f"gen_ai.chat · {rk}" if rk else (f"gen_ai.chat · Round {call_idx + 1}" if len(calls) > 1 else "gen_ai.chat")
+        usage = c.get("usage") if isinstance(c.get("usage"), dict) else {}
+        c_span = add_span(
+            otel_session,
+            otel_trace,
+            label,
+            duration_ms=c_dur,
+            cost_cny=float(c.get("cost") or 0.0),
+            span_kind="LLM",
+            parent_span_id=root_span_id,
+            status=span_status,
+            started_at=c_start,
+            ended_at=c_start + timedelta(milliseconds=c_dur),
+            detail={
+                "provider": c.get("provider"),
+                "model": c.get("reported_model") or c.get("requested_model"),
+                "prompt_tokens": usage.get("prompt_tokens"),
+                "completion_tokens": usage.get("completion_tokens"),
+                "total_tokens": usage.get("total_tokens"),
+                "cached_tokens": c.get("cached_tokens"),
+                "cache_savings_cny": c.get("cache_savings_cny"),
+                "finish_reason": c.get("finish_reason"),
+                "retry_kind": rk,
+                "self_healed": is_healed_retry,
+                "error_kind": c.get("error_kind") or c.get("error"),
+            },
+        )
+        emitted.append(c_span)
+        if not is_err or rk in ("tool_followup", None, "context_shrink") or (isinstance(rk, str) and rk.startswith("react_round_")):
+            if round_num not in round_parent_spans or outcome == "completed" or rk == "tool_followup" or (isinstance(rk, str) and rk.startswith("react_round_")):
+                round_parent_spans[round_num] = c_span.otel_span_id
+        cursor_ms += c_dur
+
+        if not is_err and round_num in steps_by_round:
+            for st in steps_by_round.pop(round_num):
+                t_dur = _ms_int(st.get("elapsed_ms"), 0)
+                t_start = base_dt + timedelta(milliseconds=cursor_ms)
+                t_name = str(st.get("tool") or "unknown")
+                emitted.append(add_span(
+                    otel_session, otel_trace, f"tool.{t_name}", duration_ms=t_dur, span_kind="TOOL",
+                    parent_span_id=c_span.otel_span_id,
+                    status=_SPAN_OK if st.get("status") != "error" else _SPAN_ERROR,
+                    started_at=t_start, ended_at=t_start + timedelta(milliseconds=t_dur),
+                    detail={
+                        "tool_name": t_name, "tool_status": st.get("status"),
+                        "side_effect_level": st.get("side_effect_level"), "round": st.get("round"),
+                        "truncated": st.get("truncated"), "error_code": st.get("error_code"),
+                    },
+                ))
+                cursor_ms += t_dur
+
+    for leftover_steps in steps_by_round.values():
+        for st in leftover_steps:
+            t_dur = _ms_int(st.get("elapsed_ms"), 0)
+            t_name = str(st.get("tool") or "unknown")
+            t_parent = round_parent_spans.get(int(st.get("round") or 1), root_span_id)
+            emitted.append(add_span(
+                otel_session, otel_trace, f"tool.{t_name}", duration_ms=t_dur, span_kind="TOOL",
+                parent_span_id=t_parent,
+                status=_SPAN_ERROR if st.get("status") == "error" else _SPAN_OK,
+                started_at=base_dt + timedelta(milliseconds=cursor_ms),
+                ended_at=base_dt + timedelta(milliseconds=cursor_ms + t_dur),
+                detail={"tool_name": t_name, "tool_status": st.get("status"), "round": st.get("round"), "error_code": st.get("error_code")},
+            ))
+    return emitted
+
+
+async def persist_chat_otel_trace(
+    turn: dict[str, Any] | None,
+    trace: dict[str, Any],
+    *,
+    status: str,
+    trace_sink: TraceSinkPort,
+    enrich_rag_lineage_fn: Callable[[Any, dict[str, Any]], Any] | None = None,
+    persist_trajectory_fn: Callable[..., Awaitable[tuple[Any, Any]]] | None = None,
+    link_decision_trace_fn: Callable[..., Awaitable[None]] | None = None,
+) -> None:
+    """Persist an OpenTelemetry GenAI hierarchical Span Tree for a finished chat turn."""
+    if turn is None or trace.get("trace_db_id"):
+        return
+    row = turn.get("row")
+    message_id = turn.get("message_id")
+    if row is None or message_id is None:
+        return
+
+    try:
+        async with trace_sink.open_session() as otel_session:
+            latency = trace.get("latency") or {}
+            calls = [c for c in (trace.get("calls") or []) if isinstance(c, dict)]
+            total_ms = max(
+                1,
+                int(round(float(
+                    latency.get("finalizing_ms")
+                    or sum(float(c.get("elapsed_ms") or 0) for c in calls)
+                    or 1
+                ))),
+            )
+            total_cost = round(sum(float(c.get("cost") or 0.0) for c in calls), 9)
+            trace_status = "SUCCESS" if status == "completed" else "FAILED"
+            title_q = str(turn.get("question") or "").strip().replace("\n", " ")[:48]
+            otel_trace = await start_trace(
+                otel_session,
+                row.workspace_id,
+                "study_chat",
+                f"AI 教练：{title_q or f'#{message_id}'}",
+                trigger="study_chat",
+                trigger_ref=f"session:{row.id}:msg:{message_id}",
+            )
+            base_dt = otel_trace.started_at or datetime.now(timezone.utc)
+            emitted: list[Any] = []
+
+            react_info = trace.get("agent_react") if isinstance(trace.get("agent_react"), dict) else {}
+            root_span = add_span(
+                otel_session,
+                otel_trace,
+                "turn.study_chat",
+                duration_ms=total_ms,
+                cost_cny=total_cost,
+                span_kind="SERVER",
+                status=_SPAN_OK if status == "completed" else _SPAN_ERROR,
+                started_at=base_dt,
+                ended_at=base_dt + timedelta(milliseconds=total_ms),
+                detail={
+                    "session_id": row.id,
+                    "message_id": message_id,
+                    "attempt": turn.get("attempt"),
+                    "action": turn.get("action"),
+                    "mode": (turn.get("coach") or {}).get("mode"),
+                    "error_kind": trace.get("error_kind"),
+                    "react_stop_reason": react_info.get("stop_reason"),
+                    "react_rounds_used": react_info.get("rounds_used"),
+                    "react_tool_calls": react_info.get("tool_calls_executed"),
+                    "react_total_tokens": react_info.get("total_tokens_used"),
+                },
+            )
+            emitted.append(root_span)
+
+            cursor_ms = 0
+            hr = trace.get("hybrid_router")
+            linker = link_decision_trace_fn or getattr(trace_sink, "link_decision_trace", None)
+            if isinstance(hr, dict):
+                router_ms = max(0, int(round(float(latency.get("hybrid_router_ms") or 0))))
+                r_start = base_dt + timedelta(milliseconds=cursor_ms)
+                emitted.append(add_span(
+                    otel_session,
+                    otel_trace,
+                    "router.hybrid",
+                    duration_ms=router_ms,
+                    span_kind="ROUTER",
+                    parent_span_id=root_span.otel_span_id,
+                    status=_SPAN_OK,
+                    started_at=r_start,
+                    ended_at=r_start + timedelta(milliseconds=router_ms),
+                    detail={
+                        "tier": hr.get("tier_used"),
+                        "role": hr.get("role"),
+                        "action": hr.get("action"),
+                        "confidence": hr.get("confidence"),
+                        "matched_rule_id": hr.get("matched_rule_id"),
+                        "decision_record_id": hr.get("decision_record_id"),
+                    },
+                ))
+                cursor_ms += router_ms
+                dec_id = hr.get("decision_record_id")
+                if isinstance(dec_id, int) and linker is not None:
+                    await linker(
+                        otel_session,
+                        decision_record_id=dec_id,
+                        workspace_id=row.workspace_id,
+                        trace_id=otel_trace.id,
+                    )
+
+            gather_ms = int(round(float(latency.get("gather_sources_ms") or 0)))
+            branches = trace.get("gather_branches") if isinstance(trace.get("gather_branches"), dict) else {}
+            rag_span = None
+            if gather_ms > 0 or branches:
+                sources = turn.get("sources") or []
+                rag_start = base_dt + timedelta(milliseconds=cursor_ms)
+                rag_diag = (
+                    enrich_rag_lineage_fn(trace.get("rag_diagnostics"), trace)
+                    if enrich_rag_lineage_fn is not None
+                    else trace.get("rag_diagnostics")
+                )
+                if rag_diag:
+                    trace["rag_diagnostics"] = rag_diag
+                rag_detail: dict[str, Any] = {
+                    "gather_mode": trace.get("gather_mode", "single"),
+                    "source_count": len(sources),
+                    "chunk_ids": [f"src:{s.get('kind')}:{s.get('id')}" for s in sources if s.get("id") is not None][:32],
+                }
+                if rag_diag:
+                    rag_detail["rag_diagnostics"] = rag_diag
+                rag_span = add_span(
+                    otel_session, otel_trace, "rag.parallel_gather", duration_ms=max(1, gather_ms),
+                    span_kind="RETRIEVAL", parent_span_id=root_span.otel_span_id, status=_SPAN_OK,
+                    started_at=rag_start, ended_at=rag_start + timedelta(milliseconds=max(1, gather_ms)), detail=rag_detail,
+                )
+                emitted.append(rag_span)
+                branch_names = {"memory": "rag.memory_context", "project": "rag.project_evidence", "jd": "rag.jd_query"}
+                for b_key, b_ms in branches.items():
+                    b_dur = _ms_int(b_ms, 0)
+                    emitted.append(add_span(
+                        otel_session, otel_trace, branch_names.get(b_key, f"rag.{b_key}"), duration_ms=b_dur,
+                        span_kind="RETRIEVAL", parent_span_id=rag_span.otel_span_id, status=_SPAN_OK,
+                        started_at=rag_start, ended_at=rag_start + timedelta(milliseconds=b_dur), detail={"branch": b_key},
+                    ))
+                cursor_ms += max(1, gather_ms)
+
+            coach_wf = (turn.get("coach") or {}).get("workflow")
+            wf_cond = coach_wf.get("conditional_state") if isinstance(coach_wf, Mapping) else None
+            battle_payload: dict[str, Any] = {
+                bk: trace[bk]
+                for bk in ("rag_diagnostics", "document_parse", "query_rewrite", "hybrid_retrieve", "cross_encoder_rerank", "workflow_semantic_eval", "memory_nli", "memory_async_extract_nli")
+                if isinstance(trace.get(bk), Mapping)
+            }
+            if isinstance(hr, Mapping):
+                battle_payload["routing_hybrid_intent"] = {**hr, "duration_ms": latency.get("hybrid_router_ms", hr.get("elapsed_ms", 0))}
+            if isinstance(wf_cond, Mapping) and "workflow_semantic_eval" not in battle_payload:
+                battle_payload["conditional_state"] = wf_cond
+            if battle_payload:
+                emitted.extend(record_battle_spans(
+                    otel_session, otel_trace, root_span.otel_span_id, battle_payload,
+                    started_at=base_dt + timedelta(milliseconds=cursor_ms),
+                    rag_parent_span_id=rag_span.otel_span_id if rag_span is not None else root_span.otel_span_id,
+                ))
+
+            ctx_tel = trace.get("context_memory") or {}
+            if isinstance(ctx_tel, dict) and ctx_tel.get("epoch_compacted"):
+                c_usage = ctx_tel.get("compaction_usage") or {}
+                emitted.append(add_span(
+                    otel_session, otel_trace, "context.rolling_summary", duration_ms=0, span_kind="INTERNAL",
+                    parent_span_id=root_span.otel_span_id, status=_SPAN_OK,
+                    started_at=base_dt + timedelta(milliseconds=cursor_ms),
+                    ended_at=base_dt + timedelta(milliseconds=cursor_ms),
+                    detail={
+                        "compaction_mode": ctx_tel.get("compaction_mode"),
+                        "newly_compacted_turns": ctx_tel.get("newly_compacted_turns"),
+                        "covered_until_message_id": ctx_tel.get("covered_until_message_id"),
+                        "prompt_tokens": c_usage.get("prompt_tokens"),
+                        "completion_tokens": c_usage.get("completion_tokens"),
+                    },
+                ))
+
+            emitted.extend(_emit_llm_and_tool_spans(
+                otel_session,
+                otel_trace,
+                root_span_id=root_span.otel_span_id,
+                base_dt=base_dt,
+                cursor_ms=cursor_ms,
+                calls=calls,
+                react_steps=react_info.get("steps") or [],
+            ))
+
+            await finish_trace(otel_session, otel_trace, status=trace_status, duration_ms=total_ms, cost_cny=total_cost, fail_reason=trace.get("error_kind"))
+            persisted_traj_id, persisted_traj_code = (
+                await persist_trajectory_fn(otel_session, turn, otel_trace=otel_trace, row=row, message_id=message_id, status=status)
+                if persist_trajectory_fn is not None
+                else (None, None)
+            )
+            await otel_session.commit()
+
+            trace["trace_db_id"] = otel_trace.id
+            trace["trace_short_code"] = otel_trace.short_code
+            trace["otel_trace_id"] = otel_trace.otel_trace_id
+            if persisted_traj_id is not None:
+                trace["trajectory_id"] = persisted_traj_id
+                trace["trajectory_short_code"] = persisted_traj_code
+            trace["spans"] = build_span_tree([
+                serialize_span_node(sp, trace_started_at=otel_trace.started_at, fallback_trace_id=otel_trace.otel_trace_id)
+                for sp in emitted
+            ])
+    except Exception as exc:
+        logging.getLogger(__name__).warning("study_chat otel trace persistence skipped (%s)", type(exc).__name__)
+
+
+__all__ = ["persist_chat_otel_trace"]
