@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from contextlib import nullcontext
+import time
 from typing import Any
 
 from app.ai.harness.loop.budget_guard import (
@@ -29,13 +30,17 @@ from app.ai.harness.tools import AgentToolContext, AgentToolSpec
 def can_parallelize_round(
     tool_calls: Sequence[Any],
     registry: Mapping[str, AgentToolSpec],
+    *,
+    wall_deadline: float | None = None,
 ) -> bool:
-    """Return True when a multi-call round consists purely of known READ_ONLY non-visual tools."""
+    """Return True when a multi-call round consists purely of safe parallel READ_ONLY tools."""
     if len(tool_calls) < 2:
+        return False
+    if wall_deadline is not None and (float(wall_deadline) - time.monotonic()) < 2.0:
         return False
     for tc in tool_calls:
         name = getattr(tc, "name", "")
-        if not name or name.startswith("render_"):
+        if not name or name.startswith("render_") or name == "ui_navigate":
             return False
         spec = registry.get(name)
         if spec is None or spec.side_effect_level != "READ_ONLY":

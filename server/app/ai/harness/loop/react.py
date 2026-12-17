@@ -166,7 +166,7 @@ async def run_bounded_react_loop(
                for tc in current_result.tool_calls):
             recent_reads.clear()
         read_chars_left = PER_TOOL_OUTPUT_BUDGET.max_chars
-        if can_parallelize_round(current_result.tool_calls, registry):
+        if can_parallelize_round(current_result.tool_calls, registry, wall_deadline=wall_deadline):
             p_res = await execute_parallel_readonly_round(
                 tool_calls=current_result.tool_calls, effective_tool_executor=effective_tool_executor,
                 session_factory=session_factory, ctx=ctx, rounds_used=rounds_used, registry=registry,
