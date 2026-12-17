@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from contextlib import nullcontext
+import json
 import time
 from typing import Any
 
@@ -25,6 +26,38 @@ from app.ai.harness.loop.react_helpers import (
     _canonical_tool_signature,
 )
 from app.ai.harness.tools import AgentToolContext, AgentToolSpec
+
+
+_EDGE_CODE_TOOLS = frozenset({
+    "run_readonly_command",
+    "code_list_tree",
+    "code_read_skeletons",
+    "code_read_slices",
+    "code_search_text",
+})
+
+
+def _wave_scope(
+    ctx: AgentToolContext,
+    signature: tuple[str, str],
+    auth_scope: tuple[int | None, str] | None,
+) -> tuple[int | None, str] | None:
+    """Group edge-device code/command calls sharing one repo selector into ordered waves even on cold start."""
+    if auth_scope is not None:
+        return auth_scope
+    name, arguments = signature
+    if name not in _EDGE_CODE_TOOLS or ctx.has_ephemeral_code_upload or len(ctx.online_devices or ()) > 1:
+        return None
+    try:
+        values = json.loads(arguments)
+    except (ValueError, RecursionError):
+        return None
+    if not isinstance(values, dict):
+        return None
+    repo = values.get("repo")
+    if repo is not None and not isinstance(repo, str):
+        return None
+    return ctx.project_id, (repo or "").strip()
 
 
 def can_parallelize_round(
@@ -145,11 +178,12 @@ async def execute_parallel_readonly_round(
         tool_name_counts[tc.name] = tool_name_counts.get(tc.name, 0) + 1
         seen_tool_signatures.add(tc_sig)
         round_new_info_count += 1
-        if scope is not None and scope in seen_scopes_wave1:
+        w_scope = _wave_scope(ctx, tc_sig, scope)
+        if w_scope is not None and w_scope in seen_scopes_wave1:
             wave2.append((idx, tc, scope))
         else:
-            if scope is not None:
-                seen_scopes_wave1.add(scope)
+            if w_scope is not None:
+                seen_scopes_wave1.add(w_scope)
             wave1.append((idx, tc, scope))
 
     existing_tb = get_active_tree_budget()
