@@ -140,3 +140,32 @@ def test_context_tool_fit_facade_exports_and_meta() -> None:
     meta = new_fit_meta()
     assert isinstance(meta, dict)
     assert callable(fit_candidate_with_tools)
+
+
+def test_compose_context_request_exported_from_context_facade() -> None:
+    from types import SimpleNamespace
+
+    from app.ai.harness.context import compose_context_request, resolve_turn_tool_gating
+
+    assert callable(compose_context_request)
+    assert callable(resolve_turn_tool_gating)
+
+    row = SimpleNamespace(id=7, workspace_id=1, context={"topic": "KV Cache"})
+    msg = SimpleNamespace(id=101, role="user", content="如何避免前缀缓存击穿？", project_id=None)
+    reply = SimpleNamespace(id=102, project_id=None)
+    turn: dict[str, Any] = {
+        "action": "explain",
+        "question": "如何避免前缀缓存击穿？",
+        "history": [msg],
+        "project_id": None,
+        "sources": [],
+        "coach": {},
+        "reply": reply,
+        "row": row,
+        "prior": None,
+    }
+    trace: dict[str, Any] = {}
+    compose_context_request(turn, trace, "zh-CN")
+    assert "instruction" in turn and "request_data" in turn
+    assert trace["pack_id"] == "ai-engineering"
+    assert turn["pinned_prompt_action_to_save"] == "explain"

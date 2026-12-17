@@ -161,4 +161,51 @@ async def resolve_fast_post_turn_cfg(pkg: Any, turn: dict[str, Any], coach: dict
     return cfg
 
 
-__all__ = ["StudySessionMemoryStore", "apply_prefix_pins_to_session", "resolve_fast_post_turn_cfg"]
+__all__ = [
+    "StudySessionMemoryStore",
+    "apply_prefix_pins_to_session",
+    "build_study_context_hooks",
+    "resolve_fast_post_turn_cfg",
+]
+
+
+def build_study_context_hooks(*, render_conversation_fn: Callable[..., str] | None = None) -> Any:
+    """Build `ContextDomainHooks` wiring Study-domain prompt policies into `ai/harness/context`."""
+    from app.ai.harness.context.assembler import ContextDomainHooks
+    from app.domains.authoring.plugin import overlay_workspace_skills, resolve_workspace_authored_pack_contract
+    from app.domains.study.authorized_folder import live_session_context
+    from app.domains.study.blocks import TEXT_ONLY, block_prompt, wants_teaching_diagram
+    from app.domains.study.builtin_skills import SKILL_SPECS, build_multi_skill_directive, get_skill_spec
+    from app.domains.study.chat.channels import render_conversation
+    from app.domains.study.coach_contract import (
+        append_twin_prefix_parts,
+        append_twin_turn_directives,
+        apply_device_status_context,
+    )
+    from app.domains.study.grill_engine import build_grill_turn_directive
+    from app.domains.study.interview_workflow import ROLE_INSTRUCTIONS, normalize_workflow
+    from app.domains.study.routing_policy import POLICY_VERSION, STREAM_CAPABILITIES, tutoring_intent
+    from app.domains.study.teaching_strategy import teaching_prompt
+
+    return ContextDomainHooks(
+        live_session_context_fn=live_session_context,
+        render_conversation_fn=render_conversation_fn or render_conversation,
+        resolve_authored_pack_fn=resolve_workspace_authored_pack_contract,
+        overlay_workspace_skills_fn=overlay_workspace_skills,
+        builtin_skill_lookup_fn=get_skill_spec,
+        fallback_skill_specs=SKILL_SPECS,
+        text_only_pattern=TEXT_ONLY,
+        wants_teaching_diagram_fn=wants_teaching_diagram,
+        block_prompt_fn=block_prompt,
+        teaching_prompt_fn=teaching_prompt,
+        role_instructions=ROLE_INSTRUCTIONS,
+        normalize_workflow_fn=normalize_workflow,
+        append_twin_prefix_parts_fn=append_twin_prefix_parts,
+        append_twin_turn_directives_fn=append_twin_turn_directives,
+        apply_device_status_context_fn=apply_device_status_context,
+        build_multi_skill_directive_fn=build_multi_skill_directive,
+        build_grill_turn_directive_fn=build_grill_turn_directive,
+        tutoring_intent_fn=tutoring_intent,
+        policy_version=POLICY_VERSION,
+        stream_capabilities=STREAM_CAPABILITIES,
+    )
