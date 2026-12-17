@@ -183,7 +183,7 @@ async def test_ordinary_questions_choose_roles_in_chinese_without_a_classifier(s
         route = reply["trace"]
         assert reply["status"] == "completed", route.get("error_kind")
         assert (route["policy_version"], route["role"], route["agent_role"], route["tier"]) == (
-            "study-auto-v2.2", role, role, tier,
+            "study-auto-v2.3", role, role, tier,
         )
         assert route.get("project_turn") is (action == "project")
         assert len(route["calls"]) == 1

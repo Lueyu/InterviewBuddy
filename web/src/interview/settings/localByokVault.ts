@@ -344,7 +344,7 @@ function encodeUtf8Base64(text: string): string {
   return btoa(binary);
 }
 
-export type LocalByokKind = "llm" | "tts" | "asr" | "catalogue";
+export type LocalByokKind = "llm" | "tts" | "asr" | "catalogue" | "replay";
 
 export function encodeLocalByokHeader(
   kinds: readonly LocalByokKind[] = ["llm", "tts", "asr"],
@@ -353,7 +353,8 @@ export function encodeLocalByokHeader(
   if (!kinds.length) return null;
   const vault = readLocalByokVault();
   const payload: Record<string, unknown> = {};
-  if (kinds.includes("llm")) {
+  const replay = kinds.includes("replay");
+  if (replay || kinds.includes("llm")) {
     const primary = vault.llm?.verified === false ? null : vault.llm;
     const fast = vault.fast_llm?.verified === false ? null : vault.fast_llm;
     // The server merges both named slots into the catalogue by model_id.
@@ -369,7 +370,9 @@ export function encodeLocalByokHeader(
         : "所选的浏览器模型不可用，请重新选择已验证的模型。");
     }
     if (selected) payload.llm = selected;
-    if (fast && fast.model_id !== selected?.model_id && (!requestedModel || selected)) payload.fast_llm = fast;
+    // The selected replay slot already enters the server catalogue via llm.
+    // Never attach a second, unrelated credential to a single-model replay.
+    if (!replay && fast && fast.model_id !== selected?.model_id && (!requestedModel || selected)) payload.fast_llm = fast;
     if (kinds.includes("catalogue") && verifiedModels.length) payload.models = verifiedModels;
   }
   if (kinds.includes("tts") && vault.tts) payload.tts = vault.tts;

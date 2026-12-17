@@ -2919,6 +2919,8 @@
     min-height: 44px;
   }
   .interview-app .ial-page .ial-back {
+    /* Keep the following heading's glyphs out of the bottom of the touch target. */
+    position: relative;
     margin-bottom: 0;
   }
 }

@@ -510,8 +510,10 @@ function CodeBlock({ children }: { children?: ReactNode }) {
           data-testid="code-copy-btn"
           onClick={() => void handleCopy()}
         >
-          <Icon name={copyState === "copied" ? "check" : "clipboard"} size={13} />
-          <span>{buttonText}</span>
+          <span className="cp-prose-code-pill">
+            <Icon name={copyState === "copied" ? "check" : "clipboard"} size={13} />
+            <span>{buttonText}</span>
+          </span>
         </button>
       </div>
       <pre ref={preRef}>{children}</pre>

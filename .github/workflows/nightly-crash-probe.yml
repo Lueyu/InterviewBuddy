@@ -23,20 +23,6 @@ jobs:
     name: Study chat crash probe
     runs-on: ubuntu-24.04
     timeout-minutes: 60
-    services:
-      postgres:
-        image: pgvector/pgvector:pg16
-        env:
-          POSTGRES_USER: careerpilot
-          POSTGRES_PASSWORD: careerpilot_ci_ephemeral_test_secret_20261130
-          POSTGRES_DB: postgres
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U careerpilot -d postgres"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 20
     defaults:
       run:
         working-directory: server
@@ -48,13 +34,11 @@ jobs:
       PYTHONUTF8: "1"
     steps:
       - uses: actions/checkout@v4
-      - name: Install PostgreSQL 16 client tools (fail-closed version check)
+      - name: Start private PostgreSQL 16 with pgvector and postgresql-client-16
         working-directory: .
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends postgresql-client-16
-          /usr/lib/postgresql/16/bin/pg_dump --version | grep -E '\(PostgreSQL\) 16\.'
-          echo "/usr/lib/postgresql/16/bin" >> "$GITHUB_PATH"
+        env:
+          POSTGRES_PASSWORD: careerpilot_ci_ephemeral_test_secret_20261130
+        run: bash .github/workflows/scripts/postgres16.sh start
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -75,3 +59,7 @@ jobs:
           GITCODE_TOKEN: ""
           PORTAL_AUTO_MERGE: "false"
         run: python run_isolated_tests.py tests/study_chat_crash_probe.py -q -s --tb=short
+      - name: Stop job database
+        if: always()
+        working-directory: .
+        run: bash .github/workflows/scripts/postgres16.sh stop

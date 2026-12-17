@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { createElement as h } from "react";
 import { MemoryRouter } from "react-router-dom";
 import { act, create } from "react-test-renderer";
+import { sandboxApi } from "../src/api/sandbox.ts";
 import { answerPayload } from "../src/lib/coreLoop.ts";
 import { answered, canonicalFormat, parseBlankSegments } from "../src/interview/exam/examState.ts";
 import { ExamConfiguration } from "../src/interview/exam/ExamConfiguration.tsx";
@@ -114,6 +115,28 @@ test("ExamConfiguration renders all 7 format cards with PrecisionSteppers, AI Li
     const mixFieldset = view.root.findByProps({ "aria-labelledby": "cp-exam-mix-heading" });
     assert.equal(mixFieldset.type, "fieldset");
     assert.equal(view.root.findAllByType("legend").length, 0);
+  } finally {
+    act(() => view.unmount());
+  }
+});
+
+test("the built-in audited bank starts with open questions and source changes preserve manual counts", () => {
+  const view = renderElement(h(MemoryRouter, null, h(ExamConfiguration, { topic: "" })));
+  try {
+    const counts = () => view.root.findAllByProps({ role: "spinbutton" }).map(s => s.props["aria-valuenow"]);
+    const select = (index) => act(() => {
+      view.root.findByProps({ className: "cp-exam-source-pills" }).findAllByType("button")[index].props.onClick();
+    });
+    const live = counts();
+    select(1);
+    assert.deepEqual(counts(), [0, 0, 0, 0, 3, 0, 0]);
+    select(0);
+    assert.deepEqual(counts(), live);
+    select(1);
+    const open = view.root.findByProps({ "data-format": "open" });
+    act(() => open.findAllByType("button").find(b => b.props["aria-label"]?.endsWith("+")).props.onClick());
+    select(0);
+    assert.deepEqual(counts(), [0, 0, 0, 0, 4, 0, 0]);
   } finally {
     act(() => view.unmount());
   }
@@ -271,4 +294,34 @@ test("TimedExam renders Smoked Obsidian cockpit with inline fill_blank slots and
   } finally {
     act(() => view.unmount());
   }
+});
+
+test("TimedExam keeps the code prompt heading separate from its full constraints", (t) => {
+  const probe = t.mock.method(sandboxApi, "getStatus", async () => ({ devices: [] }));
+  const requirements = "1. Use O(1) lookups\n2. Preserve spacing\n    if k < 0: return -1";
+  for (const details of [requirements, ""]) {
+    const title = "Implement LRUCache" + (details ? "\r\n" + details : "");
+    const now = new Date().toISOString();
+    const attempt = {
+      id: 47, kind: "bank_exam", status: "ACTIVE", source: "ai_live", mode: "test",
+      duration_minutes: 30, started_at: now, server_now: now,
+      deadline_at: new Date(Date.now() + 30 * 60_000).toISOString(),
+      questions: [{ order_no: 1, short_code: "LIVE-1", title, qtype: "code", answer_format: "code" }],
+    };
+    const view = renderElement(h(MemoryRouter, null,
+      h(TimedExam, { attempt, receivedAt: performance.now(), refresh: async () => attempt })));
+    try {
+      const heading = view.root.findByProps({ id: "ia-exam-question-title" });
+      assert.equal(heading.children.join(""), "1. Implement LRUCache");
+      const descriptions = view.root.findAllByProps({ id: "ia-code-requirements" });
+      assert.equal(descriptions.length, Number(Boolean(details)));
+      const field = view.root.findByProps({ "aria-labelledby": "ia-exam-question-title" });
+      assert.equal(field.props["aria-describedby"], details ? "ia-code-requirements" : undefined);
+      if (details) assert.equal(descriptions[0].children.join(""), requirements);
+    } finally {
+      act(() => view.unmount());
+    }
+  }
+  assert.equal(probe.mock.callCount(), 2);
+  assert.ok(probe.mock.calls.every((call) => call.arguments[0].aborted));
 });

@@ -241,3 +241,112 @@ test('an accepted deep link keeps mobile tutoring visible, restores the question
     Object.assign(globalThis, previous);
   }
 });
+
+test('a missing model keeps the report prompt until a replacement is chosen, even without storage', async () => {
+  const previous = { window: globalThis.window, localStorage: globalThis.localStorage, fetch: globalThis.fetch };
+  const storage = { getItem: () => null, setItem() {}, removeItem() {} };
+  globalThis.localStorage = storage;
+  globalThis.window = Object.assign(new EventTarget(), { localStorage: storage });
+  const sent = [];
+  globalThis.fetch = async (url, options) => {
+    const path = new URL(url, 'http://localhost').pathname;
+    if (path.endsWith('/settings/models')) return Response.json({ models: [
+      { id: 'default', model: 'default' }, { id: 'selected', model: 'replacement' },
+    ] });
+    if (path.endsWith('/study/sessions/26')) {
+      return Response.json({ id: 26, title: 'Review', status: 'active',
+        context: { active_model_id: 'local::removed::missing' }, messages: [] });
+    }
+    if (path.endsWith('/exams/15/report')) {
+      return Response.json({ id: 15, title: 'Exam', kind: 'bank_exam', status: 'SCORING', summary: {}, questions: [] });
+    }
+    if (path.endsWith('/study/sessions/26/messages')) {
+      sent.push(JSON.parse(options.body));
+      return Response.json({ status: 'completed', assistant_message_id: 20 });
+    }
+    return Response.json({ items: [] });
+  };
+  const router = createMemoryRouter([{ path: '/chat/:sessionId', element: h(ChatWorkspace) }],
+    { initialEntries: ['/chat/26?report=15&focus=2&rubric=rollback&prompt=Explain'] });
+  let view;
+  try {
+    await act(async () => { view = create(h(RouterProvider, { router })); });
+    assert.equal(sent.length, 0);
+    assert.match(router.state.location.search, /prompt=Explain/);
+    const trigger = () => view.root.findByProps({ 'data-testid': 'composer-model-picker' });
+    assert.equal(trigger().props.disabled, false);
+    await act(async () => trigger().props.onClick());
+    await act(async () => {
+      view.root.findByProps({ 'data-testid': 'model-option-selected' }).props.onClick();
+      window.dispatchEvent(new Event('interview-context-changed'));
+    });
+    await act(async () => { window.dispatchEvent(new Event('interview-context-changed')); });
+    assert.deepEqual(sent.map(m => [m.model_id, m.content, m.exam_id, m.exam_order_no, m.rubric_criterion]),
+      [['selected', 'Explain', 15, 2, 'rollback']]);
+    assert.equal(router.state.location.search, '?report=15');
+    assert.match(trigger().props.title, /replacement/);
+  } finally {
+    if (view) await act(async () => view.unmount());
+    router.dispose();
+    Object.assign(globalThis, previous);
+  }
+});
+
+for (const matching of [true, false]) {
+  test('stop unblocks the composer before reconciliation only for the current ticket, matching=' + matching, async () => {
+    const previous = { window: globalThis.window, localStorage: globalThis.localStorage, fetch: globalThis.fetch };
+    const storage = { getItem: () => null, setItem() {}, removeItem() {} };
+    globalThis.localStorage = storage;
+    globalThis.window = Object.assign(new EventTarget(), { localStorage: storage });
+    let release, streamDone;
+    const reading = new Promise(resolve => { release = resolve; });
+    const stream = new Promise(resolve => { streamDone = resolve; });
+    const reads = [];
+    const stopped = [];
+    globalThis.fetch = async (url, options) => {
+      const request = new URL(url, 'http://localhost');
+      if (request.pathname.endsWith('/study/sessions/7/messages/2/stream')) {
+        await stream;
+        return new Response('', { headers: { 'Content-Type': 'text/event-stream' } });
+      }
+      if (request.pathname.endsWith('/study/sessions/7/messages/2/interrupt')) {
+        stopped.push(request.search);
+        return Response.json({ status: 'interrupted', user_message_id: 1, assistant_message_id: 2, attempt: matching ? 1 : 2 });
+      }
+      if (request.pathname.endsWith('/study/sessions/7')) {
+        const first = !reads.length;
+        reads.push(request.pathname);
+        if (!first) await reading;
+        return Response.json({ id: 7, title: 'Conversation', status: 'active', context: {}, messages: [
+          { id: 1, role: 'user', request_id: 'a', content: 'go', status: 'completed', attempt: 1 },
+          { id: 2, role: 'assistant', request_id: 'a', content: first ? 'part' : 'stored',
+            status: first ? 'generating' : 'interrupted', attempt: 1 },
+        ] });
+      }
+      return Response.json({ items: [] });
+    };
+    const router = createMemoryRouter([{ path: '/chat/:sessionId', element: h(ChatWorkspace) }], { initialEntries: ['/chat/7'] });
+    let view;
+    try {
+      await act(async () => { view = create(h(RouterProvider, { router })); });
+      const stop = () => view.root.findAllByType('button').find(b => b.children.includes(t('interview.stop')));
+      const field = () => view.root.findByProps({ 'aria-label': '聊天输入' });
+      await act(async () => { stop().props.onClick(); });
+      assert.deepEqual(stopped, ['?expected_attempt=1']);
+      assert.equal(reads.length, 2);
+      assert.equal(!!stop(), !matching);
+      assert.equal(!!field().props.disabled, !matching);
+      if (matching) assert.ok(JSON.stringify(view.toJSON()).includes('part'));
+      await act(async () => { release(); });
+      assert.equal(stop(), undefined);
+      assert.ok(JSON.stringify(view.toJSON()).includes('stored'));
+      assert.equal(!!field().props.disabled, false);
+    } finally {
+      if (view) await act(async () => view.unmount());
+      release();
+      streamDone();
+      router.dispose();
+      Object.assign(globalThis, previous);
+    }
+  });
+}

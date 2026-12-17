@@ -745,8 +745,9 @@
 
 .interview-app .cp-exam-q-title {
   font-family: var(--font-serif);
-  font-size: clamp(18px, 1.9vw, 22px);
-  line-height: 1.55;
+  font-size: clamp(1.0625rem, 1.9vw, 1.3125rem);
+  line-height: 1.45;
+  font-weight: 500;
   color: var(--text-primary, #1c1a17);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -2397,6 +2398,15 @@
   flex-direction: column;
   gap: 12px;
   min-width: 0;
+}
+
+.interview-app .cp-exam-code-requirements {
+  margin: 0;
+  font-family: var(--font-sans);
+  font-size: var(--cp-reading-size);
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 .interview-app .cp-exam-code-guide {

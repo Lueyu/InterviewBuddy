@@ -1,7 +1,9 @@
-﻿[CmdletBinding(SupportsShouldProcess)]
+[CmdletBinding(SupportsShouldProcess)]
 param(
     [Parameter(Mandatory)][ValidateRange(1, 2147483647)][int]$PullRequest,
     [Parameter(Mandatory)][ValidatePattern('^[0-9a-fA-F]{40}$')][string]$TestedSha,
+    [Parameter(Mandatory)][ValidateRange(1, [long]::MaxValue)][long]$ReviewId,
+    [Parameter()][switch]$OwnerAuthorizedAgent,
     [Parameter()][string]$Repo = '',
     [Parameter()][switch]$RequireCleanTree
 )
@@ -63,8 +65,12 @@ function Resolve-ReleaseRepository([string]$ExplicitRepo) {
     return 'Lueyu/InterviewBuddy'
 }
 
+if ($OwnerAuthorizedAgent -and -not $RequireCleanTree) {
+    throw '代理登记必须指定 -RequireCleanTree，并在已验收的干净检出上操作。'
+}
+
 if ($RequireCleanTree) {
-    $dirty = git status --porcelain
+    $dirty = git status --porcelain -uall
     if ($LASTEXITCODE -ne 0) { throw '无法读取本地工作区状态。' }
     if ($dirty) { throw '当前工作区存在未提交改动，请先清理后再登记发布验收。' }
     $headSha = git rev-parse HEAD
@@ -102,12 +108,21 @@ if ($pull.mergeable -eq $false -or $pull.mergeable -ne $true -or -not $pull.merg
 
 $testedTree = (Read-GitHub "repos/$repo/git/commits/$TestedSha").tree.sha
 $preview = Read-GitHub "repos/$repo/git/commits/$($pull.merge_commit_sha)"
-if ($preview.parents.Count -ne 2 -or $preview.parents[0].sha -ne $pull.base.sha -or
+if (-not $testedTree -or $testedTree -notmatch '^[0-9a-f]{40}$' -or
+    $preview.parents.Count -ne 2 -or $preview.parents[0].sha -ne $pull.base.sha -or
     $preview.parents[1].sha -ne $TestedSha -or $preview.tree.sha -ne $testedTree) {
     throw 'GitHub 预合并版本与已验收的 dev 内容不匹配。请更新发布 PR 并复验。'
 }
 
-if ($PSCmdlet.ShouldProcess("$repo PR #$PullRequest @ $TestedSha", '记录负责人验收通过')) {
-    gh api -X POST "repos/$repo/statuses/$TestedSha" -f state=success -f context=release/owner-tested-dev -f 'description=Project owner tested this dev revision' -f "target_url=$($pull.html_url)" --jq '{state,context,target_url}'
+$proof = & "$PSScriptRoot/assert-reviewed-ci.ps1" -Repo $repo -PullRequest $PullRequest -Target master `
+    -TestedSha $TestedSha -BaseSha $pull.base.sha -ReviewId $ReviewId
+if ($proof.Mergeable -ne $true -or $proof.MergeCommit -ne $pull.merge_commit_sha) {
+    throw 'GitHub 预合并版本已变化，请复验。'
+}
+$description = if ($OwnerAuthorizedAgent) { 'Owner-authorized agent tested this dev revision' }
+    else { 'Project owner tested this dev revision' }
+Write-Output "CI $($proof.RunId) attempt $($proof.Attempt) · $($proof.ReviewState) $($proof.ReviewUrl)"
+if ($PSCmdlet.ShouldProcess("$repo PR #$PullRequest @ $TestedSha", $description)) {
+    gh api -X POST "repos/$repo/statuses/$TestedSha" -f state=success -f context=release/owner-tested-dev -f "description=$description" -f "target_url=$($proof.ReviewUrl)" --jq '{state,context,target_url}'
     if ($LASTEXITCODE -ne 0) { throw 'GitHub 未接受验收状态。' }
 }

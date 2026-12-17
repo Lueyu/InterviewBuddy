@@ -155,8 +155,10 @@ async def test_real_http_practice_submit_disconnect_and_api_restart_preserve_one
         async with fixture.factory() as session:
             step_id=await session.scalar(select(ScoringStep.id).where(ScoringStep.run_id==fixture.run_id))
         (tmp_path/'slow-step-id.txt').write_text(str(step_id),encoding='ascii')
-        worker=fixture.start('worker')
-        await fixture.until(lambda state:state['steps'][1]['status']=='RUNNING')
+        worker=fixture.start('worker', api_restart=True)
+        started=await fixture.until(lambda state:state['steps'][1]['status']=='RUNNING')
+        calls=await fixture.until_model_call(step_id)
+        assert [call['run_id'] for call in calls]==[ids['first_run_id'],fixture.run_id]
         fixture.stop(api)
         restarted=fixture.start('api',port);await ready(restarted,port)
         assert worker.poll() is None
@@ -165,9 +167,11 @@ async def test_real_http_practice_submit_disconnect_and_api_restart_preserve_one
             assert repeated.status_code==202 and repeated.json()['submission_id']==ack['submission_id']
             pending=await client.get(f'http://127.0.0.1:{port}/api/v1/learning/submissions/{ack["submission_id"]}',headers=headers)
             assert pending.status_code==200
+        await fixture.assert_renewed(1, started)
         (tmp_path/'release-slow').touch()
         done=await fixture.until(lambda state:state['run_status']=='COMPLETED')
         assert done['steps'][1]['attempts']==1 and worker.poll() is None
+        assert fixture.model_calls()==calls
         async with httpx.AsyncClient(trust_env=False) as client:
             response=await client.get(f'http://127.0.0.1:{port}/api/v1/learning/submissions/{ack["submission_id"]}',headers=headers)
             assert response.status_code==200

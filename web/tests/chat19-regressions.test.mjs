@@ -116,6 +116,43 @@ test("UnifiedProse strips paired, single-bar, ASCII-bar, and unclosed streaming 
   }
 });
 
+test("manual choice and agent event survive catalogue refresh without leaking to another chat", async () => {
+  const env = setupBrowserEnv();
+  const models = ["history", "manual", "agent", "default"].map(model => ({
+    id: "gateway::" + model, model, provider_id: "gateway", has_key: true,
+  }));
+  globalThis.fetch = async () => Response.json({ models, default_model_id: models[3].id });
+  let picked = null;
+  let view;
+  const render = (sessionId, sessionModelId) => h(MemoryRouter, null, h(ModelPickerButton, {
+    sessionId, sessionModelId, selectedModel: picked, onSelectModel: m => { picked = m; },
+  }));
+  try {
+    await act(async () => { view = create(render(9, models[0].id)); });
+    assert.equal(picked?.id, models[0].id);
+    await act(async () => view.root.findByProps({ "data-testid": "composer-model-picker" }).props.onClick());
+    await act(async () => view.root.findByProps({ "data-testid": "model-option-" + models[1].id }).props.onClick());
+    await act(async () => view.update(render(9, models[0].id)));
+    await act(async () => { window.dispatchEvent(new Event("interview-context-changed")); });
+    assert.equal(picked?.id, models[1].id);
+    await act(async () => {
+      window.dispatchEvent(new CustomEvent("cp-chat-model-updated", { detail: { modelId: models[2].id } }));
+    });
+    assert.equal(picked?.id, models[2].id);
+    await act(async () => view.update(render(9, "local::deleted::old")));
+    assert.equal(picked?.id, models[2].id);
+    await act(async () => view.update(render(10, null)));
+    assert.equal(picked?.id, models[3].id);
+    await act(async () => view.update(render(9, models[0].id)));
+    assert.equal(picked?.id, models[2].id);
+    await act(async () => view.update(render(undefined, null)));
+    assert.equal(picked?.id, models[3].id);
+  } finally {
+    if (view) await act(async () => view.unmount());
+    env.cleanup();
+  }
+});
+
 test("a failed registry request is visible and never starts a legacy settings read", async () => {
   const env = setupBrowserEnv();
   const calls = [];

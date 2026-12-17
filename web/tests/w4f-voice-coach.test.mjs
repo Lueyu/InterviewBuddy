@@ -610,6 +610,30 @@ test("VoiceCallPod reconnects in place without creating a new session", async (t
   }
 });
 
+test("a lingering speaking flag at onend neither drops the next sentence nor cancels another tab", async (t) => {
+  const env = setupBrowserEnv(t);
+  const synth = env.win.speechSynthesis;
+  synth.speak = (u) => env.spokenUtterances.push(u);
+  const ctrl = new SentenceTtsController({ synthesize: async () => { throw new Error("offline"); } });
+  await ctrl.speakOnce("第一句。第二句。");
+  await new Promise(resolve => setImmediate(resolve));
+  synth.speaking = true;
+  const end = env.spokenUtterances[0].onend;
+  end();
+  end();
+  assert.equal(env.spokenUtterances.length, 1);
+  synth.speaking = false;
+  await new Promise(resolve => setTimeout(resolve, 50));
+  assert.deepEqual(env.spokenUtterances.map(u => u.text), ["第一句。", "第二句。"]);
+  assert.equal(env.getSpeechCancelCalls(), 0);
+  synth.speaking = true;
+  env.spokenUtterances[1].onend();
+  ctrl.bargeInStop();
+  await new Promise(resolve => setTimeout(resolve, 50));
+  assert.equal(env.getSpeechCancelCalls(), 0);
+  assert.equal(ctrl.getState().active, false);
+});
+
 test("VoiceCallPod keeps a stale answer read-only after another tab advances the question", async (t) => {
   setupBrowserEnv(t);
   t.mock.method(api, "get", async path => path.endsWith("/status") ? voiceFixture("active", 1) :

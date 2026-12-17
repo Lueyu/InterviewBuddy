@@ -102,6 +102,29 @@ export function useConversation(sessionId?: number) {
     sequence.current++;
   }, []);
 
+  function applyInterruption(id: number, attempt: number) {
+    if (!sessionId) return;
+    const partial = trackerRef.current;
+    function stop(current: Session | undefined): Session | undefined {
+      if (!current || current.id !== sessionId) return current;
+      const item = current.messages.find(m => m.id === id && m.attempt === attempt);
+      if (!item || item.role !== "assistant" || item.status !== "generating") return current;
+      const content = partial?.id === id && partial.attempt === attempt && partial.content.startsWith(item.content)
+        ? partial.content : item.content;
+      return {
+        ...current,
+        messages: current.messages.map(m => m === item ? { ...m, status: "interrupted", content } : m),
+      };
+    }
+    invalidate();
+    setSession(stop);
+    if (queryClient) {
+      const queryKey = queryKeys.chatSession(sessionId);
+      void queryClient.cancelQueries({ queryKey, exact: true }, { silent: true });
+      queryClient.setQueryData<Session>(queryKey, stop);
+    }
+  }
+
   const applyWorkflow = useCallback(
     (workflow: WorkflowRun) => {
       invalidate();
@@ -365,5 +388,5 @@ export function useConversation(sessionId?: number) {
       return message;
     }) ?? [];
 
-  return { session, generating, messages, error, errorDetail, refresh, applyWorkflow };
+  return { session, generating, messages, error, errorDetail, refresh, applyWorkflow, applyInterruption };
 }

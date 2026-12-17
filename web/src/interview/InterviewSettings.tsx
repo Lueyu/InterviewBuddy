@@ -638,7 +638,7 @@ export default function InterviewSettings() {
                 actions={
                   <Link
                     to="/plugins"
-                    className="ia-secondary"
+                    className="ia-secondary ia-device-plugins-link"
                     data-testid="settings-devices-plugins-link"
                   >
                     {label("打开插件与边缘中心 →", "Open Plugins & Edge Center →")}

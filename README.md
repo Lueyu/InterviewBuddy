@@ -33,7 +33,7 @@
 
 ## 公开可复现基准测试亮点
 
-所有历史与核心实测收据均公开保存在 [`docs/benchmarks/`](docs/benchmarks/)（明确区分**已落盘的真实 LLM 基准**与**本地确定性/环境检查**），汇总与复跑说明见 **[`docs/benchmarks/latest-summary.md`](docs/benchmarks/latest-summary.md)** 与 [`server/scripts/run_public_benchmarks.py`](server/scripts/run_public_benchmarks.py)。
+[公开基准目录](docs/benchmarks/)包含各阶段的实测凭证。[历史汇总](docs/benchmarks/latest-summary.md)按生成日期保留。[当前复现脚本](server/scripts/run_public_benchmarks.py)在本地执行确定性检查，并从已入库的凭证汇总真实模型结果。
 
 | 基准项 | 实测结果（精确口径） | 模型 / 样本规模 | 收据文件 |
 |---|---|---|---|
@@ -44,7 +44,8 @@
 | **工业级混合 RAG v2** | Source-Cluster 零重叠留出（`16` dev / `51` blind 源）：完整版 `Recall@5 = 0.8659 (71/82)`、`MRR = 0.8515`、`nDCG@12 = 0.8652`、多轮 `Recall@12 = 1.00`、不可答拒答 **`1.00 (18/18)`**（正例误拒 `5/82 = 6.10%`）；无重排显式降级（标 `rerank_unavailable`，零虚假 `ce_eff_prob=1.0`）：`Recall@5 = 0.7439 (61/82)`、`MRR = 0.6607`、不可答拒答 `5.56% (1/18)`、误拒 `0%`；跨工作区泄漏 **`0`** | `BAAI/bge-small-zh-v1.5` + `BAAI/bge-reranker-base`（`171` 文档 / `2,113` 子块 / `100` 盲测查询） | [`rag-a1-industrial-v2-20261203.json`](docs/benchmarks/rag-a1-industrial-v2-20261203.json) |
 | **只读并发召回与 TTFT** | 只读并行收集 p50 提速 `1.09x`（`-205.3 ms`），E2E TTFT p50 从 `3,481.68 ms` 降至 `3,260.01 ms`（`-221.67 ms`），零 DB 写入（注：服务端增量 SSE 句事件 `W3-E` 已战略跳过，语音通话舱改为前端分句 TTS） | `deepseek-v4-flash`（`n=6` A/B 配对 + 1 预热，215 文档） | [`e6-ttft-live-20261207.json`](docs/benchmarks/e6-ttft-live-20261207.json) |
 | **本地 Docker 沙箱 & MCP 子代理** | 预热池执行 p50 **`1,466.33 ms`** vs 冷启动 `4,036.78 ms`（提速 `2.75x`），`4/4` 逃逸探针拦截，`0` 容器泄漏；**MCP 子代理真机对照**：主上下文压缩 **`81.8%`**（`24,700 → 4,495`）、失败率 **`3/3 → 0/3`**、事实丢失率 **`31.58% → 21.05%`**，但因子代理多轮检索开销**总计费 Token 反增 `+53.37%`**（`66,010 → 101,239`，`¥0.0714 → ¥0.1096`）；`2C2G` 容器实测镜像 `217.63 MB`、稳态 `144.5–148.8 MiB`（`0` OOM） | `python:3.12-slim`（10 次冷/热）+ `deepseek-v4-flash`（3 真实代码库任务 / 240 文件）+ `2C2G` Docker | [`sandbox-warm-pool-latest.json`](docs/benchmarks/sandbox-warm-pool-latest.json)<br>[`subagent-mcp-latest.json`](docs/benchmarks/subagent-mcp-latest.json)<br>[`w4-risk-probes-20261214.json`](docs/benchmarks/w4-risk-probes-20261214.json) |
-| **混合意图路由（B2）** | 三组同一盲集对比：默认规则准确率 `0.4537`（误路由 `59/108`、`0` 外网、`¥0`）vs ONNX 原型 `0.7778`（误路由 `24/108`、`79` 本地嵌入）vs `deepseek-v4-flash` **`0.9444`**（误路由 `6/108`、澄清召回 **`14/14`**、`73` 次外调 `¥0.0720`）；`B13` 三组均 `exam:explain:exam` | `deepseek-v4-flash`（108 盲测查询，含 58 口语长尾 + 14 澄清样本） | [`routing-b10-live-20261207.json`](docs/benchmarks/routing-b10-live-20261207.json) |
+| **混合意图路由（B10）** | 12 月 15 日精简凭证，准确率 **105/108**，Macro-F1 **0.9677**，澄清召回 14/14，错题 `B31`、`B95`、`B98` | `deepseek-v4-flash`，73 次 HTTP 请求 | [当前凭证](docs/benchmarks/routing-b10-live-20261215.json) · [复核方法](docs/CURRENT_RELEASE.md#b10) |
+| **历史三组对比（B2）** | 三组同一盲集对比：默认规则准确率 `0.4537`（误路由 `59/108`、`0` 外网、`¥0`）vs ONNX 原型 `0.7778`（误路由 `24/108`、`79` 本地嵌入）vs `deepseek-v4-flash` **`0.9444`**（误路由 `6/108`、澄清召回 **`14/14`**、`73` 次外调 `¥0.0720`）；`B13` 三组均 `exam:explain:exam` | `deepseek-v4-flash`（108 盲测查询，含 58 口语长尾 + 14 澄清样本） | [`routing-b10-live-20261207.json`](docs/benchmarks/routing-b10-live-20261207.json) |
 | **记忆抽取与冲突 NLI（C8）** | PG16 `halfvec(512)` HNSW 检索可用且 `0` 回退（`top1/top5=9/9`）；记忆抽取 **`16/16`**（负样本拒抽精确率 `4/4`）；冲突 NLI（`SUPERSEDE/NOOP/ADD`）**`12/12`**（目标 ID 准确 `9/9`）；跨会话撤回事实持久失效 `100%` | `deepseek-v4-flash` + PG16 `pgvector`（28 用例，`¥0.0283`） | [`c8-memory-nli-20261207.json`](docs/benchmarks/c8-memory-nli-20261207.json) |
 
 ---

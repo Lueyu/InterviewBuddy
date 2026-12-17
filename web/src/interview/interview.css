@@ -375,6 +375,71 @@
   padding-top: 14px;
 }
 
+.ia-rail-scroll {
+  display: contents;
+}
+
+/* Leave the account outside the scrollport even with long history or owner tools. */
+@media (min-width: 769px) and (max-height: 660px) {
+  .ia-rail .ia-rail-head {
+    flex: none;
+  }
+
+  .ia-rail-scroll {
+    display: flex;
+    flex: 1 1 0;
+    flex-direction: column;
+    width: 100%;
+    min-height: 0;
+    gap: inherit;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+  }
+
+  .ia-rail-scroll > * {
+    flex-shrink: 0;
+  }
+
+  .ia-rail-scroll .ia-rail-activity {
+    overflow: visible;
+  }
+
+  .ia-shell[data-rail-collapsed="true"] .ia-rail .ia-rail-scroll {
+    align-items: center;
+  }
+}
+
+@media (min-width: 769px) and (max-height: 520px) and (pointer: fine) {
+  .ia-shell[data-rail-collapsed] .ia-rail {
+    padding-block: 5px;
+    gap: 4px;
+  }
+
+  .ia-shell[data-rail-collapsed] .ia-rail .ia-rail-head {
+    gap: 4px;
+  }
+
+  .ia-rail .ia-nav {
+    gap: 1px;
+  }
+
+  .ia-shell[data-rail-collapsed] .ia-rail :is(.ia-nav a, .ia-new, .ia-signout, .ia-rail-feedback, .ia-dev-entry) {
+    min-height: 32px;
+    height: 32px;
+    padding-block: 0;
+  }
+
+  .ia-rail .ia-account {
+    gap: 2px;
+    padding-top: 4px;
+  }
+
+  .ia-shell[data-rail-collapsed] .ia-rail .ia-account .ia-account-switch {
+    padding-block: 1px;
+  }
+}
+
 .ia-rail-activity {
   display: flex;
   flex-direction: column;
@@ -2379,6 +2444,13 @@
   font-size: 13px;
   font-weight: 650;
   color: var(--cp-text-primary);
+}
+
+.interview-app .ia-secondary.ia-device-plugins-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
 }
 
 .ia-diag-muted {

@@ -48,8 +48,6 @@ async def evaluate(claim,cfg,repair=None):
         while not (folder/'release-slow').exists():await asyncio.sleep(.05)
     return result_for(claim,criterion_score=2)
 worker.evaluate=evaluate
-from app.entrypoints.workers import project_worker
-asyncio.run(project_worker.serve(poll_seconds=.05,lease_seconds=1.2,heartbeat_seconds=.2))
 '''
 
 
@@ -65,12 +63,50 @@ class Fixture:
     processes: list = field(default_factory=list, repr=False)
     streams: list = field(default_factory=list, repr=False)
 
-    def start(self, kind, port=None):
+    @staticmethod
+    def worker_script(harness, *, api_restart):
+        # Short leases exercise dead-worker takeover. A live worker should keep
+        # renewing the production lease while the API is being restarted.
+        lease = None if api_restart else 1.2
+        return harness + (
+            "from app.entrypoints.workers import project_worker\n"
+            f"asyncio.run(project_worker.serve(poll_seconds=.05, lease_seconds={lease!r}, heartbeat_seconds=.2))\n"
+        )
+
+    def model_calls(self):
+        path = self.folder / 'model-calls.jsonl'
+        return [json.loads(line) for line in path.read_text('utf-8').splitlines()] if path.exists() else []
+
+    async def until_model_call(self, step_id):
+        deadline = time.monotonic() + 15
+        while time.monotonic() < deadline:
+            calls = self.model_calls()
+            if any(call['step_id'] == step_id for call in calls):
+                return calls
+            await asyncio.sleep(.05)
+        raise AssertionError('Interrupted fixture must actually enter its controlled provider')
+
+    async def assert_renewed(self, order, start):
+        # Sample after the restarted API has answered. Pre-dispatch heartbeats
+        # alone cannot prove the worker is still renewing during the slow call.
+        before = (await self.state())['steps'][order]
+        assert before['status'] == 'RUNNING' and before['id'] == start['steps'][order]['id']
+        assert before['attempts'] == start['steps'][order]['attempts'] == 1
+
+        def renewed(state):
+            step = state['steps'][order]
+            assert step['id'] == before['id'] and step['status'] == 'RUNNING'
+            assert step['attempts'] == 1
+            return step['lease_expires_at'] > before['lease_expires_at']
+
+        await self.until(renewed, timeout=10)
+
+    def start(self, kind, port=None, *, api_restart=False):
         env = dict(self.env)
         env.update(FIXTURE_FOLDER=str(self.folder), FIXTURE_PYTHON_PATHS=json.dumps([
             str(SERVER), str(SERVER / 'tests'), sysconfig.get_path('purelib')]))
         script = self.folder / f'{kind}-harness.py'
-        script.write_text(HARNESS if kind == 'worker' else
+        script.write_text(self.worker_script(HARNESS, api_restart=api_restart) if kind == 'worker' else
             "import sys,os,json\nsys.path[:0]=json.loads(os.environ['FIXTURE_PYTHON_PATHS'])\n"
             + f"import uvicorn\nuvicorn.run('app.main:app',host='127.0.0.1',port={port},log_level='warning')\n", encoding='utf-8')
         out = (self.folder / f'{kind}-{len(self.processes)}.out.log').open('wb')
@@ -92,6 +128,7 @@ class Fixture:
             steps = list(await session.scalars(select(ScoringStep).where(ScoringStep.run_id == self.run_id).order_by(ScoringStep.order_no)))
             return {'run_status': run.status, 'exam_status': exam.status,
                 'steps': {s.order_no: {'id': s.id, 'status': s.status, 'attempts': s.attempt_count,
+                    'lease_expires_at': s.lease_expires_at,
                     'history': s.attempts, 'input_hash': s.input_hash, 'result': s.result_json} for s in steps},
                 'evidence': await session.scalar(select(func.count()).select_from(Evidence).where(Evidence.workspace_id == self.workspace_id)),
                 'snapshots': await session.scalar(select(func.count()).select_from(CompetencySnapshot).where(CompetencySnapshot.workspace_id == self.workspace_id))}
@@ -198,8 +235,10 @@ async def ready(process, port):
 @pytest.mark.asyncio
 async def test_http_disconnect_and_real_api_restart_leave_grading_worker_alive(assessment_process):
     f = assessment_process
-    worker = f.start('worker')
-    await f.until(lambda s: s['steps'][2]['status'] == 'RUNNING')
+    worker = f.start('worker', api_restart=True)
+    started = await f.until(lambda s: s['steps'][2]['status'] == 'RUNNING')
+    calls = await f.until_model_call(started['steps'][2]['id'])
+    assert [call['step_id'] for call in calls] == [started['steps'][i]['id'] for i in (1, 2)]
     with socket.socket() as sock:
         sock.bind(('127.0.0.1', 0)); port = sock.getsockname()[1]
     api = f.start('api', port)
@@ -217,7 +256,9 @@ async def test_http_disconnect_and_real_api_restart_leave_grading_worker_alive(a
         response = await client.get(f'http://127.0.0.1:{port}/api/v1/exams/{f.exam_id}/report', headers=headers)
         assert response.status_code == 200 and response.json()['score'] is None
         assert response.json()['scoring_task']['id'] == f.run_id
+    await f.assert_renewed(2, started)
     (f.folder / 'release-slow').touch()
     done = await f.until(lambda s: s['run_status'] == 'COMPLETED')
     assert worker.poll() is None and done['evidence'] == 2 and done['snapshots'] == 1
     assert done['steps'][1]['attempts'] == done['steps'][2]['attempts'] == 1
+    assert f.model_calls() == calls

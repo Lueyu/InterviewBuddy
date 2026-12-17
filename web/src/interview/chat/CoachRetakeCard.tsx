@@ -1,3 +1,4 @@
+import { createRequestId } from "../../lib/requestId";
 import { useLocalSpeech } from "../voice/useLocalSpeech";
 import { useRef, useState, type CSSProperties } from "react";
 import { Link, useInRouterContext } from "react-router-dom";
@@ -141,7 +142,7 @@ export function CoachRetakeCard({
     // A retry after a lost response must replay the first attempt, even if the script was hidden since.
     const signature = JSON.stringify([sessionId, block.id, block.title || "", trimmed]);
     if (pendingRetake.current?.signature !== signature) {
-      pendingRetake.current = { signature, key: crypto.randomUUID(), covered: coveredMode, anchors, points };
+      pendingRetake.current = { signature, key: createRequestId(), covered: coveredMode, anchors, points };
     }
     const attempt = pendingRetake.current;
     setSubmitting(true);
@@ -198,7 +199,7 @@ export function CoachRetakeCard({
   async function handleEnqueueRetest() {
     if (scheduling || scheduleReceipt) return;
     if (!scheduleSubmissionKeyRef.current) {
-      scheduleSubmissionKeyRef.current = crypto.randomUUID();
+      scheduleSubmissionKeyRef.current = createRequestId();
     }
     const submissionKey = scheduleSubmissionKeyRef.current;
     setScheduling(true);

@@ -1,3 +1,4 @@
+import { createRequestId } from "../../lib/requestId";
 import { useLocalSpeech } from "../voice/useLocalSpeech";
 import katex from "katex";
 import "katex/dist/katex.min.css";
@@ -1126,7 +1127,7 @@ function InterviewPlaybookView({ block, copy }: { block: InterviewPlaybookBlock;
   const handleScheduleRetest = async () => {
     if (scheduling || scheduleReceipt) return;
     if (!scheduleKeyRef.current) {
-      scheduleKeyRef.current = crypto.randomUUID();
+      scheduleKeyRef.current = createRequestId();
     }
     const submissionKey = scheduleKeyRef.current;
     setScheduling(true);

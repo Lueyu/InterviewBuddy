@@ -1,3 +1,4 @@
+import { createRequestId } from "./requestId";
 import { getLocale, t } from "../i18n";
 import {
   api,
@@ -42,7 +43,7 @@ export async function loadOrCreateExam(
     return transport.get<ExamDetail>(`/exams/${id}`);
   }
   // Establish the request identity before the first await (including StrictMode replays).
-  const key = storage.getItem(creationKey(workspace)) || crypto.randomUUID();
+  const key = storage.getItem(creationKey(workspace)) || createRequestId();
   storage.setItem(creationKey(workspace), key);
   const list = await transport.get<{ history: { id: number; kind: string; status: string }[] }>(
     "/exams",

@@ -24,9 +24,8 @@ from app.models.jd import JdSource
 from app.models.study_chat import StudyMessage, StudySession
 from app.ai.telemetry.http_middleware import bind_correlation_context, current_correlation_id, current_trace_id, get_logger
 from app.platform.errors import build_error_object, classify_llm_error
-from app.ai.memory.short_term import compact_react_messages_for_retry, compact_session_memory_epoch, extract_pinned_facts_from_turns, fit_c2_messages, load_pinned_facts, load_rolling_summary
+from app.ai.harness.context import fit_context_messages, messages_tokens, render_conversation_json
 from app.ai.llm.adapter import AgentAdapter, LLMCallResult, get_llm_config, is_context_length_result
-from app.ai.harness.context.token_counter import DEFAULT_TOKEN_COUNTER
 from app.platform.security.outbound import OutboundPolicyError
 from app.ai.llm.billing import BillingScope, BudgetPolicyError
 from app.domains.study.chat.capacity import generation_event, interrupted_coach
@@ -154,12 +153,7 @@ async def recover_interrupted():
 
 
 def render_conversation(context, messages, sources):
-    return json.dumps({
-        "topic": context["topic"], "target_role": context.get("target_role"),
-        "materials": sources, "turns": [
-            {"id": row.id, "speaker": row.role, "text": row.content[:8000]} for row in messages
-        ],
-    }, ensure_ascii=False)
+    return render_conversation_json(context, messages, sources)
 
 
 def _messages_tokens(
@@ -169,7 +163,7 @@ def _messages_tokens(
     provider: str | None = None,
     model: str | None = None,
 ) -> int:
-    return DEFAULT_TOKEN_COUNTER.count_messages(messages, tools=tools, provider=provider, model=model).tokens
+    return messages_tokens(messages, tools=tools, provider=provider, model=model)
 
 
 def fit_messages(
@@ -186,47 +180,15 @@ def fit_messages(
     target_prompt_limit: int | None = None,
 ) -> list[dict]:
     """Keep Pinned Facts intact, compact older history via Rolling Summary, and fit C3 prefix cache layout."""
-    tail = f"{generation_message('study_chat.current_turn', language)}\n{question}"
-    material = dict(data)
-    stable_session_memory = material.pop("session_memory", None)
-    system_content = instruction
-    if stable_session_memory:
-        from app.ai.harness.context.untrusted_envelope import source_json
-
-        normalized_mem = (
-            sorted(
-                stable_session_memory,
-                key=lambda item: (str(item.get("id", "")) if isinstance(item, dict) else str(item)),
-            )
-            if isinstance(stable_session_memory, list)
-            else stable_session_memory
-        )
-        stable_block = (
-            "[Verified Global Core Memory — Honor Standing Communication Rules & User Identity; "
-            "Career/Role/Schedule Background Is Optional Context Only and MUST Yield Whenever "
-            "the User's Current Query Is in Another Domain or Explicitly Overrides It]\n"
-            f"<session_memory>\n{source_json(normalized_mem, sort_keys=True)}\n</session_memory>"
-        )
-        if "\n\n" in system_content:
-            head, sep, tail_lang = system_content.rpartition("\n\n")
-            system_content = f"{head}\n{stable_block}{sep}{tail_lang}"
-        else:
-            system_content = f"{system_content}\n{stable_block}"
-    inst_tokens = DEFAULT_TOKEN_COUNTER.count_text(system_content, provider=provider, model=model).tokens
-    tools_tokens = _messages_tokens([], tools=tools, provider=provider, model=model) if tools else 0
-    return fit_c2_messages(
-        material,
+    return fit_context_messages(
+        data,
         question,
-        system_content,
+        instruction,
         capacity,
         tools=tools,
         language=language,
         provider=provider,
         model=model,
-        token_counter=_messages_tokens,
-        inst_tokens=inst_tokens,
-        tools_tokens=tools_tokens,
-        tail=tail,
         shrink_ratio=shrink_ratio,
         target_prompt_limit=target_prompt_limit,
     )
