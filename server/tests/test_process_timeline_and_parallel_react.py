@@ -255,6 +255,56 @@ async def test_bounded_react_loop_parallel_source_denial_short_circuits_wave2():
     assert any(s.tool_call_id == "tc_2" and s.error_code == "SOURCE_DISCLOSURE_NOT_AUTHORIZED" for s in outcome.steps)
 
 
+@pytest.mark.asyncio
+async def test_parallel_react_orders_same_repo_edge_code_tools_even_when_online_devices_empty():
+    """Cold-start ctx (online_devices=()) still runs same-repo code_list_tree before code_read_slices."""
+    order: list[str] = []
+    registry = get_agent_tool_registry(include_config_tools=True)
+    tools = [registry["code_list_tree"].to_openai_schema(), registry["code_read_slices"].to_openai_schema()]
+    initial = LLMCallResult(
+        ok=True,
+        content="",
+        finish_reason="tool_calls",
+        tool_calls=(
+            ToolCallItem(id="tc_tree", name="code_list_tree", arguments="{}"),
+            ToolCallItem(id="tc_slices", name="code_read_slices", arguments='{"slices":[{"path":"a.py","start_line":1,"end_line":2}]}'),
+        ),
+    )
+
+    async def fake_tool_executor(session_factory, ctx, *, tc_id, tc_name, tc_arguments, round_no, registry, budget, **_kw):
+        # Deliberately make code_list_tree slower than code_read_slices; if they raced in Wave 1, slices would finish first.
+        if tc_name == "code_list_tree":
+            await asyncio.sleep(0.06)
+        order.append(tc_name)
+        step = ReActStepRecord(
+            round_no=round_no,
+            tool_call_id=tc_id,
+            tool_name=tc_name,
+            side_effect_level="READ_ONLY",
+            status="ok",
+            elapsed_ms=10.0,
+            result_preview="ok",
+        )
+        return {"role": "tool", "tool_call_id": tc_id, "content": json.dumps({"ok": True})}, step, None
+
+    async def fake_llm(messages, tools_arg, tool_choice, round_no):
+        return LLMCallResult(ok=True, content="完成。", finish_reason="stop")
+
+    ctx = AgentToolContext(workspace_id=1, session_id=1, message_id=1, project_id=7, online_devices=())
+    outcome = await run_bounded_react_loop(
+        initial_result=initial,
+        base_messages=[{"role": "user", "content": "看源码"}],
+        tools=tools,
+        llm_caller=fake_llm,
+        session_factory=None,  # type: ignore[arg-type]
+        ctx=ctx,
+        budget=BoundedReActBudget(max_rounds=2, max_tool_calls=6),
+        tool_executor=fake_tool_executor,
+    )
+    assert outcome.stop_reason == "completed"
+    assert order == ["code_list_tree", "code_read_slices"]
+
+
 def test_debug_snapshot_extracts_agent_react_and_dataclass_steps():
     rec = ReActStepRecord(
         round_no=1,
