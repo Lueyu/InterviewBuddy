@@ -118,7 +118,18 @@ async def test_cloud_fernet_byok_persists_encrypted_and_survives_cleared_browser
     await db_session.commit()
 
     try:
+        monkeypatch.setenv("LLM_PROVIDER", "deepseek")
+        monkeypatch.setenv("LLM_BASE_URL", "https://api.deepseek.com/v1")
+        monkeypatch.setenv("LLM_MODEL", "deepseek-chat")
+        monkeypatch.setenv("LLM_API_KEY", "sk-env-fallback-not-cloud-byok")
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            # Before explicit DB save, platform .env fallback MUST report has_cloud_byok=False
+            before_resp = await client.get("/api/v1/settings/models", headers=headers)
+            assert before_resp.status_code == 200
+            before_body = before_resp.json()
+            assert before_body["local_byok_only"] is False
+            assert before_body["has_cloud_byok"] is False
+
             put_resp = await client.put(
                 "/api/v1/settings/models/providers/deepseek",
                 headers=headers,
@@ -140,13 +151,21 @@ async def test_cloud_fernet_byok_persists_encrypted_and_survives_cleared_browser
             assert "fernet-v1" in raw_db_json
             assert "sk-fernet-cloud-secret-777" not in raw_db_json
 
-            # Fresh browser (NO X-IB-Local-Model-Config header) still sees the model!
+            # Fresh browser (NO X-IB-Local-Model-Config header) still sees the model with has_cloud_byok=True!
             get_resp = await client.get("/api/v1/settings/models", headers=headers)
             assert get_resp.status_code == 200
             body = get_resp.json()
             assert body["local_byok_only"] is False
+            assert body["has_cloud_byok"] is True
             assert any(m["model"] == "deepseek-chat" for m in body["models"])
             assert "sk-fernet-cloud-secret-777" not in get_resp.text
+
+            # Deleting the provider leaves an empty llm_registry row — has_cloud_byok MUST flip back to False
+            del_resp = await client.delete("/api/v1/settings/models/providers/deepseek", headers=headers)
+            assert del_resp.status_code == 200, del_resp.text
+            after_del_resp = await client.get("/api/v1/settings/models", headers=headers)
+            assert after_del_resp.status_code == 200
+            assert after_del_resp.json()["has_cloud_byok"] is False
     finally:
         await db_session.rollback()
         await db_session.execute(delete(AppSetting).where(AppSetting.key.in_(keys)))

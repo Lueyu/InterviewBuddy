@@ -696,6 +696,178 @@ test("IB-18: ModelsRegistryPanel decouples candidate save from verified default,
   assert.doesNotMatch(collectText(el("local-byok-feedback")), /连接成功/);
 });
 
+test("Cloud BYOK auto-syncs legacy verified browser-local key once when has_cloud_byok is false", async (t) => {
+  setupBrowserEnv(t);
+  beginCookieWorkspace("personal", 101);
+  clearLocalByokVault();
+  saveLocalLlm({
+    provider: "deepseek",
+    provider_id: "deepseek",
+    label: "DeepSeek Chat",
+    base_url: "https://api.deepseek.com/v1",
+    model: "deepseek-chat",
+    api_key: "sk-legacy-phone-key-999",
+    capabilities: { vision: false, native_pdf: false, reasoning: false },
+    verified: true,
+    latency_ms: 95,
+  });
+
+  let syncedOnServer = false;
+  const putCalls = [];
+  t.mock.method(api, "get", async (reqPath) => {
+    if (reqPath === "/settings/models") {
+      return {
+        default_model_id: "deepseek::deepseek-chat",
+        fast_model_id: null,
+        models: [],
+        browser_models: [],
+        edge_models: [],
+        server_models: syncedOnServer
+          ? [{ id: "deepseek::deepseek-chat", provider: "deepseek", model: "deepseek-chat" }]
+          : [],
+        local_byok_only: false,
+        has_cloud_byok: syncedOnServer,
+        scope: "workspace",
+      };
+    }
+    return {};
+  });
+  t.mock.method(api, "put", async (reqPath, body) => {
+    putCalls.push({ reqPath, body });
+    if (reqPath.startsWith("/settings/models/providers/")) {
+      syncedOnServer = true;
+    }
+    return { ok: true };
+  });
+
+  let view;
+  await act(async () => {
+    view = create(
+      h(
+        MemoryRouter,
+        { initialEntries: ["/settings?tab=models"] },
+        h(WorkspaceSessionProviderForTest, { isOwner: false }, h(LocalModelSetupPanel)),
+      ),
+    );
+  });
+  await flush();
+  await flush();
+  trackView(t, view);
+
+  assert.equal(putCalls.length, 2);
+  assert.equal(putCalls[0].reqPath, "/settings/models/providers/deepseek");
+  assert.equal(putCalls[0].body.api_key, "sk-legacy-phone-key-999");
+  assert.equal(putCalls[1].reqPath, "/settings/models/routing");
+  assert.equal(putCalls[1].body.default_model_id, "deepseek::deepseek-chat");
+  assert.match(collectText(view.root), /云端账号加密保存/);
+});
+
+test("Cloud BYOK fresh browser omits dead Retest button and failed auto-sync never loops", async (t) => {
+  setupBrowserEnv(t);
+  beginCookieWorkspace("personal", 101);
+  clearLocalByokVault();
+
+  // Case 1: Fresh browser (vault.llm === null) with cloud BYOK shows synced status and omits dead Retest button
+  t.mock.method(api, "get", async (reqPath) => {
+    if (reqPath === "/settings/models") {
+      return {
+        default_model_id: "deepseek::deepseek-chat",
+        fast_model_id: null,
+        models: [{ id: "deepseek::deepseek-chat", provider: "deepseek", model: "deepseek-chat" }],
+        browser_models: [],
+        edge_models: [],
+        server_models: [{ id: "deepseek::deepseek-chat", provider: "deepseek", model: "deepseek-chat" }],
+        local_byok_only: false,
+        has_cloud_byok: true,
+        scope: "workspace",
+      };
+    }
+    return {};
+  });
+  let freshView;
+  await act(async () => {
+    freshView = create(
+      h(
+        MemoryRouter,
+        { initialEntries: ["/settings?tab=models"] },
+        h(WorkspaceSessionProviderForTest, { isOwner: false }, h(LocalModelSetupPanel)),
+      ),
+    );
+  });
+  await flush();
+  trackView(t, freshView);
+  const stripText = collectText(freshView.root.findByProps({ "data-testid": "model-readiness-strip" }));
+  assert.match(stripText, /云端账号加密同步/);
+  assert.doesNotMatch(stripText, /重新测速|Retest/);
+  await act(async () => {
+    freshView.unmount();
+  });
+
+  // Case 2: Persistent PUT failure does not loop on unrelated vault updates
+  clearLocalByokVault();
+  saveLocalLlm({
+    provider: "deepseek",
+    provider_id: "deepseek",
+    label: "DeepSeek Chat",
+    base_url: "https://api.deepseek.com/v1",
+    model: "deepseek-chat",
+    api_key: "sk-failing-sync-key-123",
+    capabilities: { vision: false, native_pdf: false, reasoning: false },
+    verified: true,
+    latency_ms: 88,
+  });
+  let putAttempts = 0;
+  t.mock.method(api, "get", async (reqPath) => {
+    if (reqPath === "/settings/models") {
+      return {
+        default_model_id: null,
+        fast_model_id: null,
+        models: [],
+        browser_models: [],
+        edge_models: [],
+        server_models: [],
+        local_byok_only: false,
+        has_cloud_byok: false,
+        scope: "workspace",
+      };
+    }
+    return {};
+  });
+  t.mock.method(api, "put", async () => {
+    putAttempts += 1;
+    throw new Error("503 Service Unavailable");
+  });
+  let failView;
+  await act(async () => {
+    failView = create(
+      h(
+        MemoryRouter,
+        { initialEntries: ["/settings?tab=models"] },
+        h(WorkspaceSessionProviderForTest, { isOwner: false }, h(LocalModelSetupPanel)),
+      ),
+    );
+  });
+  await flush();
+  await flush();
+  trackView(t, failView);
+  assert.equal(putAttempts, 1);
+
+  // Trigger unrelated vault update — must NOT retry the failed auto-sync marker
+  await act(async () => {
+    saveLocalLlmCandidate({
+      provider: "qwen",
+      provider_id: "qwen",
+      label: "Qwen Plus",
+      base_url: "https://dashscope.aliyuncs.com/compatible-mode/v1",
+      model: "qwen-plus",
+      api_key: "sk-extra-candidate",
+      capabilities: { vision: false, native_pdf: false, reasoning: false },
+    });
+  });
+  await flush();
+  assert.equal(putAttempts, 1);
+});
+
 test("IB-18: VoiceModelSection respects defaultFocus (tts and asr)", async (t) => {
   setupBrowserEnv(t);
   let focusedId = null;

@@ -66,7 +66,11 @@ def _byok_required_error(purpose: str) -> dict[str, Any]:
         "ok": False,
         "status": "error",
         "error_code": "BYOK_KEY_REQUIRED",
-        "message": f"{purpose}需要你自己的个人模型 API Key（绝不转发平台共享密钥）。请先在「设置 → 模型」加密保存你的模型 Key。",
+        "message": (
+            f"{purpose}需要你账号云端加密库中的个人模型 API Key（服务端默认内置密钥绝不会下发到本机）。"
+            "只需在手机或电脑任意一个浏览器打开「设置 → 模型」点击「测试连通并设为主力」，Key 会加密保存到你的云端账号，"
+            "手机、电脑与本机深度代码扫描全部共享，无需在电脑本地重复配置。"
+        ),
         "ui_navigate": "/settings?tab=models",
     }
 
