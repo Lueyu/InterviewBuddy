@@ -163,11 +163,11 @@ def materialize_source(repo, root, ref):
 def previous_messages(case, project_id):
     if "prior_user" not in case:
         return []
-    user = SimpleNamespace(id=1, role="user", content=case["prior_user"], action="explain", status="completed",
+    user = SimpleNamespace(id=1, session_id=1, role="user", content=case["prior_user"], action="explain", status="completed",
                            coach={"parent_message_id": None}, project_id=project_id, sources=[])
     action = case.get("prior_action", "explain")
     reply = SimpleNamespace(
-        id=2, role="assistant", content=case.get("prior_reply", "We discussed the earlier request."),
+        id=2, session_id=1, role="assistant", content=case.get("prior_reply", "We discussed the earlier request."),
         action=action, project_id=project_id, sources=[], status="completed",
         coach={"parent_message_id": 1, "trace": {"tier": case.get("prior_tier", "flash"), "action": action}},
     )
@@ -225,7 +225,7 @@ async def run_route(chat, request_model, case, roots, projects):
                          role="", level="", company="", parsed={},
                          created_at=datetime(2026, 1, 1, tzinfo=timezone.utc)) if "jd" in case else None
     current = SimpleNamespace(
-        id=3, role="user", content=request.content, action=request.action, project_id=project_id, status="completed",
+        id=3, session_id=1, role="user", content=request.content, action=request.action, project_id=project_id, status="completed",
         coach={"parent_message_id": prior[-1].id if prior else None}, sources=[],
     )
     sources = []
