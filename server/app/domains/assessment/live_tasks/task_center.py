@@ -231,6 +231,13 @@ async def list_unified_workspace_tasks(
             "finished_at": None,
         })
 
+    # Aggregate live local Edge Deep Scan jobs (real-time SSE backed)
+    from app.domains.project.edge_deep_scan import get_edge_scan_job_store
+
+    for scan_task in get_edge_scan_job_store().list_tasks_for_workspace(workspace_id, english=english):
+        if scan_task["id"] not in dismissed_ids:
+            items.append(scan_task)
+
     # Sort: active tasks first, then newest updated/created
     active_items = sorted([i for i in items if i["status"] in ("running", "queued")], key=lambda x: x.get("created_at") or "", reverse=True)
     inactive_items = sorted([i for i in items if i["status"] not in ("running", "queued")], key=lambda x: x.get("updated_at") or x.get("created_at") or "", reverse=True)

@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 import subprocess
 import time
 from collections.abc import Awaitable, Callable, Mapping, Sequence
@@ -21,12 +22,13 @@ from typing import Any
 import httpx
 from codekit import MAX_EXCERPT_LINES, build_deep_card, validate_project_card_v1
 from codekit.card_builder import MAX_CARD_TOTAL_EXCERPT_LINES, _detect_git_head, _fit_card_size
-from codekit.indexer import RepoStructuralIndex
+from codekit.fast_repo import build_zero_index_repo_map, fast_grep_repo
 from codekit.sources import is_safe_source_path, redact_source
 
 from interviewbuddy_cli.byok_sync import ModelExecutionPlan, NoModelKeyError
 from interviewbuddy_cli.grill import _grounded_report, _verify_repo_evidence_refs
 from interviewbuddy_cli.local_agent import (
+    AgentBudgetFuse,
     LocalLlmCaller,
     build_byok_llm_caller,
     run_local_deep_research_agent,
@@ -35,11 +37,16 @@ from interviewbuddy_cli.local_agent import (
 from interviewbuddy_cli.local_agent_tools import LocalAgentContext
 from interviewbuddy_cli.privacy_guard import check_privacy_blocklist, scrub_outbound_payload
 from interviewbuddy_cli.research_sources import ResearchSources
-from interviewbuddy_cli.state_db import ensure_ib_layout, repo_index_path
+from interviewbuddy_cli.state_db import ensure_ib_layout
 
 MAX_EVIDENCE_EXCERPT_LINES = 50
 MAX_EVIDENCE_TOTAL_EXCERPT_LINES = 150
 _MAX_INCREMENTAL_FILES = 25
+DEEP_SCAN_WALL_FUSE_SECONDS = 900.0
+DEEP_SCAN_TOKEN_FUSE = 900_000
+LIVE_EVIDENCE_WALL_FUSE_SECONDS = 60.0
+LIVE_EVIDENCE_TOKEN_FUSE = 60_000
+TOOL_TIMEOUT_SECONDS = 15.0
 
 _LIVE_EVIDENCE_SYSTEM_PROMPT = """You are a fast, precision local Code Evidence Subagent running on the user's computer.
 Your job is to answer ONE specific technical question about the local repository with 100% line-grounded evidence.
@@ -113,12 +120,81 @@ def _run_git_lines(repo_root: Path, *args: str) -> list[str] | None:
         return None
 
 
+_GIT_HEX_SHA_RE = re.compile(r"^[0-9a-fA-F]{7,40}$")
+
+
+def _find_zero_index_reverse_impact(
+    repo_root: Path,
+    changed_files: Sequence[str],
+    *,
+    limit: int = _MAX_INCREMENTAL_FILES,
+    home_dir: Path | None = None,
+) -> list[str]:
+    """Zero-index 1-hop reverse impact lookup via `git grep` on changed module stems."""
+    impacted: list[str] = []
+    seen: set[str] = set()
+    for p in changed_files:
+        norm = str(p).replace("\\", "/").strip().lstrip("/")
+        if norm and norm not in seen:
+            seen.add(norm)
+            impacted.append(norm)
+    for p in list(changed_files)[:12]:
+        stem = Path(p).stem
+        if not stem or len(stem) < 3 or stem in ("__init__", "index", "main", "app", "types", "utils", "config"):
+            continue
+        res = fast_grep_repo(
+            repo_root,
+            stem,
+            limit=15,
+            timeout=5.0,
+            allowed=lambda fp: check_privacy_blocklist(fp, home_dir=home_dir).allowed,
+        )
+        for hit in res.get("matches") or ():
+            hp = str(hit.get("path") or "").replace("\\", "/").lstrip("/")
+            if hp and hp not in seen:
+                seen.add(hp)
+                impacted.append(hp)
+                if len(impacted) >= limit:
+                    return impacted[:limit]
+    return impacted[:limit]
+
+
+def _format_repo_map_text(rmap: Mapping[str, Any]) -> str:
+    lines: list[str] = [
+        f"Repository: {rmap.get('repo', '')} | Safe files: {rmap.get('total', 0)} | Languages: {', '.join(rmap.get('languages') or ())}",
+    ]
+    dirs = rmap.get("directory_summary") or ()
+    if dirs:
+        lines.append("Top directories: " + ", ".join(f"{d['dir']} ({d['files']})" for d in dirs[:24]))
+    keys = rmap.get("key_files") or ()
+    if keys:
+        lines.append("Key config/docs files: " + ", ".join(str(k) for k in keys[:20]))
+    hotspots = rmap.get("hotspot_files") or ()
+    if hotspots:
+        lines.append(
+            "Recent Git hotspot files (most frequently changed): "
+            + ", ".join(f"{h['path']} ({h['recent_touches']}x)" for h in hotspots[:20])
+        )
+    sym_hints = rmap.get("symbol_hints") or ()
+    if sym_hints:
+        lines.append(
+            "Key symbol declarations:\n"
+            + "\n".join(f"- {s['path']}: {', '.join(s.get('symbols') or ())}" for s in sym_hints[:24])
+        )
+    entries = rmap.get("entries") or ()
+    if entries:
+        lines.append("Top-level file tree sample:\n" + "\n".join(f"- {e['path']}" for e in entries[:120]))
+    return "\n".join(lines)
+
+
 def compute_incremental_scope(
     repo_root: Path,
-    index: RepoStructuralIndex,
-    base_commit_sha: str | None,
+    index: Any = None,
+    base_commit_sha: str | None = None,
+    *,
+    home_dir: Path | None = None,
 ) -> dict[str, Any]:
-    """Compute git diff + dirty files + 1-hop reverse callers/importers for incremental deep scan."""
+    """Compute git diff + dirty files + 1-hop reverse callers/importers (zero-index by default)."""
     head_sha, branch = _detect_git_head(repo_root)
     clean_base = str(base_commit_sha or "").strip()
     dirty_lines = _run_git_lines(repo_root, "status", "--porcelain") or []
@@ -132,7 +208,7 @@ def compute_incremental_scope(
         if part and is_safe_source_path(part):
             dirty_files.append(part)
 
-    if not clean_base or clean_base == "workspace-local":
+    if not clean_base or clean_base == "workspace-local" or not _GIT_HEX_SHA_RE.fullmatch(clean_base):
         return {
             "can_incremental": False,
             "unchanged": False,
@@ -152,7 +228,7 @@ def compute_incremental_scope(
             "impacted_files": [],
         }
 
-    diff_files = _run_git_lines(repo_root, "diff", "--name-only", f"{clean_base}..HEAD")
+    diff_files = _run_git_lines(repo_root, "diff", "--no-ext-diff", "--name-only", f"{clean_base}..HEAD", "--")
     if diff_files is None and clean_base != head_sha:
         # Base SHA not reachable (force push / shallow clone) -> fall back to full scan
         return {
@@ -182,7 +258,12 @@ def compute_incremental_scope(
             "impacted_files": [],
         }
 
-    impacted = index.find_reverse_impact(changed, limit=_MAX_INCREMENTAL_FILES)
+    if index is not None and hasattr(index, "find_reverse_impact"):
+        impacted = index.find_reverse_impact(changed, limit=_MAX_INCREMENTAL_FILES)
+    else:
+        impacted = _find_zero_index_reverse_impact(
+            repo_root, changed, limit=_MAX_INCREMENTAL_FILES, home_dir=home_dir
+        )
     return {
         "can_incremental": True,
         "unchanged": False,
@@ -293,10 +374,13 @@ async def run_edge_deep_scan(
     llm_config: Mapping[str, Any] | None = None,
     llm_caller: LocalLlmCaller | None = None,
     home_dir: Path | None = None,
-    max_steps: int = 10,
+    max_steps: int | None = None,
+    max_wall_seconds: float = DEEP_SCAN_WALL_FUSE_SECONDS,
+    max_total_tokens: int = DEEP_SCAN_TOKEN_FUSE,
+    tool_timeout_seconds: float = TOOL_TIMEOUT_SECONDS,
     progress_callback: Callable[[dict[str, Any]], Awaitable[None]] | None = None,
 ) -> dict[str, Any]:
-    """Run full or git-diff+1-hop incremental Deep ReAct scan locally; never falls back to static card."""
+    """Run zero-index full or git-diff+1-hop incremental Autonomous Deep Scan locally; never falls back to static card."""
     t0 = time.perf_counter()
     resolved_home = ensure_ib_layout(ib_home)
     resolved_root = Path(repo_root).expanduser().resolve()
@@ -319,7 +403,7 @@ async def run_edge_deep_scan(
     caller = llm_caller
     model_name: str | None = "injected" if llm_caller is not None else None
     if caller is None:
-        caller, model_name = build_ephemeral_llm_caller(llm_config, max_tokens=4096)
+        caller, model_name = build_ephemeral_llm_caller(llm_config, max_tokens=8192)
     if caller is None:
         return {
             "ok": False,
@@ -327,24 +411,21 @@ async def run_edge_deep_scan(
             "message": "深度代码扫描需要你自己的模型 API Key（已在「设置 → 模型」加密保存或本次请求自带）；未配置个人 Key，已拒绝降级为静态模板。",
         }
 
-    await _emit("indexing", f"正在更新本地结构索引：{resolved_root.name}")
-    idx_path = repo_index_path(resolved_home, resolved_root, wss=True)
+    await _emit("mapping", f"正在测绘仓库目录与 Git 热点：{resolved_root.name}", {"model": model_name or ""})
 
-    def _refresh_index() -> tuple[dict[str, Any], str]:
-        existed = idx_path.is_file() and idx_path.stat().st_size > 0
-        idx = RepoStructuralIndex(idx_path)
-        try:
-            if existed and int(idx.stats().get("file_count") or 0) > 0:
-                idx.update_incremental(resolved_root, target_sha="working-tree")
-            else:
-                idx.build_full(resolved_root, commit_sha="working-tree", repo_key=resolved_root.name)
-            scope = compute_incremental_scope(resolved_root, idx, base_commit_sha)
-            rmap = idx.format_compact_repomap(limit=40, symbols_per_file=6)
-            return scope, rmap
-        finally:
-            idx.close()
+    def _map_and_scope() -> tuple[dict[str, Any], dict[str, Any]]:
+        rmap = build_zero_index_repo_map(resolved_root, max_depth=3, limit=200)
+        scope_out = compute_incremental_scope(resolved_root, None, base_commit_sha, home_dir=home_dir)
+        return rmap, scope_out
 
-    scope, repomap = await asyncio.to_thread(_refresh_index)
+    rmap, scope = await asyncio.to_thread(_map_and_scope)
+    repomap_text = _format_repo_map_text(rmap)
+    await _emit(
+        "mapping",
+        f"测绘完成：{int(rmap.get('total') or 0)} 个源码文件 · {len(rmap.get('hotspot_files') or ())} 个近期改动热点",
+        {"total_files": int(rmap.get("total") or 0), "model": model_name or ""},
+    )
+
     prev_is_deep = (
         isinstance(previous_card, Mapping)
         and str(previous_card.get("phase") or "").strip().lower() == "deep"
@@ -374,18 +455,17 @@ async def run_edge_deep_scan(
     eff_mode = "incremental" if (want_incremental and scope["impacted_files"]) else "full"
     impacted_files = list(scope["impacted_files"]) if eff_mode == "incremental" else []
     await _emit(
-        "analyzing",
+        "exploring",
         (
-            f"正在执行增量深度分析（影响 {len(impacted_files)} 个文件）"
+            f"启动增量自主深挖（影响 {len(impacted_files)} 个文件）"
             if eff_mode == "incremental"
-            else f"正在执行全量深度分析：{resolved_root.name}"
+            else f"启动全量自主深挖：{resolved_root.name}（外层兜底 {int(max_wall_seconds // 60)}m / {max_total_tokens // 1000}k tokens）"
         ),
-        {"mode": eff_mode, "impacted_count": len(impacted_files)},
+        {"mode": eff_mode, "impacted_count": len(impacted_files), "model": model_name or ""},
     )
 
     sources = ResearchSources()
-    # Provide compact RepoMap + incremental scope hint as lightweight attachment context
-    hint_lines = [f"[AST RepoMap]\n{repomap[:3200]}"] if repomap else []
+    hint_lines = [f"[Zero-Index RepoMap & Hotspots]\n{repomap_text[:7500]}"] if repomap_text else []
     if eff_mode == "incremental" and impacted_files:
         hint_lines.insert(
             0,
@@ -403,11 +483,15 @@ async def run_edge_deep_scan(
         ib_home=resolved_home,
         repo_root=resolved_root,
         attachments=attachments,
-        fast_card={"stack": [], "modules": []},
-        prebuilt_index=idx_path,
+        fast_card={"stack": list(rmap.get("languages") or ()), "modules": list(rmap.get("directory_summary") or ())},
+        prebuilt_index=None,
         research_sources=sources,
+        max_observation_chars=24_000,
         home_dir=home_dir,
-        max_steps=max(4, min(max_steps, 12)) if eff_mode == "full" else 6,
+        max_steps=max_steps,
+        max_wall_seconds=max_wall_seconds,
+        max_total_tokens=max_total_tokens,
+        tool_timeout_seconds=tool_timeout_seconds,
         llm_caller=caller,
         progress_callback=progress_callback,
     )
@@ -422,7 +506,11 @@ async def run_edge_deep_scan(
             "tokens_used": tokens_used,
         }
 
-    await _emit("grounding", "正在校验文件行号引用与脱敏边界")
+    await _emit(
+        "grounding",
+        f"正在校验行号真实性与脱敏边界（已精读 {int(agent_out.get('files_read_count') or 0)} 个文件）",
+        {"files_read_count": int(agent_out.get("files_read_count") or 0), "tokens_used": tokens_used, "llm_calls": llm_calls},
+    )
     grounded = _grounded_report(agent_out["report"], list(agent_out.get("trace") or ()), sources)
     if not grounded:
         return {
@@ -433,12 +521,38 @@ async def run_edge_deep_scan(
             "tokens_used": tokens_used,
         }
 
+    # Sanitize & copy-guard LLM-authored modules so they always pass server CardModule schema
+    raw_mods = agent_out["report"].get("modules")
+    if isinstance(raw_mods, list) and raw_mods:
+        clean_mods: list[dict[str, Any]] = []
+        for idx, m in enumerate(raw_mods[:40]):
+            if not isinstance(m, Mapping):
+                continue
+            raw_name = sources.prose(str(m.get("name") or "")).strip()[:200]
+            name = raw_name or f"module_{idx + 1}"
+            key = str(m.get("key") or m.get("module_key") or f"m_{idx + 1}").strip()[:64] or f"m_{idx + 1}"
+            raw_purpose = sources.prose(str(m.get("purpose") or "")).strip()[:2000]
+            purpose = raw_purpose or f"{name} 核心模块"
+            paths = [
+                norm
+                for p in (m.get("paths") if isinstance(m.get("paths"), list) else [])[:100]
+                if (norm := str(p or "").replace("\\", "/").strip().lstrip("/")) and is_safe_source_path(norm)
+            ]
+            deps = [
+                str(d).strip()[:64]
+                for d in (m.get("dependencies") if isinstance(m.get("dependencies"), list) else [])[:100]
+                if str(d or "").strip()
+            ]
+            clean_mods.append({"key": key, "name": name, "purpose": purpose, "paths": paths, "dependencies": deps})
+        if clean_mods:
+            grounded["modules"] = clean_mods
+
     card = await asyncio.to_thread(
         lambda: build_deep_card(
             resolved_root,
             autopilot_report=grounded,
             allow_excerpts=allow_excerpts,
-            index_db_path=idx_path,
+            index_db_path=None,
         )
     )
     if eff_mode == "incremental" and prev_is_deep and isinstance(previous_card, Mapping):
@@ -447,11 +561,20 @@ async def run_edge_deep_scan(
     grounding = _verify_repo_evidence_refs(resolved_root, card, set())
     card = scrub_outbound_payload(card)
     card = validate_project_card_v1(_fit_card_size(card))
-    await _emit("completed", f"深度分析完成（{len(card.get('decisions') or ())} 项架构决策，{len(card.get('weak_points') or ())} 项薄弱点）")
+    partial = bool(agent_out.get("partial"))
+    await _emit(
+        "completed",
+        f"深度分析完成（{len(card.get('decisions') or ())} 项架构决策，{len(card.get('weak_points') or ())} 项薄弱点，{tokens_used} tokens）"
+        + (" · 已触及安全兜底优雅收口" if partial else ""),
+        {"tokens_used": tokens_used, "llm_calls": llm_calls, "files_read_count": int(agent_out.get("files_read_count") or 0)},
+    )
     return {
         "ok": True,
         "mode_used": eff_mode,
         "unchanged": False,
+        "partial": partial,
+        "fuse_reason": agent_out.get("fuse_reason"),
+        "files_read_count": int(agent_out.get("files_read_count") or 0),
         "commit_sha": str((card.get("repo") or {}).get("commit_sha") or scope["head_sha"]),
         "branch": (card.get("repo") or {}).get("branch") or scope["branch"],
         "changed_files": list(scope["changed_files"]),
@@ -474,10 +597,13 @@ async def run_edge_evidence_query(
     llm_config: Mapping[str, Any] | None = None,
     llm_caller: LocalLlmCaller | None = None,
     home_dir: Path | None = None,
-    max_steps: int = 4,
+    max_steps: int | None = None,
+    max_wall_seconds: float = LIVE_EVIDENCE_WALL_FUSE_SECONDS,
+    max_total_tokens: int = LIVE_EVIDENCE_TOKEN_FUSE,
+    tool_timeout_seconds: float = TOOL_TIMEOUT_SECONDS,
     progress_callback: Callable[[dict[str, Any]], Awaitable[None]] | None = None,
 ) -> dict[str, Any]:
-    """Bounded local Evidence Subagent: RepoMap + fast FTS/slices + 100% read-range grounding + <=50L scrubbed excerpts."""
+    """Zero-index local Evidence Subagent: instant RepoMap + parallel git grep/slices + 100% read-range grounding."""
     t0 = time.perf_counter()
     clean_q = str(question or "").strip()
     if not clean_q:
@@ -494,7 +620,7 @@ async def run_edge_evidence_query(
     caller = llm_caller
     model_name: str | None = "injected" if llm_caller is not None else None
     if caller is None:
-        caller, model_name = build_ephemeral_llm_caller(llm_config, max_tokens=2048)
+        caller, model_name = build_ephemeral_llm_caller(llm_config, max_tokens=4096)
     if caller is None:
         return {
             "ok": False,
@@ -510,25 +636,17 @@ async def run_edge_evidence_query(
         except Exception:
             pass
 
-    await _emit("indexing", f"正在定位 {resolved_root.name} 符号索引")
-    idx_path = repo_index_path(resolved_home, resolved_root, wss=True)
-
-    def _load_repomap() -> str:
-        existed = idx_path.is_file() and idx_path.stat().st_size > 0
-        idx = RepoStructuralIndex(idx_path)
-        try:
-            if existed and int(idx.stats().get("file_count") or 0) > 0:
-                idx.update_incremental(resolved_root, target_sha="working-tree")
-            else:
-                idx.build_full(resolved_root, commit_sha="working-tree", repo_key=resolved_root.name)
-            return idx.format_compact_repomap(limit=40, symbols_per_file=6)
-        finally:
-            idx.close()
-
-    repomap = await asyncio.to_thread(_load_repomap)
-    await _emit("searching", "正在结合 RepoMap 检索关键代码证据")
+    await _emit("mapping", f"正在零索引定位 {resolved_root.name} 目录结构")
+    rmap = await asyncio.to_thread(lambda: build_zero_index_repo_map(resolved_root, max_depth=3, limit=160))
+    repomap_text = _format_repo_map_text(rmap)
+    await _emit("searching", "正在并发检索并精读关键代码证据")
 
     sources = ResearchSources()
+    fuse = AgentBudgetFuse(
+        max_wall_seconds=max_wall_seconds,
+        max_total_tokens=max_total_tokens,
+        tool_timeout_seconds=tool_timeout_seconds,
+    )
     ctx = LocalAgentContext(
         ib_home=resolved_home,
         home_dir=home_dir,
@@ -536,16 +654,16 @@ async def run_edge_evidence_query(
         allow_repair=False,
         allow_shell=False,
         repo_root_override=resolved_root,
-        prebuilt_index=idx_path,
+        prebuilt_index=None,
         inspect_slice=sources.inspect_slice,
         progress_callback=progress_callback,
     )
     user_prompt = (
         f"Target repository: `{resolved_root.name}`\n"
         f"User question: {clean_q}\n\n"
-        f"[Compact AST RepoMap]\n{repomap[:4000]}\n\n"
-        "Use `code_search_text` / `code_read_skeletons` / `code_read_slices` to inspect the exact lines answering "
-        "this question, then return strict JSON with `answer` and grounded `findings`."
+        f"[Zero-Index RepoMap & Hotspots]\n{repomap_text[:5000]}\n\n"
+        "Use parallel `code_search_text` (instant git grep / regex), `code_read_skeletons`, and `code_read_slices` "
+        "to verify the exact lines answering this question, then return strict JSON with `answer` and grounded `findings`."
     )
     loop_res = await run_local_react_loop(
         ctx,
@@ -553,10 +671,12 @@ async def run_edge_evidence_query(
         user_prompt=user_prompt,
         tool_names=("code_search_text", "code_read_skeletons", "code_read_slices", "code_list_tree", "code_git_history"),
         research_sources=sources,
-        max_steps=max(2, min(int(max_steps), 6)),
+        max_steps=max_steps,
         llm_caller=caller,
-        max_tokens=2048,
+        max_tokens=4096,
         require_json_final=True,
+        budget_fuse=fuse,
+        agent_label="实时取证",
     )
     llm_calls = int(loop_res.get("llm_calls") or 0)
     tokens_used = int(loop_res.get("tokens_used") or 0)
@@ -569,7 +689,7 @@ async def run_edge_evidence_query(
             "tokens_used": tokens_used,
         }
 
-    read_ranges: list[tuple[str, int, int]] = [
+    read_ranges: list[tuple[str, int, int]] = list(fuse.read_ranges) or [
         (str(p).replace("\\", "/").lstrip("/"), int(lo), int(hi))
         for step in (loop_res.get("trace") or ())
         for (p, lo, hi) in (step.get("read_ranges") or ())

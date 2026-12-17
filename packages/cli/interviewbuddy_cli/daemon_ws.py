@@ -1989,18 +1989,40 @@ class EdgeDaemonWsClient:
             "repo_alias": alias,
             "status": "running",
             "mode": mode,
-            "stage": "queued",
+            "stage": "mapping",
             "detail": f"已在本地启动 {alias} 深度扫描任务",
+            "files_read_count": 0,
+            "active_subagents": 0,
+            "tokens_used": 0,
+            "llm_calls": 0,
+            "elapsed_s": 0.0,
+            "recent_events": [],
             "started_at": _utc_iso(),
             "updated_at": _utc_iso(),
         }
 
         async def _run_job() -> None:
             async def _on_prog(ev: dict[str, Any]) -> None:
+                prev = self._scan_jobs.get(job_id, {})
+                detail = str(ev.get("detail") or prev.get("detail") or "")[:300]
+                stage = str(ev.get("stage") or prev.get("stage") or "exploring")
+                events = list(prev.get("recent_events") or ())
+                if detail:
+                    entry = f"[{stage}] {detail}"
+                    if not events or events[-1] != entry:
+                        events.append(entry)
+                        events = events[-30:]
                 self._scan_jobs[job_id] = {
-                    **self._scan_jobs.get(job_id, {}),
-                    "stage": str(ev.get("stage") or "analyzing"),
-                    "detail": str(ev.get("detail") or "")[:300],
+                    **prev,
+                    "stage": stage,
+                    "detail": detail,
+                    "files_read_count": int(ev.get("files_read_count", prev.get("files_read_count", 0)) or 0),
+                    "active_subagents": int(ev.get("active_subagents", prev.get("active_subagents", 0)) or 0),
+                    "tokens_used": int(ev.get("tokens_used", prev.get("tokens_used", 0)) or 0),
+                    "llm_calls": int(ev.get("llm_calls", prev.get("llm_calls", 0)) or 0),
+                    "elapsed_s": float(ev.get("elapsed_s", prev.get("elapsed_s", 0.0)) or 0.0),
+                    "model": str(ev.get("model") or prev.get("model") or ""),
+                    "recent_events": events,
                     "updated_at": _utc_iso(),
                 }
                 if self._ws is not None:
