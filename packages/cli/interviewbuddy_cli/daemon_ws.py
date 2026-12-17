@@ -1979,6 +1979,11 @@ class EdgeDaemonWsClient:
 
         # Keep ephemeral llm_config ONLY inside local closure (never stored in self._scan_jobs or disk!)
         transient_llm = dict(llm_cfg) if llm_cfg is not None else None
+        if len(self._scan_jobs) >= 50:
+            evict_id = next((k for k, v in self._scan_jobs.items() if v.get("status") != "running"), None)
+            if evict_id is None:
+                evict_id = next(iter(self._scan_jobs))
+            self._scan_jobs.pop(evict_id, None)
         self._scan_jobs[job_id] = {
             "job_id": job_id,
             "repo_alias": alias,

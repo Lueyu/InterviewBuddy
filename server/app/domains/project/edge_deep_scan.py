@@ -140,7 +140,11 @@ async def find_previous_project_and_card(
         return None, None
     card_row = await session.scalar(
         select(ProjectCard)
-        .where(ProjectCard.workspace_id == workspace_id, ProjectCard.project_id == matched.id)
+        .where(
+            ProjectCard.workspace_id == workspace_id,
+            ProjectCard.project_id == matched.id,
+            ProjectCard.phase == "deep",
+        )
         .order_by(ProjectCard.id.desc())
         .limit(1)
     )
@@ -261,7 +265,7 @@ class EdgeDeepScanJobStore:
         *,
         workspace_id: int,
         session_id: int | None,
-        device_id: int,
+        device_id: int | None,
         repo_alias: str,
         mode: str,
     ) -> dict[str, Any]:
@@ -287,6 +291,29 @@ class EdgeDeepScanJobStore:
             self._events.pop(oldest, None)
         return dict(rec)
 
+    def bind_device(
+        self,
+        job_id: str,
+        *,
+        device_id: int,
+        repo_alias: str | None = None,
+        mode: str | None = None,
+    ) -> None:
+        rec = self._jobs.get(job_id)
+        if rec is None:
+            return
+        rec["device_id"] = device_id
+        if repo_alias:
+            rec["repo_alias"] = repo_alias
+        if mode:
+            rec["mode"] = mode
+
+    def discard_job(self, job_id: str) -> None:
+        ev = self._events.pop(job_id, None)
+        if ev is not None:
+            ev.set()
+        self._jobs.pop(job_id, None)
+
     def get_job(self, job_id: str, *, workspace_id: int | None = None) -> dict[str, Any] | None:
         rec = self._jobs.get(job_id)
         if rec is None:
@@ -297,8 +324,10 @@ class EdgeDeepScanJobStore:
 
     def record_progress(self, job_id: str, device_id: int, progress: Mapping[str, Any]) -> None:
         rec = self._jobs.get(job_id)
-        if rec is None or rec.get("device_id") != device_id:
+        if rec is None or rec.get("device_id") not in (None, device_id):
             return
+        if rec.get("device_id") is None:
+            rec["device_id"] = device_id
         safe = scrub_payload_secrets(dict(progress))
         rec["stage"] = str(safe.get("stage") or rec.get("stage") or "analyzing")
         rec["detail"] = str(safe.get("detail") or rec.get("detail") or "")[:300]
@@ -314,21 +343,24 @@ class EdgeDeepScanJobStore:
         result: Mapping[str, Any],
     ) -> dict[str, Any] | None:
         rec = self._jobs.get(job_id)
-        if rec is None or rec.get("device_id") != device_id:
+        if rec is None or rec.get("device_id") not in (None, device_id):
             return None
+        if rec.get("device_id") is None:
+            rec["device_id"] = device_id
         if rec.get("persisted"):
             return dict(rec)
         safe_result = scrub_payload_secrets(dict(result))
         if status == "completed" and safe_result.get("ok"):
             try:
-                saved = await persist_deep_scan_card(
-                    session,
-                    workspace_id=int(rec["workspace_id"]),
-                    session_id=rec.get("session_id"),
-                    device_id=device_id,
-                    repo_alias=str(rec.get("repo_alias") or ""),
-                    outcome=safe_result,
-                )
+                async with session.begin_nested():
+                    saved = await persist_deep_scan_card(
+                        session,
+                        workspace_id=int(rec["workspace_id"]),
+                        session_id=rec.get("session_id"),
+                        device_id=device_id,
+                        repo_alias=str(rec.get("repo_alias") or ""),
+                        outcome=safe_result,
+                    )
                 if saved.get("ok"):
                     rec.update({"status": "completed", "stage": "completed", "persisted": True, "updated_at": _utc_iso(), **saved})
                 else:

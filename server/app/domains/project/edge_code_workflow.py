@@ -91,6 +91,16 @@ async def edge_deep_scan_wf(session: AsyncSession, ctx: Any, params: Any) -> dic
         else ""
     )
     job_id = f"scan_{uuid4().hex[:14]}"
+    store = get_edge_scan_job_store()
+    # Pre-register BEFORE dispatching RPC so fast completion frames can never race past registration.
+    store.register_job(
+        job_id,
+        workspace_id=ws_id,
+        session_id=getattr(ctx, "session_id", None),
+        device_id=args.device_id,
+        repo_alias=args.repo or "local-repo",
+        mode=args.mode,
+    )
     rpc = await hub.dispatch_rpc(
         workspace_id=ws_id,
         device_id=args.device_id,
@@ -107,16 +117,14 @@ async def edge_deep_scan_wf(session: AsyncSession, ctx: Any, params: Any) -> dic
         timeout_ms=15_000,
     )
     if not rpc.get("ok"):
+        store.discard_job(job_id)
         return rpc
 
     res = rpc.get("result") if isinstance(rpc.get("result"), dict) else {}
     device_id = int(rpc.get("device_id") or 0)
     repo_alias = str(res.get("repo_alias") or args.repo or "local-repo")
-    store = get_edge_scan_job_store()
-    store.register_job(
+    store.bind_device(
         job_id,
-        workspace_id=ws_id,
-        session_id=getattr(ctx, "session_id", None),
         device_id=device_id,
         repo_alias=repo_alias,
         mode=str(res.get("mode") or args.mode),
