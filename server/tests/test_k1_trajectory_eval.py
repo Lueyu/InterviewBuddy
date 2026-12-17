@@ -64,7 +64,7 @@ def test_k4_frozen_v2_cross_industry_dataset_sha256_and_coverage():
 
 
 @pytest.mark.asyncio
-async def test_k1_trajectory_eval_end_to_end_anti_tautology_and_benchmark_alignment(db_session):
+async def test_k1_trajectory_eval_end_to_end_anti_tautology_and_benchmark_alignment(db_session, self_hosted_source_runtime):
     # Fast offline selftest stays strictly in-memory/CI and NEVER overwrites the live K4 JSON receipt.
     report = await run_k1_trajectory_evaluation(db_session, mode="selftest", dataset_version="v1")
 

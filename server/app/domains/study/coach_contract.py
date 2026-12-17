@@ -525,7 +525,7 @@ def apply_device_status_context(turn: dict[str, Any], request_data: dict[str, An
         )
     if not source_allowed:
         turn_directives["device_status_notice"] += (
-            " Cloud mode: NEVER try raw `code_*` tools or fabricate source lines. "
+            " Cloud mode: Never try code_* tools directly or fabricate source lines. "
             "When Edge WSS is ONLINE, use `run_workflow(workflow='edge_code', action='deep_scan', params={'repo': '<目录或别名>', 'mode': 'auto'})` "
             "to dispatch full/incremental local Deep scan (check async progress via `action='scan_status'`), and use "
             "`run_workflow(workflow='edge_code', action='query_evidence', params={'repo': '<目录或别名>', 'question': '...'})` "
