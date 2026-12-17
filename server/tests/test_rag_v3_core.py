@@ -217,7 +217,17 @@ async def test_stage1_parallelizes_bm25_and_embedding_http(monkeypatch: pytest.M
     assert elapsed < 0.21
     assert seen_embed_model == ["Qwen/Qwen3-Embedding-0.6B"]
     assert out["retrieval_confidence"] == "high"
-    assert out["diagnostics"]["rrf_config"]["rerank_pool_limit"] == 12
+    assert out["diagnostics"]["rrf_config"]["rerank_pool_limit"] == 16
+
+    out_scoped = await knowledge_v2.retrieve_knowledge_v2(
+        SimpleNamespace(),
+        workspace_id=1,
+        query="pgvector HNSW",
+        source_kinds=("knowledge_doc",),
+        mode="hybrid_rrf_rerank",
+        include_debug=True,
+    )
+    assert out_scoped["diagnostics"]["rrf_config"]["rerank_pool_limit"] == 12
 
 
 @pytest.mark.asyncio

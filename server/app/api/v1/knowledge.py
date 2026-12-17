@@ -6,7 +6,7 @@ from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, Response, UploadFile
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import or_, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_workspace, require_auth, require_developer_workspace
@@ -139,11 +139,61 @@ async def list_knowledge_documents(
         stmt = stmt.where(KnowledgeDocument.status == status.strip().upper())
 
     rows = (await session.scalars(stmt.limit(200))).all()
+    count_rows = (
+        await session.execute(
+            select(KnowledgeDocument.source_kind, func.count(KnowledgeDocument.id))
+            .where(
+                KnowledgeDocument.workspace_id == ws.id,
+                KnowledgeDocument.status == KnowledgeDocument.STATUS_READY,
+            )
+            .group_by(KnowledgeDocument.source_kind)
+        )
+    ).all()
+    counts_by_kind = {str(sk): int(cnt or 0) for sk, cnt in count_rows}
     return {
         "items": [_serialize_document_row(r, include_debug=include_debug) for r in rows],
+        "indexed_counts_by_kind": {
+            "uploaded_file": counts_by_kind.get("uploaded_file", 0),
+            "library_note": counts_by_kind.get("library_note", 0),
+            "library_question": counts_by_kind.get("library_question", 0),
+            "library_interview_set": counts_by_kind.get("library_interview_set", 0),
+            "project_dossier": counts_by_kind.get("project_dossier", 0),
+            "jd_source": counts_by_kind.get("jd_source", 0),
+        },
         "supported_suffixes": sorted(s for s in KNOWLEDGE_SUFFIXES if s),
         "max_file_bytes": KNOWLEDGE_POLICY.input_bytes,
     }
+
+
+@router.get("/summary")
+async def get_knowledge_index_summary(
+    response: Response,
+    ws: Workspace = Depends(get_workspace),
+    principal: AuthenticatedPrincipal = Depends(require_auth),
+    session: AsyncSession = Depends(get_session),
+) -> dict[str, Any]:
+    _no_store(response)
+    _ = principal
+    count_rows = (
+        await session.execute(
+            select(KnowledgeDocument.source_kind, func.count(KnowledgeDocument.id))
+            .where(
+                KnowledgeDocument.workspace_id == ws.id,
+                KnowledgeDocument.status == KnowledgeDocument.STATUS_READY,
+            )
+            .group_by(KnowledgeDocument.source_kind)
+        )
+    ).all()
+    raw = {str(sk): int(cnt or 0) for sk, cnt in count_rows}
+    by_kind = {
+        "uploaded_file": raw.get("uploaded_file", 0),
+        "library_note": raw.get("library_note", 0),
+        "library_question": raw.get("library_question", 0),
+        "library_interview_set": raw.get("library_interview_set", 0),
+        "project_dossier": raw.get("project_dossier", 0),
+        "jd_source": raw.get("jd_source", 0),
+    }
+    return {"counts_by_kind": by_kind, "total_ready": sum(by_kind.values())}
 
 
 @router.post("/documents", status_code=201)

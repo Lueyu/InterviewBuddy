@@ -12,7 +12,13 @@ from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.rag.knowledge_indexer.chunk_builder import build_small_to_big_chunks
-from app.ai.rag.knowledge_indexer.store import _apply_bm25_corpus_deltas, reindex_knowledge_document
+from app.ai.rag.knowledge_indexer.store import (
+    _apply_bm25_corpus_deltas,
+    _is_usable_vector,
+    _load_existing_chunk_vectors,
+    _pgvector_column_type,
+    reindex_knowledge_document,
+)
 from app.ai.rag.knowledge_indexer.tokenizer import (
     _ACTIVE_BG_TASKS,
     _LEASE_DURATION,
@@ -21,7 +27,7 @@ from app.ai.rag.knowledge_indexer.tokenizer import (
 )
 from app.ai.rag.providers import get_embedding_provider
 from app.db import SessionLocal
-from app.models import KnowledgeDocument, Question, Skill
+from app.models import KnowledgeDocument, Question
 from app.models.study_notes import StudyNote, StudyNoteVersion
 from app.platform.documents.policy import KNOWLEDGE_POLICY
 from app.platform.documents.runner import parse_document_async
@@ -126,8 +132,9 @@ async def upsert_mirrored_markdown_source(
     external_ref_id: str,
     title: str,
     markdown_body: str,
+    parser_meta: dict[str, Any] | None = None,
 ) -> KnowledgeDocument | None:
-    """Idempotently index a `study_note` or `question` into Small-to-Big chunks if content changed."""
+    """Idempotently index a `library_note` or `library_question` into Small-to-Big chunks if content changed."""
     body = (markdown_body or "").strip()
     if not body:
         return None
@@ -167,7 +174,7 @@ async def upsert_mirrored_markdown_source(
             file_size_bytes=len(body.encode("utf-8")),
             raw_sha256=sha,
             parsed_markdown=body,
-            parser_meta={"parser": f"mirror-{source_kind}"},
+            parser_meta={"parser": f"mirror-{source_kind}", **(parser_meta or {})},
             page_count=1,
             status=KnowledgeDocument.STATUS_INDEXING,
             progress_pct=50,
@@ -179,6 +186,8 @@ async def upsert_mirrored_markdown_source(
         existing.raw_sha256 = sha
         existing.parsed_markdown = body
         existing.file_size_bytes = len(body.encode("utf-8"))
+        if parser_meta:
+            existing.parser_meta = {**(existing.parser_meta or {}), **parser_meta}
 
     await reindex_knowledge_document(session, existing)
     return existing
@@ -193,8 +202,8 @@ async def upsert_mirrored_markdown_sources_batch(
     """Batch-index mirrored notes/questions/sets with a SINGLE vectorized embedding pass and consolidated BM25 deltas."""
     if not items:
         return []
+    lookup = existing_map if existing_map is not None else {}
     prepared: list[dict[str, Any]] = []
-    all_chunk_texts: list[str] = []
     for raw in items:
         body = (raw.get("markdown_body") or "").strip()
         if not body:
@@ -205,9 +214,7 @@ async def upsert_mirrored_markdown_sources_batch(
         ext_id = str(raw["external_ref_id"])
         sha = hashlib.sha256(f"{title}\n{body}".encode("utf-8")).hexdigest()
         parents, children = build_small_to_big_chunks(doc_title=title, markdown_text=body)
-        start = len(all_chunk_texts)
-        all_chunk_texts.extend(c.chunk_text for c in children)
-        end = len(all_chunk_texts)
+        existing_doc = lookup.get((ws_id, src_kind, ext_id))
         prepared.append(
             {
                 "workspace_id": ws_id,
@@ -219,28 +226,64 @@ async def upsert_mirrored_markdown_sources_batch(
                 "parser_meta": dict(raw.get("parser_meta") or {}),
                 "parents": parents,
                 "children": children,
-                "vec_slice": (start, end),
+                "existing_doc": existing_doc,
             }
         )
     if not prepared:
         return []
 
+    vec_type_512 = await _pgvector_column_type(session, "search_chunks", "embedding_512")
+    vec_type_1024 = await _pgvector_column_type(session, "search_chunks", "embedding_1024")
+    miss_texts: list[str] = []
+    miss_refs: list[tuple[int, int]] = []
+    item_vecs: list[list[list[float] | None]] = []
+    reuse_counts: list[list[int]] = []
+
     try:
         embedder = get_embedding_provider()
         embed_model = embedder.model_id
-        all_vecs = await embedder.embed_documents(all_chunk_texts) if all_chunk_texts else []
+        target_dim = int(getattr(embedder, "dim", 512) or 512)
+        for p_idx, item in enumerate(prepared):
+            children = item["children"]
+            vecs: list[list[float] | None] = [None] * len(children)
+            reused = 0
+            ed = item["existing_doc"]
+            reusable: dict[tuple[str, str], list[float]] = {}
+            if ed is not None and ed.id is not None and children:
+                reusable = await _load_existing_chunk_vectors(
+                    session,
+                    ed,
+                    src_kind=item["source_kind"],
+                    src_id=item["external_ref_id"],
+                    vec_type_512=vec_type_512,
+                    vec_type_1024=vec_type_1024,
+                )
+            for c_idx, c_spec in enumerate(children):
+                cached_vec = reusable.get((c_spec.content_sha256, embed_model))
+                if _is_usable_vector(cached_vec, expected_dim=target_dim):
+                    vecs[c_idx] = cached_vec
+                    reused += 1
+                else:
+                    miss_refs.append((p_idx, c_idx))
+                    miss_texts.append(c_spec.chunk_text)
+            item_vecs.append(vecs)
+            reuse_counts.append([reused, len(children) - reused])
+        if miss_texts:
+            fresh_vecs = await embedder.embed_documents(miss_texts)
+            for (p_idx, c_idx), vec in zip(miss_refs, fresh_vecs):
+                item_vecs[p_idx][c_idx] = vec
     except Exception as exc:
         log.warning("rag_batch_embed_degraded_to_bm25 (%s)", type(exc).__name__)
         embed_model = "bm25-lexical-fallback"
-        all_vecs = [[0.0] * 512 for _ in all_chunk_texts]
+        item_vecs = [[[0.0] * 512 for _ in item["children"]] for item in prepared]
+        reuse_counts = [[0, 0] for _ in prepared]
 
-    lookup = existing_map if existing_map is not None else {}
     bm25_bucket: dict[str, tuple[list[tuple[int, dict[str, int]]], list[tuple[int, dict[str, int]]]]] = {}
     synced_docs: list[KnowledgeDocument] = []
 
-    for item in prepared:
+    for p_idx, item in enumerate(prepared):
         key = (item["workspace_id"], item["source_kind"], item["external_ref_id"])
-        doc = lookup.get(key)
+        doc = item["existing_doc"] or lookup.get(key)
         if doc is None and existing_map is None:
             ws_pred = (
                 KnowledgeDocument.workspace_id.is_(None)
@@ -280,13 +323,14 @@ async def upsert_mirrored_markdown_sources_batch(
             if item["parser_meta"]:
                 doc.parser_meta = {**(doc.parser_meta or {}), **item["parser_meta"]}
 
-        v_start, v_end = item["vec_slice"]
+        vecs_for_doc = [v if v is not None else [0.0] * 512 for v in item_vecs[p_idx]]
         await reindex_knowledge_document(
             session,
             doc,
             precomputed_chunks=(item["parents"], item["children"]),
-            precomputed_vectors=all_vecs[v_start:v_end],
+            precomputed_vectors=vecs_for_doc,
             precomputed_model_id=embed_model,
+            precomputed_reuse_stats=(reuse_counts[p_idx][0], reuse_counts[p_idx][1]),
             defer_bm25_bucket=bm25_bucket,
         )
         synced_docs.append(doc)
@@ -358,11 +402,13 @@ async def sync_workspace_notes_and_questions(
             .where(StudyNote.workspace_id == workspace_id)
         )
     ).all()
+    from app.ai.rag.asset_mirrors import build_question_mirror
+
     for note, ver in note_rows:
         await upsert_mirrored_markdown_source(
             session,
             workspace_id=workspace_id,
-            source_kind="study_note",
+            source_kind="library_note",
             external_ref_id=str(note.id),
             title=note.title or f"学习笔记 #{note.id}",
             markdown_body=ver.body or "",
@@ -374,17 +420,15 @@ async def sync_workspace_notes_and_questions(
     q_clause = bank_list_question_clause(workspace_id, mine=not include_public)
     questions = (await session.scalars(select(Question).where(q_clause))).all()
     for q in questions:
-        skill_name = q.skill.name if getattr(q, "skill", None) is not None else ""
-        kw_list = q.keywords if isinstance(q.keywords, list) else ([q.keywords] if isinstance(q.keywords, str) else [])
-        kw_txt = " ".join([*(q.tags or []), *kw_list, q.topic or "", q.company or "", skill_name])
-        md_parts = [f"# {q.title}", kw_txt]
+        q_title, q_body, q_meta = build_question_mirror(q)
         await upsert_mirrored_markdown_source(
             session,
             workspace_id=q.workspace_id,
             source_kind="library_question",
             external_ref_id=str(q.id),
-            title=q.title or q.short_code,
-            markdown_body="\n\n".join(p for p in md_parts if p),
+            title=q_title,
+            markdown_body=q_body,
+            parser_meta=q_meta,
         )
         updated += 1
     return updated

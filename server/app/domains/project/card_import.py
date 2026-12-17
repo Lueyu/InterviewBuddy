@@ -255,6 +255,9 @@ async def import_project_card(
     if commit:
         await session.commit()
         await session.refresh(row)
+        from app.ai.rag.asset_mirrors import schedule_workspace_asset_sync
+
+        schedule_workspace_asset_sync(workspace.id)
     else:
         await session.flush()
 
