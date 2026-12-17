@@ -74,6 +74,7 @@ def fuse_maxp_weighted_rrf(
     max_children_per_doc: int,
     top_k_docs: int,
     document_id: int | None = None,
+    max_per_source_kind: int | None = None,
 ) -> list[dict[str, Any]]:
     """Fuse BM25 & Dense candidate lists using weighted MaxP document-rank RRF and build rerank pool."""
     merged: dict[int, dict[str, Any]] = {}
@@ -164,16 +165,21 @@ def fuse_maxp_weighted_rrf(
         else:
             seen_cids: set[int] = set()
             doc_counts: dict[tuple[str, str], int] = {}
+            kind_counts: dict[str, int] = {}
 
-            def _try_pin(cand: dict[str, Any], max_per_doc: int = 1) -> bool:
+            def _try_pin(cand: dict[str, Any], max_per_doc: int = 1, *, enforce_kind_cap: bool = True) -> bool:
                 cid_val = int(cand["row"].id)
                 if cid_val in seen_cids:
                     return False
                 dk = _row_dkey(cand["row"])
                 if doc_counts.get(dk, 0) >= max_per_doc:
                     return False
+                sk = str(cand["row"].source_kind)
+                if enforce_kind_cap and max_per_source_kind is not None and kind_counts.get(sk, 0) >= max_per_source_kind:
+                    return False
                 seen_cids.add(cid_val)
                 doc_counts[dk] = doc_counts.get(dk, 0) + 1
+                kind_counts[sk] = kind_counts.get(sk, 0) + 1
                 fused.append(cand)
                 return True
 
@@ -181,7 +187,7 @@ def fuse_maxp_weighted_rrf(
             bm25_pin_quota = max(2, min(pool_limit - 2, int(round(pool_limit * max(0.35, min(0.65, bm25_weight))))))
             dense_pin_quota = max(2, min(pool_limit - bm25_pin_quota, int(round(pool_limit * max(0.25, dense_weight)))))
 
-            # 1. Always take top-4 consensus RRF leaders first
+            # 1. Always take top-4 consensus RRF leaders first (respecting per-kind soft cap)
             for cand in ordered_all:
                 if len(fused) >= min(4, pool_limit):
                     break
@@ -202,11 +208,18 @@ def fuse_maxp_weighted_rrf(
                 if _try_pin(merged[int(it["row"].id)], max_per_doc=1):
                     dense_pinned += 1
 
-            # 3. Fill remaining distinct documents by weighted RRF score
+            # 3. Fill remaining distinct documents by weighted RRF score (with soft per-kind cap)
             for cand in ordered_all:
                 if len(fused) >= pool_limit:
                     break
                 _try_pin(cand, max_per_doc=1)
+
+            # 3b. Soft-cap release: if other source_kinds lacked enough hits, backfill distinct docs without kind cap
+            if max_per_source_kind is not None and len(fused) < pool_limit:
+                for cand in ordered_all:
+                    if len(fused) >= pool_limit:
+                        break
+                    _try_pin(cand, max_per_doc=1, enforce_kind_cap=False)
 
             # 4. Fill any leftover slots with complementary 2nd child chunks
             for cand in ordered_all:
@@ -215,7 +228,7 @@ def fuse_maxp_weighted_rrf(
                 sk = str(cand["row"].source_kind)
                 if sk in {"library_question", "library_interview_set"}:
                     continue
-                _try_pin(cand, max_per_doc=max_children_per_doc)
+                _try_pin(cand, max_per_doc=max_children_per_doc, enforce_kind_cap=False)
 
             fused.sort(key=lambda x: (x["rrf_score"], x["bm25_score"], x["dense_sim"]), reverse=True)
     else:

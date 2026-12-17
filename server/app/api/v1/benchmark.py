@@ -1,5 +1,7 @@
 """岗位对标 API: 种子标准 / JD 导入与对标版本生成。"""
 
+from typing import Literal
+
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
@@ -8,7 +10,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.platform.i18n.core import message as localized_message
 from app.api.deps import get_workspace
 from app.db import get_session
-from app.models import JdSource, JobStandard, MemoryItem, Project, Skill, Workspace
+from app.ai.rag.asset_mirrors import (
+    JD_STATE_ARCHIVED,
+    JD_STATE_SHORTLISTED,
+    get_jd_collection_state,
+    schedule_workspace_asset_sync,
+    set_jd_collection_state,
+)
+from app.models import JdSource, JobStandard, KnowledgeDocument, MemoryItem, Project, Skill, Workspace
 from app.domains.bank.benchmark_jd import build_targets, parse_jd
 from app.domains.assessment.competency import recompute_skill_states
 from app.domains.bank.taxonomy import ensure_workspace_skills, seniority_label, sync_workspace_skills_from_profile
@@ -54,11 +63,12 @@ async def _resolve_target_jd(
     role_label = (role_override or ws.target_role or "").strip() or "AI Agent 应用开发工程师"
     level_label = (level_override if level_override is not None else (ws.target_level or "")).strip()
 
-    latest = (
+    recent_jds = (
         await session.scalars(
-            select(JdSource).where(JdSource.workspace_id == ws.id).order_by(JdSource.id.desc()).limit(1)
+            select(JdSource).where(JdSource.workspace_id == ws.id).order_by(JdSource.id.desc()).limit(20)
         )
-    ).first()
+    ).all()
+    latest = next((j for j in recent_jds if get_jd_collection_state(j) != JD_STATE_ARCHIVED), None)
     if latest is not None:
         parsed = latest.parsed or parse_jd(latest.raw_text, skills_for_parse)
         return {
@@ -364,10 +374,12 @@ async def import_jd(
         await finish_trace(session, trace, "SUCCESS")
         await emit_event(session, ws.id, "benchmark_updated", {"jd_id": jd.id, "version": applied.get("version"), "changes": applied.get("changes", [])}, ref_type="jd", ref_id=jd.id)
         await session.commit()
+        schedule_workspace_asset_sync(ws.id)
         return {
             "id": jd.id,
             "title": jd.title,
             "status": jd.status,
+            "collection_state": get_jd_collection_state(jd),
             "parsed": parsed,
             "applied": applied,
         }
@@ -403,9 +415,52 @@ async def list_jds(
                 "role": j.role,
                 "level": j.level,
                 "status": j.status,
+                "collection_state": get_jd_collection_state(j),
                 "created_at": j.created_at.isoformat() if j.created_at else None,
                 "skill_hits": (j.parsed or {}).get("skill_hits", []),
             }
             for j in rows
         ],
+    }
+
+
+class JdCollectionStateIn(BaseModel):
+    collection_state: Literal["SHORTLISTED", "ARCHIVED"]
+
+
+@router.patch("/benchmark/jds/{jd_id}")
+async def update_jd_collection_state(
+    jd_id: int,
+    body: JdCollectionStateIn,
+    ws: Workspace = Depends(get_workspace),
+    session: AsyncSession = Depends(get_session),
+):
+    jd = await session.scalar(
+        select(JdSource).where(JdSource.id == jd_id, JdSource.workspace_id == ws.id)
+    )
+    if jd is None:
+        raise HTTPException(status_code=404, detail="未找到该 JD 记录。")
+    new_state = set_jd_collection_state(jd, body.collection_state)
+    if new_state == JD_STATE_ARCHIVED:
+        from app.ai.rag.knowledge_indexer import delete_knowledge_document_index
+
+        stale_docs = (
+            await session.scalars(
+                select(KnowledgeDocument).where(
+                    KnowledgeDocument.workspace_id == ws.id,
+                    KnowledgeDocument.source_kind == "jd_source",
+                    KnowledgeDocument.external_ref_id == str(jd.id),
+                )
+            )
+        ).all()
+        for stale in stale_docs:
+            await delete_knowledge_document_index(session, stale)
+    await session.commit()
+    if new_state == JD_STATE_SHORTLISTED:
+        schedule_workspace_asset_sync(ws.id)
+    return {
+        "id": jd.id,
+        "title": jd.title,
+        "status": jd.status,
+        "collection_state": new_state,
     }

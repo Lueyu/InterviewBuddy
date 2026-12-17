@@ -212,6 +212,9 @@ async def create_project(
     await session.flush()
     run = None
     await session.commit()
+    from app.ai.rag.asset_mirrors import schedule_workspace_asset_sync
+
+    schedule_workspace_asset_sync(ws.id)
     return {**_project_view(p), 'run_id':run.id if run else None, 'run_status':run.status if run else None}
 
 
@@ -245,6 +248,9 @@ async def update_project_profile(
     await session.flush()
     result = _project_view(p)
     await session.commit()
+    from app.ai.rag.asset_mirrors import schedule_workspace_asset_sync
+
+    schedule_workspace_asset_sync(ws.id)
     return result
 
 

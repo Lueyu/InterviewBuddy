@@ -1235,6 +1235,9 @@ async def update_question(
         q.generation_meta={**meta,'question_versions':[*meta.get('question_versions',[]),previous]}
         q.rubric={**(q.rubric or {}),'review_required':True,'review_reason':'题意、层级或能力映射已变更，需要重新生成或复核评分标准'}
     await session.commit()
+    from app.ai.rag.asset_mirrors import schedule_workspace_asset_sync
+
+    schedule_workspace_asset_sync(ws.id)
     return {"id": q.id, "short_code": q.short_code, "title": q.title, "topic": q.topic,
             "skill_id": q.skill_id, "difficulty": q.difficulty, "company": q.company,
             "role": q.role, "level": q.level, "tags": q.tags,

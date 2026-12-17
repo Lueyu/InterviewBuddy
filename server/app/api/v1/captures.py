@@ -438,6 +438,10 @@ async def commit_capture_preview(
 
     await session.commit()
     _STAGED_CAPTURES.pop((ws.id, cap_id), None)
+    if body.target_kind in ("jd", "project"):
+        from app.ai.rag.asset_mirrors import schedule_workspace_asset_sync
+
+        schedule_workspace_asset_sync(ws.id)
     return {
         "ok": True,
         "status": "committed",

@@ -239,6 +239,9 @@ async def upsert_scanned_project_and_memories(
         })
     if commit:
         await session.commit()
+        from app.ai.rag.asset_mirrors import schedule_workspace_asset_sync
+
+        schedule_workspace_asset_sync(workspace_id)
     return p, memories_updated
 
 
@@ -273,5 +276,19 @@ async def archive_project(session: AsyncSession, workspace_id: int, project_id: 
             step.status = "CANCELLED"
             step.fencing_token += 1
             step.lease_owner = step.lease_expires_at = None
+    from app.ai.rag.knowledge_indexer import delete_knowledge_document_index
+    from app.models import KnowledgeDocument
+
+    stale_dossiers = (
+        await session.scalars(
+            select(KnowledgeDocument).where(
+                KnowledgeDocument.workspace_id == workspace_id,
+                KnowledgeDocument.source_kind == "project_dossier",
+                KnowledgeDocument.external_ref_id == str(project_id),
+            )
+        )
+    ).all()
+    for stale_doc in stale_dossiers:
+        await delete_knowledge_document_index(session, stale_doc)
     await session.flush()
     return True
