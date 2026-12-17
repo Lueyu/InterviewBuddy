@@ -31,6 +31,7 @@ from app.ai.harness.loop.budget_guard import (
     source_read_scope,
     sync_ctx_after_step,
 )
+from app.ai.harness.loop.react_batch import can_parallelize_round, execute_parallel_readonly_round, fold_parallel_round_results
 from app.ai.harness.loop.trajectory import TrajectoryCapture, build_tool_observation_entry
 from app.ai.harness.loop.react_helpers import (
     _BUDGET_EXHAUSTED_GUIDANCE, _READ_ONLY_REPEAT_CAPPED_TOOLS, _VISUAL_FOLLOWUP_GUIDANCE,
@@ -60,6 +61,7 @@ async def run_bounded_react_loop(
     wall_deadline: float | None = None,
     cancel_check: CancelCheck | None = None,
     on_step: Callable[[ReActStepRecord], None] | None = None,
+    on_tool_start: Callable[[int, str, str, Any], None] | None = None,
     trajectory_capture: TrajectoryCapture | None = None,
     step_index_offset: int = 0,
     tool_executor: Callable[..., Awaitable[tuple[dict[str, Any], ReActStepRecord, dict[str, Any] | None]]] | None = None,
@@ -164,7 +166,38 @@ async def run_bounded_react_loop(
                for tc in current_result.tool_calls):
             recent_reads.clear()
         read_chars_left = PER_TOOL_OUTPUT_BUDGET.max_chars
-        for tc in current_result.tool_calls:
+        if can_parallelize_round(current_result.tool_calls, registry):
+            p_res = await execute_parallel_readonly_round(
+                tool_calls=current_result.tool_calls, effective_tool_executor=effective_tool_executor,
+                session_factory=session_factory, ctx=ctx, rounds_used=rounds_used, registry=registry,
+                budget=budget, wall_deadline=wall_deadline, cancel_check=cancel_check,
+                seen_tool_signatures=seen_tool_signatures,
+                non_visual_tool_calls_executed=non_visual_tool_calls_executed,
+                tool_name_counts=tool_name_counts, readonly_violation_seen=readonly_violation_seen,
+                denied_sources=denied_sources, total_tokens=total_tokens,
+                on_tool_start=on_tool_start, on_step=on_step,
+            )
+            tool_calls_executed += p_res["tool_calls_delta"]
+            non_visual_tool_calls_executed += p_res["non_visual_delta"]
+            total_tokens += p_res["tokens_delta"]
+            round_new_info_count += p_res["round_new_info_count"]
+            budget_hit_mid_round = budget_hit_mid_round or p_res["budget_hit_mid_round"]
+            round_repeat_cap_hit = round_repeat_cap_hit or p_res["round_repeat_cap_hit"]
+            abort_reason = p_res["abort_reason"] or abort_reason
+            stop_reason = p_res["stop_reason"] or stop_reason
+            ctx, read_chars_left, readonly_violation_seen, p_imp = fold_parallel_round_results(
+                tool_calls=current_result.tool_calls, p_res=p_res, rounds_used=rounds_used, ctx=ctx,
+                masker=masker, working_messages=working_messages, read_chars_left=read_chars_left,
+                tool_wire_msgs=tool_wire_msgs, steps=steps, step_observations=step_observations,
+                recent_reads=recent_reads, proposal_blocks=proposal_blocks, memory_events=memory_events,
+                config_cards=config_cards, client_effects=client_effects, visual_blocks=visual_blocks, on_step=on_step,
+            )
+            if p_imp is not None:
+                project_import_payload = p_imp
+            iter_calls = ()
+        else:
+            iter_calls = current_result.tool_calls
+        for tc in iter_calls:
             if abort_reason is not None:
                 append_unexecuted_gate_observation(
                     reason=abort_reason, tool_wire_msgs=tool_wire_msgs, steps=steps,
@@ -187,54 +220,27 @@ async def run_bounded_react_loop(
                 if v_key in seen_visual_keys:
                     tool_calls_executed += 1
                     _append_synthetic_observation(
-                        tool_wire_msgs=tool_wire_msgs,
-                        steps=steps,
-                        step_observations=step_observations,
-                        round_no=rounds_used,
-                        tc_id=tc.id,
-                        tc_name=tc.name,
-                        side_effect_level="UI_RENDER",
-                        step_status="rendered",
-                        obs_status="duplicate_skipped",
-                        payload={
-                            "status": "duplicate_skipped",
-                            "tool": tc.name,
-                            "message": "Visual block already rendered; deliver prose explanation directly.",
-                        },
-                        on_step=on_step,
+                        tool_wire_msgs=tool_wire_msgs, steps=steps, step_observations=step_observations,
+                        round_no=rounds_used, tc_id=tc.id, tc_name=tc.name, side_effect_level="UI_RENDER",
+                        step_status="rendered", obs_status="duplicate_skipped", on_step=on_step,
+                        payload={"status": "duplicate_skipped", "tool": tc.name, "message": "Visual block already rendered; deliver prose explanation directly."},
                     )
                     continue
                 if visual_schema_errors_by_tool.get(tc.name, 0) > budget.max_visual_schema_retries:
                     round_visual_exhausted = True
                     visual_warnings.append(f"visual_schema_retry_exhausted:{tc.name}")
                     _append_synthetic_observation(
-                        tool_wire_msgs=tool_wire_msgs,
-                        steps=steps,
-                        step_observations=step_observations,
-                        round_no=rounds_used,
-                        tc_id=tc.id,
-                        tc_name=tc.name,
-                        side_effect_level="UI_RENDER",
-                        step_status="error",
-                        obs_status="error",
-                        error_code="visual_schema_retry_exhausted",
-                        payload={
-                            "status": "rejected",
-                            "error_code": "visual_schema_retry_exhausted",
-                            "tool": tc.name,
-                            "recovery_hint": "Visual schema retry limit reached; deliver prose explanation directly without calling this visual tool again.",
-                        },
-                        on_step=on_step,
+                        tool_wire_msgs=tool_wire_msgs, steps=steps, step_observations=step_observations,
+                        round_no=rounds_used, tc_id=tc.id, tc_name=tc.name, side_effect_level="UI_RENDER",
+                        step_status="error", obs_status="error", error_code="visual_schema_retry_exhausted", on_step=on_step,
+                        payload={"status": "rejected", "error_code": "visual_schema_retry_exhausted", "tool": tc.name,
+                                 "recovery_hint": "Visual schema retry limit reached; deliver prose explanation directly without calling this visual tool again."},
                     )
                     continue
                 if allow_visual_tools and (tc.name == "render_visual" or visual_validator is not None) and len(visual_blocks) < max_visual_blocks:
                     tool_calls_executed += 1
                     block, warn = execute_visual_render_call(
-                        tc.name,
-                        tc.arguments,
-                        sources=list(sources),
-                        position=len(visual_blocks),
-                        fallback_validator=visual_validator,
+                        tc.name, tc.arguments, sources=list(sources), position=len(visual_blocks), fallback_validator=visual_validator,
                     )
                     if block is not None:
                         round_new_info_count += 1
@@ -245,18 +251,10 @@ async def run_bounded_react_loop(
                             seen_visual_keys.add((str(block.get("type") or tc.name), block_title_key))
                         visual_blocks.append(block)
                         _append_synthetic_observation(
-                            tool_wire_msgs=tool_wire_msgs,
-                            steps=steps,
-                            step_observations=step_observations,
-                            round_no=rounds_used,
-                            tc_id=tc.id,
-                            tc_name=tc.name,
-                            side_effect_level="UI_RENDER",
-                            step_status="rendered",
-                            obs_status="rendered",
-                            elapsed_ms=0.1,
+                            tool_wire_msgs=tool_wire_msgs, steps=steps, step_observations=step_observations,
+                            round_no=rounds_used, tc_id=tc.id, tc_name=tc.name, side_effect_level="UI_RENDER",
+                            step_status="rendered", obs_status="rendered", elapsed_ms=0.1, on_step=on_step,
                             payload={"status": "rendered", "card_id": block["id"], "type": block["type"]},
-                            on_step=on_step,
                         )
                     else:
                         visual_schema_errors_by_tool[tc.name] = visual_schema_errors_by_tool.get(tc.name, 0) + 1
@@ -270,38 +268,18 @@ async def run_bounded_react_loop(
                             round_visual_exhausted = True
                             err_code = "visual_schema_retry_exhausted"
                             visual_warnings.append(f"visual_schema_retry_exhausted:{tc.name}")
-                            rej_payload = {
-                                "status": "rejected",
-                                "error_code": err_code,
-                                "tool": tc.name,
-                                "recovery_hint": "Visual schema retry limit reached; deliver prose explanation directly without calling this visual tool again.",
-                            }
+                            rej_payload = {"status": "rejected", "error_code": err_code, "tool": tc.name,
+                                           "recovery_hint": "Visual schema retry limit reached; deliver prose explanation directly without calling this visual tool again."}
                         _append_synthetic_observation(
-                            tool_wire_msgs=tool_wire_msgs,
-                            steps=steps,
-                            step_observations=step_observations,
-                            round_no=rounds_used,
-                            tc_id=tc.id,
-                            tc_name=tc.name,
-                            side_effect_level="UI_RENDER",
-                            step_status="error",
-                            obs_status="error",
-                            error_code=err_code,
-                            elapsed_ms=0.1,
-                            payload=rej_payload,
+                            tool_wire_msgs=tool_wire_msgs, steps=steps, step_observations=step_observations,
+                            round_no=rounds_used, tc_id=tc.id, tc_name=tc.name, side_effect_level="UI_RENDER",
+                            step_status="error", obs_status="error", error_code=err_code, elapsed_ms=0.1, payload=rej_payload,
                         )
                 else:
                     _append_synthetic_observation(
-                        tool_wire_msgs=tool_wire_msgs,
-                        steps=steps,
-                        step_observations=step_observations,
-                        round_no=rounds_used,
-                        tc_id=tc.id,
-                        tc_name=tc.name,
-                        side_effect_level="UI_RENDER",
-                        step_status=None,
-                        obs_status="skipped",
-                        payload={"status": "skipped", "reason": "visual_tools_disabled_or_full"},
+                        tool_wire_msgs=tool_wire_msgs, steps=steps, step_observations=step_observations,
+                        round_no=rounds_used, tc_id=tc.id, tc_name=tc.name, side_effect_level="UI_RENDER",
+                        step_status=None, obs_status="skipped", payload={"status": "skipped", "reason": "visual_tools_disabled_or_full"},
                     )
                 continue
 
@@ -350,6 +328,8 @@ async def run_bounded_react_loop(
 
             tokens_before = int(active_tb.used_tokens)
             calls_before = int(active_tb.used_tool_calls)
+            if on_tool_start is not None:
+                on_tool_start(rounds_used, tc.id, tc.name, tc.arguments)
             with tb_cm, sf_cm:
                 wire_msg, step_rec, prop_blk, wall_expired = await execute_guarded_tool_call(
                     effective_tool_executor,

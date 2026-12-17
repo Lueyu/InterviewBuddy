@@ -47,6 +47,8 @@ export interface LibrarySummaryResponse {
 export interface RecentSessionItem {
   id: number;
   title: string;
+  is_generating?: boolean;
+  generating_stage?: string | null;
 }
 
 export interface DashboardHeroPayload {

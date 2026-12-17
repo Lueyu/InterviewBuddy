@@ -227,7 +227,14 @@ async def publish(message_id, attempt, **values):
         saved = row is not None if notify else bool(result.rowcount)
         await session.commit()
     if row is not None:
-        _publish_live(message_id, {**row._mapping, "stage": stage or row.status, "reasoning": None})
+        live_payload = {**row._mapping, "stage": stage or row.status, "reasoning": None}
+        coach_val = values.get("coach")
+        if isinstance(coach_val, dict):
+            if coach_val.get("process_timeline"):
+                live_payload["process_timeline"] = coach_val["process_timeline"]
+            if coach_val.get("process_meta"):
+                live_payload["process_meta"] = coach_val["process_meta"]
+        _publish_live(message_id, live_payload)
     return saved
 
 

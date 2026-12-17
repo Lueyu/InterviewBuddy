@@ -460,18 +460,20 @@ async def test_silent_first_attempt_leaves_time_for_the_alternate_tier(study, mo
     assert reply["trace"]["calls"][0]["error"] == "timeout"
 
 
-def test_default_study_flash_thinking_disabled_preserves_strong_reasoning():
-    """Default Settings disables hidden CoT on flash tier for low TTFT while keeping strong tier untouched."""
+def test_default_study_flash_thinking_enabled_and_explicit_disable_respected():
+    """Default Settings enables transparent thinking on flash tier while honoring explicit disable."""
     from app.config import Settings
     from app.domains.study.routing_policy import profile
 
     fresh = Settings(_env_file=None, study_strong_model="deepseek-v4-pro")
-    assert fresh.study_flash_thinking == "disabled"
+    assert fresh.study_flash_thinking == "enabled"
     base = {"provider": "gateway", "base_url": "https://gateway.invalid/v1", "api_key": "k", "model": "deepseek-v4-flash"}
     flash_cfg = profile(base, "flash", fresh)
     strong_cfg = profile(base, "strong", fresh)
-    assert flash_cfg is not None and flash_cfg.get("thinking") == "disabled"
+    disabled_cfg = profile({**base, "thinking_override": "disabled"}, "flash", fresh)
+    assert flash_cfg is not None and flash_cfg.get("thinking") == "enabled"
     assert strong_cfg is not None and "thinking" not in strong_cfg
+    assert disabled_cfg is not None and disabled_cfg.get("thinking") == "disabled"
 
 
 @pytest.mark.asyncio
@@ -560,8 +562,8 @@ def test_b2_prompt_hygiene_neutral_domain_user_override_and_memory_header():
     base = message("teaching.base", "zh-CN")
     assert "AI Agent 应用开发面试" not in base
     assert "技术与岗位面试或工程实践" in base
-    assert "先澄清再深挖" in base
-    assert "400–800" in base
+    assert "一次性拆透" in base
+    assert "一句话/简短" in base
     assert "canary" in base and "audit_marker" in base
 
     contract = generation_message("study_chat.context_contract", "zh-CN")

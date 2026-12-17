@@ -179,7 +179,7 @@ def profile(base, tier, settings=None):
         if not (isinstance(inherited.get("model"), str) and inherited["model"].strip()):
             return None
         out = dict(inherited)
-        if explicit_thinking:
+        if explicit_thinking in ("disabled", "enabled"):
             out["thinking"] = explicit_thinking
         return out
     if tier == "flash":

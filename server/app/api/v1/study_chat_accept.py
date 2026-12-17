@@ -409,6 +409,12 @@ async def accept_turn_short_tx(
         coach["model_id"] = effective_model_id
     if clean_body_model_id:
         row.context = {**(row.context or {}), "active_model_id": clean_body_model_id}
+    req_thinking = getattr(body, "thinking_mode", None)
+    if req_thinking in ("auto", "enabled", "disabled"):
+        coach["thinking_mode"] = req_thinking
+        cur_rt = dict((row.context or {}).get("llm_runtime") or {})
+        cur_rt["thinking_mode"] = req_thinking
+        row.context = {**(row.context or {}), "llm_runtime": cur_rt}
     cur_import = (row.context or {}).get("interview_import")
     if isinstance(cur_import, dict) and cur_import.get("just_imported"):
         row.context = {**(row.context or {}), "interview_import": {**cur_import, "just_imported": False}}

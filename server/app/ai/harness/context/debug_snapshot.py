@@ -133,22 +133,39 @@ def _extract_memory_items(turn: dict[str, Any], sources: list[dict[str, Any]]) -
 
 
 def _extract_react_steps(trace: dict[str, Any], react_outcome: Any) -> list[dict[str, Any]]:
-    raw_trace = trace.get("react_loop") if isinstance(trace.get("react_loop"), dict) else {}
+    raw_trace = trace.get("agent_react") if isinstance(trace.get("agent_react"), dict) else {}
+    if not raw_trace and isinstance(trace.get("react_loop"), dict):
+        raw_trace = trace["react_loop"]
     raw_steps = raw_trace.get("steps") if isinstance(raw_trace.get("steps"), list) else []
     if not raw_steps and react_outcome is not None:
         raw_steps = getattr(react_outcome, "steps", None) or []
-    return [
-        {
-            "step": int(st.get("step") or idx + 1),
-            "tool_name": str(st.get("tool") or st.get("tool_name") or st.get("name") or "tool"),
-            "status": str(st.get("status") or ("ok" if st.get("ok", True) else "error")),
-            "duration_ms": st.get("duration_ms"),
-            "args_preview": redact_prompt_debug_text(str(st.get("args_preview") or st.get("arguments") or ""))[:220],
-            "result_preview": redact_prompt_debug_text(str(st.get("result_preview") or st.get("summary") or ""))[:260],
-        }
-        for idx, st in enumerate(raw_steps[:16])
-        if isinstance(st, dict)
-    ]
+    out: list[dict[str, Any]] = []
+    for idx, st in enumerate(raw_steps[:16]):
+        if isinstance(st, dict):
+            tool_name = str(st.get("tool") or st.get("tool_name") or st.get("name") or "tool")
+            status = str(st.get("status") or ("ok" if st.get("ok", True) else "error"))
+            dur = st.get("duration_ms") if st.get("duration_ms") is not None else st.get("elapsed_ms")
+            args_p = st.get("args_preview") or st.get("arguments_preview") or st.get("arguments") or ""
+            res_p = st.get("result_preview") or st.get("summary") or st.get("error_code") or ""
+            step_no = int(st.get("step") or st.get("round") or idx + 1)
+        elif hasattr(st, "tool_name"):
+            tool_name = str(getattr(st, "tool_name", "tool") or "tool")
+            status = str(getattr(st, "status", "ok") or "ok")
+            dur = getattr(st, "elapsed_ms", None)
+            args_p = getattr(st, "arguments_preview", "") or ""
+            res_p = getattr(st, "result_preview", "") or getattr(st, "error_code", "") or ""
+            step_no = int(getattr(st, "round_no", idx + 1) or idx + 1)
+        else:
+            continue
+        out.append({
+            "step": step_no,
+            "tool_name": tool_name,
+            "status": status,
+            "duration_ms": dur,
+            "args_preview": redact_prompt_debug_text(str(args_p))[:220],
+            "result_preview": redact_prompt_debug_text(str(res_p))[:260],
+        })
+    return out
 
 
 def _enforce_byte_cap(payload: dict[str, Any], max_bytes: int = MAX_PROMPT_DEBUG_BYTES) -> dict[str, Any]:

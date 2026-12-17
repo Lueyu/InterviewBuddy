@@ -1,6 +1,7 @@
 """ORM-free turn orchestration loop with explicit termination classification."""
 from __future__ import annotations
 
+import inspect
 import logging
 import re
 import time
@@ -16,6 +17,7 @@ from app.ai.harness.context import (
     resolve_turn_tool_gating,
 )
 from app.ai.harness.context import messages_tokens as default_messages_tokens
+from app.ai.harness.loop.process_timeline import ProcessTimelineCollector
 from app.ai.harness.loop.react_executor import execute_react_turn
 from app.ai.harness.loop.stream_runner import DEFAULT_LIVE_PUSH_SECONDS, record_call_telemetry, run_stream_attempt
 from app.ai.harness.loop.termination import (
@@ -100,10 +102,19 @@ async def run_turn(
     base = await ports.resolve_llm_config(turn, deadline)
     rt_prefs = await _resolve_runtime_prefs_compat(ports, turn, settings)
     budget = max(0, min(int(rt_prefs.get("effective_max_output_tokens") or settings.study_output_budget), 64000))
-    if rt_prefs.get("thinking_mode") in ("enabled", "disabled"):
-        base = {**base, "thinking_override": rt_prefs["thinking_mode"]}
-    if rt_prefs.get("override_active"):
-        trace["llm_runtime"] = {k: rt_prefs.get(k) for k in ("thinking_mode", "output_budget_preset", "effective_max_output_tokens")}
+    coach_thinking = (turn.get("coach") or {}).get("thinking_mode") if isinstance(turn.get("coach"), dict) else None
+    effective_thinking = (
+        coach_thinking if coach_thinking in ("enabled", "disabled")
+        else (rt_prefs.get("thinking_mode") if rt_prefs.get("thinking_mode") in ("enabled", "disabled") else None)
+    )
+    if effective_thinking in ("enabled", "disabled"):
+        base = {**base, "thinking_override": effective_thinking}
+    if rt_prefs.get("override_active") or coach_thinking in ("enabled", "disabled"):
+        trace["llm_runtime"] = {
+            "thinking_mode": effective_thinking or rt_prefs.get("thinking_mode"),
+            "output_budget_preset": rt_prefs.get("output_budget_preset"),
+            "effective_max_output_tokens": rt_prefs.get("effective_max_output_tokens"),
+        }
 
     mode, intent, artifact = turn["mode"], turn["intent"], turn["artifact"]
     question, sources, prior, coach = turn["question"], turn["sources"], turn["prior"], turn["coach"]
@@ -183,10 +194,23 @@ async def run_turn(
     stream_attempt_fn = hooks.run_stream_attempt_fn or run_stream_attempt
     react_turn_fn = hooks.execute_react_turn_fn or execute_react_turn
 
+    def _supports_kw(fn: Any, kw: str) -> bool:
+        try:
+            sig = inspect.signature(fn)
+            return kw in sig.parameters or any(p.kind == inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values())
+        except Exception:
+            return False
+
+    stream_accepts_timeline = _supports_kw(stream_attempt_fn, "timeline")
+    react_accepts_timeline = _supports_kw(react_turn_fn, "timeline")
+
     try:
         for index in range(max_calls):
             if deadline - time.monotonic() <= 0:
                 raise TimeoutError
+            timeline = ProcessTimelineCollector()
+            stream_tl_kw = {"timeline": timeline, "timeline_round": 0} if stream_accepts_timeline else {}
+            react_tl_kw = {"timeline": timeline} if react_accepts_timeline else {}
             cfg = selected.config
             model = str(cfg["model"])[:200]
             missing = sorted(intent.specialties - selected.capabilities)
@@ -211,6 +235,7 @@ async def run_turn(
                 turn=turn, artifact=artifact, message_id=message_id, attempt=attempt, trace=trace, save=save,
                 ports=ports, tools=call_tools, tool_choice="auto" if call_tools else None,
                 outer_deadline=deadline, live_push_interval_seconds=hooks.live_push_interval_seconds,
+                **stream_tl_kw,
             )
             record_call_telemetry(trace, call, result)
 
@@ -238,6 +263,7 @@ async def run_turn(
                         min(float(settings.study_first_content_timeout_seconds), remaining_fb),
                         turn=turn, artifact=artifact, message_id=message_id, attempt=attempt, trace=trace, save=save,
                         ports=ports, outer_deadline=deadline, live_push_interval_seconds=hooks.live_push_interval_seconds,
+                        **stream_tl_kw,
                     )
                     record_call_telemetry(trace, call, result)
 
@@ -277,6 +303,7 @@ async def run_turn(
                         turn=turn, artifact=artifact, message_id=message_id, attempt=attempt, trace=trace, save=save,
                         ports=ports, tools=call_tools, tool_choice="auto" if call_tools else None,
                         outer_deadline=deadline, live_push_interval_seconds=hooks.live_push_interval_seconds,
+                        **stream_tl_kw,
                     )
                     record_call_telemetry(trace, call, result)
 
@@ -302,6 +329,7 @@ async def run_turn(
                         budget_ref=budget_ref, ports=ports, trajectory_capture=trajectory_capture,
                         messages_tokens_fn=hooks.messages_tokens_fn,
                         live_push_interval_seconds=hooks.live_push_interval_seconds,
+                        **react_tl_kw,
                     )
                     budget = budget_ref[0]
                 if tool_warnings:
@@ -382,6 +410,10 @@ async def run_turn(
                         result=result, has_proposals=bool(proposal_blocks),
                         react_stop_reason=getattr(react_outcome, "stop_reason", None), react_failed=False, meta=meta,
                     )
+                    tl_items = timeline.snapshot()
+                    if tl_items:
+                        coach["process_timeline"] = tl_items
+                        coach["process_meta"] = timeline.summary_meta()
                     trace["stop_reason"] = stop_reason.value
                     await save("completed", status="completed", content=final_content, error=None, expires_at=None)
                     if has_auto_retake and hooks.record_auto_retake_fn is not None:
@@ -428,6 +460,10 @@ async def run_turn(
                 first_visible_emitted=streamed_answer, react_stop_reason=getattr(react_outcome, "stop_reason", None),
                 react_failed=react_outcome is not None, meta=meta,
             )
+            tl_items = timeline.snapshot()
+            if tl_items:
+                coach["process_timeline"] = tl_items
+                coach["process_meta"] = timeline.summary_meta()
             trace["stop_reason"] = stop_reason.value
             await save("failed", status="failed", content=fail_content, error=err_obj["message"], expires_at=None)
             return stop_reason

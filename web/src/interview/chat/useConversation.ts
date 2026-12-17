@@ -4,6 +4,8 @@ import {
   normalizeError,
   readMessageStream,
   type MessageStreamEvent,
+  type ProcessMeta,
+  type ProcessTimelineItem,
   type StructuredError,
 } from "../../api/client";
 import { getActiveQueryClient, useOptionalQueryClient } from "../../query/client";
@@ -22,6 +24,19 @@ export const sessionPath = (id: number) => sessionsPath + "/" + id;
 
 export function notifyHistory() {
   window.dispatchEvent(new Event(changeEvent));
+}
+
+export const sessionActivityEvent = "study-session-activity";
+
+export interface SessionActivityDetail {
+  sessionId: number;
+  generating: boolean;
+  stage?: string | null;
+}
+
+export function notifySessionActivity(detail: SessionActivityDetail) {
+  if (typeof window === "undefined" || typeof window.dispatchEvent !== "function") return;
+  window.dispatchEvent(new CustomEvent<SessionActivityDetail>(sessionActivityEvent, { detail }));
 }
 
 const archiveEvent = "study-history-archived";
@@ -48,13 +63,25 @@ interface StreamTelemetry {
   lastStageAt: number;
   totalMs: number;
   steps: MessageTraceStep[];
-  toolSteps: Array<{ tool: string; status: string; duration_ms?: number }>;
+  toolSteps: Array<{
+    tool: string;
+    status: string;
+    round?: number;
+    elapsed_ms?: number | null;
+    duration_ms?: number | null;
+    args_summary?: string;
+    result_summary?: string;
+  }>;
+  processTimeline: ProcessTimelineItem[];
+  processMeta: ProcessMeta | null;
 }
 
 interface CachedMessageTrace {
   attempt: number;
   model?: string | null;
   trace: MessageTrace;
+  processTimeline?: ProcessTimelineItem[];
+  processMeta?: ProcessMeta | null;
 }
 
 export function useConversation(sessionId?: number) {
@@ -178,13 +205,21 @@ export function useConversation(sessionId?: number) {
   const messageId = generating?.id;
   const attempt = generating?.attempt;
 
-  // Clean up active stream tracking when generation finishes
+  // Clean up active stream tracking & sync sidebar working indicator when generation starts/ends
   useEffect(() => {
     if (!messageId) {
       trackerRef.current = undefined;
       setStream(undefined);
     }
-  }, [messageId]);
+    if (sessionId) {
+      notifySessionActivity({
+        sessionId,
+        generating: Boolean(messageId),
+        stage: generating?.trace?.stage ?? null,
+      });
+      notifyHistory();
+    }
+  }, [sessionId, messageId]);
 
   useEffect(() => {
     if (!sessionId || !messageId) return;
@@ -279,7 +314,16 @@ export function useConversation(sessionId?: number) {
       const totalMs = Math.max(0, now - startedAt);
       const nextModel = event.model ?? prev?.model ?? null;
       const nextReasoning = event.reasoning ?? prev?.reasoning ?? null;
-      const nextToolSteps = event.tool_steps ?? prev?.toolSteps ?? [];
+      const nextToolSteps = event.tool_steps
+        ? event.tool_steps.map((st) => ({
+            ...st,
+            duration_ms: st.duration_ms ?? st.elapsed_ms ?? undefined,
+          }))
+        : prev?.toolSteps ?? [];
+      const nextProcessTimeline = Array.isArray(event.process_timeline)
+        ? event.process_timeline
+        : prev?.processTimeline ?? [];
+      const nextProcessMeta = event.process_meta ?? prev?.processMeta ?? null;
       const nextAttempt = attempt ?? 1;
       const nextSnapshot: StreamTelemetry = {
         id: messageId,
@@ -296,6 +340,8 @@ export function useConversation(sessionId?: number) {
         totalMs,
         steps,
         toolSteps: nextToolSteps,
+        processTimeline: nextProcessTimeline,
+        processMeta: nextProcessMeta,
       };
       trackerRef.current = nextSnapshot;
 
@@ -303,18 +349,30 @@ export function useConversation(sessionId?: number) {
         window.dispatchEvent(new Event("interview-context-changed"));
       }
 
-      if (event.status !== "generating") {
+      if (event.status === "generating") {
+        notifySessionActivity({
+          sessionId,
+          generating: true,
+          stage: nextSnapshot.stage,
+        });
+      } else {
         terminalReceived = true;
         clearPendingTimer();
+        notifySessionActivity({ sessionId, generating: false, stage: null });
+        notifyHistory();
         completedTracesRef.current.set(messageId, {
           attempt: nextAttempt,
           model: nextModel,
+          processTimeline: nextProcessTimeline.length ? nextProcessTimeline : undefined,
+          processMeta: nextProcessMeta,
           trace: {
             stage: nextSnapshot.stage ?? undefined,
             model: nextModel ?? undefined,
             reasoning: nextReasoning ?? undefined,
             totalMs,
             steps,
+            process_timeline: nextProcessTimeline.length ? nextProcessTimeline : undefined,
+            process_meta: nextProcessMeta ?? undefined,
           },
         });
         if (completedTracesRef.current.size > 20) {
@@ -345,6 +403,10 @@ export function useConversation(sessionId?: number) {
         stream?.id === message.id &&
         stream.attempt === message.attempt
       ) {
+        const mergedTimeline = stream.processTimeline.length
+          ? stream.processTimeline
+          : message.process_timeline ?? message.trace?.process_timeline;
+        const mergedMeta = stream.processMeta ?? message.process_meta ?? message.trace?.process_meta ?? null;
         const mergedTrace: MessageTrace = {
           ...(message.trace ?? {}),
           stage: stream.stage ?? message.trace?.stage,
@@ -353,6 +415,8 @@ export function useConversation(sessionId?: number) {
           totalMs: stream.totalMs,
           steps: stream.steps.length ? stream.steps : message.trace?.steps,
           live_tool_steps: stream.toolSteps.length ? stream.toolSteps : message.trace?.live_tool_steps,
+          process_timeline: mergedTimeline ?? undefined,
+          process_meta: mergedMeta,
         };
         return {
           ...message,
@@ -360,6 +424,8 @@ export function useConversation(sessionId?: number) {
           error: stream.error,
           error_detail: stream.errorDetail ?? message.error_detail,
           model: stream.model ?? message.model,
+          process_timeline: mergedTimeline ?? null,
+          process_meta: mergedMeta,
           trace: mergedTrace,
         };
       }
@@ -371,9 +437,15 @@ export function useConversation(sessionId?: number) {
         message.status !== "generating" &&
         cached.attempt === message.attempt
       ) {
+        const persistedTimeline = message.process_timeline?.length
+          ? message.process_timeline
+          : cached.processTimeline ?? null;
+        const persistedMeta = message.process_meta ?? cached.processMeta ?? null;
         return {
           ...message,
           model: message.model ?? cached.model,
+          process_timeline: persistedTimeline,
+          process_meta: persistedMeta,
           trace: message.trace
             ? {
                 ...cached.trace,
