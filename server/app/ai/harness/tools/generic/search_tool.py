@@ -141,6 +141,7 @@ async def search_knowledge_tool(
             source_kinds=bank_kinds,
             limit=max(1, args.top_k - len(hits)) if args.scope == "all" else args.top_k,
             offset=0,
+            include_public=False,
         )
         seen_ids = {(h.get("kind"), str(h.get("source_id") or h.get("document_id") or "")) for h in hits}
         for bitem in bank_res.get("items") or []:

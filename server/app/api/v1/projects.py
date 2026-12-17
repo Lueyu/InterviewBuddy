@@ -265,6 +265,9 @@ async def delete_project(
     if not await archive_project(session, ws.id, project_id):
         raise HTTPException(status_code=404, detail="项目不存在或已归档。")
     await session.commit()
+    from app.ai.rag.asset_mirrors import mark_workspace_asset_sync_dirty
+
+    mark_workspace_asset_sync_dirty(ws.id)
     return {"deleted": True, "id": project_id}
 
 

@@ -53,6 +53,10 @@ async def _workspace_sync_fingerprint(
                             + "|"
                             + func.coalesce(Question.topic, "")
                             + "|"
+                            + func.coalesce(Question.company, "")
+                            + "|"
+                            + func.coalesce(cast(Question.tags, String), "")
+                            + "|"
                             + func.coalesce(cast(Question.rubric, String), "")
                         )
                     ),

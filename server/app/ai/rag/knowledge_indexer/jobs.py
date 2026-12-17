@@ -27,7 +27,7 @@ from app.ai.rag.knowledge_indexer.tokenizer import (
 )
 from app.ai.rag.providers import get_embedding_provider
 from app.db import SessionLocal
-from app.models import KnowledgeDocument, Question, Skill
+from app.models import KnowledgeDocument, Question
 from app.models.study_notes import StudyNote, StudyNoteVersion
 from app.platform.documents.policy import KNOWLEDGE_POLICY
 from app.platform.documents.runner import parse_document_async

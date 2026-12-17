@@ -8,6 +8,7 @@ import re
 from typing import Any
 
 from app.models import JdSource, Project, ProjectCard, ProjectResumeDraft, Question
+from app.platform.security.chat_secret_guard import scrub_chat_secrets
 
 logger = logging.getLogger(__name__)
 
@@ -30,8 +31,9 @@ _SECRET_PATTERNS: tuple[re.Pattern[str], ...] = (
     re.compile(r"(?i)\b(?:api[_-]?key|access[_-]?token|secret[_-]?key|password)\s*[:=]\s*['\"]?[^\s'\",;]{8,}"),
 )
 _LOCAL_ABS_PATH_RE = re.compile(
-    r"(?:[A-Za-z]:\\[^\s\"'`<>|]+|/(?:Users|home|root|var|etc|opt)/[^\s\"'`<>|]+)"
+    r"(?:[A-Za-z]:[/\\][^\s\"'`<>|]+|/(?:Users|home|root|var|etc|opt)/[^\s\"'`<>|]+)"
 )
+_STACK_SPLIT_RE = re.compile(r"[,，、;/|]+")
 _DISALLOWED_CARD_KEYS = frozenset(
     {
         "raw_code",
@@ -56,6 +58,7 @@ def sanitize_dossier_text(text: str, *, max_chars: int = 3000) -> str:
     cleaned = str(text or "").strip()
     if not cleaned:
         return ""
+    cleaned = scrub_chat_secrets(cleaned).scrubbed_text
     for pat in _SECRET_PATTERNS:
         cleaned = pat.sub("[REDACTED]", cleaned)
     cleaned = _LOCAL_ABS_PATH_RE.sub("[LOCAL_PATH]", cleaned)
@@ -167,7 +170,13 @@ def build_project_dossier_mirror(
     profile = meta.get("profile") if isinstance(meta.get("profile"), Mapping) else {}
 
     raw_stack = meta.get("stack") or profile.get("stack") or meta.get("languages") or []
-    stack = [sanitize_dossier_text(str(s), max_chars=48) for s in raw_stack if str(s).strip()][:12] if isinstance(raw_stack, list) else []
+    if isinstance(raw_stack, str):
+        stack_items = [tok.strip() for tok in _STACK_SPLIT_RE.split(raw_stack) if tok.strip()]
+    elif isinstance(raw_stack, list):
+        stack_items = [str(s).strip() for s in raw_stack if str(s).strip()]
+    else:
+        stack_items = []
+    stack = [sanitize_dossier_text(s, max_chars=48) for s in stack_items][:12]
     desc = sanitize_dossier_text(
         str(meta.get("description") or profile.get("description") or meta.get("summary") or ""),
         max_chars=1000,
@@ -333,6 +342,13 @@ def build_question_mirror(q: Question) -> tuple[str, str, dict[str, Any]]:
     return q.title or q.short_code, md_body, parser_meta
 
 
+def mark_workspace_asset_sync_dirty(workspace_id: int) -> None:
+    """Mark an in-flight sync dirty so it re-converges after synchronous archive/delete commits."""
+    wid = int(workspace_id)
+    if wid in _RUNNING_WS_IDS:
+        _DIRTY_WS_IDS.add(wid)
+
+
 def schedule_workspace_asset_sync(workspace_id: int) -> None:
     """Debounced fire-and-forget async incremental sync when workspace assets mutate."""
     wid = int(workspace_id)
@@ -368,8 +384,13 @@ def schedule_workspace_asset_sync(workspace_id: int) -> None:
 
     from app.ai.rag.knowledge_indexer.tokenizer import _ACTIVE_BG_TASKS
 
+    def _on_done(done_task: asyncio.Task[Any]) -> None:
+        _ACTIVE_WS_SYNC_TASKS.discard(done_task)
+        _ACTIVE_BG_TASKS.discard(done_task)
+        _RUNNING_WS_IDS.discard(wid)
+        _DIRTY_WS_IDS.discard(wid)
+
     task = loop.create_task(_runner())
     _ACTIVE_WS_SYNC_TASKS.add(task)
     _ACTIVE_BG_TASKS.add(task)
-    task.add_done_callback(_ACTIVE_WS_SYNC_TASKS.discard)
-    task.add_done_callback(_ACTIVE_BG_TASKS.discard)
+    task.add_done_callback(_on_done)

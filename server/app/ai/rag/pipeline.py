@@ -492,6 +492,7 @@ async def search_bank_paginated(
     source_kinds: Sequence[str] | None = None,
     limit: int = 8,
     offset: int = 0,
+    include_public: bool = True,
 ) -> dict[str, Any]:
     """Read-only Agent tool (`search_bank`) exposing `limit`/`offset` & `truncated` over Hybrid RAG v2."""
     bounded_limit = max(1, min(int(limit), 20))
@@ -505,6 +506,7 @@ async def search_bank_paginated(
         limit=bounded_offset + bounded_limit + 20,
         apply_per_kind_cap=False,
         source_kinds=source_kinds,
+        include_public=include_public,
     )
     items = [s for s in raw["sources"] if s["kind"] != "library_summary"]
     if source_kinds:

@@ -8,6 +8,7 @@
 """
 from __future__ import annotations
 
+import asyncio
 from datetime import datetime, timezone
 import hashlib
 import math
@@ -26,7 +27,12 @@ from app.ai.rag import (
     retrieve_knowledge_v2,
     sync_workspace_library_chunks,
 )
-from app.ai.rag.asset_mirrors import build_project_dossier_mirror, get_jd_collection_state
+from app.ai.rag import asset_mirrors
+from app.ai.rag.asset_mirrors import (
+    build_project_dossier_mirror,
+    mark_workspace_asset_sync_dirty,
+    schedule_workspace_asset_sync,
+)
 from app.ai.rag.knowledge_indexer import jobs as indexer_jobs
 from app.ai.rag.knowledge_indexer.store import reindex_knowledge_document
 from app.ai.rag.providers import using_rag_providers
@@ -201,8 +207,11 @@ def test_project_dossier_builder_strips_secrets_and_local_paths() -> None:
         last_scanned_at=None,
         created_at=datetime.now(timezone.utc),
         meta={
-            "description": "使用 sk-secretkey1234567890abcdef 处理高并发下单，路径 C:\\Users\\dev\\private\\order.py",
-            "stack": ["Python", "PostgreSQL"],
+            "description": (
+                "使用 sk-secretkey1234567890abcdef 与 AIzaSyAbCdEfGhIjKlMnOpQrStUvWxYz "
+                "处理高并发下单，路径 C:\\Users\\dev\\private\\order.py 和 D:/work/secret/repo.py"
+            ),
+            "profile": {"stack": "Python、PostgreSQL, Redis"},
             "key_highlights": ["幂等 Outbox 防重发"],
         },
     )
@@ -217,13 +226,37 @@ def test_project_dossier_builder_strips_secrets_and_local_paths() -> None:
     title, body, meta = built
     assert "OrderEngine" in title
     assert "sk-secretkey1234567890abcdef" not in body
+    assert "AIzaSyAbCdEfGhIjKlMnOpQrStUvWxYz" not in body
     assert "C:\\Users\\dev\\private\\order.py" not in body
+    assert "D:/work/secret/repo.py" not in body
     assert "/home/ubuntu/secret_repo/core.py" not in body
     assert "SECRET_RAW_CODE_SHOULD_NOT_APPEAR" not in body
-    assert "[REDACTED]" in body
+    assert "[REDACTED" in body
     assert "[LOCAL_PATH]" in body
     assert "四层单向 DAG" in body
+    assert meta["stack"] == ["Python", "PostgreSQL", "Redis"]
     assert meta["has_card"] is True
+
+
+@pytest.mark.asyncio
+async def test_schedule_sync_prestart_cancel_and_archive_dirty_marker() -> None:
+    wid = 987654
+    asset_mirrors._RUNNING_WS_IDS.discard(wid)
+    asset_mirrors._DIRTY_WS_IDS.discard(wid)
+
+    schedule_workspace_asset_sync(wid)
+    assert wid in asset_mirrors._RUNNING_WS_IDS
+    mark_workspace_asset_sync_dirty(wid)
+    assert wid in asset_mirrors._DIRTY_WS_IDS
+
+    # Cancel BEFORE the scheduled task gets its first event-loop step
+    tasks = list(asset_mirrors._ACTIVE_WS_SYNC_TASKS)
+    for t in tasks:
+        t.cancel()
+    await asyncio.gather(*tasks, return_exceptions=True)
+
+    assert wid not in asset_mirrors._RUNNING_WS_IDS
+    assert wid not in asset_mirrors._DIRTY_WS_IDS
 
 
 # ── 2. Real PostgreSQL Integration Tests ───────────────────────────────────────

@@ -14,10 +14,11 @@ from app.ai.rag.asset_mirrors import (
     JD_STATE_ARCHIVED,
     JD_STATE_SHORTLISTED,
     get_jd_collection_state,
+    mark_workspace_asset_sync_dirty,
     schedule_workspace_asset_sync,
     set_jd_collection_state,
 )
-from app.models import JdSource, JobStandard, KnowledgeDocument, MemoryItem, Project, Skill, Workspace
+from app.models import JdSource, JobStandard, KnowledgeDocument, MemoryItem, Project, Workspace
 from app.domains.bank.benchmark_jd import build_targets, parse_jd
 from app.domains.assessment.competency import recompute_skill_states
 from app.domains.bank.taxonomy import ensure_workspace_skills, seniority_label, sync_workspace_skills_from_profile
@@ -458,6 +459,8 @@ async def update_jd_collection_state(
     await session.commit()
     if new_state == JD_STATE_SHORTLISTED:
         schedule_workspace_asset_sync(ws.id)
+    else:
+        mark_workspace_asset_sync_dirty(ws.id)
     return {
         "id": jd.id,
         "title": jd.title,

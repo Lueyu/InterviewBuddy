@@ -238,10 +238,11 @@ async def upsert_scanned_project_and_memories(
             "status": mem_row.status,
         })
     if commit:
+        ws_id = ws.id
         await session.commit()
         from app.ai.rag.asset_mirrors import schedule_workspace_asset_sync
 
-        schedule_workspace_asset_sync(workspace_id)
+        schedule_workspace_asset_sync(ws_id)
     return p, memories_updated
 
 
