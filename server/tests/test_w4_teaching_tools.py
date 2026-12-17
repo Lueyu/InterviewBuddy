@@ -254,7 +254,7 @@ def test_visual_tools_strict_validation_honesty_and_security():
     ("解释 Agent、队列、Worker 和外部存储之间怎么配合，失败以后怎么恢复？", "render_diagram"),
 ])
 async def test_study_chat_native_tool_calls_silent_degradation_and_followup(
-    monkeypatch, db_session, test_workspace, question, bad_tool
+    monkeypatch, self_hosted_source_runtime, db_session, test_workspace, question, bad_tool
 ):
     factory = async_sessionmaker(db_session.bind, expire_on_commit=False, autoflush=False)
     monkeypatch.setattr(worker, "SessionLocal", factory)
@@ -402,7 +402,7 @@ def test_w4_strict_validation_review_regressions():
 
 
 @pytest.mark.asyncio
-async def test_study_chat_tool_followup_prefix_cache_http400_fallback_and_text_only(monkeypatch, db_session, test_workspace):
+async def test_study_chat_tool_followup_prefix_cache_http400_fallback_and_text_only(monkeypatch, self_hosted_source_runtime, db_session, test_workspace):
     factory = async_sessionmaker(db_session.bind, expire_on_commit=False, autoflush=False)
     monkeypatch.setattr(worker, "SessionLocal", factory)
 
@@ -556,7 +556,7 @@ async def test_llm_adapter_tools_rejected_settles_before_execution_zero_cost(mon
     assert settled == [("call-tools-400", None, False, True)]
 
 
-def test_project_code_tools_and_guidance_gated_when_no_project_bound():
+def test_project_code_tools_and_guidance_gated_when_no_project_bound(self_hosted_source_runtime):
     """Code-capable packs keep 16 constant tools (including code_* + run_readonly_command); non-code packs gate them off."""
     from app.ai.harness.contracts import PackContract
     from app.ai.harness.tools import agent_tools_prompt

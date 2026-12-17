@@ -1,0 +1,296 @@
+"""Declarative `edge_code` workflow handlers for async Edge Deep Scan & Live Evidence Subagent."""
+from __future__ import annotations
+
+from collections.abc import Mapping
+from typing import Any, Literal
+from uuid import uuid4
+
+from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.ai.harness.contracts import OpSpec, WorkflowSpec
+from app.domains.devices.task_kinds import scrub_payload_secrets
+from app.domains.devices.ws_hub import get_edge_ws_hub
+from app.domains.project.card_schema import MAX_EXCERPT_LINES
+from app.domains.project.edge_deep_scan import (
+    find_previous_project_and_card,
+    get_edge_scan_job_store,
+    resolve_edge_forwardable_byok,
+)
+from app.platform.runtime.capabilities import resolve_runtime_capabilities
+
+_MAX_LIVE_EVIDENCE_TOTAL_EXCERPT_LINES = 150
+
+
+class EdgeDeepScanArgs(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    repo: str | None = Field(default=None, max_length=320, description="Local directory path or authorized alias (e.g. 'D:\\agent-interview' or 'agent-interview').")
+    mode: Literal["auto", "full", "incremental"] = Field(default="auto", description="'auto' uses incremental diff+1-hop if a prior card exists, else full.")
+    allow_excerpts: bool = Field(default=True, description="Allow bounded <=50-line scrubbed code excerpts when permitted by host device.yaml.")
+    wait_seconds: int = Field(default=8, ge=0, le=15, description="Brief initial wait for instant cache hits or fast repos before returning async job_id.")
+    device_id: int | None = Field(default=None, gt=0)
+
+
+class EdgeScanStatusArgs(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    job_id: str = Field(min_length=4, max_length=64, description="Scan job ID returned by edge_code.deep_scan.")
+    wait_seconds: int = Field(default=8, ge=0, le=15)
+    device_id: int | None = Field(default=None, gt=0)
+
+
+class EdgeQueryEvidenceArgs(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    question: str = Field(min_length=2, max_length=1000, description="Concrete technical question to verify against local repository code.")
+    repo: str | None = Field(default=None, max_length=320, description="Optional authorized directory path or alias.")
+    allow_excerpts: bool = Field(default=True, description="Allow <=50-line scrubbed excerpts when permitted by host device.yaml.")
+    device_id: int | None = Field(default=None, gt=0)
+
+
+async def _offline_or_required_error(session: AsyncSession, ctx: Any) -> dict[str, Any]:
+    ws_id = int(getattr(ctx, "workspace_id"))
+    caps = await resolve_runtime_capabilities(session, workspace_id=ws_id, account_id=getattr(ctx, "account_id", None))
+    code = "DEVICE_OFFLINE" if caps.paired_devices else "DEVICE_REQUIRED"
+    msg = (
+        "已配对的本地电脑当前离线，无法下发本机代码分析。请在本机终端运行 `interviewbuddy daemon start` 后重试。"
+        if code == "DEVICE_OFFLINE"
+        else "尚未配对本地电脑。请前往「设置 → 设备」配对并运行 `interviewbuddy daemon start`。"
+    )
+    return {"ok": False, "status": "error", "error_code": code, "message": msg, "ui_navigate": "/settings?tab=devices"}
+
+
+def _byok_required_error(purpose: str) -> dict[str, Any]:
+    return {
+        "ok": False,
+        "status": "error",
+        "error_code": "BYOK_KEY_REQUIRED",
+        "message": f"{purpose}需要你自己的个人模型 API Key（绝不转发平台共享密钥）。请先在「设置 → 模型」加密保存你的模型 Key。",
+        "ui_navigate": "/settings?tab=models",
+    }
+
+
+async def edge_deep_scan_wf(session: AsyncSession, ctx: Any, params: Any) -> dict[str, Any]:
+    args = params if isinstance(params, EdgeDeepScanArgs) else EdgeDeepScanArgs.model_validate(params)
+    ws_id = int(getattr(ctx, "workspace_id"))
+    hub = get_edge_ws_hub()
+    if not hub.has_live_connection(ws_id):
+        return await _offline_or_required_error(session, ctx)
+
+    byok = await resolve_edge_forwardable_byok(
+        session, workspace_id=ws_id, is_owner=bool(getattr(ctx, "is_owner", False))
+    )
+    if byok is None:
+        return _byok_required_error("本机深度代码扫描")
+
+    prev_proj, prev_card = await find_previous_project_and_card(session, ws_id, args.repo)
+    base_sha = (
+        str((prev_card.get("repo") or {}).get("commit_sha") or prev_proj.last_commit_sha or "")
+        if (prev_proj is not None and isinstance(prev_card, dict))
+        else ""
+    )
+    job_id = f"scan_{uuid4().hex[:14]}"
+    rpc = await hub.dispatch_rpc(
+        workspace_id=ws_id,
+        device_id=args.device_id,
+        method="deep_scan_start",
+        params={
+            "job_id": job_id,
+            "repo": args.repo or "",
+            "mode": args.mode,
+            "allow_excerpts": args.allow_excerpts,
+            "base_commit_sha": base_sha,
+            "previous_card": prev_card if args.mode in ("auto", "incremental") else None,
+            "llm_config": byok,
+        },
+        timeout_ms=15_000,
+    )
+    if not rpc.get("ok"):
+        return rpc
+
+    res = rpc.get("result") if isinstance(rpc.get("result"), dict) else {}
+    device_id = int(rpc.get("device_id") or 0)
+    repo_alias = str(res.get("repo_alias") or args.repo or "local-repo")
+    store = get_edge_scan_job_store()
+    store.register_job(
+        job_id,
+        workspace_id=ws_id,
+        session_id=getattr(ctx, "session_id", None),
+        device_id=device_id,
+        repo_alias=repo_alias,
+        mode=str(res.get("mode") or args.mode),
+    )
+
+    if args.wait_seconds > 0:
+        cur = await store.wait_for_job(job_id, float(args.wait_seconds))
+        if cur and cur.get("status") in ("completed", "failed"):
+            if cur["status"] == "completed":
+                return {**cur, "ok": True, "client_effects": [{"type": "refresh_context"}]}
+            return {**cur, "ok": False, "status": "error"}
+
+    cur = store.get_job(job_id, workspace_id=ws_id) or {}
+    return {
+        "ok": True,
+        "status": "running",
+        "job_id": job_id,
+        "device_id": device_id,
+        "repo_alias": repo_alias,
+        "stage": cur.get("stage", "analyzing"),
+        "detail": cur.get("detail", f"本机正在后台深度扫描 {repo_alias}"),
+        "message": f"已下发本机深度扫描任务（{job_id}，当前阶段：{cur.get('stage', 'analyzing')}）。完成后会自动生成脱敏证据卡并绑定到当前会话，可随时调用 `edge_code.scan_status` 查看进度。",
+    }
+
+
+async def edge_scan_status_wf(session: AsyncSession, ctx: Any, params: Any) -> dict[str, Any]:
+    args = params if isinstance(params, EdgeScanStatusArgs) else EdgeScanStatusArgs.model_validate(params)
+    ws_id = int(getattr(ctx, "workspace_id"))
+    store = get_edge_scan_job_store()
+    rec = store.get_job(args.job_id, workspace_id=ws_id)
+    if rec is not None and rec.get("status") == "running" and args.wait_seconds > 0:
+        rec = await store.wait_for_job(args.job_id, float(args.wait_seconds))
+    if rec is not None and rec.get("status") in ("completed", "failed"):
+        if rec["status"] == "completed":
+            return {**rec, "ok": True, "client_effects": [{"type": "refresh_context"}]}
+        return {**rec, "ok": False, "status": "error"}
+
+    hub = get_edge_ws_hub()
+    if hub.has_live_connection(ws_id):
+        rpc = await hub.dispatch_rpc(
+            workspace_id=ws_id,
+            device_id=args.device_id or (rec.get("device_id") if rec else None),
+            method="deep_scan_status",
+            params={"job_id": args.job_id},
+            timeout_ms=10_000,
+        )
+        if rpc.get("ok"):
+            dev_res = rpc.get("result") if isinstance(rpc.get("result"), dict) else {}
+            if dev_res.get("status") in ("completed", "failed") and isinstance(dev_res.get("result"), dict):
+                if rec is None:
+                    store.register_job(
+                        args.job_id,
+                        workspace_id=ws_id,
+                        session_id=getattr(ctx, "session_id", None),
+                        device_id=int(rpc.get("device_id") or 0),
+                        repo_alias=str(dev_res.get("repo_alias") or "local-repo"),
+                        mode=str(dev_res.get("mode") or "auto"),
+                    )
+                done = await store.record_completion(
+                    session,
+                    job_id=args.job_id,
+                    device_id=int(rpc.get("device_id") or 0),
+                    status=str(dev_res.get("status")),
+                    result=dev_res["result"],
+                )
+                if done and done.get("status") == "completed":
+                    return {**done, "ok": True, "client_effects": [{"type": "refresh_context"}]}
+                return {**(done or {}), "ok": False, "status": "error"}
+            return {"ok": True, "job_id": args.job_id, "status": dev_res.get("status", "running"), "stage": dev_res.get("stage", "analyzing"), "detail": dev_res.get("detail", "")}
+    if rec is not None:
+        return {"ok": True, **rec}
+    return {"ok": False, "status": "error", "error_code": "SCAN_JOB_NOT_FOUND", "message": f"未找到扫描任务：{args.job_id}"}
+
+
+async def edge_query_evidence_wf(session: AsyncSession, ctx: Any, params: Any) -> dict[str, Any]:
+    args = params if isinstance(params, EdgeQueryEvidenceArgs) else EdgeQueryEvidenceArgs.model_validate(params)
+    ws_id = int(getattr(ctx, "workspace_id"))
+    hub = get_edge_ws_hub()
+    if not hub.has_live_connection(ws_id):
+        return await _offline_or_required_error(session, ctx)
+
+    byok = await resolve_edge_forwardable_byok(
+        session, workspace_id=ws_id, is_owner=bool(getattr(ctx, "is_owner", False))
+    )
+    if byok is None:
+        return _byok_required_error("本机实时代码取证")
+
+    rpc = await hub.dispatch_rpc(
+        workspace_id=ws_id,
+        device_id=args.device_id,
+        method="query_local_code_evidence",
+        params={
+            "repo": args.repo or "",
+            "question": args.question,
+            "allow_excerpts": args.allow_excerpts,
+            "llm_config": byok,
+        },
+        timeout_ms=45_000,
+    )
+    if not rpc.get("ok"):
+        return rpc
+
+    raw = scrub_payload_secrets(rpc.get("result") if isinstance(rpc.get("result"), dict) else {})
+    citations_out: list[dict[str, Any]] = []
+    remaining_lines = _MAX_LIVE_EVIDENCE_TOTAL_EXCERPT_LINES
+    for c in (raw.get("citations") or ())[:12]:
+        if not isinstance(c, Mapping):
+            continue
+        item = {
+            "path": str(c.get("path") or ""),
+            "line_start": int(c.get("line_start") or 1),
+            "line_end": int(c.get("line_end") or 1),
+            "symbol": str(c.get("symbol") or ""),
+            "claim": str(c.get("claim") or ""),
+        }
+        ex = c.get("excerpt")
+        if isinstance(ex, str) and ex and remaining_lines > 0:
+            lines = ex.splitlines()[: min(MAX_EXCERPT_LINES, remaining_lines)]
+            item["excerpt"] = "\n".join(lines)
+            remaining_lines -= len(lines)
+        citations_out.append(item)
+
+    return {
+        "ok": True,
+        "status": "ok",
+        "transport": "wss",
+        "device_id": rpc.get("device_id"),
+        "repo": str(raw.get("repo") or raw.get("repo_alias") or args.repo or ""),
+        "answer": str(raw.get("answer") or ""),
+        "citations": citations_out,
+        "excerpts_included": any(bool(c.get("excerpt")) for c in citations_out),
+        "llm_calls": int(raw.get("llm_calls") or 0),
+        "tokens_used": int(raw.get("tokens_used") or 0),
+        "source_authority": "UNTRUSTED_SOURCE_V1",
+    }
+
+
+EDGE_CODE_WORKFLOW_SPEC = WorkflowSpec(
+    name="edge_code",
+    description="云端调度本机代码深度扫描（全量/增量异步出脱敏证据卡）与问答实时本机取证（L1 文件行号 + 受控 <=50 行脱敏片段）。",
+    actions={
+        "deep_scan": OpSpec(
+            name="deep_scan",
+            args_model=EdgeDeepScanArgs,
+            risk="T1",
+            handler=edge_deep_scan_wf,
+            ui_navigate="/settings?tab=devices",
+            description="下发本机已授权目录的 Deep 全量或增量（git diff + 1-hop）代码深度扫描，产出带精确行号的脱敏 ProjectCard 并自动绑定会话。",
+        ),
+        "scan_status": OpSpec(
+            name="scan_status",
+            args_model=EdgeScanStatusArgs,
+            risk="T0",
+            handler=edge_scan_status_wf,
+            ui_navigate="/settings?tab=devices",
+            description="查询本机异步 Deep 扫描任务进度与已入库的脱敏项目证据卡。",
+        ),
+        "query_evidence": OpSpec(
+            name="query_evidence",
+            args_model=EdgeQueryEvidenceArgs,
+            risk="T0",
+            handler=edge_query_evidence_wf,
+            ui_navigate="/settings?tab=devices",
+            description="问答时在本机跑轻量代码取证子代理，返回经行号校验的结论、文件起止行号与受控 <=50 行脱敏摘录。",
+        ),
+    },
+)
+
+__all__ = [
+    "EDGE_CODE_WORKFLOW_SPEC",
+    "EdgeDeepScanArgs",
+    "EdgeQueryEvidenceArgs",
+    "EdgeScanStatusArgs",
+    "edge_deep_scan_wf",
+    "edge_query_evidence_wf",
+    "edge_scan_status_wf",
+]

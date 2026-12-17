@@ -318,7 +318,7 @@ async def test_import_url_online_wss_and_same_turn_react_auto_binds_project(
         assert outcome.stop_reason == "completed"
         assert [m for m, _p in rpc_calls] == (["repo_resolve_or_fetch_v2", "list_tree", "read_slices"] if deployment_profile == "self_hosted" else ["repo_resolve_or_fetch_v2"])
         if deployment_profile == "cloud":
-            assert outcome.steps[-1].error_code == "SOURCE_ANALYSIS_LOCAL_ONLY"
+            assert outcome.steps[-1].error_code == "unknown_or_forbidden_tool"
         else:
             assert all(step.status != "error" for step in outcome.steps)
         assert outcome.steps[0].imported_project_id is not None
@@ -578,7 +578,7 @@ def test_slice_limit_counts_both_endpoints() -> None:
         CodeSliceSpec(path="src/app.py", start_line=8, end_line=158)
 
 
-def test_cold_start_constant_toolset_and_legacy_v1_pin_upgrade() -> None:
+def test_cold_start_constant_toolset_and_legacy_v1_pin_upgrade(self_hosted_source_runtime) -> None:
     composer = ToolsetComposer()
     assert MAX_TOOLS_PER_SESSION == 19
 

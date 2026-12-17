@@ -29,7 +29,8 @@ _AUDIT_SECRET_RE = re.compile(
 
 SCHEMA_VERSION = "project-card.v1"
 MAX_CARD_BYTES = 256 * 1024  # 256 KB strict upper bound
-MAX_EXCERPT_LINES = 12
+MAX_EXCERPT_LINES = 50
+MAX_CARD_TOTAL_EXCERPT_LINES = 300
 
 
 def _utc_now() -> str:
@@ -146,8 +147,39 @@ def _normalize_evidence(
     return out
 
 
+def _enforce_total_excerpt_budget(card: dict[str, Any]) -> dict[str, Any]:
+    """Ensure cumulative excerpt lines across decisions and weak_points stay within MAX_CARD_TOTAL_EXCERPT_LINES."""
+    remaining = MAX_CARD_TOTAL_EXCERPT_LINES
+    max_lines = 0
+    for group_key, ref_key in (("decisions", "citations"), ("weak_points", "evidence")):
+        for entry in card.get(group_key) or ():
+            if not isinstance(entry, dict):
+                continue
+            for ev in entry.get(ref_key) or ():
+                if not isinstance(ev, dict):
+                    continue
+                ex = ev.get("excerpt")
+                if not isinstance(ex, str) or not ex:
+                    continue
+                lines = ex.splitlines()[:MAX_EXCERPT_LINES]
+                if remaining <= 0:
+                    ev.pop("excerpt", None)
+                    continue
+                if len(lines) > remaining:
+                    lines = lines[:remaining]
+                ev["excerpt"] = "\n".join(lines)
+                remaining -= len(lines)
+                max_lines = max(max_lines, len(lines))
+    rep = card.get("redaction_report")
+    if isinstance(rep, dict):
+        rep["excerpts_included"] = max_lines > 0
+        rep["max_excerpt_lines"] = min(MAX_EXCERPT_LINES, max_lines)
+    return card
+
+
 def _fit_card_size(card: dict[str, Any]) -> dict[str, Any]:
     """Ensure card payload fits within `MAX_CARD_BYTES` without breaking required schema."""
+    _enforce_total_excerpt_budget(card)
     def _measure(obj: dict[str, Any]) -> int:
         return len(json.dumps(obj, ensure_ascii=False).encode("utf-8"))
 
@@ -203,11 +235,20 @@ def validate_project_card_v1(card: Mapping[str, Any]) -> dict[str, Any]:
         raise ValueError(f"Invalid phase: {card['phase']!r}")
     if card["provenance"] != "repository_observation":
         raise ValueError(f"Invalid provenance: {card['provenance']!r}")
-    for wp in card["weak_points"]:
-        for ev in wp.get("evidence", []):
-            excerpt = ev.get("excerpt")
-            if isinstance(excerpt, str) and len(excerpt.splitlines()) > MAX_EXCERPT_LINES:
-                raise ValueError(f"Excerpt exceeds {MAX_EXCERPT_LINES} lines for {ev.get('path')}")
+    total_excerpt_lines = 0
+    for group_key, ref_key in (("decisions", "citations"), ("weak_points", "evidence")):
+        for entry in card.get(group_key, ()):
+            for ev in entry.get(ref_key, ()):
+                excerpt = ev.get("excerpt")
+                if isinstance(excerpt, str) and excerpt:
+                    line_cnt = len(excerpt.splitlines())
+                    if line_cnt > MAX_EXCERPT_LINES:
+                        raise ValueError(f"Excerpt exceeds {MAX_EXCERPT_LINES} lines for {ev.get('path')}")
+                    total_excerpt_lines += line_cnt
+    if total_excerpt_lines > MAX_CARD_TOTAL_EXCERPT_LINES:
+        raise ValueError(
+            f"Total card excerpt lines {total_excerpt_lines} exceeds {MAX_CARD_TOTAL_EXCERPT_LINES}"
+        )
     raw_bytes = len(json.dumps(card, ensure_ascii=False).encode("utf-8"))
     if raw_bytes > MAX_CARD_BYTES:
         raise ValueError(f"ProjectCard byte size {raw_bytes} exceeds {MAX_CARD_BYTES}")
@@ -523,6 +564,7 @@ def build_deep_card(
 
 __all__ = [
     "MAX_CARD_BYTES",
+    "MAX_CARD_TOTAL_EXCERPT_LINES",
     "MAX_EXCERPT_LINES",
     "SCHEMA_VERSION",
     "build_deep_card",

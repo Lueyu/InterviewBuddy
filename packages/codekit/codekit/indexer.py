@@ -708,6 +708,95 @@ class RepoStructuralIndex:
         ).fetchall()
         return [dict(row) for row in rows]
 
+    def find_reverse_impact(self, changed_paths: Sequence[str], *, limit: int = 25) -> list[str]:
+        """Expand changed files by 1-hop reverse importers & callers (bounded for incremental deep scan)."""
+        cap = max(1, min(int(limit), 100))
+        norm_changed: list[str] = []
+        seen: set[str] = set()
+        for raw in changed_paths:
+            p = str(raw or "").replace("\\", "/").strip().lstrip("/")
+            if p and p not in seen:
+                seen.add(p)
+                norm_changed.append(p)
+        if not norm_changed:
+            return []
+
+        impacted: list[str] = list(norm_changed[:cap])
+        if len(impacted) >= cap:
+            return impacted
+
+        placeholders = ",".join("?" for _ in norm_changed)
+        # 1a. Direct reverse importers referencing any changed file via resolved dst_path
+        imp_rows = self._conn.execute(
+            f"""
+            SELECT DISTINCT src_path
+            FROM edges
+            WHERE edge_kind = 'import' AND dst_path IN ({placeholders})
+            ORDER BY src_path
+            """,
+            norm_changed,
+        ).fetchall()
+        for row in imp_rows:
+            src = str(row["src_path"] or "")
+            if src and src not in seen:
+                seen.add(src)
+                impacted.append(src)
+                if len(impacted) >= cap:
+                    return impacted
+
+        # 1b. Direct reverse callers referencing symbols defined inside changed files
+        sym_rows = self._conn.execute(
+            f"SELECT DISTINCT name FROM symbols WHERE path IN ({placeholders}) LIMIT 80",
+            norm_changed,
+        ).fetchall()
+        sym_names = [
+            str(r["name"]).rsplit(".", 1)[-1]
+            for r in sym_rows
+            if r["name"] and len(str(r["name"]).rsplit(".", 1)[-1]) >= 3
+        ]
+        sym_names = list(dict.fromkeys(sym_names))[:60]
+        if sym_names:
+            sym_ph = ",".join("?" for _ in sym_names)
+            caller_rows = self._conn.execute(
+                f"""
+                SELECT src_path, COUNT(*) AS hit_cnt
+                FROM edges
+                WHERE edge_kind = 'call' AND dst_name IN ({sym_ph})
+                GROUP BY src_path
+                ORDER BY hit_cnt DESC, src_path ASC
+                LIMIT ?
+                """,
+                [*sym_names, cap],
+            ).fetchall()
+            for row in caller_rows:
+                src = str(row["src_path"] or "")
+                if src and src not in seen:
+                    seen.add(src)
+                    impacted.append(src)
+                    if len(impacted) >= cap:
+                        return impacted
+        return impacted
+
+    def format_compact_repomap(self, *, limit: int = 40, symbols_per_file: int = 6) -> str:
+        """Render a compact AST RepoMap (top files + key symbol signatures & line ranges)."""
+        ranked = self.get_repo_map(limit=max(1, min(int(limit), 80)))
+        if not ranked:
+            return ""
+        lines: list[str] = []
+        per_file = max(1, min(int(symbols_per_file), 12))
+        for item in ranked:
+            path = str(item["path"])
+            syms = self._conn.execute(
+                "SELECT name, kind, line_start, line_end, signature FROM symbols WHERE path = ? ORDER BY line_start LIMIT ?",
+                (path, per_file),
+            ).fetchall()
+            if syms:
+                sym_parts = [f"{s['name']}({s['line_start']}-{s['line_end']})" for s in syms]
+                lines.append(f"- {path} [{item['line_count']}L]: {', '.join(sym_parts)}")
+            else:
+                lines.append(f"- {path} [{item['line_count']}L]")
+        return "\n".join(lines)
+
     def stats(self) -> dict[str, Any]:
         meta = {row["key"]: row["value"] for row in self._conn.execute("SELECT key, value FROM meta").fetchall()}
         return {

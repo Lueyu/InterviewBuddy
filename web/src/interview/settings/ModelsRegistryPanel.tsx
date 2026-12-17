@@ -500,16 +500,50 @@ export function LocalModelSetupPanel({
         latency_ms: res.latency_ms,
       });
       setVault(nextVault);
+      let cloudSynced = false;
+      if (remote && remote.local_byok_only === false) {
+        try {
+          const pid = encodeURIComponent(model.provider_id || model.provider || "custom");
+          await api.put(`/settings/models/providers/${pid}`, {
+            provider: model.provider,
+            label: model.label,
+            base_url: model.base_url,
+            api_key: model.api_key,
+            models: [
+              {
+                model: model.model,
+                label: model.label,
+                enabled: true,
+                capabilities: model.capabilities,
+              },
+            ],
+          });
+          await api.put("/settings/models/routing", {
+            default_model_id: `${model.provider_id || model.provider || "custom"}::${model.model}`,
+          });
+          cloudSynced = true;
+        } catch {
+          cloudSynced = false;
+        }
+      }
       if (action === "promote") {
         loadBrowserForm(findPresetById(model.provider_id || model.provider), model);
       }
       setShowKey(false);
       setFeedback({
         ok: true,
-        message: text("连接成功", "Connected") + latency + text(
-          "，已设为主力默认并保存到本机浏览器。",
-          " and set as default locally.",
-        ),
+        message:
+          text("连接成功", "Connected") +
+          latency +
+          (cloudSynced
+            ? text(
+                "，已加密保存到云端账号并设为默认（换设备或清缓存不丢失）。",
+                " and saved encrypted to your account as default.",
+              )
+            : text(
+                "，已设为主力默认并保存到本机浏览器。",
+                " and set as default locally.",
+              )),
       });
       void loadRemote();
     } catch (err) {
