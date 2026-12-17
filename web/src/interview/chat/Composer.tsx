@@ -14,6 +14,7 @@ import {
   BookOpen,
   Briefcase,
   ClipboardCheck,
+  Cpu,
   FileText,
   FolderGit2,
   FolderOpen,
@@ -22,6 +23,7 @@ import {
   Pin,
   Sparkles,
   X,
+  Zap,
 } from "lucide-react";
 import { normalizeError } from "../../api/client";
 import { useLocale, useT } from "../../i18n";
@@ -45,6 +47,7 @@ import {
   type InterviewerPressure,
   type ModelOption,
   type Role,
+  type ThinkingMode,
   type Workflow,
 } from "./model";
 import { SkillIcon, SkillLauncherPopover } from "./SkillLauncherPopover";
@@ -147,6 +150,8 @@ export default function Composer({
   onSelectModel,
   sessionId,
   sessionModelId,
+  thinkingMode = "enabled",
+  onChangeThinkingMode,
   showPaperSwallow = false,
 }: {
   input: string;
@@ -204,6 +209,8 @@ export default function Composer({
   onSelectModel?: (model: ModelOption | null) => void;
   sessionId?: number;
   sessionModelId?: string | null;
+  thinkingMode?: ThinkingMode;
+  onChangeThinkingMode?: (mode: ThinkingMode) => void;
   showPaperSwallow?: boolean;
 }) {
   const t = useT();
@@ -1150,6 +1157,41 @@ export default function Composer({
                   : label("技能", "Skills")}
               </span>
             </button>
+
+            {onChangeThinkingMode && (
+              <button
+                type="button"
+                className={`ia-composer-toolbar-pill ia-composer-thinking-pill${thinkingMode === "enabled" ? " is-active" : ""}`}
+                data-testid="composer-thinking-toggle"
+                data-thinking-mode={thinkingMode}
+                aria-pressed={thinkingMode === "enabled"}
+                disabled={disabled || running}
+                aria-label={
+                  thinkingMode === "enabled"
+                    ? label("深度思考已开启，点击切换为快速直答", "Deep thinking is on; click for fast reply")
+                    : label("快速直答已开启，点击切换为深度思考", "Fast reply is on; click for deep thinking")
+                }
+                title={
+                  thinkingMode === "enabled"
+                    ? label("深度思考已开启 · 实时展示推理与工具调用过程", "Deep thinking ON · streams reasoning & tool timeline")
+                    : label("快速直答 · 跳过长推理链，适合简短追问", "Fast reply · skips long reasoning for quick follow-ups")
+                }
+                onClick={() =>
+                  onChangeThinkingMode(thinkingMode === "enabled" ? "disabled" : "enabled")
+                }
+              >
+                {thinkingMode === "enabled" ? (
+                  <Cpu size={13} aria-hidden="true" />
+                ) : (
+                  <Zap size={13} aria-hidden="true" />
+                )}
+                <span className="ia-composer-toolbar-label">
+                  {thinkingMode === "enabled"
+                    ? label("深度思考", "Deep Think")
+                    : label("快速直答", "Fast Reply")}
+                </span>
+              </button>
+            )}
 
             {!mobile && status && <span role="status">{status}</span>}
           </div>

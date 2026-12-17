@@ -1,6 +1,10 @@
 import { fromMarkdown } from "mdast-util-from-markdown";
 import { reviewCitation } from "./reviewCitation";
-import type { StructuredError } from "../../api/client";
+import type {
+  ProcessMeta,
+  ProcessTimelineItem,
+  StructuredError,
+} from "../../api/client";
 import type { TeachingBlock } from "../teaching/teachingTypes";
 import sharedIntentSpec from "./intent_routing_v1.json";
 
@@ -198,6 +202,8 @@ export interface PromptDebugPayload {
   raw_messages?: Array<{ role: string; chars: number; content: string; truncated?: boolean }>;
 }
 
+export type ThinkingMode = "enabled" | "disabled";
+
 export interface MessageTrace {
   stage?: string;
   model?: string;
@@ -224,7 +230,17 @@ export interface MessageTrace {
   };
   spans?: MessageTraceSpan[];
   steps?: MessageTraceStep[];
-  live_tool_steps?: Array<{ tool: string; status: string; duration_ms?: number }>;
+  live_tool_steps?: Array<{
+    tool: string;
+    status: string;
+    round?: number;
+    elapsed_ms?: number | null;
+    duration_ms?: number | null;
+    args_summary?: string;
+    result_summary?: string;
+  }>;
+  process_timeline?: ProcessTimelineItem[];
+  process_meta?: ProcessMeta | null;
   [key: string]: unknown;
 }
 
@@ -769,6 +785,9 @@ export interface Message {
   exam_review?: Record<string, unknown> | null;
   agent_question_id?: number | null;
   question_id?: number | null;
+  process_timeline?: ProcessTimelineItem[] | null;
+  process_meta?: ProcessMeta | null;
+  thinking_mode?: string | null;
   trace?: MessageTrace | null;
 }
 
@@ -807,6 +826,7 @@ export interface Session {
     pinned_contexts?: ContextAttachment[];
     authorized_folder?: AuthorizedFolderMeta | null;
     coach_feedback?: "on" | "off";
+    llm_runtime?: { thinking_mode?: ThinkingMode | "auto" | string } | null;
   };
   messages: Message[];
   exam_reports?: number[];

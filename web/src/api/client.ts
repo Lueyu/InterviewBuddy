@@ -354,6 +354,40 @@ export async function synthesizeSpeechAudio(
 
 // ---------- SSE 流式读取(学习聊天) ----------
 
+/** 面向用户的过程时间线单条（思考片段或脱敏工具步骤），与后端 ProcessTimelineCollector 输出对齐。 */
+export interface ProcessTimelineThoughtItem {
+  id: string;
+  kind: 'thought';
+  round: number;
+  status: 'streaming' | 'done' | string;
+  text: string;
+  elapsed_ms?: number | null;
+}
+
+export interface ProcessTimelineToolItem {
+  id: string;
+  kind: 'tool';
+  round: number;
+  tool: string;
+  title_zh?: string;
+  title_en?: string;
+  args_summary?: string;
+  status: 'running' | 'done' | 'error' | 'pending_approval' | string;
+  elapsed_ms?: number | null;
+  result_summary?: string;
+  error_code?: string | null;
+}
+
+export type ProcessTimelineItem = ProcessTimelineThoughtItem | ProcessTimelineToolItem;
+
+export interface ProcessMeta {
+  total_ms?: number;
+  thinking_ms?: number;
+  tool_count?: number;
+  error_count?: number;
+  has_thought?: boolean;
+}
+
 /** 一条学习回复的流式快照, 与后端 study_chat.message_stream 的 data 帧对应。 */
 export interface MessageStreamEvent {
   id: number;
@@ -364,10 +398,22 @@ export interface MessageStreamEvent {
   error: string | null;
   error_detail?: StructuredError | null;
   stage: string | null;
-  /** 推理模型的实时思考文本; 仅流式期间存在, 不落库。 */
+  /** 推理模型的实时思考文本。 */
   reasoning?: string | null;
-  /** ReAct 实时自主调用的工具步骤 */
-  tool_steps?: Array<{ tool: string; status: string; round: number; elapsed_ms?: number }>;
+  /** ReAct 实时自主调用的工具步骤（同时兼容 elapsed_ms 与 duration_ms）。 */
+  tool_steps?: Array<{
+    tool: string;
+    status: string;
+    round: number;
+    elapsed_ms?: number | null;
+    duration_ms?: number | null;
+    args_summary?: string;
+    result_summary?: string;
+  }>;
+  /** 穿插式透明思考与工具执行时间线。 */
+  process_timeline?: ProcessTimelineItem[];
+  /** 过程时间线汇总元信息（用于流式态和折叠头）。 */
+  process_meta?: ProcessMeta | null;
   /** 自主记忆写入事件 */
   memory_events?: Array<Record<string, unknown>>;
 }

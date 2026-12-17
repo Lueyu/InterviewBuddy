@@ -6,6 +6,7 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
 from app.ai.harness.context import messages_tokens as default_messages_tokens
+from app.ai.harness.loop.process_timeline import ProcessTimelineCollector
 from app.ai.harness.loop.react import run_bounded_react_loop
 from app.ai.harness.loop.react_helpers import BoundedReActBudget
 from app.ai.harness.loop.stream_runner import (
@@ -58,6 +59,7 @@ async def execute_react_turn(
     ports: TurnRuntimePorts, trajectory_capture: Any = None,
     messages_tokens_fn: Callable[..., int] | None = None,
     live_push_interval_seconds: float = DEFAULT_LIVE_PUSH_SECONDS,
+    timeline: ProcessTimelineCollector | None = None,
 ) -> tuple[Any, list[dict[str, Any]], list[dict[str, Any]], list[str], str]:
     """Run the bounded ReAct tool loop, publishing live tool steps via `TurnRuntimePorts`."""
     del allowance
@@ -67,10 +69,13 @@ async def execute_react_turn(
     turn_cancel_check = ports.make_cancel_check(message_id=message_id, attempt=attempt)
 
     live_tool_steps: list[dict[str, Any]] = []
+    live_timeline = timeline if timeline is not None else ProcessTimelineCollector()
     live_content_state = [_visible_stream_text(strip_dsml_markup(result.content or "")[0])]
     has_visual_initial = bool(result.tool_calls) and all(
         tc.name == "render_visual" or tc.name.startswith("render_") for tc in result.tool_calls
     )
+    if not has_visual_initial and live_content_state[0].strip():
+        live_timeline.record_narration(0, live_content_state[0].strip())
     prior_visual_stream = [live_content_state[0].strip()] if (has_visual_initial and live_content_state[0].strip()) else []
 
     def _new_call(retry_kind: str, output_limit: int) -> dict[str, Any]:
@@ -107,6 +112,7 @@ async def execute_react_turn(
             turn=turn, artifact=artifact, message_id=message_id, attempt=attempt, trace=trace, save=save,
             ports=ports, tools=react_tools, tool_choice=react_tool_choice if react_tools else None,
             outer_deadline=deadline, live_prefix=stream_prefix, live_push_interval_seconds=live_push_interval_seconds,
+            timeline=live_timeline, timeline_round=round_no,
         )
         record_call_telemetry(trace, fu_call, fu_result)
         if not fu_result.ok and is_context_length_result(fu_result) and (deadline - time.monotonic()) > 2.0:
@@ -134,6 +140,7 @@ async def execute_react_turn(
                     ports=ports, tools=react_tools, tool_choice=react_tool_choice if react_tools else None,
                     outer_deadline=deadline, live_prefix=stream_prefix,
                     live_push_interval_seconds=live_push_interval_seconds,
+                    timeline=live_timeline, timeline_round=round_no,
                 )
                 record_call_telemetry(trace, fu_call, fu_result)
                 fu_output = sh_fu_output
@@ -149,6 +156,8 @@ async def execute_react_turn(
             if fu_result.tool_calls and all(tc.name == "render_visual" or tc.name.startswith("render_") for tc in fu_result.tool_calls):
                 if vis_fu_content.strip():
                     prior_visual_stream.append(vis_fu_content.strip())
+            elif fu_result.tool_calls and vis_fu_content.strip():
+                live_timeline.record_narration(round_no, vis_fu_content.strip())
         if fu_result.ok and (bool(clean_fu_content.strip()) or bool(fu_result.tool_calls)):
             fu_call["outcome"] = "completed"
         else:
@@ -171,32 +180,45 @@ async def execute_react_turn(
     except Exception:
         effective_react_budget = base_react_budget
 
-    def _publish_tool_step(step_rec: Any) -> None:
-        live_tool_steps.append({
-            "tool": step_rec.tool_name, "status": step_rec.status,
-            "round": step_rec.round_no, "elapsed_ms": step_rec.elapsed_ms,
-        })
+    def _push_timeline_snapshot() -> None:
         prev = None
         if ports.has_active_stream(message_id):
             latest_fn = getattr(ports, "latest_live_snapshot", None)
             prev = latest_fn(message_id) if callable(latest_fn) else None
-        preserved_content, preserved_reasoning = live_content_state[0], None
+        preserved_content = live_content_state[0]
+        preserved_reasoning = live_timeline.accumulated_reasoning()
         if isinstance(prev, dict) and prev.get("attempt") == attempt:
             if isinstance(prev.get("content"), str) and prev["content"]:
                 preserved_content = _visible_stream_text(strip_dsml_markup(prev["content"])[0])
                 live_content_state[0] = preserved_content
-            preserved_reasoning = prev.get("reasoning")
+            if not preserved_reasoning:
+                preserved_reasoning = prev.get("reasoning")
         ports.publish_live_snapshot(message_id, {
             "id": message_id, "status": "generating", "content": preserved_content,
             "model": model, "attempt": attempt, "error": None, "stage": "generating",
-            "reasoning": preserved_reasoning, "tool_steps": list(live_tool_steps),
+            "reasoning": preserved_reasoning,
+            "tool_steps": live_timeline.tool_steps_compat() or list(live_tool_steps),
+            "process_timeline": live_timeline.snapshot(),
         })
+
+    def _publish_tool_start(round_no: int, tc_id: str, tool_name: str, raw_args: Any) -> None:
+        live_timeline.start_tool(round_no, tc_id, tool_name, raw_args)
+        _push_timeline_snapshot()
+
+    def _publish_tool_step(step_rec: Any) -> None:
+        live_tool_steps.append({
+            "tool": step_rec.tool_name, "status": step_rec.status,
+            "round": step_rec.round_no, "elapsed_ms": step_rec.elapsed_ms, "duration_ms": step_rec.elapsed_ms,
+        })
+        live_timeline.finish_tool(step_rec)
+        _push_timeline_snapshot()
 
     react_outcome = await run_bounded_react_loop(
         initial_result=result, base_messages=messages, tools=call_tools, llm_caller=_react_llm_caller,
         session_factory=ports.build_tool_session_factory(), ctx=tool_ctx, sources=sources,
         allow_visual_tools=not text_only_request, budget=effective_react_budget, wall_deadline=deadline,
-        cancel_check=turn_cancel_check, on_step=_publish_tool_step, trajectory_capture=trajectory_capture,
+        cancel_check=turn_cancel_check, on_step=_publish_tool_step, on_tool_start=_publish_tool_start,
+        trajectory_capture=trajectory_capture,
     )
     if react_outcome.stop_reason == "cancelled":
         raise InterruptedError
@@ -208,7 +230,9 @@ async def execute_react_turn(
         "steps": [
             {
                 "round": s.round_no, "tool": s.tool_name, "side_effect_level": s.side_effect_level,
-                "status": s.status, "elapsed_ms": s.elapsed_ms, "truncated": s.truncated, "error_code": s.error_code,
+                "status": s.status, "elapsed_ms": s.elapsed_ms, "duration_ms": s.elapsed_ms,
+                "truncated": s.truncated, "error_code": s.error_code,
+                "arguments_preview": s.arguments_preview, "result_preview": s.result_preview,
             }
             for s in react_outcome.steps
         ],

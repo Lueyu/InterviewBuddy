@@ -90,10 +90,10 @@ class Settings(BaseSettings):
     private_llm_max_output_tokens: int = Field(default=4096, ge=1, le=32000)
 
     # Flash inherits the active connection and model unless explicitly overridden.
-    # Default thinking="disabled" avoids multi-second hidden CoT latency on hybrid-reasoning
-    # flash models (e.g. deepseek-v4-flash) while keeping strong tier full reasoning intact.
+    # Default thinking="enabled" enables transparent step-by-step reasoning on hybrid-reasoning
+    # models while users can toggle fast-answer mode (`thinking_mode="disabled"`) per turn.
     study_flash_model: str = ""
-    study_flash_thinking: Literal["", "enabled", "disabled"] = "disabled"
+    study_flash_thinking: Literal["", "enabled", "disabled"] = "enabled"
     study_strong_model: str = ""
     study_strong_base_url: str = ""
     study_strong_api_key: str = ""

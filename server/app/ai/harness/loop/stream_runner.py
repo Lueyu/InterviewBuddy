@@ -88,6 +88,7 @@ async def run_stream_attempt(
     tools: list[dict[str, Any]] | None = None, tool_choice: Any = None,
     outer_deadline: float | None = None, live_prefix: str = "",
     live_push_interval_seconds: float = DEFAULT_LIVE_PUSH_SECONDS,
+    timeline: Any = None, timeline_round: int = 0,
 ) -> tuple[LLMCallResult, list[str]]:
     """Stream one model invocation via `TurnRuntimePorts`, coalescing DB drafts and monitoring lease."""
     fragments: list[str] = []
@@ -119,11 +120,19 @@ async def run_stream_attempt(
         return vis
 
     def live_snapshot() -> dict[str, Any]:
-        return {
+        snap: dict[str, Any] = {
             "id": message_id, "status": "generating", "content": _merged_visible(),
             "model": model, "attempt": attempt, "error": None, "stage": "generating",
-            "reasoning": "".join(reasoning_parts) or None,
+            "reasoning": (timeline.accumulated_reasoning() if timeline is not None else None) or ("".join(reasoning_parts) or None),
         }
+        if timeline is not None:
+            tl_snap = timeline.snapshot()
+            if tl_snap:
+                snap["process_timeline"] = tl_snap
+            compat_tools = timeline.tool_steps_compat()
+            if compat_tools:
+                snap["tool_steps"] = compat_tools
+        return snap
 
     def push_live(now: float) -> None:
         nonlocal last_push
@@ -191,6 +200,8 @@ async def run_stream_attempt(
         nonlocal last_activity_at
         last_activity_at = time.monotonic()
         reasoning_parts.append(text)
+        if timeline is not None:
+            timeline.append_thought_delta(timeline_round, text)
         push_live(last_activity_at)
 
     call["provider_start_ms"] = round((started - turn["submitted_at"]) * 1000, 2)
@@ -250,6 +261,8 @@ async def run_stream_attempt(
         if not operation.done():
             operation.cancel()
             await asyncio.gather(operation, return_exceptions=True)
+        if timeline is not None:
+            timeline.finish_thought(timeline_round)
         flush_stopped = True
         flush_signal.set()
         flusher_task.cancel()

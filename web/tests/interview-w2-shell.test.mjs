@@ -1337,7 +1337,7 @@ test("interview.css uses strictly 3-tier breakpoints (1120px & 768px only), cons
   assert.ok(cmdkBackdropZ && Number(cmdkBackdropZ[1]) >= 80, "CommandPalette backdrop z-index must be >= 80");
   assert.ok(css.includes("overscroll-behavior: contain"), "Scroll containers must set overscroll-behavior: contain");
   assert.ok(css.includes(".ia-brand:focus-visible"), "Brand link must define focus-visible ring");
-  assert.match(css, /\.ia-shell\s*\{[^}]*grid-template-columns:\s*224px\s+minmax\(0,\s*1fr\);/, "Match the fully expanded workspace rail in Figma 111:75");
+  assert.match(css, /\.ia-shell\s*\{[^}]*grid-template-columns:\s*(?:var\(--ia-rail-width,\s*)?224px\)?\s+minmax\(0,\s*1fr\);/, "Match the fully expanded workspace rail in Figma 111:75");
   assert.match(css, /\.ia-shell\s*\{[^}]*--ia-topbar-height:\s*52px;/);
   assert.match(css, /\.ia-topbar\s*\{[^}]*min-height:\s*var\(--ia-topbar-height\);/);
   assert.match(css, /\.ia-stage\[data-page="chat"\]\s*\{[^}]*height:\s*calc\(100dvh - var\(--ia-topbar-height\)/);

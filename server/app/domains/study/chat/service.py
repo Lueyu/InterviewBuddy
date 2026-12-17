@@ -421,6 +421,10 @@ def stream_snapshot(row):
         snap["error_detail"] = coach["error_detail"]
     if coach.get("memory_events"):
         snap["memory_events"] = coach["memory_events"]
+    if coach.get("process_timeline"):
+        snap["process_timeline"] = coach["process_timeline"]
+    if coach.get("process_meta"):
+        snap["process_meta"] = coach["process_meta"]
     return snap
 
 

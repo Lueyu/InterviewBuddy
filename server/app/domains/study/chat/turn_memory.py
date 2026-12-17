@@ -49,8 +49,7 @@ async def _resolve_turn_hybrid_routing(turn, trace, settings):
                 cfg = dict(await _pkg().AgentAdapter()._effective_for_workspace(row.workspace_id) or {})
             if settings.study_flash_model:
                 cfg["model"] = settings.study_flash_model
-            if settings.study_flash_thinking in ("disabled", "enabled"):
-                cfg["thinking"] = settings.study_flash_thinking
+            cfg["thinking"] = "disabled"
             return cfg
 
         upgraded = await route_hybrid_intent(
