@@ -299,3 +299,111 @@ test('InterviewShell shows working indicator for generating sessions and support
     Object.assign(globalThis, prev);
   }
 });
+
+test('InterviewShell reconciles optimistic working badge back to idle when server finishes and stops polling', async () => {
+  setLocale('zh-CN');
+  const prev = {
+    window: globalThis.window,
+    localStorage: globalThis.localStorage,
+    document: globalThis.document,
+    fetch: globalThis.fetch,
+    setInterval: globalThis.setInterval,
+    clearInterval: globalThis.clearInterval,
+    DateNow: Date.now,
+  };
+  let nowMs = 1_700_000_000_000;
+  Date.now = () => nowMs;
+  let serverGenerating = false;
+  let intervalCb = null;
+  let clearedCount = 0;
+  const store = new Map();
+  const storage = {
+    getItem: (k) => (store.has(k) ? store.get(k) : null),
+    setItem: (k, v) => { store.set(k, String(v)); },
+    removeItem: (k) => { store.delete(k); },
+  };
+  globalThis.localStorage = storage;
+  globalThis.setInterval = (cb) => { intervalCb = cb; return 42; };
+  globalThis.clearInterval = () => { clearedCount += 1; intervalCb = null; };
+  globalThis.window = Object.assign(new EventTarget(), {
+    localStorage: storage,
+    matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }),
+    setInterval: globalThis.setInterval,
+    clearInterval: globalThis.clearInterval,
+    requestAnimationFrame: (cb) => { cb(); return 1; },
+    cancelAnimationFrame: () => {},
+  });
+  globalThis.document = {
+    title: '',
+    documentElement: { dataset: {}, setAttribute() {}, style: { setProperty() {} } },
+    body: { style: { cursor: '', userSelect: '' } },
+    addEventListener() {},
+    removeEventListener() {},
+  };
+  globalThis.fetch = async (url) => {
+    const path = new URL(url, 'http://localhost').pathname;
+    if (path.endsWith('/study/sessions')) {
+      return Response.json({
+        items: [{ id: 12, title: '后台生成的会话', is_generating: serverGenerating, generating_stage: null }],
+      });
+    }
+    if (path.endsWith('/settings/overview')) {
+      return Response.json({ workspace: { name: 'Personal' }, account: { display_name: 'Lueyu' } });
+    }
+    if (path.endsWith('/packs')) {
+      return Response.json({ default_pack_id: 'ai-engineering', packs: [] });
+    }
+    if (path.endsWith('/onboarding/state')) {
+      return Response.json({ completed: true, steps: [] });
+    }
+    return Response.json({ items: [] });
+  };
+
+  const router = createMemoryRouter(
+    [{ path: '/', element: h(InterviewShell), children: [{ path: 'chat', element: h('div', null, 'chat') }] }],
+    { initialEntries: ['/chat'] },
+  );
+  let view;
+  try {
+    await act(async () => {
+      view = create(h(AppStateProvider, null, h(InterviewAppearance, null, h(RouterProvider, { router }))));
+    });
+    for (let i = 0; i < 6; i += 1) {
+      await act(async () => { await Promise.resolve(); });
+    }
+    assert.equal(view.root.findAllByProps({ 'data-testid': 'recent-session-working-badge' }).length, 0);
+    assert.equal(intervalCb, null);
+
+    // Local session starts generating then unmounts (simulating user switching away)
+    await act(async () => {
+      globalThis.window.dispatchEvent(
+        new CustomEvent('study-session-activity', {
+          detail: { sessionId: 12, generating: true, stage: 'thinking' },
+        }),
+      );
+    });
+    assert.equal(view.root.findAllByProps({ 'data-testid': 'recent-session-working-badge' }).length, 1);
+    assert.equal(typeof intervalCb, 'function');
+
+    // 4s later, server poll returns is_generating: false -> override reconciles and polling stops
+    nowMs += 4000;
+    serverGenerating = false;
+    await act(async () => {
+      intervalCb();
+      for (let i = 0; i < 6; i += 1) await Promise.resolve();
+    });
+    assert.equal(view.root.findAllByProps({ 'data-testid': 'recent-session-working-badge' }).length, 0);
+    assert.equal(intervalCb, null);
+    assert.ok(clearedCount >= 1);
+  } finally {
+    Date.now = prev.DateNow;
+    globalThis.setInterval = prev.setInterval;
+    globalThis.clearInterval = prev.clearInterval;
+    if (view) await act(async () => view.unmount());
+    router.dispose();
+    globalThis.window = prev.window;
+    globalThis.localStorage = prev.localStorage;
+    globalThis.document = prev.document;
+    globalThis.fetch = prev.fetch;
+  }
+});

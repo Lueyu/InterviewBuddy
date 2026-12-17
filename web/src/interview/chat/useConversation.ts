@@ -201,25 +201,41 @@ export function useConversation(sessionId?: number) {
     return () => window.removeEventListener?.(archiveEvent, onArchive);
   }, [sessionId, refresh]);
 
-  const generating = session?.messages.find((message) => message.status === "generating");
+  const activeSession = session && session.id === sessionId ? session : undefined;
+  const generating = activeSession?.messages.find((message) => message.status === "generating");
   const messageId = generating?.id;
   const attempt = generating?.attempt;
+  const lastReportedActivityRef = useRef<{ sessionId?: number; generating: boolean; stage: string | null }>({
+    generating: false,
+    stage: null,
+  });
 
-  // Clean up active stream tracking & sync sidebar working indicator when generation starts/ends
+  // Clean up active stream tracking & sync sidebar working indicator only when the loaded session matches sessionId
   useEffect(() => {
     if (!messageId) {
       trackerRef.current = undefined;
       setStream(undefined);
     }
-    if (sessionId) {
+    if (!sessionId || !activeSession) return;
+    const nextGenerating = Boolean(messageId);
+    const nextStage = generating?.trace?.stage ?? null;
+    const prev = lastReportedActivityRef.current;
+    const stateChanged =
+      prev.sessionId !== sessionId || prev.generating !== nextGenerating || prev.stage !== nextStage;
+    const generatingToggled =
+      (prev.sessionId === sessionId && prev.generating !== nextGenerating) || nextGenerating;
+    if (stateChanged) {
+      lastReportedActivityRef.current = { sessionId, generating: nextGenerating, stage: nextStage };
       notifySessionActivity({
         sessionId,
-        generating: Boolean(messageId),
-        stage: generating?.trace?.stage ?? null,
+        generating: nextGenerating,
+        stage: nextStage,
       });
-      notifyHistory();
+      if (generatingToggled) {
+        notifyHistory();
+      }
     }
-  }, [sessionId, messageId]);
+  }, [sessionId, activeSession?.id, messageId, generating?.trace?.stage]);
 
   useEffect(() => {
     if (!sessionId || !messageId) return;

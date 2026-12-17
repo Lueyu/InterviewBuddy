@@ -476,8 +476,15 @@ function Conversation({
     const raw = session?.context?.llm_runtime?.thinking_mode;
     if (raw === "enabled" || raw === "disabled") {
       setThinkingModeState(raw);
+      return;
     }
-  }, [session?.id, session?.context?.llm_runtime?.thinking_mode]);
+    try {
+      const saved = typeof localStorage !== "undefined" ? localStorage.getItem(thinkingStorageKey) : null;
+      setThinkingModeState(saved === "disabled" ? "disabled" : "enabled");
+    } catch {
+      setThinkingModeState("enabled");
+    }
+  }, [session?.id, session?.context?.llm_runtime?.thinking_mode, thinkingStorageKey]);
 
   function handleChangeThinkingMode(next: ThinkingMode) {
     setThinkingModeState(next);

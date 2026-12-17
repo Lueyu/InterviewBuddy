@@ -7630,10 +7630,6 @@
   .cp-ptl-tool-summary {
     padding-left: 0;
   }
-
-  .ia-chat button.ia-composer-thinking-pill {
-    min-height: 36px;
-  }
 }
 
 @media (prefers-reduced-motion: reduce) {
