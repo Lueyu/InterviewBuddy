@@ -1,5 +1,10 @@
 """Generic Harness capability, plugin, pack, principal, and runtime contract definitions."""
+from app.ai.harness.contracts.ports import TraceSinkPort, TurnRuntimePorts
 from app.ai.harness.contracts.specs import (
+    VALID_CHANNELS,
+    VALID_REQUIRED_ROLES,
+    VALID_RISK_TIERS,
+    VALID_SETTING_SCOPES,
     CapabilityPlugin,
     Channel,
     CodeSourceBridge,
@@ -13,10 +18,6 @@ from app.ai.harness.contracts.specs import (
     SettingScope,
     SettingSpec,
     SkillIndexEntry,
-    VALID_CHANNELS,
-    VALID_REQUIRED_ROLES,
-    VALID_RISK_TIERS,
-    VALID_SETTING_SCOPES,
     VisualKindSpec,
     WorkflowSpec,
     WriteMode,
@@ -36,6 +37,8 @@ __all__ = [
     "SettingScope",
     "SettingSpec",
     "SkillIndexEntry",
+    "TraceSinkPort",
+    "TurnRuntimePorts",
     "VALID_CHANNELS",
     "VALID_REQUIRED_ROLES",
     "VALID_RISK_TIERS",
@@ -43,5 +46,6 @@ __all__ = [
     "VisualKindSpec",
     "WorkflowSpec",
     "WriteMode",
+    "ports",
     "specs",
 ]
