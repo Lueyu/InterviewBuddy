@@ -13,7 +13,7 @@ def _pkg():
 
 
 async def _persist_study_chat_otel_trace(turn: dict | None, trace: dict, *, status: str) -> None:
-    from app.ai.harness.loop.trajectory import persist_study_chat_trajectory_safe
+    from app.ai.harness.loop import persist_study_chat_trajectory_safe
     from app.ai.rag.context_cache import enrich_rag_lineage_for_trace
 
     await persist_chat_otel_trace(

@@ -5,6 +5,7 @@ from fastapi import HTTPException
 from sqlalchemy import func, literal, select
 from sqlalchemy.dialects.postgresql import JSONB
 
+from app.ai.harness.loop import salvage_truncated_stream_result
 from app.config import get_settings
 from app.models.study_chat import StudyMessage, StudySession
 from app.platform.i18n.core import request_language
@@ -55,52 +56,6 @@ def interrupted_coach(event):
         ))),
     )
     return StudyMessage.coach.op("||")(func.jsonb_build_object("trace", trace.op("||")(terminal)))
-
-
-_SENTENCE_BOUNDARIES = "。！？.!?\n"
-
-
-def salvage_truncated_stream_result(
-    result,
-    fragments: list[str],
-    *,
-    artifact: str | None = None,
-    language: str = "zh-CN",
-):
-    """Preserve substantial streamed prose at a complete sentence boundary when finish_reason=length."""
-    from app.ai.llm.adapter import LLMCallResult
-
-    if result is None or result.ok or artifact:
-        return result
-    meta = dict(result.meta or {})
-    if str(meta.get("stream_error") or "").lower() != "output_truncated":
-        return result
-    streamed = "".join(fragments).strip()
-    est_tokens = sum(1.0 if ord(ch) > 127 else 0.35 for ch in streamed)
-    if len(streamed) < 200 or est_tokens < 60:
-        return result
-    if streamed[-1] not in _SENTENCE_BOUNDARIES:
-        last_end = max(streamed.rfind(ch) for ch in _SENTENCE_BOUNDARIES)
-        if last_end < 0:
-            return result
-        trimmed = streamed[: last_end + 1].rstrip()
-        if len(trimmed) < 160:
-            return result
-        streamed = trimmed
-    is_en = str(language or "zh-CN").lower().startswith("en")
-    note = (
-        '\n\n---\n> *This reply reached the model\'s single-turn output limit and wrapped up at a complete sentence. Reply "Continue" to expand further.*'
-        if is_en
-        else "\n\n---\n> *本轮回答已触达模型单次输出上限并自动收尾，直接回复「继续」即可接着展开。*"
-    )
-    meta["salvaged_truncation"] = True
-    return LLMCallResult(
-        ok=True,
-        content=streamed + note,
-        finish_reason="length",
-        usage=result.usage,
-        meta=meta,
-    )
 
 
 __all__ = [

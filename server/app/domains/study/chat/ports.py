@@ -162,15 +162,6 @@ async def resolve_fast_post_turn_cfg(pkg: Any, turn: dict[str, Any], coach: dict
     return cfg
 
 
-__all__ = [
-    "StudySessionMemoryStore",
-    "StudyTraceSinkPort",
-    "apply_prefix_pins_to_session",
-    "build_study_context_hooks",
-    "resolve_fast_post_turn_cfg",
-]
-
-
 def build_study_context_hooks(*, render_conversation_fn: Callable[..., str] | None = None) -> Any:
     """Build `ContextDomainHooks` wiring Study-domain prompt policies into `ai/harness/context`."""
     from app.ai.harness.context.assembler import ContextDomainHooks
@@ -245,3 +236,109 @@ class StudyTraceSinkPort:
             .where(DecisionRecord.id == decision_record_id, DecisionRecord.workspace_id == workspace_id)
             .values(trace_id=trace_id)
         )
+
+
+class StudyTurnRuntimePorts:
+    """Implements `TurnRuntimePorts` via `domains.study.chat` package hooks (`_pkg()`)."""
+
+    def __init__(self, pkg: Any) -> None:
+        self._pkg = pkg
+
+    def create_llm_adapter(self) -> Any:
+        return self._pkg.AgentAdapter()
+
+    async def resolve_llm_config(self, turn: dict[str, Any], deadline: float) -> dict[str, Any]:
+        return await self._pkg.resolve_turn_llm_config(self._pkg, turn, deadline)
+
+    async def resolve_runtime_prefs(self, settings: Any, turn: dict[str, Any] | None = None) -> dict[str, Any]:
+        from app.domains.study.chat.turn_model_config import resolve_turn_runtime_prefs
+
+        return await resolve_turn_runtime_prefs(self._pkg, turn or {}, settings)
+
+    async def is_turn_lease_active(self, *, message_id: int, attempt: int) -> bool:
+        session_factory = getattr(self._pkg, "SessionLocal", None)
+        if session_factory is None:
+            from app.db import SessionLocal as session_factory
+        async with session_factory() as checking:
+            active = await checking.scalar(
+                select(StudyMessage.id).where(
+                    StudyMessage.id == message_id,
+                    StudyMessage.status == "generating",
+                    StudyMessage.attempt == attempt,
+                    StudyMessage.expires_at > func.now(),
+                )
+            )
+        return bool(active)
+
+    def publish_live_snapshot(self, message_id: int, snapshot: dict[str, Any]) -> None:
+        self._pkg._publish_live(message_id, snapshot)
+
+    def has_active_stream(self, message_id: int) -> bool:
+        streams = getattr(self._pkg, "_STREAMS", None)
+        return isinstance(streams, dict) and message_id in streams
+
+    def latest_live_snapshot(self, message_id: int) -> dict[str, Any] | None:
+        streams = getattr(self._pkg, "_STREAMS", None)
+        channel = streams.get(message_id) if isinstance(streams, dict) else None
+        latest = getattr(channel, "latest", None) if channel is not None else None
+        return dict(latest) if isinstance(latest, dict) else None
+
+    def stream_poll_interval(self) -> float:
+        return float(getattr(self._pkg, "STREAM_POLL_SECONDS", 0.5))
+
+    def build_tool_session_factory(self) -> Any:
+        return getattr(self._pkg, "SessionLocal", None)
+
+    def make_cancel_check(self, *, message_id: int, attempt: int) -> Any:
+        from app.ai.harness.loop import make_db_turn_cancel_check
+
+        return make_db_turn_cancel_check(
+            getattr(self._pkg, "SessionLocal", None),
+            message_id=message_id,
+            attempt=attempt,
+        )
+
+
+def build_study_turn_hooks(
+    *,
+    run_stream_attempt_fn: Callable[..., Any] | None = None,
+    execute_react_turn_fn: Callable[..., Any] | None = None,
+) -> Any:
+    """Build `TurnDomainHooks` wiring Study-domain policies into `ai/harness/loop.run_turn`."""
+    from app.ai.harness.loop import TurnDomainHooks
+    from app.domains.study.blocks import TEXT_ONLY, extract_blocks, teaching_diagram_fallback
+    from app.domains.study.chat.channels import STREAM_LIVE_PUSH_SECONDS, _messages_tokens, fit_messages
+    from app.domains.study.chat.prompt_composer import attempt_deadline
+    from app.domains.study.coach_contract import record_persisted_auto_retake_card, validate_coach_retake_card
+    from app.domains.study.routing_policy import transient_failure, tutoring_profiles
+    from app.domains.study.source_verification import sanitize_block_code_provenance
+    from app.domains.study.teaching_tools import MAX_VISUAL_BLOCKS
+
+    return TurnDomainHooks(
+        tutoring_profiles_fn=tutoring_profiles,
+        transient_failure_fn=transient_failure,
+        text_only_pattern=TEXT_ONLY,
+        extract_blocks_fn=extract_blocks,
+        teaching_diagram_fallback_fn=teaching_diagram_fallback,
+        max_visual_blocks=MAX_VISUAL_BLOCKS,
+        validate_retake_card_fn=validate_coach_retake_card,
+        sanitize_block_provenance_fn=sanitize_block_code_provenance,
+        record_auto_retake_fn=record_persisted_auto_retake_card,
+        fit_messages_fn=fit_messages,
+        messages_tokens_fn=_messages_tokens,
+        attempt_deadline_fn=attempt_deadline,
+        run_stream_attempt_fn=run_stream_attempt_fn,
+        execute_react_turn_fn=execute_react_turn_fn,
+        live_push_interval_seconds=STREAM_LIVE_PUSH_SECONDS,
+    )
+
+
+__all__ = [
+    "StudySessionMemoryStore",
+    "StudyTraceSinkPort",
+    "StudyTurnRuntimePorts",
+    "apply_prefix_pins_to_session",
+    "build_study_context_hooks",
+    "build_study_turn_hooks",
+    "resolve_fast_post_turn_cfg",
+]
