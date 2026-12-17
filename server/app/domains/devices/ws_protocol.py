@@ -29,11 +29,14 @@ ApprovalStatus = Literal[
 ]
 RpcMethod = Literal[
     "call_local_plugin",
+    "deep_scan_start",
+    "deep_scan_status",
     "fast_search",
     "git_forensics",
     "list_tree",
     "llm_complete",
     "local_diagnose",
+    "query_local_code_evidence",
     "read_skeletons",
     "read_slices",
     "read_symbol_slice",
@@ -57,11 +60,14 @@ VALID_APPROVAL_DECISIONS: frozenset[str] = frozenset({"allow_once", "deny"})
 VALID_RPC_METHODS: frozenset[str] = frozenset(
     {
         "call_local_plugin",
+        "deep_scan_start",
+        "deep_scan_status",
         "fast_search",
         "git_forensics",
         "list_tree",
         "llm_complete",
         "local_diagnose",
+        "query_local_code_evidence",
         "read_skeletons",
         "read_slices",
         "read_symbol_slice",
@@ -131,6 +137,8 @@ def default_rpc_timeout_ms(method: str) -> int:
         return 180_000
     if method in ("repo_resolve_or_fetch", "repo_resolve_or_fetch_v2"):
         return 150_000
+    if method == "query_local_code_evidence":
+        return 45_000
     if method in ("sandbox_run", "local_diagnose"):
         return 30_000
     return 15_000

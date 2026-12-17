@@ -626,7 +626,7 @@ async def test_m2_study_chat_deduplicates_duplicate_diagrams_and_recovers_from_d
 # M3: Tool Gating, Honest Prompt Snapshot, Override, Memory Recall & Router
 # ---------------------------------------------------------------------------
 
-def test_m3_tool_registry_categorization_intent_gating_and_prompt_alignment():
+def test_m3_tool_registry_categorization_intent_gating_and_prompt_alignment(self_hosted_source_runtime):
     from app.ai.harness.contracts import PackContract
 
     # Code-capable default pack (Decision #3 Option A): always exposes 16 constant tools (11 core + 4 code_* + run_readonly_command)

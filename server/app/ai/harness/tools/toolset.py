@@ -15,6 +15,7 @@ from app.ai.harness.contracts.specs import (
     PackContract,
     RuntimeCapabilities,
 )
+from app.platform.runtime.profile import get_profile_defaults
 
 if TYPE_CHECKING:
     from app.ai.harness.registry import HarnessRegistry
@@ -80,7 +81,7 @@ class ToolsetComposer:
         ordered_names: list[str] = list(CORE_TOOL_ORDER)
         if runtime.web_search_enabled:
             ordered_names.append(WEB_TOOL_NAME)
-        if _pack_allows_code(pack):
+        if _pack_allows_code(pack) and get_profile_defaults().can_transfer_source:
             ordered_names.extend(CODE_TOOL_ORDER)
             ordered_names.append(EXEC_TOOL_ORDER[0])
         if _allows_sandbox_run(runtime, pack):

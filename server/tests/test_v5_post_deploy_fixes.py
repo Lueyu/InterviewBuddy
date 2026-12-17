@@ -96,7 +96,7 @@ def test_default_study_context_and_b7_sentence_boundary_salvage():
     assert 'Reply "Continue"' in (salvaged_en.content or "")
 
 
-def test_leading_slash_skills_compatibility_and_session_state_tool_flags():
+def test_leading_slash_skills_compatibility_and_session_state_tool_flags(self_hosted_source_runtime):
     # Leading consecutive commands only (legacy /star maps cleanly to review)
     sids, cleaned = parse_inline_slash_skills("/grill /star InterviewBuddy 项目架构")
     assert sids == ["grill", "review"]

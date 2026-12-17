@@ -578,6 +578,28 @@ async def device_outbound_ws_endpoint(websocket: WebSocket) -> None:
             elif mtype == "roots_sync":
                 synced = hub.handle_roots_sync(dev_id, msg)
                 await _send_json({"type": "roots_sync_ack", **synced})
+            elif mtype == "scan_job_progress":
+                from app.domains.project.edge_deep_scan import get_edge_scan_job_store
+
+                get_edge_scan_job_store().record_progress(
+                    str(msg.get("job_id") or ""),
+                    dev_id,
+                    msg.get("progress") if isinstance(msg.get("progress"), dict) else {},
+                )
+            elif mtype == "scan_job_completed":
+                from app.domains.project.edge_deep_scan import get_edge_scan_job_store
+
+                job_id = str(msg.get("job_id") or "")
+                async with db.SessionLocal() as s:
+                    await get_edge_scan_job_store().record_completion(
+                        s,
+                        job_id=job_id,
+                        device_id=dev_id,
+                        status=str(msg.get("status") or "failed"),
+                        result=msg.get("result") if isinstance(msg.get("result"), dict) else {},
+                    )
+                    await s.commit()
+                await _send_json({"type": "scan_job_ack", "job_id": job_id})
     except WebSocketDisconnect:
         pass
     except Exception:

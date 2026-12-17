@@ -27,7 +27,7 @@ from app.ai.harness.tools.registry import AgentToolContext, AgentToolSpec, Stric
 
 
 class RunWorkflowArgs(StrictToolArgs):
-    workflow: str = Field(min_length=1, max_length=64, description="Registered WorkflowSpec name (e.g. mock, grill, import, exam, case, project_deep_dive).")
+    workflow: str = Field(min_length=1, max_length=64, description="Registered WorkflowSpec name (e.g. mock, grill, import, exam, case, edge_code, project_deep_dive).")
     action: str = Field(min_length=1, max_length=64, description="Action declared on WorkflowSpec.actions.")
     params: dict[str, Any] = Field(default_factory=dict, description="Typed action parameters matching OpSpec.args_model.")
 
@@ -178,7 +178,7 @@ async def run_workflow_tool(
 
 RUN_WORKFLOW_SPEC = AgentToolSpec(
     name="run_workflow",
-    description="Start or advance a deterministic domain workflow (mock, grill, import, exam, case, project_deep_dive) via PolicyEngine.",
+    description="Start or advance a deterministic domain workflow (mock, grill, import, exam, case, edge_code, project_deep_dive) via PolicyEngine.",
     args_model=RunWorkflowArgs,
     side_effect_level="PROPOSAL_WRITE",
     handler=run_workflow_tool,

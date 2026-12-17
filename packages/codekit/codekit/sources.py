@@ -109,7 +109,10 @@ _REDACT_ASSIGN_HINT_RE = re.compile(
     r"(?i)(?:api[_-]?key|access[_-]?key|client[_-]?secret|secret[_-]?key|password|passwd|token|authorization)"
 )
 _REDACT_ASSIGN_RE = re.compile(
-    r"""(?im)((?:["'][\w-]*|(?<![\w-])[\w-]*)(?:api[_-]?key|access[_-]?key|client[_-]?secret|secret[_-]?key|password|passwd|token|authorization)[\w-]*["']?\s*(?::[^=\n]{0,30})?\s*[:=]\s*)([^\n]+)"""
+    r"""(?im)((?:["'][\w-]*|(?<![\w-])[\w-]*)(?:api[_-]?key|access[_-]?key|client[_-]?secret|secret[_-]?key|password|passwd|token|authorization)[\w-]*["']?[ \t]*(?::[^=\n]{0,30})?[ \t]*=\s*)([^\n]+)"""
+)
+_REDACT_COLON_RE = re.compile(
+    r"""(?im)((?:^[ \t]*[\w-]*|["'][\w-]*)(?:api[_-]?key|access[_-]?key|client[_-]?secret|secret[_-]?key|password|passwd|token|authorization)[\w-]*["']?[ \t]*:[ \t]*)(?!(?:int|str|float|bool|bytes|Any|None|Optional|Union|list|dict|tuple|set)\b[^=\n]*$)([^\n]+)"""
 )
 
 
@@ -132,6 +135,7 @@ def redact_source(text: str) -> str:
         text = _REDACT_URL_CRED_RE.sub(r"\1[REDACTED]@", text)
     if _REDACT_ASSIGN_HINT_RE.search(text):
         text = _REDACT_ASSIGN_RE.sub(lambda m: m.group(1) + '"[REDACTED]"', text)
+        text = _REDACT_COLON_RE.sub(lambda m: m.group(1) + '"[REDACTED]"', text)
     return text
 
 

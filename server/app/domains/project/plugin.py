@@ -286,6 +286,7 @@ async def deep_dive_start_wf(session: AsyncSession, ctx: Any, params: Any) -> di
 
 
 from app.domains.project.debrief_workflow import INTERVIEW_DEBRIEF_WORKFLOW_SPEC
+from app.domains.project.edge_code_workflow import EDGE_CODE_WORKFLOW_SPEC
 from app.domains.project.intake_workflow import PROJECT_INTAKE_WORKFLOW_SPEC
 
 PROJECT_PLUGIN = CapabilityPlugin(
@@ -342,6 +343,7 @@ PROJECT_PLUGIN = CapabilityPlugin(
                 ),
             },
         ),
+        EDGE_CODE_WORKFLOW_SPEC,
         PROJECT_INTAKE_WORKFLOW_SPEC,
         INTERVIEW_DEBRIEF_WORKFLOW_SPEC,
     ),

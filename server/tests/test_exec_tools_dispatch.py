@@ -21,7 +21,7 @@ from app.ai.harness.tools.toolset import EXEC_TOOL_ORDER, MAX_TOOLS_PER_SESSION,
 from app.models import StudySession
 
 
-def test_toolset_composer_gates_exec_tools_by_paired_docker_and_pack() -> None:
+def test_toolset_composer_gates_exec_tools_by_paired_docker_and_pack(self_hosted_source_runtime) -> None:
     composer = ToolsetComposer()
     assert EXEC_TOOL_ORDER == ("run_readonly_command", "sandbox_run")
     assert MAX_TOOLS_PER_SESSION == 19

@@ -495,39 +495,42 @@ def apply_device_status_context(turn: dict[str, Any], request_data: dict[str, An
     if online_wss:
         turn_directives["device_status_notice"] = (
             f"Local Edge WSS daemon ONLINE (devices={len(online_devices or ()) or 1}, policy_mode={policy_mode}, "
-            f"authorized_roots={len(authorized_roots)}, managed_repos={managed_repos[:8]}, "
+            f"authorized_roots={authorized_roots[:12]}, managed_repos={managed_repos[:8]}, "
             f"rpc_methods={len(rpc_methods)}, local_plugins={len(local_plugins)}, queued_tasks={queued_cnt}). "
-            "Import only through `propose_resource_change(kind='project', op='import_url', ...)` with local authorization. "
-            "Maintenance and permissions require a trusted local terminal."
+            "If the user's target directory is NOT yet in authorized_roots, tell them the exact command "
+            "`interviewbuddy policy add <目录路径>` (auto hot-syncs in ~2 seconds without restarting daemon). "
+            "For Git URL import use `propose_resource_change(kind='project', op='import_url', ...)`."
         )
         if source_allowed:
             turn_directives["device_status_notice"] += (
-                " For authorized repositories use `code_*` or `run_readonly_command`."
+                " For authorized repositories use `code_*`, `run_readonly_command`, or "
+                "`run_workflow(workflow='edge_code', action='deep_scan'|'scan_status'|'query_evidence', ...)`."
                 " On permission denial, stop probing this repo. Explain the missing permission and recovery"
-                " in plain language without tool logs, error codes or attempt counts. An executed=false result"
-                " never reached the device. Past evidence does not establish current access."
+                " in plain language without tool logs, error codes or attempt counts."
             )
     elif paired_devices and is_dev_online:
         turn_directives["device_status_notice"] = (
             f"Paired local device heartbeat ONLINE (online={len(online_devices or ())}, online_wss=False, queued_tasks={queued_cnt}), "
-            "but no live Edge WSS tunnel is connected; ask the user to run `interviewbuddy daemon start` for live repo import."
+            "but no live Edge WSS tunnel is connected; ask the user to run `interviewbuddy daemon start` for live repo analysis."
         )
     elif paired_devices:
         turn_directives["device_status_notice"] = (
             f"Paired local devices are OFFLINE (paired={len(paired_devices)}, online_wss=False, queued_tasks={queued_cnt}). "
-            "Code repository import and local code/exec tools will fail closed with DEVICE_OFFLINE; ask the user to run `interviewbuddy daemon start` or check `/settings?tab=devices`."
+            "Local code scanning and evidence lookup will fail closed with DEVICE_OFFLINE; ask the user to run `interviewbuddy daemon start` or check `/settings?tab=devices`."
         )
     else:
         turn_directives["device_status_notice"] = (
             "No local Edge WSS device is paired yet (paired=0, online_wss=False). "
-            "Repository import requires pairing a device at `/settings?tab=devices` and running `interviewbuddy daemon start`."
+            "Local code scanning requires pairing a device at `/settings?tab=devices` and running `interviewbuddy daemon start`."
         )
     if not source_allowed:
         turn_directives["device_status_notice"] += (
-            " Cloud: use only authorized project summaries and evidence (`query_resources`). "
-            "Never try code_*, deep_dive_project_source, host commands, sandbox or workflows to read the repository. "
-            "Even an online device or source_ready does not grant source access. "
-            "If implementation evidence is missing, ask about it. Do not invent details or print internal codes."
+            " Cloud mode: Never try code_* tools directly or fabricate source lines. "
+            "When Edge WSS is ONLINE, use `run_workflow(workflow='edge_code', action='deep_scan', params={'repo': '<目录或别名>', 'mode': 'auto'})` "
+            "to dispatch full/incremental local Deep scan (check async progress via `action='scan_status'`), and use "
+            "`run_workflow(workflow='edge_code', action='query_evidence', params={'repo': '<目录或别名>', 'question': '...'})` "
+            "during Q&A to verify implementation details on the user's computer and obtain grounded file/line citations and scrubbed <=50-line excerpts. "
+            "For already-saved projects, also read authorized summaries via `query_resources`."
         )
 
 

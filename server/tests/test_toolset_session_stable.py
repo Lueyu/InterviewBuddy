@@ -178,7 +178,7 @@ def b2_fake_harness(monkeypatch: pytest.MonkeyPatch):
     reg.clear()
 
 
-def test_toolset_composer_counts_ordering_and_intra_session_byte_stability() -> None:
+def test_toolset_composer_counts_ordering_and_intra_session_byte_stability(self_hosted_source_runtime) -> None:
     from app.ai.harness.tools.toolset import ToolsetComposer
 
     composer = ToolsetComposer()
@@ -231,7 +231,7 @@ def test_toolset_composer_counts_ordering_and_intra_session_byte_stability() -> 
     assert session_ctx["toolset_fingerprint"] == fingerprints[0]
 
 
-def test_toolset_composer_exec_tools_pinning_and_18_tool_cap() -> None:
+def test_toolset_composer_exec_tools_pinning_and_18_tool_cap(self_hosted_source_runtime) -> None:
     from app.ai.harness.tools.toolset import EXEC_TOOL_ORDER, MAX_TOOLS_PER_SESSION, ToolsetComposer
 
     assert EXEC_TOOL_ORDER == ("run_readonly_command", "sandbox_run")

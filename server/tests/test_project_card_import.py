@@ -231,8 +231,8 @@ async def test_project_card_import_scrubs_secrets_and_rejects_oversized_or_long_
         card_row = await db_session.get(ProjectCard, ok_resp.json()["id"])
         assert secret not in json.dumps(card_row.card_json, ensure_ascii=False)
 
-        # Reject > 12 lines excerpt
-        bad_excerpt = "\n".join(f"line {i}" for i in range(13))
+        # Reject > 50 lines excerpt
+        bad_excerpt = "\n".join(f"line {i}" for i in range(51))
         too_many_lines = await client.post("/project-cards/import", json=_make_valid_card(excerpt=bad_excerpt))
         assert too_many_lines.status_code == 422
 

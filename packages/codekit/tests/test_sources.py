@@ -43,6 +43,19 @@ def test_safe_source_path_and_redaction_preserves_lines():
     assert safe_obj["api_key"] == "[REDACTED]"
     assert "sk-abcdefghijklmnopqrstuvwxyz" not in safe_obj["nested"][0]
 
+    # Python type annotations containing `tokens: int` must NOT corrupt subsequent lines
+    py_code = (
+        "def execute_step(tokens: int) -> str:\n"
+        "    if not check_budget(tokens, 4096):\n"
+        "        return 'budget_exceeded'\n"
+        "    api_key = 'raw-secret-literal-999'\n"
+        "    return 'ok'\n"
+    )
+    redacted_py = redact_source(py_code)
+    assert "if not check_budget(tokens, 4096):" in redacted_py
+    assert "raw-secret-literal-999" not in redacted_py
+    assert len(redacted_py.splitlines()) == len(py_code.splitlines())
+
 
 def test_local_repo_source_provider_primitives_and_symlink_safety(tmp_path: Path):
     repo = tmp_path / "repo"

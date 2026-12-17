@@ -7,7 +7,8 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 MAX_CARD_BYTES = 256 * 1024
-MAX_EXCERPT_LINES = 12
+MAX_EXCERPT_LINES = 50
+MAX_CARD_TOTAL_EXCERPT_LINES = 300
 
 
 class CardPayloadTooLargeError(ValueError):
@@ -22,7 +23,7 @@ class CardEvidenceRef(_StrictModel):
     path: str = Field(min_length=1, max_length=512)
     line_start: int = Field(ge=1)
     line_end: int = Field(ge=1)
-    excerpt: str | None = Field(default=None, max_length=2400)
+    excerpt: str | None = Field(default=None, max_length=8000)
 
     @field_validator("excerpt")
     @classmethod
@@ -164,6 +165,23 @@ class ProjectCardV1(_StrictModel):
     narratives: CardNarratives | None = None
     redaction_report: CardRedactionReport
     provenance: Literal["repository_observation"]
+
+    @model_validator(mode="after")
+    def _total_excerpt_lines_budget(self) -> ProjectCardV1:
+        total = 0
+        for dec in self.decisions:
+            for ref in dec.citations:
+                if ref.excerpt:
+                    total += len(ref.excerpt.splitlines())
+        for wp in self.weak_points:
+            for ref in wp.evidence:
+                if ref.excerpt:
+                    total += len(ref.excerpt.splitlines())
+        if total > MAX_CARD_TOTAL_EXCERPT_LINES:
+            raise ValueError(
+                f"ProjectCard 摘录总行数 {total} 超过预算上限 {MAX_CARD_TOTAL_EXCERPT_LINES} 行"
+            )
+        return self
 
 
 def validate_card_payload_bytes(raw_bytes: bytes | int) -> int:
