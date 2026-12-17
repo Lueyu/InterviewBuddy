@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 import subprocess
 import time
 from collections.abc import Awaitable, Callable, Mapping, Sequence
@@ -119,7 +120,16 @@ def _run_git_lines(repo_root: Path, *args: str) -> list[str] | None:
         return None
 
 
-def _find_zero_index_reverse_impact(repo_root: Path, changed_files: Sequence[str], *, limit: int = _MAX_INCREMENTAL_FILES) -> list[str]:
+_GIT_HEX_SHA_RE = re.compile(r"^[0-9a-fA-F]{7,40}$")
+
+
+def _find_zero_index_reverse_impact(
+    repo_root: Path,
+    changed_files: Sequence[str],
+    *,
+    limit: int = _MAX_INCREMENTAL_FILES,
+    home_dir: Path | None = None,
+) -> list[str]:
     """Zero-index 1-hop reverse impact lookup via `git grep` on changed module stems."""
     impacted: list[str] = []
     seen: set[str] = set()
@@ -132,7 +142,13 @@ def _find_zero_index_reverse_impact(repo_root: Path, changed_files: Sequence[str
         stem = Path(p).stem
         if not stem or len(stem) < 3 or stem in ("__init__", "index", "main", "app", "types", "utils", "config"):
             continue
-        res = fast_grep_repo(repo_root, stem, limit=15, timeout=5.0)
+        res = fast_grep_repo(
+            repo_root,
+            stem,
+            limit=15,
+            timeout=5.0,
+            allowed=lambda fp: check_privacy_blocklist(fp, home_dir=home_dir).allowed,
+        )
         for hit in res.get("matches") or ():
             hp = str(hit.get("path") or "").replace("\\", "/").lstrip("/")
             if hp and hp not in seen:
@@ -175,6 +191,8 @@ def compute_incremental_scope(
     repo_root: Path,
     index: Any = None,
     base_commit_sha: str | None = None,
+    *,
+    home_dir: Path | None = None,
 ) -> dict[str, Any]:
     """Compute git diff + dirty files + 1-hop reverse callers/importers (zero-index by default)."""
     head_sha, branch = _detect_git_head(repo_root)
@@ -190,7 +208,7 @@ def compute_incremental_scope(
         if part and is_safe_source_path(part):
             dirty_files.append(part)
 
-    if not clean_base or clean_base == "workspace-local":
+    if not clean_base or clean_base == "workspace-local" or not _GIT_HEX_SHA_RE.fullmatch(clean_base):
         return {
             "can_incremental": False,
             "unchanged": False,
@@ -210,7 +228,7 @@ def compute_incremental_scope(
             "impacted_files": [],
         }
 
-    diff_files = _run_git_lines(repo_root, "diff", "--name-only", f"{clean_base}..HEAD")
+    diff_files = _run_git_lines(repo_root, "diff", "--no-ext-diff", "--name-only", f"{clean_base}..HEAD", "--")
     if diff_files is None and clean_base != head_sha:
         # Base SHA not reachable (force push / shallow clone) -> fall back to full scan
         return {
@@ -243,7 +261,9 @@ def compute_incremental_scope(
     if index is not None and hasattr(index, "find_reverse_impact"):
         impacted = index.find_reverse_impact(changed, limit=_MAX_INCREMENTAL_FILES)
     else:
-        impacted = _find_zero_index_reverse_impact(repo_root, changed, limit=_MAX_INCREMENTAL_FILES)
+        impacted = _find_zero_index_reverse_impact(
+            repo_root, changed, limit=_MAX_INCREMENTAL_FILES, home_dir=home_dir
+        )
     return {
         "can_incremental": True,
         "unchanged": False,
@@ -395,7 +415,7 @@ async def run_edge_deep_scan(
 
     def _map_and_scope() -> tuple[dict[str, Any], dict[str, Any]]:
         rmap = build_zero_index_repo_map(resolved_root, max_depth=3, limit=200)
-        scope_out = compute_incremental_scope(resolved_root, None, base_commit_sha)
+        scope_out = compute_incremental_scope(resolved_root, None, base_commit_sha, home_dir=home_dir)
         return rmap, scope_out
 
     rmap, scope = await asyncio.to_thread(_map_and_scope)
@@ -501,9 +521,31 @@ async def run_edge_deep_scan(
             "tokens_used": tokens_used,
         }
 
-    # Preserve LLM-authored modules if present on report
-    if isinstance(agent_out["report"].get("modules"), list) and agent_out["report"]["modules"]:
-        grounded["modules"] = agent_out["report"]["modules"]
+    # Sanitize & copy-guard LLM-authored modules so they always pass server CardModule schema
+    raw_mods = agent_out["report"].get("modules")
+    if isinstance(raw_mods, list) and raw_mods:
+        clean_mods: list[dict[str, Any]] = []
+        for idx, m in enumerate(raw_mods[:40]):
+            if not isinstance(m, Mapping):
+                continue
+            raw_name = sources.prose(str(m.get("name") or "")).strip()[:200]
+            name = raw_name or f"module_{idx + 1}"
+            key = str(m.get("key") or m.get("module_key") or f"m_{idx + 1}").strip()[:64] or f"m_{idx + 1}"
+            raw_purpose = sources.prose(str(m.get("purpose") or "")).strip()[:2000]
+            purpose = raw_purpose or f"{name} 核心模块"
+            paths = [
+                norm
+                for p in (m.get("paths") if isinstance(m.get("paths"), list) else [])[:100]
+                if (norm := str(p or "").replace("\\", "/").strip().lstrip("/")) and is_safe_source_path(norm)
+            ]
+            deps = [
+                str(d).strip()[:64]
+                for d in (m.get("dependencies") if isinstance(m.get("dependencies"), list) else [])[:100]
+                if str(d or "").strip()
+            ]
+            clean_mods.append({"key": key, "name": name, "purpose": purpose, "paths": paths, "dependencies": deps})
+        if clean_mods:
+            grounded["modules"] = clean_mods
 
     card = await asyncio.to_thread(
         lambda: build_deep_card(

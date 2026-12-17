@@ -90,16 +90,17 @@ export function useAutoSyncLegacyByokToCloud({
     const marker = buildLegacyByokSyncMarker(scope.key, localLlm);
     if (!claimLegacyByokSyncMarker(marker)) return;
 
-    let cancelled = false;
+    // Intentionally NOT aborted by React StrictMode effect cleanup once claimed:
+    // guarded by `scope.stale()` so workspace/account switches still cancel cleanly.
     void (async () => {
       try {
         const probe = queryClient
           ? await queryClient.fetchQuery(settingsModelsQuery<CloudByokProbeResponse>())
           : await api.get<CloudByokProbeResponse>("/settings/models");
-        if (cancelled || scope.stale()) return;
+        if (scope.stale()) return;
         if (probe?.local_byok_only !== false || probe?.has_cloud_byok === true) return;
         const synced = await syncLocalModelToCloudAccount(localLlm);
-        if (cancelled || scope.stale() || !synced) return;
+        if (scope.stale() || !synced) return;
         if (queryClient) {
           invalidateModelState(queryClient);
         }
@@ -110,9 +111,5 @@ export function useAutoSyncLegacyByokToCloud({
         /* Best-effort background sync: never surface a blocking error or retry loop */
       }
     })();
-
-    return () => {
-      cancelled = true;
-    };
   }, [enabled, workspace, vaultTick, queryClient]);
 }

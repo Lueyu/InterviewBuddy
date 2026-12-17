@@ -275,10 +275,14 @@ function InterviewShellInner() {
   const queryClient = useOptionalQueryClient();
   const overviewQuery = useAppQuery(settingsOverviewQuery());
   const overview = overviewQuery.data;
-  const isDemoWorkspace = Boolean(
-    overview?.workspace?.is_demo || onboardingState?.workspace?.is_demo,
-  );
-  useAutoSyncLegacyByokToCloud({ enabled: !isDemoWorkspace, workspace });
+  const workspaceMetaLoaded = Boolean(overview || onboardingState);
+  const isDemoWorkspace =
+    workspace === "demo" ||
+    Boolean(overview?.workspace?.is_demo || onboardingState?.workspace?.is_demo);
+  useAutoSyncLegacyByokToCloud({
+    enabled: workspaceMetaLoaded && !isDemoWorkspace,
+    workspace,
+  });
   const packsQuery = useAppQuery(packsListQuery());
   const [optimisticPackId, setOptimisticPackId] = useState<string | null>(null);
   const packCatalog = useMemo(() => normalizePackCatalogResponse(packsQuery.data), [packsQuery.data]);

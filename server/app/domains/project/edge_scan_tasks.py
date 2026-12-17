@@ -103,7 +103,7 @@ def serialize_edge_scan_task(rec: Mapping[str, Any], *, english: bool = False) -
 
 async def stream_edge_scan_events(
     jobs: Mapping[str, dict[str, Any]],
-    subscribers: dict[str, set[asyncio.Queue[dict[str, Any]]]],
+    subscribers: dict[str, set[tuple[asyncio.Queue[dict[str, Any] | None], bool]]],
     *,
     workspace_id: int,
     job_id: str,
@@ -113,8 +113,9 @@ async def stream_edge_scan_events(
     if rec is None or rec.get("workspace_id") != workspace_id:
         yield "event: error\ndata: " + json.dumps({"code": "NOT_FOUND"}, ensure_ascii=False) + "\n\n"
         return
-    queue: asyncio.Queue[dict[str, Any]] = asyncio.Queue(maxsize=64)
-    subscribers.setdefault(job_id, set()).add(queue)
+    queue: asyncio.Queue[dict[str, Any] | None] = asyncio.Queue(maxsize=64)
+    entry = (queue, english)
+    subscribers.setdefault(job_id, set()).add(entry)
     try:
         initial = serialize_edge_scan_task(rec, english=english)
         yield f"event: snapshot\ndata: {json.dumps(initial, ensure_ascii=False)}\n\n"
@@ -123,6 +124,8 @@ async def stream_edge_scan_events(
         while True:
             try:
                 msg = await asyncio.wait_for(queue.get(), timeout=15.0)
+                if msg is None:
+                    return
                 yield f"event: {msg['event']}\ndata: {json.dumps(msg['data'], ensure_ascii=False)}\n\n"
                 if msg["data"].get("status") in ("completed", "failed", "cancelled"):
                     return
@@ -137,7 +140,7 @@ async def stream_edge_scan_events(
     finally:
         subs = subscribers.get(job_id)
         if subs is not None:
-            subs.discard(queue)
+            subs.discard(entry)
             if not subs:
                 subscribers.pop(job_id, None)
 

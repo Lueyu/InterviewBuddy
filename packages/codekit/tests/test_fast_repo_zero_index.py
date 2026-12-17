@@ -140,3 +140,39 @@ def test_zero_index_repo_map_and_deep_card_create_zero_sqlite_files(tmp_path: Pa
     assert len(card["decisions"]) == 1
     # Zero SQLite files created inside repo!
     assert not any(p.suffix in (".sqlite", ".db") for p in repo.rglob("*"))
+
+
+def test_fast_repo_rejects_traversal_pathspec_and_sanitizes_malformed_modules(tmp_path: Path):
+    repo = tmp_path / "repo"
+    _init_repo_with_gitignore(repo)
+    (tmp_path / "outside.py").write_text("SECRET = 1\n", encoding="utf-8")
+
+    # Traversal and colon pathspec magic MUST be rejected
+    assert list_repo_safe_files(repo, path_prefix="../../etc") == ([], False)
+    assert list_repo_safe_files(repo, path_prefix=":(glob)*") == ([], False)
+    assert fast_grep_repo(repo, "SECRET", path_prefix="..")["matches"] == []
+    assert fast_grep_repo(repo, "dispatch_rpc", path_prefix=":(top)src")["matches"] == []
+
+    # Malformed LLM modules (non-dict, empty purpose, blocked path) must sanitize cleanly
+    card = build_deep_card(
+        repo,
+        autopilot_report={
+            "summary": "健壮性测试。",
+            "modules": [
+                "not-a-dict",
+                {"key": "k" * 100, "name": "Router", "purpose": "", "paths": ["src/router.py", ".env"]},
+            ],
+            "decisions": [
+                {
+                    "title": "决策",
+                    "rationale": "原因",
+                    "citations": [{"path": "src/router.py", "line_start": 1, "line_end": 3}],
+                }
+            ],
+            "issues": [],
+        },
+    )
+    assert len(card["modules"]) == 1
+    assert len(card["modules"][0]["key"]) <= 64
+    assert card["modules"][0]["purpose"]
+    assert card["modules"][0]["paths"] == ["src/router.py"]

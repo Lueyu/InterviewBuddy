@@ -353,3 +353,13 @@ async def test_edge_evidence_query_zero_sqlite_and_parallel_tools(tmp_path: Path
     assert out["citations"][0]["path"] == "backend/engine.py"
     cache_dir = ib_home / "cache"
     assert not (cache_dir.exists() and any(p.suffix == ".sqlite" for p in cache_dir.rglob("*")))
+
+
+def test_compute_incremental_scope_rejects_git_flag_injection(tmp_path: Path):
+    from interviewbuddy_cli.edge_evidence_agent import compute_incremental_scope
+
+    repo = tmp_path / "app"
+    _make_sample_repo(repo)
+    evil = compute_incremental_scope(repo, None, "--output=pwned.txt")
+    assert evil["can_incremental"] is False
+    assert not (repo / "pwned.txt").exists()

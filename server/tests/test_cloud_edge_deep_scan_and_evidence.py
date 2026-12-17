@@ -555,10 +555,18 @@ async def test_edge_scan_task_center_live_sse_and_workflow_schema_resilience(
                 "stage": "exploring",
                 "detail": "阅读 server/app/domains/devices/ws_hub.py:1-120",
                 "files_read_count": 3,
-                "tokens_used": 4200,
+                "tokens_used": "malformed_non_int",
                 "active_subagents": 2,
             },
         )
+        # Running scan cannot be deleted (409)
+        from fastapi import HTTPException
+        from app.api.v1.tasks import delete_task
+
+        with pytest.raises(HTTPException) as exc_info:
+            await delete_task("scan_live_sse_1", ws=ws, session=db_session)
+        assert exc_info.value.status_code == 409
+
         await asyncio.sleep(0.05)
         await store.record_completion(
             db_session,
@@ -573,5 +581,10 @@ async def test_edge_scan_task_center_live_sse_and_workflow_schema_resilience(
         assert "event: progress\n" in joined
         assert "ws_hub.py:1-120" in joined
         assert "event: failed\n" in joined
+
+        # Terminal scan can be deleted cleanly via DELETE /api/v1/tasks/{id}
+        del_res = await delete_task("scan_live_sse_1", ws=ws, session=db_session)
+        assert del_res["ok"] is True and del_res["deleted"] is True
+        assert store.get_job("scan_live_sse_1", workspace_id=ws.id) is None
     finally:
         store.clear()

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
-import { createElement as h } from "react";
+import { createElement as h, StrictMode } from "react";
 import { act, create } from "react-test-renderer";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { api } from "../src/api/client.ts";
@@ -1182,7 +1182,7 @@ test("Global useAutoSyncLegacyByokToCloud syncs verified legacy vault on any rou
 
   let syncedView;
   await act(async () => {
-    syncedView = create(h(ShellProbe, { enabled: true }));
+    syncedView = create(h(StrictMode, null, h(ShellProbe, { enabled: true })));
   });
   await flush();
   await flush();

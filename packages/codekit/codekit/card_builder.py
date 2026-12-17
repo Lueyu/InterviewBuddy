@@ -474,16 +474,34 @@ def build_deep_card(
         "provenance": "repository_observation",
     }
 
-    modules = [
-        {
-            "key": str(m.get("key") or m.get("module_key") or ""),
-            "name": str(m.get("name") or "module"),
-            "purpose": str(m.get("purpose") or ""),
-            "paths": [str(p) for p in (m.get("paths") or [])[:100]],
-            "dependencies": [str(d) for d in (m.get("dependencies") or [])[:100]],
-        }
-        for m in (rep.get("modules") or ())
-    ] or fast["modules"]
+    raw_modules = rep.get("modules") if isinstance(rep.get("modules"), list) else ()
+    sanitized_modules: list[dict[str, Any]] = []
+    for idx, m in enumerate(raw_modules[:40]):
+        if not isinstance(m, Mapping):
+            continue
+        m_name = str(m.get("name") or f"module_{idx + 1}").strip()[:200] or f"module_{idx + 1}"
+        m_key = str(m.get("key") or m.get("module_key") or f"m_{idx + 1}").strip()[:64] or f"m_{idx + 1}"
+        m_purpose = str(m.get("purpose") or "").strip()[:2000] or f"Core responsibilities of {m_name}"
+        m_paths = [
+            norm
+            for p in (m.get("paths") if isinstance(m.get("paths"), list) else [])[:100]
+            if (norm := str(p or "").replace("\\", "/").strip().lstrip("/")) and is_safe_source_path(norm)
+        ]
+        m_deps = [
+            str(d).strip()[:64]
+            for d in (m.get("dependencies") if isinstance(m.get("dependencies"), list) else [])[:100]
+            if str(d or "").strip()
+        ]
+        sanitized_modules.append(
+            {
+                "key": m_key,
+                "name": m_name,
+                "purpose": m_purpose,
+                "paths": m_paths,
+                "dependencies": m_deps,
+            }
+        )
+    modules = sanitized_modules or fast["modules"]
 
     claims = list(rep.get("claims") or ())
     decisions: list[dict[str, Any]] = []

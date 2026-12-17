@@ -193,6 +193,15 @@ async def delete_task(
     ws: Workspace = Depends(get_workspace),
     session: AsyncSession = Depends(get_session),
 ):
+    if task_id.startswith("scan_"):
+        store = get_edge_scan_job_store()
+        rec = store.get_job(task_id, workspace_id=ws.id)
+        if rec is None:
+            raise HTTPException(404, "Background task not found")
+        if rec.get("status") == "running":
+            raise HTTPException(409, "Cannot delete an active deep scan task")
+        store.discard_job(task_id)
+        return {"ok": True, "task_id": task_id, "deleted": True}
     return await delete_or_dismiss_task(session, ws.id, task_id)
 
 

@@ -592,8 +592,26 @@ async def run_local_react_loop(
                     "error_code": "TOOL_TIMEOUT",
                     "message": f"Tool `{tc.name}` timed out after {t_limit:.0f}s; narrow path_prefix or move on.",
                 }
+            except Exception as exc:
+                return {
+                    "ok": False,
+                    "error_code": "LOCAL_TOOL_EXECUTION_ERROR",
+                    "message": scrub_outbound_payload(f"{type(exc).__name__}: {str(exc)[:260]}"),
+                }
 
-        results = await asyncio.gather(*(_exec_one(tc, bc) for tc, bc in call_plans))
+        raw_results = await asyncio.gather(*(_exec_one(tc, bc) for tc, bc in call_plans), return_exceptions=True)
+        results = [
+            (
+                item
+                if isinstance(item, Mapping)
+                else {
+                    "ok": False,
+                    "error_code": "LOCAL_TOOL_EXECUTION_ERROR",
+                    "message": scrub_outbound_payload(f"{type(item).__name__}: {str(item)[:260]}"),
+                }
+            )
+            for item in raw_results
+        ]
 
         made_progress = False
         for (tc, _bc), raw_out in zip(call_plans, results):
@@ -686,8 +704,11 @@ async def run_local_react_loop(
                 "and line ranges already observed in this session."
             )
         messages.append({"role": "user", "content": prompt_tail})
+        finalize_timeout = (
+            min(20.0, max(8.0, fuse.max_wall_seconds * 0.25)) if fuse is not None else 45.0
+        )
         with suppress(asyncio.TimeoutError):
-            retry_resp = await asyncio.wait_for(caller(messages, []), timeout=60.0)
+            retry_resp = await asyncio.wait_for(caller(messages, []), timeout=finalize_timeout)
             if retry_resp.ok:
                 llm_calls += 1
                 rtok = max(0, int(retry_resp.tokens_used))

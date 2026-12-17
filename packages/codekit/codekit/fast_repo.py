@@ -130,20 +130,55 @@ def _is_git_repo(root: Path) -> bool:
     return (root / ".git").exists()
 
 
+def _validate_path_prefix(path_prefix: str) -> str | None:
+    """Validate relative path prefix; reject traversal, colon pathspec magic, control chars, and skip dirs."""
+    raw = str(path_prefix or "").replace("\\", "/").strip()
+    if not raw:
+        return ""
+    if ":" in raw or any(ord(ch) < 32 for ch in raw):
+        return None
+    clean = raw.strip("/")
+    if not clean:
+        return ""
+    parts = clean.split("/")
+    if any(seg in ("", ".", "..") or seg.casefold() in _ALL_SKIP_DIRS for seg in parts):
+        return None
+    return clean
+
+
+def _has_symlink_component(resolved_root: Path, parts: Sequence[str]) -> bool:
+    cur = resolved_root
+    for seg in parts:
+        cur = cur / seg
+        try:
+            if cur.is_symlink():
+                return True
+        except OSError:
+            return True
+    return False
+
+
 def _safe_resolved_file(resolved_root: Path, rel_posix: str) -> Path | None:
     if not is_safe_source_path(rel_posix):
         return None
     parts = rel_posix.split("/")
+    if any(seg in ("", ".", "..") for seg in parts):
+        return None
     if any(p.casefold() in _ALL_SKIP_DIRS for p in parts[:-1]):
         return None
-    cand = resolved_root.joinpath(*parts)
-    if cand.is_symlink():
+    if _has_symlink_component(resolved_root, parts):
         return None
+    cand = resolved_root.joinpath(*parts)
     try:
         res = cand.resolve(strict=True)
     except OSError:
         return None
     if not res.is_file() or not res.is_relative_to(resolved_root):
+        return None
+    resolved_rel = res.relative_to(resolved_root).as_posix()
+    if not is_safe_source_path(resolved_rel):
+        return None
+    if any(p.casefold() in _ALL_SKIP_DIRS for p in resolved_rel.split("/")[:-1]):
         return None
     return res
 
@@ -164,7 +199,9 @@ def list_repo_safe_files(
     if not resolved_root.is_dir():
         return [], False
 
-    clean_prefix = str(path_prefix or "").replace("\\", "/").strip().strip("/")
+    clean_prefix = _validate_path_prefix(path_prefix)
+    if clean_prefix is None:
+        return [], False
     cap = max(1, min(int(max_files), MAX_REPO_FILES))
     depth_cap = max(1, min(int(max_depth), 32))
 
@@ -209,7 +246,19 @@ def list_repo_safe_files(
     # Fallback: bounded non-Git filesystem walk with expanded skip dirs
     entries_fb: list[tuple[str, Path, int]] = []
     truncated_fb = False
-    start_dir = resolved_root.joinpath(*clean_prefix.split("/")) if clean_prefix else resolved_root
+    if clean_prefix:
+        prefix_parts = clean_prefix.split("/")
+        if _has_symlink_component(resolved_root, prefix_parts):
+            return [], False
+        start_dir = resolved_root.joinpath(*prefix_parts)
+        try:
+            start_resolved = start_dir.resolve(strict=True)
+        except OSError:
+            return [], False
+        if not start_resolved.is_relative_to(resolved_root):
+            return [], False
+    else:
+        start_dir = resolved_root
     if start_dir.is_file():
         res = _safe_resolved_file(resolved_root, clean_prefix)
         if res is None:
@@ -433,7 +482,9 @@ def fast_grep_repo(
     clean_q = str(query or "").strip()
     if not clean_q:
         return {"ok": True, "query": "", "matches": [], "engine": "none"}
-    clean_prefix = str(path_prefix or "").replace("\\", "/").strip().strip("/")
+    clean_prefix = _validate_path_prefix(path_prefix)
+    if clean_prefix is None:
+        return {"ok": True, "query": clean_q, "matches": [], "truncated": False, "engine": "rejected_prefix"}
     cap = max(1, min(int(limit), 100))
     deadline = time.monotonic() + max(1.0, float(timeout))
 
@@ -449,6 +500,8 @@ def fast_grep_repo(
             "-i",
             "--no-color",
             "--untracked",
+            "-m",
+            str(min(max(5, cap), 10)),
             "-E" if is_regex else "-F",
             "-e",
             clean_q,

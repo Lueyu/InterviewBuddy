@@ -253,17 +253,38 @@ async def persist_deep_scan_card(
     }
 
 
+def _safe_nonneg_int(value: Any, default: int = 0) -> int:
+    try:
+        return max(0, int(value))
+    except (TypeError, ValueError):
+        return default
+
+
 class EdgeDeepScanJobStore:
     """In-process tracker for async Edge deep scan jobs with real-time SSE streaming & DB persistence."""
 
     def __init__(self) -> None:
         self._jobs: dict[str, dict[str, Any]] = {}
         self._events: dict[str, asyncio.Event] = {}
-        self._subscribers: dict[str, set[asyncio.Queue[dict[str, Any]]]] = {}
+        self._subscribers: dict[str, set[tuple[asyncio.Queue[dict[str, Any] | None], bool]]] = {}
+
+    def _close_subscribers(self, job_id: str) -> None:
+        subs = self._subscribers.pop(job_id, None)
+        if not subs:
+            return
+        for q, _eng in list(subs):
+            try:
+                if q.full():
+                    q.get_nowait()
+                q.put_nowait(None)
+            except Exception:
+                pass
 
     def clear(self) -> None:
         for ev in self._events.values():
             ev.set()
+        for jid in list(self._subscribers.keys()):
+            self._close_subscribers(jid)
         self._jobs.clear()
         self._events.clear()
         self._subscribers.clear()
@@ -272,8 +293,12 @@ class EdgeDeepScanJobStore:
         subs = self._subscribers.get(job_id)
         if not subs:
             return
-        snap = serialize_edge_scan_task(rec, english=False)
-        for q in list(subs):
+        cache: dict[bool, dict[str, Any]] = {}
+        for q, eng in list(subs):
+            snap = cache.get(eng)
+            if snap is None:
+                snap = serialize_edge_scan_task(rec, english=eng)
+                cache[eng] = snap
             try:
                 if q.full():
                     q.get_nowait()
@@ -335,7 +360,7 @@ class EdgeDeepScanJobStore:
             oldest = next(iter(self._jobs))
             self._jobs.pop(oldest, None)
             self._events.pop(oldest, None)
-            self._subscribers.pop(oldest, None)
+            self._close_subscribers(oldest)
         return self.get_job(job_id) or {}
 
     def bind_device(
@@ -360,7 +385,7 @@ class EdgeDeepScanJobStore:
         if ev is not None:
             ev.set()
         self._jobs.pop(job_id, None)
-        self._subscribers.pop(job_id, None)
+        self._close_subscribers(job_id)
 
     def get_job(self, job_id: str, *, workspace_id: int | None = None) -> dict[str, Any] | None:
         rec = self._jobs.get(job_id)
@@ -383,7 +408,7 @@ class EdgeDeepScanJobStore:
         rec["detail"] = detail
         for k in ("files_read_count", "active_subagents", "tokens_used", "llm_calls"):
             if k in safe and safe[k] is not None:
-                rec[k] = int(safe[k])
+                rec[k] = _safe_nonneg_int(safe[k], int(rec.get(k) or 0))
         if safe.get("model"):
             rec["model_name"] = str(safe["model"])[:120]
         rec["updated_at"] = _utc_iso()
@@ -412,7 +437,7 @@ class EdgeDeepScanJobStore:
         rec["finished_at"] = now
         for k in ("tokens_used", "llm_calls", "files_read_count"):
             if safe_result.get(k) is not None:
-                rec[k] = int(safe_result[k])
+                rec[k] = _safe_nonneg_int(safe_result[k], int(rec.get(k) or 0))
         if safe_result.get("model"):
             rec["model_name"] = str(safe_result["model"])[:120]
         rec["active_subagents"] = 0
