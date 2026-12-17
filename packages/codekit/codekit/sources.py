@@ -111,9 +111,28 @@ _REDACT_ASSIGN_HINT_RE = re.compile(
 _REDACT_ASSIGN_RE = re.compile(
     r"""(?im)((?:["'][\w-]*|(?<![\w-])[\w-]*)(?:api[_-]?key|access[_-]?key|client[_-]?secret|secret[_-]?key|password|passwd|token|authorization)[\w-]*["']?[ \t]*(?::[^=\n]{0,30})?[ \t]*=\s*)([^\n]+)"""
 )
-_REDACT_COLON_RE = re.compile(
-    r"""(?im)((?:^[ \t]*[\w-]*|["'][\w-]*)(?:api[_-]?key|access[_-]?key|client[_-]?secret|secret[_-]?key|password|passwd|token|authorization)[\w-]*["']?[ \t]*:[ \t]*)(?!(?:int|str|float|bool|bytes|Any|None|Optional|Union|list|dict|tuple|set)\b[^=\n]*$)([^\n]+)"""
+_REDACT_YAML_MULTILINE_COLON_RE = re.compile(
+    r"""(?im)(^[ \t]*["']?[\w-]*(?:api[_-]?key|access[_-]?key|client[_-]?secret|secret[_-]?key|password|passwd|token|authorization)[\w-]*["']?[ \t]*:[ \t]*\n[ \t]+)([^\n]+)"""
 )
+_REDACT_INLINE_COLON_RE = re.compile(
+    r"""(?im)((?:["'][\w-]*|(?<![\w.-])[\w-]*)(?:api[_-]?key|access[_-]?key|client[_-]?secret|secret[_-]?key|password|passwd|token|authorization)[\w-]*["']?[ \t]*:[ \t]*)([^\s\n][^\n]*)"""
+)
+_TYPE_ANNOTATION_VAL_RE = re.compile(
+    r"""^(?:int|str|float|bool|bytes|Any|None|Optional|Union|Sequence|Mapping|Literal|Callable|list|dict|tuple|set|number|string|boolean|unknown|never|object|void)\b""",
+)
+_FUNC_SIG_TAIL_RE = re.compile(r"""\)\s*(?:->\s*[^:\n]+)?:\s*$""")
+
+
+def _redact_inline_colon(match: re.Match[str]) -> str:
+    prefix = match.group(1)
+    val = match.group(2)
+    key_part = prefix.split(":", 1)[0].strip()
+    is_quoted = len(key_part) >= 2 and key_part[0] in ("'", '"') and key_part[-1] == key_part[0]
+    if val.strip() == '"[REDACTED]"':
+        return match.group(0)
+    if not is_quoted and (_TYPE_ANNOTATION_VAL_RE.match(val) or _FUNC_SIG_TAIL_RE.search(val)):
+        return match.group(0)
+    return prefix + '"[REDACTED]"'
 
 
 def _redacted_lines(match: re.Match[str]) -> str:
@@ -135,7 +154,8 @@ def redact_source(text: str) -> str:
         text = _REDACT_URL_CRED_RE.sub(r"\1[REDACTED]@", text)
     if _REDACT_ASSIGN_HINT_RE.search(text):
         text = _REDACT_ASSIGN_RE.sub(lambda m: m.group(1) + '"[REDACTED]"', text)
-        text = _REDACT_COLON_RE.sub(lambda m: m.group(1) + '"[REDACTED]"', text)
+        text = _REDACT_YAML_MULTILINE_COLON_RE.sub(lambda m: m.group(1) + '"[REDACTED]"', text)
+        text = _REDACT_INLINE_COLON_RE.sub(_redact_inline_colon, text)
     return text
 
 

@@ -425,3 +425,73 @@ async def test_cloud_edge_deep_scan_and_live_evidence_end_to_end_via_run_workflo
         hub.clear()
         store.clear()
         await daemon.close()
+
+
+@pytest.mark.asyncio
+async def test_edge_deep_scan_ignores_fast_card_and_handles_early_completion_race_and_savepoint_rollback(
+    db_session, test_workspace
+):
+    from app.domains.project.edge_deep_scan import (
+        EdgeDeepScanJobStore,
+        find_previous_project_and_card,
+    )
+
+    ws: Workspace = test_workspace
+    proj = Project(
+        workspace_id=ws.id,
+        name="fast-only-repo",
+        repo_url="",
+        owner="",
+        repo="fast-only-repo",
+        meta={"repo_alias": "fast-only-repo"},
+    )
+    db_session.add(proj)
+    await db_session.flush()
+    db_session.add(
+        ProjectCard(
+            workspace_id=ws.id,
+            project_id=proj.id,
+            card_id="card-fast-only",
+            phase="fast",
+            commit_sha="a" * 40,
+            repo_name="fast-only-repo",
+            summary="Static fast summary",
+            card_json={"schema_version": 1, "phase": "fast", "repo": {"name": "fast-only-repo", "commit_sha": "a" * 40}},
+            coverage_json={},
+            authorship_json={},
+            redaction_report={},
+        )
+    )
+    await db_session.flush()
+
+    # 1. `find_previous_project_and_card` MUST ignore `phase="fast"` cards so deep_scan(mode="auto") never short-circuits!
+    matched_proj, prev_deep_card = await find_previous_project_and_card(db_session, ws.id, "fast-only-repo")
+    assert matched_proj is not None and matched_proj.id == proj.id
+    assert prev_deep_card is None
+
+    # 2. Pre-registered job (`device_id=None`) MUST accept early completion frames before `bind_device()` runs,
+    #    and persist errors MUST rollback only the nested savepoint without poisoning the outer session.
+    store = EdgeDeepScanJobStore()
+    store.register_job(
+        "scan_early_race",
+        workspace_id=ws.id,
+        session_id=None,
+        device_id=None,
+        repo_alias="fast-only-repo",
+        mode="auto",
+    )
+    store.record_progress("scan_early_race", 42, {"stage": "analyzing", "detail": "early frame"})
+    assert store.get_job("scan_early_race", workspace_id=ws.id)["device_id"] == 42
+
+    # Invalid card triggers persist failure inside nested savepoint -> outer session stays usable!
+    bad = await store.record_completion(
+        db_session,
+        job_id="scan_early_race",
+        device_id=42,
+        status="completed",
+        result={"ok": True, "card": {"broken": True}},
+    )
+    assert bad is not None and bad["status"] == "failed" and bad["error_code"] == "CARD_PERSIST_FAILED"
+    # Outer db_session MUST still be alive & queryable after nested savepoint rollback!
+    still_ok = await db_session.get(Project, proj.id)
+    assert still_ok is not None and still_ok.id == proj.id

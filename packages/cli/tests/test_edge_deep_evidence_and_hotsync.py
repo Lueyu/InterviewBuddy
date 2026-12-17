@@ -237,19 +237,43 @@ async def test_edge_deep_scan_full_and_incremental_diff_with_1hop_and_fail_close
     assert full_res["card"]["decisions"][0]["citations"][0]["excerpt"]
     assert any(ev.get("stage") == "indexing" for ev in progress_events)
 
-    # 3. Incremental scan when NOTHING changed -> cache hit, 0 LLM calls!
+    # 3a. A prior static `phase="fast"` card MUST NEVER short-circuit mode="auto" (anti-fake-AI gate!)
+    fast_card = {**full_res["card"], "phase": "fast", "decisions": [], "weak_points": []}
+    calls = 0
+    auto_over_fast = await run_edge_deep_scan(
+        ib_home=ib_home,
+        repo_root=repo,
+        mode="auto",
+        base_commit_sha=sha1,
+        previous_card=fast_card,
+        allow_excerpts=True,
+        llm_caller=_fake_deep_llm,
+    )
+    assert auto_over_fast["ok"] is True
+    assert auto_over_fast["mode_used"] == "full"
+    assert auto_over_fast["unchanged"] is False
+    assert auto_over_fast["llm_calls"] > 0
+    assert auto_over_fast["card"]["phase"] == "deep"
+
+    # 3b. Incremental scan when NOTHING changed against a real `phase="deep"` card -> cache hit, 0 LLM calls!
     inc_noop = await run_edge_deep_scan(
         ib_home=ib_home,
         repo_root=repo,
         mode="incremental",
         base_commit_sha=sha1,
         previous_card=full_res["card"],
-        allow_excerpts=True,
+        allow_excerpts=False,
         llm_caller=_fake_deep_llm,
     )
     assert inc_noop["ok"] is True
     assert inc_noop["unchanged"] is True
     assert inc_noop["llm_calls"] == 0
+    # Stripped cached excerpts when allow_excerpts=False
+    assert not any(
+        "excerpt" in c
+        for d in inc_noop["card"].get("decisions") or ()
+        for c in d.get("citations") or ()
+    )
 
     # 4. Modify policy.py -> incremental scope must include policy.py + 1-hop dispatcher.py (NOT unrelated.py)
     (repo / "app" / "policy.py").write_text(

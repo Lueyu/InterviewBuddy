@@ -222,10 +222,26 @@ def _extract_grounded_excerpt(
     return str(scrub_outbound_payload(snippet)), lo, hi
 
 
+def _strip_ref_excerpts(items: list[dict[str, Any]], key: str) -> list[dict[str, Any]]:
+    cleaned: list[dict[str, Any]] = []
+    for item in items:
+        row = dict(item)
+        refs = row.get(key)
+        if isinstance(refs, list):
+            row[key] = [
+                {k: v for k, v in r.items() if k != "excerpt"} if isinstance(r, Mapping) else r
+                for r in refs
+            ]
+        cleaned.append(row)
+    return cleaned
+
+
 def _merge_incremental_card(
     previous_card: Mapping[str, Any],
     fresh_card: dict[str, Any],
     impacted_files: Sequence[str],
+    *,
+    allow_excerpts: bool = True,
 ) -> dict[str, Any]:
     """Preserve grounded decisions & weak points from untouched files and overlay incremental findings."""
     impacted_set = {str(p).replace("\\", "/").strip().lstrip("/") for p in impacted_files}
@@ -254,6 +270,9 @@ def _merge_incremental_card(
     merged_wps = new_wps + [
         w for w in kept_wps if str(w.get("claim") or "").strip().lower() not in seen_wp_claims
     ]
+    if not allow_excerpts:
+        merged_decisions = _strip_ref_excerpts(merged_decisions, "citations")
+        merged_wps = _strip_ref_excerpts(merged_wps, "evidence")
 
     merged = {
         **fresh_card,
@@ -326,8 +345,16 @@ async def run_edge_deep_scan(
             idx.close()
 
     scope, repomap = await asyncio.to_thread(_refresh_index)
-    want_incremental = mode in ("incremental", "auto") and scope["can_incremental"] and isinstance(previous_card, Mapping)
+    prev_is_deep = (
+        isinstance(previous_card, Mapping)
+        and str(previous_card.get("phase") or "").strip().lower() == "deep"
+    )
+    want_incremental = mode in ("incremental", "auto") and scope["can_incremental"] and prev_is_deep
     if want_incremental and scope["unchanged"]:
+        cached_card = dict(previous_card)
+        if not allow_excerpts:
+            cached_card["decisions"] = _strip_ref_excerpts(list(cached_card.get("decisions") or ()), "citations")
+            cached_card["weak_points"] = _strip_ref_excerpts(list(cached_card.get("weak_points") or ()), "evidence")
         await _emit("completed", "代码无变更，命中增量缓存（0 Token）", {"unchanged": True})
         return {
             "ok": True,
@@ -337,7 +364,7 @@ async def run_edge_deep_scan(
             "branch": scope["branch"],
             "changed_files": [],
             "impacted_files": [],
-            "card": dict(previous_card),
+            "card": cached_card,
             "llm_calls": 0,
             "tokens_used": 0,
             "model": model_name or "",
@@ -414,8 +441,8 @@ async def run_edge_deep_scan(
             index_db_path=idx_path,
         )
     )
-    if eff_mode == "incremental" and isinstance(previous_card, Mapping):
-        card = _merge_incremental_card(previous_card, card, impacted_files)
+    if eff_mode == "incremental" and prev_is_deep and isinstance(previous_card, Mapping):
+        card = _merge_incremental_card(previous_card, card, impacted_files, allow_excerpts=allow_excerpts)
 
     grounding = _verify_repo_evidence_refs(resolved_root, card, set())
     card = scrub_outbound_payload(card)
