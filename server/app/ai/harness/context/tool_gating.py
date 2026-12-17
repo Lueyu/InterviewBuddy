@@ -1,0 +1,150 @@
+"""回合画像分类、工具适配元信息、工具门控与技能索引装配（Zero-ORM）。"""
+from __future__ import annotations
+
+from collections.abc import Callable, Sequence
+from typing import Any
+
+from app.platform.i18n.core import Locale
+
+LAYER2_PULL_TOOL_NAMES: tuple[str, ...] = (
+    "describe_capabilities",
+    "get_settings",
+    "query_resources",
+    "get_resource",
+    "search_knowledge",
+    "web_search",
+    "code_list_tree",
+    "code_read_skeletons",
+    "code_read_slices",
+    "code_search_text",
+    "load_skill",
+)
+
+
+def classify_turn_profile(
+    *,
+    route_role: str,
+    route_action: str,
+    panel_intent: str | None,
+    active_skill: str | None,
+    project_relevant: bool,
+    has_explicit_attachments: bool,
+) -> str:
+    """Classify the current turn into a coarse prompt-assembly profile."""
+    skill = str(active_skill or "").strip().lower()
+    panel = str(panel_intent or "").strip().lower()
+    action = str(route_action or "").strip().lower()
+    role = str(route_role or "").strip().lower()
+    if skill in ("plan", "benchmark", "jd") or panel in ("plan", "benchmark"):
+        return "planning"
+    if skill in ("grill", "mock", "case", "pei") or role == "interviewer" or action == "interview":
+        return "interview_grill"
+    if (
+        skill in ("project", "star", "sysdesign", "postmortem", "resume", "review", "repo", "mianjing")
+        or project_relevant
+        or role == "resume"
+        or action in ("project", "improve")
+    ):
+        return "project_deep_dive"
+    if has_explicit_attachments or action in ("explain", "why", "how", "example", "simplify"):
+        return "single_question"
+    return "general_coaching"
+
+
+_classify_turn_profile = classify_turn_profile
+
+
+def new_fit_meta() -> dict[str, object]:
+    """Create initial tool/budget fitting telemetry dictionary."""
+    return {
+        "total_available_tools": 0,
+        "tools_pruned_reason": None,
+        "headroom_guard_triggered": False,
+        "tools_tokens_est": 0,
+        "saved_tool_tokens_est": 0,
+    }
+
+
+def resolve_turn_tool_gating(turn: dict, question: str) -> tuple[bool, bool, bool]:
+    """Return `(clarification_active=False, is_grill_active, allow_native_tools)` without cue/text-only tool wipe."""
+    del question
+    coach = turn.get("coach") if isinstance(turn.get("coach"), dict) else {}
+    active_skill_set = {
+        str(s).strip().lstrip("/").lower()
+        for s in [*(coach.get("active_skills") or []), coach.get("active_skill") or "", *(turn.get("active_skills") or [])]
+        if str(s).strip()
+    }
+    is_grill_active = bool((turn.get("grill_state") or {}).get("active")) or ("grill" in active_skill_set)
+    allow_native_tools = not bool(coach.get("workflow"))
+    return False, is_grill_active, allow_native_tools
+
+
+def compact_skill_index_prompt(
+    language: Locale,
+    *,
+    pack_id: str | None = None,
+    workspace_id: int | None = None,
+    overlay_skills_fn: Callable[..., list[Any]] | None = None,
+    builtin_skill_lookup_fn: Callable[[str], Any] | None = None,
+    fallback_specs: Sequence[Any] = (),
+) -> str:
+    """Return compact skill index (command + short description only, never full bodies)."""
+    from app.ai.harness.registry import ensure_plugins_bootstrapped, get_harness_registry
+
+    ensure_plugins_bootstrapped()
+    reg = get_harness_registry()
+    reg_skills = list(
+        reg.skills.merged_entries(pack_id=pack_id, pack_registry=getattr(reg, "packs", None))
+        if hasattr(reg.skills, "merged_entries")
+        else reg.skills.all()
+    )
+    if workspace_id is not None and overlay_skills_fn is not None:
+        reg_skills = overlay_skills_fn(reg_skills, int(workspace_id), pack_id=pack_id)
+    is_en = language == "en"
+    entries: list[tuple[str, str]] = []
+    for sk in reg_skills:
+        raw_cmd = (sk.command or sk.name or "").strip()
+        cmd = raw_cmd if raw_cmd.startswith("/") else f"/{raw_cmd}"
+        raw_desc = (sk.description or sk.title or "").strip().replace("\n", " ")
+        explicit_en = str(getattr(sk, "description_en", "") or "").strip().replace("\n", " ")
+        is_authored = str(getattr(sk, "plugin_id", "") or "").startswith("authored:")
+        builtin_sp = None if (is_authored or builtin_skill_lookup_fn is None) else builtin_skill_lookup_fn(sk.name)
+        if is_en:
+            en_fallback = explicit_en or (builtin_sp.description_en.strip().replace("\n", " ") if builtin_sp else "")
+            desc = en_fallback or (
+                f"Specialized coaching skill {cmd}."
+                if any("\u4e00" <= c <= "\u9fff" for c in raw_desc)
+                else raw_desc
+            )
+        elif builtin_sp is not None and raw_desc.startswith("["):
+            desc = builtin_sp.description_zh.strip().replace("\n", " ")
+        else:
+            desc = raw_desc
+        if raw_cmd and desc:
+            entries.append((cmd, desc[:140]))
+    if not entries and fallback_specs:
+        entries = [
+            (sp.command, (sp.description_en if is_en else sp.description_zh).strip().replace("\n", " ")[:140])
+            for sp in fallback_specs
+        ]
+    if not entries:
+        return ""
+    header = (
+        "[Skill Index] Call `load_skill(name)` when specialized guidance applies:"
+        if is_en
+        else "[可用专项技能索引] 需要专项教学流程时调用 `load_skill(name)` 展开详细指令："
+    )
+    return "\n".join([header, *[f"- {cmd}: {desc}" for cmd, desc in entries]])
+
+
+_compact_skill_index_prompt = compact_skill_index_prompt
+
+__all__ = [
+    "LAYER2_PULL_TOOL_NAMES",
+    "_classify_turn_profile",
+    "_compact_skill_index_prompt",
+    "classify_turn_profile",
+    "compact_skill_index_prompt",
+    "new_fit_meta",
+    "resolve_turn_tool_gating",
+]

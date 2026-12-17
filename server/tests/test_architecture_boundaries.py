@@ -334,3 +334,58 @@ def test_no_cue_gating_regexes_in_study_capacity() -> None:
     still_present = [str(p.relative_to(APP_ROOT)) for p in removed_modules if p.exists()]
     assert not still_present, f"Legacy tool/trigger modules must be removed: {still_present}"
 
+
+_HARNESS_CONTEXT_ORM_ALLOWLIST = frozenset({
+    Path("ai/harness/context/auto_recall.py"),  # Tracked for Slice 2 long-term memory decoupling
+})
+
+
+def test_harness_context_and_memory_post_turn_have_no_orm_imports() -> None:
+    """ai/harness/context/** (except explicit allowlist) and ai/memory/{ports,post_turn}.py stay ORM-free."""
+    targets = [
+        *sorted((APP_ROOT / "ai" / "harness" / "context").rglob("*.py")),
+        APP_ROOT / "ai" / "memory" / "ports.py",
+        APP_ROOT / "ai" / "memory" / "post_turn.py",
+    ]
+    banned = ("app.models", "app.db")
+    violations: list[str] = []
+    for py_file in targets:
+        if not py_file.exists() or "__pycache__" in py_file.parts:
+            continue
+        rel = py_file.relative_to(APP_ROOT)
+        if rel in _HARNESS_CONTEXT_ORM_ALLOWLIST:
+            continue
+        tree = ast.parse(py_file.read_text(encoding="utf-8-sig"))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.ImportFrom):
+                if node.level > 0:
+                    for resolved in _resolve_relative_module(rel, node.level, node.module):
+                        if _is_forbidden_module(resolved, banned):
+                            violations.append(f"{rel}:{node.lineno} relative-imports forbidden ORM/DB module {resolved}")
+                elif node.module and _is_forbidden_module(node.module, banned):
+                    violations.append(f"{rel}:{node.lineno} imports forbidden ORM/DB module {node.module}")
+            elif isinstance(node, ast.Import):
+                for alias in node.names:
+                    if _is_forbidden_module(alias.name, banned):
+                        violations.append(f"{rel}:{node.lineno} imports forbidden ORM/DB module {alias.name}")
+    assert not violations, "Harness context / memory post-turn ORM boundary violations:\n" + "\n".join(violations)
+
+
+def test_domains_use_harness_context_facade() -> None:
+    """domains/** must not bypass app.ai.harness.context to import internal toolset directly."""
+    banned = ("app.ai.harness.tools.toolset",)
+    violations: list[str] = []
+    for py_file in sorted((APP_ROOT / "domains").rglob("*.py")):
+        if "__pycache__" in py_file.parts:
+            continue
+        rel = py_file.relative_to(APP_ROOT)
+        tree = ast.parse(py_file.read_text(encoding="utf-8-sig"))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.ImportFrom) and node.module and _is_forbidden_module(node.module, banned):
+                violations.append(f"{rel}:{node.lineno} bypasses harness facade to import {node.module}")
+            elif isinstance(node, ast.Import):
+                for alias in node.names:
+                    if _is_forbidden_module(alias.name, banned):
+                        violations.append(f"{rel}:{node.lineno} bypasses harness facade to import {alias.name}")
+    assert not violations, "Domain facade bypass violations:\n" + "\n".join(violations)
+

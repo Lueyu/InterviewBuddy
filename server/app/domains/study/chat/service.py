@@ -25,9 +25,7 @@ from app.models.jd import JdSource
 from app.models.study_chat import StudyMessage, StudySession
 from app.ai.telemetry.http_middleware import bind_correlation_context, current_correlation_id, current_trace_id, get_logger
 from app.platform.errors import build_error_object, classify_llm_error
-from app.ai.memory.short_term import compact_react_messages_for_retry, compact_session_memory_epoch, extract_pinned_facts_from_turns, fit_c2_messages, load_pinned_facts, load_rolling_summary
 from app.ai.llm.adapter import AgentAdapter, LLMCallResult, get_llm_config, is_context_length_result
-from app.ai.harness.context.token_counter import DEFAULT_TOKEN_COUNTER
 from app.platform.security.outbound import OutboundPolicyError
 from app.ai.llm.billing import BillingScope, BudgetPolicyError
 from app.domains.study.chat.capacity import generation_event, interrupted_coach
@@ -320,19 +318,24 @@ async def _execute_reply(message_id: int, attempt: int, *, submitted_at=None, ac
             with using_language(language):
                 await _pkg()._generate(turn, settings, deadline, trace, save, fail, language)
         if trace.get("stage") == "completed" and not coach.get("workflow"):
-            from app.domains.study.chat.post_turn import run_post_turn_memory_consolidation
+            from app.ai.memory import run_post_turn_memory_lifecycle
+            from app.domains.study.chat.ports import StudySessionMemoryStore, resolve_fast_post_turn_cfg
 
-            await run_post_turn_memory_consolidation(
-                pkg=_pkg(),
-                message_id=message_id,
+            pkg = _pkg()
+            await run_post_turn_memory_lifecycle(
+                StudySessionMemoryStore(pkg, notify_stream_fn=notify_stream),
                 turn=turn,
+                message_id=message_id,
+                assistant_text=turn.get("final_content") or "",
                 coach=coach,
-                notify_stream_fn=notify_stream,
+                resolve_fast_llm_cfg=lambda: resolve_fast_post_turn_cfg(pkg, turn, coach),
+                adapter_factory=lambda: pkg.AgentAdapter(),
             )
         else:
-            from app.domains.study.chat.post_turn import persist_session_prefix_pins
+            from app.ai.memory import persist_session_prefix_pins_via_port
+            from app.domains.study.chat.ports import StudySessionMemoryStore
 
-            await persist_session_prefix_pins(_pkg(), turn)
+            await persist_session_prefix_pins_via_port(StudySessionMemoryStore(_pkg()), turn)
     except InterruptedError:
         return
     except asyncio.CancelledError:
