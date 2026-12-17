@@ -52,6 +52,7 @@ interface ModelsApiResponse {
   edge_models?: RemoteModelSummary[];
   server_models?: RemoteModelSummary[];
   local_byok_only?: boolean;
+  has_cloud_byok?: boolean;
   has_legacy_cloud_keys?: boolean;
   scope?: string;
 }
@@ -247,6 +248,58 @@ export function LocalModelSetupPanel({
 
   const edgeModels = remote?.edge_models ?? [];
   const serverModels = remote?.server_models ?? [];
+  const cloudByokEnabled = remote?.local_byok_only === false;
+  const hasCloudByok = remote?.has_cloud_byok === true;
+  const syncModelToCloudAccount = useCallback(async (model: LocalLlmConfig): Promise<boolean> => {
+    try {
+      const pid = encodeURIComponent(model.provider_id || model.provider || "custom");
+      await api.put(`/settings/models/providers/${pid}`, {
+        provider: model.provider,
+        label: model.label,
+        base_url: model.base_url,
+        api_key: model.api_key,
+        models: [
+          {
+            model: model.model,
+            label: model.label,
+            enabled: true,
+            capabilities: model.capabilities,
+          },
+        ],
+      });
+      await api.put("/settings/models/routing", {
+        default_model_id: `${model.provider_id || model.provider || "custom"}::${model.model}`,
+      });
+      return true;
+    } catch {
+      return false;
+    }
+  }, []);
+
+  const autoSyncedKeyRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (isDemo || !cloudByokEnabled || hasCloudByok) return;
+    const localLlm = vault.llm;
+    if (!localLlm || !localLlm.api_key || localLlm.verified === false) return;
+    const scope = currentLocalByokScope();
+    const syncMarker = `${scope}:${localLlm.model_id}`;
+    if (autoSyncedKeyRef.current === syncMarker) return;
+    autoSyncedKeyRef.current = syncMarker;
+    let cancelled = false;
+    void (async () => {
+      const synced = await syncModelToCloudAccount(localLlm);
+      if (cancelled) return;
+      if (synced) {
+        void loadRemote();
+      } else {
+        autoSyncedKeyRef.current = null;
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [isDemo, cloudByokEnabled, hasCloudByok, vault.llm, syncModelToCloudAccount, loadRemote]);
+
   const activeSummary = useMemo(() => {
     if (vault.llm) {
       const preset = findPresetById(vault.llm.provider_id || vault.llm.provider);
@@ -254,8 +307,8 @@ export function LocalModelSetupPanel({
       return {
         ready: true,
         text: isEn
-          ? `Active: ${preset.nameEn} · ${vault.llm.model} (Browser local storage)`
-          : `当前生效：${preset.name} · ${vault.llm.model}（本机浏览器保存${lat}）`,
+          ? `Active: ${preset.nameEn} · ${vault.llm.model} (${hasCloudByok ? "Encrypted in cloud account" : "Browser local storage"})`
+          : `当前生效：${preset.name} · ${vault.llm.model}（${hasCloudByok ? "云端账号加密保存" : "本机浏览器保存"}${lat}）`,
         source: "browser_local" as const,
       };
     }
@@ -274,9 +327,9 @@ export function LocalModelSetupPanel({
       return {
         ready: true,
         text: isEn
-          ? `Active: ${def.provider_name || def.provider} · ${def.model} (Deployment built-in)`
-          : `当前生效：${def.provider_name || def.provider} · ${def.model}（服务端默认内置模型）`,
-        source: "server_env" as const,
+          ? `Active: ${def.provider_name || def.provider} · ${def.model} (${hasCloudByok ? "Encrypted in cloud account" : "Deployment built-in"})`
+          : `当前生效：${def.provider_name || def.provider} · ${def.model}（${hasCloudByok ? "云端账号加密同步" : "服务端默认内置模型"}）`,
+        source: hasCloudByok ? ("cloud_byok" as const) : ("server_env" as const),
       };
     }
     if (modelsQuery.isPending && !remote) {
@@ -291,7 +344,7 @@ export function LocalModelSetupPanel({
       text: isEn ? "No model configured yet." : "尚未配置个人模型。",
       source: "none" as const,
     };
-  }, [vault.llm, edgeModels, serverModels, isEn, modelsQuery.isPending, remote]);
+  }, [vault.llm, edgeModels, serverModels, isEn, modelsQuery.isPending, remote, hasCloudByok]);
 
   const onModelReadyRef = useRef(onModelReady);
   onModelReadyRef.current = onModelReady;
@@ -490,7 +543,21 @@ export function LocalModelSetupPanel({
       }
       const latency = res.latency_ms == null ? "" : " (" + res.latency_ms + " ms)";
       if (action === "retest") {
-        setFeedback({ ok: true, message: model.model + text(" 连接正常", " is reachable") + latency });
+        let retestSynced = false;
+        if (cloudByokEnabled) {
+          retestSynced = await syncModelToCloudAccount(model);
+          if (retestSynced) void loadRemote();
+        }
+        setFeedback({
+          ok: true,
+          message:
+            model.model +
+            text(" 连接正常", " is reachable") +
+            latency +
+            (retestSynced
+              ? text("，已加密同步到云端账号（跨设备通用）。", " and synced encrypted to your account.")
+              : ""),
+        });
         return;
       }
       const nextVault = saveLocalLlm({
@@ -501,30 +568,8 @@ export function LocalModelSetupPanel({
       });
       setVault(nextVault);
       let cloudSynced = false;
-      if (remote && remote.local_byok_only === false) {
-        try {
-          const pid = encodeURIComponent(model.provider_id || model.provider || "custom");
-          await api.put(`/settings/models/providers/${pid}`, {
-            provider: model.provider,
-            label: model.label,
-            base_url: model.base_url,
-            api_key: model.api_key,
-            models: [
-              {
-                model: model.model,
-                label: model.label,
-                enabled: true,
-                capabilities: model.capabilities,
-              },
-            ],
-          });
-          await api.put("/settings/models/routing", {
-            default_model_id: `${model.provider_id || model.provider || "custom"}::${model.model}`,
-          });
-          cloudSynced = true;
-        } catch {
-          cloudSynced = false;
-        }
+      if (cloudByokEnabled) {
+        cloudSynced = await syncModelToCloudAccount(model);
       }
       if (action === "promote") {
         loadBrowserForm(findPresetById(model.provider_id || model.provider), model);
@@ -804,7 +849,9 @@ export function LocalModelSetupPanel({
             <div className="lms-inputs-grid">
               <div className="lms-field">
                 <label htmlFor="lms-api-key-input">
-                  {text("API Key（保存在此浏览器）", "API key (saved in this browser)")}
+                  {cloudByokEnabled
+                    ? text("API Key（加密保存到云端账号，手机与电脑通用）", "API key (encrypted in your cloud account, synced across devices)")
+                    : text("API Key（保存在此浏览器）", "API key (saved in this browser)")}
                 </label>
                 <div className="lms-input-wrap">
                   <input

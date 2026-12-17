@@ -97,6 +97,15 @@ async def _has_legacy_cloud_byok_keys(session: AsyncSession, ws_id: int, *, is_o
     return row is not None
 
 
+async def _has_cloud_byok_row(session: AsyncSession, ws_id: int, *, is_owner: bool) -> bool:
+    """Return True only when an explicit DB BYOK row exists (never for platform `.env` fallback)."""
+    keys = [f"ws:{ws_id}:llm_registry", f"ws:{ws_id}:llm"]
+    if is_owner:
+        keys.extend(["llm_registry", "llm"])
+    row = await session.scalar(select(AppSetting.key).where(AppSetting.key.in_(keys)).limit(1))
+    return row is not None
+
+
 @router.get("/settings/models")
 async def get_models_registry(
     ws: Workspace = Depends(get_workspace),
@@ -149,6 +158,7 @@ async def get_models_registry(
         fast_id = masked["fast_model_id"] or default_id
     local_only = not get_profile_defaults().allows_cloud_byok_persistence
     has_legacy_cloud = await _has_legacy_cloud_byok_keys(session, ws.id, is_owner=scope.is_owner)
+    has_cloud_byok = (not local_only) and await _has_cloud_byok_row(session, ws.id, is_owner=scope.is_owner)
 
     return {
         **masked,
@@ -159,6 +169,7 @@ async def get_models_registry(
         "edge_models": edge_models,
         "server_models": server_models,
         "local_byok_only": local_only,
+        "has_cloud_byok": has_cloud_byok,
         "has_legacy_cloud_keys": has_legacy_cloud,
         "scope": "workspace" if getattr(ws, "is_eval", False) else ("local" if local_only else ("global" if target_ws_id is None else "workspace")),
     }

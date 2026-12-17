@@ -696,6 +696,72 @@ test("IB-18: ModelsRegistryPanel decouples candidate save from verified default,
   assert.doesNotMatch(collectText(el("local-byok-feedback")), /连接成功/);
 });
 
+test("Cloud BYOK auto-syncs legacy verified browser-local key once when has_cloud_byok is false", async (t) => {
+  setupBrowserEnv(t);
+  beginCookieWorkspace("personal", 101);
+  clearLocalByokVault();
+  saveLocalLlm({
+    provider: "deepseek",
+    provider_id: "deepseek",
+    label: "DeepSeek Chat",
+    base_url: "https://api.deepseek.com/v1",
+    model: "deepseek-chat",
+    api_key: "sk-legacy-phone-key-999",
+    capabilities: { vision: false, native_pdf: false, reasoning: false },
+    verified: true,
+    latency_ms: 95,
+  });
+
+  let syncedOnServer = false;
+  const putCalls = [];
+  t.mock.method(api, "get", async (reqPath) => {
+    if (reqPath === "/settings/models") {
+      return {
+        default_model_id: "deepseek::deepseek-chat",
+        fast_model_id: null,
+        models: [],
+        browser_models: [],
+        edge_models: [],
+        server_models: syncedOnServer
+          ? [{ id: "deepseek::deepseek-chat", provider: "deepseek", model: "deepseek-chat" }]
+          : [],
+        local_byok_only: false,
+        has_cloud_byok: syncedOnServer,
+        scope: "workspace",
+      };
+    }
+    return {};
+  });
+  t.mock.method(api, "put", async (reqPath, body) => {
+    putCalls.push({ reqPath, body });
+    if (reqPath.startsWith("/settings/models/providers/")) {
+      syncedOnServer = true;
+    }
+    return { ok: true };
+  });
+
+  let view;
+  await act(async () => {
+    view = create(
+      h(
+        MemoryRouter,
+        { initialEntries: ["/settings?tab=models"] },
+        h(WorkspaceSessionProviderForTest, { isOwner: false }, h(LocalModelSetupPanel)),
+      ),
+    );
+  });
+  await flush();
+  await flush();
+  trackView(t, view);
+
+  assert.equal(putCalls.length, 2);
+  assert.equal(putCalls[0].reqPath, "/settings/models/providers/deepseek");
+  assert.equal(putCalls[0].body.api_key, "sk-legacy-phone-key-999");
+  assert.equal(putCalls[1].reqPath, "/settings/models/routing");
+  assert.equal(putCalls[1].body.default_model_id, "deepseek::deepseek-chat");
+  assert.match(collectText(view.root), /云端账号加密保存/);
+});
+
 test("IB-18: VoiceModelSection respects defaultFocus (tts and asr)", async (t) => {
   setupBrowserEnv(t);
   let focusedId = null;
