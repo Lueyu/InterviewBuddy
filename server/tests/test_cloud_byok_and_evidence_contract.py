@@ -159,6 +159,13 @@ async def test_cloud_fernet_byok_persists_encrypted_and_survives_cleared_browser
             assert body["has_cloud_byok"] is True
             assert any(m["model"] == "deepseek-chat" for m in body["models"])
             assert "sk-fernet-cloud-secret-777" not in get_resp.text
+
+            # Deleting the provider leaves an empty llm_registry row — has_cloud_byok MUST flip back to False
+            del_resp = await client.delete("/api/v1/settings/models/providers/deepseek", headers=headers)
+            assert del_resp.status_code == 200, del_resp.text
+            after_del_resp = await client.get("/api/v1/settings/models", headers=headers)
+            assert after_del_resp.status_code == 200
+            assert after_del_resp.json()["has_cloud_byok"] is False
     finally:
         await db_session.rollback()
         await db_session.execute(delete(AppSetting).where(AppSetting.key.in_(keys)))

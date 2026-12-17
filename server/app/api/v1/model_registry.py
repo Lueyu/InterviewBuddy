@@ -11,17 +11,20 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.llm.adapter.config_store import get_llm_sharing_config
 from app.ai.llm.model_registry import (
+    _seal_context_key,
     get_llm_registry,
     make_model_entry_id,
     mask_llm_registry_for_api,
     normalize_llm_registry_payload,
     save_llm_registry,
+    workspace_llm_registry_key,
 )
 from app.ai.llm.presets import normalize_base_url
 from app.api.deps import get_workspace, require_auth
 from app.db import get_session
 from app.models import AppSetting, Workspace
 from app.platform.auth.local_credentials import AuthenticatedPrincipal
+from app.platform.auth.secret_storage import open_setting
 from app.platform.runtime.edge_llm_bridge import get_edge_daemon_models
 from app.platform.runtime.local_byok import get_request_local_byok, list_local_byok_models_masked
 from app.platform.runtime.profile import get_profile_defaults
@@ -97,13 +100,46 @@ async def _has_legacy_cloud_byok_keys(session: AsyncSession, ws_id: int, *, is_o
     return row is not None
 
 
-async def _has_cloud_byok_row(session: AsyncSession, ws_id: int, *, is_owner: bool) -> bool:
-    """Return True only when an explicit DB BYOK row exists (never for platform `.env` fallback)."""
-    keys = [f"ws:{ws_id}:llm_registry", f"ws:{ws_id}:llm"]
-    if is_owner:
-        keys.extend(["llm_registry", "llm"])
-    row = await session.scalar(select(AppSetting.key).where(AppSetting.key.in_(keys)).limit(1))
-    return row is not None
+async def _has_usable_cloud_byok(
+    session: AsyncSession,
+    ws_id: int,
+    *,
+    is_owner: bool,
+    is_eval: bool = False,
+) -> bool:
+    """Return True only when a persisted DB BYOK row holds a usable credential (never `.env`)."""
+    ws_reg_key = workspace_llm_registry_key(ws_id)
+    candidates: list[tuple[str, str, bool]] = [
+        (ws_reg_key, _seal_context_key(ws_reg_key), True),
+        (f"ws:{ws_id}:llm", f"ws:{ws_id}:llm", False),
+    ]
+    if is_owner and not is_eval:
+        candidates.extend([("llm_registry", _seal_context_key("llm_registry"), True), ("llm", "llm", False)])
+
+    for db_key, seal_ctx, is_reg in candidates:
+        row = await session.get(AppSetting, db_key)
+        if row is None or not isinstance(row.value, dict):
+            continue
+        try:
+            opened = open_setting(seal_ctx, row.value)
+        except Exception:
+            continue
+        if not isinstance(opened, dict):
+            continue
+        if is_reg:
+            norm = normalize_llm_registry_payload(opened)
+            for prov in norm.get("providers") or ():
+                if not str(prov.get("api_key") or "").strip() or not str(prov.get("base_url") or "").strip():
+                    continue
+                if any(m.get("enabled") and str(m.get("model") or "").strip() for m in prov.get("models") or ()):
+                    return True
+        elif (
+            str(opened.get("api_key") or "").strip()
+            and str(opened.get("base_url") or "").strip()
+            and str(opened.get("model") or "").strip()
+        ):
+            return True
+    return False
 
 
 @router.get("/settings/models")
@@ -158,7 +194,12 @@ async def get_models_registry(
         fast_id = masked["fast_model_id"] or default_id
     local_only = not get_profile_defaults().allows_cloud_byok_persistence
     has_legacy_cloud = await _has_legacy_cloud_byok_keys(session, ws.id, is_owner=scope.is_owner)
-    has_cloud_byok = (not local_only) and await _has_cloud_byok_row(session, ws.id, is_owner=scope.is_owner)
+    has_cloud_byok = (not local_only) and await _has_usable_cloud_byok(
+        session,
+        ws.id,
+        is_owner=scope.is_owner,
+        is_eval=bool(getattr(ws, "is_eval", False)),
+    )
 
     return {
         **masked,

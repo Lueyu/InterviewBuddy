@@ -276,28 +276,31 @@ export function LocalModelSetupPanel({
     }
   }, []);
 
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
   const autoSyncedKeyRef = useRef<string | null>(null);
   useEffect(() => {
     if (isDemo || !cloudByokEnabled || hasCloudByok) return;
     const localLlm = vault.llm;
     if (!localLlm || !localLlm.api_key || localLlm.verified === false) return;
     const scope = currentLocalByokScope();
-    const syncMarker = `${scope}:${localLlm.model_id}`;
+    if (!scope || scope.stale()) return;
+    const syncMarker = `${scope.key}:${localLlm.model_id}:${localLlm.tested_at ?? ""}:${localLlm.api_key.length}`;
     if (autoSyncedKeyRef.current === syncMarker) return;
     autoSyncedKeyRef.current = syncMarker;
-    let cancelled = false;
     void (async () => {
       const synced = await syncModelToCloudAccount(localLlm);
-      if (cancelled) return;
+      if (!mountedRef.current || scope.stale()) return;
       if (synced) {
         void loadRemote();
-      } else {
-        autoSyncedKeyRef.current = null;
       }
     })();
-    return () => {
-      cancelled = true;
-    };
   }, [isDemo, cloudByokEnabled, hasCloudByok, vault.llm, syncModelToCloudAccount, loadRemote]);
 
   const activeSummary = useMemo(() => {
@@ -717,7 +720,9 @@ export function LocalModelSetupPanel({
           <span className="lms-dot" aria-hidden="true" />
           <span className="lms-status-text">{activeSummary.text}</span>
         </div>
-        {activeSummary.ready && activeSummary.source !== "server_env" && !isDemo && (
+        {activeSummary.ready &&
+          (activeSummary.source === "browser_local" || activeSummary.source === "edge_daemon") &&
+          !isDemo && (
           <button
             type="button"
             className="lms-secondary-btn"
