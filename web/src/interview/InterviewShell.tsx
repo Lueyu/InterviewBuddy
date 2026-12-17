@@ -18,9 +18,15 @@ import {
 } from "../query/client";
 import {
   packsListQuery,
+  queryKeys,
   recentSessionsQuery,
   settingsOverviewQuery,
+  type RecentSessionItem,
 } from "../query/keys";
+import {
+  sessionActivityEvent,
+  type SessionActivityDetail,
+} from "./chat/useConversation";
 import { prefetchRoute, scheduleWorkspaceWarmup } from "../query/prefetch";
 import CommandPalette from "./CommandPalette";
 import { useInterviewAppearance } from "./appearance";
@@ -54,8 +60,28 @@ import {
 const FOCUSABLE_SELECTOR =
   'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
-type Recent = { id: number; title: string };
+type Recent = RecentSessionItem;
 type Focusable = { focus: () => void; isConnected?: boolean };
+
+const RAIL_WIDTH_MIN = 196;
+const RAIL_WIDTH_MAX = 420;
+const RAIL_WIDTH_DEFAULT = 224;
+
+function clampRailWidth(raw: number): number {
+  if (!Number.isFinite(raw)) return RAIL_WIDTH_DEFAULT;
+  return Math.max(RAIL_WIDTH_MIN, Math.min(RAIL_WIDTH_MAX, Math.round(raw)));
+}
+
+function readRailWidth(storageKey: string): number {
+  try {
+    const value = localStorage.getItem(storageKey);
+    if (!value) return RAIL_WIDTH_DEFAULT;
+    const parsed = Number(value);
+    return Number.isFinite(parsed) && parsed > 0 ? clampRailWidth(parsed) : RAIL_WIDTH_DEFAULT;
+  } catch {
+    return RAIL_WIDTH_DEFAULT;
+  }
+}
 
 function isFocusable(value: unknown): value is Focusable {
   return (
@@ -271,6 +297,7 @@ function InterviewShellInner() {
   } = useOnboarding();
   const workspace = activeWorkspace || getWorkspace();
   const railStorageKey = workspaceStorageKey("cp-rail-collapsed");
+  const railWidthStorageKey = workspaceStorageKey("cp-rail-width");
 
   const queryClient = useOptionalQueryClient();
   const overviewQuery = useAppQuery(settingsOverviewQuery());
@@ -291,9 +318,17 @@ function InterviewShellInner() {
   const packSwitcherRef = useRef<HTMLDivElement>(null);
   const recentQuery = useAppQuery(recentSessionsQuery(6));
   const recent: Recent[] = recentQuery.data ?? [];
+  const [liveWorkingSessions, setLiveWorkingSessions] = useState<
+    Record<number, { generating: boolean; stage?: string | null; at: number }>
+  >({});
+  const railResizeCleanupRef = useRef<(() => void) | null>(null);
   const [railPreference, setRailPreference] = useState<boolean | null>(() =>
     readRailCollapsed(railStorageKey),
   );
+  const [railWidth, setRailWidth] = useState<number>(() => readRailWidth(railWidthStorageKey));
+  const [railResizing, setRailResizing] = useState(false);
+  const railWidthRef = useRef(railWidth);
+  railWidthRef.current = railWidth;
   const [cmdOpen, setCmdOpen] = useState(false);
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
   const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
@@ -354,7 +389,153 @@ function InterviewShellInner() {
 
   useEffect(() => {
     setRailPreference(readRailCollapsed(railStorageKey));
+    setLiveWorkingSessions({});
   }, [railStorageKey]);
+
+  useEffect(() => {
+    setRailWidth(readRailWidth(railWidthStorageKey));
+  }, [railWidthStorageKey]);
+
+  useEffect(() => () => {
+    railResizeCleanupRef.current?.();
+  }, []);
+
+  // Listen to immediate session generation activity events so the sidebar working badge updates with 0ms lag
+  useEffect(() => {
+    if (typeof window === "undefined" || typeof window.addEventListener !== "function") return;
+    const onActivity = (event: Event) => {
+      const detail = (event as CustomEvent<SessionActivityDetail>).detail;
+      if (!detail || typeof detail.sessionId !== "number") return;
+      const now = Date.now();
+      setLiveWorkingSessions((prev) => {
+        const cur = prev[detail.sessionId];
+        if (cur?.generating === detail.generating && cur?.stage === (detail.stage ?? null)) return prev;
+        return {
+          ...prev,
+          [detail.sessionId]: { generating: detail.generating, stage: detail.stage ?? null, at: now },
+        };
+      });
+    };
+    window.addEventListener(sessionActivityEvent, onActivity);
+    return () => window.removeEventListener(sessionActivityEvent, onActivity);
+  }, []);
+
+  const recentRefetchRef = useRef(recentQuery.refetch);
+  recentRefetchRef.current = recentQuery.refetch;
+  const recentDataUpdatedAt = (recentQuery as { dataUpdatedAt?: number }).dataUpdatedAt ?? 0;
+
+  // Reconcile optimistic sidebar activity overrides once fresh server session data catches up
+  useEffect(() => {
+    if (!recentQuery.data) return;
+    const serverTs = recentDataUpdatedAt || Date.now();
+    const byId = new Map<number, Recent>();
+    for (const item of recentQuery.data) byId.set(item.id, item);
+    setLiveWorkingSessions((prev) => {
+      const keys = Object.keys(prev);
+      if (keys.length === 0) return prev;
+      let changed = false;
+      const next: Record<number, { generating: boolean; stage?: string | null; at: number }> = {};
+      const now = Date.now();
+      for (const key of keys) {
+        const sid = Number(key);
+        const entry = prev[sid];
+        if (!entry) continue;
+        const srv = byId.get(sid);
+        if (srv) {
+          const srvGen = Boolean(srv.is_generating);
+          if (srvGen === entry.generating || serverTs >= entry.at + 1500) {
+            changed = true;
+            continue;
+          }
+        } else if (now - entry.at > 15_000) {
+          changed = true;
+          continue;
+        }
+        next[sid] = entry;
+      }
+      return changed ? next : prev;
+    });
+  }, [recentQuery.data, recentDataUpdatedAt]);
+
+  const isSessionWorking = useCallback(
+    (item: Recent): boolean => {
+      const live = liveWorkingSessions[item.id];
+      if (live !== undefined) return live.generating;
+      return Boolean(item.is_generating);
+    },
+    [liveWorkingSessions],
+  );
+
+  const anySessionWorking = useMemo(
+    () =>
+      recent.some((item) => isSessionWorking(item)) ||
+      Object.values(liveWorkingSessions).some((entry) => entry.generating),
+    [recent, isSessionWorking, liveWorkingSessions],
+  );
+
+  // Gently reconcile sidebar session working states only while at least one session is actively generating
+  useEffect(() => {
+    if (!anySessionWorking) return;
+    const timer = setInterval(() => {
+      if (queryClient) {
+        void queryClient.invalidateQueries({ queryKey: queryKeys.recentSessions(6) });
+      } else {
+        void recentRefetchRef.current();
+      }
+    }, 4000);
+    return () => clearInterval(timer);
+  }, [anySessionWorking, queryClient]);
+
+  const persistRailWidth = useCallback(
+    (nextWidth: number) => {
+      const clamped = clampRailWidth(nextWidth);
+      setRailWidth(clamped);
+      try {
+        localStorage.setItem(railWidthStorageKey, String(clamped));
+      } catch {
+        /* ignore private storage errors */
+      }
+    },
+    [railWidthStorageKey],
+  );
+
+  const startRailResize = useCallback(
+    (event: React.PointerEvent<HTMLDivElement>) => {
+      if (railCollapsed || isMobile || event.button !== 0) return;
+      event.preventDefault();
+      railResizeCleanupRef.current?.();
+      const startX = event.clientX;
+      const startWidth = railWidthRef.current;
+      setRailResizing(true);
+      const prevCursor = document.body.style.cursor;
+      const prevSelect = document.body.style.userSelect;
+      document.body.style.cursor = "col-resize";
+      document.body.style.userSelect = "none";
+
+      const onMove = (moveEvt: PointerEvent) => {
+        const next = clampRailWidth(startWidth + (moveEvt.clientX - startX));
+        setRailWidth(next);
+      };
+      const cleanup = (commit: boolean) => {
+        window.removeEventListener("pointermove", onMove);
+        window.removeEventListener("pointerup", onUp);
+        window.removeEventListener("pointercancel", onUp);
+        document.body.style.cursor = prevCursor;
+        document.body.style.userSelect = prevSelect;
+        railResizeCleanupRef.current = null;
+        setRailResizing(false);
+        if (commit) {
+          persistRailWidth(railWidthRef.current);
+        }
+      };
+      const onUp = () => cleanup(true);
+      railResizeCleanupRef.current = () => cleanup(false);
+      window.addEventListener("pointermove", onMove);
+      window.addEventListener("pointerup", onUp);
+      window.addEventListener("pointercancel", onUp);
+    },
+    [railCollapsed, isMobile, persistRailWidth],
+  );
 
   useEffect(() => {
     setMobileDrawerOpen(false);
@@ -687,7 +868,12 @@ function InterviewShellInner() {
     : label("收起侧边栏", "Collapse sidebar");
 
   return (
-    <div className="ia-shell" data-rail-collapsed={railCollapsed ? "true" : "false"}>
+    <div
+      className="ia-shell"
+      data-rail-collapsed={railCollapsed ? "true" : "false"}
+      data-rail-resizing={railResizing ? "true" : "false"}
+      style={{ "--ia-rail-width": `${railWidth}px` } as React.CSSProperties}
+    >
       <a
         href="#ia-main-content"
         className="ia-skip-link"
@@ -745,19 +931,40 @@ function InterviewShellInner() {
                 {recent.length === 0 && (
                   <p>{label("保存的对话会显示在这里", "Saved conversations appear here")}</p>
                 )}
-                {recent.map((item) => (
-                  <NavLink
-                    end
-                    key={item.id}
-                    to={"/chat/" + item.id}
-                    title={item.title}
-                    onMouseEnter={() => handlePrefetchRoute("/chat/" + item.id)}
-                    onFocus={() => handlePrefetchRoute("/chat/" + item.id)}
-                  >
-                    <Icon name="chat" size={14} />
-                    <span>{item.title}</span>
-                  </NavLink>
-                ))}
+                {recent.map((item) => {
+                  const working = isSessionWorking(item);
+                  return (
+                    <NavLink
+                      end
+                      key={item.id}
+                      to={"/chat/" + item.id}
+                      title={working ? `${item.title} (${label("工作中", "Working")})` : item.title}
+                      data-working={working ? "true" : undefined}
+                      onMouseEnter={() => handlePrefetchRoute("/chat/" + item.id)}
+                      onFocus={() => handlePrefetchRoute("/chat/" + item.id)}
+                    >
+                      {working ? (
+                        <span
+                          className="ia-recent-working-spinner"
+                          aria-hidden="true"
+                          data-testid="recent-session-working-spinner"
+                        />
+                      ) : (
+                        <Icon name="chat" size={14} />
+                      )}
+                      <span className="ia-recent-title">{item.title}</span>
+                      {working && (
+                        <span
+                          className="ia-recent-working-badge"
+                          data-testid="recent-session-working-badge"
+                          aria-label={label("正在生成回复", "Generating reply")}
+                        >
+                          {label("工作中", "Working")}
+                        </span>
+                      )}
+                    </NavLink>
+                  );
+                })}
               </section>
               <GettingStartedChecklist />
             </div>
@@ -894,6 +1101,34 @@ function InterviewShellInner() {
             </button>
           )}
         </div>
+        {!railCollapsed && !isMobile && (
+          <div
+            role="separator"
+            tabIndex={0}
+            aria-orientation="vertical"
+            aria-label={label("拖动调整侧边栏宽度，双击重置", "Drag to resize sidebar, double-click to reset")}
+            aria-valuemin={RAIL_WIDTH_MIN}
+            aria-valuemax={RAIL_WIDTH_MAX}
+            aria-valuenow={railWidth}
+            data-testid="sidebar-rail-resizer"
+            className={`ia-rail-resizer${railResizing ? " is-dragging" : ""}`}
+            title={label("拖动调整侧边栏宽度（双击恢复默认）", "Drag to resize sidebar (double-click to reset)")}
+            onPointerDown={startRailResize}
+            onDoubleClick={() => persistRailWidth(RAIL_WIDTH_DEFAULT)}
+            onKeyDown={(event) => {
+              if (event.key === "ArrowRight") {
+                event.preventDefault();
+                persistRailWidth(railWidth + 16);
+              } else if (event.key === "ArrowLeft") {
+                event.preventDefault();
+                persistRailWidth(railWidth - 16);
+              } else if (event.key === "Home") {
+                event.preventDefault();
+                persistRailWidth(RAIL_WIDTH_DEFAULT);
+              }
+            }}
+          />
+        )}
       </aside>
 
       <div className="ia-main">
@@ -1111,18 +1346,34 @@ function InterviewShellInner() {
               {recent.length === 0 && (
                 <p>{label("保存的对话会显示在这里", "Saved conversations appear here")}</p>
               )}
-              {recent.map((item) => (
-                <NavLink
-                  end
-                  key={item.id}
-                  to={"/chat/" + item.id}
-                  title={item.title}
-                  onClick={() => setMobileDrawerOpen(false)}
-                >
-                  <Icon name="chat" size={14} />
-                  <span>{item.title}</span>
-                </NavLink>
-              ))}
+              {recent.map((item) => {
+                const working = isSessionWorking(item);
+                return (
+                  <NavLink
+                    end
+                    key={item.id}
+                    to={"/chat/" + item.id}
+                    title={working ? `${item.title} (${label("工作中", "Working")})` : item.title}
+                    data-working={working ? "true" : undefined}
+                    onClick={() => setMobileDrawerOpen(false)}
+                  >
+                    {working ? (
+                      <span
+                        className="ia-recent-working-spinner"
+                        aria-hidden="true"
+                      />
+                    ) : (
+                      <Icon name="chat" size={14} />
+                    )}
+                    <span className="ia-recent-title">{item.title}</span>
+                    {working && (
+                      <span className="ia-recent-working-badge">
+                        {label("工作中", "Working")}
+                      </span>
+                    )}
+                  </NavLink>
+                );
+              })}
             </section>
 
             <footer className="ia-drawer-footer">

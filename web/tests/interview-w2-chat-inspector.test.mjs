@@ -628,10 +628,10 @@ test("Assistant reply renders collapsed trust bar opening inspector tabs and AIT
       await new Promise((r) => setTimeout(r, 30));
     });
 
-    // AIThinkingOrb displays with live streaming stage from SSE
-    const orbWraps = findAllByClass(view.root, "cp-ai-orb-wrap");
-    assert.equal(orbWraps.length, 1, "Generating message must render AIThinkingOrb");
-    assert.match(textContent(orbWraps[0]), /检索知识库/);
+    // ProcessTimeline displays live streaming stage from SSE
+    const liveTimelines = view.root.findAllByProps({ "data-testid": "process-timeline-live" });
+    assert.equal(liveTimelines.length, 1, "Generating message must render live ProcessTimeline");
+    assert.match(textContent(liveTimelines[0]), /检索知识库/);
 
     // Completed message #51 renders model/duration meta with "查看当轮 Prompt ↗"
     const replyMeta = view.root.findByProps({ className: "ia-minimal-reply-meta cp-tabular" });

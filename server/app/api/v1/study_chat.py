@@ -133,6 +133,7 @@ class NewMessage(Input):
     review_mode: ReviewMode | None = None
     rubric_criterion: str | None = Field(default=None, max_length=200)
     model_id: str | None = Field(default=None, max_length=160)
+    thinking_mode: Literal["auto", "enabled", "disabled"] | None = None
     active_skill: str | None = Field(default=None, max_length=64)
     active_skills: list[str] | None = None
     skill_params: dict | None = None
@@ -285,8 +286,9 @@ def message_item(
         "blocks", "tool_proposals", "memory_events", "attachments", "revision_of",
         "parent_message_id", "mode", "agent_role", "library_inventory", "workflow",
         "error_detail", "exam_review", "pressure_control", "active_skill", "active_skills",
-        "model_id", "context_attachments", "nl_bound_project", "project_import",
+        "model_id", "thinking_mode", "context_attachments", "nl_bound_project", "project_import",
         "config_cards", "client_effects", "secret_redacted",
+        "process_timeline", "process_meta",
     )
     coach_data = row.coach or {}
     item.update({k: v for k, v in coach_data.items() if k in allowed_coach_keys})
@@ -438,9 +440,30 @@ async def history(
     rows = (await session.scalars(query
             .order_by(StudySession.updated_at.desc(), StudySession.id.desc()).offset(offset).limit(limit))).all()
     is_dev = _is_developer_principal(principal, ws)
+    active_by_sid: dict[int, str | None] = {}
+    if rows:
+        sids = [r.id for r in rows]
+        gen_rows = (
+            await session.execute(
+                select(StudyMessage.session_id, StudyMessage.coach)
+                .where(
+                    StudyMessage.session_id.in_(sids),
+                    StudyMessage.role == "assistant",
+                    StudyMessage.status == "generating",
+                    StudyMessage.expires_at > func.now(),
+                )
+            )
+        ).all()
+        for sid, coach_blob in gen_rows:
+            stage = ((coach_blob or {}).get("trace") or {}).get("stage") if isinstance(coach_blob, dict) else None
+            active_by_sid[int(sid)] = str(stage) if isinstance(stage, str) and stage else "generating"
     return {
         "items": [
-            {key: value for key, value in session_item(row, is_developer=is_dev).items() if key != "context"}
+            {
+                **{key: value for key, value in session_item(row, is_developer=is_dev).items() if key != "context"},
+                "is_generating": row.id in active_by_sid,
+                "generating_stage": active_by_sid.get(row.id),
+            }
             for row in rows
         ]
     }
@@ -929,6 +952,7 @@ async def interrupt(session_id: int, message_id: int, session: Db, ws: Owner,
 
 class RetryMessage(Input):
     model_id: str | None = Field(default=None, max_length=160)
+    thinking_mode: Literal["auto", "enabled", "disabled"] | None = None
 
 
 @router.post("/{session_id}/messages/{message_id}/retry", status_code=202)
@@ -978,6 +1002,12 @@ async def retry(
         active_mid = str((row.context or {}).get("active_model_id") or "").strip()
         if active_mid and not retry_coach.get("model_id"):
             retry_coach["model_id"] = active_mid
+    retry_tm = body.thinking_mode if isinstance(body, RetryMessage) else None
+    if retry_tm in ("auto", "enabled", "disabled"):
+        retry_coach["thinking_mode"] = retry_tm
+        cur_rt = dict((row.context or {}).get("llm_runtime") or {})
+        cur_rt["thinking_mode"] = retry_tm
+        row.context = {**(row.context or {}), "llm_runtime": cur_rt}
     next_accept_ver = int((reply.coach or {}).get("accept_version") or 0) + 1
     reply.coach = {
         **retry_coach,

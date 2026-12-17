@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from app.ai.harness.context.masking import ToolOutputBudget, bound_tool_output
 from app.ai.harness.context.token_counter import DEFAULT_TOKEN_COUNTER
 from app.ai.harness.context.untrusted_envelope import source_json
+from app.ai.harness.loop.process_timeline import summarize_tool_args, summarize_tool_result
 from app.ai.harness.loop.trajectory import build_tool_observation_entry
 from app.ai.harness.tools import AgentToolContext, AgentToolSpec, validate_tool_arguments
 from app.ai.harness.tools.generic.errors import source_read_error
@@ -76,6 +77,7 @@ class ReActStepRecord:
     error_code: str | None = None
     idempotency_key: str | None = None
     arguments_preview: str = ""
+    result_preview: str = ""
     memory_event: dict[str, Any] | None = None
     project_import: dict[str, Any] | None = None
     imported_project_id: int | None = None
@@ -132,11 +134,12 @@ async def execute_single_agent_tool(
 ) -> tuple[dict[str, Any], ReActStepRecord, dict[str, Any] | None]:
     """Validate and execute one agent tool call safely, returning `(wire_msg, step_record, proposal_block)`."""
     t0 = time.monotonic()
-    arg_preview = (
+    raw_arg_preview = (
         tc_arguments[:180]
         if isinstance(tc_arguments, str)
         else json.dumps(tc_arguments, ensure_ascii=False)[:180]
     )
+    arg_preview = scrub_chat_secrets(raw_arg_preview).scrubbed_text[:180]
 
     spec = registry.get(tc_name)
     if spec is None:
@@ -160,6 +163,7 @@ async def execute_single_agent_tool(
                 elapsed_ms=elapsed,
                 error_code="unknown_or_forbidden_tool",
                 arguments_preview=arg_preview,
+                result_preview=summarize_tool_result(tc_name, err_payload, status="error", error_code="unknown_or_forbidden_tool"),
             ),
             None,
         )
@@ -178,6 +182,7 @@ async def execute_single_agent_tool(
                 elapsed_ms=elapsed,
                 error_code=str((val_error or {}).get("error_code") or "invalid_tool_arguments"),
                 arguments_preview=arg_preview,
+                result_preview=summarize_tool_result(tc_name, val_error, status="error", error_code=str((val_error or {}).get("error_code") or "invalid_tool_arguments")),
             ),
             None,
         )
@@ -223,6 +228,7 @@ async def execute_single_agent_tool(
                 error_code="tool_timeout",
                 idempotency_key=idem_key,
                 arguments_preview=arg_preview,
+                result_preview=summarize_tool_result(tc_name, timeout_obs, status="error", error_code="tool_timeout"),
             ),
             None,
         )
@@ -250,6 +256,7 @@ async def execute_single_agent_tool(
                 error_code="tool_execution_failed",
                 idempotency_key=idem_key,
                 arguments_preview=arg_preview,
+                result_preview=summarize_tool_result(tc_name, err_obs, status="error", error_code="tool_execution_failed"),
             ),
             None,
         )
@@ -314,7 +321,8 @@ async def execute_single_agent_tool(
             truncated=bounded.truncated,
             error_code=error_code,
             idempotency_key=idem_key,
-            arguments_preview=arg_preview,
+            arguments_preview=summarize_tool_args(tc_name, tc_arguments) or arg_preview,
+            result_preview=summarize_tool_result(tc_name, raw_out, status=status, error_code=error_code),
             memory_event=memory_event if isinstance(memory_event, dict) else None,
             project_import=project_import_payload if isinstance(project_import_payload, dict) else None,
             imported_project_id=imported_pid,

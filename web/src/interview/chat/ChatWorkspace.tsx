@@ -34,7 +34,7 @@ import { useScrollbarGutter } from "../../lib/useScrollbarGutter";
 import { ErrorNotice, type ErrorLike } from "../kit/ErrorNotice";
 import { Icon as KitIcon } from "../kit/Icon";
 import { ChatSessionHeader, titleForPrompt } from "./ChatSessionHeader";
-import { AIThinkingOrb } from "../kit/MotionFeedback";
+import { ProcessTimeline } from "./ProcessTimeline";
 import { UnifiedProse } from "../kit/UnifiedProse";
 import { useReplyPresentation } from "./replyPresentation";
 import { InlineExamTaskCard } from "../tasks/InlineExamTaskCard";
@@ -108,11 +108,11 @@ import {
   type ModelOption,
   type Role,
   type Session,
+  type ThinkingMode,
   type Workflow,
   type WorkflowOperation,
   type WorkflowRun,
   replyProgress,
-  toolDisplayName,
 } from "./model";
 import { Flashcards, PracticeCard } from "./PracticeCards";
 import { ConditionalWorkflowBanner } from "./ConditionalWorkflowBanner";
@@ -461,6 +461,39 @@ function Conversation({
 
   const pressureStorageKey = workspaceStorageKey("cp-interviewer-pressure");
   const interruptStorageKey = workspaceStorageKey("cp-interviewer-interrupt");
+  const thinkingStorageKey = workspaceStorageKey("cp-study-thinking-mode");
+
+  const [thinkingMode, setThinkingModeState] = useState<ThinkingMode>(() => {
+    try {
+      const saved = typeof localStorage !== "undefined" ? localStorage.getItem(thinkingStorageKey) : null;
+      return saved === "disabled" ? "disabled" : "enabled";
+    } catch {
+      return "enabled";
+    }
+  });
+
+  useEffect(() => {
+    const raw = session?.context?.llm_runtime?.thinking_mode;
+    if (raw === "enabled" || raw === "disabled") {
+      setThinkingModeState(raw);
+      return;
+    }
+    try {
+      const saved = typeof localStorage !== "undefined" ? localStorage.getItem(thinkingStorageKey) : null;
+      setThinkingModeState(saved === "disabled" ? "disabled" : "enabled");
+    } catch {
+      setThinkingModeState("enabled");
+    }
+  }, [session?.id, session?.context?.llm_runtime?.thinking_mode, thinkingStorageKey]);
+
+  function handleChangeThinkingMode(next: ThinkingMode) {
+    setThinkingModeState(next);
+    try {
+      if (typeof localStorage !== "undefined") {
+        localStorage.setItem(thinkingStorageKey, next);
+      }
+    } catch { /* ignore private storage errors */ }
+  }
 
   const [input, setInput] = useState(() => restore(activeDraftKey) || draftTopic || "");
   const currentInput = useRef(input);
@@ -1353,6 +1386,7 @@ function Conversation({
         (item) => item.kind === "project" && !item.unpin,
       )?.ref_id ?? "")) ?? urlProjectId ?? session?.context?.project_id,
       agent_question_id: details.questionId,
+      ...(!details.mock ? { thinking_mode: thinkingMode } : {}),
       ...(effectiveModelId ? { model_id: effectiveModelId } : {}),
       ...(details.activeSkill ? { active_skill: details.activeSkill } : {}),
       ...(details.activeSkills?.length ? { active_skills: details.activeSkills } : {}),
@@ -2092,6 +2126,13 @@ function Conversation({
     } catch { /* best-effort */ }
     await perform(async () => {
       const retryModelId = operation === "retry" ? requestModelId(selectedModel?.id, message.model_id) : undefined;
+      const retryPayload =
+        operation === "retry"
+          ? {
+              ...(retryModelId ? { model_id: retryModelId } : {}),
+              thinking_mode: thinkingMode,
+            }
+          : undefined;
       const ticket = await api.post<{ status: string; assistant_message_id: number; attempt: number }>(
         sessionPath(sessionId) +
           "/messages/" +
@@ -2099,7 +2140,7 @@ function Conversation({
           "/" +
           operation +
           (operation === "interrupt" ? "?expected_attempt=" + message.attempt : ""),
-        retryModelId ? { model_id: retryModelId } : undefined,
+        retryPayload,
       );
       // An interrupt is committed before the server issues this ticket. A slow
       // follow-up read should not keep the composer locked after confirmation.
@@ -2891,44 +2932,15 @@ function Conversation({
                       )}
                     </header>
 
-                    {message.status === "generating" && (
-                      <div className="ia-chat-thinking">
-                        <AIThinkingOrb
-                          label={replyProgress(message.trace?.stage, english, t("interview.message.preparing"))}
-                          defaultAriaLabel={label("思考中", "Thinking")}
-                        />
-                        {message.trace?.live_tool_steps?.length ? (
-                          <div className="cp-live-tools-strip" data-testid="live-tool-steps">
-                            <span className="cp-live-tools-label">{label("自主调用：", "Tools:")}</span>
-                            {message.trace.live_tool_steps.map((st, sIdx) => (
-                              <span
-                                key={`${st.tool}:${sIdx}`}
-                                className={`cp-live-tool-pill is-${st.status}`}
-                              >
-                                {toolDisplayName(st.tool, english)}
-                                {typeof st.duration_ms === "number" ? ` · ${st.duration_ms}ms` : ""}
-                              </span>
-                            ))}
-                          </div>
-                        ) : null}
-                      </div>
-                    )}
-
-                    {message.status === "completed" &&
-                      Array.isArray((message.trace?.agent_react as { steps?: Array<{ tool: string; ok?: boolean }> } | undefined)?.steps) &&
-                      ((message.trace?.agent_react as { steps?: Array<{ tool: string; ok?: boolean }> }).steps?.length ?? 0) > 0 && (
-                        <div className="cp-live-tools-strip is-completed" data-testid="completed-tool-steps">
-                          <span className="cp-live-tools-label">{label("已自主调用：", "Invoked:")}</span>
-                          {((message.trace?.agent_react as { steps: Array<{ tool: string; ok?: boolean }> }).steps).map((st, sIdx) => (
-                            <span
-                              key={`${st.tool}:${sIdx}`}
-                              className={`cp-live-tool-pill ${st.ok === false ? "is-failed" : "is-done"}`}
-                            >
-                              {toolDisplayName(st.tool, english)}
-                            </span>
-                          ))}
-                        </div>
-                      )}
+                    <ProcessTimeline
+                      message={message}
+                      english={english}
+                      fallbackStageLabel={
+                        message.status === "generating"
+                          ? replyProgress(message.trace?.stage, english, t("interview.message.preparing"))
+                          : undefined
+                      }
+                    />
 
                     {message.status !== "generating" && message.nl_bound_project && (
                       <div
@@ -3648,6 +3660,8 @@ function Conversation({
             onSelectModel={(model) => setModelChoice({ history: sessionModelId, model })}
             sessionId={sessionId}
             sessionModelId={sessionModelId ?? null}
+            thinkingMode={thinkingMode}
+            onChangeThinkingMode={handleChangeThinkingMode}
             interrupt={() => {
               if (generating) void changeReply(generating, "interrupt");
             }}
