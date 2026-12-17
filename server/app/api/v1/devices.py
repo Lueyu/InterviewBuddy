@@ -5,6 +5,7 @@ from app.platform.runtime.product_boundary import frozen
 
 import asyncio
 import json
+import logging
 import time
 from contextlib import suppress
 from datetime import timedelta
@@ -59,6 +60,7 @@ from app.platform.workspace.authored_store import (
 )
 
 router = APIRouter(tags=["devices"])
+logger = logging.getLogger(__name__)
 
 
 def _ensure_not_demo(ws: Workspace) -> None:
