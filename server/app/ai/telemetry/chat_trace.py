@@ -4,13 +4,10 @@ from __future__ import annotations
 import logging
 from collections.abc import Awaitable, Callable, Mapping
 from datetime import datetime, timedelta, timezone
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 from app.ai.telemetry.chat_span_builders import _ms_int, record_battle_spans
 from app.ai.telemetry.tracing import add_span, build_span_tree, finish_trace, serialize_span_node, start_trace
-
-if TYPE_CHECKING:
-    from app.ai.harness.contracts import TraceSinkPort
 
 _SPAN_OK = "OK"
 _SPAN_ERROR = "ERROR"
@@ -129,7 +126,7 @@ async def persist_chat_otel_trace(
     trace: dict[str, Any],
     *,
     status: str,
-    trace_sink: TraceSinkPort,
+    trace_sink: Any,
     enrich_rag_lineage_fn: Callable[[Any, dict[str, Any]], Any] | None = None,
     persist_trajectory_fn: Callable[..., Awaitable[tuple[Any, Any]]] | None = None,
     link_decision_trace_fn: Callable[..., Awaitable[None]] | None = None,
