@@ -20,7 +20,7 @@ def test_all_eight_plugins_register_including_ingest() -> None:
     assert ids == {"study", "learning", "bank", "assessment", "project", "config_control", "devices", "ingest", "authoring", "podcast"}
 
 
-def test_fit_candidate_with_tools_propagates_device_capabilities_and_pins_sandbox_run() -> None:
+def test_fit_candidate_with_tools_propagates_device_capabilities_and_pins_sandbox_run(self_hosted_source_runtime) -> None:
     bootstrap_all_plugins(reset=True)
     sess = SimpleNamespace(context={})
     turn = {

@@ -5,6 +5,7 @@ from app.platform.runtime.product_boundary import frozen
 
 import asyncio
 import json
+import logging
 import time
 from contextlib import suppress
 from datetime import timedelta
@@ -59,6 +60,7 @@ from app.platform.workspace.authored_store import (
 )
 
 router = APIRouter(tags=["devices"])
+logger = logging.getLogger(__name__)
 
 
 def _ensure_not_demo(ws: Workspace) -> None:
@@ -578,6 +580,34 @@ async def device_outbound_ws_endpoint(websocket: WebSocket) -> None:
             elif mtype == "roots_sync":
                 synced = hub.handle_roots_sync(dev_id, msg)
                 await _send_json({"type": "roots_sync_ack", **synced})
+            elif mtype == "scan_job_progress":
+                from app.domains.project.edge_deep_scan import get_edge_scan_job_store
+
+                get_edge_scan_job_store().record_progress(
+                    str(msg.get("job_id") or ""),
+                    dev_id,
+                    msg.get("progress") if isinstance(msg.get("progress"), dict) else {},
+                )
+            elif mtype == "scan_job_completed":
+                from app.domains.project.edge_deep_scan import get_edge_scan_job_store
+
+                job_id = str(msg.get("job_id") or "")
+                try:
+                    async with db.SessionLocal() as s:
+                        done = await get_edge_scan_job_store().record_completion(
+                            s,
+                            job_id=job_id,
+                            device_id=dev_id,
+                            status=str(msg.get("status") or "failed"),
+                            result=msg.get("result") if isinstance(msg.get("result"), dict) else {},
+                        )
+                        if done and done.get("status") == "completed":
+                            await s.commit()
+                        else:
+                            await s.rollback()
+                except Exception as exc:
+                    logger.warning("scan_job_completed persistence error job=%s dev=%s: %s", job_id, dev_id, exc)
+                await _send_json({"type": "scan_job_ack", "job_id": job_id})
     except WebSocketDisconnect:
         pass
     except Exception:

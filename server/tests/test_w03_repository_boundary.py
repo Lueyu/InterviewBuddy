@@ -154,11 +154,13 @@ async def test_valid_card_updates_same_project_atomically(monkeypatch, card_save
 
 @pytest.mark.asyncio
 async def test_direct_cloud_card_import_rejects_excerpt_before_db(monkeypatch):
+    from pydantic import ValidationError
     from test_project_card_import import _make_valid_card
     from app.domains.project.card_import import import_project_card
     monkeypatch.setenv('DEPLOYMENT_PROFILE', 'cloud')
-    with pytest.raises(ValueError, match='SOURCE_EXCERPTS_LOCAL_ONLY'):
-        await import_project_card(None, SimpleNamespace(is_demo=False, slug='isolated'), _make_valid_card(excerpt='private source'))
+    over_50 = "\n".join(f"line_{i} = {i}" for i in range(51))
+    with pytest.raises((ValueError, ValidationError), match='50'):
+        await import_project_card(None, SimpleNamespace(is_demo=False, slug='isolated'), _make_valid_card(excerpt=over_50))
 
 
 @pytest.mark.asyncio

@@ -41,7 +41,12 @@ class ProfileDefaults:
 
     @property
     def allows_cloud_byok_persistence(self) -> bool:
-        """User BYOK keys stay strictly local on cloud; self-hosted runs on the user's own host."""
+        """Tenant BYOK keys are stored Fernet-encrypted in PostgreSQL (never returned in plaintext)."""
+        return True
+
+    @property
+    def allows_rag_provider_override(self) -> bool:
+        """RAG embeddings/reranker stay platform env-managed on cloud 2C2G; editable only in self_hosted."""
         return self.topology == "self_hosted"
 
     @property

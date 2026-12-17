@@ -109,7 +109,7 @@ async def _read_stored_rag_setting(session: AsyncSession) -> dict[str, Any] | No
 
 async def load_local_rag_settings_into_runtime(session: AsyncSession) -> None:
     """Restore local self-hosted RAG config from encrypted AppSetting into runtime registry."""
-    if not get_profile_defaults().allows_cloud_byok_persistence:
+    if not get_profile_defaults().allows_rag_provider_override:
         set_local_rag_override(None)
         return
     stored = await _read_stored_rag_setting(session)
@@ -118,7 +118,7 @@ async def load_local_rag_settings_into_runtime(session: AsyncSession) -> None:
 
 
 async def serialize_rag_settings(session: AsyncSession, workspace_id: int) -> dict[str, Any]:
-    editable = bool(get_profile_defaults().allows_cloud_byok_persistence)
+    editable = bool(get_profile_defaults().allows_rag_provider_override)
     if not editable:
         env = _env_rag_snapshot()
         doc_count, _ = await workspace_doc_counts(session, workspace_id, None)
@@ -201,7 +201,7 @@ async def serialize_rag_settings(session: AsyncSession, workspace_id: int) -> di
 
 
 def _ensure_local_editable() -> None:
-    if not get_profile_defaults().allows_cloud_byok_persistence:
+    if not get_profile_defaults().allows_rag_provider_override:
         raise RagSettingsError(
             400,
             "CLOUD_BYOK_STORAGE_DISABLED",

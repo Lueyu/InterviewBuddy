@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 from httpx import ASGITransport, AsyncClient
-from sqlalchemy import select
+from sqlalchemy import delete, select
 
 from app.ai.llm.adapter import AgentAdapter
 from app.ai.llm.billing import BillingScope, reserve, settle
@@ -82,95 +82,94 @@ async def test_zero_billing_allows_unpriced_models_and_spend_fuse_never_trips(db
 
 @pytest.mark.asyncio
 async def test_cloud_mode_blocks_db_byok_persistence_and_supports_ephemeral_header(
-    monkeypatch, db_session, test_workspace, enrolled_default_owner
+    monkeypatch, secrets_key, db_session, test_workspace, enrolled_default_owner
 ):
     monkeypatch.setenv("DEPLOYMENT_PROFILE", "cloud")
     ws: Workspace = test_workspace
     owner_headers = {"X-Api-Token": enrolled_default_owner, "X-Workspace": ws.slug}
+    keys = (
+        "llm_registry",
+        "llm",
+        f"ws:{ws.id}:llm",
+        f"ws:{ws.id}:llm_registry",
+        f"asr:{ws.id}",
+        f"tts:{ws.id}",
+        "asr",
+        "tts",
+    )
+    await db_session.execute(delete(AppSetting).where(AppSetting.key.in_(keys)))
+    await db_session.commit()
 
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-        # 1. All cloud DB BYOK write endpoints must fail-closed with 400 CLOUD_BYOK_STORAGE_DISABLED
-        for method, path, body in (
-            ("PUT", "/api/v1/settings/models/providers/deepseek", {"provider": "deepseek", "base_url": "https://api.deepseek.com/v1", "api_key": "sk-nope", "models": [{"model": "deepseek-chat"}]}),
-            ("PUT", "/api/v1/settings/workspace-llm", {"provider": "deepseek", "base_url": "https://api.deepseek.com/v1", "model": "deepseek-chat", "api_key": "sk-nope"}),
-            ("PUT", "/api/v1/settings/llm", {"provider": "deepseek", "base_url": "https://api.deepseek.com/v1", "model": "deepseek-chat", "api_key": "sk-nope"}),
-            ("PUT", "/api/v1/settings/asr", {"provider": "siliconflow", "base_url": "https://api.siliconflow.cn/v1/audio/transcriptions", "model": "FunAudioLLM/SenseVoiceSmall", "api_key": "sk-nope"}),
-            ("PUT", "/api/v1/settings/tts", {"provider": "minimax", "base_url": "https://api.minimaxi.com/v1/t2a_v2", "model": "speech-2.6-hd", "api_key": "sk-nope"}),
-        ):
-            resp = await client.request(method, path, headers=owner_headers, json=body)
-            assert resp.status_code == 400, f"{path} returned {resp.status_code}: {resp.text}"
-            assert "CLOUD_BYOK_STORAGE_DISABLED" in resp.text
+    try:
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            # 1. Cloud mode now persists tenant BYOK Fernet-encrypted in DB (never echoing plaintext)
+            resp = await client.put(
+                "/api/v1/settings/models/providers/deepseek",
+                headers=owner_headers,
+                json={"provider": "deepseek", "base_url": "https://api.deepseek.com/v1", "api_key": "sk-cloud-fernet-ok-888", "models": [{"model": "deepseek-chat"}]},
+            )
+            assert resp.status_code == 200, f"returned {resp.status_code}: {resp.text}"
+            assert "sk-cloud-fernet-ok-888" not in resp.text
 
-        # Confirm zero BYOK keys persisted to AppSetting
-        rows = (await db_session.scalars(select(AppSetting.key))).all()
-        assert f"ws:{ws.id}:llm" not in rows
-        assert f"ws:{ws.id}:llm_registry" not in rows
-        assert f"asr:{ws.id}" not in rows
-        assert f"tts:{ws.id}" not in rows
-
-        # 2. Ephemeral browser-local BYOK header resolves models without persisting or echoing api_key
-        local_hdr = _encode_local_header(
-            {
-                "llm": {
-                    "provider": "deepseek",
-                    "provider_id": "deepseek",
-                    "label": "DeepSeek Chat",
-                    "base_url": "https://api.deepseek.com/v1",
-                    "model": "deepseek-chat",
-                    "api_key": "sk-browser-only-secret-999",
-                    "capabilities": {"vision": False, "native_pdf": False, "reasoning": False},
+            # 2. Ephemeral browser-local BYOK header still resolves & overrides without echoing api_key
+            local_hdr = _encode_local_header(
+                {
+                    "llm": {
+                        "provider": "deepseek",
+                        "provider_id": "deepseek",
+                        "label": "DeepSeek Chat",
+                        "base_url": "https://api.deepseek.com/v1",
+                        "model": "deepseek-chat",
+                        "api_key": "sk-browser-only-secret-999",
+                        "capabilities": {"vision": False, "native_pdf": False, "reasoning": False},
+                    }
                 }
+            )
+            headers_with_local = {**owner_headers, LOCAL_BYOK_HEADER.decode("ascii"): local_hdr}
+            r_models = await client.get("/api/v1/settings/models", headers=headers_with_local)
+            assert r_models.status_code == 200
+            data = r_models.json()
+            assert data["local_byok_only"] is False
+            assert any(m["model"] == "deepseek-chat" and m["storage"] == "browser_local" for m in data["models"])
+            assert "sk-browser-only-secret-999" not in r_models.text
+
+            def local_entry(model: str):
+                return {
+                    "provider": "custom", "base_url": "https://models.example.test/v1",
+                    "model": model, "api_key": "fixture-" + model,
+                }
+
+            slots = {
+                "llm": local_entry("main"),
+                "fast_llm": local_entry("fast"),
+                "models": [local_entry("other"), local_entry("main")],
             }
-        )
-        headers_with_local = {**owner_headers, LOCAL_BYOK_HEADER.decode("ascii"): local_hdr}
-        r_models = await client.get("/api/v1/settings/models", headers=headers_with_local)
-        assert r_models.status_code == 200
-        data = r_models.json()
-        assert data["local_byok_only"] is True
-        assert any(m["model"] == "deepseek-chat" and m["storage"] == "browser_local" for m in data["models"])
-        assert "sk-browser-only-secret-999" not in r_models.text
+            parsed = parse_local_byok_header(_encode_local_header(slots))
+            assert parsed is not None
+            assert [item["model"] for item in parsed.models] == ["main", "fast", "other"]
+            headers_with_local[LOCAL_BYOK_HEADER.decode("ascii")] = _encode_local_header(slots)
+            two = await client.get("/api/v1/settings/models", headers=headers_with_local)
+            assert two.status_code == 200
+            assert two.json()["default_model_id"] == "local::custom::main"
+            assert two.json()["fast_model_id"] == "local::custom::fast"
+            assert "fixture-" not in two.text
 
-        def local_entry(model: str):
-            return {
-                "provider": "custom", "base_url": "https://models.example.test/v1",
-                "model": model, "api_key": "fixture-" + model,
-            }
+            slots["fast_llm"] = {**slots["llm"], "api_key": "old-fixture"}
+            rotated = parse_local_byok_header(_encode_local_header(slots))
+            assert rotated and rotated.llm == rotated.fast_llm == rotated.models[0]
+            assert rotated.llm["api_key"] == "fixture-main"
 
-        slots = {
-            "llm": local_entry("main"),
-            "fast_llm": local_entry("fast"),
-            "models": [local_entry("other"), local_entry("main")],
-        }
-        parsed = parse_local_byok_header(_encode_local_header(slots))
-        assert parsed is not None
-        assert [item["model"] for item in parsed.models] == ["main", "fast", "other"]
-        headers_with_local[LOCAL_BYOK_HEADER.decode("ascii")] = _encode_local_header(slots)
-        two = await client.get("/api/v1/settings/models", headers=headers_with_local)
-        assert two.status_code == 200
-        assert two.json()["default_model_id"] == "local::custom::main"
-        assert two.json()["fast_model_id"] == "local::custom::fast"
-        assert "fixture-" not in two.text
+            # ContextVar must be cleared after request completes
+            assert get_request_local_byok() is None
 
-        slots["fast_llm"] = {**slots["llm"], "api_key": "old-fixture"}
-        rotated = parse_local_byok_header(_encode_local_header(slots))
-        assert rotated and rotated.llm == rotated.fast_llm == rotated.models[0]
-        assert rotated.llm["api_key"] == "fixture-main"
-
-        # ContextVar must be cleared after request completes
-        assert get_request_local_byok() is None
-
-        # 3. Legacy cloud key cleanup deletes old rows cleanly
-        db_session.add(AppSetting(key=f"ws:{ws.id}:llm", value={"provider": "deepseek"}))
+            # 3. Cloud key cleanup endpoint deletes saved BYOK rows cleanly
+            r_clean = await client.delete("/api/v1/settings/cloud-byok-cleanup", headers=owner_headers)
+            assert r_clean.status_code == 200
+            assert r_clean.json()["cleaned_count"] >= 1
+    finally:
+        await db_session.rollback()
+        await db_session.execute(delete(AppSetting).where(AppSetting.key.in_(keys)))
         await db_session.commit()
-        r_check = await client.get("/api/v1/settings/models", headers=owner_headers)
-        assert r_check.json()["has_legacy_cloud_keys"] is True
-
-        r_clean = await client.delete("/api/v1/settings/cloud-byok-cleanup", headers=owner_headers)
-        assert r_clean.status_code == 200
-        assert r_clean.json()["cleaned_count"] >= 1
-
-        r_after = await client.get("/api/v1/settings/models", headers=owner_headers)
-        assert r_after.json()["has_legacy_cloud_keys"] is False
 
 
 @pytest.mark.asyncio

@@ -47,6 +47,7 @@ from interviewbuddy_cli.device_agent import DeviceAgentWorker, _safe_clone_slug
 from interviewbuddy_cli.grill import run_research
 from interviewbuddy_cli.host_policy import evaluate_host_policy
 from interviewbuddy_cli.daemon_llm_proxy import execute_local_llm_rpc, list_local_model_descriptors
+from interviewbuddy_cli.edge_evidence_agent import run_edge_deep_scan, run_edge_evidence_query
 from interviewbuddy_cli.keychain import KeychainStore
 from interviewbuddy_cli.local_policy import (
     MANAGED_REPOS_DIR_NAME,
@@ -92,11 +93,14 @@ PROTOCOL_VERSION = 2
 SUPPORTED_RPC_METHODS: frozenset[str] = frozenset(
     {
         "call_local_plugin",
+        "deep_scan_start",
+        "deep_scan_status",
         "fast_search",
         "git_forensics",
         "list_tree",
         "llm_complete",
         "local_diagnose",
+        "query_local_code_evidence",
         "read_skeletons",
         "read_slices",
         "read_symbol_slice",
@@ -161,6 +165,16 @@ def _ws_connect_extra_kwargs(ws_url: str) -> dict[str, Any]:
     if "proxy" in params and (_is_loopback_ws_url(ws_url) or os.environ.get("IB_WS_DIRECT") == "1"):
         return {"proxy": None}
     return {}
+
+
+def _ws_connect_attempts(ws_url: str) -> list[dict[str, Any]]:
+    """Prefer direct TCP/TLS connection first (avoids unnecessary proxy roundtrips), falling back to system proxy."""
+    params = inspect.signature(websockets.connect).parameters
+    if "proxy" not in params:
+        return [{}]
+    if _is_loopback_ws_url(ws_url) or os.environ.get("IB_WS_DIRECT") == "1":
+        return [{"proxy": None}]
+    return [{"proxy": None}, {}]
 
 
 def _is_pid_running(pid: int | None) -> bool:
@@ -238,6 +252,7 @@ class EdgeDaemonWsClient:
         local_agent_llm_caller: LocalLlmCaller | None = None,
         docker_probe: Callable[[], bool] | None = None,
         git_probe: Callable[[], bool] | None = None,
+        policy_watch_interval_s: float = 2.0,
     ) -> None:
         self.ib_home = ensure_ib_layout(ib_home)
         cfg = load_config(self.ib_home)
@@ -280,6 +295,8 @@ class EdgeDaemonWsClient:
         self._cloud_plugin_policies: dict[str, dict[str, Any]] = {}
         self._index_cache: dict[str, tuple[float, RepoStructuralIndex]] = {}
         self._active_tasks: set[asyncio.Task[Any]] = set()
+        self._policy_watch_interval_s = max(0.1, float(policy_watch_interval_s))
+        self._scan_jobs: dict[str, dict[str, Any]] = {}
 
     def _is_auto_upgrade_active(self) -> bool:
         return False
@@ -534,16 +551,59 @@ class EdgeDaemonWsClient:
             },
         )
 
+    def _policy_watch_signature(self) -> tuple[int, int]:
+        yaml_path = self.ib_home / "device.yaml"
+        repos_dir = self.ib_home / MANAGED_REPOS_DIR_NAME
+        y_m = 0
+        r_m = 0
+        with suppress(OSError):
+            if yaml_path.is_file():
+                y_m = int(yaml_path.stat().st_mtime_ns)
+        with suppress(OSError):
+            if repos_dir.is_dir():
+                r_m = int(repos_dir.stat().st_mtime_ns)
+        return y_m, r_m
+
+    async def _policy_watch_loop(self) -> None:
+        last_sig = self._policy_watch_signature()
+        while not self._stop_event.is_set() and self._ws is not None:
+            with suppress(asyncio.TimeoutError):
+                await asyncio.wait_for(self._stop_event.wait(), timeout=self._policy_watch_interval_s)
+            if self._stop_event.is_set() or self._ws is None:
+                break
+            cur_sig = self._policy_watch_signature()
+            if cur_sig != last_sig:
+                last_sig = cur_sig
+                with suppress(Exception):
+                    await self._send_roots_sync()
+
     async def _connect_and_serve(self) -> None:
         headers = {"Authorization": f"Bearer {self.device_token}"}
-        async with websockets.connect(
-            self.ws_url,
-            additional_headers=headers,
-            open_timeout=10.0,
-            ping_interval=20.0,
-            ping_timeout=20.0,
-            **_ws_connect_extra_kwargs(self.ws_url),
-        ) as ws:
+        attempts = _ws_connect_attempts(self.ws_url)
+        ws_cm = None
+        ws = None
+        last_exc: Exception | None = None
+        for idx, extra in enumerate(attempts):
+            timeout_s = 5.0 if (idx == 0 and len(attempts) > 1) else 10.0
+            cm = websockets.connect(
+                self.ws_url,
+                additional_headers=headers,
+                open_timeout=timeout_s,
+                ping_interval=20.0,
+                ping_timeout=20.0,
+                **extra,
+            )
+            try:
+                ws = await cm.__aenter__()
+                ws_cm = cm
+                break
+            except Exception as exc:
+                last_exc = exc
+                with suppress(Exception):
+                    await cm.__aexit__(type(exc), exc, exc.__traceback__)
+        if ws is None or ws_cm is None:
+            raise last_exc or RuntimeError(f"Failed to connect to {self.ws_url}")
+        try:
             self._ws = ws
             self._connection_epoch = None
             self._local_connect_seq += 1
@@ -573,6 +633,7 @@ class EdgeDaemonWsClient:
             self._prewarm_authorized_indexes()
 
             stop_waiter = asyncio.create_task(self._stop_event.wait())
+            watch_task = asyncio.create_task(self._policy_watch_loop())
             try:
                 while not self._stop_event.is_set():
                     recv_task = asyncio.create_task(ws.recv())
@@ -593,9 +654,15 @@ class EdgeDaemonWsClient:
                         continue
                     await self._dispatch_incoming_frame(msg)
             finally:
+                watch_task.cancel()
                 stop_waiter.cancel()
+                with suppress(asyncio.CancelledError, Exception):
+                    await watch_task
                 with suppress(asyncio.CancelledError):
                     await stop_waiter
+        finally:
+            with suppress(Exception):
+                await ws_cm.__aexit__(None, None, None)
 
     def _record_server_epoch(self, msg: Mapping[str, Any]) -> None:
         raw_epoch = msg.get("connection_epoch")
@@ -900,6 +967,12 @@ class EdgeDaemonWsClient:
                 result = await self._rpc_repo_resolve_or_fetch(request_id, params)
             elif method == "deep_research":
                 result = await self._rpc_deep_research(request_id, params)
+            elif method == "deep_scan_start":
+                result = await self._rpc_deep_scan_start(request_id, params)
+            elif method == "deep_scan_status":
+                result = await self._rpc_deep_scan_status(request_id, params)
+            elif method == "query_local_code_evidence":
+                result = await self._rpc_query_local_code_evidence(request_id, params)
             elif method == "self_upgrade":
                 result = await self._rpc_self_upgrade(request_id, params)
             elif method == "local_diagnose":
@@ -1811,6 +1884,226 @@ class EdgeDaemonWsClient:
     async def _rpc_deep_research(self, request_id: str, params: Mapping[str, Any]) -> dict[str, Any]:
         return _local_action_required()
 
+    def _resolve_authorized_repo_for_edge(self, raw_repo: str | None) -> tuple[str, Path, bool] | dict[str, Any]:
+        """Resolve an explicitly `policy add`-authorized root (or managed repo) with privacy blocklist check."""
+        policy = load_device_policy(self.ib_home)
+        target = str(raw_repo or "").strip()
+        repos_map = policy.get("repos") if isinstance(policy.get("repos"), Mapping) else {}
+        managed_list = list_managed_repos(self.ib_home, home_dir=self.home_dir)
+
+        candidates: list[tuple[str, Path, bool]] = []
+        for alias, entry in repos_map.items():
+            if not isinstance(entry, Mapping) or not entry.get("path"):
+                continue
+            p = Path(str(entry["path"])).expanduser().resolve(strict=False)
+            candidates.append((str(alias), p, bool(entry.get("allow_excerpts", False))))
+        for m in managed_list:
+            p = Path(str(m["path"])).expanduser().resolve(strict=False)
+            candidates.append((str(m["alias"]), p, False))
+
+        if not candidates:
+            return {
+                "_rpc_error": True,
+                "error_code": "OUTSIDE_AUTHORIZED_WORKSPACE",
+                "message": "本机尚未配置授权目录，请在本机终端运行 `interviewbuddy policy add <项目路径>`（自动热同步，无需重启）。",
+            }
+
+        chosen: tuple[str, Path, bool] | None = None
+        if not target:
+            if len(candidates) == 1:
+                chosen = candidates[0]
+            else:
+                names = ", ".join(c[0] for c in candidates[:8])
+                return {
+                    "_rpc_error": True,
+                    "error_code": "REPO_AMBIGUOUS",
+                    "message": f"本机存在多个已授权目录（{names}），请指定要分析的目录别名或路径。",
+                }
+        else:
+            t_low = target.lower()
+            t_norm = target.replace("\\", "/").rstrip("/").lower()
+            t_leaf = Path(target).name.lower() if ("\\" in target or "/" in target) else t_low
+            t_resolved = Path(target).expanduser().resolve(strict=False) if ("\\" in target or "/" in target or ":" in target) else None
+            for cand in candidates:
+                alias, cpath, _allow_ex = cand
+                c_norm = str(cpath).replace("\\", "/").rstrip("/").lower()
+                if (
+                    alias.lower() == t_low
+                    or cpath.name.lower() == t_low
+                    or c_norm == t_norm
+                    or (t_resolved is not None and cpath == t_resolved)
+                    or (t_leaf and (alias.lower() == t_leaf or cpath.name.lower() == t_leaf))
+                ):
+                    chosen = cand
+                    break
+
+        if chosen is None:
+            hint_path = target or "<项目路径>"
+            return {
+                "_rpc_error": True,
+                "error_code": "OUTSIDE_AUTHORIZED_WORKSPACE",
+                "message": f"目录 `{hint_path}` 尚未加入本机授权白名单。请在本机终端运行 `interviewbuddy policy add {hint_path}`（约 2 秒自动同步，无需重启守护进程）。",
+            }
+
+        alias, resolved_path, allow_excerpts = chosen
+        chk = check_privacy_blocklist(resolved_path, home_dir=self.home_dir)
+        if not chk.allowed:
+            return {"_rpc_error": True, "error_code": PRIVACY_BLOCKLIST_ERROR_CODE, "message": chk.reason}
+        if not resolved_path.is_dir():
+            return {"_rpc_error": True, "error_code": "REPO_NOT_FOUND", "message": f"授权目录在磁盘上不存在：{alias}"}
+        return alias, resolved_path, allow_excerpts
+
+    async def _rpc_deep_scan_start(self, request_id: str, params: Mapping[str, Any]) -> dict[str, Any]:
+        resolved = self._resolve_authorized_repo_for_edge(str(params.get("repo") or "") or None)
+        if isinstance(resolved, dict):
+            return resolved
+        alias, repo_root, policy_allow_excerpts = resolved
+        llm_cfg = params.get("llm_config") if isinstance(params.get("llm_config"), Mapping) else None
+        if self._local_agent_llm_caller is None and not (
+            llm_cfg and llm_cfg.get("api_key") and llm_cfg.get("base_url") and llm_cfg.get("model")
+        ):
+            return {
+                "_rpc_error": True,
+                "error_code": "BYOK_KEY_REQUIRED",
+                "message": "深度扫描需要你自己的模型 API Key，请先在网页「设置 → 模型」保存个人 Key。",
+            }
+
+        req_allow_ex = params.get("allow_excerpts")
+        eff_allow_excerpts = bool(policy_allow_excerpts) and (True if req_allow_ex is None else bool(req_allow_ex))
+        mode = str(params.get("mode") or "auto").strip().lower()
+        if mode not in ("auto", "full", "incremental"):
+            mode = "auto"
+        base_commit_sha = str(params.get("base_commit_sha") or "").strip() or None
+        previous_card = params.get("previous_card") if isinstance(params.get("previous_card"), Mapping) else None
+        job_id = str(params.get("job_id") or f"scan_{uuid4().hex[:14]}").strip()
+
+        # Keep ephemeral llm_config ONLY inside local closure (never stored in self._scan_jobs or disk!)
+        transient_llm = dict(llm_cfg) if llm_cfg is not None else None
+        if len(self._scan_jobs) >= 50:
+            evict_id = next((k for k, v in self._scan_jobs.items() if v.get("status") != "running"), None)
+            if evict_id is None:
+                evict_id = next(iter(self._scan_jobs))
+            self._scan_jobs.pop(evict_id, None)
+        self._scan_jobs[job_id] = {
+            "job_id": job_id,
+            "repo_alias": alias,
+            "status": "running",
+            "mode": mode,
+            "stage": "queued",
+            "detail": f"已在本地启动 {alias} 深度扫描任务",
+            "started_at": _utc_iso(),
+            "updated_at": _utc_iso(),
+        }
+
+        async def _run_job() -> None:
+            async def _on_prog(ev: dict[str, Any]) -> None:
+                self._scan_jobs[job_id] = {
+                    **self._scan_jobs.get(job_id, {}),
+                    "stage": str(ev.get("stage") or "analyzing"),
+                    "detail": str(ev.get("detail") or "")[:300],
+                    "updated_at": _utc_iso(),
+                }
+                if self._ws is not None:
+                    with suppress(Exception):
+                        await self._send_json(
+                            {
+                                "type": "scan_job_progress",
+                                "job_id": job_id,
+                                "repo_alias": alias,
+                                "progress": scrub_outbound_payload(dict(ev)),
+                            }
+                        )
+
+            try:
+                outcome = await run_edge_deep_scan(
+                    ib_home=self.ib_home,
+                    repo_root=repo_root,
+                    mode=mode,
+                    base_commit_sha=base_commit_sha,
+                    previous_card=previous_card,
+                    allow_excerpts=eff_allow_excerpts,
+                    llm_config=transient_llm,
+                    llm_caller=self._local_agent_llm_caller,
+                    home_dir=self.home_dir,
+                    progress_callback=_on_prog,
+                )
+            except Exception as exc:
+                outcome = {
+                    "ok": False,
+                    "error_code": "EDGE_DEEP_SCAN_ERROR",
+                    "message": scrub_outbound_payload(f"{type(exc).__name__}: {str(exc)[:300]}"),
+                }
+            final_status = "completed" if outcome.get("ok") else "failed"
+            self._scan_jobs[job_id] = {
+                **self._scan_jobs.get(job_id, {}),
+                "status": final_status,
+                "stage": final_status,
+                "updated_at": _utc_iso(),
+                "result": outcome,
+            }
+            if self._ws is not None:
+                with suppress(Exception):
+                    await self._send_json(
+                        {
+                            "type": "scan_job_completed",
+                            "job_id": job_id,
+                            "repo_alias": alias,
+                            "status": final_status,
+                            "result": scrub_outbound_payload(outcome),
+                        }
+                    )
+
+        task = asyncio.create_task(_run_job())
+        self._active_tasks.add(task)
+        task.add_done_callback(self._active_tasks.discard)
+        return {
+            "job_id": job_id,
+            "repo_alias": alias,
+            "status": "running",
+            "mode": mode,
+            "allow_excerpts": eff_allow_excerpts,
+        }
+
+    async def _rpc_deep_scan_status(self, request_id: str, params: Mapping[str, Any]) -> dict[str, Any]:
+        del request_id
+        job_id = str(params.get("job_id") or "").strip()
+        if not job_id or job_id not in self._scan_jobs:
+            return {"_rpc_error": True, "error_code": "SCAN_JOB_NOT_FOUND", "message": f"未找到扫描任务：{job_id}"}
+        return scrub_outbound_payload(dict(self._scan_jobs[job_id]))
+
+    async def _rpc_query_local_code_evidence(self, request_id: str, params: Mapping[str, Any]) -> dict[str, Any]:
+        resolved = self._resolve_authorized_repo_for_edge(str(params.get("repo") or "") or None)
+        if isinstance(resolved, dict):
+            return resolved
+        alias, repo_root, policy_allow_excerpts = resolved
+        question = str(params.get("question") or "").strip()
+        if not question:
+            return {"_rpc_error": True, "error_code": "INVALID_QUESTION", "message": "缺少需要查证的问题。"}
+        llm_cfg = params.get("llm_config") if isinstance(params.get("llm_config"), Mapping) else None
+        req_allow_ex = params.get("allow_excerpts")
+        eff_allow_excerpts = bool(policy_allow_excerpts) and (True if req_allow_ex is None else bool(req_allow_ex))
+
+        async def _on_prog(ev: dict[str, Any]) -> None:
+            await self._send_progress(request_id, ev)
+
+        outcome = await run_edge_evidence_query(
+            ib_home=self.ib_home,
+            repo_root=repo_root,
+            question=question,
+            allow_excerpts=eff_allow_excerpts,
+            llm_config=llm_cfg,
+            llm_caller=self._local_agent_llm_caller,
+            home_dir=self.home_dir,
+            progress_callback=_on_prog,
+        )
+        if not outcome.get("ok"):
+            return {
+                "_rpc_error": True,
+                "error_code": str(outcome.get("error_code") or "EVIDENCE_QUERY_FAILED"),
+                "message": str(outcome.get("message") or "本机代码取证失败。"),
+            }
+        return {**outcome, "repo_alias": alias}
+
     def _build_remote_agent_ctx(
         self,
         request_id: str,
@@ -1955,7 +2248,11 @@ def start_daemon_background(ib_home: Path, *, force_restart: bool = False) -> di
             or (running_pv != PROTOCOL_VERSION)
         )
         if not stale:
-            return existing
+            return {
+                **existing,
+                "already_running": True,
+                "hint": "守护进程已在运行，未重启。`policy add` 会自动热同步；如需强制重启请执行 `interviewbuddy daemon restart`。",
+            }
         stop_daemon(ib_home)
     log_path = ib_home / "logs" / "daemon.log"
     log_path.parent.mkdir(parents=True, exist_ok=True)

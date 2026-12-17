@@ -43,6 +43,35 @@ def test_safe_source_path_and_redaction_preserves_lines():
     assert safe_obj["api_key"] == "[REDACTED]"
     assert "sk-abcdefghijklmnopqrstuvwxyz" not in safe_obj["nested"][0]
 
+    # Python type annotations containing `tokens: int` must NOT corrupt subsequent lines or class fields
+    py_code = (
+        "class BudgetSpec:\n"
+        "    tokens: int\n"
+        "    api_key: str = 'raw-secret-literal-999'\n"
+        "def execute_step(tokens: int) -> str:\n"
+        "    if not check_budget(tokens, 4096):\n"
+        "        return 'budget_exceeded'\n"
+        "    return 'ok'\n"
+    )
+    redacted_py = redact_source(py_code)
+    assert "    tokens: int" in redacted_py
+    assert "if not check_budget(tokens, 4096):" in redacted_py
+    assert "raw-secret-literal-999" not in redacted_py
+    assert len(redacted_py.splitlines()) == len(py_code.splitlines())
+
+    # Inline JS/TS object literals & YAML multiline colon secrets MUST still be redacted
+    ts_code = 'const cfg = { api_key: "my-ts-secret-999", auth_token: "tok-999" };\n'
+    redacted_ts = redact_source(ts_code)
+    assert "my-ts-secret-999" not in redacted_ts
+    assert "tok-999" not in redacted_ts
+    assert "[REDACTED]" in redacted_ts
+
+    yaml_code = "service:\n  api_key:\n    my-yaml-multiline-secret-999\n  name: demo\n"
+    redacted_yaml = redact_source(yaml_code)
+    assert "my-yaml-multiline-secret-999" not in redacted_yaml
+    assert "name: demo" in redacted_yaml
+    assert len(redacted_yaml.splitlines()) == len(yaml_code.splitlines())
+
 
 def test_local_repo_source_provider_primitives_and_symlink_safety(tmp_path: Path):
     repo = tmp_path / "repo"

@@ -289,7 +289,7 @@ def test_pack_loader_fails_closed_on_invalid_tools_missing_skills_secrets_or_dup
         PackRegistry().load_default_packs()
 
 
-def test_toolset_composer_pack_intersection_policy_and_skill_override(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_toolset_composer_pack_intersection_policy_and_skill_override(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, self_hosted_source_runtime) -> None:
     from app.ai.packs import PackRegistry
     from app.ai.harness.tools.generic.errors import resolve_pack_contract
     from app.ai.harness.tools.generic.skill_tool import LoadSkillArgs, load_skill_tool
