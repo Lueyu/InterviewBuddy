@@ -32,6 +32,12 @@ from app.ai.harness.tools.toolset import (
     WEB_TOOL_NAME,
     ToolsetComposer,
 )
+from app.ai.harness.tools.visual_blocks import (
+    assemble_study_blocks_and_prose,
+    dedup_and_order_blocks,
+    filter_non_visual_tools,
+    recover_block_summary_prose,
+)
 
 READ_ONLY_TOOL_SPECS: tuple[AgentToolSpec, ...] = ()
 ensure_default_tools_bootstrapped()
@@ -53,10 +59,14 @@ __all__ = [
     "_persist_proposal_idempotent",
     "agent_tools_prompt",
     "approve_tool_invocation",
+    "assemble_study_blocks_and_prose",
+    "dedup_and_order_blocks",
+    "filter_non_visual_tools",
     "get_agent_openai_tools",
     "get_agent_tool_registry",
     "get_study_chat_native_tools",
     "get_visual_tools_runtime",
+    "recover_block_summary_prose",
     "register_agent_tool",
     "register_hitl_committer",
     "register_read_only_tools",
@@ -64,4 +74,5 @@ __all__ = [
     "reject_tool_invocation",
     "serialize_invocation",
     "validate_tool_arguments",
+    "visual_blocks",
 ]

@@ -1,0 +1,219 @@
+"""ORM-free bounded ReAct multi-round turn executor backed by `TurnRuntimePorts`."""
+from __future__ import annotations
+
+import time
+from collections.abc import Callable
+from typing import TYPE_CHECKING, Any
+
+from app.ai.harness.context import messages_tokens as default_messages_tokens
+from app.ai.harness.loop.react import run_bounded_react_loop
+from app.ai.harness.loop.react_helpers import BoundedReActBudget
+from app.ai.harness.loop.stream_runner import (
+    DEFAULT_LIVE_PUSH_SECONDS,
+    _visible_stream_text,
+    record_call_telemetry,
+    run_stream_attempt,
+)
+from app.ai.harness.tools import AgentToolContext
+from app.ai.llm.adapter import LLMCallResult, is_context_length_result
+from app.ai.llm.stream import strip_dsml_markup
+from app.ai.memory.short_term import compact_react_messages_for_retry
+
+if TYPE_CHECKING:
+    from app.ai.harness.contracts import TurnRuntimePorts
+
+
+def _build_tool_context(turn: dict[str, Any], message_id: int) -> AgentToolContext:
+    raw_skill_ids = (turn.get("request_data") or {}).get("skill_ids") or []
+    p_meta = (turn.get("coach") or {}).get("_principal") if isinstance(turn.get("coach"), dict) else None
+    p_dict = p_meta if isinstance(p_meta, dict) else {}
+    row = turn.get("row")
+    return AgentToolContext(
+        workspace_id=getattr(row, "workspace_id", None), session_id=getattr(row, "id", None),
+        message_id=message_id, project_id=turn.get("project_id"), pack_id=turn.get("pack_id"),
+        pack_contract=turn.get("pack_contract"),
+        skill_ids=tuple(int(x) for x in raw_skill_ids if isinstance(x, int) and not isinstance(x, bool)),
+        is_owner=bool(p_dict.get("is_owner", turn.get("is_owner_ws", False))),
+        account_id=p_dict.get("account_id") if isinstance(p_dict.get("account_id"), int) else None,
+        account_tier=str(p_dict.get("account_tier") or "standard"),
+        auth_method=str(p_dict.get("auth_method") or "pat"),
+        channel="web", is_demo=bool(turn.get("is_demo")),
+        session_write_mode="readonly" if turn.get("session_write_mode") == "readonly" else "normal",
+        spend_fuse_tripped=bool(turn.get("spend_fuse_tripped")),
+        paired_devices=tuple(turn.get("paired_devices") or ()),
+        online_devices=tuple(turn["online_devices"]) if turn.get("online_devices") is not None else None,
+        device_capabilities=frozenset(turn.get("device_capabilities") or ()),
+        settings_values=dict(turn.get("settings_values") or {}),
+        has_ephemeral_code_upload=bool(turn.get("has_ephemeral_code_upload")),
+        web_search_enabled=bool(turn.get("web_search_enabled")),
+    )
+
+
+async def execute_react_turn(
+    *, turn: dict[str, Any], result: LLMCallResult, messages: list[dict[str, Any]],
+    call_tools: list[dict[str, Any]] | None, sources: list[Any], text_only_request: bool,
+    message_id: int, attempt: int, index: int, selected: Any, cfg: dict[str, Any],
+    model: str, allowance: int, missing: list[str], deadline: float, settings: Any,
+    adapter: Any, trace: dict[str, Any], save: Any, budget_ref: list[int],
+    ports: TurnRuntimePorts, trajectory_capture: Any = None,
+    messages_tokens_fn: Callable[..., int] | None = None,
+    live_push_interval_seconds: float = DEFAULT_LIVE_PUSH_SECONDS,
+) -> tuple[Any, list[dict[str, Any]], list[dict[str, Any]], list[str], str]:
+    """Run the bounded ReAct tool loop, publishing live tool steps via `TurnRuntimePorts`."""
+    del allowance
+    artifact = turn["artifact"]
+    token_counter = messages_tokens_fn or default_messages_tokens
+    tool_ctx = _build_tool_context(turn, message_id)
+    turn_cancel_check = ports.make_cancel_check(message_id=message_id, attempt=attempt)
+
+    live_tool_steps: list[dict[str, Any]] = []
+    live_content_state = [_visible_stream_text(strip_dsml_markup(result.content or "")[0])]
+    has_visual_initial = bool(result.tool_calls) and all(
+        tc.name == "render_visual" or tc.name.startswith("render_") for tc in result.tool_calls
+    )
+    prior_visual_stream = [live_content_state[0].strip()] if (has_visual_initial and live_content_state[0].strip()) else []
+
+    def _new_call(retry_kind: str, output_limit: int) -> dict[str, Any]:
+        c: dict[str, Any] = {
+            "provider": cfg["provider"], "requested_model": model, "reported_model": None,
+            "usage": None, "cost": None, "outcome": "unknown", "attempt": attempt,
+            "generation": index + 1, "escalation": 0, "elapsed_ms": None, "error": None,
+            "tier": selected.tier, "retry_kind": retry_kind, "output_limit": output_limit,
+            "capability_gaps": missing,
+        }
+        if "thinking" in cfg:
+            c["thinking_mode"] = cfg["thinking"]
+        return c
+
+    async def _react_llm_caller(react_messages, react_tools, react_tool_choice, round_no):
+        if await turn_cancel_check():
+            raise InterruptedError
+        rem_follow = deadline - time.monotonic()
+        if budget_ref[0] < 128 or rem_follow < 3.0 or rem_follow <= 0.0:
+            return LLMCallResult(ok=False, error={"kind": "budget_or_deadline_exhausted"})
+        fu_prompt_tokens = token_counter(
+            react_messages, tools=react_tools, provider=cfg.get("provider"), model=cfg.get("model"),
+        )
+        fu_output = min(budget_ref[0], selected.context - fu_prompt_tokens - 64, selected.output_tokens)
+        if fu_output < 128:
+            return LLMCallResult(ok=False, error={"kind": "context_budget_exhausted"})
+        fu_call = _new_call("tool_followup" if round_no == 1 else f"react_round_{round_no + 1}", fu_output)
+        trace["calls"].append(fu_call)
+        stream_prefix = "\n\n".join(prior_visual_stream) if prior_visual_stream else ""
+        fu_result, _ = await run_stream_attempt(
+            adapter, cfg, model, react_messages, fu_output, fu_call,
+            min(rem_follow, float(settings.study_attempt_timeout_seconds)),
+            min(float(settings.study_first_content_timeout_seconds), rem_follow),
+            turn=turn, artifact=artifact, message_id=message_id, attempt=attempt, trace=trace, save=save,
+            ports=ports, tools=react_tools, tool_choice=react_tool_choice if react_tools else None,
+            outer_deadline=deadline, live_prefix=stream_prefix, live_push_interval_seconds=live_push_interval_seconds,
+        )
+        record_call_telemetry(trace, fu_call, fu_result)
+        if not fu_result.ok and is_context_length_result(fu_result) and (deadline - time.monotonic()) > 2.0:
+            fu_call["error"] = (fu_result.error or {}).get("kind", "http")
+            if "status" in (fu_result.error or {}):
+                fu_call["http_status"] = fu_result.error["status"]
+            fu_call["outcome"] = "failed"
+            shrunk_react = compact_react_messages_for_retry(react_messages)
+            sh_fu_tokens = token_counter(
+                shrunk_react, tools=react_tools, provider=cfg.get("provider"), model=cfg.get("model"),
+            )
+            sh_fu_output = min(budget_ref[0], selected.context - sh_fu_tokens - 64, selected.output_tokens)
+            if sh_fu_output >= 128:
+                fu_call = _new_call("context_shrink", sh_fu_output)
+                trace["calls"].append(fu_call)
+                trace.setdefault("context_shrink_retry", {})["react_round"] = round_no
+                rem_shrink = deadline - time.monotonic()
+                if rem_shrink <= 0.0 or await turn_cancel_check():
+                    return LLMCallResult(ok=False, error={"kind": "budget_or_deadline_exhausted"})
+                fu_result, _ = await run_stream_attempt(
+                    adapter, cfg, model, shrunk_react, sh_fu_output, fu_call,
+                    min(rem_shrink, float(settings.study_attempt_timeout_seconds)),
+                    min(float(settings.study_first_content_timeout_seconds), rem_shrink),
+                    turn=turn, artifact=artifact, message_id=message_id, attempt=attempt, trace=trace, save=save,
+                    ports=ports, tools=react_tools, tool_choice=react_tool_choice if react_tools else None,
+                    outer_deadline=deadline, live_prefix=stream_prefix,
+                    live_push_interval_seconds=live_push_interval_seconds,
+                )
+                record_call_telemetry(trace, fu_call, fu_result)
+                fu_output = sh_fu_output
+        fu_used = (fu_result.usage or {}).get("completion_tokens")
+        budget_ref[0] -= fu_used if type(fu_used) is int and fu_used >= 0 else fu_output
+        clean_fu_content, _ = strip_dsml_markup(fu_result.content or "")
+        vis_fu_content = _visible_stream_text(clean_fu_content)
+        if vis_fu_content:
+            if prior_visual_stream and prior_visual_stream[-1][:80] not in vis_fu_content:
+                live_content_state[0] = "\n\n".join([*prior_visual_stream, vis_fu_content])
+            else:
+                live_content_state[0] = vis_fu_content
+            if fu_result.tool_calls and all(tc.name == "render_visual" or tc.name.startswith("render_") for tc in fu_result.tool_calls):
+                if vis_fu_content.strip():
+                    prior_visual_stream.append(vis_fu_content.strip())
+        if fu_result.ok and (bool(clean_fu_content.strip()) or bool(fu_result.tool_calls)):
+            fu_call["outcome"] = "completed"
+        else:
+            fu_err = fu_result.error or {"kind": "followup_empty"}
+            fu_call["error"] = fu_err.get("kind", "followup_empty")
+            if "status" in fu_err:
+                fu_call["http_status"] = fu_err["status"]
+            fu_call["outcome"] = "failed"
+        return fu_result
+
+    base_react_budget = BoundedReActBudget(
+        max_rounds=10, max_tool_calls=24, max_total_tokens=max(48_000, min(128_000, selected.context)),
+        per_tool_timeout_seconds=20.0, min_remaining_wall_seconds=3.0, max_same_tool_calls_per_turn=8,
+        max_web_search_calls_per_turn=int(getattr(settings, "web_search_max_calls_per_turn", 2) or 2),
+        max_visual_schema_retries=2,
+    )
+    try:
+        from app.ai.rsi.overrides import resolve_react_budget
+        effective_react_budget, _ = resolve_react_budget(base_react_budget, workspace_id=tool_ctx.workspace_id)
+    except Exception:
+        effective_react_budget = base_react_budget
+
+    def _publish_tool_step(step_rec: Any) -> None:
+        live_tool_steps.append({
+            "tool": step_rec.tool_name, "status": step_rec.status,
+            "round": step_rec.round_no, "elapsed_ms": step_rec.elapsed_ms,
+        })
+        prev = None
+        if ports.has_active_stream(message_id):
+            latest_fn = getattr(ports, "latest_live_snapshot", None)
+            prev = latest_fn(message_id) if callable(latest_fn) else None
+        preserved_content, preserved_reasoning = live_content_state[0], None
+        if isinstance(prev, dict) and prev.get("attempt") == attempt:
+            if isinstance(prev.get("content"), str) and prev["content"]:
+                preserved_content = _visible_stream_text(strip_dsml_markup(prev["content"])[0])
+                live_content_state[0] = preserved_content
+            preserved_reasoning = prev.get("reasoning")
+        ports.publish_live_snapshot(message_id, {
+            "id": message_id, "status": "generating", "content": preserved_content,
+            "model": model, "attempt": attempt, "error": None, "stage": "generating",
+            "reasoning": preserved_reasoning, "tool_steps": list(live_tool_steps),
+        })
+
+    react_outcome = await run_bounded_react_loop(
+        initial_result=result, base_messages=messages, tools=call_tools, llm_caller=_react_llm_caller,
+        session_factory=ports.build_tool_session_factory(), ctx=tool_ctx, sources=sources,
+        allow_visual_tools=not text_only_request, budget=effective_react_budget, wall_deadline=deadline,
+        cancel_check=turn_cancel_check, on_step=_publish_tool_step, trajectory_capture=trajectory_capture,
+    )
+    if react_outcome.stop_reason == "cancelled":
+        raise InterruptedError
+    tool_blocks = [] if text_only_request else react_outcome.visual_blocks
+    trace["agent_react"] = {
+        "rounds_used": react_outcome.rounds_used, "tool_calls_executed": react_outcome.tool_calls_executed,
+        "non_visual_tool_calls_executed": react_outcome.non_visual_tool_calls_executed,
+        "total_tokens_used": react_outcome.total_tokens_used, "stop_reason": react_outcome.stop_reason,
+        "steps": [
+            {
+                "round": s.round_no, "tool": s.tool_name, "side_effect_level": s.side_effect_level,
+                "status": s.status, "elapsed_ms": s.elapsed_ms, "truncated": s.truncated, "error_code": s.error_code,
+            }
+            for s in react_outcome.steps
+        ],
+    }
+    return react_outcome, tool_blocks, react_outcome.proposal_blocks, react_outcome.visual_warnings, react_outcome.final_text
+
+
+__all__ = ["execute_react_turn"]
