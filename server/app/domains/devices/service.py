@@ -490,6 +490,7 @@ async def load_turn_device_context(
             "devices_snapshot": caps.devices,
             "queued_device_tasks_count": queued_count,
             "spend_fuse_tripped": caps.spend_fuse_tripped,
+            "cloud_source_transfer_enabled": bool(caps.cloud_source_transfer_enabled),
             **telem_fields,
         }
     except Exception:
@@ -500,6 +501,7 @@ async def load_turn_device_context(
             "devices_snapshot": (),
             "queued_device_tasks_count": 0,
             "spend_fuse_tripped": False,
+            "cloud_source_transfer_enabled": False,
             **telem_fields,
         }
 

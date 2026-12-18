@@ -194,6 +194,7 @@ async def import_curriculum_items(
                         next_review_at=now,
                     )
                 )
+                await db.flush()
                 cards_created += 1
             else:
                 # Preserve SRS scheduling progress (stage, interval_days, lapses, streak, next_review_at, weak_tags).

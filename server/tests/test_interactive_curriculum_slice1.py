@@ -241,3 +241,160 @@ def test_study_context_lands_in_zone3_tail_without_mutating_system_prefix():
     assert "study_pane_context" in td
     assert td["study_pane_context"]["lesson"]["note_id"] == 42
     assert "code_read_slices" in td["study_pane_context"]["guidance"]
+
+
+@pytest.mark.asyncio
+async def test_cloud_turn_context_and_tool_fit_forward_cloud_source_opt_in(
+    db_session, test_workspace, monkeypatch
+):
+    from app.ai.harness.context.tool_fit import fit_candidate_with_tools
+    from app.ai.harness.registry import ensure_plugins_bootstrapped
+    from app.domains.devices.service import load_turn_device_context
+
+    ensure_plugins_bootstrapped()
+    monkeypatch.setenv("DEPLOYMENT_PROFILE", "cloud")
+    candidate = SimpleNamespace(
+        config={"provider": "openai", "model": "gpt-4o-mini"},
+        context=32000,
+        output_tokens=2048,
+    )
+
+    # 1. Default OFF under DEPLOYMENT_PROFILE=cloud
+    ctx_off = await load_turn_device_context(
+        db_session,
+        workspace_id=test_workspace.id,
+        account_id=None,
+        is_demo=False,
+        sess_ctx={},
+    )
+    assert ctx_off["cloud_source_transfer_enabled"] is False
+    turn_off = {
+        "workspace_id": test_workspace.id,
+        "pack_id": "ai-engineering",
+        "row": SimpleNamespace(workspace_id=test_workspace.id, context={}),
+        **ctx_off,
+    }
+    _, _, tools_off = fit_candidate_with_tools(
+        candidate,
+        "system",
+        4096,
+        turn=turn_off,
+        request_data={},
+        question="读本机源码讲透",
+        coach={},
+        artifact=None,
+        proactive_diagram=False,
+        text_only_request=False,
+        language="zh-CN",
+        use_tools=True,
+        fit_meta={},
+    )
+    names_off = [t["function"]["name"] for t in (tools_off or [])]
+    assert "code_read_slices" not in names_off
+    assert "run_readonly_command" not in names_off
+
+    # 2. Explicit workspace opt-in ON -> code_* tools exposed, run_readonly_command stays local-only
+    apply_cloud_source_transfer_setting(test_workspace, True)
+    await db_session.commit()
+
+    ctx_on = await load_turn_device_context(
+        db_session,
+        workspace_id=test_workspace.id,
+        account_id=None,
+        is_demo=False,
+        sess_ctx={},
+    )
+    assert ctx_on["cloud_source_transfer_enabled"] is True
+    turn_on = {
+        "workspace_id": test_workspace.id,
+        "pack_id": "ai-engineering",
+        "row": SimpleNamespace(workspace_id=test_workspace.id, context={}),
+        **ctx_on,
+    }
+    _, _, tools_on = fit_candidate_with_tools(
+        candidate,
+        "system",
+        4096,
+        turn=turn_on,
+        request_data={},
+        question="读本机源码讲透",
+        coach={},
+        artifact=None,
+        proactive_diagram=False,
+        text_only_request=False,
+        language="zh-CN",
+        use_tools=True,
+        fit_meta={},
+    )
+    names_on = [t["function"]["name"] for t in (tools_on or [])]
+    assert "code_read_slices" in names_on
+    assert "code_list_tree" in names_on
+    assert "run_readonly_command" not in names_on
+
+
+@pytest.mark.asyncio
+async def test_curriculum_import_endpoint_returns_422_and_dedupes_cards(
+    db_session, test_workspace, monkeypatch
+):
+    import secrets
+
+    import httpx
+    from credential_fixtures import enroll_token
+    from sqlalchemy.ext.asyncio import async_sessionmaker
+
+    from app.api import rate_limits as gate
+    from app.config import get_settings
+    from app.db import get_session
+    from app.main import app
+
+    # Duplicate external_card_key inside one lesson must upsert cleanly instead of IntegrityError
+    dup_lesson = CurriculumLessonIn(
+        external_key="dup-card-lesson-01",
+        title="重复卡片键去重验证",
+        body_markdown="## 1. 概述 {#sec_intro}\n内容。",
+        cards=[
+            CurriculumCardIn(
+                external_card_key="same-key",
+                question="旧问题",
+                answer="旧答案",
+                knowledge_point="点A",
+            ),
+            CurriculumCardIn(
+                external_card_key="same-key",
+                question="新问题",
+                answer="新答案",
+                knowledge_point="点B",
+            ),
+        ],
+    )
+    res = await import_curriculum_items(db_session, test_workspace, [dup_lesson])
+    assert res["imported"] == 1
+    assert res["items"][0]["cards_created"] == 1
+    assert res["items"][0]["cards_updated"] == 1
+
+    # Invalid HTTP payloads must return 422 (never 500)
+    factory = async_sessionmaker(db_session.bind, expire_on_commit=False, autoflush=False)
+    cfg = get_settings()
+    token = secrets.token_urlsafe(32)
+    monkeypatch.setattr(cfg, "api_token", token)
+    await enroll_token(db_session, token)
+    monkeypatch.setattr(cfg, "default_workspace_slug", test_workspace.slug)
+    monkeypatch.setattr(cfg, "workspace_token_hashes", {})
+    monkeypatch.setattr(gate, "SessionLocal", factory)
+
+    async def _db_override():
+        async with factory() as db:
+            yield db
+
+    monkeypatch.setitem(app.dependency_overrides, get_session, _db_override)
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(
+        transport=transport,
+        base_url="http://testserver/api/v1",
+        headers={"X-API-Token": token},
+    ) as client:
+        bad_single = await client.post("/study/curriculum/import", json={"body_markdown": "missing title"})
+        assert bad_single.status_code == 422, bad_single.text
+
+        bad_batch = await client.post("/study/curriculum/import", json={"items": []})
+        assert bad_batch.status_code == 422, bad_batch.text

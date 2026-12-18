@@ -38,7 +38,7 @@ def _source_transfer_denied(empty_key: str) -> dict[str, Any]:
         "status": "error",
         "error_code": "SOURCE_ANALYSIS_LOCAL_ONLY",
         "message": "云端默认不读取源码原文。如需开启本机源码联动，请前往「设置 → 设备与隐私」打开授权开关，并在本机 CLI 对目标目录执行 `--scope source` 授权。",
-        "suggestions": ["前往 /settings?tab=devices 开启云端源码联动授权", "本机终端执行 interviewbuddy policy grant-repository <repo> --scope source --yes"],
+        "suggestions": ["前往 /settings?tab=devices 开启云端源码联动授权", "本机终端执行 interviewbuddy policy grant-repository <repo_url> --scope source --yes"],
         "ui_navigate": "/settings?tab=devices",
         empty_key: [],
     }
