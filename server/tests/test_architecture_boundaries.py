@@ -400,3 +400,40 @@ def test_domains_use_harness_context_facade() -> None:
     violations = _collect_forbidden_imports(targets, banned)
     assert not violations, "Domain facade bypass violations:\n" + "\n".join(violations)
 
+
+_CLI_LEGACY_LINE_CEILINGS: dict[str, int] = {
+    "local_agent_tools.py": 1261,
+    "local_agent.py": 1183,
+    "local_policy.py": 1031,
+    "edge_evidence_agent.py": 786,
+    "main.py": 757,
+    "device_agent.py": 598,
+    "runtime_upgrade.py": 558,
+}
+
+
+def test_cli_package_file_size_ratchet() -> None:
+    """Enforce <= 550L on CLI modules with a decrease-only legacy ratchet (daemon_ws.py excluded)."""
+    cli_root = SERVER_ROOT.parent / "packages" / "cli" / "interviewbuddy_cli"
+    assert cli_root.is_dir(), f"CLI package root missing: {cli_root}"
+    assert "daemon_ws.py" not in _CLI_LEGACY_LINE_CEILINGS
+
+    missing_legacy = [rel for rel in sorted(_CLI_LEGACY_LINE_CEILINGS) if not (cli_root / rel).is_file()]
+    assert not missing_legacy, f"Stale entries in _CLI_LEGACY_LINE_CEILINGS: {missing_legacy}"
+
+    oversized: list[str] = []
+    graduated: list[str] = []
+    for py_file in sorted(cli_root.rglob("*.py")):
+        if "__pycache__" in py_file.parts:
+            continue
+        rel = py_file.relative_to(cli_root).as_posix()
+        ceiling = _CLI_LEGACY_LINE_CEILINGS.get(rel, MAX_FILE_LINES)
+        line_count = len(py_file.read_text(encoding="utf-8-sig").splitlines())
+        if line_count > ceiling:
+            oversized.append(f"{rel}: {line_count} lines > {ceiling}")
+        elif rel in _CLI_LEGACY_LINE_CEILINGS and line_count <= MAX_FILE_LINES:
+            graduated.append(f"{rel}: {line_count} <= {MAX_FILE_LINES} (remove from _CLI_LEGACY_LINE_CEILINGS)")
+    assert not oversized, "CLI files exceeding line ceiling:\n" + "\n".join(oversized)
+    assert not graduated, "Graduated CLI files must be removed from ratchet allowlist:\n" + "\n".join(graduated)
+
+
