@@ -488,7 +488,10 @@ CONFIG_CONTROL_PLUGIN = CapabilityPlugin(
             path="edge.allow_cloud_source_transfer",
             scope="workspace",
             value_model=bool,
-            description="允许云端会话通过本机在线 CLI 按需读取已授权源码切片（仅内存推理不落云端库，强制保留本机密钥黑名单与目录白名单）。",
+            description=(
+                "允许云端读本地源码（别名：源码上云、本机源码联动、cloud source transfer），"
+                "授权后云端会话可通过本机在线 CLI 按需读取已授权源码切片（仅内存推理不落云端库，强制保留本机密钥黑名单与目录白名单）。"
+            ),
             risk="T2",
             getter=get_cloud_source_transfer_setting_op,
             setter=set_cloud_source_transfer_setting_op,
