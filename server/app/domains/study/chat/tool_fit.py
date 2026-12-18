@@ -10,7 +10,7 @@ from app.ai.harness.context.tool_fit import refresh_prompt_assembly_snapshot as 
 from app.ai.harness.context.tool_gating import LAYER2_PULL_TOOL_NAMES, _classify_turn_profile, new_fit_meta
 from app.domains.authoring.plugin import resolve_workspace_authored_pack_contract
 from app.domains.study.chat.channels import _messages_tokens, fit_messages
-from app.domains.study.chat.prompt_debug import build_prompt_debug_payload
+from app.ai.harness.context.debug_snapshot import build_prompt_debug_payload
 
 __all__ = ["LAYER2_PULL_TOOL_NAMES", "_classify_turn_profile", "attach_prompt_debug", "fit_candidate_with_tools", "new_fit_meta", "refresh_prompt_assembly_snapshot"]
 

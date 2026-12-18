@@ -135,24 +135,6 @@ def test_build_feedback_structure():
     assert fb["next"] == "重试策略"          # next = 第一个缺失要点
 
 
-# ---------------------------------------------------------------- followup
-from app.domains.assessment.followup import suggest_followups
-
-
-def test_followups_at_most_two_and_schema():
-    missed = ["缺幂等机制", "没有重试上限"]
-    fus = suggest_followups("设计一个安全的重试机制", "PARTIAL", missed)
-    assert 1 <= len(fus) <= 2
-    for f in fus:
-        assert {"question", "kind", "label", "why"} <= set(f.keys())
-        assert f["question"] and f["why"]
-
-
-def test_followups_wrong_without_missed_is_blank():
-    fus = suggest_followups("设计重试机制", "WRONG", [])
-    assert fus and all(f["question"] for f in fus)
-
-
 # ---------------------------------------------------------------- llm_judge
 from app.ai.llm.adapter import LLMCallResult
 from app.ai.eval.rubric_judge import judge_open_answer

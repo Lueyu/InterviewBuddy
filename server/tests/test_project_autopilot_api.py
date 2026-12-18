@@ -193,12 +193,15 @@ async def test_enable_requires_explicit_transfer_consent_without_queueing_when_u
 async def test_run_detail_never_exposes_raw_stage_payload_and_control_lifecycle(db_session, test_workspace):
     from app.domains.project import jobs as project_jobs
     from app.domains.project.runtime_cfg import model_fingerprint, runtime_config
-    from app.domains.project.scheduler import versions
+    from app.domains.project.sources import _ensure_codekit
+
+    _ensure_codekit()
+    from codekit.autopilot import PIPELINE_VERSION, PROMPT_BUNDLE_VERSION
 
     p = await project(db_session, test_workspace)
     await consent(db_session, test_workspace)
     config, _, settings = await runtime_config(db_session, test_workspace.id)
-    pipeline, prompt = versions()
+    pipeline, prompt = PIPELINE_VERSION, PROMPT_BUNDLE_VERSION
     run = await project_jobs.enqueue(
         db_session,
         p,

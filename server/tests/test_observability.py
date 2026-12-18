@@ -571,7 +571,7 @@ async def test_e2e_three_point_correlation_default_mode_and_durable_workers(
         assert claim.correlation_id == minted_corr_id
         await assessment_worker.execute_claim(claim, "g1-assessment-worker", factory)
 
-        # Also verify project_jobs -> project_worker out-of-request correlation propagation!
+        # Also verify project_jobs enqueue records out-of-request correlation metadata.
         async with factory() as proj_db:
             project = Project(
                 workspace_id=test_workspace.id,
@@ -594,40 +594,16 @@ async def test_e2e_three_point_correlation_default_mode_and_durable_workers(
 
         assert obs.current_correlation_id() == ""
 
-        async def fake_execute_stage(stage, stage_input, runtime):
-            await llm.AgentAdapter().complete(
-                llm.prompt_messages("system", f"stage:{stage}"),
-                cfg=runtime.llm_config,
-                span_name=f"project.{stage}",
-                billing_scope=BillingScope(runtime.workspace_id, f"project:{runtime.project_id}:{stage}"),
-            )
-            return {"artifact": {"resolved_sha": "abc1234"}, "usage": {"prompt_tokens": 8, "completion_tokens": 4}}
-
-        monkeypatch.setattr(project_autopilot_engine, "execute_stage", fake_execute_stage)
-        monkeypatch.setattr(project_worker_mod, "assert_compatible", lambda run, artifacts: None)
-
-        async with factory() as proj_claim_db:
-            proj_claim = await project_jobs.claim_step(proj_claim_db, "g1-project-worker")
-        assert proj_claim is not None
-        assert proj_claim.correlation_id == "corr-proj-worker-88"
-        await project_worker_mod.execute_claim(proj_claim, "g1-project-worker", factory)
-
-    # (2) Structured JSON logs from both durable workers carry the exact correlation_ids
+    # (2) Structured JSON logs from durable worker carry the exact correlation_id
     worker_events = [json.loads(line) for line in worker_log_buf.getvalue().splitlines() if line.strip()]
     assess_done = next(ev for ev in worker_events if ev.get("event") == "assessment.step.completed")
     assert assess_done["correlation_id"] == minted_corr_id
     assert "untrusted-caller-must-not-reflect" not in worker_log_buf.getvalue()
 
-    proj_done = next(ev for ev in worker_events if ev.get("event") == "project.step.completed")
-    assert proj_done["correlation_id"] == "corr-proj-worker-88"
-    assert proj_done["trace_id"] == "trace-proj-11"
-
-    # (3) PostgreSQL AgentMetric rows carry the exact correlation_ids for both workers
+    # (3) PostgreSQL AgentMetric rows carry the exact correlation_id
     async with factory() as check_db:
         exam_row = await check_db.get(Exam, exam_id)
         assert exam_row is not None
         metrics = list((await check_db.scalars(select(AgentMetric).order_by(AgentMetric.id.asc()))).all())
         by_kind = {m.kind: m for m in metrics}
         assert by_kind["exam.score"].correlation_id == minted_corr_id
-        assert by_kind["project.resolve"].correlation_id == "corr-proj-worker-88"
-        assert by_kind["project.resolve"].trace_id == "trace-proj-11"

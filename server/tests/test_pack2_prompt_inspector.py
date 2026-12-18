@@ -7,7 +7,7 @@ from types import SimpleNamespace
 import pytest
 
 from app.api.v1.study_chat import message_item
-from app.domains.study.chat.prompt_debug import (
+from app.ai.harness.context.debug_snapshot import (
     MAX_PROMPT_DEBUG_BYTES,
     PROMPT_DEBUG_VERSION,
     build_prompt_debug_payload,

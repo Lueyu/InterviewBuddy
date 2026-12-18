@@ -52,7 +52,6 @@ from app.models.podcast import PodcastEpisode, PodcastPlaylist, PodcastPlaylistE
 from app.models.private_model import PrivateModelCall  # noqa: F401
 from app.models.product_feedback import FeedbackAttempt, FeedbackSubmission  # noqa: F401
 from app.models.project import (  # noqa: F401
-    AssetUpdateRun,
     CareerAsset,
     Project,
     ProjectFinding,
@@ -101,7 +100,7 @@ __all__ = [
     "Trace", "TraceSpan", "DecisionRecord", "Event", "TelemetryEvent", "AgentMetric", "SystemDiagnostic",
     "PublicContentSource", "PublicContentDraft", "ContentPublication",
     "ContentPublicationRule", "ContentReleaseAudit",
-    "Project", "ProjectScan", "ProjectFinding", "ProjectAnalysis", "ProjectCard", "ProjectResumeDraft", "CareerAsset", "AssetUpdateRun",
+    "Project", "ProjectScan", "ProjectFinding", "ProjectAnalysis", "ProjectCard", "ProjectResumeDraft", "CareerAsset",
     "EvolutionCandidate", "EvolutionRun", "CompetencySnapshot", "ConfigAuditLog", "CurationDecisionTrace", "JdSource",
     "Device", "DevicePairingCode", "DeviceTask",
     "ToolInvocation", "MessageFeedback", "WorkerMetricRollup", "RsiEvalJob", "RsiOnlineEval",

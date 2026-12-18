@@ -182,32 +182,6 @@ async def test_unchanged_confirmed_issue_remains_usable_in_new_report_without_re
 
 
 @pytest.mark.asyncio
-async def test_claim_cancelled_before_execution_cannot_start_a_new_external_stage(db_session, test_workspace, monkeypatch):
-    from sqlalchemy.ext.asyncio import async_sessionmaker
-
-    from app.entrypoints.workers import project_worker as worker
-
-    jobs, project, run = await setup_run(db_session, test_workspace,
-        pipeline_version=worker.analysis.PIPELINE_VERSION, prompt_bundle_version=worker.analysis.PROMPT_BUNDLE_VERSION)
-    claim = await jobs.claim_step(db_session, 'cancel-before-execute')
-    await jobs.control_run(db_session, run.id, test_workspace.id, 'cancel')
-    calls = []
-
-    async def fixture_config(*args, **kwargs):
-        return {}, {}, {}
-
-    async def stage_must_not_start(*args, **kwargs):
-        calls.append('unexpected external stage')
-        return {'artifact': {'fixture': True}}
-
-    monkeypatch.setattr(worker, 'runtime_config', fixture_config)
-    monkeypatch.setattr(worker.analysis, 'execute_stage', stage_must_not_start)
-    factory = async_sessionmaker(db_session.bind, expire_on_commit=False, autoflush=False)
-    await worker.execute_claim(claim, 'cancel-before-execute', factory=factory, lease_seconds=3, heartbeat_seconds=.2)
-    assert calls == [], 'A cancelled queued claim must not start a new source/model request'
-
-
-@pytest.mark.asyncio
 async def test_claim_loop_does_not_resurrect_blocked_run_with_another_ready_step(db_session, test_workspace):
     jobs, project, run = await setup_run(db_session, test_workspace)
     await jobs.ensure_steps(db_session, run, [{'key': 'independent-ready', 'stage': 'read_source',

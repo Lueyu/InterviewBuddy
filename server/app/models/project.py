@@ -112,26 +112,3 @@ class CareerAsset(Base):
     synced_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     meta: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
-
-
-class AssetUpdateRun(Base):
-    """职业资产更新流水线运行: 项目变更 → diff → 风险分级 → 复用公开内容管线发布。"""
-
-    __tablename__ = "asset_update_runs"
-
-    id: Mapped[int] = mapped_column(primary_key=True)
-    short_code: Mapped[str] = mapped_column(String(32), unique=True)  # AU-xxxx
-    workspace_id: Mapped[int] = mapped_column(ForeignKey("workspaces.id", ondelete="CASCADE"), index=True)
-    project_id: Mapped[int | None] = mapped_column(ForeignKey("projects.id", ondelete="SET NULL"), nullable=True)
-    # PENDING_DIFF / DRAFT_CREATED / PUBLISHED / FAILED / ROLLED_BACK
-    status: Mapped[str] = mapped_column(String(24), default="PENDING_DIFF")
-    diff_markdown: Mapped[str | None] = mapped_column(Text, nullable=True)
-    # LOW / MEDIUM / HIGH(高风险必须人工审核)
-    risk_level: Mapped[str] = mapped_column(String(16), default="MEDIUM")
-    risk_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
-    draft_id: Mapped[int | None] = mapped_column(ForeignKey("public_content_drafts.id", ondelete="SET NULL"), nullable=True)
-    publication_id: Mapped[int | None] = mapped_column(ForeignKey("content_publication_runs.id", ondelete="SET NULL"), nullable=True)
-    trace_id: Mapped[int | None] = mapped_column(ForeignKey("traces.id", ondelete="SET NULL"), nullable=True)
-    stats: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
-    error: Mapped[str | None] = mapped_column(Text, nullable=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
