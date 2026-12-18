@@ -437,3 +437,40 @@ def test_cli_package_file_size_ratchet() -> None:
     assert not graduated, "Graduated CLI files must be removed from ratchet allowlist:\n" + "\n".join(graduated)
 
 
+_API_V1_LEGACY_LINE_CEILINGS: dict[str, int] = {
+    "memory.py": 1017,
+    "devices.py": 982,
+    "study_chat_accept.py": 837,
+    "projects.py": 729,
+    "twin.py": 720,
+    "auth.py": 642,
+}
+
+
+def test_api_v1_file_size_ratchet() -> None:
+    """Enforce <= 550L on server/app/api/v1 modules with a decrease-only legacy ratchet (Top-5 split routers excluded)."""
+    api_v1_root = APP_ROOT / "api" / "v1"
+    assert api_v1_root.is_dir(), f"API v1 root missing: {api_v1_root}"
+    for split_entry in ("settings.py", "study_chat.py", "exams.py", "bank.py", "ops.py"):
+        assert split_entry not in _API_V1_LEGACY_LINE_CEILINGS
+
+    missing_legacy = [rel for rel in sorted(_API_V1_LEGACY_LINE_CEILINGS) if not (api_v1_root / rel).is_file()]
+    assert not missing_legacy, f"Stale entries in _API_V1_LEGACY_LINE_CEILINGS: {missing_legacy}"
+
+    oversized: list[str] = []
+    graduated: list[str] = []
+    for py_file in sorted(api_v1_root.rglob("*.py")):
+        if "__pycache__" in py_file.parts:
+            continue
+        rel = py_file.relative_to(api_v1_root).as_posix()
+        ceiling = _API_V1_LEGACY_LINE_CEILINGS.get(rel, MAX_FILE_LINES)
+        line_count = len(py_file.read_text(encoding="utf-8-sig").splitlines())
+        if line_count > ceiling:
+            oversized.append(f"{rel}: {line_count} lines > {ceiling}")
+        elif rel in _API_V1_LEGACY_LINE_CEILINGS and line_count <= MAX_FILE_LINES:
+            graduated.append(f"{rel}: {line_count} <= {MAX_FILE_LINES} (remove from _API_V1_LEGACY_LINE_CEILINGS)")
+    assert not oversized, "API v1 files exceeding line ceiling:\n" + "\n".join(oversized)
+    assert not graduated, "Graduated API v1 files must be removed from ratchet allowlist:\n" + "\n".join(graduated)
+
+
+
