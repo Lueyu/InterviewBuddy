@@ -27,7 +27,7 @@ from interviewbuddy_cli.privacy_guard import (
     scrub_outbound_payload,
 )
 from interviewbuddy_cli.research_sources import ResearchSources
-from interviewbuddy_cli.state_db import ensure_ib_layout, repo_index_path
+from interviewbuddy_cli.state_db import ensure_ib_layout
 
 
 def _verify_repo_evidence_refs(repo_root: Path, card: dict[str, Any], attached_names: set[str]) -> dict[str, int]:
@@ -137,7 +137,6 @@ def _synthesize_deep_report_via_byok(
     ib_home: Path,
     repo_root: Path,
     fast_card: dict[str, Any],
-    index_path: Path,
     attachments: list[dict[str, Any]],
     http_client: httpx.Client | None = None,
     home_dir: Path | None = None,
@@ -160,7 +159,6 @@ def _synthesize_deep_report_via_byok(
             repo_root=repo_root,
             attachments=attachments,
             fast_card=fast_card,
-            prebuilt_index=index_path,
             research_sources=sources,
             home_dir=home_dir,
             llm_caller=llm_caller,
@@ -241,13 +239,8 @@ def run_research(
             doc_info["text"] = scrub_outbound_payload(doc_info["text"])
             extracted_attachments.append(doc_info)
 
-        if index_db_path is not None:
-            idx_path = Path(index_db_path)
-        elif cloned_temp is not None:
-            idx_path = scratch_dir / "research.sqlite"
-        else:
-            idx_path = repo_index_path(resolved_ib, root)
-        fast_card = build_fast_card(root, allow_excerpts=allow_excerpts, index_db_path=idx_path)
+        _ = index_db_path  # Deprecated no-op: zero SQLite index is created.
+        fast_card = build_fast_card(root, allow_excerpts=allow_excerpts)
 
         generation_mode = "deterministic_fast"
         tokens_used = 0
@@ -257,7 +250,6 @@ def run_research(
                 ib_home=resolved_ib,
                 repo_root=root,
                 fast_card=fast_card,
-                index_path=idx_path,
                 attachments=extracted_attachments,
                 http_client=llm_http_client,
                 home_dir=home_dir,
@@ -267,7 +259,6 @@ def run_research(
                 root,
                 autopilot_report=rep,
                 allow_excerpts=allow_excerpts,
-                index_db_path=idx_path,
             )
         else:
             card = fast_card

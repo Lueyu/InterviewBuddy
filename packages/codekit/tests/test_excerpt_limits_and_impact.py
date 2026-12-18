@@ -2,10 +2,9 @@
 from __future__ import annotations
 
 from pathlib import Path
-import pytest
 
 from codekit.card_builder import MAX_EXCERPT_LINES, build_deep_card, validate_project_card_v1
-from codekit.indexer import RepoStructuralIndex
+from codekit.fast_repo import build_zero_index_repo_map, fast_grep_repo
 
 
 def test_codekit_excerpt_limit_is_50_and_total_budget_capped(tmp_path: Path):
@@ -44,7 +43,7 @@ def test_codekit_excerpt_limit_is_50_and_total_budget_capped(tmp_path: Path):
     assert len(iss_ex.splitlines()) == 50
 
 
-def test_indexer_reverse_impact_1hop_and_compact_repomap(tmp_path: Path):
+def test_zero_index_reverse_lookup_and_repomap_symbol_hints(tmp_path: Path):
     repo = tmp_path / "graph_repo"
     (repo / "app").mkdir(parents=True)
     (repo / "app" / "__init__.py").write_text("", encoding="utf-8")
@@ -61,18 +60,14 @@ def test_indexer_reverse_impact_1hop_and_compact_repomap(tmp_path: Path):
         encoding="utf-8",
     )
 
-    idx = RepoStructuralIndex(tmp_path / "idx.sqlite")
-    try:
-        idx.build_full(repo, commit_sha="sha1", repo_key="graph_repo")
-        impacted = idx.find_reverse_impact(["app/profile.py"], limit=20)
-        assert "app/profile.py" in impacted
-        assert "app/ws_hub.py" in impacted
-        assert "app/unrelated.py" not in impacted
+    grep = fast_grep_repo(repo, "profile", limit=20)
+    assert grep["ok"] is True
+    hit_paths = {m["path"] for m in grep["matches"]}
+    assert "app/ws_hub.py" in hit_paths
+    assert "app/unrelated.py" not in hit_paths
 
-        repomap = idx.format_compact_repomap(limit=10, symbols_per_file=5)
-        assert "app/profile.py" in repomap
-        assert "can_transfer_source" in repomap
-        assert "app/ws_hub.py" in repomap
-        assert "dispatch_rpc" in repomap
-    finally:
-        idx.close()
+    rmap = build_zero_index_repo_map(repo)
+    sym_map = {s["path"]: s["symbols"] for s in rmap["symbol_hints"]}
+    assert "can_transfer_source" in sym_map.get("app/profile.py", [])
+    assert "dispatch_rpc" in sym_map.get("app/ws_hub.py", [])
+    assert not any(p.suffix == ".sqlite" for p in repo.rglob("*"))

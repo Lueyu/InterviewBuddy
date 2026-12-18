@@ -18,11 +18,11 @@ from codekit import (
     DockerSandbox,
     LocalLibraryIndex,
     LocalRepoSourceProvider,
-    RepoStructuralIndex,
     SandboxConfig,
     SandboxExecRequest,
     build_deep_card,
     build_fast_card,
+    fast_grep_repo,
     run_readonly_command,
 )
 from codekit.git_fetch import (
@@ -36,13 +36,13 @@ from interviewbuddy_cli.auth_ladder import resolve_git_auth
 from interviewbuddy_cli.host_policy import evaluate_host_policy
 from interviewbuddy_cli.keychain import KeychainStore
 from interviewbuddy_cli.local_policy import LocalPolicyDecision, evaluate_task_policy, mailbox_disclosure_allowed
+from interviewbuddy_cli.privacy_guard import check_privacy_blocklist
 from interviewbuddy_cli.profile_sync import list_local_profile_docs
 from interviewbuddy_cli.state_db import (
     DeviceStateDB,
     ensure_ib_layout,
     load_config,
     load_device_policy,
-    repo_index_path,
 )
 
 
@@ -98,8 +98,7 @@ def get_task_handler(kind: str) -> TaskHandler | None:
 def _handle_project_scan(task: dict[str, Any], decision: LocalPolicyDecision, ctx: DeviceTaskContext) -> dict[str, Any]:
     repo_path = decision.resolved_repo_path
     assert repo_path is not None
-    idx_path = repo_index_path(ctx.ib_home, repo_path)
-    card = build_fast_card(repo_path, allow_excerpts=decision.allow_excerpts, index_db_path=idx_path)
+    card = build_fast_card(repo_path, allow_excerpts=decision.allow_excerpts)
     return {
         "card_id": card["card_id"],
         "commit_sha": card["repo"]["commit_sha"],
@@ -112,9 +111,8 @@ def _handle_project_refresh_card(task: dict[str, Any], decision: LocalPolicyDeci
     repo_path = decision.resolved_repo_path
     assert repo_path is not None
     phase = str((task.get("params") or {}).get("phase") or "deep")
-    idx_path = repo_index_path(ctx.ib_home, repo_path)
     builder = build_deep_card if phase == "deep" else build_fast_card
-    card = builder(repo_path, allow_excerpts=decision.allow_excerpts, index_db_path=idx_path)
+    card = builder(repo_path, allow_excerpts=decision.allow_excerpts)
     return {
         "card_id": card["card_id"],
         "commit_sha": card["repo"]["commit_sha"],
@@ -209,15 +207,18 @@ def _handle_knowledge_search(task: dict[str, Any], decision: LocalPolicyDecision
                 for m in res.get("matches") or ():
                     m.pop("excerpt", None)
             return {**res, "excerpts_allowed": decision.allow_excerpts}
-        # Default structural search
-        idx = RepoStructuralIndex(repo_index_path(ctx.ib_home, decision.resolved_repo_path))
-        try:
-            idx.build_full(decision.resolved_repo_path, repo_key=decision.resolved_repo_path.name)
-            hits = idx.search_bm25(str(params.get("query") or ""), limit=int(params.get("top_k") or 8))
-        finally:
-            idx.close()
+        # Default zero-index search
+        res = fast_grep_repo(
+            decision.resolved_repo_path,
+            str(params.get("query") or ""),
+            limit=int(params.get("top_k") or 8),
+            allowed=lambda p: check_privacy_blocklist(p).allowed,
+        )
+        if not res.get("ok"):
+            raise RuntimeError(f"{res.get('error_code') or 'SEARCH_FAILED'}: {res.get('message') or 'Search failed'}")
+        hits = list(res.get("matches") or ())
         if not decision.allow_excerpts:
-            hits = [{"path": h.get("path"), "symbol": h.get("symbol"), "line": h.get("line")} for h in hits]
+            hits = [{"path": h.get("path"), "line": h.get("line")} for h in hits]
         return {"hits": hits, "excerpts_allowed": decision.allow_excerpts}
 
     if decision.resolved_library_path is not None:
@@ -376,11 +377,9 @@ def _handle_source_import_url(task: dict[str, Any], decision: LocalPolicyDecisio
             raise RuntimeError(f"Git authentication failed for {host_dec.host}: {auth.message or auth.status}")
         fetch_res = _do_fetch(auth.token)
 
-    idx_path = repo_index_path(ctx.ib_home, Path(fetch_res.local_path))
     card = build_deep_card(
         fetch_res.local_path,
         allow_excerpts=decision.allow_excerpts,
-        index_db_path=idx_path,
     )
     if ctx.server_url and ctx.device_token:
         if not mailbox_disclosure_allowed(task, load_device_policy(ctx.ib_home), ib_home=ctx.ib_home, server_url=ctx.server_url):

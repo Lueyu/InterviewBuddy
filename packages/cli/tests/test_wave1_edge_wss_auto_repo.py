@@ -7,7 +7,6 @@ import socket
 import subprocess
 from contextlib import asynccontextmanager, suppress
 from pathlib import Path
-from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -504,18 +503,7 @@ async def test_repo_resolve_or_fetch_local_match_and_zero_config_auto_clone(
             assert len(clone_calls) == 0
 
             # (b) Auto-clone new GitHub URL into ib_home/repos/<slug> with ZERO manual `policy add`!
-            # Also assert single full-repo index build (no double indexing) & immediate cache reuse on fast_search.
-            from codekit.indexer import RepoStructuralIndex
-
-            build_full_calls: list[Path] = []
-            orig_build_full = RepoStructuralIndex.build_full
-
-            def _counting_build_full(self_idx: RepoStructuralIndex, root: Path | str, **kwargs: Any) -> dict[str, int]:
-                build_full_calls.append(Path(self_idx.db_path))
-                return orig_build_full(self_idx, root, **kwargs)
-
-            monkeypatch.setattr(RepoStructuralIndex, "build_full", _counting_build_full)
-
+            # Also assert ZERO SQLite index files created on disk & immediate fast_search via zero-index grep.
             target_url = "https://github.com/Lueyu/squabble"
             r_clone = await srv.call_rpc("repo_resolve_or_fetch", {"transfer_scope": "source", "url": target_url})
             assert r_clone["type"] == "rpc_result", r_clone
@@ -527,18 +515,16 @@ async def test_repo_resolve_or_fetch_local_match_and_zero_config_auto_clone(
             assert clone_calls[0][1] == expected_dest
             assert expected_dest.is_dir()
 
-            # Single build_full into the checkout's WSS cache (no duplicate index DB).
-            expected_wss_db = repo_index_path(ib_home, expected_dest, wss=True)
-            assert build_full_calls == [expected_wss_db]
+            # Zero SQLite repo index files created anywhere!
+            assert not repo_index_path(ib_home, expected_dest, wss=True).exists()
             assert not repo_index_path(ib_home, expected_dest).exists()
             assert not (ib_home / "index" / f"{expected_dest.name}.sqlite").exists()
 
-            # Immediate fast_search symbol query reuses cached index with ZERO additional build_full calls!
+            # Immediate fast_search symbol query works via zero-index grep!
             r_sym_after = await srv.call_rpc("fast_search", {"repo": "squabble", "query": "SquabbleEngine", "limit": 5})
             assert r_sym_after["type"] == "rpc_result"
             assert any(m["symbol"] == "SquabbleEngine" for m in r_sym_after["result"]["matches"])
-            assert len(build_full_calls) == 1
-            monkeypatch.setattr(RepoStructuralIndex, "build_full", orig_build_full)
+            assert not repo_index_path(ib_home, expected_dest, wss=True).exists()
 
             # Verify progress stages & roots_sync frame sent
             stages = [p["progress"].get("stage") for p in srv.progress_frames]

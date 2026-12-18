@@ -336,7 +336,7 @@ def git_hotspot_files(root: Path | str, *, commits: int = 40, limit: int = 25, t
 
 
 _QUICK_SYMBOL_RE = re.compile(
-    r"^(?:async\s+def|def|class|export\s+(?:default\s+)?(?:async\s+)?(?:function|class|interface|type)|func\s+(?:\([^)]+\)\s+)?|pub\s+(?:async\s+)?(?:fn|struct|enum|trait)|(?:fn|struct|enum|trait)\s+)\s*([A-Za-z_][A-Za-z0-9_]*)",
+    r"^(?:(?:export[ \t]+(?:default[ \t]+)?|pub[ \t]+)?(?:async[ \t]+)?(?:def|class|function|interface|type|fn|struct|enum|trait)[ \t]+|func[ \t]+(?:\([^)]+\)[ \t]+)?)([A-Za-z_][A-Za-z0-9_]*)\b",
     re.MULTILINE,
 )
 

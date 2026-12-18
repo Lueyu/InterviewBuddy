@@ -297,3 +297,27 @@ def test_build_fast_and_deep_cards_respect_schema_excerpts_and_size(tmp_path: Pa
     for req_field in schema_doc["required"]:
         assert req_field in fast
         assert req_field in deep
+
+
+def test_build_fast_card_prioritizes_source_code_over_github_and_markdown_files(tmp_path: Path) -> None:
+    from codekit.card_builder import build_fast_card, validate_project_card_v1
+
+    repo = tmp_path / "monorepo"
+    (repo / ".github" / "workflows").mkdir(parents=True)
+    for i in range(18):
+        (repo / ".github" / "workflows" / f"wf_{i:02d}.yml").write_text(f"name: wf-{i}\n", encoding="utf-8")
+    (repo / "AGENTS.md").write_text("# Agents\n", encoding="utf-8")
+    (repo / "src").mkdir()
+    (repo / "src" / "engine.py").write_text(
+        'API_KEY = "sk-proj-1234567890abcdef1234567890"\n'
+        "def run_pipeline(items: list[str]) -> int:\n"
+        "    return len(items)\n",
+        encoding="utf-8",
+    )
+
+    card = build_fast_card(repo, allow_excerpts=False)
+    validate_project_card_v1(card)
+    assert card["repo"]["symbol_count"] >= 1
+    assert any("run_pipeline" in wp["claim"] and "src/engine.py" in wp["claim"] for wp in card["weak_points"])
+    assert all(".github/" not in wp["claim"] for wp in card["weak_points"])
+    assert card["redaction_report"]["secrets_redacted_count"] >= 1
