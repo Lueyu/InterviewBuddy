@@ -1067,6 +1067,8 @@ async def test_t3_09_t3_07_t3_08_t3_11_srs_rsi_and_approval_hygiene(db_session, 
 
     created_exp_ids: list[int] = []
     assert online_judge.DEFAULT_JOB_LEASE_SECONDS >= 120
+    # Clear any stale queued/expired-running jobs from earlier tests so claim_next_rsi_eval_job targets our job only
+    await db_session.execute(_sql_del(RsiEvalJob).where(RsiEvalJob.status.in_((RsiEvalJob.STATUS_QUEUED, RsiEvalJob.STATUS_RUNNING))))
     j = RsiEvalJob(
         target_kind="study_chat", target_id=f"fence:{uuid4().hex[:8]}", workspace_id=test_workspace.id,
         is_eval=False, payload_snapshot={}, status=RsiEvalJob.STATUS_QUEUED, attempts=0, max_attempts=3,
@@ -1076,7 +1078,7 @@ async def test_t3_09_t3_07_t3_08_t3_11_srs_rsi_and_approval_hygiene(db_session, 
     j_id = int(j.id)
     try:
         claimed = await online_judge.claim_next_rsi_eval_job(db_session, "worker-A")
-        assert claimed is not None
+        assert claimed is not None and claimed.id == j_id
 
         tx_state_during_llm: dict[str, bool] = {}
         factory = async_sessionmaker(db_session.bind, expire_on_commit=False, autoflush=False)

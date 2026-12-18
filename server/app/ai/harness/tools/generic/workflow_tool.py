@@ -174,14 +174,19 @@ async def run_workflow_tool(
         )
         audit_id = audit_row.id
 
+    out_status = (
+        "failed"
+        if (is_error and raw_status.lower() == "failed")
+        else ("error" if is_error else (raw_status or ("ok" if raw_ok else "error")))
+    )
     out: dict[str, Any] = {
         "ok": False if is_error else raw_ok,
-        "status": "error" if is_error else (raw_status or ("ok" if raw_ok else "error")),
+        "status": out_status,
         "workflow": wf.name,
         "action": op.name,
         **{k: v for k, v in res_dict.items() if k not in ("ok", "status", "_client_effects")},
     }
-    if is_error and raw_status and raw_status.lower() != "error" and "detail" not in out:
+    if is_error and raw_status and raw_status.lower() not in ("error", "failed") and "detail" not in out:
         out["detail"] = raw_status
     if audit_id is not None:
         out["audit_id"] = audit_id
