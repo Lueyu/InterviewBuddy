@@ -58,3 +58,40 @@ def scrub_chat_secrets(text: str) -> SecretScrubResult:
         redacted=True,
         suggested_card_kind=suggested,
     )
+
+
+SECRET_ERROR_CODES: frozenset[str] = frozenset({
+    "RAW_SECRET_REJECTED",
+    "SECRET_FORM_REQUIRED",
+})
+
+_EXTRA_TELEMETRY_REDACTION_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("pem_partial", re.compile(r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*")),
+    ("jwt", re.compile(r"\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{4,}")),
+    ("bearer_generic", re.compile(r"(?i)\bBearer\s+[A-Za-z0-9._~+/=-]{12,}")),
+    ("dsn_creds", re.compile(r"(?i)\b([a-z][a-z0-9+.-]{1,20}://)([^/\s:@]{1,80}):([^/\s@]{1,120})@")),
+    (
+        "kv_secret",
+        re.compile(
+            r'(?i)(["\']?(?:password|passwd|secret|api_key|apikey|access_token|refresh_token|auth_token|token|cookie|authorization)["\']?\s*[:=]\s*["\']?)([^"\'\s,}\]]{4,})'
+        ),
+    ),
+    ("email", re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b")),
+    ("cn_phone", re.compile(r"(?<!\d)1[3-9]\d{9}(?!\d)")),
+)
+
+
+def redact_telemetry_text(text: str | None, *, max_len: int = 240) -> str:
+    """Scrub provider keys, generic Bearer/DSN/kv secrets, emails, and phones BEFORE truncating."""
+    raw = str(text or "")
+    if not raw:
+        return ""
+    cleaned = scrub_chat_secrets(raw).scrubbed_text
+    for kind, pat in _EXTRA_TELEMETRY_REDACTION_PATTERNS:
+        if kind == "dsn_creds":
+            cleaned = pat.sub(r"\1[REDACTED_DSN]@", cleaned)
+        elif kind == "kv_secret":
+            cleaned = pat.sub(r"\1[REDACTED]", cleaned)
+        else:
+            cleaned = pat.sub(f"[REDACTED:{kind}]", cleaned)
+    return cleaned.strip()[:max_len]

@@ -24,6 +24,7 @@ from app.ai.harness.tools.generic.errors import (
     write_config_audit_log,
 )
 from app.ai.harness.tools.registry import AgentToolContext, AgentToolSpec, StrictToolArgs
+from app.ai.harness.tools.validation import extract_validation_fields
 
 
 class RunWorkflowArgs(StrictToolArgs):
@@ -45,6 +46,7 @@ async def run_workflow_tool(
             f"未知工作流：{args.workflow!r}",
             expected_schema={"workflow": list(reg.workflows.names()), "action": "string", "params": "object"},
             suggestions=list(reg.workflows.names()),
+            extra={"workflow": args.workflow, "action": args.action},
         )
 
     op = wf.actions.get(args.action)
@@ -54,6 +56,7 @@ async def run_workflow_tool(
             f"工作流 {wf.name!r} 不支持动作 {args.action!r}",
             expected_schema={"workflow": wf.name, "action": list(wf.actions.keys()), "params": "object"},
             suggestions=list(wf.actions.keys()),
+            extra={"workflow": wf.name, "action": args.action},
         )
 
     try:
@@ -64,6 +67,11 @@ async def run_workflow_tool(
             f"{wf.name}.{op.name} 参数校验失败：{exc.errors()[0].get('msg', 'invalid')}",
             expected_schema=describe_type_schema(op.args_model),
             suggestions=[f"检查 {op.args_model.__name__} 参数字段"],
+            extra={
+                "workflow": wf.name,
+                "action": op.name,
+                "validation_fields": extract_validation_fields(exc),
+            },
         )
 
     dumped_params = parsed_params.model_dump(mode="json")

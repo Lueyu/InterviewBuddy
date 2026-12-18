@@ -76,6 +76,7 @@ async def _maybe_record_study_chat_diagnostic(turn: dict | None, trace: dict, *,
             return
         from app.ai.telemetry.diagnostics import record_diagnostic
         from app.models.system_diagnostic import SystemDiagnostic
+        from app.platform.security.chat_secret_guard import SECRET_ERROR_CODES, redact_telemetry_text
 
         calls = [c for c in (trace.get("calls") or []) if isinstance(c, dict)]
         last_call = calls[-1] if calls else {}
@@ -130,9 +131,22 @@ async def _maybe_record_study_chat_diagnostic(turn: dict | None, trace: dict, *,
                     {
                         "passed": s.get("status") != "error",
                         "tool": s.get("tool"),
+                        "tool_target": s.get("tool_target") or s.get("tool"),
                         "error_code": s.get("error_code"),
+                        "validation_fields": list(s.get("validation_fields") or ())[:6],
                         "truncated": s.get("truncated"),
                         "elapsed_ms": s.get("elapsed_ms"),
+                        **(
+                            {
+                                "arguments_preview": redact_telemetry_text(s.get("arguments_preview"), max_len=180),
+                                "result_preview": redact_telemetry_text(s.get("result_preview"), max_len=240),
+                            }
+                            if (
+                                s.get("status") == "error"
+                                and str(s.get("error_code") or "").strip().upper() not in SECRET_ERROR_CODES
+                            )
+                            else {}
+                        ),
                     }
                     for s in steps[:12]
                 ],
@@ -158,6 +172,8 @@ async def _enqueue_study_chat_online_eval(turn: dict | None, trace: dict, *, con
         calls = [c for c in (trace.get("calls") or []) if isinstance(c, dict)]
         last_call = calls[-1] if calls else {}
         react = trace.get("agent_react") if isinstance(trace.get("agent_react"), dict) else {}
+        steps = [s for s in (react.get("steps") or []) if isinstance(s, dict)]
+        err_steps = [s for s in steps if s.get("status") == "error"]
         sources = turn.get("sources") or []
         await enqueue_rsi_eval_job(
             target_kind="study_chat",
@@ -177,6 +193,17 @@ async def _enqueue_study_chat_online_eval(turn: dict | None, trace: dict, *, con
                     "stop_reason": react.get("stop_reason"),
                     "rounds_used": react.get("rounds_used"),
                     "tool_calls_executed": react.get("tool_calls_executed"),
+                    "tool_error_count": len(err_steps),
+                    "tool_errors": [
+                        {
+                            "tool": s.get("tool"),
+                            "tool_target": s.get("tool_target") or s.get("tool"),
+                            "error_code": s.get("error_code"),
+                            "validation_fields": list(s.get("validation_fields") or ())[:4],
+                            "round": s.get("round"),
+                        }
+                        for s in err_steps[:8]
+                    ],
                 },
                 "rag_diagnostics": trace.get("rag_diagnostics"),
             },

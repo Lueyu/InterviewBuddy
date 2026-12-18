@@ -8,10 +8,75 @@ from typing import Any
 
 from app.ai.telemetry.chat_span_builders import _ms_int, record_battle_spans
 from app.ai.telemetry.tracing import add_span, build_span_tree, finish_trace, serialize_span_node, start_trace
+from app.platform.security.chat_secret_guard import SECRET_ERROR_CODES, redact_telemetry_text
 
 _SPAN_OK = "OK"
 _SPAN_ERROR = "ERROR"
 _SPAN_HEALED = "HEALED"
+
+
+_HEALED_SUCCESS_STATUSES = frozenset({"ok", "rendered", "pending_approval", "applied"})
+
+
+def _annotate_tool_self_healing(react_steps: list[Any]) -> dict[int, tuple[bool, int | None]]:
+    """Detect whether each failed tool step recovered via a later successful call to the same target."""
+    dict_steps = [st for st in react_steps if isinstance(st, dict)]
+    out: dict[int, tuple[bool, int | None]] = {}
+    for idx, st in enumerate(dict_steps):
+        if st.get("status") != "error":
+            continue
+        t_name = str(st.get("tool") or "unknown")
+        t_target = str(st.get("tool_target") or t_name)
+        healed_round: int | None = None
+        for later in dict_steps[idx + 1:]:
+            if str(later.get("status") or "") not in _HEALED_SUCCESS_STATUSES:
+                continue
+            later_name = str(later.get("tool") or "unknown")
+            later_target = str(later.get("tool_target") or later_name)
+            both_subtargeted = (":" in t_target) and (":" in later_target)
+            matched = (later_target == t_target) if both_subtargeted else (later_target == t_target or later_name == t_name)
+            if matched:
+                healed_round = int(later.get("round") or 1)
+                break
+        out[id(st)] = (healed_round is not None, healed_round)
+    return out
+
+
+def _build_tool_span_detail(
+    st: Mapping[str, Any],
+    *,
+    model: str | None,
+    healed_info: tuple[bool, int | None],
+) -> dict[str, Any]:
+    t_name = str(st.get("tool") or "unknown")
+    t_target = str(st.get("tool_target") or t_name)
+    is_err = st.get("status") == "error"
+    detail: dict[str, Any] = {
+        "tool_name": t_name,
+        "tool_target": t_target,
+        "tool_status": st.get("status"),
+        "side_effect_level": st.get("side_effect_level"),
+        "round": st.get("round"),
+        "truncated": st.get("truncated"),
+        "error_code": st.get("error_code"),
+        "model": model,
+    }
+    if is_err:
+        vf = [str(f)[:64] for f in (st.get("validation_fields") or ()) if str(f).strip()][:6]
+        if vf:
+            detail["validation_fields"] = vf
+        self_healed, healed_round = healed_info
+        detail["tool_self_healed"] = self_healed
+        if healed_round is not None:
+            detail["healed_in_round"] = healed_round
+        if str(st.get("error_code") or "").strip().upper() not in SECRET_ERROR_CODES:
+            arg_prev = redact_telemetry_text(st.get("arguments_preview"), max_len=180)
+            res_prev = redact_telemetry_text(st.get("result_preview"), max_len=240)
+            if arg_prev:
+                detail["arguments_preview"] = arg_prev
+            if res_prev:
+                detail["result_preview"] = res_prev
+    return detail
 
 
 def _emit_llm_and_tool_spans(
@@ -26,7 +91,13 @@ def _emit_llm_and_tool_spans(
 ) -> list[Any]:
     emitted: list[Any] = []
     round_parent_spans: dict[int, str] = {}
+    round_models: dict[int, str | None] = {}
     steps_by_round: dict[int, list[dict[str, Any]]] = {}
+    healed_map = _annotate_tool_self_healing(react_steps)
+    fallback_model = next(
+        (str(c.get("reported_model") or c.get("requested_model")) for c in reversed(calls) if c.get("reported_model") or c.get("requested_model")),
+        None,
+    )
     for st in react_steps:
         if isinstance(st, dict):
             steps_by_round.setdefault(int(st.get("round") or 1), []).append(st)
@@ -54,6 +125,7 @@ def _emit_llm_and_tool_spans(
         elif rk in (None, "tools_fallback", "transport_failover"):
             active_round = primary_round
         round_num = active_round
+        call_model = str(c.get("reported_model") or c.get("requested_model") or "") or fallback_model
         label = f"gen_ai.chat · {rk}" if rk else (f"gen_ai.chat · Round {call_idx + 1}" if len(calls) > 1 else "gen_ai.chat")
         usage = c.get("usage") if isinstance(c.get("usage"), dict) else {}
         c_span = add_span(
@@ -69,7 +141,7 @@ def _emit_llm_and_tool_spans(
             ended_at=c_start + timedelta(milliseconds=c_dur),
             detail={
                 "provider": c.get("provider"),
-                "model": c.get("reported_model") or c.get("requested_model"),
+                "model": call_model,
                 "prompt_tokens": usage.get("prompt_tokens"),
                 "completion_tokens": usage.get("completion_tokens"),
                 "total_tokens": usage.get("total_tokens"),
@@ -85,6 +157,7 @@ def _emit_llm_and_tool_spans(
         if not is_err or rk in ("tool_followup", None, "context_shrink") or (isinstance(rk, str) and rk.startswith("react_round_")):
             if round_num not in round_parent_spans or outcome == "completed" or rk == "tool_followup" or (isinstance(rk, str) and rk.startswith("react_round_")):
                 round_parent_spans[round_num] = c_span.otel_span_id
+                round_models[round_num] = call_model
         cursor_ms += c_dur
 
         if not is_err and round_num in steps_by_round:
@@ -97,11 +170,7 @@ def _emit_llm_and_tool_spans(
                     parent_span_id=c_span.otel_span_id,
                     status=_SPAN_OK if st.get("status") != "error" else _SPAN_ERROR,
                     started_at=t_start, ended_at=t_start + timedelta(milliseconds=t_dur),
-                    detail={
-                        "tool_name": t_name, "tool_status": st.get("status"),
-                        "side_effect_level": st.get("side_effect_level"), "round": st.get("round"),
-                        "truncated": st.get("truncated"), "error_code": st.get("error_code"),
-                    },
+                    detail=_build_tool_span_detail(st, model=call_model, healed_info=healed_map.get(id(st), (False, None))),
                 ))
                 cursor_ms += t_dur
 
@@ -109,14 +178,19 @@ def _emit_llm_and_tool_spans(
         for st in leftover_steps:
             t_dur = _ms_int(st.get("elapsed_ms"), 0)
             t_name = str(st.get("tool") or "unknown")
-            t_parent = round_parent_spans.get(int(st.get("round") or 1), root_span_id)
+            st_round = int(st.get("round") or 1)
+            t_parent = round_parent_spans.get(st_round, root_span_id)
             emitted.append(add_span(
                 otel_session, otel_trace, f"tool.{t_name}", duration_ms=t_dur, span_kind="TOOL",
                 parent_span_id=t_parent,
                 status=_SPAN_ERROR if st.get("status") == "error" else _SPAN_OK,
                 started_at=base_dt + timedelta(milliseconds=cursor_ms),
                 ended_at=base_dt + timedelta(milliseconds=cursor_ms + t_dur),
-                detail={"tool_name": t_name, "tool_status": st.get("status"), "round": st.get("round"), "error_code": st.get("error_code")},
+                detail=_build_tool_span_detail(
+                    st,
+                    model=round_models.get(st_round) or fallback_model,
+                    healed_info=healed_map.get(id(st), (False, None)),
+                ),
             ))
     return emitted
 

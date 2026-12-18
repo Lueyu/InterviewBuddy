@@ -681,6 +681,420 @@ def triage_error_clusters(
     }
 
 
+_TOOL_EXPECTED_GUARD_CODES = frozenset({
+    "DEVICE_OFFLINE",
+    "DEVICE_REQUIRED",
+    "DEVICE_CAPABILITY_REQUIRED",
+    "SOURCE_DISCLOSURE_NOT_AUTHORIZED",
+    "PATH_NOT_AUTHORIZED",
+    "DIRECTORY_NOT_AUTHORIZED",
+    "UNSAFE_COMMAND_BLOCKED",
+    "UNSAFE_PATH_BLOCKED",
+    "COMMAND_NOT_ALLOWED",
+    "DEMO_READ_ONLY",
+    "READONLY_FIELD",
+    "PACK_FORBIDDEN",
+    "OWNER_ONLY",
+    "QUOTA_EXHAUSTED",
+    "DAILY_MOCK_LIMIT_REACHED",
+    "SESSION_READONLY",
+    "SESSION_READONLY_LOCKED",
+    "SECRET_FORM_REQUIRED",
+    "RAW_SECRET_REJECTED",
+    "READONLY_RELAX_CONFIRMATION_REQUIRED",
+    "MISSING_CONFIRM_PHRASE",
+    "BYOK_KEY_REQUIRED",
+    "POLICY_DENY",
+    "UNAUTHORIZED_NAVIGATE_TARGET",
+    "NO_CODE_SOURCE",
+    "WEB_SEARCH_RATE_LIMITED",
+    "WEB_SEARCH_DAILY_QUOTA_EXCEEDED",
+    "WEB_SEARCH_QUOTA_OR_AUTH_FAILED",
+    "TURN_CANCELLED",
+    "BUDGET_EXHAUSTED",
+    "DAILY_BUDGET_EXHAUSTED",
+})
+
+_TOOL_CONTRACT_FRICTION_CODES = frozenset({
+    "INVALID_WORKFLOW_PARAMS",
+    "INVALID_OP_PARAMS",
+    "INVALID_TOOL_ARGUMENTS",
+    "MALFORMED_JSON_ARGUMENTS",
+    "INVALID_ARGUMENT_TYPE",
+    "INVALID_SETTING_VALUE",
+    "UNKNOWN_SETTING_PATH",
+    "UNKNOWN_WORKFLOW",
+    "UNKNOWN_WORKFLOW_ACTION",
+    "UNKNOWN_RESOURCE_KIND",
+    "UNKNOWN_RESOURCE_OP",
+    "UNKNOWN_OR_FORBIDDEN_TOOL",
+    "UNKNOWN_SKILL",
+    "INVALID_NAVIGATE_TARGET",
+    "INVALID_VISUAL_SPEC",
+    "INVALID_VISUAL_SCHEMA",
+    "VISUAL_SCHEMA_RETRY_EXHAUSTED",
+    "UNKNOWN_VISUAL_KIND",
+    "VISUAL_VALIDATION_FAILED",
+    "DISALLOWED_READONLY_COMMAND",
+    "INVALID_CAPABILITY_SCOPE",
+    "INVALID_CODE_PATH",
+    "INVALID_SANDBOX_SPEC",
+    "RESOURCE_NOT_FOUND",
+})
+
+_TOOL_RUNTIME_BUG_CODES = frozenset({
+    "TOOL_EXECUTION_FAILED",
+    "TOOL_TIMEOUT",
+    "WALL_TIME_EXHAUSTED",
+    "CODE_BRIDGE_INVALID_RESPONSE",
+    "CODE_BRIDGE_ERROR",
+    "EDGE_RPC_ERROR",
+    "DEVICE_MAILBOX_UNAVAILABLE",
+    "DEVICE_TASK_ENQUEUE_FAILED",
+    "WEB_SEARCH_PROVIDER_FAILED",
+})
+
+_TOOL_LOOP_BUDGET_CODES = frozenset({
+    "TOOL_CALL_BUDGET_EXHAUSTED",
+    "TOOL_REPEAT_CAP_REACHED",
+    "WEB_SEARCH_TURN_CAP_REACHED",
+})
+
+_TOOL_CLASS_WEIGHT: dict[str, float] = {
+    "TOOL_RUNTIME_BUG": 3.5,
+    "TOOL_CONTRACT_FRICTION": 3.0,
+    "TOOL_MODEL_DRIFT": 2.6,
+    "TOOL_LOOP_OR_BUDGET": 2.4,
+    "NEEDS_INVESTIGATION": 1.8,
+}
+
+
+def _resolve_tool_error_family(cluster: Mapping[str, Any]) -> str:
+    fam = str(cluster.get("error_family") or "").strip().lower()
+    if fam in {"expected_guard", "contract_friction", "runtime_bug", "loop_budget"}:
+        return fam
+    code = str(cluster.get("error_code") or "").strip().upper()
+    if code in _TOOL_EXPECTED_GUARD_CODES:
+        return "expected_guard"
+    if code in _TOOL_CONTRACT_FRICTION_CODES:
+        return "contract_friction"
+    if code in _TOOL_RUNTIME_BUG_CODES:
+        return "runtime_bug"
+    if code in _TOOL_LOOP_BUDGET_CODES:
+        return "loop_budget"
+    return "unknown"
+
+
+def _detect_tool_model_drift(cluster: Mapping[str, Any]) -> tuple[list[str], list[str]]:
+    """Return `(drifting_models, healthy_reference_models)` when errors isolate to specific model(s)."""
+    models = [m for m in (cluster.get("models") or []) if isinstance(m, Mapping)]
+    if len(models) < 2:
+        return [], []
+    healthy: list[str] = []
+    drifting: list[str] = []
+    drifting_errs = 0
+    total_errs = max(1, int(cluster.get("occurrence_count") or 0))
+    for m in models:
+        name = str(m.get("model") or "").strip()
+        if not name or name == "unknown":
+            continue
+        calls = int(m.get("target_calls") or 0)
+        c_errs = int(m.get("cluster_errors") or 0)
+        fpr = m.get("target_first_pass_rate")
+        if calls >= 3 and fpr is not None and float(fpr) >= 90.0 and c_errs == 0:
+            healthy.append(name)
+        elif calls >= 3 and c_errs >= 3 and (100.0 * c_errs / calls) >= 25.0:
+            drifting.append(name)
+            drifting_errs += c_errs
+    if healthy and drifting and drifting_errs >= 0.8 * total_errs:
+        return drifting, healthy
+    return [], []
+
+
+def classify_tool_call_cluster(
+    cluster: Mapping[str, Any],
+    *,
+    current_release_sha: str | None = None,
+) -> dict[str, Any]:
+    """Classify a `tool_call_clusters` entry into contract friction, runtime bug, model drift, or expected guard."""
+    target = str(cluster.get("tool_target") or cluster.get("tool_name") or "unknown")
+    code = str(cluster.get("error_code") or "TOOL_ERROR").strip().upper()
+    occ = max(1, int(cluster.get("occurrence_count") or 1))
+    shas = [str(s).strip() for s in (cluster.get("release_shas") or []) if str(s).strip()]
+
+    if current_release_sha:
+        if cluster.get("seen_on_current_release") is False or (shas and current_release_sha not in shas):
+            return {
+                "verdict_class": "STALE_RELEASE",
+                "actionable": False,
+                "reason": f"Only observed on older release(s) {shas[:3]}, not on current `{current_release_sha}`.",
+            }
+
+    family = _resolve_tool_error_family(cluster)
+    if family == "expected_guard":
+        return {
+            "verdict_class": "EXPECTED_GUARD_BLOCK",
+            "actionable": False,
+            "reason": f"Expected fail-closed policy/offline/quota guard `{code}` on `{target}` ({occ}x) — do not relax.",
+        }
+
+    if family == "runtime_bug":
+        return {
+            "verdict_class": "TOOL_RUNTIME_BUG",
+            "actionable": True,
+            "target_domain": "bugfix",
+            "recommended_tier": "tier2_bugfix",
+            "reason": f"Runtime failure `{code}` on `{target}` ({occ}x) — fix engineering defect with Red->Green test.",
+        }
+
+    if family in {"contract_friction", "loop_budget"}:
+        drifting, healthy = _detect_tool_model_drift(cluster)
+        if drifting and healthy:
+            return {
+                "verdict_class": "TOOL_MODEL_DRIFT",
+                "actionable": True,
+                "target_domain": "react",
+                "recommended_tier": "tier1_config",
+                "drifting_models": drifting,
+                "healthy_reference_models": healthy,
+                "reason": (
+                    f"Model-specific `{code}` on `{target}` ({occ}x): isolated to {drifting[:3]} "
+                    f"while {healthy[:3]} maintain >=90% first-pass rate."
+                ),
+            }
+
+    if family == "contract_friction":
+        fields = [str(f) for f in (cluster.get("validation_fields") or []) if str(f).strip()]
+        field_hint = f" (fields: {', '.join(fields)})" if fields else ""
+        return {
+            "verdict_class": "TOOL_CONTRACT_FRICTION",
+            "actionable": True,
+            "target_domain": "workflow",
+            "recommended_tier": "tier2_release",
+            "reason": (
+                f"Schema/parameter friction `{code}` on `{target}`{field_hint} ({occ}x) — "
+                f"clarify tool contract/output hints or add safe parameter fallback."
+            ),
+        }
+
+    if family == "loop_budget":
+        return {
+            "verdict_class": "TOOL_LOOP_OR_BUDGET",
+            "actionable": True,
+            "target_domain": "react",
+            "recommended_tier": "tier1_config",
+            "reason": f"ReAct repeat/budget cap `{code}` on `{target}` ({occ}x) — tune ReAct loop/guidance.",
+        }
+
+    return {
+        "verdict_class": "NEEDS_INVESTIGATION",
+        "actionable": False,
+        "reason": f"Unclassified tool error `{code}` on `{target}` ({occ}x) — inspect sample trace before patching.",
+    }
+
+
+def _tool_cluster_priority(
+    cluster: Mapping[str, Any],
+    *,
+    verdict_class: str,
+    now_utc: datetime,
+) -> float:
+    base = _TOOL_CLASS_WEIGHT.get(verdict_class, 1.5)
+    occ = max(1, int(cluster.get("occurrence_count") or 1))
+    ws_cnt = max(1, int(cluster.get("affected_workspace_count") or 1))
+    err_rate = max(0.0, min(100.0, float(cluster.get("cluster_error_rate") or 0.0)))
+    heal_rate = max(0.0, min(100.0, float(cluster.get("self_heal_rate") or 0.0)))
+    freq_factor = 1.0 + math.log2(occ)
+    breadth_factor = 1.0 + 1.5 * ws_cnt
+    rate_factor = 1.0 + (err_rate / 100.0)
+    unhealed_boost = 1.25 if heal_rate < 50.0 else 1.0
+    last_dt = _parse_iso_dt(cluster.get("last_seen_at"))
+    recency_boost = 1.35 if (last_dt is not None and (now_utc - last_dt) <= timedelta(hours=24)) else 1.0
+    return round(base * freq_factor * breadth_factor * rate_factor * unhealed_boost * recency_boost, 2)
+
+
+def _synthesize_tool_clusters_from_bad_cases(
+    bad_cases: Sequence[Mapping[str, Any]],
+    *,
+    current_release_sha: str | None = None,
+) -> list[dict[str, Any]]:
+    """Fallback extractor for older pull bundles without `tool_call_clusters`."""
+    clusters: dict[str, dict[str, Any]] = {}
+    for bc in bad_cases:
+        if not isinstance(bc, Mapping) or bc.get("source") != "system_diagnostic":
+            continue
+        if str(bc.get("category") or "") != "study_chat":
+            continue
+        repro = bc.get("repro_excerpt") if isinstance(bc.get("repro_excerpt"), Mapping) else {}
+        vals = repro.get("validation") if isinstance(repro.get("validation"), list) else []
+        sha = str(bc.get("release_sha") or "").strip() or None
+        created = str(bc.get("created_at") or "").strip() or None
+        for v in vals:
+            if not isinstance(v, Mapping) or v.get("passed", True):
+                continue
+            t_name = str(v.get("tool") or "unknown")[:64]
+            t_target = str(v.get("tool_target") or t_name).strip()[:120]
+            code = str(v.get("error_code") or "TOOL_ERROR").strip().upper()[:64]
+            norm_fields = sorted({str(f).strip().lower()[:64] for f in (v.get("validation_fields") or []) if str(f).strip()})[:6]
+            raw_fp = f"{t_target.lower()}|{code}|{','.join(norm_fields)}"
+            fp = "tool:" + hashlib.sha256(raw_fp.encode("utf-8", errors="ignore")).hexdigest()[:16]
+            created_dt = _parse_iso_dt(created)
+            ent = clusters.setdefault(
+                fp,
+                {
+                    "fingerprint": fp,
+                    "tool_name": t_name,
+                    "tool_target": t_target,
+                    "error_code": code,
+                    "error_family": _resolve_tool_error_family({"error_code": code}),
+                    "validation_fields": norm_fields,
+                    "occurrence_count": 0,
+                    "target_total_calls": 0,
+                    "cluster_error_rate": 0.0,
+                    "target_first_pass_rate": None,
+                    "self_healed_count": 0,
+                    "self_heal_rate": 0.0,
+                    "affected_workspace_count": 1,
+                    "affected_trace_count": 0,
+                    "models": [],
+                    "release_shas": [],
+                    "seen_on_current_release": True,
+                    "first_seen_at": created_dt.isoformat() if created_dt else created,
+                    "last_seen_at": created_dt.isoformat() if created_dt else created,
+                },
+            )
+            ent["occurrence_count"] += 1
+            ent["affected_trace_count"] += 1
+            if created_dt is not None:
+                cur_first = _parse_iso_dt(ent.get("first_seen_at"))
+                cur_last = _parse_iso_dt(ent.get("last_seen_at"))
+                if cur_first is None or created_dt < cur_first:
+                    ent["first_seen_at"] = created_dt.isoformat()
+                if cur_last is None or created_dt > cur_last:
+                    ent["last_seen_at"] = created_dt.isoformat()
+            if sha and sha not in ent["release_shas"]:
+                ent["release_shas"].append(sha)
+            if current_release_sha and ent["release_shas"]:
+                ent["seen_on_current_release"] = current_release_sha in ent["release_shas"]
+    return list(clusters.values())
+
+
+def triage_tool_call_clusters(
+    bundle: Mapping[str, Any],
+    *,
+    ledger_entries: Sequence[Mapping[str, Any]] = (),
+    top_k: int = 5,
+    include_expected: bool = False,
+) -> dict[str, Any]:
+    """Filter expected policy/offline guards, enforce fingerprint cooldowns, and rank actionable tool issues."""
+    current_sha = str(bundle.get("current_release_sha") or "").strip() or None
+    raw_clusters = bundle.get("tool_call_clusters")
+    if "tool_call_clusters" in bundle and isinstance(raw_clusters, list):
+        clusters = [c for c in raw_clusters if isinstance(c, Mapping)]
+    else:
+        clusters = _synthesize_tool_clusters_from_bad_cases(
+            bundle.get("bad_cases") or [],
+            current_release_sha=current_sha,
+        )
+
+    fp_states = compute_fingerprint_ledger_state(ledger_entries)
+    now_utc = _parse_iso_dt(bundle.get("pulled_at")) or datetime.now(timezone.utc)
+
+    actionable: list[dict[str, Any]] = []
+    needs_investigation: list[dict[str, Any]] = []
+    expected_guards: list[dict[str, Any]] = []
+    stale_release: list[dict[str, Any]] = []
+    already_fixed: list[dict[str, Any]] = []
+    skipped_cooldown: list[dict[str, Any]] = []
+
+    for cluster in clusters:
+        fp = str(cluster.get("fingerprint") or "").strip()
+        cls = classify_tool_call_cluster(cluster, current_release_sha=current_sha)
+        v_cls = str(cls["verdict_class"])
+        score = _tool_cluster_priority(cluster, verdict_class=v_cls, now_utc=now_utc)
+        fp_state = fp_states.get(fp)
+        enriched: dict[str, Any] = {
+            **dict(cluster),
+            "verdict_class": v_cls,
+            "classification_reason": cls["reason"],
+            "priority_score": score,
+            "ledger_state": fp_state,
+        }
+        if str(cluster.get("error_code") or "").strip().upper() in {"RAW_SECRET_REJECTED", "SECRET_FORM_REQUIRED"}:
+            enriched.pop("sample_arguments_preview", None)
+            enriched.pop("sample_result_preview", None)
+        else:
+            for prev_key in ("sample_arguments_preview", "sample_result_preview"):
+                if enriched.get(prev_key):
+                    enriched[prev_key] = redact_obj(enriched[prev_key])
+        if cls.get("drifting_models"):
+            enriched["drifting_models"] = cls["drifting_models"]
+            enriched["healthy_reference_models"] = cls.get("healthy_reference_models") or []
+
+        if v_cls == "STALE_RELEASE":
+            stale_release.append(enriched)
+            continue
+        if v_cls == "EXPECTED_GUARD_BLOCK":
+            expected_guards.append(enriched)
+            continue
+        if fp_state and fp_state.get("in_cooldown"):
+            skipped_cooldown.append(enriched)
+            continue
+
+        if fp_state and fp_state.get("last_keep_ts"):
+            keep_dt = _parse_iso_dt(fp_state.get("last_keep_ts"))
+            last_dt = _parse_iso_dt(cluster.get("last_seen_at"))
+            if keep_dt is not None and (last_dt is None or last_dt <= keep_dt):
+                already_fixed.append(enriched)
+                continue
+            enriched["is_regression_after_fix"] = True
+            enriched["priority_score"] = round(score * 1.5, 2)
+
+        if cls.get("actionable"):
+            dom = str(cls.get("target_domain") or "workflow")
+            tier = str(cls.get("recommended_tier") or "tier2_release")
+            enriched["target_domain"] = dom
+            enriched["recommended_tier"] = tier
+            fields = [str(f) for f in (cluster.get("validation_fields") or []) if str(f).strip()]
+            field_suffix = f" fields={fields}" if fields else ""
+            enriched["single_variable_hypothesis"] = (
+                f"[{v_cls}] Fix `{cluster.get('tool_target')}` `{cluster.get('error_code')}`{field_suffix} "
+                f"(fp={fp}, {cluster.get('occurrence_count', 1)}x, first_pass={cluster.get('target_first_pass_rate')}%)"
+            )
+            actionable.append(enriched)
+        else:
+            needs_investigation.append(enriched)
+
+    actionable.sort(
+        key=lambda x: (
+            -float(x["priority_score"]),
+            -int(x.get("occurrence_count") or 1),
+            str(x.get("fingerprint") or ""),
+        )
+    )
+    needs_investigation.sort(key=lambda x: (-float(x["priority_score"]), str(x.get("fingerprint") or "")))
+    by_class = Counter(str(item.get("verdict_class") or "") for item in actionable)
+
+    return {
+        "total_clusters": len(clusters),
+        "current_release_sha": current_sha,
+        "tool_reliability_summary": dict(bundle.get("tool_reliability_summary") or {}),
+        "actionable_count": len(actionable),
+        "actionable_by_class": dict(by_class),
+        "needs_investigation_count": len(needs_investigation),
+        "expected_guard_count": len(expected_guards),
+        "stale_release_count": len(stale_release),
+        "already_fixed_count": len(already_fixed),
+        "skipped_cooldown_count": len(skipped_cooldown),
+        "actionable_clusters": actionable[: max(1, int(top_k))],
+        "needs_investigation": needs_investigation[: max(1, int(top_k))],
+        "skipped_by_cooldown": skipped_cooldown,
+        "already_fixed": already_fixed,
+        "stale_release": stale_release[:10],
+        "expected_guard_blocks": expected_guards if include_expected else expected_guards[:10],
+    }
+
+
 def _infer_domain(bc: Mapping[str, Any]) -> str:
     src = str(bc.get("source") or "")
     cat = str(bc.get("category") or "")
@@ -826,7 +1240,9 @@ def triage_pull_bundle(
         ux_by_tag[tag] = ux_by_tag.get(tag, 0) + 1
 
     err_triage = triage_error_clusters(bundle, ledger_entries=ledger_entries, top_k=3, include_noise=False)
+    tool_triage = triage_tool_call_clusters(bundle, ledger_entries=ledger_entries, top_k=5, include_expected=False)
     fb_triage = triage_user_feedback(bundle, ledger_entries=ledger_entries, top_k=5, include_resolved=False)
+    tool_sum = dict(bundle.get("tool_reliability_summary") or {})
     return {
         "total_bad_cases": len(bad_cases),
         "cooldown_domains": cooldowns,
@@ -848,6 +1264,29 @@ def triage_pull_bundle(
                     "request_path": b.get("request_path"),
                 }
                 for b in err_triage["real_bugs"]
+            ],
+        },
+        "tool_reliability_summary": {
+            "total_calls": tool_sum.get("total_calls", 0),
+            "actionable_first_pass_rate": tool_sum.get("actionable_first_pass_rate"),
+            "total_clusters": tool_triage["total_clusters"],
+            "actionable_count": tool_triage["actionable_count"],
+            "actionable_by_class": tool_triage["actionable_by_class"],
+            "expected_guard_count": tool_triage["expected_guard_count"],
+            "top_actionable_tools": [
+                {
+                    "fingerprint": t.get("fingerprint"),
+                    "verdict_class": t.get("verdict_class"),
+                    "tool_target": t.get("tool_target"),
+                    "error_code": t.get("error_code"),
+                    "validation_fields": t.get("validation_fields") or [],
+                    "occurrence_count": t.get("occurrence_count"),
+                    "target_first_pass_rate": t.get("target_first_pass_rate"),
+                    "self_heal_rate": t.get("self_heal_rate"),
+                    "target_domain": t.get("target_domain"),
+                    "priority_score": t.get("priority_score"),
+                }
+                for t in tool_triage["actionable_clusters"][:5]
             ],
         },
         "user_feedback_summary": {
@@ -1310,6 +1749,7 @@ def cmd_pull(args: argparse.Namespace) -> int:
         if isinstance(item, Mapping)
         and str(item.get("status") or "NEW").upper() not in _TERMINAL_FEEDBACK_DB_STATUSES
     ]
+    tool_summary = bundle.get("tool_reliability_summary") if isinstance(bundle.get("tool_reliability_summary"), Mapping) else {}
     print(
         json.dumps(
             {
@@ -1317,6 +1757,8 @@ def cmd_pull(args: argparse.Namespace) -> int:
                 "saved_to": str(out_path),
                 "bad_case_count": len(bundle.get("bad_cases") or []),
                 "error_cluster_count": len(bundle.get("error_clusters") or []),
+                "tool_call_cluster_count": len(bundle.get("tool_call_clusters") or []),
+                "tool_actionable_first_pass_rate": tool_summary.get("actionable_first_pass_rate"),
                 "user_feedback_count": len(user_fb_items),
                 "pending_user_feedback_count": len(pending_user_fb),
                 "next_cursor": bundle.get("next_cursor"),
@@ -1363,6 +1805,21 @@ def cmd_triage_errors(args: argparse.Namespace) -> int:
         ledger_entries=ledger,
         top_k=args.top_k,
         include_noise=bool(args.include_noise),
+    )
+    result["source_bundle"] = str(input_path)
+    print(json.dumps(result, ensure_ascii=False, indent=2))
+    return 0
+
+
+def cmd_triage_tools(args: argparse.Namespace) -> int:
+    input_path = _resolve_latest_pull_bundle(args.input, args.runs_dir)
+    bundle = json.loads(input_path.read_text(encoding="utf-8"))
+    ledger = load_ledger(args.ledger)
+    result = triage_tool_call_clusters(
+        bundle,
+        ledger_entries=ledger,
+        top_k=args.top_k,
+        include_expected=bool(args.include_expected),
     )
     result["source_bundle"] = str(input_path)
     print(json.dumps(result, ensure_ascii=False, indent=2))
@@ -1871,6 +2328,12 @@ def build_parser() -> argparse.ArgumentParser:
     p_te.add_argument("--top-k", type=int, default=5)
     p_te.add_argument("--include-noise", action="store_true", help="Include full filtered noise list in output")
     p_te.set_defaults(func=cmd_triage_errors)
+
+    p_tt = sub.add_parser("triage-tools", help="Classify tool call failures into contract friction, runtime bugs, model drift, vs expected guards")
+    p_tt.add_argument("--input", type=Path, default=None)
+    p_tt.add_argument("--top-k", type=int, default=5)
+    p_tt.add_argument("--include-expected", action="store_true", help="Include full filtered expected guard blocks in output")
+    p_tt.set_defaults(func=cmd_triage_tools)
 
     p_tf = sub.add_parser("triage-feedback", help="Incrementally triage user suggestions (提意见) & chat feedback, skipping resolved items")
     p_tf.add_argument("--input", type=Path, default=None)

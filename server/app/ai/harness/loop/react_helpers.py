@@ -16,9 +16,10 @@ from app.ai.harness.context.untrusted_envelope import source_json
 from app.ai.harness.loop.process_timeline import summarize_tool_args, summarize_tool_result
 from app.ai.harness.loop.trajectory import build_tool_observation_entry
 from app.ai.harness.tools import AgentToolContext, AgentToolSpec, validate_tool_arguments
+from app.ai.harness.tools.validation import extract_tool_target, extract_validation_fields
 from app.ai.harness.tools.generic.errors import source_read_error
 from app.ai.llm.adapter.types import LLMCallResult
-from app.platform.security.chat_secret_guard import scrub_chat_secrets
+from app.platform.security.chat_secret_guard import redact_telemetry_text, scrub_chat_secrets
 
 _READ_ONLY_REPEAT_CAPPED_TOOLS = frozenset(
     {
@@ -78,6 +79,8 @@ class ReActStepRecord:
     idempotency_key: str | None = None
     arguments_preview: str = ""
     result_preview: str = ""
+    tool_target: str = ""
+    validation_fields: list[str] = field(default_factory=list)
     memory_event: dict[str, Any] | None = None
     project_import: dict[str, Any] | None = None
     imported_project_id: int | None = None
@@ -134,12 +137,9 @@ async def execute_single_agent_tool(
 ) -> tuple[dict[str, Any], ReActStepRecord, dict[str, Any] | None]:
     """Validate and execute one agent tool call safely, returning `(wire_msg, step_record, proposal_block)`."""
     t0 = time.monotonic()
-    raw_arg_preview = (
-        tc_arguments[:180]
-        if isinstance(tc_arguments, str)
-        else json.dumps(tc_arguments, ensure_ascii=False)[:180]
-    )
-    arg_preview = scrub_chat_secrets(raw_arg_preview).scrubbed_text[:180]
+    raw_arg_text = tc_arguments if isinstance(tc_arguments, str) else json.dumps(tc_arguments, ensure_ascii=False)
+    arg_preview = redact_telemetry_text(raw_arg_text, max_len=180)
+    tool_target = extract_tool_target(tc_name, tc_arguments)
 
     spec = registry.get(tc_name)
     if spec is None:
@@ -157,7 +157,7 @@ async def execute_single_agent_tool(
             ReActStepRecord(
                 round_no=round_no,
                 tool_call_id=tc_id,
-                tool_name=tc_name,
+                tool_name=tc_name, tool_target=tool_target,
                 side_effect_level="FORBIDDEN",
                 status="error",
                 elapsed_ms=elapsed,
@@ -176,11 +176,12 @@ async def execute_single_agent_tool(
             ReActStepRecord(
                 round_no=round_no,
                 tool_call_id=tc_id,
-                tool_name=tc_name,
+                tool_name=tc_name, tool_target=tool_target,
                 side_effect_level=spec.side_effect_level,
                 status="error",
                 elapsed_ms=elapsed,
                 error_code=str((val_error or {}).get("error_code") or "invalid_tool_arguments"),
+                validation_fields=extract_validation_fields(val_error),
                 arguments_preview=arg_preview,
                 result_preview=summarize_tool_result(tc_name, val_error, status="error", error_code=str((val_error or {}).get("error_code") or "invalid_tool_arguments")),
             ),
@@ -221,7 +222,7 @@ async def execute_single_agent_tool(
             ReActStepRecord(
                 round_no=round_no,
                 tool_call_id=tc_id,
-                tool_name=tc_name,
+                tool_name=tc_name, tool_target=tool_target,
                 side_effect_level=spec.side_effect_level,
                 status="error",
                 elapsed_ms=elapsed,
@@ -249,7 +250,7 @@ async def execute_single_agent_tool(
             ReActStepRecord(
                 round_no=round_no,
                 tool_call_id=tc_id,
-                tool_name=tc_name,
+                tool_name=tc_name, tool_target=tool_target,
                 side_effect_level=spec.side_effect_level,
                 status="error",
                 elapsed_ms=elapsed,
@@ -314,12 +315,12 @@ async def execute_single_agent_tool(
         ReActStepRecord(
             round_no=round_no,
             tool_call_id=tc_id,
-            tool_name=tc_name,
+            tool_name=tc_name, tool_target=extract_tool_target(tc_name, tc_arguments, raw_out if isinstance(raw_out, Mapping) else None),
             side_effect_level=spec.side_effect_level,
             status=status,
             elapsed_ms=elapsed,
             truncated=bounded.truncated,
-            error_code=error_code,
+            error_code=error_code, validation_fields=extract_validation_fields(raw_out) if status == "error" else [],
             idempotency_key=idem_key,
             arguments_preview=summarize_tool_args(tc_name, tc_arguments) or arg_preview,
             result_preview=summarize_tool_result(tc_name, raw_out, status=status, error_code=error_code),
