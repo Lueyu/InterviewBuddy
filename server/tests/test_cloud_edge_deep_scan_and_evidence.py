@@ -588,3 +588,82 @@ async def test_edge_scan_task_center_live_sse_and_workflow_schema_resilience(
         assert store.get_job("scan_live_sse_1", workspace_id=ws.id) is None
     finally:
         store.clear()
+
+
+@pytest.mark.asyncio
+async def test_edge_scan_status_resolves_by_repo_and_task_id_and_fails_closed_when_missing(db_session, test_workspace):
+    """Reproduces chat/441 friction: `scan_status` with `repo` or `task_id` resolves active job; unknown repo fails closed."""
+    from app.ai.harness.registry import ensure_plugins_bootstrapped
+
+    ensure_plugins_bootstrapped()
+    ws = test_workspace
+    hub = get_edge_ws_hub()
+    hub.clear()
+    store = get_edge_scan_job_store()
+    store.clear()
+    ctx = AgentToolContext(
+        workspace_id=ws.id,
+        session_id=441,
+        is_owner=True,
+        pack_id="ai-engineering",
+    )
+
+    try:
+        # 1. Empty store + omitted job_id -> explicit fail-closed SCAN_JOB_ID_REQUIRED (no Pydantic Field required crash)
+        empty_res = await run_workflow_tool(
+            db_session,
+            ctx,
+            RunWorkflowArgs(workflow="edge_code", action="scan_status", params={"repo": "agent-interview", "wait_seconds": 0}),
+        )
+        assert empty_res["ok"] is False
+        assert empty_res["error_code"] == "SCAN_JOB_ID_REQUIRED"
+        assert "job_id" in (empty_res.get("expected_schema") or {})
+
+        # 2. Register active scan in ws/session 441 -> `params={"repo": "agent-interview"}` resolves without job_id!
+        store.register_job(
+            "scan_chat441_active",
+            workspace_id=ws.id,
+            session_id=441,
+            device_id=4,
+            repo_alias="agent-interview",
+            mode="auto",
+        )
+        by_repo = await run_workflow_tool(
+            db_session,
+            ctx,
+            RunWorkflowArgs(workflow="edge_code", action="scan_status", params={"repo": "D:\\agent-interview", "wait_seconds": 0}),
+        )
+        assert by_repo["ok"] is True
+        assert by_repo["job_id"] == "scan_chat441_active"
+        assert by_repo["status"] == "running"
+
+        # 3. `task_id` alias works identically to `job_id`
+        by_task_id = await run_workflow_tool(
+            db_session,
+            ctx,
+            RunWorkflowArgs(workflow="edge_code", action="scan_status", params={"task_id": "scan_chat441_active", "wait_seconds": 0}),
+        )
+        assert by_task_id["ok"] is True
+        assert by_task_id["job_id"] == "scan_chat441_active"
+
+        # 4. Explicit unrelated `repo` must NOT silently return another repo's scan job
+        wrong_repo = await run_workflow_tool(
+            db_session,
+            ctx,
+            RunWorkflowArgs(workflow="edge_code", action="scan_status", params={"repo": "other-repo", "wait_seconds": 0}),
+        )
+        assert wrong_repo["ok"] is False
+        assert wrong_repo["error_code"] == "SCAN_JOB_ID_REQUIRED"
+
+        # 5. Another workspace must NEVER see ws's job
+        other_ws_ctx = AgentToolContext(workspace_id=ws.id + 99999, session_id=441, is_owner=True, pack_id="ai-engineering")
+        cross_ws = await run_workflow_tool(
+            db_session,
+            other_ws_ctx,
+            RunWorkflowArgs(workflow="edge_code", action="scan_status", params={"repo": "agent-interview", "wait_seconds": 0}),
+        )
+        assert cross_ws["ok"] is False
+        assert cross_ws["error_code"] == "SCAN_JOB_ID_REQUIRED"
+    finally:
+        store.clear()
+        hub.clear()

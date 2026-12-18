@@ -527,7 +527,7 @@ def apply_device_status_context(turn: dict[str, Any], request_data: dict[str, An
         turn_directives["device_status_notice"] += (
             " Cloud mode: Never try code_* tools directly or fabricate source lines. "
             "When Edge WSS is ONLINE, use `run_workflow(workflow='edge_code', action='deep_scan', params={'repo': '<目录或别名>', 'mode': 'auto'})` "
-            "to dispatch full/incremental local Deep scan (check async progress via `action='scan_status'`), and use "
+            "to dispatch full/incremental local Deep scan (check async progress via `action='scan_status', params={'job_id': '<job_id>'}`), and use "
             "`run_workflow(workflow='edge_code', action='query_evidence', params={'repo': '<目录或别名>', 'question': '...'})` "
             "during Q&A to verify implementation details on the user's computer and obtain grounded file/line citations and scrubbed <=50-line excerpts. "
             "For already-saved projects, also read authorized summaries via `query_resources`."

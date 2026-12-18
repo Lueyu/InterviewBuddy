@@ -75,6 +75,7 @@ CONTRACT_FRICTION_ERROR_CODES: frozenset[str] = frozenset({
     "INVALID_CODE_PATH",
     "INVALID_SANDBOX_SPEC",
     "RESOURCE_NOT_FOUND",
+    "SCAN_JOB_ID_REQUIRED",
 })
 
 # Execution crashes, timeouts, or broken bridges: route to Mode C bugfix (Red -> Green).

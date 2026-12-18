@@ -43,9 +43,27 @@ class EdgeDeepScanArgs(BaseModel):
 class EdgeScanStatusArgs(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
-    job_id: str = Field(min_length=4, max_length=64, description="Required scan job ID returned by edge_code.deep_scan (e.g. 'scan_xxxx').")
+    job_id: str | None = Field(
+        default=None,
+        min_length=4,
+        max_length=64,
+        description="Scan job ID returned by edge_code.deep_scan (e.g. 'scan_xxxx'). Optional when `repo` or current session has an active scan.",
+    )
+    task_id: str | None = Field(default=None, min_length=4, max_length=64, description="Alias for job_id.")
+    repo: str | None = Field(
+        default=None,
+        max_length=320,
+        description="Optional local repo path or alias used to locate the latest scan job if job_id is omitted.",
+    )
     wait_seconds: int = Field(default=8, description="Optional wait window (0-15s, clamped automatically) for live completion.")
     device_id: int | None = Field(default=None, gt=0)
+
+    @field_validator("job_id", "task_id", "repo", mode="before")
+    @classmethod
+    def _empty_str_to_none(cls, v: Any) -> Any:
+        if isinstance(v, str) and not v.strip():
+            return None
+        return v.strip() if isinstance(v, str) else v
 
     @field_validator("wait_seconds", mode="before")
     @classmethod
@@ -173,7 +191,11 @@ async def edge_deep_scan_wf(session: AsyncSession, ctx: Any, params: Any) -> dic
         "tokens_used": int(cur.get("tokens_used") or 0),
         "recent_events": recent,
         "client_effects": [{"type": "refresh_context"}],
-        "message": f"已下发本机深度扫描任务（{job_id}，当前阶段：{cur.get('detail') or cur.get('stage', 'exploring')}）。实时进度已同步至右上角「任务中心」，可随时点开观看探索轨迹或调用 `edge_code.scan_status` 查看最新进度。",
+        "message": (
+            f"已下发本机深度扫描任务（job_id={job_id}，当前阶段：{cur.get('detail') or cur.get('stage', 'exploring')}）。"
+            f"实时进度已同步至右上角「任务中心」，可随时点开观看探索轨迹或调用 "
+            f"`run_workflow(workflow='edge_code', action='scan_status', params={{'job_id': '{job_id}'}})` 查看最新进度。"
+        ),
     }
 
 
@@ -181,9 +203,35 @@ async def edge_scan_status_wf(session: AsyncSession, ctx: Any, params: Any) -> d
     args = params if isinstance(params, EdgeScanStatusArgs) else EdgeScanStatusArgs.model_validate(params)
     ws_id = int(getattr(ctx, "workspace_id"))
     store = get_edge_scan_job_store()
-    rec = store.get_job(args.job_id, workspace_id=ws_id)
+    resolved_job_id = args.job_id or args.task_id
+    rec: dict[str, Any] | None = None
+    if resolved_job_id:
+        rec = store.get_job(resolved_job_id, workspace_id=ws_id)
+    else:
+        rec = store.find_latest_job_for_context(
+            ws_id,
+            session_id=getattr(ctx, "session_id", None),
+            repo=args.repo,
+        )
+        if rec is not None:
+            resolved_job_id = str(rec.get("job_id") or "")
+    if not resolved_job_id:
+        return {
+            "ok": False,
+            "status": "error",
+            "error_code": "SCAN_JOB_ID_REQUIRED",
+            "message": "未找到可关联的扫描任务，请传入 `edge_code.deep_scan` 返回的 `job_id`（如 `scan_xxxx`）或先发起扫描。",
+            "expected_schema": {
+                "job_id": "string (e.g. 'scan_xxxx')",
+                "repo": "string (optional alias when an active scan exists)",
+            },
+            "suggestions": [
+                "传入 deep_scan 返回的 params={'job_id': 'scan_xxxx'}",
+                "若尚未开始扫描，请先调用 edge_code.deep_scan",
+            ],
+        }
     if rec is not None and rec.get("status") == "running" and args.wait_seconds > 0:
-        rec = await store.wait_for_job(args.job_id, float(args.wait_seconds))
+        rec = await store.wait_for_job(resolved_job_id, float(args.wait_seconds))
     if rec is not None and rec.get("status") in ("completed", "failed"):
         if rec["status"] == "completed":
             return {**rec, "ok": True, "client_effects": [{"type": "refresh_context"}]}
@@ -195,7 +243,7 @@ async def edge_scan_status_wf(session: AsyncSession, ctx: Any, params: Any) -> d
             workspace_id=ws_id,
             device_id=args.device_id or (rec.get("device_id") if rec else None),
             method="deep_scan_status",
-            params={"job_id": args.job_id},
+            params={"job_id": resolved_job_id},
             timeout_ms=10_000,
         )
         if rpc.get("ok"):
@@ -203,16 +251,16 @@ async def edge_scan_status_wf(session: AsyncSession, ctx: Any, params: Any) -> d
             if dev_res.get("status") in ("completed", "failed") and isinstance(dev_res.get("result"), dict):
                 if rec is None:
                     store.register_job(
-                        args.job_id,
+                        resolved_job_id,
                         workspace_id=ws_id,
                         session_id=getattr(ctx, "session_id", None),
                         device_id=int(rpc.get("device_id") or 0),
-                        repo_alias=str(dev_res.get("repo_alias") or "local-repo"),
+                        repo_alias=str(dev_res.get("repo_alias") or args.repo or "local-repo"),
                         mode=str(dev_res.get("mode") or "auto"),
                     )
                 done = await store.record_completion(
                     session,
-                    job_id=args.job_id,
+                    job_id=resolved_job_id,
                     device_id=int(rpc.get("device_id") or 0),
                     status=str(dev_res.get("status")),
                     result=dev_res["result"],
@@ -222,8 +270,8 @@ async def edge_scan_status_wf(session: AsyncSession, ctx: Any, params: Any) -> d
                 return {**(done or {}), "ok": False, "status": "error"}
             return {
                 "ok": True,
-                "job_id": args.job_id,
-                "task_id": args.job_id,
+                "job_id": resolved_job_id,
+                "task_id": resolved_job_id,
                 "status": dev_res.get("status", "running"),
                 "stage": dev_res.get("stage", "exploring"),
                 "detail": dev_res.get("detail", ""),
@@ -239,7 +287,7 @@ async def edge_scan_status_wf(session: AsyncSession, ctx: Any, params: Any) -> d
             **rec,
             "recent_events": [e.get("text") for e in (rec.get("thinking_log") or ())[-10:] if isinstance(e, Mapping) and e.get("text")],
         }
-    return {"ok": False, "status": "error", "error_code": "SCAN_JOB_NOT_FOUND", "message": f"未找到扫描任务：{args.job_id}"}
+    return {"ok": False, "status": "error", "error_code": "SCAN_JOB_NOT_FOUND", "message": f"未找到扫描任务：{resolved_job_id}"}
 
 
 async def edge_query_evidence_wf(session: AsyncSession, ctx: Any, params: Any) -> dict[str, Any]:
@@ -323,7 +371,7 @@ EDGE_CODE_WORKFLOW_SPEC = WorkflowSpec(
             risk="T0",
             handler=edge_scan_status_wf,
             ui_navigate="/settings?tab=devices",
-            description="查询本机异步 Deep 扫描任务进度与已入库的脱敏项目证据卡。",
+            description="查询本机异步 Deep 扫描任务进度与已入库的脱敏项目证据卡（传 params={'job_id': 'scan_xxxx'}，或传 repo 定位本会话进行中的扫描任务）。",
         ),
         "query_evidence": OpSpec(
             name="query_evidence",
