@@ -198,6 +198,38 @@ def _apply_staging_and_exam_directives(
                 + ". If source access is offline or unauthorized, explain honestly from the lesson excerpt without fabricating live code."
             )
         turn_directives["study_pane_context"] = {"lesson": payload, "guidance": guidance}
+    mastery_gate = context.get("study_mastery")
+    if isinstance(mastery_gate, dict) and mastery_gate.get("active"):
+        req_dims = [
+            f"{d.get('key')}({d.get('label_zh') or d.get('key')})"
+            for d in (mastery_gate.get("required_dimensions") or [])
+            if isinstance(d, dict)
+        ]
+        cur_round = int(mastery_gate.get("current_round") or 1)
+        total_q = int(mastery_gate.get("questions_per_gate") or 3)
+        peeked_flag = bool(mastery_gate.get("peeked"))
+        turn_directives["study_mastery_gate"] = {
+            "active": True,
+            "run_id": mastery_gate.get("run_id"),
+            "note_id": mastery_gate.get("note_id"),
+            "note_title": mastery_gate.get("note_title"),
+            "current_round": cur_round,
+            "questions_per_gate": total_q,
+            "peeked": peeked_flag,
+            "required_dimensions": mastery_gate.get("required_dimensions") or [],
+            "card_prompts": (mastery_gate.get("card_prompts") or [])[:3],
+            "completed_rounds": len(mastery_gate.get("turns") or []),
+            "guidance": (
+                f"Active closed-book {total_q}-question mastery gate on lesson #{mastery_gate.get('note_id')} "
+                f"(round {min(cur_round, total_q)}/{total_q}; required dimensions: {', '.join(req_dims)}; "
+                f"peeked={peeked_flag}). Do NOT leak reference answers while probing. "
+                "When the user answers a round, call `run_workflow(workflow='study_mastery', action='record_turn', params=...)` "
+                "and either probe the next uncovered dimension (mechanism -> tradeoffs/cost -> metrics/failure bounds) "
+                "or, once all rounds are answered, call `run_workflow(workflow='study_mastery', action='evaluate', params={})` "
+                "to run structured grading and persist SRS updates. If the user makes concrete claims about their local repo "
+                "and online source access is available, you may verify via `code_read_slices`."
+            ),
+        }
     return import_staging if isinstance(import_staging, dict) else None
 
 
