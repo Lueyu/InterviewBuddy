@@ -450,6 +450,79 @@ async def collect_tool_call_clusters(
     return out_clusters[:capped], summary
 
 
+async def summarize_tool_spans_for_cohort(
+    session: AsyncSession,
+    *,
+    since: datetime,
+    experiment_id: int | None = None,
+    variant: str | None = None,
+    release_sha: str | None = None,
+    max_spans: int = 4000,
+) -> dict[str, Any]:
+    """Summarize actionable tool-call error rates for a Tier 1 experiment variant or Tier 2 release SHA."""
+    empty = {
+        "tool_calls": 0,
+        "tool_errors": 0,
+        "tool_actionable_errors": 0,
+        "tool_expected_guard_blocks": 0,
+        "tool_actionable_error_rate_pct": None,
+        "tool_actionable_first_pass_rate_pct": None,
+    }
+    if experiment_id is None and not (release_sha and str(release_sha).strip()):
+        return empty
+    utc_since = _to_utc(since) or datetime.now(timezone.utc)
+    conds = [
+        Trace.is_eval.is_(False),
+        Workspace.is_eval.is_(False),
+        Trace.started_at >= utc_since,
+        or_(TraceSpan.span_kind == "TOOL", TraceSpan.name.like("tool.%")),
+    ]
+    if experiment_id is not None:
+        conds.append(Trace.experiment_id == int(experiment_id))
+        if variant is not None:
+            conds.append(Trace.variant == str(variant))
+    else:
+        conds.append(Trace.release_sha == str(release_sha).strip())
+
+    rows = (
+        await session.execute(
+            select(TraceSpan.status, TraceSpan.detail)
+            .join(Trace, TraceSpan.trace_id == Trace.id)
+            .join(Workspace, Trace.workspace_id == Workspace.id)
+            .where(*conds)
+            .order_by(TraceSpan.id.desc())
+            .limit(max(1, int(max_spans)))
+        )
+    ).all()
+    if not rows:
+        return empty
+
+    total_calls = 0
+    total_errors = 0
+    actionable_errors = 0
+    expected_guards = 0
+    for status, det in rows:
+        d = det if isinstance(det, Mapping) else {}
+        total_calls += 1
+        is_err = status == TraceSpan.STATUS_ERROR or str(d.get("tool_status") or "") == "error"
+        if not is_err:
+            continue
+        total_errors += 1
+        if classify_tool_error_code(d.get("error_code")) == "expected_guard":
+            expected_guards += 1
+        else:
+            actionable_errors += 1
+
+    return {
+        "tool_calls": total_calls,
+        "tool_errors": total_errors,
+        "tool_actionable_errors": actionable_errors,
+        "tool_expected_guard_blocks": expected_guards,
+        "tool_actionable_error_rate_pct": _rate_pct(actionable_errors, total_calls),
+        "tool_actionable_first_pass_rate_pct": _rate_pct(total_calls - actionable_errors, total_calls),
+    }
+
+
 __all__ = [
     "CONTRACT_FRICTION_ERROR_CODES",
     "EXPECTED_GUARD_ERROR_CODES",
@@ -458,4 +531,5 @@ __all__ = [
     "classify_tool_error_code",
     "collect_tool_call_clusters",
     "compute_tool_error_fingerprint",
+    "summarize_tool_spans_for_cohort",
 ]

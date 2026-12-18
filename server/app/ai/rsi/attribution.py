@@ -16,7 +16,9 @@ from typing import Any
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.ai.rsi.context import get_release_sha
 from app.ai.rsi.online_judge import check_judge_safety_fuse
+from app.ai.rsi.tool_reliability import collect_tool_call_clusters, summarize_tool_spans_for_cohort
 from app.ai.telemetry.agent_metrics import percentile, stream_ttfts
 from app.models.metric import AgentMetric
 from app.models.rsi import MessageFeedback, RsiEvalJob, RsiExperiment, RsiOnlineEval
@@ -265,6 +267,14 @@ async def compute_experiment_comparison(
 
     control = _summarize_metric_rows(ctrl_m, ctrl_e, ctrl_f)
     canary = _summarize_metric_rows(can_m, can_e, can_f)
+    if exp.tier == RsiExperiment.TIER_1:
+        ctrl_tools = await summarize_tool_spans_for_cohort(session, since=since, experiment_id=exp.id, variant="control")
+        can_tools = await summarize_tool_spans_for_cohort(session, since=since, experiment_id=exp.id, variant="canary")
+    else:
+        ctrl_tools = await summarize_tool_spans_for_cohort(session, since=baseline_cutoff, release_sha=base_sha or None)
+        can_tools = await summarize_tool_spans_for_cohort(session, since=since, release_sha=target_sha or None)
+    control.update(ctrl_tools)
+    canary.update(can_tools)
 
     def _delta(a: float | None, b: float | None) -> float | None:
         if a is None or b is None:
@@ -331,6 +341,10 @@ async def compute_experiment_comparison(
         "stratified_ttft": stratified_ttft,
         "deltas": {
             "error_rate_pp": _delta(control["error_rate_pct"], canary["error_rate_pct"]),
+            "tool_actionable_error_rate_pp": _delta(
+                control.get("tool_actionable_error_rate_pct"),
+                canary.get("tool_actionable_error_rate_pct"),
+            ),
             "judge_score_delta": _delta(control["judge_avg_score"], canary["judge_avg_score"]),
             "hetero_judge_score_delta": hetero_judge_delta,
             "aligned_rubric": aligned_rubric,
@@ -432,6 +446,9 @@ async def build_rsi_overview(session: AsyncSession, *, days: int = 14) -> dict[s
     queue_by_status = {str(st): int(cnt) for st, cnt in queue_rows}
 
     fuse = await check_judge_safety_fuse(session)
+    tool_clusters, tool_summary = await collect_tool_call_clusters(
+        session, cutoff=cutoff, limit=20, current_sha=get_release_sha(),
+    )
 
     low_evals = [e for e in evals if float(e.overall_score) <= 3.0][:20]
     exps = (
@@ -469,6 +486,10 @@ async def build_rsi_overview(session: AsyncSession, *, days: int = 14) -> dict[s
             "safety_fuse": fuse,
         },
         "experiments": exp_items,
+        "tool_reliability": {
+            "summary": tool_summary,
+            "top_clusters": [c for c in tool_clusters if c.get("error_family") != "expected_guard"][:10],
+        },
         "low_score_evals": [
             {
                 "id": e.id,

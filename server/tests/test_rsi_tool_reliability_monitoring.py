@@ -726,3 +726,111 @@ async def test_review_hardening_secret_redaction_polymorphic_heal_and_taxonomy_p
     }
     assert rsi_cli.triage_tool_call_clusters(empty_modern)["total_clusters"] == 0
 
+
+@pytest.mark.asyncio
+async def test_slice3_overview_cohort_attribution_and_watchdog_tool_guardrails(tool_rel_factory):
+    from app.ai.rsi.attribution import build_rsi_overview, compute_experiment_comparison
+    from app.ai.rsi.watchdog import evaluate_guardrails
+    from app.models.rsi import RsiExperiment
+
+    factory, ws = tool_rel_factory
+    now = datetime.now(timezone.utc)
+
+    async with factory.begin() as session:
+        exp = RsiExperiment(
+            slug=f"tool-rel-soak-{uuid4().hex[:6]}",
+            tier=RsiExperiment.TIER_2,
+            target_domain="workflow",
+            hypothesis="Verify tool error cohort comparison and Watchdog guardrail",
+            status=RsiExperiment.STATUS_SOAK,
+            release_sha="sha-cand-3a",
+            baseline_release_sha="sha-base-3a",
+        )
+        session.add(exp)
+        await session.flush()
+        exp_id = exp.id
+
+        # Baseline release: 20 OK calls + 0 actionable errors (+ 4 DEVICE_OFFLINE expected guards -> 0% actionable error)
+        tr_base = Trace(
+            short_code=f"TR-TOOLREL-{uuid4().hex[:6]}",
+            workspace_id=ws.id,
+            kind="study_chat",
+            title="base",
+            status=Trace.STATUS_SUCCESS,
+            release_sha="sha-base-3a",
+            is_eval=False,
+            started_at=now - timedelta(hours=2),
+        )
+        # Candidate release: 15 OK calls + 5 INVALID_WORKFLOW_PARAMS actionable errors (25% actionable error)
+        tr_cand = Trace(
+            short_code=f"TR-TOOLREL-{uuid4().hex[:6]}",
+            workspace_id=ws.id,
+            kind="study_chat",
+            title="cand",
+            status=Trace.STATUS_SUCCESS,
+            release_sha="sha-cand-3a",
+            is_eval=False,
+            started_at=now - timedelta(minutes=5),
+        )
+        session.add_all([tr_base, tr_cand])
+        await session.flush()
+
+        spans = []
+        for _ in range(16):
+            spans.append(TraceSpan(trace_id=tr_base.id, span_kind="TOOL", name="tool.run_workflow", status="OK", duration_ms=10, started_at=now - timedelta(hours=2), detail={"tool_name": "run_workflow", "tool_target": "run_workflow:edge_code.scan_status", "tool_status": "ok"}))
+        for _ in range(4):
+            spans.append(TraceSpan(trace_id=tr_base.id, span_kind="TOOL", name="tool.run_workflow", status="ERROR", duration_ms=5, started_at=now - timedelta(hours=2), detail={"tool_name": "run_workflow", "tool_target": "run_workflow:edge_code.deep_scan", "tool_status": "error", "error_code": "DEVICE_OFFLINE"}))
+        for _ in range(15):
+            spans.append(TraceSpan(trace_id=tr_cand.id, span_kind="TOOL", name="tool.run_workflow", status="OK", duration_ms=10, started_at=now - timedelta(minutes=5), detail={"tool_name": "run_workflow", "tool_target": "run_workflow:edge_code.scan_status", "tool_status": "ok"}))
+        for _ in range(5):
+            spans.append(TraceSpan(trace_id=tr_cand.id, span_kind="TOOL", name="tool.run_workflow", status="ERROR", duration_ms=2, started_at=now - timedelta(minutes=5), detail={"tool_name": "run_workflow", "tool_target": "run_workflow:edge_code.scan_status", "tool_status": "error", "error_code": "INVALID_WORKFLOW_PARAMS", "validation_fields": ["job_id"]}))
+        session.add_all(spans)
+
+    try:
+        async with factory() as session:
+            exp_row = await session.get(RsiExperiment, exp_id)
+            assert exp_row is not None
+            comp = await compute_experiment_comparison(session, exp_row, window_hours=24)
+            assert comp["control"]["tool_calls"] == 20
+            assert comp["control"]["tool_actionable_errors"] == 0
+            assert comp["control"]["tool_expected_guard_blocks"] == 4
+            assert comp["control"]["tool_actionable_error_rate_pct"] == 0.0
+            assert comp["canary"]["tool_calls"] == 20
+            assert comp["canary"]["tool_actionable_errors"] == 5
+            assert comp["canary"]["tool_actionable_error_rate_pct"] == 25.0
+            assert comp["deltas"]["tool_actionable_error_rate_pp"] == 25.0
+
+            # Watchdog breaches cleanly on +25pp actionable tool error surge (N=20 >= 15)
+            verdict = evaluate_guardrails(comp, tier=RsiExperiment.TIER_2)
+            assert verdict["breached"] is True
+            assert any(r.startswith("tool_error_rate_delta:") for r in verdict["reasons"])
+
+            # Under min sample threshold (N < 15) -> must NOT breach
+            small_comp = {
+                "canary": {"tool_calls": 10, "tool_actionable_error_rate_pct": 50.0},
+                "deltas": {"tool_actionable_error_rate_pp": 50.0},
+            }
+            assert evaluate_guardrails(small_comp, tier=RsiExperiment.TIER_2)["breached"] is False
+
+            # Tier 1 moderate surge held by low workspace diversity
+            t1_held = evaluate_guardrails(
+                {
+                    "canary": {"distinct_workspaces": 1, "distinct_sessions": 2, "tool_calls": 20, "tool_actionable_error_rate_pct": 18.0},
+                    "deltas": {"tool_actionable_error_rate_pp": 15.0},
+                },
+                tier=RsiExperiment.TIER_1,
+            )
+            assert t1_held["breached"] is False
+            assert any(w.startswith("tool_error_rate_delta_held_by_low_ws:") for w in t1_held["warnings"])
+
+            # /ops/rsi/overview surfaces tool_reliability summary + actionable top_clusters (excluding DEVICE_OFFLINE)
+            overview = await build_rsi_overview(session, days=14)
+            tr_block = overview["tool_reliability"]
+            assert tr_block["summary"]["total_calls"] >= 40
+            assert tr_block["summary"]["expected_guard_blocks"] >= 4
+            assert all(c["error_family"] != "expected_guard" for c in tr_block["top_clusters"])
+    finally:
+        async with factory.begin() as clean:
+            await clean.execute(delete(RsiExperiment).where(RsiExperiment.id == exp_id))
+
+
