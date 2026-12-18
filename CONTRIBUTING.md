@@ -8,10 +8,10 @@
 
 | 可以做什么 | 从哪里开始 | 提交什么 |
 | --- | --- | --- |
-| 纠正一道公开题，无需写代码 | 读仓库里的[异步导入题及评分要点](server/app/showcase_questions.py#L26)。从「如果两次请求的文件不同」这个追问开始。 | 在 **使用反馈** 中写下题目、你认为也应得分的回答，以及理由。有公开来源时附链接。 |
+| 纠正一道公开题，无需写代码 | 读仓库里的[异步导入题及评分要点](server/app/entrypoints/showcase/questions.py#L26)。从「如果两次请求的文件不同」这个追问开始。 | 在 **使用反馈** 中写下题目、你认为也应得分的回答，以及理由。有公开来源时附链接。 |
 | 试用学习入口，无需写代码 | 在「林舟的求职笔记」打开 **考试与面经 → 查看题库**，选一道题，找到 **围绕这个问题学习**。 | 记录你在哪一步找不到入口、当时看到的按钮，以及你期待看到什么。截图只保留虚构记录。 |
-| 改进一道题的呈现 | 检查题库里公式、代码块或长文本在窄屏下的显示。[题目呈现组件](web/src/components/BankPresentation.tsx) | 用公开题或虚构题复现，记录修改前后的浏览器和视口宽度。 |
-| 补一条复测回归 | 从学习笔记的复习入口进入复测。[笔记页面](web/src/pages/StudyNotebook.tsx) · [后端复测测试](server/tests/test_reviewed_retest.py) | 用合成作答验证复测报告对原失分项的覆盖与结果，附定向测试输出摘要。 |
+| 改进一道题的呈现 | 检查题库里公式、代码块或长文本在窄屏下的显示。[题目列表组件](web/src/interview/library/Questions.tsx) · [富文本渲染](web/src/interview/kit/UnifiedProse.tsx) | 用公开题或虚构题复现，记录修改前后的浏览器和视口宽度。 |
+| 补一条复测回归 | 从学习笔记的复习入口进入复测。[面经与笔记组件](web/src/interview/library/InterviewNotes.tsx) · [后端复测测试](server/tests/test_reviewed_retest.py) | 用合成作答验证复测报告对原失分项的覆盖与结果，附定向测试输出摘要。 |
 
 Issue 和 PR 都是公开内容。请用公开题、虚构数据或脱敏后的最小示例。发布前移除简历、个人作答和学习记录、账号信息、私有仓库内容、访问令牌、连接串和本机私有路径。只附脱敏截图或必要的错误片段。
 
@@ -29,7 +29,7 @@ python -m pip install -r requirements.txt -r requirements-dev.txt
 $env:DATABASE_URL = 'postgresql+asyncpg://dev_user:dev_password@127.0.0.1:5432/interviewbuddy_dev'
 python bootstrap.py
 python migrate.py
-python -m app.seed
+python -m app.entrypoints.seed
 python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload
 ```
 

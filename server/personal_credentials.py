@@ -170,7 +170,7 @@ def main() -> int:
             print("Personal credential preflight passed.")
     except (RuntimeError, OSError, ValueError):
         # No URL, token, parsed input or traceback reaches an operator log.
-        print("Personal credentials rejected: require a unique random API_TOKEN (32+ characters) and PostgreSQL password (24+ characters); preserve existing configuration and follow QUICK_START_PERSONAL.md.")
+        print("Personal credentials rejected: require a unique random API_TOKEN (32+ characters) and PostgreSQL password (24+ characters); preserve existing configuration and follow docs/getting-started.md.")
         return 1
     return 0
 

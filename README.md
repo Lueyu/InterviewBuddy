@@ -108,7 +108,7 @@ interviewbuddy daemon start
 |---|---|
 | 本机 60 秒部署、CLI 配对与 Windows 本地开发 | [`docs/getting-started.md`](docs/getting-started.md) · [`docs/getting-started-windows.md`](docs/getting-started-windows.md) |
 | 完整系统架构（四层 DAG、Harness、Pack、分身、存储配额） | [`ARCHITECTURE.md`](ARCHITECTURE.md) |
-| 架构决策记录（ADR `0001`–`0018`） | [`docs/adr/README.md`](docs/adr/README.md) |
+| 架构决策记录（ADR `0001`–`0022`） | [`docs/adr/README.md`](docs/adr/README.md) |
 | 公开基准测试汇总与复现脚本 | [`docs/benchmarks/latest-summary.md`](docs/benchmarks/latest-summary.md) · [`server/scripts/run_public_benchmarks.py`](server/scripts/run_public_benchmarks.py) |
 | 5 分钟编写自定义 Domain Pack | [`packs/CONTRIBUTING_PACK.md`](packs/CONTRIBUTING_PACK.md) |
 | Claude Code / MCP 客户端配置 | [`docs/mcp/claude-code-setup.md`](docs/mcp/claude-code-setup.md) |
