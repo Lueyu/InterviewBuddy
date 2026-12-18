@@ -21,6 +21,7 @@ import {
   type CurriculumLessonSummary,
   type CurriculumListResponse,
   type CurriculumNoteDetail,
+  type CurriculumProgressResponse,
   type StudyContextPayload,
 } from "../../api/curriculum";
 import { isLiveDevice } from "../../api/devices";
@@ -123,7 +124,7 @@ import {
   type WorkflowRun,
   replyProgress,
 } from "./model";
-import { Flashcards, PracticeCard } from "./PracticeCards";
+import { PracticeCard } from "./PracticeCards";
 import { ConditionalWorkflowBanner } from "./ConditionalWorkflowBanner";
 import { MessageFeedbackBar } from "./MessageFeedbackBar";
 import { setLastActiveTraceId } from "../../api/feedback";
@@ -133,6 +134,7 @@ import {
   SplitResizeHandle,
 } from "../study-pane/SplitResizeHandle";
 import type { StudyPaneAskRequest } from "../study-pane/StudyCurriculumReader";
+import type { SrsFilterScope } from "../study-pane/StudySrsPanel";
 import { StudySplitPane, type StudyPaneTab } from "../study-pane/StudySplitPane";
 import { HoldToTalkButton } from "../voice/HoldToTalkButton";
 import { useSentenceTts } from "../voice/useSentenceTts";
@@ -410,7 +412,10 @@ function Conversation({
           if (typeof interrupt === "boolean") updateInterruptEnabled(interrupt);
         },
         switchWorkspace,
-        refreshSession,
+        refreshSession: () => {
+          void refreshSession?.();
+          void refresh().catch(() => {});
+        },
         navigate: (target, hl) => {
           navigate(target);
           if (hl) {
@@ -683,8 +688,13 @@ function Conversation({
   const [loadedStudyNote, setLoadedStudyNote] = useState<CurriculumNoteDetail | null>(null);
   const [pendingStudyQuote, setPendingStudyQuote] = useState<StudyPaneAskRequest | null>(null);
   const [heroCurriculum, setHeroCurriculum] = useState<CurriculumListResponse | null>(null);
+  const [heroProgress, setHeroProgress] = useState<CurriculumProgressResponse | null>(null);
+  const [heroProgressTick, setHeroProgressTick] = useState(0);
+  const [masteryGateBusy, setMasteryGateBusy] = useState(false);
   const [cloudSourcePolicy, setCloudSourcePolicy] = useState<CloudSourcePolicyState | null>(null);
   const workspaceSplitRef = useRef<HTMLDivElement>(null);
+
+  const activeMasteryGate = session?.context?.study_mastery ?? null;
 
   const devicesQuery = useAppQuery(devicesListQuery());
   const liveDeviceOnline = useMemo(
@@ -700,6 +710,9 @@ function Conversation({
   const rawStudyTabParam = params.get("tab");
   const studyTabParam: StudyPaneTab =
     rawStudyTabParam === "notes" || rawStudyTabParam === "srs" ? rawStudyTabParam : "read";
+  const rawSrsFilterParam = params.get("srs_filter");
+  const studySrsFilterParam: SrsFilterScope =
+    rawSrsFilterParam === "due" || rawSrsFilterParam === "weak" ? rawSrsFilterParam : "lesson";
   const wantsStudySplit = params.has("study_note");
 
   useEffect(() => {
@@ -1113,10 +1126,18 @@ function Conversation({
         if (!cancelled) setHeroCurriculum(res);
       })
       .catch(() => {});
+    if (typeof curriculumApi.getProgress === "function") {
+      curriculumApi
+        .getProgress()
+        .then((prog) => {
+          if (!cancelled) setHeroProgress(prog);
+        })
+        .catch(() => {});
+    }
     return () => {
       cancelled = true;
     };
-  }, [isMinimalEmpty]);
+  }, [heroProgressTick, isMinimalEmpty]);
 
   const lastReplyText = messages[messages.length - 1]?.content;
   useEffect(() => {
@@ -1416,9 +1437,11 @@ function Conversation({
         const sn = params.get("study_note");
         const sec = params.get("section");
         const tb = params.get("tab");
+        const sf = params.get("srs_filter");
         if (sn) nextUrl.searchParams.set("study_note", sn);
         if (sec) nextUrl.searchParams.set("section", sec);
         if (tb) nextUrl.searchParams.set("tab", tb);
+        if (sf) nextUrl.searchParams.set("srs_filter", sf);
         navigate(nextUrl.pathname + nextUrl.search, { replace: true });
       } else {
         navigate(base, { replace: true });
@@ -2340,7 +2363,24 @@ function Conversation({
       case "import":
         return <MaterialCard initial={materialText(topic)} sessionId={sessionId} />;
       case "flashcard":
-        return <Flashcards />;
+        return (
+          <Card title={label("艾宾浩斯 SRS 抽查已收口至精读分屏", "SRS Spaced Review Moved to Study Split Pane")}>
+            <p>
+              {label(
+                "旧版内联闪卡已退役。现在可在右侧精读画布中按 5 阶艾宾浩斯曲线复习全部到期卡，或直接发起闭卷 3 问通关。",
+                "Legacy inline flashcards have been retired. Use the right-hand SRS panel for 5-stage spaced repetition and 3-question mastery gates.",
+              )}
+            </p>
+            <button
+              type="button"
+              className="ia-chat-primary"
+              data-testid="open-srs-from-flashcard-bridge-btn"
+              onClick={() => openStudyPane({ tab: "srs", srsFilter: "due" })}
+            >
+              {label("打开今日到期 SRS 抽查 →", "Open Due SRS Cards →")}
+            </button>
+          </Card>
+        );
       case "project":
         return (
           <ProjectCard
@@ -2495,13 +2535,20 @@ function Conversation({
   }, [isStudySplitOpen, inspectorOpen]);
 
   const openStudyPane = useCallback(
-    (opts?: { noteId?: number | null; section?: string | null; tab?: StudyPaneTab; targetSessionId?: number | null }) => {
+    (opts?: {
+      noteId?: number | null;
+      section?: string | null;
+      tab?: StudyPaneTab;
+      srsFilter?: SrsFilterScope;
+      targetSessionId?: number | null;
+    }) => {
       const targetTab = opts?.tab ?? "read";
       const noteValue = opts?.noteId ? String(opts.noteId) : "open";
       const nextSearch = new URLSearchParams();
       nextSearch.set("study_note", noteValue);
       nextSearch.set("tab", targetTab);
       if (opts?.section) nextSearch.set("section", opts.section);
+      if (opts?.srsFilter && opts.srsFilter !== "lesson") nextSearch.set("srs_filter", opts.srsFilter);
       setInspectorOpen(false);
       if (isMobileViewport) setMobileStudyTab("study");
       if (opts?.targetSessionId && opts.targetSessionId !== sessionId) {
@@ -2515,6 +2562,8 @@ function Conversation({
       merged.set("tab", targetTab);
       if (opts?.section) merged.set("section", opts.section);
       else merged.delete("section");
+      if (opts?.srsFilter && opts.srsFilter !== "lesson") merged.set("srs_filter", opts.srsFilter);
+      else merged.delete("srs_filter");
       setParams(merged, { replace: true });
     },
     [isMobileViewport, navigate, params, sessionId, setParams],
@@ -2527,6 +2576,7 @@ function Conversation({
     next.delete("study_note");
     next.delete("section");
     next.delete("tab");
+    next.delete("srs_filter");
     setParams(next, { replace: true });
   }, [params, setParams]);
 
@@ -2580,6 +2630,82 @@ function Conversation({
   const handleLoadedStudyNoteMeta = useCallback((detail: CurriculumNoteDetail) => {
     setLoadedStudyNote(detail);
   }, []);
+
+  const handleStudyProgressChanged = useCallback(() => {
+    setHeroProgressTick((t) => t + 1);
+  }, []);
+
+  const handleStartMasteryGate = async (targetNoteId: number, targetCardId?: number | null) => {
+    if (masteryGateBusy) return;
+    setMasteryGateBusy(true);
+    try {
+      const lessonTitle = loadedStudyNote?.id === targetNoteId ? loadedStudyNote.title : `精讲 #${targetNoteId}`;
+      const sid = await ensureSession(`无情 3 问通关：${lessonTitle}`);
+      await curriculumApi.startMasteryGate(sid, targetNoteId, targetCardId ?? null);
+      if (sid !== sessionId) {
+        navigate(`/chat/${sid}?study_note=${targetNoteId}&tab=srs`, { replace: true });
+      } else {
+        await refresh().catch(() => {});
+        const next = new URLSearchParams(params);
+        next.set("study_note", String(targetNoteId));
+        next.set("tab", "srs");
+        setParams(next, { replace: true });
+      }
+      if (isMobileViewport) setMobileStudyTab("chat");
+      if (!unavailable && !generating) {
+        const openingPrompt = targetCardId
+          ? label(
+              `请开始这张抽查卡（#${targetCardId}）的无情 3 问闭卷通关：不要透露参考答案，直接从第 1 问「核心机制与边界」开始追问我。`,
+              `Start the closed-book 3-question mastery gate for card #${targetCardId}: do not reveal reference answers, begin directly with Question 1 (Core Mechanism & Boundaries).`,
+            )
+          : label(
+              `请开始本讲「${lessonTitle}」的无情 3 问闭卷通关：按核心机制 → 方案权衡代价 → 量化口径边界连追 3 问，不要提前泄露答案，直接提出第 1 问。`,
+              `Start the closed-book 3-question mastery gate for "${lessonTitle}": probe Mechanism -> Tradeoffs & Cost -> Verified Metrics without leaking answers. Ask Question 1 directly.`,
+            );
+        await sendTo(sid, openingPrompt, "coach", {
+          actionOverride: "explain",
+          modelId: selectedModel?.id,
+          studyContext: {
+            note_id: targetNoteId,
+            active_section_id: studySectionParam,
+            toc_outline: (loadedStudyNote?.sections ?? []).slice(0, 24).map((s) => ({ id: s.section_id, title: s.title })),
+          },
+        });
+      }
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setMasteryGateBusy(false);
+    }
+  };
+
+  const handlePeekMasteryGate = async (targetCardId?: number | null) => {
+    const sid = sessionId ?? createdSession.current;
+    if (!sid || masteryGateBusy) return;
+    setMasteryGateBusy(true);
+    try {
+      await curriculumApi.peekMasteryGate(sid, targetCardId ?? null);
+      await refresh().catch(() => {});
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setMasteryGateBusy(false);
+    }
+  };
+
+  const handleAbortMasteryGate = async () => {
+    const sid = sessionId ?? createdSession.current;
+    if (!sid || masteryGateBusy) return;
+    setMasteryGateBusy(true);
+    try {
+      await curriculumApi.abortMasteryGate(sid, "user_aborted");
+      await refresh().catch(() => {});
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setMasteryGateBusy(false);
+    }
+  };
 
   return (
     <section className="ia-chat" aria-label={t("interview.workspace")}>
@@ -2789,6 +2915,38 @@ function Conversation({
                     });
                   }}
                 />
+              )}
+
+              {activeMasteryGate?.active && (
+                <div
+                  className={`cp-chat-mastery-banner${activeMasteryGate.peeked ? " is-peeked" : ""}`}
+                  data-testid="chat-mastery-gate-banner"
+                  role="status"
+                >
+                  <div className="cp-chat-mastery-banner-main">
+                    <strong>
+                      {label(
+                        `无情 3 问通关 · 第 ${Math.min(activeMasteryGate.current_round, activeMasteryGate.questions_per_gate)}/${activeMasteryGate.questions_per_gate} 问`,
+                        `3-Question Gate · Round ${Math.min(activeMasteryGate.current_round, activeMasteryGate.questions_per_gate)}/${activeMasteryGate.questions_per_gate}`,
+                      )}
+                    </strong>
+                    <span>{activeMasteryGate.note_title}</span>
+                  </div>
+                  <div className="cp-chat-mastery-banner-meta">
+                    <span className={`cp-study-peek-pill${activeMasteryGate.peeked ? " is-peeked" : ""}`}>
+                      {activeMasteryGate.peeked
+                        ? label(`已偷看 · 封顶 ${activeMasteryGate.missing_dimension_score_cap}`, `Peeked · Cap ${activeMasteryGate.missing_dimension_score_cap}`)
+                        : label("正文防偷看已锁定", "Anti-Peek Locked")}
+                    </span>
+                    <button
+                      type="button"
+                      className="cp-chat-mastery-open-btn"
+                      onClick={() => openStudyPane({ noteId: activeMasteryGate.note_id, tab: "srs" })}
+                    >
+                      {label("看进度", "Progress")}
+                    </button>
+                  </div>
+                </div>
               )}
 
               {activeStaging?.items?.length ? (
@@ -4020,31 +4178,50 @@ function Conversation({
                   ? `/chat/${nextLesson.last_study_session_id}`
                   : "/chat";
                 const readHref = `${basePath}?study_note=${nextLesson.id}&tab=read`;
-                const srsHref = `${basePath}?study_note=${nextLesson.id}&tab=srs`;
+                const srsDueHref = `${basePath}?study_note=${nextLesson.id}&tab=srs&srs_filter=due`;
+                const srsWeakHref = `${basePath}?study_note=${nextLesson.id}&tab=srs&srs_filter=weak`;
+                const progSummary = heroProgress?.summary;
+                const dueCount = progSummary?.due_cards ?? heroCurriculum.total_due_cards ?? 0;
+                const weakCount = progSummary?.weak_cards_count ?? 0;
+                const masteredCount = progSummary?.mastered_lessons ?? validLessons.filter((l) => l.mastery_status === "MASTERED").length;
+                const totalLessonsCount = progSummary?.total_lessons ?? validLessons.length;
                 return (
                   <div className="cp-hero-study-capsule" data-testid="hero-study-capsule">
-                    <Link
-                      to={readHref}
-                      className="cp-hero-study-main"
-                      data-testid="hero-continue-study-btn"
-                    >
-                      <KitIcon name="book" size={15} />
-                      <span>
-                        {label(`继续精读：${displayTitle}`, `Continue Study: ${nextLesson.title}`)}
+                    <div className="cp-hero-study-left">
+                      <span className="cp-hero-study-progress-pill cp-tabular" data-testid="hero-study-progress-pill">
+                        {label(`精讲 ${masteredCount}/${totalLessonsCount}`, `${masteredCount}/${totalLessonsCount} mastered`)}
                       </span>
-                    </Link>
-                    {heroCurriculum.total_due_cards > 0 ? (
                       <Link
-                        to={srsHref}
-                        className="cp-hero-study-srs-btn cp-tabular"
-                        data-testid="hero-due-srs-btn"
+                        to={readHref}
+                        className="cp-hero-study-main"
+                        data-testid="hero-continue-study-btn"
                       >
-                        {label(
-                          `今日到期抽查 · ${heroCurriculum.total_due_cards} 张`,
-                          `Due SRS · ${heroCurriculum.total_due_cards}`,
-                        )}
+                        <KitIcon name="book" size={15} />
+                        <span>
+                          {label(`继续精读：${displayTitle}`, `Continue Study: ${nextLesson.title}`)}
+                        </span>
                       </Link>
-                    ) : null}
+                    </div>
+                    <div className="cp-hero-study-right">
+                      {dueCount > 0 ? (
+                        <Link
+                          to={srsDueHref}
+                          className="cp-hero-study-srs-btn is-due cp-tabular"
+                          data-testid="hero-due-srs-btn"
+                        >
+                          {label(`今日到期抽查 · ${dueCount} 张 →`, `Due SRS · ${dueCount} →`)}
+                        </Link>
+                      ) : null}
+                      {weakCount > 0 ? (
+                        <Link
+                          to={srsWeakHref}
+                          className="cp-hero-study-srs-btn is-weak cp-tabular"
+                          data-testid="hero-weak-srs-btn"
+                        >
+                          {label(`薄弱项 · ${weakCount}`, `Weak · ${weakCount}`)}
+                        </Link>
+                      ) : null}
+                    </div>
                   </div>
                 );
               })()}
@@ -4128,6 +4305,9 @@ function Conversation({
               noteId={studyNoteParamId}
               sectionId={studySectionParam}
               tab={studyTabParam}
+              initialSrsFilter={studySrsFilterParam}
+              masteryGate={activeMasteryGate}
+              gateBusy={masteryGateBusy}
               onTabChange={handleStudyTabChange}
               onSelectLesson={handleSelectStudyLesson}
               onActiveSectionChange={handleStudySectionChange}
@@ -4140,6 +4320,10 @@ function Conversation({
               }}
               onClose={closeStudyPane}
               onAsk={handleAskFromStudyPane}
+              onStartMasteryGate={handleStartMasteryGate}
+              onPeekMasteryGate={handlePeekMasteryGate}
+              onAbortMasteryGate={handleAbortMasteryGate}
+              onProgressChanged={handleStudyProgressChanged}
               repoScanAllowed={repoScanAllowed}
               liveDeviceOnline={liveDeviceOnline}
               cloudSourceAllowed={cloudSourceAllowed}

@@ -25,6 +25,7 @@ from app.models import Workspace
 from app.domains.study import voice_mock_workflow as _vmw
 from app.domains.study import voice_session as _voice_session
 from app.domains.study.case_workflow import CASE_WORKFLOW_SPEC
+from app.domains.study.curriculum.mastery_gate import STUDY_MASTERY_WORKFLOW_SPEC
 from app.domains.study.coach_contract import (
     COACH_RETAKE_VISUAL_SPEC,
     JD_BATTLEGROUND_VISUAL_SPEC,
@@ -49,7 +50,6 @@ from app.domains.study.plugin_helpers import (
     mock_wf_action,
     set_interviewer_pressure,
     set_session_model,
-    set_session_write_mode,
 )
 from app.domains.study.plugin_resources import (
     CompetencyItemModel,
@@ -515,6 +515,7 @@ STUDY_PLUGIN = CapabilityPlugin(
             },
         ),
         CASE_WORKFLOW_SPEC,
+        STUDY_MASTERY_WORKFLOW_SPEC,
         _build_guarded_voice_mock_workflow_spec(),
     ),
     skills_dir=Path(__file__).resolve().parent / "skill_directives",

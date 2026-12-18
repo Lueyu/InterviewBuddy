@@ -1,4 +1,4 @@
-"""Curriculum study domain: deterministic Markdown section slicing and idempotent lesson import."""
+"""Curriculum study domain: section slicing, idempotent import, 5-stage SRS, and 3-question mastery gate."""
 from __future__ import annotations
 
 from app.domains.study.curriculum.importer import (
@@ -10,21 +10,71 @@ from app.domains.study.curriculum.importer import (
     list_curriculum_lessons,
     update_personal_notes,
 )
+from app.domains.study.curriculum.mastery_gate import (
+    STUDY_MASTERY_WORKFLOW_SPEC,
+    MasteryAbortArgs,
+    MasteryEvaluateArgs,
+    MasteryGateLLMOutput,
+    MasteryPeekArgs,
+    MasteryRecordTurnArgs,
+    MasteryStartArgs,
+    abort_mastery_gate,
+    apply_deterministic_mastery_verdict,
+    evaluate_mastery_gate,
+    mark_mastery_peeked,
+    record_mastery_turn,
+    resolve_pack_mastery_rubric,
+    start_mastery_gate,
+)
 from app.domains.study.curriculum.sections import (
     build_toc_outline,
     extract_sections,
     slice_section_by_id,
+)
+from app.domains.study.curriculum.srs import (
+    MAX_SRS_STAGE,
+    STAGE_GOOD_INTERVAL_DAYS,
+    apply_srs_review,
+    build_curriculum_progress,
+    compute_next_srs_state,
+    is_card_due,
+    preview_rating_intervals,
+    recompute_note_mastery_status,
+    serialize_study_card,
 )
 
 __all__ = [
     "CurriculumCardIn",
     "CurriculumImportBatchIn",
     "CurriculumLessonIn",
+    "MAX_SRS_STAGE",
+    "MasteryAbortArgs",
+    "MasteryEvaluateArgs",
+    "MasteryGateLLMOutput",
+    "MasteryPeekArgs",
+    "MasteryRecordTurnArgs",
+    "MasteryStartArgs",
     "PersonalNotesPatchIn",
+    "STAGE_GOOD_INTERVAL_DAYS",
+    "STUDY_MASTERY_WORKFLOW_SPEC",
+    "abort_mastery_gate",
+    "apply_deterministic_mastery_verdict",
+    "apply_srs_review",
+    "build_curriculum_progress",
     "build_toc_outline",
+    "compute_next_srs_state",
+    "evaluate_mastery_gate",
     "extract_sections",
     "import_curriculum_items",
+    "is_card_due",
     "list_curriculum_lessons",
+    "mark_mastery_peeked",
+    "preview_rating_intervals",
+    "recompute_note_mastery_status",
+    "record_mastery_turn",
+    "resolve_pack_mastery_rubric",
+    "serialize_study_card",
     "slice_section_by_id",
+    "start_mastery_gate",
     "update_personal_notes",
 ]

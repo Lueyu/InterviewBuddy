@@ -123,15 +123,141 @@ export interface PersonalNotesPatchResponse {
   personal_notes_updated_at: string | null;
 }
 
+export interface StudyCardIntervalPreview {
+  next_stage: number;
+  interval_days: number;
+  delay_minutes: number;
+}
+
 export interface StudyCardItem {
   id: number;
   note_id: number;
   version_id: number;
+  external_card_key?: string | null;
+  topic_id?: string | null;
+  card_kind?: string;
   question: string;
   answer?: string;
   knowledge_point: string;
   status: string;
+  stage?: number;
+  interval_days?: number;
+  lapses?: number;
+  streak?: number;
+  requires_dimensions?: string[];
+  weak_tags?: string[];
+  last_reviewed_at?: string | null;
   next_review_at: string | null;
+  is_due?: boolean;
+  is_mastered?: boolean;
+  next_intervals?: Record<"again" | "hard" | "good", StudyCardIntervalPreview>;
+  note_title?: string | null;
+}
+
+export interface StudyMasteryDimension {
+  key: string;
+  label_zh: string;
+  label_en: string;
+  covered?: boolean;
+  verbatim_quote?: string;
+  gap?: string;
+}
+
+export interface StudyMasteryVerdict {
+  run_id: string;
+  generation_mode: "llm" | "degraded_no_llm" | "error" | string;
+  llm_calls: number;
+  tokens_used: number;
+  model?: string | null;
+  raw_score: number | null;
+  final_score: number | null;
+  capped: boolean;
+  capped_reasons: string[];
+  missing_dimensions: string[];
+  peeked: boolean;
+  verdict: "good" | "hard" | "again" | "manual_self_check_required" | string;
+  passed: boolean;
+  dimensions: StudyMasteryDimension[];
+  weak_tags: string[];
+  summary: string;
+  evaluated_at: string;
+}
+
+export interface StudyMasteryTurn {
+  round_no: number;
+  question_text: string;
+  user_answer: string;
+  probe_focus?: string;
+  source_fact_checked?: boolean;
+  recorded_at?: string;
+}
+
+export interface StudyMasteryState {
+  active: boolean;
+  status: "in_progress" | "completed" | "aborted" | "degraded_no_llm" | string;
+  run_id: string;
+  revision: number;
+  started_at: string;
+  ended_at?: string | null;
+  note_id: number;
+  note_title: string;
+  source_repo?: string | null;
+  card_ids: number[];
+  primary_card_id?: number | null;
+  pack_id?: string;
+  questions_per_gate: number;
+  pass_score: number;
+  missing_dimension_score_cap: number;
+  required_dimensions: StudyMasteryDimension[];
+  current_round: number;
+  peeked: boolean;
+  peeked_at?: string | null;
+  turns: StudyMasteryTurn[];
+  ready_for_verdict?: boolean;
+  last_verdict?: StudyMasteryVerdict | null;
+}
+
+export interface CurriculumProgressSummary {
+  total_lessons: number;
+  mastered_lessons: number;
+  in_progress_lessons: number;
+  unstarted_lessons: number;
+  completion_rate: number;
+  total_cards: number;
+  active_cards: number;
+  due_cards: number;
+  mastered_cards: number;
+  weak_cards_count: number;
+}
+
+export interface CurriculumProgressLesson {
+  note_id: number;
+  external_key: string | null;
+  title: string;
+  domain_id: string | null;
+  topic_id: string | null;
+  order_no: number | null;
+  mastery_status: MasteryStatus;
+  last_study_session_id: number | null;
+  total_cards_count: number;
+  due_cards_count: number;
+  mastered_cards_count: number;
+  last_reviewed_at: string | null;
+  weak_tags: string[];
+}
+
+export interface CurriculumWeakTag {
+  tag: string;
+  count: number;
+  card_ids: number[];
+  note_ids: number[];
+}
+
+export interface CurriculumProgressResponse {
+  summary: CurriculumProgressSummary;
+  lessons: CurriculumProgressLesson[];
+  weak_tags: CurriculumWeakTag[];
+  weak_cards: StudyCardItem[];
 }
 
 export interface CloudSourcePolicyState {
@@ -146,6 +272,39 @@ export interface CloudSourcePolicyState {
 export const curriculumApi = {
   listLessons(): Promise<CurriculumListResponse> {
     return api.get<CurriculumListResponse>("/study/curriculum");
+  },
+
+  getProgress(): Promise<CurriculumProgressResponse> {
+    return api.get<CurriculumProgressResponse>("/study/curriculum/progress");
+  },
+
+  startMasteryGate(
+    sessionId: number,
+    noteId: number,
+    cardId?: number | null,
+  ): Promise<{ ok: boolean; status: string; state: StudyMasteryState }> {
+    return api.post(`/study/sessions/${sessionId}/mastery-gate/start`, {
+      note_id: noteId,
+      ...(cardId ? { card_id: cardId } : {}),
+    });
+  },
+
+  peekMasteryGate(
+    sessionId: number,
+    cardId?: number | null,
+  ): Promise<{ ok: boolean; status: string; peeked: boolean; state: StudyMasteryState }> {
+    return api.post(`/study/sessions/${sessionId}/mastery-gate/peek`, {
+      ...(cardId ? { card_id: cardId } : {}),
+    });
+  },
+
+  abortMasteryGate(
+    sessionId: number,
+    reason?: string,
+  ): Promise<{ ok: boolean; status: string; state: StudyMasteryState | null }> {
+    return api.post(`/study/sessions/${sessionId}/mastery-gate/abort`, {
+      reason: reason ?? "",
+    });
   },
 
   getNoteDetail(noteId: number): Promise<CurriculumNoteDetail> {
@@ -169,8 +328,14 @@ export const curriculumApi = {
     });
   },
 
-  listStudyCards(status?: "ACTIVE" | "DUE" | "CANDIDATE" | "SKIPPED"): Promise<{ items: StudyCardItem[] }> {
-    const query = status ? `?status=${encodeURIComponent(status)}` : "";
+  listStudyCards(
+    status?: "ACTIVE" | "DUE" | "CANDIDATE" | "SKIPPED",
+    noteId?: number | null,
+  ): Promise<{ items: StudyCardItem[] }> {
+    const params = new URLSearchParams();
+    if (status) params.set("status", status);
+    if (noteId && noteId > 0) params.set("note_id", String(noteId));
+    const query = params.toString() ? `?${params.toString()}` : "";
     return api.get<{ items: StudyCardItem[] }>(`/study/cards${query}`);
   },
 

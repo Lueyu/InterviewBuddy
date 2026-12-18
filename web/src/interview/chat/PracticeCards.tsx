@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../../api/client";
 import StudyMarkdown from "../../components/StudyMarkdown";
-import { Card, ReadCard } from "./ui";
+import { Card } from "./ui";
 import { errorText } from "./model";
 import { sessionPath } from "./useConversation";
 
@@ -344,102 +344,5 @@ function PracticeForm({
         )}
       </Card>
     </div>
-  );
-}
-
-interface ReviewCard {
-  id: number;
-  question: string;
-  knowledge_point: string;
-  next_review_at?: string | null;
-}
-
-function Flashcard({ item }: { item: ReviewCard }) {
-  const [answer, setAnswer] = useState<string>();
-  const [result, setResult] = useState("");
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [requestId] = useState(createRequestId);
-
-  async function review(rating?: "again" | "hard" | "good") {
-    if (busy) return;
-    setBusy(true);
-    setError("");
-    try {
-      if (!rating) {
-        const data = await api.post<{ answer: string }>("/study/cards/" + item.id + "/reveal");
-        setAnswer(data.answer);
-      } else {
-        const data = await api.post<ReviewCard>("/study/cards/" + item.id + "/review", {
-          rating,
-          request_id: requestId,
-        });
-        setResult(
-          data.next_review_at
-            ? "下一次复习为 " + new Date(data.next_review_at).toLocaleDateString() + "。"
-            : "已保存本次自评。",
-        );
-      }
-    } catch (err) {
-      setError(errorText(err));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return (
-    <article className="ia-chat-flash">
-      <small>{item.knowledge_point}</small>
-      <p>{item.question}</p>
-      {answer === undefined ? (
-        <button disabled={busy} onClick={() => void review()}>
-          翻看答案
-        </button>
-      ) : (
-        <>
-          <div className="ia-chat-prose">
-            <StudyMarkdown text={answer} allowLinks={false} />
-          </div>
-          {result ? (
-            <p role="status">{result}</p>
-          ) : (
-            <div className="ia-chat-actions" aria-label="复习自评">
-              <button disabled={busy} onClick={() => void review("again")}>
-                忘记了
-              </button>
-              <button disabled={busy} onClick={() => void review("hard")}>
-                有困难
-              </button>
-              <button disabled={busy} onClick={() => void review("good")}>
-                记住了
-              </button>
-            </div>
-          )}
-        </>
-      )}
-      {error && <p role="alert">{error}</p>}
-    </article>
-  );
-}
-
-export function Flashcards() {
-  return (
-    <ReadCard<{ items: ReviewCard[] }>
-      title="今日闪卡"
-      path="/study/cards?status=DUE"
-      render={({ items }) => (
-        <>
-          <p>
-            {items.length
-              ? "先尝试回忆再翻面。按实际回忆情况自评，下次复习时间会据此调整。"
-              : "当前没有到期闪卡。已有学习资料可在资料库查看。"}
-          </p>
-          {items.slice(0, 5).map((item) => (
-            <Flashcard key={item.id} item={item} />
-          ))}
-          <Link to="/library/materials">打开学习资料</Link>
-        </>
-      )}
-    />
   );
 }

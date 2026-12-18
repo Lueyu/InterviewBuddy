@@ -6,6 +6,7 @@ import type {
   StructuredError,
 } from "../../api/client";
 import type { TeachingBlock } from "../teaching/teachingTypes";
+import type { StudyMasteryState } from "../../api/curriculum";
 import sharedIntentSpec from "./intent_routing_v1.json";
 
 export const roles = [
@@ -826,6 +827,7 @@ export interface Session {
     pinned_contexts?: ContextAttachment[];
     authorized_folder?: AuthorizedFolderMeta | null;
     coach_feedback?: "on" | "off";
+    study_mastery?: StudyMasteryState | null;
     llm_runtime?: { thinking_mode?: ThinkingMode | "auto" | string } | null;
   };
   messages: Message[];
