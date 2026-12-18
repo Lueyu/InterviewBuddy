@@ -253,7 +253,7 @@ export default function Questions({ initialTab = "bank" }: { initialTab?: Questi
   function selectHubTab(next: QuestionsHubTab) {
     setActiveTab(next);
     const updated = new URLSearchParams(searchParams);
-    if (next === "bank") updated.delete("tab");
+    if (next === initialTab) updated.delete("tab");
     else updated.set("tab", next);
     setSearchParams(updated, { replace: true });
   }

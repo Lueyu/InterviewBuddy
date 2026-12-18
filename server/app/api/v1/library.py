@@ -280,7 +280,8 @@ async def get_library_summary(
     dream_pending_count = 0
     dream_last_date: str | None = None
     try:
-        dream_report = await get_latest_dream_report(session, ws)
+        async with session.begin_nested():
+            dream_report = await get_latest_dream_report(session, ws)
     except SQLAlchemyError:
         dream_report = None
     if isinstance(dream_report, dict):

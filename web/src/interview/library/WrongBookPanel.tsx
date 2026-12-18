@@ -51,11 +51,37 @@ function verdictPresentation(mistake?: WrongBookMistakeMeta | null): {
   return { label: "未通过", tone: "seal" };
 }
 
+const LEGACY_TOPIC_LABELS: Record<string, string> = {
+  rag: "RAG 检索架构",
+  harness: "Agent 编排",
+  agent: "Agent 编排",
+  ctx: "上下文工程",
+  context: "上下文工程",
+  infer: "推理与性能",
+  sys: "系统架构",
+  system: "系统架构",
+  eval: "评估与可观测",
+  memory: "记忆系统",
+  tools: "工具调用",
+  safety: "安全与护栏",
+  "multi-agent": "多代理协同",
+  llm: "大模型原理",
+};
+
+function topicFallbackLabel(topic?: string | null): string | null {
+  const raw = (topic ?? "").trim();
+  if (!raw) return null;
+  const mapped = LEGACY_TOPIC_LABELS[raw.toLowerCase()];
+  if (mapped) return mapped;
+  return raw;
+}
+
 function examKindLabel(kind?: string | null, title?: string | null): string {
   if (title && title.trim()) return title.trim();
   if (kind === "diagnosis") return "独立诊断";
   if (kind === "focused") return "专项考试";
-  if (kind === "bank") return "面经考试";
+  if (kind === "bank" || kind === "bank_exam") return "题库练习";
+  if (kind === "voice_mock") return "语音模拟";
   if (kind === "project") return "项目面试";
   return "严肃测评";
 }
@@ -105,7 +131,10 @@ export default function WrongBookPanel({
             data-testid="wrong-book-filter-unresolved"
             aria-pressed={status === "unresolved"}
             className={`cp-wb-filter-pill is-seal${status === "unresolved" ? " is-active" : ""}`}
-            onClick={() => setStatus("unresolved")}
+            onClick={() => {
+              setStatus("unresolved");
+              setSkillKey("");
+            }}
           >
             <span>未攻克</span>
             <span className="cp-tabular">{unresolvedCount}</span>
@@ -115,7 +144,10 @@ export default function WrongBookPanel({
             data-testid="wrong-book-filter-resolved"
             aria-pressed={status === "resolved"}
             className={`cp-wb-filter-pill${status === "resolved" ? " is-active" : ""}`}
-            onClick={() => setStatus("resolved")}
+            onClick={() => {
+              setStatus("resolved");
+              setSkillKey("");
+            }}
           >
             <span>复测已通过</span>
             <span className="cp-tabular">{resolvedCount}</span>
@@ -194,8 +226,8 @@ export default function WrongBookPanel({
                       <span className={`cp-wb-badge is-${verdict.tone}`}>{verdict.label}</span>
                       {item.skill ? (
                         <span className="cp-wb-badge is-accent">{item.skill}</span>
-                      ) : item.topic ? (
-                        <span className="cp-wb-badge is-accent">{item.topic}</span>
+                      ) : topicFallbackLabel(item.topic) ? (
+                        <span className="cp-wb-badge is-accent">{topicFallbackLabel(item.topic)}</span>
                       ) : null}
                       {metaParts.length > 0 ? (
                         <span className="cp-wb-meta-text">{metaParts.join(" · ")}</span>

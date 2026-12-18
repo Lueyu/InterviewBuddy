@@ -1,18 +1,19 @@
 """Tests for GET /api/v1/bank?scope=wrong wrong-book aggregation and /library/summary wrong_questions count."""
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
 import secrets
+from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 
 import httpx
 import pytest
-from sqlalchemy import delete, select
+from sqlalchemy import delete, event, select
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from app.api import rate_limits as gate
 from app.config import get_settings
 from app.db import get_session
+from app.domains.bank.wrong_book import count_unresolved_wrong_questions, list_wrong_book
 from app.main import app
 from app.models import Exam, ExamAnswer, ExamQuestion, MemoryItem, Question, Skill, Workspace
 
@@ -260,6 +261,28 @@ async def test_wrong_book_aggregates_unresolved_resolved_and_workspace_isolation
             summary = res_sum.json()
             assert summary["counts"]["wrong_questions"] == 2
             assert "上海 AI Agent" in (summary.get("latest_memory_preview") or "")
+
+            # 5. Regression guard (2C2G ECS safety): zero cascading selectinload fan-out
+            sync_engine = db_session.bind.sync_engine
+            queries: list[str] = []
+
+            def _capture_sql(_conn, _cursor, statement, _params, _ctx, _executemany):
+                queries.append(statement)
+
+            event.listen(sync_engine, "before_cursor_execute", _capture_sql)
+            try:
+                queries.clear()
+                assert await count_unresolved_wrong_questions(db_session, test_workspace.id) == 2
+                assert len(queries) == 1, f"Expected 1 scalar SQL query, got {len(queries)}: {queries}"
+                assert "LIMIT" in queries[0].upper()
+
+                queries.clear()
+                wb_data = await list_wrong_book(db_session, test_workspace.id)
+                assert wb_data["total"] == 2
+                assert len(queries) == 1, f"Expected 1 noload SQL query, got {len(queries)}: {queries}"
+                assert "LIMIT" in queries[0].upper()
+            finally:
+                event.remove(sync_engine, "before_cursor_execute", _capture_sql)
     finally:
         await db_session.execute(delete(Exam).where(Exam.id.in_([exam_old.id, exam_new.id, exam_active.id, exam_other.id])))
         await db_session.execute(delete(Question).where(Question.id.in_([q_wrong.id, q_partial.id, q_resolved.id, q_correct.id, q_other_ws.id])))
