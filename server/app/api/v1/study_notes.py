@@ -5,7 +5,8 @@ from datetime import timedelta
 from typing import Any, Literal
 
 from fastapi import APIRouter, Body, Depends, Header, HTTPException, Request
-from pydantic import BaseModel, ConfigDict, Field
+from fastapi.exceptions import RequestValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from sqlalchemy import select
 
 from app.api.deps import get_workspace, require_auth
@@ -140,11 +141,14 @@ async def import_curriculum(
     ws: Workspace = Depends(_resolve_curriculum_import_workspace),
     db=Depends(get_session),
 ):
-    if "items" in payload:
-        batch = CurriculumImportBatchIn.model_validate(payload)
-        items = batch.items
-    else:
-        items = [CurriculumLessonIn.model_validate(payload)]
+    try:
+        if "items" in payload:
+            batch = CurriculumImportBatchIn.model_validate(payload)
+            items = batch.items
+        else:
+            items = [CurriculumLessonIn.model_validate(payload)]
+    except ValidationError as exc:
+        raise RequestValidationError(exc.errors()) from exc
     return await import_curriculum_items(db, ws, items)
 
 

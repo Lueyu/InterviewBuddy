@@ -259,8 +259,8 @@ export function DevicesPanel() {
           </div>
           <OsCommandTerminal
             testIdPrefix="source-policy-os-cmd"
-            powershell={`interviewbuddy policy grant-repository <repo_path> --scope source --yes\ninterviewbuddy daemon start`}
-            posix={`interviewbuddy policy grant-repository <repo_path> --scope source --yes\ninterviewbuddy daemon start`}
+            powershell={`interviewbuddy policy grant-repository <repo_url> --scope source --yes\ninterviewbuddy daemon start`}
+            posix={`interviewbuddy policy grant-repository <repo_url> --scope source --yes\ninterviewbuddy daemon start`}
           />
         </div>
       </section>

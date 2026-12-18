@@ -81,12 +81,12 @@ class ToolsetComposer:
         ordered_names: list[str] = list(CORE_TOOL_ORDER)
         if runtime.web_search_enabled:
             ordered_names.append(WEB_TOOL_NAME)
-        source_allowed = get_profile_defaults().can_transfer_source or bool(
-            getattr(runtime, "cloud_source_transfer_enabled", False)
-        )
-        if _pack_allows_code(pack) and source_allowed:
+        profile_can_source = get_profile_defaults().can_transfer_source
+        cloud_opt_in = bool(getattr(runtime, "cloud_source_transfer_enabled", False))
+        if _pack_allows_code(pack) and (profile_can_source or cloud_opt_in):
             ordered_names.extend(CODE_TOOL_ORDER)
-            ordered_names.append(EXEC_TOOL_ORDER[0])
+            if profile_can_source:
+                ordered_names.append(EXEC_TOOL_ORDER[0])
         if _allows_sandbox_run(runtime, pack):
             ordered_names.append(EXEC_TOOL_ORDER[1])
         ordered_names = [name for name in ordered_names if name not in FROZEN_TOOL_NAMES]
