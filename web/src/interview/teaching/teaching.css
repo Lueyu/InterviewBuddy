@@ -1445,3 +1445,346 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* -------------------------------------------------------------------------- */
+/* SOTA Dagre Topology Diagram + Causal Path Tracing + Playbook Self-Test     */
+/* -------------------------------------------------------------------------- */
+
+.interview-app .cp-tb-dagre-shell {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  border: 1px solid var(--cp-border-subtle);
+  border-radius: var(--cp-radius-md);
+  background: var(--cp-bg-surface);
+  overflow: hidden;
+}
+
+.interview-app .cp-tb-dagre-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px 12px;
+  background: var(--cp-bg-well);
+  border-bottom: 1px solid var(--cp-border-subtle);
+}
+
+.interview-app .cp-tb-dagre-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.interview-app .cp-tb-dagre-tag {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--cp-text-secondary);
+  letter-spacing: 0.02em;
+}
+
+.interview-app .cp-tb-dagre-step-pill {
+  padding: 2px 8px;
+  border-radius: var(--cp-radius-full);
+  font-size: 11px;
+  font-weight: 600;
+  background: var(--cp-accent-tint);
+  color: var(--cp-accent-text);
+  border: 1px solid var(--cp-accent-border);
+}
+
+.interview-app .cp-tb-dagre-actions {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.interview-app .cp-tb-dagre-zoom {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid var(--cp-border-default);
+  border-radius: var(--cp-radius-sm);
+  overflow: hidden;
+  background: var(--cp-bg-surface);
+}
+
+.interview-app .cp-tb-dagre-zoom .cp-tb-dagre-btn {
+  border: 0;
+  border-radius: 0;
+  padding: 4px 7px;
+}
+
+.interview-app .cp-tb-dagre-btn {
+  appearance: none;
+  border: 1px solid var(--cp-border-default);
+  background: var(--cp-bg-surface);
+  color: var(--cp-text-primary);
+  border-radius: var(--cp-radius-sm);
+  padding: 4px 9px;
+  font-size: 11.5px;
+  font-weight: 500;
+  line-height: 1.3;
+  cursor: pointer;
+  transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+
+.interview-app .cp-tb-dagre-btn:hover {
+  background: var(--cp-bg-subtle);
+  border-color: var(--cp-accent-border);
+}
+
+.interview-app .cp-tb-dagre-btn.is-primary {
+  background: var(--cp-accent-solid);
+  border-color: var(--cp-accent-solid);
+  color: var(--cp-text-on-accent);
+}
+
+.interview-app .cp-tb-dagre-btn.is-primary:hover {
+  filter: brightness(1.06);
+}
+
+.interview-app .cp-tb-dagre-shell .cp-tb-svg {
+  display: block;
+  margin: 0 auto;
+}
+
+.interview-app .cp-tb-cluster rect {
+  fill: var(--cp-bg-well);
+  stroke: var(--cp-border-default);
+  stroke-width: 1.15;
+  stroke-dasharray: 5 4;
+}
+
+.interview-app .cp-tb-cluster-accent rect {
+  fill: var(--cp-accent-tint);
+  stroke: var(--cp-accent-border);
+}
+
+.interview-app .cp-tb-cluster-pass rect {
+  fill: var(--cp-status-pass-bg);
+  stroke: var(--cp-status-pass-border);
+}
+
+.interview-app .cp-tb-cluster-warn rect {
+  fill: var(--cp-status-partial-bg);
+  stroke: var(--cp-status-partial-border);
+}
+
+.interview-app .cp-tb-cluster-label {
+  font-size: 11px;
+  font-weight: 600;
+  fill: var(--cp-text-muted);
+  letter-spacing: 0.02em;
+}
+
+.interview-app .cp-tb-edge {
+  transition: opacity 0.18s ease;
+}
+
+.interview-app .cp-tb-edge.is-dimmed {
+  opacity: 0.24;
+}
+
+.interview-app .cp-tb-edge-line {
+  fill: none;
+  stroke: var(--cp-border-strong, var(--cp-border-default));
+  stroke-width: 1.5;
+  transition: stroke 0.16s ease, stroke-width 0.16s ease;
+}
+
+.interview-app .cp-tb-edge.is-active .cp-tb-edge-line {
+  stroke: var(--cp-accent-text);
+  stroke-width: 2.1;
+}
+
+.interview-app .cp-tb-edge.is-flow-pulse .cp-tb-edge-line {
+  stroke-dasharray: 7 4;
+  animation: cp-dagre-flow 0.9s linear infinite;
+}
+
+@keyframes cp-dagre-flow {
+  from {
+    stroke-dashoffset: 22;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+.interview-app .cp-tb-svg-arrow.is-active {
+  fill: var(--cp-accent-text);
+}
+
+.interview-app .cp-tb-pill-badge rect {
+  fill: var(--cp-bg-surface);
+  stroke: var(--cp-border-default);
+  stroke-width: 1;
+}
+
+.interview-app .cp-tb-edge.is-active .cp-tb-pill-badge rect {
+  fill: var(--cp-accent-tint);
+  stroke: var(--cp-accent-border);
+}
+
+.interview-app .cp-tb-pill-badge text {
+  font-size: 10.5px;
+  font-weight: 500;
+  fill: var(--cp-text-secondary);
+}
+
+.interview-app .cp-tb-edge.is-active .cp-tb-pill-badge text {
+  fill: var(--cp-accent-text);
+  font-weight: 600;
+}
+
+.interview-app .cp-tb-node {
+  cursor: pointer;
+  transition: opacity 0.18s ease;
+}
+
+.interview-app .cp-tb-node.is-dimmed {
+  opacity: 0.34;
+}
+
+.interview-app .cp-tb-node.is-on-path rect {
+  stroke: var(--cp-accent-text);
+  stroke-width: 1.75;
+}
+
+.interview-app .cp-tb-node.is-selected rect {
+  stroke: var(--cp-accent-text);
+  stroke-width: 2.3;
+  filter: drop-shadow(0 2px 6px rgba(42, 85, 104, 0.16));
+}
+
+.interview-app .cp-tb-role-glyph {
+  fill: none;
+  stroke: var(--cp-accent-text);
+  stroke-width: 1.25;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.interview-app .cp-tb-node-title {
+  font-size: 12.5px;
+  font-weight: 600;
+  fill: var(--cp-text-primary);
+}
+
+.interview-app .cp-tb-node-sub {
+  font-size: 10.5px;
+  fill: var(--cp-text-muted);
+}
+
+.interview-app .cp-tb-node-metric {
+  font-size: 10.5px;
+  font-weight: 600;
+  font-family: var(--cp-font-mono);
+  fill: var(--cp-accent-text);
+}
+
+.interview-app .cp-tb-dagre-ask-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 12px;
+  border-top: 1px solid var(--cp-border-subtle);
+  background: var(--cp-bg-well);
+}
+
+.interview-app .cp-tb-dagre-ask-hint {
+  font-size: 12px;
+  color: var(--cp-text-secondary);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.interview-app .cp-tb-dagre-ask-btn {
+  flex-shrink: 0;
+  appearance: none;
+  border: 1px solid var(--cp-accent-border);
+  background: var(--cp-accent-tint);
+  color: var(--cp-accent-text);
+  border-radius: var(--cp-radius-full);
+  padding: 4px 11px;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.14s ease, color 0.14s ease;
+}
+
+.interview-app .cp-tb-dagre-ask-btn:hover {
+  background: var(--cp-accent-solid);
+  color: var(--cp-text-on-accent);
+}
+
+.interview-app .cp-tb-dagre-dialog {
+  width: min(1120px, calc(100vw - 32px));
+  max-height: calc(100vh - 32px);
+  padding: 0;
+  border: 1px solid var(--cp-border-default);
+  border-radius: var(--cp-radius-lg);
+  background: var(--cp-bg-surface);
+  color: var(--cp-text-primary);
+  box-shadow: 0 24px 64px rgba(20, 18, 15, 0.28);
+}
+
+.interview-app .cp-tb-dagre-dialog::backdrop {
+  background: rgba(20, 18, 15, 0.56);
+  backdrop-filter: blur(2px);
+}
+
+.interview-app .cp-tb-dagre-dialog-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--cp-border-subtle);
+  background: var(--cp-bg-well);
+}
+
+.interview-app .cp-tb-dagre-dialog-body {
+  padding: 16px;
+  overflow: auto;
+  max-height: calc(100vh - 104px);
+}
+
+/* Playbook Self-Test Frosted Cover Mask */
+.interview-app .cp-tb-maskable {
+  position: relative;
+  border-radius: var(--cp-radius-sm);
+  transition: background-color 0.16s ease;
+}
+
+.interview-app .cp-tb-maskable.is-masked {
+  cursor: pointer;
+  padding: 10px 12px;
+  border: 1px dashed var(--cp-accent-border);
+  background: var(--cp-bg-well);
+}
+
+.interview-app .cp-tb-maskable.is-masked p {
+  filter: blur(6px);
+  user-select: none;
+  opacity: 0.45;
+  transition: filter 0.2s ease, opacity 0.2s ease;
+}
+
+.interview-app .cp-tb-mask-hint {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--cp-accent-text);
+  background: transparent;
+  pointer-events: none;
+}

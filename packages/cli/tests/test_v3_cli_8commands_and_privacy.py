@@ -105,6 +105,7 @@ def test_cli_exposes_exact_8_command_groups_and_retires_legacy_bloat() -> None:
         "byok",
         "mcp",
         "selfhost",
+        "curriculum",
     )
     help_text = parser.format_help()
     for retired in ("tasks", "profile", "device"):

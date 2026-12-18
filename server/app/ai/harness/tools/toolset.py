@@ -81,7 +81,10 @@ class ToolsetComposer:
         ordered_names: list[str] = list(CORE_TOOL_ORDER)
         if runtime.web_search_enabled:
             ordered_names.append(WEB_TOOL_NAME)
-        if _pack_allows_code(pack) and get_profile_defaults().can_transfer_source:
+        source_allowed = get_profile_defaults().can_transfer_source or bool(
+            getattr(runtime, "cloud_source_transfer_enabled", False)
+        )
+        if _pack_allows_code(pack) and source_allowed:
             ordered_names.extend(CODE_TOOL_ORDER)
             ordered_names.append(EXEC_TOOL_ORDER[0])
         if _allows_sandbox_run(runtime, pack):
@@ -153,23 +156,31 @@ class ToolsetComposer:
                         ),
                         ui_capabilities={"repo_scan": has_code, "sandbox": has_docker},
                     )
+            has_cloud_src = bool(pinned.get("cloud_src", False))
+            if bool(getattr(runtime, "cloud_source_transfer_enabled", False)) and not has_cloud_src:
+                has_cloud_src = True
+                session_ctx["toolset_pinned_flags"] = {**dict(pinned), "cloud_src": True}
             if int(pinned.get("schema_v") or 1) < 2 and _pack_allows_code(effective_pack) and (
                 not has_code or not has_paired
             ):
                 has_code = True
                 has_paired = True
-                session_ctx["toolset_pinned_flags"] = {
+                upgraded = {
                     **dict(pinned),
                     "code": True,
                     "paired": True,
                     "schema_v": 2,
                 }
+                if has_cloud_src:
+                    upgraded["cloud_src"] = True
+                session_ctx["toolset_pinned_flags"] = upgraded
         else:
             has_web = bool(runtime.web_search_enabled)
             has_code = _pack_allows_code(effective_pack)
             # The persisted v2 "paired" flag pins the read-only schema, not live device state.
             has_paired = has_code
             has_docker = _allows_sandbox_run(runtime, effective_pack)
+            has_cloud_src = bool(getattr(runtime, "cloud_source_transfer_enabled", False))
             flags: dict[str, Any] = {
                 "web": has_web,
                 "code": has_code,
@@ -177,6 +188,8 @@ class ToolsetComposer:
                 "docker": has_docker,
                 "schema_v": 2,
             }
+            if has_cloud_src:
+                flags["cloud_src"] = True
             if effective_pack is not None:
                 flags["pack_id"] = effective_pack.id
                 if effective_pack.allowed_tools is not None:
@@ -193,6 +206,7 @@ class ToolsetComposer:
             paired_devices=("pinned",) if (has_paired or has_docker) else (),
             online_devices=("pinned",) if (has_paired or has_docker) else (),
             device_capabilities=frozenset(dev_caps),
+            cloud_source_transfer_enabled=has_cloud_src,
         )
         tools = self.compose(effective_runtime, registry=registry, pack=effective_pack)
         fp = self.toolset_fingerprint(tools)

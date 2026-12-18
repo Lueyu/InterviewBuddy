@@ -1,5 +1,5 @@
 import { createRequestId } from "../../lib/requestId";
-import { memo, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import {
   Link,
   useLocation,
@@ -15,9 +15,18 @@ import {
   workspaceStorageKey,
   type BackgroundTaskItem,
 } from "../../api/client";
+import {
+  curriculumApi,
+  type CloudSourcePolicyState,
+  type CurriculumLessonSummary,
+  type CurriculumListResponse,
+  type CurriculumNoteDetail,
+  type StudyContextPayload,
+} from "../../api/curriculum";
+import { isLiveDevice } from "../../api/devices";
 import type { PackSummary } from "../../api/packs";
 import { useAppQuery } from "../../query/client";
-import { chatHeroQuery, packsListQuery, queryKeys, STALE_TIMES } from "../../query/keys";
+import { chatHeroQuery, devicesListQuery, packsListQuery, queryKeys, STALE_TIMES } from "../../query/keys";
 import { canInspectPromptDiagnostics, useWorkspaceSession } from "../../components/WorkspaceLogin";
 import { TeachingLayoutComposer } from "../teaching/TeachingLayoutComposer";
 import { ChatFountainPenDoodle, WarmBrushHighlight } from "../kit/ConsoleArtwork";
@@ -119,6 +128,12 @@ import { ConditionalWorkflowBanner } from "./ConditionalWorkflowBanner";
 import { MessageFeedbackBar } from "./MessageFeedbackBar";
 import { setLastActiveTraceId } from "../../api/feedback";
 import { ExamReviewPane, type ExamReviewAskPayload } from "../exam/ExamReviewPane";
+import {
+  loadSavedChatSplitRatio,
+  SplitResizeHandle,
+} from "../study-pane/SplitResizeHandle";
+import type { StudyPaneAskRequest } from "../study-pane/StudyCurriculumReader";
+import { StudySplitPane, type StudyPaneTab } from "../study-pane/StudySplitPane";
 import { HoldToTalkButton } from "../voice/HoldToTalkButton";
 import { useSentenceTts } from "../voice/useSentenceTts";
 import { VoiceCallPod } from "../voice/VoiceCallPod";
@@ -660,6 +675,50 @@ function Conversation({
   const [mobileSplitTab, setMobileSplitTab] = useState<"report" | "chat">(
     params.has("report") && !params.has("prompt") ? "report" : "chat",
   );
+  const [mobileStudyTab, setMobileStudyTab] = useState<"chat" | "study">(
+    params.has("study_note") ? "study" : "chat",
+  );
+  const [chatSplitRatio, setChatSplitRatio] = useState<number>(() => loadSavedChatSplitRatio());
+  const [draggingStudySplit, setDraggingStudySplit] = useState(false);
+  const [loadedStudyNote, setLoadedStudyNote] = useState<CurriculumNoteDetail | null>(null);
+  const [pendingStudyQuote, setPendingStudyQuote] = useState<StudyPaneAskRequest | null>(null);
+  const [heroCurriculum, setHeroCurriculum] = useState<CurriculumListResponse | null>(null);
+  const [cloudSourcePolicy, setCloudSourcePolicy] = useState<CloudSourcePolicyState | null>(null);
+  const workspaceSplitRef = useRef<HTMLDivElement>(null);
+
+  const devicesQuery = useAppQuery(devicesListQuery());
+  const liveDeviceOnline = useMemo(
+    () => (devicesQuery.data?.items ?? []).some(isLiveDevice),
+    [devicesQuery.data?.items],
+  );
+  const repoScanAllowed = activePack?.ui_capabilities?.repo_scan !== false;
+  const cloudSourceAllowed = Boolean(cloudSourcePolicy?.effective_allowed);
+
+  const rawStudyNoteParam = params.get("study_note");
+  const studyNoteParamId = positiveId(rawStudyNoteParam ?? undefined) ?? null;
+  const studySectionParam = params.get("section") || null;
+  const rawStudyTabParam = params.get("tab");
+  const studyTabParam: StudyPaneTab =
+    rawStudyTabParam === "notes" || rawStudyTabParam === "srs" ? rawStudyTabParam : "read";
+  const wantsStudySplit = params.has("study_note");
+
+  useEffect(() => {
+    let cancelled = false;
+    const refreshPolicy = () => {
+      curriculumApi
+        .getCloudSourcePolicy()
+        .then((res) => {
+          if (!cancelled) setCloudSourcePolicy(res);
+        })
+        .catch(() => {});
+    };
+    refreshPolicy();
+    window.addEventListener("interview-context-changed", refreshPolicy);
+    return () => {
+      cancelled = true;
+      window.removeEventListener("interview-context-changed", refreshPolicy);
+    };
+  }, []);
   const [voiceCallOpen, setVoiceCallOpen] = useState<boolean>(false);
   const [voiceMockDuration, setVoiceMockDuration] = useState<number>(30);
   const [debriefOpen, setDebriefOpen] = useState(false);
@@ -1040,9 +1099,24 @@ function Conversation({
     !invalidId &&
     messages.length === 0 &&
     !report &&
+    !wantsStudySplit &&
     !visiblePanel &&
     !showMockIntro &&
     sessionTasks.length === 0;
+
+  useEffect(() => {
+    if (!isMinimalEmpty) return;
+    let cancelled = false;
+    curriculumApi
+      .listLessons()
+      .then((res) => {
+        if (!cancelled) setHeroCurriculum(res);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [isMinimalEmpty]);
 
   const lastReplyText = messages[messages.length - 1]?.content;
   useEffect(() => {
@@ -1336,7 +1410,19 @@ function Conversation({
       if (!sessionId) {
         rebindUnscopedTasks(id);
       }
-      navigate(chatUrl(id, openTutor ? undefined : report), { replace: true });
+      const base = chatUrl(id, openTutor ? undefined : report);
+      if (wantsStudySplit) {
+        const nextUrl = new URL(base, window.location.origin);
+        const sn = params.get("study_note");
+        const sec = params.get("section");
+        const tb = params.get("tab");
+        if (sn) nextUrl.searchParams.set("study_note", sn);
+        if (sec) nextUrl.searchParams.set("section", sec);
+        if (tb) nextUrl.searchParams.set("tab", tb);
+        navigate(nextUrl.pathname + nextUrl.search, { replace: true });
+      } else {
+        navigate(base, { replace: true });
+      }
     }
   }
 
@@ -1371,6 +1457,7 @@ function Conversation({
         reviewMode?: ExamReviewMode;
         rubricCriterion?: string | null;
       };
+      studyContext?: StudyContextPayload;
     } = {},
   ) {
     const effectiveModelId = requestModelId(details.modelId ?? selectedModel?.id);
@@ -1411,6 +1498,7 @@ function Conversation({
               : {}),
           }
         : {}),
+      ...(details.studyContext ? { study_context: details.studyContext } : {}),
       ...(details.mock
         ? {
             purpose: details.mock.purpose,
@@ -1463,6 +1551,7 @@ function Conversation({
         reviewMode?: ExamReviewMode;
         rubricCriterion?: string | null;
       };
+      studyContext?: StudyContextPayload;
     } = {},
   ) {
     if (!content.trim() || unavailable || generating) return false;
@@ -1811,6 +1900,7 @@ function Conversation({
     if (folderAuthorizing) return;
     if (
       (!input.trim() &&
+        !pendingStudyQuote &&
         pendingFiles.length === 0 &&
         contextAttachments.length === 0 &&
         !authorizedFolder &&
@@ -2030,17 +2120,49 @@ function Conversation({
       return;
     }
 
+    const outgoingStudyContext: StudyContextPayload | undefined = pendingStudyQuote
+      ? {
+          note_id: pendingStudyQuote.noteId,
+          active_section_id: pendingStudyQuote.sectionId ?? studySectionParam ?? null,
+          toc_outline: pendingStudyQuote.tocOutline,
+          selected_excerpt: pendingStudyQuote.quotedText,
+          code_ref: pendingStudyQuote.codeRef ?? null,
+          action: pendingStudyQuote.action,
+        }
+      : wantsStudySplit && loadedStudyNote
+        ? {
+            note_id: loadedStudyNote.id,
+            active_section_id: studySectionParam ?? loadedStudyNote.sections?.[0]?.section_id ?? null,
+            toc_outline: (loadedStudyNote.sections ?? []).slice(0, 24).map((s) => ({
+              id: s.section_id,
+              title: s.title,
+            })),
+          }
+        : undefined;
+
     const effectiveRaw =
       raw ||
-      (authorizedFolder
-        ? english
-          ? `Please inspect the authorized local folder "${authorizedFolder.folder_name}" (${authorizedFolder.file_count} files) and summarize its architecture.`
-          : `请先浏览我授权的本地文件夹「${authorizedFolder.folder_name}」（共 ${authorizedFolder.file_count} 个文件）并梳理核心结构。`
-        : contextAttachments.length > 0
+      (pendingStudyQuote
+        ? pendingStudyQuote.action === "explain_with_live_source"
           ? english
-            ? `Please review the attached context: ${contextAttachments.map((c) => c.label).join(", ")}`
-            : `请结合已挂载的上下文进行分析：${contextAttachments.map((c) => c.label).join("、")}`
-          : "");
+            ? "Please read my live local source code for this snippet and explain the exact mechanism."
+            : "请读取我本机对应最新源码，结合上下文逐行讲透这段机制与权衡。"
+          : pendingStudyQuote.action === "ask_diagram_node"
+            ? english
+              ? "Please explain this architecture diagram node, its invariants, and common interview follow-ups."
+              : "请结合架构图把这个节点的核心机制、上下游边界与面试高频追问讲透。"
+            : english
+              ? "Please explain this selected excerpt in depth with concrete engineering tradeoffs."
+              : "请把这段划选内容讲透，补齐工程权衡与面试官可能的追问。"
+        : authorizedFolder
+          ? english
+            ? `Please inspect the authorized local folder "${authorizedFolder.folder_name}" (${authorizedFolder.file_count} files) and summarize its architecture.`
+            : `请先浏览我授权的本地文件夹「${authorizedFolder.folder_name}」（共 ${authorizedFolder.file_count} 个文件）并梳理核心结构。`
+          : contextAttachments.length > 0
+            ? english
+              ? `Please review the attached context: ${contextAttachments.map((c) => c.label).join(", ")}`
+              : `请结合已挂载的上下文进行分析：${contextAttachments.map((c) => c.label).join("、")}`
+            : "");
     const parsed = parsePrompt(effectiveRaw, selectedRole);
     const isExplicitCoachReset = /^\/coach(?:\s|$)/i.test(effectiveRaw.trim());
     if (parsed.kind === "select") {
@@ -2104,9 +2226,11 @@ function Conversation({
               rubricCriterion: activeExamFocus?.rubricCriterion ?? null,
             }
           : undefined,
+        studyContext: outgoingStudyContext,
       })
     ) {
       setPalette(false);
+      setPendingStudyQuote(null);
       setPendingFolderPayload(null);
       setContextAttachments((prev) => prev.filter((c) => c.pinned));
       setUnpinnedHistory([]);
@@ -2358,6 +2482,104 @@ function Conversation({
   }
 
   const isSplitExamOpen = Boolean(activeReportId);
+  const isStudySplitOpen = wantsStudySplit && !isSplitExamOpen;
+
+  useEffect(() => {
+    if (isStudySplitOpen && inspectorOpen) {
+      setInspectorOpen(false);
+    }
+    window.dispatchEvent(new CustomEvent("cp-study-split-changed", { detail: { open: isStudySplitOpen } }));
+    return () => {
+      window.dispatchEvent(new CustomEvent("cp-study-split-changed", { detail: { open: false } }));
+    };
+  }, [isStudySplitOpen, inspectorOpen]);
+
+  const openStudyPane = useCallback(
+    (opts?: { noteId?: number | null; section?: string | null; tab?: StudyPaneTab; targetSessionId?: number | null }) => {
+      const targetTab = opts?.tab ?? "read";
+      const noteValue = opts?.noteId ? String(opts.noteId) : "open";
+      const nextSearch = new URLSearchParams();
+      nextSearch.set("study_note", noteValue);
+      nextSearch.set("tab", targetTab);
+      if (opts?.section) nextSearch.set("section", opts.section);
+      setInspectorOpen(false);
+      if (isMobileViewport) setMobileStudyTab("study");
+      if (opts?.targetSessionId && opts.targetSessionId !== sessionId) {
+        navigate(`/chat/${opts.targetSessionId}?${nextSearch.toString()}`);
+        return;
+      }
+      const merged = new URLSearchParams(params);
+      merged.delete("report");
+      merged.delete("focus");
+      merged.set("study_note", noteValue);
+      merged.set("tab", targetTab);
+      if (opts?.section) merged.set("section", opts.section);
+      else merged.delete("section");
+      setParams(merged, { replace: true });
+    },
+    [isMobileViewport, navigate, params, sessionId, setParams],
+  );
+
+  const closeStudyPane = useCallback(() => {
+    setPendingStudyQuote(null);
+    setLoadedStudyNote(null);
+    const next = new URLSearchParams(params);
+    next.delete("study_note");
+    next.delete("section");
+    next.delete("tab");
+    setParams(next, { replace: true });
+  }, [params, setParams]);
+
+  const toggleStudySplit = useCallback(() => {
+    if (isStudySplitOpen) {
+      closeStudyPane();
+    } else {
+      openStudyPane({ noteId: loadedStudyNote?.id ?? studyNoteParamId ?? null, tab: "read" });
+    }
+  }, [closeStudyPane, isStudySplitOpen, loadedStudyNote?.id, openStudyPane, studyNoteParamId]);
+
+  const handleSelectStudyLesson = useCallback(
+    (lesson: CurriculumLessonSummary) => {
+      setPendingStudyQuote(null);
+      if (lesson.last_study_session_id && lesson.last_study_session_id !== sessionId) {
+        navigate(`/chat/${lesson.last_study_session_id}?study_note=${lesson.id}&tab=read`);
+        return;
+      }
+      openStudyPane({ noteId: lesson.id, tab: "read" });
+    },
+    [navigate, openStudyPane, sessionId],
+  );
+
+  const handleStudyTabChange = useCallback(
+    (nextTab: StudyPaneTab) => {
+      const next = new URLSearchParams(params);
+      next.set("tab", nextTab);
+      setParams(next, { replace: true });
+    },
+    [params, setParams],
+  );
+
+  const handleStudySectionChange = useCallback(
+    (secId: string) => {
+      const next = new URLSearchParams(params);
+      next.set("section", secId);
+      setParams(next, { replace: true });
+    },
+    [params, setParams],
+  );
+
+  const handleAskFromStudyPane = useCallback(
+    (req: StudyPaneAskRequest) => {
+      setPendingStudyQuote(req);
+      if (isMobileViewport) setMobileStudyTab("chat");
+      window.requestAnimationFrame(() => composerTextareaRef.current?.focus?.());
+    },
+    [isMobileViewport],
+  );
+
+  const handleLoadedStudyNoteMeta = useCallback((detail: CurriculumNoteDetail) => {
+    setLoadedStudyNote(detail);
+  }, []);
 
   return (
     <section className="ia-chat" aria-label={t("interview.workspace")}>
@@ -2383,11 +2605,44 @@ function Conversation({
           </button>
         </div>
       )}
+      {isStudySplitOpen && (
+        <div className="cp-study-mobile-tabs" role="tablist" aria-label={label("精读视图切换", "Study view switcher")}>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mobileStudyTab === "chat"}
+            data-testid="mobile-study-tab-chat"
+            className={`cp-study-mobile-tab${mobileStudyTab === "chat" ? " is-active" : ""}`}
+            onClick={() => setMobileStudyTab("chat")}
+          >
+            {label("AI 精讲对话", "AI Tutor Chat")}
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mobileStudyTab === "study"}
+            data-testid="mobile-study-tab-reader"
+            className={`cp-study-mobile-tab${mobileStudyTab === "study" ? " is-active" : ""}`}
+            onClick={() => setMobileStudyTab("study")}
+          >
+            {label("教材精读", "Curriculum")}
+          </button>
+        </div>
+      )}
       <div
+        ref={workspaceSplitRef}
         className="ia-chat-workspace"
         data-inspector-open={inspectorOpen ? "true" : "false"}
         data-split-exam={isSplitExamOpen ? "true" : "false"}
+        data-split-study={isStudySplitOpen ? "true" : "false"}
+        data-dragging-split={draggingStudySplit ? "true" : undefined}
         data-mobile-split-tab={mobileSplitTab}
+        data-mobile-study-tab={mobileStudyTab}
+        style={
+          isStudySplitOpen
+            ? ({ "--ia-study-chat-w": `${(chatSplitRatio * 100).toFixed(2)}%` } as React.CSSProperties)
+            : undefined
+        }
       >
         {isSplitExamOpen && activeReportId && (
           <aside className="ia-chat-exam-split" data-testid="chat-split-exam-pane">
@@ -2460,6 +2715,8 @@ function Conversation({
                   english={english}
                   title={session?.title || t("interview.heading")}
                   firstPrompt={messages.find(message => message.role === "user")?.content}
+                  studyOpen={isStudySplitOpen}
+                  onStudy={toggleStudySplit}
                   onIntake={() => {
                     const intakeResolved = resolveSkillAlias("profile", availableSkills);
                     const sk = intakeResolved.skill ?? getBuiltinSkill("grill", availableSkills);
@@ -3608,6 +3865,34 @@ function Conversation({
             </div>
           </div>
 
+          {pendingStudyQuote ? (
+            <div className="cp-study-quote-chip" data-testid="study-composer-quote-chip">
+              <div className="cp-study-quote-chip-main">
+                <span className="cp-study-quote-chip-tag">
+                  {pendingStudyQuote.action === "explain_with_live_source"
+                    ? label("本机源码联动", "Live Source")
+                    : pendingStudyQuote.action === "ask_diagram_node"
+                      ? label("架构图节点", "Diagram Node")
+                      : label("教材摘录", "Excerpt")}
+                </span>
+                <span className="cp-study-quote-chip-text" title={pendingStudyQuote.quotedText}>
+                  {pendingStudyQuote.codeRef?.path
+                    ? `${pendingStudyQuote.codeRef.path}${pendingStudyQuote.codeRef.symbol ? ` · ${pendingStudyQuote.codeRef.symbol}` : ""} — `
+                    : ""}
+                  {pendingStudyQuote.quotedText}
+                </span>
+              </div>
+              <button
+                type="button"
+                className="cp-study-quote-chip-clear"
+                data-testid="study-composer-quote-clear"
+                aria-label={label("移除摘录引用", "Remove excerpt")}
+                onClick={() => setPendingStudyQuote(null)}
+              >
+                <KitIcon name="close" size={14} />
+              </button>
+            </div>
+          ) : null}
           {session?.active_mode === "voice_mock" ? (
             <button className="cp-voice-pod-launch-btn" type="button" onClick={openVoicePractice}>
               {label("继续口述练习 · 可打字回答", "Resume practice · voice or text")}
@@ -3715,70 +4000,154 @@ function Conversation({
             showPaperSwallow={isMinimalEmpty}
             textareaRef={composerTextareaRef}
           />}
-          {isMinimalEmpty && !isMobileViewport && (() => {
-            const grillSkill =
-              availableSkills.find((sk) => sk.id === "grill") ??
-              FEATURED_EMPTY_SKILLS.find((sk) => sk.id === "grill");
-            const examSkill =
-              availableSkills.find((sk) => sk.id === "exam") ??
-              FEATURED_EMPTY_SKILLS.find((sk) => sk.id === "exam");
-            return (
-              <div
-                className="ib-v32-empty-pills ib-v32-below-composer-pills"
-                data-testid="empty-hero-core-skills"
-              >
-                {grillSkill && (
-                  <button
-                    type="button"
-                    className="ib-v32-quick-pill"
-                    data-testid="hero-skill-grill"
-                    onClick={() => handleSelectSkill(grillSkill)}
+          {isMinimalEmpty && (
+            <div className="cp-hero-below-stack">
+              {heroCurriculum && Array.isArray(heroCurriculum.items) && heroCurriculum.items.length > 0 && (() => {
+                const validLessons = heroCurriculum.items.filter(
+                  (item) => item && typeof item.id === "number" && typeof item.title === "string" && item.title.trim().length > 0,
+                );
+                if (validLessons.length === 0) return null;
+                const nextLesson =
+                  validLessons.find((item) => item.mastery_status === "IN_PROGRESS") ??
+                  validLessons[0];
+                const cleanTitle = nextLesson.title.trim();
+                const hasPrefix = /^(?:第\s*\d+\s*讲|Lesson\s*\d+|L\d+)/i.test(cleanTitle);
+                const displayTitle =
+                  !hasPrefix && nextLesson.order_no != null
+                    ? `第 ${nextLesson.order_no} 讲 · ${cleanTitle}`
+                    : cleanTitle;
+                const basePath = nextLesson.last_study_session_id
+                  ? `/chat/${nextLesson.last_study_session_id}`
+                  : "/chat";
+                const readHref = `${basePath}?study_note=${nextLesson.id}&tab=read`;
+                const srsHref = `${basePath}?study_note=${nextLesson.id}&tab=srs`;
+                return (
+                  <div className="cp-hero-study-capsule" data-testid="hero-study-capsule">
+                    <Link
+                      to={readHref}
+                      className="cp-hero-study-main"
+                      data-testid="hero-continue-study-btn"
+                    >
+                      <KitIcon name="book" size={15} />
+                      <span>
+                        {label(`继续精读：${displayTitle}`, `Continue Study: ${nextLesson.title}`)}
+                      </span>
+                    </Link>
+                    {heroCurriculum.total_due_cards > 0 ? (
+                      <Link
+                        to={srsHref}
+                        className="cp-hero-study-srs-btn cp-tabular"
+                        data-testid="hero-due-srs-btn"
+                      >
+                        {label(
+                          `今日到期抽查 · ${heroCurriculum.total_due_cards} 张`,
+                          `Due SRS · ${heroCurriculum.total_due_cards}`,
+                        )}
+                      </Link>
+                    ) : null}
+                  </div>
+                );
+              })()}
+              {!isMobileViewport && (() => {
+                const grillSkill =
+                  availableSkills.find((sk) => sk.id === "grill") ??
+                  FEATURED_EMPTY_SKILLS.find((sk) => sk.id === "grill");
+                const examSkill =
+                  availableSkills.find((sk) => sk.id === "exam") ??
+                  FEATURED_EMPTY_SKILLS.find((sk) => sk.id === "exam");
+                return (
+                  <div
+                    className="ib-v32-empty-pills ib-v32-below-composer-pills"
+                    data-testid="empty-hero-core-skills"
                   >
-                    <span>{label("项目追问", "Project Grill")}</span>
-                  </button>
-                )}
-                <button
-                  type="button"
-                  className="ib-v32-quick-pill"
-                  data-testid="hero-voice-call-pod-btn"
-                  style={{
-                    background: "var(--bg-surface)",
-                    color: "var(--text-primary)",
-                    border: "1px solid var(--border-hairline)",
-                  }}
-                  onClick={openVoicePractice}
-                >
-                  <span>{label("全屏语音面", "Voice Mock")}</span>
-                </button>
-                {examSkill && (
-                  <button
-                    type="button"
-                    className="ib-v32-quick-pill"
-                    data-testid="hero-skill-exam"
-                    onClick={() => handleSelectSkill(examSkill)}
-                  >
-                    <span>{label("实时出卷", "Live Exam")}</span>
-                  </button>
-                )}
-                <button
-                  type="button"
-                  className="ib-v32-quick-pill"
-                  data-testid="hero-debrief-panel-btn"
-                  aria-haspopup="dialog"
-                  ref={debriefTrigger}
-                  style={{
-                    background: "var(--bg-surface)",
-                    color: "var(--text-primary)",
-                    border: "1px solid var(--border-hairline)",
-                  }}
-                  onClick={() => setDebriefOpen(true)}
-                >
-                  <span>{label("考后口述复盘", "Debrief")}</span>
-                </button>
-              </div>
-            );
-          })()}
+                    {grillSkill && (
+                      <button
+                        type="button"
+                        className="ib-v32-quick-pill"
+                        data-testid="hero-skill-grill"
+                        onClick={() => handleSelectSkill(grillSkill)}
+                      >
+                        <span>{label("项目追问", "Project Grill")}</span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className="ib-v32-quick-pill"
+                      data-testid="hero-voice-call-pod-btn"
+                      style={{
+                        background: "var(--bg-surface)",
+                        color: "var(--text-primary)",
+                        border: "1px solid var(--border-hairline)",
+                      }}
+                      onClick={openVoicePractice}
+                    >
+                      <span>{label("全屏语音面", "Voice Mock")}</span>
+                    </button>
+                    {examSkill && (
+                      <button
+                        type="button"
+                        className="ib-v32-quick-pill"
+                        data-testid="hero-skill-exam"
+                        onClick={() => handleSelectSkill(examSkill)}
+                      >
+                        <span>{label("实时出卷", "Live Exam")}</span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className="ib-v32-quick-pill"
+                      data-testid="hero-debrief-panel-btn"
+                      aria-haspopup="dialog"
+                      ref={debriefTrigger}
+                      style={{
+                        background: "var(--bg-surface)",
+                        color: "var(--text-primary)",
+                        border: "1px solid var(--border-hairline)",
+                      }}
+                      onClick={() => setDebriefOpen(true)}
+                    >
+                      <span>{label("考后口述复盘", "Debrief")}</span>
+                    </button>
+                  </div>
+                );
+              })()}
+            </div>
+          )}
         </div>
+
+        {isStudySplitOpen && (
+          <>
+            <SplitResizeHandle
+              containerRef={workspaceSplitRef}
+              ratio={chatSplitRatio}
+              onRatioChange={setChatSplitRatio}
+              onDraggingChange={setDraggingStudySplit}
+              english={english}
+            />
+            <StudySplitPane
+              noteId={studyNoteParamId}
+              sectionId={studySectionParam}
+              tab={studyTabParam}
+              onTabChange={handleStudyTabChange}
+              onSelectLesson={handleSelectStudyLesson}
+              onActiveSectionChange={handleStudySectionChange}
+              onStartFreshSession={() => {
+                const targetNoteId = loadedStudyNote?.id ?? studyNoteParamId;
+                const q = new URLSearchParams();
+                q.set("study_note", targetNoteId ? String(targetNoteId) : "open");
+                q.set("tab", studyTabParam);
+                navigate(`/chat?${q.toString()}`);
+              }}
+              onClose={closeStudyPane}
+              onAsk={handleAskFromStudyPane}
+              repoScanAllowed={repoScanAllowed}
+              liveDeviceOnline={liveDeviceOnline}
+              cloudSourceAllowed={cloudSourceAllowed}
+              english={english}
+              onLoadedNoteMeta={handleLoadedStudyNoteMeta}
+            />
+          </>
+        )}
 
         <ContextInspector
           open={inspectorOpen}

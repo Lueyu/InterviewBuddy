@@ -90,6 +90,7 @@ class RuntimeCapabilities:
     has_ephemeral_code_upload: bool = False
     bound_project_id: int | None = None
     settings_values: Mapping[str, Any] = field(default_factory=dict)
+    cloud_source_transfer_enabled: bool = False
 
 
 @dataclass(frozen=True)

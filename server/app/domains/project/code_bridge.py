@@ -8,6 +8,7 @@ from typing import Any
 from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.domains.config_control.cloud_source_policy import workspace_allows_source_transfer
 from app.domains.devices.ws_hub import get_edge_ws_hub
 from app.domains.project.sources import extract_generic_skeleton as _extract_generic_skeleton
 from app.domains.project.sources import extract_python_skeleton as _extract_python_skeleton
@@ -32,7 +33,15 @@ def _can_use_session_folder(ctx: Any) -> bool:
 
 
 def _source_transfer_denied(empty_key: str) -> dict[str, Any]:
-    return {"ok": False, "status": "error", "error_code": "SOURCE_ANALYSIS_LOCAL_ONLY", "message": "云端仅使用已授权的脱敏证据卡，不读取源码正文、骨架或搜索片段。请在自托管本地会话使用源码能力。", empty_key: []}
+    return {
+        "ok": False,
+        "status": "error",
+        "error_code": "SOURCE_ANALYSIS_LOCAL_ONLY",
+        "message": "云端默认不读取源码原文。如需开启本机源码联动，请前往「设置 → 设备与隐私」打开授权开关，并在本机 CLI 对目标目录执行 `--scope source` 授权。",
+        "suggestions": ["前往 /settings?tab=devices 开启云端源码联动授权", "本机终端执行 interviewbuddy policy grant-repository <repo> --scope source --yes"],
+        "ui_navigate": "/settings?tab=devices",
+        empty_key: [],
+    }
 
 
 def _number_device_slice(item: Any) -> Any:
@@ -149,9 +158,10 @@ async def _dispatch_via_device_wss(
     empty_key: str,
 ) -> dict[str, Any]:
     del fallback_error_code
-    if not get_profile_defaults().can_transfer_source:
-        return _source_transfer_denied(empty_key)
     ws_id = int(ctx.workspace_id)
+    allow_opt_in = await workspace_allows_source_transfer(session, ws_id)
+    if not allow_opt_in:
+        return _source_transfer_denied(empty_key)
     acct_id = getattr(ctx, "account_id", None)
     resolved_repo = _resolve_repo_alias(repo, proj)
     hub = get_edge_ws_hub()
@@ -192,6 +202,7 @@ async def _dispatch_via_device_wss(
                 "max_depth": int(params.get("max_depth") or 3),
                 "limit": int(params.get("limit") or 200),
             },
+            allow_cloud_source_opt_in=allow_opt_in,
         )
         if not rpc_res.get("ok"):
             return {**rpc_res, empty_key: []}
@@ -218,6 +229,7 @@ async def _dispatch_via_device_wss(
             workspace_id=ws_id,
             method="read_skeletons",
             params={**repo_param, "paths": list(params.get("paths") or ())},
+            allow_cloud_source_opt_in=allow_opt_in,
         )
         if not rpc_res.get("ok"):
             return {**rpc_res, empty_key: []}
@@ -233,23 +245,32 @@ async def _dispatch_via_device_wss(
 
     if op_name == "read_slices":
         slices_in = list(params.get("slices") or ())[:12]
+        if any(isinstance(sl, Mapping) and str(sl.get("symbol") or "").strip() for sl in slices_in):
+            out_slices: list[dict[str, Any]] = []
+            for sl in slices_in[:10]:
+                sl_params: dict[str, Any] = {**repo_param, "path": sl.get("path"), "start_line": sl.get("start_line", 1), "end_line": sl.get("end_line", 80)}
+                sym = str(sl.get("symbol") or "").strip()
+                if sym:
+                    sl_params["symbol"] = sym
+                sl_res = await hub.dispatch_rpc(workspace_id=ws_id, method="read_symbol_slice", params=sl_params, allow_cloud_source_opt_in=allow_opt_in)
+                if not sl_res.get("ok"):
+                    return {**sl_res, empty_key: []}
+                out_slices.append(_number_device_slice(sl_res.get("result") or {}))
+            return {"ok": True, "transport": "wss", **base_extra, "slices": out_slices}
         rpc_res = await hub.dispatch_rpc(
             workspace_id=ws_id,
             method="read_slices",
             params={**repo_param, "slices": slices_in},
+            allow_cloud_source_opt_in=allow_opt_in,
         )
         if not rpc_res.get("ok") and rpc_res.get("error_code") == "DAEMON_UPGRADE_REQUIRED":
-            out_slices: list[dict[str, Any]] = []
+            out_slices = []
             for sl in slices_in[:10]:
                 sl_res = await hub.dispatch_rpc(
                     workspace_id=ws_id,
                     method="read_symbol_slice",
-                    params={
-                        **repo_param,
-                        "path": sl.get("path"),
-                        "start_line": sl.get("start_line", 1),
-                        "end_line": sl.get("end_line", 80),
-                    },
+                    params={**repo_param, "path": sl.get("path"), "start_line": sl.get("start_line", 1), "end_line": sl.get("end_line", 80)},
+                    allow_cloud_source_opt_in=allow_opt_in,
                 )
                 if not sl_res.get("ok"):
                     return {**sl_res, empty_key: []}
@@ -274,11 +295,11 @@ async def _dispatch_via_device_wss(
         "path_prefix": str(params.get("path_prefix") or ""),
         "limit": int(params.get("limit") or 30),
     }
-    rpc_res = await hub.dispatch_rpc(workspace_id=ws_id, method="search_text", params=search_params)
+    rpc_res = await hub.dispatch_rpc(workspace_id=ws_id, method="search_text", params=search_params, allow_cloud_source_opt_in=allow_opt_in)
     if not rpc_res.get("ok") and rpc_res.get("error_code") == "DAEMON_UPGRADE_REQUIRED":
         if not query_text:
             return {**rpc_res, empty_key: []}
-        rpc_res = await hub.dispatch_rpc(workspace_id=ws_id, method="fast_search", params=search_params)
+        rpc_res = await hub.dispatch_rpc(workspace_id=ws_id, method="fast_search", params=search_params, allow_cloud_source_opt_in=allow_opt_in)
     if not rpc_res.get("ok"):
         return {**rpc_res, empty_key: []}
     res_body = rpc_res.get("result") or {}
@@ -312,7 +333,7 @@ class ProjectCodeSourceBridge:
         ws_id = int(ctx.workspace_id)
         sid = getattr(ctx, "session_id", None)
         cap = max(1, min(limit, 500))
-        if not get_profile_defaults().can_transfer_source:
+        if not await workspace_allows_source_transfer(session, ws_id):
             tree = (proj.meta or {}).get("file_tree_sample", []) if proj is not None else []
             paths = [p for p in tree if isinstance(p, str) and _allowed_path(p) and (not prefix or p.startswith(prefix))]
             if paths:
@@ -362,7 +383,7 @@ class ProjectCodeSourceBridge:
         repo: str | None = None,
         paths: Sequence[str] = (),
     ) -> dict[str, Any]:
-        if not get_profile_defaults().can_transfer_source:
+        if not await workspace_allows_source_transfer(session, int(ctx.workspace_id)):
             return _source_transfer_denied("skeletons")
         clean_paths = [_norm_safe_path(p) for p in paths][:20]
         proj, analysis = await _resolve_project_and_analysis(session, ctx, repo=repo)
@@ -392,23 +413,28 @@ class ProjectCodeSourceBridge:
         repo: str | None = None,
         slices: Sequence[Mapping[str, Any]] = (),
     ) -> dict[str, Any]:
-        if not get_profile_defaults().can_transfer_source:
+        if not await workspace_allows_source_transfer(session, int(ctx.workspace_id)):
             return _source_transfer_denied("slices")
-        validated: list[tuple[str, int, int]] = []
+        validated: list[tuple[str, int, int, str | None]] = []
         for sl in slices[:12]:
             p = _norm_safe_path(str(sl.get("path") or ""))
             s_ln = max(1, int(sl.get("start_line") or 1))
             e_ln = max(s_ln, int(sl.get("end_line") or (s_ln + 79)))
             if e_ln - s_ln + 1 > 150:
                 raise ValueError("单次代码片段读取上限为 150 行。")
-            validated.append((p, s_ln, e_ln))
+            sym = str(sl.get("symbol") or "").strip() or None
+            validated.append((p, s_ln, e_ln, sym))
         proj, analysis = await _resolve_project_and_analysis(session, ctx, repo=repo)
         ws_id = int(ctx.workspace_id)
         sid = getattr(ctx, "session_id", None)
+        slice_payloads = [
+            {"path": p, "start_line": s, "end_line": e, **({"symbol": sym} if sym else {})}
+            for p, s, e, sym in validated
+        ]
         if proj is None:
             if _can_use_session_folder(ctx) and not (repo and get_edge_ws_hub().has_live_connection(ws_id)):
                 out = []
-                for p, s, e in validated:
+                for p, s, e, _sym in validated:
                     item = read_authorized_folder_lines(ws_id, sid, path=p, start_line=s, end_line=e)
                     if item.get("ok") is not True:
                         return item
@@ -416,18 +442,18 @@ class ProjectCodeSourceBridge:
                 return {"ok": True, "slices": out}
             return await _dispatch_via_device_wss(
                 session, ctx, repo=repo, proj=None,
-                params={"op": "read_slices", "slices": [{"path": p, "start_line": s, "end_line": e} for p, s, e in validated]},
+                params={"op": "read_slices", "slices": slice_payloads},
                 fallback_error_code="project_not_bound", empty_key="slices",
             )
-        if analysis is None:
+        if analysis is None or any(sym for _, _, _, sym in validated) and get_edge_ws_hub().has_live_connection(ws_id):
             return await _dispatch_via_device_wss(
                 session, ctx, repo=repo, proj=proj,
-                params={"op": "read_slices", "slices": [{"path": p, "start_line": s, "end_line": e} for p, s, e in validated]},
+                params={"op": "read_slices", "slices": slice_payloads},
                 fallback_error_code="snapshot_unavailable", empty_key="slices",
             )
         fmap = await asyncio.to_thread(_load_snapshot_lines_map, analysis, proj)
         out_slices: list[dict[str, Any]] = []
-        for p, s_ln, e_ln in validated:
+        for p, s_ln, e_ln, _sym in validated:
             hit = fmap.get(p)
             if hit is None:
                 out_slices.append({"path": p, "found": False, "content": ""})
@@ -452,7 +478,7 @@ class ProjectCodeSourceBridge:
         path_prefix: str = "",
         limit: int = 30,
     ) -> dict[str, Any]:
-        if not get_profile_defaults().can_transfer_source:
+        if not await workspace_allows_source_transfer(session, int(ctx.workspace_id)):
             return _source_transfer_denied("matches")
         q = (query or "").strip()
         if not q:

@@ -403,6 +403,29 @@ async def accept_turn_short_tx(
     if exam_review_binding:
         coach["exam_review"] = exam_review_binding
 
+    if body.study_context is not None:
+        from app.models.study_notes import StudyNote
+
+        sc = body.study_context
+        note_row = await session.scalar(
+            select(StudyNote).where(StudyNote.id == int(sc.note_id), StudyNote.workspace_id == ws.id)
+        )
+        if note_row is not None:
+            note_row.last_study_session_id = row.id
+            if note_row.mastery_status == "UNSTARTED":
+                note_row.mastery_status = "IN_PROGRESS"
+            coach["study_context"] = {
+                "note_id": note_row.id,
+                "note_title": note_row.title,
+                "topic_id": note_row.topic_id,
+                "source_repo": note_row.source_repo,
+                "active_section_id": sc.active_section_id,
+                "toc_outline": [{"id": t.id, "title": t.title} for t in sc.toc_outline[:24]],
+                "selected_excerpt": sc.selected_excerpt,
+                "code_ref": sc.code_ref.model_dump(exclude_none=True) if sc.code_ref is not None else None,
+                "action": sc.action,
+            }
+
     clean_body_model_id = (body.model_id or "").strip() or None
     effective_model_id = clean_body_model_id or str((row.context or {}).get("active_model_id") or "").strip() or None
     if effective_model_id:

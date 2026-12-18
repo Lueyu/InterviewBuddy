@@ -33,10 +33,39 @@ export interface AnalogyCardBlock extends BaseTeachingBlock {
   tags?: string[];
 }
 
+export type DiagramNodeRole =
+  | "service"
+  | "db"
+  | "cache"
+  | "llm"
+  | "queue"
+  | "decision"
+  | "client"
+  | "store";
+
+export interface DiagramCodeRef {
+  repo?: string;
+  path: string;
+  symbol?: string;
+  start_line?: number;
+  end_line?: number;
+}
+
 export interface DiagramNodeDetail {
   label: string;
   detail?: string;
+  subtitle?: string;
+  metric?: string;
+  role?: DiagramNodeRole;
   tone?: VisualTone;
+  code_ref?: DiagramCodeRef;
+}
+
+export interface DiagramCluster {
+  id: string;
+  label: string;
+  node_indices: number[];
+  tone?: PaletteTone;
 }
 
 export interface DiagramLayerItem {
@@ -50,8 +79,10 @@ export interface DiagramBlock extends BaseTeachingBlock {
   type: "diagram";
   kind: "layered_architecture" | "architecture" | "flow" | "state" | "sequence" | "decision_tree";
   basis: "teaching" | "project" | "proposal" | string;
+  direction?: "LR" | "TB";
   nodes: string[];
   node_details?: DiagramNodeDetail[];
+  clusters?: DiagramCluster[];
   layers?: DiagramLayerItem[];
   edges: [number, number, string][];
   sources: number[];

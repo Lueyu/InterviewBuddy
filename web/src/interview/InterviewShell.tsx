@@ -336,7 +336,25 @@ function InterviewShellInner() {
   const [promptInspectorOpen, setPromptInspectorOpen] = useState(false);
   const isMobile = useIsMobile();
   const narrow = useMediaQuery("(max-width: 980px)");
-  const railCollapsed = railPreference ?? (narrow && !isMobile);
+  const location = useLocation();
+  const urlSearch = new URLSearchParams(location.search);
+  const urlHasStudySplit =
+    location.pathname.startsWith("/chat") &&
+    urlSearch.has("study_note") &&
+    !urlSearch.has("report");
+  const [studySplitActive, setStudySplitActive] = useState(false);
+  useEffect(() => {
+    const onStudySplit = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ open?: boolean }>).detail;
+      setStudySplitActive(Boolean(detail?.open));
+    };
+    window.addEventListener("cp-study-split-changed", onStudySplit);
+    return () => window.removeEventListener("cp-study-split-changed", onStudySplit);
+  }, []);
+  const railCollapsed =
+    (studySplitActive || urlHasStudySplit) && !isMobile
+      ? true
+      : (railPreference ?? (narrow && !isMobile));
   useMobileKeyboardOpen(isMobile);
 
   const mobileMenuBtnRef = useRef<HTMLButtonElement>(null);
@@ -352,7 +370,6 @@ function InterviewShellInner() {
   const wsOpenRef = useRef(wsOpen);
   wsOpenRef.current = wsOpen;
 
-  const location = useLocation();
   const navigate = useNavigate();
   const english = useLocale() === "en";
   const label = (zh: string, en: string) => (english ? en : zh);

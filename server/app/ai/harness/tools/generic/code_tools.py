@@ -28,6 +28,7 @@ class CodeSliceSpec(BaseModel):
     path: str = Field(min_length=1, max_length=320)
     start_line: int = Field(default=1, ge=1, le=50_000)
     end_line: int = Field(default=80, ge=1, le=50_150)
+    symbol: str | None = Field(default=None, min_length=1, max_length=160)
 
     @model_validator(mode="after")
     def _validate_window(self) -> CodeSliceSpec:

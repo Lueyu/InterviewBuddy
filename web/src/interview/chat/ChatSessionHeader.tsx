@@ -10,6 +10,8 @@ type Props = {
   english: boolean;
   title: string;
   firstPrompt?: string;
+  studyOpen?: boolean;
+  onStudy?: () => void;
   onIntake: () => void;
   onPodcast: () => void;
   onDebrief: () => void;
@@ -18,7 +20,7 @@ type Props = {
 };
 
 export function ChatSessionHeader({
-  mobile, english, title, firstPrompt, onIntake, onPodcast, onDebrief, debriefTrigger, onVoice,
+  mobile, english, title, firstPrompt, studyOpen, onStudy, onIntake, onPodcast, onDebrief, debriefTrigger, onVoice,
 }: Props) {
   const copy = (zh: string, en: string) => english ? en : zh;
   const repeated = !!firstPrompt && title === titleForPrompt(firstPrompt);
@@ -31,21 +33,33 @@ export function ChatSessionHeader({
       >
         <button type="button" className="ib-v5-skill-pill" data-testid="feynman-pill-cold-start" onClick={onIntake}>
           {!mobile && <Icon name="user" size={14} />}
-          <span>{copy("项目建档", mobile ? "Intake" : "Profile Intake")}</span>
+          <span>{copy("建档", "Intake")}</span>
         </button>
         <button type="button" className="ib-v5-skill-pill" data-testid="feynman-pill-podcast" onClick={onPodcast}>
           {!mobile && <Icon name="headphones" size={14} />}
-          <span>{mobile ? copy("通勤播客", "Podcast") : copy("合成通勤播客", "Commute Podcast")}</span>
+          <span>{copy("播客", "Podcast")}</span>
         </button>
         <button type="button" data-testid="open-debrief-panel-btn"
           ref={debriefTrigger} aria-haspopup="dialog" onClick={onDebrief}>
           {!mobile && <Icon name="history" size={14} />}
-          <span>{copy("面后复盘", "Debrief")}</span>
+          <span>{copy("复盘", "Debrief")}</span>
         </button>
         <button type="button" data-testid="open-voice-call-pod-btn" onClick={onVoice}>
           {!mobile && <Icon name="audio" size={14} />}
-          <span>{mobile ? copy("语音模考", "Voice") : copy("语音模拟面", "Voice Mock")}</span>
+          <span>{copy("语音面", "Voice")}</span>
         </button>
+        {onStudy && (
+          <button
+            type="button"
+            className={`ib-v5-skill-pill${studyOpen ? " is-active" : ""}`}
+            data-testid="header-study-pane-btn"
+            aria-pressed={Boolean(studyOpen)}
+            onClick={onStudy}
+          >
+            {!mobile && <Icon name="book" size={14} />}
+            <span>{copy("精读", "Study")}</span>
+          </button>
+        )}
       </div>
     </header>
   );

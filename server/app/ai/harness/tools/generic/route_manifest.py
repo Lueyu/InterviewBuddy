@@ -35,6 +35,8 @@ ALLOWED_SETTINGS_FOCUS: tuple[str, ...] = ("llm", "asr", "tts", "voice")
 
 ALLOWED_SETTINGS_QUERY_KEYS: tuple[str, ...] = ("tab", "focus", "voice", "testLlm")
 
+ALLOWED_CHAT_STUDY_TABS: tuple[str, ...] = ("read", "notes", "srs")
+
 GUARDED_ROUTES: tuple[str, ...] = (
     "/dev/telemetry",
     "/settings?tab=diagnostics",

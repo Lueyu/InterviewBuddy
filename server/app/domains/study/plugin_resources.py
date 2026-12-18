@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.ai.rag.knowledge_indexer import delete_knowledge_document_index
 from app.domains.config_control.benchmark_targets import inspect_benchmark_state
 from app.domains.study import note_store
+from app.domains.study.curriculum.sections import slice_section_by_id
 from app.models import (
     Exam,
     KnowledgeDocument,
@@ -102,12 +103,22 @@ class CompetencyItemModel(BaseModel):
 
 
 async def list_notes_res(session: AsyncSession, ctx: Any, filters: dict[str, Any] | None = None, **_kw: Any) -> list[dict[str, Any]]:
-    q = str((filters or {}).get("query") or (filters or {}).get("q") or "")
-    res = await note_store.list_notes(session, _ctx_ws(ctx), q=q)
+    f = filters or {}
+    q = str(f.get("query") or f.get("q") or "")
+    raw_kind = str(f.get("kind") or "").strip().lower()
+    kind_arg = "curriculum" if raw_kind in ("curriculum", "curriculum_chapter", "lesson") else (
+        "session_note" if raw_kind == "session_note" else None
+    )
+    res = await note_store.list_notes(session, _ctx_ws(ctx), q=q, kind=kind_arg)
     return [
         {
             "id": it["id"],
             "title": it["title"],
+            "kind": it.get("kind", "session_note"),
+            "external_key": it.get("external_key"),
+            "topic_id": it.get("topic_id"),
+            "order_no": it.get("order_no"),
+            "mastery_status": it.get("mastery_status"),
             "version_id": it["version_id"],
             "session_ids": it["session_ids"],
             "updated_at": it["updated_at"].isoformat() if it.get("updated_at") else None,
@@ -117,19 +128,65 @@ async def list_notes_res(session: AsyncSession, ctx: Any, filters: dict[str, Any
 
 
 async def get_note_res(session: AsyncSession, ctx: Any, resource_id: Any) -> dict[str, Any] | None:
+    raw_id = str(resource_id or "").strip()
+    section_id: str | None = None
+    if "#" in raw_id:
+        id_part, sec_part = raw_id.split("#", 1)
+        raw_id = id_part.strip()
+        section_id = sec_part.strip() or None
     try:
-        nid = int(resource_id)
+        nid = int(raw_id)
     except (TypeError, ValueError):
         return None
     try:
         data = await note_store.get_note(session, _ctx_ws(ctx), nid)
     except Exception:
         return None
+    body = str(data.get("body") or "")
+    sections = data.get("sections") or []
+    if section_id:
+        sliced = slice_section_by_id(body, section_id)
+        if sliced is None:
+            return {
+                "id": data["id"],
+                "title": data["title"],
+                "kind": data.get("kind", "session_note"),
+                "section_not_found": section_id,
+                "sections": [{"section_id": s["section_id"], "title": s["title"]} for s in sections[:24]],
+            }
+        return {
+            "id": data["id"],
+            "title": data["title"],
+            "kind": data.get("kind", "session_note"),
+            "version_id": data["version_id"],
+            "section_id": sliced["section_id"],
+            "section_title": sliced["title"],
+            "body": sliced["body"],
+            "prev_section_id": sliced["prev_section_id"],
+            "next_section_id": sliced["next_section_id"],
+            "toc": sliced["toc"],
+        }
+    if len(body) > 3000 and sections:
+        return {
+            "id": data["id"],
+            "title": data["title"],
+            "kind": data.get("kind", "session_note"),
+            "version_id": data["version_id"],
+            "source_repo": data.get("source_repo"),
+            "truncated": True,
+            "sections": [{"section_id": s["section_id"], "title": s["title"], "char_count": s["char_count"]} for s in sections[:24]],
+            "excerpt_head": body[:2400],
+            "hint": f"正文较长，请按 id='{data['id']}#<section_id>' 按需读取目标小节。",
+            "updated_at": data["updated_at"].isoformat() if data.get("updated_at") else None,
+        }
     return {
         "id": data["id"],
         "title": data["title"],
+        "kind": data.get("kind", "session_note"),
         "version_id": data["version_id"],
-        "body": data["body"],
+        "source_repo": data.get("source_repo"),
+        "body": body,
+        "sections": [{"section_id": s["section_id"], "title": s["title"]} for s in sections[:24]],
         "updated_at": data["updated_at"].isoformat() if data.get("updated_at") else None,
     }
 
