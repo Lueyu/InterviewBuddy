@@ -1,8 +1,8 @@
 """Tests for GET /api/v1/library/summary aggregated endpoint and workspace isolation."""
 from __future__ import annotations
 
-from datetime import datetime, timezone
 import secrets
+from datetime import datetime, timezone
 from uuid import uuid4
 
 import httpx
@@ -277,7 +277,9 @@ def test_library_summary_memory_tier_and_durability_rules():
 async def test_library_summary_endpoint_unit_payload_shape(monkeypatch):
     """Verify get_library_summary aggregates counts, titles, podcasts, and private headers cleanly."""
     from types import SimpleNamespace
+
     from fastapi import Response
+
     from app.api.v1 import library as lib_mod
 
     class _FakeResult:
@@ -322,6 +324,16 @@ async def test_library_summary_endpoint_unit_payload_shape(monkeypatch):
 
         async def scalars(self, _stmt):
             return self._scalars_calls.pop(0)
+
+        def begin_nested(self):
+            class _Savepoint:
+                async def __aenter__(self):
+                    return self
+
+                async def __aexit__(self, _exc_type, _exc, _tb):
+                    return False
+
+            return _Savepoint()
 
     fake_episodes = [
         {"id": 1, "title": "Ep 1", "status": "ready", "duration_seconds": 120, "position_seconds": 20},

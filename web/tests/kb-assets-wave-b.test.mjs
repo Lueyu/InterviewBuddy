@@ -589,3 +589,115 @@ test("Wave B v3: Library sub-routes mount LibraryPillarBar with accurate active 
   );
   await act(async () => view.unmount());
 });
+
+test("Wave B v3 regression: /library/notes (initialTab=extract) switches extract -> wrong -> bank cleanly and resets skill filter on status toggle", async (t) => {
+  setupEnv(t);
+  const requested = [];
+  t.mock.method(api, "get", async (reqPath) => {
+    requested.push(reqPath);
+    if (reqPath.startsWith("/bank?scope=wrong")) {
+      const isResolved = reqPath.includes("wrong_status=resolved");
+      return {
+        total: 1,
+        wrong_counts: { unresolved: 1, resolved: 1, all: 2 },
+        items: isResolved
+          ? [
+              {
+                id: 401,
+                short_code: "WB-401",
+                title: "已攻克的上下文压缩题",
+                qtype: "open",
+                topic: "ctx",
+                skill: null,
+                skill_key: null,
+                difficulty: 3,
+                mistake: {
+                  verdict: "WRONG",
+                  resolution_status: "resolved",
+                  gap_summary: "已补齐分层摘要策略。",
+                  exam_id: 31,
+                  exam_kind: "bank_exam",
+                  attempted_at: "2026-12-18T08:00:00Z",
+                  wrong_attempts: 1,
+                },
+              },
+            ]
+          : [
+              {
+                id: 402,
+                short_code: "WB-402",
+                title: "未攻克的 Agent 编排题",
+                qtype: "open",
+                topic: "harness",
+                skill: null,
+                skill_key: null,
+                difficulty: 4,
+                mistake: {
+                  verdict: "WRONG",
+                  resolution_status: "unresolved",
+                  gap_summary: "缺少并发工具背压边界。",
+                  exam_id: 32,
+                  exam_kind: "voice_mock",
+                  attempted_at: "2026-12-18T09:00:00Z",
+                  wrong_attempts: 1,
+                },
+              },
+            ],
+        facets: {
+          skills: isResolved
+            ? [{ key: "ctx", name: "上下文工程", count: 1 }]
+            : [{ key: "agent", name: "Agent 编排", count: 1 }],
+        },
+      };
+    }
+    if (reqPath.startsWith("/bank?")) {
+      return { total: 0, items: [], facets: { topics: [] } };
+    }
+    if (reqPath === "/interview-notes" || reqPath.startsWith("/interview-notes")) {
+      return { items: [] };
+    }
+    return { items: [] };
+  });
+
+  const view = await mountInRouter(t, h(Questions, { initialTab: "extract" }), "/library/notes");
+  assert.equal(view.root.findByProps({ "data-testid": "questions-tab-extract" }).props["aria-selected"], true);
+
+  // Switch extract -> wrong
+  await act(async () => {
+    view.root.findByProps({ "data-testid": "questions-tab-wrong" }).props.onClick();
+    await flush();
+  });
+  assert.equal(view.root.findByProps({ "data-testid": "questions-tab-wrong" }).props["aria-selected"], true);
+  const wrongText = collectText(view.toJSON());
+  assert.match(wrongText, /Agent 编排/);
+  assert.match(wrongText, /语音模拟/);
+  assert.doesNotMatch(wrongText, /\bharness\b|\bvoice_mock\b/);
+
+  // Pick skill filter then toggle to resolved — skillKey must reset to ""
+  const skillSelect = view.root.findByProps({ "aria-label": "按能力域筛选错题" });
+  await act(async () => {
+    skillSelect.props.onChange({ target: { value: "agent" } });
+    await flush();
+  });
+  assert.ok(requested.some((p) => p.includes("skill=agent")));
+
+  await act(async () => {
+    view.root.findByProps({ "data-testid": "wrong-book-filter-resolved" }).props.onClick();
+    await flush();
+  });
+  const latestWrongReq = [...requested].reverse().find((p) => p.startsWith("/bank?scope=wrong"));
+  assert.ok(latestWrongReq && latestWrongReq.includes("wrong_status=resolved"));
+  assert.ok(!latestWrongReq.includes("skill="));
+  const resolvedText = collectText(view.toJSON());
+  assert.match(resolvedText, /上下文工程/);
+  assert.match(resolvedText, /题库练习/);
+  assert.doesNotMatch(resolvedText, /\bctx\b|\bbank_exam\b/);
+
+  // Switch wrong -> bank on /library/notes — must NOT snap back to extract!
+  await act(async () => {
+    view.root.findByProps({ "data-testid": "questions-tab-bank" }).props.onClick();
+    await flush();
+  });
+  assert.equal(view.root.findByProps({ "data-testid": "questions-tab-bank" }).props["aria-selected"], true);
+  assert.equal(view.root.findByProps({ "data-testid": "questions-tab-extract" }).props["aria-selected"], false);
+});

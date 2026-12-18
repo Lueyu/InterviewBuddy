@@ -86,7 +86,7 @@ export interface ImportJdResponse {
   status: string;
   collection_state: JdCollectionState;
   parsed: Record<string, unknown>;
-  applied: boolean;
+  applied: boolean | Record<string, unknown>;
 }
 
 export interface KnowledgeDocumentListResponse {

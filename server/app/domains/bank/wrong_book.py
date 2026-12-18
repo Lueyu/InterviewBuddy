@@ -7,13 +7,14 @@ from typing import Any
 
 from sqlalchemy import desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import joinedload
+from sqlalchemy.orm import joinedload, raiseload
 
 from app.ai.eval.answer_gaps import criterion_observation, missed_criteria
 from app.models import Exam, ExamAnswer, ExamQuestion, Question, Skill
 
 _SCORED_VERDICTS: tuple[str, ...] = ("WRONG", "PARTIAL", "CORRECT")
 _WRONG_VERDICTS: frozenset[str] = frozenset({"WRONG", "PARTIAL"})
+_MAX_HISTORY_ROWS = 2000
 
 
 def _clip(text: str, limit: int = 160) -> str:
@@ -62,7 +63,16 @@ async def _load_wrong_book_entries(
         .join(ExamQuestion, ExamQuestion.id == ExamAnswer.exam_question_id)
         .join(Exam, Exam.id == ExamQuestion.exam_id)
         .join(Question, Question.id == ExamQuestion.question_id)
-        .options(joinedload(Question.skill))
+        .options(
+            raiseload(Exam.questions),
+            raiseload(ExamQuestion.exam),
+            raiseload(ExamQuestion.question),
+            raiseload(ExamQuestion.answer),
+            raiseload(ExamAnswer.exam_question),
+            raiseload(Question.canonical),
+            raiseload(Question.variants),
+            joinedload(Question.skill),
+        )
         .where(
             Exam.workspace_id == workspace_id,
             Exam.status == Exam.STATUS_COMPLETED,
@@ -73,6 +83,7 @@ async def _load_wrong_book_entries(
             desc(Exam.completed_at),
             desc(ExamAnswer.id),
         )
+        .limit(_MAX_HISTORY_ROWS)
     )
     rows = (await session.execute(stmt)).all()
     if not rows:
@@ -116,9 +127,43 @@ async def _load_wrong_book_entries(
 
 
 async def count_unresolved_wrong_questions(session: AsyncSession, workspace_id: int) -> int:
-    """Count distinct questions whose latest completed exam verdict is WRONG/PARTIAL."""
-    entries = await _load_wrong_book_entries(session, workspace_id)
-    return sum(1 for item in entries if item["resolution_status"] == "unresolved")
+    """Count distinct questions whose latest completed exam verdict is WRONG/PARTIAL.
+
+    Uses a lightweight scalar-column projection (zero ORM hydration / JSONB blobs)
+    so GET /api/v1/library/summary stays fast and memory-bounded on 2vCPU/2GB ECS.
+    """
+    stmt = (
+        select(
+            ExamAnswer.verdict,
+            Question.id,
+            Question.canonical_question_id,
+        )
+        .join(ExamQuestion, ExamQuestion.id == ExamAnswer.exam_question_id)
+        .join(Exam, Exam.id == ExamQuestion.exam_id)
+        .join(Question, Question.id == ExamQuestion.question_id)
+        .where(
+            Exam.workspace_id == workspace_id,
+            Exam.status == Exam.STATUS_COMPLETED,
+            ExamAnswer.verdict.in_(_SCORED_VERDICTS),
+        )
+        .order_by(
+            desc(ExamAnswer.updated_at),
+            desc(Exam.completed_at),
+            desc(ExamAnswer.id),
+        )
+        .limit(_MAX_HISTORY_ROWS)
+    )
+    rows = (await session.execute(stmt)).all()
+    seen: set[int] = set()
+    unresolved = 0
+    for verdict, question_id, canonical_question_id in rows:
+        canonical_key = int(canonical_question_id or question_id)
+        if canonical_key in seen:
+            continue
+        seen.add(canonical_key)
+        if verdict in _WRONG_VERDICTS:
+            unresolved += 1
+    return unresolved
 
 
 async def list_wrong_book(
