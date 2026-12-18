@@ -17,7 +17,8 @@ DEFAULT_REQUIRED_DIMENSIONS: tuple[dict[str, str], ...] = (
 )
 
 MASTERY_JUDGE_SYSTEM = (
-    "You are a ruthless senior engineering interviewer grading a closed-book 3-question mastery gate.\n"
+    "You are a ruthless senior domain interviewer grading a closed-book 3-question mastery gate.\n"
+    "Return ONLY one valid JSON object matching the required JSON schema (no markdown fences, no extra prose).\n"
     "Evaluate the candidate's transcript STRICTLY against the supplied `required_dimensions` and "
     "`reference_cards`.\n"
     "Rules:\n"
@@ -158,6 +159,45 @@ def resolve_pack_mastery_rubric(
         "pass_score": pass_score,
         "missing_dimension_score_cap": score_cap,
         "required_dimensions": dims,
+    }
+
+
+def build_degraded_mastery_verdict(
+    *,
+    run_id: str,
+    required_dimensions: list[dict[str, str]],
+    peeked: bool,
+    evaluated_at_iso: str,
+) -> dict[str, Any]:
+    """Build an explicit, non-fabricated degraded verdict when no LLM credential is available."""
+    return {
+        "run_id": run_id,
+        "generation_mode": "degraded_no_llm",
+        "llm_calls": 0,
+        "tokens_used": 0,
+        "model": None,
+        "raw_score": None,
+        "final_score": None,
+        "capped": False,
+        "capped_reasons": [],
+        "missing_dimensions": [],
+        "peeked": peeked,
+        "verdict": "manual_self_check_required",
+        "passed": False,
+        "dimensions": [
+            {
+                "key": d["key"],
+                "label_zh": d.get("label_zh") or d["key"],
+                "label_en": d.get("label_en") or d["key"],
+                "covered": False,
+                "verbatim_quote": "",
+                "gap": "未配置模型密钥，请对照右侧参考答案人工自评。",
+            }
+            for d in required_dimensions
+        ],
+        "weak_tags": [],
+        "summary": "当前未配置可用模型密钥，已诚实降级为人工对照参考答案自评，系统不会伪造 AI 分数。",
+        "evaluated_at": evaluated_at_iso,
     }
 
 

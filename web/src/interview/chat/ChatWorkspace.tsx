@@ -2639,38 +2639,53 @@ function Conversation({
     if (masteryGateBusy) return;
     setMasteryGateBusy(true);
     try {
-      const lessonTitle = loadedStudyNote?.id === targetNoteId ? loadedStudyNote.title : `精讲 #${targetNoteId}`;
+      const sameLoadedNote = loadedStudyNote?.id === targetNoteId;
+      const lessonTitle = sameLoadedNote ? loadedStudyNote.title : `精讲 #${targetNoteId}`;
       const sid = await ensureSession(`无情 3 问通关：${lessonTitle}`);
-      await curriculumApi.startMasteryGate(sid, targetNoteId, targetCardId ?? null);
-      if (sid !== sessionId) {
-        navigate(`/chat/${sid}?study_note=${targetNoteId}&tab=srs`, { replace: true });
-      } else {
-        await refresh().catch(() => {});
-        const next = new URLSearchParams(params);
-        next.set("study_note", String(targetNoteId));
-        next.set("tab", "srs");
-        setParams(next, { replace: true });
-      }
-      if (isMobileViewport) setMobileStudyTab("chat");
+      const gateRes = await curriculumApi.startMasteryGate(sid, targetNoteId, targetCardId ?? null);
+      const dims = (gateRes.state?.required_dimensions ?? [])
+        .map((d) => (english ? d.label_en || d.key : d.label_zh || d.key))
+        .filter(Boolean);
+      const firstDim = dims[0] || label("第一项必填维度", "the first required dimension");
+      const dimTrail = dims.length > 0 ? dims.join(" → ") : label("当前职业包全部必填维度", "all required pack dimensions");
+
+      // Send opening message BEFORE navigate/refresh (aligns with sendMessage) so the newly
+      // mounted or refreshed Conversation immediately loads the generating turn & subscribes to SSE.
       if (!unavailable && !generating) {
         const openingPrompt = targetCardId
           ? label(
-              `请开始这张抽查卡（#${targetCardId}）的无情 3 问闭卷通关：不要透露参考答案，直接从第 1 问「核心机制与边界」开始追问我。`,
-              `Start the closed-book 3-question mastery gate for card #${targetCardId}: do not reveal reference answers, begin directly with Question 1 (Core Mechanism & Boundaries).`,
+              `请开始这张知识点卡片（#${targetCardId}）的无情 3 问闭卷通关：不要透露参考答案，直接从第 1 问「${firstDim}」开始追问我。`,
+              `Start the closed-book 3-question mastery gate for knowledge card #${targetCardId}: do not reveal reference answers, begin directly with Question 1 (${firstDim}).`,
             )
           : label(
-              `请开始本讲「${lessonTitle}」的无情 3 问闭卷通关：按核心机制 → 方案权衡代价 → 量化口径边界连追 3 问，不要提前泄露答案，直接提出第 1 问。`,
-              `Start the closed-book 3-question mastery gate for "${lessonTitle}": probe Mechanism -> Tradeoffs & Cost -> Verified Metrics without leaking answers. Ask Question 1 directly.`,
+              `请开始本讲「${lessonTitle}」的无情 3 问闭卷通关：按「${dimTrail}」连追 3 问，不要提前泄露答案，直接提出第 1 问。`,
+              `Start the closed-book 3-question mastery gate for "${lessonTitle}": probe ${dimTrail} across 3 rounds without leaking answers. Ask Question 1 directly.`,
             );
         await sendTo(sid, openingPrompt, "coach", {
           actionOverride: "explain",
           modelId: selectedModel?.id,
           studyContext: {
             note_id: targetNoteId,
-            active_section_id: studySectionParam,
-            toc_outline: (loadedStudyNote?.sections ?? []).slice(0, 24).map((s) => ({ id: s.section_id, title: s.title })),
+            active_section_id: sameLoadedNote ? studySectionParam : null,
+            toc_outline: sameLoadedNote
+              ? (loadedStudyNote?.sections ?? []).slice(0, 24).map((s) => ({ id: s.section_id, title: s.title }))
+              : [],
           },
         });
+      }
+
+      stickToEnd.current = true;
+      if (isMobileViewport) setMobileStudyTab("chat");
+      if (sid !== sessionId) {
+        notifyHistory();
+        if (!sessionId) rebindUnscopedTasks(sid);
+        navigate(`/chat/${sid}?study_note=${targetNoteId}&tab=srs`, { replace: true });
+      } else {
+        const next = new URLSearchParams(params);
+        next.set("study_note", String(targetNoteId));
+        next.set("tab", "srs");
+        setParams(next, { replace: true });
+        await refresh().catch(() => {});
       }
     } catch (err) {
       setError(errorText(err));

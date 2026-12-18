@@ -202,7 +202,8 @@ async def peek_session_mastery_gate(
     try:
         result = await mark_mastery_peeked(db, ws.id, session_id, card_id=body.card_id)
     except ValueError as exc:
-        raise HTTPException(409, str(exc)) from exc
+        code = 404 if "不存在" in str(exc) else 409
+        raise HTTPException(code, str(exc)) from exc
     await db.commit()
     return result
 

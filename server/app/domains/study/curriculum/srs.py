@@ -8,8 +8,9 @@ from typing import Any, Literal
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import defer
 
-from app.models.study_notes import StudyCard, StudyNote, StudyNoteVersion
+from app.models.study_notes import StudyCard, StudyNote
 
 ReviewRating = Literal["again", "hard", "good"]
 
@@ -243,57 +244,50 @@ async def recompute_note_mastery_status(
 async def build_curriculum_progress(db: AsyncSession, workspace_id: int) -> dict[str, Any]:
     """Build global curriculum mastery & weak-tag progress report for `/study/curriculum/progress`."""
     now = utcnow()
-    rows = (
-        await db.execute(
-            select(StudyNote, StudyNoteVersion)
-            .join(StudyNoteVersion, StudyNoteVersion.id == StudyNote.current_version_id)
-            .where(StudyNote.workspace_id == workspace_id, StudyNote.kind == "curriculum")
-            .order_by(StudyNote.order_no.asc().nulls_last(), StudyNote.id.asc())
-        )
-    ).all()
-
-    note_ids = [note.id for note, _ in rows]
-    note_title_map = {note.id: note.title for note, _ in rows}
-
-    cards: list[StudyCard] = []
-    if note_ids:
-        cards = list(
-            (
-                await db.scalars(
-                    select(StudyCard)
-                    .where(
-                        StudyCard.workspace_id == workspace_id,
-                        StudyCard.note_id.in_(note_ids),
-                        StudyCard.status != "DELETED",
-                    )
-                    .order_by(StudyCard.next_review_at.asc().nulls_first(), StudyCard.id.asc())
+    notes = list(
+        (
+            await db.scalars(
+                select(StudyNote)
+                .options(defer(StudyNote.personal_notes_md))
+                .where(
+                    StudyNote.workspace_id == workspace_id,
+                    StudyNote.kind == "curriculum",
+                    StudyNote.current_version_id.is_not(None),
                 )
-            ).all()
-        )
+                .order_by(StudyNote.order_no.asc().nulls_last(), StudyNote.id.asc())
+                .limit(500)
+            )
+        ).all()
+    )
 
-    # Also include due/weak non-curriculum active study cards in global SRS counts
+    note_ids = [note.id for note in notes]
+    note_title_map = {note.id: note.title for note in notes}
+
+    # Single ACTIVE StudyCard scan (deferring large answer blobs) for both lesson and global SRS stats.
     all_active_cards = list(
         (
             await db.scalars(
                 select(StudyCard)
+                .options(defer(StudyCard.answer))
                 .where(StudyCard.workspace_id == workspace_id, StudyCard.status == "ACTIVE")
                 .order_by(StudyCard.next_review_at.asc().nulls_first(), StudyCard.id.asc())
+                .limit(2000)
             )
         ).all()
     )
 
     cards_by_note: dict[int, list[StudyCard]] = {nid: [] for nid in note_ids}
-    for card in cards:
-        cards_by_note.setdefault(card.note_id, []).append(card)
+    for card in all_active_cards:
+        if card.note_id in cards_by_note:
+            cards_by_note[card.note_id].append(card)
 
     lesson_items: list[dict[str, Any]] = []
     mastered_lessons = 0
     in_progress_lessons = 0
     unstarted_lessons = 0
 
-    for note, _ver in rows:
-        ncards = cards_by_note.get(note.id, [])
-        active_ncards = [c for c in ncards if c.status == "ACTIVE"]
+    for note in notes:
+        active_ncards = cards_by_note.get(note.id, [])
         due_cnt = sum(1 for c in active_ncards if is_card_due(c, now=now))
         mastered_cnt = sum(1 for c in active_ncards if int(c.stage or 0) >= MAX_SRS_STAGE)
         last_rev_candidates = [c.last_reviewed_at for c in active_ncards if c.last_reviewed_at is not None]
@@ -372,7 +366,7 @@ async def build_curriculum_progress(db: AsyncSession, workspace_id: int) -> dict
         for c in weak_cards_raw[:30]
     ]
 
-    total_lessons = len(rows)
+    total_lessons = len(notes)
     total_active_cards = len(all_active_cards)
     due_cards = sum(1 for c in all_active_cards if is_card_due(c, now=now))
     mastered_cards = sum(1 for c in all_active_cards if int(c.stage or 0) >= MAX_SRS_STAGE)
