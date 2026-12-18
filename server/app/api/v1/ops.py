@@ -11,521 +11,51 @@
 """
 from __future__ import annotations
 
-from collections import Counter, defaultdict
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
-from sqlalchemy import func, select
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.telemetry.agent_metrics import percentile, summarize_agent
 from app.api.deps import require_local_owner
+from app.api.v1.ops_diagnostics import (
+    ops_diagnostic_detail,
+    ops_diagnostic_single_export,
+    ops_diagnostics_analytics,
+    ops_diagnostics_export,
+    ops_diagnostics_list,
+    router as _diagnostics_router,
+)
+from app.api.v1.ops_metrics import (
+    _DAY,
+    _agent_block,
+    _agent_query,
+    _engine_block,
+    _quality_block,
+    _telemetry_block,
+    _trend_block,
+    _window_start,
+)
+from app.api.v1.ops_rsi import (
+    _ALLOWED_TRANSITIONS,
+    _STATUS_TRAFFIC_PCT,
+    RsiExperimentCreate,
+    RsiExperimentTransition,
+    ops_rsi_experiment_create,
+    ops_rsi_experiment_transition,
+    ops_rsi_experiments_list,
+    ops_rsi_ledger,
+    ops_rsi_overview,
+    ops_rsi_pull,
+    ops_trace_detail,
+    router as _rsi_router,
+)
+from app.api.v1.ops_trajectory import _feedback_block, _trajectory_block
 from app.db import get_session
-from app.models import AgentMetric, StudyMessage, StudySession, TelemetryEvent, Trace, TraceSpan, Workspace
 from app.platform.runtime.failure_signals import FailureCode, failure_snapshot, record_failure
 
 router = APIRouter()
-
-_DAY = func.date_trunc("day", func.timezone("Asia/Shanghai", AgentMetric.created_at))
-
-
-def _window_start(days: int) -> datetime:
-    return datetime.now(timezone.utc) - timedelta(days=days)
-
-
-async def _telemetry_block(session: AsyncSession) -> dict:
-    """业务指标: 用户/页面/功能/地域/设备/语言 (匿名, 去重 client_id)。"""
-    summary: dict = {
-        "users": {"total": 0, "active_1d": 0, "active_7d": 0, "active_30d": 0},
-        "events_total": 0,
-        "top_events": [],
-        "top_pages": [],
-        "devices": [],
-        "regions": [],
-        "locales": [],
-    }
-    try:
-        async with session.begin_nested():
-            summary["users"]["total"] = int(
-                (
-                    await session.execute(
-                        select(func.count(func.distinct(TelemetryEvent.client_id))).where(
-                            TelemetryEvent.is_eval.is_(False)
-                        )
-                    )
-                ).scalar()
-                or 0
-            )
-            for label, days in (("active_1d", 1), ("active_7d", 7), ("active_30d", 30)):
-                summary["users"][label] = int(
-                    (
-                        await session.execute(
-                            select(func.count(func.distinct(TelemetryEvent.client_id))).where(
-                                TelemetryEvent.is_eval.is_(False),
-                                TelemetryEvent.created_at >= _window_start(days),
-                            )
-                        )
-                    ).scalar()
-                    or 0
-                )
-            summary["events_total"] = int(
-                (
-                    await session.execute(
-                        select(func.count(TelemetryEvent.id)).where(TelemetryEvent.is_eval.is_(False))
-                    )
-                ).scalar()
-                or 0
-            )
-
-            def _top(rows, limit=12):
-                return [{"name": name, "count": int(count)} for name, count in rows if name][:limit]
-
-            events_rows = (
-                await session.execute(
-                    select(TelemetryEvent.event, func.count(TelemetryEvent.id))
-                    .where(TelemetryEvent.is_eval.is_(False))
-                    .group_by(TelemetryEvent.event)
-                    .order_by(func.count(TelemetryEvent.id).desc())
-                    .limit(12)
-                )
-            ).all()
-            summary["top_events"] = _top(events_rows)
-            pages_rows = (
-                await session.execute(
-                    select(TelemetryEvent.page, func.count(TelemetryEvent.id))
-                    .where(
-                        TelemetryEvent.is_eval.is_(False),
-                        TelemetryEvent.event == "page_view",
-                        TelemetryEvent.page.is_not(None),
-                    )
-                    .group_by(TelemetryEvent.page)
-                    .order_by(func.count(TelemetryEvent.id).desc())
-                    .limit(12)
-                )
-            ).all()
-            summary["top_pages"] = _top(pages_rows)
-            for field, column in (
-                ("devices", TelemetryEvent.device),
-                ("regions", TelemetryEvent.region),
-                ("locales", TelemetryEvent.locale),
-            ):
-                rows = (
-                    await session.execute(
-                        select(column, func.count(TelemetryEvent.id))
-                        .where(TelemetryEvent.is_eval.is_(False), column.is_not(None))
-                        .group_by(column)
-                        .order_by(func.count(TelemetryEvent.id).desc())
-                        .limit(12)
-                    )
-                ).all()
-                summary[field] = _top(rows)
-    except Exception:  # 表缺失时降级(个人库未开遥测)
-        record_failure(FailureCode.OPS_TELEMETRY)
-    return summary
-
-
-def _agent_query(days: int | None, model: str | None):
-    query = select(AgentMetric).where(
-        AgentMetric.is_eval.is_(False),
-        AgentMetric.provider.is_distinct_from("fixture") | AgentMetric.billing_call_id.is_not(None),
-    )
-    if days is not None:
-        query = query.where(AgentMetric.created_at >= _window_start(days))
-    if model:
-        if model == "unknown":
-            query = query.where(func.coalesce(func.nullif(AgentMetric.model, ""), "unknown") == model)
-        else:
-            query = query.where(AgentMetric.model == model)
-    return query.order_by(AgentMetric.id.desc())
-
-
-async def _agent_block(session: AsyncSession, days: int = 14, model: str | None = None) -> dict:
-    limit = 5000
-    try:
-        async with session.begin_nested():
-            rows = (await session.execute(_agent_query(days, model).limit(limit + 1))).scalars().all()
-    except Exception:
-        record_failure(FailureCode.OPS_AGENT)
-        return {**summarize_agent([]), "unavailable": True}
-    return summarize_agent(rows[:limit], truncated=len(rows) > limit)
-
-
-async def _quality_block(session: AsyncSession) -> dict:
-    """回复质量: 会话/消息量, 中断/失败/重试率。"""
-    out: dict = {
-        "sessions": 0,
-        "messages": 0,
-        "assistant": {"completed": 0, "failed": 0, "interrupted": 0, "generating": 0},
-        "failure_rate": None,
-        "retry_rate": None,
-    }
-    try:
-        async with session.begin_nested():
-            out["sessions"] = int(
-                (
-                    await session.execute(
-                        select(func.count(StudySession.id))
-                        .join(Workspace, StudySession.workspace_id == Workspace.id)
-                        .where(Workspace.is_eval.is_(False))
-                    )
-                ).scalar()
-                or 0
-            )
-            out["messages"] = int(
-                (
-                    await session.execute(
-                        select(func.count(StudyMessage.id))
-                        .join(StudySession, StudyMessage.session_id == StudySession.id)
-                        .join(Workspace, StudySession.workspace_id == Workspace.id)
-                        .where(Workspace.is_eval.is_(False))
-                    )
-                ).scalar()
-                or 0
-            )
-            rows = (
-                await session.execute(
-                    select(StudyMessage.status, func.count(StudyMessage.id))
-                    .join(StudySession, StudyMessage.session_id == StudySession.id)
-                    .join(Workspace, StudySession.workspace_id == Workspace.id)
-                    .where(Workspace.is_eval.is_(False), StudyMessage.role == "assistant")
-                    .group_by(StudyMessage.status)
-                )
-            ).all()
-            for status, count in rows:
-                out["assistant"][status] = int(count)
-            assist = out["assistant"]
-            answered = assist["completed"] + assist["failed"] + assist["interrupted"]
-            if answered:
-                out["failure_rate"] = round(100.0 * assist["failed"] / answered, 1)
-            retried = int(
-                (
-                    await session.execute(
-                        select(func.count(StudyMessage.id))
-                        .join(StudySession, StudyMessage.session_id == StudySession.id)
-                        .join(Workspace, StudySession.workspace_id == Workspace.id)
-                        .where(
-                            Workspace.is_eval.is_(False),
-                            StudyMessage.role == "assistant",
-                            StudyMessage.attempt > 1,
-                        )
-                    )
-                ).scalar()
-                or 0
-            )
-            if answered:
-                out["retry_rate"] = round(100.0 * retried / answered, 1)
-    except Exception:
-        record_failure(FailureCode.OPS_QUALITY)
-    return out
-
-
-async def _engine_block(session: AsyncSession) -> dict:
-    """引擎运行成功率(最近 500 条 trace 与 span)。"""
-    out: dict = {"traces": 0, "success_rate": None, "spans": 0, "span_error_rate": None}
-    try:
-        async with session.begin_nested():
-            traces = (
-                await session.execute(
-                    select(Trace).where(Trace.is_eval.is_(False)).order_by(Trace.id.desc()).limit(500)
-                )
-            ).scalars().all()
-            out["traces"] = len(traces)
-            if traces:
-                success = sum(1 for t in traces if t.status == "SUCCESS")
-                out["success_rate"] = round(100.0 * success / len(traces), 1)
-            spans = (
-                await session.execute(
-                    select(TraceSpan)
-                    .join(Trace, TraceSpan.trace_id == Trace.id)
-                    .where(Trace.is_eval.is_(False))
-                    .order_by(TraceSpan.id.desc())
-                    .limit(2000)
-                )
-            ).scalars().all()
-            out["spans"] = len(spans)
-            if spans:
-                errors = sum(1 for s in spans if s.status == "ERROR")
-                out["span_error_rate"] = round(100.0 * errors / len(spans), 1)
-    except Exception:
-        record_failure(FailureCode.OPS_ENGINE)
-    return out
-
-
-async def _trend_block(session: AsyncSession, days: int = 14) -> list[dict]:
-    """统计窗口内: 调用数 + 成本 + 用户数(遥测)。"""
-    try:
-        async with session.begin_nested():
-            rows = (
-                await session.execute(
-                    select(
-                        _DAY.label("day"),
-                        func.count(AgentMetric.id),
-                        func.sum(AgentMetric.cost_cny).filter(AgentMetric.cost_basis == "configured_price"),
-                        func.count(AgentMetric.id).filter(AgentMetric.cost_basis.not_in(("configured_price", "token_only", "replay_frozen"))),
-                    )
-                    .where(
-                        AgentMetric.is_eval.is_(False),
-                        AgentMetric.created_at >= _window_start(days),
-                        ((AgentMetric.provider.is_distinct_from("fixture")) | (AgentMetric.billing_call_id.is_not(None))),
-                    )
-                    .group_by(_DAY)
-                    .order_by(_DAY)
-                )
-            ).all()
-    except Exception:
-        record_failure(FailureCode.OPS_TREND)
-        return []
-    by_day = {
-        str(day)[:10]: {"date": str(day)[:10], "calls": int(calls), "cost_cny": round(float(cost or 0), 9) if not unknown else None,
-                        "configured_cost_cny": round(float(cost or 0), 9), "unknown_cost_calls": int(unknown), "users": 0}
-        for day, calls, cost, unknown in rows
-    }
-    try:
-        async with session.begin_nested():
-            user_rows = (
-                await session.execute(
-                    select(
-                        func.date_trunc("day", func.timezone("Asia/Shanghai", TelemetryEvent.created_at)).label("day"),
-                        func.count(func.distinct(TelemetryEvent.client_id)),
-                    )
-                    .where(
-                        TelemetryEvent.is_eval.is_(False),
-                        TelemetryEvent.created_at >= _window_start(days),
-                    )
-                    .group_by(func.date_trunc("day", func.timezone("Asia/Shanghai", TelemetryEvent.created_at)))
-                )
-            ).all()
-            for day, users in user_rows:
-                key = str(day)[:10]
-                if key in by_day:
-                    by_day[key]["users"] = int(users)
-    except Exception:
-        record_failure(FailureCode.OPS_USERS)
-    return list(by_day.values())
-
-
-async def _trajectory_block(session: AsyncSession, days: int = 14) -> dict:
-    """Agent 轨迹效率: 路由分层、RAG 召回质量、ReAct 终止归因、工具错误/截断、自愈重试、上下文压缩与 HITL 转化。"""
-    out: dict = {
-        "router_tiers": {},
-        "clarification_rate": None,
-        "rag": {
-            "calls": 0, "empty_rate": None, "abstention_rate": None,
-            "rewrite_rate": None, "avg_ms": None, "p95_ms": None,
-        },
-        "react": {
-            "turns": 0, "avg_rounds": None, "avg_tool_calls": None,
-            "budget_hit_rate": None, "stop_reasons": {},
-        },
-        "tools": [],
-        "self_heal_count": 0,
-        "self_heal_by_kind": {},
-        "compactions": 0,
-        "hitl": {"total": 0, "approval_rate": None, "by_status": {}},
-    }
-    cutoff = _window_start(days)
-    try:
-        async with session.begin_nested():
-            spans = (
-                await session.execute(
-                    select(TraceSpan)
-                    .join(Trace, TraceSpan.trace_id == Trace.id)
-                    .where(Trace.is_eval.is_(False), Trace.started_at >= cutoff)
-                    .order_by(TraceSpan.id.desc())
-                    .limit(4000)
-                )
-            ).scalars().all()
-
-            router_tiers: Counter[str] = Counter()
-            rag_durations: list[int] = []
-            rag_empty = 0
-            rag_abstained = 0
-            rag_rewrites = 0
-            rag_diag_seen = 0
-            rag_latest_lineage: dict | None = None
-            react_stops: Counter[str] = Counter()
-            react_rounds: list[int] = []
-            react_tool_counts: list[int] = []
-            tool_stats: dict[str, dict] = defaultdict(lambda: {"calls": 0, "errors": 0, "truncated": 0, "dur_sum": 0})
-            self_heal_kinds: Counter[str] = Counter()
-            compactions = 0
-
-            for sp in spans:
-                det = sp.detail if isinstance(sp.detail, dict) else {}
-                if sp.name == "router.hybrid" or sp.span_kind == "ROUTER":
-                    tier = str(det.get("tier") or "unknown")
-                    router_tiers[tier] += 1
-                elif sp.name == "rag.parallel_gather":
-                    rag_durations.append(int(sp.duration_ms or 0))
-                    if int(det.get("source_count") or 0) <= 0:
-                        rag_empty += 1
-                    rdiag = det.get("rag_diagnostics")
-                    if isinstance(rdiag, dict):
-                        rag_diag_seen += 1
-                        if rdiag.get("abstained"):
-                            rag_abstained += 1
-                        if rdiag.get("rewrite_triggered"):
-                            rag_rewrites += 1
-                        if isinstance(rdiag.get("rag_lineage"), dict):
-                            rag_latest_lineage = rdiag["rag_lineage"]
-                elif sp.name == "turn.study_chat":
-                    sr = det.get("react_stop_reason")
-                    if sr:
-                        react_stops[str(sr)] += 1
-                    if det.get("react_rounds_used") is not None:
-                        react_rounds.append(int(det["react_rounds_used"]))
-                    if det.get("react_tool_calls") is not None:
-                        react_tool_counts.append(int(det["react_tool_calls"]))
-                elif sp.span_kind == "TOOL" or sp.name.startswith("tool."):
-                    tname = str(det.get("tool_name") or sp.name.removeprefix("tool.") or "unknown")
-                    tb = tool_stats[tname]
-                    tb["calls"] += 1
-                    if sp.status == TraceSpan.STATUS_ERROR or det.get("tool_status") == "error":
-                        tb["errors"] += 1
-                    if det.get("truncated"):
-                        tb["truncated"] += 1
-                    tb["dur_sum"] += int(sp.duration_ms or 0)
-                elif sp.name == "context.rolling_summary":
-                    compactions += 1
-
-                if sp.status == TraceSpan.STATUS_HEALED or det.get("self_healed"):
-                    rk = str(det.get("retry_kind") or "healed")
-                    self_heal_kinds[rk] += 1
-
-            total_routed = sum(router_tiers.values())
-            out["router_tiers"] = dict(router_tiers)
-            out["clarification_rate"] = (
-                round(100.0 * router_tiers.get("clarification_gate", 0) / total_routed, 1)
-                if total_routed else None
-            )
-
-            rag_calls = len(rag_durations)
-            out["rag"] = {
-                "calls": rag_calls,
-                "empty_rate": round(100.0 * rag_empty / rag_calls, 1) if rag_calls else None,
-                "abstention_rate": round(100.0 * rag_abstained / rag_diag_seen, 1) if rag_diag_seen else None,
-                "rewrite_rate": round(100.0 * rag_rewrites / rag_diag_seen, 1) if rag_diag_seen else None,
-                "avg_ms": int(sum(rag_durations) / rag_calls) if rag_calls else None,
-                "p95_ms": percentile(rag_durations, 0.95) if rag_durations else None,
-                "latest_lineage": rag_latest_lineage,
-            }
-
-            react_turns = sum(react_stops.values())
-            budget_hits = sum(cnt for sr, cnt in react_stops.items() if sr != "completed")
-            out["react"] = {
-                "turns": react_turns,
-                "avg_rounds": round(sum(react_rounds) / len(react_rounds), 2) if react_rounds else None,
-                "avg_tool_calls": round(sum(react_tool_counts) / len(react_tool_counts), 2) if react_tool_counts else None,
-                "budget_hit_rate": round(100.0 * budget_hits / react_turns, 1) if react_turns else None,
-                "stop_reasons": dict(react_stops),
-            }
-            out["tools"] = [
-                {
-                    "tool": name,
-                    "calls": tb["calls"],
-                    "errors": tb["errors"],
-                    "error_rate": round(100.0 * tb["errors"] / tb["calls"], 1) if tb["calls"] else 0.0,
-                    "truncated_rate": round(100.0 * tb["truncated"] / tb["calls"], 1) if tb["calls"] else 0.0,
-                    "avg_ms": int(tb["dur_sum"] / tb["calls"]) if tb["calls"] else 0,
-                }
-                for name, tb in sorted(tool_stats.items(), key=lambda kv: -kv[1]["calls"])[:12]
-            ]
-            out["self_heal_count"] = sum(self_heal_kinds.values())
-            out["self_heal_by_kind"] = dict(self_heal_kinds)
-            out["compactions"] = compactions
-
-            from app.models.tool_invocation import ToolInvocation
-
-            inv_rows = (
-                await session.execute(
-                    select(ToolInvocation.status, func.count(ToolInvocation.id))
-                    .join(Workspace, ToolInvocation.workspace_id == Workspace.id)
-                    .where(Workspace.is_eval.is_(False), ToolInvocation.created_at >= cutoff)
-                    .group_by(ToolInvocation.status)
-                )
-            ).all()
-            by_st = {str(st): int(cnt) for st, cnt in inv_rows}
-            inv_total = sum(by_st.values())
-            approved_n = by_st.get("EXECUTED", 0) + by_st.get("APPROVED", 0)
-            decided_n = approved_n + by_st.get("REJECTED", 0) + by_st.get("EXPIRED", 0)
-            out["hitl"] = {
-                "total": inv_total,
-                "approval_rate": round(100.0 * approved_n / decided_n, 1) if decided_n else None,
-                "by_status": by_st,
-            }
-    except Exception:
-        record_failure(FailureCode.OPS_ENGINE)
-    return out
-
-
-async def _feedback_block(session: AsyncSession, days: int = 14) -> dict:
-    """用户显式赞/踩与隐式负反馈汇总（Reward Signal）。"""
-    out: dict = {
-        "total": 0,
-        "up": 0,
-        "down": 0,
-        "positive_rate": None,
-        "top_reason_tags": [],
-        "implicit_negative": {
-            "chat.regenerate": 0,
-            "chat.stop_stream": 0,
-            "chat.quick_reask": 0,
-            "mock.abandon": 0,
-        },
-    }
-    cutoff = _window_start(days)
-    try:
-        from app.models.rsi import MessageFeedback
-
-        async with session.begin_nested():
-            rating_rows = (
-                await session.execute(
-                    select(MessageFeedback.rating, func.count(MessageFeedback.id))
-                    .where(MessageFeedback.is_eval.is_(False), MessageFeedback.created_at >= cutoff)
-                    .group_by(MessageFeedback.rating)
-                )
-            ).all()
-            for rating, cnt in rating_rows:
-                if rating in ("up", "down"):
-                    out[rating] = int(cnt)
-            out["total"] = out["up"] + out["down"]
-            if out["total"] > 0:
-                out["positive_rate"] = round(100.0 * out["up"] / out["total"], 1)
-
-            tag_rows = (
-                await session.execute(
-                    select(MessageFeedback.reason_tag, func.count(MessageFeedback.id))
-                    .where(
-                        MessageFeedback.is_eval.is_(False),
-                        MessageFeedback.created_at >= cutoff,
-                        MessageFeedback.rating == "down",
-                        MessageFeedback.reason_tag.is_not(None),
-                    )
-                    .group_by(MessageFeedback.reason_tag)
-                    .order_by(func.count(MessageFeedback.id).desc())
-                    .limit(8)
-                )
-            ).all()
-            out["top_reason_tags"] = [{"tag": str(tag), "count": int(cnt)} for tag, cnt in tag_rows]
-
-            imp_events = tuple(out["implicit_negative"].keys())
-            imp_rows = (
-                await session.execute(
-                    select(TelemetryEvent.event, func.count(TelemetryEvent.id))
-                    .where(
-                        TelemetryEvent.is_eval.is_(False),
-                        TelemetryEvent.created_at >= cutoff,
-                        TelemetryEvent.event.in_(imp_events),
-                    )
-                    .group_by(TelemetryEvent.event)
-                )
-            ).all()
-            for ev, cnt in imp_rows:
-                if ev in out["implicit_negative"]:
-                    out["implicit_negative"][ev] = int(cnt)
-    except Exception:
-        record_failure(FailureCode.RSI_FEEDBACK)
-    return out
 
 
 @router.get("/ops/metrics/summary")
@@ -581,7 +111,8 @@ async def ops_recent(
                 "ttft_ms": m.ttft_ms if m.stream else None,
                 "response_headers_ms": None if m.stream else m.ttft_ms,
                 "total_tokens": m.total_tokens,
-                "cost_cny": m.cost_cny, "cost_basis": m.cost_basis,
+                "cost_cny": m.cost_cny,
+                "cost_basis": m.cost_basis,
                 "billing_call_id": m.billing_call_id,
                 "ok": m.ok,
                 "error_kind": m.error_kind,
@@ -650,7 +181,14 @@ async def ops_health(
     except Exception:
         pass
 
-    rsi_judge: dict = {"configured": False, "source": "none", "tripped": False, "daily_tokens": 0, "daily_max_tokens": 2_000_000, "skipped_no_key_jobs": 0}
+    rsi_judge: dict = {
+        "configured": False,
+        "source": "none",
+        "tripped": False,
+        "daily_tokens": 0,
+        "daily_max_tokens": 2_000_000,
+        "skipped_no_key_jobs": 0,
+    }
     try:
         from app.ai.rsi.online_judge import check_judge_safety_fuse
 
@@ -684,495 +222,58 @@ async def http_errors(request: Request, _owner=Depends(require_local_owner)):
     return request.app.state.http_error_counts.snapshot()
 
 
-@router.get('/ops/alerts')
-async def alert_status(scope: str = Query('default', pattern=r'^[a-zA-Z0-9_-]{1,48}$'),
-                       session: AsyncSession = Depends(get_session), _owner=Depends(require_local_owner)):
+@router.get("/ops/alerts")
+async def alert_status(
+    scope: str = Query("default", pattern=r"^[a-zA-Z0-9_-]{1,48}$"),
+    session: AsyncSession = Depends(get_session),
+    _owner=Depends(require_local_owner),
+):
     """Read durable safe status only. Never sends mail or accepts filesystem input."""
     from app.ai.telemetry.alerts.incidents import snapshot
+
     try:
         return await snapshot(session, scope)
     except Exception:
         record_failure(FailureCode.ALERT_STATE)
-        raise HTTPException(503, detail={'code': 'ALERT_STATE_UNAVAILABLE'}) from None
+        raise HTTPException(503, detail={"code": "ALERT_STATE_UNAVAILABLE"}) from None
 
 
-@router.get("/ops/diagnostics/analytics")
-async def ops_diagnostics_analytics(
-    days: int = Query(14, ge=1, le=90),
-    model: str | None = Query(None, max_length=120),
-    category: str | None = Query(None, max_length=48),
-    session: AsyncSession = Depends(get_session),
-    _owner=Depends(require_local_owner),
-):
-    """Owner-only diagnostic analytics: exam funnel, failing fields, repairs, model matrix & Zero-LLM auto-insights."""
-    from app.ai.telemetry.analytics import build_diagnostics_analytics
+router.include_router(_diagnostics_router)
+router.include_router(_rsi_router)
 
-    return await build_diagnostics_analytics(session, days=days, model=model, category=category)
-
-
-@router.get("/ops/diagnostics")
-async def ops_diagnostics_list(
-    days: int = Query(14, ge=1, le=90),
-    category: str | None = Query(None, max_length=48),
-    outcome: str | None = Query(None, max_length=32),
-    error_code: str | None = Query(None, max_length=64),
-    model: str | None = Query(None, max_length=120),
-    search: str | None = Query(None, max_length=120),
-    limit: int = Query(50, ge=1, le=200),
-    offset: int = Query(0, ge=0, le=5000),
-    session: AsyncSession = Depends(get_session),
-    _owner=Depends(require_local_owner),
-):
-    """Owner-only paginated diagnostic stream (lightweight list omitting 64KB repro_payload)."""
-    from app.ai.telemetry.analytics import list_diagnostics
-
-    return await list_diagnostics(
-        session,
-        days=days,
-        category=category,
-        outcome=outcome,
-        error_code=error_code,
-        model=model,
-        search=search,
-        limit=limit,
-        offset=offset,
-    )
-
-
-@router.get("/ops/diagnostics/export")
-async def ops_diagnostics_export(
-    format: str = Query("markdown", pattern="^(markdown|json)$"),
-    days: int = Query(14, ge=1, le=90),
-    include: str | None = Query(None, max_length=200),
-    template: str = Query("optimize_prompt", pattern="^(optimize_prompt|fix_bug|perf_review|billing_audit)$"),
-    model: str | None = Query(None, max_length=120),
-    category: str | None = Query(None, max_length=48),
-    download: bool = Query(False),
-    session: AsyncSession = Depends(get_session),
-    _owner=Depends(require_local_owner),
-):
-    """Owner-only batch export of redacted telemetry & diagnostics for an external Coding Agent."""
-    from app.ai.telemetry.analytics import export_diagnostics_bundle
-
-    summary_snapshot = {
-        "agent": await _agent_block(session, days, model),
-        "quality": await _quality_block(session),
-        "engine": await _engine_block(session),
-        "trajectory": await _trajectory_block(session, days),
-        "feedback": await _feedback_block(session, days),
-    }
-    content, media_type, filename = await export_diagnostics_bundle(
-        session,
-        ops_summary_data=summary_snapshot,
-        fmt=format,
-        days=days,
-        include=include,
-        template=template,
-        model=model,
-        category=category,
-    )
-    headers = {"Cache-Control": "no-store"}
-    if download:
-        headers["Content-Disposition"] = f'attachment; filename="{filename}"'
-    return Response(content=content, media_type=media_type, headers=headers)
-
-
-@router.get("/ops/diagnostics/{diag_id}")
-async def ops_diagnostic_detail(
-    diag_id: int,
-    session: AsyncSession = Depends(get_session),
-    _owner=Depends(require_local_owner),
-):
-    """Owner-only full 4-layer redacted diagnostic snapshot with deterministic attribution."""
-    from app.ai.telemetry.analytics import get_diagnostic_detail
-
-    detail = await get_diagnostic_detail(session, diag_id)
-    if detail is None:
-        raise HTTPException(404, detail={"code": "DIAGNOSTIC_NOT_FOUND", "id": diag_id})
-    return detail
-
-
-@router.get("/ops/diagnostics/{diag_id}/export")
-async def ops_diagnostic_single_export(
-    diag_id: int,
-    format: str = Query("markdown", pattern="^(markdown|json|pytest)$"),
-    layers: str | None = Query(None, max_length=120),
-    include_similar: bool = Query(True),
-    include_prompt: bool = Query(True),
-    download: bool = Query(False),
-    session: AsyncSession = Depends(get_session),
-    _owner=Depends(require_local_owner),
-):
-    """Owner-only single-incident export as Agent-Ready Markdown, JSON, or pytest regression scaffold."""
-    from app.ai.telemetry.analytics import export_single_diagnostic
-
-    exported = await export_single_diagnostic(
-        session,
-        diag_id,
-        fmt=format,
-        layers=layers,
-        include_similar=include_similar,
-        include_prompt=include_prompt,
-    )
-    if exported is None:
-        raise HTTPException(404, detail={"code": "DIAGNOSTIC_NOT_FOUND", "id": diag_id})
-    content, media_type, filename = exported
-    headers = {"Cache-Control": "no-store"}
-    if download:
-        headers["Content-Disposition"] = f'attachment; filename="{filename}"'
-    return Response(content=content, media_type=media_type, headers=headers)
-
-
-# --- M3: Owner-only RSI Control Plane, Online Judge Overview & Antigravity Incremental Pull ---
-
-from pydantic import BaseModel, ConfigDict, Field as PydanticField
-from typing import Literal as TypingLiteral
-
-
-class RsiExperimentCreate(BaseModel):
-    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
-
-    slug: str = PydanticField(min_length=3, max_length=96, pattern=r"^[a-z0-9][a-z0-9._-]{2,95}$")
-    tier: TypingLiteral["tier1_config", "tier2_release"] = "tier1_config"
-    target_domain: TypingLiteral[
-        "prompt", "react", "rag", "routing", "workflow", "scoring", "voice", "edge", "bugfix", "feedback"
-    ]
-    hypothesis: str = PydanticField(min_length=5, max_length=2000)
-    ledger_run_id: str | None = PydanticField(default=None, max_length=64)
-    override_payload: dict = PydanticField(default_factory=dict)
-    release_sha: str | None = PydanticField(default=None, max_length=40)
-    baseline_release_sha: str | None = PydanticField(default=None, max_length=40)
-    prev_backup_dir: str | None = PydanticField(default=None, max_length=320)
-    guardrails: dict = PydanticField(default_factory=dict)
-
-
-class RsiExperimentTransition(BaseModel):
-    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
-
-    target_status: TypingLiteral[
-        "DEV_ONLY", "CANARY_10", "CANARY_30", "FULL_100", "SOAK", "COMPLETED", "ROLLED_BACK"
-    ]
-    reason: str | None = PydanticField(default=None, max_length=500)
-
-
-_ALLOWED_TRANSITIONS: dict[str, set[str]] = {
-    "DRAFT": {"DEV_ONLY", "CANARY_10", "SOAK", "ROLLED_BACK"},
-    "DEV_ONLY": {"CANARY_10", "CANARY_30", "FULL_100", "COMPLETED", "ROLLED_BACK"},
-    "CANARY_10": {"CANARY_30", "FULL_100", "COMPLETED", "ROLLED_BACK"},
-    "CANARY_30": {"FULL_100", "COMPLETED", "ROLLED_BACK"},
-    "FULL_100": {"COMPLETED", "ROLLED_BACK"},
-    "SOAK": {"COMPLETED", "ROLLED_BACK"},
-    "COMPLETED": set(),
-    "ROLLED_BACK": set(),
-}
-
-_STATUS_TRAFFIC_PCT: dict[str, int] = {
-    "DRAFT": 0,
-    "DEV_ONLY": 0,
-    "CANARY_10": 10,
-    "CANARY_30": 30,
-    "FULL_100": 100,
-    "SOAK": 100,
-    "COMPLETED": 100,
-    "ROLLED_BACK": 0,
-}
-
-
-@router.get("/ops/rsi/overview")
-async def ops_rsi_overview(
-    days: int = Query(14, ge=1, le=90),
-    session: AsyncSession = Depends(get_session),
-    _owner=Depends(require_local_owner),
-):
-    """Owner-only RSI Experiment Lab overview: Online Judge 4D trends, fuse, experiments & low-score queue."""
-    from app.ai.rsi.attribution import build_rsi_overview
-
-    return await build_rsi_overview(session, days=days)
-
-
-@router.get("/ops/rsi/ledger")
-async def ops_rsi_ledger(
-    limit: int = Query(30, ge=1, le=100),
-    _owner=Depends(require_local_owner),
-):
-    """Owner-only read of the Git RSI dual-ledger (`docs/rsi/ledger.jsonl`) and per-domain cooldown status."""
-    import json
-    from pathlib import Path
-
-    repo_root = Path(__file__).resolve().parents[4]
-    ledger_path = repo_root / "docs" / "rsi" / "ledger.jsonl"
-    entries: list[dict] = []
-    if ledger_path.is_file():
-        for raw_line in ledger_path.read_text(encoding="utf-8", errors="replace").splitlines():
-            line = raw_line.strip()
-            if not line:
-                continue
-            try:
-                obj = json.loads(line)
-                if isinstance(obj, dict):
-                    entries.append(obj)
-            except Exception:
-                continue
-
-    now_utc = datetime.now(timezone.utc)
-    by_domain: dict[str, list[dict]] = defaultdict(list)
-    normalized_entries: list[dict] = []
-    for e in entries:
-        dom = str(e.get("target_domain") or e.get("domain") or "unknown")
-        verdict_val = str(e.get("verdict") or e.get("status") or "UNKNOWN").upper()
-        delta_text = str(e.get("metric_delta") or e.get("delta") or "").strip()
-        if not delta_text:
-            notes_str = str(e.get("notes") or "").strip()
-            if notes_str:
-                delta_text = notes_str[:160]
-            elif isinstance(e.get("metrics"), dict) and e["metrics"]:
-                parts = [
-                    f"{k}={v}"
-                    for k, v in list(e["metrics"].items())[:4]
-                    if k != "cost_cny"
-                ]
-                delta_text = " · ".join(parts)
-        norm = {
-            **e,
-            "domain": dom,
-            "target_domain": dom,
-            "verdict": verdict_val,
-            "metric_delta": delta_text or "--",
-        }
-        normalized_entries.append(norm)
-        by_domain[dom].append(norm)
-
-    domain_cooldowns: list[dict] = []
-    for dom, d_runs in sorted(by_domain.items()):
-        last = d_runs[-1]
-        last_status = str(last.get("verdict") or "").upper()
-        prev_status = str(d_runs[-2].get("verdict") or "").upper() if len(d_runs) >= 2 else ""
-        raw_until = last.get("cooldown_until")
-        cooldown_active = False
-        if raw_until:
-            try:
-                until_dt = datetime.fromisoformat(str(raw_until).replace("Z", "+00:00"))
-                if until_dt.tzinfo is None:
-                    until_dt = until_dt.replace(tzinfo=timezone.utc)
-                cooldown_active = until_dt > now_utc
-            except Exception:
-                cooldown_active = False
-        else:
-            cooldown_active = last_status == "ROLLED_BACK" or (
-                last_status == "DISCARDED" and prev_status == "DISCARDED"
-            )
-        domain_cooldowns.append({
-            "domain": dom,
-            "total_runs": len(d_runs),
-            "keep_count": sum(1 for r in d_runs if str(r.get("verdict") or "").upper() == "KEEP"),
-            "last_run_id": str(last.get("run_id") or ""),
-            "last_verdict": last_status or "UNKNOWN",
-            "in_cooldown": cooldown_active,
-            "cooldown_until": raw_until,
-        })
-
-    keep_total = sum(1 for r in normalized_entries if r["verdict"] == "KEEP")
-    discarded_total = sum(1 for r in normalized_entries if r["verdict"] == "DISCARDED")
-    rolled_back_total = sum(1 for r in normalized_entries if r["verdict"] == "ROLLED_BACK")
-    recent_runs = list(reversed(normalized_entries))[:limit]
-    return {
-        "exists": ledger_path.is_file(),
-        "total": len(normalized_entries),
-        "summary": {
-            "total": len(normalized_entries),
-            "keep": keep_total,
-            "discarded": discarded_total,
-            "rolled_back": rolled_back_total,
-            "cooldown_domains": sum(1 for d in domain_cooldowns if d["in_cooldown"]),
-        },
-        "domain_cooldowns": domain_cooldowns,
-        "runs": recent_runs,
-    }
-
-
-@router.get("/ops/rsi/experiments")
-async def ops_rsi_experiments_list(
-    session: AsyncSession = Depends(get_session),
-    _owner=Depends(require_local_owner),
-):
-    from app.ai.rsi.attribution import compute_experiment_comparison, serialize_experiment
-    from app.models.rsi import RsiExperiment
-
-    rows = (
-        await session.scalars(
-            select(RsiExperiment).order_by(RsiExperiment.updated_at.desc(), RsiExperiment.id.desc()).limit(50)
-        )
-    ).all()
-    items = [serialize_experiment(r, await compute_experiment_comparison(session, r)) for r in rows]
-    return {"items": items}
-
-
-@router.post("/ops/rsi/experiments", status_code=201)
-async def ops_rsi_experiment_create(
-    body: RsiExperimentCreate,
-    session: AsyncSession = Depends(get_session),
-    _owner=Depends(require_local_owner),
-):
-    from app.ai.rsi.attribution import serialize_experiment
-    from app.ai.rsi.context import get_release_sha
-    from app.models.rsi import RsiExperiment, RsiExperimentEvent
-
-    existing = await session.scalar(select(RsiExperiment.id).where(RsiExperiment.slug == body.slug))
-    if existing is not None:
-        raise HTTPException(409, detail={"code": "RSI_EXPERIMENT_SLUG_EXISTS", "slug": body.slug})
-
-    exp = RsiExperiment(
-        slug=body.slug,
-        tier=body.tier,
-        target_domain=body.target_domain,
-        hypothesis=body.hypothesis,
-        ledger_run_id=body.ledger_run_id,
-        status=RsiExperiment.STATUS_DRAFT,
-        traffic_pct=0,
-        override_payload=body.override_payload,
-        release_sha=body.release_sha or get_release_sha(),
-        baseline_release_sha=body.baseline_release_sha,
-        prev_backup_dir=body.prev_backup_dir,
-        guardrails=body.guardrails,
-    )
-    session.add(exp)
-    await session.flush()
-    session.add(
-        RsiExperimentEvent(
-            experiment_id=exp.id,
-            actor="owner",
-            action="create",
-            from_status=None,
-            to_status=exp.status,
-            detail={"tier": exp.tier, "target_domain": exp.target_domain},
-        )
-    )
-    await session.commit()
-    return serialize_experiment(exp)
-
-
-@router.post("/ops/rsi/experiments/{exp_id}/transition")
-async def ops_rsi_experiment_transition(
-    exp_id: int,
-    body: RsiExperimentTransition,
-    session: AsyncSession = Depends(get_session),
-    _owner=Depends(require_local_owner),
-):
-    from app.ai.rsi.attribution import compute_experiment_comparison, serialize_experiment
-    from app.ai.rsi.overrides import invalidate_override_cache
-    from app.models.rsi import RsiExperiment, RsiExperimentEvent
-
-    exp = await session.get(RsiExperiment, exp_id)
-    if exp is None:
-        raise HTTPException(404, detail={"code": "RSI_EXPERIMENT_NOT_FOUND", "id": exp_id})
-
-    allowed = _ALLOWED_TRANSITIONS.get(exp.status, set())
-    if body.target_status not in allowed:
-        raise HTTPException(
-            409,
-            detail={
-                "code": "RSI_INVALID_TRANSITION",
-                "from": exp.status,
-                "to": body.target_status,
-                "allowed": sorted(allowed),
-            },
-        )
-    prev = exp.status
-    now = datetime.now(timezone.utc)
-    exp.status = body.target_status
-    exp.traffic_pct = _STATUS_TRAFFIC_PCT.get(body.target_status, exp.traffic_pct)
-    if body.target_status == RsiExperiment.STATUS_SOAK and exp.soak_until is None:
-        exp.soak_until = now + timedelta(hours=24)
-    if body.target_status == RsiExperiment.STATUS_ROLLED_BACK:
-        exp.rollback_reason = (body.reason or "manual_owner_rollback")[:500]
-    exp.updated_at = now
-    session.add(
-        RsiExperimentEvent(
-            experiment_id=exp.id,
-            actor="owner",
-            action="rollback" if body.target_status == RsiExperiment.STATUS_ROLLED_BACK else "transition",
-            from_status=prev,
-            to_status=body.target_status,
-            detail={"reason": body.reason, "traffic_pct": exp.traffic_pct},
-        )
-    )
-    await session.commit()
-    invalidate_override_cache()
-    comp = await compute_experiment_comparison(session, exp)
-    return serialize_experiment(exp, comp)
-
-
-@router.get("/ops/rsi/pull")
-async def ops_rsi_pull(
-    since: str | None = Query(None, max_length=64),
-    days: int = Query(14, ge=1, le=90),
-    limit: int = Query(50, ge=1, le=100),
-    session: AsyncSession = Depends(get_session),
-    _owner=Depends(require_local_owner),
-):
-    """Owner-only incremental redacted pull bundle for local Antigravity RSI CLI."""
-    from app.ai.rsi.bad_cases import build_rsi_pull_bundle
-
-    summary_snapshot = {
-        "agent": await _agent_block(session, days),
-        "quality": await _quality_block(session),
-        "engine": await _engine_block(session),
-        "trajectory": await _trajectory_block(session, days),
-        "feedback": await _feedback_block(session, days),
-    }
-    return await build_rsi_pull_bundle(
-        session,
-        ops_summary_data=summary_snapshot,
-        since=since,
-        days=days,
-        limit=limit,
-    )
-
-
-@router.get("/ops/traces/{trace_ref}")
-async def ops_trace_detail(
-    trace_ref: str,
-    session: AsyncSession = Depends(get_session),
-    _owner=Depends(require_local_owner),
-):
-    """Owner-only cross-account OTel Trace lookup by numeric Trace.id, otel_trace_id, or short_code."""
-    from app.ai.telemetry.tracing import build_span_tree, derive_otel_trace_id, serialize_span_node
-
-    ref = trace_ref.strip()
-    if not ref:
-        raise HTTPException(404, detail="trace not found")
-    stmt = select(Trace).where(
-        (Trace.otel_trace_id == ref) | (Trace.short_code == ref)
-    )
-    if ref.isdigit():
-        stmt = select(Trace).where(
-            (Trace.id == int(ref)) | (Trace.otel_trace_id == ref) | (Trace.short_code == ref)
-        )
-    t = (await session.execute(stmt.order_by(Trace.id.desc()).limit(1))).scalar_one_or_none()
-    if t is None:
-        raise HTTPException(404, detail="trace not found")
-    redact = t.kind == "project_autopilot"
-    trace_hex = getattr(t, "otel_trace_id", None) or derive_otel_trace_id(t.id or t.short_code)
-    nodes = build_span_tree(
-        [
-            serialize_span_node(
-                s,
-                trace_started_at=t.started_at,
-                fallback_trace_id=trace_hex,
-                redact_cost=redact,
-            )
-            for s in sorted(t.spans, key=lambda x: x.id or 0)
-        ]
-    )
-    return {
-        "id": t.id,
-        "short_code": t.short_code,
-        "otel_trace_id": trace_hex,
-        "kind": t.kind,
-        "title": t.title,
-        "status": t.status,
-        "duration_ms": t.duration_ms,
-        "started_at": t.started_at.isoformat() if t.started_at else None,
-        "finished_at": t.finished_at.isoformat() if t.finished_at else None,
-        "spans": nodes,
-    }
+__all__ = [
+    "router",
+    "_DAY",
+    "_window_start",
+    "_telemetry_block",
+    "_agent_query",
+    "_agent_block",
+    "_quality_block",
+    "_engine_block",
+    "_trend_block",
+    "_trajectory_block",
+    "_feedback_block",
+    "percentile",
+    "summarize_agent",
+    "ops_summary",
+    "ops_recent",
+    "ops_health",
+    "http_errors",
+    "alert_status",
+    "ops_diagnostics_analytics",
+    "ops_diagnostics_list",
+    "ops_diagnostics_export",
+    "ops_diagnostic_detail",
+    "ops_diagnostic_single_export",
+    "RsiExperimentCreate",
+    "RsiExperimentTransition",
+    "_ALLOWED_TRANSITIONS",
+    "_STATUS_TRAFFIC_PCT",
+    "ops_rsi_overview",
+    "ops_rsi_ledger",
+    "ops_rsi_experiments_list",
+    "ops_rsi_experiment_create",
+    "ops_rsi_experiment_transition",
+    "ops_rsi_pull",
+    "ops_trace_detail",
+]
