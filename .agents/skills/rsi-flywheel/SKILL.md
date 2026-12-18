@@ -174,6 +174,24 @@ Use this mode whenever the user asks to **fix issues/suggestions submitted via t
 
 ---
 
+## Mode E: Tool Call Reliability Track (`triage-tools`)
+
+Use this mode when investigating or optimizing recurring Agent tool call failures (including self-healed red-box retries like `INVALID_WORKFLOW_PARAMS` that previously hid under `ai_repaired_pass`):
+
+1. **Pull & classify tool call clusters (zero-new-table `TraceSpan` aggregation)**:
+   ```powershell
+   python scripts/rsi/rsi_cli.py pull --days 14 --limit 50
+   python scripts/rsi/rsi_cli.py triage-tools --top-k 5
+   ```
+   - Automatically filters `EXPECTED_GUARD_BLOCK` (`DEVICE_OFFLINE`, `BYOK_KEY_REQUIRED`, `SOURCE_DISCLOSURE_NOT_AUTHORIZED`, `RAW_SECRET_REJECTED`, policy denies — NEVER relax these), `STALE_RELEASE`, `ALREADY_FIXED`, and `tool:<hex>` fingerprints in cooldown.
+   - Routes actionable clusters by root cause:
+     - `TOOL_CONTRACT_FRICTION` → `workflow` (`tier2_release`): fix tool schema/output hints/tolerant defaults + Red→Green regression test.
+     - `TOOL_RUNTIME_BUG` → `bugfix` (`tier2_bugfix`): execute Mode C (`bugfix-gate`).
+     - `TOOL_MODEL_DRIFT` / `TOOL_LOOP_OR_BUDGET` → `react` (`tier1_config`): execute Mode A with real-LLM `rsi_gate.py`.
+2. **Record fingerprint in ledger**: Always pass `--error-fingerprint tool:<hex>` to `rsi_cli.py ledger append` so cooldown and post-fix regression detection activate automatically.
+
+---
+
 ## Mandatory Optimization Report Template (`docs/rsi/runs/<run-id>/report.md`)
 
 Every completed RSI run (and chat handoff summary) MUST include these 3 sections in plain, direct Chinese:

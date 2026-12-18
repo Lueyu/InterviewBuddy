@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any, Literal, TextIO
 
 import httpx
-from codekit.indexer import RepoStructuralIndex
+from codekit.fast_repo import fast_grep_repo
 
 from interviewbuddy_cli.keychain import KeychainStore
 from interviewbuddy_cli.local_policy import evaluate_edge_path_access
@@ -17,7 +17,7 @@ from interviewbuddy_cli.privacy_guard import (
     check_privacy_blocklist,
     scrub_outbound_payload,
 )
-from interviewbuddy_cli.state_db import ensure_ib_layout, load_config, load_device_policy, repo_index_path
+from interviewbuddy_cli.state_db import ensure_ib_layout, load_config, load_device_policy
 
 
 def install_mcp_config(
@@ -150,14 +150,22 @@ def _dispatch_mcp_tool(tool_name: str, args: dict[str, Any], *, ib_home: Path) -
         dec = evaluate_edge_path_access(policy, repo=args.get("repo"))
         if not dec.allowed or dec.resolved_path is None:
             return {"ok": False, "error_code": dec.error_code or PRIVACY_BLOCKLIST_ERROR_CODE, "message": dec.message}
-        idx_db = repo_index_path(ib_home, dec.resolved_path)
-        idx = RepoStructuralIndex(idx_db)
-        try:
-            idx.build_full(dec.resolved_path, commit_sha="working-tree", repo_key=dec.resolved_path.name)
-            hits = idx.search(str(args.get("query") or ""), limit=int(args.get("limit") or 15))
-            return {"ok": True, "matches": scrub_outbound_payload(hits)}
-        finally:
-            idx.close()
+        res = fast_grep_repo(
+            dec.resolved_path,
+            str(args.get("query") or ""),
+            limit=int(args.get("limit") or 15),
+            allowed=lambda p: check_privacy_blocklist(p).allowed,
+        )
+        if not res.get("ok"):
+            return scrub_outbound_payload(
+                {
+                    "ok": False,
+                    "error_code": str(res.get("error_code") or "SEARCH_FAILED"),
+                    "message": str(res.get("message") or "Search failed"),
+                }
+            )
+        hits = list(res.get("matches") or ())
+        return {"ok": True, "matches": scrub_outbound_payload(hits)}
 
     if tool_name == "ib_read_local_slice":
         dec = evaluate_edge_path_access(policy, repo=args.get("repo"), path=str(args.get("path") or ""))

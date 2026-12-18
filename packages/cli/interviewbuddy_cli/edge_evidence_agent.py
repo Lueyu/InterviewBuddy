@@ -484,7 +484,6 @@ async def run_edge_deep_scan(
         repo_root=resolved_root,
         attachments=attachments,
         fast_card={"stack": list(rmap.get("languages") or ()), "modules": list(rmap.get("directory_summary") or ())},
-        prebuilt_index=None,
         research_sources=sources,
         max_observation_chars=24_000,
         home_dir=home_dir,
@@ -552,7 +551,6 @@ async def run_edge_deep_scan(
             resolved_root,
             autopilot_report=grounded,
             allow_excerpts=allow_excerpts,
-            index_db_path=None,
         )
     )
     if eff_mode == "incremental" and prev_is_deep and isinstance(previous_card, Mapping):
@@ -654,7 +652,6 @@ async def run_edge_evidence_query(
         allow_repair=False,
         allow_shell=False,
         repo_root_override=resolved_root,
-        prebuilt_index=None,
         inspect_slice=sources.inspect_slice,
         progress_callback=progress_callback,
     )

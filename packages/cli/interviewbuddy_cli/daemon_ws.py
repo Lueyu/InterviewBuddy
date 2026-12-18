@@ -32,6 +32,8 @@ import websockets
 from codekit import LocalRepoSourceProvider, build_fast_card
 from codekit.authorship import analyze_git_authorship
 from codekit.exec_readonly import run_readonly_command, validate_readonly_argv
+from codekit.fast_repo import fast_grep_repo
+from codekit.sources import MAX_FILE_READ_BYTES
 from codekit.git_fetch import (
     GitFetchError,
     GitFetchLimitError,
@@ -39,7 +41,6 @@ from codekit.git_fetch import (
     hardened_archive_fetch,
     hardened_git_clone,
 )
-from codekit.indexer import RepoStructuralIndex, SourceChangedError
 
 from interviewbuddy_cli import device_agent
 from interviewbuddy_cli.auth_ladder import resolve_git_auth
@@ -79,7 +80,7 @@ from interviewbuddy_cli.runtime_upgrade import (
     perform_same_origin_self_upgrade,
     spawn_detached_daemon_process,
 )
-from interviewbuddy_cli.state_db import ensure_ib_layout, load_config, load_device_policy, repo_index_path
+from interviewbuddy_cli.state_db import ensure_ib_layout, load_config, load_device_policy
 
 logger = logging.getLogger(__name__)
 
@@ -293,7 +294,6 @@ class EdgeDaemonWsClient:
         self._stop_event = asyncio.Event()
         self._pending_approvals: dict[str, dict[str, Any]] = {}
         self._cloud_plugin_policies: dict[str, dict[str, Any]] = {}
-        self._index_cache: dict[str, tuple[float, RepoStructuralIndex]] = {}
         self._active_tasks: set[asyncio.Task[Any]] = set()
         self._policy_watch_interval_s = max(0.1, float(policy_watch_interval_s))
         self._scan_jobs: dict[str, dict[str, Any]] = {}
@@ -322,10 +322,6 @@ class EdgeDaemonWsClient:
         if ws is not None:
             with suppress(Exception):
                 await ws.close()
-        for idx_ts_pair in self._index_cache.values():
-            with suppress(Exception):
-                idx_ts_pair[1].close()
-        self._index_cache.clear()
 
     async def _send_json(self, payload: Mapping[str, Any]) -> None:
         ws = self._ws
@@ -470,7 +466,6 @@ class EdgeDaemonWsClient:
             self._local_connect_seq += 1
             self._connected_event.set()
             await self._send_json(self._build_hello_frame())
-            self._prewarm_authorized_indexes()
             ack: dict[str, Any] = {}
             deadline = time.monotonic() + 8.0
             got_pong = False
@@ -630,7 +625,6 @@ class EdgeDaemonWsClient:
                 },
             )
             await self._send_json(self._build_hello_frame())
-            self._prewarm_authorized_indexes()
 
             stop_waiter = asyncio.create_task(self._stop_event.wait())
             watch_task = asyncio.create_task(self._policy_watch_loop())
@@ -850,35 +844,6 @@ class EdgeDaemonWsClient:
             return False, "APPROVAL_TIMEOUT"
         finally:
             self._pending_approvals.pop(approval_id, None)
-
-    def _prewarm_authorized_indexes(self) -> None:
-        pol = get_policy_status(self.ib_home)
-        for item in (pol.get("authorized_roots") or ())[:8]:
-            raw_p = str(item.get("path") or "")
-            if raw_p:
-                root = Path(raw_p)
-                if root.is_dir() and check_privacy_blocklist(root, home_dir=self.home_dir).allowed:
-                    with suppress(Exception):
-                        self._get_or_build_repo_index(root)
-
-    def _get_or_build_repo_index(self, repo_root: Path) -> RepoStructuralIndex:
-        key = str(repo_root)
-        now = time.monotonic()
-        cached = self._index_cache.get(key)
-        if cached is not None:
-            if (now - cached[0]) >= 5.0:
-                cached[1].update_incremental(repo_root, target_sha="working-tree")
-                self._index_cache[key] = (now, cached[1])
-            return cached[1]
-        db_file = repo_index_path(self.ib_home, repo_root, wss=True)
-        existed = db_file.is_file() and db_file.stat().st_size > 0
-        idx = RepoStructuralIndex(db_file)
-        if existed and int(idx.stats().get("file_count") or 0) > 0:
-            idx.update_incremental(repo_root, target_sha="working-tree")
-        else:
-            idx.build_full(repo_root, commit_sha="working-tree", repo_key=repo_root.name)
-        self._index_cache[key] = (now, idx)
-        return idx
 
     async def _handle_rpc_request(self, frame: Mapping[str, Any]) -> None:
         request_id = str(frame.get("request_id") or "")
@@ -1686,24 +1651,12 @@ class EdgeDaemonWsClient:
 
         await self._send_progress(request_id, {"stage": "indexing", "repo": alias})
 
-        # Evict any open cached SQLite index for this repo before updating in worker thread
-        old_cached = self._index_cache.pop(str(repo_root), None)
-        if old_cached is not None:
-            with suppress(Exception):
-                old_cached[1].close()
-
-        idx_wss_path = repo_index_path(self.ib_home, repo_root, wss=True)
-
-        def _index_and_summarize() -> tuple[dict[str, Any], dict[str, Any]]:
-            # Reuse the card's index for subsequent WSS reads.
-            card_out = build_fast_card(repo_root, allow_excerpts=transfer_scope == "source", index_db_path=idx_wss_path)
+        def _summarize_zero_index() -> tuple[dict[str, Any], dict[str, Any]]:
+            card_out = build_fast_card(repo_root, allow_excerpts=transfer_scope == "source")
             tree_out = LocalRepoSourceProvider(repo_root, allow_excerpts=False).list_tree(max_depth=4, limit=200)
             return card_out, tree_out
 
-        card, tree_res = await asyncio.to_thread(_index_and_summarize)
-        if idx_wss_path.is_file():
-            with suppress(Exception):
-                self._index_cache[str(repo_root)] = (time.monotonic(), RepoStructuralIndex(idx_wss_path))
+        card, tree_res = await asyncio.to_thread(_summarize_zero_index)
         await self._send_roots_sync()
 
         safe_tree_entries = [
@@ -1728,19 +1681,40 @@ class EdgeDaemonWsClient:
         }
         return scrub_outbound_payload(payload)
 
-    def _verified_source_hits(self, repo_root: Path, query: str, limit: int):
-        cached = self._index_cache.get(str(repo_root))
-        idx = self._get_or_build_repo_index(repo_root)
-        return idx.verified_hits(
-            repo_root, query, limit=limit,
-            allowed=lambda p: check_privacy_blocklist(p, home_dir=self.home_dir).allowed,
-            refresh_empty=cached is not None and self._index_cache.get(str(repo_root)) is cached,
-        )
+    _DECL_ERE_PREFIX = (
+        r"^[ \t]*((export[ \t]+(default[ \t]+)?|pub[ \t]+)?"
+        r"(async[ \t]+)?(def|class|function|interface|type|fn|struct|enum|trait)[ \t]+|"
+        r"func[ \t]+(\([^)]+\)[ \t]+)?)"
+    )
+    _DECL_SYMBOL_RE = re.compile(
+        r"^[ \t]*(?:(?:export[ \t]+(?:default[ \t]+)?|pub[ \t]+)?"
+        r"(?:async[ \t]+)?(?:def|class|function|interface|type|fn|struct|enum|trait)[ \t]+|"
+        r"func[ \t]+(?:\([^)]+\)[ \t]+)?)([A-Za-z_][A-Za-z0-9_]*)\b"
+    )
 
-    @staticmethod
-    def _source_changed():
-        return {"_rpc_error": True, "error_code": "SOURCE_CHANGED",
-                "message": "文件在读取过程中发生变化。请在保存完成后重新读取。"}
+    @classmethod
+    def _extract_decl_symbol(cls, snippet: str) -> str | None:
+        m = cls._DECL_SYMBOL_RE.match(snippet)
+        return m.group(1) if m else None
+
+    def _live_grep(
+        self,
+        repo_root: Path,
+        query: str,
+        limit: int,
+        *,
+        path_prefix: str = "",
+        is_regex: bool = False,
+    ) -> dict[str, Any]:
+        return fast_grep_repo(
+            repo_root,
+            query,
+            path_prefix=path_prefix,
+            is_regex=is_regex,
+            limit=limit,
+            timeout=15.0,
+            allowed=lambda p: check_privacy_blocklist(p, home_dir=self.home_dir).allowed,
+        )
 
     async def _rpc_fast_search(self, request_id: str, params: Mapping[str, Any]) -> dict[str, Any]:
         t0 = time.perf_counter()
@@ -1753,10 +1727,13 @@ class EdgeDaemonWsClient:
             return err or {"_rpc_error": True, "error_code": "REPO_NOT_FOUND", "message": "Repo missing"}
 
         query = str(params.get("query") or "").strip()
+        path_prefix = str(params.get("path_prefix") or "").strip()
         limit = max(1, min(int(params.get("limit") or 20), 50))
         if query in ("", "*"):
             tree_res = await asyncio.to_thread(
-                lambda: LocalRepoSourceProvider(repo_root, allow_excerpts=True).list_tree(max_depth=6, limit=limit)
+                lambda: LocalRepoSourceProvider(repo_root, allow_excerpts=True).list_tree(
+                    path=path_prefix, max_depth=6, limit=limit
+                )
             )
             file_matches: list[dict[str, Any]] = []
             for entry in tree_res.get("entries") or ():
@@ -1793,20 +1770,27 @@ class EdgeDaemonWsClient:
                 "local_elapsed_ms": max(0, int(round((time.perf_counter() - t0) * 1000))),
             }
 
-        try:
-            hits = self._verified_source_hits(repo_root, query, limit)
-        except SourceChangedError:
-            return self._source_changed()
+        grep_res = await asyncio.to_thread(self._live_grep, repo_root, query, limit, path_prefix=path_prefix)
+        if not grep_res.get("ok"):
+            return {
+                "_rpc_error": True,
+                "error_code": str(grep_res.get("error_code") or "SEARCH_FAILED"),
+                "message": str(grep_res.get("message") or "Search failed"),
+            }
+        hits = list(grep_res.get("matches") or ())
         matches = []
-        for hit, lines in hits:
-            rel, ln = hit["path"], hit["line"]
+        for hit in hits:
+            rel = str(hit.get("path") or "")
+            ln = int(hit.get("line") or 1)
+            snip = str(hit.get("snippet") or "")[:240]
+            sym = self._extract_decl_symbol(snip)
             matches.append({
                 "path": rel,
                 "line": ln,
-                "symbol": hit.get("name"),
-                "kind": hit.get("kind", "text"),
+                "symbol": sym,
+                "kind": "symbol" if sym else "text",
                 "citation": f"{rel}:{ln}",
-                "snippet": scrub_outbound_payload(lines[ln - 1].strip()[:240]),
+                "snippet": scrub_outbound_payload(snip),
             })
 
         return {
@@ -1831,17 +1815,50 @@ class EdgeDaemonWsClient:
         start_line = int(params.get("start_line") or 1)
         end_line = int(params.get("end_line") or (start_line + 59))
         if symbol and target_file is None:
-            try:
-                hits = self._verified_source_hits(repo_root, symbol, 5)
-            except SourceChangedError:
-                return self._source_changed()
-            match = hits[0] if hits else None
-            if match is None:
+            decl_pattern = self._DECL_ERE_PREFIX + re.escape(symbol) + r"([^A-Za-z0-9_]|$)"
+            decl_res = await asyncio.to_thread(self._live_grep, repo_root, decl_pattern, 5, is_regex=True)
+            if not decl_res.get("ok"):
+                return {
+                    "_rpc_error": True,
+                    "error_code": str(decl_res.get("error_code") or "SEARCH_FAILED"),
+                    "message": str(decl_res.get("message") or "Search failed"),
+                }
+            decl_hits = list(decl_res.get("matches") or ())
+            best = next(
+                (h for h in decl_hits if self._extract_decl_symbol(str(h.get("snippet") or "")) == symbol),
+                decl_hits[0] if decl_hits else None,
+            )
+            if best is None:
+                plain_res = await asyncio.to_thread(self._live_grep, repo_root, symbol, 20)
+                if not plain_res.get("ok"):
+                    return {
+                        "_rpc_error": True,
+                        "error_code": str(plain_res.get("error_code") or "SEARCH_FAILED"),
+                        "message": str(plain_res.get("message") or "Search failed"),
+                    }
+                plain_hits = list(plain_res.get("matches") or ())
+                best = next(
+                    (h for h in plain_hits if self._extract_decl_symbol(str(h.get("snippet") or "")) == symbol),
+                    plain_hits[0] if plain_hits else None,
+                )
+            if best is None:
                 return {"_rpc_error": True, "error_code": "SYMBOL_NOT_FOUND", "message": f"Symbol not found: {symbol!r}"}
-            best, lines = match
-            rel_norm = best["path"]
-            start_line = best["line"]
-            end_line = int(best.get("line_end") or (start_line + 40))
+            rel_norm = str(best["path"])
+            start_line = int(best.get("line") or 1)
+            end_line = start_line + 40
+            raw_cand = repo_root / rel_norm
+            resolved_hit = raw_cand.resolve(strict=False)
+            if raw_cand.is_symlink() or repo_root not in resolved_hit.parents or not resolved_hit.is_file():
+                return {"_rpc_error": True, "error_code": "FILE_NOT_FOUND", "message": f"File not found: {rel_norm}"}
+            chk = check_privacy_blocklist(resolved_hit, home_dir=self.home_dir)
+            if not chk.allowed:
+                return {"_rpc_error": True, "error_code": PRIVACY_BLOCKLIST_ERROR_CODE, "message": chk.reason}
+            try:
+                if resolved_hit.stat().st_size > MAX_FILE_READ_BYTES:
+                    return {"_rpc_error": True, "error_code": "FILE_TOO_LARGE", "message": f"File exceeds read limit: {rel_norm}"}
+            except OSError:
+                return {"_rpc_error": True, "error_code": "FILE_NOT_FOUND", "message": f"File not found: {rel_norm}"}
+            lines = resolved_hit.read_text(encoding="utf-8", errors="replace").splitlines()
         else:
             if target_file is None or not target_file.is_file() or repo_root not in target_file.parents:
                 return {"_rpc_error": True, "error_code": "FILE_NOT_FOUND", "message": f"File not found: {rel_path}"}

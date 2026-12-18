@@ -20,6 +20,7 @@ from app.ai.harness.loop.react_helpers import (
     _is_readonly_unlock_blocked,
 )
 from app.ai.harness.tools import AgentToolContext, AgentToolSpec
+from app.ai.harness.tools.validation import extract_tool_target
 from app.models.study_chat import StudyMessage
 
 CancelCheck = Callable[[], bool | Awaitable[bool]]
@@ -219,6 +220,7 @@ async def execute_guarded_tool_call(
                 round_no=round_no,
                 tool_call_id=tc_id,
                 tool_name=tc_name,
+                tool_target=extract_tool_target(tc_name, tc_arguments),
                 side_effect_level=side_effect,
                 status="error",
                 elapsed_ms=elapsed,

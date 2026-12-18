@@ -1,4 +1,4 @@
-"""An index built for one checkout is never evidence about a different checkout."""
+"""Zero-index search isolates sibling checkouts and always reads live disk with zero SQLite index files."""
 from pathlib import Path
 
 import pytest
@@ -31,6 +31,7 @@ async def test_local_research_does_not_return_symbols_from_another_checkout(tmp_
     assert await _search(state, first, "SettlementBook")
     assert not await _search(state, second, "SettlementBook")
     assert await _search(state, second, "ShipmentBook")
+    assert not any((state / "index").glob("*.sqlite"))
 
 
 @pytest.mark.asyncio
@@ -44,17 +45,20 @@ async def test_local_search_detects_a_new_revision_of_the_same_checkout(tmp_path
 
 
 @pytest.mark.asyncio
-async def test_edge_index_cache_separates_equal_directory_names(tmp_path, checkouts):
+async def test_edge_live_grep_separates_equal_directory_names_without_sqlite(tmp_path, checkouts):
     client = EdgeDaemonWsClient(ib_home=tmp_path / "state", device_token="fixture", server_url="http://127.0.0.1:18001")
     first, second = checkouts
     try:
-        a = client._get_or_build_repo_index(first)
-        b = client._get_or_build_repo_index(second)
-        assert a.find_definitions("SettlementBook")
-        assert not a.find_definitions("ShipmentBook")
-        assert b.find_definitions("ShipmentBook")
-        assert not b.find_definitions("SettlementBook")
-        assert a.db_path != b.db_path
+        r1 = client._live_grep(first, "SettlementBook", 5)
+        r2 = client._live_grep(first, "ShipmentBook", 5)
+        r3 = client._live_grep(second, "ShipmentBook", 5)
+        r4 = client._live_grep(second, "SettlementBook", 5)
+        assert r1["ok"] and r1["matches"]
+        assert r2["ok"] and not r2["matches"]
+        assert r3["ok"] and r3["matches"]
+        assert r4["ok"] and not r4["matches"]
+        idx_dir = tmp_path / "state" / "index"
+        assert not (idx_dir.exists() and any(idx_dir.glob("*.sqlite")))
     finally:
         await client.close()
 
@@ -66,19 +70,3 @@ async def test_text_search_returns_the_matched_line_instead_of_the_file_header(t
     (first / "app.py").write_text("# Overview\n\n# Restock needs reconciliation\n", encoding="utf-8")
     hits = await _search(state, first, "reconciliation")
     assert [(h["line"], h["snippet"]) for h in hits] == [(3, "# Restock needs reconciliation")]
-
-
-@pytest.mark.asyncio
-async def test_cached_hit_cannot_mix_an_old_symbol_with_a_new_source_file(tmp_path, checkouts):
-    from codekit.indexer import RepoStructuralIndex
-
-    state = ensure_ib_layout(tmp_path / "state")
-    first, _ = checkouts
-    db = state / "index" / "current.sqlite"
-    with RepoStructuralIndex(db) as index:
-        index.build_full(first)
-    (first / "app.py").write_text("class RevisedBook:\n    pass\n", encoding="utf-8")
-    ctx = LocalAgentContext(ib_home=state, repo_root_override=first, prebuilt_index=db)
-    result = await execute_local_tool(ctx, "code_search_text", {"query": "SettlementBook"})
-    assert not result["ok"] and "changed" in result["message"].lower()
-    assert "RevisedBook" not in str(result)

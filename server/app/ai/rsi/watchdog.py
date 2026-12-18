@@ -52,6 +52,9 @@ DEFAULT_GUARDRAILS: dict[str, Any] = {
     "min_judge_abs": 2.80,
     "max_tokens_ratio": 1.45,
     "max_cost_ratio": 1.35,
+    "tool_error_min_samples": 15,
+    "max_tool_error_rate_delta_pp": 12.0,
+    "max_tool_error_rate_abs_pct": 35.0,
     "allow_same_family_judge_rollback": False,
 }
 
@@ -320,6 +323,27 @@ def evaluate_guardrails(
                 severity = "fatal" if severity == "fatal" else "degraded"
             else:
                 warnings.append(f"online_judge_drop_held_by_low_ws:{eff_judge_delta}")
+
+    # 6. Actionable tool error rate guardrail (expected policy/offline blocks already excluded)
+    tool_min_n = int(cfg.get("tool_error_min_samples", 15))
+    can_tool_calls = int(canary.get("tool_calls") or 0)
+    if can_tool_calls >= tool_min_n:
+        tool_delta = deltas.get("tool_actionable_error_rate_pp")
+        max_tool_delta = float(cfg.get("max_tool_error_rate_delta_pp", 12.0))
+        if tool_delta is not None and float(tool_delta) > max_tool_delta:
+            if (not ws_diversity_blocked) or float(tool_delta) >= 25.0:
+                reasons.append(f"tool_error_rate_delta:+{tool_delta}pp>+{max_tool_delta}pp")
+                severity = "fatal" if severity == "fatal" else "degraded"
+            else:
+                warnings.append(f"tool_error_rate_delta_held_by_low_ws:+{tool_delta}pp")
+        tool_abs = canary.get("tool_actionable_error_rate_pct")
+        max_tool_abs = float(cfg.get("max_tool_error_rate_abs_pct", 35.0))
+        if tool_abs is not None and float(tool_abs) > max_tool_abs:
+            if (not ws_diversity_blocked) or float(tool_abs) >= 60.0:
+                reasons.append(f"tool_error_rate_abs:{tool_abs}%>{max_tool_abs}%")
+                severity = "fatal" if severity == "fatal" else "degraded"
+            else:
+                warnings.append(f"tool_error_rate_abs_held_by_low_ws:{tool_abs}%")
 
     return {"breached": bool(reasons), "severity": severity, "reasons": reasons, "warnings": warnings}
 

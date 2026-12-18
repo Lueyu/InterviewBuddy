@@ -30,7 +30,6 @@ import httpx
 from codekit import LocalRepoSourceProvider
 from codekit.exec_readonly import run_readonly_command as codekit_run_readonly
 from codekit.fast_repo import build_zero_index_repo_map, fast_grep_repo
-from codekit.indexer import RepoStructuralIndex
 from codekit.sources import redact_source
 
 from interviewbuddy_cli.byok_sync import NoModelKeyError, resolve_model_execution_plan, sync_cloud_byok
@@ -60,7 +59,7 @@ from interviewbuddy_cli.runtime_upgrade import (
     perform_same_origin_self_upgrade,
     read_upgrade_state,
 )
-from interviewbuddy_cli.state_db import ensure_ib_layout, load_config, repo_index_path
+from interviewbuddy_cli.state_db import ensure_ib_layout, load_config
 
 ToolTier = Literal["T0", "T1", "T2"]
 ApprovalCallback = Callable[[str, str, str], Awaitable[tuple[bool, str | None]]]
@@ -94,7 +93,6 @@ class LocalAgentContext:
     http_client: httpx.Client | None = None
     pip_installer: Callable[[Path, Path], dict[str, Any]] | None = None
     repo_root_override: Path | None = None
-    prebuilt_index: Path | None = None
     inspect_slice: Callable[[str, str, int, int], None] | None = None
     subagent_runner: Callable[[str, list[str]], Awaitable[dict[str, Any]]] | None = None
 
@@ -639,80 +637,45 @@ async def _tool_code_search_text(ctx: LocalAgentContext, params: Mapping[str, An
     limit = max(1, min(int(params.get("limit") or 30), 60))
     is_regex = bool(params.get("is_regex"))
 
-    # Default Antigravity zero-index fast path (`git grep` / bounded scan; obeys .gitignore, zero SQLite).
-    # Only honor `ctx.prebuilt_index` when an explicit pinned snapshot index is supplied.
-    prepared = ctx.prebuilt_index if ctx.repo_root_override == repo_root else None
-    if prepared is None:
-        def _fast_search() -> dict[str, Any]:
-            res = fast_grep_repo(
-                repo_root,
-                query,
-                path_prefix=path_prefix,
-                is_regex=is_regex,
-                limit=limit,
-                timeout=15.0,
-                allowed=lambda p: check_privacy_blocklist(p, home_dir=ctx.home_dir).allowed,
-            )
-            inspect = ctx.inspect_slice if ctx.mode == "local_cli" else None
-            if inspect and res.get("ok"):
-                by_path: dict[str, list[int]] = {}
-                for hit in res.get("matches") or ():
-                    hp = str(hit.get("path") or "")
-                    ln = int(hit.get("line") or 0)
-                    if hp and ln > 0:
-                        by_path.setdefault(hp, []).append(ln)
-                for hp, lines in by_path.items():
-                    full = (repo_root / hp).resolve(strict=False)
-                    if repo_root in full.parents and full.is_file():
-                        with suppress(OSError):
-                            inspect(hp, full.read_text(encoding="utf-8", errors="replace"), min(lines), max(lines))
-            return res
-
-        res = await asyncio.to_thread(_fast_search)
-        if not res.get("ok"):
-            return scrub_outbound_payload(res)
-        return scrub_outbound_payload(
-            {
-                "ok": True,
-                "repo": repo_root.name,
-                "query": query,
-                "engine": res.get("engine", "git_grep"),
-                "truncated": bool(res.get("truncated")),
-                "matches": res.get("matches") or [],
-            }
+    # Zero-index fast path (`git grep` / bounded scan; obeys .gitignore, zero SQLite).
+    def _fast_search() -> dict[str, Any]:
+        res = fast_grep_repo(
+            repo_root,
+            query,
+            path_prefix=path_prefix,
+            is_regex=is_regex,
+            limit=limit,
+            timeout=15.0,
+            allowed=lambda p: check_privacy_blocklist(p, home_dir=ctx.home_dir).allowed,
         )
+        inspect = ctx.inspect_slice if ctx.mode == "local_cli" else None
+        if inspect and res.get("ok"):
+            by_path: dict[str, list[int]] = {}
+            for hit in res.get("matches") or ():
+                hp = str(hit.get("path") or "")
+                ln = int(hit.get("line") or 0)
+                if hp and ln > 0:
+                    by_path.setdefault(hp, []).append(ln)
+            for hp, lines in by_path.items():
+                full = (repo_root / hp).resolve(strict=False)
+                if repo_root in full.parents and full.is_file():
+                    with suppress(OSError):
+                        inspect(hp, full.read_text(encoding="utf-8", errors="replace"), min(lines), max(lines))
+        return res
 
-    def _search_pinned() -> list[dict[str, Any]]:
-        idx = RepoStructuralIndex(prepared)
-        try:
-            if int(idx.stats().get("file_count") or 0) == 0:
-                idx.build_full(repo_root, commit_sha="working-tree", repo_key=repo_root.name)
-            inspect = ctx.inspect_slice if ctx.mode == "local_cli" else None
-            sources: dict[str, str] = {}
-            hits = list(idx.source_hits(
-                repo_root, query, limit=limit, path_prefix=path_prefix,
-                allowed=lambda p: check_privacy_blocklist(p, home_dir=ctx.home_dir).allowed,
-                collect_source=sources.__setitem__ if inspect else None,
-            ))
-            if inspect:
-                for path, source in sources.items():
-                    numbers = [hit["line"] for hit, _ in hits if hit["path"] == path]
-                    inspect(path, source, min(numbers), max(numbers))
-            return [
-                {"path": hit["path"], "line": hit["line"], "symbol": hit.get("name"),
-                 "snippet": scrub_outbound_payload(lines[hit["line"] - 1].strip()[:220])}
-                for hit, lines in hits
-            ]
-        finally:
-            idx.close()
-
-    from codekit.indexer import SourceChangedError
-
-    try:
-        matches = await asyncio.to_thread(_search_pinned)
-    except SourceChangedError:
-        return {"ok": False, "error_code": "SOURCE_CHANGED", "message": "Source changed during lookup. Retry after saving."}
-    return {"ok": True, "repo": repo_root.name, "query": query, "matches": matches}
+    res = await asyncio.to_thread(_fast_search)
+    if not res.get("ok"):
+        return scrub_outbound_payload(res)
+    return scrub_outbound_payload(
+        {
+            "ok": True,
+            "repo": repo_root.name,
+            "query": query,
+            "engine": res.get("engine", "git_grep"),
+            "truncated": bool(res.get("truncated")),
+            "matches": res.get("matches") or [],
+        }
+    )
 
 
 async def _tool_explore_subagent(ctx: LocalAgentContext, params: Mapping[str, Any]) -> dict[str, Any]:

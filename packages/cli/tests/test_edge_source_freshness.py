@@ -1,34 +1,29 @@
-"""Citations must identify the authorized bytes, even inside the WSS cache window."""
+"""Citations must always identify live authorized bytes on disk with zero stale SQLite cache."""
 from pathlib import Path
 
 import pytest
 
-from codekit.indexer import RepoStructuralIndex
+from codekit.fast_repo import fast_grep_repo
 from codekit.sources import EphemeralUploadProvider, LocalRepoSourceProvider
 from interviewbuddy_cli.daemon_ws import EdgeDaemonWsClient
 
 
-def test_index_and_providers_filter_siblings_before_limit(tmp_path: Path):
+def test_providers_and_fast_grep_filter_siblings_before_limit(tmp_path: Path):
     repo = tmp_path / "repo"
     files = {"app_legacy/old.py": "def Lookup(): pass", "app/core.py": "def Lookup(): pass"}
     for name, body in files.items():
         path = repo / name
         path.parent.mkdir(parents=True)
         path.write_text(body, encoding="utf-8")
-    idx = RepoStructuralIndex(tmp_path / "index.db")
-    try:
-        idx.build_full(repo, commit_sha="working-tree", repo_key="fixture")
-        for prefix in ("app", "app/", "app/core.py"):
-            hits = idx.source_hits(repo, "Lookup", limit=20, allowed=lambda _: True, path_prefix=prefix)
-            assert [x["path"] for x, _ in hits] == ["app/core.py"]
-            for provider in [EphemeralUploadProvider(files), LocalRepoSourceProvider(repo)]:
-                assert [x["path"] for x in provider.list_tree(path=prefix)["entries"]] == ["app/core.py"]
-                observed = provider.search_text(path_prefix=prefix, query="Lookup")["matches"]
-                assert [x["path"] for x in observed] == ["app/core.py"]
-        for method in (idx.search, idx.find_definitions):
-            assert method("Lookup", limit=1, path_prefix="app_legacy")[0]["path"] == "app_legacy/old.py"
-    finally:
-        idx.close()
+    for prefix in ("app", "app/", "app/core.py"):
+        hits = fast_grep_repo(repo, "Lookup", path_prefix=prefix, limit=20)["matches"]
+        assert [x["path"] for x in hits] == ["app/core.py"]
+        for provider in [EphemeralUploadProvider(files), LocalRepoSourceProvider(repo)]:
+            assert [x["path"] for x in provider.list_tree(path=prefix)["entries"]] == ["app/core.py"]
+            observed = provider.search_text(path_prefix=prefix, query="Lookup")["matches"]
+            assert [x["path"] for x in observed] == ["app/core.py"]
+    legacy_hits = fast_grep_repo(repo, "Lookup", path_prefix="app_legacy", limit=1)["matches"]
+    assert legacy_hits[0]["path"] == "app_legacy/old.py"
 
 
 @pytest.fixture
@@ -39,24 +34,19 @@ def device(tmp_path):
     path.write_text("def readTicket(): return 1\n", encoding="utf-8")
     device = EdgeDaemonWsClient.__new__(EdgeDaemonWsClient)
     device.ib_home, device.home_dir = tmp_path / "ib", tmp_path / "profile"
-    device._index_cache = {}
 
     async def granted(**kw):
         assert kw["repo"] == "fixture" and kw["action_kind"] in {"fast_search", "read_symbol_slice"}
         return repo, None, None
 
     device._check_repo_policy_and_ask = granted
-    idx = device._get_or_build_repo_index(repo)
-    try:
-        yield device, path, idx
-    finally:
-        idx.close()
+    return device, path, tmp_path / "ib"
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("symbol", [True, False])
-async def test_cached_edge_lookups_refresh_changed_lines_and_new_names(device, symbol):
-    daemon, path, _ = device
+async def test_zero_index_edge_lookups_always_read_live_disk_with_zero_sqlite(device, symbol):
+    daemon, path, ib_home = device
     path.write_text("# changed\n\ndef readTicket(): return 7\n", encoding="utf-8")
     if symbol:
         result = await daemon._rpc_read_symbol_slice("one", {"repo": "fixture", "symbol": "readTicket"})
@@ -68,26 +58,68 @@ async def test_cached_edge_lookups_refresh_changed_lines_and_new_names(device, s
     path.write_text("def newFunction(): return 3\n", encoding="utf-8")
     fresh = await daemon._rpc_fast_search("two", {"repo": "fixture", "query": "newFunction"})
     assert fresh["matches"][0]["line"] == 1
+    assert not any(ib_home.rglob("*.sqlite")) if ib_home.exists() else True
+
+
+def test_extract_decl_symbol_requires_whitespace_and_handles_ts_js():
+    assert EdgeDaemonWsClient._extract_decl_symbol("default_timeout = 10") is None
+    assert EdgeDaemonWsClient._extract_decl_symbol("classifier = Model()") is None
+    assert EdgeDaemonWsClient._extract_decl_symbol("def build_fast_card(repo):") == "build_fast_card"
+    assert EdgeDaemonWsClient._extract_decl_symbol("async def handle_rpc(self):") == "handle_rpc"
+    assert EdgeDaemonWsClient._extract_decl_symbol("function helper() {") == "helper"
+    assert EdgeDaemonWsClient._extract_decl_symbol("interface Config {") == "Config"
+    assert EdgeDaemonWsClient._extract_decl_symbol("export default async function main() {") == "main"
+    assert EdgeDaemonWsClient._extract_decl_symbol("func (s *Srv) Handle() {") == "Handle"
+    assert EdgeDaemonWsClient._extract_decl_symbol("pub async fn execute() {") == "execute"
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("symbol", [True, False])
-async def test_still_changing_file_returns_retryable_failure_without_mixed_results(device, monkeypatch, symbol):
-    daemon, path, idx = device
-    path.write_text("def readTicket(): return 2\n", encoding="utf-8")
-    refresh = idx.update_incremental
-    attempts = []
+@pytest.mark.parametrize("init_git", [False, True])
+async def test_read_symbol_slice_prefers_definition_over_alphabetical_imports(tmp_path: Path, init_git: bool):
+    import subprocess
 
-    def race(*args, **kwargs):
-        refresh(*args, **kwargs)
-        attempts.append(True)
-        path.write_text("def readTicket(): return 3\n", encoding="utf-8")
+    repo = tmp_path / f"symrepo_{int(init_git)}"
+    repo.mkdir()
+    for i in range(8):
+        (repo / f"a_caller_{i:02d}.py").write_text("from zzz_impl import build_fast_card\nbuild_fast_card()\n", encoding="utf-8")
+    (repo / "zzz_impl.py").write_text("# impl\ndef build_fast_card(repo):\n    return {'ok': True}\n", encoding="utf-8")
+    if init_git:
+        subprocess.run(["git", "-C", str(repo), "init"], check=True, capture_output=True)
 
-    monkeypatch.setattr(idx, "update_incremental", race)
-    if symbol:
-        result = await daemon._rpc_read_symbol_slice("race", {"repo": "fixture", "symbol": "readTicket"})
-    else:
-        result = await daemon._rpc_fast_search("race", {"repo": "fixture", "query": "readTicket"})
-    assert len(attempts) == 1
-    assert result["_rpc_error"] and result["error_code"] == "SOURCE_CHANGED"
-    assert not result.get("matches") and not result.get("content")
+    daemon = EdgeDaemonWsClient.__new__(EdgeDaemonWsClient)
+    daemon.ib_home, daemon.home_dir = tmp_path / "ib", tmp_path / "profile"
+
+    async def granted(**_kw):
+        return repo, None, None
+
+    daemon._check_repo_policy_and_ask = granted
+
+    res = await daemon._rpc_read_symbol_slice("sym", {"repo": repo.name, "symbol": "build_fast_card"})
+    assert res.get("_rpc_error") is not True
+    assert res["path"] == "zzz_impl.py"
+    assert res["start_line"] == 2
+    assert "def build_fast_card" in res["content"]
+
+    prefixed = await daemon._rpc_fast_search("pf", {"repo": repo.name, "query": "build_fast_card", "path_prefix": "zzz_impl.py"})
+    assert [m["path"] for m in prefixed["matches"]] == ["zzz_impl.py"]
+
+
+@pytest.mark.asyncio
+async def test_fast_search_propagates_grep_error_honestly(tmp_path: Path, monkeypatch):
+    repo = tmp_path / "errrepo"
+    repo.mkdir()
+    (repo / "a.py").write_text("x = 1\n", encoding="utf-8")
+    daemon = EdgeDaemonWsClient.__new__(EdgeDaemonWsClient)
+    daemon.ib_home, daemon.home_dir = tmp_path / "ib", tmp_path / "profile"
+
+    async def granted(**_kw):
+        return repo, None, None
+
+    daemon._check_repo_policy_and_ask = granted
+    monkeypatch.setattr(
+        "interviewbuddy_cli.daemon_ws.fast_grep_repo",
+        lambda *_a, **_kw: {"ok": False, "error_code": "GREP_TIMEOUT", "message": "timed out", "matches": []},
+    )
+    res = await daemon._rpc_fast_search("err", {"repo": repo.name, "query": "x"})
+    assert res.get("_rpc_error") is True
+    assert res.get("error_code") == "GREP_TIMEOUT"
