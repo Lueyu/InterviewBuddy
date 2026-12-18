@@ -183,7 +183,12 @@ async def issue_exam(
     retest_plan = None
     study_topic = None
     if study_practice is not None:
-        from app.domains.study.practice import assert_retest_ready, resolve_retest_skill, skill_snapshot, taught_question_ids
+        from app.domains.study.practice import (
+            assert_retest_ready,
+            resolve_retest_skill,
+            skill_snapshot,
+            taught_question_ids,
+        )
         if study_practice.retest_exam_id:
             previous = await get_own_exam_fn(session, ws, study_practice.retest_exam_id, lock=True)
             maybe_expire_fn(previous)

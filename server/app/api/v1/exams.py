@@ -20,18 +20,18 @@ from app.api.deps import get_workspace, require_developer_workspace
 from app.api.v1.exams_creation import (
     create_exam,
     issue_exam,
-    router as _creation_router,
 )
+from app.api.v1.exams_creation import router as _creation_router
 from app.api.v1.exams_lifecycle import (
     _exam_detail,
     _finalize_exam,
     abort_exam,
     get_exam,
     rescore_exam,
-    router as _lifecycle_router,
     save_answer,
     submit_exam,
 )
+from app.api.v1.exams_lifecycle import router as _lifecycle_router
 from app.api.v1.exams_reports import (
     DEEP_DIAG_FIX,
     DEEP_DIAG_SYSTEM,
@@ -46,8 +46,8 @@ from app.api.v1.exams_reports import (
     exam_report,
     exam_report_deep,
     get_shadow_reviews,
-    router as _reports_router,
 )
+from app.api.v1.exams_reports import router as _reports_router
 from app.api.v1.exams_shared import (
     EXAM_HISTORY_PAGE_SIZE,
     EXAM_KINDS,

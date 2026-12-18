@@ -7,20 +7,11 @@ from fastapi import APIRouter
 
 from app.ai.harness.context.untrusted_envelope import SOURCE_AUTHORITY_CONTRACT, source_json, source_review
 from app.ai.llm.adapter import AgentAdapter, prompt_messages
-from app.db import SessionLocal
-from app.domains.bank import review_actions
-from app.domains.bank.answer_gen import generate_answer
-from app.domains.bank.import_text import extract_structured_questions as _extract_structured_questions
-from app.domains.bank.import_text import read_json
-from app.domains.bank.rewrite import rewrite_interview_questions
-from app.domains.project.context import PROFILE_LABELS, project_profile
-from app.platform.documents.text_extract import MAX_FILE_BYTES, MAX_TEXT_CHARS, extract_many_async
-
 from app.api.v1.bank_browse import (
-    MergeReq,
-    QuestionUpdate,
     SKILL_TOPIC,
     TOPIC_SKILL,
+    MergeReq,
+    QuestionUpdate,
     _own_question,
     _skill_map,
     _with_visible_study_session,
@@ -30,13 +21,13 @@ from app.api.v1.bank_browse import (
     list_experienced_bank,
     list_interview_sets,
     merge_question,
-    router as _browse_router,
     update_question,
 )
+from app.api.v1.bank_browse import router as _browse_router
 from app.api.v1.bank_import_extract import (
     BANK_IMPORT_EXTRACT_SYSTEM,
-    SKILL_KEYWORDS,
     SKILL_KEYS,
+    SKILL_KEYWORDS,
     _extract_questions,
     _fill_answers,
     _guess_skill,
@@ -57,22 +48,30 @@ from app.api.v1.bank_import_review import (
     regenerate_item_answer,
     reject_import_item,
     review_import_item,
-    router as _import_review_router,
 )
+from app.api.v1.bank_import_review import router as _import_review_router
 from app.api.v1.bank_imports import (
+    _BG_IMPORT_TASKS,
     IMPORT_STEPS,
     ApproveItemReq,
     StartImportReq,
-    _BG_IMPORT_TASKS,
     _process_import,
     _start_import_session,
     import_status,
     pending_imports,
-    router as _imports_router,
     shutdown_import_tasks,
     start_import,
     start_import_upload,
 )
+from app.api.v1.bank_imports import router as _imports_router
+from app.db import SessionLocal
+from app.domains.bank import review_actions
+from app.domains.bank.answer_gen import generate_answer
+from app.domains.bank.import_text import extract_structured_questions as _extract_structured_questions
+from app.domains.bank.import_text import read_json
+from app.domains.bank.rewrite import rewrite_interview_questions
+from app.domains.project.context import PROFILE_LABELS, project_profile
+from app.platform.documents.text_extract import MAX_FILE_BYTES, MAX_TEXT_CHARS, extract_many_async
 
 router = APIRouter()
 router.include_router(_browse_router)

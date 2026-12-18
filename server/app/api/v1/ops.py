@@ -25,8 +25,8 @@ from app.api.v1.ops_diagnostics import (
     ops_diagnostics_analytics,
     ops_diagnostics_export,
     ops_diagnostics_list,
-    router as _diagnostics_router,
 )
+from app.api.v1.ops_diagnostics import router as _diagnostics_router
 from app.api.v1.ops_metrics import (
     _DAY,
     _agent_block,
@@ -49,8 +49,8 @@ from app.api.v1.ops_rsi import (
     ops_rsi_overview,
     ops_rsi_pull,
     ops_trace_detail,
-    router as _rsi_router,
 )
+from app.api.v1.ops_rsi import router as _rsi_router
 from app.api.v1.ops_trajectory import _feedback_block, _trajectory_block
 from app.db import get_session
 from app.platform.runtime.failure_signals import FailureCode, failure_snapshot, record_failure

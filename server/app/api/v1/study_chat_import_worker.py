@@ -1,9 +1,9 @@
 """Background worker and intent detection for immersive in-chat interview material imports."""
 import asyncio
-from contextlib import suppress
-from datetime import datetime, timezone
 import re
 import time
+from contextlib import suppress
+from datetime import datetime, timezone
 
 from fastapi import HTTPException
 from sqlalchemy import select

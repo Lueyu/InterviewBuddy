@@ -17,13 +17,6 @@ from app.ai.llm.adapter import adapter, get_llm_config, set_llm_config_cache
 from app.ai.llm.billing import BILLING_SETTING_KEY, BillingOverride, BillingScope, money
 from app.ai.llm.endpoint_config import endpoint, resolve_llm_config
 from app.ai.llm.presets import detect_preset_id, normalize_base_url, serialize_presets
-from app.config import get_settings
-from app.platform.auth.secret_storage import open_setting, seal_setting
-from app.platform.repos.github_write import get_github_token, set_github_token_cache
-from app.platform.runtime.product_boundary import require_new_pack
-from app.platform.security.outbound import validate_model_url
-from app.platform.workspace.setup import ensure_personal_workspace
-
 from app.api.v1.settings_integrations import (
     AsrUpdate,
     GithubUpdate,
@@ -37,7 +30,6 @@ from app.api.v1.settings_integrations import (
     reset_gitcode_read_settings,
     reset_github,
     reset_tts_settings,
-    router as _integrations_router,
     test_asr_settings,
     test_tts_settings,
     update_asr_settings,
@@ -45,6 +37,7 @@ from app.api.v1.settings_integrations import (
     update_github,
     update_tts_settings,
 )
+from app.api.v1.settings_integrations import router as _integrations_router
 from app.api.v1.settings_llm import (
     LlmBillingInput,
     LlmReadiness,
@@ -61,29 +54,29 @@ from app.api.v1.settings_llm import (
     get_llm,
     get_llm_readiness,
     reset_llm,
-    router as _llm_router,
     test_llm,
     update_llm,
 )
+from app.api.v1.settings_llm import router as _llm_router
 from app.api.v1.settings_local_byok import (
-    LocalByokTestBody,
     _OVERSEAS_HOSTS,
+    LocalByokTestBody,
     _friendly_connectivity_hint,
     cleanup_legacy_cloud_byok_keys,
-    router as _local_byok_router,
     test_local_byok_ephemeral,
 )
+from app.api.v1.settings_local_byok import router as _local_byok_router
 from app.api.v1.settings_overview import (
     AccountUpdate,
     _owner_user,
     _row,
     delete_workspace,
     export_workspace,
-    router as _overview_router,
     settings_overview,
     update_account,
     update_workspace,
 )
+from app.api.v1.settings_overview import router as _overview_router
 from app.api.v1.settings_workspace_llm import (
     LlmSharingUpdate,
     WorkspaceLlmTest,
@@ -92,11 +85,11 @@ from app.api.v1.settings_workspace_llm import (
     delete_workspace_llm,
     get_llm_sharing,
     get_workspace_llm,
-    router as _workspace_llm_router,
     test_workspace_llm,
     update_llm_sharing,
     update_workspace_llm,
 )
+from app.api.v1.settings_workspace_llm import router as _workspace_llm_router
 from app.api.v1.settings_workspaces import (
     WorkspaceCreate,
     WorkspaceDelete,
@@ -112,9 +105,15 @@ from app.api.v1.settings_workspaces import (
     create_workspace,
     delete_workspace_by_id,
     list_workspaces,
-    router as _workspaces_router,
     update_workspace_by_id,
 )
+from app.api.v1.settings_workspaces import router as _workspaces_router
+from app.config import get_settings
+from app.platform.auth.secret_storage import open_setting, seal_setting
+from app.platform.repos.github_write import get_github_token, set_github_token_cache
+from app.platform.runtime.product_boundary import require_new_pack
+from app.platform.security.outbound import validate_model_url
+from app.platform.workspace.setup import ensure_personal_workspace
 
 router = APIRouter()
 router.include_router(_workspaces_router)
