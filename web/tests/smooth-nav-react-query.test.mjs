@@ -7,6 +7,7 @@ import { MemoryRouter, Route, Routes } from "react-router-dom";
 
 import { api } from "../src/api/client.ts";
 import { devicesApi } from "../src/api/devices.ts";
+import { knowledgeApi } from "../src/api/knowledge.ts";
 import { runtimeApi } from "../src/api/runtime.ts";
 import {
   AppQueryProvider,
@@ -300,6 +301,10 @@ test("Cold-start TwinProfile without cache shows skeleton instead of fake '0 项
 
 test("LibraryHome uses single aggregated /library/summary request and write-side invalidation refreshes inactive cache", async (t) => {
   setupBrowserEnv(t);
+  t.mock.method(knowledgeApi, "getSummary", async () => ({
+    counts_by_kind: { uploaded_file: 0, library_note: 2, library_question: 42, library_interview_set: 1, project_dossier: 2, jd_source: 0 },
+    total_ready: 47,
+  }));
   let summaryVersion = 1;
   const requestedPaths = [];
 
@@ -372,8 +377,8 @@ test("LibraryHome uses single aggregated /library/summary request and write-side
         ),
       );
     });
-    const memCard = view.root.findByProps({ "data-testid": "library-card-memory" });
-    assert.match(collectText(memCard), /5\s*条记忆/);
+    const memCard = view.root.findByProps({ "data-testid": "bento-card-memory" });
+    assert.match(collectText(memCard), /5\s*条/);
   } finally {
     if (view) await act(async () => view.unmount());
     client.clear();
@@ -382,6 +387,10 @@ test("LibraryHome uses single aggregated /library/summary request and write-side
 
 test("AppQueryProvider isolates cache across account/workspace scopeKey changes", async (t) => {
   setupBrowserEnv(t);
+  t.mock.method(knowledgeApi, "getSummary", async () => ({
+    counts_by_kind: { uploaded_file: 0, library_note: 0, library_question: 0, library_interview_set: 0, project_dossier: 0, jd_source: 0 },
+    total_ready: 0,
+  }));
   let activeScope = "userA:personal";
   t.mock.method(api, "get", async (reqPath) => {
     if (reqPath === "/library/summary") {
@@ -425,14 +434,14 @@ test("AppQueryProvider isolates cache across account/workspace scopeKey changes"
       view = create(h(Harness, { scopeKey: "userA:personal" }));
       await flush();
     });
-    assert.match(collectText(view.root.findByProps({ "data-testid": "library-card-memory" })), /11/);
+    assert.match(collectText(view.root.findByProps({ "data-testid": "bento-card-memory" })), /11/);
 
     activeScope = "userB:personal";
     await act(async () => {
       view.update(h(Harness, { scopeKey: "userB:personal" }));
       await flush();
     });
-    assert.match(collectText(view.root.findByProps({ "data-testid": "library-card-memory" })), /22/);
+    assert.match(collectText(view.root.findByProps({ "data-testid": "bento-card-memory" })), /22/);
   } finally {
     if (view) await act(async () => view.unmount());
   }

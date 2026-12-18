@@ -8,7 +8,6 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "build:bank": "node scripts/build-bank.mjs",
     "test": "node --import ./tests/register.mjs --test tests/*.test.mjs",
     "typecheck": "tsc --noEmit",
     "lint": "eslint src",
@@ -22,7 +21,6 @@
       "src/main.tsx",
       "src/public/__tests__/*.test.tsx",
       "src/interview/__tests__/*.test.tsx",
-      "scripts/build-bank.mjs",
       "tests/register.mjs",
       "tests/*.test.mjs"
     ],

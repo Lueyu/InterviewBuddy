@@ -1,18 +1,9 @@
 {
-  "name": "agent-interview-deploy",
+  "name": "interviewbuddy-deploy-ops",
   "private": true,
-  "description": "AI Agent 面试题库静态站部署脚本（阿里云 OSS + 自定义域名 + Let's Encrypt HTTPS）",
+  "description": "Alibaba Cloud SDK helpers for InterviewBuddy deployment operations",
   "type": "module",
-  "scripts": {
-    "build": "node prepare.mjs",
-    "deploy:oss": "node deploy-oss.mjs",
-    "deploy:https": "node setup-https.mjs",
-    "enforce:https": "node enforce-https.mjs",
-    "verify": "node verify.mjs"
-  },
   "dependencies": {
-    "@alicloud/alidns20150109": "^4.6.1",
-    "acme-client": "^5.4.0",
     "ali-oss": "^6.23.0"
   }
 }

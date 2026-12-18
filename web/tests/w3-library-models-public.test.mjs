@@ -7,6 +7,7 @@ import { createElement as h, StrictMode } from "react";
 import { act, create } from "react-test-renderer";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { api } from "../src/api/client.ts";
+import { knowledgeApi } from "../src/api/knowledge.ts";
 import { setLocale } from "../src/i18n.ts";
 import { WorkspaceSessionProviderForTest } from "../src/interview/auth/AuthGate.tsx";
 import Library from "../src/interview/library/Library.tsx";
@@ -166,6 +167,17 @@ function mockLibraryReads(
       to: "/library/notes",
     })),
   ];
+  t.mock.method(knowledgeApi, "getSummary", async () => ({
+    counts_by_kind: {
+      uploaded_file: 0,
+      library_note: notes.length,
+      library_question: 0,
+      library_interview_set: sets.length,
+      project_dossier: projects.length,
+      jd_source: 0,
+    },
+    total_ready: notes.length + sets.length + projects.length,
+  }));
   t.mock.method(api, "get", async (reqPath) => {
     if (reqPath === "/library/summary") {
       return {
@@ -228,35 +240,34 @@ async function mountLibrary(t, route = "/library") {
 // IB-16: Traceable Sources (Empty, Project-Only, Same-Prefix Notes, Keyboard, EN)
 // ============================================================================
 
-test("Mobile library offers every collection and an honest, single draft action", async (t) => {
+test("Mobile library offers 4-pillar Bento hub with direct asset tiles, wrong book, dreaming, and starter pack trigger", async (t) => {
   setupBrowserEnv(t, { mobile: true });
   mockLibraryReads(t, { projects: [{ id: 706, name: "Gateway Notes" }] });
   const view = await mountLibrary(t);
-  const menu = view.root.findByProps({ "data-testid": "mobile-library-drawer-trigger" });
-  assert.equal(menu.props["aria-expanded"], false);
   const text = collectText(view.toJSON());
+  assert.match(text, /资料库/);
+  assert.match(text, /参考文档/);
+  assert.match(text, /项目档案/);
+  assert.match(text, /收藏 JD/);
+  assert.match(text, /复习笔记/);
+  assert.match(text, /错题本/);
+  assert.match(text, /夜间整理/);
+  assert.match(text, /播客/);
   assert.doesNotMatch(text, /4 项|5-8m|高频追问防线|生成首期讲稿/);
-  assert.match(text, /Gateway Notes/);
-  assert.match(text, /示例追问/);
-  assert.equal(view.root.findAllByProps({ "data-testid": "mobile-podcast-generate-btn" }).length, 1);
-  await act(async () => menu.props.onClick());
-  const panel = view.root.findByProps({ "data-testid": "mobile-library-hub-sheet" });
-  assert.deepEqual(panel.findAllByType("a").map((a) => a.props.href).sort(), [
-    "/library/history", "/library/materials", "/library/memory", "/library/notes",
-    "/library/podcasts", "/library/projects", "/library/questions", "/twin",
-  ]);
-  const pack = panel.findAllByType("button").find(b => b.children.includes("生成岗位母题"));
+  const pack = view.root.findByProps({ "data-testid": "bento-generate-starter-btn" });
   assert.equal(typeof pack?.props.onClick, "function", "mobile can request the same starter pack");
   assert.equal(pack.props.disabled, false);
-  const link = (href) => panel.findAllByType("a").find((a) => a.props.href === href);
-  assert.match(collectText(link("/library/projects")), /1/);
-  assert.doesNotMatch(collectText(link("/twin")), /1/);
+  const projectTile = view.root.findByProps({ "data-testid": "bento-asset-projects" });
+  assert.equal(projectTile.props.to, "/library/projects");
+  assert.match(collectText(projectTile), /1/);
+  const composeLink = view.root.findByProps({ "data-testid": "bento-podcast-compose-link" });
+  assert.equal(composeLink.props.to, "/library/podcasts?compose=1");
 });
 
-test("IB-16: Empty library shows honest empty state with import CTAs and zero fake causal graph nodes", async (t) => {
+test("IB-16: Empty library podcasts composer shows honest empty state with import CTAs and zero fake causal graph nodes", async (t) => {
   setupBrowserEnv(t);
   mockLibraryReads(t, { notes: [], projects: [], sets: [], episodes: [] });
-  const view = await mountLibrary(t);
+  const view = await mountLibrary(t, "/library/podcasts?compose=1");
 
   assert.equal(view.root.findAllByProps({ "data-testid": "library-knowledge-graph" }).length, 0);
   assert.ok(view.root.findByProps({ "data-testid": "library-source-list" }));
@@ -274,7 +285,7 @@ test("IB-16: Project-only library lists PROJ-{id} honestly without claiming pers
     projects: [{ id: 7, name: "Agent Gateway Router", last_scanned_at: "2026-12-14T08:00:00Z" }],
     sets: [],
   });
-  const view = await mountLibrary(t);
+  const view = await mountLibrary(t, "/library/podcasts?compose=1");
 
   assert.ok(view.root.findByProps({ "data-testid": "library-source-project-only-note" }));
   const projBtn = view.root.findByProps({ "data-testid": "library-source-item-PROJ-7" });
@@ -292,7 +303,7 @@ test("IB-16: Identical 12-char prefix notes stay distinct by full title & NOTE-{
   const set1 = { id: "s9", import_id: 9, title: "字节 AI Agent 一面真题", project_name: "Agent" };
   mockLibraryReads(t, { notes: [noteA, noteB], projects: [], sets: [set1] });
 
-  const view = await mountLibrary(t);
+  const view = await mountLibrary(t, "/library/podcasts?compose=1");
 
   const btnA = view.root.findByProps({ "data-testid": "library-source-item-NOTE-101" });
   const btnB = view.root.findByProps({ "data-testid": "library-source-item-NOTE-102" });
@@ -374,20 +385,30 @@ test("IB-17: Podcast 4-state badges strictly distinguish Draft, Synthesizing, Pl
   assert.equal(resolvePodcastPlaybackTier({ status: "ready", audio_expired: false }, { offlineCached: false }).labelZh, "云端可播");
   assert.equal(resolvePodcastPlaybackTier({ status: "ready", audio_expired: false }, { offlineCached: true }).labelZh, "本机已缓存");
 
-  const episodes = [
-    { id: 1, source_id: 1, question_id: 1, question_code: "Q-1", title: "草稿集", topic: "RAG", part: 1, status: "draft", duration_seconds: 0, position_seconds: 0, familiarity: "unmarked", error: null },
-    { id: 2, source_id: 2, question_id: 2, question_code: "Q-2", title: "合成集", topic: "Agent", part: 1, status: "synthesizing", duration_seconds: 0, position_seconds: 0, familiarity: "unmarked", error: null },
-    { id: 3, source_id: 3, question_id: 3, question_code: "Q-3", title: "云端集", topic: "KV", part: 1, status: "ready", audio_expired: false, duration_seconds: 180, position_seconds: 0, familiarity: "unmarked", error: null },
-    { id: 4, source_id: 4, question_id: 4, question_code: "Q-4", title: "离线集", topic: "Memory", part: 1, status: "ready", audio_expired: false, duration_seconds: 210, position_seconds: 0, familiarity: "unmarked", error: null },
+  const cases = [
+    {
+      ep: { id: 1, source_id: 1, question_id: 1, question_code: "Q-1", title: "草稿集", topic: "RAG", part: 1, status: "draft", duration_seconds: 0, position_seconds: 0, familiarity: "unmarked", error: null },
+      expected: "讲稿草稿",
+    },
+    {
+      ep: { id: 2, source_id: 2, question_id: 2, question_code: "Q-2", title: "合成集", topic: "Agent", part: 1, status: "synthesizing", duration_seconds: 0, position_seconds: 0, familiarity: "unmarked", error: null },
+      expected: "音频合成中",
+    },
+    {
+      ep: { id: 3, source_id: 3, question_id: 3, question_code: "Q-3", title: "云端集", topic: "KV", part: 1, status: "ready", audio_expired: false, duration_seconds: 180, position_seconds: 0, familiarity: "unmarked", error: null },
+      expected: "云端可播",
+    },
+    {
+      ep: { id: 4, source_id: 4, question_id: 4, question_code: "Q-4", title: "离线集", topic: "Memory", part: 1, status: "ready", audio_expired: false, duration_seconds: 210, position_seconds: 0, familiarity: "unmarked", error: null },
+      expected: "本机已缓存",
+    },
   ];
-  mockLibraryReads(t, { episodes, ttsConfigured: false });
-  const view = await mountLibrary(t);
-
-  assert.equal(collectText(view.root.findByProps({ "data-testid": "podcast-tier-badge-1" })).trim(), "讲稿草稿");
-  assert.equal(collectText(view.root.findByProps({ "data-testid": "podcast-tier-badge-2" })).trim(), "音频合成中");
-  assert.equal(collectText(view.root.findByProps({ "data-testid": "podcast-tier-badge-3" })).trim(), "云端可播");
-  assert.equal(collectText(view.root.findByProps({ "data-testid": "podcast-tier-badge-4" })).trim(), "本机已缓存");
-  assert.doesNotMatch(collectText(view.toJSON()), /可随时离线收听/);
+  for (const c of cases) {
+    mockLibraryReads(t, { episodes: [c.ep], ttsConfigured: false });
+    const view = await mountLibrary(t);
+    assert.equal(collectText(view.root.findByProps({ "data-testid": `podcast-tier-badge-${c.ep.id}` })).trim(), c.expected);
+    assert.doesNotMatch(collectText(view.toJSON()), /可随时离线收听/);
+  }
 });
 
 test("IB-17: browsing the library does not mark an unseen transcript as exposed", async (t) => {
@@ -419,7 +440,7 @@ test("IB-17: Unverified scripts never expose a save or audio path, even with an 
       degraded: true, generation_mode: "degraded_no_llm", degraded_reason: "LLM_USAGE_UNAVAILABLE",
     };
   });
-  const view = await mountLibrary(t);
+  const view = await mountLibrary(t, "/library/podcasts?compose=1");
   await act(async () => {
     await view.root.findByProps({ "data-testid": "library-synthesize-commute-podcast-btn" }).props.onClick();
   });
@@ -475,7 +496,7 @@ test("IB-17: Commute podcast shows preview confirmation banner when requires_ban
     };
   });
 
-  const view = await mountLibrary(t);
+  const view = await mountLibrary(t, "/library/podcasts?compose=1");
 
   await act(async () => {
     view.root.findByProps({ "data-testid": "commute-topic-input" }).props.onChange({

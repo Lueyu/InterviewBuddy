@@ -5,6 +5,7 @@ import { createMemoryRouter, MemoryRouter, RouterProvider } from "react-router-d
 import { act, create } from "react-test-renderer";
 
 import { api } from "../src/api/client.ts";
+import { knowledgeApi } from "../src/api/knowledge.ts";
 import { AppStateProvider } from "../src/components/AppState.tsx";
 import InterviewShell from "../src/interview/InterviewShell.tsx";
 import { InterviewAppearance } from "../src/interview/appearance.tsx";
@@ -374,6 +375,10 @@ test("Collections hides GitHub repo scanner for consulting pack and uploads PPTX
 
 test("AddContextPopover hides local folder picker when repo_scan === false and omits NDA redaction ceremony", async (t) => {
   setupEnv(t, "/chat");
+  t.mock.method(knowledgeApi, "getSummary", async () => ({
+    counts_by_kind: { uploaded_file: 0, library_note: 0, library_question: 0, library_interview_set: 0, project_dossier: 0, jd_source: 0 },
+    total_ready: 0,
+  }));
   let view;
   await act(async () => {
     view = create(

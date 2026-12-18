@@ -192,38 +192,11 @@ def resolve_model_execution_plan(
     )
 
 
-def call_vendor_chat(
-    plan: ModelExecutionPlan,
-    messages: list[dict[str, Any]],
-    *,
-    client: httpx.Client | None = None,
-    timeout: float = 30.0,
-) -> dict[str, Any]:
-    """Send direct vendor completion request under Plan A / Plan C (never routing code through InterviewBuddy cloud)."""
-    if not plan.direct_vendor_call or not plan.api_key or not plan.base_url:
-        raise ValueError("Direct vendor call requires Plan A or Plan C with base_url and api_key")
-    url = plan.base_url.rstrip("/") + "/chat/completions"
-    own_client = client is None
-    http = client or httpx.Client(timeout=timeout)
-    try:
-        resp = http.post(
-            url,
-            headers={"Authorization": f"Bearer {plan.api_key}", "Content-Type": "application/json"},
-            json={"model": plan.model, "messages": messages, "temperature": 0.2},
-        )
-        resp.raise_for_status()
-        return resp.json()
-    finally:
-        if own_client:
-            http.close()
-
-
 __all__ = [
     "CLOUD_BYOK_KEY",
     "LOCAL_BYOK_KEY",
     "ModelExecutionPlan",
     "NoModelKeyError",
-    "call_vendor_chat",
     "clear_cloud_byok",
     "clear_local_key",
     "resolve_model_execution_plan",

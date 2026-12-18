@@ -5,7 +5,6 @@ export { EvidenceGauge, type GaugeDomain } from "./EvidenceGauge";
 export { HonestRadar } from "./HonestRadar";
 export { Icon, type IconName } from "./Icon";
 export {
-  AIThinkingOrb,
   ConfirmDialog,
   ErrorBoundary,
   LiveWaveform,
@@ -20,7 +19,6 @@ export {
   triggerTactile,
   useKeycapPress,
   useSpotlightHover,
-  useTactileFeedback,
   useTactileSoundPreference,
   type TactileKind,
 } from "./tactileFeedback";

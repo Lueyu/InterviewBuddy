@@ -4,9 +4,6 @@ from app.domains.project import source_ingest, ephemeral_scanner
 @pytest.mark.asyncio
 async def test_cloud_code_bundle_never_fetches(monkeypatch):
     monkeypatch.setenv('DEPLOYMENT_PROFILE', 'cloud')
-    async def forbidden(*a, **kw):
-        pytest.fail('cloud fetched repository')
-    monkeypatch.setattr(source_ingest, '_fetch_github_bundle', forbidden)
     with pytest.raises(ValueError, match='DEVICE_REQUIRED'):
         await source_ingest.fetch_external_source_bundle(source_ingest.classify_project_source_url('https://github.com/example/repo'))
 

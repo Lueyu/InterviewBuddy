@@ -64,20 +64,6 @@ export function SearchIcon({ size = 14 }: { size?: number }) {
   );
 }
 
-export function ArrowUpRightIcon({ size = 12 }: { size?: number }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 14 14" fill="none" aria-hidden="true">
-      <path
-        d="M3.5 10.5L10.5 3.5M5.2 3.5H10.5V8.8"
-        stroke="currentColor"
-        strokeWidth="1.35"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
-  );
-}
-
 export function CopyIcon({ size = 13 }: { size?: number }) {
   return (
     <svg width={size} height={size} viewBox="0 0 16 16" fill="none" aria-hidden="true">
@@ -170,28 +156,6 @@ export function CarvedCinnabarSeal({
       >
         {line2}
       </text>
-    </svg>
-  );
-}
-
-export function RedPenDoubleLoop() {
-  return (
-    <svg
-      className="ib-ed-redpen-loop"
-      viewBox="0 0 220 72"
-      preserveAspectRatio="none"
-      fill="none"
-      aria-hidden="true"
-    >
-      <path
-        className="ib-ed-stroke-draw"
-        pathLength={1}
-        vectorEffect="non-scaling-stroke"
-        d="M14 38 C 9 14, 62 6, 116 8 C 171 10, 208 21, 204 39 C 199 57, 143 65, 89 63 C 34 61, 6 49, 17 30 C 26 15, 86 11, 152 15"
-        stroke="var(--text-seal)"
-        strokeWidth="1.9"
-        strokeLinecap="round"
-      />
     </svg>
   );
 }
@@ -439,76 +403,6 @@ export function ManuscriptCornerMarks() {
       <span className="ib-ed-corner is-bl" />
       <span className="ib-ed-corner is-br" />
     </div>
-  );
-}
-
-export function SpotDoodleNotebook() {
-  return (
-    <svg width="64" height="64" viewBox="0 0 76 76" fill="none" aria-hidden="true" className="ib-ed-doodle">
-      <path
-        d="M12 22 C22 19, 32 21, 38 25 C44 21, 54 19, 64 22 V56 C54 53, 44 55, 38 59 C32 55, 22 53, 12 56 Z"
-        stroke="var(--text-primary)"
-        strokeWidth="1.6"
-        strokeLinejoin="round"
-      />
-      <path d="M38 25 V59" stroke="var(--text-primary)" strokeWidth="1.3" />
-      <path
-        d="M18 31 H32 M18 38 H30 M18 45 H33 M44 32 H58 M44 39 H55"
-        stroke="var(--text-muted)"
-        strokeWidth="1.2"
-        strokeLinecap="round"
-      />
-      <path
-        d="M46 52 L63 14 L67 17 L52 54 L45 58 Z"
-        fill="var(--bg-paper)"
-        stroke="var(--text-seal)"
-        strokeWidth="1.45"
-        strokeLinejoin="round"
-      />
-    </svg>
-  );
-}
-
-export function SpotDoodleKeySeal() {
-  return (
-    <svg width="64" height="64" viewBox="0 0 76 76" fill="none" aria-hidden="true" className="ib-ed-doodle">
-      <circle cx="24" cy="28" r="11" stroke="var(--text-primary)" strokeWidth="1.7" />
-      <circle cx="24" cy="28" r="4.5" stroke="var(--text-accent)" strokeWidth="1.2" />
-      <path
-        d="M34 33 L62 49 M54 44 L50 51 M60 48 L55 56"
-        stroke="var(--text-primary)"
-        strokeWidth="1.75"
-        strokeLinecap="round"
-      />
-      <path
-        d="M48 16 C55 13, 63 18, 61 25 C59 32, 49 33, 45 26 C42 21, 44 17, 48 16 Z"
-        fill="var(--text-seal)"
-        opacity="0.18"
-      />
-      <circle cx="53" cy="23" r="6.5" stroke="var(--text-seal)" strokeWidth="1.4" strokeDasharray="8 2" />
-    </svg>
-  );
-}
-
-export function SpotDoodleTuningFork() {
-  return (
-    <svg width="64" height="64" viewBox="0 0 76 76" fill="none" aria-hidden="true" className="ib-ed-doodle">
-      <path
-        d="M16 20 C 10 29, 10 41, 16 50 M10 15 C 2 27, 2 43, 10 55 M60 20 C 66 29, 66 41, 60 50"
-        stroke="var(--text-accent)"
-        strokeWidth="1.3"
-        strokeLinecap="round"
-        strokeDasharray="4 3"
-      />
-      <path
-        d="M29 14 V34 C29 41, 47 41, 47 34 V14 M38 40 V64 M33 64 H43"
-        stroke="var(--text-primary)"
-        strokeWidth="1.75"
-        strokeLinecap="round"
-      />
-      <path d="M31 20 L34 17 M45 24 L48 21 M36 52 L40 48" stroke="var(--text-muted)" strokeWidth="1" />
-      <circle cx="38" cy="14" r="2.5" fill="var(--text-seal)" />
-    </svg>
   );
 }
 

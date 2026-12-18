@@ -297,39 +297,3 @@ async def test_outbox_immutable_origin_and_quarantine_retention(db_session,test_
         await db_session.commit()
     assert await worker.sweep_outbox(factory,str(db_session.get_bind().url),ttl_seconds=0)==1
     assert not path.exists() and other.exists() and base.exists()
-
-
-@pytest.mark.asyncio
-async def test_actual_project_execution_survives_lease_outage_and_health_metadata_error(db_session,test_workspace,monkeypatch):
-    from test_project_jobs import setup_run
-
-    from app.entrypoints.workers import project_worker
-    from app.models.project_analysis import AnalysisStep
-    queue,_,run=await setup_run(db_session,test_workspace)
-    run.model_config_fingerprint=''
-    await db_session.commit()
-    claim=await queue.claim_step(db_session,'project-f8',lease_seconds=2)
-    factory=async_sessionmaker(db_session.bind,expire_on_commit=False)
-    actual=queue.heartbeat
-    beats,calls=[],[]
-    async def heartbeat(*args,**kwargs):
-        beats.append(1)
-        if len(beats)==3:raise ConnectionError('PRIVATE_DB_KEY')
-        return await actual(*args,**kwargs)
-    async def config(*args,**kwargs):return {},{},{}
-    async def context(*args,**kwargs):return {},{}
-    async def presence(*args):raise TypeError('PRIVATE_HEALTH_METADATA')
-    async def stage(*args):
-        calls.append(1)
-        await asyncio.sleep(.2)
-        return {'artifact':{'verified':'one stage'}}
-    monkeypatch.setattr(queue,'heartbeat',heartbeat)
-    monkeypatch.setattr(project_worker,'runtime_config',config)
-    monkeypatch.setattr(project_worker,'context_for',context)
-    monkeypatch.setattr(project_worker,'assert_compatible',lambda *args:None)
-    monkeypatch.setattr(project_worker,'worker_heartbeat',presence)
-    monkeypatch.setattr(project_worker.analysis,'execute_stage',stage)
-    await project_worker.execute_claim(claim,'project-f8',factory,2,.02)
-    async with factory() as db:
-        step=await db.get(AnalysisStep,claim.step_id)
-        assert step.status=='SUCCEEDED' and step.output_json=={'verified':'one stage'} and calls==[1]

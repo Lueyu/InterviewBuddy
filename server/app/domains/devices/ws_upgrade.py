@@ -1,8 +1,6 @@
 """Passive device version metadata and fail-closed legacy maintenance shims."""
 from __future__ import annotations
 
-import asyncio
-import time
 from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING, Any
 
@@ -64,40 +62,6 @@ def build_hello_ack_frame(
     return ack
 
 
-async def wait_for_reconnected_hello(
-    hub: EdgeWsHub,
-    *,
-    device_id: int,
-    prev_conn_token: str,
-    required_method: str | None = None,
-    timeout_s: float = 35.0,
-) -> EdgeWsConnection | None:
-    deadline = time.monotonic() + max(0.5, timeout_s)
-    ev = asyncio.Event()
-    waiters = hub._hello_waiters.setdefault(device_id, [])
-    waiters.append(ev)
-    try:
-        while time.monotonic() < deadline:
-            curr = hub._connections.get(device_id)
-            if curr is not None and curr.conn_token != prev_conn_token:
-                if required_method is None or not curr.rpc_methods or required_method in curr.rpc_methods:
-                    return curr
-            remaining = deadline - time.monotonic()
-            if remaining <= 0:
-                break
-            ev.clear()
-            try:
-                await asyncio.wait_for(ev.wait(), timeout=min(remaining, 0.5))
-            except asyncio.TimeoutError:
-                continue
-        return None
-    finally:
-        if ev in waiters:
-            waiters.remove(ev)
-        if not waiters:
-            hub._hello_waiters.pop(device_id, None)
-
-
 async def auto_upgrade_device_and_wait(
     hub: EdgeWsHub,
     *,
@@ -128,5 +92,4 @@ __all__ = [
     "auto_upgrade_device_and_wait",
     "safe_server_bundle_manifest",
     "try_auto_upgrade_and_retry_rpc",
-    "wait_for_reconnected_hello",
 ]

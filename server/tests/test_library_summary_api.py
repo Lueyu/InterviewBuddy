@@ -294,10 +294,10 @@ async def test_library_summary_endpoint_unit_payload_shape(monkeypatch):
         def __init__(self):
             self._execute_calls = [
                 _FakeResult([
-                    ("Identity", "core", "ACTIVE"),
-                    ("CareerGoal", "long_term", "ACTIVE"),
-                    ("WorkingFocus", "short_term", "ACTIVE"),
-                    ("Preference", "long_term", "DISMISSED"),
+                    ("Identity", "core", "ACTIVE", "目标上海 AI Agent 社招"),
+                    ("CareerGoal", "long_term", "ACTIVE", "先结论后展开"),
+                    ("WorkingFocus", "short_term", "ACTIVE", "临时焦点"),
+                    ("Preference", "long_term", "DISMISSED", "已忽略"),
                 ]),
                 _FakeResult([
                     (11, "RAG 调优", None),
@@ -340,9 +340,23 @@ async def test_library_summary_endpoint_unit_payload_shape(monkeypatch):
     async def _fake_audio(_session, _ws):
         return {"tts_configured": True, "asr_configured": False}
 
+    async def _fake_wrong_count(_session, _ws_id):
+        return 3
+
+    async def _fake_dream_report(_session, _ws):
+        return {
+            "date_shanghai": "2026-12-18",
+            "tool_proposal": {
+                "status": "PENDING_APPROVAL",
+                "arguments": {"proposals": [{"action": "create_memory"}, {"action": "create_memory"}]},
+            },
+        }
+
     monkeypatch.setattr(lib_mod.podcast_library, "episode_payload", _fake_payload)
     monkeypatch.setattr(lib_mod.podcast_library, "list_playlists", _fake_playlists)
     monkeypatch.setattr(lib_mod, "_safe_audio_capabilities", _fake_audio)
+    monkeypatch.setattr(lib_mod, "count_unresolved_wrong_questions", _fake_wrong_count)
+    monkeypatch.setattr(lib_mod, "get_latest_dream_report", _fake_dream_report)
 
     resp = Response()
     ws = SimpleNamespace(id=7, is_demo=False, slug="personal")
@@ -354,6 +368,7 @@ async def test_library_summary_endpoint_unit_payload_shape(monkeypatch):
         "core_memory": 1,
         "projects": 2,
         "questions": 15,
+        "wrong_questions": 3,
         "admitted_notes": 2,
         "interview_sets": 2,
         "notes": 4,
@@ -361,7 +376,10 @@ async def test_library_summary_endpoint_unit_payload_shape(monkeypatch):
         "podcasts_previewable": 1,
         "materials": 4,
         "history": 4,
+        "dream_pending": 2,
     }
+    assert out["latest_memory_preview"] == "目标上海 AI Agent 社招"
+    assert out["dream_last_date"] == "2026-12-18"
     assert out["recent_note_titles"] == ["RAG 调优", "Outbox 幂等"]
     assert [s["source_id"] for s in out["sources"]] == ["NOTE-11", "NOTE-12", "PROJ-21", "SET-s1", "SET-s2"]
     assert out["audio_capabilities"] == {"tts_configured": True, "asr_configured": False}

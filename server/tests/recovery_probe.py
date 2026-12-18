@@ -36,14 +36,10 @@ async def main():
     await refused(reserve(None, {}, [], 1))
     await refused(llm.get_llm_config())
     await refused(github_publish.get_github_token())
-    from app.entrypoints.workers import project_worker
     from app.domains.assessment import worker as assessment_worker
     from app.domains.study import notes as study_notes
     from app.domains.podcast import jobs as podcast_jobs
-    from app.domains.project import scheduler as project_scheduler
-    await refused(project_worker.reconcile(SessionLocal))
     await refused(assessment_worker.reconcile(SessionLocal))
-    await refused(project_scheduler.tick(SessionLocal))
     await refused(study_notes.process_next_note_job(SessionLocal))
     await refused(podcast_jobs.process_next())
     workspace_id = int(sys.argv[1])

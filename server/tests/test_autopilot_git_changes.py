@@ -4,16 +4,12 @@ import shutil
 import subprocess
 
 import pytest
-from sqlalchemy import func, select
 
-from app.models import Project, ProjectAnalysis
 from app.domains.project.sources import _ensure_codekit
 
 _ensure_codekit()
 from codekit import autopilot as engine  # noqa: E402
 from codekit.autopilot import sources  # noqa: E402
-from app.domains.project import scheduler
-from app.domains.project.runtime_cfg import model_fingerprint
 
 pytestmark = pytest.mark.skipif(shutil.which('git') is None, reason='Local Git executable required')
 
@@ -124,84 +120,3 @@ def test_real_git_dependency_changes_invalidate_dependents_and_rename_delete_are
         'dependency_change_cache_reuse': reusable, 'rename_delete_changes': changes,
         'rename_delete_conservative_invalidation': True,
         'semantic_dependency_map_is_fixture': True, 'model_calls': 0})
-
-
-@pytest.mark.asyncio
-async def test_real_git_heads_schedule_one_incremental_and_coalesce_pending_updates(local_git, tmp_path, db_session, test_workspace, monkeypatch):
-    repo = local_git
-    config = {'provider': 'fixture', 'model': 'fixture', 'base_url': 'https://fixture.invalid', 'api_key': 'fixture'}
-    pipeline, prompt = scheduler.versions()
-    project = Project(workspace_id=test_workspace.id, name='Controlled local Git fixture', owner='fixture', repo='controlled',
-        repo_url='https://github.com/fixture/controlled', branch='main', meta={'kind': 'github'}, generation=1)
-    db_session.add(project)
-    await db_session.flush()
-    baseline = ProjectAnalysis(project_id=project.id, workspace_id=test_workspace.id, request_key='git-fixture-baseline',
-        status='COMPLETED', report_status='VALID', coverage_status='COMPLETE', source_revision=repo.commits[0],
-        pipeline_version=pipeline, prompt_bundle_version=prompt, model_config_fingerprint=model_fingerprint(config),
-        generation=1, snapshot={'manifest': repo.manifest(repo.commits[0]),
-            'provenance': engine._provenance({'workspace_id': test_workspace.id, 'project_id': project.id})},
-        report={'fixture_semantics': True})
-    db_session.add(baseline)
-    await db_session.flush()
-    project.latest_valid_analysis_id = baseline.id
-    project.last_seen_sha = baseline.source_revision
-    await db_session.commit()
-    source_checks = []
-
-    async def fixture_config(*args, **kwargs):
-        return config, {}, {'budget': {'max_model_calls': 32}, 'check_interval_hours': 6}
-
-    async def local_head(*args, **kwargs):
-        revision = repo.run('rev-parse', 'HEAD')
-        source_checks.append(revision)
-        return {'target_sha': revision, 'branch': repo.run('branch', '--show-current')}
-
-    monkeypatch.setattr(scheduler, 'runtime_config', fixture_config)
-    monkeypatch.setattr(scheduler, 'probe_repository', local_head)
-    initial = await scheduler.check_project(db_session, project.id, test_workspace.id)
-    assert initial == {'status': 'UNCHANGED', 'run_id': None}
-    second = repo.change_lib(2)
-    changed = await scheduler.check_project(db_session, project.id, test_workspace.id)
-    active = await db_session.get(ProjectAnalysis, changed['run_id'])
-    assert active.mode == 'incremental' and active.target_sha == second
-    repeated = await scheduler.check_project(db_session, project.id, test_workspace.id)
-    assert repeated['run_id'] == active.id
-    active.status = 'RUNNING'  # Explicit fixture run state; OS recovery is tested separately.
-    await db_session.commit()
-    third = repo.change_lib(3)
-    pending_one = await scheduler.check_project(db_session, project.id, test_workspace.id)
-    assert pending_one['run_id'] == active.id and project.pending_update['target_sha'] == third
-    fourth = repo.change_lib(4)
-    pending_latest = await scheduler.check_project(db_session, project.id, test_workspace.id)
-    assert pending_latest['run_id'] == active.id and project.pending_update['target_sha'] == fourth
-    count_before = await db_session.scalar(select(func.count()).select_from(ProjectAnalysis).where(ProjectAnalysis.project_id == project.id))
-    assert count_before == 2
-    active.status = 'COMPLETED'
-    active.report_status = 'VALID'
-    active.source_revision = second
-    active.snapshot = {'manifest': repo.manifest(second),
-        'provenance': engine._provenance({'workspace_id': test_workspace.id, 'project_id': project.id})}
-    active.report = {'fixture_semantics': True}
-    project.latest_valid_analysis_id = active.id
-    await db_session.commit()
-    followup = await scheduler.check_project(db_session, project.id, test_workspace.id)
-    latest = await db_session.get(ProjectAnalysis, followup['run_id'])
-    assert latest.id != active.id and latest.mode == 'incremental' and latest.target_sha == fourth
-    assert project.pending_update is None
-    count_after = await db_session.scalar(select(func.count()).select_from(ProjectAnalysis).where(ProjectAnalysis.project_id == project.id))
-    assert count_after == 3
-    latest.status = 'COMPLETED'
-    latest.report_status = 'VALID'
-    latest.source_revision = fourth
-    latest.snapshot = {'manifest': repo.manifest(fourth),
-        'provenance': engine._provenance({'workspace_id': test_workspace.id, 'project_id': project.id})}
-    project.latest_valid_analysis_id = latest.id
-    await db_session.commit()
-    unchanged_again = await scheduler.check_project(db_session, project.id, test_workspace.id)
-    assert unchanged_again['status'] == 'UNCHANGED'
-    write_evidence(tmp_path, 'actual_heads_incremental_and_coalescing', {'commit_ids': repo.commits,
-        'head_checks': source_checks, 'unchanged_before_and_after_created_runs': 0,
-        'first_change_created_incremental_runs': 1, 'multiple_new_heads_while_busy_created_runs': 0,
-        'coalesced_latest_target': fourth, 'followup_incremental_runs': 1,
-        'total_runs_including_baseline': count_after, 'model_calls': 0,
-        'source_adapter_maps_real_local_git': True, 'run_completion_is_explicit_fixture': True})

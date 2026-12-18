@@ -36,7 +36,6 @@ from app.models import (
     AnswerRevision,
     AssessmentJudgeCache,
     AssessmentStepOutbox,
-    AssetUpdateRun,
     BackgroundTask,
     CareerAsset,
     CompetencySnapshot,
@@ -202,7 +201,6 @@ async def _clear_eval_workspace_ephemeral_data(session: AsyncSession, ws: Worksp
     await _del("project_scans", delete(ProjectScan).where(ProjectScan.workspace_id == wid))
     await _del("project_analysis_steps", delete(AnalysisStep).where(AnalysisStep.workspace_id == wid))
     await _del("project_analyses", delete(ProjectAnalysis).where(ProjectAnalysis.workspace_id == wid))
-    await _del("asset_update_runs", delete(AssetUpdateRun).where(AssetUpdateRun.workspace_id == wid))
     await _del("career_assets", delete(CareerAsset).where(CareerAsset.workspace_id == wid))
     await _del("projects", delete(Project).where(Project.workspace_id == wid))
 

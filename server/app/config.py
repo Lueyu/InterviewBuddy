@@ -37,7 +37,6 @@ class Settings(BaseSettings):
 
     # 应用
     app_name: str = "InterviewBuddy API"
-    api_v1_prefix: str = "/api/v1"
     debug: bool = False
 
     # Deployment credentials have no shared fallback.
@@ -158,8 +157,6 @@ class Settings(BaseSettings):
     rsi_judge_daily_max_cny: float = Field(default=100.0, ge=0.1, le=5000.0)
     rsi_judge_daily_max_tokens: int = Field(default=5_000_000, ge=10_000, le=500_000_000)
     rsi_judge_output_limit: int = Field(default=4096, ge=256, le=16384)
-    rsi_judge_input_price_cny_per_million: float = Field(default=0.0, ge=0.0, le=1000.0)
-    rsi_judge_output_price_cny_per_million: float = Field(default=0.0, ge=0.0, le=1000.0)
 
     # 公开内容发布(GitHub 内容仓库, 独立于本地私人数据系统)
     github_api_url: str = "https://api.github.com"
@@ -178,7 +175,6 @@ class Settings(BaseSettings):
     portal_target_repo: str = "Lueyu/agent-interview"   # 内容仓库 owner/repo
     portal_base_branch: str = "master"              # 发布目标默认分支
     portal_content_dir: str = "portal/content"      # 仓库内内容目录
-    portal_auto_merge: bool = False
 
     @field_validator("workspace_token_hashes")
     @classmethod
@@ -198,11 +194,6 @@ class Settings(BaseSettings):
     def evolution_activation_enabled(self) -> bool:
         """保留候选/历史版本, 但不启用或消费自适应策略。"""
         return False
-
-    @property
-    def sync_database_url(self) -> str:
-        """Alembic / 同步工具用的 psycopg 风格 URL。"""
-        return self.database_url.replace("+asyncpg", "")
 
     def require_secure_personal_startup(self) -> None:
         """Pure preflight: no database, filesystem or network side effects."""

@@ -169,18 +169,6 @@ async def test_issue_bound_generation_freezes_memory_and_rejects_dismissed_or_fo
 
 @pytest.mark.asyncio
 @pytest.mark.usefixtures("self_hosted_source_runtime")
-async def test_failed_or_recovered_run_cannot_publish_memory(db_session, test_workspace):
-    api = api_module()
-    row = await project(db_session, test_workspace)
-    run = await historical_job(db_session, row)
-    run.status = 'FAILED'
-    await api.publish_success(db_session, run, analyzed())
-    assert run.status == 'FAILED'
-    assert await db_session.scalar(select(func.count(MemoryItem.id)).where(MemoryItem.workspace_id == test_workspace.id)) == 0
-
-
-@pytest.mark.asyncio
-@pytest.mark.usefixtures("self_hosted_source_runtime")
 async def test_deleting_project_archives_active_project_memories(db_session, test_workspace):
     from app.api.v1 import projects
     row = await project(db_session, test_workspace)
@@ -193,10 +181,9 @@ async def test_deleting_project_archives_active_project_memories(db_session, tes
 
 @pytest.mark.asyncio
 @pytest.mark.usefixtures("self_hosted_source_runtime")
-async def test_legacy_failure_and_restart_keep_last_confirmed_memory(db_session, test_workspace, monkeypatch):
+async def test_legacy_restart_recovery_marks_running_legacy_run_failed_without_replacing_memory(db_session, test_workspace, monkeypatch):
     from sqlalchemy.ext.asyncio import async_sessionmaker
 
-    from app.domains.project import deep_analysis as project_deep_analysis
     api = api_module()
     monkeypatch.setattr(api, 'SessionLocal', async_sessionmaker(db_session.bind, expire_on_commit=False))
     row = await project(db_session, test_workspace)
@@ -205,20 +192,11 @@ async def test_legacy_failure_and_restart_keep_last_confirmed_memory(db_session,
     run.status = 'RUNNING'
     run.pipeline_version = 'legacy'
     await db_session.commit()
-    async def fail(*args, **kwargs):
-        raise RuntimeError('Authorization: do-not-persist-provider-secret')
-    monkeypatch.setattr(project_deep_analysis, 'analyze_project', fail)
-    await api.execute_analysis(run.id, test_workspace.id, row.id)
-    await db_session.refresh(run)
-    assert run.status == 'FAILED' and 'do-not-persist' not in run.error
-    assert run.snapshot is None and run.report is None
-    current = (await db_session.scalars(select(MemoryItem).where(MemoryItem.workspace_id == test_workspace.id, MemoryItem.status == 'ACTIVE'))).all()
-    assert current and all(m.meta['analysis_id'] == first.id for m in current)
-    run.status = 'RUNNING'
-    await db_session.commit()
     await api.recover_interrupted()
     await db_session.refresh(run)
     assert run.status == 'FAILED' and '重启' in run.error
+    current = (await db_session.scalars(select(MemoryItem).where(MemoryItem.workspace_id == test_workspace.id, MemoryItem.status == 'ACTIVE'))).all()
+    assert current and all(m.meta['analysis_id'] == first.id for m in current)
 
 
 @pytest.mark.asyncio

@@ -12,36 +12,6 @@ import { Icon } from "./Icon";
 import { TactileButton } from "./TactileControls";
 import { triggerTactile } from "./tactileFeedback";
 
-type AIThinkingOrbProps = {
-  label?: string;
-  size?: number;
-  defaultAriaLabel?: string;
-};
-
-/** Pulsing optical orb communicating active AI reasoning or retrieval. */
-export function AIThinkingOrb({
-  label,
-  size = 20,
-  defaultAriaLabel = "思考中",
-}: AIThinkingOrbProps) {
-  const safeSize = Number.isFinite(size) && size > 0 ? size : 20;
-  return (
-    <span
-      className="cp-ai-orb-wrap"
-      role="status"
-      aria-live="polite"
-      aria-label={label ? undefined : defaultAriaLabel}
-    >
-      <span
-        className="cp-ai-orb"
-        aria-hidden="true"
-        style={{ width: safeSize, height: safeSize }}
-      />
-      {label ? <span className="cp-ai-orb-label">{label}</span> : null}
-    </span>
-  );
-}
-
 type LiveWaveformProps = {
   playing: boolean;
   bars?: number;

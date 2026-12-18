@@ -6,6 +6,7 @@ import { createElement as h } from "react";
 import { act, create } from "react-test-renderer";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { api } from "../src/api/client.ts";
+import { knowledgeApi } from "../src/api/knowledge.ts";
 import { podcastApi } from "../src/api/podcasts.ts";
 import { BenchmarkCard } from "../src/interview/chat/DataCards.tsx";
 import InterviewNotes from "../src/interview/library/InterviewNotes.tsx";
@@ -613,6 +614,10 @@ test("InterviewNotes renders untrusted XSS strictly as escaped text and keeps RL
 
 test("Library avoids 0 flash while loading podcasts and every --cp-* var in library.css exists in tokens-v4.css", async (t) => {
   setupEnv(t);
+  t.mock.method(knowledgeApi, "getSummary", async () => ({
+    counts_by_kind: { uploaded_file: 0, library_note: 0, library_question: 0, library_interview_set: 0, project_dossier: 0, jd_source: 0 },
+    total_ready: 0,
+  }));
   let resolveSummary;
   const summaryPending = new Promise((resolve) => {
     resolveSummary = resolve;
@@ -629,15 +634,15 @@ test("Library avoids 0 flash while loading podcasts and every --cp-* var in libr
     { route: "/library" },
   );
 
-  // While /library/summary is still loading, merged materials+podcasts card must show "—", NEVER flash stale count
-  const materialsCard = view.root.findByProps({
-    className: "ial-panel ial-destination ial-destination-materials",
+  // While /library/summary is still loading, podcasts card must show "—", NEVER flash "0 期节目"
+  const podcastsCard = view.root.findByProps({
+    "data-testid": "bento-card-podcasts",
   });
-  const loadingText = collectText(materialsCard);
+  const loadingText = collectText(podcastsCard);
   assert.match(loadingText, /—/);
-  assert.doesNotMatch(loadingText, /\b0\s*集/);
+  assert.doesNotMatch(loadingText, /\b0\s*期/);
 
-  // Resolve summary -> now shows 4 份资料 (2 notes + 2 episodes) and resume badge
+  // Resolve summary -> now shows 2 期节目 and featured episode title
   await act(async () => {
     resolveSummary({
       counts: {
@@ -645,6 +650,7 @@ test("Library avoids 0 flash while loading podcasts and every --cp-* var in libr
         core_memory: 0,
         projects: 1,
         questions: 12,
+        wrong_questions: 2,
         admitted_notes: 0,
         interview_sets: 0,
         notes: 0,
@@ -652,6 +658,7 @@ test("Library avoids 0 flash while loading podcasts and every --cp-* var in libr
         podcasts_previewable: 2,
         materials: 4,
         history: 3,
+        dream_pending: 1,
       },
       recent_note_titles: [],
       audio_capabilities: { tts_configured: true, asr_configured: false },
@@ -681,26 +688,30 @@ test("Library avoids 0 flash while loading podcasts and every --cp-* var in libr
     await Promise.resolve();
   });
   const loadedText = collectText(
-    view.root.findByProps({ className: "ial-panel ial-destination ial-destination-materials" }),
+    view.root.findByProps({ "data-testid": "bento-card-podcasts" }),
   );
-  assert.match(loadedText, /4\s*份资料/);
-  assert.match(loadedText, /0:45 待续听/);
+  assert.match(loadedText, /2\s*期节目/);
+  assert.match(loadedText, /RAG 调优复盘/);
 
-  // Programmatic CSS token parity & cleanup check
+  // Programmatic CSS token parity & cleanup check across library.css and library-v3-bento.css
   const libraryCss = readFileSync(path.resolve("src/interview/library/library.css"), "utf8");
+  const bentoCss = readFileSync(path.resolve("src/interview/library/library-v3-bento.css"), "utf8");
   const tokensCss = readFileSync(path.resolve("src/interview/styles/tokens-v4.css"), "utf8");
   const definedTokens = new Set(
     [...tokensCss.matchAll(/(--cp-[a-z0-9-]+)\s*:/gi)].map((m) => m[1]),
   );
   const referencedTokens = [
-    ...new Set([...libraryCss.matchAll(/var\((--cp-[a-z0-9-]+)/gi)].map((m) => m[1])),
+    ...new Set([
+      ...[...libraryCss.matchAll(/var\((--cp-[a-z0-9-]+)/gi)].map((m) => m[1]),
+      ...[...bentoCss.matchAll(/var\((--cp-[a-z0-9-]+)/gi)].map((m) => m[1]),
+    ]),
   ];
-  assert.ok(referencedTokens.length >= 20, "expected W5 styles to reference --cp-* tokens");
+  assert.ok(referencedTokens.length >= 20, "expected W5/v3 styles to reference --cp-* tokens");
   const missingTokens = referencedTokens.filter((tok) => !definedTokens.has(tok));
   assert.deepEqual(
     missingTokens,
     [],
-    `undefined --cp-* tokens in library.css: ${missingTokens.join(", ")}`,
+    `undefined --cp-* tokens in library css: ${missingTokens.join(", ")}`,
   );
   assert.match(libraryCss, /\.cp-lib-grid-6\s+\.ial-destination/);
   assert.match(libraryCss, /\.cp-split-source[\s\S]*overflow-wrap:\s*anywhere/);

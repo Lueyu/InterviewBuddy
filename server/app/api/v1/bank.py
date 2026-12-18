@@ -33,6 +33,7 @@ from app.models import (
     Workspace,
 )
 from app.domains.bank import review_actions
+from app.domains.bank.wrong_book import list_wrong_book
 from app.domains.bank.answer_gen import generate_answer
 from app.domains.study.answer_guides import current_reference, example_for
 from app.domains.study.answer_guides import for_question as teaching_guide_for
@@ -110,10 +111,23 @@ async def list_bank(
     limit: Annotated[int, Query(ge=1, le=200)] = 60,
     offset: Annotated[int, Query(ge=0)] = 0,
     scope: str | None = None,
+    wrong_status: str = "unresolved",
     ws: Workspace = Depends(get_workspace),
     session: AsyncSession = Depends(get_session),
 ):
-    """List public and workspace questions, or only workspace questions with scope=mine."""
+    """List public and workspace questions, workspace-only with scope=mine, or wrong book with scope=wrong."""
+    if scope == "wrong":
+        return await list_wrong_book(
+            session,
+            ws.id,
+            wrong_status=wrong_status,
+            skill_key=skill,
+            topic=topic,
+            topics=topics,
+            q=q,
+            limit=limit,
+            offset=offset,
+        )
     base = select(Question).where(bank_list_question_clause(ws.id, mine=scope == "mine"))
     company_filter = (Question.company.in_(companies) if companies else
                       Question.company.icontains(company, autoescape=True) if company else True)

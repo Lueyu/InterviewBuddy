@@ -24,7 +24,9 @@ interface ProjectRecord {
 import { requireProjectReceipt, uploadProjectMaterial } from "../kit/safeMaterialUpload";
 import { UnifiedProse } from "../kit/UnifiedProse";
 import KnowledgeBaseWorkspace from "./KnowledgeBaseWorkspace";
+import KnowledgeScopeSummaryBar from "./KnowledgeScopeSummaryBar";
 import Podcasts from "./Podcasts";
+import ShortlistedJdsPanel from "./ShortlistedJdsPanel";
 import {
   localizeScanSummary,
   ProjectDeepReportDrawer,
@@ -191,8 +193,10 @@ function projectSourceBadge(project: EnrichedProject): string {
 
 export function Projects({
   packCapabilities,
+  embedded = false,
 }: {
   packCapabilities?: Partial<PackUiCapabilities>;
+  embedded?: boolean;
 } = {}) {
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState("recent");
@@ -430,16 +434,27 @@ export function Projects({
 
   return (
     <>
-      <PageTitle
-        title={repoScanEnabled ? "经历与项目库" : "商业案例与经历库"}
-        intro={
-          repoScanEnabled
-            ? "粘贴项目链接、经历文本或上传简历。"
-            : "粘贴已脱敏的咨询经历，或上传 PPTX、PDF 提取案例与个人经历。"
-        }
-      >
-        {repoScanEnabled && <ButtonLink to="/settings?tab=devices">设备设置</ButtonLink>}
-      </PageTitle>
+      {embedded ? (
+        <div className="cp-embedded-section-head">
+          <p className="ial-muted">
+            {repoScanEnabled
+              ? "粘贴项目链接、经历文本或上传简历，提取脱敏项目档案供对话与模考查证。"
+              : "粘贴已脱敏的咨询经历，或上传 PPTX、PDF 提取案例与个人经历。"}
+          </p>
+          {repoScanEnabled && <ButtonLink to="/settings?tab=devices">设备设置</ButtonLink>}
+        </div>
+      ) : (
+        <PageTitle
+          title={repoScanEnabled ? "经历与项目库" : "商业案例与经历库"}
+          intro={
+            repoScanEnabled
+              ? "粘贴项目链接、经历文本或上传简历。"
+              : "粘贴已脱敏的咨询经历，或上传 PPTX、PDF 提取案例与个人经历。"
+          }
+        >
+          {repoScanEnabled && <ButtonLink to="/settings?tab=devices">设备设置</ButtonLink>}
+        </PageTitle>
+      )}
 
       <section className="ial-panel cp-proj-ingest-panel" aria-label="导入经历和项目">
         <div className="cp-proj-ingest-grid">
@@ -1229,12 +1244,26 @@ function NoteEditor({
   );
 }
 
-export function Materials({ initialTab = "notes" }: { initialTab?: "notes" | "podcasts" }) {
+export type MaterialsTab = "docs" | "projects" | "jds" | "notes" | "podcasts";
+
+function resolveMaterialsTabFromParams(
+  params: URLSearchParams,
+  initialTab: MaterialsTab,
+): MaterialsTab {
+  const raw = params.get("tab");
+  if (raw === "docs" || raw === "projects" || raw === "jds" || raw === "notes" || raw === "podcasts") {
+    return raw;
+  }
+  if (params.has("episode") || params.has("questions")) return "podcasts";
+  if (params.has("doc")) return "docs";
+  if (params.has("note")) return "notes";
+  return initialTab;
+}
+
+export function Materials({ initialTab = "notes" }: { initialTab?: MaterialsTab }) {
   const [params, setParams] = useSearchParams();
-  const urlRequestsPodcasts =
-    params.get("tab") === "podcasts" || params.has("episode") || params.has("questions");
-  const [tab, setTab] = useState<"notes" | "podcasts">(
-    urlRequestsPodcasts ? "podcasts" : initialTab,
+  const [tab, setTab] = useState<MaterialsTab>(() =>
+    resolveMaterialsTabFromParams(params, initialTab),
   );
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState("recent");
@@ -1244,13 +1273,30 @@ export function Materials({ initialTab = "notes" }: { initialTab?: "notes" | "po
   const opened = parsedNoteId;
   const { origin, restore } = usePanelOrigin();
 
-  useEffect(() => {
-    if (urlRequestsPodcasts) setTab("podcasts");
-  }, [urlRequestsPodcasts]);
+  const urlTabParam = params.get("tab");
+  const urlHasDoc = params.has("doc");
+  const urlRequestsPodcasts =
+    urlTabParam === "podcasts" || params.has("episode") || params.has("questions");
 
   useEffect(() => {
-    if (parsedNoteId !== undefined) setTab("notes");
-  }, [parsedNoteId]);
+    if (
+      urlTabParam === "docs" ||
+      urlTabParam === "projects" ||
+      urlTabParam === "jds" ||
+      urlTabParam === "notes" ||
+      urlTabParam === "podcasts"
+    ) {
+      setTab(urlTabParam);
+    } else if (urlRequestsPodcasts) {
+      setTab("podcasts");
+    } else if (urlHasDoc) {
+      setTab("docs");
+    } else if (parsedNoteId !== undefined) {
+      setTab("notes");
+    } else {
+      setTab(initialTab);
+    }
+  }, [urlTabParam, urlRequestsPodcasts, urlHasDoc, parsedNoteId, initialTab]);
 
   function setOpened(id?: number) {
     const updated = new URLSearchParams(params);
@@ -1265,104 +1311,149 @@ export function Materials({ initialTab = "notes" }: { initialTab?: "notes" | "po
   const notes = [...(resource.data?.items ?? [])];
   if (sort === "name") notes.sort((a, b) => a.title.localeCompare(b.title, "zh-CN"));
 
-  function selectTab(next: "notes" | "podcasts") {
+  function selectTab(next: MaterialsTab) {
     setTab(next);
-    if (next === "podcasts" && opened) setOpened();
-    if (next === "notes" && params.get("tab") === "podcasts") {
-      const updated = new URLSearchParams(params);
-      updated.delete("tab");
-      setParams(updated, { replace: true });
-    }
+    const updated = new URLSearchParams(params);
+    if (next !== "notes") updated.delete("note");
+    if (next !== "docs") updated.delete("doc");
+    updated.set("tab", next);
+    setParams(updated, { replace: true });
   }
+
+  const activeScopeAsset =
+    tab === "docs"
+      ? "docs"
+      : tab === "projects"
+        ? "projects"
+        : tab === "jds"
+          ? "jds"
+          : tab === "notes"
+            ? "notes"
+            : undefined;
 
   return (
     <>
-      <PageTitle title="学习资料与播客">
-        <div className="cp-materials-tabs" role="tablist" aria-label="学习资料与播客视图切换">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === "notes"}
-            data-testid="materials-tab-notes"
-            className={`cp-segment-tab${tab === "notes" ? " is-active" : ""}`}
-            onClick={() => selectTab("notes")}
-          >
-            复习笔记
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === "podcasts"}
-            data-testid="materials-tab-podcasts"
-            className={`cp-segment-tab${tab === "podcasts" ? " is-active" : ""}`}
-            onClick={() => selectTab("podcasts")}
-          >
-            通勤播客
-          </button>
+      <div className="cp-subhub-head" data-testid="materials-hub-header">
+        <div className="cp-subhub-head-left">
+          <h1>资料库</h1>
+          <div className="cp-materials-tabs" role="tablist" aria-label="资料库视图切换">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={tab === "docs"}
+              data-testid="materials-tab-docs"
+              className={`cp-segment-tab${tab === "docs" ? " is-active" : ""}`}
+              onClick={() => selectTab("docs")}
+            >
+              参考文档
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={tab === "projects"}
+              data-testid="materials-tab-projects"
+              className={`cp-segment-tab${tab === "projects" ? " is-active" : ""}`}
+              onClick={() => selectTab("projects")}
+            >
+              项目档案
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={tab === "jds"}
+              data-testid="materials-tab-jds"
+              className={`cp-segment-tab${tab === "jds" ? " is-active" : ""}`}
+              onClick={() => selectTab("jds")}
+            >
+              收藏 JD
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={tab === "notes"}
+              data-testid="materials-tab-notes"
+              className={`cp-segment-tab${tab === "notes" ? " is-active" : ""}`}
+              onClick={() => selectTab("notes")}
+            >
+              复习笔记
+            </button>
+          </div>
         </div>
-      </PageTitle>
+      </div>
 
-      {tab === "podcasts" ? (
+      <KnowledgeScopeSummaryBar
+        activeAsset={activeScopeAsset}
+        onSelectAsset={(asset) => {
+          if (asset === "docs" || asset === "projects" || asset === "jds" || asset === "notes") {
+            selectTab(asset);
+          }
+        }}
+      />
+
+      {tab === "docs" ? (
+        <KnowledgeBaseWorkspace />
+      ) : tab === "projects" ? (
+        <Projects embedded />
+      ) : tab === "jds" ? (
+        <ShortlistedJdsPanel />
+      ) : tab === "podcasts" ? (
         <Podcasts />
       ) : (
-        <>
-          <KnowledgeBaseWorkspace />
-          <section className="ial-panel">
-            <div className="ial-toolbar">
-              <Search value={query} onChange={setQuery} placeholder="搜索笔记" />
-              <select
-                aria-label="笔记排序"
-                value={sort}
-                onChange={(event) => setSort(event.target.value)}
+        <section className="ial-panel">
+          <div className="ial-toolbar">
+            <Search value={query} onChange={setQuery} placeholder="搜索笔记" />
+            <select
+              aria-label="笔记排序"
+              value={sort}
+              onChange={(event) => setSort(event.target.value)}
+            >
+              <option value="recent">最近更新</option>
+              <option value="name">按笔记名称</option>
+            </select>
+            <span className="ial-spacer" />
+            <ButtonLink to={chatLink("review", query.trim())} primary>
+              开始学习
+            </ButtonLink>
+          </div>
+          <QueryState
+            {...resource}
+            retry={resource.reload}
+            empty={resource.data && !notes.length ? "没有符合条件的学习笔记。" : undefined}
+          />
+          <ul className="ial-list">
+            {notes.map((note) => (
+              <Row
+                icon="materials"
+                key={note.id}
+                title={note.title}
+                subtitle="复习笔记"
+                status={dateText(note.updated_at)}
               >
-                <option value="recent">最近更新</option>
-                <option value="name">按笔记名称</option>
-              </select>
-              <span className="ial-spacer" />
-              <ButtonLink to={chatLink("review", query.trim())} primary>
-                开始学习
-              </ButtonLink>
-            </div>
-            <QueryState
-              {...resource}
-              retry={resource.reload}
-              empty={resource.data && !notes.length ? "没有符合条件的学习笔记。" : undefined}
-            />
-            <ul className="ial-list">
-              {notes.map((note) => (
-                <Row
-                  icon="materials"
-                  key={note.id}
-                  title={note.title}
-                  subtitle="复习笔记"
-                  status={dateText(note.updated_at)}
+                <button
+                  className="ial-button"
+                  aria-expanded={opened === note.id}
+                  onClick={(event) => {
+                    origin.current = event?.currentTarget;
+                    setOpened(opened === note.id ? undefined : note.id);
+                  }}
                 >
-                  <button
-                    className="ial-button"
-                    aria-expanded={opened === note.id}
-                    onClick={(event) => {
-                      origin.current = event?.currentTarget;
-                      setOpened(opened === note.id ? undefined : note.id);
-                    }}
-                  >
-                    {opened === note.id ? "收起笔记" : "打开笔记"}
-                  </button>
-                </Row>
-              ))}
-            </ul>
-            {opened !== undefined && (
-              <NoteEditor
-                id={opened}
-                key={opened}
-                onSaved={resource.reload}
-                onClose={() => {
-                  setOpened(undefined);
-                  restore();
-                }}
-              />
-            )}
-          </section>
-        </>
+                  {opened === note.id ? "收起笔记" : "打开笔记"}
+                </button>
+              </Row>
+            ))}
+          </ul>
+          {opened !== undefined && (
+            <NoteEditor
+              id={opened}
+              key={opened}
+              onSaved={resource.reload}
+              onClose={() => {
+                setOpened(undefined);
+                restore();
+              }}
+            />
+          )}
+        </section>
       )}
     </>
   );
