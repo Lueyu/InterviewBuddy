@@ -229,9 +229,11 @@ async def execute_react_turn(
         "total_tokens_used": react_outcome.total_tokens_used, "stop_reason": react_outcome.stop_reason,
         "steps": [
             {
-                "round": s.round_no, "tool": s.tool_name, "side_effect_level": s.side_effect_level,
+                "round": s.round_no, "tool": s.tool_name, "tool_target": s.tool_target or s.tool_name,
+                "side_effect_level": s.side_effect_level,
                 "status": s.status, "elapsed_ms": s.elapsed_ms, "duration_ms": s.elapsed_ms,
                 "truncated": s.truncated, "error_code": s.error_code,
+                "validation_fields": list(s.validation_fields or ()),
                 "arguments_preview": s.arguments_preview, "result_preview": s.result_preview,
             }
             for s in react_outcome.steps

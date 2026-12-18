@@ -25,6 +25,7 @@ from app.ai.harness.tools.generic.errors import (
     write_config_audit_log,
 )
 from app.ai.harness.tools.registry import AgentToolContext, AgentToolSpec, StrictToolArgs
+from app.ai.harness.tools.validation import extract_validation_fields
 
 ResourceProposalPreparer = Callable[
     [AsyncSession, AgentToolContext, str, dict[str, Any]],
@@ -212,6 +213,7 @@ async def propose_resource_change_tool(
             f"资源 {res_kind.kind!r} 不支持操作 {args.op!r}",
             expected_schema={"kind": res_kind.kind, "op": list(res_kind.ops.keys()), "params": "object"},
             suggestions=list(res_kind.ops.keys()),
+            extra={"kind": res_kind.kind, "op": args.op},
         )
 
     try:
@@ -222,6 +224,11 @@ async def propose_resource_change_tool(
             f"{res_kind.kind}.{op_spec.name} 参数校验失败：{exc.errors()[0].get('msg', 'invalid')}",
             expected_schema=describe_type_schema(op_spec.args_model),
             suggestions=[f"检查 {op_spec.args_model.__name__} 必填字段与格式约束"],
+            extra={
+                "kind": res_kind.kind,
+                "op": op_spec.name,
+                "validation_fields": extract_validation_fields(exc),
+            },
         )
 
     dumped_params = parsed_params.model_dump(mode="json")
