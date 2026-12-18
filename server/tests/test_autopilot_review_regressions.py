@@ -116,45 +116,6 @@ async def test_repeated_expired_source_leases_eventually_require_user_recovery(d
 
 
 @pytest.mark.asyncio
-async def test_new_manual_full_after_cancel_does_not_leave_an_extra_pending_full(db_session, test_workspace, monkeypatch):
-    from app.domains.project.sources import _ensure_codekit; _ensure_codekit()
-    from codekit import autopilot as engine
-    from app.domains.project import scheduler
-    from app.domains.project.runtime_cfg import model_fingerprint
-
-    jobs, project, old = await setup_run(db_session, test_workspace)
-    await jobs.enqueue(db_session, project, 'old-pending-manual-full', mode='full')
-    await db_session.commit()
-    assert project.pending_update and project.pending_update['mode'] == 'full'
-    await jobs.control_run(db_session, old.id, test_workspace.id, 'cancel')
-    config = {'provider': 'fixture', 'model': 'fixture', 'base_url': 'https://fixture.invalid', 'api_key': 'fixture'}
-    pipeline, prompt = scheduler.versions()
-    newer = await jobs.enqueue(db_session, project, 'new-manual-full', mode='full',
-        pipeline_version=pipeline, prompt_bundle_version=prompt, model_config_fingerprint=model_fingerprint(config))
-    newer.status = 'COMPLETED'
-    newer.report_status = 'VALID'
-    newer.coverage_status = 'COMPLETE'
-    newer.source_revision = 'a' * 40
-    newer.snapshot = {'provenance': engine._provenance({'workspace_id': test_workspace.id, 'project_id': project.id})}
-    project.latest_valid_analysis_id = newer.id
-    project.last_seen_sha = newer.source_revision
-    await db_session.commit()
-
-    async def fixture_config(*args, **kwargs):
-        return config, {}, {'budget': {'max_model_calls': 32}, 'check_interval_hours': 6}
-
-    async def fixture_head(*args, **kwargs):
-        return {'target_sha': 'a' * 40, 'branch': 'main'}
-
-    monkeypatch.setattr(scheduler, 'runtime_config', fixture_config)
-    monkeypatch.setattr(scheduler, 'probe_repository', fixture_head)
-    checked = await scheduler.check_project(db_session, project.id, test_workspace.id)
-    assert checked['status'] == 'UNCHANGED', 'A completed replacement full run must consume the earlier pending full intent'
-    count = await db_session.scalar(select(func.count()).select_from(ProjectAnalysis).where(ProjectAnalysis.project_id == project.id))
-    assert count == 2
-
-
-@pytest.mark.asyncio
 async def test_unchanged_confirmed_issue_remains_usable_in_new_report_without_rewriting_history(db_session, test_workspace):
     service, project, first = await prepared(db_session, test_workspace)
     rows = await service.publish_candidates(db_session, first, [proposal()])

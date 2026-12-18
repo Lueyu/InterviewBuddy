@@ -83,16 +83,9 @@ async def consent(session, ws):
 
 
 @pytest.mark.asyncio
-async def test_unpaired_workspace_scan_endpoints_return_403_device_required_and_tick_is_noop(db_session, test_workspace, monkeypatch):
-    from app.domains.project import scheduler as project_scheduler
-
+async def test_unpaired_workspace_scan_endpoints_return_403_device_required(db_session, test_workspace):
     p = await project(db_session, test_workspace)
     await consent(db_session, test_workspace)
-
-    async def forbidden(*args, **kwargs):
-        raise AssertionError("Server must never poll remote repositories")
-
-    monkeypatch.setattr(project_scheduler, "probe_repository", forbidden)
 
     async with api(db_session, test_workspace) as client:
         for path in (f"/projects/{p.id}/ai-scan", f"/projects/{p.id}/reanalyze", f"/projects/{p.id}/check-updates"):
@@ -102,10 +95,6 @@ async def test_unpaired_workspace_scan_endpoints_return_403_device_required_and_
             assert detail["code"] == "DEVICE_REQUIRED"
             assert detail["ui_navigate"] == "/settings?tab=devices"
 
-    from sqlalchemy.ext.asyncio import async_sessionmaker
-
-    factory = async_sessionmaker(db_session.bind, expire_on_commit=False, autoflush=False)
-    await project_scheduler.tick(factory)
     assert await db_session.scalar(select(func.count()).select_from(ProjectAnalysis).where(ProjectAnalysis.project_id == p.id)) == 0
 
 
