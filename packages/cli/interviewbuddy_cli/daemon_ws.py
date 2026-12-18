@@ -33,6 +33,7 @@ from codekit import LocalRepoSourceProvider, build_fast_card
 from codekit.authorship import analyze_git_authorship
 from codekit.exec_readonly import run_readonly_command, validate_readonly_argv
 from codekit.fast_repo import fast_grep_repo
+from codekit.sources import MAX_FILE_READ_BYTES
 from codekit.git_fetch import (
     GitFetchError,
     GitFetchLimitError,
@@ -1680,23 +1681,40 @@ class EdgeDaemonWsClient:
         }
         return scrub_outbound_payload(payload)
 
-    @staticmethod
-    def _extract_decl_symbol(snippet: str) -> str | None:
-        m = re.match(
-            r"^\s*(?:async\s+def|def|class|export\s+(?:default\s+)?(?:async\s+)?(?:function|class|interface|type)|func\s+(?:\([^)]+\)\s+)?|pub\s+(?:async\s+)?(?:fn|struct|enum|trait)|(?:fn|struct|enum|trait)\s+)\s*([A-Za-z_][A-Za-z0-9_]*)",
-            snippet,
-        )
+    _DECL_ERE_PREFIX = (
+        r"^[ \t]*((export[ \t]+(default[ \t]+)?|pub[ \t]+)?"
+        r"(async[ \t]+)?(def|class|function|interface|type|fn|struct|enum|trait)[ \t]+|"
+        r"func[ \t]+(\([^)]+\)[ \t]+)?)"
+    )
+    _DECL_SYMBOL_RE = re.compile(
+        r"^[ \t]*(?:(?:export[ \t]+(?:default[ \t]+)?|pub[ \t]+)?"
+        r"(?:async[ \t]+)?(?:def|class|function|interface|type|fn|struct|enum|trait)[ \t]+|"
+        r"func[ \t]+(?:\([^)]+\)[ \t]+)?)([A-Za-z_][A-Za-z0-9_]*)\b"
+    )
+
+    @classmethod
+    def _extract_decl_symbol(cls, snippet: str) -> str | None:
+        m = cls._DECL_SYMBOL_RE.match(snippet)
         return m.group(1) if m else None
 
-    def _live_grep_hits(self, repo_root: Path, query: str, limit: int) -> list[dict[str, Any]]:
-        res = fast_grep_repo(
+    def _live_grep(
+        self,
+        repo_root: Path,
+        query: str,
+        limit: int,
+        *,
+        path_prefix: str = "",
+        is_regex: bool = False,
+    ) -> dict[str, Any]:
+        return fast_grep_repo(
             repo_root,
             query,
+            path_prefix=path_prefix,
+            is_regex=is_regex,
             limit=limit,
             timeout=15.0,
             allowed=lambda p: check_privacy_blocklist(p, home_dir=self.home_dir).allowed,
         )
-        return list(res.get("matches") or ()) if res.get("ok") else []
 
     async def _rpc_fast_search(self, request_id: str, params: Mapping[str, Any]) -> dict[str, Any]:
         t0 = time.perf_counter()
@@ -1709,10 +1727,13 @@ class EdgeDaemonWsClient:
             return err or {"_rpc_error": True, "error_code": "REPO_NOT_FOUND", "message": "Repo missing"}
 
         query = str(params.get("query") or "").strip()
+        path_prefix = str(params.get("path_prefix") or "").strip()
         limit = max(1, min(int(params.get("limit") or 20), 50))
         if query in ("", "*"):
             tree_res = await asyncio.to_thread(
-                lambda: LocalRepoSourceProvider(repo_root, allow_excerpts=True).list_tree(max_depth=6, limit=limit)
+                lambda: LocalRepoSourceProvider(repo_root, allow_excerpts=True).list_tree(
+                    path=path_prefix, max_depth=6, limit=limit
+                )
             )
             file_matches: list[dict[str, Any]] = []
             for entry in tree_res.get("entries") or ():
@@ -1749,7 +1770,14 @@ class EdgeDaemonWsClient:
                 "local_elapsed_ms": max(0, int(round((time.perf_counter() - t0) * 1000))),
             }
 
-        hits = await asyncio.to_thread(self._live_grep_hits, repo_root, query, limit)
+        grep_res = await asyncio.to_thread(self._live_grep, repo_root, query, limit, path_prefix=path_prefix)
+        if not grep_res.get("ok"):
+            return {
+                "_rpc_error": True,
+                "error_code": str(grep_res.get("error_code") or "SEARCH_FAILED"),
+                "message": str(grep_res.get("message") or "Search failed"),
+            }
+        hits = list(grep_res.get("matches") or ())
         matches = []
         for hit in hits:
             rel = str(hit.get("path") or "")
@@ -1787,19 +1815,49 @@ class EdgeDaemonWsClient:
         start_line = int(params.get("start_line") or 1)
         end_line = int(params.get("end_line") or (start_line + 59))
         if symbol and target_file is None:
-            hits = await asyncio.to_thread(self._live_grep_hits, repo_root, symbol, 5)
-            best = next((h for h in hits if self._extract_decl_symbol(str(h.get("snippet") or "")) == symbol), hits[0] if hits else None)
+            decl_pattern = self._DECL_ERE_PREFIX + re.escape(symbol) + r"([^A-Za-z0-9_]|$)"
+            decl_res = await asyncio.to_thread(self._live_grep, repo_root, decl_pattern, 5, is_regex=True)
+            if not decl_res.get("ok"):
+                return {
+                    "_rpc_error": True,
+                    "error_code": str(decl_res.get("error_code") or "SEARCH_FAILED"),
+                    "message": str(decl_res.get("message") or "Search failed"),
+                }
+            decl_hits = list(decl_res.get("matches") or ())
+            best = next(
+                (h for h in decl_hits if self._extract_decl_symbol(str(h.get("snippet") or "")) == symbol),
+                decl_hits[0] if decl_hits else None,
+            )
+            if best is None:
+                plain_res = await asyncio.to_thread(self._live_grep, repo_root, symbol, 20)
+                if not plain_res.get("ok"):
+                    return {
+                        "_rpc_error": True,
+                        "error_code": str(plain_res.get("error_code") or "SEARCH_FAILED"),
+                        "message": str(plain_res.get("message") or "Search failed"),
+                    }
+                plain_hits = list(plain_res.get("matches") or ())
+                best = next(
+                    (h for h in plain_hits if self._extract_decl_symbol(str(h.get("snippet") or "")) == symbol),
+                    plain_hits[0] if plain_hits else None,
+                )
             if best is None:
                 return {"_rpc_error": True, "error_code": "SYMBOL_NOT_FOUND", "message": f"Symbol not found: {symbol!r}"}
             rel_norm = str(best["path"])
             start_line = int(best.get("line") or 1)
             end_line = start_line + 40
-            resolved_hit = (repo_root / rel_norm).resolve(strict=False)
-            if repo_root not in resolved_hit.parents or not resolved_hit.is_file():
+            raw_cand = repo_root / rel_norm
+            resolved_hit = raw_cand.resolve(strict=False)
+            if raw_cand.is_symlink() or repo_root not in resolved_hit.parents or not resolved_hit.is_file():
                 return {"_rpc_error": True, "error_code": "FILE_NOT_FOUND", "message": f"File not found: {rel_norm}"}
             chk = check_privacy_blocklist(resolved_hit, home_dir=self.home_dir)
             if not chk.allowed:
                 return {"_rpc_error": True, "error_code": PRIVACY_BLOCKLIST_ERROR_CODE, "message": chk.reason}
+            try:
+                if resolved_hit.stat().st_size > MAX_FILE_READ_BYTES:
+                    return {"_rpc_error": True, "error_code": "FILE_TOO_LARGE", "message": f"File exceeds read limit: {rel_norm}"}
+            except OSError:
+                return {"_rpc_error": True, "error_code": "FILE_NOT_FOUND", "message": f"File not found: {rel_norm}"}
             lines = resolved_hit.read_text(encoding="utf-8", errors="replace").splitlines()
         else:
             if target_file is None or not target_file.is_file() or repo_root not in target_file.parents:

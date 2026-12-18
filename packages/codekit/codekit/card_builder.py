@@ -273,6 +273,9 @@ def build_fast_card(
     commit_sha, branch = _detect_git_head(root)
     safe_entries, _ = list_repo_safe_files(root, max_depth=12)
     included_paths = [rel for rel, _path, _sz in safe_entries]
+    safe_by_rel = {rel: path for rel, path, _sz in safe_entries}
+    code_paths = [p for p in included_paths if _language_from_path(p) is not None and not p.startswith(".github/")]
+    sample_paths = (code_paths or included_paths)[:16]
     provider = LocalRepoSourceProvider(root, allow_excerpts=allow_excerpts)
 
     modules_by_dir: dict[str, list[str]] = {}
@@ -285,7 +288,7 @@ def build_fast_card(
         for name, paths in sorted(modules_by_dir.items())[:20]
     ]
 
-    skel_res = provider.read_skeletons(paths=included_paths[:16])
+    skel_res = provider.read_skeletons(paths=sample_paths)
     symbols_sample: list[dict[str, Any]] = []
     for sk in skel_res.get("skeletons") or ():
         rel = str(sk.get("path") or "")
@@ -352,8 +355,10 @@ def build_fast_card(
     )
     langs = sorted({l for p in included_paths if (l := _language_from_path(p))})
     sample_texts: list[str] = []
-    for rel in included_paths[:16]:
-        full = root / rel
+    for rel in sample_paths:
+        full = safe_by_rel.get(rel)
+        if full is None:
+            continue
         try:
             if full.is_file() and full.stat().st_size <= 65_536:
                 sample_texts.append(full.read_text(encoding="utf-8", errors="ignore"))

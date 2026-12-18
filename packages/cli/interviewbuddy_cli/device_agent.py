@@ -214,7 +214,9 @@ def _handle_knowledge_search(task: dict[str, Any], decision: LocalPolicyDecision
             limit=int(params.get("top_k") or 8),
             allowed=lambda p: check_privacy_blocklist(p).allowed,
         )
-        hits = list(res.get("matches") or ()) if res.get("ok") else []
+        if not res.get("ok"):
+            raise RuntimeError(f"{res.get('error_code') or 'SEARCH_FAILED'}: {res.get('message') or 'Search failed'}")
+        hits = list(res.get("matches") or ())
         if not decision.allow_excerpts:
             hits = [{"path": h.get("path"), "line": h.get("line")} for h in hits]
         return {"hits": hits, "excerpts_allowed": decision.allow_excerpts}

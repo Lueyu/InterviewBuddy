@@ -156,7 +156,15 @@ def _dispatch_mcp_tool(tool_name: str, args: dict[str, Any], *, ib_home: Path) -
             limit=int(args.get("limit") or 15),
             allowed=lambda p: check_privacy_blocklist(p).allowed,
         )
-        hits = list(res.get("matches") or ()) if res.get("ok") else []
+        if not res.get("ok"):
+            return scrub_outbound_payload(
+                {
+                    "ok": False,
+                    "error_code": str(res.get("error_code") or "SEARCH_FAILED"),
+                    "message": str(res.get("message") or "Search failed"),
+                }
+            )
+        hits = list(res.get("matches") or ())
         return {"ok": True, "matches": scrub_outbound_payload(hits)}
 
     if tool_name == "ib_read_local_slice":

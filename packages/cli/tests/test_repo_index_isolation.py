@@ -49,10 +49,14 @@ async def test_edge_live_grep_separates_equal_directory_names_without_sqlite(tmp
     client = EdgeDaemonWsClient(ib_home=tmp_path / "state", device_token="fixture", server_url="http://127.0.0.1:18001")
     first, second = checkouts
     try:
-        assert client._live_grep_hits(first, "SettlementBook", 5)
-        assert not client._live_grep_hits(first, "ShipmentBook", 5)
-        assert client._live_grep_hits(second, "ShipmentBook", 5)
-        assert not client._live_grep_hits(second, "SettlementBook", 5)
+        r1 = client._live_grep(first, "SettlementBook", 5)
+        r2 = client._live_grep(first, "ShipmentBook", 5)
+        r3 = client._live_grep(second, "ShipmentBook", 5)
+        r4 = client._live_grep(second, "SettlementBook", 5)
+        assert r1["ok"] and r1["matches"]
+        assert r2["ok"] and not r2["matches"]
+        assert r3["ok"] and r3["matches"]
+        assert r4["ok"] and not r4["matches"]
         idx_dir = tmp_path / "state" / "index"
         assert not (idx_dir.exists() and any(idx_dir.glob("*.sqlite")))
     finally:

@@ -59,3 +59,67 @@ async def test_zero_index_edge_lookups_always_read_live_disk_with_zero_sqlite(de
     fresh = await daemon._rpc_fast_search("two", {"repo": "fixture", "query": "newFunction"})
     assert fresh["matches"][0]["line"] == 1
     assert not any(ib_home.rglob("*.sqlite")) if ib_home.exists() else True
+
+
+def test_extract_decl_symbol_requires_whitespace_and_handles_ts_js():
+    assert EdgeDaemonWsClient._extract_decl_symbol("default_timeout = 10") is None
+    assert EdgeDaemonWsClient._extract_decl_symbol("classifier = Model()") is None
+    assert EdgeDaemonWsClient._extract_decl_symbol("def build_fast_card(repo):") == "build_fast_card"
+    assert EdgeDaemonWsClient._extract_decl_symbol("async def handle_rpc(self):") == "handle_rpc"
+    assert EdgeDaemonWsClient._extract_decl_symbol("function helper() {") == "helper"
+    assert EdgeDaemonWsClient._extract_decl_symbol("interface Config {") == "Config"
+    assert EdgeDaemonWsClient._extract_decl_symbol("export default async function main() {") == "main"
+    assert EdgeDaemonWsClient._extract_decl_symbol("func (s *Srv) Handle() {") == "Handle"
+    assert EdgeDaemonWsClient._extract_decl_symbol("pub async fn execute() {") == "execute"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("init_git", [False, True])
+async def test_read_symbol_slice_prefers_definition_over_alphabetical_imports(tmp_path: Path, init_git: bool):
+    import subprocess
+
+    repo = tmp_path / f"symrepo_{int(init_git)}"
+    repo.mkdir()
+    for i in range(8):
+        (repo / f"a_caller_{i:02d}.py").write_text("from zzz_impl import build_fast_card\nbuild_fast_card()\n", encoding="utf-8")
+    (repo / "zzz_impl.py").write_text("# impl\ndef build_fast_card(repo):\n    return {'ok': True}\n", encoding="utf-8")
+    if init_git:
+        subprocess.run(["git", "-C", str(repo), "init"], check=True, capture_output=True)
+
+    daemon = EdgeDaemonWsClient.__new__(EdgeDaemonWsClient)
+    daemon.ib_home, daemon.home_dir = tmp_path / "ib", tmp_path / "profile"
+
+    async def granted(**_kw):
+        return repo, None, None
+
+    daemon._check_repo_policy_and_ask = granted
+
+    res = await daemon._rpc_read_symbol_slice("sym", {"repo": repo.name, "symbol": "build_fast_card"})
+    assert res.get("_rpc_error") is not True
+    assert res["path"] == "zzz_impl.py"
+    assert res["start_line"] == 2
+    assert "def build_fast_card" in res["content"]
+
+    prefixed = await daemon._rpc_fast_search("pf", {"repo": repo.name, "query": "build_fast_card", "path_prefix": "zzz_impl.py"})
+    assert [m["path"] for m in prefixed["matches"]] == ["zzz_impl.py"]
+
+
+@pytest.mark.asyncio
+async def test_fast_search_propagates_grep_error_honestly(tmp_path: Path, monkeypatch):
+    repo = tmp_path / "errrepo"
+    repo.mkdir()
+    (repo / "a.py").write_text("x = 1\n", encoding="utf-8")
+    daemon = EdgeDaemonWsClient.__new__(EdgeDaemonWsClient)
+    daemon.ib_home, daemon.home_dir = tmp_path / "ib", tmp_path / "profile"
+
+    async def granted(**_kw):
+        return repo, None, None
+
+    daemon._check_repo_policy_and_ask = granted
+    monkeypatch.setattr(
+        "interviewbuddy_cli.daemon_ws.fast_grep_repo",
+        lambda *_a, **_kw: {"ok": False, "error_code": "GREP_TIMEOUT", "message": "timed out", "matches": []},
+    )
+    res = await daemon._rpc_fast_search("err", {"repo": repo.name, "query": "x"})
+    assert res.get("_rpc_error") is True
+    assert res.get("error_code") == "GREP_TIMEOUT"
