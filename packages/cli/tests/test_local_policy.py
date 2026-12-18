@@ -149,11 +149,11 @@ def test_device_agent_worker_handler_registry_and_poll_once(tmp_path: Path) -> N
 
 
 def test_grill_exports_card_and_push_requires_explicit_confirmation(tmp_path: Path) -> None:
-    from interviewbuddy_cli.grill import push_project_card, run_grill
+    from interviewbuddy_cli.grill import push_project_card, run_research
 
     repo_dir = _make_sample_repo(tmp_path / "grill-repo")
     out_card = tmp_path / "project-card.v1.json"
-    result = run_grill(repo_dir, export_card_path=out_card)
+    result = run_research(repo_dir, export_card_path=out_card)
     assert out_card.is_file()
     card = result["card"]
     assert card["schema_version"] == "project-card.v1"

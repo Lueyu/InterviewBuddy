@@ -1,6 +1,5 @@
 """Persistent explicit AI analysis; no execution of repository code."""
 from datetime import datetime, timezone
-from functools import partial
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
@@ -11,11 +10,8 @@ from app.api.deps import get_workspace
 from app.db import SessionLocal, get_session
 from app.platform.i18n.core import message as localized_message
 from app.models import Exam, ExamQuestion, ImportItem, Project, ProjectAnalysis, QuestionGeneration, Workspace
-from app.ai.llm.billing import BillingScope
-from app.domains.project.context import project_kind, project_profile
-from app.domains.project.memory import active_project_memories, lock_project_memories, publish_project_memories, report_binding, source_excerpts
-from app.domains.project.sources import open_repository
-from app.platform.repos.credentials import repository_credentials
+from app.domains.project.context import project_kind
+from app.domains.project.memory import active_project_memories, report_binding, source_excerpts
 
 router = APIRouter(tags=['project-analysis'])
 
@@ -106,61 +102,6 @@ async def get_analysis(project_id: int, analysis_id: int, ws: Workspace = Depend
             'issue_ids': task.input_snapshot.get('source_issue_ids', []), 'question_ids': ids,
             'assessments': [{'id': e.id, 'status': e.status, 'score': e.score} for e in exams]})
     return view
-
-
-async def publish_success(session, run, result):
-    if run.status != 'RUNNING':
-        return  # restart recovery or another terminal transition won the row lock
-    run.source_revision, run.snapshot = result['source_revision'], result['snapshot']
-    run.report, run.result_meta = result['report'], result['result_meta']
-    run.status, run.error, run.finished_at = 'SUCCESS', None, datetime.now(timezone.utc)
-    await publish_project_memories(session, run)
-
-
-async def execute_analysis(analysis_id, workspace_id, project_id):
-    try:
-        from app.api.v1.project_autopilot import require_source_analysis
-        from app.domains.project.deep_analysis import analyze_project
-        require_source_analysis()
-        async def progress(stage):
-            async with SessionLocal() as progress_session:
-                current = await owned_run(progress_session, workspace_id, project_id, analysis_id, lock=True)
-                if current.status != 'RUNNING':
-                    raise RuntimeError('analysis interrupted')
-                current.result_meta = {'stage': stage}
-                await progress_session.commit()
-        async with SessionLocal() as session:
-            run = await owned_run(session, workspace_id, project_id, analysis_id)
-            if run.status != 'RUNNING':
-                return
-            project = await owned_project(session, workspace_id, project_id)
-            info = {key: getattr(project, key) for key in ('id', 'name', 'owner', 'repo', 'branch')}
-            info['kind'] = project_kind(project)
-            profile = project_profile(project)
-            profile['project_notes'] = [{'content': m.content, 'source_revision': (m.meta or {}).get('source_revision'),
-                'note': '用户对旧版本项目认知的纠正；需与本次代码核对，不能自动视为新版本事实。'}
-                for m in await active_project_memories(session, workspace_id, project_id) if m.source == 'USER']
-            focus = run.focus
-            credentials = await repository_credentials(session, workspace_id)
-        open_source = partial(open_repository, token=credentials.get(f"{info['kind']}_token", ''))
-        result = await analyze_project(info, focus, profile, progress=progress, open_source=open_source, billing_scope=BillingScope(workspace_id, f"project_analysis:{analysis_id}"))
-        async with SessionLocal() as session:
-            await lock_project_memories(session, workspace_id)
-            run = await owned_run(session, workspace_id, project_id, analysis_id, lock=True)
-            await publish_success(session, run, result)
-            await session.commit()
-    except Exception as exc:
-        # Never persist provider request headers, credentials or a source-file exception dump.
-        async with SessionLocal() as session:
-            run = await session.scalar(select(ProjectAnalysis).where(ProjectAnalysis.id == analysis_id,
-                ProjectAnalysis.workspace_id == workspace_id, ProjectAnalysis.project_id == project_id).with_for_update())
-            if run is None:
-                return  # The user deleted this project while source/model work was in flight.
-            if run.status == 'RUNNING':
-                run.status, run.finished_at = 'FAILED', datetime.now(timezone.utc)
-                reason = str(exc)[:500] if getattr(exc, 'safe_for_user', False) else '请检查仓库权限、分支和模型配置后新建分析'
-                run.error = f'本次 AI 分析失败：{reason}。未更新项目记忆；历史结果保持原版本。'
-                await session.commit()
 
 
 @router.post('/projects/{project_id}/analyses/{analysis_id}/run')

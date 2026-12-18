@@ -1,15 +1,12 @@
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
-import httpx
 import pytest
 
 from app.config import get_settings
-from app.models import AppSetting, Workspace
 from app.domains.project.runtime_cfg import CONSENT_VERSION, runtime_config
+from app.models import AppSetting, Workspace
 from app.platform.auth.secret_storage import seal_setting
-
-REVISION = 'd' * 40
 
 
 @pytest.fixture
@@ -93,55 +90,3 @@ async def test_runtime_requires_an_unscoped_personal_workspace_for_fallback(repo
     session = SettingsSession(slug, repository_settings)
     _, credentials, _ = await runtime_config(session, 11, require_consent=False)
     assert not any(credentials.values())
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize('provider', ['github', 'gitcode'])
-@pytest.mark.parametrize('configured', [False, True])
-@pytest.mark.usefixtures("self_hosted_source_runtime")
-async def test_worker_repository_requests_use_workspace_credentials(
-    repository_settings, monkeypatch, provider, configured, normal_recovery_for_session_double,
-):
-    from app.entrypoints.workers import project_worker as worker
-
-    normal_recovery_for_session_double(worker)
-
-    own_token = f'fixture-scoped-{provider}' if configured else None
-    if configured:
-        repository_settings[f'{provider}:11'] = {'token': own_token}
-    claim = SimpleNamespace(workspace_id=11, project_id=2, run_id=3, step_id=4, stage='resolve', payload={})
-    run = SimpleNamespace(result_meta={'source_transfer_consent': CONSENT_VERSION}, model_config_fingerprint='', budget={})
-    project = {'kind': provider, 'owner': 'example', 'repo': 'fixture'}
-    records = {
-        (worker.ProjectAnalysis, 3): run,
-        (worker.Project, 2): SimpleNamespace(id=2),
-        (worker.AnalysisStep, 4): SimpleNamespace(),
-    }
-
-    class Session(SettingsSession):
-        async def get(self, model, key):
-            if model is AppSetting:
-                return await super().get(model, key)
-            return records[model, key]
-
-    completed = AsyncMock()
-    failed = AsyncMock()
-    monkeypatch.setattr(worker.jobs, 'heartbeat', AsyncMock(return_value=True))
-    monkeypatch.setattr(worker.jobs, 'complete_step', completed)
-    monkeypatch.setattr(worker.jobs, 'fail_step', failed)
-    monkeypatch.setattr(worker, 'context_for', AsyncMock(return_value=({'project': project}, {})))
-    monkeypatch.setattr(worker, 'assert_compatible', lambda *_: None)
-    requests = []
-
-    async def send(transport, request):
-        requests.append((request.headers.get('Authorization'), request.headers.get('PRIVATE-TOKEN')))
-        if request.url.path.endswith('/commits/main'):
-            return httpx.Response(200, json={'sha': REVISION})
-        return httpx.Response(200, json={'id': 10, 'default_branch': 'main'})
-
-    monkeypatch.setattr(httpx.AsyncHTTPTransport, 'handle_async_request', send)
-    await worker.execute_claim(claim, 'fixture-worker', factory=lambda: Session('scoped', repository_settings))
-    expected = (f'Bearer {own_token}', None) if provider == 'github' and own_token else (None, own_token)
-    assert requests == [expected, expected]
-    failed.assert_not_awaited()
-    assert completed.await_args.args[2]['target_sha'] == REVISION

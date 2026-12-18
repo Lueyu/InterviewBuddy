@@ -351,7 +351,7 @@ async def test_billing_db_unavailable_denies_without_network(metered, monkeypatc
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("path", ["answer", "import", "memory", "interview_rewrite", "generation", "legacy_judge",
-    "assessment_worker", "teaching", "teaching_help", "notes", "podcast", "project_analysis", "autopilot"])
+    "assessment_worker", "teaching", "teaching_help", "notes", "podcast", "autopilot"])
 async def test_paid_service_paths_reach_real_gate_with_trusted_scope(metered, monkeypatch, path):
     """Stop after transport/schema validation; accounting is real, content is synthetic."""
 
@@ -365,7 +365,6 @@ async def test_paid_service_paths_reach_real_gate_with_trusted_scope(metered, mo
     from app.domains.podcast import content as podcast_content
     from app.domains.project.sources import _ensure_codekit; _ensure_codekit()
     from codekit import autopilot as project_autopilot_engine
-    from app.domains.project import deep_analysis as project_deep_analysis
     from app.domains.bank import question_generation
     from app.ai.eval import rubric_judge as llm_judge
     from app.ai.eval.rubric_contract import compile_rubric
@@ -415,8 +414,6 @@ async def test_paid_service_paths_reach_real_gate_with_trusted_scope(metered, mo
             elif path == "podcast":
                 await podcast_content.make_scripts(db, scope.workspace_id, title="synthetic", answer="synthetic answer",
                                                    topic="retrieval", series=False, source="synthetic")
-            elif path == "project_analysis":
-                await project_deep_analysis._ask_model(CONFIG, "synthetic", "synthetic instruction", {}, [], scope)
             elif path == "autopilot":
                 from codekit.autopilot import model_client as _mc
                 monkeypatch.setattr(project_autopilot_engine, "AgentAdapter", AgentAdapter)

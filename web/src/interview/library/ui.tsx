@@ -87,26 +87,6 @@ export function PageTitle({
   );
 }
 
-export function PanelTitle({
-  icon,
-  title,
-  detail,
-}: {
-  icon: IconName;
-  title: string;
-  detail?: string;
-}) {
-  return (
-    <header className="ial-panel-head">
-      <h2>
-        <Icon name={icon} tile />
-        {title}
-      </h2>
-      {detail && <small>{detail}</small>}
-    </header>
-  );
-}
-
 export function Row({
   icon,
   title,

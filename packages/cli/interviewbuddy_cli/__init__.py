@@ -4,7 +4,6 @@ from __future__ import annotations
 from interviewbuddy_cli.byok_sync import (
     ModelExecutionPlan,
     NoModelKeyError,
-    call_vendor_chat,
     clear_cloud_byok,
     clear_local_key,
     resolve_model_execution_plan,
@@ -13,7 +12,7 @@ from interviewbuddy_cli.byok_sync import (
 )
 from interviewbuddy_cli.daemon_ws import EdgeDaemonWsClient, derive_ws_url, restart_daemon
 from interviewbuddy_cli.device_agent import DeviceAgentWorker, get_task_handler, register_task_handler
-from interviewbuddy_cli.grill import build_redaction_preview, push_project_card, run_grill, run_research
+from interviewbuddy_cli.grill import build_redaction_preview, push_project_card, run_research
 from interviewbuddy_cli.keychain import CredentialsFileBackend, KeychainBackend, KeychainStore
 from interviewbuddy_cli.local_agent import run_local_deep_research_agent, run_local_troubleshoot_agent
 from interviewbuddy_cli.local_agent_tools import LOCAL_TOOL_REGISTRY, LocalAgentContext, execute_local_tool
@@ -31,7 +30,7 @@ from interviewbuddy_cli.local_policy import (
 )
 from interviewbuddy_cli.mcp_bridge import install_mcp_config, run_mcp_stdio_server
 from interviewbuddy_cli.plugin_host import LocalPluginError, LocalPluginHost
-from interviewbuddy_cli.profile_sync import ProfileConflictError, ProfileSecretError, pull_profile, push_profile
+from interviewbuddy_cli.profile_sync import list_local_profile_docs
 from interviewbuddy_cli.runtime_upgrade import (
     PROCESS_COMBINED_FINGERPRINT,
     check_disk_code_drift,
@@ -63,11 +62,8 @@ __all__ = [
     "ModelExecutionPlan",
     "NoModelKeyError",
     "PrivacyBlocklistError",
-    "ProfileConflictError",
-    "ProfileSecretError",
     "add_policy_root",
     "build_redaction_preview",
-    "call_vendor_chat",
     "check_privacy_blocklist",
     "clear_cloud_byok",
     "clear_local_key",
@@ -79,16 +75,14 @@ __all__ = [
     "get_policy_status",
     "get_task_handler",
     "install_mcp_config",
+    "list_local_profile_docs",
     "load_config",
     "load_device_policy",
-    "pull_profile",
-    "push_profile",
     "push_project_card",
     "register_task_handler",
     "remove_policy_root",
     "resolve_ib_home",
     "resolve_model_execution_plan",
-    "run_grill",
     "run_mcp_stdio_server",
     "run_research",
     "run_selfhost_up",

@@ -66,3 +66,17 @@ vite-dev.log
 web/dist-seed/
 /debug.log
 pytest-of-*/
+
+# Local worktrees, agent scratch/cache, certs, and local-only generated issue dashboards
+/.worktrees/
+/.codebuddy/
+/.gemini/
+/.pyright-tmp/
+/data-gym-cache/
+deploy/certs-interview-buddy/
+docs/known-issues/index.html
+docs/known-issues/timeline.html
+docs/known-issues/reports/
+docs/known-issues/tutorials/
+docs/known-issues/*STUDY_GUIDE.md
+

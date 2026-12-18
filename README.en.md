@@ -108,7 +108,7 @@ Runtime gates, onboarding, and documentation share the single authoritative capa
 |---|---|
 | 60s self-host, CLI pairing & Windows dev | [`docs/getting-started.md`](docs/getting-started.md) · [`docs/getting-started-windows.md`](docs/getting-started-windows.md) |
 | Full system architecture (4-layer DAG, Harness, Packs, Twin, Storage) | [`ARCHITECTURE.md`](ARCHITECTURE.md) |
-| Architecture Decision Records (`0001`–`0018`) | [`docs/adr/README.md`](docs/adr/README.md) |
+| Architecture Decision Records (`0001`–`0022`) | [`docs/adr/README.md`](docs/adr/README.md) |
 | Public benchmark summary & runner | [`docs/benchmarks/latest-summary.md`](docs/benchmarks/latest-summary.md) · [`server/scripts/run_public_benchmarks.py`](server/scripts/run_public_benchmarks.py) |
 | 5-minute Domain Pack authoring guide | [`packs/CONTRIBUTING_PACK.md`](packs/CONTRIBUTING_PACK.md) |
 | Claude Code & MCP setup | [`docs/mcp/claude-code-setup.md`](docs/mcp/claude-code-setup.md) |

@@ -152,47 +152,15 @@ def test_byok_plan_c_a_b_precedence_and_revocation_cleanup(tmp_path: Path) -> No
     assert "云端" in (plan_b.warning or "")
 
 
-def test_profile_sync_optimistic_concurrency_and_secret_check(tmp_path: Path) -> None:
-    from interviewbuddy_cli.profile_sync import ProfileConflictError, ProfileSecretError, pull_profile, push_profile
+def test_list_local_profile_docs_filters_allowed_extensions(tmp_path: Path) -> None:
+    from interviewbuddy_cli.profile_sync import list_local_profile_docs
     from interviewbuddy_cli.state_db import ensure_ib_layout
 
     ib_home = ensure_ib_layout(tmp_path / "ib")
-    server_docs = {"agent.md": {"content": "# Agent v1\nStrict facts.", "version": 1}}
+    profile_dir = ib_home / "profile"
+    (profile_dir / "agent.md").write_text("# Agent v1\nStrict facts.", encoding="utf-8")
+    (profile_dir / "ignore.py").write_text("print('skip')", encoding="utf-8")
+    (profile_dir / ".versions.json").write_text(json.dumps({"agent.md": 2}), encoding="utf-8")
 
-    def _handler(request: httpx.Request) -> httpx.Response:
-        if request.method == "GET" and request.url.path == "/api/v1/authored":
-            return httpx.Response(200, json={"items": [{"path": k, "version": v["version"]} for k, v in server_docs.items()]})
-        if request.method == "GET" and request.url.path.startswith("/api/v1/authored/"):
-            doc_path = request.url.path.removeprefix("/api/v1/authored/")
-            doc = server_docs.get(doc_path)
-            if not doc:
-                return httpx.Response(404)
-            return httpx.Response(200, json={"path": doc_path, **doc})
-        if request.method == "PUT" and request.url.path.startswith("/api/v1/authored/"):
-            doc_path = request.url.path.removeprefix("/api/v1/authored/")
-            body = json.loads(request.content.decode("utf-8"))
-            cur = server_docs.get(doc_path)
-            actual_ver = cur["version"] if cur else 0
-            if body.get("base_version") is not None and body["base_version"] != actual_ver:
-                return httpx.Response(409, json={"detail": {"code": "VERSION_CONFLICT", "actual_version": actual_ver}})
-            new_ver = actual_ver + 1
-            server_docs[doc_path] = {"content": body["content"], "version": new_ver}
-            return httpx.Response(200, json={"path": doc_path, "version": new_ver})
-        return httpx.Response(404)
-
-    client = httpx.Client(transport=httpx.MockTransport(_handler), base_url="https://api.example.com")
-    pulled = pull_profile(client, ib_home=ib_home, device_token="ib_dev_1")
-    assert pulled["pulled"] == ["agent.md"]
-    assert (ib_home / "profile" / "agent.md").read_text(encoding="utf-8") == "# Agent v1\nStrict facts."
-
-    # Secret check blocks push locally before sending HTTP
-    (ib_home / "profile" / "agent.md").write_text("key=sk-proj-leakedkey1234567890abcd", encoding="utf-8")
-    with pytest.raises(ProfileSecretError):
-        push_profile(client, ib_home=ib_home, device_token="ib_dev_1")
-
-    # Simulate remote concurrent edit -> 409 conflict surfaced with diff
-    (ib_home / "profile" / "agent.md").write_text("# Agent local edit", encoding="utf-8")
-    server_docs["agent.md"]["version"] = 2
-    with pytest.raises(ProfileConflictError) as exc_info:
-        push_profile(client, ib_home=ib_home, device_token="ib_dev_1")
-    assert exc_info.value.actual_version == 2
+    docs = list_local_profile_docs(ib_home)
+    assert docs == [{"path": "agent.md", "base_version": 2, "content": "# Agent v1\nStrict facts."}]

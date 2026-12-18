@@ -248,25 +248,4 @@ export const devicesApi = {
     ),
   listPlugins: (deviceId: number, signal?: AbortSignal) =>
     api.get<DevicePluginsListResponse>(`/devices/${deviceId}/plugins`, signal),
-  callRpc: <T = Record<string, unknown>>(
-    method: EdgeRpcMethod,
-    params: Record<string, unknown>,
-    deviceId?: number | null,
-    timeoutMs?: number | null,
-  ) =>
-    api.post<EdgeRpcResponse<T>>("/devices/rpc", {
-      method,
-      params,
-      device_id: deviceId ?? null,
-      timeout_ms: timeoutMs ?? null,
-    }),
-  listTasks: (signal?: AbortSignal) => api.get<DeviceTasksListResponse>("/devices/tasks", signal),
-  createTask: (kind: string, params: Record<string, unknown>, deviceId?: number) =>
-    api.post<DeviceTaskItem>("/devices/tasks", {
-      kind,
-      params,
-      ...(deviceId != null ? { device_id: deviceId } : {}),
-    }),
-  cancelTask: (taskId: string) =>
-    api.post<DeviceTaskItem>(`/devices/tasks/${encodeURIComponent(taskId)}/cancel`),
 };

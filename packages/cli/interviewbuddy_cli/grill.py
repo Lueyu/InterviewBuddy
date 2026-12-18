@@ -332,23 +332,6 @@ def run_research(
         shutil.rmtree(scratch_dir, ignore_errors=True)
 
 
-def run_grill(
-    repo_path: Path | str,
-    *,
-    deep: bool = False,
-    allow_excerpts: bool = False,
-    export_card_path: Path | str | None = None,
-    index_db_path: Path | str | None = None,
-) -> dict[str, Any]:
-    return run_research(
-        repo_path,
-        deep=deep,
-        allow_excerpts=allow_excerpts,
-        export_card_path=export_card_path,
-        index_db_path=index_db_path,
-    )
-
-
 def build_redaction_preview(card: dict[str, Any]) -> dict[str, Any]:
     repo = card.get("repo") or {}
     report = card.get("redaction_report") or {}
@@ -399,4 +382,4 @@ def push_project_card(
             http.close()
 
 
-__all__ = ["build_redaction_preview", "push_project_card", "run_grill", "run_research"]
+__all__ = ["build_redaction_preview", "push_project_card", "run_research"]

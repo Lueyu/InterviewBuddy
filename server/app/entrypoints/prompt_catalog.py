@@ -167,10 +167,13 @@ def _project_autopilot_prefixes() -> list[str]:
     return [generation_message("project.prompt.system", lang) for lang in LOCALES]  # type: ignore[arg-type]
 
 
-# 7. project.deep_analysis
+# 7. project.deep_analysis (frozen historical prompt bundle manifest parity)
+_DEEP_ANALYSIS_MAX_INITIAL_FILES = 12
+_DEEP_ANALYSIS_MAX_FOLLOWUP_FILES = 8
+
+
 def _resolve_project_deep_prompts() -> dict[str, Any]:
     from app.platform.i18n.generation import generation_message, with_output_language
-    from app.domains.project.deep_analysis import MAX_FOLLOWUP_FILES, MAX_INITIAL_FILES
 
     out: dict[str, Any] = {}
     for lang in LOCALES:
@@ -180,8 +183,8 @@ def _resolve_project_deep_prompts() -> dict[str, Any]:
                 out[f"{lang}:{key}"] = value
         base = generation_message("project.deep.system", lang)  # type: ignore[arg-type]
         stages = {
-            "select_files": generation_message("project.deep.select_files", lang).format(limit=MAX_INITIAL_FILES),  # type: ignore[arg-type]
-            "followup_files": generation_message("project.deep.followup_files", lang).format(limit=MAX_FOLLOWUP_FILES),  # type: ignore[arg-type]
+            "select_files": generation_message("project.deep.select_files", lang).format(limit=_DEEP_ANALYSIS_MAX_INITIAL_FILES),  # type: ignore[arg-type]
+            "followup_files": generation_message("project.deep.followup_files", lang).format(limit=_DEEP_ANALYSIS_MAX_FOLLOWUP_FILES),  # type: ignore[arg-type]
             "review_modules": generation_message("project.deep.review_modules", lang),  # type: ignore[arg-type]
             "final_report": generation_message("project.deep.final_report", lang),  # type: ignore[arg-type]
         }

@@ -1,7 +1,6 @@
 """Multi-source project ingestion engine facade: delegates URL routing to `domains/ingest/router.py`."""
 from __future__ import annotations
 
-import base64
 from dataclasses import dataclass
 import logging
 from typing import Any
@@ -15,13 +14,6 @@ from app.domains.ingest.router import (
     _check_metadata_or_private_literal,
     classify_ingest_url,
     normalize_ingest_url,
-)
-from app.domains.project.source_codehosts import (
-    _fetch_bitbucket_bundle,
-    _fetch_gitcode_bundle,
-    _fetch_gitee_bundle,
-    _fetch_github_bundle,
-    _fetch_gitlab_bundle,
 )
 from app.domains.project.source_text import (
     MAX_MULTI_PROJECTS,
@@ -126,44 +118,6 @@ async def safe_fetch_external_url(
         return FetchOutcome(ok=False, final_url=current_url, error_kind="network_error", error_detail=type(exc).__name__)
 
 
-async def _resolve_github_token(
-    *,
-    workspace_id: int | None = None,
-    account_id: int | None = None,
-    is_owner: bool = False,
-) -> str:
-    try:
-        if workspace_id is not None or account_id is not None:
-            from app.domains.config_control.github_access import resolve_scoped_github_token
-
-            tok, _src, _meta = await resolve_scoped_github_token(
-                workspace_id=workspace_id,
-                account_id=account_id,
-                is_owner=is_owner,
-            )
-            if tok:
-                return tok
-        from app.platform.repos.github_write import get_github_token
-        return (await get_github_token() or "").strip()
-    except Exception:
-        return ""
-
-
-async def _resolve_gitcode_token() -> str:
-    try:
-        from app.platform.repos.gitcode_read import get_gitcode_token
-        return (await get_gitcode_token() or "").strip()
-    except Exception:
-        return ""
-
-
-def _decode_b64_text(raw: str, max_chars: int = 8000) -> str:
-    try:
-        return base64.b64decode(raw).decode("utf-8", errors="replace")[:max_chars]
-    except Exception:
-        return ""
-
-
 async def fetch_external_source_bundle(
     parsed: dict[str, Any],
     *,
@@ -172,7 +126,8 @@ async def fetch_external_source_bundle(
     account_id: int | None = None,
     is_owner: bool = False,
 ) -> dict[str, Any]:
-    """Fetch cloud-reachable codehost API bundles or static webpages; never scrape login-wall sites."""
+    """Fetch static webpages; reject code repository URLs (Edge WSS required) and login-wall sites."""
+    del workspace_id, account_id, is_owner
     if str(parsed.get("category") or "").startswith("code"):
         raise ValueError("DEVICE_REQUIRED: repository URLs require online Edge WSS; run interviewbuddy daemon start and open /plugins")
     provider = str(parsed.get("provider") or "portfolio")
@@ -187,22 +142,6 @@ async def fetch_external_source_bundle(
             f"{label} 为登录墙/客户端渲染页面，不进行远程抓取，请使用浏览器插件或手机截图导入。",
         )
 
-    if provider == "github":
-        return await _fetch_github_bundle(
-            parsed,
-            transport=transport,
-            workspace_id=workspace_id,
-            account_id=account_id,
-            is_owner=is_owner,
-        )
-    if provider == "gitee":
-        return await _fetch_gitee_bundle(parsed, transport=transport)
-    if provider == "gitlab":
-        return await _fetch_gitlab_bundle(parsed, transport=transport)
-    if provider == "gitcode":
-        return await _fetch_gitcode_bundle(parsed, transport=transport)
-    if provider == "bitbucket":
-        return await _fetch_bitbucket_bundle(parsed, transport=transport)
     return await _fetch_webpage_bundle(parsed, transport=transport)
 
 
@@ -213,16 +152,8 @@ __all__ = [
     "MAX_REMOTE_BYTES",
     "PLATFORM_META",
     "_clean_project_heading",
-    "_decode_b64_text",
     "_failed_bundle",
-    "_fetch_bitbucket_bundle",
-    "_fetch_gitcode_bundle",
-    "_fetch_gitee_bundle",
-    "_fetch_github_bundle",
-    "_fetch_gitlab_bundle",
     "_fetch_webpage_bundle",
-    "_resolve_gitcode_token",
-    "_resolve_github_token",
     "_split_project_blocks",
     "_vet_url_hop",
     "classify_project_source_url",

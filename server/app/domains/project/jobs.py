@@ -121,51 +121,6 @@ async def ensure_steps(session, run, specs):
             uses_model=spec.get('uses_model',spec['stage'] in MODEL_STAGES)))
     await session.flush()
 
-async def _split_priorities(session, rows):
-    """New recovery nodes retain their frozen parent's queue position."""
-    from app.domains.project import stage_splits as splits
-    priorities={}
-    for run in {run.id:run for _,run in rows}.values():
-        queued=[step for step,owner in rows if owner.id==run.id]
-        plans=(run.result_meta or {}).get('source_splits',[])
-        if not plans and not any((step.input_json or {}).get('source_split') for step in queued):continue
-        try:
-            if not isinstance(plans,list):raise ValueError('invalid plans')
-            parents={step.id:step for step in (await session.scalars(select(AnalysisStep).where(
-                AnalysisStep.run_id==run.id,AnalysisStep.workspace_id==run.workspace_id,
-                AnalysisStep.status=='SUPERSEDED'))).all()}
-            identity={'run_id':run.id,'workspace_id':run.workspace_id,'project_id':run.project_id,
-                'target_sha':run.target_sha,'model_config_fingerprint':run.model_config_fingerprint,
-                'pipeline_version':run.pipeline_version,'prompt_bundle_version':run.prompt_bundle_version}
-            expected={}
-            for plan in plans:
-                if plan['identity']!=identity:raise ValueError('identity changed')
-                frozen=plan['parent'];parent=parents.get(frozen['id'])
-                if not parent or parent.output_json is not None or any(getattr(parent,key)!=value
-                    for key,value in frozen.items() if key not in ('status','attempts_sha256')) or \
-                        fingerprint(parent.attempts)!=frozen['attempts_sha256']:
-                    raise ValueError('parent history changed')
-                for index,spec in enumerate(splits.plan_specs(plan)):
-                    if spec['key'] in expected:raise ValueError('duplicate recovery key')
-                    expected[spec['key']]=(parent.id,index+1,spec)
-            for step in queued:
-                if step.step_key not in expected:
-                    if (step.input_json or {}).get('source_split'):raise ValueError('unregistered recovery node')
-                    continue
-                parent_id,rank,spec=expected[step.step_key]
-                expected_hash=fingerprint({'payload':spec['payload'],'model':run.model_config_fingerprint,
-                    'pipeline':run.pipeline_version,'prompt':run.prompt_bundle_version,'target':run.target_sha})
-                if step.stage!=spec['stage'] or step.input_json!=spec['payload'] or \
-                        step.input_hash!=expected_hash or step.requires!=spec['requires'] or \
-                        step.uses_model!=spec['uses_model'] or step.module_key!=spec['module_key']:
-                    raise ValueError('recovery node changed')
-                priorities[step.id]=(parent_id,rank,step.id)
-        except (KeyError,TypeError,AttributeError,ValueError):
-            run.status='BLOCKED';run.error='源码拆分恢复节点或历史记录不匹配，已停止领取阶段'
-            run.result_meta={**(run.result_meta or {}),'error_category':'CONFIG_CHANGED'}
-            run.updated_at=utcnow()
-    return priorities
-
 
 async def claim_step(session, owner, lease_seconds=45, now=None):
     now=now or utcnow()
@@ -188,8 +143,6 @@ async def claim_step(session, owner, lease_seconds=45, now=None):
         ProjectAnalysis.status.in_(ACTIVE),Project.archived_at.is_(None),
         AnalysisStep.status.in_(('QUEUED','RETRY_WAIT','RUNNING'))).order_by(AnalysisStep.id)
         .with_for_update(of=AnalysisStep,skip_locked=True))).all()
-    priorities=await _split_priorities(session,rows)
-    rows.sort(key=lambda pair:priorities.get(pair[0].id,(pair[0].id,0,pair[0].id)))
     blocked_events: list[tuple[int, int, int, str, str, str, str, str | None, int]] = []
     seen_config_blocked: set[int] = set()
     for step,run in rows:
@@ -417,68 +370,6 @@ async def control_run(session,run_id,workspace_id,action, *, commit=True):
     else:
         await session.flush()
     return run
-
-async def split_failed_source_stage(session,run_id,workspace_id,step_id,source_groups):
-    """Explicit bounded recovery retaining the failed row, never a provider call.
-
-    This maintenance operation does not change model settings or recursively
-    resplit children. The caller supplies complete frozen source groups.
-    """
-    from copy import deepcopy
-
-    from app.domains.project import stage_splits as splits
-    await session.execute(text('SELECT pg_advisory_xact_lock(20261117, 0)'))
-    run=await session.scalar(select(ProjectAnalysis).where(ProjectAnalysis.id==run_id,
-        ProjectAnalysis.workspace_id==workspace_id).with_for_update().execution_options(populate_existing=True))
-    if not run:raise LookupError('分析任务不存在')
-    rows=(await session.scalars(select(AnalysisStep).where(AnalysisStep.run_id==run.id,
-        AnalysisStep.workspace_id==workspace_id).with_for_update().execution_options(populate_existing=True))).all()
-    parent=next((row for row in rows if row.id==step_id),None)
-    if not parent:raise LookupError('分析阶段不存在')
-    context={'run_id':run.id,'workspace_id':run.workspace_id,'project_id':run.project_id,
-        'target_sha':run.target_sha,'model_config_fingerprint':run.model_config_fingerprint,
-        'pipeline_version':run.pipeline_version,'prompt_bundle_version':run.prompt_bundle_version,
-        'source_splits':deepcopy((run.result_meta or {}).get('source_splits',[]))}
-    artifacts={row.step_key:row.output_json for row in rows if row.status=='SUCCEEDED'}
-    previous=[plan for plan in context['source_splits'] if plan.get('parent',{}).get('step_key')==parent.step_key]
-    if previous:
-        if len(previous)!=1 or previous[0]['source_groups']!=source_groups:
-            raise ValueError('已封存的拆分计划不能更换分组')
-        plan=previous[0]
-        splits.validate_plan(plan,context,artifacts)
-        frozen=plan['parent']
-        if parent.status!='SUPERSEDED' or parent.output_json is not None or any(
-            getattr(parent,key)!=value for key,value in frozen.items()
-            if key not in ('status','attempts_sha256')) or splits.row_fingerprint(parent.attempts)!=frozen['attempts_sha256']:
-            raise ValueError('原拆分父阶段或失败历史已改变，不能重复恢复')
-        await session.commit()
-        return deepcopy(plan)
-    if run.status!='BLOCKED' or parent.status!='BLOCKED' or parent.stage!='analyze_module' or \
-            parent.error_category!='OUTPUT_TRUNCATED' or parent.retry_count<2 or parent.output_json is not None or \
-            sum(a.get('outcome')=='OUTPUT_TRUNCATED' for a in parent.attempts or [])<2:
-        raise ValueError('仅对已耗尽截断修复的未完成源码阶段进行显式拆分')
-    downstream={'module','reuse_module','cross_module','explain_section','report','extract_candidates','candidates'}
-    if any(row.status=='RUNNING' or row.stage in downstream or
-           (row.id!=parent.id and row.status=='BLOCKED') for row in rows) or \
-            run.report_published_at is not None or run.report is not None or run.report_status!='NONE':
-        raise ValueError('需要无运行中请求且尚未组装报告模块的唯一失败现场')
-    if parent.lease_owner is not None or parent.lease_expires_at is not None:
-        raise ValueError('原阶段仍有执行租约，不能拆分')
-    parent_value={column.name:deepcopy(getattr(parent,column.name)) for column in parent.__table__.columns}
-    plan=splits.create_plan(context,parent_value,source_groups,artifacts=artifacts)
-    specs=splits.plan_specs(plan)
-    if any(spec['key'] in {row.step_key for row in rows} for spec in specs):
-        raise ValueError('新拆分节点与已有步骤冲突')
-    meta={**(run.result_meta or {}),'source_splits':[*context['source_splits'],plan]}
-    meta.pop('error_category',None)
-    now=utcnow()
-    parent.status='SUPERSEDED';parent.fencing_token+=1;parent.updated_at=now
-    parent.next_retry_at=None
-    run.result_meta=meta;run.status='QUEUED';run.error=None;run.updated_at=now
-    await ensure_steps(session,run,specs)
-    await session.commit()
-    return deepcopy(plan)
-
 
 async def record_span(session,run,step,status):
     from app.models import Trace

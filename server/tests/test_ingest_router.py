@@ -179,41 +179,6 @@ async def test_source_ingest_stops_scraping_login_wall_sites(monkeypatch) -> Non
 
 
 @pytest.mark.asyncio
-async def test_github_profile_returns_top_3_repo_choices(monkeypatch) -> None:
-    from app.domains.project import source_codehosts, source_ingest
-
-    async def _noop_vetted(endpoint, policy, timeout=3.0):
-        return None
-
-    async def _no_token(**_kw):
-        return ""
-
-    monkeypatch.setattr(source_ingest, "vetted_target", _noop_vetted)
-    monkeypatch.setattr(source_ingest, "_resolve_github_token", _no_token)
-
-    def _handler(request: httpx.Request) -> httpx.Response:
-        if request.url.path == "/users/Lueyu":
-            return httpx.Response(200, json={"name": "Lueyu", "bio": "AI Engineer"})
-        if request.url.path == "/users/Lueyu/repos":
-            return httpx.Response(
-                200,
-                json=[
-                    {"full_name": "Lueyu/r1", "html_url": "https://github.com/Lueyu/r1", "language": "Python", "description": "One", "stargazers_count": 30},
-                    {"full_name": "Lueyu/r2", "html_url": "https://github.com/Lueyu/r2", "language": "TypeScript", "description": "Two", "stargazers_count": 20},
-                    {"full_name": "Lueyu/r3", "html_url": "https://github.com/Lueyu/r3", "language": "Go", "description": "Three", "stargazers_count": 10},
-                    {"full_name": "Lueyu/r4", "html_url": "https://github.com/Lueyu/r4", "language": "Rust", "description": "Four", "stargazers_count": 5},
-                ],
-            )
-        return httpx.Response(404)
-
-    parsed = source_ingest.classify_project_source_url("https://github.com/Lueyu")
-    bundle = await source_codehosts._fetch_github_bundle(parsed, transport=httpx.MockTransport(_handler))
-    assert bundle["fetch_status"] == "live"
-    assert len(bundle["extra_meta"]["top_repos"]) == 3
-    assert [r["full_name"] for r in bundle["extra_meta"]["top_repos"]] == ["Lueyu/r1", "Lueyu/r2", "Lueyu/r3"]
-
-
-@pytest.mark.asyncio
 async def test_ingest_plugin_resources_jd_profile_experience_and_workflow(db_session, test_workspace, monkeypatch) -> None:
     from app.ai.harness.contracts import PolicyPrincipal, RuntimeCapabilities
     from app.ai.harness.policy import PolicyEngine
@@ -377,7 +342,6 @@ async def test_ingest_plugin_resources_jd_profile_experience_and_workflow(db_ses
         raise AssertionError(f"Offline code_repo ingest MUST NOT hit cloud GitHub API: {request.url}")
 
     monkeypatch.setattr(ingest_wf, "_TEST_TRANSPORT", httpx.MockTransport(_forbid_gh_repo_cloud_fetch), raising=False)
-    monkeypatch.setattr(source_ingest, "_resolve_github_token", lambda **_kw: _async_str(""))
     off_res = await run_workflow_tool(
         db_session,
         ctx,

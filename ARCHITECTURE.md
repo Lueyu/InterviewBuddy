@@ -58,7 +58,7 @@ flowchart LR
     D --> P
 ```
 
-- **入口层**处理身份、传输、请求与后台调度。[运行时装配](server/app/entrypoints/runtime_assembly.py) 把跨层所需的回调注册进下层契约。[独立 Worker](server/app/entrypoints/workers/project_worker/loop.py) 按 [任务分派](server/app/entrypoints/workers/project_worker/dispatchers.py) 执行后台工作。API 内的聊天生成与独立任务队列有不同的重启语义。
+- **入口层**处理身份、传输、请求与后台调度。[运行时装配](server/app/entrypoints/runtime_assembly.py) 把跨层所需的回调注册进下层契约。[独立 Worker](server/app/entrypoints/workers/project_worker/loop.py) 执行测评打分、学习笔记、知识库索引、RSI 裁判与 Dreaming 等后台工作。API 内的聊天生成与独立任务队列有不同的重启语义。
 - **业务层**拥有学习、题库、评分、设备和项目的状态转换与写入边界。题库和 RAG 复用[工作区可见性](server/app/platform/workspace/visibility.py)。[题库审核](server/app/domains/bank/review_memory.py) 验证来源并写入，读取由[记忆层](server/app/ai/memory/long_term/taxonomy.py)统一筛选。
 - **AI 层**提供模型、工具循环、RAG、记忆和评测算法。**平台层**承载权限、出站连接、文档解析、存储及运行参数。部署差异由[运行时默认值](server/app/platform/runtime/profile.py)转成能力，业务代码不自行判断部署环境。
 - [静态门禁](server/tests/test_architecture_boundaries.py) 检查逆向依赖、动态和相对导入、包说明及 `__all__`。550 行上限覆盖 `platform`、`ai`、`domains`、`entrypoints` 的受管模块。大型 API 与 React 组件仍需另做可维护性评审。

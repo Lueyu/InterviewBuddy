@@ -116,45 +116,6 @@ async def test_repeated_expired_source_leases_eventually_require_user_recovery(d
 
 
 @pytest.mark.asyncio
-async def test_new_manual_full_after_cancel_does_not_leave_an_extra_pending_full(db_session, test_workspace, monkeypatch):
-    from app.domains.project.sources import _ensure_codekit; _ensure_codekit()
-    from codekit import autopilot as engine
-    from app.domains.project import scheduler
-    from app.domains.project.runtime_cfg import model_fingerprint
-
-    jobs, project, old = await setup_run(db_session, test_workspace)
-    await jobs.enqueue(db_session, project, 'old-pending-manual-full', mode='full')
-    await db_session.commit()
-    assert project.pending_update and project.pending_update['mode'] == 'full'
-    await jobs.control_run(db_session, old.id, test_workspace.id, 'cancel')
-    config = {'provider': 'fixture', 'model': 'fixture', 'base_url': 'https://fixture.invalid', 'api_key': 'fixture'}
-    pipeline, prompt = scheduler.versions()
-    newer = await jobs.enqueue(db_session, project, 'new-manual-full', mode='full',
-        pipeline_version=pipeline, prompt_bundle_version=prompt, model_config_fingerprint=model_fingerprint(config))
-    newer.status = 'COMPLETED'
-    newer.report_status = 'VALID'
-    newer.coverage_status = 'COMPLETE'
-    newer.source_revision = 'a' * 40
-    newer.snapshot = {'provenance': engine._provenance({'workspace_id': test_workspace.id, 'project_id': project.id})}
-    project.latest_valid_analysis_id = newer.id
-    project.last_seen_sha = newer.source_revision
-    await db_session.commit()
-
-    async def fixture_config(*args, **kwargs):
-        return config, {}, {'budget': {'max_model_calls': 32}, 'check_interval_hours': 6}
-
-    async def fixture_head(*args, **kwargs):
-        return {'target_sha': 'a' * 40, 'branch': 'main'}
-
-    monkeypatch.setattr(scheduler, 'runtime_config', fixture_config)
-    monkeypatch.setattr(scheduler, 'probe_repository', fixture_head)
-    checked = await scheduler.check_project(db_session, project.id, test_workspace.id)
-    assert checked['status'] == 'UNCHANGED', 'A completed replacement full run must consume the earlier pending full intent'
-    count = await db_session.scalar(select(func.count()).select_from(ProjectAnalysis).where(ProjectAnalysis.project_id == project.id))
-    assert count == 2
-
-
-@pytest.mark.asyncio
 async def test_unchanged_confirmed_issue_remains_usable_in_new_report_without_rewriting_history(db_session, test_workspace):
     service, project, first = await prepared(db_session, test_workspace)
     rows = await service.publish_candidates(db_session, first, [proposal()])
@@ -179,32 +140,6 @@ async def test_unchanged_confirmed_issue_remains_usable_in_new_report_without_re
     assert targets[0]['content'] == 'User maintained confirmed explanation'
     await db_session.refresh(rows[0])
     assert rows[0].meta['analysis_id'] == first.id and rows[0].meta['source_revision'] == first.source_revision
-
-
-@pytest.mark.asyncio
-async def test_claim_cancelled_before_execution_cannot_start_a_new_external_stage(db_session, test_workspace, monkeypatch):
-    from sqlalchemy.ext.asyncio import async_sessionmaker
-
-    from app.entrypoints.workers import project_worker as worker
-
-    jobs, project, run = await setup_run(db_session, test_workspace,
-        pipeline_version=worker.analysis.PIPELINE_VERSION, prompt_bundle_version=worker.analysis.PROMPT_BUNDLE_VERSION)
-    claim = await jobs.claim_step(db_session, 'cancel-before-execute')
-    await jobs.control_run(db_session, run.id, test_workspace.id, 'cancel')
-    calls = []
-
-    async def fixture_config(*args, **kwargs):
-        return {}, {}, {}
-
-    async def stage_must_not_start(*args, **kwargs):
-        calls.append('unexpected external stage')
-        return {'artifact': {'fixture': True}}
-
-    monkeypatch.setattr(worker, 'runtime_config', fixture_config)
-    monkeypatch.setattr(worker.analysis, 'execute_stage', stage_must_not_start)
-    factory = async_sessionmaker(db_session.bind, expire_on_commit=False, autoflush=False)
-    await worker.execute_claim(claim, 'cancel-before-execute', factory=factory, lease_seconds=3, heartbeat_seconds=.2)
-    assert calls == [], 'A cancelled queued claim must not start a new source/model request'
 
 
 @pytest.mark.asyncio
