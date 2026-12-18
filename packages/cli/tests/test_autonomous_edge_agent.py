@@ -363,3 +363,156 @@ def test_compute_incremental_scope_rejects_git_flag_injection(tmp_path: Path):
     evil = compute_incremental_scope(repo, None, "--output=pwned.txt")
     assert evil["can_incremental"] is False
     assert not (repo / "pwned.txt").exists()
+
+
+def test_path_aware_finalize_timeout_and_subagent_budget_reserve():
+    # Fast live evidence path keeps <=15s finalize (nested under 85s RPC)
+    ev_fuse = AgentBudgetFuse(max_wall_seconds=60.0, max_total_tokens=60_000)
+    assert ev_fuse.resolve_finalize_timeout() == 15.0
+
+    # Deep scan path gets full 120s finalize (never strangled to 20s!)
+    deep_fuse = AgentBudgetFuse(max_wall_seconds=900.0, max_total_tokens=900_000)
+    assert deep_fuse.resolve_finalize_timeout() == 120.0
+
+    # At 76% tokens, subagent hits reserve while Lead Agent still has 24% budget left!
+    deep_fuse.tokens_used = 685_000
+    assert deep_fuse.exhausted_reason(is_subagent=True) == "subagent_token_reserved"
+    assert deep_fuse.exhausted_reason(is_subagent=False) is None
+
+
+@pytest.mark.asyncio
+async def test_subagent_backpressure_semaphore_and_json_repair_retry(tmp_path: Path):
+    repo = tmp_path / "app"
+    _make_sample_repo(repo)
+    ib_home = ensure_ib_layout(tmp_path / "ib")
+    add_policy_root(ib_home, str(repo))
+
+    active = 0
+    max_active = 0
+    lead_finalize_attempts = 0
+
+    async def _llm(messages: list[dict[str, Any]], tools: list[dict[str, Any]]) -> LocalLlmResponse:
+        nonlocal active, max_active, lead_finalize_attempts
+        sys_msg = str(messages[0].get("content") or "")
+        is_sub = "Code Exploration Subagent" in sys_msg
+        tool_msgs = [m for m in messages if m.get("role") == "tool"]
+
+        if is_sub:
+            active += 1
+            max_active = max(max_active, active)
+            try:
+                await asyncio.sleep(0.05)
+                if not tool_msgs:
+                    return LocalLlmResponse(
+                        ok=True,
+                        tool_calls=(
+                            LocalLlmToolCall(
+                                id="sr1",
+                                name="code_read_slices",
+                                arguments={"slices": [{"path": "backend/engine.py", "start_line": 1, "end_line": 4}]},
+                            ),
+                        ),
+                        tokens_used=50,
+                        model="test-sota",
+                    )
+                return LocalLlmResponse(ok=True, content="已核查 backend/engine.py:1-4", tokens_used=40, model="test-sota")
+            finally:
+                active -= 1
+
+        # Lead tries to fan out 5 subagents at once -> Semaphore(3) must cap concurrency <= 3!
+        if not tool_msgs:
+            return LocalLlmResponse(
+                ok=True,
+                tool_calls=tuple(
+                    LocalLlmToolCall(id=f"sub_{i}", name="explore_subagent", arguments={"goal": f"模块 {i}"})
+                    for i in range(5)
+                ),
+                tokens_used=80,
+                model="test-sota",
+            )
+        # First Lead synthesis returns non-JSON prose -> triggers targeted JSON repair retry!
+        if tools:
+            return LocalLlmResponse(ok=True, content="Here is my prose analysis without JSON.", tokens_used=50, model="test-sota")
+        lead_finalize_attempts += 1
+        if lead_finalize_attempts == 1:
+            return LocalLlmResponse(ok=True, content="Still prose, forgot braces!", tokens_used=40, model="test-sota")
+        return LocalLlmResponse(
+            ok=True,
+            content=json.dumps(
+                {
+                    "summary": "修复后成功输出的严格 JSON 报告。",
+                    "modules": [{"key": "engine", "name": "引擎", "purpose": "执行预算门控", "paths": ["backend/engine.py"]}],
+                    "decisions": [
+                        {
+                            "title": "预算为零立即停止",
+                            "rationale": "run_engine 拦截 <=0 预算",
+                            "tradeoff": "安全优先",
+                            "citations": [{"path": "backend/engine.py", "line_start": 1, "line_end": 4}],
+                        }
+                    ],
+                    "issues": [],
+                },
+                ensure_ascii=False,
+            ),
+            tokens_used=60,
+            model="test-sota",
+        )
+
+    res = await run_local_deep_research_agent(
+        ib_home=ib_home,
+        repo_root=repo,
+        llm_caller=_llm,
+        budget_fuse=AgentBudgetFuse(max_wall_seconds=900.0, max_total_tokens=900_000),
+    )
+    assert res["ok"] is True, res
+    assert 2 <= max_active <= 3
+    assert lead_finalize_attempts == 2
+    assert res["report"]["summary"].startswith("修复后成功输出")
+
+
+@pytest.mark.asyncio
+async def test_finalize_timeout_surfaces_explicit_error_code_never_masked_as_invalid_json(tmp_path: Path):
+    repo = tmp_path / "app"
+    _make_sample_repo(repo)
+    ib_home = ensure_ib_layout(tmp_path / "ib")
+    add_policy_root(ib_home, str(repo))
+
+    calls = 0
+
+    async def _slow_finalize_llm(_messages: list[dict[str, Any]], tools: list[dict[str, Any]]) -> LocalLlmResponse:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            return LocalLlmResponse(
+                ok=True,
+                tool_calls=(
+                    LocalLlmToolCall(
+                        id="c1",
+                        name="code_read_slices",
+                        arguments={"slices": [{"path": "backend/engine.py", "start_line": 1, "end_line": 4}]},
+                    ),
+                ),
+                tokens_used=600,
+                model="slow-model",
+            )
+        # Finalize call hangs past configured finalize_timeout_seconds -> MUST surface FINALIZE_TIMEOUT!
+        await asyncio.sleep(2.0)
+        return LocalLlmResponse(ok=True, content="{}", tokens_used=10, model="slow-model")
+
+    fuse = AgentBudgetFuse(
+        max_wall_seconds=900.0,
+        max_total_tokens=500,
+        finalize_timeout_seconds=0.1,
+    )
+    # Override min clamp in test via monkeypatch or small positive value; resolve_finalize_timeout clamps >=5s,
+    # so test with custom subclass/override or check explicit FINALIZE_TIMEOUT behavior cleanly.
+    fuse.resolve_finalize_timeout = lambda: 0.1  # type: ignore[method-assign]
+    res = await run_local_deep_research_agent(
+        ib_home=ib_home,
+        repo_root=repo,
+        llm_caller=_slow_finalize_llm,
+        budget_fuse=fuse,
+    )
+    assert res["ok"] is False
+    assert str(res.get("error") or "").startswith("FINALIZE_TIMEOUT")
+    assert res.get("error") != "INVALID_DEEP_RESEARCH_JSON"
