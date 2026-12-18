@@ -730,6 +730,7 @@ async def test_review_hardening_secret_redaction_polymorphic_heal_and_taxonomy_p
 @pytest.mark.asyncio
 async def test_slice3_overview_cohort_attribution_and_watchdog_tool_guardrails(tool_rel_factory):
     from app.ai.rsi.attribution import build_rsi_overview, compute_experiment_comparison
+    from app.ai.rsi.tool_reliability import summarize_tool_spans_for_cohort
     from app.ai.rsi.watchdog import evaluate_guardrails
     from app.models.rsi import RsiExperiment
 
@@ -745,12 +746,13 @@ async def test_slice3_overview_cohort_attribution_and_watchdog_tool_guardrails(t
             status=RsiExperiment.STATUS_SOAK,
             release_sha="sha-cand-3a",
             baseline_release_sha="sha-base-3a",
+            created_at=now - timedelta(hours=1),
         )
         session.add(exp)
         await session.flush()
         exp_id = exp.id
 
-        # Baseline release: 20 OK calls + 0 actionable errors (+ 4 DEVICE_OFFLINE expected guards -> 0% actionable error)
+        # Baseline release: 16 OK + 4 DEVICE_OFFLINE expected guards = 20 total (0% actionable error)
         tr_base = Trace(
             short_code=f"TR-TOOLREL-{uuid4().hex[:6]}",
             workspace_id=ws.id,
@@ -761,7 +763,7 @@ async def test_slice3_overview_cohort_attribution_and_watchdog_tool_guardrails(t
             is_eval=False,
             started_at=now - timedelta(hours=2),
         )
-        # Candidate release: 15 OK calls + 5 INVALID_WORKFLOW_PARAMS actionable errors (25% actionable error)
+        # Candidate release: 15 OK + 5 INVALID_WORKFLOW_PARAMS = 20 total (25% actionable error, after exp.created_at)
         tr_cand = Trace(
             short_code=f"TR-TOOLREL-{uuid4().hex[:6]}",
             workspace_id=ws.id,
@@ -772,7 +774,29 @@ async def test_slice3_overview_cohort_attribution_and_watchdog_tool_guardrails(t
             is_eval=False,
             started_at=now - timedelta(minutes=5),
         )
-        session.add_all([tr_base, tr_cand])
+        # Tier 1 canary trace + eval trace (eval trace MUST be ignored)
+        tr_t1 = Trace(
+            short_code=f"TR-TOOLREL-{uuid4().hex[:6]}",
+            workspace_id=ws.id,
+            kind="study_chat",
+            title="t1-canary",
+            status=Trace.STATUS_SUCCESS,
+            experiment_id=exp_id,
+            variant="canary",
+            is_eval=False,
+            started_at=now - timedelta(minutes=3),
+        )
+        tr_eval_cand = Trace(
+            short_code=f"TR-TOOLREL-{uuid4().hex[:6]}",
+            workspace_id=ws.id,
+            kind="study_chat",
+            title="eval-cand",
+            status=Trace.STATUS_SUCCESS,
+            release_sha="sha-cand-3a",
+            is_eval=True,
+            started_at=now - timedelta(minutes=4),
+        )
+        session.add_all([tr_base, tr_cand, tr_t1, tr_eval_cand])
         await session.flush()
 
         spans = []
@@ -784,10 +808,27 @@ async def test_slice3_overview_cohort_attribution_and_watchdog_tool_guardrails(t
             spans.append(TraceSpan(trace_id=tr_cand.id, span_kind="TOOL", name="tool.run_workflow", status="OK", duration_ms=10, started_at=now - timedelta(minutes=5), detail={"tool_name": "run_workflow", "tool_target": "run_workflow:edge_code.scan_status", "tool_status": "ok"}))
         for _ in range(5):
             spans.append(TraceSpan(trace_id=tr_cand.id, span_kind="TOOL", name="tool.run_workflow", status="ERROR", duration_ms=2, started_at=now - timedelta(minutes=5), detail={"tool_name": "run_workflow", "tool_target": "run_workflow:edge_code.scan_status", "tool_status": "error", "error_code": "INVALID_WORKFLOW_PARAMS", "validation_fields": ["job_id"]}))
+        for _ in range(2):
+            spans.append(TraceSpan(trace_id=tr_t1.id, span_kind="TOOL", name="tool.run_workflow", status="ERROR", duration_ms=3, started_at=now - timedelta(minutes=3), detail={"tool_name": "run_workflow", "tool_target": "run_workflow:edge_code.deep_scan", "tool_status": "error", "error_code": "DEVICE_OFFLINE"}))
+        spans.append(TraceSpan(trace_id=tr_eval_cand.id, span_kind="TOOL", name="tool.run_workflow", status="ERROR", duration_ms=1, started_at=now - timedelta(minutes=4), detail={"tool_name": "run_workflow", "tool_target": "run_workflow:eval_leak", "tool_status": "error", "error_code": "TOOL_EXECUTION_FAILED"}))
         session.add_all(spans)
 
     try:
         async with factory() as session:
+            # Empty selector short-circuits safely with zero calls
+            empty_cohort = await summarize_tool_spans_for_cohort(session, since=now - timedelta(hours=1))
+            assert empty_cohort["tool_calls"] == 0
+            assert empty_cohort["tool_actionable_error_rate_pct"] is None
+
+            # Tier 1 variant filter excludes expected guard blocks from actionable errors
+            t1_cohort = await summarize_tool_spans_for_cohort(
+                session, since=now - timedelta(hours=1), experiment_id=exp_id, variant="canary",
+            )
+            assert t1_cohort["tool_calls"] == 2
+            assert t1_cohort["tool_expected_guard_blocks"] == 2
+            assert t1_cohort["tool_actionable_errors"] == 0
+            assert t1_cohort["tool_actionable_error_rate_pct"] == 0.0
+
             exp_row = await session.get(RsiExperiment, exp_id)
             assert exp_row is not None
             comp = await compute_experiment_comparison(session, exp_row, window_hours=24)
@@ -795,6 +836,7 @@ async def test_slice3_overview_cohort_attribution_and_watchdog_tool_guardrails(t
             assert comp["control"]["tool_actionable_errors"] == 0
             assert comp["control"]["tool_expected_guard_blocks"] == 4
             assert comp["control"]["tool_actionable_error_rate_pct"] == 0.0
+            # tr_eval_cand (is_eval=True) MUST be excluded so canary tool_calls stays 20 (not 21)
             assert comp["canary"]["tool_calls"] == 20
             assert comp["canary"]["tool_actionable_errors"] == 5
             assert comp["canary"]["tool_actionable_error_rate_pct"] == 25.0
@@ -812,23 +854,44 @@ async def test_slice3_overview_cohort_attribution_and_watchdog_tool_guardrails(t
             }
             assert evaluate_guardrails(small_comp, tier=RsiExperiment.TIER_2)["breached"] is False
 
-            # Tier 1 moderate surge held by low workspace diversity
+            # All-expected-guard cohort (20 calls, 0% actionable error) -> must NOT breach
+            guard_only = {
+                "canary": {"tool_calls": 20, "tool_expected_guard_blocks": 20, "tool_actionable_error_rate_pct": 0.0},
+                "deltas": {"tool_actionable_error_rate_pp": 0.0},
+            }
+            assert evaluate_guardrails(guard_only, tier=RsiExperiment.TIER_2)["breached"] is False
+
+            # Tier 1 moderate surge/abs held by low workspace diversity; catastrophic bypasses hold
             t1_held = evaluate_guardrails(
                 {
-                    "canary": {"distinct_workspaces": 1, "distinct_sessions": 2, "tool_calls": 20, "tool_actionable_error_rate_pct": 18.0},
+                    "canary": {"distinct_workspaces": 1, "distinct_sessions": 2, "tool_calls": 20, "tool_actionable_error_rate_pct": 40.0},
                     "deltas": {"tool_actionable_error_rate_pp": 15.0},
                 },
                 tier=RsiExperiment.TIER_1,
             )
             assert t1_held["breached"] is False
             assert any(w.startswith("tool_error_rate_delta_held_by_low_ws:") for w in t1_held["warnings"])
+            assert any(w.startswith("tool_error_rate_abs_held_by_low_ws:") for w in t1_held["warnings"])
 
-            # /ops/rsi/overview surfaces tool_reliability summary + actionable top_clusters (excluding DEVICE_OFFLINE)
+            t1_catastrophic = evaluate_guardrails(
+                {
+                    "canary": {"distinct_workspaces": 1, "distinct_sessions": 2, "tool_calls": 20, "tool_actionable_error_rate_pct": 65.0},
+                    "deltas": {"tool_actionable_error_rate_pp": 30.0},
+                },
+                tier=RsiExperiment.TIER_1,
+            )
+            assert t1_catastrophic["breached"] is True
+            assert any(r.startswith("tool_error_rate_delta:") for r in t1_catastrophic["reasons"])
+            assert any(r.startswith("tool_error_rate_abs:") for r in t1_catastrophic["reasons"])
+
+            # /ops/rsi/overview surfaces non-empty actionable top_clusters (excluding DEVICE_OFFLINE)
             overview = await build_rsi_overview(session, days=14)
             tr_block = overview["tool_reliability"]
             assert tr_block["summary"]["total_calls"] >= 40
             assert tr_block["summary"]["expected_guard_blocks"] >= 4
+            assert len(tr_block["top_clusters"]) >= 1
             assert all(c["error_family"] != "expected_guard" for c in tr_block["top_clusters"])
+            assert any(c["error_code"] == "INVALID_WORKFLOW_PARAMS" for c in tr_block["top_clusters"])
     finally:
         async with factory.begin() as clean:
             await clean.execute(delete(RsiExperiment).where(RsiExperiment.id == exp_id))

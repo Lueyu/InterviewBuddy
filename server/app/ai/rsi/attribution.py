@@ -447,7 +447,7 @@ async def build_rsi_overview(session: AsyncSession, *, days: int = 14) -> dict[s
 
     fuse = await check_judge_safety_fuse(session)
     tool_clusters, tool_summary = await collect_tool_call_clusters(
-        session, cutoff=cutoff, limit=20, current_sha=get_release_sha(),
+        session, cutoff=cutoff, limit=50, current_sha=get_release_sha(),
     )
 
     low_evals = [e for e in evals if float(e.overall_score) <= 3.0][:20]
