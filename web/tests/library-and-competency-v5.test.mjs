@@ -228,6 +228,10 @@ test("Questions renders question answers and rubrics via UnifiedProse", async (t
 
 test("Library home displays 6 orthogonal modules (2x3), keeps mini podcast bar, and routes /library/podcasts to Materials podcast tab", async (t) => {
   setupEnv(t);
+  t.mock.method(knowledgeApi, "getSummary", async () => ({
+    counts_by_kind: { uploaded_file: 1, library_note: 1, library_question: 42, library_interview_set: 1, project_dossier: 2, jd_source: 0 },
+    total_ready: 47,
+  }));
   t.mock.method(api, "get", async (reqPath) => {
     if (reqPath === "/library/summary") {
       return {
@@ -295,44 +299,38 @@ test("Library home displays 6 orthogonal modules (2x3), keeps mini podcast bar, 
     { route: "/library" },
   );
 
-  const grid = view.root.findByProps({ "data-testid": "library-orthogonal-grid" });
-  const cards = grid.findAll(
-    (node) =>
-      node.type === "a" &&
-      typeof node.props?.["data-testid"] === "string" &&
-      node.props["data-testid"].startsWith("library-card-"),
-  );
-  const cardIds = cards.map((c) => c.props["data-testid"]);
-  assert.deepEqual(cardIds, [
-    "library-card-memory",
-    "library-card-projects",
-    "library-card-questions",
-    "library-card-notes",
-    "library-card-materials",
-    "library-card-history",
-  ]);
+  const home = view.root.findByProps({ "data-testid": "library-bento-home" });
+  assert.ok(home.findByProps({ "data-testid": "bento-card-materials" }));
+  assert.ok(home.findByProps({ "data-testid": "bento-card-questions" }));
+  assert.ok(home.findByProps({ "data-testid": "bento-card-memory" }));
+  assert.ok(home.findByProps({ "data-testid": "bento-card-podcasts" }));
+  assert.ok(home.findByProps({ "data-testid": "bento-asset-docs" }));
+  assert.ok(home.findByProps({ "data-testid": "bento-asset-projects" }));
+  assert.ok(home.findByProps({ "data-testid": "bento-asset-jds" }));
+  assert.ok(home.findByProps({ "data-testid": "bento-asset-notes" }));
+  assert.ok(home.findByProps({ "data-testid": "bento-row-wrong" }));
+  assert.ok(home.findByProps({ "data-testid": "bento-row-dreaming" }));
 
   const homeText = collectText(view.toJSON());
-  assert.match(homeText, /长期记忆/);
-  assert.match(homeText, /经历与项目库/);
+  assert.match(homeText, /资料库/);
+  assert.match(homeText, /参考文档/);
+  assert.match(homeText, /项目档案/);
+  assert.match(homeText, /收藏 JD/);
+  assert.match(homeText, /复习笔记/);
   assert.match(homeText, /我的题库/);
-  assert.match(homeText, /面经素材库/);
-  assert.match(homeText, /学习资料与播客/);
-  assert.match(homeText, /评测历史/);
-  assert.match(homeText, /继续通勤播客/);
-  assert.match(homeText, /导入面经/);
-  const assessment = view.root.findByProps({ "data-testid": "library-due-retest-card" });
-  assert.equal(assessment.findByType("a").props.href, "/exam");
-  assert.match(collectText(assessment), /组卷/);
+  assert.match(homeText, /错题本/);
+  assert.match(homeText, /面经拆题/);
+  assert.match(homeText, /长期记忆/);
+  assert.match(homeText, /夜间整理/);
+  assert.match(homeText, /播客/);
   assert.doesNotMatch(homeText, /1 分钟复测|今日待复测|零落盘|四态/);
-  // Memory count excludes short_term WorkingFocus (2 durable memories, not 3)
-  const memoryCard = view.root.find(
-    (node) => node.type === "a" && node.props?.["data-testid"] === "library-card-memory",
-  );
-  assert.match(collectText(memoryCard), /2\s*条记忆/);
+
+  // Memory card shows durable count (2) and pinned core count (1)
+  const memoryCard = view.root.findByProps({ "data-testid": "bento-card-memory" });
+  assert.match(collectText(memoryCard), /2\s*条/);
   assert.match(collectText(memoryCard), /1 条核心置顶/);
 
-  // /library/podcasts route renders Materials with initialTab="podcasts"
+  // /library/podcasts route renders dedicated Podcasts pillar workspace + pillar switcher
   const podRouteView = await mountView(
     t,
     h(
@@ -342,12 +340,17 @@ test("Library home displays 6 orthogonal modules (2x3), keeps mini podcast bar, 
     ),
     { route: "/library/podcasts" },
   );
-  const podTab = podRouteView.root.findByProps({ "data-testid": "materials-tab-podcasts" });
-  assert.equal(podTab.props["aria-selected"], true);
+  assert.ok(podRouteView.root.findByProps({ "data-testid": "podcasts-pillar-workspace" }));
+  const podSwitch = podRouteView.root.findByProps({ "data-testid": "library-pillar-switch-podcasts" });
+  assert.equal(podSwitch.props["aria-current"], "page");
 });
 
 test("Materials dual-tab switches cleanly and renders study note body via UnifiedProse", async (t) => {
   setupEnv(t);
+  t.mock.method(knowledgeApi, "getSummary", async () => ({
+    counts_by_kind: { uploaded_file: 0, library_note: 1, library_question: 0, library_interview_set: 0, project_dossier: 0, jd_source: 0 },
+    total_ready: 1,
+  }));
   t.mock.method(knowledgeApi, "listDocuments", async () => ({
     items: [], supported_suffixes: [], max_file_bytes: 52428800,
   }));
@@ -394,12 +397,12 @@ test("Materials dual-tab switches cleanly and renders study note body via Unifie
   });
   assert.doesNotMatch(view.root.findByType("textarea").props.value, /8227|8431/);
 
-  const podTab = view.root.findByProps({ "data-testid": "materials-tab-podcasts" });
+  const docsTab = view.root.findByProps({ "data-testid": "materials-tab-docs" });
   await act(async () => {
-    podTab.props.onClick();
+    docsTab.props.onClick();
     await flush();
   });
-  assert.equal(view.root.findByProps({ "data-testid": "materials-tab-podcasts" }).props["aria-selected"], true);
+  assert.equal(view.root.findByProps({ "data-testid": "materials-tab-docs" }).props["aria-selected"], true);
 });
 
 // ============================================================================

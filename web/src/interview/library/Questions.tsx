@@ -1,15 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useLocation, useSearchParams } from "react-router-dom";
+import { Link, useLocation, useSearchParams } from "react-router-dom";
 import { api, workspaceStorageKey, type BankData, type QuestionDetail } from "../../api/client";
 import { bankSourcePresentation } from "../../lib/bankSource";
 import { canonicalFormat, formatLabel, questionCaption, useCopy } from "../exam/examState";
 import { UnifiedProse } from "../kit/UnifiedProse";
+import InterviewNotes from "./InterviewNotes";
+import WrongBookPanel from "./WrongBookPanel";
 import { useBankInventory } from "./useBankInventory";
 import {
   ButtonLink,
   examLink,
   Icon,
-  PageTitle,
   QueryState,
   reveal,
   usePanelOrigin,
@@ -231,12 +232,32 @@ function QuestionReference({ question }: { question: Question }) {
   );
 }
 
-export default function Questions() {
+export type QuestionsHubTab = "bank" | "wrong" | "extract";
+
+export default function Questions({ initialTab = "bank" }: { initialTab?: QuestionsHubTab } = {}) {
   const copy = useCopy();
   const isMobile = useIsMobile();
   const [mobileFilterOpen, setMobileFilterOpen] = useState(false);
   const location = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
+  const urlTab = searchParams.get("tab");
+  const resolvedTab: QuestionsHubTab =
+    urlTab === "wrong" || urlTab === "extract" || urlTab === "bank" ? urlTab : initialTab;
+  const [activeTab, setActiveTab] = useState<QuestionsHubTab>(resolvedTab);
+  const [wrongCount, setWrongCount] = useState<number | null>(null);
+
+  useEffect(() => {
+    setActiveTab(resolvedTab);
+  }, [resolvedTab]);
+
+  function selectHubTab(next: QuestionsHubTab) {
+    setActiveTab(next);
+    const updated = new URLSearchParams(searchParams);
+    if (next === "bank") updated.delete("tab");
+    else updated.set("tab", next);
+    setSearchParams(updated, { replace: true });
+  }
+
   const urlQuery = searchParams.get("q") ?? "";
   const [query, setQuery] = useState(urlQuery);
   const lastSyncRef = useRef({ key: location.key, urlQuery });
@@ -393,14 +414,76 @@ export default function Questions() {
 
   return (
     <>
-      <PageTitle
-        title="我的题库"
-        intro={
-          source.data
-            ? `${count} 道题${countScope}`
-            : undefined
-        }
-      />
+      <div className="cp-subhub-head" data-testid="questions-hub-header">
+        <div className="cp-subhub-head-left">
+          <h1>题库</h1>
+          <div className="cp-materials-tabs" role="tablist" aria-label="题库子视图切换">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === "bank"}
+              data-testid="questions-tab-bank"
+              className={`cp-segment-tab${activeTab === "bank" ? " is-active" : ""}`}
+              onClick={() => selectHubTab("bank")}
+            >
+              <span>我的题库</span>
+              {typeof count === "number" ? <small className="cp-tabular">{count}</small> : null}
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === "wrong"}
+              data-testid="questions-tab-wrong"
+              className={`cp-segment-tab${activeTab === "wrong" ? " is-active" : ""}`}
+              onClick={() => selectHubTab("wrong")}
+            >
+              <span>错题本</span>
+              {wrongCount !== null && wrongCount > 0 ? (
+                <small className="cp-tabular cp-tab-count-seal">{wrongCount}</small>
+              ) : null}
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === "extract"}
+              data-testid="questions-tab-extract"
+              className={`cp-segment-tab${activeTab === "extract" ? " is-active" : ""}`}
+              onClick={() => selectHubTab("extract")}
+            >
+              <span>面经拆题</span>
+            </button>
+          </div>
+        </div>
+        <div className="cp-subhub-head-right">
+          <Link
+            to="/library/history"
+            className="cp-subhub-history-link"
+            data-testid="questions-history-link"
+          >
+            查看全部测评历史 →
+          </Link>
+          {activeTab === "wrong" ? (
+            <ButtonLink to="/exam?new=1" primary>
+              发起错题复测
+            </ButtonLink>
+          ) : activeTab === "bank" ? (
+            <ButtonLink to={examLink(topic)} primary>
+              从题库抽题
+            </ButtonLink>
+          ) : null}
+        </div>
+      </div>
+
+      {activeTab === "wrong" ? (
+        <WrongBookPanel
+          onCountsLoaded={({ unresolved }) => {
+            if (wrongCount !== unresolved) setWrongCount(unresolved);
+          }}
+        />
+      ) : activeTab === "extract" ? (
+        <InterviewNotes embedded />
+      ) : (
+      <>
       <section className="ial-panel ial-questions">
         <div className="ial-toolbar">
           <Search
@@ -830,6 +913,8 @@ export default function Questions() {
             </div>
           </div>
         </MobileBottomSheet>
+      )}
+      </>
       )}
     </>
   );

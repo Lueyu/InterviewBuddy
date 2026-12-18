@@ -293,7 +293,7 @@ function AsyncImportModal({
   );
 }
 
-export default function InterviewNotes() {
+export default function InterviewNotes({ embedded = false }: { embedded?: boolean } = {}) {
   const [params, setParams] = useSearchParams();
   const taskCenter = useTaskCenter();
 
@@ -403,20 +403,37 @@ export default function InterviewNotes() {
 
   return (
     <>
-      <PageTitle
-        title="面经素材库"
-        intro="AI 会结合你的经历筛选和改写真题。移除的题目可在 30 天内找回。"
-      >
-        <button
-          type="button"
-          className="ial-button ial-primary"
-          data-testid="open-async-import"
-          onClick={openImport}
+      {embedded ? (
+        <div className="cp-embedded-section-head">
+          <p className="ial-muted">
+            AI 会结合你的经历筛选和改写真题。移除的题目可在 30 天内找回。
+          </p>
+          <button
+            type="button"
+            className="ial-button ial-primary"
+            data-testid="open-async-import"
+            onClick={openImport}
+          >
+            <Icon name="paperclip" />
+            导入面经
+          </button>
+        </div>
+      ) : (
+        <PageTitle
+          title="面经素材库"
+          intro="AI 会结合你的经历筛选和改写真题。移除的题目可在 30 天内找回。"
         >
-          <Icon name="paperclip" />
-          导入面经
-        </button>
-      </PageTitle>
+          <button
+            type="button"
+            className="ial-button ial-primary"
+            data-testid="open-async-import"
+            onClick={openImport}
+          >
+            <Icon name="paperclip" />
+            导入面经
+          </button>
+        </PageTitle>
+      )}
 
       {toast && (
         <div className="cp-status-toast cp-status-toast-row" role="status" data-testid="curation-toast">

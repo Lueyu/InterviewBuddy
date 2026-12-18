@@ -1,0 +1,1132 @@
+/* ==========================================================================
+ * InterviewBuddy Wave B v3 — Asymmetric 7:5 x 5:7 4-Pillar Bento Hub,
+ * Compact Top Pillar Switcher, Unified Sub-Workspace Headers & Wrong-Book Table
+ * Strictly scoped to .interview-app with Warm Xuan-Paper Light & Pine-Soot Dark parity.
+ * ========================================================================== */
+
+/* ---------- 1. Page Header ---------- */
+.interview-app .cp-bento-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 18px;
+}
+
+.interview-app .cp-bento-head-left {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+
+.interview-app .cp-bento-title-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.interview-app .cp-bento-title-row h1 {
+  font-family: var(--cp-font-serif, "Noto Serif SC", Georgia, serif);
+  font-size: 26px;
+  font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: -0.015em;
+  color: var(--cp-text-primary, #1c1a17);
+  margin: 0;
+}
+
+.interview-app .cp-bento-subtitle {
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: var(--cp-text-secondary, #57524a);
+  margin: 0;
+}
+
+.interview-app .cp-bento-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.interview-app .cp-bento-btn-ghost {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 13px;
+  border-radius: 10px;
+  border: 1px solid var(--cp-border-default, #ddd7c8);
+  background: var(--cp-surface-card, #fffefa);
+  color: var(--cp-text-secondary, #57524a);
+  font-size: 12.5px;
+  font-weight: 500;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: border-color 150ms ease, color 150ms ease, background-color 150ms ease;
+}
+
+.interview-app .cp-bento-btn-ghost:hover {
+  border-color: var(--cp-border-strong, #c5bda9);
+  color: var(--cp-text-primary, #1c1a17);
+  background: var(--cp-bg-surface, #faf8f3);
+}
+
+.interview-app .cp-bento-btn-primary {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 15px;
+  border-radius: 10px;
+  border: 1px solid transparent;
+  background: var(--bg-cta-primary, #1c1a17);
+  color: var(--text-on-primary, #fffefa);
+  font-size: 12.5px;
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: opacity 150ms ease, transform 150ms var(--cp-spring, ease);
+}
+
+.interview-app .cp-bento-btn-primary:hover {
+  opacity: 0.92;
+  transform: translateY(-1px);
+}
+
+/* ---------- 2. Asymmetric 7:5 x 5:7 Checkerboard Bento Grid ---------- */
+.interview-app .cp-bento-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.interview-app .cp-bento-row-7-5 {
+  display: grid;
+  grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
+  gap: 16px;
+  align-items: stretch;
+}
+
+.interview-app .cp-bento-row-5-7 {
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+  gap: 16px;
+  align-items: stretch;
+}
+
+.interview-app .cp-bento-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 14px;
+  min-width: 0;
+  padding: 20px 22px;
+  border-radius: 16px;
+  border: 1px solid var(--cp-border-default, #ddd7c8);
+  background: var(--cp-surface-card, #fffefa);
+  box-shadow: var(--cp-shadow-sm, 0 1px 2px rgba(28, 24, 18, 0.05));
+  transition: border-color 180ms ease, box-shadow 200ms ease;
+}
+
+.interview-app .cp-bento-card:hover {
+  border-color: var(--cp-border-strong, #c5bda9);
+}
+
+.interview-app .cp-bento-card-top {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.interview-app .cp-bento-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.interview-app .cp-bento-card-title-group {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+
+.interview-app .cp-bento-card-title-group h2 {
+  font-family: var(--cp-font-serif, "Noto Serif SC", Georgia, serif);
+  font-size: 19px;
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--cp-text-primary, #1c1a17);
+  margin: 0;
+}
+
+.interview-app .cp-bento-card-count {
+  font-family: var(--cp-font-mono, monospace);
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--cp-text-muted, #666057);
+  font-variant-numeric: tabular-nums;
+}
+
+.interview-app .cp-bento-card-arrow {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  color: var(--cp-text-muted, #666057);
+  text-decoration: none;
+  font-size: 15px;
+  flex-shrink: 0;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+
+.interview-app .cp-bento-card-arrow:hover {
+  background: var(--cp-bg-hover, rgba(28, 26, 23, 0.05));
+  color: var(--cp-text-primary, #1c1a17);
+}
+
+.interview-app .cp-bento-card-desc {
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--cp-text-secondary, #57524a);
+  margin: 0;
+}
+
+/* Semantic Icon Tiles */
+.interview-app .cp-bento-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  flex-shrink: 0;
+}
+
+.interview-app .cp-bento-icon svg {
+  width: 17px;
+  height: 17px;
+  display: block;
+}
+
+.interview-app .cp-bento-icon.is-accent {
+  background: var(--text-accent-bg, #e6eff2);
+  color: var(--text-accent, #2a5568);
+}
+
+.interview-app .cp-bento-icon.is-online {
+  background: var(--text-online-bg, #e6f2ec);
+  color: var(--text-online, #216e4e);
+}
+
+.interview-app .cp-bento-icon.is-seal {
+  background: var(--text-seal-bg, #f7eae7);
+  color: var(--text-seal, #a8382b);
+}
+
+.interview-app .cp-bento-icon.is-amber {
+  background: var(--text-amber-bg, #f6ecd8);
+  color: var(--text-amber, #7a4e14);
+}
+
+.interview-app .cp-bento-icon.is-slate {
+  background: var(--cp-bg-subtle, #eae4d7);
+  color: var(--cp-text-secondary, #57524a);
+}
+
+/* Integrated AI RAG Live Pill */
+.interview-app .cp-bento-rag-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: var(--text-online-bg, #e6f2ec);
+  color: var(--text-online, #216e4e);
+  font-size: 11.5px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.interview-app .cp-bento-rag-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  flex-shrink: 0;
+}
+
+.interview-app .cp-bento-rag-label-mobile {
+  display: none;
+}
+
+/* ---------- 3. Pillar 1 Hero: 2x2 Direct Level-1 Sub-Entry Grid ---------- */
+.interview-app .cp-bento-asset-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.interview-app .cp-bento-asset-tile {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 0;
+  padding: 12px 13px;
+  border-radius: 12px;
+  border: 1px solid var(--cp-border-default, #ddd7c8);
+  background: var(--cp-bg-surface, #faf8f3);
+  color: inherit;
+  text-decoration: none;
+  transition: border-color 150ms ease, background-color 150ms ease, transform 160ms var(--cp-spring, ease);
+}
+
+.interview-app[data-interview-theme="dark"] .cp-bento-asset-tile {
+  background: var(--cp-bg-subtle, #26231e);
+}
+
+.interview-app .cp-bento-asset-tile:hover,
+.interview-app .cp-bento-asset-tile:focus-visible {
+  border-color: var(--cp-border-active, rgba(42, 85, 104, 0.45));
+  background: var(--cp-surface-card, #fffefa);
+  transform: translateY(-1px);
+  outline: none;
+}
+
+.interview-app[data-interview-theme="dark"] .cp-bento-asset-tile:hover,
+.interview-app[data-interview-theme="dark"] .cp-bento-asset-tile:focus-visible {
+  background: var(--cp-surface-active, #292620);
+}
+
+.interview-app .cp-bento-asset-left {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  min-width: 0;
+}
+
+.interview-app .cp-bento-asset-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.interview-app .cp-bento-asset-title-line {
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+
+.interview-app .cp-bento-asset-title-line strong {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--cp-text-primary, #1c1a17);
+}
+
+.interview-app .cp-bento-asset-title-line span {
+  font-family: var(--cp-font-mono, monospace);
+  font-size: 11.5px;
+  color: var(--cp-text-muted, #666057);
+  font-variant-numeric: tabular-nums;
+}
+
+.interview-app .cp-bento-asset-desc {
+  font-size: 11.5px;
+  color: var(--cp-text-muted, #666057);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.interview-app .cp-bento-chevron {
+  color: var(--cp-text-muted, #666057);
+  font-size: 15px;
+  flex-shrink: 0;
+}
+
+/* ---------- 4. Pillar 2 & 3: De-Boxed Hairline Interactive Rows ---------- */
+.interview-app .cp-bento-rows {
+  display: flex;
+  flex-direction: column;
+}
+
+.interview-app .cp-bento-row-link {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 11px 6px;
+  margin-inline: -6px;
+  border-radius: 9px;
+  border-top: 1px solid var(--cp-border-default, #ddd7c8);
+  color: inherit;
+  text-decoration: none;
+  transition: background-color 140ms ease;
+}
+
+.interview-app .cp-bento-row-link:first-child {
+  border-top: 0;
+}
+
+.interview-app .cp-bento-row-link:hover,
+.interview-app .cp-bento-row-link:focus-visible {
+  background: var(--cp-bg-hover, rgba(28, 26, 23, 0.045));
+  outline: none;
+}
+
+.interview-app .cp-bento-row-main {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.interview-app .cp-bento-row-title-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.interview-app .cp-bento-row-title-line strong {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--cp-text-primary, #1c1a17);
+}
+
+.interview-app .cp-bento-row-sub {
+  font-size: 11.5px;
+  color: var(--cp-text-muted, #666057);
+}
+
+.interview-app .cp-bento-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 500;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.interview-app .cp-bento-pill.is-neutral {
+  background: var(--cp-bg-subtle, #eae4d7);
+  color: var(--cp-text-secondary, #57524a);
+}
+
+.interview-app .cp-bento-pill.is-seal {
+  background: var(--text-seal-bg, #f7eae7);
+  color: var(--text-seal, #a8382b);
+}
+
+.interview-app .cp-bento-pill.is-accent {
+  background: var(--text-accent-bg, #e6eff2);
+  color: var(--text-accent, #2a5568);
+}
+
+.interview-app .cp-bento-pill.is-amber {
+  background: var(--text-amber-bg, #f6ecd8);
+  color: var(--text-amber, #7a4e14);
+}
+
+.interview-app .cp-bento-pill.is-pass {
+  background: var(--text-online-bg, #e6f2ec);
+  color: var(--text-online, #216e4e);
+}
+
+/* ---------- 5. Pillar 4: Wide Podcast Mini-Stage ---------- */
+.interview-app .cp-bento-podcast-stage {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 13px 15px;
+  border-radius: 12px;
+  border: 1px solid var(--cp-border-default, #ddd7c8);
+  background: var(--cp-bg-surface, #faf8f3);
+}
+
+.interview-app[data-interview-theme="dark"] .cp-bento-podcast-stage {
+  background: var(--cp-bg-subtle, #26231e);
+}
+
+.interview-app .cp-bento-podcast-left {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  flex: 1;
+}
+
+.interview-app .cp-bento-play-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  background: var(--bg-cta-primary, #1c1a17);
+  color: var(--text-on-primary, #fffefa);
+  text-decoration: none;
+  flex-shrink: 0;
+  transition: transform 150ms var(--cp-spring, ease), opacity 140ms ease;
+}
+
+.interview-app .cp-bento-play-btn:hover {
+  transform: scale(1.05);
+  opacity: 0.92;
+}
+
+.interview-app .cp-bento-podcast-info {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  flex: 1;
+}
+
+.interview-app .cp-bento-podcast-title {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--cp-text-primary, #1c1a17);
+  text-decoration: none;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.interview-app .cp-bento-podcast-title:hover {
+  color: var(--text-accent, #2a5568);
+}
+
+.interview-app .cp-bento-podcast-meta {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+  font-size: 11.5px;
+  color: var(--cp-text-muted, #666057);
+}
+
+.interview-app .cp-bento-podcast-progress {
+  width: min(210px, 100%);
+  height: 4px;
+  border-radius: 999px;
+  background: var(--cp-border-default, #ddd7c8);
+  overflow: hidden;
+  margin-top: 2px;
+}
+
+.interview-app .cp-bento-podcast-progress > span {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--text-accent, #2a5568);
+}
+
+.interview-app .cp-bento-wave-box {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+}
+
+/* ---------- 6. Card Footer ---------- */
+.interview-app .cp-bento-card-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-top: 11px;
+  border-top: 1px solid var(--cp-border-default, #ddd7c8);
+  font-size: 12px;
+}
+
+.interview-app .cp-bento-foot-hint {
+  color: var(--cp-text-muted, #666057);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+
+.interview-app .cp-bento-foot-link {
+  color: var(--text-accent, #2a5568);
+  font-weight: 500;
+  text-decoration: none;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.interview-app .cp-bento-foot-link:hover {
+  text-decoration: underline;
+}
+
+.interview-app .cp-bento-pack-btn {
+  padding: 5px 11px;
+  border-radius: 8px;
+  border: 1px solid var(--cp-border-default, #ddd7c8);
+  background: var(--cp-bg-surface, #faf8f3);
+  color: var(--cp-text-primary, #1c1a17);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: border-color 140ms ease, background-color 140ms ease;
+}
+
+.interview-app[data-interview-theme="dark"] .cp-bento-pack-btn {
+  background: var(--cp-bg-subtle, #26231e);
+}
+
+.interview-app .cp-bento-pack-btn:hover:not(:disabled) {
+  border-color: var(--cp-border-strong, #c5bda9);
+}
+
+.interview-app .cp-bento-pack-btn:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+
+.interview-app .cp-bento-pack-status {
+  margin: 0;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: var(--text-accent-bg, #e6eff2);
+  color: var(--text-accent, #2a5568);
+  font-size: 12.5px;
+}
+
+/* ---------- 7. Compact Top Pillar Switcher Bar (Mode 1 Sub-Workspaces) ---------- */
+.interview-app .cp-lib-pillar-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+  flex-wrap: wrap;
+}
+
+.interview-app .cp-lib-pillar-back {
+  margin-bottom: 0 !important;
+  color: var(--text-accent, #2a5568) !important;
+}
+
+.interview-app .cp-lib-pillar-switcher {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 10px;
+  border: 1px solid var(--cp-border-default, #ddd7c8);
+  background: var(--cp-bg-subtle, #eae4d7);
+}
+
+.interview-app .cp-lib-pillar-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 5px 12px;
+  border-radius: 7px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--cp-text-secondary, #57524a);
+  text-decoration: none;
+  white-space: nowrap;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+
+.interview-app .cp-lib-pillar-pill:hover {
+  color: var(--cp-text-primary, #1c1a17);
+}
+
+.interview-app .cp-lib-pillar-pill.is-active {
+  background: var(--cp-surface-card, #fffefa);
+  color: var(--cp-text-primary, #1c1a17);
+  font-weight: 600;
+  box-shadow: var(--cp-shadow-sm);
+}
+
+.interview-app[data-interview-theme="dark"] .cp-lib-pillar-pill.is-active,
+.interview-app[data-interview-theme="dark"] .cp-materials-tabs .cp-segment-tab.is-active {
+  background: var(--cp-bg-subtle, #2f2c26);
+  border-color: var(--cp-border-strong, #4a443a);
+  color: var(--cp-text-primary, #f2efe9);
+}
+
+/* ---------- 8. Unified Sub-Workspace Header & Embedded Head ---------- */
+.interview-app .cp-subhub-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  margin-bottom: 14px;
+  flex-wrap: wrap;
+}
+
+.interview-app .cp-subhub-head-left {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.interview-app .cp-subhub-head-left h1 {
+  font-family: var(--cp-font-serif, "Noto Serif SC", Georgia, serif);
+  font-size: 24px;
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--cp-text-primary, #1c1a17);
+  margin: 0;
+}
+
+.interview-app .cp-subhub-head-right {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.interview-app .cp-subhub-history-link {
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--text-accent, #2a5568);
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.interview-app .cp-subhub-history-link:hover {
+  text-decoration: underline;
+}
+
+.interview-app .cp-segment-tab small {
+  margin-left: 5px;
+  font-family: var(--cp-font-mono, monospace);
+  font-size: 11px;
+  opacity: 0.78;
+}
+
+.interview-app .cp-segment-tab .cp-tab-count-seal {
+  color: var(--text-seal, #a8382b);
+  opacity: 1;
+  font-weight: 600;
+}
+
+.interview-app .cp-embedded-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+  flex-wrap: wrap;
+}
+
+/* ---------- 9. Wrong-Book Swiss Editorial List ---------- */
+.interview-app .cp-wb-root {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.interview-app .cp-wb-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.interview-app .cp-wb-filters {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.interview-app .cp-wb-filter-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--cp-border-default, #ddd7c8);
+  background: var(--cp-surface-card, #fffefa);
+  color: var(--cp-text-secondary, #57524a);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: border-color 140ms ease, background-color 140ms ease, color 140ms ease;
+}
+
+.interview-app .cp-wb-filter-pill.is-active {
+  border-color: var(--text-accent, #2a5568);
+  background: var(--text-accent-bg, #e6eff2);
+  color: var(--text-accent, #2a5568);
+}
+
+.interview-app .cp-wb-filter-pill.is-seal.is-active {
+  border-color: var(--text-seal, #a8382b);
+  background: var(--text-seal-bg, #f7eae7);
+  color: var(--text-seal, #a8382b);
+}
+
+.interview-app .cp-wb-skill-select {
+  height: 32px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid var(--cp-border-default, #ddd7c8);
+  background: var(--cp-surface-card, #fffefa);
+  color: var(--cp-text-secondary, #57524a);
+  font-size: 12px;
+}
+
+.interview-app .cp-wb-search {
+  min-width: 220px;
+  max-width: 280px;
+  flex: 1 1 220px;
+}
+
+.interview-app .cp-wb-table-panel {
+  padding: 8px 22px;
+}
+
+.interview-app .cp-wb-empty-cta {
+  padding: 6px 0 14px;
+}
+
+.interview-app .cp-wb-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.interview-app .cp-wb-row {
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr) auto;
+  gap: 14px;
+  align-items: start;
+  padding: 16px 0;
+  border-top: 1px solid var(--cp-border-default, #ddd7c8);
+}
+
+.interview-app .cp-wb-row:first-child {
+  border-top: 0;
+}
+
+.interview-app .cp-wb-index {
+  font-family: var(--cp-font-serif, "Noto Serif SC", Georgia, serif);
+  font-size: 17px;
+  line-height: 1.35;
+  color: var(--cp-text-muted, #666057);
+  padding-top: 1px;
+}
+
+.interview-app .cp-wb-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.interview-app .cp-wb-title {
+  font-size: 14.5px;
+  font-weight: 600;
+  line-height: 1.45;
+  color: var(--cp-text-primary, #1c1a17);
+  margin: 0;
+}
+
+.interview-app .cp-wb-gap {
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--cp-text-secondary, #57524a);
+  margin: 0;
+}
+
+.interview-app .cp-wb-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding-top: 2px;
+}
+
+.interview-app .cp-wb-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 500;
+}
+
+.interview-app .cp-wb-badge.is-seal {
+  background: var(--text-seal-bg, #f7eae7);
+  color: var(--text-seal, #a8382b);
+}
+
+.interview-app .cp-wb-badge.is-amber {
+  background: var(--text-amber-bg, #f6ecd8);
+  color: var(--text-amber, #7a4e14);
+}
+
+.interview-app .cp-wb-badge.is-pass {
+  background: var(--text-online-bg, #e6f2ec);
+  color: var(--text-online, #216e4e);
+}
+
+.interview-app .cp-wb-badge.is-accent {
+  background: var(--text-accent-bg, #e6eff2);
+  color: var(--text-accent, #2a5568);
+}
+
+.interview-app .cp-wb-meta-text {
+  font-size: 11.5px;
+  color: var(--cp-text-muted, #666057);
+}
+
+.interview-app .cp-wb-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 7px;
+  flex-shrink: 0;
+}
+
+.interview-app .cp-wb-retest-btn {
+  display: inline-flex;
+  align-items: center;
+  padding: 6px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--cp-border-default, #ddd7c8);
+  background: var(--cp-bg-surface, #faf8f3);
+  color: var(--cp-text-primary, #1c1a17);
+  font-size: 12px;
+  font-weight: 500;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.interview-app[data-interview-theme="dark"] .cp-wb-retest-btn {
+  background: var(--cp-bg-subtle, #26231e);
+}
+
+.interview-app .cp-wb-retest-btn:hover {
+  border-color: var(--cp-border-strong, #c5bda9);
+}
+
+.interview-app .cp-wb-report-link {
+  font-size: 11.5px;
+  color: var(--text-accent, #2a5568);
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.interview-app .cp-wb-report-link:hover {
+  text-decoration: underline;
+}
+
+/* ---------- 10. Dreaming Pane & Relocated Commute Synthesizer ---------- */
+.interview-app .cp-dreaming-pane {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.interview-app .cp-commute-synth-panel {
+  margin-bottom: 14px;
+}
+
+.interview-app .cp-commute-synth-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.interview-app .cp-commute-synth-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid var(--cp-border-default, #ddd7c8);
+}
+
+.interview-app .cp-commute-synth-search-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.interview-app .cp-commute-synth-search-row .cp-lib-source-search {
+  flex: 1 1 240px;
+}
+
+.interview-app .cp-commute-topic-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.interview-app .cp-commute-topic-input {
+  flex: 1 1 280px;
+  height: 36px;
+  padding: 0 12px;
+  border-radius: 9px;
+  border: 1px solid var(--cp-border-default, #ddd7c8);
+  background: var(--cp-bg-surface, #faf8f3);
+  color: var(--cp-text-primary, #1c1a17);
+  font-size: 13px;
+}
+
+.interview-app[data-interview-theme="dark"] .cp-commute-topic-input {
+  background: var(--cp-bg-subtle, #26231e);
+}
+
+.interview-app .cp-commute-status {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--cp-text-secondary, #57524a);
+}
+
+.interview-app .cp-commute-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  border-radius: 12px;
+  border: 1px solid var(--cp-border-default, #ddd7c8);
+  background: var(--cp-bg-surface, #faf8f3);
+}
+
+.interview-app[data-interview-theme="dark"] .cp-commute-preview {
+  background: var(--cp-bg-subtle, #26231e);
+}
+
+.interview-app .cp-commute-preview-script {
+  margin: 0;
+  white-space: pre-wrap;
+  font-family: var(--cp-font-sans, sans-serif);
+  font-size: 12.5px;
+  line-height: 1.65;
+  color: var(--cp-text-secondary, #57524a);
+  max-height: 220px;
+  overflow-y: auto;
+}
+
+/* ---------- 11. Mobile Responsive (390px + Touch Landscape Parity) ---------- */
+@media (max-width: 768px), (pointer: coarse) and (max-width: 1120px) and (max-height: 500px) {
+  .interview-app .cp-bento-head {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 10px;
+  }
+
+  .interview-app .cp-bento-title-row h1 {
+    font-size: 21px;
+  }
+
+  .interview-app .cp-bento-head-actions {
+    width: 100%;
+    justify-content: flex-start;
+  }
+
+  .interview-app .cp-bento-row-7-5,
+  .interview-app .cp-bento-row-5-7 {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+
+  .interview-app .cp-bento-card {
+    padding: 15px;
+    border-radius: 15px;
+  }
+
+  .interview-app .cp-bento-rag-label-desktop {
+    display: none;
+  }
+
+  .interview-app .cp-bento-rag-label-mobile {
+    display: inline;
+  }
+
+  .interview-app .cp-bento-rag-pill {
+    font-size: 11px;
+    padding: 2px 8px;
+  }
+
+  .interview-app .cp-bento-asset-grid {
+    gap: 8px;
+  }
+
+  .interview-app .cp-bento-asset-tile {
+    padding: 10px;
+  }
+
+  .interview-app .cp-bento-asset-desc {
+    display: none;
+  }
+
+  .interview-app .cp-bento-memory-rows {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .interview-app .cp-bento-memory-rows .cp-bento-row-link {
+    border-top: 0;
+    border: 1px solid var(--cp-border-default, #ddd7c8);
+    background: var(--cp-bg-surface, #faf8f3);
+    margin-inline: 0;
+    padding: 10px 11px;
+    border-radius: 10px;
+  }
+
+  .interview-app[data-interview-theme="dark"] .cp-bento-memory-rows .cp-bento-row-link {
+    background: var(--cp-bg-subtle, #26231e);
+  }
+
+  .interview-app .cp-bento-memory-rows .cp-bento-chevron {
+    display: none;
+  }
+
+  .interview-app .cp-bento-podcast-stage {
+    flex-wrap: wrap;
+    padding: 11px 12px;
+  }
+
+  .interview-app .cp-bento-wave-box {
+    display: none;
+  }
+
+  .interview-app .cp-wb-row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+  }
+
+  .interview-app .cp-wb-index {
+    display: none;
+  }
+
+  .interview-app .cp-wb-actions {
+    flex-direction: row;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 12px;
+  }
+}

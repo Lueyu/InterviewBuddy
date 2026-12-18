@@ -10,6 +10,8 @@ from app.api.deps import get_workspace
 from app.api.v1.exams import _exam_history_scope
 from app.db import get_session
 from app.domains.bank.practice import bank_list_question_clause
+from app.domains.bank.wrong_book import count_unresolved_wrong_questions
+from app.domains.learning.dream_report import get_latest_dream_report
 from app.domains.podcast import library as podcast_library
 from app.models import (
     Exam,
@@ -97,19 +99,28 @@ async def get_library_summary(
     """Return all LibraryHome counts, recent study note titles, audio readiness, and podcast previews in one call."""
     memory_rows = (
         await session.execute(
-            select(MemoryItem.mtype, MemoryItem.tier, MemoryItem.status).where(
-                MemoryItem.workspace_id == ws.id
+            select(
+                MemoryItem.mtype,
+                MemoryItem.tier,
+                MemoryItem.status,
+                MemoryItem.content,
             )
+            .where(MemoryItem.workspace_id == ws.id)
+            .order_by(MemoryItem.updated_at.desc(), MemoryItem.id.desc())
         )
     ).all()
     durable_memory_count = 0
     core_memory_count = 0
-    for mtype, tier, status in memory_rows:
+    latest_memory_preview: str | None = None
+    for mtype, tier, status, content in memory_rows:
         is_durable, is_core = _is_durable_memory(mtype, tier, status)
         if is_durable:
             durable_memory_count += 1
             if is_core:
                 core_memory_count += 1
+            if latest_memory_preview is None and isinstance(content, str) and content.strip():
+                clean_mem = " ".join(content.split())
+                latest_memory_preview = clean_mem[:72] + ("…" if len(clean_mem) > 72 else "")
 
     projects_count = (
         await session.scalar(
@@ -264,6 +275,28 @@ async def get_library_summary(
         or 0
     )
 
+    wrong_questions_count = await count_unresolved_wrong_questions(session, ws.id)
+
+    dream_pending_count = 0
+    dream_last_date: str | None = None
+    try:
+        dream_report = await get_latest_dream_report(session, ws)
+    except SQLAlchemyError:
+        dream_report = None
+    if isinstance(dream_report, dict):
+        raw_date = dream_report.get("date_shanghai")
+        if isinstance(raw_date, str) and raw_date.strip():
+            dream_last_date = raw_date.strip()
+        proposal = dream_report.get("tool_proposal")
+        if isinstance(proposal, dict) and proposal.get("status") == "PENDING_APPROVAL":
+            args = proposal.get("arguments")
+            if isinstance(args, dict) and isinstance(args.get("proposals"), list):
+                dream_pending_count = len(args["proposals"])
+            elif isinstance(proposal.get("diff_fields"), list):
+                dream_pending_count = len(proposal["diff_fields"])
+            elif isinstance(dream_report.get("proposed_items"), list):
+                dream_pending_count = len(dream_report["proposed_items"])
+
     audio_capabilities = await _safe_audio_capabilities(session, ws)
 
     response.headers.update(PRIVATE_HEADERS)
@@ -273,6 +306,7 @@ async def get_library_summary(
             "core_memory": int(core_memory_count),
             "projects": int(projects_count),
             "questions": int(questions_count),
+            "wrong_questions": int(wrong_questions_count),
             "admitted_notes": int(admitted_notes_count),
             "interview_sets": int(interview_sets_count),
             "notes": int(admitted_notes_count + interview_sets_count),
@@ -280,7 +314,10 @@ async def get_library_summary(
             "podcasts_previewable": int(podcasts_previewable_count),
             "materials": int(study_notes_count + podcasts_previewable_count),
             "history": int(history_count),
+            "dream_pending": int(dream_pending_count),
         },
+        "latest_memory_preview": latest_memory_preview,
+        "dream_last_date": dream_last_date,
         "recent_note_titles": recent_note_titles,
         "sources": sources,
         "audio_capabilities": audio_capabilities,

@@ -38,8 +38,60 @@ export interface KnowledgeDocumentDetail extends KnowledgeDocumentItem {
   clean_markdown: string;
 }
 
+export interface KnowledgeSummaryCounts {
+  uploaded_file: number;
+  library_note: number;
+  library_question: number;
+  library_interview_set: number;
+  project_dossier: number;
+  jd_source: number;
+}
+
+export interface KnowledgeSummaryResponse {
+  counts_by_kind: KnowledgeSummaryCounts;
+  total_ready: number;
+}
+
+export type JdCollectionState = 'SHORTLISTED' | 'ARCHIVED';
+
+export interface BenchmarkJdItem {
+  id: number;
+  title: string;
+  company: string | null;
+  role: string | null;
+  level: string | null;
+  status: string;
+  collection_state: JdCollectionState;
+  created_at: string | null;
+  skill_hits: string[];
+}
+
+export interface BenchmarkJdListResponse {
+  target_jd: Record<string, unknown> | null;
+  items: BenchmarkJdItem[];
+}
+
+export interface ImportJdPayload {
+  text: string;
+  title?: string;
+  company?: string;
+  role?: string;
+  level?: string;
+  apply?: boolean;
+}
+
+export interface ImportJdResponse {
+  id: number;
+  title: string;
+  status: string;
+  collection_state: JdCollectionState;
+  parsed: Record<string, unknown>;
+  applied: boolean;
+}
+
 export interface KnowledgeDocumentListResponse {
   items: KnowledgeDocumentItem[];
+  indexed_counts_by_kind?: KnowledgeSummaryCounts;
   supported_suffixes: string[];
   max_file_bytes: number;
 }
@@ -156,7 +208,27 @@ async function kbJson<T>(path: string, init: RequestInit = {}): Promise<T> {
   return (await res.json()) as T;
 }
 
+const scopeListeners = new Set<() => void>();
+
+export function notifyKnowledgeScopeChanged() {
+  for (const listener of scopeListeners) {
+    try {
+      listener();
+    } catch {
+      /* ignore subscriber errors */
+    }
+  }
+}
+
+export function subscribeKnowledgeScopeChanged(listener: () => void): () => void {
+  scopeListeners.add(listener);
+  return () => {
+    scopeListeners.delete(listener);
+  };
+}
+
 export const knowledgeApi = {
+  getSummary: () => kbJson<KnowledgeSummaryResponse>('/knowledge/summary'),
   listDocuments: (params?: { q?: string; suffix?: string; status?: string }) => {
     const qs = new URLSearchParams();
     if (params?.q?.trim()) qs.set('q', params.q.trim());
@@ -191,5 +263,19 @@ export const knowledgeApi = {
     kbJson<SandboxQueryResponse>('/knowledge/sandbox-query', {
       method: 'POST',
       body: JSON.stringify(body),
+    }),
+  listJds: () => kbJson<BenchmarkJdListResponse>('/benchmark/jds'),
+  updateJdCollectionState: (jdId: number, collection_state: JdCollectionState) =>
+    kbJson<{ id: number; title: string; status: string; collection_state: JdCollectionState }>(
+      `/benchmark/jds/${jdId}`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify({ collection_state }),
+      },
+    ),
+  importJd: (payload: ImportJdPayload) =>
+    kbJson<ImportJdResponse>('/benchmark/jd', {
+      method: 'POST',
+      body: JSON.stringify(payload),
     }),
 };
