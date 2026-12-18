@@ -113,12 +113,16 @@ def _handle_project_refresh_card(task: dict[str, Any], decision: LocalPolicyDeci
     phase = str((task.get("params") or {}).get("phase") or "deep")
     builder = build_deep_card if phase == "deep" else build_fast_card
     card = builder(repo_path, allow_excerpts=decision.allow_excerpts)
-    return {
+    payload: dict[str, Any] = {
         "card_id": card["card_id"],
         "commit_sha": card["repo"]["commit_sha"],
         "summary": card["summary"],
         "project_card": card,
     }
+    if phase == "deep":
+        payload["generation_mode"] = "degraded_no_llm"
+        payload["degraded"] = True
+    return payload
 
 
 def _handle_project_deep_dive(task: dict[str, Any], decision: LocalPolicyDecision, ctx: DeviceTaskContext) -> dict[str, Any]:
@@ -139,6 +143,8 @@ def _handle_project_deep_dive(task: dict[str, Any], decision: LocalPolicyDecisio
         for m in matches[:8]
     ]
     return {
+        "generation_mode": "degraded_no_llm",
+        "degraded": True,
         "summary": f"Found {len(evidence)} source reference(s) for query in {repo_path.name}.",
         "call_chain": [f"{e['path']}:{e['line_start']}" for e in evidence],
         "evidence": evidence,
@@ -397,6 +403,8 @@ def _handle_source_import_url(task: dict[str, Any], decision: LocalPolicyDecisio
         "commit_sha": card["repo"]["commit_sha"],
         "summary": card["summary"],
         "project_card": card,
+        "generation_mode": "degraded_no_llm",
+        "degraded": True,
     }
 
 
@@ -431,6 +439,7 @@ class DeviceAgentWorker:
         keychain: KeychainStore | None = None,
         client: httpx.Client | None = None,
         on_confirm: Callable[[dict[str, Any], LocalPolicyDecision], bool] | None = None,
+        fail_fast_on_uninteractive_confirm: bool = False,
     ) -> None:
         self.ib_home = ensure_ib_layout(ib_home)
         cfg = load_config(self.ib_home)
@@ -441,6 +450,7 @@ class DeviceAgentWorker:
         self._owns_client = client is None
         self.client = client or httpx.Client(base_url=self.server_url, timeout=35.0)
         self.on_confirm = on_confirm
+        self.fail_fast_on_uninteractive_confirm = bool(fail_fast_on_uninteractive_confirm)
 
     def close(self) -> None:
         if self._owns_client:
@@ -483,7 +493,19 @@ class DeviceAgentWorker:
                     task["id"], task["kind"], decision.scope_key, decision="approved" if approved else "rejected"
                 )
             if not approved:
-                if self.on_confirm is None:
+                if self.on_confirm is None and self.fail_fast_on_uninteractive_confirm:
+                    reason = (
+                        f"LOCAL_APPROVAL_REQUIRED: {decision.message or 'Task requires interactive local approval.'} "
+                        "Approve in a trusted local terminal or grant the workspace policy and retry."
+                    )
+                    self.state_db.append_job_log(task["id"], "warn", f"Rejected (headless confirm): {reason}")
+                    self.client.post(
+                        f"/api/v1/devices/tasks/{task['id']}/reject",
+                        headers=self._headers(),
+                        json={**lease_body, "reason": reason},
+                    )
+                    self.state_db.upsert_task_mirror({**task, "status": "rejected", "error_message": reason})
+                elif self.on_confirm is None:
                     self.client.post(
                         f"/api/v1/devices/tasks/{task['id']}/progress",
                         headers=self._headers(),

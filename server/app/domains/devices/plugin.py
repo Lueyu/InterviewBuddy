@@ -142,12 +142,15 @@ async def create_device_task_op(session: AsyncSession, ctx: Any, params: Any) ->
         device_id=args.device_id,
     )
     return {
-        "ok": True,
+        "ok": False,
+        "status": str(task.status or "queued"),
+        "pending_execution": True,
+        "queued": True,
+        "dispatched_to_device": False,
         "task_id": task.id,
         "kind": task.kind,
-        "status": task.status,
         "device_id": task.device_id,
-        "summary": f"已创建设备任务 {task.kind}（{task.id}）",
+        "summary": f"已排队设备任务 {task.kind}（{task.id}），尚未在本机执行完成",
         "target_ref": f"device_task:{task.id}",
         "before": {"task_id": task.id},
         "after": {"task_id": task.id, "kind": task.kind, "status": task.status},

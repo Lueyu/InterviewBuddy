@@ -464,7 +464,7 @@ async def _checkpoint(
 ) -> dict[str, Any] | None:
     """Persist task state in a short-lived transaction and broadcast to live SSE subscribers."""
     async with app_db.SessionLocal() as db:
-        row = await db.get(BackgroundTask, task_id)
+        row = await db.scalar(select(BackgroundTask).where(BackgroundTask.id == task_id).with_for_update())
         if row is None:
             return None
         # Do not overwrite a user cancellation with progress updates.

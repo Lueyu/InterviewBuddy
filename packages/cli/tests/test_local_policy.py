@@ -153,7 +153,7 @@ def test_grill_exports_card_and_push_requires_explicit_confirmation(tmp_path: Pa
 
     repo_dir = _make_sample_repo(tmp_path / "grill-repo")
     out_card = tmp_path / "project-card.v1.json"
-    result = run_research(repo_dir, export_card_path=out_card)
+    result = run_research(repo_dir, ib_home=tmp_path / "ib_home", export_card_path=out_card)
     assert out_card.is_file()
     card = result["card"]
     assert card["schema_version"] == "project-card.v1"

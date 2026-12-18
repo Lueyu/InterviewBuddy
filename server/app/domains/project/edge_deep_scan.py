@@ -424,9 +424,13 @@ class EdgeDeepScanJobStore:
         best = candidates[0][3]
         return {k: v for k, v in best.items() if not k.startswith("_")}
 
-    def record_progress(self, job_id: str, device_id: int, progress: Mapping[str, Any]) -> None:
+    def record_progress(
+        self, job_id: str, device_id: int, progress: Mapping[str, Any], *, workspace_id: int | None = None
+    ) -> None:
         rec = self._jobs.get(job_id)
         if rec is None or rec.get("device_id") not in (None, device_id):
+            return
+        if workspace_id is not None and int(rec.get("workspace_id") or 0) != int(workspace_id):
             return
         if rec.get("device_id") is None:
             rec["device_id"] = device_id
@@ -450,11 +454,14 @@ class EdgeDeepScanJobStore:
         *,
         job_id: str,
         device_id: int,
+        workspace_id: int | None = None,
         status: str,
         result: Mapping[str, Any],
     ) -> dict[str, Any] | None:
         rec = self._jobs.get(job_id)
         if rec is None or rec.get("device_id") not in (None, device_id):
+            return None
+        if workspace_id is not None and int(rec.get("workspace_id") or 0) != int(workspace_id):
             return None
         if rec.get("device_id") is None:
             rec["device_id"] = device_id
@@ -489,10 +496,13 @@ class EdgeDeepScanJobStore:
                     rec.update({"status": "failed", "stage": "failed", "persisted": True, "updated_at": now, **saved})
                     append_scan_log(rec, str(saved.get("message") or "项目卡校验失败"), kind="error")
             except Exception as exc:
+                from app.platform.security.chat_secret_guard import scrub_chat_secrets
+
                 logger.warning("edge_deep_scan persist failed job=%s: %s", job_id, exc)
+                clean_err = scrub_chat_secrets(str(exc)).scrubbed_text[:240]
                 rec.update({
                     "status": "failed", "stage": "failed", "persisted": True, "updated_at": now,
-                    "ok": False, "error_code": "CARD_PERSIST_FAILED", "message": f"项目卡入库失败：{type(exc).__name__}",
+                    "ok": False, "error_code": "CARD_PERSIST_FAILED", "message": f"项目卡入库失败：{type(exc).__name__}: {clean_err}",
                 })
                 append_scan_log(rec, rec["message"], kind="error")
         else:

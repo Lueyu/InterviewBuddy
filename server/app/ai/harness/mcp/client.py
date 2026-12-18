@@ -23,6 +23,7 @@ from app.ai.harness.mcp.gateway import (
     is_transport_failure_payload,
 )
 from app.ai.harness.mcp.server import create_mcp_evidence_server
+from app.platform.security.chat_secret_guard import scrub_chat_secrets
 
 if TYPE_CHECKING:
     from app.ai.harness.tools.registry import AgentToolContext
@@ -246,7 +247,7 @@ class McpEvidenceClient:
                 "status": "error",
                 "error_code": "mcp_transport_error",
                 "tool": tool_name,
-                "reason": type(exc).__name__,
+                "reason": f"{type(exc).__name__}: {scrub_chat_secrets(str(exc)).scrubbed_text[:240]}",
                 "recovery_hint": "MCP transport failed; continue with existing context.",
             }
 
@@ -270,7 +271,7 @@ class McpEvidenceClient:
                 "status": "error",
                 "error_code": "mcp_protocol_error",
                 "tool": tool_name,
-                "reason": type(exc).__name__,
+                "reason": f"{type(exc).__name__}: {scrub_chat_secrets(str(exc)).scrubbed_text[:240]}",
                 "recovery_hint": "Invalid MCP response envelope.",
             }
 

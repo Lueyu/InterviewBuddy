@@ -1,4 +1,5 @@
 """Workspace-owned tutoring sessions. A committed turn survives a lost browser connection."""
+import asyncio
 import json
 import re
 import time
@@ -913,7 +914,8 @@ async def send(session_id: int, body: NewMessage, tasks: BackgroundTasks, sessio
         return replayed_ticket
     assert plan is not None
 
-    # Phase 2: Slow material retrieval & optional external LLM wait strictly outside DB locks.
+    # Phase 2 & 3: Slow material retrieval outside DB locks + guarded writeback.
+    # Shield cleanup on CancelledError so interrupted turns never strand in `generating`.
     try:
         materials = await prepare_turn_materials(
             session,
@@ -922,19 +924,20 @@ async def send(session_id: int, body: NewMessage, tasks: BackgroundTasks, sessio
             library_retrieval_trace_fn=library_retrieval_trace,
             resolve_mock_signal_llm_fn=_resolve_mock_signal_llm,
         )
+        return await finalize_turn_materials_tx(
+            session,
+            plan,
+            materials,
+            tasks,
+            generate_reply_fn=generate_reply,
+            ticket_fn=ticket,
+        )
+    except asyncio.CancelledError as exc:
+        await asyncio.shield(fail_turn_on_prep_error_tx(session, plan, exc))
+        raise
     except Exception as exc:
         await fail_turn_on_prep_error_tx(session, plan, exc)
         raise
-
-    # Phase 3: Guarded writeback checking (attempt, accept_version, cancelled, lease).
-    return await finalize_turn_materials_tx(
-        session,
-        plan,
-        materials,
-        tasks,
-        generate_reply_fn=generate_reply,
-        ticket_fn=ticket,
-    )
 
 
 async def owned_reply(session, row, message_id):
@@ -1469,13 +1472,24 @@ async def import_chat_materials(
     if len(files) > MAX_CHAT_IMPORT_FILES:
         raise HTTPException(400, f"单次最多上传 {MAX_CHAT_IMPORT_FILES} 个附件")
 
+    # Verify session ownership BEFORE reading any upload stream bytes into memory.
+    await owned(session, ws.id, session_id)
+
+    max_file_bytes = 50 * 1024 * 1024
+    max_batch_bytes = 80 * 1024 * 1024
+    total_bytes = 0
     raw_items: list[tuple[str, bytes]] = []
     for f in files:
-        data = await f.read()
+        remaining = max(0, max_batch_bytes - total_bytes)
+        read_limit = min(max_file_bytes, remaining)
+        data = await f.read(read_limit + 1)
         if not data:
             continue
-        if len(data) > 50 * 1024 * 1024:
+        if len(data) > max_file_bytes:
             raise HTTPException(413, f"文件 {f.filename} 超过大小限制")
+        if total_bytes + len(data) > max_batch_bytes:
+            raise HTTPException(413, "单次上传附件总大小超过限制")
+        total_bytes += len(data)
         raw_items.append((f.filename or "upload", data))
 
     def _form_str(val: object) -> str:

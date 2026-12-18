@@ -467,9 +467,12 @@ def _row(obj, fields: list[str]) -> dict:
 @router.get("/settings/export")
 async def export_workspace(
     ws: Workspace = Depends(get_workspace),
+    scope: AuthenticatedPrincipal = Depends(require_auth),
     session: AsyncSession = Depends(get_session),
 ):
     wid = ws.id
+    effective_scope = scope if isinstance(scope, AuthenticatedPrincipal) else getattr(ws, "_auth_principal", None)
+    can_view_dev = bool(effective_scope and effective_scope.can_view_developer_diagnostics(wid))
 
     async def rows(model, fields: list[str], *conds) -> list[dict]:
         stmt = select(model).where(*conds) if conds else select(model)
@@ -532,23 +535,32 @@ async def export_workspace(
             "rules": await rows(ContentPublicationRule, ["key", "value", "is_enabled"], W(ContentPublicationRule)),
             "audit": await rows(ContentReleaseAudit, ["action", "draft_id", "publication_id", "detail", "created_at"], W(ContentReleaseAudit)),
         },
-        "traces": await rows(Trace, ["short_code", "otel_trace_id", "kind", "title", "status", "duration_ms", "cost_cny", "fail_reason", "started_at", "finished_at"], W(Trace)),
-        "decisions": await rows(DecisionRecord, ["short_code", "trace_id", "question", "chosen", "alternatives", "evidence_refs", "rationale", "created_at"], W(DecisionRecord)),
     })
 
-    # span: 经 Trace 关联到工作空间(TraceSpan 无 workspace_id)
-    tr_rows = (
-        await session.execute(select(Trace).where(Trace.workspace_id == wid))
-    ).scalars().all()
-    tr_ids = [t.id for t in tr_rows]
-    ts_rows = (
-        (await session.execute(select(TraceSpan).where(TraceSpan.trace_id.in_(tr_ids)))).scalars().all()
-        if tr_ids else []
-    )
-    payload["trace_spans"] = [
-        _row(s, ["id", "trace_id", "otel_trace_id", "otel_span_id", "parent_span_id", "span_kind", "name", "status", "duration_ms", "cost_cny", "started_at", "ended_at", "attributes", "detail"])
-        for s in ts_rows
-    ]
+    if can_view_dev:
+        payload["traces"] = await rows(
+            Trace,
+            ["short_code", "otel_trace_id", "kind", "title", "status", "duration_ms", "cost_cny", "fail_reason", "started_at", "finished_at"],
+            W(Trace),
+        )
+        payload["decisions"] = await rows(
+            DecisionRecord,
+            ["short_code", "trace_id", "question", "chosen", "alternatives", "evidence_refs", "rationale", "created_at"],
+            W(DecisionRecord),
+        )
+        # span: 经 Trace 关联到工作空间(TraceSpan 无 workspace_id)
+        tr_rows = (
+            await session.execute(select(Trace).where(Trace.workspace_id == wid))
+        ).scalars().all()
+        tr_ids = [t.id for t in tr_rows]
+        ts_rows = (
+            (await session.execute(select(TraceSpan).where(TraceSpan.trace_id.in_(tr_ids)))).scalars().all()
+            if tr_ids else []
+        )
+        payload["trace_spans"] = [
+            _row(s, ["id", "trace_id", "otel_trace_id", "otel_span_id", "parent_span_id", "span_kind", "name", "status", "duration_ms", "cost_cny", "started_at", "ended_at", "attributes", "detail"])
+            for s in ts_rows
+        ]
 
     # 事件(append-only, 最近 1000 条)
     ev_rows = (
@@ -1202,18 +1214,36 @@ async def test_workspace_llm(
     req_id = getattr(getattr(request, "state", None), "request_id", None) or current_correlation_id()
 
     current = await get_workspace_llm_config(ws.id, is_owner=scope.is_owner)
+    base_current = {
+        "provider": str(current.get("provider") or ""),
+        "base_url": str(current.get("base_url") or ""),
+        "model": str(current.get("model") or ""),
+        "api_key": str(current.get("api_key") or ""),
+        "source": str(current.get("source") or "none"),
+    }
     raw = {
         k: v.strip()
         for k, v in body.model_dump(exclude_none=True, exclude={"save_on_success"}).items()
         if isinstance(v, str) and v.strip()
     }
-    cfgv = {**current, **raw}
-    if not (cfgv.get("provider") and cfgv.get("base_url") and cfgv.get("model") and cfgv.get("api_key")):
+    new_key = raw.pop("api_key", "").strip()
+    can_reuse_key = bool(scope.is_owner or base_current["source"] == "byok")
+    cfgv = {**current, **base_current, **raw}
+    err = _endpoint_key_error(base_current, cfgv, new_key)
+    cfgv["api_key"] = new_key if new_key else (base_current["api_key"] if can_reuse_key else "")
+    cfgv["source"] = "byok" if new_key else base_current["source"]
+    if not err and not cfgv["api_key"]:
+        err = ("LLM_NOT_CONFIGURED", "请为当前模型服务商和接口地址填写对应的 API 密钥，再测试连接。")
+    if not err and not (cfgv.get("provider") and cfgv.get("base_url") and cfgv.get("model")):
+        err = ("LLM_NOT_CONFIGURED", "请完整填写服务商、接口地址与模型名称后再测试连接。")
+    if err:
+        err_code, err_msg = err
         err_obj = build_error_object(
-            "LLM_NOT_CONFIGURED",
+            err_code,
             lang=lang,
             context={"provider": cfgv.get("provider"), "base_url": cfgv.get("base_url"), "model": cfgv.get("model")},
             request_id=req_id,
+            message_override=err_msg if lang != "en" else None,
             status=422,
         )
         return {
@@ -1254,7 +1284,8 @@ async def test_workspace_llm(
     saved = False
     from app.platform.runtime.profile import get_profile_defaults
 
-    if body.save_on_success and not ws.is_demo and get_profile_defaults().allows_cloud_byok_persistence:
+    can_save = bool(new_key or base_current["source"] == "byok")
+    if body.save_on_success and can_save and not ws.is_demo and get_profile_defaults().allows_cloud_byok_persistence:
         key = workspace_llm_setting_key(ws.id)
         to_save = {
             "provider": cfgv["provider"],

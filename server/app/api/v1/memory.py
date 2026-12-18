@@ -18,7 +18,7 @@ from app.platform.i18n.generation import with_output_language
 from app.platform.i18n.core import message as localized_message
 from app.models import MemoryItem, Workspace
 from app.domains.bank.review_memory import BANK_REVIEW_FEEDBACK_TYPE, review_feedback_eligible
-from app.ai.llm.adapter import AgentAdapter, get_llm_config, prompt_messages
+from app.ai.llm.adapter import AgentAdapter, get_workspace_llm_config, prompt_messages
 from app.ai.memory.long_term import (
     AUTONOMOUS_WRITABLE_TYPES,
     CORE_MEMORY_TOKEN_BUDGET,
@@ -930,15 +930,17 @@ async def import_dialog(
     nli_adapter: AgentAdapter | None = None
     nli_cfg: dict | None = None
     probe_adapter = AgentAdapter()
-    if probe_adapter.active:
-        try:
-            cfg = await get_llm_config()
-            if isinstance(cfg, dict) and cfg.get("model"):
-                nli_adapter = probe_adapter
-                nli_cfg = {**cfg, "thinking": "disabled"}
-        except Exception:
-            nli_adapter = None
-            nli_cfg = None
+    try:
+        if effective_principal is not None:
+            cfg = await get_workspace_llm_config(ws.id, is_owner=effective_principal.is_owner, session=session)
+        else:
+            cfg = await probe_adapter._effective_for_workspace(ws.id, session=session)
+        if isinstance(cfg, dict) and cfg.get("provider") and cfg.get("api_key") and cfg.get("model"):
+            nli_adapter = probe_adapter
+            nli_cfg = {**cfg, "thinking": "disabled"}
+    except Exception:
+        nli_adapter = None
+        nli_cfg = None
     await persist_extracted_candidates(
         session,
         ws.id,

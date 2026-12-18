@@ -523,7 +523,12 @@ async def device_outbound_ws_endpoint(websocket: WebSocket) -> None:
     async def _ping_loop() -> None:
         while True:
             await asyncio.sleep(20.0)
-            await hub.send_ping(dev_id)
+            if not hub.is_connected(dev_id, conn.conn_token):
+                return
+            try:
+                await hub.send_ping(dev_id)
+            except Exception:
+                return
 
     ping_task = asyncio.create_task(_ping_loop())
     try:
@@ -625,6 +630,7 @@ async def device_outbound_ws_endpoint(websocket: WebSocket) -> None:
                     str(msg.get("job_id") or ""),
                     dev_id,
                     msg.get("progress") if isinstance(msg.get("progress"), dict) else {},
+                    workspace_id=ws_id,
                 )
             elif mtype == "scan_job_completed":
                 from app.domains.project.edge_deep_scan import get_edge_scan_job_store
@@ -636,6 +642,7 @@ async def device_outbound_ws_endpoint(websocket: WebSocket) -> None:
                             s,
                             job_id=job_id,
                             device_id=dev_id,
+                            workspace_id=ws_id,
                             status=str(msg.get("status") or "failed"),
                             result=msg.get("result") if isinstance(msg.get("result"), dict) else {},
                         )
@@ -652,7 +659,7 @@ async def device_outbound_ws_endpoint(websocket: WebSocket) -> None:
         pass
     finally:
         ping_task.cancel()
-        with suppress(asyncio.CancelledError):
+        with suppress(Exception, asyncio.CancelledError):
             await ping_task
         if hub.unregister_connection(dev_id, conn.conn_token):
             with suppress(Exception):

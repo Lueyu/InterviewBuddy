@@ -30,6 +30,10 @@ def _parse_optional_epoch(raw: Any) -> int | None:
     return raw if raw >= 1 else -1
 
 
+_TERMINAL_RETENTION = timedelta(minutes=10)
+_MAX_TERMINAL_RECORDS = 500
+
+
 class ApprovalStateStore:
     """Tracks cross-device Ask approvals fenced by `(device_id, request_id, connection_epoch)`."""
 
@@ -65,6 +69,7 @@ class ApprovalStateStore:
             return None
 
         now = utcnow()
+        self.sweep_expired(now=now)
         try:
             ttl_raw = int(payload.get("expires_in_s") or ASK_APPROVAL_TTL_SECONDS)
         except (TypeError, ValueError):
@@ -97,20 +102,33 @@ class ApprovalStateStore:
         active_connections: Mapping[int, EdgeWsConnection] | None = None,
     ) -> None:
         ref = now or utcnow()
-        for appr in self.records.values():
+        prune_cutoff = ref - _TERMINAL_RETENTION
+        terminal_records: list[tuple[datetime, str]] = []
+        to_delete: list[str] = []
+        for aid, appr in list(self.records.items()):
+            if appr.status == "pending":
+                if appr.expires_at <= ref:
+                    appr.status = "expired"
+                elif active_connections is not None:
+                    curr = active_connections.get(appr.device_id)
+                    if (
+                        curr is None
+                        or curr.connection_epoch != appr.connection_epoch
+                        or (appr.conn_token and curr.conn_token != appr.conn_token)
+                    ):
+                        appr.status = "expired_on_disconnect"
             if appr.status != "pending":
-                continue
-            if appr.expires_at <= ref:
-                appr.status = "expired"
-                continue
-            if active_connections is not None:
-                curr = active_connections.get(appr.device_id)
-                if (
-                    curr is None
-                    or curr.connection_epoch != appr.connection_epoch
-                    or (appr.conn_token and curr.conn_token != appr.conn_token)
-                ):
-                    appr.status = "expired_on_disconnect"
+                ts = appr.executed_at or appr.acked_at or appr.delivered_at or appr.user_decided_at or appr.expires_at or appr.created_at
+                if ts <= prune_cutoff:
+                    to_delete.append(aid)
+                else:
+                    terminal_records.append((ts, aid))
+        for aid in to_delete:
+            self.records.pop(aid, None)
+        if len(terminal_records) > _MAX_TERMINAL_RECORDS:
+            terminal_records.sort(key=lambda item: item[0])
+            for _, aid in terminal_records[: len(terminal_records) - _MAX_TERMINAL_RECORDS]:
+                self.records.pop(aid, None)
 
     def invalidate_for_disconnect(
         self,

@@ -324,7 +324,7 @@ async def _load_active_target_cards(
         StudyCard.status == "ACTIVE",
     )
     if lock:
-        stmt = stmt.with_for_update()
+        stmt = stmt.order_by(StudyCard.id.asc()).with_for_update()
     return list((await db.scalars(stmt)).all())
 
 
@@ -426,35 +426,37 @@ async def evaluate_mastery_gate(
                 cfg=eval_cfg,
                 inject_schema_hint=True,
                 repair_shots=1,
-                timeout=90,
+                timeout=45.0,
                 billing_scope=BillingScope(workspace_id, f"mastery_gate:{note_id}"),
             ),
-            timeout=98,
+            timeout=110.0,
         )
     except asyncio.TimeoutError:
         return {
-            "ok": False, "status": "evaluation_failed", "generation_mode": "error",
-            "llm_calls": 1, "tokens_used": 0,
-            "error": "模型终评超时（>98s），已中止本次评判且未修改 SRS 进度，请重试。",
+            "ok": False, "status": "evaluation_failed", "error_code": "MASTERY_GATE_TIMEOUT",
+            "generation_mode": "error", "llm_calls": 1, "tokens_used": 0,
+            "error": "模型终评超时（>110s），已中止本次评判且未修改 SRS 进度，请重试。",
         }
     if not structured.ok or structured.parsed is None:
         err_detail = getattr(getattr(structured, "last_result", None), "error", None) or "; ".join(structured.validation_errors) or "模型终评返回不完整，请重试。"
         return {
-            "ok": False, "status": "evaluation_failed", "generation_mode": "error",
-            "llm_calls": int(structured.calls or 0),
+            "ok": False, "status": "evaluation_failed", "error_code": "MASTERY_EVALUATION_FAILED",
+            "generation_mode": "error", "llm_calls": int(structured.calls or 0),
             "tokens_used": int((structured.usage or {}).get("total_tokens") or 0),
             "error": str(err_detail)[:400],
         }
 
     # Phase 2: short locked write-back; re-verify run_id/active & re-check mid-eval DB peeks.
+    # Lock StudyNote BEFORE StudyCard (parent-first canonical order matching importer.py) to prevent AB-BA deadlocks.
     srow2, _ = await _load_session_and_ws(db, workspace_id, session_id, lock=True)
     ctx2 = dict(srow2.context or {})
     cur2 = dict(ctx2.get("study_mastery") or {})
     if not cur2.get("active") or str(cur2.get("run_id") or "") != run_id:
         return {
-            "ok": False, "status": "aborted_during_evaluation", "generation_mode": "llm",
-            "error": "本轮 3 问通关在终评等待期间已被中止或重启，未写入 SRS 进度。",
+            "ok": False, "status": "aborted_during_evaluation", "error_code": "MASTERY_GATE_ABORTED",
+            "generation_mode": "llm", "error": "本轮 3 问通关在终评等待期间已被中止或重启，未写入 SRS 进度。",
         }
+    await db.execute(select(StudyNote.id).where(StudyNote.id == note_id, StudyNote.workspace_id == workspace_id).with_for_update())
     target_cards = await _load_active_target_cards(db, workspace_id, note_id, card_ids, lock=True)
     peeked = bool(cur2.get("peeked")) or await _collect_db_peeked(db, [c.id for c in target_cards], started_at)
 

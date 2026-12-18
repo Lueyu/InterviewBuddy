@@ -20,6 +20,7 @@ from app.ai.harness.tools.generic.errors import (
 )
 from app.ai.harness.tools.registry import AgentToolContext, ensure_default_tools_bootstrapped
 from app.models import StudySession, ToolInvocation, Workspace
+from app.platform.runtime.capabilities import resolve_runtime_capabilities
 
 HitlCommitter = Callable[[AsyncSession, ToolInvocation, datetime], Awaitable[dict[str, Any]]]
 WorkspacePackResolver = Callable[[int, str], PackContract | None]
@@ -27,6 +28,14 @@ _HITL_COMMITTERS: dict[str, HitlCommitter] = {}
 _WORKSPACE_PACK_RESOLVER: WorkspacePackResolver | None = None
 
 _GENERIC_PROPOSAL_TOOLS = frozenset({"propose_settings_patch", "propose_resource_change", "run_workflow"})
+_NON_ERR_FALSE_OK = frozenset({"pending_approval", "queued", "deferred", "degraded_no_llm"})
+_TRANSIENT_OFFLINE_CODES = frozenset({"DEVICE_OFFLINE", "DEVICE_REQUIRED"})
+_STATUS_FAILED = "FAILED"
+
+
+def _is_commit_failure(res: Any) -> bool:
+    st = str(res.get("status") or "").strip().lower() if isinstance(res, Mapping) else ""
+    return isinstance(res, Mapping) and (st == "error" or (res.get("ok") is False and st not in _NON_ERR_FALSE_OK))
 
 
 def register_hitl_committer(tool_name: str, committer: HitlCommitter) -> None:
@@ -181,6 +190,9 @@ async def _commit_generic_invocation(
         auth_method=principal.auth_method,
         channel=principal.channel,
         is_demo=principal.is_demo,
+        paired_devices=runtime.paired_devices,
+        online_devices=runtime.online_devices,
+        device_capabilities=runtime.device_capabilities,
         session_write_mode=runtime.session_write_mode,
         spend_fuse_tripped=runtime.spend_fuse_tripped,
         pack_id=pack.id if pack else None,
@@ -252,8 +264,9 @@ async def _commit_generic_invocation(
             raise HTTPException(status_code=422, detail=str(exc)) from exc
         effects = _collect_effects(res, getattr(op_spec, "client_effect", None))
         audit_id: int | None = None
-        can_undo = op_spec.undo is not None and not (isinstance(res, Mapping) and res.get("undo_supported") is False)
-        if op_spec.undo is not None and not (isinstance(res, Mapping) and res.get("status") == "error"):
+        res_not_ok = _is_commit_failure(res) or (isinstance(res, Mapping) and res.get("ok") is False)
+        can_undo = op_spec.undo is not None and not res_not_ok and not (isinstance(res, Mapping) and res.get("undo_supported") is False)
+        if op_spec.undo is not None and not res_not_ok:
             before_snap = dict(res.get("before") or {}) if isinstance(res, Mapping) else {}
             after_snap = dict(res.get("after") or {}) if isinstance(res, Mapping) else {}
             target_ref = str(res.get("target_ref") or f"{res_kind.kind}:{op_spec.name}") if isinstance(res, Mapping) else res_kind.kind
@@ -306,7 +319,8 @@ async def _commit_generic_invocation(
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     effects = _collect_effects(res, getattr(op_spec, "client_effect", None))
     audit_id: int | None = None
-    if op_spec.undo is not None and not (isinstance(res, Mapping) and res.get("status") == "error"):
+    res_not_ok = _is_commit_failure(res) or (isinstance(res, Mapping) and res.get("ok") is False)
+    if op_spec.undo is not None and not res_not_ok:
         before_snap = dict(res.get("before") or {}) if isinstance(res, Mapping) else {}
         after_snap = dict(res.get("after") or {}) if isinstance(res, Mapping) else {}
         audit = await write_config_audit_log(
@@ -401,6 +415,8 @@ async def approve_tool_invocation(
         return {**serialize_invocation(inv), "already_executed": True}
     if inv.status == ToolInvocation.STATUS_REJECTED:
         raise HTTPException(status_code=409, detail="Proposal has already been rejected.")
+    if inv.status == _STATUS_FAILED:
+        raise HTTPException(status_code=409, detail="Proposal execution previously failed.")
     if expected_revision is not None and inv.revision != expected_revision:
         raise HTTPException(status_code=409, detail="Proposal revision conflict; refresh and retry.")
 
@@ -428,13 +444,17 @@ async def approve_tool_invocation(
         auth_method=auth_method,
         account_tier=account_tier,
     )
-    runtime = RuntimeCapabilities(
+    live_rt = await resolve_runtime_capabilities(
+        session, workspace_id=workspace_id, account_id=account_id, is_demo=principal.is_demo,
         session_write_mode="readonly" if effective_write_mode == "readonly" else "normal",
-        spend_fuse_tripped=bool(spend_fuse_tripped),
-        settings_values={
-            "memory.edit_approval": mem_approval,
-            "session.write_mode": "readonly" if effective_write_mode == "readonly" else "normal",
-        },
+    )
+    runtime = RuntimeCapabilities(
+        paired_devices=live_rt.paired_devices, online_devices=live_rt.online_devices,
+        device_capabilities=live_rt.device_capabilities,
+        session_write_mode="readonly" if effective_write_mode == "readonly" else "normal",
+        spend_fuse_tripped=bool(spend_fuse_tripped or live_rt.spend_fuse_tripped),
+        web_search_enabled=live_rt.web_search_enabled,
+        settings_values={"memory.edit_approval": mem_approval, "session.write_mode": "readonly" if effective_write_mode == "readonly" else "normal"},
     )
     reg = resolve_harness_registry()
     packs_reg = getattr(reg, "packs", None)
@@ -443,43 +463,48 @@ async def approve_tool_invocation(
     if pack is None and effective_pack_id and _WORKSPACE_PACK_RESOLVER is not None:
         pack = _WORKSPACE_PACK_RESOLVER(workspace_id, str(effective_pack_id))
 
-    if inv.tool_name in _GENERIC_PROPOSAL_TOOLS:
-        committed_result = await _commit_generic_invocation(
-            session, inv, principal=principal, runtime=runtime, pack=pack, confirm_text=confirm_text
-        )
-    else:
-        if is_demo:
-            raise HTTPException(status_code=403, detail={"code": "DEMO_READ_ONLY", "message": "Demo mode is read-only."})
-        if runtime.session_write_mode == "readonly":
-            raise HTTPException(status_code=403, detail={"code": "SESSION_READONLY", "message": "Session is read-only."})
-        if summary.get("required_role") == "owner" and not effective_owner:
-            raise HTTPException(status_code=403, detail="该配置变更仅限系统管理员（Owner）批准执行。")
-        confirm_phrase = str(summary.get("confirm_phrase") or "").strip()
-        if confirm_phrase and (confirm_text or "").strip() != confirm_phrase:
-            raise HTTPException(status_code=422, detail=f"高危操作需精确输入确认口令「{confirm_phrase}」后才可执行。")
-        committer = _HITL_COMMITTERS.get(inv.tool_name)
-        if committer is None:
-            raise HTTPException(status_code=400, detail=f"Unsupported proposal tool: {inv.tool_name}")
-        committed_result = await committer(session, inv, datetime.now(timezone.utc))
-
+    sp = await session.begin_nested()
+    try:
+        if inv.tool_name in _GENERIC_PROPOSAL_TOOLS:
+            committed_result = await _commit_generic_invocation(session, inv, principal=principal, runtime=runtime, pack=pack, confirm_text=confirm_text)
+        else:
+            if is_demo:
+                raise HTTPException(status_code=403, detail={"code": "DEMO_READ_ONLY", "message": "Demo mode is read-only."})
+            if runtime.session_write_mode == "readonly":
+                raise HTTPException(status_code=403, detail={"code": "SESSION_READONLY", "message": "Session is read-only."})
+            if summary.get("required_role") == "owner" and not effective_owner:
+                raise HTTPException(status_code=403, detail="该配置变更仅限系统管理员（Owner）批准执行。")
+            confirm_phrase = str(summary.get("confirm_phrase") or "").strip()
+            if confirm_phrase and (confirm_text or "").strip() != confirm_phrase:
+                raise HTTPException(status_code=422, detail=f"高危操作需精确输入确认口令「{confirm_phrase}」后才可执行。")
+            committer = _HITL_COMMITTERS.get(inv.tool_name)
+            if committer is None:
+                raise HTTPException(status_code=400, detail=f"Unsupported proposal tool: {inv.tool_name}")
+            committed_result = await committer(session, inv, datetime.now(timezone.utc))
+    except BaseException:
+        if sp.is_active:
+            await sp.rollback()
+        raise
     now = datetime.now(timezone.utc)
+    failed = _is_commit_failure(committed_result)
+    if sp.is_active:
+        await (sp.rollback() if failed else sp.commit())
+    err_code = str(committed_result.get("error_code") or "").strip() if isinstance(committed_result, Mapping) else ""
+    next_status = (ToolInvocation.STATUS_PENDING if err_code in _TRANSIENT_OFFLINE_CODES else _STATUS_FAILED) if failed else ToolInvocation.STATUS_EXECUTED
     if await session.scalar(select(Workspace.id).where(Workspace.id == workspace_id)) is None:
         snap = serialize_invocation(inv)
-        snap.update(
-            status=ToolInvocation.STATUS_EXECUTED,
-            result=committed_result,
-            result_json=committed_result,
-            approved_at=now.isoformat(),
-            executed_at=now.isoformat(),
-            revision=(inv.revision or 1) + 1,
-        )
+        snap.update(status=next_status, result=committed_result, result_json=committed_result,
+                    approved_at=None if next_status == ToolInvocation.STATUS_PENDING else now.isoformat(),
+                    executed_at=now.isoformat() if next_status == ToolInvocation.STATUS_EXECUTED else None,
+                    revision=(inv.revision or 1) + 1)
         session.expunge(inv)
         await session.commit()
         return {**snap, "already_executed": False}
-    inv.status = ToolInvocation.STATUS_EXECUTED
-    inv.result_json = committed_result
-    inv.approved_at = now
-    inv.executed_at = now
+    inv.status, inv.result_json = next_status, committed_result
+    if next_status != ToolInvocation.STATUS_PENDING:
+        inv.approved_at = now
+    if next_status == ToolInvocation.STATUS_EXECUTED:
+        inv.executed_at = now
     inv.revision = (inv.revision or 1) + 1
     await session.commit()
     await session.refresh(inv)
@@ -510,8 +535,8 @@ async def reject_tool_invocation(
     if inv.status == ToolInvocation.STATUS_REJECTED:
         return {**serialize_invocation(inv), "already_rejected": True}
 
-    if inv.status == ToolInvocation.STATUS_EXECUTED:
-        raise HTTPException(409, "Executed tool proposal cannot be rejected")
+    if inv.status in (ToolInvocation.STATUS_EXECUTED, _STATUS_FAILED):
+        raise HTTPException(409, "Completed or failed tool proposal cannot be rejected")
 
     if expected_revision is not None and inv.revision != expected_revision:
         raise HTTPException(409, f"Revision conflict: expected {expected_revision}, got {inv.revision}")

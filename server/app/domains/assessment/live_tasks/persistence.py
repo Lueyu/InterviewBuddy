@@ -52,7 +52,14 @@ from app.platform.security.outbound import OutboundPolicyError
 from app.ai.llm.billing import BillingScope, BudgetPolicyError
 from app.ai.llm.structured_output import _is_endpoint_schema_unsupported, _mark_endpoint_schema_unsupported, compile_strict_response_format, extract_json_text
 
-from app.domains.assessment.live_tasks.state import _checkpoint, _mark_stage, _utc_now
+from app.domains.assessment.live_tasks.state import (
+    MAX_THINKING_ENTRIES,
+    _checkpoint,
+    _mark_stage,
+    _publish,
+    _utc_now,
+    serialize_background_task,
+)
 
 async def finalize_or_fail_live_exam_run(
     *,
@@ -259,9 +266,13 @@ async def finalize_or_fail_live_exam_run(
 
     from app.domains.assessment import exam_hooks
 
+    finalized_snap: dict[str, Any] | None = None
     async with app_db.SessionLocal() as db:
-        # Lock the task row and re-verify cancellation status inside the persist transaction
-        # so a concurrent cancel_live_exam_task can never race and leave an orphan Exam.
+        # Lock Workspace then BackgroundTask inside the persist transaction so a concurrent
+        # cancel_live_exam_task can never race between Exam commit and BackgroundTask completion.
+        ws_row = await db.scalar(select(Workspace).where(Workspace.id == workspace_id).with_for_update())
+        if ws_row is None:
+            raise RuntimeError("workspace_missing")
         task_row = await db.scalar(
             select(BackgroundTask)
             .where(BackgroundTask.id == task_id, BackgroundTask.workspace_id == workspace_id)
@@ -269,34 +280,46 @@ async def finalize_or_fail_live_exam_run(
         )
         if task_row is None or task_row.status == BackgroundTask.STATUS_CANCELLED:
             return
-        ws_row = await db.get(Workspace, workspace_id)
-        if ws_row is None:
-            raise RuntimeError("workspace_missing")
         if bank_filled_questions:
             topic = interview_cfg.topic.strip()
             task_row.title = (origin_name + (f" · {topic}" if topic else ""))[:200]
-        exam_detail = await exam_hooks.issue_live_exam(
-            db=db,
-            ws_row=ws_row,
-            kind=Exam.KIND_BANK,
-            question_count=target_total,
-            duration_minutes=int(config_payload.get("duration_minutes") or 20),
-            idempotency_key=config_payload.get("idempotency_key"),
-            interview_agent=interview_cfg,
-            preselected_live_questions=final_questions,
-        )
-        exam_id = int(exam_detail["id"])
 
-    persist_ms = int((time.monotonic() - t_persist) * 1000)
-    stages = _mark_stage(stages, "persisting", "done", detail="", duration_ms=persist_ms)
-    append_log(
-        "done",
-        (
-            "Paper ready. The timer has started."
-            if english
-            else "试卷已就绪，已开始计时。"
-        ),
-    )
+        def _finalize_task_in_tx(created_exam_id: int) -> None:
+            nonlocal finalized_snap, stages
+            persist_ms = int((time.monotonic() - t_persist) * 1000)
+            stages = _mark_stage(stages, "persisting", "done", detail="", duration_ms=persist_ms)
+            append_log("done", "Paper ready. The timer has started." if english else "试卷已就绪，已开始计时。")
+            now_ts = _utc_now()
+            task_row.status = BackgroundTask.STATUS_COMPLETED
+            task_row.stage = "completed"
+            task_row.progress_pct = 100
+            task_row.completed_count = target_total
+            task_row.result_exam_id = int(created_exam_id)
+            task_row.stages_json = stages
+            task_row.thinking_log = thinking_log[-MAX_THINKING_ENTRIES:]
+            task_row.finished_at = now_ts
+            task_row.updated_at = now_ts
+            finalized_snap = serialize_background_task(task_row)
+
+        db.info["_atomic_live_task_finalize"] = _finalize_task_in_tx
+        try:
+            exam_detail = await exam_hooks.issue_live_exam(
+                db=db,
+                ws_row=ws_row,
+                kind=Exam.KIND_BANK,
+                question_count=target_total,
+                duration_minutes=int(config_payload.get("duration_minutes") or 20),
+                idempotency_key=config_payload.get("idempotency_key"),
+                interview_agent=interview_cfg,
+                preselected_live_questions=final_questions,
+            )
+            exam_id = int(exam_detail["id"])
+            if finalized_snap is None:
+                _finalize_task_in_tx(exam_id)
+                await db.commit()
+        finally:
+            db.info.pop("_atomic_live_task_finalize", None)
+
     diag_outcome = (
         SystemDiagnostic.OUTCOME_BANK_FALLBACK_PASS
         if bank_filled_questions
@@ -326,18 +349,8 @@ async def finalize_or_fail_live_exam_run(
         summary=diag_summary,
         repro_payload=diag_repro,
     )
-    await _checkpoint(
-        task_id,
-        status=BackgroundTask.STATUS_COMPLETED,
-        stage="completed",
-        progress_pct=100,
-        completed_count=target_total,
-        result_exam_id=exam_id,
-        stages=stages,
-        thinking_log=thinking_log,
-        finished_at=_utc_now(),
-        event_type="completed",
-    )
+    if finalized_snap is not None:
+        _publish(task_id, "completed", finalized_snap)
     try:
         from app.ai.rsi.online_judge import enqueue_rsi_eval_job
 

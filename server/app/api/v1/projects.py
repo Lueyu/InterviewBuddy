@@ -15,6 +15,7 @@ from app.models.project import Project, ProjectFinding, ProjectScan
 from app.models.project_resume import ProjectResumeDraft
 from app.models.workspace import Workspace
 from app.domains.project.ephemeral_scanner import (
+    MAX_UPLOAD_BYTES,
     enrich_dossier_with_llm,
     extract_text_from_upload_bytes,
     scan_ephemeral_upload_bytes,
@@ -340,9 +341,22 @@ async def scan_ephemeral_upload(
     raw_extracted_text = ""
     file_kind = "text"
     try:
-        raw_bytes = await file.read()
-        raw_buf = bytearray(raw_bytes)
-        del raw_bytes
+        raw_buf = bytearray()
+        chunk_size = 64 * 1024
+        while True:
+            remaining = MAX_UPLOAD_BYTES - len(raw_buf)
+            chunk = await file.read(min(chunk_size, remaining + 1))
+            if not chunk:
+                break
+            if len(raw_buf) + len(chunk) > MAX_UPLOAD_BYTES:
+                raise HTTPException(
+                    status_code=413,
+                    detail={
+                        "code": "PAYLOAD_TOO_LARGE",
+                        "message": f"上传文件体积超过上限（最大 {max(1, MAX_UPLOAD_BYTES // (1024 * 1024))} MB）。",
+                    },
+                )
+            raw_buf.extend(chunk)
         raw_extracted_text, _tree, file_kind = extract_text_from_upload_bytes(
             file.filename or "upload.txt",
             bytes(raw_buf),

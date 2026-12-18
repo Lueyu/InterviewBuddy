@@ -248,26 +248,36 @@ async def edge_scan_status_wf(session: AsyncSession, ctx: Any, params: Any) -> d
         )
         if rpc.get("ok"):
             dev_res = rpc.get("result") if isinstance(rpc.get("result"), dict) else {}
-            if dev_res.get("status") in ("completed", "failed") and isinstance(dev_res.get("result"), dict):
-                if rec is None:
-                    store.register_job(
-                        resolved_job_id,
-                        workspace_id=ws_id,
-                        session_id=getattr(ctx, "session_id", None),
+            dev_status = str(dev_res.get("status") or "").strip().lower()
+            if dev_status in ("completed", "failed", "error"):
+                raw_inner = dev_res.get("result")
+                if dev_status in ("failed", "error") and not isinstance(raw_inner, dict):
+                    raw_inner = {
+                        "ok": False,
+                        "error_code": str(dev_res.get("error_code") or "DEEP_SCAN_FAILED"),
+                        "message": str(dev_res.get("message") or dev_res.get("detail") or "本机深度扫描失败。"),
+                    }
+                if isinstance(raw_inner, dict):
+                    if rec is None:
+                        store.register_job(
+                            resolved_job_id,
+                            workspace_id=ws_id,
+                            session_id=getattr(ctx, "session_id", None),
+                            device_id=int(rpc.get("device_id") or 0),
+                            repo_alias=str(dev_res.get("repo_alias") or args.repo or "local-repo"),
+                            mode=str(dev_res.get("mode") or "auto"),
+                        )
+                    done = await store.record_completion(
+                        session,
+                        job_id=resolved_job_id,
                         device_id=int(rpc.get("device_id") or 0),
-                        repo_alias=str(dev_res.get("repo_alias") or args.repo or "local-repo"),
-                        mode=str(dev_res.get("mode") or "auto"),
+                        workspace_id=ws_id,
+                        status="failed" if dev_status == "error" else dev_status,
+                        result=raw_inner,
                     )
-                done = await store.record_completion(
-                    session,
-                    job_id=resolved_job_id,
-                    device_id=int(rpc.get("device_id") or 0),
-                    status=str(dev_res.get("status")),
-                    result=dev_res["result"],
-                )
-                if done and done.get("status") == "completed":
-                    return {**done, "ok": True, "client_effects": [{"type": "refresh_context"}]}
-                return {**(done or {}), "ok": False, "status": "error"}
+                    if done and done.get("status") == "completed":
+                        return {**done, "ok": True, "client_effects": [{"type": "refresh_context"}]}
+                    return {**(done or {}), "ok": False, "status": "error"}
             return {
                 "ok": True,
                 "job_id": resolved_job_id,

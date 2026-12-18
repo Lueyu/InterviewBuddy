@@ -27,6 +27,7 @@ from app.ai.llm.billing import BillingScope, BudgetPolicyError
 from app.domains.study.teaching_strategy import teaching_prompt
 
 log = logging.getLogger(__name__)
+_ORIG_GET_LLM_CONFIG = get_llm_config
 NOTE_LEASE_SECONDS = 120
 NOTE_HEARTBEAT_SECONDS = 20
 _local_jobs: dict[asyncio.Task, tuple] = {}
@@ -65,8 +66,17 @@ class GenerationError(ValueError):
     pass
 
 
+async def _resolve_note_llm_config(billing_scope=None) -> dict:
+    if get_llm_config is not _ORIG_GET_LLM_CONFIG:
+        return await get_llm_config()
+    ws_id = getattr(billing_scope, "workspace_id", None)
+    if ws_id is not None:
+        return await AgentAdapter()._effective_for_workspace(ws_id)
+    return await get_llm_config()
+
+
 async def read_json(system, payload, schema, *, config=None, billing_scope=None, repair_shots: int = 0):
-    cfg = await get_llm_config() if config is None else config
+    cfg = await _resolve_note_llm_config(billing_scope) if config is None else config
     if not cfg.get("provider") or not cfg.get("api_key"):
         raise GenerationError(localized_message("errors.no_model_is_configured_for_this_study_tier_check"))
     adapter = AgentAdapter()
@@ -196,7 +206,7 @@ def render_note(output, snapshot):
 
 
 async def generate_note(snapshot, *, billing_scope=None):
-    cfg = await get_llm_config()
+    cfg = await _resolve_note_llm_config(billing_scope)
     cfg = {**cfg, "output_limit": 8000, "thinking": "disabled"}
     language = note_output_language(snapshot)
     output, model = await read_json(
@@ -364,7 +374,7 @@ async def generate_cards(body, *, billing_scope=None):
     prompt = (
         localized_message("note.cards") + "\n" + localized_message("language")
     )
-    cfg = await get_llm_config()
+    cfg = await _resolve_note_llm_config(billing_scope)
     cfg = {**cfg, "output_limit": 4000, "thinking": "disabled"}
     result, _model = await read_json(prompt, body, CardBatch, config=cfg, billing_scope=billing_scope)
     return result.cards

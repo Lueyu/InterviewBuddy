@@ -295,6 +295,7 @@ class EdgeDaemonWsClient:
         self._pending_approvals: dict[str, dict[str, Any]] = {}
         self._cloud_plugin_policies: dict[str, dict[str, Any]] = {}
         self._active_tasks: set[asyncio.Task[Any]] = set()
+        self._rpc_tasks: dict[str, asyncio.Task[Any]] = {}
         self._policy_watch_interval_s = max(0.1, float(policy_watch_interval_s))
         self._scan_jobs: dict[str, dict[str, Any]] = {}
 
@@ -318,6 +319,20 @@ class EdgeDaemonWsClient:
             with suppress(asyncio.CancelledError, Exception):
                 await self._drain_task
         self._drain_task = None
+        current_task = asyncio.current_task()
+        tasks_to_cancel: list[asyncio.Task[Any]] = []
+        seen_ids: set[int] = set()
+        for task in (*list(self._rpc_tasks.values()), *list(self._active_tasks)):
+            if task is not current_task and id(task) not in seen_ids:
+                seen_ids.add(id(task))
+                tasks_to_cancel.append(task)
+        self._rpc_tasks.clear()
+        self._active_tasks.clear()
+        for task in tasks_to_cancel:
+            if not task.done():
+                task.cancel()
+        if tasks_to_cancel:
+            await asyncio.gather(*tasks_to_cancel, return_exceptions=True)
         ws = self._ws
         if ws is not None:
             with suppress(Exception):
@@ -417,11 +432,21 @@ class EdgeDaemonWsClient:
                 self._drain_pending = False
 
                 def _poll_batch() -> int:
-                    worker = DeviceAgentWorker(
-                        ib_home=self.ib_home,
-                        server_url=self.server_url,
-                        device_token=self.device_token,
-                    )
+                    worker_kwargs: dict[str, Any] = {
+                        "ib_home": self.ib_home,
+                        "server_url": self.server_url,
+                        "device_token": self.device_token,
+                    }
+                    try:
+                        sig = inspect.signature(DeviceAgentWorker)
+                        if (
+                            "fail_fast_on_uninteractive_confirm" in sig.parameters
+                            or any(p.kind == inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values())
+                        ):
+                            worker_kwargs["fail_fast_on_uninteractive_confirm"] = True
+                    except (TypeError, ValueError):
+                        pass
+                    worker = DeviceAgentWorker(**worker_kwargs)
                     drained = 0
                     try:
                         for _ in range(batch_size):
@@ -513,6 +538,13 @@ class EdgeDaemonWsClient:
                     if fut is not None and not fut.done():
                         fut.set_result("disconnected")
                 self._pending_approvals.clear()
+                rpc_tasks = list(self._rpc_tasks.values())
+                self._rpc_tasks.clear()
+                for task in rpc_tasks:
+                    if not task.done():
+                        task.cancel()
+                if rpc_tasks:
+                    await asyncio.gather(*rpc_tasks, return_exceptions=True)
 
             if self._stop_event.is_set():
                 break
@@ -628,6 +660,7 @@ class EdgeDaemonWsClient:
 
             stop_waiter = asyncio.create_task(self._stop_event.wait())
             watch_task = asyncio.create_task(self._policy_watch_loop())
+            recv_task: asyncio.Task[Any] | None = None
             try:
                 while not self._stop_event.is_set():
                     recv_task = asyncio.create_task(ws.recv())
@@ -639,8 +672,10 @@ class EdgeDaemonWsClient:
                         recv_task.cancel()
                         with suppress(asyncio.CancelledError, Exception):
                             await recv_task
+                        recv_task = None
                         break
                     raw_msg = recv_task.result()
+                    recv_task = None
                     if isinstance(raw_msg, bytes):
                         raw_msg = raw_msg.decode("utf-8", errors="replace")
                     msg = json.loads(raw_msg)
@@ -648,6 +683,11 @@ class EdgeDaemonWsClient:
                         continue
                     await self._dispatch_incoming_frame(msg)
             finally:
+                if recv_task is not None:
+                    if not recv_task.done():
+                        recv_task.cancel()
+                    with suppress(asyncio.CancelledError, Exception):
+                        await recv_task
                 watch_task.cancel()
                 stop_waiter.cancel()
                 with suppress(asyncio.CancelledError, Exception):
@@ -850,12 +890,50 @@ class EdgeDaemonWsClient:
         method = str(frame.get("method") or "")
         params = frame.get("params") if isinstance(frame.get("params"), Mapping) else {}
         frame_epoch = frame.get("connection_epoch")
+        req_ws = self._ws
+        req_connect_seq = self._local_connect_seq
+        raw_epoch = (
+            frame_epoch
+            if (isinstance(frame_epoch, int) and not isinstance(frame_epoch, bool) and frame_epoch >= 1)
+            else self._connection_epoch
+        )
+        req_epoch: int | None = (
+            int(raw_epoch)
+            if (isinstance(raw_epoch, int) and not isinstance(raw_epoch, bool) and raw_epoch >= 1)
+            else None
+        )
+
+        async def _send_rpc_frame(payload: dict[str, Any]) -> bool:
+            if (req_ws is not None and self._ws is None) or self._local_connect_seq != req_connect_seq:
+                logger.debug(
+                    "Dropping stale-epoch/disconnected RPC frame type=%s request_id=%s (req_seq=%s cur_seq=%s)",
+                    payload.get("type"),
+                    request_id,
+                    req_connect_seq,
+                    self._local_connect_seq,
+                )
+                return False
+            out = dict(payload)
+            if req_epoch is not None and "connection_epoch" not in out:
+                out["connection_epoch"] = req_epoch
+            try:
+                await self._send_json(out)
+                return True
+            except Exception as send_exc:
+                logger.debug(
+                    "Outbound RPC frame send aborted (type=%s request_id=%s): %s",
+                    payload.get("type"),
+                    request_id,
+                    send_exc,
+                )
+                return False
+
         if (
             self._connection_epoch is not None
             and frame_epoch is not None
             and (isinstance(frame_epoch, bool) or frame_epoch != self._connection_epoch)
         ):
-            await self._send_json(
+            await _send_rpc_frame(
                 {
                     "type": "rpc_error",
                     "request_id": request_id,
@@ -867,14 +945,20 @@ class EdgeDaemonWsClient:
             return
         if method in REMOTE_LOCAL_ONLY_METHODS:
             error = _local_action_required()
-            await self._send_json({"type": "rpc_error", "request_id": request_id,
-                                   "error_code": error["error_code"], "message": error["message"]})
+            await _send_rpc_frame(
+                {
+                    "type": "rpc_error",
+                    "request_id": request_id,
+                    "error_code": error["error_code"],
+                    "message": error["message"],
+                }
+            )
             return
 
         try:
             if method == "llm_complete":
                 async def _emit_delta(delta: dict[str, Any]) -> None:
-                    await self._send_json({"type": "rpc_stream", "request_id": request_id, "delta": delta})
+                    await _send_rpc_frame({"type": "rpc_stream", "request_id": request_id, "delta": delta})
 
                 timeout_s = max(10.0, float(frame.get("timeout_ms") or 150_000) / 1000.0)
                 llm_res = await execute_local_llm_rpc(
@@ -884,7 +968,7 @@ class EdgeDaemonWsClient:
                     timeout=timeout_s,
                 )
                 if llm_res.get("_rpc_error"):
-                    await self._send_json(
+                    await _send_rpc_frame(
                         {
                             "type": "rpc_error",
                             "request_id": request_id,
@@ -893,12 +977,12 @@ class EdgeDaemonWsClient:
                         }
                     )
                 else:
-                    await self._send_json({"type": "rpc_result", "request_id": request_id, "result": llm_res})
+                    await _send_rpc_frame({"type": "rpc_result", "request_id": request_id, "result": llm_res})
                 return
 
             arg_chk = scan_arguments_for_blocked_paths(params, home_dir=self.home_dir)
             if not arg_chk.allowed:
-                await self._send_json(
+                await _send_rpc_frame(
                     {
                         "type": "rpc_error",
                         "request_id": request_id,
@@ -949,7 +1033,7 @@ class EdgeDaemonWsClient:
             elif method == "run_local_command":
                 result = await self._rpc_run_local_command(request_id, params)
             else:
-                await self._send_json(
+                await _send_rpc_frame(
                     {
                         "type": "rpc_error",
                         "request_id": request_id,
@@ -960,7 +1044,7 @@ class EdgeDaemonWsClient:
                 return
 
             if result.get("_rpc_error"):
-                await self._send_json(
+                await _send_rpc_frame(
                     {
                         "type": "rpc_error",
                         "request_id": request_id,
@@ -970,16 +1054,15 @@ class EdgeDaemonWsClient:
                 )
                 return
 
-            res_frame: dict[str, Any] = {
-                "type": "rpc_result",
-                "request_id": request_id,
-                "result": scrub_outbound_payload(result),
-            }
-            if self._connection_epoch is not None:
-                res_frame["connection_epoch"] = self._connection_epoch
-            await self._send_json(res_frame)
+            await _send_rpc_frame(
+                {
+                    "type": "rpc_result",
+                    "request_id": request_id,
+                    "result": scrub_outbound_payload(result),
+                }
+            )
         except PrivacyBlocklistError as exc:
-            await self._send_json(
+            await _send_rpc_frame(
                 {
                     "type": "rpc_error",
                     "request_id": request_id,
@@ -988,7 +1071,7 @@ class EdgeDaemonWsClient:
                 }
             )
         except LocalPluginError as exc:
-            await self._send_json(
+            await _send_rpc_frame(
                 {
                     "type": "rpc_error",
                     "request_id": request_id,
@@ -997,7 +1080,7 @@ class EdgeDaemonWsClient:
                 }
             )
         except Exception as exc:
-            await self._send_json(
+            await _send_rpc_frame(
                 {
                     "type": "rpc_error",
                     "request_id": request_id,

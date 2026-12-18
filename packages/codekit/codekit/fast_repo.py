@@ -112,9 +112,13 @@ _EXT_LANG_MAP = {
 }
 
 
-def _subproc_kwargs(*, timeout: float = DEFAULT_TOOL_TIMEOUT_S) -> dict[str, Any]:
+def _subproc_kwargs(*, timeout: float = DEFAULT_TOOL_TIMEOUT_S, repo_root: Path | None = None) -> dict[str, Any]:
     env = os.environ.copy()
     env["GIT_TERMINAL_PROMPT"] = "0"
+    if repo_root is not None:
+        ceiling = str(repo_root.resolve().parent)
+        existing = env.get("GIT_CEILING_DIRECTORIES", "").strip()
+        env["GIT_CEILING_DIRECTORIES"] = f"{ceiling}{os.pathsep}{existing}" if existing else ceiling
     kwargs: dict[str, Any] = {
         "capture_output": True,
         "timeout": max(1.0, float(timeout)),
@@ -127,7 +131,8 @@ def _subproc_kwargs(*, timeout: float = DEFAULT_TOOL_TIMEOUT_S) -> dict[str, Any
 
 
 def _is_git_repo(root: Path) -> bool:
-    return (root / ".git").exists()
+    git_entry = root / ".git"
+    return (git_entry / "HEAD").is_file() or git_entry.is_file()
 
 
 def _validate_path_prefix(path_prefix: str) -> str | None:
@@ -211,7 +216,7 @@ def list_repo_safe_files(
         if clean_prefix:
             cmd.extend(["--", clean_prefix])
         try:
-            proc = subprocess.run(cmd, **_subproc_kwargs(timeout=timeout))
+            proc = subprocess.run(cmd, **_subproc_kwargs(timeout=timeout, repo_root=resolved_root))
             if proc.returncode == 0:
                 entries: list[tuple[str, Path, int]] = []
                 seen: set[str] = set()
@@ -320,7 +325,7 @@ def git_hotspot_files(root: Path | str, *, commits: int = 40, limit: int = 25, t
     try:
         proc = subprocess.run(
             ["git", "-C", str(resolved_root), "log", f"-n{max(1, min(commits, 100))}", "--name-only", "--pretty=format:"],
-            **_subproc_kwargs(timeout=timeout),
+            **_subproc_kwargs(timeout=timeout, repo_root=resolved_root),
         )
         if proc.returncode != 0:
             return []
@@ -509,7 +514,7 @@ def fast_grep_repo(
         if clean_prefix:
             cmd.extend(["--", clean_prefix])
         try:
-            proc = subprocess.run(cmd, **_subproc_kwargs(timeout=timeout))
+            proc = subprocess.run(cmd, **_subproc_kwargs(timeout=timeout, repo_root=resolved_root))
             if proc.returncode in (0, 1):
                 matches = _parse_grep_lines(
                     proc.stdout or b"",
