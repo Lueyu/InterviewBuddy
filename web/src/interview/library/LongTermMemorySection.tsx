@@ -1,4 +1,5 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { ConfirmDialog } from "../kit/MotionFeedback";
 import { api } from "../../api/client";
 import { canInspectPromptDiagnostics, useWorkspaceSession } from "../../components/WorkspaceLogin";
@@ -7,7 +8,6 @@ import {
   ButtonLink,
   dateText,
   matches,
-  PageTitle,
   QueryState,
   reveal,
   Search,
@@ -168,8 +168,29 @@ function tooShort(text: string) {
   return Array.from(text.trim()).length < 4;
 }
 
-export default function LongTermMemorySection() {
+export type MemoryHubTab = "memories" | "dreaming";
+
+export default function LongTermMemorySection({
+  initialTab = "memories",
+}: { initialTab?: MemoryHubTab } = {}) {
   const canInspectPrompt = canInspectPromptDiagnostics(useWorkspaceSession());
+  const [searchParams, setSearchParams] = useSearchParams();
+  const urlTab = searchParams.get("tab");
+  const resolvedTab: MemoryHubTab = urlTab === "dreaming" ? "dreaming" : initialTab;
+  const [activeTab, setActiveTab] = useState<MemoryHubTab>(resolvedTab);
+
+  useEffect(() => {
+    setActiveTab(resolvedTab);
+  }, [resolvedTab]);
+
+  function selectMemoryTab(next: MemoryHubTab) {
+    setActiveTab(next);
+    const updated = new URLSearchParams(searchParams);
+    if (next === "memories") updated.delete("tab");
+    else updated.set("tab", next);
+    setSearchParams(updated, { replace: true });
+  }
+
   const resource = useRead<MemoryListPayload>("/memory");
   const action = useAction();
 
@@ -316,22 +337,63 @@ export default function LongTermMemorySection() {
           setDeleting(null);
         }}
       />
-      <PageTitle
-        title="长期记忆"
-      >
-        <button
-          type="button"
-          className="ial-button ial-primary"
-          data-testid="ltm-add-toggle"
-          onClick={() => {
-            setShowCreate((open) => !open);
-            setNotice("");
-          }}
-        >
-          + 新增记忆
-        </button>
-      </PageTitle>
+      <div className="cp-subhub-head" data-testid="memory-hub-header">
+        <div className="cp-subhub-head-left">
+          <h1>记忆</h1>
+          <div className="cp-materials-tabs" role="tablist" aria-label="记忆子视图切换">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === "memories"}
+              data-testid="memory-tab-list"
+              className={`cp-segment-tab${activeTab === "memories" ? " is-active" : ""}`}
+              onClick={() => selectMemoryTab("memories")}
+            >
+              <span>长期记忆</span>
+              <small className="cp-tabular">{durableItems.length}</small>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === "dreaming"}
+              data-testid="memory-tab-dreaming"
+              className={`cp-segment-tab${activeTab === "dreaming" ? " is-active" : ""}`}
+              onClick={() => selectMemoryTab("dreaming")}
+            >
+              <span>夜间整理 · Dreaming</span>
+            </button>
+          </div>
+        </div>
+        <div className="cp-subhub-head-right">
+          {activeTab === "dreaming" ? (
+            <ButtonLink to="/settings">整理设置</ButtonLink>
+          ) : (
+            <button
+              type="button"
+              className="ial-button ial-primary"
+              data-testid="ltm-add-toggle"
+              onClick={() => {
+                setShowCreate((open) => !open);
+                setNotice("");
+              }}
+            >
+              + 新增记忆
+            </button>
+          )}
+        </div>
+      </div>
 
+      {activeTab === "dreaming" ? (
+        <div className="cp-dreaming-pane" data-testid="memory-dreaming-pane">
+          <DreamReportCard
+            onMutated={() => {
+              setNotice("");
+              resource.reload();
+            }}
+          />
+        </div>
+      ) : (
+      <>
       <div className="cp-ltm-banner-meta">
         <span className="cp-ltm-budget-pill" role="note">
           {coreBudget
@@ -364,11 +426,6 @@ export default function LongTermMemorySection() {
           </details>
         )}
       </div>
-
-      <DreamReportCard onMutated={() => {
-        setNotice("");
-        resource.reload();
-      }} />
 
       <section className="ial-panel">
         <div className="cp-ltm-filter-row">
@@ -599,6 +656,8 @@ export default function LongTermMemorySection() {
           </ul>
         )}
       </section>
+      </>
+      )}
     </>
   );
 }

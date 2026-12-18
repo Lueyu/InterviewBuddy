@@ -16,6 +16,7 @@ interface LibrarySummaryCounts {
   core_memory: number;
   projects: number;
   questions: number;
+  wrong_questions?: number;
   admitted_notes: number;
   interview_sets: number;
   notes: number;
@@ -23,6 +24,7 @@ interface LibrarySummaryCounts {
   podcasts_previewable: number;
   materials: number;
   history: number;
+  dream_pending?: number;
 }
 
 export interface LibrarySummarySourceItem {
@@ -35,6 +37,8 @@ export interface LibrarySummarySourceItem {
 
 export interface LibrarySummaryResponse {
   counts: LibrarySummaryCounts;
+  latest_memory_preview?: string | null;
+  dream_last_date?: string | null;
   recent_note_titles: string[];
   sources?: LibrarySummarySourceItem[];
   audio_capabilities: {

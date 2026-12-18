@@ -8,6 +8,7 @@ import {
   type PackUiCapabilities,
 } from "../../api/auth";
 import { useLocale } from "../../i18n";
+import KnowledgeScopeSummaryBar from "../library/KnowledgeScopeSummaryBar";
 import type { ModelOption } from "./model";
 import type { ContextAttachment } from "./model";
 import { api } from "../../api/client";
@@ -341,6 +342,8 @@ export function AddContextPopover({
             </button>
           </div>
         </div>
+
+        <KnowledgeScopeSummaryBar variant="popover" onNavigate={onClose} />
 
         <p className="cp-ctx-nl-hint" data-testid="add-context-nl-hint">
           {effectiveRepoScan

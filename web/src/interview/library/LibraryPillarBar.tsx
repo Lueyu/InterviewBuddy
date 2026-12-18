@@ -1,0 +1,59 @@
+import { Link } from "react-router-dom";
+import { useLocale } from "../../i18n";
+import { prefetchRoute } from "../../query/prefetch";
+import { Icon } from "./ui";
+
+export type LibraryPillarId = "materials" | "questions" | "memory" | "podcasts";
+
+const PILLARS: ReadonlyArray<{
+  id: LibraryPillarId;
+  to: string;
+  labelZh: string;
+  labelEn: string;
+}> = [
+  { id: "materials", to: "/library/materials?tab=docs", labelZh: "资料库", labelEn: "Materials" },
+  { id: "questions", to: "/library/questions", labelZh: "题库", labelEn: "Questions" },
+  { id: "memory", to: "/library/memory", labelZh: "记忆", labelEn: "Memory" },
+  { id: "podcasts", to: "/library/podcasts", labelZh: "播客", labelEn: "Podcasts" },
+];
+
+export function resolveActivePillar(section?: string): LibraryPillarId {
+  if (section === "projects" || section === "materials") return "materials";
+  if (section === "questions" || section === "notes" || section === "history") return "questions";
+  if (section === "memory") return "memory";
+  if (section === "podcasts") return "podcasts";
+  return "materials";
+}
+
+export default function LibraryPillarBar({ activePillar }: { activePillar: LibraryPillarId }) {
+  const english = useLocale() === "en";
+  return (
+    <div className="cp-lib-pillar-bar" data-testid="library-pillar-bar">
+      <Link className="ial-back cp-lib-pillar-back" to="/library">
+        <Icon name="chevron" />
+        <span>{english ? "Back to Library" : "返回题库与资料"}</span>
+      </Link>
+      <nav
+        className="cp-lib-pillar-switcher"
+        aria-label={english ? "Library pillar switcher" : "资料库大类快捷切换"}
+      >
+        {PILLARS.map((pillar) => {
+          const active = pillar.id === activePillar;
+          return (
+            <Link
+              key={pillar.id}
+              to={pillar.to}
+              aria-current={active ? "page" : undefined}
+              data-testid={`library-pillar-switch-${pillar.id}`}
+              className={`cp-lib-pillar-pill${active ? " is-active" : ""}`}
+              onMouseEnter={() => prefetchRoute(pillar.to)}
+              onFocus={() => prefetchRoute(pillar.to)}
+            >
+              {english ? pillar.labelEn : pillar.labelZh}
+            </Link>
+          );
+        })}
+      </nav>
+    </div>
+  );
+}

@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
+import { UploadCloud } from 'lucide-react';
 import {
   knowledgeApi,
+  notifyKnowledgeScopeChanged,
   type KnowledgeDocumentDetail,
   type KnowledgeDocumentItem,
 } from '../../api/knowledge';
@@ -55,6 +57,7 @@ export default function KnowledgeBaseWorkspace() {
   const [readError, setReadError] = useState('');
   const [listError, setListError] = useState('');
   const listVersion = useRef(0);
+  const lastReadyCountRef = useRef<number | null>(null);
   const currentQuery = useRef(query);
   const [detail, setDetail] = useState<KnowledgeDocumentDetail | null>(null);
   const readerRef = useRef<HTMLDivElement | null>(null);
@@ -70,6 +73,11 @@ export default function KnowledgeBaseWorkspace() {
       const res = await knowledgeApi.listDocuments({ q: query });
       if (version !== listVersion.current) return;
       setDocs(res.items);
+      const readyCount = res.items.filter((d) => d.status === 'READY').length;
+      if (lastReadyCountRef.current !== null && lastReadyCountRef.current !== readyCount) {
+        notifyKnowledgeScopeChanged();
+      }
+      lastReadyCountRef.current = readyCount;
       setListError('');
     } catch (e) {
       if (version === listVersion.current) setListError(e instanceof Error ? e.message : String(e));
@@ -129,6 +137,7 @@ export default function KnowledgeBaseWorkspace() {
         throw new Error('未收到文档导入回执，请刷新后核对。');
       }
       await loadList();
+      notifyKnowledgeScopeChanged();
     } catch (e) {
       setErr(e instanceof Error ? e.message : String(e));
     } finally {
@@ -150,6 +159,7 @@ export default function KnowledgeBaseWorkspace() {
         if (result?.id !== doc.id) throw new Error('未确认重试结果，请刷新后核对。');
       }
       await loadList();
+      notifyKnowledgeScopeChanged();
     } catch (e) {
       setErr(e instanceof Error ? e.message : String(e));
     } finally {
@@ -239,6 +249,9 @@ export default function KnowledgeBaseWorkspace() {
           accept=".pdf,.pptx,.docx,.xlsx,.xls,.csv,.tsv,.md,.markdown,.txt,.html,.htm,.epub,.ipynb,.py,.ts,.tsx,.js,.go,.java,.rs,.sql,.json,.yaml,.yml,.png,.jpg,.jpeg,.webp,.zip"
           onChange={(e) => void handleFiles(e.target.files)}
         />
+        <span className="cp-kb-dropzone-icon" aria-hidden="true">
+          <UploadCloud size={18} />
+        </span>
         <p className="cp-kb-dropzone-title">
           {uploading ? '正在上传并准备解析…' : '拖拽文件到此处，或点击选择资料导入（单文件最高 50 MB）'}
         </p>
