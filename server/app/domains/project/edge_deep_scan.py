@@ -395,6 +395,35 @@ class EdgeDeepScanJobStore:
             return None
         return {k: v for k, v in rec.items() if not k.startswith("_")}
 
+    def find_latest_job_for_context(
+        self,
+        workspace_id: int,
+        *,
+        session_id: int | None = None,
+        repo: str | None = None,
+    ) -> dict[str, Any] | None:
+        """Locate the most relevant scan job in `workspace_id` when the caller omits `job_id`."""
+        raw_repo = str(repo or "").strip()
+        needle = raw_repo.replace("\\", "/").rstrip("/").split("/")[-1].strip().lower()
+        if raw_repo and not needle:
+            return None
+        candidates: list[tuple[int, int, str, dict[str, Any]]] = []
+        for rec in self._jobs.values():
+            if rec.get("workspace_id") != workspace_id:
+                continue
+            alias = str(rec.get("repo_alias") or "").replace("\\", "/").rstrip("/").split("/")[-1].strip().lower()
+            if needle and alias != needle:
+                continue
+            is_running = 1 if rec.get("status") == "running" else 0
+            same_sess = 1 if (session_id is not None and rec.get("session_id") == session_id) else 0
+            ts = str(rec.get("updated_at") or rec.get("started_at") or "")
+            candidates.append((is_running, same_sess, ts, rec))
+        if not candidates:
+            return None
+        candidates.sort(key=lambda item: (item[0], item[1], item[2]), reverse=True)
+        best = candidates[0][3]
+        return {k: v for k, v in best.items() if not k.startswith("_")}
+
     def record_progress(self, job_id: str, device_id: int, progress: Mapping[str, Any]) -> None:
         rec = self._jobs.get(job_id)
         if rec is None or rec.get("device_id") not in (None, device_id):

@@ -79,30 +79,30 @@ async def test_extract_tool_target_and_workflow_param_validation_fields(tool_rel
         res = await run_workflow_tool(
             session,
             ctx,
-            RunWorkflowArgs(workflow="edge_code", action="scan_status", params={"repo": "agent-interview"}),
+            RunWorkflowArgs(workflow="edge_code", action="query_evidence", params={"repo": "agent-interview"}),
         )
     assert res["ok"] is False
     assert res["error_code"] == "INVALID_WORKFLOW_PARAMS"
     assert res["workflow"] == "edge_code"
-    assert res["action"] == "scan_status"
-    assert res["validation_fields"] == ["job_id"]
-    assert extract_validation_fields(res) == ["job_id"]
+    assert res["action"] == "query_evidence"
+    assert res["validation_fields"] == ["question"]
+    assert extract_validation_fields(res) == ["question"]
 
     # End-to-end through execute_single_agent_tool -> ReActStepRecord
     _wire, step, _prop = await execute_single_agent_tool(
         factory,
         ctx,
-        tc_id="tc_441_scan_status",
+        tc_id="tc_441_query_evidence",
         tc_name="run_workflow",
-        tc_arguments={"workflow": "edge_code", "action": "scan_status", "params": {"repo": "agent-interview"}},
+        tc_arguments={"workflow": "edge_code", "action": "query_evidence", "params": {"repo": "agent-interview"}},
         round_no=2,
         registry={"run_workflow": RUN_WORKFLOW_SPEC},
         budget=DEFAULT_REACT_BUDGET,
     )
     assert step.status == "error"
     assert step.error_code == "INVALID_WORKFLOW_PARAMS"
-    assert step.tool_target == "run_workflow:edge_code.scan_status"
-    assert step.validation_fields == ["job_id"]
+    assert step.tool_target == "run_workflow:edge_code.query_evidence"
+    assert step.validation_fields == ["question"]
 
 
 @pytest.mark.asyncio
