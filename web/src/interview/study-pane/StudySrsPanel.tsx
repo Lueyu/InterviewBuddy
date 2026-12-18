@@ -30,7 +30,8 @@ interface StudySrsPanelProps {
   onSelectCardLesson?: (noteId: number) => void;
 }
 
-const STAGE_LABELS = ["1d", "3d", "7d", "14d", "熟"];
+const STAGE_LABELS_ZH = ["1d", "3d", "7d", "14d", "熟"];
+const STAGE_LABELS_EN = ["1d", "3d", "7d", "14d", "Max"];
 
 function formatDelayLabel(
   rating: "again" | "hard" | "good",
@@ -315,8 +316,8 @@ export function StudySrsPanel({
                       `A gate is currently active for "${masteryGate?.note_title}". Starting here switches to this lesson.`,
                     )
                   : copy(
-                      "AI 按「核心机制 → 方案权衡代价 → 量化口径边界」连追 3 问；支持语音口述，缺任一维度或偷看讲义封顶 60 分。",
-                      "AI probes Mechanism -> Tradeoffs & Cost -> Verified Metrics across 3 rounds (text or voice). Missing any dimension caps score at 60.",
+                      "AI 按当前职业包通关标尺连追 3 问；支持语音口述，缺任一必填维度或偷看讲义封顶 60 分。",
+                      "AI probes 3 rounds against your active career pack's required rubric (text or voice). Missing any dimension or peeking caps score at 60.",
                     )}
               </p>
             </div>
@@ -414,7 +415,7 @@ export function StudySrsPanel({
                       className="cp-study-stage-ladder"
                       aria-label={copy(`当前艾宾浩斯第 ${stage} 阶`, `Ebbinghaus stage ${stage}`)}
                     >
-                      {STAGE_LABELS.map((lbl, idx) => {
+                      {(english ? STAGE_LABELS_EN : STAGE_LABELS_ZH).map((lbl, idx) => {
                         const stateCls =
                           idx < stage ? " is-reached" : idx === stage ? " is-current" : "";
                         return (

@@ -4,6 +4,7 @@ honest no-key degradation.
 """
 from __future__ import annotations
 
+import asyncio
 import json
 from datetime import timedelta
 from types import SimpleNamespace
@@ -11,7 +12,7 @@ from types import SimpleNamespace
 import httpx
 import pytest
 from fastapi import HTTPException
-from sqlalchemy import select
+from sqlalchemy import event, select
 
 from model_transport_fixtures import install_model_transport
 
@@ -438,3 +439,207 @@ async def test_mastery_gate_counterfactual_llm_sensitivity_antipeek_and_no_key_d
     await db_session.commit()
     assert wf_abort["status"] == "aborted"
     assert len(seen_payloads) == 3
+
+
+@pytest.mark.asyncio
+async def test_slice2_release_audit_regressions(db_session, test_workspace, monkeypatch):
+    """Regression suite locking all Slice 2 release-audit P0/P1/P2 fixes."""
+    bootstrap_all_plugins()
+
+    # 1) P1-4: Consulting pack Zone 3 directive carries exact record_turn schema & ZERO code_read_slices
+    consulting_turn = {
+        "row": SimpleNamespace(id=901, workspace_id=test_workspace.id, title="Case Gate", context={
+            "study_mastery": {
+                "active": True,
+                "run_id": "mg-consult-1",
+                "note_id": 88,
+                "note_title": "MECE 增长诊断",
+                "current_round": 1,
+                "questions_per_gate": 3,
+                "peeked": False,
+                "required_dimensions": [
+                    {"key": "mece_structure", "label_zh": "MECE 拆解", "label_en": "MECE"},
+                    {"key": "quantitative_sizing", "label_zh": "量化测算", "label_en": "Sizing"},
+                    {"key": "synthesis_recommendation", "label_zh": "结论建议", "label_en": "Recommendation"},
+                ],
+                "turns": [],
+                "card_prompts": [],
+            },
+        }),
+        "reply": SimpleNamespace(id=12, role="assistant", project_id=None, action="explain"),
+        "history": [SimpleNamespace(id=11, role="user", content="请开始第 1 问", project_id=None)],
+        "sources": [],
+        "action": "explain",
+        "effective_role": "coach",
+        "coach": {},
+        "question": "请开始第 1 问",
+        "pack_id": "management-consulting",
+        "workspace_id": test_workspace.id,
+        "core_memories": [],
+        "user_memories": [],
+        "active_skill_ids": [],
+        "web_search_enabled": False,
+    }
+    compose_context_request(consulting_turn, {}, "zh-CN")
+    c_guidance = consulting_turn["request_data"]["turn_directives"]["study_mastery_gate"]["guidance"]
+    assert "round_no" in c_guidance and "question_text" in c_guidance and "user_answer" in c_guidance
+    assert "mece_structure" in c_guidance
+    assert "code_read_slices" not in c_guidance
+
+    # Setup 2 curriculum lessons + chat session
+    imported = await import_curriculum_items(
+        db_session,
+        test_workspace,
+        [
+            CurriculumLessonIn(
+                external_key="audit-lesson-a",
+                title="审计测试第 1 讲",
+                body_markdown="## 1. 架构权衡\n" + ("长正文" * 200),
+                cards=[
+                    CurriculumCardIn(
+                        external_card_key="audit-card-a",
+                        knowledge_point="DeepSeek JSON Schema",
+                        question="DeepSeek 非 json_schema 通道如何保证结构化输出？",
+                        answer="传 inject_schema_hint=True 且 system prompt 包含 JSON 约束并关闭 thinking。",
+                    )
+                ],
+            ),
+            CurriculumLessonIn(
+                external_key="audit-lesson-b",
+                title="审计测试第 2 讲",
+                body_markdown="## 1. 状态隔离\n跨讲次隔离测试。",
+                cards=[
+                    CurriculumCardIn(
+                        external_card_key="audit-card-b",
+                        knowledge_point="跨讲次隔离",
+                        question="跨讲次开考后中止是否会污染成绩单？",
+                        answer="不会，last_verdict 按 note_id 隔离。",
+                    )
+                ],
+            ),
+        ],
+    )
+    await db_session.commit()
+    note_a_id = imported["items"][0]["note_id"]
+    note_b_id = imported["items"][1]["note_id"]
+    card_a = await db_session.scalar(
+        select(StudyCard).where(StudyCard.workspace_id == test_workspace.id, StudyCard.note_id == note_a_id)
+    )
+    assert card_a is not None
+    chat = StudySession(workspace_id=test_workspace.id, title="Audit Gate Session", context={})
+    db_session.add(chat)
+    await db_session.commit()
+    chat_id = chat.id
+
+    # 2) P1-5: build_curriculum_progress must NOT join study_note_versions and must scan study_cards ONCE
+    sql_log: list[str] = []
+
+    def _capture_sql(_conn, _cursor, statement, _parameters, _context, _executemany):
+        sql_log.append(statement.lower())
+
+    sync_engine = getattr(db_session.bind, "sync_engine", db_session.bind)
+    event.listen(sync_engine, "before_cursor_execute", _capture_sql)
+    try:
+        prog = await build_curriculum_progress(db_session, test_workspace.id)
+    finally:
+        event.remove(sync_engine, "before_cursor_execute", _capture_sql)
+    assert prog["summary"]["total_lessons"] >= 2
+    assert not any("study_note_versions" in s for s in sql_log), sql_log
+    card_selects = [s for s in sql_log if "from study_cards" in s]
+    assert len(card_selects) == 1, card_selects
+
+    # 3) P0-2: DeepSeek (`supports_json_schema=False`) gets json_object + <required_json_schema> + "JSON" + thinking disabled
+    deepseek_payloads: list[dict] = []
+
+    def _ds_handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content.decode("utf-8"))
+        deepseek_payloads.append(body)
+        return httpx.Response(
+            200,
+            json={
+                "id": "cmpl-ds-1",
+                "model": "deepseek-chat",
+                "choices": [{
+                    "index": 0,
+                    "finish_reason": "stop",
+                    "message": {
+                        "role": "assistant",
+                        "content": json.dumps({
+                            "raw_score": 86,
+                            "dimensions": [
+                                {"key": "mechanism", "covered": True, "verbatim_quote": "inject_schema_hint", "gap": ""},
+                                {"key": "tradeoffs_or_cost", "covered": True, "verbatim_quote": "关闭 thinking", "gap": ""},
+                                {"key": "verified_metrics_or_bounds", "covered": True, "verbatim_quote": "实测 400 清零", "gap": ""},
+                            ],
+                            "weak_tags": [],
+                            "summary": "DeepSeek 通道结构化终评通过。",
+                        }, ensure_ascii=False),
+                    },
+                }],
+                "usage": {"prompt_tokens": 200, "completion_tokens": 100, "total_tokens": 300},
+            },
+        )
+
+    install_model_transport(monkeypatch, httpx.MockTransport(_ds_handler))
+    ds_cfg = {
+        "provider": "deepseek",
+        "model": "deepseek-chat",
+        "base_url": "https://deepseek-fixture.invalid/v1",
+        "api_key": "sk-fixture-deepseek-20261218",
+    }
+    await start_mastery_gate(db_session, test_workspace.id, chat_id, note_id=note_a_id, card_id=card_a.id)
+    await record_mastery_turn(
+        db_session, test_workspace.id, chat_id,
+        round_no=1, question_text="DeepSeek 怎么防 400？",
+        user_answer="开启 inject_schema_hint=True、system prompt 写明 JSON 并关闭 thinking，实测 400 清零。",
+    )
+    await db_session.commit()
+    res_ds = await evaluate_mastery_gate(db_session, test_workspace.id, chat_id, llm_config_override=ds_cfg)
+    await db_session.commit()
+    assert res_ds["ok"] is True and res_ds["final_score"] == 86 and res_ds["verdict"] == "good"
+    assert len(deepseek_payloads) == 1
+    assert deepseek_payloads[0].get("response_format") == {"type": "json_object"}
+    joined_msgs = "\n".join(str(m.get("content") or "") for m in deepseek_payloads[0].get("messages", []))
+    assert "JSON" in joined_msgs and "<required_json_schema>" in joined_msgs
+
+    # 4) P1-3: Idempotent replay on completed gate makes ZERO extra LLM calls
+    res_replay = await evaluate_mastery_gate(db_session, test_workspace.id, chat_id, llm_config_override=ds_cfg)
+    assert res_replay["ok"] is True and res_replay.get("idempotent_replay") is True
+    assert res_replay["final_score"] == 86
+    assert len(deepseek_payloads) == 1
+
+    # 5) P2-1 + P1-3: Cross-note start+abort clears previous note's last_verdict & aborted gate rejects evaluate
+    started_b = await start_mastery_gate(db_session, test_workspace.id, chat_id, note_id=note_b_id)
+    assert started_b["state"]["last_verdict"] is None
+    await abort_mastery_gate(db_session, test_workspace.id, chat_id, reason="switch_abort")
+    await db_session.commit()
+    with pytest.raises(ValueError, match="已结束或已中止"):
+        await evaluate_mastery_gate(db_session, test_workspace.id, chat_id, llm_config_override=ds_cfg)
+    assert len(deepseek_payloads) == 1
+
+    # 6) P1-2: Explicit TimeoutError handling (never swallowed, SRS untouched)
+    async def _raise_timeout(*_a, **_kw):
+        raise asyncio.TimeoutError()
+
+    await start_mastery_gate(db_session, test_workspace.id, chat_id, note_id=note_b_id)
+    await record_mastery_turn(
+        db_session, test_workspace.id, chat_id,
+        round_no=1, question_text="超时边界", user_answer="测试超时不静默吞错。",
+    )
+    await db_session.commit()
+    from app.ai.llm.adapter import AgentAdapter
+    monkeypatch.setattr(AgentAdapter, "complete_structured", _raise_timeout)
+    res_to = await evaluate_mastery_gate(db_session, test_workspace.id, chat_id, llm_config_override=ds_cfg)
+    assert res_to["ok"] is False and res_to["status"] == "evaluation_failed"
+    assert "超时" in res_to["error"]
+    await abort_mastery_gate(db_session, test_workspace.id, chat_id, reason="cleanup")
+    await db_session.commit()
+
+    # 7) P2-4: peek HTTP 404 on missing session vs 409 on inactive gate
+    from app.domains.study.curriculum.mastery_rubric import MasteryPeekArgs
+    with pytest.raises(HTTPException) as exc_404:
+        await notes_api.peek_session_mastery_gate(99999999, body=MasteryPeekArgs(), ws=test_workspace, db=db_session)
+    assert exc_404.value.status_code == 404
+    with pytest.raises(HTTPException) as exc_409:
+        await notes_api.peek_session_mastery_gate(chat_id, body=MasteryPeekArgs(), ws=test_workspace, db=db_session)
+    assert exc_409.value.status_code == 409

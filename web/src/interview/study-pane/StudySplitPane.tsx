@@ -149,7 +149,7 @@ export function StudySplitPane({
     setCardsLoading(true);
     try {
       const [lessonRes, dueRes, progRes] = await Promise.all([
-        curriculumApi.listStudyCards(undefined, targetNoteId),
+        curriculumApi.listStudyCards("ACTIVE", targetNoteId),
         curriculumApi.listStudyCards("DUE"),
         curriculumApi.getProgress().catch(() => null),
       ]);

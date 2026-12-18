@@ -252,3 +252,51 @@ test("MasteryAntiPeekVeil wires return and confirm-peek callbacks cleanly", () =
   assert.equal(peeked, 1);
   tr.unmount();
 });
+
+test("Slice 2 release-audit regressions: sendTo precedes navigate/refresh, ACTIVE cards filter, pack-agnostic copy & EN pips", async () => {
+  const chatSrc = await readFile(new URL("../src/interview/chat/ChatWorkspace.tsx", import.meta.url), "utf8");
+  const startFnIdx = chatSrc.indexOf("const handleStartMasteryGate = async");
+  const peekFnIdx = chatSrc.indexOf("const handlePeekMasteryGate = async");
+  assert.ok(startFnIdx > 0 && peekFnIdx > startFnIdx);
+  const startFnBody = chatSrc.slice(startFnIdx, peekFnIdx);
+  const sendIdx = startFnBody.indexOf("await sendTo(");
+  const navIdx = startFnBody.indexOf("navigate(");
+  const refIdx = startFnBody.indexOf("await refresh(");
+  assert.ok(sendIdx > 0 && navIdx > sendIdx && refIdx > sendIdx, "sendTo must execute before navigate/refresh");
+  assert.doesNotMatch(startFnBody, /抽查卡/, "opening prompt must avoid flashcard_drill regex trigger");
+  assert.match(startFnBody, /gateRes\.state\?\.required_dimensions/, "opening prompt must use Pack dimensions");
+  assert.match(startFnBody, /sameLoadedNote \? studySectionParam : null/, "cross-note card must not leak current lesson section");
+
+  const splitSrc = await readFile(new URL("../src/interview/study-pane/StudySplitPane.tsx", import.meta.url), "utf8");
+  assert.match(splitSrc, /listStudyCards\("ACTIVE", targetNoteId\)/, "SRS pane must only fetch ACTIVE cards");
+
+  // English mode stage pips must not leak CJK "熟"
+  let tr;
+  act(() => {
+    tr = create(
+      React.createElement(StudySrsPanel, {
+        note: MOCK_NOTE,
+        lessonCards: [MOCK_CARD],
+        allDueCards: [MOCK_CARD],
+        progress: null,
+        loading: false,
+        initialFilter: "lesson",
+        english: true,
+        revealedAnswers: {},
+        reviewBusyCardId: null,
+        masteryGate: null,
+        gateBusy: false,
+        onRevealCard: () => {},
+        onReviewCard: () => {},
+        onStartMasteryGate: () => {},
+        onAbortMasteryGate: () => {},
+        onJumpToLessonRead: () => {},
+      }),
+    );
+  });
+  const enJson = JSON.stringify(tr.toJSON());
+  assert.match(enJson, /"Max"/);
+  assert.doesNotMatch(enJson, /"熟"/);
+  assert.match(enJson, /active career pack/i);
+  tr.unmount();
+});

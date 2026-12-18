@@ -11,7 +11,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.harness.contracts import OpSpec, WorkflowSpec
-from app.ai.llm.adapter import AgentAdapter, get_llm_config, prompt_messages
+from app.ai.llm.adapter import AgentAdapter, prompt_messages
 from app.ai.llm.billing import BillingScope
 from app.ai.packs import resolve_pack_id_for_workspace
 from app.domains.study.curriculum.mastery_rubric import (
@@ -24,6 +24,7 @@ from app.domains.study.curriculum.mastery_rubric import (
     MasteryRecordTurnArgs,
     MasteryStartArgs,
     apply_deterministic_mastery_verdict,
+    build_degraded_mastery_verdict,
     resolve_pack_mastery_rubric,
 )
 from app.domains.study.curriculum.srs import (
@@ -144,7 +145,7 @@ async def start_mastery_gate(
         "peeked": False,
         "peeked_at": None,
         "turns": [],
-        "last_verdict": prev.get("last_verdict"),
+        "last_verdict": prev.get("last_verdict") if prev.get("note_id") == note.id else None,
     }
 
     srow.context = {**ctx_data, "study_mastery": state}
@@ -302,11 +303,29 @@ async def _build_eval_transcript(
     if cur.get("turns"):
         return list(cur["turns"])
     started_at = _parse_iso(cur.get("started_at"))
-    stmt = select(StudyMessage).where(StudyMessage.session_id == session_id, StudyMessage.status == "completed").order_by(StudyMessage.id.asc())
+    stmt = (
+        select(StudyMessage.role, StudyMessage.content)
+        .where(StudyMessage.session_id == session_id, StudyMessage.status == "completed")
+        .order_by(StudyMessage.id.desc())
+        .limit(12)
+    )
     if started_at is not None:
         stmt = stmt.where(StudyMessage.created_at >= started_at)
-    msgs = (await db.scalars(stmt)).all()
-    return [{"role": m.role, "content": (m.content or "")[:2000]} for m in msgs[-12:] if (m.content or "").strip()]
+    rows = list(reversed((await db.execute(stmt)).all()))
+    return [{"role": role, "content": (content or "")[:2000]} for role, content in rows if (content or "").strip()]
+
+
+async def _load_active_target_cards(
+    db: AsyncSession, workspace_id: int, note_id: int, card_ids: list[int], *, lock: bool = False
+) -> list[StudyCard]:
+    stmt = select(StudyCard).where(
+        StudyCard.workspace_id == workspace_id,
+        StudyCard.id.in_(card_ids) if card_ids else StudyCard.note_id == note_id,
+        StudyCard.status == "ACTIVE",
+    )
+    if lock:
+        stmt = stmt.with_for_update()
+    return list((await db.scalars(stmt)).all())
 
 
 async def evaluate_mastery_gate(
@@ -318,78 +337,66 @@ async def evaluate_mastery_gate(
     transcript_override: str | None = None,
     llm_config_override: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Run real LLM structured evaluation + Python hard cap + SRS persistence for the active gate."""
-    srow, ws = await _load_session_and_ws(db, workspace_id, session_id, lock=True)
-    ctx_data = dict(srow.context or {})
-    cur = dict(ctx_data.get("study_mastery") or {})
+    """Run real LLM structured evaluation + Python hard cap + SRS persistence (two-phase lock-free I/O)."""
+    # Phase 1: lock-free snapshot read before any external LLM call (prevents 98s row-lock hold on 2C2G ECS).
+    srow, ws = await _load_session_and_ws(db, workspace_id, session_id, lock=False)
+    cur = dict((srow.context or {}).get("study_mastery") or {})
     if not cur or not cur.get("note_id"):
         raise ValueError("当前会话没有待终评的 3 问通关记录。")
 
     note_id = int(cur["note_id"])
+    card_ids = [int(cid) for cid in (cur.get("card_ids") or [])]
+    if cur.get("status") == "completed" and isinstance(cur.get("last_verdict"), dict):
+        cards_now = await _load_active_target_cards(db, workspace_id, note_id, card_ids, lock=False)
+        note_now = await db.scalar(select(StudyNote).where(StudyNote.id == note_id, StudyNote.workspace_id == workspace_id))
+        return {
+            "ok": True,
+            "status": "completed",
+            "idempotent_replay": True,
+            **dict(cur["last_verdict"]),
+            "updated_cards": [serialize_study_card(c) for c in cards_now],
+            "note_mastery_status": note_now.mastery_status if note_now else None,
+            "state": cur,
+            "client_effects": [{"type": "refresh_session"}],
+        }
+    if not cur.get("active"):
+        raise ValueError("当前 3 问通关已结束或已中止，无法重复终评；请先重新开考。")
+
     run_id = str(cur.get("run_id") or f"mg-{uuid4().hex[:10]}")
     started_at = _parse_iso(cur.get("started_at"))
-    card_ids = [int(cid) for cid in (cur.get("card_ids") or [])]
-
-    target_cards = list(
-        (
-            await db.scalars(
-                select(StudyCard)
-                .where(
-                    StudyCard.workspace_id == workspace_id,
-                    StudyCard.id.in_(card_ids) if card_ids else StudyCard.note_id == note_id,
-                    StudyCard.status == "ACTIVE",
-                )
-                .with_for_update()
-            )
-        ).all()
-    )
-    peeked = bool(cur.get("peeked")) or await _collect_db_peeked(db, [c.id for c in target_cards], started_at)
-
+    snap_cards = await _load_active_target_cards(db, workspace_id, note_id, card_ids, lock=False)
     note = await db.scalar(select(StudyNote).where(StudyNote.id == note_id, StudyNote.workspace_id == workspace_id))
     ver = await db.get(StudyNoteVersion, note.current_version_id) if (note and note.current_version_id) else None
     note_excerpt = (ver.body or "")[:3000] if ver is not None else ""
-
     required_dims = list(cur.get("required_dimensions") or DEFAULT_REQUIRED_DIMENSIONS)
     pass_score = int(cur.get("pass_score") or 80)
     score_cap = int(cur.get("missing_dimension_score_cap") or 60)
-
     transcript = await _build_eval_transcript(db, session_id, cur, transcript_override)
     if not transcript:
         raise ValueError("尚未收到任何作答内容，无法进行 3 问通关终评。")
 
-    cfg = await get_llm_config() if llm_config_override is None else dict(llm_config_override)
+    adapter = AgentAdapter()
+    cfg = await adapter._effective_for_workspace(workspace_id, session=db) if llm_config_override is None else dict(llm_config_override)
     if not cfg or not cfg.get("provider") or not cfg.get("api_key"):
-        degraded = {
-            "run_id": run_id,
-            "generation_mode": "degraded_no_llm",
-            "llm_calls": 0,
-            "tokens_used": 0,
-            "model": None,
-            "raw_score": None,
-            "final_score": None,
-            "capped": False,
-            "capped_reasons": [],
-            "missing_dimensions": [],
-            "peeked": peeked,
-            "verdict": "manual_self_check_required",
-            "passed": False,
-            "dimensions": [
-                {"key": d["key"], "label_zh": d.get("label_zh") or d["key"], "label_en": d.get("label_en") or d["key"],
-                 "covered": False, "verbatim_quote": "", "gap": "未配置模型密钥，请对照右侧参考答案人工自评。"}
-                for d in required_dims
-            ],
-            "weak_tags": [],
-            "summary": "当前未配置可用模型密钥，已诚实降级为人工对照参考答案自评，系统不会伪造 AI 分数。",
-            "evaluated_at": utcnow().isoformat(),
-        }
-        nxt = {**cur, "active": False, "status": "degraded_no_llm", "peeked": peeked, "last_verdict": degraded,
-               "revision": int(cur.get("revision") or 0) + 1}
-        srow.context = {**ctx_data, "study_mastery": nxt}
+        srow_l, _ = await _load_session_and_ws(db, workspace_id, session_id, lock=True)
+        ctx_l = dict(srow_l.context or {})
+        cur_l = dict(ctx_l.get("study_mastery") or {})
+        if not cur_l.get("active") or str(cur_l.get("run_id") or "") != run_id:
+            raise ValueError("当前 3 问通关状态已变化，请重试。")
+        cards_l = await _load_active_target_cards(db, workspace_id, note_id, card_ids, lock=True)
+        peeked_l = bool(cur_l.get("peeked")) or await _collect_db_peeked(db, [c.id for c in cards_l], started_at)
+        degraded = build_degraded_mastery_verdict(
+            run_id=run_id, required_dimensions=required_dims, peeked=peeked_l, evaluated_at_iso=utcnow().isoformat()
+        )
+        nxt = {**cur_l, "active": False, "status": "degraded_no_llm", "peeked": peeked_l, "last_verdict": degraded,
+               "revision": int(cur_l.get("revision") or 0) + 1}
+        srow_l.context = {**ctx_l, "study_mastery": nxt}
         await db.flush()
+        note_l = await db.scalar(select(StudyNote).where(StudyNote.id == note_id, StudyNote.workspace_id == workspace_id))
         return {
             "ok": True, "status": "degraded_no_llm", **degraded,
-            "updated_cards": [serialize_study_card(c) for c in target_cards],
-            "note_mastery_status": note.mastery_status if note else None,
+            "updated_cards": [serialize_study_card(c) for c in cards_l],
+            "note_mastery_status": note_l.mastery_status if note_l else None,
             "state": nxt, "client_effects": [{"type": "refresh_session"}],
         }
 
@@ -399,22 +406,37 @@ async def evaluate_mastery_gate(
         "required_dimensions": required_dims,
         "reference_cards": [
             {"id": c.id, "knowledge_point": c.knowledge_point, "question": c.question, "reference_answer": c.answer[:1600]}
-            for c in target_cards
+            for c in snap_cards
         ],
         "lesson_excerpt": note_excerpt,
         "candidate_transcript": transcript,
     }
-    structured = await asyncio.wait_for(
-        AgentAdapter().complete_structured(
-            prompt_messages(MASTERY_JUDGE_SYSTEM, json.dumps(eval_payload, ensure_ascii=False)),
-            MasteryGateLLMOutput,
-            cfg=cfg,
-            repair_shots=1,
-            timeout=90,
-            billing_scope=BillingScope(workspace_id, f"mastery_gate:{note_id}"),
-        ),
-        timeout=98,
-    )
+    eval_cfg = {**cfg, "thinking": "disabled"}
+
+    # Release read-only DB transaction/connection back to pool before external LLM I/O.
+    # Use commit (not rollback) so expire_on_commit=False preserves caller ORM instances.
+    if db.in_transaction() and not db.new and not db.dirty and not db.deleted:
+        await db.commit()
+
+    try:
+        structured = await asyncio.wait_for(
+            adapter.complete_structured(
+                prompt_messages(MASTERY_JUDGE_SYSTEM, json.dumps(eval_payload, ensure_ascii=False)),
+                MasteryGateLLMOutput,
+                cfg=eval_cfg,
+                inject_schema_hint=True,
+                repair_shots=1,
+                timeout=90,
+                billing_scope=BillingScope(workspace_id, f"mastery_gate:{note_id}"),
+            ),
+            timeout=98,
+        )
+    except asyncio.TimeoutError:
+        return {
+            "ok": False, "status": "evaluation_failed", "generation_mode": "error",
+            "llm_calls": 1, "tokens_used": 0,
+            "error": "模型终评超时（>98s），已中止本次评判且未修改 SRS 进度，请重试。",
+        }
     if not structured.ok or structured.parsed is None:
         err_detail = getattr(getattr(structured, "last_result", None), "error", None) or "; ".join(structured.validation_errors) or "模型终评返回不完整，请重试。"
         return {
@@ -423,6 +445,18 @@ async def evaluate_mastery_gate(
             "tokens_used": int((structured.usage or {}).get("total_tokens") or 0),
             "error": str(err_detail)[:400],
         }
+
+    # Phase 2: short locked write-back; re-verify run_id/active & re-check mid-eval DB peeks.
+    srow2, _ = await _load_session_and_ws(db, workspace_id, session_id, lock=True)
+    ctx2 = dict(srow2.context or {})
+    cur2 = dict(ctx2.get("study_mastery") or {})
+    if not cur2.get("active") or str(cur2.get("run_id") or "") != run_id:
+        return {
+            "ok": False, "status": "aborted_during_evaluation", "generation_mode": "llm",
+            "error": "本轮 3 问通关在终评等待期间已被中止或重启，未写入 SRS 进度。",
+        }
+    target_cards = await _load_active_target_cards(db, workspace_id, note_id, card_ids, lock=True)
+    peeked = bool(cur2.get("peeked")) or await _collect_db_peeked(db, [c.id for c in target_cards], started_at)
 
     usage = structured.usage or {}
     tokens_used = int(usage.get("total_tokens") or (int(usage.get("prompt_tokens") or 0) + int(usage.get("completion_tokens") or 0)))
@@ -457,10 +491,10 @@ async def evaluate_mastery_gate(
         "cost_cny": round(float(structured.cost_cny or 0.0), 6), **verdict_data, "evaluated_at": now.isoformat(),
     }
     nxt = {
-        **cur, "active": False, "status": "completed", "peeked": peeked,
-        "last_verdict": full_verdict, "ended_at": now.isoformat(), "revision": int(cur.get("revision") or 0) + 1,
+        **cur2, "active": False, "status": "completed", "peeked": peeked,
+        "last_verdict": full_verdict, "ended_at": now.isoformat(), "revision": int(cur2.get("revision") or 0) + 1,
     }
-    srow.context = {**ctx_data, "study_mastery": nxt}
+    srow2.context = {**ctx2, "study_mastery": nxt}
     await db.flush()
     return {
         "ok": True, "status": "completed", **full_verdict,

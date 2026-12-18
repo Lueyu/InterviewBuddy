@@ -112,6 +112,7 @@ def _apply_workflow_and_eval_directives(
 def _apply_staging_and_exam_directives(
     *, context: dict[str, Any], turn: dict[str, Any], coach: dict[str, Any],
     request_data: dict[str, Any], turn_directives: dict[str, Any],
+    pack_allows_code: bool = True,
 ) -> dict[str, Any] | None:
     import_staging = context.get("interview_import")
     if isinstance(import_staging, dict) and (import_staging.get("items") or []):
@@ -208,6 +209,13 @@ def _apply_staging_and_exam_directives(
         cur_round = int(mastery_gate.get("current_round") or 1)
         total_q = int(mastery_gate.get("questions_per_gate") or 3)
         peeked_flag = bool(mastery_gate.get("peeked"))
+        dim_sequence = " -> ".join(req_dims) if req_dims else "the pack's required dimensions"
+        repo_hint_clause = (
+            " If the user makes concrete claims about their local repo and online source access is available, "
+            "you may verify via `code_read_slices`."
+            if pack_allows_code
+            else ""
+        )
         turn_directives["study_mastery_gate"] = {
             "active": True,
             "run_id": mastery_gate.get("run_id"),
@@ -223,11 +231,12 @@ def _apply_staging_and_exam_directives(
                 f"Active closed-book {total_q}-question mastery gate on lesson #{mastery_gate.get('note_id')} "
                 f"(round {min(cur_round, total_q)}/{total_q}; required dimensions: {', '.join(req_dims)}; "
                 f"peeked={peeked_flag}). Do NOT leak reference answers while probing. "
-                "When the user answers a round, call `run_workflow(workflow='study_mastery', action='record_turn', params=...)` "
-                "and either probe the next uncovered dimension (mechanism -> tradeoffs/cost -> metrics/failure bounds) "
-                "or, once all rounds are answered, call `run_workflow(workflow='study_mastery', action='evaluate', params={})` "
-                "to run structured grading and persist SRS updates. If the user makes concrete claims about their local repo "
-                "and online source access is available, you may verify via `code_read_slices`."
+                "When the user answers a round, call `run_workflow(workflow='study_mastery', action='record_turn', "
+                "params={'round_no': <1..N>, 'question_text': '<your question>', 'user_answer': '<user answer>', "
+                "'probe_focus': '<dimension_key>'})` (exact keys only; extra keys are rejected) and either probe "
+                f"the next uncovered dimension in order ({dim_sequence}) or, once all rounds are answered, call "
+                "`run_workflow(workflow='study_mastery', action='evaluate', params={})` to run structured grading "
+                f"and persist SRS updates.{repo_hint_clause}"
             ),
         }
     return import_staging if isinstance(import_staging, dict) else None
@@ -393,7 +402,10 @@ def compose_context_request(
     proactive_diagram = bool(h.wants_teaching_diagram_fn(action, question)) if h.wants_teaching_diagram_fn else False
     if proactive_diagram:
         turn_directives["proactive_diagram"] = localized_message("blocks.proactive_tools", language)
-    import_staging = _apply_staging_and_exam_directives(context=context, turn=turn, coach=coach, request_data=request_data, turn_directives=turn_directives)
+    import_staging = _apply_staging_and_exam_directives(
+        context=context, turn=turn, coach=coach, request_data=request_data,
+        turn_directives=turn_directives, pack_allows_code=pack_allows_code,
+    )
 
     active_skills_list = [str(s).strip().lstrip("/").lower() for s in (coach.get("active_skills") or []) if isinstance(s, str) and s.strip()]
     if coach.get("active_skill"):

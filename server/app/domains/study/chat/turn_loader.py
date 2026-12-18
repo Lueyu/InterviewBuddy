@@ -66,11 +66,13 @@ async def _load_turn(session, message_id, attempt, coach, trace):
     else:
         from app.ai.harness.routing import align_decision_with_effective_turn, route_hybrid_intent
 
+        mastery_wf_active = bool(isinstance(sess_ctx.get("study_mastery"), dict) and sess_ctx["study_mastery"].get("active"))
+        has_active_workflow = bool(coach.get("workflow") or mastery_wf_active)
         hybrid_decision = await route_hybrid_intent(
-            question, explicit_action=reply.action, selected_role=coach.get("agent_role"), workflow_active=bool(coach.get("workflow")),
+            question, explicit_action=reply.action, selected_role=coach.get("agent_role"), workflow_active=has_active_workflow,
         )
         action = teaching_action(reply.action, question)
-        if action == "explain" and hybrid_decision.action != "explain" and not coach.get("workflow"):
+        if action == "explain" and hybrid_decision.action != "explain" and not has_active_workflow:
             action = hybrid_decision.action
         from app.ai.harness.workflow import is_explicit_mode_exit
 
@@ -78,7 +80,7 @@ async def _load_turn(session, message_id, attempt, coach, trace):
         if (
             reply.action == "explain"
             and action == "explain"
-            and not coach.get("workflow")
+            and not has_active_workflow
             and not is_explicit_mode_exit(question)
         ):
             if session_mode == "interview" and hybrid_decision.panel_intent is None:
