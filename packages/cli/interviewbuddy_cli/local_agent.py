@@ -952,7 +952,6 @@ async def run_local_deep_research_agent(
     *,
     attachments: Sequence[Mapping[str, Any]] = (),
     fast_card: Mapping[str, Any] | None = None,
-    prebuilt_index: Path | None = None,
     research_sources: ResearchSources | None = None,
     home_dir: Path | None = None,
     max_steps: int | None = None,
@@ -1012,7 +1011,6 @@ async def run_local_deep_research_agent(
                     allow_repair=False,
                     allow_shell=False,
                     repo_root_override=resolved_root,
-                    prebuilt_index=prebuilt_index,
                     inspect_slice=research_sources.inspect_slice if research_sources is not None else None,
                     progress_callback=progress_callback,
                 )
@@ -1075,7 +1073,6 @@ async def run_local_deep_research_agent(
         allow_repair=False,
         allow_shell=False,
         repo_root_override=resolved_root,
-        prebuilt_index=prebuilt_index,
         inspect_slice=research_sources.inspect_slice if research_sources is not None else None,
         progress_callback=progress_callback,
         subagent_runner=_run_subagent,

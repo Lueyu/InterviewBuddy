@@ -14,7 +14,7 @@ from codekit.answerability import evaluate_answerability, generate_adversarial_q
 from codekit.authorship import analyze_git_authorship
 from codekit.consistency import detect_contradictions
 from codekit.coverage import assess_coverage
-from codekit.indexer import RepoStructuralIndex
+from codekit.fast_repo import list_repo_safe_files
 from codekit.sources import LocalRepoSourceProvider, is_safe_source_path, redact_source, redact_value
 
 _AUDIT_SECRET_RE = re.compile(
@@ -267,75 +267,71 @@ def build_fast_card(
     allow_excerpts: bool = False,
     index_db_path: str | Path | None = None,
 ) -> dict[str, Any]:
-    """Build deterministic Phase 1 fast ProjectCard v1 from local tree & AST/FTS5 structural index."""
+    """Build deterministic Phase 1 zero-index ProjectCard v1 from safe `.gitignore`-aware tree & on-demand skeletons."""
+    _ = index_db_path  # Deprecated no-op: zero SQLite index is created.
     root = Path(repo_root).resolve()
     commit_sha, branch = _detect_git_head(root)
+    safe_entries, _ = list_repo_safe_files(root, max_depth=12)
+    included_paths = [rel for rel, _path, _sz in safe_entries]
     provider = LocalRepoSourceProvider(root, allow_excerpts=allow_excerpts)
-    included_paths = [p for p, _sz in provider._iter_safe_paths(max_depth=12)]
 
-    db_file = Path(index_db_path) if index_db_path is not None else (root / ".codekit_fast_index.sqlite")
-    cleanup_db = index_db_path is None
-    indexer = RepoStructuralIndex(db_file)
-    try:
-        build_stats = indexer.build_full(root, commit_sha=commit_sha, repo_key=root.name)
-        idx_stats = indexer.stats()
-        modules_by_dir: dict[str, list[str]] = {}
-        weak_points: list[dict[str, Any]] = []
-        claims: list[dict[str, Any]] = []
+    modules_by_dir: dict[str, list[str]] = {}
+    for rel in included_paths:
+        parts = rel.split("/")
+        mod_name = parts[0] if len(parts) > 1 else "root"
+        modules_by_dir.setdefault(mod_name, []).append(rel)
+    modules = [
+        {"key": f"m_{name}", "name": name, "purpose": f"Files under {name}", "paths": paths[:50], "dependencies": []}
+        for name, paths in sorted(modules_by_dir.items())[:20]
+    ]
 
-        for rel in included_paths:
-            parts = rel.split("/")
-            mod_name = parts[0] if len(parts) > 1 else "root"
-            modules_by_dir.setdefault(mod_name, []).append(rel)
-
-        symbols_sample = [
-            dict(r)
-            for r in indexer._conn.execute(
-                "SELECT path, name, kind, line_start, line_end, signature FROM symbols ORDER BY path, line_start LIMIT 40"
-            ).fetchall()
-        ]
-        modules = [
-            {"key": f"m_{name}", "name": name, "purpose": f"Files under {name}", "paths": paths[:50], "dependencies": []}
-            for name, paths in sorted(modules_by_dir.items())[:20]
-        ]
-        for idx, sym in enumerate(symbols_sample[:15]):
-            ev_list = _normalize_evidence(
-                root,
-                [{"path": sym["path"], "line_start": sym["line_start"], "line_end": sym["line_end"]}],
-                allow_excerpts=allow_excerpts,
-            )
-            claims.append(
+    skel_res = provider.read_skeletons(paths=included_paths[:16])
+    symbols_sample: list[dict[str, Any]] = []
+    for sk in skel_res.get("skeletons") or ():
+        rel = str(sk.get("path") or "")
+        for sym in sk.get("symbols") or ():
+            ln = int(sym.get("line") or 1)
+            symbols_sample.append(
                 {
-                    "id": f"fast_{idx}",
-                    "title": f"{sym['kind']} {sym['name']}",
-                    "text": f"Defined in {sym['path']}:{sym['line_start']}-{sym['line_end']}.",
-                    "kind": "CODE_OBSERVED",
-                    "citations": ev_list,
+                    "path": rel,
+                    "name": str(sym.get("name") or ""),
+                    "kind": str(sym.get("kind") or "symbol"),
+                    "line_start": ln,
+                    "line_end": int(sym.get("end_line") or ln),
                 }
             )
-            if idx < 8:
-                weak_points.append(
-                    {
-                        "claim": f"{sym['path']} 第 {sym['line_start']} 行定义了 {sym['name']}",
-                        "kind": "CODE_OBSERVED",
-                        "followups": [f"请结合 {sym['path']} 说明 `{sym['name']}` 的边界条件、错误处理与扩展性。"],
-                        "evidence": ev_list,
-                        "provenance": "repository_observation",
-                    }
-                )
-    finally:
-        try:
-            indexer._conn.close()
-        except Exception:
-            pass
-        if cleanup_db:
-            for ext in ("", "-wal", "-shm"):
-                p = Path(str(db_file) + ext)
-                if p.exists():
-                    try:
-                        p.unlink()
-                    except OSError:
-                        pass
+            if len(symbols_sample) >= 40:
+                break
+        if len(symbols_sample) >= 40:
+            break
+
+    weak_points: list[dict[str, Any]] = []
+    claims: list[dict[str, Any]] = []
+    for idx, sym in enumerate(symbols_sample[:15]):
+        ev_list = _normalize_evidence(
+            root,
+            [{"path": sym["path"], "line_start": sym["line_start"], "line_end": sym["line_end"]}],
+            allow_excerpts=allow_excerpts,
+        )
+        claims.append(
+            {
+                "id": f"fast_{idx}",
+                "title": f"{sym['kind']} {sym['name']}",
+                "text": f"Defined in {sym['path']}:{sym['line_start']}-{sym['line_end']}.",
+                "kind": "CODE_OBSERVED",
+                "citations": ev_list,
+            }
+        )
+        if idx < 8:
+            weak_points.append(
+                {
+                    "claim": f"{sym['path']} 第 {sym['line_start']} 行定义了 {sym['name']}",
+                    "kind": "CODE_OBSERVED",
+                    "followups": [f"请结合 {sym['path']} 说明 `{sym['name']}` 的边界条件、错误处理与扩展性。"],
+                    "evidence": ev_list,
+                    "provenance": "repository_observation",
+                }
+            )
 
     authorship = analyze_git_authorship(root, author_email=author_email, author_name=author_name)
     cov = assess_coverage(
@@ -355,8 +351,15 @@ def build_fast_card(
         authorship=authorship,
     )
     langs = sorted({l for p in included_paths if (l := _language_from_path(p))})
-    secret_count = int(build_stats.get("secrets_redacted_count") or 0)
-    patterns_matched = list(build_stats.get("patterns_matched") or ())
+    sample_texts: list[str] = []
+    for rel in included_paths[:16]:
+        full = root / rel
+        try:
+            if full.is_file() and full.stat().st_size <= 65_536:
+                sample_texts.append(full.read_text(encoding="utf-8", errors="ignore"))
+        except OSError:
+            continue
+    secret_count, patterns_matched = _scan_secret_patterns(sample_texts)
     resolved_id = card_id or ("card_" + hashlib.sha256(f"{root.name}:{commit_sha}".encode("utf-8")).hexdigest()[:16])
     max_ex_lines = 0
     if allow_excerpts:
@@ -376,10 +379,10 @@ def build_fast_card(
                 "commit_sha": commit_sha,
                 "branch": branch,
                 "languages": langs,
-                "file_count": build_stats["files_indexed"],
-                "symbol_count": idx_stats["symbol_count"],
+                "file_count": len(included_paths),
+                "symbol_count": len(symbols_sample),
             },
-            "summary": f"Fast local scan of {root.name} at {commit_sha[:12]} ({build_stats['files_indexed']} files, {idx_stats['symbol_count']} symbols).",
+            "summary": f"Fast zero-index local scan of {root.name} at {commit_sha[:12]} ({len(included_paths)} files, {len(symbols_sample)} symbols).",
             "modules": modules,
             "decisions": [],
             "weak_points": weak_points,

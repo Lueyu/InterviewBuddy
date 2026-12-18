@@ -3,7 +3,6 @@ from __future__ import annotations
 
 from codekit.answerability import TARGET_ANSWERABILITY_RATE, TARGET_QUESTION_COUNT, evaluate_answerability, generate_adversarial_questions
 from codekit.authorship import analyze_git_authorship
-from codekit.cache import DEFAULT_CACHE_MAX_BYTES, CacheManager
 from codekit.card_builder import MAX_CARD_BYTES, MAX_EXCERPT_LINES, build_deep_card, build_fast_card, validate_project_card_v1
 from codekit.consistency import detect_contradictions
 from codekit.coverage import AI_DEFAULT_DIMENSIONS, CONSULTING_DIMENSIONS, assess_coverage
@@ -21,7 +20,6 @@ from codekit.fast_repo import (
     git_hotspot_files,
     list_repo_safe_files,
 )
-from codekit.indexer import RepoStructuralIndex
 from codekit.local_library import LocalLibraryIndex
 from codekit.sandbox import (
     RUNNER_SOURCE,
@@ -36,7 +34,6 @@ from codekit.sandbox import (
     get_warm_pool,
     shutdown_warm_pool,
 )
-from codekit.semantic import ALLOWED_ARTIFACT_KINDS, ArtifactSemanticIndex
 from codekit.sources import (
     CodeSourceProvider,
     EphemeralUploadProvider,
@@ -52,15 +49,12 @@ from codekit.sources import (
 
 __all__ = [
     "AI_DEFAULT_DIMENSIONS",
-    "ALLOWED_ARTIFACT_KINDS",
     "ALLOWED_BINARIES",
     "ALLOWED_GIT_SUBCOMMANDS",
-    "ArtifactSemanticIndex",
     "CONSULTING_DIMENSIONS",
-    "CacheManager",
     "CodeSourceProvider",
     "CodeTestCase",
-    "DEFAULT_CACHE_MAX_BYTES",
+    "DEFAULT_TOOL_TIMEOUT_S",
     "DockerSandbox",
     "DockerWarmPool",
     "EphemeralUploadProvider",
@@ -68,8 +62,8 @@ __all__ = [
     "LocalRepoSourceProvider",
     "MAX_CARD_BYTES",
     "MAX_EXCERPT_LINES",
+    "MAX_REPO_FILES",
     "RUNNER_SOURCE",
-    "RepoStructuralIndex",
     "SandboxConfig",
     "SandboxExecRequest",
     "SandboxExecResult",

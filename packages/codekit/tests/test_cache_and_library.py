@@ -1,47 +1,11 @@
-"""Tests for codekit.cache (5 GB LRU eviction + clean project delete) and codekit.local_library."""
+"""Tests for codekit.local_library (in-place local document indexing & privacy redaction)."""
 from __future__ import annotations
 
 import os
-from pathlib import Path
 import time
+from pathlib import Path
 
-from codekit.cache import DEFAULT_CACHE_MAX_BYTES, CacheManager
 from codekit.local_library import LocalLibraryIndex
-
-
-def test_cache_manager_default_5gb_lru_eviction_and_clean_project_delete(tmp_path: Path):
-    assert DEFAULT_CACHE_MAX_BYTES == 5 * 1024 * 1024 * 1024
-
-    cache = CacheManager(tmp_path, max_bytes=1000)
-    repos = cache.repos_dir
-    index = cache.index_dir
-    repos.mkdir(parents=True, exist_ok=True)
-    index.mkdir(parents=True, exist_ok=True)
-
-    # Create 3 cached projects: p1 (oldest), p2 (middle), p3 (newest)
-    for idx, key in enumerate(("p1", "p2", "p3"), start=1):
-        rdir = repos / "github.com" / "org" / key
-        rdir.mkdir(parents=True)
-        (rdir / "blob.bin").write_bytes(b"x" * 350)
-        idx_file = index / f"{key}@{'a'*40}.sqlite"
-        idx_file.write_bytes(b"y" * 100)
-        cache.register_project(key, repo_dir=rdir, index_paths=[idx_file], accessed_at=float(idx * 100))
-
-    # Touch p1 so p2 becomes the LRU
-    cache.touch("p1", accessed_at=400.0)
-    evicted = cache.evict_lru()
-    assert "p2" in evicted["evicted_keys"]
-    assert not (repos / "github.com" / "org" / "p2").exists()
-    assert not (index / f"p2@{'a'*40}.sqlite").exists()
-    assert (repos / "github.com" / "org" / "p1").exists()
-    assert (repos / "github.com" / "org" / "p3").exists()
-
-    # Delete project p1 cleanly deletes both cloned source and index
-    deleted = cache.delete_project_artifacts("p1")
-    assert deleted["freed_bytes"] >= 450
-    assert not (repos / "github.com" / "org" / "p1").exists()
-    assert not (index / f"p1@{'a'*40}.sqlite").exists()
-    cache.close()
 
 
 def test_local_library_indexes_in_place_without_copying_and_respects_allow_excerpts(tmp_path: Path):

@@ -5,15 +5,12 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "interviewbuddy-codekit"
 version = "0.1.0"
-description = "Local repository source primitives, structural/semantic indexing, thoroughness scoring, autopilot DAG, and ProjectCard v1 builder."
+description = "Local repository zero-index source primitives, thoroughness scoring, autopilot DAG, and ProjectCard v1 builder."
 requires-python = ">=3.12"
 dependencies = [
     "pydantic>=2.0",
     "httpx>=0.28",
 ]
-
-[project.optional-dependencies]
-vec = ["sqlite-vec>=0.1"]
 
 [tool.setuptools.packages.find]
 where = ["."]
