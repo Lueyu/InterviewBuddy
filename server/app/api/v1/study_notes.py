@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import inspect
-from datetime import timedelta
 from typing import Any, Literal
 
 from fastapi import APIRouter, Body, Depends, Header, HTTPException, Request
@@ -21,9 +20,19 @@ from app.domains.study import notes as service
 from app.domains.study.curriculum import (
     CurriculumImportBatchIn,
     CurriculumLessonIn,
+    MasteryAbortArgs,
+    MasteryPeekArgs,
+    MasteryStartArgs,
     PersonalNotesPatchIn,
+    abort_mastery_gate,
+    apply_srs_review,
+    build_curriculum_progress,
     import_curriculum_items,
     list_curriculum_lessons,
+    mark_mastery_peeked,
+    recompute_note_mastery_status,
+    serialize_study_card,
+    start_mastery_gate,
     update_personal_notes,
 )
 from app.domains.study.note_store import EditIn
@@ -157,6 +166,65 @@ async def get_curriculum(ws: Workspace = Depends(get_workspace), db=Depends(get_
     return await list_curriculum_lessons(db, ws.id)
 
 
+@router.get("/curriculum/progress")
+async def get_curriculum_progress(ws: Workspace = Depends(get_workspace), db=Depends(get_session)):
+    return await build_curriculum_progress(db, ws.id)
+
+
+@router.post("/sessions/{session_id}/mastery-gate/start")
+async def start_session_mastery_gate(
+    session_id: int,
+    body: MasteryStartArgs,
+    ws: Workspace = Depends(get_workspace),
+    db=Depends(get_session),
+):
+    if getattr(ws, "is_demo", False) or getattr(ws, "slug", "") == "demo":
+        raise HTTPException(403, "演示工作区为只读模式，无法启动 3 问通关。")
+    try:
+        result = await start_mastery_gate(
+            db, ws.id, session_id, note_id=body.note_id, card_id=body.card_id
+        )
+    except ValueError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    await db.commit()
+    return result
+
+
+@router.post("/sessions/{session_id}/mastery-gate/peek")
+async def peek_session_mastery_gate(
+    session_id: int,
+    body: MasteryPeekArgs = Body(default_factory=MasteryPeekArgs),
+    ws: Workspace = Depends(get_workspace),
+    db=Depends(get_session),
+):
+    if getattr(ws, "is_demo", False) or getattr(ws, "slug", "") == "demo":
+        raise HTTPException(403, "演示工作区为只读模式。")
+    try:
+        result = await mark_mastery_peeked(db, ws.id, session_id, card_id=body.card_id)
+    except ValueError as exc:
+        code = 404 if "不存在" in str(exc) else 409
+        raise HTTPException(code, str(exc)) from exc
+    await db.commit()
+    return result
+
+
+@router.post("/sessions/{session_id}/mastery-gate/abort")
+async def abort_session_mastery_gate(
+    session_id: int,
+    body: MasteryAbortArgs = Body(default_factory=MasteryAbortArgs),
+    ws: Workspace = Depends(get_workspace),
+    db=Depends(get_session),
+):
+    if getattr(ws, "is_demo", False) or getattr(ws, "slug", "") == "demo":
+        raise HTTPException(403, "演示工作区为只读模式。")
+    try:
+        result = await abort_mastery_gate(db, ws.id, session_id, reason=body.reason)
+    except ValueError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    await db.commit()
+    return result
+
+
 @router.get("/notes")
 async def list_notes(
     q: str = "",
@@ -193,8 +261,7 @@ async def patch_personal_notes(
 
 
 def card_view(card):
-    return {"id": card.id, "note_id": card.note_id, "version_id": card.version_id, "question": card.question,
-            "knowledge_point": card.knowledge_point, "status": card.status, "next_review_at": card.next_review_at}
+    return serialize_study_card(card, now=service.utcnow())
 
 
 async def own_card(db, workspace_id, card_id, *, lock=False):
@@ -238,8 +305,11 @@ async def create_cards(note_id: int, body: CardGenIn, ws=Depends(get_workspace),
 
 @router.get("/cards")
 async def list_cards(status: Literal["CANDIDATE", "ACTIVE", "DUE", "SKIPPED"] | None = None,
-                     ws=Depends(get_workspace), db=Depends(get_session)):
+                     ws=Depends(get_workspace), db=Depends(get_session),
+                     note_id: int | None = None):
     stmt = select(StudyCard).where(StudyCard.workspace_id == ws.id, StudyCard.status != "DELETED")
+    if note_id is not None:
+        stmt = stmt.where(StudyCard.note_id == note_id)
     if status == "DUE":
         stmt = stmt.where(StudyCard.status == "ACTIVE", StudyCard.next_review_at <= service.utcnow())
     elif status:
@@ -295,8 +365,13 @@ async def review_card(card_id: int, body: ReviewIn, ws=Depends(get_workspace), d
             raise HTTPException(409, localized_message("errors.this_self_assessment_request_already_contains_a_different_result"))
     else:
         now = service.utcnow()
-        card.next_review_at = now + {"again": timedelta(minutes=10), "hard": timedelta(days=1),
-                                    "good": timedelta(days=3)}[body.rating]
+        apply_srs_review(
+            card,
+            body.rating,
+            now=now,
+            clear_weak_tags=(body.rating == "good"),
+        )
         db.add(StudyCardEvent(card_id=card.id, kind="SELF_REVIEW", rating=body.rating, request_id=body.request_id))
+        await recompute_note_mastery_status(db, ws.id, card.note_id)
         await db.commit()
     return card_view(card)

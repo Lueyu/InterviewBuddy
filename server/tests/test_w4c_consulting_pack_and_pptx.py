@@ -5,7 +5,6 @@ import io
 import json
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import httpx
@@ -105,6 +104,7 @@ def test_management_consulting_pack_bundle_and_tool_exclusions() -> None:
         "case",
         "project_intake",
         "voice_mock",
+        "study_mastery",
         "interview_debrief",
         "commute_podcast",
     ]

@@ -1236,3 +1236,601 @@
     padding: 16px 14px 36px;
   }
 }
+
+
+/* =========================================================================
+ * Slice 2: 5-Stage Ebbinghaus SRS, 3-Question Mastery Gate & Anti-Peek Veil
+ * ========================================================================= */
+.interview-app .cp-study-reader-guard-wrap {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.interview-app .cp-study-reader-guard-wrap.is-locked .cp-study-reader-scroll {
+  filter: blur(11px);
+  pointer-events: none;
+  user-select: none;
+  opacity: 0.35;
+}
+
+.interview-app .cp-study-peeked-banner {
+  padding: 8px 14px;
+  font-size: 12px;
+  font-weight: 600;
+  background: var(--cp-status-gap-bg);
+  color: var(--cp-status-gap-fg);
+  border-bottom: 1px solid var(--cp-status-gap-border);
+  text-align: center;
+}
+
+.interview-app .cp-study-antipeek-veil {
+  position: absolute;
+  inset: 0;
+  z-index: 25;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: rgba(246, 243, 236, 0.78);
+  backdrop-filter: blur(8px);
+}
+
+.interview-app[data-interview-theme="dark"] .cp-study-antipeek-veil {
+  background: rgba(20, 18, 16, 0.84);
+}
+
+.interview-app .cp-study-antipeek-card {
+  width: min(480px, 100%);
+  padding: 24px 26px;
+  border-radius: var(--cp-radius-lg, 14px);
+  background: var(--cp-bg-surface);
+  border: 1px solid var(--cp-accent-border);
+  box-shadow: 0 20px 44px -16px rgba(20, 18, 15, 0.28);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 12px;
+}
+
+.interview-app .cp-study-antipeek-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 11px;
+  border-radius: var(--cp-radius-full);
+  background: var(--cp-accent-tint);
+  color: var(--cp-accent-text);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.interview-app .cp-study-antipeek-card h3 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--cp-text-primary);
+}
+
+.interview-app .cp-study-antipeek-card p {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.65;
+  color: var(--cp-text-secondary);
+}
+
+.interview-app .cp-study-antipeek-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 4px;
+}
+
+.interview-app .cp-study-antipeek-btn {
+  padding: 8px 15px;
+  border-radius: var(--cp-radius-sm);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  border: 1px solid var(--cp-border-strong);
+  background: var(--cp-bg-surface);
+  color: var(--cp-text-primary);
+}
+
+.interview-app .cp-study-antipeek-btn.is-primary {
+  background: var(--cp-accent-solid);
+  border-color: var(--cp-accent-solid);
+  color: var(--cp-text-on-accent);
+}
+
+.interview-app .cp-study-antipeek-btn.is-danger {
+  background: var(--cp-status-gap-bg);
+  border-color: var(--cp-status-gap-border);
+  color: var(--cp-status-gap-fg);
+}
+
+/* Inline Chat Mastery Banner */
+.interview-app .cp-chat-mastery-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 9px 14px;
+  margin: 0 0 12px;
+  border-radius: var(--cp-radius-md);
+  background: var(--cp-accent-tint);
+  border: 1px solid var(--cp-accent-border);
+  font-size: 12.5px;
+}
+
+.interview-app .cp-chat-mastery-banner.is-peeked {
+  background: var(--cp-status-gap-bg);
+  border-color: var(--cp-status-gap-border);
+}
+
+.interview-app .cp-chat-mastery-banner-main {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  color: var(--cp-accent-text);
+}
+
+.interview-app .cp-chat-mastery-banner.is-peeked .cp-chat-mastery-banner-main {
+  color: var(--cp-status-gap-fg);
+}
+
+.interview-app .cp-chat-mastery-banner-main span {
+  color: var(--cp-text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.interview-app .cp-chat-mastery-banner-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.interview-app .cp-chat-mastery-open-btn {
+  padding: 3px 10px;
+  border-radius: var(--cp-radius-full);
+  border: 1px solid var(--cp-border-default);
+  background: var(--cp-bg-surface);
+  color: var(--cp-text-primary);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+/* SRS Mastery Gate Launch & Active Stepper */
+.interview-app .cp-study-gate-card {
+  padding: 16px 18px;
+  border-radius: var(--cp-radius-md);
+  background: var(--cp-bg-surface);
+  border: 1px solid var(--cp-accent-border);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.interview-app .cp-study-gate-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.interview-app .cp-study-gate-top h3 {
+  margin: 0 0 4px;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--cp-text-primary);
+}
+
+.interview-app .cp-study-gate-top p {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--cp-text-secondary);
+  max-width: 520px;
+}
+
+.interview-app .cp-study-gate-head-actions {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.interview-app .cp-study-gate-primary-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 8px 15px;
+  border-radius: var(--cp-radius-sm);
+  border: 1px solid var(--cp-accent-solid);
+  background: var(--cp-accent-solid);
+  color: var(--cp-text-on-accent);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.interview-app .cp-study-gate-primary-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.interview-app .cp-study-gate-abort-btn {
+  padding: 6px 12px;
+  border-radius: var(--cp-radius-sm);
+  border: 1px solid var(--cp-status-gap-border);
+  background: var(--cp-status-gap-bg);
+  color: var(--cp-status-gap-fg);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.interview-app .cp-study-peek-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 10px;
+  border-radius: var(--cp-radius-full);
+  font-size: 11px;
+  font-weight: 600;
+  background: var(--cp-status-pass-bg);
+  color: var(--cp-status-pass-fg);
+  border: 1px solid var(--cp-status-pass-border);
+  white-space: nowrap;
+}
+
+.interview-app .cp-study-peek-pill.is-peeked {
+  background: var(--cp-status-gap-bg);
+  color: var(--cp-status-gap-fg);
+  border-color: var(--cp-status-gap-border);
+}
+
+.interview-app .cp-study-gate-dims {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+  gap: 8px;
+}
+
+.interview-app .cp-study-gate-dim-pill {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 10px;
+  border-radius: var(--cp-radius-sm);
+  background: var(--cp-bg-subtle);
+  border: 1px solid var(--cp-border-subtle);
+  color: var(--cp-text-muted);
+  font-size: 12px;
+}
+
+.interview-app .cp-study-gate-dim-pill small {
+  margin-left: auto;
+  font-size: 11px;
+  opacity: 0.9;
+}
+
+.interview-app .cp-study-gate-dim-pill.is-done {
+  background: var(--cp-status-pass-bg);
+  border-color: var(--cp-status-pass-border);
+  color: var(--cp-status-pass-fg);
+  font-weight: 600;
+}
+
+.interview-app .cp-study-gate-dim-pill.is-current {
+  background: var(--cp-accent-tint);
+  border-color: var(--cp-accent-border);
+  color: var(--cp-accent-text);
+  font-weight: 600;
+}
+
+/* Verdict Scorecard */
+.interview-app .cp-study-verdict-card {
+  padding: 18px 20px;
+  border-radius: var(--cp-radius-md);
+  background: var(--cp-bg-surface);
+  border: 1px solid var(--cp-status-gap-border);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.interview-app .cp-study-verdict-card.is-passed {
+  border-color: var(--cp-status-pass-border);
+}
+
+.interview-app .cp-study-verdict-card.is-degraded {
+  border-color: var(--cp-status-partial-border);
+}
+
+.interview-app .cp-study-verdict-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.interview-app .cp-study-verdict-score-group {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+  flex: 1 1 320px;
+}
+
+.interview-app .cp-study-verdict-score {
+  flex-shrink: 0;
+  min-width: 78px;
+  padding: 8px 12px;
+  border-radius: var(--cp-radius-md);
+  background: var(--cp-status-gap-bg);
+  color: var(--cp-status-gap-fg);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+
+.interview-app .cp-study-verdict-score.is-passed {
+  background: var(--cp-status-pass-bg);
+  color: var(--cp-status-pass-fg);
+}
+
+.interview-app .cp-study-verdict-score strong {
+  font-family: var(--cp-font-mono);
+  font-size: 24px;
+  line-height: 1.1;
+}
+
+.interview-app .cp-study-verdict-score span {
+  font-size: 10.5px;
+  font-weight: 600;
+}
+
+.interview-app .cp-study-verdict-headline h4 {
+  margin: 0 0 4px;
+  font-size: 14.5px;
+  font-weight: 700;
+  color: var(--cp-text-primary);
+}
+
+.interview-app .cp-study-verdict-headline p {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--cp-text-secondary);
+}
+
+.interview-app .cp-study-verdict-dims {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.interview-app .cp-study-verdict-dim {
+  padding: 10px 13px;
+  border-radius: var(--cp-radius-sm);
+  background: var(--cp-bg-canvas);
+  border: 1px solid var(--cp-border-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.interview-app .cp-study-verdict-dim.is-ok {
+  border-color: var(--cp-status-pass-border);
+}
+
+.interview-app .cp-study-verdict-dim.is-gap {
+  border-color: var(--cp-status-gap-border);
+}
+
+.interview-app .cp-study-verdict-dim-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12.5px;
+  color: var(--cp-text-primary);
+}
+
+.interview-app .cp-study-verdict-badge {
+  padding: 2px 8px;
+  border-radius: var(--cp-radius-full);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.interview-app .cp-study-verdict-badge.is-ok {
+  background: var(--cp-status-pass-bg);
+  color: var(--cp-status-pass-fg);
+}
+
+.interview-app .cp-study-verdict-badge.is-gap {
+  background: var(--cp-status-gap-bg);
+  color: var(--cp-status-gap-fg);
+}
+
+.interview-app .cp-study-verdict-detail {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--cp-text-secondary);
+}
+
+.interview-app .cp-study-verdict-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* SRS Filter Bar & 5-Stage Ebbinghaus Pips */
+.interview-app .cp-study-srs-filter-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.interview-app .cp-study-srs-filters {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.interview-app .cp-study-srs-filter-pill {
+  padding: 5px 11px;
+  border-radius: var(--cp-radius-full);
+  border: 1px solid var(--cp-border-default);
+  background: var(--cp-bg-surface);
+  color: var(--cp-text-secondary);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.interview-app .cp-study-srs-filter-pill.is-active {
+  background: var(--cp-accent-solid);
+  border-color: var(--cp-accent-solid);
+  color: var(--cp-text-on-accent);
+}
+
+.interview-app .cp-study-srs-legend {
+  font-size: 11.5px;
+  color: var(--cp-text-muted);
+}
+
+.interview-app .cp-study-srs-meta-left,
+.interview-app .cp-study-srs-meta-right {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.interview-app .cp-study-stage-ladder {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.interview-app .cp-study-stage-pip {
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-family: var(--cp-font-mono);
+  font-size: 10.5px;
+  background: var(--cp-bg-subtle);
+  color: var(--cp-text-muted);
+  border: 1px solid transparent;
+}
+
+.interview-app .cp-study-stage-pip.is-reached {
+  background: var(--cp-status-pass-bg);
+  color: var(--cp-status-pass-fg);
+}
+
+.interview-app .cp-study-stage-pip.is-current {
+  background: var(--cp-accent-tint);
+  color: var(--cp-accent-text);
+  border-color: var(--cp-accent-border);
+  font-weight: 700;
+}
+
+.interview-app .cp-study-srs-stats {
+  font-size: 11px;
+  color: var(--cp-text-muted);
+}
+
+.interview-app .cp-study-srs-due.is-due {
+  background: var(--cp-status-gap-bg);
+  color: var(--cp-status-gap-fg);
+  padding: 2px 8px;
+  border-radius: var(--cp-radius-full);
+  font-weight: 600;
+}
+
+.interview-app .cp-study-srs-origin-link {
+  align-self: flex-start;
+  border: 0;
+  background: transparent;
+  padding: 0;
+  font-size: 11.5px;
+  color: var(--cp-accent-text);
+  cursor: pointer;
+}
+
+.interview-app .cp-study-weak-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.interview-app .cp-study-weak-label {
+  font-size: 11px;
+  color: var(--cp-text-muted);
+}
+
+.interview-app .cp-study-weak-chip {
+  padding: 2px 8px;
+  border-radius: var(--cp-radius-full);
+  background: var(--cp-status-gap-bg);
+  color: var(--cp-status-gap-fg);
+  border: 1px solid var(--cp-status-gap-border);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.interview-app .cp-study-reveal-btn.is-warn {
+  border-color: var(--cp-status-gap-border);
+  color: var(--cp-status-gap-fg);
+}
+
+/* Empty Hero Global Progress Capsule (Slice 2) */
+.interview-app .cp-hero-study-left,
+.interview-app .cp-hero-study-right {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.interview-app .cp-hero-study-progress-pill {
+  padding: 3px 9px;
+  border-radius: var(--cp-radius-full);
+  background: var(--cp-status-pass-bg);
+  color: var(--cp-status-pass-fg);
+  border: 1px solid var(--cp-status-pass-border);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.interview-app .cp-hero-study-srs-btn.is-due {
+  background: var(--cp-status-gap-bg);
+  border-color: var(--cp-status-gap-border);
+  color: var(--cp-status-gap-fg);
+}
+
+.interview-app .cp-hero-study-srs-btn.is-due:hover {
+  background: var(--cp-status-gap-fg);
+  border-color: var(--cp-status-gap-fg);
+  color: var(--cp-text-on-accent);
+}

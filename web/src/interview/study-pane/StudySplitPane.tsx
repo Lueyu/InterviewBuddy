@@ -6,11 +6,15 @@ import {
   masteryStatusLabel,
   type CurriculumLessonSummary,
   type CurriculumNoteDetail,
+  type CurriculumProgressResponse,
   type StudyCardItem,
+  type StudyMasteryState,
 } from "../../api/curriculum";
 import { ErrorNotice, type ErrorLike } from "../kit/ErrorNotice";
 import { Icon } from "../kit/Icon";
+import { MasteryAntiPeekVeil } from "./MasteryAntiPeekVeil";
 import { StudyCurriculumReader, type StudyPaneAskRequest } from "./StudyCurriculumReader";
+import { StudySrsPanel, type SrsFilterScope } from "./StudySrsPanel";
 import "./studyPane.css";
 
 export type StudyPaneTab = "read" | "notes" | "srs";
@@ -19,12 +23,19 @@ interface StudySplitPaneProps {
   noteId: number | null;
   sectionId?: string | null;
   tab: StudyPaneTab;
+  initialSrsFilter?: SrsFilterScope;
+  masteryGate?: StudyMasteryState | null;
+  gateBusy?: boolean;
   onTabChange: (tab: StudyPaneTab) => void;
   onSelectLesson: (lesson: CurriculumLessonSummary) => void;
   onActiveSectionChange?: (sectionId: string) => void;
   onStartFreshSession: () => void;
   onClose: () => void;
   onAsk: (req: StudyPaneAskRequest) => void;
+  onStartMasteryGate?: (noteId: number, cardId?: number | null) => Promise<void> | void;
+  onPeekMasteryGate?: (cardId?: number | null) => Promise<void> | void;
+  onAbortMasteryGate?: () => Promise<void> | void;
+  onProgressChanged?: () => void;
   repoScanAllowed: boolean;
   liveDeviceOnline: boolean;
   cloudSourceAllowed: boolean;
@@ -36,12 +47,19 @@ export function StudySplitPane({
   noteId,
   sectionId,
   tab,
+  initialSrsFilter = "lesson",
+  masteryGate = null,
+  gateBusy = false,
   onTabChange,
   onSelectLesson,
   onActiveSectionChange,
   onStartFreshSession,
   onClose,
   onAsk,
+  onStartMasteryGate,
+  onPeekMasteryGate,
+  onAbortMasteryGate,
+  onProgressChanged,
   repoScanAllowed,
   liveDeviceOnline,
   cloudSourceAllowed,
@@ -64,8 +82,10 @@ export function StudySplitPane({
   const [savingNotes, setSavingNotes] = useState(false);
   const [notesFeedback, setNotesFeedback] = useState<string | null>(null);
 
-  // SRS cards state
-  const [cards, setCards] = useState<StudyCardItem[]>([]);
+  // SRS cards & progress state
+  const [lessonCards, setLessonCards] = useState<StudyCardItem[]>([]);
+  const [allDueCards, setAllDueCards] = useState<StudyCardItem[]>([]);
+  const [progress, setProgress] = useState<CurriculumProgressResponse | null>(null);
   const [cardsLoading, setCardsLoading] = useState(false);
   const [revealedAnswers, setRevealedAnswers] = useState<Record<number, string>>({});
   const [reviewingCardId, setReviewingCardId] = useState<number | null>(null);
@@ -125,11 +145,23 @@ export function StudySplitPane({
     };
   }, [effectiveNoteId, onLoadedNoteMeta]);
 
-  const loadCardsForNote = useCallback(async (targetNoteId: number) => {
+  const loadSrsData = useCallback(async (targetNoteId: number) => {
     setCardsLoading(true);
     try {
-      const res = await curriculumApi.listStudyCards();
-      setCards(res.items.filter((c) => c.note_id === targetNoteId));
+      const [lessonRes, dueRes, progRes] = await Promise.all([
+        curriculumApi.listStudyCards("ACTIVE", targetNoteId),
+        curriculumApi.listStudyCards("DUE"),
+        curriculumApi.getProgress().catch(() => null),
+      ]);
+      const titleByNote = new Map<number, string>();
+      if (progRes) {
+        for (const l of progRes.lessons) titleByNote.set(l.note_id, l.title);
+      }
+      setLessonCards(lessonRes.items);
+      setAllDueCards(
+        dueRes.items.map((c) => ({ ...c, note_title: c.note_title ?? titleByNote.get(c.note_id) ?? null })),
+      );
+      if (progRes) setProgress(progRes);
     } catch (err) {
       setError(normalizeError(err));
     } finally {
@@ -139,9 +171,25 @@ export function StudySplitPane({
 
   useEffect(() => {
     if (tab === "srs" && effectiveNoteId) {
-      void loadCardsForNote(effectiveNoteId);
+      void loadSrsData(effectiveNoteId);
     }
-  }, [effectiveNoteId, loadCardsForNote, tab]);
+  }, [effectiveNoteId, loadSrsData, masteryGate?.revision, tab]);
+
+  const onProgressChangedRef = useRef(onProgressChanged);
+  onProgressChangedRef.current = onProgressChanged;
+  const lastCompletedGateKeyRef = useRef<string | null>(
+    masteryGate?.status === "completed" ? `${masteryGate.run_id}:${masteryGate.revision}` : null,
+  );
+
+  // Reload lessons once when a live mastery gate transitions to a new completed revision
+  useEffect(() => {
+    if (masteryGate?.status !== "completed") return;
+    const key = `${masteryGate.run_id}:${masteryGate.revision}`;
+    if (lastCompletedGateKeyRef.current === key) return;
+    lastCompletedGateKeyRef.current = key;
+    void loadLessons();
+    onProgressChangedRef.current?.();
+  }, [loadLessons, masteryGate?.revision, masteryGate?.run_id, masteryGate?.status]);
 
   // Close lesson switcher dropdown on outside click
   useEffect(() => {
@@ -160,6 +208,13 @@ export function StudySplitPane({
     [effectiveNoteId, lessons, note?.id],
   );
   const personalDirty = personalDraft !== savedPersonal;
+
+  const isReaderLockedByGate = Boolean(
+    note && masteryGate?.active && masteryGate.note_id === note.id && !masteryGate.peeked,
+  );
+  const isGatePeekedHere = Boolean(
+    note && masteryGate?.active && masteryGate.note_id === note.id && masteryGate.peeked,
+  );
 
   const handleSavePersonalNotes = async () => {
     if (!note || savingNotes) return;
@@ -183,6 +238,9 @@ export function StudySplitPane({
     try {
       const res = await curriculumApi.revealStudyCard(cardId);
       setRevealedAnswers((prev) => ({ ...prev, [cardId]: res.answer }));
+      if (masteryGate?.active && note && masteryGate.note_id === note.id && !masteryGate.peeked) {
+        await onPeekMasteryGate?.(cardId);
+      }
     } catch (err) {
       setError(normalizeError(err));
     }
@@ -193,18 +251,40 @@ export function StudySplitPane({
     try {
       const reqId = `srs-${cardId}-${Date.now()}`;
       const updated = await curriculumApi.reviewStudyCard(cardId, rating, reqId);
-      setCards((prev) => prev.map((c) => (c.id === cardId ? updated : c)));
+      setLessonCards((prev) => prev.map((c) => (c.id === cardId ? updated : c)));
+      setAllDueCards((prev) =>
+        updated.is_due
+          ? prev.map((c) => (c.id === cardId ? { ...c, ...updated } : c))
+          : prev.filter((c) => c.id !== cardId),
+      );
       setRevealedAnswers((prev) => {
         const next = { ...prev };
         delete next[cardId];
         return next;
       });
+      if (effectiveNoteId) {
+        void loadSrsData(effectiveNoteId);
+      }
+      void loadLessons();
+      onProgressChanged?.();
     } catch (err) {
       setError(normalizeError(err));
     } finally {
       setReviewingCardId(null);
     }
   };
+
+  const handleSelectCardLesson = (targetNoteId: number) => {
+    const found = lessons.find((l) => l.id === targetNoteId);
+    if (found) onSelectLesson(found);
+  };
+
+  const dueBadgeCount = useMemo(() => {
+    if (tab === "srs" && lessonCards.length > 0) {
+      return lessonCards.filter((c) => c.is_due).length;
+    }
+    return note?.due_cards_count ?? 0;
+  }, [lessonCards, note?.due_cards_count, tab]);
 
   return (
     <aside
@@ -225,10 +305,7 @@ export function StudySplitPane({
             <span className="cp-study-switcher-label">
               {note
                 ? lessons.length > 0 && currentIndex >= 0
-                  ? copy(
-                      `${currentIndex + 1}/${lessons.length} · ${note.title}`,
-                      `${currentIndex + 1}/${lessons.length} · ${note.title}`,
-                    )
+                  ? `${currentIndex + 1}/${lessons.length} · ${note.title}`
                   : note.title
                 : lessonsLoading
                   ? copy("加载课程目录…", "Loading curriculum…")
@@ -299,7 +376,7 @@ export function StudySplitPane({
             className={`cp-study-tab${tab === "read" ? " is-active" : ""}`}
             onClick={() => onTabChange("read")}
           >
-            {copy("精读正文", "Lesson")}
+            {isReaderLockedByGate ? copy("精读正文 · 锁", "Lesson · Locked") : copy("精读正文", "Lesson")}
           </button>
           <button
             type="button"
@@ -321,8 +398,8 @@ export function StudySplitPane({
             onClick={() => onTabChange("srs")}
           >
             {copy("SRS 抽查", "SRS Cards")}
-            {note && note.due_cards_count > 0 ? (
-              <span className="cp-study-count-badge cp-tabular">{note.due_cards_count}</span>
+            {dueBadgeCount > 0 ? (
+              <span className="cp-study-count-badge cp-tabular">{dueBadgeCount}</span>
             ) : null}
           </button>
         </div>
@@ -373,16 +450,37 @@ export function StudySplitPane({
       ) : note ? (
         <div className="cp-study-pane-body">
           {tab === "read" ? (
-            <StudyCurriculumReader
-              note={note}
-              activeSectionId={sectionId}
-              onActiveSectionChange={onActiveSectionChange}
-              repoScanAllowed={repoScanAllowed}
-              liveDeviceOnline={liveDeviceOnline}
-              cloudSourceAllowed={cloudSourceAllowed}
-              onAsk={onAsk}
-              english={english}
-            />
+            <div className={`cp-study-reader-guard-wrap${isReaderLockedByGate ? " is-locked" : ""}`}>
+              {isGatePeekedHere ? (
+                <div className="cp-study-peeked-banner" data-testid="study-peeked-banner" role="status">
+                  {copy(
+                    `已记录中途偷看讲义 · 本轮 3 问通关得分将封顶 ${masteryGate?.missing_dimension_score_cap ?? 60} 分判重来`,
+                    `Peek recorded — this mastery gate is capped at ${masteryGate?.missing_dimension_score_cap ?? 60} (Again)`,
+                  )}
+                </div>
+              ) : null}
+              <StudyCurriculumReader
+                note={note}
+                activeSectionId={sectionId}
+                onActiveSectionChange={onActiveSectionChange}
+                repoScanAllowed={repoScanAllowed}
+                liveDeviceOnline={liveDeviceOnline}
+                cloudSourceAllowed={cloudSourceAllowed}
+                onAsk={onAsk}
+                english={english}
+              />
+              {isReaderLockedByGate && masteryGate ? (
+                <MasteryAntiPeekVeil
+                  currentRound={masteryGate.current_round}
+                  totalQuestions={masteryGate.questions_per_gate}
+                  scoreCap={masteryGate.missing_dimension_score_cap}
+                  busy={gateBusy}
+                  english={english}
+                  onReturnToSrs={() => onTabChange("srs")}
+                  onConfirmPeek={() => void onPeekMasteryGate?.(null)}
+                />
+              ) : null}
+            </div>
           ) : tab === "notes" ? (
             <div className="cp-study-notes-panel" data-testid="study-personal-notes-panel">
               <div className="cp-study-notes-head">
@@ -431,107 +529,26 @@ export function StudySplitPane({
               />
             </div>
           ) : (
-            <div className="cp-study-srs-panel" data-testid="study-srs-panel">
-              <div className="cp-study-srs-head">
-                <div>
-                  <h3>{copy("本讲间隔复习抽查卡片", "Lesson Spaced-Repetition Cards")}</h3>
-                  <p>
-                    {copy(
-                      "先闭眼口述完整权衡与指标，再点击揭晓答案并如实评分。",
-                      "Recite tradeoffs and metrics aloud before revealing the reference answer.",
-                    )}
-                  </p>
-                </div>
-                <span className="cp-study-srs-counter cp-tabular">
-                  {copy(`共 ${cards.length} 张`, `${cards.length} cards`)}
-                </span>
-              </div>
-              {cardsLoading ? (
-                <p className="cp-study-loading">{copy("加载卡片中…", "Loading cards…")}</p>
-              ) : cards.length === 0 ? (
-                <p className="cp-study-srs-empty">
-                  {copy("本讲暂未绑定抽查卡片，可在导入 JSON 的 cards 字段中附带种子卡片。", "No SRS seed cards attached to this lesson yet.")}
-                </p>
-              ) : (
-                <div className="cp-study-srs-list">
-                  {cards.map((card) => {
-                    const revealed = revealedAnswers[card.id];
-                    return (
-                      <article key={card.id} className="cp-study-srs-card" data-testid={`study-srs-card-${card.id}`}>
-                        <div className="cp-study-srs-card-meta">
-                          <span className="cp-study-srs-kp">{card.knowledge_point}</span>
-                          {card.next_review_at ? (
-                            <span className="cp-study-srs-due cp-tabular">
-                              {new Date(card.next_review_at) <= new Date()
-                                ? copy("已到期", "Due now")
-                                : new Date(card.next_review_at).toLocaleDateString()}
-                            </span>
-                          ) : null}
-                        </div>
-                        <p className="cp-study-srs-q">{card.question}</p>
-                        {revealed !== undefined ? (
-                          <div className="cp-study-srs-a">
-                            <p>{revealed}</p>
-                            <div className="cp-study-srs-ratings">
-                              <button
-                                type="button"
-                                className="cp-study-rate-btn is-again"
-                                disabled={reviewingCardId === card.id}
-                                onClick={() => void handleReviewCard(card.id, "again")}
-                              >
-                                {copy("没答出 · 重来", "Again")}
-                              </button>
-                              <button
-                                type="button"
-                                className="cp-study-rate-btn is-hard"
-                                disabled={reviewingCardId === card.id}
-                                onClick={() => void handleReviewCard(card.id, "hard")}
-                              >
-                                {copy("磕绊 · 困难", "Hard")}
-                              </button>
-                              <button
-                                type="button"
-                                className="cp-study-rate-btn is-good"
-                                disabled={reviewingCardId === card.id}
-                                onClick={() => void handleReviewCard(card.id, "good")}
-                              >
-                                {copy("流畅讲透 · 通过", "Good")}
-                              </button>
-                            </div>
-                          </div>
-                        ) : (
-                          <div className="cp-study-srs-actions">
-                            <button
-                              type="button"
-                              className="cp-study-reveal-btn"
-                              onClick={() => void handleRevealCard(card.id)}
-                            >
-                              {copy("揭晓答案", "Reveal Answer")}
-                            </button>
-                            <button
-                              type="button"
-                              className="cp-study-ask-card-btn"
-                              onClick={() =>
-                                onAsk({
-                                  noteId: note.id,
-                                  noteTitle: note.title,
-                                  sectionId: sectionId ?? null,
-                                  tocOutline: (note.sections ?? []).map((s) => ({ id: s.section_id, title: s.title })),
-                                  quotedText: `【SRS 抽查题】${card.question}`,
-                                  action: "ask_excerpt",
-                                })
-                              }
-                            >
-                              {copy("在左侧口述作答 →", "Answer in Chat →")}
-                            </button>
-                          </div>
-                        )}
-                      </article>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
+            <StudySrsPanel
+              key={`${note.id}:${initialSrsFilter}`}
+              note={note}
+              lessonCards={lessonCards}
+              allDueCards={allDueCards}
+              progress={progress}
+              cardsLoading={cardsLoading}
+              revealedAnswers={revealedAnswers}
+              reviewingCardId={reviewingCardId}
+              masteryGate={masteryGate}
+              gateBusy={gateBusy}
+              initialFilter={initialSrsFilter}
+              english={english}
+              onRevealCard={(id) => void handleRevealCard(id)}
+              onReviewCard={(id, rating) => void handleReviewCard(id, rating)}
+              onStartMasteryGate={(nid, cid) => void onStartMasteryGate?.(nid, cid)}
+              onAbortMasteryGate={() => void onAbortMasteryGate?.()}
+              onJumpToLessonRead={() => onTabChange("read")}
+              onSelectCardLesson={handleSelectCardLesson}
+            />
           )}
         </div>
       ) : null}
