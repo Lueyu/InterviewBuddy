@@ -1,5 +1,6 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { normalizeError } from "../../api/client";
+import { curriculumApi, type CloudSourcePolicyState } from "../../api/curriculum";
 import {
   buildVerifiedPairingCommands,
   devicesApi,
@@ -32,8 +33,41 @@ export function DevicesPanel() {
   const [pairing, setPairing] = useState<StartPairingResponse | null>(null);
   const [pendingRevokeId, setPendingRevokeId] = useState<number | null>(null);
   const [actionError, setActionError] = useState<ErrorLike>(null);
+  const [sourcePolicy, setSourcePolicy] = useState<CloudSourcePolicyState | null>(null);
+  const [policyBusy, setPolicyBusy] = useState(false);
   const error: ErrorLike = actionError ?? (devicesQuery.error ? normalizeError(devicesQuery.error) : null);
   const setError = setActionError;
+
+  useEffect(() => {
+    let cancelled = false;
+    curriculumApi
+      .getCloudSourcePolicy()
+      .then((res) => {
+        if (!cancelled) setSourcePolicy(res);
+      })
+      .catch(() => {
+        /* ignore if unavailable */
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  async function handleToggleCloudSource(nextVal: boolean) {
+    if (policyBusy || sourcePolicy?.is_demo) return;
+    setPolicyBusy(true);
+    setError(null);
+    try {
+      const updated = await curriculumApi.updateCloudSourcePolicy(nextVal);
+      setSourcePolicy(updated);
+      notifyDevicesChanged();
+      window.dispatchEvent(new Event("interview-context-changed"));
+    } catch (err) {
+      setError(normalizeError(err));
+    } finally {
+      setPolicyBusy(false);
+    }
+  }
 
   const loadAll = async () => {
     setActionError(null);
@@ -138,6 +172,97 @@ export function DevicesPanel() {
             />
           </div>
         )}
+      </section>
+
+      <section className="ia-settings-card" data-section="cloud-source-opt-in" data-testid="cloud-source-policy-card">
+        <header className="ia-settings-card-head">
+          <span className="ia-settings-icon" aria-hidden="true">
+            <Icon name="shield-check" size={18} />
+          </span>
+          <div className="ia-settings-card-title">
+            <div className="ia-settings-card-title-row">
+              <h2>{label("本机源码与文件联动授权", "Local Source & File Opt-In")}</h2>
+              {sourcePolicy ? (
+                <span
+                  className={`cp-device-badge ${sourcePolicy.effective_allowed ? "is-online" : "is-offline"}`}
+                  data-testid="cloud-source-policy-status"
+                >
+                  {sourcePolicy.is_demo
+                    ? label("演示只读 · 已锁定关闭", "Demo read-only")
+                    : sourcePolicy.effective_allowed
+                      ? label("已开启原样切片联动", "Enabled (bounded slices)")
+                      : label("默认关闭（仅摘要上云）", "Disabled by default")}
+                </span>
+              ) : null}
+            </div>
+            <p>
+              {label(
+                "开启后，精读与对话中的 AI 教练可通过本机守护进程按需读取你已授权目录中的源码切片（≤150 行），原样呈现变量与业务逻辑，无需语义脱敏。",
+                "When enabled alongside local CLI scope grant, the AI tutor can read bounded (<=150-line) source slices verbatim via your local daemon.",
+              )}
+            </p>
+          </div>
+          <div className="ia-settings-card-actions">
+            <label className="cp-policy-switch" data-testid="cloud-source-policy-toggle-wrap">
+              <input
+                type="checkbox"
+                data-testid="cloud-source-policy-toggle"
+                checked={Boolean(sourcePolicy?.allow_cloud_source_transfer)}
+                disabled={policyBusy || !sourcePolicy || sourcePolicy.is_demo}
+                onChange={(ev) => void handleToggleCloudSource(ev.target.checked)}
+              />
+              <span>
+                {sourcePolicy?.allow_cloud_source_transfer
+                  ? label("已同意联动", "Allowed")
+                  : label("关闭", "Off")}
+              </span>
+            </label>
+          </div>
+        </header>
+
+        <ul className="cp-policy-guardrails">
+          <li>
+            <strong>{label("1. 双端显式授权：", "1. Dual-side opt-in: ")}</strong>
+            {label(
+              "须同时开启此处工作区开关，并在本机 CLI 为目标仓库授予 --scope source 权限。",
+              "Requires both this workspace toggle and local CLI --scope source grant.",
+            )}
+          </li>
+          <li>
+            <strong>{label("2. 仅限内存推理、云端零落盘：", "2. Zero server persistence: ")}</strong>
+            {label(
+              "切片仅在当前会话 LLM 推理上下文中使用，严禁写入云端数据库、RAG 索引或日志。",
+              "Slices stay strictly in ephemeral LLM context and are never persisted on cloud storage.",
+            )}
+          </li>
+          <li>
+            <strong>{label("3. 本机强拦截高敏凭据：", "3. Local secret blocklist: ")}</strong>
+            {label(
+              ".env、私钥、证书与密钥文件永远在离开本机前被本地黑名单直接拦截。",
+              ".env files, private keys, and credentials are always blocked locally before leaving your device.",
+            )}
+          </li>
+          <li>
+            <strong>{label("4. 按需微切片、支持行号漂移自愈：", "4. Bounded slices with symbol self-healing: ")}</strong>
+            {label(
+              "单次最多 150 行，按函数/类符号自动重定位，重构改行号后依然准确读取。",
+              "Capped at 150 lines per call with automatic symbol re-location after refactors.",
+            )}
+          </li>
+        </ul>
+
+        <div className="cp-device-code-box">
+          <div className="cp-device-code-header">
+            <span className="cp-device-code-label">
+              {label("本机 CLI 仓库授权与启动守护进程命令", "Local CLI grant & daemon start commands")}
+            </span>
+          </div>
+          <OsCommandTerminal
+            testIdPrefix="source-policy-os-cmd"
+            powershell={`interviewbuddy policy grant-repository <repo_url> --scope source --yes\ninterviewbuddy daemon start`}
+            posix={`interviewbuddy policy grant-repository <repo_url> --scope source --yes\ninterviewbuddy daemon start`}
+          />
+        </div>
       </section>
 
       <section className="ia-settings-card" data-section="paired-devices-list">

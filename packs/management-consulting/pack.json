@@ -164,5 +164,27 @@
         }
       ]
     }
+  },
+  "mastery_rubric": {
+    "questions_per_gate": 3,
+    "pass_score": 80,
+    "missing_dimension_score_cap": 60,
+    "required_dimensions": [
+      {
+        "key": "mece_structure",
+        "label_zh": "MECE 拆解与假设树",
+        "label_en": "MECE Structure & Issue Tree"
+      },
+      {
+        "key": "quantitative_sizing",
+        "label_zh": "定量测算与口径自洽",
+        "label_en": "Quantitative Sizing & Consistency"
+      },
+      {
+        "key": "synthesis_recommendation",
+        "label_zh": "结论先行与风险退路",
+        "label_en": "Pyramid Synthesis & Risk Mitigations"
+      }
+    ]
   }
 }

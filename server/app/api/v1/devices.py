@@ -417,12 +417,49 @@ async def patch_device_plugin_endpoint(
     )
 
 
+class CloudSourcePolicyPatchBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    allow_cloud_source_transfer: bool
+
+
+@router.get("/devices/source-policy")
+async def get_device_source_policy_endpoint(
+    ws: Workspace = Depends(get_workspace),
+) -> dict[str, Any]:
+    from app.domains.config_control.cloud_source_policy import serialize_cloud_source_policy
+
+    return serialize_cloud_source_policy(ws)
+
+
+@router.patch("/devices/source-policy")
+async def patch_device_source_policy_endpoint(
+    body: CloudSourcePolicyPatchBody,
+    ws: Workspace = Depends(get_workspace),
+    session: AsyncSession = Depends(get_session),
+    _principal: AuthenticatedPrincipal = Depends(require_auth),
+) -> dict[str, Any]:
+    from app.domains.config_control.cloud_source_policy import apply_cloud_source_transfer_setting
+
+    _ensure_not_demo(ws)
+    row = await session.get(Workspace, ws.id)
+    if row is None:
+        raise HTTPException(status_code=404, detail="工作区不存在。")
+    try:
+        result = apply_cloud_source_transfer_setting(row, body.allow_cloud_source_transfer)
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    await session.commit()
+    return result
+
+
 @router.post("/devices/rpc")
 async def dispatch_edge_rpc_endpoint(
     body: DispatchEdgeRpcBody,
     ws: Workspace = Depends(get_workspace),
     _principal: AuthenticatedPrincipal = Depends(require_auth),
 ) -> dict[str, Any]:
+    from app.domains.config_control.cloud_source_policy import get_cloud_source_transfer_setting
+
     _ensure_not_demo(ws)
     return await get_edge_ws_hub().dispatch_rpc(
         workspace_id=ws.id,
@@ -430,6 +467,7 @@ async def dispatch_edge_rpc_endpoint(
         params=body.params,
         device_id=body.device_id,
         timeout_ms=body.timeout_ms,
+        allow_cloud_source_opt_in=get_cloud_source_transfer_setting(ws),
     )
 
 

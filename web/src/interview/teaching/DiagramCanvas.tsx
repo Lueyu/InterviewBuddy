@@ -1,140 +1,101 @@
-import { useId, useLayoutEffect, useRef, useState } from "react";
+import { useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { triggerTactile } from "../kit/tactileFeedback";
-import type { DiagramBlock } from "./teachingTypes";
+import { computeCausalPath, computeDiagramLayout } from "./diagramLayout";
+import type { DiagramBlock, DiagramNodeRole } from "./teachingTypes";
 
-const halfHeight = 22;
-type Point = { x: number; y: number };
-type Link = Point & { d: string; labelWidth: number; rotate?: number };
-
-// Size the graph for its card, which may be in a grid, a sidebar or the zoom dialog.
-function layout(block: DiagramBlock, available: number) {
-  const count = Math.max(1, block.nodes.length);
-  // Parallel or opposing transitions need their own rows. Only a true
-  // sequence carries step numbers, so the state graph implies no ordering.
-  const pairs = new Set(block.edges.map(([a, b]) => Math.min(a, b) * count + Math.max(a, b)));
-  const lanes = block.kind === "sequence" || pairs.size < block.edges.length;
-  const tree = !lanes && block.kind === "decision_tree";
-  const depth = Math.floor(Math.log2(count));
-  const columns = lanes ? count : tree ? 2 ** depth
-    : available < 480 ? 1 : Math.min(count, available < 648 ? 2 : 3);
-  const stacked = !lanes && !tree && columns === 1;
-  // Swimlanes and tree leaves share a coordinate system. Pan those inside the card.
-  const width = lanes || tree
-    ? Math.max(columns * (lanes && columns === 2 ? 128 : 144), Math.min(available, columns * 232))
-    : Math.min(available, stacked ? 404 : columns * 280);
-  const step = width / columns;
-  const hasBranch = stacked && block.edges.some(([a, b]) => Math.abs(a - b) > 1);
-  const gutter = lanes || tree ? 20 : hasBranch ? 80 : 72;
-  const nodeWidth = Math.floor(Math.min(stacked ? 248 : 196, step - gutter));
-  const points = block.nodes.map((_, i) => {
-    if (lanes) return { x: (i + 0.5) * step, y: 38 };
-    if (tree) {
-      const level = Math.floor(Math.log2(i + 1));
-      const cells = 2 ** level;
-      return { x: (i + 1.5 - cells) * width / cells, y: 38 + level * 100 };
-    }
-    const row = Math.floor(i / columns);
-    const col = row % 2 ? columns - 1 - i % columns : i % columns;
-    return { x: (col + 0.5) * step, y: stacked ? 38 + row * 80 : 60 + row * 132 };
-  });
-  const height = lanes ? 86 + block.edges.length * 50 : (points[count - 1]?.y || 38) + 38;
-  return { points, width, height, nodeWidth, step, stacked, lanes };
-}
-
-function connector(graph: ReturnType<typeof layout>, a: Point, b: Point, i: number): Link {
-  const { nodeWidth, step, stacked, lanes, width } = graph;
-  const half = nodeWidth / 2;
-  const x = (a.x + b.x) / 2;
-  const y = (a.y + b.y) / 2;
-  const dx = Math.sign(b.x - a.x);
-  const dy = Math.sign(b.y - a.y);
-  if (lanes) {
-    const line = 94 + i * 50;
-    return {
-      d: a === b ? `M ${a.x} ${line} h 36 v 16 h -36` : `M ${a.x} ${line} H ${b.x}`,
-      x, y: line - 7, labelWidth: Math.min(step * 1.5, 2 * Math.min(x, width - x) - 12),
-    };
-  }
-  // Attach arrowheads just outside the node, never under its opaque fill.
-  if (a === b) {
-    const right = a.x + half;
-    const side = stacked ? 24 : Math.min(24, (step - nodeWidth) / 2 - 3);
-    return {
-      d: `M ${right} ${y - 8} h ${side} v 16 H ${right + 2}`,
-      x, y: y - 29, labelWidth: nodeWidth,
-    };
-  }
-  if (stacked) {
-    const left = x - half;
-    if (Math.abs(a.y - b.y) === 80) {
-      const lane = left + 36;
-      return {
-        d: `M ${lane} ${a.y + dy * halfHeight} V ${b.y - dy * 25}`,
-        x: x + 20, y: y + 4, labelWidth: nodeWidth - 52,
-      };
-    }
-    // A branch skipping a state runs beside the column, not through another button.
-    const side = x + dy * half;
-    return {
-      d: `M ${side} ${a.y} h ${dy * 15} V ${b.y} H ${side + dy * 3}`,
-      x: side + dy * 20, y, rotate: 90 * dy, labelWidth: Math.abs(a.y - b.y) - 24,
-    };
-  }
-  if (!dy) {
-    const far = Math.abs(a.x - b.x) > step + 1;
-    return {
-      d: far ? `M ${a.x} ${y - halfHeight} V ${y - 45} H ${b.x} V ${y - 25}`
-        : `M ${a.x + dx * half} ${y} H ${b.x - dx * (half + 3)}`,
-      x, y: y - (far ? 45 : 31), labelWidth: step - 16,
-    };
-  }
-  return {
-    d: `M ${a.x} ${a.y + dy * halfHeight} C ${a.x} ${y}, ${b.x} ${y}, ${b.x} ${b.y - dy * 25}`,
-    x, y: y + (dx ? 6 : -20), labelWidth: Math.min(step - 14, Math.abs(b.x - a.x) || step - 14),
+export interface DiagramAskNodePayload {
+  title: string;
+  nodeIndex: number;
+  nodeLabel: string;
+  detail?: string;
+  codeRef?: {
+    repo?: string;
+    path: string;
+    symbol?: string;
+    start_line?: number;
+    end_line?: number;
   };
 }
 
-// Keep mixed Chinese and Latin labels in the box. The inspector and accessible
-// names always carry the full text, including transitions on nodes with notes.
-function lines(label: string, width: number, size: number, limit: number) {
-  const result: string[] = [];
-  let row = "";
-  let used = 0;
-  const unitsOf = (char: string) => /[il.,:;|!\s]/.test(char) ? 0.36
-    : /[a-z0-9_()/=-]/.test(char) ? 0.61 : /[A-LN-VX-Z]/.test(char) ? 0.76 : 1;
-  const measure = (word: string) => Array.from(word).reduce((n, c) => n + unitsOf(c), 0);
-  const words = label.match(/[A-Za-z0-9_()[\]{}=]+|./gu) ?? [];
-  for (const word of words.flatMap(w => measure(w) > width / size ? Array.from(w) : [w])) {
-    const units = measure(word);
-    if (used + units > width / size && row) {
-      if (result.length === limit - 1) {
-        const end = Array.from(row.trimEnd());
-        while (end.length && measure(end.join("")) + 1 > width / size) end.pop();
-        row = end.join("") + "…";
-        break;
-      }
-      result.push(row.trim());
-      row = "";
-      used = 0;
-    }
-    row += word;
-    used += units;
+function RoleGlyph({ role, x, y }: { role?: DiagramNodeRole; x: number; y: number }) {
+  switch (role) {
+    case "db":
+    case "store":
+      return (
+        <g transform={`translate(${x}, ${y})`} className="cp-tb-role-glyph" aria-hidden="true">
+          <ellipse cx="6" cy="2.5" rx="5" ry="2" />
+          <path d="M 1 2.5 V 9.5 C 1 10.6 3.2 11.5 6 11.5 C 8.8 11.5 11 10.6 11 9.5 V 2.5" />
+          <path d="M 1 6 C 1 7.1 3.2 8 6 8 C 8.8 8 11 7.1 11 6" />
+        </g>
+      );
+    case "llm":
+      return (
+        <g transform={`translate(${x}, ${y})`} className="cp-tb-role-glyph" aria-hidden="true">
+          <path d="M 6 0.5 L 7.6 4.4 L 11.5 6 L 7.6 7.6 L 6 11.5 L 4.4 7.6 L 0.5 6 L 4.4 4.4 Z" />
+        </g>
+      );
+    case "decision":
+      return (
+        <g transform={`translate(${x}, ${y})`} className="cp-tb-role-glyph" aria-hidden="true">
+          <polygon points="6,1 11,6 6,11 1,6" />
+        </g>
+      );
+    case "cache":
+    case "queue":
+      return (
+        <g transform={`translate(${x}, ${y})`} className="cp-tb-role-glyph" aria-hidden="true">
+          <path d="M 3 2 H 9 A 2 2 0 0 1 11 4 V 8 A 2 2 0 0 1 9 10 H 3 A 2 2 0 0 1 1 8 V 4 A 2 2 0 0 1 3 2 Z" />
+          <line x1="4.5" y1="2" x2="4.5" y2="10" />
+          <line x1="8" y1="2" x2="8" y2="10" />
+        </g>
+      );
+    case "client":
+      return (
+        <g transform={`translate(${x}, ${y})`} className="cp-tb-role-glyph" aria-hidden="true">
+          <circle cx="6" cy="4" r="2.5" />
+          <path d="M 1.5 11 C 2 8.4 3.8 7.5 6 7.5 C 8.2 7.5 10 8.4 10.5 11" />
+        </g>
+      );
+    default:
+      if (!role) return null;
+      return (
+        <g transform={`translate(${x}, ${y})`} className="cp-tb-role-glyph" aria-hidden="true">
+          <path d="M 3.7 1.5 H 8.3 A 2.2 2.2 0 0 1 10.5 3.7 V 8.3 A 2.2 2.2 0 0 1 8.3 10.5 H 3.7 A 2.2 2.2 0 0 1 1.5 8.3 V 3.7 A 2.2 2.2 0 0 1 3.7 1.5 Z" />
+          <circle cx="6" cy="6" r="1.5" />
+        </g>
+      );
   }
-  return [...result, row.trim()];
 }
 
-export function DiagramCanvas({ block, selected, onSelect }: {
+export function DiagramCanvas({
+  block,
+  selected,
+  onSelect,
+  onAskNode,
+  english = false,
+}: {
   block: DiagramBlock;
   selected: number;
   onSelect: (index: number) => void;
+  onAskNode?: (payload: DiagramAskNodePayload) => void;
+  english?: boolean;
 }) {
-  const marker = "arr-" + useId().replace(/:/g, "");
-  const scroll = useRef<HTMLDivElement>(null);
-  const [available, setAvailable] = useState(720);
+  const copy = (zh: string, en: string) => (english ? en : zh);
+  const markerId = "arr-" + useId().replace(/:/g, "");
+  const activeMarkerId = markerId + "-active";
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const dialogRef = useRef<HTMLDialogElement>(null);
+
+  const [available, setAvailable] = useState(680);
+  const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
+  const [zoom, setZoom] = useState(1);
+  const [playbackStep, setPlaybackStep] = useState<number | null>(null);
+  const [fullscreen, setFullscreen] = useState(false);
+
   useLayoutEffect(() => {
-    const box = scroll.current;
+    const box = scrollRef.current;
     if (!box) return;
-    const measure = () => setAvailable(Math.max(196, box.clientWidth - 4));
+    const measure = () => setAvailable(Math.max(260, box.clientWidth - 8));
     measure();
     if (typeof ResizeObserver === "undefined") return;
     const observer = new ResizeObserver(measure);
@@ -142,64 +103,301 @@ export function DiagramCanvas({ block, selected, onSelect }: {
     return () => observer.disconnect();
   }, []);
 
-  const graph = layout(block, available);
-  const { points, width, height, nodeWidth, lanes } = graph;
-  const sequence = block.kind === "sequence";
-  return (
-    <div className="cp-tb-svg-scroll" ref={scroll}>
-      <svg className="cp-tb-svg" role="group" aria-label={block.title}
-        viewBox={`0 0 ${width} ${height}`} width={width} height={height}>
+  const layout = useMemo(() => computeDiagramLayout(block, fullscreen ? 1040 : available), [block, available, fullscreen]);
+
+  const totalSteps = Math.max(1, layout.stepOrder.length);
+  const focusIdx = playbackStep !== null ? (layout.stepOrder[playbackStep] ?? selected) : (hoveredIdx ?? selected);
+  const causal = useMemo(() => computeCausalPath(block.edges, focusIdx), [block.edges, focusIdx]);
+  const hasFocus = focusIdx >= 0 && block.edges.length > 0;
+
+  const activeNodeDetail = block.node_details?.[focusIdx];
+  const activeNodeLabel = block.nodes[focusIdx] ?? block.nodes[0] ?? "";
+
+  const stepPlayback = () => {
+    triggerTactile("tick");
+    setPlaybackStep((prev) => {
+      const next = prev === null ? 0 : (prev + 1) % totalSteps;
+      const targetNode = layout.stepOrder[next] ?? 0;
+      onSelect(targetNode);
+      return next;
+    });
+  };
+
+  const openFullscreen = () => {
+    setFullscreen(true);
+    dialogRef.current?.showModal?.();
+  };
+
+  const closeFullscreen = () => {
+    setFullscreen(false);
+    dialogRef.current?.close?.();
+  };
+
+  const renderSvg = (scaleFactor: number) => {
+    const scaledW = Math.round(layout.width * scaleFactor);
+    const scaledH = Math.round(layout.height * scaleFactor);
+    return (
+      <svg
+        className="cp-tb-svg"
+        role="group"
+        aria-label={block.title}
+        viewBox={`0 0 ${layout.width} ${layout.height}`}
+        width={scaledW}
+        height={scaledH}
+      >
         <defs>
-          <marker id={marker} viewBox="0 0 10 10" refX="9" refY="5"
-            markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-            <path d="M 0 0 L 10 5 L 0 10 z" className="cp-tb-svg-arrow" />
+          <marker
+            id={markerId}
+            viewBox="0 0 10 10"
+            refX="8.5"
+            refY="5"
+            markerWidth="6.5"
+            markerHeight="6.5"
+            orient="auto-start-reverse"
+          >
+            <path d="M 0 1 L 9 5 L 0 9 z" className="cp-tb-svg-arrow" />
+          </marker>
+          <marker
+            id={activeMarkerId}
+            viewBox="0 0 10 10"
+            refX="8.5"
+            refY="5"
+            markerWidth="7"
+            markerHeight="7"
+            orient="auto-start-reverse"
+          >
+            <path d="M 0 1 L 9 5 L 0 9 z" className="cp-tb-svg-arrow is-active" />
           </marker>
         </defs>
-        {lanes && points.map(({ x }, i) => (
-          <line key={i} x1={x} x2={x} y1={60} y2={height - 10} className="cp-tb-svg-lifeline" />
+
+        {/* Subgraph Clusters */}
+        {layout.clusters.map((cl) => (
+          <g key={cl.id} className={`cp-tb-cluster cp-tb-cluster-${cl.tone}`}>
+            <rect x={cl.x} y={cl.y} width={cl.width} height={cl.height} rx={12} />
+            <text x={cl.x + 12} y={cl.y + 18} className="cp-tb-cluster-label">
+              {cl.label}
+            </text>
+          </g>
         ))}
-        {block.edges.map(([from, to, label], i) => {
-          const a = points[from], b = points[to];
-          if (!a || !b) return null;
-          const edge = connector(graph, a, b, i);
-          const active = from === selected || to === selected;
+
+        {/* Sequence lifelines */}
+        {layout.lifelines.map((lf, i) => (
+          <line key={i} x1={lf.x} x2={lf.x} y1={lf.y1} y2={lf.y2} className="cp-tb-svg-lifeline" />
+        ))}
+
+        {/* Edges with causal path tracing + opaque pill labels */}
+        {layout.edges.map((edge) => {
+          const onPath = causal.edges.has(edge.index);
+          const isDirectFromFocus = playbackStep !== null && edge.from === focusIdx;
+          const cls = `cp-tb-edge${onPath ? " is-active" : hasFocus ? " is-dimmed" : ""}${isDirectFromFocus ? " is-flow-pulse" : ""}`;
           return (
-            <g key={i} className={active ? "cp-tb-edge is-active" : "cp-tb-edge"}>
-              <title>{`${block.nodes[from]} → ${block.nodes[to]}: ${label}`}</title>
-              <path d={edge.d} markerEnd={`url(#${marker})`} />
-              <text x={edge.x} y={edge.y} textAnchor="middle"
-                transform={edge.rotate ? `rotate(${edge.rotate} ${edge.x} ${edge.y})` : undefined}>
-                {lines(sequence ? `${i + 1}. ${label}` : label, edge.labelWidth, 12, 1)[0]}
-              </text>
+            <g key={edge.index} className={cls}>
+              <title>{`${block.nodes[edge.from]} → ${block.nodes[edge.to]}${edge.label ? `: ${edge.label}` : ""}`}</title>
+              <path
+                d={edge.path}
+                markerEnd={`url(#${onPath ? activeMarkerId : markerId})`}
+                className="cp-tb-edge-line"
+              />
+              {edge.label ? (
+                <g className="cp-tb-pill-badge">
+                  <rect
+                    x={edge.labelX - edge.pillWidth / 2}
+                    y={edge.labelY - 10}
+                    width={edge.pillWidth}
+                    height={20}
+                    rx={10}
+                  />
+                  <text x={edge.labelX} y={edge.labelY + 3.5} textAnchor="middle">
+                    {edge.label}
+                  </text>
+                </g>
+              ) : null}
             </g>
           );
         })}
-        {block.nodes.map((node, i) => {
-          const { x, y } = points[i];
-          const tone = block.node_details?.[i]?.tone ?? "neutral";
-          const select = () => { triggerTactile("tick"); onSelect(i); };
-          const title = lines(node, nodeWidth - 28, 13, 2);
+
+        {/* Semantic Nodes */}
+        {layout.nodes.map((node) => {
+          const detail = block.node_details?.[node.index];
+          const tone = detail?.tone ?? "neutral";
+          const isSelected = node.index === focusIdx;
+          const onPath = causal.nodes.has(node.index);
+          const dimmed = hasFocus && !onPath;
+          const rx = block.kind === "state" ? node.height / 2 : 10;
+          const left = node.x - node.width / 2;
+          const top = node.y - node.height / 2;
+          const hasSub = Boolean(node.subtitle || node.metric);
+          const titleBaseY = hasSub ? top + 20 : node.y + 4;
+
+          const handleSelect = () => {
+            triggerTactile("tick");
+            setPlaybackStep(null);
+            onSelect(node.index);
+          };
+
           return (
-            <g key={i} role="button" tabIndex={0} aria-pressed={i === selected} aria-label={node}
-              className={`cp-tb-node cp-tb-node-${tone}${i === selected ? " is-selected" : ""}`}
-              onClick={select} onKeyDown={event => {
-                if (event.key === "Enter" || event.key === " ") {
-                  event.preventDefault();
-                  select();
+            <g
+              key={node.index}
+              role="button"
+              tabIndex={0}
+              aria-pressed={isSelected}
+              aria-label={block.nodes[node.index]}
+              className={`cp-tb-node cp-tb-node-${tone}${isSelected ? " is-selected" : ""}${onPath && !isSelected ? " is-on-path" : ""}${dimmed ? " is-dimmed" : ""}`}
+              onClick={handleSelect}
+              onMouseEnter={() => setHoveredIdx(node.index)}
+              onMouseLeave={() => setHoveredIdx(null)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault();
+                  handleSelect();
                 }
-              }}>
-              <title>{node}</title>
-              <rect x={x - nodeWidth / 2} y={y - halfHeight} width={nodeWidth} height={2 * halfHeight}
-                rx={block.kind === "state" ? halfHeight : 9} />
-              <text textAnchor="middle">
-                {title.map((line, j) => (
-                  <tspan key={j} x={x} y={y + 4.5 + (2 * j - title.length + 1) * 8.5}>{line}</tspan>
+              }}
+            >
+              <title>{block.nodes[node.index]}</title>
+              <rect x={left} y={top} width={node.width} height={node.height} rx={rx} />
+              <RoleGlyph role={detail?.role} x={left + 10} y={top + 11} />
+              <text className="cp-tb-node-title" textAnchor={detail?.role ? "start" : "middle"}>
+                {node.titleLines.map((line, j) => (
+                  <tspan
+                    key={j}
+                    x={detail?.role ? left + 27 : node.x}
+                    y={titleBaseY + j * 15 - (node.titleLines.length > 1 && !hasSub ? 7 : 0)}
+                  >
+                    {line}
+                  </tspan>
                 ))}
               </text>
+              {node.subtitle ? (
+                <text x={left + 12} y={top + node.height - 10} className="cp-tb-node-sub">
+                  {node.subtitle.slice(0, 24)}
+                </text>
+              ) : null}
+              {node.metric ? (
+                <text
+                  x={left + node.width - 10}
+                  y={top + node.height - 10}
+                  textAnchor="end"
+                  className="cp-tb-node-metric"
+                >
+                  {node.metric}
+                </text>
+              ) : null}
             </g>
           );
         })}
       </svg>
+    );
+  };
+
+  return (
+    <div className="cp-tb-dagre-shell" data-testid="sota-diagram-canvas">
+      <div className="cp-tb-dagre-toolbar">
+        <div className="cp-tb-dagre-meta">
+          <span className="cp-tb-dagre-tag">
+            {layout.isSequence
+              ? copy("时序交互", "Sequence")
+              : `${copy("分层拓扑", "DAG Topology")} · ${layout.direction}`}
+          </span>
+          {playbackStep !== null ? (
+            <span className="cp-tb-dagre-step-pill cp-tabular">
+              {copy(`步进 ${playbackStep + 1}/${totalSteps}`, `Step ${playbackStep + 1}/${totalSteps}`)}
+            </span>
+          ) : null}
+        </div>
+        <div className="cp-tb-dagre-actions">
+          <button
+            type="button"
+            className="cp-tb-dagre-btn is-primary"
+            data-testid="diagram-step-btn"
+            onClick={stepPlayback}
+          >
+            {playbackStep === null
+              ? copy("▶ 逐步推演", "▶ Step through")
+              : copy(`下一步 (${playbackStep + 1}/${totalSteps})`, `Next (${playbackStep + 1}/${totalSteps})`)}
+          </button>
+          {playbackStep !== null ? (
+            <button
+              type="button"
+              className="cp-tb-dagre-btn"
+              onClick={() => setPlaybackStep(null)}
+            >
+              {copy("重置", "Reset")}
+            </button>
+          ) : null}
+          <div className="cp-tb-dagre-zoom" role="group" aria-label={copy("缩放控制", "Zoom controls")}>
+            <button
+              type="button"
+              className="cp-tb-dagre-btn"
+              onClick={() => setZoom((z) => Math.max(0.65, Number((z - 0.15).toFixed(2))))}
+              aria-label={copy("缩小", "Zoom out")}
+            >
+              −
+            </button>
+            <button
+              type="button"
+              className="cp-tb-dagre-btn cp-tabular"
+              onClick={() => setZoom(1)}
+              title={copy("重置缩放", "Reset zoom")}
+            >
+              {Math.round(zoom * 100)}%
+            </button>
+            <button
+              type="button"
+              className="cp-tb-dagre-btn"
+              onClick={() => setZoom((z) => Math.min(1.6, Number((z + 0.15).toFixed(2))))}
+              aria-label={copy("放大", "Zoom in")}
+            >
+              +
+            </button>
+          </div>
+          <button
+            type="button"
+            className="cp-tb-dagre-btn"
+            data-testid="diagram-fullscreen-btn"
+            onClick={openFullscreen}
+          >
+            {copy("全屏", "Expand")}
+          </button>
+        </div>
+      </div>
+
+      <div className="cp-tb-svg-scroll" ref={scrollRef}>
+        {renderSvg(zoom)}
+      </div>
+
+      {onAskNode && activeNodeLabel ? (
+        <div className="cp-tb-dagre-ask-bar">
+          <span className="cp-tb-dagre-ask-hint">
+            {activeNodeDetail?.detail || activeNodeDetail?.subtitle || activeNodeLabel}
+          </span>
+          <button
+            type="button"
+            className="cp-tb-dagre-ask-btn"
+            data-testid="diagram-ask-node-btn"
+            onClick={() =>
+              onAskNode({
+                title: block.title,
+                nodeIndex: focusIdx,
+                nodeLabel: activeNodeLabel,
+                detail: activeNodeDetail?.detail,
+                codeRef: activeNodeDetail?.code_ref,
+              })
+            }
+          >
+            {copy("问 AI 这节点 →", "Ask AI about node →")}
+          </button>
+        </div>
+      ) : null}
+
+      <dialog ref={dialogRef} className="cp-tb-dagre-dialog" onCancel={closeFullscreen}>
+        <div className="cp-tb-dagre-dialog-head">
+          <strong>{block.title}</strong>
+          <button type="button" className="cp-tb-dagre-btn" onClick={closeFullscreen}>
+            {copy("关闭", "Close")}
+          </button>
+        </div>
+        <div className="cp-tb-dagre-dialog-body">{fullscreen ? renderSvg(1.15) : null}</div>
+      </dialog>
     </div>
   );
 }

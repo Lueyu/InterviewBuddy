@@ -20,8 +20,15 @@ def explicit_snippet_only(params: Mapping[str, Any]) -> bool:
             return False
     return True
 
-def can_dispatch_source_rpc(method: str, params: Mapping[str, Any]) -> bool:
+def can_dispatch_source_rpc(
+    method: str,
+    params: Mapping[str, Any],
+    *,
+    allow_cloud_opt_in: bool = False,
+) -> bool:
     if get_profile_defaults().can_transfer_source:
+        return True
+    if allow_cloud_opt_in and method in SOURCE_RPC_METHODS:
         return True
     if method in SOURCE_RPC_METHODS:
         return False

@@ -110,6 +110,7 @@ def fit_candidate_with_tools(
             device_capabilities=frozenset(turn.get("device_capabilities") or ()),
             session_write_mode="readonly" if turn.get("session_write_mode") == "readonly" else "normal",
             spend_fuse_tripped=bool(turn.get("spend_fuse_tripped")),
+            cloud_source_transfer_enabled=bool(turn.get("cloud_source_transfer_enabled")),
             settings_values=dict(turn.get("settings_values") or {}),
         )
         pack_contract = turn.get("pack_contract")

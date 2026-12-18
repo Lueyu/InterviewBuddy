@@ -188,6 +188,42 @@ class TwinCoachingContract(BaseModel):
         return _validate_safe_rel_path(value)
 
 
+class PackMasteryDimension(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    key: str = Field(min_length=1, max_length=64)
+    label_zh: str = Field(min_length=1, max_length=160)
+    label_en: str = Field(default="", max_length=160)
+
+    @field_validator("key")
+    @classmethod
+    def _validate_dim_key(cls, value: str) -> str:
+        clean = value.strip()
+        if not _SAFE_ID_RE.match(clean):
+            raise ValueError(f"Invalid mastery rubric dimension key: {value!r}")
+        return clean
+
+
+class PackMasteryRubric(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    questions_per_gate: int = Field(default=3, ge=1, le=6)
+    pass_score: int = Field(default=80, ge=50, le=100)
+    missing_dimension_score_cap: int = Field(default=60, ge=0, le=80)
+    required_dimensions: list[PackMasteryDimension] = Field(min_length=1, max_length=8)
+
+    @model_validator(mode="after")
+    def _validate_rubric(self) -> "PackMasteryRubric":
+        if self.missing_dimension_score_cap >= self.pass_score:
+            raise ValueError("missing_dimension_score_cap must be strictly less than pass_score")
+        seen: set[str] = set()
+        for dim in self.required_dimensions:
+            if dim.key in seen:
+                raise ValueError(f"Duplicate mastery rubric dimension key: {dim.key!r}")
+            seen.add(dim.key)
+        return self
+
+
 class PackManifest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -215,6 +251,7 @@ class PackManifest(BaseModel):
     role_suggestions: list[dict[str, str]] = Field(default_factory=list)
     focus_directions: list[dict[str, str]] = Field(default_factory=list)
     twin_coaching: TwinCoachingContract | None = None
+    mastery_rubric: PackMasteryRubric | None = None
 
     @field_validator("id")
     @classmethod

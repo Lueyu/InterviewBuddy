@@ -164,6 +164,40 @@ def _apply_staging_and_exam_directives(
             f"{focus_note} (review_mode={rmode}). {mode_guidance}Frozen exam evidence is attached in sources; "
             "never fabricate unrecorded answers and respect `NOT_EXECUTED` boundaries; use `render_visual` when helpful."
         )
+    study_ctx = turn.get("study_context") if isinstance(turn.get("study_context"), dict) else None
+    if study_ctx and study_ctx.get("note_id"):
+        nid = study_ctx.get("note_id")
+        ntitle = str(study_ctx.get("note_title") or "")[:160]
+        active_sec = str(study_ctx.get("active_section_id") or "")
+        action_kind = str(study_ctx.get("action") or "")
+        code_ref = study_ctx.get("code_ref") if isinstance(study_ctx.get("code_ref"), dict) else None
+        payload: dict[str, Any] = {
+            "note_id": nid,
+            "title": ntitle,
+            "active_section_id": active_sec or None,
+            "toc": list(study_ctx.get("toc_outline") or [])[:24],
+        }
+        if study_ctx.get("selected_excerpt"):
+            payload["selected_excerpt"] = str(study_ctx["selected_excerpt"])[:1200]
+        if code_ref:
+            payload["code_ref"] = code_ref
+        guidance = (
+            "The user has the interactive curriculum split pane open on this lesson. "
+            f"Do NOT assume unread sections; fetch any needed section on demand via `get_resource(kind='note', id='{nid}#<section_id>')`. "
+            f"To scroll/highlight another section on the right pane, call `ui_navigate(target='/chat?study_note={nid}&section=<section_id>&tab=read', highlight='<section_id>')`."
+        )
+        if action_kind == "explain_with_live_source" and code_ref:
+            sym = code_ref.get("symbol")
+            path = code_ref.get("path")
+            repo_hint = code_ref.get("repo") or study_ctx.get("source_repo")
+            guidance += (
+                f" The user explicitly asked to verify live local source for `{path}`"
+                + (f" (symbol `{sym}`)" if sym else "")
+                + ". Call `code_read_slices` with the path, line range, and `symbol` (for drift self-healing)"
+                + (f" on repo `{repo_hint}`" if repo_hint else "")
+                + ". If source access is offline or unauthorized, explain honestly from the lesson excerpt without fabricating live code."
+            )
+        turn_directives["study_pane_context"] = {"lesson": payload, "guidance": guidance}
     return import_staging if isinstance(import_staging, dict) else None
 
 

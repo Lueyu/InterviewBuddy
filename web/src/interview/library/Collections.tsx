@@ -6,6 +6,8 @@ import {
   type PackUiCapabilities,
 } from "../../api/auth";
 import { api, type ExamHistoryPage, type ExamsData } from "../../api/client";
+import { masteryStatusLabel, type MasteryStatus } from "../../api/curriculum";
+import { CurriculumImportModal } from "./CurriculumImportModal";
 
 type ProjectProfile = Partial<
   Record<
@@ -1043,7 +1045,17 @@ export function History() {
   );
 }
 
-export type StudyNoteSummary = { id: number; title: string; updated_at: string };
+export type StudyNoteSummary = {
+  id: number;
+  title: string;
+  updated_at: string;
+  kind?: "session_note" | "curriculum" | string;
+  order_no?: number | null;
+  mastery_status?: MasteryStatus;
+  last_study_session_id?: number | null;
+  source_repo?: string | null;
+  has_personal_notes?: boolean;
+};
 type StudyNote = StudyNoteSummary & {
   version_id: number;
   body: string;
@@ -1267,6 +1279,8 @@ export function Materials({ initialTab = "notes" }: { initialTab?: MaterialsTab 
   );
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState("recent");
+  const [noteKindFilter, setNoteKindFilter] = useState<"all" | "curriculum" | "session_note">("all");
+  const [importModalOpen, setImportModalOpen] = useState(false);
   const noteParam = params.get("note");
   const parsedNoteId =
     noteParam && /^\d+$/.test(noteParam) ? Number.parseInt(noteParam, 10) : undefined;
@@ -1305,8 +1319,10 @@ export function Materials({ initialTab = "notes" }: { initialTab?: MaterialsTab 
     setParams(updated, { replace: true });
   }
 
+  const noteSearchParams = new URLSearchParams({ q: query.trim() });
+  if (noteKindFilter !== "all") noteSearchParams.set("kind", noteKindFilter);
   const resource = useRead<Items<StudyNoteSummary>>(
-    tab === "notes" ? "/study/notes?" + new URLSearchParams({ q: query.trim() }) : null,
+    tab === "notes" ? "/study/notes?" + noteSearchParams.toString() : null,
   );
   const notes = [...(resource.data?.items ?? [])];
   if (sort === "name") notes.sort((a, b) => a.title.localeCompare(b.title, "zh-CN"));
@@ -1401,7 +1417,39 @@ export function Materials({ initialTab = "notes" }: { initialTab?: MaterialsTab 
       ) : (
         <section className="ial-panel">
           <div className="ial-toolbar">
-            <Search value={query} onChange={setQuery} placeholder="搜索笔记" />
+            <div className="cp-materials-tabs" role="tablist" aria-label="笔记类型筛选">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={noteKindFilter === "all"}
+                data-testid="notes-filter-all"
+                className={`cp-segment-tab${noteKindFilter === "all" ? " is-active" : ""}`}
+                onClick={() => setNoteKindFilter("all")}
+              >
+                全部
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={noteKindFilter === "curriculum"}
+                data-testid="notes-filter-curriculum"
+                className={`cp-segment-tab${noteKindFilter === "curriculum" ? " is-active" : ""}`}
+                onClick={() => setNoteKindFilter("curriculum")}
+              >
+                系统精讲
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={noteKindFilter === "session_note"}
+                data-testid="notes-filter-session"
+                className={`cp-segment-tab${noteKindFilter === "session_note" ? " is-active" : ""}`}
+                onClick={() => setNoteKindFilter("session_note")}
+              >
+                个人笔记
+              </button>
+            </div>
+            <Search value={query} onChange={setQuery} placeholder="搜索笔记或精讲" />
             <select
               aria-label="笔记排序"
               value={sort}
@@ -1411,36 +1459,68 @@ export function Materials({ initialTab = "notes" }: { initialTab?: MaterialsTab 
               <option value="name">按笔记名称</option>
             </select>
             <span className="ial-spacer" />
-            <ButtonLink to={chatLink("review", query.trim())} primary>
+            <button
+              type="button"
+              className="ial-button ial-primary"
+              data-testid="open-curriculum-import-btn"
+              onClick={() => setImportModalOpen(true)}
+            >
+              + 导入精讲 JSON
+            </button>
+            <ButtonLink to={chatLink("review", query.trim())}>
               开始学习
             </ButtonLink>
           </div>
           <QueryState
             {...resource}
             retry={resource.reload}
-            empty={resource.data && !notes.length ? "没有符合条件的学习笔记。" : undefined}
+            empty={resource.data && !notes.length ? "没有符合条件的学习笔记或课程精讲。" : undefined}
           />
           <ul className="ial-list">
-            {notes.map((note) => (
-              <Row
-                icon="materials"
-                key={note.id}
-                title={note.title}
-                subtitle="复习笔记"
-                status={dateText(note.updated_at)}
-              >
-                <button
-                  className="ial-button"
-                  aria-expanded={opened === note.id}
-                  onClick={(event) => {
-                    origin.current = event?.currentTarget;
-                    setOpened(opened === note.id ? undefined : note.id);
-                  }}
+            {notes.map((note) => {
+              const isCurriculum = note.kind === "curriculum";
+              const studyHref = note.last_study_session_id
+                ? `/chat/${note.last_study_session_id}?study_note=${note.id}&tab=read`
+                : `/chat?study_note=${note.id}&tab=read`;
+              const subtitle = isCurriculum
+                ? [
+                    note.order_no != null ? `第 ${note.order_no} 讲` : "系统精讲",
+                    masteryStatusLabel(note.mastery_status, false),
+                    note.has_personal_notes ? "含个人批注" : null,
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")
+                : "复习笔记";
+              return (
+                <Row
+                  icon="materials"
+                  key={note.id}
+                  title={note.title}
+                  subtitle={subtitle}
+                  status={dateText(note.updated_at)}
                 >
-                  {opened === note.id ? "收起笔记" : "打开笔记"}
-                </button>
-              </Row>
-            ))}
+                  {isCurriculum ? (
+                    <Link
+                      to={studyHref}
+                      className="ial-button ial-primary"
+                      data-testid={`open-curriculum-study-${note.id}`}
+                    >
+                      进入精读 →
+                    </Link>
+                  ) : null}
+                  <button
+                    className="ial-button"
+                    aria-expanded={opened === note.id}
+                    onClick={(event) => {
+                      origin.current = event?.currentTarget;
+                      setOpened(opened === note.id ? undefined : note.id);
+                    }}
+                  >
+                    {opened === note.id ? "收起笔记" : "打开笔记"}
+                  </button>
+                </Row>
+              );
+            })}
           </ul>
           {opened !== undefined && (
             <NoteEditor
@@ -1453,6 +1533,14 @@ export function Materials({ initialTab = "notes" }: { initialTab?: MaterialsTab 
               }}
             />
           )}
+          <CurriculumImportModal
+            open={importModalOpen}
+            onClose={() => setImportModalOpen(false)}
+            onImported={() => {
+              resource.reload();
+              window.dispatchEvent(new Event("interview-context-changed"));
+            }}
+          />
         </section>
       )}
     </>

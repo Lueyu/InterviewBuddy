@@ -8,8 +8,9 @@ from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import or_, select
 
+from app.domains.study.curriculum.sections import extract_sections
 from app.platform.i18n.core import message as localized_message
-from app.models.study_notes import StudyNote, StudyNoteVersion
+from app.models.study_notes import StudyCard, StudyNote, StudyNoteVersion
 
 
 class EditIn(BaseModel):
@@ -55,16 +56,28 @@ def version_view(row):
             "session_ids": row.session_ids, "message_ids": row.coverage, "conflict": row.conflict}
 
 
-async def list_notes(db, workspace_id, q: str = ""):
+async def list_notes(db, workspace_id, q: str = "", kind: str | None = None):
     stmt = (select(StudyNote, StudyNoteVersion).join(StudyNoteVersion, StudyNoteVersion.id == StudyNote.current_version_id)
-            .where(StudyNote.workspace_id == workspace_id).order_by(StudyNote.updated_at.desc(), StudyNote.id.desc()))
+            .where(StudyNote.workspace_id == workspace_id))
+    if kind in ("session_note", "curriculum"):
+        stmt = stmt.where(StudyNote.kind == kind)
+    if kind == "curriculum":
+        stmt = stmt.order_by(StudyNote.order_no.asc().nulls_last(), StudyNote.id.asc())
+    else:
+        stmt = stmt.order_by(StudyNote.updated_at.desc(), StudyNote.id.desc())
     if q.strip():
         term = q.strip()[:300]
         stmt = stmt.where(or_(StudyNote.title.icontains(term, autoescape=True),
                               StudyNoteVersion.body.icontains(term, autoescape=True)))
     rows = (await db.execute(stmt)).all()
-    return {"items": [{"id": n.id, "title": n.title, "version_id": v.id, "session_ids": v.session_ids,
-                       "updated_at": n.updated_at} for n, v in rows]}
+    return {"items": [{
+        "id": n.id, "title": n.title, "version_id": v.id, "session_ids": v.session_ids,
+        "kind": n.kind, "external_key": n.external_key, "domain_id": n.domain_id,
+        "topic_id": n.topic_id, "order_no": n.order_no, "source_repo": n.source_repo,
+        "mastery_status": n.mastery_status, "last_study_session_id": n.last_study_session_id,
+        "has_personal_notes": bool((n.personal_notes_md or "").strip()),
+        "updated_at": n.updated_at,
+    } for n, v in rows]}
 
 
 async def get_note(db, workspace_id, note_id: int):
@@ -74,8 +87,36 @@ async def get_note(db, workspace_id, note_id: int):
     versions = (await db.scalars(select(StudyNoteVersion).where(StudyNoteVersion.note_id == note.id)
                                  .order_by(StudyNoteVersion.id.desc()))).all()
     active = next(v for v in versions if v.id == note.current_version_id)
-    return {**version_view(active), "body": active.body, "sources": active.sources, "id": note.id,
-            "updated_at": note.updated_at, "versions": [version_view(v) for v in versions]}
+    now = utcnow()
+    cards = (await db.scalars(
+        select(StudyCard).where(
+            StudyCard.workspace_id == workspace_id,
+            StudyCard.note_id == note.id,
+            StudyCard.status != "DELETED",
+        )
+    )).all()
+    due_count = sum(1 for c in cards if c.status == "ACTIVE" and c.next_review_at is not None and c.next_review_at <= now)
+    return {
+        **version_view(active),
+        "body": active.body,
+        "sources": active.sources,
+        "id": note.id,
+        "kind": note.kind,
+        "external_key": note.external_key,
+        "domain_id": note.domain_id,
+        "topic_id": note.topic_id,
+        "order_no": note.order_no,
+        "source_repo": note.source_repo,
+        "mastery_status": note.mastery_status,
+        "last_study_session_id": note.last_study_session_id,
+        "personal_notes_md": note.personal_notes_md or "",
+        "personal_notes_updated_at": note.personal_notes_updated_at,
+        "sections": extract_sections(active.body),
+        "due_cards_count": due_count,
+        "total_cards_count": len(cards),
+        "updated_at": note.updated_at,
+        "versions": [version_view(v) for v in versions],
+    }
 
 
 async def get_version(db, workspace_id, note_id: int, version_id: int):

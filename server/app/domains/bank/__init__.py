@@ -15,4 +15,5 @@ __all__ = [
     "selection",
     "starter_pack",
     "taxonomy",
+    "wrong_book",
 ]

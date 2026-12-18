@@ -298,6 +298,34 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* Editorial Text Selection Highlight (Replaces default browser blue) */
+.interview-app {
+  --cp-selection-bg: rgba(42, 85, 104, 0.2);
+  --cp-selection-fg: #1c1a17;
+  --cp-code-selection-bg: rgba(122, 176, 199, 0.34);
+  --cp-code-selection-fg: #f2efe9;
+}
+
+.interview-app[data-interview-theme="dark"] {
+  --cp-selection-bg: rgba(122, 176, 199, 0.3);
+  --cp-selection-fg: #f2efe9;
+  --cp-code-selection-bg: rgba(122, 176, 199, 0.36);
+  --cp-code-selection-fg: #f2efe9;
+}
+
+.interview-app ::selection,
+.interview-app::selection {
+  background-color: var(--cp-selection-bg);
+  color: var(--cp-selection-fg);
+}
+
+.interview-app pre ::selection,
+.interview-app code ::selection,
+.interview-app .cp-ac-code ::selection {
+  background-color: var(--cp-code-selection-bg);
+  color: var(--cp-code-selection-fg);
+}
+
 /* Scoped 220ms theme crossfade active only during explicit theme switch */
 .interview-app[data-theme-transition="true"],
 .interview-app[data-theme-transition="true"] .cp-auth-root,

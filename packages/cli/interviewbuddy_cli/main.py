@@ -22,6 +22,7 @@ from interviewbuddy_cli.byok_sync import (
     set_local_key,
     sync_cloud_byok,
 )
+from interviewbuddy_cli.curriculum import load_curriculum_items_from_path, push_curriculum_items
 from interviewbuddy_cli.daemon_ws import (
     EdgeDaemonWsClient,
     install_daemon_autostart,
@@ -71,6 +72,7 @@ CLI_COMMAND_GROUPS: tuple[str, ...] = (
     "byok",
     "mcp",
     "selfhost",
+    "curriculum",
 )
 EIGHT_COMMAND_GROUPS: tuple[str, ...] = CLI_COMMAND_GROUPS
 
@@ -482,6 +484,33 @@ def _cmd_selfhost(args: argparse.Namespace, ib_home: Path) -> int:
     return 0 if res["ready"] else 1
 
 
+def _cmd_curriculum(
+    args: argparse.Namespace,
+    ib_home: Path,
+    *,
+    http_client: httpx.Client | None = None,
+) -> int:
+    if args.curriculum_action != "import":
+        return 1
+    server_url, saved_tok, _kc = _load_auth(ib_home)
+    target_server = (args.server or server_url or "http://127.0.0.1:8000").rstrip("/")
+    token = args.token or saved_tok
+    try:
+        items = load_curriculum_items_from_path(Path(args.path))
+        result = push_curriculum_items(
+            items,
+            server_url=target_server,
+            auth_token=token or None,
+            workspace_slug=args.workspace,
+            http_client=http_client,
+        )
+    except Exception as exc:
+        console.print(f"[red]Curriculum import failed:[/red] {exc}")
+        return 1
+    console.print_json(data=result)
+    return 0
+
+
 def _cli_version() -> str:
     try:
         return importlib_metadata.version("interviewbuddy-cli")
@@ -623,6 +652,14 @@ def build_parser() -> argparse.ArgumentParser:
     p_sh_status.add_argument("--web-url", default=None)
     p_sh_status.add_argument("--env-file", default=None)
     p_sh_status.add_argument("--project-dir", default=None)
+
+    p_cur = sub.add_parser("curriculum", help="Import interactive curriculum lessons (JSON file or directory)")
+    cur_sub = p_cur.add_subparsers(dest="curriculum_action", required=True)
+    p_cur_imp = cur_sub.add_parser("import", help="Idempotently import lesson JSON file or folder into workspace")
+    p_cur_imp.add_argument("path", help="Path to a curriculum .json file or directory of .json files")
+    p_cur_imp.add_argument("--server", default=None, help="Override InterviewBuddy server URL")
+    p_cur_imp.add_argument("--workspace", default=None, help="Optional X-Workspace slug")
+    p_cur_imp.add_argument("--token", default=None, help="Optional auth/device bearer token")
     return p
 
 
@@ -711,6 +748,8 @@ def main(argv: Sequence[str] | None = None, *, http_client: httpx.Client | None 
         return _cmd_mcp(args, ib_home)
     if cmd == "selfhost":
         return _cmd_selfhost(args, ib_home)
+    if cmd == "curriculum":
+        return _cmd_curriculum(args, ib_home, http_client=http_client)
     return 1
 
 

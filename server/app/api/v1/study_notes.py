@@ -1,20 +1,31 @@
 from __future__ import annotations
 
+import inspect
 from datetime import timedelta
-from typing import Literal
+from typing import Any, Literal
 
-from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, ConfigDict, Field
+from fastapi import APIRouter, Body, Depends, Header, HTTPException, Request
+from fastapi.exceptions import RequestValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from sqlalchemy import select
 
-from app.api.deps import get_workspace
+from app.api.deps import get_workspace, require_auth
 from app.db import get_session
+from app.domains.devices.service import authenticate_device_token, is_device_token
 from app.platform.i18n.core import message as localized_message
 from app.platform.i18n.core import request_language, using_language
 from app.models import Workspace
 from app.models.study_notes import StudyCard, StudyCardEvent, StudyNoteJob
 from app.domains.study import note_store as notebook
 from app.domains.study import notes as service
+from app.domains.study.curriculum import (
+    CurriculumImportBatchIn,
+    CurriculumLessonIn,
+    PersonalNotesPatchIn,
+    import_curriculum_items,
+    list_curriculum_lessons,
+    update_personal_notes,
+)
 from app.domains.study.note_store import EditIn
 from app.ai.llm.billing import BillingScope
 
@@ -101,9 +112,59 @@ async def retry_job(job_id: int, ws=Depends(get_workspace), db=Depends(get_sessi
     return job_view(job)
 
 
+async def _resolve_curriculum_import_workspace(
+    request: Request,
+    authorization: str | None = Header(default=None),
+    x_api_token: str | None = Header(default=None),
+    x_workspace: str | None = Header(default=None),
+    db=Depends(get_session),
+) -> Workspace:
+    bearer = authorization[7:].strip() if authorization and authorization.lower().startswith("bearer ") else None
+    if is_device_token(bearer):
+        device = await authenticate_device_token(db, bearer, required_scope="cards:write")
+        ws = await db.get(Workspace, device.workspace_id)
+        if ws is None:
+            raise HTTPException(404, "未找到设备关联的工作区。")
+        if getattr(ws, "is_demo", False) or getattr(ws, "slug", "") == "demo":
+            raise HTTPException(403, "演示工作区为只读模式，不允许导入课程精讲。")
+        return ws
+    ws_override = request.app.dependency_overrides.get(get_workspace)
+    if ws_override is not None:
+        return await ws_override() if inspect.iscoroutinefunction(ws_override) else ws_override()
+    principal = await require_auth(request=request, authorization=authorization, x_api_token=x_api_token)
+    return await get_workspace(request=request, session=db, _auth=principal, x_workspace=x_workspace)
+
+
+@router.post("/curriculum/import")
+async def import_curriculum(
+    payload: dict[str, Any] = Body(...),
+    ws: Workspace = Depends(_resolve_curriculum_import_workspace),
+    db=Depends(get_session),
+):
+    try:
+        if "items" in payload:
+            batch = CurriculumImportBatchIn.model_validate(payload)
+            items = batch.items
+        else:
+            items = [CurriculumLessonIn.model_validate(payload)]
+    except ValidationError as exc:
+        raise RequestValidationError(exc.errors()) from exc
+    return await import_curriculum_items(db, ws, items)
+
+
+@router.get("/curriculum")
+async def get_curriculum(ws: Workspace = Depends(get_workspace), db=Depends(get_session)):
+    return await list_curriculum_lessons(db, ws.id)
+
+
 @router.get("/notes")
-async def list_notes(q: str = "", ws=Depends(get_workspace), db=Depends(get_session)):
-    return await notebook.list_notes(db, ws.id, q)
+async def list_notes(
+    q: str = "",
+    ws=Depends(get_workspace),
+    db=Depends(get_session),
+    kind: Literal["session_note", "curriculum"] | None = None,
+):
+    return await notebook.list_notes(db, ws.id, q, kind=kind)
 
 
 @router.get("/notes/{note_id}")
@@ -119,6 +180,16 @@ async def get_version(note_id: int, version_id: int, ws=Depends(get_workspace), 
 @router.patch("/notes/{note_id}")
 async def edit_note(note_id: int, body: EditIn, ws=Depends(get_workspace), db=Depends(get_session)):
     return await notebook.edit_note(db, ws.id, note_id, body)
+
+
+@router.patch("/notes/{note_id}/personal-notes")
+async def patch_personal_notes(
+    note_id: int,
+    body: PersonalNotesPatchIn,
+    ws: Workspace = Depends(get_workspace),
+    db=Depends(get_session),
+):
+    return await update_personal_notes(db, ws, note_id, body)
 
 
 def card_view(card):
