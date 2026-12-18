@@ -9,6 +9,7 @@ import GenAISpanTree, {
 } from "../../components/observability/GenAISpanTree";
 import { canInspectPromptDiagnostics, useWorkspaceSession } from "../../components/WorkspaceLogin";
 import { useLocale, useT } from "../../i18n";
+import { safeCopyText } from "../kit/clipboard";
 import { Icon } from "../kit/Icon";
 import { LiquidSegmented } from "../kit/TactileControls";
 import {
@@ -187,19 +188,23 @@ export function ContextInspector({
   const [evictedIds, setEvictedIds] = useState<Set<number>>(() => new Set());
   const [evictError, setEvictError] = useState<string>("");
   const [copiedKey, setCopiedKey] = useState<string>("");
+  const [copyFailedKey, setCopyFailedKey] = useState<string>("");
   const [showRawJson, setShowRawJson] = useState<boolean>(false);
 
   async function copyDebugText(key: string, text: string) {
-    try {
-      if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
-        await navigator.clipboard.writeText(text);
-      }
+    setCopyFailedKey((cur) => (cur === key ? "" : cur));
+    const ok = await safeCopyText(text);
+    if (ok) {
       setCopiedKey(key);
       if (typeof window !== "undefined") {
         window.setTimeout(() => setCopiedKey((cur) => (cur === key ? "" : cur)), 1800);
       }
-    } catch {
-      setCopiedKey("");
+    } else {
+      setCopiedKey((cur) => (cur === key ? "" : cur));
+      setCopyFailedKey(key);
+      if (typeof window !== "undefined") {
+        window.setTimeout(() => setCopyFailedKey((cur) => (cur === key ? "" : cur)), 2400);
+      }
     }
   }
 
@@ -485,7 +490,9 @@ export function ContextInspector({
                   <span>
                     {copiedKey === "all"
                       ? label("已复制", "Copied")
-                      : label("复制 Debug JSON", "Copy Debug JSON")}
+                      : copyFailedKey === "all"
+                        ? label("复制失败", "Copy failed")
+                        : label("复制 Debug JSON", "Copy Debug JSON")}
                   </span>
                 </button>
               )}
@@ -670,7 +677,11 @@ export function ContextInspector({
                                         void copyDebugText("sys", promptDebug.system_prompt?.text || "")
                                       }
                                     >
-                                      {copiedKey === "sys" ? label("已复制", "Copied") : label("复制", "Copy")}
+                                      {copiedKey === "sys"
+                                        ? label("已复制", "Copied")
+                                        : copyFailedKey === "sys"
+                                          ? label("复制失败", "Copy failed")
+                                          : label("复制", "Copy")}
                                     </button>
                                   </div>
                                   <pre className="cp-pdebug-pre">{promptDebug.system_prompt.text}</pre>

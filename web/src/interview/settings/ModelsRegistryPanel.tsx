@@ -76,6 +76,7 @@ export interface ModelsRegistryPanelProps {
   highlightTest?: boolean;
   asrDefaultOpen?: boolean;
   ttsDefaultOpen?: boolean;
+  focusSection?: "llm" | "asr" | "tts" | "voice" | "rag" | null;
   compact?: boolean;
   onModelReady?: (ready: boolean) => void;
 }
@@ -119,6 +120,7 @@ export function LocalModelSetupPanel({
   highlightTest = false,
   asrDefaultOpen = false,
   ttsDefaultOpen = false,
+  focusSection = null,
   compact = false,
   onModelReady,
 }: ModelsRegistryPanelProps) {
@@ -750,7 +752,9 @@ export function LocalModelSetupPanel({
           data-testid="mode-browser-local"
           onClick={() => setStorageMode("browser")}
         >
-          {text("本机浏览器保存", "Browser storage")}
+          {cloudByokEnabled
+            ? text("云端账号与浏览器保存", "Cloud account & browser")
+            : text("本机浏览器保存", "Browser storage")}
         </button>
         <button
           type="button"
@@ -1179,7 +1183,7 @@ export function LocalModelSetupPanel({
       </section>
 
       {/* Wave 2 · Desktop-only RAG Retrieval Enhancement (hidden on mobile & compact onboarding) */}
-      {!compact && <RagRetrievalSection />}
+      {!compact && <RagRetrievalSection focused={focusSection === "rag"} />}
 
       {/* De-boxed hairline progressive disclosures (hidden in compact onboarding step) */}
       {!compact && (

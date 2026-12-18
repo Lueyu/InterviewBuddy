@@ -26,6 +26,7 @@ interface TwinProjectsTabProps {
   onTriggerDirectUpload: () => void;
   uploadingDirect: boolean;
   onDismissHabit: (memoryId: number) => Promise<void>;
+  dismissingHabitId?: number | null;
   onStartVoiceMock?: (durationMinutes: 15 | 30 | 45) => void;
   isEn: boolean;
   isStrictMobile: boolean;
@@ -41,6 +42,7 @@ export function TwinProjectsTab({
   onTriggerDirectUpload,
   uploadingDirect,
   onDismissHabit,
+  dismissingHabitId = null,
   onStartVoiceMock,
   isEn,
   isStrictMobile,
@@ -501,9 +503,17 @@ export function TwinProjectsTab({
                   <button
                     type="button"
                     className="ib-v5-text-action is-muted"
+                    data-testid={`twin-dismiss-habit-${h.memory_id}`}
+                    disabled={dismissingHabitId !== null}
                     onClick={() => void onDismissHabit(h.memory_id)}
                   >
-                    {isEn ? "Inaccurate" : "这条不准"}
+                    {dismissingHabitId === h.memory_id
+                      ? isEn
+                        ? "Saving…"
+                        : "提交中…"
+                      : isEn
+                        ? "Inaccurate"
+                        : "这条不准"}
                   </button>
                 </div>
               </div>

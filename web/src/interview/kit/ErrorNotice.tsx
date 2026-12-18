@@ -7,6 +7,7 @@ import {
   type ValidationFieldError,
 } from "../../api/client";
 import { useLocale } from "../../i18n";
+import { safeCopyText } from "./clipboard";
 import { Icon } from "./Icon";
 import { TactileButton } from "./TactileControls";
 
@@ -154,34 +155,6 @@ function getValidationFields(err: StructuredError): ValidationFieldError[] {
   );
 }
 
-async function copyText(text: string): Promise<boolean> {
-  try {
-    if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
-      await navigator.clipboard.writeText(text);
-      return true;
-    }
-  } catch {
-    // Fallback below
-  }
-  try {
-    if (typeof document !== "undefined") {
-      const el = document.createElement("textarea");
-      el.value = text;
-      el.setAttribute("readonly", "true");
-      el.style.position = "fixed";
-      el.style.opacity = "0";
-      document.body.appendChild(el);
-      el.select();
-      const ok = document.execCommand("copy");
-      document.body.removeChild(el);
-      return ok;
-    }
-  } catch {
-    return false;
-  }
-  return false;
-}
-
 export function ErrorDetailModal({
   open,
   error,
@@ -247,7 +220,7 @@ export function ErrorDetailModal({
 
   async function handleCopy() {
     if (!error) return;
-    const ok = await copyText(formatDiagnosticsPayload(error));
+    const ok = await safeCopyText(formatDiagnosticsPayload(error));
     if (ok) {
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);

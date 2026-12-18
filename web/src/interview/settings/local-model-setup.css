@@ -830,6 +830,11 @@
   padding-top: 8px;
 }
 
+.rag-section[data-focused="true"] .rag-card,
+.rag-section[data-focused="true"] .rag-cloud-strip {
+  border-color: var(--cp-accent-solid);
+}
+
 .rag-head {
   display: flex;
   align-items: center;

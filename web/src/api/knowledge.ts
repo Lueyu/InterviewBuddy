@@ -54,6 +54,10 @@ export interface KnowledgeSummaryResponse {
 
 export type JdCollectionState = 'SHORTLISTED' | 'ARCHIVED';
 
+export type BenchmarkJdSkillHit =
+  | string
+  | { skill_key?: string; skill_name?: string; hits?: number };
+
 export interface BenchmarkJdItem {
   id: number;
   title: string;
@@ -63,7 +67,7 @@ export interface BenchmarkJdItem {
   status: string;
   collection_state: JdCollectionState;
   created_at: string | null;
-  skill_hits: string[];
+  skill_hits: BenchmarkJdSkillHit[];
 }
 
 export interface BenchmarkJdListResponse {

@@ -104,6 +104,11 @@ export function OsCommandTerminal({
           type="button"
           className="ib-os-copy-btn"
           data-testid={`${testIdPrefix}-copy`}
+          aria-label={
+            copied && lastCopiedText === activeCommand
+              ? (english ? 'Copied command' : '已复制命令')
+              : (english ? 'Copy command' : '复制命令')
+          }
           onClick={() => void handleCopy()}
         >
           {copied ? <CheckIcon size={12} /> : <CopyIcon size={12} />}

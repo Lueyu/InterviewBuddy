@@ -16,8 +16,10 @@ interface TwinMemoryTabProps {
   explainDraft: string;
   onExplainDraftChange: (next: string) => void;
   onSaveExplainStyle: () => Promise<void>;
+  savingExplainStyle?: boolean;
   lastAuditId: number | null;
   onUndoAgentMd: () => Promise<void>;
+  undoingAgentMd?: boolean;
   examRubric: string[];
   isEn: boolean;
   isStrictMobile: boolean;
@@ -62,8 +64,10 @@ export function TwinMemoryTab({
   explainDraft,
   onExplainDraftChange,
   onSaveExplainStyle,
+  savingExplainStyle = false,
   lastAuditId,
   onUndoAgentMd,
+  undoingAgentMd = false,
   examRubric,
   isEn,
   isStrictMobile,
@@ -647,17 +651,33 @@ export function TwinMemoryTab({
               <button
                 type="button"
                 className="ib-v5-btn ib-v5-btn--sm"
+                data-testid="twin-save-explain-style-btn"
+                disabled={savingExplainStyle || undoingAgentMd}
                 onClick={() => void onSaveExplainStyle()}
               >
-                {isEn ? "Save Explain Style" : "保存对内讲解风格"}
+                {savingExplainStyle
+                  ? isEn
+                    ? "Saving…"
+                    : "保存中…"
+                  : isEn
+                    ? "Save Explain Style"
+                    : "保存对内讲解风格"}
               </button>
               {lastAuditId ? (
                 <button
                   type="button"
                   className="ib-v5-btn ib-v5-btn--sm"
+                  data-testid="twin-undo-agent-md-btn"
+                  disabled={undoingAgentMd || savingExplainStyle}
                   onClick={() => void onUndoAgentMd()}
                 >
-                  {isEn ? "Undo" : "撤销上次修改"}
+                  {undoingAgentMd
+                    ? isEn
+                      ? "Undoing…"
+                      : "撤销中…"
+                    : isEn
+                      ? "Undo"
+                      : "撤销上次修改"}
                 </button>
               ) : null}
             </div>

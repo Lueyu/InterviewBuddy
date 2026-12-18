@@ -688,7 +688,7 @@ export default function Composer({
         selectedModel={selectedModel}
         hasAuthorizedFolder={Boolean(authorizedFolder)}
         authorizedFolderName={authorizedFolder?.folder_name ?? null}
-        onPickDocFiles={() => triggerFilePicker(".pdf,.docx,.md,.txt,.zip")}
+        onPickDocFiles={() => triggerFilePicker(".pdf,.docx,.pptx,.md,.txt,.zip")}
         onPickFolder={triggerFolderPicker}
         onPickImageFiles={() => triggerFilePicker(".png,.jpg,.jpeg,.webp,.gif")}
         onClose={closeContextPopover}
@@ -719,7 +719,7 @@ export default function Composer({
             }}
             type="file"
             multiple
-            accept=".png,.jpg,.jpeg,.webp,.gif,.pdf,.docx,.md,.txt,.zip"
+            accept=".png,.jpg,.jpeg,.webp,.gif,.pdf,.docx,.pptx,.md,.txt,.zip"
             className="cp-sr-only"
             data-testid="composer-file-input"
             aria-label={label("上传面经图片或文档", "Upload interview images or files")}

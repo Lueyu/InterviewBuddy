@@ -295,7 +295,7 @@ app.add_middleware(ops_eval.OpsEvalNoStoreMiddleware)
 app.include_router(auth.router, prefix="/api/v1")
 app.include_router(onboarding.router, prefix="/api/v1")
 # 认证在 get_workspace 依赖链内(require_auth), /healthz 开放
-for router in (study_chat.router, study_notes.router, study_practice.router, dashboard.router, benchmark.router, profile.router, exams.router, bank.router, learning.router, memory.router, observatory.router, ops.router, settings.router, projects.router, telemetry.router):
+for router in (study_chat.router, study_notes.router, study_practice.router, dashboard.router, benchmark.router, profile.router, exams.router, bank.router, learning.router, memory.router, observatory.router, ops.router, settings.router, config_actions.router, projects.router, telemetry.router):
     app.include_router(router, prefix="/api/v1")
 app.include_router(podcasts.router, prefix="/api/v1")
 app.include_router(library.router, prefix="/api/v1")
@@ -315,7 +315,6 @@ app.include_router(model_registry.router, prefix="/api/v1")
 app.include_router(rag_settings.router, prefix="/api/v1")
 app.include_router(audio.router, prefix="/api/v1")
 app.include_router(tool_invocations.router, prefix="/api/v1")
-app.include_router(config_actions.router, prefix="/api/v1")
 app.include_router(ops_eval.router, prefix="/api/v1")
 app.include_router(feedback_snapshot.router, prefix="/api/v1")
 app.include_router(trajectories.router, prefix="/api/v1")

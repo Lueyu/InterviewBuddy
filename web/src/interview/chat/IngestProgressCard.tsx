@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { requireProjectReceipt } from "../kit/safeMaterialUpload";
+import { safeCopyText } from "../kit/clipboard";
 import { api, normalizeError } from "../../api/client";
 import { useLocale } from "../../i18n";
 import type { ClientEffect } from "./model";
@@ -78,7 +79,7 @@ export interface IngestProgressCardProps {
   disabled?: boolean;
   extensionId?: string;
   onSelectRepos?: (urls: string[]) => void | Promise<void>;
-  onPollTask?: (taskId: string) => void | Promise<void>;
+  onPollTask?: (taskId: string) => unknown | Promise<unknown>;
   onUploadScreenshots?: (files: FileList) => void | Promise<void>;
   onClientEffects?: (effects: ClientEffect[]) => void;
   onMutated?: () => void;
@@ -198,6 +199,31 @@ function normalizePreview(raw: Partial<CapturePreviewData> | null | undefined, f
   };
 }
 
+interface DeviceTaskPollResponse {
+  id?: string;
+  status?: string;
+  error_message?: string | null;
+  message?: string | null;
+  progress?: Record<string, unknown> | null;
+  result?: Record<string, unknown> | null;
+}
+
+function polledStatusLabel(status: string, english: boolean): string {
+  const map: Record<string, [string, string]> = {
+    queued: ["排队中（等待本机守护进程领取）", "Queued (waiting for local daemon)"],
+    leased: ["本机正在执行…", "Running on your computer…"],
+    awaiting_local_approval: ["等待本机确认授权", "Waiting for local approval"],
+    awaiting_user_auth: ["等待完成第三方授权", "Waiting for user authorization"],
+    done: ["本机任务已完成", "Task completed"],
+    failed: ["本机任务执行失败", "Task failed"],
+    rejected: ["任务已取消或被本机策略拒绝", "Task cancelled or rejected"],
+    expired: ["任务已超时失效，请重新发起", "Task expired — please retry"],
+  };
+  const pair = map[status];
+  if (pair) return english ? pair[1] : pair[0];
+  return english ? `Status: ${status}` : `当前状态：${status}`;
+}
+
 function stageBadge(stage: string, english: boolean): string {
   const map: Record<string, [string, string]> = {
     analyzing_url: ["识别链接", "ANALYZING"],
@@ -240,6 +266,16 @@ export function IngestProgressCard({
   const [copied, setCopied] = useState(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(card.error || null);
+  const [polledStatus, setPolledStatus] = useState<string | null>(null);
+  const [polledMessage, setPolledMessage] = useState<string | null>(null);
+  const [polledError, setPolledError] = useState<string | null>(null);
+
+  const effectiveStage: string =
+    polledStatus === "done"
+      ? "done"
+      : polledStatus === "failed" || polledStatus === "rejected" || polledStatus === "expired"
+        ? "failed"
+        : stage;
 
   // Extension capture & pairing guide state
   const [savedExtId, setSavedExtId] = useState<string>(() => resolveExtensionId(extensionId || card.extension_id));
@@ -256,12 +292,15 @@ export function IngestProgressCard({
 
   async function handleCopyCode() {
     if (!userCode) return;
-    try {
-      await globalThis.navigator?.clipboard?.writeText(userCode);
+    const ok = await safeCopyText(userCode);
+    if (ok) {
       setCopied(true);
+      setErrorMsg(null);
       setStatusMsg(copy("已复制授权码。", "Code copied."));
-    } catch {
-      setErrorMsg(copy("复制失败，请手动选中授权码复制。", "Copy failed."));
+    } else {
+      setCopied(false);
+      setStatusMsg(null);
+      setErrorMsg(copy("复制失败，请手动选中授权码复制。", "Copy failed. Please copy the code manually."));
     }
   }
 
@@ -292,15 +331,51 @@ export function IngestProgressCard({
     if (!card.task_id || busy || disabled) return;
     setBusy(true);
     setErrorMsg(null);
+    setPolledError(null);
     try {
+      let polled: DeviceTaskPollResponse | null = null;
       if (onPollTask) {
-        await onPollTask(String(card.task_id));
+        const maybeTask = await onPollTask(String(card.task_id));
+        if (maybeTask && typeof maybeTask === "object") {
+          polled = maybeTask as DeviceTaskPollResponse;
+        }
       } else {
-        await api.get(`/devices/tasks/${encodeURIComponent(String(card.task_id))}`);
+        polled = await api.get<DeviceTaskPollResponse>(
+          `/devices/tasks/${encodeURIComponent(String(card.task_id))}`,
+        );
+      }
+      if (polled) {
+        const nextStatus = typeof polled.status === "string" ? polled.status.trim() : "";
+        const nextErr =
+          (typeof polled.error_message === "string" && polled.error_message.trim()) ||
+          (typeof polled.result?.error === "string" && polled.result.error.trim()) ||
+          null;
+        const nextMsg =
+          (typeof polled.result?.summary === "string" && polled.result.summary.trim()) ||
+          (typeof polled.result?.message === "string" && polled.result.message.trim()) ||
+          (typeof polled.progress?.message === "string" && polled.progress.message.trim()) ||
+          (typeof polled.message === "string" && polled.message.trim()) ||
+          null;
+        setPolledStatus(nextStatus || null);
+        setPolledMessage(nextMsg);
+        setPolledError(nextErr);
+        if (nextErr) {
+          setErrorMsg(nextErr);
+          setStatusMsg(null);
+        } else if (nextStatus || nextMsg) {
+          const statusSummary = nextStatus ? polledStatusLabel(nextStatus, english) : "";
+          setStatusMsg(
+            nextMsg && statusSummary
+              ? `${statusSummary}：${nextMsg}`
+              : nextMsg || statusSummary,
+          );
+        }
       }
       onMutated?.();
     } catch (err) {
-      setErrorMsg(normalizeError(err).message || copy("刷新任务状态失败。", "Failed to poll task."));
+      const msg = normalizeError(err).message || copy("刷新任务状态失败。", "Failed to poll task.");
+      setPolledError(msg);
+      setErrorMsg(msg);
     } finally {
       setBusy(false);
     }
@@ -471,7 +546,7 @@ export function IngestProgressCard({
       setStatusMsg(
         copy(
           `已保存为${preview.target_kind === "jd" ? "岗位 JD" : "个人经历档案"}，可随时在上下文与模拟面试中使用。`,
-          `Saved to workspace as ${preview.target_kind}.`,
+          `Saved to workspace as ${preview.target_kind === "jd" ? "Target JD" : "Experience Profile"}.`,
         ),
       );
     } catch (err) {
@@ -510,15 +585,15 @@ export function IngestProgressCard({
 
   return (
     <section
-      className={`cp-cfg-card cp-ingest-card cp-ingest-card--${stage}`}
+      className={`cp-cfg-card cp-ingest-card cp-ingest-card--${effectiveStage}`}
       data-policy-card-kind="ingest_progress"
-      data-ingest-stage={stage}
-      role={stage === "failed" ? "alert" : "region"}
+      data-ingest-stage={effectiveStage}
+      role={effectiveStage === "failed" ? "alert" : "region"}
       aria-label={title}
     >
       <header className="cp-cfg-card__head">
         <div className="cp-cfg-card__title-wrap">
-          <span className="cp-cfg-card__badge cp-ingest-card__badge">{stageBadge(stage, english)}</span>
+          <span className="cp-cfg-card__badge cp-ingest-card__badge">{stageBadge(effectiveStage, english)}</span>
           {card.platform_label ? <span className="cp-cfg-card__tag">{card.platform_label}</span> : null}
           <h4 className="cp-cfg-card__title">{title}</h4>
         </div>
@@ -539,7 +614,7 @@ export function IngestProgressCard({
         </div>
       ) : null}
 
-      {stage === "awaiting_user_auth" && userCode ? (
+      {effectiveStage === "awaiting_user_auth" && userCode ? (
         <div className="cp-ingest-card__auth-box">
           <div className="cp-ingest-card__code-row">
             <code className="cp-ingest-card__code" aria-label={copy("设备授权码", "Device user code")}>
@@ -619,13 +694,28 @@ export function IngestProgressCard({
         </div>
       ) : null}
 
-      {stage === "queued_offline" ? (
-        <p className="cp-ingest-card__hint">
-          {copy(
-            "电脑已离线。请在该电脑运行 interviewbuddy daemon start，连接后刷新任务状态。",
-            "Your computer is offline. Run interviewbuddy daemon start there, then refresh the task status.",
-          )}
-        </p>
+      {effectiveStage === "queued_offline" ? (
+        <div className="cp-ingest-card__offline-box">
+          <p className="cp-ingest-card__hint">
+            {copy(
+              "电脑已离线。请在该电脑运行 interviewbuddy daemon start，连接后刷新任务状态。",
+              "Your computer is offline. Run interviewbuddy daemon start there, then refresh the task status.",
+            )}
+          </p>
+          {card.task_id ? (
+            <div className="cp-cfg-card__actions">
+              <button
+                type="button"
+                className="cp-cfg-card__ghost"
+                data-testid="ingest-refresh-status-btn"
+                disabled={disabled || busy}
+                onClick={() => void handlePoll()}
+              >
+                {busy ? copy("刷新中…", "Refreshing…") : copy("刷新状态", "Refresh status")}
+              </button>
+            </div>
+          ) : null}
+        </div>
       ) : null}
 
       {stage === "login_wall" ? (
@@ -867,7 +957,17 @@ export function IngestProgressCard({
         </div>
       ) : null}
 
-      {statusMsg ? <p className="cp-cfg-card__status">{statusMsg}</p> : null}
+      {polledStatus && !polledError && !statusMsg ? (
+        <p className="cp-cfg-card__status" role="status" data-testid="ingest-polled-status">
+          {polledStatusLabel(polledStatus, english)}
+          {polledMessage ? `：${polledMessage}` : ""}
+        </p>
+      ) : null}
+      {statusMsg ? (
+        <p className="cp-cfg-card__status" role="status" data-testid="ingest-polled-status">
+          {statusMsg}
+        </p>
+      ) : null}
       {errorMsg ? (
         <p className="cp-cfg-card__error" role="alert">
           {errorMsg}

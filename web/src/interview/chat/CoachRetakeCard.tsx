@@ -98,6 +98,8 @@ export function CoachRetakeCard({
   const [submittedNotice, setSubmittedNotice] = useState<string | null>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [habitDismissed, setHabitDismissed] = useState(false);
+  const [dismissing, setDismissing] = useState(false);
+  const [dismissError, setDismissError] = useState<string | null>(null);
 
   const [scheduling, setScheduling] = useState(false);
   const [scheduleReceipt, setScheduleReceipt] = useState<ScheduleRetestReceipt | null>(null);
@@ -187,13 +189,27 @@ export function CoachRetakeCard({
   }
 
   async function handleDismissIssue() {
-    if (!issue) return;
-    if (onDismissHabit) {
-      await onDismissHabit(issue);
-    } else if (issue.memory_id) {
-      await api.post(`/twin/habits/${issue.memory_id}/dismiss`, {});
+    if (!issue || dismissing) return;
+    setDismissing(true);
+    setDismissError(null);
+    try {
+      if (onDismissHabit) {
+        await onDismissHabit(issue);
+      } else if (issue.memory_id) {
+        await api.post(`/twin/habits/${issue.memory_id}/dismiss`, {});
+      }
+      setHabitDismissed(true);
+    } catch (err) {
+      const detail =
+        normalizeError(err).message || (isEn ? "Service unavailable" : "服务暂不可用");
+      setDismissError(
+        isEn
+          ? `Failed to dismiss habit (${detail}). Please try again.`
+          : `标记失败（${detail}），请稍后重试。`,
+      );
+    } finally {
+      setDismissing(false);
     }
-    setHabitDismissed(true);
   }
 
   async function handleEnqueueRetest() {
@@ -443,15 +459,26 @@ export function CoachRetakeCard({
             <button
               type="button"
               className="ib-v5-btn ib-v5-btn--sm"
-              onClick={handleDismissIssue}
+              data-testid="coach-retake-dismiss-habit-btn"
+              disabled={dismissing}
+              onClick={() => void handleDismissIssue()}
             >
-              {issue.dismiss_action || (isEn ? "Inaccurate" : "这条不准")}
+              {dismissing
+                ? isEn
+                  ? "Saving…"
+                  : "提交中…"
+                : issue.dismiss_action || (isEn ? "Inaccurate" : "这条不准")}
             </button>
           </div>
           <div className="ib-v5-section-sub">
             {isEn ? `Verbatim quote: "${issue.user_quote}"` : `你的原话：「${issue.user_quote}」`}
           </div>
           <div>{issue.coach_tip}</div>
+          {dismissError ? (
+            <p className="ib-v5-inline-err" role="alert" data-testid="coach-retake-dismiss-error">
+              {dismissError}
+            </p>
+          ) : null}
         </div>
       )}
 
