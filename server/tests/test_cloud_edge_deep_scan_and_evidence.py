@@ -646,14 +646,15 @@ async def test_edge_scan_status_resolves_by_repo_and_task_id_and_fails_closed_wh
         assert by_task_id["ok"] is True
         assert by_task_id["job_id"] == "scan_chat441_active"
 
-        # 4. Explicit unrelated `repo` must NOT silently return another repo's scan job
-        wrong_repo = await run_workflow_tool(
-            db_session,
-            ctx,
-            RunWorkflowArgs(workflow="edge_code", action="scan_status", params={"repo": "other-repo", "wait_seconds": 0}),
-        )
-        assert wrong_repo["ok"] is False
-        assert wrong_repo["error_code"] == "SCAN_JOB_ID_REQUIRED"
+        # 4. Explicit unrelated `repo` (or slash-only path) must NOT silently return another repo's scan job
+        for bad_repo in ("other-repo", "/"):
+            wrong_repo = await run_workflow_tool(
+                db_session,
+                ctx,
+                RunWorkflowArgs(workflow="edge_code", action="scan_status", params={"repo": bad_repo, "wait_seconds": 0}),
+            )
+            assert wrong_repo["ok"] is False
+            assert wrong_repo["error_code"] == "SCAN_JOB_ID_REQUIRED"
 
         # 5. Another workspace must NEVER see ws's job
         other_ws_ctx = AgentToolContext(workspace_id=ws.id + 99999, session_id=441, is_owner=True, pack_id="ai-engineering")

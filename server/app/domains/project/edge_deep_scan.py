@@ -403,7 +403,10 @@ class EdgeDeepScanJobStore:
         repo: str | None = None,
     ) -> dict[str, Any] | None:
         """Locate the most relevant scan job in `workspace_id` when the caller omits `job_id`."""
-        needle = str(repo or "").replace("\\", "/").rstrip("/").split("/")[-1].strip().lower()
+        raw_repo = str(repo or "").strip()
+        needle = raw_repo.replace("\\", "/").rstrip("/").split("/")[-1].strip().lower()
+        if raw_repo and not needle:
+            return None
         candidates: list[tuple[int, int, str, dict[str, Any]]] = []
         for rec in self._jobs.values():
             if rec.get("workspace_id") != workspace_id:
