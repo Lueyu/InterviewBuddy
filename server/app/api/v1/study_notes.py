@@ -383,3 +383,12 @@ async def review_card(card_id: int, body: ReviewIn, ws=Depends(get_workspace), d
         await recompute_note_mastery_status(db, ws.id, card.note_id)
         await db.commit()
     return card_view(card)
+
+
+@router.get("/skills")
+async def list_builtin_skills(ws: Workspace = Depends(get_workspace)):
+    """Return built-in Core + workspace Pack Interview Agent Skills catalog for the chat '/' launcher."""
+    from app.ai.packs import resolve_pack_id_for_workspace
+    from app.domains.study.builtin_skills import serialize_skill_catalog
+
+    return {"items": serialize_skill_catalog(pack_id=resolve_pack_id_for_workspace(ws))}

@@ -80,6 +80,23 @@ export type InterviewSet = {
   questions?: { id?: number; item_id: number; title: string }[];
 };
 
+export type PendingBatchItem = {
+  id: number;
+  title: string;
+  status?: string;
+  suggested_skill_key?: string | null;
+  draft_answer?: string | null;
+  company?: string | null;
+};
+
+export type PendingBatchDetail = {
+  id: number;
+  short_code: string;
+  status: string;
+  meta?: { company?: string; level?: string; source?: string } | null;
+  items?: PendingBatchItem[];
+};
+
 function formatConfidence(confidence?: number | null): string | null {
   if (typeof confidence !== "number" || !Number.isFinite(confidence)) return null;
   const pct = confidence <= 1 ? Math.round(confidence * 100) : Math.round(confidence);
@@ -307,6 +324,15 @@ export default function InterviewNotes({ embedded = false }: { embedded?: boolea
   const pending = useRef(new Set<string>());
   const [lastImport, setLastImport] = useState<string>();
 
+  const rawBatchParam = params.get("batch");
+  const parsedBatchId = rawBatchParam && /^\d+$/.test(rawBatchParam) ? Number(rawBatchParam) : 0;
+  const activeBatchId = parsedBatchId > 0 ? parsedBatchId : null;
+  const [batchDetail, setBatchDetail] = useState<PendingBatchDetail | null>(null);
+  const [batchLoading, setBatchLoading] = useState(false);
+  const [batchError, setBatchError] = useState("");
+  const [batchItemBusyId, setBatchItemBusyId] = useState<number | null>(null);
+  const batchAction = useAction();
+
   const feedbackAction = useAction();
   const admitted = useRead<AdmittedCurationPayload>("/bank/curation/admitted");
   const filtered = useRead<FilteredCurationPayload>("/bank/curation/filtered");
@@ -314,6 +340,35 @@ export default function InterviewNotes({ embedded = false }: { embedded?: boolea
 
   const reloadAdmitted = admitted.reload;
   const reloadFiltered = filtered.reload;
+
+  useEffect(() => {
+    if (activeBatchId == null) {
+      setBatchDetail(null);
+      setBatchError("");
+      setBatchLoading(false);
+      return;
+    }
+    let cancelled = false;
+    setBatchLoading(true);
+    setBatchError("");
+    void api
+      .get<PendingBatchDetail>(`/bank/imports/${activeBatchId}`)
+      .then((res) => {
+        if (!cancelled) setBatchDetail(res);
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          setBatchDetail(null);
+          setBatchError(err instanceof Error ? err.message : "无法加载该待审批次，可能已处理或不存在。");
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setBatchLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeBatchId]);
   useEffect(() => {
     for (const task of taskCenter.tasks) {
       if (task.kind !== "import_interview_notes") continue;
@@ -358,6 +413,54 @@ export default function InterviewNotes({ embedded = false }: { embedded?: boolea
   const interviewSets = (sets.data?.items ?? []).filter((item) =>
     matches(query, item.title, item.project_name),
   );
+
+  function closeBatchReview() {
+    setBatchDetail(null);
+    setBatchError("");
+    if (params.has("batch")) {
+      const next = new URLSearchParams(params);
+      next.delete("batch");
+      setParams(next, { replace: true });
+    }
+  }
+
+  async function reloadActiveBatch(batchId: number) {
+    try {
+      const refreshed = await api.get<PendingBatchDetail>(`/bank/imports/${batchId}`);
+      setBatchDetail(refreshed);
+    } catch {
+      /* keep current view on refresh failure */
+    }
+  }
+
+  function handleApproveBatchItem(batchId: number, itemId: number) {
+    if (batchItemBusyId !== null) return;
+    setBatchItemBusyId(itemId);
+    void batchAction.run(async () => {
+      try {
+        await api.post(`/bank/imports/${batchId}/approve`, { item_ids: [itemId] });
+        setToast("已审核收录该待审题目至私有题库。");
+        await reloadActiveBatch(batchId);
+        admitted.reload();
+      } finally {
+        setBatchItemBusyId(null);
+      }
+    });
+  }
+
+  function handleRejectBatchItem(batchId: number, itemId: number) {
+    if (batchItemBusyId !== null) return;
+    setBatchItemBusyId(itemId);
+    void batchAction.run(async () => {
+      try {
+        await api.post(`/bank/imports/${batchId}/items/${itemId}/reject`, {});
+        setToast("已驳回该待审题目。");
+        await reloadActiveBatch(batchId);
+      } finally {
+        setBatchItemBusyId(null);
+      }
+    });
+  }
 
   function openImport() {
     setImportOpen(true);
@@ -450,6 +553,102 @@ export default function InterviewNotes({ embedded = false }: { embedded?: boolea
 
       {showImportModal && (
         <AsyncImportModal onClose={closeImport} onSubmitted={handleImportSubmitted} />
+      )}
+
+      {activeBatchId !== null && (
+        <section
+          className="ial-panel ial-open"
+          ref={reveal}
+          data-testid="pending-batch-panel"
+          data-batch-id={activeBatchId}
+          aria-label="待审核面经批次"
+        >
+          <div className="ial-toolbar">
+            <div>
+              <h3>
+                {batchDetail
+                  ? `待审核面经批次 · ${batchDetail.short_code}`
+                  : `待审核面经批次 #${activeBatchId}`}
+              </h3>
+              {batchDetail?.meta && (batchDetail.meta.company || batchDetail.meta.level) ? (
+                <small className="ial-muted">
+                  {[batchDetail.meta.company, batchDetail.meta.level].filter(Boolean).join(" · ")}
+                </small>
+              ) : null}
+            </div>
+            <span className="ial-spacer" />
+            <button type="button" className="ial-button" onClick={closeBatchReview}>
+              关闭批次
+            </button>
+          </div>
+
+          <QueryState error={batchAction.error} errorDetail={batchAction.errorDetail} />
+          {batchLoading ? (
+            <p className="ial-muted">正在加载待审核面经批次…</p>
+          ) : batchError ? (
+            <p className="ial-muted" role="alert">{batchError}</p>
+          ) : batchDetail ? (
+            (batchDetail.items ?? []).length === 0 ? (
+              <p className="ial-muted">该批次暂无待审核题目。</p>
+            ) : (
+              <ul className="cp-curation-list">
+                {(batchDetail.items ?? []).map((item) => {
+                  const isDraft = !item.status || item.status === "DRAFT";
+                  const isBusy = batchItemBusyId === item.id;
+                  return (
+                    <li
+                      key={item.id}
+                      className="cp-curation-card"
+                      data-testid={`pending-batch-item-${item.id}`}
+                    >
+                      <header className="cp-curation-head">
+                        <div className="cp-curation-title-wrap">
+                          <h4>{item.title}</h4>
+                          <div className="cp-curation-meta">
+                            <span>
+                              {isDraft
+                                ? "待审核"
+                                : item.status === "APPROVED"
+                                  ? "已收录"
+                                  : item.status === "REJECTED"
+                                    ? "已驳回"
+                                    : item.status === "MERGED"
+                                      ? "已合并"
+                                      : item.status}
+                            </span>
+                            {item.company ? <span>{item.company}</span> : null}
+                          </div>
+                        </div>
+                      </header>
+                      {isDraft && (
+                        <div className="cp-curation-actions">
+                          <button
+                            type="button"
+                            className="ial-button ial-primary"
+                            data-testid={`pending-batch-approve-${item.id}`}
+                            disabled={isBusy || batchAction.busy}
+                            onClick={() => handleApproveBatchItem(batchDetail.id, item.id)}
+                          >
+                            {isBusy ? "处理中…" : "收录入库"}
+                          </button>
+                          <button
+                            type="button"
+                            className="ial-button"
+                            data-testid={`pending-batch-reject-${item.id}`}
+                            disabled={isBusy || batchAction.busy}
+                            onClick={() => handleRejectBatchItem(batchDetail.id, item.id)}
+                          >
+                            驳回
+                          </button>
+                        </div>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            )
+          ) : null}
+        </section>
       )}
 
       <section className="ial-panel">

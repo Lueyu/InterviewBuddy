@@ -42,6 +42,7 @@ import { uploadProjectMaterial } from "../kit/safeMaterialUpload";
 import { applyClientEffects, completedLiveReply, detectDirectUploadIntent, type LiveTurn } from "./clientEffects";
 import { useScrollbarGutter } from "../../lib/useScrollbarGutter";
 import { ErrorNotice, type ErrorLike } from "../kit/ErrorNotice";
+import { safeCopyText } from "../kit/clipboard";
 import { Icon as KitIcon } from "../kit/Icon";
 import { ChatSessionHeader, titleForPrompt } from "./ChatSessionHeader";
 import { ProcessTimeline } from "./ProcessTimeline";
@@ -669,6 +670,7 @@ function Conversation({
   const [benchmarkRevision, setBenchmarkRevision] = useState(0);
   const [hiddenReports, setHiddenReports] = useState<number[]>([]);
   const [copiedMessageId, setCopiedMessageId] = useState<number | null>(null);
+  const [copyFailedMessageId, setCopyFailedMessageId] = useState<number | null>(null);
   const [pendingFiles, setPendingFiles] = useState<File[]>([]);
   const [stagingOverride, setStagingOverride] = useState<ImportStagingState | undefined>(undefined);
   const [commitCardOpen, setCommitCardOpen] = useState(false);
@@ -2473,16 +2475,19 @@ function Conversation({
     : "";
 
   async function copyReplyText(messageId: number, content: string) {
-    try {
-      if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
-        await navigator.clipboard.writeText(content);
-      }
+    setCopyFailedMessageId((cur) => (cur === messageId ? null : cur));
+    const ok = await safeCopyText(content);
+    if (ok) {
       setCopiedMessageId(messageId);
       setTimeout(() => {
         setCopiedMessageId((cur) => (cur === messageId ? null : cur));
       }, 1800);
-    } catch {
-      /* Clipboard optional */
+    } else {
+      setCopiedMessageId((cur) => (cur === messageId ? null : cur));
+      setCopyFailedMessageId(messageId);
+      setTimeout(() => {
+        setCopyFailedMessageId((cur) => (cur === messageId ? null : cur));
+      }, 2400);
     }
   }
 
@@ -3330,7 +3335,12 @@ function Conversation({
                   onToggle: sessionId ? () => void handleToggleCoachFeedback() : undefined,
                 } : undefined;
                 const compactCoach = isMobileViewport && sessionId ? coach : undefined;
-                const copyLabel = copiedMessageId === message.id ? label("已复制", "Copied") : label("复制", "Copy");
+                const copyLabel =
+                  copiedMessageId === message.id
+                    ? label("已复制", "Copied")
+                    : copyFailedMessageId === message.id
+                      ? label("请手动复制", "Copy failed")
+                      : label("复制", "Copy");
                 const listenLabel = label("听口语要点", "Listen");
                 const voiceSource = speakingMessageId === message.id && chatTts.state.degradedToBrowser && (
                   <span className="cp-chat-tts-badge">{label("浏览器语音", "Browser TTS")}</span>

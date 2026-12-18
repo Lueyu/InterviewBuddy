@@ -2,8 +2,37 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../../api/client";
 import { useLocale } from "../../i18n";
+import { humanizeInternalEnum } from "../kit/EditorialProvenance";
 import { TactileButton } from "../kit/TactileControls";
 import { errorText, type ImportStagingState } from "./model";
+
+const SKILL_KEY_LABELS: Record<string, [string, string]> = {
+  agent: ["Agent 架构", "Agent Architecture"],
+  tools: ["工具调用与 MCP", "Tool Use & MCP"],
+  memory: ["记忆与上下文", "Memory & Context"],
+  rag: ["RAG 与检索", "RAG & Retrieval"],
+  eval: ["评测与可观测", "Eval & Observability"],
+  backend: ["后端与系统设计", "Backend Systems"],
+  reliability: ["稳定性与安全", "Reliability & Safety"],
+  deploy: ["工程部署与运维", "Deployment & Ops"],
+  harness: ["Agent 编排与控制", "Agent Harness"],
+  ctx: ["上下文工程", "Context Engineering"],
+  prompt: ["提示词工程", "Prompt Engineering"],
+  coding: ["代码实现", "Coding"],
+  system_design: ["系统设计", "System Design"],
+};
+
+export function formatSuggestedSkillLabel(raw: string | null | undefined, english: boolean): string {
+  const clean = (raw || "").trim();
+  if (!clean) return "";
+  const hit = SKILL_KEY_LABELS[clean.toLowerCase()];
+  if (hit) return english ? hit[1] : hit[0];
+  const humanized = humanizeInternalEnum(clean, english);
+  if (humanized !== clean) return humanized;
+  return clean
+    .replace(/[_-]+/g, " ")
+    .replace(/\b[a-z]/g, (ch) => ch.toUpperCase());
+}
 
 export interface InChatBankCommitCardProps {
   sessionId: number;
@@ -215,7 +244,9 @@ export function InChatBankCommitCard({
 
               <div className="cp-commit-row-badges">
                 {it.suggested_skill_key && (
-                  <span className="cp-mem-tier-chip is-long">{it.suggested_skill_key}</span>
+                  <span className="cp-mem-tier-chip is-long">
+                    {formatSuggestedSkillLabel(it.suggested_skill_key, english)}
+                  </span>
                 )}
                 <span
                   className={`cp-commit-status-chip ${
@@ -240,8 +271,8 @@ export function InChatBankCommitCard({
         <footer className="cp-commit-card-foot">
           <span className="cp-commit-foot-note">
             {label(
-              "直接入库为正式私有题（USER_PRIVATE），无需跳转资料库。",
-              "Commits directly as private questions (USER_PRIVATE) right inside chat.",
+              "直接入库为正式私有题，无需跳转资料库。",
+              "Commits directly as private questions right inside chat.",
             )}
           </span>
           <div className="cp-commit-foot-actions">

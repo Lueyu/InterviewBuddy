@@ -214,7 +214,13 @@ export function StudySrsPanel({
   const gateActiveHere = Boolean(masteryGate?.active && masteryGate.note_id === note.id);
   const gateActiveElsewhere = Boolean(masteryGate?.active && masteryGate.note_id !== note.id);
   const lastVerdictForNote =
-    !gateActiveHere && masteryGate?.note_id === note.id && masteryGate?.last_verdict
+    !gateActiveHere &&
+    masteryGate?.note_id === note.id &&
+    masteryGate?.status !== "aborted" &&
+    masteryGate?.last_verdict &&
+    ((Boolean(masteryGate.run_id) && masteryGate.last_verdict.run_id === masteryGate.run_id) ||
+      masteryGate.status === "completed" ||
+      masteryGate.status === "degraded_no_llm")
       ? masteryGate.last_verdict
       : null;
 

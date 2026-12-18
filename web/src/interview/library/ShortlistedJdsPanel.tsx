@@ -5,6 +5,7 @@ import {
   knowledgeApi,
   notifyKnowledgeScopeChanged,
   type BenchmarkJdItem,
+  type BenchmarkJdSkillHit,
   type JdCollectionState,
 } from "../../api/knowledge";
 import { useLocale } from "../../i18n";
@@ -34,6 +35,12 @@ const LEVEL_LABELS_EN: Record<string, string> = {
   staff_5_plus: "Staff (5+ yrs)",
   lead: "Tech Lead",
 };
+
+export function skillHitLabel(sk: BenchmarkJdSkillHit | null | undefined): string {
+  if (!sk) return "";
+  if (typeof sk === "string") return sk.trim();
+  return (sk.skill_name || sk.skill_key || "").trim();
+}
 
 function formatLevelBadge(raw: string | null | undefined, english: boolean): string | null {
   const clean = (raw || "").trim();
@@ -142,7 +149,7 @@ export default function ShortlistedJdsPanel() {
         item.title || "",
         item.role || "",
         item.level || "",
-        ...(item.skill_hits || []),
+        ...(item.skill_hits || []).map(skillHitLabel).filter(Boolean),
       ]
         .join(" ")
         .toLowerCase();
@@ -242,7 +249,9 @@ export default function ShortlistedJdsPanel() {
     const displayTitle = buildDisplayTitle(jd);
     const levelLabel = formatLevelBadge(jd.level, english);
     const dateLabel = formatDate(jd.created_at);
-    const skills = Array.isArray(jd.skill_hits) ? jd.skill_hits.filter(Boolean) : [];
+    const skills = Array.isArray(jd.skill_hits)
+      ? jd.skill_hits.map(skillHitLabel).filter(Boolean)
+      : [];
     const shownSkills = skills.slice(0, 6);
     const hiddenSkillCount = Math.max(0, skills.length - shownSkills.length);
     const isBusy = pendingId === jd.id;
@@ -293,8 +302,8 @@ export default function ShortlistedJdsPanel() {
 
             {shownSkills.length > 0 ? (
               <div className="cp-jd-skills" aria-label={text("核心技能标签", "Matched skills")}>
-                {shownSkills.map((sk) => (
-                  <span key={sk} className="cp-jd-skill-tag">
+                {shownSkills.map((sk, idx) => (
+                  <span key={`${sk}-${idx}`} className="cp-jd-skill-tag">
                     {sk}
                   </span>
                 ))}

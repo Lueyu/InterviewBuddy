@@ -428,7 +428,7 @@ export function PolicyDecisionCard({
     try {
       const form = new FormData();
       for (let i = 0; i < files.length; i += 1) {
-        form.append("file", files[i]);
+        form.append("files", files[i]);
       }
       if (target === "interview_notes") {
         await api.upload("/tasks/import-interview-notes", form);
@@ -456,6 +456,7 @@ export function PolicyDecisionCard({
     if (kind === "github_connect") return "GitHub";
     if (kind === "upload_handoff") return copy("文件直传", "Upload");
     if (undoneBadge) return copy("已撤销", "Undone");
+    if (!undone && hitlState?.status === "FAILED") return copy("执行失败", "Failed");
     if (undone || (hitlState && hitlState.status !== "PENDING_APPROVAL")) return copy("操作记录", "History");
     if (kind === "confirm_phrase" || riskTier === "T3") return copy("高风险 · 二次确认", "High risk · Confirm");
     if (kind === "diff_approve" || riskTier === "T2") return copy("待你确认", "Approval required");
@@ -467,6 +468,14 @@ export function PolicyDecisionCard({
   const confirmPhrase = hitlState?.confirm_phrase?.trim() || "";
   const isPhraseMismatch = Boolean(confirmPhrase) && confirmInput.trim() !== confirmPhrase;
   const resultEntityId = extractResultEntityId(hitlState?.result ?? undefined);
+  const failedDetail = (() => {
+    if (hitlState?.status !== "FAILED") return null;
+    const res = hitlState.result;
+    for (const candidate of [res?.message, res?.error, res?.detail, hitlState.reject_reason, card?.error]) {
+      if (typeof candidate === "string" && candidate.trim()) return candidate.trim();
+    }
+    return null;
+  })();
 
   return (
     <section
@@ -674,6 +683,14 @@ export function PolicyDecisionCard({
                 {copy("撤销", "Undo")}
               </button>
             ) : null}
+          </div>
+        ) : hitlState.status === "FAILED" ? (
+          <div className="cp-pdc-result cp-pdc-result--rejected" role="alert" data-hitl-status="FAILED">
+            <span>
+              {failedDetail
+                ? copy(`执行失败：${failedDetail}`, `Execution failed: ${failedDetail}`)
+                : copy("执行失败，请检查日志或稍后重试。", "Execution failed. Please check details and retry.")}
+            </span>
           </div>
         ) : (
           <div className="cp-pdc-result cp-pdc-result--rejected">

@@ -80,7 +80,7 @@ function RagSealBadge() {
   );
 }
 
-export function RagRetrievalSection() {
+export function RagRetrievalSection({ focused = false }: { focused?: boolean } = {}) {
   const isMobile = useIsMobile();
   const locale = useLocale();
   const isEn = locale === "en";
@@ -107,6 +107,9 @@ export function RagRetrievalSection() {
 
   const hydratedFieldsRef = useRef<boolean>(false);
   const mountedRef = useRef<boolean>(true);
+  const sectionRef = useRef<HTMLElement | null>(null);
+  const keyInputRef = useRef<HTMLInputElement | null>(null);
+  const didAutoFocusRef = useRef<boolean>(false);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -114,6 +117,19 @@ export function RagRetrievalSection() {
       mountedRef.current = false;
     };
   }, []);
+
+  useEffect(() => {
+    if (!focused) {
+      didAutoFocusRef.current = false;
+      return;
+    }
+    if (!data || isMobile || didAutoFocusRef.current) return;
+    didAutoFocusRef.current = true;
+    sectionRef.current?.scrollIntoView?.({ behavior: "smooth", block: "nearest" });
+    if (data.editable) {
+      keyInputRef.current?.focus?.();
+    }
+  }, [focused, data, isMobile]);
 
   const syncFromPayload = useCallback((res: RagSettingsResponse, forceFields = false) => {
     setData(res);
@@ -180,7 +196,13 @@ export function RagRetrievalSection() {
   // Cloud multi-tenant read-only strip (zero key form, zero model inputs)
   if (!data.editable) {
     return (
-      <section className="rag-section" data-testid="rag-settings-cloud-readonly">
+      <section
+        ref={sectionRef}
+        id="rag"
+        className="rag-section"
+        data-testid="rag-settings-cloud-readonly"
+        data-focused={focused ? "true" : undefined}
+      >
         <div className="lms-status-strip is-ready rag-cloud-strip">
           <div className="lms-status-left">
             <span className="lms-dot" aria-hidden="true" />
@@ -321,7 +343,13 @@ export function RagRetrievalSection() {
   }
 
   return (
-    <section className="rag-section" data-testid="rag-settings-section">
+    <section
+      ref={sectionRef}
+      id="rag"
+      className="rag-section"
+      data-testid="rag-settings-section"
+      data-focused={focused ? "true" : undefined}
+    >
       <div className="rag-head">
         <div className="rag-head-copy">
           <h3>{text("资料搜索增强", "Document Search Enhancement")}</h3>
@@ -461,6 +489,7 @@ export function RagRetrievalSection() {
           {showKeyInput ? (
             <div className="lms-input-wrap">
               <input
+                ref={keyInputRef}
                 id="rag-api-key-input"
                 data-testid="rag-api-key-input"
                 className="lms-input has-toggle"

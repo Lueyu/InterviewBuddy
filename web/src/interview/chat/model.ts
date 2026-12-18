@@ -570,7 +570,7 @@ export interface ToolProposalBlock {
   tool_name: string;
   side_effect_level: "PROPOSAL_WRITE" | string;
   idempotency_key: string;
-  status: "PENDING_APPROVAL" | "APPROVED" | "EXECUTED" | "REJECTED";
+  status: "PENDING_APPROVAL" | "APPROVED" | "EXECUTED" | "REJECTED" | "FAILED";
   title: string;
   summary: string;
   preview_fields?: ToolProposalPreviewField[];
