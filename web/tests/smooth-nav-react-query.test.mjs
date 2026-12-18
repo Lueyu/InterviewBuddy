@@ -7,6 +7,7 @@ import { MemoryRouter, Route, Routes } from "react-router-dom";
 
 import { api } from "../src/api/client.ts";
 import { devicesApi } from "../src/api/devices.ts";
+import { curriculumApi } from "../src/api/curriculum.ts";
 import { knowledgeApi } from "../src/api/knowledge.ts";
 import { runtimeApi } from "../src/api/runtime.ts";
 import {
@@ -149,6 +150,14 @@ test("AppQueryProvider deduplicates simultaneous /devices requests across EdgeSt
   setupBrowserEnv(t);
   let deviceCalls = 0;
   t.mock.method(devicesApi, "listPendingApprovals", async () => ({ items: [] }));
+  t.mock.method(curriculumApi, "getCloudSourcePolicy", async () => ({
+    allow_cloud_source_transfer: false,
+    topology_default: false,
+    effective_allowed: false,
+    is_demo: false,
+    requires_local_cli_scope_grant: true,
+    max_slice_lines: 150,
+  }));
   t.mock.method(devicesApi, "list", async () => {
     deviceCalls += 1;
     return {

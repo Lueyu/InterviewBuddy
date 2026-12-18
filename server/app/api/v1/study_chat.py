@@ -114,6 +114,28 @@ class AuthorizedFolderIn(Input):
             raise HTTPException(422, str(exc)) from exc
 
 
+class StudyCodeRefIn(Input):
+    repo: str | None = Field(default=None, max_length=200)
+    path: str = Field(min_length=1, max_length=320)
+    symbol: str | None = Field(default=None, max_length=160)
+    start_line: int | None = Field(default=None, ge=1, le=50_000)
+    end_line: int | None = Field(default=None, ge=1, le=50_150)
+
+
+class StudyTocItemIn(Input):
+    id: str = Field(min_length=1, max_length=80)
+    title: str = Field(min_length=1, max_length=120)
+
+
+class StudyContextIn(Input):
+    note_id: PositiveId
+    active_section_id: str | None = Field(default=None, max_length=80)
+    toc_outline: list[StudyTocItemIn] = Field(default_factory=list, max_length=24)
+    selected_excerpt: str | None = Field(default=None, max_length=1200)
+    code_ref: StudyCodeRefIn | None = None
+    action: Literal["ask_excerpt", "explain_with_live_source", "ask_diagram_node"] | None = None
+
+
 class NewMessage(Input):
     purpose: Literal["mock_question", "mock_answer", "mock_report"] | None = None
     workflow_run_id: str | None = Field(default=None, min_length=1, max_length=80)
@@ -132,6 +154,7 @@ class NewMessage(Input):
     exam_order_no: PositiveId | None = None
     review_mode: ReviewMode | None = None
     rubric_criterion: str | None = Field(default=None, max_length=200)
+    study_context: StudyContextIn | None = None
     model_id: str | None = Field(default=None, max_length=160)
     thinking_mode: Literal["auto", "enabled", "disabled"] | None = None
     active_skill: str | None = Field(default=None, max_length=64)

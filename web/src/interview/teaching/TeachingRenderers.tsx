@@ -21,7 +21,7 @@ import { Icon } from "../kit/Icon";
 import { VernierSlider } from "../kit/PrecisionControls";
 import { HardwareToggle, LiquidSegmented, TactileButton } from "../kit/TactileControls";
 import { triggerTactile } from "../kit/tactileFeedback";
-import { DiagramCanvas } from "./DiagramCanvas";
+import { DiagramCanvas, type DiagramAskNodePayload } from "./DiagramCanvas";
 import type {
   AnalogyCardBlock,
   CodeBlock,
@@ -78,10 +78,14 @@ function DiagramView({
   block,
   sources,
   copy,
+  onAskNode,
+  english = false,
 }: {
   block: DiagramBlock;
   sources: TeachingEvidence[];
   copy: CopyFn;
+  onAskNode?: (payload: DiagramAskNodePayload) => void;
+  english?: boolean;
 }) {
   const [selectedIdx, setSelectedIdx] = useState<number>(0);
   const basisBadge =
@@ -152,13 +156,15 @@ function DiagramView({
     );
   }
 
+  const nodes = block.nodes ?? [];
+  const edges = block.edges ?? [];
   const nodeDetails = block.node_details ?? [];
-  const activeLabel = block.nodes[selectedIdx] ?? block.nodes[0] ?? "";
+  const activeLabel = nodes[selectedIdx] ?? nodes[0] ?? "";
   const activeDetail = [
     nodeDetails[selectedIdx]?.detail,
-    ...block.edges
+    ...edges
       .filter(([from, to]) => from === selectedIdx || to === selectedIdx)
-      .map(([from, to, lbl]) => `${block.nodes[from]} → ${block.nodes[to]} (${lbl})`)
+      .map(([from, to, lbl]) => `${nodes[from]} → ${nodes[to]} (${lbl})`)
   ].filter(Boolean).join(" · ");
 
   return (
@@ -166,7 +172,13 @@ function DiagramView({
       <div className="cp-tb-basis-row">
         <span className={`cp-tb-badge cp-tb-badge-${basisBadge.tone}`}>{basisBadge.text}</span>
       </div>
-      <DiagramCanvas block={block} selected={selectedIdx} onSelect={setSelectedIdx} />
+      <DiagramCanvas
+        block={block}
+        selected={selectedIdx}
+        onSelect={setSelectedIdx}
+        onAskNode={onAskNode}
+        english={english}
+      />
       <div className="cp-tb-inspector" aria-live="polite">
         <span className="cp-tb-inspector-tag">
           {copy("节点详情", "Node")} · {activeLabel}
@@ -186,11 +198,11 @@ function DiagramSources({
   sources,
   copy,
 }: {
-  refs: number[];
+  refs?: number[];
   sources: TeachingEvidence[];
   copy: CopyFn;
 }) {
-  const valid = refs.filter((idx) => Boolean(sources[idx]));
+  const valid = (refs ?? []).filter((idx) => Boolean(sources[idx]));
   if (valid.length === 0) return null;
   return (
     <div className="cp-tb-evidence-list">
@@ -239,13 +251,13 @@ function TableView({ block, copy }: { block: TableBlock; copy: CopyFn }) {
         <table className="cp-tb-table">
           <thead>
             <tr>
-              {block.columns.map((col, idx) => (
+              {(block.columns ?? []).map((col, idx) => (
                 <th key={`${col}-${idx}`}>{col}</th>
               ))}
             </tr>
           </thead>
           <tbody>
-            {block.rows.map((row, rIdx) => {
+            {(block.rows ?? []).map((row, rIdx) => {
               const isHighlighted = block.highlight_row === rIdx;
               return (
                 <tr key={rIdx} className={isHighlighted ? "is-highlight" : undefined}>
@@ -1121,6 +1133,8 @@ function InterviewPlaybookView({ block, copy }: { block: InterviewPlaybookBlock;
   const [scheduling, setScheduling] = useState(false);
   const [scheduleReceipt, setScheduleReceipt] = useState<ScheduleRetestReceipt | null>(null);
   const [scheduleError, setScheduleError] = useState<string | null>(null);
+  const [maskMode, setMaskMode] = useState(false);
+  const [revealedPitch, setRevealedPitch] = useState(false);
   const speech = useLocalSpeech(block.opening_pitch, isEn);
   const scheduleKeyRef = useRef<string | null>(null);
 
@@ -1160,6 +1174,18 @@ function InterviewPlaybookView({ block, copy }: { block: InterviewPlaybookBlock;
           <div className="ib-v5-hub-toolbar">
             <button
               type="button"
+              className={`ib-v5-btn ib-v5-btn--sm${maskMode ? " is-active" : ""}`}
+              data-testid="playbook-mask-toggle-btn"
+              onClick={() => {
+                triggerTactile("tick");
+                setMaskMode((prev) => !prev);
+                setRevealedPitch(false);
+              }}
+            >
+              {maskMode ? copy("自测遮罩：已开启", "Self-Test Mask: ON") : copy("遮住自测", "Cover to Test")}
+            </button>
+            <button
+              type="button"
               className="ib-v5-btn ib-v5-btn--sm"
               data-testid="playbook-tts-play-btn"
               onClick={speech.toggle}
@@ -1184,7 +1210,17 @@ function InterviewPlaybookView({ block, copy }: { block: InterviewPlaybookBlock;
           </div>
         </div>
         {speech.notice && <p role="status">{speech.notice}</p>}
-        <p>{block.opening_pitch}</p>
+        <div
+          className={`cp-tb-maskable${maskMode && !revealedPitch ? " is-masked" : ""}`}
+          onClick={() => {
+            if (maskMode && !revealedPitch) setRevealedPitch(true);
+          }}
+        >
+          <p>{block.opening_pitch}</p>
+          {maskMode && !revealedPitch ? (
+            <span className="cp-tb-mask-hint">{copy("先自己口述一遍，点击揭晓参考话术", "Speak first, click to reveal")}</span>
+          ) : null}
+        </div>
         {scheduleReceipt ? (
           <div
             className="ib-v5-receipt-box is-success"
@@ -1261,7 +1297,7 @@ function InterviewPlaybookView({ block, copy }: { block: InterviewPlaybookBlock;
       </div>
 
       <ol className="cp-tb-layers-list">
-        {block.answer_layers.map((layer, idx) => (
+        {(block.answer_layers ?? []).map((layer, idx) => (
           <li key={`${layer.tag}-${idx}`}>
             <span className="cp-tb-layer-tag">{layer.tag}</span>
             <span>{layer.content}</span>
@@ -1281,14 +1317,16 @@ function InterviewPlaybookView({ block, copy }: { block: InterviewPlaybookBlock;
         </div>
       ) : null}
 
-      <div className="cp-tb-redflags">
-        <span className="cp-tb-redflag-badge">{copy("避坑红线", "Red Flags")}</span>
-        <ul>
-          {block.red_flags.map((rf, idx) => (
-            <li key={idx}>{rf}</li>
-          ))}
-        </ul>
-      </div>
+      {block.red_flags && block.red_flags.length > 0 ? (
+        <div className="cp-tb-redflags">
+          <span className="cp-tb-redflag-badge">{copy("避坑红线", "Red Flags")}</span>
+          <ul>
+            {block.red_flags.map((rf, idx) => (
+              <li key={idx}>{rf}</li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -1328,7 +1366,7 @@ function FormulaBreakdownView({ block, copy }: { block: FormulaBreakdownBlock; c
           role="tablist"
           aria-label={copy("公式符号", "Formula terms")}
         >
-          {block.terms.map((term, idx) => (
+          {(block.terms ?? []).map((term, idx) => (
             <button
               key={`${term.symbol}-${idx}`}
               type="button"
@@ -1348,12 +1386,13 @@ function FormulaBreakdownView({ block, copy }: { block: FormulaBreakdownBlock; c
       </div>
 
       <div className="cp-tb-term-grid">
-        {block.terms.map((term, idx) => (
+        {(block.terms ?? []).map((term, idx) => (
           <button
             key={`${term.symbol}-${idx}`}
             type="button"
             className={`cp-tb-term-card cp-tb-tone-${term.tone ?? "accent"}${idx === activeIdx ? " is-active" : ""}`}
             aria-pressed={idx === activeIdx}
+            onMouseEnter={() => setActiveIdx(idx)}
             onClick={() => {
               triggerTactile("tick");
               setActiveIdx(idx);
@@ -1539,22 +1578,25 @@ export function TeachingBlockBody({
   onRetest,
   sessionId,
   onStartMock,
+  onAskNode,
 }: {
   block: TeachingBlock;
   sources: TeachingEvidence[];
   onRetest?: (topic: string) => void;
   sessionId?: number;
   onStartMock?: (durationMinutes: 15 | 30 | 45, block: JdBattlegroundCardData) => void;
+  onAskNode?: (payload: DiagramAskNodePayload) => void;
 }) {
   const locale = useLocale();
-  const copy: CopyFn = (zh, en) => (locale === "en" ? en : zh);
+  const english = locale === "en";
+  const copy: CopyFn = (zh, en) => (english ? en : zh);
   const resetKey = `${block.id}:${block.type}:${block.version_message_id ?? 0}:${block.title}`;
 
   switch (block.type) {
     case "analogy_card":
       return <AnalogyCardView key={resetKey} block={block} copy={copy} />;
     case "diagram":
-      return <DiagramView key={resetKey} block={block} sources={sources} copy={copy} />;
+      return <DiagramView key={resetKey} block={block} sources={sources} copy={copy} onAskNode={onAskNode} english={english} />;
     case "table":
       return <TableView key={resetKey} block={block} copy={copy} />;
     case "step_stepper":

@@ -47,8 +47,9 @@ class UiNavigateArgs(StrictToolArgs):
         min_length=1,
         max_length=240,
         description=(
-            "Safe internal app route (e.g. /settings?tab=models, /settings?tab=devices, "
-            "/settings?tab=models&voice=1, /twin, /exam, /library/projects, /plugins, /dev/telemetry)."
+            "Safe internal app route (e.g. /chat?study_note=<id>&section=<sec>&tab=read, "
+            "/settings?tab=models, /settings?tab=devices, /settings?tab=models&voice=1, "
+            "/twin, /exam, /library/projects, /plugins, /dev/telemetry)."
         ),
     )
     highlight: str | None = Field(

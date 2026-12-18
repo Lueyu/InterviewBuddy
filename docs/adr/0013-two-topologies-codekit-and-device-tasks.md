@@ -52,3 +52,12 @@
 
 - 当设备任务邮箱（W3-C）与本地只读沙箱（W3-D）全链路合入后，验证端到端 `sandbox.run` 异步回执与多设备路由；
 - 若未来决定为企业私有云提供托管沙箱集群，须另立 ADR 评估强隔离（如 Firecracker/gVisor）及单独计费模型。
+
+## 2026-12-18 修订：T1 云端双端显式授权的内存切片源码联动
+
+- **背景**：主力使用 T1 云端 ECS 网页 + 本机 CLI 精读源码与互动辅导时，仅靠本地子代理脱敏卡片无法支持划词直接对照真实源码细节讲解。
+- **修订决定**：
+  1. T1 云端默认仍为 **零源码上云（Fail-Closed）**；新增工作区设置 `edge.allow_cloud_source_transfer`（T1 默认 `false`，T2 默认 `true`，Demo 永久禁用 `false`）。
+  2. 仅当用户完成 **双端显式授权**——① Web 设置页开启 `edge.allow_cloud_source_transfer`；② 本机 CLI 对目标目录授予 `--scope source` 权限（`source_disclosure_allowed`）——T1 才放行有界只读源码 RPC（单次 `<= 150` 行，`read_slices` / `read_symbol_slice` / `read_skeletons` / `search_text` / `list_tree`）。
+  3. **不可绕过护栏**：业务代码原文不做语义脱敏，但本机端硬保留密钥/凭据黑名单（`check_privacy_blocklist`）与目录白名单；云端仅在当轮内存上下文送入 LLM 推理，**绝不落盘云端源码快照或 PG 源码表**。
+  4. 为保证 Prefix KV Cache 跨轮与切换开关期间 100% 字节恒定，`CODE_TOOL_ORDER` 在具备 `repo_scan` 能力的 Pack 下于 T1 与 T2 统一纳入会话常量工具集（未授权调用时 fail-closed 返回 `SOURCE_ANALYSIS_LOCAL_ONLY` 并指向 `/settings?tab=devices`）。

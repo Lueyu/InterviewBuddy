@@ -335,6 +335,7 @@ async def _load_turn(session, message_id, attempt, coach, trace):
             "nl_bound_project_id": nl_bound_project_id, "nl_bound_project_name": nl_bound_project_name,
             "nl_ambiguous_projects": nl_ambiguous_projects, "skip_repo_urls": skip_repo_urls,
             "active_skills": active_skill_ids, "grill_state": grill_state, "exam_review": exam_review,
+            "study_context": coach.get("study_context") if isinstance(coach.get("study_context"), dict) else None,
             "sources": sources, "coach": coach, "report_evidence": report_evidence,
             "hybrid_decision": hybrid_decision, "effective_agent_role": effective_role,
             "pack_id": pack_id, "pack_contract": pack_contract, "pinned_pack_id_to_save": pinned_pack_id_to_save,

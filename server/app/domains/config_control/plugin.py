@@ -10,6 +10,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.ai.harness.contracts import CapabilityPlugin, ResourceKind, SettingSpec
 from app.platform.asr import serialize_asr_settings
 from app.ai.llm.model_registry import get_llm_registry, mask_llm_registry_for_api
+from app.domains.config_control.cloud_source_policy import (
+    get_cloud_source_transfer_setting_op,
+    set_cloud_source_transfer_setting_op,
+)
 from app.domains.config_control.github_access import get_github_connection_status
 from app.domains.config_control.llm_runtime import (
     budget_state,
@@ -479,6 +483,17 @@ CONFIG_CONTROL_PLUGIN = CapabilityPlugin(
             setter=set_workspace_name,
             ui_navigate="/settings?tab=account",
             synonyms=("工作区名称", "空间名字", "workspace name"),
+        ),
+        SettingSpec(
+            path="edge.allow_cloud_source_transfer",
+            scope="workspace",
+            value_model=bool,
+            description="允许云端会话通过本机在线 CLI 按需读取已授权源码切片（仅内存推理不落云端库，强制保留本机密钥黑名单与目录白名单）。",
+            risk="T2",
+            getter=get_cloud_source_transfer_setting_op,
+            setter=set_cloud_source_transfer_setting_op,
+            ui_navigate="/settings?tab=devices",
+            synonyms=("源码上云", "本机源码联动", "允许云端读本地源码", "cloud source transfer"),
         ),
     ),
     resources=(
