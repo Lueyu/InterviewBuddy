@@ -124,6 +124,14 @@ _BUDGET_EXHAUSTED_GUIDANCE = (
 )
 
 
+_NON_ERR_FALSE_OK = frozenset({"pending_approval", "queued", "deferred", "degraded_no_llm"})
+
+
+def _is_tool_error(raw: Any) -> bool:
+    st = str(raw.get("status") or "").strip().lower() if isinstance(raw, Mapping) else ""
+    return isinstance(raw, Mapping) and (st == "error" or (raw.get("ok") is False and st not in _NON_ERR_FALSE_OK))
+
+
 async def execute_single_agent_tool(
     session_factory: async_sessionmaker[AsyncSession],
     ctx: AgentToolContext,
@@ -201,9 +209,7 @@ async def execute_single_agent_tool(
                         raw_out = await spec.handler(tool_session, call_ctx, parsed_args)
                 else:
                     raw_out = await spec.handler(tool_session, call_ctx, parsed_args)
-                if spec.side_effect_level in ("PROPOSAL_WRITE", "AUTONOMOUS_MEMORY_WRITE") and not (
-                    isinstance(raw_out, Mapping) and raw_out.get("status") == "error"
-                ):
+                if spec.side_effect_level in ("PROPOSAL_WRITE", "AUTONOMOUS_MEMORY_WRITE") and not _is_tool_error(raw_out):
                     await tool_session.commit()
                 else:
                     await tool_session.rollback()
@@ -263,7 +269,7 @@ async def execute_single_agent_tool(
         )
 
     elapsed = round((time.monotonic() - t0) * 1000.0, 2)
-    if spec.side_effect_level == "READ_ONLY" and isinstance(raw_out, dict) and raw_out.get("status") == "error":
+    if spec.side_effect_level == "READ_ONLY" and isinstance(raw_out, dict) and _is_tool_error(raw_out):
         raw_out = source_read_error(call_ctx, tc_name, raw_out)
     proposal_block = raw_out.pop("_ui_proposal_block", None) if isinstance(raw_out, dict) else None
     memory_event = raw_out.pop("_ui_memory_event", None) if isinstance(raw_out, dict) else None
@@ -282,7 +288,7 @@ async def execute_single_agent_tool(
         if isinstance(raw_vis, list)
         else ([raw_vis] if isinstance(raw_vis, dict) else [])
     )
-    status = str(raw_out.get("status") or ("ok" if raw_out.get("ok", True) else "error"))
+    status = "error" if _is_tool_error(raw_out) else str((raw_out.get("status") if isinstance(raw_out, Mapping) else None) or ("ok" if (raw_out.get("ok", True) if isinstance(raw_out, Mapping) else True) else "error"))
     error_code = str(raw_out["error_code"]) if isinstance(raw_out, dict) and raw_out.get("error_code") else None
     raw_pid = raw_out.get("project_id") if isinstance(raw_out, Mapping) else None
     imported_pid = (

@@ -26,7 +26,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.platform.i18n.core import message as localized_message
 from app.platform.i18n.core import request_language
 from app.platform.runtime.input_contracts import InputModel
-from app.api.deps import get_workspace
+from app.api.deps import get_workspace, require_developer_workspace
 from app.db import get_session
 from app.models import (
     Evidence,
@@ -312,6 +312,9 @@ async def issue_exam(
                 or {question.question_id for question in existing.questions} != catalog_ids
             ):
                 raise HTTPException(409, localized_message("errors.the_repeated_request_does_not_match_the_existing_practice"))
+            finalize_cb = session.info.get("_atomic_live_task_finalize")
+            if callable(finalize_cb):
+                finalize_cb(int(existing.id))
             await session.commit()
             return await _exam_detail(session, ws, existing.id)
     if config and config.origin_session_id is not None:
@@ -573,6 +576,9 @@ async def issue_exam(
     await emit_event(session, ws.id, "exam.created", {"exam_id": exam.id, "kind": exam.kind}, "exam", exam.id)
     if config:
         exam.started_at = dt.datetime.now(dt.timezone.utc)
+    finalize_cb = session.info.get("_atomic_live_task_finalize")
+    if callable(finalize_cb):
+        finalize_cb(int(exam.id))
     await session.commit()
 
     return await _exam_detail(session, ws, exam.id)
@@ -909,7 +915,7 @@ async def exam_report(
 async def create_shadow_review(
     exam_id: int,
     body: ShadowReviewReq | None = None,
-    ws: Workspace = Depends(get_workspace),
+    ws: Workspace = Depends(require_developer_workspace),
     session: AsyncSession = Depends(get_session),
 ):
     """Run a read-only shadow evaluation without altering official exam scores or competency evidence."""
@@ -940,7 +946,7 @@ async def create_shadow_review(
 @router.get("/exams/{exam_id}/shadow-reviews")
 async def get_shadow_reviews(
     exam_id: int,
-    ws: Workspace = Depends(get_workspace),
+    ws: Workspace = Depends(require_developer_workspace),
     session: AsyncSession = Depends(get_session),
 ):
     """Return read-only shadow review history persisted for an exam."""

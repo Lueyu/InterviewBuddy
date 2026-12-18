@@ -27,6 +27,7 @@ from app.domains.project.source_text import (
     extract_structured_html,
     format_json_resume_to_text,
 )
+from app.platform.security.chat_secret_guard import scrub_chat_secrets
 from app.platform.security.outbound import ModelOutboundPolicy, OutboundPolicyError, vetted_target
 
 logger = logging.getLogger(__name__)
@@ -115,7 +116,8 @@ async def safe_fetch_external_url(
         return FetchOutcome(ok=False, final_url=current_url, error_kind="timeout", error_detail="Request timed out")
     except Exception as exc:
         logger.debug("safe_fetch_external_url failed url=%s err=%s", current_url, exc)
-        return FetchOutcome(ok=False, final_url=current_url, error_kind="network_error", error_detail=type(exc).__name__)
+        clean_err = scrub_chat_secrets(str(exc)).scrubbed_text[:240]
+        return FetchOutcome(ok=False, final_url=current_url, error_kind="network_error", error_detail=f"{type(exc).__name__}: {clean_err}")
 
 
 async def fetch_external_source_bundle(

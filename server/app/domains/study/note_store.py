@@ -50,10 +50,11 @@ async def own_version(db, note_id, version_id, *, lock=False):
 
 
 def version_view(row):
+    msg_ids = [x for x in (row.coverage or []) if isinstance(x, int)] if isinstance(row.coverage, list) else []
     return {"id": row.id, "version_id": row.id, "note_id": row.note_id, "title": row.title,
             "author": row.author, "model": row.model, "created_at": row.created_at,
             "base_version_id": row.base_version_id, "source_version_id": row.source_version_id,
-            "session_ids": row.session_ids, "message_ids": row.coverage, "conflict": row.conflict}
+            "session_ids": row.session_ids, "message_ids": msg_ids, "conflict": row.conflict}
 
 
 async def list_notes(db, workspace_id, q: str = "", kind: str | None = None):
@@ -130,9 +131,14 @@ async def edit_note(db, workspace_id, note_id: int, body: EditIn):
     if note.current_version_id != body.expected_version_id:
         raise HTTPException(409, localized_message("errors.this_note_changed_keep_your_edits_and_compare_them"))
     source = await own_version(db, note.id, body.source_version_id or note.current_version_id)
+    next_coverage = (
+        [str(s["section_id"]) for s in extract_sections(body.body) if s.get("section_id")]
+        if note.kind == "curriculum"
+        else source.coverage
+    )
     version = StudyNoteVersion(note_id=note.id, title=body.title, body=body.body, author="USER",
                                base_version_id=note.current_version_id, source_version_id=source.id,
-                               session_ids=source.session_ids, coverage=source.coverage, sources=source.sources)
+                               session_ids=source.session_ids, coverage=next_coverage, sources=source.sources)
     db.add(version)
     await db.flush()
     note.current_version_id, note.title, note.updated_at = version.id, version.title, utcnow()

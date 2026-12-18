@@ -71,6 +71,7 @@ _SENSITIVE_KEY_TOKENS = (
 
 _SECRET_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
     (re.compile(r"(?i)\bBearer\s+[A-Za-z0-9._\-~+/=]{8,}"), "Bearer [REDACTED]"),
+    (re.compile(r"\b(?:cp_dev_live_|ib_dev_|ibd_|ib_mcp_)[A-Za-z0-9_-]{12,}\b"), "ib_tok_[REDACTED]"),
     (re.compile(r"\bsk-[A-Za-z0-9_\-]{12,}"), "sk-[REDACTED]"),
     (re.compile(r"\bAIza[0-9A-Za-z_\-]{20,}"), "AIza[REDACTED]"),
     (re.compile(r"\bgh[pousr]_[A-Za-z0-9]{16,}"), "gh_[REDACTED]"),

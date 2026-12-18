@@ -456,9 +456,17 @@ async def build_rsi_overview(session: AsyncSession, *, days: int = 14) -> dict[s
             select(RsiExperiment).order_by(RsiExperiment.updated_at.desc(), RsiExperiment.id.desc()).limit(30)
         )
     ).all()
+    full_comp_ids: set[int] = set()
+    for exp in exps:
+        if exp.status in RsiExperiment.ACTIVE_WATCHDOG_STATUSES and len(full_comp_ids) < 5:
+            full_comp_ids.add(int(exp.id))
+    for exp in exps:
+        if len(full_comp_ids) >= 5:
+            break
+        full_comp_ids.add(int(exp.id))
     exp_items = []
     for exp in exps:
-        comp = await compute_experiment_comparison(session, exp)
+        comp = await compute_experiment_comparison(session, exp) if int(exp.id) in full_comp_ids else None
         exp_items.append(serialize_experiment(exp, comp))
 
     return {

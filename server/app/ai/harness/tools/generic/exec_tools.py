@@ -226,7 +226,7 @@ async def _dispatch_device_task(
             "message": f"离线设备任务入队失败（{type(exc).__name__}）：{str(exc)[:240]}",
             "server_exec": False,
         }
-    if isinstance(res, dict) and res.get("ok") is False:
+    if isinstance(res, dict) and res.get("ok") is False and str(res.get("status") or "").lower() not in ("queued", "deferred"):
         return {**res, "ok": False, "status": str(res.get("status") or "error"), "server_exec": False}
     task_id = res.get("id") or res.get("task_id") if isinstance(res, dict) else None
     mailbox_status = str(res.get("status") or "queued") if isinstance(res, dict) else "queued"
@@ -237,7 +237,7 @@ async def _dispatch_device_task(
         "source_authority": "UNTRUSTED_SOURCE_V1",
     }
     if not task_id:
-        return {"ok": False, "status": "unknown", "message": "未取得任务编号，请在设备记录中核对。"}
+        return {"ok": False, "status": "error", "error_code": "SANDBOX_RESULT_INCOMPLETE", "message": "未取得任务编号，请在设备记录中核对。"}
     return {**out, "task_id": task_id, "status_url": f"/api/v1/devices/tasks/{task_id}"}
 
 
@@ -271,7 +271,7 @@ async def _dispatch_sandbox_exec(
             }
         body = rpc_res.get("result") if isinstance(rpc_res.get("result"), dict) else {}
         if not isinstance(body.get("ok"), bool) or not body.get("status"):
-            return {"ok": False, "status": "unknown", "message": "设备未返回完整结果，请先检查本机记录。"}
+            return {"ok": False, "status": "error", "error_code": "SANDBOX_RESULT_INCOMPLETE", "message": "设备未返回完整结果，请先检查本机记录。"}
         return {
             **body, "transport": "wss", "server_exec": False, "network": False,
             "device_id": rpc_res.get("device_id"), "task_kind": task_kind,
@@ -368,7 +368,9 @@ async def run_readonly_command_tool(
             ui_navigate=str(rpc_res.get("ui_navigate") or "/settings?tab=devices"),
         )
     body = rpc_res.get("result") if isinstance(rpc_res.get("result"), dict) else {}
-    cmd_ok = bool(body.get("ok", True))
+    if not isinstance(body.get("ok"), bool):
+        return teaching_error("EDGE_RPC_MALFORMED_RESULT", "本地设备返回了格式不完整的命令执行结果。", extra={"transport": "wss", "server_exec": False})
+    cmd_ok = body["ok"]
     return {
         "ok": cmd_ok,
         "status": "ok" if cmd_ok else "error",

@@ -1,5 +1,6 @@
 """岗位对标 API: 种子标准 / JD 导入与对标版本生成。"""
 
+import logging
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -26,6 +27,7 @@ from app.domains.project.context import project_profile
 from app.ai.telemetry.tracing import add_span, emit_event, finish_trace, start_trace
 
 router = APIRouter()
+logger = logging.getLogger(__name__)
 
 NEXT_STEP = {
     "UNKNOWN": "先做一次独立诊断",
@@ -387,10 +389,11 @@ async def import_jd(
     except HTTPException:
         raise
     except Exception as e:  # noqa: BLE001
+        logger.warning("benchmark_jd_parse_failed err=%s", type(e).__name__)
         await session.rollback()
-        await finish_trace(session, trace, "FAILED", fail_reason=str(e)[:300])
+        await finish_trace(session, trace, "FAILED", fail_reason=type(e).__name__)
         await session.commit()
-        raise HTTPException(status_code=500, detail=f"JD 解析失败: {e}") from e
+        raise HTTPException(status_code=500, detail="JD 解析失败，请检查输入格式后重试。") from e
 
 
 @router.get("/benchmark/jds")

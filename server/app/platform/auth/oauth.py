@@ -326,6 +326,8 @@ async def complete_oauth_callback(
     state: str,
     public_origin: str,
     http_client: httpx.AsyncClient | None = None,
+    current_account_id: int | None = None,
+    enforce_link_session: bool = False,
 ) -> tuple[AuthAccount, Workspace, bool, str, str]:
     """Consume one-time OAuth state, resolve/create/link account.
 
@@ -340,6 +342,13 @@ async def complete_oauth_callback(
             await session.delete(state_row)
             await session.commit()
         raise HTTPException(status_code=400, detail="登录授权已过期或无效，请重新发起。")
+
+    if state_row.intent in {"link", "github_repo"} and enforce_link_session:
+        if current_account_id is None or state_row.account_id is None or current_account_id != state_row.account_id:
+            raise HTTPException(
+                status_code=403,
+                detail={"code": "OAUTH_LINK_SESSION_MISMATCH", "message": "当前登录会话与绑定发起账号不一致，已拒绝本次操作。"},
+            )
 
     verifier = state_row.code_verifier
     intent = state_row.intent

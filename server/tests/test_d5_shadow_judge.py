@@ -229,7 +229,7 @@ async def test_shadow_review_api_read_only_on_config_changed_exam(
     cfg_settings = get_settings()
     token = secrets.token_urlsafe(32)
     monkeypatch.setattr(cfg_settings, "api_token", token)
-    await enroll_token(db_session, token, test_workspace.slug)
+    await enroll_token(db_session, token)
 
     exam, q1, _eq1, a1, skill_state, evidence = await _seed_exam(
         db_session,

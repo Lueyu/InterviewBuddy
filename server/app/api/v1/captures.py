@@ -8,6 +8,7 @@ from urllib.parse import urlsplit
 from uuid import uuid4
 
 from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, Request, Response, UploadFile
+from fastapi.exceptions import RequestValidationError
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -196,8 +197,10 @@ async def create_capture_preview(
 
     try:
         body = CaptureCreateBody.model_validate_json(raw_body)
-    except (ValidationError, ValueError) as exc:
-        raise HTTPException(status_code=422, detail={"code": "INVALID_CAPTURE_PAYLOAD", "message": str(exc)[:300]}) from exc
+    except ValidationError as exc:
+        raise RequestValidationError(exc.errors()) from exc
+    except ValueError as exc:
+        raise RequestValidationError([{"type": "json_invalid", "loc": ("body",), "msg": "Invalid JSON"}]) from exc
 
     cap_id = (body.capture_id or "").strip() if body.capture_id is not None else ""
     if body.capture_id is not None and not cap_id:

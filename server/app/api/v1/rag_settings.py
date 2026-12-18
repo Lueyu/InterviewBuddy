@@ -12,9 +12,10 @@ from app.ai.rag.settings_store import (
     serialize_rag_settings,
     test_rag_connection,
 )
-from app.api.deps import get_workspace
+from app.api.deps import get_workspace, require_auth, require_local_owner
 from app.db import get_session
 from app.models import Workspace
+from app.platform.auth.local_credentials import AuthenticatedPrincipal
 
 router = APIRouter()
 
@@ -38,12 +39,13 @@ def _reject_demo(ws: Workspace) -> None:
 @router.get("/settings/rag")
 async def get_rag_settings(
     ws: Workspace = Depends(get_workspace),
+    scope: AuthenticatedPrincipal = Depends(require_auth),
     session: AsyncSession = Depends(get_session),
 ):
-    return await serialize_rag_settings(session, ws.id)
+    return await serialize_rag_settings(session, ws.id, is_owner=scope.is_owner)
 
 
-@router.put("/settings/rag")
+@router.put("/settings/rag", dependencies=[Depends(require_local_owner)])
 async def update_rag_settings(
     body: RagSettingsUpdate,
     ws: Workspace = Depends(get_workspace),
@@ -67,7 +69,7 @@ async def update_rag_settings(
         ) from exc
 
 
-@router.delete("/settings/rag")
+@router.delete("/settings/rag", dependencies=[Depends(require_local_owner)])
 async def delete_rag_settings(
     ws: Workspace = Depends(get_workspace),
     session: AsyncSession = Depends(get_session),
@@ -82,7 +84,7 @@ async def delete_rag_settings(
         ) from exc
 
 
-@router.post("/settings/rag/test")
+@router.post("/settings/rag/test", dependencies=[Depends(require_local_owner)])
 async def probe_rag_settings(
     body: RagSettingsUpdate | None = Body(default=None),
     ws: Workspace = Depends(get_workspace),

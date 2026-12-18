@@ -101,8 +101,10 @@ async def create_mcp_token_endpoint(
     if set(scopes) - {"mcp:read"}:
         raise HTTPException(409, detail={"code": "FEATURE_FROZEN", "message": "MCP currently supports read-only access."})
 
-    cred_row = await session.get(LocalCredential, auth.credential_id)
-    account_id = getattr(cred_row, "account_id", None) if cred_row is not None else None
+    account_id = auth.account_id
+    if account_id is None and auth.auth_method == "pat":
+        cred_row = await session.get(LocalCredential, auth.credential_id)
+        account_id = getattr(cred_row, "account_id", None) if cred_row is not None else None
     if account_id is None:
         account_id = ws.owner_account_id
 
@@ -139,9 +141,11 @@ async def revoke_mcp_token_endpoint(
     ws: Workspace = Depends(_require_writable_workspace),
     session: AsyncSession = Depends(get_session),
 ) -> dict[str, Any]:
-    cred_row = await session.get(LocalCredential, auth.credential_id)
-    account_id = getattr(cred_row, "account_id", None) if cred_row is not None else None
-    is_owner = auth.kind == "OWNER"
+    account_id = auth.account_id
+    if account_id is None and auth.auth_method == "pat":
+        cred_row = await session.get(LocalCredential, auth.credential_id)
+        account_id = getattr(cred_row, "account_id", None) if cred_row is not None else None
+    is_owner = auth.is_owner
     row = await revoke_mcp_token(
         session,
         token_id=token_id,

@@ -310,10 +310,24 @@ async def propose_resource_change_tool(
     if isinstance(res_dict.get("_client_effects"), list):
         client_effects.extend(e for e in res_dict["_client_effects"] if isinstance(e, dict) and e not in client_effects)
 
+    raw_ok = bool(res_dict.get("ok", True))
+    raw_status = str(res_dict.get("status") or "").strip()
+    is_deferred = bool(res_dict.get("pending_execution")) or raw_status.lower() in ("queued", "deferred")
+    is_error = (not is_deferred) and (
+        raw_status.lower() in ("error", "failed", "evaluation_failed", "unknown")
+        or (not raw_ok and raw_status.lower() not in ("pending_approval", "degraded_no_llm"))
+    )
+    out_ok = False if (is_deferred or is_error) else raw_ok
+    out_status = (
+        (raw_status or "queued")
+        if is_deferred
+        else ("error" if is_error else ("applied" if raw_ok else (raw_status or "error")))
+    )
+
     audit_id: int | None = None
     ui_card = res_dict.pop("_ui_config_card", None)
     can_undo = op_spec.undo is not None and res_dict.get("undo_supported") is not False
-    if op_spec.undo is not None and res_dict.get("ok", True):
+    if op_spec.undo is not None and raw_ok and not is_error and not is_deferred:
         summary_text = str(res_dict.get("summary") or op_spec.description or f"{res_kind.kind}.{op_spec.name}")
         before_data = res_dict.get("before") if isinstance(res_dict.get("before"), dict) else dumped_params
         after_data = res_dict.get("after") if isinstance(res_dict.get("after"), dict) else dumped_params
@@ -357,8 +371,8 @@ async def propose_resource_change_tool(
                 ui_card["resource_ref"] = f"{res_kind.kind}:{row_id}"
 
     out: dict[str, Any] = {
-        "ok": bool(res_dict.get("ok", True)),
-        "status": "applied" if res_dict.get("ok", True) else str(res_dict.get("status") or "error"),
+        "ok": out_ok,
+        "status": out_status,
         "kind": res_kind.kind,
         "op": op_spec.name,
         **{k: v for k, v in res_dict.items() if k not in ("ok", "status", "_client_effects")},

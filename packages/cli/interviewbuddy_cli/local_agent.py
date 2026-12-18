@@ -425,6 +425,7 @@ async def run_local_react_loop(
     llm_http_client: httpx.Client | None = None,
     max_tokens: int = 8192,
     require_json_final: bool = False,
+    repair_schema_hint: str | None = None,
     research_sources: ResearchSources | None = None,
     budget_fuse: AgentBudgetFuse | None = None,
     agent_label: str = "主代理",
@@ -750,13 +751,14 @@ async def run_local_react_loop(
 
                 # One targeted JSON-repair retry on slow paths if the model returned prose or malformed JSON
                 if require_json_final and parsed_json is None and final_answer and finalize_timeout >= 30.0:
+                    schema_hint = (repair_schema_hint or "").strip() or "(summary, modules, decisions, issues)"
                     messages.append({"role": "assistant", "content": final_answer[:12_000]})
                     messages.append(
                         {
                             "role": "user",
                             "content": (
                                 "Your previous reply was not valid JSON. Output ONLY a single strictly valid JSON object "
-                                "matching the required schema (summary, modules, decisions, issues). No markdown prose."
+                                f"matching the required schema {schema_hint}. No markdown prose."
                             ),
                         }
                     )
@@ -779,9 +781,12 @@ async def run_local_react_loop(
                         else:
                             finalize_error = f"FINALIZE_JSON_REPAIR_ERROR: {repair_resp.error or 'unknown'}"
 
-    return {
-        "ok": True,
-        "generation_mode": "llm_react",
+    finalize_failed = bool(finalize_error) or (
+        require_json_final and parsed_json is None and not (final_answer or "").strip()
+    )
+    out: dict[str, Any] = {
+        "ok": not finalize_failed,
+        "generation_mode": "llm_react_error" if finalize_failed else "llm_react",
         "degraded": False,
         "partial": partial,
         "fuse_reason": fuse_reason,
@@ -796,6 +801,9 @@ async def run_local_react_loop(
         "parsed_json": scrub_outbound_payload(parsed_json) if parsed_json is not None else None,
         "elapsed_ms": max(0, int(round((time.perf_counter() - t0) * 1000))),
     }
+    if finalize_failed:
+        out["error"] = finalize_error or "FINALIZE_EMPTY_OUTPUT"
+    return out
 
 
 # ── Mode 1: Local Autonomous Troubleshooting & Self-Repair Agent ──────────────
@@ -884,8 +892,8 @@ async def run_local_troubleshoot_agent(
         **res,
         "root_cause": str(parsed.get("root_cause") or ""),
         "diagnosis_evidence": list(parsed.get("diagnosis_evidence") or ()),
-        "verified": bool(parsed.get("verified", False)),
-        "summary": str(parsed.get("summary") or res.get("answer") or ""),
+        "verified": bool(parsed.get("verified", False)) if res.get("ok") else False,
+        "summary": str(parsed.get("summary") or res.get("answer") or res.get("error") or ""),
         "next_steps": list(parsed.get("next_steps") or ()),
     }
 

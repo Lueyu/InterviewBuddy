@@ -6,7 +6,7 @@ from dataclasses import dataclass
 
 _SECRET_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("pem_private_key", re.compile(r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]+?-----END [A-Z0-9 ]*PRIVATE KEY-----")),
-    ("interviewbuddy_dev_token", re.compile(r"\bcp_dev_live_[A-Za-z0-9_-]{16,}\b")),
+    ("interviewbuddy_dev_token", re.compile(r"\b(?:cp_dev_live_|ib_dev_|ibd_|ib_mcp_)[A-Za-z0-9_-]{12,}\b")),
     ("github_pat", re.compile(r"\b(?:github_pat_[A-Za-z0-9_]{20,}|gh[pousr]_[A-Za-z0-9]{20,})\b")),
     ("google_api_key", re.compile(r"\bAIza[0-9A-Za-z_-]{20,}\b")),
     ("anthropic_api_key", re.compile(r"\bsk-ant-[A-Za-z0-9_-]{16,}\b")),
@@ -14,7 +14,7 @@ _SECRET_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("aws_access_key", re.compile(r"\bAKIA[0-9A-Z]{16}\b")),
     (
         "bearer_token",
-        re.compile(r"(?i)\bBearer\s+(?:sk-|gh[pousr]_|github_pat_|AIza|cp_dev_live_)[A-Za-z0-9._-]{12,}\b"),
+        re.compile(r"(?i)\bBearer\s+(?:sk-|gh[pousr]_|github_pat_|AIza|cp_dev_live_|ib_dev_|ibd_|ib_mcp_)[A-Za-z0-9._-]{12,}\b"),
     ),
 )
 

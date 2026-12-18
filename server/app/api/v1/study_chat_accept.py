@@ -661,12 +661,31 @@ async def finalize_turn_materials_tx(
         .with_for_update()
         .execution_options(populate_existing=True)
     )
+    checked_at = await session.scalar(select(func.clock_timestamp()))
     if is_writeback_fenced(
         reply,
         expected_attempt=plan.attempt,
         expected_version=plan.accept_version,
-        checked_at=await session.scalar(select(func.clock_timestamp())),
+        checked_at=checked_at,
     ):
+        if (
+            reply is not None
+            and reply.status == "generating"
+            and reply.attempt == plan.attempt
+            and int((reply.coach or {}).get("accept_version") or 0) == plan.accept_version
+            and not bool((reply.coach or {}).get("cancelled"))
+            and reply.expires_at is not None
+            and reply.expires_at <= checked_at
+        ):
+            coach_exp = dict(reply.coach or {})
+            trace_exp = dict(coach_exp.get("trace") or {})
+            trace_exp.update(stage="failed", error_kind="prep_lease_expired")
+            coach_exp["accept_version"] = plan.accept_version + 1
+            coach_exp["trace"] = trace_exp
+            reply.coach = coach_exp
+            reply.status = "failed"
+            reply.expires_at = None
+            reply.error = "资料准备超时，请重试"
         await session.commit()
         if reply is None:
             raise HTTPException(404, localized_message("errors.reply_not_found"))
@@ -733,6 +752,7 @@ async def finalize_turn_materials_tx(
     trace["stage"] = "queued"
     coach["trace"] = trace
     reply.coach = coach
+    reply.expires_at = lease_deadline(checked_at)
     try:
         tasks.add_task(
             generate_reply_fn,
@@ -777,12 +797,15 @@ async def fail_turn_on_prep_error_tx(
                 .with_for_update()
                 .execution_options(populate_existing=True)
             )
-            if not is_writeback_fenced(
-                reply,
-                expected_attempt=plan.attempt,
-                expected_version=plan.accept_version,
-                checked_at=await cleanup_session.scalar(select(func.clock_timestamp())),
-            ):
+            coach_cur = reply.coach if (reply is not None and isinstance(reply.coach, dict)) else {}
+            still_this_prep = (
+                reply is not None
+                and reply.status == "generating"
+                and reply.attempt == plan.attempt
+                and int(coach_cur.get("accept_version") or 0) == plan.accept_version
+                and not bool(coach_cur.get("cancelled"))
+            )
+            if still_this_prep:
                 assert reply is not None
                 coach = dict(reply.coach or {})
                 trace = dict(coach.get("trace") or {})

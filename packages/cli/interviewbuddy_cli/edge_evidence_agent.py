@@ -672,19 +672,25 @@ async def run_edge_evidence_query(
         llm_caller=caller,
         max_tokens=4096,
         require_json_final=True,
+        repair_schema_hint="(answer, findings)",
         budget_fuse=fuse,
         agent_label="实时取证",
     )
     llm_calls = int(loop_res.get("llm_calls") or 0)
     tokens_used = int(loop_res.get("tokens_used") or 0)
-    if not loop_res.get("ok") or loop_res.get("generation_mode") == "degraded_no_llm":
-        return {
-            "ok": False,
-            "error_code": str(loop_res.get("error") or "EVIDENCE_QUERY_FAILED"),
-            "message": f"本机代码取证失败：{loop_res.get('error') or '模型调用失败'}",
-            "llm_calls": llm_calls,
-            "tokens_used": tokens_used,
-        }
+    finalize_err = str(loop_res.get("finalize_error") or "").strip()
+    if not loop_res.get("ok") or finalize_err or loop_res.get("generation_mode") == "degraded_no_llm":
+        root_cause = finalize_err or str(loop_res.get("error") or "模型调用失败")
+        return scrub_outbound_payload(
+            {
+                "ok": False,
+                "error_code": "EVIDENCE_FINALIZE_FAILED",
+                "finalize_error": finalize_err or str(loop_res.get("error") or ""),
+                "message": f"本机代码取证失败：{root_cause}",
+                "llm_calls": llm_calls,
+                "tokens_used": tokens_used,
+            }
+        )
 
     read_ranges: list[tuple[str, int, int]] = list(fuse.read_ranges) or [
         (str(p).replace("\\", "/").lstrip("/"), int(lo), int(hi))
@@ -735,6 +741,22 @@ async def run_edge_evidence_query(
                 entry["line_end"] = eff_hi
                 remaining_excerpt_lines -= len(ex.splitlines())
         citations.append(entry)
+
+    if not answer.strip() and not citations:
+        return scrub_outbound_payload(
+            {
+                "ok": False,
+                "error_code": "EVIDENCE_FINALIZE_FAILED",
+                "finalize_error": finalize_err or "EVIDENCE_EMPTY_OUTPUT",
+                "message": "本机代码取证失败：模型未返回有效结论或可核验代码引用。",
+                "repo": resolved_root.name,
+                "dropped_ungrounded_count": dropped_ungrounded,
+                "llm_calls": llm_calls,
+                "tokens_used": tokens_used,
+                "model": str(loop_res.get("model") or model_name or ""),
+                "elapsed_ms": max(0, int(round((time.perf_counter() - t0) * 1000))),
+            }
+        )
 
     return scrub_outbound_payload(
         {

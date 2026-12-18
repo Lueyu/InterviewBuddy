@@ -171,8 +171,12 @@ def _fallback_diag_snapshot_from_bg_task(row: BackgroundTask) -> dict[str, Any]:
 
 
 async def retry_live_exam_task(session: AsyncSession, ws: Workspace, task_id: str) -> dict[str, Any]:
+    # Lock Workspace BEFORE BackgroundTask (matching persistence.py & state.py lock order) to prevent AB-BA deadlocks
+    await session.execute(select(Workspace.id).where(Workspace.id == ws.id).with_for_update())
     row = await session.scalar(
-        select(BackgroundTask).where(BackgroundTask.id == task_id, BackgroundTask.workspace_id == ws.id)
+        select(BackgroundTask)
+        .where(BackgroundTask.id == task_id, BackgroundTask.workspace_id == ws.id)
+        .with_for_update()
     )
     if row is None:
         raise HTTPException(404, "Background task not found")
@@ -186,12 +190,21 @@ async def retry_live_exam_task(session: AsyncSession, ws: Workspace, task_id: st
     duration_min = int(cfg_json.get("duration_minutes") or 20)
     fallback_snap = _fallback_diag_snapshot_from_bg_task(row)
 
-    # Archive/annotate developer diagnostic BEFORE physically removing the failed user-facing task row
-    await record_user_action(task_id, "retried", workspace_id=ws.id, fallback_snapshot=fallback_snap)
-    await session.execute(
-        delete(BackgroundTask).where(BackgroundTask.id == task_id, BackgroundTask.workspace_id == ws.id)
+    deleted_id = await session.scalar(
+        delete(BackgroundTask)
+        .where(
+            BackgroundTask.id == task_id,
+            BackgroundTask.workspace_id == ws.id,
+            BackgroundTask.status.notin_((BackgroundTask.STATUS_QUEUED, BackgroundTask.STATUS_RUNNING)),
+        )
+        .returning(BackgroundTask.id)
     )
+    if deleted_id is None:
+        raise HTTPException(409, "Background task was already retried or removed")
     await session.flush()
+
+    # Archive/annotate developer diagnostic once this caller has atomically claimed the retry
+    await record_user_action(task_id, "retried", workspace_id=ws.id, fallback_snapshot=fallback_snap)
 
     created = await create_live_exam_task(
         session,

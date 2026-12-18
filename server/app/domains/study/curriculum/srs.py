@@ -204,19 +204,28 @@ async def recompute_note_mastery_status(
       a study session was linked -> `IN_PROGRESS`.
     - Otherwise keep `UNSTARTED`.
     """
+    # Flush pending in-session StudyCard mutations (SessionLocal uses autoflush=False)
+    # BEFORE reloading cards with populate_existing=True so dirty edits are not clobbered.
+    await db.flush()
     note = await db.scalar(
-        select(StudyNote).where(StudyNote.id == note_id, StudyNote.workspace_id == workspace_id)
+        select(StudyNote)
+        .where(StudyNote.id == note_id, StudyNote.workspace_id == workspace_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
     )
     if note is None or note.kind != "curriculum":
         return note.mastery_status if note is not None else None
 
     active_cards = (
         await db.scalars(
-            select(StudyCard).where(
+            select(StudyCard)
+            .where(
                 StudyCard.workspace_id == workspace_id,
                 StudyCard.note_id == note_id,
                 StudyCard.status == "ACTIVE",
             )
+            .order_by(StudyCard.id.asc())
+            .execution_options(populate_existing=True)
         )
     ).all()
 
@@ -244,21 +253,27 @@ async def recompute_note_mastery_status(
 async def build_curriculum_progress(db: AsyncSession, workspace_id: int) -> dict[str, Any]:
     """Build global curriculum mastery & weak-tag progress report for `/study/curriculum/progress`."""
     now = utcnow()
-    notes = list(
-        (
-            await db.scalars(
-                select(StudyNote)
-                .options(defer(StudyNote.personal_notes_md))
-                .where(
-                    StudyNote.workspace_id == workspace_id,
-                    StudyNote.kind == "curriculum",
-                    StudyNote.current_version_id.is_not(None),
-                )
-                .order_by(StudyNote.order_no.asc().nulls_last(), StudyNote.id.asc())
-                .limit(500)
+    notes = (
+        await db.execute(
+            select(
+                StudyNote.id,
+                StudyNote.external_key,
+                StudyNote.title,
+                StudyNote.domain_id,
+                StudyNote.topic_id,
+                StudyNote.order_no,
+                StudyNote.mastery_status,
+                StudyNote.last_study_session_id,
             )
-        ).all()
-    )
+            .where(
+                StudyNote.workspace_id == workspace_id,
+                StudyNote.kind == "curriculum",
+                StudyNote.current_version_id.is_not(None),
+            )
+            .order_by(StudyNote.order_no.asc().nulls_last(), StudyNote.id.asc())
+            .limit(500)
+        )
+    ).all()
 
     note_ids = [note.id for note in notes]
     note_title_map = {note.id: note.title for note in notes}

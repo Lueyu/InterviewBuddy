@@ -138,6 +138,10 @@ async def rewrite_conversational_query(
     *,
     prior_turns: Sequence[Mapping[str, Any]] | None = None,
     allow_llm: bool = True,
+    workspace_id: int | None = None,
+    is_owner: bool | None = None,
+    billing_scope: Any = None,
+    session: Any = None,
 ) -> QueryRewriteResult:
     t0 = time.perf_counter()
     clean_q = (query or "").strip()
@@ -153,10 +157,35 @@ async def rewrite_conversational_query(
     turns_list = list(prior_turns or [])
     if allow_llm:
         try:
-            from app.ai.llm.adapter import AgentAdapter, get_llm_config, prompt_messages
+            from app.ai.llm.adapter import (
+                AgentAdapter,
+                get_llm_config,
+                get_workspace_llm_config,
+                prompt_messages,
+            )
+            from app.ai.llm.billing import BillingScope
+            from app.ai.llm.workspace_resolver import resolve_workspace_owner_context
+            from app.config import get_settings
 
-            cfg = await get_llm_config()
-            if cfg.get("provider") and cfg.get("api_key"):
+            db_session = session if hasattr(session, "execute") else None
+            eff_ws_id = workspace_id if workspace_id is not None else getattr(billing_scope, "workspace_id", None)
+            eff_scope = billing_scope
+            if eff_ws_id is not None:
+                eff_account_id: int | None = None
+                if is_owner is None:
+                    eff_is_owner, eff_account_id = await resolve_workspace_owner_context(
+                        db_session,
+                        eff_ws_id,
+                        default_slug=getattr(get_settings(), "default_workspace_slug", "personal"),
+                    )
+                else:
+                    eff_is_owner = bool(is_owner)
+                cfg = await get_workspace_llm_config(eff_ws_id, is_owner=eff_is_owner, session=db_session)
+                if eff_scope is None:
+                    eff_scope = BillingScope(eff_ws_id, "rag:query_rewrite", account_id=eff_account_id)
+            else:
+                cfg = await get_llm_config()
+            if cfg.get("provider") and cfg.get("api_key") and cfg.get("base_url"):
                 history_txt = "\n".join(
                     f"{t.get('role', 'user')}: {str(t.get('content') or t.get('text') or '')[:300]}"
                     for t in turns_list[-4:]
@@ -175,6 +204,8 @@ async def rewrite_conversational_query(
                         repair_shots=0,
                         timeout=1.8,
                         total_timeout=2.0,
+                        billing_scope=eff_scope,
+                        session=db_session,
                     ),
                     timeout=2.1,
                 )

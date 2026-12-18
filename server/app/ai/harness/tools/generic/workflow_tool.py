@@ -146,8 +146,13 @@ async def run_workflow_tool(
     if isinstance(res_dict.get("_client_effects"), list):
         client_effects.extend(e for e in res_dict["_client_effects"] if isinstance(e, dict) and e not in client_effects)
 
+    _non_err_false_ok = frozenset({"pending_approval", "queued", "deferred", "degraded_no_llm"})
+    raw_ok = bool(res_dict.get("ok", True))
+    raw_status = str(res_dict.get("status") or "").strip()
+    is_error = raw_status.lower() == "error" or (not raw_ok and raw_status.lower() not in _non_err_false_ok)
+
     audit_id: int | None = None
-    if op.undo is not None and res_dict.get("ok", True):
+    if op.undo is not None and raw_ok and not is_error:
         before_data = res_dict.get("before") if isinstance(res_dict.get("before"), dict) else dumped_params
         after_data = res_dict.get("after") if isinstance(res_dict.get("after"), dict) else dumped_params
         audit_row = await write_config_audit_log(
@@ -170,12 +175,14 @@ async def run_workflow_tool(
         audit_id = audit_row.id
 
     out: dict[str, Any] = {
-        "ok": bool(res_dict.get("ok", True)),
-        "status": str(res_dict.get("status") or ("ok" if res_dict.get("ok", True) else "error")),
+        "ok": False if is_error else raw_ok,
+        "status": "error" if is_error else (raw_status or ("ok" if raw_ok else "error")),
         "workflow": wf.name,
         "action": op.name,
         **{k: v for k, v in res_dict.items() if k not in ("ok", "status", "_client_effects")},
     }
+    if is_error and raw_status and raw_status.lower() != "error" and "detail" not in out:
+        out["detail"] = raw_status
     if audit_id is not None:
         out["audit_id"] = audit_id
         out["undo_supported"] = True

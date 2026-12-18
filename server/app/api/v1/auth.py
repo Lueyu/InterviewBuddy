@@ -1,6 +1,8 @@
 """Unified authentication & OAuth 2.0 PKCE API for InterviewBuddy main app (/api/v1/auth/*)."""
 from __future__ import annotations
 
+from datetime import datetime, timezone
+import hmac
 from typing import Literal
 from urllib.parse import urlencode
 
@@ -25,7 +27,13 @@ from app.platform.auth.local_credentials import AuthenticatedPrincipal
 from app.platform.auth.oauth import begin_oauth_flow, complete_oauth_callback, list_oauth_providers, unlink_provider
 from app.platform.auth.recovery import change_account_password, recover_account_password
 from app.platform.auth.registration import claim_owner_with_api_token, has_any_registered_account, register_account
-from app.platform.auth.security import auth_digest, clear_session_cookie, read_session_cookie, resolve_public_origin
+from app.platform.auth.security import (
+    auth_digest,
+    clear_session_cookie,
+    is_secure_request,
+    read_session_cookie,
+    resolve_public_origin,
+)
 from app.platform.auth.sessions import (
     has_browser_session,
     issue_browser_session,
@@ -423,6 +431,31 @@ async def delete_identity(
     return {"unlinked": True, "provider": provider.lower()}
 
 
+_OAUTH_STATE_COOKIE_SECURE = "__Host-cp_oauth_state"
+_OAUTH_STATE_COOKIE_PLAIN = "cp_oauth_state"
+
+
+def _set_oauth_state_cookie(request: Request, response: Response, raw_state: str, *, max_age: int) -> None:
+    secure = is_secure_request(request)
+    name = _OAUTH_STATE_COOKIE_SECURE if secure else _OAUTH_STATE_COOKIE_PLAIN
+    response.set_cookie(
+        key=name,
+        value=auth_digest("oauth-cookie", raw_state),
+        max_age=max_age,
+        httponly=True,
+        secure=secure,
+        samesite="lax",
+        path="/",
+    )
+
+
+def _clear_oauth_state_cookie(request: Request, response: Response) -> None:
+    secure = is_secure_request(request)
+    for name, sec in ((_OAUTH_STATE_COOKIE_SECURE, True), (_OAUTH_STATE_COOKIE_PLAIN, False)):
+        if name in request.cookies or sec == secure:
+            response.delete_cookie(key=name, path="/", httponly=True, secure=sec, samesite="lax")
+
+
 @router.get("/oauth/{provider}/start")
 async def oauth_start(
     provider: str,
@@ -452,9 +485,13 @@ async def oauth_start(
         account_id=account_id,
         redirect_to=redirect_to,
     )
-    if format == "json":
-        return JSONResponse(payload, headers={"Cache-Control": "no-store"})
-    return RedirectResponse(payload["authorize_url"], status_code=302, headers={"Cache-Control": "no-store"})
+    resp: Response = (
+        JSONResponse(payload, headers={"Cache-Control": "no-store"})
+        if format == "json"
+        else RedirectResponse(payload["authorize_url"], status_code=302, headers={"Cache-Control": "no-store"})
+    )
+    _set_oauth_state_cookie(request, resp, payload["state"], max_age=int(payload.get("expires_in") or 600))
+    return resp
 
 
 @router.get("/oauth/{provider}/callback")
@@ -470,6 +507,30 @@ async def oauth_callback(
         reason = error or "missing_code"
         return RedirectResponse(f"/login?{urlencode({'oauth_error': reason, 'provider': provider})}", status_code=302)
 
+    raw_oauth_cookie = (
+        request.cookies.get(_OAUTH_STATE_COOKIE_SECURE)
+        if is_secure_request(request)
+        else (request.cookies.get(_OAUTH_STATE_COOKIE_SECURE) or request.cookies.get(_OAUTH_STATE_COOKIE_PLAIN))
+    )
+    expected_oauth_cookie = auth_digest("oauth-cookie", state.strip())
+    if not raw_oauth_cookie or not hmac.compare_digest(raw_oauth_cookie, expected_oauth_cookie):
+        target = "/settings" if intent_hint(request) == "link" else "/login"
+        mismatch_resp = RedirectResponse(
+            f"{target}?{urlencode({'oauth_error': 'oauth_state_mismatch', 'provider': provider})}",
+            status_code=302,
+            headers={"Cache-Control": "no-store"},
+        )
+        _clear_oauth_state_cookie(request, mismatch_resp)
+        return mismatch_resp
+
+    cur_sess: AuthSession | None = None
+    raw_sess = read_session_cookie(request)
+    if raw_sess:
+        cand_sess = await session.get(AuthSession, auth_digest("session", raw_sess))
+        now_utc = datetime.now(timezone.utc)
+        if cand_sess is not None and cand_sess.expires_at > now_utc:
+            cur_sess = cand_sess
+
     public_origin = resolve_public_origin(request)
     try:
         account, workspace, is_new, intent, redirect_to = await complete_oauth_callback(
@@ -478,19 +539,28 @@ async def oauth_callback(
             code=code,
             state=state,
             public_origin=public_origin,
+            current_account_id=cur_sess.account_id if cur_sess is not None else None,
+            enforce_link_session=True,
         )
     except HTTPException as exc:
+        if exc.status_code == 403 and isinstance(exc.detail, dict) and exc.detail.get("code") == "OAUTH_LINK_SESSION_MISMATCH":
+            await session.rollback()
+            raise
         msg = exc.detail if isinstance(exc.detail, str) else "oauth_failed"
         target = "/settings" if intent_hint(request) == "link" else "/login"
-        return RedirectResponse(f"{target}?{urlencode({'oauth_error': msg, 'provider': provider})}", status_code=302)
+        err_resp = RedirectResponse(f"{target}?{urlencode({'oauth_error': msg, 'provider': provider})}", status_code=302)
+        _clear_oauth_state_cookie(request, err_resp)
+        return err_resp
 
     existing_dev_token_id: int | None = None
     if intent in {"link", "github_repo"}:
-        raw_sess = read_session_cookie(request)
-        if raw_sess:
-            cur_sess = await session.get(AuthSession, auth_digest("session", raw_sess))
-            if cur_sess is not None:
-                existing_dev_token_id = cur_sess.developer_token_id
+        if cur_sess is None or cur_sess.account_id != account.id:
+            await session.rollback()
+            raise HTTPException(
+                status_code=403,
+                detail={"code": "OAUTH_LINK_SESSION_MISMATCH", "message": "当前登录会话与绑定发起账号不一致，已拒绝本次操作。"},
+            )
+        existing_dev_token_id = cur_sess.developer_token_id
 
     if intent == "github_repo":
         sep = "&" if "?" in redirect_to else "?"
@@ -500,6 +570,7 @@ async def oauth_callback(
     else:
         dest = "/onboarding" if is_new else redirect_to
     redirect_resp = RedirectResponse(dest, status_code=302, headers={"Cache-Control": "no-store"})
+    _clear_oauth_state_cookie(request, redirect_resp)
     await issue_browser_session(
         session,
         request,

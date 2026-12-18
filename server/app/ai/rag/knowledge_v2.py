@@ -87,6 +87,8 @@ async def retrieve_knowledge_v2(
     max_context_tokens: int = DEFAULT_MAX_CONTEXT_TOKENS,
     prompt_version: str | None = None,
     chat_model: str | None = None,
+    is_owner: bool | None = None,
+    billing_scope: Any = None,
 ) -> dict[str, Any]:
     """Execute 100% read-only 4-stage Small-to-Big Hybrid RAG retrieval."""
     cfg = _rag_cfg()
@@ -96,7 +98,8 @@ async def retrieve_knowledge_v2(
     # Stage 0: Gated Pre-RAG Conversational Query Rewrite
     t0 = time.perf_counter()
     rw = await rewrite_conversational_query(
-        query, prior_turns=prior_turns, allow_llm=allow_llm_rewrite
+        query, prior_turns=prior_turns, allow_llm=allow_llm_rewrite,
+        workspace_id=workspace_id, is_owner=is_owner, billing_scope=billing_scope, session=session,
     )
     effective_q = rw.rewritten_query
     timings["rewrite_ms"] = round((time.perf_counter() - t0) * 1000.0, 3)

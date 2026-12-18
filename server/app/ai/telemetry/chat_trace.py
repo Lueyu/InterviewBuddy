@@ -16,6 +16,12 @@ _SPAN_HEALED = "HEALED"
 
 
 _HEALED_SUCCESS_STATUSES = frozenset({"ok", "rendered", "pending_approval", "applied"})
+_NON_ERROR_FALSE_OK_STATUSES = frozenset({"pending_approval", "queued", "deferred", "degraded_no_llm"})
+
+
+def _is_step_error(st: Mapping[str, Any]) -> bool:
+    status = str(st.get("status") or "").strip().lower()
+    return status == "error" or (st.get("ok") is False and status not in _NON_ERROR_FALSE_OK_STATUSES)
 
 
 def _annotate_tool_self_healing(react_steps: list[Any]) -> dict[int, tuple[bool, int | None]]:
@@ -23,7 +29,7 @@ def _annotate_tool_self_healing(react_steps: list[Any]) -> dict[int, tuple[bool,
     dict_steps = [st for st in react_steps if isinstance(st, dict)]
     out: dict[int, tuple[bool, int | None]] = {}
     for idx, st in enumerate(dict_steps):
-        if st.get("status") != "error":
+        if not _is_step_error(st):
             continue
         t_name = str(st.get("tool") or "unknown")
         t_target = str(st.get("tool_target") or t_name)
@@ -50,11 +56,12 @@ def _build_tool_span_detail(
 ) -> dict[str, Any]:
     t_name = str(st.get("tool") or "unknown")
     t_target = str(st.get("tool_target") or t_name)
-    is_err = st.get("status") == "error"
+    is_err = _is_step_error(st)
     detail: dict[str, Any] = {
         "tool_name": t_name,
         "tool_target": t_target,
         "tool_status": st.get("status"),
+        **({"ok": st.get("ok")} if "ok" in st else {}),
         "side_effect_level": st.get("side_effect_level"),
         "round": st.get("round"),
         "truncated": st.get("truncated"),
@@ -168,7 +175,7 @@ def _emit_llm_and_tool_spans(
                 emitted.append(add_span(
                     otel_session, otel_trace, f"tool.{t_name}", duration_ms=t_dur, span_kind="TOOL",
                     parent_span_id=c_span.otel_span_id,
-                    status=_SPAN_OK if st.get("status") != "error" else _SPAN_ERROR,
+                    status=_SPAN_ERROR if _is_step_error(st) else _SPAN_OK,
                     started_at=t_start, ended_at=t_start + timedelta(milliseconds=t_dur),
                     detail=_build_tool_span_detail(st, model=call_model, healed_info=healed_map.get(id(st), (False, None))),
                 ))
@@ -183,7 +190,7 @@ def _emit_llm_and_tool_spans(
             emitted.append(add_span(
                 otel_session, otel_trace, f"tool.{t_name}", duration_ms=t_dur, span_kind="TOOL",
                 parent_span_id=t_parent,
-                status=_SPAN_ERROR if st.get("status") == "error" else _SPAN_OK,
+                status=_SPAN_ERROR if _is_step_error(st) else _SPAN_OK,
                 started_at=base_dt + timedelta(milliseconds=cursor_ms),
                 ended_at=base_dt + timedelta(milliseconds=cursor_ms + t_dur),
                 detail=_build_tool_span_detail(

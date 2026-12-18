@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Awaitable, Callable, Mapping, Sequence
+from contextlib import suppress
 import inspect
 import time
 from typing import Any
@@ -121,6 +122,7 @@ async def dispatch_edge_llm_via_hub(
         conn_token=conn.conn_token,
         device_id=conn.device_id,
         future=fut,
+        connection_epoch=conn.connection_epoch,
         on_stream=_on_stream,
     )
 
@@ -154,54 +156,60 @@ async def dispatch_edge_llm_via_hub(
         "payload": dict(payload),
         "stream": bool(stream),
     }
+    cancelled = False
     try:
-        await conn.send_json(
-            {
-                "type": "rpc_request",
-                "request_id": request_id,
-                "method": "llm_complete",
-                "params": rpc_params,
-                "timeout_ms": eff_ms,
-            }
-        )
-    except Exception:
-        hub._pending_rpcs.pop(request_id, None)
-        delta_queue.put_nowait(None)
-        await drain_task
-        hub.unregister_connection(conn.device_id, conn.conn_token)
-        return offline_error("本机守护进程连接已中断，请确认 `interviewbuddy daemon status`。")
-
-    try:
-        outcome = await asyncio.wait_for(fut, timeout=eff_ms / 1000.0)
-    except (asyncio.TimeoutError, asyncio.CancelledError):
         try:
-            await conn.send_json({"type": "rpc_cancel", "request_id": request_id})
-        except Exception:
-            pass
-        if isinstance(asyncio.current_task(), asyncio.Task) and asyncio.current_task().cancelling():  # type: ignore[union-attr]
+            await conn.send_json(
+                {
+                    "type": "rpc_request",
+                    "request_id": request_id,
+                    "method": "llm_complete",
+                    "params": rpc_params,
+                    "timeout_ms": eff_ms,
+                    "connection_epoch": conn.connection_epoch,
+                }
+            )
+        except asyncio.CancelledError:
+            cancelled = True
             raise
-        from app.domains.devices.ws_telemetry import schedule_edge_diagnostic
+        except Exception:
+            hub.unregister_connection(conn.device_id, conn.conn_token)
+            return offline_error("本机守护进程连接已中断，请确认 `interviewbuddy daemon status`。")
 
-        schedule_edge_diagnostic(
-            workspace_id=workspace_id,
-            device_id=conn.device_id,
-            method="llm_complete",
-            error_code="EDGE_RPC_TIMEOUT",
-            message=f"llm_complete({model}) 超时 >{int(timeout)}s",
-            elapsed_ms=int((time.perf_counter() - started) * 1000),
-        )
-        return {
-            "ok": False,
-            "error_code": "EDGE_RPC_TIMEOUT",
-            "message": f"本机守护进程调用模型超时（>{int(timeout)}s），请检查本机网络或模型代理设置。",
-        }
+        try:
+            outcome = await asyncio.wait_for(fut, timeout=eff_ms / 1000.0)
+        except asyncio.CancelledError:
+            cancelled = True
+            with suppress(Exception, asyncio.CancelledError):
+                await conn.send_json({"type": "rpc_cancel", "request_id": request_id})
+            raise
+        except asyncio.TimeoutError:
+            with suppress(Exception):
+                await conn.send_json({"type": "rpc_cancel", "request_id": request_id})
+            from app.domains.devices.ws_telemetry import schedule_edge_diagnostic
+
+            schedule_edge_diagnostic(
+                workspace_id=workspace_id,
+                device_id=conn.device_id,
+                method="llm_complete",
+                error_code="EDGE_RPC_TIMEOUT",
+                message=f"llm_complete({model}) 超时 >{int(timeout)}s",
+                elapsed_ms=int((time.perf_counter() - started) * 1000),
+            )
+            return {
+                "ok": False,
+                "status": "error",
+                "error_code": "EDGE_RPC_TIMEOUT",
+                "message": f"本机守护进程调用模型超时（>{int(timeout)}s），请检查本机网络或模型代理设置。",
+            }
     finally:
         hub._pending_rpcs.pop(request_id, None)
-        delta_queue.put_nowait(None)
-        try:
+        with suppress(Exception):
+            delta_queue.put_nowait(None)
+        if cancelled:
+            drain_task.cancel()
+        with suppress(Exception, asyncio.CancelledError):
             await drain_task
-        except Exception:
-            pass
 
     elapsed_ms = int((time.perf_counter() - started) * 1000)
     if not outcome.get("ok"):
