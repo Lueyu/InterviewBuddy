@@ -4002,15 +4002,20 @@ function Conversation({
           />}
           {isMinimalEmpty && (
             <div className="cp-hero-below-stack">
-              {heroCurriculum && heroCurriculum.items.length > 0 && (() => {
+              {heroCurriculum && Array.isArray(heroCurriculum.items) && heroCurriculum.items.length > 0 && (() => {
+                const validLessons = heroCurriculum.items.filter(
+                  (item) => item && typeof item.id === "number" && typeof item.title === "string" && item.title.trim().length > 0,
+                );
+                if (validLessons.length === 0) return null;
                 const nextLesson =
-                  heroCurriculum.items.find((item) => item.mastery_status === "IN_PROGRESS") ??
-                  heroCurriculum.items[0];
-                const hasPrefix = /^(?:第\s*\d+\s*讲|Lesson\s*\d+|L\d+)/i.test(nextLesson.title.trim());
+                  validLessons.find((item) => item.mastery_status === "IN_PROGRESS") ??
+                  validLessons[0];
+                const cleanTitle = nextLesson.title.trim();
+                const hasPrefix = /^(?:第\s*\d+\s*讲|Lesson\s*\d+|L\d+)/i.test(cleanTitle);
                 const displayTitle =
                   !hasPrefix && nextLesson.order_no != null
-                    ? `第 ${nextLesson.order_no} 讲 · ${nextLesson.title}`
-                    : nextLesson.title;
+                    ? `第 ${nextLesson.order_no} 讲 · ${cleanTitle}`
+                    : cleanTitle;
                 const basePath = nextLesson.last_study_session_id
                   ? `/chat/${nextLesson.last_study_session_id}`
                   : "/chat";
