@@ -316,14 +316,6 @@ export function useTactileSoundPreference() {
   return { soundEnabled, setSoundEnabled, toggleSound };
 }
 
-export function useTactileFeedback() {
-  const pref = useTactileSoundPreference();
-  const trigger = useCallback((kind: TactileKind) => {
-    triggerTactile(kind);
-  }, []);
-  return { ...pref, trigger };
-}
-
 /** Tracks pointer coordinates relative to an element for subtle 240px specular spotlight hover. */
 export function useSpotlightHover() {
   const onPointerMove = useCallback((event: ReactPointerEvent<HTMLElement>) => {

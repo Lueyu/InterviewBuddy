@@ -19,7 +19,6 @@ import {
   TactileButton,
 } from "../src/interview/kit/TactileControls.tsx";
 import {
-  AIThinkingOrb,
   ConfirmDialog,
   ErrorBoundary,
   EvidenceGauge,
@@ -765,7 +764,6 @@ test("kit/index.ts re-exports all Unit A-C symbols", () => {
   assert.equal(barrelFormatChronometerTime, formatChronometerTime);
   assert.equal(typeof EvidenceGauge, "function");
   assert.equal(typeof HonestRadar, "function");
-  assert.equal(typeof AIThinkingOrb, "function");
   assert.equal(typeof LiveWaveform, "function");
   assert.equal(typeof SkeletonCard, "function");
   assert.equal(typeof ConfirmDialog, "function");
@@ -1058,33 +1056,17 @@ test("HonestRadar distinguishes role=group vs role=img, keeps observed polygon/e
   }
 });
 
-test("AIThinkingOrb, LiveWaveform, and SkeletonCard render expected status, fallback aria-label, bars, and clamped lines", () => {
+test("LiveWaveform and SkeletonCard render expected bars and clamped lines", () => {
   const view = renderElement(
     h(
       "div",
       null,
-      h(AIThinkingOrb, { label: "正在检索证据", size: 24 }),
-      h(AIThinkingOrb),
       h(LiveWaveform, { playing: false, bars: 24 }),
       h(LiveWaveform, { playing: true, bars: 99 }),
       h(SkeletonCard, { lines: 4 }),
     ),
   );
   try {
-    const orbs = view.root.findAllByProps({ role: "status" });
-    assert.equal(orbs.length, 2);
-    assert.equal(orbs[0].props["aria-live"], "polite");
-    assert.equal(orbs[0].props["aria-label"], undefined);
-    assert.ok(hasClass(orbs[0], "cp-ai-orb-wrap"));
-    const orb = orbs[0].find((n) => hasClass(n, "cp-ai-orb"));
-    assert.equal(orb.props.style.width, 24);
-    assert.equal(orb.props.style.height, 24);
-    assert.equal(
-      orbs[0].find((n) => hasClass(n, "cp-ai-orb-label")).children.join(""),
-      "正在检索证据",
-    );
-    assert.equal(orbs[1].props["aria-label"], "思考中");
-
     const waves = view.root.findAll((n) => hasClass(n, "cp-waveform"));
     assert.equal(waves.length, 2);
     assert.equal(hasClass(waves[0], "is-playing"), false);
@@ -1582,7 +1564,7 @@ test("kit.css defends button hovers and active detent pills against .ia-chat spe
   }
 });
 
-test("HonestRadar, EvidenceGauge, AIThinkingOrb, and ErrorBoundary emit zero hardcoded Chinese when English i18n props are provided", () => {
+test("HonestRadar, EvidenceGauge, and ErrorBoundary emit zero hardcoded Chinese when English i18n props are provided", () => {
   const hasCjk = /[\u4e00-\u9fff]/;
 
   const radarView = renderElement(
@@ -1608,9 +1590,6 @@ test("HonestRadar, EvidenceGauge, AIThinkingOrb, and ErrorBoundary emit zero har
       ],
     }),
   );
-  const orbView = renderElement(
-    h(AIThinkingOrb, { defaultAriaLabel: "Thinking" }),
-  );
 
   function ThrowNull() {
     throw null;
@@ -1633,7 +1612,6 @@ test("HonestRadar, EvidenceGauge, AIThinkingOrb, and ErrorBoundary emit zero har
     for (const [name, view] of [
       ["HonestRadar", radarView],
       ["EvidenceGauge", gaugeView],
-      ["AIThinkingOrb", orbView],
       ["ErrorBoundary", ebView],
     ]) {
       const serialized = JSON.stringify(view.toJSON());
@@ -1643,7 +1621,6 @@ test("HonestRadar, EvidenceGauge, AIThinkingOrb, and ErrorBoundary emit zero har
     console.error = origConsoleError;
     act(() => radarView.unmount());
     act(() => gaugeView.unmount());
-    act(() => orbView.unmount());
     act(() => ebView.unmount());
   }
 });

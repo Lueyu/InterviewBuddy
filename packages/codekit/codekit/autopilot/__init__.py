@@ -1,8 +1,7 @@
 """Pure local-first checkpointable project stage DAG engine for codekit."""
 from __future__ import annotations
 
-from codekit.autopilot import checkpoint, chunking, claim_registry, i18n, prompts, sources, stage_splits
-from codekit.autopilot.checkpoint import AutopilotCheckpointStore, default_device_db_path
+from codekit.autopilot import chunking, claim_registry, i18n, prompts, sources, stage_splits
 from codekit.autopilot.model_client import (
     AgentAdapter,
     BillingScope,
@@ -60,7 +59,6 @@ def plan_steps(context: dict, artifacts: dict[str, dict]) -> list[dict]:
 
 __all__ = [
     "AgentAdapter",
-    "AutopilotCheckpointStore",
     "BillingScope",
     "BudgetPolicyError",
     "Candidate",
@@ -101,10 +99,8 @@ __all__ = [
     "_reusable_module",
     "_split_source",
     "_validate_refs",
-    "checkpoint",
     "chunking",
     "claim_registry",
-    "default_device_db_path",
     "execute_stage",
     "fingerprint",
     "i18n",

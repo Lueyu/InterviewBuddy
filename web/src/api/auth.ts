@@ -360,12 +360,6 @@ export const authApi = {
       method: 'POST',
       body: JSON.stringify(body),
     }),
-  identities: () =>
-    authJson<{ linked: LinkedIdentity[]; providers: OAuthProviderOption[] }>('/auth/identities'),
-  unlinkIdentity: (provider: string) =>
-    authJson<{ unlinked: boolean; provider: string }>(`/auth/identities/${encodeURIComponent(provider)}`, {
-      method: 'DELETE',
-    }),
   startOAuthJson: (provider: string, intent: 'login' | 'link' = 'login', redirectTo = '/chat') =>
     authJson<OAuthStartPayload>(
       `/auth/oauth/${encodeURIComponent(provider)}/start?format=json&intent=${encodeURIComponent(intent)}&redirect_to=${encodeURIComponent(redirectTo)}`,
@@ -404,7 +398,6 @@ export const authApi = {
     // A visit can end before the server has received this small progress marker.
     keepalive: body.action === 'mark_competency_visited',
   }),
-  packs: () => fetchDomainPacksCatalog(),
   starterPack: () => authJson<StarterPackPayload>('/onboarding/starter-pack'),
   generateStarterPack: (body: { count?: number; force?: boolean } = {}) =>
     authJson<StarterPackPayload>('/onboarding/starter-pack/generate', {
@@ -412,26 +405,6 @@ export const authApi = {
       body: JSON.stringify(body),
     }),
 
-  // Dual-track Workspace LLM
-  workspaceLlm: () => authJson<WorkspaceLlmConfigPayload>('/settings/workspace-llm'),
-  updateWorkspaceLlm: (body: { provider: string; base_url: string; model: string; api_key: string }) =>
-    authJson<WorkspaceLlmConfigPayload>('/settings/workspace-llm', {
-      method: 'PUT',
-      body: JSON.stringify(body),
-    }),
-  deleteWorkspaceLlm: () =>
-    authJson<WorkspaceLlmConfigPayload>('/settings/workspace-llm', { method: 'DELETE' }),
-  testWorkspaceLlm: (body: {
-    provider?: string;
-    base_url?: string;
-    model?: string;
-    api_key?: string;
-    save_on_success?: boolean;
-  }) =>
-    authJson<WorkspaceLlmTestResponse>('/settings/workspace-llm/test', {
-      method: 'POST',
-      body: JSON.stringify(body),
-    }),
   llmSharing: () => authJson<LlmSharingPayload>('/settings/llm-sharing'),
   updateLlmSharing: (body: LlmSharingPayload) =>
     authJson<LlmSharingPayload>('/settings/llm-sharing', {

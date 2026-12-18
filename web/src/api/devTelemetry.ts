@@ -434,29 +434,10 @@ export const devTelemetryApi = {
     downloadNativeBlob(
       `/ops/diagnostics/${id}/export${buildQuery({ ...params, download: true })}`,
     ),
-  buildBatchExportUrl: (params: {
-    format: 'markdown' | 'json';
-    days: number;
-    include?: string;
-    template?: ExportTemplateId;
-    model?: string;
-    category?: string;
-  }): string => `/api/v1/ops/diagnostics/export${buildQuery(params)}`,
-  buildSingleExportUrl: (
-    id: number,
-    params: {
-      format: 'markdown' | 'json' | 'pytest';
-      layers?: string;
-      include_similar?: boolean;
-      include_prompt?: boolean;
-    },
-  ): string => `/api/v1/ops/diagnostics/${id}/export${buildQuery(params)}`,
   rsiOverview: (days = 14, signal?: AbortSignal) =>
     api.get<RsiOverviewData>(`/ops/rsi/overview?days=${days}`, signal),
   rsiLedger: (limit = 30, signal?: AbortSignal) =>
     api.get<RsiLedgerData>(`/ops/rsi/ledger?limit=${limit}`, signal),
-  rsiExperiments: (signal?: AbortSignal) =>
-    api.get<{ items: RsiExperimentItem[] }>('/ops/rsi/experiments', signal),
   createRsiExperiment: (body: {
     slug: string;
     tier: 'tier1_config' | 'tier2_release';

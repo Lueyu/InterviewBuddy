@@ -79,5 +79,4 @@ async function packsJson<T>(path: string): Promise<T> {
 
 export const packsApi = {
   list: () => packsJson<PacksListResponse>('/packs'),
-  get: (packId: string) => packsJson<PackDetail>(`/packs/${encodeURIComponent(packId)}`),
 };
