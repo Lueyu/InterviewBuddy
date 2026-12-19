@@ -3,7 +3,21 @@ name: rsi-flywheel
 description: Run one disciplined InterviewBuddy Agent Recursive Self-Improvement (RSI) optimization cycle—or a serial multi-domain batch queue—using redacted ECS/local telemetry, cooldown-aware triage, isolated Git branch patches, anti-fake real-LLM offline gates, dual-ledger tracking, mandatory human-readable Chinese optimization reports, and natural-tone publishing to Lueyu's personal site (/evolution). Trigger when the user asks to run an RSI cycle, optimize all failing metrics in order, triage bad cases, evolve prompts/RAG/ReAct/routing safely, or publish RSI changes to the personal webpage.
 ---
 
-# InterviewBuddy Agent RSI Flywheel SOP
+# InterviewBuddy Agent RSI Flywheel SOP (4-Layer Daily Architecture · ADR-0023)
+
+The RSI CLI is modularized under `scripts/rsi/` across 4 layers (with `scripts/rsi/rsi_cli.py` kept as the thin entrypoint facade):
+- **Layer 1 (`classifiers.py`, `signals.py`)**: Deterministic noise/guard classifiers & canonical redacted `SignalEnvelope` across `online_judge`, `tool_reliability`, `system_error`, and `user_feedback`.
+- **Layer 2 (`triage_tracks.py`, `triage.py`)**: Unified `TriageEngine` (`triage-all`) with anti-oscillation cooldowns, bidirectional resolved dedup, and Dual-Track separation (**Track A**: deterministic bugfix eligible for CI auto-merge vs **Track B**: AI quality requiring real-LLM holdout + human sign-off).
+- **Layer 3 (`gates.py`)**: Track A `bugfix-gate` (Red→Green + regression + web checks) and Track B real-LLM Dev + SHA-256 Blind Holdout + 5-gram anti-leakage + Pareto gate.
+- **Layer 4 (`rollout.py`) + Daily Autopilot (`autopilot.py`)**: Progressive Canary/Soak health evaluation (`rollout-check`) and automated daily diagnostic flywheel (`autopilot`, scheduled via `.github/workflows/daily-rsi-flywheel.yml` at 03:00 UTC+8 and optionally `deploy/ops/register-daily-rsi-task.ps1`).
+
+### Quick Daily Autopilot & Unified Triage
+```powershell
+python scripts/rsi/rsi_cli.py autopilot --mode daily --days 7 --fail-on-watchdog-breach
+python scripts/rsi/rsi_cli.py autopilot --input .agent-runs/rsi/pulls/<latest>.json --dry-run
+python scripts/rsi/rsi_cli.py triage-all --input .agent-runs/rsi/pulls/<latest>.json
+python scripts/rsi/rsi_cli.py rollout-check --input .agent-runs/rsi/pulls/<latest>.json
+```
 
 ## Hard Guardrails (NEVER Violate)
 1. **Single-variable hypothesis per branch**: Only mutate ONE domain (`prompt`, `react`, `rag`, `routing`, `workflow`, `scoring`, `bugfix` — 1 error fingerprint per PR, or `feedback` — 1 cohesive user suggestion/feedback item per PR) per branch/PR so attribution stays clean. In batch mode, run distinct domains/items **serially on separate branches from `origin/dev`** — never mix unrelated domains into one PR.
