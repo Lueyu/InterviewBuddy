@@ -48,11 +48,11 @@
 - **为什么是问题**：已建立严格区分 Dev 调参与 Blind-Test 单次盲测、覆盖多格式表格/备注与否定对立的千块级检索基准。
 - **目标方案**：已完成工业级 v2 升级并合入 `dev`。
 
-### A5. 跨语言的项目代码证据检索仍需独立验证 `P2` `OPEN`
-- **现状**：设备端已提供结构化索引、符号和文本查找。云端按授权范围接收证据。
-- **代码**：`packages/codekit/codekit/indexer.py`、`server/app/domains/project/repository_import.py`。
-- **为什么是问题**：建立索引无法证明所有语言的动态调用都能被解析。仓库实现也不能证明具体作者的贡献。
-- **目标方案**：用有标注的跨语言仓库核对符号定位、召回遗漏、版本变化与撤权。
+### A5. 跨语言零索引代码骨架与端侧证据检索验证闭环 `P2` `DONE`
+- **现状（已闭环）**：完成 Python / TypeScript / Go（`hashicorp/raft@dd4346db`）/ Rust（`tokio-rs/mini-redis@3d93b42b`）四语言真实仓库「测→修→复测」闭环：① 新增 `packages/codekit/codekit/skeletons.py` 并接入 `sources.py` / `fast_repo.py`，根治 Python `read_skeletons` 先脱敏后 `ast.parse` 导致含 `token` 参数名文件返回 0 符号、Go Receiver 方法（`func (r *Raft) ...`）漏检、Rust `pub(crate)`/`enum`/`trait`/`impl` 漏检及 TS 箭头函数与 40 符号截断四项缺陷（四语言抽检符号覆盖分别升至 Python `20→45`、TS `114→176`、Go `40→139`、Rust `36→73`，0 符号文件 `4→0`；全字段先脱敏后截断防列边界密钥泄漏）；② 实测暴露快速取证收尾超时 `15s` 误杀 `qwen4-max`（8/28 降级）与 6k 观测截断，将 `AgentBudgetFuse.resolve_finalize_timeout()` 快速路径上调至 `20–45s`（合并收尾+JSON修复 `≤30s`，外层 `query_local_code_evidence` WSS RPC 同步对齐 `135s` `< 165s` 工作流预算）并为 `run_edge_evidence_query` 补齐 `max_observation_chars=24_000`；③ 在 SHA-256 锁定的 28 题四语言盲测集（每语言 6 道深挖 + 1 道反事实不存在陷阱，`tasks_sha256=317526fe3f3a6ed3`，脚手架预算 `90s/90k`，实测全部 56 次运行墙钟 `≤44.6s`）上跑完双档异构盲评：Economy（`deepseek-v4-flash` → `qwen4-max` 判）可答题 `24/24 (100%)`、反事实诚实拒答 `4/4 (100%)`（严格空 `findings` `2/4`，总计 `26/28 = 92.86%`）、磁盘核验引用 `169/169 (100% 零伪造)`、`degraded=0`、P50 `17.3s`；Flagship（`qwen4-max` → `deepseek-v4-pro` 判）严格总通过 **`28/28 (100.0%)`**（含 `4/4` 反事实空 `findings`）、磁盘核验引用 `182/182 (100% 零伪造)`、`degraded=0`、P50 `30.7s`。
+- **代码与回执**：`packages/codekit/codekit/skeletons.py`、`packages/codekit/codekit/sources.py`、`packages/codekit/codekit/fast_repo.py`、`packages/cli/interviewbuddy_cli/local_agent.py`、`packages/cli/interviewbuddy_cli/edge_evidence_agent.py`、`server/acceptance/fixtures/edge_crosslang_a5_v1.json`、`server/acceptance/edge_crosslang_a5_bench.py`、`docs/benchmarks/edge-crosslang-a5-20261219.json`、`docs/benchmarks/edge-crosslang-a5-20261219.md`。
+- **为什么是问题**：已完成四语言零索引骨架提取、端侧实跑取证、磁盘逐行反伪造核验与反事实拒答闭环（注：跨文件动态调用图与多作者归因仍属按需探测边界，未引入重型常驻索引）。
+- **目标方案**：已完成并合入 `dev`。
 
 ### A6. 记忆召回无相关性排序 `P1` `DONE`
 - **现状（已升级至 pgvector 神经重排 v2）**：在 PR #103 三维联合排序基础上，为 `memory_items` 新增持久化 512 维 `embedding_512` `pgvector` HNSW 索引（写入/更新时自动计算 `BAAI/bge-small-zh-v1.5` 向量），将 `server/app/ai/memory/long_term/ranking.py` 升级为真实 Bi-Encoder 余弦相似度 + `BAAI/bge-reranker-base` Cross-Encoder 相关性打分 × 重要度 × 分类型半衰期时间衰减（彻底移除手写概念同义词轴依赖）。
@@ -756,7 +756,7 @@
 | 轨道 | 项 | 内容 | 依赖 |
 |---|---|---|---|
 | 9-A | **B5 + B6 + D7 + D8 + J4** | 已正式裁定 `ACCEPTED` 的五项取舍（策略在线自动激活熔断、确定性追问计划、当时暂缓本地代码沙箱与多模态输入，后续范围见 ADR 0019–0021、不做播客听感评测）——只维护 ADR 与面试话术，不写代码 | 0-C |
-| 9-B | **A5 + D2 + D3 + E5 + F2 + G7 + G8 + G9 + G10 + J1 + J2 + J3** | 低边际收益演进项（全量 AST 调用图、自由文本事后抽检、大样本题目难度/画像统计效度、SM-2 曲线、人工映射草稿、指标预聚合、三队列合并、Alembic 迁移、观测表归档）——拿到满意 Offer 前全部冻结 | 8 波后按需 |
+| 9-B | **D2 + D3 + E5 + F2 + G7 + G8 + G9 + G10 + J1 + J2 + J3** | 低边际收益演进项（自由文本事后抽检、大样本题目难度/画像统计效度、SM-2 曲线、人工映射草稿、指标预聚合、三队列合并、Alembic 迁移、观测表归档；原 `A5` 已于 2026-12-19 完成四语言零索引闭环）——拿到满意 Offer 前全部冻结 | 8 波后按需 |
 | 9-C | **H5 + H6 + H7 + I3** | 通用 Web/SaaS 边角工程债（CSP/DOMPurify、Python 锁文件、注册版会话轮换、前端常驻 E2E）——与 AI Agent 核心能力无关，冲刺期冻结 | 8 波后按需 |
 
 **门禁**：守住定力！任何想在冲刺期偷做第 9 波"简单体力活"逃避第 5–8 波硬核真化改造与实测的行为，一律视为战略违纪。

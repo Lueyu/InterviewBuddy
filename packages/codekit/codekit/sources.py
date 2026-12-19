@@ -1,11 +1,16 @@
 """Shared CodeSourceProvider protocol, LocalRepoSourceProvider, EphemeralUploadProvider, and path/redaction helpers."""
 from __future__ import annotations
 
-import ast
+import re
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path, PurePosixPath
-import re
 from typing import Any, Protocol, runtime_checkable
+
+from codekit.skeletons import (
+    extract_file_skeleton,
+    extract_generic_skeleton,
+    extract_python_skeleton,
+)
 
 MAX_DOWNLOAD_BYTES = 768_000
 MAX_TREE_FILES = 4000
@@ -38,11 +43,7 @@ _LOCKS = frozenset({
     "package-lock.json", "yarn.lock", "pnpm-lock.yaml", "poetry.lock",
     "uv.lock", "cargo.lock", "composer.lock", "go.sum",
 })
-_SECRET_NAME = re.compile(r"(^|[._-])(secrets?|credentials?|tokens?|passwords?)([._-]|$)", re.I)
-_SYM_DEF_RE = re.compile(
-    r"^\s*(?:(?:export|default|public|private|static|pub|async)\s+)*"
-    r"(?:def|class|function|fn|func|struct|interface|type)\s+([A-Za-z_]\w*)"
-)
+_SECRET_NAME = re.compile(r"(^|[._-])(secrets?|credentials?|tokens?|passwords?)([._-]|$)", re.IGNORECASE)
 
 
 def is_safe_source_path(path: str) -> bool:
@@ -97,7 +98,7 @@ def classify_path(path: str, kind: str = "blob", mode: str | None = None) -> tup
 
 _REDACT_PRIVATE_KEY_RE = re.compile(
     r"-----BEGIN [^-]*PRIVATE KEY-----.*?-----END [^-]*PRIVATE KEY-----",
-    re.S,
+    re.DOTALL,
 )
 _REDACT_TOKEN_RE = re.compile(
     r"(?i)\b(?:sk-(?:ant-|proj-|svcacct-|live-|test-)?[a-z0-9_-]{16,}|"
@@ -204,45 +205,6 @@ def visible_nuls(text: str) -> tuple[str, list[dict[str, Any]]]:
     return "".join(rendered), normalizations
 
 
-def extract_python_skeleton(text: str) -> list[dict[str, Any]]:
-    """Extract top-level classes and functions via Python AST."""
-    try:
-        tree = ast.parse(text)
-    except SyntaxError:
-        return []
-    items: list[dict[str, Any]] = []
-    for node in tree.body:
-        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-            args = [a.arg for a in node.args.args[:6]]
-            items.append({
-                "kind": "function",
-                "name": node.name,
-                "line": node.lineno,
-                "signature": f"def {node.name}({', '.join(args)})",
-            })
-        elif isinstance(node, ast.ClassDef):
-            methods = [n.name for n in node.body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))][:10]
-            items.append({
-                "kind": "class",
-                "name": node.name,
-                "line": node.lineno,
-                "methods": methods,
-            })
-    return items[:40]
-
-
-def extract_generic_skeleton(lines: Sequence[str]) -> list[dict[str, Any]]:
-    """Extract symbol outlines for JS/TS/Go/Rust/Java and similar languages."""
-    items: list[dict[str, Any]] = []
-    for idx, line in enumerate(lines, start=1):
-        m = _SYM_DEF_RE.match(line)
-        if m:
-            items.append({"kind": "symbol", "name": m.group(1), "line": idx, "signature": line.strip()[:140]})
-            if len(items) >= 40:
-                break
-    return items
-
-
 @runtime_checkable
 class CodeSourceProvider(Protocol):
     """Unified 4-primitive read-only source access contract."""
@@ -308,7 +270,7 @@ def _skeletons_from_reader(paths: Sequence[str], reader: Any) -> list[dict[str, 
         if text is None:
             continue
         lines = text.splitlines()
-        syms = extract_python_skeleton(text) if norm.endswith(".py") else extract_generic_skeleton(lines)
+        syms = extract_file_skeleton(text, norm, redact_fn=redact_source)
         skeletons.append({"path": norm, "total_lines": len(lines), "symbols": syms})
     return skeletons
 
@@ -366,7 +328,11 @@ class LocalRepoSourceProvider:
         return resolved
 
     def _read_text(
-        self, rel_posix: str, *, inspect_source: Callable[[str, str, int, int], None] | None = None,
+        self,
+        rel_posix: str,
+        *,
+        inspect_source: Callable[[str, str, int, int], None] | None = None,
+        redact: bool = True,
     ) -> str | None:
         fpath = self._safe_file(rel_posix)
         if fpath is None:
@@ -385,7 +351,7 @@ class LocalRepoSourceProvider:
             return None
         if inspect_source is not None:
             inspect_source(rel_posix, source, 1, source.count("\n") + 1)
-        return redact_source(source)
+        return redact_source(source) if redact else source
 
     def _iter_safe_paths(self, prefix: str = "", max_depth: int = 8) -> list[tuple[str, int]]:
         from codekit.fast_repo import list_repo_safe_files
@@ -420,10 +386,12 @@ class LocalRepoSourceProvider:
         self, *, paths: Sequence[str] = (),
         inspect_source: Callable[[str, str, int, int], None] | None = None,
     ) -> dict[str, Any]:
-        def read(path: str) -> str | None:
-            return self._read_text(path, inspect_source=inspect_source)
+        # Parse raw source in-memory so `redact_source` never injects SyntaxError into Python AST;
+        # every emitted outline signature is still redacted via `redact_fn=redact_source`.
+        def read_raw(path: str) -> str | None:
+            return self._read_text(path, inspect_source=inspect_source, redact=False)
 
-        return {"ok": True, "skeletons": _skeletons_from_reader(paths, read)}
+        return {"ok": True, "skeletons": _skeletons_from_reader(paths, read_raw)}
 
     def read_slices(self, *, slices: Sequence[Mapping[str, Any]] = ()) -> dict[str, Any]:
         validated = _validate_slice_specs(slices)
@@ -531,3 +499,25 @@ class EphemeralUploadProvider:
                     if len(matches) >= cap:
                         return {"ok": True, "matches": matches}
         return {"ok": True, "matches": matches}
+
+
+__all__ = [
+    "MAX_DOWNLOAD_BYTES",
+    "MAX_FILE_READ_BYTES",
+    "MAX_SKELETON_PATHS",
+    "MAX_SLICES_PER_CALL",
+    "MAX_SLICE_LINES",
+    "MAX_TREE_FILES",
+    "CodeSourceProvider",
+    "EphemeralUploadProvider",
+    "LocalRepoSourceProvider",
+    "classify_path",
+    "extract_file_skeleton",
+    "extract_generic_skeleton",
+    "extract_python_skeleton",
+    "is_safe_source_path",
+    "redact_source",
+    "redact_value",
+    "visible_nuls",
+    "within_prefix",
+]

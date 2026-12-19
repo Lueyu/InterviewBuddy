@@ -82,11 +82,11 @@ class AgentBudgetFuse:
         return None
 
     def resolve_finalize_timeout(self) -> float:
-        """Compute path-appropriate finalization timeout (fast evidence <=15s; deep scan up to 120s)."""
+        """Compute path-appropriate finalization timeout (fast evidence 20-45s; deep scan up to 120s)."""
         if self.finalize_timeout_seconds is not None:
             return max(5.0, float(self.finalize_timeout_seconds))
         if self.max_wall_seconds <= 90.0:
-            return min(15.0, max(8.0, self.max_wall_seconds * 0.25))
+            return min(45.0, max(20.0, self.max_wall_seconds * 0.5))
         return 120.0
 
     def record_read_range(self, path: str, start_line: int, end_line: int) -> None:
@@ -730,6 +730,7 @@ async def run_local_react_loop(
             )
         messages.append({"role": "user", "content": prompt_tail})
         finalize_timeout = fuse.resolve_finalize_timeout() if fuse is not None else 60.0
+        finalize_t0 = time.monotonic()
         await _emit("finalizing", f"[{agent_label}] 正在综合已读源码生成最终结构化结论（超时上限 {int(finalize_timeout)}s）…")
         try:
             retry_resp = await asyncio.wait_for(caller(messages, []), timeout=finalize_timeout)
@@ -748,9 +749,8 @@ async def run_local_react_loop(
                     fuse.tokens_used += rtok
                 final_answer = retry_resp.content.strip()
                 parsed_json = _extract_json_object(final_answer)
-
-                # One targeted JSON-repair retry on slow paths if the model returned prose or malformed JSON
-                if require_json_final and parsed_json is None and final_answer and finalize_timeout >= 30.0:
+                repair_budget = min(60.0, finalize_timeout - (time.monotonic() - finalize_t0)) if (fuse is not None and fuse.max_wall_seconds <= 90.0) else min(60.0, finalize_timeout)
+                if require_json_final and parsed_json is None and final_answer and finalize_timeout >= 25.0 and repair_budget >= 5.0:
                     schema_hint = (repair_schema_hint or "").strip() or "(summary, modules, decisions, issues)"
                     messages.append({"role": "assistant", "content": final_answer[:12_000]})
                     messages.append(
@@ -763,9 +763,9 @@ async def run_local_react_loop(
                         }
                     )
                     try:
-                        repair_resp = await asyncio.wait_for(caller(messages, []), timeout=min(60.0, finalize_timeout))
+                        repair_resp = await asyncio.wait_for(caller(messages, []), timeout=repair_budget)
                     except asyncio.TimeoutError:
-                        finalize_error = f"FINALIZE_JSON_REPAIR_TIMEOUT_{int(min(60.0, finalize_timeout))}s"
+                        finalize_error = f"FINALIZE_JSON_REPAIR_TIMEOUT_{int(repair_budget)}s"
                     else:
                         if repair_resp.ok:
                             llm_calls += 1
