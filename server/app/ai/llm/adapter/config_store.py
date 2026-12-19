@@ -1,13 +1,16 @@
 """全局与多工作空间（BYOK / 共享池）LLM 供应商配置解析器。"""
 from __future__ import annotations
 
+from collections import OrderedDict
 from collections.abc import Mapping
 from datetime import datetime, timezone
 import hashlib
 import sys
+import threading
 from typing import Any, Literal
 
 from sqlalchemy import select
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.llm.model_registry import (
@@ -258,16 +261,24 @@ async def resolve_model_for_slot(
 # --------------------------------------------------------------------------
 LLM_CONNECTIVITY_SETTING_KEY = "llm_connectivity_probe"
 DEFAULT_CONNECTIVITY_TTL_SECONDS = 86_400
-_CONNECTIVITY_CACHE: dict[str, dict[str, Any]] = {}
+_CONNECTIVITY_CACHE_MAX = 128
+_CONNECTIVITY_DB_MAX = 32
+_CONNECTIVITY_LOCK = threading.Lock()
+_CONNECTIVITY_CACHE: OrderedDict[str, dict[str, Any]] = OrderedDict()
 
 
 def clear_llm_connectivity_cache() -> None:
     """Clear process-local LLM connectivity verification cache (never stores raw API keys)."""
-    _CONNECTIVITY_CACHE.clear()
+    with _CONNECTIVITY_LOCK:
+        _CONNECTIVITY_CACHE.clear()
 
 
-def llm_config_fingerprint(cfg: Mapping[str, Any] | None) -> str:
-    """Compute a non-secret SHA-256 fingerprint binding provider, URL, model, and API key digest."""
+def _normalize_probe_scope(scope: str | None) -> str:
+    return (scope or "global").strip().lower() or "global"
+
+
+def llm_config_fingerprint(cfg: Mapping[str, Any] | None, *, scope: str = "global") -> str:
+    """Compute a non-secret SHA-256 fingerprint binding scope, provider, URL, model, and full API key digest."""
     if not isinstance(cfg, Mapping):
         return ""
     provider = str(cfg.get("provider") or "").strip().lower()
@@ -276,8 +287,9 @@ def llm_config_fingerprint(cfg: Mapping[str, Any] | None) -> str:
     api_key = str(cfg.get("api_key") or "").strip()
     if not (api_key and model and base_url):
         return ""
-    key_hash = hashlib.sha256(api_key.encode("utf-8")).hexdigest()[:16]
-    material = f"{provider}|{base_url}|{model}|{key_hash}"
+    norm_scope = _normalize_probe_scope(scope)
+    key_hash = hashlib.sha256(api_key.encode("utf-8")).hexdigest()
+    material = f"{norm_scope}|{provider}|{base_url}|{model}|{key_hash}"
     return hashlib.sha256(material.encode("utf-8")).hexdigest()
 
 
@@ -318,17 +330,32 @@ def _parse_iso_utc(raw: Any) -> datetime | None:
     return dt if dt.tzinfo is not None else dt.replace(tzinfo=timezone.utc)
 
 
+def _extract_probe_entries(raw_value: Any) -> dict[str, dict[str, Any]]:
+    if not isinstance(raw_value, dict):
+        return {}
+    entries = raw_value.get("entries")
+    if isinstance(entries, dict):
+        return {str(k): dict(v) for k, v in entries.items() if isinstance(v, dict)}
+    legacy_fp = raw_value.get("fingerprint")
+    if isinstance(legacy_fp, str) and legacy_fp:
+        return {legacy_fp: dict(raw_value)}
+    return {}
+
+
 async def record_llm_connectivity_result(
     cfg: Mapping[str, Any] | None,
     *,
     ok: bool,
+    scope: str = "global",
+    persist_db: bool = True,
     latency_ms: int | None = None,
     error_code: str | None = None,
     session: AsyncSession | None = None,
     now: datetime | None = None,
 ) -> dict[str, Any] | None:
     """Record an active `/test` connectivity probe result (never persists raw API keys)."""
-    fp = llm_config_fingerprint(cfg)
+    norm_scope = _normalize_probe_scope(scope)
+    fp = llm_config_fingerprint(cfg, scope=norm_scope)
     if not fp:
         return None
     ts = now if now is not None else datetime.now(timezone.utc)
@@ -336,24 +363,42 @@ async def record_llm_connectivity_result(
         ts = ts.replace(tzinfo=timezone.utc)
     record: dict[str, Any] = {
         "fingerprint": fp,
+        "scope": norm_scope,
         "ok": bool(ok),
         "verified_at": ts.isoformat(),
         "latency_ms": int(latency_ms) if isinstance(latency_ms, (int, float)) else None,
         "error_code": str(error_code) if error_code else None,
     }
-    _CONNECTIVITY_CACHE[fp] = dict(record)
-    if session is not None:
+    with _CONNECTIVITY_LOCK:
+        _CONNECTIVITY_CACHE[fp] = dict(record)
+        _CONNECTIVITY_CACHE.move_to_end(fp)
+        while len(_CONNECTIVITY_CACHE) > _CONNECTIVITY_CACHE_MAX:
+            _CONNECTIVITY_CACHE.popitem(last=False)
+    if session is not None and persist_db:
         from app.models import AppSetting
 
         try:
             async with session.begin_nested():
+                await session.execute(
+                    pg_insert(AppSetting)
+                    .values(key=LLM_CONNECTIVITY_SETTING_KEY, value={"entries": {}})
+                    .on_conflict_do_nothing(index_elements=[AppSetting.key])
+                )
                 row = (
-                    await session.execute(select(AppSetting).where(AppSetting.key == LLM_CONNECTIVITY_SETTING_KEY))
-                ).scalar_one_or_none()
-                if row is not None:
-                    row.value = dict(record)
-                else:
-                    session.add(AppSetting(key=LLM_CONNECTIVITY_SETTING_KEY, value=dict(record)))
+                    await session.execute(
+                        select(AppSetting).where(AppSetting.key == LLM_CONNECTIVITY_SETTING_KEY).with_for_update()
+                    )
+                ).scalar_one()
+                entries = _extract_probe_entries(row.value)
+                entries[fp] = dict(record)
+                if len(entries) > _CONNECTIVITY_DB_MAX:
+                    ordered = sorted(
+                        entries.items(),
+                        key=lambda kv: str(kv[1].get("verified_at") or ""),
+                        reverse=True,
+                    )
+                    entries = dict(ordered[:_CONNECTIVITY_DB_MAX])
+                row.value = {"entries": entries}
             await session.commit()
         except Exception:
             pass
@@ -363,6 +408,7 @@ async def record_llm_connectivity_result(
 async def inspect_llm_health(
     cfg: Mapping[str, Any] | None,
     *,
+    scope: str = "global",
     session: AsyncSession | None = None,
     ttl_seconds: int = DEFAULT_CONNECTIVITY_TTL_SECONDS,
     now: datetime | None = None,
@@ -387,17 +433,20 @@ async def inspect_llm_health(
             "source": "none",
         }
 
-    fp = llm_config_fingerprint(cfg)
+    fp = llm_config_fingerprint(cfg, scope=scope)
     candidates: list[dict[str, Any]] = []
-    cached = _CONNECTIVITY_CACHE.get(fp)
-    if isinstance(cached, dict) and cached.get("fingerprint") == fp:
-        candidates.append(cached)
+    with _CONNECTIVITY_LOCK:
+        cached = _CONNECTIVITY_CACHE.get(fp)
+        if isinstance(cached, dict) and cached.get("fingerprint") == fp:
+            candidates.append(dict(cached))
     if session is not None:
         try:
             async with session.begin_nested():
                 row = await _read_setting_row(session, LLM_CONNECTIVITY_SETTING_KEY)
-            if row is not None and isinstance(row.value, dict) and row.value.get("fingerprint") == fp:
-                candidates.append(dict(row.value))
+            if row is not None:
+                entry = _extract_probe_entries(row.value).get(fp)
+                if isinstance(entry, dict) and entry.get("fingerprint") == fp:
+                    candidates.append(dict(entry))
         except Exception:
             pass
 

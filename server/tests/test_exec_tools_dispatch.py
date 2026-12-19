@@ -323,7 +323,25 @@ async def test_sandbox_run_t2_hitl_policy_and_web_approval_dispatch(
     assert bad_ch.value.detail["code"] == "APPROVAL_CHANNEL_FORBIDDEN"
 
     # Web approval dispatches synchronously over live WSS (zero server execution)
+    from datetime import datetime, timezone
+    from uuid import uuid4
+
     from app.domains.devices.ws_hub import get_edge_ws_hub
+    from app.models.device import Device
+
+    dev_row = Device(
+        workspace_id=test_workspace.id,
+        name="mbp-1",
+        token_prefix=f"ib_dev_{uuid4().hex[:8]}",
+        token_hash=uuid4().hex * 2,
+        scopes_json=["tasks:poll", "cards:write"],
+        capabilities_json=["docker", "readonly_exec", "source_disclosure_v1"],
+        repos_json=[{"alias": "agent-interview", "path": "/tmp/agent-interview"}],
+        last_seen_at=datetime.now(timezone.utc),
+    )
+    db_session.add(dev_row)
+    await db_session.commit()
+    dev_id = dev_row.id
 
     hub = get_edge_ws_hub()
     hub.clear()
@@ -331,7 +349,7 @@ async def test_sandbox_run_t2_hitl_policy_and_web_approval_dispatch(
     async def _sbx_send_json(frame: dict[str, Any]) -> None:
         if frame.get("type") == "rpc_request" and frame.get("method") == "sandbox_run":
             hub.handle_rpc_frame(
-                77,
+                dev_id,
                 {
                     "type": "rpc_result",
                     "request_id": frame["request_id"],
@@ -344,14 +362,14 @@ async def test_sandbox_run_t2_hitl_policy_and_web_approval_dispatch(
 
     try:
         conn = await hub.register_connection(
-            device_id=77,
+            device_id=dev_id,
             workspace_id=test_workspace.id,
             account_id=None,
             device_name="mbp-1",
             send_json=_sbx_send_json,
             close_ws=_noop_close,
         )
-        await hub.handle_hello(77, {"protocol_version": 2, "rpc_methods": ["sandbox_run"], "capabilities": ["source_disclosure_v1"]})
+        await hub.handle_hello(dev_id, {"protocol_version": 2, "rpc_methods": ["sandbox_run"], "capabilities": ["source_disclosure_v1"]})
         approved = await approve_tool_invocation(db_session, test_workspace.id, inv_id, channel="web")
         assert approved["status"] == "EXECUTED"
         result_payload = approved["result"]
@@ -361,6 +379,6 @@ async def test_sandbox_run_t2_hitl_policy_and_web_approval_dispatch(
         assert result_payload["network"] is False
         assert result_payload["task_kind"] == "sandbox.run_repo_tests"
         assert "1 passed" in result_payload["stdout"]
-        hub.unregister_connection(77, conn.conn_token)
+        hub.unregister_connection(dev_id, conn.conn_token)
     finally:
         hub.clear()

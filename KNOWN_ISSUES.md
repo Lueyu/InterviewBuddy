@@ -475,7 +475,7 @@
 - **目标方案**：已完成并合入 `dev`。
 
 ### H6. Python 依赖未生成哈希锁文件与自动漏洞扫描 `P2` `DONE`
-- **现状（已闭环，2026-12-19）**：① 生成严格 `==` 精确锁定且保留跨平台环境标记的 `server/requirements.lock`（75 项）与 `server/requirements-dev.lock`（+9 项开发依赖），并新增一致性校验与生成工具 `server/scripts/check_dep_lock.py`（已接入 CI `static-gates` 阻断门禁）；② 在 `.github/workflows/ci.yml` 新增非阻断 `dependency-audit` 漏洞扫描作业（`pip-audit -r server/requirements.lock` 输出至 `$GITHUB_STEP_SUMMARY`）。
+- **现状（已闭环，2026-12-19）**：① 生成严格 `==` 精确锁定且保留跨平台环境标记的 `server/requirements.lock`（75 项）与 `server/requirements-dev.lock`（+9 项开发依赖），并新增一致性校验与生成工具 `server/scripts/check_dep_lock.py`（已接入 CI `static-gates` 阻断门禁）；② 在 `.github/workflows/ci.yml` 的 `lint-baseline` 非阻断作业中新增漏洞扫描步骤（`pip-audit -r server/requirements.lock --no-deps --disable-pip --progress-spinner off` 输出至 `$GITHUB_STEP_SUMMARY`），保持 5 作业发布门禁契约不变。
 - **代码**：`server/requirements.lock`；`server/requirements-dev.lock`；`server/scripts/check_dep_lock.py`；`server/tests/test_h6_dep_lock.py`；`.github/workflows/ci.yml`。
 - **为什么是问题**：已闭环。
 - **目标方案**：更新 `requirements*.txt` 时同步执行 `python server/scripts/check_dep_lock.py --generate`。

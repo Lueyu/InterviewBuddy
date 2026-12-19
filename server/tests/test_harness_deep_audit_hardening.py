@@ -83,6 +83,11 @@ async def test_pinned_transport_allow_query_preserves_llm_ssrf_and_fixes_web_sea
         await q_t.handle_async_request(httpx.Request("GET", "https://api.github.com/search?q=1#frag"))
     with pytest.raises(OutboundPolicyError):
         await q_t.handle_async_request(httpx.Request("GET", "https://evil.example/search?q=1"))
+    # allow_query=True MUST reject non-GET methods and oversized URLs (>4096 chars)
+    with pytest.raises(OutboundPolicyError):
+        await q_t.handle_async_request(httpx.Request("POST", "https://api.github.com/search?q=1"))
+    with pytest.raises(OutboundPolicyError):
+        await q_t.handle_async_request(httpx.Request("GET", "https://api.github.com/search?q=" + ("a" * 4100)))
     await q_t.aclose()
 
     # _vet_origin preserves exact reason code rather than generic swallowing
@@ -97,18 +102,40 @@ async def test_pinned_transport_allow_query_preserves_llm_ssrf_and_fixes_web_sea
 # ---------------------------------------------------------------------------
 @pytest.mark.asyncio
 async def test_ui_navigate_blocks_obfuscated_guarded_routes_for_standard_user(db_session, test_workspace):
+    from app.ai.harness.tools.generic.route_manifest import normalize_legacy_route
+
     std_ctx = AgentToolContext(workspace_id=test_workspace.id, is_owner=False, account_tier="standard")
     for tricky in (
         "/settings/ADMIN",
         "/settings//admin",
         "/settings/./admin",
         "/settings/%61dmin",
+        "/settings/%2561dmin",
         "/settings/.?tab=diagnostics",
+        "/settings/anything?tab=diagnostics",
         "/DEV/TELEMETRY",
+        "//dev/telemetry",
+        "/%2fdev/telemetry",
+        "/dev\\telemetry",
+        "/settings/\x7f",
     ):
         assert is_guarded_route(tricky) or not has_safe_internal_route_syntax(tricky), tricky
         res = await ui_navigate_tool(db_session, std_ctx, UiNavigateArgs(target=tricky))
         assert res["ok"] is False, f"Bypassed guard for {tricky}: {res}"
+
+    # Direct defense-in-depth checks on _normalized_route_path / is_guarded_route / normalize_legacy_route
+    for guarded_direct in (
+        "//dev/telemetry",
+        "/%2fdev/telemetry",
+        "/settings/%2561dmin",
+        "/dev\\telemetry",
+        "/settings/anything?tab=diagnostics",
+    ):
+        assert is_guarded_route(guarded_direct) is True, guarded_direct
+    assert has_safe_internal_route_syntax("/settings/\x7f") is False
+    # Case-insensitive legacy redirect drops conflicting tab=diagnostics
+    assert normalize_legacy_route("/SETTINGS/DEVICES?tab=diagnostics") == "/settings?tab=devices"
+    assert normalize_legacy_route("/SETTINGS/DEVICES?TAB=diagnostics&focus=llm") == "/settings?tab=devices&focus=llm"
 
 
 # ---------------------------------------------------------------------------
@@ -632,3 +659,112 @@ async def test_turn_runner_handles_none_http_status_and_react_salvaged_stop_reas
         hooks=hooks_sal,
     )
     assert stop_sal == TurnStopReason.STREAM_SALVAGED
+
+
+# ---------------------------------------------------------------------------
+# 13. Exec & HITL review hardening: demo/readonly_exec/casefold/test_cases/fail-closed owner/docker
+# ---------------------------------------------------------------------------
+@pytest.mark.asyncio
+async def test_exec_tools_and_hitl_fail_closed_hardening(db_session, test_workspace):
+    import asyncio
+
+    from app.ai.harness.tools.generic.exec_tools import (
+        RunReadonlyCommandArgs,
+        SandboxRunArgs,
+        _validate_sandbox_spec,
+        run_readonly_command_tool,
+        sandbox_run_tool,
+    )
+    from app.ai.harness.tools.generic.search_tool import _http_request_json
+
+    # 1. run_readonly_command denies demo workspaces explicitly & denies missing readonly_exec capability
+    demo_ctx = AgentToolContext(
+        workspace_id=test_workspace.id,
+        is_demo=True,
+        paired_devices=("42",),
+        online_devices=("42",),
+        device_capabilities=frozenset({"readonly_exec"}),
+    )
+    demo_res = await run_readonly_command_tool(
+        db_session, demo_ctx, RunReadonlyCommandArgs(repo="myrepo", argv=["git", "log", "-n", "1"])
+    )
+    assert demo_res["ok"] is False and demo_res["error_code"] == "DEMO_READ_ONLY"
+
+    no_cap_ctx = AgentToolContext(
+        workspace_id=test_workspace.id,
+        paired_devices=("42",),
+        online_devices=("42",),
+        device_capabilities=frozenset({"docker"}),  # missing readonly_exec!
+    )
+    no_cap_res = await run_readonly_command_tool(
+        db_session, no_cap_ctx, RunReadonlyCommandArgs(repo="myrepo", argv=["git", "log", "-n", "1"])
+    )
+    assert no_cap_res["ok"] is False and no_cap_res["error_code"] == "DEVICE_CAPABILITY_REQUIRED"
+
+    # 2. _validate_sandbox_spec casefolds reserved filenames & bounds serialized test_cases bytes
+    assert _validate_sandbox_spec(SandboxRunArgs(code="print(1)", files={"RUNNER.PY": "x"})) is not None
+    assert _validate_sandbox_spec(SandboxRunArgs(code="print(1)", files={"Payload.JSON": "{}"})) is not None
+    assert _validate_sandbox_spec(
+        SandboxRunArgs(code="print(1)", test_cases=[{"blob": "x" * 70_000}])
+    ) is not None
+
+    # 3. _http_request_json enforces hard asyncio.wait_for timeout even on hung transports
+    class _HangingTransport(httpx.AsyncBaseTransport):
+        async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
+            await asyncio.sleep(5.0)
+            return httpx.Response(200, json={})
+
+    ok_to, st_to, _, detail_to = await _http_request_json(
+        "GET", "https://api.github.com/search/repositories?q=x", headers={}, timeout=0.15, transport=_HangingTransport()
+    )
+    assert ok_to is False and st_to == 0 and "TimeoutError" in detail_to
+
+    # 4. approve_tool_invocation: is_owner=None fails closed on owner-only proposal,
+    #    mixed-case READONLY fails closed, and sandbox_run re-checks docker capability
+    owner_inv = ToolInvocation(
+        workspace_id=test_workspace.id,
+        tool_call_id="tc_owner_fc",
+        tool_name="synthetic_owner_tool",
+        side_effect_level="PROPOSAL_WRITE",
+        idempotency_key="idem_owner_fc_01",
+        status=ToolInvocation.STATUS_PENDING,
+        arguments_json={},
+        summary_json={"required_role": "owner"},
+        revision=1,
+    )
+    db_session.add(owner_inv)
+    await db_session.flush()
+    with pytest.raises(HTTPException) as own_none:
+        await approve_tool_invocation(db_session, test_workspace.id, owner_inv.id, channel="web", is_owner=None)
+    assert own_none.value.status_code == 403
+
+    with pytest.raises(HTTPException) as ro_case:
+        await approve_tool_invocation(
+            db_session, test_workspace.id, owner_inv.id, channel="web", is_owner=True, session_write_mode="READONLY"
+        )
+    assert ro_case.value.status_code == 403
+    assert ro_case.value.detail["code"] == "SESSION_READONLY"
+
+    # sandbox_run proposal approved when workspace has NO paired docker device -> 403 DEVICE_CAPABILITY_REQUIRED
+    sess = StudySession(workspace_id=test_workspace.id, title="Sbx Reeval", context={})
+    db_session.add(sess)
+    await db_session.flush()
+    sbx_prop = await sandbox_run_tool(
+        db_session,
+        AgentToolContext(
+            workspace_id=test_workspace.id,
+            session_id=sess.id,
+            channel="web",
+            paired_devices=("99",),
+            online_devices=("99",),
+            device_capabilities=frozenset({"docker"}),
+        ),
+        SandboxRunArgs(code="print(1)"),
+    )
+    assert sbx_prop["ok"] is True
+    sbx_inv_id = sbx_prop["_ui_proposal_block"]["invocation_id"]
+    await db_session.commit()
+    with pytest.raises(HTTPException) as no_docker_exc:
+        await approve_tool_invocation(db_session, test_workspace.id, sbx_inv_id, channel="web")
+    assert no_docker_exc.value.status_code == 403
+    assert no_docker_exc.value.detail["code"] == "DEVICE_CAPABILITY_REQUIRED"

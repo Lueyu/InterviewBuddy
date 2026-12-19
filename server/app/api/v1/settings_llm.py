@@ -15,6 +15,7 @@ from app.ai.llm.adapter import (
     adapter,
     clear_llm_connectivity_cache,
     get_llm_config,
+    llm_config_fingerprint,
     record_llm_connectivity_result,
     set_llm_config_cache,
 )
@@ -396,6 +397,10 @@ async def test_llm(
         **complete_kwargs,
     )
     latency_ms = int((time.monotonic() - t0) * 1000)
+    matches_saved_global = bool(
+        llm_config_fingerprint(cfgv, scope="global")
+        and llm_config_fingerprint(cfgv, scope="global") == llm_config_fingerprint(current, scope="global")
+    )
     if not result.ok:
         err_code, err_ctx, err_retry = classify_llm_error(
             result.error,
@@ -410,13 +415,16 @@ async def test_llm(
             retry_after=err_retry,
             request_id=req_id,
         )
-        await record_llm_connectivity_result(
-            cfgv,
-            ok=False,
-            latency_ms=latency_ms,
-            error_code=err_code,
-            session=session if isinstance(session, AsyncSession) else None,
-        )
+        if matches_saved_global:
+            await record_llm_connectivity_result(
+                cfgv,
+                ok=False,
+                scope="global",
+                persist_db=True,
+                latency_ms=latency_ms,
+                error_code=err_code,
+                session=session if isinstance(session, AsyncSession) else None,
+            )
         return {
             "ok": False,
             "saved": False,
@@ -442,12 +450,15 @@ async def test_llm(
         saved = True
         config_payload = await _parent_attr("_llm_payload", _llm_payload)()
 
-    await record_llm_connectivity_result(
-        cfgv,
-        ok=True,
-        latency_ms=latency_ms,
-        session=session if isinstance(session, AsyncSession) else None,
-    )
+    if saved or matches_saved_global:
+        await record_llm_connectivity_result(
+            cfgv,
+            ok=True,
+            scope="global",
+            persist_db=True,
+            latency_ms=latency_ms,
+            session=session if isinstance(session, AsyncSession) else None,
+        )
 
     response_data: dict = {
         "ok": True,

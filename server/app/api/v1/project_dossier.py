@@ -3,7 +3,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_workspace
-from app.api.v1.project_autopilot import latest_run, owned_project, report_summary, run_view, valid_report, worker_view
+from app.api.v1.project_autopilot import latest_run_with_steps, owned_project, report_summary, run_view, valid_report, worker_view
 from app.db import get_session
 from app.models import ImportItem, ImportSession, Question, QuestionGeneration, Workspace
 from app.domains.bank.practice import visible_question_workspace_clause
@@ -140,12 +140,12 @@ async def get_project_dossier(project_id: int, ws: Workspace = Depends(get_works
                               session: AsyncSession = Depends(get_session)):
     project = await owned_project(session, ws.id, project_id)
     row = await valid_report(session, project)
-    run = await latest_run(session, project)
+    run, run_steps = await latest_run_with_steps(session, project)
     return {
         'project_id': project.id, 'report': report_summary(project, row),
         'technologies_assessed': bool(row and row.report.get('technologies_assessed')),
         **_report_material(row),
-        'latest_run': await run_view(session, run) if run else None,
+        'latest_run': await run_view(session, run, steps=run_steps) if run else None,
         'worker': await worker_view(session),
         'bank_questions': await _bank_questions(session, ws.id, project.id),
         'practice_questions': await _practice_questions(session, ws.id, project.id),

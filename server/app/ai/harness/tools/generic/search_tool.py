@@ -1,6 +1,7 @@
 """Generic hybrid knowledge search (`search_knowledge`) & SSRF-guarded external search (`web_search`)."""
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import os
@@ -249,21 +250,25 @@ async def _http_request_json(
             return True, resp.status_code, parsed, ""
         return False, resp.status_code, {}, extract_http_error_detail(resp)
 
-    if transport is not None:
-        try:
-            async with httpx.AsyncClient(transport=transport, timeout=timeout, follow_redirects=False) as client:
+    attempt_timeout = max(0.1, float(timeout))
+
+    async def _run_request() -> tuple[bool, int, dict[str, Any], str]:
+        if transport is not None:
+            async with httpx.AsyncClient(transport=transport, timeout=attempt_timeout, follow_redirects=False) as client:
                 resp = await (client.post(url, json=json_body, headers=headers) if method == "POST" else client.get(url, headers=headers))
                 return _parse_resp(resp)
-        except Exception as exc:
-            return False, 0, {}, sanitize_provider_error(f"{type(exc).__name__}: {exc}")
 
-    origin_url, vet_err = await _vet_origin(url, timeout=min(4.0, timeout))
-    if origin_url is None:
-        return False, 0, {}, vet_err or "outbound_policy_blocked"
-    try:
-        async with model_client(origin_url, timeout=timeout, allow_query=(method == "GET")) as client:
+        origin_url, vet_err = await _vet_origin(url, timeout=min(4.0, attempt_timeout))
+        if origin_url is None:
+            return False, 0, {}, vet_err or "outbound_policy_blocked"
+        async with model_client(origin_url, timeout=attempt_timeout, allow_query=(method == "GET")) as client:
             resp = await (client.post(url, json=json_body, headers=headers) if method == "POST" else client.get(url, headers=headers))
             return _parse_resp(resp)
+
+    try:
+        return await asyncio.wait_for(_run_request(), timeout=attempt_timeout)
+    except asyncio.TimeoutError:
+        return False, 0, {}, "TimeoutError: provider_timeout"
     except Exception as exc:
         return False, 0, {}, sanitize_provider_error(f"{type(exc).__name__}: {exc}")
 
@@ -272,6 +277,7 @@ async def _search_github_repos(
     query: str,
     max_results: int,
     *,
+    timeout: float = 8.0,
     transport: httpx.AsyncBaseTransport | None = None,
 ) -> tuple[bool, int, list[dict[str, Any]], str]:
     headers = {"Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28"}
@@ -279,7 +285,7 @@ async def _search_github_repos(
     if env_tok:
         headers["Authorization"] = f"Bearer {env_tok}"
     url = f"https://api.github.com/search/repositories?q={quote(query)}&per_page={max_results}"
-    ok, status, data, detail = await _http_request_json("GET", url, headers=headers, transport=transport)
+    ok, status, data, detail = await _http_request_json("GET", url, headers=headers, timeout=timeout, transport=transport)
     if not ok:
         return False, status, [], detail
     items = data.get("items") or []

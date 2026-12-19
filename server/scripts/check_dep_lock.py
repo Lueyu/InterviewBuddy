@@ -17,6 +17,7 @@ from collections import deque
 from collections.abc import Iterable
 import importlib.metadata as importlib_metadata
 from pathlib import Path
+import re
 import sys
 
 from packaging.markers import Marker
@@ -133,14 +134,113 @@ def verify_lockfiles(
     return errors
 
 
-def _strip_extra_from_marker(marker: Marker) -> str | None:
-    """Extract non-extra platform/python marker predicates, if any."""
-    parts = [p.strip() for p in str(marker).split(" and ")]
-    kept = [p for p in parts if "extra" not in p]
+_EXTRA_MARKER_RE = re.compile(r"\bextra\s*(?:==|!=)")
+
+
+def _strip_outer_parens(expr: str) -> str:
+    """Strip enclosing matched parentheses only when balanced across the whole expression."""
+    s = expr.strip()
+    while len(s) >= 2 and s[0] == "(" and s[-1] == ")":
+        depth = 0
+        quote: str | None = None
+        enclosed = True
+        for idx, ch in enumerate(s):
+            if quote is not None:
+                if ch == quote:
+                    quote = None
+                continue
+            if ch in ("'", '"'):
+                quote = ch
+            elif ch == "(":
+                depth += 1
+            elif ch == ")":
+                depth -= 1
+                if depth == 0 and idx < len(s) - 1:
+                    enclosed = False
+                    break
+        if not enclosed or depth != 0:
+            break
+        s = s[1:-1].strip()
+    return s
+
+
+def _split_top_level(expr: str, keyword: str) -> list[str]:
+    """Split `expr` on ` <keyword> ` at parenthesis depth 0 (outside quotes)."""
+    token = f" {keyword} "
+    parts: list[str] = []
+    depth = 0
+    quote: str | None = None
+    start = 0
+    idx = 0
+    n = len(expr)
+    while idx < n:
+        ch = expr[idx]
+        if quote is not None:
+            if ch == quote:
+                quote = None
+            idx += 1
+            continue
+        if ch in ("'", '"'):
+            quote = ch
+            idx += 1
+            continue
+        if ch == "(":
+            depth += 1
+            idx += 1
+            continue
+        if ch == ")":
+            depth = max(0, depth - 1)
+            idx += 1
+            continue
+        if depth == 0 and expr.startswith(token, idx):
+            parts.append(expr[start:idx].strip())
+            idx += len(token)
+            start = idx
+            continue
+        idx += 1
+    parts.append(expr[start:].strip())
+    return [p for p in parts if p]
+
+
+def _strip_extra_expr(expr: str) -> str | None:
+    s = _strip_outer_parens(expr)
+    if not s:
+        return None
+    and_parts = _split_top_level(s, "and")
+    if len(and_parts) == 1:
+        if _EXTRA_MARKER_RE.search(s):
+            return None
+        return s
+    kept: list[str] = []
+    for part in and_parts:
+        cleaned = _strip_extra_expr(part)
+        if not cleaned:
+            continue
+        if len(_split_top_level(cleaned, "or")) > 1:
+            cleaned = f"({cleaned})"
+        kept.append(cleaned)
     if not kept:
         return None
-    cleaned = " and ".join(kept)
-    return cleaned.strip("()")
+    if len(kept) == 1:
+        return _strip_outer_parens(kept[0])
+    return " and ".join(kept)
+
+
+def _strip_extra_from_marker(marker: Marker) -> str | None:
+    """Extract non-extra platform/python marker predicates, validated via `Marker`."""
+    cleaned = _strip_extra_expr(str(marker))
+    if not cleaned:
+        return None
+    return str(Marker(cleaned))
+
+
+def _combine_markers(inherited_marker: str | None, dep_marker: str | None) -> str | None:
+    if inherited_marker and dep_marker:
+        if inherited_marker == dep_marker:
+            return str(Marker(dep_marker))
+        return str(Marker(f"({inherited_marker}) and ({dep_marker})"))
+    raw = dep_marker or inherited_marker
+    return str(Marker(raw)) if raw else None
 
 
 def _resolve_closure(
@@ -175,7 +275,7 @@ def _resolve_closure(
             dep_marker: str | None = None
             if dep.marker is not None:
                 m_text = str(dep.marker)
-                if "extra ==" in m_text or "extra ==" in m_text.replace("'", '"'):
+                if _EXTRA_MARKER_RE.search(m_text):
                     if not any(dep.marker.evaluate({"extra": ex}) for ex in req.extras):
                         continue
                     dep_marker = _strip_extra_from_marker(dep.marker)
@@ -183,7 +283,7 @@ def _resolve_closure(
                     if not dep.marker.evaluate({"extra": ""}):
                         continue
                     dep_marker = m_text
-            combined_marker = dep_marker or inherited_marker
+            combined_marker = _combine_markers(inherited_marker, dep_marker)
             queue.append((dep, orig_name, combined_marker))
     return locked, via
 

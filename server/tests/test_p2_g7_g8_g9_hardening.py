@@ -386,11 +386,39 @@ async def test_g8_ops_health_distinguishes_unconfigured_declared_and_verified_wi
             assert h4["status"] == "declared_only"
             assert h4["connectivity_verified"] is False
 
-            # 5. Stale verification beyond TTL expires back to declared_only
+            # 5. Unsaved draft test (save_on_success=False with candidate model) & workspace probe MUST NOT clobber global proof
             active_cfg["model"] = "deepseek-chat"
+            await record_llm_connectivity_result(active_cfg, ok=True, scope="global", latency_ms=95, session=db_session)
+            monkeypatch.setattr(adapter_pkg.adapter, "complete", _ok_complete)
+            draft_resp = await client.post(
+                "/settings/llm/test",
+                json={"model": "deepseek-candidate-draft", "save_on_success": False},
+                headers=headers,
+            )
+            assert draft_resp.status_code == 200 and draft_resp.json()["ok"] is True
+
+            # Record a separate workspace-scoped probe and clear in-memory cache (simulate restart)
+            ws_cfg = {**active_cfg, "api_key": "sk-ws-isolated-key-7777"}
+            await record_llm_connectivity_result(ws_cfg, ok=True, scope=f"ws:{test_workspace.id}", latency_ms=80, session=db_session)
+            await record_llm_connectivity_result(ws_cfg, ok=False, scope=f"ws:{test_workspace.id + 1}", latency_ms=50, session=db_session)
+            clear_llm_connectivity_cache()
+
+            monkeypatch.setattr(adapter_pkg.adapter, "complete", _fail_if_called)
+            h_global_preserved = (await client.get("/ops/health", headers=headers)).json()["llm"]
+            assert h_global_preserved["status"] == "connectivity_verified"
+            assert h_global_preserved["connectivity_verified"] is True
+
+            # Workspace scopes are strictly isolated from each other and from global
+            ws_ok_health = await inspect_llm_health(ws_cfg, scope=f"ws:{test_workspace.id}", session=db_session)
+            ws_fail_health = await inspect_llm_health(ws_cfg, scope=f"ws:{test_workspace.id + 1}", session=db_session)
+            assert ws_ok_health["status"] == "connectivity_verified"
+            assert ws_fail_health["status"] == "declared_only"
+            assert ws_fail_health["last_test_ok"] is False
+
+            # 6. Stale verification beyond TTL expires back to declared_only
             stale_ts = datetime.now(timezone.utc) - timedelta(hours=48)
-            await record_llm_connectivity_result(active_cfg, ok=True, latency_ms=120, session=db_session, now=stale_ts)
-            expired = await inspect_llm_health(active_cfg, session=db_session, ttl_seconds=3600)
+            await record_llm_connectivity_result(active_cfg, ok=True, scope="global", latency_ms=120, session=db_session, now=stale_ts)
+            expired = await inspect_llm_health(active_cfg, scope="global", session=db_session, ttl_seconds=3600)
             assert expired["status"] == "declared_only"
             assert expired["connectivity_verified"] is False
     finally:
@@ -506,6 +534,10 @@ async def test_g9_project_autopilot_consistent_snapshot_under_concurrent_commit(
             assert view["coverage_status"] == "COMPLETE"
 
     # Phase 3: Next HTTP-layer call immediately sees the latest committed COMPLETED snapshot
+    # and both project_dossier and get_report(analysis_id=current.id) use atomic snapshot reads.
+    from app.api.v1 import project_dossier
+    from app.models import Workspace
+
     async with factory() as next_s:
         latest_run_row, latest_steps = await project_autopilot.latest_run_with_steps(next_s, proj)
         assert latest_run_row is not None
@@ -514,3 +546,90 @@ async def test_g9_project_autopilot_consistent_snapshot_under_concurrent_commit(
         assert next_view["coverage_status"] == "COMPLETE"
         assert next_view["report_id"] == run.id
         assert next_view["steps"][0]["status"] == "SUCCEEDED"
+
+        ws_fresh = await next_s.get(Workspace, test_workspace.id)
+        assert ws_fresh is not None
+        dossier_resp = await project_dossier.get_project_dossier(proj.id, ws=ws_fresh, session=next_s)
+        assert dossier_resp["latest_run"]["status"] == "COMPLETED"
+        assert dossier_resp["latest_run"]["coverage_status"] == "COMPLETE"
+
+        report_resp = await project_autopilot.get_report(proj.id, analysis_id=run.id, ws=ws_fresh, session=next_s)
+        assert report_resp["latest_run"]["status"] == "COMPLETED"
+        assert report_resp["latest_run"]["coverage_status"] == "COMPLETE"
+
+
+@pytest.mark.asyncio
+async def test_g7_workspace_export_caps_message_length_and_dev_bounds_without_leaking_to_standard(
+    db_session, test_workspace, enrolled_default_owner
+):
+    from app.api.v1.settings_export import EXPORT_MAX_MESSAGE_CHARS
+
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://127.0.0.1:8000") as tenant_c, httpx.AsyncClient(
+        transport=transport, base_url="http://127.0.0.1:8000"
+    ) as owner_c:
+        reg = await tenant_c.post("/api/v1/auth/register", json={"username": _uid("g7cap"), "password": "StdPassword99"})
+        assert reg.status_code == 201, reg.text
+        tenant_ws_id = reg.json()["workspace"]["id"]
+
+        sess = StudySession(workspace_id=tenant_ws_id, title="Long Msg Session", status="active", active_mode="free")
+        db_session.add(sess)
+        await db_session.flush()
+        db_session.add(
+            StudyMessage(
+                session_id=sess.id,
+                request_id=_uid("req"),
+                role="assistant",
+                content="X" * (EXPORT_MAX_MESSAGE_CHARS + 500),
+                status="completed",
+                action="chat",
+                coach={"debug": "SECRET_COACH_BLOB"},
+            )
+        )
+        proj = Project(
+            workspace_id=tenant_ws_id,
+            name="Analysis Fallback",
+            repo_url="https://github.com/acme/an-fallback",
+            owner="acme",
+            repo="an-fallback",
+            status="SUCCESS",
+        )
+        db_session.add(proj)
+        await db_session.flush()
+        an = ProjectAnalysis(
+            workspace_id=tenant_ws_id,
+            project_id=proj.id,
+            request_key=_uid("an"),
+            status="SUCCESS",
+            coverage_status="COMPLETE",
+            report_status="VALID",
+            report={"summary": "Scalar projected analysis summary", "huge": "Y" * 5000},
+        )
+        db_session.add(an)
+        await db_session.flush()
+        proj.latest_valid_analysis_id = an.id
+        await db_session.commit()
+
+        std_data = json.loads((await tenant_c.get("/api/v1/settings/export")).content.decode("utf-8"))
+        msg = std_data["study_messages"][0]
+        assert len(msg["content"]) == EXPORT_MAX_MESSAGE_CHARS
+        assert msg["content_truncated"] is True
+        assert "SECRET_COACH_BLOB" not in json.dumps(std_data)
+        assert std_data["export_bounds"]["study_messages"]["content_truncated_count"] == 1
+        assert "traces" not in std_data["export_bounds"]
+        assert "trace_spans" not in std_data["export_bounds"]
+        assert "decisions" not in std_data["export_bounds"]
+        assert std_data["projects"][0]["summary"] == "Scalar projected analysis summary"
+        assert std_data["projects"][0]["summary_source"] == "project_analysis"
+
+        owner_data = json.loads(
+            (
+                await owner_c.get(
+                    "/api/v1/settings/export",
+                    headers={"Authorization": f"Bearer {enrolled_default_owner}", "X-Workspace": test_workspace.slug},
+                )
+            ).content.decode("utf-8")
+        )
+        assert "traces" in owner_data["export_bounds"]
+        assert "trace_spans" in owner_data["export_bounds"]
+        assert "decisions" in owner_data["export_bounds"]

@@ -84,7 +84,14 @@ async def owned_run_with_steps(session, workspace_id, run_id):
 
 
 async def owned_run(session, workspace_id, run_id):
-    row, _steps = await owned_run_with_steps(session, workspace_id, run_id)
+    row = await session.scalar(
+        select(ProjectAnalysis).where(
+            ProjectAnalysis.id == run_id,
+            ProjectAnalysis.workspace_id == workspace_id,
+        )
+    )
+    if row is None:
+        raise HTTPException(404, localized_message("errors.analysis_job_not_found"))
     return row
 
 
@@ -305,7 +312,20 @@ def normalized_report(report):
 async def get_report(project_id: int, analysis_id: int | None = None, ws: Workspace = Depends(get_workspace), session: AsyncSession = Depends(get_session)):
     project = await owned_project(session, ws.id, project_id, allow_archived=True)
     current, current_steps = await latest_run_with_steps(session, project)
-    row = await owned_run(session, ws.id, analysis_id) if analysis_id else await valid_report(session, project)
+    if analysis_id is not None:
+        row = current if (current is not None and analysis_id == current.id) else await owned_run(session, ws.id, analysis_id)
+    else:
+        row = (
+            current
+            if (
+                current is not None
+                and project.latest_valid_analysis_id == current.id
+                and current.report_status == 'VALID'
+                and current.coverage_status == 'COMPLETE'
+                and current.report
+            )
+            else await valid_report(session, project)
+        )
     if row and row.project_id != project_id:
         raise HTTPException(404, localized_message("errors.this_analysis_belongs_to_a_different_project"))
     summary = await autopilot_view(session, project, latest_pair=(current, current_steps))

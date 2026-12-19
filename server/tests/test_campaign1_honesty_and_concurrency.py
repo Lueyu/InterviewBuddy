@@ -481,7 +481,13 @@ async def test_t2_07_t2_08_t2_09_code_bridge_exec_and_edge_workflow_honesty(db_s
         return {"ok": True, "device_id": 1, "result": {"stdout": "no ok field"}}
 
     monkeypatch.setattr(exec_tools, "_ensure_exec_wss_gateway", lambda: (_malformed_ro_rpc, lambda _ws: True))
-    ro_ctx = AgentToolContext(workspace_id=test_workspace.id, channel="web", paired_devices=("1",), online_devices=("1",))
+    ro_ctx = AgentToolContext(
+        workspace_id=test_workspace.id,
+        channel="web",
+        paired_devices=("1",),
+        online_devices=("1",),
+        device_capabilities=frozenset({"readonly_exec"}),
+    )
     ro_res = await exec_tools.run_readonly_command_tool(
         db_session, ro_ctx, exec_tools.RunReadonlyCommandArgs(repo="empty-repo", argv=["git", "log", "-n", "1"]),
     )

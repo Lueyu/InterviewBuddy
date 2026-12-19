@@ -174,7 +174,7 @@ async def ops_health(
 
         defaults = get_profile_defaults()
         cfg = await get_llm_config()
-        health_info = await inspect_llm_health(cfg, session=session)
+        health_info = await inspect_llm_health(cfg, scope="global", session=session)
         llm = {
             **health_info,
             "byok_mode": "self_hosted_db" if defaults.allows_cloud_byok_persistence else "local_only",

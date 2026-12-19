@@ -45,14 +45,25 @@ GUARDED_ROUTES: tuple[str, ...] = (
 )
 
 _GUARDED_PREFIXES: tuple[str, ...] = ("/dev/telemetry", "/settings/admin")
-_UNSAFE_CHARS_RE = re.compile(r"[\s\x00-\x1f\\]")
+_UNSAFE_CHARS_RE = re.compile(r"[\s\x00-\x1f\x7f\\]")
 _BOOL_FLAG_VALUES = frozenset({"1", "0", "true", "false"})
 
 
 def _normalized_route_path(target: str) -> str:
-    """Return lowercased, percent-decoded, normalized POSIX path for security/allowlist checks."""
-    raw_path = unquote(urlsplit(target).path or "/")
+    """Return lowercased, iteratively percent-decoded, normalized POSIX path for security/allowlist checks."""
+    cleaned = (target or "").replace("\\", "/")
+    if cleaned.startswith("/"):
+        cleaned = re.sub(r"^/+", "/", cleaned)
+    raw_path = urlsplit(cleaned).path or "/"
+    for _ in range(3):
+        decoded = unquote(raw_path)
+        if decoded == raw_path:
+            break
+        raw_path = decoded
+    raw_path = raw_path.replace("\\", "/")
+    raw_path = re.sub(r"^/+", "/", raw_path)
     norm = posixpath.normpath(raw_path).lower()
+    norm = re.sub(r"^/+", "/", norm)
     if not norm.startswith("/"):
         norm = f"/{norm}"
     return norm.rstrip("/") or "/"
@@ -81,18 +92,18 @@ def has_safe_internal_route_syntax(target: str) -> bool:
 def normalize_legacy_route(target: str) -> str:
     """Rewrite legacy compatibility paths to canonical targets while preserving extra query/fragment."""
     parsed = urlsplit(target)
-    norm_path = parsed.path.rstrip("/") or "/"
+    norm_path = _normalized_route_path(target)
     replacement = LEGACY_REDIRECTS.get(norm_path)
     if replacement is None:
         return target
 
     dest = urlsplit(replacement)
     dest_pairs = parse_qsl(dest.query, keep_blank_values=True)
-    dest_keys = {k for k, _ in dest_pairs}
+    dest_keys = {k.strip().lower() for k, _ in dest_pairs}
     extra_pairs = [
         (k, v)
         for k, v in parse_qsl(parsed.query, keep_blank_values=True)
-        if k not in dest_keys
+        if k.strip().lower() not in dest_keys
     ]
     merged_query = urlencode([*dest_pairs, *extra_pairs])
     fragment = dest.fragment or parsed.fragment
@@ -155,7 +166,7 @@ def is_guarded_route(target: str) -> bool:
     path_only = _normalized_route_path(target)
     if any(path_only == pfx or path_only.startswith(f"{pfx}/") for pfx in _GUARDED_PREFIXES):
         return True
-    if path_only == "/settings":
+    if path_only == "/settings" or path_only.startswith("/settings/"):
         for key, raw_val in parse_qsl(parsed.query, keep_blank_values=True):
             if key.strip().lower() == "tab" and raw_val.strip().lower() == "diagnostics":
                 return True

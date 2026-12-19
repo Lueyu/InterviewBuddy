@@ -262,7 +262,9 @@ class PinnedModelTransport(httpx.AsyncHTTPTransport):
         raw_req_url = str(request.url)
         if self.allow_query:
             if (
-                not raw_req_url.isascii()
+                request.method.upper() != "GET"
+                or len(raw_req_url) > 4096
+                or not raw_req_url.isascii()
                 or any(ord(c) <= 32 or ord(c) == 127 for c in raw_req_url)
                 or any(c in raw_req_url for c in ("\\", "#"))
             ):
@@ -321,7 +323,12 @@ def _acquire_transport(
 ) -> httpx.AsyncBaseTransport:
     # Preserve test monkeypatches (`install_model_transport`) without cross-test pooling.
     if PinnedModelTransport is not _REAL_PINNED_TRANSPORT:
-        return PinnedModelTransport(endpoint, policy, allow_query=allow_query) if allow_query else PinnedModelTransport(endpoint, policy)
+        if allow_query:
+            try:
+                return PinnedModelTransport(endpoint, policy, allow_query=allow_query)
+            except TypeError:
+                return PinnedModelTransport(endpoint, policy)
+        return PinnedModelTransport(endpoint, policy)
     try:
         loop = asyncio.get_running_loop()
     except RuntimeError:

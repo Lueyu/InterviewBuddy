@@ -52,3 +52,32 @@ def test_h6_verifier_rejects_unpinned_missing_and_mismatched_entries(tmp_path: P
         )
         == []
     )
+
+
+def test_h6_strip_extra_and_combine_markers_handle_nested_uvloop_parens():
+    from packaging.markers import Marker
+    from packaging.requirements import Requirement
+
+    uvloop_marker = Marker(
+        "(sys_platform != 'win32' and (sys_platform != 'cygwin' and platform_python_implementation != 'PyPy')) "
+        "and extra == 'standard'"
+    )
+    stripped = check_dep_lock._strip_extra_from_marker(uvloop_marker)
+    assert stripped is not None
+    # Must parse as a valid Requirement marker with balanced parens
+    parsed = Requirement(f"uvloop==0.21.0; {stripped}")
+    assert parsed.marker is not None
+    assert parsed.marker.evaluate({"sys_platform": "linux", "platform_python_implementation": "CPython"}) is True
+    assert parsed.marker.evaluate({"sys_platform": "win32", "platform_python_implementation": "CPython"}) is False
+    assert parsed.marker.evaluate({"sys_platform": "linux", "platform_python_implementation": "PyPy"}) is False
+
+    # Pure extra marker collapses to None
+    assert check_dep_lock._strip_extra_from_marker(Marker("extra == 'standard'")) is None
+
+    # Inherited marker + dependency marker must be combined with `and`, never dropped
+    combined = check_dep_lock._combine_markers('sys_platform == "win32"', 'python_version < "3.13"')
+    assert combined is not None
+    c_marker = Marker(combined)
+    assert c_marker.evaluate({"sys_platform": "win32", "python_version": "3.12"}) is True
+    assert c_marker.evaluate({"sys_platform": "linux", "python_version": "3.12"}) is False
+    assert c_marker.evaluate({"sys_platform": "win32", "python_version": "3.13"}) is False

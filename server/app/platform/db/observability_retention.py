@@ -96,6 +96,10 @@ def _trace_age_predicate(cutoff: datetime):
     return func.coalesce(Trace.finished_at, Trace.started_at) < cutoff
 
 
+def _effective_rowcount(res: Any, fallback: int) -> int:
+    return int(res.rowcount) if res.rowcount is not None and res.rowcount >= 0 else fallback
+
+
 async def _prune_simple_table(
     session: AsyncSession,
     *,
@@ -124,7 +128,7 @@ async def _prune_simple_table(
         if not ids:
             break
         res = await session.execute(delete(model).where(model.id.in_(ids)))
-        report.deleted += int(res.rowcount or len(ids))
+        report.deleted += _effective_rowcount(res, len(ids))
         report.batches += 1
         if commit_each_batch:
             await session.commit()
@@ -171,7 +175,7 @@ async def _prune_trace_spans_for_aged_traces(
         if not ids:
             break
         res = await session.execute(delete(TraceSpan).where(TraceSpan.id.in_(ids)))
-        report.deleted += int(res.rowcount or len(ids))
+        report.deleted += _effective_rowcount(res, len(ids))
         report.batches += 1
         if commit_each_batch:
             await session.commit()
@@ -231,16 +235,16 @@ async def _prune_traces(
                 break
             s_res = await session.execute(delete(TraceSpan).where(TraceSpan.id.in_(span_ids)))
             if span_report is not None:
-                span_report.deleted += int(s_res.rowcount or len(span_ids))
+                span_report.deleted += _effective_rowcount(s_res, len(span_ids))
             if len(span_ids) < batch_size:
                 break
         # `decision_records.trace_id` has no ON DELETE SET NULL; detach cleanly to preserve audit records.
         dec_res = await session.execute(
             update(DecisionRecord).where(DecisionRecord.trace_id.in_(ids)).values(trace_id=None)
         )
-        report.unlinked_decisions += int(dec_res.rowcount or 0)
+        report.unlinked_decisions += _effective_rowcount(dec_res, 0)
         res = await session.execute(delete(Trace).where(Trace.id.in_(ids)))
-        report.deleted += int(res.rowcount or len(ids))
+        report.deleted += _effective_rowcount(res, len(ids))
         report.batches += 1
         if commit_each_batch:
             await session.commit()
