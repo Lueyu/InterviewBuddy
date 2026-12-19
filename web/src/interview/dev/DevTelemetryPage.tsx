@@ -1,4 +1,12 @@
-import { sourceLabel, statusLabel } from "./consoleLabels";
+import {
+  alertMonitorLabel,
+  alertStatusLabel,
+  alertStatusTone,
+  errorCodeLabel,
+  judgeSourceLabel,
+  sourceLabel,
+  statusLabel,
+} from "./consoleLabels";
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import {
@@ -512,6 +520,13 @@ export default function DevTelemetryPage() {
 
   const funnel = analytics?.exam_funnel;
   const funnelTotal = Math.max(1, funnel?.total ?? 0);
+  const examFunnelErrorCodes = useMemo(
+    () =>
+      (analytics?.top_error_codes ?? []).filter(
+        (ec) => !String(ec.code || "").trim().toUpperCase().startsWith("USER_FEEDBACK_"),
+      ),
+    [analytics],
+  );
   const edgeFleet = health?.edge_fleet;
   const rsiJudgeHealth = health?.rsi_judge;
 
@@ -740,20 +755,15 @@ export default function DevTelemetryPage() {
                     {rsiJudgeHealth?.tripped
                       ? "已熔断"
                       : rsiJudgeHealth?.configured
-                        ? `就绪 (${rsiJudgeHealth.source})`
+                        ? `就绪 (${judgeSourceLabel(rsiJudgeHealth.source)})`
                         : "待配置 Key"}
                   </span>
                 </div>
                 <span
-                  className={`cp-dev-status-pill ${
-                    alerts?.health === "HEALTHY" || alerts?.health === "OK"
-                      ? "is-ok"
-                      : alerts?.health === "CRITICAL"
-                        ? "is-err"
-                        : "is-warn"
-                  }`}
+                  className={`cp-dev-status-pill ${alertStatusTone(alerts?.health)}`}
+                  data-testid="dev-alerts-health-pill"
                 >
-                  告警 {({ OK: "正常", WARNING: "有警告", WARN: "有警告", CRITICAL: "严重" } as Record<string, string>)[alerts?.health || ""] ?? "暂无数据"}
+                  告警 {alerts?.health ? alertStatusLabel(alerts.health) : "暂无数据"}
                 </span>
               </section>
 
@@ -941,11 +951,15 @@ export default function DevTelemetryPage() {
                     <span>题库兜底 {funnel?.bank_fallback_pass ?? 0}</span>
                     <span>失败 {funnel?.failed ?? 0}</span>
                   </div>
-                  {(analytics?.top_error_codes?.length ?? 0) > 0 && (
+                  {examFunnelErrorCodes.length > 0 && (
                     <div className="cp-dev-pill-row">
-                      {analytics!.top_error_codes.slice(0, 5).map((ec) => (
-                        <span key={ec.code} className="cp-dev-tag-chip cp-dev-mono">
-                          {ec.code} × {ec.count}
+                      {examFunnelErrorCodes.slice(0, 5).map((ec) => (
+                        <span
+                          key={ec.code}
+                          className="cp-dev-tag-chip cp-dev-tabular"
+                          title={ec.code}
+                        >
+                          {errorCodeLabel(ec.code)} × {ec.count}
                         </span>
                       ))}
                     </div>
@@ -980,17 +994,27 @@ export default function DevTelemetryPage() {
                     </span>
                   </div>
                   {(alerts?.monitors?.length ?? 0) > 0 && (
-                    <div className="cp-dev-pill-row">
+                    <div className="cp-dev-pill-row" data-testid="dev-alert-monitors">
                       {alerts!.monitors.map((mon, idx) => {
-                        const obs = String(mon.observation || mon.status || "OK").toUpperCase();
+                        const rawKey = mon.monitor || mon.name || mon.key || "";
+                        const rawObs =
+                          typeof mon.observation === "string" && mon.observation.trim()
+                            ? mon.observation
+                            : typeof mon.status === "string" && mon.status.trim()
+                              ? mon.status
+                              : "UNKNOWN";
+                        const obs = rawObs.trim().toUpperCase();
                         return (
                           <span
-                            key={`${mon.key || mon.name || idx}`}
-                            className={`cp-dev-status-pill ${
-                              obs === "OK" ? "is-ok" : obs === "UNKNOWN" ? "" : "is-warn"
-                            }`}
+                            key={`${rawKey || "monitor"}-${idx}`}
+                            className={`cp-dev-status-pill ${alertStatusTone(obs)}`}
+                            title={
+                              rawKey
+                                ? `${rawKey}: ${obs}${mon.reason ? ` (${String(mon.reason)})` : ""}`
+                                : undefined
+                            }
                           >
-                            {mon.name || mon.key}: {obs}
+                            {alertMonitorLabel(rawKey)}：{alertStatusLabel(obs)}
                           </span>
                         );
                       })}
@@ -1043,7 +1067,24 @@ export default function DevTelemetryPage() {
                               }}
                             >
                               <td className="cp-dev-tabular">{fmtShortTime(call.created_at)}</td>
-                              <td>{sourceLabel(call.kind)}</td>
+                              <td>
+                                {hasTrace ? (
+                                  <button
+                                    type="button"
+                                    className="cp-dev-trace-row-btn"
+                                    aria-expanded={isSelected}
+                                    aria-label={`查看 ${sourceLabel(call.kind)} 调用的 OTel 瀑布树`}
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      void handleInspectCallTrace(traceRef);
+                                    }}
+                                  >
+                                    {sourceLabel(call.kind)}
+                                  </button>
+                                ) : (
+                                  sourceLabel(call.kind)
+                                )}
+                              </td>
                               <td className="cp-dev-mono">{call.model || "--"}</td>
                               <td>
                                 <span className="cp-dev-tag-chip">

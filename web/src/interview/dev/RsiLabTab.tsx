@@ -4,7 +4,7 @@ import type {
   RsiLedgerData,
   RsiOverviewData,
 } from "../../api/devTelemetry";
-import { sourceLabel, statusLabel } from "./consoleLabels";
+import { judgeDimensionLabel, sourceLabel, statusLabel } from "./consoleLabels";
 import { RsiExperimentCard } from "./RsiExperimentCard";
 import { RsiExperimentCreateForm } from "./RsiExperimentCreateForm";
 import { RsiFlywheelOverview } from "./RsiFlywheelOverview";
@@ -187,8 +187,8 @@ export function RsiLabTab({
             <span className="cp-dev-card-sub">暂无维度评分数据</span>
           ) : (
             Object.entries(judge?.dimension_averages ?? {}).map(([dim, score]) => (
-              <div key={dim} className="cp-dev-rsi-dim-chip cp-dev-tabular">
-                <span className="cp-dev-rsi-dim-name">{dim}</span>
+              <div key={dim} className="cp-dev-rsi-dim-chip cp-dev-tabular" title={dim}>
+                <span className="cp-dev-rsi-dim-name">{judgeDimensionLabel(dim)}</span>
                 <strong>{score.toFixed(2)}</strong>
               </div>
             ))

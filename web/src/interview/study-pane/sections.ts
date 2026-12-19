@@ -1,5 +1,5 @@
 import type { TeachingBlock } from "../teaching/teachingTypes";
-import type { WalkthroughBlockSpec } from "./AnnotatedCodeBlock";
+import type { WalkthroughAnnotation, WalkthroughBlockSpec } from "./AnnotatedCodeBlock";
 
 export interface ParsedSectionInfo {
   section_id: string;
@@ -121,6 +121,86 @@ function parseTeachingBlock(raw: string, fallbackId: string): TeachingBlock | nu
   }
 }
 
+const VALID_ANNOTATION_TONES = new Set(["accent", "pass", "warn", "risk"]);
+const POSITIVE_LINE_RANGE_RE = /^L?(\d+)(?:\s*[-–~]\s*L?(\d+))?$/i;
+
+function normalizeLineSpecString(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) return "";
+  const match = POSITIVE_LINE_RANGE_RE.exec(trimmed);
+  if (!match) return "";
+  const start = Number(match[1]);
+  const end = match[2] ? Number(match[2]) : start;
+  if (!Number.isFinite(start) || !Number.isFinite(end) || start < 1 || end < 1) {
+    return "";
+  }
+  return trimmed;
+}
+
+export function normalizeWalkthroughAnnotations(raw: unknown): WalkthroughAnnotation[] {
+  if (!Array.isArray(raw)) return [];
+  const normalized: WalkthroughAnnotation[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== "object" || Array.isArray(item)) continue;
+    const rec = item as Record<string, unknown>;
+
+    let lines = "";
+    if (typeof rec.lines === "string" && rec.lines.trim()) {
+      lines = normalizeLineSpecString(rec.lines);
+    } else if (typeof rec.lines === "number" && Number.isFinite(rec.lines) && Math.trunc(rec.lines) >= 1) {
+      lines = `L${Math.trunc(rec.lines)}`;
+    } else if (typeof rec.line === "number" && Number.isFinite(rec.line) && Math.trunc(rec.line) >= 1) {
+      lines = `L${Math.trunc(rec.line)}`;
+    } else if (typeof rec.line === "string" && rec.line.trim()) {
+      const cleaned = normalizeLineSpecString(rec.line);
+      lines = cleaned ? (/^L/i.test(cleaned) ? cleaned : `L${cleaned}`) : "";
+    } else if (
+      typeof rec.start_line === "number" &&
+      Number.isFinite(rec.start_line) &&
+      Math.trunc(rec.start_line) >= 1
+    ) {
+      const start = Math.trunc(rec.start_line);
+      if (
+        typeof rec.end_line === "number" &&
+        Number.isFinite(rec.end_line) &&
+        Math.trunc(rec.end_line) >= 1 &&
+        Math.trunc(rec.end_line) !== start
+      ) {
+        const lo = Math.min(start, Math.trunc(rec.end_line));
+        const hi = Math.max(start, Math.trunc(rec.end_line));
+        lines = `L${lo}-L${hi}`;
+      } else {
+        lines = `L${start}`;
+      }
+    }
+
+    const title =
+      typeof rec.title === "string" && rec.title.trim()
+        ? rec.title.trim()
+        : typeof rec.label === "string" && rec.label.trim()
+          ? rec.label.trim()
+          : "";
+    const body =
+      typeof rec.body === "string" && rec.body.trim()
+        ? rec.body.trim()
+        : typeof rec.explanation === "string" && rec.explanation.trim()
+          ? rec.explanation.trim()
+          : typeof rec.text === "string" && rec.text.trim()
+            ? rec.text.trim()
+            : "";
+
+    if (!lines && !title && !body) continue;
+
+    const tone =
+      typeof rec.tone === "string" && VALID_ANNOTATION_TONES.has(rec.tone)
+        ? (rec.tone as WalkthroughAnnotation["tone"])
+        : undefined;
+
+    normalized.push({ lines, title, body, ...(tone ? { tone } : {}) });
+  }
+  return normalized;
+}
+
 function parseWalkthroughSpec(raw: string): WalkthroughBlockSpec | null {
   try {
     const obj = JSON.parse(raw) as Partial<WalkthroughBlockSpec>;
@@ -131,7 +211,7 @@ function parseWalkthroughSpec(raw: string): WalkthroughBlockSpec | null {
       code: obj.code,
       start_line: typeof obj.start_line === "number" ? obj.start_line : undefined,
       code_ref: obj.code_ref && typeof obj.code_ref.path === "string" ? obj.code_ref : undefined,
-      annotations: Array.isArray(obj.annotations) ? obj.annotations : [],
+      annotations: normalizeWalkthroughAnnotations(obj.annotations),
     };
   } catch {
     return null;

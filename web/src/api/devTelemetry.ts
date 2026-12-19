@@ -221,7 +221,16 @@ export interface OpsHttpErrorsData {
 export interface OpsAlertsData {
   health: string;
   notification_readiness: string;
-  monitors: { name?: string; key?: string; observation?: string; detail?: string; [k: string]: unknown }[];
+  monitors: {
+    monitor?: string;
+    name?: string;
+    key?: string;
+    observation?: string;
+    status?: string;
+    reason?: string;
+    detail?: string;
+    [k: string]: unknown;
+  }[];
 }
 
 interface DevAutoInsight {
