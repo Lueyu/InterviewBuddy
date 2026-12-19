@@ -2046,6 +2046,16 @@
   }
 
   /* Immersive Timed Exam Cockpit (dark-only surface overrides + single-row header) */
+  .interview-app .ia-focus {
+    overflow-x: clip;
+  }
+
+  .interview-app.interview-app .cp-exam-cockpit {
+    min-height: 100dvh;
+    display: flex;
+    flex-direction: column;
+  }
+
   .interview-app.interview-app[data-interview-theme="dark"] .cp-exam-cockpit {
     --cp-bg-subtle: rgba(255, 255, 255, 0.08);
     --cp-surface-recessed: rgba(255, 255, 255, 0.14);
@@ -2082,7 +2092,7 @@
 
   .interview-app.interview-app .cp-m-exam-timer-pill,
   .interview-app.interview-app .cp-m-exam-matrix-btn {
-    min-height: 36px;
+    min-height: 44px;
     padding: 5px 10px;
     border-radius: 9999px;
     display: inline-flex;
@@ -2141,6 +2151,9 @@
   }
 
   .interview-app.interview-app .cp-exam-cockpit .cp-exam-layout {
+    flex: 1 1 auto;
+    display: flex;
+    flex-direction: column;
     grid-template-columns: minmax(0, 1fr);
     width: 100%;
     box-sizing: border-box;
@@ -2338,9 +2351,10 @@
   }
 
   .interview-app .cp-exam-stage {
+    flex: 1 1 auto;
     display: flex;
     flex-direction: column;
-    min-height: calc(100dvh - 74px);
+    min-height: 0;
     gap: 12px;
   }
 
@@ -2427,13 +2441,32 @@
   .interview-app .cp-review-pane .cp-report-filters button.cp-filter-pill,
   .interview-app .cp-m-q-scope-pills button.cp-m-preset-pill {
     min-height: 44px;
-    border: 7px solid transparent;
-    padding: 2px;
+    border-block: 7px solid transparent;
+    border-inline: 0;
+    padding: 2px 10px;
     font-size: .78125rem;
     font-weight: 400;
     color: var(--text-primary);
     background: var(--bg-surface) padding-box;
     box-shadow: inset 0 0 0 1px var(--border-hairline);
+  }
+
+  .interview-app .cp-review-pane .cp-skill-bar-row {
+    flex-wrap: wrap;
+    gap: 6px 8px;
+  }
+
+  .interview-app .cp-review-pane .cp-skill-retest-btn {
+    flex-shrink: 0;
+  }
+
+  .interview-app .cp-review-pane .cp-rubric-ask-btn,
+  .interview-app .cp-review-pane .cp-accordion-provenance summary,
+  .interview-app .cp-code-diff-tab {
+    min-height: 40px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
   }
 
   .interview-app .cp-review-pane .cp-report-filters button.cp-filter-pill.is-active,
@@ -2853,22 +2886,39 @@
     margin: 0;
   }
 
-  .interview-app.interview-app .ia-settings-tablist {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(3.25rem, 1fr));
+  .interview-app.interview-app .ia-settings .ia-settings-tablist {
+    display: flex;
+    flex-direction: row;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
     gap: 2px;
-    padding-inline: 3px;
-    border-radius: var(--cp-radius-md);
+    padding: 3px;
+    background: var(--cp-bg-subtle);
+    border-radius: 10px;
   }
 
-  .interview-app.interview-app button.ia-settings-nav-btn {
+  .interview-app.interview-app .ia-settings .ia-settings-tablist::before {
+    display: none;
+  }
+
+  .interview-app.interview-app .ia-settings .ia-settings-tablist::-webkit-scrollbar {
+    display: none;
+  }
+
+  .interview-app.interview-app .ia-settings .ia-settings-tablist > button.ia-settings-nav-btn {
+    flex: 1 0 auto;
+    width: auto;
     min-height: 44px;
-    padding-inline: 2px;
+    padding: 4px 10px;
+    border-block-width: 0;
+    border-radius: 7px;
     justify-content: center;
-    font-size: .8125rem;
+    font-size: .78125rem;
     font-weight: 600;
-    white-space: normal;
-    overflow-wrap: anywhere;
+    white-space: nowrap;
+    overflow-wrap: normal;
+    word-break: keep-all;
   }
 
   .interview-app.interview-app .ia-settings-nav-icon,
@@ -2901,6 +2951,23 @@
     flex-shrink: 0;
     min-height: 36px;
     white-space: nowrap;
+  }
+
+  .interview-app .cp-radar-label {
+    font-size: 9.5px;
+  }
+
+  .interview-app .cp-error-notice-action {
+    min-height: 40px;
+    height: auto;
+    padding: 6px 12px;
+  }
+
+  @media (max-width: 480px) {
+    .interview-app .cp-debrief-panel__meta-row {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 8px;
+    }
   }
 
   .interview-app .ia-advanced-grid {
@@ -3711,8 +3778,8 @@
 
   @media (max-width: 559px) {
     .cp-m-exam-deck-card {
-      flex-basis: 100%;
-      max-width: 100%;
+      flex-basis: 88%;
+      max-width: 88%;
     }
   }
 

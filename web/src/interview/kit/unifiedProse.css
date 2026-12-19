@@ -615,7 +615,7 @@
 
 .cp-figure-lightbox-panel {
   width: min(92vw, 1180px);
-  max-height: 90vh;
+  max-height: 90dvh;
   display: flex;
   flex-direction: column;
   border-radius: var(--cp-radius-lg);
@@ -673,6 +673,15 @@
 .cp-figure-lightbox-close:focus-visible {
   outline: 2px solid var(--cp-focus-ring);
   outline-offset: 2px;
+}
+
+@media (max-width: 768px), (pointer: coarse) and (max-width: 1120px) and (max-height: 500px) {
+  .cp-figure-lightbox-close {
+    min-width: 44px;
+    min-height: 44px;
+    width: 44px;
+    height: 44px;
+  }
 }
 
 .cp-figure-lightbox-stage {

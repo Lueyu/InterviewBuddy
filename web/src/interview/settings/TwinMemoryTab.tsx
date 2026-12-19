@@ -525,7 +525,7 @@ export function TwinMemoryTab({
           <p className="ib-v5-domains-sub">
             {isEn
               ? "No core dossier entries recorded yet. Click '+ Add Entry' to pin your target role and coaching style."
-              : "暂未收录核心档案条目，可点击右上角「+ 新增条目」维护你的求职目标与讲解偏好。"}
+              : "暂未收录核心档案条目，可点击上方「+ 新增条目」维护你的求职目标与讲解偏好。"}
           </p>
         ) : (
           <div className="ib-v5-dossier-table" role="list">

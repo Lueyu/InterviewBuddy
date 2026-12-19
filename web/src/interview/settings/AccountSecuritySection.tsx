@@ -180,16 +180,19 @@ export function DeveloperTokensCard() {
               "Note (e.g. Local RAG tuning)",
             )}
           />
-          <input
-            type="number"
-            min={1}
-            max={365}
-            className="cp-auth-input is-mono"
-            required
-            value={devDays}
-            onChange={(e) => setDevDays(e.target.value)}
-            aria-label={text("有效天数", "Valid days")}
-          />
+          <label className="cp-sec-days-field">
+            <span className="cp-sec-days-label">{text("有效天数", "Days")}</span>
+            <input
+              type="number"
+              min={1}
+              max={365}
+              className="cp-auth-input is-mono"
+              required
+              value={devDays}
+              onChange={(e) => setDevDays(e.target.value)}
+              aria-label={text("有效天数", "Valid days")}
+            />
+          </label>
           <button type="submit" className="cp-auth-secondary-btn" disabled={busy !== null || failure === "load"}>
             {busy === "issue" ? text("签发中…", "Issuing…") : text("+ 签发令牌", "+ Issue token")}
           </button>
@@ -251,10 +254,12 @@ export function DeveloperTokensCard() {
 
 export interface AccountSecuritySectionProps {
   showOnboarding?: boolean;
+  showSignOut?: boolean;
 }
 
 export default function AccountSecuritySection({
   showOnboarding = true,
+  showSignOut = true,
 }: AccountSecuritySectionProps) {
   const english = useLocale() === "en";
   const text = (zh: string, en: string) => (english ? en : zh);
@@ -469,7 +474,7 @@ export default function AccountSecuritySection({
               <button type="submit" className="cp-auth-secondary-btn" disabled={pwBusy}>
                 {pwBusy ? text("保存中…", "Saving…") : text("更新密码", "Update password")}
               </button>
-              {canSignOut && (
+              {showSignOut && canSignOut && (
                 <button type="button" className="cp-auth-secondary-btn" onClick={signOut}>
                   {text("安全退出登录", "Sign out")}
                 </button>

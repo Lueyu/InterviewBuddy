@@ -258,9 +258,19 @@ export function PluginsAndEdgeCenter({
               />
             </div>
           )}
-          <Link to="/chat" className="ib-v33-mob-cta is-primary" style={{ textAlign: "center", textDecoration: "none" }}>
-            {label("返回口述伴学 →", "Back to Voice Companion →")}
-          </Link>
+          <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
+            <Link to="/chat" className="ib-v33-mob-cta is-primary" style={{ textAlign: "center", textDecoration: "none" }}>
+              {label("返回口述伴学 →", "Back to Voice Companion →")}
+            </Link>
+            <Link
+              to="/settings?tab=devices"
+              className="ib-v33-mob-cta"
+              data-testid="mobile-plugins-back-settings-link"
+              style={{ textAlign: "center", textDecoration: "none" }}
+            >
+              {label("返回设置 · 本地设备", "Back to Settings · Devices")}
+            </Link>
+          </div>
         </article>
       </div>
     );

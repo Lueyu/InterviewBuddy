@@ -854,10 +854,15 @@ export function TimedExam({
                     </pre>
                   ) : null}
                   <p className="cp-exam-code-guide">
-                    {copy(
-                      "请说明数据结构、边界条件和异常处理。只保留起始模板会视为未作答。",
-                      "Explain your data structures, edge cases, and error handling. An unchanged starter counts as unanswered.",
-                    )}
+                    {isMobile
+                      ? copy(
+                          "请记录核心思路、数据结构、复杂度与边界条件；完整代码可在电脑端继续补充。",
+                          "Note your core approach, data structures, complexity, and edge cases; write full code on desktop.",
+                        )
+                      : copy(
+                          "请说明数据结构、边界条件和异常处理。只保留起始模板会视为未作答。",
+                          "Explain your data structures, edge cases, and error handling. An unchanged starter counts as unanswered.",
+                        )}
                   </p>
                 </div>
 

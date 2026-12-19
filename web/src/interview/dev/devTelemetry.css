@@ -32,7 +32,7 @@
   --dev-font-sans: var(--cp-font-sans, "Inter", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif);
   --dev-font-mono: var(--cp-font-mono, "JetBrains Mono", "Cascadia Code", ui-monospace, monospace);
 
-  min-height: 100vh;
+  min-height: 100dvh;
   background: var(--dev-canvas);
   color: var(--dev-ink);
   font-family: var(--dev-font-sans);
@@ -380,6 +380,7 @@
   right: 24px;
   bottom: 24px;
   z-index: 60;
+  max-width: calc(100vw - 32px);
   padding: 10px 16px;
   border-radius: 8px;
   background: var(--dev-ink);
@@ -1645,7 +1646,21 @@
   }
 
   .cp-dev-topbar :is(.cp-dev-btn, .cp-dev-back-link) {
-    padding: 6px 9px;
+    min-height: 40px;
+    padding: 6px 10px;
+  }
+
+  .cp-dev-toast {
+    left: 12px;
+    right: 12px;
+    max-width: none;
+    bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+    text-align: center;
+  }
+
+  .cp-dev-btn,
+  .cp-dev-select {
+    min-height: 40px;
   }
 }
 

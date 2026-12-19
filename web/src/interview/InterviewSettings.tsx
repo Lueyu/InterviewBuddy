@@ -575,9 +575,11 @@ export default function InterviewSettings() {
           )}
         </p>
         <div className="ib-v5-pill-strip">
-          <Link to="/plugins" className="ia-secondary" data-testid="settings-plugins-link">
-            {label("能力包与设备 →", "Packs & devices →")}
-          </Link>
+          {!isMobile && (
+            <Link to="/plugins" className="ia-secondary" data-testid="settings-plugins-link">
+              {label("能力包与设备 →", "Packs & devices →")}
+            </Link>
+          )}
           <Link to="/twin" className="ia-secondary" data-testid="settings-twin-link">
             {label("备战档案与 JD →", "Profile & job fit →")}
           </Link>
@@ -710,7 +712,7 @@ export default function InterviewSettings() {
           {activeTab === "account" && (
             <div className="ia-settings-panel-stack">
               <StorageQuotaCard />
-              <AccountSecuritySection showOnboarding={false} />
+              <AccountSecuritySection showOnboarding={false} showSignOut={false} />
               <AccountForm label={label} />
             </div>
           )}
