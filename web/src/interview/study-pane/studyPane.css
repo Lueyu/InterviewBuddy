@@ -1205,20 +1205,22 @@
   }
 }
 
-@media (max-width: 768px) {
+@media (max-width: 768px), (pointer: coarse) and (max-width: 1120px) and (max-height: 500px) {
   .interview-app .cp-study-splitter {
     display: none;
   }
   .interview-app .cp-study-mobile-tabs {
     display: flex;
+    flex: none;
     gap: 6px;
-    padding: 8px 12px;
+    padding: 6px 12px;
     background: var(--cp-bg-surface);
     border-bottom: 1px solid var(--cp-border-subtle);
   }
   .interview-app .cp-study-mobile-tab {
     flex: 1 1 0;
-    padding: 7px 10px;
+    min-height: 44px;
+    padding: 8px 10px;
     border-radius: var(--cp-radius-sm);
     border: 1px solid var(--cp-border-default);
     background: var(--cp-bg-well);
@@ -1234,6 +1236,41 @@
   }
   .interview-app .cp-study-reader-scroll {
     padding: 16px 14px 36px;
+  }
+  .interview-app .cp-study-notes-editor {
+    font-size: 16px;
+    min-height: 180px;
+  }
+  .interview-app .cp-study-quote-chip {
+    margin: 0 0 6px;
+    padding: 4px 6px 4px 10px;
+  }
+  .interview-app .cp-study-quote-chip-clear {
+    min-width: 44px;
+    min-height: 44px;
+    align-items: center;
+    justify-content: center;
+    margin: -4px -6px -4px 0;
+  }
+  .interview-app .cp-sel-popover {
+    max-width: calc(100% - 16px);
+    white-space: normal;
+    flex-wrap: wrap;
+    justify-content: center;
+    border-radius: var(--cp-radius-md);
+  }
+  .interview-app .cp-sel-btn {
+    min-height: 40px;
+    padding: 6px 12px;
+  }
+  .interview-app .cp-hero-study-capsule {
+    width: 100%;
+    margin: 12px 0 0;
+  }
+  .interview-app .cp-hero-study-srs-btn {
+    min-height: 40px;
+    display: inline-flex;
+    align-items: center;
   }
 }
 
@@ -1272,9 +1309,11 @@
   inset: 0;
   z-index: 25;
   display: flex;
-  align-items: center;
+  align-items: safe center;
   justify-content: center;
-  padding: 24px;
+  padding: 20px 16px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   background: rgba(246, 243, 236, 0.78);
   backdrop-filter: blur(8px);
 }
@@ -1285,7 +1324,8 @@
 
 .interview-app .cp-study-antipeek-card {
   width: min(480px, 100%);
-  padding: 24px 26px;
+  margin: auto 0;
+  padding: 20px 22px;
   border-radius: var(--cp-radius-lg, 14px);
   background: var(--cp-bg-surface);
   border: 1px solid var(--cp-accent-border);

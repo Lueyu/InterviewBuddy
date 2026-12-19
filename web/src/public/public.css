@@ -234,6 +234,7 @@
 .ib-ed-theme-btn {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 5px;
   padding: 4px 10px;
   border-radius: 999px;
@@ -2428,9 +2429,18 @@ html:has(.ib-cmdk-scrim) {
   .ib-ed-util-capsule .ib-ed-theme-btn {
     min-width: 44px;
     min-height: 44px;
+    justify-content: center;
+    padding: 0 8px;
+    border: 3px solid transparent;
+    background-clip: padding-box;
+    box-shadow: none;
   }
   .ib-ed-util-capsule {
-    padding: 2px;
+    height: 44px;
+    box-sizing: border-box;
+    padding: 0;
+    border: 1px solid var(--border-hairline);
+    box-shadow: none;
   }
   .ib-ed-navbar-inner {
     width: calc(100% - 24px);
@@ -2473,7 +2483,7 @@ html:has(.ib-cmdk-scrim) {
     display: none;
   }
   .ib-ed-util-capsule .ib-ed-theme-btn {
-    padding: 5px 7px;
+    padding: 0;
   }
 }
 

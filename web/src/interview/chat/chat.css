@@ -374,14 +374,9 @@
 }
 
 .ia-chat-prose > pre,
-.ia-chat-prose pre:not(.study-code pre),
-.ia-chat-prose .study-table-scroll {
+.ia-chat-prose pre:not(.study-code pre) {
   overflow: auto;
   max-width: 100%;
-}
-
-.ia-chat-prose > pre,
-.ia-chat-prose pre:not(.study-code pre) {
   background: var(--cp-bg-code);
   color: var(--cp-text-code);
   padding: 10px 12px;
@@ -389,14 +384,31 @@
   border-radius: var(--cp-radius-sm);
 }
 
-.ia-chat-prose table {
+.ia-chat-prose .study-table-scroll {
+  overflow-x: auto;
+  max-width: 100%;
+  -webkit-overflow-scrolling: touch;
+}
+
+.ia-chat-prose table:not(.cp-prose-table) {
   border-collapse: collapse;
   width: 100%;
 }
 
-.ia-chat-prose :is(td, th) {
+.ia-chat-prose .study-table-scroll table {
+  width: max-content;
+  min-width: 100%;
+}
+
+.ia-chat-prose table:not(.cp-prose-table) :is(td, th) {
   padding: 6px 8px;
   border: 1px solid var(--chat-line);
+}
+
+.ia-chat-prose .study-table-scroll :is(td, th) {
+  min-width: 96px;
+  max-width: 260px;
+  overflow-wrap: break-word;
 }
 
 .ia-chat-stream,

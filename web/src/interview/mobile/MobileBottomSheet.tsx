@@ -111,6 +111,11 @@ export function MobileBottomSheet({
         aria-label={ariaLabel || title}
         data-testid={testId}
         data-drag-offset={sheetDragging ? Math.round(dragOffset) : undefined}
+        style={
+          sheetDragging
+            ? { transform: `translateY(${Math.round(dragOffset)}px)`, transition: "none" }
+            : undefined
+        }
         onClick={(event) => event.stopPropagation()}
       >
         <div

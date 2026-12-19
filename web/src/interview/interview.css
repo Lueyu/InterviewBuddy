@@ -967,7 +967,7 @@
 .cp-cmdk-backdrop {
   position: fixed;
   inset: 0;
-  z-index: 80;
+  z-index: 100;
   display: grid;
   place-items: start center;
   padding: clamp(44px, 11vh, 112px) 16px 24px;
@@ -977,7 +977,7 @@
 
 .cp-cmdk-dialog {
   position: relative;
-  z-index: 81;
+  z-index: 101;
   width: min(620px, 100%);
   max-height: min(74dvh, 560px);
   display: flex;
@@ -2961,7 +2961,7 @@
   .ia-mobile-nav {
     display: grid;
     position: fixed;
-    z-index: 20;
+    z-index: 40;
     bottom: 0;
     left: 0;
     right: 0;
@@ -3006,26 +3006,31 @@
     gap: 8px;
   }
 
-  .cp-device-bar {
+  .interview-app .cp-device-bar {
     padding: 8px 14px;
     flex-direction: column;
     align-items: flex-start;
   }
 
-  .cp-device-bar-actions {
+  .interview-app .cp-device-bar-actions {
     width: 100%;
     justify-content: flex-end;
   }
 
-  .cp-device-item {
+  .interview-app .cp-device-item {
     flex-direction: column;
     align-items: flex-start;
   }
 
-  .cp-device-item-actions {
+  .interview-app .cp-device-item-actions {
     width: 100%;
     justify-content: space-between;
     flex-wrap: wrap;
+  }
+
+  .interview-app .cp-policy-switch {
+    min-height: 44px;
+    padding: 8px 14px;
   }
 }
 

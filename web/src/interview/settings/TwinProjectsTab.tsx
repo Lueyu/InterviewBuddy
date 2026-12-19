@@ -445,29 +445,18 @@ export function TwinProjectsTab({
                     : "生成战况对标"}
               </button>
             </div>
-            {isStrictMobile ? (
-              <input
-                type="text"
-                className="ib-v5-plugin-scope-input"
-                aria-label={isEn ? "Paste target JD key requirements" : "粘贴目标岗位 JD 核心要求"}
-                placeholder={isEn ? "Paste JD summary..." : "粘贴目标岗位 JD 核心职责与技术要求…"}
-                value={jdDraft}
-                onChange={(e) => setJdDraft(e.target.value)}
-              />
-            ) : (
-              <textarea
-                rows={3}
-                className="cp-exam-textarea"
-                aria-label={isEn ? "Paste target JD" : "粘贴目标岗位 JD"}
-                placeholder={
-                  isEn
-                    ? "Paste full target Job Description here..."
-                    : "粘贴完整目标岗位 JD，自动对齐你的代码与口述依据…"
-                }
-                value={jdDraft}
-                onChange={(e) => setJdDraft(e.target.value)}
-              />
-            )}
+            <textarea
+              rows={isStrictMobile ? 4 : 3}
+              className="cp-exam-textarea"
+              aria-label={isEn ? "Paste target JD" : "粘贴目标岗位 JD"}
+              placeholder={
+                isEn
+                  ? "Paste full target Job Description here..."
+                  : "粘贴完整目标岗位 JD，自动对齐你的代码与口述依据…"
+              }
+              value={jdDraft}
+              onChange={(e) => setJdDraft(e.target.value)}
+            />
             {jdBattleground ? (
               <JdBattlegroundCard
                 block={jdBattleground}

@@ -741,6 +741,8 @@
   }
 
   .cp-prose .cp-prose-table {
+    width: max-content;
+    min-width: 100%;
     font-size: 12.5px;
     line-height: 1.5;
   }
@@ -748,10 +750,15 @@
   .cp-prose .cp-prose-table thead th,
   .cp-prose .cp-prose-table tbody td {
     padding: 5px 8px;
+    min-width: 96px;
+    max-width: 240px;
+  }
+
+  .cp-prose .cp-prose-table thead th {
+    white-space: nowrap;
   }
 
   .cp-prose .cp-prose-table tbody td {
-    min-width: 96px;
     word-break: normal;
     overflow-wrap: break-word;
   }
