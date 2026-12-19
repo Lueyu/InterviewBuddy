@@ -9,6 +9,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.telemetry.agent_metrics import summarize_agent
+from app.api.v1.ops_agent_agg import agent_where_clauses, aggregate_agent_metrics_sql
 from app.models import AgentMetric, StudyMessage, StudySession, TelemetryEvent, Trace, TraceSpan, Workspace
 from app.platform.runtime.failure_signals import FailureCode, record_failure
 
@@ -120,32 +121,29 @@ async def _telemetry_block(session: AsyncSession) -> dict:
 
 def _agent_query(days: int | None, model: str | None):
     window_start = _parent_attr("_window_start", _window_start)
-    query = select(AgentMetric).where(
-        AgentMetric.is_eval.is_(False),
-        AgentMetric.provider.is_distinct_from("fixture") | AgentMetric.billing_call_id.is_not(None),
+    return (
+        select(AgentMetric)
+        .where(*agent_where_clauses(days, model, window_start=window_start))
+        .order_by(AgentMetric.id.desc())
     )
-    if days is not None:
-        query = query.where(AgentMetric.created_at >= window_start(days))
-    if model:
-        if model == "unknown":
-            query = query.where(func.coalesce(func.nullif(AgentMetric.model, ""), "unknown") == model)
-        else:
-            query = query.where(AgentMetric.model == model)
-    return query.order_by(AgentMetric.id.desc())
 
 
 async def _agent_block(session: AsyncSession, days: int = 14, model: str | None = None) -> dict:
-    agent_query = _parent_attr("_agent_query", _agent_query)
+    window_start = _parent_attr("_window_start", _window_start)
     summarize = _parent_attr("summarize_agent", summarize_agent)
     record_fail = _parent_attr("record_failure", record_failure)
-    limit = 5000
     try:
         async with session.begin_nested():
-            rows = (await session.execute(agent_query(days, model).limit(limit + 1))).scalars().all()
+            return await aggregate_agent_metrics_sql(
+                session,
+                days=days,
+                model=model,
+                window_start=window_start,
+                empty_factory=summarize,
+            )
     except Exception:
         record_fail(FailureCode.OPS_AGENT)
         return {**summarize([]), "unavailable": True}
-    return summarize(rows[:limit], truncated=len(rows) > limit)
 
 
 async def _quality_block(session: AsyncSession) -> dict:

@@ -29,6 +29,7 @@ from app.api.errors import ErrorBoundary, install_error_handlers
 from app.api.input_boundary import JsonInputBoundary
 from app.api.rate_limits import ApiRateLimitMiddleware
 from app.api.recovery_guard import RecoveryGuardMiddleware
+from app.api.security_headers import SecurityHeadersMiddleware
 from app.api.v1 import (
     assessment_feedback,
     audio,
@@ -291,6 +292,7 @@ app.add_middleware(CORSMiddleware, **_CORS_OPTIONS)
 app.add_middleware(ErrorBoundary, counts=app.state.http_error_counts, response_policy=error_response_policy)
 app.add_middleware(RequestContextMiddleware, counts=app.state.http_error_counts)
 app.add_middleware(ops_eval.OpsEvalNoStoreMiddleware)
+app.add_middleware(SecurityHeadersMiddleware, static_dir=get_settings().static_dir)
 
 app.include_router(auth.router, prefix="/api/v1")
 app.include_router(onboarding.router, prefix="/api/v1")
