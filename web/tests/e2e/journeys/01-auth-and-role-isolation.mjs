@@ -171,12 +171,12 @@ export async function runJourney01({ browser, env, screenshotDir }) {
           assert.equal(await continueBtn.isDisabled(), false, "Recovery continue CTA must enable after confirmation");
           await continueBtn.click();
 
-          // Verify transition into authenticated onboarding / workspace
+          // Verify transition into authenticated 3-step onboarding / workspace
           await regPage.waitForURL((u) => !u.pathname.startsWith("/register") && !u.pathname.startsWith("/login"), {
             timeout: 15_000,
           });
           await regPage
-            .locator('[data-testid="hub-nav-chat"], [data-testid="onboarding-wizard"], textarea.ia-composer-input, h1, h2')
+            .locator('[data-testid="cp-onboarding-wizard"], [data-testid="hub-nav-chat"], textarea.ia-composer-input, h1, h2')
             .first()
             .waitFor({ state: "visible", timeout: 15_000 });
           await regTel.assertClean("J1.5 registration");
@@ -186,6 +186,79 @@ export async function runJourney01({ browser, env, screenshotDir }) {
     } finally {
       await regCtx.close();
     }
+
+    await runFlow(
+      flows,
+      "J1.6 AI Engineering pack binding lock (409 PACK_BINDING_LOCKED), mismatch guard (422) & reverse isolation",
+      async () => {
+        // Logged in as standard AI Engineering user (pack locked by seeded onboarding)
+        const probe = await page.evaluate(async () => {
+          const patchWsLock = await fetch("/api/v1/settings/workspace", {
+            method: "PATCH",
+            credentials: "include",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ pack_id: "management-consulting" }),
+          });
+          const patchObLock = await fetch("/api/v1/onboarding/state", {
+            method: "PATCH",
+            credentials: "include",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ action: "save_profile", pack_id: "management-consulting" }),
+          });
+          const patchMismatch = await fetch("/api/v1/settings/workspace", {
+            method: "PATCH",
+            credentials: "include",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ pack_id: "ai-engineering", industry_key: "management_consulting" }),
+          });
+          const patchSamePack = await fetch("/api/v1/settings/workspace", {
+            method: "PATCH",
+            credentials: "include",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ target_role: "AI Agent 架构师", target_level: "senior_3_5" }),
+          });
+          const overviewResp = await fetch("/api/v1/settings/overview", { credentials: "include" });
+          const sourcePolicyResp = await fetch("/api/v1/devices/source-policy", { credentials: "include" });
+          return {
+            wsLockStatus: patchWsLock.status,
+            wsLockBody: await patchWsLock.json().catch(() => null),
+            obLockStatus: patchObLock.status,
+            obLockBody: await patchObLock.json().catch(() => null),
+            mismatchStatus: patchMismatch.status,
+            mismatchBody: await patchMismatch.json().catch(() => null),
+            samePackStatus: patchSamePack.status,
+            samePackBody: await patchSamePack.json().catch(() => null),
+            overviewStatus: overviewResp.status,
+            overviewBody: await overviewResp.json().catch(() => null),
+            sourcePolicyStatus: sourcePolicyResp.status,
+          };
+        });
+
+        assert.equal(probe.wsLockStatus, 409, `Expected 409 on AI->MC workspace switch, got ${probe.wsLockStatus}`);
+        assert.equal(probe.wsLockBody?.detail?.code, "PACK_BINDING_LOCKED");
+        assert.equal(probe.obLockStatus, 409, `Expected 409 on AI->MC onboarding switch, got ${probe.obLockStatus}`);
+        assert.equal(probe.obLockBody?.detail?.code, "PACK_BINDING_LOCKED");
+        assert.equal(probe.mismatchStatus, 422, `Expected 422 on AI+MC mismatch, got ${probe.mismatchStatus}`);
+        assert.equal(probe.mismatchBody?.detail?.code, "PACK_INDUSTRY_MISMATCH");
+        assert.equal(probe.samePackStatus, 200, `Expected 200 on same-pack AI role update, got ${probe.samePackStatus}`);
+        assert.equal(probe.samePackBody?.workspace?.target_role, "AI Agent 架构师");
+        assert.equal(probe.overviewStatus, 200);
+        assert.equal(probe.overviewBody?.ui_capabilities?.repo_scan, true);
+        assert.equal(probe.overviewBody?.ui_capabilities?.code_ide, true);
+        assert.equal(probe.overviewBody?.ui_capabilities?.case_exhibit, false);
+        assert.equal(probe.overviewBody?.ui_capabilities?.pptx_redaction, false);
+        assert.equal(probe.sourcePolicyStatus, 200, "AI user must retain /api/v1/devices/source-policy access");
+
+        await telemetry.assertClean("J1.6 AI pack binding & reverse capability check", {
+          allowHttp: [
+            (e) => e.status === 409 && (e.url.includes("/api/v1/settings/workspace") || e.url.includes("/api/v1/onboarding/state")),
+            (e) => e.status === 422 && e.url.includes("/api/v1/settings/workspace"),
+          ],
+          allowConsolePatterns: [/409|422|Failed to load resource/i],
+        });
+      },
+      { page, screenshotDir },
+    );
 
     return { journey: "01-auth-and-role-isolation", ok: true, flows };
   } finally {

@@ -21,6 +21,9 @@ STUB_API_KEY = "sk-e2e-local-stub-key-0123456789abcdef"
 STREAM_MARKER_1 = "FULLSTACK_SSE_CHUNK_1"
 STREAM_MARKER_2 = "FULLSTACK_SSE_CHUNK_2"
 STREAM_MARKER_FINAL = "FULLSTACK_SSE_FINAL"
+CONSULTING_MARKER_1 = "CONSULTING_MECE_CHUNK_1"
+CONSULTING_MARKER_2 = "CONSULTING_SIZING_CHUNK_2"
+CONSULTING_MARKER_FINAL = "CONSULTING_SYNTHESIS_FINAL"
 HITL_NOTE_TITLE = "E2E HITL 审批沉淀笔记"
 HITL_TASK_TITLE = "E2E HITL 驳回验证任务"
 
@@ -54,9 +57,96 @@ def _q(fmt: str, title: str, ref: str, pts: list[dict[str, Any]], **extra: Any) 
     return base
 
 
-def _build_live_exam_payload(user_text: str) -> dict[str, Any]:
-    mix: dict[str, int] = {"single_choice": 1, "open": 1, "code": 1}
-    if m := re.search(r"\{[^{}]*\"(?:single_choice|open|code|multi_choice|fill_blank|spot_bug)\"[^{}]*\}", user_text):
+def _is_consulting_context(system_text: str, user_text: str) -> bool:
+    combined = f"{system_text}\n{user_text}"
+    return any(
+        kw in combined
+        for kw in (
+            "管理咨询",
+            "management_consulting",
+            "management-consulting",
+            "MECE",
+            "Market Sizing",
+            "PEI",
+            "/case",
+            "/pei",
+            "case_proposal",
+            "战略与商业分析",
+        )
+    )
+
+
+def _consulting_templates() -> dict[str, dict[str, Any]]:
+    return {
+        "single_choice": _q(
+            "single_choice",
+            "当一家全国连锁茶饮品牌近两季度同店净利率下滑 4 个百分点时，遵循 MECE 原则的首轮利润树拆解应优先划分为哪两大分支？",
+            "盈利能力案例遵循 利润 = 收入 - 成本，先互斥穷举定位收入端与成本端贡献再下钻客群与品类。",
+            [{"title": "MECE 利润公式顶层拆解", "detail": "收入（客流×转化×客单价）与成本（固定+变动）互斥穷举。", "keywords": ["MECE", "收入", "成本"]}],
+            options=[
+                "收入端（客流量×转化率×客单价）与成本端（固定租金人力 + 变动原料包材佣金）",
+                "仅考察门店装修风格与社交媒体曝光量",
+                "直接假设必须全国涨价 10% 并测算宣传预算",
+                "先对比竞品上市时间再决定是否裁员",
+            ],
+            answer_index=0,
+        ),
+        "multi_choice": _q(
+            "multi_choice",
+            "在开展一线城市现磨咖啡年市场规模（Market Sizing）估算时，以下哪些做法符合咨询量化规范？（多选）",
+            "需要明确目标客群口径、区隔工作日与周末频次、并用供给侧门店数做交叉验算。",
+            [{"title": "假设口径分层与交叉验算", "detail": "自顶向下人口漏斗结合供给侧门店产能校验量级。", "keywords": ["口径分层", "频次", "交叉验算"]}],
+            options=[
+                "按通勤白领、高校学生与非目标客群做互斥分层假设渗透率与年饮用杯数",
+                "在得出需求侧估算后，用单店日均出杯量 × 城市门店数做供给侧交叉校验",
+                "跳过单位换算，直接拍脑袋给出最终亿元数字",
+                "对最敏感的渗透率与均价假设做 ±15% 敏感性区间说明",
+            ],
+            answer_indices=[0, 1, 3],
+        ),
+        "fill_blank": _q(
+            "fill_blank",
+            "商业尽调中衡量订阅制客户存量扩张健康度的净收入留存率简称 {{blank_0}}，当其持续低于 100% 时说明存量客群正在净流失。",
+            "净收入留存率（NRR, Net Revenue Retention）衡量存量客户增购抵消流失后的净留存水平。",
+            [{"title": "NRR 指标定义", "detail": "准确识别净收入留存率（NRR）。", "keywords": ["NRR", "净收入留存率"]}],
+            difficulty=2,
+            blanks=[{"label": "留存指标简称", "accepted_keywords": ["NRR", "Net Revenue Retention", "净收入留存率"], "semantic_hint": "净收入留存率简称"}],
+        ),
+        "open": _q(
+            "open",
+            "某高端消费品客户在华东区电商渠道收入增长 18%，但整体毛利率下滑 3.5pct，请按金字塔原则给出你的诊断假设与验证清单。",
+            "先给核心假设（高折扣大促稀释均价或高毛利品类占比下降），再拆解品类组合、渠道佣金与退货率三项数据验证，最后提出分层控折方案。",
+            [
+                {"title": "结论先行与核心假设", "detail": "先给出明确主假设，而非罗列无优先级的清单。", "keywords": ["结论先行", "假设", "毛利率"]},
+                {"title": "品类渠道拆解与数据验证", "detail": "区分品类结构偏移、折扣率与平台扣点变动。", "keywords": ["品类结构", "折扣", "佣金"]},
+            ],
+        ),
+        "case_proposal": _q(
+            "case_proposal",
+            "某连锁精品超市华东区 40 家门店近两季度单店净利下滑 22%，请结合给定经营数据完成 MECE 根因拆解与 90 天止血方案。",
+            "1) 问题界定：外卖补贴拉高履约费率且生鲜损耗率上升；2) MECE 拆解：区分堂食/外卖客单、毛利结构与履约成本；3) 90 天落地：设满减门槛、优化生鲜日清预测，目标净利恢复 >=15%。",
+            [
+                {"title": "MECE 利润树与异常拐点定位", "detail": "互斥拆解收入（堂食/外卖）与成本（生鲜损耗/外卖扣点与履约）。", "keywords": ["MECE", "外卖", "生鲜损耗"]},
+                {"title": "90 天分阶段止血方案与验收指标", "detail": "提出可量化落地的定价/履约/库存措施及北极星验收口径。", "keywords": ["90 天", "满减", "净利率"]},
+            ],
+            difficulty=4,
+            code_snippet="经营背景数据：近两季度总营收持平（-1%），但外卖占比由 28% 升至 44%；外卖单均履约与平台佣金占客单价 21%，生鲜品控损耗率由 4.2% 升至 7.6%。",
+            advice="按「问题界定与假设 → MECE 定量拆解 → 90 天分阶段落地与风险兜底」结构作答。",
+        ),
+    }
+
+
+def _build_live_exam_payload(user_text: str, system_text: str = "") -> dict[str, Any]:
+    consulting = _is_consulting_context(system_text, user_text)
+    mix: dict[str, int] = (
+        {"single_choice": 1, "open": 1, "case_proposal": 1}
+        if consulting
+        else {"single_choice": 1, "open": 1, "code": 1}
+    )
+    if m := re.search(
+        r'\{[^{}]*"(?:single_choice|open|code|multi_choice|fill_blank|spot_bug|case_proposal)"[^{}]*\}',
+        user_text,
+    ):
         try:
             parsed = json.loads(m.group(0))
             if isinstance(parsed, dict):
@@ -66,7 +156,7 @@ def _build_live_exam_payload(user_text: str) -> dict[str, Any]:
         except ValueError:
             pass
 
-    templates: dict[str, dict[str, Any]] = {
+    templates: dict[str, dict[str, Any]] = _consulting_templates() if consulting else {
         "single_choice": _q(
             "single_choice",
             "在 Hybrid RAG 检索中，使用 RRF（k=60）融合 BM25 与向量检索的主要目的是什么？",
@@ -138,7 +228,9 @@ def _build_live_exam_payload(user_text: str) -> dict[str, Any]:
             code_language="python",
             starter_code="def rrf_merge(bm25_ids: list[str], dense_ids: list[str], k: int = 60) -> list[str]:\n    scores: dict[str, float] = {}\n    return []\n",
         ),
+        "case_proposal": _consulting_templates()["case_proposal"],
     }
+    include_focus_domain = "onboarding_starter_pack" in user_text or "STARTER PACK EXTENSION" in system_text
     questions: list[dict[str, Any]] = []
     for fmt, qty in mix.items():
         tpl = templates.get(fmt, templates["open"])
@@ -146,6 +238,8 @@ def _build_live_exam_payload(user_text: str) -> dict[str, Any]:
             item = dict(tpl)
             if idx > 0:
                 item["title"] = f"{tpl['title']}（变体 {idx + 1}）"
+            if include_focus_domain:
+                item["focus_domain"] = "MECE 商业案例拆解" if consulting else "RAG 检索架构"
             questions.append(item)
     return {"questions": questions}
 
@@ -262,7 +356,7 @@ def build_stub_llm_app() -> FastAPI:
             titles, max_pts = _extract_rubric_titles(last_user)
             structured_obj = {"points": max_pts, "reasoning": "候选人作答紧扣题干机制，覆盖全部评分要点。", "hit": titles, "missing": []}
         elif "multi-format exam paper" in system_text or '"question_mix"' in last_user:
-            structured_obj = _build_live_exam_payload(last_user)
+            structured_obj = _build_live_exam_payload(last_user, system_text)
         elif "3-question mastery gate" in system_text or "required_dimensions" in last_user:
             structured_obj = {
                 "raw_score": 88, "weak_tags": [],
@@ -326,6 +420,19 @@ def build_stub_llm_app() -> FastAPI:
                     f"已为你生成练习任务提案「{HITL_TASK_TITLE}」（状态：待审批）。",
                     "\n\n你可以在下方审批卡片中选择批准或驳回，未确认前不会写入任务列表。",
                 ]
+            elif _is_consulting_context(system_text, last_user):
+                if "/pei" in last_user.lower() or "pei" in last_user.lower() or "领导力" in last_user:
+                    chunks = [
+                        f"### PEI 领导力深度追问（{CONSULTING_MARKER_1}）\n\n请你用 60 秒先交代当时最棘手的业务阻力，以及**你个人**而非团队拍板的关键决定。",
+                        f"\n\n定量核查（{CONSULTING_MARKER_2}）：请明确指出在推动跨部门对齐前后，核心经营指标（如毛利率或周转天数）变化了多少？",
+                        f"\n\n追问收口（{CONSULTING_MARKER_FINAL}）：如果当时对方拒绝配合，你的备选沟通路径与风险兜底是什么？",
+                    ]
+                else:
+                    chunks = [
+                        f"### MECE 商业案例拆解与假设树（{CONSULTING_MARKER_1}）\n\n先做口径澄清：盈利下滑需互斥拆解为**收入端（客流 × 转化 × 客单价）**与**成本端（固定租金人力 + 变动原料佣金）**。",
+                        f"\n\n定量估算校验（{CONSULTING_MARKER_2}）：建议用单店日均订单与毛利率变动交叉核对，优先锁定贡献超过 60% 跌幅的主因分支。",
+                        f"\n\n金字塔收口建议（{CONSULTING_MARKER_FINAL}）：请先给出你的首轮主假设，再列出最想先向客户调取的 2 项财务数据。",
+                    ]
             else:
                 chunks = [
                     f"### Hybrid RAG 检索与精排实战拆解\n\n第一阶段（{STREAM_MARKER_1}）：BM25 词法召回与稠密向量召回并行获取 Top-K 候选片段。",

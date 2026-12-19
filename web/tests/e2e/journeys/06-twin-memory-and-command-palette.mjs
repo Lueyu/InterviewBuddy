@@ -124,9 +124,8 @@ export async function runJourney06({ browser, env, screenshotDir }) {
           await page.waitForURL(expectedUrlRe, { timeout: 10_000 });
         };
 
-        // Note: CommandPalette lacks a direct `/library` hub quick command (logged in E2E_BUGS_FOUND.md),
-        // so jump to Library via live bank-question title search, then Settings & Chat via quick commands.
-        await jumpViaPalette("RRF 融合常数", /\/library/);
+        // Direct /library hub quick command added in Wave 5B, plus Settings & Chat quick commands.
+        await jumpViaPalette("资料库与题库", /\/library/);
         await jumpViaPalette("本地设备", /\/settings/);
         await jumpViaPalette("新建对话", /\/chat/);
         await telemetry.assertClean("J6 twin memory CRUD & CommandPalette");

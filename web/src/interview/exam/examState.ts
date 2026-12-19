@@ -59,7 +59,7 @@ export function formatLabel(
     case "code":
       return copy("代码设计", "Code");
     case "case_proposal":
-      return copy("案例推演 / 方案", "Case & Proposal");
+      return copy("商业案例推演", "Case Proposal");
     default:
       return copy("自由问答", "Open response");
   }

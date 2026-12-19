@@ -1940,7 +1940,13 @@
   }
 
   .interview-app .ib-v32-rail-craft-foot .ib-v32-rail-watermark {
-    max-height: clamp(0px, 30dvh - 222px, 36px);
+    max-height: clamp(18px, 30dvh - 210px, 36px);
+  }
+
+  @media (max-height: 760px) {
+    .interview-app .ib-v32-rail-craft-foot .ib-v32-rail-watermark {
+      display: none;
+    }
   }
 
   /* The desktop hero, paper and shortcuts share one centered grid (122:296).

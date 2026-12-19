@@ -32,6 +32,9 @@ for _p in (str(SERVER_ROOT), str(SCRIPTS_DIR)):
         sys.path.insert(0, _p)
 
 from e2e_llm_stub import (  # noqa: E402
+    CONSULTING_MARKER_1,
+    CONSULTING_MARKER_2,
+    CONSULTING_MARKER_FINAL,
     HITL_NOTE_TITLE,
     HITL_TASK_TITLE,
     STREAM_MARKER_1,
@@ -45,6 +48,7 @@ from e2e_llm_stub import (  # noqa: E402
 
 STD_USER = ("e2e_standard", "StandardPass123!", "E2E 普通学员")
 DEV_USER = ("e2e_owner", "OwnerPass123!", "E2E 开发者管理员")
+MC_USER = ("e2e_consulting", "ConsultingPass123!", "E2E 管理咨询学员")
 _ALLOWED_SCHEMES = frozenset({"postgresql", "postgresql+asyncpg"})
 _ALLOWED_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
 
@@ -94,13 +98,13 @@ def _configure_env(db_url: str, static_dir: Path, llm_port: int) -> None:
     })
 
 
-def _done_onboarding() -> dict[str, Any]:
+def _done_onboarding(focus_domains: list[str] | None = None) -> dict[str, Any]:
     ts = "2026-01-01T00:00:00Z"
     return {
         "onboarding": {
-            "version": 2, "wizard_completed_at": ts, "wizard_skipped_at": None,
+            "version": 3, "wizard_completed_at": ts, "wizard_skipped_at": None, "pack_locked_at": ts,
             "tour_completed_at": ts, "tour_skipped_at": None, "checklist_dismissed": True,
-            "focus_domains": ["rag", "agent"], "force_wizard": False,
+            "focus_domains": focus_domains or ["rag", "agent"], "force_wizard": False,
         }
     }
 
@@ -192,6 +196,68 @@ async def _bootstrap_and_seed(db_url: str, llm_port: int) -> dict[str, Any]:
         await s.flush()
         sws.owner_account_id = std_a.id
         await save_llm_registry(reg, workspace_id=sws.id, session=s)
+
+        mc_ws = m.Workspace(
+            slug="u-e2e-consulting", name="E2E 管理咨询工作区", target_role="管理咨询顾问",
+            target_level="senior_3_5", industry_key="management_consulting", pack_id="management-consulting",
+            is_demo=False, preferences=_done_onboarding(["MECE 商业案例拆解", "市场规模测算 (Sizing)"]),
+        )
+        s.add(mc_ws)
+        await s.flush()
+        mc_u = m.User(email="e2e-consulting@accounts.local.invalid", display_name=MC_USER[2])
+        s.add(mc_u)
+        await s.flush()
+        s.add(m.WorkspaceMember(workspace_id=mc_ws.id, user_id=mc_u.id, role="owner"))
+        mc_a = m.AuthAccount(
+            username=MC_USER[0], display_name=MC_USER[2], user_id=mc_u.id, workspace_id=mc_ws.id,
+            is_owner=False, account_tier="standard",
+            password_hash=await hash_password(MC_USER[1]),
+            recovery_hash=recovery_code_digest(generate_recovery_code()),
+        )
+        s.add(mc_a)
+        await s.flush()
+        mc_ws.owner_account_id = mc_a.id
+        await save_llm_registry(reg, workspace_id=mc_ws.id, session=s)
+
+        q_mc = m.Question(
+            short_code="E2E-MC-CASE-01", workspace_id=mc_ws.id,
+            title="某现制茶饮华东区单店净利下滑 22%，请给出 MECE 盈利树拆解与止血措施。",
+            qtype="case_proposal", topic="profitability", difficulty=3,
+            rubric={"max_points": 5.0, "points": [{"title": "MECE 盈利树拆解", "detail": "收入与成本互斥穷举"}, {"title": "90 天落地止血", "detail": "含可量化验收指标"}]},
+            answer_html="<p>先拆收入（杯量×实收单价）与成本（原料/佣金/租金），再定位外卖补贴漏损。</p>",
+            source_type="USER_PRIVATE", tags=["case_proposal", "profitability"],
+        )
+        s.add(q_mc)
+        await s.flush()
+        mc_wexam = m.Exam(
+            workspace_id=mc_ws.id, title="E2E 咨询历史错题复盘", kind=m.Exam.KIND_BANK, status=m.Exam.STATUS_COMPLETED,
+            duration_minutes=20, score=50.0, total_points=5.0, gained_points=2.5,
+            started_at=now - timedelta(hours=2), submitted_at=now - timedelta(hours=1, minutes=40), completed_at=now - timedelta(hours=1, minutes=39),
+        )
+        s.add(mc_wexam)
+        await s.flush()
+        mc_eq = m.ExamQuestion(exam_id=mc_wexam.id, question_id=q_mc.id, order_no=1, frozen_snapshot={"title": q_mc.title, "qtype": "case_proposal"})
+        s.add(mc_eq)
+        await s.flush()
+        s.add(m.ExamAnswer(exam_question_id=mc_eq.id, text_answer="需要压缩成本并优化定价。", points=2.5, max_points=5.0, verdict="PARTIAL", feedback={"reasoning": "缺少 MECE 收入成本拆分与量化口径。"}))
+        mc_psrc = m.PodcastSource(
+            workspace_id=mc_ws.id, question_id=q_mc.id, question_code=q_mc.short_code,
+            title="通勤速听 · 零售盈利下滑 MECE 拆解精讲", topic="profitability", source_type="USER_PRIVATE",
+            answer="按客流、转化、客单价与固定变动成本拆解单店盈利下滑。", version="v1", series=False, language="zh",
+        )
+        s.add(mc_psrc)
+        await s.flush()
+        s.add(m.PodcastEpisode(
+            source_id=mc_psrc.id, workspace_id=mc_ws.id, part=1, title="EP01 · 零售盈利下滑 MECE 拆解精讲",
+            status="ready", script="大家好，今天用三分钟讲透连锁零售单店盈利下滑的 MECE 拆解路径。",
+            duration_seconds=180.0, position_seconds=20.0, familiarity="unmarked", generated_at=now - timedelta(hours=1),
+        ))
+        s.add(m.MemoryItem(
+            workspace_id=mc_ws.id, mtype="CareerGoal",
+            content="目标岗位：MBB 管理咨询顾问（聚焦 MECE 盈利拆解与 PEI 领导力）",
+            tier="core", source="USER", status="ACTIVE",
+        ))
+        seeded["consultingWrongExamId"] = mc_wexam.id
 
         rag_sid = await s.scalar(select(m.Skill.id).where(m.Skill.key == "rag"))
         agent_sid = await s.scalar(select(m.Skill.id).where(m.Skill.key == "agent"))
@@ -414,6 +480,7 @@ async def _serve(args: argparse.Namespace) -> None:
         "llmUrl": f"http://127.0.0.1:{llm_port}/v1",
         "accounts": {
             "standard": {"username": STD_USER[0], "password": STD_USER[1], "displayName": STD_USER[2]},
+            "consulting": {"username": MC_USER[0], "password": MC_USER[1], "displayName": MC_USER[2]},
             "developer": {
                 "username": DEV_USER[0], "password": DEV_USER[1],
                 "displayName": DEV_USER[2], "developerToken": seeded.pop("developerToken"),
@@ -421,6 +488,9 @@ async def _serve(args: argparse.Namespace) -> None:
         },
         "markers": {
             "chunk1": STREAM_MARKER_1, "chunk2": STREAM_MARKER_2, "final": STREAM_MARKER_FINAL,
+            "consultingChunk1": CONSULTING_MARKER_1,
+            "consultingChunk2": CONSULTING_MARKER_2,
+            "consultingFinal": CONSULTING_MARKER_FINAL,
             "hitlNoteTitle": HITL_NOTE_TITLE, "hitlTaskTitle": HITL_TASK_TITLE,
         },
         "seeded": seeded,
