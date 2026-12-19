@@ -16,7 +16,7 @@ import threading
 import time
 from pathlib import Path
 
-from app.platform.documents.policy import MAX_PROTOCOL_BYTES, ErrorKind, ParseResult, ParserPolicy
+from app.platform.documents.policy import ErrorKind, ParseResult, ParserPolicy
 
 MAX_CHILDREN = 3
 _SLOTS = threading.BoundedSemaphore(MAX_CHILDREN)

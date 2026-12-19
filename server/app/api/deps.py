@@ -2,7 +2,7 @@
 from datetime import datetime, timezone
 
 from fastapi import Depends, Header, HTTPException, Request
-from sqlalchemy import and_, or_, select
+from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 

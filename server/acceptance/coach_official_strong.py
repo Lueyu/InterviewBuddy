@@ -1,14 +1,20 @@
 """A fresh real official run via installed API and production worker; all writes are scoped to the acceptance fixture."""
-import asyncio,json,re,sys,time
+import asyncio
+import json
+import re
+import sys
+import time
 from pathlib import Path
 from sqlalchemy import select,func
 import httpx
 from app.config import get_settings
 from app.db import SessionLocal,engine
-from app.models import Workspace,ScoringRun,ScoringStep,Evidence,CompetencySnapshot
+from app.models import Workspace,ScoringRun,ScoringStep,CompetencySnapshot
 
 async def main(out):
-    out=Path(out); fixture=json.loads((out/'evidence.json').read_text(encoding='utf8')); slug=fixture['workspace'];assert slug.startswith('accept-coach-');path=out/'official-strong.json';record=json.loads(path.read_text(encoding='utf8')) if path.exists() else dict(workspace=slug); save=lambda:path.write_text(json.dumps(record,ensure_ascii=False,indent=2,default=str),encoding='utf8')
+    out=Path(out); fixture=json.loads((out/'evidence.json').read_text(encoding='utf8')); slug=fixture['workspace'];assert slug.startswith('accept-coach-');path=out/'official-strong.json';record=json.loads(path.read_text(encoding='utf8')) if path.exists() else dict(workspace=slug)
+    def save():
+        path.write_text(json.dumps(record,ensure_ascii=False,indent=2,default=str),encoding='utf8')
     async with httpx.AsyncClient(base_url='http://127.0.0.1:8002/api/v1',headers={'X-Workspace':slug,'X-Api-Token':get_settings().api_token},timeout=45,trust_env=False) as client:
         async def req(method, endpoint, body=None):
             res=await client.request(method,endpoint,json=body);res.raise_for_status();return res.json()

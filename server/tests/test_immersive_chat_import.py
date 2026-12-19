@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import base64
-import json
 from uuid import uuid4
 
 import httpx
@@ -14,7 +13,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker
 from test_llm_stream_transport import CONFIG, DONE, Body, frame, install
 
 from app.ai.harness.context.token_counter import DEFAULT_TOKEN_COUNTER, IMAGE_PART_FIXED_TOKENS
-from app.ai.harness.tools import AgentToolContext, get_agent_tool_registry
+from app.ai.harness.tools import get_agent_tool_registry
 from app.ai.llm.adapter.types import model_supports_vision, normalize_messages
 from app.api.v1 import study_chat as chat_api
 from app.domains.study import chat as chat_worker
@@ -24,7 +23,7 @@ from app.domains.study.import_staging import (
     parse_and_stage_chat_materials,
     update_import_staging,
 )
-from app.models import Question, Skill, StudyMessage, StudySession
+from app.models import Question, Skill, StudySession
 
 
 def _sse_body(reply_text: str) -> Body:
@@ -120,7 +119,6 @@ async def test_immersive_chat_import_staging_guided_progression_and_selective_co
     assert "get_session_import_checklist" not in reg
     assert "advance_import_question" not in reg
     assert {"query_resources", "propose_resource_change"} <= set(reg.keys())
-    ctx = AgentToolContext(workspace_id=test_workspace.id, session_id=sid, message_id=1)
 
     initial_checklist = await hydrate_import_staging(db_session, test_workspace.id, study_row)
     assert initial_checklist is not None

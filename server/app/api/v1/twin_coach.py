@@ -101,7 +101,7 @@ async def post_jd_battleground(
             check_secrets(raw_jd)
         except (AuthoredSecretRejectedError, ValueError) as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
-        first_line = next((ln.strip("- *•#\t ") for ln in raw_jd.splitlines() if ln.strip()), "")
+        first_line = next((ln.strip("-*•#\t ") for ln in raw_jd.splitlines() if ln.strip()), "")
         derived_title = (body.title or first_line or "目标岗位 JD").strip()[:200]
         jd_row = JdSource(
             workspace_id=ws.id,

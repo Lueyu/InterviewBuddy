@@ -6,7 +6,6 @@ import json
 from pathlib import Path
 import re
 
-import pytest
 
 SERVER_ROOT = Path(__file__).resolve().parents[1]
 CASES_PATH = SERVER_ROOT / "acceptance" / "generality" / "cases_v1.jsonl"

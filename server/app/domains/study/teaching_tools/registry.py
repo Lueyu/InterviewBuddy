@@ -2,18 +2,14 @@
 from __future__ import annotations
 
 import json
-import math
-import re
-from typing import Any, Literal
+from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
+from pydantic import BaseModel, ValidationError
 
 from app.platform.i18n.core import Locale
 from app.domains.study.source_verification import is_verified_code_source
 
 from app.domains.study.teaching_tools.schemas_a import (
-    MAX_VISUAL_BLOCKS,
-    TOOL_SCHEMAS_VERSION,
     AnalogyCardArgs,
     DiagramArgs,
     InteractiveLabArgs,

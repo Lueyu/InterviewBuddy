@@ -3,25 +3,20 @@ from __future__ import annotations
 
 from sqlalchemy import func
 from app.domains.learning.feedback.activity import BAD_SOURCE, _origin
-from collections.abc import Mapping
 from copy import deepcopy
 from datetime import datetime, timezone
 import importlib.util
-from uuid import uuid4
 
 from fastapi import HTTPException
 from sqlalchemy import select
 
-from app.ai.eval.rubric_contract import validate_rubric
 from app.ai.telemetry.tracing import emit_event
 from app.domains.learning.feedback.activity import (
-    POLICY_VERSION,
-    VERIFICATION,
     _lock_workspace,
     _task,
     assert_goal_sources,
 )
-from app.models import Event, Exam, ExamAnswer, ExamQuestion, Question, ScoringRun, ScoringStep
+from app.models import Exam, ExamAnswer, ExamQuestion, Question, ScoringRun, ScoringStep
 from app.models.learning_feedback import LearningActivity, LearningGoal, LearningSubmission
 from app.platform.i18n.core import message as localized_message
 from app.domains.assessment.versions import digest

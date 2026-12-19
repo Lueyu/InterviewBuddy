@@ -249,13 +249,18 @@ async def propose_settings_patch_tool(
         proposal_args: dict[str, Any] = {"path": spec.path, "value": coerced_val, "reason": args.reason}
         extra_meta: dict[str, Any] = {"setting_path": spec.path, "domain": domain}
         relax_binding: dict[str, Any] | None = None
-        if spec.path == "session.write_mode" and is_write_mode_relaxation(before_val, coerced_val):
+        effective_prior = (
+            strictest_write_mode(effective_write_mode, before_val)
+            if spec.path == "session.write_mode"
+            else before_val
+        )
+        if spec.path == "session.write_mode" and is_write_mode_relaxation(effective_prior, coerced_val):
             relax_binding = build_mode_relax_binding(
                 workspace_id=ctx.workspace_id,
                 session_id=ctx.session_id,
                 actor_account_id=ctx.account_id,
                 actor_is_owner=bool(ctx.is_owner),
-                prior_mode=str(before_val),
+                prior_mode=str(effective_prior),
                 target_mode=str(coerced_val),
                 resource_version=live_version,
             )
@@ -287,7 +292,7 @@ async def propose_settings_patch_tool(
             required_role=spec.required_role,
             extra_meta=extra_meta,
         )
-        if relax_binding is not None:
+        if relax_binding is not None and res_prop.get("current_status") == "PENDING_APPROVAL":
             res_prop["prior_mode"] = relax_binding["prior_mode"]
             res_prop["resource_version"] = relax_binding["resource_version"]
             res_prop["expires_at"] = relax_binding["expires_at"]
@@ -301,6 +306,16 @@ async def propose_settings_patch_tool(
 
     assert spec.setter is not None
     setter_res = await spec.setter(session, ctx, coerced_val)
+    if isinstance(setter_res, dict) and (
+        setter_res.get("ok") is False
+        or str(setter_res.get("status") or "").strip().lower() in ("error", "failed")
+    ):
+        return {
+            **dict(setter_res),
+            "ok": False,
+            "status": "error",
+            "path": spec.path,
+        }
     actual_before = setter_res.get("before", before_val) if isinstance(setter_res, dict) else before_val
     actual_after = (
         setter_res.get("after", setter_res.get("value", coerced_val))

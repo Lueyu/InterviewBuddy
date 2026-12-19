@@ -800,7 +800,7 @@ async def test_chat_e2e_extract_confirm_conflict_supersede_and_withdraw(monkeypa
         assert f'"memory_id": {mem2["id"]}' not in last_user_msg_5
         assert f'"memory_id": {mem1["id"]}' not in last_user_msg_5
 
-        reply6 = await _run_turn("c5-t6", "讲讲令牌桶限流。")
+        await _run_turn("c5-t6", "讲讲令牌桶限流。")
         assert "上海 AI Agent" not in json.dumps(chat_payloads[-1], ensure_ascii=False)
         assert "北京 Java" not in json.dumps(chat_payloads[-1], ensure_ascii=False)
 

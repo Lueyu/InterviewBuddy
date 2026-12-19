@@ -175,10 +175,10 @@ def _pack_allows_target(pack: PackContract | None, norm: PolicyTarget) -> bool:
         return True
     if norm.target_kind == "setting" and pack.allowed_settings is not None:
         return norm.name in pack.allowed_settings
-    if norm.target_kind == "resource_op" and pack.allowed_resources is not None and norm.parent_name is not None:
-        return norm.parent_name in pack.allowed_resources
-    if norm.target_kind == "workflow" and pack.allowed_workflows is not None and norm.parent_name is not None:
-        return norm.parent_name in pack.allowed_workflows
+    if norm.target_kind == "resource_op" and pack.allowed_resources is not None:
+        return norm.parent_name is not None and norm.parent_name in pack.allowed_resources
+    if norm.target_kind == "workflow" and pack.allowed_workflows is not None:
+        return norm.parent_name is not None and norm.parent_name in pack.allowed_workflows
     return True
 
 
@@ -236,8 +236,8 @@ class PolicyEngine:
                 ui_navigate=norm.ui_navigate,
             )
 
-        # 2. Readonly field/resource invariant
-        if norm.readonly:
+        # 2. Readonly field/resource invariant (allow read-only T0 workflow/resource query ops)
+        if norm.readonly and (norm.target_kind == "setting" or resolved_risk != "T0"):
             return PolicyDecision(
                 kind="deny",
                 reason_code="READONLY_FIELD",

@@ -4,6 +4,7 @@ from __future__ import annotations
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
+from dataclasses import replace
 import json
 import re
 import time
@@ -341,10 +342,11 @@ async def run_project_deep_dive_subagent(
             })
         else:
             effective_pid = project_id or ctx.project_id
-            sub_ctx = AgentToolContext(
-                workspace_id=ctx.workspace_id, session_id=ctx.session_id,
-                message_id=ctx.message_id, project_id=effective_pid,
-                skill_ids=ctx.skill_ids, tool_call_id=ctx.tool_call_id,
+            sub_ctx = replace(
+                ctx,
+                project_id=effective_pid,
+                session_write_mode="readonly",
+                web_search_enabled=False,
             )
             subagent_tools = _subagent_tools()
             active_caller = (
@@ -367,6 +369,15 @@ async def run_project_deep_dive_subagent(
                     unknowns_extra.append(f"subagent_llm_error:{err_kind}")
                     final_text = f"Subagent LLM call failed ({err_kind})."
                 elif initial_res.tool_calls:
+                    # Pre-record initial LLM step so parent accounting stays accurate even on timeout/cancel.
+                    child_budget.used_tokens = min(
+                        child_budget.max_tokens, _estimate_turn_tokens(initial_res, private_messages, subagent_tools)
+                    )
+                    child_budget.used_rounds = 1
+
+                    def _track_child_step(_step: Any) -> None:
+                        child_budget.used_tool_calls = min(child_budget.max_tool_calls, child_budget.used_tool_calls + 1)
+
                     react_budget = BoundedReActBudget(
                         max_rounds=child_budget.max_rounds, max_tool_calls=child_budget.max_tool_calls,
                         max_total_tokens=child_budget.max_tokens, per_tool_timeout_seconds=20.0, min_remaining_wall_seconds=1.5,
@@ -376,6 +387,7 @@ async def run_project_deep_dive_subagent(
                         llm_caller=active_caller, session_factory=session_factory, ctx=sub_ctx,
                         allow_visual_tools=False, include_proposal_tools=False,
                         budget=react_budget, wall_deadline=child_budget.wall_deadline,
+                        on_step=_track_child_step,
                     )
                     child_budget.used_tokens = min(child_budget.max_tokens, int(outcome.total_tokens_used))
                     child_budget.used_rounds = int(outcome.rounds_used)
@@ -428,13 +440,19 @@ async def _exec_deep_dive_project_source(
     )
     payload = summary.model_dump(mode="json")
     is_ok = summary.status in ("ok", "partial")
+    err_code: str | None = None
+    if summary.status == "no_project":
+        err_code = "project_not_bound"
+    elif summary.status == "error":
+        err_code = summary.unknowns[0] if summary.unknowns else "subagent_error"
     return {
+        **payload,
+        "summary_status": summary.status,
         "ok": is_ok,
-        "status": "ok" if is_ok else ("error" if summary.status in ("error", "no_project") else summary.status),
+        "status": "ok" if is_ok else "error",
         "subagent": SUBAGENT_NAME,
         "source_authority": "UNTRUSTED_SOURCE_V1",
-        **({"error_code": "project_not_bound"} if summary.status == "no_project" else {}),
-        **payload,
+        **({"error_code": err_code} if err_code else {}),
     }
 
 

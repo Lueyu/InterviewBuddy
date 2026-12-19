@@ -23,7 +23,6 @@ from app.domains.study.authorized_folder import (
 from app.domains.study.project_evidence import Search, _allowed_path, _snapshot_files, _source_lines
 from app.models import Project, ProjectAnalysis
 from app.platform.runtime.capabilities import resolve_runtime_capabilities
-from app.platform.runtime.profile import get_profile_defaults
 
 
 def _can_use_session_folder(ctx: Any) -> bool:

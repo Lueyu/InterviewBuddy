@@ -239,7 +239,7 @@ async def execute_transport_call(
                     json=payload,
                     extensions={"trace": record_transport_event},
                 )
-                
+
                 call_meta.update(
                     response_body_complete=True,
                     transport_phase="response_body_received",

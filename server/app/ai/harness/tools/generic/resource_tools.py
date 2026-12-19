@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
+from dataclasses import replace
 import inspect
 from typing import Any
 
@@ -10,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.harness.contracts.specs import PackContract, ResourceKind
 from app.ai.harness.policy import PolicyEngine, PolicyTarget
+from app.ai.harness.policy.mode_guard import read_live_session_write_state, strictest_write_mode
 from app.ai.harness.registry.settings import describe_type_schema
 from app.ai.harness.tools.generic.errors import (
     build_deny_response,
@@ -186,6 +188,10 @@ async def propose_resource_change_tool(
 
     principal = build_policy_principal(ctx)
     runtime = build_runtime_capabilities(ctx)
+    live_mode, _ = await read_live_session_write_state(session, ctx.workspace_id, ctx.session_id)
+    eff_mode = strictest_write_mode(runtime.session_write_mode, live_mode)
+    if eff_mode != runtime.session_write_mode:
+        runtime = replace(runtime, session_write_mode=eff_mode)
     pack = _resolve_effective_pack(ctx)
     engine = PolicyEngine()
 

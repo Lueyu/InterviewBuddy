@@ -22,7 +22,7 @@ from app.platform.security.chat_secret_guard import scrub_chat_secrets
 
 
 def _ws_id(ctx: Any) -> int:
-    return int(getattr(ctx, "workspace_id"))
+    return int(ctx.workspace_id)
 
 
 def _scrub(val: str | None) -> str:

@@ -849,8 +849,10 @@ async def test_ib27_mcp_default_context_fails_closed_no_typeerror_and_scopes_nar
     # Legacy propose-only token (without mcp:read) narrows to empty scope -> denied on list_resources
     ctx_propose_only = AgentToolContext(workspace_id=ws1.id, channel="mcp", mcp_scopes=frozenset({"mcp:propose"}))
     harness_narrow = create_harness_mcp_server(context=ctx_propose_only, session=db_session)
+    from mcp.shared.exceptions import McpError
+
     async with create_connected_server_and_client_session(harness_narrow) as c_narrow:
-        with pytest.raises(Exception):  # noqa: B017
+        with pytest.raises(McpError):
             await c_narrow.list_resources()
 
     # Evidence server denies cross-workspace project_id

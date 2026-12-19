@@ -106,7 +106,7 @@ def block_outbound_network():
     async def guarded_async_create(self, protocol_factory, host=None, port=None, *args, **kwargs):
         if host is not None and not _is_loopback_host(host):
             raise RuntimeError(f"Outbound async network blocked during offline evaluation: {(host, port)!r}")
-        return await orig_async_create(self, protocol_factory, host=host, port=port, *args, **kwargs)
+        return await orig_async_create(self, protocol_factory, host, port, *args, **kwargs)
 
     async def guarded_base_sock_connect(self, sock, address):
         if not _is_loopback_address(address):

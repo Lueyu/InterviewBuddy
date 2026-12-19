@@ -1,8 +1,9 @@
 """Canonical in-app route manifest shared by `ui_navigate` and frontend parity tests (IB-31 / B-01)."""
 from __future__ import annotations
 
+import posixpath
 import re
-from urllib.parse import parse_qsl, urlencode, urlsplit
+from urllib.parse import parse_qsl, unquote, urlencode, urlsplit
 
 ALLOWED_ROUTE_PREFIXES: tuple[str, ...] = (
     "/chat",
@@ -48,11 +49,28 @@ _UNSAFE_CHARS_RE = re.compile(r"[\s\x00-\x1f\\]")
 _BOOL_FLAG_VALUES = frozenset({"1", "0", "true", "false"})
 
 
+def _normalized_route_path(target: str) -> str:
+    """Return lowercased, percent-decoded, normalized POSIX path for security/allowlist checks."""
+    raw_path = unquote(urlsplit(target).path or "/")
+    norm = posixpath.normpath(raw_path).lower()
+    if not norm.startswith("/"):
+        norm = f"/{norm}"
+    return norm.rstrip("/") or "/"
+
+
 def has_safe_internal_route_syntax(target: str) -> bool:
-    """Reject empty, external, protocol-relative, traversal, or control-character targets."""
+    """Reject empty, external, protocol-relative, traversal, encoded/double-slash, or control-char targets."""
     if not target or not target.startswith("/") or target.startswith("//"):
         return False
     if ".." in target or _UNSAFE_CHARS_RE.search(target):
+        return False
+    parsed = urlsplit(target)
+    if parsed.scheme or parsed.netloc:
+        return False
+    raw_path = parsed.path or ""
+    if "//" in raw_path or "%" in raw_path:
+        return False
+    if any(seg in (".", "..") for seg in raw_path.split("/")):
         return False
     low = target.lower()
     if low.startswith(("/http:", "/https:", "/javascript:", "/data:")):
@@ -88,7 +106,7 @@ def normalize_legacy_route(target: str) -> str:
 
 def is_allowed_route_prefix(target: str) -> bool:
     """Return True if the path portion matches the canonical route allowlist."""
-    path_only = urlsplit(target).path
+    path_only = _normalized_route_path(target)
     if path_only == "/":
         return True
     return any(
@@ -100,7 +118,7 @@ def is_allowed_route_prefix(target: str) -> bool:
 def validate_settings_query(target: str) -> tuple[bool, str | None]:
     """Validate `/settings` query parameters against canonical tab/focus/flag allowlists."""
     parsed = urlsplit(target)
-    path_only = parsed.path.rstrip("/") or "/"
+    path_only = _normalized_route_path(target)
     if path_only != "/settings" or not parsed.query:
         return True, None
 
@@ -134,11 +152,11 @@ def validate_settings_query(target: str) -> tuple[bool, str | None]:
 def is_guarded_route(target: str) -> bool:
     """Return True if `target` points to an owner/developer-only diagnostic or admin route."""
     parsed = urlsplit(target)
-    path_only = parsed.path.rstrip("/") or "/"
+    path_only = _normalized_route_path(target)
     if any(path_only == pfx or path_only.startswith(f"{pfx}/") for pfx in _GUARDED_PREFIXES):
         return True
     if path_only == "/settings":
         for key, raw_val in parse_qsl(parsed.query, keep_blank_values=True):
-            if key == "tab" and raw_val.strip().lower() == "diagnostics":
+            if key.strip().lower() == "tab" and raw_val.strip().lower() == "diagnostics":
                 return True
     return False

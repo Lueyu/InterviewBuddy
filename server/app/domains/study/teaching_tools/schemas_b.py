@@ -2,14 +2,10 @@
 from __future__ import annotations
 
 from app.domains.study.teaching_tools.schemas_a import _reject_bool_int
-import json
-import math
-import re
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
+from pydantic import Field, field_validator, model_validator
 
-from app.platform.i18n.core import Locale
 
 from app.domains.study.teaching_tools.schemas_a import (
     PaletteTone,

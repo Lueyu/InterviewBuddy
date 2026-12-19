@@ -5,9 +5,8 @@ import json
 from types import SimpleNamespace
 from uuid import uuid4
 
-import httpx
 import pytest
-from fastapi import FastAPI, UploadFile
+from fastapi import UploadFile
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import async_sessionmaker
 from test_question_generation import item as item  # noqa: F401
@@ -16,7 +15,6 @@ from test_untrusted_import import ATTACK
 
 from app.api.v1 import bank
 from app.api.v1 import question_generation as generation_api
-from app.db import get_session
 from app.models import ImportSession, Question, QuestionGeneration, Skill, Trace
 from app.domains.bank import answer_gen
 from app.domains.bank import rewrite as interview_rewrite

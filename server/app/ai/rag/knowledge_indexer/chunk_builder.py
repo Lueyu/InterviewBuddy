@@ -1,11 +1,9 @@
 """版面感知 Small-to-Big 父子切块构建器（标题栈面包屑、表格完整性保留、代码块切分与重叠滑窗）。"""
 from __future__ import annotations
 
-from collections import Counter
 from dataclasses import dataclass
 import hashlib
 import re
-from typing import Any
 
 from app.ai.rag.knowledge_indexer.tokenizer import (
     _HEADING_RE,
@@ -448,7 +446,7 @@ def build_small_to_big_chunks(
         prose_acc: list[str] = []
         prose_loc = loc_label
 
-        def _flush_prose_acc() -> None:
+        def _flush_prose_acc(cur_loc: str, bodies: list[tuple[str, str]] = raw_child_bodies) -> None:
             nonlocal prose_acc
             if not prose_acc:
                 return
@@ -456,25 +454,25 @@ def build_small_to_big_chunks(
             for piece in _split_prose_with_overlap(
                 joined_prose, target_tokens=c_budget, overlap_tokens=c_overlap
             ):
-                raw_child_bodies.append((prose_loc, piece))
+                bodies.append((cur_loc, piece))
             prose_acc = []
 
         for blk in grp:
             b_loc = blk.locator_label or loc_label
             if blk.kind == "table":
-                _flush_prose_acc()
+                _flush_prose_acc(prose_loc)
                 tbl_budget = max(c_budget + 60, count_tokens(blk.table_header) + 80)
                 for tbl_child in _split_oversized_table(blk.table_header, blk.table_rows or [], tbl_budget):
                     raw_child_bodies.append((b_loc, tbl_child))
             elif blk.kind == "code":
-                _flush_prose_acc()
+                _flush_prose_acc(prose_loc)
                 for code_child in _split_code_block(blk.text, c_budget + 80):
                     raw_child_bodies.append((b_loc, code_child))
             else:
                 prose_loc = b_loc
                 prose_acc.append(blk.text)
 
-        _flush_prose_acc()
+        _flush_prose_acc(prose_loc)
 
         for c_loc, raw_body in raw_child_bodies:
             c_idx = len(children)

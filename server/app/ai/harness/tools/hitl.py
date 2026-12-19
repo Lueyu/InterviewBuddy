@@ -35,7 +35,7 @@ _STATUS_FAILED = "FAILED"
 
 def _is_commit_failure(res: Any) -> bool:
     st = str(res.get("status") or "").strip().lower() if isinstance(res, Mapping) else ""
-    return isinstance(res, Mapping) and (st == "error" or (res.get("ok") is False and st not in _NON_ERR_FALSE_OK))
+    return isinstance(res, Mapping) and (st in ("error", "failed", "evaluation_failed") or (res.get("ok") is False and st not in _NON_ERR_FALSE_OK))
 
 
 def register_hitl_committer(tool_name: str, committer: HitlCommitter) -> None:
@@ -211,34 +211,31 @@ async def _commit_generic_invocation(
             raise HTTPException(status_code=422, detail=f"Invalid setting value for {path}: {exc}") from exc
         decision = engine.decide(principal, runtime, pack, spec, payload={"value": coerced})
         _enforce_approval_decision(decision, confirm_text, summary)
+        if spec.setter is None:
+            raise HTTPException(status_code=403, detail={"code": "READONLY_FIELD", "message": f"Setting {path} is read-only."})
         before_val = await spec.getter(session, tool_ctx) if spec.getter else None
-        res = await spec.setter(session, tool_ctx, coerced)
+        try:
+            res = await spec.setter(session, tool_ctx, coerced)
+        except PermissionError as exc:
+            raise HTTPException(status_code=403, detail=str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        if _is_commit_failure(res):
+            return dict(res) if isinstance(res, Mapping) else {"ok": False, "status": "error"}
         if isinstance(res, Mapping) and "before" in res:
             before_val = res["before"]
         after_val = res.get("after", res.get("value", coerced)) if isinstance(res, Mapping) else coerced
         effects = _collect_effects(res, spec.client_effect)
         audit = await write_config_audit_log(
-            session,
-            ctx=tool_ctx,
-            domain=spec.scope or "settings",
-            action=f"setting.set:{spec.path}",
-            summary=str(
-                res.get("summary") if isinstance(res, Mapping) and res.get("summary") else f"{spec.path} -> {summarize_value(after_val)}"
-            ),
-            risk_tier=decision.risk_tier,
-            target_ref=spec.path,
+            session, ctx=tool_ctx, domain=spec.scope or "settings", action=f"setting.set:{spec.path}",
+            summary=str(res.get("summary") if isinstance(res, Mapping) and res.get("summary") else f"{spec.path} -> {summarize_value(after_val)}"),
+            risk_tier=decision.risk_tier, target_ref=spec.path,
             before={"_undo_kind": "setting", "_setting_path": spec.path, "path": spec.path, "value": before_val},
-            after={"path": spec.path, "value": after_val},
-            setting_result=res,
-            undo_supported=True,
+            after={"path": spec.path, "value": after_val}, setting_result=res, undo_supported=True,
         )
         return {
-            "ok": True,
-            "audit_id": audit.id,
-            "undo_supported": True,
-            "setting_path": spec.path,
-            "before_summary": summarize_value(before_val),
-            "after_summary": summarize_value(after_val),
+            "ok": True, "audit_id": audit.id, "undo_supported": True, "setting_path": spec.path,
+            "before_summary": summarize_value(before_val), "after_summary": summarize_value(after_val),
             "client_effects": effects,
         }
 
@@ -468,10 +465,12 @@ async def approve_tool_invocation(
         if inv.tool_name in _GENERIC_PROPOSAL_TOOLS:
             committed_result = await _commit_generic_invocation(session, inv, principal=principal, runtime=runtime, pack=pack, confirm_text=confirm_text)
         else:
-            if is_demo:
+            if principal.is_demo:
                 raise HTTPException(status_code=403, detail={"code": "DEMO_READ_ONLY", "message": "Demo mode is read-only."})
             if runtime.session_write_mode == "readonly":
                 raise HTTPException(status_code=403, detail={"code": "SESSION_READONLY", "message": "Session is read-only."})
+            if inv.tool_name == "sandbox_run" and pack is not None and not pack.allows_capability("sandbox"):
+                raise HTTPException(status_code=403, detail={"code": "PACK_FORBIDDEN", "message": "当前行业能力包未启用沙箱执行。"})
             if summary.get("required_role") == "owner" and not effective_owner:
                 raise HTTPException(status_code=403, detail="该配置变更仅限系统管理员（Owner）批准执行。")
             confirm_phrase = str(summary.get("confirm_phrase") or "").strip()

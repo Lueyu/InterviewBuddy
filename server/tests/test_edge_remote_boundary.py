@@ -1,6 +1,4 @@
 """Remote host maintenance is denied on both sides, independent of policy or force."""
-from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 from app.domains.devices.ws_hub import EdgeWsHub

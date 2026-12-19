@@ -1,7 +1,6 @@
 """Wave 4/6 C2 + D6 + C9 tests: De-regexified Pinned Facts, Epoch Rolling Summary, B8 Isolation & D6 Shrink Retry."""
 from __future__ import annotations
 
-from dataclasses import replace
 import json
 from uuid import uuid4
 
@@ -17,7 +16,6 @@ from app.api.v1 import study_chat as chat_api
 from app.config import get_settings
 from app.models import StudyMessage, StudySession
 from app.domains.study import chat as chat_worker
-from app.ai.harness import tools as agent_tools
 from app.ai.llm import adapter as llm_service
 from app.ai.llm import billing
 from app.ai.llm import structured_output

@@ -277,7 +277,7 @@ async def persist_policy_proposal(
                 "risk_tier": decision.risk_tier,
                 "reason_code": decision.reason_code,
                 "approval_channel": "web",
-                "can_approve": decision.can_approve,
+                "can_approve": bool(decision.can_approve and block.get("status") == "PENDING_APPROVAL"),
                 "card_kind": "confirm_phrase" if decision.kind == "confirm_phrase" else "diff_approve",
             }
         )

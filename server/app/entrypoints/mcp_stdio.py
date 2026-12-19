@@ -19,7 +19,6 @@ from app.ai.harness.mcp import (
 )
 from app.ai.harness.registry import ensure_plugins_bootstrapped
 from app.ai.harness.tools.registry import AgentToolContext
-from app.domains.study.mcp_coach import ensure_mcp_coach_registered
 from app.entrypoints.runtime_assembly import assemble_mcp_runtime, register_runtime_hooks
 from app.models import Device, Workspace
 from app.platform.runtime.spend_fuse import get_spend_fuse_status

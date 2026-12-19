@@ -252,6 +252,16 @@ async def test_workspace_llm(
             stream_error=(result.meta or {}).get("stream_error"),
         )
         err_obj = build_error_object(err_code, lang=lang, context=err_ctx, retry_after=err_retry, request_id=req_id)
+        if scope.is_owner:
+            from app.ai.llm.adapter import record_llm_connectivity_result
+
+            await record_llm_connectivity_result(
+                cfgv,
+                ok=False,
+                latency_ms=latency_ms,
+                error_code=err_code,
+                session=session if isinstance(session, AsyncSession) else None,
+            )
         return {
             "ok": False,
             "saved": False,
@@ -281,6 +291,16 @@ async def test_workspace_llm(
             session.add(AppSetting(key=key, value=sealed))
         await session.commit()
         saved = True
+
+    if scope.is_owner:
+        from app.ai.llm.adapter import record_llm_connectivity_result
+
+        await record_llm_connectivity_result(
+            cfgv,
+            ok=True,
+            latency_ms=latency_ms,
+            session=session if isinstance(session, AsyncSession) else None,
+        )
 
     return {
         "ok": True,

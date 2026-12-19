@@ -1,5 +1,7 @@
 """Read only the synthetic workspace's persisted outcome. No credentials/raw provider payloads."""
-import asyncio,json,sys
+import asyncio
+import json
+import sys
 from pathlib import Path
 from sqlalchemy import select
 from app.db import SessionLocal,engine

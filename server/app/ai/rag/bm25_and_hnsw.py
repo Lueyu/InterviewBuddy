@@ -19,7 +19,7 @@ from app.ai.rag.chunking import (
 )
 from app.ai.rag.knowledge_indexer import scope_key_for_workspace
 from app.ai.rag.providers import cosine_similarity
-from app.models import KnowledgeDocument, SearchChunk, SearchTermDf, SearchWorkspaceStats
+from app.models import SearchChunk, SearchTermDf, SearchWorkspaceStats
 
 def compute_okapi_bm25_idf(total_chunks: int, doc_freq: int) -> float:
     """Robertson-Walker non-negative Okapi BM25 IDF."""

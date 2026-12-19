@@ -2,14 +2,12 @@
 import asyncio
 import json
 from copy import deepcopy
-from types import SimpleNamespace
 
 import pytest
 from app.ai.llm.adapter import AgentAdapter as ServerAgentAdapter
 from app.ai.llm.adapter import LLMCallResult
 from app.config import get_settings
 from app.domains.project.sources import _ensure_codekit
-from app.entrypoints.workers import project_worker as worker
 from test_project_jobs import setup_run
 
 _ensure_codekit()

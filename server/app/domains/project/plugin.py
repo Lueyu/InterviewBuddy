@@ -65,7 +65,7 @@ class DeepDiveStartArgs(BaseModel):
 
 
 def _ws_id(ctx: Any) -> int:
-    return int(getattr(ctx, "workspace_id"))
+    return int(ctx.workspace_id)
 
 
 def _serialize_project(p: Project) -> dict[str, Any]:

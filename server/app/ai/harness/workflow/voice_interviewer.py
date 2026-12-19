@@ -98,6 +98,8 @@ async def _suggest(
             timeout=15.0, max_tokens=512, inject_schema_hint=True,
         )
     except BudgetPolicyError as exc:
+        if getattr(exc, "code", "") == "RECOVERY_QUARANTINED":
+            raise
         return None, "quota" if exc.status_code == 429 else "upstream", (getattr(exc, "usage", None) or {}).get("total_tokens")
     except OutboundPolicyError:
         return None, "denied", None

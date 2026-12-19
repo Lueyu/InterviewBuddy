@@ -15,7 +15,6 @@ from app.models import (
     AppSetting,
     CompetencySnapshot,
     ConfigAuditLog,
-    Event,
     Evidence,
     Exam,
     ExamAnswer,

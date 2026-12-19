@@ -1,8 +1,8 @@
 """离线神经 ONNX 原型回退评分与多工作流冲突检测（B10，基于本地 BGE ONNX 向量）。"""
 from __future__ import annotations
 
-import asyncio
 from collections.abc import Sequence
+import math
 import re
 import threading
 
@@ -179,11 +179,43 @@ _PROTO_VEC_LOCK = threading.Lock()
 _PROTO_VEC_CACHE: dict[str, list[tuple[tuple[str, str, str | None], list[list[float]]]]] = {}
 
 
+def clear_prototype_vector_cache() -> None:
+    """Clear cached semantic prototype vectors (e.g. after embedding provider config changes)."""
+    with _PROTO_VEC_LOCK:
+        _PROTO_VEC_CACHE.clear()
+
+
+def _provider_cache_key(provider: EmbeddingProvider) -> str:
+    return (
+        f"{type(provider).__name__}:"
+        f"{getattr(provider, 'base_url', '')}:"
+        f"{getattr(provider, 'model_id', 'unknown')}:"
+        f"{getattr(provider, 'dim', 'unknown')}"
+    )
+
+
+def _slice_prototype_vectors(
+    all_vecs: Sequence[Sequence[float]],
+    counts: Sequence[tuple[tuple[str, str, str | None], int]],
+    expected_total: int,
+) -> list[tuple[tuple[str, str, str | None], list[list[float]]]]:
+    if len(all_vecs) != expected_total:
+        raise ValueError(
+            f"Embedding provider returned {len(all_vecs)} vectors for {expected_total} prototype phrases"
+        )
+    out: list[tuple[tuple[str, str, str | None], list[list[float]]]] = []
+    cursor = 0
+    for key, count in counts:
+        out.append((key, [list(v) for v in all_vecs[cursor : cursor + count]]))
+        cursor += count
+    return out
+
+
 def _prototype_vectors(
     embedder: EmbeddingProvider | None = None,
 ) -> list[tuple[tuple[str, str, str | None], list[list[float]]]]:
     provider = embedder or get_embedding_provider()
-    cache_key = f"{type(provider).__name__}:{getattr(provider, 'model_id', 'unknown')}"
+    cache_key = _provider_cache_key(provider)
     with _PROTO_VEC_LOCK:
         cached = _PROTO_VEC_CACHE.get(cache_key)
         if cached is not None:
@@ -196,11 +228,7 @@ def _prototype_vectors(
         flat_phrases.extend(phrases)
 
     all_vecs = provider.embed_documents_sync(flat_phrases)
-    out: list[tuple[tuple[str, str, str | None], list[list[float]]]] = []
-    cursor = 0
-    for key, count in counts:
-        out.append((key, all_vecs[cursor : cursor + count]))
-        cursor += count
+    out = _slice_prototype_vectors(all_vecs, counts, len(flat_phrases))
 
     with _PROTO_VEC_LOCK:
         _PROTO_VEC_CACHE[cache_key] = out
@@ -214,7 +242,8 @@ def _score_with_query_vec(
 ) -> list[tuple[tuple[str, str, str | None], float]]:
     scores: dict[tuple[str, str, str | None], float] = {}
     for key, p_vecs in proto_vecs:
-        best_cos = max(cosine_similarity(q_vec, pv) for pv in p_vecs)
+        finite_sims = [s for pv in p_vecs if math.isfinite(s := cosine_similarity(q_vec, pv))]
+        best_cos = max(finite_sims, default=0.0)
         # Calibrate bge-small-zh-v1.5 cosine [0.53, 0.83] -> [0.0, 0.88] so genuine
         # paraphrases cross CLARIFICATION_CONFIDENCE_FLOOR (0.55) while domain Q&A stays below.
         calibrated = min(0.88, max(0.0, (best_cos - 0.53) / 0.30))
@@ -237,7 +266,7 @@ def _score_semantic_prototypes(question: str) -> list[tuple[tuple[str, str, str 
 async def _prototype_vectors_async(
     embedder: EmbeddingProvider,
 ) -> list[tuple[tuple[str, str, str | None], list[list[float]]]]:
-    cache_key = f"{type(embedder).__name__}:{getattr(embedder, 'model_id', 'unknown')}"
+    cache_key = _provider_cache_key(embedder)
     with _PROTO_VEC_LOCK:
         cached = _PROTO_VEC_CACHE.get(cache_key)
         if cached is not None:
@@ -250,11 +279,7 @@ async def _prototype_vectors_async(
         flat_phrases.extend(phrases)
 
     all_vecs = await embedder.embed_documents(flat_phrases)
-    out: list[tuple[tuple[str, str, str | None], list[list[float]]]] = []
-    cursor = 0
-    for key, count in counts:
-        out.append((key, all_vecs[cursor : cursor + count]))
-        cursor += count
+    out = _slice_prototype_vectors(all_vecs, counts, len(flat_phrases))
 
     with _PROTO_VEC_LOCK:
         _PROTO_VEC_CACHE[cache_key] = out

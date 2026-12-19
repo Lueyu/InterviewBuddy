@@ -2,15 +2,12 @@
 from __future__ import annotations
 
 import json
-from pathlib import Path
-from types import SimpleNamespace
 from uuid import uuid4
 
-import mcp.types as mcp_types
 from mcp.shared.memory import create_connected_server_and_client_session
 import pytest
 
-from app.ai.harness.contracts import OpSpec, PackContract, RuntimeCapabilities
+from app.ai.harness.contracts import OpSpec, RuntimeCapabilities
 from app.ai.harness.mcp import (
     ALL_MCP_SCOPES,
     annotations_for_op,
@@ -22,7 +19,7 @@ from app.ai.harness.tools.registry import AgentToolContext, StrictToolArgs
 from app.ai.harness.tools.toolset import ToolsetComposer
 from app.ai.harness.mcp.gateway import MCP_READ_TOOL_NAMES
 from app.domains.study.mcp_coach import ensure_mcp_coach_registered
-from app.models import MemoryItem, Project, ProjectCard, User, Workspace
+from app.models import MemoryItem, Project, ProjectCard, Workspace
 from app.platform.workspace.authored_store import get_authored_store
 
 

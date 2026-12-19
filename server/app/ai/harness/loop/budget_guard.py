@@ -373,6 +373,7 @@ def check_non_visual_dispatch_gates(
                 "max_tool_calls": budget.max_tool_calls,
                 "recovery_hint": "Tool call budget reached; synthesize final answer from gathered observations now.",
             },
+            on_step=on_step,
         )
         return "budget"
     if tc_name in _READ_ONLY_REPEAT_CAPPED_TOOLS:

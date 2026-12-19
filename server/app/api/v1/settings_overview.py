@@ -35,11 +35,16 @@ from app.models import (
     ImportSession,
     LearningTask,
     MemoryItem,
+    Project,
+    ProjectAnalysis,
+    ProjectCard,
     PublicContentDraft,
     PublicContentSource,
     Question,
     Skill,
     SkillState,
+    StudyMessage,
+    StudySession,
     Trace,
     TraceSpan,
     User,
@@ -168,6 +173,12 @@ async def update_workspace(
 # --------------------------------------------------------------------------
 # 数据导出: 当前工作空间全部业务数据 JSON
 # --------------------------------------------------------------------------
+EXPORT_MAX_STUDY_SESSIONS = 200
+EXPORT_MAX_STUDY_MESSAGES = 2000
+EXPORT_MAX_PROJECTS = 200
+EXPORT_MAX_EVENTS = 1000
+
+
 def _row(obj, fields: list[str]) -> dict:
     out = {}
     for f in fields:
@@ -318,11 +329,124 @@ async def export_workspace(
             for s in ts_rows
         ]
 
+    # 聊天会话与消息(受限导出; 仅导出用户可见内容, 不暴露内部 coach 诊断/trace)
+    ss_rows = list(
+        (
+            await session.execute(
+                select(StudySession)
+                .where(StudySession.workspace_id == wid)
+                .order_by(StudySession.updated_at.desc(), StudySession.id.desc())
+                .limit(EXPORT_MAX_STUDY_SESSIONS + 1)
+            )
+        ).scalars().all()
+    )
+    sessions_truncated = len(ss_rows) > EXPORT_MAX_STUDY_SESSIONS
+    ss_rows = ss_rows[:EXPORT_MAX_STUDY_SESSIONS]
+    ss_ids = [s.id for s in ss_rows]
+    payload["study_sessions"] = [
+        _row(s, ["id", "title", "status", "active_mode", "hidden_at", "created_at", "updated_at"])
+        for s in reversed(ss_rows)
+    ]
+
+    messages_truncated = False
+    if ss_ids:
+        sm_rows = list(
+            (
+                await session.execute(
+                    select(StudyMessage)
+                    .where(StudyMessage.session_id.in_(ss_ids))
+                    .order_by(StudyMessage.id.desc())
+                    .limit(EXPORT_MAX_STUDY_MESSAGES + 1)
+                )
+            ).scalars().all()
+        )
+        messages_truncated = len(sm_rows) > EXPORT_MAX_STUDY_MESSAGES
+        sm_rows = sm_rows[:EXPORT_MAX_STUDY_MESSAGES]
+        payload["study_messages"] = [
+            _row(m, ["id", "session_id", "role", "project_id", "content", "status", "action", "model", "created_at"])
+            for m in reversed(sm_rows)
+        ]
+    else:
+        payload["study_messages"] = []
+
+    # 项目摘要(受限导出; 附带最新脱敏 ProjectCard 或有效分析摘要, 不含源码与内部 trace)
+    proj_rows = list(
+        (
+            await session.execute(
+                select(Project)
+                .where(Project.workspace_id == wid)
+                .order_by(Project.id.asc())
+                .limit(EXPORT_MAX_PROJECTS + 1)
+            )
+        ).scalars().all()
+    )
+    projects_truncated = len(proj_rows) > EXPORT_MAX_PROJECTS
+    proj_rows = proj_rows[:EXPORT_MAX_PROJECTS]
+    proj_ids = [p.id for p in proj_rows]
+    latest_cards: dict[int, ProjectCard] = {}
+    if proj_ids:
+        card_rows = (
+            await session.execute(
+                select(ProjectCard)
+                .where(ProjectCard.workspace_id == wid, ProjectCard.project_id.in_(proj_ids))
+                .order_by(ProjectCard.updated_at.desc(), ProjectCard.id.desc())
+            )
+        ).scalars().all()
+        for card in card_rows:
+            if card.project_id is not None and card.project_id not in latest_cards:
+                latest_cards[card.project_id] = card
+    valid_analysis_ids = [p.latest_valid_analysis_id for p in proj_rows if p.latest_valid_analysis_id]
+    analyses_by_id: dict[int, ProjectAnalysis] = {}
+    if valid_analysis_ids:
+        an_rows = (
+            await session.execute(
+                select(ProjectAnalysis).where(
+                    ProjectAnalysis.workspace_id == wid,
+                    ProjectAnalysis.id.in_(valid_analysis_ids),
+                )
+            )
+        ).scalars().all()
+        analyses_by_id = {a.id: a for a in an_rows}
+    project_exports: list[dict] = []
+    for proj in proj_rows:
+        item = _row(
+            proj,
+            ["id", "name", "repo_url", "owner", "repo", "branch", "status", "last_commit_sha", "last_scanned_at", "archived_at", "created_at"],
+        )
+        card = latest_cards.get(proj.id)
+        analysis = analyses_by_id.get(proj.latest_valid_analysis_id) if proj.latest_valid_analysis_id else None
+        if card is not None:
+            item["summary"] = card.summary or ""
+            item["summary_source"] = "project_card"
+            item["summary_phase"] = card.phase
+            item["answerability_score"] = card.answerability_score
+        elif analysis is not None and isinstance(analysis.report, dict):
+            item["summary"] = str(analysis.report.get("summary") or "")
+            item["summary_source"] = "project_analysis"
+            item["summary_phase"] = analysis.coverage_status
+        else:
+            item["summary"] = ""
+            item["summary_source"] = None
+        project_exports.append(item)
+    payload["projects"] = project_exports
+
     # 事件(append-only, 最近 1000 条)
-    ev_rows = (
-        await session.execute(select(Event).where(Event.workspace_id == wid).order_by(Event.id.desc()).limit(1000))
-    ).scalars().all()
+    ev_rows = list(
+        (
+            await session.execute(
+                select(Event).where(Event.workspace_id == wid).order_by(Event.id.desc()).limit(EXPORT_MAX_EVENTS + 1)
+            )
+        ).scalars().all()
+    )
+    events_truncated = len(ev_rows) > EXPORT_MAX_EVENTS
+    ev_rows = ev_rows[:EXPORT_MAX_EVENTS]
     payload["events"] = [_row(e, ["kind", "payload", "ref_type", "ref_id", "created_at"]) for e in reversed(ev_rows)]
+    payload["export_bounds"] = {
+        "study_sessions": {"limit": EXPORT_MAX_STUDY_SESSIONS, "truncated": sessions_truncated},
+        "study_messages": {"limit": EXPORT_MAX_STUDY_MESSAGES, "truncated": messages_truncated},
+        "projects": {"limit": EXPORT_MAX_PROJECTS, "truncated": projects_truncated},
+        "events": {"limit": EXPORT_MAX_EVENTS, "truncated": events_truncated},
+    }
 
     content = json.dumps(payload, ensure_ascii=False, default=str)
     filename = f"interviewbuddy-export-{ws.slug}-{datetime.now(timezone.utc).strftime('%Y%m%d')}.json"

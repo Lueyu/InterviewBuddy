@@ -1,9 +1,7 @@
 """Exercise the production study reply worker with isolated database rows and synthetic SSE."""
 
 import json
-from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import httpx

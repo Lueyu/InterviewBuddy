@@ -13,7 +13,6 @@ from app.platform.i18n.core import message as localized_message
 from app.models import (
     Exam,
     ExamQuestion,
-    ImportSession,
     LearningGoal,
     LearningTask,
     Question,

@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 from typing import Any, Literal
 
 from app.ai.llm.presets import _VISION_HEURISTICS, model_capabilities_for
-from app.platform.errors import CONTEXT_LENGTH_MARKERS, classify_llm_error
+from app.platform.errors import classify_llm_error
 
 MessageRole = Literal["system", "user", "assistant", "tool"]
 _VALID_ROLES = frozenset({"system", "user", "assistant", "tool"})

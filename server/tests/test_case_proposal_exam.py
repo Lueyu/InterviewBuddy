@@ -16,7 +16,7 @@ from app.main import app
 from app.models import Exam, ExamQuestion, Question, Skill, Workspace
 from app.domains.assessment.versions import question_snapshot
 from app.domains.assessment.exams import CANONICAL_FORMATS, InterviewExamConfig, LiveExamQuestionSchema, LiveRubricPoint, answer_format, validate_and_build_live_question
-from app.ai.llm.prompts import PROMPT_REGISTRY, diff_manifests
+from app.ai.llm.prompts import PROMPT_REGISTRY
 
 
 def _client() -> httpx.AsyncClient:

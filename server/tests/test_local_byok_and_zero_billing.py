@@ -1,14 +1,13 @@
 """Tests for Local-Only BYOK, Zero-Billing enforcement, Legacy Cleanup, Secret Sealing & Edge WSS LLM Streaming."""
 from __future__ import annotations
 
-import asyncio
 import base64
 import json
 from typing import Any
 
 import pytest
 from httpx import ASGITransport, AsyncClient
-from sqlalchemy import delete, select
+from sqlalchemy import delete
 
 from app.ai.llm.adapter import AgentAdapter
 from app.ai.llm.billing import BillingScope, reserve, settle
@@ -19,7 +18,6 @@ from app.models import AppSetting, PrivateModelCall, Workspace
 from app.platform.auth.secret_storage import credential_setting, open_setting, seal_setting
 from app.platform.runtime.local_byok import (
     LOCAL_BYOK_HEADER,
-    bind_local_byok,
     get_request_local_byok,
     parse_local_byok_header,
 )

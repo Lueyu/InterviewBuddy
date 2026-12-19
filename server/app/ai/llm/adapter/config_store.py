@@ -1,7 +1,9 @@
 """全局与多工作空间（BYOK / 共享池）LLM 供应商配置解析器。"""
 from __future__ import annotations
 
-from app.platform.runtime.failure_signals import FailureCode, record_failure
+from collections.abc import Mapping
+from datetime import datetime, timezone
+import hashlib
 import sys
 from typing import Any, Literal
 
@@ -19,10 +21,13 @@ from app.ai.llm.model_registry import (
     save_llm_registry,
     workspace_llm_registry_key,
 )
+from app.ai.llm.presets import normalize_base_url
 from app.platform.auth.secret_storage import SecretStorageError, open_setting
 from app.platform.runtime.edge_llm_bridge import resolve_edge_daemon_llm
+from app.platform.runtime.failure_signals import FailureCode, record_failure
 from app.platform.runtime.local_byok import resolve_local_byok_llm
 from app.platform.runtime.profile import get_profile_defaults
+from app.platform.security.outbound import ModelOutboundPolicy, OutboundPolicyError
 
 def _pkg():
     return sys.modules[__package__]
@@ -246,5 +251,193 @@ async def resolve_model_for_slot(
         override_model_id=override_model_id,
         is_owner=is_owner,
     )
+
+
+# --------------------------------------------------------------------------
+# G8: Passive configuration integrity vs active connectivity verification
+# --------------------------------------------------------------------------
+LLM_CONNECTIVITY_SETTING_KEY = "llm_connectivity_probe"
+DEFAULT_CONNECTIVITY_TTL_SECONDS = 86_400
+_CONNECTIVITY_CACHE: dict[str, dict[str, Any]] = {}
+
+
+def clear_llm_connectivity_cache() -> None:
+    """Clear process-local LLM connectivity verification cache (never stores raw API keys)."""
+    _CONNECTIVITY_CACHE.clear()
+
+
+def llm_config_fingerprint(cfg: Mapping[str, Any] | None) -> str:
+    """Compute a non-secret SHA-256 fingerprint binding provider, URL, model, and API key digest."""
+    if not isinstance(cfg, Mapping):
+        return ""
+    provider = str(cfg.get("provider") or "").strip().lower()
+    base_url = normalize_base_url(str(cfg.get("base_url") or ""))
+    model = str(cfg.get("model") or "").strip()
+    api_key = str(cfg.get("api_key") or "").strip()
+    if not (api_key and model and base_url):
+        return ""
+    key_hash = hashlib.sha256(api_key.encode("utf-8")).hexdigest()[:16]
+    material = f"{provider}|{base_url}|{model}|{key_hash}"
+    return hashlib.sha256(material.encode("utf-8")).hexdigest()
+
+
+def validate_declared_llm_config(cfg: Mapping[str, Any] | None) -> tuple[bool, list[str]]:
+    """Verify declared config completeness locally (key + non-empty model + valid URL). Zero network I/O."""
+    if not isinstance(cfg, Mapping):
+        return False, ["source", "api_key", "model", "base_url"]
+    issues: list[str] = []
+    source = str(cfg.get("source") or "none").strip() or "none"
+    api_key = str(cfg.get("api_key") or "").strip()
+    model = str(cfg.get("model") or "").strip()
+    base_url = str(cfg.get("base_url") or "").strip()
+    if source == "none":
+        issues.append("source")
+    if not api_key:
+        issues.append("api_key")
+    if not model:
+        issues.append("model")
+    if not base_url:
+        issues.append("base_url")
+    else:
+        try:
+            ModelOutboundPolicy.deployment().endpoint(base_url)
+        except OutboundPolicyError:
+            issues.append("invalid_base_url")
+        except Exception:
+            issues.append("invalid_base_url")
+    return len(issues) == 0, issues
+
+
+def _parse_iso_utc(raw: Any) -> datetime | None:
+    if not isinstance(raw, str) or not raw.strip():
+        return None
+    try:
+        dt = datetime.fromisoformat(raw.strip().replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return dt if dt.tzinfo is not None else dt.replace(tzinfo=timezone.utc)
+
+
+async def record_llm_connectivity_result(
+    cfg: Mapping[str, Any] | None,
+    *,
+    ok: bool,
+    latency_ms: int | None = None,
+    error_code: str | None = None,
+    session: AsyncSession | None = None,
+    now: datetime | None = None,
+) -> dict[str, Any] | None:
+    """Record an active `/test` connectivity probe result (never persists raw API keys)."""
+    fp = llm_config_fingerprint(cfg)
+    if not fp:
+        return None
+    ts = now if now is not None else datetime.now(timezone.utc)
+    if ts.tzinfo is None:
+        ts = ts.replace(tzinfo=timezone.utc)
+    record: dict[str, Any] = {
+        "fingerprint": fp,
+        "ok": bool(ok),
+        "verified_at": ts.isoformat(),
+        "latency_ms": int(latency_ms) if isinstance(latency_ms, (int, float)) else None,
+        "error_code": str(error_code) if error_code else None,
+    }
+    _CONNECTIVITY_CACHE[fp] = dict(record)
+    if session is not None:
+        from app.models import AppSetting
+
+        try:
+            async with session.begin_nested():
+                row = (
+                    await session.execute(select(AppSetting).where(AppSetting.key == LLM_CONNECTIVITY_SETTING_KEY))
+                ).scalar_one_or_none()
+                if row is not None:
+                    row.value = dict(record)
+                else:
+                    session.add(AppSetting(key=LLM_CONNECTIVITY_SETTING_KEY, value=dict(record)))
+            await session.commit()
+        except Exception:
+            pass
+    return record
+
+
+async def inspect_llm_health(
+    cfg: Mapping[str, Any] | None,
+    *,
+    session: AsyncSession | None = None,
+    ttl_seconds: int = DEFAULT_CONNECTIVITY_TTL_SECONDS,
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    """Classify LLM health into `unconfigured` | `declared_only` | `connectivity_verified` with zero upstream calls."""
+    declared_ok, issues = validate_declared_llm_config(cfg)
+    source = str((cfg or {}).get("source") or "none").strip() or "none"
+    model = str((cfg or {}).get("model") or "").strip() or None
+    provider = str((cfg or {}).get("provider") or "").strip() or None
+
+    if not declared_ok:
+        return {
+            "configured": False,
+            "status": "unconfigured",
+            "connectivity_verified": False,
+            "verified_at": None,
+            "last_test_ok": None,
+            "last_test_latency_ms": None,
+            "missing_fields": issues,
+            "model": None,
+            "provider": provider,
+            "source": "none",
+        }
+
+    fp = llm_config_fingerprint(cfg)
+    candidates: list[dict[str, Any]] = []
+    cached = _CONNECTIVITY_CACHE.get(fp)
+    if isinstance(cached, dict) and cached.get("fingerprint") == fp:
+        candidates.append(cached)
+    if session is not None:
+        try:
+            async with session.begin_nested():
+                row = await _read_setting_row(session, LLM_CONNECTIVITY_SETTING_KEY)
+            if row is not None and isinstance(row.value, dict) and row.value.get("fingerprint") == fp:
+                candidates.append(dict(row.value))
+        except Exception:
+            pass
+
+    latest: dict[str, Any] | None = None
+    latest_dt: datetime | None = None
+    for cand in candidates:
+        cand_dt = _parse_iso_utc(cand.get("verified_at"))
+        if cand_dt is None:
+            continue
+        if latest_dt is None or cand_dt >= latest_dt:
+            latest_dt = cand_dt
+            latest = cand
+
+    ref_now = now if now is not None else datetime.now(timezone.utc)
+    if ref_now.tzinfo is None:
+        ref_now = ref_now.replace(tzinfo=timezone.utc)
+
+    verified = False
+    verified_at_iso: str | None = None
+    last_test_ok: bool | None = None
+    last_test_latency_ms: int | None = None
+    if latest is not None and latest_dt is not None:
+        age = (ref_now - latest_dt).total_seconds()
+        last_test_ok = bool(latest.get("ok"))
+        last_test_latency_ms = latest.get("latency_ms") if isinstance(latest.get("latency_ms"), int) else None
+        verified_at_iso = latest_dt.isoformat()
+        if last_test_ok and 0 <= age <= max(1, int(ttl_seconds)):
+            verified = True
+
+    return {
+        "configured": True,
+        "status": "connectivity_verified" if verified else "declared_only",
+        "connectivity_verified": verified,
+        "verified_at": verified_at_iso if verified else None,
+        "last_test_ok": last_test_ok,
+        "last_test_latency_ms": last_test_latency_ms,
+        "missing_fields": [],
+        "model": model,
+        "provider": provider,
+        "source": source,
+    }
 
 

@@ -408,24 +408,24 @@
 - **为什么是问题**：已闭环。
 - **目标方案**：保持现状。
 
-### G7. 观测表无限增长无归档分区，数据导出未全表覆盖 `P2` `OPEN`
-- **现状**：`agent_metrics`/`traces`/`events` 无 TTL 清理；`/settings/export` 未包含聊天与项目明细。
-- **代码**：`server/app/api/v1/settings.py:320-436`。
-- **为什么是问题**：典型 SaaS 长期运维债，不影响 AI Agent 核心竞争力评估，放第 5 波冻结池。
-- **目标方案**：冻结池待命，不占冲刺期工时。
+### G7. 观测表无限增长无归档分区，数据导出未全表覆盖 `P2` `DONE`
+- **现状（已闭环，2026-12-19）**：① 新增 `server/app/platform/db/observability_retention.py` 与 CLI 入口 `server/scripts/prune_observability.py`，支持默认 90 天（`OBSERVABILITY_RETENTION_DAYS` / `--days`）、主键分批提交（`1..5000`）、`--dry-run` 预估、幂等重跑，并在删除 `traces` 批次前先分批清理 `trace_spans` 且置空 `decision_records.trace_id`（避免 FK 冲突与全表长锁）；② 扩展 `GET /api/v1/settings/export`（`server/app/api/v1/settings_overview.py`）纳入受限 `study_sessions`（200）、`study_messages`（2000，仅用户可见字段，剥离 `coach` 内部诊断）、`projects`（200，附最新 `ProjectCard` / 有效分析摘要）与 `export_bounds`，保持 `T1-06` 双角色隔离（普通账号不含 `traces`/`trace_spans`/`decisions`）。
+- **代码**：`server/app/platform/db/observability_retention.py`；`server/scripts/prune_observability.py`；`server/app/api/v1/settings_overview.py`；`server/tests/test_p2_g7_g8_g9_hardening.py`。
+- **为什么是问题**：已闭环。
+- **目标方案**：按需在生产计划任务中定期执行 `python server/scripts/prune_observability.py --days 90`。
 
-### G8. 运维页已识别空密钥，仍需区别配置完整性和连通性 `P2` `OPEN`
-- **现状**：健康查询已经校验密钥和 source，旧版仅看字典真值的问题已消除。当前 configured 仍不单独验证非空模型名和真实供应商回执。
-- **代码**：`server/app/api/v1/ops.py`、`server/app/ai/llm/adapter/config_store.py`。
-- **为什么是问题**：密钥存在无法证明端点、模型名或调用权限有效。
-- **目标方案**：区分未配、声明配置和主动测试通过。健康探针不触发付费请求。
+### G8. 运维页已识别空密钥，仍需区别配置完整性和连通性 `P2` `DONE`
+- **现状（已闭环，2026-12-19）**：在 `server/app/ai/llm/adapter/config_store.py` 落地三态健康分类器 `inspect_llm_health` 与零明文指纹缓存/持久化记录 `record_llm_connectivity_result`：明确区分 `unconfigured`（缺密钥/空模型名/非法出站 URL）、`declared_only`（本地零出网静态校验完整但未主动测通）与 `connectivity_verified`（仅当所有者主动调用 `/settings/llm/test` 或 `/settings/workspace-llm/test` 通过并在 TTL 内有效；修改配置指纹即失效，重置即清空）。`/api/v1/ops/health` 被动健康探针零上游付费请求，并保持 `configured`/`model`/`source`/`byok_mode` 向后兼容。
+- **代码**：`server/app/ai/llm/adapter/config_store.py`；`server/app/api/v1/ops.py`；`server/app/api/v1/settings_llm.py`；`server/app/api/v1/settings_workspace_llm.py`；`server/tests/test_p2_g7_g8_g9_hardening.py`。
+- **为什么是问题**：已闭环。
+- **目标方案**：保持被动探针零付费请求与主动测试态区分。
 
 
-### G9. 项目分析API跨查询读取的一致快照尚未验证 `P2` `OPEN`
-- **现状**：静态核对确认`owned_run`先读整项任务，`run_view`再查步骤；READ COMMITTED下存在跨提交读取的机会。该文件在原起点a59a33f、集成基线861b9ca和本轮测试修正8f36619的Git内容相同。尚未实际复现混合HTTP响应，当前是待验证的原有风险，不是本次已修复或已观察到的线上故障。
-- **代码**：`server/app/api/v1/project_autopilot.py:70`、`:94`及其调用路由；`server/app/db.py`未显式指定一致快照隔离。测试中的`Fixture.state`是另一观察器，其快照修正不会改变这里。
-- **为什么是问题**：响应的任务状态、步骤和可操作列表可能来自不同时间点，潜在影响包括进度展示和操作预检查。实际影响与部署隔离级别仍需实测。生产写入的锁、租约、fencing与付费UNKNOWN另有验证，不应由显示读取风险直接推断它们失效。
-- **目标方案**：后续在独立合成数据库中强制真实提交夹在两次HTTP投影读取之间，先复现并核对状态/操作影响，再比较单语句读取或限定只读快照的方案。保持下一次请求能看到新提交，不放宽写入保护，不在本次已批准16项之外修改生产事务。
+### G9. 项目分析API跨查询读取的一致快照尚未验证 `P2` `DONE`
+- **现状（已闭环，2026-12-19）**：已在真实隔离 PG18（`READ COMMITTED`）双连接并发测试中复现旧版两次查询混读（先读 `ProjectAnalysis=RUNNING` 后并发提交完结，再读 `AnalysisStep=SUCCEEDED` 导致 `allowed_actions=['pause','cancel']` + `coverage_status='PARTIAL'` 混合响应），并在 `server/app/api/v1/project_autopilot.py` 新增单语句原子 `LEFT OUTER JOIN` 投影 `owned_run_with_steps` 与 `latest_run_with_steps`，使 `GET /analysis-runs/{run_id}`、`POST /analysis-runs/{run_id}/{action}`、`GET /projects/{project_id}/report` 在单次 PG MVCC 快照内同时读取任务与步骤，10 轮并发提交实测零混读且下一次请求立即可见新提交。
+- **代码**：`server/app/api/v1/project_autopilot.py`；`server/tests/test_p2_g7_g8_g9_hardening.py`。
+- **为什么是问题**：已闭环。
+- **目标方案**：保持单语句原子快照读取与现有写入保护不变。
 
 
 ### G10. Windows STARTTLS测试曾挂起，尚未稳定复现 `P2` `OPEN`
@@ -474,11 +474,11 @@
 - **为什么是问题**：公网多租户部署若缺 CSP 响应头与标准化 DOMPurify 清洗，存在富文本/SVG XSS 与点击劫持敞口。
 - **目标方案**：已完成并合入 `dev`。
 
-### H6. Python 依赖未生成哈希锁文件与自动漏洞扫描 `P2` `OPEN`
-- **现状**：`server/requirements.txt` 使用 `>=` 范围约束，无 `uv.lock` / `requirements.lock`。
-- **代码**：`server/requirements.txt`。
-- **为什么是问题**：工程卫生小项，放第 5 波冻结池（或发版前顺手 `pip-compile` 锁定）。
-- **目标方案**：冻结池待命。
+### H6. Python 依赖未生成哈希锁文件与自动漏洞扫描 `P2` `DONE`
+- **现状（已闭环，2026-12-19）**：① 生成严格 `==` 精确锁定且保留跨平台环境标记的 `server/requirements.lock`（75 项）与 `server/requirements-dev.lock`（+9 项开发依赖），并新增一致性校验与生成工具 `server/scripts/check_dep_lock.py`（已接入 CI `static-gates` 阻断门禁）；② 在 `.github/workflows/ci.yml` 新增非阻断 `dependency-audit` 漏洞扫描作业（`pip-audit -r server/requirements.lock` 输出至 `$GITHUB_STEP_SUMMARY`）。
+- **代码**：`server/requirements.lock`；`server/requirements-dev.lock`；`server/scripts/check_dep_lock.py`；`server/tests/test_h6_dep_lock.py`；`.github/workflows/ci.yml`。
+- **为什么是问题**：已闭环。
+- **目标方案**：更新 `requirements*.txt` 时同步执行 `python server/scripts/check_dep_lock.py --generate`。
 
 ### H7. 公开注册版缺会话滑动轮换与防枚举细节 `P2` `OPEN`
 - **现状**：注册版固定周期 Cookie，缺登录审计细化。

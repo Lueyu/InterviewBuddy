@@ -18,7 +18,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.types import Receive, Scope, Send
 
 from app.ai.harness.mcp import (
-    ALL_MCP_SCOPES,
     MCP_SCOPE_READ,
     McpAuthenticatedPrincipal,
     authenticate_mcp_bearer,

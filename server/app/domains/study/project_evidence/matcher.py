@@ -6,27 +6,19 @@ import sys
 
 import asyncio
 import hashlib
-import json
-import os
-import re
-import stat
-from collections import Counter, deque
-from contextlib import contextmanager
+from collections import Counter
 from dataclasses import dataclass
-from pathlib import Path
 
 from fastapi import HTTPException
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import lazyload
 
 from app.platform.i18n.core import message as localized_message
-from app.config import get_settings
 from app.models.project import Project
 from app.models.project_analysis import ProjectAnalysis
 from app.models.skill import Skill
 from app.domains.project.context import PROFILE_LABELS, project_profile
-from app.domains.project.sources import is_safe_source_path, redact_source
-from app.domains.study.evidence_search import Search, term_hit
+from app.domains.study.evidence_search import Search
 
 from app.domains.study.project_evidence.checkout_reader import (
     _CALL,
@@ -36,7 +28,6 @@ from app.domains.study.project_evidence.checkout_reader import (
     _allowed_path,
     _checkout,
     _gap,
-    _linked,
     _source,
     _source_lines,
 )

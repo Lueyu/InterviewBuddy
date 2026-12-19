@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-from types import SimpleNamespace
 from uuid import uuid4
 
 from fastapi import FastAPI
@@ -23,12 +22,11 @@ from app.ai.harness.mcp import (
     revoke_mcp_token,
 )
 from app.ai.harness.registry import ensure_plugins_bootstrapped
-from app.ai.harness.tools import approve_tool_invocation
 from app.ai.harness.tools.registry import AgentToolContext
 from app.api.v1 import mcp_http
 from app.domains.study.mcp_coach import ensure_mcp_coach_registered
 from app.entrypoints.mcp_stdio import create_stdio_harness_server
-from app.models import AuthAccount, LocalCredential, StudyMessage, StudySession, ToolInvocation, User, Workspace
+from app.models import AuthAccount, StudySession, ToolInvocation, User, Workspace
 from app.platform.auth.local_credentials import authenticate as rest_authenticate
 from credential_fixtures import enroll_token
 

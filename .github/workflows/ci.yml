@@ -201,8 +201,39 @@ jobs:
       - name: Verify release review and CI binding without network
         run: pwsh -NoProfile -NonInteractive -File .github/workflows/tests/test_release_acceptance.ps1
 
+  dependency-audit:
+    name: Security · advisory dependency audit (pip-audit, H6)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install pip-audit
+        run: python -m pip install pip-audit
+      - name: Run advisory vulnerability scan on server/requirements.lock
+        run: |
+          set +e
+          {
+            echo "### Advisory Python Dependency Audit (H6)"
+            echo ""
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          pip-audit -r server/requirements.lock --progress-spinner off
+          audit_code=$?
+
+          {
+            echo "| check | exit |"
+            echo "|---|---|"
+            echo "| pip-audit (server/requirements.lock) | $audit_code |"
+            echo ""
+            echo "Advisory non-blocking vulnerability scan against pinned server/requirements.lock."
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit 0
+
   static-gates:
-    name: Static gates · architecture boundaries & fatal lint (blocking)
+    name: Static gates · architecture boundaries, dep lock & bug-risk lint (blocking)
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -211,12 +242,16 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install static gate tools
-        run: python -m pip install ruff pytest pydantic pydantic-settings
+        run: python -m pip install ruff pytest pydantic pydantic-settings packaging
       - name: Architecture boundary gate (DAG, dynamic/relative imports, <= 550L)
         working-directory: server
         run: pytest --noconftest tests/test_architecture_boundaries.py -q --tb=short
-      - name: Blocking fatal Python lint (syntax, undefined exports/locals across repo)
-        run: ruff check server packages/codekit packages/cli --select E9,F63,F7,F822,F823
+      - name: Python dependency lockfile consistency gate (H6)
+        run: python server/scripts/check_dep_lock.py
+      - name: Blocking fatal & bug-risk Python lint across repo
+        run: ruff check server packages/codekit packages/cli --select E9,F63,F7,F82,B023,B017,B005,B009,F811,B026,F402,E401,W293
+      - name: Blocking dead-code & hygiene Python lint on server
+        run: ruff check server --select F841,B007,E741,E731
       - name: Blocking undefined-name lint on strict hardened scopes (E9,F63,F7,F82)
         run: >-
           ruff check

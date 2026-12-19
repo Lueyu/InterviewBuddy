@@ -41,7 +41,7 @@ class IngestPollArgs(BaseModel):
 
 
 def _ws_id(ctx: Any) -> int:
-    return int(getattr(ctx, "workspace_id"))
+    return int(ctx.workspace_id)
 
 
 def _scrub(text: str | None) -> str:

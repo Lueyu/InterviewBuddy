@@ -155,18 +155,28 @@ async def ops_health(
                 worker = {"last_seen": seen.isoformat(), "age_seconds": age, "alive": age < 120}
     except Exception:
         record_failure(FailureCode.OPS_WORKER)
-    llm = {"configured": False, "model": None, "source": "none", "byok_mode": "local_only"}
+    llm = {
+        "configured": False,
+        "status": "unconfigured",
+        "connectivity_verified": False,
+        "verified_at": None,
+        "last_test_ok": None,
+        "last_test_latency_ms": None,
+        "missing_fields": ["source", "api_key", "model", "base_url"],
+        "model": None,
+        "provider": None,
+        "source": "none",
+        "byok_mode": "local_only",
+    }
     try:
-        from app.ai.llm.adapter import get_llm_config
+        from app.ai.llm.adapter import get_llm_config, inspect_llm_health
         from app.platform.runtime.profile import get_profile_defaults
 
         defaults = get_profile_defaults()
         cfg = await get_llm_config()
-        has_key = bool(cfg and str(cfg.get("api_key") or "").strip() and str(cfg.get("source") or "none") != "none")
+        health_info = await inspect_llm_health(cfg, session=session)
         llm = {
-            "configured": has_key,
-            "model": (cfg or {}).get("model") if has_key else None,
-            "source": str((cfg or {}).get("source") or "none") if has_key else "none",
+            **health_info,
             "byok_mode": "self_hosted_db" if defaults.allows_cloud_byok_persistence else "local_only",
         }
     except Exception:

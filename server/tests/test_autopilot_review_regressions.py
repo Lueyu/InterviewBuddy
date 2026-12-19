@@ -4,7 +4,7 @@ from datetime import timedelta
 
 import pytest
 from fastapi import HTTPException
-from sqlalchemy import func, select
+from sqlalchemy import select
 from test_project_candidates import prepared, proposal
 from test_project_jobs import setup_run
 

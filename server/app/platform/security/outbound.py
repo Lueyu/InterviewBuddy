@@ -231,9 +231,10 @@ class PinnedNetworkBackend(httpcore.AsyncNetworkBackend):
 class PinnedModelTransport(httpx.AsyncHTTPTransport):
     """Reuse HTTPX's stream/error bridge; bind httpcore keepalive pool to vetted IPs."""
 
-    def __init__(self, endpoint: ModelEndpoint, policy: ModelOutboundPolicy):
+    def __init__(self, endpoint: ModelEndpoint, policy: ModelOutboundPolicy, *, allow_query: bool = False):
         self.endpoint = endpoint
         self.policy = policy
+        self.allow_query = bool(allow_query)
         self._dialed_ips: set[str] = set()
         self._pool = httpcore.AsyncConnectionPool(
             ssl_context=_verified_tls(),
@@ -258,8 +259,20 @@ class PinnedModelTransport(httpx.AsyncHTTPTransport):
             self._dialed_ips.clear()
 
     async def handle_async_request(self, request):
+        raw_req_url = str(request.url)
+        if self.allow_query:
+            if (
+                not raw_req_url.isascii()
+                or any(ord(c) <= 32 or ord(c) == 127 for c in raw_req_url)
+                or any(c in raw_req_url for c in ("\\", "#"))
+            ):
+                raise OutboundPolicyError("OUTBOUND_INVALID_URL")
+            parts = urlsplit(raw_req_url)
+            req_origin = parse_endpoint(f"{parts.scheme}://{parts.netloc}").origin
+        else:
+            req_origin = parse_endpoint(raw_req_url).origin
         if (
-            parse_endpoint(str(request.url)).origin != self.endpoint.origin
+            req_origin != self.endpoint.origin
             or "sni_hostname" in request.extensions
             or request.headers.get("host") != httpx.URL(self.endpoint.url).netloc.decode("ascii")
         ):
@@ -299,35 +312,37 @@ class _BorrowedModelTransport(httpx.AsyncBaseTransport):
 
 
 _LOOP_POOLS: weakref.WeakKeyDictionary[
-    asyncio.AbstractEventLoop, dict[tuple[ModelOrigin, frozenset[ModelOrigin]], PinnedModelTransport]
+    asyncio.AbstractEventLoop, dict[tuple[ModelOrigin, frozenset[ModelOrigin], bool], PinnedModelTransport]
 ] = weakref.WeakKeyDictionary()
 
 
-def _acquire_transport(endpoint: ModelEndpoint, policy: ModelOutboundPolicy) -> httpx.AsyncBaseTransport:
+def _acquire_transport(
+    endpoint: ModelEndpoint, policy: ModelOutboundPolicy, *, allow_query: bool = False
+) -> httpx.AsyncBaseTransport:
     # Preserve test monkeypatches (`install_model_transport`) without cross-test pooling.
     if PinnedModelTransport is not _REAL_PINNED_TRANSPORT:
-        return PinnedModelTransport(endpoint, policy)
+        return PinnedModelTransport(endpoint, policy, allow_query=allow_query) if allow_query else PinnedModelTransport(endpoint, policy)
     try:
         loop = asyncio.get_running_loop()
     except RuntimeError:
-        return PinnedModelTransport(endpoint, policy)
+        return PinnedModelTransport(endpoint, policy, allow_query=allow_query)
     table = _LOOP_POOLS.get(loop)
     if table is None:
         table = {}
         _LOOP_POOLS[loop] = table
-    key = (endpoint.origin, policy.local_origins)
+    key = (endpoint.origin, policy.local_origins, bool(allow_query))
     shared = table.get(key)
     if shared is None:
         if len(table) >= _MAX_POOLED_ORIGINS_PER_LOOP:
             evict_key = next((k for k, cand in table.items() if not cand.has_active_streams()), None)
             if evict_key is None:
                 # All pooled origins have active streams; fall back to unpooled single-call transport.
-                return PinnedModelTransport(endpoint, policy)
+                return PinnedModelTransport(endpoint, policy, allow_query=allow_query)
             oldest = table.pop(evict_key)
             task = loop.create_task(oldest.aclose())
             _CLEANUP_TASKS.add(task)
             task.add_done_callback(_CLEANUP_TASKS.discard)
-        shared = PinnedModelTransport(endpoint, policy)
+        shared = PinnedModelTransport(endpoint, policy, allow_query=allow_query)
         table[key] = shared
     return _BorrowedModelTransport(shared)
 
@@ -357,10 +372,10 @@ def pooled_origin_count() -> int:
     return len(table) if table else 0
 
 
-def model_client(value: str, **kwargs) -> httpx.AsyncClient:
+def model_client(value: str, *, allow_query: bool = False, **kwargs) -> httpx.AsyncClient:
     policy = ModelOutboundPolicy.deployment()
     endpoint = policy.endpoint(value)
-    transport = _acquire_transport(endpoint, policy)
+    transport = _acquire_transport(endpoint, policy, allow_query=allow_query)
     return httpx.AsyncClient(transport=transport, trust_env=False, follow_redirects=False, **kwargs)
 
 

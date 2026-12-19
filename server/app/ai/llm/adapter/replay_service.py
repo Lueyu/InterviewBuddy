@@ -23,7 +23,7 @@ from app.ai.telemetry.diagnostics import redact_sensitive_text
 from app.models.trajectory import AgentTrajectory, AgentTrajectoryStep
 
 if TYPE_CHECKING:
-    from app.ai.harness.loop.trajectory import TrajectoryCapture, TrajectoryStepCapture
+    from app.ai.harness.loop.trajectory import TrajectoryStepCapture
 
 
 def _patch_system_prompt(

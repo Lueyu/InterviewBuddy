@@ -11,9 +11,7 @@ Cloud / private GPU server upgrade path (zero code change, env-configured):
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Iterator, Sequence
-from contextlib import contextmanager
-from contextvars import ContextVar
+from collections.abc import Sequence
 import math
 import os
 from pathlib import Path
@@ -21,7 +19,6 @@ import re
 import threading
 from typing import Any, Protocol
 
-import httpx
 
 os.environ.setdefault("HF_HUB_DISABLE_SYMLINKS_WARNING", "1")
 

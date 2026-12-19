@@ -28,7 +28,6 @@ from app.domains.eval.seed import (
     EVAL_FOREIGN_SLUG,
     _assert_eval_workspace_guard,
     ensure_eval_workspace,
-    eval_workspace_slug,
     seed_eval_workspace,
 )
 from app.models import (

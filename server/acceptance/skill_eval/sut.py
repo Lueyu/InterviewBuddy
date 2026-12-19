@@ -8,7 +8,6 @@ from __future__ import annotations
 from collections.abc import Mapping
 import asyncio
 import json
-from pathlib import Path
 import time
 from typing import Any
 
@@ -385,19 +384,6 @@ def build_skill_turn_prompt(
             track_id=str(fixture.get("track_id") or "") or None,
         )
 
-    turn_stub: dict[str, Any] = {
-        "action": action,
-        "question": question,
-        "pack_id": pack_id,
-        "coach": {"active_skills": [effective_skill_id], "active_skill": effective_skill_id},
-        "active_skills": [effective_skill_id],
-        "grill_state": grill_state,
-        "project_id": 1 if has_bound_project else None,
-        "has_bound_project": has_bound_project,
-        "has_unarchived_projects": has_bound_project or bool(fixture.get("existing_projects")),
-        "project_relevant": has_bound_project or (effective_skill_id in ("repo", "review")),
-        "context": {},
-    }
     tool_flags = {
         "include_project_tools": has_bound_project and pack_allows_code,
         "include_visual_tools": True,

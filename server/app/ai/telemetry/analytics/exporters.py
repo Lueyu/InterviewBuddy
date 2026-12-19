@@ -6,7 +6,6 @@ from datetime import datetime, timezone
 import json
 from typing import Any
 
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.telemetry.analytics.aggregations import build_diagnostics_analytics
@@ -14,10 +13,6 @@ from app.ai.telemetry.analytics.attribution import (
     _TEMPLATE_META,
     _VALID_INCLUDE_SLICES,
     _VALID_LAYERS,
-    _attribute_diagnostic,
-    _estimate_tokens,
-    _iso,
-    _window_start,
 )
 from app.ai.telemetry.diagnostics import redact_sensitive_payload, redact_sensitive_text
 from app.models.system_diagnostic import SystemDiagnostic

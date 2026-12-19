@@ -6,16 +6,12 @@ from typing import Any
 
 import pytest
 from fastapi import HTTPException
-from pydantic import BaseModel, ConfigDict, ValidationError
+from pydantic import ValidationError
 
 from app.ai.harness.contracts import (
-    CapabilityPlugin,
-    OpSpec,
     PackContract,
-    ResourceKind,
     RuntimeCapabilities,
 )
-from app.ai.harness.registry import bootstrap as reg_bootstrap, get_harness_registry
 from app.ai.harness.tools import AgentToolContext, approve_tool_invocation
 from app.ai.harness.tools.toolset import EXEC_TOOL_ORDER, MAX_TOOLS_PER_SESSION, ToolsetComposer
 from app.models import StudySession

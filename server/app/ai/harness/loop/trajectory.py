@@ -36,9 +36,9 @@ def serialize_tool_calls(tool_calls: Sequence[Any] | None) -> list[dict[str, Any
     out: list[dict[str, Any]] = []
     for tc in tool_calls:
         if hasattr(tc, "id") and hasattr(tc, "name") and hasattr(tc, "arguments"):
-            tc_id = str(getattr(tc, "id") or "")
-            tc_name = str(getattr(tc, "name") or "")
-            tc_args = str(getattr(tc, "arguments") or "")
+            tc_id = str(tc.id or "")
+            tc_name = str(tc.name or "")
+            tc_args = str(tc.arguments or "")
             tc_type = str(getattr(tc, "type", "function") or "function")
         elif isinstance(tc, Mapping):
             fn = tc.get("function") if isinstance(tc.get("function"), Mapping) else {}

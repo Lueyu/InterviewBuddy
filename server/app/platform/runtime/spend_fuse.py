@@ -6,15 +6,12 @@ from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 import hashlib
 import math
-import os
 from typing import Any
 
-from sqlalchemy import func, select, text
-from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.app_setting import AppSetting
-from app.models.private_model import PrivateModelCall
 from app.platform.runtime.profile import get_profile_defaults
 
 CHINA_TZ = timezone(timedelta(hours=8))
