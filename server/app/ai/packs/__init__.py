@@ -1,6 +1,7 @@
 """Tier-B declarative Domain Pack schema, fail-closed loader, registry, binding lock, and workspace resolver (ai layer)."""
 from app.ai.packs.binding import (
     build_pack_binding_state,
+    fallback_pack_contract,
     pack_allows_capability,
     require_pack_capability,
     require_pack_switch_allowed,
@@ -53,6 +54,7 @@ __all__ = [
     "PackValidationError",
     "VALID_TIER_A_TOOL_NAMES",
     "build_pack_binding_state",
+    "fallback_pack_contract",
     "industry_key_for_pack",
     "load_pack_dir",
     "load_packs_from_dir",

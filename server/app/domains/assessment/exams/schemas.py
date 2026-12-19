@@ -499,3 +499,27 @@ def _coerce_option_index(val: Any, options: list[str] | None) -> int | None:
                 if opt.strip() == s:
                     return idx
     return None
+
+
+CODE_IDE_ONLY_FORMATS: frozenset[str] = frozenset({"code", "spot_bug"})
+
+
+def require_exam_pack_capabilities(
+    ws: Any,
+    *,
+    practical_format: str | None = None,
+    config: InterviewExamConfig | None = None,
+) -> None:
+    """Enforce declarative `code_ide` pack capability on exam requests & live configs."""
+    from app.ai.packs import require_pack_capability
+
+    if practical_format == "code":
+        require_pack_capability(ws, "code_ide")
+    if config is None:
+        return
+    if getattr(config, "practical_format", None) == "code":
+        require_pack_capability(ws, "code_ide")
+    if any(fmt in CODE_IDE_ONLY_FORMATS for fmt in config.normalized_types()):
+        require_pack_capability(ws, "code_ide")
+    if config.question_mix and any(int(config.question_mix.get(fmt) or 0) > 0 for fmt in CODE_IDE_ONLY_FORMATS):
+        require_pack_capability(ws, "code_ide")

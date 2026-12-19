@@ -78,7 +78,7 @@ async def test_direct_creation_endpoints_reject_historical_workspace_before_data
         _sync_workspace_pack_and_industry(pack_id='custom.frozen', industry_key=None)
     assert _sync_workspace_pack_and_industry(pack_id=None, industry_key='finance_consulting') == (
         'management-consulting',
-        'finance_consulting',
+        'management_consulting',
     )
     with pytest.raises(HTTPException) as exc:
         await pair_complete_endpoint(None, CompletePairBody(code='123456', client_type='extension'), None)

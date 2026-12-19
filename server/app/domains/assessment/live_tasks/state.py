@@ -11,7 +11,7 @@ from fastapi import HTTPException
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.ai.packs import require_pack_capability, resolve_pack_id_for_workspace
+from app.ai.packs import resolve_pack_id_for_workspace
 from app.platform.errors import StructuredHttpError
 from app.platform.runtime.product_boundary import require_new_pack
 from app import db as app_db
@@ -24,6 +24,7 @@ from app.domains.assessment.exams import (
     InterviewExamConfig,
     QuestionFormat,
     localized,
+    require_exam_pack_capabilities,
     resolve_live_exam_llm_config,
 )
 
@@ -338,12 +339,7 @@ async def create_live_exam_task(
     lang = request_language()
     english = lang == "en"
     require_new_pack(resolve_pack_id_for_workspace(ws))
-    if (
-        getattr(config, "practical_format", None) == "code"
-        or "code" in config.normalized_types()
-        or (config.question_mix and int(config.question_mix.get("code") or 0) > 0)
-    ):
-        require_pack_capability(ws, "code_ide")
+    require_exam_pack_capabilities(ws, config=config)
 
     if config.source != "ai_live":
         raise HTTPException(422, "Async task endpoint requires interview_agent.source='ai_live'.")

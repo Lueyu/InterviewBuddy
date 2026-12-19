@@ -32,6 +32,7 @@ from app.ai.packs import (
     industry_key_for_pack,
     pack_id_for_industry,
     require_pack_switch_allowed,
+    resolve_pack_default_practical_format,
     resolve_pack_id_for_workspace,
     resolve_workspace_ui_capabilities,
 )
@@ -166,7 +167,7 @@ async def _build_state_payload(
     if not packs_reg.all():
         packs_reg.load_default_packs()
     active_pack_id = resolve_pack_id_for_workspace(ws, registry=packs_reg)
-    industry_meta = get_industry_meta(ws.industry_key or industry_key_for_pack(active_pack_id, registry=packs_reg))
+    industry_meta = get_industry_meta(industry_key_for_pack(active_pack_id, registry=packs_reg))
     industries_list = list(get_industries())
     ui_capabilities = resolve_workspace_ui_capabilities(ws, registry=packs_reg)
     pack_binding = build_pack_binding_state(
@@ -226,8 +227,8 @@ async def _build_state_payload(
             "name": ws.name,
             "pack_id": active_pack_id,
             "industry_key": industry_meta["key"],
-            "default_practical_format": industry_meta["default_practical_format"],
-            "show_repo_connector": industry_meta["show_repo_connector"],
+            "default_practical_format": resolve_pack_default_practical_format(ws, registry=packs_reg),
+            "show_repo_connector": bool(ui_capabilities.get("repo_scan", False)),
             "ui_capabilities": ui_capabilities,
             "pack_binding": pack_binding,
             "target_role": ws.target_role,
@@ -329,24 +330,25 @@ async def patch_onboarding_state(
             if body.pack_id is not None and body.pack_id.strip():
                 clean_pack_id = body.pack_id.strip()
                 require_new_pack(clean_pack_id)
-                synced_industry = (
-                    body.industry_key.strip()
-                    if (body.industry_key and body.industry_key.strip())
-                    else industry_key_for_pack(clean_pack_id, registry=packs_reg)
-                )
-                norm_industry = normalize_industry_key(synced_industry)
-                ind_pack_id = pack_id_for_industry(norm_industry, registry=packs_reg)
-                require_new_pack(ind_pack_id)
+                if body.industry_key and body.industry_key.strip():
+                    norm_industry = normalize_industry_key(body.industry_key.strip())
+                    ind_pack_id = pack_id_for_industry(norm_industry, registry=packs_reg)
+                    if ind_pack_id != clean_pack_id:
+                        raise HTTPException(
+                            status_code=422,
+                            detail={
+                                "code": "PACK_INDUSTRY_MISMATCH",
+                                "pack_id": clean_pack_id,
+                                "industry_key": norm_industry,
+                                "resolved_industry_pack_id": ind_pack_id,
+                                "message": f"pack_id ({clean_pack_id}) 与 industry_key ({norm_industry}) 所属职业方向不一致。",
+                            },
+                        )
+                else:
+                    norm_industry = industry_key_for_pack(clean_pack_id, registry=packs_reg)
                 require_pack_switch_allowed(
                     ws,
                     clean_pack_id,
-                    session_count=session_count,
-                    exam_count=exam_count,
-                    registry=packs_reg,
-                )
-                require_pack_switch_allowed(
-                    ws,
-                    ind_pack_id,
                     session_count=session_count,
                     exam_count=exam_count,
                     registry=packs_reg,
@@ -426,8 +428,6 @@ async def patch_onboarding_state(
         ob["tour_skipped_at"] = None
         ob["force_wizard"] = True
     elif body.action == "replay_tour":
-        if not ob.get("wizard_completed_at") and not ob.get("wizard_skipped_at"):
-            ob["wizard_completed_at"] = now
         ob["tour_completed_at"] = None
         ob["tour_skipped_at"] = None
     elif body.action == "reset_all":

@@ -13,7 +13,8 @@ from typing import TYPE_CHECKING
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.ai.packs import resolve_pack_default_practical_format
+from app.ai.packs import pack_allows_capability, resolve_pack_default_practical_format
+from app.domains.assessment.exams.schemas import CODE_IDE_ONLY_FORMATS, CODE_TAGS, answer_format
 from app.models import Exam, Question, SkillState, Workspace
 from app.domains.learning.evolution import get_active_candidate
 
@@ -59,6 +60,7 @@ async def select_questions_for_exam(
     from app.domains.bank.practice import visible_question_workspace_clause
 
     ws_row = await session.get(Workspace, workspace_id)
+    allow_code_ide = True if ws_row is None else pack_allows_capability(ws_row, "code_ide")
     allowed_qtypes = (
         ("mcq", "open", "case_proposal")
         if ws_row is not None and resolve_pack_default_practical_format(ws_row) == "case_proposal"
@@ -106,6 +108,10 @@ async def select_questions_for_exam(
         scores = matching_questions(pool, skill_key, study_topic)
         pool = sorted((q for q in pool if q.id in scores), key=lambda q: -scores[q.id])
     for q in pool:
+        if not allow_code_ide:
+            norm_tags = {tag.strip().casefold() for tag in (q.tags or []) if isinstance(tag, str)}
+            if q.qtype in CODE_IDE_ONLY_FORMATS or answer_format(q) in CODE_IDE_ONLY_FORMATS or (norm_tags & CODE_TAGS):
+                continue
         if (q.generation_meta or {}).get('assessment_use') == 'PRACTICE_ONLY':
             continue
         if (q.rubric or {}).get('review_required'):

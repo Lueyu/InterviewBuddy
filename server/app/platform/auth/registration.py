@@ -105,6 +105,7 @@ async def _create_account_record(
     pack_id: str | None = None,
     industry_key: str | None = None,
     target_role: str | None = None,
+    target_level: str | None = None,
 ) -> tuple[AuthAccount, Workspace]:
     """Always isolate new public/OAuth registrations into a fresh `u-<username>` workspace."""
     await session.execute(text(f"SELECT pg_advisory_xact_lock({_OWNER_CLAIM_LOCK_KEY})"))
@@ -118,7 +119,7 @@ async def _create_account_record(
         "slug": slug,
         "name": f"{display_name} 的工作区",
         "target_role": (target_role or "AI Agent 应用开发工程师").strip()[:160],
-        "target_level": "P6",
+        "target_level": (target_level or "P6").strip()[:16],
         "industry_key": (industry_key or "general").strip()[:48],
         "is_demo": False,
         "preferences": {"onboarding": _default_onboarding_prefs(force_wizard=True)},
@@ -168,6 +169,7 @@ async def register_account(
     pack_id: str | None = None,
     industry_key: str | None = None,
     target_role: str | None = None,
+    target_level: str | None = None,
 ) -> tuple[AccountPayload, str]:
     if not get_settings().auth_allow_registration:
         raise HTTPException(status_code=403, detail="当前实例已关闭公开注册，请联系管理员。")
@@ -194,6 +196,7 @@ async def register_account(
         pack_id=pack_id,
         industry_key=industry_key,
         target_role=target_role,
+        target_level=target_level,
     )
     dev_token_id: int | None = None
     if tier == "developer":

@@ -125,20 +125,29 @@ def _sync_workspace_pack_and_industry(
                 status_code=422,
                 detail={"code": "UNKNOWN_PACK_ID", "message": f"Unknown pack_id: {clean_pack}"},
             )
-        resolved_industry = (
-            normalize_industry_key(industry_key)
-            if (industry_key and industry_key.strip())
-            else industry_key_for_pack(clean_pack, registry=packs_reg)
-        )
         _parent_attr("require_new_pack", require_new_pack)(clean_pack)
-        _parent_attr("require_new_pack", require_new_pack)(
-            pack_id_for_industry(resolved_industry, registry=packs_reg)
-        )
+        if industry_key and industry_key.strip():
+            resolved_industry = normalize_industry_key(industry_key)
+            ind_pack = pack_id_for_industry(resolved_industry, registry=packs_reg)
+            if ind_pack != clean_pack:
+                raise HTTPException(
+                    status_code=422,
+                    detail={
+                        "code": "PACK_INDUSTRY_MISMATCH",
+                        "pack_id": clean_pack,
+                        "industry_key": resolved_industry,
+                        "resolved_industry_pack_id": ind_pack,
+                        "message": f"pack_id ({clean_pack}) 与 industry_key ({resolved_industry}) 所属职业方向不一致。",
+                    },
+                )
+        else:
+            resolved_industry = industry_key_for_pack(clean_pack, registry=packs_reg)
         return clean_pack, resolved_industry
     raw_ind = (industry_key or "").strip() or fallback_industry
-    resolved_pack = pack_id_for_industry(raw_ind, registry=packs_reg)
+    norm_ind = normalize_industry_key(raw_ind)
+    resolved_pack = pack_id_for_industry(norm_ind, registry=packs_reg)
     _parent_attr("require_new_pack", require_new_pack)(resolved_pack)
-    return resolved_pack, raw_ind
+    return resolved_pack, norm_ind
 
 
 async def _allocate_account_workspace_slug(session: AsyncSession, username: str, name: str) -> str:

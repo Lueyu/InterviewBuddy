@@ -8,6 +8,7 @@ from pydantic import BaseModel
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.ai.packs import require_pack_capability
 from app.api.deps import get_workspace, require_local_owner
 from app.api.v1.settings_llm import _hint
 from app.config import get_settings
@@ -90,6 +91,7 @@ async def get_gitcode_read_settings(
     ws: Workspace = Depends(get_workspace),
     session: AsyncSession = Depends(get_session),
 ):
+    require_pack_capability(ws, "repo_scan")
     row = await session.get(AppSetting, f"gitcode:{ws.id}")
     value = open_setting(f"gitcode:{ws.id}", row.value) if row else {}
     return {"active": bool(value.get("token")), "writes_enabled": False}
@@ -101,6 +103,7 @@ async def update_gitcode_read_settings(
     ws: Workspace = Depends(get_workspace),
     session: AsyncSession = Depends(get_session),
 ):
+    require_pack_capability(ws, "repo_scan")
     token = body.token.strip()
     if not token or len(token) > 2048 or any(not 33 <= ord(ch) <= 126 for ch in token):
         raise HTTPException(422, localized_message("errors.invalid_gitcode_token_format"))
@@ -120,6 +123,7 @@ async def reset_gitcode_read_settings(
     ws: Workspace = Depends(get_workspace),
     session: AsyncSession = Depends(get_session),
 ):
+    require_pack_capability(ws, "repo_scan")
     await session.execute(delete(AppSetting).where(AppSetting.key == f"gitcode:{ws.id}"))
     await session.commit()
     return {"active": False, "writes_enabled": False}

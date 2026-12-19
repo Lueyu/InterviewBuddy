@@ -28,10 +28,12 @@ from app.api.v1.exams_shared import (
 from app.db import get_session
 from app.domains.assessment.exams import (
     CANONICAL_FORMATS,
+    CODE_IDE_ONLY_FORMATS,
     InterviewExamConfig,
     answer_format,
     live_paper_origin,
     localized,
+    require_exam_pack_capabilities,
     select_interview_paper,
 )
 from app.domains.assessment.retest_targets import load_retest_plan
@@ -86,16 +88,11 @@ async def issue_exam(
 
     require_new_pack_fn(resolve_pack_fn(ws))
     config = req.interview_agent
-    explicit_practical_fmt = getattr(req, "practical_format", None) or (
-        getattr(config, "practical_format", None) if config else None
+    require_exam_pack_capabilities(
+        ws,
+        practical_format=getattr(req, "practical_format", None),
+        config=config,
     )
-    if explicit_practical_fmt == "code":
-        require_pack_capability(ws, "code_ide")
-    if config and (
-        "code" in config.normalized_types()
-        or (config.question_mix and int(config.question_mix.get("code") or 0) > 0)
-    ):
-        require_pack_capability(ws, "code_ide")
     if config and (
         req.kind != Exam.KIND_BANK or req.question_ids or req.retest_task_id or req.skill_key
         or req.exclude_question_ids or req.project_generation_id is not None or req.experienced_bank
@@ -113,7 +110,7 @@ async def issue_exam(
         allowed_focus_formats = [
             fmt
             for fmt in CANONICAL_FORMATS
-            if fmt != "code" or pack_allows_capability(ws, "code_ide")
+            if fmt not in CODE_IDE_ONLY_FORMATS or pack_allows_capability(ws, "code_ide")
         ]
         default_practical = resolve_pack_default_practical_format(ws)
         if default_practical not in allowed_focus_formats:
@@ -288,7 +285,7 @@ async def issue_exam(
                 raise HTTPException(409, localized_message("errors.this_practice_question_has_already_been_seen_and_cannot"))
             if q.qtype not in ("open", "mcq", "single_choice", "multi_choice", "fill_blank", "spot_bug", "code", "case_proposal") or (skill_key and (not q.skill or q.skill.key != skill_key)):
                 raise HTTPException(422, localized_message("errors.the_selected_question_does_not_match_the_skill_or"))
-            if q.qtype == "code" or answer_format(q) == "code":
+            if q.qtype in CODE_IDE_ONLY_FORMATS or answer_format(q) in CODE_IDE_ONLY_FORMATS:
                 require_pack_capability(ws, "code_ide")
             root, visited = q, set()
             while root.canonical_question_id and root.id not in visited:

@@ -9,7 +9,7 @@ import pytest
 import pytest_asyncio
 from fastapi import HTTPException
 from httpx import ASGITransport, AsyncClient
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, select
 
 from app.ai.harness.contracts import RuntimeCapabilities
 from app.ai.harness.registry import ensure_plugins_bootstrapped, get_harness_registry
@@ -52,7 +52,7 @@ from app.ai.rsi.snapshots import (
     build_voice_report_snapshot,
 )
 from app.main import app
-from app.models import Exam, Question, StudySession, User, Workspace
+from app.models import Exam, Question, Skill, StudySession, User, Workspace
 from app.models.auth import AuthAccount, AuthSession, AuthThrottle
 from app.models.rsi import RsiEvalJob
 from app.platform.runtime.product_boundary import PRODUCT_CAPABILITIES, get_product_capability_matrix, require_new_pack
@@ -72,6 +72,12 @@ async def clean_auth_state(db_session):
     await db_session.execute(delete(Workspace).where(Workspace.slug.like("u-p5a-%")))
     await db_session.execute(delete(User).where(User.email.like("acct-%@accounts.local.invalid")))
     await db_session.commit()
+
+
+@pytest_asyncio.fixture
+async def client(clean_auth_state):
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
+        yield c
 
 
 def test_dual_flagship_product_boundary_and_frozen_invariants() -> None:
@@ -780,4 +786,586 @@ async def test_online_judge_enriched_snapshots_persist_to_pg_and_scrub_secrets(
     assert persisted["evidence_excerpts"][0]["label"] == "cfg.py"
     assert persisted["device_status"]["online_wss"] is False
     assert "sk-secret999888777666" not in json.dumps(persisted, ensure_ascii=False)
+
+
+@pytest.mark.asyncio
+async def test_p0_1_benchmark_industry_setting_and_audit_undo_enforce_pack_lock(
+    db_session,
+) -> None:
+    from app.domains.config_control.audit import record_config_audit, undo_config_audit
+    from app.domains.learning.plugin_helpers import set_industry_key
+    from app.models import ConfigAuditLog
+
+    uid = uuid4().hex[:8]
+    ws = Workspace(
+        slug=f"p01-{uid}",
+        name="P0-1 Lock Test",
+        pack_id="ai-engineering",
+        industry_key="tech_ai",
+        target_role="AI Agent Engineer",
+        target_level="P6",
+        is_demo=False,
+        preferences={"onboarding": {"version": 3}},
+    )
+    db_session.add(ws)
+    await db_session.flush()
+    ws_id = ws.id
+    ctx = SimpleNamespace(workspace_id=ws_id)
+
+    try:
+        # Before lock: set_industry_key syncs both pack_id and canonical industry_key
+        res_ok = await set_industry_key(db_session, ctx, "finance_consulting")
+        assert res_ok["ok"] is True
+        assert ws.pack_id == "management-consulting"
+        assert ws.industry_key == "management_consulting"
+
+        # Lock workspace via pack_locked_at
+        ws.preferences = {"onboarding": {"version": 3, "pack_locked_at": "2026-12-20T00:00:00Z"}}
+        await db_session.flush()
+
+        # After lock: set_industry_key cross-pack attempt raises 409 PACK_BINDING_LOCKED
+        with pytest.raises(HTTPException) as exc_set:
+            await set_industry_key(db_session, ctx, "tech_ai")
+        assert exc_set.value.status_code == 409
+        assert exc_set.value.detail["code"] == "PACK_BINDING_LOCKED"
+        assert ws.pack_id == "management-consulting"
+
+        # Legacy audit undo attempting cross-pack industry rollback fails closed with 409 PACK_BINDING_LOCKED
+        cross_audit = await record_config_audit(
+            db_session,
+            workspace_id=ws_id,
+            domain="benchmark",
+            action="update_benchmark_profile",
+            summary="legacy profile edit",
+            before={"industry_key": "tech_ai", "target_role": "Backend Engineer", "onboarding": {"version": 3}},
+            after={"industry_key": "management_consulting"},
+            undo_supported=True,
+        )
+        await db_session.commit()
+        with pytest.raises(HTTPException) as exc_undo:
+            await undo_config_audit(db_session, ws, cross_audit.id, is_owner=True)
+        assert exc_undo.value.status_code == 409
+        assert exc_undo.value.detail["code"] == "PACK_BINDING_LOCKED"
+
+        # Same-pack legacy audit undo succeeds AND preserves pack_locked_at in onboarding
+        same_audit = await record_config_audit(
+            db_session,
+            workspace_id=ws_id,
+            domain="benchmark",
+            action="update_benchmark_profile",
+            summary="same-pack role edit",
+            before={
+                "industry_key": "management_consulting",
+                "target_role": "Strategy Consultant",
+                "onboarding": {"version": 3, "focus_domains": ["MECE"]},
+            },
+            after={"target_role": "Engagement Manager"},
+            undo_supported=True,
+        )
+        await db_session.commit()
+        undo_res = await undo_config_audit(db_session, ws, same_audit.id, is_owner=True)
+        assert undo_res["ok"] is True
+        await db_session.refresh(ws)
+        assert ws.target_role == "Strategy Consultant"
+        assert ws.preferences["onboarding"]["pack_locked_at"] == "2026-12-20T00:00:00Z"
+    finally:
+        await db_session.rollback()
+        await db_session.execute(delete(ConfigAuditLog).where(ConfigAuditLog.workspace_id == ws_id))
+        await db_session.execute(delete(Workspace).where(Workspace.id == ws_id))
+        await db_session.commit()
+
+
+@pytest.mark.asyncio
+async def test_p0_2_mismatched_pack_industry_rejected_and_p2_2_p2_3_onboarding_registration(
+    client,
+    db_session,
+) -> None:
+    uid = uuid4().hex[:8]
+    mc_user = f"p02mc{uid}"
+    ai_user = f"p02ai{uid}"
+    ws_ids: list[int] = []
+    acct_ids: list[int] = []
+    try:
+        # P2-2: Consulting registration picks track default_level (`senior_3_5`), AI keeps `P6`
+        r_mc = await client.post(
+            "/api/v1/auth/register",
+            json={"username": mc_user, "password": "SafePassword!2026", "pack_id": "management-consulting"},
+        )
+        assert r_mc.status_code == 201, r_mc.text
+        mc_ws_id = r_mc.json()["workspace"]["id"]
+        ws_ids.append(mc_ws_id)
+        acct_ids.append(r_mc.json()["account"]["id"])
+        mc_ws = await db_session.get(Workspace, mc_ws_id)
+        assert mc_ws is not None and mc_ws.target_level == "senior_3_5"
+
+        # P1-4: Consulting workspace with default/stale industry_key="general" STILL emits consulting metadata
+        mc_ws.industry_key = "general"
+        await db_session.commit()
+        st = await client.get("/api/v1/onboarding/state")
+        assert st.status_code == 200, st.text
+        st_ws = st.json()["workspace"]
+        assert st_ws["pack_id"] == "management-consulting"
+        assert st_ws["industry_key"] == "management_consulting"
+        assert st_ws["default_practical_format"] == "case_proposal"
+        assert st_ws["show_repo_connector"] is False
+
+        # P2-3: replay_tour on unfinished onboarding must NOT stamp wizard_completed_at or lock pack
+        r_tour = await client.patch("/api/v1/onboarding/state", json={"action": "replay_tour"})
+        assert r_tour.status_code == 200, r_tour.text
+        assert r_tour.json()["onboarding"]["wizard_completed_at"] is None
+        assert r_tour.json()["pack_binding"]["locked"] is False
+
+        # P0-2: Mismatched {pack_id, industry_key} rejected with 422 PACK_INDUSTRY_MISMATCH on both onboarding & settings
+        r_mis1 = await client.patch(
+            "/api/v1/onboarding/state",
+            json={"action": "save_profile", "pack_id": "management-consulting", "industry_key": "tech_ai"},
+        )
+        assert r_mis1.status_code == 422, r_mis1.text
+        assert r_mis1.json()["detail"]["code"] == "PACK_INDUSTRY_MISMATCH"
+
+        r_mis2 = await client.patch(
+            f"/api/v1/settings/workspaces/{mc_ws_id}",
+            json={"pack_id": "management-consulting", "industry_key": "tech_ai"},
+        )
+        assert r_mis2.status_code == 422, r_mis2.text
+        assert r_mis2.json()["detail"]["code"] == "PACK_INDUSTRY_MISMATCH"
+
+        # Lock consulting workspace, then verify industry-only switch (`tech_ai`) returns 409 PACK_BINDING_LOCKED
+        assert (await client.patch("/api/v1/onboarding/state", json={"action": "complete_wizard"})).status_code == 200
+        r_ind_lock = await client.patch(
+            f"/api/v1/settings/workspaces/{mc_ws_id}",
+            json={"industry_key": "tech_ai"},
+        )
+        assert r_ind_lock.status_code == 409, r_ind_lock.text
+        assert r_ind_lock.json()["detail"]["code"] == "PACK_BINDING_LOCKED"
+
+        # Default AI registration retains P6
+        client.cookies.clear()
+        r_ai = await client.post(
+            "/api/v1/auth/register",
+            json={"username": ai_user, "password": "SafePassword!2026"},
+        )
+        assert r_ai.status_code == 201, r_ai.text
+        ai_ws_id = r_ai.json()["workspace"]["id"]
+        ws_ids.append(ai_ws_id)
+        acct_ids.append(r_ai.json()["account"]["id"])
+        ai_ws = await db_session.get(Workspace, ai_ws_id)
+        assert ai_ws is not None and ai_ws.target_level == "P6"
+    finally:
+        client.cookies.clear()
+        await db_session.rollback()
+        if acct_ids:
+            await db_session.execute(delete(AuthSession).where(AuthSession.account_id.in_(acct_ids)))
+            await db_session.execute(delete(AuthAccount).where(AuthAccount.id.in_(acct_ids)))
+        if ws_ids:
+            await db_session.execute(delete(Workspace).where(Workspace.id.in_(ws_ids)))
+        await db_session.commit()
+
+
+@pytest.mark.asyncio
+async def test_p0_3_p0_4_p1_1_p2_1_capability_isolation_routes_rpc_and_tools(
+    client,
+    db_session,
+) -> None:
+    import io
+    import zipfile
+
+    from app.ai.harness.tools.generic.resource_tools import ProposeResourceChangeArgs, propose_resource_change_tool
+    from app.ai.harness.tools.generic.settings_tools import ProposeSettingsPatchArgs, propose_settings_patch_tool
+    from app.domains.devices.plugin import DeviceTaskCreateArgs, create_device_task_op
+    from app.entrypoints import capability_plugins
+    from app.models.tool_invocation import ToolInvocation
+
+    capability_plugins.bootstrap_all_plugins(reset=False)
+    uid = uuid4().hex[:8]
+    mc_user = f"p03mc{uid}"
+    ws_id: int | None = None
+    acct_id: int | None = None
+    try:
+        r_reg = await client.post(
+            "/api/v1/auth/register",
+            json={"username": mc_user, "password": "SafePassword!2026", "pack_id": "management-consulting"},
+        )
+        assert r_reg.status_code == 201, r_reg.text
+        ws_id = r_reg.json()["workspace"]["id"]
+        acct_id = r_reg.json()["account"]["id"]
+
+        # P0-3: Default-deny Edge WSS RPC blocks all non-llm_complete code RPC methods
+        for method in (
+            "deep_scan_start",
+            "deep_scan_status",
+            "query_local_code_evidence",
+            "repo_resolve_or_fetch_v2",
+            "local_diagnose",
+            "read_symbol_slice",
+            "fast_search",
+            "git_forensics",
+            "sandbox_run",
+        ):
+            r_rpc = await client.post("/api/v1/devices/rpc", json={"method": method, "params": {}})
+            assert r_rpc.status_code == 403, f"{method}: {r_rpc.status_code} {r_rpc.text}"
+            assert r_rpc.json()["detail"]["code"] == "PACK_CAPABILITY_DISABLED"
+
+        # llm_complete is pack-agnostic (not blocked with 403 PACK_CAPABILITY_DISABLED)
+        r_llm = await client.post("/api/v1/devices/rpc", json={"method": "llm_complete", "params": {}})
+        assert r_llm.status_code != 403
+
+        # P1-1: Remaining repo_scan routes fail closed with 403 PACK_CAPABILITY_DISABLED
+        for method, path, body in (
+            ("GET", "/api/v1/settings/workspace-github", None),
+            ("DELETE", "/api/v1/settings/workspace-github", None),
+            ("GET", "/api/v1/settings/gitcode", None),
+            ("PUT", "/api/v1/settings/gitcode", {"token": "gc_token_test_123456"}),
+            ("DELETE", "/api/v1/settings/gitcode", None),
+            ("GET", "/api/v1/auth/oauth/github/start?intent=github_repo", None),
+        ):
+            resp = await client.request(method, path, json=body)
+            assert resp.status_code == 403, f"{method} {path}: {resp.status_code} {resp.text}"
+            assert resp.json()["detail"]["code"] == "PACK_CAPABILITY_DISABLED"
+
+        # Authorized-folder route on study session blocked for consulting
+        s_row = StudySession(workspace_id=ws_id, title="MC Session", context={})
+        db_session.add(s_row)
+        await db_session.commit()
+        r_folder = await client.post(
+            f"/api/v1/study/sessions/{s_row.id}/authorized-folder",
+            json={"folder_name": "repo", "files": [{"path": "a.py", "content": "x = 1"}]},
+        )
+        assert r_folder.status_code == 403, r_folder.text
+        assert r_folder.json()["detail"]["code"] == "PACK_CAPABILITY_DISABLED"
+
+        # Post-extract ZIP gate catches renamed .txt with ZIP magic bytes
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w") as zf:
+            zf.writestr("src/app.py", "print('hello')")
+        r_zip = await client.post(
+            "/api/v1/projects/scan-ephemeral-upload",
+            files={"file": ("disguised.txt", buf.getvalue(), "text/plain")},
+        )
+        assert r_zip.status_code == 403, r_zip.text
+        assert r_zip.json()["detail"]["code"] == "PACK_CAPABILITY_DISABLED"
+
+        # P0-4 & P2-1: Even with pack_id=None & pack_contract=None in AgentToolContext, DB workspace resolves & fails closed!
+        bare_mc_ctx = AgentToolContext(
+            workspace_id=ws_id,
+            session_id=s_row.id,
+            channel="web",
+            is_owner=True,
+            paired_devices=("1",),
+            online_devices=("1",),
+            device_capabilities=frozenset({"codekit", "readonly_exec", "docker"}),
+        )
+        before_inv = int(
+            await db_session.scalar(
+                select(func.count(ToolInvocation.id)).where(ToolInvocation.workspace_id == ws_id)
+            )
+            or 0
+        )
+        for bad_kind, bad_params in (
+            ("project.scan", {"repo": "demo"}),
+            ("sandbox.verify_code", {"language": "python", "code": "print(1)"}),
+        ):
+            r_prop = await propose_resource_change_tool(
+                db_session,
+                bare_mc_ctx,
+                ProposeResourceChangeArgs(kind="device_task", op="create", params={"kind": bad_kind, "params": bad_params}),
+            )
+            assert r_prop["ok"] is False and r_prop["error_code"] == "PACK_FORBIDDEN"
+            with pytest.raises(HTTPException) as exc_op:
+                await create_device_task_op(
+                    db_session,
+                    bare_mc_ctx,
+                    DeviceTaskCreateArgs(kind=bad_kind, params=bad_params),
+                )
+            assert exc_op.value.status_code == 403
+            assert exc_op.value.detail["code"] == "PACK_CAPABILITY_DISABLED"
+
+        # Zero HITL proposals persisted for denied device_task.create calls
+        after_inv = int(
+            await db_session.scalar(
+                select(func.count(ToolInvocation.id)).where(ToolInvocation.workspace_id == ws_id)
+            )
+            or 0
+        )
+        assert after_inv == before_inv
+
+        # Code settings & edge_agent workflow denied for consulting
+        for setting_path, val in (
+            ("github.pat_secret", "ghp_secret1234567890abcdef"),
+            ("edge.allow_cloud_source_transfer", True),
+        ):
+            r_set = await propose_settings_patch_tool(
+                db_session,
+                bare_mc_ctx,
+                ProposeSettingsPatchArgs(path=setting_path, value=val),
+            )
+            assert r_set["ok"] is False and r_set["error_code"] == "PACK_FORBIDDEN"
+
+        r_edge_wf = await run_workflow_tool(
+            db_session,
+            bare_mc_ctx,
+            RunWorkflowArgs(workflow="edge_agent", action="diagnose", params={"repo": "demo"}),
+        )
+        assert r_edge_wf["ok"] is False and r_edge_wf["error_code"] == "PACK_FORBIDDEN"
+
+        # P2-1: code_tools & exec_tools fail closed even when ctx.pack_id/pack_contract are None
+        for tool_res in (
+            await code_list_tree_tool(db_session, bare_mc_ctx, CodeListTreeArgs()),
+            await run_readonly_command_tool(db_session, bare_mc_ctx, RunReadonlyCommandArgs(repo="demo", argv=["git", "log", "-n", "1"])),
+            await sandbox_run_tool(db_session, bare_mc_ctx, SandboxRunArgs(code="print(1)")),
+        ):
+            assert tool_res["ok"] is False and tool_res["error_code"] == "PACK_FORBIDDEN"
+
+        # P1-1 MCP pack resolution: legacy workspace with pack_id="ai-engineering" + industry_key="management_consulting"
+        from app.ai.packs import resolve_pack_id_for_workspace
+
+        legacy_ws = SimpleNamespace(pack_id="ai-engineering", industry_key="management_consulting")
+        assert resolve_pack_id_for_workspace(legacy_ws) == "management-consulting"
+    finally:
+        client.cookies.clear()
+        await db_session.rollback()
+        if acct_id is not None:
+            await db_session.execute(delete(AuthSession).where(AuthSession.account_id == acct_id))
+            await db_session.execute(delete(AuthAccount).where(AuthAccount.id == acct_id))
+        if ws_id is not None:
+            await db_session.execute(delete(Workspace).where(Workspace.id == ws_id))
+        await db_session.commit()
+
+
+@pytest.mark.asyncio
+async def test_p1_3_case_proposal_scoring_and_spot_bug_code_tags_isolation(
+    client,
+    db_session,
+) -> None:
+    from app.ai.eval.rubric_contract import AssessmentJudgeError
+    from app.domains.assessment.exams.paper_builder import fill_missing_live_questions_from_bank
+    from app.domains.assessment.exams.schemas import InterviewExamConfig
+    from app.domains.assessment.jobs import scoring_route
+    from app.domains.assessment.live_tasks.state import create_live_exam_task
+    from app.domains.assessment.worker.evaluator import rule_result
+    from app.domains.bank.selection import select_questions_for_exam
+
+    # 1. evaluator.rule_result & jobs.scoring_route handle `case_proposal` identically to `open`/`code`
+    assert scoring_route([(1, {"study_practice_id": 9, "qtype": "case_proposal"})]) == "study_strong"
+    with pytest.raises(AssessmentJudgeError):
+        rule_result(
+            {
+                "question_id": 1,
+                "answer_revision_id": 1,
+                "qtype": "case_proposal",
+                "title": "毛利诊断",
+                "rubric": {"max_points": 5, "criteria": []},
+                "submitted_answer": {"structured_answer": {"sections": [{"title": "结论", "body": "先砍低效补贴"}]}},
+            }
+        )
+    blank_res = rule_result(
+        {
+            "question_id": 1,
+            "answer_revision_id": 1,
+            "qtype": "case_proposal",
+            "title": "毛利诊断",
+            "rubric": {"max_points": 5, "criteria": []},
+            "submitted_answer": {"text_answer": ""},
+        }
+    )
+    assert blank_res["points"] == 0.0
+
+    # 2. spot_bug & non-short-circuit practical_format blocked in exams_creation & live_tasks
+    uid = uuid4().hex[:8]
+    mc_user = f"p13mc{uid}"
+    ws_id: int | None = None
+    acct_id: int | None = None
+    q_ids: list[int] = []
+    try:
+        r_reg = await client.post(
+            "/api/v1/auth/register",
+            json={"username": mc_user, "password": "SafePassword!2026", "pack_id": "management-consulting"},
+        )
+        assert r_reg.status_code == 201, r_reg.text
+        ws_id = r_reg.json()["workspace"]["id"]
+        acct_id = r_reg.json()["account"]["id"]
+        mc_ws = await db_session.get(Workspace, ws_id)
+        assert mc_ws is not None
+
+        # Non-short-circuit: req.practical_format="case_proposal" + config.practical_format="code" -> 403!
+        r_sc = await client.post(
+            "/api/v1/exams",
+            json={
+                "kind": "bank",
+                "question_count": 2,
+                "practical_format": "case_proposal",
+                "interview_agent": {
+                    "mode": "test",
+                    "source": "bank",
+                    "question_types": ["single_choice"],
+                    "practical_format": "code",
+                },
+            },
+        )
+        assert r_sc.status_code == 403, r_sc.text
+        assert r_sc.json()["detail"]["code"] == "PACK_CAPABILITY_DISABLED"
+
+        # spot_bug blocked on both /exams and create_live_exam_task
+        r_bug = await client.post(
+            "/api/v1/exams",
+            json={
+                "kind": "bank",
+                "question_count": 2,
+                "interview_agent": {"mode": "test", "source": "bank", "question_types": ["spot_bug"]},
+            },
+        )
+        assert r_bug.status_code == 403, r_bug.text
+        assert r_bug.json()["detail"]["code"] == "PACK_CAPABILITY_DISABLED"
+
+        with pytest.raises(HTTPException) as exc_live:
+            await create_live_exam_task(
+                db_session,
+                mc_ws,
+                config=InterviewExamConfig(mode="test", source="ai_live", question_types=["spot_bug"]),
+                question_count=2,
+                duration_minutes=15,
+            )
+        assert exc_live.value.status_code == 403
+        assert exc_live.value.detail["code"] == "PACK_CAPABILITY_DISABLED"
+
+        # 3. Tier L3 backfill & select_questions_for_exam exclude code/spot_bug/CODE_TAGS for consulting
+        skill = await db_session.scalar(select(Skill).limit(1))
+        assert skill is not None
+        q_code_tag = Question(
+            workspace_id=ws_id,
+            skill_id=skill.id,
+            short_code=f"CT{uid[:4]}",
+            title=f"写一个异步限流器 {uid}",
+            topic="concurrency",
+            qtype="open",
+            difficulty=3,
+            tags=["code", "python"],
+            rubric={"points": [{"title": "令牌桶", "detail": "正确实现令牌桶"}]},
+            source_type="PRIVATE",
+        )
+        q_spot = Question(
+            workspace_id=ws_id,
+            skill_id=skill.id,
+            short_code=f"SB{uid[:4]}",
+            title=f"找出并发死锁 Bug {uid}",
+            topic="concurrency",
+            qtype="spot_bug",
+            difficulty=3,
+            options=["A", "B"],
+            rubric={"answer_index": 0},
+            source_type="PRIVATE",
+        )
+        q_case = Question(
+            workspace_id=ws_id,
+            skill_id=skill.id,
+            short_code=f"CP{uid[:4]}",
+            title=f"华南连锁咖啡单店盈利重构方案 {uid}",
+            topic="profitability",
+            qtype="case_proposal",
+            difficulty=3,
+            tags=["case_proposal"],
+            rubric={"points": [{"title": "MECE拆解", "detail": "收入成本双维拆解"}]},
+            source_type="PRIVATE",
+        )
+        db_session.add_all([q_code_tag, q_spot, q_case])
+        await db_session.commit()
+        q_ids.extend([q_code_tag.id, q_spot.id, q_case.id])
+
+        chosen_l3, _levels = await fill_missing_live_questions_from_bank(
+            db_session,
+            ws_id,
+            InterviewExamConfig(mode="practice", source="ai_live", question_types=["single_choice"]),
+            {"single_choice": 2},
+        )
+        chosen_l3_ids = {q.id for q in chosen_l3}
+        assert q_code_tag.id not in chosen_l3_ids
+        assert q_spot.id not in chosen_l3_ids
+
+        dummy_exam = Exam(workspace_id=ws_id, title="MC Diag", kind="bank", status="DRAFT")
+        sel_qs, _reason = await select_questions_for_exam(db_session, ws_id, dummy_exam, count=10)
+        sel_ids = {q.id for q in sel_qs}
+        assert q_code_tag.id not in sel_ids
+        assert q_spot.id not in sel_ids
+        assert q_case.id in sel_ids
+    finally:
+        client.cookies.clear()
+        await db_session.rollback()
+        if q_ids:
+            await db_session.execute(delete(Question).where(Question.id.in_(q_ids)))
+        if acct_id is not None:
+            await db_session.execute(delete(AuthSession).where(AuthSession.account_id == acct_id))
+            await db_session.execute(delete(AuthAccount).where(AuthAccount.id == acct_id))
+        if ws_id is not None:
+            await db_session.execute(delete(Workspace).where(Workspace.id == ws_id))
+        await db_session.commit()
+
+
+def test_p1_2_snapshots_case_proposal_title_body_and_pii_secret_redaction() -> None:
+    fake_jwt = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c"
+    steps = [
+        SimpleNamespace(
+            order_no=1,
+            input_json={
+                "qtype": "case_proposal",
+                "title": "餐饮毛利止血方案",
+                "submitted_answer": {
+                    "structured_answer": {
+                        "sections": [
+                            {"title": "核心结论", "body": "优先削减外卖低效满减，联系 alice@corp.com 或 13812345678"},
+                            {"title": "空白章节", "body": "   "},
+                            {"heading": "财务测算", "content": f"redis://admin:SuperPass99@10.0.0.5:6379/0 access_token=tok_secret_998877 {fake_jwt}"},
+                        ]
+                    }
+                },
+                "rubric": {"max_points": 10, "criteria": [{"title": "MECE"}]},
+            },
+            result_json={"points": 9.0, "max_points": 10.0, "verdict": "STRONG", "reasoning": "逻辑严密"},
+        )
+    ]
+    snap = build_exam_scoring_snapshot(
+        run_id="r-p12",
+        exam_id=12,
+        mode="OFFICIAL",
+        score=90.0,
+        gained_points=9.0,
+        total_points=10.0,
+        steps=steps,
+    )
+    excerpt = snap["step_results"][0]["user_answer_excerpt"]
+    assert "核心结论: 优先削减外卖低效满减" in excerpt
+    assert "空白章节" not in excerpt
+    assert ": |" not in excerpt
+    serialized = json.dumps(snap, ensure_ascii=False)
+    for sensitive in ("alice@corp.com", "13812345678", "SuperPass99", "tok_secret_998877", fake_jwt):
+        assert sensitive not in serialized
+
+    gen_snap = build_exam_generation_snapshot(
+        exam_id=12,
+        task_id="t-p12",
+        model="deepseek-chat",
+        outcome="ai_first_pass",
+        target_total=1,
+        bank_filled_count=0,
+        summary={"note": f"mysql://root:DbPass42@db.local/app email=bob@test.io {'x' * 5000}"},
+        final_questions=[],
+    )
+    gen_str = json.dumps(gen_snap["summary"], ensure_ascii=False)
+    assert "DbPass42" not in gen_str
+    assert "bob@test.io" not in gen_str
+    assert len(gen_str.encode("utf-8")) <= 1400
+
+    chat_snap = build_study_chat_snapshot(
+        turn={"row": SimpleNamespace(id=1, active_mode="chat"), "question": "hi", "sources": []},
+        trace={
+            "calls": [],
+            "agent_react": {"steps": []},
+            "rag_diagnostics": {"raw_secret": f"mongodb+srv://u:MegaSecret77@cluster.example.net {'y' * 4000}"},
+        },
+        content="ok",
+        message_id=1,
+    )
+    rag_str = json.dumps(chat_snap["rag_diagnostics"], ensure_ascii=False)
+    assert "MegaSecret77" not in rag_str
+    assert len(rag_str.encode("utf-8")) <= 1700
+
 

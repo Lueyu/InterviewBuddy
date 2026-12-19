@@ -141,6 +141,7 @@ async def get_workspace_github_status(
     ws: Owner,
     principal: AuthenticatedPrincipal | None = Depends(get_workspace_principal),
 ):
+    require_pack_capability(ws, "repo_scan")
     is_owner, account_id = _resolve_principal(ws, principal)
     return await get_github_connection_status(
         session,
@@ -184,6 +185,7 @@ async def del_workspace_github_pat(
     include_oauth: bool = Query(default=False),
     principal: AuthenticatedPrincipal | None = Depends(get_workspace_principal),
 ):
+    require_pack_capability(ws, "repo_scan")
     _is_owner, account_id = _resolve_principal(ws, principal)
     res = await delete_workspace_github_pat(
         session,

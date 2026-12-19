@@ -6,6 +6,7 @@ from typing import Any
 
 from fastapi import HTTPException
 
+from app.ai.harness.contracts.specs import PackContract
 from app.ai.packs.registry import PackRegistry
 from app.ai.packs.resolver import (
     CONSULTING_PACK_ID,
@@ -239,8 +240,28 @@ def require_pack_capability(
     )
 
 
+def fallback_pack_contract(pack_id: str | None) -> PackContract | None:
+    """Build a declarative PackContract from fallback capabilities when PackRegistry is cleared."""
+    clean = str(pack_id or "").strip()
+    caps = _FALLBACK_UI_CAPABILITIES.get(clean)
+    if caps is None:
+        return None
+    name_zh, name_en = _FALLBACK_PACK_META.get(clean, (clean, clean))
+    return PackContract(
+        id=clean,
+        name=name_en,
+        name_zh=name_zh,
+        name_en=name_en,
+        industry_key="management_consulting" if clean == CONSULTING_PACK_ID else "tech_ai",
+        default_practical_format="case_proposal" if clean == CONSULTING_PACK_ID else "code",
+        capabilities=frozenset(k for k, v in caps.items() if v),
+        ui_capabilities=dict(caps),
+    )
+
+
 __all__ = [
     "build_pack_binding_state",
+    "fallback_pack_contract",
     "pack_allows_capability",
     "require_pack_capability",
     "require_pack_switch_allowed",

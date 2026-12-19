@@ -57,7 +57,7 @@ def current_browser_run(run, epoch, owner):
 
 def scoring_route(inputs):
     # Only a held-out open/code retest in this flow can publish new competency evidence.
-    return 'study_strong' if any(p.get('study_practice_id') and p.get('qtype') in ('open', 'code')
+    return 'study_strong' if any(p.get('study_practice_id') and p.get('qtype') in ('open', 'code', 'case_proposal')
                                  for _, p in inputs) else 'default'
 
 

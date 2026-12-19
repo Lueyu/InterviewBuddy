@@ -18,7 +18,7 @@ from app.ai.harness.policy.decisions import PolicyDecision
 from app.ai.harness.registry import HarnessRegistry, ensure_plugins_bootstrapped, get_harness_registry
 from app.ai.harness.tools.registry import AgentToolContext
 from app.ai.telemetry.diagnostics import redact_sensitive_payload
-from app.models import ConfigAuditLog
+from app.models import ConfigAuditLog, Workspace
 from app.platform.i18n.core import request_language
 from app.platform.runtime.profile import get_profile_defaults
 from app.platform.security.chat_secret_guard import scrub_chat_secrets
@@ -141,8 +141,47 @@ def resolve_pack_contract(ctx: AgentToolContext) -> PackContract | None:
             loaded = packs_reg.get(str(ctx.pack_id))
             if loaded is not None:
                 return loaded
+        from app.ai.packs.binding import fallback_pack_contract
+
+        fallback = fallback_pack_contract(str(ctx.pack_id))
+        if fallback is not None:
+            return fallback
         return PackContract(id=str(ctx.pack_id))
     return None
+
+
+async def resolve_pack_contract_for_session(
+    session: AsyncSession | None,
+    ctx: AgentToolContext,
+) -> PackContract | None:
+    """Resolve PackContract from ctx, falling back to DB Workspace when ctx.pack_id is unset."""
+    pack = resolve_pack_contract(ctx)
+    if pack is not None:
+        return pack
+    if session is None or not ctx.workspace_id:
+        return None
+    try:
+        ws = await session.get(Workspace, int(ctx.workspace_id))
+    except Exception:
+        ws = None
+    if not isinstance(ws, Workspace):
+        return None
+    from app.ai.packs.binding import fallback_pack_contract
+    from app.ai.packs.resolver import resolve_pack_id_for_workspace
+
+    reg = resolve_harness_registry()
+    packs_reg = getattr(reg, "packs", None)
+    if packs_reg is not None and not packs_reg.all() and not getattr(packs_reg, "explicitly_cleared", False):
+        try:
+            packs_reg.load_default_packs()
+        except Exception:
+            pass
+    pid = resolve_pack_id_for_workspace(ws, registry=packs_reg)
+    if packs_reg is not None:
+        loaded = packs_reg.get(pid)
+        if loaded is not None:
+            return loaded
+    return fallback_pack_contract(pid) or PackContract(id=pid)
 
 
 def contains_raw_secret(value: Any) -> bool:

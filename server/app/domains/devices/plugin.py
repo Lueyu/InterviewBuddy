@@ -8,15 +8,22 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.harness.contracts import CapabilityPlugin, OpSpec, ResourceKind, RuntimeCapabilities, WorkflowSpec
+from app.ai.packs import require_pack_capability
 from app.domains.devices.service import (
     cancel_device_task,
     enqueue_device_task,
     get_device_task,
     list_device_tasks,
 )
-from app.domains.devices.task_kinds import DeviceTaskKind, validate_task_params
+from app.domains.devices.task_kinds import (
+    DeviceTaskKind,
+    required_capability_for_device_task,
+    required_capability_for_device_task_payload,
+    validate_task_params,
+)
 from app.domains.devices.ws_hub import get_edge_ws_hub
 from app.domains.devices.ws_protocol import local_action_required_error
+from app.models import Workspace
 
 
 class DeviceTaskItemModel(BaseModel):
@@ -133,6 +140,11 @@ async def get_device_task_res(session: AsyncSession, ctx: Any, resource_id: Any)
 async def create_device_task_op(session: AsyncSession, ctx: Any, params: Any) -> dict[str, Any]:
     args = params if isinstance(params, DeviceTaskCreateArgs) else DeviceTaskCreateArgs.model_validate(params)
     clean_params = validate_task_params(args.kind, args.params)
+    req_cap = required_capability_for_device_task(args.kind, clean_params)
+    if req_cap is not None:
+        ws = await session.get(Workspace, _ws_id(ctx))
+        if ws is not None:
+            require_pack_capability(ws, req_cap)
     task = await enqueue_device_task(
         session,
         workspace_id=_ws_id(ctx),
@@ -234,6 +246,7 @@ DEVICES_PLUGIN = CapabilityPlugin(
                     risk=_device_task_risk,
                     handler=create_device_task_op,
                     undo=undo_create_device_task,
+                    required_pack_capability=required_capability_for_device_task_payload,
                     ui_navigate="/settings?tab=devices",
                     description="创建并排队一条类型化设备任务，由本地守护进程（interviewbuddy daemon start）按本地策略领取并裁决执行。",
                 ),
@@ -252,6 +265,7 @@ DEVICES_PLUGIN = CapabilityPlugin(
         WorkflowSpec(
             name="edge_agent",
             description="本地设备只读诊断；维护、升级与深度研究须由用户在本机终端主动发起。",
+            required_pack_capability="repo_scan",
             actions={
                 "diagnose": OpSpec(
                     name="diagnose",

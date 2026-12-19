@@ -10,6 +10,7 @@ from app.domains.assessment.exams.paper_builder import (
 from app.domains.assessment.exams.schemas import (
     CANONICAL_FORMATS,
     CASE_PROPOSAL_TAGS,
+    CODE_IDE_ONLY_FORMATS,
     CODE_TAGS,
     LIVE_EXAM_FORMAT_EXAMPLES,
     LIVE_EXAM_SYSTEM_PROMPT,
@@ -25,6 +26,7 @@ from app.domains.assessment.exams.schemas import (
     canonical_format,
     live_paper_origin,
     localized,
+    require_exam_pack_capabilities,
 )
 from app.domains.assessment.exams.validator import (
     LiveValidationOutcome,
@@ -37,6 +39,7 @@ from app.domains.assessment.exams.validator import (
 __all__ = [
     "CANONICAL_FORMATS",
     "CASE_PROPOSAL_TAGS",
+    "CODE_IDE_ONLY_FORMATS",
     "CODE_TAGS",
     "InterviewExamConfig",
     "LIVE_EXAM_FORMAT_EXAMPLES",
@@ -59,6 +62,7 @@ __all__ = [
     "live_paper_origin",
     "localized",
     "normalize_live_question_item",
+    "require_exam_pack_capabilities",
     "resolve_live_exam_llm_config",
     "select_interview_paper",
     "validate_and_build_live_question",

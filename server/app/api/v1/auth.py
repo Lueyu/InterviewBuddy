@@ -175,6 +175,7 @@ async def register(
     selected_pack_id: str | None = None
     selected_industry_key: str | None = None
     selected_target_role: str | None = None
+    selected_target_level: str | None = None
     if body.pack_id is not None and body.pack_id.strip():
         clean_pack_id = body.pack_id.strip()
         require_new_pack(clean_pack_id)
@@ -194,6 +195,8 @@ async def register(
                 selected_target_role = str(loaded_pack.manifest.role_suggestions[0].get("zh") or "").strip() or None
             elif loaded_pack.manifest.tracks:
                 selected_target_role = loaded_pack.manifest.tracks[0].name_zh
+            if loaded_pack.manifest.tracks:
+                selected_target_level = str(loaded_pack.manifest.tracks[0].default_level or "").strip() or None
 
     payload, recovery_code = await register_account(
         session,
@@ -208,6 +211,7 @@ async def register(
         pack_id=selected_pack_id,
         industry_key=selected_industry_key,
         target_role=selected_target_role,
+        target_level=selected_target_level,
     )
     resolved_pack_id = selected_pack_id or DEFAULT_PACK_ID
     resolved_industry_key = selected_industry_key or "general"

@@ -32,17 +32,6 @@ from app.platform.auth.local_credentials import AuthenticatedPrincipal
 router = APIRouter()
 logger = logging.getLogger(__name__)
 
-_REPO_SCAN_RPC_METHODS = frozenset({
-    "list_tree",
-    "read_skeletons",
-    "read_slices",
-    "search_text",
-    "repo_resolve_or_fetch",
-    "run_readonly_command",
-    "edge_deep_scan",
-    "query_evidence",
-})
-
 
 @router.get("/devices/source-policy")
 async def get_device_source_policy_endpoint(
@@ -85,9 +74,11 @@ async def dispatch_edge_rpc_endpoint(
     from app.domains.config_control.cloud_source_policy import get_cloud_source_transfer_setting
 
     _ensure_not_demo(ws)
-    if body.method == "sandbox_run":
+    if body.method == "llm_complete":
+        pass
+    elif body.method == "sandbox_run":
         require_pack_capability(ws, "sandbox")
-    elif body.method in _REPO_SCAN_RPC_METHODS:
+    else:
         require_pack_capability(ws, "repo_scan")
     hub = _parent_attr("get_edge_ws_hub", get_edge_ws_hub)()
     return await hub.dispatch_rpc(

@@ -5,9 +5,10 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.ai.packs import industry_key_for_pack, pack_id_for_industry, require_pack_switch_allowed
 from app.ai.memory.long_term.consolidator import apply_autonomous_memory_write, rollback_memory_item
 from app.ai.memory.long_term.taxonomy import (
     AUTONOMOUS_WRITABLE_TYPES,
@@ -19,7 +20,8 @@ from app.domains.config_control.benchmark_targets import inspect_benchmark_state
 from app.domains.learning.daily_plan import AGENT_INTERVIEW_SPRINT, DEFAULT_CAPACITY, PREFERENCE_KEY, next_workday
 from app.domains.learning.memory import LEARNING_TYPES, invalidate_memory_dependents
 from app.domains.learning.personal_daily_plan import DEFAULT_DEADLINE
-from app.models import JdSource, MemoryItem, Workspace
+from app.models import Exam, JdSource, MemoryItem, StudySession, Workspace
+from app.platform.runtime.product_boundary import require_new_pack
 
 _LOCAL_TZ = timezone(timedelta(hours=8))
 
@@ -154,9 +156,27 @@ async def set_industry_key(session: AsyncSession, ctx: Any, value: Any) -> dict[
     ws = await _require_ws(session, ctx)
     prev = getattr(ws, "industry_key", "general")
     new_val = "general" if value is None or (isinstance(value, str) and not value.strip()) else normalize_industry_key(str(value))
-    ws.industry_key = new_val
+    target_pack = pack_id_for_industry(new_val)
+    require_new_pack(target_pack)
+    session_count = int(
+        await session.scalar(select(func.count(StudySession.id)).where(StudySession.workspace_id == ws.id)) or 0
+    )
+    exam_count = int(
+        await session.scalar(select(func.count(Exam.id)).where(Exam.workspace_id == ws.id)) or 0
+    )
+    require_pack_switch_allowed(ws, target_pack, session_count=session_count, exam_count=exam_count)
+    canonical_industry = industry_key_for_pack(target_pack)
+    ws.pack_id = target_pack
+    ws.industry_key = canonical_industry
     await session.flush()
-    return {"ok": True, "before": prev, "after": new_val, "value": new_val, "summary": f"目标行业已更新为 {new_val}", "client_effects": [{"type": "refresh_context"}]}
+    return {
+        "ok": True,
+        "before": prev,
+        "after": canonical_industry,
+        "value": canonical_industry,
+        "summary": f"目标行业已更新为 {canonical_industry}",
+        "client_effects": [{"type": "refresh_context"}],
+    }
 
 
 async def get_focus_domains(session: AsyncSession, ctx: Any) -> list[str]:
