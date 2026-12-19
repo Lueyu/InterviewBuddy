@@ -141,10 +141,11 @@ def test_pareto_gate_keep_budget_cap_latency_and_secondary_regression(tmp_path: 
     df_res = rsi_gate.evaluate_pareto_gate(base, dev_fail, primary_metric="rag_ndcg")
     assert df_res["verdict"] == "DISCARD" and any("dev_regression_failed" in r for r in df_res["reasons"])
 
-    # CLI end-to-end exit code 0 on KEEP
+    # CLI end-to-end exit code 0 on KEEP (isolated spend_log prevents polluting repo .agent-runs)
     base_file = tmp_path / "base.json"
     cand_file = tmp_path / "cand.json"
     out_file = tmp_path / "gate_out.json"
+    spend_file = tmp_path / "gate_spend.jsonl"
     base_file.write_text(json.dumps(base), encoding="utf-8")
     cand_file.write_text(json.dumps(_good_candidate()), encoding="utf-8")
     rc = rsi_gate.main(
@@ -155,6 +156,8 @@ def test_pareto_gate_keep_budget_cap_latency_and_secondary_regression(tmp_path: 
             str(cand_file),
             "--primary-metric",
             "rag_ndcg",
+            "--spend-log",
+            str(spend_file),
             "--output",
             str(out_file),
         ]
@@ -163,6 +166,7 @@ def test_pareto_gate_keep_budget_cap_latency_and_secondary_regression(tmp_path: 
     saved = json.loads(out_file.read_text(encoding="utf-8"))
     assert saved["verdict"] == "KEEP"
     assert saved["blind_manifest_verified"] is True
+    assert spend_file.is_file()
 
 
 def test_rsi_cli_pull_cursor_triage_cooldown_promote_and_ledger(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys):
@@ -531,16 +535,16 @@ def test_m5_unfiled_icp_direct_ip_discovery_and_local_secrets_autoload(tmp_path:
     monkeypatch.delenv("CAREERPILOT_RSI_BASE_URL", raising=False)
     ecs_cfg = tmp_path / "ecs-cloud.local.json"
     ecs_cfg.write_text(
-        json.dumps({"domain": "example.com", "publicIp": "47.118.27.93", "port": 8443, "icpFiled": False}),
+        json.dumps({"domain": "example.com", "publicIp": "203.0.113.10", "port": 8443, "icpFiled": False}),
         encoding="utf-8",
     )
-    assert rsi_cli.discover_base_url(ecs_config_path=ecs_cfg) == "https://47.118.27.93:8443"
-    assert rsi_cli._should_use_insecure_ip_tls("https://47.118.27.93:8443/api/v1/ops/rsi/pull", ecs_config_path=ecs_cfg)
+    assert rsi_cli.discover_base_url(ecs_config_path=ecs_cfg) == "https://203.0.113.10:8443"
+    assert rsi_cli._should_use_insecure_ip_tls("https://203.0.113.10:8443/api/v1/ops/rsi/pull", ecs_config_path=ecs_cfg)
 
     # Filed ICP still prefers domain
     ecs_cfg_filed = tmp_path / "ecs-filed.json"
     ecs_cfg_filed.write_text(
-        json.dumps({"domain": "example.com", "publicIp": "47.118.27.93", "port": 8443, "icpFiled": True}),
+        json.dumps({"domain": "example.com", "publicIp": "203.0.113.10", "port": 8443, "icpFiled": True}),
         encoding="utf-8",
     )
     assert rsi_cli.discover_base_url(ecs_config_path=ecs_cfg_filed) == "https://example.com"
@@ -557,3 +561,200 @@ def test_m5_unfiled_icp_direct_ip_discovery_and_local_secrets_autoload(tmp_path:
     assert count == 1
     assert os.environ["RSI_TEST_EXISTING"] == "from-shell"
     assert os.environ["RSI_TEST_LOADED"] == "loaded-secret-val"
+
+
+def test_rsi_cli_gate_passthrough_and_sanitized_blind_summary_enforcement(tmp_path: Path):
+    """Verify `rsi_cli.py gate --baseline ...` works without `--` and `rsi_gate.main` enforces candidate.blind_summary."""
+    base_file = tmp_path / "base.json"
+    cand_file = tmp_path / "cand.json"
+    out_file = tmp_path / "gate_out.json"
+    spend_file = tmp_path / "spend.jsonl"
+
+    base = _good_baseline()
+    cand_regressed_blind = {
+        **_good_candidate(),
+        "blind_summary": {
+            "manifest_verified": True,
+            "total": 3,
+            "passed": 1,
+            "pass_rate": 0.3333,
+            "avg_score": 2.5,
+            "leaked_extra_field": "MUST_BE_STRIPPED",
+        },
+    }
+    base_file.write_text(json.dumps(base), encoding="utf-8")
+    cand_file.write_text(json.dumps(cand_regressed_blind), encoding="utf-8")
+
+    # Direct `rsi_cli.main(["gate", "--baseline", ...])` works cleanly on Python 3.12 without `--`
+    rc_direct = rsi_cli.main(
+        [
+            "gate",
+            "--baseline",
+            str(base_file),
+            "--candidate",
+            str(cand_file),
+            "--primary-metric",
+            "rag_ndcg",
+            "--tier",
+            "fast",
+            "--spend-log",
+            str(spend_file),
+            "--output",
+            str(out_file),
+        ]
+    )
+    assert rc_direct == 2
+    saved = json.loads(out_file.read_text(encoding="utf-8"))
+    assert saved["verdict"] == "DISCARD"
+    assert any("blind_holdout_regressed" in r for r in saved["reasons"])
+    assert saved["blind_summary"] == {
+        "manifest_verified": True,
+        "total": 3,
+        "passed": 1,
+        "pass_rate": 0.3333,
+        "avg_score": 2.5,
+    }
+    assert "MUST_BE_STRIPPED" not in json.dumps(saved)
+
+    # Also accepts explicit `--` separator cleanly
+    cand_good = {
+        **_good_candidate(),
+        "blind_summary": {"manifest_verified": True, "total": 3, "passed": 3, "pass_rate": 1.0, "avg_score": 4.3},
+    }
+    cand_file.write_text(json.dumps(cand_good), encoding="utf-8")
+    out_ok = tmp_path / "gate_ok.json"
+    rc_dash = rsi_cli.main(
+        [
+            "gate",
+            "--",
+            "--baseline",
+            str(base_file),
+            "--candidate",
+            str(cand_file),
+            "--primary-metric",
+            "rag_ndcg",
+            "--spend-log",
+            str(spend_file),
+            "--output",
+            str(out_ok),
+        ]
+    )
+    assert rc_dash == 0
+    assert json.loads(out_ok.read_text(encoding="utf-8"))["verdict"] == "KEEP"
+
+    # Spoofed candidate blind_summary.manifest_verified=True is rejected when blind manifest on disk is tampered
+    tampered_blind = tmp_path / "tampered_blind"
+    tampered_blind.mkdir()
+    (tampered_blind / "cases.jsonl").write_text('{"case_key":"b1","prompt":"x"}\n', encoding="utf-8")
+    (tampered_blind / "manifest.sha256").write_text("0" * 64 + "  cases.jsonl\n", encoding="utf-8")
+    out_tamper = tmp_path / "gate_tamper.json"
+    rc_tamper = rsi_gate.main(
+        [
+            "--baseline",
+            str(base_file),
+            "--candidate",
+            str(cand_file),
+            "--primary-metric",
+            "rag_ndcg",
+            "--blind-dir",
+            str(tampered_blind),
+            "--spend-log",
+            str(spend_file),
+            "--output",
+            str(out_tamper),
+        ]
+    )
+    assert rc_tamper == 2
+    assert json.loads(out_tamper.read_text(encoding="utf-8"))["verdict"] == "NOT_ELIGIBLE"
+
+
+def test_blind_summary_adversarial_fail_closed_and_utf16_anti_leakage(tmp_path: Path):
+    """Adversarial inputs (`NaN`, bool/string coercion, empty blind_cases, candidate CI inflation, UTF-16LE diff) fail closed."""
+    base = _good_baseline()
+    spend_file = tmp_path / "spend.jsonl"
+
+    # 1. Direct Python API adversarial cases on blind_summary / blind_cases / budget abort / candidate metric_ci
+    adversarial_candidates = [
+        {**_good_candidate(), "blind_summary": {"manifest_verified": "false", "total": 3, "passed": 3, "pass_rate": 1.0, "avg_score": 4.2}},
+        {**_good_candidate(), "blind_summary": {"manifest_verified": True, "total": 3, "passed": 3, "pass_rate": True, "avg_score": 4.2}},
+        {**_good_candidate(), "blind_summary": {"manifest_verified": True, "total": 3, "passed": 3, "pass_rate": 1.0, "avg_score": "LEAKED_PROMPT_TEXT"}},
+        {**_good_candidate(), "blind_summary": {"manifest_verified": True, "total": "bad", "passed": 3, "pass_rate": 1.0, "avg_score": 4.2}},
+        {**_good_candidate(), "blind_summary": {"manifest_verified": True, "total": 0, "passed": 0, "pass_rate": None, "avg_score": None}},
+        {**_good_candidate(), "blind_summary": {"manifest_verified": True, "total": 3, "passed": 3, "pass_rate": float("nan"), "avg_score": 4.2}},
+        {**_good_candidate(), "blind_summary": "not-a-mapping"},
+        {**_good_candidate(), "blind_cases": []},
+        {**_good_candidate(), "blind_budget_aborted": True},
+        {
+            **_good_candidate(),
+            "metric_ci": {"blind_pass_rate": 1.0},
+            "blind_summary": {"manifest_verified": True, "total": 3, "passed": 0, "pass_rate": 0.0, "avg_score": 1.0},
+        },
+        {**_good_candidate(), "metrics": {"rag_ndcg": float("nan"), "trajectory_pass_rate": 0.90}},
+        {**_good_candidate(), "total_cost_cny": float("nan")},
+    ]
+    for idx, bad_cand in enumerate(adversarial_candidates):
+        res = rsi_gate.evaluate_pareto_gate(base, bad_cand, primary_metric="rag_ndcg")
+        assert res["verdict"] != "KEEP", f"case {idx} must fail closed: {res}"
+        assert res["keep"] is False, f"case {idx} must not keep: {res}"
+        assert "LEAKED_PROMPT_TEXT" not in json.dumps(res)
+
+    # 2. CLI rejects non-finite JSON (`NaN`) cleanly as NOT_ELIGIBLE without crashing
+    base_file = tmp_path / "base.json"
+    nan_cand_file = tmp_path / "nan_cand.json"
+    out_nan = tmp_path / "out_nan.json"
+    base_file.write_text(json.dumps(base), encoding="utf-8")
+    nan_cand_file.write_text('{"mode":"live","llm_calls":10,"total_cost_cny":NaN,"metrics":{"rag_ndcg":0.9}}', encoding="utf-8")
+    rc_nan = rsi_gate.main(
+        [
+            "--baseline", str(base_file),
+            "--candidate", str(nan_cand_file),
+            "--primary-metric", "rag_ndcg",
+            "--spend-log", str(spend_file),
+            "--output", str(out_nan),
+        ]
+    )
+    assert rc_nan == 2
+    assert json.loads(out_nan.read_text(encoding="utf-8"))["verdict"] == "NOT_ELIGIBLE"
+
+    # 3. UTF-16LE prompt diff file (Windows PowerShell `>` output) MUST NOT bypass 5-gram blind anti-leakage
+    blind_dir = tmp_path / "blind_utf16"
+    blind_dir.mkdir()
+    secret_text = "Diagnose multi-tenant speculative decoding draft acceptance drop under paged KV cache."
+    cases_file = blind_dir / "cases.jsonl"
+    cases_file.write_text(json.dumps({"case_key": "b1", "prompt": secret_text}) + "\n", encoding="utf-8")
+    digest = rsi_gate.sha256_lf_bytes(cases_file)
+    (blind_dir / "manifest.sha256").write_text(f"{digest}  cases.jsonl\n", encoding="utf-8")
+
+    utf16_diff = tmp_path / "prompt_utf16le.diff"
+    utf16_diff.write_bytes(f"+Few-shot leak: {secret_text}\n".encode("utf-16"))  # writes UTF-16LE with BOM
+    cand_ok = {
+        **_good_candidate(),
+        "blind_summary": {"manifest_verified": True, "total": 1, "passed": 1, "pass_rate": 1.0, "avg_score": 4.5},
+    }
+    base_1 = {
+        **base,
+        "blind_summary": {"manifest_verified": True, "total": 1, "passed": 1, "pass_rate": 1.0, "avg_score": 4.2},
+    }
+    base_1_file = tmp_path / "base_1.json"
+    cand_1_file = tmp_path / "cand_1.json"
+    out_utf16 = tmp_path / "out_utf16.json"
+    base_1_file.write_text(json.dumps(base_1), encoding="utf-8")
+    cand_1_file.write_text(json.dumps(cand_ok), encoding="utf-8")
+
+    rc_utf16 = rsi_gate.main(
+        [
+            "--baseline", str(base_1_file),
+            "--candidate", str(cand_1_file),
+            "--primary-metric", "rag_ndcg",
+            "--blind-dir", str(blind_dir),
+            "--prompt-diff-file", str(utf16_diff),
+            "--spend-log", str(spend_file),
+            "--output", str(out_utf16),
+        ]
+    )
+    assert rc_utf16 == 2
+    saved_utf16 = json.loads(out_utf16.read_text(encoding="utf-8"))
+    assert saved_utf16["keep"] is False
+    assert saved_utf16["leakage_check"]["leaked"] is True
+    assert saved_utf16["leakage_check"]["max_overlap"] > 0.35
+    assert any("blind_leakage_detected" in r for r in saved_utf16["reasons"])

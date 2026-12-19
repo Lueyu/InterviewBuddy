@@ -201,3 +201,18 @@ def test_adr_0023_workflow_and_windows_scheduler_script_hardening(tmp_path: Path
             timeout=30,
         )
         assert proc_bad.returncode != 0
+
+
+def test_gate_passthrough_top_level_flags_synced_with_cli_parser() -> None:
+    """Ensure `_TOP_LEVEL_VALUE_FLAGS` in `gates.py` stays synced with global value flags in `cli.build_parser()`."""
+    from scripts.rsi.cli import build_parser
+    from scripts.rsi.gates import _TOP_LEVEL_VALUE_FLAGS
+
+    parser = build_parser()
+    parser_value_flags = {
+        opt
+        for action in parser._actions
+        if action.option_strings and action.nargs != 0 and "--help" not in action.option_strings
+        for opt in action.option_strings
+    }
+    assert _TOP_LEVEL_VALUE_FLAGS == parser_value_flags

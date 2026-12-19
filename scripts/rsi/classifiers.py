@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import math
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from datetime import datetime, timedelta
 from typing import Any
 
@@ -81,6 +81,30 @@ def _safe_str_list(raw: Any) -> list[str]:
     return [str(x).strip() for x in raw if str(x).strip()]
 
 
+_HEX_CHARS = frozenset("0123456789abcdef")
+
+
+def _is_hex_sha(value: str) -> bool:
+    return 7 <= len(value) <= 40 and all(ch in _HEX_CHARS for ch in value)
+
+
+def release_sha_matches(current_release_sha: str | None, shas: Sequence[str]) -> bool:
+    """Match git release SHAs tolerating 7-char vs 8/12/40-char hex short-prefix variance."""
+    cur = str(current_release_sha or "").strip().lower()
+    if not cur:
+        return False
+    cur_is_hex = _is_hex_sha(cur)
+    for raw in shas:
+        s = str(raw or "").strip().lower()
+        if not s:
+            continue
+        if s == cur:
+            return True
+        if cur_is_hex and _is_hex_sha(s) and (s.startswith(cur) or cur.startswith(s)):
+            return True
+    return False
+
+
 def is_ai_quality_bad_case(bc: Mapping[str, Any]) -> bool:
     """Return True only for AI-quality bad cases (excludes system_error failures & user_feedback_down)."""
     src = str(bc.get("source") or "").strip().lower()
@@ -111,7 +135,9 @@ def classify_error_cluster(
     shas = _safe_str_list(cluster.get("release_shas"))
     seen_current = cluster.get("seen_on_current_release")
     if seen_current is None:
-        seen_current = True if (not current_release_sha or not shas) else (current_release_sha in shas)
+        seen_current = True if (not current_release_sha or not shas) else release_sha_matches(current_release_sha, shas)
+    elif not seen_current and current_release_sha and shas and release_sha_matches(current_release_sha, shas):
+        seen_current = True
 
     if not seen_current and current_release_sha and shas:
         return {
@@ -263,7 +289,8 @@ def classify_tool_call_cluster(
     shas = _safe_str_list(cluster.get("release_shas"))
 
     if current_release_sha:
-        if cluster.get("seen_on_current_release") is False or (shas and current_release_sha not in shas):
+        sha_match = release_sha_matches(current_release_sha, shas) if shas else None
+        if (cluster.get("seen_on_current_release") is False and sha_match is not True) or (shas and not sha_match):
             return {
                 "verdict_class": "STALE_RELEASE",
                 "actionable": False,
