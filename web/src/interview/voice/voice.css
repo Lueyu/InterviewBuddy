@@ -548,20 +548,20 @@ body:has(.cp-voice-pod[open]) { overflow: hidden; }
 .cp-voice-pod .vp-no-asr-hint {
   margin: 8px 0 6px;
 }
-.cp-voice-pod :is(.vp-head, .vp-setup-stage, .vp-actions, .vp-question:not(.vp-question--report)) p,
-.cp-voice-pod :is(.vp-head, .vp-setup-stage, .vp-actions, .vp-question:not(.vp-question--report)) summary,
-.cp-voice-pod :is(.vp-head, .vp-setup-stage, .vp-actions, .vp-question:not(.vp-question--report)) label {
+.cp-voice-pod :is(.vp-head, .vp-setup-stage, .vp-actions, .vp-question:where(:not(.vp-question--report))) p,
+.cp-voice-pod :is(.vp-head, .vp-setup-stage, .vp-actions, .vp-question:where(:not(.vp-question--report))) summary,
+.cp-voice-pod :is(.vp-head, .vp-setup-stage, .vp-actions, .vp-question:where(:not(.vp-question--report))) label {
   display: block;
   margin: 10px 0;
   color: var(--text-secondary);
   font-size: 14px;
   line-height: 1.65;
 }
-.cp-voice-pod :is(.vp-head, .vp-setup-stage, .vp-actions, .vp-question:not(.vp-question--report)) summary { cursor: pointer; color: var(--text-accent); }
+.cp-voice-pod :is(.vp-head, .vp-setup-stage, .vp-actions, .vp-question:where(:not(.vp-question--report))) summary { cursor: pointer; color: var(--text-accent); }
 .cp-voice-pod .vp-table, .cp-voice-pod pre { overflow: auto; }
 .cp-voice-pod :is(td, th) { padding: 8px; text-align: left; }
-.cp-voice-pod :is(.vp-head, .vp-setup-stage, .vp-actions, .vp-question:not(.vp-question--report)) small { font-size: 14px; color: var(--text-accent); }
-.cp-voice-pod :is(.vp-head, .vp-setup-stage, .vp-actions, .vp-question:not(.vp-question--report)) button {
+.cp-voice-pod :is(.vp-head, .vp-setup-stage, .vp-actions, .vp-question:where(:not(.vp-question--report))) small { font-size: 14px; color: var(--text-accent); }
+.cp-voice-pod :is(.vp-head, .vp-setup-stage, .vp-actions, .vp-question:where(:not(.vp-question--report))) button {
   background: transparent;
   border: 0;
   border-radius: 12px;
@@ -575,10 +575,10 @@ body:has(.cp-voice-pod[open]) { overflow: hidden; }
   touch-action: manipulation;
   transition: background-color 160ms ease;
 }
-.cp-voice-pod :is(.vp-head, .vp-setup-stage, .vp-actions, .vp-question:not(.vp-question--report)) button:hover:not(:disabled) { background-color: var(--bg-subtle); }
-.cp-voice-pod :is(.vp-head, .vp-setup-stage, .vp-actions, .vp-question:not(.vp-question--report)) button:disabled { opacity: .52; cursor: default; }
-.cp-voice-pod :is(.vp-head, .vp-setup-stage, .vp-actions, .vp-question:not(.vp-question--report)) button[aria-pressed=true] { color: var(--text-accent); background-color: var(--bg-subtle); }
-.cp-voice-pod .vp-question:not(.vp-question--report) button { color: var(--text-accent); }
+.cp-voice-pod :is(.vp-head, .vp-setup-stage, .vp-actions, .vp-question:where(:not(.vp-question--report))) button:hover:not(:disabled) { background-color: var(--bg-subtle); }
+.cp-voice-pod :is(.vp-head, .vp-setup-stage, .vp-actions, .vp-question:where(:not(.vp-question--report))) button:disabled { opacity: .52; cursor: default; }
+.cp-voice-pod :is(.vp-head, .vp-setup-stage, .vp-actions, .vp-question:where(:not(.vp-question--report))) button[aria-pressed=true] { color: var(--text-accent); background-color: var(--bg-subtle); }
+.cp-voice-pod .vp-question:where(:not(.vp-question--report)) button { color: var(--text-accent); }
 .cp-voice-pod .vp-row {
   display: flex;
   justify-content: center;
@@ -666,7 +666,7 @@ body:has(.cp-voice-pod[open]) { overflow: hidden; }
   .cp-voice-pod .vp-content .vp-actions:empty { display: none; }
   .cp-voice-pod .vp-confirm-stage textarea { scroll-margin-block: 8px; resize: vertical; }
   .cp-voice-pod .vp-no-asr-hint { margin: 0; }
-  .cp-voice-pod :is(.vp-head, .vp-setup-stage, .vp-actions, .vp-question:not(.vp-question--report)) button { min-height: 44px; min-width: 44px; }
+  .cp-voice-pod :is(.vp-head, .vp-setup-stage, .vp-actions, .vp-question:where(:not(.vp-question--report))) button { min-height: 44px; min-width: 44px; }
   .cp-voice-pod .vp-content .vp-bottom-controls button { padding-inline: 7px; }
   .cp-voice-pod .vp-actions .cp-voice-pod__primary-btn {
     width: min(88%, 280px);

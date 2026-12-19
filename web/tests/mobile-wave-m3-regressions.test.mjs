@@ -255,7 +255,7 @@ test("M3 static CSS invariants: Voice specificity & keyboard, Exam flex cockpit 
       readFile(SRC("interview/dev/devTelemetry.css"), "utf8"),
     ]);
 
-  assert.match(voiceCss, /\.cp-voice-pod :is\(\.vp-head, \.vp-setup-stage, \.vp-actions, \.vp-question:not\(\.vp-question--report\)\) button/, "VoiceCallPod keeps high specificity over chat.css while shielding VoiceBattleReportView");
+  assert.match(voiceCss, /\.cp-voice-pod :is\(\.vp-head, \.vp-setup-stage, \.vp-actions, \.vp-question:where\(:not\(\.vp-question--report\)\)\) button/, "VoiceCallPod keeps exact (0,2,1) specificity over chat.css without overriding primary CTA or flattening VoiceBattleReportView");
   assert.match(voiceCss, /html\[data-cp-mobile-keyboard="open"\] \.cp-voice-pod/, "VoiceCallPod adapts cleanly when mobile soft keyboard opens");
   assert.match(examCss, /\.cp-diff-lines\s*\{[\s\S]{0,80}width: max-content/, "CodeDiffView .cp-diff-lines wrapper spans full scroll width uniformly for short and long rows");
   assert.match(mobileNative, /\.cp-exam-cockpit[\s\S]{0,120}min-height: 100dvh/, "Exam cockpit uses flex-column 100dvh instead of fragile calc(100dvh - 74px)");
