@@ -1,5 +1,5 @@
 """Generic Harness capability, plugin, pack, principal, and runtime contract definitions."""
-from app.ai.harness.contracts.ports import TraceSinkPort, TurnRuntimePorts
+from app.ai.harness.contracts.ports import AutoRecallStorePort, TraceSinkPort, TurnRuntimePorts
 from app.ai.harness.contracts.specs import (
     VALID_CHANNELS,
     VALID_REQUIRED_ROLES,
@@ -24,6 +24,7 @@ from app.ai.harness.contracts.specs import (
 )
 
 __all__ = [
+    "AutoRecallStorePort",
     "CapabilityPlugin",
     "Channel",
     "CodeSourceBridge",

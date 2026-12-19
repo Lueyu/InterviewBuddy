@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
 from contextlib import AbstractAsyncContextManager
+from datetime import datetime
 from typing import Any, Protocol, runtime_checkable
 
 
@@ -46,7 +47,40 @@ class TraceSinkPort(Protocol):
         """Open an async transactional session for trace and span writes."""
 
 
+@runtime_checkable
+class AutoRecallStorePort(Protocol):
+    """Zero-ORM storage port for per-turn tail Auto-Recall retrieval."""
+
+    async def load_active_memories(
+        self,
+        workspace_id: int,
+        *,
+        query: str = "",
+        limit: int = 80,
+    ) -> list[dict[str, Any]]:
+        """Return normalized active workspace memories, optionally with unified `semantic_score`."""
+
+    async def expand_one_hop_links(
+        self,
+        workspace_id: int,
+        memory_ids: list[int],
+        *,
+        limit: int = 4,
+    ) -> list[dict[str, Any]]:
+        """Return hydrated 1-hop knowledge links connected to `memory_ids`."""
+
+    async def load_recent_exam_misses(
+        self,
+        workspace_id: int,
+        *,
+        since: datetime,
+        limit: int = 3,
+    ) -> list[dict[str, Any]]:
+        """Return recent non-assisted exam misses (`{title, verdict}`) since `since`."""
+
+
 __all__ = [
+    "AutoRecallStorePort",
     "TraceSinkPort",
     "TurnRuntimePorts",
 ]

@@ -10,6 +10,7 @@ import pytest
 
 from app.ai.harness.context.auto_recall import build_turn_auto_recall
 from app.ai.harness.context.token_counter import DEFAULT_TOKEN_COUNTER
+from app.domains.study.chat.ports import SqlAlchemyAutoRecallStore
 from app.models import KnowledgeLink, MemoryItem, Project, Question
 
 
@@ -106,7 +107,7 @@ async def test_auto_recall_retrieves_relevant_memories_one_hop_links_and_mid_ses
     await db_session.commit()
 
     res = await build_turn_auto_recall(
-        db_session,
+        SqlAlchemyAutoRecallStore(db_session),
         test_workspace.id,
         "解释 HNSW 向量检索的 ef_search 和多租户过滤问题",
         session_created_at=t_session_start,
@@ -115,7 +116,7 @@ async def test_auto_recall_retrieves_relevant_memories_one_hop_links_and_mid_ses
     assert 1 <= len(res.memories) <= 5
     assert all("OLD_SUPERSEDED_HNSW" not in m["content"] for m in res.memories)
     assert all(m.get("provenance") for m in res.memories)
-    assert any(l["entity_kind"] == "question" and l["relation"] == "evidences" for l in res.linked_items)
+    assert any(lnk["entity_kind"] == "question" and lnk["relation"] == "evidences" for lnk in res.linked_items)
     assert any("按 tenant_id 做 hash 路由" in c["content"] for c in res.mid_session_updates)
 
     rendered = res.to_directive_text()

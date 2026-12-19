@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 from functools import lru_cache
-import re
 from typing import Any, Literal
 
 from pydantic import BaseModel, Field
@@ -396,11 +395,12 @@ async def load_twin_turn_tail_context(
     question: str,
 ) -> dict[str, Any]:
     """Fetch per-turn tail auto-recall and pending retired habit notices without touching prefix."""
+    from app.domains.study.chat.auto_recall_port import SqlAlchemyAutoRecallStore
     from app.platform.i18n.core import request_language
 
     lang = request_language()
     recall = await build_turn_auto_recall(
-        session,
+        SqlAlchemyAutoRecallStore(session),
         row.workspace_id,
         question,
         session_created_at=row.created_at,
