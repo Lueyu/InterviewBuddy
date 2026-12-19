@@ -1,54 +1,38 @@
 """伴学回合顶层执行入口（`_execute_reply`）与客户端断线重连 SSE 消息流（`message_stream`）。"""
 from __future__ import annotations
-from app.domains.study.chat.channels import expire_generations
-import sys
+
 import asyncio
 import json
 import logging
-import re
+import sys
 import time
-from contextlib import asynccontextmanager, suppress
-from dataclasses import dataclass, field
-from datetime import datetime, timedelta, timezone
+from contextlib import suppress
 
-from sqlalchemy import case, func, literal, select, update
-from sqlalchemy.dialects.postgresql import JSONB, array
-from sqlalchemy.exc import SQLAlchemyError
-from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
-
-from app.config import MAX_STUDY_TIMEOUT_SECONDS, get_settings
-from app.db import SessionLocal
-from app.platform.i18n.generation import generation_message, saved_language
-from app.platform.i18n.core import Locale, using_language
-from app.platform.i18n.core import message as localized_message
-from app.models.jd import JdSource
-from app.models.study_chat import StudyMessage, StudySession
-from app.ai.telemetry.http_middleware import bind_correlation_context, current_correlation_id, current_trace_id, get_logger
-from app.platform.errors import build_error_object, classify_llm_error
-from app.ai.llm.adapter import AgentAdapter, LLMCallResult, get_llm_config, is_context_length_result
-from app.platform.security.outbound import OutboundPolicyError
-from app.ai.llm.billing import BillingScope, BudgetPolicyError
-from app.domains.study.chat.capacity import generation_event, interrupted_coach
-from app.domains.study.routing_policy import (
-    POLICY_VERSION,
-    STREAM_CAPABILITIES,
-    transient_failure,
-    tutoring_intent,
-    tutoring_profiles,
+from app.ai.llm.billing import BudgetPolicyError
+from app.ai.telemetry.http_middleware import (
+    current_correlation_id,
+    get_logger,
 )
-
+from app.config import MAX_STUDY_TIMEOUT_SECONDS
+from app.domains.study.chat.capacity import generation_event
 from app.domains.study.chat.channels import (
     STREAM_HEARTBEAT_SECONDS,
-    _StreamChannel,
     _release_channel,
-    expired_reply_error,
-    interrupt_content,
-    lease_deadline,
+    _StreamChannel,
+    expire_generations,
 )
-from app.domains.study.chat.orchestrator import _keep_generation_lease
-from app.domains.study.chat.otel_persistence import _persist_study_chat_otel_trace
-from app.domains.study.chat.prompt_composer import _compose_request
+from app.domains.study.chat.generation_lifecycle import _keep_generation_lease
+from app.domains.study.chat.ports import _compose_request, _persist_study_chat_otel_trace
 from app.domains.study.chat.turn_loader import _load_turn, _resolve_turn_hybrid_routing
+from app.models.study_chat import StudyMessage, StudySession
+from app.platform.errors import build_error_object
+from app.platform.i18n.core import message as localized_message
+from app.platform.i18n.core import using_language
+from app.platform.i18n.generation import saved_language
+from app.platform.security.outbound import OutboundPolicyError
+from sqlalchemy import func, literal, select, update
+from sqlalchemy.dialects.postgresql import JSONB, array
+
 
 def _pkg():
     return sys.modules[__package__]
@@ -267,7 +251,6 @@ async def _execute_reply(message_id: int, attempt: int, *, submitted_at=None, ac
     try:
         from app.ai.rsi.context import bind_rsi_attribution
         from app.ai.rsi.overrides import ensure_tier1_overrides_fresh
-        from app.models.workspace import Workspace
 
         async with _pkg().SessionLocal() as session:
             turn = await _load_turn(session, message_id, attempt, coach, trace)
@@ -296,7 +279,7 @@ async def _execute_reply(message_id: int, attempt: int, *, submitted_at=None, ac
                 with using_language(language):
                     await _resolve_turn_hybrid_routing(turn, trace, settings)
                     await _pkg()._gather_sources(session, turn, timeout, save)
-                    # Pillar 2 (0ms TTFT impact): Epoch compaction runs asynchronously in `post_turn.py`
+                    # Pillar 2 (0ms TTFT impact): Epoch compaction runs asynchronously in `app/ai/memory/post_turn.py`
                     # after the user's streaming reply completes, never blocking pre-stream TTFT.
                     _compose_request(turn, trace, language)
                 if (
@@ -305,8 +288,8 @@ async def _execute_reply(message_id: int, attempt: int, *, submitted_at=None, ac
                     or bool(turn.get("retired_habit_notices"))
                 ):
                     try:
-                        from sqlalchemy import text as sql_text
                         from app.domains.learning.delivery_habits import ack_retired_habit_notices
+                        from sqlalchemy import text as sql_text
 
                         async with _pkg().SessionLocal() as proj_session:
                             await proj_session.execute(sql_text("SET LOCAL lock_timeout = '150ms'"))

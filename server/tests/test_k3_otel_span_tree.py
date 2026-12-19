@@ -5,10 +5,17 @@ import re
 
 import httpx
 import pytest
-
+from app.ai.telemetry.tracing import (
+    add_span,
+    build_span_tree,
+    export_trace_otlp,
+    finish_trace,
+    serialize_span_node,
+    start_trace,
+    summarize_trace_cache,
+)
 from app.main import app
 from app.models import DecisionRecord, TraceSpan, Workspace
-from app.ai.telemetry.tracing import add_span, build_span_tree, export_trace_otlp, finish_trace, serialize_span_node, start_trace, summarize_trace_cache
 
 pytestmark = pytest.mark.usefixtures("enrolled_default_owner")
 
@@ -36,7 +43,7 @@ async def test_k3_otel_span_tree_hierarchy_otlp_and_observatory_endpoints(
         span_kind="INTERNAL",
         detail={"io_summary": "user question -> coaching response"},
     )
-    rag = add_span(
+    add_span(
         db_session,
         tr,
         "rag.parallel_gather",
@@ -64,7 +71,7 @@ async def test_k3_otel_span_tree_hierarchy_otlp_and_observatory_endpoints(
             "finish_reason": "stop",
         },
     )
-    tool_err = add_span(
+    add_span(
         db_session,
         tr,
         "tool.read_file",
@@ -74,7 +81,7 @@ async def test_k3_otel_span_tree_hierarchy_otlp_and_observatory_endpoints(
         status=TraceSpan.STATUS_ERROR,
         detail={"tool_name": "read_file", "tool_status": "error", "error_code": "timeout"},
     )
-    healed = add_span(
+    add_span(
         db_session,
         tr,
         "gen_ai.chat · Retry",
@@ -193,19 +200,17 @@ async def test_k3_runtime_study_chat_emits_live_span_tree_with_react_and_healed_
     db_session, test_workspace, enrolled_default_owner, synthetic_model_dns, monkeypatch
 ):
     import json
-    from dataclasses import replace
-    from fastapi import BackgroundTasks
-    from sqlalchemy.ext.asyncio import async_sessionmaker
 
+    from app.ai.llm import adapter as llm_service
+    from app.ai.llm import billing
     from app.api.v1 import study_chat as chat_api
     from app.config import get_settings
     from app.db import get_session
-    from app.models import StudyMessage
     from app.domains.study import chat as chat_worker
-    from app.ai.harness import tools as agent_tools
-    from app.ai.llm import adapter as llm_service
-    from app.ai.llm import billing
+    from app.models import StudyMessage
+    from fastapi import BackgroundTasks
     from model_transport_fixtures import install_model_transport
+    from sqlalchemy.ext.asyncio import async_sessionmaker
 
     class _SettingsProxy:
         def __init__(self, base, **overrides):
@@ -357,10 +362,9 @@ async def test_k3_persist_trace_links_round_3_and_context_shrink_to_llm_parents(
 ):
     from datetime import datetime, timezone
 
-    from sqlalchemy.ext.asyncio import async_sessionmaker
-
-    from app.models import StudyMessage, StudySession
     from app.domains.study import chat as chat_worker
+    from app.models import StudyMessage, StudySession
+    from sqlalchemy.ext.asyncio import async_sessionmaker
 
     factory = async_sessionmaker(db_session.bind, expire_on_commit=False, autoflush=False)
     monkeypatch.setattr(chat_worker, "SessionLocal", factory)
@@ -430,12 +434,15 @@ async def test_k5_otlp_calibration_all_7_battle_spans_and_push_http(
     monkeypatch,
 ):
     from datetime import datetime, timezone
-    from sqlalchemy.ext.asyncio import async_sessionmaker
 
-    from app.ai.telemetry import BATTLE_SPAN_NAMES, push_trace_otlp_http
+    from app.ai.telemetry import (
+        BATTLE_SPAN_NAMES,
+        push_trace_otlp_http,
+        record_rag_pipeline_spans,
+    )
     from app.domains.study import chat as chat_worker
-    from app.domains.study.chat.otel_persistence import record_battle_spans, record_rag_pipeline_spans
     from app.models import StudyMessage, StudySession, Trace
+    from sqlalchemy.ext.asyncio import async_sessionmaker
 
     assert len(BATTLE_SPAN_NAMES) == 7
     assert set(BATTLE_SPAN_NAMES) == {

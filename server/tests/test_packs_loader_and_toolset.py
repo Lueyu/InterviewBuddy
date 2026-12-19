@@ -2,28 +2,26 @@
 from __future__ import annotations
 
 import ast
-import hashlib
 import json
 from pathlib import Path
-from types import SimpleNamespace
 from typing import Any
 
-from fastapi import FastAPI
 import httpx
 import pytest
-
 from app.ai.harness.contracts import PolicyPrincipal, RuntimeCapabilities
 from app.ai.harness.policy import PolicyEngine
-from app.ai.harness.registry import bootstrap as reg_bootstrap, get_harness_registry
+from app.ai.harness.registry import bootstrap as reg_bootstrap
+from app.ai.harness.registry import get_harness_registry
 from app.ai.harness.tools import AgentToolContext
 from app.ai.harness.tools.toolset import (
     CODE_TOOL_ORDER,
     CORE_TOOL_ORDER,
     EXEC_TOOL_ORDER,
-    ToolsetComposer,
     WEB_TOOL_NAME,
+    ToolsetComposer,
 )
 from app.models.workspace import Workspace
+from fastapi import FastAPI
 
 SERVER_ROOT = Path(__file__).resolve().parent.parent
 REPO_ROOT = SERVER_ROOT.parent
@@ -290,7 +288,6 @@ def test_pack_loader_fails_closed_on_invalid_tools_missing_skills_secrets_or_dup
 
 
 def test_toolset_composer_pack_intersection_policy_and_skill_override(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, self_hosted_source_runtime) -> None:
-    from app.ai.packs import PackRegistry
     from app.ai.harness.tools.generic.errors import resolve_pack_contract
     from app.ai.harness.tools.generic.skill_tool import LoadSkillArgs, load_skill_tool
 
@@ -417,7 +414,6 @@ def test_toolset_composer_pack_intersection_policy_and_skill_override(tmp_path: 
 @pytest.mark.asyncio
 async def test_packs_api_workspace_pack_id_and_dockerfile(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from app.api.v1 import packs as packs_api
-    from app.ai.packs import PackRegistry
 
     _write_pack_bundle(tmp_path, pack_id="ai-engineering", industry_key="tech_ai", is_default=True)
     reg = get_harness_registry()
@@ -461,7 +457,7 @@ async def test_packs_api_workspace_pack_id_and_dockerfile(tmp_path: Path, monkey
 
 def test_five_core_skills_aliases_and_pack_prompt_composer(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from app.domains.study import builtin_skills
-    from app.domains.study.chat.prompt_composer import _compact_skill_index_prompt
+    from app.domains.study.chat.ports import _compact_skill_index_prompt
     from app.domains.study.plugin import STUDY_PLUGIN
 
     md_stems = sorted(p.stem for p in STUDY_PLUGIN.skills_dir.glob("*.md"))
@@ -655,7 +651,7 @@ def test_real_builtin_packs_include_twin_coaching_contract_assets_and_consulting
 
 def test_english_compact_skill_index_emits_zero_cjk_across_loaded_packs() -> None:
     from app.ai.harness.registry import ensure_plugins_bootstrapped, get_harness_registry
-    from app.domains.study.chat.prompt_composer import _compact_skill_index_prompt
+    from app.domains.study.chat.ports import _compact_skill_index_prompt
 
     ensure_plugins_bootstrapped()
     get_harness_registry().packs.load_default_packs()

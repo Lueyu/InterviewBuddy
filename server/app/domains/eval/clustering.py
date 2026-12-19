@@ -1,8 +1,8 @@
 """Deterministic 9-category Bad Case Taxonomy clustering & ticket normalization."""
 from __future__ import annotations
 
-from collections import defaultdict
 import re
+from collections import defaultdict
 from typing import Any
 
 from app.ai.telemetry.diagnostics import redact_sensitive_text
@@ -20,8 +20,8 @@ VALID_SEVERITIES = frozenset({"P0", "P1", "P2"})
 MODULE_RELATED_FILES: dict[str, list[str]] = {
     "study_chat": [
         "server/app/domains/study/chat/service.py",
-        "server/app/domains/study/chat/streaming.py",
-        "server/app/ai/harness/loop.py",
+        "server/app/ai/harness/loop/stream_runner.py",
+        "server/app/ai/harness/loop/turn_runner.py",
     ],
     "rag": [
         "server/app/ai/rag/__init__.py",
@@ -73,7 +73,7 @@ MODULE_RELATED_FILES: dict[str, list[str]] = {
         "server/app/domains/study/chat/service.py",
     ],
     "resilience_concurrency": [
-        "server/app/domains/study/chat/streaming.py",
+        "server/app/ai/harness/loop/stream_runner.py",
         "server/app/api/v1/exams.py",
         "server/app/api/v1/memory.py",
         "server/app/api/v1/knowledge.py",
@@ -83,7 +83,7 @@ MODULE_RELATED_FILES: dict[str, list[str]] = {
         "server/app/ai/harness/loop/react_helpers.py",
         "server/app/ai/harness/loop/trajectory.py",
         "server/app/ai/harness/context/masking.py",
-        "server/app/domains/study/chat/tool_fit.py",
+        "server/app/ai/harness/context/tool_fit.py",
         "server/app/ai/harness/subagents/tree_budget.py",
         "server/app/platform/sandbox/warm_pool.py",
         "server/app/ai/harness/mcp/gateway.py",

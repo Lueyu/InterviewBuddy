@@ -6,28 +6,37 @@ from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 
 import pytest
-from fastapi import FastAPI
-from httpx import ASGITransport, AsyncClient
-from sqlalchemy import select
-
+from app.ai.harness.contracts.specs import PolicyPrincipal
+from app.ai.memory.post_turn import _extract_prefix_pin_patch
 from app.api.deps import get_session, get_workspace, get_workspace_principal
 from app.api.v1.twin import router as twin_router
-from app.ai.harness.contracts.specs import PolicyPrincipal
 from app.domains.learning.delivery_habits import record_habit_turn_observation
 from app.domains.study.chat.channels import fit_messages
-from app.domains.study.chat.post_turn import _apply_prefix_pins
-from app.domains.study.chat.prompt_composer import _compose_request
+from app.domains.study.chat.ports import (
+    _compose_request,
+    apply_prefix_pins_to_session,
+    assemble_study_blocks_and_prose,
+)
 from app.domains.study.chat.turn_loader import _gather_sources, _load_turn
-from app.domains.study.chat.visual_dedup import assemble_study_blocks_and_prose
 from app.domains.study.coach_contract import (
     COACH_RETAKE_VISUAL_SPEC,
     JD_BATTLEGROUND_VISUAL_SPEC,
     MAX_AUTO_RETAKE_CARDS_PER_SESSION,
     SESSION_COACH_FEEDBACK_SETTING,
-    build_jd_battleground_card,
     validate_coach_retake_card,
 )
-from app.models import ConfigAuditLog, Event, JdSource, MemoryItem, Project, ProjectCard, Skill, SkillState, StudyMessage, StudySession
+from app.models import (
+    JdSource,
+    MemoryItem,
+    Project,
+    ProjectCard,
+    Skill,
+    SkillState,
+    StudyMessage,
+    StudySession,
+)
+from fastapi import FastAPI
+from httpx import ASGITransport, AsyncClient
 
 
 def _build_twin_test_app(db_session, ws) -> FastAPI:
@@ -243,7 +252,9 @@ async def test_study_chat_messages0_sha256_byte_constant_while_tail_recall_updat
     assert "Scenario B" in msg0_turn1 or "B 类" in msg0_turn1
     assert "INITIAL_FACT" in msg0_turn1
 
-    await _apply_prefix_pins(db_session, turn1)
+    pins1 = _extract_prefix_pin_patch(turn1)
+    if pins1:
+        await apply_prefix_pins_to_session(db_session, session_id=int(turn1["row"].id), pins=pins1)
     a1.status = "completed"
     a1.content = "项目里用 Redis 幂等键..."
     await db_session.commit()
@@ -472,7 +483,7 @@ async def test_render_visual_twin_specs_and_coach_context_wiring(db_session, tes
         ack_retired_habit_notices,
         peek_retired_habit_notices,
     )
-    from app.domains.study.chat.visual_dedup import assemble_study_blocks_and_prose
+    from app.domains.study.chat.ports import assemble_study_blocks_and_prose
     from app.domains.study.coach_contract import load_twin_session_pins, validate_coach_retake_visual_call
 
     ensure_plugins_bootstrapped()

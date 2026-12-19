@@ -6,22 +6,17 @@ from __future__ import annotations
 
 import asyncio
 import base64
-from datetime import datetime, timedelta, timezone
 import hashlib
 import json
 import time
+from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from uuid import uuid4
 
 import httpx
 import pytest
 import pytest_asyncio
-from fastapi import BackgroundTasks
-from sqlalchemy import select
-from sqlalchemy.ext.asyncio import async_sessionmaker
-
-from test_llm_stream_transport import CONFIG, DONE, Body, event, frame, install
-
+from app.ai.harness.context import attach_prompt_debug
 from app.ai.harness.context.token_counter import DEFAULT_TOKEN_COUNTER
 from app.ai.harness.loop.react import BoundedReActBudget, run_bounded_react_loop
 from app.ai.harness.routing.router import clear_route_decision_cache, route_hybrid_intent
@@ -29,21 +24,24 @@ from app.ai.harness.tools import AgentToolContext, agent_tools_prompt, get_study
 from app.ai.llm.adapter import AgentAdapter, LLMCallResult, ToolCallItem, model_supports_vision
 from app.ai.llm.model_registry import normalize_llm_registry_payload, save_llm_registry
 from app.ai.llm.presets import model_capabilities_for
-from app.ai.llm.stream import ChatCompletionStream, DsmlStreamFilter, strip_dsml_markup
-from app.ai.memory.long_term.budget_assembler import build_layered_memory_context, build_memory_context
+from app.ai.llm.stream import ChatCompletionStream, strip_dsml_markup
+from app.ai.memory.long_term.budget_assembler import build_memory_context
 from app.api.v1 import study_chat as chat_api
 from app.config import get_settings
-from app.domains.project.sources import _ensure_codekit; _ensure_codekit()
-from codekit.autopilot import sources as autopilot_sources
+from app.domains.project.sources import _ensure_codekit
 from app.domains.study import chat as chat_worker
 from app.domains.study.blocks import block_prompt, extract_blocks
-from app.domains.study.chat.tool_fit import attach_prompt_debug
 from app.domains.study.import_extract import _fast_extraction_cfg, parse_llm_extracted_questions
 from app.domains.study.import_staging import parse_and_stage_chat_materials
-from app.domains.study.routing_policy import profile as routing_profile, tutoring_intent, tutoring_profiles
-from app.models import AppSetting, MemoryItem, Project, StudyMessage, StudySession
-from app.platform.auth.secret_storage import seal_setting
+from app.domains.study.routing_policy import profile as routing_profile
+from app.domains.study.routing_policy import tutoring_intent, tutoring_profiles
+from app.models import MemoryItem, Project, StudyMessage, StudySession
+from fastapi import BackgroundTasks
+from sqlalchemy.ext.asyncio import async_sessionmaker
+from test_llm_stream_transport import CONFIG, DONE, Body, event, frame, install
 
+_ensure_codekit()
+from codekit.autopilot import sources as autopilot_sources  # noqa: E402
 
 # ---------------------------------------------------------------------------
 # Helpers & /chat/19 realistic fixtures
@@ -284,7 +282,7 @@ async def test_m1_reasoning_stream_timeout_grace_and_stalled_abort():
     # Completely stalled stream with no chunks -> still aborts on first_content_timeout
     stream_stall = ChatCompletionStream(meta={}, started_at=time.monotonic(), first_content_timeout=0.08)
     resp_stall = httpx.Response(200, headers={"content-type": "text/event-stream"}, stream=Body([], stall=True))
-    with pytest.raises(Exception):
+    with pytest.raises(Exception):  # noqa: B017
         await asyncio.wait_for(stream_stall.read(resp_stall), timeout=2.0)
 
 
@@ -540,7 +538,7 @@ async def test_m2_study_chat_deduplicates_duplicate_diagrams_and_recovers_from_d
             "override_applied": False,
         }
 
-    monkeypatch.setattr("app.domains.study.chat.prompt_composer.resolve_turn_llm_config", fake_resolve)
+    monkeypatch.setattr("app.domains.study.chat.turn_model_config.resolve_turn_llm_config", fake_resolve)
     monkeypatch.setattr(chat_worker, "resolve_turn_llm_config", fake_resolve)
 
     # Simulate LLM calling render_diagram once, then emitting duplicate diagram inside study-blocks + DSML
@@ -1929,9 +1927,11 @@ async def test_eval_m2_stream_reasoning_stall_limit_and_timeout_defaults(monkeyp
 
 @pytest.mark.asyncio
 async def test_eval_m2_run_stream_attempt_active_grace_and_silent_hang(monkeypatch):
-    from app.domains.study.chat import streaming as streaming_mod
+    from app.ai.harness.loop import run_stream_attempt
+    from app.domains.study import chat as pkg
+    from app.domains.study.chat.channels import STREAM_LIVE_PUSH_SECONDS
+    from app.domains.study.chat.ports import StudyTurnRuntimePorts
 
-    pkg = streaming_mod._pkg()
     monkeypatch.setattr(pkg, "STREAM_POLL_SECONDS", 60.0)
     monkeypatch.setattr(pkg, "_publish_live", lambda *_a, **_kw: None)
 
@@ -1972,7 +1972,7 @@ async def test_eval_m2_run_stream_attempt_active_grace_and_silent_hang(monkeypat
 
     call_ok = {"latency": {}}
     trace_ok = {"latency": {}, "calls": [call_ok]}
-    res_ok, _ = await streaming_mod.run_stream_attempt(
+    res_ok, _ = await run_stream_attempt(
         _ActiveSlowAdapter(),
         {"provider": "openai", "model": "kimi-k3.1-pro"},
         "kimi-k3.1-pro",
@@ -1987,6 +1987,8 @@ async def test_eval_m2_run_stream_attempt_active_grace_and_silent_hang(monkeypat
         attempt=1,
         trace=trace_ok,
         save=_noop_save,
+        ports=StudyTurnRuntimePorts(pkg),
+        live_push_interval_seconds=STREAM_LIVE_PUSH_SECONDS,
         outer_deadline=time.monotonic() + 5.0,
     )
     assert res_ok.ok is True
@@ -2001,7 +2003,7 @@ async def test_eval_m2_run_stream_attempt_active_grace_and_silent_hang(monkeypat
 
     call_hang = {"latency": {}}
     trace_hang = {"latency": {}, "calls": [call_hang]}
-    res_hang, _ = await streaming_mod.run_stream_attempt(
+    res_hang, _ = await run_stream_attempt(
         _SilentHangAdapter(),
         {"provider": "openai", "model": "kimi-k3.1-pro"},
         "kimi-k3.1-pro",
@@ -2016,6 +2018,8 @@ async def test_eval_m2_run_stream_attempt_active_grace_and_silent_hang(monkeypat
         attempt=1,
         trace=trace_hang,
         save=_noop_save,
+        ports=StudyTurnRuntimePorts(pkg),
+        live_push_interval_seconds=STREAM_LIVE_PUSH_SECONDS,
         outer_deadline=time.monotonic() + 5.0,
     )
     assert res_hang.ok is False
@@ -2024,7 +2028,8 @@ async def test_eval_m2_run_stream_attempt_active_grace_and_silent_hang(monkeypat
 
 @pytest.mark.asyncio
 async def test_eval_m2_router_never_disables_tools_and_keeps_system_prefix_stable(monkeypatch):
-    from app.domains.study.chat.prompt_composer import _compose_request, resolve_turn_tool_gating
+    from app.ai.harness.context import resolve_turn_tool_gating
+    from app.domains.study.chat.ports import _compose_request
 
     hd = SimpleNamespace(
         needs_clarification=True,

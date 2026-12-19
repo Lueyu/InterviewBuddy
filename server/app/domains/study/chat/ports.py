@@ -1,17 +1,22 @@
 """Study Chat 端口适配层：集中承载 ORM 会话/消息读写，隔离 `app.ai.*` 的 Zero-ORM 内核。"""
 from __future__ import annotations
 
+import sys
 from collections.abc import Callable
 from contextlib import asynccontextmanager
 from typing import Any
-
-from sqlalchemy import func, literal, select, update
-from sqlalchemy.dialects.postgresql import JSONB, array
 
 from app.ai.llm.billing import BillingScope
 from app.ai.memory.long_term import consolidate_turn_memories
 from app.domains.study.chat.auto_recall_port import SqlAlchemyAutoRecallStore
 from app.models.study_chat import StudyMessage, StudySession
+from app.platform.i18n.core import Locale
+from sqlalchemy import func, literal, select, update
+from sqlalchemy.dialects.postgresql import JSONB, array
+
+
+def _pkg() -> Any:
+    return sys.modules[__package__]
 
 
 async def apply_prefix_pins_to_session(
@@ -205,6 +210,32 @@ def build_study_context_hooks(*, render_conversation_fn: Callable[..., str] | No
     )
 
 
+def _compact_skill_index_prompt(
+    language: Locale, *, pack_id: str | None = None, workspace_id: int | None = None,
+) -> str:
+    """Return compact Study skill index (command + short description only, never full bodies)."""
+    from app.ai.harness.context import compact_skill_index_prompt
+    from app.domains.authoring.plugin import overlay_workspace_skills
+    from app.domains.study.builtin_skills import SKILL_SPECS, get_skill_spec
+
+    return compact_skill_index_prompt(
+        language,
+        pack_id=pack_id,
+        workspace_id=workspace_id,
+        overlay_skills_fn=overlay_workspace_skills,
+        builtin_skill_lookup_fn=get_skill_spec,
+        fallback_specs=SKILL_SPECS,
+    )
+
+
+def _compose_request(turn: dict[str, Any], trace: dict[str, Any], language: Locale) -> None:
+    """Assemble byte-stable session system prefix + dynamic per-turn `request_data['turn_directives']`."""
+    from app.ai.harness.context import compose_context_request
+
+    render_fn = getattr(_pkg(), "render_conversation", None)
+    compose_context_request(turn, trace, language, hooks=build_study_context_hooks(render_conversation_fn=render_fn))
+
+
 class StudyTraceSinkPort:
     """Implements `TraceSinkPort` via `_pkg().SessionLocal` with bounded lock timeout."""
 
@@ -237,6 +268,33 @@ class StudyTraceSinkPort:
             .where(DecisionRecord.id == decision_record_id, DecisionRecord.workspace_id == workspace_id)
             .values(trace_id=trace_id)
         )
+
+
+async def _persist_study_chat_otel_trace(turn: dict | None, trace: dict, *, status: str) -> None:
+    """Persist Study Chat OpenTelemetry span tree and trajectory via `StudyTraceSinkPort`."""
+    from app.ai.harness.loop import persist_study_chat_trajectory_safe
+    from app.ai.rag.context_cache import enrich_rag_lineage_for_trace
+    from app.ai.telemetry import persist_chat_otel_trace
+
+    await persist_chat_otel_trace(
+        turn,
+        trace,
+        status=status,
+        trace_sink=StudyTraceSinkPort(_pkg()),
+        enrich_rag_lineage_fn=enrich_rag_lineage_for_trace,
+        persist_trajectory_fn=persist_study_chat_trajectory_safe,
+    )
+
+
+def assemble_study_blocks_and_prose(**kwargs: Any) -> Any:
+    """Inject Study card validation and provenance sanitization into visual block assembly."""
+    from app.ai.harness.tools import assemble_study_blocks_and_prose as core_assemble
+    from app.domains.study.coach_contract import validate_coach_retake_card
+    from app.domains.study.source_verification import sanitize_block_code_provenance
+
+    kwargs.setdefault("validate_retake_card_fn", validate_coach_retake_card)
+    kwargs.setdefault("sanitize_block_provenance_fn", sanitize_block_code_provenance)
+    return core_assemble(**kwargs)
 
 
 class StudyTurnRuntimePorts:
@@ -314,7 +372,7 @@ def build_study_turn_hooks(
     from app.ai.harness.loop import TurnDomainHooks
     from app.domains.study.blocks import TEXT_ONLY, extract_blocks, teaching_diagram_fallback
     from app.domains.study.chat.channels import STREAM_LIVE_PUSH_SECONDS, _messages_tokens, fit_messages
-    from app.domains.study.chat.prompt_composer import attempt_deadline
+    from app.domains.study.chat.turn_model_config import attempt_deadline
     from app.domains.study.coach_contract import record_persisted_auto_retake_card, validate_coach_retake_card
     from app.domains.study.routing_policy import transient_failure, tutoring_profiles
     from app.domains.study.source_verification import sanitize_block_code_provenance
@@ -345,7 +403,11 @@ __all__ = [
     "StudySessionMemoryStore",
     "StudyTraceSinkPort",
     "StudyTurnRuntimePorts",
+    "_compact_skill_index_prompt",
+    "_compose_request",
+    "_persist_study_chat_otel_trace",
     "apply_prefix_pins_to_session",
+    "assemble_study_blocks_and_prose",
     "build_study_context_hooks",
     "build_study_turn_hooks",
     "resolve_fast_post_turn_cfg",

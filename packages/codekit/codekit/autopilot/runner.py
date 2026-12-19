@@ -1,12 +1,11 @@
 """Stage executor (`execute_stage`) and full report assembler for codekit.autopilot."""
 from __future__ import annotations
 
+import sys
 from copy import deepcopy
 from dataclasses import replace
-import sys
 
-from codekit.autopilot.i18n import generation_message, report_message, saved_language
-from codekit.autopilot.model_client import (
+from codekit.autopilot.artifact_reuse import (
     _apply_claim_reviews,
     _baseline_artifacts,
     _change_context,
@@ -23,16 +22,17 @@ from codekit.autopilot.model_client import (
     _validate_claim_links,
     _validate_refs,
 )
+from codekit.autopilot.i18n import generation_message, report_message, saved_language
 from codekit.autopilot.schemas import (
     SAFETY_POLICY_VERSION,
     SCHEMA_VERSION,
+    SECTIONS,
     CandidateResponse,
     CrossResponse,
     ImpactResponse,
     ModuleResponse,
     PlanResponse,
     RuntimeContext,
-    SECTIONS,
     SectionResponse,
     StageError,
     _aggregate_claim_contract,

@@ -1,11 +1,9 @@
 """Unit tests for the SkillOpt-ready vertical Skill evaluation suite (schema, SUT prompt builder, compare gates, datasets)."""
 from __future__ import annotations
 
-import json
 from pathlib import Path
 
 import pytest
-
 from acceptance.skill_eval.compare import compare_reports, render_compare_markdown
 from acceptance.skill_eval.grader import render_review_sheet_markdown
 from acceptance.skill_eval.schema import VALID_SPLITS, grade_case_response, load_eval_cases
@@ -255,7 +253,7 @@ def test_general_guardrail_evaluators_and_gates():
 
 
 def test_mock_tool_gating_keeps_constant_toolset():
-    from app.domains.study.chat.prompt_composer import resolve_turn_tool_gating
+    from app.ai.harness.context import resolve_turn_tool_gating
 
     clarification_active, is_grill_active, allow_native_tools = resolve_turn_tool_gating(
         {"action": "interview", "coach": {"active_skills": ["mock"]}},

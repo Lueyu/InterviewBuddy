@@ -3,19 +3,15 @@ from __future__ import annotations
 
 import ast
 import io
-from pathlib import Path
 import re
 import struct
+import zipfile
+from pathlib import Path
 from typing import Any
 from uuid import uuid4
-import zipfile
 
-from fastapi import FastAPI, HTTPException
 import httpx
-from pydantic import BaseModel, ConfigDict
 import pytest
-from sqlalchemy import delete, select
-
 from app.ai.harness.contracts import (
     OpSpec,
     PackContract,
@@ -40,7 +36,7 @@ from app.domains.config_control.audit import record_config_audit, undo_config_au
 from app.domains.config_control.plugin import delete_workspace_op
 from app.domains.learning.memory_export import execute_memory_import_diff
 from app.domains.study import builtin_skills
-from app.domains.study.chat import prompt_composer
+from app.domains.study.chat import ports as chat_ports
 from app.entrypoints import capability_plugins
 from app.models import (
     AuthAccount,
@@ -51,6 +47,9 @@ from app.models import (
     User,
     Workspace,
 )
+from fastapi import FastAPI, HTTPException
+from pydantic import BaseModel, ConfigDict
+from sqlalchemy import delete, select
 
 SERVER_ROOT = Path(__file__).resolve().parent.parent
 
@@ -124,7 +123,6 @@ async def test_f1_workspace_delete_blocks_cross_workspace_cross_tenant_and_slug_
     await db_session.commit()
 
     ws_a1_id, ws_b1_id, ws_b2_id = ws_a_primary.id, ws_b_primary.id, ws_b_secondary.id
-    ws_b2_slug = ws_b_secondary.slug
     acct_a_id, acct_b_id = acct_a.id, acct_b.id
     u_a_id, u_b_id = u_a.id, u_b.id
     try:
@@ -406,7 +404,7 @@ async def test_f3_interface_mismatches_pack_id_skill_index_and_react_outcome(
         )
     )
     try:
-        idx_text = prompt_composer._compact_skill_index_prompt("en")
+        idx_text = chat_ports._compact_skill_index_prompt("en")
         assert "/custom_probe: Probe distributed consensus invariants." in idx_text
     finally:
         capability_plugins.bootstrap_all_plugins(reset=True)
@@ -417,7 +415,7 @@ async def test_f3_interface_mismatches_pack_id_skill_index_and_react_outcome(
 
     monkeypatch.setattr(reg, "skills", _BrokenSkills())
     with pytest.raises(AttributeError):
-        prompt_composer._compact_skill_index_prompt("zh-CN")
+        chat_ports._compact_skill_index_prompt("zh-CN")
 
     # 3c. BoundedReActOutcome has no duplicate visual_blocks declaration
     src = Path(react_helpers.__file__).read_text(encoding="utf-8")
@@ -445,7 +443,7 @@ def test_f4_skill_directives_and_prompts_align_with_harness_registry() -> None:
 
     scan_targets = [
         *md_files,
-        SERVER_ROOT / "app" / "domains" / "study" / "chat" / "prompt_composer.py",
+        SERVER_ROOT / "app" / "ai" / "harness" / "context" / "assembler.py",
         SERVER_ROOT / "app" / "domains" / "study" / "grill_engine.py",
         SERVER_ROOT / "app" / "domains" / "study" / "builtin_skills.py",
     ]

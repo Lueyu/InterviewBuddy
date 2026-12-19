@@ -330,6 +330,13 @@ def test_no_cue_gating_regexes_in_study_capacity() -> None:
         APP_ROOT / "domains" / "study" / "agent_tools" / "config_tools",
         APP_ROOT / "domains" / "learning" / "autonomous_memory_tools.py",
         APP_ROOT / "domains" / "learning" / "hitl_proposals.py",
+        APP_ROOT / "domains" / "study" / "chat" / "orchestrator.py",
+        APP_ROOT / "domains" / "study" / "chat" / "prompt_composer.py",
+        APP_ROOT / "domains" / "study" / "chat" / "streaming.py",
+        APP_ROOT / "domains" / "study" / "chat" / "tool_fit.py",
+        APP_ROOT / "domains" / "study" / "chat" / "post_turn.py",
+        APP_ROOT / "domains" / "study" / "chat" / "otel_persistence.py",
+        APP_ROOT / "domains" / "study" / "chat" / "visual_dedup.py",
     )
     still_present = [str(p.relative_to(APP_ROOT)) for p in removed_modules if p.exists()]
     assert not still_present, f"Legacy tool/trigger modules must be removed: {still_present}"
@@ -423,6 +430,25 @@ def test_cli_package_file_size_ratchet() -> None:
         if line_count > MAX_FILE_LINES:
             oversized.append(f"{rel}: {line_count} lines > {MAX_FILE_LINES}")
     assert not oversized, "CLI files exceeding line ceiling:\n" + "\n".join(oversized)
+
+
+def test_codekit_package_file_size_ratchet() -> None:
+    """Enforce <= 550L on every codekit module with zero legacy exemptions."""
+    codekit_root = SERVER_ROOT.parent / "packages" / "codekit" / "codekit"
+    assert codekit_root.is_dir(), f"Codekit package root missing: {codekit_root}"
+
+    scanned = 0
+    oversized: list[str] = []
+    for py_file in sorted(codekit_root.rglob("*.py")):
+        if "__pycache__" in py_file.parts:
+            continue
+        scanned += 1
+        rel = py_file.relative_to(codekit_root).as_posix()
+        line_count = len(py_file.read_text(encoding="utf-8-sig").splitlines())
+        if line_count > MAX_FILE_LINES:
+            oversized.append(f"{rel}: {line_count} lines > {MAX_FILE_LINES}")
+    assert scanned > 0, f"No codekit Python files discovered under {codekit_root}"
+    assert not oversized, "Codekit files exceeding line ceiling:\n" + "\n".join(oversized)
 
 
 def test_api_v1_file_size_ratchet() -> None:

@@ -6,12 +6,11 @@ from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import select
-
-from app.entrypoints.capability_plugins import bootstrap_all_plugins
+from app.ai.harness.context import fit_candidate_with_tools, new_fit_meta
 from app.ai.harness.tools import AgentToolContext, approve_tool_invocation
-from app.domains.study.chat.tool_fit import fit_candidate_with_tools, new_fit_meta
+from app.entrypoints.capability_plugins import bootstrap_all_plugins
 from app.models import Device, DeviceTask, StudySession
+from sqlalchemy import select
 
 
 def test_all_eight_plugins_register_including_ingest() -> None:
