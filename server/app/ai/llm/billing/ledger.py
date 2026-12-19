@@ -1,10 +1,8 @@
 """私有模型预算预留（reserve）与幂等原子结算（settle）账本（E2）。"""
 from __future__ import annotations
 
-from app.ai.llm.presets import find_eval_reference_price, normalize_base_url
+from app.ai.llm.presets import normalize_base_url
 from collections.abc import Mapping, Sequence
-from datetime import datetime, timedelta
-import os
 import sys
 from typing import Any
 from uuid import uuid4
@@ -19,11 +17,7 @@ from app.ai.llm.billing.pricing import (
     BillingScope,
     BudgetPolicyError,
     Charge,
-    cost,
-    cost_with_cache,
     messages_input_ceiling,
-    money,
-    resolve_model_billing,
     usage_tokens,
 )
 from app.models.app_setting import AppSetting
@@ -94,7 +88,6 @@ async def reserve(
         provider=cfg.get("provider"),
         model=cfg.get("model"),
     )
-    settings = _pkg().get_settings()
     clock = _pkg().now()
     day = clock.astimezone(CHINA).date()
     call_id = str(uuid4())
@@ -166,7 +159,6 @@ async def settle(
 ) -> Charge:
     """The first settlement wins. Ambiguous missing/invalid usage retains the reserve;
     explicit pre-execution schema parameter rejection settles at zero actual tokens."""
-    overrun_event: dict[str, Any] | None = None
     try:
         async with _pkg().SessionLocal.begin() as db:
             call = await db.get(PrivateModelCall, call_id)
@@ -175,8 +167,6 @@ async def settle(
                 call = await db.get(PrivateModelCall, call_id, with_for_update=True, populate_existing=True)
             if call is None:
                 raise BudgetPolicyError("BILLING_CALL_MISSING", status=503, phase="settlement", call_id=call_id)
-            mode = getattr(call, "billing_mode", "metered") or "metered"
-            savings_nano = 0
             if call.state == "RESERVED":
                 tokens = usage_tokens(usage, has_output=has_output)
                 if tokens is not None:

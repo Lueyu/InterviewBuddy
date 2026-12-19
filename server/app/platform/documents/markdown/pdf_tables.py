@@ -7,25 +7,16 @@ All third-party dependencies used here are MIT / Apache-2.0 / BSD licensed:
 """
 from __future__ import annotations
 
-import ast
 from collections import Counter
-import csv
 import io
-import json
-from pathlib import Path, PurePosixPath
+from pathlib import PurePosixPath
 import re
-import shutil
-import subprocess
-import tempfile
 from typing import Any
 from zipfile import ZIP_DEFLATED, ZIP_STORED, BadZipFile, ZipFile
 
 from app.platform.documents.policy import (
-    CODE_SUFFIXES,
-    IMAGE_SUFFIXES,
     ErrorKind,
     ParseRejected,
-    ParseResult,
     ParserPolicy,
 )
 
@@ -274,16 +265,16 @@ def _parse_pdf(raw: bytes, policy: ParserPolicy) -> tuple[str, dict[str, Any]]:
             para_top = 0.0
             prev_top = 0.0
 
-            def _flush_para() -> None:
+            def _flush_para(top_val: float, items: list[tuple[float, str]] = prose_items) -> None:
                 nonlocal para_buf
                 if para_buf.strip():
-                    prose_items.append((para_top, para_buf.strip()))
+                    items.append((top_val, para_buf.strip()))
                 para_buf = ""
 
-            def _flush_code() -> None:
+            def _flush_code(top_val: float, items: list[tuple[float, str]] = prose_items) -> None:
                 nonlocal code_buf
                 if code_buf:
-                    prose_items.append((code_top, "```\n" + "\n".join(code_buf) + "\n```"))
+                    items.append((top_val, "```\n" + "\n".join(code_buf) + "\n```"))
                 code_buf = []
 
             for ln in ordered_lines:
@@ -293,16 +284,16 @@ def _parse_pdf(raw: bytes, policy: ParserPolicy) -> tuple[str, dict[str, Any]]:
                 ratio = ln["size"] / max(body_size, 1.0)
                 is_heading = len(txt) <= 140 and ratio >= 1.11 and not txt.endswith(("。", ".", ";", "；", ","))
                 if ln["is_mono"] and not is_heading:
-                    _flush_para()
+                    _flush_para(para_top)
                     if not code_buf:
                         code_top = ln["top"]
                     code_buf.append(txt)
                     prev_top = ln["top"]
                     continue
 
-                _flush_code()
+                _flush_code(code_top)
                 if is_heading:
-                    _flush_para()
+                    _flush_para(para_top)
                     if ratio >= 1.65:
                         prefix = "#"
                     elif ratio >= 1.25:
@@ -316,10 +307,10 @@ def _parse_pdf(raw: bytes, policy: ParserPolicy) -> tuple[str, dict[str, Any]]:
 
                 # Bullet or numbered list item starts a new line
                 if re.match(r"^(?:[-*•▪◦]|\d+[.)、])\s+", txt):
-                    _flush_para()
+                    _flush_para(para_top)
                     para_top = ln["top"]
                     para_buf = re.sub(r"^[•▪◦]\s+", "- ", txt)
-                    _flush_para()
+                    _flush_para(para_top)
                     prev_top = ln["top"]
                     continue
 
@@ -329,7 +320,7 @@ def _parse_pdf(raw: bytes, policy: ParserPolicy) -> tuple[str, dict[str, Any]]:
                 else:
                     vgap = abs(ln["top"] - prev_top)
                     if vgap > max(body_size * 1.75, 18.0):
-                        _flush_para()
+                        _flush_para(para_top)
                         para_top = ln["top"]
                         para_buf = txt
                     elif para_buf.endswith("-") and para_buf[-2:-1].isalpha() and txt[:1].islower():
@@ -340,8 +331,8 @@ def _parse_pdf(raw: bytes, policy: ParserPolicy) -> tuple[str, dict[str, Any]]:
                         para_buf += " " + txt
                 prev_top = ln["top"]
 
-            _flush_code()
-            _flush_para()
+            _flush_code(code_top)
+            _flush_para(para_top)
 
             merged_page = [text_part for _, text_part in sorted(page_blocks + prose_items, key=lambda x: x[0])]
             page_text = "\n\n".join(merged_page).strip()

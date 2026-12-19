@@ -149,7 +149,9 @@ async def run_workflow_tool(
     _non_err_false_ok = frozenset({"pending_approval", "queued", "deferred", "degraded_no_llm"})
     raw_ok = bool(res_dict.get("ok", True))
     raw_status = str(res_dict.get("status") or "").strip()
-    is_error = raw_status.lower() == "error" or (not raw_ok and raw_status.lower() not in _non_err_false_ok)
+    is_error = raw_status.lower() in ("error", "failed", "evaluation_failed") or (
+        not raw_ok and raw_status.lower() not in _non_err_false_ok
+    )
 
     audit_id: int | None = None
     if op.undo is not None and raw_ok and not is_error:

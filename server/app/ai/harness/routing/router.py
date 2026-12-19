@@ -194,8 +194,8 @@ async def route_hybrid_intent(
     # Treat `"coach"` as unpinned unless explicitly selected via `/coach`.
     locked_role = selected_role if selected_role not in (None, "coach") else None
     t1 = parse_prompt_shared(clean_q, selected_role=locked_role)
-    if t1.get("manual_role") == "coach":
-        locked_role = "coach"
+    if t1.get("manual_role"):
+        locked_role = t1["manual_role"]
 
     if t1["kind"] == "select":
         return HybridRouteDecision(
@@ -212,6 +212,8 @@ async def route_hybrid_intent(
             route_mode="deterministic",
             cache_hit=False,
         )
+
+    effective_q = (t1.get("content") or clean_q).strip() or clean_q
 
     if t1["rule_id"] is not None or t1["action"] != "explain":
         return HybridRouteDecision(
@@ -230,7 +232,7 @@ async def route_hybrid_intent(
         )
 
     # Pronoun-only / targetless utterances trigger Tier 3 Clarification Gate
-    if _UNDERSPECIFIED_RE.match(clean_q):
+    if _UNDERSPECIFIED_RE.match(effective_q):
         return HybridRouteDecision(
             role=locked_role or "coach",
             action="explain",
@@ -270,7 +272,7 @@ async def route_hybrid_intent(
             should_try_llm = False
         else:
             try:
-                ranked_pre = await _score_semantic_prototypes_async(clean_q)
+                ranked_pre = await _score_semantic_prototypes_async(effective_q)
                 top_proto_score = ranked_pre[0][1] if ranked_pre else 0.0
                 should_try_llm = CLARIFICATION_CONFIDENCE_FLOOR <= top_proto_score < 0.78
             except Exception as exc:
@@ -279,7 +281,7 @@ async def route_hybrid_intent(
                 proto_mode = "disabled"
                 should_try_llm = True
 
-    cache_key = _normalize_cache_key(clean_q, locked_role)
+    cache_key = _normalize_cache_key(effective_q, locked_role)
     if should_try_llm:
         cached_decision = _ROUTE_DECISION_CACHE.get(cache_key)
         if cached_decision is not None:
@@ -321,7 +323,7 @@ async def route_hybrid_intent(
                 adapter = _pkg().AgentAdapter()
                 structured = await asyncio.wait_for(
                     adapter.complete_structured(
-                        prompt_messages(FLASH_INTENT_ROUTER_SYSTEM, clean_q[:600]),
+                        prompt_messages(FLASH_INTENT_ROUTER_SYSTEM, effective_q[:600]),
                         FlashIntentClassification,
                         cfg=call_cfg,
                         repair_shots=0,
@@ -362,6 +364,12 @@ async def route_hybrid_intent(
                             )
                         except Exception as exc:
                             _log_router_degraded("flash_clarification_diagnostic", exc)
+                        first_opt = _INTENT_HUMAN_LABELS.get(cand_key, "核心技术概念与机制精讲（Concept Coaching）")
+                        second_opt = (
+                            "作答逻辑挑刺与点评（Critique）"
+                            if first_opt == "核心技术概念与机制精讲（Concept Coaching）"
+                            else "核心技术概念与机制精讲（Concept Coaching）"
+                        )
                         return HybridRouteDecision(
                             role=locked_role or "coach",
                             action="explain",
@@ -369,10 +377,7 @@ async def route_hybrid_intent(
                             tier_used="clarification_gate",
                             confidence=round(parsed.confidence, 4),
                             needs_clarification=True,
-                            clarification_options=(
-                                _INTENT_HUMAN_LABELS.get(cand_key, f"{parsed.role}:{parsed.action}"),
-                                "核心技术概念与机制精讲（Concept Coaching）",
-                            ),
+                            clarification_options=(first_opt, second_opt),
                             matched_rule_id=None,
                             rationale=rationale_text,
                             alternatives=(_format_alt(cand_key, parsed.confidence),),
@@ -395,6 +400,7 @@ async def route_hybrid_intent(
                     )
                     _ROUTE_DECISION_CACHE.put(cache_key, decision)
                     return decision
+                logger.warning("intent_router flash_llm returned unusable result (ok=%s)", structured.ok)
             except BudgetPolicyError as exc:
                 if getattr(exc, "code", "") == "RECOVERY_QUARANTINED":
                     raise
@@ -431,7 +437,7 @@ async def route_hybrid_intent(
         ranked = ranked_pre
     else:
         try:
-            ranked = await _score_semantic_prototypes_async(clean_q)
+            ranked = await _score_semantic_prototypes_async(effective_q)
         except Exception as exc:
             logger.warning("intent_router semantic prototype scoring failed (%s)", type(exc).__name__)
             ranked = []
@@ -499,7 +505,7 @@ async def route_hybrid_intent(
 
     # Fallback default clean conceptual explanation (`coach:explain`)
     return HybridRouteDecision(
-        role=selected_role or "coach",
+        role=locked_role or "coach",
         action="explain",
         panel_intent=None,
         tier_used=proto_fallback_tier,

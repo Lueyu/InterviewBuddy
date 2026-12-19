@@ -3,7 +3,6 @@ from __future__ import annotations
 
 from collections import Counter
 from collections.abc import Sequence
-from datetime import datetime, timezone
 import hashlib
 import logging
 from pathlib import Path
@@ -19,8 +18,6 @@ from app.models import (
     KnowledgeDocument,
     KnowledgeParentChunk,
     SearchChunk,
-    SearchTermDf,
-    SearchWorkspaceStats,
 )
 from app.platform.documents.markdown import extract_outline_from_markdown
 from app.platform.documents.policy import KNOWLEDGE_POLICY

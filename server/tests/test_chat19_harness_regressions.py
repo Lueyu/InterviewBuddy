@@ -280,9 +280,11 @@ async def test_m1_reasoning_stream_timeout_grace_and_stalled_abort():
     assert "first_reasoning_ms" in stream_ok.meta
 
     # Completely stalled stream with no chunks -> still aborts on first_content_timeout
+    from app.ai.llm.stream import StreamFailure
+
     stream_stall = ChatCompletionStream(meta={}, started_at=time.monotonic(), first_content_timeout=0.08)
     resp_stall = httpx.Response(200, headers={"content-type": "text/event-stream"}, stream=Body([], stall=True))
-    with pytest.raises(Exception):  # noqa: B017
+    with pytest.raises((StreamFailure, TimeoutError)):
         await asyncio.wait_for(stream_stall.read(resp_stall), timeout=2.0)
 
 

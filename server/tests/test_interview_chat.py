@@ -38,7 +38,9 @@ async def test_durable_role_and_workflow_scope(db_session, test_workspace):
     try:
         created = await api.create(api.StartSession(), db, ws)
         sid = created["id"]
-        with pytest.raises(Exception):
+        from pydantic import ValidationError
+
+        with pytest.raises(ValidationError):
             Change(operation="start", workflow="project", expected_revision=0)
         row = await api.owned(db, ws.id, sid, lock=True)
         row.context = {**row.context, "interview_workflow": {"id": "prep", "revision": 3, "current": 1, "status": "running", "steps": ["解析 JD"]}}

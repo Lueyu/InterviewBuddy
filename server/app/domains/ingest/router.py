@@ -189,7 +189,7 @@ def _check_metadata_or_private_literal(host: str, *, allow_private: bool) -> Non
 
 
 def _classify_code_path(provider: str, segs: list[str], archive_fmt: str) -> tuple[LinkType, str, str, str, str, str]:
-    owner = repo = branch = focus_path = focus_ref = ""
+    owner = repo = branch = focus_path = ""
     if provider == "gitlab":
         clean_segs = list(segs)
         tail: list[str] = []

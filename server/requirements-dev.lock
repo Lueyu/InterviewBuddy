@@ -1,0 +1,15 @@
+# Reproducible pinned dev lockfile for server/requirements-dev.txt (KNOWN_ISSUES H6).
+# Generated via: python server/scripts/check_dep_lock.py --generate
+# Verify via:    python server/scripts/check_dep_lock.py
+
+-r requirements.lock
+
+aiosmtpd==1.4.6  # via requirements
+atpublic==9.0.0  # via aiosmtpd
+colorama==0.4.6; sys_platform == "win32"  # via pytest
+iniconfig==2.3.1  # via pytest
+pluggy==1.7.0  # via pytest
+Pygments==2.21.0  # via pytest
+pytest==9.2.0  # via pytest-asyncio, requirements
+pytest-asyncio==1.5.0  # via requirements
+ruff==0.17.8  # via requirements

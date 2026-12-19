@@ -42,7 +42,7 @@ class WorkspaceDeleteArgs(BaseModel):
 
 
 def _ws_id(ctx: Any) -> int:
-    return int(getattr(ctx, "workspace_id"))
+    return int(ctx.workspace_id)
 
 
 async def _require_ws(session: AsyncSession, ctx: Any) -> Workspace:

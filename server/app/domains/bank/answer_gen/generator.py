@@ -40,7 +40,6 @@ async def _llm_answer(
         prompt += "\n历次审核反馈示例（JSON 数据）：\n" + source_json(
             [{"action": example["action"], "feedback": example["feedback"]} for example in review_feedback],
         )
-    from app.ai.llm.adapter import prompt_messages
     out = await adapter.complete(
         prompt_messages(with_output_language(system), prompt),
         json_mode=True,

@@ -14,7 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from app.api import product_feedback
 from app.db import get_session
 from app.main import app as native_app
-from app.models import Question, Workspace
+from app.models import Workspace
 from app.models.product_feedback import FeedbackAttempt, FeedbackSubmission
 from app.platform.security import feedback_delivery
 

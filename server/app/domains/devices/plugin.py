@@ -96,7 +96,7 @@ class EdgeAgentDeepResearchArgs(BaseModel):
 
 
 def _ws_id(ctx: Any) -> int:
-    return int(getattr(ctx, "workspace_id"))
+    return int(ctx.workspace_id)
 
 
 def _device_task_risk(_runtime: RuntimeCapabilities, payload: Mapping[str, Any] | None = None) -> Literal["T1", "T2"]:

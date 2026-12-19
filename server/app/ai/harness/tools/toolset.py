@@ -130,10 +130,10 @@ class ToolsetComposer:
             has_web = bool(pinned["web"])
             has_code = bool(pinned["code"])
             has_paired = bool(pinned.get("paired", False))
-            has_docker = bool(pinned.get("docker", False)) and has_paired
+            has_docker = bool(pinned.get("docker", False))
             if "local_plugins" in pinned:
-                cleaned_pinned = {k: v for k, v in dict(pinned).items() if k != "local_plugins"}
-                session_ctx["toolset_pinned_flags"] = cleaned_pinned
+                pinned = {k: v for k, v in dict(pinned).items() if k != "local_plugins"}
+                session_ctx["toolset_pinned_flags"] = pinned
             pinned_pack_id = pinned.get("pack_id")
             if isinstance(pinned_pack_id, str) and pinned_pack_id:
                 reg = registry
@@ -159,7 +159,8 @@ class ToolsetComposer:
             has_cloud_src = bool(pinned.get("cloud_src", False))
             if bool(getattr(runtime, "cloud_source_transfer_enabled", False)) and not has_cloud_src:
                 has_cloud_src = True
-                session_ctx["toolset_pinned_flags"] = {**dict(pinned), "cloud_src": True}
+                pinned = {**dict(pinned), "cloud_src": True}
+                session_ctx["toolset_pinned_flags"] = pinned
             if int(pinned.get("schema_v") or 1) < 2 and _pack_allows_code(effective_pack) and (
                 not has_code or not has_paired
             ):

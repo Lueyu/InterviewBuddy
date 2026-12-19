@@ -29,7 +29,7 @@ from app.config import get_settings
 from app.db import get_session
 from app.main import app
 from app.models.metric import AgentMetric
-from app.models.rsi import MessageFeedback, RsiEvalJob, RsiExperiment, RsiExperimentEvent, RsiOnlineEval
+from app.models.rsi import RsiEvalJob, RsiExperiment, RsiExperimentEvent, RsiOnlineEval
 from app.models.system_diagnostic import SystemDiagnostic
 from app.models.workspace import Workspace
 from credential_fixtures import enroll_token

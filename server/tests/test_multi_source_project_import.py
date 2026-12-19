@@ -1,7 +1,6 @@
 """TDD suite for multi-source project ingestion (GitHub/Gitee/GitLab/GitCode/LinkedIn/CN job sites/text/resume)."""
 from __future__ import annotations
 
-import base64
 import json
 
 import httpx

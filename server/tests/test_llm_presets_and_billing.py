@@ -1,7 +1,6 @@
 """Tests for 7 provider presets, 4-layer billing resolution, token_only ledger, and atomic test-and-connect."""
 from __future__ import annotations
 
-from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import httpx
@@ -16,7 +15,7 @@ from app.models.private_model import PrivateModelCall
 from app.ai.llm import adapter as llm
 from app.ai.llm import billing
 from app.ai.llm.presets import detect_preset_id, find_preset_price, serialize_presets
-from app.ai.llm.billing import BILLING_SETTING_KEY, BillingOverride, BillingScope, BudgetPolicyError, resolve_model_billing
+from app.ai.llm.billing import BillingOverride, BillingScope, resolve_model_billing
 from app.platform.auth.secret_storage import open_setting
 
 

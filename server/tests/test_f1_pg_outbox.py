@@ -22,7 +22,7 @@ from app.config import get_settings
 from app.models import AssessmentStepOutbox, Exam, ExamAnswer, ExamQuestion, Question, ScoringRun, ScoringStep, Skill
 from app.domains.assessment import jobs
 from app.domains.assessment import worker
-from app.ai.eval.rubric_contract import JUDGE_VERSION, AssessmentJudgeError
+from app.ai.eval.rubric_contract import JUDGE_VERSION
 from app.domains.assessment.versions import question_snapshot
 from app.platform.runtime.failure_signals import failure_snapshot
 from app.domains.assessment.runtime_cfg import runtime_config

@@ -124,10 +124,49 @@ class CIGateContract(unittest.TestCase):
 
     def test_advisory_lint_never_blocks(self) -> None:
         body = self.jobs["lint-baseline"]
-        for command in ("ruff check .", "npm run lint", "npm run knip"):
+        for command in (
+            "ruff check .",
+            "npm run lint",
+            "npm run knip",
+            "pip-audit -r server/requirements.lock --no-deps --disable-pip --progress-spinner off",
+        ):
             self.assertIn(command, body)
         self.assertIn("exit 0", body)
         self.assertNotIn("continue-on-error: false", body)
+
+    def test_ci_job_names_match_release_assertion_contract(self) -> None:
+        repo_root = WORKFLOWS.parents[1]
+        assert_script = (repo_root / "scripts/agent/assert-reviewed-ci.ps1").read_text(encoding="utf-8")
+        req_block = re.search(r"(?ms)^\$required\s*=\s*@\((.*?)^\)", assert_script)
+        self.assertIsNotNone(req_block, "Missing $required job list in assert-reviewed-ci.ps1")
+        assert req_block is not None
+        expected_names = re.findall(r"'([^']+)'", req_block.group(1))
+        self.assertGreater(len(expected_names), 0)
+
+        actual_names: list[str] = []
+        for job_id, body in self.jobs.items():
+            m = re.search(r"(?m)^    name:[ \t]*(.+?)[ \t]*$", body)
+            self.assertIsNotNone(m, f"CI job '{job_id}' is missing a top-level name:")
+            assert m is not None
+            raw = m.group(1).strip()
+            if (raw.startswith("'") and raw.endswith("'")) or (raw.startswith('"') and raw.endswith('"')):
+                raw = raw[1:-1]
+            actual_names.append(raw)
+
+        self.assertEqual(len(actual_names), len(set(actual_names)), "Duplicate CI job names in ci.yml")
+        self.assertEqual(
+            set(actual_names),
+            set(expected_names),
+            "ci.yml job names drifted from scripts/agent/assert-reviewed-ci.ps1 $required list",
+        )
+        self.assertEqual(len(actual_names), len(expected_names))
+
+        rel_test = (WORKFLOWS / "tests/test_release_acceptance.ps1").read_text(encoding="utf-8")
+        rel_block = re.search(r"(?ms)^\$jobNames\s*=\s*@\((.*?)^\)", rel_test)
+        self.assertIsNotNone(rel_block, "Missing $jobNames list in test_release_acceptance.ps1")
+        assert rel_block is not None
+        rel_names = re.findall(r"'([^']+)'", rel_block.group(1))
+        self.assertEqual(set(actual_names), set(rel_names))
 
     def test_gate_contract_is_executed_by_ci(self) -> None:
         self.assertIn("python .github/workflows/tests/test_ci_gate.py", self.jobs["gate-contract"])

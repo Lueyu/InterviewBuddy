@@ -25,12 +25,11 @@ async def resolve_workspace_is_owner(session, workspace_id: int | None, settings
     try:
         from sqlalchemy import or_, select
 
-        from app.config import get_settings
         from app.models.auth import AuthAccount
         from app.models.workspace import Workspace
         from app.platform.auth.local_credentials import tenant_workspace_ids
 
-        cfg = settings if settings is not None else get_settings()
+        del settings
         ws = await session.get(Workspace, workspace_id)
         if ws is None:
             return False

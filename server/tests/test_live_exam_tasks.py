@@ -663,7 +663,6 @@ async def test_unified_task_list_retry_and_restart_recovery(
     )
     db_session.add_all([scoring, pa, pod, orphan, failed])
     await db_session.commit()
-    orphan_id = orphan.id
     failed_id = failed.id
 
     # Startup recovery marks orphan as failed with TASK_INTERRUPTED_BY_RESTART

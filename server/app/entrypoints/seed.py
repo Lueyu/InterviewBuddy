@@ -21,31 +21,20 @@ import argparse
 import asyncio
 import json
 import sys
-from pathlib import Path
 
-from sqlalchemy import func, select, text
+from sqlalchemy import select, text
 from sqlalchemy.dialects.postgresql import insert
 
 from app.db import SessionLocal, engine
 from app.models import (
     Base,
-    DecisionRecord,
-    Evidence,
     JobStandard,
     JobStandardTarget,
-    MemoryItem,
     Question,
     Skill,
-    Trace,
-    User,
-    Workspace,
-    WorkspaceMember,
 )
 from app.domains.study.answer_guides import update_published_references
-from app.domains.assessment.competency import recompute_skill_states
 from app.domains.bank.experienced_pack import install_pack
-from app.domains.learning.planner import plan_tasks_for_workspace
-from app.ai.telemetry.tracing import add_span, finish_trace, start_trace
 from app.platform.workspace.seed_paths import BANK_PATH
 from app.platform.workspace.setup import ensure_personal_workspace
 

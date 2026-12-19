@@ -7,7 +7,6 @@
 from __future__ import annotations
 
 import json
-import secrets
 from uuid import uuid4
 
 import httpx
@@ -25,7 +24,7 @@ from app.domains.assessment.grading.cache import lookup_cached_judgement, store_
 from app.ai.rag import search_bank_paginated
 from app.ai.llm.adapter import AgentAdapter, prompt_messages
 from app.domains.podcast.content import PodcastScriptError, make_scripts
-from app.ai.llm.billing import BillingScope, BudgetPolicyError, reserve
+from app.ai.llm.billing import BillingScope, reserve
 from app.platform.repos.credentials import repository_credentials
 from app.platform.auth.secret_storage import seal_setting
 

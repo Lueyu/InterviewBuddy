@@ -55,7 +55,7 @@ class DebriefActionArgs(BaseModel):
 
 
 def _ctx_ws_id(ctx: Any) -> int:
-    return int(getattr(ctx, "workspace_id"))
+    return int(ctx.workspace_id)
 
 
 def _parse_transcript_turns(transcript: str) -> list[dict[str, Any]]:

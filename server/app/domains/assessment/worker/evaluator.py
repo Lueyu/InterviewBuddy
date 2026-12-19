@@ -3,37 +3,17 @@ from __future__ import annotations
 
 from app.domains.assessment.worker.outbox import log
 import sys
-import asyncio
-from contextvars import ContextVar
 import json
-import logging
-import os
-import time
 from copy import deepcopy
-from datetime import datetime, timedelta
-from pathlib import Path
 from types import SimpleNamespace
-from uuid import uuid4
 
-from sqlalchemy import delete, select
-from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from app.platform.i18n.generation import generation_message, saved_language
-from app.platform.i18n.core import message as localized_message
-from app.models import AssessmentStepOutbox, CompetencySnapshot, ScoringRun, ScoringStep, SkillState, Trace, Workspace
-from app.ai.telemetry.http_middleware import bind_correlation_context, current_correlation_id, current_trace_id, get_logger
-from app.domains.assessment import jobs
-from app.ai.eval.rubric_contract import JUDGE_VERSION, AssessmentJudgeError, Judgement, validate_judgement
+from app.ai.eval.rubric_contract import AssessmentJudgeError, Judgement, validate_judgement
 from app.domains.assessment.versions import digest
-from app.domains.bank.practice import is_bank_practice_snapshot
-from app.platform.runtime.failure_signals import FailureCode, record_failure
-from app.platform.runtime.lease_execution import ConfirmedLease, LostLease, run_with_lease
 from app.ai.llm.adapter import AgentAdapter
-from app.ai.eval.rubric_judge import judge_frozen_answer
 from app.ai.llm.billing import BillingScope
-from app.domains.project.runtime_cfg import model_fingerprint
 
-from app.domains.assessment.worker.outbox import save_outbox
 
 def _pkg():
     return sys.modules[__package__]

@@ -4,7 +4,6 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from uuid import uuid4
 
-import httpx
 import pytest
 from httpx import ASGITransport, AsyncClient
 

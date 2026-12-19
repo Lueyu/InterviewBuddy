@@ -51,7 +51,7 @@ class QuestionMergeArgs(BaseModel):
 
 
 def _ws_id(ctx: Any) -> int:
-    return int(getattr(ctx, "workspace_id"))
+    return int(ctx.workspace_id)
 
 
 def _serialize_question(q: Question) -> dict[str, Any]:

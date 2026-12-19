@@ -278,7 +278,6 @@ class AgentAdapter:
             call_meta["prompt_cache_key"] = dialect_meta["prompt_cache_key"]
         if tool_schema_sha256 is not None:
             call_meta["tool_schema_sha256"] = tool_schema_sha256
-        request_kind = "UNKNOWN"
         record_transport_event, record_response_headers = build_transport_hooks(call_meta, t0_ref)
 
         is_edge_daemon = str(cfg.get("transport") or "") == "edge_daemon"

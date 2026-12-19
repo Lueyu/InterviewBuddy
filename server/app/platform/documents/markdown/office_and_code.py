@@ -11,7 +11,7 @@ import shutil
 import subprocess
 import tempfile
 from typing import Any
-from zipfile import BadZipFile, ZipFile
+from zipfile import ZipFile
 
 from app.platform.documents.markdown.pdf_tables import (
     _CODE_SYMBOL_RE,

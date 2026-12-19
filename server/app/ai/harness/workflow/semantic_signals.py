@@ -15,7 +15,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.ai.llm.adapter import AgentAdapter
-from app.ai.llm.billing import BillingScope
+from app.ai.llm.billing import BillingScope, BudgetPolicyError
 from app.ai.llm.structured_output import run_structured_completion
 
 logger = logging.getLogger(__name__)
@@ -232,6 +232,11 @@ async def extract_mock_semantic_signals(
         )
         if res.ok and res.parsed is not None:
             return res.parsed, "llm_structured"
+        logger.warning("mock semantic signal extraction returned unusable result (ok=%s)", res.ok)
+    except BudgetPolicyError as exc:
+        if getattr(exc, "code", "") == "RECOVERY_QUARANTINED":
+            raise
+        logger.warning("mock semantic signal extraction fell back (%s)", exc.code)
     except Exception as exc:
         logger.warning("mock semantic signal extraction fell back (%s)", type(exc).__name__)
 

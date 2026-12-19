@@ -42,7 +42,6 @@ from app.domains.assessment import jobs as assessment_jobs
 from app.domains.assessment import worker as assessment_worker
 from app.domains.project import runtime_cfg as project_autopilot_config
 from app.domains.project.sources import _ensure_codekit; _ensure_codekit()
-from codekit import autopilot as project_autopilot_engine
 from app.domains.project import jobs as project_jobs
 from app.ai.llm import adapter as llm
 from app.ai.llm import billing as private_model_billing

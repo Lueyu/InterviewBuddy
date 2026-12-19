@@ -84,7 +84,7 @@ class EdgeQueryEvidenceArgs(BaseModel):
 
 
 async def _offline_or_required_error(session: AsyncSession, ctx: Any) -> dict[str, Any]:
-    ws_id = int(getattr(ctx, "workspace_id"))
+    ws_id = int(ctx.workspace_id)
     caps = await resolve_runtime_capabilities(session, workspace_id=ws_id, account_id=getattr(ctx, "account_id", None))
     code = "DEVICE_OFFLINE" if caps.paired_devices else "DEVICE_REQUIRED"
     msg = (
@@ -111,7 +111,7 @@ def _byok_required_error(purpose: str) -> dict[str, Any]:
 
 async def edge_deep_scan_wf(session: AsyncSession, ctx: Any, params: Any) -> dict[str, Any]:
     args = params if isinstance(params, EdgeDeepScanArgs) else EdgeDeepScanArgs.model_validate(params)
-    ws_id = int(getattr(ctx, "workspace_id"))
+    ws_id = int(ctx.workspace_id)
     hub = get_edge_ws_hub()
     if not hub.has_live_connection(ws_id):
         return await _offline_or_required_error(session, ctx)
@@ -201,7 +201,7 @@ async def edge_deep_scan_wf(session: AsyncSession, ctx: Any, params: Any) -> dic
 
 async def edge_scan_status_wf(session: AsyncSession, ctx: Any, params: Any) -> dict[str, Any]:
     args = params if isinstance(params, EdgeScanStatusArgs) else EdgeScanStatusArgs.model_validate(params)
-    ws_id = int(getattr(ctx, "workspace_id"))
+    ws_id = int(ctx.workspace_id)
     store = get_edge_scan_job_store()
     resolved_job_id = args.job_id or args.task_id
     rec: dict[str, Any] | None = None
@@ -302,7 +302,7 @@ async def edge_scan_status_wf(session: AsyncSession, ctx: Any, params: Any) -> d
 
 async def edge_query_evidence_wf(session: AsyncSession, ctx: Any, params: Any) -> dict[str, Any]:
     args = params if isinstance(params, EdgeQueryEvidenceArgs) else EdgeQueryEvidenceArgs.model_validate(params)
-    ws_id = int(getattr(ctx, "workspace_id"))
+    ws_id = int(ctx.workspace_id)
     hub = get_edge_ws_hub()
     if not hub.has_live_connection(ws_id):
         return await _offline_or_required_error(session, ctx)

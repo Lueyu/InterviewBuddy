@@ -10,7 +10,6 @@ from pathlib import Path
 import secrets
 import statistics
 import subprocess
-import sys
 import time
 from typing import Any
 from urllib.parse import quote

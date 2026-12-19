@@ -244,6 +244,14 @@ async def test_workspace_llm(
         billing_scope=BillingScope(ws.id, "settings:workspace_llm_test"),
     )
     latency_ms = int((time.monotonic() - t0) * 1000)
+    ws_probe_scope = f"ws:{ws.id}"
+    from app.ai.llm.adapter import llm_config_fingerprint, record_llm_connectivity_result
+
+    matches_saved_ws = bool(
+        base_current.get("source") == "byok"
+        and llm_config_fingerprint(cfgv, scope=ws_probe_scope)
+        and llm_config_fingerprint(cfgv, scope=ws_probe_scope) == llm_config_fingerprint(base_current, scope=ws_probe_scope)
+    )
     if not result.ok:
         err_code, err_ctx, err_retry = classify_llm_error(
             result.error,
@@ -252,6 +260,16 @@ async def test_workspace_llm(
             stream_error=(result.meta or {}).get("stream_error"),
         )
         err_obj = build_error_object(err_code, lang=lang, context=err_ctx, retry_after=err_retry, request_id=req_id)
+        if scope.is_owner and matches_saved_ws:
+            await record_llm_connectivity_result(
+                cfgv,
+                ok=False,
+                scope=ws_probe_scope,
+                persist_db=True,
+                latency_ms=latency_ms,
+                error_code=err_code,
+                session=session if isinstance(session, AsyncSession) else None,
+            )
         return {
             "ok": False,
             "saved": False,
@@ -281,6 +299,16 @@ async def test_workspace_llm(
             session.add(AppSetting(key=key, value=sealed))
         await session.commit()
         saved = True
+
+    if scope.is_owner and (saved or matches_saved_ws):
+        await record_llm_connectivity_result(
+            cfgv,
+            ok=True,
+            scope=ws_probe_scope,
+            persist_db=True,
+            latency_ms=latency_ms,
+            session=session if isinstance(session, AsyncSession) else None,
+        )
 
     return {
         "ok": True,

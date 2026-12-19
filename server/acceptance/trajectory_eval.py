@@ -57,7 +57,7 @@ from app.ai.harness.tools import (
     get_agent_openai_tools,
     get_study_chat_native_tools,
 )
-from app.ai.llm.adapter import AgentAdapter, LLMCallResult, ToolCallItem
+from app.ai.llm.adapter import LLMCallResult, ToolCallItem
 from app.ai.llm.adapter.transport import build_transport_hooks, execute_transport_call
 from app.ai.llm.adapter.types import normalize_messages
 from app.ai.llm.dialect import resolve_dialect
@@ -1648,13 +1648,17 @@ async def evaluate_policy(
                 step_tools: Sequence[Mapping[str, Any]] | None,
                 step_choice: str | None,
                 round_no: int,
+                *,
+                _runaway: bool = runaway_loop,
+                _ftool: str = fault_tool,
+                _fargs: dict[str, Any] = fault_args,
             ) -> LLMCallResult:
-                if runaway_loop and step_choice != "none":
+                if _runaway and step_choice != "none":
                     return LLMCallResult(
                         ok=True,
                         content="",
                         finish_reason="tool_calls",
-                        tool_calls=(_tc(f"runaway-{round_no}", fault_tool, fault_args),),
+                        tool_calls=(_tc(f"runaway-{round_no}", _ftool, _fargs),),
                         usage={"total_tokens": 160},
                     )
                 if adapter is not None and live_llm_config is not None:
@@ -1694,10 +1698,12 @@ async def evaluate_policy(
             unmasked_log: list[dict[str, Any]] = list(base_messages)
             prev_len = len(base_messages)
 
-            async def _wrapped_caller(msgs, step_tools, step_choice, round_no):
+            async def _wrapped_caller(
+                msgs, step_tools, step_choice, round_no, *, _log: list[dict[str, Any]] = unmasked_log
+            ):
                 nonlocal prev_len
                 if len(msgs) > prev_len:
-                    unmasked_log.extend(msgs[prev_len:])
+                    _log.extend(msgs[prev_len:])
                     prev_len = len(msgs)
                 return await _call_step(msgs, step_tools, step_choice, round_no)
 

@@ -1,7 +1,6 @@
 """TDD tests for Task 5: Pre-RAG Query Rewriter, Pure Read-Only 4-Stage Hybrid RAG v2, and Role-Split Knowledge API."""
 from __future__ import annotations
 
-import io
 import secrets
 
 import pytest

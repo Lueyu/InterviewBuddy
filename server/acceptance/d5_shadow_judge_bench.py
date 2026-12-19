@@ -26,7 +26,7 @@ if str(SERVER_DIR) not in sys.path:
 
 from acceptance import judge_meta_eval as d1  # noqa: E402
 from app.config import get_settings  # noqa: E402
-from app.ai.eval.rubric_contract import JUDGE_VERSION, compile_rubric  # noqa: E402
+from app.ai.eval.rubric_contract import compile_rubric  # noqa: E402
 from app.ai.eval.shadow_metrics import summarize_shadow_deltas  # noqa: E402
 
 async def _provision_temp_db(base_db_url: str) -> tuple[str, str]:

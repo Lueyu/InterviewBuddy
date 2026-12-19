@@ -9,8 +9,6 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.telemetry.analytics.attribution import (
-    _VALID_INCLUDE_SLICES,
-    _attribute_diagnostic,
     _iso,
     _rate,
     _window_start,

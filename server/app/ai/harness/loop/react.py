@@ -16,7 +16,6 @@ from __future__ import annotations
 
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from contextlib import nullcontext
-import time
 from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -34,11 +33,11 @@ from app.ai.harness.loop.budget_guard import (
 from app.ai.harness.loop.react_batch import can_parallelize_round, execute_parallel_readonly_round, fold_parallel_round_results
 from app.ai.harness.loop.trajectory import TrajectoryCapture, build_tool_observation_entry
 from app.ai.harness.loop.react_helpers import (
-    _BUDGET_EXHAUSTED_GUIDANCE, _READ_ONLY_REPEAT_CAPPED_TOOLS, _VISUAL_FOLLOWUP_GUIDANCE,
+    _BUDGET_EXHAUSTED_GUIDANCE, _VISUAL_FOLLOWUP_GUIDANCE,
     DEFAULT_REACT_BUDGET, PER_TOOL_OUTPUT_BUDGET, BoundedReActBudget, BoundedReActOutcome,
     LLMCaller, ReActStepRecord, _append_synthetic_observation, _canonical_tool_signature,
     _estimate_turn_tokens, _extract_allowed_tool_names, _extract_visual_dedup_key,
-    _is_readonly_unlock_blocked, _normalize_visual_title, _sanitize_tool_call_wire,
+    _normalize_visual_title, _sanitize_tool_call_wire,
     _strip_transient_reasoning, execute_single_agent_tool, execute_visual_render_call,
 )
 from app.ai.harness.tools import AgentToolContext, get_agent_tool_registry, get_visual_tools_runtime

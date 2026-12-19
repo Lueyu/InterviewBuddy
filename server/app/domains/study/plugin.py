@@ -235,7 +235,7 @@ async def run_guarded_voice_mock_action(action: str, session: Any, ctx: Any, par
     """Enforce serialized last-slot quota, session reuse, and separated platform/personal limits across Chat & REST."""
     if action not in ("start", "status"):
         return await _vmw.run_voice_mock_action(action, session, ctx, params)
-    ws_id = int(getattr(ctx, "workspace_id"))
+    ws_id = int(ctx.workspace_id)
     if action == "status":
         res = await _vmw.run_voice_mock_action("status", session, ctx, params)
         policy = await resolve_voice_daily_mock_policy(session, ws_id)
@@ -282,7 +282,7 @@ async def _guarded_set_session_write_mode(session: Any, ctx: Any, value: Any) ->
 
 
 async def get_voice_daily_mock_limit(session: Any, ctx: Any) -> int:
-    ws = await session.get(Workspace, int(getattr(ctx, "workspace_id")))
+    ws = await session.get(Workspace, int(ctx.workspace_id))
     personal = get_voice_personal_daily_mock_limit(ws.preferences if ws is not None else None)
     return personal if personal is not None else DEFAULT_VOICE_DAILY_MOCK_LIMIT
 
@@ -296,7 +296,7 @@ async def set_voice_daily_mock_limit(session: Any, ctx: Any, value: Any) -> dict
         raise ValueError("voice.daily_mock_limit 必须为 1..50 的整数。") from exc
     if not (1 <= limit <= 50):
         raise ValueError("voice.daily_mock_limit 须在 1 到 50 之间。")
-    ws = await session.get(Workspace, int(getattr(ctx, "workspace_id")))
+    ws = await session.get(Workspace, int(ctx.workspace_id))
     if ws is None:
         raise ValueError("工作区不存在。")
     prev = await get_voice_daily_mock_limit(session, ctx)

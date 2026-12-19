@@ -42,7 +42,6 @@ from urllib.parse import urlparse
 from uuid import uuid4
 
 import asyncpg
-import httpx
 from sqlalchemy import func, select, text
 from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine

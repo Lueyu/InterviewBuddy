@@ -1,9 +1,8 @@
 """显式会话模式治理、退出意图检测与常量定义（B4）。"""
 from __future__ import annotations
 
-from collections.abc import Mapping
 import re
-from typing import Any, Literal
+from typing import Literal
 
 SessionActiveMode = Literal["free", "interview", "mock", "project", "voice_mock"]
 VALID_ACTIVE_MODES: frozenset[str] = frozenset({"free", "interview", "mock", "project", "voice_mock"})
@@ -40,7 +39,7 @@ _EN_STAGE_MAP: dict[str, str] = {
 
 # Explicit mode-exit command (`/coach` prefix OR whole-utterance exit intent)
 EXPLICIT_MODE_EXIT_RE = re.compile(
-    r"^(?:/coach(?:\s|$).*|"
+    r"^(?:/coach(?:\s[\s\S]*|$)|"
     r"(?:请|先|帮我)?(?:结束|退出|停止|关闭)(?:当前|本次|这场)?(?:模拟面试|面试模式|面试训练|面试态|项目深挖|项目模式|当前模式)[。！？!?.\s]*|"
     r"(?:切回|回到|返回|切换(?:到|回))(?:自由(?:对话|教练|提问)|普通(?:对话|模式)|教练模式)[。！？!?.\s]*|"
     r"不练面试了[，,。\s]*(?:直接讲|回到自由对话)?[。！？!?.\s]*|"

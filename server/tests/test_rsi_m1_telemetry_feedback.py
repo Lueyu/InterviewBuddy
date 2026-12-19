@@ -17,8 +17,6 @@ from app.ai.telemetry.metrics import (
     render_prometheus_metrics,
 )
 from app.ai.telemetry.tracing import add_span, finish_trace, start_trace
-from app.api.deps import require_local_owner
-from app.db import SessionLocal
 from app.main import app
 from app.models.metric import AgentMetric
 from app.models.rsi import MessageFeedback, WorkerMetricRollup

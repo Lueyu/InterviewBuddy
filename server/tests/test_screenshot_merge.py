@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import io
 import json
-from types import SimpleNamespace
 
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient

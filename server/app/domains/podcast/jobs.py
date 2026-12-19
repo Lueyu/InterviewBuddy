@@ -146,8 +146,8 @@ async def _with_lease(claim, operation):
 
 
 async def _browser_batch(claims, bundle, generation):
-    async def generate():
-        with bind_local_byok(bundle):
+    async def generate(local_bundle):
+        with bind_local_byok(local_bundle):
             for claim in claims:
                 async with asyncio.timeout(BROWSER_WAIT_SECONDS):
                     await _browser_slots.acquire()
@@ -162,7 +162,7 @@ async def _browser_batch(claims, bundle, generation):
     cancelled = False
     try:
         async with asyncio.timeout(BROWSER_BATCH_SECONDS):
-            await _with_lease(first, generate())
+            await _with_lease(first, generate(bundle))
     except asyncio.CancelledError:
         cancelled = True
     except Exception as exc:

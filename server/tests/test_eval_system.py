@@ -2,17 +2,14 @@
 from __future__ import annotations
 
 import asyncio
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 import hashlib
 import json
 import os
 from pathlib import Path
-import subprocess
-import sys
 from types import SimpleNamespace
 from uuid import uuid4
 
-import asyncpg
 import httpx
 import pytest
 from sqlalchemy import delete, func, or_, select, text
@@ -783,7 +780,6 @@ def test_is_eval_isolation_across_telemetry_billing_ops_and_rsi(eval_env, monkey
         TelemetryEvent,
         ToolInvocation,
         Trace,
-        Workspace,
     )
 
     prom_calls: list[dict] = []
@@ -1437,8 +1433,7 @@ def test_ops_eval_auth_and_end_to_end_lifecycle(eval_env):
 # ---------------------------------------------------------------------------
 
 def test_feedback_snapshot_main_public_and_study_chat_compat(eval_env):
-    from app.api.v1.feedback_snapshot import FeedbackSnapshotInput
-    from app.models import EvalFeedbackSnapshot, MessageFeedback, StudyMessage, StudySession, Workspace
+    from app.models import EvalFeedbackSnapshot, MessageFeedback, StudyMessage, StudySession
 
     async def _run():
         sess_id: int | None = None
@@ -1660,7 +1655,7 @@ def test_settings_workspaces_manageable_and_quota_exclude_is_eval(eval_env):
 def test_alerts_observers_and_watchdog_exclude_is_eval(eval_env):
     from app.ai.llm.billing import CHINA
     from app.ai.rsi.watchdog import collect_health_status
-    from app.ai.telemetry.alerts.observers import ObservationState, daily_cost, model_errors
+    from app.ai.telemetry.alerts.observers import daily_cost, model_errors
     from app.models import AgentMetric, PrivateModelCall
 
     cfg = SimpleNamespace(

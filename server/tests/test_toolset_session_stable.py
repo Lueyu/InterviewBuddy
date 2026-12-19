@@ -7,7 +7,6 @@ from typing import Any
 import pytest
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from app.ai.harness.contracts import (
@@ -23,7 +22,7 @@ from app.ai.harness.registry import bootstrap as reg_bootstrap, get_harness_regi
 from app.ai.harness.tools import AgentToolContext, approve_tool_invocation
 from app.ai.llm.adapter import LLMCallResult, ToolCallItem
 from app.api.v1 import tool_invocations as hitl_api
-from app.models import ConfigAuditLog, StudySession, ToolInvocation
+from app.models import StudySession
 
 
 class _MemoArgs(BaseModel):

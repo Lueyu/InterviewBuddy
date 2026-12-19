@@ -16,7 +16,6 @@ from test_llm_stream_transport import CONFIG, install
 
 from app.ai.llm.adapter import AgentAdapter
 from app.ai.memory.long_term import (
-    apply_autonomous_memory_write,
     build_layered_memory_context,
     consolidate_turn_memories,
 )

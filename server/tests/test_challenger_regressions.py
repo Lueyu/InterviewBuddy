@@ -4,7 +4,6 @@ from __future__ import annotations
 import asyncio
 import json
 import types
-from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
@@ -12,11 +11,9 @@ from app.ai.harness import tools as tools_pkg
 from app.ai.harness.loop.react import run_bounded_react_loop
 from app.ai.harness.loop.react_helpers import BoundedReActBudget
 from app.ai.harness.loop.trajectory import (
-    TrajectoryCapture,
     build_tool_observation_entry,
     redact_trajectory_value,
 )
-from app.ai.harness.mcp.client import McpEvidenceClient
 from app.ai.harness.mcp.gateway import McpCircuitBreaker, McpPermissionGateway
 from app.ai.harness.subagents.project_deep_dive import (
     PROJECT_DEEP_DIVE_TOOL_SPEC,
@@ -24,7 +21,6 @@ from app.ai.harness.subagents.project_deep_dive import (
     TreeBudget,
     allocate_child_budget,
     deduct_from_parent,
-    run_project_deep_dive_subagent,
     use_subagent_llm_caller,
     use_subagent_session_factory,
     use_tree_budget,

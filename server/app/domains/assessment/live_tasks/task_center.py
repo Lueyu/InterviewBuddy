@@ -1,56 +1,22 @@
 """工作空间统一任务中心聚合器（AI 实时出卷 + 考试判分 + 项目分析 + 播客合成）。"""
 from __future__ import annotations
 from app.domains.assessment.live_tasks.state import MAX_CONCURRENT_LIVE_EXAM_TASKS, _utc_now, count_active_live_exam_tasks
-import asyncio
 import datetime as dt
-import json
-import time
-from collections.abc import AsyncIterator, Callable
-from contextlib import suppress
 from typing import Any
-from uuid import uuid4
 
-from fastapi import HTTPException
-from sqlalchemy import delete, func, select, update
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.platform.errors import (
-    StructuredHttpError,
     build_error_object,
-    classify_llm_error,
     sanitize_upstream_text,
 )
-from app import db as app_db
-from app.platform.i18n.generation import with_output_language
-from app.platform.i18n.core import Locale, request_language, using_language
-from app.models.app_setting import AppSetting
+from app.platform.i18n.core import request_language
 from app.models.assessment import ScoringRun
 from app.models.background_task import BackgroundTask
-from app.models.exam import Exam
 from app.models.podcast import PodcastEpisode
 from app.models.project import Project
 from app.models.project_analysis import ProjectAnalysis
-from app.models.question import Question
-from app.models.system_diagnostic import SystemDiagnostic
-from app.models.workspace import Workspace
-from app.ai.telemetry.http_middleware import current_correlation_id
-from app.ai.telemetry.diagnostics import record_diagnostic, record_user_action, redact_sensitive_text
-from app.domains.assessment.exams import (
-    InterviewExamConfig,
-    LiveExamPaperSchema,
-    QuestionFormat,
-    _resolve_live_skill,
-    build_live_exam_system_prompt,
-    fill_missing_live_questions_from_bank,
-    resolve_live_exam_llm_config,
-    validate_and_build_live_question_detailed,
-)
-from app.ai.llm.adapter import adapter as llm_adapter
-from app.ai.llm.adapter import prompt_messages
-from app.ai.llm.dialect import resolve_dialect
-from app.platform.security.outbound import OutboundPolicyError
-from app.ai.llm.billing import BillingScope, BudgetPolicyError
-from app.ai.llm.structured_output import _is_endpoint_schema_unsupported, _mark_endpoint_schema_unsupported, compile_strict_response_format, extract_json_text
 
 from app.domains.assessment.live_tasks.lifecycle import _load_dismissed_state
 from app.domains.assessment.live_tasks.state import _map_status, serialize_background_task

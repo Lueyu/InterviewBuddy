@@ -2,9 +2,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
-from datetime import datetime, timedelta, timezone
 import json
-from types import SimpleNamespace
 from unittest.mock import AsyncMock
 from uuid import uuid4
 
@@ -15,7 +13,7 @@ import pytest_asyncio
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
-from app.ai.harness.mcp import authenticate_mcp_bearer, issue_mcp_token
+from app.ai.harness.mcp import authenticate_mcp_bearer
 from app.ai.llm.adapter import (
     AgentAdapter,
     LLMCallResult,
@@ -32,7 +30,6 @@ from app.api import errors as api_errors
 from app.api import input_boundary
 from app.api import rate_limits as rate_limits_mod
 from app.config import ApiRatePolicy, get_settings
-from app.db import get_session
 from app.domains.bank import rewrite as bank_rewrite
 from app.domains.devices.pairing import complete_pairing, start_pairing
 from app.domains.study import import_staging, notes as study_notes
@@ -55,7 +52,6 @@ from app.models import (
 )
 from app.platform.auth import oauth as oauth_mod
 from app.platform.auth.developer_tokens import issue_developer_token
-from app.platform.auth.secret_storage import seal_setting
 from app.platform.auth.security import auth_digest
 from app.platform.runtime.profile import get_profile_defaults
 from app.platform.security.chat_secret_guard import redact_telemetry_text, scrub_chat_secrets

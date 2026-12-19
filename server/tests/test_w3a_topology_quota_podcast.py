@@ -5,7 +5,6 @@ import asyncio
 from datetime import datetime, timedelta, timezone
 import json
 from pathlib import Path
-import sys
 from uuid import uuid4
 
 import httpx
@@ -162,8 +161,6 @@ async def test_archive_does_not_wait_for_locked_reply_or_archive_half_a_turn(
 async def test_spend_fuse_daily_cny_and_plan_b_relay_cap(db_session, test_workspace, monkeypatch: pytest.MonkeyPatch) -> None:
     from app.platform.runtime.spend_fuse import (
         CHINA_TZ,
-        PlanBRepoLimitError,
-        SpendFuseTrippedError,
         consume_plan_b_relay_quota,
         get_spend_fuse_status,
         require_spend_fuse_clear,

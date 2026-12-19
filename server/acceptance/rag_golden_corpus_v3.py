@@ -1062,7 +1062,7 @@ def assert_corpus_hygiene(
         assert "KNOWN_ISSUES" not in text and "RUNBOOK-" not in text, f"Self-referential/template leakage in {d['key']}"
         sents = [s.strip() for s in re.split(r"[。！？.!?\n]+", text) if len(s.strip()) >= 22]
         sc = Counter(sents)
-        for s, cnt in sc.items():
+        for _s, cnt in sc.items():
             if cnt > 1:
                 intra_dups += cnt - 1
         for p in text.split("\n\n"):
