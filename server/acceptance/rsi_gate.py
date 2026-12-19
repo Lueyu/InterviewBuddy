@@ -706,6 +706,15 @@ def main(argv: list[str] | None = None) -> int:
             candidate["blind_cases"],
             manifest_verified=bool(manifest_check["verified"]),
         )
+    elif isinstance(candidate.get("blind_summary"), Mapping):
+        raw_bs = candidate["blind_summary"]
+        blind_summary = {
+            "manifest_verified": bool(manifest_check["verified"]) and bool(raw_bs.get("manifest_verified")),
+            "total": int(raw_bs.get("total") or 0),
+            "passed": int(raw_bs.get("passed") or 0),
+            "pass_rate": raw_bs.get("pass_rate"),
+            "avg_score": raw_bs.get("avg_score"),
+        }
     elif not manifest_check["verified"]:
         blind_summary = {
             "manifest_verified": False,

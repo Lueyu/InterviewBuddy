@@ -346,8 +346,34 @@ def evaluate_track_a_bugfix_gate(
     return result
 
 
+_TOP_LEVEL_VALUE_FLAGS = frozenset({"--base-url", "--token-env", "--workspace", "--runs-dir", "--ledger"})
+
+
+def extract_gate_passthrough(argv: Sequence[str]) -> tuple[list[str], list[str]] | None:
+    """Split `<global-flags> gate [--] <rsi_gate.py args...>` without argparse REMAINDER errors on Python 3.12."""
+    raw = list(argv)
+    i, n = 0, len(raw)
+    while i < n:
+        tok = raw[i]
+        if tok in _TOP_LEVEL_VALUE_FLAGS:
+            i += 2
+        elif any(tok.startswith(f"{flag}=") for flag in _TOP_LEVEL_VALUE_FLAGS):
+            i += 1
+        elif tok.startswith("-"):
+            return None
+        elif tok == "gate":
+            tail = raw[i + 1 :]
+            return raw[: i + 1], (tail[1:] if tail and tail[0] == "--" else tail)
+        else:
+            return None
+    return None
+
+
 def run_track_b_ai_quality_gate(gate_args: Sequence[str], *, repo_root: Path = REPO_ROOT, timeout: int = 900) -> int:
     """Track B anti-fake AI quality gate: delegates to real-LLM Dev + SHA-256 Blind Holdout + Pareto gate."""
+    args = list(gate_args or ())
+    if args and args[0] == "--":
+        args = args[1:]
     gate_script = repo_root / "server" / "acceptance" / "rsi_gate.py"
-    proc = subprocess.run([sys.executable, str(gate_script), *gate_args], timeout=timeout)
+    proc = subprocess.run([sys.executable, str(gate_script), *args], timeout=timeout)
     return int(proc.returncode)

@@ -25,7 +25,12 @@ from scripts.rsi.client import (
     load_local_secrets_env,
     resolve_workspace,
 )
-from scripts.rsi.gates import evaluate_track_a_bugfix_gate, promote_bad_cases, run_track_b_ai_quality_gate
+from scripts.rsi.gates import (
+    evaluate_track_a_bugfix_gate,
+    extract_gate_passthrough,
+    promote_bad_cases,
+    run_track_b_ai_quality_gate,
+)
 from scripts.rsi.ledger import (
     append_ledger_entry,
     compute_cooldown_domains,
@@ -521,7 +526,13 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     _configure_utf8_streams()
     parser = build_parser()
-    args = parser.parse_args(argv)
+    raw_argv = list(sys.argv[1:] if argv is None else argv)
+    gate_split = extract_gate_passthrough(raw_argv)
+    if gate_split is not None:
+        args = parser.parse_args(gate_split[0])
+        args.gate_args = gate_split[1]
+    else:
+        args = parser.parse_args(raw_argv)
     if not getattr(args, "no_local_secrets", False):
         load_local_secrets_env()
     return int(args.func(args))

@@ -18,6 +18,7 @@ from scripts.rsi.classifiers import (
     feedback_priority_score,
     infer_domain,
     is_ai_quality_bad_case,
+    release_sha_matches,
     resolve_tool_error_family,
     tool_cluster_priority,
 )
@@ -156,7 +157,9 @@ def synthesize_error_clusters_from_bad_cases(
             entry["sample_diagnostic_ids"].append(bc["diagnostic_id"])
     for entry in clusters.values():
         shas = entry["release_shas"]
-        entry["seen_on_current_release"] = True if (not current_release_sha or not shas) else (current_release_sha in shas)
+        entry["seen_on_current_release"] = (
+            True if (not current_release_sha or not shas) else release_sha_matches(current_release_sha, shas)
+        )
     return list(clusters.values())
 
 
@@ -220,7 +223,7 @@ def synthesize_tool_clusters_from_bad_cases(
             if sha and sha not in ent["release_shas"]:
                 ent["release_shas"].append(sha)
             if current_release_sha and ent["release_shas"]:
-                ent["seen_on_current_release"] = current_release_sha in ent["release_shas"]
+                ent["seen_on_current_release"] = release_sha_matches(current_release_sha, ent["release_shas"])
     return list(clusters.values())
 
 
@@ -309,7 +312,7 @@ def ingest_pull_bundle(bundle: Mapping[str, Any]) -> dict[str, Any]:
             priority_score=round(w, 2),
             summary=redact_text(str(bc.get("rationale") or bc.get("note") or bc.get("error_code") or ck), max_len=280),
             release_shas=(sha,) if sha else (),
-            seen_on_current_release=(not current_sha or not sha or sha == current_sha),
+            seen_on_current_release=(not current_sha or not sha or release_sha_matches(current_sha, (sha,))),
             last_seen_at=str(bc.get("created_at") or "") or None,
             metadata=redact_obj({"case_key": ck, "failure_tags": tags, "raw_source": bc.get("source")}),
         )
