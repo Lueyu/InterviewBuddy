@@ -759,7 +759,7 @@ async def run_benchmark(args: argparse.Namespace) -> dict[str, Any]:
         "budget_ledger_total_cny": round(ledger.total_cny, 6),
     }
     out_json = Path(args.output_json)
-    out_md = Path(args.output_md)
+    out_md = Path(args.output_md) if args.output_md else out_json.with_suffix(".md")
     out_json.parent.mkdir(parents=True, exist_ok=True)
     out_json.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     out_md.parent.mkdir(parents=True, exist_ok=True)
@@ -774,8 +774,8 @@ def main() -> int:
     parser.add_argument("--concurrency", type=int, default=6, help="Max concurrent gateway HTTP calls")
     parser.add_argument("--resume", action="store_true", help="Reuse verified checkpoint rows")
     parser.add_argument("--limit", type=int, default=0, help="Optional task limit for smoke run")
-    parser.add_argument("--output-json", default=str(DEFAULT_JSON_OUT))
-    parser.add_argument("--output-md", default=str(DEFAULT_MD_OUT))
+    parser.add_argument("--output", "--output-json", dest="output_json", default=str(DEFAULT_JSON_OUT))
+    parser.add_argument("--output-md", default=None)
     args = parser.parse_args()
     asyncio.run(run_benchmark(args))
     return 0

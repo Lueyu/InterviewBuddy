@@ -1,6 +1,7 @@
 """Disclosure policy for Edge RPCs, including host-free exam snippets."""
 from collections.abc import Mapping
 from typing import Any
+
 from app.platform.runtime.profile import get_profile_defaults
 
 SOURCE_RPC_METHODS = frozenset({'list_tree', 'read_slices', 'read_symbol_slice', 'read_skeletons', 'search_text', 'fast_search', 'run_readonly_command', 'git_forensics'})
@@ -10,7 +11,7 @@ def explicit_snippet_only(params: Mapping[str, Any]) -> bool:
     kinds = [params[k] for k in ('task_kind', 'kind', 'mode') if k in params]
     if not kinds or any(not isinstance(k, str) or k not in {'sandbox.verify_code', 'verify_code', 'snippet_verify'} for k in kinds):
         return False
-    if set(params) - SNIPPET_FIELDS or not isinstance(params.get('code'), str) or not params['code'].strip():
+    if {k for k, v in params.items() if v is not None} - SNIPPET_FIELDS or not isinstance(params.get('code'), str) or not params['code'].strip():
         return False
     if params.get('language', 'python') != 'python' or params.get('purpose', 'snippet_verify') != 'snippet_verify':
         return False

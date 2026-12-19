@@ -196,6 +196,18 @@ def test_verified_receipts_match_checked_in_json_verbatim() -> None:
     assert p6["w3e_status"] == "skipped"
     assert p6["e6_ttft_live"]["paired_comparison"]["gather_speedup_ratio"] == e6_ttft["summary"]["paired_comparison"]["gather_speedup_ratio"]
 
+    p7 = receipts["pillar_7_memory_edge_and_rsi_hardening"]
+    rag_v3 = _read_receipt("rag-v3-e2e-generation-eval-20261215.json")
+    s2_blind = _read_receipt("slice2-memory-blind-20261219.json")
+    s2_public = _read_receipt("slice2-memory-public-20261219.json")
+    edge_a5 = _read_receipt("edge-crosslang-a5-20261219.json")
+    rsi_wd = _read_receipt("rsi-watchdog-validation-20261219.json")
+    assert p7["rag_v3_e2e"]["faithfulness_raw"] == rag_v3["metrics"]["faithfulness_raw"]
+    assert p7["slice2_memory_blind"]["calibrated_r1"] == s2_blind["retrieval"]["arm3_calibrated_prod"]["recall_at_1"]
+    assert p7["slice2_memory_public"]["locomo_calibrated_hit5"] == s2_public["retrieval"]["locomo"]["arm3_calibrated_prod"]["hit_at_5"]
+    assert p7["edge_crosslang_a5"]["flagship"]["overall_pass"] == edge_a5["tiers"]["flagship"]["summary"]["overall_pass"]
+    assert p7["rsi_watchdog_validation"]["all_passed"] == rsi_wd["all_passed"]
+
     markdown = render_markdown_summary(report)
     routing = p1["intent_routing_b2"]
     assert routing["source_file"] in markdown
@@ -208,6 +220,11 @@ def test_verified_receipts_match_checked_in_json_verbatim() -> None:
     assert "judge-meta-eval-20261201.json" in markdown
     assert "d5-shadow-judge-20261203.json" in markdown
     assert "rag-a1-industrial-v2-20261203.json" in markdown
+    assert "rag-v3-e2e-generation-eval-20261215.json" in markdown
+    assert "slice2-memory-blind-20261219.json" in markdown
+    assert "slice2-memory-public-20261219.json" in markdown
+    assert "edge-crosslang-a5-20261219.json" in markdown
+    assert "rsi-watchdog-validation-20261219.json" in markdown
     _assert_no_secret_leaks(json.dumps(report, ensure_ascii=False))
     _assert_no_secret_leaks(markdown)
 

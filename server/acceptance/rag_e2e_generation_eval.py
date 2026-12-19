@@ -987,12 +987,14 @@ def main() -> None:
     parser.add_argument("--rerank-model", default=DEFAULT_RERANK_MODEL)
     parser.add_argument("--concurrency", type=int, default=4)
     parser.add_argument(
+        "--output",
         "--output-json",
+        dest="output_json",
         default=str(REPO_ROOT / "docs" / "benchmarks" / "rag-v3-e2e-generation-eval-20261215.json"),
     )
     parser.add_argument(
         "--output-md",
-        default=str(REPO_ROOT / "docs" / "benchmarks" / "rag-v3-e2e-generation-eval-20261215.md"),
+        default=None,
     )
     args = parser.parse_args()
 
@@ -1008,8 +1010,9 @@ def main() -> None:
         )
     )
     out_json = Path(args.output_json)
-    out_md = Path(args.output_md)
+    out_md = Path(args.output_md) if args.output_md else out_json.with_suffix(".md")
     out_json.parent.mkdir(parents=True, exist_ok=True)
+    out_md.parent.mkdir(parents=True, exist_ok=True)
     out_json.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     out_md.write_text(render_markdown_report(report), encoding="utf-8")
     print(f"[eval] Saved JSON -> {out_json}")
