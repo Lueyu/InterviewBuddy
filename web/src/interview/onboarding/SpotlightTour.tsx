@@ -4,6 +4,7 @@ import { useIsMobile } from '../mobile/useMobileViewport';
 import { useDialogFocusTrap } from '../kit/useDialogFocusTrap';
 import { Keycap } from '../kit/TactileControls';
 import { useOnboarding } from './OnboardingContext';
+import { usePackCapabilities } from '../packCapabilities';
 
 interface TourStepDef {
   id: string;
@@ -77,6 +78,7 @@ interface RectBox {
 export default function SpotlightTour() {
   const isMobileViewport = useIsMobile();
   const english = useLocale() === 'en';
+  const caps = usePackCapabilities();
   const text = (zh: string, en: string) => (english ? en : zh);
   const { tourOpen, completeTour, skipTour, closeTourForVisit } = useOnboarding();
   const [index, setIndex] = useState(0);
@@ -294,7 +296,14 @@ export default function SpotlightTour() {
         </div>
 
         <h3 id="cp-tour-title">{text(current.titleZh, current.titleEn)}</h3>
-        <p>{text(current.bodyZh, current.bodyEn)}</p>
+        <p>
+          {current.id === 'composer' && caps.isConsulting
+            ? text(
+                '在输入框里写下商业案例题目或粘贴简历/背景材料。输入 / 可以选择练习方式。',
+                'Write a business case prompt or paste your resume/background notes. Type / for practice options.',
+              )
+            : text(current.bodyZh, current.bodyEn)}
+        </p>
 
         {saving && <span role="status">{text('正在保存导览进度…', 'Saving tour progress…')}</span>}
         {saveFailed && (

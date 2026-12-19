@@ -6,6 +6,7 @@ import { useWorkspaceSession } from "../../components/WorkspaceLogin";
 import { useLocale } from "../../i18n";
 import { invalidateModelState, useAppQuery, useOptionalQueryClient } from "../../query/client";
 import { queryKeys, settingsModelsQuery, STALE_TIMES } from "../../query/keys";
+import { usePackCapabilities } from "../packCapabilities";
 import {
   BYOK_NOTICE,
   clearLocalByokVault,
@@ -128,6 +129,7 @@ export function LocalModelSetupPanel({
   const isEn = locale === "en";
   const text = (zh: string, en: string) => (isEn ? en : zh);
   const { isOwner } = useWorkspaceSession();
+  const caps = usePackCapabilities();
   const isDemo = false;
 
   const queryClient = useOptionalQueryClient();
@@ -687,7 +689,12 @@ export function LocalModelSetupPanel({
           <div className="lms-hero-copy">
             <h2>{text("连接你的 AI 模型", "Connect your AI model")}</h2>
             <p>
-              {text(BYOK_NOTICE.zh, BYOK_NOTICE.en)}
+              {caps.canRepoScan
+                ? text(BYOK_NOTICE.zh, BYOK_NOTICE.en)
+                : text(
+                    "密钥加密保存于当前账号，支持电脑与手机同步使用，服务商按实际用量计费。",
+                    "API keys are encrypted in your account for web and mobile sync; providers bill by actual usage.",
+                  )}
             </p>
           </div>
           <LocalKeySpotDoodle />
@@ -742,35 +749,37 @@ export function LocalModelSetupPanel({
         </div>
       )}
 
-      {/* Storage mode segmented switch */}
-      <div className="lms-mode-segmented" role="tablist" aria-label={text("密钥存放方式", "Key storage mode")}>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={storageMode === "browser"}
-          className={`lms-mode-btn${storageMode === "browser" ? " is-active" : ""}`}
-          data-testid="mode-browser-local"
-          onClick={() => setStorageMode("browser")}
-        >
-          {cloudByokEnabled
-            ? text("云端账号与浏览器保存", "Cloud account & browser")
-            : text("本机浏览器保存", "Browser storage")}
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={storageMode === "daemon"}
-          className={`lms-mode-btn${storageMode === "daemon" ? " is-active" : ""}`}
-          data-testid="mode-edge-daemon"
-          onClick={() => setStorageMode("daemon")}
-        >
-          {text("本机电脑助手（钥匙串直连）", "Desktop Helper (Keychain)")}
-        </button>
-      </div>
+      {/* Storage mode segmented switch (hide desktop daemon helper for non-code tracks) */}
+      {caps.canRepoScan && (
+        <div className="lms-mode-segmented" role="tablist" aria-label={text("密钥存放方式", "Key storage mode")}>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={storageMode === "browser"}
+            className={`lms-mode-btn${storageMode === "browser" ? " is-active" : ""}`}
+            data-testid="mode-browser-local"
+            onClick={() => setStorageMode("browser")}
+          >
+            {cloudByokEnabled
+              ? text("云端账号与浏览器保存", "Cloud account & browser")
+              : text("本机浏览器保存", "Browser storage")}
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={storageMode === "daemon"}
+            className={`lms-mode-btn${storageMode === "daemon" ? " is-active" : ""}`}
+            data-testid="mode-edge-daemon"
+            onClick={() => setStorageMode("daemon")}
+          >
+            {text("本机电脑助手（钥匙串直连）", "Desktop Helper (Keychain)")}
+          </button>
+        </div>
+      )}
 
       {/* Single elevated focal setup card */}
       <section className="lms-focal-card" aria-label={text("模型配置主面板", "Model setup panel")}>
-        {storageMode === "browser" ? (
+        {storageMode === "browser" || !caps.canRepoScan ? (
           <>
             {/* Step 1: Provider selection */}
             <div className="lms-chip-group">
@@ -802,10 +811,15 @@ export function LocalModelSetupPanel({
 
             {activePreset.region === "global" && (
               <div className="lms-overseas-tip" role="note">
-                {text(
-                  "云端连接海外接口可能超时。可改用本机电脑助手直连，或选择国内服务商。",
-                  "If the cloud server times out, try the desktop helper or a mainland provider.",
-                )}
+                {caps.canRepoScan
+                  ? text(
+                      "云端连接海外接口可能超时。可改用本机电脑助手直连，或选择国内服务商。",
+                      "If the cloud server times out, try the desktop helper or a mainland provider.",
+                    )
+                  : text(
+                      "连接海外接口可能出现波动，建议优先选择国内直连服务商（如 DeepSeek、通义千问、Kimi）。",
+                      "Global endpoints may time out from mainland networks; domestic providers are recommended.",
+                    )}
               </div>
             )}
 
@@ -841,8 +855,8 @@ export function LocalModelSetupPanel({
               <div className="lms-field">
                 <label htmlFor="lms-api-key-input">
                   {cloudByokEnabled
-                    ? text("API Key（加密保存到云端账号，手机与电脑通用）", "API key (encrypted in your cloud account, synced across devices)")
-                    : text("API Key（保存在此浏览器）", "API key (saved in this browser)")}
+                    ? text("模型密钥 (API Key，加密保存到云端账号，手机与电脑通用)", "Model Key (API Key · encrypted in your account, synced across devices)")
+                    : text("模型密钥 (API Key，保存在此浏览器)", "Model Key (API Key · saved in this browser)")}
                 </label>
                 <div className="lms-input-wrap">
                   <input
@@ -975,11 +989,15 @@ export function LocalModelSetupPanel({
             {/* Step 3: Action bar */}
             <div className="lms-action-bar">
               <span className="lms-action-hint">
-                {hostDisplay
+                {!caps.canRepoScan
                   ? isEn
-                    ? `Endpoint ${hostDisplay} · via app backend`
-                    : `经应用后端连接 ${hostDisplay}`
-                  : text("通过应用后端连接 OpenAI 兼容接口", "OpenAI-compatible endpoint via the app backend")}
+                    ? `${activePreset.nameEn} selected — ready to use once saved`
+                    : `已选择 ${activePreset.name}，保存后即可使用`
+                  : hostDisplay
+                    ? isEn
+                      ? `Endpoint ${hostDisplay} · via app backend`
+                      : `经应用后端连接 ${hostDisplay}`
+                    : text("通过应用后端连接 OpenAI 兼容接口", "OpenAI-compatible endpoint via the app backend")}
               </span>
               <div className="lms-btn-row">
                 <button
@@ -1203,7 +1221,9 @@ export function LocalModelSetupPanel({
             >
               <span>
                 <span className="lms-disclosure-title">
-                  {text("语音模型（播客音色 TTS & 语音转写 ASR）", "Voice Models (TTS & ASR)")}
+                  {caps.canRepoScan
+                    ? text("语音模型（播客音色 TTS & 语音转写 ASR）", "Voice Models (TTS & ASR)")
+                    : text("语音朗读与口述转写设置", "Voice Playback & Speech Input")}
                 </span>
                 <span className="lms-disclosure-sub">
                   {text(
@@ -1234,7 +1254,9 @@ export function LocalModelSetupPanel({
             >
               <span>
                 <span className="lms-disclosure-title">
-                  {text("高级选项（多模型 · 轻量路由 · 清除本机密钥）", "Advanced (Multi-Model · Fast Slot · Reset)")}
+                  {caps.canRepoScan
+                    ? text("高级选项（多模型 · 轻量路由 · 清除本机密钥）", "Advanced (Multi-Model · Fast Slot · Reset)")
+                    : text("高级模型设置（多模型与密钥管理）", "Advanced Model Settings (Multi-Model & Key Reset)")}
                 </span>
                 <span className="lms-disclosure-sub">
                   {text(

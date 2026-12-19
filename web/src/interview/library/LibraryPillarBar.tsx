@@ -1,6 +1,7 @@
 import { Link } from "react-router-dom";
 import { useLocale } from "../../i18n";
 import { prefetchRoute } from "../../query/prefetch";
+import { usePackCapabilities } from "../packCapabilities";
 import { Icon } from "./ui";
 
 export type LibraryPillarId = "materials" | "questions" | "memory" | "podcasts";
@@ -10,11 +11,13 @@ const PILLARS: ReadonlyArray<{
   to: string;
   labelZh: string;
   labelEn: string;
+  consultingZh: string;
+  consultingEn: string;
 }> = [
-  { id: "materials", to: "/library/materials?tab=docs", labelZh: "资料库", labelEn: "Materials" },
-  { id: "questions", to: "/library/questions", labelZh: "题库", labelEn: "Questions" },
-  { id: "memory", to: "/library/memory", labelZh: "记忆", labelEn: "Memory" },
-  { id: "podcasts", to: "/library/podcasts", labelZh: "播客", labelEn: "Podcasts" },
+  { id: "materials", to: "/library/materials?tab=docs", labelZh: "资料库", labelEn: "Materials", consultingZh: "商业资料", consultingEn: "Business Docs" },
+  { id: "questions", to: "/library/questions", labelZh: "题库", labelEn: "Questions", consultingZh: "案例题库", consultingEn: "Case Bank" },
+  { id: "memory", to: "/library/memory", labelZh: "记忆", labelEn: "Memory", consultingZh: "记忆", consultingEn: "Memory" },
+  { id: "podcasts", to: "/library/podcasts", labelZh: "播客", labelEn: "Podcasts", consultingZh: "通勤播客", consultingEn: "Podcasts" },
 ];
 
 export function resolveActivePillar(section?: string): LibraryPillarId {
@@ -27,13 +30,23 @@ export function resolveActivePillar(section?: string): LibraryPillarId {
 
 export default function LibraryPillarBar({ activePillar }: { activePillar: LibraryPillarId }) {
   const english = useLocale() === "en";
+  const caps = usePackCapabilities();
+  const consulting = caps.isConsulting;
   return (
     <div className="cp-lib-pillar-bar" data-testid="library-pillar-bar">
       <Link className="ial-back cp-lib-pillar-back" to="/library">
         <Icon name="chevron" />
         <span>
           {english ? "Back" : "返回"}
-          <span className="cp-lib-pillar-back-suffix">{english ? " to Library" : "题库与资料"}</span>
+          <span className="cp-lib-pillar-back-suffix">
+            {consulting
+              ? english
+                ? " to Cases & Docs"
+                : "案例库与资料"
+              : english
+                ? " to Library"
+                : "题库与资料"}
+          </span>
         </span>
       </Link>
       <nav
@@ -52,7 +65,13 @@ export default function LibraryPillarBar({ activePillar }: { activePillar: Libra
               onMouseEnter={() => prefetchRoute(pillar.to)}
               onFocus={() => prefetchRoute(pillar.to)}
             >
-              {english ? pillar.labelEn : pillar.labelZh}
+              {consulting
+                ? english
+                  ? pillar.consultingEn
+                  : pillar.consultingZh
+                : english
+                  ? pillar.labelEn
+                  : pillar.labelZh}
             </Link>
           );
         })}

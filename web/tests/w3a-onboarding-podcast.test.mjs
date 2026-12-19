@@ -299,14 +299,14 @@ test("EpisodeList renders expired audio badge and podcastApi.regenerateStream po
   assert.equal(playedEpisode, null);
 });
 
-test("5-step OnboardingWizard walks Account -> Track -> Model -> Experience -> Optional Device Pair -> Launch Diagnosis", async (t) => {
+test("3-step Zero-Tech-Barrier OnboardingWizard walks Track -> Optional Experience -> Ready Workspace without CLI/BYOK friction", async (t) => {
   const restore = setupBrowserEnv("/onboarding");
   t.after(restore);
 
   const patchActions = [];
   let onboardingState = {
     version: 5,
-    total_steps: 5,
+    total_steps: 3,
     wizard_completed_at: null,
     wizard_skipped_at: null,
     tour_completed_at: null,
@@ -326,14 +326,15 @@ test("5-step OnboardingWizard walks Account -> Track -> Model -> Experience -> O
     onboarding: onboardingState,
     workspace: {
       slug: "ws-alice",
+      pack_id: "ai-engineering",
       industry_key: "tech_ai",
       target_role: "AI Agent 应用开发工程师",
       target_level: "senior_3_5",
     },
     llm: {
-      configured: false,
-      ready: false,
-      source: "none",
+      configured: true,
+      ready: true,
+      source: "shared",
       provider: "deepseek",
       base_url: "https://api.deepseek.com/v1",
       model: "deepseek-chat",
@@ -375,13 +376,6 @@ test("5-step OnboardingWizard walks Account -> Track -> Model -> Experience -> O
         onboardingState = { ...onboardingState, focus_domains: body.focus_domains || [] };
       } else if (body.action === "mark_experience_imported") {
         onboardingState = { ...onboardingState, experience_imported: true };
-      } else if (body.action === "init_device_pair") {
-        onboardingState = { ...onboardingState, pairing_code: "482910", pairing: {
-          pairing_code: "482910", expires_in_seconds: 600, byok_sync_consented: false,
-          server_url: "https://training.example", cli_command: "interviewbuddy pair 482910 --server https://training.example",
-        } };
-      } else if (body.action === "skip_device_pair") {
-        onboardingState = { ...onboardingState, device_paired: false };
       } else if (body.action === "complete_wizard") {
         onboardingState = { ...onboardingState, wizard_completed_at: "2026-12-10T16:00:00Z", should_show_wizard: false };
       }
@@ -397,7 +391,6 @@ test("5-step OnboardingWizard walks Account -> Track -> Model -> Experience -> O
     return jsonResponse({});
   };
 
-  let visitedPaths = [];
   const router = createMemoryRouter(
     [
       {
@@ -442,54 +435,43 @@ test("5-step OnboardingWizard walks Account -> Track -> Model -> Experience -> O
   });
 
   // Step 1 -> 2
-  assert.match(textContent(renderer.toJSON()), /1 \/ 5/);
+  const step1Text = textContent(renderer.toJSON());
+  assert.match(step1Text, /1 \/ 3/);
+  assert.doesNotMatch(step1Text, /BYOK|Base URL|Daemon|WSS|pip install/i);
   const cta1 = renderer.root.findAllByProps({ className: "cp-ob-cta-btn" })[0];
   await act(async () => {
-    cta1.props.onClick();
+    await cta1.props.onClick();
     await flushMicrotasks();
   });
 
-  // Step 2 -> 3
-  assert.match(textContent(renderer.toJSON()), /2 \/ 5/);
+  // Step 2 -> 3 (calm ready note + 1-click skip option)
+  const step2Text = textContent(renderer.toJSON());
+  assert.match(step2Text, /2 \/ 3/);
+  assert.match(step2Text, /AI 面试官已就绪，无需额外配置/);
+  assert.ok(renderer.root.findByProps({ "data-testid": "cp-ob-skip-sample-btn" }));
   const cta2 = renderer.root.findAllByProps({ className: "cp-ob-cta-btn" })[0];
   await act(async () => {
     await cta2.props.onClick();
     await flushMicrotasks();
   });
 
-  // Step 3 -> 4
-  assert.match(textContent(renderer.toJSON()), /3 \/ 5/);
-  const cta3 = renderer.root.findAllByProps({ className: "cp-ob-cta-btn" })[0];
-  await act(async () => {
-    cta3.props.onClick();
-    await flushMicrotasks();
-  });
+  // Step 3: Workspace ready summary & launch into chat
+  const step3Text = textContent(renderer.toJSON());
+  assert.match(step3Text, /3 \/ 3/);
+  assert.match(step3Text, /专属工作台已就绪/);
+  assert.doesNotMatch(step3Text, /interviewbuddy pair|pip install/i);
 
-  // Step 4 -> 5
-  assert.match(textContent(renderer.toJSON()), /4 \/ 5/);
-  const cta4 = renderer.root.findAllByProps({ className: "cp-ob-cta-btn" })[0];
+  const enterBtn = renderer.root.findByProps({ "data-testid": "cp-ob-enter-workspace-btn" });
   await act(async () => {
-    await cta4.props.onClick();
-    await flushMicrotasks();
-  });
-
-  // Step 5: Optional Device Connection with 6-digit code & CLI command
-  assert.match(textContent(renderer.toJSON()), /5 \/ 5/);
-  assert.match(textContent(renderer.toJSON()), /482910/);
-  assert.match(textContent(renderer.toJSON()), /interviewbuddy pair 482910 --server https:\/\/training\.example/);
-  assert.match(textContent(renderer.toJSON()), /interviewbuddy daemon start/);
-  assert.doesNotMatch(textContent(renderer.toJSON()), /pip install interviewbuddy-cli/);
-  assert.match(textContent(renderer.toJSON()), /interviewbuddy/);
-
-  const cta5 = renderer.root.findAllByProps({ className: "cp-ob-cta-btn" })[0];
-  await act(async () => {
-    await cta5.props.onClick();
+    await enterBtn.props.onClick();
     await flushMicrotasks();
   });
 
   assert.ok(patchActions.includes("save_profile"));
-  assert.ok(patchActions.includes("init_device_pair"));
+  assert.equal(patchActions.includes("init_device_pair"), false);
   assert.ok(patchActions.includes("complete_wizard"));
+  assert.match(textContent(renderer.toJSON()), /CHAT_DEST/);
+  await act(async () => renderer.unmount());
 });
 
 test("AuthGate blocks obsolete unauthenticated demo responses even with a cookie hint", async (t) => {

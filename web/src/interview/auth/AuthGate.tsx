@@ -274,10 +274,11 @@ function AuthGateCore({
     };
   }, []);
 
-  const oauthError = useMemo(() => {
-    const params = new URLSearchParams(nav.search);
-    return params.get('oauth_error');
-  }, [nav.search]);
+  const navParams = useMemo(() => new URLSearchParams(nav.search), [nav.search]);
+  const oauthError = navParams.get('oauth_error');
+  const isSwitchTrackRegister =
+    nav.pathname === '/register' &&
+    (navParams.get('switch_track') === '1' || Boolean(navParams.get('pack')));
 
   const syncWorkspaceAndPodcast = useCallback((resp: AuthSessionResponse, rawPat?: string) => {
     setSessionCheckFailed(false);
@@ -443,7 +444,7 @@ function AuthGateCore({
     );
   }
 
-  if (ready && !pendingRecovery && !(isExplicitAuthRoute && session?.authenticated === false)) {
+  if (ready && !pendingRecovery && !isSwitchTrackRegister && !(isExplicitAuthRoute && session?.authenticated === false)) {
     return (
       <WorkspaceSessionContext.Provider value={contextValue}>
         {requiresLocalLogin && !hideTopSignOut && (
@@ -478,11 +479,11 @@ function AuthGateCore({
         ) : screen === 'reset' ? (
           <PasswordResetView
             onRecovered={(resp) => {
+              syncWorkspaceAndPodcast(resp);
               if (resp.recovery_code) {
                 setPendingRecovery({ session: resp, code: resp.recovery_code, isReset: true });
                 setScreen('recovery');
               } else {
-                syncWorkspaceAndPodcast(resp);
                 setSession(resp);
                 setReady(true);
                 nav.go('/chat', true);
@@ -502,18 +503,21 @@ function AuthGateCore({
           />
         ) : (
           <AccountForm
+            key={`${nav.pathname}:${nav.search}`}
             providers={providers}
             initialMode={nav.pathname === '/register' ? 'register' : 'login'}
+            initialSearch={nav.search}
+            onCancelSwitchTrack={ready && isSwitchTrackRegister ? () => nav.go('/settings?tab=account', true) : undefined}
             initialError={oauthError ?? (sessionCheckFailed
               ? text('无法验证登录状态，请检查网络后刷新页面。', 'Could not verify your session. Check the connection and reload.')
               : null)}
             onAuthenticated={(resp, isNewRegistration) => {
+              syncWorkspaceAndPodcast(resp);
               if (isNewRegistration && resp.recovery_code) {
                 setPendingRecovery({ session: resp, code: resp.recovery_code, isReset: false });
                 setScreen('recovery');
                 return;
               }
-              syncWorkspaceAndPodcast(resp);
               setSession(resp);
               setReady(true);
               if (resp.requires_onboarding) {

@@ -159,7 +159,12 @@ export function matchSidebarDestinationIndex(pathname: string): number {
   return idx;
 }
 
-export function resolveRouteTitle(pathname: string, english: boolean, mobile = false): string {
+export function resolveRouteTitle(
+  pathname: string,
+  english: boolean,
+  mobile = false,
+  canRepoScan = true,
+): string {
   if (pathname === "/plugins" || pathname.startsWith("/plugins/")) {
     if (mobile) return english ? "Plugins" : "本地插件";
     return english ? "Plugins & Local Devices" : "插件与本地设备";
@@ -174,12 +179,19 @@ export function resolveRouteTitle(pathname: string, english: boolean, mobile = f
   const idx = matchSidebarDestinationIndex(pathname);
   if (idx >= 0) {
     const dest = SIDEBAR_NAV_DESTINATIONS[idx];
+    if (dest.to === "/settings" && !canRepoScan) {
+      return english ? "Settings" : "设置";
+    }
+    if (dest.to === "/library" && !canRepoScan) {
+      if (english && mobile) return dest.mobileEn;
+      return english ? "Case Library" : "案例库与资料";
+    }
     if (english && mobile) return dest.mobileEn;
     return english ? dest.en : dest.zh;
   }
   return english ? "Companion" : "伴学对话";
 }
 
-export function formatDocumentTitle(pathname: string, english: boolean): string {
-  return `${resolveRouteTitle(pathname, english)} · InterviewBuddy`;
+export function formatDocumentTitle(pathname: string, english: boolean, canRepoScan = true): string {
+  return `${resolveRouteTitle(pathname, english, false, canRepoScan)} · InterviewBuddy`;
 }

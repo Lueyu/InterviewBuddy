@@ -100,7 +100,7 @@ async function withMockBrowser(fetchImpl, fn) {
   }
 }
 
-test("OnboardingWizard offers only AI engineering for new practice and generates its starter pack", async () => {
+test("OnboardingWizard offers both active flagship career tracks and generates starter pack on Step 3", async () => {
   const savedPayloads = [];
   const statePayload = {
     onboarding: {
@@ -119,6 +119,7 @@ test("OnboardingWizard offers only AI engineering for new practice and generates
       id: 42,
       slug: "u-consultant",
       name: "Consultant Workspace",
+      pack_id: "ai-engineering",
       industry_key: "tech_ai",
       default_practical_format: "code",
       show_repo_connector: true,
@@ -157,6 +158,7 @@ test("OnboardingWizard offers only AI engineering for new practice and generates
         if (body.action === "save_profile") {
           savedPayloads.push(body);
           statePayload.workspace.industry_key = body.industry_key;
+          statePayload.workspace.pack_id = body.pack_id || statePayload.workspace.pack_id;
           statePayload.workspace.target_role = body.target_role;
           statePayload.onboarding.focus_domains = body.focus_domains;
         }
@@ -190,21 +192,16 @@ test("OnboardingWizard offers only AI engineering for new practice and generates
       });
       await flush();
 
-      // Step 1 -> Step 2
-      const cta1 = tree.root.findAllByType("button").find((b) => String(b.props.className || "").includes("cp-ob-cta-btn"));
-      act(() => cta1.props.onClick());
-
-      // Only 2 supported industry cards are presented (`tech_ai` & `management_consulting`)
+      // Step 1 presents BOTH active flagship career cards (`tech_ai` & `management_consulting`)
       const industryCards = tree.root
         .findAllByType("button")
         .filter((b) => String(b.props["data-testid"] || "").startsWith("cp-industry-"));
       assert.deepEqual(
         industryCards.map((c) => c.props["data-testid"]),
-        ["cp-industry-tech_ai"],
+        ["cp-industry-tech_ai", "cp-industry-management_consulting"],
       );
+      assert.ok(tree.root.findByProps({ "data-testid": "cp-ob-binding-notice" }));
 
-      // Select Management Consulting card (`cp-industry-management_consulting`)
-      assert.equal(tree.root.findAllByProps({ "data-testid": "cp-industry-management_consulting" }).length, 0);
       const engineeringCard = tree.root.findByProps({ "data-testid": "cp-industry-tech_ai" });
       act(() => engineeringCard.props.onClick());
 
@@ -213,26 +210,27 @@ test("OnboardingWizard offers only AI engineering for new practice and generates
       act(() => customInput.props.onChange({ target: { value: "RAG 独立评测" } }));
       act(() => customInput.props.onKeyDown({ key: "Enter", preventDefault() {} }));
 
-      // Save Step 2 -> Step 3
+      // Save Step 1 -> Step 2
+      const cta1 = tree.root.findAllByType("button").find((b) => String(b.props.className || "").includes("cp-ob-cta-btn"));
+      await act(async () => {
+        await cta1.props.onClick();
+      });
+      assert.equal(savedPayloads.length, 1);
+      assert.equal(savedPayloads[0].industry_key, "tech_ai");
+      assert.equal(savedPayloads[0].pack_id, "ai-engineering");
+      assert.equal(savedPayloads[0].target_role, "AI Agent 应用开发工程师");
+      assert.ok(savedPayloads[0].focus_domains.includes("RAG 独立评测"));
+
+      // Step 2 -> Step 3 live starter pack preview
       const cta2 = tree.root.findAllByType("button").find((b) => String(b.props.className || "").includes("cp-ob-cta-btn"));
       await act(async () => {
         await cta2.props.onClick();
       });
-      assert.equal(savedPayloads.length, 1);
-      assert.equal(savedPayloads[0].industry_key, "tech_ai");
-      assert.equal(savedPayloads[0].target_role, "AI Agent 应用开发工程师");
-      assert.ok(savedPayloads[0].focus_domains.includes("RAG 独立评测"));
-
-      // Step 3 -> Step 4 live starter pack generation
-      const cta3 = tree.root.findAllByType("button").find((b) => String(b.props.className || "").includes("cp-ob-cta-btn"));
-      await act(async () => {
-        cta3.props.onClick();
-      });
       await flush();
 
-      const step4Text = collectText(tree.toJSON());
-      assert.match(step4Text, /RAG 检索召回/);
-      assert.match(step4Text, /代码/);
+      const step3Text = collectText(tree.toJSON());
+      assert.match(step3Text, /RAG 检索召回/);
+      assert.match(step3Text, /3 \/ 3/);
       act(() => tree.unmount());
     },
   );
@@ -301,9 +299,8 @@ test("case_proposal format renders structured 3-section studio and composes answ
   );
 });
 
-test("OnboardingWizard reads legacy consulting metadata without resaving or generating consulting practice", async () => {
+test("OnboardingWizard renders locked career badge and new-account link when consulting track is already bound", async () => {
   const savedPayloads = [];
-  const packs = [];
   const statePayload = {
     onboarding: {
       version: 2,
@@ -317,21 +314,43 @@ test("OnboardingWizard reads legacy consulting metadata without resaving or gene
       should_show_tour: false,
       show_checklist: true,
     },
+    pack_binding: {
+      pack_id: "management-consulting",
+      pack_name_zh: "管理咨询",
+      pack_name_en: "Management Consulting",
+      locked: true,
+      locked_at: "2026-12-19T12:00:00Z",
+      can_switch: false,
+      recommended_action: "register_new_account",
+      message_zh: "当前账号已绑定「管理咨询」方向；如需备战其他方向，建议新建账号。",
+      message_en: "Bound to Management Consulting. Create a new account to switch.",
+    },
+    ui_capabilities: {
+      code_ide: false,
+      repo_scan: false,
+      docker_sandbox: false,
+      sandbox: false,
+      case_exhibit: true,
+      pptx_redaction: true,
+      voice_asr: true,
+      online_podcast: true,
+    },
     workspace: {
       id: 43,
-      slug: "u-legacy-fin",
-      name: "Legacy Fin Workspace",
-      industry_key: "finance_consulting",
+      slug: "u-bound-mc",
+      name: "Consulting Workspace",
+      pack_id: "management-consulting",
+      industry_key: "management_consulting",
       default_practical_format: "case_proposal",
       show_repo_connector: false,
       target_role: "管理咨询顾问",
       target_level: "senior_3_5",
       is_demo: false,
-      has_existing_profile: false,
+      has_existing_profile: true,
     },
     llm: {
       configured: true,
-      source: "byok",
+      source: "shared",
       provider: "deepseek",
       base_url: "https://api.deepseek.com/v1",
       model: "deepseek-chat",
@@ -360,11 +379,11 @@ test("OnboardingWizard reads legacy consulting metadata without resaving or gene
         return Response.json(statePayload);
       }
       if (path.includes("/onboarding/starter-pack")) {
-        packs.push([init.method || "GET", path.split("/").pop()]);
-        if (packs.length === 1) return Response.json({ detail: "read interrupted" }, { status: 503 });
-        return Response.json({ status: "ready", generated_count: 1, items: [
-          { id: 43, title: "Historical case", format: "open", difficulty: 2 },
-        ] });
+        return Response.json({
+          status: "ready",
+          generated_count: 1,
+          items: [{ id: 43, title: "消费品渠道盈利能力诊断 Case", format: "case_proposal", difficulty: 3 }],
+        });
       }
       return Response.json({});
     },
@@ -377,31 +396,28 @@ test("OnboardingWizard reads legacy consulting metadata without resaving or gene
       });
       await flush();
 
+      const lockedBadge = tree.root.findByProps({ "data-testid": "cp-ob-pack-locked-badge" });
+      assert.match(collectText(lockedBadge), /管理咨询/);
+      const switchLink = tree.root.findByProps({ "data-testid": "cp-ob-switch-account-link" });
+      assert.equal(switchLink.props.to, "/register?switch_track=1&pack=ai-engineering");
+      assert.equal(tree.root.findAllByProps({ "data-testid": "cp-industry-tech_ai" }).length, 0);
+
+      // Step 1 -> Step 2 saves role/level while preserving bound pack_id
       const cta1 = tree.root.findAllByType("button").find((b) => String(b.props.className || "").includes("cp-ob-cta-btn"));
-      act(() => cta1.props.onClick());
+      await act(async () => {
+        await cta1.props.onClick();
+      });
+      assert.equal(savedPayloads.length, 1);
+      assert.equal(savedPayloads[0].pack_id, "management-consulting");
+      assert.equal(savedPayloads[0].industry_key, "management_consulting");
 
-      const mcCard = tree.root.findByProps({ "data-testid": "cp-industry-management_consulting" });
-      assert.equal(mcCard.props["aria-checked"], true);
-      assert.equal(mcCard.props.disabled, true);
-      assert.match(mcCard.props.title, /新建已冻结/);
-
+      // Step 2 -> Step 3 renders consulting ready workspace & starter case
       const cta2 = tree.root.findAllByType("button").find((b) => String(b.props.className || "").includes("cp-ob-cta-btn"));
       await act(async () => {
         await cta2.props.onClick();
       });
-      assert.equal(savedPayloads.length, 0);
-      assert.equal(statePayload.workspace.industry_key, "finance_consulting");
-      const load = async () => {
-        await act(async () => tree.root.findByProps({ className: "cp-ob-cta-btn" }).props.onClick());
-        await flush();
-        assert.doesNotMatch(collectText(tree.toJSON()), /再生成一批|重新生成|Generate another batch|Retry generation/);
-      };
-      await load();
-      assert.match(collectText(tree.toJSON()), /未能读取已有题目|Could not load existing questions/);
-      await act(async () => tree.root.findAllByProps({ className: "cp-ob-step-pill is-done" })[2].props.onClick());
-      await load();
-      assert.match(collectText(tree.toJSON()), /Historical case/);
-      assert.deepEqual(packs, [["GET", "starter-pack"], ["GET", "starter-pack"]]);
+      await flush();
+      assert.match(collectText(tree.toJSON()), /消费品渠道盈利能力诊断 Case/);
       act(() => tree.unmount());
     },
   );

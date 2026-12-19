@@ -13,7 +13,23 @@ import { useSpotlightHover } from '../kit/tactileFeedback';
 import { evaluatePasswordStrength } from './passwordStrength';
 import { GitHubBrandIcon, GoogleBrandIcon, WeChatBrandIcon } from './OAuthIcons';
 
+import { AI_ENGINEERING_PACK_ID, CONSULTING_PACK_ID } from '../packCapabilities';
+
 const USERNAME_RE = /^[a-zA-Z0-9_-]{3,32}$/;
+
+function resolveInitialPackId(search?: string): string {
+  const raw = search ?? (typeof window !== 'undefined' ? window.location?.search ?? '' : '');
+  const pack = new URLSearchParams(raw).get('pack')?.trim().toLowerCase();
+  if (pack === CONSULTING_PACK_ID || pack === 'management_consulting' || pack === 'consulting') {
+    return CONSULTING_PACK_ID;
+  }
+  return AI_ENGINEERING_PACK_ID;
+}
+
+function isSwitchTrackQuery(search?: string): boolean {
+  const raw = search ?? (typeof window !== 'undefined' ? window.location?.search ?? '' : '');
+  return new URLSearchParams(raw).get('switch_track') === '1';
+}
 
 function formatCountdown(seconds: number): string {
   const m = Math.floor(seconds / 60);
@@ -24,6 +40,8 @@ function formatCountdown(seconds: number): string {
 interface AccountFormProps {
   providers: AuthProvidersResponse | null;
   initialMode?: 'login' | 'register';
+  initialSearch?: string;
+  onCancelSwitchTrack?: () => void;
   initialError?: string | null;
   onAuthenticated: (resp: AuthSessionResponse, isNewRegistration: boolean) => void;
   onOpenReset: () => void;
@@ -34,6 +52,8 @@ interface AccountFormProps {
 export default function AccountForm({
   providers,
   initialMode = 'login',
+  initialSearch,
+  onCancelSwitchTrack,
   initialError = null,
   onAuthenticated,
   onOpenReset,
@@ -59,6 +79,8 @@ export default function AccountForm({
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [accountTier, setAccountTier] = useState<AccountTier>('standard');
+  const [selectedPackId, setSelectedPackId] = useState<string>(() => resolveInitialPackId(initialSearch));
+  const isSwitchTrack = isSwitchTrackQuery(initialSearch);
   const [developerToken, setDeveloperToken] = useState('');
   const [showLoginDevToken, setShowLoginDevToken] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
@@ -70,6 +92,13 @@ export default function AccountForm({
     initialError ? { message: initialError } : null,
   );
   const [cooldown, setCooldown] = useState(0);
+
+  useEffect(() => {
+    setMode(initialMode === 'register' && registrationEnabled ? 'register' : 'login');
+    setSelectedPackId(resolveInitialPackId(initialSearch));
+    setRegisterStep(1);
+    setError(initialError ? { message: initialError } : null);
+  }, [initialMode, initialSearch, initialError, registrationEnabled]);
 
   useEffect(() => {
     if (!registrationEnabled && mode === 'register') {
@@ -205,6 +234,7 @@ export default function AccountForm({
           password,
           remember_me: rememberMe,
           account_tier: accountTier,
+          pack_id: selectedPackId,
           ...(accountTier === 'developer' ? { developer_token: developerToken.trim() } : {}),
         });
         setPassword('');
@@ -222,7 +252,11 @@ export default function AccountForm({
           }
         } else if (
           mode === 'register' &&
-          (err.status === 409 || err.code?.includes('USERNAME') || err.message.includes('用户名'))
+          (err.status === 409 ||
+            err.status === 422 ||
+            err.code === 'UNKNOWN_PACK_ID' ||
+            err.code?.includes('USERNAME') ||
+            err.message.includes('用户名'))
         ) {
           setRegisterStep(1);
         }
@@ -480,58 +514,45 @@ export default function AccountForm({
               </div>
 
               <div className="cp-auth-field">
-                <div className="cp-auth-role-grid" role="radiogroup" aria-label={text('账号身份类型', 'Account role')}>
-                  <button
-                    type="button"
-                    role="radio"
-                    data-testid="role-card-standard"
-                    aria-checked={accountTier === 'standard'}
-                    className={`cp-auth-role-card${accountTier === 'standard' ? ' is-selected' : ''}`}
-                    onClick={() => {
-                      setAccountTier('standard');
-                      setError(null);
-                    }}
-                  >
-                    <div className="cp-auth-role-title">
-                      <span>{text('普通用户', 'Standard')}</span>
-                      <span className="cp-auth-role-badge">{text('推荐', 'Default')}</span>
-                    </div>
-                    <p className="cp-auth-role-desc">
-                      {text(
-                        '练习、测评和管理个人档案。',
-                        'Practise, take tests and manage your profile.',
-                      )}
-                    </p>
-                  </button>
-
-                  <button
-                    type="button"
-                    role="radio"
-                    data-testid="role-card-developer"
-                    aria-checked={accountTier === 'developer'}
-                    className={`cp-auth-role-card is-dev${accountTier === 'developer' ? ' is-selected' : ''}`}
-                    onClick={() => {
-                      setAccountTier('developer');
-                      setError(null);
-                    }}
-                  >
-                    <div className="cp-auth-role-title">
-                      <span>{text('开发者', 'Developer')}</span>
-                      <span className="cp-auth-role-badge is-dev">{text('需签发令牌', 'Token required')}</span>
-                    </div>
-                    <p className="cp-auth-role-desc">
-                      {text(
-                        '查看检索过程和调试工具。',
-                        'Inspect retrieval and use debugging tools.',
-                      )}
-                    </p>
-                  </button>
+                <div className="cp-auth-label-row">
+                  <span className="cp-auth-field-caption">{text('1. 选择求职方向（单账号单方向）', '1. Career track (1 account = 1 track)')}</span>
+                  {onCancelSwitchTrack ? (
+                    <button type="button" className="cp-auth-link-btn" onClick={onCancelSwitchTrack}>
+                      {text('← 返回当前账号', '← Back to current')}
+                    </button>
+                  ) : null}
+                </div>
+                <div
+                  className="cp-auth-pack-pills"
+                  role="radiogroup"
+                  data-testid="cp-register-pack-selector"
+                  aria-label={text('选择账号求职方向', 'Choose career track')}
+                >
+                  {[
+                    { id: AI_ENGINEERING_PACK_ID, zh: '互联网技术 / AI 工程', en: 'AI Engineering' },
+                    { id: CONSULTING_PACK_ID, zh: '管理咨询 / 战略 BA', en: 'Management Consulting' },
+                  ].map((opt) => {
+                    const active = selectedPackId === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        role="radio"
+                        aria-checked={active}
+                        data-testid={`register-pack-${opt.id}`}
+                        className={`cp-auth-pack-pill${active ? ' is-selected' : ''}`}
+                        onClick={() => setSelectedPackId(opt.id)}
+                      >
+                        {text(opt.zh, opt.en)}
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
 
               <div className="cp-auth-field">
                 <div className="cp-auth-label-row">
-                  <label htmlFor="cp-auth-username">{text('用户名', 'Username')}</label>
+                  <label htmlFor="cp-auth-username">{text('2. 用户名', '2. Username')}</label>
                   {usernameValid && (
                     <span className="cp-auth-inline-hint is-ok">{text('✓ 格式合法', '✓ Valid format')}</span>
                   )}
@@ -556,6 +577,38 @@ export default function AccountForm({
                     onChange={(e) => setUsername(e.target.value)}
                     onBlur={() => setTouched((prev) => ({ ...prev, username: true }))}
                   />
+                </div>
+              </div>
+
+              <div className="cp-auth-tier-compact" role="radiogroup" aria-label={text('账号身份类型', 'Account role')}>
+                <span className="cp-auth-tier-compact-label">{text('账号类型', 'Account type')}</span>
+                <div className="cp-auth-tier-compact-pills">
+                  <button
+                    type="button"
+                    role="radio"
+                    data-testid="role-card-standard"
+                    aria-checked={accountTier === 'standard'}
+                    className={`cp-auth-tier-pill${accountTier === 'standard' ? ' is-selected' : ''}`}
+                    onClick={() => {
+                      setAccountTier('standard');
+                      setError(null);
+                    }}
+                  >
+                    {text('普通用户（默认）', 'Standard (Default)')}
+                  </button>
+                  <button
+                    type="button"
+                    role="radio"
+                    data-testid="role-card-developer"
+                    aria-checked={accountTier === 'developer'}
+                    className={`cp-auth-tier-pill is-dev${accountTier === 'developer' ? ' is-selected' : ''}`}
+                    onClick={() => {
+                      setAccountTier('developer');
+                      setError(null);
+                    }}
+                  >
+                    {text('开发者（需签发令牌）', 'Developer (Token)')}
+                  </button>
                 </div>
               </div>
 
@@ -586,10 +639,15 @@ export default function AccountForm({
                   <div className="cp-auth-owner-banner" role="note" data-testid="cp-register-isolation-note">
                     <span className="cp-auth-owner-dot" aria-hidden="true" />
                     <span>
-                      {text(
-                        '每个账号都有独立的学习档案。',
-                        'Your study profile is private.',
-                      )}
+                      {isSwitchTrack
+                        ? text(
+                            '每个账号专注绑定一个求职方向，新建账号即可完全隔离备战另一方向。',
+                            'Each account binds one career track for clean memory and question isolation.',
+                          )
+                        : text(
+                            '每个账号都有独立的学习档案，可随时管理个人档案。',
+                            'Your study profile is private.',
+                          )}
                     </span>
                   </div>
                 )}
@@ -621,7 +679,10 @@ export default function AccountForm({
                   </li>
                 </ol>
                 <span className="cp-auth-step-summary" title={trimmedUsername}>
-                  {accountTier === 'developer' ? text('开发者', 'Dev') : text('普通', 'Standard')} · {trimmedUsername}
+                  {selectedPackId === CONSULTING_PACK_ID
+                    ? text('管理咨询', 'Consulting')
+                    : text('AI 工程', 'AI Eng')}{' '}
+                  · {trimmedUsername}
                 </span>
               </div>
 

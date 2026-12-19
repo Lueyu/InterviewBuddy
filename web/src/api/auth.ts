@@ -166,6 +166,18 @@ export interface StarterPackPayload {
   message?: string;
 }
 
+export interface PackBindingState {
+  pack_id: string;
+  pack_name_zh: string;
+  pack_name_en: string;
+  locked: boolean;
+  locked_at: string | null;
+  can_switch: boolean;
+  recommended_action: 'register_new_account' | string | null;
+  message_zh: string;
+  message_en: string;
+}
+
 export interface OnboardingStatePayload {
   onboarding: {
     version: number;
@@ -198,12 +210,18 @@ export interface OnboardingStatePayload {
     industry_key?: string;
     default_practical_format?: 'code' | 'case_proposal';
     show_repo_connector?: boolean;
+    ui_capabilities?: Partial<PackUiCapabilities> | null;
+    pack_binding?: PackBindingState | null;
     target_role: string;
     target_level: string;
     custom_level_label?: string | null;
     is_demo: boolean;
     has_existing_profile: boolean;
   };
+  pack_binding?: PackBindingState | null;
+  ui_capabilities?: Partial<PackUiCapabilities> | null;
+  available_packs?: DomainPackItem[];
+  packs?: DomainPackItem[];
   workspace_skills?: WorkspaceSkillItem[];
   industries?: IndustryCategoryItem[];
   seniority_levels?: SeniorityLevelItem[];
@@ -311,6 +329,7 @@ export const authApi = {
     account_tier?: AccountTier;
     developer_token?: string;
     invite_code?: string;
+    pack_id?: string;
   }) => authJson<AuthSessionResponse>('/auth/register', { method: 'POST', body: JSON.stringify(body) }),
   login: (body: { username: string; password: string; remember_me?: boolean; developer_token?: string }) =>
     authJson<AuthSessionResponse>('/auth/login', { method: 'POST', body: JSON.stringify(body) }),
@@ -401,7 +420,7 @@ export interface PackUiCapabilities {
   online_podcast: boolean;
 }
 
-export interface PackTrackItem {
+interface PackTrackItem {
   id: string;
   name: string;
   zh_name?: string;
@@ -415,6 +434,9 @@ export interface PackTrackItem {
 
 export interface DomainPackItem {
   id: string;
+  creation_enabled?: boolean;
+  lifecycle?: string;
+  capability_status?: string;
   name: string;
   zh_name?: string;
   en_name?: string;

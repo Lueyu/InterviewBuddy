@@ -13,6 +13,7 @@ interface MobileMoreSheetProps {
   onOpenFeedback: () => void;
   displayName: string;
   isOwner: boolean;
+  canRepoScan?: boolean;
   dark: boolean;
   english: boolean;
   setPreference: (pref: "light" | "dark" | "system") => void;
@@ -27,6 +28,7 @@ export function MobileMoreSheet({
   onOpenFeedback,
   displayName,
   isOwner,
+  canRepoScan = true,
   dark,
   english,
   setPreference,
@@ -98,23 +100,25 @@ export function MobileMoreSheet({
             </span>
           </button>
 
-          <button
-            type="button"
-            className="cp-m-more-row"
-            data-testid="mobile-more-edge"
-            onClick={() => {
-              onClose();
-              openEdgePairingDrawer();
-            }}
-          >
-            <span className="cp-m-more-row-left">
-              <Icon name="terminal" size={17} />
-              <span>{label("电脑端代码协同（可选）", "Desktop code sync (optional)")}</span>
-            </span>
-            <span className="cp-m-more-row-right">
-              <Icon name="chevron-right" size={15} />
-            </span>
-          </button>
+          {canRepoScan && (
+            <button
+              type="button"
+              className="cp-m-more-row"
+              data-testid="mobile-more-edge"
+              onClick={() => {
+                onClose();
+                openEdgePairingDrawer();
+              }}
+            >
+              <span className="cp-m-more-row-left">
+                <Icon name="terminal" size={17} />
+                <span>{label("电脑端代码协同（可选）", "Desktop code sync (optional)")}</span>
+              </span>
+              <span className="cp-m-more-row-right">
+                <Icon name="chevron-right" size={15} />
+              </span>
+            </button>
+          )}
 
           <button
             type="button"
