@@ -1,7 +1,10 @@
-"""Integration tests for additive 4-stage `flywheel_stages` summary in `/api/v1/ops/rsi/overview`."""
+"""Integration & negative tests for additive 4-stage `flywheel_stages` summary in `/api/v1/ops/rsi/overview`."""
 from __future__ import annotations
 
+import json
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from types import SimpleNamespace
 from uuid import uuid4
 
 import httpx
@@ -9,6 +12,7 @@ import pytest
 from credential_fixtures import enroll_token
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.ai.rsi.flywheel_stages import build_flywheel_stages
 from app.ai.rsi.overrides import invalidate_override_cache
 from app.db import get_session
 from app.main import app
@@ -31,8 +35,6 @@ async def test_ops_rsi_overview_includes_4_stage_flywheel_telemetry(
     owner_token = f"ib-owner-flywheel-{tag}-{uuid4().hex}"
     await enroll_token(db_session, owner_token)
 
-    # Seed Stage 1 signals: 1 Online Judge low score (24h), 1 SystemDiagnostic failure (24h),
-    # 1 actionable tool error span (24h), 1 open user feedback + 1 resolved feedback (should not count as open)
     job = RsiEvalJob(
         workspace_id=test_workspace.id,
         target_kind="study_chat",
@@ -115,7 +117,6 @@ async def test_ops_rsi_overview_includes_4_stage_flywheel_telemetry(
         ),
     ])
 
-    # Seed Stage 4 active degraded experiment + watchdog event -> watchdog_status == BREACHED
     exp = RsiExperiment(
         slug=f"exp-stage4-{tag}",
         tier=RsiExperiment.TIER_1,
@@ -174,13 +175,11 @@ async def test_ops_rsi_overview_includes_4_stage_flywheel_telemetry(
             assert resp.status_code == 200, resp.text
             body = resp.json()
 
-            # Existing fields remain backward compatible
             assert "online_judge" in body
             assert "experiments" in body
             assert "tool_reliability" in body
             assert "low_score_evals" in body
 
-            # New additive 4-stage flywheel summary
             stages = body["flywheel_stages"]
             s1 = stages["stage1_signals"]
             assert s1["window_24h"]["judge_bad_cases"] >= 1
@@ -194,12 +193,15 @@ async def test_ops_rsi_overview_includes_4_stage_flywheel_telemetry(
             assert isinstance(s2["active_cooldown_domains"], list)
             assert s2["daily_budget_cap_cny"] == 200.0
             assert s2["daily_budget_remaining_cny"] >= 0.0
-            assert len(s2["eligible_top_tracks"]) == 4
+            fb_track = next(t for t in s2["eligible_top_tracks"] if t["track"] == "track_a_user_feedback")
+            assert fb_track["candidates_7d"] == s1["window_7d"]["open_user_feedback"]
+            assert fb_track["candidates_open_total"] == s1["open_user_feedback_total"]
 
             s3 = stages["stage3_gates"]
             assert s3["ledger_exists"] is True
             assert s3["total_runs"] >= 1
             assert s3["blind_holdout"]["verified"] is True
+            assert s3["blind_holdout"]["status"] == "VERIFIED"
             assert s3["tier3_evolution_fused_off"] is True
 
             s4 = stages["stage4_rollout"]
@@ -212,3 +214,73 @@ async def test_ops_rsi_overview_includes_4_stage_flywheel_telemetry(
     finally:
         app.dependency_overrides.pop(get_session, None)
         invalidate_override_cache()
+
+
+@pytest.mark.asyncio
+async def test_flywheel_stages_negative_tampered_blind_corrupt_ledger_cooldown_until_and_tier3_flag(
+    db_session: AsyncSession,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Negative tests: tampered blind manifest, missing runtime blind, corrupt ledger, cooldown_until & Tier 3 fuse."""
+    # 1. Tampered blind manifest + corrupt ledger with future & past cooldown_until + evolution_activation_enabled=True
+    blind_dir = tmp_path / "server" / "acceptance" / "rsi_regression" / "blind"
+    blind_dir.mkdir(parents=True)
+    (blind_dir / "cases.jsonl").write_text('{"case_key": "b1", "prompt": "tampered"}\n', encoding="utf-8")
+    (blind_dir / "manifest.sha256").write_text("0" * 64 + "  cases.jsonl\n", encoding="utf-8")
+
+    now = datetime.now(timezone.utc)
+    future_iso = (now + timedelta(days=2)).isoformat()
+    past_iso = (now - timedelta(days=2)).isoformat()
+    ledger_dir = tmp_path / "docs" / "rsi"
+    ledger_dir.mkdir(parents=True)
+    (ledger_dir / "ledger.jsonl").write_text(
+        "\ufeff{corrupt json line\n"
+        + json.dumps({"run_id": "r-fut", "target_domain": "rag", "verdict": "KEEP", "cooldown_until": future_iso}) + "\n"
+        + json.dumps({"run_id": "r-past", "target_domain": "prompt", "verdict": "ROLLED_BACK", "cooldown_until": past_iso}) + "\n",
+        encoding="utf-8",
+    )
+
+    monkeypatch.setattr(
+        "app.ai.rsi.flywheel_stages.get_settings",
+        lambda: SimpleNamespace(evolution_activation_enabled=True),
+    )
+
+    stages = await build_flywheel_stages(
+        db_session,
+        days=7,
+        tool_clusters=[{"error_family": "contract_friction", "last_seen_at": None}],
+        experiments=[],
+        exp_items=[],
+        safety_fuse={"tripped": False},
+        repo_root=tmp_path,
+    )
+    # Missing last_seen_at tool cluster counts in 7d ONLY (never blindly in 24h)
+    assert stages["stage1_signals"]["window_24h"]["tool_error_clusters"] == 0
+    assert stages["stage1_signals"]["window_7d"]["tool_error_clusters"] == 1
+    # cooldown_until respected: `rag` active, `prompt` expired
+    assert stages["stage2_triage"]["active_cooldown_domains"] == ["rag"]
+    # Tampered blind manifest blocks Track B eligibility
+    assert stages["stage3_gates"]["blind_holdout"]["verified"] is False
+    assert stages["stage3_gates"]["blind_holdout"]["status"] == "HASH_MISMATCH"
+    track_b = next(t for t in stages["stage2_triage"]["eligible_top_tracks"] if t["track"] == "track_b_ai_quality")
+    assert track_b["eligible"] is False
+    # Tier 3 flag honestly reflects un-fused state
+    assert stages["stage3_gates"]["tier3_evolution_fused_off"] is False
+    assert stages["stage3_gates"]["total_runs"] == 2
+
+    # 2. Missing ledger & missing runtime blind directory -> MISSING_ON_RUNTIME, zero crash
+    empty_root = tmp_path / "empty_runtime"
+    empty_root.mkdir()
+    stages_missing = await build_flywheel_stages(
+        db_session,
+        days=7,
+        tool_clusters=[],
+        experiments=[],
+        exp_items=[],
+        safety_fuse={"tripped": False},
+        repo_root=empty_root,
+    )
+    assert stages_missing["stage3_gates"]["ledger_exists"] is False
+    assert stages_missing["stage3_gates"]["blind_holdout"]["status"] == "MISSING_ON_RUNTIME"
+    assert stages_missing["stage3_gates"]["blind_holdout"]["verified"] is False

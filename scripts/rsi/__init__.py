@@ -2,11 +2,11 @@
 
 Architecture:
 - Layer 0 (`client`, `ledger`): zero-secret discovery, defensive redaction, Git experiment ledger.
-- Layer 1 (`signals`): canonical `SignalEnvelope` unifying online_judge, tool_reliability, system_error, user_feedback.
-- Layer 2 (`classifiers`, `triage`): unified `TriageEngine` with anti-oscillation cooldown, dedup & Track A/B routing.
-- Layer 3 (`gates`): Dual-Track verification gates (Track A deterministic bugfix vs Track B real-LLM blind holdout).
-- Layer 4 (`rollout`): Canary/Soak lifecycle & deterministic Watchdog health evaluator.
-- Orchestrator (`autopilot`, `cli`): Daily automated digest, GitHub Actions summary, and CLI router.
+- Layer 1 (`classifiers`, `signals`): deterministic noise/guard classifiers & canonical `SignalEnvelope`.
+- Layer 2 (`triage_tracks`, `triage`): unified `TriageEngine` with cooldowns, dedup & Track A/B routing.
+- Layer 3 (`gates`): Dual-Track verification gates (Track A bugfix vs Track B real-LLM blind holdout).
+- Layer 4 (`rollout`): Canary/Soak lifecycle & Watchdog health evaluator.
+- Orchestrator (`autopilot`, `cli`): Daily automated digest, GitHub Actions summary & CLI router.
 """
 from __future__ import annotations
 
@@ -20,6 +20,7 @@ from scripts.rsi.classifiers import (
     classify_error_cluster,
     classify_ship_track,
     classify_tool_call_cluster,
+    is_ai_quality_bad_case,
 )
 from scripts.rsi.client import (
     DEFAULT_BLIND_DIR,
@@ -34,6 +35,7 @@ from scripts.rsi.client import (
     load_local_secrets_env,
     redact_obj,
     redact_text,
+    resolve_workspace,
 )
 from scripts.rsi.gates import (
     evaluate_track_a_bugfix_gate,
@@ -93,6 +95,7 @@ __all__ = [
     "evaluate_rollout_health",
     "evaluate_track_a_bugfix_gate",
     "ingest_pull_bundle",
+    "is_ai_quality_bad_case",
     "load_ledger",
     "load_local_secrets_env",
     "load_today_gate_spend_cny",
@@ -103,6 +106,7 @@ __all__ = [
     "redact_text",
     "render_daily_markdown",
     "render_github_summary",
+    "resolve_workspace",
     "run_daily_autopilot",
     "run_track_b_ai_quality_gate",
     "summarize_ledger",

@@ -3,13 +3,14 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 from collections import Counter, defaultdict
 from collections.abc import Mapping, Sequence
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import case, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.rsi.tool_reliability import collect_tool_call_clusters
@@ -27,6 +28,7 @@ _EXCLUDED_DIAG_CATEGORIES = (
     SystemDiagnostic.CATEGORY_ROUTING_LOW_CONF,
 )
 _STAGE_PRIORITY = ("SOAK", "FULL_100", "CANARY_30", "CANARY_10", "DEV_ONLY")
+_ACTIVE_STAGE4_STATUSES = frozenset((*RsiExperiment.ACTIVE_WATCHDOG_STATUSES, RsiExperiment.STATUS_FULL_100))
 
 
 def _repo_root() -> Path:
@@ -55,10 +57,14 @@ def _parse_iso(raw: Any) -> datetime | None:
 
 def _load_git_ledger(repo_root: Path) -> tuple[bool, list[dict[str, Any]]]:
     ledger_path = repo_root / "docs" / "rsi" / "ledger.jsonl"
-    if not ledger_path.is_file():
+    try:
+        if not ledger_path.is_file():
+            return False, []
+        raw_text = ledger_path.read_text(encoding="utf-8-sig", errors="replace")
+    except OSError:
         return False, []
     entries: list[dict[str, Any]] = []
-    for raw_line in ledger_path.read_text(encoding="utf-8", errors="replace").splitlines():
+    for raw_line in raw_text.splitlines():
         line = raw_line.strip()
         if not line:
             continue
@@ -71,17 +77,31 @@ def _load_git_ledger(repo_root: Path) -> tuple[bool, list[dict[str, Any]]]:
     return True, entries
 
 
-def _compute_cooldown_domains(entries: Sequence[Mapping[str, Any]]) -> dict[str, str]:
-    by_domain: dict[str, list[str]] = defaultdict(list)
+def _compute_cooldown_domains(
+    entries: Sequence[Mapping[str, Any]],
+    *,
+    now: datetime,
+) -> dict[str, str]:
+    """Compute per-domain cooldowns respecting explicit `cooldown_until` (matching `ops_rsi.py`)."""
+    by_domain: dict[str, list[Mapping[str, Any]]] = defaultdict(list)
     for row in entries:
         dom = str(row.get("target_domain") or row.get("domain") or "").strip().lower()
         verdict = str(row.get("verdict") or row.get("status") or "").strip().upper()
         if dom and verdict:
-            by_domain[dom].append(verdict)
+            by_domain[dom].append(row)
+
     cooled: dict[str, str] = {}
-    for dom, verdicts in by_domain.items():
-        if not verdicts:
+    for dom, rows in by_domain.items():
+        if not rows:
             continue
+        last = rows[-1]
+        raw_until = last.get("cooldown_until")
+        if raw_until is not None and str(raw_until).strip():
+            until_dt = _parse_iso(raw_until)
+            if until_dt is not None and until_dt > now:
+                cooled[dom] = f"cooldown_until:{until_dt.isoformat()}"
+            continue
+        verdicts = [str(r.get("verdict") or r.get("status") or "").strip().upper() for r in rows]
         if verdicts[-1] == "ROLLED_BACK":
             cooled[dom] = "last_run_rolled_back"
         elif len(verdicts) >= 2 and all(v in {"DISCARD", "DISCARDED"} for v in verdicts[-2:]):
@@ -91,18 +111,26 @@ def _compute_cooldown_domains(entries: Sequence[Mapping[str, Any]]) -> dict[str,
 
 def _load_today_gate_spend_cny(repo_root: Path, *, now: datetime) -> float:
     spend_path = repo_root / ".agent-runs" / "rsi" / "gate_spend.jsonl"
-    if not spend_path.is_file():
+    try:
+        if not spend_path.is_file():
+            return 0.0
+        raw_text = spend_path.read_text(encoding="utf-8-sig", errors="replace")
+    except OSError:
         return 0.0
     today = now.astimezone(_UTC8).strftime("%Y-%m-%d")
     total = 0.0
-    for raw_line in spend_path.read_text(encoding="utf-8", errors="replace").splitlines():
+    for raw_line in raw_text.splitlines():
         line = raw_line.strip()
         if not line:
             continue
         try:
             row = json.loads(line)
+            if not isinstance(row, dict):
+                continue
             if str(row.get("day_utc8") or "") == today:
-                total += max(0.0, float(row.get("cost_cny") or 0.0))
+                cost = float(row.get("cost_cny") or 0.0)
+                if math.isfinite(cost) and cost > 0.0:
+                    total += cost
         except Exception:
             continue
     return round(total, 4)
@@ -113,67 +141,122 @@ def _check_blind_holdout_integrity(repo_root: Path) -> dict[str, Any]:
     blind_dir = repo_root / "server" / "acceptance" / "rsi_regression" / "blind"
     cases_path = blind_dir / "cases.jsonl"
     manifest_path = blind_dir / "manifest.sha256"
-    if not cases_path.is_file() or not manifest_path.is_file():
+    try:
+        cases_exists = cases_path.is_file()
+        manifest_exists = manifest_path.is_file()
+    except OSError as exc:
         return {
             "verified": False,
-            "manifest_present": manifest_path.is_file(),
+            "status": "IO_ERROR",
+            "manifest_present": False,
+            "reason": f"blind_manifest_io_error:{type(exc).__name__}",
+        }
+
+    if not cases_exists and not manifest_exists:
+        return {
+            "verified": False,
+            "status": "MISSING_ON_RUNTIME",
+            "manifest_present": False,
             "reason": "blind_manifest_or_cases_missing",
         }
-    expected = ""
-    for line in manifest_path.read_text(encoding="utf-8", errors="replace").splitlines():
-        stripped = line.strip()
-        if not stripped or stripped.startswith("#"):
-            continue
-        parts = stripped.split()
-        if parts:
-            expected = parts[0].lower()
-            break
-    actual = hashlib.sha256(cases_path.read_bytes().replace(b"\r\n", b"\n")).hexdigest()
+    if not cases_exists or not manifest_exists:
+        return {
+            "verified": False,
+            "status": "HASH_MISMATCH",
+            "manifest_present": manifest_exists,
+            "reason": "blind_manifest_or_cases_missing",
+        }
+    try:
+        expected = ""
+        for line in manifest_path.read_text(encoding="utf-8-sig", errors="replace").splitlines():
+            stripped = line.strip()
+            if not stripped or stripped.startswith("#"):
+                continue
+            parts = stripped.split()
+            if parts:
+                expected = parts[0].lower()
+                break
+        actual = hashlib.sha256(cases_path.read_bytes().replace(b"\r\n", b"\n")).hexdigest()
+    except OSError as exc:
+        return {
+            "verified": False,
+            "status": "IO_ERROR",
+            "manifest_present": True,
+            "reason": f"blind_manifest_io_error:{type(exc).__name__}",
+        }
+
     verified = bool(expected) and (actual == expected)
     return {
         "verified": verified,
+        "status": "VERIFIED" if verified else "HASH_MISMATCH",
         "manifest_present": True,
         "reason": None if verified else "blind_manifest_sha256_mismatch",
     }
 
 
-async def _count_signal_window(
+def _as_utc(dt: datetime | None) -> datetime | None:
+    if dt is None:
+        return None
+    return dt if dt.tzinfo is not None else dt.replace(tzinfo=timezone.utc)
+
+
+async def _count_signal_windows(
     session: AsyncSession,
     *,
-    cutoff: datetime,
+    cutoff_24h: datetime,
+    cutoff_7d: datetime,
     tool_clusters_7d: Sequence[Mapping[str, Any]],
-) -> dict[str, int]:
-    judge_bad = int(
-        await session.scalar(
-            select(func.count(RsiOnlineEval.id)).where(
+) -> tuple[dict[str, int], dict[str, int], int]:
+    """Single-pass 7d DB queries split into 24h & 7d counts for 2C2G memory/latency efficiency."""
+    judge_row = (
+        await session.execute(
+            select(
+                func.count(RsiOnlineEval.id),
+                func.coalesce(func.sum(case((RsiOnlineEval.created_at >= cutoff_24h, 1), else_=0)), 0),
+            ).where(
                 RsiOnlineEval.is_eval.is_(False),
                 RsiOnlineEval.overall_score <= 3.0,
-                RsiOnlineEval.created_at >= cutoff,
+                RsiOnlineEval.created_at >= cutoff_7d,
             )
         )
-        or 0
-    )
+    ).one()
+    judge_7d, judge_24h = int(judge_row[0] or 0), int(judge_row[1] or 0)
 
     diag_rows = (
         await session.execute(
-            select(SystemDiagnostic.category, SystemDiagnostic.error_code, SystemDiagnostic.summary)
+            select(
+                SystemDiagnostic.category,
+                SystemDiagnostic.error_code,
+                SystemDiagnostic.summary,
+                SystemDiagnostic.created_at,
+            )
             .where(
                 SystemDiagnostic.is_eval.is_(False),
                 SystemDiagnostic.outcome == SystemDiagnostic.OUTCOME_FAILED,
                 SystemDiagnostic.category.notin_(_EXCLUDED_DIAG_CATEGORIES),
-                SystemDiagnostic.created_at >= cutoff,
+                SystemDiagnostic.created_at >= cutoff_7d,
             )
+            .order_by(SystemDiagnostic.id.desc())
             .limit(1000)
         )
     ).all()
-    err_fps: set[str] = set()
-    for cat, code, summ in diag_rows:
+    err_fps_7d: set[str] = set()
+    err_fps_24h: set[str] = set()
+    for cat, code, summ, created_at in diag_rows:
         fp = str((summ or {}).get("fingerprint") or "").strip() if isinstance(summ, dict) else ""
-        err_fps.add(fp or f"{cat}|{code or ''}")
+        key = fp or f"{cat}|{code or ''}"
+        err_fps_7d.add(key)
+        created_utc = _as_utc(created_at)
+        if created_utc is not None and created_utc >= cutoff_24h:
+            err_fps_24h.add(key)
 
-    open_fb = int(
-        await session.scalar(
-            select(func.count(EvalFeedbackSnapshot.id)).where(
+    fb_row = (
+        await session.execute(
+            select(
+                func.count(EvalFeedbackSnapshot.id),
+                func.coalesce(func.sum(case((EvalFeedbackSnapshot.created_at >= cutoff_7d, 1), else_=0)), 0),
+                func.coalesce(func.sum(case((EvalFeedbackSnapshot.created_at >= cutoff_24h, 1), else_=0)), 0),
+            ).where(
                 EvalFeedbackSnapshot.is_eval.is_(False),
                 EvalFeedbackSnapshot.source_kind.in_(FEEDBACK_SNAPSHOT_ACTIONABLE_KINDS),
                 EvalFeedbackSnapshot.status.in_(FEEDBACK_SNAPSHOT_OPEN_STATUSES),
@@ -181,26 +264,38 @@ async def _count_signal_window(
                     EvalFeedbackSnapshot.reason_tag.is_(None),
                     EvalFeedbackSnapshot.reason_tag != "eval_smoke_probe",
                 ),
-                EvalFeedbackSnapshot.created_at >= cutoff,
             )
         )
-        or 0
-    )
+    ).one()
+    open_fb_total, open_fb_7d, open_fb_24h = int(fb_row[0] or 0), int(fb_row[1] or 0), int(fb_row[2] or 0)
 
-    tool_err_cnt = 0
+    tool_err_24h = 0
+    tool_err_7d = 0
     for cl in tool_clusters_7d:
         if cl.get("error_family") == "expected_guard":
             continue
         last_dt = _parse_iso(cl.get("last_seen_at"))
-        if last_dt is None or last_dt >= cutoff:
-            tool_err_cnt += 1
+        if last_dt is None:
+            tool_err_7d += 1
+        else:
+            if last_dt >= cutoff_7d:
+                tool_err_7d += 1
+            if last_dt >= cutoff_24h:
+                tool_err_24h += 1
 
-    return {
-        "judge_bad_cases": judge_bad,
-        "tool_error_clusters": tool_err_cnt,
-        "system_error_clusters": len(err_fps),
-        "open_user_feedback": open_fb,
+    w24 = {
+        "judge_bad_cases": judge_24h,
+        "tool_error_clusters": tool_err_24h,
+        "system_error_clusters": len(err_fps_24h),
+        "open_user_feedback": open_fb_24h,
     }
+    w7d = {
+        "judge_bad_cases": judge_7d,
+        "tool_error_clusters": tool_err_7d,
+        "system_error_clusters": len(err_fps_7d),
+        "open_user_feedback": open_fb_7d,
+    }
+    return w24, w7d, open_fb_total
 
 
 async def build_flywheel_stages(
@@ -229,28 +324,19 @@ async def build_flywheel_stages(
             session, cutoff=cutoff_7d, limit=50, current_sha=current_release_sha
         )
 
-    w24 = await _count_signal_window(session, cutoff=cutoff_24h, tool_clusters_7d=tool_clusters_7d)
-    w7d = await _count_signal_window(session, cutoff=cutoff_7d, tool_clusters_7d=tool_clusters_7d)
-    open_fb_total = int(
-        await session.scalar(
-            select(func.count(EvalFeedbackSnapshot.id)).where(
-                EvalFeedbackSnapshot.is_eval.is_(False),
-                EvalFeedbackSnapshot.source_kind.in_(FEEDBACK_SNAPSHOT_ACTIONABLE_KINDS),
-                EvalFeedbackSnapshot.status.in_(FEEDBACK_SNAPSHOT_OPEN_STATUSES),
-                or_(
-                    EvalFeedbackSnapshot.reason_tag.is_(None),
-                    EvalFeedbackSnapshot.reason_tag != "eval_smoke_probe",
-                ),
-            )
-        )
-        or 0
+    w24, w7d, open_fb_total = await _count_signal_windows(
+        session,
+        cutoff_24h=cutoff_24h,
+        cutoff_7d=cutoff_7d,
+        tool_clusters_7d=tool_clusters_7d,
     )
 
     ledger_exists, ledger_entries = _load_git_ledger(root)
-    cooldown_details = _compute_cooldown_domains(ledger_entries)
+    cooldown_details = _compute_cooldown_domains(ledger_entries, now=now)
     active_cooldown_domains = sorted(cooldown_details.keys())
     spent_today = _load_today_gate_spend_cny(root, now=now)
     remaining_budget = round(max(0.0, _DEFAULT_DAILY_BUDGET_CNY - spent_today), 4)
+    blind_status = _check_blind_holdout_integrity(root)
 
     eligible_top_tracks = [
         {
@@ -271,7 +357,8 @@ async def build_flywheel_stages(
             "track": "track_a_user_feedback",
             "label": "Open User Feedback",
             "ship_policy": "auto_merge_or_triage",
-            "candidates_7d": open_fb_total,
+            "candidates_7d": w7d["open_user_feedback"],
+            "candidates_open_total": open_fb_total,
             "eligible": open_fb_total > 0,
         },
         {
@@ -279,7 +366,7 @@ async def build_flywheel_stages(
             "label": "AI Quality (Real-LLM Holdout)",
             "ship_policy": "human_signoff_required",
             "candidates_7d": w7d["judge_bad_cases"],
-            "eligible": w7d["judge_bad_cases"] > 0 and remaining_budget > 0.0,
+            "eligible": w7d["judge_bad_cases"] > 0 and remaining_budget > 0.0 and bool(blind_status["verified"]),
         },
     ]
 
@@ -294,13 +381,12 @@ async def build_flywheel_stages(
         }
         for e in reversed(ledger_entries[-5:])
     ]
-    blind_status = _check_blind_holdout_integrity(root)
     tier3_fused_off = not bool(get_settings().evolution_activation_enabled)
 
-    # Stage 4: Rollout & Watchdog Health
+    # Stage 4: Rollout & Watchdog Health (aligned with rollout.py including FULL_100)
     by_status = Counter(str(e.status) for e in experiments)
     exp_by_id = {int(item["id"]): item for item in exp_items if item.get("id") is not None}
-    active_exps = [e for e in experiments if e.status in RsiExperiment.ACTIVE_WATCHDOG_STATUSES]
+    active_exps = [e for e in experiments if e.status in _ACTIVE_STAGE4_STATUSES]
 
     watchdog_reasons: list[str] = []
     watchdog_warnings: list[str] = []
@@ -318,6 +404,11 @@ async def build_flywheel_stages(
                 breached_any = True
                 watchdog_reasons.extend(f"{exp.slug}:{r}" for r in verdict["reasons"])
             watchdog_warnings.extend(f"{exp.slug}:{w}" for w in (verdict.get("warnings") or []))
+            if exp.status == RsiExperiment.STATUS_FULL_100:
+                ctrl_calls = int((comp.get("control") or {}).get("calls") or 0)
+                can_err = (comp.get("canary") or {}).get("error_rate_pct")
+                if ctrl_calls == 0 and can_err is not None and float(can_err) > 5.0:
+                    watchdog_warnings.append(f"{exp.slug}:full_100_no_control_baseline_elevated_error:{can_err}%")
 
     if bool(safety_fuse.get("tripped")):
         watchdog_warnings.append(f"online_judge_safety_fuse_tripped:{safety_fuse.get('reason') or 'unknown'}")

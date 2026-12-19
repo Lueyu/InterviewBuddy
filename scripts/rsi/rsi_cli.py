@@ -1,9 +1,4 @@
-"""Thin backward-compatible facade & CLI entrypoint for the 4-layer InterviewBuddy RSI package.
-
-Preserves 100% of historical `rsi_cli` symbols & subcommands (including direct `python scripts/rsi/rsi_cli.py`
-execution and `importlib.util.spec_from_file_location` test loading) while delegating all logic to
-modular Layer 0-4 packages under `scripts/rsi/`.
-"""
+"""Thin backward-compatible CLI entrypoint and re-export facade for `scripts/rsi/`."""
 from __future__ import annotations
 
 import sys
@@ -26,6 +21,7 @@ from scripts.rsi.classifiers import (  # noqa: E402
     classify_error_cluster,
     classify_ship_track,
     classify_tool_call_cluster,
+    is_ai_quality_bad_case,
 )
 from scripts.rsi.cli import build_parser, main  # noqa: E402
 from scripts.rsi.client import (  # noqa: E402
@@ -44,6 +40,7 @@ from scripts.rsi.client import (  # noqa: E402
     load_local_secrets_env,
     redact_obj,
     redact_text,
+    resolve_workspace,
 )
 from scripts.rsi.gates import (  # noqa: E402
     evaluate_track_a_bugfix_gate,
@@ -112,6 +109,7 @@ __all__ = [
     "evaluate_rollout_health",
     "evaluate_track_a_bugfix_gate",
     "ingest_pull_bundle",
+    "is_ai_quality_bad_case",
     "load_ledger",
     "load_local_secrets_env",
     "load_today_gate_spend_cny",
@@ -123,6 +121,7 @@ __all__ = [
     "redact_text",
     "render_daily_markdown",
     "render_github_summary",
+    "resolve_workspace",
     "run_daily_autopilot",
     "run_track_b_ai_quality_gate",
     "summarize_ledger",

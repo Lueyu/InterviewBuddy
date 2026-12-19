@@ -17,13 +17,18 @@ from scripts.rsi.classifiers import (
     infer_domain,
     tool_cluster_priority,
 )
-from scripts.rsi.client import parse_iso_dt, redact_obj
+from scripts.rsi.client import parse_iso_dt, redact_obj, redact_text, safe_float, safe_int
 from scripts.rsi.ledger import retrieve_domain_history
 from scripts.rsi.signals import (
     synthesize_error_clusters_from_bad_cases,
     synthesize_tool_clusters_from_bad_cases,
     synthesize_user_feedback_from_bundle,
 )
+
+
+def _sort_dt_key(raw_ts: Any) -> float:
+    dt = parse_iso_dt(raw_ts)
+    return dt.timestamp() if dt is not None else 0.0
 
 
 def run_error_triage(
@@ -36,10 +41,11 @@ def run_error_triage(
     """Filter noise, check fingerprint cooldown/fixes, and rank real engineering bug candidates."""
     current_sha = str(bundle.get("current_release_sha") or "").strip() or None
     raw_clusters = bundle.get("error_clusters")
+    bad_cases = bundle.get("bad_cases") if isinstance(bundle.get("bad_cases"), list) else []
     clusters = (
         [c for c in raw_clusters if isinstance(c, Mapping)]
         if (isinstance(raw_clusters, list) and raw_clusters)
-        else synthesize_error_clusters_from_bad_cases(bundle.get("bad_cases") or [], current_release_sha=current_sha)
+        else synthesize_error_clusters_from_bad_cases(bad_cases, current_release_sha=current_sha)
     )
     now_utc = parse_iso_dt(bundle.get("pulled_at")) or datetime.now(timezone.utc)
 
@@ -55,13 +61,13 @@ def run_error_triage(
         cls = classify_error_cluster(cluster, current_release_sha=current_sha)
         score = error_cluster_priority(cluster, now_utc=now_utc)
         fp_state = fp_states.get(fp)
-        enriched = {
+        enriched = redact_obj({
             **dict(cluster),
             "verdict_class": cls["verdict_class"],
             "classification_reason": cls["reason"],
             "priority_score": score,
             "ledger_state": fp_state,
-        }
+        })
         if cls["verdict_class"] == "STALE_RELEASE":
             stale_release.append(enriched)
             continue
@@ -83,17 +89,18 @@ def run_error_triage(
         if cls["verdict_class"] == "REAL_BUG_CANDIDATE":
             enriched["target_domain"] = "bugfix"
             enriched["recommended_tier"] = "tier2_bugfix"
-            enriched["single_variable_hypothesis"] = (
+            enriched["single_variable_hypothesis"] = redact_text(
                 f"Fix real `{cluster.get('category')}` bug `{cluster.get('error_code')}` "
-                f"(fp={fp}, {cluster.get('occurrence_count', 1)}x across "
-                f"{cluster.get('affected_workspace_count', 0)} workspaces) with Red->Green regression test."
+                f"(fp={fp}, {safe_int(cluster.get('occurrence_count'), 1)}x across "
+                f"{safe_int(cluster.get('affected_workspace_count'), 0)} workspaces) with Red->Green regression test.",
+                max_len=360,
             )
             real_bugs.append(enriched)
         else:
             needs_investigation.append(enriched)
 
-    real_bugs.sort(key=lambda x: (-float(x["priority_score"]), -int(x.get("occurrence_count") or 1), str(x.get("fingerprint") or "")))
-    needs_investigation.sort(key=lambda x: (-float(x["priority_score"]), str(x.get("fingerprint") or "")))
+    real_bugs.sort(key=lambda x: (-safe_float(x["priority_score"]), -safe_int(x.get("occurrence_count"), 1), str(x.get("fingerprint") or "")))
+    needs_investigation.sort(key=lambda x: (-safe_float(x["priority_score"]), str(x.get("fingerprint") or "")))
     noise_by_class = Counter(str(item.get("verdict_class") or "") for item in filtered_noise)
 
     return {
@@ -106,8 +113,8 @@ def run_error_triage(
         "stale_release_count": len(stale_release),
         "already_fixed_count": len(already_fixed),
         "skipped_cooldown_count": len(skipped_cooldown),
-        "real_bugs": real_bugs[: max(1, int(top_k))],
-        "needs_investigation": needs_investigation[: max(1, int(top_k))],
+        "real_bugs": real_bugs[: max(1, safe_int(top_k, 5))],
+        "needs_investigation": needs_investigation[: max(1, safe_int(top_k, 5))],
         "skipped_by_cooldown": skipped_cooldown,
         "already_fixed": already_fixed,
         "stale_release": stale_release[:10],
@@ -125,10 +132,11 @@ def run_tool_triage(
     """Filter expected policy/offline guards, enforce fingerprint cooldowns, and rank actionable tool issues."""
     current_sha = str(bundle.get("current_release_sha") or "").strip() or None
     raw_clusters = bundle.get("tool_call_clusters")
+    bad_cases = bundle.get("bad_cases") if isinstance(bundle.get("bad_cases"), list) else []
     clusters = (
         [c for c in raw_clusters if isinstance(c, Mapping)]
         if ("tool_call_clusters" in bundle and isinstance(raw_clusters, list))
-        else synthesize_tool_clusters_from_bad_cases(bundle.get("bad_cases") or [], current_release_sha=current_sha)
+        else synthesize_tool_clusters_from_bad_cases(bad_cases, current_release_sha=current_sha)
     )
     now_utc = parse_iso_dt(bundle.get("pulled_at")) or datetime.now(timezone.utc)
 
@@ -145,20 +153,16 @@ def run_tool_triage(
         v_cls = str(cls["verdict_class"])
         score = tool_cluster_priority(cluster, verdict_class=v_cls, now_utc=now_utc)
         fp_state = fp_states.get(fp)
-        enriched: dict[str, Any] = {
+        enriched: dict[str, Any] = redact_obj({
             **dict(cluster),
             "verdict_class": v_cls,
             "classification_reason": cls["reason"],
             "priority_score": score,
             "ledger_state": fp_state,
-        }
+        })
         if str(cluster.get("error_code") or "").strip().upper() in {"RAW_SECRET_REJECTED", "SECRET_FORM_REQUIRED"}:
             enriched.pop("sample_arguments_preview", None)
             enriched.pop("sample_result_preview", None)
-        else:
-            for prev_key in ("sample_arguments_preview", "sample_result_preview"):
-                if enriched.get(prev_key):
-                    enriched[prev_key] = redact_obj(enriched[prev_key])
         if cls.get("drifting_models"):
             enriched["drifting_models"] = cls["drifting_models"]
             enriched["healthy_reference_models"] = cls.get("healthy_reference_models") or []
@@ -186,18 +190,20 @@ def run_tool_triage(
             tier = str(cls.get("recommended_tier") or "tier2_release")
             enriched["target_domain"] = dom
             enriched["recommended_tier"] = tier
-            fields = [str(f) for f in (cluster.get("validation_fields") or []) if str(f).strip()]
+            raw_fields = cluster.get("validation_fields")
+            fields = [str(f) for f in raw_fields if str(f).strip()] if isinstance(raw_fields, (list, tuple)) else []
             field_suffix = f" fields={fields}" if fields else ""
-            enriched["single_variable_hypothesis"] = (
+            enriched["single_variable_hypothesis"] = redact_text(
                 f"[{v_cls}] Fix `{cluster.get('tool_target')}` `{cluster.get('error_code')}`{field_suffix} "
-                f"(fp={fp}, {cluster.get('occurrence_count', 1)}x, first_pass={cluster.get('target_first_pass_rate')}%)"
+                f"(fp={fp}, {safe_int(cluster.get('occurrence_count'), 1)}x, first_pass={cluster.get('target_first_pass_rate')}%)",
+                max_len=360,
             )
             actionable.append(enriched)
         else:
             needs_investigation.append(enriched)
 
-    actionable.sort(key=lambda x: (-float(x["priority_score"]), -int(x.get("occurrence_count") or 1), str(x.get("fingerprint") or "")))
-    needs_investigation.sort(key=lambda x: (-float(x["priority_score"]), str(x.get("fingerprint") or "")))
+    actionable.sort(key=lambda x: (-safe_float(x["priority_score"]), -safe_int(x.get("occurrence_count"), 1), str(x.get("fingerprint") or "")))
+    needs_investigation.sort(key=lambda x: (-safe_float(x["priority_score"]), str(x.get("fingerprint") or "")))
     by_class = Counter(str(item.get("verdict_class") or "") for item in actionable)
 
     return {
@@ -211,8 +217,8 @@ def run_tool_triage(
         "stale_release_count": len(stale_release),
         "already_fixed_count": len(already_fixed),
         "skipped_cooldown_count": len(skipped_cooldown),
-        "actionable_clusters": actionable[: max(1, int(top_k))],
-        "needs_investigation": needs_investigation[: max(1, int(top_k))],
+        "actionable_clusters": actionable[: max(1, safe_int(top_k, 5))],
+        "needs_investigation": needs_investigation[: max(1, safe_int(top_k, 5))],
         "skipped_by_cooldown": skipped_cooldown,
         "already_fixed": already_fixed,
         "stale_release": stale_release[:10],
@@ -249,7 +255,8 @@ def run_feedback_triage(
         if fb_key not in deduped:
             deduped[fb_key] = dict(item)
             deduped[fb_key]["feedback_key"] = fb_key
-            all_ids = list(deduped[fb_key].get("all_snapshot_ids") or [])
+            raw_ids = deduped[fb_key].get("all_snapshot_ids")
+            all_ids = list(raw_ids) if isinstance(raw_ids, list) else []
             if deduped[fb_key].get("snapshot_id") is not None and deduped[fb_key]["snapshot_id"] not in all_ids:
                 all_ids.insert(0, deduped[fb_key]["snapshot_id"])
             deduped[fb_key]["all_snapshot_ids"] = all_ids
@@ -270,14 +277,14 @@ def run_feedback_triage(
 
         track, dom = classify_user_feedback_item(item)
         score = feedback_priority_score(item, now_utc=now_utc)
-        enriched = {
+        enriched = redact_obj({
             **item,
             "status": db_status,
             "suggested_track": track,
             "suggested_domain": dom,
             "priority_score": score,
             "ledger_state": ledger_state,
-        }
+        })
         db_resolved = db_status in _TERMINAL_FEEDBACK_DB_STATUSES
         ledger_resolved = bool(ledger_state and ledger_state.get("resolved_in_ledger"))
         if ledger_resolved and not db_resolved and item.get("source_kind") == "chat_dislike":
@@ -307,8 +314,8 @@ def run_feedback_triage(
         enriched["triage_status"] = "PENDING"
         pending.append(enriched)
 
-    pending.sort(key=lambda x: (-float(x["priority_score"]), -(int(x.get("snapshot_id") or 0)), str(x.get("feedback_key") or "")))
-    already_resolved.sort(key=lambda x: str(x.get("resolved_at") or x.get("created_at") or ""), reverse=True)
+    pending.sort(key=lambda x: (-safe_float(x["priority_score"]), -safe_int(x.get("snapshot_id")), str(x.get("feedback_key") or "")))
+    already_resolved.sort(key=lambda x: _sort_dt_key(x.get("resolved_at") or x.get("created_at")), reverse=True)
 
     return {
         "total_items": len(deduped),
@@ -316,7 +323,7 @@ def run_feedback_triage(
         "already_resolved_count": len(already_resolved),
         "skipped_cooldown_count": len(skipped_cooldown),
         "positive_goldens_count": len(bundle.get("positive_goldens") or []),
-        "pending_feedback": pending[: max(1, int(top_k))],
+        "pending_feedback": pending[: max(1, safe_int(top_k, 10))],
         "already_resolved": already_resolved if include_resolved else already_resolved[:10],
         "skipped_cooldown": skipped_cooldown,
     }
@@ -334,24 +341,21 @@ def run_bad_case_triage(
     distinct_domains: bool = False,
 ) -> dict[str, Any]:
     """Deterministic failure clustering -> Top-K single-variable candidate hypotheses (cooldown-aware)."""
-    bad_cases = bundle.get("bad_cases") or []
+    bad_cases = bundle.get("bad_cases") if isinstance(bundle.get("bad_cases"), list) else []
     clusters: dict[tuple[str, str], dict[str, Any]] = {}
 
     for bc in bad_cases:
         if not isinstance(bc, Mapping):
             continue
         dom = infer_domain(bc)
-        tags = bc.get("failure_tags") or []
-        label = (
-            str(tags[0])
-            if isinstance(tags, list) and tags
-            else str(bc.get("error_code") or bc.get("reason_tag") or bc.get("category") or bc.get("target_kind") or "general")
-        )
+        tags = bc.get("failure_tags")
+        first_tag = str(tags[0]) if isinstance(tags, list) and tags and str(tags[0]).strip() else ""
+        label = first_tag or str(bc.get("error_code") or bc.get("reason_tag") or bc.get("category") or bc.get("target_kind") or "general")
         entry = clusters.setdefault(
             (dom, label),
             {
                 "target_domain": dom,
-                "failure_signature": label,
+                "failure_signature": redact_text(label, max_len=120),
                 "count": 0,
                 "weighted_score": 0.0,
                 "sample_case_keys": [],
@@ -371,24 +375,25 @@ def run_bad_case_triage(
 
     for item in ranked:
         dom = item["target_domain"]
-        history = retrieve_domain_history(ledger_entries, dom, item["failure_signature"])
+        history = redact_obj(retrieve_domain_history(ledger_entries, dom, item["failure_signature"]))
         if dom in domain_cooldowns:
-            skipped_cooldown.append({**item, "cooldown_reason": domain_cooldowns[dom], "historical_attempts": history})
+            skipped_cooldown.append(redact_obj({**item, "cooldown_reason": domain_cooldowns[dom], "historical_attempts": history}))
             continue
         if distinct_domains and dom in seen_domains:
             continue
         if len(candidates) < top_k:
             seen_domains.add(dom)
-            candidates.append({
+            candidates.append(redact_obj({
                 **item,
                 "historical_attempts": history,
                 "single_variable_hypothesis": (
                     f"Address `{item['failure_signature']}` in `{dom}` domain "
                     f"({item['count']} observed bad cases) via one focused {item['recommended_tier']} change."
                 ),
-            })
+            }))
 
-    ux_items = [item for item in (bundle.get("ux_feedback") or []) if isinstance(item, Mapping)]
+    raw_ux = bundle.get("ux_feedback")
+    ux_items = [item for item in raw_ux if isinstance(item, Mapping)] if isinstance(raw_ux, list) else []
     if not ux_items:
         ux_items = [
             bc for bc in bad_cases
@@ -440,7 +445,7 @@ def run_bad_case_triage(
             "top_pending": [
                 {
                     **{k: f.get(k) for k in ("feedback_key", "snapshot_id", "source_kind", "route", "suggested_track", "priority_score")},
-                    "note": str(f.get("note") or "")[:240],
+                    "note": redact_text(str(f.get("note") or ""), max_len=240),
                 }
                 for f in fb_triage["pending_feedback"][:5]
             ],
@@ -450,6 +455,9 @@ def run_bad_case_triage(
             "by_reason_tag": ux_by_tag,
             "friction_counts": dict(bundle.get("ux_friction_counts") or {}),
             "positive_golden_count": len(bundle.get("positive_goldens") or []),
-            "samples": [{"case_key": u.get("case_key"), "reason_tag": u.get("reason_tag"), "note": str(u.get("note") or "")[:240]} for u in ux_items[:10]],
+            "samples": [
+                {"case_key": u.get("case_key"), "reason_tag": u.get("reason_tag"), "note": redact_text(str(u.get("note") or ""), max_len=240)}
+                for u in ux_items[:10]
+            ],
         },
     }

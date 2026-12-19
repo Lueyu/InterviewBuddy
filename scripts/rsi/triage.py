@@ -5,7 +5,8 @@ from collections.abc import Mapping, Sequence
 from datetime import datetime, timezone
 from typing import Any
 
-from scripts.rsi.classifiers import classify_ship_track
+from scripts.rsi.classifiers import classify_ship_track, is_ai_quality_bad_case
+from scripts.rsi.client import redact_text, safe_float, safe_int
 from scripts.rsi.ledger import (
     compute_cooldown_domains,
     compute_feedback_ledger_state,
@@ -31,8 +32,8 @@ class TriageEngine:
         spent_today_cny: float = 0.0,
     ) -> None:
         self.ledger_entries = list(ledger_entries)
-        self.daily_budget_cny = float(daily_budget_cny)
-        self.spent_today_cny = round(max(0.0, float(spent_today_cny)), 4)
+        self.daily_budget_cny = safe_float(daily_budget_cny, 200.0)
+        self.spent_today_cny = round(max(0.0, safe_float(spent_today_cny, 0.0)), 4)
         self.domain_cooldowns = compute_cooldown_domains(self.ledger_entries)
         self.fp_states = compute_fingerprint_ledger_state(self.ledger_entries)
         self.fb_states = compute_feedback_ledger_state(self.ledger_entries)
@@ -61,14 +62,29 @@ class TriageEngine:
             distinct_domains=distinct_domains,
         )
 
-    def triage_all(self, bundle: Mapping[str, Any], *, top_k: int = 5) -> dict[str, Any]:
+    def triage_all(
+        self,
+        bundle: Mapping[str, Any],
+        *,
+        top_k: int = 5,
+        blind_verified: bool = True,
+    ) -> dict[str, Any]:
         """Unified 4-track triage separating Track A (deterministic auto-merge) vs Track B (AI quality + human gate)."""
         ingestion = ingest_pull_bundle(bundle)
         err_res = self.triage_errors(bundle, top_k=top_k, include_noise=False)
         tool_res = self.triage_tools(bundle, top_k=top_k, include_expected=False)
         fb_res = self.triage_feedback(bundle, top_k=top_k, include_resolved=False)
+
+        # Prevent real `/pull` bundles (which place system_diagnostic + user_feedback_down inside `bad_cases`)
+        # from double-ingesting noise, Track A bugs, or resolved feedback into Track B.
+        raw_bcs = bundle.get("bad_cases")
+        ai_bad_cases = (
+            [bc for bc in raw_bcs if isinstance(bc, Mapping) and is_ai_quality_bad_case(bc)]
+            if isinstance(raw_bcs, list)
+            else []
+        )
         bc_res = run_bad_case_triage(
-            bundle,
+            {**dict(bundle), "bad_cases": ai_bad_cases},
             ledger_entries=self.ledger_entries,
             domain_cooldowns=self.domain_cooldowns,
             err_triage=err_res,
@@ -90,12 +106,19 @@ class TriageEngine:
             if cid in seen_ids:
                 return
             seen_ids.add(cid)
-            merged = {**item, **routing}
+            sanitized = {
+                **item,
+                "hypothesis": redact_text(str(item.get("hypothesis") or ""), max_len=360),
+                "summary": redact_text(str(item.get("summary") or ""), max_len=240),
+                **routing,
+            }
             if routing["track"] == "track_a_bugfix":
-                track_a.append(merged)
+                track_a.append(sanitized)
             else:
-                merged["budget_blocked"] = budget_exhausted
-                track_b.append(merged)
+                sanitized["budget_blocked"] = budget_exhausted
+                sanitized["blind_blocked"] = not blind_verified
+                sanitized["eligible"] = (not budget_exhausted) and bool(blind_verified)
+                track_b.append(sanitized)
 
         for b in err_res["real_bugs"]:
             fp = str(b.get("fingerprint") or "")
@@ -107,10 +130,10 @@ class TriageEngine:
                     "recommended_tier": "tier2_bugfix",
                     "verdict_class": b["verdict_class"],
                     "fingerprint": fp,
-                    "priority_score": float(b["priority_score"]),
-                    "occurrence_count": int(b.get("occurrence_count") or 1),
+                    "priority_score": safe_float(b["priority_score"]),
+                    "occurrence_count": max(1, safe_int(b.get("occurrence_count"), 1)),
                     "hypothesis": b.get("single_variable_hypothesis") or "",
-                    "summary": f"{b.get('category')}/{b.get('error_code')} ({b.get('occurrence_count', 1)}x)",
+                    "summary": f"{b.get('category')}/{b.get('error_code')} ({safe_int(b.get('occurrence_count'), 1)}x)",
                 },
                 classify_ship_track(source="system_error", domain="bugfix", verdict_class=b["verdict_class"]),
             )
@@ -129,10 +152,10 @@ class TriageEngine:
                     "recommended_tier": str(t.get("recommended_tier") or "tier2_release"),
                     "verdict_class": v_cls,
                     "fingerprint": fp,
-                    "priority_score": float(t["priority_score"]),
-                    "occurrence_count": int(t.get("occurrence_count") or 1),
+                    "priority_score": safe_float(t["priority_score"]),
+                    "occurrence_count": max(1, safe_int(t.get("occurrence_count"), 1)),
                     "hypothesis": t.get("single_variable_hypothesis") or "",
-                    "summary": f"{t.get('tool_target')} {t.get('error_code')} ({t.get('occurrence_count', 1)}x)",
+                    "summary": f"{t.get('tool_target')} {t.get('error_code')} ({safe_int(t.get('occurrence_count'), 1)}x)",
                 },
                 classify_ship_track(source="tool_reliability", domain=dom, verdict_class=v_cls),
             )
@@ -150,7 +173,7 @@ class TriageEngine:
                     "verdict_class": "USER_FEEDBACK_PENDING",
                     "feedback_key": fb_key,
                     "snapshot_id": f.get("snapshot_id"),
-                    "priority_score": float(f["priority_score"]),
+                    "priority_score": safe_float(f["priority_score"]),
                     "occurrence_count": len(f.get("all_snapshot_ids") or []) or 1,
                     "hypothesis": f"Resolve user feedback {fb_key} ({sug_track}) on `{f.get('route') or '/'}`.",
                     "summary": str(f.get("note") or f.get("reason_tag") or fb_key)[:180],
@@ -167,8 +190,8 @@ class TriageEngine:
                     "target_domain": dom,
                     "recommended_tier": c["recommended_tier"],
                     "verdict_class": "ONLINE_JUDGE_CLUSTER",
-                    "priority_score": float(c["weighted_score"]),
-                    "occurrence_count": int(c["count"]),
+                    "priority_score": safe_float(c["weighted_score"]),
+                    "occurrence_count": safe_int(c["count"], 1),
                     "sample_case_keys": c.get("sample_case_keys") or [],
                     "hypothesis": c.get("single_variable_hypothesis") or "",
                     "summary": f"[{dom}] {sig} ({c['count']} bad cases)",
@@ -176,8 +199,9 @@ class TriageEngine:
                 classify_ship_track(source="online_judge", domain=dom),
             )
 
-        track_a.sort(key=lambda x: (-float(x["priority_score"]), -int(x["occurrence_count"]), str(x["candidate_id"])))
-        track_b.sort(key=lambda x: (-float(x["priority_score"]), -int(x["occurrence_count"]), str(x["candidate_id"])))
+        track_a.sort(key=lambda x: (-safe_float(x["priority_score"]), -safe_int(x["occurrence_count"], 1), str(x["candidate_id"])))
+        track_b.sort(key=lambda x: (-safe_float(x["priority_score"]), -safe_int(x["occurrence_count"], 1), str(x["candidate_id"])))
+        cap_k = max(1, safe_int(top_k, 5))
 
         return {
             "schema": "interviewbuddy.rsi_unified_triage.v1",
@@ -201,11 +225,11 @@ class TriageEngine:
                 "fingerprints_in_cooldown": [fp for fp, st in self.fp_states.items() if st.get("in_cooldown")],
                 "feedback_in_cooldown": [k for k, st in self.fb_states.items() if st.get("in_cooldown")],
             },
-            "track_a_bugfix": track_a[: max(1, int(top_k))],
-            "track_b_ai_quality": track_b[: max(1, int(top_k))],
+            "track_a_bugfix": track_a[:cap_k],
+            "track_b_ai_quality": track_b[:cap_k],
             "track_a_total": len(track_a),
             "track_b_total": len(track_b),
-            "needs_investigation": (err_res["needs_investigation"] + tool_res["needs_investigation"])[: max(1, int(top_k))],
+            "needs_investigation": (err_res["needs_investigation"] + tool_res["needs_investigation"])[:cap_k],
             "tracks": {"errors": err_res, "tools": tool_res, "feedback": fb_res, "bad_cases": bc_res},
         }
 
@@ -257,9 +281,10 @@ def triage_all(
     top_k: int = 5,
     daily_budget_cny: float = 200.0,
     spent_today_cny: float = 0.0,
+    blind_verified: bool = True,
 ) -> dict[str, Any]:
     return TriageEngine(ledger_entries, daily_budget_cny=daily_budget_cny, spent_today_cny=spent_today_cny).triage_all(
-        bundle, top_k=top_k
+        bundle, top_k=top_k, blind_verified=blind_verified
     )
 
 
@@ -272,7 +297,7 @@ def build_optimization_queue(
     source_bundle: str = "",
 ) -> dict[str, Any]:
     """Create a deterministic serial optimization queue (at most 1 item per distinct domain)."""
-    tri = triage_pull_bundle(bundle, ledger_entries=ledger_entries, top_k=max(1, int(max_items)), distinct_domains=True)
+    tri = triage_pull_bundle(bundle, ledger_entries=ledger_entries, top_k=max(1, safe_int(max_items, 5)), distinct_domains=True)
     batch_id = datetime.now(timezone.utc).strftime("batch-%Y%m%d-%H%M%S")
     items = [
         {
@@ -299,7 +324,7 @@ def build_optimization_queue(
         "batch_id": batch_id,
         "created_at": datetime.now(timezone.utc).isoformat(),
         "source_bundle": source_bundle,
-        "daily_budget_cny": float(daily_budget_cny),
+        "daily_budget_cny": safe_float(daily_budget_cny, 200.0),
         "cooldown_domains": tri["cooldown_domains"],
         "skipped_by_cooldown": tri["skipped_by_cooldown"],
         "items": items,
@@ -313,12 +338,13 @@ def pop_next_queue_item(
     spent_today_cny: float = 0.0,
 ) -> dict[str, Any]:
     """Return the next eligible PENDING item in order, auto-skipping newly cooled domains & pausing on budget."""
-    budget_cap = float(queue_state.get("daily_budget_cny") or 200.0)
-    remaining = round(max(0.0, budget_cap - float(spent_today_cny)), 4)
+    budget_cap = safe_float(queue_state.get("daily_budget_cny"), 200.0)
+    spent = safe_float(spent_today_cny, 0.0)
+    remaining = round(max(0.0, budget_cap - spent), 4)
     if remaining <= 0.0:
         return {
             "status": "BUDGET_EXHAUSTED",
-            "spent_today_cny": round(float(spent_today_cny), 4),
+            "spent_today_cny": round(spent, 4),
             "daily_budget_cny": budget_cap,
             "remaining_budget_cny": 0.0,
             "item": None,
@@ -337,7 +363,7 @@ def pop_next_queue_item(
         item["started_at"] = datetime.now(timezone.utc).isoformat()
         return {
             "status": "READY",
-            "spent_today_cny": round(float(spent_today_cny), 4),
+            "spent_today_cny": round(spent, 4),
             "daily_budget_cny": budget_cap,
             "remaining_budget_cny": remaining,
             "item": item,
@@ -345,7 +371,7 @@ def pop_next_queue_item(
 
     return {
         "status": "QUEUE_COMPLETED",
-        "spent_today_cny": round(float(spent_today_cny), 4),
+        "spent_today_cny": round(spent, 4),
         "daily_budget_cny": budget_cap,
         "remaining_budget_cny": remaining,
         "item": None,

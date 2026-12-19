@@ -23,6 +23,7 @@ from scripts.rsi.client import (
     _resolve_owner_token,
     discover_base_url,
     load_local_secrets_env,
+    resolve_workspace,
 )
 from scripts.rsi.gates import evaluate_track_a_bugfix_gate, promote_bad_cases, run_track_b_ai_quality_gate
 from scripts.rsi.ledger import (
@@ -48,25 +49,43 @@ from scripts.rsi.triage import (
 )
 
 
+def _configure_utf8_streams() -> None:
+    for stream in (sys.stdout, sys.stderr):
+        reconf = getattr(stream, "reconfigure", None)
+        if callable(reconf):
+            try:
+                reconf(encoding="utf-8", errors="replace")
+            except Exception:
+                pass
+
+
 def _dump(payload: Any) -> None:
     print(json.dumps(payload, ensure_ascii=False, indent=2))
+
+
+def _read_json_file(path: Path) -> dict[str, Any]:
+    data = json.loads(path.read_text(encoding="utf-8-sig", errors="replace"))
+    if not isinstance(data, dict):
+        raise SystemExit(f"Expected JSON object in {path}, got {type(data).__name__}")
+    return data
 
 
 def cmd_pull(args: argparse.Namespace) -> int:
     base_url = discover_base_url(args.base_url)
     token = _resolve_owner_token(args.token_env)
+    workspace = resolve_workspace(args.workspace)
     cursor_path = args.runs_dir / "cursor.json"
     since = args.since
     if since is None and not args.no_cursor and cursor_path.is_file():
         try:
-            since = json.loads(cursor_path.read_text(encoding="utf-8")).get("next_cursor")
+            since = json.loads(cursor_path.read_text(encoding="utf-8-sig", errors="replace")).get("next_cursor")
         except Exception:
             since = None
 
     params: dict[str, Any] = {"days": args.days, "limit": args.limit}
     if since:
         params["since"] = since
-    bundle = _http_json("GET", f"{base_url}/api/v1/ops/rsi/pull?{urlencode(params)}", token=token, workspace=args.workspace)
+    bundle = _http_json("GET", f"{base_url}/api/v1/ops/rsi/pull?{urlencode(params)}", token=token, workspace=workspace)
 
     pulls_dir = args.runs_dir / "pulls"
     pulls_dir.mkdir(parents=True, exist_ok=True)
@@ -101,7 +120,7 @@ def cmd_pull(args: argparse.Namespace) -> int:
 
 def _run_triage_cmd(args: argparse.Namespace, fn, **extra_kwargs: Any) -> int:
     input_path = resolve_latest_pull_bundle(args.input, args.runs_dir)
-    bundle = json.loads(input_path.read_text(encoding="utf-8"))
+    bundle = _read_json_file(input_path)
     result = fn(bundle, ledger_entries=load_ledger(args.ledger), top_k=args.top_k, **extra_kwargs)
     result["source_bundle"] = str(input_path)
     _dump(result)
@@ -135,10 +154,10 @@ def cmd_triage_all(args: argparse.Namespace) -> int:
 
 
 def cmd_feedback(args: argparse.Namespace) -> int:
-    base_url, token = discover_base_url(args.base_url), _resolve_owner_token(args.token_env)
+    base_url, token, workspace = discover_base_url(args.base_url), _resolve_owner_token(args.token_env), resolve_workspace(args.workspace)
     if args.feedback_action == "list":
         params = urlencode({"status": args.status, "limit": args.limit})
-        _dump(_http_json("GET", f"{base_url}/api/v1/ops/eval/feedback-snapshots?{params}", token=token, workspace=args.workspace))
+        _dump(_http_json("GET", f"{base_url}/api/v1/ops/eval/feedback-snapshots?{params}", token=token, workspace=workspace))
         return 0
     if args.feedback_action == "resolve":
         body: dict[str, Any] = {"status": args.status}
@@ -149,7 +168,7 @@ def cmd_feedback(args: argparse.Namespace) -> int:
         if args.note:
             body["resolved_note"] = args.note
         updated = [
-            _http_json("PATCH", f"{base_url}/api/v1/ops/eval/feedback-snapshots/{int(sid)}", token=token, workspace=args.workspace, body=body)
+            _http_json("PATCH", f"{base_url}/api/v1/ops/eval/feedback-snapshots/{int(sid)}", token=token, workspace=workspace, body=body)
             for sid in dict.fromkeys(args.snapshot_id)
         ]
         _dump({"ok": True, "updated": updated})
@@ -178,7 +197,7 @@ def cmd_bugfix_gate(args: argparse.Namespace) -> int:
 
 
 def cmd_promote_badcase(args: argparse.Namespace) -> int:
-    bundle = json.loads(args.input.read_text(encoding="utf-8"))
+    bundle = _read_json_file(args.input)
     only_keys = set(args.case_key) if args.case_key else None
     _dump(promote_bad_cases(bundle.get("bad_cases") or [], dev_cases_path=args.dev_cases, only_case_keys=only_keys))
     return 0
@@ -189,13 +208,13 @@ def cmd_gate(args: argparse.Namespace) -> int:
 
 
 def cmd_experiment(args: argparse.Namespace) -> int:
-    base_url, token = discover_base_url(args.base_url), _resolve_owner_token(args.token_env)
+    base_url, token, workspace = discover_base_url(args.base_url), _resolve_owner_token(args.token_env), resolve_workspace(args.workspace)
     if args.exp_action == "list":
-        _dump(list_experiments(base_url=base_url, token=token, workspace=args.workspace))
+        _dump(list_experiments(base_url=base_url, token=token, workspace=workspace))
         return 0
     if args.exp_action == "create":
-        payload = json.loads(args.payload_file.read_text(encoding="utf-8"))
-        _dump(create_experiment(payload, base_url=base_url, token=token, workspace=args.workspace))
+        payload = _read_json_file(args.payload_file)
+        _dump(create_experiment(payload, base_url=base_url, token=token, workspace=workspace))
         return 0
     if args.exp_action == "transition":
         _dump(
@@ -206,7 +225,7 @@ def cmd_experiment(args: argparse.Namespace) -> int:
                 confirm=bool(args.confirm),
                 base_url=base_url,
                 token=token,
-                workspace=args.workspace,
+                workspace=workspace,
             )
         )
         return 0
@@ -215,7 +234,7 @@ def cmd_experiment(args: argparse.Namespace) -> int:
 
 def cmd_rollout_check(args: argparse.Namespace) -> int:
     input_path = resolve_latest_pull_bundle(args.input, args.runs_dir)
-    bundle = json.loads(input_path.read_text(encoding="utf-8"))
+    bundle = _read_json_file(input_path)
     health = evaluate_rollout_health(bundle.get("rsi_overview"))
     health["source_bundle"] = str(input_path)
     _dump(health)
@@ -230,7 +249,7 @@ def cmd_queue(args: argparse.Namespace) -> int:
     if args.queue_action == "init":
         input_path = resolve_latest_pull_bundle(args.input, args.runs_dir)
         q = build_optimization_queue(
-            json.loads(input_path.read_text(encoding="utf-8")),
+            _read_json_file(input_path),
             ledger_entries=ledger,
             max_items=args.max_items,
             daily_budget_cny=args.daily_budget_cny,
@@ -324,7 +343,7 @@ def cmd_autopilot(args: argparse.Namespace) -> int:
         input_path=args.input,
         base_url=args.base_url,
         token_env=args.token_env,
-        workspace=args.workspace,
+        workspace=resolve_workspace(args.workspace),
         runs_dir=args.runs_dir,
         ledger_path=args.ledger,
         spend_log_path=args.spend_log,
@@ -500,6 +519,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
+    _configure_utf8_streams()
     parser = build_parser()
     args = parser.parse_args(argv)
     if not getattr(args, "no_local_secrets", False):

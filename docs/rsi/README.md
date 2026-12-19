@@ -2,15 +2,15 @@
 
 This directory stores the Git-tracked half of the InterviewBuddy Dual Ledger (`docs/rsi/ledger.jsonl` + per-run evidence in `docs/rsi/runs/<run-id>/report.md`), complementing the runtime PostgreSQL control plane (`rsi_experiments` / `rsi_experiment_events`).
 
-For full architecture decisions, SOTA benchmarks, and dual-track ship policies, see [ADR-0014: SOTA 4-Layer Daily RSI Flywheel](../adr/0014-sota-rsi-daily-flywheel.md).
+For full architecture decisions, SOTA benchmarks, and dual-track ship policies, see [ADR-0023: SOTA 4-Layer Daily RSI Flywheel](../adr/0023-sota-rsi-daily-flywheel.md).
 
 ## 4-Layer Architecture (`scripts/rsi/`)
 
 | Layer | Modules | Responsibility |
 | --- | --- | --- |
-| **Layer 0 · Foundation** | `client.py`, `ledger.py` | Zero-secret config discovery (`RSI_OWNER_TOKEN`/`RSI_BASE_URL` + gitignored `personal/rsi-secrets.local.env`), defensive redaction, immutable Git ledger & cooldown calculation |
-| **Layer 1 · Unified Signals** | `signals.py` | Canonical redacted `SignalEnvelope` unifying all 4 sources: `online_judge`, `tool_reliability`, `system_error`, `user_feedback` |
-| **Layer 2 · Unified Triage** | `classifiers.py`, `triage_tracks.py`, `triage.py` | `TriageEngine` with noise/guard filtering, domain/fingerprint/feedback cooldowns, bidirectional resolved dedup, ¥200/day budget fuse, and Track A vs Track B separation (`triage-all`) |
+| **Layer 0 · Foundation** | `client.py`, `ledger.py` | Zero-secret config discovery (`RSI_OWNER_TOKEN`/`RSI_BASE_URL`/`RSI_WORKSPACE` + gitignored `personal/rsi-secrets.local.env`), defensive redaction, immutable Git ledger & cooldown calculation |
+| **Layer 1 · Unified Signals** | `classifiers.py`, `signals.py` | Deterministic noise/guard classifiers, Track A/B routing & canonical redacted `SignalEnvelope` unifying `online_judge`, `tool_reliability`, `system_error`, `user_feedback` |
+| **Layer 2 · Unified Triage** | `triage_tracks.py`, `triage.py` | `TriageEngine` with domain/fingerprint/feedback cooldowns, bidirectional resolved dedup, ¥200/day budget fuse, and Track A vs Track B separation (`triage-all`) |
 | **Layer 3 · Dual-Track Gates** | `gates.py` | Track A deterministic `bugfix-gate` (Red→Green + regression + web checks, CI auto-merge eligible) vs Track B real-LLM Dev + SHA-256 Blind Holdout + 5-gram anti-leakage + Pareto gate (human sign-off) |
 | **Layer 4 · Rollout & Watchdog** | `rollout.py` | Canary/Soak experiment lifecycle & deterministic `PROMOTE / HOLD / ROLLBACK / COMPLETE_SOAK` recommendations |
 | **Daily Autopilot & CLI** | `autopilot.py`, `cli.py`, `rsi_cli.py` | Daily automated flywheel (`autopilot`), Chinese Markdown/JSON digests in `.agent-runs/rsi/daily/`, GitHub Step Summary, and thin backward-compatible `rsi_cli.py` facade |

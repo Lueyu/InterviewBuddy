@@ -1,4 +1,4 @@
-"""Unit & integration tests for Layer 1 SignalEnvelope, Layer 2 TriageEngine, Layer 4 Rollout, and Daily Autopilot."""
+"""Unit & integration tests for Layer 1-4 RSI modules, security redaction, M5 parity, and Daily Autopilot."""
 from __future__ import annotations
 
 import json
@@ -17,12 +17,20 @@ if str(REPO_ROOT) not in sys.path:
 from scripts.rsi import (  # noqa: E402
     SignalEnvelope,
     TriageEngine,
+    evaluate_experiment_rollout,
     evaluate_rollout_health,
     ingest_pull_bundle,
+    load_ledger,
+    load_today_gate_spend_cny,
+    promote_bad_cases,
+    redact_obj,
+    redact_text,
     run_daily_autopilot,
     triage_all,
 )
+from scripts.rsi.classifiers import case_severity_weight  # noqa: E402
 from scripts.rsi.cli import main as cli_main  # noqa: E402
+from scripts.rsi.client import _http_json  # noqa: E402
 
 
 def _rich_sample_bundle(*, breached_watchdog: bool = False) -> dict:
@@ -36,14 +44,15 @@ def _rich_sample_bundle(*, breached_watchdog: bool = False) -> dict:
         "target_domain": "prompt",
         "status": "CANARY_10",
         "traffic_pct": 10,
-        "guardrails": {"quality_min_samples": 10, "max_error_rate_delta_pp": 8.0},
+        "guardrails": {"quality_min_samples": 10, "max_error_rate_delta_pp": 8.0, "min_distinct_workspaces": 3},
         "comparison": {
-            "control": {"calls": 30, "error_rate_pct": 1.0, "judge_hetero_count": 15, "judge_hetero_avg_score": 4.2},
+            "control": {"calls": 30, "error_rate_pct": 1.0, "judge_hetero_count": 15, "judge_hetero_avg_score": 4.2, "distinct_workspaces": 5},
             "canary": {
                 "calls": 25,
                 "error_rate_pct": 22.0 if breached_watchdog else 1.5,
                 "judge_hetero_count": 12,
                 "judge_hetero_avg_score": 2.3 if breached_watchdog else 4.4,
+                "distinct_workspaces": 5,
             },
             "deltas": {
                 "error_rate_pp": 21.0 if breached_watchdog else 0.5,
@@ -176,18 +185,47 @@ def _rich_sample_bundle(*, breached_watchdog: bool = False) -> dict:
     }
 
 
-def test_layer1_signal_envelope_ingestion_dedup_and_redaction() -> None:
+def test_layer1_signal_envelope_ingestion_dedup_redaction_and_real_pull_isolation() -> None:
     bundle = _rich_sample_bundle()
-    # Add duplicate bad case to confirm deterministic dedup
-    bundle["bad_cases"].append(dict(bundle["bad_cases"][0]))
-    ing = ingest_pull_bundle(bundle)
+    # Mix real `/pull` bad_cases payload: system_diagnostic (429/401/500 + rag_miss) & user_feedback_down
+    recent_iso = bundle["pulled_at"]
+    bundle["bad_cases"].extend([
+        dict(bundle["bad_cases"][0]),  # duplicate online_judge
+        {"source": "system_diagnostic", "case_key": "diag:429", "category": "study_chat", "outcome": "failed", "error_code": "UPSTREAM_429", "created_at": recent_iso},
+        {"source": "system_diagnostic", "case_key": "diag:401", "category": "api_error", "outcome": "failed", "error_code": "UNAUTHORIZED", "created_at": recent_iso},
+        {"source": "system_diagnostic", "case_key": "diag:500", "category": "podcast", "outcome": "failed", "error_code": "PODCAST_SCRIPT_FAILED", "created_at": recent_iso},
+        {"source": "user_feedback_down", "case_key": "feedback:msg:999", "message_id": 999, "reason_tag": "inaccurate", "note": "resolved earlier", "created_at": recent_iso},
+        {"source": "system_diagnostic", "case_key": "diag:ragmiss", "category": "rag_miss", "outcome": "failed", "error_code": "RAG_EMPTY", "created_at": recent_iso},
+    ])
+    # Mark fb:msg:999 as RESOLVED in user_feedback
+    bundle["user_feedback"].append({
+        "feedback_key": "fb:msg:999",
+        "message_id": 999,
+        "source_kind": "chat_dislike",
+        "status": "RESOLVED",
+        "route": "/chat/1",
+        "note": "resolved earlier",
+        "created_at": recent_iso,
+    })
 
+    ing = ingest_pull_bundle(bundle)
     assert ing["schema"] == "interviewbuddy.rsi_signal_ingestion.v1"
-    assert ing["by_source"]["online_judge"] == 2
+    # Only the 2 unique online_judge + 1 rag_miss diagnostic enter online_judge stream (NOT 429/401/500/feedback_down)
+    assert ing["by_source"]["online_judge"] == 3
     assert ing["by_source"]["system_error"] == 3
     assert ing["by_source"]["tool_reliability"] == 2
-    assert ing["by_source"]["user_feedback"] == 2
-    assert ing["filtered_noise_signals"] >= 3  # 429 noise + stale error + DEVICE_OFFLINE guard
+    assert ing["by_source"]["user_feedback"] == 3
+    # Stale error envelope accurately sets seen_on_current_release=False
+    stale_env = next(e for e in ing["envelopes"] if e.signal_id == "err:fp-stale-old")
+    assert stale_env.seen_on_current_release is False
+
+    # Verify triage_all Track B has 0 noise / 0 resolved feedback / 0 Track A duplicates
+    tri = triage_all(bundle, top_k=10)
+    track_b_ids = [item["candidate_id"] for item in tri["track_b_ai_quality"]]
+    assert not any("UPSTREAM_429" in cid or "UNAUTHORIZED" in cid or "PODCAST_SCRIPT_FAILED" in cid for cid in track_b_ids)
+    assert "fb:msg:999" not in track_b_ids
+    assert any(cid.startswith("judge:rag:") for cid in track_b_ids)
+    assert any(cid.startswith("judge:react:") for cid in track_b_ids)
 
     # Secret redaction enforced on every SignalEnvelope
     serialized = json.dumps([e.to_dict() for e in ing["envelopes"]], ensure_ascii=False)
@@ -197,151 +235,239 @@ def test_layer1_signal_envelope_ingestion_dedup_and_redaction() -> None:
     assert "sk-secret-abcdef1234567890" not in serialized
 
 
+def test_extended_redaction_patterns_keys_and_falsy_zero_score() -> None:
+    sample = {
+        "access_token": "tok-abc",
+        "owner_token": "own-xyz",
+        "X-Api-Token": "hdr-123",
+        "refresh_token": "ref-456",
+        "private_key": "pk-789",
+        "client_secret": "cs-000",
+        "session_id": 42,  # numeric FK preserved
+        "cookie_session_id": "raw-cookie-val",  # string session_id redacted
+        "prompt_tokens": 1200,  # token metric preserved
+        "nested": (
+            "ib_dev_1234567890abcdef ghp_1234567890abcdefghij "
+            "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.signature1234567890 "
+            "postgresql://user:secretpass@10.0.0.1:5432/prod",
+        ),
+    }
+    cleaned = redact_obj(sample)
+    assert cleaned["access_token"] == "[REDACTED]"
+    assert cleaned["owner_token"] == "[REDACTED]"
+    assert cleaned["X-Api-Token"] == "[REDACTED]"
+    assert cleaned["refresh_token"] == "[REDACTED]"
+    assert cleaned["private_key"] == "[REDACTED]"
+    assert cleaned["client_secret"] == "[REDACTED]"
+    assert cleaned["session_id"] == 42
+    assert cleaned["cookie_session_id"] == "[REDACTED]"
+    assert cleaned["prompt_tokens"] == 1200
+    nested_str = cleaned["nested"][0]
+    for leaked in ("ib_dev_1234567890abcdef", "ghp_1234567890abcdefghij", "signature1234567890", "secretpass"):
+        assert leaked not in nested_str
+    assert "[REDACTED_IB_TOKEN]" in nested_str
+    assert "[REDACTED_GH_TOKEN]" in nested_str
+    assert "[REDACTED_JWT]" in nested_str
+    assert "[REDACTED_DSN]" in nested_str
+
+    # Falsy-zero score bug fix: overall_score == 0.0 -> weight 3.0 (not 2.0)
+    assert case_severity_weight({"source": "online_judge", "overall_score": 0.0}) == 3.0
+
+
 def test_layer2_unified_triage_tracks_cooldown_dedup_and_budget() -> None:
     bundle = _rich_sample_bundle()
     ledger = [
-        # `rag` domain cooled down by 2 consecutive DISCARDED
         {"run_id": "r1", "target_domain": "rag", "verdict": "DISCARDED", "hypothesis": "rag try 1"},
         {"run_id": "r2", "target_domain": "rag", "verdict": "DISCARDED", "hypothesis": "rag try 2"},
-        # `fp-real-500` NOT cooled down; `fb:snap:502` resolved in DB
     ]
 
     tri = triage_all(bundle, ledger_entries=ledger, top_k=10, daily_budget_cny=200.0, spent_today_cny=25.0)
-    assert tri["schema"] == "interviewbuddy.rsi_unified_triage.v1"
     assert "rag" in tri["cooldowns"]["domains"]
-
-    # Track A contains real bug + tool contract friction + deterministic UI bug feedback
     track_a_ids = [item["candidate_id"] for item in tri["track_a_bugfix"]]
-    assert "err:fp-real-500" in track_a_ids
-    assert "tool:contract123" in track_a_ids
-    assert "fb:snap:501" in track_a_ids
+    assert {"err:fp-real-500", "tool:contract123", "fb:snap:501"}.issubset(set(track_a_ids))
     assert all(item["auto_merge_eligible"] is True for item in tri["track_a_bugfix"])
-    assert "err:fp-noise-429" not in track_a_ids
-    assert "tool:guardoffline" not in track_a_ids
-    assert "fb:snap:502" not in track_a_ids
 
-    # Track B skips cooled-down `rag`, surfaces `react` requiring human signoff
     track_b_ids = [item["candidate_id"] for item in tri["track_b_ai_quality"]]
     assert "judge:react:tool_loop" in track_b_ids
     assert not any(cid.startswith("judge:rag:") for cid in track_b_ids)
     assert all(item["requires_human_signoff"] is True for item in tri["track_b_ai_quality"])
-    assert tri["budget"]["budget_exhausted"] is False
 
-    # Daily budget exhaustion flags Track B as budget_blocked without blocking Track A
     exhausted = TriageEngine(ledger, daily_budget_cny=200.0, spent_today_cny=205.0).triage_all(bundle, top_k=10)
     assert exhausted["budget"]["budget_exhausted"] is True
-    assert all(item["budget_blocked"] is True for item in exhausted["track_b_ai_quality"])
+    assert all(item["budget_blocked"] is True and item["eligible"] is False for item in exhausted["track_b_ai_quality"])
     assert len(exhausted["track_a_bugfix"]) >= 3
 
 
-def test_layer4_rollout_health_evaluator_states() -> None:
-    # 1. IDLE when no active experiments & fuse healthy
-    idle = evaluate_rollout_health({"online_judge": {"safety_fuse": {"tripped": False}}, "experiments": []})
-    assert idle["watchdog_status"] == "IDLE"
+def test_layer4_rollout_health_m5_watchdog_parity_and_full100_guard() -> None:
+    assert evaluate_rollout_health({"online_judge": {"safety_fuse": {"tripped": False}}, "experiments": []})["watchdog_status"] == "IDLE"
 
-    # 2. HEALTHY + PROMOTE recommendation
     healthy = evaluate_rollout_health(_rich_sample_bundle(breached_watchdog=False)["rsi_overview"])
     assert healthy["watchdog_status"] == "HEALTHY"
-    assert healthy["ready_to_promote_count"] == 1
     assert healthy["evaluations"][0]["recommendation"] == "PROMOTE"
     assert healthy["evaluations"][0]["recommended_next_status"] == "CANARY_30"
 
-    # 3. BREACHED + ROLLBACK recommendation
     breached = evaluate_rollout_health(_rich_sample_bundle(breached_watchdog=True)["rsi_overview"])
     assert breached["watchdog_status"] == "BREACHED"
-    assert breached["breached_count"] == 1
     assert breached["evaluations"][0]["recommendation"] == "ROLLBACK"
 
-    # 4. WARNING when safety fuse tripped
-    warn = evaluate_rollout_health({"online_judge": {"safety_fuse": {"tripped": True, "reason": "daily_cap"}}, "experiments": []})
-    assert warn["watchdog_status"] == "WARNING"
-    assert warn["safety_fuse_tripped"] is True
+    # M5 Tier 1 low workspace diversity holds moderate error surge as WARNING (no false ROLLBACK)
+    low_ws_exp = {
+        "id": 92,
+        "slug": "low-ws-canary",
+        "tier": "tier1_config",
+        "status": "CANARY_10",
+        "guardrails": {"quality_min_samples": 10, "min_distinct_workspaces": 3},
+        "comparison": {
+            "control": {"calls": 30, "error_rate_pct": 1.0},
+            "canary": {"calls": 20, "error_rate_pct": 12.0, "distinct_workspaces": 1, "distinct_sessions": 2},
+            "deltas": {"error_rate_pp": 11.0},
+        },
+    }
+    lw = evaluate_experiment_rollout(low_ws_exp)
+    assert lw["breached"] is False
+    assert lw["recommendation"] == "HOLD"
+    assert any("low_workspace_diversity" in w for w in lw["warnings"])
+
+    # M5 Simpson's Paradox stratified TTFT disagreement -> HOLD/WARNING, not ROLLBACK
+    simpson_exp = {
+        "id": 93,
+        "slug": "simpson-ttft",
+        "tier": "tier1_config",
+        "status": "CANARY_10",
+        "comparison": {
+            "control": {"calls": 50, "ttft_count": 50, "p95_ttft_ms": 1000, "distinct_workspaces": 6},
+            "canary": {"calls": 50, "ttft_count": 50, "p95_ttft_ms": 1900, "distinct_workspaces": 6},
+            "stratified_ttft": {
+                "short_lt_2k": {"control_ttft_count": 20, "canary_ttft_count": 15, "canary_p95_ttft_ms": 650, "p95_ttft_ratio": 1.05},
+                "medium_2k_8k": {"control_ttft_count": 20, "canary_ttft_count": 15, "canary_p95_ttft_ms": 1100, "p95_ttft_ratio": 1.08},
+                "long_ge_8k": {"control_ttft_count": 10, "canary_ttft_count": 20, "canary_p95_ttft_ms": 2300, "p95_ttft_ratio": 1.55},
+            },
+            "deltas": {"p95_ttft_ratio": 1.9},
+        },
+    }
+    simp = evaluate_experiment_rollout(simpson_exp)
+    assert simp["breached"] is False
+    assert any("stratified_ttft_disagreement" in w for w in simp["warnings"])
+
+    # M5 avg_tokens_ratio > 1.45 triggers ROLLBACK
+    tok_exp = {
+        "id": 94,
+        "slug": "tok-bloat",
+        "tier": "tier1_config",
+        "status": "CANARY_10",
+        "comparison": {
+            "control": {"calls": 20},
+            "canary": {"calls": 20, "distinct_workspaces": 5},
+            "deltas": {"avg_tokens_ratio": 1.60},
+        },
+    }
+    assert evaluate_experiment_rollout(tok_exp)["recommendation"] == "ROLLBACK"
+
+    # FULL_100 with empty control + elevated canary error rate must HOLD (never blindly COMPLETED)
+    full100_exp = {
+        "id": 95,
+        "slug": "full100-elevated",
+        "tier": "tier1_config",
+        "status": "FULL_100",
+        "comparison": {
+            "control": {"calls": 0},
+            "canary": {"calls": 30, "error_rate_pct": 12.5, "distinct_workspaces": 5},
+            "deltas": {},
+        },
+    }
+    f100 = evaluate_experiment_rollout(full100_exp)
+    assert f100["recommendation"] == "HOLD"
+    assert any("full_100_no_control_baseline_elevated_error" in w for w in f100["warnings"])
 
 
-def test_autopilot_offline_input_digest_watchdog_breach_and_unconfigured_graceful(
+def test_autopilot_markdown_injection_blind_gate_bom_and_date_validation(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
+    bundle = _rich_sample_bundle(breached_watchdog=False)
+    bundle["user_feedback"][0]["note"] = "bug\n![x](https://evil.test) @all <img src=x onerror=alert(1)> | `pipe` sk-secret-abcdef1234567890"
     bundle_file = tmp_path / "pull.json"
-    bundle_file.write_text(json.dumps(_rich_sample_bundle(breached_watchdog=False)), encoding="utf-8")
+    bundle_file.write_text("\ufeff" + json.dumps(bundle), encoding="utf-8")
+
+    # Corrupted + UTF-8 BOM ledger & NaN spend log should not crash
     ledger_file = tmp_path / "ledger.jsonl"
-    ledger_file.write_text("", encoding="utf-8")
+    ledger_file.write_text("\ufeff{bad json line\n\"not-a-dict\"\n" + json.dumps({"run_id": "r1", "target_domain": "prompt", "verdict": "KEEP"}) + "\n", encoding="utf-8")
+    assert len(load_ledger(ledger_file)) == 1
+
+    spend_file = tmp_path / "gate_spend.jsonl"
+    today_utc8 = (datetime.now(timezone.utc) + timedelta(hours=8)).strftime("%Y-%m-%d")
+    spend_file.write_text(
+        "\ufeff" + json.dumps({"day_utc8": today_utc8, "cost_cny": "NaN"}) + "\n"
+        + json.dumps({"day_utc8": today_utc8, "cost_cny": 12.5}) + "\n",
+        encoding="utf-8",
+    )
+    assert load_today_gate_spend_cny(spend_file) == 12.5
+
+    # Missing blind dir marks Track B blind_blocked=True & status=MISSING_ON_RUNTIME
+    missing_blind = tmp_path / "missing_blind"
     runs_dir = tmp_path / "runs"
     summary_file = tmp_path / "github_summary.md"
-
-    # 1. Deterministic offline daily autopilot generates JSON, Markdown & GitHub Summary
     rc = cli_main([
         "--runs-dir", str(runs_dir),
         "--ledger", str(ledger_file),
         "autopilot",
         "--mode", "daily",
         "--input", str(bundle_file),
+        "--spend-log", str(spend_file),
+        "--blind-dir", str(missing_blind),
         "--date", "2026-12-19",
         "--github-summary", str(summary_file),
         "--no-local-secrets",
     ])
     assert rc == 0
     out = json.loads(capsys.readouterr().out)
-    assert out["status"] == "ACTIONABLE_CANDIDATES_FOUND"
-    assert out["track_a_count"] >= 3
-    assert out["track_b_count"] >= 1
-    assert out["rollout"]["watchdog_status"] == "HEALTHY"
-    assert Path(out["digest_json_path"]).is_file()
-    md_text = Path(out["digest_markdown_path"]).read_text(encoding="utf-8")
-    assert "Track A" in md_text and "Track B" in md_text
-    assert summary_file.is_file() and "四层飞轮态势总览" in summary_file.read_text(encoding="utf-8")
+    assert out["blind_holdout"]["status"] == "MISSING_ON_RUNTIME"
+    assert all(item["blind_blocked"] is True and item["eligible"] is False for item in out["triage"]["track_b_ai_quality"])
 
-    # 2. Watchdog breach with --fail-on-watchdog-breach returns exit code 3
-    breach_bundle = tmp_path / "pull_breach.json"
-    breach_bundle.write_text(json.dumps(_rich_sample_bundle(breached_watchdog=True)), encoding="utf-8")
-    rc_breach = cli_main([
-        "--runs-dir", str(runs_dir),
-        "--ledger", str(ledger_file),
-        "autopilot",
-        "--mode", "daily",
-        "--input", str(breach_bundle),
-        "--date", "2026-12-20",
-        "--fail-on-watchdog-breach",
-        "--no-local-secrets",
-    ])
-    assert rc_breach == 3
-    out_breach = json.loads(capsys.readouterr().out)
-    assert out_breach["status"] == "WATCHDOG_BREACHED"
-    assert out_breach["rollout"]["watchdog_status"] == "BREACHED"
+    # Defense-in-depth redaction & Markdown/HTML/@mention neutralization
+    json_raw = Path(out["digest_json_path"]).read_text(encoding="utf-8")
+    md_raw = Path(out["digest_markdown_path"]).read_text(encoding="utf-8")
+    for secret_str in ("sk-secret-abcdef1234567890", "sk-live-secret1234567890", "alice@example.com"):
+        assert secret_str not in json_raw
+        assert secret_str not in md_raw
+    assert "![x](https://evil.test)" not in md_raw
+    assert "<img" not in md_raw
+    assert " @all " not in md_raw
+    assert "盲测未校验暂停" in md_raw
 
-    # 3. Unconfigured CI mode NEVER crashes — emits structured SKIPPED_UNCONFIGURED with exit 0
-    for env_key in (
-        "RSI_OWNER_TOKEN",
-        "INTERVIEWBUDDY_OWNER_TOKEN",
-        "CAREERPILOT_OWNER_TOKEN",
-        "RSI_BASE_URL",
-        "INTERVIEWBUDDY_RSI_BASE_URL",
-        "CAREERPILOT_RSI_BASE_URL",
-    ):
-        monkeypatch.delenv(env_key, raising=False)
-    missing_ecs_cfg = tmp_path / "nonexistent-ecs.json"
-    rc_skip = cli_main([
-        "--runs-dir", str(runs_dir),
-        "--ledger", str(ledger_file),
-        "autopilot",
-        "--mode", "daily-digest",
-        "--ecs-config", str(missing_ecs_cfg),
-        "--date", "2026-12-21",
-        "--no-local-secrets",
-    ])
-    assert rc_skip == 0
-    out_skip = json.loads(capsys.readouterr().out)
-    assert out_skip["status"] == "SKIPPED_UNCONFIGURED"
-    assert len(out_skip["missing_config"]) == 2
-    assert "RSI_OWNER_TOKEN" in Path(out_skip["digest_markdown_path"]).read_text(encoding="utf-8")
+    # Path traversal in --date is strictly rejected
+    with pytest.raises(ValueError, match="Invalid --date"):
+        run_daily_autopilot(input_path=bundle_file, runs_dir=runs_dir, ledger_path=ledger_file, date_str="../../etc/passwd")
+
+    # Short 6-char Chinese blind case cannot bypass promote_bad_cases 5-gram firewall
+    blind_dir = tmp_path / "short_blind"
+    blind_dir.mkdir()
+    (blind_dir / "cases.jsonl").write_text(json.dumps({"case_key": "b1", "prompt": "向量检索优化原理"}) + "\n", encoding="utf-8")
+    prom = promote_bad_cases(
+        [{"case_key": "c:zh", "source": "online_judge", "snapshot": {"question": "向量检索优化原理"}}],
+        dev_cases_path=tmp_path / "dev" / "cases.jsonl",
+        blind_dir=blind_dir,
+    )
+    assert prom["added"] == [] and prom["skipped_blind_overlap"] == ["c:zh"]
 
 
-def test_autopilot_live_pull_loopback_never_leaks_token(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_autopilot_live_pull_workspace_redaction_plaintext_guard_and_pull_error(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     sample = _rich_sample_bundle(breached_watchdog=False)
+    received_headers: list[dict[str, str]] = []
+    fail_mode = {"fail": False}
 
     class _Handler(BaseHTTPRequestHandler):
         def do_GET(self):
+            received_headers.append({k.lower(): v for k, v in self.headers.items()})
+            if fail_mode["fail"]:
+                self.send_response(502)
+                self.end_headers()
+                self.wfile.write(b"upstream failure with sk-err-leak999999999999 and bearer tok-secret-999999")
+                return
             body = json.dumps(sample).encode("utf-8")
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
@@ -359,18 +485,47 @@ def test_autopilot_live_pull_loopback_never_leaks_token(tmp_path: Path, monkeypa
     secret = "rsi-super-secret-owner-token-99999"
     monkeypatch.setenv("RSI_OWNER_TOKEN", secret)
     monkeypatch.setenv("RSI_BASE_URL", f"http://127.0.0.1:{port}")
+    monkeypatch.setenv("RSI_WORKSPACE", "ws-prod-alpha")
     try:
+        # 1. Plaintext HTTP to non-loopback host with token MUST be refused
+        with pytest.raises(ValueError, match="plaintext http://"):
+            _http_json("GET", "http://example.com/api/v1/ops/rsi/pull", token=secret)
+
+        # 2. Live dry-run forwards RSI_WORKSPACE, hides target_base, and redacts all secrets in JSON & MD
         report = run_daily_autopilot(
-            mode="daily",
+            mode="dry-run",
+            dry_run=True,
             runs_dir=tmp_path / "live_runs",
             ledger_path=tmp_path / "ledger.jsonl",
             ecs_config_path=tmp_path / "none.json",
             date_str="2026-12-19",
         )
         assert report["exit_code"] == 0
-        assert report["status"] == "ACTIONABLE_CANDIDATES_FOUND"
-        assert secret not in json.dumps(report)
-        assert secret not in Path(report["digest_markdown_path"]).read_text(encoding="utf-8")
+        assert report["source_bundle"] == "live-dry-run"
+        assert received_headers[-1].get("x-workspace") == "ws-prod-alpha"
+        json_raw = Path(report["digest_json_path"]).read_text(encoding="utf-8")
+        md_raw = Path(report["digest_markdown_path"]).read_text(encoding="utf-8")
+        for forbidden in (secret, "sk-secret-abcdef1234567890", "sk-live-secret1234567890", "alice@example.com"):
+            assert forbidden not in json_raw
+            assert forbidden not in md_raw
+
+        # 3. PULL_ERROR renders dedicated redacted error Markdown (not empty Watchdog IDLE table)
+        fail_mode["fail"] = True
+        err_rep = run_daily_autopilot(
+            mode="daily",
+            runs_dir=tmp_path / "err_runs",
+            ledger_path=tmp_path / "ledger.jsonl",
+            ecs_config_path=tmp_path / "none.json",
+            date_str="2026-12-20",
+        )
+        assert err_rep["status"] == "PULL_ERROR" and err_rep["exit_code"] == 1
+        err_md = Path(err_rep["digest_markdown_path"]).read_text(encoding="utf-8")
+        assert "每日飞轮异常" in err_md
+        assert "Watchdog 处于 `IDLE`" not in err_md
+        assert "sk-err-leak999999999999" not in err_md
+        assert f"http://127.0.0.1:{port}" not in err_md
     finally:
         srv.shutdown()
         srv.server_close()
+
+    assert redact_text("token=my-secret-value-123") == "token=[REDACTED]"

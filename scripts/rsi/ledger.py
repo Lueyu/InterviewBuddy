@@ -2,13 +2,15 @@
 from __future__ import annotations
 
 import json
+import math
+import sys
 from collections import Counter, defaultdict
 from collections.abc import Mapping, Sequence
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
-from scripts.rsi.client import DEFAULT_LEDGER_PATH, redact_obj
+from scripts.rsi.client import DEFAULT_LEDGER_PATH, parse_iso_dt, redact_obj, safe_float, safe_int
 
 _UTC8 = timezone(timedelta(hours=8))
 
@@ -17,11 +19,18 @@ def load_ledger(ledger_path: Path = DEFAULT_LEDGER_PATH) -> list[dict[str, Any]]
     if not ledger_path.is_file():
         return []
     entries: list[dict[str, Any]] = []
-    for line in ledger_path.read_text(encoding="utf-8").splitlines():
-        text = line.strip()
+    for line_no, raw_line in enumerate(ledger_path.read_text(encoding="utf-8-sig", errors="replace").splitlines(), start=1):
+        text = raw_line.strip()
         if not text:
             continue
-        entries.append(json.loads(text))
+        try:
+            obj = json.loads(text)
+            if isinstance(obj, dict):
+                entries.append(obj)
+            else:
+                print(f"[rsi] warning: skipping non-object ledger line {line_no} in {ledger_path}", file=sys.stderr)
+        except json.JSONDecodeError:
+            print(f"[rsi] warning: skipping malformed ledger line {line_no} in {ledger_path}", file=sys.stderr)
     return entries
 
 
@@ -66,22 +75,37 @@ def _cooldown_reason_from_verdicts(verdicts: Sequence[str]) -> str | None:
     return None
 
 
-def compute_cooldown_domains(entries: Sequence[Mapping[str, Any]]) -> dict[str, str]:
+def compute_cooldown_domains(
+    entries: Sequence[Mapping[str, Any]],
+    *,
+    now: datetime | None = None,
+) -> dict[str, str]:
     """Return `{domain: reason}` for any domain locked in COOLDOWN.
 
     Anti-oscillation rule:
-    - Last recorded run in domain ended in `ROLLED_BACK` -> COOLDOWN
-    - Last 2 consecutive runs in domain ended in `DISCARDED` (or `DISCARD`) -> COOLDOWN
+    - Respects explicit `cooldown_until` on the latest domain entry when present.
+    - Otherwise: last verdict `ROLLED_BACK` or last 2 consecutive `DISCARDED`/`DISCARD` -> COOLDOWN.
     """
-    by_domain: dict[str, list[str]] = defaultdict(list)
+    now_utc = now or datetime.now(timezone.utc)
+    by_domain: dict[str, list[Mapping[str, Any]]] = defaultdict(list)
     for row in entries:
-        dom = str(row.get("target_domain") or "").strip().lower()
-        verdict = str(row.get("verdict") or "").strip().upper()
+        dom = str(row.get("target_domain") or row.get("domain") or "").strip().lower()
+        verdict = str(row.get("verdict") or row.get("status") or "").strip().upper()
         if dom and verdict:
-            by_domain[dom].append(verdict)
+            by_domain[dom].append(row)
 
     cooled: dict[str, str] = {}
-    for dom, verdicts in by_domain.items():
+    for dom, rows in by_domain.items():
+        if not rows:
+            continue
+        last = rows[-1]
+        raw_until = last.get("cooldown_until")
+        if raw_until is not None and str(raw_until).strip():
+            until_dt = parse_iso_dt(raw_until)
+            if until_dt is not None and until_dt > now_utc:
+                cooled[dom] = f"cooldown_until:{until_dt.isoformat()}"
+            continue
+        verdicts = [str(r.get("verdict") or r.get("status") or "").strip().upper() for r in rows]
         reason = _cooldown_reason_from_verdicts(verdicts)
         if reason:
             cooled[dom] = reason
@@ -206,14 +230,18 @@ def load_today_gate_spend_cny(spend_log_path: Path, *, now: datetime | None = No
         return 0.0
     today = (now or datetime.now(timezone.utc)).astimezone(_UTC8).strftime("%Y-%m-%d")
     total = 0.0
-    for line in spend_log_path.read_text(encoding="utf-8").splitlines():
+    for line in spend_log_path.read_text(encoding="utf-8-sig", errors="replace").splitlines():
         text = line.strip()
         if not text:
             continue
         try:
             row = json.loads(text)
+            if not isinstance(row, dict):
+                continue
             if str(row.get("day_utc8") or "") == today:
-                total += max(0.0, float(row.get("cost_cny") or 0.0))
+                cost = safe_float(row.get("cost_cny"), 0.0)
+                if math.isfinite(cost) and cost > 0.0:
+                    total += cost
         except Exception:
             continue
     return round(total, 6)
@@ -234,13 +262,13 @@ def mark_queue_item_completed(
 ) -> dict[str, Any]:
     """Record completion verdict, branch, and report path for a queue item."""
     for item in queue_state.get("items") or []:
-        if int(item.get("index") or 0) == int(item_index):
+        if safe_int(item.get("index")) == safe_int(item_index):
             v = verdict.strip().upper()
             item["status"] = v
             item["verdict"] = v
             item["branch"] = branch
             item["report_path"] = report_path
-            item["cost_cny"] = round(max(0.0, float(cost_cny)), 6)
+            item["cost_cny"] = round(max(0.0, safe_float(cost_cny, 0.0)), 6)
             item["notes"] = notes
             item["completed_at"] = datetime.now(timezone.utc).isoformat()
             return item
@@ -248,7 +276,10 @@ def mark_queue_item_completed(
 
 
 def load_queue_file(queue_path: Path) -> dict[str, Any]:
-    return json.loads(queue_path.read_text(encoding="utf-8"))
+    data = json.loads(queue_path.read_text(encoding="utf-8-sig", errors="replace"))
+    if not isinstance(data, dict):
+        raise ValueError(f"Queue file must contain a JSON object: {queue_path}")
+    return data
 
 
 def save_queue_file(queue_path: Path, queue_state: Mapping[str, Any]) -> None:

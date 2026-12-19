@@ -16,6 +16,8 @@ from typing import Any
 from scripts.rsi.classifiers import case_severity_weight, infer_domain
 from scripts.rsi.client import DEFAULT_BLIND_DIR, DEFAULT_DEV_CASES_PATH, REPO_ROOT, redact_obj
 
+_WS_RE = re.compile(r"\s+")
+
 
 def load_rsi_gate_module():
     gate_path = REPO_ROOT / "server" / "acceptance" / "rsi_gate.py"
@@ -28,35 +30,94 @@ def load_rsi_gate_module():
 
 
 def verify_blind_holdout_integrity(blind_dir: Path = DEFAULT_BLIND_DIR) -> dict[str, Any]:
-    """Verify blind holdout SHA-256 manifest without reading or leaking any holdout case contents."""
+    """Verify blind holdout SHA-256 manifest strictly on raw bytes without reading/exposing case text."""
     cases_path = blind_dir / "cases.jsonl"
     manifest_path = blind_dir / "manifest.sha256"
-    if not cases_path.is_file() or not manifest_path.is_file():
+    try:
+        cases_exists = cases_path.is_file()
+        manifest_exists = manifest_path.is_file()
+    except OSError as exc:
         return {
             "verified": False,
-            "manifest_present": manifest_path.is_file(),
+            "status": "IO_ERROR",
+            "manifest_present": False,
+            "reason": f"blind_manifest_io_error:{type(exc).__name__}",
+            "expected_sha256": None,
+            "actual_sha256": None,
+        }
+
+    if not cases_exists and not manifest_exists:
+        return {
+            "verified": False,
+            "status": "MISSING_ON_RUNTIME",
+            "manifest_present": False,
             "reason": "blind_manifest_or_cases_missing",
             "expected_sha256": None,
             "actual_sha256": None,
         }
-    expected = ""
-    for line in manifest_path.read_text(encoding="utf-8").splitlines():
-        stripped = line.strip()
-        if not stripped or stripped.startswith("#"):
-            continue
-        parts = stripped.split()
-        if parts:
-            expected = parts[0].lower()
-            break
-    actual = hashlib.sha256(cases_path.read_bytes().replace(b"\r\n", b"\n")).hexdigest()
+    if not cases_exists or not manifest_exists:
+        return {
+            "verified": False,
+            "status": "HASH_MISMATCH",
+            "manifest_present": manifest_exists,
+            "reason": "blind_manifest_or_cases_missing",
+            "expected_sha256": None,
+            "actual_sha256": None,
+        }
+    try:
+        expected = ""
+        for line in manifest_path.read_text(encoding="utf-8-sig", errors="replace").splitlines():
+            stripped = line.strip()
+            if not stripped or stripped.startswith("#"):
+                continue
+            parts = stripped.split()
+            if parts:
+                expected = parts[0].lower()
+                break
+        actual = hashlib.sha256(cases_path.read_bytes().replace(b"\r\n", b"\n")).hexdigest()
+    except OSError as exc:
+        return {
+            "verified": False,
+            "status": "IO_ERROR",
+            "manifest_present": True,
+            "reason": f"blind_manifest_io_error:{type(exc).__name__}",
+            "expected_sha256": None,
+            "actual_sha256": None,
+        }
+
     verified = bool(expected) and (actual == expected)
     return {
         "verified": verified,
+        "status": "VERIFIED" if verified else "HASH_MISMATCH",
         "manifest_present": True,
         "reason": None if verified else "blind_manifest_sha256_mismatch",
         "expected_sha256": expected or None,
         "actual_sha256": actual,
     }
+
+
+def _extract_case_text(case: Mapping[str, Any]) -> str:
+    """Align text extraction with `server/acceptance/rsi_gate.py:_extract_case_text`."""
+    parts: list[str] = []
+    for k in ("prompt", "question", "user_query", "query", "summary", "expected", "secret_prompt"):
+        v = case.get(k)
+        if isinstance(v, str) and v.strip():
+            parts.append(v.strip())
+    inp = case.get("input")
+    if isinstance(inp, str) and inp.strip():
+        parts.append(inp.strip())
+    elif isinstance(inp, Mapping):
+        for v in inp.values():
+            if isinstance(v, str) and v.strip():
+                parts.append(v.strip())
+    return " ".join(parts)
+
+
+def _char_ngrams(text: str, n: int = 5) -> set[str]:
+    norm = _WS_RE.sub(" ", str(text or "").strip().lower())
+    if len(norm) < n:
+        return {norm} if len(norm) >= 3 else set()
+    return {norm[i : i + n] for i in range(len(norm) - n + 1)}
 
 
 def promote_bad_cases(
@@ -69,37 +130,42 @@ def promote_bad_cases(
 ) -> dict[str, Any]:
     """Defensively redact, blind-leakage-filter, and deduplicate Bad Cases into `dev/cases.jsonl`."""
     dev_cases_path.parent.mkdir(parents=True, exist_ok=True)
-    resolved_blind_dir = blind_dir if blind_dir is not None else (dev_cases_path.parent.parent / "blind")
+    if blind_dir is not None:
+        resolved_blind_dir = blind_dir
+    else:
+        sibling_blind = dev_cases_path.parent.parent / "blind"
+        resolved_blind_dir = sibling_blind if (sibling_blind / "cases.jsonl").is_file() else DEFAULT_BLIND_DIR
+
     blind_gram_sets: list[set[str]] = []
     blind_cases_file = resolved_blind_dir / "cases.jsonl"
     if blind_cases_file.is_file():
-        for bl in blind_cases_file.read_text(encoding="utf-8").splitlines():
+        for bl in blind_cases_file.read_text(encoding="utf-8-sig", errors="replace").splitlines():
             bt = bl.strip()
             if not bt:
                 continue
             try:
                 bc_obj = json.loads(bt)
-                b_txt = re.sub(
-                    r"\s+",
-                    " ",
-                    json.dumps(bc_obj.get("input") or bc_obj.get("prompt") or bc_obj.get("question") or bc_obj, ensure_ascii=False).lower(),
-                ).strip()
-                if len(b_txt) >= 5:
-                    blind_gram_sets.append({b_txt[i : i + 5] for i in range(len(b_txt) - 4)})
+                if not isinstance(bc_obj, Mapping):
+                    continue
+                b_txt = _extract_case_text(bc_obj) or json.dumps(bc_obj, ensure_ascii=False)
+                grams = _char_ngrams(b_txt, 5)
+                if grams:
+                    blind_gram_sets.append(grams)
             except Exception:
                 continue
 
     def _overlaps_blind(record_obj: Mapping[str, Any]) -> bool:
         if not blind_gram_sets:
             return False
-        cand_txt = re.sub(
-            r"\s+",
-            " ",
-            f"{record_obj.get('summary') or ''} {json.dumps(record_obj.get('input') or {}, ensure_ascii=False)}".lower(),
-        ).strip()
-        if len(cand_txt) < 10:
+        cand_txt = _extract_case_text(record_obj)
+        if not cand_txt:
+            cand_txt = f"{record_obj.get('summary') or ''} {json.dumps(record_obj.get('input') or {}, ensure_ascii=False)}"
+        norm = _WS_RE.sub(" ", cand_txt.strip().lower())
+        if len(norm) < 5:
             return False
-        c_grams = {cand_txt[i : i + 5] for i in range(len(cand_txt) - 4)}
+        c_grams = _char_ngrams(norm, 5)
+        if not c_grams:
+            return False
         for bg in blind_gram_sets:
             inter = len(c_grams & bg)
             if inter > 0 and (inter / min(len(c_grams), len(bg))) > max_blind_overlap:
@@ -108,12 +174,14 @@ def promote_bad_cases(
 
     existing_keys: set[str] = set()
     if dev_cases_path.is_file():
-        for line in dev_cases_path.read_text(encoding="utf-8").splitlines():
+        for line in dev_cases_path.read_text(encoding="utf-8-sig", errors="replace").splitlines():
             text = line.strip()
             if not text:
                 continue
             try:
-                existing_keys.add(str(json.loads(text).get("case_key") or ""))
+                obj = json.loads(text)
+                if isinstance(obj, dict):
+                    existing_keys.add(str(obj.get("case_key") or ""))
             except Exception:
                 continue
 
@@ -165,8 +233,10 @@ def promote_bad_cases(
     }
 
 
-def run_shell_check(cmd: str, *, cwd: Path, parse_test_count) -> dict[str, Any]:
-    proc = subprocess.run(cmd, shell=True, cwd=str(cwd), capture_output=True, text=True, encoding="utf-8", errors="replace")
+def run_shell_check(cmd: str, *, cwd: Path, parse_test_count, timeout: int = 300) -> dict[str, Any]:
+    proc = subprocess.run(
+        cmd, shell=True, cwd=str(cwd), capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout
+    )
     return {
         "executed": True,
         "cmd": cmd,
@@ -177,7 +247,7 @@ def run_shell_check(cmd: str, *, cwd: Path, parse_test_count) -> dict[str, Any]:
     }
 
 
-def detect_git_diff_files(diff_base: str, *, cwd: Path = REPO_ROOT) -> list[str]:
+def detect_git_diff_files(diff_base: str, *, cwd: Path = REPO_ROOT, timeout: int = 30) -> list[str]:
     proc = subprocess.run(
         ["git", "diff", "--name-only", diff_base],
         cwd=str(cwd),
@@ -185,17 +255,18 @@ def detect_git_diff_files(diff_base: str, *, cwd: Path = REPO_ROOT) -> list[str]
         text=True,
         encoding="utf-8",
         errors="replace",
+        timeout=timeout,
     )
     if proc.returncode != 0:
         return []
     return [ln.strip() for ln in proc.stdout.splitlines() if ln.strip()]
 
 
-def run_web_verification_checks(*, repo_root: Path = REPO_ROOT) -> dict[str, Any]:
+def run_web_verification_checks(*, repo_root: Path = REPO_ROOT, timeout: int = 300) -> dict[str, Any]:
     npm_bin = "npm.cmd" if os.name == "nt" else "npm"
     web_dir = repo_root / "web"
-    tc = subprocess.run([npm_bin, "run", "typecheck"], cwd=str(web_dir), capture_output=True, text=True, encoding="utf-8", errors="replace")
-    wt = subprocess.run([npm_bin, "test"], cwd=str(web_dir), capture_output=True, text=True, encoding="utf-8", errors="replace")
+    tc = subprocess.run([npm_bin, "run", "typecheck"], cwd=str(web_dir), capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout)
+    wt = subprocess.run([npm_bin, "test"], cwd=str(web_dir), capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout)
     return {
         "typecheck_executed": True,
         "typecheck_exit_code": int(tc.returncode),
@@ -220,7 +291,7 @@ def evaluate_track_a_bugfix_gate(
     """Track A deterministic gate: verified Red->Green + regression + web check -> CI auto-merge eligible."""
     gate_mod = load_rsi_gate_module()
     if evidence_file is not None:
-        ev = json.loads(evidence_file.read_text(encoding="utf-8"))
+        ev = json.loads(evidence_file.read_text(encoding="utf-8-sig", errors="replace"))
         repro_before = ev.get("repro_before") or {}
         repro_after = ev.get("repro_after") or {}
         regression = ev.get("regression") or {}
@@ -264,8 +335,8 @@ def evaluate_track_a_bugfix_gate(
     return result
 
 
-def run_track_b_ai_quality_gate(gate_args: Sequence[str], *, repo_root: Path = REPO_ROOT) -> int:
+def run_track_b_ai_quality_gate(gate_args: Sequence[str], *, repo_root: Path = REPO_ROOT, timeout: int = 900) -> int:
     """Track B anti-fake AI quality gate: delegates to real-LLM Dev + SHA-256 Blind Holdout + Pareto gate."""
     gate_script = repo_root / "server" / "acceptance" / "rsi_gate.py"
-    proc = subprocess.run([sys.executable, str(gate_script), *gate_args])
+    proc = subprocess.run([sys.executable, str(gate_script), *gate_args], timeout=timeout)
     return int(proc.returncode)

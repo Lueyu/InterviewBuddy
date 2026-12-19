@@ -84,7 +84,6 @@ def test_rsi_package_zero_circular_imports_and_clean_layer_dag() -> None:
 
     assert not layer_violations, "4-layer DAG violations in scripts/rsi:\n" + "\n".join(layer_violations)
 
-    # DFS cycle detection across full internal dependency graph
     visiting: set[str] = set()
     visited: set[str] = set()
     cycles: list[list[str]] = []
@@ -121,6 +120,8 @@ def test_rsi_cli_loads_cleanly_via_spec_from_file_location() -> None:
         "TriageEngine",
         "SignalEnvelope",
         "ingest_pull_bundle",
+        "is_ai_quality_bad_case",
+        "resolve_workspace",
         "triage_all",
         "triage_pull_bundle",
         "triage_error_clusters",
@@ -135,21 +136,31 @@ def test_rsi_cli_loads_cleanly_via_spec_from_file_location() -> None:
         assert hasattr(mod, required_symbol), f"Missing backward-compatible export: {required_symbol}"
 
 
-def test_daily_workflow_and_windows_scheduler_script_contract() -> None:
+def test_adr_0023_workflow_and_windows_scheduler_script_hardening(tmp_path: Path) -> None:
+    assert (REPO_ROOT / "docs" / "adr" / "0023-sota-rsi-daily-flywheel.md").is_file()
+    assert not (REPO_ROOT / "docs" / "adr" / "0014-sota-rsi-daily-flywheel.md").exists()
+    adr_readme = (REPO_ROOT / "docs" / "adr" / "README.md").read_text(encoding="utf-8")
+    assert "0023-sota-rsi-daily-flywheel.md" in adr_readme
+
     workflow_path = REPO_ROOT / ".github" / "workflows" / "daily-rsi-flywheel.yml"
     assert workflow_path.is_file()
     wf_text = workflow_path.read_text(encoding="utf-8")
     assert 'cron: "0 19 * * *"' in wf_text
     assert "workflow_dispatch:" in wf_text
-    assert "scripts/rsi/rsi_cli.py autopilot" in wf_text
-    assert "RSI_OWNER_TOKEN" in wf_text
-    assert "RSI_BASE_URL" in wf_text
-    assert "interviewbuddy-rsi-daily-triage" in wf_text
+    assert "inputs.fail_on_watchdog_breach == false && 'false' || 'true'" in wf_text
+    assert "^[1-9][0-9]?$" in wf_text
+    assert "CRASH_ERROR" in wf_text
+    assert "github.paginate" in wf_text
+    assert "!iss.pull_request" in wf_text
+    assert "maxBodyLen = 60000" in wf_text
+    assert 'exit "$RSI_EXIT_CODE"' in wf_text
+    assert "exit ${{ steps.autopilot.outputs.exit_code }}" not in wf_text
 
     ps_script = REPO_ROOT / "deploy" / "ops" / "register-daily-rsi-task.ps1"
     assert ps_script.is_file()
     shell = shutil.which("powershell") or shutil.which("pwsh")
     if shell and os.name == "nt":
+        # Normal repo DryRun
         proc = subprocess.run(
             [shell, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(ps_script), "-DryRun"],
             cwd=str(REPO_ROOT),
@@ -160,3 +171,31 @@ def test_daily_workflow_and_windows_scheduler_script_contract() -> None:
         assert proc.returncode == 0, proc.stderr
         assert "DRY_RUN=REGISTER" in proc.stdout
         assert "InterviewBuddy-Daily-RSI-Flywheel" in proc.stdout
+
+        # Spaced + apostrophe repo path DryRun
+        weird_repo = tmp_path / "O'Brien Space Dir"
+        (weird_repo / "scripts" / "rsi").mkdir(parents=True)
+        (weird_repo / "scripts" / "rsi" / "rsi_cli.py").write_text("# stub\n", encoding="utf-8")
+        proc_space = subprocess.run(
+            [
+                shell, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(ps_script),
+                "-RepoDir", str(weird_repo), "-PythonExe", "python.exe", "-StartTime", "04:15", "-Days", "14", "-DryRun",
+            ],
+            cwd=str(REPO_ROOT),
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        assert proc_space.returncode == 0, proc_space.stderr
+        assert "O'Brien Space Dir" in proc_space.stdout
+        assert "DAYS=14" in proc_space.stdout
+
+        # Invalid StartTime rejected by ValidatePattern
+        proc_bad = subprocess.run(
+            [shell, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(ps_script), "-StartTime", "99:99", "-DryRun"],
+            cwd=str(REPO_ROOT),
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        assert proc_bad.returncode != 0

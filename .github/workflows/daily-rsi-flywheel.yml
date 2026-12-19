@@ -1,4 +1,4 @@
-# Daily SOTA 4-Layer RSI Self-Improvement Flywheel (ADR-0014).
+# Daily SOTA 4-Layer RSI Self-Improvement Flywheel (ADR-0023).
 #
 # Runs daily at 19:00 UTC (03:00 Asia/Shanghai) and via workflow_dispatch:
 #   Layer 1 (Signals) -> Layer 2 (Unified Triage & Cooldown) -> Layer 3 (Blind Firewall & Budget)
@@ -22,7 +22,7 @@ on:
           - "daily-digest"
           - "dry-run"
       days:
-        description: "Telemetry lookback window in days"
+        description: "Telemetry lookback window in days (1-90)"
         type: string
         default: "7"
       fail_on_watchdog_breach:
@@ -63,38 +63,64 @@ jobs:
           RSI_INSECURE_IP: ${{ secrets.RSI_INSECURE_IP }}
           INPUT_MODE: ${{ inputs.mode || 'daily-digest' }}
           INPUT_DAYS: ${{ inputs.days || '7' }}
-          INPUT_FAIL_BREACH: ${{ inputs.fail_on_watchdog_breach || 'true' }}
+          INPUT_FAIL_BREACH: ${{ inputs.fail_on_watchdog_breach == false && 'false' || 'true' }}
         run: |
-          set +e
-          EXTRA_FLAGS=""
+          set -euo pipefail
+          if ! [[ "$INPUT_DAYS" =~ ^[1-9][0-9]?$ ]]; then
+            echo "Invalid days input '$INPUT_DAYS' (expected integer 1-90)" >&2
+            echo "status=CRASH_ERROR" >> "$GITHUB_OUTPUT"
+            echo "actionable_count=0" >> "$GITHUB_OUTPUT"
+            echo "exit_code=2" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          DAYS_CLAMPED="$INPUT_DAYS"
+          if [ "$DAYS_CLAMPED" -gt 90 ]; then
+            DAYS_CLAMPED=90
+          fi
+
+          ARGS=(--mode "$INPUT_MODE" --days "$DAYS_CLAMPED" --github-summary "$GITHUB_STEP_SUMMARY")
           if [ "$INPUT_MODE" = "dry-run" ]; then
-            EXTRA_FLAGS="$EXTRA_FLAGS --dry-run"
+            ARGS+=(--dry-run)
           fi
           if [ "$INPUT_FAIL_BREACH" = "true" ]; then
-            EXTRA_FLAGS="$EXTRA_FLAGS --fail-on-watchdog-breach"
+            ARGS+=(--fail-on-watchdog-breach)
           fi
-          python scripts/rsi/rsi_cli.py autopilot \
-            --mode "$INPUT_MODE" \
-            --days "$INPUT_DAYS" \
-            --github-summary "$GITHUB_STEP_SUMMARY" \
-            $EXTRA_FLAGS > autopilot_output.json
+
+          set +e
+          python scripts/rsi/rsi_cli.py autopilot "${ARGS[@]}" > autopilot_output.json
           RC=$?
           set -e
 
-          python - <<'PY'
-          import json, os, pathlib
-          data = json.loads(pathlib.Path("autopilot_output.json").read_text(encoding="utf-8"))
+          python - "$RC" <<'PY'
+          import json, os, pathlib, sys
+          rc = sys.argv[1]
+          def clean(val):
+              return str(val or "").replace("\r", " ").replace("\n", " ").strip()
+          data = {}
+          parse_ok = False
+          p = pathlib.Path("autopilot_output.json")
+          if p.is_file():
+              try:
+                  loaded = json.loads(p.read_text(encoding="utf-8", errors="replace"))
+                  if isinstance(loaded, dict):
+                      data = loaded
+                      parse_ok = True
+              except Exception:
+                  parse_ok = False
+          status = clean(data.get("status") or ("CRASH_ERROR" if not parse_ok else "UNKNOWN"))
+          if not parse_ok and rc == "0":
+              rc = "1"
           out = pathlib.Path(os.environ["GITHUB_OUTPUT"])
           with out.open("a", encoding="utf-8") as fh:
-              fh.write(f"status={data.get('status', 'UNKNOWN')}\n")
-              fh.write(f"date_utc8={data.get('date_utc8', '')}\n")
+              fh.write(f"status={status}\n")
+              fh.write(f"date_utc8={clean(data.get('date_utc8', ''))}\n")
               fh.write(f"actionable_count={int(data.get('actionable_count') or 0)}\n")
               fh.write(f"track_a_count={int(data.get('track_a_count') or 0)}\n")
               fh.write(f"track_b_count={int(data.get('track_b_count') or 0)}\n")
-              fh.write(f"digest_md={data.get('digest_markdown_path', '')}\n")
-              fh.write(f"digest_json={data.get('digest_json_path', '')}\n")
+              fh.write(f"digest_md={clean(data.get('digest_markdown_path', ''))}\n")
+              fh.write(f"digest_json={clean(data.get('digest_json_path', ''))}\n")
+              fh.write(f"exit_code={clean(rc)}\n")
           PY
-          echo "exit_code=$RC" >> "$GITHUB_OUTPUT"
 
       - name: Upload Daily RSI Diagnostic Digest
         if: always()
@@ -108,8 +134,11 @@ jobs:
       - name: Sync Deduplicated Daily Triage Issue
         if: >-
           always() &&
+          steps.autopilot.outputs.status != '' &&
+          steps.autopilot.outputs.status != 'CRASH_ERROR' &&
           steps.autopilot.outputs.status != 'SKIPPED_UNCONFIGURED' &&
           steps.autopilot.outputs.status != 'PULL_ERROR' &&
+          steps.autopilot.outputs.status != 'INPUT_ERROR' &&
           (steps.autopilot.outputs.actionable_count != '0' || steps.autopilot.outputs.status == 'WATCHDOG_BREACHED') &&
           (inputs.mode != 'dry-run')
         uses: actions/github-script@v7
@@ -123,16 +152,23 @@ jobs:
           script: |
             const fs = require("fs");
             const marker = "<!-- interviewbuddy-rsi-daily-triage -->";
+            const maxBodyLen = 60000;
             const mdPath = process.env.DIGEST_MD_PATH;
             if (!mdPath || !fs.existsSync(mdPath)) {
               core.info("No markdown digest found; skipping issue sync.");
               return;
             }
             const digest = fs.readFileSync(mdPath, "utf8");
-            const dateStr = process.env.RSI_DATE || "today";
-            const status = process.env.RSI_STATUS || "ACTIONABLE_CANDIDATES_FOUND";
+            const dateStr = (process.env.RSI_DATE || "today").replace(/[\r\n]+/g, " ");
+            const status = (process.env.RSI_STATUS || "ACTIONABLE_CANDIDATES_FOUND").replace(/[\r\n]+/g, " ");
             const title = `[RSI Daily] ${dateStr} · Track A=${process.env.TRACK_A_COUNT || 0} / Track B=${process.env.TRACK_B_COUNT || 0} (${status})`;
-            const body = `${marker}\n${digest}\n---\n_Workflow run: ${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}_\n`;
+            const footer = `\n---\n_Workflow run: ${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}_\n`;
+            let body = `${marker}\n${digest}${footer}`;
+            if (body.length > maxBodyLen) {
+              const notice = "\n\n> _[Digest truncated at 60,000 chars — download the workflow artifact for full JSON/Markdown.]_\n";
+              const budget = maxBodyLen - marker.length - notice.length - footer.length - 4;
+              body = `${marker}\n${digest.slice(0, Math.max(0, budget))}${notice}${footer}`;
+            }
 
             try {
               await github.rest.issues.createLabel({
@@ -146,21 +182,25 @@ jobs:
               if (err.status !== 422) core.info(`Label check note: ${err.message}`);
             }
 
-            const existing = await github.rest.issues.listForRepo({
+            const openIssues = await github.paginate(github.rest.issues.listForRepo, {
               owner: context.repo.owner,
               repo: context.repo.repo,
               state: "open",
-              labels: "rsi-daily-triage",
-              per_page: 20,
+              per_page: 100,
             });
-            const match = existing.data.find((iss) => (iss.body || "").includes(marker));
+            const match = openIssues.find(
+              (iss) => !iss.pull_request && typeof iss.body === "string" && iss.body.includes(marker)
+            );
             if (match) {
+              const existingLabels = (match.labels || []).map((l) => (typeof l === "string" ? l : l.name)).filter(Boolean);
+              const mergedLabels = Array.from(new Set([...existingLabels, "rsi-daily-triage"]));
               await github.rest.issues.update({
                 owner: context.repo.owner,
                 repo: context.repo.repo,
                 issue_number: match.number,
                 title,
                 body,
+                labels: mergedLabels,
               });
               core.info(`Updated deduplicated RSI triage issue #${match.number}`);
             } else {
@@ -176,6 +216,12 @@ jobs:
 
       - name: Enforce Watchdog Breach / Pull Exit Code
         if: steps.autopilot.outputs.exit_code != '0'
+        env:
+          RSI_STATUS: ${{ steps.autopilot.outputs.status }}
+          RSI_EXIT_CODE: ${{ steps.autopilot.outputs.exit_code }}
         run: |
-          echo "Daily RSI Autopilot exited with status=${{ steps.autopilot.outputs.status }} (code=${{ steps.autopilot.outputs.exit_code }})"
-          exit ${{ steps.autopilot.outputs.exit_code }}
+          echo "Daily RSI Autopilot exited with status=${RSI_STATUS} (code=${RSI_EXIT_CODE})"
+          if [[ "$RSI_EXIT_CODE" =~ ^[0-9]+$ ]]; then
+            exit "$RSI_EXIT_CODE"
+          fi
+          exit 1

@@ -17,7 +17,7 @@
 
 > 「记录既有决策」不等于「宣称没有缺口」——每篇 ADR 均须如实列出负面代价、已知短板与复核触发条件。
 
-## ADR 索引（`0001`–`0022`）
+## ADR 索引（`0001`–`0023`）
 
 | 编号与标题 | 状态 | 关联范围 | 一句话摘要 |
 |---|---|---|---|
@@ -43,6 +43,7 @@
 | [0020 AI 工程主线与冻结范围](0020-ai-engineering-product-boundary.md) | `ACCEPTED` | 产品入口、插件与后台 | AI 工程开放新建，保留历史材料。MCP 只读，自动记忆整理关闭。 |
 | [0021 口述练习的会话与题序](0021-voice-practice-turns.md) | `ACCEPTED` | Chat 与 Exam | 服务端保存题序和回答回执，练习不产生正式成绩。 |
 | [0022 复盘与分身生成边界](0022-accepted-grounded-debrief-generation.md) | `ACCEPTED` | 复盘、引用与审批 | 模型输出需要原始材料支撑。缺少可用结果时保留原答，明确提示未完成。 |
+| [0023: 四层每日自动化 RSI 自进化飞轮](0023-sota-rsi-daily-flywheel.md) | `ACCEPTED` | `scripts/rsi` / RSI Lab / Daily Workflow | 将单体脚本拆为严格无环四层包与双轨门禁（Track A 确定性修复 vs Track B 真模型盲测），通过每日定时 Autopilot 与后端 `flywheel_stages` 形成闭环，保留 ADR-0005 Tier 3 熔断。 |
 
 ## 附：第 1 波专项实施细则归档
 
