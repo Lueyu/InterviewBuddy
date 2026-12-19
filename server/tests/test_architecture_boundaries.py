@@ -366,6 +366,7 @@ def test_harness_context_and_memory_post_turn_have_no_orm_imports() -> None:
         *context_targets,
         APP_ROOT / "ai" / "memory" / "ports.py",
         APP_ROOT / "ai" / "memory" / "post_turn.py",
+        APP_ROOT / "ai" / "memory" / "recall_gate.py",
         APP_ROOT / "ai" / "harness" / "contracts" / "ports.py",
         APP_ROOT / "ai" / "harness" / "loop" / "termination.py",
         APP_ROOT / "ai" / "harness" / "loop" / "turn_runner.py",
@@ -378,7 +379,11 @@ def test_harness_context_and_memory_post_turn_have_no_orm_imports() -> None:
     violations = _collect_forbidden_imports(targets, ("app.models", "app.db"))
     assert not violations, "Wave 1/2 zero-ORM boundary violations:\n" + "\n".join(violations)
     sqlalchemy_violations = _collect_forbidden_imports(
-        [*context_targets, APP_ROOT / "ai" / "harness" / "contracts" / "ports.py"],
+        [
+            *context_targets,
+            APP_ROOT / "ai" / "harness" / "contracts" / "ports.py",
+            APP_ROOT / "ai" / "memory" / "recall_gate.py",
+        ],
         ("sqlalchemy",),
     )
     assert not sqlalchemy_violations, "ai/harness/context & contracts/ports SQLAlchemy violations:\n" + "\n".join(

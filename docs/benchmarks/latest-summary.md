@@ -4,9 +4,9 @@
 > Optional live commands below can incur charges or modify test resources. Start each from the repository root
 > in an isolated environment. New runs use current code and providers and can differ from historical results.
 
-- **Generated At (UTC):** `2026-12-19T05:55:49.371252+00:00`
-- **Git Revision:** `968d3e06`
-- **Python:** `3.12.10` (`4.074s` deterministic suite runtime)
+- **Generated At (UTC):** `2026-12-19T08:22:22.695066+00:00`
+- **Git Revision:** `16e191cc`
+- **Python:** `3.12.10` (`3.895s` deterministic suite runtime)
 
 ## Live Deterministic Verification (Current Worktree Code)
 
@@ -14,8 +14,8 @@
 |---|---|---|---|
 | **D9 Anti-Hallucination Quotes & Citations** | PASS | `10/10` fabricated rejected (`100.0%`); `5/5` valid accepted | `app.ai.eval.rubric_contract`, `app.domains.study.notes` |
 | **Security Boundaries & Secret Redaction** | PASS | `20/20` probes passed; `unauthorized_success_count = 0` | `PolicyEngine`, `codekit`, `host_policy`, MCP scopes, `AuthoredStore`, `scrub_chat_secrets` |
-| **2C2G Cloud Dependency & Runtime Footprint** | PASS | Cloud reqs: `22` pkgs (`onnx_free=True` vs `5` excluded local extras); Light Harness RSS: `86.65 MiB` (Full suite RSS: `125.36 MiB`) | `server/requirements-cloud.txt`, `server/requirements-local-extras.txt`, `server/Dockerfile` |
-| **Schema Stability & Zero Cue-Gating** | PASS | `intra_session_schema_byte_constant = True`; `cue_gating_regex_count = 0`; Core tools: `11` (`3875` tokens) | `ToolsetComposer`, `PackRegistry`, `study/chat/capacity.py` |
+| **2C2G Cloud Dependency & Runtime Footprint** | PASS | Cloud reqs: `22` pkgs (`onnx_free=True` vs `5` excluded local extras); Light Harness RSS: `85.77 MiB` (Full suite RSS: `187.82 MiB`) | `server/requirements-cloud.txt`, `server/requirements-local-extras.txt`, `server/Dockerfile` |
+| **Schema Stability & Zero Cue-Gating** | PASS | `intra_session_schema_byte_constant = True`; `cue_gating_regex_count = 0`; Core tools: `11` (`1876` tokens) | `ToolsetComposer`, `PackRegistry`, `study/chat/capacity.py` |
 
 ## Pillar 1: Generality Progression (Real-LLM Isolated PG16 Runs)
 
@@ -32,7 +32,7 @@
 
 ## Pillar 2: Tool Surface, Prefix Cache & Subagent Context Reduction
 
-- **Schema Size & Stability (`generality-baseline` vs `generality-wave5`):** Median tool schema reduced from `4260` tokens (mutable, `byte_constant=False`) to `1668` tokens (Wave 2/3) and `1690` tokens (Wave 4/5 with packs, `byte_constant=True`). Live `ToolsetComposer` checks confirm `core_default=11` tools (`3875` tokens), `ai-engineering` w/ project+device=`13` tools (`5228` tokens), and `management-consulting` w/ project+device=`12` tools (`4377` tokens, `excludes_code_and_exec=True`).
+- **Schema Size & Stability (`generality-baseline` vs `generality-wave5`):** Median tool schema reduced from `4260` tokens (mutable, `byte_constant=False`) to `1668` tokens (Wave 2/3) and `1690` tokens (Wave 4/5 with packs, `byte_constant=True`). Live `ToolsetComposer` checks confirm `core_default=11` tools (`1876` tokens), `ai-engineering` w/ project+device=`13` tools (`2531` tokens), and `management-consulting` w/ project+device=`12` tools (`2135` tokens, `excludes_code_and_exec=True`).
 - **Live Prefix Cache Paired A/B (Baseline `c10-prefix-cache-baseline-20261210.json` vs Wave 2 `c10-prefix-cache-wave2-20261210.json`, 6 turns/variant):**
   - `qwen4-max`: Wave 2 stable warm cache hit rate `94.93%` (Baseline `95.45%`) vs volatile `0.00%`; Wave 2 warm input cost reduction `56.96%` (`19456/20496` cached/prompt tokens).
   - `deepseek-v4-flash`: Wave 2 stable warm cache hit rate `63.48%` (Baseline `79.44%`) vs volatile `0.00%`; Wave 2 warm input cost reduction `57.14%` (`14336/22582` cached/prompt tokens).
@@ -55,7 +55,7 @@
 
 - **Dependency Split (`server/requirements-cloud.txt` vs `server/requirements-local-extras.txt`):** Cloud baseline lists `22` packages with `0` native ONNX/OCR/TTS packages (excluded `5` local extras: `fastembed, rapidocr-onnxruntime, pypdfium2, sherpa-onnx, lameenc`).
 - **Dockerfile Static Verification:** Base image `python:3.12-slim`, `installs_cloud_requirements=True`, `excludes_local_extras=True`, apt packages `['curl']`.
-- **Live Process RSS:** Before app imports `22.62 MiB` -> After light `platform.runtime` + `ai.harness` imports `86.65 MiB` -> After full benchmark suite imports `125.36 MiB` (`onnx_modules_loaded_by_light_harness=[]`).
+- **Live Process RSS:** Before app imports `26.16 MiB` -> After light `platform.runtime` + `ai.harness` imports `85.77 MiB` -> After full benchmark suite imports `187.82 MiB` (`onnx_modules_loaded_by_light_harness=[]`).
 - **W4 Real 2C2G Container & DR Probes (`docs/benchmarks/w4-risk-probes-20261214.json`):** Image `217.63 MB`, cold start to `/readyz` `13156.23 ms`, idle RSS `144.5MiB / 2GiB`, 16-way load p95 `429.6 ms` / post-load RSS `148.8MiB / 2GiB` (`0` errors, OOM=`False`); PG16 `pg_dump -> pg_restore -> validate_recovery` RTO `8585.26 ms`.
 - **Docker Image Measurement Caveat:** `docker_daemon_available=False`, `docker_image_measured=False` (`docker_image_mb=None`). Docker daemon is not running in this environment; Dockerfile & requirements-cloud.txt verified statically without fabricating an image size.
 
@@ -81,6 +81,7 @@
 - **RAG v3 End-to-End Generation (`docs/benchmarks/rag-v3-e2e-generation-eval-20261215.json`, `Qwen/Qwen3-Embedding-4B` + `Qwen/Qwen3-Reranker-4B`, `n=30`):** Faithfulness `69/69` (`1.0`), citation accuracy `67/68` (`0.9853`), OOD abstention `10/10`, end-to-end perfect `29/30`.
 - **Slice 2 Long-Term Memory Blind Test (`docs/benchmarks/slice2-memory-blind-20261219.json`, cutoff=`0.14`, `60Q + 8 NLI`):** R@1 `0.6771 -> 0.8021`, MRR `0.8576 -> 0.934`, OOD F1 `1.0`, NLI exact `1.0`, Economy QA `1.0`, Flagship QA `1.0`.
 - **Slice 2 Public Benchmarks (`docs/benchmarks/slice2-memory-public-20261219.json`, `80 LoCoMo + 100 LongMemEval-S`):** LoCoMo Hit@5 `0.5938 -> 0.7812`, Economy QA `0.5375 -> 0.675`, Flagship QA `0.6 -> 0.725`; LongMemEval-S Economy QA `0.61 -> 0.62`, Flagship OOD `0.9167 -> 1.0` (honest multi-session trade-off: Flagship overall QA `0.79 -> 0.71` under tighter recall cutoff).
+- **Slice 2C Multi-Hop Reversal (`docs/benchmarks/slice2c-multihop-eval-20261219.json`, `RRF@32` + two-stage gate `0.16/0.10` + `max_per_session=2` + confidence-gated SCMR `top1<0.20`, zero Neo4j):** Locked 240-item held-out eval lifted LongMemEval-S AllEv@5 to `0.9621` (`multi-session` `0.9792`), Economy QA `0.62`, **Flagship QA `0.81`** with `1.0` OOD abstention at `¥1.7938/1k` (trigger rate `15.0%`); BLIND_TEST R@5 `1.0`, OOD F1 `1.0`, Flagship QA `1.0` (`0%` answerable trigger tax); LoCoMo `multi_hop` Hit@5 `0.75`, Flagship QA `0.725`.
 - **Edge Cross-Language Evidence A5 (`docs/benchmarks/edge-crosslang-a5-20261219.json`, 28 tasks across Python/TS/Go/Rust):** Skeleton fix lifted symbols Python `20->45`, TS `114->176`, Go `40->139`, Rust `36->73`; Economy (`deepseek-v4-flash` -> `qwen4-max`) `26/28` strict (`100.0%` answerable, `100.0%` honest refusal, `100.0%` disk-verified, degraded `0`); Flagship (`qwen4-max` -> `deepseek-v4-pro`) `28/28` strict (`100.0%` disk-verified, degraded `0`).
 - **RSI Watchdog & Tool Reliability (`docs/benchmarks/rsi-watchdog-validation-20261219.json`):** `5/5` isolated-PG closed-loop scenarios passed (`all_passed=True`, covering actionable tool error auto-rollback, expected-guard exclusion, same-family advisory downgrade, heterogeneous judge rollback, and CLI `--once` `/healthz` Tier-2 `-DryRun` rollback).
 
@@ -108,5 +109,6 @@
 | `docs/benchmarks/rag-v3-e2e-generation-eval-20261215.json` | `2026-12-15T11:52:14.536945+00:00` | `Qwen/Qwen3-Embedding-4B + Qwen/Qwen3-Reranker-4B` | `30 queries (20 ans + 10 OOD)` | `cd server && python -m acceptance.rag_e2e_generation_eval --output ../.agent-runs/benchmarks/rag-v3-e2e-generation-eval-20261215.json` |
 | `docs/benchmarks/slice2-memory-blind-20261219.json` | `2026-12-19T03:38:44.175282+00:00` | `Qwen3-Embedding-4B + Qwen3-Reranker-4B + deepseek-v4-flash / qwen4-max` | `60 blind QA + 8 NLI cases (heterogeneous dual-tier judge)` | `cd server && python -m acceptance.slice2_memory_ablation_bench --mode blind --output ../.agent-runs/benchmarks/slice2-memory-blind-20261219.json` |
 | `docs/benchmarks/slice2-memory-public-20261219.json` | `2026-12-19T03:38:58.231183+00:00` | `Qwen3-Embedding-4B + Qwen3-Reranker-4B + deepseek-v4-flash / qwen4-max` | `180 public cases (80 LoCoMo + 100 LongMemEval-S)` | `cd server && python -m acceptance.slice2_memory_ablation_bench --mode public --output ../.agent-runs/benchmarks/slice2-memory-public-20261219.json` |
+| `docs/benchmarks/slice2c-multihop-eval-20261219.json` | `2026-12-19T08:10:39.525589+00:00` | `Qwen3-Embedding-4B + Qwen3-Reranker-4B + deepseek-v4-flash / qwen4-max (SCMR gated)` | `240 locked held-out cases (60 BLIND + 100 LongMemEval-S + 80 LoCoMo)` | `cd server && python -m acceptance.slice2c_multihop_eval --output ../.agent-runs/benchmarks/slice2c-multihop-eval-20261219.json` |
 | `docs/benchmarks/edge-crosslang-a5-20261219.json` | `2026-12-19T05:12:34.518102+00:00` | `deepseek-v4-flash / qwen4-max (heterogeneous judge)` | `28 cross-language tasks (Python/TS/Go/Rust: 24 grounded + 4 traps)` | `cd server && python -m acceptance.edge_crosslang_a5_bench --tiers economy,flagship --resume --output ../.agent-runs/benchmarks/edge-crosslang-a5-20261219.json` |
 | `docs/benchmarks/rsi-watchdog-validation-20261219.json` | `2026-12-19T05:52:37.570820+00:00` | `isolated PostgreSQL + watchdog CLI --once + rollback-release.ps1 -DryRun` | `5/5 closed-loop guardrail & auto-rollback scenarios` | `cd server && python -m acceptance.rsi_watchdog_live_validation --output ../.agent-runs/benchmarks/rsi-watchdog-validation-20261219.json` |

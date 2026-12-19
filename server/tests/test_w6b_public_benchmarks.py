@@ -223,6 +223,7 @@ def test_verified_receipts_match_checked_in_json_verbatim() -> None:
     assert "rag-v3-e2e-generation-eval-20261215.json" in markdown
     assert "slice2-memory-blind-20261219.json" in markdown
     assert "slice2-memory-public-20261219.json" in markdown
+    assert "slice2c-multihop-eval-20261219.json" in markdown
     assert "edge-crosslang-a5-20261219.json" in markdown
     assert "rsi-watchdog-validation-20261219.json" in markdown
     _assert_no_secret_leaks(json.dumps(report, ensure_ascii=False))

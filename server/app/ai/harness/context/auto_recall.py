@@ -9,11 +9,18 @@ from typing import Any
 
 from app.ai.harness.context.token_counter import DEFAULT_TOKEN_COUNTER
 from app.ai.harness.contracts.ports import AutoRecallStorePort
+from app.ai.memory.recall_gate import (
+    MEMORY_MAX_PER_SESSION,
+    MEMORY_RECALL_MIN_SCORE,
+    MEMORY_RECALL_SECONDARY_MIN_SCORE,
+    memory_session_group_key,
+)
 
 _LATIN_RE = re.compile(r"[A-Za-z][A-Za-z0-9_.-]{1,32}")
 _CJK_RE = re.compile(r"[\u4e00-\u9fff]{2,8}")
 _TIER_CORE = "core"
-_SEMANTIC_RECALL_CUTOFF = 0.14
+_SEMANTIC_RECALL_CUTOFF = MEMORY_RECALL_MIN_SCORE
+_SEMANTIC_SECONDARY_CUTOFF = MEMORY_RECALL_SECONDARY_MIN_SCORE
 
 
 def _as_utc(value: datetime) -> datetime:
@@ -150,6 +157,15 @@ async def build_turn_auto_recall(
     since_utc = _as_utc(session_created_at) if session_created_at is not None else None
     active_mems = await store.load_active_memories(workspace_id, query=query, limit=80)
 
+    sem_values: list[float] = []
+    for mem in active_mems:
+        if str(mem.get("mtype") or "") in ("Identity", "StandingRule"):
+            continue
+        raw_s = mem.get("semantic_score")
+        if isinstance(raw_s, (int, float)) and not isinstance(raw_s, bool) and math.isfinite(raw_s):
+            sem_values.append(float(raw_s))
+    top_sem_passed = bool(sem_values) and max(sem_values) >= _SEMANTIC_RECALL_CUTOFF
+
     scored: list[tuple[bool, float, dict[str, Any]]] = []
     mid_session_updates: list[dict[str, Any]] = []
     for mem in active_mems:
@@ -183,7 +199,8 @@ async def build_turn_auto_recall(
         )
         if sem is not None:
             combined = max(sem, lex * 1.6 + imp * 0.25) + bonus
-            matched = (lex > 0.0) or (sem >= _SEMANTIC_RECALL_CUTOFF)
+            eff_sem_cut = _SEMANTIC_SECONDARY_CUTOFF if top_sem_passed else _SEMANTIC_RECALL_CUTOFF
+            matched = (lex > 0.0) or (sem >= eff_sem_cut)
         else:
             combined = lex * 2.0 + imp * 0.4 + bonus
             matched = (lex > 0.0) and (combined > _SEMANTIC_RECALL_CUTOFF)
@@ -191,11 +208,24 @@ async def build_turn_auto_recall(
 
     scored.sort(key=lambda pair: (pair[1], int(pair[2].get("id") or 0)), reverse=True)
     top_n = max(1, min(int(limit_memories), 5))
-    selected_mems = (
-        [m for matched, _, m in scored if matched][:top_n]
-        if tokens
-        else [m for _, _, m in scored[: min(top_n, 3)]]
-    )
+    candidates = [m for matched, _, m in scored if matched] if tokens else [m for _, _, m in scored[: min(top_n, 3)]]
+    selected_mems: list[dict[str, Any]] = []
+    overflow_mems: list[dict[str, Any]] = []
+    sess_counts: dict[str, int] = {}
+    for m in candidates:
+        skey = memory_session_group_key(m)
+        if skey and sess_counts.get(skey, 0) >= MEMORY_MAX_PER_SESSION:
+            overflow_mems.append(m)
+            continue
+        selected_mems.append(m)
+        if skey:
+            sess_counts[skey] = sess_counts.get(skey, 0) + 1
+        if len(selected_mems) >= top_n:
+            break
+    for m in overflow_mems:
+        if len(selected_mems) >= top_n:
+            break
+        selected_mems.append(m)
 
     memories_out = [
         {

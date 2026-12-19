@@ -13,19 +13,23 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.ai.harness.context.token_counter import DEFAULT_TOKEN_COUNTER
 from app.ai.memory.long_term import conflict as _conflict_mod
 from app.ai.memory.long_term.conflict import _default_rank_memories
+from app.ai.memory.long_term.multihop import rank_memories_with_multihop
 from app.ai.memory.long_term.taxonomy import (
     BANK_REVIEW_FEEDBACK_TYPE,
     CHAT_MEMORY_TYPES,
     CORE_DEFAULT_TYPES,
     CORE_MEMORY_TOKEN_BUDGET,
     MAX_MANUAL_MEMORY_CHARS,
+    MEMORY_MAX_PER_SESSION,
     MEMORY_RECALL_MIN_SCORE,
+    MEMORY_RECALL_SECONDARY_MIN_SCORE,
     PROJECT_TYPES,
     detect_legacy_noise_memory,
     eligible,
     load_review_feedback,
     memory_provenance,
 )
+from app.ai.memory.recall_gate import select_recalled_memories
 from app.models import MemoryItem, Skill
 from app.platform.runtime.excerpts import excerpt
 
@@ -201,6 +205,30 @@ async def load_eligible_active_memories(
     return filtered
 
 
+async def _maybe_append_review_feedback(
+    session: AsyncSession, workspace_id: int, skill_ids: Sequence[int], query: str,
+    excerpts: list[dict[str, Any]], used_tokens: int, budget: int,
+    *, provider: str | None = None, model: str | None = None,
+) -> None:
+    if not skill_ids or used_tokens >= budget or not re.search(
+        r"(?:出题|草稿题|审题|题库生成|审核反馈|draft\s+question|question\s+generation)", query or "", re.I
+    ):
+        return
+    skill_keys = list((await session.scalars(select(Skill.key).where(Skill.id.in_(list(skill_ids))))).all())
+    if not skill_keys:
+        return
+    cases = await load_review_feedback(session, workspace_id, skill_keys, query=query)
+    if not cases:
+        return
+    item = excerpt(
+        "user_memory", 0, f"题库审核历史偏好 ({BANK_REVIEW_FEEDBACK_TYPE})",
+        {"cases": cases[:3], "boundary_note": "仅用于出题风格参考"}, "user_statement",
+    )
+    cost = DEFAULT_TOKEN_COUNTER.count_text(json.dumps(item, ensure_ascii=False), provider=provider, model=model).tokens
+    if used_tokens + cost <= budget:
+        excerpts.append(item)
+
+
 async def build_memory_context(
     session: AsyncSession,
     workspace_id: int,
@@ -247,31 +275,9 @@ async def build_memory_context(
         used_tokens += cost
         excerpts.append(item)
 
-    # Include scoped bank review feedback only when user explicitly asks about question drafting / bank review
-    if skill_ids and used_tokens < token_budget and re.search(
-        r"(?:出题|草稿题|审题|题库生成|审核反馈|draft\s+question|question\s+generation)",
-        query or "",
-        re.I,
-    ):
-        skill_keys = list(
-            (await session.scalars(select(Skill.key).where(Skill.id.in_(list(skill_ids))))).all()
-        )
-        if skill_keys:
-            cases = await load_review_feedback(session, workspace_id, skill_keys, query=query)
-            if cases:
-                item = excerpt(
-                    "user_memory",
-                    0,
-                    f"题库审核历史偏好 ({BANK_REVIEW_FEEDBACK_TYPE})",
-                    {"cases": cases[:3], "boundary_note": "仅用于出题风格参考"},
-                    "user_statement",
-                )
-                cost = DEFAULT_TOKEN_COUNTER.count_text(
-                    json.dumps(item, ensure_ascii=False), provider=provider, model=model
-                ).tokens
-                if used_tokens + cost <= token_budget:
-                    excerpts.append(item)
-
+    await _maybe_append_review_feedback(
+        session, workspace_id, skill_ids, query, excerpts, used_tokens, token_budget, provider=provider, model=model
+    )
     return excerpts
 
 
@@ -314,6 +320,9 @@ async def build_layered_memory_context(
     model: str | None = None,
     include_project_memories: bool | None = None,
     ambiguous_project_names: Sequence[str] = (),
+    enable_multihop_decompose: bool = False,
+    billing_scope: Any = None,
+    is_owner: bool | None = None,
 ) -> dict[str, Any]:
     """Build 3-Tier memory context:
     - `core_memories`: always-on Global Core items (<= 500 tokens) injected into `system` prompt `<session_memory>`.
@@ -394,14 +403,32 @@ async def build_layered_memory_context(
 
     # Layer 2 & 3: Long-Term Semantic + Active Short-Term Working (excluding items already pinned in Core)
     recall_candidates = [r for r in rows if r.id not in core_id_set]
-    ranked = await asyncio.to_thread(_default_rank_memories, recall_candidates, query) if recall_candidates else []
+    multihop_meta: dict[str, Any] = {"triggered": False, "sub_queries": [], "promoted_count": 0}
+    if recall_candidates:
+        if enable_multihop_decompose and (query or "").strip() and _conflict_mod._CUSTOM_MEMORY_RANKER is None:
+            async def _fetch_sub(sq: str) -> list[MemoryItem]:
+                sub_rows = await load_eligible_active_memories(
+                    session, workspace_id, project_id=project_id, query=sq,
+                    include_project_memories=include_project_memories, ambiguous_project_names=ambiguous_project_names,
+                )
+                return [r for r in sub_rows if r.id not in core_id_set]
+
+            ranked, multihop_meta = await rank_memories_with_multihop(
+                recall_candidates, query, enable_decompose=True, workspace_id=workspace_id,
+                is_owner=is_owner, billing_scope=billing_scope, session=session,
+                ranker_fn=_default_rank_memories, fetch_subquery_rows_fn=_fetch_sub,
+            )
+        else:
+            ranked = await asyncio.to_thread(_default_rank_memories, recall_candidates, query)
+    else:
+        ranked = []
 
     recalled_excerpts: list[dict[str, Any]] = []
     recalled_ids: list[int] = []
     filtered_samples: list[dict[str, Any]] = []
     filtered_out_count = 0
     has_query = bool((query or "").strip())
-    used_tokens = 0
+    clean_ranked: list[tuple[MemoryItem, float]] = []
     for row, score in ranked:
         is_noise, noise_reason = detect_legacy_noise_memory(
             row.mtype, row.content, source=row.source, meta=row.meta if isinstance(row.meta, dict) else None
@@ -409,31 +436,31 @@ async def build_layered_memory_context(
         if is_noise:
             filtered_out_count += 1
             if len(filtered_samples) < 12:
-                filtered_samples.append(
-                    {
-                        "memory_id": row.id,
-                        "mtype": row.mtype,
-                        "score": round(float(score), 4),
-                        "reason": noise_reason or "legacy_noise",
-                        "content": (row.content or "")[:140],
-                    }
-                )
+                filtered_samples.append({
+                    "memory_id": row.id, "mtype": row.mtype, "score": round(float(score), 4),
+                    "reason": noise_reason or "legacy_noise", "content": (row.content or "")[:140],
+                })
             continue
-        if has_query and row.mtype not in CORE_DEFAULT_TYPES and float(score) < MEMORY_RECALL_MIN_SCORE:
-            filtered_out_count += 1
+        clean_ranked.append((row, float(score)))
+
+    if has_query:
+        gated, gated_out = select_recalled_memories(
+            clean_ranked, primary_cutoff=MEMORY_RECALL_MIN_SCORE,
+            secondary_cutoff=MEMORY_RECALL_SECONDARY_MIN_SCORE, max_items=max_recall_items,
+            max_per_session=MEMORY_MAX_PER_SESSION, bypass_item_fn=lambda r: r.mtype in CORE_DEFAULT_TYPES,
+        )
+        filtered_out_count += len(gated_out)
+        for row, score, reason in gated_out:
             if len(filtered_samples) < 12:
-                filtered_samples.append(
-                    {
-                        "memory_id": row.id,
-                        "mtype": row.mtype,
-                        "score": round(float(score), 4),
-                        "reason": f"below_threshold:{MEMORY_RECALL_MIN_SCORE}",
-                        "content": (row.content or "")[:140],
-                    }
-                )
-            continue
-        if len(recalled_excerpts) >= max_recall_items:
-            continue
+                filtered_samples.append({
+                    "memory_id": row.id, "mtype": row.mtype, "score": round(float(score), 4),
+                    "reason": reason, "content": (row.content or "")[:140],
+                })
+    else:
+        gated = clean_ranked[:max_recall_items]
+
+    used_tokens = 0
+    for row, score in gated:
         label, payload, _ = _format_memory_payload(row, score, project_names=active_projects_map)
         fitted = _fit_memory(
             payload, recall_token_budget - used_tokens,
@@ -447,30 +474,10 @@ async def build_layered_memory_context(
         if row.id is not None:
             recalled_ids.append(row.id)
 
-    # Scoped bank review feedback when asking about question drafting / bank review
-    if skill_ids and used_tokens < recall_token_budget and re.search(
-        r"(?:出题|草稿题|审题|题库生成|审核反馈|draft\s+question|question\s+generation)",
-        query or "",
-        re.I,
-    ):
-        skill_keys = list(
-            (await session.scalars(select(Skill.key).where(Skill.id.in_(list(skill_ids))))).all()
-        )
-        if skill_keys:
-            cases = await load_review_feedback(session, workspace_id, skill_keys, query=query)
-            if cases:
-                item = excerpt(
-                    "user_memory",
-                    0,
-                    f"题库审核历史偏好 ({BANK_REVIEW_FEEDBACK_TYPE})",
-                    {"cases": cases[:3], "boundary_note": "仅用于出题风格参考"},
-                    "user_statement",
-                )
-                cost = DEFAULT_TOKEN_COUNTER.count_text(
-                    json.dumps(item, ensure_ascii=False), provider=provider, model=model
-                ).tokens
-                if used_tokens + cost <= recall_token_budget:
-                    recalled_excerpts.append(item)
+    await _maybe_append_review_feedback(
+        session, workspace_id, skill_ids, query, recalled_excerpts, used_tokens, recall_token_budget,
+        provider=provider, model=model,
+    )
 
     return {
         "core_memories": core_memories,
@@ -483,6 +490,9 @@ async def build_layered_memory_context(
         "retrieval_meta": {
             "filtered_out_count": filtered_out_count,
             "threshold": MEMORY_RECALL_MIN_SCORE,
+            "secondary_threshold": MEMORY_RECALL_SECONDARY_MIN_SCORE,
+            "max_per_session": MEMORY_MAX_PER_SESSION,
+            "multihop": multihop_meta,
             "filtered_samples": filtered_samples,
         },
     }
