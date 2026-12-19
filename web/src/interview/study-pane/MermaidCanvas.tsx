@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from "react";
+import { sanitizeMermaidSvg } from "../../lib/sanitizeReviewAnswer";
 
 interface MermaidCanvasProps {
   code: string;
@@ -72,7 +73,7 @@ export function MermaidCanvas({ code, english = false }: MermaidCanvasProps) {
         });
         const { svg } = await mermaid.render(`${uid}-${dark ? "d" : "l"}`, code.trim());
         if (!cancelled) {
-          setSvgHtml(svg);
+          setSvgHtml(sanitizeMermaidSvg(svg));
           setErrorMsg("");
         }
       } catch (err) {

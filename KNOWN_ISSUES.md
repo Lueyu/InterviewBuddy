@@ -304,11 +304,11 @@
 - **为什么是问题**：把 42s 长上下文项目问答首字压下来并给出严谨的阶段拆解（检索耗时 vs 建连耗时 vs Prefill 耗时）与 p50/p95 配对实验数据，是极强的性能优化谈资。
 - **目标方案**：已完成并合入 `dev`。
 
-### E5. 运维看板拉最近 5000 条明细进内存算分位数 `P2` `OPEN`
-- **现状**：`server/app/api/v1/ops.py:30-35` 拉 5000 行 `AgentMetric` 在 Python 内存算 p50/p95/p99。
-- **代码**：`server/app/api/v1/ops.py:27-39,109-160`。
-- **为什么是问题**：单机求职演示期 5000 条窗口完全够用，G2 暴露 Prometheus 直方图后自然具备标准分位统计，放第 5 波冻结池。
-- **目标方案**：由 G2 直方图承接实时监控，不单独耗时间写预聚合表。
+### E5. 运维看板拉最近 5000 条明细进内存算分位数 `P2` `DONE`
+- **现状（已闭环，2026-12-19）**：将 `server/app/api/v1/ops_metrics.py:_agent_block` 的 5,000 行 ORM 内存拉取彻底下推至 PostgreSQL 原生聚合查询 `server/app/api/v1/ops_agent_agg.py`——采用 `percentile_disc(ARRAY[0.5, 0.95, 0.99]) WITHIN GROUP (ORDER BY COALESCE(duration_ms, 0))` 与流式 TTFT `FILTER (WHERE stream IS TRUE AND ttft_ms IS NOT NULL)` 保持与 `agent_metrics.percentile` 完全一致的离散最近秩语义，并将 `errors` / `finish_reasons` / `by_model`（含 `mode()` 主传输通道）/ `by_transport` / `by_prompt_version` / `by_release_sha` 全部在 PG 侧分组聚合，Python 侧内存恒定 $O(1)$ 且消除 5,000 行截断失真（`truncated=False`）。保留 `_agent_query` 供 `ops_recent` 明细下钻使用，隔离 PG 实测覆盖 5,120 行规模验证与 `summarize_agent` 逐字段对齐。
+- **代码**：`server/app/api/v1/ops_agent_agg.py`；`server/app/api/v1/ops_metrics.py`；`server/tests/test_e5_ops_pg_percentile.py`；`server/tests/test_ops.py`。
+- **为什么是问题**：在 2vCPU/2GB 单机 ECS 上将数千条 ORM 实体拉入 Python 计算分位数存在内存抖动与 5,000 条截断偏差，下推 PG 原生聚合彻底消除 OOM 风险。
+- **目标方案**：已完成并合入 `dev`。
 
 ### E6. 真千块级数据库负载下并行取证与纯只读检索端到端 TTFT 配对实测（补实 `E4`） `P1` `DONE`
 - **现状（已闭环）**：旧含 `asyncio.sleep` 合成报告已归档至 `docs/benchmarks/archive_v1_synthetic/`，新建零 `sleep`/零 `synthetic_transport` 的 `server/acceptance/e6_ttft_live_bench.py` 在真实隔离 PG16 灌入 215 篇文档 / `2,083` 个 512d HNSW 子块 / `1,085` 父块 / `40` 条 A10 HNSW 记忆与真实项目代码，跑完 6 轮 AB/BA 配对实测 + 真实 `deepseek-v4-flash` 流式首字：并发只读 `asyncio.gather` 将 `project_ms (15.29ms)` 与 `memory_ms (25.75ms)` 完全隐藏在 `knowledge_ms (2386.93ms)` 内（额外开销仅 `0.07ms`，`gather` P50 `2592.30ms → 2387.00ms` `1.09x` 且 0 写库；端到端 TTFT P50 `3481.68ms → 3260.01ms`，`-221.67ms`），并如实定位 2 千块下真正瓶颈为本地 CPU ONNX Cross-Encoder（`~2.4s`）与公网 LLM 首字（`~0.75–0.93s`）。
@@ -468,11 +468,11 @@
 - **为什么是问题**：个人版与公开版解析隔离及多格式版面感知结构化入库已全面闭环。
 - **目标方案**：已完成多格式扩展并合入 `dev`。
 
-### H5. 前端缺 CSP 响应头且部分富文本依赖手写白名单清洗 `P2` `OPEN`
-- **现状**：Nginx 未配严格 CSP，题库 HTML 清洗未统一换 DOMPurify。
-- **代码**：`web/src/interview/library/Questions.tsx`；Nginx 配置。
-- **为什么是问题**：前端常规安全加固，非 Agent 面试考察点，放第 5 波冻结池。
-- **目标方案**：冻结池待命。
+### H5. 前端缺 CSP 响应头且部分富文本依赖手写白名单清洗 `P2` `DONE`
+- **现状（已闭环，2026-12-19）**：① 后端新增纯 ASGI `SecurityHeadersMiddleware`（`server/app/api/security_headers.py`）并挂载至 `server/app/main.py` 最外层，为全站 API、错误页与 SPA 静态响应注入严格 `Content-Security-Policy`（`default-src 'self'`、`object-src 'none'`、`frame-ancestors 'none'`、`script-src` 零 `'unsafe-inline'`/`'unsafe-eval'` 并自动提取 `index.html` 主题初始化脚本的精确 SHA-256 哈希，同时兼容 SSE / Edge WSS / KaTeX / Mermaid / Pyodide WASM Worker）及 `X-Content-Type-Options: nosniff`、`X-Frame-Options: DENY`、`Referrer-Policy`、`Permissions-Policy`（放行 `microphone` 语音模拟）；② 前端将 `web/src/lib/sanitizeReviewAnswer.ts` 从手写 `<template>` DOM 遍历替换为隔离实例的 `DOMPurify 3.5.1`（保留严苛标签/类名/URL 协议白名单与无 DOM fail-closed 转义），并补充 `sanitizeMermaidSvg` 接入 `MermaidCanvas.tsx` 形成双重防线；③ 真实无头 Chromium E2E 实证全站零非预期 CSP 违规且实机拦截 `<script>`/`<img onerror>`/`<svg onload>`/`javascript:` 注入。
+- **代码**：`server/app/api/security_headers.py`；`server/app/main.py`；`server/tests/test_h5_security_headers.py`；`web/src/lib/sanitizeReviewAnswer.ts`；`web/src/interview/study-pane/MermaidCanvas.tsx`；`web/tests/h5-dompurify-sanitizer.test.mjs`。
+- **为什么是问题**：公网多租户部署若缺 CSP 响应头与标准化 DOMPurify 清洗，存在富文本/SVG XSS 与点击劫持敞口。
+- **目标方案**：已完成并合入 `dev`。
 
 ### H6. Python 依赖未生成哈希锁文件与自动漏洞扫描 `P2` `OPEN`
 - **现状**：`server/requirements.txt` 使用 `>=` 范围约束，无 `uv.lock` / `requirements.lock`。
@@ -514,11 +514,11 @@
 - **为什么是问题**：核心架构取舍已全部文档化并与代码对齐。
 - **目标方案**：已完成并合入 `dev`（后续随 `C7`/`C1` 落地同步更新 `0012`/`0004` 状态）。
 
-### I3. 前端组件测试以静态渲染为主，缺关键流式交互 E2E 常驻门禁 `P2` `OPEN`
-- **现状**：`web/tests/` 使用 `node --test`，Playwright 脚本仅手工验收运行。
-- **代码**：`web/package.json`；`server/acceptance/study_visible_latency.cjs`。
-- **为什么是问题**：非 AI Agent 核心考核项，已有手工/半自动隔离验收脚本兜底，放第 5 波冻结池。
-- **目标方案**：冻结池待命。
+### I3. 前端组件测试以静态渲染为主，缺关键流式交互 E2E 常驻门禁 `P2` `DONE`
+- **现状（已闭环，2026-12-19）**：新增基于 `playwright-core` 的真实无头 Chromium 流式交互 E2E 常驻脚本 `web/tests/e2e/chat-streaming.e2e.mjs`（接入 `web/package.json` `npm run test:e2e`，附跨平台 Chromium 自动发现模块 `web/tests/e2e/chromium.mjs`），以构建后的 `web/dist` + 真实 H5 CSP 响应头 + 本地状态化 SSE 回路服务器驱动真实浏览器点击流：覆盖会话建立 → 真实输入框发送 → 实机观测分片 SSE 渐进渲染 → 实时 `ProcessTimeline` 工具调用态卡片与 HITL `PolicyDecisionCard` 渲染 → `page.reload()` 历史与卡片持久恢复 → `/library/questions` DOMPurify 防 XSS 实证 → 零 `pageerror`/`console.error`/非预期 CSP 违规。同步完成 `ChatWorkspace.tsx` 零 UI 变动结构抽离（`4,438L → 2,307L`，拆出 8 个内聚 hooks/辅助模块）。
+- **代码**：`web/tests/e2e/chat-streaming.e2e.mjs`；`web/tests/e2e/chromium.mjs`；`web/package.json`；`web/src/interview/chat/ChatWorkspace.tsx`。
+- **为什么是问题**：仅靠 React 静态渲染单测无法捕获真实浏览器下的流式分片状态竞争、刷新恢复与 CSP 兼容性回归。
+- **目标方案**：已完成并合入 `dev`。
 
 ### I4. 公开页面分流与完整应用装配已收敛 `P2` `DONE`
 - **现状**：完整 API 使用统一 ASGI 入口。公开主页与文档由浏览器路由分流，工作区由登录组件隔离。
@@ -756,8 +756,8 @@
 | 轨道 | 项 | 内容 | 依赖 |
 |---|---|---|---|
 | 9-A | **B5 + B6 + D7 + D8 + J4** | 已正式裁定 `ACCEPTED` 的五项取舍（策略在线自动激活熔断、确定性追问计划、当时暂缓本地代码沙箱与多模态输入，后续范围见 ADR 0019–0021、不做播客听感评测）——只维护 ADR 与面试话术，不写代码 | 0-C |
-| 9-B | **D2 + D3 + E5 + F2 + G7 + G8 + G9 + G10 + J1 + J2 + J3** | 低边际收益演进项（自由文本事后抽检、大样本题目难度/画像统计效度、SM-2 曲线、人工映射草稿、指标预聚合、三队列合并、Alembic 迁移、观测表归档；原 `A5` 已于 2026-12-19 完成四语言零索引闭环）——拿到满意 Offer 前全部冻结 | 8 波后按需 |
-| 9-C | **H5 + H6 + H7 + I3** | 通用 Web/SaaS 边角工程债（CSP/DOMPurify、Python 锁文件、注册版会话轮换、前端常驻 E2E）——与 AI Agent 核心能力无关，冲刺期冻结 | 8 波后按需 |
+| 9-B | **D2 + D3 + F2 + G7 + G8 + G9 + G10 + J1 + J2 + J3** | 低边际收益演进项（自由文本事后抽检、大样本题目难度/画像统计效度、SM-2 曲线、人工映射草稿、三队列合并、Alembic 迁移、观测表归档；原 `A5`、`E5` 已于 2026-12-19 闭环）——拿到满意 Offer 前全部冻结 | 8 波后按需 |
+| 9-C | **H6 + H7** | 通用 Web/SaaS 边角工程债（Python 锁文件、注册版会话轮换；原 `H5`、`I3` 已于 2026-12-19 闭环）——与 AI Agent 核心能力无关，冲刺期冻结 | 8 波后按需 |
 
 **门禁**：守住定力！任何想在冲刺期偷做第 9 波"简单体力活"逃避第 5–8 波硬核真化改造与实测的行为，一律视为战略违纪。
 
