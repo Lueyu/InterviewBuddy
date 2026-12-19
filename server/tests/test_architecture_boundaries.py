@@ -335,11 +335,6 @@ def test_no_cue_gating_regexes_in_study_capacity() -> None:
     assert not still_present, f"Legacy tool/trigger modules must be removed: {still_present}"
 
 
-_HARNESS_CONTEXT_ORM_ALLOWLIST = frozenset({
-    Path("ai/harness/context/auto_recall.py"),  # Tracked for Slice 2 long-term memory decoupling
-})
-
-
 def _collect_forbidden_imports(targets: list[Path], banned: tuple[str, ...], *, allowlist: frozenset[Path] = frozenset()) -> list[str]:
     violations: list[str] = []
     for py_file in targets:
@@ -365,9 +360,10 @@ def _collect_forbidden_imports(targets: list[Path], banned: tuple[str, ...], *, 
 
 
 def test_harness_context_and_memory_post_turn_have_no_orm_imports() -> None:
-    """Zero-ORM modules in ai/harness/{context,contracts,tools,loop}, ai/memory, and ai/telemetry/chat_*."""
+    """Zero-ORM modules in ai/harness/{context,contracts,tools,loop}, ai/memory, and ai/telemetry/chat_* (zero exemptions)."""
+    context_targets = sorted((APP_ROOT / "ai" / "harness" / "context").rglob("*.py"))
     targets = [
-        *sorted((APP_ROOT / "ai" / "harness" / "context").rglob("*.py")),
+        *context_targets,
         APP_ROOT / "ai" / "memory" / "ports.py",
         APP_ROOT / "ai" / "memory" / "post_turn.py",
         APP_ROOT / "ai" / "harness" / "contracts" / "ports.py",
@@ -379,8 +375,15 @@ def test_harness_context_and_memory_post_turn_have_no_orm_imports() -> None:
         APP_ROOT / "ai" / "telemetry" / "chat_trace.py",
         APP_ROOT / "ai" / "telemetry" / "chat_span_builders.py",
     ]
-    violations = _collect_forbidden_imports(targets, ("app.models", "app.db"), allowlist=_HARNESS_CONTEXT_ORM_ALLOWLIST)
+    violations = _collect_forbidden_imports(targets, ("app.models", "app.db"))
     assert not violations, "Wave 1/2 zero-ORM boundary violations:\n" + "\n".join(violations)
+    sqlalchemy_violations = _collect_forbidden_imports(
+        [*context_targets, APP_ROOT / "ai" / "harness" / "contracts" / "ports.py"],
+        ("sqlalchemy",),
+    )
+    assert not sqlalchemy_violations, "ai/harness/context & contracts/ports SQLAlchemy violations:\n" + "\n".join(
+        sqlalchemy_violations
+    )
 
 
 def test_telemetry_chat_modules_have_no_upward_ai_imports() -> None:

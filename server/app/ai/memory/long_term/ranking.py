@@ -7,10 +7,10 @@ Upgrades A6 from in-Python 256-d hashed vectors + manual `_CONCEPT_AXES` to:
 """
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
-from datetime import datetime, timezone
 import math
 import re
+from collections.abc import Sequence
+from datetime import datetime, timezone
 
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -464,21 +464,45 @@ async def query_workspace_memories_pgvector(
             vec_lit = "[" + ",".join(f"{float(v):.6f}" for v in q_vec) + "]"
             eligible_ids = [r.id for r in eligible_rows if r.id is not None]
             async with session.begin_nested():
-                await session.execute(text("SET LOCAL hnsw.iterative_scan = 'relaxed_order'"))
+                try:
+                    async with session.begin_nested():
+                        await session.execute(text("SET LOCAL hnsw.iterative_scan = 'relaxed_order'"))
+                except Exception:
+                    pass
                 top_ids = list(
                     (
                         await session.execute(
                             text(
                                 "SELECT id FROM memory_items "
-                                "WHERE workspace_id = :ws AND id = ANY(:ids) AND embedding_512 IS NOT NULL "
+                                "WHERE workspace_id = :ws AND id = ANY(:ids) "
+                                "AND embedding_512 IS NOT NULL AND embedding_model = :embed_model "
                                 f"ORDER BY embedding_512 <=> CAST(:qvec AS {vec_type}) "
                                 "LIMIT :lim"
                             ),
-                            {"ws": workspace_id, "ids": eligible_ids, "qvec": vec_lit, "lim": limit},
+                            {
+                                "ws": workspace_id,
+                                "ids": eligible_ids,
+                                "embed_model": embedder.model_id,
+                                "qvec": vec_lit,
+                                "lim": limit,
+                            },
                         )
                     ).scalars().all()
                 )
+            if not top_ids:
+                return eligible_rows
             keep_ids = set(top_ids)
+            unmigrated_ids = {
+                r.id
+                for r in eligible_rows
+                if r.id is not None and r.embedding_model != embedder.model_id
+            }
+            if unmigrated_ids and len(keep_ids) < limit:
+                return [
+                    r
+                    for r in eligible_rows
+                    if r.id in keep_ids or r.id in unmigrated_ids or r.mtype in _IDENTITY_ANCHOR_TYPES
+                ]
             return [
                 r
                 for r in eligible_rows

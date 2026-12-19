@@ -10,6 +10,7 @@ from sqlalchemy.dialects.postgresql import JSONB, array
 
 from app.ai.llm.billing import BillingScope
 from app.ai.memory.long_term import consolidate_turn_memories
+from app.domains.study.chat.auto_recall_port import SqlAlchemyAutoRecallStore
 from app.models.study_chat import StudyMessage, StudySession
 
 
@@ -340,6 +341,7 @@ def build_study_turn_hooks(
 
 
 __all__ = [
+    "SqlAlchemyAutoRecallStore",
     "StudySessionMemoryStore",
     "StudyTraceSinkPort",
     "StudyTurnRuntimePorts",

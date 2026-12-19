@@ -299,9 +299,11 @@ async def test_voice_mock_report_evidence_controls_agent_sync(db_session, test_w
     assert any("76/100" in line for line in card.blocks["combat_power"])
 
     # 5. Auto-Recall surfaces mid-session voice_mock_sync delta + 1-hop links
+    from app.domains.study.chat.ports import SqlAlchemyAutoRecallStore
+
     earlier = datetime.now(timezone.utc) - timedelta(minutes=5)
     recall = await build_turn_auto_recall(
-        db_session,
+        SqlAlchemyAutoRecallStore(db_session),
         test_workspace.id,
         "帮我针对 RAG 检索和 OrderRAG 项目短板辅导",
         session_created_at=earlier,
